@@ -37,8 +37,14 @@ Fix round 1 (verifier F1, F2) added to the fixture: a must-pass `OwnProps` test 
 
 ## Verifier
 - Round 1, head 50c91cd5: PASS WITH FINDINGS; acceptance suite green on 50c91cd5 (51 passed, 21 skipped, the coordinator).
+- Round 2 (fresh, on the fix range 50c91cd5..c31dad7e), head c31dad7e: PASS WITH FINDINGS, nothing left from F1; acceptance suite green on c31dad7e (51 passed, 21 skipped). V1 fixed in the landing commit (tests only, no further round).
+- Possible flake to watch: in round 2 the verifier saw one early run of `gates.test.ts` report "1 failed file, 186 skipped" with no message, not reproduced in 5 more runs. The owner has seen a meta-test flake under load before; if it recurs, it gets a backlog row.
 
 | ID | Severity | Class | Disposition |
 |---|---|---|---|
 | F1 | Medium | e | Fixed (owner's decision, quoted in Decisions): the four HTML names declared `unknown`; must-pass case for a component with incompatible same-named props |
 | F2 | Low | c | Fixed (test only): `vendored-ui.d.ts` is the only file augmenting `AllowedComponentProps` or `ComponentCustomProps` |
+| V1 (round 2) | Low | c | Fixed (test only): the F2 gate missed `.mts`, `.d.mts`, `.cts`, `.tsx` files, never checked its glob found anything, and skipped `gates.test.ts`; it now globs `*.{ts,mts,cts,tsx,vue}` and root `*.config.{ts,mts,cts}`, asserts the list holds `vendored-ui.d.ts` and itself, and reads `gates.test.ts` for a line-start `interface` declaration (plants `src/app/x.d.mts`, `src/app/x.tsx` and a declaration appended to `gates.test.ts`: each refused, then removed) |
+
+## Retro
+- Build about 40 min, fix about 30 min, 2 verifier rounds, findings 0H/1M/2L. Cheaper gate: the hand-off's fixture had no component with a same-named prop of another type; probing one Reka component that declares `placeholder` would have caught F1 before review. Process checks: type gate 1 catch (the fixture refusing the 50c91cd5 declaration's clash, after F1) / 0 false positive; invariants 0 / 0; privacy scan 0 / 0; push gate 0 / 0.

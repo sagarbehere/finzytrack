@@ -725,14 +725,21 @@ describe('[EP-22] the attributes the type gate accepts on every component (ADR-0
     expect(lines[at - 1]?.trim()).toMatch(/^<!-- @vue-expect-error /)
   })
 
-  // S0171 verifier F2: a second declaration file would widen the gate beside the pinned one, unseen. It reads what
-  // tsconfig includes (src, tests, e2e, *.config.ts); stated limit: a name built from parts is not seen.
+  // S0171 verifier F2 and V1: a second declaration file would widen the gate beside the pinned one, unseen. It reads
+  // every TypeScript and Vue file tsconfig can pull in (src, tests, e2e, *.config.ts); this file is read too, for a
+  // declaration at a line's start only (its pin above quotes the declaration in strings). Stated limit: a name built
+  // from parts is not seen.
   it('is the only place that augments the props every component accepts', () => {
-    const augmenting = [...globSync(['{src,tests,e2e}/**/*.{ts,vue}', '*.config.ts'], { cwd: root })]
-      .filter((file) => !['src/app/vendored-ui.d.ts', 'tests/unit/gates.test.ts'].includes(file))
-      .filter((file) =>
-        /\b(AllowedComponentProps|ComponentCustomProps)\b/.test(readFileSync(`${root}/${file}`, 'utf8')),
-      )
+    const files = globSync(['{src,tests,e2e}/**/*.{ts,mts,cts,tsx,vue}', '*.config.{ts,mts,cts}'], { cwd: root })
+    expect(files).toContain('src/app/vendored-ui.d.ts')
+    expect(files).toContain('tests/unit/gates.test.ts')
+    const augmenting = files.filter((file) => {
+      if (file === 'src/app/vendored-ui.d.ts') return false
+      const text = readFileSync(`${root}/${file}`, 'utf8')
+      return file === 'tests/unit/gates.test.ts'
+        ? /^\s*interface\s+(AllowedComponentProps|ComponentCustomProps)\b/m.test(text)
+        : /\b(AllowedComponentProps|ComponentCustomProps)\b/.test(text)
+    })
     expect(augmenting).toEqual([])
   })
 })
