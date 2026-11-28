@@ -6,16 +6,25 @@
 -->
 <script setup lang="ts">
 import { Button } from '../../../../src/components/ui/button'
+import DestructiveButton from '../../../../src/components/app/DestructiveButton.vue'
 import { Input } from '../../../../src/components/ui/input'
+import OwnProps from './OwnProps.vue'
 </script>
 
 <template>
   <Button disabled aria-label="Back" aria-pressed="true">Back</Button>
   <Input id="q" type="search" placeholder="Search" aria-describedby="q-help" aria-invalid="true" disabled />
+  <OwnProps :id="7" :placeholder="3" type="a" disabled="never" />
   <!-- @vue-expect-error a misspelt prop of a vendored component is refused -->
   <Button varient="ghost">Misspelt</Button>
   <!-- @vue-expect-error an attribute outside the listed names is refused on a button -->
   <Button title="Unlisted">Unlisted</Button>
   <!-- @vue-expect-error an attribute outside the listed names is refused on an input -->
   <Input name="q" />
+  <!-- @vue-expect-error an ARIA attribute keeps its type -->
+  <Button :aria-pressed="7">Wrong ARIA value</Button>
+  <!-- @vue-expect-error a misspelt prop of our own component is refused -->
+  <DestructiveButton sise="sm">Misspelt</DestructiveButton>
+  <!-- @vue-expect-error a component's own prop keeps its own type -->
+  <OwnProps placeholder="text" />
 </template>

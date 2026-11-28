@@ -2,7 +2,7 @@
 // The frontend's type gate and lint bans cannot be loosened silently (EP-22, INV-06, INV-07).
 // The tsconfig and the knip config are pinned whole; each ESLint ban is checked on planted code beside code that must
 // pass; ESLint and prettier agree on formatting (S0032).
-import { readFileSync } from 'node:fs'
+import { globSync, readFileSync } from 'node:fs'
 import { fileURLToPath } from 'node:url'
 
 import { ESLint, type Linter } from 'eslint'
@@ -688,14 +688,17 @@ describe('[EP-22] the attributes the type gate accepts on every component (ADR-0
   it('is exactly the reviewed declaration', () => {
     expect(code('src/app/vendored-ui.d.ts')).toBe(
       [
-        "import type { AriaAttributes, InputHTMLAttributes } from 'vue'",
+        "import type { AriaAttributes } from 'vue'",
         '',
         "declare module 'vue' {",
-        '  interface AllowedComponentProps',
-        "    extends AriaAttributes, Pick<InputHTMLAttributes, 'id' | 'type' | 'disabled' | 'placeholder'> {",
+        '  interface AllowedComponentProps extends AriaAttributes {',
         '    dataSlot?: string',
         '    dataVariant?: unknown',
         '    dataSize?: unknown',
+        '    id?: unknown',
+        '    type?: unknown',
+        '    disabled?: unknown',
+        '    placeholder?: unknown',
         '  }',
         '  interface HTMLAttributes {',
         "    'data-slot'?: string",
@@ -712,11 +715,25 @@ describe('[EP-22] the attributes the type gate accepts on every component (ADR-0
     ['a misspelt prop', '<Button varient="ghost">'],
     ['an unlisted attribute on a button', '<Button title="Unlisted">'],
     ['an unlisted attribute on an input', '<Input name="q" />'],
+    ['a wrong ARIA value', '<Button :aria-pressed="7">'],
+    ['a misspelt prop of our own component', '<DestructiveButton sise="sm">'],
+    ["a wrong value for a component's own prop of a declared name", '<OwnProps placeholder="text" />'],
   ])('keeps %s refused by vue-tsc', (_label, tag) => {
     const lines = readFileSync(`${root}/tests/unit/components/fixtures/VendoredAttrs.vue`, 'utf8').split('\n')
     const at = lines.findIndex((line) => line.trim().startsWith(tag))
     expect(at, tag).toBeGreaterThan(0)
     expect(lines[at - 1]?.trim()).toMatch(/^<!-- @vue-expect-error /)
+  })
+
+  // S0171 verifier F2: a second declaration file would widen the gate beside the pinned one, unseen. It reads what
+  // tsconfig includes (src, tests, e2e, *.config.ts); stated limit: a name built from parts is not seen.
+  it('is the only place that augments the props every component accepts', () => {
+    const augmenting = [...globSync(['{src,tests,e2e}/**/*.{ts,vue}', '*.config.ts'], { cwd: root })]
+      .filter((file) => !['src/app/vendored-ui.d.ts', 'tests/unit/gates.test.ts'].includes(file))
+      .filter((file) =>
+        /\b(AllowedComponentProps|ComponentCustomProps)\b/.test(readFileSync(`${root}/${file}`, 'utf8')),
+      )
+    expect(augmenting).toEqual([])
   })
 })
 

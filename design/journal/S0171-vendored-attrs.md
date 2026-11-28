@@ -18,15 +18,27 @@
 - **Open questions:** none.
 
 ## Decisions
-- **The HTML attributes are typed from Vue's own `InputHTMLAttributes`** (agent): `Pick<InputHTMLAttributes, 'id' | 'type' | 'disabled' | 'placeholder'>`, so `disabled` takes Vue's `Booleanish` and `type` Vue's input type union, like the elements themselves. On a component that declares one of these names as its own prop, the intersection keeps the component's narrower type.
+- ~~**The HTML attributes are typed from Vue's own `InputHTMLAttributes`** (agent).~~ Replaced in fix round 1. The hand-off said "the intersection keeps the component's narrower type"; that was wrong: the intersection of a component's own prop with the HTML type is empty when they disagree (`placeholder?: DateValue` became `DateValue & string`; an own `id: number` became `never`). Verifier F1.
+- **The four HTML names are `unknown`** (owner, 2026-11-29, in session: "Declare as unknown (Recommended)", answering "How should those four names be declared?"; the option: "Declare the four names as 'unknown', like the data-* names already are; ARIA attributes stay fully typed. No clash with any component's own prop. Cost: a wrong value such as disabled="yes" is no longer caught by the type checker on components without that prop; tests still see behaviour."). The hand-off's implied value-type checks on these four names (for example `disabled` limited to `Booleanish`) no longer hold and are not tested; ARIA values stay typed (`<Button :aria-pressed="7">` refused).
 - **The must-refuse cases live in a `.vue` fixture under `tests/`** (agent): a template is the only place `strictTemplates` checks attributes, and `@vue-expect-error` makes an accepted case fail the type gate. The vitest pin checks the declaration text and that each case still sits under its directive, so deleting a case with its directive is caught. The fixture is mounted by `ui.test.ts`, which keeps it in knip's reach.
 - **A misspelt ARIA name is not a fixture case** (agent): `vue-tsc` refuses it, but lint's `vuejs-accessibility/aria-props` already refuses it in every template, and the fixture must pass lint.
 - `export {}` dropped from the declaration file (agent): the type import makes it a module.
 
 ## Hand-off (PROCESS.md §3 step 4; ADR-0057)
+Fix round 1 (verifier F1, F2) added to the fixture: a must-pass `OwnProps` test component (`tests/unit/components/fixtures/OwnProps.vue`, own props `placeholder?: number`, `id?: number`, `type?: 'a' | 'b'`, `disabled?: 'never' | 'always'`; it fails `vue-tsc` with 50c91cd5's declaration, TS2322 "not assignable to never"); must-refuse cases `<Button :aria-pressed="7">`, `<DestructiveButton sise="sm">` and `<OwnProps placeholder="text" />`; and a gates test that no file under `src`, `tests`, `e2e` or `*.config.ts` but `vendored-ui.d.ts` names `AllowedComponentProps` or `ComponentCustomProps` (planted `src/app/extra.d.ts` augmenting `ComponentCustomProps`: refused, then removed). Stated limit: a name built from parts is not seen. Reka's `CalendarRoot` was not used for the must-pass case: a `DateValue` needs `@internationalized/date`, not a direct dependency.
+
 - Checks that accept, tag or refuse, each with its must-not-pass test:
   - `vue-tsc` `strictTemplates` with the widened `AllowedComponentProps` (accepts the listed names on any component) → must-not-pass: `<Button varient="ghost">`, `<Button title>`, `<Input name>` in `fixtures/VendoredAttrs.vue`, each under `@vue-expect-error`.
   - The pin in `gates.test.ts` (refuses any change to the declaration's code, and a removed refusal case) → its own must-not-pass is the base commit's declaration (fails, checked) and a fixture with a case removed (fails the `findIndex` check).
 - Self-mutation (manual, on the declaration; `scripts/mutants.py` not used, as the check guards no ledger data, finance, privacy or security): (1) adding `'title' | 'name'` to the picked names: `vue-tsc` fails with two unused directives; (2) an index signature `[k: string]: unknown`: all three directives unused. Both killed; the declaration restored and the gate green.
 - Population: not claimed (the list is the owner's, not an inventory).
 - Gates run before hand-off (from `frontend/`): `pnpm typecheck` green; `pnpm lint` green; `pnpm format:check` green; `pnpm test` 23 files, 473 passed, 9 expected fail; `pnpm knip` green (one pre-existing configuration hint on `.css`); `pnpm build` green. The acceptance suite is the coordinator's.
+- Gates after fix round 1: typecheck, lint, format:check, knip and build green; `pnpm test` 477 passed, 9 expected fail.
+
+## Verifier
+- Round 1, head 50c91cd5: PASS WITH FINDINGS; acceptance suite green on 50c91cd5 (51 passed, 21 skipped, the coordinator).
+
+| ID | Severity | Class | Disposition |
+|---|---|---|---|
+| F1 | Medium | e | Fixed (owner's decision, quoted in Decisions): the four HTML names declared `unknown`; must-pass case for a component with incompatible same-named props |
+| F2 | Low | c | Fixed (test only): `vendored-ui.d.ts` is the only file augmenting `AllowedComponentProps` or `ComponentCustomProps` |

@@ -3,18 +3,23 @@
 // not declare as a prop to its root element, so these reach the rendered element.
 // - The data-* attributes the copies set (S0169). Vue camelizes an attribute passed to a component, so the component
 //   form is camelCase.
-// - Every ARIA attribute (Vue's own `AriaAttributes`) and `id`, `type`, `disabled`, `placeholder` (BL-0326; owner,
-//   2026-11-29: "Declare once (Recommended)"), so a screen writes `<Button disabled aria-label="Back">`.
+// - Every ARIA attribute (Vue's own `AriaAttributes`, typed) and `id`, `type`, `disabled`, `placeholder` (BL-0326;
+//   owner, 2026-11-29: "Declare once (Recommended)"), so a screen writes `<Button disabled aria-label="Back">`. The
+//   four are `unknown`, so a component's own prop of the same name keeps its own type (Reka's
+//   `placeholder?: DateValue`; owner, 2026-11-29: "Declare as unknown (Recommended)").
 // Only these names: any other attribute, or a misspelt prop, is still refused (tests/unit/components/fixtures/
 // VendoredAttrs.vue, checked by `vue-tsc`; the list is pinned in tests/unit/gates.test.ts).
-import type { AriaAttributes, InputHTMLAttributes } from 'vue'
+import type { AriaAttributes } from 'vue'
 
 declare module 'vue' {
-  interface AllowedComponentProps
-    extends AriaAttributes, Pick<InputHTMLAttributes, 'id' | 'type' | 'disabled' | 'placeholder'> {
+  interface AllowedComponentProps extends AriaAttributes {
     dataSlot?: string
     dataVariant?: unknown
     dataSize?: unknown
+    id?: unknown
+    type?: unknown
+    disabled?: unknown
+    placeholder?: unknown
   }
   interface HTMLAttributes {
     'data-slot'?: string
