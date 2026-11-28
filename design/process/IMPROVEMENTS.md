@@ -752,3 +752,12 @@ Format:
 - Status: new.
 - Owner approval: "I agree with the mid-slice push habit." (2026-11-28, in session; the habit as put: push every hand-off and fix-round commit with `Gate: mid-slice`; full gate only on landing; commits that land no slice take the trailer too). Covers the commit that adds this entry.
 
+
+## IMP-0082: keyboard first (INV-33), and every large GUI design shown before it is built (2026-11-29)
+- Trigger: the owner asked, after S0170, that both bind every later screen without being repeated.
+- What changed: a new invariant, INV-33 keyboard first (ADR-0071), pending on BL-0329 by M2; PROCESS.md §3 step 2: a large GUI design codes nothing until the owner has reviewed a rendered or mocked-up design on a canvas, its pick quoted in the journal, and every UI brief names its keyboard-only flow; roadmap §3.3 widened from verticals to every large GUI design, the keyboard map part of every mock-up; visual-language spec §15.
+- PROCESS.md section: §3 step 2.
+- Why: WCAG AA (INV-18) makes the keyboard possible, not fast; the canvas review of S0170 caught three rejected designs before any code.
+- Expected effect: no screen reaches review without a keyboard flow and an owner-approved mock-up. Metric: UI slices whose verifier finds a missing keyboard path or a missing mock-up review (target 0).
+- Status: new.
+- Owner approval: "Let's make sure that keyboard navigation remains a first-class citizen for the GUI. Save this so that it durably applies as we build the GUI over time. I shouldn't have to keep repeating it", then on the drafted INV-33: "The wording is fine. Also, each vertical's GUI design (any large gui design in this project) should first be rendered or mocked up and presented so I can review it, before it is built" (2026-11-29, in session). Covers the commit that adds this entry.

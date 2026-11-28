@@ -134,6 +134,8 @@ Not repeated per milestone (review:27 §0.5): every slice met the definition of 
 ### 3.3 A design step opens every vertical with UI
 (Owner, 2026-11-28: "I like your suggestions."; ADR-0035 amendment of 2026-11-28; S0170.) The look is fixed (`visual-language.md`); what each screen shows is decided per vertical. The vertical's brief starts with a design step: the owner sees two versions of its screens on a canvas, **faithful** (v0.3's information in the new look) and **re-imagined** (the same capabilities, presented anew, ADR-0043), and picks per screen. Restyling changes presentation only: no information element v0.3 shows is dropped without the owner ("I'll need all the information elements"). The pick is quoted in the vertical's journal.
 
+**Every large GUI design is shown before it is built** (owner, 2026-11-29: "each vertical's GUI design (any large gui design in this project) should first be rendered or mocked up and presented so I can review it, before it is built"; ADR-0071): a vertical's screens, a new page template or shell part, and a redesign of an existing screen are rendered or mocked up on a canvas, identical content across options, and coding starts only after the owner's pick is quoted in the journal. Each mock-up shows the screen's **keyboard map** (its shortcuts, the focus order, where focus goes after each dialog; INV-33). Small changes inside an approved design need no new mock-up.
+
 ## 4. The milestones
 
 Each entry: what is built, the exit beyond §3.2, and the dogfood rule. Detail per milestone: review:27 §1–§13.

@@ -111,3 +111,6 @@ The board's values are kept except where WCAG 2.2 AA needs more:
 - Focus ring: the board draws none; the app's ring is deep indigo (light) and pale indigo (dark) at 50%, 3:1 or more on every surface.
 - Top-bar search: as on the board it has no edge; its `secondary` fill is only 1.1:1 on the `card` top bar. The search icon inside it and its placeholder text (4.5:1 or more on `secondary`) identify it as a field (WCAG 1.4.11 asks 3:1 only for the visual information needed to identify the control). The filter field on the page keeps its 3:1 edge.
 - Hovered balance link in dark: the board's `#b4c0fd` is replaced by `primary` (`#a5b4fc`), one token less, both over 8:1.
+
+## 15. Keyboard
+Keyboard use is part of the look (INV-33, ADR-0071). The focus ring of §14 is drawn on every focusable part and is never removed. A shortcut is shown where its action is: in the tooltip of its button or menu item, as a small key cap after the label, and in the shortcut list that `?` opens. Each screen's keys and focus order are chosen in its design step and shown on its mock-up (roadmap §3.3).
