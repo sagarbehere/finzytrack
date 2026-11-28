@@ -53,9 +53,30 @@ prints exactly `mid-slice` and exits 0. Stated limit: nothing stops a commit tha
 mark (the gates' self-defence is frozen, PROCESS.md section 9); the whole-tree checks then run at the next unmarked
 push, and the range checks ran on this one.
 
+A third mode, `docs` (S0172, BL-0317; owner, 2026-11-28, IMP-0081, on BL-0317's row): a push that is not mid-slice
+and whose changes since the last commit that passed a full or docs gate in this clone touch only document paths runs
+the doc checks and not the package checks. `--mode` prints `docs` only when, besides the branch and HEAD rules above:
+  - this clone's green record (`<git-path finzytrack>/green-push`, one full commit name and a newline) names a commit
+    that is an ancestor of HEAD (or HEAD itself);
+  - every entry of `git diff --raw --no-renames` from it to HEAD is a regular file (mode 100644 or 100755) on both
+    sides, or added or deleted as one, at a path `doc_path` accepts: under `design/` or ending in `.md`, never under
+    `frontend/` (prettier checks Markdown there) and never a path of PACKAGE_READS (what a package check reads),
+    compared without case (a case-insensitive disk holds one file for both spellings).
+Anything else, unreadable included, is `full`. The base is the clone's green record, never the remote's tip: a
+mid-slice push puts code on the remote that only the light gate checked (the S0172 journal). Which checks read which
+paths is the S0172 journal's inventory; `test_push_gate.DocsSelectionInventory` keeps the package reads current.
+
+With `--still HEAD_SHA --record MODE` the last step also writes the green record, HEAD_SHA, when the tree check passed,
+MODE is exactly `full` or `docs`, and the check timer's log of this hook run (`last-run-pre-push.json`, its `run` equal
+to `FT_GATE_RUN`) holds every check RECORD_NEEDS names for that mode and only passed checks. Otherwise the record is
+left as it was. A failure to write it is ignored: the next push then compares against an older commit or runs
+everything. Stated limits: the record is this clone's; an agent can write it (the gates' self-defence is frozen,
+PROCESS.md section 9); a log the timer failed to save (it ignores write errors) can lack a failed check, which only a
+later write failure of the same run could hide; a tool environment changed without a tracked change is not seen.
+
 Usage (from .githooks/pre-push):  python3 scripts/check_push.py <remote> [<push url>] < <pre-push stdin>
                                   python3 scripts/check_push.py --mode < <pre-push stdin>
-                                  python3 scripts/check_push.py --still <HEAD sha>
+                                  python3 scripts/check_push.py --still <HEAD sha> [--record <mode>]
 Exit 0 = lines printed (maybe none), 1 = refused.
 """
 
@@ -232,7 +253,8 @@ def _is_ancestor(a: str, b: str) -> bool:
 def main(argv: list[str] | None = None, stdin: str | None = None) -> int:
     argv = sys.argv[1:] if argv is None else argv
     if argv[:1] == ["--still"]:
-        return still(argv[1] if len(argv) > 1 else "")
+        record_mode = argv[3] if len(argv) == 4 and argv[2] == "--record" else None
+        return still(argv[1] if len(argv) > 1 else "", record_mode)
     if argv[:1] == ["--mode"]:
         return print_mode(stdin)
     remote = (argv[1] if len(argv) > 1 and argv[1] else argv[0]) if argv else ""  # the push URL when git gives it
@@ -260,6 +282,31 @@ def main(argv: list[str] | None = None, stdin: str | None = None) -> int:
 
 MID_SLICE = "mid-slice"
 FULL = "full"
+DOCS = "docs"
+GREEN = "green-push"
+# Document paths a package check reads (S0172 journal, "Which checks read which paths"): a change to one runs everything.
+# A path matches itself and everything below it.
+PACKAGE_READS = (
+    "design/backlog.md",  # backend tests/architecture/test_tla_mapping.py (a PLANNED row's backlog ID)
+    "design/invariants.md",  # check_invariants.py --ran, after the package suites (the enforcement files)
+    "design/specs/engine-jobs.md",  # backend test_engine_job_texts_spec.py, test_save_job.py
+    "design/generated/engine-job-texts.md",  # the same two
+    "design/specs/mirror/surface.toml",  # engine tests/mirror/test_surface.py
+    "design/demo", "design/s0027-case-probe",  # backend test_gen_demo_script.py: these must not exist
+)
+PACKAGE_MARKDOWN = ("frontend/",)  # `prettier --check .` in frontend/ formats Markdown
+REGULAR = {"100644", "100755"}
+# What a green run's log must hold, per mode (the hook's run labels; test_push_gate checks them against the hook):
+# every check of the mode except the canary, the per-range checks, the time report and this last step.
+_DOC_CHECKS = ("staged-file guard (all tracked files)", "privacy scan (all tracked files)", "invariants",
+               "workflow files parse", "cargo 14-day rule (new entries verified)", "check-script meta-tests",
+               "capability map", "generated artifacts", "write corpus", "oracle tests")
+_PACKAGE_CHECKS = ("ruff format (backend)", "ruff lint (backend)", "pyright", "import contracts",
+                   "declared dependencies", "backend tests", "ruff format (engine)", "ruff lint (engine)",
+                   "pyright (engine)", "engine tests", "rustfmt", "clippy", "shell unit tests", "prettier (frontend)",
+                   "eslint (frontend)", "vue-tsc", "frontend unit tests", "unused code and dependencies (knip)",
+                   "enforcement tests ran")
+RECORD_NEEDS = {DOCS: _DOC_CHECKS, FULL: _DOC_CHECKS + _PACKAGE_CHECKS}
 MARK = "Gate: mid-slice"
 TRAILER_LINE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9-]*: ")
 
@@ -292,6 +339,70 @@ def mode_of_message(message: str) -> tuple[str, str]:
     return MID_SLICE, f"HEAD's trailer {MARK!r}"
 
 
+def doc_path(path: str) -> bool:
+    """A path whose change no package check reads (the module docstring)."""
+    parts = path.split("/")
+    if not path or any(part in ("", ".", "..") for part in parts):
+        return False
+    low = path.lower()
+    if low.startswith(PACKAGE_MARKDOWN) or any(low == p or low.startswith(p + "/") for p in PACKAGE_READS):
+        return False
+    return low.startswith("design/") or low.endswith(".md")
+
+
+def state_file(name: str) -> str | None:
+    """A file in this clone's state folder (the check timer's), or None outside a repository."""
+    folder = git("rev-parse", "--git-path", "finzytrack", check=False).strip()
+    return os.path.join(folder, name) if folder else None
+
+
+def green_commit() -> str | None:
+    """The green record's commit, when it is well formed and a commit here."""
+    path = state_file(GREEN)
+    try:
+        with open(path or "", encoding="ascii") as fh:
+            text = fh.read(200)
+    except (OSError, UnicodeDecodeError):
+        return None
+    if not re.fullmatch(r"[0-9a-f]{40}\n", text):
+        return None
+    return commit_of(text[:40])
+
+
+def docs_mode(head: str) -> tuple[str, str]:
+    """`docs` when only document paths changed since the green record (the module docstring); else `full`."""
+    green = green_commit()
+    if green is None:
+        return FULL, "no green commit is recorded in this clone"
+    if not _is_ancestor(green, head):
+        return FULL, f"the green commit {green[:12]} is not below HEAD"
+    raw = subprocess.run(["git", "--no-replace-objects", "-c", "core.quotePath=false", "diff", "--raw", "-z",
+                          "--no-renames", "--no-abbrev", "--no-ext-diff", "--no-textconv", green, head, "--"],
+                         capture_output=True, env={**os.environ, "GIT_NO_REPLACE_OBJECTS": "1"})
+    if raw.returncode != 0:
+        return FULL, "the changes since the green commit cannot be read"
+    fields = raw.stdout.split(b"\0")
+    if fields and fields[-1] == b"":
+        fields.pop()
+    if len(fields) % 2:
+        return FULL, "the changes since the green commit cannot be read"
+    for meta, name in zip(fields[::2], fields[1::2]):
+        head_fields = meta.decode("ascii", "replace").lstrip(":").split()
+        try:
+            path = name.decode("utf-8")
+        except UnicodeDecodeError:
+            return FULL, "a changed path is not UTF-8"
+        if len(head_fields) != 5:
+            return FULL, "the changes since the green commit cannot be read"
+        old_mode, new_mode, status = head_fields[0], head_fields[1], head_fields[4]
+        modes_ok = {old_mode, new_mode} <= REGULAR | {"000000"} and (old_mode, new_mode) != ("000000", "000000")
+        if status not in ("A", "D", "M", "T") or not modes_ok:
+            return FULL, f"{path!r} changed in a way the docs mode does not take (a link, a submodule)"
+        if not doc_path(path):
+            return FULL, f"{path!r} changed since the green commit {green[:12]}"
+    return DOCS, f"only documents changed since the green commit {green[:12]}"
+
+
 def push_mode(stdin: str) -> tuple[str, str]:
     """The gate's mode for this push (the module docstring); anything unclear is `full`."""
     refs, problems = parse_refs(stdin)
@@ -308,7 +419,8 @@ def push_mode(stdin: str) -> tuple[str, str]:
     message = raw_message(head)
     if message is None:
         return FULL, "HEAD's message cannot be read"
-    return mode_of_message(message)
+    mode, reason = mode_of_message(message)
+    return (mode, reason) if mode == MID_SLICE else docs_mode(head)
 
 
 def print_mode(stdin: str | None = None) -> int:
@@ -320,14 +432,17 @@ def print_mode(stdin: str | None = None) -> int:
     if mode == MID_SLICE:
         print(f"pre-push: mid-slice push ({reason}): only the privacy, real-data, range, invariant and workflow "
               "checks run; the landing push runs everything", file=sys.stderr)
+    elif mode == DOCS:
+        print(f"pre-push: {reason}: the doc checks run, not the package checks", file=sys.stderr)
     else:
         print(f"pre-push: the whole gate runs ({reason})", file=sys.stderr)
     print(mode)
     return 0
 
 
-def still(head_at_start: str) -> int:
-    """The end of the pre-push hook: HEAD and the tree are what the checks started on (S0031 verifier F3)."""
+def still(head_at_start: str, record_mode: str | None = None) -> int:
+    """The end of the pre-push hook: HEAD and the tree are what the checks started on (S0031 verifier F3). With a
+    record mode, a clean, complete and green run also writes the green record (the module docstring)."""
     problems = []
     head = commit_of("HEAD")
     if not SHA.match(head_at_start) or head != head_at_start:
@@ -335,7 +450,52 @@ def still(head_at_start: str) -> int:
     problems += tree_problems()
     for p in problems:
         print(f"pre-push: refused: the tree changed while the checks ran: {p}", file=sys.stderr)
+    if not problems and record_mode is not None:
+        record_green(head_at_start, record_mode)
     return 1 if problems else 0
+
+
+def green_run(record_mode: str) -> bool:
+    """This hook run's log holds every check the mode needs, and every logged check passed."""
+    import json
+
+    needs = RECORD_NEEDS.get(record_mode)
+    path = state_file("last-run-pre-push.json")
+    run = os.environ.get("FT_GATE_RUN")
+    if needs is None or path is None or not run:
+        return False
+    try:
+        with open(path, encoding="utf-8") as fh:
+            log = json.load(fh)
+    except (OSError, ValueError):
+        return False
+    checks = log.get("checks") if isinstance(log, dict) and log.get("run") == run else None
+    if not isinstance(checks, list) or not all(isinstance(c, dict) for c in checks):
+        return False
+    if any(c.get("status") != "passed" for c in checks):
+        return False
+    return set(needs) <= {c.get("label") for c in checks}
+
+
+def record_green(head: str, record_mode: str) -> None:
+    """Write HEAD as the green record after a green run of a full or docs gate; else leave the record as it was."""
+    try:
+        if not green_run(record_mode):
+            print(f"pre-push: no green record written (mode {record_mode!r}, or a check did not pass)",
+                  file=sys.stderr)
+            return
+        path = state_file(GREEN)
+        if path is None:
+            return
+        os.makedirs(os.path.dirname(path), exist_ok=True)
+        tmp = f"{path}.{os.getpid()}.tmp"
+        with open(tmp, "w", encoding="ascii") as fh:
+            fh.write(head + "\n")
+        os.replace(tmp, path)
+        print(f"pre-push: green record: {head[:12]} (a later push of only documents runs the doc checks)",
+              file=sys.stderr)
+    except OSError:
+        pass
 
 
 if __name__ == "__main__":

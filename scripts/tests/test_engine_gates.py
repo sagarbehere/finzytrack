@@ -123,8 +123,8 @@ class EngineChecksAreWired(unittest.TestCase):
                      'ruff.toml ."',
                      'run "ruff lint (engine)" bash -c "cd engine && .venv/bin/ruff check --config ruff.toml ."',
                      'run "pyright (engine)" python3 scripts/pyright_platforms.py engine',
-                     'run "engine tests" bash -c "cd engine && .venv/bin/python -m pytest -q -x '
-                     "--junitxml='$reports/engine.xml'\""):
+                     'run "engine tests" bash -c "cd engine && .venv/bin/python -m pytest -q -x -n auto --dist '
+                     "loadgroup --junitxml='$reports/engine.xml'\""):  # S0172 (BL-0317): in parallel
             self.assertIn(line, lines)
         # before the final checks: the time report and the tree re-check stay last
         self.assertLess(text.index('run "engine tests"'), text.index('run "check times"'))
@@ -147,14 +147,14 @@ class EngineChecksAreWired(unittest.TestCase):
                         repo_checks.index("run: python3 scripts/check_licences.py"))
         backend = jobs["backend"]
         self.assertLess(backend.index("run: uv sync --locked --directory ../engine\n"),
-                        backend.index("run: .venv/bin/pytest -q"))
+                        backend.index("run: .venv/bin/pytest -q -n auto --dist loadgroup\n"))  # S0172: in parallel
         engine = jobs["engine"]
         self.assertIn("working-directory: engine\n", engine)
         self.assertIn("timeout-minutes:", engine)
         steps = ["run: uv sync --locked\n", "run: .venv/bin/ruff format --check --config ruff.toml .\n",
                  "run: .venv/bin/ruff check --config ruff.toml .\n",
                  "run: python3 ../scripts/pyright_platforms.py .\n",
-                 "run: .venv/bin/python -m pytest -q\n"]
+                 "run: .venv/bin/python -m pytest -q -n auto --dist loadgroup\n"]  # S0172 (BL-0317): in parallel
         at = [engine.index(s) for s in steps]
         self.assertEqual(at, sorted(at))
         self.assertNotIn("continue-on-error", engine)

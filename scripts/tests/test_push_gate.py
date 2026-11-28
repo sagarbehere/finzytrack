@@ -711,6 +711,301 @@ class PushModes(Scratch):
         self.assertEqual((r.returncode, r.stdout), (0, "full\n"), r.stderr)
 
 
+# S0172 (BL-0317; owner, 2026-11-28, IMP-0081): a full push whose changes since the last commit that passed a full or
+# docs gate in this clone touch only document paths runs the doc checks and not the package checks. The comparison's
+# base is the clone's green record (`<git-path finzytrack>/green-push`), never the remote's tip: a mid-slice push puts
+# code there that only the light gate checked.
+GREEN = "green-push"
+
+
+class DocsMode(Scratch):
+    """`check_push.py --mode` prints `docs` only for document changes since a recorded green commit."""
+
+    def setUp(self) -> None:
+        super().setUp()
+        self.write("backend/src/app.py", "x = 1\n")
+        self.write("design/specs/area.md", "# area\n")
+        self.green = self.commit("S9: lands")
+        self.git("push", "-q", "origin", "next")
+        self.record(self.green)
+
+    def state(self) -> Path:
+        return self.clone / ".git" / "finzytrack"
+
+    def record(self, sha: str) -> None:
+        self.state().mkdir(parents=True, exist_ok=True)
+        (self.state() / GREEN).write_text(sha + "\n")
+
+    def mode(self, stdin: str | None = None) -> str:
+        r = subprocess.run([sys.executable, str(SCRIPTS / "check_push.py"), "--mode"], cwd=self.clone, env=self.env,
+                           input=self.push_line() if stdin is None else stdin, capture_output=True, text=True)
+        self.assertEqual(r.returncode, 0, r.stderr)
+        return r.stdout
+
+    def change(self, *paths: str, message: str = f"S9: notes\n\n{TRAILERS}\n") -> str:
+        for path in paths:
+            p = self.clone / path
+            p.parent.mkdir(parents=True, exist_ok=True)
+            p.write_text((p.read_text() if p.exists() else "") + "more\n")
+        msg = self.clone.parent / "msg.txt"
+        msg.write_text(message)
+        self.git("add", "-A")
+        self.git("commit", "-q", "--cleanup=verbatim", "-F", str(msg))
+        return self.head()
+
+    def test_document_changes_since_the_green_commit_are_docs(self) -> None:
+        for label, paths in (("a spec", ("design/specs/area.md",)),
+                             ("a new journal and a decision", ("design/journal/S9.md", "design/decisions/ADR-9.md")),
+                             ("the capability map's source", ("design/capabilities.toml",)),
+                             ("the intent table (read only by checks the docs mode runs)",
+                              ("design/specs/write-path/intent-table.toml",)),
+                             ("Markdown outside design", ("README.md", "engine/CLAUDE.md", ".claude/agents/x.md"))):
+            with self.subTest(label):
+                self.change(*paths)
+                self.assertEqual(self.mode(), "docs\n")
+
+    def test_several_pushes_of_documents_stay_docs_against_the_record(self) -> None:
+        self.change("design/specs/area.md")
+        self.git("push", "-q", "origin", "next")
+        self.change("design/journal/S9.md")
+        self.assertEqual(self.mode(), "docs\n")
+
+    def test_nothing_changed_since_the_record_is_docs(self) -> None:
+        self.assertEqual(self.mode(), "docs\n")
+
+    def test_a_code_or_package_read_path_is_full(self) -> None:  # must-not-pass: the package suites read these
+        for label, paths in (("code", ("backend/src/app.py",)),
+                             ("a document and code", ("design/specs/area.md", "engine/src/x.py")),
+                             ("the backlog (backend test_tla_mapping.py)", ("design/backlog.md",)),
+                             ("the invariants (the run proof after the package suites)", ("design/INVARIANTS.md",)),
+                             ("the engine-jobs spec (backend tests)", ("design/specs/engine-jobs.md",)),
+                             ("its generated texts (backend tests)", ("design/generated/engine-job-texts.md",)),
+                             ("the mirror surface (engine test_surface.py)", ("design/specs/mirror/surface.toml",)),
+                             ("a folder the demo test says must not exist", ("design/demo/x.md",)),
+                             ("Markdown under frontend (prettier)", ("frontend/CLAUDE.md",)),
+                             ("a hook", (".githooks/notes.md.sh",)),
+                             ("a lock file", ("engine/uv.lock",)),
+                             ("a workflow", (".github/workflows/ci.yml",))):
+            with self.subTest(label):
+                self.git("reset", "-q", "--hard", self.green)
+                self.change(*paths)
+                self.assertEqual(self.mode(), "full\n")
+
+    def test_a_case_variant_of_a_package_read_is_full(self) -> None:  # one file to a case-insensitive disk
+        self.change("Design/Backlog.md")
+        self.assertEqual(self.mode(), "full\n")
+        self.git("reset", "-q", "--hard", self.green)
+        self.change("FRONTEND/notes.md")
+        self.assertEqual(self.mode(), "full\n")
+
+    def test_code_pushed_mid_slice_after_the_record_is_full(self) -> None:  # must-not-pass: the landing push
+        self.change("backend/src/app.py", message=f"S9: hand-off\n\n{MARK}\n")
+        self.git("push", "-q", "origin", "next")
+        self.change("design/journal/S9.md", message=f"S9: lands\n\n{TRAILERS}\n")
+        self.assertEqual(self.mode(), "full\n")
+
+    def test_a_deleted_or_renamed_code_file_is_full(self) -> None:
+        self.git("mv", "backend/src/app.py", "design/app.md")
+        self.git("commit", "-q", "-m", "S9: move")
+        self.assertEqual(self.mode(), "full\n")
+
+    def test_a_symlink_or_mode_change_to_a_link_is_full(self) -> None:
+        (self.clone / "design" / "link.md").symlink_to("../backend/src/app.py")
+        self.git("add", "-A")
+        self.git("commit", "-q", "-m", "S9: link")
+        self.assertEqual(self.mode(), "full\n")
+
+    def test_an_executable_document_is_docs(self) -> None:  # a regular file still; the mode bit runs nothing
+        (self.clone / "design" / "specs" / "area.md").chmod(0o755)
+        self.git("add", "-A")
+        self.git("commit", "-q", "-m", "S9: mode")
+        self.assertEqual(self.mode(), "docs\n")
+
+    def test_without_a_usable_record_it_is_full(self) -> None:  # must-not-pass: fails closed
+        self.change("design/specs/area.md")
+        for label, content in (("no record", None), ("empty", ""), ("not a sha", "HEAD\n"),
+                               ("a short sha", self.green[:12] + "\n"), ("two lines", f"{self.green}\n{self.green}\n"),
+                               ("a sha that is not here", "1" * 40 + "\n")):
+            with self.subTest(label):
+                (self.state() / GREEN).unlink(missing_ok=True)
+                if content is not None:
+                    (self.state() / GREEN).write_text(content)
+                self.assertEqual(self.mode(), "full\n")
+
+    def test_a_record_that_is_not_an_ancestor_is_full(self) -> None:
+        self.git("checkout", "-q", "-b", "side", self.green)
+        side = self.change("backend/src/app.py")
+        self.git("checkout", "-q", "next")
+        self.change("design/specs/area.md")
+        self.record(side)
+        self.assertEqual(self.mode(), "full\n")
+        # S0172 mutant no-ancestor-check: a side commit that differs from HEAD only in documents is still not below it
+        self.git("checkout", "-q", "-b", "side2", self.green)
+        side2 = self.change("design/journal/S8.md")
+        self.git("checkout", "-q", "next")
+        self.record(side2)
+        self.assertEqual(self.mode(), "full\n")
+
+    def test_a_tag_push_or_a_deletion_is_full(self) -> None:
+        self.change("design/specs/area.md")
+        self.git("tag", "-a", "-m", "t", "v9")
+        tag = self.git("rev-parse", "v9").strip()
+        self.assertEqual(self.mode(self.push_line() + f"refs/tags/v9 {tag} refs/tags/v9 {ZERO}\n"), "full\n")
+        self.assertEqual(self.mode(self.push_line() + f"(delete) {ZERO} refs/heads/old {self.green}\n"), "full\n")
+
+    def test_the_mid_slice_mark_still_wins(self) -> None:  # the lighter gate, as before
+        self.change("design/specs/area.md", message=f"S9: notes\n\n{MARK}\n")
+        self.assertEqual(self.mode(), "mid-slice\n")
+
+
+class GreenRecord(Scratch):
+    """`check_push.py --still HEAD --record MODE`: the record is written only after a clean, complete, green run."""
+
+    def setUp(self) -> None:
+        super().setUp()
+        sys.path.insert(0, str(SCRIPTS))
+        import check_push
+
+        self.cp = check_push
+        self.write("a.txt", "a\n")
+        self.tip = self.commit("S9: lands")
+        self.state = self.clone / ".git" / "finzytrack"
+        self.state.mkdir(parents=True, exist_ok=True)
+
+    def log(self, checks: list[tuple[str, str]], run: str = "r1") -> None:
+        import json
+        import time
+
+        (self.state / "last-run-pre-push.json").write_text(json.dumps(
+            {"run": run, "at": time.time(), "checks": [{"label": label, "status": status, "seconds": 1.0,
+                                                         "usual": None, "size_dependent": False}
+                                                        for label, status in checks]}))
+
+    def still(self, *extra: str, run: str = "r1") -> subprocess.CompletedProcess[str]:
+        return subprocess.run([sys.executable, str(SCRIPTS / "check_push.py"), "--still", self.tip, *extra],
+                              cwd=self.clone, env={**self.env, "FT_GATE_RUN": run}, capture_output=True, text=True)
+
+    def recorded(self) -> str | None:
+        p = self.state / GREEN
+        return p.read_text() if p.exists() else None
+
+    def green_run(self, mode: str) -> list[tuple[str, str]]:
+        return [(label, "passed") for label in ("staged-file guard (pushed commits a..b)", *self.cp.RECORD_NEEDS[mode],
+                                                "check times")]
+
+    def test_a_complete_green_run_records_head(self) -> None:
+        for mode in ("full", "docs"):
+            with self.subTest(mode):
+                (self.state / GREEN).unlink(missing_ok=True)
+                self.log(self.green_run(mode))
+                r = self.still("--record", mode)
+                self.assertEqual(r.returncode, 0, r.stderr)
+                self.assertEqual(self.recorded(), self.tip + "\n")
+
+    def test_no_record_unless_everything_holds(self) -> None:  # must-not-pass
+        full = self.green_run("full")
+        failed = [(label, "failed" if label == "engine tests" else status) for label, status in full]
+        hung = [(label, "hung" if label == "backend tests" else status) for label, status in full]
+        cases = {
+            "a failed check": (failed, ("--record", "full"), "r1"),
+            "a hung check": (hung, ("--record", "full"), "r1"),
+            "a required check missing": ([c for c in full if c[0] != "frontend unit tests"], ("--record", "full"),
+                                         "r1"),
+            "a docs run recorded as full": (self.green_run("docs"), ("--record", "full"), "r1"),
+            "the log of another run": (full, ("--record", "full"), "r2"),
+            "an empty log": ([], ("--record", "full"), "r1"),
+            "the mid-slice mode": (full, ("--record", "mid-slice"), "r1"),
+            "a near mode": (full, ("--record", " full"), "r1"),
+            "no mode": (full, (), "r1"),
+        }
+        for label, (checks, extra, run) in cases.items():
+            with self.subTest(label):
+                (self.state / GREEN).unlink(missing_ok=True)
+                self.log(checks, run="r1")
+                r = self.still(*extra, run=run)
+                self.assertEqual(r.returncode, 0, r.stderr)  # the tree check itself passed
+                self.assertIsNone(self.recorded())
+
+    def test_a_tree_that_changed_is_refused_and_not_recorded(self) -> None:  # must-not-pass
+        self.log(self.green_run("full"))
+        self.write("a.txt", "changed\n")
+        r = self.still("--record", "full")
+        self.assertEqual(r.returncode, 1)
+        self.assertIsNone(self.recorded())
+
+    def test_head_that_moved_is_refused_and_not_recorded(self) -> None:
+        self.log(self.green_run("full"))
+        self.write("b.txt", "b\n")
+        self.commit("S9: more")
+        r = self.still("--record", "full")
+        self.assertEqual(r.returncode, 1)
+        self.assertIsNone(self.recorded())
+
+    def test_an_old_record_is_replaced_only_by_a_green_run(self) -> None:
+        (self.state / GREEN).write_text("1" * 40 + "\n")
+        self.log([(label, "failed" if label == "engine tests" else s) for label, s in self.green_run("full")])
+        self.still("--record", "full")
+        self.assertEqual(self.recorded(), "1" * 40 + "\n")
+
+
+class DocsSelectionInventory(unittest.TestCase):
+    """The docs mode's selection, by which checks read which paths (the S0172 journal): code in the package trees that
+    names a `design/` path or a Markdown file is in the reviewed list below, with the paths it reads; each path it
+    reads is one `check_push.doc_path` refuses. Stated limit: the scan sees a path written as a literal (`"design"`,
+    `'design/...'`, `../design/`, `.md` in quotes); a path built from parts, or read through a script the test runs, is
+    not seen (the scripts under `scripts/` that package tests run read no document: `check_engine_boundary.py` and
+    `check_money_dates.py` read Python)."""
+
+    # file -> the document paths it reads (the generators only write theirs; `check_generated.py`, a docs-mode check,
+    # compares them)
+    READERS = {
+        "backend/scripts/gen_engine_job_texts.py": (),
+        "backend/scripts/gen_statecharts.py": (),
+        "backend/tests/architecture/test_tla_mapping.py": ("design/backlog.md",),
+        "backend/tests/content/test_gen_demo_script.py": ("design/demo", "design/s0027-case-probe"),
+        "backend/tests/platform/test_engine_job_texts_spec.py": ("design/specs/engine-jobs.md",
+                                                                 "design/generated/engine-job-texts.md"),
+        "backend/tests/platform/test_save_job.py": ("design/specs/engine-jobs.md",
+                                                    "design/generated/engine-job-texts.md"),
+        "engine/tests/mirror/test_surface.py": ("design/specs/mirror/surface.toml",),
+    }
+    NAMES_A_DOCUMENT = re.compile(r"""["']design["'/]|\.\./design/|["']\.md["']|\*\.md""")
+
+    def test_every_package_file_that_names_a_document_is_reviewed(self) -> None:
+        files = subprocess.run(["git", "ls-files", "-z", "--", "backend", "engine", "frontend", "shell"], cwd=REPO,
+                               capture_output=True, check=True).stdout.decode().split("\0")
+        found = set()
+        for rel in files:
+            if not rel or not re.search(r"\.(?:py|pyi|ts|mts|cts|js|mjs|cjs|vue|rs|toml|json)$", rel):
+                continue
+            text = (REPO / rel).read_text(encoding="utf-8", errors="replace")
+            if self.NAMES_A_DOCUMENT.search(text):
+                found.add(rel)
+        self.assertEqual(sorted(found), sorted(self.READERS))
+
+    def test_each_path_a_package_reads_is_not_a_doc_path(self) -> None:
+        sys.path.insert(0, str(SCRIPTS))
+        import check_push
+
+        for rel, paths in self.READERS.items():
+            for path in paths:
+                with self.subTest(rel=rel, path=path):
+                    self.assertFalse(check_push.doc_path(path))
+                    self.assertFalse(check_push.doc_path(path + "/x.md"))
+
+    def test_the_rule_on_its_own(self) -> None:
+        sys.path.insert(0, str(SCRIPTS))
+        import check_push
+
+        for path in ("design/journal/S1.md", "design/capabilities.toml", "README.md", "engine/CLAUDE.md",
+                     "design/specs/write-path/intent-table.toml", "formal/tla/engine-jobs/MAPPING.md"):
+            self.assertTrue(check_push.doc_path(path), path)
+        for path in ("design/backlog.md", "design/INVARIANTS.md", "frontend/CLAUDE.md", "frontend/src/x/PATCHES.md",
+                     "backend/src/a.py", "design/x.py.md/../a.py", "scripts/x.py", "design.md/x.py", "a.mdx",
+                     "design/demo", "Design/Backlog.md", "", "design/"):
+            self.assertFalse(check_push.doc_path(path), path)
+
+
 # The stub check timer for HookModes: it records each `run` label, runs only `true` and `false` (the canary), and
 # passes every other check without running it.
 STUB_TIMER = '''import os, subprocess, sys
@@ -734,6 +1029,12 @@ MID_SLICE_CHECKS = [
     "check times",
     "tree unchanged during the checks",
 ]
+# What a docs push runs (S0172, BL-0317): the mid-slice set and the checks that read documents, before the report.
+DOCS_ONLY_CHECKS = ["check-script meta-tests", "capability map", "generated artifacts", "write corpus", "oracle tests"]
+DOCS_CHECKS = MID_SLICE_CHECKS[:-2] + DOCS_ONLY_CHECKS + MID_SLICE_CHECKS[-2:]
+# Checks a green record does not require in the log: the canary (its own run), the range checks (named per range), the
+# report and the last tree check (the record step itself)
+NOT_REQUIRED = {"canary", "check times", "tree unchanged during the checks"}
 # The privacy and real-data guards and the preconditions' last check: never skipped (INV-23, INV-24)
 GUARDS = ["staged-file guard (pushed commits <range>)", "privacy scan (pushed commits and messages <range>)",
           "staged-file guard (all tracked files)", "privacy scan (all tracked files)",
@@ -802,6 +1103,37 @@ class HookModes(Scratch):
             self.assertIn(label, self.all_checks)
         self.assertGreater(len(self.all_checks), len(MID_SLICE_CHECKS) + 20)
 
+    def docs_push(self, path: str = "design/notes.md") -> tuple[int, list[str], str]:
+        state = self.clone / ".git" / "finzytrack"
+        state.mkdir(parents=True, exist_ok=True)
+        (state / "green-push").write_text(self.head() + "\n")
+        self.write(path, "notes\n")
+        self.git("add", "-A")
+        self.git("commit", "-q", "-m", f"S9: notes\n\n{TRAILERS}")
+        return self.run_hook()
+
+    def test_a_docs_push_runs_exactly_the_docs_checks(self) -> None:  # S0172 (BL-0317)
+        code, labels, err = self.docs_push()
+        self.assertEqual(code, 0, err)
+        self.assertEqual(labels, DOCS_CHECKS, err)
+        self.assertIn("only documents changed", err)
+
+    def test_a_push_with_code_since_the_record_runs_every_check(self) -> None:  # must-not-pass (S0172)
+        code, labels, err = self.docs_push("engine/src/x.py")
+        self.assertEqual(code, 0, err)
+        self.assertEqual(labels, self.everything)
+
+    def test_the_record_requires_exactly_what_each_mode_runs(self) -> None:  # S0172: the record step's list
+        sys.path.insert(0, str(SCRIPTS))
+        import check_push
+
+        def required(labels: list[str]) -> list[str]:
+            return [x for x in labels if x not in NOT_REQUIRED and "<range>" not in x]
+
+        self.assertEqual(sorted(check_push.RECORD_NEEDS["full"]), sorted(required(self.everything)))
+        self.assertEqual(sorted(check_push.RECORD_NEEDS["docs"]), sorted(required(DOCS_CHECKS)))
+        self.assertEqual(set(check_push.RECORD_NEEDS), {"full", "docs"})
+
     def test_a_marked_push_runs_exactly_the_mid_slice_checks(self) -> None:
         code, labels, err = self.push(f"S9: work\n\nbody\n\n{MARK}\n{TRAILERS}\n")
         self.assertEqual(code, 0, err)
@@ -856,7 +1188,11 @@ class HookModes(Scratch):
         for label, mode_step in (("it prints mid-slice and fails", 'print("mid-slice"); sys.exit(1)'),
                                  ("it prints a near value", 'print(" mid-slice"); sys.exit(0)'),
                                  ("it prints two lines", 'print("mid-slice"); print("full"); sys.exit(0)'),
-                                 ("it prints nothing", "sys.exit(0)")):
+                                 ("it prints nothing", "sys.exit(0)"),
+                                 # S0172: the docs mode, failing or misspelled, runs everything too
+                                 ("it prints docs and fails", 'print("docs"); sys.exit(1)'),
+                                 ("it prints a near docs", 'print("docs "); sys.exit(0)'),
+                                 ("it prints docs twice", 'print("docs"); print("docs"); sys.exit(0)')):
             with self.subTest(label):
                 wrapped = real.replace('if __name__ == "__main__":\n',
                                        'if __name__ == "__main__" and sys.argv[1:2] == ["--mode"]:\n    '

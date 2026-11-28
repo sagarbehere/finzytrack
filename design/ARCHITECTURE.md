@@ -1017,7 +1017,7 @@ The versions below are the newest stable releases published on or before **2026-
 | pyright | 1.1.414 | **the single type gate, in strict mode** (ADR-0050: `LiteralString` support and speed), run once per target platform with `--pythonplatform` (`scripts/pyright_platforms.py`: macOS and Linux, S0113; Windows since S0127, BL-0260), the pinned config unchanged. mypy is not run |
 | ruff | 0.17.0 | format + lint, incl. `TID251` banned APIs, `DTZ`, `BLE`, `S`, `TRY` |
 | import-linter | 2.15 | §2.4 contracts |
-| pytest | 9.1.1 | with pytest-xdist 3.8.0 and coverage 7.16.2 |
+| pytest | 9.1.1 | with pytest-xdist 3.8.0 (also in the engine's dev group since S0172, BL-0317) and coverage 7.16.2 |
 | hypothesis | 6.168.4 | properties + `RuleBasedStateMachine`; also in the engine's dev group (S0051) |
 | syrupy | 6.1.1 | golden snapshots (subject to the golden change rule in `PROCESS.md`) |
 | mutmut | 3.8.0 | T2 mutation testing |

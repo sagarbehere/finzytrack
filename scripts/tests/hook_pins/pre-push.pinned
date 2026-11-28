@@ -75,6 +75,11 @@ run "cargo 14-day rule (new entries verified)" --size-dependent python3 scripts/
 # tree, so the next unmarked push, on a tree that holds this commit, runs them. The range checks (deferrals, Cargo)
 # stay above: their range starts at the remote's tip, which this push moves. Anything but exactly `mid-slice` from a
 # step that passed, including a failing step, runs everything.
+# S0172 (BL-0317; owner, 2026-11-28, IMP-0081): `docs` when every path changed since this clone's green record (the
+# last commit that passed a full or docs gate here, written by the last step below) is a document no package check
+# reads: under design/ or Markdown, never Markdown under frontend/ nor a document a package test reads
+# (check_push.PACKAGE_READS, from the S0172 journal's inventory). Then the doc checks run and the package checks do
+# not. Anything but exactly `docs` runs the package checks.
 if ! mode="$(printf '%s\n' "$refs" | python3 scripts/check_push.py --mode)"; then mode="full"; fi
 if [[ "$mode" != "mid-slice" ]]; then
   # In parallel, one process per test class; the same tests as `unittest discover -s scripts/tests` (S0034).
@@ -89,48 +94,53 @@ if [[ "$mode" != "mid-slice" ]]; then
   # meta-test runner since S0105: exactly the tests unittest discover finds, with a JUnit report.
   run "oracle tests" "$uv_bin" run --project scripts/oracle --locked python scripts/run_meta_tests.py --start scripts/oracle/tests --junit "$reports/oracle.xml"
 
-  # S0031 (M3): format and lint over the whole tree at push (pre-commit lints only staged files, and reads the
-  # working-tree copy).
-  if [[ -f backend/pyproject.toml ]]; then
-    run "ruff format (backend)" bash -c "cd backend && .venv/bin/ruff format --check --config ruff.toml ."
-    run "ruff lint (backend)" bash -c "cd backend && .venv/bin/ruff check --config ruff.toml ."
-    # S0113: strict types once per target platform (macOS, Linux and Windows since S0127, in parallel).
-    run "pyright" python3 scripts/pyright_platforms.py backend
-    run "import contracts" bash -c "cd backend && .venv/bin/lint-imports"
-    run "declared dependencies" bash -c "cd backend && .venv/bin/deptry src"
-    # S0147 (BL-0309): the process tests must run here; a refused process probe fails the run instead of skipping.
-    run "backend tests" bash -c "cd backend && FT_REQUIRE_PROCESS_TESTS=1 .venv/bin/pytest -q -x --junitxml='$reports/backend.xml'"
+  if [[ "$mode" != "docs" ]]; then
+    # S0031 (M3): format and lint over the whole tree at push (pre-commit lints only staged files, and reads the
+    # working-tree copy).
+    if [[ -f backend/pyproject.toml ]]; then
+      run "ruff format (backend)" bash -c "cd backend && .venv/bin/ruff format --check --config ruff.toml ."
+      run "ruff lint (backend)" bash -c "cd backend && .venv/bin/ruff check --config ruff.toml ."
+      # S0113: strict types once per target platform (macOS, Linux and Windows since S0127, in parallel).
+      run "pyright" python3 scripts/pyright_platforms.py backend
+      run "import contracts" bash -c "cd backend && .venv/bin/lint-imports"
+      run "declared dependencies" bash -c "cd backend && .venv/bin/deptry src"
+      # S0147 (BL-0309): the process tests must run here; a refused process probe fails the run instead of skipping.
+      # S0172 (BL-0317): in parallel, one worker per CPU; tests that share a resource carry `xdist_group` marks, which
+      # `--dist loadgroup` keeps on one worker; `-x` stops every worker at the first failure.
+      run "backend tests" bash -c "cd backend && FT_REQUIRE_PROCESS_TESTS=1 .venv/bin/pytest -q -x -n auto --dist loadgroup --junitxml='$reports/backend.xml'"
+    fi
+    # The ledger engine, its own environment (S0035, ADR-0054): format, lint, strict types and tests, incl. its
+    # architecture test (the import boundary). The backend tests above also need engine/.venv: they spawn the engine.
+    if [[ -f engine/pyproject.toml ]]; then
+      run "ruff format (engine)" bash -c "cd engine && .venv/bin/ruff format --check --config ruff.toml ."
+      run "ruff lint (engine)" bash -c "cd engine && .venv/bin/ruff check --config ruff.toml ."
+      run "pyright (engine)" python3 scripts/pyright_platforms.py engine
+      run "engine tests" bash -c "cd engine && .venv/bin/python -m pytest -q -x -n auto --dist loadgroup --junitxml='$reports/engine.xml'"
+    fi
+    if [[ -f shell/src-tauri/Cargo.toml ]]; then
+      cargo_bin="$(command -v cargo || echo "$HOME/.cargo/bin/cargo")"
+      run "rustfmt" bash -c "cd shell/src-tauri && $cargo_bin fmt --check"
+      run "clippy" bash -c "cd shell/src-tauri && $cargo_bin clippy --all-targets --locked --quiet -- -D warnings"
+      run "shell unit tests" bash -c "cd shell/src-tauri && $cargo_bin test --locked --quiet"
+    fi
+    if [[ -f frontend/package.json ]]; then
+      run "prettier (frontend)" bash -c "cd frontend && node_modules/.bin/prettier --check ."
+      run "eslint (frontend)" bash -c "cd frontend && node_modules/.bin/eslint --max-warnings 0 ."
+      run "vue-tsc" bash -c "cd frontend && node_modules/.bin/vue-tsc --noEmit"
+      # --allowOnly=false: a `.only` in any spelling (`it.only`, `{ only: true }`, aliases) fails the run instead of
+      # skipping the file's other tests (S0031 verifier R2-2).
+      run "frontend unit tests" bash -c "cd frontend && node_modules/.bin/vitest run --allowOnly=false --reporter=default --reporter=junit --outputFile.junit='$reports/frontend.xml'"
+      run "unused code and dependencies (knip)" bash -c "cd frontend && node_modules/.bin/knip"
+    fi
+    # After the last test runner (S0105, BL-0078): the enforcement tests ran and skipped none.
+    run "enforcement tests ran" python3 scripts/check_invariants.py --ran "$reports"
   fi
-  # The ledger engine, its own environment (S0035, ADR-0054): format, lint, strict types and tests, incl. its
-  # architecture test (the import boundary). The backend tests above also need engine/.venv: they spawn the engine.
-  if [[ -f engine/pyproject.toml ]]; then
-    run "ruff format (engine)" bash -c "cd engine && .venv/bin/ruff format --check --config ruff.toml ."
-    run "ruff lint (engine)" bash -c "cd engine && .venv/bin/ruff check --config ruff.toml ."
-    run "pyright (engine)" python3 scripts/pyright_platforms.py engine
-    run "engine tests" bash -c "cd engine && .venv/bin/python -m pytest -q -x --junitxml='$reports/engine.xml'"
-  fi
-  if [[ -f shell/src-tauri/Cargo.toml ]]; then
-    cargo_bin="$(command -v cargo || echo "$HOME/.cargo/bin/cargo")"
-    run "rustfmt" bash -c "cd shell/src-tauri && $cargo_bin fmt --check"
-    run "clippy" bash -c "cd shell/src-tauri && $cargo_bin clippy --all-targets --locked --quiet -- -D warnings"
-    run "shell unit tests" bash -c "cd shell/src-tauri && $cargo_bin test --locked --quiet"
-  fi
-  if [[ -f frontend/package.json ]]; then
-    run "prettier (frontend)" bash -c "cd frontend && node_modules/.bin/prettier --check ."
-    run "eslint (frontend)" bash -c "cd frontend && node_modules/.bin/eslint --max-warnings 0 ."
-    run "vue-tsc" bash -c "cd frontend && node_modules/.bin/vue-tsc --noEmit"
-    # --allowOnly=false: a `.only` in any spelling (`it.only`, `{ only: true }`, aliases) fails the run instead of
-    # skipping the file's other tests (S0031 verifier R2-2).
-    run "frontend unit tests" bash -c "cd frontend && node_modules/.bin/vitest run --allowOnly=false --reporter=default --reporter=junit --outputFile.junit='$reports/frontend.xml'"
-    run "unused code and dependencies (knip)" bash -c "cd frontend && node_modules/.bin/knip"
-  fi
-  # After the last test runner (S0105, BL-0078): the enforcement tests ran and skipped none.
-  run "enforcement tests ran" python3 scripts/check_invariants.py --ran "$reports"
 fi
 # Last (S0031 verifier F3): HEAD and the tree are still what the checks started on; a process that changed the
-# tree during the checks changed what they tested.
+# tree during the checks changed what they tested. With the tree unchanged, a full or docs run whose every check
+# passed records HEAD as this clone's green commit (S0172; check_push.py --record).
 # Information only (it never fails): this push's check times against their usual times, and the total (S0034).
 run "check times" python3 scripts/gate_timer.py report pre-push
-run "tree unchanged during the checks" python3 scripts/check_push.py --still "$head_at_start"
+run "tree unchanged during the checks" python3 scripts/check_push.py --still "$head_at_start" --record "$mode"
 rm -rf "$reports"
 exit "$fail"
