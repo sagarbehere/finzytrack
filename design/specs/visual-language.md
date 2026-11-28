@@ -3,7 +3,7 @@
 ## Orientation
 - **What this is:** the look of v0.4, chosen by the owner on 2026-11-28 from a design canvas (the board "v0.3 · 4 Synthesis": v0.3's sidebar and top bar, refined, with the table of option "v0.3 · 3"). Rules for presentation only: which token draws what, how the shell, tables, filters, badges, buttons, links and fields look, density, dark mode and the voice of short texts. What a screen shows (its information elements) is each vertical's design step (§2).
 - **Where the code is:** the tokens in `frontend/src/app/theme.css` (the only place a colour, size or shadow value is written); the raw-colour lint `frontend/scripts/raw-colours.mjs` (ESLint rule `ft/no-raw-colour`); the destructive button `frontend/src/components/app/DestructiveButton.vue`; the vendored copies in `frontend/src/components/ui/` (button, input, checkbox); the dev-only gallery `frontend/src/app/gallery/` (§13).
-- **Not built yet:** the theme toggle and following an OS switch live (CAP-UI-THEME's later slice); a compact density (§10 says how it would be added); the primitives the gallery only shows as specimens (§13's table names each one's slice); the Inter font file until the owner installs it (S0170's hand-off); how screens pass HTML attributes to vendored components under the type gate (BL-0326, an owner question).
+- **Not built yet:** the theme toggle and following an OS switch live (CAP-UI-THEME's later slice); a compact density (§10 says how it would be added); the primitives the gallery only shows as specimens (§13's table names each one's slice); the Inter font file until the owner installs it (BL-0328); how screens pass HTML attributes to vendored components under the type gate (BL-0326, an owner question).
 - **Decisions it applies:** ADR-0035 and its amendments (two layers; recorded patches; the look, one theme file, no user theming: amendment of 2026-11-28, S0170), ADR-0043 (same capabilities, screens may be re-imagined), ADR-0040 (the CSP: no inline styles, fonts served by the app), ADR-0024 (account types come from the backend, never from a name).
 - **Invariants:** INV-18 (WCAG 2.2 AA: every pair the look draws is checked in both modes), INV-12 (presentation in components, rules elsewhere), INV-23 (the gallery's figures are invented).
 - **Sources:** the owner's words are quoted in `design/journal/S0170-design-foundations.md` and ADR-0035's amendment.
@@ -40,7 +40,7 @@
 Text reaches 4.5:1 on every surface it is drawn on, and the field edge and the focus ring 3:1, in both modes (INV-18; the test lists each pair).
 
 ## 4. Type
-- The face is **Inter** (variable), served by the app itself: no font is fetched at run time (the CSP and offline use). Until the font file is installed the system font stands in (`--font-sans`: `'Inter Variable', Inter, system-ui, …`).
+- The face is **Inter** (variable), served by the app itself: no font is fetched at run time (the CSP and offline use). Until the font file is installed (BL-0328) the system font stands in (`--font-sans`: `'Inter Variable', Inter, system-ui, …`).
 - Figures are tabular everywhere, so amounts line up.
 - Sizes: body 15 px; table 14 px; table header 12.5 px; secondary cells 13 px; badges 12 px; page title 26 px bold, tracking -0.02 em; the app name 20 px bold. Buttons and controls 14 px (the vendored `text-sm`).
 

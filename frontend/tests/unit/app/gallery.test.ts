@@ -67,6 +67,14 @@ describe('[S0170] the design gallery', () => {
     expect([chevrons('Assets'), chevrons('Investments'), chevrons('HDFC Savings'), chevrons('Chase Checking')]).toEqual(
       [1, 1, 0, 0],
     )
+    // And which way it points (S0170 verifier round 2 V2-2): down on an open parent, right on a closed one.
+    const icon = (name: string) =>
+      rows
+        .find((r) => r.find('td').text() === name)
+        ?.find('td svg')
+        .classes() ?? []
+    expect(icon('Assets')).toContain('lucide-chevron-down')
+    expect(icon('Investments')).toContain('lucide-chevron-right')
   })
 
   it('draws the filters: a segmented period, a filter field, a select and a toggle', () => {
