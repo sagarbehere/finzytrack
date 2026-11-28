@@ -49,12 +49,6 @@ const PERIODS = ['All time', 'YTD', 'This month']
 const PERIOD = 'YTD'
 const segment = (on: boolean) =>
   on ? 'bg-card text-foreground shadow-segment hover:bg-card' : 'text-muted-foreground hover:bg-transparent'
-// HTML attributes for the vendored Button and Input go through `v-bind` objects until the type gate accepts them
-// (TODO(BL-0326): the owner chose to declare them once in vendored-ui.d.ts, the slice after S0170); `strictTemplates`
-// refuses them as attributes, though Vue applies them to the root element either way.
-const label = (text: string) => ({ 'aria-label': text })
-const pressed = (on: boolean) => ({ 'aria-pressed': on })
-const search = (name: string, placeholder: string) => ({ type: 'search', 'aria-label': name, placeholder })
 const SELECT =
   'h-9 rounded-lg border border-input bg-card px-2.5 text-sm text-foreground outline-none focus-visible:border-ring focus-visible:ring-3 focus-visible:ring-ring/50'
 </script>
@@ -85,22 +79,20 @@ const SELECT =
 
     <div class="flex min-w-0 flex-1 flex-col">
       <header class="flex flex-wrap items-center gap-3 border-b border-border bg-card px-8 py-3">
-        <Button variant="ghost" size="icon" v-bind="label('Back')" class="text-muted-foreground"><ArrowLeft /></Button>
-        <Button variant="ghost" size="icon" v-bind="label('Forward')" class="text-muted-foreground"
-          ><ArrowRight
-        /></Button>
+        <Button variant="ghost" size="icon" aria-label="Back" class="text-muted-foreground"><ArrowLeft /></Button>
+        <Button variant="ghost" size="icon" aria-label="Forward" class="text-muted-foreground"><ArrowRight /></Button>
         <div class="relative ml-2 w-90 max-w-full">
           <Search class="pointer-events-none absolute top-1/2 left-3 size-4 -translate-y-1/2 text-muted-foreground" />
           <Input
-            v-bind="search('Search everything', 'Search transactions, accounts…')"
+            type="search"
+            aria-label="Search everything"
+            placeholder="Search transactions, accounts…"
             class="rounded-lg border-0 bg-secondary pl-9 shadow-none dark:bg-secondary"
           />
         </div>
         <span class="ml-auto flex gap-1">
-          <Button variant="ghost" size="icon" v-bind="label('Notifications')" class="text-muted-foreground"
-            ><Bell
-          /></Button>
-          <Button variant="ghost" size="icon" v-bind="label('Theme')" class="text-muted-foreground"><Sun /></Button>
+          <Button variant="ghost" size="icon" aria-label="Notifications" class="text-muted-foreground"><Bell /></Button>
+          <Button variant="ghost" size="icon" aria-label="Theme" class="text-muted-foreground"><Sun /></Button>
         </span>
       </header>
 
@@ -120,18 +112,23 @@ const SELECT =
               :key="period"
               variant="ghost"
               size="sm"
-              v-bind="pressed(period === PERIOD)"
+              :aria-pressed="period === PERIOD"
               :class="segment(period === PERIOD)"
               >{{ period }}</Button
             >
-            <Button variant="ghost" size="sm" v-bind="pressed(false)" :class="segment(false)">
+            <Button variant="ghost" size="sm" aria-pressed="false" :class="segment(false)">
               More<ChevronDown class="size-3.5" />
             </Button>
           </div>
           <span class="text-sm text-muted-foreground">1 Jan – 28 Nov 2026</span>
           <div class="relative ml-auto w-60">
             <Search class="pointer-events-none absolute top-1/2 left-3 size-4 -translate-y-1/2 text-muted-foreground" />
-            <Input v-bind="search('Filter accounts', 'Filter accounts')" class="rounded-lg bg-card pl-9 dark:bg-card" />
+            <Input
+              type="search"
+              aria-label="Filter accounts"
+              placeholder="Filter accounts"
+              class="rounded-lg bg-card pl-9 dark:bg-card"
+            />
           </div>
           <label for="g-type" class="flex items-center gap-2 text-sm text-muted-foreground">
             Type
@@ -249,7 +246,7 @@ const SELECT =
                 <Button variant="ghost">Skip</Button>
                 <Button variant="link">Details</Button>
                 <DestructiveButton><Trash2 />Delete</DestructiveButton>
-                <Button v-bind="{ disabled: true }">Disabled</Button>
+                <Button disabled>Disabled</Button>
               </div>
             </section>
 
@@ -284,18 +281,12 @@ const SELECT =
               <h3 id="g-fields" class="font-semibold">Fields</h3>
               <label for="g-amount" class="flex flex-col gap-1.5 text-sm font-medium">
                 Amount
-                <Input
-                  v-bind="{ id: 'g-amount', placeholder: '0.00', 'aria-describedby': 'g-amount-help' }"
-                  class="font-normal"
-                />
+                <Input id="g-amount" placeholder="0.00" aria-describedby="g-amount-help" class="font-normal" />
               </label>
               <p id="g-amount-help" class="-mt-1.5 text-sm text-muted-foreground">Use the account's currency.</p>
               <label for="g-payee" class="flex flex-col gap-1.5 text-sm font-medium">
                 Payee
-                <Input
-                  v-bind="{ id: 'g-payee', 'aria-invalid': 'true', 'aria-describedby': 'g-payee-error' }"
-                  class="font-normal"
-                />
+                <Input id="g-payee" aria-invalid="true" aria-describedby="g-payee-error" class="font-normal" />
               </label>
               <p id="g-payee-error" class="-mt-1.5 text-sm text-destructive">Enter a payee.</p>
             </section>

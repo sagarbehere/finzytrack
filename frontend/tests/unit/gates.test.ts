@@ -676,6 +676,50 @@ describe('[ADR-0035] vendored copies: only the two style rules, the raw-colour r
   })
 })
 
+describe('[EP-22] the attributes the type gate accepts on every component (ADR-0035 amendments; S0169, BL-0326)', () => {
+  // Owner, 2026-11-29: "Declare once (Recommended)": every ARIA attribute and `id`, `type`, `disabled`, `placeholder`
+  // are declared once, beside the copies' data-* names; only these names. Widening the list is a deliberate edit here.
+  const code = (file: string) =>
+    readFileSync(`${root}/${file}`, 'utf8')
+      .split('\n')
+      .filter((line) => !line.startsWith('//'))
+      .join('\n')
+
+  it('is exactly the reviewed declaration', () => {
+    expect(code('src/app/vendored-ui.d.ts')).toBe(
+      [
+        "import type { AriaAttributes, InputHTMLAttributes } from 'vue'",
+        '',
+        "declare module 'vue' {",
+        '  interface AllowedComponentProps',
+        "    extends AriaAttributes, Pick<InputHTMLAttributes, 'id' | 'type' | 'disabled' | 'placeholder'> {",
+        '    dataSlot?: string',
+        '    dataVariant?: unknown',
+        '    dataSize?: unknown',
+        '  }',
+        '  interface HTMLAttributes {',
+        "    'data-slot'?: string",
+        '  }',
+        '}',
+        '',
+      ].join('\n'),
+    )
+  })
+
+  // The must-refuse cases live in a template vue-tsc checks; each must stay under its expect-error line, which fails
+  // the type gate if the case is ever accepted.
+  it.each([
+    ['a misspelt prop', '<Button varient="ghost">'],
+    ['an unlisted attribute on a button', '<Button title="Unlisted">'],
+    ['an unlisted attribute on an input', '<Input name="q" />'],
+  ])('keeps %s refused by vue-tsc', (_label, tag) => {
+    const lines = readFileSync(`${root}/tests/unit/components/fixtures/VendoredAttrs.vue`, 'utf8').split('\n')
+    const at = lines.findIndex((line) => line.trim().startsWith(tag))
+    expect(at, tag).toBeGreaterThan(0)
+    expect(lines[at - 1]?.trim()).toMatch(/^<!-- @vue-expect-error /)
+  })
+})
+
 describe('[EP-22] the knip config', () => {
   // Seeded plant E12: an `ignore` of src/** hid every unused file and export while knip stayed green.
   it('is exactly the reviewed one @regression-guard', () => {

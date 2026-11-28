@@ -2,7 +2,7 @@
 
 This record decides the UI component layers, the theme, accessibility rules and lint guards.
 
-- **Status:** Accepted. Amended 2026-10-29 (Vue 3), 2026-11-28 (recorded type-gate patches in vendored copies) and 2026-11-28 (the look: one theme file, no user theming; S0170).
+- **Status:** Accepted. Amended 2026-10-29 (Vue 3), 2026-11-28 (recorded type-gate patches in vendored copies), 2026-11-28 (the look: one theme file, no user theming; S0170) and 2026-11-29 (plain HTML attributes on vendored components; S0171).
 - **Date:** 2026-10-24
 - **Deciders:** owner
 - **Area:** frontend, UI, accessibility
@@ -53,6 +53,7 @@ Owner, 2026-11-28, in session: "Patch + record (Recommended)", on `design/inbox/
 - **Gate scoping for `src/components/ui/` only:** prettier skips it, and ESLint turns off `vue/multi-word-component-names` and `vue/require-default-prop` there (shadcn-vue names its components `Button`, `Input` and leaves optional props without defaults). Every other rule stays on there, type-checked, accessibility and layer rules included; `tests/unit/gates.test.ts` pins that only those two rules differ.
 - The `data-*` attributes the copies set (`data-slot`, `data-variant`, `data-size`) are declared in our own type file (`src/app/vendored-ui.d.ts`), not by a patch.
 - **Fact correction (2026-11-29, S0170 verifier F4):** "only those two rules differ" held until S0170; since then three rules are off in `src/components/ui/`: the two style rules and the raw-colour rule `ft/no-raw-colour` (the amendment below), and `tests/unit/gates.test.ts` pins those three.
+- **Widened (2026-11-29, S0171; BL-0326):** owner, 2026-11-29, in session: "Declare once (Recommended)", option 1 of `design/inbox/answered/20261128-vendored-attrs-strict-templates.md`. `src/app/vendored-ui.d.ts` declares, on every component, these names and the listed HTML attributes: every ARIA attribute (Vue's `AriaAttributes`) and `id`, `type`, `disabled`, `placeholder`, which Vue passes to the root element. Only these; any other attribute or a misspelt prop is still refused (`tests/unit/components/fixtures/VendoredAttrs.vue` under `vue-tsc`; the declaration is pinned in `tests/unit/gates.test.ts`). The accepted cost: a component that ignores one of them (a `disabled` it does not apply) is not refused at type level, only by its tests. A name is added by a reviewed edit of both files.
 
 ## Amendment (2026-11-28): the look, one theme file, no user theming
 

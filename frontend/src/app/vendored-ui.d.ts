@@ -1,10 +1,17 @@
-// The data-* attributes the vendored shadcn-vue copies set (src/components/ui), declared so `strictTemplates`
-// accepts them without a patch to the copies (ADR-0035, amendment of 2026-11-28). Only these names; Vue camelizes
-// an attribute passed to a component, so the component form is camelCase.
-export {}
+// Attributes `strictTemplates` accepts on every component without a patch to the vendored shadcn-vue copies
+// (src/components/ui; ADR-0035, amendments of 2026-11-28 and 2026-11-29). Vue passes an attribute a component does
+// not declare as a prop to its root element, so these reach the rendered element.
+// - The data-* attributes the copies set (S0169). Vue camelizes an attribute passed to a component, so the component
+//   form is camelCase.
+// - Every ARIA attribute (Vue's own `AriaAttributes`) and `id`, `type`, `disabled`, `placeholder` (BL-0326; owner,
+//   2026-11-29: "Declare once (Recommended)"), so a screen writes `<Button disabled aria-label="Back">`.
+// Only these names: any other attribute, or a misspelt prop, is still refused (tests/unit/components/fixtures/
+// VendoredAttrs.vue, checked by `vue-tsc`; the list is pinned in tests/unit/gates.test.ts).
+import type { AriaAttributes, InputHTMLAttributes } from 'vue'
 
 declare module 'vue' {
-  interface AllowedComponentProps {
+  interface AllowedComponentProps
+    extends AriaAttributes, Pick<InputHTMLAttributes, 'id' | 'type' | 'disabled' | 'placeholder'> {
     dataSlot?: string
     dataVariant?: unknown
     dataSize?: unknown

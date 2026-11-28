@@ -8,6 +8,7 @@ import { h } from 'vue'
 
 import { Button } from '../../../src/components/ui/button'
 import { Input } from '../../../src/components/ui/input'
+import VendoredAttrs from './fixtures/VendoredAttrs.vue'
 
 describe('[L9-16] the button primitive', () => {
   it('renders a native button with its variant and size', () => {
@@ -58,6 +59,21 @@ describe('[L9-16] the input primitive', () => {
 
   it('is 16 px on small screens (the vendored text-base) before our touch rule applies', () => {
     expect(mount(Input).get('input').classes()).toContain('text-base')
+  })
+})
+
+describe('[BL-0326] plain HTML attributes written in a template reach the root element', () => {
+  // @regression-guard: Vue applied them before BL-0326 too; that slice lets the type gate accept them
+  // (fixtures/VendoredAttrs.vue is the type gate's must-pass and must-refuse template).
+  it('disables and labels the button, and gives the input its id, type, placeholder and ARIA @regression-guard', () => {
+    const wrapper = mount(VendoredAttrs)
+    const button = wrapper.get('button')
+    expect(button.attributes()).toMatchObject({ 'aria-label': 'Back', 'aria-pressed': 'true' })
+    expect((button.element as HTMLButtonElement).disabled).toBe(true)
+    const input = wrapper.get('input#q').element as HTMLInputElement
+    expect([input.type, input.placeholder, input.disabled]).toEqual(['search', 'Search', true])
+    expect(input.getAttribute('aria-describedby')).toBe('q-help')
+    expect(input.getAttribute('aria-invalid')).toBe('true')
   })
 })
 
