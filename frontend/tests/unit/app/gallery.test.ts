@@ -58,6 +58,15 @@ describe('[S0170] the design gallery', () => {
       expect(a.classes()).toContain('hover:text-primary')
     }
     expect(table.get('th:last-child').classes()).toContain('text-right')
+    // A parent shows its chevron; a leaf none, in the same column (the coordinator's screenshot finding, S0170).
+    const chevrons = (name: string) =>
+      rows
+        .find((r) => r.find('td').text() === name)
+        ?.find('td')
+        .findAll('svg').length ?? -1
+    expect([chevrons('Assets'), chevrons('Investments'), chevrons('HDFC Savings'), chevrons('Chase Checking')]).toEqual(
+      [1, 1, 0, 0],
+    )
   })
 
   it('draws the filters: a segmented period, a filter field, a select and a toggle', () => {

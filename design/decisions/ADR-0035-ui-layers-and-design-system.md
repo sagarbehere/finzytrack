@@ -52,6 +52,7 @@ Owner, 2026-11-28, in session: "Patch + record (Recommended)", on `design/inbox/
 - **Replaces "unedited copies"** with: copies are byte for byte what the shadcn-vue CLI writes, except the patches listed in `src/components/ui/PATCHES.md`. A patch exists only to make a copy pass the type gate, keeps the copy's behaviour, and is re-applied whenever the component is copied again. The first one: the input's `useVModel` call passes `defaultValue` only when it is defined, since `exactOptionalPropertyTypes` refuses an option present with the value `undefined`.
 - **Gate scoping for `src/components/ui/` only:** prettier skips it, and ESLint turns off `vue/multi-word-component-names` and `vue/require-default-prop` there (shadcn-vue names its components `Button`, `Input` and leaves optional props without defaults). Every other rule stays on there, type-checked, accessibility and layer rules included; `tests/unit/gates.test.ts` pins that only those two rules differ.
 - The `data-*` attributes the copies set (`data-slot`, `data-variant`, `data-size`) are declared in our own type file (`src/app/vendored-ui.d.ts`), not by a patch.
+- **Fact correction (2026-11-29, S0170 verifier F4):** "only those two rules differ" held until S0170; since then three rules are off in `src/components/ui/`: the two style rules and the raw-colour rule `ft/no-raw-colour` (the amendment below), and `tests/unit/gates.test.ts` pins those three.
 
 ## Amendment (2026-11-28): the look, one theme file, no user theming
 

@@ -17,3 +17,4 @@ Writing the attributes as an object (`v-bind="{ 'aria-label': 'Back' }"`) passes
 Option 1: one declaration beside the existing one keeps the gate checking every other name and needs no wrappers for plain attributes; the ADR-0035 amendment's "only these names" becomes "these names and the listed HTML attributes". The planned `IconButton` (label required) still comes with its slice. Review history: the vendored-types family had one round in S0169 (the `data-*` declaration, no finding).
 
 ## Answer (owner, verbatim, with date)
+Owner, 2026-11-29, in session: "Declare once (Recommended)" (option 1). Recorded on BL-0326; built in its own slice after S0170 lands (it loosens a gate, so it is kept out of S0170's batch, IMP-0072). S0170's gallery keeps its `v-bind` objects until then.

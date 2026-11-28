@@ -9,7 +9,7 @@ import TypeBadge, { type AccountType } from './TypeBadge.vue'
 const props = defineProps<{
   name: string
   depth: 0 | 1 | 2
-  open?: boolean
+  chevron?: 'open' | 'closed' // a parent's; a leaf has none
   type?: AccountType
   typeLabel?: string
   currencies: string
@@ -24,10 +24,8 @@ const INDENT = ['pl-5.5 font-semibold', 'pl-11', 'pl-16.5'] as const
     <td class="py-cell-y pr-3" :class="INDENT[props.depth]">
       <span class="inline-flex items-center gap-1.5">
         <span class="w-3.5 text-muted-foreground">
-          <template v-if="props.open !== undefined">
-            <ChevronDown v-if="props.open" class="size-3.5" />
-            <ChevronRight v-else class="size-3.5" />
-          </template>
+          <ChevronDown v-if="props.chevron === 'open'" class="size-3.5" />
+          <ChevronRight v-else-if="props.chevron === 'closed'" class="size-3.5" />
         </span>
         {{ props.name }}
       </span>

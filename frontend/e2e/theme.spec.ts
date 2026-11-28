@@ -26,8 +26,9 @@ async function background(page: Page): Promise<number[]> {
     return Array.from(ctx.getImageData(0, 0, 1, 1).data.slice(0, 3))
   })
 }
-const WHITE = [255, 255, 255]
-const isDark = (rgb: number[]) => rgb.every((v) => v < 40) // gray-950 is about rgb(3, 7, 18)
+// Lightness, not the token's value (S0170 verifier F2): the theme may change its colours, never which mode is which.
+const isDark = (rgb: number[]) => rgb.every((v) => v < 40) // the dark page is about rgb(15, 17, 23)
+const isLight = (rgb: number[]) => rgb.every((v) => v > 215) // the light page is about rgb(246, 247, 249)
 
 test('with nothing stored, the page follows a dark OS from the first frame', async ({ page }) => {
   await page.emulateMedia({ colorScheme: 'dark' })
@@ -41,7 +42,7 @@ test('a stored "light" wins over a dark OS', async ({ page }) => {
   await page.addInitScript(store, '"light"')
   await page.goto('/')
   await expect(page.locator('html')).not.toHaveClass(/(^|\s)dark(\s|$)/)
-  expect(await background(page)).toEqual(WHITE)
+  expect(isLight(await background(page))).toBe(true)
 })
 
 test('a stored "dark" wins over a light OS', async ({ page }) => {

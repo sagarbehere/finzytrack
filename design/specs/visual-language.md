@@ -109,4 +109,5 @@ The board's values are kept except where WCAG 2.2 AA needs more:
 - Field edge: the board's `#9aa1ad` (2.4:1 on the page) and dark `#596075` (2.8:1 on a card) are darkened and lightened to 3.5:1 and 3.6:1.
 - Destructive: the board has none; red-700 in light (error text 6:1 on the page) and red-500 in dark.
 - Focus ring: the board draws none; the app's ring is deep indigo (light) and pale indigo (dark) at 50%, 3:1 or more on every surface.
+- Top-bar search: as on the board it has no edge; its `secondary` fill is only 1.1:1 on the `card` top bar. The search icon inside it and its placeholder text (4.5:1 or more on `secondary`) identify it as a field (WCAG 1.4.11 asks 3:1 only for the visual information needed to identify the control). The filter field on the page keeps its 3:1 edge.
 - Hovered balance link in dark: the board's `#b4c0fd` is replaced by `primary` (`#a5b4fc`), one token less, both over 8:1.

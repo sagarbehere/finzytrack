@@ -42,6 +42,14 @@ describe('[S0170] raw colours are refused outside theme.css', () => {
     ['an rgb arbitrary value', vue('text-[rgb(1,2,3)]')],
     ['a faded text token', vue('text-muted-foreground/70')],
     ['a faded text token by arbitrary alpha', vue('text-foreground/[0.6]')],
+    ['a text-shadow palette class', vue('text-shadow-red-500')],
+    ['a white text shadow', vue('text-shadow-white')],
+    ['a placeholder palette class', vue('placeholder-gray-400')],
+    ['a named colour as an arbitrary value', vue('bg-[red]')],
+    ['a named colour as an arbitrary text value with opacity', vue('text-[white]/50')],
+    ['a named colour as an arbitrary property', vue('[color:red]')],
+    ['a named colour in a typed arbitrary value', vue('text-[color:Tomato]')],
+    ['a faded icon token', vue('fill-muted-foreground/50 stroke-primary/40')],
     ['a hex colour in a style block', '<template><p>x</p></template>\n<style>\np { color: #1e293b; }\n</style>\n'],
     ['oklch in a style block', '<template><p>x</p></template>\n<style>\np { color: oklch(50% 0.1 250); }\n</style>\n'],
     ['a bound class string', "<template>\n  <p :class=\"on ? 'text-red-600' : ''\">x</p>\n</template>\n"],
@@ -77,6 +85,10 @@ describe('[S0170] raw colours are refused outside theme.css', () => {
       'decoration and sidebar tokens',
       vue('decoration-link-underline bg-sidebar-accent text-sidebar-accent-foreground'),
     ],
+    [
+      'arbitrary values that are not colours @regression-guard',
+      vue('bg-[var(--x)] w-[240px] bg-[transparent] [mask-type:luminance]'),
+    ],
     ['text sizes named like colours are not colours', vue('text-sm text-body text-table text-page-title')],
     ['inherited and current colour', vue('text-inherit text-current bg-transparent')],
   ])('accepts %s in a .vue file', async (_label, code) => {
@@ -87,6 +99,10 @@ describe('[S0170] raw colours are refused outside theme.css', () => {
     ['a mount selector', "export const el = '#app'\n"],
     ['the word colour in prose and names', "export const colorScheme = 'dark' // the color of the page\n"],
     ['a fragment link', "export const href = '#transactions'\n"],
+    [
+      'an index signature and an index by a variable @regression-guard',
+      'export type M = { [key: string]: number }\nexport const f = (o: Record<string, number>, red: string) => o[red]\n',
+    ],
     ['a method named rgb', 'export const o = { rgb: 1 }\n'],
   ])('accepts %s in a .ts file', async (_label, code) => {
     expect(await ruleIds(code, 'src/main.ts')).not.toContain(RULE)

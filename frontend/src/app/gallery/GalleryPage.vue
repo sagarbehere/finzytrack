@@ -49,8 +49,8 @@ const PERIODS = ['All time', 'YTD', 'This month']
 const PERIOD = 'YTD'
 const segment = (on: boolean) =>
   on ? 'bg-card text-foreground shadow-segment hover:bg-card' : 'text-muted-foreground hover:bg-transparent'
-// HTML attributes for the vendored Button and Input go through `v-bind` objects until the owner decides how the
-// type gate accepts them (TODO(BL-0326): design/inbox/20261128-vendored-attrs-strict-templates.md); `strictTemplates`
+// HTML attributes for the vendored Button and Input go through `v-bind` objects until the type gate accepts them
+// (TODO(BL-0326): the owner chose to declare them once in vendored-ui.d.ts, the slice after S0170); `strictTemplates`
 // refuses them as attributes, though Vue applies them to the root element either way.
 const label = (text: string) => ({ 'aria-label': text })
 const pressed = (on: boolean) => ({ 'aria-pressed': on })
@@ -164,7 +164,7 @@ const SELECT =
               <AccountRow
                 name="Assets"
                 :depth="0"
-                open
+                chevron="open"
                 type="assets"
                 type-label="Assets"
                 currencies="INR, USD, +52"
@@ -173,7 +173,7 @@ const SELECT =
               <AccountRow
                 name="Bank"
                 :depth="1"
-                open
+                chevron="open"
                 currencies="INR, USD"
                 :balances="['18,40,310.00 INR', '24,120.15 USD']"
               />
@@ -182,14 +182,14 @@ const SELECT =
               <AccountRow
                 name="Investments"
                 :depth="1"
-                :open="false"
+                chevron="closed"
                 currencies="INR, USD, +50"
                 :balances="['4,55,11,912.45 INR', '10,54,730.25 USD']"
               />
               <AccountRow
                 name="Liabilities"
                 :depth="0"
-                :open="false"
+                chevron="closed"
                 type="liabilities"
                 type-label="Liabilities"
                 currencies="USD"
@@ -198,7 +198,7 @@ const SELECT =
               <AccountRow
                 name="Equity"
                 :depth="0"
-                :open="false"
+                chevron="closed"
                 type="equity"
                 type-label="Equity"
                 currencies="INR, USD"
@@ -207,7 +207,7 @@ const SELECT =
               <AccountRow
                 name="Income"
                 :depth="0"
-                :open="false"
+                chevron="closed"
                 type="income"
                 type-label="Income"
                 currencies="INR, USD"
@@ -216,7 +216,7 @@ const SELECT =
               <AccountRow
                 name="Expenses"
                 :depth="0"
-                :open="false"
+                chevron="closed"
                 type="expenses"
                 type-label="Expenses"
                 currencies="INR, USD"

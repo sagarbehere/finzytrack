@@ -179,6 +179,7 @@ const PAIRS: Pair[] = [
   { name: 'text on a muted surface', fg: 'foreground', bg: 'muted', min: 4.5 },
   { name: 'sidebar text', fg: 'sidebar-foreground', bg: 'sidebar', min: 4.5 },
   { name: 'active sidebar item', fg: 'sidebar-accent-foreground', bg: 'sidebar-accent', min: 4.5 },
+  { name: 'hovered sidebar item', fg: 'sidebar-foreground', bg: 'accent', min: 4.5 },
   { name: 'primary button text', fg: 'primary-foreground', bg: 'primary', min: 4.5 },
   { name: 'link text on the page', fg: 'primary', bg: 'background', min: 4.5 },
   { name: 'link text on a card', fg: 'primary', bg: 'card', min: 4.5 },
@@ -340,6 +341,47 @@ function themeVariables(css: string): Map<string, string> {
     for (const [k, v] of declarations(block.body)) out.set(k, v)
   return out
 }
+
+/** Every `--color-*` line of `@theme inline` that does not draw its own token: Tailwind's `bg-muted-foreground` must
+ *  be `var(--muted-foreground)`, or the contrast checked above is not what the page draws (S0170 verifier F1). */
+function mappingProblems(css: string): string[] {
+  const block = topLevelBlocks(css).find((b) => b.prelude === '@theme inline')
+  const mapped = block ? declarations(block.body) : new Map<string, string>()
+  const wrong = TOKENS.filter((t) => mapped.get(`--color-${t}`) !== `var(--${t})`).map(
+    (t) => `--color-${t}: ${mapped.get(`--color-${t}`) ?? 'missing'}`,
+  )
+  const known = new Set<string>(TOKENS.map((t) => `--color-${t}`))
+  const extra = [...mapped.keys()]
+    .filter((k) => k.startsWith('--color-') && !known.has(k))
+    .map((k) => `${k}: not a token`)
+  return [...wrong, ...extra]
+}
+
+describe('[S0170][INV-18] Tailwind draws each colour token with its own value', () => {
+  it('maps every --color-<token> to var(--<token>) and nothing else @regression-guard', () => {
+    expect(mappingProblems(themeCss)).toEqual([])
+  })
+
+  it('refuses a mapping to another token @regression-guard', () => {
+    const planted = themeCss.replace(
+      '--color-muted-foreground: var(--muted-foreground);',
+      '--color-muted-foreground: var(--border);',
+    )
+    expect(mappingProblems(planted)).toEqual(['--color-muted-foreground: var(--border)'])
+  })
+
+  it('refuses a raw value, a missing mapping and a colour that is no token @regression-guard', () => {
+    const planted = themeCss
+      .replace('--color-primary: var(--primary);', '--color-primary: #4338ca;')
+      .replace('--color-ring: var(--ring);', '')
+      .replace('--color-input: var(--input);', '--color-input: var(--input);\n  --color-brand: #ff0000;')
+    expect(mappingProblems(planted)).toEqual([
+      '--color-primary: #4338ca',
+      '--color-ring: missing',
+      '--color-brand: not a token',
+    ])
+  })
+})
 
 describe('[S0170] type, density, radius and shadow tokens (design/specs/visual-language.md)', () => {
   const vars = themeVariables(themeCss)
