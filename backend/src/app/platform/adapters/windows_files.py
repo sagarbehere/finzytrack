@@ -19,6 +19,8 @@ calls it needs are bound here, with the same rules:
   and closed at once, the range and sharing the engine takes (`ledger_engine.fs.windows.take_engine_lock`). The file is
   opened only if it exists: an engine that holds the lock opened or made the file and keeps it open without delete
   sharing, so a missing file means no engine holds it, and the sidecar makes nothing.
+- **The app-instance lock** (`take_lock_now`; S0176, BL-0100): the same lock call with `LOCKFILE_FAIL_IMMEDIATELY`,
+  tried once on a file made if it is missing, its handle kept for the process's life (`adapters.instance_lock`).
 
 Windows only: importing it elsewhere fails.
 """
@@ -29,7 +31,7 @@ import ctypes
 import errno
 import struct
 import sys
-from collections.abc import Generator
+from collections.abc import Callable, Generator
 from contextlib import contextmanager
 from ctypes import wintypes
 from pathlib import Path
@@ -55,6 +57,9 @@ FILE_ATTRIBUTE_DIRECTORY: Final = 0x10
 FILE_BASIC_INFO: Final = 0
 FILE_ID_INFO: Final = 18
 LOCKFILE_EXCLUSIVE_LOCK: Final = 0x2
+LOCKFILE_FAIL_IMMEDIATELY: Final = 0x1
+OPEN_ALWAYS: Final = 4
+ERROR_LOCK_VIOLATION: Final = 33
 WHOLE_FILE: Final = 0xFFFFFFFF
 ERROR_FILE_NOT_FOUND: Final = 2
 ERROR_PATH_NOT_FOUND: Final = 3
@@ -109,8 +114,8 @@ def _error(what: str, path: Path | None = None, code: int | None = None) -> OSEr
     return OSError(None, f"{what}: {ctypes.FormatError(c).strip()}", None if path is None else str(path), c)
 
 
-def _open(api: _Api, path: Path, access: int, share: int, flags: int) -> int:
-    h = api.CreateFileW(str(path), access, share, None, OPEN_EXISTING, flags, None)
+def _open(api: _Api, path: Path, access: int, share: int, flags: int, disposition: int = OPEN_EXISTING) -> int:
+    h = api.CreateFileW(str(path), access, share, None, disposition, flags, None)
     if h is None or h == INVALID_HANDLE:
         raise _error("open", path)
     return int(h)
@@ -237,4 +242,38 @@ def wait_lock(api: _Api, lock: Path) -> None:
         api.CloseHandle(h)
 
 
-__all__ = ["identity", "identity_at", "open_folder", "sync_folder", "wait_lock"]
+def take_lock_now(api: _Api, lock: Path) -> Callable[[], None] | None:
+    """The app-instance lock at `lock` (S0176, BL-0100), tried once: `LockFileEx(LOCKFILE_EXCLUSIVE_LOCK |
+    LOCKFILE_FAIL_IMMEDIATELY)` over the whole file, made if it is missing, on a handle no child inherits and that
+    shares no deletion. Held: the call that closes the handle (which lets go of the lock); held by another handle:
+    None; a link (a reparse point) at the name, or any other failure: `OSError`. The caller holds the app folder
+    (`open_folder`), so `lock` is in it."""
+    h = _open(api, lock, GENERIC_READ | GENERIC_WRITE, FILE_SHARE_READ_WRITE, FILE_FLAG_OPEN_REPARSE_POINT, OPEN_ALWAYS)
+    taken = False
+    try:
+        taken = _lock_now(api, h, lock)
+    finally:
+        if not taken:  # held by another handle, or the try raised: only a held lock keeps its handle
+            api.CloseHandle(h)
+    if not taken:
+        return None
+
+    def close() -> None:
+        api.CloseHandle(h)
+
+    return close
+
+
+def _lock_now(api: _Api, h: int, lock: Path) -> bool:
+    """`take_lock_now`'s try on the open handle `h`: taken, or held by another handle (False); else `OSError`."""
+    if _attributes(api, h) & FILE_ATTRIBUTE_REPARSE_POINT:
+        raise OSError(errno.ELOOP, "a link stands at the lock's name", str(lock))
+    if api.LockFileEx(h, LOCKFILE_EXCLUSIVE_LOCK | LOCKFILE_FAIL_IMMEDIATELY, 0, WHOLE_FILE, WHOLE_FILE, OVERLAPPED()):
+        return True
+    code = ctypes.get_last_error()
+    if code == ERROR_LOCK_VIOLATION:
+        return False
+    raise _error("LockFileEx", lock, code)
+
+
+__all__ = ["identity", "identity_at", "open_folder", "sync_folder", "take_lock_now", "wait_lock"]

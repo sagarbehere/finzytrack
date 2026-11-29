@@ -600,18 +600,18 @@ id = "CAP-SHELL-OPEN"
 area = "Setup and workspaces"
 capability = "File association (alternate handler), single-instance forward, drag-and-drop a ledger, CLI `--workspace`, `--app-root`, stable-port headless"
 v04 = "new"
-v04_note = "(review:23 §6); one instance per app root: a second process exits with \"Finzytrack is already running.\" (ADR-0062, BL-0100); opening a file or `--workspace` while another workspace is open is a switch (ADR-0063)"
-status = "planned"
+v04_note = "(review:23 §6); one instance per app root: a second process exits with \"Finzytrack is already running.\" (ADR-0062, BL-0100; built in S0176: the app-instance lock, and the single-instance forward that brings the window to the front); still to come: the forwarded path and the other-data-folder text (BL-0335), file association, drag-and-drop, the shell's `--workspace`/`--app-root`, stable-port headless; opening a file or `--workspace` while another workspace is open is a switch (ADR-0063)"
+status = "partial"
 milestone = "M2"
 release_blocking = "yes"
 writes = "config"
 doc = "—"
 legacy_entry = "—"
 demo = "no"
-backlog = ["BL-0100"]
+backlog = ["BL-0100", "BL-0335"]
 adrs = ["ADR-0062", "ADR-0063"]
-code = []
-tests = []
+code = ["backend/src/app/platform/adapters/instance_lock.py", "backend/src/app/main.py", "shell/src-tauri/src/instance.rs"]
+tests = ["backend/tests/platform/test_instance_lock.py", "backend/tests/platform/test_instance_lock_windows_fake.py", "backend/tests/test_main.py"]
 
 [[capability]]
 id = "CAP-SHELL-RECENTS"

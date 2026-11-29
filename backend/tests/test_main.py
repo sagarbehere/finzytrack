@@ -44,12 +44,15 @@ from app.platform.adapters.engine_client import (
     packaged_engine_site,
     venv_site,
 )
+from app.platform.adapters.instance_lock import AlreadyRunning, take_instance_lock
 from app.platform.clock import FrozenClock
 from app.platform.engine_jobs.recovery import Report, blocking_for
 from app.platform.engine_jobs.scheduler import Done, EngineJobs, JobTicket
 from app.platform.observability import Event, EventLog, EventSink
 from app.workspaces.access import Unknown
 from tests.api.support import Counted, FakeContainer, FixedAccess
+from tests.platform.test_instance_lock import Holder
+from tests.tree_state import tree_state
 from tests.windows_pending import NO_MODE_BITS, NO_SIGTERM, POSIX_SUPERVISION, SHELL_STAND_IN
 
 # BL-0309: its children need a group kill or `ps` (tests/process_control.py).
@@ -177,6 +180,125 @@ def test_a_workspace_inside_the_apps_own_folders_is_refused_before_any_effect(
         assert sorted(p.name for p in data.iterdir()) == []
     beside = tmp_path / "local-books"  # a sibling whose name starts with the app folder's is not inside it
     assert main.parse_args(argv(*dirs, "--workspace", str(beside))).workspace == beside
+
+
+@pytest.mark.cap("CAP-SHELL-OPEN")
+def test_a_workspace_that_contains_the_apps_own_folders_is_refused_before_any_effect(tmp_path: Path) -> None:
+    """S0176 (BL-0330; owner, 2026-11-29: "Refuse it (Recommended)"): a workspace folder that holds the app-local-data
+    or the app-cache folder somewhere below it (the whole home folder chosen as a workspace) is refused at parse,
+    before anything happens: the app folder is not made, nothing anywhere is created or changed."""
+    home = tmp_path / "home"
+    data = home / "Library" / "Application Support" / "com.example.app"  # not made yet: the start would make it
+    cache = home / "Library" / "Caches" / "com.example.app"
+    cache.mkdir(parents=True)
+    (home / "Books").mkdir()
+    refused = [home, home / "Library", data.parent, cache.parent, tmp_path, Path(tmp_path.anchor)]
+    if sys.platform != "win32":  # a link to the home folder is followed (symlinks: a privilege on Windows)
+        link = tmp_path / "to-home"
+        link.symlink_to(home, target_is_directory=True)
+        refused.append(link)
+    before = tree_state(tmp_path)
+    for workspace in refused:
+        with pytest.raises(SystemExit) as exc:
+            main.main(argv(data, cache, "--workspace", str(workspace)))
+        assert exc.value.code == 2, workspace
+    assert tree_state(tmp_path) == before
+    assert not data.exists()
+    for beside in (home / "Books", home / "Library" / "Caches" / "com.example.app-books", tmp_path / "home-books"):
+        assert main.parse_args(argv(data, cache, "--workspace", str(beside))).workspace == beside
+
+
+ALREADY_RUNNING_LINE = "app.main: refused: Finzytrack is already running.\n"
+
+
+@pytest.mark.cap("CAP-SHELL-OPEN")
+@pytest.mark.parametrize("used", [True, False], ids=["used", "fresh"])
+def test_a_sidecar_whose_app_folder_is_held_exits_at_once_and_changes_nothing(
+    dirs: tuple[Path, Path], *, used: bool
+) -> None:
+    """S0176 (BL-0100; ADR-0062 decision 3): while another process holds the app-instance lock, a sidecar on the same
+    app folder exits with code 2 and "Finzytrack is already running." before its handshake, and touches nothing: no
+    log line, no file, no folder, in the app folder or the cache folder. A used app folder (a log and an engine lock
+    from an earlier session) and a fresh one (only the holder's lock: a log opened before the lock would make its
+    folder and file here, though it writes no line)."""
+    data, cache = dirs
+    if used:
+        (data / "logs").mkdir()
+        (data / "logs" / "finzytrack.jsonl").write_text('{"event":"earlier"}\n', encoding="utf-8")
+        (data / "locks").mkdir()
+        (data / "locks" / "engine.lock").write_bytes(b"")
+    holder = Holder(data)
+    try:
+        assert holder.said == "held"
+        before = tree_state(data), tree_state(cache)
+        done = subprocess.run(  # noqa: S603 (fixed argv: this interpreter running the entry under test)
+            [sys.executable, "-m", "app.main", *argv(data, cache), "--port", "0"],
+            stdin=subprocess.DEVNULL,
+            capture_output=True,
+            text=True,
+            timeout=DEADLINE,
+            env={**os.environ, "PYTHONDONTWRITEBYTECODE": "1"},
+            check=False,
+        )
+        assert (done.returncode, done.stdout, done.stderr) == (2, "", ALREADY_RUNNING_LINE)
+        assert (tree_state(data), tree_state(cache)) == before
+    finally:
+        holder.kill()
+
+
+@pytest.mark.cap("CAP-SHELL-OPEN")
+def test_a_second_sidecar_on_one_app_folder_exits_with_the_reason_and_the_first_serves_on(
+    dirs: tuple[Path, Path],
+) -> None:
+    """S0176 (BL-0100): two real sidecars on one app folder: the second exits 2 with the reason and writes nothing
+    to the first's log; the first still answers. Once the first has stopped, the next start runs."""
+    first = Sidecar(dirs, "--session-id", "first-instance-0001")
+    try:
+        port = first.handshake()
+        second = Sidecar(dirs, "--session-id", "second-instance-0002")
+        assert second.proc.wait(DEADLINE) == 2
+        assert second.stderr_after_exit() == ALREADY_RUNNING_LINE
+        assert second.proc.stdout is not None
+        assert second.proc.stdout.read() == ""
+        assert health_status(port) == 200
+        assert {e.get("session_id") for e in first.events()} == {"first-instance-0001"}
+    finally:
+        first.stop()
+    third = Sidecar(dirs)
+    try:
+        assert health_status(third.handshake()) == 200
+    finally:
+        third.stop()
+
+
+@pytest.mark.cap("CAP-SHELL-OPEN")
+@pytest.mark.skipif(sys.platform == "win32", reason=POSIX_SUPERVISION)  # a folder link: a privilege on Windows
+def test_the_instance_lock_is_held_until_the_process_ends(tmp_path: Path, dirs: tuple[Path, Path]) -> None:
+    """S0176 (BL-0100; ADR-0062: "holds it for its life"): `main` never lets go of the lock, also when it returns, so a
+    process whose exit is held after `main` (work on a worker thread, a disk that does not answer) still holds it.
+    Here a start that stops after taking it (its log folder leads outside the app folder) returns 2, and the lock is
+    still held in this process."""
+    data, cache = dirs
+    elsewhere = tmp_path / "elsewhere"
+    elsewhere.mkdir()
+    (data / "logs").symlink_to(elsewhere, target_is_directory=True)
+    assert main.main(argv(data, cache)) == 2
+    assert isinstance(take_instance_lock(AppFolder.of(data)), AlreadyRunning)
+
+
+@pytest.mark.cap("CAP-SHELL-OPEN")
+def test_a_killed_sidecar_does_not_block_the_next_start_on_its_app_folder(dirs: tuple[Path, Path]) -> None:
+    """S0176 (BL-0100; ADR-0062: "the OS releases it when the process ends, a crash included"): a sidecar ended by
+    SIGKILL (on Windows TerminateProcess) runs none of its own cleanup; the next sidecar on its app folder starts."""
+    first = Sidecar(dirs)
+    first.handshake()
+    first.proc.kill()
+    first.proc.wait(DEADLINE)
+    second = Sidecar(dirs)
+    try:
+        assert health_status(second.handshake()) == 200
+    finally:
+        second.stop()
 
 
 def test_the_handshake_line_is_ft_ready_with_port_and_version() -> None:

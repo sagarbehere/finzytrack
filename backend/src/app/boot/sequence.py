@@ -3,7 +3,8 @@
 
 **The one boot sequence** (L10-04) is the composition root's (`app.main.main`), in this order:
 1. the app folder made and its parent synced (S0100); a failure exits before the handshake (`msg:start.app_folder`).
-   The app-instance lock (BL-0100, ADR-0062) goes here, before anything else reads the app folder;
+   Then the app-instance lock (S0176, BL-0100, ADR-0062), before anything else reads or writes the app folder: held by
+   another process, the start exits 2 with "Finzytrack is already running." and writes nothing;
 2. the log, in the app folder;
 3. the services that depend on no setup decision: the engine client, the job scheduler, the plan store, this
    holder, the API container. No workspace service is built: a workspace's container is built by its open (BL-0102),

@@ -5,6 +5,16 @@ alloc-no-stdlib	3.0.0	2026-06-14T07:37:22Z
 alloc-stdlib	0.3.0	2026-06-14T18:42:03Z
 android_system_properties	0.1.6	2026-08-05T13:44:27Z
 anyhow	1.0.104	2026-07-18T20:59:37Z
+async-broadcast	0.7.2	2024-12-23T21:10:23Z
+async-channel	2.5.0	2025-07-06T07:06:07Z
+async-executor	1.14.1	2026-11-02T18:53:51Z
+async-io	2.6.0	2025-09-14T14:03:50Z
+async-lock	3.5.0	2026-11-02T17:09:41Z
+async-process	2.5.0	2025-09-14T14:11:17Z
+async-recursion	1.2.0	2026-10-03T13:58:56Z
+async-signal	0.2.14	2026-04-07T11:50:26Z
+async-task	4.7.1	2024-04-27T23:06:20Z
+async-trait	0.1.92	2026-08-08T07:10:35Z
 atk	0.18.2	2024-12-09T11:45:55Z
 atk-sys	0.18.2	2024-12-09T11:45:59Z
 atomic-waker	1.1.2	2023-09-25T17:45:09Z
@@ -18,6 +28,7 @@ bitflags	1.3.2	2021-08-16T04:16:02Z
 bitflags	2.13.2	2026-09-10T01:11:38Z
 block-buffer	0.10.4	2023-03-09T02:08:25Z
 block2	0.6.2	2025-10-04T16:00:20Z
+blocking	1.7.0	2026-08-23T09:00:11Z
 brotli	9.0.0	2026-09-02T08:48:11Z
 brotli-decompressor	6.0.1	2026-09-24T17:24:50Z
 bs58	0.5.1	2024-03-19T12:50:23Z
@@ -38,6 +49,7 @@ cfg-expr	0.15.8	2024-04-10T15:13:47Z
 cfg-if	1.0.5	2026-09-16T17:36:11Z
 chrono	0.4.45	2026-06-04T12:16:42Z
 combine	4.6.8	2026-08-25T15:36:05Z
+concurrent-queue	2.5.0	2024-04-26T14:26:18Z
 cookie	0.18.2	2026-08-08T23:05:00Z
 core-foundation	0.10.1	2025-05-26T12:40:41Z
 core-foundation-sys	0.8.7	2024-08-11T00:48:27Z
@@ -76,8 +88,14 @@ dunce	1.0.5	2024-08-04T01:36:46Z
 dyn-clone	1.0.20	2025-07-27T19:29:46Z
 embed-resource	3.0.12	2026-10-06T12:06:05Z
 embed_plist	1.2.2	2022-01-09T23:15:53Z
+endi	1.1.1	2025-11-26T17:18:58Z
+enumflags2	0.7.12	2025-06-09T22:16:25Z
+enumflags2_derive	0.7.12	2025-06-09T22:15:13Z
 equivalent	1.0.2	2025-02-14T22:14:18Z
 erased-serde	0.4.10	2026-03-02T19:44:28Z
+errno	0.3.15	2026-11-12T09:54:35Z
+event-listener	5.4.2	2026-07-27T11:31:20Z
+event-listener-strategy	0.5.4	2025-03-27T17:31:33Z
 fastrand	2.5.0	2026-07-19T12:40:53Z
 fdeflate	0.3.7	2024-12-06T03:16:12Z
 field-offset	0.3.6	2023-06-02T12:38:31Z
@@ -93,6 +111,7 @@ futures-channel	0.3.34	2026-08-11T12:13:10Z
 futures-core	0.3.34	2026-08-11T12:13:01Z
 futures-executor	0.3.34	2026-08-11T12:13:23Z
 futures-io	0.3.34	2026-08-11T12:13:03Z
+futures-lite	2.6.1	2025-08-04T00:29:25Z
 futures-macro	0.3.34	2026-08-11T12:13:14Z
 futures-sink	0.3.34	2026-08-11T12:13:06Z
 futures-task	0.3.34	2026-08-11T12:13:07Z
@@ -121,6 +140,7 @@ hashbrown	0.12.3	2022-07-17T11:20:38Z
 hashbrown	0.17.1	2026-05-09T04:35:04Z
 heck	0.4.1	2023-02-01T15:51:50Z
 heck	0.5.0	2024-03-12T22:42:23Z
+hermit-abi	0.5.3	2026-08-31T11:45:18Z
 hex	0.4.3	2021-03-03T10:48:58Z
 html5ever	0.39.0	2026-03-13T16:22:15Z
 http	1.5.0	2026-07-29T14:57:21Z
@@ -168,6 +188,7 @@ libc	0.2.190	2026-10-02T19:33:19Z
 libdbus-sys	0.2.7	2025-12-11T07:27:13Z
 libloading	0.7.4	2022-11-06T23:43:17Z
 libredox	0.1.25	2026-09-21T13:30:01Z
+linux-raw-sys	0.12.1	2025-12-23T00:00:07Z
 litemap	0.8.3	2026-08-13T23:27:57Z
 lock_api	0.4.14	2025-10-03T23:33:12Z
 log	0.4.34	2026-08-22T11:44:27Z
@@ -206,8 +227,10 @@ objc2-user-notifications	0.3.2	2025-10-04T16:15:39Z
 objc2-web-kit	0.3.2	2025-10-04T16:35:45Z
 once_cell	1.21.4	2026-03-12T10:59:52Z
 option-ext	0.2.0	2023-01-11T19:28:05Z
+ordered-stream	0.2.0	2023-02-11T15:42:09Z
 pango	0.18.3	2023-11-03T08:42:31Z
 pango-sys	0.18.0	2023-07-23T21:09:55Z
+parking	2.2.1	2024-09-07T17:39:03Z
 parking_lot	0.12.5	2025-10-03T23:34:14Z
 parking_lot_core	0.9.12	2025-10-03T23:33:43Z
 percent-encoding	2.3.2	2025-08-21T08:46:50Z
@@ -217,10 +240,12 @@ phf_generator	0.13.1	2025-08-23T11:06:08Z
 phf_macros	0.13.1	2025-08-23T11:06:20Z
 phf_shared	0.13.1	2025-08-23T11:05:56Z
 pin-project-lite	0.2.17	2026-02-27T15:19:08Z
+piper	0.2.5	2026-02-28T06:00:20Z
 pkg-config	0.3.34	2026-08-14T08:27:51Z
 plist	1.10.1	2026-09-06T11:48:22Z
 png	0.17.16	2024-12-20T07:54:34Z
 png	0.18.1	2026-02-14T16:24:10Z
+polling	3.11.0	2025-09-14T14:00:51Z
 portable-atomic	1.15.0	2026-08-09T17:31:27Z
 portable-atomic-util	0.2.8	2026-09-04T14:36:47Z
 potential_utf	0.1.6	2026-08-13T23:28:14Z
@@ -247,6 +272,7 @@ regex-syntax	0.8.11	2026-06-09T15:00:25Z
 reqwest	0.13.5	2026-09-08T20:55:26Z
 rustc-hash	2.1.3	2026-07-02T19:13:03Z
 rustc_version	0.4.1	2024-08-28T09:21:22Z
+rustix	1.1.6	2026-10-27T00:49:03Z
 rustversion	1.0.23	2026-07-07T02:10:26Z
 same-file	1.0.6	2020-01-11T17:02:30Z
 schemars	0.8.22	2025-02-25T12:19:02Z
@@ -272,6 +298,7 @@ serialize-to-javascript-impl	0.1.2	2024-08-04T08:36:14Z
 servo_arc	0.4.3	2025-11-12T14:54:32Z
 sha2	0.10.9	2025-04-30T14:38:09Z
 shlex	2.0.1	2026-05-17T18:56:12Z
+signal-hook-registry	1.4.8	2025-12-25T17:35:43Z
 simd-adler32	0.3.10	2026-07-14T17:42:45Z
 siphasher	1.0.4	2026-09-25T08:51:05Z
 slab	0.4.12	2026-01-31T12:59:22Z
@@ -298,10 +325,12 @@ tauri	2.12.3	2026-10-10T17:47:55Z
 tauri-build	2.7.2	2026-10-10T17:46:52Z
 tauri-codegen	2.7.2	2026-10-10T17:46:06Z
 tauri-macros	2.7.2	2026-10-10T17:46:37Z
+tauri-plugin-single-instance	2.5.5	2026-10-28T00:04:07Z
 tauri-runtime	2.12.1	2026-09-30T20:44:52Z
 tauri-runtime-wry	2.12.1	2026-09-30T20:45:07Z
 tauri-utils	2.10.1	2026-09-30T20:42:58Z
 tauri-winres	0.3.6	2026-04-27T03:06:53Z
+tempfile	3.27.0	2026-03-11T00:20:04Z
 tendril	0.5.1	2026-07-06T14:29:34Z
 thiserror	1.0.69	2024-11-10T06:24:10Z
 thiserror	2.0.21	2026-09-23T20:24:07Z
@@ -328,11 +357,13 @@ tower-http	0.6.11	2026-05-18T12:51:03Z
 tower-layer	0.3.3	2024-08-13T16:53:54Z
 tower-service	0.3.3	2024-08-13T16:23:33Z
 tracing	0.1.44	2025-12-18T14:26:12Z
+tracing-attributes	0.1.31	2025-11-26T11:23:01Z
 tracing-core	0.1.36	2025-12-18T14:13:04Z
 tray-icon	0.25.1	2026-09-16T01:45:07Z
 try-lock	0.2.5	2023-12-07T16:13:16Z
 typeid	1.0.3	2025-03-04T00:22:40Z
 typenum	1.20.1	2026-05-29T16:00:41Z
+uds_windows	1.2.1	2026-03-14T15:31:37Z
 unicode-ident	1.0.26	2026-09-17T06:18:03Z
 unicode-segmentation	1.13.3	2026-06-01T15:58:43Z
 url	2.5.8	2026-01-05T22:14:31Z
@@ -398,6 +429,10 @@ x11	2.21.0	2023-01-18T20:43:21Z
 x11-dl	2.21.0	2023-01-18T20:43:48Z
 yoke	0.8.3	2026-06-03T20:59:17Z
 yoke-derive	0.8.4	2026-09-30T13:19:39Z
+zbus	5.19.0	2026-08-09T17:48:33Z
+zbus_macros	5.19.0	2026-08-09T17:48:14Z
+zbus_names	4.3.5	2026-10-16T14:49:32Z
+zcheapstr	1.2.0	2026-10-29T21:04:09Z
 zerofrom	0.1.8	2026-05-12T09:08:18Z
 zerofrom-derive	0.1.8	2026-09-15T21:39:20Z
 zerotrie	0.2.5	2026-08-13T23:28:19Z
@@ -405,3 +440,6 @@ zerovec	0.11.8	2026-08-19T22:32:16Z
 zerovec-derive	0.11.6	2026-08-20T23:25:28Z
 zlib-rs	0.6.8	2026-09-15T13:10:00Z
 zmij	1.0.23	2026-07-13T12:58:53Z
+zvariant	5.15.1	2026-10-16T14:49:21Z
+zvariant_derive	5.15.1	2026-10-16T14:49:09Z
+zvariant_utils	4.2.0	2026-08-18T11:45:57Z

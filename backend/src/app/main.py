@@ -31,6 +31,13 @@ stderr lines among them, redacted; other libraries' records, warnings and uncaug
 the launch's `--session-id` (the shell's), or one made here. A log path that leads outside the app-local-data folder
 or into the workspace is refused: the process exits with code 2 before the handshake.
 
+**One Finzytrack per app folder** (S0176, BL-0100; ADR-0062 decision 3): right after the app folder is made, the
+sidecar takes the app-instance lock there without waiting (`app.platform.adapters.instance_lock`) and holds it until
+it exits; a second sidecar on the same folder exits with code 2 and `app.main: refused: Finzytrack is already
+running.` on stderr, before its log, its handshake or anything else (it writes nothing). Any other failure of the lock
+exits 2 with `msg:start.instance_lock`. A `--workspace` inside the app-local-data or app-cache folder, or containing
+one of them, is refused at parse (S0173 F4, S0176 BL-0330).
+
 **The app-local-data folder** (S0100, BL-0163 (a)) is made here if it is missing (never its parents) and its parent
 synced at every start, before the log is opened in it (`app.platform.adapters.app_folder`): the save and recovery
 write and sync only inside it. A failure exits with code 2 before the handshake, with `msg:start.app_folder` on
@@ -84,6 +91,7 @@ from app.platform.adapters.engine_client import (
 )
 from app.platform.adapters.engine_lock import engine_lock_path, wait_engine_lock
 from app.platform.adapters.ids import Uuid7Ids
+from app.platform.adapters.instance_lock import InstanceLock, take_instance_lock
 from app.platform.clock import Clock, FrozenClock
 from app.platform.engine import EngineEnd
 from app.platform.engine_jobs.recovery import recover_all_work
@@ -181,10 +189,13 @@ def _workspace(text: str) -> Path:
 def _within(path: Path, folder: Path) -> bool:
     """Whether `path` is `folder` or inside it, both resolved as far as they exist (links followed, nothing created).
     S0173 round 1 (F4): a workspace inside the app's own folders is refused before any effect, since the start writes
-    there (the log folder, the mirror) and would create the folder the user named. Limit (round 2, R2-F3): the paths
-    are compared as spelled after `realpath`, so a spelling in another case on a case-insensitive drive (existing
-    parts included, e.g. `appdata/ws` for `AppData`) and a second name of the same folder that is not a link (the
-    firmlinks macOS keeps for the data volume) are not seen; the boot only assesses such a path, so nothing is lost."""
+    there (the log folder, the mirror) and would create the folder the user named. S0176 (BL-0330; owner, 2026-11-29:
+    "Refuse it (Recommended)"): so is a workspace that contains one of them (the home folder chosen as a workspace),
+    since the app's logs, journals and mirror would then sit inside the workspace's folder tree. Limit (round 2,
+    R2-F3): the paths are compared as spelled after `realpath`, so a spelling in another case on a case-insensitive
+    drive (existing parts included, e.g. `appdata/ws` for `AppData`) and a second name of the same folder that is not
+    a link (the firmlinks macOS keeps for the data volume) are not seen; the boot only assesses such a path, so nothing
+    is lost."""
     real_path, real_folder = os.path.realpath(path), os.path.realpath(folder)
     try:
         return os.path.commonpath([real_path, real_folder]) == real_folder
@@ -226,6 +237,8 @@ def parse_args(argv: list[str] | None) -> Args:
         for flag, folder in (("--app-local-data", ns.app_local_data), ("--app-cache", ns.app_cache)):
             if _within(ns.workspace, folder):
                 parser.error(f"--workspace {ns.workspace} is inside the app's own folder ({flag}); choose another one")
+            if _within(folder, ns.workspace):
+                parser.error(f"--workspace {ns.workspace} contains the app's own folder ({flag}); choose another one")
     return Args(ns.app_local_data, ns.app_cache, ns.port, ns.workspace, ns.frozen_clock, ns.engine_venv, ns.session_id)
 
 
@@ -442,6 +455,14 @@ def main(argv: list[str] | None = None) -> int:
     if isinstance(folder, AppFolderRefusal):
         # TODO(BL-0095): the shell shows this text in its start failure screen
         sys.stderr.write(f"app.main: refused: {folder.text}\n")
+        return 2
+    # S0176 (BL-0100, ADR-0062 decision 3): one Finzytrack per app folder; a second one stops here, having written
+    # nothing (the folder above exists, and its parent's sync changes no byte). Never released: the process's end
+    # lets go of it, so a sidecar whose exit is held by work on a worker thread still holds it ("still closing").
+    instance = take_instance_lock(folder)
+    if not isinstance(instance, InstanceLock):
+        # TODO(BL-0095): the shell shows this text ("already running", or "still closing" when it found no window)
+        sys.stderr.write(f"app.main: refused: {instance.text}\n")
         return 2
     log = open_log(args, app_version)
     if isinstance(log, LogRefusal):

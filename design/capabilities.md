@@ -4,7 +4,7 @@
 
 Every user-visible capability of Finzytrack, with its status: `planned`, `partial`, `built`, `cut` (absent on purpose) or `deferred` (not in v0.4.0), and what it writes: `ledger`, `config` (files that are not ledger files) or `none` (BL-0049). This page is the index; each row's full description, what changes in v0.4, where it lived in v0.3, its doc page, backlog items, ADRs, code and tests are in `design/capabilities.toml` (search for the ID). Edit the `.toml`, then run `python3 scripts/gen_capabilities.py`. Rules: `design/process/PROCESS.md` ("Project memory").
 
-**Totals:** built 3, cut 16, deferred 13, partial 10, planned 300; 342 rows; release-blocking 308; writes: config 62, ledger 94, none 186.
+**Totals:** built 3, cut 16, deferred 13, partial 11, planned 299; 342 rows; release-blocking 308; writes: config 62, ledger 94, none 186.
 
 ## Setup and workspaces
 
@@ -42,7 +42,7 @@ Every user-visible capability of Finzytrack, with its status: `planned`, `partia
 | CAP-WS-ALLOW-AI | "Allow AI in this workspace" switch, stored in the folder so the policy travels (default on; AI… | new | planned | M6 | yes | config |
 | CAP-WS-SETTINGS | Settings → Workspace: name, folder, ledger root or external reference, documents folder… | new | planned | M3 | yes | ledger |
 | CAP-MIRROR-EXTERNAL | Stable read-only mirror path with Copy / Reveal, and a documented `r_*` view surface for outside… | new | planned | M7 | yes | none |
-| CAP-SHELL-OPEN | File association (alternate handler), single-instance forward, drag-and-drop a ledger, CLI… | new | planned | M2 | yes | config |
+| CAP-SHELL-OPEN | File association (alternate handler), single-instance forward, drag-and-drop a ledger, CLI… | new | partial | M2 | yes | config |
 | CAP-SHELL-RECENTS | OS "Open Recent" menu / jump list from the registry | new | planned | M2 | yes | config |
 | CAP-LEGACY-ADOPT | Bring in a v0.2/v0.3 install: detect it, classify each ledger, copy settings, rules and dashboards | new | planned | M3 | yes | ledger |
 | CAP-LEGACY-COEXIST | Share a ledger with a running legacy app: take every legacy lock, banner when a legacy app runs… | new | cut | M3 | n/a | config |
