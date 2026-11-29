@@ -39,6 +39,8 @@ pytestmark = [
 
 HOLDER = Path(__file__).with_name("instance_holder.py")
 DEADLINE = 15.0
+HELD = frozenset({instance_lock_path(Path()).as_posix()})
+"""The instance lock, which a snapshot on Windows cannot read while it is held (`tests.tree_state`, S0186)."""
 
 
 @pytest.fixture
@@ -96,9 +98,9 @@ def test_a_second_take_while_held_is_already_running_and_changes_nothing(app: Ap
     """The same process taking it twice is a second instance too (a second open of the file is another holder)."""
     lock = held(take_instance_lock(app))
     try:
-        before = tree_state(app.path)
+        before = tree_state(app.path, held=HELD)
         assert isinstance(take_instance_lock(app), AlreadyRunning)
-        assert tree_state(app.path) == before
+        assert tree_state(app.path, held=HELD) == before
     finally:
         lock.release()
 
@@ -109,13 +111,13 @@ def test_a_lock_held_by_another_process_is_already_running_and_changes_nothing(
     holder = Holder(app.path)
     holders.append(holder)
     assert holder.said == "held"
-    before = tree_state(app.path)
+    before = tree_state(app.path, held=HELD)
     assert isinstance(take_instance_lock(app), AlreadyRunning)
-    assert tree_state(app.path) == before
+    assert tree_state(app.path, held=HELD) == before
     second = Holder(app.path)  # and a third process is refused the same way
     holders.append(second)
     assert second.said == "AlreadyRunning"
-    assert tree_state(app.path) == before
+    assert tree_state(app.path, held=HELD) == before
 
 
 def test_a_lock_whose_holder_was_killed_does_not_block_the_next_take(app: AppFolder, holders: list[Holder]) -> None:

@@ -53,7 +53,7 @@ from app.platform.engine_jobs.scheduler import Done, EngineJobs, JobTicket
 from app.platform.observability import Event, EventLog, EventSink
 from app.workspaces.access import NotOpen, Unknown
 from tests.api.support import Counted, FakeContainer, FixedAccess
-from tests.platform.test_instance_lock import Holder
+from tests.platform.test_instance_lock import HELD, Holder
 from tests.tree_state import tree_state
 from tests.windows_pending import CASE_FOLDED_ARGUMENTS, NO_MODE_BITS, NO_SIGTERM, POSIX_SUPERVISION, SHELL_STAND_IN
 
@@ -232,7 +232,7 @@ def test_a_sidecar_whose_app_folder_is_held_exits_at_once_and_changes_nothing(
     holder = Holder(data)
     try:
         assert holder.said == "held"
-        before = tree_state(data), tree_state(cache)
+        before = tree_state(data, held=HELD), tree_state(cache)
         done = subprocess.run(  # noqa: S603 (fixed argv: this interpreter running the entry under test)
             [sys.executable, "-m", "app.main", *argv(data, cache), "--port", "0"],
             stdin=subprocess.DEVNULL,
@@ -243,7 +243,7 @@ def test_a_sidecar_whose_app_folder_is_held_exits_at_once_and_changes_nothing(
             check=False,
         )
         assert (done.returncode, done.stdout, done.stderr) == (2, "", ALREADY_RUNNING_LINE)
-        assert (tree_state(data), tree_state(cache)) == before
+        assert (tree_state(data, held=HELD), tree_state(cache)) == before
     finally:
         holder.kill()
 
