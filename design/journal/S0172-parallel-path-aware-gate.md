@@ -47,10 +47,11 @@
 ## Gate time per check
 | Check | S0170 push (`d7542681`) | S0171 push (`909220d9`) | After (this slice) |
 |---|---|---|---|
-| backend tests | 262.5 s | 258.8 s | 24-28 s in the sandbox without the 326 process tests; with them, measured at the landing push |
-| engine tests | 376.6 s | 356.4 s | 55.3 s unloaded (55-85 s over five runs) |
-| check-script meta-tests | 46.4 s | 52.6 s | 41.7-47.0 s (unchanged mechanism) |
-| total | 744.3 s | 730.5 s | expected about 730 - 615 + 80 + the backend's process tests in parallel; measured at the landing push |
+| backend tests | 262.5 s | 258.8 s | **38.3 s** (3,418 passed, 3 skipped, 23 xfailed: the 326 process tests ran, in parallel, all green) |
+| engine tests | 376.6 s | 356.4 s | **63.5 s** (12,592 passed, 28 skipped; `diskutil` allowed outside the sandbox) |
+| check-script meta-tests | 46.4 s | 52.6 s | **45.2 s** (unchanged mechanism) |
+| total | 744.3 s | 730.5 s | **204.2 s** |
+- "After" is the landing push of `90f01e54` (the full gate, outside the sandbox, 2026-11-29). The backend's process tests had their first parallel run there and passed; no `xdist_group` mark was needed. The hook wrote the clone's first green record (`90f01e54`).
 - A docs-only push (the docs set, timed check by check outside the hook): staged-file guard 0.2 s, privacy scan of all files 16.0 s, invariants 2.2 s, workflow parse 0.1 s, meta-tests 47.0 s, capability map 0.6 s, generated artifacts 3.0 s, write corpus 0.1 s, oracle tests 11.2 s: **80.5 s**, plus the per-range checks (about a second) and the report. Before this slice the same push ran the whole gate (730-744 s).
 - The hand-off push runs only the light gate (`Gate: mid-slice`), so the hook's own "after" numbers for the full gate come from the landing push.
 - **The gate timer's hang detector** (median of the last 5 green runs, 8x, at least 60 s): the first parallel runs mix the serial history (about 260 s and 360 s) with the new times, so for the next few pushes the limit stays high (8x a median that falls as parallel runs replace serial ones); once five parallel runs are in, the engine's limit is about 8 x 60 = 480 s and the backend's 8x its new median. No limit can fire falsely on the change: a faster check is never stopped. A clone with fewer than 3 green runs of a check has no limit for it.
