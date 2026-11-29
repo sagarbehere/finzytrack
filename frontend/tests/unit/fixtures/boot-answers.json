@@ -175,7 +175,7 @@
       "phase": "APP_CONFIG_INVALID",
       "version": "9.9.9-test",
       "problem": {
-        "message": "Finzytrack cannot open any workspace: its list of workspaces is damaged.",
+        "message": "Finzytrack cannot open any workspace: it cannot use its list of workspaces.",
         "data_safe": false,
         "next_step": "Put back workspaces.json from a backup, or move it to another folder to start with an empty list. Then open Finzytrack again.",
         "retryable": false,

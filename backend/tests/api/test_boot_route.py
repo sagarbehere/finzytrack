@@ -34,7 +34,14 @@ from app.domain.paths import WorkspacePath
 from app.platform.engine import JournalFile
 from app.platform.engine_jobs.recovery import Blocking, Journal, NotRecovered, Report
 from app.platform.engine_jobs.scheduler import Done, Failed
-from app.platform.errors import EngineUnavailableDetails, ErrorCode, LedgerUnavailableReason, error, spec_for
+from app.platform.errors import (
+    AppConfigInvalidReason,
+    EngineUnavailableDetails,
+    ErrorCode,
+    LedgerUnavailableReason,
+    error,
+    spec_for,
+)
 from app.workspaces.access import Unknown
 from app.workspaces.format.assess import ConfigInvalid, LedgerUnavailable, Look, Newer, Openable, WorkspaceProbe
 from app.workspaces.format.manifest import Inside, LineageId, Manifest
@@ -351,3 +358,16 @@ def test_a_refused_registry_comes_with_the_boots_engine_problem() -> None:
     assert data["app"]["phase"] == "NEWER_APP_STATE"
     assert data["engine"]["code"] == "ENGINE_UNAVAILABLE"
     assert data["workspace"] is None
+
+
+@pytest.mark.error_code("APP_CONFIG_INVALID")
+@pytest.mark.parametrize("reason", get_args(AppConfigInvalidReason.__value__))
+def test_V1_app_config_invalids_outcome_claims_no_cause(reason: str) -> None:
+    """S0183 verifier V1: the outcome is the same for every reason and never says "damaged" (a file with unknown fields
+    is intact, and something other than a file at the name is not a damaged file); each reason's cause says why."""
+    problem = app_problem_of(
+        boot_answer(Ended(None, None, None, AppConfigInvalid(REGISTRY_PATH, reason, None))),  # pyright: ignore[reportArgumentType]
+        "APP_CONFIG_INVALID",
+    )
+    assert problem["message"] == "Finzytrack cannot open any workspace: it cannot use its list of workspaces."
+    assert "damaged" not in problem["message"]

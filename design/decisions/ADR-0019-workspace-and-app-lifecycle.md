@@ -2,7 +2,7 @@
 
 This record decides how the app boots, opens workspaces, sets up new ones and migrates their formats.
 
-- **Status:** Accepted. Amended by ADR-0063 (2026-10-27): every unfinished save is recovered before any workspace opens, with a `RECOVERY_BLOCKED` phase; opening a workspace while another is open is a switch. Amended by ADR-0063's amendment of 2026-11-29 (S0180, BL-0257): `RECOVERY_BLOCKED` blocks the open of the journal's own workspace (also moved or copied), not a workspace only because a file of its ledger set is named by another workspace's journal (this record's "a file of this workspace's ledger set is named by a journal that could not be recovered").
+- **Status:** Accepted. Amended by ADR-0063 (2026-10-27): every unfinished save is recovered before any workspace opens, with a `RECOVERY_BLOCKED` phase; opening a workspace while another is open is a switch. Amended by ADR-0063's amendment of 2026-11-29 (S0180, BL-0257): `RECOVERY_BLOCKED` blocks the open of the journal's own workspace (also moved or copied), not a workspace only because a file of its ledger set is named by another workspace's journal (this record's "a file of this workspace's ledger set is named by a journal that could not be recovered"). Amended 2026-11-29 (S0183, BL-0341): `assess_app` gains `APP_CONFIG_UNREADABLE`.
 - **Date:** 2026-10-24
 - **Deciders:** owner
 - **Area:** lifecycle, migrations
@@ -42,6 +42,12 @@ Owner: "1. Yes to forbidding two workspaces sharing a file. If it'll help we can
 - `assess_workspace` gains one phase (agent: the name): **`RECOVERY_BLOCKED {path, workspace}`**: a file of this workspace's ledger set is named by a journal that could not be recovered, or the journal is this workspace's own, or its file list cannot be read. It is refused like the other failed phases, records nothing (INV-29), and offers Retry, Stay (or Back after a switch has closed the previous workspace) and "Keep the files as they are now", which drops the unfinished save's journal and writes nothing to the ledger files (owner: "Yes, I agree with the keep the files as they are now way out.", 2026-10-27, relayed by the orchestrator). It also applies to the journal's own workspace and to its folder opened by Locate or "Open folder…" (INV-32). The test copy and Copy adoption refuse with the same code when a source file is named by such a journal.
 - Opening a workspace while another is open is a switch (ADR-0018 amendment, ADR-0063 decision 1): assess the target, quiesce and close the current one, recover every unfinished save, then the normal open path. A failed open after the close offers Back to the previous workspace.
 - `LEDGER_UNAVAILABLE`'s options (Retry / Locate / Stay / Forget) stay. Forget removes the row and keeps any journal in `local/`; a Locate opens the new folder through the same check, so a workspace with an unresolved journal reaches `RECOVERY_BLOCKED` there (ADR-0063).
+- **Unchanged:** the rest of this ADR.
+
+## Amendment (2026-11-29): `APP_CONFIG_UNREADABLE` (S0183)
+
+Owner: "Keep it, note in ADR-0019 (Recommended)" (2026-11-29, in session, relayed by the coordinator), on the option "Keep APP_CONFIG_UNREADABLE as its own state and add a one-line amendment to ADR-0019 naming it (as was done for RECOVERY_BLOCKED). Its text never claims the file is damaged when it simply couldn't be read."
+- `assess_app` gains one phase (agent: the name): **`APP_CONFIG_UNREADABLE {path, errno}`**: the system refused to read an app-level file (today the workspace registry `workspaces.json`: a permission, an I/O error). Like `APP_CONFIG_INVALID` and `NEWER_APP_STATE`, no workspace opens and the file is never written; its next step is to check the file's permissions or the disk, then open Finzytrack again.
 - **Unchanged:** the rest of this ADR.
 
 ## References

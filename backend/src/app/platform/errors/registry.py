@@ -649,8 +649,9 @@ def specs() -> tuple[ErrorSpec, ...]:
             ErrorCode.APP_CONFIG_INVALID,
             ErrorClass.CONFLICT,
             retryable=False,
-            message="Finzytrack cannot open any workspace: its list of workspaces is damaged.",
-            data_safe=False,  # the list itself may be lost
+            # verifier V1: the outcome only; the reason's cause says why (a file with unknown fields is not damaged)
+            message="Finzytrack cannot open any workspace: it cannot use its list of workspaces.",
+            data_safe=False,  # left false: the list's own state is not known (verifier V2)
             next_step="Put back workspaces.json from a backup, or move it to another folder to start with an empty "
             "list. Then open Finzytrack again.",
             details=AppConfigInvalidDetails,
