@@ -48,6 +48,7 @@ from app.platform.engine import (
 )
 from app.platform.engine_jobs.queue import JobKind, JobSpec, QueuePolicy
 from app.platform.engine_jobs.rebuild import Loaded, RebuildTarget, rebuild_spec, rebuild_work
+from app.platform.engine_jobs.recovery import Report
 from app.platform.engine_jobs.save import (
     ChangeText,
     NotDone,
@@ -79,6 +80,16 @@ from app.platform.errors import (
 )
 from app.platform.observability import Event
 from app.platform.observability.events import ENGINE_EXIT, ENGINE_START_FAILED, JOB_INTERNAL_ERROR
+from app.workspaces.access import WorkspaceKey
+from app.workspaces.open_record import (
+    CurrentClosed,
+    SwitchStarted,
+    ToldClosed,
+    ToldClosing,
+    ToldOpened,
+    WorkspaceLoaded,
+)
+from app.workspaces.open_workspace import NoRegistry, OpenWorkspace
 from tests.platform.fake_job_engine import FakeEngine
 
 # BL-0309: its children need a group kill or `ps` (tests/process_control.py).
@@ -926,6 +937,143 @@ def test_try_again_answers_at_once_while_a_job_runs(rig: Rig) -> None:
     assert done.wait(DEADLINE), "try_again() waited for the running job's engine call"
     rig.engine.release()
     assert isinstance(outcome(job), Done)
+
+
+# -- the quiesce (§9.1 step 2-4; ADR-0063 decision 1 step 3; S0187) -------------------------------------------------
+
+SWITCHING = WorkspaceNotOpenDetails(open_workspace=None, switching=True)
+
+
+def test_the_quiesce_answers_the_workspaces_reads_and_lets_its_confirmed_save_finish(rig: Rig) -> None:
+    """§9.1 step 2: a running read is ended (a `cancel`, not a stop), queued reads are dropped, both answered
+    `WORKSPACE_NOT_OPEN {switching}`; a queued confirmed save stays and runs; A is quiet only after it."""
+    preview = submit(rig, user("preview"), calls("block"))
+    blocked(rig)
+    serial = rig.engine.serial
+    bql = submit(rig, user("bql"), calls("ok"))
+    save = submit(rig, user("save"), calls("ok", ran_user_code=False))
+    assert not rig.jobs.wait_quiet(0), "quiet with no quiesce under way"
+    rig.jobs.workspace_closing()
+    for ticket in (preview, bql):
+        out = outcome(ticket)
+        assert code_of(out) == ErrorCode.WORKSPACE_NOT_OPEN
+        assert details(out) == SWITCHING
+    assert (serial, "cancel") in rig.engine.ends
+    assert outcome(save) == Done({"op": "ok"})
+    assert rig.jobs.wait_quiet(DEADLINE)
+    refused = rig.jobs.submit(user("save"), calls("ok"))
+    assert code_of(refused) == ErrorCode.WORKSPACE_NOT_OPEN
+    assert details(refused) == SWITCHING
+
+
+def test_a_running_confirmed_save_holds_the_quiesce_until_it_finishes(rig: Rig) -> None:
+    """Must-not-pass `rv_quiesce_ends_confirmed`: the save is not ended; `wait_quiet` answers only after it."""
+    save = submit(rig, user("save"), calls("block", ran_user_code=False))
+    blocked(rig)
+    rig.jobs.workspace_closing()
+    assert not rig.jobs.wait_quiet(ABSENCE)
+    assert save.outcome is None
+    assert not any(reason == "cancel" for _, reason in rig.engine.ends)
+    rig.engine.release()
+    assert outcome(save) == Done({"op": "block"})
+    assert rig.jobs.wait_quiet(DEADLINE)
+
+
+def test_stay_admits_the_workspaces_jobs_again(rig: Rig) -> None:
+    rig.jobs.workspace_closing()
+    assert rig.jobs.wait_quiet(DEADLINE)
+    rig.jobs.workspace_stayed()
+    assert not rig.jobs.wait_quiet(0)
+    assert outcome(submit(rig, user("preview"), calls("ok"))) == Done({"op": "ok"})
+
+
+def test_a_wait_for_quiet_ends_false_when_the_scheduler_closes() -> None:
+    rig = Rig()
+    rig.boot()
+    save = submit(rig, user("save"), calls("block", ran_user_code=False))
+    blocked(rig)
+    rig.jobs.workspace_closing()
+    answers: list[bool] = []
+    waiter = threading.Thread(target=lambda: answers.append(rig.jobs.wait_quiet(None)))
+    waiter.start()
+    absent_for_a_while()
+    rig.close()
+    waiter.join(DEADLINE)
+    assert answers == [False]
+    assert code_of(outcome(save)) == ErrorCode.ENGINE_UNAVAILABLE  # a job before its gate is answered `closing`
+    rig.engine.release()
+    assert not rig.jobs.wait_quiet(0)
+
+
+def test_a_job_the_quiesce_ends_learns_it_before_its_engine_is_signalled(rig: Rig) -> None:
+    """The same order as `test_a_job_learns_it_has_ended_before_its_engine_is_signalled`, for the quiesce's end
+    (`Dropped`, S0187 self-mutation survivor): the end reaches the client before the read's start has an engine, the
+    start then returns, and the job must already know it ended, so it never runs on that engine."""
+    assert isinstance(outcome(submit(rig, user("preview"), calls("ok"))), Done)  # the boot's engine is retired
+    wait_until(lambda: slot(rig) == "none")
+    rig.engine.hold_start = True
+    ran: list[object] = []
+    ticket = submit(rig, user("preview"), calls("ok", seen=ran))
+    running(rig, ticket)
+    rig.jobs.workspace_closing()
+    assert code_of(outcome(ticket)) == ErrorCode.WORKSPACE_NOT_OPEN
+    rig.engine.hold_start = False
+    rig.jobs.workspace_stayed()
+    assert outcome(submit(rig, user("bql"), calls("ok"))) == Done({"op": "ok"}), "the slot waits for an engine"
+    assert ran == [], "the dropped job ran on the engine its start returned"
+
+
+def test_a_workspace_announcement_on_the_schedulers_own_thread_is_refused(rig: Rig) -> None:
+    """S0179 verifier Q2: the record tells its listeners under its own lock; an announcement made inside a scheduler
+    step (a `CurrentClosed` fed from the scheduler's thread) would run a step inside a step. It is refused and logged,
+    and changes nothing; the switch feeds `CurrentClosed` from its own thread after `wait_quiet`."""
+    ask = rig.jobs._ask  # pyright: ignore[reportPrivateUsage]
+    for announce in (
+        rig.jobs.workspace_closed,
+        rig.jobs.workspace_closing,
+        rig.jobs.workspace_stayed,
+        lambda: rig.jobs.workspace_opened(W2),
+    ):
+        assert ask(lambda a=announce: (a(), "done")[1], "refused") == "refused"
+    assert rig.jobs.status().queue.open_workspace == W1
+    assert not rig.jobs.status().queue.closing
+    assert [f["exception_type"] for f in rig.log.of(JOB_INTERNAL_ERROR)] == ["RuntimeError"] * 4
+
+
+def test_the_record_drives_the_quiesce_and_the_close_is_fed_from_outside_the_scheduler() -> None:
+    """S0179 Q2 with the real record and scheduler: `SwitchStarted` quiesces the queue, a thread of the switch's own
+    waits for quiet and feeds `CurrentClosed`; no deadlock, the save finishes, the queue has no open workspace."""
+    rig = Rig()
+    ticket = rig.jobs.start()
+    assert isinstance(ticket, JobTicket)
+    assert outcome(ticket) == Done(None)
+    record = OpenWorkspace(NoRegistry(), (rig.jobs,))
+    run = record.begin_recovery()
+    assert isinstance(run, int)
+    record.finish_recovery(run, Done(Report(listed=True)))
+    assert record.handle(WorkspaceLoaded(WorkspaceKey(W1), None, mirror_ready=True)) == (ToldOpened(WorkspaceKey(W1)),)
+    try:
+        save = submit(rig, user("save"), calls("block", ran_user_code=False))
+        blocked(rig)
+        assert record.handle(SwitchStarted()) == (ToldClosing(WorkspaceKey(W1)),)
+        closed: list[object] = []
+
+        def switch() -> None:
+            if rig.jobs.wait_quiet(DEADLINE):
+                closed.extend(record.handle(CurrentClosed()))
+
+        waiter = threading.Thread(target=switch)
+        waiter.start()
+        absent_for_a_while()
+        assert closed == [], "closed while a confirmed save runs"
+        rig.engine.release()
+        waiter.join(DEADLINE)
+        assert closed == [ToldClosed()]
+        assert outcome(save) == Done({"op": "block"})
+        assert rig.jobs.status().queue.open_workspace is None
+        assert not rig.jobs.status().queue.closing
+    finally:
+        rig.close()
 
 
 # -- a fresh engine mid-job (§5.1), the boot, the log, close ---------------------------------------------------------

@@ -20,7 +20,7 @@ from app.platform.adapters.app_folder import AppFolder
 from app.platform.engine import JournalFile
 from app.platform.engine_jobs.recovery import Blocking, Journal, Report
 from app.platform.engine_jobs.scheduler import Done
-from app.workspaces.access import Access, Open, WorkspaceKey
+from app.workspaces.access import Access, NotOpen, Open, WorkspaceKey
 from app.workspaces.open_record import (
     RecoveryFinished,
     RecoveryRan,
@@ -28,7 +28,11 @@ from app.workspaces.open_record import (
     RecoveryStarted,
     Refused,
     Shut,
+    Stay,
+    SwitchStarted,
+    ToldClosing,
     ToldOpened,
+    ToldStayed,
     WorkspaceLoaded,
     initial,
     transition,
@@ -59,6 +63,14 @@ class Peeking:
         self.seen.append(self.gate.access(key))
 
     def workspace_closed(self) -> None:
+        assert self.gate is not None
+        self.seen.append(self.gate.access(A))
+
+    def workspace_closing(self) -> None:
+        assert self.gate is not None
+        self.seen.append(self.gate.access(A))
+
+    def workspace_stayed(self) -> None:
         assert self.gate is not None
         self.seen.append(self.gate.access(A))
 
@@ -104,6 +116,26 @@ def test_the_saves_own_workspace_by_key_or_lineage_is_still_blocked(key: Workspa
     r = transition(initial(), RecoveryStarted()).record
     r = transition(r, RecoveryFinished(r.runs, Done(Report(listed=True, blocking=(Blocking(j, "stopped"),))))).record
     assert transition(r, WorkspaceLoaded(A, "linA", mirror_ready=True)).effects == (Refused("blocked"),)
+
+
+@pytest.mark.inv("INV-28")
+def test_the_queue_hears_the_quiesce_after_the_gate_stops_serving_and_stay_before_it_serves_again() -> None:
+    """S0187, the shell's order of telling: the quiesce is published before it is told (like a close: the gate stops
+    serving A first, so no request is served while the queue already refuses it); Stay is told before it is published
+    (like an open: the queue admits A's jobs again by the time the gate serves A)."""
+    queue = Peeking()
+    gate = OpenWorkspace(Everyone(), (queue,))
+    queue.gate = gate
+    run = gate.begin_recovery()
+    assert isinstance(run, int)
+    gate.finish_recovery(run, CLEAN)
+    gate.handle(WorkspaceLoaded(A, None, mirror_ready=True))
+    queue.seen.clear()
+    assert gate.handle(SwitchStarted()) == (ToldClosing(A),)
+    assert queue.seen == [NotOpen(None, switching=True)]
+    assert gate.handle(Stay()) == (ToldStayed(A),)
+    assert queue.seen == [NotOpen(None, switching=True), NotOpen(None, switching=True)]
+    assert gate.access(A) == Open(A)
 
 
 @pytest.mark.inv("INV-29")

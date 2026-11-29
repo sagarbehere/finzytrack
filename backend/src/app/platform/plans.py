@@ -240,6 +240,13 @@ class PlanStore:
             for k in [k for k, p in self._plans.items() if p.workspace != workspace]:
                 self._let_go(k)
 
+    def workspace_closing(self) -> None:
+        """A switch quiesces the open workspace (S0187): its plans are kept, since Stay keeps it open; the gate refuses
+        their confirm meanwhile, and the close drops them."""
+
+    def workspace_stayed(self) -> None:
+        """Stay kept the workspace open (S0187): its plans were kept."""
+
     def workspace_closed(self) -> None:
         """The open workspace closed: every plan is dropped (ADR-0063)."""
         with self._lock:

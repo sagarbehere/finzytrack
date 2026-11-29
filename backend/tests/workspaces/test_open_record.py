@@ -46,7 +46,9 @@ from app.workspaces.open_record import (
     SwitchStarted,
     SwitchStopped,
     ToldClosed,
+    ToldClosing,
     ToldOpened,
+    ToldStayed,
     WorkspaceLoaded,
     access,
     initial,
@@ -137,7 +139,7 @@ def test_an_open_after_a_recover_all_that_ended_is_accepted_and_announced_once()
 @pytest.mark.inv("INV-32")
 def test_after_a_close_the_recover_all_of_before_the_close_does_not_count() -> None:
     record, effects = run(serving(), SwitchStarted(), CurrentClosed())
-    assert effects == [ToldClosed()]
+    assert effects == [ToldClosing(A), ToldClosed()]
     assert record.phase == Shut(NotRun(), switching=True)
     assert refused(record, loaded(B, lineage=LINEAGE_B)) == "not_recovered"
     assert refused(record, loaded(A)) == "not_recovered"  # Reopen and Back recover first too (§9.1 step 6)
@@ -232,9 +234,15 @@ def test_a_recover_all_after_one_ended_starts_a_new_run_which_the_open_then_need
 # -- the switch's phases --------------------------------------------------------------------------------------------
 
 
-def test_stay_while_closing_keeps_the_workspace_open_and_announces_nothing() -> None:
-    record, effects = run(serving(A, ready=False), SwitchStarted(), Stay())
+def test_a_switch_from_an_open_workspace_announces_its_quiesce_and_stay_announces_its_end() -> None:
+    """§9.1 steps 2-3 (S0187): the queue hears the quiesce (`ToldClosing`) and Stay (`ToldStayed`), each once; a switch
+    with no workspace open announces nothing (nothing to quiesce)."""
+    record, effects = run(serving(A, ready=False), SwitchStarted())
+    assert effects == [ToldClosing(A)]
+    record, effects = run(record, Stay())
     assert record.phase == Serving(A, "WARMING")
+    assert effects == [ToldStayed(A)]
+    _, effects = run(recovered(), SwitchStarted())
     assert effects == []
 
 
@@ -472,6 +480,12 @@ class Listener:
         self.calls.append("closed")
         self.open_key = None
 
+    def workspace_closing(self) -> None:
+        self.calls.append("closing")
+
+    def workspace_stayed(self) -> None:
+        self.calls.append("stayed")
+
 
 class Keys:
     def __init__(self, keys: frozenset[str]) -> None:
@@ -495,10 +509,22 @@ def test_the_shell_announces_an_open_and_a_close_to_every_listener_in_order() ->
     gate.finish_recovery(started, CLEAN)
     assert gate.handle(loaded(A)) == (ToldOpened(A),)
     assert gate.access(A) == Open(A)
-    gate.handle(SwitchStarted())
+    assert gate.handle(SwitchStarted()) == (ToldClosing(A),)
     assert gate.access(A) == NotOpen(None, switching=True)
+    assert gate.handle(Stay()) == (ToldStayed(A),)
+    gate.handle(SwitchStarted())
     assert gate.handle(CurrentClosed()) == (ToldClosed(),)
-    assert queue.calls == plans.calls == ["opened personal", "closed"]
+    assert (
+        queue.calls
+        == plans.calls
+        == [
+            "opened personal",
+            "closing",
+            "stayed",
+            "closing",
+            "closed",
+        ]
+    )
 
 
 @pytest.mark.inv("INV-32")

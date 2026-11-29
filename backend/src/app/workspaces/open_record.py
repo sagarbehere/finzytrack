@@ -26,7 +26,8 @@ The rules, each a must-not-pass test in `tests/workspaces/test_open_record.py`:
    at a time. `RecoveryFinished` counts only for the run in progress (a stale run's end is refused).
 
 A refused event changes nothing and has the one effect `Refused(reason)`. An accepted open has `ToldOpened(key)`, an
-accepted close `ToldClosed()`: the shell tells the queue and the plan store (§3 "Admission", ADR-0063 decision 1
+accepted close `ToldClosed()`, a switch from an open workspace `ToldClosing(key)` (the queue's quiesce, §9.1 step 2;
+S0187) and Stay `ToldStayed(key)`: the shell tells the queue and the plan store (§3 "Admission", ADR-0063 decision 1
 step 3). The gate's answer for a key is `access(phase, key, registered)` (ADR-0018, ADR-0063 decision 1): only the
 open, ready workspace is served; while a switch is under way no key is (`NotOpen {None, switching: true}`), and the
 answer never names another workspace to serve instead.
@@ -191,11 +192,25 @@ class ToldClosed:
 
 
 @dataclass(frozen=True, slots=True)
+class ToldClosing:
+    """The quiesce of `key` begins (§9.1 step 2; S0187): the queue refuses its new jobs and drops what loses nothing."""
+
+    key: WorkspaceKey
+
+
+@dataclass(frozen=True, slots=True)
+class ToldStayed:
+    """Stay before `key` closed (§9.1 step 3; S0187): the queue admits its jobs again."""
+
+    key: WorkspaceKey
+
+
+@dataclass(frozen=True, slots=True)
 class Refused:
     reason: RefusalReason
 
 
-type Effect = RecoveryAccepted | ToldOpened | ToldClosed | Refused
+type Effect = RecoveryAccepted | ToldOpened | ToldClosed | ToldClosing | ToldStayed | Refused
 
 
 @dataclass(frozen=True, slots=True)
@@ -276,7 +291,7 @@ def _published(r: OpenRecord, e: MirrorPublished) -> Step:
 def _switch_started(r: OpenRecord, e: SwitchStarted) -> Step:
     match r.phase:
         case Serving(key=key, mirror=mirror):
-            return Step(replace(r, phase=Closing(key, mirror)))
+            return Step(replace(r, phase=Closing(key, mirror)), (ToldClosing(key),))
         case Shut(switching=False) as shut:
             return Step(replace(r, phase=replace(shut, switching=True)))  # a switch with no workspace open
         case Shut() | Closing():
@@ -286,7 +301,7 @@ def _switch_started(r: OpenRecord, e: SwitchStarted) -> Step:
 def _stay(r: OpenRecord, e: Stay) -> Step:
     match r.phase:
         case Closing(key=key, mirror=mirror):
-            return Step(replace(r, phase=Serving(key, mirror)))
+            return Step(replace(r, phase=Serving(key, mirror)), (ToldStayed(key),))
         case _:
             return _refuse(r, "not_closing")
 

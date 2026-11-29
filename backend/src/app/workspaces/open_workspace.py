@@ -2,12 +2,17 @@
 one per user container (`platform/state_registry.py`), the API's workspace gate (`WorkspaceAccess`).
 
 It holds the record, runs its table under one lock and tells the listeners (the engine job scheduler and the plan
-store, each with `workspace_opened(key)` and `workspace_closed()`) what the table announces:
-- an open is told to the listeners **before** the record is published, so the queue admits the workspace's jobs by
-  the time the gate serves its requests (a request in between is refused, never served elsewhere);
-- a close is published **before** the listeners are told, so the gate stops serving the workspace first.
+store, each with `workspace_opened(key)`, `workspace_closing()`, `workspace_stayed()` and `workspace_closed()`) what
+the table announces:
+- an open, and Stay (S0187), are told to the listeners **before** the record is published, so the queue admits the
+  workspace's jobs by the time the gate serves its requests (a request in between is refused, never served
+  elsewhere);
+- a close, and the quiesce of a switch (S0187), are published **before** the listeners are told, so the gate stops
+  serving the workspace first.
 Each listener is called under the record's lock; neither listener calls back into the record, so the lock order is
-always record first.
+always record first. **`CurrentClosed` is never fed from the scheduler's thread** (S0179 verifier Q2): the switch
+waits for the queue's quiet (`EngineJobs.wait_quiet`) on its own thread and feeds it then; the scheduler refuses an
+announcement made inside its own step.
 
 **No open while the app has a problem** (S0183 verifier; INV-12, INV-29; S0184): built with `app_problem` True (the
 workspace registry is one this app may not write, `app.boot.core.assess_app`), the shell refuses every
@@ -35,7 +40,9 @@ from app.workspaces.open_record import (
     RecoveryStarted,
     Refused,
     ToldClosed,
+    ToldClosing,
     ToldOpened,
+    ToldStayed,
     WorkspaceLoaded,
     access,
     initial,
@@ -58,6 +65,10 @@ class NoRegistry:
 
 class Listener(Protocol):
     def workspace_opened(self, key: str, /) -> None: ...
+
+    def workspace_closing(self) -> None: ...
+
+    def workspace_stayed(self) -> None: ...
 
     def workspace_closed(self) -> None: ...
 
@@ -84,14 +95,24 @@ class OpenWorkspace:
         with self._lock:
             step = transition(self._record, event)
             for effect in step.effects:
-                if isinstance(effect, ToldOpened):
-                    for listener in self._listeners:
-                        listener.workspace_opened(effect.key)
+                for listener in self._listeners:
+                    match effect:
+                        case ToldOpened(key=key):
+                            listener.workspace_opened(key)
+                        case ToldStayed():
+                            listener.workspace_stayed()
+                        case _:
+                            pass
             self._record = step.record
             for effect in step.effects:
-                if isinstance(effect, ToldClosed):
-                    for listener in self._listeners:
-                        listener.workspace_closed()
+                for listener in self._listeners:
+                    match effect:
+                        case ToldClosing():
+                            listener.workspace_closing()
+                        case ToldClosed():
+                            listener.workspace_closed()
+                        case _:
+                            pass
             return step.effects
 
     def begin_recovery(self) -> int | Refused:

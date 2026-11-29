@@ -34,6 +34,7 @@ from app.platform.engine_jobs.queue import (
     Cancel,
     Cancelled,
     ClientGone,
+    Dropped,
     Effect,
     EndEngine,
     EngineAvailability,
@@ -75,8 +76,11 @@ from app.platform.engine_jobs.queue import (
     TryAgain,
     WaitEngineLock,
     WorkspaceClosed,
+    WorkspaceClosing,
     WorkspaceOpened,
+    WorkspaceStayed,
     cancel_offered,
+    quiet,
     transition,
 )
 
@@ -509,25 +513,232 @@ def test_a_switch_job_with_nothing_ahead_of_it_is_not_the_users_to_cancel() -> N
     assert [j.id for j in state.queued] == [jid]
 
 
-def test_a_closed_workspaces_queued_jobs_do_not_start_while_it_is_closed() -> None:
-    """§3, INV-31: no job of a workspace that is not open starts. Dropping them at the close is the quiesce's
-    (§9.1 step 2, BL-0154), which this table does not do yet: they stay queued (and count against `max_queued`)."""
+def test_a_closed_workspaces_queued_jobs_are_dropped_and_answered_at_the_close() -> None:
+    """§3, INV-31: no job of a workspace that is not open starts; BL-0154 (step-back area review F8): `WorkspaceClosed`
+    drops the closed workspace's queued jobs, each answered (S0187). Nothing of them ran."""
     state, running = busy_with(user("bql"))
     state, (queued,) = submit(state, user("preview"))
-    state, effects = run(state, WorkspaceClosed(), JobDone(running, ran_user_code=False))
+    state, effects = run(state, WorkspaceClosed())
+    assert Dropped(queued) in effects
+    assert state.queued == ()
+    state, effects = run(state, JobDone(running, ran_user_code=False))
     assert started(effects) == []
-    assert [j.id for j in state.queued] == [queued]
 
 
-def test_jobs_queued_before_a_close_start_after_a_reopen_until_the_quiesce_drops_them() -> None:
-    """Pinned current behaviour, TODO(BL-0154): §9.1 step 2's quiesce drops a closed workspace's queued reads (their
-    requests get `WORKSPACE_NOT_OPEN {switching}`) before the close; until it is built a read queued before the
-    close starts after a Reopen of that workspace. BL-0154 inverts this test (S0053 verifier F6)."""
+def test_jobs_queued_before_a_close_never_start_after_a_reopen() -> None:
+    """Inverts S0053's pinned `test_jobs_queued_before_a_close_start_after_a_reopen_until_the_quiesce_drops_them`
+    (BL-0154, S0053 verifier F6): a read queued before the close is answered at the close and never starts after a
+    Reopen of that workspace."""
     state, running = busy_with(user("bql"))
     state, (queued,) = submit(state, user("preview"))
     state, _ = run(state, WorkspaceClosed(), JobDone(running, ran_user_code=False))
     state, effects = run(state, WorkspaceOpened(W1))
-    assert started(effects) == [queued]
+    assert started(effects) == []
+    assert queued not in {j.id for j in state.queued}
+
+
+# -- the quiesce (§9.1 step 2; ADR-0063 decision 1 step 3; S0187) ------------------------------------------------------
+
+
+def closing(state: QueueState) -> tuple[QueueState, list[Effect]]:
+    """The record's `SwitchStarted` told to the queue: the open workspace starts closing."""
+    return run(state, WorkspaceClosing())
+
+
+@pytest.mark.parametrize(
+    "spec",
+    [user("preview"), user("bql"), user("save"), background("rebuild"), background("save"), user("open")],
+    ids=["preview", "bql", "confirmed save", "background rebuild", "background save", "open"],
+)
+def test_while_closing_a_new_job_of_the_workspace_is_refused_as_switching(spec: JobSpec) -> None:
+    """§9.1 step 2: "new requests naming A get `WORKSPACE_NOT_OPEN {switching}`" (INV-28), a confirmed save too: it
+    wrote nothing, so the refusal is true."""
+    state, _ = closing(ready(W1))
+    state, effects = run(state, Submit(spec))
+    assert effects == [Refused("WORKSPACE_NOT_OPEN", switching=True)]
+    assert state.queued == ()
+
+
+def test_while_closing_another_workspaces_job_is_refused_as_switching_too() -> None:
+    state, _ = closing(ready(W1))
+    _, effects = run(state, Submit(user("preview", W2)))
+    assert effects == [Refused("WORKSPACE_NOT_OPEN", switching=True)]
+
+
+@pytest.mark.parametrize("kind", ["create", "copy"])
+def test_while_closing_app_scoped_work_is_admitted_and_runs(kind: JobKind) -> None:
+    """§9.1 step 2: "An app-scoped `create` or `copy` is not A's job and runs on"."""
+    state, _ = closing(ready(W1))
+    state, (jid,) = submit(state, user(kind, None))
+    assert state.running is not None
+    assert state.running.job.id == jid
+
+
+@pytest.mark.parametrize(
+    "spec",
+    [user("preview"), user("bql"), background("rebuild"), user("rebuild"), background("save")],
+    ids=["preview", "bql", "background rebuild", "waited-for rebuild", "background save"],
+)
+def test_the_quiesce_drops_a_queued_job_that_loses_nothing_and_answers_it(spec: JobSpec) -> None:
+    """§9.1 step 2: "Queued jobs of A that lose nothing are dropped: previews, rebuilds ..., BQL, background saves;
+    their requests get `WORKSPACE_NOT_OPEN {switching}`"."""
+    state, running = busy_with(user("save"))
+    state, (queued,) = submit(state, spec)
+    state, effects = closing(state)
+    assert effects == [Dropped(queued)]
+    assert state.queued == ()
+    assert state.running is not None
+    assert state.running.job.id == running
+
+
+def test_the_quiesce_keeps_a_queued_confirmed_save_and_it_runs() -> None:
+    """Must-not-pass `switch_drops_confirmed_save` (MAPPING.md, S0072): "Queued **confirmed** saves of A stay and
+    run"; the reads queued beside it are dropped (the running save ahead finishes first)."""
+    state, running = busy_with(user("save"))
+    state, (preview, save, rebuild) = submit(state, user("preview"), user("save"), background("rebuild"))
+    state, effects = closing(state)
+    assert sorted(e.job_id for e in effects if isinstance(e, Dropped)) == [preview, rebuild]
+    assert [j.id for j in state.queued] == [save]
+    assert Dropped(save) not in effects
+    state, effects = run(state, JobDone(running, ran_user_code=False))
+    assert started(effects) == [save]
+
+
+@pytest.mark.parametrize("kind", ["preview", "bql", "rebuild"])
+def test_the_quiesce_ends_a_running_read_with_a_cancel_and_answers_it(kind: JobKind) -> None:
+    """§9.1 step 2: "a read (preview, rebuild, BQL) [is] ended (a `cancel`, not a stop)"."""
+    state, jid = busy_with(user(kind) if kind != "rebuild" else background("rebuild"))
+    state, effects = closing(state)
+    assert effects == [EndEngine("cancel"), ArmAdviceTimer(state.epoch), Dropped(jid)]
+    assert state.running is None
+    assert state.slot == "ending"
+
+
+def test_the_quiesce_ends_a_running_background_save_only_before_its_commit_point() -> None:
+    """§9.1 step 2: "a background save before its commit point ... [is] ended"; "a save past its commit point
+    finishes"."""
+    state, jid = busy_with(background("save"))
+    _, effects = closing(state)
+    assert EndEngine("cancel") in effects
+    assert Dropped(jid) in effects
+    state, jid = busy_with(background("save"))
+    state, effects = closing(past_commit(state, jid))
+    assert effects == []
+    assert state.running is not None
+    assert state.running.job.id == jid
+
+
+def test_the_quiesce_never_ends_a_background_save_that_reads_its_outcome_after_a_death() -> None:
+    """§6.6: a writing job whose engine died reads its outcome from disk; it may have written, so it is never ended
+    here (the table cannot know whether its gate was reached)."""
+    state, jid = busy_with(background("save"))
+    state, _ = run(state, EngineDied(1), EngineNeeded(jid))
+    assert state.running is not None
+    assert state.running.outcome_owed
+    state, effects = closing(state)
+    assert not any(isinstance(e, Dropped | EndEngine) for e in effects)
+    assert state.running is not None
+    assert state.running.job.id == jid
+
+
+@pytest.mark.parametrize("past", [False, True], ids=["before its commit point", "past its commit point"])
+def test_the_quiesce_never_ends_a_running_confirmed_save(past: bool) -> None:
+    """Must-not-pass `rv_quiesce_ends_confirmed` (MAPPING.md, S0072): "a save past its commit point finishes, and a
+    confirmed save before it finishes too"; its gate is still answered."""
+    state, jid = busy_with(user("save"))
+    if past:
+        state = past_commit(state, jid)
+    state, effects = closing(state)
+    assert effects == []
+    assert state.running is not None
+    assert state.running.job.id == jid
+    if not past:
+        state, effects = run(state, Gate(jid))
+        assert effects == [Proceed(jid)]
+
+
+@pytest.mark.parametrize("kind", ["create", "copy"])
+def test_the_quiesce_leaves_a_running_and_a_queued_create_or_copy(kind: JobKind) -> None:
+    state, jid = busy_with(user(kind, None))
+    state, (queued,) = submit(state, user(kind, None))
+    state, effects = closing(state)
+    assert effects == []
+    assert state.running is not None
+    assert state.running.job.id == jid
+    assert [j.id for j in state.queued] == [queued]
+
+
+def test_the_closing_workspace_is_quiet_only_once_none_of_its_jobs_is_queued_or_running() -> None:
+    """§9.1 step 4: "A closes when none of its jobs is queued or running"; an app-scoped job does not hold it."""
+    state, save = busy_with(user("save"))
+    state, (second,) = submit(state, user("save"))
+    state, (create,) = submit(state, user("create", None))
+    assert not quiet(state), "quiet before any quiesce"
+    state, _ = closing(state)
+    assert not quiet(state)
+    state, effects = run(state, JobDone(save, ran_user_code=False))
+    assert started(effects) == [second], "the waited-for save goes before the create (both eligible)"
+    assert not quiet(state)
+    state, effects = run(state, JobDone(second, ran_user_code=False))
+    assert started(effects) == [create]
+    assert quiet(state), "a running create is not the workspace's job"
+
+
+def test_a_quiesce_with_nothing_of_the_workspace_is_quiet_at_once() -> None:
+    state, _ = closing(ready(W1))
+    assert state.closing
+    assert quiet(state)
+
+
+def test_a_quiesce_with_no_open_workspace_changes_nothing() -> None:
+    state, effects = closing(ready(None))
+    assert effects == []
+    assert not state.closing
+
+
+def test_stay_admits_the_workspaces_jobs_again_and_the_dropped_stay_gone() -> None:
+    """§9.1 step 3: "**Stay** cancels the switch until A has closed; A stays open and its dropped jobs are gone"."""
+    state, running = busy_with(user("save"))
+    state, (preview,) = submit(state, user("preview"))
+    state, _ = closing(state)
+    state, effects = run(state, WorkspaceStayed())
+    assert effects == []
+    assert not state.closing
+    assert state.queued == ()
+    state, (again,) = submit(state, user("preview"))
+    state, effects = run(state, JobDone(running, ran_user_code=False))
+    assert started(effects) == [again]
+    assert preview != again
+
+
+def test_the_close_after_a_quiesce_clears_it() -> None:
+    state, _ = closing(ready(W1))
+    state, _ = run(state, WorkspaceClosed())
+    assert not state.closing
+    assert state.open_workspace is None
+    state, effects = run(state, Submit(user("preview")))
+    assert effects == [Refused("WORKSPACE_NOT_OPEN")]
+
+
+def test_a_close_without_a_quiesce_answers_even_a_queued_confirmed_save_and_leaves_a_running_one() -> None:
+    """S0187 decision: the switch closes only once quiet; a caller that closes at once (the boot's not-recorded path)
+    leaves no job of the closed workspace queued: each is answered, nothing of it ran, so `WORKSPACE_NOT_OPEN` is
+    true. A running confirmed save is never ended."""
+    state, running = busy_with(user("save"))
+    state, (save, preview) = submit(state, user("save"), user("preview"))
+    state, effects = run(state, WorkspaceClosed())
+    assert sorted(e.job_id for e in effects if isinstance(e, Dropped)) == [save, preview]
+    assert not any(isinstance(e, EndEngine) for e in effects)
+    assert state.running is not None
+    assert state.running.job.id == running
+
+
+def test_a_close_without_a_quiesce_ends_a_running_read() -> None:
+    state, jid = busy_with(user("preview"))
+    state, effects = run(state, WorkspaceClosed())
+    assert EndEngine("cancel") in effects
+    assert Dropped(jid) in effects
+    assert state.running is None
 
 
 # -- Cancel (§4) ------------------------------------------------------------------------------------------------------
@@ -1170,8 +1381,10 @@ def check_step(policy: QueuePolicy, before: QueueState, event: Event, step: Step
     after, effects = step.state, step.effects
     starts = [e for e in effects if isinstance(e, Start)]
     cancelled = {e.job_id for e in effects if isinstance(e, Cancelled)}
+    dropped_ids = {e.job_id for e in effects if isinstance(e, Dropped)}  # S0187: the quiesce's and the close's ends
     no_engine = [e for e in effects if isinstance(e, NoEngine)]
     _check_recover_all(before, event, after, effects)
+    _check_quiesce(before, event, after, effects)
     # AtMostOneJobRunning, AtMostOneEngine (also across a restart: none before the engine lock was waited out)
     assert len(starts) <= 1
     if starts:
@@ -1201,9 +1414,9 @@ def check_step(policy: QueuePolicy, before: QueueState, event: Event, step: Step
         if not mid_job:
             # WaitedForFirst: the oldest eligible waited-for job, else the oldest eligible job
             assert before.running is None or (
-                before.running.job.id in cancelled or isinstance(event, (JobDone, EngineDied))
+                before.running.job.id in cancelled | dropped_ids or isinstance(event, (JobDone, EngineDied))
             )
-            gone = cancelled | {e.job_id for e in no_engine}
+            gone = cancelled | dropped_ids | {e.job_id for e in no_engine}
             pool = [j for j in _queue_seen(before, effects) if j.id not in gone and eligible(after, j)]
             fg = [j for j in pool if j.waited_for]
             assert s.job.id == (fg[0] if fg else pool[0]).id
@@ -1276,7 +1489,66 @@ def check_step(policy: QueuePolicy, before: QueueState, event: Event, step: Step
         assert after.engine_lock == "waiting"
     # a waited-for job that leaves the queue without starting is answered (EveryWaitedForJobEnds, safety half)
     left = {j.id for j in before.queued} - {j.id for j in after.queued} - {s.job.id for s in starts}
-    assert left <= cancelled | {e.job_id for e in no_engine}
+    assert left <= cancelled | {e.job_id for e in no_engine} | {e.job_id for e in effects if isinstance(e, Dropped)}
+
+
+def droppable_queued(job: Job) -> bool:
+    """§9.1 step 2, written from the spec: a queued job "that loses nothing": a preview, a rebuild, a BQL, a save
+    nobody confirmed (a background save); never a confirmed save."""
+    return job.kind in READS or (job.kind == "save" and not job.confirmed)
+
+
+def droppable_running(r: Running) -> bool:
+    """§9.1 step 2: a running read, or a background save before its commit point (one reading its outcome after a
+    death may have written: §6.6)."""
+    if r.job.kind in READS:
+        return True
+    return r.job.kind == "save" and not r.job.confirmed and not r.past_commit and not r.outcome_owed
+
+
+def of_closing(job: Job, ws: str | None) -> bool:
+    return ws is not None and job.owner != "switch" and job.workspace == ws
+
+
+def _check_quiesce(before: QueueState, event: Event, after: QueueState, effects: Sequence[Effect]) -> None:
+    """The quiesce's rules (§9.1 step 2-4; S0187) after every step: what may be dropped or ended, by whom, and that
+    the closing workspace admits nothing."""
+    dropped = [e.job_id for e in effects if isinstance(e, Dropped)]
+    r = before.running
+    ws = before.open_workspace
+    queued = {j.id: j for j in before.queued}
+    for jid in dropped:
+        assert isinstance(event, WorkspaceClosing | WorkspaceClosed), f"{type(event).__name__} dropped a job"
+        assert jid not in {j.id for j in after.queued}
+        if r is not None and r.job.id == jid:
+            assert of_closing(r.job, ws)
+            assert droppable_running(r), "a running confirmed save or a save past its commit point was dropped"
+        else:
+            job = queued[jid]
+            assert of_closing(job, ws)
+            if isinstance(event, WorkspaceClosing):
+                assert droppable_queued(job), "the quiesce dropped a queued confirmed save"
+    if isinstance(event, WorkspaceClosing | WorkspaceClosed) and EndEngine("cancel") in effects:
+        assert r is not None
+        assert droppable_running(r)
+        assert r.job.id in dropped
+    if r is not None and r.job.kind == "save" and r.job.confirmed and not isinstance(event, Cancel):
+        # a running confirmed save is ended by us only through its own Cancel before its commit point (§4)
+        assert EndEngine("cancel") not in effects, f"{type(event).__name__} ended a running confirmed save"
+        assert r.job.id not in dropped
+    if isinstance(event, WorkspaceClosing) and ws is not None:
+        assert after.closing
+        assert not any(of_closing(j, ws) and droppable_queued(j) for j in after.queued)
+        assert after.running is None or not (of_closing(after.running.job, ws) and droppable_running(after.running))
+    if isinstance(event, WorkspaceClosed):
+        assert not after.closing
+        assert not any(of_closing(j, ws) for j in after.queued), "a job of the closed workspace left queued"
+    if isinstance(event, Submit) and before.closing:
+        spec = event.spec
+        if spec.owner != "switch" and spec.workspace is not None:
+            assert list(effects[:1]) == [Refused("WORKSPACE_NOT_OPEN", switching=True)]
+    if after.closing:
+        assert after.open_workspace is not None, "closing with no open workspace"
 
 
 def _check_recover_all(before: QueueState, event: Event, after: QueueState, effects: Sequence[Effect]) -> None:
@@ -1380,6 +1652,8 @@ def events_for(state: QueueState) -> st.SearchStrategy[Event]:
         st.sampled_from([state.epoch, state.epoch - 1]).map(AdviceTimer),
         st.sampled_from([W1, W2]).map(WorkspaceOpened),
         st.just(WorkspaceClosed()),
+        st.just(WorkspaceClosing()),
+        st.just(WorkspaceStayed()),
         st.just(ExclusiveBegan()),
         st.just(ExclusiveEnded()),
     )
@@ -1424,11 +1698,13 @@ def abstract_states() -> Iterable[QueueState]:
     queues: list[tuple[Job, ...]] = [()]
     queues += [(Job(6, "preview", W1, True, False, "user", True),), (Job(6, "rebuild", W1, False, False, "app", True),)]
     queues += [(Job(6, "recover_all", None, True, False, "switch", True),)]
+    queues += [(Job(6, "save", W1, True, True, "user", True),)]  # a queued confirmed save (S0187: never dropped)
     locks: tuple[EngineLock, ...] = ("unchecked", "waiting", "free")
-    for running, slot, lock, excl, queued, advice, unavail, resetting in itertools.product(
+    for running, slot, lock, excl, closing, queued, advice, unavail, resetting in itertools.product(
         runnings,
         ("none", "idle", "busy", "ending"),
         locks,
+        (False, True),
         (False, True),
         queues,
         (False, True),
@@ -1448,6 +1724,7 @@ def abstract_states() -> Iterable[QueueState]:
             engine_lock=lock,
             open_workspace=W1,
             exclusive=excl,
+            closing=closing,
             advice=advice,
             unavailable=unavail,
             resetting=resetting,
@@ -1476,7 +1753,8 @@ def abstract_events(state: QueueState) -> Iterable[Event]:
         AdviceTimer(2),
         Boot(),
     )
-    yield from (WorkspaceOpened(W2), WorkspaceClosed(), ExclusiveBegan(), ExclusiveEnded())
+    yield from (WorkspaceOpened(W2), WorkspaceClosed(), WorkspaceClosing(), WorkspaceStayed())
+    yield from (ExclusiveBegan(), ExclusiveEnded())
     yield from (Submit(user("preview")), Submit(background("rebuild")), Submit(user("create", None)))
     yield Submit(switch_job("recover_all"))
 

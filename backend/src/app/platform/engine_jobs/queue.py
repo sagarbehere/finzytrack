@@ -67,7 +67,17 @@ product calls it. Each rule names its spec line.
   files). The engine's reading of the disk is replayed against the durability model's states in
   `engine/tests/ledger/test_save_conformance.py` (S0064, S0072).
 
-Not here yet (BL-0109's later pieces): the quiesce, the quit and their screens (BL-0154).
+- **The quiesce** (§9.1 steps 2-4, ADR-0063 decision 1 step 3; S0187): `WorkspaceClosing` (the open-workspace record's
+  `SwitchStarted`) marks the open workspace A `closing`. From then on every job naming a workspace is refused
+  `WORKSPACE_NOT_OPEN` with `switching` (app-scoped work and the switch's own jobs are admitted as before). A's queued
+  jobs that lose nothing (`loses_nothing`: a read, or a save nobody confirmed) are dropped, and its running read or
+  unconfirmed save before its commit point is ended (reason `cancel`), each answered `Dropped`; a **confirmed** save,
+  queued or running, before or past its commit point, stays and finishes. `quiet(state)` says when none of A's jobs is
+  queued or running (A may close). `WorkspaceStayed` (Stay) lifts the quiesce; the dropped jobs stay gone.
+  `WorkspaceClosed` drops every job of the closed workspace still queued (a caller that closes without quiescing: none
+  of them ran) and ends its running read as the quiesce does; a running confirmed save is never ended there either.
+
+Not here yet (BL-0109's later pieces): the quit's quiesce and the screens (BL-0154).
 """
 
 from __future__ import annotations
@@ -76,13 +86,14 @@ from collections.abc import Callable
 from dataclasses import dataclass, replace
 from typing import Any, Final, Literal
 
-TABLE_VERSION: Final = 10  # 2 (S0058): the lock before every fresh engine, the engine unavailable; 3: Try again;
+TABLE_VERSION: Final = 11  # 2 (S0058): the lock before every fresh engine, the engine unavailable; 3: Try again;
 # 4 (S0062): recover-all goes on per journal (Cancel after its listing, a death, no engine); 5 (S0063): a save whose
 # engine died reads its outcome from disk in a fresh engine; 6 (S0066) and 7 (S0068): the removed re-check job after a
 # save (its history: those journals); 8 (S0070, ADR-0068 D1): that job kind is gone, and the background `rebuild` after
 # a save takes its place in every rule; 9 (S0073, ADR-0068 D7): a Cancel ends only its own job; 10 (S0080): a
 # `create` or `copy` whose engine died is kept to read its outcome from disk, like a save, and every writing job
-# answers itself when no engine can be had for that read (V3)
+# answers itself when no engine can be had for that read (V3); 11 (S0187): the quiesce (`WorkspaceClosing`,
+# `WorkspaceStayed`, `Dropped`) and `WorkspaceClosed` dropping the closed workspace's queued jobs
 """Raised whenever a decision changes, so a decision log line (§12; BL-0154) names the table that made it."""
 
 type JobKind = Literal["open", "rebuild", "preview", "save", "bql", "recover_all", "create", "copy"]
@@ -157,7 +168,8 @@ class QueueState:
     the next fresh engine gets. Every spawn gets a new number and a reused engine keeps its own, so an `EngineDied`
     names one engine and never an earlier one (§5.3). `engine_lock`: `waiting` while the sidecar waits for it, `free`
     once waited out, `unchecked` after a fresh start or a failed wait (the next fresh engine waits again).
-    `unavailable`: the engine cannot be started (§5.3); `resetting`: Try again's reset of the client is under way."""
+    `unavailable`: the engine cannot be started (§5.3); `resetting`: Try again's reset of the client is under way.
+    `closing`: the open workspace is being quiesced by a switch (§9.1 step 2)."""
 
     queued: tuple[Job, ...] = ()
     running: Running | None = None
@@ -172,6 +184,7 @@ class QueueState:
     next_engine: int = 1
     unavailable: bool = False
     resetting: bool = False
+    closing: bool = False
 
 
 # -- Events -----------------------------------------------------------------------------------------------------------
@@ -294,7 +307,17 @@ class WorkspaceOpened:
 
 @dataclass(frozen=True, slots=True)
 class WorkspaceClosed:
-    pass
+    """The open workspace has closed (the record's `CurrentClosed`, §9.1 step 4)."""
+
+
+@dataclass(frozen=True, slots=True)
+class WorkspaceClosing:
+    """A switch quiesces the open workspace (the record's `SwitchStarted`, §9.1 step 2)."""
+
+
+@dataclass(frozen=True, slots=True)
+class WorkspaceStayed:
+    """The user's Stay before the closing workspace closed (§9.1 step 3): it stays open."""
 
 
 @dataclass(frozen=True, slots=True)
@@ -326,6 +349,8 @@ type Event = (
     | AdviceTimer
     | WorkspaceOpened
     | WorkspaceClosed
+    | WorkspaceClosing
+    | WorkspaceStayed
     | ExclusiveBegan
     | ExclusiveEnded
 )
@@ -349,6 +374,8 @@ EVENTS: tuple[type, ...] = (
     AdviceTimer,
     WorkspaceOpened,
     WorkspaceClosed,
+    WorkspaceClosing,
+    WorkspaceStayed,
     ExclusiveBegan,
     ExclusiveEnded,
 )
@@ -394,7 +421,10 @@ class Queued:
 
 @dataclass(frozen=True, slots=True)
 class Refused:
+    """`switching`: a `WORKSPACE_NOT_OPEN` while the open workspace is being quiesced (§9.1 step 2)."""
+
     code: RefusalCode
+    switching: bool = False
 
 
 @dataclass(frozen=True, slots=True)
@@ -457,6 +487,14 @@ class Finished:
 
 
 @dataclass(frozen=True, slots=True)
+class Dropped:
+    """A job of the closing or closed workspace dropped, or ended before it could write (§9.1 step 2): nothing of it
+    wrote; its request gets `WORKSPACE_NOT_OPEN {switching}`."""
+
+    job_id: int
+
+
+@dataclass(frozen=True, slots=True)
 class NoEngine:
     """The job ends without an engine (§5.3, §11 `ENGINE_UNAVAILABLE`): the engine is unavailable, or the wait for the
     engine lock failed. Nothing of it ran (a running job between engines keeps what its earlier parts did)."""
@@ -498,6 +536,7 @@ type Effect = (
     | TooLate
     | EngineLost
     | Finished
+    | Dropped
     | NoEngine
     | JournalCancelled
     | EngineRefused
@@ -722,11 +761,12 @@ def _try_again(p: QueuePolicy, s: QueueState, e: TryAgain) -> Step:
 
 
 def _submit(p: QueuePolicy, s: QueueState, e: Submit) -> Step:
-    """§3: refused for a workspace that is not open (INV-28); one queued background rebuild and one queued background
-    save per workspace; refused beyond `max_queued` (INV-10)."""
+    """§3: refused for a workspace that is not open, or while the open one is being quiesced (INV-28, §9.1 step 2);
+    one queued background rebuild and one queued background save per workspace; refused beyond `max_queued`
+    (INV-10)."""
     spec = e.spec
-    if spec.owner != "switch" and spec.workspace is not None and spec.workspace != s.open_workspace:
-        return Step(s, (Refused("WORKSPACE_NOT_OPEN"),))
+    if spec.owner != "switch" and spec.workspace is not None and (s.closing or spec.workspace != s.open_workspace):
+        return Step(s, (Refused("WORKSPACE_NOT_OPEN", switching=s.closing),))
     if not spec.waited_for and spec.kind in ("rebuild", "save"):
         for job in s.queued:
             if job.kind == spec.kind and job.workspace == spec.workspace and not job.waited_for:
@@ -871,11 +911,69 @@ def _advice_timer(p: QueuePolicy, s: QueueState, e: AdviceTimer) -> Step:
 
 
 def _opened(p: QueuePolicy, s: QueueState, e: WorkspaceOpened) -> Step:
-    return Step(replace(s, open_workspace=e.key))
+    return Step(replace(s, open_workspace=e.key, closing=False))
+
+
+def loses_nothing(job: Job) -> bool:
+    """§9.1 step 2: a queued job the quiesce drops: a preview, a rebuild (the next open builds the mirror from the
+    disk), a BQL, a save nobody confirmed (a background save: prices fetch again later). Never a confirmed save."""
+    return job.kind in READS or (job.kind == "save" and not job.confirmed)
+
+
+def _ends_at_quiesce(r: Running) -> bool:
+    """§9.1 step 2: a running read, or an unconfirmed save before its commit point, is ended; a save that reads its
+    outcome after its engine died may have written (§6.6) and finishes, like a confirmed save."""
+    return loses_nothing(r.job) and not r.past_commit and not r.outcome_owed
+
+
+def _of(job: Job, workspace: str | None) -> bool:
+    """The workspace's own job (the switch's own jobs are the switch's, never dropped or waited for here)."""
+    return workspace is not None and job.owner != "switch" and job.workspace == workspace
+
+
+def quiet(state: QueueState) -> bool:
+    """§9.1 step 4: the closing workspace may close: none of its jobs is queued or running."""
+    ws = state.open_workspace
+    if not state.closing or ws is None:
+        return False
+    running = state.running is not None and _of(state.running.job, ws)
+    return not running and not any(_of(j, ws) for j in state.queued)
+
+
+def _drop(state: QueueState, workspace: str | None, *, all_queued: bool) -> tuple[QueueState, tuple[Effect, ...]]:
+    """End the workspace's running job that loses nothing, and drop its queued jobs that lose nothing (all of them,
+    with `all_queued`, at the close), each answered `Dropped`."""
+    effects: list[Effect] = []
+    r = state.running
+    if r is not None and _of(r.job, workspace) and _ends_at_quiesce(r):
+        state, ended = _end_running(state)
+        effects += [*ended, Dropped(r.job.id)]
+    gone = [j for j in state.queued if _of(j, workspace) and (all_queued or loses_nothing(j))]
+    if gone:
+        state = replace(state, queued=tuple(j for j in state.queued if j not in gone))
+        effects += [Dropped(j.id) for j in gone]
+    return state, tuple(effects)
+
+
+def _closing(p: QueuePolicy, s: QueueState, e: WorkspaceClosing) -> Step:
+    """§9.1 step 2: the quiesce of the open workspace (none open: nothing to quiesce). Told again, it drops again
+    (one rule, whatever was admitted in between)."""
+    if s.open_workspace is None:
+        return Step(s)
+    state, effects = _drop(replace(s, closing=True), s.open_workspace, all_queued=False)
+    return Step(state, effects)
+
+
+def _stayed(p: QueuePolicy, s: QueueState, e: WorkspaceStayed) -> Step:
+    """§9.1 step 3: Stay; the dropped jobs stay gone."""
+    return Step(replace(s, closing=False))
 
 
 def _closed(p: QueuePolicy, s: QueueState, e: WorkspaceClosed) -> Step:
-    return Step(replace(s, open_workspace=None))
+    """§9.1 step 4, BL-0154 (step-back area review F8): no job of the closed workspace stays queued; none of them
+    ran. Its running job is ended only when it loses nothing."""
+    state, effects = _drop(replace(s, open_workspace=None, closing=False), s.open_workspace, all_queued=True)
+    return Step(state, effects)
 
 
 def _exclusive(p: QueuePolicy, s: QueueState, e: ExclusiveBegan) -> Step:
@@ -908,6 +1006,8 @@ HANDLERS: tuple[tuple[type, Handler], ...] = (
     (AdviceTimer, _advice_timer),
     (WorkspaceOpened, _opened),
     (WorkspaceClosed, _closed),
+    (WorkspaceClosing, _closing),
+    (WorkspaceStayed, _stayed),
     (ExclusiveBegan, _exclusive),
     (ExclusiveEnded, _shared),
 )

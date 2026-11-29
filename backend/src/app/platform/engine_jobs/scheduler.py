@@ -42,9 +42,17 @@ wait, at most two engines in the books (the previous one until its end report, a
   (`fresh_engine`) and goes on with the next journal; when none can be had, `fresh_engine` answers the failure
   (`EngineRefused`) and the work returns its report.
 
+- **The quiesce** (S0187; §9.1 steps 2-4): the open-workspace record tells `workspace_closing()` (a switch began) and
+  `workspace_stayed()` (Stay); the table refuses, drops and ends (`Dropped`, answered `WORKSPACE_NOT_OPEN
+  {open_workspace: null, switching: true}`); `wait_quiet()` waits until none of the closing workspace's jobs is queued
+  or running. The switch calls it on its own thread and then feeds the record `CurrentClosed`, whose
+  `workspace_closed()` comes back here: never from the scheduler's thread, which refuses every workspace announcement
+  made inside its own step (S0179 verifier Q2: the record calls its listeners under its lock, so a step inside a step
+  would follow).
+
 Not here yet: the decision log's `sched.input` and `sched.decision` lines (§12; BL-0154; ADR-0068 D7 defers the
-rest), the quiesce, the switch and the quit (BL-0154; `exclusive_began`/`exclusive_ended` are their seams), the job's
-CPU (BL-0082).
+rest), the switch and the quit (BL-0154; `exclusive_began`/`exclusive_ended`, `workspace_closing` and `wait_quiet`
+are their seams), the job's CPU (BL-0082).
 """
 
 from __future__ import annotations
@@ -81,6 +89,7 @@ from app.platform.engine_jobs.queue import (
     Cancel,
     Cancelled,
     ClientGone,
+    Dropped,
     Effect,
     EndEngine,
     EngineAvailability,
@@ -115,7 +124,10 @@ from app.platform.engine_jobs.queue import (
     TryAgain,
     WaitEngineLock,
     WorkspaceClosed,
+    WorkspaceClosing,
     WorkspaceOpened,
+    WorkspaceStayed,
+    quiet,
     transition,
 )
 from app.platform.engine_supervision import Incompatible, RestartPolicy, SupervisionState, Unavailable, counted
@@ -210,6 +222,14 @@ class Failed:
 
 
 type Outcome = Done | Failed
+
+
+def _switching() -> Failed:
+    """§9.1 step 2: the answer to a job the quiesce refused, dropped or ended, the gate's own during a switch (INV-28;
+    a function, not a module constant: the globals check reads an instance at module level as state, INV-11)."""
+    return Failed(error(ErrorCode.WORKSPACE_NOT_OPEN, WorkspaceNotOpenDetails(open_workspace=None, switching=True)))
+
+
 type CancelAnswer = Literal["cancelled", "too_late", "nothing"]
 type ShownPhase = Phase | Literal["starting"] | None
 
@@ -555,6 +575,7 @@ class EngineJobs:
         self._unavailable_reason: Literal["stopped_often", "incompatible"] = "stopped_often"
         self._follow: list[Event] = []
         self._status = JobsStatus(self._state, self._policy, {})
+        self._published = threading.Condition()  # notified after every publish and at close (`wait_quiet`)
 
     # -- requests ---------------------------------------------------------------------------------------------
 
@@ -605,10 +626,43 @@ class EngineJobs:
         self._ask(self._fire_timers, None)
 
     def workspace_opened(self, key: str) -> None:
-        self._ask(lambda: self._step(WorkspaceOpened(key)), None)
+        self._announce(WorkspaceOpened(key))
+
+    def workspace_closing(self) -> None:
+        """A switch quiesces the open workspace (§9.1 step 2; the record's `SwitchStarted`, S0187)."""
+        self._announce(WorkspaceClosing())
+
+    def workspace_stayed(self) -> None:
+        """Stay before the closing workspace closed (§9.1 step 3; S0187)."""
+        self._announce(WorkspaceStayed())
 
     def workspace_closed(self) -> None:
-        self._ask(lambda: self._step(WorkspaceClosed()), None)
+        self._announce(WorkspaceClosed())
+
+    def _announce(self, event: WorkspaceOpened | WorkspaceClosing | WorkspaceStayed | WorkspaceClosed) -> None:
+        """The open-workspace record's announcements, made under its lock (`app.workspaces.open_workspace`). Refused on
+        the scheduler's own thread (S0179 verifier Q2): there it would run a step inside the step that made it."""
+        if threading.current_thread() is self._thread:
+            msg = f"{type(event).__name__} announced on the scheduler's own thread; announce it from outside a step"
+            raise RuntimeError(msg)
+        self._ask(lambda: self._step(event), None)
+
+    def wait_quiet(self, timeout: float | None = None) -> bool:
+        """§9.1 step 4: wait until none of the closing workspace's jobs is queued or running (`queue.quiet`); True
+        then. False at once when no quiesce is under way (none began, Stay, or the close), and when `timeout` passes
+        first or the scheduler closes. The switch calls it on its own thread, then feeds the record `CurrentClosed`."""
+
+        def settled() -> bool:
+            state = self._status.queue
+            return self._is_closed() or not state.closing or quiet(state)
+
+        with self._published:
+            self._published.wait_for(settled, timeout)
+            return not self._is_closed() and quiet(self._status.queue)
+
+    def _is_closed(self) -> bool:
+        with self._guard:
+            return self._closed
 
     def exclusive_began(self) -> None:
         """A switch or Reopen is past its close: only its own jobs start (§3; the switch is BL-0154)."""
@@ -628,6 +682,8 @@ class EngineJobs:
         `EngineClient.close()` does (§9.3 step 4; the quiesce before it is BL-0154). Never waits for a job."""
         with self._guard:
             started, self._closed = self._started and not self._closed, True
+        with self._published:
+            self._published.notify_all()  # a `wait_quiet` ends False
         if started:
             self._inbox.put(_Call(self._close))
 
@@ -738,7 +794,7 @@ class EngineJobs:
         step = transition(self._policy, self._state, event)
         self._state = step.state
         for effect in step.effects:  # a job's worker learns that its job has ended before its engine is signalled
-            ended = isinstance(effect, (Cancelled, EngineLost, NoEngine))
+            ended = isinstance(effect, (Cancelled, EngineLost, NoEngine, Dropped))
             if ended and (job := self._jobs.get(effect.job_id)) is not None and job.worker is not None:
                 job.worker.end()
         for effect in step.effects:
@@ -774,7 +830,11 @@ class EngineJobs:
             held.add(self._state.running.job.id)
         for job_id in [i for i, j in self._jobs.items() if i not in held and j.ticket.outcome is not None]:
             del self._jobs[job_id]
-        self._status = JobsStatus(self._state, self._policy, {i: j.shown for i, j in self._jobs.items() if i in held})
+        with self._published:
+            self._status = JobsStatus(
+                self._state, self._policy, {i: j.shown for i, j in self._jobs.items() if i in held}
+            )
+            self._published.notify_all()
 
     # -- requests on the scheduler thread ---------------------------------------------------------------------
 
@@ -799,6 +859,8 @@ class EngineJobs:
                     if spec.kind == "save":
                         return Failed(error(ErrorCode.ENGINE_QUEUE_FULL))
                     return self._jobs[job_id].ticket
+                case Refused(code="WORKSPACE_NOT_OPEN", switching=True):
+                    return _switching()  # §9.1 step 2: as the gate says
                 case Refused(code="WORKSPACE_NOT_OPEN"):
                     details = WorkspaceNotOpenDetails(open_workspace=self._state.open_workspace, switching=False)
                     return Failed(error(ErrorCode.WORKSPACE_NOT_OPEN, details))
@@ -862,6 +924,8 @@ class EngineJobs:
                 self._finish(job_id, Failed(error(ErrorCode.JOB_CANCELLED, details)))
             case EngineLost(job_id=job_id):
                 self._finish(job_id, self._lost_outcome(job_id))
+            case Dropped(job_id=job_id):
+                self._finish(job_id, _switching())
             case NoEngine(job_id=job_id, why=why):
                 unavailable = no_engine_reason(why, self._unavailable_reason)
                 self._finish(job_id, Failed(error(ErrorCode.ENGINE_UNAVAILABLE, EngineUnavailableDetails(unavailable))))

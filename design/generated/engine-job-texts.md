@@ -20,6 +20,8 @@ What the user reads about engine jobs, saves and recovery, rendered from the cod
 | `msg:advice` | a signalled process not ended, or the engine lock waited for (§5.2) | Finzytrack cannot stop the earlier ledger work. Quit and reopen Finzytrack. |
 | `msg:cancelled` | a Cancel (§4) | Cancelled. |
 | `msg:cannot_stop_from_here` | a Cancel behind work the user cannot end (§4) | Your request is cancelled. The earlier ledger work cannot be stopped from here; if it never finishes, quit and reopen Finzytrack. |
+| `msg:switch.switching` | a switch under way (§9.1 step 3; S0187) | Just a moment… switching workspaces. |
+| `msg:switch.finishing` | a switch while a confirmed save of the closing workspace finishes (§9.1 step 3; S0187) | Finishing your change before switching… |
 | `msg:unavailable.stopped_often` | `ENGINE_UNAVAILABLE {stopped_often}` | The ledger engine stopped several times. Your ledger files are safe. Saving is off until it works again. |
 | `msg:unavailable.cannot_start` | `ENGINE_UNAVAILABLE {cannot_start}` | The ledger engine could not start. You can still look at your ledgers; saving changes is off. |
 | `msg:unavailable.incompatible` | `ENGINE_UNAVAILABLE {incompatible}` | This installation is damaged. Please reinstall Finzytrack. |

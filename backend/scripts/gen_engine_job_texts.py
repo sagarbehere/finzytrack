@@ -172,6 +172,12 @@ JOB: tuple[Row, ...] = (
         "a Cancel behind work the user cannot end (§4)",
         lambda: jt.cancelled_text(JobCancelledDetails(cannot_stop_ahead=True)),
     ),
+    ("msg:switch.switching", "a switch under way (§9.1 step 3; S0187)", lambda: jt.SWITCHING),
+    (
+        "msg:switch.finishing",
+        "a switch while a confirmed save of the closing workspace finishes (§9.1 step 3; S0187)",
+        lambda: jt.SWITCH_FINISHING,
+    ),
     *(
         (f"msg:unavailable.{reason}", f"`ENGINE_UNAVAILABLE {{{reason}}}`", lambda r=reason: _unavailable(r))
         for reason, _ in jt.UNAVAILABLE

@@ -10,6 +10,8 @@ advice "in the waiting job's place, or as a notice"). The UI that shows them is 
 
 from __future__ import annotations
 
+from dataclasses import replace
+
 import pytest
 
 from app.platform.engine_jobs.queue import Job, QueuePolicy, QueueState, Running
@@ -20,10 +22,13 @@ from app.platform.engine_jobs.text import (
     FINISHING,
     PHASES,
     STILL_WORKING,
+    SWITCH_FINISHING,
+    SWITCHING,
     cancelled_text,
     describe,
     notice,
     stopped_text,
+    switch_text,
     unavailable_text,
 )
 from app.platform.errors import EngineStoppedDetails, EngineUnavailableDetails, JobCancelledDetails
@@ -226,3 +231,36 @@ def test_the_engine_stopped_answer_is_worded_by_its_reason(reason: str, text: st
     for lack of memory; `crashed` is the registry's message. "Your ledger files are safe." is added by the UI from
     `data_safe` for both, as for every `ENGINE_STOPPED` (§11 "a read job's engine stopped")."""
     assert stopped_text(EngineStoppedDetails(reason=reason)) == text  # type: ignore[arg-type]
+
+
+# -- the switching text (§9.1 step 3, §11's "switching" row; S0187) ---------------------------------------------------
+
+
+def test_the_switching_texts_are_the_specs() -> None:
+    """§11: "Just a moment… switching workspaces." / "Finishing your change before switching…" (BL-0154)."""
+    assert SWITCHING == "Just a moment… switching workspaces."
+    assert SWITCH_FINISHING == "Finishing your change before switching…"
+
+
+def closing(**kwargs: object) -> JobsStatus:
+    st = status(**kwargs)  # type: ignore[arg-type]
+    return JobsStatus(queue=replace(st.queue, closing=True), policy=st.policy, shown=st.shown)
+
+
+def test_no_switching_text_outside_a_switch() -> None:
+    assert switch_text(status(running=Running(SAVE)), switching=False) is None
+
+
+def test_while_a_confirmed_save_of_the_closing_workspace_runs_or_waits_the_text_is_finishing() -> None:
+    """§9.1 step 3: "while A's saves finish, its 'finishing' form"."""
+    assert switch_text(closing(running=Running(SAVE)), switching=True) == SWITCH_FINISHING
+    assert switch_text(closing(running=Running(SAVE, past_commit=True)), switching=True) == SWITCH_FINISHING
+    create = Job(5, "create", None, True, True, "user", True)
+    assert switch_text(closing(running=Running(create), queued=(SAVE,)), switching=True) == SWITCH_FINISHING
+
+
+def test_once_the_closing_workspace_is_quiet_or_closed_the_text_is_switching() -> None:
+    create = Job(5, "create", None, True, True, "user", True)
+    assert switch_text(closing(running=Running(create)), switching=True) == SWITCHING
+    assert switch_text(closing(slot="none"), switching=True) == SWITCHING
+    assert switch_text(status(slot="none"), switching=True) == SWITCHING  # after the close: the queue has no A

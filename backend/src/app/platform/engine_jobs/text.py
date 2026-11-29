@@ -17,7 +17,7 @@ from dataclasses import dataclass
 from typing import Final
 
 from app.platform.engine_jobs import recovery_text
-from app.platform.engine_jobs.queue import cancel_offered
+from app.platform.engine_jobs.queue import cancel_offered, quiet
 from app.platform.engine_jobs.recovery_text import not_downloaded
 from app.platform.engine_jobs.scheduler import DISPLAY_DELAY, JobsStatus, ShownPhase
 from app.platform.engine_paths import last_name
@@ -41,6 +41,8 @@ CANNOT_STOP_FROM_HERE: Final = (
     "reopen Finzytrack."
 )
 CANCELLED: Final = "Cancelled."
+SWITCHING: Final = "Just a moment… switching workspaces."
+SWITCH_FINISHING: Final = "Finishing your change before switching…"
 
 
 @dataclass(frozen=True, slots=True)
@@ -93,6 +95,16 @@ def notice(status: JobsStatus) -> str | None:
     if state.running is not None and state.slot != "busy" and state.running.job.waited_for:
         waiting = True
     return None if waiting else ADVICE
+
+
+def switch_text(status: JobsStatus, *, switching: bool) -> str | None:
+    """§9.1 step 3, §11's "switching" row (S0187): while a switch is under way (`switching`, the open-workspace
+    record's), its "finishing" form while a job of the closing workspace is still queued or running (after the
+    quiesce only a confirmed save stays), else the switching text; None outside a switch. The screen is BL-0154's."""
+    if not switching:
+        return None
+    state = status.queue
+    return SWITCH_FINISHING if state.closing and not quiet(state) else SWITCHING
 
 
 def cancelled_text(details: JobCancelledDetails) -> str:

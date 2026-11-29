@@ -204,6 +204,12 @@ class Listener:
     def workspace_closed(self) -> None:
         self.told.append("closed")
 
+    def workspace_closing(self) -> None:
+        self.told.append("closing")
+
+    def workspace_stayed(self) -> None:
+        self.told.append("stayed")
+
 
 def make_workspace(root: Path, name: str = "Books", lineage: str = LINEAGE) -> Path:
     folder = root / name
@@ -534,7 +540,7 @@ def test_a_new_folder_the_registry_cannot_record_is_closed_again_and_not_served(
     assert rig.registry_bytes() is None
     assert record.access(NEW) == Unknown()
     assert isinstance(record.record().phase, Shut)
-    assert rig.listener.told == [f"opened {NEW}", "closed"]
+    assert rig.listener.told == [f"opened {NEW}", "closing", "closed"]  # S0187: the queue quiesces, then closes
     assert (BOOT_NOT_RECORDED, {"reason": "write_failed", "workspace": "closed", "errno": errno.EIO}) in rig.log.lines
 
 
