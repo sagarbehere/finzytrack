@@ -12,7 +12,7 @@ workspace is named, and `meta.workspace_id` is null. The handler only reads the 
 from __future__ import annotations
 
 import errno
-from pathlib import Path
+from pathlib import Path, PurePosixPath
 from typing import Any, get_args
 
 import pytest
@@ -20,7 +20,16 @@ import pytest
 from app.api import create_app
 from app.api.boot import boot_router
 from app.api.health import health_router
-from app.boot.core import Blocked, Ended, Recovering, boot_end
+from app.boot.core import (
+    AppConfigInvalid,
+    AppConfigUnreadable,
+    AppProblem,
+    Blocked,
+    Ended,
+    NewerAppState,
+    Recovering,
+    boot_end,
+)
 from app.domain.paths import WorkspacePath
 from app.platform.engine import JournalFile
 from app.platform.engine_jobs.recovery import Blocking, Journal, NotRecovered, Report
@@ -71,7 +80,7 @@ def ended(workspace: object, engine: EngineUnavailableDetails | None = None) -> 
 
 def test_while_the_boots_recover_all_runs_the_answer_is_recovering() -> None:
     assert boot_answer(Recovering()) == {
-        "app": {"phase": "RECOVERING", "version": VERSION},
+        "app": {"phase": "RECOVERING", "version": VERSION, "problem": None},
         "workspace": None,
         "engine": None,
     }
@@ -79,7 +88,7 @@ def test_while_the_boots_recover_all_runs_the_answer_is_recovering() -> None:
 
 def test_with_no_workspace_asked_for_the_answer_is_no_workspace() -> None:
     assert boot_answer(Ended(None, None, None)) == {
-        "app": {"phase": "NO_WORKSPACE", "version": VERSION},
+        "app": {"phase": "NO_WORKSPACE", "version": VERSION, "problem": None},
         "workspace": None,
         "engine": None,
     }
@@ -88,7 +97,7 @@ def test_with_no_workspace_asked_for_the_answer_is_no_workspace() -> None:
 def test_a_target_that_may_open_is_ready_with_no_problem() -> None:
     manifest = Manifest(1, 1, LINEAGE, Inside(WorkspacePath.parse("main.beancount")))
     data = boot_answer(ended(Openable(manifest)))
-    assert data["app"] == {"phase": "APP_READY", "version": VERSION}
+    assert data["app"] == {"phase": "APP_READY", "version": VERSION, "problem": None}
     assert data["workspace"] == {"name": "Personal", "path": str(FOLDER), "phase": "READY", "problem": None}
 
 
@@ -243,3 +252,102 @@ def test_saves_not_checked_on_a_refused_platform_offer_no_retry() -> None:
     assert data["engine"] is None
     assert problem["retryable"] is False
     assert "retry" not in (problem["next_step"] + problem["cause"]).lower()
+
+
+# -- the app-level state: a refused workspace registry (S0183, BL-0341) -----------------------------------------------
+
+REGISTRY_PATH = str(PurePosixPath("/appdata/workspaces.json"))
+APP_PROBLEMS: dict[str, AppProblem] = {
+    "APP_CONFIG_INVALID": AppConfigInvalid(REGISTRY_PATH, "not-json", None),
+    "NEWER_APP_STATE": NewerAppState(REGISTRY_PATH, 2, 2),
+    "APP_CONFIG_UNREADABLE": AppConfigUnreadable(REGISTRY_PATH, errno.EACCES),
+}
+
+
+def app_problem_of(data: dict[str, Any], code: str) -> dict[str, Any]:
+    """The app's problem: the registry's entry for its code, with no workspace assessed."""
+    assert data["app"]["phase"] == code
+    assert data["workspace"] is None
+    problem = data["app"]["problem"]
+    spec = spec_for(code)
+    assert spec is not None
+    assert problem["code"] == code
+    assert (problem["message"], problem["data_safe"], problem["retryable"], problem["next_step"]) == (
+        spec.message,
+        spec.data_safe,
+        spec.retryable,
+        spec.next_step,
+    )
+    return problem
+
+
+@pytest.mark.error_code("APP_CONFIG_INVALID")
+def test_a_damaged_registry_is_app_config_invalid_naming_the_file() -> None:
+    problem = app_problem_of(
+        boot_answer(Ended(str(FOLDER), None, None, APP_PROBLEMS["APP_CONFIG_INVALID"])), "APP_CONFIG_INVALID"
+    )
+    assert problem["details"] == {"reason": "not-json", "path": REGISTRY_PATH, "field": None}
+    assert REGISTRY_PATH in problem["cause"]
+    assert "workspaces.json" in problem["next_step"]
+
+
+@pytest.mark.error_code("APP_CONFIG_INVALID")
+def test_a_registry_with_fields_this_app_does_not_know_has_its_own_cause() -> None:
+    damaged = app_problem_of(
+        boot_answer(Ended(None, None, None, APP_PROBLEMS["APP_CONFIG_INVALID"])), "APP_CONFIG_INVALID"
+    )
+    unknown = app_problem_of(
+        boot_answer(Ended(None, None, None, AppConfigInvalid(REGISTRY_PATH, "unknown_fields", None))),
+        "APP_CONFIG_INVALID",
+    )
+    assert unknown["details"]["reason"] == "unknown_fields"
+    assert REGISTRY_PATH in unknown["cause"]
+    assert unknown["cause"] != damaged["cause"]
+
+
+@pytest.mark.error_code("NEWER_APP_STATE")
+def test_a_newer_registry_is_newer_app_state() -> None:
+    problem = app_problem_of(boot_answer(Ended(None, None, None, APP_PROBLEMS["NEWER_APP_STATE"])), "NEWER_APP_STATE")
+    assert problem["details"] == {"format": 2, "min_reader": 2, "path": REGISTRY_PATH}
+    assert REGISTRY_PATH in problem["cause"]
+    assert "Update Finzytrack" in problem["next_step"]
+
+
+@pytest.mark.error_code("APP_CONFIG_UNREADABLE")
+def test_an_unreadable_registry_is_app_config_unreadable_with_the_systems_answer() -> None:
+    problem = app_problem_of(
+        boot_answer(Ended(None, None, None, APP_PROBLEMS["APP_CONFIG_UNREADABLE"])), "APP_CONFIG_UNREADABLE"
+    )
+    assert problem["details"] == {"errno": errno.EACCES, "path": REGISTRY_PATH}
+    assert REGISTRY_PATH in problem["cause"]
+    no_errno = app_problem_of(
+        boot_answer(Ended(None, None, None, AppConfigUnreadable(REGISTRY_PATH, None))), "APP_CONFIG_UNREADABLE"
+    )
+    assert no_errno["cause"] != problem["cause"]
+    assert REGISTRY_PATH in no_errno["cause"]
+
+
+@pytest.mark.parametrize("code", sorted(APP_PROBLEMS))
+def test_every_app_problem_agrees_with_what_the_boot_knows(code: str) -> None:
+    """S0173's retro: the outcome, the Retry flag and the next step agree with what the boot knows. The registry is
+    read once at start, so nothing in the running app can fix it: never retryable, and every next step ends by opening
+    Finzytrack again. The file is never changed (S0182), and the screen says so; "safe" is said only of a newer file,
+    where nothing could have been lost (a damaged or unreadable list may be lost)."""
+    problem = app_problem_of(boot_answer(Ended(None, None, None, APP_PROBLEMS[code])), code)
+    assert problem["retryable"] is False
+    assert "retry" not in (problem["message"] + problem["cause"] + problem["next_step"]).lower()
+    assert problem["next_step"].endswith("open Finzytrack again.")
+    assert problem["data_safe"] is (code == "NEWER_APP_STATE")
+    words = problem["message"] + " " + problem["cause"]
+    assert "safe" not in words.lower()
+    if code != "APP_CONFIG_UNREADABLE":
+        assert "does not change" in problem["cause"]  # INV-17, ADR-0019: never replaced; true by S0182's holder
+
+
+def test_a_refused_registry_comes_with_the_boots_engine_problem() -> None:
+    data = boot_answer(
+        Ended(str(FOLDER), None, EngineUnavailableDetails("cannot_start"), APP_PROBLEMS["NEWER_APP_STATE"])
+    )
+    assert data["app"]["phase"] == "NEWER_APP_STATE"
+    assert data["engine"]["code"] == "ENGINE_UNAVAILABLE"
+    assert data["workspace"] is None

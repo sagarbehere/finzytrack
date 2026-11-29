@@ -11,11 +11,13 @@
    after its assessment, never before and never swapped in (ADR-0019's rejected "services built before the wizard and
    hot-reloaded");
 4. the scheduler's start: the engine-lock wait and the boot's `recover_all` (§5.1, §8.1), on their own threads;
-5. `Boot.start` with that job's ticket: a thread of its own waits for its outcome, hands it to the open-workspace
+5. `Boot.start` with that job's ticket. When the workspace registry the wiring loaded is one this app may not write
+   (`app.boot.core.assess_app`, S0183, BL-0341), it logs `boot.registry_refused` (the reason only, no path, INV-23)
+   at once; then a thread of its own waits for its outcome, hands it to the open-workspace
    record (`on_recovered`: the run `app.workspaces.open_workspace.OpenWorkspace.begin_recovery` numbered before the
    scheduler started, so the record accepts an open only after it; S0179, INV-32), then probes the workspace the boot
-   was asked to open (read-only, `app.workspaces.probe`), judges it (`app.boot.core.boot_end`), publishes the end
-   once and logs `boot.ended`;
+   was asked to open (read-only, `app.workspaces.probe`; never on a refused registry: no workspace opens then),
+   judges it (`app.boot.core.boot_end`), publishes the end once and logs `boot.ended`;
 6. the bind and the handshake: the API answers from then on, `GET /api/boot` with `RECOVERING` until step 5 ends.
 
 The thread waits for the ticket without a time limit: the job ends, or `EngineJobs.close()` answers it
@@ -33,11 +35,21 @@ from collections.abc import Callable
 from pathlib import Path
 from typing import Protocol
 
-from app.boot.core import Blocked, BootState, Ended, Recovering, boot_end
+from app.boot.core import (
+    AppConfigInvalid,
+    AppConfigUnreadable,
+    AppProblem,
+    Blocked,
+    BootState,
+    Ended,
+    NewerAppState,
+    Recovering,
+    boot_end,
+)
 from app.platform.engine_jobs.recovery import Blocking
 from app.platform.engine_jobs.scheduler import Done, Failed, Outcome
 from app.platform.observability import EventSink
-from app.platform.observability.events import BOOT_ENDED, BOOT_INTERNAL_ERROR
+from app.platform.observability.events import BOOT_ENDED, BOOT_INTERNAL_ERROR, BOOT_REGISTRY_REFUSED
 from app.workspaces.format.assess import ConfigInvalid, LedgerUnavailable, Look, Newer, Openable, WorkspaceProbe
 
 type Probe = Callable[[Path], WorkspaceProbe]
@@ -58,7 +70,7 @@ class BootStatus(Protocol):
 class Boot:
     """The boot's published state (`state()`: one reference, replaced once) and the thread that ends it."""
 
-    __slots__ = ("_ended", "_log", "_on_recovered", "_probe", "_started", "_state", "_target")
+    __slots__ = ("_app", "_ended", "_log", "_on_recovered", "_probe", "_started", "_state", "_target")
 
     def __init__(
         self,
@@ -67,8 +79,10 @@ class Boot:
         probe: Probe,
         log: EventSink,
         on_recovered: Callable[[Outcome], object] | None = None,
+        app: AppProblem | None = None,
     ) -> None:
         self._target = target
+        self._app = app
         self._on_recovered = on_recovered
         self._probe = probe
         self._log = log
@@ -84,6 +98,8 @@ class Boot:
         if not self._started.acquire(blocking=False):
             msg = "the boot runs once"
             raise RuntimeError(msg)
+        if self._app is not None:
+            self._log(BOOT_REGISTRY_REFUSED, **_app_fields(self._app))
         threading.Thread(target=self._run, args=(recovery,), name="boot", daemon=True).start()
 
     def wait(self, timeout: float | None = None) -> Ended | None:
@@ -105,6 +121,8 @@ class Boot:
 
     def _end(self, outcome: Outcome) -> Ended:
         target = self._target
+        if self._app is not None:  # no workspace opens on a refused registry: never probed
+            return boot_end(outcome, None if target is None else str(target), None, self._app)
         if target is None:
             return boot_end(outcome, None, None)
         try:
@@ -119,8 +137,24 @@ class Boot:
         return boot_end(outcome, str(target), probe)
 
 
+def _app_fields(problem: AppProblem) -> dict[str, object]:
+    """The app's refused phase and its reason: never the path (INV-23)."""
+    match problem:
+        case AppConfigInvalid(reason=reason):
+            return {"phase": "APP_CONFIG_INVALID", "reason": reason}
+        case NewerAppState():
+            return {"phase": "NEWER_APP_STATE", "reason": "newer"}
+        case AppConfigUnreadable():
+            return {"phase": "APP_CONFIG_UNREADABLE", "reason": "unreadable"}
+
+
 def _fields(end: Ended) -> dict[str, object]:
     out: dict[str, object] = {}
+    if end.app is not None:
+        out |= _app_fields(end.app)
+        if end.engine is not None:
+            out["engine"] = end.engine.reason
+        return out
     match end.workspace:
         case None:
             out["phase"] = "NO_WORKSPACE"

@@ -9,8 +9,9 @@ never writes, whatever it finds (INV-29). What it found is held as one published
 - a `Registry` (this app's format, or a newer one it may read: its keys resolve, INV-17);
 - `RegistryNewer` (a newer one it may not read), `RegistryInvalid` (damaged, or not a regular file at the name),
   `RegistryUnreadable` (the system refused the read): no key resolves (`WORKSPACE_UNKNOWN`), and every change is
-  refused with its reason, so the file is never replaced or repaired. The screen that tells the user
-  (`APP_CONFIG_INVALID`, `NEWER_APP_STATE`, ADR-0019) is BL-0341.
+  refused with its reason, so the file is never replaced or repaired. Every state this holder refuses to change
+  stops the boot in the app's own phase (`app.boot.core.assess_app`: `APP_CONFIG_INVALID`, `NEWER_APP_STATE`,
+  `APP_CONFIG_UNREADABLE`; S0183), so no workspace opens on it.
 
 **Changes** (`record_open`, `forget`), each under the holder's one lock (the app-level lock of ARCHITECTURE §2.5; the
 only other writer, a second process, is refused by the instance lock, ADR-0062): the new registry is computed from the

@@ -99,7 +99,7 @@ test.describe('[CAP-DATA-BOOT] boot states inside the shell', () => {
       await page.emulateMedia({ colorScheme: 'light' })
       await page.goto('/accounts')
       const { mod, hint } = await shortcutKeys(page)
-      const problem = answer.engine ?? answer.workspace?.problem ?? null
+      const problem = answer.app.problem ?? answer.engine ?? answer.workspace?.problem ?? null
       if (problem) {
         const alert = page.getByRole('main').getByRole('alert')
         await expect(alert.getByRole('heading', { level: 1 })).toHaveText(problem.message)

@@ -328,8 +328,38 @@ JOB_INTERNAL_ERROR = Event(
 
 # -- The boot (S0173; ARCHITECTURE.md §6A.5: boot phases at info; the boot thread is a catch-all place, §6.3) ---------
 
+APP_REFUSED_PHASES: frozenset[str] = frozenset({"APP_CONFIG_INVALID", "NEWER_APP_STATE", "APP_CONFIG_UNREADABLE"})
+"""The app's own phases for a refused workspace registry (`app.boot.core.AppPhase`; S0183)."""
+APP_REFUSED_REASONS: frozenset[str] = frozenset(
+    {
+        # APP_CONFIG_INVALID's (`app.platform.errors.AppConfigInvalidReason`)
+        "not-utf8",
+        "not-json",
+        "duplicate-key",
+        "not-an-object",
+        "invalid",
+        "duplicate-workspace",
+        "too-large",
+        "not-a-file",
+        "unknown_fields",
+        "newer",  # NEWER_APP_STATE
+        "unreadable",  # APP_CONFIG_UNREADABLE
+    }
+)
+"""Held equal to the registry's reason type by `tests/boot/test_boot.py`."""
 BOOT_PHASES: frozenset[str] = frozenset(
-    {"NO_WORKSPACE", "READY", "LEDGER_UNAVAILABLE", "WS_CONFIG_INVALID", "NEWER_WORKSPACE", "RECOVERY_BLOCKED"}
+    {
+        "NO_WORKSPACE",
+        "READY",
+        "LEDGER_UNAVAILABLE",
+        "WS_CONFIG_INVALID",
+        "NEWER_WORKSPACE",
+        "RECOVERY_BLOCKED",
+        # the app's own phases (S0183; `APP_REFUSED_PHASES`, held within by a test)
+        "APP_CONFIG_INVALID",
+        "NEWER_APP_STATE",
+        "APP_CONFIG_UNREADABLE",
+    }
 )
 BOOT_REASONS: frozenset[str] = frozenset(
     {
@@ -355,6 +385,10 @@ BOOT_REASONS: frozenset[str] = frozenset(
         "cancelled",
         "not_tried",
         "not_listed",
+        # the app's own (S0183; `APP_REFUSED_REASONS`, held within by a test)
+        "duplicate-workspace",
+        "unknown_fields",
+        "newer",
     }
 )
 """Held equal to the registry's reason types by `tests/boot/test_boot.py`."""
@@ -363,7 +397,7 @@ BOOT_ENDED = Event(
     "info",
     "boot",
     (
-        Field("phase", Kind.ENUM, BOOT_PHASES),  # the target's phase, or NO_WORKSPACE
+        Field("phase", Kind.ENUM, BOOT_PHASES),  # the app's refused phase, else the target's phase, or NO_WORKSPACE
         Field("reason", Kind.ENUM, BOOT_REASONS),  # the problem's reason, when it has one (never a path)
         Field(
             "engine",  # the engine problem's reason (`EngineUnavailableReason`)
@@ -383,6 +417,17 @@ BOOT_INTERNAL_ERROR = Event(
     ),
 )
 """The boot's probe of its target raised: the target is reported unavailable (`unreadable`), never left recovering."""
+BOOT_REGISTRY_REFUSED = Event(
+    "boot.registry_refused",
+    "warning",
+    "boot",
+    (
+        Field("phase", Kind.ENUM, APP_REFUSED_PHASES),
+        Field("reason", Kind.ENUM, APP_REFUSED_REASONS),  # never the file's path or content (INV-23)
+    ),
+)
+"""The boot starts on a workspace registry this app may not write (S0183, BL-0341): no workspace opens until the user
+restores, moves or fixes `workspaces.json` and opens Finzytrack again; told at the start, before recover-all ends."""
 
 # -- Lines the log writes for what is not a registered event -------------------------------------------------------
 
@@ -422,6 +467,7 @@ EVENTS = (
     OPEN_NOT_LOADED,
     BOOT_ENDED,
     BOOT_INTERNAL_ERROR,
+    BOOT_REGISTRY_REFUSED,
     LIB_RECORD,
     UNCAUGHT,
     UNREGISTERED,

@@ -17,8 +17,18 @@ after it (so on the recovered files):
    not another workspace that shares a file, so the boot passes no ledger-set keys;
 4. otherwise the folder's own assessment (`app.workspaces.format.assess`).
 
-`app_phase` names ADR-0019's app phases the boot reaches today: `RECOVERING`, `NO_WORKSPACE`, `APP_READY`
-(`APP_CONFIG_INVALID`, `NEWER_APP_STATE` and `APP_UPGRADE_PENDING` arrive with the app-level files, M3). The boot's
+**The app's own state** (`assess_app`, ADR-0019; S0183, BL-0341): the workspace registry the composition root loaded
+(`app.workspaces.registry.WorkspaceRegistry.state`). Only a registry this app may write lets the boot go on; every
+other one is an app problem, and the boot then ends in its app phase with no workspace assessed (nothing could record
+an open, INV-29), keeping the engine problem it met. The holder's refusals map one to one: damaged, or a file of this
+app's format holding fields it does not know, is `APP_CONFIG_INVALID`; any newer format, one this app may read
+included, is `NEWER_APP_STATE` (ADR-0019 refuses newer app state and rejects a read-only mode as standard); a read the
+system refused is `APP_CONFIG_UNREADABLE` (no ADR names it; a phase of its own so its next step can be true). The
+boot stays `RECOVERING` until its recover-all ends either way (ADR-0063: recovery before anything else).
+
+`app_phase` names ADR-0019's app phases the boot reaches today: `RECOVERING`, `APP_CONFIG_INVALID`,
+`NEWER_APP_STATE`, `APP_CONFIG_UNREADABLE`, `NO_WORKSPACE`, `APP_READY` (`APP_UPGRADE_PENDING` arrives with the
+migration framework, M3). The boot's
 own open of an `Openable` target (the open job, the registry's "last opened", `WARMING`) is BL-0154's: the boot ends
 at the assessment for now. **Deviation from EP-17** (S0173 journal): the boot is one event with two outcomes, so it is
 this function and a tagged union, not a transition table; the table comes with the boot's second event (Retry, Cancel,
@@ -33,11 +43,60 @@ from typing import Literal
 from app.platform.engine_jobs.recovery import Blocking, NotRecovered, Report, blocking_for
 from app.platform.engine_jobs.recovery_text import APP_FOLDER_CAUSES
 from app.platform.engine_jobs.scheduler import Done, Failed, Outcome
-from app.platform.errors import EngineUnavailableDetails
+from app.platform.errors import AppConfigInvalidReason, EngineUnavailableDetails
 from app.workspaces.format.assess import FolderAssessment, WorkspaceProbe, assess_workspace, read_bounded
 from app.workspaces.format.manifest import Manifest
+from app.workspaces.format.registry import FORMAT, Registry, RegistryInvalid, RegistryNewer
+from app.workspaces.registry import RegistryState, RegistryUnreadable
 
-type AppPhase = Literal["RECOVERING", "NO_WORKSPACE", "APP_READY"]
+type AppPhase = Literal[
+    "RECOVERING", "APP_CONFIG_INVALID", "NEWER_APP_STATE", "APP_CONFIG_UNREADABLE", "NO_WORKSPACE", "APP_READY"
+]
+
+
+@dataclass(frozen=True, slots=True)
+class AppConfigInvalid:
+    """`APP_CONFIG_INVALID`: the registry at `path` is damaged, or holds fields this app does not know."""
+
+    path: str
+    reason: AppConfigInvalidReason
+    field: str | None
+
+
+@dataclass(frozen=True, slots=True)
+class NewerAppState:
+    """`NEWER_APP_STATE`: the registry at `path` was written by a newer app (INV-17)."""
+
+    path: str
+    format: int
+    min_reader: int
+
+
+@dataclass(frozen=True, slots=True)
+class AppConfigUnreadable:
+    """`APP_CONFIG_UNREADABLE`: the system refused to read the registry at `path` (`errno`, when it gave one)."""
+
+    path: str
+    errno: int | None
+
+
+type AppProblem = AppConfigInvalid | NewerAppState | AppConfigUnreadable
+
+
+def assess_app(registry: RegistryState, path: str) -> AppProblem | None:
+    """The app's problem with its workspace registry at `path`, or None when this app may write it (an absent file
+    is the empty registry). The same cases as the holder's refusals (`WorkspaceRegistry._writable`)."""
+    match registry:
+        case Registry() as held if held.writable:
+            return None
+        case Registry(format=fmt, min_reader=min_reader) if fmt == FORMAT and min_reader == FORMAT:
+            return AppConfigInvalid(path, "unknown_fields", None)
+        case Registry(format=fmt, min_reader=min_reader) | RegistryNewer(format=fmt, min_reader=min_reader):
+            return NewerAppState(path, fmt, min_reader)
+        case RegistryInvalid(field=field, reason=reason):
+            return AppConfigInvalid(path, reason, field)
+        case RegistryUnreadable(errno=number):
+            return AppConfigUnreadable(path, number)
 
 
 @dataclass(frozen=True, slots=True)
@@ -58,11 +117,13 @@ type TargetEnd = FolderAssessment | Blocked
 @dataclass(frozen=True, slots=True)
 class Ended:
     """The boot has ended: `target` the folder it was asked to open (None: none), `workspace` its assessment (None
-    with no target), `engine` the boot's engine problem (None: none)."""
+    with no target, or with an app problem), `engine` the boot's engine problem (None: none), `app` the app's own
+    problem (None: none; S0183)."""
 
     target: str | None
     workspace: TargetEnd | None
     engine: EngineUnavailableDetails | None
+    app: AppProblem | None = None
 
 
 type BootState = Recovering | Ended
@@ -104,8 +165,12 @@ def _lineage(probe: WorkspaceProbe) -> str | None:
     return read.lineage_id if isinstance(read, Manifest) else None
 
 
-def boot_end(recovery: Outcome, target: str | None, probe: WorkspaceProbe | None) -> Ended:
+def boot_end(
+    recovery: Outcome, target: str | None, probe: WorkspaceProbe | None, app: AppProblem | None = None
+) -> Ended:
     engine = engine_problem(recovery)
+    if app is not None:  # no workspace opens while the app's registry is refused: the target is not assessed
+        return Ended(target, None, engine, app)
     if target is None or probe is None:
         return Ended(None, None, engine)
     report = recovery.value if isinstance(recovery, Done) and isinstance(recovery.value, Report) else None
@@ -123,6 +188,12 @@ def app_phase(state: BootState) -> AppPhase:
     match state:
         case Recovering():
             return "RECOVERING"
+        case Ended(app=AppConfigInvalid()):
+            return "APP_CONFIG_INVALID"
+        case Ended(app=NewerAppState()):
+            return "NEWER_APP_STATE"
+        case Ended(app=AppConfigUnreadable()):
+            return "APP_CONFIG_UNREADABLE"
         case Ended(target=None):
             return "NO_WORKSPACE"
         case Ended():

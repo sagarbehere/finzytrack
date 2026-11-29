@@ -2,6 +2,9 @@
 
 from app.platform.errors.registry import (
     AckRequiredDetails,
+    AppConfigInvalidDetails,
+    AppConfigInvalidReason,
+    AppConfigUnreadableDetails,
     ChangeNotSavedDetails,
     ConfigInvalidReason,
     ContractStep,
@@ -14,6 +17,7 @@ from app.platform.errors.registry import (
     JobCancelledDetails,
     LedgerUnavailableDetails,
     LedgerUnavailableReason,
+    NewerAppStateDetails,
     NewerWorkspaceDetails,
     NotReadyPhase,
     NotSavedReason,
@@ -34,6 +38,9 @@ from app.platform.errors.registry import (
 
 __all__ = [
     "AckRequiredDetails",
+    "AppConfigInvalidDetails",
+    "AppConfigInvalidReason",
+    "AppConfigUnreadableDetails",
     "ChangeNotSavedDetails",
     "ConfigInvalidReason",
     "ContractStep",
@@ -46,6 +53,7 @@ __all__ = [
     "JobCancelledDetails",
     "LedgerUnavailableDetails",
     "LedgerUnavailableReason",
+    "NewerAppStateDetails",
     "NewerWorkspaceDetails",
     "NotReadyPhase",
     "NotSavedReason",

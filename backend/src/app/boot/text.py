@@ -9,6 +9,8 @@ The registry gives each code its outcome message, data-safety statement and next
 - for the boot's `ENGINE_UNAVAILABLE`, words that claim nothing the boot cannot know: at boot recover-all never ran,
   so no workspace opens and nothing says the ledger files are safe (round 1, F3; the coordinator's proposal for
   `cannot_start`, pending the owner's review of the boot screens).
+- for the app's own phases (S0183, BL-0341: a refused workspace registry), a cause sentence naming the file; for a
+  damaged or newer file it says the file is not changed (INV-17; true: the holder never writes a refused registry).
 `RECOVERY_BLOCKED`'s cause is `recovery_text`'s screen text, so each situation has one wording. Short sentences, for
 readers whose first language is not English; a folder by its full path, a ledger file by its name and its folder.
 """
@@ -18,7 +20,7 @@ from __future__ import annotations
 from dataclasses import dataclass
 from typing import Final
 
-from app.boot.core import Blocked
+from app.boot.core import AppConfigInvalid, AppConfigUnreadable, AppProblem, Blocked, NewerAppState
 from app.platform.engine_jobs.recovery import Blocking, NotRecovered
 from app.platform.engine_jobs.recovery_text import blocked_screen, not_recovered_screen, system_answer
 from app.platform.engine_paths import folder_of, last_name
@@ -98,6 +100,25 @@ def blocked_cause(problem: Blocked, workspace: str) -> str:
     if not isinstance(cause, Blocking):
         return not_recovered_screen(cause).message
     return blocked_screen(cause, workspace if cause.journal.readable else UNKNOWN_WORKSPACE).message
+
+
+NOT_CHANGED: Final = "Finzytrack does not change it."
+"""Said of a refused registry that is damaged or newer: the holder refuses every change to it (S0182; INV-17)."""
+
+
+def app_problem_cause(problem: AppProblem) -> str:
+    """The cause of an app problem, by its kind (best effort, IMP-0078): the file's full path, so the user can find it
+    to put it back or move it."""
+    match problem:
+        case AppConfigInvalid(path=path, reason="unknown_fields"):
+            return f"The file {path} has entries that this version of Finzytrack does not know. {NOT_CHANGED}"
+        case AppConfigInvalid(path=path):
+            return f"Finzytrack cannot read the file {path} as a list of workspaces. {NOT_CHANGED}"
+        case NewerAppState(path=path):
+            return f"The file {path} was saved in a newer format. {NOT_CHANGED}"
+        case AppConfigUnreadable(path=path, errno=number):
+            answer = f": {system_answer(number)}" if number is not None else ""
+            return f"Finzytrack could not read the file {path}{answer}."
 
 
 @dataclass(frozen=True, slots=True)

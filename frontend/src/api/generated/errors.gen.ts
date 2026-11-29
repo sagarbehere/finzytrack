@@ -4,6 +4,8 @@
 export const serverErrorClasses = {
   ACK_REQUIRED: 'contract_refused',
   ACK_UNEXPECTED: 'contract_refused',
+  APP_CONFIG_INVALID: 'conflict',
+  APP_CONFIG_UNREADABLE: 'conflict',
   CHANGE_NOT_SAVED: 'conflict',
   CHANGE_OUTCOME_UNKNOWN: 'unavailable',
   ENCRYPTED_FILE_NOT_EDITABLE: 'contract_refused',
@@ -16,6 +18,7 @@ export const serverErrorClasses = {
   LEDGER_EXTERNALLY_CHANGED: 'conflict',
   LEDGER_FILE_TOO_LARGE: 'contract_refused',
   LEDGER_UNAVAILABLE: 'conflict',
+  NEWER_APP_STATE: 'conflict',
   NEWER_WORKSPACE: 'conflict',
   PLAN_ALREADY_CONFIRMED: 'conflict',
   PLAN_EXPIRED: 'not_found',

@@ -125,6 +125,11 @@ def test_the_codes_of_architecture_6_1_this_slice_raises_have_their_classes() ->
         "WS_CONFIG_INVALID": ErrorClass.CONFLICT,
         "NEWER_WORKSPACE": ErrorClass.CONFLICT,
         "RECOVERY_BLOCKED": ErrorClass.CONFLICT,
+        # S0183 (ADR-0019's app phases, BL-0341): the app's own state on disk (the workspace registry) stops the
+        # boot; reported only by `GET /api/boot`
+        "APP_CONFIG_INVALID": ErrorClass.CONFLICT,
+        "NEWER_APP_STATE": ErrorClass.CONFLICT,
+        "APP_CONFIG_UNREADABLE": ErrorClass.CONFLICT,
         "INTERNAL": ErrorClass.INTERNAL,
     }
     assert {s.code: s.error_class for s in specs()} == expected

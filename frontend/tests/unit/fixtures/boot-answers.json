@@ -2,7 +2,8 @@
   "RECOVERING": {
     "app": {
       "phase": "RECOVERING",
-      "version": "9.9.9-test"
+      "version": "9.9.9-test",
+      "problem": null
     },
     "workspace": null,
     "engine": null
@@ -10,7 +11,8 @@
   "READY": {
     "app": {
       "phase": "APP_READY",
-      "version": "9.9.9-test"
+      "version": "9.9.9-test",
+      "problem": null
     },
     "workspace": {
       "name": "Personal",
@@ -23,7 +25,8 @@
   "NO_WORKSPACE": {
     "app": {
       "phase": "NO_WORKSPACE",
-      "version": "9.9.9-test"
+      "version": "9.9.9-test",
+      "problem": null
     },
     "workspace": null,
     "engine": null
@@ -31,7 +34,8 @@
   "LEDGER_UNAVAILABLE": {
     "app": {
       "phase": "APP_READY",
-      "version": "9.9.9-test"
+      "version": "9.9.9-test",
+      "problem": null
     },
     "workspace": {
       "name": "Personal",
@@ -56,7 +60,8 @@
   "WS_CONFIG_INVALID": {
     "app": {
       "phase": "APP_READY",
-      "version": "9.9.9-test"
+      "version": "9.9.9-test",
+      "problem": null
     },
     "workspace": {
       "name": "Personal",
@@ -81,7 +86,8 @@
   "NEWER_WORKSPACE": {
     "app": {
       "phase": "APP_READY",
-      "version": "9.9.9-test"
+      "version": "9.9.9-test",
+      "problem": null
     },
     "workspace": {
       "name": "Personal",
@@ -105,7 +111,8 @@
   "RECOVERY_BLOCKED": {
     "app": {
       "phase": "APP_READY",
-      "version": "9.9.9-test"
+      "version": "9.9.9-test",
+      "problem": null
     },
     "workspace": {
       "name": "Personal",
@@ -130,7 +137,8 @@
   "ENGINE_UNAVAILABLE": {
     "app": {
       "phase": "APP_READY",
-      "version": "9.9.9-test"
+      "version": "9.9.9-test",
+      "problem": null
     },
     "workspace": {
       "name": "Personal",
@@ -161,5 +169,67 @@
         "reason": "cannot_start"
       }
     }
+  },
+  "APP_CONFIG_INVALID": {
+    "app": {
+      "phase": "APP_CONFIG_INVALID",
+      "version": "9.9.9-test",
+      "problem": {
+        "message": "Finzytrack cannot open any workspace: its list of workspaces is damaged.",
+        "data_safe": false,
+        "next_step": "Put back workspaces.json from a backup, or move it to another folder to start with an empty list. Then open Finzytrack again.",
+        "retryable": false,
+        "cause": "Finzytrack cannot read the file /appdata/workspaces.json as a list of workspaces. Finzytrack does not change it.",
+        "code": "APP_CONFIG_INVALID",
+        "details": {
+          "reason": "not-json",
+          "path": "/appdata/workspaces.json",
+          "field": null
+        }
+      }
+    },
+    "workspace": null,
+    "engine": null
+  },
+  "NEWER_APP_STATE": {
+    "app": {
+      "phase": "NEWER_APP_STATE",
+      "version": "9.9.9-test",
+      "problem": {
+        "message": "Finzytrack cannot open any workspace: its list of workspaces is from a newer version.",
+        "data_safe": true,
+        "next_step": "Update Finzytrack. Or put back workspaces.json from a backup made by this version, then open Finzytrack again.",
+        "retryable": false,
+        "cause": "The file /appdata/workspaces.json was saved in a newer format. Finzytrack does not change it.",
+        "code": "NEWER_APP_STATE",
+        "details": {
+          "format": 2,
+          "min_reader": 2,
+          "path": "/appdata/workspaces.json"
+        }
+      }
+    },
+    "workspace": null,
+    "engine": null
+  },
+  "APP_CONFIG_UNREADABLE": {
+    "app": {
+      "phase": "APP_CONFIG_UNREADABLE",
+      "version": "9.9.9-test",
+      "problem": {
+        "message": "Finzytrack cannot open any workspace: it could not read its list of workspaces.",
+        "data_safe": false,
+        "next_step": "Check that Finzytrack may read workspaces.json and that the disk works. Then open Finzytrack again.",
+        "retryable": false,
+        "cause": "Finzytrack could not read the file /appdata/workspaces.json: Permission denied.",
+        "code": "APP_CONFIG_UNREADABLE",
+        "details": {
+          "path": "/appdata/workspaces.json",
+          "errno": 13
+        }
+      }
+    },
+    "workspace": null,
+    "engine": null
   }
 }

@@ -13,32 +13,60 @@ is not an engine problem. The holder publishes `RECOVERING` until the recover-al
 
 from __future__ import annotations
 
+import errno
 import threading
+from datetime import UTC, datetime
 from functools import partial
 from pathlib import Path, PurePath
-from typing import get_args
+from typing import cast, get_args
 
 import pytest
 
-from app.boot.core import Blocked, Ended, Recovering, app_phase, boot_end, engine_problem
+from app.boot.core import (
+    AppConfigInvalid,
+    AppConfigUnreadable,
+    AppProblem,
+    Blocked,
+    Ended,
+    NewerAppState,
+    Recovering,
+    app_phase,
+    assess_app,
+    boot_end,
+    engine_problem,
+)
 from app.boot.sequence import Boot
 from app.domain.errors import DomainError
+from app.platform.adapters.app_folder import AppFolder
+from app.platform.clock import Clock
 from app.platform.engine import JournalFile, UnlistedFolder
 from app.platform.engine_jobs.recovery import Blocking, Journal, NotRecovered, Report
 from app.platform.engine_jobs.recovery import Reason as RecoveryReason
 from app.platform.engine_jobs.scheduler import Done, Failed, Outcome
 from app.platform.errors import EngineUnavailableDetails, ErrorCode, JobCancelledDetails, error
 from app.platform.errors.registry import (
+    AppConfigInvalidReason,
     ConfigInvalidReason,
     EngineUnavailableReason,
     LedgerUnavailableReason,
     RecoveryBlockedReason,
 )
-from app.platform.observability.events import BOOT_ENDED
+from app.platform.observability.events import BOOT_ENDED, BOOT_REGISTRY_REFUSED
 from app.workspaces.access import WorkspaceKey
 from app.workspaces.format.assess import LedgerUnavailable, Look, Openable, WorkspaceProbe
+from app.workspaces.format.manifest import LineageId
+from app.workspaces.format.registry import (
+    InvalidReason,
+    Registry,
+    RegistryInvalid,
+    RegistryNewer,
+    Row,
+    empty_registry,
+)
 from app.workspaces.open_record import Recovery, RecoveryRan, Refused, Shut, ToldOpened, WorkspaceLoaded
 from app.workspaces.open_workspace import NoRegistry, OpenWorkspace
+from app.workspaces.registry import Refused as RegistryRefused
+from app.workspaces.registry import RegistryUnreadable, WorkspaceRegistry
 from tests.api.support import RecordingLog
 
 pytestmark = pytest.mark.cap("CAP-DATA-BOOT")
@@ -286,6 +314,8 @@ def test_the_boot_events_reasons_are_the_registrys() -> None:
         *get_args(LedgerUnavailableReason.__value__),
         *get_args(ConfigInvalidReason.__value__),
         *get_args(RecoveryBlockedReason.__value__),
+        *get_args(AppConfigInvalidReason.__value__),  # S0183: the app's own phases
+        "newer",
     }
     fields = {f.name: f.values for f in BOOT_ENDED.fields}
     assert fields["reason"] == reasons
@@ -296,3 +326,158 @@ def test_the_blocked_reasons_are_recoverys_plus_not_listed() -> None:
     """Round 1 (F7): a new journal reason in `recovery.Reason` would fail the boot answer's validation (INTERNAL for the
     session) unless the registry's details type gains it too."""
     assert set(get_args(RecoveryBlockedReason.__value__)) == {*get_args(RecoveryReason.__value__), "not_listed"}
+
+
+# -- the app-level state: the workspace registry (S0183, BL-0341; ADR-0019 `assess_app`, INV-17) ----------------------
+
+REGISTRY_PATH = str(PurePath("/appdata/workspaces.json"))
+ROW = Row(
+    WorkspaceKey("0123456789abcdef"),
+    TARGET,
+    "fk",
+    LineageId(LINEAGE),
+    None,
+    datetime(2026, 11, 29, tzinfo=UTC),
+)
+
+
+@pytest.mark.parametrize(
+    "registry",
+    [empty_registry(), Registry(1, 1, (ROW,))],
+    ids=["missing-or-empty", "this-apps-format"],
+)
+def test_a_registry_this_app_may_write_is_no_app_problem(registry: Registry) -> None:
+    assert assess_app(registry, REGISTRY_PATH) is None
+
+
+@pytest.mark.inv("INV-17")
+@pytest.mark.parametrize(
+    ("registry", "problem"),
+    [
+        (RegistryInvalid(None, "not-json"), AppConfigInvalid(REGISTRY_PATH, "not-json", None)),
+        (RegistryInvalid("workspaces", "invalid"), AppConfigInvalid(REGISTRY_PATH, "invalid", "workspaces")),
+        (RegistryInvalid(None, "not-a-file"), AppConfigInvalid(REGISTRY_PATH, "not-a-file", None)),
+        (Registry(1, 1, (ROW,), unknown_fields=True), AppConfigInvalid(REGISTRY_PATH, "unknown_fields", None)),
+        (RegistryNewer(3, 2), NewerAppState(REGISTRY_PATH, 3, 2)),
+        # a newer registry this app may read is refused too: ADR-0019 refuses newer app state, no read-only mode
+        (Registry(2, 1, (ROW,)), NewerAppState(REGISTRY_PATH, 2, 1)),
+        (Registry(2, 1, (ROW,), unknown_fields=True), NewerAppState(REGISTRY_PATH, 2, 1)),
+        (RegistryUnreadable(errno.EACCES), AppConfigUnreadable(REGISTRY_PATH, errno.EACCES)),
+        (RegistryUnreadable(None), AppConfigUnreadable(REGISTRY_PATH, None)),
+    ],
+    ids=[
+        "not-json",
+        "bad-field",
+        "not-a-file",
+        "unknown-fields",
+        "newer-unreadable",
+        "newer-readable",
+        "newer-readable-unknown-fields",
+        "unreadable",
+        "unreadable-no-errno",
+    ],
+)
+def test_every_registry_this_app_may_not_write_is_an_app_problem(registry: object, problem: object) -> None:
+    """Must-not-pass: a registry the holder would refuse to change is never APP_READY (S0182's `_writable`)."""
+    assert assess_app(registry, REGISTRY_PATH) == problem  # pyright: ignore[reportArgumentType]
+
+
+def test_assess_app_refuses_exactly_what_the_holder_refuses_to_change() -> None:
+    """The boot and the holder agree: every state the holder's `_writable` refuses is an app problem, and every state it
+    writes is none, so the boot open never meets a registry it cannot record (BL-0154)."""
+    states = [
+        empty_registry(),
+        Registry(1, 1, (ROW,)),
+        Registry(1, 1, (ROW,), unknown_fields=True),
+        Registry(2, 1, (ROW,)),
+        RegistryNewer(2, 2),
+        RegistryInvalid(None, "too-large"),
+        RegistryUnreadable(errno.EIO),
+    ]
+    for state in states:
+        holder = WorkspaceRegistry(cast("AppFolder", object()), state, clock=cast("Clock", object()))
+        refused = holder.forget("ffffffffffffffff")  # not a row: a writable registry answers `unknown_key`
+        assert isinstance(refused, RegistryRefused), state
+        writable = refused.reason == "unknown_key"
+        assert (assess_app(state, REGISTRY_PATH) is None) == writable, state
+
+
+@pytest.mark.parametrize(
+    ("problem", "phase"),
+    [
+        (AppConfigInvalid(REGISTRY_PATH, "not-json", None), "APP_CONFIG_INVALID"),
+        (NewerAppState(REGISTRY_PATH, 2, 2), "NEWER_APP_STATE"),
+        (AppConfigUnreadable(REGISTRY_PATH, errno.EIO), "APP_CONFIG_UNREADABLE"),
+    ],
+)
+def test_a_refused_registry_ends_the_boot_in_its_app_phase_with_no_workspace_assessed(
+    problem: AppProblem, phase: str
+) -> None:
+    """No workspace opens while the registry is refused (INV-29: nothing can be recorded), so the target is not
+    assessed; the engine problem the boot met is kept."""
+    end = boot_end(CLEAN, TARGET, READY, problem)
+    assert end == Ended(TARGET, None, None, problem)
+    assert app_phase(end) == phase
+    with_engine = boot_end(unavailable("cannot_start"), TARGET, READY, problem)
+    assert with_engine == Ended(TARGET, None, EngineUnavailableDetails("cannot_start"), problem)
+    assert app_phase(with_engine) == phase
+    assert app_phase(boot_end(CLEAN, None, None, problem)) == phase  # no target asked for: still refused
+
+
+def test_the_holder_on_a_refused_registry_never_probes_and_logs_the_reason_without_a_path(tmp_path: Path) -> None:
+    def probe(folder: Path) -> WorkspaceProbe:
+        raise AssertionError(folder)
+
+    logged = RecordingLog()
+    problem = AppConfigInvalid(str(tmp_path / "workspaces.json"), "not-json", None)
+    boot = Boot(tmp_path / "Personal", probe=probe, log=logged, app=problem)
+    ticket = Ticket()
+    boot.start(ticket)
+    assert boot.wait(0.05) is None
+    assert boot.state() == Recovering()  # recovery first (ADR-0063), refused registry or not
+    # told at once, before recover-all ends: the reason only, never a path (INV-23)
+    assert [(e.name, f) for e, f in logged.lines] == [
+        ("boot.registry_refused", {"phase": "APP_CONFIG_INVALID", "reason": "not-json"})
+    ]
+    ticket.answer(CLEAN)
+    assert boot.wait(5) == Ended(str(tmp_path / "Personal"), None, None, problem)
+    assert [(e.name, f) for e, f in logged.lines][1:] == [
+        ("boot.ended", {"phase": "APP_CONFIG_INVALID", "reason": "not-json"})
+    ]
+    assert str(tmp_path) not in repr(logged.lines)
+
+
+@pytest.mark.parametrize(
+    ("problem", "fields"),
+    [
+        (NewerAppState("/x/workspaces.json", 2, 2), {"phase": "NEWER_APP_STATE", "reason": "newer"}),
+        (
+            AppConfigUnreadable("/x/workspaces.json", errno.EACCES),
+            {"phase": "APP_CONFIG_UNREADABLE", "reason": "unreadable"},
+        ),
+        (
+            AppConfigInvalid("/x/workspaces.json", "unknown_fields", None),
+            {"phase": "APP_CONFIG_INVALID", "reason": "unknown_fields"},
+        ),
+    ],
+)
+def test_each_refusal_is_logged_with_its_phase_and_reason(problem: AppProblem, fields: dict[str, str]) -> None:
+    logged = RecordingLog()
+    boot = Boot(None, probe=lambda f: MISSING, log=logged, app=problem)
+    boot.start(CLEAN)
+    assert boot.wait(5) is not None
+    assert [(e.name, f) for e, f in logged.lines] == [("boot.registry_refused", fields), ("boot.ended", fields)]
+
+
+def test_the_registry_events_values_are_the_registrys() -> None:
+    """The log line's reasons are the details type's (a new registry reason would otherwise be dropped by redaction)."""
+    fields = {f.name: f.values for f in BOOT_REGISTRY_REFUSED.fields}
+    assert fields["phase"] == {"APP_CONFIG_INVALID", "NEWER_APP_STATE", "APP_CONFIG_UNREADABLE"}
+    assert fields["reason"] == {*get_args(AppConfigInvalidReason.__value__), "newer", "unreadable"}
+    ended_fields = {f.name: f.values for f in BOOT_ENDED.fields}
+    assert fields["phase"] <= ended_fields["phase"]
+    assert fields["reason"] <= ended_fields["reason"]
+
+
+def test_the_app_config_reasons_are_the_registry_formats_plus_unknown_fields() -> None:
+    assert set(get_args(AppConfigInvalidReason.__value__)) == {*get_args(InvalidReason.__value__), "unknown_fields"}

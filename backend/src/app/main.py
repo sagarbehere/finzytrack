@@ -79,6 +79,7 @@ from fastapi import FastAPI
 
 from app.api import ApiContainer, create_app
 from app.api.container import EngineStatusSource
+from app.boot.core import assess_app
 from app.boot.sequence import Boot, BootStatus
 from app.domain.text import UntrustedText
 from app.platform.adapters.app_folder import AppFolder, AppFolderRefusal
@@ -114,6 +115,7 @@ from app.platform.observability import (
 from app.platform.observability.events import ENGINE_STDERR
 from app.platform.plans import PlanStore
 from app.workspaces.access import WorkspaceAccess
+from app.workspaces.format.registry import REGISTRY_FILE
 from app.workspaces.open_record import Refused
 from app.workspaces.open_workspace import OpenWorkspace
 from app.workspaces.probe import probe_workspace
@@ -306,14 +308,21 @@ def wire(args: Args, folder: AppFolder, log: EventSink, app_version: str) -> Wir
     # record tells them and the queue every open and close (ADR-0063 decision 1 step 3; S0179).
     plans = PlanStore(clock)
     # The registry, read once from the app folder (never written by the read; S0182): the gate resolves `{ws}` in it
-    # (INV-28). A damaged or newer one leaves every key unknown and refuses every change (its boot screen: BL-0341).
+    # (INV-28). One this app may not write (damaged, newer, unreadable) refuses every change and stops the boot in an
+    # app phase of its own, with no workspace opened (`assess_app`; S0183, BL-0341).
     registry = WorkspaceRegistry.load(folder, clock=clock)
     workspaces = OpenWorkspace(registry, (jobs, plans))
     run = workspaces.begin_recovery()  # the boot's recover-all, numbered before the scheduler queues it (INV-32)
     if isinstance(run, Refused):  # pragma: no cover (a new record is shut and has run nothing)
         msg = f"the boot's recover-all was refused: {run.reason}"
         raise RuntimeError(msg)  # noqa: TRY004 (a broken invariant, not a wrong argument type)
-    boot = Boot(args.workspace, probe=probe_workspace, log=log, on_recovered=partial(workspaces.finish_recovery, run))
+    boot = Boot(
+        args.workspace,
+        probe=probe_workspace,
+        log=log,
+        on_recovered=partial(workspaces.finish_recovery, run),
+        app=assess_app(registry.state(), str(folder.path / REGISTRY_FILE)),
+    )
     return Wiring(
         clock=clock,
         engine=engine,

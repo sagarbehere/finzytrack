@@ -53,6 +53,30 @@ describe('bootView', () => {
     })
   })
 
+  // S0183 (BL-0341): a refused workspace registry is the app's own phase; no workspace was assessed.
+  it.each(['APP_CONFIG_INVALID', 'NEWER_APP_STATE', 'APP_CONFIG_UNREADABLE'] as const)(
+    "shows the app's %s in the server's own words, with no workspace named",
+    (code) => {
+      const answer = bootAnswers[code]
+      const problem = answer.app.problem
+      if (!problem) throw new Error('fixture without an app problem')
+      expect(answer.workspace).toBeNull()
+      expect(bootView(answer)).toEqual({
+        kind: 'problem',
+        code,
+        message: problem.message,
+        cause: problem.cause,
+        nextStep: problem.next_step,
+        workspace: null,
+      })
+    },
+  )
+
+  it("shows the app's problem before the boot's engine problem", () => {
+    const answer: BootData = { ...bootAnswers.APP_CONFIG_INVALID, engine: engineProblem }
+    expect(bootView(answer)).toMatchObject({ kind: 'problem', code: 'APP_CONFIG_INVALID' })
+  })
+
   it('shows the engine problem with no workspace named when the app had none to open', () => {
     const answer: BootData = { ...bootAnswers.NO_WORKSPACE, engine: engineProblem }
     expect(bootView(answer)).toMatchObject({ kind: 'problem', code: 'ENGINE_UNAVAILABLE', workspace: null })
@@ -76,6 +100,11 @@ describe('bootView', () => {
       },
     }
     expect(bootView(notReadyNoProblem).kind).not.toBe('ready')
+    // An app phase other than APP_READY opens nothing, even beside a READY workspace and without its problem (S0183).
+    for (const phase of ['APP_CONFIG_INVALID', 'NEWER_APP_STATE', 'APP_CONFIG_UNREADABLE', 'NO_WORKSPACE'] as const) {
+      const refused: BootData = { ...readyAnswer, app: { ...readyAnswer.app, phase, problem: null } }
+      expect(bootView(refused).kind, phase).not.toBe('ready')
+    }
   })
 })
 

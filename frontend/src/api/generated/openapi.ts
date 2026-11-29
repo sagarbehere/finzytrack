@@ -104,14 +104,139 @@ export interface components {
             /** Retryable */
             retryable: boolean;
         };
-        /** AppBoot */
+        /**
+         * AppBoot
+         * @description The app's phase (ADR-0019 `assess_app`), its version, and its own problem when the phase is one (S0183: a
+         *     refused workspace registry; no workspace is assessed then).
+         */
         AppBoot: {
             phase: components["schemas"]["AppPhase"];
+            problem: components["schemas"]["AppBootProblem"] | null;
             /** Version */
             version: string;
         };
+        AppBootProblem: components["schemas"]["AppConfigInvalidProblem"] | components["schemas"]["NewerAppStateProblem"] | components["schemas"]["AppConfigUnreadableProblem"];
+        /**
+         * AppConfigInvalidDetails
+         * @description The workspace registry cannot be used: damaged, or holding fields this app does not know (ADR-0019
+         *     `APP_CONFIG_INVALID`; S0183). `path`: the file; `field`: the top-level field at fault, when there is one.
+         */
+        AppConfigInvalidDetails: {
+            /** Field */
+            field: string | null;
+            /** Path */
+            path: string;
+            reason: components["schemas"]["AppConfigInvalidReason"];
+        };
+        /** AppConfigInvalidError */
+        AppConfigInvalidError: {
+            /**
+             * Class
+             * @constant
+             */
+            class: "conflict";
+            /**
+             * @description discriminator enum property added by openapi-typescript
+             * @enum {string}
+             */
+            code: "APP_CONFIG_INVALID";
+            /** Correlation Id */
+            correlation_id: string;
+            /** Data Safe */
+            data_safe: boolean;
+            details: components["schemas"]["AppConfigInvalidDetails"];
+            /** Issues */
+            issues: components["schemas"]["Issue"][];
+            /** Message */
+            message: string;
+            /** Next Step */
+            next_step: string;
+            /** Retry After Ms */
+            retry_after_ms: number | null;
+            /** Retryable */
+            retryable: boolean;
+        };
+        /** AppConfigInvalidProblem */
+        AppConfigInvalidProblem: {
+            /** Cause */
+            cause: string | null;
+            /**
+             * @description discriminator enum property added by openapi-typescript
+             * @enum {string}
+             */
+            code: "APP_CONFIG_INVALID";
+            /** Data Safe */
+            data_safe: boolean;
+            details: components["schemas"]["AppConfigInvalidDetails"];
+            /** Message */
+            message: string;
+            /** Next Step */
+            next_step: string;
+            /** Retryable */
+            retryable: boolean;
+        };
         /** @enum {string} */
-        AppPhase: "RECOVERING" | "NO_WORKSPACE" | "APP_READY";
+        AppConfigInvalidReason: "not-utf8" | "not-json" | "duplicate-key" | "not-an-object" | "invalid" | "duplicate-workspace" | "too-large" | "not-a-file" | "unknown_fields";
+        /**
+         * AppConfigUnreadableDetails
+         * @description The system refused to read the workspace registry (S0183): the file, and the system's error number when it gave
+         *     one.
+         */
+        AppConfigUnreadableDetails: {
+            /** Errno */
+            errno: number | null;
+            /** Path */
+            path: string;
+        };
+        /** AppConfigUnreadableError */
+        AppConfigUnreadableError: {
+            /**
+             * Class
+             * @constant
+             */
+            class: "conflict";
+            /**
+             * @description discriminator enum property added by openapi-typescript
+             * @enum {string}
+             */
+            code: "APP_CONFIG_UNREADABLE";
+            /** Correlation Id */
+            correlation_id: string;
+            /** Data Safe */
+            data_safe: boolean;
+            details: components["schemas"]["AppConfigUnreadableDetails"];
+            /** Issues */
+            issues: components["schemas"]["Issue"][];
+            /** Message */
+            message: string;
+            /** Next Step */
+            next_step: string;
+            /** Retry After Ms */
+            retry_after_ms: number | null;
+            /** Retryable */
+            retryable: boolean;
+        };
+        /** AppConfigUnreadableProblem */
+        AppConfigUnreadableProblem: {
+            /** Cause */
+            cause: string | null;
+            /**
+             * @description discriminator enum property added by openapi-typescript
+             * @enum {string}
+             */
+            code: "APP_CONFIG_UNREADABLE";
+            /** Data Safe */
+            data_safe: boolean;
+            details: components["schemas"]["AppConfigUnreadableDetails"];
+            /** Message */
+            message: string;
+            /** Next Step */
+            next_step: string;
+            /** Retryable */
+            retryable: boolean;
+        };
+        /** @enum {string} */
+        AppPhase: "RECOVERING" | "APP_CONFIG_INVALID" | "NEWER_APP_STATE" | "APP_CONFIG_UNREADABLE" | "NO_WORKSPACE" | "APP_READY";
         /**
          * BootData
          * @description The boot's answer. `engine` is the boot's own engine problem: what its recover-all met, kept until the boot runs
@@ -435,7 +560,7 @@ export interface components {
         /** ErrorEnvelope */
         ErrorEnvelope: {
             /** Error */
-            error: components["schemas"]["ValidationFailedError"] | components["schemas"]["RouteNotFoundError"] | components["schemas"]["WorkspaceUnknownError"] | components["schemas"]["WorkspaceNotOpenError"] | components["schemas"]["WorkspaceNotReadyError"] | components["schemas"]["EngineQueueFullError"] | components["schemas"]["JobCancelledError"] | components["schemas"]["EngineStoppedError"] | components["schemas"]["EngineUnavailableError"] | components["schemas"]["ChangeOutcomeUnknownError"] | components["schemas"]["LedgerExternallyChangedError"] | components["schemas"]["LedgerChangingError"] | components["schemas"]["WritesPausedError"] | components["schemas"]["ChangeNotSavedError"] | components["schemas"]["AckRequiredError"] | components["schemas"]["AckUnexpectedError"] | components["schemas"]["WriteRefusedUnintendedChangeError"] | components["schemas"]["WriteRefusedCheckFailedError"] | components["schemas"]["EncryptedFileNotEditableError"] | components["schemas"]["LedgerFileTooLargeError"] | components["schemas"]["PlanExpiredError"] | components["schemas"]["PlanUnknownError"] | components["schemas"]["PlanAlreadyConfirmedError"] | components["schemas"]["PreviewStaleError"] | components["schemas"]["UnpromotedMutatorOnRealLedgerError"] | components["schemas"]["LedgerUnavailableError"] | components["schemas"]["WsConfigInvalidError"] | components["schemas"]["NewerWorkspaceError"] | components["schemas"]["RecoveryBlockedError"] | components["schemas"]["InternalError"];
+            error: components["schemas"]["ValidationFailedError"] | components["schemas"]["RouteNotFoundError"] | components["schemas"]["WorkspaceUnknownError"] | components["schemas"]["WorkspaceNotOpenError"] | components["schemas"]["WorkspaceNotReadyError"] | components["schemas"]["EngineQueueFullError"] | components["schemas"]["JobCancelledError"] | components["schemas"]["EngineStoppedError"] | components["schemas"]["EngineUnavailableError"] | components["schemas"]["ChangeOutcomeUnknownError"] | components["schemas"]["LedgerExternallyChangedError"] | components["schemas"]["LedgerChangingError"] | components["schemas"]["WritesPausedError"] | components["schemas"]["ChangeNotSavedError"] | components["schemas"]["AckRequiredError"] | components["schemas"]["AckUnexpectedError"] | components["schemas"]["WriteRefusedUnintendedChangeError"] | components["schemas"]["WriteRefusedCheckFailedError"] | components["schemas"]["EncryptedFileNotEditableError"] | components["schemas"]["LedgerFileTooLargeError"] | components["schemas"]["PlanExpiredError"] | components["schemas"]["PlanUnknownError"] | components["schemas"]["PlanAlreadyConfirmedError"] | components["schemas"]["PreviewStaleError"] | components["schemas"]["UnpromotedMutatorOnRealLedgerError"] | components["schemas"]["LedgerUnavailableError"] | components["schemas"]["WsConfigInvalidError"] | components["schemas"]["NewerWorkspaceError"] | components["schemas"]["RecoveryBlockedError"] | components["schemas"]["AppConfigInvalidError"] | components["schemas"]["NewerAppStateError"] | components["schemas"]["AppConfigUnreadableError"] | components["schemas"]["InternalError"];
             meta: components["schemas"]["Meta"];
         };
         /** HealthData */
@@ -685,6 +810,66 @@ export interface components {
             request_id: string;
             /** Workspace Id */
             workspace_id: string | null;
+        };
+        /**
+         * NewerAppStateDetails
+         * @description The workspace registry was written by a newer app (ADR-0019 `NEWER_APP_STATE`, INV-17; S0183): its format, the
+         *     oldest format a reader must understand, and the file.
+         */
+        NewerAppStateDetails: {
+            /** Format */
+            format: number;
+            /** Min Reader */
+            min_reader: number;
+            /** Path */
+            path: string;
+        };
+        /** NewerAppStateError */
+        NewerAppStateError: {
+            /**
+             * Class
+             * @constant
+             */
+            class: "conflict";
+            /**
+             * @description discriminator enum property added by openapi-typescript
+             * @enum {string}
+             */
+            code: "NEWER_APP_STATE";
+            /** Correlation Id */
+            correlation_id: string;
+            /** Data Safe */
+            data_safe: boolean;
+            details: components["schemas"]["NewerAppStateDetails"];
+            /** Issues */
+            issues: components["schemas"]["Issue"][];
+            /** Message */
+            message: string;
+            /** Next Step */
+            next_step: string;
+            /** Retry After Ms */
+            retry_after_ms: number | null;
+            /** Retryable */
+            retryable: boolean;
+        };
+        /** NewerAppStateProblem */
+        NewerAppStateProblem: {
+            /** Cause */
+            cause: string | null;
+            /**
+             * @description discriminator enum property added by openapi-typescript
+             * @enum {string}
+             */
+            code: "NEWER_APP_STATE";
+            /** Data Safe */
+            data_safe: boolean;
+            details: components["schemas"]["NewerAppStateDetails"];
+            /** Message */
+            message: string;
+            /** Next Step */
+            next_step: string;
+            /** Retryable */
+            retryable: boolean;
         };
         /**
          * NewerWorkspaceDetails

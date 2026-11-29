@@ -159,9 +159,20 @@
         "type": "object"
       },
       "AppBoot": {
+        "description": "The app's phase (ADR-0019 `assess_app`), its version, and its own problem when the phase is one (S0183: a\nrefused workspace registry; no workspace is assessed then).",
         "properties": {
           "phase": {
             "$ref": "#/components/schemas/AppPhase"
+          },
+          "problem": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/AppBootProblem"
+              },
+              {
+                "type": "null"
+              }
+            ]
           },
           "version": {
             "title": "Version",
@@ -170,14 +181,347 @@
         },
         "required": [
           "phase",
-          "version"
+          "version",
+          "problem"
         ],
         "title": "AppBoot",
+        "type": "object"
+      },
+      "AppBootProblem": {
+        "discriminator": {
+          "mapping": {
+            "APP_CONFIG_INVALID": "#/components/schemas/AppConfigInvalidProblem",
+            "APP_CONFIG_UNREADABLE": "#/components/schemas/AppConfigUnreadableProblem",
+            "NEWER_APP_STATE": "#/components/schemas/NewerAppStateProblem"
+          },
+          "propertyName": "code"
+        },
+        "oneOf": [
+          {
+            "$ref": "#/components/schemas/AppConfigInvalidProblem"
+          },
+          {
+            "$ref": "#/components/schemas/NewerAppStateProblem"
+          },
+          {
+            "$ref": "#/components/schemas/AppConfigUnreadableProblem"
+          }
+        ]
+      },
+      "AppConfigInvalidDetails": {
+        "description": "The workspace registry cannot be used: damaged, or holding fields this app does not know (ADR-0019\n`APP_CONFIG_INVALID`; S0183). `path`: the file; `field`: the top-level field at fault, when there is one.",
+        "properties": {
+          "field": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Field"
+          },
+          "path": {
+            "title": "Path",
+            "type": "string"
+          },
+          "reason": {
+            "$ref": "#/components/schemas/AppConfigInvalidReason"
+          }
+        },
+        "required": [
+          "reason",
+          "path",
+          "field"
+        ],
+        "title": "AppConfigInvalidDetails",
+        "type": "object"
+      },
+      "AppConfigInvalidError": {
+        "properties": {
+          "class": {
+            "const": "conflict",
+            "title": "Class",
+            "type": "string"
+          },
+          "code": {
+            "const": "APP_CONFIG_INVALID",
+            "title": "Code",
+            "type": "string"
+          },
+          "correlation_id": {
+            "title": "Correlation Id",
+            "type": "string"
+          },
+          "data_safe": {
+            "title": "Data Safe",
+            "type": "boolean"
+          },
+          "details": {
+            "$ref": "#/components/schemas/AppConfigInvalidDetails"
+          },
+          "issues": {
+            "items": {
+              "$ref": "#/components/schemas/Issue"
+            },
+            "title": "Issues",
+            "type": "array"
+          },
+          "message": {
+            "title": "Message",
+            "type": "string"
+          },
+          "next_step": {
+            "title": "Next Step",
+            "type": "string"
+          },
+          "retry_after_ms": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Retry After Ms"
+          },
+          "retryable": {
+            "title": "Retryable",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "code",
+          "class",
+          "message",
+          "data_safe",
+          "next_step",
+          "issues",
+          "retryable",
+          "retry_after_ms",
+          "details",
+          "correlation_id"
+        ],
+        "title": "AppConfigInvalidError",
+        "type": "object"
+      },
+      "AppConfigInvalidProblem": {
+        "properties": {
+          "cause": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Cause"
+          },
+          "code": {
+            "const": "APP_CONFIG_INVALID",
+            "title": "Code",
+            "type": "string"
+          },
+          "data_safe": {
+            "title": "Data Safe",
+            "type": "boolean"
+          },
+          "details": {
+            "$ref": "#/components/schemas/AppConfigInvalidDetails"
+          },
+          "message": {
+            "title": "Message",
+            "type": "string"
+          },
+          "next_step": {
+            "title": "Next Step",
+            "type": "string"
+          },
+          "retryable": {
+            "title": "Retryable",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "message",
+          "data_safe",
+          "next_step",
+          "retryable",
+          "cause",
+          "code",
+          "details"
+        ],
+        "title": "AppConfigInvalidProblem",
+        "type": "object"
+      },
+      "AppConfigInvalidReason": {
+        "enum": [
+          "not-utf8",
+          "not-json",
+          "duplicate-key",
+          "not-an-object",
+          "invalid",
+          "duplicate-workspace",
+          "too-large",
+          "not-a-file",
+          "unknown_fields"
+        ],
+        "type": "string"
+      },
+      "AppConfigUnreadableDetails": {
+        "description": "The system refused to read the workspace registry (S0183): the file, and the system's error number when it gave\none.",
+        "properties": {
+          "errno": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Errno"
+          },
+          "path": {
+            "title": "Path",
+            "type": "string"
+          }
+        },
+        "required": [
+          "path",
+          "errno"
+        ],
+        "title": "AppConfigUnreadableDetails",
+        "type": "object"
+      },
+      "AppConfigUnreadableError": {
+        "properties": {
+          "class": {
+            "const": "conflict",
+            "title": "Class",
+            "type": "string"
+          },
+          "code": {
+            "const": "APP_CONFIG_UNREADABLE",
+            "title": "Code",
+            "type": "string"
+          },
+          "correlation_id": {
+            "title": "Correlation Id",
+            "type": "string"
+          },
+          "data_safe": {
+            "title": "Data Safe",
+            "type": "boolean"
+          },
+          "details": {
+            "$ref": "#/components/schemas/AppConfigUnreadableDetails"
+          },
+          "issues": {
+            "items": {
+              "$ref": "#/components/schemas/Issue"
+            },
+            "title": "Issues",
+            "type": "array"
+          },
+          "message": {
+            "title": "Message",
+            "type": "string"
+          },
+          "next_step": {
+            "title": "Next Step",
+            "type": "string"
+          },
+          "retry_after_ms": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Retry After Ms"
+          },
+          "retryable": {
+            "title": "Retryable",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "code",
+          "class",
+          "message",
+          "data_safe",
+          "next_step",
+          "issues",
+          "retryable",
+          "retry_after_ms",
+          "details",
+          "correlation_id"
+        ],
+        "title": "AppConfigUnreadableError",
+        "type": "object"
+      },
+      "AppConfigUnreadableProblem": {
+        "properties": {
+          "cause": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Cause"
+          },
+          "code": {
+            "const": "APP_CONFIG_UNREADABLE",
+            "title": "Code",
+            "type": "string"
+          },
+          "data_safe": {
+            "title": "Data Safe",
+            "type": "boolean"
+          },
+          "details": {
+            "$ref": "#/components/schemas/AppConfigUnreadableDetails"
+          },
+          "message": {
+            "title": "Message",
+            "type": "string"
+          },
+          "next_step": {
+            "title": "Next Step",
+            "type": "string"
+          },
+          "retryable": {
+            "title": "Retryable",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "message",
+          "data_safe",
+          "next_step",
+          "retryable",
+          "cause",
+          "code",
+          "details"
+        ],
+        "title": "AppConfigUnreadableProblem",
         "type": "object"
       },
       "AppPhase": {
         "enum": [
           "RECOVERING",
+          "APP_CONFIG_INVALID",
+          "NEWER_APP_STATE",
+          "APP_CONFIG_UNREADABLE",
           "NO_WORKSPACE",
           "APP_READY"
         ],
@@ -987,6 +1331,8 @@
               "mapping": {
                 "ACK_REQUIRED": "#/components/schemas/AckRequiredError",
                 "ACK_UNEXPECTED": "#/components/schemas/AckUnexpectedError",
+                "APP_CONFIG_INVALID": "#/components/schemas/AppConfigInvalidError",
+                "APP_CONFIG_UNREADABLE": "#/components/schemas/AppConfigUnreadableError",
                 "CHANGE_NOT_SAVED": "#/components/schemas/ChangeNotSavedError",
                 "CHANGE_OUTCOME_UNKNOWN": "#/components/schemas/ChangeOutcomeUnknownError",
                 "ENCRYPTED_FILE_NOT_EDITABLE": "#/components/schemas/EncryptedFileNotEditableError",
@@ -999,6 +1345,7 @@
                 "LEDGER_EXTERNALLY_CHANGED": "#/components/schemas/LedgerExternallyChangedError",
                 "LEDGER_FILE_TOO_LARGE": "#/components/schemas/LedgerFileTooLargeError",
                 "LEDGER_UNAVAILABLE": "#/components/schemas/LedgerUnavailableError",
+                "NEWER_APP_STATE": "#/components/schemas/NewerAppStateError",
                 "NEWER_WORKSPACE": "#/components/schemas/NewerWorkspaceError",
                 "PLAN_ALREADY_CONFIRMED": "#/components/schemas/PlanAlreadyConfirmedError",
                 "PLAN_EXPIRED": "#/components/schemas/PlanExpiredError",
@@ -1105,6 +1452,15 @@
               },
               {
                 "$ref": "#/components/schemas/RecoveryBlockedError"
+              },
+              {
+                "$ref": "#/components/schemas/AppConfigInvalidError"
+              },
+              {
+                "$ref": "#/components/schemas/NewerAppStateError"
+              },
+              {
+                "$ref": "#/components/schemas/AppConfigUnreadableError"
               },
               {
                 "$ref": "#/components/schemas/InternalError"
@@ -1736,6 +2092,149 @@
           "config_version"
         ],
         "title": "Meta",
+        "type": "object"
+      },
+      "NewerAppStateDetails": {
+        "description": "The workspace registry was written by a newer app (ADR-0019 `NEWER_APP_STATE`, INV-17; S0183): its format, the\noldest format a reader must understand, and the file.",
+        "properties": {
+          "format": {
+            "title": "Format",
+            "type": "integer"
+          },
+          "min_reader": {
+            "title": "Min Reader",
+            "type": "integer"
+          },
+          "path": {
+            "title": "Path",
+            "type": "string"
+          }
+        },
+        "required": [
+          "format",
+          "min_reader",
+          "path"
+        ],
+        "title": "NewerAppStateDetails",
+        "type": "object"
+      },
+      "NewerAppStateError": {
+        "properties": {
+          "class": {
+            "const": "conflict",
+            "title": "Class",
+            "type": "string"
+          },
+          "code": {
+            "const": "NEWER_APP_STATE",
+            "title": "Code",
+            "type": "string"
+          },
+          "correlation_id": {
+            "title": "Correlation Id",
+            "type": "string"
+          },
+          "data_safe": {
+            "title": "Data Safe",
+            "type": "boolean"
+          },
+          "details": {
+            "$ref": "#/components/schemas/NewerAppStateDetails"
+          },
+          "issues": {
+            "items": {
+              "$ref": "#/components/schemas/Issue"
+            },
+            "title": "Issues",
+            "type": "array"
+          },
+          "message": {
+            "title": "Message",
+            "type": "string"
+          },
+          "next_step": {
+            "title": "Next Step",
+            "type": "string"
+          },
+          "retry_after_ms": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Retry After Ms"
+          },
+          "retryable": {
+            "title": "Retryable",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "code",
+          "class",
+          "message",
+          "data_safe",
+          "next_step",
+          "issues",
+          "retryable",
+          "retry_after_ms",
+          "details",
+          "correlation_id"
+        ],
+        "title": "NewerAppStateError",
+        "type": "object"
+      },
+      "NewerAppStateProblem": {
+        "properties": {
+          "cause": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Cause"
+          },
+          "code": {
+            "const": "NEWER_APP_STATE",
+            "title": "Code",
+            "type": "string"
+          },
+          "data_safe": {
+            "title": "Data Safe",
+            "type": "boolean"
+          },
+          "details": {
+            "$ref": "#/components/schemas/NewerAppStateDetails"
+          },
+          "message": {
+            "title": "Message",
+            "type": "string"
+          },
+          "next_step": {
+            "title": "Next Step",
+            "type": "string"
+          },
+          "retryable": {
+            "title": "Retryable",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "message",
+          "data_safe",
+          "next_step",
+          "retryable",
+          "cause",
+          "code",
+          "details"
+        ],
+        "title": "NewerAppStateProblem",
         "type": "object"
       },
       "NewerWorkspaceDetails": {

@@ -35,7 +35,8 @@ Format 1:
 
 `read_registry` tells a newer file apart before it validates anything else: `RegistryNewer` (its `min_reader` above
 `FORMAT`: nothing is read) or a `Registry` whose `format` is above `FORMAT` (read, not writable). Anything else that is
-not a format-1 registry is `RegistryInvalid` with a reason (ADR-0019's `APP_CONFIG_INVALID`; its screen is BL-0341).
+not a format-1 registry is `RegistryInvalid` with a reason (ADR-0019's `APP_CONFIG_INVALID`;
+the boot's screen since S0183).
 The JSON Schema in `contracts/workspace-registry.schema.json` is generated from `RegistryV1` (EP-16).
 """
 

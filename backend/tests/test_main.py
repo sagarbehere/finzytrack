@@ -35,6 +35,7 @@ from app.api import ApiContainer, create_app
 from app.api.envelope import Envelope
 from app.api.health import health_router
 from app.api.routes import declare
+from app.boot.core import AppConfigInvalid, app_phase
 from app.platform.adapters.app_folder import AppFolder
 from app.platform.adapters.clock import SystemClock
 from app.platform.adapters.engine_client import (
@@ -410,7 +411,7 @@ def test_the_sidecar_boots_on_a_missing_workspace_and_reports_it_unavailable(
     try:
         port = sidecar.handshake()
         data = boot_settled(port, DEADLINE)
-        assert data["app"] == {"phase": "APP_READY", "version": version("finzytrack-backend")}, data
+        assert data["app"] == {"phase": "APP_READY", "version": version("finzytrack-backend"), "problem": None}, data
         workspace = cast("dict[str, object]", data["workspace"])
         assert workspace["phase"] == "LEDGER_UNAVAILABLE"
         problem = cast("dict[str, object]", workspace["problem"])
@@ -513,6 +514,35 @@ def test_the_gate_resolves_keys_in_the_registry_read_from_the_app_folder(dirs: t
         assert wiring.registry.registered("000000000000000a")
         assert wiring.api.workspaces.access("000000000000000a") == NotOpen(None, switching=False)
         assert wiring.api.workspaces.access("ffffffffffffffff") == Unknown()
+        assert tree_state(dirs[0]) == before
+    finally:
+        wiring.jobs.close()
+        wiring.engine.close()
+
+
+@pytest.mark.inv("INV-17")
+@pytest.mark.cap("CAP-DATA-BOOT")
+def test_a_damaged_registry_ends_the_real_boot_app_config_invalid_and_is_left_unchanged(
+    dirs: tuple[Path, Path],
+) -> None:
+    """S0183 (BL-0341): the wiring hands the registry's state to the boot, which ends in its app phase, assesses no
+    workspace, and changes nothing in the app folder (the file is never replaced, ADR-0019)."""
+    (dirs[0] / "workspaces.json").write_bytes(b'{"format": 1, "min_reader": 1, "workspaces": [')
+    before = tree_state(dirs[0])
+    wiring = _wire(
+        main.parse_args(argv(*dirs, "--engine-venv", str(ENGINE_VENV), "--workspace", str(dirs[0].parent / "Books"))),
+        no_log,
+        VERSION,
+    )
+    try:
+        wiring.boot.start(Done(Report(listed=True)))
+        end = wiring.boot.wait(DEADLINE)
+        assert end is not None
+        assert end.workspace is None
+        assert isinstance(end.app, AppConfigInvalid)
+        assert end.app.reason == "not-json"
+        assert Path(end.app.path).name == "workspaces.json"
+        assert app_phase(end) == "APP_CONFIG_INVALID"
         assert tree_state(dirs[0]) == before
     finally:
         wiring.jobs.close()

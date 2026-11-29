@@ -113,7 +113,7 @@ Origin: accepted by the owner as a starting point on 2026-10-24 (review:20 §2),
 ### INV-17: Never write a newer format
 - **Rule:** Never write a format newer than this app understands, per workspace. Migrations are idempotent, dry-runnable and backed up. A step that raises `min_reader` is gate-class. *(Amended by review:23 §7.2.)*
 - **Why:** Workspace folders are opened by older apps on other machines (review:15, review:23).
-- **Enforced by:** built: the workspace manifest is never written newer (`encode_manifest`, S0051) and the app's workspace registry neither: a newer registry is read when its `min_reader` allows and every change to it is refused (`backend/tests/workspaces/test_registry.py`, `test_registry_format.py`, S0182); planned: migration framework tests.
+- **Enforced by:** built: the workspace manifest is never written newer (`encode_manifest`, S0051) and the app's workspace registry neither: a newer registry is read when its `min_reader` allows and every change to it is refused (`backend/tests/workspaces/test_registry.py`, `test_registry_format.py`, S0182), and the boot then stops in `NEWER_APP_STATE`, saying the file is not changed (`backend/tests/boot/test_boot.py`, S0183); planned: migration framework tests.
 - **Status:** pending (BL-0017, by M3)
 
 ### INV-18: Accessibility

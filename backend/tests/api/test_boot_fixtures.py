@@ -9,6 +9,7 @@ file is regenerated: `uv run python -m tests.api.test_boot_fixtures` (from `back
 
 from __future__ import annotations
 
+import errno
 import json
 import sys
 from pathlib import Path, PurePosixPath
@@ -16,7 +17,15 @@ from typing import Any
 
 import pytest
 
-from app.boot.core import Blocked, Ended, Recovering, boot_end
+from app.boot.core import (
+    AppConfigInvalid,
+    AppConfigUnreadable,
+    Blocked,
+    Ended,
+    NewerAppState,
+    Recovering,
+    boot_end,
+)
 from app.domain.paths import WorkspacePath
 from app.platform.engine import JournalFile
 from app.platform.engine_jobs.recovery import Blocking, Journal
@@ -30,6 +39,7 @@ pytestmark = pytest.mark.cap("CAP-DATA-BOOT")
 
 # POSIX text on every OS, so the answers equal the committed file on the Windows job too (S0175 round 2, R2-F3).
 FOLDER = PurePosixPath("/books/Personal")
+REGISTRY = str(PurePosixPath("/appdata/workspaces.json"))
 
 
 def ended(workspace: object, engine: EngineUnavailableDetails | None = None) -> Ended:
@@ -57,6 +67,12 @@ def answers() -> dict[str, Any]:
         "NEWER_WORKSPACE": boot_answer(ended(Newer(2, 2))),
         "RECOVERY_BLOCKED": boot_answer(ended(Blocked(Blocking(journal, "stopped", "kept_copy", path=ledger)))),
         "ENGINE_UNAVAILABLE": boot_answer(boot_end(engine_failed, str(FOLDER), WorkspaceProbe(Look("missing")))),
+        # S0183 (BL-0341): a refused workspace registry, the app's own phase
+        "APP_CONFIG_INVALID": boot_answer(Ended(str(FOLDER), None, None, AppConfigInvalid(REGISTRY, "not-json", None))),
+        "NEWER_APP_STATE": boot_answer(Ended(str(FOLDER), None, None, NewerAppState(REGISTRY, 2, 2))),
+        "APP_CONFIG_UNREADABLE": boot_answer(
+            Ended(str(FOLDER), None, None, AppConfigUnreadable(REGISTRY, errno.EACCES))
+        ),
     }
 
 

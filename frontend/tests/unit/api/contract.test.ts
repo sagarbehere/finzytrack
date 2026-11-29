@@ -80,13 +80,18 @@ describe('[S0046] the generated API types', () => {
       | 'WS_CONFIG_INVALID'
       | 'NEWER_WORKSPACE'
       | 'RECOVERY_BLOCKED'
+      | 'APP_CONFIG_INVALID'
+      | 'NEWER_APP_STATE'
+      | 'APP_CONFIG_UNREADABLE'
       | 'INTERNAL'
     >()
   })
 
   it('[S0173] type the boot answer: its phases, and a workspace problem told apart by its code', () => {
     type Boot = paths['/api/boot']['get']['responses'][200]['content']['application/json']['data']
-    expectTypeOf<Boot['app']['phase']>().toEqualTypeOf<'RECOVERING' | 'NO_WORKSPACE' | 'APP_READY'>()
+    expectTypeOf<Boot['app']['phase']>().toEqualTypeOf<
+      'RECOVERING' | 'APP_CONFIG_INVALID' | 'NEWER_APP_STATE' | 'APP_CONFIG_UNREADABLE' | 'NO_WORKSPACE' | 'APP_READY'
+    >()
     type Workspace = NonNullable<Boot['workspace']>
     expectTypeOf<Workspace['phase']>().toEqualTypeOf<
       'READY' | 'LEDGER_UNAVAILABLE' | 'WS_CONFIG_INVALID' | 'NEWER_WORKSPACE' | 'RECOVERY_BLOCKED'
@@ -102,6 +107,34 @@ describe('[S0046] the generated API types', () => {
       | 'unreadable'
     >()
     expectTypeOf<NonNullable<Boot['engine']>['code']>().toEqualTypeOf<'ENGINE_UNAVAILABLE'>()
+  })
+
+  it("[S0183] type the app's own problem: a refused workspace registry, told apart by its code", () => {
+    type Boot = paths['/api/boot']['get']['responses'][200]['content']['application/json']['data']
+    type AppProblem = NonNullable<Boot['app']['problem']>
+    expectTypeOf<AppProblem['code']>().toEqualTypeOf<
+      'APP_CONFIG_INVALID' | 'NEWER_APP_STATE' | 'APP_CONFIG_UNREADABLE'
+    >()
+    expectTypeOf<Extract<AppProblem, { code: 'NEWER_APP_STATE' }>['details']>().toEqualTypeOf<{
+      format: number
+      min_reader: number
+      path: string
+    }>()
+    expectTypeOf<Extract<AppProblem, { code: 'APP_CONFIG_UNREADABLE' }>['details']>().toEqualTypeOf<{
+      path: string
+      errno: number | null
+    }>()
+    expectTypeOf<Extract<AppProblem, { code: 'APP_CONFIG_INVALID' }>['details']['reason']>().toEqualTypeOf<
+      | 'not-utf8'
+      | 'not-json'
+      | 'duplicate-key'
+      | 'not-an-object'
+      | 'invalid'
+      | 'duplicate-workspace'
+      | 'too-large'
+      | 'not-a-file'
+      | 'unknown_fields'
+    >()
   })
 
   it('type each code with its own details', () => {

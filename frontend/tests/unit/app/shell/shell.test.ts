@@ -161,7 +161,7 @@ describe('[CAP-DATA-BOOT] the boot states inside the shell', () => {
       const answer = bootAnswers[state]
       const w = await mountShell([answer])
       expect(w.get('nav[aria-label="Main"]').findAll('a')).toHaveLength(0)
-      const problem = answer.engine ?? answer.workspace?.problem
+      const problem = answer.app.problem ?? answer.engine ?? answer.workspace?.problem
       if (problem) {
         const alert = w.get('main [role="alert"]')
         expect(alert.get('h1').text()).toBe(problem.message)

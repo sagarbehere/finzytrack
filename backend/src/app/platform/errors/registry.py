@@ -70,6 +70,9 @@ class ErrorCode(StrEnum):
     WS_CONFIG_INVALID = "WS_CONFIG_INVALID"
     NEWER_WORKSPACE = "NEWER_WORKSPACE"
     RECOVERY_BLOCKED = "RECOVERY_BLOCKED"
+    APP_CONFIG_INVALID = "APP_CONFIG_INVALID"
+    NEWER_APP_STATE = "NEWER_APP_STATE"
+    APP_CONFIG_UNREADABLE = "APP_CONFIG_UNREADABLE"
     INTERNAL = "INTERNAL"
 
 
@@ -285,6 +288,51 @@ class RecoveryBlockedDetails:
     reason: RecoveryBlockedReason
     path: str | None
     workspace: str | None
+
+
+type AppConfigInvalidReason = Literal[
+    "not-utf8",
+    "not-json",
+    "duplicate-key",
+    "not-an-object",
+    "invalid",
+    "duplicate-workspace",
+    "too-large",
+    "not-a-file",
+    "unknown_fields",
+]
+"""Why the workspace registry `workspaces.json` is refused as damaged (ADR-0019 `APP_CONFIG_INVALID`; S0183):
+`app.workspaces.format.registry.InvalidReason`, or `unknown_fields`, a file of this app's format holding a field this
+app does not know (a rewrite would drop it; S0182 round 1, RT-F1). Held equal by a test."""
+
+
+@dataclass(frozen=True, slots=True)
+class AppConfigInvalidDetails:
+    """The workspace registry cannot be used: damaged, or holding fields this app does not know (ADR-0019
+    `APP_CONFIG_INVALID`; S0183). `path`: the file; `field`: the top-level field at fault, when there is one."""
+
+    reason: AppConfigInvalidReason
+    path: str
+    field: str | None
+
+
+@dataclass(frozen=True, slots=True)
+class NewerAppStateDetails:
+    """The workspace registry was written by a newer app (ADR-0019 `NEWER_APP_STATE`, INV-17; S0183): its format, the
+    oldest format a reader must understand, and the file."""
+
+    format: int
+    min_reader: int
+    path: str
+
+
+@dataclass(frozen=True, slots=True)
+class AppConfigUnreadableDetails:
+    """The system refused to read the workspace registry (S0183): the file, and the system's error number when it gave
+    one."""
+
+    path: str
+    errno: int | None
 
 
 @dataclass(frozen=True, slots=True)
@@ -593,6 +641,39 @@ def specs() -> tuple[ErrorSpec, ...]:
             data_safe=False,  # a file may hold part of an unfinished save
             next_step="Read the details, then press Retry.",
             details=RecoveryBlockedDetails,
+        ),
+        # S0183 (BL-0341): the app's own phases (ADR-0019 `assess_app`), for the workspace registry `workspaces.json`.
+        # It is read once at start, so nothing in the running app can fix it: never retryable, and the next step ends
+        # by opening Finzytrack again. No workspace opens while it is refused; the file is never changed (S0182).
+        ErrorSpec(
+            ErrorCode.APP_CONFIG_INVALID,
+            ErrorClass.CONFLICT,
+            retryable=False,
+            message="Finzytrack cannot open any workspace: its list of workspaces is damaged.",
+            data_safe=False,  # the list itself may be lost
+            next_step="Put back workspaces.json from a backup, or move it to another folder to start with an empty "
+            "list. Then open Finzytrack again.",
+            details=AppConfigInvalidDetails,
+        ),
+        ErrorSpec(
+            ErrorCode.NEWER_APP_STATE,
+            ErrorClass.CONFLICT,
+            retryable=False,
+            message="Finzytrack cannot open any workspace: its list of workspaces is from a newer version.",
+            data_safe=True,  # nothing was written (INV-17) and nothing is damaged
+            next_step="Update Finzytrack. Or put back workspaces.json from a backup made by this version, then open "
+            "Finzytrack again.",
+            details=NewerAppStateDetails,
+        ),
+        ErrorSpec(
+            ErrorCode.APP_CONFIG_UNREADABLE,
+            ErrorClass.CONFLICT,
+            retryable=False,
+            message="Finzytrack cannot open any workspace: it could not read its list of workspaces.",
+            data_safe=False,  # a disk error may have damaged it
+            next_step="Check that Finzytrack may read workspaces.json and that the disk works. Then open Finzytrack "
+            "again.",
+            details=AppConfigUnreadableDetails,
         ),
         ErrorSpec(
             ErrorCode.INTERNAL,

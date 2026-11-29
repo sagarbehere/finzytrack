@@ -9,7 +9,9 @@ the cause sentence of `app.boot.text` naming the folder or file, and the code's 
 gives `LEDGER_UNAVAILABLE` its next step by reason, `RECOVERY_BLOCKED {not_listed}` its own outcome and the boot's
 `ENGINE_UNAVAILABLE` all its words (S0173 round 1, F2, F3, F8): the same codes and
 details the open's route raises (BL-0102, BL-0154), so the frontend presents both one way. The screens are ADR-0071's
-mock-up first; the states and texts are listed in the S0173 journal.
+mock-up first; the states and texts are listed in the S0173 journal. The app's own problem (S0183, BL-0341: a workspace
+registry this app may not write) is `app.problem`, worded the same way (`app.boot.text.app_problem_cause`); no
+workspace is assessed then.
 """
 
 from __future__ import annotations
@@ -23,10 +25,22 @@ from pydantic import BaseModel, Field
 
 from app.api.envelope import Envelope, context_of, ok
 from app.api.scope import declare
-from app.boot.core import AppPhase, Blocked, BootState, Ended, Recovering, app_phase
+from app.boot.core import (
+    AppConfigInvalid,
+    AppConfigUnreadable,
+    AppPhase,
+    AppProblem,
+    Blocked,
+    BootState,
+    Ended,
+    NewerAppState,
+    Recovering,
+    app_phase,
+)
 from app.boot.text import (
     NO_RETRY_NEXT_STEP,
     NOT_CHECKED,
+    app_problem_cause,
     blocked_cause,
     boot_engine_words,
     config_invalid_cause,
@@ -37,10 +51,13 @@ from app.boot.text import (
 from app.platform.engine_jobs.recovery import Blocking, NotRecovered
 from app.platform.engine_jobs.recovery_text import not_recovered_screen
 from app.platform.errors import (
+    AppConfigInvalidDetails,
+    AppConfigUnreadableDetails,
     EngineUnavailableDetails,
     ErrorCode,
     ErrorSpec,
     LedgerUnavailableDetails,
+    NewerAppStateDetails,
     NewerWorkspaceDetails,
     RecoveryBlockedDetails,
     WsConfigInvalidDetails,
@@ -84,6 +101,26 @@ class EngineUnavailableProblem(_Problem, frozen=True):
     details: EngineUnavailableDetails
 
 
+class AppConfigInvalidProblem(_Problem, frozen=True):
+    code: Literal["APP_CONFIG_INVALID"]
+    details: AppConfigInvalidDetails
+
+
+class NewerAppStateProblem(_Problem, frozen=True):
+    code: Literal["NEWER_APP_STATE"]
+    details: NewerAppStateDetails
+
+
+class AppConfigUnreadableProblem(_Problem, frozen=True):
+    code: Literal["APP_CONFIG_UNREADABLE"]
+    details: AppConfigUnreadableDetails
+
+
+type AppBootProblem = Annotated[
+    AppConfigInvalidProblem | NewerAppStateProblem | AppConfigUnreadableProblem, Field(discriminator="code")
+]
+
+
 type WorkspaceProblem = Annotated[
     LedgerUnavailableProblem | WsConfigInvalidProblem | NewerWorkspaceProblem | RecoveryBlockedProblem,
     Field(discriminator="code"),
@@ -91,8 +128,12 @@ type WorkspaceProblem = Annotated[
 
 
 class AppBoot(BaseModel, frozen=True):
+    """The app's phase (ADR-0019 `assess_app`), its version, and its own problem when the phase is one (S0183: a
+    refused workspace registry; no workspace is assessed then)."""
+
     phase: AppPhase
     version: str
+    problem: AppBootProblem | None
 
 
 class BootWorkspace(BaseModel, frozen=True):
@@ -193,9 +234,32 @@ def _not_checked_follows(cause: NotRecovered, engine: EngineUnavailableDetails |
     return {}
 
 
+def _app_problem(problem: AppProblem) -> AppBootProblem:
+    """The app's problem: the registry's words for its code, the cause naming the file, and its details (S0183)."""
+    match problem:
+        case AppConfigInvalid(path=path, reason=reason, field=field):
+            return AppConfigInvalidProblem.model_validate(
+                _parts(ErrorCode.APP_CONFIG_INVALID, app_problem_cause(problem))
+                | {"details": AppConfigInvalidDetails(reason, path, field)}
+            )
+        case NewerAppState(path=path, format=fmt, min_reader=min_reader):
+            return NewerAppStateProblem.model_validate(
+                _parts(ErrorCode.NEWER_APP_STATE, app_problem_cause(problem))
+                | {"details": NewerAppStateDetails(fmt, min_reader, path)}
+            )
+        case AppConfigUnreadable(path=path, errno=number):
+            return AppConfigUnreadableProblem.model_validate(
+                _parts(ErrorCode.APP_CONFIG_UNREADABLE, app_problem_cause(problem))
+                | {"details": AppConfigUnreadableDetails(path, number)}
+            )
+
+
 def boot_data(state: BootState, version: str) -> BootData:
     """The answer for `state` (pure)."""
-    app = AppBoot(phase=app_phase(state), version=version)
+    problem = state.app if isinstance(state, Ended) else None
+    app = AppBoot(
+        phase=app_phase(state), version=version, problem=_app_problem(problem) if problem is not None else None
+    )
     match state:
         case Recovering():
             return BootData(app=app, workspace=None, engine=None)
