@@ -48,3 +48,6 @@ Fix round 1 (verifier F1, F2) added to the fixture: a must-pass `OwnProps` test 
 
 ## Retro
 - Build about 40 min, fix about 30 min, 2 verifier rounds, findings 0H/1M/2L. Cheaper gate: the hand-off's fixture had no component with a same-named prop of another type; probing one Reka component that declares `placeholder` would have caught F1 before review. Process checks: type gate 1 catch (the fixture refusing the 50c91cd5 declaration's clash, after F1) / 0 false positive; invariants 0 / 0; privacy scan 0 / 0; push gate 0 / 0.
+
+## After landing
+- 2026-11-29, coordinator: S0172's landing push showed a Vue warning in the frontend unit tests, `Invalid prop: type check failed for prop "placeholder"`. Cause: `ui.test.ts` mounts `VendoredAttrs.vue`, whose must-refuse line `<OwnProps placeholder="text" />` renders too. Low, class (c), fixed (tests only): the mount collects Vue's warnings and asserts that exactly this one occurs, so any other warning fails the test.

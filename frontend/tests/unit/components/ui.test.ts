@@ -66,7 +66,11 @@ describe('[BL-0326] plain HTML attributes written in a template reach the root e
   // @regression-guard: Vue applied them before BL-0326 too; that slice lets the type gate accept them
   // (fixtures/VendoredAttrs.vue is the type gate's must-pass and must-refuse template).
   it('disables and labels the button, and gives the input its id, type, placeholder and ARIA @regression-guard', () => {
-    const wrapper = mount(VendoredAttrs)
+    // The must-refuse line `<OwnProps placeholder="text" />` also renders here, so Vue warns about it at run time;
+    // that one warning is expected, any other is a failure.
+    const warnings: string[] = []
+    const wrapper = mount(VendoredAttrs, { global: { config: { warnHandler: (msg) => void warnings.push(msg) } } })
+    expect(warnings).toEqual([expect.stringContaining('Invalid prop: type check failed for prop "placeholder"')])
     const button = wrapper.get('button')
     expect(button.attributes()).toMatchObject({ 'aria-label': 'Back', 'aria-pressed': 'true' })
     expect((button.element as HTMLButtonElement).disabled).toBe(true)
