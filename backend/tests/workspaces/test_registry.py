@@ -351,7 +351,9 @@ def test_a_write_that_fails_before_the_rename_leaves_the_bytes_and_the_memory_un
 @posix_only
 def test_a_write_whose_folder_sync_failed_holds_what_is_on_disk(app: AppFolder) -> None:
     reg = load(app, "1111111111111111", replace=_failing_replace(replaced=True))
-    assert reg.record_open(OPENED, place("/srv/books/a")) == WriteFailed(errno.EIO, replaced=True)
+    assert reg.record_open(OPENED, place("/srv/books/a")) == WriteFailed(
+        errno.EIO, replaced=True, key=WorkspaceKey("1111111111111111")
+    )
     assert read_registry(on_disk(app) or b"") == reg.state()  # memory follows the file now in place
     assert reg.registered("1111111111111111")
 
@@ -422,3 +424,65 @@ def test_a_damaged_registry_makes_every_key_unknown(app: AppFolder) -> None:
     (app.path / REGISTRY_FILE).write_bytes(json.dumps(data).encode())
     gate = OpenWorkspace(load(app), ())
     assert gate.access("000000000000000a") == Unknown()
+
+
+# ---- round 1 -------------------------------------------------------------------------------------------------------
+
+
+@pytest.mark.inv("INV-17")
+@pytest.mark.parametrize("where", ["top", "row"])
+def test_RT_F1_unknown_fields_in_a_format_1_registry_refuse_every_change_and_survive(
+    app: AppFolder, where: str
+) -> None:
+    data = json.loads((FIXTURES / "v1.json").read_bytes())
+    if where == "top":
+        data["settings"] = {"keep": "me"}
+    else:
+        data["workspaces"][0]["colour"] = "red"
+    (app.path / REGISTRY_FILE).write_bytes(json.dumps(data).encode())
+    reg = load(app)
+    assert reg.registered("000000000000000a")  # still read: the gate knows its keys
+    before = tree_state(app.path)
+    assert reg.forget("000000000000000a") == Refused("unknown_fields")
+    assert reg.record_open(OPENED, place("/srv/books/new")) == Refused("unknown_fields")
+    assert tree_state(app.path) == before
+
+
+@posix_only
+def test_F1_a_first_open_whose_folder_sync_failed_tells_its_new_key(app: AppFolder) -> None:
+    reg = load(app, "1111111111111111", replace=_failing_replace(replaced=True))
+    out = reg.record_open(OPENED, place("/srv/books/a"))
+    assert out == WriteFailed(errno.EIO, replaced=True, key=WorkspaceKey("1111111111111111"))
+    assert reg.registered("1111111111111111")
+
+
+@posix_only
+def test_F1_a_write_failed_before_the_rename_names_no_key(app: AppFolder) -> None:
+    reg = load(app, "1111111111111111", replace=_failing_replace(replaced=False))
+    assert reg.record_open(OPENED, place("/srv/books/a")) == WriteFailed(errno.EIO, replaced=False, key=None)
+
+
+def test_F2_a_place_the_schema_refuses_is_a_refusal_and_writes_nothing(app: AppFolder) -> None:
+    reg = load(app, "1111111111111111")
+    bad = Place(folder="relative/folder", folder_key="relative/folder", lineage_id=LINEAGE, ledger=None)
+    assert reg.record_open(OPENED, bad) == Refused("invalid_place")
+    assert on_disk(app) is None
+    assert reg.state() == Registry(1, 1, ())
+
+
+def test_RT_F2_only_the_composition_root_makes_a_registry_holder() -> None:
+    """One holder per app folder per process (two would share the temporary's name): `app.main.wire` is the one
+    place in the product that makes one."""
+    import ast
+
+    src = Path(__file__).resolve().parents[2] / "src"
+    sites: list[tuple[str, str]] = []
+    for path in sorted(src.rglob("*.py")):
+        for node in ast.walk(ast.parse(path.read_text(encoding="utf-8"))):
+            if isinstance(node, ast.Call):
+                f = node.func
+                name = f.attr if isinstance(f, ast.Attribute) else f.id if isinstance(f, ast.Name) else ""
+                target = ast.unparse(f)
+                if name == "WorkspaceRegistry" or target.endswith("WorkspaceRegistry.load"):
+                    sites.append((path.relative_to(src).as_posix(), target))
+    assert sites == [("app/main.py", "WorkspaceRegistry.load")]

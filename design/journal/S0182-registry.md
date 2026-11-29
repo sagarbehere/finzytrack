@@ -72,3 +72,15 @@ Read for it: BL-0337 whole, S0179's cut plan (slice 2: "New write path": verifie
 - Gates at hand-off: backend suite (FT_REQUIRE_PROCESS_TESTS=1, -n auto --dist loadgroup) 3892 passed, 3 skipped, 23 xfailed; engine suite 12592 passed, 28 skipped; pyright strict 0 errors, and `scripts/pyright_platforms.py backend` 0 on every platform; ruff format and check, lint-imports (10 kept), deptry clean; meta-tests 1081 OK; check_generated, check_capabilities, check_invariants, check_staged, check_retired_terms clean.
 - Not run: the Windows runner (manual CI) for the registry's read there.
 - Dependencies added: none.
+
+## Verifier
+- Round 1, head 947a71af: verifier PASS WITH FINDINGS, data-safety red team PASS WITH FINDINGS; no High.
+
+| ID | Severity | Class | Disposition |
+|---|---|---|---|
+| RT-F1 | Medium | a | A format-1 file with unknown fields (top level or row) read as writable; the next change dropped them. Fixed: `Registry.unknown_fields` makes it read-only (keys still resolve), every change `Refused("unknown_fields")`; tests `test_RT_F1_*` in both test files, the `surprise` case corrected. The schema is unchanged (`extra="ignore"` stays for reading newer formats). |
+| RT-F2 | Low | a (latent) | Two holders on one app folder in one process would share the `.part` name. Stated limit in `app.workspaces.registry`'s docstring: one holder per app folder per process; `test_RT_F2_only_the_composition_root_makes_a_registry_holder` checks that `app.main.wire` is the only maker. |
+| V-F1 | Low | e | `WriteFailed(replaced=True)` did not carry the key. Fixed: `WriteFailed.key` when replaced; `test_F1_*`. |
+| V-F2 | Low | e | A `Place` the schema refuses raised `ValidationError`. Fixed: `Refused("invalid_place")`, nothing written; `test_F2_*`. |
+| V-F3 | Low | d | The size and UTF-8 checks precede the newer check, so such a newer file is called damaged. Stated limit in `format.registry`'s docstring (refused either way; IMP-0078: the cause is best effort). |
+| V-F4 | Low | d | Obligations recorded: BL-0154 (slice 3 supplies the canonical folder and `path_key`; its source undecided), BL-0341 (`RegistryUnreadable` and `unknown_fields` need screens; a content-free log line at boot), BL-0342 (forget of the open workspace). |

@@ -21,7 +21,9 @@ held one, encoded (refused `full` if it would be larger than a read takes back),
   key; a new one gets a fresh random key (`new_workspace_key`), drawn again while taken.
 - `forget(key)` removes the row only: journals in `local/<key>/` stay (ADR-0063 decision 2), as do the mirror's cache
   folder (BL-0214) and the workspace's own folder (CAP-WS-REGISTRY: forget never deletes files).
-- A newer registry (`Registry` not writable, or `RegistryNewer`): `Refused("newer")` (INV-17). Damaged:
+- A newer registry (`Registry` not writable, or `RegistryNewer`): `Refused("newer")` (INV-17). A format-1 registry
+  holding a field this app does not know: `Refused("unknown_fields")` (a rewrite would drop it). A row the schema
+  refuses (a relative folder): `Refused("invalid_place")`. Damaged:
   `Refused("damaged")`; unreadable: `Refused("unreadable")`.
 - A failed write before the rename: `WriteFailed(replaced=False)`, the old bytes and the held value unchanged. A failed
   folder sync after it: `WriteFailed(replaced=True)`, and the held value is the new one, as on disk now (whether it
@@ -29,7 +31,9 @@ held one, encoded (refused `full` if it would be larger than a read takes back),
 
 `registered` and `resolve` read the published value without the lock and do no I/O (the gate runs on the event loop).
 **Limits.** A hand edit of the file while the app runs is not supported: the next change replaces it with the app's
-copy. Windows reads the registry; its write is BL-0340 (until then every change there is `WriteFailed(ENOTSUP)`).
+copy. **One holder per app folder per process:** two holders would share the temporary's name and each hold its own
+copy, so only `app.main.wire` makes one (S0182 round 1, red team RT-F2; `test_main.py` checks it). Windows reads the
+registry; its write is BL-0340 (until then every change there is `WriteFailed(ENOTSUP)`).
 Nothing is logged here (the file holds the user's paths, INV-23); the callers log their outcomes.
 """
 
@@ -47,6 +51,7 @@ from app.platform.clock import Clock
 from app.platform.engine_jobs.opening import Opened, OpenValue
 from app.workspaces.access import WorkspaceKey
 from app.workspaces.format.registry import (
+    FORMAT,
     MAX_REGISTRY_BYTES,
     REGISTRY_FILE,
     Place,
@@ -88,7 +93,9 @@ class Changed:
     key: WorkspaceKey
 
 
-type RefusedReason = Literal["not_opened", "newer", "damaged", "unreadable", "unknown_key", "full"]
+type RefusedReason = Literal[
+    "not_opened", "newer", "unknown_fields", "damaged", "unreadable", "unknown_key", "full", "invalid_place"
+]
 
 
 @dataclass(frozen=True, slots=True)
@@ -101,10 +108,12 @@ class Refused:
 @dataclass(frozen=True, slots=True)
 class WriteFailed:
     """The write failed: `replaced` False, the old file and the held registry are unchanged; True, the new file is in
-    place and held, but its folder's sync failed. `errno`: the system's answer, when it gave one."""
+    place and held, but its folder's sync failed, and `key` is the workspace the change concerned (a first open's new
+    key included; S0182 round 1, verifier V-F1). `errno`: the system's answer, when it gave one."""
 
     errno: int | None
     replaced: bool
+    key: WorkspaceKey | None = None
 
 
 type Outcome = Changed | Refused | WriteFailed
@@ -188,6 +197,8 @@ class WorkspaceRegistry:
         match self._state:
             case Registry() as registry if registry.writable:
                 return registry
+            case Registry(format=fmt, min_reader=min_reader) if fmt == FORMAT and min_reader == FORMAT:
+                return Refused("unknown_fields")  # a rewrite would drop them (S0182 round 1, RT-F1)
             case Registry() | RegistryNewer():
                 return Refused("newer")  # INV-17
             case RegistryInvalid():
@@ -204,7 +215,10 @@ class WorkspaceRegistry:
         raise RuntimeError(msg)  # pragma: no cover
 
     def _write(self, registry: Registry, key: WorkspaceKey) -> Outcome:
-        data = encode_registry(registry)
+        try:
+            data = encode_registry(registry)
+        except ValueError:  # a row the schema refuses (a relative folder, ...): never written (verifier V-F2)
+            return Refused("invalid_place")
         if len(data) > MAX_REGISTRY_BYTES:
             return Refused("full")
         try:
@@ -212,6 +226,7 @@ class WorkspaceRegistry:
         except ReplaceFailedError as e:
             if e.replaced:
                 self._state = registry
-            return WriteFailed(e.errno, replaced=e.replaced)
+                return WriteFailed(e.errno, replaced=True, key=key)
+            return WriteFailed(e.errno, replaced=False)
         self._state = registry
         return Changed(key)

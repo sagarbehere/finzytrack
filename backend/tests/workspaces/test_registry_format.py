@@ -178,13 +178,15 @@ def test_a_damaged_file_is_refused_with_its_reason(data: bytes, field: str | Non
         {"last_opened": "<omit>"},
         {"pinned": "yes"},
         {"name": 5},
-        {"surprise": "an unknown field is ignored, so this one is fine"},
+        {"surprise": "an unknown field: read, never written"},
     ],
 )
 def test_a_bad_row_is_refused_as_invalid_workspaces(bad: dict[str, Any]) -> None:
     got = read_registry(file(row(**bad)))
-    if "surprise" in bad:
+    if "surprise" in bad:  # read, so its keys resolve, but never written: a rewrite would drop it (RT-F1)
         assert isinstance(got, Registry)
+        assert got.unknown_fields
+        assert not got.writable
     else:
         assert got == RegistryInvalid("workspaces", "invalid")
 
@@ -265,3 +267,20 @@ def test_recent_orders_by_last_opened_newest_first() -> None:
     reg, _ = record_opened(reg, place("/srv/b"), AT + timedelta(hours=2), K2)
     reg, _ = record_opened(reg, place("/srv/c"), AT + timedelta(hours=1), K3)
     assert [r.key for r in recent(reg)] == [K2, K3, K1]
+
+
+@pytest.mark.inv("INV-17")
+def test_RT_F1_a_format_1_file_with_an_unknown_field_is_read_and_never_written() -> None:
+    """S0182 round 1, red team RT-F1: a format-1 file holding a field format 1 does not have, at the top level or in
+    a row, resolves its keys but is not writable, so no rewrite drops the field."""
+    for data in (file(row(), settings={"keep": "me"}), file(row(colour="red"))):
+        got = read_registry(data)
+        assert isinstance(got, Registry)
+        assert [r.key for r in got.rows] == [K1]
+        assert got.unknown_fields
+        assert not got.writable
+        with pytest.raises(ValueError, match="own format"):
+            encode_registry(got)
+    known = read_registry(file(row()))
+    assert isinstance(known, Registry)
+    assert known.writable

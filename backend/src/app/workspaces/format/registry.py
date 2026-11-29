@@ -26,7 +26,12 @@ Format 1:
 - `format` and `min_reader` as the manifest's (EP-14): a reader that understands `FORMAT` reads any file whose
   `min_reader` is at most `FORMAT`, ignoring fields it does not know; **a newer file is never written by it**
   (INV-17: `Registry.writable` is False and `encode_registry` refuses it), since a rewrite would drop the fields it
-  does not know. So a later field bumps `format`.
+  does not know. So a later field bumps `format`. **A format-1 file with a field format 1 does not have** (at the
+  top level or in a row: a hand edit, or a later app that broke that rule) is read too, so its keys resolve, but is
+  not writable either (`Registry.unknown_fields`; S0182 round 1, red team RT-F1): a rewrite would drop that field.
+- **Limit (the cause of a refusal):** the size and UTF-8 checks come before the newer check, so a newer file over
+  `MAX_REGISTRY_BYTES`, or one that is not UTF-8, is `RegistryInvalid` (damaged), not `RegistryNewer`. It is refused
+  either way; only the cause a later screen names may be the wrong one (S0182 round 1, verifier V-F3; IMP-0078).
 
 `read_registry` tells a newer file apart before it validates anything else: `RegistryNewer` (its `min_reader` above
 `FORMAT`: nothing is read) or a `Registry` whose `format` is above `FORMAT` (read, not writable). Anything else that is
@@ -82,11 +87,14 @@ class Registry:
     format: int
     min_reader: int
     rows: tuple[Row, ...]
+    unknown_fields: bool = False
+    """The file holds a field this app does not know (at the top level or in a row), which a rewrite would drop."""
 
     @property
     def writable(self) -> bool:
-        """Only a registry of this app's own format is ever written (INV-17)."""
-        return self.format == FORMAT and self.min_reader == FORMAT
+        """Only a registry of this app's own format, holding no field this app does not know, is ever written
+        (INV-17)."""
+        return self.format == FORMAT and self.min_reader == FORMAT and not self.unknown_fields
 
 
 def empty_registry() -> Registry:
@@ -248,7 +256,11 @@ def read_registry(data: bytes) -> RegistryRead:
     rows = tuple(_row(r) for r in wire.workspaces)
     if len({r.key for r in rows}) != len(rows) or len({r.folder_key for r in rows}) != len(rows):
         return RegistryInvalid("workspaces", "duplicate-workspace")
-    return Registry(wire.format, wire.min_reader, rows)
+    unknown = set(obj) - set(RegistryV1.model_fields) or any(
+        set(r) - set(RowV1.model_fields)
+        for r in obj["workspaces"]  # validated as a list of objects above
+    )
+    return Registry(wire.format, wire.min_reader, rows, unknown_fields=bool(unknown))
 
 
 # ---- writing -------------------------------------------------------------------------------------------------------
