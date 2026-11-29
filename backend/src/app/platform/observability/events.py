@@ -293,6 +293,8 @@ OPEN_NOT_LOADED = Event(
                     "cache_on_share",
                     "cloud_unavailable",
                     "unidentified",  # S0184: the folder open's `identify` was refused or not of its shape
+                    "app_folder",  # S0184 round 1: the folder is, holds or is inside an app folder (RT-F6)
+                    "blocked",  # S0184 round 1: the boot's check with the key `identify` found refused it (RT-F2)
                 }
             ),
         ),
@@ -406,6 +408,7 @@ BOOT_REASONS: frozenset[str] = frozenset(
         "cache_on_share",
         "cloud_unavailable",
         "not_recorded",
+        "app_folder",  # S0184 round 1 (RT-F6)
     }
 )
 """Held equal to the registry's reason types by `tests/boot/test_boot.py`."""

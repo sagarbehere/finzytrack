@@ -167,6 +167,15 @@ def not_loadable_cause(path: str, line: int | None) -> str:
     )
 
 
+def app_folder_cause(folder: str) -> str:
+    """§11, the boot's open refused a folder that is, holds or is inside one of Finzytrack's own folders (S0173 F4,
+    S0176 BL-0330; S0184 round 1, RT-F6): the folder by its full path."""
+    return (
+        f"The folder {folder} contains Finzytrack's own data or cache folder, or is inside one. Finzytrack keeps "
+        "its own files apart from your workspaces."
+    )
+
+
 def not_recorded_cause(errno: int | None) -> str:
     """§11, an opened folder the registry could not add (S0184): it is not opened; the system's answer when known."""
     base = "Finzytrack could not add this workspace to its list of workspaces, so it did not open it."

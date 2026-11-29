@@ -28,12 +28,14 @@ boot stays `RECOVERING` until its recover-all ends either way (ADR-0063: recover
 
 **The open** (S0184, BL-0154): an `Openable` target is then opened (`app.boot.opening`; the boot is `Opening`
 meanwhile), and the boot ends with `WorkspaceOpened` (`READY` or `WARMING`) or `OpenFailed` (the open's own answer, the
-job's failure, or a new folder the registry could not record), or `Blocked` when the open-workspace record refuses it
-as blocked. A blocking journal is matched by the target's registry key (when the registry knows the folder) and its
-lineage (step 3). **The notices** (`undone_notices`): one `msg:recovery.undone` per workspace whose save the boot's
-recover-all undid (its report's `undone`), never for a journal kept, blocking or absent; each names the workspace by
-its registry row (by key, then by lineage), else the target's folder when the journal is the target's, else "an
-unknown workspace".
+job's failure, a folder that is, holds or is inside one of the app's own folders by its identity, or a new folder the
+registry could not record), or `Blocked` when the open job's check with the key `identify` found, or the
+open-workspace record, refuses it as blocked. A blocking journal is matched by the target's registry key (when the
+registry knows the folder) and its lineage (step 3), and again in the open job by the key `identify` found.
+**The notices** (`undone_notices`): one `msg:recovery.undone` per workspace whose save the boot's recover-all undid
+(its report's `undone`), never for a journal kept, blocking or absent, on every end after recover-all (an app problem
+and no target included: S0184 round 1, V1); each names the workspace by the registry row of its key, else the
+target's folder when the journal is the target's, else "an unknown workspace".
 
 `app_phase` names ADR-0019's app phases the boot reaches today: `RECOVERING`, `APP_CONFIG_INVALID`,
 `NEWER_APP_STATE`, `APP_CONFIG_UNREADABLE`, `NO_WORKSPACE`, `APP_READY` (`APP_UPGRADE_PENDING` arrives with the
@@ -49,7 +51,14 @@ from dataclasses import dataclass
 from pathlib import PurePath
 from typing import Literal
 
-from app.platform.engine_jobs.opening import CacheOnShare, CloudOnly, EncryptedFile, NotLoadable, NotOpened
+from app.platform.engine_jobs.opening import (
+    CacheOnShare,
+    CloudOnly,
+    EncryptedFile,
+    HoldsAppFolder,
+    NotLoadable,
+    NotOpened,
+)
 from app.platform.engine_jobs.recovery import Blocking, NotRecovered, Report, blocking_for
 from app.platform.engine_jobs.recovery_text import APP_FOLDER_CAUSES, undone_notice
 from app.platform.engine_jobs.scheduler import Done, Failed, Outcome
@@ -145,12 +154,15 @@ class NotRecorded:
     errno: int | None
 
 
-type OpenFailure = NotOpened | EncryptedFile | NotLoadable | CacheOnShare | CloudOnly | Failed | NotRecorded
+type OpenFailure = (
+    NotOpened | EncryptedFile | NotLoadable | CacheOnShare | CloudOnly | HoldsAppFolder | Failed | NotRecorded
+)
 
 
 @dataclass(frozen=True, slots=True)
 class OpenFailed:
-    """The target was assessed openable, but did not open: the open's answer, the job's failure, or `NotRecorded`."""
+    """The target was assessed openable, but did not open: the open's answer, the job's failure, `HoldsAppFolder`
+    (refused before the open, S0184 round 1) or `NotRecorded`."""
 
     cause: OpenFailure
 
@@ -264,25 +276,34 @@ def undone_notices(
     target_lineage: str | None,
 ) -> tuple[str, ...]:
     """`msg:recovery.undone` once per workspace whose save the recover-all undid (§8.1 "Afterwards"), in the report's
-    order: only the report's `undone` journals (never one kept, blocking, or of a run with no report)."""
+    order: only the report's `undone` journals (never one kept, blocking, or of a run with no report).
+
+    One notice per workspace (its journal's key, else its lineage), even when two workspaces show the same name
+    (round 1, V2). The name: the registry row of the journal's key; else the target's folder when the journal is the
+    target's (its key; or, for a target the registry does not know, its lineage); else "an unknown workspace". Never a
+    row found by lineage alone: copies share a lineage, so a forgotten workspace's journal would name a copy whose save
+    was not undone (round 1, RT-F3). Limit: a target the registry does not know (only `--workspace`: the harness and
+    development) is named for a journal of its lineage, a copy's included."""
     if not (isinstance(recovery, Done) and isinstance(recovery.value, Report)):
         return ()
+    seen: set[tuple[str, str | None]] = set()
     names: list[str] = []
     for j in recovery.value.undone:
+        workspace = ("key", j.workspace_key) if j.workspace_key is not None else ("lineage", j.lineage)
+        if workspace in seen:
+            continue
+        seen.add(workspace)
         row = next((r for r in rows if j.workspace_key is not None and r.key == j.workspace_key), None)
-        row = row or next((r for r in rows if j.lineage is not None and r.lineage_id == j.lineage), None)
         if row is not None:
             name = display_name(row)
         elif target is not None and (
             (target_key is not None and j.workspace_key == target_key)
-            or (target_lineage is not None and j.lineage == target_lineage)
+            or (target_key is None and target_lineage is not None and j.lineage == target_lineage)
         ):
             name = PurePath(target).name or target
         else:
             name = UNKNOWN_WORKSPACE
-        text = undone_notice(name)
-        if text not in names:
-            names.append(text)
+        names.append(undone_notice(name))
     return tuple(names)
 
 

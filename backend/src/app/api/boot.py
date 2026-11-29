@@ -17,7 +17,8 @@ workspace is assessed then.
 ends `READY` or `WARMING` (open; saves wait for the mirror), or `NOT_OPENED` with the open's problem: the registry's
 words for the open's own code (`LEDGER_CHANGING`, `WRITES_PAUSED`, `INTERNAL`, the job's `ENGINE_STOPPED`,
 `ENGINE_UNAVAILABLE` or `JOB_CANCELLED`), or `WORKSPACE_NOT_OPENED {reason, path, line, errno}` with its cause by
-reason (`app.platform.engine_jobs.text`) and its next step (`app.boot.text.not_opened_next_step`). No cause says the
+reason (`app.platform.engine_jobs.text`) and its next step (`app.boot.text.not_opened_next_step`; for `not_recorded`
+`not_recorded_next_step`, by the registry's answer: round 1, RT-F5). No cause says the
 ledger files are unchanged: recover-all may have undone a save before the open. `notices` carries the undone notices
 (`msg:recovery.undone`), in every state after recover-all.
 """
@@ -59,11 +60,19 @@ from app.boot.text import (
     config_invalid_cause,
     not_checked_cause,
     not_opened_next_step,
+    not_recorded_next_step,
     unavailable_cause,
     unavailable_next_step,
 )
 from app.platform.engine_jobs import text as job_text
-from app.platform.engine_jobs.opening import CacheOnShare, CloudOnly, EncryptedFile, NotLoadable, NotOpened
+from app.platform.engine_jobs.opening import (
+    CacheOnShare,
+    CloudOnly,
+    EncryptedFile,
+    HoldsAppFolder,
+    NotLoadable,
+    NotOpened,
+)
 from app.platform.engine_jobs.recovery import Blocking, NotRecovered
 from app.platform.engine_jobs.recovery_text import not_recovered_screen
 from app.platform.engine_jobs.scheduler import Failed
@@ -318,8 +327,11 @@ def _open_problem(cause: OpenFailure) -> WorkspaceProblem:
             return _not_opened("cache_on_share", job_text.cache_on_share_cause(folder), folder)
         case CloudOnly(path=path):
             return _not_opened("cloud_unavailable", job_text.cloud_unavailable_cause(path), path)
-        case NotRecorded(errno=number):
-            return _not_opened("not_recorded", job_text.not_recorded_cause(number), None, None, number)
+        case HoldsAppFolder(folder=folder):
+            return _not_opened("app_folder", job_text.app_folder_cause(folder), folder)
+        case NotRecorded(reason=reason, errno=number):
+            said = job_text.not_recorded_cause(number)
+            return _not_opened("not_recorded", said, None, None, number, not_recorded_next_step(reason))
 
 
 def _coded_problem(code: ErrorCode, details: object) -> WorkspaceProblem:
@@ -343,9 +355,15 @@ def _coded_problem(code: ErrorCode, details: object) -> WorkspaceProblem:
 
 
 def _not_opened(
-    reason: str, cause: str, path: str | None, line: int | None = None, number: int | None = None
+    reason: str,
+    cause: str,
+    path: str | None,
+    line: int | None = None,
+    number: int | None = None,
+    next_step: str | None = None,
 ) -> WorkspaceNotOpenedProblem:
-    parts = _parts(ErrorCode.WORKSPACE_NOT_OPENED, cause) | {"next_step": not_opened_next_step(reason)}
+    step = not_opened_next_step(reason) if next_step is None else next_step
+    parts = _parts(ErrorCode.WORKSPACE_NOT_OPENED, cause) | {"next_step": step}
     details = WorkspaceNotOpenedDetails(reason, path, line, number)  # pyright: ignore[reportArgumentType]
     return WorkspaceNotOpenedProblem.model_validate(parts | {"details": details})
 

@@ -208,6 +208,11 @@ JOB: tuple[Row, ...] = (
         lambda: jt.not_loadable_cause(FILE, None),
     ),
     (
+        "msg:open.app_folder",
+        "the boot's open refused a folder that is, holds or is inside an app folder, by identity (S0184 round 1)",
+        lambda: jt.app_folder_cause(FOLDER),
+    ),
+    (
         "msg:open.not_recorded",
         "the boot's open reached `Opened`, but the registry could not add the new folder: closed again (S0184)",
         lambda: jt.not_recorded_cause(None),

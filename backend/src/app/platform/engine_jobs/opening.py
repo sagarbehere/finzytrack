@@ -44,10 +44,18 @@ then the open's tries run with that key on the ledger root below the canonical f
 open's value with the identity and the key, so the caller records the row with the very key the mirror and the journal
 look-up used. An identify refused or not of its shape is `NotOpened(INTERNAL)` with no identity (logged
 `unidentified`); an engine failure ends the job as for any read.
+
+Before the open's first try (S0184 round 1), still writing nothing: the app's own folders (app-local-data, app-cache)
+are identified too, and a folder that is one of them, is inside one or holds one is `HoldsAppFolder` (logged
+`app_folder`; S0173 F4, S0176 BL-0330, by identity, so another spelling of the folder is caught, RT-F6); then the
+caller's `vet` runs with the key (the boot's: a journal of that key or lineage that recover-all left blocking, which
+the boot could not match before it knew the key for another spelling, RT-F2), and a refusal is `Vetoed` (logged
+`blocked`). Neither runs the engine's `open`.
 """
 
 from __future__ import annotations
 
+import os
 from collections.abc import Callable
 from dataclasses import dataclass
 from pathlib import Path
@@ -59,6 +67,7 @@ from app.platform.clock import Clock
 from app.platform.engine import EngineFailure, EngineRefusal, FolderIdentity, LoadRefusal, OpenAnswer, Publish
 from app.platform.engine_jobs.queue import JobSpec
 from app.platform.engine_jobs.rebuild import names_its_generation
+from app.platform.engine_jobs.recovery import Blocking, NotRecovered
 from app.platform.engine_jobs.scheduler import EngineJobs, Failed, JobContext, JobTicket, Work, WorkResult
 from app.platform.engine_protocol import Violation, decode_identify, decode_open
 from app.platform.errors import ErrorCode, WritesPausedDetails, error
@@ -144,6 +153,27 @@ class CloudOnly:
 
 
 type OpenValue = Opened | NotOpened | EncryptedFile | NotLoadable | CacheOnShare | CloudOnly
+
+
+@dataclass(frozen=True, slots=True)
+class HoldsAppFolder:
+    """The folder to open is one of the app's own folders (app-local-data, app-cache), is inside one or holds one, by
+    its identity (`path_key`), refused before the engine's `open` (S0173 F4, S0176 BL-0330; S0184 round 1, RT-F6):
+    `folder` its canonical path, for the open's screen (never logged, INV-23)."""
+
+    folder: str
+
+
+@dataclass(frozen=True, slots=True)
+class Vetoed:
+    """The caller's check with the key `identify` found refused the open before the engine's `open` (S0184 round 1,
+    RT-F2): `cause` the journal that blocks it, or why the recovery could not tell (INV-32)."""
+
+    cause: Blocking | NotRecovered
+
+
+type Vet = Callable[[str], Blocking | NotRecovered | None]
+"""The caller's check before the engine's `open`, with the registry key the open would run with."""
 type NotLoadedWhy = Literal[
     "changing",
     "paused",
@@ -155,6 +185,8 @@ type NotLoadedWhy = Literal[
     "cache_on_share",
     "cloud_unavailable",
     "unidentified",
+    "app_folder",
+    "blocked",
 ]
 
 
@@ -285,15 +317,17 @@ class FolderTarget:
     root: str
     lineage: str
     app_local_data: Path
+    app_cache: Path
     floor: int = 0
 
 
 @dataclass(frozen=True, slots=True)
 class FolderOpen:
-    """The open of a folder's value: the open's own (`value`), the folder's identity (None when `identify` failed:
-    then `value` is `NotOpened`) and the registry key the open ran with (None then too)."""
+    """The open of a folder's value: the open's own (`value`), or a refusal before it (`HoldsAppFolder`, `Vetoed`);
+    the folder's identity (None when `identify` failed: then `value` is `NotOpened`) and the registry key the open ran
+    with (None then too, and for `HoldsAppFolder`)."""
 
-    value: OpenValue
+    value: OpenValue | HoldsAppFolder | Vetoed
     identity: FolderIdentity | None
     key: str | None
 
@@ -307,17 +341,50 @@ def _root_below(canonical: str, root: str) -> str:
     return str(Path(canonical).joinpath(*root.split("/")))
 
 
-def run_folder_open(ctx: JobContext, target: FolderTarget, key_for: KeyFor, clock: Clock) -> FolderOpen | None:
-    """The module's "open of a folder": `identify`, the key, then `run_open`. None when an engine failed or the job was
-    cancelled (the scheduler answers the job then)."""
-    out = ctx.call("identify", {"path": target.folder})
+def _identify(ctx: JobContext, path: str) -> FolderIdentity | EngineFailure | None:
+    """The engine's identity of `path`; None when it was refused or not of its shape."""
+    out = ctx.call("identify", {"path": path})
     if isinstance(out, EngineFailure):
-        return None
+        return out
     identity = None if isinstance(out, EngineRefusal) else decode_identify(out)
-    if not isinstance(identity, FolderIdentity):
+    return identity if isinstance(identity, FolderIdentity) else None
+
+
+def _within(inner: str, outer: str) -> bool:
+    """Whether the `path_key` `inner` is `outer` or below it, by whole parts (the keys are folded already, so this
+    compares identities, not spellings)."""
+    try:
+        return os.path.commonpath([inner, outer]) == outer
+    except ValueError:  # Windows: two drives
+        return False
+
+
+def run_folder_open(
+    ctx: JobContext, target: FolderTarget, key_for: KeyFor, clock: Clock, vet: Vet | None = None
+) -> FolderOpen | None:
+    """The module's "open of a folder": `identify`, the app's folders apart, the key, `vet`, then `run_open`. None when
+    an engine failed or the job was cancelled (the scheduler answers the job then)."""
+    identity = _identify(ctx, target.folder)
+    if isinstance(identity, EngineFailure):
+        return None
+    if identity is None:
         ctx.log(OPEN_NOT_LOADED, why="unidentified", job=ctx.job_id)
         return FolderOpen(_not_opened(ErrorCode.INTERNAL), None, None)
+    for own in (target.app_local_data, target.app_cache):
+        theirs = _identify(ctx, str(own))
+        if isinstance(theirs, EngineFailure):
+            return None
+        if theirs is None:
+            ctx.log(OPEN_NOT_LOADED, why="unidentified", job=ctx.job_id)
+            return FolderOpen(_not_opened(ErrorCode.INTERNAL), None, None)
+        if _within(theirs.key, identity.key) or _within(identity.key, theirs.key):
+            ctx.log(OPEN_NOT_LOADED, why="app_folder", job=ctx.job_id)
+            return FolderOpen(HoldsAppFolder(identity.canonical), identity, None)
     key = key_for(identity.key)
+    blocker = None if vet is None else vet(key)
+    if blocker is not None:
+        ctx.log(OPEN_NOT_LOADED, why="blocked", job=ctx.job_id, workspace_key=key)
+        return FolderOpen(Vetoed(blocker), identity, key)
     open_target = OpenTarget(key, _root_below(identity.canonical, target.root), target.lineage, target.app_local_data)
     opened = run_open(ctx, open_target, clock)
     if opened is None:
@@ -327,16 +394,19 @@ def run_folder_open(ctx: JobContext, target: FolderTarget, key_for: KeyFor, cloc
     return FolderOpen(value, identity, key)
 
 
-def folder_open_work(target: FolderTarget, key_for: KeyFor, clock: Clock) -> Work:
+def folder_open_work(target: FolderTarget, key_for: KeyFor, clock: Clock, vet: Vet | None = None) -> Work:
     def work(ctx: JobContext) -> WorkResult:
-        out = run_folder_open(ctx, target, key_for, clock)
-        return WorkResult(out, ran_user_code=out is not None and out.identity is not None)
+        out = run_folder_open(ctx, target, key_for, clock, vet)
+        ran = out is not None and out.key is not None and not isinstance(out.value, Vetoed)  # the open itself ran
+        return WorkResult(out, ran_user_code=ran)
 
     return work
 
 
-def submit_folder_open(jobs: EngineJobs, target: FolderTarget, key_for: KeyFor, *, clock: Clock) -> JobTicket | Failed:
+def submit_folder_open(
+    jobs: EngineJobs, target: FolderTarget, key_for: KeyFor, *, clock: Clock, vet: Vet | None = None
+) -> JobTicket | Failed:
     """Queue the open of a folder: the boot's own job (owner `switch`, no workspace yet: its key is chosen inside the
     job), which starts only inside the boot's window (§3)."""
     spec = JobSpec(kind="open", workspace=None, waited_for=True, confirmed=False, owner="switch")
-    return jobs.submit(spec, folder_open_work(target, key_for, clock))
+    return jobs.submit(spec, folder_open_work(target, key_for, clock, vet))

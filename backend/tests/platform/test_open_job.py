@@ -390,8 +390,13 @@ def test_the_floor_is_sent(make: Any) -> None:
 # -- the open of a folder (S0184): identify, the key from its path_key, then the open ---------------------------------
 
 FOLDER = host("/Books/Personal")
-FOLDER_TARGET = FolderTarget(folder=FOLDER, root="ledger/main.bean", lineage="lin2", app_local_data=ALD)
+CACHE = Path(host("/cache"))
+FOLDER_TARGET = FolderTarget(
+    folder=FOLDER, root="ledger/main.bean", lineage="lin2", app_local_data=ALD, app_cache=CACHE
+)
 IDENTITY = {"canonical": host("/Books/Personal"), "key": host("/books/personal")}
+APP_IDS = [{"canonical": str(ALD), "key": str(ALD)}, {"canonical": str(CACHE), "key": str(CACHE)}]
+"""The app's own folders' identities, answered after the folder's (S0184 round 1, RT-F6)."""
 
 
 def open_folder(rig: Rig, keys: dict[str, str]) -> object:
@@ -403,7 +408,7 @@ def open_folder(rig: Rig, keys: dict[str, str]) -> object:
 
 
 def test_a_folder_is_identified_first_and_opened_with_the_key_for_its_path_key(make: Any) -> None:
-    rig = make({"identify": [IDENTITY], "open": [loaded()]})
+    rig = make({"identify": [IDENTITY, *APP_IDS], "open": [loaded()]})
     out = open_folder(rig, {host("/books/personal"): "k-known"})
     assert isinstance(out, Done)
     value = out.value
@@ -411,15 +416,16 @@ def test_a_folder_is_identified_first_and_opened_with_the_key_for_its_path_key(m
     assert isinstance(value.value, Opened)
     assert value.identity == FolderIdentity(host("/Books/Personal"), host("/books/personal"))
     assert value.key == "k-known"
-    assert rig.ops() == ["identify", "open"]
-    (_, _, identify), (_, _, opened) = rig.engine.params
+    assert rig.ops() == ["identify", "identify", "identify", "open"]
+    (_, _, identify), (_, _, ald), (_, _, cache), (_, _, opened) = rig.engine.params
     assert identify == {"path": FOLDER}
+    assert (ald, cache) == ({"path": str(ALD)}, {"path": str(CACHE)})
     assert opened["workspace_key"] == "k-known"
     assert opened["root"] == str(Path(host("/Books/Personal")).joinpath("ledger", "main.bean"))
 
 
 def test_the_folder_open_is_the_boots_own_job_with_no_workspace_yet(make: Any) -> None:
-    rig = make({"identify": [IDENTITY], "open": [loaded()]})
+    rig = make({"identify": [IDENTITY, *APP_IDS], "open": [loaded()]})
     rig.jobs.exclusive_ended()
     rig.jobs.workspace_opened(W1)
     ticket = submit_folder_open(rig.jobs, FOLDER_TARGET, lambda k: "k", clock=CLOCK)
@@ -465,7 +471,7 @@ def test_the_identify_request_is_what_the_engine_protocol_takes() -> None:
 def test_a_held_boot_window_keeps_other_jobs_out_until_it_is_ended() -> None:
     """§3 (S0184): with the boot's window held, after the boot's recover-all only the boot's own jobs start, until
     the boot ends it; an app-scoped job waits."""
-    engine = FakeEngine(scripted={"identify": [IDENTITY], "open": [loaded()]})
+    engine = FakeEngine(scripted={"identify": [IDENTITY, *APP_IDS], "open": [loaded()]})
     jobs = EngineJobs(engine, wait_engine_lock=lambda: None)
     engine.spawned = jobs.engine_spawned
     engine.ended = jobs.engine_ended

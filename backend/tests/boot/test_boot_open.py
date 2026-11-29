@@ -20,6 +20,7 @@ from __future__ import annotations
 
 import errno
 import sys
+import threading
 from collections.abc import Callable, Mapping
 from dataclasses import dataclass, field
 from datetime import UTC, datetime
@@ -47,7 +48,15 @@ from app.platform.adapters.app_files import ReplaceFailedError, replace_app_file
 from app.platform.adapters.app_folder import AppFolder
 from app.platform.clock import FrozenClock
 from app.platform.engine import EngineFailure, EngineRefusal, JournalFile
-from app.platform.engine_jobs.opening import CacheOnShare, CloudOnly, EncryptedFile, NotLoadable, NotOpened, Opened
+from app.platform.engine_jobs.opening import (
+    CacheOnShare,
+    CloudOnly,
+    EncryptedFile,
+    HoldsAppFolder,
+    NotLoadable,
+    NotOpened,
+    Opened,
+)
 from app.platform.engine_jobs.queue import JobSpec
 from app.platform.engine_jobs.recovery import Blocking, Journal, Report
 from app.platform.engine_jobs.recovery_text import undone_notice
@@ -69,6 +78,7 @@ from app.workspaces.open_workspace import OpenWorkspace
 from app.workspaces.probe import probe_workspace
 from app.workspaces.registry import Changed, WorkspaceRegistry
 from tests.api.support import RecordingLog
+from tests.api.test_boot_route import boot_answer
 from tests.windows_pending import REGISTRY_WRITE
 
 pytestmark = [pytest.mark.cap("CAP-DATA-BOOT"), pytest.mark.skipif(sys.platform == "win32", reason=REGISTRY_WRITE)]
@@ -95,6 +105,7 @@ OPEN_REASONS = frozenset(
         "cache_on_share",
         "cloud_unavailable",
         "not_recorded",
+        "app_folder",
     }
 )
 """`boot.ended`'s reasons for `NOT_OPENED` (the log's closed list; `test_boot.py` holds the event's list equal)."""
@@ -138,6 +149,9 @@ class FakeCtx:
 
     def call(self, op: str, params: dict[str, object]) -> Reply:
         self.calls.append((op, params))
+        if op == "identify" and [o for o, _ in self.calls].count("identify") > 1:
+            path = str(params["path"])  # an app folder's (S0184 RT-F6): its own spelling, folded as the rig's key
+            return {"canonical": path, "key": path.lower()}
         queue = self.replies[op]
         return queue.pop(0) if len(queue) > 1 else queue[0]
 
@@ -219,6 +233,7 @@ class Rig:
     log: RecordingLog = field(default_factory=RecordingLog)
     listener: Listener = field(default_factory=Listener)
     ctx_type: type[FakeCtx] = FakeCtx
+    app_cache: Path | None = None
 
     def registry_bytes(self) -> bytes | None:
         path = self.app.path / REGISTRY_FILE
@@ -245,6 +260,7 @@ class Rig:
             record=record,
             clock=FrozenClock(AT),
             app_local_data=self.app.path,
+            app_cache=self.app_cache or self.tmp / "app-cache",
             log=self.log,
         )
         boot = Boot(
@@ -309,16 +325,21 @@ def test_an_openable_target_opens_and_is_recorded_with_last_opened(rig: Rig, pub
     assert record.record().phase == Serving(NEW, mirror)  # type: ignore[arg-type]
     assert record.access(NEW) == (Open(NEW) if mirror == "READY" else NotReady("WARMING"))
     assert rig.listener.told == [f"opened {NEW}"]
-    assert [op for op, _ in jobs.ctx.calls] == ["identify", "open"]
-    assert jobs.ctx.calls[1][1]["workspace_key"] == NEW  # the open ran with the key the registry then records
-    assert jobs.ctx.calls[1][1]["root"] == str(rig.workspace / "main.beancount")
+    assert [op for op, _ in jobs.ctx.calls] == ["identify", "identify", "identify", "open"]
+    assert [p["path"] for _, p in jobs.ctx.calls[:3]] == [
+        str(rig.workspace),
+        str(rig.app.path),
+        str(rig.tmp / "app-cache"),
+    ]  # the folder, then the app's own folders (RT-F6)
+    assert jobs.ctx.calls[3][1]["workspace_key"] == NEW  # the open ran with the key the registry then records
+    assert jobs.ctx.calls[3][1]["root"] == str(rig.workspace / "main.beancount")
 
 
 def test_a_folder_the_registry_knows_keeps_its_key(rig: Rig) -> None:
     seed(rig)
     end, jobs, _, registry = rig.run()
     assert end.workspace == WorkspaceOpened(KNOWN, "READY", recorded=True)
-    assert jobs.ctx.calls[1][1]["workspace_key"] == KNOWN
+    assert jobs.ctx.calls[3][1]["workspace_key"] == KNOWN
     assert [r.key for r in registry.rows()] == [KNOWN]
 
 
@@ -483,8 +504,9 @@ def test_another_workspaces_journal_naming_a_file_the_target_shares_does_not_blo
 
 @pytest.mark.inv("INV-32")
 def test_a_journal_of_the_key_identify_found_is_refused_by_the_record_and_nothing_is_recorded(rig: Rig) -> None:
-    """`--workspace` spelled otherwise than the registry's row: the boot's check knew no key, so the record's own
-    check, with the key `identify` found, is the line that refuses (the engine's open refuses it too, by its key)."""
+    """`--workspace` spelled otherwise than the registry's row: the boot's check knew no key, so the check with the
+    key `identify` found refuses it (the open job's, round 1 RT-F2; the record's own check is the same, tested in
+    `tests/workspaces/test_open_record_wiring.py`)."""
     seed(rig)
     before = rig.registry_bytes()
     end, _, record, _ = rig.run(blocked_by(journal(KNOWN, OTHER)), key=None)
@@ -571,7 +593,8 @@ def test_a_notice_names_each_workspace_whose_save_was_undone_once() -> None:
         _undone(
             journal("1111111111111111", None),
             journal("1111111111111111", LINEAGE),
-            journal("9999999999999999", OTHER),  # forgotten key, but its lineage is the Shop's
+            journal("2222222222222222", OTHER),
+            journal("9999999999999999", OTHER),  # forgotten key: its lineage is the Shop's, but copies share one
             journal(None, "0192f3a4-5b6c-7d8e-9f00-111111111111"),  # the target's own lineage
             journal("8888888888888888", "0192f3a4-5b6c-7d8e-9f00-222222222222"),  # nobody's
         ),
@@ -583,6 +606,7 @@ def test_a_notice_names_each_workspace_whose_save_was_undone_once() -> None:
     assert out == (
         undone_notice("Home Books"),
         undone_notice("Shop"),
+        undone_notice(UNKNOWN_WORKSPACE),
         undone_notice("Target"),
         undone_notice(UNKNOWN_WORKSPACE),
     )
@@ -641,6 +665,7 @@ def test_while_the_target_opens_the_boot_is_opening_with_its_notices(rig: Rig) -
         record=record,
         clock=FrozenClock(AT),
         app_local_data=rig.app.path,
+        app_cache=rig.tmp / "app-cache",
         log=rig.log,
     )
     boot = Boot(
@@ -673,6 +698,7 @@ def test_the_open_reasons_are_the_logs_and_every_failure_has_one() -> None:
         CacheOnShare("/x"),
         CloudOnly("/x"),
         NotRecorded("write_failed", None),
+        HoldsAppFolder("/x"),
     ]
     assert {_open_reason(f) for f in failures} == OPEN_REASONS
 
@@ -697,3 +723,141 @@ def test_a_new_folders_row_is_absent_until_the_open_was_accepted(rig: Rig) -> No
     assert not registry.registered(NEW)
     assert record.access(NEW) == Unknown()
     assert record.access(NEW) != NotOpen(NEW, switching=False)
+
+
+# -- S0184 fix round 1 ------------------------------------------------------------------------------------------------
+
+UNDONE_ELSEWHERE = Done(Report(listed=True, undone=(journal("dddddddddddddddd", OTHER),)))
+
+
+def test_V1_a_save_undone_on_a_boot_with_no_target_is_told(rig: Rig) -> None:
+    """§8.1 "Afterwards" and §9.2 (the notices ride on every end): a boot with nothing to open still tells the user
+    that recover-all undid a save, in the boot's answer too."""
+    end, jobs, _, _ = rig.run(UNDONE_ELSEWHERE, target=None)
+    assert end.workspace is None
+    assert jobs.specs == []
+    assert end.notices == (undone_notice(UNKNOWN_WORKSPACE),)
+    assert [n["text"] for n in boot_answer(end)["notices"]] == [undone_notice(UNKNOWN_WORKSPACE)]
+
+
+def test_V1_a_save_undone_on_a_boot_with_an_app_problem_is_told_by_what_is_known(rig: Rig) -> None:
+    """With the registry refused, no workspace opens and the registry may be unreadable: a journal of the target's
+    key is named after the target, any other one "an unknown workspace"."""
+    recovery = Done(Report(listed=True, undone=(journal(KNOWN, LINEAGE), journal("dddddddddddddddd", OTHER))))
+    end, jobs, _, _ = rig.run(recovery, key=KNOWN, app=AppConfigInvalid("/app/workspaces.json", "not-json", None))
+    assert end.app is not None
+    assert end.workspace is None
+    assert jobs.specs == []
+    assert end.notices == (undone_notice("Books"), undone_notice(UNKNOWN_WORKSPACE))
+    data = boot_answer(end)
+    assert data["app"]["phase"] == "APP_CONFIG_INVALID"
+    assert [n["text"] for n in data["notices"]] == list(end.notices)
+
+
+def test_V2_two_workspaces_of_one_name_each_get_their_notice() -> None:
+    """One notice per workspace whose save was undone, even when two workspaces show the same name; a workspace
+    with two undone journals still gets one."""
+    rows = (_row("1111111111111111", "/a/Books", LINEAGE), _row("2222222222222222", "/b/Books", OTHER))
+    out = undone_notices(
+        _undone(
+            journal("1111111111111111", LINEAGE),
+            journal("2222222222222222", OTHER),
+            journal("1111111111111111", LINEAGE),
+        ),
+        rows,
+        None,
+        None,
+        None,
+    )
+    assert out == (undone_notice("Books"), undone_notice("Books"))
+
+
+def test_RT_F3_a_forgotten_workspaces_save_is_not_named_after_a_copy_sharing_its_lineage() -> None:
+    """Copies share a lineage id, so a journal whose key has no row is never named after a row by its lineage, nor
+    after a registered target of that lineage: the copy's save was not undone."""
+    rows = (_row("eeeeeeeeeeeeeeee", "/srv/Books-copy", LINEAGE),)
+    undone = _undone(journal("ffffffffffffffff", LINEAGE))
+    assert undone_notices(undone, rows, None, None, None) == (undone_notice(UNKNOWN_WORKSPACE),)
+    assert undone_notices(undone, rows, "/srv/Books-copy", "eeeeeeeeeeeeeeee", LINEAGE) == (
+        undone_notice(UNKNOWN_WORKSPACE),
+    )
+
+
+@pytest.mark.inv("INV-32")
+def test_RT_F2_a_journal_of_the_key_identify_found_stops_the_open_before_the_engine_opens(rig: Rig) -> None:
+    """`--workspace` spelled otherwise than its row: the boot's check before the job knew no key, so the job checks
+    again with the key `identify` found, before the engine's `open`: nothing is opened, told or recorded."""
+    seed(rig)
+    before = rig.registry_bytes()
+    end, jobs, record, _ = rig.run(blocked_by(journal(KNOWN, OTHER)), key=None)
+    assert isinstance(end.workspace, Blocked)
+    assert isinstance(end.workspace.cause, Blocking)
+    assert end.workspace.cause.journal.workspace_key == KNOWN
+    assert "open" not in [op for op, _ in jobs.ctx.calls]
+    assert rig.listener.told == []
+    assert rig.registry_bytes() == before
+    assert isinstance(record.record().phase, Shut)
+
+
+def _as_workspace(folder: Path) -> Path:
+    (folder / ".finzytrack").mkdir(parents=True)
+    (folder / ".finzytrack" / "workspace.json").write_text(
+        f'{{"format": 1, "min_reader": 1, "lineage_id": "{LINEAGE}", "ledger": {{"root": "main.beancount"}}}}'
+    )
+    (folder / "main.beancount").write_bytes(b"2026-01-01 open Assets:Cash\n")
+    return folder
+
+
+@pytest.mark.inv("INV-30")
+@pytest.mark.parametrize(
+    "where", ["holds the cache", "is in the cache", "holds the local data", "is in the local data"]
+)
+def test_RT_F6_a_folder_that_holds_or_is_in_an_app_folder_is_refused_before_the_open(rig: Rig, where: str) -> None:
+    """S0173 F4, S0176 (BL-0330), for every boot target and by the folder's identity (`path_key`), not its spelling:
+    the boot's open refuses a folder that is one of the app's own folders, holds one or is inside one, before the
+    engine's `open` (which would write the mirror into the workspace's folder tree), with nothing recorded."""
+    match where:
+        case "holds the cache":
+            rig.app_cache = rig.workspace / "cache"
+        case "is in the cache":
+            rig.app_cache = rig.tmp / "cache"
+            rig.workspace = make_workspace(rig.app_cache)
+        case "holds the local data":
+            rig.workspace = _as_workspace(rig.tmp)
+        case _:
+            rig.workspace = make_workspace(rig.app.path, "Inner")
+    # its canonical spelling differs in case from the app folder's path: only the keys (folded) show it holds one
+    canonical = str(rig.workspace.parent / rig.workspace.name.swapcase())
+    rig.replies["identify"] = [{"canonical": canonical, "key": str(rig.workspace).lower()}]
+    end, jobs, record, _ = rig.run()
+    assert end.workspace == OpenFailed(HoldsAppFolder(canonical))
+    assert "open" not in [op for op, _ in jobs.ctx.calls]
+    assert rig.registry_bytes() is None
+    assert isinstance(record.record().phase, Shut)
+    assert rig.listener.told == []
+    assert [f for e, f in rig.log.lines if e is BOOT_ENDED][-1] == {"phase": "NOT_OPENED", "reason": "app_folder"}
+
+
+def test_RT_F6_a_sibling_whose_name_starts_the_same_is_no_app_folder(rig: Rig) -> None:
+    """The comparison is by whole path parts: `Books-cache` beside `Books` is neither inside nor around it."""
+    rig.app_cache = rig.tmp / "Books-cache"
+    end, _, _, _ = rig.run()
+    assert isinstance(end.workspace, WorkspaceOpened)
+
+
+def test_V3_the_window_ends_when_the_boot_raises_outside_the_open(rig: Rig, monkeypatch: pytest.MonkeyPatch) -> None:
+    """§3: the boot's window ends with the boot on every path, a raise outside the opener's catch-all included."""
+    ended, raised = threading.Event(), threading.Event()
+
+    def caught(_: threading.ExceptHookArgs) -> None:  # the raise is this test's, caught here
+        raised.set()
+
+    monkeypatch.setattr(threading, "excepthook", caught)
+
+    def boom(_: Outcome) -> None:
+        raise RuntimeError("on_recovered")
+
+    boot = Boot(rig.workspace, probe=probe_workspace, log=rig.log, on_recovered=boom, window_ended=ended.set)
+    boot.start(CLEAN)
+    assert raised.wait(10), "the boot thread did not raise"
+    assert ended.is_set(), "the boot's window was never ended"

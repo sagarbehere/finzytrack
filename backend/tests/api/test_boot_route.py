@@ -34,8 +34,16 @@ from app.boot.core import (
     WorkspaceOpened,
     boot_end,
 )
+from app.boot.text import NO_RETRY_NEXT_STEP
 from app.platform.engine import JournalFile
-from app.platform.engine_jobs.opening import CacheOnShare, CloudOnly, EncryptedFile, NotLoadable, NotOpened
+from app.platform.engine_jobs.opening import (
+    CacheOnShare,
+    CloudOnly,
+    EncryptedFile,
+    HoldsAppFolder,
+    NotLoadable,
+    NotOpened,
+)
 from app.platform.engine_jobs.recovery import Blocking, Journal, NotRecovered, Report
 from app.platform.engine_jobs.recovery_text import undone_notice
 from app.platform.engine_jobs.scheduler import Done, Failed
@@ -169,6 +177,7 @@ def not_opened(cause: object) -> dict[str, Any]:
         (CloudOnly(str(FOLDER / "main.beancount")), "cloud_unavailable", "main.beancount"),
         (NotRecorded("write_failed", errno.ENOSPC), "not_recorded", "list of workspaces"),
         (NotRecorded("full", None), "not_recorded", "list of workspaces"),
+        (HoldsAppFolder(str(FOLDER)), "app_folder", str(FOLDER)),
     ],
 )
 def test_an_open_the_ledger_or_the_registry_refused_is_workspace_not_opened(
@@ -178,8 +187,31 @@ def test_an_open_the_ledger_or_the_registry_refused_is_workspace_not_opened(
     assert problem["code"] == "WORKSPACE_NOT_OPENED"
     assert problem["details"]["reason"] == reason
     assert named in problem["cause"]
-    assert "open finzytrack again" in problem["next_step"].lower()  # no Retry at boot yet (BL-0333)
+    if not (isinstance(cause, NotRecorded) and cause.reason != "write_failed"):  # RT-F5: its own next step
+        assert "open finzytrack again" in problem["next_step"].lower()  # no Retry at boot yet (BL-0333)
     assert problem["retryable"] is False
+
+
+@pytest.mark.parametrize("reason", ["full", "invalid_place", "key_taken"])
+def test_RT_F5_a_registry_refusal_does_not_blame_write_permission_or_disk_space(reason: str) -> None:
+    """IMP-0078: the cause is generic where it is not known; only a write that failed points at permission and
+    space. The words claim nothing is unchanged (`not_opened`)."""
+    problem = not_opened(NotRecorded(reason, None))
+    assert problem["next_step"] == NO_RETRY_NEXT_STEP
+    assert "disk" not in problem["next_step"]
+    assert "may write" not in problem["next_step"]
+
+
+def test_RT_F5_a_registry_write_that_failed_points_at_permission_and_space() -> None:
+    problem = not_opened(NotRecorded("write_failed", errno.EACCES))
+    assert "may write workspaces.json" in problem["next_step"]
+    assert "disk has space" in problem["next_step"]
+
+
+def test_RT_F6_a_folder_holding_an_app_folder_names_it_and_claims_no_change() -> None:
+    problem = not_opened(HoldsAppFolder(str(FOLDER)))
+    assert problem["details"] == {"reason": "app_folder", "path": str(FOLDER), "line": None, "errno": None}
+    assert "Finzytrack's own" in problem["cause"]
 
 
 def test_a_registry_write_that_failed_says_what_the_system_answered() -> None:

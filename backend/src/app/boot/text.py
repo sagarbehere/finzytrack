@@ -173,8 +173,20 @@ def not_opened_next_step(reason: str) -> str:
             return "Open Finzytrack again with its cache on a local disk."
         case "cloud_unavailable":
             return "Check that you are online and that the sync app is running, then open Finzytrack again."
-        case _:  # not_recorded
+        case "app_folder":
             return (
-                "Check that Finzytrack may write workspaces.json and that the disk has space. Then open Finzytrack "
-                "again."
+                "Move the workspace to a folder of its own, outside Finzytrack's folders. Then open Finzytrack again."
             )
+        case _:  # not_recorded: its own next step by the registry's answer (`not_recorded_next_step`)
+            return NO_RETRY_NEXT_STEP
+
+
+def not_recorded_next_step(reason: str) -> str:
+    """`not_recorded`'s next step by the registry's answer (round 1, RT-F5; IMP-0078: the cause generic where it is not
+    known): only a write that failed points at permission and space; a refusal (`full`, `invalid_place`,
+    `key_taken`, ...) is not about either."""
+    if reason == "write_failed":
+        return (
+            "Check that Finzytrack may write workspaces.json and that the disk has space. Then open Finzytrack again."
+        )
+    return NO_RETRY_NEXT_STEP

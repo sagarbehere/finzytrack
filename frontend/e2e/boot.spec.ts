@@ -118,7 +118,14 @@ test.describe('[CAP-DATA-BOOT] boot states inside the shell', () => {
     await expect(notice).toHaveCount(0)
   })
 
-  for (const [state, answer] of Object.entries(bootAnswers)) {
+  // Every state the shell shows instead of a page: each answer that ends the boot without opening the shell, and the
+  // two that poll (S0184 V4, INV-33: the open in progress runs the same keyboard flow), with their status heading.
+  const states: [string, BootData, string | null][] = [
+    ...Object.entries(bootAnswers).map(([state, answer]): [string, BootData, null] => [state, answer, null]),
+    ['RECOVERING', recoveringAnswer, 'Checking for unfinished saves…'],
+    ['OPENING', openingAnswer, 'Opening Personal…'],
+  ]
+  for (const [state, answer, status] of states) {
     test(`${state}: the server's words in the shell, the menu inactive, axe clean in light and dark`, async ({
       page,
     }) => {
@@ -127,7 +134,9 @@ test.describe('[CAP-DATA-BOOT] boot states inside the shell', () => {
       await page.goto('/accounts')
       const { mod, hint } = await shortcutKeys(page)
       const problem = answer.app.problem ?? answer.engine ?? answer.workspace?.problem ?? null
-      if (problem) {
+      if (status !== null) {
+        await expect(page.getByRole('main').getByRole('status').getByRole('heading', { level: 1 })).toHaveText(status)
+      } else if (problem) {
         const alert = page.getByRole('main').getByRole('alert')
         await expect(alert.getByRole('heading', { level: 1 })).toHaveText(problem.message)
         if (problem.cause) await expect(alert).toContainText(problem.cause)

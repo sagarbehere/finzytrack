@@ -194,9 +194,10 @@ def _port(text: str) -> int:
 
 
 def _workspace(text: str) -> Path:
-    """The workspace the boot is asked to open, taken as given and made absolute against the working folder: it may
-    be missing, which the boot reports (`LEDGER_UNAVAILABLE`, L10-13, S0173); nothing is created."""
-    return Path(text).absolute()
+    """The workspace the boot is asked to open, taken as given and made absolute against the working folder, its `..`
+    parts folded away as the user meant them (the engine's `identify` refuses them; S0184 round 1, RT-F7): it may be
+    missing, which the boot reports (`LEDGER_UNAVAILABLE`, L10-13, S0173); nothing is created."""
+    return Path(os.path.abspath(text))
 
 
 def _within(path: Path, folder: Path) -> bool:
@@ -207,8 +208,10 @@ def _within(path: Path, folder: Path) -> bool:
     since the app's logs, journals and mirror would then sit inside the workspace's folder tree. Limit (round 2,
     R2-F3): the paths are compared as spelled after `realpath`, so a spelling in another case on a case-insensitive
     drive (existing parts included, e.g. `appdata/ws` for `AppData`) and a second name of the same folder that is not
-    a link (the firmlinks macOS keeps for the data volume) are not seen; the boot only assesses such a path, so nothing
-    is lost."""
+    a link (the firmlinks macOS keeps for the data volume) are not seen here. Since the boot opens its target (S0184),
+    the boot's open checks the same both ways by the folders' identity (`path_key`) for every target, the registry's
+    included (`app.platform.engine_jobs.opening`, `HoldsAppFolder`; round 1, RT-F6); this check stays as the early one,
+    before the app folder is made."""
     real_path, real_folder = os.path.realpath(path), os.path.realpath(folder)
     try:
         return os.path.commonpath([real_path, real_folder]) == real_folder
@@ -328,6 +331,7 @@ def wire(args: Args, folder: AppFolder, log: EventSink, app_version: str) -> Wir
         record=workspaces,
         clock=clock,
         app_local_data=args.app_local_data.resolve(),
+        app_cache=args.app_cache.resolve(),
         log=log,
     )
     boot = Boot(

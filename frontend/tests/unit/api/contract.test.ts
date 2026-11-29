@@ -117,7 +117,13 @@ describe('[S0046] the generated API types', () => {
     expectTypeOf<NonNullable<Boot['engine']>['code']>().toEqualTypeOf<'ENGINE_UNAVAILABLE'>()
     // S0184: the open's refusal, and the notices
     expectTypeOf<Extract<Problem, { code: 'WORKSPACE_NOT_OPENED' }>['details']['reason']>().toEqualTypeOf<
-      'encrypted' | 'number_failed' | 'beancount_failed' | 'cache_on_share' | 'cloud_unavailable' | 'not_recorded'
+      | 'encrypted'
+      | 'number_failed'
+      | 'beancount_failed'
+      | 'cache_on_share'
+      | 'cloud_unavailable'
+      | 'not_recorded'
+      | 'app_folder' // S0184 round 1 (RT-F6)
     >()
     expectTypeOf<Boot['notices'][number]>().toEqualTypeOf<{ key: 'recovery.undone'; text: string }>()
   })

@@ -526,6 +526,63 @@ def test_an_interrupted_save_is_undone_before_the_open_and_the_notice_names_the_
     assert not list(journal.glob("*.open")), "the journal is still open"
 
 
+def _case_insensitive(folder: Path) -> bool:
+    return (folder.parent / folder.name.swapcase()).exists()
+
+
+@pytest.mark.skipif(sys.platform == "win32", reason=REGISTRY_WRITE)
+@pytest.mark.inv("INV-30")
+@pytest.mark.cap("CAP-DATA-BOOT")
+def test_RT_F6_a_workspace_spelled_in_another_case_that_holds_the_cache_is_not_opened(
+    tmp_path: Path,
+) -> None:
+    """S0176 (BL-0330) by the folder's identity: on a case-insensitive volume `BOOKS` is `Books`, which holds the app
+    cache here, so the boot refuses it before the open (which would write the mirror into it); the parse's check
+    compares spellings and lets it through. Nothing is written into the workspace folder, nothing recorded."""
+    books = a_workspace(tmp_path)
+    if not _case_insensitive(books):
+        pytest.skip("a case-insensitive volume only: elsewhere BOOKS is another folder")
+    data = tmp_path / "local"
+    data.mkdir()
+    cache = books / "cache"
+    cache.mkdir()
+    before = tree_state(books)
+    variant = str(books.parent / books.name.upper())
+    sidecar = Sidecar((data, cache), "--workspace", variant, "--engine-venv", str(ENGINE_VENV))
+    try:
+        answer = boot_settled(sidecar.handshake(), DEADLINE)
+        workspace = cast("dict[str, object]", answer["workspace"])
+        assert workspace["phase"] == "NOT_OPENED", answer
+        problem = cast("dict[str, object]", workspace["problem"])
+        assert cast("dict[str, object]", problem["details"])["reason"] == "app_folder"
+    finally:
+        assert sidecar.stop() == 0 or not GRACEFUL_STOP
+    assert tree_state(books) == before, "the boot wrote into the workspace folder"
+    assert not (data / "workspaces.json").exists()
+
+
+def test_RT_F7_a_workspace_with_dot_dot_is_made_absolute_without_it(
+    tmp_path: Path, dirs: tuple[Path, Path], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The engine's `identify` refuses a path with `..` parts, so the boot would end INTERNAL: `--workspace ../Books`
+    is made absolute against the working folder and normalised, as the user meant it."""
+    (tmp_path / "sub").mkdir()
+    monkeypatch.chdir(tmp_path / "sub")
+    workspace = main.parse_args(argv(*dirs, "--workspace", "../Books")).workspace
+    assert workspace is not None
+    assert ".." not in workspace.parts
+    assert workspace == Path(os.getcwd()).parent / "Books"
+
+
+def test_every_sidecar_a_test_started_is_stopped_after_it(dirs: tuple[Path, Path]) -> None:
+    """S0184 round 1 (orchestrator, item 10): a test that fails before its own `stop` (a second sidecar that never
+    exits) leaves no sidecar running: the module's teardown stops every one still alive."""
+    sidecar = Sidecar(dirs)
+    sidecar.handshake()
+    stop_every_sidecar()
+    assert sidecar.proc.poll() is not None
+
+
 # -- The engine at boot (S0038; BL-0083; ADR-0054 decision 4) ---------------------------------------------------
 
 REPO = Path(__file__).resolve().parents[2]
@@ -700,6 +757,30 @@ GRACEFUL_STOP = os.name == "posix"
 at once, with code 1 (no SIGTERM; its stop there is BL-0296), so a test asserts those only here and keeps the rest."""
 
 
+_STARTED: list[subprocess.Popen[str]] = []
+"""Every sidecar this module started (this worker's), for `stop_every_sidecar`."""
+
+
+def stop_every_sidecar() -> None:
+    """Stop each sidecar still running: SIGTERM, then a kill when it does not exit (S0184 round 1, item 10)."""
+    while _STARTED:
+        proc = _STARTED.pop()
+        if proc.poll() is not None:
+            continue
+        proc.terminate()
+        try:
+            proc.wait(DEADLINE)
+        except subprocess.TimeoutExpired:
+            proc.kill()
+            proc.wait(DEADLINE)
+
+
+@pytest.fixture(autouse=True)
+def _no_sidecar_outlives_its_test() -> Iterator[None]:
+    yield
+    stop_every_sidecar()
+
+
 class Sidecar:
     """`python -m app.main` as the shell runs it: its stdout handshake, its stderr, and its events read from the log
     file (ARCHITECTURE.md §6A.1; S0039)."""
@@ -714,6 +795,7 @@ class Sidecar:
             text=True,
             env={**os.environ, "PYTHONDONTWRITEBYTECODE": "1"},
         )
+        _STARTED.append(self.proc)
         self.raw: list[str] = []
         self._pumping = threading.Thread(target=self._pump, daemon=True)
         self._pumping.start()

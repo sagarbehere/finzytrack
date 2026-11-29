@@ -19,7 +19,8 @@
    was asked to open (read-only, `app.workspaces.probe`; never on a refused registry: no workspace opens then),
    judges it (`app.boot.core.boot_end`, with the target's registry key when the registry knows the folder), and when
    it is `Openable` publishes `Opening` and opens it (`app.boot.opening.BootOpener`, S0184: the open job, the record,
-   "last opened"); then it publishes the end once, with the undone notices (`app.boot.core.undone_notices`), logs
+   "last opened"); then it publishes the end once, with the undone notices (`app.boot.core.undone_notices`: on every
+   end, an app problem and no target included, round 1 V1), logs
    `boot.ended`, and ends the boot's window (`window_ended`: the scheduler's `exclusive_ended`, §3: only the boot's
    own jobs start until the boot ends), on every path, a raise included;
 6. the bind and the handshake: the API answers from then on, `GET /api/boot` with `RECOVERING` until step 5 ends.
@@ -60,7 +61,14 @@ from app.boot.core import (
     target_lineage,
     undone_notices,
 )
-from app.platform.engine_jobs.opening import CacheOnShare, CloudOnly, EncryptedFile, NotLoadable, NotOpened
+from app.platform.engine_jobs.opening import (
+    CacheOnShare,
+    CloudOnly,
+    EncryptedFile,
+    HoldsAppFolder,
+    NotLoadable,
+    NotOpened,
+)
 from app.platform.engine_jobs.recovery import Blocking
 from app.platform.engine_jobs.scheduler import Done, Failed, Outcome
 from app.platform.errors import ErrorCode, error
@@ -171,9 +179,11 @@ class Boot:
     def _end(self, outcome: Outcome) -> Ended:
         target = self._target
         if self._app is not None:  # no workspace opens on a refused registry: never probed
-            return boot_end(outcome, None if target is None else str(target), None, self._app)
+            folder = None if target is None else str(target)
+            notices = undone_notices(outcome, self._rows, folder, self._key, None)  # round 1, V1: on every end
+            return replace(boot_end(outcome, folder, None, self._app), notices=notices)
         if target is None:
-            return boot_end(outcome, None, None)
+            return replace(boot_end(outcome, None, None), notices=undone_notices(outcome, self._rows, None, None, None))
         try:
             probe = self._probe(target)
         except Exception as exc:  # noqa: BLE001 (the boot thread's catch-all, ARCHITECTURE.md §6.3)
@@ -257,6 +267,8 @@ def _open_reason(cause: object) -> str:
             return "cache_on_share"
         case CloudOnly():
             return "cloud_unavailable"
+        case HoldsAppFolder():
+            return "app_folder"
         case NotRecorded():
             return "not_recorded"
         case _:  # pragma: no cover (the failure's union is closed)

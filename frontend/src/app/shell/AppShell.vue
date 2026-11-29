@@ -24,13 +24,15 @@ import { useShortcuts } from './useShortcuts'
 const boot = useBoot()
 const view = boot.view
 // The boot's notices go to the notice band (S0184: "Finzytrack undid an interrupted save in <workspace>."), each once.
+// One per undone workspace, so two may have the same words (round 1, V2): a notice is its place in the boot's list,
+// which the boot fixes once its recover-all has ended and never changes while it polls.
 const notices = useNotices()
-const shownBootNotices = new Set<string>()
+let shownBootNotices = 0
 watchEffect(() => {
-  for (const text of boot.notices.value) {
-    if (shownBootNotices.has(text)) continue // once: a dismissed notice stays dismissed while the boot polls
-    shownBootNotices.add(text)
-    notices.show({ id: `boot-notice-${String(shownBootNotices.size)}`, tone: 'info', title: text, body: '' })
+  const texts = boot.notices.value
+  for (; shownBootNotices < texts.length; shownBootNotices += 1) {
+    const title = texts[shownBootNotices] ?? ''
+    notices.show({ id: `boot-notice-${String(shownBootNotices)}`, tone: 'info', title, body: '' }) // once: a dismissed one stays dismissed
   }
 })
 const ready = computed(() => (view.value.kind === 'ready' ? view.value : null))

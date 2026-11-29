@@ -172,6 +172,19 @@ describe('[CAP-DATA-BOOT] the boot states inside the shell', () => {
     expect(band()).toHaveLength(0)
   })
 
+  it('shows one notice per undone workspace, also when two have the same words (S0184 V2)', async () => {
+    const twice: BootData = {
+      ...readyAfterUndoAnswer,
+      notices: [...readyAfterUndoAnswer.notices, ...readyAfterUndoAnswer.notices],
+    }
+    const w = await mountShell([twice, twice])
+    const band = () => w.findAll('[role="status"]').filter((e) => e.text().includes('interrupted save'))
+    expect(band()).toHaveLength(2)
+    await band()[0]?.get('button[aria-label="Dismiss"]').trigger('click')
+    await flushPromises()
+    expect(band()).toHaveLength(1) // the other workspace's notice stays; the dismissed one does not come back
+  })
+
   it('shows no notice when the boot undid nothing', async () => {
     const w = await mountShell([readyAnswer])
     expect(w.findAll('[role="status"]').filter((e) => e.text().includes('interrupted save'))).toHaveLength(0)

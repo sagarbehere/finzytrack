@@ -337,7 +337,13 @@ class AppConfigUnreadableDetails:
 
 
 type WorkspaceNotOpenedReason = Literal[
-    "encrypted", "number_failed", "beancount_failed", "cache_on_share", "cloud_unavailable", "not_recorded"
+    "encrypted",
+    "number_failed",
+    "beancount_failed",
+    "cache_on_share",
+    "cloud_unavailable",
+    "not_recorded",
+    "app_folder",
 ]
 
 
@@ -346,7 +352,8 @@ class WorkspaceNotOpenedDetails:
     """The open of a workspace was refused (S0184; engine-jobs §7, §11): an encrypted ledger file (ADR-0059),
     Beancount's own load raised (`number_failed` with the transaction's `line`, `beancount_failed`; S0098), the cache
     folder on a network share (S0134), a ledger file only in the cloud (S0149), or the registry could not add the new
-    folder (`not_recorded`, `errno` when the system answered). `path`: the file or folder concerned, when one is."""
+    folder (`not_recorded`, `errno` when the system answered), or the folder is, holds or is inside one of the app's
+    own folders (`app_folder`, S0184 round 1). `path`: the file or folder concerned, when one is."""
 
     reason: WorkspaceNotOpenedReason
     path: str | None

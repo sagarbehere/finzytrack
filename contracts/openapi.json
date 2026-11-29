@@ -3420,7 +3420,7 @@
         "type": "object"
       },
       "WorkspaceNotOpenedDetails": {
-        "description": "The open of a workspace was refused (S0184; engine-jobs §7, §11): an encrypted ledger file (ADR-0059),\nBeancount's own load raised (`number_failed` with the transaction's `line`, `beancount_failed`; S0098), the cache\nfolder on a network share (S0134), a ledger file only in the cloud (S0149), or the registry could not add the new\nfolder (`not_recorded`, `errno` when the system answered). `path`: the file or folder concerned, when one is.",
+        "description": "The open of a workspace was refused (S0184; engine-jobs §7, §11): an encrypted ledger file (ADR-0059),\nBeancount's own load raised (`number_failed` with the transaction's `line`, `beancount_failed`; S0098), the cache\nfolder on a network share (S0134), a ledger file only in the cloud (S0149), or the registry could not add the new\nfolder (`not_recorded`, `errno` when the system answered), or the folder is, holds or is inside one of the app's\nown folders (`app_folder`, S0184 round 1). `path`: the file or folder concerned, when one is.",
         "properties": {
           "errno": {
             "anyOf": [
@@ -3594,7 +3594,8 @@
           "beancount_failed",
           "cache_on_share",
           "cloud_unavailable",
-          "not_recorded"
+          "not_recorded",
+          "app_folder"
         ],
         "type": "string"
       },
