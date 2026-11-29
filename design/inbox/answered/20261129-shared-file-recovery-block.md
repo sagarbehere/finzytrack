@@ -26,4 +26,9 @@ How likely: it needs all three of an unsupported setup (two workspaces sharing a
 
 **Option 1**, the policy. Sharing a file between workspaces is already unsupported by your words ("No sharing anywhere … Period.", 2026-10-27), and the only case left is the rare one above, where no byte is lost. Option 1 adds no mechanism, and the recovery family has a long history of fix rounds (S0061: eight rounds; S0089; S0045: three review rounds on this "which workspace uses which file" question, where a file-by-file check and then a territory rule each failed review). If you prefer to keep INV-32 as it is, option 2 is the cheapest code: it reuses a check that has stood since S0081 (the copy job: three review rounds, three Highs, none in this check) and S0084's conformance replay, and needs no new idea.
 
+Note added after the S0179 verifier (V8): option 1 also rewrites INV-32's "Why" ("Undoing every such save first makes even a file used by two workspaces harmless"), which was written for exactly this case, and its "Enforced by" item ("refuses with `RECOVERY_BLOCKED` only the workspaces and copies that use a file it names"). The coordinator told the owner before the answer below.
+
 ## Answer (owner, verbatim, with date)
+Owner, 2026-11-29, in session, relayed by the coordinator: "Policy: block only A (Recommended)". The option as put to the owner: "No code. Block the save's own workspace (also when its folder is moved or copied) and every copy reading its files; a file shared with another workspace is not blocked there, a stated limit. Rewords INV-32 (an invariant change, so an ADR) and adds one line to the user docs."
+
+Recorded in `design/journal/S0179-open-record.md` and on BL-0257. The rewording of INV-32 (an invariant loosening, never batched, IMP-0072) is its own docs-only slice, which follows S0179.

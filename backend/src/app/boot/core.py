@@ -12,9 +12,9 @@ after it (so on the recovered files):
 3. the target is blocked (`RECOVERY_BLOCKED`) when `recovery.blocking_for` says so: a run that never listed or left
    no report, a journal folder it could not list, an unreadable record, or a blocking journal of the target's own
    lineage (fail closed, §8.1). This comes before any folder problem: no workspace opens until recovery has listed,
-   and Retry runs recovery again. Without a registry (BL-0102) the target has no key, so a journal is matched by
-   lineage; matching through a file of the ledger set (`ledger_keys`) is BL-0257's open question, so the boot passes
-   none;
+   and Retry runs recovery again. Without a registry (BL-0337) the target has no key, so a journal is matched by
+   lineage; by the owner's policy of 2026-11-29 (BL-0257) a journal blocks its own workspace and copies of its files,
+   not another workspace that shares a file, so the boot passes no ledger-set keys;
 4. otherwise the folder's own assessment (`app.workspaces.format.assess`).
 
 `app_phase` names ADR-0019's app phases the boot reaches today: `RECOVERING`, `NO_WORKSPACE`, `APP_READY`
@@ -112,7 +112,7 @@ def boot_end(recovery: Outcome, target: str | None, probe: WorkspaceProbe | None
     if report is None and isinstance(recovery, Failed):
         blockers = blocking_for(recovery.error, workspace_key=None, lineage=None, ledger_keys=())
     else:
-        # TODO(BL-0257): the ledger set's path keys; TODO(BL-0102): the registry key
+        # TODO(BL-0337): the registry key (the owner's policy of 2026-11-29 needs no ledger-set keys here, BL-0257)
         blockers = blocking_for(report, workspace_key=None, lineage=_lineage(probe), ledger_keys=())
     if blockers:
         return Ended(target, Blocked(blockers[0]), engine)

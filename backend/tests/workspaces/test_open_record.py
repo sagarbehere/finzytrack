@@ -403,6 +403,34 @@ EXPECTED: dict[tuple[str, str], str | None] = {
 }
 
 
+SAME = "unchanged"
+CLEAN_RAN = RecoveryRan(1, CLEAN)
+# The phase each accepted pair leads to, by hand from the module's rules (SAME: the record is unchanged).
+EXPECTED_PHASE: dict[tuple[str, str], object] = {
+    ("shut, never recovered", "recovery started"): Shut(RecoveryRunning(1), switching=False),
+    ("shut, never recovered", "published"): SAME,
+    ("shut, never recovered", "switch started"): Shut(NotRun(), switching=True),
+    ("shut, never recovered", "switch stopped"): SAME,
+    ("shut, recovering", "recovery finished (current run)"): Shut(CLEAN_RAN, switching=False),
+    ("shut, recovering", "published"): SAME,
+    ("shut, recovering", "switch started"): Shut(RecoveryRunning(1), switching=True),
+    ("shut, recovering", "switch stopped"): SAME,
+    ("shut, recovered", "recovery started"): Shut(RecoveryRunning(2), switching=False),
+    ("shut, recovered", "loaded"): Serving(A, "READY"),
+    ("shut, recovered", "published"): SAME,
+    ("shut, recovered", "switch started"): Shut(CLEAN_RAN, switching=True),
+    ("shut, recovered", "switch stopped"): SAME,
+    ("serving", "published"): SAME,
+    ("serving", "switch started"): Closing(A, "READY"),
+    ("closing", "published"): SAME,
+    ("closing", "stay"): Serving(A, "READY"),
+    ("closing", "closed"): Shut(NotRun(), switching=True),
+    ("shut after a close", "recovery started"): Shut(RecoveryRunning(2), switching=True),
+    ("shut after a close", "published"): SAME,
+    ("shut after a close", "switch stopped"): Shut(NotRun(), switching=False),
+}
+
+
 @pytest.mark.inv("INV-31")
 @pytest.mark.inv("INV-32")
 @pytest.mark.parametrize(("phase", "event"), sorted(EXPECTED))
@@ -412,6 +440,14 @@ def test_every_event_is_defined_in_every_phase(phase: str, event: str) -> None:
     if isinstance(e, RecoveryFinished):
         e = RecoveryFinished(record.runs, CLEAN)  # the latest run's number, whether or not it is running
     assert refused(record, e) == EXPECTED[(phase, event)]
+    if EXPECTED[(phase, event)] is None:
+        after = transition(record, e).record.phase
+        want = EXPECTED_PHASE[(phase, event)]
+        assert after == (record.phase if want == SAME else want)
+
+
+def test_the_phase_table_names_every_accepted_pair() -> None:
+    assert set(EXPECTED_PHASE) == {k for k, v in EXPECTED.items() if v is None}
 
 
 def test_the_table_covers_every_phase_and_event() -> None:

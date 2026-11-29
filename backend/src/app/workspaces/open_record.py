@@ -240,7 +240,8 @@ def _blocks(outcome: Outcome, e: WorkspaceLoaded) -> bool:
             source = err
         case Done():
             source = None  # not a report: every open blocked (fail closed)
-    # TODO(BL-0257): the ledger set's path keys arrive with the open (inbox 20261129-shared-file-recovery-block).
+    # The open passes its key, lineage and ledger-set keys; the owner's policy of 2026-11-29 blocks through the save's
+    # own workspace (key, lineage) and its copies, not through a file another workspace shares (BL-0257).
     return bool(blocking_for(source, workspace_key=e.key, lineage=e.lineage, ledger_keys=e.ledger_keys))
 
 
