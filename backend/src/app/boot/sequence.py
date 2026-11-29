@@ -11,7 +11,9 @@
    after its assessment, never before and never swapped in (ADR-0019's rejected "services built before the wizard and
    hot-reloaded");
 4. the scheduler's start: the engine-lock wait and the boot's `recover_all` (§5.1, §8.1), on their own threads;
-5. `Boot.start` with that job's ticket: a thread of its own waits for its outcome, then probes the workspace the boot
+5. `Boot.start` with that job's ticket: a thread of its own waits for its outcome, hands it to the open-workspace
+   record (`on_recovered`: the run `app.workspaces.open_workspace.OpenWorkspace.begin_recovery` numbered before the
+   scheduler started, so the record accepts an open only after it; S0179, INV-32), then probes the workspace the boot
    was asked to open (read-only, `app.workspaces.probe`), judges it (`app.boot.core.boot_end`), publishes the end
    once and logs `boot.ended`;
 6. the bind and the handshake: the API answers from then on, `GET /api/boot` with `RECOVERING` until step 5 ends.
@@ -56,10 +58,18 @@ class BootStatus(Protocol):
 class Boot:
     """The boot's published state (`state()`: one reference, replaced once) and the thread that ends it."""
 
-    __slots__ = ("_ended", "_log", "_probe", "_started", "_state", "_target")
+    __slots__ = ("_ended", "_log", "_on_recovered", "_probe", "_started", "_state", "_target")
 
-    def __init__(self, target: Path | None, *, probe: Probe, log: EventSink) -> None:
+    def __init__(
+        self,
+        target: Path | None,
+        *,
+        probe: Probe,
+        log: EventSink,
+        on_recovered: Callable[[Outcome], object] | None = None,
+    ) -> None:
         self._target = target
+        self._on_recovered = on_recovered
         self._probe = probe
         self._log = log
         self._state: BootState = Recovering()
@@ -86,6 +96,8 @@ class Boot:
         outcome = recovery if isinstance(recovery, Done | Failed) else recovery.wait()
         if outcome is None:  # pragma: no cover (a wait without a time limit returns the outcome)
             return
+        if self._on_recovered is not None:
+            self._on_recovered(outcome)  # the open-workspace record's run (S0179), before the target is probed
         end = self._end(outcome)
         self._state = end
         self._ended.set()

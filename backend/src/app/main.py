@@ -14,10 +14,10 @@ for that job and assesses the workspace `--workspace` names, read-only (a missin
 created, and never stops the start); `GET /api/boot` answers from the handshake on.
 
 The API (`app.api.create_app`, S0046) is served by uvicorn on that socket (S0048, BL-0105), with the container the
-composition root builds (`SidecarContainer`: the version, uuid7 ids, the `NoWorkspaces` gate until the registry
-exists, BL-0102, and the structured log). uvicorn's own logging setup, access log, lifespan, proxy headers,
-websockets and server header are off: library records reach the structured log, the composition root starts and
-stops the engine itself, and nothing proxies a loopback app.
+composition root builds (`SidecarContainer`: the version, uuid7 ids, the open-workspace record as the workspace gate
+(S0179; with `NoRegistry` every key is unknown until the registry exists, BL-0337), and the structured log). uvicorn's
+own logging setup, access log, lifespan, proxy headers, websockets and server header are off: library records reach the
+structured log, the composition root starts and stops the engine itself, and nothing proxies a loopback app.
 
 Ledger work runs through the engine job scheduler (`app.platform.engine_jobs.scheduler.EngineJobs`, S0058;
 engine-jobs §3-§5): one queue and one engine, spawned when a job needs one. Its start, before the bind, waits for the
@@ -67,6 +67,7 @@ import sys
 from collections.abc import Generator
 from dataclasses import dataclass, replace
 from datetime import datetime
+from functools import partial
 from importlib.metadata import version
 from pathlib import Path
 from types import FrameType
@@ -111,7 +112,9 @@ from app.platform.observability import (
 )
 from app.platform.observability.events import ENGINE_STDERR
 from app.platform.plans import PlanStore
-from app.workspaces.access import NoWorkspaces, WorkspaceAccess
+from app.workspaces.access import WorkspaceAccess
+from app.workspaces.open_record import Refused
+from app.workspaces.open_workspace import NoRegistry, OpenWorkspace
 from app.workspaces.probe import probe_workspace
 
 LOOPBACK = "127.0.0.1"
@@ -132,7 +135,7 @@ class Args:
 @dataclass(frozen=True, slots=True)
 class SidecarContainer:
     """The API's container (`app.api.ApiContainer`): one for every request on the desktop. Replaced by the
-    `UserContainer` of M2 (BL-0102), which holds the registry and the open-workspace gate."""
+    `UserContainer` of M2 (BL-0102), which holds the registry (BL-0337) and the open-workspace record (S0179)."""
 
     app_version: str
     ids: Ids
@@ -150,6 +153,7 @@ class Wiring:
     engine: EngineClient
     jobs: EngineJobs
     plans: PlanStore
+    workspaces: OpenWorkspace
     boot: Boot
     api: ApiContainer
 
@@ -295,18 +299,25 @@ def wire(args: Args, folder: AppFolder, log: EventSink, app_version: str) -> Wir
         recover_all=recover_all_work(args.app_local_data.resolve()),  # §8.1: the boot's recover-all, in an engine
     )
     clock = FrozenClock(args.frozen_clock) if args.frozen_clock else SystemClock()
-    boot = Boot(args.workspace, probe=probe_workspace, log=log)
+    # The write contract's plans (S0117); the routes that use them come with the first mutator. The open-workspace
+    # record tells them and the queue every open and close (ADR-0063 decision 1 step 3; S0179).
+    plans = PlanStore(clock)
+    # TODO(BL-0337): the registry replaces NoRegistry (every key is WORKSPACE_UNKNOWN until then).
+    workspaces = OpenWorkspace(NoRegistry(), (jobs, plans))
+    run = workspaces.begin_recovery()  # the boot's recover-all, numbered before the scheduler queues it (INV-32)
+    if isinstance(run, Refused):  # pragma: no cover (a new record is shut and has run nothing)
+        msg = f"the boot's recover-all was refused: {run.reason}"
+        raise RuntimeError(msg)  # noqa: TRY004 (a broken invariant, not a wrong argument type)
+    boot = Boot(args.workspace, probe=probe_workspace, log=log, on_recovered=partial(workspaces.finish_recovery, run))
     return Wiring(
         clock=clock,
         engine=engine,
         jobs=jobs,
-        # The write contract's plans (S0117); the routes that use them come with the first mutator.
-        # TODO(BL-0154): the switch drops them (`workspace_opened`, `workspace_closed`).
-        plans=PlanStore(clock),
+        plans=plans,
+        workspaces=workspaces,
         boot=boot,
-        # TODO(BL-0102): the registry's gate replaces NoWorkspaces (every key is WORKSPACE_UNKNOWN until then).
         api=SidecarContainer(
-            app_version=app_version, ids=Uuid7Ids(), workspaces=NoWorkspaces(), log=log, boot=boot, engine=engine
+            app_version=app_version, ids=Uuid7Ids(), workspaces=workspaces, log=log, boot=boot, engine=engine
         ),
     )
 

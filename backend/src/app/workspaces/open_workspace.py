@@ -1,0 +1,103 @@
+"""The shell of the open-workspace record (`app.workspaces.open_record`; ADR-0063; INV-28, INV-31, INV-32; S0179):
+one per user container (`platform/state_registry.py`), the API's workspace gate (`WorkspaceAccess`).
+
+It holds the record, runs its table under one lock and tells the listeners (the engine job scheduler and the plan
+store, each with `workspace_opened(key)` and `workspace_closed()`) what the table announces:
+- an open is told to the listeners **before** the record is published, so the queue admits the workspace's jobs by
+  the time the gate serves its requests (a request in between is refused, never served elsewhere);
+- a close is published **before** the listeners are told, so the gate stops serving the workspace first.
+Each listener is called under the record's lock; neither listener calls back into the record, so the lock order is
+always record first.
+
+`access` reads the published record without the lock and does no I/O (the gate runs on the event loop,
+`app.api.workspace`). `{ws}` resolves only through the caller's `Registry` (INV-28); until the registry exists
+(BL-0337) the composition root passes `NoRegistry`, so every key is `WORKSPACE_UNKNOWN`.
+"""
+
+from __future__ import annotations
+
+import threading
+from collections.abc import Sequence
+from typing import Protocol
+
+from app.platform.engine_jobs.scheduler import Outcome
+from app.workspaces.access import Access
+from app.workspaces.open_record import (
+    Effect,
+    Event,
+    OpenRecord,
+    RecoveryAccepted,
+    RecoveryFinished,
+    RecoveryStarted,
+    Refused,
+    ToldClosed,
+    ToldOpened,
+    access,
+    initial,
+    transition,
+)
+
+
+class Registry(Protocol):
+    def registered(self, key: str) -> bool: ...
+
+
+class NoRegistry:
+    """The registry of an instance with no registered workspace; the only one until BL-0337."""
+
+    __slots__ = ()  # stateless (INV-10)
+
+    def registered(self, key: str) -> bool:
+        return False
+
+
+class Listener(Protocol):
+    def workspace_opened(self, key: str, /) -> None: ...
+
+    def workspace_closed(self) -> None: ...
+
+
+class OpenWorkspace:
+    __slots__ = ("_listeners", "_lock", "_record", "_registry")
+
+    def __init__(self, registry: Registry, listeners: Sequence[Listener]) -> None:
+        self._registry = registry
+        self._listeners = tuple(listeners)
+        self._record = initial()
+        self._lock = threading.Lock()
+
+    def record(self) -> OpenRecord:
+        return self._record
+
+    def access(self, key: str) -> Access:
+        return access(self._record.phase, key, registered=self._registry.registered(key))
+
+    def handle(self, event: Event) -> tuple[Effect, ...]:
+        with self._lock:
+            step = transition(self._record, event)
+            for effect in step.effects:
+                if isinstance(effect, ToldOpened):
+                    for listener in self._listeners:
+                        listener.workspace_opened(effect.key)
+            self._record = step.record
+            for effect in step.effects:
+                if isinstance(effect, ToldClosed):
+                    for listener in self._listeners:
+                        listener.workspace_closed()
+            return step.effects
+
+    def begin_recovery(self) -> int | Refused:
+        """The number of the recover-all run about to be submitted, or why none may run now."""
+        for effect in self.handle(RecoveryStarted()):
+            match effect:
+                case RecoveryAccepted(run=run):
+                    return run
+                case Refused() as refused:
+                    return refused
+                case _:  # pragma: no cover (the table's only effects for this event)
+                    pass
+        msg = "RecoveryStarted ended with neither effect"  # pragma: no cover
+        raise AssertionError(msg)  # pragma: no cover
+
+    def finish_recovery(self, run: int, outcome: Outcome) -> tuple[Effect, ...]:
+        return self.handle(RecoveryFinished(run, outcome))

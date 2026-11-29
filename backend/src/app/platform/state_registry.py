@@ -74,6 +74,15 @@ REGISTRY: tuple[StateEntry, ...] = (
         "(BL-0154's Retry replaces it again)",
     ),
     StateEntry(
+        "app.workspaces.open_workspace",
+        "OpenWorkspace",
+        "UserContainer",  # S0179: the open-workspace record (ARCHITECTURE §2.5); the API's workspace gate
+        "one record (the open or closing workspace's key and mirror phase, or none open with this shut period's "
+        "recover-all: its run number and outcome, and a switching flag), one lock, the registry it asks and the two "
+        "listeners it tells (the job scheduler and the plan store)",
+        "none needed beyond the bound: one record, replaced at each event; a close drops the closed workspace's key",
+    ),
+    StateEntry(
         "app.platform.observability.log",
         "EventLog",
         "UserContainer",  # S0039: built by the composition root before anything logs, one per launch, closed last

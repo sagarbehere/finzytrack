@@ -14,6 +14,7 @@ is not an engine problem. The holder publishes `RECOVERING` until the recover-al
 from __future__ import annotations
 
 import threading
+from functools import partial
 from pathlib import Path, PurePath
 from typing import get_args
 
@@ -34,7 +35,10 @@ from app.platform.errors.registry import (
     RecoveryBlockedReason,
 )
 from app.platform.observability.events import BOOT_ENDED
+from app.workspaces.access import WorkspaceKey
 from app.workspaces.format.assess import LedgerUnavailable, Look, Openable, WorkspaceProbe
+from app.workspaces.open_record import Recovery, RecoveryRan, Refused, Shut, ToldOpened, WorkspaceLoaded
+from app.workspaces.open_workspace import NoRegistry, OpenWorkspace
 from tests.api.support import RecordingLog
 
 pytestmark = pytest.mark.cap("CAP-DATA-BOOT")
@@ -206,6 +210,38 @@ def test_the_holder_is_recovering_until_the_ticket_answers_then_publishes_the_en
     assert [(e.name, f) for e, f in logged.lines] == [
         ("boot.ended", {"phase": "LEDGER_UNAVAILABLE", "reason": "folder_missing"})
     ]
+
+
+@pytest.mark.inv("INV-32")
+def test_the_boot_hands_its_recover_all_to_the_open_record_before_it_ends(tmp_path: Path) -> None:
+    """S0179: the open-workspace record accepts an open only after a recover-all it saw begin has ended; the boot's
+    recover-all is that run (engine-jobs §9.2), handed over before the boot publishes its end."""
+    record = OpenWorkspace(NoRegistry(), ())
+    run = record.begin_recovery()
+    assert isinstance(run, int)
+    seen: list[Recovery] = []
+
+    def probe(folder: Path) -> WorkspaceProbe:
+        phase = record.record().phase
+        assert isinstance(phase, Shut)
+        seen.append(phase.recovery)
+        return MISSING
+
+    boot = Boot(
+        tmp_path / "Personal", probe=probe, log=RecordingLog(), on_recovered=partial(record.finish_recovery, run)
+    )
+    ticket = Ticket()
+    boot.start(ticket)
+    assert boot.wait(0.05) is None
+    assert record.handle(WorkspaceLoaded(WorkspaceKey("k"), None, (), mirror_ready=True)) == (
+        Refused("recovery_running"),
+    )
+    ticket.answer(CLEAN)
+    assert boot.wait(5) is not None
+    assert seen == [RecoveryRan(run, CLEAN)]  # handed over before the target was probed
+    assert record.handle(WorkspaceLoaded(WorkspaceKey("k"), None, (), mirror_ready=True)) == (
+        ToldOpened(WorkspaceKey("k")),
+    )
 
 
 def test_the_holder_with_no_target_never_probes(tmp_path: Path) -> None:

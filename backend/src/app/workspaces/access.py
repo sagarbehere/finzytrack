@@ -5,8 +5,9 @@ gate answers for that key alone, from the caller's own registry, and the API edg
 answer into a served request or a refusal. No request finds its target from this state: the gate only says yes or
 why not, it never names another workspace to serve instead.
 
-`access` must not do I/O or wait: it reads the registry and the open-workspace record, both in memory. Until the
-registry exists (BL-0102, M2) the only gate is `NoWorkspaces`: every key is unknown.
+`access` must not do I/O or wait: it reads the registry and the open-workspace record, both in memory. The product's
+gate is `app.workspaces.open_workspace.OpenWorkspace` (S0179); until the registry exists (BL-0337) it is given
+`NoRegistry`, so every key is unknown. `NoWorkspaces` is the same answer without a record, for tests.
 """
 
 from __future__ import annotations
@@ -55,7 +56,7 @@ class WorkspaceAccess(Protocol):
 
 
 class NoWorkspaces:
-    """The gate of an instance with no registered workspace; the only one until the registry exists (BL-0102)."""
+    """The gate of an instance with no registered workspace (tests; the product's is `OpenWorkspace`, S0179)."""
 
     __slots__ = ()  # stateless: kept for the process's life, so it holds nothing (INV-10, S0093)
 
