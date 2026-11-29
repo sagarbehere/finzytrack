@@ -472,7 +472,8 @@ def test_F2_a_place_the_schema_refuses_is_a_refusal_and_writes_nothing(app: AppF
 
 def test_RT_F2_only_the_composition_root_makes_a_registry_holder() -> None:
     """One holder per app folder per process (two would share the temporary's name): `app.main.wire` is the one
-    place in the product that makes one."""
+    place in the product that makes one. **Limit:** a source scan of direct calls; an import alias, `getattr` or
+    `functools.partial` escapes it, which only a deliberate bypass would use (S0182 round 2, R2-F2; PROCESS.md §9)."""
     import ast
 
     src = Path(__file__).resolve().parents[2] / "src"
@@ -486,3 +487,22 @@ def test_RT_F2_only_the_composition_root_makes_a_registry_holder() -> None:
                 if name == "WorkspaceRegistry" or target.endswith("WorkspaceRegistry.load"):
                     sites.append((path.relative_to(src).as_posix(), target))
     assert sites == [("app/main.py", "WorkspaceRegistry.load")]
+
+
+@pytest.mark.inv("INV-17")
+def test_R2_an_unknown_field_in_a_later_row_also_makes_the_registry_read_only(app: AppFolder) -> None:
+    data = json.loads((FIXTURES / "v1.json").read_bytes())
+    data["workspaces"][1]["colour"] = "red"  # not the first row
+    (app.path / REGISTRY_FILE).write_bytes(json.dumps(data).encode())
+    reg = load(app)
+    before = tree_state(app.path)
+    assert reg.forget("000000000000000a") == Refused("unknown_fields")
+    assert tree_state(app.path) == before
+
+
+@pytest.mark.inv("INV-17")
+def test_R2_a_newer_readable_registry_with_unknown_fields_is_refused_as_newer(app: AppFolder) -> None:
+    data = json.loads((FIXTURES / "v2-readable.json").read_bytes())  # format 2: it has fields format 1 does not
+    (app.path / REGISTRY_FILE).write_bytes(json.dumps(data).encode())
+    reg = load(app)
+    assert reg.forget("000000000000000a") == Refused("newer")

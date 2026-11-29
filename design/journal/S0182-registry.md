@@ -84,3 +84,14 @@ Read for it: BL-0337 whole, S0179's cut plan (slice 2: "New write path": verifie
 | V-F2 | Low | e | A `Place` the schema refuses raised `ValidationError`. Fixed: `Refused("invalid_place")`, nothing written; `test_F2_*`. |
 | V-F3 | Low | d | The size and UTF-8 checks precede the newer check, so such a newer file is called damaged. Stated limit in `format.registry`'s docstring (refused either way; IMP-0078: the cause is best effort). |
 | V-F4 | Low | d | Obligations recorded: BL-0154 (slice 3 supplies the canonical folder and `path_key`; its source undecided), BL-0341 (`RegistryUnreadable` and `unknown_fields` need screens; a content-free log line at boot), BL-0342 (forget of the open workspace). |
+- Round 2, head 218e560f: verifier PASS WITH FINDINGS; no High, no (a)/(b).
+
+| ID | Severity | Class | Disposition |
+|---|---|---|---|
+| R2-F1 | Low | d (cause) | A stored row with a lone-surrogate escape reads as writable, then every change is refused `invalid_place`, blaming a valid place. Bytes unchanged, keys resolve: a wrong cause (IMP-0078). Dropped as a stated limit in `app.workspaces.registry`'s docstring. |
+| R2-F2 | Low | c | The RT-F2 source scan misses an import alias, `getattr` and `functools.partial`; only a deliberate bypass uses them (PROCESS.md §9). Dropped; stated in the test's docstring. |
+| R2-F3 | Low | d | The holder's docstring named `test_main.py` for the one-holder check. Fixed: it names `tests/workspaces/test_registry.py::test_RT_F2_...`. |
+| R2-attacks 3, 4 | — | c | Tests added: an unknown field in a row other than the first (`test_R2_an_unknown_field_in_a_later_row_...`); a newer readable file with unknown fields refused `newer`, not `unknown_fields` (`test_R2_a_newer_readable_registry_...`). |
+
+## Retro
+- Build about 150 min, fix about 30 min, 2 verifier rounds plus the data-safety red team in round 1, findings 0H/1M/8L. Cheaper gate: a reader with `extra="ignore"` should have been asked "what does a rewrite drop?" at the brief, since the manifest's rule (a later field bumps `format`) only protects files this app did not write itself. Process checks: privacy scan 1 catch (high-entropy fixture keys and a mount-like path, fixed before the first commit) / 0 false positive; import-linter 1 catch (the pure format importing `access`); globals test 2 catches (module-level `CALLS`, `EMPTY`); Windows type check 1 catch (POSIX-only calls reachable on Windows); self-mutation 2 survivors, each a test gap (PROCESS.md §9; IMP-0073).

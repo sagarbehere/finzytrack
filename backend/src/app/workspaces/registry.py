@@ -32,8 +32,12 @@ held one, encoded (refused `full` if it would be larger than a read takes back),
 `registered` and `resolve` read the published value without the lock and do no I/O (the gate runs on the event loop).
 **Limits.** A hand edit of the file while the app runs is not supported: the next change replaces it with the app's
 copy. **One holder per app folder per process:** two holders would share the temporary's name and each hold its own
-copy, so only `app.main.wire` makes one (S0182 round 1, red team RT-F2; `test_main.py` checks it). Windows reads the
-registry; its write is BL-0340 (until then every change there is `WriteFailed(ENOTSUP)`).
+copy, so only `app.main.wire` makes one (S0182 round 1, red team RT-F2;
+`tests/workspaces/test_registry.py::test_RT_F2_only_the_composition_root_makes_a_registry_holder` checks it). Windows
+reads the registry; its write is BL-0340 (until then every change there is `WriteFailed(ENOTSUP)`).
+**A stored row that cannot be encoded again** (a lone-surrogate escape such as `"name": "\\udc80"`, which JSON reads
+but UTF-8 cannot write) makes every change refused as `invalid_place`, though the place given is valid: the bytes
+stay unchanged and the keys resolve; only the cause is wrong (S0182 round 2, R2-F1; IMP-0078).
 Nothing is logged here (the file holds the user's paths, INV-23); the callers log their outcomes.
 """
 
