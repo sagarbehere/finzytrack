@@ -1003,6 +1003,40 @@ def test_a_switch_job_queued_behind_other_work_is_the_users_to_cancel() -> None:
     assert state.running.job.id == create
 
 
+def test_a_switchs_recover_all_behind_a_stuck_orphan_engine_waits_gets_the_advice_and_is_the_users_to_cancel() -> None:
+    """@regression-guard (the table already does it; BL-0154 asked for the test). BL-0154 (S0188): an engine that died,
+    or that we signalled, and whose group never drains (stuck in the kernel,
+    an orphan of a quit or a crash) holds the slot; the switch's recover-all waits behind it, the advice shows on the
+    timer (§5.2), and the user's Cancel removes it (the switch's cancelled screen)."""
+    state, jid = busy_with(user("preview"))
+    state, _ = run(state, JobDone(jid, ran_user_code=True), WorkspaceClosed(), ExclusiveBegan())
+    assert state.slot == "ending"  # retired; its end is never reported
+    state, (recover,) = submit(state, switch_job("recover_all"))
+    assert state.running is None
+    state, effects = run(state, AdviceTimer(state.epoch))
+    assert ShowAdvice() in effects
+    state, effects = run(state, Cancel(recover))
+    assert effects == [Cancelled(recover)]
+
+
+def test_a_second_recover_all_in_a_later_window_runs_on_the_idle_engine_of_the_first() -> None:
+    """@regression-guard (the table already does it; BL-0154 asked for the test). BL-0154 (S0188): the boot's
+    recover-all ran no user code, so its engine is idle; a switch's recover-all (a
+    second one in the session: a switch, Retry or Back) starts only in its own window and reuses it."""
+    state, (first,) = submit(ready(None), switch_job("recover_all"))
+    assert state.running is None  # no window: a switch's job never starts outside one
+    state, effects = run(state, ExclusiveBegan())
+    assert started(effects) == [first]
+    state, _ = run(state, JobDone(first, ran_user_code=False), ExclusiveEnded())
+    assert state.slot == "idle"
+    state, (second,) = submit(state, switch_job("recover_all"))
+    assert state.running is None
+    state, effects = run(state, ExclusiveBegan())
+    starts = [e for e in effects if isinstance(e, Start)]
+    assert [s.job.id for s in starts] == [second]
+    assert starts[0].reuse
+
+
 # -- a client that goes away (§4) -------------------------------------------------------------------------------------
 
 

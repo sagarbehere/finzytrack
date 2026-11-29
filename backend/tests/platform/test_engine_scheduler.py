@@ -1040,6 +1040,72 @@ def test_a_workspace_announcement_on_the_schedulers_own_thread_is_refused(rig: R
     assert [f["exception_type"] for f in rig.log.of(JOB_INTERNAL_ERROR)] == ["RuntimeError"] * 4
 
 
+def test_a_wait_for_quiet_on_the_schedulers_own_thread_is_refused(rig: Rig) -> None:
+    """S0187 verifier F3 (S0188): `wait_quiet` on the scheduler's thread would hold the step that could make it quiet;
+    it raises there (the step's catch-all logs it) and the scheduler goes on."""
+    rig.jobs.workspace_closing()
+    ask = rig.jobs._ask  # pyright: ignore[reportPrivateUsage]
+    assert ask(lambda: (rig.jobs.wait_quiet(None), "waited")[1], "refused") == "refused"
+    assert [f["exception_type"] for f in rig.log.of(JOB_INTERNAL_ERROR)] == ["RuntimeError"]
+    assert rig.jobs.wait_quiet(DEADLINE)  # from another thread it answers
+
+
+def test_check_announcer_refuses_only_the_schedulers_own_thread(rig: Rig) -> None:
+    """S0187 verifier F2 (S0188): the record asks it before it publishes anything."""
+    rig.jobs.check_announcer()  # this thread: fine
+    ask = rig.jobs._ask  # pyright: ignore[reportPrivateUsage]
+    assert ask(lambda: (rig.jobs.check_announcer(), "ok")[1], "refused") == "refused"
+
+
+def test_stay_queues_again_the_background_rebuild_the_quiesce_dropped(rig: Rig) -> None:
+    """S0187's limit, met in S0188: a queued background rebuild of the closing workspace is dropped by the quiesce;
+    Stay queues it again and it runs."""
+    save = submit(rig, user("save"), calls("block", ran_user_code=False))
+    blocked(rig)
+    ran: list[object] = []
+    rebuild = submit(rig, background("rebuild"), calls("ok", seen=ran))
+    rig.jobs.workspace_closing()
+    assert code_of(outcome(rebuild)) == ErrorCode.WORKSPACE_NOT_OPEN
+    rig.jobs.workspace_stayed()
+    queued = rig.jobs.status().queue.queued
+    assert [(j.kind, j.waited_for) for j in queued] == [("rebuild", False)]
+    rig.engine.release()
+    assert outcome(save) == Done({"op": "block"})
+    wait_until(lambda: ran == [{"op": "ok"}])
+
+
+def test_stay_queues_again_a_rebuild_refused_during_the_quiesce(rig: Rig) -> None:
+    """A save that finishes during the quiesce asks for its rebuild; it is refused (switching) and Stay queues it."""
+    rig.jobs.workspace_closing()
+    ran: list[object] = []
+    refused = rig.jobs.submit(background("rebuild"), calls("ok", seen=ran))
+    assert code_of(refused) == ErrorCode.WORKSPACE_NOT_OPEN
+    rig.jobs.workspace_stayed()
+    wait_until(lambda: ran == [{"op": "ok"}])
+
+
+def test_the_close_forgets_the_rebuild_kept_for_stay(rig: Rig) -> None:
+    """@regression-guard (a must-not-pass case of the kept rebuild; it passes on S0188's base, where nothing is kept):
+    a rebuild kept for Stay is never queued after the close, for the workspace opened next."""
+    rig.jobs.workspace_closing()
+    ran: list[object] = []
+    assert code_of(rig.jobs.submit(background("rebuild"), calls("ok", seen=ran))) == ErrorCode.WORKSPACE_NOT_OPEN
+    rig.jobs.workspace_closed()
+    rig.jobs.workspace_opened(W1)
+    rig.jobs.workspace_closing()
+    rig.jobs.workspace_stayed()
+    assert rig.jobs.status().queue.queued == ()
+    assert ran == []
+
+
+def test_closed_says_whether_the_scheduler_has_closed() -> None:
+    r = Rig()
+    r.boot()
+    assert not r.jobs.closed()
+    r.close()
+    assert r.jobs.closed()
+
+
 def test_the_record_drives_the_quiesce_and_the_close_is_fed_from_outside_the_scheduler() -> None:
     """S0179 Q2 with the real record and scheduler: `SwitchStarted` quiesces the queue, a thread of the switch's own
     waits for quiet and feeds `CurrentClosed`; no deadlock, the save finishes, the queue has no open workspace."""

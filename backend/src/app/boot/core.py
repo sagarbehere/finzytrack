@@ -51,6 +51,7 @@ from dataclasses import dataclass
 from pathlib import PurePath
 from typing import Literal
 
+from app.domain.errors import DomainError
 from app.platform.engine_jobs.opening import (
     CacheOnShare,
     CloudOnly,
@@ -62,7 +63,15 @@ from app.platform.engine_jobs.opening import (
 from app.platform.engine_jobs.recovery import Blocking, NotRecovered, Report, blocking_for
 from app.platform.engine_jobs.recovery_text import APP_FOLDER_CAUSES, undone_notice
 from app.platform.engine_jobs.scheduler import Done, Failed, Outcome
-from app.platform.errors import AppConfigInvalidReason, EngineUnavailableDetails
+from app.platform.errors import (
+    AppConfigInvalidDetails,
+    AppConfigInvalidReason,
+    AppConfigUnreadableDetails,
+    EngineUnavailableDetails,
+    ErrorCode,
+    NewerAppStateDetails,
+    error,
+)
 from app.workspaces.format.assess import FolderAssessment, WorkspaceProbe, assess_workspace, read_bounded
 from app.workspaces.format.manifest import Manifest
 from app.workspaces.format.registry import FORMAT, Registry, RegistryInvalid, RegistryNewer, Row
@@ -116,6 +125,18 @@ def assess_app(registry: RegistryState, path: str) -> AppProblem | None:
             return AppConfigInvalid(path, reason, field)
         case RegistryUnreadable(errno=number):
             return AppConfigUnreadable(path, number)
+
+
+def app_problem_error(problem: AppProblem) -> DomainError:
+    """The app's problem as the error a user-initiated open is refused with (S0183's verifier; INV-12, INV-29; the
+    switch's route, S0188): the same code and details `GET /api/boot` shows."""
+    match problem:
+        case AppConfigInvalid(path=path, reason=reason, field=field):
+            return error(ErrorCode.APP_CONFIG_INVALID, AppConfigInvalidDetails(reason, path, field))
+        case NewerAppState(path=path, format=fmt, min_reader=min_reader):
+            return error(ErrorCode.NEWER_APP_STATE, NewerAppStateDetails(fmt, min_reader, path))
+        case AppConfigUnreadable(path=path, errno=number):
+            return error(ErrorCode.APP_CONFIG_UNREADABLE, AppConfigUnreadableDetails(path, number))
 
 
 @dataclass(frozen=True, slots=True)

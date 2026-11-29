@@ -22,6 +22,7 @@ from fastapi.routing import APIRoute, RouteContext, iter_route_contexts
 from app.api.boot import boot_router
 from app.api.health import health_router
 from app.api.scope import SCOPES, WRITES, declare
+from app.api.switch import switch_router
 from app.api.workspace import PREFIX, GatedRoute, open_workspace
 
 __all__ = ["RouteScopeError", "declare", "product_routers", "route_scope_problems"]
@@ -32,8 +33,9 @@ class RouteScopeError(ValueError):
 
 
 def product_routers() -> tuple[APIRouter, ...]:
-    """Every router the product serves (S0046: `/health`; S0173: `/api/boot`; the verticals add theirs here)."""
-    return (health_router(), boot_router())
+    """Every router the product serves (S0046: `/health`; S0173: `/api/boot`; S0188: the switch's; the verticals add
+    theirs here)."""
+    return (health_router(), boot_router(), switch_router())
 
 
 def _gated(dependant: Dependant) -> bool:

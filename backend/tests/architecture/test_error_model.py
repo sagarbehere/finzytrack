@@ -39,10 +39,19 @@ CATCH_ALL: dict[tuple[str, str, str], tuple[int, str]] = {
         "the API edge (§6.3): a failed container factory answered INTERNAL, then re-raised for the server's log",
     ),
     ("app.boot.sequence", "Boot._end", "swallow"): (
-        2,
-        "the boot thread's probe of its target (§6.3, S0173): logged `boot.internal_error`, the target judged like a "
-        "folder the system would not show, so the boot never stays RECOVERING; and its open (S0184): logged, the open "
-        "failed INTERNAL with nothing recorded, so the boot never stays OPENING",
+        1,
+        "the boot thread's open (S0184): logged, the open failed INTERNAL with nothing recorded, so the boot never "
+        "stays OPENING",
+    ),
+    ("app.boot.sequence", "safe_probe", "swallow"): (
+        1,
+        "the boot's and a switch's probe of its target (§6.3, S0173, S0188): logged `boot.internal_error`, the target "
+        "judged like a folder the system would not show, so neither stays waiting",
+    ),
+    ("app.boot.switching", "Switcher._drive", "swallow"): (
+        1,
+        "the switch's thread (§6.3, S0188): logged `switch.internal_error`, the switch ended from where it stood "
+        "(before the close as Stay, after it NotOpened INTERNAL, its window ended), never left under way",
     ),
     ("app.platform.engine_jobs.scheduler", "EngineJobs._loop", "swallow"): (
         1,

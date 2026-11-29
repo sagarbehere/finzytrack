@@ -1,9 +1,11 @@
-"""The boot's open of its target (ADR-0019, ADR-0063 decisions 1 and 2; engine-jobs §3, §8.1 "Afterwards", §9.2;
-INV-28, INV-29, INV-30, INV-31, INV-32; S0184, BL-0154).
+"""The boot's and the switch's open of a workspace folder (ADR-0019, ADR-0063 decisions 1 and 2; engine-jobs §3,
+§8.1 "Afterwards", §9.2; INV-28, INV-29, INV-30, INV-31, INV-32; S0184, BL-0154).
 
-`BootOpener.open` runs once the boot has judged its target `Openable` (`app.boot.core.boot_end`: after recover-all,
-the open-workspace record holding its outcome, the block check by key and lineage, the read-only assessment), on the
-boot's own thread, inside the boot's window (§3: only the boot's own jobs start until the boot ends). In order:
+One open path for the boot and the switch (EP-23; S0188: `app.workspaces.switching.Switcher` opens its target with it
+after its own recover-all, inside its own window). `BootOpener.open` runs once the boot has judged its target `Openable`
+(`app.boot.core.boot_end`: after recover-all, the open-workspace record holding its outcome, the block check by key and
+lineage, the read-only assessment), on the boot's own thread, inside the boot's window (§3: only the boot's own jobs
+start until the boot ends). In order:
 
 1. **The open job** (`opening.submit_folder_open`): `identify` the folder in the engine, and the app's own folders
    (app-local-data, app-cache): a folder that is, holds or is inside one of them, by identity, is refused
@@ -42,6 +44,7 @@ file: the engine does (ADR-0054).
 
 from __future__ import annotations
 
+from collections.abc import Callable
 from pathlib import Path
 from typing import Protocol
 
@@ -50,7 +53,7 @@ from app.domain.errors import DomainError
 from app.platform.clock import Clock
 from app.platform.engine_jobs.opening import FolderOpen, FolderTarget, Opened, Vetoed, submit_folder_open
 from app.platform.engine_jobs.recovery import Blocking, NotRecovered, Report, blocking_for
-from app.platform.engine_jobs.scheduler import Done, EngineJobs, Failed, Outcome
+from app.platform.engine_jobs.scheduler import Done, EngineJobs, Failed, JobTicket, Outcome
 from app.platform.errors import ErrorCode, error
 from app.platform.observability import EventSink
 from app.platform.observability.events import BOOT_NOT_RECORDED
@@ -108,8 +111,11 @@ class BootOpener:
         self._app_cache = app_cache
         self._log = log
 
-    def open(self, folder: str, manifest: Manifest, recovery: Outcome) -> OpenEnd:
-        """Open `folder`, whose manifest the boot read, after the recover-all `recovery` (the module's steps)."""
+    def open(
+        self, folder: str, manifest: Manifest, recovery: Outcome, on_queued: Callable[[int], object] | None = None
+    ) -> OpenEnd:
+        """Open `folder`, whose manifest the caller read, after the recover-all `recovery` (the module's steps);
+        `on_queued` is told the open job's id once it is queued (the switch's Cancel, S0188)."""
         if not isinstance(manifest.ledger, Inside):  # pragma: no cover (assessed `ledger_elsewhere` before, BL-0102)
             msg = "the boot opens only a workspace whose ledger is inside its folder"
             raise TypeError(msg)
@@ -120,6 +126,8 @@ class BootOpener:
             return next(iter(_blockers(recovery, key, lineage)), None)
 
         ticket = submit_folder_open(self._jobs, target, self._registry.key_for, clock=self._clock, vet=vet)
+        if on_queued is not None and isinstance(ticket, JobTicket):
+            on_queued(ticket.id)
         outcome = ticket if isinstance(ticket, Failed) else ticket.wait()
         if not isinstance(outcome, Done):
             return OpenFailed(outcome if isinstance(outcome, Failed) else Failed(_internal()))

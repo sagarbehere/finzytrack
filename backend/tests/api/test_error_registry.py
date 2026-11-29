@@ -126,12 +126,14 @@ def test_the_codes_of_architecture_6_1_this_slice_raises_have_their_classes() ->
         "NEWER_WORKSPACE": ErrorClass.CONFLICT,
         "RECOVERY_BLOCKED": ErrorClass.CONFLICT,
         # S0183 (ADR-0019's app phases, BL-0341): the app's own state on disk (the workspace registry) stops the
-        # boot; reported only by `GET /api/boot`
+        # boot; reported by `GET /api/boot`, and since S0188 the switch's route refuses with them
         "APP_CONFIG_INVALID": ErrorClass.CONFLICT,
         "NEWER_APP_STATE": ErrorClass.CONFLICT,
         "APP_CONFIG_UNREADABLE": ErrorClass.CONFLICT,
         # S0184: the boot's open refused (the ledger, its cache folder or the registry), a state to change first
         "WORKSPACE_NOT_OPENED": ErrorClass.CONFLICT,
+        # S0188: a switch asked for while the boot or another switch runs (a state that ends by itself)
+        "OPEN_UNDER_WAY": ErrorClass.CONFLICT,
         "INTERNAL": ErrorClass.INTERNAL,
     }
     assert {s.code: s.error_class for s in specs()} == expected
@@ -169,6 +171,7 @@ def test_not_ready_is_retryable_and_the_others_are_not() -> None:
         "LEDGER_CHANGING",  # S0088: §11's Try again, once the other program has stopped
         "LEDGER_UNAVAILABLE",  # S0173: Retry once the drive is back or the sync has finished (ADR-0019)
         "RECOVERY_BLOCKED",  # S0173: Retry runs recover-all again (engine-jobs §9.1 step 6, §9.2)
+        "OPEN_UNDER_WAY",  # S0188: once the start or the switch under way has ended
     }
     assert {s.code for s in specs() if s.retryable} == retryable
 

@@ -78,9 +78,20 @@ REGISTRY: tuple[StateEntry, ...] = (
         "OpenWorkspace",
         "UserContainer",  # S0179: the open-workspace record (ARCHITECTURE §2.5); the API's workspace gate
         "one record (the open or closing workspace's key and mirror phase, or none open with this shut period's "
-        "recover-all: its run number and outcome, and a switching flag), one lock, the registry it asks and the two "
+        "recover-all: its run number and outcome, and a switching flag; the latest recover-all's outcome, S0188), "
+        "one lock, the registry it asks and the two "
         "listeners it tells (the job scheduler and the plan store)",
         "none needed beyond the bound: one record, replaced at each event; a close drops the closed workspace's key",
+    ),
+    StateEntry(
+        "app.boot.switching",
+        "Switcher",
+        "UserContainer",  # S0188: the switch's shell (one switch at a time), behind the switch's routes
+        "one published switch state (the latest switch's phase, or how it ended: its target, previous workspace, end "
+        "and notices), the latest switch's recover-all ticket and the manifest it opens, one lock, one condition, and "
+        "one thread per switch, which ends when its switch has ended (a switch replaced by a Stay leaves its thread to "
+        "end at its next look)",
+        "none needed beyond the bound: each switch replaces the previous one's state; a thread ends with its switch",
     ),
     StateEntry(
         "app.workspaces.registry",

@@ -20,6 +20,7 @@ export const serverErrorClasses = {
   LEDGER_UNAVAILABLE: 'conflict',
   NEWER_APP_STATE: 'conflict',
   NEWER_WORKSPACE: 'conflict',
+  OPEN_UNDER_WAY: 'conflict',
   PLAN_ALREADY_CONFIRMED: 'conflict',
   PLAN_EXPIRED: 'not_found',
   PLAN_UNKNOWN: 'not_found',

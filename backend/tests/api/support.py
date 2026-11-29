@@ -25,10 +25,12 @@ from app.api.health import health_router
 from app.api.routes import declare
 from app.api.workspace import open_workspace, workspace_router
 from app.boot.core import BootState, Recovering
+from app.boot.switching import SwitchView
 from app.platform.engine_supervision import Idle, SupervisionState
 from app.platform.errors import ErrorCode, error
 from app.platform.observability import Event
 from app.workspaces.access import Access, WorkspaceKey
+from app.workspaces.switch import initial as initial_switch
 
 VERSION = "9.9.9-test"
 
@@ -86,6 +88,23 @@ class RecordingLog:
 
 
 @dataclass
+class IdleSwitch:
+    """The switch's port with no switch ever (`app.api.container.SwitchPort`); a request is refused as under way."""
+
+    def view(self) -> SwitchView:
+        return SwitchView(initial_switch(), None, None)
+
+    def request(self, key: str, *, retry: bool = False) -> SwitchView:
+        raise error(ErrorCode.OPEN_UNDER_WAY)
+
+    def stay(self) -> SwitchView:
+        return self.view()
+
+    def cancel(self) -> SwitchView:
+        return self.view()
+
+
+@dataclass
 class FakeContainer:
     workspaces: FixedAccess
     boot: FixedBoot = field(default_factory=lambda: FixedBoot(Recovering()))
@@ -93,6 +112,7 @@ class FakeContainer:
     ids: SequentialIds = field(default_factory=SequentialIds)
     log: RecordingLog = field(default_factory=RecordingLog)
     engine: FixedEngine = field(default_factory=FixedEngine)
+    switch: IdleSwitch = field(default_factory=IdleSwitch)
 
 
 class Probe(BaseModel):

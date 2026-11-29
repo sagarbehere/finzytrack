@@ -22,6 +22,7 @@ from app.platform.engine_jobs.recovery import Blocking, Journal, Report
 from app.platform.engine_jobs.scheduler import Done
 from app.workspaces.access import Access, NotOpen, Open, WorkspaceKey
 from app.workspaces.open_record import (
+    CurrentClosed,
     RecoveryFinished,
     RecoveryRan,
     RecoveryRunning,
@@ -184,5 +185,54 @@ def test_the_composition_root_tells_the_queue_and_the_plan_store(tmp_path: Path)
     wiring = _wired(tmp_path)
     try:
         assert wiring.workspaces._listeners == (wiring.jobs, wiring.plans)  # pyright: ignore[reportPrivateUsage]
+    finally:
+        wiring.engine.close()
+
+
+class Refusing:
+    """A guard that refuses every announcement (the scheduler's `check_announcer` on its own thread)."""
+
+    def __call__(self) -> None:
+        msg = "the scheduler's own thread"
+        raise RuntimeError(msg)
+
+
+@pytest.mark.inv("INV-31")
+@pytest.mark.parametrize("event", ["switch", "open", "stay", "close"])
+def test_an_event_on_a_refused_thread_changes_nothing_and_tells_nobody(event: str) -> None:
+    """S0187 verifier F2 (S0188): the thread is checked before the record publishes anything, so a wrong thread
+    leaves the record and every listener as they were (before, `Closing` was published and the queue never told)."""
+    told = Peeking()
+    ready = OpenWorkspace(Everyone(), (told,))
+    told.gate = ready
+    run = ready.begin_recovery()
+    assert isinstance(run, int)
+    ready.finish_recovery(run, CLEAN)
+    if event != "open":
+        ready.handle(WorkspaceLoaded(A, None, mirror_ready=True))
+    if event in ("stay", "close"):
+        ready.handle(SwitchStarted())
+    record = ready.record()
+    seen = list(told.seen)
+    guarded = OpenWorkspace(Everyone(), (told,), guard=Refusing())
+    guarded._record = record  # pyright: ignore[reportPrivateUsage]
+    told.gate = guarded
+    events = {
+        "switch": SwitchStarted(),
+        "open": WorkspaceLoaded(A, None, mirror_ready=True),
+        "stay": Stay(),
+        "close": CurrentClosed(),
+    }
+    with pytest.raises(RuntimeError):
+        guarded.handle(events[event])
+    assert guarded.record() == record
+    assert told.seen == seen
+
+
+def test_the_composition_root_guards_the_record_with_the_schedulers_thread_check(tmp_path: Path) -> None:
+    wiring = _wired(tmp_path)
+    try:
+        assert wiring.workspaces._guard == wiring.jobs.check_announcer  # pyright: ignore[reportPrivateUsage]
+        assert wiring.api.switch is wiring.switch
     finally:
         wiring.engine.close()

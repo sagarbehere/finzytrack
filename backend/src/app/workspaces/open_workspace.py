@@ -10,9 +10,11 @@ the table announces:
 - a close, and the quiesce of a switch (S0187), are published **before** the listeners are told, so the gate stops
   serving the workspace first.
 Each listener is called under the record's lock; neither listener calls back into the record, so the lock order is
-always record first. **`CurrentClosed` is never fed from the scheduler's thread** (S0179 verifier Q2): the switch
-waits for the queue's quiet (`EngineJobs.wait_quiet`) on its own thread and feeds it then; the scheduler refuses an
-announcement made inside its own step.
+always record first. **The thread is checked before anything is published** (S0187 verifier F2, S0188): `guard` (the
+scheduler's `check_announcer`) raises on a thread no listener may be told from, before the table runs, so a wrong thread
+leaves the record and every listener as they were. **`CurrentClosed` is never fed from the scheduler's thread** (S0179
+verifier Q2): the switch waits for the queue's quiet (`EngineJobs.wait_quiet`) on its own thread and feeds it then; the
+scheduler refuses an announcement made inside its own step.
 
 **No open while the app has a problem** (S0183 verifier; INV-12, INV-29; S0184): built with `app_problem` True (the
 workspace registry is one this app may not write, `app.boot.core.assess_app`), the shell refuses every
@@ -26,7 +28,7 @@ workspace registry (`app.workspaces.registry.WorkspaceRegistry`, S0182), read fr
 from __future__ import annotations
 
 import threading
-from collections.abc import Sequence
+from collections.abc import Callable, Sequence
 from typing import Protocol
 
 from app.platform.engine_jobs.scheduler import Outcome
@@ -74,12 +76,20 @@ class Listener(Protocol):
 
 
 class OpenWorkspace:
-    __slots__ = ("_app_problem", "_listeners", "_lock", "_record", "_registry")
+    __slots__ = ("_app_problem", "_guard", "_listeners", "_lock", "_record", "_registry")
 
-    def __init__(self, registry: Registry, listeners: Sequence[Listener], *, app_problem: bool = False) -> None:
+    def __init__(
+        self,
+        registry: Registry,
+        listeners: Sequence[Listener],
+        *,
+        app_problem: bool = False,
+        guard: Callable[[], object] | None = None,
+    ) -> None:
         self._registry = registry
         self._listeners = tuple(listeners)
         self._app_problem = app_problem
+        self._guard = guard
         self._record = initial()
         self._lock = threading.Lock()
 
@@ -92,6 +102,8 @@ class OpenWorkspace:
     def handle(self, event: Event) -> tuple[Effect, ...]:
         if self._app_problem and isinstance(event, WorkspaceLoaded):
             return (Refused("app_problem"),)
+        if self._guard is not None:
+            self._guard()  # F2: raises before anything is published or told
         with self._lock:
             step = transition(self._record, event)
             for effect in step.effects:

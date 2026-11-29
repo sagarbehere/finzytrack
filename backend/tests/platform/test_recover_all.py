@@ -600,6 +600,39 @@ def test_a_cancel_per_journal_through_the_table(make: Callable[[dict[str, list[o
     assert (1, "cancel") in rig.engine.ends
 
 
+def test_a_cancel_between_two_calls_after_the_listing_marks_the_next_journal_cancelled_and_goes_on(
+    make: Callable[[dict[str, list[object]]], Rig],
+) -> None:
+    """S0062 r1 O5 (settled in S0188): a Cancel that lands after the listing while no call is in flight ends the
+    job's engine; the next journal's call answers our end, so that journal is `cancelled` (not `failed`, as a death
+    would say), and the run goes on with the one after in a fresh engine."""
+    rig = make(
+        {
+            "recover_list": [listing(listed("s1-j1"), listed("s1-j2"), listed("s1-j3"))],
+            "recover_try": [tried("resolved"), tried("resolved"), tried("resolved")],
+        }
+    )
+    tries = 0
+    ticket: list[JobTicket] = []
+    real_call = rig.engine.call
+
+    def call(op: str, params: Mapping[str, object], **kw: Any) -> Any:
+        nonlocal tries
+        if op == "recover_try":
+            tries += 1
+            if tries == 2:  # between the first journal's answer and the second's call
+                wait_until(lambda: bool(ticket))  # the boot's ticket, handed over by the test's thread
+                assert rig.jobs.cancel(ticket[0].id) == "cancelled"
+                wait_until(lambda: any(reason == "cancel" for _, reason in rig.engine.ends))
+        return real_call(op, params, **kw)
+
+    rig.engine.call = call
+    ticket.append(rig.boot())
+    report = report_of(ticket[0])
+    assert reasons(report) == {"s1-j2": "cancelled"}
+    assert sorted(j.name for j in report.undone) == ["s1-j1", "s1-j3"]
+
+
 def test_a_cancel_before_the_listing_ends_the_boot_on_its_cancelled_screen(
     make: Callable[[dict[str, list[object]]], Rig],
 ) -> None:

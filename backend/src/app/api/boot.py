@@ -262,7 +262,9 @@ def _parts(code: ErrorCode, cause: str | None) -> dict[str, object]:
     }
 
 
-def _workspace(target: str, end: object, engine: EngineUnavailableDetails | None) -> BootWorkspace:
+def workspace_answer(target: str, end: object, engine: EngineUnavailableDetails | None) -> BootWorkspace:
+    """The workspace part of an answer (the boot's, and a switch's end, S0188): its phase and its problem in the
+    registry's words."""
     name = PurePath(target).name or target
     problem: WorkspaceProblem | None
     match end:
@@ -415,10 +417,10 @@ def boot_data(state: BootState, version: str) -> BootData:
             return BootData(app=app, workspace=None, engine=None, notices=[])
         case Opening(target=target, notices=notices):
             return BootData(
-                app=app, workspace=_workspace(target, "OPENING", None), engine=None, notices=_notices(notices)
+                app=app, workspace=workspace_answer(target, "OPENING", None), engine=None, notices=_notices(notices)
             )
         case Ended(target=target, workspace=end, engine=engine, notices=notices):
-            workspace = _workspace(target, end, engine) if target is not None and end is not None else None
+            workspace = workspace_answer(target, end, engine) if target is not None and end is not None else None
             return BootData(
                 app=app,
                 workspace=workspace,

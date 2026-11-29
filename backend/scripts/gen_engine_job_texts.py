@@ -178,6 +178,11 @@ JOB: tuple[Row, ...] = (
         "a switch while a confirmed save of the closing workspace finishes (§9.1 step 3; S0187)",
         lambda: jt.SWITCH_FINISHING,
     ),
+    (
+        "msg:switch.cancelled",
+        "a switch whose own job was cancelled after the close (§9.1 step 3; S0188)",
+        lambda: jt.SWITCH_CANCELLED,
+    ),
     *(
         (f"msg:unavailable.{reason}", f"`ENGINE_UNAVAILABLE {{{reason}}}`", lambda r=reason: _unavailable(r))
         for reason, _ in jt.UNAVAILABLE

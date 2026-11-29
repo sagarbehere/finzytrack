@@ -4,6 +4,18 @@ export const operations = {
   '/api/boot': {
     get: { scope: 'app', writes: 'none' },
   },
+  '/api/switch': {
+    get: { scope: 'app', writes: 'none' },
+  },
+  '/api/switch/cancel': {
+    post: { scope: 'app', writes: 'none' },
+  },
+  '/api/switch/stay': {
+    post: { scope: 'app', writes: 'none' },
+  },
+  '/api/workspaces/{key}/open': {
+    post: { scope: 'app', writes: 'config' },
+  },
   '/health': {
     get: { scope: 'app', writes: 'none' },
   },

@@ -1175,6 +1175,26 @@ def test_a_cancel_of_an_idle_engine_ends_it_and_is_no_stop(fake_time: FakeTime) 
     assert events.names == ["engine.ready", "engine.ended", "engine.ready", "engine.closed"]
 
 
+def test_a_call_inside_a_job_after_we_ended_its_idle_engine_is_cancelled_not_a_death(fake_time: FakeTime) -> None:
+    """@regression-guard (it passes on S0188's base: the client already answers so). S0062 r1 O5 (settled in S0188): a
+    recover-all's Cancel that lands between two of its calls ends its idle
+    engine; the job's next call (`spawn=False`, the scheduler's way) answers `cancelled`, our own end, never a death,
+    so the next journal is reported `cancelled` as meant (engine-jobs §4's `recover_all` row), and no engine starts."""
+    c = EngineClient(engine_command(), monotonic=fake_time.monotonic, pause=fake_time.pause)
+    try:
+        assert isinstance(c.start(), EngineInfo)
+        pid = c.pid
+        assert pid is not None
+        c.end("cancel")
+        assert stopped(pid)
+        out = c.call("ping", {}, spawn=False)
+        assert isinstance(out, EngineFailure)
+        assert out.kind == "cancelled"
+        assert c.pid in (None, pid)  # no other engine was started for the job
+    finally:
+        c.close()
+
+
 def test_a_retire_ends_the_idle_engine_and_the_next_call_gets_a_fresh_one(fake_time: FakeTime) -> None:
     """§5.1: "An engine that ran user code is ended after its job, after its final reply; the next job gets a fresh
     engine"; §5.3: no stop."""

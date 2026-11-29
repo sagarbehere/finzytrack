@@ -22,7 +22,8 @@
    "last opened"); then it publishes the end once, with the undone notices (`app.boot.core.undone_notices`: on every
    end, an app problem and no target included, round 1 V1), logs
    `boot.ended`, and ends the boot's window (`window_ended`: the scheduler's `exclusive_ended`, §3: only the boot's
-   own jobs start until the boot ends), on every path, a raise included;
+   own jobs start until the boot ends), on every path, a raise included; since S0188 the window ends before the end
+   is published, so a switch asked for once the boot shows its end opens a window the boot can no longer close;
 6. the bind and the handshake: the API answers from then on, `GET /api/boot` with `RECOVERING` until step 5 ends.
 
 The boot's target (S0184; ADR-0019, §9.2) is the composition root's: `--workspace` when given, else the registry's
@@ -96,7 +97,9 @@ class BootStatus(Protocol):
 class Opener(Protocol):
     """The boot's open of an `Openable` target (`app.boot.opening.BootOpener`)."""
 
-    def open(self, folder: str, manifest: Manifest, recovery: Outcome) -> WorkspaceOpened | OpenFailed | Blocked: ...
+    def open(
+        self, folder: str, manifest: Manifest, recovery: Outcome, on_queued: Callable[[int], object] | None = None
+    ) -> WorkspaceOpened | OpenFailed | Blocked: ...
 
 
 class Boot:
@@ -162,6 +165,7 @@ class Boot:
         return state if isinstance(state, Ended) else None
 
     def _run(self, recovery: Answer | Outcome) -> None:
+        end: Ended | None = None
         try:
             outcome = recovery if isinstance(recovery, Done | Failed) else recovery.wait()
             if outcome is None:  # pragma: no cover (a wait without a time limit returns the outcome)
@@ -169,12 +173,14 @@ class Boot:
             if self._on_recovered is not None:
                 self._on_recovered(outcome)  # the open-workspace record's run (S0179), before the target is probed
             end = self._end(outcome)
-            self._state = end
-            self._ended.set()
-            self._log(BOOT_ENDED, **_fields(end))
         finally:
             if self._window_ended is not None:
                 self._window_ended()  # §3: the boot's window ends with the boot, on every path (S0184)
+        # Published after the window has ended (S0188): a switch asked for once the boot shows `Ended` opens its own
+        # window, and the boot's end can no longer close it under the switch's own jobs
+        self._state = end
+        self._ended.set()
+        self._log(BOOT_ENDED, **_fields(end))
 
     def _end(self, outcome: Outcome) -> Ended:
         target = self._target
@@ -184,15 +190,7 @@ class Boot:
             return replace(boot_end(outcome, folder, None, self._app), notices=notices)
         if target is None:
             return replace(boot_end(outcome, None, None), notices=undone_notices(outcome, self._rows, None, None, None))
-        try:
-            probe = self._probe(target)
-        except Exception as exc:  # noqa: BLE001 (the boot thread's catch-all, ARCHITECTURE.md §6.3)
-            self._log(
-                BOOT_INTERNAL_ERROR,
-                exception_type=type(exc).__name__,
-                exception="".join(traceback.format_exception(exc)),
-            )
-            probe = WorkspaceProbe(Look("unreadable"))  # judged like a folder the system would not show
+        probe = safe_probe(self._probe, target, self._log)
         folder = str(target)
         notices = undone_notices(outcome, self._rows, folder, self._key, target_lineage(probe))
         end = replace(boot_end(outcome, folder, probe, key=self._key), notices=notices)
@@ -209,6 +207,17 @@ class Boot:
             )
             opened = OpenFailed(Failed(error(ErrorCode.INTERNAL)))
         return replace(end, workspace=opened)
+
+
+def safe_probe(probe: Probe, target: Path, log: EventSink) -> WorkspaceProbe:
+    """The read-only probe of `target`; one that raises is logged `boot.internal_error` and judged like a folder the
+    system would not show (`unreadable`), never a raise (the boot's and the switch's thread catch-all, ARCHITECTURE.md
+    §6.3)."""
+    try:
+        return probe(target)
+    except Exception as exc:  # noqa: BLE001 (the thread's catch-all, ARCHITECTURE.md §6.3)
+        log(BOOT_INTERNAL_ERROR, exception_type=type(exc).__name__, exception="".join(traceback.format_exception(exc)))
+        return WorkspaceProbe(Look("unreadable"))
 
 
 def _app_fields(problem: AppProblem) -> dict[str, object]:

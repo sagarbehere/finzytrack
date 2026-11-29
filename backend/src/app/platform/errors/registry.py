@@ -74,6 +74,7 @@ class ErrorCode(StrEnum):
     NEWER_APP_STATE = "NEWER_APP_STATE"
     APP_CONFIG_UNREADABLE = "APP_CONFIG_UNREADABLE"
     WORKSPACE_NOT_OPENED = "WORKSPACE_NOT_OPENED"
+    OPEN_UNDER_WAY = "OPEN_UNDER_WAY"
     INTERNAL = "INTERNAL"
 
 
@@ -710,6 +711,15 @@ def specs() -> tuple[ErrorSpec, ...]:
             data_safe=True,  # the open writes no ledger byte (INV-30): only the app's cache, never half a mirror
             next_step="Follow the steps shown, then open Finzytrack again.",
             details=WorkspaceNotOpenedDetails,
+        ),
+        ErrorSpec(
+            ErrorCode.OPEN_UNDER_WAY,
+            ErrorClass.CONFLICT,
+            retryable=True,  # once the start or the switch under way has ended (engine-jobs §9.1; S0188)
+            message="Finzytrack is already opening a workspace.",
+            data_safe=True,  # refused before anything: nothing was closed, recovered or written
+            next_step="Wait until it has finished, then try again.",
+            details=None,
         ),
         ErrorSpec(
             ErrorCode.INTERNAL,

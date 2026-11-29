@@ -137,3 +137,13 @@ def test_a_jobs_internal_error_carries_its_text_only_in_debug_mode() -> None:
         "exception": Kind.DEBUG_DETAIL,
     }
     assert JOB_INTERNAL_ERROR.level == "error"
+
+
+def test_every_event_the_module_defines_is_in_the_registry() -> None:
+    """S0188: `boot.not_recorded` (S0184) was defined but not registered, so the log wrote it as `log.unregistered`
+    with no fields. Every module-level `Event` of the events module is in `EVENTS`."""
+    from app.platform.observability import events as module
+
+    defined = {name for name, value in vars(module).items() if isinstance(value, Event)}
+    registered = {name for name, value in vars(module).items() if isinstance(value, Event) and value in module.EVENTS}
+    assert defined - registered == set()

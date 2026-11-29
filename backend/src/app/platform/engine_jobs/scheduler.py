@@ -50,9 +50,14 @@ wait, at most two engines in the books (the previous one until its end report, a
   made inside its own step (S0179 verifier Q2: the record calls its listeners under its lock, so a step inside a step
   would follow).
 
+- **The switch** (S0188; `app.boot.switching`): it calls `wait_quiet` on its own thread (refused on the scheduler's,
+  S0187 verifier F3), then opens its window (`exclusive_began`) and closes the workspace; the record checks the
+  thread before it publishes (`check_announcer`, F2). A background rebuild the quiesce dropped, or refused after a
+  save that finished during it, is kept and queued again on Stay (`_announced`); the close forgets it. `closed()`
+  says whether the scheduler has closed (S0179 verifier Q1).
+
 Not here yet: the decision log's `sched.input` and `sched.decision` lines (§12; BL-0154; ADR-0068 D7 defers the
-rest), the switch and the quit (BL-0154; `exclusive_began`/`exclusive_ended`, `workspace_closing` and `wait_quiet`
-are their seams), the job's CPU (BL-0082).
+rest), the quit (BL-0154), the job's CPU (BL-0082).
 """
 
 from __future__ import annotations
@@ -519,6 +524,7 @@ class _Job:
     raised: bool = False
     failure: EngineFailure | None = None
     past_commit: bool = False  # `Proceed` was sent for it (§4)
+    spec: JobSpec | None = None
 
 
 class _Books:
@@ -576,6 +582,7 @@ class EngineJobs:
         self._follow: list[Event] = []
         self._status = JobsStatus(self._state, self._policy, {})
         self._published = threading.Condition()  # notified after every publish and at close (`wait_quiet`)
+        self._stay_rebuild: tuple[JobSpec, Work] | None = None  # the background rebuild Stay queues again (S0188)
 
     # -- requests ---------------------------------------------------------------------------------------------
 
@@ -639,18 +646,41 @@ class EngineJobs:
     def workspace_closed(self) -> None:
         self._announce(WorkspaceClosed())
 
+    def check_announcer(self) -> None:
+        """Raise on the scheduler's own thread, where a workspace announcement would run a step inside the step that
+        made it (S0179 verifier Q2). The open-workspace record asks it before it publishes anything (S0187 verifier F2,
+        S0188), so an announcement from the wrong thread changes nothing."""
+        if threading.current_thread() is self._thread:
+            msg = "a workspace announcement on the scheduler's own thread; announce it from outside a step"
+            raise RuntimeError(msg)
+
     def _announce(self, event: WorkspaceOpened | WorkspaceClosing | WorkspaceStayed | WorkspaceClosed) -> None:
         """The open-workspace record's announcements, made under its lock (`app.workspaces.open_workspace`). Refused on
-        the scheduler's own thread (S0179 verifier Q2): there it would run a step inside the step that made it."""
-        if threading.current_thread() is self._thread:
-            msg = f"{type(event).__name__} announced on the scheduler's own thread; announce it from outside a step"
-            raise RuntimeError(msg)
-        self._ask(lambda: self._step(event), None)
+        the scheduler's own thread (`check_announcer`)."""
+        self.check_announcer()
+        self._ask(lambda: self._announced(event), None)
+
+    def _announced(self, event: WorkspaceOpened | WorkspaceClosing | WorkspaceStayed | WorkspaceClosed) -> None:
+        """The step, and the background rebuild kept for Stay (S0188; engine-jobs §9.1 "Limit (Stay after a dropped
+        rebuild)"): the quiesce drops a queued background rebuild of the closing workspace, and refuses one a save that
+        finishes during it asks for; the last such is kept, queued again on Stay, and forgotten at the close or the
+        next open. It loads the disk when it runs (§6.7), so it shows every save before it."""
+        self._step(event)
+        if isinstance(event, WorkspaceClosing):
+            return
+        kept, self._stay_rebuild = self._stay_rebuild, None
+        if isinstance(event, WorkspaceStayed) and kept is not None:
+            self._submit(kept[0], kept[1], boot=False)
 
     def wait_quiet(self, timeout: float | None = None) -> bool:
         """§9.1 step 4: wait until none of the closing workspace's jobs is queued or running (`queue.quiet`); True
         then. False at once when no quiesce is under way (none began, Stay, or the close), and when `timeout` passes
-        first or the scheduler closes. The switch calls it on its own thread, then feeds the record `CurrentClosed`."""
+        first or the scheduler closes. The switch calls it on its own thread, then feeds the record `CurrentClosed`.
+        Refused on the scheduler's own thread (S0187 verifier F3, S0188): it would hold the step that could make it
+        quiet."""
+        if threading.current_thread() is self._thread:
+            msg = "wait_quiet on the scheduler's own thread would wait for itself"
+            raise RuntimeError(msg)
 
         def settled() -> bool:
             state = self._status.queue
@@ -663,6 +693,10 @@ class EngineJobs:
     def _is_closed(self) -> bool:
         with self._guard:
             return self._closed
+
+    def closed(self) -> bool:
+        """Whether `close()` has been called (the app is quitting): no step runs any more (S0179 verifier Q1)."""
+        return self._is_closed()
 
     def exclusive_began(self) -> None:
         """A switch or Reopen is past its close: only its own jobs start (§3; the switch is BL-0154)."""
@@ -860,6 +894,12 @@ class EngineJobs:
                         return Failed(error(ErrorCode.ENGINE_QUEUE_FULL))
                     return self._jobs[job_id].ticket
                 case Refused(code="WORKSPACE_NOT_OPEN", switching=True):
+                    if (
+                        self._state.closing
+                        and _background_rebuild(spec)
+                        and spec.workspace == self._state.open_workspace
+                    ):
+                        self._stay_rebuild = (spec, work)  # a save's rebuild during the quiesce: Stay queues it
                     return _switching()  # §9.1 step 2: as the gate says
                 case Refused(code="WORKSPACE_NOT_OPEN"):
                     details = WorkspaceNotOpenDetails(open_workspace=self._state.open_workspace, switching=False)
@@ -907,7 +947,7 @@ class EngineJobs:
                     spec, work, boot = self._submitting
                     box = _Box()
                     ticket = JobTicket(job.id, spec.kind, box)
-                    self._jobs[job.id] = _Job(ticket, box, work, Shown(None, self._now()), boot)
+                    self._jobs[job.id] = _Job(ticket, box, work, Shown(None, self._now()), boot, spec=spec)
             case Start():
                 self._start(effect)
             case Proceed(job_id=job_id):
@@ -925,6 +965,7 @@ class EngineJobs:
             case EngineLost(job_id=job_id):
                 self._finish(job_id, self._lost_outcome(job_id))
             case Dropped(job_id=job_id):
+                self._keep_for_stay(job_id)
                 self._finish(job_id, _switching())
             case NoEngine(job_id=job_id, why=why):
                 unavailable = no_engine_reason(why, self._unavailable_reason)
@@ -975,6 +1016,12 @@ class EngineJobs:
             job.worker.end()
         if job.boot:
             self._follow.append(ExclusiveEnded())  # §3, §9.2: the boot's window ends with its job (unless held, S0184)
+
+    def _keep_for_stay(self, job_id: int) -> None:
+        """A background rebuild the quiesce dropped is kept for Stay (`_announced`); none at the close."""
+        job = self._jobs.get(job_id)
+        if job is not None and job.spec is not None and _background_rebuild(job.spec) and self._state.closing:
+            self._stay_rebuild = (job.spec, job.work)
 
     def _lost_outcome(self, job_id: int) -> Failed:
         job = self._jobs.get(job_id)
@@ -1099,6 +1146,10 @@ class EngineJobs:
     def _log_internal(self, job_id: int | None, exc: Exception) -> None:
         with contextlib.suppress(Exception):
             self._log(JOB_INTERNAL_ERROR, job=job_id, exception_type=type(exc).__name__, exception=exc)
+
+
+def _background_rebuild(spec: JobSpec) -> bool:
+    return spec.kind == "rebuild" and not spec.waited_for and spec.workspace is not None
 
 
 def _recover_nothing(ctx: JobContext) -> WorkResult:

@@ -1402,6 +1402,22 @@
         "title": "Envelope[HealthData]",
         "type": "object"
       },
+      "Envelope_SwitchData_": {
+        "properties": {
+          "data": {
+            "$ref": "#/components/schemas/SwitchData"
+          },
+          "meta": {
+            "$ref": "#/components/schemas/Meta"
+          }
+        },
+        "required": [
+          "data",
+          "meta"
+        ],
+        "title": "Envelope[SwitchData]",
+        "type": "object"
+      },
       "ErrorEnvelope": {
         "properties": {
           "error": {
@@ -1425,6 +1441,7 @@
                 "LEDGER_UNAVAILABLE": "#/components/schemas/LedgerUnavailableError",
                 "NEWER_APP_STATE": "#/components/schemas/NewerAppStateError",
                 "NEWER_WORKSPACE": "#/components/schemas/NewerWorkspaceError",
+                "OPEN_UNDER_WAY": "#/components/schemas/OpenUnderWayError",
                 "PLAN_ALREADY_CONFIRMED": "#/components/schemas/PlanAlreadyConfirmedError",
                 "PLAN_EXPIRED": "#/components/schemas/PlanExpiredError",
                 "PLAN_UNKNOWN": "#/components/schemas/PlanUnknownError",
@@ -1543,6 +1560,9 @@
               },
               {
                 "$ref": "#/components/schemas/WorkspaceNotOpenedError"
+              },
+              {
+                "$ref": "#/components/schemas/OpenUnderWayError"
               },
               {
                 "$ref": "#/components/schemas/InternalError"
@@ -2639,6 +2659,88 @@
         ],
         "type": "string"
       },
+      "OpenRequest": {
+        "description": "`retry`: the user's Retry (the module's docstring).",
+        "properties": {
+          "retry": {
+            "default": false,
+            "title": "Retry",
+            "type": "boolean"
+          }
+        },
+        "title": "OpenRequest",
+        "type": "object"
+      },
+      "OpenUnderWayError": {
+        "properties": {
+          "class": {
+            "const": "conflict",
+            "title": "Class",
+            "type": "string"
+          },
+          "code": {
+            "const": "OPEN_UNDER_WAY",
+            "title": "Code",
+            "type": "string"
+          },
+          "correlation_id": {
+            "title": "Correlation Id",
+            "type": "string"
+          },
+          "data_safe": {
+            "title": "Data Safe",
+            "type": "boolean"
+          },
+          "details": {
+            "title": "Details",
+            "type": "null"
+          },
+          "issues": {
+            "items": {
+              "$ref": "#/components/schemas/Issue"
+            },
+            "title": "Issues",
+            "type": "array"
+          },
+          "message": {
+            "title": "Message",
+            "type": "string"
+          },
+          "next_step": {
+            "title": "Next Step",
+            "type": "string"
+          },
+          "retry_after_ms": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Retry After Ms"
+          },
+          "retryable": {
+            "title": "Retryable",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "code",
+          "class",
+          "message",
+          "data_safe",
+          "next_step",
+          "issues",
+          "retryable",
+          "retry_after_ms",
+          "details",
+          "correlation_id"
+        ],
+        "title": "OpenUnderWayError",
+        "type": "object"
+      },
       "PausedReason": {
         "enum": [
           "unfinished_save",
@@ -3170,6 +3272,203 @@
           "start_failed"
         ],
         "type": "string"
+      },
+      "SwitchAction": {
+        "enum": [
+          "stay",
+          "retry",
+          "back"
+        ],
+        "type": "string"
+      },
+      "SwitchData": {
+        "description": "The switch's state (the module's docstring). `text`: the switching text while the current workspace closes;\n`stay`: Stay is offered now; `end`: the latest switch's end, while none is under way; `notices`: the undone notices\nof the latest switch's recover-all.",
+        "properties": {
+          "end": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/SwitchEnd"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "job": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/SwitchJob"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "notices": {
+            "items": {
+              "$ref": "#/components/schemas/BootNotice"
+            },
+            "title": "Notices",
+            "type": "array"
+          },
+          "phase": {
+            "$ref": "#/components/schemas/SwitchPhase"
+          },
+          "previous": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/SwitchWorkspace"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "stay": {
+            "title": "Stay",
+            "type": "boolean"
+          },
+          "target": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/SwitchWorkspace"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "text": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Text"
+          }
+        },
+        "required": [
+          "phase",
+          "target",
+          "previous",
+          "text",
+          "job",
+          "stay",
+          "end",
+          "notices"
+        ],
+        "title": "SwitchData",
+        "type": "object"
+      },
+      "SwitchEnd": {
+        "description": "How the latest switch ended: `workspace` the target's phase and problem (none for Stay), `message` the end's\nown words (\"Switch cancelled.\"), `actions` the screen's (Back opens `previous`).",
+        "properties": {
+          "actions": {
+            "items": {
+              "$ref": "#/components/schemas/SwitchAction"
+            },
+            "title": "Actions",
+            "type": "array"
+          },
+          "message": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Message"
+          },
+          "outcome": {
+            "$ref": "#/components/schemas/SwitchOutcome"
+          },
+          "workspace": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/BootWorkspace"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "required": [
+          "outcome",
+          "message",
+          "workspace",
+          "actions"
+        ],
+        "title": "SwitchEnd",
+        "type": "object"
+      },
+      "SwitchJob": {
+        "description": "The switch's own job (its recover-all or its open): what it shows now (§5.4) and whether Cancel would act.",
+        "properties": {
+          "cancel": {
+            "title": "Cancel",
+            "type": "boolean"
+          },
+          "text": {
+            "title": "Text",
+            "type": "string"
+          }
+        },
+        "required": [
+          "text",
+          "cancel"
+        ],
+        "title": "SwitchJob",
+        "type": "object"
+      },
+      "SwitchOutcome": {
+        "enum": [
+          "OPENED",
+          "STAYED",
+          "NEEDS_USER",
+          "CANCELLED",
+          "NOT_OPENED"
+        ],
+        "type": "string"
+      },
+      "SwitchPhase": {
+        "enum": [
+          "IDLE",
+          "ASSESSING",
+          "CLOSING",
+          "RECOVERING",
+          "OPENING"
+        ],
+        "type": "string"
+      },
+      "SwitchWorkspace": {
+        "description": "A registered workspace: its key, its name and its folder as the registry holds them.",
+        "properties": {
+          "key": {
+            "title": "Key",
+            "type": "string"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          },
+          "path": {
+            "title": "Path",
+            "type": "string"
+          }
+        },
+        "required": [
+          "key",
+          "name",
+          "path"
+        ],
+        "title": "SwitchWorkspace",
+        "type": "object"
       },
       "UnpromotedDetails": {
         "description": "The mutator that is not promoted yet (ADR-0014): its changes are saved only in a test copy.",
@@ -4284,6 +4583,154 @@
         "summary": "Boot",
         "x-ft-scope": "app",
         "x-ft-writes": "none"
+      }
+    },
+    "/api/switch": {
+      "get": {
+        "operationId": "switch_state_api_switch_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Envelope_SwitchData_"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "An error, in the envelope (ARCHITECTURE.md §6)."
+          }
+        },
+        "summary": "Switch State",
+        "x-ft-scope": "app",
+        "x-ft-writes": "none"
+      }
+    },
+    "/api/switch/cancel": {
+      "post": {
+        "operationId": "cancel_api_switch_cancel_post",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Envelope_SwitchData_"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "An error, in the envelope (ARCHITECTURE.md §6)."
+          }
+        },
+        "summary": "Cancel",
+        "x-ft-scope": "app",
+        "x-ft-writes": "none"
+      }
+    },
+    "/api/switch/stay": {
+      "post": {
+        "operationId": "stay_api_switch_stay_post",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Envelope_SwitchData_"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "An error, in the envelope (ARCHITECTURE.md §6)."
+          }
+        },
+        "summary": "Stay",
+        "x-ft-scope": "app",
+        "x-ft-writes": "none"
+      }
+    },
+    "/api/workspaces/{key}/open": {
+      "post": {
+        "operationId": "open_workspace_api_workspaces__key__open_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "key",
+            "required": true,
+            "schema": {
+              "title": "Key",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "anyOf": [
+                  {
+                    "$ref": "#/components/schemas/OpenRequest"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "title": "Body"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Envelope_SwitchData_"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "An error, in the envelope (ARCHITECTURE.md §6)."
+          }
+        },
+        "summary": "Open Workspace",
+        "x-ft-scope": "app",
+        "x-ft-writes": "config"
       }
     },
     "/health": {

@@ -103,15 +103,18 @@ type Phase = Shut | Serving | Closing
 
 @dataclass(frozen=True, slots=True)
 class OpenRecord:
-    """`runs`: the number of the latest recover-all begun (0: none yet); each run gets the next number."""
+    """`runs`: the number of the latest recover-all begun (0: none yet); each run gets the next number. `recovered`:
+    the outcome of the latest recover-all that ended (None: none yet), kept while a workspace is open, so a switch's
+    read-only assessment knows which journals that run left blocking (S0188; §9.1 step 1)."""
 
     phase: Phase
     runs: int
+    recovered: Outcome | None
 
 
 def initial() -> OpenRecord:
     """The record at start: no workspace open, no recover-all yet."""
-    return OpenRecord(Shut(NotRun(), switching=False), 0)
+    return OpenRecord(Shut(NotRun(), switching=False), 0, None)
 
 
 # -- events -----------------------------------------------------------------------------------------------------------
@@ -236,7 +239,9 @@ def _recovery_started(r: OpenRecord, e: RecoveryStarted) -> Step:
             return _refuse(r, "recovery_running")
         case Shut() as shut:
             run = r.runs + 1
-            return Step(OpenRecord(replace(shut, recovery=RecoveryRunning(run)), run), (RecoveryAccepted(run),))
+            return Step(
+                replace(r, phase=replace(shut, recovery=RecoveryRunning(run)), runs=run), (RecoveryAccepted(run),)
+            )
         case Serving() | Closing() as busy:
             return _refuse(r, _busy(busy))
 
@@ -244,7 +249,7 @@ def _recovery_started(r: OpenRecord, e: RecoveryStarted) -> Step:
 def _recovery_finished(r: OpenRecord, e: RecoveryFinished) -> Step:
     match r.phase:
         case Shut(recovery=RecoveryRunning(run=run)) as shut if run == e.run:
-            return Step(replace(r, phase=replace(shut, recovery=RecoveryRan(run, e.outcome))))
+            return Step(replace(r, phase=replace(shut, recovery=RecoveryRan(run, e.outcome)), recovered=e.outcome))
         case _:
             return _refuse(r, "stale_run")
 

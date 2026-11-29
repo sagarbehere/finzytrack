@@ -436,7 +436,8 @@ BOOT_INTERNAL_ERROR = Event(
         Field("exception", Kind.DEBUG_DETAIL),  # its text and traceback: free text that can carry a path
     ),
 )
-"""The boot's probe of its target raised: the target is reported unavailable (`unreadable`), never left recovering."""
+"""The boot's or a switch's probe of its target raised: the target is reported unavailable (`unreadable`), never left
+recovering."""
 BOOT_REGISTRY_REFUSED = Event(
     "boot.registry_refused",
     "warning",
@@ -479,6 +480,29 @@ BOOT_NOT_RECORDED = Event(
 """The boot's open reached `Opened`, but the registry did not record "last opened" (S0184): a known workspace opens
 anyway; a new folder is closed again and not opened (`app.boot.opening`). Never a path (INV-23)."""
 
+SWITCH_ENDED = Event(
+    "switch.ended",
+    "info",
+    "boot",
+    (
+        # how a switch ended (`app.workspaces.switch.End`): its screen, never a key, folder or file (INV-23)
+        Field("outcome", Kind.ENUM, frozenset({"opened", "stayed", "needs_user", "cancelled", "not_opened"})),
+        Field("closed", Kind.ENUM, frozenset({"yes", "no"})),  # whether the workspace open before it had closed
+    ),
+)
+"""A switch has ended (S0188; `app.boot.switching`): what `GET /api/switch` now answers, content-free."""
+SWITCH_INTERNAL_ERROR = Event(
+    "switch.internal_error",
+    "error",
+    "boot",
+    (
+        Field("exception_type", Kind.ID),  # the exception's class name
+        Field("exception", Kind.DEBUG_DETAIL),  # its text and traceback: free text that can carry a path
+    ),
+)
+"""A switch's own thread raised (S0188): the switch ends on its failed screen (`INTERNAL`) or, before the close, keeps
+the open workspace; never left under way."""
+
 # -- Lines the log writes for what is not a registered event -------------------------------------------------------
 
 LIB_RECORD = Event(
@@ -518,6 +542,9 @@ EVENTS = (
     BOOT_ENDED,
     BOOT_INTERNAL_ERROR,
     BOOT_REGISTRY_REFUSED,
+    BOOT_NOT_RECORDED,
+    SWITCH_ENDED,
+    SWITCH_INTERNAL_ERROR,
     LIB_RECORD,
     UNCAUGHT,
     UNREGISTERED,

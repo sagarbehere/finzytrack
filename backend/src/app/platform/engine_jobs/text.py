@@ -43,6 +43,8 @@ CANNOT_STOP_FROM_HERE: Final = (
 CANCELLED: Final = "Cancelled."
 SWITCHING: Final = "Just a moment… switching workspaces."
 SWITCH_FINISHING: Final = "Finishing your change before switching…"
+SWITCH_CANCELLED: Final = "Switch cancelled."
+"""§11's "switch cancelled while its own job was queued" row (S0188): after the close, with Retry and Back."""
 
 
 @dataclass(frozen=True, slots=True)

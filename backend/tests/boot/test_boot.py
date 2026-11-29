@@ -481,3 +481,21 @@ def test_the_registry_events_values_are_the_registrys() -> None:
 
 def test_the_app_config_reasons_are_the_registry_formats_plus_unknown_fields() -> None:
     assert set(get_args(AppConfigInvalidReason.__value__)) == {*get_args(InvalidReason.__value__), "unknown_fields"}
+
+
+def test_the_boot_publishes_its_end_only_after_its_window_has_ended() -> None:
+    """S0188: a switch asked for once the boot shows `Ended` opens its own window; were the boot's end published
+    first, the boot's `exclusive_ended` could close the switch's window under its own jobs, which would then never
+    start (a switch's jobs start only inside a window)."""
+    seen: list[object] = []
+    holder: list[Boot] = []
+
+    def window_ended() -> None:
+        seen.append(holder[0].state())
+
+    boot = Boot(None, probe=lambda _: WorkspaceProbe(Look("missing")), log=RecordingLog(), window_ended=window_ended)
+    holder.append(boot)
+    boot.start(Done(Report(listed=True)))
+    assert boot.wait(5) is not None
+    assert len(seen) == 1
+    assert not isinstance(seen[0], Ended), "the end was published before the boot's window ended"

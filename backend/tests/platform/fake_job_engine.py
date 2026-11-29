@@ -152,6 +152,10 @@ class FakeEngine:
                 if spawn:
                     msg = "the scheduler never lets the client start an engine inside a call"
                     raise AssertionError(msg)
+                if eng is not None and eng.ended != "died":
+                    # as the client's: an engine we ended at rest answers the next call as our end (S0188, S0062 O5;
+                    # `test_engine_client.py::test_a_call_inside_a_job_after_we_ended_its_idle_engine_is_cancelled…`)
+                    return EngineFailure("cancelled", "the job's engine was ended by us")
                 return EngineFailure("crashed", "no engine is running")
             self.calls.append((eng.serial, op))
             self._decided = True

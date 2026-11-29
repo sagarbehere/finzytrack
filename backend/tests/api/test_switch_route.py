@@ -1,0 +1,309 @@
+"""The switch's routes (`app.api.switch`; S0188, BL-0102, BL-0154, BL-0028).
+
+Spec: ARCHITECTURE §4.2 (`/api/workspaces/…`: app scope, "`{key}/open` (the switch, ADR-0063)"); ADR-0018 (app-scoped
+endpoints do not live under `/api/w/{ws}/`); ADR-0063 decision 1 ("Example: in headless mode, tab 1 shows *Personal*;
+tab 2 switches to *Business*. Tab 1's next save names *Personal* and is refused ... It never writes to *Business*");
+INV-28 ("a switch in one tab must never retarget another tab's in-flight request"); engine-jobs §9.1 (Stay, Cancel,
+Retry, Back), §11 ("Switch cancelled."); S0179's "What the switch's mock-up needs" (each state's text and actions).
+"""
+
+from __future__ import annotations
+
+import errno
+from dataclasses import dataclass, field
+from typing import Any
+
+import pytest
+
+from app.api import create_app
+from app.api.boot import boot_router
+from app.api.switch import switch_data, switch_router
+from app.boot.core import Blocked, OpenFailed, WorkspaceOpened
+from app.boot.switching import SwitchView
+from app.platform.engine_jobs.opening import EncryptedFile
+from app.platform.engine_jobs.recovery import NotRecovered
+from app.platform.engine_jobs.text import JobText
+from app.workspaces.access import Unknown
+from app.workspaces.format.assess import LedgerUnavailable
+from app.workspaces.switch import (
+    Assessing,
+    Cancelled,
+    Ending,
+    Idle,
+    NeedsUser,
+    NotOpened,
+    Opened,
+    Opening,
+    Quiescing,
+    Recovering,
+    Stayed,
+    SwitchState,
+    Target,
+)
+from tests.api.support import (
+    FakeContainer,
+    FixedAccess,
+    FixedEngine,
+    IdleSwitch,
+    RecordingLog,
+    SequentialIds,
+    body,
+    client,
+    probe_router,
+)
+from tests.workspaces.test_switch_flow import KA, KB, UNKNOWN_KEY, Rig, opened_a
+from tests.workspaces.test_switch_flow import rig as rig  # the fixture
+
+pytestmark = pytest.mark.cap("CAP-WS-SWITCH")
+
+A = Target(KA, "/w/A", "A")
+B = Target(KB, "/w/B", "B")
+
+
+@dataclass
+class Container:
+    rig: Rig
+    app_version: str = "9.9.9"
+    ids: SequentialIds = field(default_factory=SequentialIds)
+    log: RecordingLog = field(default_factory=RecordingLog)
+    engine: FixedEngine = field(default_factory=FixedEngine)
+
+    @property
+    def workspaces(self) -> Any:
+        return self.rig.record
+
+    @property
+    def boot(self) -> Any:
+        return self.rig
+
+    @property
+    def switch(self) -> Any:
+        return self.rig.switcher
+
+
+def app_of(rig: Rig, calls: list[str] | None = None) -> Any:
+    container = Container(rig)
+    return create_app(
+        lambda: container, routers=(boot_router(), switch_router(), probe_router(calls if calls is not None else []))
+    )
+
+
+def data_of(view: SwitchView) -> dict[str, Any]:
+    return switch_data(view).model_dump(mode="json")
+
+
+def ending(end: object, previous: Target | None = A, notices: tuple[str, ...] = ()) -> SwitchView:
+    return SwitchView(SwitchState(Idle(Ending(B, previous, end, notices)), 1), None, None)  # type: ignore[arg-type]
+
+
+# -- the routes through the app -----------------------------------------------------------------------------------
+
+
+@pytest.mark.inv("INV-28")
+@pytest.mark.inv("INV-31")
+def test_a_switch_through_the_routes_opens_b_and_tab_one_s_save_naming_a_is_refused_never_written_to_b(
+    rig: Rig,
+) -> None:
+    """INV-28's two-tab flow (BL-0028): tab 2 switches to B; tab 1's next save names A and is refused
+    `WORKSPACE_NOT_OPEN`, served nowhere; a save naming B is served in B."""
+    opened_a(rig)
+    calls: list[str] = []
+    app = app_of(rig, calls)
+    tab1, tab2 = client(app), client(app)
+    assert tab1.request("POST", f"/api/w/{KA}/save").status_code == 200  # before the switch: served in A
+    started = tab2.request("POST", f"/api/workspaces/{KB}/open", json={})
+    assert started.status_code == 200, started.text
+    answer = body(started)
+    assert answer["meta"]["workspace_id"] is None  # app-scoped
+    assert answer["data"]["target"]["key"] == KB
+    assert answer["data"]["previous"]["key"] == KA
+    assert rig.switcher.wait(20) is not None
+    done = body(tab2.get("/api/switch"))["data"]
+    assert done["phase"] == "IDLE"
+    assert done["end"]["outcome"] == "OPENED"
+    assert done["end"]["workspace"]["phase"] == "READY"
+    refused = tab1.request("POST", f"/api/w/{KA}/save")
+    assert refused.status_code == 409
+    assert body(refused)["error"]["code"] == "WORKSPACE_NOT_OPEN"
+    assert body(refused)["error"]["details"] == {"open_workspace": KB, "switching": False}
+    assert tab2.request("POST", f"/api/w/{KB}/save").status_code == 200
+    assert calls == [f"save {KA}", f"save {KB}"], "tab 1's save after the switch was served somewhere"
+
+
+@pytest.mark.error_code("OPEN_UNDER_WAY")
+def test_a_switch_while_another_runs_is_refused_open_under_way() -> None:
+    container = FakeContainer(FixedAccess(Unknown()), switch=IdleSwitch())
+    app = create_app(lambda: container, routers=(switch_router(),))
+    r = client(app).request("POST", f"/api/workspaces/{KB}/open")
+    assert r.status_code == 409
+    error = body(r)["error"]
+    assert error["code"] == "OPEN_UNDER_WAY"
+    assert error["retryable"] is True
+    assert error["message"] == "Finzytrack is already opening a workspace."
+
+
+@pytest.mark.error_code("WORKSPACE_UNKNOWN")
+def test_a_switch_to_an_unknown_key_is_refused_through_the_route(rig: Rig) -> None:
+    opened_a(rig)
+    r = client(app_of(rig)).request("POST", f"/api/workspaces/{UNKNOWN_KEY}/open")
+    assert r.status_code == 404
+    assert body(r)["error"]["code"] == "WORKSPACE_UNKNOWN"
+
+
+@pytest.mark.error_code("APP_CONFIG_INVALID")
+def test_a_switch_on_a_refused_registry_is_refused_through_the_route(rig: Rig) -> None:
+    from app.boot.core import AppConfigInvalid, Ended
+
+    rig.build(boot_state=Ended(None, None, None), app_problem=AppConfigInvalid("/x/workspaces.json", "not-json", None))
+    r = client(app_of(rig)).request("POST", f"/api/workspaces/{KB}/open")
+    assert r.status_code == 409
+    assert body(r)["error"]["code"] == "APP_CONFIG_INVALID"
+
+
+def test_a_key_that_is_not_a_registry_key_is_a_validation_failure(rig: Rig) -> None:
+    opened_a(rig)
+    r = client(app_of(rig)).request("POST", "/api/workspaces/..%2Fetc/open")
+    assert r.status_code in (400, 404, 422)
+    assert body(r)["error"]["code"] in ("VALIDATION_FAILED", "ROUTE_NOT_FOUND")
+
+
+def test_stay_and_cancel_through_the_routes_answer_the_state(rig: Rig) -> None:
+    opened_a(rig)
+    app = app_of(rig)
+    idle = body(client(app).request("POST", "/api/switch/stay"))["data"]
+    assert idle["phase"] == "IDLE"
+    assert body(client(app).request("POST", "/api/switch/cancel"))["data"]["phase"] == "IDLE"
+
+
+@dataclass
+class Asking:
+    """The switch's port, recording each request's `retry`."""
+
+    rig: Rig
+    asked: list[bool] = field(default_factory=lambda: [])
+
+    def view(self) -> SwitchView:
+        return self.rig.switcher.view()
+
+    def request(self, key: str, *, retry: bool = False) -> SwitchView:
+        self.asked.append(retry)
+        return self.rig.switcher.request(key, retry=retry)
+
+    def stay(self) -> SwitchView:
+        return self.rig.switcher.stay()
+
+    def cancel(self) -> SwitchView:
+        return self.rig.switcher.cancel()
+
+
+def test_the_retry_body_reaches_the_switch(rig: Rig) -> None:
+    opened_a(rig)
+    port = Asking(rig)
+    container = FakeContainer(FixedAccess(Unknown()), switch=port)  # type: ignore[arg-type]
+    app = create_app(lambda: container, routers=(switch_router(),))
+    assert client(app).request("POST", f"/api/workspaces/{KB}/open", json={"retry": True}).status_code == 200
+    assert rig.switcher.wait(20) is not None
+    assert client(app).request("POST", f"/api/workspaces/{KA}/open").status_code == 200
+    assert rig.switcher.wait(20) is not None
+    assert port.asked == [True, False]
+
+
+def test_the_routes_are_app_scoped_and_only_the_open_writes(rig: Rig) -> None:
+    from app.api.contract import export_openapi
+
+    paths = export_openapi()["paths"]
+    open_op = paths["/api/workspaces/{key}/open"]["post"]
+    assert (open_op["x-ft-scope"], open_op["x-ft-writes"]) == ("app", "config")
+    for path, method in (("/api/switch", "get"), ("/api/switch/stay", "post"), ("/api/switch/cancel", "post")):
+        op = paths[path][method]
+        assert (op["x-ft-scope"], op["x-ft-writes"]) == ("app", "none")
+
+
+# -- the answer's words for each state (S0179's mock-up list) ------------------------------------------------------
+
+
+def test_the_idle_answer_names_no_switch() -> None:
+    data = data_of(SwitchView(SwitchState(Idle(None), 0), None, None))
+    assert data == {
+        "phase": "IDLE",
+        "target": None,
+        "previous": None,
+        "text": None,
+        "job": None,
+        "stay": False,
+        "end": None,
+        "notices": [],
+    }
+
+
+def test_assessing_and_closing_offer_stay_and_closing_shows_the_switching_text() -> None:
+    assessing = data_of(SwitchView(SwitchState(Assessing(1, B, A, retry=False), 1), None, None))
+    assert (assessing["phase"], assessing["stay"], assessing["text"]) == ("ASSESSING", True, None)
+    closing = data_of(SwitchView(SwitchState(Quiescing(1, B, A), 1), None, "Just a moment… switching workspaces."))
+    assert (closing["phase"], closing["stay"], closing["text"]) == (
+        "CLOSING",
+        True,
+        "Just a moment… switching workspaces.",
+    )
+    assert closing["target"] == {"key": KB, "name": "B", "path": "/w/B"}
+
+
+def test_recovering_and_opening_show_the_jobs_text_and_cancel_and_no_stay() -> None:
+    job = JobText("Waiting for: Updating your views…", cancel=True)
+    rec = data_of(SwitchView(SwitchState(Recovering(1, B, A, 7), 1), job, None))
+    assert (rec["phase"], rec["stay"], rec["job"]) == (
+        "RECOVERING",
+        False,
+        {"text": "Waiting for: Updating your views…", "cancel": True},
+    )
+    opening = data_of(SwitchView(SwitchState(Opening(1, B, A, 8, ("undid",)), 1), None, None))
+    assert opening["phase"] == "OPENING"
+    assert opening["notices"] == [{"key": "recovery.undone", "text": "undid"}]
+
+
+def test_an_opened_end_names_the_mirror_phase_and_offers_nothing() -> None:
+    data = data_of(ending(Opened(KB, "WARMING", recorded=True)))
+    assert data["end"]["outcome"] == "OPENED"
+    assert data["end"]["workspace"]["phase"] == "WARMING"
+    assert data["end"]["actions"] == []
+
+
+def test_a_stayed_end_offers_nothing() -> None:
+    assert data_of(ending(Stayed()))["end"] == {"outcome": "STAYED", "message": None, "workspace": None, "actions": []}
+
+
+def test_a_target_that_needs_the_user_shows_its_problem_with_stay_and_retry() -> None:
+    problem = LedgerUnavailable("ledger_missing", "/w/B/main.beancount", errno.ENOENT)
+    end = data_of(ending(NeedsUser(problem)))["end"]
+    assert end["outcome"] == "NEEDS_USER"
+    assert end["actions"] == ["retry", "stay"]
+    assert end["workspace"]["phase"] == "LEDGER_UNAVAILABLE"
+    assert end["workspace"]["problem"]["code"] == "LEDGER_UNAVAILABLE"
+
+
+def test_a_cancelled_switch_says_so_with_retry_and_back() -> None:
+    end = data_of(ending(Cancelled()))["end"]
+    assert end == {
+        "outcome": "CANCELLED",
+        "message": "Switch cancelled.",
+        "workspace": None,
+        "actions": ["back", "retry"],
+    }
+
+
+def test_a_failed_or_blocked_end_shows_the_open_s_problem_and_back_only_with_a_previous_workspace() -> None:
+    failed = data_of(ending(NotOpened(OpenFailed(EncryptedFile("/w/B/x.gpg")))))["end"]
+    assert failed["workspace"]["phase"] == "NOT_OPENED"
+    assert failed["workspace"]["problem"]["code"] == "WORKSPACE_NOT_OPENED"
+    assert failed["actions"] == ["back", "retry"]
+    blocked = data_of(ending(NotOpened(Blocked(NotRecovered(None, None, "no_report"))), previous=None))["end"]
+    assert blocked["workspace"]["phase"] == "RECOVERY_BLOCKED"
+    assert blocked["actions"] == ["retry"]
+
+
+def test_the_opened_answer_is_the_boots_own_wording() -> None:
+    from app.api.boot import workspace_answer
+
+    data = data_of(ending(Opened(KB, "READY", recorded=False)))
+    want = workspace_answer("/w/B", WorkspaceOpened(KB, "READY", recorded=False), None).model_dump(mode="json")
+    assert data["end"]["workspace"] == want

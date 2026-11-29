@@ -13,6 +13,8 @@ need no setup decision, the scheduler's start with the boot's `recover_all`, the
 for that job, assesses the workspace `--workspace` names (else the registry's last opened one, S0184), read-only (a
 missing one is `LEDGER_UNAVAILABLE`, never created, and never stops the start), and opens it when it may
 (`app.boot.opening`: the open job, the record, "last opened"); `GET /api/boot` answers from the handshake on.
+**The switch** (S0188; `app.boot.switching.Switcher`, behind `app.api.switch`'s routes): built here with the record,
+the scheduler, the registry and the boot's opener, so a switch opens its target by the boot's own path.
 
 The API (`app.api.create_app`, S0046) is served by uvicorn on that socket (S0048, BL-0105), with the container the
 composition root builds (`SidecarContainer`: the version, uuid7 ids, the open-workspace record as the workspace gate
@@ -79,10 +81,11 @@ import uvicorn
 from fastapi import FastAPI
 
 from app.api import ApiContainer, create_app
-from app.api.container import EngineStatusSource
+from app.api.container import EngineStatusSource, SwitchPort
 from app.boot.core import assess_app
 from app.boot.opening import BootOpener, boot_target
 from app.boot.sequence import Boot, BootStatus
+from app.boot.switching import Switcher
 from app.domain.text import UntrustedText
 from app.platform.adapters.app_folder import AppFolder, AppFolderRefusal
 from app.platform.adapters.app_folder import prepare as prepare_app_folder
@@ -149,6 +152,7 @@ class SidecarContainer:
     log: EventSink
     boot: BootStatus
     engine: EngineStatusSource  # `/health`'s live engine status (BL-0094): the engine client
+    switch: SwitchPort  # the switch's shell (S0188)
 
 
 @dataclass(frozen=True, slots=True)
@@ -162,6 +166,7 @@ class Wiring:
     registry: WorkspaceRegistry
     workspaces: OpenWorkspace
     boot: Boot
+    switch: Switcher
     api: ApiContainer
 
 
@@ -318,7 +323,8 @@ def wire(args: Args, folder: AppFolder, log: EventSink, app_version: str) -> Wir
     registry = WorkspaceRegistry.load(folder, clock=clock)
     app_problem = assess_app(registry.state(), str(folder.path / REGISTRY_FILE))
     # S0183's verifier (S0184): no open is recorded while the registry is refused, whatever asks for it
-    workspaces = OpenWorkspace(registry, (jobs, plans), app_problem=app_problem is not None)
+    # The scheduler's thread check runs before the record publishes anything (S0187 verifier F2, S0188)
+    workspaces = OpenWorkspace(registry, (jobs, plans), app_problem=app_problem is not None, guard=jobs.check_announcer)
     run = workspaces.begin_recovery()  # the boot's recover-all, numbered before the scheduler queues it (INV-32)
     if isinstance(run, Refused):  # pragma: no cover (a new record is shut and has run nothing)
         msg = f"the boot's recover-all was refused: {run.reason}"
@@ -345,6 +351,18 @@ def wire(args: Args, folder: AppFolder, log: EventSink, app_version: str) -> Wir
         opener=opener,
         window_ended=jobs.exclusive_ended,  # the boot's window is held until the boot ends (`main`: hold_window)
     )
+    # The switch (S0188): its routes start it; it opens its target by the boot's open path (EP-23)
+    switch = Switcher(
+        jobs=jobs,
+        record=workspaces,
+        registry=registry,
+        opener=opener,
+        boot=boot,
+        probe=probe_workspace,
+        app_local_data=args.app_local_data.resolve(),
+        log=log,
+        app_problem=app_problem,
+    )
     return Wiring(
         clock=clock,
         engine=engine,
@@ -353,8 +371,15 @@ def wire(args: Args, folder: AppFolder, log: EventSink, app_version: str) -> Wir
         registry=registry,
         workspaces=workspaces,
         boot=boot,
+        switch=switch,
         api=SidecarContainer(
-            app_version=app_version, ids=Uuid7Ids(), workspaces=workspaces, log=log, boot=boot, engine=engine
+            app_version=app_version,
+            ids=Uuid7Ids(),
+            workspaces=workspaces,
+            log=log,
+            boot=boot,
+            engine=engine,
+            switch=switch,
         ),
     )
 

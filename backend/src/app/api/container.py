@@ -12,6 +12,7 @@ from dataclasses import dataclass
 from typing import Protocol
 
 from app.boot.sequence import BootStatus
+from app.boot.switching import SwitchView
 from app.platform.engine_supervision import SupervisionState
 from app.platform.ids import Ids
 from app.platform.observability import EventSink
@@ -23,6 +24,18 @@ class EngineStatusSource(Protocol):
     in flight and never starting an engine (`app.platform.adapters.engine_client.EngineClient.fresh_state`)."""
 
     def fresh_state(self) -> SupervisionState: ...
+
+
+class SwitchPort(Protocol):
+    """What the switch's routes need (`app.api.switch`; the shell is `app.boot.switching.Switcher`, S0188)."""
+
+    def view(self) -> SwitchView: ...
+
+    def request(self, key: str, *, retry: bool = False) -> SwitchView: ...
+
+    def stay(self) -> SwitchView: ...
+
+    def cancel(self) -> SwitchView: ...
 
 
 class ApiContainer(Protocol):
@@ -43,6 +56,9 @@ class ApiContainer(Protocol):
 
     @property
     def engine(self) -> EngineStatusSource: ...
+
+    @property
+    def switch(self) -> SwitchPort: ...
 
 
 type ContainerFactory = Callable[[], ApiContainer]
