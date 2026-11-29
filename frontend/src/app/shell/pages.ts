@@ -12,20 +12,70 @@ export interface Page {
   readonly path: string
   /** The key pressed with ⌘ (Ctrl on Windows and Linux). */
   readonly key: string
+  /** The one line under the page's title (v0.3's subtitle where it had one; S0175 verifier F8). */
+  readonly description: string
 }
 
 export const PAGES: readonly Page[] = [
-  { id: 'dashboards', label: 'Dashboards', path: '/dashboard', key: '1' },
-  { id: 'import', label: 'Import', path: '/import', key: '2' },
-  { id: 'transactions', label: 'Transactions', path: '/transactions', key: '3' },
-  { id: 'accounts', label: 'Accounts', path: '/accounts', key: '4' },
-  { id: 'budgets', label: 'Budgets', path: '/budgets', key: '5' },
-  { id: 'investments', label: 'Investments', path: '/investments', key: '6' },
-  { id: 'query', label: 'Query', path: '/analyze', key: '7' },
-  { id: 'assistant', label: 'AI Assistant', path: '/assistant', key: '8' },
+  {
+    id: 'dashboards',
+    label: 'Dashboards',
+    path: '/dashboard',
+    key: '1',
+    description: 'Your dashboards of charts and tables',
+  },
+  {
+    id: 'import',
+    label: 'Import',
+    path: '/import',
+    key: '2',
+    description: 'Import transactions from account statements in your configured formats, or with AI',
+  },
+  {
+    id: 'transactions',
+    label: 'Transactions',
+    path: '/transactions',
+    key: '3',
+    description: 'Query and edit transactions from your ledger',
+  },
+  { id: 'accounts', label: 'Accounts', path: '/accounts', key: '4', description: 'Manage your Beancount accounts' },
+  {
+    id: 'budgets',
+    label: 'Budgets',
+    path: '/budgets',
+    key: '5',
+    description: 'Set a budget for any account, effective from a date',
+  },
+  {
+    id: 'investments',
+    label: 'Investments',
+    path: '/investments',
+    key: '6',
+    description: 'Record buys, sales, dividends and other investment activity, and manage prices',
+  },
+  {
+    id: 'query',
+    label: 'Query',
+    path: '/analyze',
+    key: '7',
+    description: 'Run SQL or BQL queries against your financial data',
+  },
+  {
+    id: 'assistant',
+    label: 'AI Assistant',
+    path: '/assistant',
+    key: '8',
+    description: 'Ask about your finances and get help with your ledger',
+  },
 ]
 
-export const SETTINGS: Page = { id: 'settings', label: 'Settings', path: '/settings', key: ',' }
+export const SETTINGS: Page = {
+  id: 'settings',
+  label: 'Settings',
+  path: '/settings',
+  key: ',',
+  description: 'Application preferences and configuration',
+}
 
 /** Every page the shell routes to: the eight areas, then Settings. */
 export const ALL_PAGES: readonly Page[] = [...PAGES, SETTINGS]

@@ -12,7 +12,7 @@ describe('bootView', () => {
   it('shows the shell when the workspace may open', () => {
     expect(bootView(readyAnswer)).toEqual({
       kind: 'ready',
-      workspace: { name: 'Household books', path: '/srv/ledgers/Household books' },
+      workspace: { name: 'Personal', path: '/books/Personal' },
     })
   })
 
@@ -28,7 +28,7 @@ describe('bootView', () => {
     "shows %s in the server's own words, with the workspace it names",
     (code) => {
       const answer = bootAnswers[code]
-      const problem = answer.workspace.problem
+      const problem = answer.workspace?.problem
       if (!problem) throw new Error('fixture without a problem')
       expect(bootView(answer)).toEqual({
         kind: 'problem',
@@ -36,7 +36,7 @@ describe('bootView', () => {
         message: problem.message,
         cause: problem.cause,
         nextStep: problem.next_step,
-        workspace: { name: 'Household books', path: '/srv/ledgers/Household books' },
+        workspace: { name: 'Personal', path: '/books/Personal' },
       })
     },
   )
@@ -49,7 +49,7 @@ describe('bootView', () => {
       message: engineProblem.message,
       cause: engineProblem.cause,
       nextStep: engineProblem.next_step,
-      workspace: { name: 'Household books', path: '/srv/ledgers/Household books' },
+      workspace: { name: 'Personal', path: '/books/Personal' },
     })
   })
 
@@ -69,8 +69,8 @@ describe('bootView', () => {
     const notReadyNoProblem: BootData = {
       ...readyAnswer,
       workspace: {
-        name: 'Household books',
-        path: '/srv/ledgers/Household books',
+        name: 'Personal',
+        path: '/books/Personal',
         phase: 'LEDGER_UNAVAILABLE',
         problem: null,
       },

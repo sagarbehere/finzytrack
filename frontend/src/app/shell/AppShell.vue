@@ -4,11 +4,12 @@
 // the top bar, the notice band and the main region. Until `GET /api/boot` says the workspace may open, the main region
 // shows the boot's state and the menu is inactive (board `BootInShell.dc.html`). One key listener runs the shortcuts
 // (INV-33); `?` and ⌘R work in every state, the others only once the shell is active.
-import { computed, nextTick, ref } from 'vue'
+import { computed, nextTick, ref, watchEffect } from 'vue'
+import { useRoute } from 'vue-router'
 
 import { TooltipProvider } from '../../components/ui/tooltip'
 import BootScreen from '../boot/BootScreen.vue'
-import { useBoot } from '../boot/useBoot'
+import { bootHeading, useBoot } from '../boot/useBoot'
 import AppSidebar from './AppSidebar.vue'
 import type { ShortcutAction } from './keymap'
 import NoticeBand from './NoticeBand.vue'
@@ -25,6 +26,18 @@ const ready = computed(() => (view.value.kind === 'ready' ? view.value : null))
 const workspace = computed(() => {
   const v = view.value
   return v.kind === 'ready' || v.kind === 'problem' ? v.workspace : null
+})
+
+// The window title: the page's ("Budgets - Finzytrack") once the shell is active, else the boot screen's heading.
+const route = useRoute()
+watchEffect(() => {
+  const v = view.value
+  document.title =
+    v.kind !== 'ready'
+      ? bootHeading(v)
+      : route.meta.title === undefined
+        ? 'Finzytrack'
+        : `${route.meta.title} - Finzytrack`
 })
 
 const actions = useShellActions()

@@ -7,8 +7,11 @@
 //   owner, 2026-11-29: "Declare once (Recommended)"), so a screen writes `<Button disabled aria-label="Back">`. The
 //   four are `unknown`, so a component's own prop of the same name keeps its own type (Reka's
 //   `placeholder?: DateValue`; owner, 2026-11-29: "Declare as unknown (Recommended)").
-// - `onClick` (S0175), typed, so a screen writes `<Button @click="…">`: Vue passes the listener to the root element.
-//   It is the one listener listed; any other is refused.
+// - `onClick` (S0175; owner, 2026-11-29: "Accept onClick (Recommended)"), so a screen writes `<Button @click="…">`: Vue
+//   passes the listener to the root element. It is the one listener listed; any other is refused. Typed to take any
+//   arguments (`never[]`), so a component that emits its own `click` with another payload keeps its own type (S0175
+//   verifier F3). Stated limit: a component that neither declares `click` nor passes its attributes to a clickable
+//   root gets no type error for `@click`; only its tests show the click does nothing.
 // Only these names: any other attribute, or a misspelt prop, is still refused (tests/unit/components/fixtures/
 // VendoredAttrs.vue, checked by `vue-tsc`; the list is pinned in tests/unit/gates.test.ts).
 import type { AriaAttributes } from 'vue'
@@ -22,7 +25,7 @@ declare module 'vue' {
     type?: unknown
     disabled?: unknown
     placeholder?: unknown
-    onClick?: (event: MouseEvent) => void
+    onClick?: (...args: never[]) => unknown
   }
   interface HTMLAttributes {
     'data-slot'?: string

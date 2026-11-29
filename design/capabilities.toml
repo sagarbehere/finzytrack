@@ -5910,7 +5910,7 @@ id = "CAP-UI-ROUTER"
 area = "Shell and cross-cutting UI"
 capability = "Per-route scroll restoration of the main pane; document title \"<page> - Finzytrack\""
 v04 = "keep"
-v04_note = "(review:L8v §2.5 #13) S0175: the window title \"<page> - Finzytrack\" built; per-route scroll restoration not yet."
+v04_note = "(review:L8v §2.5 #13) S0175: the window title \"<page> - Finzytrack\" (a boot screen's heading while it shows) built; per-route scroll restoration not yet."
 status = "partial"
 milestone = "M2"
 release_blocking = "yes"
@@ -5920,7 +5920,7 @@ legacy_entry = "`router/index.ts:98-152`"
 demo = "no"
 backlog = []
 adrs = []
-code = ["frontend/src/app/router.ts"]
+code = ["frontend/src/app/router.ts", "frontend/src/app/shell/AppShell.vue"]
 tests = ["frontend/tests/unit/app/shell/shell.test.ts", "frontend/e2e/shell.spec.ts"]
 
 [[capability]]

@@ -11,7 +11,7 @@ import { Kbd } from '../ui/kbd'
 import { Tooltip, TooltipTrigger } from '../ui/tooltip'
 
 const props = defineProps<{ label: string; shortcut?: string; disabled?: boolean }>()
-const emit = defineEmits<{ click: [event: MouseEvent] }>()
+const emit = defineEmits<{ click: [] }>()
 
 const name = computed(() => (props.shortcut === undefined ? props.label : `${props.label} (${props.shortcut})`))
 </script>
@@ -25,7 +25,7 @@ const name = computed(() => (props.shortcut === undefined ? props.label : `${pro
         class="text-muted-foreground"
         :aria-label="name"
         :disabled="props.disabled"
-        @click="emit('click', $event)"
+        @click="emit('click')"
       >
         <slot />
       </Button>

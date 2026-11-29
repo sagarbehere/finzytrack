@@ -797,3 +797,12 @@ Format:
 - Expected effect: the font ships in development builds; the legal review sees it. Metric: none.
 - Status: new.
 - Owner approval: "Yes, pending advice (Recommended)" (2026-11-29, in session, relayed by the coordinator; the question as put: "Inter's licence (OFL-1.1, the standard font licence) was refused by the licence check before; it now passes with a warning under 'pending legal advice', like the Apache-2.0 packages, and goes on the pre-release legal review list (ADR-0042). OK to keep it that way?"). Covers S0174's hand-off commit 6b2af443.
+
+## IMP-0087: agents may add a dependency that is exact-pinned, 14 days old, licence-checked and named in the brief (S0175, 2026-11-29)
+- Trigger: S0175 added vue-router 5.4.0 (in ARCHITECTURE.md §10 as "pinned when first used"), and the S0175 verifier asked whether an agent may add a dependency without the owner; BL-0328's row had had the owner run the install.
+- What changed: process (PROCESS.md §3 step 2). An implementer may add a dependency when it is exact-pinned, at least 14 days old (pnpm's `minimumReleaseAge`, uv's `exclude-newer`, `check_cargo_age.py`), passes the licence check with `THIRD_PARTY_NOTICES` regenerated, and is named in the brief; the hand-off report lists each one, so the owner sees it.
+- PROCESS.md section: §3 step 2.
+- Why: the stack's libraries are decided (ADR-0053, ARCHITECTURE §10); the age rule, the lockfile and the licence check are the gates that matter, and they already run on every push.
+- Expected effect: no slice waits on the owner to run an install. Metric: dependencies added per slice, and any licence or supply-chain finding on them.
+- Status: new.
+- Owner approval: "Keep it; agents may add (Recommended)" (2026-11-29, in session, relayed by the coordinator; the option as put: "Keep vue-router. From now on agents may add a dependency themselves when it is exact-pinned, at least 14 days old (pnpm enforces it), licence-checked and named in the brief; you see each one in the hand-off report."). Covers S0175's hand-off commit 42e06020 and its fix round.

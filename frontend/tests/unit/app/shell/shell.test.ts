@@ -11,19 +11,25 @@ import type { BootData } from '../../../../src/api/schemas'
 import { installShellApp } from '../../../../src/app/install'
 import { bootAnswers, readyAnswer, recoveringAnswer } from '../../fixtures/boot'
 
-function fetchAnswering(answers: BootData[]): typeof fetch {
+/** Each request takes the next answer (the last repeats): a boot answer, 'fail' (no answer from the server) or
+ * 'hang' (no answer yet). */
+type Answer = BootData | 'fail' | 'hang'
+
+function fetchAnswering(answers: Answer[]): typeof fetch {
   let i = 0
   return (input) => {
     const url = input instanceof Request ? input.url : String(input)
     if (!url.endsWith('/api/boot')) return Promise.reject(new Error(`unexpected ${url}`))
     const data = answers[Math.min(i, answers.length - 1)]
     i += 1
+    if (data === 'fail') return Promise.reject(new TypeError('Failed to fetch'))
+    if (data === 'hang') return new Promise<Response>(() => undefined)
     const meta = { request_id: 'r', workspace_id: null, ledger_version: null, config_version: null }
     return Promise.resolve(new Response(JSON.stringify({ data, meta }), { status: 200 }))
   }
 }
 
-async function mountShell(answers: BootData[], path = '/accounts') {
+async function mountShell(answers: Answer[], path = '/accounts') {
   const history = createMemoryHistory()
   const wrapper = mount(App, {
     attachTo: document.body,
@@ -65,7 +71,7 @@ describe('[CAP-UI-NAV] [INV-33] the shell', () => {
     const w = await mountShell([readyAnswer])
     const nav = w.get('nav[aria-label="Main"]')
     expect(nav.text()).toContain('Finzytrack')
-    expect(nav.get('button[aria-haspopup]').text()).toContain('Household books')
+    expect(nav.get('button[aria-haspopup]').text()).toContain('Personal')
     const links = nav.findAll('a')
     // The visible hint beside each name; screen readers get the name and `aria-keyshortcuts` (INV-33).
     expect(links.map((a) => [a.text().replace(/⌘.$/, ''), a.get('span[aria-hidden="true"]').text()])).toEqual([
@@ -103,6 +109,7 @@ describe('[CAP-UI-NAV] [INV-33] the shell', () => {
   it("shows the page's title as its heading and in the window title", async () => {
     const w = await mountShell([readyAnswer], '/budgets')
     expect(w.get('main h1').text()).toBe('Budgets')
+    expect(w.get('main h1 + p').text()).toBe('Set a budget for any account, effective from a date')
     expect(document.title).toBe('Budgets - Finzytrack')
   })
 
@@ -181,5 +188,24 @@ describe('[CAP-UI-HISTORY-BUTTONS] back and forward', () => {
     await new Promise((resolve) => setTimeout(resolve, 0))
     await flushPromises()
     expect(router.currentRoute.value.path).toBe('/budgets')
+  })
+})
+
+describe('[CAP-DATA-BOOT] before the boot answers', () => {
+  it('says it is starting until the first answer, with the menu inactive', async () => {
+    const w = await mountShell(['hang'])
+    expect(w.get('main [role="status"] h1').text()).toBe('Starting Finzytrack…')
+    expect(w.get('nav[aria-label="Main"]').findAll('a')).toHaveLength(0)
+    expect(document.title).toBe('Starting Finzytrack…')
+  })
+
+  it("shows the API layer's message when the server does not answer, and Try again asks again", async () => {
+    const w = await mountShell(['fail', readyAnswer])
+    const alert = w.get('main [role="alert"]')
+    expect(alert.get('h1').text()).toBe('Finzytrack could not get an answer from its server.')
+    await alert.get('button').trigger('click')
+    await flushPromises()
+    expect(w.get('nav[aria-label="Main"]').findAll('a')).toHaveLength(9)
+    expect(w.get('main h1').text()).toBe('Accounts')
   })
 })

@@ -8,6 +8,7 @@
 import { Button } from '../../../../src/components/ui/button'
 import DestructiveButton from '../../../../src/components/app/DestructiveButton.vue'
 import { Input } from '../../../../src/components/ui/input'
+import ClickEmitter from './ClickEmitter.vue'
 import OwnProps from './OwnProps.vue'
 </script>
 
@@ -16,6 +17,7 @@ import OwnProps from './OwnProps.vue'
   <Input id="q" type="search" placeholder="Search" aria-describedby="q-help" aria-invalid="true" disabled />
   <OwnProps :id="7" :placeholder="3" type="a" disabled="never" />
   <Button @click="(event: MouseEvent) => event.preventDefault()">Clickable</Button>
+  <ClickEmitter @click="(id: string) => id.length" />
   <!-- @vue-expect-error a misspelt prop of a vendored component is refused -->
   <Button varient="ghost">Misspelt</Button>
   <!-- @vue-expect-error an attribute outside the listed names is refused on a button -->

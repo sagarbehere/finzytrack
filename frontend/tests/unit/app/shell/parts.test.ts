@@ -37,6 +37,8 @@ describe('[CAP-UI-NAV] the pages', () => {
       ['AI Assistant', '/assistant', '8'],
     ])
     expect([SETTINGS.label, SETTINGS.path, SETTINGS.key]).toEqual(['Settings', '/settings', ','])
+    // Each page has its one line of description for the page header, written without a full stop.
+    for (const page of [...PAGES, SETTINGS]) expect(page.description, page.id).toMatch(/^[A-Z][^.]+[^.\s]$/)
   })
 })
 

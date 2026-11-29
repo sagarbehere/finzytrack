@@ -699,7 +699,7 @@ describe('[EP-22] the attributes the type gate accepts on every component (ADR-0
         '    type?: unknown',
         '    disabled?: unknown',
         '    placeholder?: unknown',
-        '    onClick?: (event: MouseEvent) => void',
+        '    onClick?: (...args: never[]) => unknown',
         '  }',
         '  interface HTMLAttributes {',
         "    'data-slot'?: string",
@@ -758,9 +758,11 @@ describe('[EP-22] the knip config', () => {
         'e2e/**/*.selftest.ts',
         'e2e/harness/selftest/playwright.config.ts',
         'scripts/**/*.mjs', // S0046: Node build tooling (the API type generator) and its dependencies
-        'src/components/ui/*/index.ts', // S0175: each vendored component's public surface, the CLI's barrel
       ],
       project: ['src/**/*.{ts,vue}', 'tests/**/*.ts', 'e2e/**/*.ts', 'scripts/**/*.mjs'],
+      // S0175 (owner, 2026-11-29: "Accept (Recommended)"): the vendored barrels are the CLI's bytes, so their unused
+      // exports are expected; a vendored folder nothing imports is still an unused file.
+      ignoreIssues: { 'src/components/ui/*/index.ts': ['exports'] },
       ignoreDependencies: ['license-checker-rseidelsohn', '@tauri-apps/cli'],
     })
   })

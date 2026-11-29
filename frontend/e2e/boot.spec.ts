@@ -25,6 +25,23 @@ async function serveBoot(page: Page, answers: BootData[]): Promise<{ count: () =
 
 const nav = (page: Page) => page.getByRole('navigation', { name: 'Main' })
 
+/** Whether `locator`'s text is drawn in the theme token `token` (computed colours compared in the page). */
+async function drawnIn(page: Page, selector: string, token: string): Promise<boolean> {
+  return page.evaluate(
+    ([sel, tok]) => {
+      const el = document.querySelector(sel)
+      if (!el) throw new Error(`no ${sel}`)
+      const probe = document.createElement('span')
+      probe.style.color = `var(--${tok})`
+      document.body.append(probe)
+      const want = getComputedStyle(probe).color
+      probe.remove()
+      return getComputedStyle(el).color === want
+    },
+    [selector, token] as const,
+  )
+}
+
 test.describe('[CAP-DATA-BOOT] boot states inside the shell', () => {
   test('the harness workspace boots READY through the real sidecar and the shell is active', async ({ page }) => {
     await page.goto('/accounts')
@@ -32,6 +49,31 @@ test.describe('[CAP-DATA-BOOT] boot states inside the shell', () => {
     const { hint } = await shortcutKeys(page)
     await expect(page.getByRole('button', { name: `Workspace: workspace (${hint('O')})` })).toBeVisible()
     await expect(page.getByRole('heading', { level: 1 })).toHaveText('Accounts')
+    // The current page is drawn in the active item's colours (S0175 verifier F1).
+    expect(await drawnIn(page, 'nav a[aria-current="page"]', 'sidebar-accent-foreground')).toBe(true)
+    expect(await drawnIn(page, 'nav a:not([aria-current])', 'sidebar-foreground')).toBe(true)
+  })
+
+  test("a server that does not answer shows the API layer's message, and Try again asks again", async ({
+    page,
+    problems,
+  }) => {
+    let n = 0
+    await page.route('**/api/boot', async (route) => {
+      n += 1
+      if (n === 1) await route.fulfill({ status: 503, body: 'down' })
+      else await route.fulfill({ json: { data: readyAnswer, meta: META } })
+    })
+    await page.goto('/accounts')
+    const alert = page.getByRole('main').getByRole('alert')
+    await expect(alert.getByRole('heading', { level: 1 })).toBeVisible()
+    await expect(page).toHaveTitle(await alert.getByRole('heading', { level: 1 }).innerText())
+    await checkA11y(page)
+    await alert.getByRole('button', { name: 'Try again' }).press('Enter')
+    await expect(nav(page).getByRole('link')).toHaveCount(9)
+    // The deliberate 503 is the harness's recorded problem (its HTTP error and the console's failed load); no other.
+    expect(problems.filter((p) => !p.includes('/api/boot') && !p.includes('503'))).toEqual([])
+    problems.length = 0
   })
 
   test('while the boot recovers, the shell shows the status and polls until the boot has ended', async ({ page }) => {
@@ -67,6 +109,10 @@ test.describe('[CAP-DATA-BOOT] boot states inside the shell', () => {
         await expect(page.getByRole('heading', { level: 1 })).toHaveText('Welcome to Finzytrack')
       }
       await expect(nav(page).getByRole('link')).toHaveCount(0)
+      // The inactive items are drawn in muted-foreground (visual-language §5; S0175 verifier F1, F2), and the window
+      // title names the screen (F7).
+      expect(await drawnIn(page, 'nav [aria-disabled="true"]', 'muted-foreground')).toBe(true)
+      await expect(page).toHaveTitle(await page.getByRole('heading', { level: 1 }).innerText())
       await expect(page.getByRole('combobox', { name: `Search (${hint('K')})` })).toBeDisabled()
       await page.keyboard.press(`${mod}+1`)
       await expect(page).toHaveURL(/\/accounts$/)

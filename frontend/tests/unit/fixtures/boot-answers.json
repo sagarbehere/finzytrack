@@ -1,0 +1,165 @@
+{
+  "RECOVERING": {
+    "app": {
+      "phase": "RECOVERING",
+      "version": "9.9.9-test"
+    },
+    "workspace": null,
+    "engine": null
+  },
+  "READY": {
+    "app": {
+      "phase": "APP_READY",
+      "version": "9.9.9-test"
+    },
+    "workspace": {
+      "name": "Personal",
+      "path": "/books/Personal",
+      "phase": "READY",
+      "problem": null
+    },
+    "engine": null
+  },
+  "NO_WORKSPACE": {
+    "app": {
+      "phase": "NO_WORKSPACE",
+      "version": "9.9.9-test"
+    },
+    "workspace": null,
+    "engine": null
+  },
+  "LEDGER_UNAVAILABLE": {
+    "app": {
+      "phase": "APP_READY",
+      "version": "9.9.9-test"
+    },
+    "workspace": {
+      "name": "Personal",
+      "path": "/books/Personal",
+      "phase": "LEDGER_UNAVAILABLE",
+      "problem": {
+        "message": "Finzytrack cannot open this workspace.",
+        "data_safe": false,
+        "next_step": "Check that the folder is there and its drive is connected, then press Retry. If you moved it, choose its new place.",
+        "retryable": true,
+        "cause": "The folder /books/Personal is not there. It may have been moved or deleted, or its drive is not connected.",
+        "code": "LEDGER_UNAVAILABLE",
+        "details": {
+          "reason": "folder_missing",
+          "path": "/books/Personal",
+          "errno": null
+        }
+      }
+    },
+    "engine": null
+  },
+  "WS_CONFIG_INVALID": {
+    "app": {
+      "phase": "APP_READY",
+      "version": "9.9.9-test"
+    },
+    "workspace": {
+      "name": "Personal",
+      "path": "/books/Personal",
+      "phase": "WS_CONFIG_INVALID",
+      "problem": {
+        "message": "Finzytrack cannot open this workspace because its workspace file is damaged.",
+        "data_safe": true,
+        "next_step": "Put back the file .finzytrack/workspace.json from a backup, or open another workspace.",
+        "retryable": false,
+        "cause": "Finzytrack cannot read the file /books/Personal/.finzytrack/workspace.json.",
+        "code": "WS_CONFIG_INVALID",
+        "details": {
+          "reason": "not-json",
+          "path": "/books/Personal/.finzytrack/workspace.json",
+          "field": null
+        }
+      }
+    },
+    "engine": null
+  },
+  "NEWER_WORKSPACE": {
+    "app": {
+      "phase": "APP_READY",
+      "version": "9.9.9-test"
+    },
+    "workspace": {
+      "name": "Personal",
+      "path": "/books/Personal",
+      "phase": "NEWER_WORKSPACE",
+      "problem": {
+        "message": "This workspace was set up by a newer version of Finzytrack.",
+        "data_safe": true,
+        "next_step": "Update Finzytrack to open it, or open another workspace.",
+        "retryable": false,
+        "cause": null,
+        "code": "NEWER_WORKSPACE",
+        "details": {
+          "format": 2,
+          "min_reader": 2
+        }
+      }
+    },
+    "engine": null
+  },
+  "RECOVERY_BLOCKED": {
+    "app": {
+      "phase": "APP_READY",
+      "version": "9.9.9-test"
+    },
+    "workspace": {
+      "name": "Personal",
+      "path": "/books/Personal",
+      "phase": "RECOVERY_BLOCKED",
+      "problem": {
+        "message": "Finzytrack cannot open this workspace yet: a change that was not finished could not be undone.",
+        "data_safe": false,
+        "next_step": "Read the details, then press Retry.",
+        "retryable": true,
+        "cause": "Another program changed main.beancount while Finzytrack was saving or undoing a change in Personal. Finzytrack kept the other program's version as a file next to main.beancount whose name contains .kept-. Compare the two files. To undo Finzytrack's unfinished change, delete the kept copy and press Retry. To keep the files as they are now, choose Keep the files as they are now, then delete or move the kept copy before you use the ledger.",
+        "code": "RECOVERY_BLOCKED",
+        "details": {
+          "reason": "stopped",
+          "path": "/books/Personal/main.beancount",
+          "workspace": "k"
+        }
+      }
+    },
+    "engine": null
+  },
+  "ENGINE_UNAVAILABLE": {
+    "app": {
+      "phase": "APP_READY",
+      "version": "9.9.9-test"
+    },
+    "workspace": {
+      "name": "Personal",
+      "path": "/books/Personal",
+      "phase": "RECOVERY_BLOCKED",
+      "problem": {
+        "message": "Finzytrack cannot open this workspace yet: it could not check for unfinished saves.",
+        "data_safe": false,
+        "next_step": "Press Retry. If it keeps failing, reinstall Finzytrack.",
+        "retryable": true,
+        "cause": "Finzytrack could not check for unfinished saves, so no workspace opens yet. Press Retry.",
+        "code": "RECOVERY_BLOCKED",
+        "details": {
+          "reason": "not_listed",
+          "path": null,
+          "workspace": null
+        }
+      }
+    },
+    "engine": {
+      "message": "The ledger engine could not start.",
+      "data_safe": false,
+      "next_step": "Press Retry. If it keeps failing, reinstall Finzytrack.",
+      "retryable": true,
+      "cause": "Finzytrack checks for unfinished saves before it opens a workspace, and it needs the ledger engine for that. No workspace opens until the engine works.",
+      "code": "ENGINE_UNAVAILABLE",
+      "details": {
+        "reason": "cannot_start"
+      }
+    }
+  }
+}

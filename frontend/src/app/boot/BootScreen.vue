@@ -4,7 +4,7 @@
 // heading, its cause sentence, its next step. The ways out the board draws (Retry, Choose its new place, Open another
 // workspace, Keep the files as they are now, Copy diagnostics) need endpoints that do not exist yet (BL-0333).
 import { Button } from '../../components/ui/button'
-import type { ShellBoot } from './useBoot'
+import { bootHeading, type ShellBoot } from './useBoot'
 
 const props = defineProps<{ view: Exclude<ShellBoot, { kind: 'ready' }> }>()
 const emit = defineEmits<{ retry: [] }>()
@@ -17,26 +17,26 @@ const emit = defineEmits<{ retry: [] }>()
       class="bg-card shadow-card flex w-full max-w-md flex-col gap-2 rounded-xl p-5"
     >
       <template v-if="props.view.kind === 'starting'">
-        <h1 class="text-lg font-bold">Starting Finzytrack…</h1>
+        <h1 class="text-lg font-bold">{{ bootHeading(props.view) }}</h1>
       </template>
       <template v-else-if="props.view.kind === 'recovering'">
-        <h1 class="text-lg font-bold">Checking for unfinished saves…</h1>
+        <h1 class="text-lg font-bold">{{ bootHeading(props.view) }}</h1>
         <div aria-hidden="true" class="bg-muted h-1 overflow-hidden rounded-full">
           <div class="bg-primary h-1 w-2/5 animate-pulse rounded-full"></div>
         </div>
         <p class="text-sm">Finzytrack checks for changes that were not finished, then opens your workspace.</p>
       </template>
       <template v-else-if="props.view.kind === 'welcome'">
-        <h1 class="text-lg font-bold">Welcome to Finzytrack</h1>
+        <h1 class="text-lg font-bold">{{ bootHeading(props.view) }}</h1>
         <p class="text-sm">No workspace is open.</p>
       </template>
       <template v-else-if="props.view.kind === 'problem'">
-        <h1 class="text-lg font-bold">{{ props.view.message }}</h1>
+        <h1 class="text-lg font-bold">{{ bootHeading(props.view) }}</h1>
         <p v-if="props.view.cause" class="text-sm">{{ props.view.cause }}</p>
         <p class="text-muted-foreground text-sm">{{ props.view.nextStep }}</p>
       </template>
       <template v-else>
-        <h1 class="text-lg font-bold">{{ props.view.message }}</h1>
+        <h1 class="text-lg font-bold">{{ bootHeading(props.view) }}</h1>
         <p class="text-sm">Check that Finzytrack is still running, then try again.</p>
         <Button class="self-start" @click="emit('retry')">Try again</Button>
       </template>

@@ -1,0 +1,67 @@
+"""The frontend's `GET /api/boot` fixtures are this backend's answers (S0175 verifier F6).
+
+The boot screens show the server's words only, and their tests and the acceptance flows that cannot reach a state
+through the harness's sidecar serve these answers (`frontend/tests/unit/fixtures/boot-answers.json`, read by
+`frontend/tests/unit/fixtures/boot.ts`). This test builds each answer through the route, from the boot states S0173
+defines, and requires the file to hold exactly them, so a changed text or detail in the backend fails here until the
+file is regenerated: `uv run python -m tests.api.test_boot_fixtures` (from `backend/`) prints the file's content.
+"""
+
+from __future__ import annotations
+
+import json
+import sys
+from pathlib import Path
+from typing import Any
+
+import pytest
+
+from app.boot.core import Blocked, Ended, Recovering, boot_end
+from app.domain.paths import WorkspacePath
+from app.platform.engine import JournalFile
+from app.platform.engine_jobs.recovery import Blocking, Journal
+from app.platform.engine_jobs.scheduler import Failed
+from app.platform.errors import EngineUnavailableDetails, ErrorCode, error
+from app.workspaces.format.assess import ConfigInvalid, LedgerUnavailable, Look, Newer, Openable, WorkspaceProbe
+from app.workspaces.format.manifest import Inside, Manifest
+from tests.api.test_boot_route import FOLDER, LINEAGE, boot_answer, ended
+
+pytestmark = pytest.mark.cap("CAP-DATA-BOOT")
+
+FIXTURES = Path(__file__).resolve().parents[3] / "frontend" / "tests" / "unit" / "fixtures" / "boot-answers.json"
+
+
+def answers() -> dict[str, Any]:
+    manifest = Manifest(1, 1, LINEAGE, Inside(WorkspacePath.parse("main.beancount")))
+    ledger = str(FOLDER / "main.beancount")
+    journal = Journal(
+        "/app/local/k/journal", "j1.open", True, "k", LINEAGE, (JournalFile(ledger, "k1", created=False),)
+    )
+    engine_failed = Failed(error(ErrorCode.ENGINE_UNAVAILABLE, EngineUnavailableDetails("cannot_start")))
+    return {
+        "RECOVERING": boot_answer(Recovering()),
+        "READY": boot_answer(ended(Openable(manifest))),
+        "NO_WORKSPACE": boot_answer(Ended(None, None, None)),
+        "LEDGER_UNAVAILABLE": boot_answer(ended(LedgerUnavailable("folder_missing", str(FOLDER)))),
+        "WS_CONFIG_INVALID": boot_answer(
+            ended(ConfigInvalid("not-json", str(FOLDER / ".finzytrack" / "workspace.json")))
+        ),
+        "NEWER_WORKSPACE": boot_answer(ended(Newer(2, 2))),
+        "RECOVERY_BLOCKED": boot_answer(ended(Blocked(Blocking(journal, "stopped", "kept_copy", path=ledger)))),
+        "ENGINE_UNAVAILABLE": boot_answer(boot_end(engine_failed, str(FOLDER), WorkspaceProbe(Look("missing")))),
+    }
+
+
+def rendered() -> str:
+    return json.dumps(answers(), indent=2, ensure_ascii=False) + "\n"
+
+
+def test_the_frontends_boot_fixtures_are_the_backends_answers() -> None:
+    assert FIXTURES.read_text(encoding="utf-8") == rendered(), (
+        "frontend/tests/unit/fixtures/boot-answers.json differs from the backend's answers; regenerate it with "
+        "`uv run python -m tests.api.test_boot_fixtures > ../frontend/tests/unit/fixtures/boot-answers.json`"
+    )
+
+
+if __name__ == "__main__":  # pragma: no cover (the regeneration command in the docstring)
+    sys.stdout.write(rendered())

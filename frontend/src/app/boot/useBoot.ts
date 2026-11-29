@@ -33,3 +33,19 @@ export function useBoot(): UseBoot {
     },
   }
 }
+
+/** The heading of a boot screen, which is also the window's title while it shows (S0175 verifier F7). A problem's
+ * heading is the server's message; the others are the shell's own short texts. */
+export function bootHeading(view: Exclude<ShellBoot, { kind: 'ready' }>): string {
+  switch (view.kind) {
+    case 'starting':
+      return 'Starting Finzytrack…'
+    case 'recovering':
+      return 'Checking for unfinished saves…'
+    case 'welcome':
+      return 'Welcome to Finzytrack'
+    case 'problem':
+    case 'unreachable':
+      return view.message
+  }
+}
