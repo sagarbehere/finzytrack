@@ -13,8 +13,10 @@ No pass asks the network (S0178): the PyPI `pyright` wrapper otherwise asks pypi
 pyright exists, and a slow DNS lookup turned a 6 s check into 50 s. Each child gets OFFLINE_ENV (skip that question;
 run the pyright bundled in the wheel, which is the locked version, never an `npm install`) and loses DROPPED_ENV (a
 forced or Pylance-matched version would fetch another pyright from npm or GitHub and check with it instead of the
-lock's). Other variables pass through. The wrapper still downloads node once with `nodeenv` on a machine with no
-`node` on PATH; every machine that runs the gate has node.
+lock's). Other variables pass through. Stated limits (the wrapper still reaches the network through `nodeenv`): on a
+machine with no `node` on PATH it downloads node once; a parent `PYRIGHT_PYTHON_GLOBAL_NODE=0` does the same even
+with node on PATH, and a parent `PYRIGHT_PYTHON_NODE_VERSION` re-installs node (`nodeenv --force`) on every pass.
+Every machine that runs the gate has node, and neither variable is set by anything here.
 
 Passes only when every pass ran and reported no error; each pass's output is printed under its platform, and a failure
 names it. Used by the T0 pre-push hook and the manual CI run (`ci.yml`), for `backend/` and `engine/`.

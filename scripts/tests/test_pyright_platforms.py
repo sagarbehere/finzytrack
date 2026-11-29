@@ -113,9 +113,11 @@ class Offline(ScratchPackage):
             for line in self.PINNED:
                 self.assertIn(line, env, f"{platform}: the child pyright must see {line.strip()}")
 
-    def test_a_parent_shell_cannot_bring_the_network_back(self) -> None:
-        """Must not pass: the parent's own values (warnings on, bundled off, a forced or Pylance version) reaching
-        the child; each makes the wrapper ask pypi.org, npm or GitHub, or check with another pyright than the lock's."""
+    def test_the_parents_version_and_bundling_variables_do_not_reach_a_pass(self) -> None:
+        """Must not pass: the parent's PYRIGHT_PYTHON_IGNORE_WARNINGS=0, PYRIGHT_PYTHON_USE_BUNDLED_PYRIGHT=0,
+        PYRIGHT_PYTHON_FORCE_VERSION or PYRIGHT_PYTHON_PYLANCE_VERSION reaching the child; each makes the wrapper ask
+        pypi.org, npm or GitHub, or check with another pyright than the lock's. Only these four: the node variables
+        (PYRIGHT_PYTHON_GLOBAL_NODE, PYRIGHT_PYTHON_NODE_VERSION) pass through, a stated limit of the script."""
         self.fake()
         r = self.run_script(parent={"PYRIGHT_PYTHON_IGNORE_WARNINGS": "0", "PYRIGHT_PYTHON_USE_BUNDLED_PYRIGHT": "0",
                                     "PYRIGHT_PYTHON_FORCE_VERSION": "latest",
