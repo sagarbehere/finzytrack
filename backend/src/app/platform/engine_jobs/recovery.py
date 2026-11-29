@@ -29,10 +29,12 @@ reason**; none is skipped (INV-32; model mutant `crash_unmarked`; the cancelled 
 journals undone (for `msg:recovery.undone`), the blocking ones with their reason,
 cause, file, entry, ACL entry and error number and what stands on disk now (`inspection`), and the folders that could
 not be listed. `blocking_for` matches it to a workspace (§8.1 "Afterwards", ADR-0063): a journal blocks a workspace
-whose registry key or lineage id it records, or whose ledger set shares one of its files by `path_key`; a record
-that cannot be read, a journal folder that could not be listed, or a run that never listed (no report) blocks every
-open (fail closed). Retry and Back are this work run again (§9.1 step 6): a fresh listing, so a record that became
-`.resolved` meanwhile is neither tried nor reported (S0061 red team r1 L7).
+whose registry key or lineage id it records, and a copy (or any caller giving `ledger_keys`) that reads one of its
+files by `path_key`; an open is to give no `ledger_keys` (§8.1, BL-0154), so a workspace that shares a file is not
+blocked (INV-32 as reworded on 2026-11-29, BL-0257); a record that cannot be read, a journal folder that could not
+be listed, or a run that never listed (no report) blocks every open (fail closed). Retry and Back are this work run
+again (§9.1 step 6): a fresh listing, so a record that became `.resolved` meanwhile is neither tried nor
+reported (S0061 red team r1 L7).
 
 The screens are BL-0092's.
 """

@@ -2,7 +2,7 @@
 
 This record decides how the app boots, opens workspaces, sets up new ones and migrates their formats.
 
-- **Status:** Accepted. Amended by ADR-0063 (2026-10-27): every unfinished save is recovered before any workspace opens, with a `RECOVERY_BLOCKED` phase; opening a workspace while another is open is a switch.
+- **Status:** Accepted. Amended by ADR-0063 (2026-10-27): every unfinished save is recovered before any workspace opens, with a `RECOVERY_BLOCKED` phase; opening a workspace while another is open is a switch. Amended by ADR-0063's amendment of 2026-11-29 (S0180, BL-0257): `RECOVERY_BLOCKED` blocks the open of the journal's own workspace (also moved or copied), not a workspace only because a file of its ledger set is named by another workspace's journal (this record's "a file of this workspace's ledger set is named by a journal that could not be recovered").
 - **Date:** 2026-10-24
 - **Deciders:** owner
 - **Area:** lifecycle, migrations

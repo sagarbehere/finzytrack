@@ -4,8 +4,8 @@ Spec: INV-31 ("an instance has at most one open workspace; only the open workspa
 ADR-0063 decision 2 ("recovery runs only while no workspace is open (at start before the first open, and at a switch
 after the current workspace has closed and before the target opens)"); INV-32 ("before any workspace opens (at
 start, and at each switch after the current workspace has closed), every write journal of the instance is
-recovered … a journal that cannot be recovered blocks the open of every workspace whose ledger set uses a file it
-names"); engine-jobs §8.1 ("The open of the target starts only after every journal has been recovered or marked
+recovered … a journal that cannot be recovered blocks the open of its own workspace, also when its folder is moved
+or copied"); engine-jobs §8.1 ("The open of the target starts only after every journal has been recovered or marked
 blocking"; "a run that never listed blocks every open"), §9.1 steps 2-6, §9.2; INV-28 and ADR-0063 decision 1 ("Every
 `/api/w/{ws}/…` request whose `{ws}` is registered but not open, also while a switch is closing it, gets `409
 WORKSPACE_NOT_OPEN {open_workspace, switching}` … never redirected"; unknown -> `WORKSPACE_UNKNOWN`; warming ->

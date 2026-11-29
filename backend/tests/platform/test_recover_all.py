@@ -6,8 +6,8 @@ ends the engine; that journal counts as blocking (reason `cancelled`), and recov
 new engine"; "An engine crash during a journal makes that journal blocking (reason `failed`) ... recovery goes on
 with the next journal after the backoff"; "When the engine cannot run ... every journal not yet tried counts as
 blocking (reason `not_tried`)"; Retry "runs `recover_all` again for every journal still `.open`"; "a blocking journal
-blocks every open of a workspace whose ledger set uses a file it names by `path_key`, its own workspace included
-... (matched by the registry key and lineage id the journal records, §6.5)"; "A journal whose file list cannot be
+blocks every open of its own workspace ... (matched by the registry key and lineage id the journal records, §6.5),
+and every copy that would read a file it names (matched by `path_key`)"; "A journal whose file list cannot be
 read blocks every open". First over a scripted job context (each step's answer chosen by the test), then through the
 scheduler with the fake engine (the Cancel, the death and the bound as the table and the shell carry them out).
 """
@@ -438,7 +438,7 @@ def journal(key: str | None = "k1", lineage: str | None = "lin1", keys: tuple[st
     [
         ("k1", None, set[str](), True),  # its own workspace, by registry key
         ("k9", "lin1", set[str](), True),  # its folder opened by Locate or "Open folder…": by lineage
-        ("k2", "lin2", {"/l/prices"}, True),  # another workspace that uses one of its files
+        ("k2", "lin2", {"/l/prices"}, True),  # keys of one of its files (a copy's input; an open gives none)
         ("k2", "lin2", {"/l/other"}, False),  # a workspace that uses none of its files
         (None, None, {"/l/prices"}, True),  # a copy that would read one of its files
         (None, None, {"/l/other"}, False),
