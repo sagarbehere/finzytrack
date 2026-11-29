@@ -229,6 +229,8 @@ def test_saves_not_checked_because_of_the_engine_follow_the_engines_retry(reason
     assert engine["retryable"] is retryable
     if not retryable:
         assert "retry" not in (problem["next_step"] + problem["cause"]).lower()
+    if reason == "app_folder_missing":  # round 3 (R3-F1): the screen's own cause is kept, never the generic one
+        assert "Its data folder was removed or replaced while Finzytrack was open" in problem["cause"]
 
 
 @pytest.mark.error_code("RECOVERY_BLOCKED")

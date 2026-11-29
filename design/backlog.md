@@ -487,20 +487,20 @@ Evidence: `review:L10`, `review:L10-verif`, `review:15`; index `review:99 §4.11
 |---|---|---|---|---|---|---|---|
 | L10-01 | Path-like config fields are confined to the workspace root | Critical (hosted) / none (desktop) | WS-ISOLATION | M2 | open | L11-01, L11.M-5 | `review:L10` |
 | L10-02 | Setup never overwrites an existing ledger; a backup is mandatory | High | WS-LIFECYCLE | M3 | open | — | `review:L10` |
-| L10-04 | One boot sequence; services are built after setup decisions | Medium | WS-LIFECYCLE | M2 | in-progress | — | `review:L10`; S0173 (`app.boot.sequence`: the one order; no workspace service before its assessment) |
+| L10-04 | One boot sequence; services are built after setup decisions | Medium | WS-LIFECYCLE | M2 | done | — | `review:L10`; closed by S0173 (`app.boot.sequence`: the one order; no workspace service before its assessment) |
 | L10-05 | Content packs replace the separate seeding entry points | Medium | WS-LIFECYCLE | M3 | open | — | `review:L10` |
 | L10-06 | A seed file is pristine when its bytes equal any shipped version | Medium | WS-LIFECYCLE | M3 | open | — | `review:L10` |
 | L10-07 | Migrations are idempotent and never delete partially | Medium | WS-LIFECYCLE | M3 | open | — | `review:L10` |
 | L10-08 | Never write a newer format; a newer workspace is refused, with restore | Medium (latent) | WS-LIFECYCLE | M3 | open | — | `review:L10` |
-| L10-09 | Server-side readiness gate (`GET /api/boot`) | Low | WS-LIFECYCLE | M2 | in-progress | — | `review:L10`; S0173 (`app.api.boot`) |
+| L10-09 | Server-side readiness gate (`GET /api/boot`) | Low | WS-LIFECYCLE | M2 | done | — | `review:L10`; closed by S0173 (`app.api.boot`) |
 | L10-10 | One migration framework (no coupled file-mutating engines) | Low | WS-LIFECYCLE | M3 | open | — | `review:L10` |
 | L10-12 | Hosted registry locking and provisioning | Low (hosted) | WS-ISOLATION | post-v0.4 | post-v0.4 | — | `review:L10` |
-| L10-13 | A missing ledger directory shows a boot state | Medium | WS-LIFECYCLE | M2 | in-progress | — | `review:L10`; S0173: the server half (`LEDGER_UNAVAILABLE {folder_missing}` from `GET /api/boot`); the screen is the boot screens' slice after the owner's mock-up review (ADR-0071) |
+| L10-13 | A missing ledger directory shows a boot state | Medium | WS-LIFECYCLE | M2 | in-progress | — | `review:L10`; S0173: the server half (`LEDGER_UNAVAILABLE {folder_missing}` from `GET /api/boot`); the screen half is S0175 (the shell and boot screens, after the owner's mock-up review, ADR-0071), so the row stays in progress |
 | L10-14 | The demo notice says when the demo is the active ledger | Low | WS-LIFECYCLE | M3 | open | — | `review:L10` |
 | L10-15 | Versioned config; dead flags removed; one port default | Low | WS-LIFECYCLE | M3 | open | — | `review:L10` |
 | L10-16 | Per-run lifecycle backups, bounded | Low | WS-LIFECYCLE | M3 | open | — | `review:L10` |
 | L10-18 | Builds of one tag are reproducible | Low | WS-LIFECYCLE | M0 | done | — | `review:L10`; closed by S0027 (the demo generator takes its anchor from `--anchor` or `SOURCE_DATE_EPOCH`, never the clock, and writes into an output folder outside the source tree with `generated-for.json`; tests: same bytes under other clocks and time zones; calling it from the release build is BL-0063) |
-| L10.M-1 | A missing ledger is "ledger unavailable", never created | Med-High | WS-LIFECYCLE | M2 | in-progress | — | `review:L10-verif`; S0173 (`app.workspaces.format.assess`, `app.workspaces.probe`; the P1 test `backend/tests/integrity/test_missing_ledger.py`, tagged `closes("L10.M-1")`) |
+| L10.M-1 | A missing ledger is "ledger unavailable", never created | Med-High | WS-LIFECYCLE | M2 | done | — | `review:L10-verif`; closed by S0173 (`app.workspaces.format.assess`, `app.workspaces.probe`; the P1 test `backend/tests/integrity/test_missing_ledger.py`, tagged `closes("L10.M-1")`) |
 | L10.M-2 | No backup, no write | Medium | WS-LIFECYCLE | M3 | open | — | `review:L10-verif` |
 | L10.M-4 | The setup probe rejects unparseable or non-UTF-8 files | Low | WS-LIFECYCLE | M3 | open | — | `review:L10-verif` |
 

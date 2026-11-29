@@ -107,3 +107,13 @@ Later states (no server state yet, listed so the mock-up can reserve them): `APP
 | R2-F2 | Low | c | Tests only: `test_a_tagged_p1_row_that_is_open_does_not_close`, `test_an_in_progress_row_that_is_not_p1_does_not_close` (each kills one of the filters). |
 | R2-F3 | Low | c | Dropped as a stated limit, product code unchanged: a case-variant spelling (existing parts too) and the macOS firmlink pass F4's refusal; the boot only assesses such a path, so no byte is at risk. The docstring's limit corrected; a symlink case added to the test (kills the mutant without `realpath`). |
 | R2-F4 | Low | d | L10.M-1 dropped from line 1 of `test_workspace_open.py`'s docstring. |
+- Round 3, head `b4f9416d`: PASS WITH FINDINGS (no High, no (a) or (b)). The verifier judged the round-2 extension (a platform refusal offers no Retry) within the owner's rule and true.
+
+| ID | Severity | Class | Disposition |
+|---|---|---|---|
+| R3-F1 | Low | c | Tests only: the round-2 test now pins the `app_folder_missing` cause ("Its data folder was removed or replaced while Finzytrack was open"), so a `not_checked_cause` that always answers the generic sentence fails (the verifier's mutant check fails as it should). |
+
+- Landing: L10-04, L10-09 and L10.M-1 done; L10-13 stays `in-progress`, its screen half is S0175's.
+
+## Retro
+- Build about 150 min, fix about 75 min, 3 verifier rounds, findings 0H/5M/10L (round 1: 3M/5L; round 2: 1M/3L; round 3: 1L). Cheaper gate: a test pinning, for every boot problem, that its outcome sentence, Retry flag and next step agree with what the boot knows (no "safe", no Retry beside a non-retryable engine problem) would have caught F2, F3 and R2-F1 before hand-off. Process checks: invariants 0 catch / 2 false positive (the P1-file no-skip rule on two files that only mentioned L10.M-1; worked around by moving tests and dropping a mention); capabilities 1 catch / 0 false positive (untracked test files named); generated 1 catch / 0 false positive (`keys.gen.ts`, `errors.gen.ts` stale); push gate 1 catch / 0 false positive (a dirty tree refused); gate timer 0 / 0; retired terms 0 / 0; deferrals 0 / 0. Outside the list: privacy scan 1 false positive (an escaped newline before a decorator's `@` read as an email) and 1 catch (a literal system path in a docstring).
