@@ -171,8 +171,8 @@ def app_folder_cause(folder: str) -> str:
     """§11, the boot's open refused a folder that is, holds or is inside one of Finzytrack's own folders (S0173 F4,
     S0176 BL-0330; S0184 round 1, RT-F6): the folder by its full path."""
     return (
-        f"The folder {folder} contains Finzytrack's own data or cache folder, or is inside one. Finzytrack keeps "
-        "its own files apart from your workspaces."
+        f"The folder {folder} is, contains or is inside Finzytrack's own data or cache folder. Finzytrack keeps its "
+        "own files apart from your workspaces."
     )
 
 

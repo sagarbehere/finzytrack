@@ -15,18 +15,20 @@ from __future__ import annotations
 
 import json
 import sys
+import threading
 import time
 from collections.abc import Iterator
 from dataclasses import replace
 from datetime import UTC, datetime
 from pathlib import Path
-from typing import Any
+from typing import Any, cast
 
 import pytest
 from jsonschema import Draft202012Validator
 
 from app.platform.clock import FrozenClock
 from app.platform.engine import EngineRefusal, FolderIdentity
+from app.platform.engine_jobs import opening
 from app.platform.engine_jobs.opening import (
     MAX_TRIES,
     CacheOnShare,
@@ -34,17 +36,21 @@ from app.platform.engine_jobs.opening import (
     EncryptedFile,
     FolderOpen,
     FolderTarget,
+    HoldsAppFolder,
     NotLoadable,
     NotOpened,
     Opened,
     OpenTarget,
+    Vetoed,
+    folder_open_work,
     open_spec,
     submit_folder_open,
     submit_open,
 )
 from app.platform.engine_jobs.queue import JobSpec
-from app.platform.engine_jobs.scheduler import Done, EngineJobs, Failed, JobTicket, WorkResult
-from app.platform.errors import ErrorCode, WritesPausedDetails
+from app.platform.engine_jobs.recovery import NotRecovered
+from app.platform.engine_jobs.scheduler import Done, EngineJobs, Failed, JobContext, JobTicket, WorkResult
+from app.platform.errors import ErrorCode, WritesPausedDetails, error
 from app.platform.observability import Event as LogEvent
 from tests.host_paths import host
 from tests.platform.fake_job_engine import CRASH, FakeEngine
@@ -395,6 +401,7 @@ FOLDER_TARGET = FolderTarget(
     folder=FOLDER, root="ledger/main.bean", lineage="lin2", app_local_data=ALD, app_cache=CACHE
 )
 IDENTITY = {"canonical": host("/Books/Personal"), "key": host("/books/personal")}
+IDENTITY_OBJ = FolderIdentity(host("/Books/Personal"), host("/books/personal"))
 APP_IDS = [{"canonical": str(ALD), "key": str(ALD)}, {"canonical": str(CACHE), "key": str(CACHE)}]
 """The app's own folders' identities, answered after the folder's (S0184 round 1, RT-F6)."""
 
@@ -494,3 +501,58 @@ def test_a_held_boot_window_keeps_other_jobs_out_until_it_is_ended() -> None:
         assert other.wait(DEADLINE) == Done("created")
     finally:
         jobs.close()
+
+
+def test_R2_F1_a_folder_open_that_ran_the_open_retires_its_engine(make: Any) -> None:
+    """§5.1 (S0184 round 2, F1): the engine that ran the folder's `open` loaded the ledger with its plugins (user
+    code), so it is retired after the job and never serves the next one."""
+    rig = make({"identify": [IDENTITY, *APP_IDS], "open": [loaded()]})
+    out = open_folder(rig, {})
+    assert isinstance(out, Done)
+    assert isinstance(out.value, FolderOpen)
+    assert isinstance(out.value.value, Opened)
+    (serial, _), *_ = rig.engine.calls
+    end, step = time.monotonic() + DEADLINE, threading.Event()
+    while (serial, "retire") not in rig.engine.ends and time.monotonic() < end:
+        step.wait(0.01)  # the retire follows the job's end (the scheduler's `Finished`, then its engine's end)
+    assert (serial, "retire") in rig.engine.ends
+
+
+@pytest.mark.parametrize(
+    ("value", "ran"),
+    [
+        (FolderOpen(Opened(1, 0, 1, "published"), IDENTITY_OBJ, "k"), True),
+        (FolderOpen(Vetoed(NotRecovered(None, None)), IDENTITY_OBJ, "k"), False),
+        (FolderOpen(HoldsAppFolder(host("/Books")), IDENTITY_OBJ, None), False),
+        (FolderOpen(NotOpened(error(ErrorCode.INTERNAL)), None, None), False),
+        (None, False),
+    ],
+    ids=["opened", "vetoed", "app-folder", "unidentified", "engine-failed"],
+)
+def test_R2_F1_only_a_folder_open_whose_open_ran_reports_user_code(
+    monkeypatch: pytest.MonkeyPatch, value: FolderOpen | None, ran: bool
+) -> None:
+    """§5.1 (S0184 round 2, F1), both ways: `ran_user_code` is true exactly when the engine's `open` ran; a refusal
+    before it (`identify`, the app's folders, the caller's vet) ran no user code, so its engine may serve on."""
+
+    def ran_to(*_a: object, **_k: object) -> FolderOpen | None:
+        return value
+
+    monkeypatch.setattr(opening, "run_folder_open", ran_to)
+    res = folder_open_work(FOLDER_TARGET, lambda _: "k", CLOCK)(cast("JobContext", None))
+    assert res.ran_user_code is ran
+
+
+def test_R2_F2_an_app_folder_the_engine_cannot_identify_fails_closed(make: Any) -> None:
+    """S0176, S0184 round 1 RT-F6 (round 2, F2): when an app folder's identity is unknown the open does not go ahead
+    (fail closed): no key is chosen and the engine's `open` is never sent."""
+    rig = make({"identify": [IDENTITY, EngineRefusal("engine.internal", "cannot resolve")], "open": [loaded()]})
+    out = open_folder(rig, {})
+    assert isinstance(out, Done)
+    value = out.value
+    assert isinstance(value, FolderOpen)
+    assert isinstance(value.value, NotOpened)
+    assert value.value.error.code == ErrorCode.INTERNAL
+    assert value.key is None
+    assert rig.ops() == ["identify", "identify"]
+    assert ("open.not_loaded", {"why": "unidentified", "job": 2}) in rig.lines()
