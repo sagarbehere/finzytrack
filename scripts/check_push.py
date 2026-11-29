@@ -65,6 +65,7 @@ the doc checks and not the package checks. `--mode` prints `docs` only when, bes
 Anything else, unreadable included, is `full`. The base is the clone's green record, never the remote's tip: a
 mid-slice push puts code on the remote that only the light gate checked (the S0172 journal). Which checks read which
 paths is the S0172 journal's inventory; `test_push_gate.DocsSelectionInventory` keeps the package reads current.
+Its stated limit: a walk from a root bound under another name, a case variant of design, and non-code files are not seen; a reviewer adding a folder walk in package code checks it by hand.
 
 With `--still HEAD_SHA --record MODE` the last step also writes the green record, HEAD_SHA, when the tree check passed,
 MODE is exactly `full` or `docs`, and the check timer's log of this hook run (`last-run-pre-push.json`, its `run` equal

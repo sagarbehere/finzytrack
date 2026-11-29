@@ -964,9 +964,11 @@ _JS_WALK = re.compile(r"\breaddirSync\(|\bglobSync\(|\bwalk\(|\bls-files\b")
 
 
 def python_names_design(text: str) -> set[str]:
-    """How Python code can reach the design folder: a string (an f-string's literal parts included) holding `design`
-    as a path segment (`"design"` in a `/` join, `"../../design"`, `f"{REPO}/design/x"`), or a walk from the repository
-    root (`REPO.rglob`, `os.walk`, `git ls-files`). Comments and bare string statements (docstrings) are not code."""
+    """How Python code can reach the design folder, as far as this scan sees: a string (an f-string's literal parts
+    included) holding `design` as a path segment (`"design"` in a `/` join, `"../../design"`, `f"{REPO}/design/x"`), a
+    string holding `ls-files`, a name REPO, ROOT, REPO_ROOT, repo_root or `parents[n]` followed by `.rglob(`,
+    `.glob(`, `.iterdir(` or `.walk(`, and `os.walk(`. Comments and bare string statements (docstrings) are skipped.
+    Stated limit (S0172 round 2): a walk from a root bound under another name, a case variant of design, and non-code files are not seen; a reviewer adding a folder walk in package code checks it by hand."""
     hits: set[str] = set()
     try:
         tokens = list(tokenize.generate_tokens(io.StringIO(text).readline))
@@ -994,8 +996,9 @@ def python_names_design(text: str) -> set[str]:
 
 
 def script_names_design(text: str) -> set[str]:
-    """The same for TypeScript, JavaScript, Vue and Rust: a quoted string holding `design` as a path segment (or after
-    a `${...}/`), a Vite `?raw` import, or a folder walk. Lines that start a comment are skipped."""
+    """The same for TypeScript, JavaScript, Vue and Rust, as far as this scan sees: a quoted string holding `design` as
+    a path segment (or after a `${...}/`), a string holding `?raw`, and the calls `readdirSync(`, `globSync(`, `walk(`
+    and `ls-files`. Lines that start a comment are skipped. Stated limit (S0172 round 2): a walk from a root bound under another name, a case variant of design, and non-code files are not seen; a reviewer adding a folder walk in package code checks it by hand."""
     hits: set[str] = set()
     for line in text.split("\n"):
         if line.lstrip().startswith(("//", "*", "/*")):
