@@ -34,6 +34,8 @@ calls it needs are bound here, with the same rules:
   `remote()`). **Not shared with the engine** (ADR-0054: neither imports the other; a package bundled into both
   environments for these bindings would add a build and licence surface for no requirement): the same calls are
   bound here, with the same flags, and the Windows runner tests them (`tests/platform/test_app_files.py`).
+  **Stated limit:** `FILE_RENAME_INFORMATION` is packed in its 64-bit layout only (the bundle is x86_64 or arm64; there
+  is no 32-bit build).
 
 Windows only: importing it elsewhere fails.
 """

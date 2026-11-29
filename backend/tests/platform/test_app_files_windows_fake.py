@@ -219,6 +219,18 @@ def test_a_failed_folder_flush_after_the_rename_says_the_new_file_is_in_place(
     assert f"rename({TEMP_HANDLE}, {NAME}, {FOLDER})" in labels(fake)
 
 
+def test_V1_a_failed_folder_flush_still_closes_the_reopened_handle(
+    monkeypatch: pytest.MonkeyPatch, app: AppFolder
+) -> None:
+    """Verifier V1 (S0185 round 1): every handle opened is closed, the folder's flush handle when its flush fails."""
+    fake = FakeWindowsFiles()
+    calls = fake.calls(f"sync({FLUSH_HANDLE})")
+    with pytest.raises(ReplaceFailedError) as caught:
+        as_on_windows(monkeypatch, fake, lambda: replace_app_file(app, NAME, b"new", calls))
+    assert caught.value.replaced
+    assert labels(fake)[-1] == f"close({FLUSH_HANDLE})"
+
+
 def test_a_failed_close_after_the_rename_is_not_a_failure(monkeypatch: pytest.MonkeyPatch, app: AppFolder) -> None:
     fake = FakeWindowsFiles()
     as_on_windows(monkeypatch, fake, lambda: replace_app_file(app, NAME, b"new", fake.calls(f"close({TEMP_HANDLE})")))
@@ -318,10 +330,29 @@ def test_the_rename_replaces_the_name_with_the_folders_handle_as_its_root() -> N
     windows_files().rename_open(nt, TEMP_HANDLE, NAME, dir_fd=FOLDER)
     [(h, cls, raw)] = nt.set
     assert (h, cls) == (TEMP_HANDLE, RENAME_INFO)
-    replace_if_exists, root, length = struct.unpack_from("<I4xQI", raw)
-    assert replace_if_exists == 1
-    assert root == FOLDER
-    assert raw[20 : 20 + length].decode("utf-16-le") == NAME
+    # Read back through an independent layout of FILE_RENAME_INFORMATION (ntifs.h, natural alignment on x64 and
+    # ARM64; red team RT-F3, S0185), never the code's own pack format. 64-bit only: there is no 32-bit build.
+    assert ctypes.sizeof(ctypes.c_void_p) == 8
+    assert (_RenameInfo.Flags.offset, _RenameInfo.RootDirectory.offset) == (0, 8)
+    assert (_RenameInfo.FileNameLength.offset, _RenameInfo.FileName.offset) == (16, 20)
+    assert len(raw) >= ctypes.sizeof(_RenameInfo)  # the kernel's minimum Length (24)
+    info = _RenameInfo.from_buffer_copy(raw[: ctypes.sizeof(_RenameInfo)])
+    assert info.Flags == 1  # ReplaceIfExists (the BOOLEAN in the union's low byte)
+    assert info.RootDirectory == FOLDER
+    assert info.FileNameLength == len(NAME) * 2
+    assert raw[20 : 20 + info.FileNameLength].decode("utf-16-le") == NAME
+
+
+class _RenameInfo(ctypes.Structure):
+    """FILE_RENAME_INFORMATION: union { BOOLEAN ReplaceIfExists; ULONG Flags; }, HANDLE RootDirectory, ULONG
+    FileNameLength, WCHAR FileName[1]."""
+
+    _fields_ = (
+        ("Flags", ctypes.c_uint32),
+        ("RootDirectory", ctypes.c_void_p),
+        ("FileNameLength", ctypes.c_uint32),
+        ("FileName", ctypes.c_uint16 * 1),
+    )
 
 
 @pytest.mark.parametrize("posix", [True, False])

@@ -46,6 +46,14 @@ FAT32, exFAT and ReFS take the same steps, as the engine writes its journals in 
 engine-jobs §6.8 "Limit (Windows durability)": on FAT a power cut during the rename may keep neither entry). The new
 file has the app folder's inherited ACL (no mode bits on Windows). The read goes through the same held, checked
 handle (`windows_files.read_in`: relative, sharing everything, never through a link).
+
+**Stated limits on Windows** (S0185 round 1; refuse first, IMP-0075: nothing but Finzytrack writes in its app folder):
+- a folder link or junction at `<name>.part` makes every replace fail (`EISDIR`, `replaced=False`, no byte touched)
+  until it is removed by hand; POSIX removes such a link;
+- not run on the Windows runner: a junction at either name; a reparse point that is not a link (WOF, dedup, a cloud
+  placeholder) at `<name>`, which the read takes as not a file, so the registry is damaged and every change refused;
+  the share refusal through a mapped drive (the check is the engine's probed `remote()` call); an unreadable file
+  (no mode bits to take away; the POSIX test skips there).
 """
 
 from __future__ import annotations
