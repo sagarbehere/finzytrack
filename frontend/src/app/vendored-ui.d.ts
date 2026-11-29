@@ -10,8 +10,9 @@
 // - `onClick` (S0175; owner, 2026-11-29: "Accept onClick (Recommended)"), so a screen writes `<Button @click="…">`: Vue
 //   passes the listener to the root element. It is the one listener listed; any other is refused. Typed to take any
 //   arguments (`never[]`), so a component that emits its own `click` with another payload keeps its own type (S0175
-//   verifier F3). Stated limit: a component that neither declares `click` nor passes its attributes to a clickable
-//   root gets no type error for `@click`; only its tests show the click does nothing.
+//   verifier F3). Stated limits: a component that neither declares `click` nor passes its attributes to a clickable
+//   root gets no type error for `@click`, and a handler with the wrong event type (a `KeyboardEvent` handler on a
+//   vendored Button) is accepted (S0175 round 2, R2-F4); only tests show either.
 // Only these names: any other attribute, or a misspelt prop, is still refused (tests/unit/components/fixtures/
 // VendoredAttrs.vue, checked by `vue-tsc`; the list is pinned in tests/unit/gates.test.ts).
 import type { AriaAttributes } from 'vue'

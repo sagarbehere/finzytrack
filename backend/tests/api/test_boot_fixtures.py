@@ -11,7 +11,7 @@ from __future__ import annotations
 
 import json
 import sys
-from pathlib import Path
+from pathlib import Path, PurePosixPath
 from typing import Any
 
 import pytest
@@ -24,9 +24,17 @@ from app.platform.engine_jobs.scheduler import Failed
 from app.platform.errors import EngineUnavailableDetails, ErrorCode, error
 from app.workspaces.format.assess import ConfigInvalid, LedgerUnavailable, Look, Newer, Openable, WorkspaceProbe
 from app.workspaces.format.manifest import Inside, Manifest
-from tests.api.test_boot_route import FOLDER, LINEAGE, boot_answer, ended
+from tests.api.test_boot_route import LINEAGE, boot_answer
 
 pytestmark = pytest.mark.cap("CAP-DATA-BOOT")
+
+# POSIX text on every OS, so the answers equal the committed file on the Windows job too (S0175 round 2, R2-F3).
+FOLDER = PurePosixPath("/books/Personal")
+
+
+def ended(workspace: object, engine: EngineUnavailableDetails | None = None) -> Ended:
+    return Ended(str(FOLDER), workspace, engine)  # pyright: ignore[reportArgumentType]
+
 
 FIXTURES = Path(__file__).resolve().parents[3] / "frontend" / "tests" / "unit" / "fixtures" / "boot-answers.json"
 

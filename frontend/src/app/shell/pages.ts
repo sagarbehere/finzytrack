@@ -12,7 +12,9 @@ export interface Page {
   readonly path: string
   /** The key pressed with ⌘ (Ctrl on Windows and Linux). */
   readonly key: string
-  /** The one line under the page's title (v0.3's subtitle where it had one; S0175 verifier F8). */
+  /** The one line under the page's title (S0175 verifier F8): v0.3's subtitle for seven pages; Dashboards had none, and
+   * AI Assistant's v0.3 line is a trust warning with a "Data shared with AI" link, which its vertical's design step
+   * carries forward (CAP-AI-CHAT's row; S0175 round 2, R2-F5), so its empty page has a plain description meanwhile. */
   readonly description: string
 }
 
