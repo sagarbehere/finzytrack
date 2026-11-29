@@ -110,8 +110,9 @@ jobs:
         run: uv sync --locked --directory ../engine
       - name: tests
         # S0147 (BL-0309): the process tests must run here; a refused process probe fails the job instead of skipping.
-        # S0172 (BL-0317): in parallel, as the pre-push hook runs it (`xdist_group` marks keep shared resources on one
-        # worker). The Windows jobs stay serial: their scratch drives and share are fixed letters no local run tried.
+        # S0172 (BL-0317): in parallel, as the pre-push hook runs it (an `xdist_group` mark, set only on a failure seen
+        # in parallel runs, keeps its tests on one worker). The Windows jobs stay serial: their scratch drives and share
+        # are fixed letters no local run tried.
         env:
           FT_REQUIRE_PROCESS_TESTS: "1"
         run: .venv/bin/pytest -q -n auto --dist loadgroup

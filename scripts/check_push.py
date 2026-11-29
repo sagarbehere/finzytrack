@@ -59,8 +59,8 @@ the doc checks and not the package checks. `--mode` prints `docs` only when, bes
   - this clone's green record (`<git-path finzytrack>/green-push`, one full commit name and a newline) names a commit
     that is an ancestor of HEAD (or HEAD itself);
   - every entry of `git diff --raw --no-renames` from it to HEAD is a regular file (mode 100644 or 100755) on both
-    sides, or added or deleted as one, at a path `doc_path` accepts: under `design/` or ending in `.md`, never under
-    `frontend/` (prettier checks Markdown there) and never a path of PACKAGE_READS (what a package check reads),
+    sides, or added or deleted as one, at a path `doc_path` accepts: under `design/` and not a path of PACKAGE_READS
+    (what a package check reads), or exactly one of ROOT_DOCS (the root's Markdown files no package check reads),
     compared without case (a case-insensitive disk holds one file for both spellings).
 Anything else, unreadable included, is `full`. The base is the clone's green record, never the remote's tip: a
 mid-slice push puts code on the remote that only the light gate checked (the S0172 journal). Which checks read which
@@ -294,7 +294,10 @@ PACKAGE_READS = (
     "design/specs/mirror/surface.toml",  # engine tests/mirror/test_surface.py
     "design/demo", "design/s0027-case-probe",  # backend test_gen_demo_script.py: these must not exist
 )
-PACKAGE_MARKDOWN = ("frontend/",)  # `prettier --check .` in frontend/ formats Markdown
+# The root-level documents a docs push may change: a closed list, each read by no package test or tool (S0172 round 1,
+# F1; owner, 2026-11-29: "Narrow the rule (Recommended)"). Markdown anywhere else runs everything: engine tests walk the
+# corpus folders (`corpora/`), prettier checks `frontend/`, and nothing was checked for the rest.
+ROOT_DOCS = ("readme.md", "claude.md", "security.md")
 REGULAR = {"100644", "100755"}
 # What a green run's log must hold, per mode (the hook's run labels; test_push_gate checks them against the hook):
 # every check of the mode except the canary, the per-range checks, the time report and this last step.
@@ -345,9 +348,11 @@ def doc_path(path: str) -> bool:
     if not path or any(part in ("", ".", "..") for part in parts):
         return False
     low = path.lower()
-    if low.startswith(PACKAGE_MARKDOWN) or any(low == p or low.startswith(p + "/") for p in PACKAGE_READS):
+    if low in ROOT_DOCS:
+        return True
+    if any(low == p or low.startswith(p + "/") for p in PACKAGE_READS):
         return False
-    return low.startswith("design/") or low.endswith(".md")
+    return low.startswith("design/")
 
 
 def state_file(name: str) -> str | None:

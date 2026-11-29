@@ -15,6 +15,7 @@ import re
 import subprocess
 import sys
 import tempfile
+import tokenize
 import unittest
 import unittest.mock
 from pathlib import Path
@@ -759,7 +760,7 @@ class DocsMode(Scratch):
                              ("the capability map's source", ("design/capabilities.toml",)),
                              ("the intent table (read only by checks the docs mode runs)",
                               ("design/specs/write-path/intent-table.toml",)),
-                             ("Markdown outside design", ("README.md", "engine/CLAUDE.md", ".claude/agents/x.md"))):
+                             ("the closed list of root documents", ("README.md", "CLAUDE.md", "SECURITY.md"))):
             with self.subTest(label):
                 self.change(*paths)
                 self.assertEqual(self.mode(), "docs\n")
@@ -783,6 +784,13 @@ class DocsMode(Scratch):
                              ("the mirror surface (engine test_surface.py)", ("design/specs/mirror/surface.toml",)),
                              ("a folder the demo test says must not exist", ("design/demo/x.md",)),
                              ("Markdown under frontend (prettier)", ("frontend/CLAUDE.md",)),
+                             # S0172 round 1 (F1): engine tests walk every file of the corpus case folders
+                             ("Markdown in a corpus case folder",
+                              ("corpora/ledgers/parity/documents/docs/Assets/Bank/Checking/2024-02-01.notes.md",)),
+                             ("Markdown beside the formal models", ("formal/tla/engine-jobs/MAPPING.md",)),
+                             ("Markdown in a package", ("engine/CLAUDE.md",)),
+                             ("Markdown for the agents", (".claude/agents/x.md",)),
+                             ("a root document not on the list", ("NOTES.md",)),
                              ("a hook", (".githooks/notes.md.sh",)),
                              ("a lock file", ("engine/uv.lock",)),
                              ("a workflow", (".github/workflows/ci.yml",))):
@@ -948,15 +956,70 @@ class GreenRecord(Scratch):
         self.assertEqual(self.recorded(), "1" * 40 + "\n")
 
 
-class DocsSelectionInventory(unittest.TestCase):
-    """The docs mode's selection, by which checks read which paths (the S0172 journal): code in the package trees that
-    names a `design/` path or a Markdown file is in the reviewed list below, with the paths it reads; each path it
-    reads is one `check_push.doc_path` refuses. Stated limit: the scan sees a path written as a literal (`"design"`,
-    `'design/...'`, `../design/`, `.md` in quotes); a path built from parts, or read through a script the test runs, is
-    not seen (the scripts under `scripts/` that package tests run read no document: `check_engine_boundary.py` and
-    `check_money_dates.py` read Python)."""
+_SEGMENT = re.compile(r"(?:^|[/\\])design(?=[/\\]|$)")  # `design` as a whole path segment
+# read on the code's tokens joined without spaces (`REPO.rglob(`, `parents[3].rglob(`, `os.walk(`)
+_PY_WALK = re.compile(r"(?:REPO|ROOT|REPO_ROOT|repo_root|parents\[\d+\])\)?\.(?:rglob|glob|iterdir|walk)\(|os\.walk\(")
+_JS_STRING = re.compile(r"""(["'`])((?:\\.|(?!\1).)*)\1""")
+_JS_WALK = re.compile(r"\breaddirSync\(|\bglobSync\(|\bwalk\(|\bls-files\b")
 
-    # file -> the document paths it reads (the generators only write theirs; `check_generated.py`, a docs-mode check,
+
+def python_names_design(text: str) -> set[str]:
+    """How Python code can reach the design folder: a string (an f-string's literal parts included) holding `design`
+    as a path segment (`"design"` in a `/` join, `"../../design"`, `f"{REPO}/design/x"`), or a walk from the repository
+    root (`REPO.rglob`, `os.walk`, `git ls-files`). Comments and bare string statements (docstrings) are not code."""
+    hits: set[str] = set()
+    try:
+        tokens = list(tokenize.generate_tokens(io.StringIO(text).readline))
+    except (tokenize.TokenError, SyntaxError):
+        return {"unparsable"}
+    statement_start = (tokenize.NEWLINE, tokenize.INDENT, tokenize.DEDENT, tokenize.NL, tokenize.ENCODING)
+    prev, code = tokenize.NEWLINE, []
+    for tok in tokens:
+        if tok.type == tokenize.STRING:
+            body = re.sub(r"^[rbuRBUfF]*", "", tok.string).strip("\"'")
+            if prev not in statement_start and _SEGMENT.search(body):
+                hits.add("design segment")
+            if prev not in statement_start and "ls-files" in body:
+                hits.add("walk")
+        elif tok.type == getattr(tokenize, "FSTRING_MIDDLE", -1):
+            if _SEGMENT.search(tok.string):
+                hits.add("design segment")
+        elif tok.type != tokenize.COMMENT:
+            code.append(tok.string)
+        if tok.type not in (tokenize.NL, tokenize.COMMENT):
+            prev = tok.type
+    if _PY_WALK.search("".join(code)):
+        hits.add("walk")
+    return hits
+
+
+def script_names_design(text: str) -> set[str]:
+    """The same for TypeScript, JavaScript, Vue and Rust: a quoted string holding `design` as a path segment (or after
+    a `${...}/`), a Vite `?raw` import, or a folder walk. Lines that start a comment are skipped."""
+    hits: set[str] = set()
+    for line in text.split("\n"):
+        if line.lstrip().startswith(("//", "*", "/*")):
+            continue
+        for m in _JS_STRING.finditer(line):
+            if _SEGMENT.search(m.group(2)) or re.search(r"\}/design(?=[/\\]|$)", m.group(2)):
+                hits.add("design segment")
+            if "?raw" in m.group(2):
+                hits.add("?raw")
+        if _JS_WALK.search(line):
+            hits.add("walk")
+    return hits
+
+
+class DocsSelectionInventory(unittest.TestCase):
+    """The docs mode's selection, by which checks read which paths (the S0172 journal): package code (backend, engine,
+    frontend, shell; tests included) that can reach the design folder is in the reviewed lists below, with the paths
+    it reads; each path it reads is one `check_push.doc_path` refuses (S0172 round 1, F2). Stated limit: a path built
+    from parts that never spell `design` as a segment (`"des" + "ign"`, a variable from the environment), or reached
+    through a script the test runs, is not seen (the scripts under `scripts/` that package tests run read only
+    Python: `check_engine_boundary.py`, `check_money_dates.py`). Markdown outside design/ needs no scan: only the
+    closed list `check_push.ROOT_DOCS` is a document there."""
+
+    # file -> the design paths it reads (the generators only write theirs; `check_generated.py`, a docs-mode check,
     # compares them)
     READERS = {
         "backend/scripts/gen_engine_job_texts.py": (),
@@ -969,19 +1032,54 @@ class DocsSelectionInventory(unittest.TestCase):
                                                     "design/generated/engine-job-texts.md"),
         "engine/tests/mirror/test_surface.py": ("design/specs/mirror/surface.toml",),
     }
-    NAMES_A_DOCUMENT = re.compile(r"""["']design["'/]|\.\./design/|["']\.md["']|\*\.md""")
+    # Hits read by hand that reach nothing in design/: each walk starts inside its own package folder.
+    NOT_READERS = {
+        "engine/scripts/probe_windows_share_save.py": "os.walk over the probe's own scratch folder",
+        "engine/src/ledger_engine/ledger/fingerprint.py": "os.walk over a ledger's documents root (corpora or temp)",
+        "engine/tests/ledger/test_save.py": "os.walk over the test's temp folder",
+        "engine/tests/mirror/test_publish.py": "os.walk over a temp or cache folder the test made",
+        "frontend/tests/unit/app/galleryBuild.test.ts": "walks the gallery build's own output folder",
+        "frontend/tests/unit/boundaries.test.ts": "a `?raw` import as a planted lint case (a string, not an import)",
+        "frontend/tests/unit/gates.test.ts": "globSync with cwd = frontend/",
+        "frontend/tests/unit/rawColours.test.ts": "readdirSync under frontend/src",
+    }
 
-    def test_every_package_file_that_names_a_document_is_reviewed(self) -> None:
+    def test_every_package_file_that_can_reach_design_is_reviewed(self) -> None:
         files = subprocess.run(["git", "ls-files", "-z", "--", "backend", "engine", "frontend", "shell"], cwd=REPO,
                                capture_output=True, check=True).stdout.decode().split("\0")
         found = set()
         for rel in files:
-            if not rel or not re.search(r"\.(?:py|pyi|ts|mts|cts|js|mjs|cjs|vue|rs|toml|json)$", rel):
+            if rel.endswith((".py", ".pyi")):
+                hits = python_names_design((REPO / rel).read_text(encoding="utf-8", errors="replace"))
+            elif re.search(r"\.(?:ts|mts|cts|tsx|js|mjs|cjs|vue|rs)$", rel):
+                hits = script_names_design((REPO / rel).read_text(encoding="utf-8", errors="replace"))
+            else:
                 continue
-            text = (REPO / rel).read_text(encoding="utf-8", errors="replace")
-            if self.NAMES_A_DOCUMENT.search(text):
+            if hits:
                 found.add(rel)
-        self.assertEqual(sorted(found), sorted(self.READERS))
+        self.assertEqual(sorted(found), sorted({*self.READERS, *self.NOT_READERS}))
+
+    def test_the_scan_sees_each_way_to_name_the_folder(self) -> None:  # the verifier's F2 mutants and their family
+        for label, text in (
+                ("an f-string path (verifier F2)", 'def t():\n    assert Path(f"{REPO}/design/capabilities.toml")\n'),
+                ("a / join (verifier F2)", 'X = REPO / "design" / "x.md"\n'),
+                ("no slash after it", "X = os.path.join(REPO, '../../design')\n"),
+                ("a Windows separator", 'X = "..\\\\design\\\\x"\n'),
+                ("a walk from the root", "for p in REPO.rglob('*.md'):\n    pass\n"),
+                ("os.walk", "for d, _, f in os.walk(top):\n    pass\n"),
+                ("git ls-files", 'subprocess.run(["git", "ls-files"])\n')):
+            with self.subTest(label):
+                self.assertNotEqual(python_names_design(text), set())
+        for label, text in (("a ?raw import", "import spec from '../../../design/x.md?raw'\n"),
+                            ("a template path", "const p = `${root}/../design`\n"),
+                            ("a walk", "const all = readdirSync(root)\n")):
+            with self.subTest(label):
+                self.assertNotEqual(script_names_design(text), set())
+        for label, text in (("a docstring", '"""See `design/specs/x.md`."""\nX = 1\n'),
+                            ("a comment", "X = 1  # design/specs/x.md\n"),
+                            ("another word", 'X = "designer/x"\nY = "redesign"\n')):
+            with self.subTest(label):
+                self.assertEqual(python_names_design(text), set())
 
     def test_each_path_a_package_reads_is_not_a_doc_path(self) -> None:
         sys.path.insert(0, str(SCRIPTS))
@@ -993,14 +1091,18 @@ class DocsSelectionInventory(unittest.TestCase):
                     self.assertFalse(check_push.doc_path(path))
                     self.assertFalse(check_push.doc_path(path + "/x.md"))
 
-    def test_the_rule_on_its_own(self) -> None:
+    def test_the_rule_on_its_own(self) -> None:  # S0172 round 1 (F1): design/ and the closed root list only
         sys.path.insert(0, str(SCRIPTS))
         import check_push
 
-        for path in ("design/journal/S1.md", "design/capabilities.toml", "README.md", "engine/CLAUDE.md",
-                     "design/specs/write-path/intent-table.toml", "formal/tla/engine-jobs/MAPPING.md"):
+        for path in ("design/journal/S1.md", "design/capabilities.toml", "design/specs/write-path/intent-table.toml",
+                     "README.md", "CLAUDE.md", "SECURITY.md"):
             self.assertTrue(check_push.doc_path(path), path)
         for path in ("design/backlog.md", "design/INVARIANTS.md", "frontend/CLAUDE.md", "frontend/src/x/PATCHES.md",
+                     "corpora/ledgers/parity/documents/docs/Assets/Bank/Checking/2024-02-01.notes.md",
+                     "formal/tla/engine-jobs/MAPPING.md", "engine/CLAUDE.md", "backend/CLAUDE.md",
+                     ".claude/agents/verifier.md", "scripts/windows_hand_check/README.md", "corpora/README.md",
+                     "NOTES.md", "CHANGELOG.md", "docs/README.md",
                      "backend/src/a.py", "design/x.py.md/../a.py", "scripts/x.py", "design.md/x.py", "a.mdx",
                      "design/demo", "Design/Backlog.md", "", "design/"):
             self.assertFalse(check_push.doc_path(path), path)

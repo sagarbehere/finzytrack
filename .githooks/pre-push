@@ -77,9 +77,9 @@ run "cargo 14-day rule (new entries verified)" --size-dependent python3 scripts/
 # step that passed, including a failing step, runs everything.
 # S0172 (BL-0317; owner, 2026-11-28, IMP-0081): `docs` when every path changed since this clone's green record (the
 # last commit that passed a full or docs gate here, written by the last step below) is a document no package check
-# reads: under design/ or Markdown, never Markdown under frontend/ nor a document a package test reads
-# (check_push.PACKAGE_READS, from the S0172 journal's inventory). Then the doc checks run and the package checks do
-# not. Anything but exactly `docs` runs the package checks.
+# reads: under design/ but not one a package test reads (check_push.PACKAGE_READS, from the S0172 journal's
+# inventory), or one of the closed list of root documents (check_push.ROOT_DOCS). Then the doc checks run and the
+# package checks do not. Anything but exactly `docs` runs the package checks.
 if ! mode="$(printf '%s\n' "$refs" | python3 scripts/check_push.py --mode)"; then mode="full"; fi
 if [[ "$mode" != "mid-slice" ]]; then
   # In parallel, one process per test class; the same tests as `unittest discover -s scripts/tests` (S0034).
@@ -105,8 +105,9 @@ if [[ "$mode" != "mid-slice" ]]; then
       run "import contracts" bash -c "cd backend && .venv/bin/lint-imports"
       run "declared dependencies" bash -c "cd backend && .venv/bin/deptry src"
       # S0147 (BL-0309): the process tests must run here; a refused process probe fails the run instead of skipping.
-      # S0172 (BL-0317): in parallel, one worker per CPU; tests that share a resource carry `xdist_group` marks, which
-      # `--dist loadgroup` keeps on one worker; `-x` stops every worker at the first failure.
+      # S0172 (BL-0317): in parallel, one worker per CPU; `-x` stops every worker at the first failure. `--dist
+      # loadgroup` keeps a test with an `xdist_group` mark on one worker; a mark is set only on a failure seen in
+      # parallel runs (none needed so far).
       run "backend tests" bash -c "cd backend && FT_REQUIRE_PROCESS_TESTS=1 .venv/bin/pytest -q -x -n auto --dist loadgroup --junitxml='$reports/backend.xml'"
     fi
     # The ledger engine, its own environment (S0035, ADR-0054): format, lint, strict types and tests, incl. its
