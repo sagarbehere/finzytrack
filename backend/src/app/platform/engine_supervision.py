@@ -33,8 +33,12 @@ reference of this table is `design/generated/statecharts/engine-supervision.md`.
 - **The bytecode directory** (§5.1): a `Spawn` may use it; a handshake that fails while it was used deletes it
   (`DiscardBytecode`) and spawns once without it, not counted as a stop.
 - **Backoff.** A restart after n counted stops waits `delays[n-1]` from the last stop (the last delay repeats); time
-  already passed counts. There is no "window passed" event: nothing observes time between calls, so every
-  `Request` carries the time and the table prunes the stops itself.
+  already passed counts. There is no "window passed" timer: every `Request` carries the time and the table prunes
+  the stops itself, and so does a reader's `Look` between calls (BL-0094: `/health`), which turns an `Unavailable`
+  engine whose window let a stop go into `Crashed` and starts nothing.
+- **How a stop ended** (BL-0094; failure-modes E4): `Ended` and `Exited` carry the exit of an engine that ended by
+  itself, when the client could read it; the stop's state, the caller's failure and the `engine.stopped` line carry
+  it on. Our own ends carry none.
 - **Never resent.** The table never sends a request: only the caller's `Send` from `Ready` enters `Busy`.
 """
 
@@ -145,10 +149,13 @@ class Finishing:
 
 @dataclass(frozen=True, slots=True)
 class Crashed:
-    """The engine stopped (`last` says how) and the bound is not reached: the next request restarts it."""
+    """The engine stopped (`last` says how) and the bound is not reached: the next request restarts it. `returncode`:
+    the exit of an engine that ended by itself, when it was read (`Ended`, `Exited`; BL-0094), as `subprocess` gives
+    it (a negative number is the signal)."""
 
     stops: Stops
     last: StopKind
+    returncode: int | None = None
 
 
 @dataclass(frozen=True, slots=True)
@@ -161,10 +168,12 @@ class Restarting:
 
 @dataclass(frozen=True, slots=True)
 class Unavailable:
-    """`max_crashes` stops in the window: requests are refused until the window lets one go, or a reset."""
+    """`max_crashes` stops in the window: requests are refused until the window lets one go (a `Request`, or a `Look`
+    between calls), or a reset. `returncode`: as `Crashed`'s, of the last stop."""
 
     stops: Stops
     last: StopKind
+    returncode: int | None = None
 
 
 @dataclass(frozen=True, slots=True)
@@ -263,10 +272,12 @@ class Answered:
 @dataclass(frozen=True, slots=True)
 class Ended:
     """The engine's output ended (it exited) or its input broke while the request was in flight, and we did not end
-    it; in `Finishing`, the end awaited after a violation past the commit point."""
+    it; in `Finishing`, the end awaited after a violation past the commit point. `returncode`: its exit, if read
+    (BL-0094); never given in `Finishing`, where the end is the one our closed input caused."""
 
     detail: str
     now: float
+    returncode: int | None = None
 
 
 @dataclass(frozen=True, slots=True)
@@ -286,10 +297,12 @@ class ViolatedPastCommit:
 
 @dataclass(frozen=True, slots=True)
 class Exited:
-    """The engine was found exited between requests (noticed at the next request)."""
+    """The engine was found exited between requests (noticed at the next request, at `close()`, or by a reader of the
+    status, `EngineClient.fresh_state`; BL-0094). `returncode`: its exit, if read."""
 
     detail: str
     now: float
+    returncode: int | None = None
 
 
 @dataclass(frozen=True, slots=True)
@@ -326,6 +339,14 @@ class Close:
     """Stop the engine for good (`close()`): at rest, or observed by the call in flight that it ended."""
 
 
+@dataclass(frozen=True, slots=True)
+class Look:
+    """A reader of the status looks between calls (`EngineClient.fresh_state`, for `/health`; BL-0094) at monotonic
+    time `now`: an `Unavailable` engine whose window has let a stop go is no longer unavailable. Starts nothing."""
+
+    now: float
+
+
 type SupervisionEvent = (
     Request
     | Spawned
@@ -345,6 +366,7 @@ type SupervisionEvent = (
     | Retired
     | Reset
     | Close
+    | Look
 )
 
 # -- Effects ----------------------------------------------------------------------------------------------------------
@@ -453,24 +475,33 @@ def _stopped(
     end: bool,
     fail: bool,
     count: bool = True,
+    returncode: int | None = None,
 ) -> Step:
     """Record a stop (unless `count` is False: the engine ended, the stops stay as they were); at the bound the engine
-    is `Unavailable` from this stop on."""
+    is `Unavailable` from this stop on. `returncode` (BL-0094): how an engine that ended by itself ended, carried by
+    the state and the caller's failure, and logged as counts written in every mode (`exit_code`, `signal`), only
+    when it was read."""
     kept = (*counted(policy, stops, now), *((now,) if count else ()))[-policy.max_crashes :]
     if kind == "start_failed":
         logged = Log(ENGINE_START_FAILED, {"kind": kind, "detail": detail})
     else:
-        logged = Log(ENGINE_STOPPED, {"kind": kind, "detail": detail})
+        how: dict[str, object] = {}
+        if returncode is not None:
+            how = {
+                "exit_code": returncode if returncode >= 0 else None,
+                "signal": -returncode if returncode < 0 else None,
+            }
+        logged = Log(ENGINE_STOPPED, {"kind": kind, "detail": detail, **how})
     effects: list[Effect] = [End()] if end else []
     effects.append(logged)
     state: SupervisionState
     if len(kept) >= policy.max_crashes:
-        state = Unavailable(kept, kind)
+        state = Unavailable(kept, kind, returncode)
         effects.append(Log(ENGINE_UNAVAILABLE, {"stops": len(kept)}))
     else:
-        state = Crashed(kept, kind)
+        state = Crashed(kept, kind, returncode)
     if fail:
-        effects.append(Fail(EngineFailure(kind, detail)))
+        effects.append(Fail(EngineFailure(kind, detail, returncode)))
     return Step(state, tuple(effects))
 
 
@@ -573,7 +604,7 @@ def _send(p: RestartPolicy, s: Ready, e: Send) -> Step:
 
 
 def _exited(p: RestartPolicy, s: Ready, e: Exited) -> Step:
-    return _stopped(p, s.stops, e.now, "crashed", e.detail, end=True, fail=False)
+    return _stopped(p, s.stops, e.now, "crashed", e.detail, end=True, fail=False, returncode=e.returncode)
 
 
 def _ready_reset(p: RestartPolicy, s: Ready, e: Reset) -> Step:
@@ -589,7 +620,9 @@ def _answered(p: RestartPolicy, s: Busy, e: Answered) -> Step:
 
 
 def _ended(p: RestartPolicy, s: Busy, e: Ended) -> Step:
-    return _stopped(p, s.stops, e.now, "crashed", e.detail, end=True, fail=True, count=s.counted)
+    return _stopped(
+        p, s.stops, e.now, "crashed", e.detail, end=True, fail=True, count=s.counted, returncode=e.returncode
+    )
 
 
 def _violated(p: RestartPolicy, s: Busy, e: Violated) -> Step:
@@ -629,6 +662,15 @@ def _unavailable_request(p: RestartPolicy, s: Unavailable, e: Request) -> Step:
         detail = f"the engine stopped {len(stops)} times in {p.window:g} s; not restarting yet"
         return Step(s, (Fail(EngineFailure("unavailable", detail)),))
     return _start(p, stops, s.last, e.now)
+
+
+def _unavailable_look(p: RestartPolicy, s: Unavailable, e: Look) -> Step:
+    """BL-0094: once the window has let a stop go, the engine is stopped below the bound (the next request starts it,
+    after the backoff still due, as it would from `Unavailable`); while the bound holds, nothing changes."""
+    stops = counted(p, s.stops, e.now)
+    if len(stops) >= p.max_crashes:
+        return Step(s)
+    return Step(Crashed(stops, s.last, s.returncode))
 
 
 def _incompatible_request(p: RestartPolicy, s: Incompatible, e: Request) -> Step:
@@ -738,6 +780,7 @@ ROWS: tuple[tuple[type, type, Handler, tuple[type, ...], tuple[type, ...], str],
         "refused while the bound holds in the window",
     ),
     (Unavailable, Reset, _to_idle, (Idle,), (), ""),
+    (Unavailable, Look, _unavailable_look, (Unavailable, Crashed), (), "a reader between calls: the window passed"),
     (Unavailable, Close, _close_at_rest, (Closed,), (Log,), ""),
     (Incompatible, Request, _incompatible_request, (Incompatible,), (Fail,), "never retried"),
     (Incompatible, Reset, _to_idle, (Idle,), (), ""),
@@ -781,6 +824,7 @@ EVENTS: tuple[type, ...] = (
     Retired,
     Reset,
     Close,
+    Look,
 )
 
 

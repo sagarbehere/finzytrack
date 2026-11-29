@@ -2816,3 +2816,164 @@ def test_S0100_r1_the_bytecode_fill_never_makes_the_app_folder(tmp_path: Path) -
     _Filler(command.bytecode, None, PosixGroupOps(), log)._run()  # pyright: ignore[reportPrivateUsage]
     assert not app.exists(), "the fill made the app folder again"
     assert [f["outcome"] for f in seen] == ["fill_failed"]
+
+
+# -- BL-0094: the status is current, and a stop says how the engine ended (failure-modes E1, E4) --------------------
+
+EXITS_ON_REQUEST = r"""
+import json, sys
+req = json.loads(sys.stdin.readline())
+sys.stdout.write(json.dumps({"v": 2, "id": req["id"], "op": "handshake", "ok": True,
+    "result": {"protocol": 2, "engine_version": "0", "beancount_version": "3.2.0"}}) + "\n")
+sys.stdout.flush()
+sys.stdin.readline()
+sys.exit(3)
+"""
+
+
+def spawn_counter() -> tuple[list[int], Callable[[int], None]]:
+    spawned: list[int] = []
+    return spawned, spawned.append
+
+
+def test_a_fresh_state_never_says_ready_for_an_engine_killed_between_requests(fake_time: FakeTime) -> None:
+    """BL-0094, must-not-pass (failure-modes E1 "Between requests": "meanwhile `state` still says `Ready`"): an idle
+    engine killed by SIGKILL, dead though its reaper has not seen it yet, is never reported `Ready`: the look feeds the
+    table the stop it is, with its signal, and starts no engine."""
+    ops = SlowToNotice()
+    events = Events()
+    spawned, on_spawned = spawn_counter()
+    c = EngineClient(
+        engine_command(),
+        monotonic=fake_time.monotonic,
+        pause=fake_time.pause,
+        group_ops=ops,
+        log=events,
+        on_engine_spawned=on_spawned,
+    )
+    try:
+        assert isinstance(c.start(), EngineInfo)
+        pid = c.pid
+        assert pid is not None
+        kill(pid)
+        assert wait_until(lambda: not alive(pid))  # a zombie: dead, not reaped, not yet seen by the reaper
+        assert isinstance(c.state, Ready), "the published state moved by itself: the test proves nothing then"
+        state = c.fresh_state()
+        assert isinstance(state, Crashed), f"a dead engine was reported {type(state).__name__}"
+        assert state.returncode == -signal.SIGKILL
+        assert c.pid is None
+        assert spawned == [1], "a look started an engine"
+        stops = [f for e, f in events.seen if e.name == "engine.stopped"]
+        assert stops == [
+            {"kind": "crashed", "detail": "the engine exited between requests", "exit_code": None, "signal": 9}
+        ]
+    finally:
+        ops.release.set()
+        c.close()
+
+
+def test_a_fresh_state_of_a_running_idle_engine_is_ready_and_changes_nothing(client: EngineClient) -> None:
+    """The must-pass beside it: a live engine is `Ready`, the same engine, and nothing is logged as a stop."""
+    assert isinstance(client.start(), EngineInfo)
+    pid = client.pid
+    state = client.fresh_state()
+    assert isinstance(state, Ready)
+    assert state.pid == pid == client.pid
+    assert alive(state.pid)
+
+
+def test_a_fresh_state_is_no_longer_unavailable_once_the_window_passed_and_starts_nothing(fake_time: FakeTime) -> None:
+    """BL-0094 (failure-modes Gap 7: "`Unavailable` until the next request"): three stops make the engine unavailable;
+    once the window has let the oldest go, a look says it is stopped below the bound, and no engine is started."""
+    spawned, on_spawned = spawn_counter()
+    c = EngineClient(
+        engine_command(), monotonic=fake_time.monotonic, pause=fake_time.pause, on_engine_spawned=on_spawned
+    )
+    try:
+        for _ in range(3):
+            assert c.ping() == Pong()
+            pid = c.pid
+            assert pid is not None
+            kill(pid)
+            assert stopped(pid)
+        unavailable = c.fresh_state()
+        assert isinstance(unavailable, Unavailable)
+        fake_time.now = unavailable.stops[0] + RestartPolicy().window - 0.001
+        assert isinstance(c.fresh_state(), Unavailable), "the window had not passed yet"
+        fake_time.now += 0.001  # the oldest stop is one window old: it has left the window
+        state = c.fresh_state()
+        assert isinstance(state, Crashed), f"still {type(state).__name__} after the window"
+        assert state.returncode == -signal.SIGKILL
+        assert len(spawned) == 3, "a look started an engine"
+        assert c.pid is None
+        assert c.ping() == Pong()  # the next request starts it, as it would have from Unavailable
+    finally:
+        c.close()
+
+
+def test_a_fresh_state_during_a_call_answers_at_once_and_changes_nothing(fake_time: FakeTime) -> None:
+    """BL-0094: "without waiting for a call in flight": a look while a request is out answers at once with `Busy`."""
+    c = EngineClient(stand_in(STALLS), monotonic=fake_time.monotonic, pause=fake_time.pause)
+    try:
+        assert isinstance(c.start(), EngineInfo)
+        t, out = in_thread(lambda: c.call("anything", {}))
+        assert wait_until(lambda: "marker: request read" in c.stderr_tail())
+        began = time.monotonic()
+        state = c.fresh_state()
+        assert time.monotonic() - began < 1.0, "a look waited for the call in flight"
+        assert isinstance(state, Busy)
+        assert t.is_alive()
+        pid = c.pid
+        assert pid is not None
+        kill(pid)
+        t.join(DEADLINE)
+        assert len(out) == 1
+    finally:
+        c.close()
+
+
+def test_an_engine_killed_mid_request_fails_the_caller_with_its_signal(client: EngineClient) -> None:
+    """BL-0094 (failure-modes E4): the caller's failure and the table's stop carry how the engine ended."""
+    client.start()
+    pid = client.pid
+    assert pid is not None
+    t, out = in_thread(lambda: client.call("test.stall", {}))
+    assert wait_until(lambda: "stalling" in client.stderr_tail())
+    kill(pid)
+    t.join(DEADLINE)
+    failure = out[0]
+    assert isinstance(failure, EngineFailure)
+    assert (failure.kind, failure.returncode) == ("crashed", -signal.SIGKILL)
+    state = client.state
+    assert isinstance(state, Crashed)
+    assert state.returncode == -signal.SIGKILL
+
+
+def test_an_engine_that_exits_by_itself_mid_request_carries_its_code_not_a_signal(fake_time: FakeTime) -> None:
+    """The must-not-pass for "killed by the system": an engine that exits with a code is not called signalled, even
+    though the drain then signals its group."""
+    c = EngineClient(stand_in(EXITS_ON_REQUEST), monotonic=fake_time.monotonic, pause=fake_time.pause)
+    try:
+        assert isinstance(c.start(), EngineInfo)
+        failure = c.call("anything", {})
+        assert isinstance(failure, EngineFailure)
+        assert (failure.kind, failure.returncode) == ("crashed", 3)
+    finally:
+        c.close()
+
+
+def test_our_own_ends_carry_no_exit(fake_time: FakeTime) -> None:
+    """A Cancel is our end, never a stop (§5.3): its failure claims no exit, though the engine died by our SIGKILL."""
+    c = EngineClient(stand_in(STALLS), monotonic=fake_time.monotonic, pause=fake_time.pause)
+    try:
+        assert isinstance(c.start(), EngineInfo)
+        t, out = in_thread(lambda: c.call("anything", {}))
+        assert wait_until(lambda: "marker: request read" in c.stderr_tail())
+        c.end("cancel")
+        t.join(DEADLINE)
+        failure = out[0]
+        assert isinstance(failure, EngineFailure)
+        assert (failure.kind, failure.returncode) == ("cancelled", None)
+        assert isinstance(c.fresh_state(), Idle)
+    finally:
+        c.close()

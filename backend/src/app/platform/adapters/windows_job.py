@@ -316,6 +316,17 @@ class EngineJob:
     def leader_exited(self) -> bool:
         return self._ended(self._leader)
 
+    def exit_status(self) -> int | None:
+        """The ended leader's exit code (BL-0094), without closing anything; None if Windows would not say. Windows
+        has no signals: `TerminateProcess` sets a code (ours is `ENDED_BY_US`)."""
+        with self._lock:
+            if not self._leader:
+                return None
+            code = wintypes.DWORD(0)
+            if not self._api.GetExitCodeProcess(self._leader, ctypes.byref(code)):
+                return None
+            return int(code.value)
+
     def reap(self) -> Reaped:
         """The leader's exit code and peak memory, the job's CPU; then every handle closed."""
         with self._lock:
@@ -373,6 +384,9 @@ class JobOps:
 
     def leader_exited(self, pid: int) -> bool:
         return self._job.leader_exited()
+
+    def exit_status(self, pid: int) -> int | None:
+        return self._job.exit_status()
 
     def reap(self, pid: int) -> Reaped:
         return self._job.reap()

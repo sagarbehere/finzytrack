@@ -35,6 +35,7 @@ from app.platform.engine_jobs.create import NotCreated, NotCreatedReason
 from app.platform.engine_jobs.recovery import ENGINE_STOPPED, UNREADABLE, Blocking, Journal, NotRecovered, Reason
 from app.platform.errors import (
     ChangeNotSavedDetails,
+    EngineStoppedDetails,
     EngineUnavailableDetails,
     ErrorCode,
     JobCancelledDetails,
@@ -173,6 +174,11 @@ JOB: tuple[Row, ...] = (
     *(
         (f"msg:unavailable.{reason}", f"`ENGINE_UNAVAILABLE {{{reason}}}`", lambda r=reason: _unavailable(r))
         for reason, _ in jt.UNAVAILABLE
+    ),
+    (
+        "msg:stopped.killed_by_system",
+        "`ENGINE_STOPPED {killed_by_system}`: a read job's engine ended by a SIGKILL we did not send (E4, BL-0094)",
+        lambda: jt.stopped_text(EngineStoppedDetails("killed_by_system")),
     ),
     (
         "msg:open.cache_on_share",

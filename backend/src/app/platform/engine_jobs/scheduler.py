@@ -70,6 +70,7 @@ from app.platform.engine import (
     GateReached,
     Phase,
     Progress,
+    ended_by_system,
 )
 from app.platform.engine_jobs.queue import (
     WRITING,
@@ -920,8 +921,10 @@ class EngineJobs:
         # from disk (§1, §6.6, §8.2), so a job lost here wrote nothing and "Your ledger files are safe" is true.
         if kind == "closed":
             return self._closing()
-        # TODO(BL-0094): `killed_by_system` once the end report's cause is told apart (failure-modes E4).
-        return Failed(error(ErrorCode.ENGINE_STOPPED, EngineStoppedDetails(reason="crashed")))
+        # §5.3, failure-modes E4 (BL-0094): a SIGKILL we did not send is often the system's, for lack of memory
+        returncode = job.failure.returncode if job is not None and job.failure is not None else None
+        reason = "killed_by_system" if ended_by_system(returncode) else "crashed"
+        return Failed(error(ErrorCode.ENGINE_STOPPED, EngineStoppedDetails(reason=reason)))
 
     # -- the job's worker thread --------------------------------------------------------------------------------
 

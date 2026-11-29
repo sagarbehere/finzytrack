@@ -124,6 +124,10 @@ ENGINE_STOPPED = Event(
         # `engine.start_failed`.
         Field("kind", Kind.ENUM, frozenset({"crashed", "protocol_violation"})),
         Field("detail", Kind.DEBUG_DETAIL),  # free text: how the output ended, a decoder's complaint
+        # BL-0094 (failure-modes E4): how an engine that ended by itself ended, when it was read; counts, so they are
+        # written in every mode (signal 9: often the system, for lack of memory)
+        Field("exit_code", Kind.COUNT),
+        Field("signal", Kind.COUNT),
     ),
 )
 ENGINE_UNAVAILABLE = Event(

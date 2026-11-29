@@ -7,7 +7,9 @@ M3).
   alive would keep the engine lock.
 - **Drain before the reap, never a signal after it.** `EngineGroup.drain` (on the engine's reaper thread) waits for
   the leader with `waitid(P_PID, pid, WEXITED | WNOWAIT)`, so it stays an unreaped zombie and its group id cannot be
-  reused; signals the group (`SIGKILL`) until it has no live member; then reaps it with `wait4`. From the moment the
+  reused; reads the leader's own exit (`exit_status`, BL-0094: before its first signal, so the drain's SIGKILL never
+  stands for how the engine ended); signals the group (`SIGKILL`) until it has no live member; then reaps it with
+  `wait4`. From the moment the
   drain decides to reap, `signal()` sends nothing: after the reap the group id may belong to another program. A
   leader that exited by itself (a crash) is drained the same way. One signal is not enough: on macOS it misses a
   member forked while it is delivered (S0073's reviews; BL-0190). A member stuck in the kernel keeps the drain going,
@@ -78,6 +80,11 @@ class GroupOps(Protocol):
 
     def leader_exited(self, pid: int) -> bool:
         """Whether the leader has exited (not reaped), without waiting."""
+        ...
+
+    def exit_status(self, pid: int) -> int | None:
+        """The exited, unreaped leader's own exit, as `subprocess` gives it (a negative number is the signal), read
+        without waiting and without reaping; None if it cannot be read (BL-0094)."""
         ...
 
     def reap(self, pid: int) -> Reaped:
@@ -210,6 +217,17 @@ class PosixGroupOps:
         report = os.waitid(os.P_PID, pid, os.WEXITED | os.WNOWAIT | os.WNOHANG)
         return report is not None and is_exit_report(report.si_code)
 
+    def exit_status(self, pid: int) -> int | None:
+        if sys.platform == "win32":
+            raise NotOnWindowsError
+        try:
+            report = os.waitid(os.P_PID, pid, os.WEXITED | os.WNOWAIT | os.WNOHANG)
+        except ChildProcessError:  # already reaped: the reap's own report has it
+            return None
+        if report is None or not is_exit_report(report.si_code):
+            return None
+        return report.si_status if report.si_code == os.CLD_EXITED else -report.si_status
+
     def live_member(self, pgid: int) -> bool:
         """Every member counts until it is gone; the leader (our child, `pgid`) counts until it has exited."""
         if sys.platform.startswith("linux"):
@@ -245,6 +263,7 @@ class EngineGroup:
         self._pid = pid
         self._lock = threading.Lock()
         self._reaping = False
+        self._exit: int | None = None  # the leader's own exit, read by the drain before its first signal (BL-0094)
         self.exited = threading.Event()
         """Set once the leader has exited (it may still be draining)."""
 
@@ -261,6 +280,18 @@ class EngineGroup:
                 return True
             return self._ops.leader_exited(self._pid)
 
+    def exit_status(self) -> int | None:
+        """How the leader ended, as `subprocess` gives it (BL-0094; failure-modes E4), once it has exited; None before,
+        or if the OS would not say. The drain reads it once the leader has exited and before its first signal, so its
+        own SIGKILL to the group never stands for the leader's end; before the drain has read it (its reaper not yet
+        woken), the OS is asked directly, without waiting and without reaping."""
+        with self._lock:
+            if self.exited.is_set() or self._reaping:
+                return self._exit
+            if not self._ops.leader_exited(self._pid):
+                return None
+            return self._ops.exit_status(self._pid)
+
     def signal(self) -> bool:
         """Signal the whole group once; False (nothing sent) once the drain reaps or has reaped."""
         with self._lock:
@@ -272,7 +303,12 @@ class EngineGroup:
     def drain(self) -> Reaped:
         """Hold the exited leader, signal the group until it has no live member, then reap (§5.2)."""
         self._ops.wait_leader(self._pid)
-        self.exited.set()
+        with self._lock:
+            try:
+                self._exit = self._ops.exit_status(self._pid)
+            except OSError:  # the end is still drained and reaped; only how it ended is not known
+                self._exit = None
+            self.exited.set()
         pause = FIRST_PAUSE
         while True:
             with self._lock:

@@ -76,6 +76,7 @@ import uvicorn
 from fastapi import FastAPI
 
 from app.api import ApiContainer, create_app
+from app.api.container import EngineStatusSource
 from app.boot.sequence import Boot, BootStatus
 from app.domain.text import UntrustedText
 from app.platform.adapters.app_folder import AppFolder, AppFolderRefusal
@@ -138,6 +139,7 @@ class SidecarContainer:
     workspaces: WorkspaceAccess
     log: EventSink
     boot: BootStatus
+    engine: EngineStatusSource  # `/health`'s live engine status (BL-0094): the engine client
 
 
 @dataclass(frozen=True, slots=True)
@@ -303,7 +305,9 @@ def wire(args: Args, folder: AppFolder, log: EventSink, app_version: str) -> Wir
         plans=PlanStore(clock),
         boot=boot,
         # TODO(BL-0102): the registry's gate replaces NoWorkspaces (every key is WORKSPACE_UNKNOWN until then).
-        api=SidecarContainer(app_version=app_version, ids=Uuid7Ids(), workspaces=NoWorkspaces(), log=log, boot=boot),
+        api=SidecarContainer(
+            app_version=app_version, ids=Uuid7Ids(), workspaces=NoWorkspaces(), log=log, boot=boot, engine=engine
+        ),
     )
 
 

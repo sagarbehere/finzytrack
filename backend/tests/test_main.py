@@ -353,7 +353,9 @@ def test_the_process_prints_the_handshake_and_serves_health(dirs: tuple[Path, Pa
         for _ in range(2):
             status, answer = get(port, "/health")
             assert status == 200, answer
-            assert answer["data"] == {"status": "ok", "version": handshake["version"]}
+            data = cast("dict[str, object]", answer["data"])
+            assert (data["status"], data["version"]) == ("ok", handshake["version"])
+            assert set(cast("dict[str, object]", data["engine"])) == {"state", "stop", "exit_code", "signal"}
             meta = cast("dict[str, object]", answer["meta"])
             assert meta["workspace_id"] is None
             request_id = meta["request_id"]
@@ -713,6 +715,41 @@ def test_a_sidecar_ended_hard_leaves_no_engine_behind(dirs: tuple[Path, Path]) -
         tick.wait(0.05)
     assert not pid_alive(pid), "the engine outlived its sidecar"
     assert "engine.closed" not in [e.get("event") for e in sidecar.events()]
+
+
+def engine_status(port: int) -> dict[str, object]:
+    status, answer = get(port, "/health")
+    assert status == 200, answer
+    return cast("dict[str, object]", cast("dict[str, object]", answer["data"])["engine"])
+
+
+@pytest.mark.skipif(os.name != "posix", reason=POSIX_SUPERVISION)
+def test_health_never_says_ready_for_an_engine_that_died_while_idle(dirs: tuple[Path, Path]) -> None:
+    """BL-0094, must-not-pass through the real sidecar (failure-modes E1 "Between requests", E4): the boot's engine
+    waits idle after recover-all; killed by SIGKILL (as the system does for lack of memory), `/health` says it
+    stopped, killed by the system, with its signal, and never `ready`; no engine is started by the look."""
+    if sys.platform == "win32":
+        raise pytest.skip.Exception(POSIX_SUPERVISION)
+    sidecar = Sidecar(dirs, "--engine-venv", str(ENGINE_VENV))
+    try:
+        port = sidecar.handshake()
+        boot_settled(port, DEADLINE)
+        pid = sidecar.event("engine.ready")["pid"]
+        assert isinstance(pid, int)
+        assert pid_alive(pid), "the boot's engine did not stay idle: the test proves nothing then"
+        assert engine_status(port) == {"state": "ready", "stop": None, "exit_code": None, "signal": None}
+        os.kill(pid, signal.SIGKILL)
+        end = time.monotonic() + DEADLINE
+        tick = threading.Event()
+        while pid_alive(pid) and time.monotonic() < end:  # until the sidecar's reaper has reaped it
+            tick.wait(0.05)
+        assert engine_status(port) == {"state": "stopped", "stop": "killed_by_system", "exit_code": None, "signal": 9}
+        names = [e.get("event") for e in sidecar.events()]
+        assert names.count("engine.ready") == 1, "a look started an engine"
+        stopped = sidecar.event("engine.stopped")
+        assert (stopped["kind"], stopped["signal"], stopped.get("exit_code")) == ("crashed", 9, None)
+    finally:
+        sidecar.stop()
 
 
 def test_a_missing_engine_is_a_reported_state_and_the_sidecar_keeps_answering(

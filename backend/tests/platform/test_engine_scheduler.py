@@ -604,6 +604,21 @@ def test_a_job_learns_it_has_ended_before_its_engine_is_signalled(rig: Rig) -> N
 # -- crashes and deaths (§5.3) ----------------------------------------------------------------------------------------
 
 
+@pytest.mark.parametrize(("op", "reason"), [("killed", "killed_by_system"), ("exits", "crashed"), ("crash", "crashed")])
+def test_a_read_jobs_stop_says_whether_the_system_ended_its_engine(op: str, reason: str) -> None:
+    """BL-0094 (§5.3: "a signal or exit we did not cause; SIGKILL (often the OS, for memory) is `killed_by_system`";
+    §11 "stopped by the system"; failure-modes E4): only a SIGKILL we did not send is `killed_by_system`; an exit with
+    a code, or another signal, is `crashed`."""
+    rig = Rig()
+    try:
+        rig.boot()
+        lost = submit(rig, user("preview"), calls(op))
+        assert code_of(outcome(lost)) == ErrorCode.ENGINE_STOPPED
+        assert details(outcome(lost)) == EngineStoppedDetails(reason=reason)  # pyright: ignore[reportArgumentType]
+    finally:
+        rig.close()
+
+
 def test_a_crash_during_a_read_is_engine_stopped_and_the_next_job_waits_for_the_end_report() -> None:
     """§5.3: "A read job ends with `ENGINE_STOPPED` and Try again"; §11 "a read job's engine stopped"; §5.2: the next
     engine only after the dead one's group is drained (its end reported)."""

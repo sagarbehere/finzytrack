@@ -145,10 +145,28 @@ class EngineRefusal:
 
 @dataclass(frozen=True, slots=True)
 class EngineFailure:
-    """No answer from the engine (or, for `too_large`, nothing sent). `detail` is for the log, not for the user."""
+    """No answer from the engine (or, for `too_large`, nothing sent). `detail` is for the log, not for the user.
+    `returncode`: how the engine ended, when it ended by itself and its exit was read (BL-0094; failure-modes E4), as
+    `subprocess` gives it (a negative number is the signal); None otherwise (our own end, a violation, a failed start,
+    an exit not seen in time). A number, safe outside debug mode."""
 
     kind: FailureKind
     detail: str
+    returncode: int | None = None
+
+
+SIGKILL_NUMBER = 9
+"""SIGKILL's number on every POSIX system Finzytrack runs on (macOS, Linux); `signal.SIGKILL` does not exist on
+Windows, where an exit is never a signal."""
+
+
+def ended_by_system(returncode: int | None) -> bool:
+    """Whether an end we did not cause was a SIGKILL: often the system ending the engine for lack of memory (engine-jobs
+    §5.3: `killed_by_system`; failure-modes E4). Only for an exit read from an engine we did not end ourselves (the
+    supervision table carries one only on `Ended` and `Exited`). Cause best effort (PROCESS.md §3): a user's
+    `kill -9` reads the same, and so does the engine's own group kill when its app folder was replaced (a setup
+    refused by policy, S0102)."""
+    return returncode == -SIGKILL_NUMBER
 
 
 # -- Recover-all's ops (S0062; engine-jobs §8.1, §11), as the sidecar decodes them -----------------------------------

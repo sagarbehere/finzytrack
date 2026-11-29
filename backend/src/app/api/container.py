@@ -12,9 +12,17 @@ from dataclasses import dataclass
 from typing import Protocol
 
 from app.boot.sequence import BootStatus
+from app.platform.engine_supervision import SupervisionState
 from app.platform.ids import Ids
 from app.platform.observability import EventSink
 from app.workspaces.access import WorkspaceAccess, WorkspaceKey
+
+
+class EngineStatusSource(Protocol):
+    """What `/health` reads (BL-0094): the engine client's supervision state made current, never waiting for a call
+    in flight and never starting an engine (`app.platform.adapters.engine_client.EngineClient.fresh_state`)."""
+
+    def fresh_state(self) -> SupervisionState: ...
 
 
 class ApiContainer(Protocol):
@@ -32,6 +40,9 @@ class ApiContainer(Protocol):
 
     @property
     def boot(self) -> BootStatus: ...
+
+    @property
+    def engine(self) -> EngineStatusSource: ...
 
 
 type ContainerFactory = Callable[[], ApiContainer]

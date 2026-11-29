@@ -154,6 +154,7 @@ class FakeOps:
         self._reap = reap
         self.leader_exited_event = threading.Event()
         self.leader_exited_event.set()
+        self.exit_code: int | None = 3
 
     def kill_group(self, pgid: int) -> None:
         self.calls.append(f"kill {pgid}")
@@ -164,6 +165,10 @@ class FakeOps:
 
     def leader_exited(self, pid: int) -> bool:
         return self.leader_exited_event.is_set() and "wait_leader" in " ".join(self.calls)
+
+    def exit_status(self, pid: int) -> int | None:
+        self.calls.append(f"exit_status {pid}")
+        return self.exit_code
 
     def live_member(self, pgid: int) -> bool:
         self.calls.append(f"probe {pgid}")
@@ -204,6 +209,30 @@ def test_the_leader_is_held_before_the_group_is_drained_and_reaped_last() -> Non
     assert first_kill > 0  # never before the leader was held
     assert group.exited.is_set()
     assert group.reaped
+
+
+def test_the_drain_reads_the_leaders_exit_before_its_first_signal() -> None:
+    """BL-0094 (failure-modes E4): how the engine ended is the held leader's own exit, read once it has exited and
+    before the drain signals the group, so the drain's own SIGKILL can never be taken for it; it is then known
+    without reaping (`exit_status`), while the drain goes on."""
+    ops = FakeOps(live=1)
+    group = EngineGroup(ops, PGID)
+    assert group.exit_status() is None, "an exit read before the leader has exited"
+    group.drain()
+    read = ops.calls.index(f"exit_status {PGID}")
+    assert ops.calls.index(f"wait_leader {PGID}") < read < ops.calls.index(f"kill {PGID}")
+    assert group.exit_status() == 3
+    assert ops.calls.count(f"exit_status {PGID}") == 1, "the drain's reading is kept, never asked again after it"
+
+
+def test_an_exit_read_before_the_reaper_sees_it_asks_the_os() -> None:
+    """The client may look before the reaper thread has seen the exit (S0057's "noticed before its reaper sees it"):
+    a leader that has exited is asked directly, without waiting and without reaping."""
+    ops = FakeOps()
+    ops.calls.append(f"wait_leader {PGID}")  # the OS says it has exited; the drain has not run
+    group = EngineGroup(ops, PGID)
+    assert group.exit_status() == 3
+    assert f"reap {PGID}" not in ops.calls
 
 
 def test_a_leader_that_exited_on_its_own_is_drained_too() -> None:
@@ -452,6 +481,21 @@ def test_a_frozen_leader_is_not_taken_for_an_exited_one() -> None:
     finally:
         os.kill(leader.pid, signal.SIGKILL)
         leader.returncode = ops.reap(leader.pid).returncode
+
+
+@pytest.mark.parametrize(
+    ("code", "returncode"),
+    [("import sys; sys.exit(3)", 3), ("import os, signal; os.kill(os.getpid(), signal.SIGKILL)", -9)],
+)
+def test_a_real_leaders_exit_is_its_own_after_the_drains_signals(code: str, returncode: int) -> None:
+    """BL-0094: a leader that exited with a code keeps that code though the drain then signals its group with SIGKILL;
+    one killed by SIGKILL says the signal. Read without reaping, and the reap agrees."""
+    leader = subprocess.Popen([sys.executable, "-I", "-c", code], start_new_session=True)  # noqa: S603 (fixed argv)
+    group = EngineGroup(PosixGroupOps(), leader.pid)
+    reaped = group.drain()
+    leader.returncode = reaped.returncode
+    assert group.exit_status() == returncode
+    assert reaped.returncode == returncode
 
 
 def test_after_a_drain_no_member_holds_a_lock_any_more(tmp_path: Path) -> None:

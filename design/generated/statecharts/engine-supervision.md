@@ -14,9 +14,9 @@ The ledger engine's lifecycle as the main sidecar supervises it: `app.platform.e
 | `Ready` | The engine runs, answered the handshake in our protocol, and waits for a request. |
 | `Busy` | One request is in flight; `counted`: its engine's end is a stop (`Send.counted`). |
 | `Finishing` | A reply broke the protocol after the commit point (`detail`): the engine's input is closed and its output read and discarded until it ends; the stop is counted then (§5.3). |
-| `Crashed` | The engine stopped (`last` says how) and the bound is not reached: the next request restarts it. |
+| `Crashed` | The engine stopped (`last` says how) and the bound is not reached: the next request restarts it. `returncode`: the exit of an engine that ended by itself, when it was read (`Ended`, `Exited`; BL-0094), as `subprocess` gives it (a negative number is the signal). |
 | `Restarting` | Waiting out the backoff before a restart (`last`: the last engine's stop, None when we ended it). |
-| `Unavailable` | `max_crashes` stops in the window: requests are refused until the window lets one go, or a reset. |
+| `Unavailable` | `max_crashes` stops in the window: requests are refused until the window lets one go (a `Request`, or a `Look` between calls), or a reset. `returncode`: as `Crashed`'s, of the last stop. |
 | `Incompatible` | The engine speaks another protocol: refused, and never started again until a reset. |
 | `Closed` | The client was closed; final. |
 
@@ -33,15 +33,16 @@ The ledger engine's lifecycle as the main sidecar supervises it: `app.platform.e
 | `BackoffElapsed` | The backoff pause is over. |
 | `Send` | The caller's request is written to the engine. `counted`: an end of this request's engine is a stop toward the bound; False for the background rebuild after a save (engine-jobs §5.3, ADR-0068 D1: a plugin that crashes in every load must not make the engine unavailable, so saving goes on). |
 | `Answered` | A valid reply to the request in flight: a result or a refusal. The engine is fine. |
-| `Ended` | The engine's output ended (it exited) or its input broke while the request was in flight, and we did not end it; in `Finishing`, the end awaited after a violation past the commit point. |
+| `Ended` | The engine's output ended (it exited) or its input broke while the request was in flight, and we did not end it; in `Finishing`, the end awaited after a violation past the commit point. `returncode`: its exit, if read (BL-0094); never given in `Finishing`, where the end is the one our closed input caused. |
 | `Violated` | The reply is not a valid message for this request, before its commit point. |
 | `ViolatedPastCommit` | The reply broke the protocol after `proceed` was sent: the engine may be in the middle of a replace. |
-| `Exited` | The engine was found exited between requests (noticed at the next request). |
+| `Exited` | The engine was found exited between requests (noticed at the next request, at `close()`, or by a reader of the status, `EngineClient.fresh_state`; BL-0094). `returncode`: its exit, if read. |
 | `Interrupted` | An exception in the client itself during a start, a backoff or a wait (it goes on to the caller). |
 | `Cancelled` | We ended the engine with this reason (the user's Cancel, or Quit anyway), recorded before the signal: no stop (§5.3). Observed by the call it ended, or of an idle engine. `past_commit`: the request in flight was past its commit point (`proceed` was sent), where only Quit anyway ends it (§4). |
 | `Retired` | We ended an idle engine after a job that ran user code (§5.1): no stop. |
 | `Reset` | The user's "try again": forget the stops and an incompatible verdict. |
 | `Close` | Stop the engine for good (`close()`): at rest, or observed by the call in flight that it ended. |
+| `Look` | A reader of the status looks between calls (`EngineClient.fresh_state`, for `/health`; BL-0094) at monotonic time `now`: an `Unavailable` engine whose window has let a stop go is no longer unavailable. Starts nothing. |
 
 ## Diagram
 
@@ -108,6 +109,8 @@ stateDiagram-v2
     Unavailable --> Starting: Request
     Unavailable --> Restarting: Request
     Unavailable --> Idle: Reset
+    Unavailable --> Unavailable: Look
+    Unavailable --> Crashed: Look
     Unavailable --> Closed: Close
     Incompatible --> Incompatible: Request
     Incompatible --> Idle: Reset
@@ -162,6 +165,7 @@ stateDiagram-v2
 | `Restarting` | `Close` | `Closed` | `Log`, `Fail` |  |
 | `Unavailable` | `Request` | `Unavailable`, `Starting`, `Restarting` | `Fail`, `Spawn`, `Pause` | refused while the bound holds in the window |
 | `Unavailable` | `Reset` | `Idle` | none |  |
+| `Unavailable` | `Look` | `Unavailable`, `Crashed` | none | a reader between calls: the window passed |
 | `Unavailable` | `Close` | `Closed` | `Log` |  |
 | `Incompatible` | `Request` | `Incompatible` | `Fail` | never retried |
 | `Incompatible` | `Reset` | `Idle` | none |  |

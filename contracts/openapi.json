@@ -184,6 +184,7 @@
         "type": "string"
       },
       "BootData": {
+        "description": "The boot's answer. `engine` is the boot's own engine problem: what its recover-all met, kept until the boot runs\nagain; null means the boot met none, not that an engine runs now. The live engine status is `GET /health`'s\n`engine` (BL-0094, S0177).",
         "properties": {
           "app": {
             "$ref": "#/components/schemas/AppBoot"
@@ -654,8 +655,72 @@
         "title": "EngineQueueFullError",
         "type": "object"
       },
+      "EngineState": {
+        "enum": [
+          "idle",
+          "starting",
+          "ready",
+          "working",
+          "stopped",
+          "unavailable",
+          "incompatible",
+          "closed"
+        ],
+        "type": "string"
+      },
+      "EngineStatus": {
+        "description": "The ledger engine as the sidecar sees it now. `state`: `idle` (no engine runs; the next job starts one),\n`starting`, `ready` (running and idle), `working` (a request in flight), `stopped` (it stopped by itself below the\nrestart bound; the next job starts it again), `unavailable` (it stopped too often; not restarted until the restart\nwindow lets a stop go, or Try again), `incompatible` (a damaged install), `closed` (Finzytrack is closing). For\n`stopped` and `unavailable`: `stop`, how the last stop happened (`killed_by_system`: a SIGKILL Finzytrack did not\nsend, often the system for lack of memory), and the engine's `exit_code` or `signal` when it was read.",
+        "properties": {
+          "exit_code": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The stopped engine's exit code, when it exited with one.",
+            "title": "Exit Code"
+          },
+          "signal": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The signal that ended the stopped engine, when one did (POSIX).",
+            "title": "Signal"
+          },
+          "state": {
+            "$ref": "#/components/schemas/EngineState"
+          },
+          "stop": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/StopCause"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "How the last stop happened (stopped, unavailable); else null."
+          }
+        },
+        "required": [
+          "state",
+          "stop",
+          "exit_code",
+          "signal"
+        ],
+        "title": "EngineStatus",
+        "type": "object"
+      },
       "EngineStoppedDetails": {
-        "description": "The engine stopped while it worked on this job (engine-jobs §5.3, §11). `killed_by_system` (failure-modes E4)\nneeds the end report's cause, which BL-0094 decides; until then every stop is `crashed`.",
+        "description": "The engine stopped while it worked on this job (engine-jobs §5.3, §11). `killed_by_system` (failure-modes E4;\nBL-0094): a read job's engine ended by a SIGKILL we did not send, often the system for lack of memory\n(`app.platform.engine.ended_by_system`; a cause, told best effort); every other stop is `crashed`, and so is a\nsave's (its words are about its outcome, read from disk).",
         "properties": {
           "reason": {
             "enum": [
@@ -1060,6 +1125,9 @@
       },
       "HealthData": {
         "properties": {
+          "engine": {
+            "$ref": "#/components/schemas/EngineStatus"
+          },
           "status": {
             "const": "ok",
             "title": "Status",
@@ -1072,7 +1140,8 @@
         },
         "required": [
           "status",
-          "version"
+          "version",
+          "engine"
         ],
         "title": "HealthData",
         "type": "object"
@@ -2359,6 +2428,15 @@
         ],
         "title": "RouteNotFoundError",
         "type": "object"
+      },
+      "StopCause": {
+        "enum": [
+          "crashed",
+          "killed_by_system",
+          "protocol_violation",
+          "start_failed"
+        ],
+        "type": "string"
       },
       "UnpromotedDetails": {
         "description": "The mutator that is not promoted yet (ADR-0014): its changes are saved only in a test copy.",

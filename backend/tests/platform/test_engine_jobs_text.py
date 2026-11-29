@@ -23,9 +23,10 @@ from app.platform.engine_jobs.text import (
     cancelled_text,
     describe,
     notice,
+    stopped_text,
     unavailable_text,
 )
-from app.platform.errors import EngineUnavailableDetails, JobCancelledDetails
+from app.platform.errors import EngineStoppedDetails, EngineUnavailableDetails, JobCancelledDetails
 
 POLICY = QueuePolicy()
 NOW = 100.0
@@ -208,3 +209,20 @@ def test_the_engine_unavailable_answer_is_worded_by_its_reason(reason: str, text
     cannot start (S0058 verifier F8).
     The registry's message is the code's short form; these are the words the UI shows for each reason (BL-0092)."""
     assert unavailable_text(EngineUnavailableDetails(reason=reason)) == text  # type: ignore[arg-type]
+
+
+@pytest.mark.parametrize(
+    ("reason", "text"),
+    [
+        ("crashed", "The ledger engine stopped while working on this."),
+        (
+            "killed_by_system",
+            "The ledger engine was stopped by the system. This often happens when the computer is low on memory.",
+        ),
+    ],
+)
+def test_the_engine_stopped_answer_is_worded_by_its_reason(reason: str, text: str) -> None:
+    """BL-0094 (§11 "stopped by the system", failure-modes E4): `killed_by_system` says the system stopped it, often
+    for lack of memory; `crashed` is the registry's message. "Your ledger files are safe." is added by the UI from
+    `data_safe` for both, as for every `ENGINE_STOPPED` (§11 "a read job's engine stopped")."""
+    assert stopped_text(EngineStoppedDetails(reason=reason)) == text  # type: ignore[arg-type]

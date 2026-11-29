@@ -54,6 +54,7 @@ from app.platform.engine_supervision import (
     Incompatible,
     Interrupted,
     Log,
+    Look,
     Pause,
     Ready,
     Request,
@@ -127,6 +128,7 @@ EVENTS: tuple[type, ...] = (
     Retired,
     Reset,
     Close,
+    Look,
 )
 STOPPED = frozenset({Crashed, Unavailable})  # a stop lands in Crashed, or in Unavailable when it reaches the bound
 EXPECTED: dict[tuple[type, type], frozenset[type]] = {
@@ -182,6 +184,9 @@ EXPECTED: dict[tuple[type, type], frozenset[type]] = {
     (Unavailable, Request): frozenset({Unavailable, Starting, Restarting}),
     (Unavailable, Reset): frozenset({Idle}),
     (Unavailable, Close): frozenset({Closed}),
+    # BL-0094: a reader between calls (`/health`) looks: once the window has let a stop go, the engine is no longer
+    # unavailable (it is stopped below the bound, and the next request starts it); nothing is started by a look.
+    (Unavailable, Look): frozenset({Unavailable, Crashed}),
     # Another protocol: refused until a reset.
     (Incompatible, Request): frozenset({Incompatible}),
     (Incompatible, Reset): frozenset({Idle}),
@@ -205,7 +210,7 @@ def samples(cls: type) -> list[SupervisionState]:
         Finishing: [Finishing(s, PID, INFO, "bad reply") for s in some[:2]],
         Crashed: [Crashed((T - 1.0,), "crashed"), Crashed((T - 2.0, T - 1.0), "protocol_violation")],
         Restarting: [Restarting((T - 1.0,), "crashed"), Restarting((T - 1.0,), None)],
-        Unavailable: [Unavailable(some[2], "crashed")],
+        Unavailable: [Unavailable(some[2], "crashed"), Unavailable(some[2], "crashed", -9)],
         Incompatible: [Incompatible(EngineFailure("incompatible", "the engine speaks protocol 3"))],
         Closed: [Closed()],
     }
@@ -237,6 +242,7 @@ def event_samples(cls: type) -> list[SupervisionEvent]:
         Retired: [Retired()],
         Reset: [Reset()],
         Close: [Close()],
+        Look: [Look(T), Look(T + POLICY.window)],
     }
     return out[cls]
 
@@ -692,6 +698,80 @@ def test_a_policy_with_a_bound_of_one_is_unavailable_after_the_first_stop() -> N
     assert step.state == Unavailable((T,), "crashed")
 
 
+# -- A look between calls, and how a stop ended (BL-0094; failure-modes E1, E4) -------------------------------------
+
+
+def test_a_look_while_the_bound_holds_changes_nothing() -> None:
+    """BL-0094: `/health` looks between calls; inside the window the engine stays unavailable, and nothing is started,
+    logged or failed by a look."""
+    state = Unavailable((T - 3.0, T - 2.0, T - 1.0), "crashed", -9)
+    assert transition(POLICY, state, Look(T - 3.0 + POLICY.window - 0.001)) == Step(state, ())
+
+
+def test_a_look_after_the_window_let_a_stop_go_is_no_longer_unavailable() -> None:
+    """BL-0094 (failure-modes Gap 7: "`EngineClient.state` stays `Unavailable` after the window passes, until the next
+    request"): once the oldest stop is one window old, the engine is stopped below the bound, with the stops still in
+    the window, the last stop's kind and how it ended; a look starts nothing (the next request starts the engine, after
+    the backoff still due, exactly as it would from `Unavailable`)."""
+    stops = (T, T + 1.0, T + 2.0)
+    now = T + POLICY.window
+    step = transition(POLICY, Unavailable(stops, "protocol_violation", 3), Look(now))
+    assert step == Step(Crashed((T + 1.0, T + 2.0), "protocol_violation", 3), ())
+    from_crashed = transition(POLICY, step.state, Request(now))
+    from_unavailable = transition(POLICY, Unavailable(stops, "protocol_violation", 3), Request(now))
+    assert from_crashed == from_unavailable
+
+
+STOPS_WITH_AN_EXIT = [
+    (-9, {"exit_code": None, "signal": 9}),
+    (3, {"exit_code": 3, "signal": None}),
+    (0, {"exit_code": 0, "signal": None}),
+]
+
+
+@pytest.mark.parametrize(("returncode", "logged"), STOPS_WITH_AN_EXIT)
+def test_a_stop_during_a_request_carries_how_the_engine_ended(returncode: int, logged: dict[str, object]) -> None:
+    """BL-0094 (failure-modes E4: "the stop does not yet say how the engine ended outside debug mode"): the exit as
+    `subprocess` gives it (a negative number is the signal) reaches the state, the caller's failure and the stop's log
+    line, as counts written in every mode (never in the free-text `detail`)."""
+    step = transition(POLICY, Busy((), PID, INFO), Ended("the engine's output ended", T, returncode))
+    assert step.state == Crashed((T,), "crashed", returncode)
+    assert step.effects == (
+        End(),
+        Log(ENGINE_STOPPED, {"kind": "crashed", "detail": "the engine's output ended", **logged}),
+        Fail(EngineFailure("crashed", "the engine's output ended", returncode)),
+    )
+
+
+@pytest.mark.parametrize(("returncode", "logged"), STOPS_WITH_AN_EXIT)
+def test_a_stop_between_requests_carries_how_the_engine_ended(returncode: int, logged: dict[str, object]) -> None:
+    step = transition(POLICY, Ready((), PID, INFO), Exited("the engine exited between requests", T, returncode))
+    assert step.state == Crashed((T,), "crashed", returncode)
+    assert step.effects == (
+        End(),
+        Log(ENGINE_STOPPED, {"kind": "crashed", "detail": "the engine exited between requests", **logged}),
+    )
+
+
+def test_the_stop_that_reaches_the_bound_carries_how_the_engine_ended() -> None:
+    step = transition(POLICY, Busy((T - 2.0, T - 1.0), PID, INFO), Ended("gone", T, -9))
+    assert step.state == Unavailable((T - 2.0, T - 1.0, T), "crashed", -9)
+    assert step.effects[-1] == Fail(EngineFailure("crashed", "gone", -9))
+
+
+def test_a_stop_whose_exit_is_not_known_says_none() -> None:
+    """Must-not-pass beside the three above: an end whose exit was not read (the exit not seen in time, a violation, a
+    failed start) claims no code and no signal, in the state, the failure and the log."""
+    step = transition(POLICY, Busy((), PID, INFO), Ended("gone", T))
+    assert step.state == Crashed((T,), "crashed", None)
+    assert Log(ENGINE_STOPPED, {"kind": "crashed", "detail": "gone"}) in step.effects
+    assert Fail(EngineFailure("crashed", "gone", None)) in step.effects
+    violated = transition(POLICY, Busy((), PID, INFO), Violated("not a reply", T))
+    assert violated.state == Crashed((T,), "protocol_violation", None)
+    failed = transition(POLICY, Starting(()), SpawnFailed("no interpreter", T))
+    assert failed.state == Crashed((T,), "start_failed", None)
+
+
 # -- Incompatible, reset and close --------------------------------------------------------------------------------
 
 
@@ -938,6 +1018,8 @@ def test_random_walks_keep_the_supervision_invariants(policy: RestartPolicy, dat
             world.feed(data.draw(st.sampled_from([Ended("exit", world.now), Interrupted("i", world.now), *ours])))
         else:  # a resting state: the public calls (and, while running, the engine dying on its own or our end)
             choices: list[SupervisionEvent] = [Request(world.now), Reset(), Close()]
+            if isinstance(state, Unavailable):
+                choices.append(Look(world.now))  # BL-0094: a reader between calls
             if isinstance(state, Ready):
                 choices += [Send(), Exited("exit 9", world.now), Retired(), *ours]
             event = data.draw(st.sampled_from(choices))

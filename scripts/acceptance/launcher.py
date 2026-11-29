@@ -410,7 +410,13 @@ def probe(port: int, version: str) -> None:
     if not _is_success_envelope(body):
         raise Refused(f"the sidecar's /health answered {str(body)[:120]}, not the success envelope")
     data = body["data"]
-    if data != {"status": "ok", "version": version}:
+    engine = data.get("engine") if isinstance(data, dict) else None
+    # S0177 (BL-0094): `/health` also carries the engine's live status; the run's readiness is `probe_boot`'s
+    if (
+        not isinstance(engine, dict)
+        or set(data) != {"status", "version", "engine"}
+        or (data["status"], data["version"]) != ("ok", version)
+    ):
         raise Refused(f"the sidecar's /health answered {str(data)[:120]}, not ok with version {version}")
 
 

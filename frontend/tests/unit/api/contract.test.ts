@@ -26,7 +26,17 @@ describe('[S0046] the generated API types', () => {
 
   it('type the health answer in the envelope', () => {
     type Health = paths['/health']['get']['responses'][200]['content']['application/json']
-    expectTypeOf<Health['data']>().toEqualTypeOf<{ status: 'ok'; version: string }>()
+    // BL-0094 (S0177): the engine's live status, every field required, nullable where it may have no value
+    expectTypeOf<Health['data']>().toEqualTypeOf<{
+      status: 'ok'
+      version: string
+      engine: {
+        state: 'idle' | 'starting' | 'ready' | 'working' | 'stopped' | 'unavailable' | 'incompatible' | 'closed'
+        stop: 'crashed' | 'killed_by_system' | 'protocol_violation' | 'start_failed' | null
+        exit_code: number | null
+        signal: number | null
+      }
+    }>()
     expectTypeOf<Health['meta']>().toEqualTypeOf<Meta>()
   })
 

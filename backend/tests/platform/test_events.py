@@ -97,7 +97,13 @@ def test_a_stop_is_logged_with_exactly_the_kinds_a_running_engine_can_stop_with(
     (kind,) = (f for f in ENGINE_STOPPED.fields if f.name == "kind")
     assert kind.kind is Kind.ENUM
     assert kind.values == frozenset({"crashed", "protocol_violation"})
-    assert {f.name: f.kind for f in ENGINE_STOPPED.fields} == {"kind": Kind.ENUM, "detail": Kind.DEBUG_DETAIL}
+    # BL-0094 (failure-modes E4): how the engine ended, as counts written in every mode, never in the free text
+    assert {f.name: f.kind for f in ENGINE_STOPPED.fields} == {
+        "kind": Kind.ENUM,
+        "detail": Kind.DEBUG_DETAIL,
+        "exit_code": Kind.COUNT,
+        "signal": Kind.COUNT,
+    }
     assert ENGINE_STOPPED.level == "warning"
 
 

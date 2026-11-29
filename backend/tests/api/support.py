@@ -25,6 +25,7 @@ from app.api.health import health_router
 from app.api.routes import declare
 from app.api.workspace import open_workspace, workspace_router
 from app.boot.core import BootState, Recovering
+from app.platform.engine_supervision import Idle, SupervisionState
 from app.platform.errors import ErrorCode, error
 from app.platform.observability import Event
 from app.workspaces.access import Access, WorkspaceKey
@@ -65,6 +66,18 @@ class FixedBoot:
 
 
 @dataclass
+class FixedEngine:
+    """The engine client's status port (`app.api.EngineStatusSource`): one fixed state; counts the looks."""
+
+    fixed: SupervisionState = field(default_factory=Idle)
+    looks: int = 0
+
+    def fresh_state(self) -> SupervisionState:
+        self.looks += 1
+        return self.fixed
+
+
+@dataclass
 class RecordingLog:
     lines: list[tuple[Event, dict[str, object]]] = field(default_factory=lambda: [])
 
@@ -79,6 +92,7 @@ class FakeContainer:
     app_version: str = VERSION
     ids: SequentialIds = field(default_factory=SequentialIds)
     log: RecordingLog = field(default_factory=RecordingLog)
+    engine: FixedEngine = field(default_factory=FixedEngine)
 
 
 class Probe(BaseModel):

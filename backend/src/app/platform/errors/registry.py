@@ -101,8 +101,10 @@ class JobCancelledDetails:
 
 @dataclass(frozen=True, slots=True)
 class EngineStoppedDetails:
-    """The engine stopped while it worked on this job (engine-jobs §5.3, §11). `killed_by_system` (failure-modes E4)
-    needs the end report's cause, which BL-0094 decides; until then every stop is `crashed`."""
+    """The engine stopped while it worked on this job (engine-jobs §5.3, §11). `killed_by_system` (failure-modes E4;
+    BL-0094): a read job's engine ended by a SIGKILL we did not send, often the system for lack of memory
+    (`app.platform.engine.ended_by_system`; a cause, told best effort); every other stop is `crashed`, and so is a
+    save's (its words are about its outcome, read from disk)."""
 
     reason: Literal["crashed", "killed_by_system"]
 

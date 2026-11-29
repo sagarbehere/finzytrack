@@ -20,7 +20,7 @@ from app.platform.engine_jobs.queue import cancel_offered
 from app.platform.engine_jobs.recovery_text import not_downloaded
 from app.platform.engine_jobs.scheduler import DISPLAY_DELAY, JobsStatus, ShownPhase
 from app.platform.engine_paths import last_name
-from app.platform.errors import EngineUnavailableDetails, JobCancelledDetails
+from app.platform.errors import EngineStoppedDetails, EngineUnavailableDetails, ErrorCode, JobCancelledDetails, spec_for
 
 PHASES: Final[tuple[tuple[str, str], ...]] = (
     ("starting", "Starting the ledger engine…"),
@@ -138,3 +138,21 @@ def cloud_unavailable_text(path: str) -> str:
 def unavailable_text(details: EngineUnavailableDetails) -> str:
     """`ENGINE_UNAVAILABLE` worded by its reason (§11; the registry's message is the code's short form)."""
     return next(text for reason, text in UNAVAILABLE if reason == details.reason)
+
+
+KILLED_BY_SYSTEM: Final = (
+    "The ledger engine was stopped by the system. This often happens when the computer is low on memory."
+)
+"""§11 "stopped by the system" (`msg:stopped.killed_by_system`; failure-modes E4, BL-0094): a read job's engine ended
+by a SIGKILL we did not send. A cause, told best effort (a user's `kill -9` reads the same)."""
+
+
+def stopped_text(details: EngineStoppedDetails) -> str:
+    """`ENGINE_STOPPED` worded by its reason (§11): the registry's message for `crashed`, E4's for `killed_by_system`.
+    "Your ledger files are safe." is added by the UI from `data_safe`, as for every `ENGINE_STOPPED` (BL-0092)."""
+    if details.reason == "killed_by_system":
+        return KILLED_BY_SYSTEM
+    spec = spec_for(ErrorCode.ENGINE_STOPPED)
+    if spec is None:  # pragma: no cover (the registry holds every code, by a test)
+        raise LookupError(ErrorCode.ENGINE_STOPPED)
+    return spec.message

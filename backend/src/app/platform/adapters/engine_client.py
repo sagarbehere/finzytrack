@@ -8,6 +8,12 @@ ARCHITECTURE.md §2.0, §5, §7; `design/specs/engine-jobs.md` §5.1-§5.5 since
   `state` is the table's current state, a read that never waits for a call in flight. An exception that reaches a
   public call while a start, a backoff or a request is under way is fed in as `Interrupted` before it goes on, so the
   table always rests in a state the next call can use.
+- **The status** (BL-0094; failure-modes E1, E4). `state` is the table's state as last published; `fresh_state()`
+  makes it current for the status the user is shown (`/health`): with no call in flight it feeds the table an engine
+  that died since the last request (`Exited`) and a `Look` at an `Unavailable` engine's window, starts nothing, and
+  during a call answers the published state at once. A stop carries how an engine that ended by itself ended (its
+  leader's exit, `EngineGroup.exit_status`): a call whose engine's output ended waits at most `EXIT_GRACE` for that
+  exit, only to read it.
 - **No time limits** (§5.4). A start, a handshake and a request wait until the engine answers, ends, or is ended by
   us. A slow job and a hung one look the same from outside; ending either is the user's decision.
 - **Our ends** (§5.2, §5.3). `end(reason)` (`cancel`, `retire`, `quit_anyway`) records the reason, then signals the
@@ -138,6 +144,7 @@ from app.platform.engine_supervision import (
     Incompatible,
     Interrupted,
     Log,
+    Look,
     Pause,
     Ready,
     Request,
@@ -150,6 +157,7 @@ from app.platform.engine_supervision import (
     SpawnFailed,
     SupervisionEvent,
     SupervisionState,
+    Unavailable,
     Violated,
     ViolatedPastCommit,
     transition,
@@ -195,6 +203,13 @@ BYTECODE_FILL = (
 """`workers=1`: no worker processes, which would `chdir` to the working folder by its name when they start."""
 BYTECODE_COMPLETE = ".complete"
 CREATE_NO_WINDOW = 0x08000000  # Windows process creation flag: a console program opens no window
+EXIT_GRACE = 0.5
+"""BL-0094: how long a call whose engine's output ended (an end we did not cause) waits for the engine's own exit,
+only to read how it ended (failure-modes E4). Not a time limit on a job (engine-jobs §5.4): the call has already
+failed and the engine is stopped either way; past the grace the stop is told without its exit, and the table's `End`
+signals an engine that closed its output but still runs. The exit follows the output's end within the same kernel
+exit, normally in microseconds; the grace covers a loaded machine's thread wake-ups."""
+EXIT_GRACE_STEP = 0.01
 
 
 def packaged_engine_site(prefix: Path) -> Path:
@@ -812,9 +827,31 @@ class EngineClient:
 
     # -- diagnostics ------------------------------------------------------------------------------------------
 
+    def fresh_state(self) -> SupervisionState:
+        """The table's state made current, for the status the user is shown (`/health`; BL-0094, failure-modes E1, E4):
+        with no call in flight, an engine that died since the last request is fed in as the stop it is (`Exited`, with
+        its exit), an end or close of ours not yet settled is settled, and an `Unavailable` engine whose window has
+        let a stop go is looked at (`Look`), as the next call would do first; nothing is started. A call in flight
+        holds the call lock: then the published state is returned at once (`Busy`, or a passing state), never
+        waiting for it; that call observes any end itself. Never call it from a call's own `on_event` (it answers the
+        published state there)."""
+        if self._lock.acquire(blocking=False):
+            try:
+                if not self._in_call:
+                    with self._signals:
+                        self._needs_settle = False
+                    self._settle()
+                    if isinstance(self._state, Unavailable):
+                        self._feed(Look(self._monotonic()))
+            finally:
+                self._lock.release()
+            self._settle_if_idle()  # an end or close that came while this look held the lock (R1-F4)
+        return self._state
+
     @property
     def state(self) -> SupervisionState:
-        """The supervision table's current state (S0040): what the future /health and /api/boot report. A read never
+        """The supervision table's current state (S0040), as last published; `fresh_state` makes it current first
+        (BL-0094: what `/health` reports). A read never
         waits for the call lock: each transition publishes its new state as one reference, so a reader sees the last
         published state, a passing one (`Busy`, `Starting`, `Handshaking`, `Restarting`) included. `Ready` and `Busy`
         carry the pid and the handshake's facts, so one read of `state` is a consistent view (S0040 verifier F1)."""
@@ -893,7 +930,8 @@ class EngineClient:
             if run.reason is not None:
                 self._drive(self._ours(run.reason, run, at_rest=True))
             elif run.group.exited.is_set() or run.group.leader_exited():  # it died since the last request: a stop
-                self._drive(Exited("the engine exited between requests", self._monotonic()))
+                exited = Exited("the engine exited between requests", self._monotonic(), run.group.exit_status())
+                self._drive(exited)
         if self._closing and not isinstance(self._state, Closed):
             with self._signals:
                 run = self._run
@@ -1095,10 +1133,24 @@ class EngineClient:
         if ours is not None:
             return ours
         if out.kind == "crashed":
-            return Ended(out.detail, self._monotonic())
+            returncode = self._exit_after_end(run)
+            ours = self._observed_end(run)  # an end of ours that came during the grace wins (§5.2)
+            return ours if ours is not None else Ended(out.detail, self._monotonic(), returncode)
         if self._gate_of(run) == "proceeded":  # §5.3: past the commit point, never signal; close the input, wait
             return ViolatedPastCommit(out.detail)
         return Violated(out.detail, self._monotonic())
+
+    @staticmethod
+    def _exit_after_end(run: _Running) -> int | None:
+        """How an engine whose output ended by itself ended (BL-0094): its leader's exit, waited for at most
+        `EXIT_GRACE` (only to read it; see there); None if it has not exited by then or the OS would not say."""
+        deadline = time.monotonic() + EXIT_GRACE
+        while True:
+            seen = run.group.exited.is_set()  # first: once set, the drain's reading is final
+            returncode = run.group.exit_status()
+            if returncode is not None or seen or time.monotonic() >= deadline:
+                return returncode
+            run.group.exited.wait(EXIT_GRACE_STEP)
 
     @staticmethod
     def _discard_until_end(run: _Running) -> None:

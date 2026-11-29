@@ -112,7 +112,12 @@ export interface components {
         };
         /** @enum {string} */
         AppPhase: "RECOVERING" | "NO_WORKSPACE" | "APP_READY";
-        /** BootData */
+        /**
+         * BootData
+         * @description The boot's answer. `engine` is the boot's own engine problem: what its recover-all met, kept until the boot runs
+         *     again; null means the boot met none, not that an engine runs now. The live engine status is `GET /health`'s
+         *     `engine` (BL-0094, S0177).
+         */
         BootData: {
             app: components["schemas"]["AppBoot"];
             engine: components["schemas"]["EngineUnavailableProblem"] | null;
@@ -290,10 +295,38 @@ export interface components {
             /** Retryable */
             retryable: boolean;
         };
+        /** @enum {string} */
+        EngineState: "idle" | "starting" | "ready" | "working" | "stopped" | "unavailable" | "incompatible" | "closed";
+        /**
+         * EngineStatus
+         * @description The ledger engine as the sidecar sees it now. `state`: `idle` (no engine runs; the next job starts one),
+         *     `starting`, `ready` (running and idle), `working` (a request in flight), `stopped` (it stopped by itself below the
+         *     restart bound; the next job starts it again), `unavailable` (it stopped too often; not restarted until the restart
+         *     window lets a stop go, or Try again), `incompatible` (a damaged install), `closed` (Finzytrack is closing). For
+         *     `stopped` and `unavailable`: `stop`, how the last stop happened (`killed_by_system`: a SIGKILL Finzytrack did not
+         *     send, often the system for lack of memory), and the engine's `exit_code` or `signal` when it was read.
+         */
+        EngineStatus: {
+            /**
+             * Exit Code
+             * @description The stopped engine's exit code, when it exited with one.
+             */
+            exit_code: number | null;
+            /**
+             * Signal
+             * @description The signal that ended the stopped engine, when one did (POSIX).
+             */
+            signal: number | null;
+            state: components["schemas"]["EngineState"];
+            /** @description How the last stop happened (stopped, unavailable); else null. */
+            stop: components["schemas"]["StopCause"] | null;
+        };
         /**
          * EngineStoppedDetails
-         * @description The engine stopped while it worked on this job (engine-jobs §5.3, §11). `killed_by_system` (failure-modes E4)
-         *     needs the end report's cause, which BL-0094 decides; until then every stop is `crashed`.
+         * @description The engine stopped while it worked on this job (engine-jobs §5.3, §11). `killed_by_system` (failure-modes E4;
+         *     BL-0094): a read job's engine ended by a SIGKILL we did not send, often the system for lack of memory
+         *     (`app.platform.engine.ended_by_system`; a cause, told best effort); every other stop is `crashed`, and so is a
+         *     save's (its words are about its outcome, read from disk).
          */
         EngineStoppedDetails: {
             /**
@@ -407,6 +440,7 @@ export interface components {
         };
         /** HealthData */
         HealthData: {
+            engine: components["schemas"]["EngineStatus"];
             /**
              * Status
              * @constant
@@ -923,6 +957,8 @@ export interface components {
             /** Retryable */
             retryable: boolean;
         };
+        /** @enum {string} */
+        StopCause: "crashed" | "killed_by_system" | "protocol_violation" | "start_failed";
         /**
          * UnpromotedDetails
          * @description The mutator that is not promoted yet (ADR-0014): its changes are saved only in a test copy.

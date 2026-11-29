@@ -106,6 +106,10 @@ class BootWorkspace(BaseModel, frozen=True):
 
 
 class BootData(BaseModel, frozen=True):
+    """The boot's answer. `engine` is the boot's own engine problem: what its recover-all met, kept until the boot runs
+    again; null means the boot met none, not that an engine runs now. The live engine status is `GET /health`'s
+    `engine` (BL-0094, S0177)."""
+
     app: AppBoot
     workspace: BootWorkspace | None
     engine: EngineUnavailableProblem | None

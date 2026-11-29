@@ -522,11 +522,12 @@ class _FakeHandler(BaseHTTPRequestHandler):
 
 
 META = {"request_id": "r", "workspace_id": None, "ledger_version": None, "config_version": None}
-HEALTH = {"status": "ok", "version": "0.4.0.dev0"}
+ENGINE = {"state": "ready", "stop": None, "exit_code": None, "signal": None}  # S0177: the engine's live status
+HEALTH = {"status": "ok", "version": "0.4.0.dev0", "engine": ENGINE}
 
 
 def health_body(version: str = "0.4.0.dev0", status: str = "ok") -> bytes:
-    return json.dumps({"data": {"status": status, "version": version}, "meta": META}).encode()
+    return json.dumps({"data": {"status": status, "version": version, "engine": ENGINE}, "meta": META}).encode()
 
 
 class HealthProbeTest(unittest.TestCase):
@@ -551,6 +552,9 @@ class HealthProbeTest(unittest.TestCase):
             "another status": (404, health_body()),
             "another version": (200, health_body(version="0.3.0")),
             "not ok": (200, health_body(status="starting")),
+            "no engine status": (200, json.dumps({"data": {"status": "ok", "version": "0.4.0.dev0"}, "meta": META}).encode()),
+            "an engine status not an object": (200, json.dumps({"data": {**HEALTH, "engine": "ready"}, "meta": META}).encode()),
+            "a field it does not have": (200, json.dumps({"data": {**HEALTH, "x": 1}, "meta": META}).encode()),
             "not JSON": (200, b"<html>ok</html>"),
             "outside the envelope": (200, json.dumps(HEALTH).encode()),
             "data not an object": (200, json.dumps({"data": ["ok"], "meta": META}).encode()),
@@ -669,7 +673,9 @@ class EndToEndTest(EnvMixin):
             conn.request("GET", "/health")  # S0048: the sidecar serves the API
             health = conn.getresponse()
             self.assertEqual(health.status, 200)
-            self.assertEqual(json.loads(health.read())["data"], {"status": "ok", "version": run["version"]})
+            data = json.loads(health.read())["data"]
+            self.assertEqual((data["status"], data["version"]), ("ok", run["version"]))
+            self.assertEqual(data["engine"]["state"], "ready")  # S0177: the boot's engine waits idle
             conn.close()
             conn = http.client.HTTPConnection("127.0.0.1", port, timeout=10)
             conn.request("GET", "/api/boot")  # S0175: the demo is a workspace, and it boots READY

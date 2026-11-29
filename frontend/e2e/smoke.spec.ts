@@ -26,6 +26,8 @@ test('the page runs on the frozen clock in the run zone, and the run has its own
   // The run's sidecar serves the API (S0048, BL-0105): `/health` answers with the run's version.
   const health = await request.get(`${run.backend}/health`)
   expect(health.status()).toBe(200)
-  expect(((await health.json()) as { data: unknown }).data).toEqual({ status: 'ok', version: run.version })
+  const data = ((await health.json()) as { data: { status: string; version: string; engine: { state: string } } }).data
+  expect({ status: data.status, version: data.version }).toEqual({ status: 'ok', version: run.version })
+  expect(typeof data.engine.state).toBe('string') // the engine's live status (BL-0094, S0177)
   expect(demo.path).toBe(run.workspace)
 })

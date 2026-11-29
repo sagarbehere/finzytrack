@@ -38,6 +38,7 @@ from tests.api.support import (
     FakeContainer,
     FixedAccess,
     FixedBoot,
+    FixedEngine,
     SequentialIds,
     body,
     client,
@@ -70,7 +71,11 @@ def test_health_answers_in_the_envelope_with_the_request_id() -> None:
     r = client(app).get("/health")
     assert r.status_code == 200
     assert body(r) == {
-        "data": {"status": "ok", "version": VERSION},
+        "data": {
+            "status": "ok",
+            "version": VERSION,
+            "engine": {"state": "idle", "stop": None, "exit_code": None, "signal": None},
+        },
         "meta": {"request_id": "req-1", "workspace_id": None, "ledger_version": None, "config_version": None},
     }
     _conforms(app, "/health", "get", 200, body(r))
@@ -307,6 +312,7 @@ class _LoggingContainer:
     boot: FixedBoot = field(default_factory=lambda: FixedBoot(Recovering()))
     app_version: str = "9.9.9-test"
     ids: SequentialIds = field(default_factory=SequentialIds)
+    engine: FixedEngine = field(default_factory=FixedEngine)
 
 
 def test_the_internal_error_log_line_carries_the_correlation_id_the_answer_shows(tmp_path: Path) -> None:

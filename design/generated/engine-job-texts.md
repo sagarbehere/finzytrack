@@ -25,6 +25,7 @@ What the user reads about engine jobs, saves and recovery, rendered from the cod
 | `msg:unavailable.incompatible` | `ENGINE_UNAVAILABLE {incompatible}` | This installation is damaged. Please reinstall Finzytrack. |
 | `msg:unavailable.closing` | `ENGINE_UNAVAILABLE {closing}` | Finzytrack is closing. |
 | `msg:unavailable.app_folder_missing` | `ENGINE_UNAVAILABLE {app_folder_missing}` | Finzytrack's data folder was removed or replaced while Finzytrack was open. Your ledger files are safe. Quit Finzytrack and open it again. |
+| `msg:stopped.killed_by_system` | `ENGINE_STOPPED {killed_by_system}`: a read job's engine ended by a SIGKILL we did not send (E4, BL-0094) | The ledger engine was stopped by the system. This often happens when the computer is low on memory. |
 | `msg:open.cache_on_share` | the open refused `cache_on_share`: the cache folder is on a network share (S0134, BL-0298) | Finzytrack cannot open this workspace. Finzytrack's cache is in <folder>, which is on a network share. Finzytrack keeps its cache only on a local disk. Your ledger files are not changed. |
 | `msg:open.cloud_unavailable` | the open refused `cloud_unavailable`: a ledger file only in the cloud that Windows could not download (S0149, BL-0283) | Finzytrack cannot open this workspace. <file> is only in the cloud (OneDrive or another sync app), and Windows could not download it. Check that you are online and that the sync app is running, then try again. Your ledger files are not changed. |
 

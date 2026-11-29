@@ -9,6 +9,8 @@ engine; past `proceed` only Quit anyway ends the engine (engine-jobs §4; S0057 
 - `block`: waits until `release()` or until the engine is ended (then `cancelled`);
 - `gate`: reports `GateReached`, waits for `proceed()` (then answers `{"wrote": True}`) or for its end;
 - `crash`: the engine dies by itself mid-request (`crashed`; its end is reported with no reason of ours);
+- `killed`: as `crash`, ended by a SIGKILL we did not send (BL-0094: the failure and the end report say -9);
+- `exits`: as `crash`, the engine exits by itself with code 3 (BL-0094);
 - `gate_die`: as `gate`, but the engine dies right after `proceed` (a save cut mid-write);
 - any op in `scripted` (S0062: recover-all's): its next answer, in order: a result mapping, `CRASH` (the engine
   dies mid-request), `CRASH_TO_BOUND` (it dies and that stop reaches the bound), `BLOCK` (waits as `block` does,
@@ -189,6 +191,10 @@ class FakeEngine:
             elif op == "crash":
                 self._die(eng)
                 return EngineFailure("crashed", "the engine's output ended")
+            elif op in ("killed", "exits"):
+                code = -9 if op == "killed" else 3
+                self._die(eng, code)
+                return EngineFailure("crashed", "the engine's output ended", code)
             elif op == "block":
                 self._in_call += 1
                 self._cond.wait_for(lambda: op in self._released or eng.ended is not None)
@@ -321,10 +327,10 @@ class FakeEngine:
 
     # -- inside ------------------------------------------------------------------------------------------------
 
-    def _die(self, eng: _Engine) -> None:
+    def _die(self, eng: _Engine, returncode: int = -11) -> None:
         eng.ended = "died"
         self._cond.notify_all()
-        self._report(EngineEnd(eng.serial, 1000 + eng.serial, None, -11, 4000 + eng.serial))
+        self._report(EngineEnd(eng.serial, 1000 + eng.serial, None, returncode, 4000 + eng.serial))
 
     def _report(self, end: EngineEnd) -> None:
         """Under the lock: the end is reported on a thread of its own, as the client's reaper does."""
