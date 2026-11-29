@@ -1,0 +1,165 @@
+"""The app-level files' read and whole-file replace in the app folder (ARCHITECTURE.md §2.5: "App-level files
+(`workspaces.json`, `settings.yaml`, `.app.json`) are written under one app-level lock with atomic replace"; S0182,
+BL-0337). The first user is the workspace registry (`app.workspaces.registry`).
+
+**The replace** (`replace_app_file`), POSIX, every step through a descriptor of the app folder that is still the
+object the start made durable (`AppFolder.open`, S0102; a folder removed or replaced since gets nothing):
+1. a leftover temporary `<name>.part` (a crash's) is removed, never opened, so a link or a second hard link at that
+   name is never written through;
+2. the temporary is made new (`O_CREAT | O_EXCL | O_NOFOLLOW`, mode 0600: the registry holds the user's paths,
+   INV-23), the bytes written whole, the file synced (`app_folder.full_sync`: `F_FULLFSYNC` on macOS, `fsync` where
+   the volume refuses it) and closed;
+3. renamed over `<name>` (one `rename`: the name holds the old file or the new one at every moment, on a crash
+   too; a link at `<name>` is replaced itself, never followed);
+4. the folder synced, so the rename survives a power loss.
+A failure before step 3 has taken place removes the temporary (best effort) and raises `ReplaceFailedError` with
+`replaced=False`: the old bytes are untouched. A failure of step 4 raises it with `replaced=True`: the new file is in
+place now, but whether it survives a power loss is not known. A folder at `<name>` refuses the rename (step 3).
+
+The calls go through `Calls` so the crash sweep in `tests/platform/test_app_files.py` can stop the writer after any
+of them. **Not reused:** the engine's file system port and its fake (`ledger_engine.fs`), since the sidecar never
+imports the engine (ADR-0054).
+
+**Who else writes here.** Nobody: one Finzytrack per app folder (ADR-0062: the instance lock refuses a second
+process before it reads or writes here), and inside the process the caller holds its own lock around each read,
+change and replace. A hand edit of the file while the app runs is not supported: the next change replaces it.
+
+**The read** (`read_app_file`): at most `most` bytes of `<name>`, never through a link (`O_NOFOLLOW`), never waiting
+on a FIFO (`O_NONBLOCK`), only a regular file (`NotAFileError` otherwise); None when nothing is there. On Windows
+through `windows_files.read_shared` (no link followed, deletion shared). **Windows' replace is not built**
+(BL-0340): it raises `ReplaceFailedError(ENOTSUP)` and writes nothing.
+"""
+
+from __future__ import annotations
+
+import contextlib
+import errno
+import os
+import stat
+import sys
+from collections.abc import Callable
+from dataclasses import dataclass
+from typing import Final
+
+from app.platform.adapters.app_folder import AppFolder, full_sync
+from app.platform.adapters.windows_pending import NotOnWindowsError
+from app.platform.engine import AppFolderChangedError
+
+FILE_MODE: Final = 0o600
+TEMP_SUFFIX: Final = ".part"
+
+
+def temp_name(name: str) -> str:
+    return name + TEMP_SUFFIX
+
+
+class NotAFileError(OSError):
+    """Something other than a regular file is at the name: a link, a folder, a FIFO, a device."""
+
+
+class ReplaceFailedError(Exception):
+    """The replace did not complete. `replaced`: whether the new file is at the name now (only a failed folder sync
+    after the rename); `errno`: the system's answer, when it gave one."""
+
+    def __init__(self, err: int | None, *, replaced: bool) -> None:
+        super().__init__(err, replaced)
+        self.errno = err
+        self.replaced = replaced
+
+
+@dataclass(frozen=True, slots=True)
+class Calls:
+    """The system calls the replace makes, so a test can stop the writer after any of them (`real_calls()`: the
+    system's)."""
+
+    open: Callable[..., int]
+    write: Callable[[int, bytes], int]
+    sync: Callable[[int], None]
+    close: Callable[[int], None]
+    rename: Callable[..., None]
+    unlink: Callable[..., None]
+
+
+def real_calls() -> Calls:
+    return Calls(os.open, os.write, full_sync, os.close, os.rename, os.unlink)
+
+
+def read_app_file(app: AppFolder, name: str, most: int) -> bytes | None:
+    """At most `most` bytes of the app folder's file `name`, or None when nothing is there. `NotAFileError` for
+    anything but a regular file; any other `OSError` (`AppFolderChangedError` included) is raised."""
+    if sys.platform == "win32":
+        from app.platform.adapters import windows_files  # Windows only
+
+        try:
+            return windows_files.read_shared(app.path / name, most)
+        except FileNotFoundError:
+            return None
+    dfd = app.open()
+    try:
+        try:
+            fd = os.open(name, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK | os.O_CLOEXEC, dir_fd=dfd)
+        except FileNotFoundError:
+            return None
+        except OSError as e:
+            if e.errno == errno.ELOOP:  # a link at the name
+                raise NotAFileError(e.errno, "a link is at the name", name) from None
+            raise
+        try:
+            if not stat.S_ISREG(os.fstat(fd).st_mode):
+                raise NotAFileError(errno.EINVAL, "not a regular file", name)
+            chunks: list[bytes] = []
+            left = most
+            while left > 0:
+                chunk = os.read(fd, left)
+                if not chunk:
+                    break
+                chunks.append(chunk)
+                left -= len(chunk)
+            return b"".join(chunks)
+        finally:
+            os.close(fd)
+    finally:
+        os.close(dfd)
+
+
+def replace_app_file(app: AppFolder, name: str, data: bytes, calls: Calls | None = None) -> None:
+    """Replace the app folder's file `name` with `data` (the module's steps 1-4); `ReplaceFailedError` otherwise."""
+    calls = calls or real_calls()
+    if sys.platform == "win32":
+        # TODO(BL-0340): the replace on Windows, through the folder's handle (as `windows_files` holds it).
+        raise ReplaceFailedError(errno.ENOTSUP, replaced=False)
+    try:
+        dfd = app.open()
+    except AppFolderChangedError as e:
+        raise ReplaceFailedError(e.errno, replaced=False) from None
+    temp = temp_name(name)
+    try:
+        try:
+            _write_temp(dfd, temp, data, calls)
+            calls.rename(temp, name, src_dir_fd=dfd, dst_dir_fd=dfd)
+        except OSError as e:
+            with contextlib.suppress(OSError):
+                calls.unlink(temp, dir_fd=dfd)
+            raise ReplaceFailedError(e.errno, replaced=False) from None
+        try:
+            calls.sync(dfd)
+        except OSError as e:
+            raise ReplaceFailedError(e.errno, replaced=True) from None
+    finally:
+        with contextlib.suppress(OSError):  # the folder's descriptor: its close changes nothing on disk
+            calls.close(dfd)
+
+
+def _write_temp(dfd: int, temp: str, data: bytes, calls: Calls) -> None:
+    if sys.platform == "win32":  # pragma: no cover (POSIX only; `replace_app_file` returns before on Windows)
+        raise NotOnWindowsError
+    with contextlib.suppress(FileNotFoundError):
+        calls.unlink(temp, dir_fd=dfd)  # a crash's leftover: removed, never opened
+    fd = calls.open(temp, os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW | os.O_CLOEXEC, FILE_MODE, dir_fd=dfd)
+    try:
+        view = memoryview(data)
+        while view:
+            view = view[calls.write(fd, view.tobytes()) :]
+        calls.sync(fd)
+    finally:
+        calls.close(fd)

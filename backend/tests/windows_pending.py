@@ -28,3 +28,6 @@ SHELL_STAND_IN: Final = "the stand-in engine is a shell script"
 RESOLVED_CASE: Final = (
     "Windows' `resolve` gives an existing folder its own spelling, so `BUILD/` there is the ignored `build/` itself"
 )
+REGISTRY_WRITE: Final = (
+    "the registry's write on Windows (the app folder's replace through its handle): BL-0340; its read runs there"
+)

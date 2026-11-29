@@ -186,7 +186,10 @@ backend/src/app/
                  windows_job (the engine's Job Object on Windows, S0129), windows_files (the app folder's
                  identity and sync and the engine-lock wait on Windows, S0129),
                  engine_lock (the sidecar's wait for the engine lock at start, S0053),
-                 instance_lock (the app-instance lock: one Finzytrack per app folder, S0176)
+                 instance_lock (the app-instance lock: one Finzytrack per app folder, S0176),
+                 app_files (the app-level files' bounded read, never through a link, and their whole-file
+                 replace: a new temporary synced, renamed over, the folder synced, through the app folder's
+                 checked descriptor; S0182; Windows' replace is BL-0340)
   mirror/        KERNEL, the read half (the build half is in the engine, below).
     files.py     the read-only open of a mirror file, checked to be one (header in rollback mode, no hot
                  journal, a well-formed `meta`; `mode=ro`, `query_only`; MirrorUnavailable) (S0052);
@@ -202,7 +205,9 @@ backend/src/app/
     format/      manifest models, per-file markers, assess_workspace, assess_portability,
                  resolve_open_target, safe export/import plans (pure; extractable as one package; built:
                  manifest.py, `read_manifest(bytes) -> Manifest | ManifestNewer | ManifestInvalid`, S0051;
-                 `encode_manifest`, S0080; assess.py, `assess_workspace(folder, probe)` over what the read-only
+                 `encode_manifest`, S0080; registry.py, the registry's format 1 and its pure operations:
+                 registry key vs lineage id, one row per folder `path_key`, `record_opened`, `forget`, `recent`,
+                 S0182; assess.py, `assess_workspace(folder, probe)` over what the read-only
                  probe saw, S0173)
     probe.py     the open's read-only look at a folder: `stat`s and one bounded manifest read, never a write
                  (`probe_workspace`, S0173; INV-30)
@@ -217,7 +222,10 @@ backend/src/app/
                  INV-32)
     open_workspace.py  its shell, the API's workspace gate: the record under one lock, telling the job scheduler
                  and the plan store each open and close (S0179)
-    registry.py  the registry (registry key vs lineage id, dedupe by canonical root; BL-0337)
+    registry.py  the registry's holder `WorkspaceRegistry`: `workspaces.json` read once at wiring (never
+                 written by the read), the gate's `registered` and the open's `resolve(key)` from memory, and its
+                 one writer under one lock (`record_open` only for an open job's `Opened`, INV-29; `forget`, the
+                 row only); a newer or damaged file refused, never written (S0182, BL-0337; INV-17)
     containers.py  UserContainer / WorkspaceContainer (composition; ref-counted; never hold a ledger;
                  at most one open WorkspaceContainer per UserContainer, ADR-0063)
     legacy.py    legacy detection, classification, adoption plan (Copy only), legacy-lock detection (ADR-0020, ADR-0062)
@@ -469,6 +477,7 @@ The core is stateless. **These are all the stateful parts of the backend, and no
 | Conversation store | `UserContainer`, keyed by (ws, thread) | TTL + LRU | ADR-0033 |
 | `PlanStore` (previews and AI proposals) | `UserContainer`, keyed by ws | TTL + count + bytes (the newest plan always kept); each plan holds texts and hashes, never entries | §4.2, §4.5; a switch drops the closed workspace's plans (ADR-0063). Built in S0117: `app.platform.plans.PlanStore` with `PlanPolicy` (15 minutes, 4 plans by default; since S0120 128 MB over the held plans' texts, the oldest let go first, the newest kept even alone over it), held by the composition root's `Wiring` and registered in `platform/state_registry.py`; the switch's calls are BL-0154 |
 | Open workspace (its registry key and a `switching` flag with the target) | `UserContainer` | one | ADR-0063; the gate behind `WORKSPACE_NOT_OPEN`; never a routing target (INV-28). Built in S0179: `app.workspaces.open_workspace.OpenWorkspace` over the table `app.workspaces.open_record` (the open or closing key and its mirror phase, or none open with this shut period's recover-all and the `switching` flag; the switch's target is held by the switch, BL-0154); registered in `platform/state_registry.py` |
+| Workspace registry (`workspaces.json`) | `UserContainer` | one registry read from the file, at most `MAX_REGISTRY_BYTES` (1 MiB; a change that would exceed it is refused) | ADR-0017, ADR-0019; the gate resolves `{ws}` in it (INV-28). Built in S0182: `app.workspaces.registry.WorkspaceRegistry` over the pure format `app.workspaces.format.registry`, written by `app.platform.adapters.app_files`; a newer or damaged file refuses every change (INV-17; the boot's screen is BL-0341); registered in `platform/state_registry.py` |
 | The boot's state (`app.boot.sequence.Boot`, S0173) | `UserContainer` | one published state (`Recovering`, then one `Ended`) and one boot thread, which ends once the boot's recover-all has answered and the target is probed | replaced once at the boot's end; registered in `platform/state_registry.py` |
 | "Copy to workspace…" item carried across a switch | `UserContainer` | at most one item (a dashboard, rule or theme file's text) | ADR-0063, ADR-0021 amendment; dropped when the user cancels or after the target adds it or declines |
 | Recipe memo | `WorkspaceContainer` | configurable bytes, LRU | Keyed on `ledger_version` + transitive step-input hash (ADR-0029) |
@@ -476,7 +485,7 @@ The core is stateless. **These are all the stateful parts of the backend, and no
 | Import sessions | disk, `local/<key>/import-sessions/` | N days | ADR-0027 |
 | Workspace containers | `UserContainer`, ref-counted | at most one open; a closed workspace's container is released at once, never kept for a quick return (ADR-0063, superseding review:23 §3.8) | a switch releases the current one before the target opens (ADR-0063) |
 
-**App-level files** (`workspaces.json`, `settings.yaml`, `.app.json`) are written under one app-level lock with atomic replace (review:F B-2.18). A second process on the same app root is refused at start: the process serving the API holds an app-instance lock for its life, and a second one exits with "Finzytrack is already running." (ADR-0062; built in S0176, §2.0 "The app-instance lock").
+**App-level files** (`workspaces.json`, `settings.yaml`, `.app.json`) are written under one app-level lock with atomic replace (review:F B-2.18). Built for `workspaces.json` in S0182: the holder's lock around each read, change and replace, and `app_files.replace_app_file` (a new temporary made `O_EXCL | O_NOFOLLOW`, mode 0600, synced, renamed over the file, the folder synced; a crash leaves the old file or the new one). No cross-process lock: the instance lock already refuses a second process (ADR-0062). `settings.yaml` and `.app.json` share the writer when they arrive (M3). A second process on the same app root is refused at start: the process serving the API holds an app-instance lock for its life, and a second one exits with "Finzytrack is already running." (ADR-0062; built in S0176, §2.0 "The app-instance lock").
 
 Execution rule: every `async def` handler only `await`s. Sync work runs on a worker thread via `anyio.to_thread.run_sync`; engine work goes through the engine job queue (ADR-0064). An AST test enforces it (review:L1 §1.5; built in S0103: `backend/tests/architecture/test_async_edge.py`, EP-25). The loop writes only log lines, accepted as small writes of the log (S0103 round 1 decision): the edge's line on an `INTERNAL` answer, and the library warnings `capture_process` routes into the same handler from the loop thread (uvicorn's "Invalid HTTP request received.", asyncio's own warnings). Each is a buffered append and a flush to the OS, never a sync; once per 10 MiB the handler rotates (renames and a new file) on the thread that writes the line. A local disk that stalls stalls that write.
 
@@ -490,7 +499,7 @@ Execution rule: every `async def` handler only `await`s. Sync work runs on a wor
 | Currency | `NewType("Currency", Commodity)`, a *role* | branded | **only** `profile.as_currency(c)` (ADR-0025: a role the Profile assigns, not a lexical class) |
 | AccountName | `NewType("AccountName", str)` | branded `string` | `ledger.grammar.parse_account(text, profile)` (the Beancount grammar behind `beancount_port`, L3-04); `domain.AccountName` is a brand whose only constructor lives in `ledger`. `Tolerance` likewise (ADR-0024) |
 | CivilDate | `datetime.date` (already distinct; no wrapper) | `Temporal.PlainDate` | `parse_date`, the clock |
-| WorkspaceKey / LineageId | two `NewType`s over `str` (`LineageId`: canonical lower-case UUID text; built S0046 / S0051) | two brands | the registry / the manifest (`workspaces.format.manifest.read_manifest`) (ADR-0017: confusing them is the costly mistake) |
+| WorkspaceKey / LineageId | two `NewType`s over `str` (`LineageId`: canonical lower-case UUID text; built S0046 / S0051) | two brands | the registry (`workspaces.format.registry`: 16 lower-case hex digits, random, `app.workspaces.registry.new_workspace_key`; S0182) / the manifest (`workspaces.format.manifest.read_manifest`) (ADR-0017: confusing them is the costly mistake) |
 | TransactionId | `NewType`: the legacy `id`/`transaction_id` meta, else `k:` + the entry's first `import-key` element, else the fallback content hash + ordinal (INV-21 data contract). Mutating requests pair it with an `entry_hash` (canonical whole-entry hash); write responses return an old→new id map (ADR-0026; not built: BL-0059) | brand | the mirror |
 | CanonicalEntryKey, ErrorKey | `NewType`s over `str` | — | `ledger.core` (ADR-0008) |
 | LedgerVersion | `@dataclass(frozen=True, order=True)` (generation, fingerprint hash) | brand + comparator | `mirror.ledger_version()` |

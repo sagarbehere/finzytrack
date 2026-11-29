@@ -83,6 +83,14 @@ REGISTRY: tuple[StateEntry, ...] = (
         "none needed beyond the bound: one record, replaced at each event; a close drops the closed workspace's key",
     ),
     StateEntry(
+        "app.workspaces.registry",
+        "WorkspaceRegistry",
+        "UserContainer",  # S0182: the workspace registry (ARCHITECTURE §2.5), asked by the open-workspace gate
+        "one published registry read from workspaces.json (at most MAX_REGISTRY_BYTES: the read's bound, and a change "
+        "that would exceed it is refused), or why it could not be read; one lock",
+        "none needed beyond the bound: the published value is replaced at each change written to disk",
+    ),
+    StateEntry(
         "app.platform.observability.log",
         "EventLog",
         "UserContainer",  # S0039: built by the composition root before anything logs, one per launch, closed last

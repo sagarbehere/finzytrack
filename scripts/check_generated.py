@@ -97,6 +97,11 @@ GENERATORS: dict[str, tuple[list[str], list[str]]] = {
         [str(BACKEND_PYTHON), "-I", "backend/scripts/export_manifest_schema.py", "--stdout"],
         ["backend/src/app/workspaces/format/", "backend/scripts/export_manifest_schema.py", "backend/uv.lock"],
     ),
+    # The workspace registry's JSON Schema, exported from its model (EP-14, EP-16; S0182).
+    "contracts/workspace-registry.schema.json": (
+        [str(BACKEND_PYTHON), "-I", "backend/scripts/export_registry_schema.py", "--stdout"],
+        ["backend/src/app/workspaces/format/", "backend/scripts/export_registry_schema.py", "backend/uv.lock"],
+    ),
     # Its TypeScript types (openapi-typescript), generated from the contract in the same commit (ADR-0038, S0046).
     "frontend/src/api/generated/openapi.ts": (
         ["node", "frontend/scripts/gen-api-types.mjs", "--stdout"],

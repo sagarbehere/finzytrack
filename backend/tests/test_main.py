@@ -49,7 +49,7 @@ from app.platform.clock import FrozenClock
 from app.platform.engine_jobs.recovery import Report, blocking_for
 from app.platform.engine_jobs.scheduler import Done, EngineJobs, JobTicket
 from app.platform.observability import Event, EventLog, EventSink
-from app.workspaces.access import Unknown
+from app.workspaces.access import NotOpen, Unknown
 from tests.api.support import Counted, FakeContainer, FixedAccess
 from tests.platform.test_instance_lock import Holder
 from tests.tree_state import tree_state
@@ -495,6 +495,25 @@ def test_wire_builds_the_engine_client_without_starting_it(dirs: tuple[Path, Pat
         assert wiring.engine.pid is None
         assert isinstance(wiring.jobs, EngineJobs)
         assert wiring.jobs.status().queue.running is None
+    finally:
+        wiring.jobs.close()
+        wiring.engine.close()
+
+
+@pytest.mark.inv("INV-28")
+@pytest.mark.cap("CAP-WS-REGISTRY")
+def test_the_gate_resolves_keys_in_the_registry_read_from_the_app_folder(dirs: tuple[Path, Path]) -> None:
+    """S0182 (BL-0337): `{ws}` resolves only in the caller's registry, `workspaces.json` in the app folder; the
+    wiring reads it and writes nothing there."""
+    registry = Path(__file__).resolve().parents[2] / "corpora" / "app" / "registry" / "v1.json"
+    (dirs[0] / "workspaces.json").write_bytes(registry.read_bytes())
+    before = tree_state(dirs[0])
+    wiring = _wire(main.parse_args(argv(*dirs, "--engine-venv", str(ENGINE_VENV))), no_log, VERSION)
+    try:
+        assert wiring.registry.registered("000000000000000a")
+        assert wiring.api.workspaces.access("000000000000000a") == NotOpen(None, switching=False)
+        assert wiring.api.workspaces.access("ffffffffffffffff") == Unknown()
+        assert tree_state(dirs[0]) == before
     finally:
         wiring.jobs.close()
         wiring.engine.close()
@@ -1367,13 +1386,13 @@ def test_S0100_a_missing_app_folder_is_made_at_start_and_its_parent_synced(
     from app.platform.adapters import app_folder
 
     synced: list[str] = []
-    real = app_folder._full_sync  # pyright: ignore[reportPrivateUsage]
+    real = app_folder.full_sync
 
     def spy(fd: int) -> None:
         synced.append(_fd_path(fd))
         real(fd)
 
-    monkeypatch.setattr(app_folder, "_full_sync", spy)
+    monkeypatch.setattr(app_folder, "full_sync", spy)
     data = tmp_path / "app"
     assert isinstance(app_folder.prepare(data), AppFolder)
     assert data.is_dir()
@@ -1464,13 +1483,13 @@ def test_S0100_r1_an_app_folder_that_is_a_link_has_both_parents_synced(
     link = tmp_path / "home" / "app"
     link.symlink_to(real, target_is_directory=True)
     synced: list[str] = []
-    full = app_folder._full_sync  # pyright: ignore[reportPrivateUsage]
+    full = app_folder.full_sync
 
     def spy(fd: int) -> None:
         synced.append(_fd_path(fd))
         full(fd)
 
-    monkeypatch.setattr(app_folder, "_full_sync", spy)
+    monkeypatch.setattr(app_folder, "full_sync", spy)
     assert isinstance(app_folder.prepare(link), AppFolder)
     assert sorted(synced) == sorted([str((tmp_path / "home").resolve()), str((tmp_path / "elsewhere").resolve())])
 

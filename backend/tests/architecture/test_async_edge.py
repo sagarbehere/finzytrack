@@ -65,7 +65,7 @@ REVIEWED: dict[tuple[str, str], str] = {
     ("app.api.workspace:admit", "request.path_params.get"): "a dict read",
     ("app.api.workspace:admit", "ctx.container.workspaces.access"): (
         "the workspace gate: `WorkspaceAccess.access` must not do I/O or wait (its docstring; `OpenWorkspace` reads "
-        "its published record without a lock, and `NoRegistry` until BL-0337, whose registry is read from memory)"
+        "its published record without a lock, and `WorkspaceRegistry.registered` its published registry: memory)"
     ),
     ("app.domain.errors:DomainError.__init__", "super().__init__"): "Exception's constructor",
     ("app.main:ApiServer._end_requests_in_flight", "connection.transport.close"): (

@@ -1,0 +1,5 @@
+{
+  "format": 3,
+  "min_reader": 3,
+  "books": {"something": "a reader of format 1 cannot read"}
+}

@@ -10,8 +10,8 @@ Each listener is called under the record's lock; neither listener calls back int
 always record first.
 
 `access` reads the published record without the lock and does no I/O (the gate runs on the event loop,
-`app.api.workspace`). `{ws}` resolves only through the caller's `Registry` (INV-28); until the registry exists
-(BL-0337) the composition root passes `NoRegistry`, so every key is `WORKSPACE_UNKNOWN`.
+`app.api.workspace`). `{ws}` resolves only through the caller's `Registry` (INV-28): the composition root passes the
+workspace registry (`app.workspaces.registry.WorkspaceRegistry`, S0182), read from memory.
 """
 
 from __future__ import annotations
@@ -43,7 +43,7 @@ class Registry(Protocol):
 
 
 class NoRegistry:
-    """The registry of an instance with no registered workspace; the only one until BL-0337."""
+    """The registry of an instance with no registered workspace (tests; the product's is `WorkspaceRegistry`)."""
 
     __slots__ = ()  # stateless (INV-10)
 

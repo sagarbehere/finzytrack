@@ -1,0 +1,26 @@
+{
+  "format": 1,
+  "min_reader": 1,
+  "workspaces": [
+    {
+      "key": "000000000000000a",
+      "folder": "/srv/books/household",
+      "folder_key": "/srv/books/household",
+      "lineage_id": "0192f3a4-5b6c-7d8e-9f00-a1b2c3d4e5f6",
+      "ledger": null,
+      "last_opened": "2026-11-28T09:30:00+00:00",
+      "pinned": true,
+      "name": "Household"
+    },
+    {
+      "key": "000000000000000b",
+      "folder": "/srv/books/Shop Books",
+      "folder_key": "/srv/books/shop books",
+      "lineage_id": "0192f3a4-5b6c-7d8e-9f00-000000000002",
+      "ledger": "/srv/ledgers/shop/main.beancount",
+      "last_opened": "2026-11-29T18:05:00+05:30",
+      "pinned": false,
+      "name": null
+    }
+  ]
+}

@@ -15,7 +15,8 @@ created, and never stops the start); `GET /api/boot` answers from the handshake 
 
 The API (`app.api.create_app`, S0046) is served by uvicorn on that socket (S0048, BL-0105), with the container the
 composition root builds (`SidecarContainer`: the version, uuid7 ids, the open-workspace record as the workspace gate
-(S0179; with `NoRegistry` every key is unknown until the registry exists, BL-0337), and the structured log). uvicorn's
+(S0179), which resolves keys in the workspace registry read from the app folder at wiring (S0182, BL-0337), and the
+structured log). uvicorn's
 own logging setup, access log, lifespan, proxy headers, websockets and server header are off: library records reach the
 structured log, the composition root starts and stops the engine itself, and nothing proxies a loopback app.
 
@@ -114,8 +115,9 @@ from app.platform.observability.events import ENGINE_STDERR
 from app.platform.plans import PlanStore
 from app.workspaces.access import WorkspaceAccess
 from app.workspaces.open_record import Refused
-from app.workspaces.open_workspace import NoRegistry, OpenWorkspace
+from app.workspaces.open_workspace import OpenWorkspace
 from app.workspaces.probe import probe_workspace
+from app.workspaces.registry import WorkspaceRegistry
 
 LOOPBACK = "127.0.0.1"
 DISTRIBUTION = "finzytrack-backend"
@@ -153,6 +155,7 @@ class Wiring:
     engine: EngineClient
     jobs: EngineJobs
     plans: PlanStore
+    registry: WorkspaceRegistry
     workspaces: OpenWorkspace
     boot: Boot
     api: ApiContainer
@@ -302,8 +305,10 @@ def wire(args: Args, folder: AppFolder, log: EventSink, app_version: str) -> Wir
     # The write contract's plans (S0117); the routes that use them come with the first mutator. The open-workspace
     # record tells them and the queue every open and close (ADR-0063 decision 1 step 3; S0179).
     plans = PlanStore(clock)
-    # TODO(BL-0337): the registry replaces NoRegistry (every key is WORKSPACE_UNKNOWN until then).
-    workspaces = OpenWorkspace(NoRegistry(), (jobs, plans))
+    # The registry, read once from the app folder (never written by the read; S0182): the gate resolves `{ws}` in it
+    # (INV-28). A damaged or newer one leaves every key unknown and refuses every change (its boot screen: BL-0341).
+    registry = WorkspaceRegistry.load(folder, clock=clock)
+    workspaces = OpenWorkspace(registry, (jobs, plans))
     run = workspaces.begin_recovery()  # the boot's recover-all, numbered before the scheduler queues it (INV-32)
     if isinstance(run, Refused):  # pragma: no cover (a new record is shut and has run nothing)
         msg = f"the boot's recover-all was refused: {run.reason}"
@@ -314,6 +319,7 @@ def wire(args: Args, folder: AppFolder, log: EventSink, app_version: str) -> Wir
         engine=engine,
         jobs=jobs,
         plans=plans,
+        registry=registry,
         workspaces=workspaces,
         boot=boot,
         api=SidecarContainer(

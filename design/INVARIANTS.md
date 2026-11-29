@@ -113,7 +113,7 @@ Origin: accepted by the owner as a starting point on 2026-10-24 (review:20 §2),
 ### INV-17: Never write a newer format
 - **Rule:** Never write a format newer than this app understands, per workspace. Migrations are idempotent, dry-runnable and backed up. A step that raises `min_reader` is gate-class. *(Amended by review:23 §7.2.)*
 - **Why:** Workspace folders are opened by older apps on other machines (review:15, review:23).
-- **Enforced by:** planned: migration framework tests.
+- **Enforced by:** built: the workspace manifest is never written newer (`encode_manifest`, S0051) and the app's workspace registry neither: a newer registry is read when its `min_reader` allows and every change to it is refused (`backend/tests/workspaces/test_registry.py`, `test_registry_format.py`, S0182); planned: migration framework tests.
 - **Status:** pending (BL-0017, by M3)
 
 ### INV-18: Accessibility
@@ -185,7 +185,7 @@ Origin: accepted by the owner as a starting point on 2026-10-24 (review:20 §2),
 ### INV-29: Validate before recording
 - **Rule:** "Last opened" and every registry change happen only after `assess_workspace` returns `READY`/`WARMING`. A missing ledger is never created implicitly.
 - **Why:** Recording a failed open, or creating a ledger for a typo, lost users' place and data (review:10 I6, review:19 L8-15).
-- **Enforced by:** planned: open-failure tests per phase (registry bytes unchanged); an architecture test that no open path calls a ledger creator.
+- **Enforced by:** built (S0182): the registry records only an open job's `Opened` (READY or WARMING); every other answer of the open, a refused or failed write, and loading the registry leave its bytes unchanged (`backend/tests/workspaces/test_registry.py`); planned: open-failure tests per phase of the open flow (registry bytes unchanged; BL-0154's boot open, the switch); an architecture test that no open path calls a ledger creator.
 - **Status:** pending (BL-0029, by M2)
 
 ### INV-30: Opening never writes the folder

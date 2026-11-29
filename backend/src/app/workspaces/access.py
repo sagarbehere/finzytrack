@@ -6,19 +6,20 @@ answer into a served request or a refusal. No request finds its target from this
 why not, it never names another workspace to serve instead.
 
 `access` must not do I/O or wait: it reads the registry and the open-workspace record, both in memory. The product's
-gate is `app.workspaces.open_workspace.OpenWorkspace` (S0179); until the registry exists (BL-0337) it is given
-`NoRegistry`, so every key is unknown. `NoWorkspaces` is the same answer without a record, for tests.
+gate is `app.workspaces.open_workspace.OpenWorkspace` (S0179) over the workspace registry
+(`app.workspaces.registry.WorkspaceRegistry`, S0182). `NoWorkspaces` is the answer of an instance with no registered
+workspace and no record, for tests.
 """
 
 from __future__ import annotations
 
 from dataclasses import dataclass
-from typing import NewType, Protocol
+from typing import Protocol
 
 from app.platform.errors import NotReadyPhase
+from app.workspaces.format.registry import WorkspaceKey
 
-WorkspaceKey = NewType("WorkspaceKey", str)
-"""A workspace's key in this instance's registry (ARCHITECTURE.md §2.6; not its lineage id, ADR-0017)."""
+__all__ = ["Access", "NoWorkspaces", "NotOpen", "NotReady", "Open", "Unknown", "WorkspaceAccess", "WorkspaceKey"]
 
 
 @dataclass(frozen=True, slots=True)

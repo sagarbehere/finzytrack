@@ -180,7 +180,9 @@ REFUSED_FULL_SYNC = (errno.ENOTSUP, errno.EINVAL, errno.ENOTTY)
 (`ledger_engine.fs.darwin`; S0100 round 1, red team F4)."""
 
 
-def _full_sync(fd: int) -> None:
+def full_sync(fd: int) -> None:
+    """The engine's `durable_sync` rule on the descriptor `fd` (a file or a folder): also the app-level files' replace
+    (`app_files`, S0182)."""
     if sys.platform == "darwin":
         import fcntl  # POSIX only
 
@@ -202,7 +204,7 @@ def _sync_folder(path: Path) -> None:
         return
     fd = os.open(path, os.O_RDONLY | getattr(os, "O_DIRECTORY", 0) | os.O_CLOEXEC)
     try:
-        _full_sync(fd)
+        full_sync(fd)
     finally:
         os.close(fd)
 
