@@ -1,0 +1,185 @@
+// The app shell as the owner chose it (S0175; board `ShellChosen.dc.html`): the skip link, the sidebar with the app
+// name, the workspace, the eight pages with their shortcut hints and Settings, the resize edge; the top bar; the main
+// region. Its boot states (board `BootInShell.dc.html`) show inside it with the menu inactive. The answer of
+// `GET /api/boot` comes through the real API layer over a fake fetch.
+import { flushPromises, mount } from '@vue/test-utils'
+import { afterEach, describe, expect, it } from 'vitest'
+import { createMemoryHistory } from 'vue-router'
+
+import App from '../../../../src/App.vue'
+import type { BootData } from '../../../../src/api/schemas'
+import { installShellApp } from '../../../../src/app/install'
+import { bootAnswers, readyAnswer, recoveringAnswer } from '../../fixtures/boot'
+
+function fetchAnswering(answers: BootData[]): typeof fetch {
+  let i = 0
+  return (input) => {
+    const url = input instanceof Request ? input.url : String(input)
+    if (!url.endsWith('/api/boot')) return Promise.reject(new Error(`unexpected ${url}`))
+    const data = answers[Math.min(i, answers.length - 1)]
+    i += 1
+    const meta = { request_id: 'r', workspace_id: null, ledger_version: null, config_version: null }
+    return Promise.resolve(new Response(JSON.stringify({ data, meta }), { status: 200 }))
+  }
+}
+
+async function mountShell(answers: BootData[], path = '/accounts') {
+  const history = createMemoryHistory()
+  const wrapper = mount(App, {
+    attachTo: document.body,
+    global: {
+      plugins: [
+        {
+          install: (app) => {
+            installShellApp(app, {
+              api: { baseUrl: 'http://127.0.0.1:1', fetch: fetchAnswering(answers) },
+              history,
+              apple: true,
+            })
+          },
+        },
+      ],
+    },
+  })
+  const router = wrapper.vm.$router
+  await router.push(path)
+  await flushPromises()
+  return wrapper
+}
+
+afterEach(() => {
+  document.body.innerHTML = ''
+})
+
+describe('[CAP-UI-NAV] [INV-33] the shell', () => {
+  it('opens with a skip link to the main region, then the sidebar, then the top bar', async () => {
+    const w = await mountShell([readyAnswer])
+    const skip = w.get('a[href="#main"]')
+    expect(skip.text()).toBe('Skip to content')
+    expect(w.get('main#main').attributes('tabindex')).toBe('-1')
+    const order = w.findAll('a[href="#main"], nav[aria-label="Main"], header').map((e) => e.element.tagName)
+    expect(order).toEqual(['A', 'NAV', 'HEADER'])
+  })
+
+  it('shows the app name, the workspace, the eight pages with their hints, and Settings with ⌘,', async () => {
+    const w = await mountShell([readyAnswer])
+    const nav = w.get('nav[aria-label="Main"]')
+    expect(nav.text()).toContain('Finzytrack')
+    expect(nav.get('button[aria-haspopup]').text()).toContain('Household books')
+    const links = nav.findAll('a')
+    // The visible hint beside each name; screen readers get the name and `aria-keyshortcuts` (INV-33).
+    expect(links.map((a) => [a.text().replace(/⌘.$/, ''), a.get('span[aria-hidden="true"]').text()])).toEqual([
+      ['Dashboards', '⌘1'],
+      ['Import', '⌘2'],
+      ['Transactions', '⌘3'],
+      ['Accounts', '⌘4'],
+      ['Budgets', '⌘5'],
+      ['Investments', '⌘6'],
+      ['Query', '⌘7'],
+      ['AI Assistant', '⌘8'],
+      ['Settings', '⌘,'],
+    ])
+    expect(links.map((a) => a.attributes('aria-keyshortcuts'))).toEqual(
+      ['1', '2', '3', '4', '5', '6', '7', '8', ','].map((k) => `Meta+${k}`),
+    )
+  })
+
+  it("marks the current page and makes it the sidebar's one tab stop (roving focus)", async () => {
+    const w = await mountShell([readyAnswer], '/accounts')
+    const links = w.get('nav[aria-label="Main"]').findAll('a').slice(0, 8)
+    expect(links.map((a) => a.attributes('aria-current') ?? null)).toEqual([
+      null,
+      null,
+      null,
+      'page',
+      null,
+      null,
+      null,
+      null,
+    ])
+    expect(links.map((a) => a.attributes('tabindex'))).toEqual(['-1', '-1', '-1', '0', '-1', '-1', '-1', '-1'])
+  })
+
+  it("shows the page's title as its heading and in the window title", async () => {
+    const w = await mountShell([readyAnswer], '/budgets')
+    expect(w.get('main h1').text()).toBe('Budgets')
+    expect(document.title).toBe('Budgets - Finzytrack')
+  })
+
+  it('has a keyboard-resizable sidebar edge', async () => {
+    const w = await mountShell([readyAnswer])
+    const edge = w.get('[role="separator"]')
+    expect(edge.attributes()).toMatchObject({
+      'aria-orientation': 'vertical',
+      'aria-valuemin': '200',
+      'aria-valuemax': '500',
+      'aria-valuenow': '240',
+      tabindex: '0',
+      'aria-label': 'Resize the sidebar',
+    })
+    await edge.trigger('keydown', { key: 'ArrowRight' })
+    expect(w.get('[role="separator"]').attributes('aria-valuenow')).toBe('256')
+  })
+
+  it("names the top bar's buttons with their shortcuts", async () => {
+    const w = await mountShell([readyAnswer])
+    const names = w
+      .get('header')
+      .findAll('button')
+      .map((b) => b.attributes('aria-label'))
+    expect(names).toEqual([
+      'Go back (⌘[)',
+      'Go forward (⌘])',
+      'Refresh page (⌘R)',
+      'Notifications',
+      'Theme: system. Switch to light',
+    ])
+    expect(w.get('header input').attributes('aria-label')).toBe('Search (⌘K)')
+  })
+})
+
+describe('[CAP-DATA-BOOT] the boot states inside the shell', () => {
+  it('shows the recovering status with the menu inactive, then the shell once the boot has ended', async () => {
+    const w = await mountShell([recoveringAnswer, readyAnswer])
+    expect(w.get('main [role="status"] h1').text()).toBe('Checking for unfinished saves…')
+    const nav = w.get('nav[aria-label="Main"]')
+    expect(nav.findAll('a')).toHaveLength(0)
+    expect(nav.findAll('[aria-disabled="true"]')).toHaveLength(9)
+    expect(w.get('header input').attributes('disabled')).toBeDefined()
+  })
+
+  it.each(Object.keys(bootAnswers) as (keyof typeof bootAnswers)[])(
+    "shows %s in the main region, in the server's words, with the menu inactive",
+    async (state) => {
+      const answer = bootAnswers[state]
+      const w = await mountShell([answer])
+      expect(w.get('nav[aria-label="Main"]').findAll('a')).toHaveLength(0)
+      const problem = answer.engine ?? answer.workspace?.problem
+      if (problem) {
+        const alert = w.get('main [role="alert"]')
+        expect(alert.get('h1').text()).toBe(problem.message)
+        if (problem.cause) expect(alert.text()).toContain(problem.cause)
+        expect(alert.text()).toContain(problem.next_step)
+      } else {
+        expect(w.get('main h1').text()).toBe('Welcome to Finzytrack')
+      }
+    },
+  )
+})
+
+describe('[CAP-UI-HISTORY-BUTTONS] back and forward', () => {
+  it('go back and forward through the pages the user opened', async () => {
+    const w = await mountShell([readyAnswer], '/accounts')
+    const router = w.vm.$router
+    await router.push('/budgets')
+    await flushPromises()
+    await w.get('button[aria-label="Go back (⌘[)"]').trigger('click')
+    await new Promise((resolve) => setTimeout(resolve, 0))
+    await flushPromises()
+    expect(router.currentRoute.value.path).toBe('/accounts')
+    await w.get('button[aria-label="Go forward (⌘])"]').trigger('click')
+    await new Promise((resolve) => setTimeout(resolve, 0))
+    await flushPromises()
+    expect(router.currentRoute.value.path).toBe('/budgets')
+  })
+})

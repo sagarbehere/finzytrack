@@ -9,6 +9,8 @@
 //   - a request to any origin other than the preview server and the run's sidecar is aborted and fails the test, and
 //     every WebSocket is refused (the app uses none);
 //   - console errors, uncaught page errors, failed requests and HTTP error responses fail the test;
+//   - a request to the preview server's own `/api/...` goes to the run's sidecar (S0175), so the page reads the
+//     run's backend from its own origin;
 //   - axe runs on every page still open at the end (call `checkA11y(page)` for pages a flow passes through);
 //   - an LLM call with no scripted reply fails the test.
 // The `request` fixture follows the same origin rule. Not covered: `page.request`, `context.request` and raw `fetch`
@@ -20,7 +22,7 @@ import { createInterface } from 'node:readline'
 import AxeBuilder from '@axe-core/playwright'
 import { test as base, expect, type Browser, type BrowserContext, type Page } from '@playwright/test'
 
-import { parseReady, requestAllowed, type Run } from './policy'
+import { apiForward, parseReady, requestAllowed, type Run } from './policy'
 
 export { expect }
 
@@ -111,11 +113,22 @@ export async function checkA11y(page: Page): Promise<void> {
   expect(results.violations, `axe on ${page.url()}`).toEqual([])
 }
 
-async function arm(context: BrowserContext, ours: string[], frozenAt: string, problems: string[]): Promise<void> {
+async function arm(
+  context: BrowserContext,
+  ours: string[],
+  frozenAt: string,
+  problems: string[],
+  forward: { preview: string; backend: string },
+): Promise<void> {
   await context.clock.setFixedTime(new Date(frozenAt))
   await context.route('**/*', async (route) => {
     const url = route.request().url()
-    if (requestAllowed(url, ours)) {
+    const sidecarUrl = apiForward(url, forward.preview, forward.backend)
+    if (sidecarUrl !== null) {
+      // S0175: the page asks its own origin for /api, as it will when the sidecar serves the bundle (BL-0324); here
+      // the preview server serves the bundle, so the request goes to this run's sidecar, and only to it.
+      await route.fulfill({ response: await route.fetch({ url: sidecarUrl }) })
+    } else if (requestAllowed(url, ours)) {
       await route.fallback()
     } else {
       problems.push(`request to a foreign origin, aborted: ${url}`)
@@ -186,13 +199,14 @@ export const test = base.extend<
   guard: [
     async ({ context, browser, run, baseURL, problems }, use) => {
       const ours = [baseURL ?? '', run.backend].filter(Boolean)
+      const forward = { preview: baseURL ?? '', backend: run.backend }
       const armed = [context]
-      await arm(context, ours, run.frozenAt, problems)
+      await arm(context, ours, run.frozenAt, problems, forward)
       // A context the test opens itself is armed too; `browser.newPage()` opens its context through this method.
       const original: NewContext = browser.newContext.bind(browser)
       const guarded: NewContext = async (options) => {
         const c = await original(options)
-        await arm(c, ours, run.frozenAt, problems)
+        await arm(c, ours, run.frozenAt, problems, forward)
         armed.push(c)
         return c
       }

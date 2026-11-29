@@ -5064,36 +5064,36 @@ id = "CAP-NOTIFY-PANEL"
 area = "Notifications"
 capability = "Notification bell with unread badge and a history panel (mark all read, clear, expandable details, 1-hour pruning)"
 v04 = "change"
-v04_note = "a Reka UI popover (Esc no longer closes it under a modal) (review:L8 §1.6 #12.5) (Vue 3 stack, ADR-0053)"
-status = "planned"
+v04_note = "a Reka UI popover (Esc no longer closes it under a modal) (review:L8 §1.6 #12.5) (Vue 3 stack, ADR-0053) S0175: the bell with its unread count and a panel (Reka popover; Esc gives focus back) over a typed client store; no source fills it yet, and clear, details and pruning come with the sources (BL-0331)."
+status = "partial"
 milestone = "M2"
 release_blocking = "yes"
 writes = "none"
 doc = "—"
 legacy_entry = "`components/common/NotificationPanel.vue`"
 demo = "no"
-backlog = ["L8-29"]
+backlog = ["L8-29", "BL-0331"]
 adrs = []
-code = []
-tests = []
+code = ["frontend/src/app/shell/NotificationsButton.vue", "frontend/src/app/notices/index.ts"]
+tests = ["frontend/tests/unit/app/notices.test.ts", "frontend/e2e/shell.spec.ts"]
 
 [[capability]]
 id = "CAP-NOTIFY-SERVER"
 area = "Notifications"
 capability = "Server notice banners: ledger parse errors (with details), plugin not loaded, multi-file `pushtag`/`pushmeta` advisory; \"Learn more\"; dismissed per session by signature"
 v04 = "change"
-v04_note = "refreshed through the ledger version instead of scattered checks (review:10 D8, D9)"
-status = "planned"
+v04_note = "refreshed through the ledger version instead of scattered checks (review:10 D8, D9) S0175: the narrow notice band under the top bar (the owner's pick) reads a typed client store; the server source (`GET` notices) is BL-0331."
+status = "partial"
 milestone = "M2"
 release_blocking = "yes"
 writes = "none"
 doc = "reference/ledger-rewrites.md"
 legacy_entry = "`core/notice_service.py`; `GET /api/notices`; `composables/useServerNotices.ts`"
 demo = "no"
-backlog = ["L2-03"]
+backlog = ["L2-03", "BL-0331"]
 adrs = []
-code = []
-tests = []
+code = ["frontend/src/app/shell/NoticeBand.vue", "frontend/src/app/notices/index.ts"]
+tests = ["frontend/tests/unit/app/notices.test.ts"]
 
 [[capability]]
 id = "CAP-NOTIFY-STARTUP"
@@ -5442,7 +5442,7 @@ id = "CAP-DATA-BOOT"
 area = "Data and lifecycle"
 capability = "Boot phases with a screen for each (unprovisioned, recovering, config invalid, needs ledger, ledger unavailable, newer workspace, upgrade pending, ready)"
 v04 = "new"
-v04_note = "(review:15 §2; review:19 §3). S0173 built the server side: `GET /api/boot` with RECOVERING, NO_WORKSPACE and APP_READY, the target's READY, LEDGER_UNAVAILABLE, WS_CONFIG_INVALID, NEWER_WORKSPACE and RECOVERY_BLOCKED, and the boot's ENGINE_UNAVAILABLE, each with its registry code; the screens wait for the owner's review of their mock-up (ADR-0071); config invalid, upgrade pending and newer app state arrive with the app-level files (M3)"
+v04_note = "(review:15 §2; review:19 §3). S0173 built the server side: `GET /api/boot` with RECOVERING, NO_WORKSPACE and APP_READY, the target's READY, LEDGER_UNAVAILABLE, WS_CONFIG_INVALID, NEWER_WORKSPACE and RECOVERY_BLOCKED, and the boot's ENGINE_UNAVAILABLE, each with its registry code; the screens wait for the owner's review of their mock-up (ADR-0071); config invalid, upgrade pending and newer app state arrive with the app-level files (M3) S0175: the screens are built inside the shell (the owner's pick B), polling while RECOVERING; their actions (Retry, Choose its new place, Open another workspace, Keep the files as they are now, Copy diagnostics) are BL-0333."
 status = "partial"
 milestone = "M2"
 release_blocking = "yes"
@@ -5450,10 +5450,10 @@ writes = "none"
 doc = "—"
 legacy_entry = "(`startup_tasks/registry.py`, client-initiated)"
 demo = "no"
-backlog = ["L10-04", "L10-09", "L10-13", "L10.M-1"]
+backlog = ["L10-04", "L10-09", "L10-13", "L10.M-1", "BL-0333"]
 adrs = ["ADR-0019", "ADR-0063"]
-code = ["backend/src/app/boot/core.py", "backend/src/app/boot/sequence.py", "backend/src/app/api/boot.py", "backend/src/app/workspaces/format/assess.py", "backend/src/app/workspaces/probe.py"]
-tests = ["backend/tests/boot/test_boot.py", "backend/tests/api/test_boot_route.py", "backend/tests/workspaces/test_assess.py", "backend/tests/integrity/test_missing_ledger.py"]
+code = ["backend/src/app/boot/core.py", "backend/src/app/boot/sequence.py", "backend/src/app/api/boot.py", "backend/src/app/workspaces/format/assess.py", "backend/src/app/workspaces/probe.py", "frontend/src/app/boot/view.ts", "frontend/src/app/boot/BootScreen.vue"]
+tests = ["backend/tests/boot/test_boot.py", "backend/tests/api/test_boot_route.py", "backend/tests/workspaces/test_assess.py", "backend/tests/integrity/test_missing_ledger.py", "frontend/tests/unit/app/boot/view.test.ts", "frontend/e2e/boot.spec.ts"]
 
 [[capability]]
 id = "CAP-DATA-BACKUPS"
@@ -5676,8 +5676,8 @@ id = "CAP-UI-NAV"
 area = "Shell and cross-cutting UI"
 capability = "Sidebar navigation (Dashboards, Import, Transactions, Accounts, Budgets, Investments, Query, AI Assistant; Settings pinned) and a mobile drawer"
 v04 = "keep"
-v04_note = ", as one nav component; the shell does not hard-wire the sidebar into views (review:17 §5)"
-status = "planned"
+v04_note = ", as one nav component; the shell does not hard-wire the sidebar into views (review:17 §5) S0175: the desktop sidebar is built (the eight pages and Settings with their shortcut hints, roving focus, v0.3's paths); the mobile drawer is not (desktop first, ADR-0036)."
+status = "partial"
 milestone = "M2"
 release_blocking = "yes"
 writes = "none"
@@ -5686,16 +5686,16 @@ legacy_entry = "`components/layout/AppShell.vue`"
 demo = "no"
 backlog = []
 adrs = []
-code = []
-tests = []
+code = ["frontend/src/app/shell/AppShell.vue", "frontend/src/app/shell/AppSidebar.vue", "frontend/src/app/shell/pages.ts", "frontend/src/app/router.ts"]
+tests = ["frontend/tests/unit/app/shell/shell.test.ts", "frontend/e2e/shell.spec.ts"]
 
 [[capability]]
 id = "CAP-UI-SIDEBAR-RESIZE"
 area = "Shell and cross-cutting UI"
 capability = "Drag to resize the sidebar (200–500 px, persisted)"
 v04 = "keep"
-v04_note = ", plus pointer capture, keyboard resize, double-click reset, persist on release (review:L8 §1.6 #12.4)"
-status = "planned"
+v04_note = ", plus pointer capture, keyboard resize, double-click reset, persist on release (review:L8 §1.6 #12.4) S0175: built (drag with pointer capture, ←/→ Home End Enter, double-click reset, stored on release)."
+status = "built"
 milestone = "M2"
 release_blocking = "yes"
 writes = "none"
@@ -5704,16 +5704,16 @@ legacy_entry = "`composables/useSidebarWidth.ts`"
 demo = "no"
 backlog = ["L8-08"]
 adrs = []
-code = []
-tests = []
+code = ["frontend/src/app/shell/sidebarWidth.ts", "frontend/src/app/shell/useSidebarEdge.ts"]
+tests = ["frontend/tests/unit/app/shell/parts.test.ts", "frontend/e2e/shell.spec.ts"]
 
 [[capability]]
 id = "CAP-UI-HISTORY-BUTTONS"
 area = "Shell and cross-cutting UI"
 capability = "Back, Forward and Refresh buttons in the top bar"
 v04 = "keep"
-v04_note = "(the desktop window has no browser chrome)"
-status = "planned"
+v04_note = "(the desktop window has no browser chrome) S0175: built, with ⌘[ ⌘] ⌘R (Refresh reloads the page, as in v0.3)."
+status = "built"
 milestone = "M2"
 release_blocking = "yes"
 writes = "none"
@@ -5722,34 +5722,34 @@ legacy_entry = "`AppShell.vue`"
 demo = "no"
 backlog = []
 adrs = []
-code = []
-tests = []
+code = ["frontend/src/app/shell/TopBar.vue", "frontend/src/app/shell/useShellActions.ts"]
+tests = ["frontend/e2e/shell.spec.ts"]
 
 [[capability]]
 id = "CAP-UI-GLOBAL-SEARCH"
 area = "Shell and cross-cutting UI"
 capability = "Global search: top 6 account matches plus \"Search transactions for…\", keyboard navigation"
 v04 = "keep"
-v04_note = "(route contracts `/accounts?search=`, `/transactions?search=`)"
-status = "planned"
+v04_note = "(route contracts `/accounts?search=`, `/transactions?search=`) S0175: the top bar's field with ⌘K finds pages only; account matches and \"Search transactions for…\" are BL-0332."
+status = "partial"
 milestone = "M5"
 release_blocking = "yes"
 writes = "none"
 doc = "quick-start.md#global-search"
 legacy_entry = "`components/layout/GlobalSearch.vue`"
 demo = "no"
-backlog = []
+backlog = ["BL-0332"]
 adrs = []
-code = []
-tests = []
+code = ["frontend/src/app/shell/PageSearch.vue", "frontend/src/app/shell/search.ts"]
+tests = ["frontend/tests/unit/app/shell/parts.test.ts", "frontend/e2e/shell.spec.ts"]
 
 [[capability]]
 id = "CAP-UI-THEME"
 area = "Shell and cross-cutting UI"
 capability = "Theme toggle system → light → dark, following the OS live"
 v04 = "change"
-v04_note = "CSS tokens with one dark-mode source and a pre-paint script (no light flash on cold load); darker helper text for WCAG AA (review:17 §2, Q1). The look itself is the visual language of S0170 (one theme file, light and dark only; specs/visual-language.md)"
-status = "planned"
+v04_note = "CSS tokens with one dark-mode source and a pre-paint script (no light flash on cold load); darker helper text for WCAG AA (review:17 §2, Q1). The look itself is the visual language of S0170 (one theme file, light and dark only; specs/visual-language.md) S0175: the toggle built (system → light → dark, stored where the pre-paint script reads it, an OS switch followed live under system)."
+status = "built"
 milestone = "M2"
 release_blocking = "yes"
 writes = "none"
@@ -5758,8 +5758,8 @@ legacy_entry = "`composables/useTheme.ts`"
 demo = "no"
 backlog = ["L9-11", "L9-12", "L2-07"]
 adrs = []
-code = []
-tests = []
+code = ["frontend/src/app/shell/theme.ts", "frontend/index.html"]
+tests = ["frontend/tests/unit/app/themeChoice.test.ts", "frontend/e2e/shell.spec.ts", "frontend/e2e/theme.spec.ts"]
 
 [[capability]]
 id = "CAP-UI-DATE-PRESETS"
@@ -5910,8 +5910,8 @@ id = "CAP-UI-ROUTER"
 area = "Shell and cross-cutting UI"
 capability = "Per-route scroll restoration of the main pane; document title \"<page> - Finzytrack\""
 v04 = "keep"
-v04_note = "(review:L8v §2.5 #13)"
-status = "planned"
+v04_note = "(review:L8v §2.5 #13) S0175: the window title \"<page> - Finzytrack\" built; per-route scroll restoration not yet."
+status = "partial"
 milestone = "M2"
 release_blocking = "yes"
 writes = "none"
@@ -5920,8 +5920,8 @@ legacy_entry = "`router/index.ts:98-152`"
 demo = "no"
 backlog = []
 adrs = []
-code = []
-tests = []
+code = ["frontend/src/app/router.ts"]
+tests = ["frontend/tests/unit/app/shell/shell.test.ts", "frontend/e2e/shell.spec.ts"]
 
 [[capability]]
 id = "CAP-APP-OFFLINE"

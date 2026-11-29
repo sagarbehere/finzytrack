@@ -579,6 +579,64 @@ class HealthProbeTest(unittest.TestCase):
             harness.probe(port, "0.4.0.dev0")
 
 
+def boot_body(app_phase: str = "APP_READY", ws_phase: str | None = "READY", engine: object = None) -> bytes:
+    ws = None if ws_phase is None else {"name": "workspace", "path": "/srv/x", "phase": ws_phase, "problem": None}
+    data = {"app": {"phase": app_phase, "version": "0.4.0.dev0"}, "workspace": ws, "engine": engine}
+    return json.dumps({"data": data, "meta": META}).encode()
+
+
+class BootProbeTest(unittest.TestCase):
+    """S0175: the demo workspace is a Finzytrack workspace, so the run's sidecar boots it READY; before a run is
+    announced, `GET /api/boot` must say so once the boot's recovery has ended. Any other end refuses the run."""
+
+    def serve(self, status: int, body: bytes) -> _FakeSidecar:
+        server = _FakeSidecar(status, body)
+        threading.Thread(target=server.serve_forever, daemon=True).start()
+        self.addCleanup(server.server_close)
+        self.addCleanup(server.shutdown)
+        return server
+
+    def test_a_ready_boot_passes(self) -> None:
+        server = self.serve(200, boot_body())
+        harness.probe_boot(server.server_address[1])
+        self.assertEqual(server.paths, ["/api/boot"])
+
+    def test_any_other_end_refuses_the_run(self) -> None:
+        cases = {
+            "the folder is not a workspace": boot_body(ws_phase="LEDGER_UNAVAILABLE"),
+            "blocked": boot_body(ws_phase="RECOVERY_BLOCKED"),
+            "no workspace": boot_body(app_phase="NO_WORKSPACE", ws_phase=None),
+            "an engine problem": boot_body(engine={"code": "ENGINE_UNAVAILABLE"}),
+            "not the envelope": json.dumps({"app": {}}).encode(),
+            "not JSON": b"<html>",
+        }
+        for name, body in cases.items():
+            with self.subTest(case=name):
+                server = self.serve(200, body)
+                with self.assertRaises(harness.Refused):
+                    harness.probe_boot(server.server_address[1])
+        server = self.serve(500, boot_body())
+        with self.assertRaises(harness.Refused):
+            harness.probe_boot(server.server_address[1])
+
+    def test_a_boot_that_never_ends_recovering_refuses_the_run_at_the_hang_limit(self) -> None:
+        server = self.serve(200, boot_body(app_phase="RECOVERING", ws_phase=None))
+        with self.assertRaises(harness.Refused):
+            harness.probe_boot(server.server_address[1], timeout=0.5)
+        self.assertGreater(len(server.paths), 1)  # it asked again while recovering
+
+
+class ManifestTest(EnvMixin):
+    def test_the_demo_workspace_gets_a_format_1_manifest_naming_its_ledger(self) -> None:
+        root = harness.TempRoot(self.base)  # removed with the test's folder (EnvMixin.tearDown)
+        dirs = harness.Dirs.make(root)
+        harness.write_manifest(root, dirs)
+        data = json.loads((dirs.workspace / ".finzytrack" / "workspace.json").read_text("utf-8"))
+        self.assertEqual(set(data), {"format", "min_reader", "lineage_id", "ledger"})
+        self.assertEqual((data["format"], data["min_reader"], data["ledger"]), (1, 1, {"root": "main.beancount"}))
+        self.assertRegex(data["lineage_id"], r"^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$")
+
+
 class EndToEndTest(EnvMixin):
     def test_a_run_starts_isolated_and_leaves_nothing_behind(self) -> None:
         # An INV-24 enforcement file never switches a test off: a missing backend venv fails, it does not skip.
@@ -612,6 +670,12 @@ class EndToEndTest(EnvMixin):
             health = conn.getresponse()
             self.assertEqual(health.status, 200)
             self.assertEqual(json.loads(health.read())["data"], {"status": "ok", "version": run["version"]})
+            conn.close()
+            conn = http.client.HTTPConnection("127.0.0.1", port, timeout=10)
+            conn.request("GET", "/api/boot")  # S0175: the demo is a workspace, and it boots READY
+            boot = json.loads(conn.getresponse().read())["data"]
+            self.assertEqual((boot["app"]["phase"], boot["workspace"]["phase"], boot["engine"]),
+                             ("APP_READY", "READY", None))
             conn.close()
             llm = re.fullmatch(r"http://127\.0\.0\.1:(\d+)/v1", run["llm"])
             assert llm is not None, run["llm"]

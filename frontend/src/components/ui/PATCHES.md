@@ -36,3 +36,33 @@ The same `exactOptionalPropertyTypes` rule: the forwarded props carry optional v
 -    v-bind="forwarded"
 +    v-bind="forwarded as CheckboxRootProps"
 ```
+
+## dialog, popover, tooltip (S0175)
+
+The same `exactOptionalPropertyTypes` rule, in every copy that binds forwarded props to a Reka part: the object is
+bound unchanged, only its type is narrowed to the Reka part's own props (a template `as`), as in the checkbox.
+
+| File | Line as written by the CLI | Patched |
+|---|---|---|
+| `dialog/DialogClose.vue`, `dialog/DialogTrigger.vue` | `v-bind="props"` | `v-bind="props as DialogCloseProps"`, `… as DialogTriggerProps` |
+| `dialog/DialogTitle.vue`, `dialog/DialogDescription.vue` | `v-bind="forwardedProps"` | `… as DialogTitleProps`, `… as DialogDescriptionProps` |
+| `dialog/DialogOverlay.vue` | `v-bind="delegatedProps"` | `v-bind="delegatedProps as DialogOverlayProps"` |
+| `dialog/DialogContent.vue`, `dialog/DialogScrollContent.vue` | `v-bind="{ ...$attrs, ...forwarded }"` | `v-bind="{ ...$attrs, ...(forwarded as DialogContentProps) }"` |
+| `popover/PopoverTrigger.vue`, `popover/PopoverAnchor.vue` | `v-bind="props"` | `… as PopoverTriggerProps`, `… as PopoverAnchorProps` |
+| `popover/PopoverContent.vue` | `v-bind="{ ...$attrs, ...forwarded }"` | `v-bind="{ ...$attrs, ...(forwarded as PopoverContentProps) }"` |
+| `tooltip/Tooltip.vue` | `v-bind="forwarded"` | `v-bind="forwarded as TooltipRootProps"` |
+| `tooltip/TooltipTrigger.vue` | `v-bind="props"` | `v-bind="props as TooltipTriggerProps"` |
+| `tooltip/TooltipProvider.vue` | `<TooltipProvider v-bind="props">` | `<TooltipProvider v-bind="props as TooltipProviderProps">` |
+| `tooltip/TooltipContent.vue` | `v-bind="{ ...forwarded, ...$attrs }"` | `v-bind="{ ...(forwarded as TooltipContentProps), ...$attrs }"` |
+
+## dialog/DialogFooter.vue (S0175)
+
+The registry item imports the button by the registry's own path, which the CLI rewrites to the project's alias; our
+layer map has no `@/` alias, so the import is the relative path the CLI's rewrite would point at.
+
+```diff
+-import { Button } from "@/registry/new-york-v4/ui/button"
++import { Button } from "../button"
+```
+
+`kbd` (S0175) is unpatched.

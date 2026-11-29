@@ -6,10 +6,10 @@ One run per Playwright worker (`frontend/e2e/harness/`), started with the backen
     backend/.venv/bin/python scripts/acceptance/launcher.py [--tz America/Los_Angeles | --tz Asia/Kolkata] [--keep]
 
 It creates a fresh temp root, generates a fresh demo workspace into it (`backend/scripts/gen_demo.py`, anchored at
-the frozen local date), starts an OpenAI-compatible LLM stub and the main sidecar (`python -m app.main`) on
+the frozen local date, with its workspace manifest, S0175), starts an OpenAI-compatible LLM stub and the main sidecar (`python -m app.main`) on
 OS-assigned loopback ports with the sidecar's folders inside the root and its clock frozen, waits until the
 sidecar's own ledger engine (from `engine/.venv`, S0038) has started and the sidecar serves `/health` with its
-handshake's version (S0048), then prints one line,
+handshake's version (S0048) and `/api/boot` says the demo workspace booted READY (S0175), then prints one line,
 `FT_HARNESS_READY {json}`, and waits. When its stdin closes (the worker finished or died) or it gets SIGTERM, it
 stops the processes it started and removes the root (`--keep` leaves the root for debugging).
 
@@ -44,6 +44,7 @@ import sys
 import tempfile
 import threading
 import time
+import uuid
 from dataclasses import dataclass
 from datetime import date, datetime
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
@@ -334,6 +335,17 @@ def generate_demo(kids: Children, root: TempRoot, dirs: Dirs, today: date, env: 
     shutil.rmtree(stage)
 
 
+def write_manifest(root: TempRoot, dirs: Dirs) -> None:
+    """The demo folder becomes a Finzytrack workspace (S0175): its manifest, `.finzytrack/workspace.json` in format 1
+    (`app.workspaces.format.manifest`; the bytes `encode_manifest` writes), naming the demo's `main.beancount` and a new
+    lineage id, so the run's sidecar boots it READY and the shell is active. Written once, into the folder this run
+    made; the M3 demo (CAP-SETUP-DEMO) will make the same file through the `create` job."""
+    folder = root.check_own(dirs.workspace) / ".finzytrack"
+    folder.mkdir()
+    wire = {"format": 1, "min_reader": 1, "lineage_id": str(uuid.uuid4()), "ledger": {"root": "main.beancount"}}
+    (folder / "workspace.json").write_text(json.dumps(wire, indent=2) + "\n", encoding="utf-8")
+
+
 def read_handshake(proc: subprocess.Popen[str], timeout: float) -> tuple[int, str]:
     """The handshake from *proc*'s first stdout line; later output is drained so the child never blocks."""
     lines: queue.Queue[str] = queue.Queue()
@@ -400,6 +412,46 @@ def probe(port: int, version: str) -> None:
     data = body["data"]
     if data != {"status": "ok", "version": version}:
         raise Refused(f"the sidecar's /health answered {str(data)[:120]}, not ok with version {version}")
+
+
+def probe_boot(port: int, timeout: float = ENGINE_TIMEOUT_S) -> None:
+    """S0175: the run's sidecar boots the demo workspace READY. `GET /api/boot` is asked again while the boot's recovery
+    runs (`RECOVERING`, with a hang limit far above it); once it has ended it must be `APP_READY`, the workspace
+    `READY` and no engine problem. Anything else refuses the run, naming what the boot said."""
+    deadline = time.monotonic() + timeout
+    while True:
+        conn = http.client.HTTPConnection(LOOPBACK, check_port(port), timeout=10)
+        try:
+            conn.request("GET", "/api/boot")
+            response = conn.getresponse()
+            status, raw = response.status, response.read()
+        except OSError as e:
+            raise Refused(f"nothing answers /api/boot on {LOOPBACK}:{port}: {e}") from e
+        finally:
+            conn.close()
+        if status != 200:
+            raise Refused(f"the sidecar's /api/boot answered {status}, not 200")
+        try:
+            body = json.loads(raw)
+        except ValueError as e:
+            raise Refused("the sidecar's /api/boot did not answer JSON") from e
+        if not _is_success_envelope(body):
+            raise Refused(f"the sidecar's /api/boot answered {str(body)[:120]}, not the success envelope")
+        data = body["data"]
+        if not isinstance(data, dict):
+            raise Refused(f"the sidecar's /api/boot answered {str(data)[:120]}, not the boot's state")
+        app = data.get("app")
+        phase = app.get("phase") if isinstance(app, dict) else None
+        if phase != "RECOVERING":
+            break
+        if time.monotonic() > deadline:
+            raise Refused(f"the sidecar's boot was still recovering after {timeout} s")
+        time.sleep(0.1)
+    workspace = data.get("workspace")
+    ws_phase = workspace.get("phase") if isinstance(workspace, dict) else None
+    if phase != "APP_READY" or ws_phase != "READY" or data.get("engine") is not None:
+        raise Refused(f"the demo workspace did not boot READY: app {phase}, workspace {ws_phase}, "
+                      f"engine {str(data.get('engine'))[:80]}")
 
 
 # --- The LLM stub: OpenAI-compatible, scripted, loopback only (ARCHITECTURE.md §2.3 `Llm` test double). ---
@@ -571,6 +623,7 @@ def main(argv: list[str] | None = None) -> int:
         dirs = Dirs.make(root)
         env = child_env(root, dirs, args.tz)
         generate_demo(kids, root, dirs, today, env)
+        write_manifest(root, dirs)
         stub = LlmStub(frozen)
         stub.start()
         check_port(stub.port)
@@ -580,6 +633,7 @@ def main(argv: list[str] | None = None) -> int:
         port, version = read_handshake(proc, timeout=30)
         wait_for_engine(log_file(dirs), proc)
         probe(port, version)
+        probe_boot(port)
         print(READY + json.dumps({
             "backend": f"http://{LOOPBACK}:{port}", "llm": f"http://{LOOPBACK}:{stub.port}/v1",
             "root": str(root.path), "workspace": str(dirs.workspace), "tz": args.tz,

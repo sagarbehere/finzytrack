@@ -1,0 +1,148 @@
+<script setup lang="ts">
+// The sidebar (CAP-UI-NAV, CAP-UI-SIDEBAR-RESIZE; S0175; the board `ShellChosen.dc.html`): the app name, the
+// workspace (its menu; the switch is BL-0102's), the eight pages with their shortcut hints, Settings at the bottom,
+// and the edge that resizes it by pointer or keyboard. The pages are one Tab stop with ↑/↓ between them (INV-33).
+// While the boot has not ended READY the menu is inactive: names only, no links (the board `BootInShell.dc.html`).
+import {
+  ChartColumn,
+  LayoutDashboard,
+  List,
+  Settings,
+  Sparkles,
+  Target,
+  TrendingUp,
+  Upload,
+  Wallet,
+  type LucideIcon,
+} from '@lucide/vue'
+import { computed, ref, watch } from 'vue'
+import { useRoute } from 'vue-router'
+
+import { browserStorage } from '../../platform/storage'
+import type { BootWorkspace } from '../boot/view'
+import { PAGES, SETTINGS, type PageId } from './pages'
+import { usePlatform } from './platform'
+import { rovingIndex } from './roving'
+import { createSidebarWidth, MAX_WIDTH, MIN_WIDTH } from './sidebarWidth'
+import { useSidebarEdge } from './useSidebarEdge'
+import WorkspaceMenu from './WorkspaceMenu.vue'
+
+const props = defineProps<{ active: boolean; workspace: BootWorkspace | null }>()
+const workspaceOpen = defineModel<boolean>('workspaceOpen', { default: false })
+
+const ICONS: Record<PageId, LucideIcon> = {
+  dashboards: LayoutDashboard,
+  import: Upload,
+  transactions: List,
+  accounts: Wallet,
+  budgets: Target,
+  investments: TrendingUp,
+  query: ChartColumn,
+  assistant: Sparkles,
+  settings: Settings,
+}
+
+const { hint, keys } = usePlatform()
+const route = useRoute()
+const width = createSidebarWidth(browserStorage())
+
+// Roving focus: the current page's link is the Tab stop, and it follows ↑/↓.
+const currentIndex = computed(() =>
+  Math.max(
+    0,
+    PAGES.findIndex((p) => p.id === route.meta.pageId),
+  ),
+)
+const stop = ref(currentIndex.value)
+watch(currentIndex, (i) => (stop.value = i))
+const list = ref<HTMLElement | null>(null)
+
+function onListKey(e: KeyboardEvent, i: number): void {
+  const next = rovingIndex(i, e.key, PAGES.length)
+  if (next === null) return
+  e.preventDefault()
+  stop.value = next
+  list.value?.querySelectorAll<HTMLElement>('a')[next]?.focus()
+}
+
+// The edge: the WAI-ARIA window splitter (a focusable separator). Its listeners are added by `useSidebarEdge`: the
+// a11y lint reads a separator as non-interactive and refuses template handlers on it, though a focusable one is a
+// widget in ARIA (S0175 journal: a lint false positive, worked around rather than switched off).
+const nav = ref<HTMLElement | null>(null)
+const edge = ref<HTMLElement | null>(null)
+useSidebarEdge(edge, nav, width)
+
+const itemClass =
+  'flex items-center gap-3 rounded-lg px-3 py-2 font-medium text-sidebar-foreground hover:bg-accent focus-visible:outline-2 focus-visible:outline-offset-[-2px]'
+const activeClass = 'bg-sidebar-accent text-sidebar-accent-foreground font-semibold hover:bg-sidebar-accent'
+</script>
+
+<template>
+  <nav
+    ref="nav"
+    aria-label="Main"
+    class="bg-sidebar border-sidebar-border relative flex shrink-0 flex-col gap-0.5 border-r px-3.5 py-5"
+    :style="{ width: `${String(width.px.value)}px` }"
+  >
+    <div class="text-brand px-3 font-bold tracking-tight">Finzytrack</div>
+    <WorkspaceMenu v-model:open="workspaceOpen" :workspace="props.workspace" :active="props.active" />
+
+    <ul v-if="props.active" ref="list" class="flex flex-col gap-0.5">
+      <li v-for="(page, i) in PAGES" :key="page.id">
+        <RouterLink
+          :to="page.path"
+          :class="itemClass"
+          :active-class="activeClass"
+          :tabindex="i === stop ? 0 : -1"
+          :aria-keyshortcuts="keys(page.key)"
+          @keydown="onListKey($event, i)"
+          @focus="stop = i"
+        >
+          <component :is="ICONS[page.id]" aria-hidden="true" class="size-5 shrink-0" :stroke-width="1.7" />
+          <span class="flex-1">{{ page.label }}</span>
+          <span aria-hidden="true" class="text-muted-foreground text-xs font-medium">{{ hint(page.key) }}</span>
+        </RouterLink>
+      </li>
+    </ul>
+    <ul v-else class="flex flex-col gap-0.5">
+      <li v-for="page in PAGES" :key="page.id">
+        <span aria-disabled="true" :class="itemClass" class="text-muted-foreground hover:bg-transparent">
+          <component :is="ICONS[page.id]" aria-hidden="true" class="size-5 shrink-0" :stroke-width="1.7" />
+          <span class="flex-1">{{ page.label }}</span>
+        </span>
+      </li>
+    </ul>
+
+    <div class="mt-auto">
+      <RouterLink
+        v-if="props.active"
+        :to="SETTINGS.path"
+        tabindex="0"
+        :class="itemClass"
+        :active-class="activeClass"
+        :aria-keyshortcuts="keys(SETTINGS.key)"
+      >
+        <Settings aria-hidden="true" class="size-5 shrink-0" :stroke-width="1.7" />
+        <span class="flex-1">{{ SETTINGS.label }}</span>
+        <span aria-hidden="true" class="text-muted-foreground text-xs font-medium">{{ hint(SETTINGS.key) }}</span>
+      </RouterLink>
+      <span v-else aria-disabled="true" :class="itemClass" class="text-muted-foreground hover:bg-transparent">
+        <Settings aria-hidden="true" class="size-5 shrink-0" :stroke-width="1.7" />
+        <span class="flex-1">{{ SETTINGS.label }}</span>
+      </span>
+    </div>
+
+    <div
+      ref="edge"
+      role="separator"
+      tabindex="0"
+      aria-orientation="vertical"
+      aria-label="Resize the sidebar"
+      :aria-valuenow="width.px.value"
+      :aria-valuemin="MIN_WIDTH"
+      :aria-valuemax="MAX_WIDTH"
+      title="Drag to resize"
+      class="hover:bg-border focus-visible:bg-ring/50 absolute top-0 -right-1 h-full w-2 cursor-col-resize touch-none focus-visible:outline-2"
+    ></div>
+  </nav>
+</template>

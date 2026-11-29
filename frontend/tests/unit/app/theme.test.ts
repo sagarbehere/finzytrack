@@ -147,6 +147,11 @@ const TOKENS = [
   'card-outline',
   'link-underline',
   ...BADGES.flatMap((b) => [`badge-${b}`, `badge-${b}-foreground`] as const),
+  // The shell (S0175): the notice band and the bell's unread count.
+  'notice-warning',
+  'notice-warning-foreground',
+  'count',
+  'count-foreground',
 ] as const
 type Token = (typeof TOKENS)[number]
 
@@ -215,6 +220,10 @@ const PAIRS: Pair[] = [
     },
   ]),
   ...BADGES.map((b): Pair => ({ name: `${b} badge`, fg: `badge-${b}-foreground`, bg: `badge-${b}`, min: 4.5 })),
+  { name: 'notice band text', fg: 'notice-warning-foreground', bg: 'notice-warning', min: 4.5 },
+  { name: "the bell's unread count", fg: 'count-foreground', bg: 'count', min: 4.5 },
+  // The tooltip (vendored: `bg-foreground text-background`), which shows each button's name and shortcut.
+  { name: 'tooltip text', fg: 'background', bg: 'foreground', min: 4.5 },
   { name: 'field border on the page', fg: 'input', bg: 'background', min: 3 },
   { name: 'field border on a card', fg: 'input', bg: 'card', min: 3 },
   { name: 'focused field border', fg: 'ring', bg: 'background', min: 3 },

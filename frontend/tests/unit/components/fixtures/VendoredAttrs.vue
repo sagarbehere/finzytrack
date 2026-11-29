@@ -15,6 +15,7 @@ import OwnProps from './OwnProps.vue'
   <Button disabled aria-label="Back" aria-pressed="true">Back</Button>
   <Input id="q" type="search" placeholder="Search" aria-describedby="q-help" aria-invalid="true" disabled />
   <OwnProps :id="7" :placeholder="3" type="a" disabled="never" />
+  <Button @click="(event: MouseEvent) => event.preventDefault()">Clickable</Button>
   <!-- @vue-expect-error a misspelt prop of a vendored component is refused -->
   <Button varient="ghost">Misspelt</Button>
   <!-- @vue-expect-error an attribute outside the listed names is refused on a button -->
@@ -25,6 +26,8 @@ import OwnProps from './OwnProps.vue'
   <Button :aria-pressed="7">Wrong ARIA value</Button>
   <!-- @vue-expect-error a misspelt prop of our own component is refused -->
   <DestructiveButton sise="sm">Misspelt</DestructiveButton>
+  <!-- @vue-expect-error a listener other than click is refused (S0175: onClick is the one listed) -->
+  <Button @dblclick="() => undefined">Unlisted listener</Button>
   <!-- @vue-expect-error a component's own prop keeps its own type -->
   <OwnProps placeholder="text" />
 </template>

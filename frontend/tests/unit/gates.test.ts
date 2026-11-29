@@ -149,7 +149,7 @@ describe('[INV-06][INV-07] lint bans', () => {
 
   // @regression-guard (S0092): the must-pass beside the app-code ban; tests and e2e keep S0009's selectors.
   it('accepts a date built from given parts outside src (tests, the acceptance harness)', async () => {
-    expect(await ruleIds('export const d = new Date(2026, 9, 25)\n', 'App.test.ts', 'tests/unit')).toEqual([])
+    expect(await ruleIds('export const d = new Date(2026, 9, 25)\n', 'fixmeHelpers.test.ts', 'tests/unit')).toEqual([])
   })
 
   // @regression-guard (S0092): the must-pass beside the bans above (a field `.now`, a shadowing parameter).
@@ -302,7 +302,7 @@ describe('[EP-23] ledger semantics have one home, in the backend (INV-02, ADR-00
 })
 
 describe('[L9.M-7] tests stub components by import, not by name', () => {
-  const inTest = (code: string) => ruleIds(code, 'App.test.ts', 'tests/unit')
+  const inTest = (code: string) => ruleIds(code, 'fixmeHelpers.test.ts', 'tests/unit')
 
   it.each([
     ['a stubs map in mount options', 'mount(App, { global: { stubs: { Child: true } } })\n'],
@@ -699,6 +699,7 @@ describe('[EP-22] the attributes the type gate accepts on every component (ADR-0
         '    type?: unknown',
         '    disabled?: unknown',
         '    placeholder?: unknown',
+        '    onClick?: (event: MouseEvent) => void',
         '  }',
         '  interface HTMLAttributes {',
         "    'data-slot'?: string",
@@ -757,6 +758,7 @@ describe('[EP-22] the knip config', () => {
         'e2e/**/*.selftest.ts',
         'e2e/harness/selftest/playwright.config.ts',
         'scripts/**/*.mjs', // S0046: Node build tooling (the API type generator) and its dependencies
+        'src/components/ui/*/index.ts', // S0175: each vendored component's public surface, the CLI's barrel
       ],
       project: ['src/**/*.{ts,vue}', 'tests/**/*.ts', 'e2e/**/*.ts', 'scripts/**/*.mjs'],
       ignoreDependencies: ['license-checker-rseidelsohn', '@tauri-apps/cli'],

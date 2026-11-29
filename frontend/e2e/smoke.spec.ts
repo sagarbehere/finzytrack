@@ -3,9 +3,9 @@
 // hard failures (axe, console errors, failed or foreign requests) armed.
 import { expect, test } from './harness/fixtures'
 
-test('the built bundle loads and shows the product name', async ({ page }) => {
+test('the built bundle loads and shows the product name in the shell', async ({ page }) => {
   await page.goto('/')
-  await expect(page.getByRole('heading', { level: 1 })).toHaveText('Finzytrack')
+  await expect(page.getByRole('navigation', { name: 'Main' })).toContainText('Finzytrack')
 })
 
 test('the page runs on the frozen clock in the run zone, and the run has its own sidecar and demo', async ({

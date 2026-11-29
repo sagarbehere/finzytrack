@@ -2,7 +2,7 @@
 // test may make, and which launcher handshakes the worker accepts. Each rule sits beside the cases that must not pass.
 import { describe, expect, it } from 'vitest'
 
-import { OWNER_PORT, parseReady, requestAllowed } from '../../e2e/harness/policy'
+import { apiForward, OWNER_PORT, parseReady, requestAllowed } from '../../e2e/harness/policy'
 
 const ours = ['http://localhost:4173', 'http://127.0.0.1:51234']
 
@@ -84,5 +84,31 @@ describe('the launcher handshake', () => {
     for (const line of ['', 'FT_HARNESS_READY', 'FT_HARNESS_READY {', `READY ${JSON.stringify(ready)}`]) {
       expect(() => parseReady(line), line).toThrow()
     }
+  })
+})
+
+describe("the preview origin's /api is the run's sidecar (S0175)", () => {
+  const preview = 'http://localhost:4173'
+  const backend = 'http://127.0.0.1:52345'
+
+  it("forwards the preview origin's /api/... to the run's sidecar, path and query kept", () => {
+    expect(apiForward(`${preview}/api/boot`, preview, backend)).toBe(`${backend}/api/boot`)
+    expect(apiForward(`${preview}/api/w/demo/x?a=1&b=2`, preview, backend)).toBe(`${backend}/api/w/demo/x?a=1&b=2`)
+  })
+
+  it("forwards nothing else: other paths, other origins, look-alike paths, the owner's port, bad URLs", () => {
+    for (const url of [
+      `${preview}/`,
+      `${preview}/accounts`,
+      `${preview}/health`,
+      `${preview}/apix/boot`,
+      `${preview}/api`,
+      'http://localhost:4174/api/boot',
+      'http://127.0.0.1:4173/api/boot',
+      `${backend}/api/boot`,
+      'not a url',
+    ])
+      expect(apiForward(url, preview, backend), url).toBeNull()
+    expect(apiForward(`${preview}/api/boot`, preview, `http://127.0.0.1:${String(OWNER_PORT)}`)).toBeNull()
   })
 })

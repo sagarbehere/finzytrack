@@ -28,7 +28,8 @@
     "cn": "0.5.2",
     "openapi-fetch": "0.17.0",
     "reka-ui": "2.11.0",
-    "vue": "3.5.43"
+    "vue": "3.5.43",
+    "vue-router": "5.4.0"
   },
   "devDependencies": {
     "@axe-core/playwright": "4.13.0",

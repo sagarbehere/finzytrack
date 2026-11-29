@@ -77,3 +77,22 @@ export function parseReady(line: string): Run {
   if (!/^\d{4}-\d{2}-\d{2}$/.test(r.today)) throw new Error(`harness: ${r.today} is not a date`)
   return r
 }
+
+/** Where a page's request to *url* goes instead (S0175): a request to the preview server's own `/api/...` is the run's
+ * sidecar's, at the same path and query (the page reads the backend from its own origin, as it will when the sidecar
+ * serves the bundle, BL-0324). Anything else, another origin or any other path, is null: not forwarded. */
+export function apiForward(url: string, preview: string, backend: string): string | null {
+  let u: URL
+  let p: URL
+  let b: URL
+  try {
+    u = new URL(url)
+    p = new URL(preview)
+    b = new URL(backend)
+  } catch {
+    return null
+  }
+  if (u.origin !== p.origin || !u.pathname.startsWith('/api/')) return null
+  if (effectivePort(b) === OWNER_PORT) return null
+  return `${b.origin}${u.pathname}${u.search}`
+}

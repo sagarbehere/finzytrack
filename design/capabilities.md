@@ -4,7 +4,7 @@
 
 Every user-visible capability of Finzytrack, with its status: `planned`, `partial`, `built`, `cut` (absent on purpose) or `deferred` (not in v0.4.0), and what it writes: `ledger`, `config` (files that are not ledger files) or `none` (BL-0049). This page is the index; each row's full description, what changes in v0.4, where it lived in v0.3, its doc page, backlog items, ADRs, code and tests are in `design/capabilities.toml` (search for the ID). Edit the `.toml`, then run `python3 scripts/gen_capabilities.py`. Rules: `design/process/PROCESS.md` ("Project memory").
 
-**Totals:** cut 16, deferred 13, partial 5, planned 308; 342 rows; release-blocking 308; writes: config 62, ledger 94, none 186.
+**Totals:** built 3, cut 16, deferred 13, partial 10, planned 300; 342 rows; release-blocking 308; writes: config 62, ledger 94, none 186.
 
 ## Setup and workspaces
 
@@ -408,8 +408,8 @@ Every user-visible capability of Finzytrack, with its status: `planned`, `partia
 | ID | Capability | v0.4 | Status | Milestone | Blocks release | Writes |
 |---|---|---|---|---|---|---|
 | CAP-NOTIFY-TOASTS | Toasts: auto-dismiss after 5 s unless persistent | change | planned | M2 | yes | none |
-| CAP-NOTIFY-PANEL | Notification bell with unread badge and a history panel (mark all read, clear, expandable details… | change | planned | M2 | yes | none |
-| CAP-NOTIFY-SERVER | Server notice banners: ledger parse errors (with details), plugin not loaded, multi-file… | change | planned | M2 | yes | none |
+| CAP-NOTIFY-PANEL | Notification bell with unread badge and a history panel (mark all read, clear, expandable details… | change | partial | M2 | yes | none |
+| CAP-NOTIFY-SERVER | Server notice banners: ledger parse errors (with details), plugin not loaded, multi-file… | change | partial | M2 | yes | none |
 | CAP-NOTIFY-STARTUP | Startup tasks: a blocking gate for migrations needing consent and dismissible notices (seed… | change | planned | M3 | yes | ledger |
 | CAP-NOTIFY-ERRORS | Errors shown with code and details | change | planned | M2 | yes | none |
 
@@ -457,11 +457,11 @@ Every user-visible capability of Finzytrack, with its status: `planned`, `partia
 
 | ID | Capability | v0.4 | Status | Milestone | Blocks release | Writes |
 |---|---|---|---|---|---|---|
-| CAP-UI-NAV | Sidebar navigation (Dashboards, Import, Transactions, Accounts, Budgets, Investments, Query, AI… | keep | planned | M2 | yes | none |
-| CAP-UI-SIDEBAR-RESIZE | Drag to resize the sidebar (200–500 px, persisted) | keep | planned | M2 | yes | none |
-| CAP-UI-HISTORY-BUTTONS | Back, Forward and Refresh buttons in the top bar | keep | planned | M2 | yes | none |
-| CAP-UI-GLOBAL-SEARCH | Global search: top 6 account matches plus "Search transactions for…", keyboard navigation | keep | planned | M5 | yes | none |
-| CAP-UI-THEME | Theme toggle system → light → dark, following the OS live | change | planned | M2 | yes | none |
+| CAP-UI-NAV | Sidebar navigation (Dashboards, Import, Transactions, Accounts, Budgets, Investments, Query, AI… | keep | partial | M2 | yes | none |
+| CAP-UI-SIDEBAR-RESIZE | Drag to resize the sidebar (200–500 px, persisted) | keep | built | M2 | yes | none |
+| CAP-UI-HISTORY-BUTTONS | Back, Forward and Refresh buttons in the top bar | keep | built | M2 | yes | none |
+| CAP-UI-GLOBAL-SEARCH | Global search: top 6 account matches plus "Search transactions for…", keyboard navigation | keep | partial | M5 | yes | none |
+| CAP-UI-THEME | Theme toggle system → light → dark, following the OS live | change | built | M2 | yes | none |
 | CAP-UI-DATE-PRESETS | Date preset selector: All Time, YTD, This Month, Last Month, Last Quarter, Last Year, Last 30 / 90… | change | planned | M4 | yes | none |
 | CAP-UI-MONEY-FORMAT | Money and number display | change | planned | M4 | yes | none |
 | CAP-UI-TODAY | "Today" defaults across forms and filters | change | planned | M4 | yes | none |
@@ -470,5 +470,5 @@ Every user-visible capability of Finzytrack, with its status: `planned`, `partia
 | CAP-UI-UNSAVED-GUARD | Unsaved-change guards (five versions with different coverage) | change | planned | M2 | yes | none |
 | CAP-UI-PICKERS | Account and commodity dropdowns (about 19 implementations, free text accepted) | change | planned | M4 | yes | none |
 | CAP-UI-A11Y | Accessible names, linked labels and errors, tab semantics, keyboard alternatives to mouse-only… | change | planned | M2 | yes | none |
-| CAP-UI-ROUTER | Per-route scroll restoration of the main pane | keep | planned | M2 | yes | none |
+| CAP-UI-ROUTER | Per-route scroll restoration of the main pane | keep | partial | M2 | yes | none |
 | CAP-APP-OFFLINE | Everything works offline except prices, AI, IMAP and the update check | new | planned | M10 | yes | none |

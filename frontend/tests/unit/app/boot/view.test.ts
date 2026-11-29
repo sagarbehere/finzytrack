@@ -1,0 +1,88 @@
+// The boot screens read `GET /api/boot` and decide nothing the server decides (S0175; INV-12; S0173's states and
+// texts). `bootView` turns one answer into what the shell shows: the shell itself once the workspace may open, a
+// status while the boot checks for unfinished saves, and otherwise the server's own words (message, cause, next step),
+// never a text of ours in their place. `bootPollMs` polls only while the boot is still recovering.
+import { describe, expect, it } from 'vitest'
+
+import type { BootData } from '../../../../src/api/schemas'
+import { bootPollMs, bootView, BOOT_POLL_MS } from '../../../../src/app/boot/view'
+import { bootAnswers, engineProblem, readyAnswer, recoveringAnswer } from '../../fixtures/boot'
+
+describe('bootView', () => {
+  it('shows the shell when the workspace may open', () => {
+    expect(bootView(readyAnswer)).toEqual({
+      kind: 'ready',
+      workspace: { name: 'Household books', path: '/srv/ledgers/Household books' },
+    })
+  })
+
+  it('shows the recovering status while the boot checks for unfinished saves (no workspace is named yet)', () => {
+    expect(bootView(recoveringAnswer)).toEqual({ kind: 'recovering' })
+  })
+
+  it('shows the welcome state when the app was started without a workspace', () => {
+    expect(bootView(bootAnswers.NO_WORKSPACE)).toEqual({ kind: 'welcome' })
+  })
+
+  it.each(['LEDGER_UNAVAILABLE', 'WS_CONFIG_INVALID', 'NEWER_WORKSPACE', 'RECOVERY_BLOCKED'] as const)(
+    "shows %s in the server's own words, with the workspace it names",
+    (code) => {
+      const answer = bootAnswers[code]
+      const problem = answer.workspace.problem
+      if (!problem) throw new Error('fixture without a problem')
+      expect(bootView(answer)).toEqual({
+        kind: 'problem',
+        code,
+        message: problem.message,
+        cause: problem.cause,
+        nextStep: problem.next_step,
+        workspace: { name: 'Household books', path: '/srv/ledgers/Household books' },
+      })
+    },
+  )
+
+  it('shows the engine problem before the workspace problem it caused', () => {
+    const view = bootView(bootAnswers.ENGINE_UNAVAILABLE)
+    expect(view).toEqual({
+      kind: 'problem',
+      code: 'ENGINE_UNAVAILABLE',
+      message: engineProblem.message,
+      cause: engineProblem.cause,
+      nextStep: engineProblem.next_step,
+      workspace: { name: 'Household books', path: '/srv/ledgers/Household books' },
+    })
+  })
+
+  it('shows the engine problem with no workspace named when the app had none to open', () => {
+    const answer: BootData = { ...bootAnswers.NO_WORKSPACE, engine: engineProblem }
+    expect(bootView(answer)).toMatchObject({ kind: 'problem', code: 'ENGINE_UNAVAILABLE', workspace: null })
+  })
+
+  it('never shows the shell for a workspace that is not READY, whatever the app phase says', () => {
+    for (const answer of Object.values(bootAnswers)) {
+      if (answer.workspace?.phase === 'READY' && answer.engine === null) continue
+      expect(bootView(answer).kind, JSON.stringify(answer)).not.toBe('ready')
+    }
+    const readyButEngine: BootData = { ...readyAnswer, engine: engineProblem }
+    expect(bootView(readyButEngine).kind).toBe('problem')
+    // A phase that is not READY opens nothing even if an answer came without its problem (fail closed).
+    const notReadyNoProblem: BootData = {
+      ...readyAnswer,
+      workspace: {
+        name: 'Household books',
+        path: '/srv/ledgers/Household books',
+        phase: 'LEDGER_UNAVAILABLE',
+        problem: null,
+      },
+    }
+    expect(bootView(notReadyNoProblem).kind).not.toBe('ready')
+  })
+})
+
+describe('bootPollMs', () => {
+  it('polls while the boot is recovering and stops once it has ended', () => {
+    expect(bootPollMs(recoveringAnswer)).toBe(BOOT_POLL_MS)
+    expect(bootPollMs(undefined)).toBe(false)
+    for (const answer of [readyAnswer, ...Object.values(bootAnswers)]) expect(bootPollMs(answer)).toBe(false)
+  })
+})

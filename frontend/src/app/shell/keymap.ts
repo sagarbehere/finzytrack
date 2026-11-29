@@ -1,0 +1,91 @@
+// The shell's keyboard map (INV-33, ADR-0071; S0175), as the owner reviewed it on the board `Shortcuts.dc.html`
+// (2026-11-29): ⌘1-⌘8 the pages, ⌘, Settings, ⌘K search, ⌘[ and ⌘] back and forward, ⌘R refresh, ⌘O the workspace,
+// `?` the shortcut list, Esc closes; Ctrl instead of ⌘ on Windows and Linux. Shortcuts are silent while the user types
+// in a field, except ⌘K (Esc belongs to each field, menu and dialog), and silent inside an open dialog. Pure: a key
+// press's facts in, the shell's action (or nothing) out; `useShortcuts` listens and runs the action.
+import { PAGES, SETTINGS, type PageId } from './pages'
+
+export type ShortcutAction =
+  | { kind: 'page'; page: PageId }
+  | { kind: 'search' }
+  | { kind: 'back' }
+  | { kind: 'forward' }
+  | { kind: 'refresh' }
+  | { kind: 'workspace' }
+  | { kind: 'help' }
+
+/** What the listener knows about one key press. */
+export interface KeyFacts {
+  key: string
+  metaKey: boolean
+  ctrlKey: boolean
+  altKey: boolean
+  shiftKey: boolean
+  /** Focus is in a field the user types in (`isTypingTarget`). */
+  inField: boolean
+  /** Focus is inside an open dialog or menu. */
+  inDialog: boolean
+}
+
+const CHORDS: Record<string, ShortcutAction> = {
+  ...Object.fromEntries(PAGES.map((p) => [p.key, { kind: 'page', page: p.id } as const])),
+  [SETTINGS.key]: { kind: 'page', page: SETTINGS.id },
+  k: { kind: 'search' },
+  '[': { kind: 'back' },
+  ']': { kind: 'forward' },
+  r: { kind: 'refresh' },
+  o: { kind: 'workspace' },
+}
+
+export function shortcutFor(e: KeyFacts, apple: boolean): ShortcutAction | null {
+  if (e.inDialog || e.altKey) return null
+  const mod = apple ? e.metaKey && !e.ctrlKey : e.ctrlKey && !e.metaKey
+  if (!mod) {
+    // `?` is Shift with / on most layouts; no ⌘ or Ctrl with it.
+    if (e.key === '?' && !e.metaKey && !e.ctrlKey && !e.inField) return { kind: 'help' }
+    return null
+  }
+  if (e.shiftKey) return null
+  const action = CHORDS[e.key.toLowerCase()]
+  if (action === undefined) return null
+  if (e.inField && action.kind !== 'search') return null
+  return action
+}
+
+/** A shortcut as the UI writes it: `⌘1` on Apple systems, `Ctrl+1` elsewhere; `?` and `Esc` as they are. */
+export function keyHint(key: string, apple: boolean): string {
+  if (key === '?' || key === 'Esc') return key
+  return apple ? `⌘${key}` : `Ctrl+${key}`
+}
+
+interface ShortcutRow {
+  readonly what: string
+  readonly key: string
+}
+
+export interface ShortcutGroup {
+  readonly name: string
+  readonly rows: readonly ShortcutRow[]
+}
+
+/** The `?` list, in the board's groups. The workspace switch itself is BL-0102's; ⌘O opens the workspace menu. */
+export const SHORTCUT_GROUPS: readonly ShortcutGroup[] = [
+  { name: 'Go to', rows: [...PAGES, SETTINGS].map((p) => ({ what: p.label, key: p.key })) },
+  {
+    name: 'Find and move',
+    rows: [
+      { what: 'Search for a page', key: 'K' },
+      { what: 'Go back', key: '[' },
+      { what: 'Go forward', key: ']' },
+      { what: 'Refresh the page', key: 'R' },
+    ],
+  },
+  { name: 'Workspace', rows: [{ what: 'Open the workspace menu', key: 'O' }] },
+  {
+    name: 'Help',
+    rows: [
+      { what: 'Show this list', key: '?' },
+      { what: 'Close a dialog, menu or this list', key: 'Esc' },
+    ],
+  },
+]

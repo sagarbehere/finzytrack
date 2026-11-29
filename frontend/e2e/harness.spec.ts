@@ -230,3 +230,16 @@ test('a problem left at the end of a test fails it', ({}, testInfo) => {
     expect(nested.stdout, nested.stdout).toContain(marker)
   }
 })
+
+test("the page's own /api is the run's sidecar (S0175)", async ({ page, request, run }) => {
+  await page.goto('/')
+  const fromPage = await page.evaluate(async () => {
+    const r = await fetch('/api/boot')
+    return (await r.json()) as { data: unknown }
+  })
+  const direct = (await (await request.get(`${run.backend}/api/boot`)).json()) as { data: unknown }
+  expect(fromPage.data).toEqual(direct.data)
+  // Only /api is forwarded: another path of the preview origin is the preview server's own.
+  const other = await page.evaluate(async () => (await fetch('/health')).headers.get('content-type') ?? '')
+  expect(other).toContain('text/html')
+})

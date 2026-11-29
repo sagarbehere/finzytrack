@@ -1,9 +1,9 @@
 <script setup lang="ts">
-// The empty shell (M0). Boot, routing and the workspace switch arrive in M2 (ARCHITECTURE.md §3).
+// The app: its shell (S0175; app/shell/AppShell.vue). The design gallery is mounted instead by main.ts under the dev
+// server only.
+import AppShell from './app/shell/AppShell.vue'
 </script>
 
 <template>
-  <main>
-    <h1>Finzytrack</h1>
-  </main>
+  <AppShell />
 </template>

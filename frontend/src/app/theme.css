@@ -59,6 +59,12 @@
   --badge-expenses: #fbf1de;
   --badge-expenses-foreground: #7f5300;
 
+  /* The shell (S0175): the notice band under the top bar, and the bell's unread count. */
+  --notice-warning: #fbf1de;
+  --notice-warning-foreground: #7f5300;
+  --count: #b91c1c;
+  --count-foreground: #ffffff;
+
   /* Density: comfortable (owner, 2026-11-28). A compact set would redefine only these. */
   --density-text: 15px;
   --density-table-text: 14px;
@@ -109,6 +115,11 @@
   --badge-income-foreground: #a8c8ff;
   --badge-expenses: #3a2a0e;
   --badge-expenses-foreground: #ffd28a;
+
+  --notice-warning: #3a2a0e;
+  --notice-warning-foreground: #ffd28a;
+  --count: #dc2626; /* white text 4.8:1 (the destructive red-500 would be 3.8:1) */
+  --count-foreground: #ffffff;
 }
 
 /* The type scale. Inter is the face, served by the app (S0174: @fontsource-variable/inter, imported in main.ts, declares
@@ -177,6 +188,10 @@
   --color-badge-income-foreground: var(--badge-income-foreground);
   --color-badge-expenses: var(--badge-expenses);
   --color-badge-expenses-foreground: var(--badge-expenses-foreground);
+  --color-notice-warning: var(--notice-warning);
+  --color-notice-warning-foreground: var(--notice-warning-foreground);
+  --color-count: var(--count);
+  --color-count-foreground: var(--count-foreground);
 }
 
 @layer base {

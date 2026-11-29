@@ -1,0 +1,87 @@
+// [INV-33] The shell's keyboard map as the owner reviewed it (S0175; canvas board `Shortcuts.dc.html`, owner
+// 2026-11-29): ⌘1-⌘8 the pages, ⌘, Settings, ⌘K search, ⌘[ and ⌘] back and forward, ⌘R refresh, ⌘O the workspace,
+// `?` the shortcut list; Ctrl instead of ⌘ on Windows and Linux; silent while typing in a field, except ⌘K (Esc is
+// each dialog's and field's own). Pure: the event's facts in, an action or nothing out.
+import { describe, expect, it } from 'vitest'
+
+import { type KeyFacts, keyHint, SHORTCUT_GROUPS, shortcutFor } from '../../../../src/app/shell/keymap'
+
+const none = { metaKey: false, ctrlKey: false, altKey: false, shiftKey: false, inField: false, inDialog: false }
+const mac = (key: string, extra: Partial<KeyFacts> = {}): KeyFacts => ({ ...none, key, metaKey: true, ...extra })
+const pc = (key: string, extra: Partial<KeyFacts> = {}): KeyFacts => ({ ...none, key, ctrlKey: true, ...extra })
+
+describe('[INV-33] the shell keymap', () => {
+  it('maps ⌘1-⌘8 to the eight pages in sidebar order and ⌘, to Settings', () => {
+    const pages = ['1', '2', '3', '4', '5', '6', '7', '8'].map((k) => shortcutFor(mac(k), true))
+    expect(pages).toEqual([
+      { kind: 'page', page: 'dashboards' },
+      { kind: 'page', page: 'import' },
+      { kind: 'page', page: 'transactions' },
+      { kind: 'page', page: 'accounts' },
+      { kind: 'page', page: 'budgets' },
+      { kind: 'page', page: 'investments' },
+      { kind: 'page', page: 'query' },
+      { kind: 'page', page: 'assistant' },
+    ])
+    expect(shortcutFor(mac(','), true)).toEqual({ kind: 'page', page: 'settings' })
+    expect(shortcutFor(mac('9'), true)).toBeNull()
+  })
+
+  it('maps search, back, forward, refresh, the workspace and the shortcut list', () => {
+    expect(shortcutFor(mac('k'), true)).toEqual({ kind: 'search' })
+    expect(shortcutFor(mac('K', { shiftKey: false }), true)).toEqual({ kind: 'search' })
+    expect(shortcutFor(mac('['), true)).toEqual({ kind: 'back' })
+    expect(shortcutFor(mac(']'), true)).toEqual({ kind: 'forward' })
+    expect(shortcutFor(mac('r'), true)).toEqual({ kind: 'refresh' })
+    expect(shortcutFor(mac('o'), true)).toEqual({ kind: 'workspace' })
+    expect(shortcutFor({ ...none, key: '?', shiftKey: true }, true)).toEqual({ kind: 'help' })
+    expect(shortcutFor({ ...none, key: '?', shiftKey: true }, false)).toEqual({ kind: 'help' })
+  })
+
+  it('uses Ctrl, not ⌘, on Windows and Linux, and ⌘, not Ctrl, on Apple systems', () => {
+    expect(shortcutFor(pc('1'), false)).toEqual({ kind: 'page', page: 'dashboards' })
+    expect(shortcutFor(pc('k'), false)).toEqual({ kind: 'search' })
+    expect(shortcutFor(pc('1'), true)).toBeNull() // Ctrl+1 on a Mac is not ⌘1
+    expect(shortcutFor(mac('1'), false)).toBeNull() // the Windows key is not Ctrl
+    expect(shortcutFor({ ...none, key: '1' }, true)).toBeNull() // a plain digit is typing
+  })
+
+  it('ignores a chord with another modifier: Alt, Shift (except ?), or both ⌘ and Ctrl', () => {
+    expect(shortcutFor(mac('1', { altKey: true }), true)).toBeNull()
+    expect(shortcutFor(mac('1', { shiftKey: true }), true)).toBeNull()
+    expect(shortcutFor(mac('1', { ctrlKey: true }), true)).toBeNull()
+    expect(shortcutFor(pc('r', { shiftKey: true }), false)).toBeNull()
+    expect(shortcutFor({ ...none, key: '?', shiftKey: true, altKey: true }, true)).toBeNull()
+    expect(shortcutFor(mac('?', { shiftKey: true }), true)).toBeNull()
+  })
+
+  it('is silent while the user types in a field, except ⌘K', () => {
+    for (const key of ['1', ',', '[', ']', 'r', 'o']) expect(shortcutFor(mac(key, { inField: true }), true)).toBeNull()
+    expect(shortcutFor({ ...none, key: '?', shiftKey: true, inField: true }, true)).toBeNull()
+    expect(shortcutFor(mac('k', { inField: true }), true)).toEqual({ kind: 'search' })
+  })
+
+  it('is silent inside an open dialog: the dialog owns the keyboard until it closes', () => {
+    expect(shortcutFor(mac('1', { inDialog: true }), true)).toBeNull()
+    expect(shortcutFor(mac('k', { inDialog: true }), true)).toBeNull()
+    expect(shortcutFor({ ...none, key: '?', shiftKey: true, inDialog: true }, true)).toBeNull()
+  })
+
+  it('writes each hint with the platform key', () => {
+    expect(keyHint('1', true)).toBe('⌘1')
+    expect(keyHint('1', false)).toBe('Ctrl+1')
+    expect(keyHint(',', true)).toBe('⌘,')
+    expect(keyHint('?', false)).toBe('?')
+    expect(keyHint('Esc', true)).toBe('Esc')
+  })
+
+  it("lists every shortcut of the map in the ? list, in the board's groups", () => {
+    expect(SHORTCUT_GROUPS.map((g) => g.name)).toEqual(['Go to', 'Find and move', 'Workspace', 'Help'])
+    const keys = SHORTCUT_GROUPS.flatMap((g) => g.rows.map((r) => r.key))
+    expect(keys).toEqual(['1', '2', '3', '4', '5', '6', '7', '8', ',', 'K', '[', ']', 'R', 'O', '?', 'Esc'])
+    // Every listed chord except Esc reaches an action (Esc is handled by each dialog, menu and field).
+    for (const key of keys.filter((k) => k !== 'Esc' && k !== '?')) {
+      expect(shortcutFor(mac(key.toLowerCase()), true), key).not.toBeNull()
+    }
+  })
+})
