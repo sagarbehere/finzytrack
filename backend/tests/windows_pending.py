@@ -23,6 +23,10 @@ LINK_FORM: Final = (
 NO_RUSAGE: Final = (
     "peak RSS through `resource`, POSIX only; the query's caps themselves are tested by the other query tests"
 )
+CASE_FOLDED_ARGUMENTS: Final = (
+    "on Windows the argument check compares paths without case, so it refuses `BOOKS` before the boot (exit 2, nothing "
+    "written); the boot's own check by identity is the case macOS tests"
+)
 NO_FIFO: Final = "Windows has no FIFO in a folder (`os.mkfifo`)"
 NO_MODE_BITS: Final = "POSIX permission bits: on Windows `chmod` sets only the read-only attribute"
 SHELL_STAND_IN: Final = "the stand-in engine is a shell script"

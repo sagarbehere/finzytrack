@@ -55,7 +55,7 @@ from app.workspaces.access import NotOpen, Unknown
 from tests.api.support import Counted, FakeContainer, FixedAccess
 from tests.platform.test_instance_lock import Holder
 from tests.tree_state import tree_state
-from tests.windows_pending import NO_MODE_BITS, NO_SIGTERM, POSIX_SUPERVISION, SHELL_STAND_IN
+from tests.windows_pending import CASE_FOLDED_ARGUMENTS, NO_MODE_BITS, NO_SIGTERM, POSIX_SUPERVISION, SHELL_STAND_IN
 
 # BL-0309: its children need a group kill or `ps` (tests/process_control.py).
 pytestmark = pytest.mark.needs_process_control
@@ -536,6 +536,8 @@ def test_RT_F6_a_workspace_spelled_in_another_case_that_holds_the_cache_is_not_o
     """S0176 (BL-0330) by the folder's identity: on a case-insensitive volume `BOOKS` is `Books`, which holds the app
     cache here, so the boot refuses it before the open (which would write the mirror into it); the parse's check
     compares spellings and lets it through. Nothing is written into the workspace folder, nothing recorded."""
+    if sys.platform == "win32":
+        pytest.skip(CASE_FOLDED_ARGUMENTS)
     books = a_workspace(tmp_path)
     if not _case_insensitive(books):
         pytest.skip("a case-insensitive volume only: elsewhere BOOKS is another folder")

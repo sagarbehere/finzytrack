@@ -260,6 +260,7 @@ def test_a_newer_registry_it_may_not_read_resolves_nothing_and_is_never_written(
         (b'{"format": 1, "min_reader": 1, "workspaces": [{"key": "x"}]}', "invalid"),
         (b" " * (MAX_REGISTRY_BYTES + 1), "too-large"),
     ],
+    ids=["empty", "cut", "not-utf8", "invalid", "too-large"],  # Windows: a test's id must fit in an env variable
 )
 def test_a_damaged_registry_refuses_every_change_and_is_never_replaced(
     app: AppFolder, data: bytes, reason: str

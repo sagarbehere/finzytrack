@@ -326,7 +326,16 @@ def test_on_windows_a_failed_close_after_the_rename_changes_nothing(app: AppFold
     """The temporary's handle is closed after the rename (it renamed it); its flush succeeded before, so a failed
     close changes nothing on disk and the replace completes."""
     (app.path / NAME).write_bytes(OLD)
-    replace_app_file(app, NAME, NEW, failing("close", 1))
+    closes: list[int] = []
+
+    def close_then_fail(h: int) -> None:
+        REAL.close(h)  # the handle is gone either way: a failed close does not leave it open
+        closes.append(h)
+        if len(closes) == 1:
+            raise OSError(errno.EIO, "injected")
+
+    replace_app_file(app, NAME, NEW, replace(REAL, close=close_then_fail))
+    assert len(closes) == 2  # the temporary's, then the folder's reopened handle
     assert (app.path / NAME).read_bytes() == NEW
     assert sorted(p.name for p in app.path.iterdir()) == [NAME]
 
