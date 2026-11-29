@@ -337,6 +337,18 @@ class P1ClosingTag(unittest.TestCase):
                      '    @pytest.mark.closes("L10-02")', "    def test_x(self):", "        pass")
         self.assertEqual(self.closing({"scripts/tests/test_x.py": text}), set())
 
+    def test_a_tagged_p1_row_that_is_open_does_not_close(self) -> None:
+        """Round 2 (R2-F2): the status filter: an `open` P1 row with a real tag is not handed off."""
+        self.BACKLOG = "| ID | Title | Milestone | Status |\n|---|---|---|---|\n| L10-02 | x | M3 | open |\n"
+        text = lines("import pytest", "", '@pytest.mark.closes("L10-02")', "def test_x():", "    assert True")
+        self.assertEqual(self.closing({"backend/tests/integrity/test_x.py": text}), set())
+
+    def test_an_in_progress_row_that_is_not_p1_does_not_close(self) -> None:
+        """Round 2 (R2-F2): the P1 filter: a tagged in-progress row that is no P1 finding is not this rule's."""
+        self.BACKLOG = "| ID | Title | Milestone | Status |\n|---|---|---|---|\n| BL-0001 | x | M3 | in-progress |\n"
+        text = lines("import pytest", "", '@pytest.mark.closes("BL-0001")', "def test_x():", "    assert True")
+        self.assertEqual(self.closing({"backend/tests/integrity/test_x.py": text}), set())
+
     def test_a_row_that_is_not_in_progress_or_not_p1_does_not_close(self) -> None:
         text = lines("import pytest", "", '@pytest.mark.closes("BL-0001")', "def test_x():", "    assert True")
         self.assertEqual(self.closing({"backend/tests/test_x.py": text}), set())

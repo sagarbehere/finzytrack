@@ -181,8 +181,10 @@ def _workspace(text: str) -> Path:
 def _within(path: Path, folder: Path) -> bool:
     """Whether `path` is `folder` or inside it, both resolved as far as they exist (links followed, nothing created).
     S0173 round 1 (F4): a workspace inside the app's own folders is refused before any effect, since the start writes
-    there (the log folder, the mirror) and would create the folder the user named. Limit: a spelling in another case
-    on a case-insensitive drive, for the part of the path that does not exist yet, is not seen."""
+    there (the log folder, the mirror) and would create the folder the user named. Limit (round 2, R2-F3): the paths
+    are compared as spelled after `realpath`, so a spelling in another case on a case-insensitive drive (existing
+    parts included, e.g. `appdata/ws` for `AppData`) and a second name of the same folder that is not a link (the
+    firmlinks macOS keeps for the data volume) are not seen; the boot only assesses such a path, so nothing is lost."""
     real_path, real_folder = os.path.realpath(path), os.path.realpath(folder)
     try:
         return os.path.commonpath([real_path, real_folder]) == real_folder

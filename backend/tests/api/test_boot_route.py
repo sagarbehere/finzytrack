@@ -20,13 +20,14 @@ import pytest
 from app.api import create_app
 from app.api.boot import boot_router
 from app.api.health import health_router
-from app.boot.core import Blocked, Ended, Recovering
+from app.boot.core import Blocked, Ended, Recovering, boot_end
 from app.domain.paths import WorkspacePath
 from app.platform.engine import JournalFile
-from app.platform.engine_jobs.recovery import Blocking, Journal, NotRecovered
-from app.platform.errors import EngineUnavailableDetails, LedgerUnavailableReason, spec_for
+from app.platform.engine_jobs.recovery import Blocking, Journal, NotRecovered, Report
+from app.platform.engine_jobs.scheduler import Done, Failed
+from app.platform.errors import EngineUnavailableDetails, ErrorCode, LedgerUnavailableReason, error, spec_for
 from app.workspaces.access import Unknown
-from app.workspaces.format.assess import ConfigInvalid, LedgerUnavailable, Newer, Openable
+from app.workspaces.format.assess import ConfigInvalid, LedgerUnavailable, Look, Newer, Openable, WorkspaceProbe
 from app.workspaces.format.manifest import Inside, LineageId, Manifest
 from tests.api.support import VERSION, FakeContainer, FixedAccess, FixedBoot, body, client
 
@@ -209,3 +210,34 @@ def test_the_product_serves_the_boot_route() -> None:
     response = client(create_app(lambda: container)).get("/api/boot")
     assert response.status_code == 200
     assert body(response)["data"]["app"]["phase"] == "RECOVERING"
+
+
+@pytest.mark.error_code("RECOVERY_BLOCKED")
+@pytest.mark.parametrize(
+    ("reason", "retryable"),
+    [("cannot_start", True), ("stopped_often", True), ("incompatible", False), ("app_folder_missing", False)],
+)
+def test_saves_not_checked_because_of_the_engine_follow_the_engines_retry(reason: str, retryable: bool) -> None:
+    """Round 2 (R2-F1; owner, 2026-11-29: "Follow the engine (Recommended)"): the workspace problem takes the engine
+    problem's Retry flag and next step, so one answer never offers Retry beside "Reinstall Finzytrack"."""
+    outcome = Failed(error(ErrorCode.ENGINE_UNAVAILABLE, EngineUnavailableDetails(reason)))  # pyright: ignore[reportArgumentType]
+    data = boot_answer(boot_end(outcome, str(FOLDER), WorkspaceProbe(Look("missing"))))
+    problem, engine = data["workspace"]["problem"], data["engine"]
+    assert problem["code"] == "RECOVERY_BLOCKED"
+    assert problem["details"]["reason"] == "not_listed"
+    assert (problem["retryable"], problem["next_step"]) == (engine["retryable"], engine["next_step"])
+    assert engine["retryable"] is retryable
+    if not retryable:
+        assert "retry" not in (problem["next_step"] + problem["cause"]).lower()
+
+
+@pytest.mark.error_code("RECOVERY_BLOCKED")
+def test_saves_not_checked_on_a_refused_platform_offer_no_retry() -> None:
+    """Round 2: a run that never listed because the engine refused the platform has no engine problem, and its screen
+    offers no Retry, so neither does the problem."""
+    outcome = Done(Report(listed=False, why_not_listed="engine.unsupported_platform"))
+    data = boot_answer(boot_end(outcome, str(FOLDER), WorkspaceProbe(Look("missing"))))
+    problem = data["workspace"]["problem"]
+    assert data["engine"] is None
+    assert problem["retryable"] is False
+    assert "retry" not in (problem["next_step"] + problem["cause"]).lower()

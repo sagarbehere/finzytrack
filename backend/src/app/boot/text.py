@@ -19,7 +19,7 @@ from dataclasses import dataclass
 from typing import Final
 
 from app.boot.core import Blocked
-from app.platform.engine_jobs.recovery import Blocking
+from app.platform.engine_jobs.recovery import Blocking, NotRecovered
 from app.platform.engine_jobs.recovery_text import blocked_screen, not_recovered_screen, system_answer
 from app.platform.engine_paths import folder_of, last_name
 from app.platform.errors import EngineUnavailableDetails
@@ -27,6 +27,9 @@ from app.workspaces.format.assess import ConfigInvalid, LedgerUnavailable, Unava
 
 NOT_CHECKED: Final = "Finzytrack cannot open this workspace yet: it could not check for unfinished saves."
 """`RECOVERY_BLOCKED`'s outcome when recover-all never listed (`not_listed`)."""
+
+NO_RETRY_NEXT_STEP: Final = "Copy the diagnostics and report a problem."
+"""The next step of a not-listed `RECOVERY_BLOCKED` that Retry cannot help and no engine problem words (round 2)."""
 
 UNKNOWN_WORKSPACE: Final = "an unknown workspace"
 """The journal's workspace when its record cannot be read (round 1, F5): never the target's name."""
@@ -76,6 +79,15 @@ def unavailable_next_step(reason: UnavailableReason) -> str:
 
 def config_invalid_cause(problem: ConfigInvalid) -> str:
     return f"Finzytrack cannot read the file {problem.path}."
+
+
+def not_checked_cause(cause: NotRecovered) -> str:
+    """The cause of a not-listed `RECOVERY_BLOCKED` beside an engine problem that Retry cannot help (round 2, R2-F1):
+    the screen's text without its "Press Retry", or its own text when it offers none (the app folder gone)."""
+    screen = not_recovered_screen(cause)
+    if "retry" not in screen.actions:
+        return screen.message
+    return "Finzytrack could not check for unfinished saves, so no workspace opens yet."
 
 
 def blocked_cause(problem: Blocked, workspace: str) -> str:

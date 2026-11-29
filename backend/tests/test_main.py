@@ -169,6 +169,12 @@ def test_a_workspace_inside_the_apps_own_folders_is_refused_before_any_effect(
         assert exc.value.code == 2
     assert sorted(p.name for p in data.iterdir()) == []
     assert sorted(p.name for p in cache.iterdir()) == []
+    if sys.platform != "win32":  # round 2 (R2-F3): a link into the app folder is followed (symlinks: a privilege there)
+        link = tmp_path / "to-data"
+        link.symlink_to(data, target_is_directory=True)
+        with pytest.raises(SystemExit):
+            main.parse_args(argv(*dirs, "--workspace", str(link / "ws")))
+        assert sorted(p.name for p in data.iterdir()) == []
     beside = tmp_path / "local-books"  # a sibling whose name starts with the app folder's is not inside it
     assert main.parse_args(argv(*dirs, "--workspace", str(beside))).workspace == beside
 

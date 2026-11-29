@@ -1,4 +1,4 @@
-"""P1 integrity tests for opening a workspace (review:27 §1(d), Appendix B: green in M2): I6, L10.M-1, L1-04.
+"""P1 integrity tests for opening a workspace (review:27 §1(d), Appendix B: green in M2): I6, L1-04.
 
 Spec: INV-29 (record only after `READY`/`WARMING`; a missing ledger is never created), INV-30 (opening never writes
 the folder), ADR-0019 (a missing ledger is `LEDGER_UNAVAILABLE`, never auto-created), ADR-0015 (the v0.3 "export the

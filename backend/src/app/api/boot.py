@@ -25,14 +25,17 @@ from app.api.envelope import Envelope, context_of, ok
 from app.api.scope import declare
 from app.boot.core import AppPhase, Blocked, BootState, Ended, Recovering, app_phase
 from app.boot.text import (
+    NO_RETRY_NEXT_STEP,
     NOT_CHECKED,
     blocked_cause,
     boot_engine_words,
     config_invalid_cause,
+    not_checked_cause,
     unavailable_cause,
     unavailable_next_step,
 )
-from app.platform.engine_jobs.recovery import Blocking
+from app.platform.engine_jobs.recovery import Blocking, NotRecovered
+from app.platform.engine_jobs.recovery_text import not_recovered_screen
 from app.platform.errors import (
     EngineUnavailableDetails,
     ErrorCode,
@@ -127,7 +130,7 @@ def _parts(code: ErrorCode, cause: str | None) -> dict[str, object]:
     }
 
 
-def _workspace(target: str, end: object) -> BootWorkspace:
+def _workspace(target: str, end: object, engine: EngineUnavailableDetails | None) -> BootWorkspace:
     name = PurePath(target).name or target
     problem: WorkspaceProblem | None
     match end:
@@ -162,11 +165,28 @@ def _workspace(target: str, end: object) -> BootWorkspace:
             else:  # nobody knows whether an unfinished change exists: never "could not be undone" (round 1, F2)
                 details = RecoveryBlockedDetails("not_listed", cause.folder, None)
                 parts["message"] = NOT_CHECKED
+                parts |= _not_checked_follows(cause, engine)
             problem = RecoveryBlockedProblem.model_validate(parts | {"details": details})
         case _:  # pragma: no cover (the end's union is closed)
             msg = f"not a boot end: {end!r}"
             raise TypeError(msg)
     return BootWorkspace(name=name, path=target, phase=phase, problem=problem)
+
+
+def _not_checked_follows(cause: NotRecovered, engine: EngineUnavailableDetails | None) -> dict[str, object]:
+    """S0173 round 2 (R2-F1; owner, 2026-11-29: "Follow the engine (Recommended)"): when the saves could not be checked
+    because of the engine, the problem takes the engine problem's Retry flag and next step, so one answer never offers
+    Retry beside "Reinstall Finzytrack" or "Quit and open it again". A run that never listed for another reason the
+    screen cannot retry (the platform refusal) offers no Retry either."""
+    if engine is not None:
+        words = boot_engine_words(engine)
+        out: dict[str, object] = {"retryable": words.retryable, "next_step": words.next_step}
+        if not words.retryable:
+            out["cause"] = not_checked_cause(cause)
+        return out
+    if "retry" not in not_recovered_screen(cause).actions:
+        return {"retryable": False, "next_step": NO_RETRY_NEXT_STEP}
+    return {}
 
 
 def boot_data(state: BootState, version: str) -> BootData:
@@ -176,7 +196,7 @@ def boot_data(state: BootState, version: str) -> BootData:
         case Recovering():
             return BootData(app=app, workspace=None, engine=None)
         case Ended(target=target, workspace=end, engine=engine):
-            workspace = _workspace(target, end) if target is not None and end is not None else None
+            workspace = _workspace(target, end, engine) if target is not None and end is not None else None
             return BootData(app=app, workspace=workspace, engine=_engine(engine) if engine is not None else None)
 
 
