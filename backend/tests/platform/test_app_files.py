@@ -12,6 +12,11 @@ the writer after each one: what is on disk then is what a process death at that 
 drops what was not synced; the order of the syncs is checked instead (the new file synced before the rename, the
 folder after).
 Every folder is the test's own (INV-24).
+
+S0185 (BL-0340): the same tests run on Windows, where the replace goes through a handle on the app folder held without
+delete sharing (`windows_files`) and the calls are the Windows ones (`real_calls()`); a test whose meaning differs
+there says how. The Windows-only tests at the end use the runner's scratch volumes (`FT_TEST_VOLUMES`) and its
+administrative share (`\\\\localhost\\C$`).
 """
 
 from __future__ import annotations
@@ -36,11 +41,15 @@ from app.platform.adapters.app_files import (
     temp_name,
 )
 from app.platform.adapters.app_folder import AppFolder
-from tests.windows_pending import REGISTRY_WRITE
+from tests.windows_pending import NO_FIFO, WINDOWS_ONLY
 
 pytestmark = [pytest.mark.cap("CAP-WS-REGISTRY")]
-posix_only = pytest.mark.skipif(sys.platform == "win32", reason=REGISTRY_WRITE)
+windows_only = pytest.mark.skipif(sys.platform != "win32", reason=WINDOWS_ONLY)
 
+NO_CLOSE_BEFORE_RENAME = (
+    "on Windows the temporary is renamed through the handle that wrote it, so its close comes after the rename: "
+    "test_on_windows_a_failed_close_after_the_rename_changes_nothing"
+)
 NAME = "workspaces.json"
 REAL = real_calls()
 OLD = b'{"old": true}\n'
@@ -116,7 +125,6 @@ def test_the_read_is_bounded(app: AppFolder) -> None:
     assert read_app_file(app, NAME, 100) == b"0123456789"
 
 
-@posix_only
 def test_a_link_a_folder_or_a_fifo_at_the_name_is_not_a_file(app: AppFolder, tmp_path: Path) -> None:
     outside = tmp_path / "outside.json"
     outside.write_bytes(OLD)
@@ -128,8 +136,9 @@ def test_a_link_a_folder_or_a_fifo_at_the_name_is_not_a_file(app: AppFolder, tmp
     with pytest.raises(NotAFileError):
         read_app_file(app, NAME, 100)
     (app.path / NAME).rmdir()
-    if sys.platform != "win32":  # the test skips there; this line keeps the Windows type check
-        os.mkfifo(app.path / NAME)
+    if sys.platform == "win32":
+        pytest.skip(NO_FIFO)
+    os.mkfifo(app.path / NAME)
     with pytest.raises(NotAFileError):  # never waits for a writer
         read_app_file(app, NAME, 100)
 
@@ -137,17 +146,16 @@ def test_a_link_a_folder_or_a_fifo_at_the_name_is_not_a_file(app: AppFolder, tmp
 # ---- replace -------------------------------------------------------------------------------------------------------
 
 
-@posix_only
 def test_replace_writes_a_private_file_and_leaves_no_temporary(app: AppFolder) -> None:
     replace_app_file(app, NAME, OLD)
     assert (app.path / NAME).read_bytes() == OLD
-    assert (app.path / NAME).stat().st_mode & 0o777 == 0o600  # it holds the user's paths (INV-23)
+    if sys.platform != "win32":  # Windows: NO_MODE_BITS; the file has the app folder's inherited ACL
+        assert (app.path / NAME).stat().st_mode & 0o777 == 0o600  # it holds the user's paths (INV-23)
     replace_app_file(app, NAME, NEW)
     assert (app.path / NAME).read_bytes() == NEW
     assert sorted(p.name for p in app.path.iterdir()) == [NAME]
 
 
-@posix_only
 def test_replace_never_writes_through_a_link_at_either_name(app: AppFolder, tmp_path: Path) -> None:
     outside = tmp_path / "outside.json"
     outside.write_bytes(OLD)
@@ -159,7 +167,6 @@ def test_replace_never_writes_through_a_link_at_either_name(app: AppFolder, tmp_
     assert (app.path / NAME).read_bytes() == NEW
 
 
-@posix_only
 def test_a_leftover_temporary_hard_linked_elsewhere_is_never_written(app: AppFolder, tmp_path: Path) -> None:
     outside = tmp_path / "outside.json"
     outside.write_bytes(OLD)
@@ -169,7 +176,6 @@ def test_a_leftover_temporary_hard_linked_elsewhere_is_never_written(app: AppFol
     assert (app.path / NAME).read_bytes() == NEW
 
 
-@posix_only
 def test_a_replaced_app_folder_gets_nothing(app: AppFolder, tmp_path: Path) -> None:
     app.path.rename(tmp_path / "moved")
     app.path.mkdir(mode=0o700)  # another folder at the start's path
@@ -180,7 +186,6 @@ def test_a_replaced_app_folder_gets_nothing(app: AppFolder, tmp_path: Path) -> N
     assert list((tmp_path / "moved").iterdir()) == []
 
 
-@posix_only
 def test_the_new_file_is_synced_before_the_rename_and_the_folder_after(app: AppFolder) -> None:
     log: list[str] = []
     calls, _ = crashing(10_000, log)
@@ -192,7 +197,6 @@ def test_the_new_file_is_synced_before_the_rename_and_the_folder_after(app: AppF
     assert log[at - 1] == "sync"  # nothing written to the temporary after its sync
 
 
-@posix_only
 @pytest.mark.parametrize("before", [None, OLD])
 def test_a_crash_after_any_call_leaves_the_old_file_or_the_new_never_a_torn_one(
     app: AppFolder, before: bytes | None
@@ -224,7 +228,6 @@ def test_a_crash_after_any_call_leaves_the_old_file_or_the_new_never_a_torn_one(
         assert sorted(p.name for p in app.path.iterdir()) == [NAME]
 
 
-@posix_only
 @pytest.mark.parametrize(
     ("at", "nth"), [("unlink", 1), ("open", 1), ("write", 1), ("sync", 1), ("close", 1), ("rename", 1)]
 )
@@ -234,6 +237,8 @@ def test_a_failure_before_the_new_file_is_in_place_leaves_the_old_bytes_and_no_t
     (app.path / NAME).write_bytes(OLD)
     if at == "unlink":  # the leftover's removal only fails when a leftover is there
         (app.path / temp_name(NAME)).write_bytes(b"left")
+    if at == "close" and sys.platform == "win32":
+        pytest.skip(NO_CLOSE_BEFORE_RENAME)
     with pytest.raises(ReplaceFailedError) as caught:
         replace_app_file(app, NAME, NEW, failing(at, nth))
     assert not caught.value.replaced
@@ -243,7 +248,6 @@ def test_a_failure_before_the_new_file_is_in_place_leaves_the_old_bytes_and_no_t
         assert sorted(p.name for p in app.path.iterdir()) == [NAME]
 
 
-@posix_only
 def test_a_failed_folder_sync_after_the_rename_says_the_new_file_is_in_place(app: AppFolder) -> None:
     (app.path / NAME).write_bytes(OLD)
     with pytest.raises(ReplaceFailedError) as caught:
@@ -252,7 +256,6 @@ def test_a_failed_folder_sync_after_the_rename_says_the_new_file_is_in_place(app
     assert (app.path / NAME).read_bytes() == NEW
 
 
-@posix_only
 def test_a_folder_at_the_name_refuses_the_replace_and_keeps_it(app: AppFolder) -> None:
     (app.path / NAME).mkdir()
     with pytest.raises(ReplaceFailedError) as caught:
@@ -262,24 +265,144 @@ def test_a_folder_at_the_name_refuses_the_replace_and_keeps_it(app: AppFolder) -
     assert sorted(p.name for p in app.path.iterdir()) == [NAME]
 
 
-@posix_only
 def test_a_link_planted_at_the_temporary_after_its_removal_is_never_written_through(
     app: AppFolder, tmp_path: Path
 ) -> None:
-    """Belt and braces under the leftover's removal: the temporary is made new (`O_EXCL | O_NOFOLLOW`), so a name that
-    appears between the removal and the open refuses the replace instead of being written through."""
+    """Belt and braces under the leftover's removal: the temporary is made new (`O_EXCL | O_NOFOLLOW`; on Windows
+    `FILE_CREATE` with `FILE_OPEN_REPARSE_POINT`), so a name that appears between the removal and the open refuses the
+    replace instead of being written through."""
     outside = tmp_path / "outside.json"
     outside.write_bytes(OLD)
     (app.path / NAME).write_bytes(OLD)
 
     def unlink_then_plant(name: str, *, dir_fd: int) -> None:
         with contextlib.suppress(FileNotFoundError):
-            os.unlink(name, dir_fd=dir_fd)
-        if name == temp_name(NAME):
-            os.symlink(outside, name, dir_fd=dir_fd)
+            REAL.unlink(name, dir_fd=dir_fd)
+        if name == temp_name(NAME) and not (app.path / name).is_symlink():
+            (app.path / name).symlink_to(outside)
 
     with pytest.raises(ReplaceFailedError) as caught:
         replace_app_file(app, NAME, NEW, replace(REAL, unlink=unlink_then_plant))
     assert not caught.value.replaced
     assert outside.read_bytes() == OLD
     assert (app.path / NAME).read_bytes() == OLD
+
+
+# ---- Windows (S0185, BL-0340) ----------------------------------------------------------------------------------------
+
+
+@windows_only
+def test_on_windows_nobody_can_rename_or_remove_the_temporary_while_it_is_written(
+    app: AppFolder, tmp_path: Path
+) -> None:
+    """The temporary is made sharing nothing and renamed through the handle that wrote and flushed it: between its
+    flush and its rename no other open can swap it for a link or another file (a close and a reopen by name would
+    leave that window)."""
+    outside = tmp_path / "outside.json"
+    outside.write_bytes(OLD)
+    (app.path / NAME).write_bytes(OLD)
+    tried: list[str] = []
+
+    def sync_then_try(h: int) -> None:
+        REAL.sync(h)
+        if not tried:  # the temporary's flush, before its rename
+            temp = app.path / temp_name(NAME)
+            with pytest.raises(PermissionError):
+                outside.replace(temp)
+            tried.append("replace")
+            with pytest.raises(PermissionError):
+                temp.unlink()
+            tried.append("unlink")
+
+    replace_app_file(app, NAME, NEW, replace(REAL, sync=sync_then_try))
+    assert tried == ["replace", "unlink"]
+    assert (app.path / NAME).read_bytes() == NEW
+    assert outside.read_bytes() == OLD
+    assert sorted(p.name for p in app.path.iterdir()) == [NAME]
+
+
+@windows_only
+def test_on_windows_a_failed_close_after_the_rename_changes_nothing(app: AppFolder) -> None:
+    """The temporary's handle is closed after the rename (it renamed it); its flush succeeded before, so a failed
+    close changes nothing on disk and the replace completes."""
+    (app.path / NAME).write_bytes(OLD)
+    replace_app_file(app, NAME, NEW, failing("close", 1))
+    assert (app.path / NAME).read_bytes() == NEW
+    assert sorted(p.name for p in app.path.iterdir()) == [NAME]
+
+
+@windows_only
+def test_on_windows_the_app_folder_cannot_be_moved_while_the_replace_holds_it(app: AppFolder, tmp_path: Path) -> None:
+    """The app folder is held without delete sharing for the whole replace, so the folder written in stays the one
+    whose identity was checked: a move of the folder during the replace is refused."""
+    (app.path / NAME).write_bytes(OLD)
+    tried: list[bool] = []
+
+    def write_then_move(h: int, data: bytes) -> int:
+        if not tried:
+            with pytest.raises(PermissionError):
+                app.path.rename(tmp_path / "moved")
+            tried.append(True)
+        return REAL.write(h, data)
+
+    replace_app_file(app, NAME, NEW, replace(REAL, write=write_then_move))
+    assert tried == [True]
+    assert (app.path / NAME).read_bytes() == NEW
+
+
+def _volumes() -> list[Path]:
+    """The scratch drives `ci.yml` formats on the runner (FAT32, exFAT, ReFS)."""
+    return [Path(v) for v in os.environ.get("FT_TEST_VOLUMES", "").split(";") if v]
+
+
+@windows_only
+@pytest.mark.parametrize("kind", ["fat32", "exfat", "refs"])
+def test_on_windows_the_replace_works_on_each_volume_kind_the_engine_writes(kind: str) -> None:
+    """FAT32, exFAT and ReFS: the engine writes its journals in an app folder there with the same plain rename and
+    folder flush (ADR-0069), so the registry's replace is supported there too (with the engine's stated limit)."""
+    if sys.platform != "win32":  # the mark skips it; this statement lets pyright read the rest for Windows only
+        raise pytest.skip.Exception(WINDOWS_ONLY)
+    import ctypes
+    import uuid
+
+    def fs_of(drive: Path) -> str:
+        name = ctypes.create_unicode_buffer(261)
+        if not ctypes.windll.kernel32.GetVolumeInformationW(str(drive), None, 0, None, None, None, name, 261):
+            return ""
+        return name.value.lower()
+
+    drives = [v for v in _volumes() if fs_of(v) == kind]
+    if not drives:
+        pytest.skip(f"no {kind} scratch drive (FT_TEST_VOLUMES)")
+    folder = drives[0] / f"ft-app-{uuid.uuid4().hex}"
+    folder.mkdir()
+    app = AppFolder.of(folder)
+    (folder / temp_name(NAME)).write_bytes(b"left")  # a crash's leftover
+    replace_app_file(app, NAME, OLD)
+    replace_app_file(app, NAME, NEW)
+    assert read_app_file(app, NAME, 1 << 20) == NEW
+    assert sorted(p.name for p in folder.iterdir()) == [NAME]
+    with pytest.raises(ReplaceFailedError) as caught:
+        replace_app_file(app, NAME, OLD, failing("rename"))
+    assert not caught.value.replaced
+    assert read_app_file(app, NAME, 1 << 20) == NEW
+
+
+@windows_only
+def test_on_windows_an_app_folder_on_a_network_share_is_refused_before_any_effect(tmp_path: Path) -> None:
+    """Refuse first (IMP-0075): a share's server refuses a folder's flush (S0136), so the replace could not end
+    truthfully there; it is refused before anything is made, the generic failure (`ENOTSUP`, nothing replaced)."""
+    local = tmp_path / "app-local-data"
+    local.mkdir()
+    (local / NAME).write_bytes(OLD)
+    unc = Path(f"\\\\localhost\\{str(local)[0]}$" + str(local)[2:])
+    try:
+        app = AppFolder.of(unc)
+    except OSError as e:
+        pytest.skip(f"the runner's administrative share is not reachable: {e}")
+    with pytest.raises(ReplaceFailedError) as caught:
+        replace_app_file(app, NAME, NEW)
+    assert caught.value.errno == errno.ENOTSUP
+    assert not caught.value.replaced
+    assert sorted(p.name for p in local.iterdir()) == [NAME]
+    assert (local / NAME).read_bytes() == OLD

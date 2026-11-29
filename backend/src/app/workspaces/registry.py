@@ -35,7 +35,8 @@ held one, encoded (refused `full` if it would be larger than a read takes back),
 copy. **One holder per app folder per process:** two holders would share the temporary's name and each hold its own
 copy, so only `app.main.wire` makes one (S0182 round 1, red team RT-F2;
 `tests/workspaces/test_registry.py::test_RT_F2_only_the_composition_root_makes_a_registry_holder` checks it). Windows
-reads the registry; its write is BL-0340 (until then every change there is `WriteFailed(ENOTSUP)`).
+reads and writes it the same way (S0185, BL-0340); an app folder on a network share there refuses every change before
+any effect (`WriteFailed(ENOTSUP)`, refuse first).
 **A stored row that cannot be encoded again** (a lone-surrogate escape such as `"name": "\\udc80"`, which JSON reads
 but UTF-8 cannot write) makes every change refused as `invalid_place`, though the place given is valid: the bytes
 stay unchanged and the keys resolve; only the cause is wrong (S0182 round 2, R2-F1; IMP-0078).

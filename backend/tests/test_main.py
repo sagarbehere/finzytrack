@@ -55,7 +55,7 @@ from app.workspaces.access import NotOpen, Unknown
 from tests.api.support import Counted, FakeContainer, FixedAccess
 from tests.platform.test_instance_lock import Holder
 from tests.tree_state import tree_state
-from tests.windows_pending import NO_MODE_BITS, NO_SIGTERM, POSIX_SUPERVISION, REGISTRY_WRITE, SHELL_STAND_IN
+from tests.windows_pending import NO_MODE_BITS, NO_SIGTERM, POSIX_SUPERVISION, SHELL_STAND_IN
 
 # BL-0309: its children need a group kill or `ps` (tests/process_control.py).
 pytestmark = pytest.mark.needs_process_control
@@ -464,7 +464,6 @@ def plant_unfinished_save(app_local_data: Path, ledger: Path, key: str) -> None:
     )
 
 
-@pytest.mark.skipif(sys.platform == "win32", reason=REGISTRY_WRITE)
 @pytest.mark.inv("INV-30")
 @pytest.mark.inv("INV-29")
 @pytest.mark.cap("CAP-DATA-BOOT")
@@ -499,7 +498,6 @@ def test_the_sidecar_opens_its_workspace_records_it_and_never_writes_its_folder(
     assert keys[0] == keys[1], "the same folder kept its registry key"
 
 
-@pytest.mark.skipif(sys.platform == "win32", reason=REGISTRY_WRITE)
 @pytest.mark.inv("INV-01")
 @pytest.mark.inv("INV-22")
 @pytest.mark.inv("INV-32")
@@ -530,7 +528,6 @@ def _case_insensitive(folder: Path) -> bool:
     return (folder.parent / folder.name.swapcase()).exists()
 
 
-@pytest.mark.skipif(sys.platform == "win32", reason=REGISTRY_WRITE)
 @pytest.mark.inv("INV-30")
 @pytest.mark.cap("CAP-DATA-BOOT")
 def test_RT_F6_a_workspace_spelled_in_another_case_that_holds_the_cache_is_not_opened(

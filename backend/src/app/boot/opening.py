@@ -29,7 +29,7 @@ boot's own thread, inside the boot's window (§3: only the boot's own jobs start
    - the same for a new folder: the gate would answer `WORKSPACE_UNKNOWN` for an open workspace, so the record
      closes it again at once (`SwitchStarted`, `CurrentClosed`, `SwitchStopped`: the queue and the plan store are
      told) and the boot ends `OpenFailed(NotRecorded)`. Refuse first (IMP-0075): no retry, no fallback. On Windows
-     every registry write fails until BL-0340, so a folder new to the registry never opens there yet.
+     the registry is written as on POSIX since S0185 (BL-0340); an app folder on a network share refuses the write.
 
 **Limit (quit during the open):** a scheduler closed between the open job's end and the record's tell answers
 `workspace_opened` with nothing (S0179 verifier Q1); the record then says open while the queue does not, which only

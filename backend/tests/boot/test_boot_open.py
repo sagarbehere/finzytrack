@@ -19,7 +19,6 @@ probe are the product's, on the test's own temp folders (INV-24).
 from __future__ import annotations
 
 import errno
-import sys
 import threading
 from collections.abc import Callable, Mapping
 from dataclasses import dataclass, field
@@ -79,9 +78,8 @@ from app.workspaces.probe import probe_workspace
 from app.workspaces.registry import Changed, WorkspaceRegistry
 from tests.api.support import RecordingLog
 from tests.api.test_boot_route import boot_answer
-from tests.windows_pending import REGISTRY_WRITE
 
-pytestmark = [pytest.mark.cap("CAP-DATA-BOOT"), pytest.mark.skipif(sys.platform == "win32", reason=REGISTRY_WRITE)]
+pytestmark = pytest.mark.cap("CAP-DATA-BOOT")
 
 AT = datetime(2026, 11, 29, 10, 0, tzinfo=UTC)
 LATER = datetime(2026, 11, 29, 11, 0, tzinfo=UTC)

@@ -59,10 +59,9 @@ from app.workspaces.registry import (
     new_workspace_key,
 )
 from tests.tree_state import tree_state
-from tests.windows_pending import REGISTRY_WRITE
+from tests.windows_pending import NO_MODE_BITS
 
 pytestmark = pytest.mark.cap("CAP-WS-REGISTRY")
-posix_only = pytest.mark.skipif(sys.platform == "win32", reason=REGISTRY_WRITE)
 
 FIXTURES = Path(__file__).resolve().parents[3] / "corpora" / "app" / "registry"
 AT = datetime(2026, 11, 29, 10, 0, tzinfo=UTC)
@@ -153,7 +152,6 @@ def test_a_v1_registry_resolves_its_keys(app: AppFolder) -> None:
 # ---- INV-29: only an open that reached READY or WARMING records ------------------------------------------------------
 
 
-@posix_only
 @pytest.mark.inv("INV-29")
 @pytest.mark.parametrize("opened", [OPENED, WARMING])
 def test_an_opened_workspace_is_recorded_with_a_new_key(app: AppFolder, opened: Opened) -> None:
@@ -178,7 +176,6 @@ def test_a_failed_open_records_nothing(app: AppFolder, end: OpenValue) -> None:
     assert reg.state() == Registry(1, 1, ())
 
 
-@posix_only
 @pytest.mark.inv("INV-29")
 @pytest.mark.parametrize("end", FAILED_OPENS, ids=lambda e: type(e).__name__)
 def test_a_failed_open_leaves_the_registry_bytes_unchanged(app: AppFolder, end: OpenValue) -> None:
@@ -192,7 +189,6 @@ def test_a_failed_open_leaves_the_registry_bytes_unchanged(app: AppFolder, end: 
     assert reg.state() == state
 
 
-@posix_only
 def test_reopening_a_known_folder_keeps_its_key(app: AppFolder) -> None:
     clock_times = iter([AT, AT + timedelta(days=1)])
     reg = WorkspaceRegistry.load(app, clock=_Ticking(clock_times), new_key=keys("1111111111111111", "2222222222222222"))
@@ -215,7 +211,6 @@ class _Ticking:
         return next(self._times)
 
 
-@posix_only
 def test_a_new_key_that_is_already_taken_is_drawn_again(app: AppFolder) -> None:
     reg = load(app, "1111111111111111", "1111111111111111", "2222222222222222")
     a = reg.record_open(OPENED, place("/srv/books/a"))
@@ -281,7 +276,6 @@ def test_a_damaged_registry_refuses_every_change_and_is_never_replaced(
     assert tree_state(app.path) == before
 
 
-@posix_only
 def test_a_link_at_the_registrys_name_is_damaged_and_never_followed(app: AppFolder, tmp_path: Path) -> None:
     outside = tmp_path / "elsewhere.json"
     outside.write_bytes((FIXTURES / "v1.json").read_bytes())
@@ -293,7 +287,7 @@ def test_a_link_at_the_registrys_name_is_damaged_and_never_followed(app: AppFold
     assert tree_state(tmp_path) == before
 
 
-@posix_only
+@pytest.mark.skipif(sys.platform == "win32", reason=NO_MODE_BITS)
 @pytest.mark.skipif(sys.platform != "win32" and os.geteuid() == 0, reason="root reads a file with no permission bits")
 def test_a_registry_that_cannot_be_read_refuses_every_change(app: AppFolder) -> None:
     (app.path / REGISTRY_FILE).write_bytes((FIXTURES / "v1.json").read_bytes())
@@ -309,7 +303,6 @@ def test_a_registry_that_cannot_be_read_refuses_every_change(app: AppFolder) -> 
     assert (app.path / REGISTRY_FILE).read_bytes() == (FIXTURES / "v1.json").read_bytes()
 
 
-@posix_only
 def test_an_app_folder_replaced_since_the_start_is_unreadable_and_gets_nothing(app: AppFolder, tmp_path: Path) -> None:
     (app.path / REGISTRY_FILE).write_bytes((FIXTURES / "v1.json").read_bytes())
     app.path.rename(tmp_path / "moved")
@@ -333,7 +326,6 @@ def _failing_replace(replaced: bool) -> Callable[[AppFolder, str, bytes], None]:
     return replace
 
 
-@posix_only
 @pytest.mark.inv("INV-29")
 def test_a_write_that_fails_before_the_rename_leaves_the_bytes_and_the_memory_unchanged(app: AppFolder) -> None:
     (app.path / REGISTRY_FILE).write_bytes((FIXTURES / "v1.json").read_bytes())
@@ -348,7 +340,6 @@ def test_a_write_that_fails_before_the_rename_leaves_the_bytes_and_the_memory_un
     assert reg.registered("000000000000000a")
 
 
-@posix_only
 def test_a_write_whose_folder_sync_failed_holds_what_is_on_disk(app: AppFolder) -> None:
     reg = load(app, "1111111111111111", replace=_failing_replace(replaced=True))
     assert reg.record_open(OPENED, place("/srv/books/a")) == WriteFailed(
@@ -358,7 +349,6 @@ def test_a_write_whose_folder_sync_failed_holds_what_is_on_disk(app: AppFolder) 
     assert reg.registered("1111111111111111")
 
 
-@posix_only
 def test_a_change_that_would_make_the_file_too_large_to_read_back_is_refused(app: AppFolder) -> None:
     reg = load(app, "1111111111111111")
     huge = "/srv/" + "x" * MAX_REGISTRY_BYTES
@@ -369,7 +359,6 @@ def test_a_change_that_would_make_the_file_too_large_to_read_back_is_refused(app
 # ---- forget (ADR-0063 decision 2) ------------------------------------------------------------------------------------
 
 
-@posix_only
 def test_forget_removes_the_row_and_keeps_its_journals(app: AppFolder) -> None:
     reg = load(app, "1111111111111111", "2222222222222222")
     assert isinstance(reg.record_open(OPENED, place("/srv/books/a")), Changed)
@@ -387,7 +376,6 @@ def test_forget_removes_the_row_and_keeps_its_journals(app: AppFolder) -> None:
     assert [r.key for r in disk.rows] == ["2222222222222222"]
 
 
-@posix_only
 def test_forgetting_an_unknown_key_is_refused_and_writes_nothing(app: AppFolder) -> None:
     reg = load(app, "1111111111111111")
     assert isinstance(reg.record_open(OPENED, place("/srv/books/a")), Changed)
@@ -396,7 +384,6 @@ def test_forgetting_an_unknown_key_is_refused_and_writes_nothing(app: AppFolder)
     assert tree_state(app.path) == before
 
 
-@posix_only
 def test_a_folder_forgotten_and_opened_again_gets_a_new_key(app: AppFolder) -> None:
     """engine-jobs §6.5: records are matched by key or lineage, so a re-added folder may (and does) get a new key."""
     reg = load(app, "1111111111111111", "2222222222222222")
@@ -448,7 +435,6 @@ def test_RT_F1_unknown_fields_in_a_format_1_registry_refuse_every_change_and_sur
     assert tree_state(app.path) == before
 
 
-@posix_only
 def test_F1_a_first_open_whose_folder_sync_failed_tells_its_new_key(app: AppFolder) -> None:
     reg = load(app, "1111111111111111", replace=_failing_replace(replaced=True))
     out = reg.record_open(OPENED, place("/srv/books/a"))
@@ -456,7 +442,6 @@ def test_F1_a_first_open_whose_folder_sync_failed_tells_its_new_key(app: AppFold
     assert reg.registered("1111111111111111")
 
 
-@posix_only
 def test_F1_a_write_failed_before_the_rename_names_no_key(app: AppFolder) -> None:
     reg = load(app, "1111111111111111", replace=_failing_replace(replaced=False))
     assert reg.record_open(OPENED, place("/srv/books/a")) == WriteFailed(errno.EIO, replaced=False, key=None)
@@ -511,7 +496,6 @@ def test_R2_a_newer_readable_registry_with_unknown_fields_is_refused_as_newer(ap
 # ---- S0184: the key an open ran with -------------------------------------------------------------------------------
 
 
-@posix_only
 @pytest.mark.inv("INV-29")
 def test_S0184_a_new_folder_gets_the_key_its_open_ran_with_and_a_known_one_keeps_its_own(app: AppFolder) -> None:
     reg = load(app)
@@ -524,7 +508,6 @@ def test_S0184_a_new_folder_gets_the_key_its_open_ran_with_and_a_known_one_keeps
     assert reg.record_open(OPENED, place(), WorkspaceKey("9999999999999999")) == Changed(key)
 
 
-@posix_only
 @pytest.mark.inv("INV-29")
 def test_S0184_a_key_another_row_holds_is_refused_and_nothing_is_written(app: AppFolder) -> None:
     reg = load(app)
@@ -535,7 +518,6 @@ def test_S0184_a_key_another_row_holds_is_refused_and_nothing_is_written(app: Ap
     assert [r.folder for r in reg.rows()] == ["/srv/books/a"]
 
 
-@posix_only
 def test_S0184_the_last_opened_workspace_is_the_newest(app: AppFolder) -> None:
     assert load(app).last_opened() is None
     early = WorkspaceRegistry.load(app, clock=FrozenClock(AT), new_key=keys("1111111111111111"))

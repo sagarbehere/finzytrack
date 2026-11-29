@@ -21,6 +21,19 @@ calls it needs are bound here, with the same rules:
   sharing, so a missing file means no engine holds it, and the sidecar makes nothing.
 - **The app-instance lock** (`take_lock_now`; S0176, BL-0100): the same lock call with `LOCKFILE_FAIL_IMMEDIATELY`,
   tried once on a file made if it is missing, its handle kept for the process's life (`adapters.instance_lock`).
+- **The app-level files' replace and read** (S0185, BL-0340; `adapters.app_files`, which holds the steps): calls
+  relative to a handle on the app folder (`open_folder`, held without delete sharing), one name at a time, never
+  through a link, as the engine's `WindowsDir` makes them: `NtCreateFile` with the folder's handle as the root and
+  `FILE_OPEN_REPARSE_POINT` (`create_new`: `FILE_CREATE`, which refuses any entry at the name, a link included, sharing
+  nothing; `remove_entry`: the entry itself removed, with POSIX semantics where the volume has them, else
+  delete-on-close; `read_in`: a bounded read of a regular file, sharing everything), `write`, `flush`
+  (`FlushFileBuffers`), `rename_open` (`NtSetInformationFile(FileRenameInformation)` with `ReplaceIfExists` and the
+  folder's handle as the target's root, on the handle that wrote the file: the handle-relative form of
+  `MoveFileExW(MOVEFILE_REPLACE_EXISTING)`, ADR-0069), `reopen_folder` (the held folder opened again relative to its
+  own handle, `FILE_ADD_FILE` for its flush, as `WindowsDir.sync`) and `remote` (`FILE_REMOTE_DEVICE`, the engine's
+  `remote()`). **Not shared with the engine** (ADR-0054: neither imports the other; a package bundled into both
+  environments for these bindings would add a build and licence surface for no requirement): the same calls are
+  bound here, with the same flags, and the Windows runner tests them (`tests/platform/test_app_files.py`).
 
 Windows only: importing it elsewhere fails.
 """
@@ -32,10 +45,16 @@ import errno
 import struct
 import sys
 from collections.abc import Callable, Generator
-from contextlib import contextmanager
+from contextlib import ExitStack, contextmanager
 from ctypes import wintypes
+from dataclasses import replace
 from pathlib import Path
-from typing import Any, Final
+from typing import TYPE_CHECKING, Any, Final
+
+from app.platform.engine import AppFolderChangedError
+
+if TYPE_CHECKING:
+    from app.platform.adapters.app_folder import AppFolder
 
 if sys.platform != "win32":
     raise ImportError("the sidecar's Windows file operations")  # noqa: TRY003 (one raise site)
@@ -65,11 +84,66 @@ ERROR_FILE_NOT_FOUND: Final = 2
 ERROR_PATH_NOT_FOUND: Final = 3
 ERROR_NOT_SUPPORTED: Final = 50
 ERROR_INVALID_PARAMETER: Final = 87
+DELETE: Final = 0x00010000
+FILE_ATTRIBUTE_NORMAL: Final = 0x80
+FILE_OPEN: Final = 1  # NtCreateFile dispositions and options
+FILE_CREATE: Final = 2
+FILE_DIRECTORY_FILE: Final = 0x00000001
+FILE_WRITE_THROUGH: Final = 0x00000002
+FILE_SYNCHRONOUS_IO_NONALERT: Final = 0x00000020
+FILE_NON_DIRECTORY_FILE: Final = 0x00000040
+FILE_OPEN_REPARSE_POINT: Final = 0x00200000
+NO_SHARING: Final = 0
+NT_FILE_RENAME_INFORMATION: Final = 10  # NtSetInformationFile classes
+NT_FILE_DISPOSITION_INFORMATION: Final = 13
+NT_FILE_DISPOSITION_INFORMATION_EX: Final = 64
+FILE_DISPOSITION_DELETE: Final = 0x1
+FILE_DISPOSITION_POSIX_SEMANTICS: Final = 0x2
+FILE_FS_DEVICE_INFORMATION: Final = 4  # NtQueryVolumeInformationFile
+FILE_REMOTE_DEVICE: Final = 0x10
+STATUS_ERRNO: Final = (
+    (0xC0000034, errno.ENOENT),  # OBJECT_NAME_NOT_FOUND
+    (0xC000003A, errno.ENOENT),  # OBJECT_PATH_NOT_FOUND
+    (0xC0000035, errno.EEXIST),  # OBJECT_NAME_COLLISION
+    (0xC0000103, errno.ENOTDIR),  # NOT_A_DIRECTORY
+    (0xC00000BA, errno.EISDIR),  # FILE_IS_A_DIRECTORY
+    (0xC0000022, errno.EACCES),  # ACCESS_DENIED
+    (0xC0000043, errno.EBUSY),  # SHARING_VIOLATION
+    (0xC0000121, errno.EACCES),  # CANNOT_DELETE (a read-only file)
+    (0xC0000056, errno.EACCES),  # DELETE_PENDING
+    (0xC00000BB, errno.ENOTSUP),  # NOT_SUPPORTED
+    (0xC0000010, errno.ENOTSUP),  # INVALID_DEVICE_REQUEST
+    (0xC000000D, errno.EINVAL),  # INVALID_PARAMETER
+    (0xC0000033, errno.EINVAL),  # OBJECT_NAME_INVALID
+)
+"""An NTSTATUS and its `errno`, the engine's table (`ledger_engine.fs.windows.STATUS_ERRNO`); any other status is
+`EIO`. Pairs, not a dict: no module-level mutable value (INV-11)."""
+REFUSED_STATUS: Final = frozenset({0xC00000BB, 0xC0000010, 0xC000000D})
+"""What a volume answers to the POSIX-semantics disposition it does not have (FAT32, exFAT): then delete-on-close."""
 EPOCH_AS_FILETIME: Final = 116_444_736_000_000_000
 """1970-01-01 in 100 ns units since 1601-01-01 (a FILETIME)."""
 FS_SERIAL64: Final = frozenset({"ntfs", "refs"})
 FS_SERIAL32: Final = frozenset({"fat", "fat32", "exfat"})
 INVALID_HANDLE: Final = ctypes.c_void_p(-1).value
+
+
+class UNICODE_STRING(ctypes.Structure):
+    _fields_ = (("Length", wintypes.USHORT), ("MaximumLength", wintypes.USHORT), ("Buffer", ctypes.c_void_p))
+
+
+class OBJECT_ATTRIBUTES(ctypes.Structure):
+    _fields_ = (
+        ("Length", wintypes.ULONG),
+        ("RootDirectory", wintypes.HANDLE),
+        ("ObjectName", ctypes.c_void_p),  # a UNICODE_STRING's address
+        ("Attributes", wintypes.ULONG),
+        ("SecurityDescriptor", ctypes.c_void_p),
+        ("SecurityQualityOfService", ctypes.c_void_p),
+    )
+
+
+class IO_STATUS_BLOCK(ctypes.Structure):
+    _fields_ = (("Status", ctypes.c_void_p), ("Information", ctypes.c_void_p))
 
 
 class OVERLAPPED(ctypes.Structure):
@@ -105,6 +179,40 @@ class _Api:
         )
         self.LockFileEx = _sig(k32.LockFileEx, [h, d, d, d, d, ctypes.POINTER(OVERLAPPED)], b)
         self.UnlockFileEx = _sig(k32.UnlockFileEx, [h, d, d, d, ctypes.POINTER(OVERLAPPED)], b)
+        self.WriteFile = _sig(k32.WriteFile, [h, p, d, ctypes.POINTER(d), p], b)
+        nt = ctypes.WinDLL("ntdll")
+        u = wintypes.ULONG
+        self.NtCreateFile = _sig(
+            nt.NtCreateFile,
+            [
+                ctypes.POINTER(h),
+                u,
+                ctypes.POINTER(OBJECT_ATTRIBUTES),
+                ctypes.POINTER(IO_STATUS_BLOCK),
+                p,
+                u,
+                u,
+                u,
+                u,
+                p,
+                u,
+            ],
+            ctypes.c_long,
+        )
+        self.NtSetInformationFile = _sig(
+            nt.NtSetInformationFile, [h, ctypes.POINTER(IO_STATUS_BLOCK), p, u, ctypes.c_int], ctypes.c_long
+        )
+        self.NtQueryVolumeInformationFile = _sig(
+            nt.NtQueryVolumeInformationFile, [h, ctypes.POINTER(IO_STATUS_BLOCK), p, u, ctypes.c_int], ctypes.c_long
+        )
+
+
+Api = _Api
+"""The bound calls (public for the type of `open_folder`'s first item, which `app_files` passes on)."""
+
+
+class NotRegularError(OSError):
+    """Something other than a regular file is at the name: a folder or a link (`EINVAL`)."""
 
 
 def _error(what: str, path: Path | None = None, code: int | None = None) -> OSError:
@@ -122,7 +230,7 @@ def _open(api: _Api, path: Path, access: int, share: int, flags: int, dispositio
 
 
 @contextmanager
-def open_folder(path: Path) -> Generator[tuple[_Api, int]]:
+def open_folder(path: Path) -> Generator[tuple[Api, int]]:
     """The folder at `path` (links followed, as the save follows them), held without delete sharing: while the
     handle is open it cannot be removed, renamed or replaced. `NotADirectoryError` if it is not a folder."""
     api = _Api()
@@ -141,6 +249,22 @@ def open_folder(path: Path) -> Generator[tuple[_Api, int]]:
         api.CloseHandle(h)
 
 
+@contextmanager
+def held_app_folder(app: AppFolder) -> Generator[tuple[Api, int]]:
+    """The app folder held without delete sharing (`open_folder`), only while it is still the object of the start
+    (S0185; as `AppFolder.open` on POSIX): gone, not a folder, another object, or not ours to judge (fail closed,
+    S0102): `AppFolderChangedError`, nothing done."""
+    with ExitStack() as held:
+        try:
+            api, h = held.enter_context(open_folder(app.path))
+            dev, ino, born = identity(api, h)
+        except OSError as e:
+            raise AppFolderChangedError(e.errno, "the app folder is missing or cannot be read", str(app.path)) from None
+        if replace(app, dev=dev, ino=ino, born=born).identity != app.identity:
+            raise AppFolderChangedError(errno.ESTALE, "the app folder was replaced", str(app.path))
+        yield api, h
+
+
 def read_shared(path: Path, limit: int) -> bytes:
     """At most `limit` bytes of the regular file at `path`, read through a handle that shares reading, writing and
     deleting (another program may rename over it or remove it meanwhile) and that does not follow a link or a
@@ -148,21 +272,159 @@ def read_shared(path: Path, limit: int) -> bytes:
     api = _Api()
     h = _open(api, path, GENERIC_READ | SYNCHRONIZE, FILE_SHARE_ALL, FILE_FLAG_OPEN_REPARSE_POINT)
     try:
-        attrs = _attributes(api, h)
-        if attrs & (FILE_ATTRIBUTE_DIRECTORY | FILE_ATTRIBUTE_REPARSE_POINT):
-            raise OSError(errno.EINVAL, "not a regular file", str(path))
-        out = b""
-        while len(out) < limit:
-            buf = ctypes.create_string_buffer(limit - len(out))
-            n = wintypes.DWORD()
-            if not api.ReadFile(h, buf, limit - len(out), ctypes.byref(n), None):
-                raise _error("read", path)
-            if n.value == 0:
-                break
-            out += buf.raw[: n.value]
-        return out
+        return _read_regular(api, h, limit, str(path))
     finally:
         api.CloseHandle(h)
+
+
+def _read_regular(api: _Api, h: int, limit: int, what: str) -> bytes:
+    """At most `limit` bytes through `h`, only if it holds a regular file (`NotRegularError` for a folder or a link)."""
+    if _attributes(api, h) & (FILE_ATTRIBUTE_DIRECTORY | FILE_ATTRIBUTE_REPARSE_POINT):
+        raise NotRegularError(errno.EINVAL, "not a regular file", what)
+    out = b""
+    while len(out) < limit:
+        buf = ctypes.create_string_buffer(limit - len(out))
+        n = wintypes.DWORD()
+        if not api.ReadFile(h, buf, limit - len(out), ctypes.byref(n), None):
+            raise _error("read", None)
+        if n.value == 0:
+            break
+        out += buf.raw[: n.value]
+    return out
+
+
+def _nt_error(status: int, *what: str) -> OSError:
+    """An NTSTATUS as `OSError`, its `errno` from `STATUS_ERRNO` (so a missing name is `FileNotFoundError`)."""
+    s = status & 0xFFFFFFFF
+    code = next((e for status_, e in STATUS_ERRNO if status_ == s), errno.EIO)
+    return OSError(code, " ".join(what) + f" (NTSTATUS {s:#010x})")
+
+
+def _nt_open(api: _Api, root: int, name: str, access: int, disposition: int, options: int, share: int) -> int:
+    """`NtCreateFile` of the one name `name` ("" is the folder `root` itself) relative to the folder handle `root`,
+    as the engine's `_nt_open`. Raises `OSError` with the status's `errno`."""
+    text = ctypes.create_unicode_buffer(name)
+    us = UNICODE_STRING(len(name) * 2, len(name) * 2 + 2, ctypes.cast(text, ctypes.c_void_p))
+    name_at = ctypes.addressof(us)  # `us` lives until the call returns
+    oa = OBJECT_ATTRIBUTES(ctypes.sizeof(OBJECT_ATTRIBUTES), root, name_at, 0, None, None)
+    io = IO_STATUS_BLOCK()
+    h = wintypes.HANDLE()
+    status = api.NtCreateFile(
+        ctypes.byref(h),
+        access | SYNCHRONIZE,
+        ctypes.byref(oa),
+        ctypes.byref(io),
+        None,
+        FILE_ATTRIBUTE_NORMAL,
+        share,
+        disposition,
+        options | FILE_SYNCHRONOUS_IO_NONALERT,
+        None,
+        0,
+    )
+    if status != 0:
+        raise _nt_error(status, "open", name or ".")
+    return int(h.value or 0)
+
+
+def _set_info(api: _Api, h: int, cls: int, data: bytes) -> int:
+    """`NtSetInformationFile`; its status (0: done)."""
+    buf = ctypes.create_string_buffer(data, len(data))
+    io = IO_STATUS_BLOCK()
+    return int(api.NtSetInformationFile(h, ctypes.byref(io), buf, len(data), cls))
+
+
+def read_in(api: _Api, root: int, name: str, limit: int) -> bytes:
+    """At most `limit` bytes of the regular file `name` in the folder `root` (relative to its handle), opened as the
+    entry itself (`FILE_OPEN_REPARSE_POINT`: a link is never followed) and sharing reading, writing and deleting.
+    `FileNotFoundError` when nothing is there; `NotRegularError` for a folder or a link."""
+    h = _nt_open(api, root, name, GENERIC_READ, FILE_OPEN, FILE_OPEN_REPARSE_POINT, FILE_SHARE_ALL)
+    try:
+        return _read_regular(api, h, limit, name)
+    finally:
+        api.CloseHandle(h)
+
+
+def create_new(api: _Api, name: str, *, dir_fd: int) -> int:
+    """A new file `name` in the folder `dir_fd` (relative to its handle): `FILE_CREATE` with
+    `FILE_OPEN_REPARSE_POINT`, so any entry at the name, a link included, refuses it (`FileExistsError`); opened for
+    writing and for its rename (`DELETE`), sharing nothing, written through. The handle; the caller closes it."""
+    return _nt_open(
+        api,
+        dir_fd,
+        name,
+        GENERIC_WRITE | DELETE,
+        FILE_CREATE,
+        FILE_NON_DIRECTORY_FILE | FILE_OPEN_REPARSE_POINT | FILE_WRITE_THROUGH,
+        NO_SHARING,
+    )
+
+
+def write(api: _Api, h: int, data: bytes) -> int:
+    """One `WriteFile` of `data` through `h`; the number of bytes written (as `os.write`)."""
+    done = wintypes.DWORD()
+    src = (ctypes.c_char * len(data)).from_buffer_copy(data)
+    if not api.WriteFile(h, src, len(data), ctypes.byref(done), None):
+        raise _error("WriteFile")
+    return done.value
+
+
+def flush(api: _Api, h: int) -> None:
+    """`FlushFileBuffers` on `h` (a file opened for writing, or a folder opened with `FILE_ADD_FILE`)."""
+    if not api.FlushFileBuffers(h):
+        raise _error("FlushFileBuffers")
+
+
+def close(api: _Api, h: int) -> None:
+    """`CloseHandle` (a failure raises: it means the handle was not open)."""
+    if not api.CloseHandle(h):
+        raise _error("CloseHandle")
+
+
+def rename_open(api: _Api, h: int, name: str, *, dir_fd: int) -> None:
+    """The file `h` holds (opened with `DELETE`) renamed over `name` in the folder `dir_fd`:
+    `FileRenameInformation` with `ReplaceIfExists` and the folder's handle as the target's root (the engine's
+    `WindowsDir.rename`). An entry at `name` is replaced as itself (a link is never followed); a folder there, or a
+    file another program holds without sharing deletion, refuses it with nothing done."""
+    raw = name.encode("utf-16-le")
+    info = struct.pack("<I4xQI", 1, dir_fd, len(raw)) + raw + b"\0\0"
+    status = _set_info(api, h, NT_FILE_RENAME_INFORMATION, info)
+    if status != 0:
+        raise _nt_error(status, "rename", name)
+
+
+def remove_entry(api: _Api, name: str, *, dir_fd: int) -> None:
+    """The entry `name` in the folder `dir_fd` removed as itself (a link, never its target; one name of a file with
+    several links): opened with `FILE_OPEN_REPARSE_POINT` and `FILE_NON_DIRECTORY_FILE` (a folder refuses,
+    `IsADirectoryError`), then marked deleted with POSIX semantics, or delete-on-close where the volume has no POSIX
+    semantics (FAT32, exFAT), as the engine's `WindowsDir._delete`. `FileNotFoundError` when nothing is there."""
+    h = _nt_open(
+        api, dir_fd, name, DELETE, FILE_OPEN, FILE_NON_DIRECTORY_FILE | FILE_OPEN_REPARSE_POINT, FILE_SHARE_ALL
+    )
+    try:
+        posix = struct.pack("<I", FILE_DISPOSITION_DELETE | FILE_DISPOSITION_POSIX_SEMANTICS)
+        status = _set_info(api, h, NT_FILE_DISPOSITION_INFORMATION_EX, posix)
+        if status & 0xFFFFFFFF in REFUSED_STATUS:
+            status = _set_info(api, h, NT_FILE_DISPOSITION_INFORMATION, struct.pack("<B", 1))
+        if status != 0:
+            raise _nt_error(status, "remove", name)
+    finally:
+        api.CloseHandle(h)
+
+
+def reopen_folder(api: _Api, root: int, access: int) -> int:
+    """The folder `root` holds, opened again relative to its own handle (the same object) with `access`."""
+    return _nt_open(api, root, "", access, FILE_OPEN, FILE_DIRECTORY_FILE, FILE_SHARE_ALL)
+
+
+def remote(api: _Api, h: int) -> bool:
+    """Whether the volume of the folder `h` holds is a network share (`FILE_REMOTE_DEVICE`; the engine's `remote()`)."""
+    buf = ctypes.create_string_buffer(8)
+    io = IO_STATUS_BLOCK()
+    status = api.NtQueryVolumeInformationFile(h, ctypes.byref(io), buf, 8, FILE_FS_DEVICE_INFORMATION)
+    if status != 0:
+        raise _nt_error(status, "NtQueryVolumeInformationFile")
+    return bool(struct.unpack_from("<I", buf.raw, 4)[0] & FILE_REMOTE_DEVICE)
 
 
 def _attributes(api: _Api, h: int) -> int:
@@ -276,4 +538,23 @@ def _lock_now(api: _Api, h: int, lock: Path) -> bool:
     raise _error("LockFileEx", lock, code)
 
 
-__all__ = ["identity", "identity_at", "open_folder", "sync_folder", "take_lock_now", "wait_lock"]
+__all__ = [
+    "Api",
+    "NotRegularError",
+    "close",
+    "create_new",
+    "flush",
+    "held_app_folder",
+    "identity",
+    "identity_at",
+    "open_folder",
+    "read_in",
+    "remote",
+    "remove_entry",
+    "rename_open",
+    "reopen_folder",
+    "sync_folder",
+    "take_lock_now",
+    "wait_lock",
+    "write",
+]

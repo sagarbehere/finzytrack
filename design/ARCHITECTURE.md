@@ -186,12 +186,14 @@ backend/src/app/
                  engine_client (spawns and supervises the ledger engine, S0035; no time limits, S0057),
                  engine_group (one engine's process group: signal, drain before the reap, S0057),
                  windows_job (the engine's Job Object on Windows, S0129), windows_files (the app folder's
-                 identity and sync and the engine-lock wait on Windows, S0129),
+                 identity and sync and the engine-lock wait on Windows, S0129; the app-level files'
+                 handle-relative create, rename, removal and read, S0185),
                  engine_lock (the sidecar's wait for the engine lock at start, S0053),
                  instance_lock (the app-instance lock: one Finzytrack per app folder, S0176),
                  app_files (the app-level files' bounded read, never through a link, and their whole-file
                  replace: a new temporary synced, renamed over, the folder synced, through the app folder's
-                 checked descriptor; S0182; Windows' replace is BL-0340)
+                 checked descriptor; S0182; on Windows the same steps through the app folder held without
+                 delete sharing, the temporary renamed through its own handle, a share refused, S0185)
   mirror/        KERNEL, the read half (the build half is in the engine, below).
     files.py     the read-only open of a mirror file, checked to be one (header in rollback mode, no hot
                  journal, a well-formed `meta`; `mode=ro`, `query_only`; MirrorUnavailable) (S0052);
