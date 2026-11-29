@@ -219,10 +219,11 @@ def blocking_for(
     lineage: str | None,
     ledger_keys: Iterable[str],
 ) -> tuple[Blocking | NotRecovered, ...]:
-    """What blocks an open of the workspace (`workspace_key`, `lineage`; None for a copy, which is matched by its
-    files only) whose ledger set has the `path_key`s `ledger_keys` (§8.1 "Afterwards", ADR-0063 decision 2): empty
-    when it may open. `report` None, or the job's error: recover-all ended without one (it never ran its work, or was
-    cancelled before its listing): every open is blocked. An `ENGINE_UNAVAILABLE` error's reason is carried as the
+    """What blocks an open of the workspace `workspace_key`, `lineage`, or a copy (both None) that reads the files
+    with the `path_key`s `ledger_keys` (§8.1 "Afterwards", ADR-0063 decision 2 as amended 2026-11-29): empty when it
+    may go ahead. `ledger_keys` is a copy's input; an open gives none (INV-32), so it is matched by key and lineage.
+    `report` None, or the job's error: recover-all ended without one (it never ran its work, or was cancelled before
+    its listing): every open is blocked. An `ENGINE_UNAVAILABLE` error's reason is carried as the
     `why`, so a lock wait that found the app folder removed or replaced says to quit and reopen, not Retry (S0159,
     BL-0248); any other end is `no_report`."""
     if report is None or isinstance(report, DomainError):

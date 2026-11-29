@@ -438,13 +438,13 @@ def journal(key: str | None = "k1", lineage: str | None = "lin1", keys: tuple[st
     [
         ("k1", None, set[str](), True),  # its own workspace, by registry key
         ("k9", "lin1", set[str](), True),  # its folder opened by Locate or "Open folder…": by lineage
-        ("k2", "lin2", {"/l/prices"}, True),  # keys of one of its files (a copy's input; an open gives none)
+        ("k2", "lin2", {"/l/prices"}, True),  # any caller giving one of its files is matched by `path_key`
         ("k2", "lin2", {"/l/other"}, False),  # a workspace that uses none of its files
         (None, None, {"/l/prices"}, True),  # a copy that would read one of its files
         (None, None, {"/l/other"}, False),
     ],
 )
-def test_a_blocking_journal_blocks_the_workspaces_that_use_its_files(
+def test_a_blocking_journal_blocks_its_own_key_and_lineage_and_a_caller_naming_one_of_its_files(
     key: str | None, lineage: str | None, ledger: set[str], blocked: bool
 ) -> None:
     b = Blocking(journal(), "stopped", "foreign")

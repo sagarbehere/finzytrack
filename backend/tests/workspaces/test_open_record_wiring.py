@@ -25,7 +25,6 @@ from app.workspaces.open_record import (
     RecoveryRan,
     RecoveryRunning,
     RecoveryStarted,
-    Refused,
     Shut,
     ToldOpened,
     WorkspaceLoaded,
@@ -76,22 +75,26 @@ def test_the_listeners_are_told_of_an_open_before_the_gate_serves_it() -> None:
     assert gate.access(A) == Open(A)
 
 
-@pytest.mark.inv("INV-32")
-def test_a_journal_found_by_a_file_of_the_ledger_set_blocks_the_open() -> None:
-    """The record passes the open's ledger-set keys on to `blocking_for` (a moved or copied folder of the save's own
-    workspace whose manifest the journal cannot match is still found by its files)."""
+@pytest.mark.xfail(
+    strict=True,
+    reason="BL-0154 slice 3: the record still passes the open's ledger-set keys to `blocking_for` (S0180 verifier F1)",
+)
+def test_a_workspace_sharing_a_file_with_a_blocking_journal_opens() -> None:
+    """INV-32 as reworded on 2026-11-29 (S0180): "a file shared with another workspace (not supported) is not blocked
+    there"; engine-jobs §8.1: an open "passes no `ledger_keys`". Another workspace's blocking journal names a file the
+    target loads (`k1`): the open is told, not refused. Expected to fail until BL-0154's slice 3 drops the record's
+    `ledger_keys` (or passes `()`); it then becomes INV-32's must-not-pass test for this clause."""
     j = Journal(
-        "/app/local/k/journal",
+        "/app/local/other/journal",
         "j1.open",
         True,
         "other",
         None,
-        (JournalFile("/books/Personal/main.beancount", "k1", created=False),),
+        (JournalFile("/books/Shared/prices.beancount", "k1", created=False),),
     )
     r = transition(initial(), RecoveryStarted()).record
     r = transition(r, RecoveryFinished(r.runs, Done(Report(listed=True, blocking=(Blocking(j, "stopped"),))))).record
-    assert transition(r, WorkspaceLoaded(A, None, ("k1",), mirror_ready=True)).effects == (Refused("blocked"),)
-    assert transition(r, WorkspaceLoaded(A, None, ("k2",), mirror_ready=True)).effects == (ToldOpened(A),)
+    assert transition(r, WorkspaceLoaded(A, "linA", ("k1",), mirror_ready=True)).effects == (ToldOpened(A),)
 
 
 def _wired(tmp_path: Path) -> main.Wiring:
