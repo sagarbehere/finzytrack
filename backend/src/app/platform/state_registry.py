@@ -64,6 +64,16 @@ REGISTRY: tuple[StateEntry, ...] = (
         "(workspace_closed)",
     ),
     StateEntry(
+        "app.boot.sequence",
+        "Boot",
+        "UserContainer",  # S0173: one boot per launch; `GET /api/boot` reads it
+        "one published boot state (Recovering, then one Ended: the target's path, its assessment and the boot's engine "
+        "problem), one start lock, one end flag and one boot thread, which ends once the boot's recover-all has "
+        "answered and the target is probed",
+        "none needed beyond the bound: the state is replaced once, at the boot's end, and kept for the process's life "
+        "(BL-0154's Retry replaces it again)",
+    ),
+    StateEntry(
         "app.platform.observability.log",
         "EventLog",
         "UserContainer",  # S0039: built by the composition root before anything logs, one per launch, closed last

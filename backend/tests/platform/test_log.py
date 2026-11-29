@@ -8,7 +8,9 @@ workspace.
 from __future__ import annotations
 
 import json
+import os
 import re
+import sys
 from datetime import UTC, datetime, timedelta, timezone
 from pathlib import Path
 
@@ -155,6 +157,40 @@ def test_a_sibling_workspace_is_fine(tmp_path: Path, app: Path) -> None:
     ws = tmp_path / "ws"
     ws.mkdir()
     assert log_file(app, ws) == app / "logs" / "finzytrack.jsonl"
+
+
+NO_MODES = "POSIX mode bits, as a normal user"
+
+
+def test_a_workspace_folder_that_is_not_there_cannot_hold_the_log(tmp_path: Path, app: Path) -> None:
+    """S0173 (L10-13): a missing workspace is a boot state, not a start failure; a folder that is not there holds no
+    log, so the start goes on, and nothing is created at the workspace's path."""
+    ws = tmp_path / "moved" / "ws"
+    assert log_file(app, ws) == app / "logs" / "finzytrack.jsonl"
+    assert not (tmp_path / "moved").exists()
+
+
+def test_a_missing_workspace_path_under_the_app_folder_is_still_judged_by_the_log_path(tmp_path: Path) -> None:
+    """The guard still refuses a log inside a workspace that exists, also when its path was named through a missing
+    leaf that resolves nowhere (only a path that is not there is passed over)."""
+    ws = tmp_path / "ws"
+    app = ws / "app-data"
+    app.mkdir(parents=True)
+    assert isinstance(log_file(app, ws), LogRefusal)
+    assert log_file(app, ws / "not-there") == app.resolve() / "logs" / "finzytrack.jsonl"
+
+
+def test_a_workspace_folder_that_cannot_be_examined_still_refuses(tmp_path: Path, app: Path) -> None:
+    """Only "not there" is passed over; any other error judging the workspace refuses the start (fail closed)."""
+    if sys.platform == "win32" or os.geteuid() == 0:
+        raise pytest.skip.Exception(NO_MODES)
+    locked = tmp_path / "locked"
+    (locked / "ws").mkdir(parents=True)
+    locked.chmod(0)
+    try:
+        assert isinstance(log_file(app, locked / "ws"), LogRefusal)
+    finally:
+        locked.chmod(0o700)
 
 
 def test_session_ids() -> None:

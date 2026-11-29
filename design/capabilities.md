@@ -4,7 +4,7 @@
 
 Every user-visible capability of Finzytrack, with its status: `planned`, `partial`, `built`, `cut` (absent on purpose) or `deferred` (not in v0.4.0), and what it writes: `ledger`, `config` (files that are not ledger files) or `none` (BL-0049). This page is the index; each row's full description, what changes in v0.4, where it lived in v0.3, its doc page, backlog items, ADRs, code and tests are in `design/capabilities.toml` (search for the ID). Edit the `.toml`, then run `python3 scripts/gen_capabilities.py`. Rules: `design/process/PROCESS.md` ("Project memory").
 
-**Totals:** cut 16, deferred 13, partial 4, planned 309; 342 rows; release-blocking 308; writes: config 62, ledger 94, none 186.
+**Totals:** cut 16, deferred 13, partial 5, planned 308; 342 rows; release-blocking 308; writes: config 62, ledger 94, none 186.
 
 ## Setup and workspaces
 
@@ -439,7 +439,7 @@ Every user-visible capability of Finzytrack, with its status: `planned`, `partia
 | CAP-DATA-RECIPE-MIGRATION | Dashboard v1 → v2 (steps) migration with backups, as a startup task | change | planned | M7 | yes | config |
 | CAP-DATA-CURRENCY-UPGRADE | Currencies vs holdings upgrade (Layer 1/2) | change | planned | M8 | yes | ledger |
 | CAP-DATA-NEWER-REFUSE | A workspace written by a newer app is refused, with "restore backup of run X" | new | planned | M3 | yes | ledger |
-| CAP-DATA-BOOT | Boot phases with a screen for each (unprovisioned, recovering, config invalid, needs ledger, ledger… | new | planned | M2 | yes | none |
+| CAP-DATA-BOOT | Boot phases with a screen for each (unprovisioned, recovering, config invalid, needs ledger, ledger… | new | partial | M2 | yes | none |
 | CAP-DATA-BACKUPS | A timestamped backup of every file before each write, retention, atomic writes, backups during… | change | planned | M3 | yes | ledger |
 | CAP-DATA-LOGS | Rotating log file and console output | keep | planned | M2 | yes | config |
 | CAP-DATA-MIRROR | SQLite mirror of the ledger, rebuilt after each write and on every switch | change | partial | M2 | yes | config |

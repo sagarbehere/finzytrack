@@ -11,6 +11,7 @@ from collections.abc import Callable
 from dataclasses import dataclass
 from typing import Protocol
 
+from app.boot.sequence import BootStatus
 from app.platform.ids import Ids
 from app.platform.observability import EventSink
 from app.workspaces.access import WorkspaceAccess, WorkspaceKey
@@ -28,6 +29,9 @@ class ApiContainer(Protocol):
 
     @property
     def log(self) -> EventSink: ...
+
+    @property
+    def boot(self) -> BootStatus: ...
 
 
 type ContainerFactory = Callable[[], ApiContainer]

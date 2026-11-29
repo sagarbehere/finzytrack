@@ -1,0 +1,166 @@
+"""`GET /api/boot`: the boot's state, served from the first request on (ADR-0019: "`GET /api/boot` answers before the
+app is ready"; ARCHITECTURE.md §4.2; L10-09, L10-13; S0173).
+
+Spec: the answer is the envelope's `data` with `app` (`phase`, `version`), `workspace` (the workspace the boot was
+asked to open, once assessed: its folder's name and path, its phase, and the problem when it cannot open) and `engine`
+(the boot's engine problem, or null). A problem is the registry's entry for its code (message, data-safety statement,
+next step, retryable; ARCHITECTURE.md §6.1, EP-27), a best-effort cause sentence naming the folder or file
+(PROCESS.md §3: the outcome exact, the cause best effort) and the code's typed details. The route is app-scoped: no
+workspace is named, and `meta.workspace_id` is null. The handler only reads the boot's published state (EP-25).
+"""
+
+from __future__ import annotations
+
+import errno
+from pathlib import Path
+from typing import Any
+
+import pytest
+
+from app.api import create_app
+from app.api.boot import boot_router
+from app.api.health import health_router
+from app.boot.core import Blocked, Ended, Recovering
+from app.domain.paths import WorkspacePath
+from app.platform.engine import JournalFile
+from app.platform.engine_jobs.recovery import Blocking, Journal, NotRecovered
+from app.platform.errors import EngineUnavailableDetails, spec_for
+from app.workspaces.access import Unknown
+from app.workspaces.format.assess import ConfigInvalid, LedgerUnavailable, Newer, Openable
+from app.workspaces.format.manifest import Inside, LineageId, Manifest
+from tests.api.support import VERSION, FakeContainer, FixedAccess, FixedBoot, body, client
+
+pytestmark = pytest.mark.cap("CAP-DATA-BOOT")
+
+FOLDER = Path("/books/Personal")
+LINEAGE = LineageId("0192f3a4-5b6c-7d8e-9f00-a1b2c3d4e5f6")
+
+
+def boot_answer(state: object) -> dict[str, Any]:
+    container = FakeContainer(FixedAccess(Unknown()), boot=FixedBoot(state))  # pyright: ignore[reportArgumentType]
+    app = create_app(lambda: container, routers=(health_router(), boot_router()))
+    response = client(app).get("/api/boot")
+    assert response.status_code == 200, response.text
+    answer = body(response)
+    assert answer["meta"]["workspace_id"] is None  # app-scoped
+    return answer["data"]
+
+
+def problem_of(data: dict[str, Any], code: str) -> dict[str, Any]:
+    workspace = data["workspace"]
+    assert workspace["phase"] == code
+    problem = workspace["problem"]
+    spec = spec_for(code)
+    assert spec is not None
+    assert problem["code"] == code
+    assert (problem["message"], problem["data_safe"], problem["next_step"], problem["retryable"]) == (
+        spec.message,
+        spec.data_safe,
+        spec.next_step,
+        spec.retryable,
+    )
+    return problem
+
+
+def ended(workspace: object, engine: EngineUnavailableDetails | None = None) -> Ended:
+    return Ended(str(FOLDER), workspace, engine)  # pyright: ignore[reportArgumentType]
+
+
+def test_while_the_boots_recover_all_runs_the_answer_is_recovering() -> None:
+    assert boot_answer(Recovering()) == {
+        "app": {"phase": "RECOVERING", "version": VERSION},
+        "workspace": None,
+        "engine": None,
+    }
+
+
+def test_with_no_workspace_asked_for_the_answer_is_no_workspace() -> None:
+    assert boot_answer(Ended(None, None, None)) == {
+        "app": {"phase": "NO_WORKSPACE", "version": VERSION},
+        "workspace": None,
+        "engine": None,
+    }
+
+
+def test_a_target_that_may_open_is_ready_with_no_problem() -> None:
+    manifest = Manifest(1, 1, LINEAGE, Inside(WorkspacePath.parse("main.beancount")))
+    data = boot_answer(ended(Openable(manifest)))
+    assert data["app"] == {"phase": "APP_READY", "version": VERSION}
+    assert data["workspace"] == {"name": "Personal", "path": str(FOLDER), "phase": "READY", "problem": None}
+
+
+@pytest.mark.error_code("LEDGER_UNAVAILABLE")
+def test_a_missing_folder_is_ledger_unavailable_naming_it() -> None:
+    problem = problem_of(boot_answer(ended(LedgerUnavailable("folder_missing", str(FOLDER)))), "LEDGER_UNAVAILABLE")
+    assert problem["details"] == {"reason": "folder_missing", "path": str(FOLDER), "errno": None}
+    assert str(FOLDER) in problem["cause"]
+
+
+@pytest.mark.error_code("LEDGER_UNAVAILABLE")
+def test_a_missing_ledger_file_is_ledger_unavailable_naming_the_file() -> None:
+    path = str(FOLDER / "main.beancount")
+    problem = problem_of(boot_answer(ended(LedgerUnavailable("ledger_missing", path))), "LEDGER_UNAVAILABLE")
+    assert problem["details"]["reason"] == "ledger_missing"
+    assert "main.beancount" in problem["cause"]
+
+
+@pytest.mark.error_code("LEDGER_UNAVAILABLE")
+@pytest.mark.parametrize(
+    "reason", ["not_a_folder", "not_a_workspace", "ledger_not_a_file", "ledger_elsewhere", "unreadable"]
+)
+def test_every_unavailable_reason_has_a_cause(reason: str) -> None:
+    unavailable = LedgerUnavailable(reason, str(FOLDER), errno.EACCES if reason == "unreadable" else None)  # pyright: ignore[reportArgumentType]
+    problem = problem_of(boot_answer(ended(unavailable)), "LEDGER_UNAVAILABLE")
+    assert problem["details"]["reason"] == reason
+    assert problem["cause"]
+
+
+@pytest.mark.error_code("WS_CONFIG_INVALID")
+def test_an_unreadable_manifest_is_ws_config_invalid() -> None:
+    path = str(FOLDER / ".finzytrack" / "workspace.json")
+    problem = problem_of(boot_answer(ended(ConfigInvalid("not-json", path))), "WS_CONFIG_INVALID")
+    assert problem["details"] == {"reason": "not-json", "path": path, "field": None}
+    assert "workspace.json" in problem["cause"]
+
+
+@pytest.mark.error_code("NEWER_WORKSPACE")
+def test_a_newer_workspace_is_newer_workspace() -> None:
+    problem = problem_of(boot_answer(ended(Newer(3, 2))), "NEWER_WORKSPACE")
+    assert problem["details"] == {"format": 3, "min_reader": 2}
+
+
+@pytest.mark.error_code("RECOVERY_BLOCKED")
+def test_a_recover_all_that_never_listed_is_recovery_blocked_with_its_screen_text() -> None:
+    problem = problem_of(boot_answer(ended(Blocked(NotRecovered(None, None, "no_report")))), "RECOVERY_BLOCKED")
+    assert problem["details"] == {"reason": "not_listed", "path": None, "workspace": None}
+    assert "unfinished saves" in problem["cause"]
+
+
+@pytest.mark.error_code("RECOVERY_BLOCKED")
+def test_a_blocking_journal_is_recovery_blocked_naming_its_file() -> None:
+    files = (JournalFile(str(FOLDER / "main.beancount"), "k1", created=False),)
+    j = Journal("/app/local/k/journal", "j1.open", True, "k", LINEAGE, files)
+    b = Blocking(j, "stopped", "kept_copy", path=str(FOLDER / "main.beancount"))
+    problem = problem_of(boot_answer(ended(Blocked(b))), "RECOVERY_BLOCKED")
+    assert problem["details"] == {"reason": "stopped", "path": str(FOLDER / "main.beancount"), "workspace": "k"}
+    assert problem["cause"]
+
+
+@pytest.mark.error_code("ENGINE_UNAVAILABLE")
+def test_a_boot_that_met_no_engine_reports_the_engine_problem() -> None:
+    data = boot_answer(Ended(None, None, EngineUnavailableDetails("cannot_start")))
+    engine = data["engine"]
+    spec = spec_for("ENGINE_UNAVAILABLE")
+    assert spec is not None
+    assert engine["code"] == "ENGINE_UNAVAILABLE"
+    assert engine["message"] == spec.message
+    assert engine["details"] == {"reason": "cannot_start"}
+    assert "could not start" in engine["cause"]
+
+
+def test_the_product_serves_the_boot_route() -> None:
+    """The route is among the product's routers, app-scoped (the route-scope check runs when the app is built)."""
+    container = FakeContainer(FixedAccess(Unknown()))
+    response = client(create_app(lambda: container)).get("/api/boot")
+    assert response.status_code == 200
+    assert body(response)["data"]["app"]["phase"] == "RECOVERING"

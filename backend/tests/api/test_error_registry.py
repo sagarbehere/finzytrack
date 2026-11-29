@@ -119,6 +119,12 @@ def test_the_codes_of_architecture_6_1_this_slice_raises_have_their_classes() ->
         "PLAN_UNKNOWN": ErrorClass.NOT_FOUND,  # S0117 round 3 (verifier V-R3-5)
         "PREVIEW_STALE": ErrorClass.CONFLICT,
         "UNPROMOTED_MUTATOR_ON_REAL_LEDGER": ErrorClass.FORBIDDEN,
+        # S0173 (ADR-0019's failed open phases; ARCHITECTURE §6.1's `Conflict` row lists RECOVERY_BLOCKED): the
+        # workspace's state on disk stops the open; the boot reports them first, the open's route raises them
+        "LEDGER_UNAVAILABLE": ErrorClass.CONFLICT,
+        "WS_CONFIG_INVALID": ErrorClass.CONFLICT,
+        "NEWER_WORKSPACE": ErrorClass.CONFLICT,
+        "RECOVERY_BLOCKED": ErrorClass.CONFLICT,
         "INTERNAL": ErrorClass.INTERNAL,
     }
     assert {s.code: s.error_class for s in specs()} == expected
@@ -154,6 +160,8 @@ def test_not_ready_is_retryable_and_the_others_are_not() -> None:
         "ENGINE_STOPPED",
         "ENGINE_UNAVAILABLE",
         "LEDGER_CHANGING",  # S0088: §11's Try again, once the other program has stopped
+        "LEDGER_UNAVAILABLE",  # S0173: Retry once the drive is back or the sync has finished (ADR-0019)
+        "RECOVERY_BLOCKED",  # S0173: Retry runs recover-all again (engine-jobs §9.1 step 6, §9.2)
     }
     assert {s.code for s in specs() if s.retryable} == retryable
 

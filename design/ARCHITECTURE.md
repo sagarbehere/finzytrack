@@ -200,7 +200,10 @@ backend/src/app/
     format/      manifest models, per-file markers, assess_workspace, assess_portability,
                  resolve_open_target, safe export/import plans (pure; extractable as one package; built:
                  manifest.py, `read_manifest(bytes) -> Manifest | ManifestNewer | ManifestInvalid`, S0051;
-                 `encode_manifest`, S0080)
+                 `encode_manifest`, S0080; assess.py, `assess_workspace(folder, probe)` over what the read-only
+                 probe saw, S0173)
+    probe.py     the open's read-only look at a folder: `stat`s and one bounded manifest read, never a write
+                 (`probe_workspace`, S0173; INV-30)
     writes.py    the write contract's preview and confirm use cases: the plan kept, bound to its workspace, root,
                  generation and hash, the acknowledgements, the plan's own checks and the promotion guard
                  (ADR-0014), then the save job (§9.2, S0117)
@@ -211,7 +214,9 @@ backend/src/app/
                  at most one open WorkspaceContainer per UserContainer, ADR-0063)
     legacy.py    legacy detection, classification, adoption plan (Copy only), legacy-lock detection (ADR-0020, ADR-0062)
   boot/          assess_app, app-level transitions, the lifecycle executor (plan -> consent ->
-                 backup -> apply -> record), the migration framework, content packs, demo workspace
+                 backup -> apply -> record), the migration framework, content packs, demo workspace (built,
+                 S0173: core.py, the boot's end from its recover-all and its target's assessment; sequence.py,
+                 the `Boot` holder and the one boot order; text.py, the problems' cause sentences)
   content/       shipped, read-only content packs: widget library, seed dashboards, rule templates,
                  themes, demo scenario fragments + the deterministic demo/corpus generator (ADR-0022)
 
@@ -456,6 +461,7 @@ The core is stateless. **These are all the stateful parts of the backend, and no
 | Conversation store | `UserContainer`, keyed by (ws, thread) | TTL + LRU | ADR-0033 |
 | `PlanStore` (previews and AI proposals) | `UserContainer`, keyed by ws | TTL + count + bytes (the newest plan always kept); each plan holds texts and hashes, never entries | §4.2, §4.5; a switch drops the closed workspace's plans (ADR-0063). Built in S0117: `app.platform.plans.PlanStore` with `PlanPolicy` (15 minutes, 4 plans by default; since S0120 128 MB over the held plans' texts, the oldest let go first, the newest kept even alone over it), held by the composition root's `Wiring` and registered in `platform/state_registry.py`; the switch's calls are BL-0154 |
 | Open workspace (its registry key and a `switching` flag with the target) | `UserContainer` | one | ADR-0063; the gate behind `WORKSPACE_NOT_OPEN`; never a routing target (INV-28) |
+| The boot's state (`app.boot.sequence.Boot`, S0173) | `UserContainer` | one published state (`Recovering`, then one `Ended`) and one boot thread, which ends once the boot's recover-all has answered and the target is probed | replaced once at the boot's end; registered in `platform/state_registry.py` |
 | "Copy to workspace…" item carried across a switch | `UserContainer` | at most one item (a dashboard, rule or theme file's text) | ADR-0063, ADR-0021 amendment; dropped when the user cancels or after the target adds it or declines |
 | Recipe memo | `WorkspaceContainer` | configurable bytes, LRU | Keyed on `ledger_version` + transitive step-input hash (ADR-0029) |
 | Categorizer model handle | `WorkspaceContainer`; persisted per `ledger_version` in the cache dir | 1 per ws | L4-13 |
@@ -599,7 +605,7 @@ Hand-written TanStack Vue Query composables live in `features/*/queries.ts`. The
 | Prefix | Scope | Examples |
 |---|---|---|
 | `/health` | app | `GET` → `{status: "ok", version}` in the envelope; does no work, so it answers during a 54k load (failure-modes M2, M3; built S0046; what it says about the engine: BL-0094) |
-| `/api/boot` | app | `GET` → `{app: {phase, version, plan?}, last_workspace?: {...}}` (ADR-0019); answers before ready |
+| `/api/boot` | app | `GET` → `{app: {phase, version, plan?}, last_workspace?: {...}}` (ADR-0019); answers before ready. **Built (S0173):** `{app: {phase: RECOVERING \| NO_WORKSPACE \| APP_READY, version}, workspace: {name, path, phase: READY \| LEDGER_UNAVAILABLE \| WS_CONFIG_INVALID \| NEWER_WORKSPACE \| RECOVERY_BLOCKED, problem} \| null, engine: problem \| null}`; a problem is a registry code with its message, data-safety statement, next step, `retryable`, a cause sentence and typed details (`app.api.boot`); `plan` arrives with app migrations (M3) |
 | `/api/app/…` | app | settings, AI provider, update channel, `quiesce` (before an update), `client-log` (§6A.2), `report:preview` / `report:save` (§6A.4), `diagnostics` (§6.6), packs |
 | `/api/workspaces/…` | app (registry) | list, `{key}/open` (the switch, ADR-0063), `create:plan` / `create:apply`, `adopt:plan`, `import:plan`, forget, `legacy/probe` |
 | `/api/w/{ws}/…` | workspace | `version`, `profile`, `accounts`, `accounts/balances?from&to`, `transactions?…&cursor`, `transactions/{id}:preview`, `import/sessions/{id}/…`, `recipes:run`, `dashboards/…`, `rules/…`, `prices/…`, `investments/holdings?as_of`, `documents/…`, `plans/{id}:confirm`, `chat` (SSE) |
@@ -800,7 +806,7 @@ Frontend workflows are **XState v5** machines with model-based tests: `@xstate/g
 
 | Machine | Where | States (outline) | Events (outline) |
 |---|---|---|---|
-| **Boot** (app) | BE table `boot.core.app_phases`; FE `app/machines/boot` | BE: `RECOVERING`, `APP_CONFIG_INVALID`, `NEWER_APP_STATE`, `APP_UPGRADE_PENDING`, `NO_WORKSPACE`, `APP_READY` (ADR-0019). FE: `waitingForBackend` → `fetchingBoot` → {`welcome`, `welcomeWithProblem`, `appUpgrade`, `recovering`, `configInvalid`, `newerAppState`, `openingLast`} → `ready`; `backendLost` | `BOOT_RESULT(phase)`, `RETRY`, `CONSENT_UPGRADE`, `RESTORE_BACKUP`, `OPEN_LAST_OK/FAILED`, `SIDECAR_LOST` |
+| **Boot** (app) | BE table `boot.core.app_phases` (as built in S0173: one event with two outcomes, so `app.boot.core.boot_end` and a tagged union, `Recovering \| Ended`; the table comes with the boot's second event, Retry, Cancel or the open's end, BL-0154; the S0173 journal records the EP-17 deviation); FE `app/machines/boot` | BE: `RECOVERING`, `APP_CONFIG_INVALID`, `NEWER_APP_STATE`, `APP_UPGRADE_PENDING`, `NO_WORKSPACE`, `APP_READY` (ADR-0019). FE: `waitingForBackend` → `fetchingBoot` → {`welcome`, `welcomeWithProblem`, `appUpgrade`, `recovering`, `configInvalid`, `newerAppState`, `openingLast`} → `ready`; `backendLost` | `BOOT_RESULT(phase)`, `RETRY`, `CONSENT_UPGRADE`, `RESTORE_BACKUP`, `OPEN_LAST_OK/FAILED`, `SIDECAR_LOST` |
 | **Workspace open / switch** | BE `workspaces.format.assess_workspace` + open table; FE `features/workspaces/machines/switch` | BE: `RECOVERING`, `WS_CONFIG_INVALID`, `LEDGER_UNAVAILABLE`, `RECOVERY_BLOCKED`, `NEWER_WORKSPACE`, `UPGRADE_PENDING`, `READY` (+`WARMING`), with sub-flags `syncConflict`, `secretsMissing`; the switch (ADR-0063): assess the target, quiesce and close the current workspace, recover every unfinished save, open the target. FE: `idle` → `guardingLeave` → `settlingMutations` → `assessingTarget` → `closingCurrent` ("Just a moment… switching workspaces.") → `opening` → {`navigating`, `dialog.<phase>`} → `idle`; `cancelled` (Stay, until the current workspace has shut); `closedElsewhere` (another tab switched) | `SWITCH(to)`, `LEAVE_OK/CANCEL`, `MUTATIONS_SETTLED/TIMEOUT`, `ASSESS_RESULT(phase)`, `CLOSED`, `BACK`, `NOT_OPEN(open_workspace)`, `OPEN_RESULT(phase)`, `RETRY`, `LOCATE(path)`, `STAY`, `FORGET`, `UPGRADE`, `REBUILD_PUBLISHED` |
 | **Import session** | BE `importing.core.session` (authoritative, persisted); FE `features/importing/machines/session` | BE: `created` → `read` → `reviewing` ↔ `revalidating` (ledger_version changed) → `committing` → {`committed`, `commitRefused`}; `discarded`, `expired`. FE: `selectingSource`, `mappingColumns`, `parsing`, `reviewing`, `confirming`, `committing`, `done`, `error` | `UPLOAD`, `MAPPING_SET`, `PARSED`, `EDIT_DRAFT`, `LEDGER_CHANGED`, `REVALIDATED`, `COMMIT`, `COMMIT_OK/REFUSED`, `DISCARD`, `EXPIRE` |
 | **Edit buffer and save** (transactions grid, settings sections, rule and dashboard editors) | FE `features/transactions/machines/editBuffer` (generic over the item type) | `clean`, `dirty`, `saving` (with `dirtyWhileSaving` and per-op inverse patches), `conflict` (externally changed), `saveFailed`, `discarding` | `EDIT(op)`, `UNDO`, `REDO`, `SAVE`, `SAVE_OK(ids)`, `SAVE_FAILED(err)`, `CONFLICT`, `RELOAD`, `DISCARD`, `QUERY_CHANGE` (guarded: dirty → ask) |
@@ -941,6 +947,7 @@ Per review:23 §3.3 and ADR-0063 (one open workspace at a time), driven by the s
 6. The frontend navigates to `/w/B/…`. Nothing needs invalidating, because the keys change. Another tab still on `/w/A/…` gets `WORKSPACE_NOT_OPEN` on its next request and offers to switch back.
 
 ### 9.7 Boot and upgrade
+**As built (S0173):** the order is `app.boot.sequence`'s docstring: app folder, log, the services that need no setup decision, the scheduler's start with the boot's `recover_all`, the bind and handshake; then the boot's thread assesses the workspace `--workspace` names, read-only, once recover-all has ended (`app.boot.core.boot_end`), and `GET /api/boot` reports it. A missing folder or ledger is `LEDGER_UNAVAILABLE`, never created (INV-29, L10.M-1). The boot's open of a `READY` target, Retry and the instance lock are BL-0154, BL-0102 and BL-0100.
 1. The shell spawns the sidecar with the roots and port 0 → handshake → `boot.assess_app(probe)`.
 2. Every write journal in `local/` is recovered before any workspace opens (ADR-0012 and its amendment, ADR-0063; the inner write journal first, then the lifecycle run record). App-level artifacts migrate eagerly (lossless steps automatically, with undo; gate-class steps with consent, ADR-0019).
 3. `GET /api/boot` answers with the phase. The last workspace is assessed lazily.

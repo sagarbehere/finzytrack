@@ -158,6 +158,99 @@
         "title": "AckUnexpectedError",
         "type": "object"
       },
+      "AppBoot": {
+        "properties": {
+          "phase": {
+            "$ref": "#/components/schemas/AppPhase"
+          },
+          "version": {
+            "title": "Version",
+            "type": "string"
+          }
+        },
+        "required": [
+          "phase",
+          "version"
+        ],
+        "title": "AppBoot",
+        "type": "object"
+      },
+      "AppPhase": {
+        "enum": [
+          "RECOVERING",
+          "NO_WORKSPACE",
+          "APP_READY"
+        ],
+        "type": "string"
+      },
+      "BootData": {
+        "properties": {
+          "app": {
+            "$ref": "#/components/schemas/AppBoot"
+          },
+          "engine": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/EngineUnavailableProblem"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "workspace": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/BootWorkspace"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "required": [
+          "app",
+          "workspace",
+          "engine"
+        ],
+        "title": "BootData",
+        "type": "object"
+      },
+      "BootWorkspace": {
+        "description": "The workspace the boot was asked to open: its folder's name and path, its phase, and the problem when it cannot\nopen (`READY`: none).",
+        "properties": {
+          "name": {
+            "title": "Name",
+            "type": "string"
+          },
+          "path": {
+            "title": "Path",
+            "type": "string"
+          },
+          "phase": {
+            "$ref": "#/components/schemas/WorkspacePhase"
+          },
+          "problem": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/WorkspaceProblem"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "required": [
+          "name",
+          "path",
+          "phase",
+          "problem"
+        ],
+        "title": "BootWorkspace",
+        "type": "object"
+      },
       "ChangeNotSavedDetails": {
         "description": "A save that did not happen, and why (engine-jobs §6.1 step 8's refusals, §6.4, §6.6, §11; S0063). `path`: the\nfile it is about (an I/O error's file); `folder` and `acl_entry`: for `permission`, the folder and the ACL entry\n(in `chmod`'s words, no subject) that stop it, for `linked_folder` the link in place of the save's own folder, for\n`folder_appeared` the folder that appeared, for `app_folder_missing` the app's folder, for `outside_folder` the test\ncopy's folder the save is confined to (`path`: the file that led out of it, when known), for an `io_error` with no\n`path` the network share's folder whose sync refused it (S0148, BL-0306); `unchanged`: every file\nthe save would write was hashed again and equals its bytes before the save (only then may the user read \"Your\nledger is unchanged\"); `changed`: the first file that re-hash found not at those bytes (None when none was found,\nor when it could not read a file; S0100, BL-0163 (b)). The UI words each reason\n(`app.platform.engine_jobs.save_text.not_saved_text`).",
         "properties": {
@@ -362,6 +455,18 @@
         ],
         "title": "ChangeOutcomeUnknownError",
         "type": "object"
+      },
+      "ConfigInvalidReason": {
+        "enum": [
+          "not-utf8",
+          "not-json",
+          "duplicate-key",
+          "not-an-object",
+          "invalid",
+          "not-a-file",
+          "too-large"
+        ],
+        "type": "string"
       },
       "ContractStep": {
         "enum": [
@@ -640,15 +745,7 @@
         "description": "No engine could be started for this job (engine-jobs §5.3, §11). `stopped_often`: the restart bound is\nreached (failure-modes E1); `incompatible`: the engine speaks another protocol, a damaged install (E6: reinstall);\n`cannot_start`: the wait for the engine lock failed (E6); `closing`: Finzytrack is closing; `app_folder_missing`:\nthe app's data folder is missing or another folder since the start (S0102, BL-0244: quit and reopen).",
         "properties": {
           "reason": {
-            "enum": [
-              "stopped_often",
-              "incompatible",
-              "cannot_start",
-              "closing",
-              "app_folder_missing"
-            ],
-            "title": "Reason",
-            "type": "string"
+            "$ref": "#/components/schemas/EngineUnavailableReason"
           }
         },
         "required": [
@@ -726,6 +823,82 @@
         "title": "EngineUnavailableError",
         "type": "object"
       },
+      "EngineUnavailableProblem": {
+        "properties": {
+          "cause": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Cause"
+          },
+          "code": {
+            "const": "ENGINE_UNAVAILABLE",
+            "title": "Code",
+            "type": "string"
+          },
+          "data_safe": {
+            "title": "Data Safe",
+            "type": "boolean"
+          },
+          "details": {
+            "$ref": "#/components/schemas/EngineUnavailableDetails"
+          },
+          "message": {
+            "title": "Message",
+            "type": "string"
+          },
+          "next_step": {
+            "title": "Next Step",
+            "type": "string"
+          },
+          "retryable": {
+            "title": "Retryable",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "message",
+          "data_safe",
+          "next_step",
+          "retryable",
+          "cause",
+          "code",
+          "details"
+        ],
+        "title": "EngineUnavailableProblem",
+        "type": "object"
+      },
+      "EngineUnavailableReason": {
+        "enum": [
+          "stopped_often",
+          "incompatible",
+          "cannot_start",
+          "closing",
+          "app_folder_missing"
+        ],
+        "type": "string"
+      },
+      "Envelope_BootData_": {
+        "properties": {
+          "data": {
+            "$ref": "#/components/schemas/BootData"
+          },
+          "meta": {
+            "$ref": "#/components/schemas/Meta"
+          }
+        },
+        "required": [
+          "data",
+          "meta"
+        ],
+        "title": "Envelope[BootData]",
+        "type": "object"
+      },
       "Envelope_HealthData_": {
         "properties": {
           "data": {
@@ -760,10 +933,13 @@
                 "LEDGER_CHANGING": "#/components/schemas/LedgerChangingError",
                 "LEDGER_EXTERNALLY_CHANGED": "#/components/schemas/LedgerExternallyChangedError",
                 "LEDGER_FILE_TOO_LARGE": "#/components/schemas/LedgerFileTooLargeError",
+                "LEDGER_UNAVAILABLE": "#/components/schemas/LedgerUnavailableError",
+                "NEWER_WORKSPACE": "#/components/schemas/NewerWorkspaceError",
                 "PLAN_ALREADY_CONFIRMED": "#/components/schemas/PlanAlreadyConfirmedError",
                 "PLAN_EXPIRED": "#/components/schemas/PlanExpiredError",
                 "PLAN_UNKNOWN": "#/components/schemas/PlanUnknownError",
                 "PREVIEW_STALE": "#/components/schemas/PreviewStaleError",
+                "RECOVERY_BLOCKED": "#/components/schemas/RecoveryBlockedError",
                 "ROUTE_NOT_FOUND": "#/components/schemas/RouteNotFoundError",
                 "UNPROMOTED_MUTATOR_ON_REAL_LEDGER": "#/components/schemas/UnpromotedMutatorOnRealLedgerError",
                 "VALIDATION_FAILED": "#/components/schemas/ValidationFailedError",
@@ -772,7 +948,8 @@
                 "WORKSPACE_UNKNOWN": "#/components/schemas/WorkspaceUnknownError",
                 "WRITES_PAUSED": "#/components/schemas/WritesPausedError",
                 "WRITE_REFUSED_CHECK_FAILED": "#/components/schemas/WriteRefusedCheckFailedError",
-                "WRITE_REFUSED_UNINTENDED_CHANGE": "#/components/schemas/WriteRefusedUnintendedChangeError"
+                "WRITE_REFUSED_UNINTENDED_CHANGE": "#/components/schemas/WriteRefusedUnintendedChangeError",
+                "WS_CONFIG_INVALID": "#/components/schemas/WsConfigInvalidError"
               },
               "propertyName": "code"
             },
@@ -851,6 +1028,18 @@
               },
               {
                 "$ref": "#/components/schemas/UnpromotedMutatorOnRealLedgerError"
+              },
+              {
+                "$ref": "#/components/schemas/LedgerUnavailableError"
+              },
+              {
+                "$ref": "#/components/schemas/WsConfigInvalidError"
+              },
+              {
+                "$ref": "#/components/schemas/NewerWorkspaceError"
+              },
+              {
+                "$ref": "#/components/schemas/RecoveryBlockedError"
               },
               {
                 "$ref": "#/components/schemas/InternalError"
@@ -1270,6 +1459,167 @@
         "title": "LedgerFileTooLargeError",
         "type": "object"
       },
+      "LedgerUnavailableDetails": {
+        "description": "The workspace cannot open because its ledger cannot be found (ADR-0019; never created, INV-29). `path`: the\nfolder, or the file concerned (the ledger root, or the manifest when it could not be read); `errno`: the system's\nerror number for `unreadable`, else None.",
+        "properties": {
+          "errno": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Errno"
+          },
+          "path": {
+            "title": "Path",
+            "type": "string"
+          },
+          "reason": {
+            "$ref": "#/components/schemas/LedgerUnavailableReason"
+          }
+        },
+        "required": [
+          "reason",
+          "path",
+          "errno"
+        ],
+        "title": "LedgerUnavailableDetails",
+        "type": "object"
+      },
+      "LedgerUnavailableError": {
+        "properties": {
+          "class": {
+            "const": "conflict",
+            "title": "Class",
+            "type": "string"
+          },
+          "code": {
+            "const": "LEDGER_UNAVAILABLE",
+            "title": "Code",
+            "type": "string"
+          },
+          "correlation_id": {
+            "title": "Correlation Id",
+            "type": "string"
+          },
+          "data_safe": {
+            "title": "Data Safe",
+            "type": "boolean"
+          },
+          "details": {
+            "$ref": "#/components/schemas/LedgerUnavailableDetails"
+          },
+          "issues": {
+            "items": {
+              "$ref": "#/components/schemas/Issue"
+            },
+            "title": "Issues",
+            "type": "array"
+          },
+          "message": {
+            "title": "Message",
+            "type": "string"
+          },
+          "next_step": {
+            "title": "Next Step",
+            "type": "string"
+          },
+          "retry_after_ms": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Retry After Ms"
+          },
+          "retryable": {
+            "title": "Retryable",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "code",
+          "class",
+          "message",
+          "data_safe",
+          "next_step",
+          "issues",
+          "retryable",
+          "retry_after_ms",
+          "details",
+          "correlation_id"
+        ],
+        "title": "LedgerUnavailableError",
+        "type": "object"
+      },
+      "LedgerUnavailableProblem": {
+        "properties": {
+          "cause": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Cause"
+          },
+          "code": {
+            "const": "LEDGER_UNAVAILABLE",
+            "title": "Code",
+            "type": "string"
+          },
+          "data_safe": {
+            "title": "Data Safe",
+            "type": "boolean"
+          },
+          "details": {
+            "$ref": "#/components/schemas/LedgerUnavailableDetails"
+          },
+          "message": {
+            "title": "Message",
+            "type": "string"
+          },
+          "next_step": {
+            "title": "Next Step",
+            "type": "string"
+          },
+          "retryable": {
+            "title": "Retryable",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "message",
+          "data_safe",
+          "next_step",
+          "retryable",
+          "cause",
+          "code",
+          "details"
+        ],
+        "title": "LedgerUnavailableProblem",
+        "type": "object"
+      },
+      "LedgerUnavailableReason": {
+        "enum": [
+          "folder_missing",
+          "not_a_folder",
+          "not_a_workspace",
+          "ledger_missing",
+          "ledger_not_a_file",
+          "ledger_elsewhere",
+          "unreadable"
+        ],
+        "type": "string"
+      },
       "Meta": {
         "properties": {
           "config_version": {
@@ -1317,6 +1667,144 @@
           "config_version"
         ],
         "title": "Meta",
+        "type": "object"
+      },
+      "NewerWorkspaceDetails": {
+        "description": "The workspace was written for newer readers (ADR-0019 `NEWER_WORKSPACE`, INV-17): its manifest's format and the\noldest format a reader must understand.",
+        "properties": {
+          "format": {
+            "title": "Format",
+            "type": "integer"
+          },
+          "min_reader": {
+            "title": "Min Reader",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "format",
+          "min_reader"
+        ],
+        "title": "NewerWorkspaceDetails",
+        "type": "object"
+      },
+      "NewerWorkspaceError": {
+        "properties": {
+          "class": {
+            "const": "conflict",
+            "title": "Class",
+            "type": "string"
+          },
+          "code": {
+            "const": "NEWER_WORKSPACE",
+            "title": "Code",
+            "type": "string"
+          },
+          "correlation_id": {
+            "title": "Correlation Id",
+            "type": "string"
+          },
+          "data_safe": {
+            "title": "Data Safe",
+            "type": "boolean"
+          },
+          "details": {
+            "$ref": "#/components/schemas/NewerWorkspaceDetails"
+          },
+          "issues": {
+            "items": {
+              "$ref": "#/components/schemas/Issue"
+            },
+            "title": "Issues",
+            "type": "array"
+          },
+          "message": {
+            "title": "Message",
+            "type": "string"
+          },
+          "next_step": {
+            "title": "Next Step",
+            "type": "string"
+          },
+          "retry_after_ms": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Retry After Ms"
+          },
+          "retryable": {
+            "title": "Retryable",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "code",
+          "class",
+          "message",
+          "data_safe",
+          "next_step",
+          "issues",
+          "retryable",
+          "retry_after_ms",
+          "details",
+          "correlation_id"
+        ],
+        "title": "NewerWorkspaceError",
+        "type": "object"
+      },
+      "NewerWorkspaceProblem": {
+        "properties": {
+          "cause": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Cause"
+          },
+          "code": {
+            "const": "NEWER_WORKSPACE",
+            "title": "Code",
+            "type": "string"
+          },
+          "data_safe": {
+            "title": "Data Safe",
+            "type": "boolean"
+          },
+          "details": {
+            "$ref": "#/components/schemas/NewerWorkspaceDetails"
+          },
+          "message": {
+            "title": "Message",
+            "type": "string"
+          },
+          "next_step": {
+            "title": "Next Step",
+            "type": "string"
+          },
+          "retryable": {
+            "title": "Retryable",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "message",
+          "data_safe",
+          "next_step",
+          "retryable",
+          "cause",
+          "code",
+          "details"
+        ],
+        "title": "NewerWorkspaceProblem",
         "type": "object"
       },
       "NotReadyPhase": {
@@ -1635,6 +2123,172 @@
         ],
         "title": "PreviewStaleError",
         "type": "object"
+      },
+      "RecoveryBlockedDetails": {
+        "description": "An unfinished save that could not be undone blocks this workspace (ADR-0063 decision 2, INV-32; engine-jobs §11\n`RECOVERY_BLOCKED {path, workspace, reason}`). `path`: the file or folder concerned, when one is known;\n`workspace`: the registry key the journal records, when it is readable.",
+        "properties": {
+          "path": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Path"
+          },
+          "reason": {
+            "$ref": "#/components/schemas/RecoveryBlockedReason"
+          },
+          "workspace": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Workspace"
+          }
+        },
+        "required": [
+          "reason",
+          "path",
+          "workspace"
+        ],
+        "title": "RecoveryBlockedDetails",
+        "type": "object"
+      },
+      "RecoveryBlockedError": {
+        "properties": {
+          "class": {
+            "const": "conflict",
+            "title": "Class",
+            "type": "string"
+          },
+          "code": {
+            "const": "RECOVERY_BLOCKED",
+            "title": "Code",
+            "type": "string"
+          },
+          "correlation_id": {
+            "title": "Correlation Id",
+            "type": "string"
+          },
+          "data_safe": {
+            "title": "Data Safe",
+            "type": "boolean"
+          },
+          "details": {
+            "$ref": "#/components/schemas/RecoveryBlockedDetails"
+          },
+          "issues": {
+            "items": {
+              "$ref": "#/components/schemas/Issue"
+            },
+            "title": "Issues",
+            "type": "array"
+          },
+          "message": {
+            "title": "Message",
+            "type": "string"
+          },
+          "next_step": {
+            "title": "Next Step",
+            "type": "string"
+          },
+          "retry_after_ms": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Retry After Ms"
+          },
+          "retryable": {
+            "title": "Retryable",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "code",
+          "class",
+          "message",
+          "data_safe",
+          "next_step",
+          "issues",
+          "retryable",
+          "retry_after_ms",
+          "details",
+          "correlation_id"
+        ],
+        "title": "RecoveryBlockedError",
+        "type": "object"
+      },
+      "RecoveryBlockedProblem": {
+        "properties": {
+          "cause": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Cause"
+          },
+          "code": {
+            "const": "RECOVERY_BLOCKED",
+            "title": "Code",
+            "type": "string"
+          },
+          "data_safe": {
+            "title": "Data Safe",
+            "type": "boolean"
+          },
+          "details": {
+            "$ref": "#/components/schemas/RecoveryBlockedDetails"
+          },
+          "message": {
+            "title": "Message",
+            "type": "string"
+          },
+          "next_step": {
+            "title": "Next Step",
+            "type": "string"
+          },
+          "retryable": {
+            "title": "Retryable",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "message",
+          "data_safe",
+          "next_step",
+          "retryable",
+          "cause",
+          "code",
+          "details"
+        ],
+        "title": "RecoveryBlockedProblem",
+        "type": "object"
+      },
+      "RecoveryBlockedReason": {
+        "enum": [
+          "stopped",
+          "failed",
+          "cancelled",
+          "not_tried",
+          "not_listed"
+        ],
+        "type": "string"
       },
       "RouteNotFoundError": {
         "properties": {
@@ -2036,6 +2690,41 @@
         "title": "WorkspaceNotReadyError",
         "type": "object"
       },
+      "WorkspacePhase": {
+        "enum": [
+          "READY",
+          "LEDGER_UNAVAILABLE",
+          "WS_CONFIG_INVALID",
+          "NEWER_WORKSPACE",
+          "RECOVERY_BLOCKED"
+        ],
+        "type": "string"
+      },
+      "WorkspaceProblem": {
+        "discriminator": {
+          "mapping": {
+            "LEDGER_UNAVAILABLE": "#/components/schemas/LedgerUnavailableProblem",
+            "NEWER_WORKSPACE": "#/components/schemas/NewerWorkspaceProblem",
+            "RECOVERY_BLOCKED": "#/components/schemas/RecoveryBlockedProblem",
+            "WS_CONFIG_INVALID": "#/components/schemas/WsConfigInvalidProblem"
+          },
+          "propertyName": "code"
+        },
+        "oneOf": [
+          {
+            "$ref": "#/components/schemas/LedgerUnavailableProblem"
+          },
+          {
+            "$ref": "#/components/schemas/WsConfigInvalidProblem"
+          },
+          {
+            "$ref": "#/components/schemas/NewerWorkspaceProblem"
+          },
+          {
+            "$ref": "#/components/schemas/RecoveryBlockedProblem"
+          }
+        ]
+      },
       "WorkspaceUnknownError": {
         "properties": {
           "class": {
@@ -2337,6 +3026,155 @@
         ],
         "title": "WritesPausedError",
         "type": "object"
+      },
+      "WsConfigInvalidDetails": {
+        "description": "The workspace's manifest cannot be read (ADR-0019 `WS_CONFIG_INVALID`). `path`: the manifest; `field`: the\ntop-level field at fault, when there is one.",
+        "properties": {
+          "field": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Field"
+          },
+          "path": {
+            "title": "Path",
+            "type": "string"
+          },
+          "reason": {
+            "$ref": "#/components/schemas/ConfigInvalidReason"
+          }
+        },
+        "required": [
+          "reason",
+          "path",
+          "field"
+        ],
+        "title": "WsConfigInvalidDetails",
+        "type": "object"
+      },
+      "WsConfigInvalidError": {
+        "properties": {
+          "class": {
+            "const": "conflict",
+            "title": "Class",
+            "type": "string"
+          },
+          "code": {
+            "const": "WS_CONFIG_INVALID",
+            "title": "Code",
+            "type": "string"
+          },
+          "correlation_id": {
+            "title": "Correlation Id",
+            "type": "string"
+          },
+          "data_safe": {
+            "title": "Data Safe",
+            "type": "boolean"
+          },
+          "details": {
+            "$ref": "#/components/schemas/WsConfigInvalidDetails"
+          },
+          "issues": {
+            "items": {
+              "$ref": "#/components/schemas/Issue"
+            },
+            "title": "Issues",
+            "type": "array"
+          },
+          "message": {
+            "title": "Message",
+            "type": "string"
+          },
+          "next_step": {
+            "title": "Next Step",
+            "type": "string"
+          },
+          "retry_after_ms": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Retry After Ms"
+          },
+          "retryable": {
+            "title": "Retryable",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "code",
+          "class",
+          "message",
+          "data_safe",
+          "next_step",
+          "issues",
+          "retryable",
+          "retry_after_ms",
+          "details",
+          "correlation_id"
+        ],
+        "title": "WsConfigInvalidError",
+        "type": "object"
+      },
+      "WsConfigInvalidProblem": {
+        "properties": {
+          "cause": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Cause"
+          },
+          "code": {
+            "const": "WS_CONFIG_INVALID",
+            "title": "Code",
+            "type": "string"
+          },
+          "data_safe": {
+            "title": "Data Safe",
+            "type": "boolean"
+          },
+          "details": {
+            "$ref": "#/components/schemas/WsConfigInvalidDetails"
+          },
+          "message": {
+            "title": "Message",
+            "type": "string"
+          },
+          "next_step": {
+            "title": "Next Step",
+            "type": "string"
+          },
+          "retryable": {
+            "title": "Retryable",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "message",
+          "data_safe",
+          "next_step",
+          "retryable",
+          "cause",
+          "code",
+          "details"
+        ],
+        "title": "WsConfigInvalidProblem",
+        "type": "object"
       }
     }
   },
@@ -2346,6 +3184,36 @@
   },
   "openapi": "3.1.0",
   "paths": {
+    "/api/boot": {
+      "get": {
+        "operationId": "boot_api_boot_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Envelope_BootData_"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "An error, in the envelope (ARCHITECTURE.md §6)."
+          }
+        },
+        "summary": "Boot",
+        "x-ft-scope": "app",
+        "x-ft-writes": "none"
+      }
+    },
     "/health": {
       "get": {
         "operationId": "health_health_get",

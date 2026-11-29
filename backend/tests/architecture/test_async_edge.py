@@ -34,6 +34,10 @@ ROOTS: dict[str, str] = {
 MEMORY = "in memory"
 REVIEWED: dict[tuple[str, str], str] = {
     ("app.api.envelope:context_of", "request.scope.get"): "a dict read of the ASGI scope",
+    ("app.api.boot:boot_router.boot", "container.boot.state"): (
+        "one attribute read of the boot's published state (`app.boot.sequence.Boot.state`, S0173); the words are built "
+        "on a worker thread"
+    ),
     ("app.api.envelope:context_of", "request.scope.get('state', {}).get"): "a dict read of the ASGI scope",
     ("app.api.errors:Edge.__call__", "self.container_factory"): (
         "the composition root's factory: `lambda: wiring.api` (app.main), returns the one container; a hosted build "

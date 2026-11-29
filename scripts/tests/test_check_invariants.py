@@ -490,8 +490,16 @@ class FixmeMarkers(unittest.TestCase):
         self.assertEqual(p1, set(ci.P1_FINDINGS))
         p1 |= {f"BL-00{n}" for n in range(64, 71)}  # the integrity flows A1, A2, A4 (two parts), A7, A10, A13
         closed = {r["ID"] for r in ci.table_rows(backlog) if r.get("Status") == "done"}
+        # S0173: between a slice's hand-off and its landing its rows are `in-progress` (PROCESS.md §3 step 7): such a
+        # row counts as closing only when a test file under the fixme roots names it, the real test that replaced its
+        # fixme.
+        tests_text = "\n".join(p.read_text(encoding="utf-8", errors="replace") for d in ci.FIXME_ROOTS
+                               for p in (root / d).rglob("test_*.py"))
+        closing = {r["ID"] for r in ci.table_rows(backlog)
+                   if r.get("Status") == "in-progress" and re.search(rf"(?<![\w.-]){re.escape(r['ID'])}(?![\w-])",
+                                                                     tests_text)}
         # review:27 §1(d): each P1 finding has its fixme test until a slice closes it (then the test runs for real).
-        self.assertEqual(sorted(p1 - ids - closed), [])
+        self.assertEqual(sorted(p1 - ids - closed - closing), [])
 
 
 ENFORCED = """

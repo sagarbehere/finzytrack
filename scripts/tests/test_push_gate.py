@@ -1037,6 +1037,7 @@ class DocsSelectionInventory(unittest.TestCase):
     }
     # Hits read by hand that reach nothing in design/: each walk starts inside its own package folder.
     NOT_READERS = {
+        "backend/tests/workspaces/test_assess.py": "os.walk over the test's temp folder (S0173)",
         "engine/scripts/probe_windows_share_save.py": "os.walk over the probe's own scratch folder",
         "engine/src/ledger_engine/ledger/fingerprint.py": "os.walk over a ledger's documents root (corpora or temp)",
         "engine/tests/ledger/test_save.py": "os.walk over the test's temp folder",

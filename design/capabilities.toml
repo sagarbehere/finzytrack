@@ -5442,18 +5442,18 @@ id = "CAP-DATA-BOOT"
 area = "Data and lifecycle"
 capability = "Boot phases with a screen for each (unprovisioned, recovering, config invalid, needs ledger, ledger unavailable, newer workspace, upgrade pending, ready)"
 v04 = "new"
-v04_note = "(review:15 §2; review:19 §3)"
-status = "planned"
+v04_note = "(review:15 §2; review:19 §3). S0173 built the server side: `GET /api/boot` with RECOVERING, NO_WORKSPACE and APP_READY, the target's READY, LEDGER_UNAVAILABLE, WS_CONFIG_INVALID, NEWER_WORKSPACE and RECOVERY_BLOCKED, and the boot's ENGINE_UNAVAILABLE, each with its registry code; the screens wait for the owner's review of their mock-up (ADR-0071); config invalid, upgrade pending and newer app state arrive with the app-level files (M3)"
+status = "partial"
 milestone = "M2"
 release_blocking = "yes"
 writes = "none"
 doc = "—"
 legacy_entry = "(`startup_tasks/registry.py`, client-initiated)"
 demo = "no"
-backlog = ["L10-04", "L10-09", "L10-13"]
-adrs = []
-code = []
-tests = []
+backlog = ["L10-04", "L10-09", "L10-13", "L10.M-1"]
+adrs = ["ADR-0019", "ADR-0063"]
+code = ["backend/src/app/boot/core.py", "backend/src/app/boot/sequence.py", "backend/src/app/api/boot.py", "backend/src/app/workspaces/format/assess.py", "backend/src/app/workspaces/probe.py"]
+tests = ["backend/tests/boot/test_boot.py", "backend/tests/api/test_boot_route.py", "backend/tests/workspaces/test_assess.py", "backend/tests/integrity/test_workspace_open.py"]
 
 [[capability]]
 id = "CAP-DATA-BACKUPS"

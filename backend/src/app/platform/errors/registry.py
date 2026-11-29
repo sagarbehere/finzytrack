@@ -66,6 +66,10 @@ class ErrorCode(StrEnum):
     PLAN_UNKNOWN = "PLAN_UNKNOWN"
     PREVIEW_STALE = "PREVIEW_STALE"
     UNPROMOTED_MUTATOR_ON_REAL_LEDGER = "UNPROMOTED_MUTATOR_ON_REAL_LEDGER"
+    LEDGER_UNAVAILABLE = "LEDGER_UNAVAILABLE"
+    WS_CONFIG_INVALID = "WS_CONFIG_INVALID"
+    NEWER_WORKSPACE = "NEWER_WORKSPACE"
+    RECOVERY_BLOCKED = "RECOVERY_BLOCKED"
     INTERNAL = "INTERNAL"
 
 
@@ -103,6 +107,9 @@ class EngineStoppedDetails:
     reason: Literal["crashed", "killed_by_system"]
 
 
+type EngineUnavailableReason = Literal["stopped_often", "incompatible", "cannot_start", "closing", "app_folder_missing"]
+
+
 @dataclass(frozen=True, slots=True)
 class EngineUnavailableDetails:
     """No engine could be started for this job (engine-jobs §5.3, §11). `stopped_often`: the restart bound is
@@ -110,7 +117,7 @@ class EngineUnavailableDetails:
     `cannot_start`: the wait for the engine lock failed (E6); `closing`: Finzytrack is closing; `app_folder_missing`:
     the app's data folder is missing or another folder since the start (S0102, BL-0244: quit and reopen)."""
 
-    reason: Literal["stopped_often", "incompatible", "cannot_start", "closing", "app_folder_missing"]
+    reason: EngineUnavailableReason
 
 
 type PausedReason = Literal[
@@ -210,6 +217,72 @@ class UnpromotedDetails:
     """The mutator that is not promoted yet (ADR-0014): its changes are saved only in a test copy."""
 
     mutator: str
+
+
+type LedgerUnavailableReason = Literal[
+    "folder_missing",  # the workspace folder is not there (moved, renamed, deleted, a drive not connected)
+    "not_a_folder",  # the path is a file or something else
+    "not_a_workspace",  # a folder with no `.finzytrack/workspace.json`
+    "ledger_missing",  # the manifest's ledger root file is not there
+    "ledger_not_a_file",  # the ledger root is a folder or something else
+    "ledger_elsewhere",  # the manifest says `external`: the path is only in the registry row (ADR-0017; BL-0102)
+    "unreadable",  # the system refused to show the folder, the manifest or the ledger root (`errno`)
+]
+"""Why a workspace's ledger cannot be found (ADR-0019 `LEDGER_UNAVAILABLE`; S0173). Held equal to
+`app.workspaces.format.assess.UnavailableReason` by a test."""
+
+
+@dataclass(frozen=True, slots=True)
+class LedgerUnavailableDetails:
+    """The workspace cannot open because its ledger cannot be found (ADR-0019; never created, INV-29). `path`: the
+    folder, or the file concerned (the ledger root, or the manifest when it could not be read); `errno`: the system's
+    error number for `unreadable`, else None."""
+
+    reason: LedgerUnavailableReason
+    path: str
+    errno: int | None
+
+
+type ConfigInvalidReason = Literal[
+    "not-utf8", "not-json", "duplicate-key", "not-an-object", "invalid", "not-a-file", "too-large"
+]
+"""Why `.finzytrack/workspace.json` cannot be read: `read_manifest`'s reasons, a manifest that is not a regular file,
+or one longer than the probe reads (S0173). Held equal to `app.workspaces.format.assess.ConfigInvalidReason`."""
+
+
+@dataclass(frozen=True, slots=True)
+class WsConfigInvalidDetails:
+    """The workspace's manifest cannot be read (ADR-0019 `WS_CONFIG_INVALID`). `path`: the manifest; `field`: the
+    top-level field at fault, when there is one."""
+
+    reason: ConfigInvalidReason
+    path: str
+    field: str | None
+
+
+@dataclass(frozen=True, slots=True)
+class NewerWorkspaceDetails:
+    """The workspace was written for newer readers (ADR-0019 `NEWER_WORKSPACE`, INV-17): its manifest's format and the
+    oldest format a reader must understand."""
+
+    format: int
+    min_reader: int
+
+
+type RecoveryBlockedReason = Literal["stopped", "failed", "cancelled", "not_tried", "not_listed"]
+"""Why an unfinished save blocks the open (engine-jobs §8.1, §11): a journal's reason, or `not_listed` when recover-all
+could not list the journals (or one journal folder), which blocks every open."""
+
+
+@dataclass(frozen=True, slots=True)
+class RecoveryBlockedDetails:
+    """An unfinished save that could not be undone blocks this workspace (ADR-0063 decision 2, INV-32; engine-jobs §11
+    `RECOVERY_BLOCKED {path, workspace, reason}`). `path`: the file or folder concerned, when one is known;
+    `workspace`: the registry key the journal records, when it is readable."""
+
+    reason: RecoveryBlockedReason
+    path: str | None
+    workspace: str | None
 
 
 @dataclass(frozen=True, slots=True)
@@ -477,6 +550,45 @@ def specs() -> tuple[ErrorSpec, ...]:
             data_safe=True,  # refused before the save: nothing was written
             next_step="Make the change in a test copy of your workspace.",
             details=UnpromotedDetails,
+        ),
+        # S0173: the open's failed phases (ADR-0019), first reported by the boot's `GET /api/boot` as its target's
+        # problem; the open's route (BL-0102, BL-0154) raises them with the same details
+        ErrorSpec(
+            ErrorCode.LEDGER_UNAVAILABLE,
+            ErrorClass.CONFLICT,
+            retryable=True,  # a drive reconnected or a sync finished: Retry opens it
+            message="Finzytrack cannot open this workspace because it cannot find its ledger.",
+            data_safe=False,  # the ledger is missing: Finzytrack cannot say it is safe
+            next_step="Check that the folder is still there and its drive is connected, then press Retry. If you "
+            "moved the folder, choose its new place.",
+            details=LedgerUnavailableDetails,
+        ),
+        ErrorSpec(
+            ErrorCode.WS_CONFIG_INVALID,
+            ErrorClass.CONFLICT,
+            retryable=False,
+            message="Finzytrack cannot open this workspace because its workspace file is damaged.",
+            data_safe=True,  # nothing was written; the ledger files are not touched
+            next_step="Put back the file .finzytrack/workspace.json from a backup, or open another workspace.",
+            details=WsConfigInvalidDetails,
+        ),
+        ErrorSpec(
+            ErrorCode.NEWER_WORKSPACE,
+            ErrorClass.CONFLICT,
+            retryable=False,
+            message="This workspace was set up by a newer version of Finzytrack.",
+            data_safe=True,  # nothing was read past the version check, nothing written (INV-17)
+            next_step="Update Finzytrack to open it, or open another workspace.",
+            details=NewerWorkspaceDetails,
+        ),
+        ErrorSpec(
+            ErrorCode.RECOVERY_BLOCKED,
+            ErrorClass.CONFLICT,
+            retryable=True,  # Retry runs recover-all again (engine-jobs §9.1 step 6, §9.2)
+            message="Finzytrack cannot open this workspace yet: a change that was not finished could not be undone.",
+            data_safe=False,  # a file may hold part of an unfinished save
+            next_step="Read the details, then press Retry.",
+            details=RecoveryBlockedDetails,
         ),
         ErrorSpec(
             ErrorCode.INTERNAL,

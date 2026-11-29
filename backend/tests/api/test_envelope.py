@@ -24,6 +24,7 @@ from app.api import create_app, export_openapi
 from app.api import errors as errors_module
 from app.api.errors import status_for
 from app.api.health import health_router
+from app.boot.core import Recovering
 from app.domain.errors import Conflict, DomainError, ErrorClass, NotFound
 from app.platform.clock import FrozenClock
 from app.platform.errors import ErrorCode, WorkspaceNotReadyDetails, spec_for
@@ -36,6 +37,7 @@ from tests.api.support import (
     Boom,
     FakeContainer,
     FixedAccess,
+    FixedBoot,
     SequentialIds,
     body,
     client,
@@ -302,6 +304,7 @@ def test_an_http_exception_that_is_not_a_routing_refusal_is_internal() -> None:
 class _LoggingContainer:
     workspaces: FixedAccess
     log: EventLog
+    boot: FixedBoot = field(default_factory=lambda: FixedBoot(Recovering()))
     app_version: str = "9.9.9-test"
     ids: SequentialIds = field(default_factory=SequentialIds)
 

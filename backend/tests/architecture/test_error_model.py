@@ -38,6 +38,11 @@ CATCH_ALL: dict[tuple[str, str, str], tuple[int, str]] = {
         1,
         "the API edge (§6.3): a failed container factory answered INTERNAL, then re-raised for the server's log",
     ),
+    ("app.boot.sequence", "Boot._end", "swallow"): (
+        1,
+        "the boot thread's probe of its target (§6.3, S0173): logged `boot.internal_error`, the target judged like a "
+        "folder the system would not show, so the boot never stays RECOVERING",
+    ),
     ("app.platform.engine_jobs.scheduler", "EngineJobs._loop", "swallow"): (
         1,
         "the scheduler thread's top-level loop (§6.3's sidecar loop): logged `jobs.internal_error`, the loop goes on",

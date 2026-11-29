@@ -66,8 +66,32 @@ describe('[S0046] the generated API types', () => {
       | 'PLAN_UNKNOWN'
       | 'PREVIEW_STALE'
       | 'UNPROMOTED_MUTATOR_ON_REAL_LEDGER'
+      | 'LEDGER_UNAVAILABLE'
+      | 'WS_CONFIG_INVALID'
+      | 'NEWER_WORKSPACE'
+      | 'RECOVERY_BLOCKED'
       | 'INTERNAL'
     >()
+  })
+
+  it('[S0173] type the boot answer: its phases, and a workspace problem told apart by its code', () => {
+    type Boot = paths['/api/boot']['get']['responses'][200]['content']['application/json']['data']
+    expectTypeOf<Boot['app']['phase']>().toEqualTypeOf<'RECOVERING' | 'NO_WORKSPACE' | 'APP_READY'>()
+    type Workspace = NonNullable<Boot['workspace']>
+    expectTypeOf<Workspace['phase']>().toEqualTypeOf<
+      'READY' | 'LEDGER_UNAVAILABLE' | 'WS_CONFIG_INVALID' | 'NEWER_WORKSPACE' | 'RECOVERY_BLOCKED'
+    >()
+    type Problem = NonNullable<Workspace['problem']>
+    expectTypeOf<Extract<Problem, { code: 'LEDGER_UNAVAILABLE' }>['details']['reason']>().toEqualTypeOf<
+      | 'folder_missing'
+      | 'not_a_folder'
+      | 'not_a_workspace'
+      | 'ledger_missing'
+      | 'ledger_not_a_file'
+      | 'ledger_elsewhere'
+      | 'unreadable'
+    >()
+    expectTypeOf<NonNullable<Boot['engine']>['code']>().toEqualTypeOf<'ENGINE_UNAVAILABLE'>()
   })
 
   it('type each code with its own details', () => {

@@ -24,6 +24,7 @@ from app.api.envelope import Envelope, ok
 from app.api.health import health_router
 from app.api.routes import declare
 from app.api.workspace import open_workspace, workspace_router
+from app.boot.core import BootState, Recovering
 from app.platform.errors import ErrorCode, error
 from app.platform.observability import Event
 from app.workspaces.access import Access, WorkspaceKey
@@ -53,6 +54,16 @@ class FixedAccess:
         return self.outcome
 
 
+@dataclass(frozen=True)
+class FixedBoot:
+    """A boot whose state is fixed (the edge only reads it)."""
+
+    fixed: BootState
+
+    def state(self) -> BootState:
+        return self.fixed
+
+
 @dataclass
 class RecordingLog:
     lines: list[tuple[Event, dict[str, object]]] = field(default_factory=lambda: [])
@@ -64,6 +75,7 @@ class RecordingLog:
 @dataclass
 class FakeContainer:
     workspaces: FixedAccess
+    boot: FixedBoot = field(default_factory=lambda: FixedBoot(Recovering()))
     app_version: str = VERSION
     ids: SequentialIds = field(default_factory=SequentialIds)
     log: RecordingLog = field(default_factory=RecordingLog)

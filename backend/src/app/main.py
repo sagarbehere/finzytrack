@@ -1,12 +1,17 @@
 """The composition root and main sidecar entry (ARCHITECTURE.md §2.2 `main.py`, §5 the shell interface).
 
-    python -m app.main --app-local-data DIR --app-cache DIR [--port N] [--workspace DIR] [--frozen-clock ISO]
+    python -m app.main --app-local-data DIR --app-cache DIR [--port N] [--workspace PATH] [--frozen-clock ISO]
                        [--engine-venv DIR] [--session-id ID]
 
 It binds a free loopback port (`--port 0`), listening, and prints one handshake line,
 `FT_READY {"port":…,"version":…}`, on stdout; a connection made right after it is queued until the server runs.
 `--frozen-clock` (an instant with its UTC offset) is test-only: the acceptance harness freezes the backend's clock
 through it (S0030; review:27 §1(d)), since the CLI is the one channel between a parent and the sidecar.
+
+**The boot** (S0173, L10-04; `app.boot.sequence` gives the whole order): the app folder, the log, the services that
+need no setup decision, the scheduler's start with the boot's `recover_all`, then the boot's own thread, which waits
+for that job and assesses the workspace `--workspace` names, read-only (a missing one is `LEDGER_UNAVAILABLE`, never
+created, and never stops the start); `GET /api/boot` answers from the handshake on.
 
 The API (`app.api.create_app`, S0046) is served by uvicorn on that socket (S0048, BL-0105), with the container the
 composition root builds (`SidecarContainer`: the version, uuid7 ids, the `NoWorkspaces` gate until the registry
@@ -63,6 +68,7 @@ import uvicorn
 from fastapi import FastAPI
 
 from app.api import ApiContainer, create_app
+from app.boot.sequence import Boot, BootStatus
 from app.domain.text import UntrustedText
 from app.platform.adapters.app_folder import AppFolder, AppFolderRefusal
 from app.platform.adapters.app_folder import prepare as prepare_app_folder
@@ -96,6 +102,7 @@ from app.platform.observability import (
 from app.platform.observability.events import ENGINE_STDERR
 from app.platform.plans import PlanStore
 from app.workspaces.access import NoWorkspaces, WorkspaceAccess
+from app.workspaces.probe import probe_workspace
 
 LOOPBACK = "127.0.0.1"
 DISTRIBUTION = "finzytrack-backend"
@@ -121,6 +128,7 @@ class SidecarContainer:
     ids: Ids
     workspaces: WorkspaceAccess
     log: EventSink
+    boot: BootStatus
 
 
 @dataclass(frozen=True, slots=True)
@@ -131,6 +139,7 @@ class Wiring:
     engine: EngineClient
     jobs: EngineJobs
     plans: PlanStore
+    boot: Boot
     api: ApiContainer
 
 
@@ -162,6 +171,12 @@ def _port(text: str) -> int:
     return port
 
 
+def _workspace(text: str) -> Path:
+    """The workspace the boot is asked to open, taken as given and made absolute against the working folder: it may
+    be missing, which the boot reports (`LEDGER_UNAVAILABLE`, L10-13, S0173); nothing is created."""
+    return Path(text).absolute()
+
+
 def _instant(text: str) -> datetime:
     try:
         at = datetime.fromisoformat(text)
@@ -185,7 +200,7 @@ def parse_args(argv: list[str] | None) -> Args:
     parser.add_argument("--app-local-data", required=True, type=_app_folder)
     parser.add_argument("--app-cache", required=True, type=_folder)
     parser.add_argument("--port", type=_port, default=0)
-    parser.add_argument("--workspace", type=_folder)
+    parser.add_argument("--workspace", type=_workspace)
     parser.add_argument("--frozen-clock", type=_instant, help="test only: freeze the clock at this instant")
     parser.add_argument(
         "--engine-venv", type=_folder, help="development and tests: run the engine from this virtual environment"
@@ -246,6 +261,7 @@ def wire(args: Args, folder: AppFolder, log: EventSink, app_version: str) -> Wir
         recover_all=recover_all_work(args.app_local_data.resolve()),  # §8.1: the boot's recover-all, in an engine
     )
     clock = FrozenClock(args.frozen_clock) if args.frozen_clock else SystemClock()
+    boot = Boot(args.workspace, probe=probe_workspace, log=log)
     return Wiring(
         clock=clock,
         engine=engine,
@@ -253,8 +269,9 @@ def wire(args: Args, folder: AppFolder, log: EventSink, app_version: str) -> Wir
         # The write contract's plans (S0117); the routes that use them come with the first mutator.
         # TODO(BL-0154): the switch drops them (`workspace_opened`, `workspace_closed`).
         plans=PlanStore(clock),
+        boot=boot,
         # TODO(BL-0102): the registry's gate replaces NoWorkspaces (every key is WORKSPACE_UNKNOWN until then).
-        api=SidecarContainer(app_version=app_version, ids=Uuid7Ids(), workspaces=NoWorkspaces(), log=log),
+        api=SidecarContainer(app_version=app_version, ids=Uuid7Ids(), workspaces=NoWorkspaces(), log=log, boot=boot),
     )
 
 
@@ -420,7 +437,9 @@ def main(argv: list[str] | None = None) -> int:
         args, folder, log, app_version
     )  # nothing reads the clock yet; the first use case receives it from here
     try:
-        wiring.jobs.start()  # never waits: the lock wait and the boot's recover-all run on their own threads
+        # never waits: the lock wait and the boot's recover-all run on their own threads (S0058); the boot's own
+        # thread then assesses the workspace asked for, on the recovered files (S0173; app.boot.sequence)
+        wiring.boot.start(wiring.jobs.start())
         with bind(args.port) as sock:
             config = server_config(create_app(lambda: wiring.api), sock)
             config.load()  # a configuration uvicorn refuses fails here, before the handshake

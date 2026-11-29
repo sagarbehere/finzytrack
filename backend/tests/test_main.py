@@ -23,6 +23,7 @@ import uuid
 from collections.abc import Callable, Iterator
 from dataclasses import dataclass, replace
 from datetime import UTC, datetime, timedelta, timezone
+from importlib.metadata import version
 from pathlib import Path
 from typing import cast, override
 
@@ -140,9 +141,20 @@ def test_missing_or_non_folder_roots_are_refused(tmp_path: Path, dirs: tuple[Pat
         with pytest.raises(SystemExit):
             main.parse_args(argv(data, cache))
     with pytest.raises(SystemExit):
-        main.parse_args(argv(*dirs, "--workspace", str(tmp_path / "missing")))
-    with pytest.raises(SystemExit):
         main.parse_args(["--app-cache", str(dirs[1])])  # --app-local-data is required
+
+
+def test_a_workspace_that_is_not_there_is_accepted_made_absolute_and_not_created(
+    tmp_path: Path, dirs: tuple[Path, Path], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """S0173 (L10-13): a missing workspace folder is a boot state (`LEDGER_UNAVAILABLE`), not a start
+    failure; the path is taken as given, made absolute against the working folder, and nothing is created."""
+    missing = tmp_path / "moved" / "Personal"
+    assert main.parse_args(argv(*dirs, "--workspace", str(missing))).workspace == missing
+    monkeypatch.chdir(tmp_path)
+    assert main.parse_args(argv(*dirs, "--workspace", "rel/Books")).workspace == tmp_path / "rel" / "Books"
+    assert not (tmp_path / "moved").exists()
+    assert not (tmp_path / "rel").exists()
 
 
 def test_the_handshake_line_is_ft_ready_with_port_and_version() -> None:
@@ -214,7 +226,7 @@ def test_an_unknown_route_is_route_not_found_in_the_envelope_from_the_real_serve
     sidecar = Sidecar(dirs)
     try:
         port = sidecar.handshake()
-        status, answer = get(port, "/api/boot")  # L10-09 (M2): not served yet
+        status, answer = get(port, "/api/nothing-here")
         assert status == 404
         error = cast("dict[str, object]", answer["error"])
         assert error["code"] == "ROUTE_NOT_FOUND"
@@ -224,6 +236,44 @@ def test_an_unknown_route_is_route_not_found_in_the_envelope_from_the_real_serve
         assert cast("dict[str, object]", answer["error"])["code"] == "ROUTE_NOT_FOUND"
     finally:
         assert sidecar.stop() == 0 or not GRACEFUL_STOP
+
+
+def boot_settled(port: int, timeout: float) -> dict[str, object]:
+    """`GET /api/boot`'s data once the boot has ended (its phase is no longer RECOVERING)."""
+    end = time.monotonic() + timeout
+    tick = threading.Event()
+    while True:
+        status, answer = get(port, "/api/boot")
+        assert status == 200, answer
+        data = cast("dict[str, object]", answer["data"])
+        if cast("dict[str, object]", data["app"])["phase"] != "RECOVERING" or time.monotonic() >= end:
+            return data
+        tick.wait(0.05)
+
+
+def test_the_sidecar_boots_on_a_missing_workspace_and_reports_it_unavailable(
+    tmp_path: Path, dirs: tuple[Path, Path]
+) -> None:
+    """S0173 (L10-04, L10-09, L10-13): `--workspace` naming a folder that is not there no longer stops the sidecar.
+    It answers `GET /api/boot` from its first request (RECOVERING while the boot's recover-all runs), then reports the
+    folder `LEDGER_UNAVAILABLE` (`folder_missing`), and creates nothing at that path."""
+    books = tmp_path / "books"
+    books.mkdir()
+    missing = books / "Personal"
+    sidecar = Sidecar(dirs, "--workspace", str(missing), "--engine-venv", str(ENGINE_VENV))
+    try:
+        port = sidecar.handshake()
+        data = boot_settled(port, DEADLINE)
+        assert data["app"] == {"phase": "APP_READY", "version": version("finzytrack-backend")}, data
+        workspace = cast("dict[str, object]", data["workspace"])
+        assert workspace["phase"] == "LEDGER_UNAVAILABLE"
+        problem = cast("dict[str, object]", workspace["problem"])
+        assert cast("dict[str, object]", problem["details"])["reason"] == "folder_missing"
+        assert data["engine"] is None
+        assert sidecar.event("boot.ended")["phase"] == "LEDGER_UNAVAILABLE"
+    finally:
+        assert sidecar.stop() == 0 or not GRACEFUL_STOP
+    assert list(books.iterdir()) == []
 
 
 # -- The engine at boot (S0038; BL-0083; ADR-0054 decision 4) ---------------------------------------------------

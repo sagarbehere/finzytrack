@@ -81,12 +81,22 @@ def log_file(app_local_data: Path, workspace: Path | None) -> Path | LogRefusal:
         real = (logs / FILE_NAME).resolve()
         if not _inside(real, base):
             return LogRefusal("the log folder leads outside the app's data folder")
-        if workspace is not None and _inside(real, workspace):
+        if workspace is not None and _there(workspace) and _inside(real, workspace):
             return LogRefusal("the log file would be inside the workspace folder")
         logs.mkdir(exist_ok=True)
     except OSError:
         return LogRefusal("the log folder cannot be made in the app's data folder")
     return base / "logs" / FILE_NAME
+
+
+def _there(folder: Path) -> bool:
+    """Whether something is at `folder`. A workspace that is not there holds no log (S0173: a missing workspace is a
+    boot state, L10-13, not a start failure); any other error judging it raises, and the caller refuses."""
+    try:
+        folder.stat()
+    except (FileNotFoundError, NotADirectoryError):
+        return False
+    return True
 
 
 def _inside(path: Path, folder: Path) -> bool:

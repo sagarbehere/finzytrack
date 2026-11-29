@@ -322,6 +322,64 @@ JOB_INTERNAL_ERROR = Event(
 )
 """A job's own code raised: the job ends `INTERNAL` and its engine is not reused."""
 
+# -- The boot (S0173; ARCHITECTURE.md §6A.5: boot phases at info; the boot thread is a catch-all place, §6.3) ---------
+
+BOOT_PHASES: frozenset[str] = frozenset(
+    {"NO_WORKSPACE", "READY", "LEDGER_UNAVAILABLE", "WS_CONFIG_INVALID", "NEWER_WORKSPACE", "RECOVERY_BLOCKED"}
+)
+BOOT_REASONS: frozenset[str] = frozenset(
+    {
+        # LEDGER_UNAVAILABLE's (`app.platform.errors.LedgerUnavailableReason`)
+        "folder_missing",
+        "not_a_folder",
+        "not_a_workspace",
+        "ledger_missing",
+        "ledger_not_a_file",
+        "ledger_elsewhere",
+        "unreadable",
+        # WS_CONFIG_INVALID's (`ConfigInvalidReason`)
+        "not-utf8",
+        "not-json",
+        "duplicate-key",
+        "not-an-object",
+        "invalid",
+        "not-a-file",
+        "too-large",
+        # RECOVERY_BLOCKED's (`RecoveryBlockedReason`)
+        "stopped",
+        "failed",
+        "cancelled",
+        "not_tried",
+        "not_listed",
+    }
+)
+"""Held equal to the registry's reason types by `tests/boot/test_boot.py`."""
+BOOT_ENDED = Event(
+    "boot.ended",
+    "info",
+    "boot",
+    (
+        Field("phase", Kind.ENUM, BOOT_PHASES),  # the target's phase, or NO_WORKSPACE
+        Field("reason", Kind.ENUM, BOOT_REASONS),  # the problem's reason, when it has one (never a path)
+        Field(
+            "engine",  # the engine problem's reason (`EngineUnavailableReason`)
+            Kind.ENUM,
+            frozenset({"stopped_often", "incompatible", "cannot_start", "closing", "app_folder_missing"}),
+        ),
+    ),
+)
+"""The boot has ended: what `GET /api/boot` now answers, content-free (no folder or file name)."""
+BOOT_INTERNAL_ERROR = Event(
+    "boot.internal_error",
+    "error",
+    "boot",
+    (
+        Field("exception_type", Kind.ID),  # the exception's class name
+        Field("exception", Kind.DEBUG_DETAIL),  # its text and traceback: free text that can carry a path
+    ),
+)
+"""The boot's probe of its target raised: the target is reported unavailable (`unreadable`), never left recovering."""
+
 # -- Lines the log writes for what is not a registered event -------------------------------------------------------
 
 LIB_RECORD = Event(
@@ -358,6 +416,8 @@ EVENTS = (
     REBUILD_NOT_QUEUED,
     OPEN_LOADED,
     OPEN_NOT_LOADED,
+    BOOT_ENDED,
+    BOOT_INTERNAL_ERROR,
     LIB_RECORD,
     UNCAUGHT,
     UNREGISTERED,

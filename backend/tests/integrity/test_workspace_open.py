@@ -10,21 +10,44 @@ Interface: `workspaces.open_workspace(key) -> Opened | NotReady(phase)`, `worksp
 (ARCHITECTURE.md §2.3); `api.create_app(container_factory)`. Assumed, not decided: `UserContainer(app_root)` with
 `.registry.add(folder) -> key` and `.open_workspace(key)`, the registry file `workspaces.json` in the app root
 (ARCHITECTURE.md §2.5 names the file), a `NotReady` result with a `.phase` string, and the workspace layout
-`<folder>/main.beancount` + `<folder>/.finzytrack/workspace.json` written by a test helper.
+`<folder>/main.beancount` + `<folder>/.finzytrack/workspace.json` written by a test helper. L10.M-1 since S0173
+runs against the boot, the first open built: `app.boot.sequence.Boot` with the real probe
+(`app.workspaces.probe`) and `GET /api/boot`; its assertions are the planned test's, with the whole
+parent folder compared byte for byte.
 """
 
 from __future__ import annotations
 
 import ast
+import shutil
 from pathlib import Path
 from typing import Any
 
 import pytest
 
+from app.api import create_app
+from app.boot.sequence import Boot
+from app.platform.engine_jobs.recovery import Report
+from app.platform.engine_jobs.scheduler import Done
+from app.workspaces.access import Unknown
+from app.workspaces.probe import probe_workspace
+from tests.api.support import FakeContainer, FixedAccess, RecordingLog, client
 from tests.integrity.planned import planned
 
 APP = Path(__file__).resolve().parents[2] / "src" / "app"
 LEDGER = 'option "operating_currency" "USD"\n2026-01-01 open Assets:Checking USD\n'
+
+
+DEADLINE = 10.0
+_MANIFEST = (
+    '{"format": 1, "min_reader": 1, "lineage_id": "0192f3a4-5b6c-7d8e-9f00-a1b2c3d4e5f6", '
+    '"ledger": {"root": "main.beancount"}}\n'
+)
+
+
+def _tree(root: Path) -> dict[str, bytes | None]:
+    """Every path under `root`, folders included (as None), with each file's bytes."""
+    return {p.relative_to(root).as_posix(): None if p.is_dir() else p.read_bytes() for p in sorted(root.rglob("*"))}
 
 
 def _snapshot(folder: Path) -> dict[str, bytes]:
@@ -67,18 +90,40 @@ def test_a_failed_open_records_nothing_and_swaps_nothing(tmp_path: Path, broken:
     assert user.open_workspace(good).container is opened_a.container  # A's container was not replaced in place
 
 
-@pytest.mark.fixme(id="L10.M-1", due="M2", reason="capability not built")
-def test_a_missing_ledger_is_unavailable_and_never_created(tmp_path: Path) -> None:
-    user, _ = _user(tmp_path)
-    folder = _workspace(tmp_path, "W")
-    key = user.registry.add(folder)
-    (folder / "main.beancount").unlink()  # moved away, or a sync client mid-replace (review:L10-verif M-1)
+@pytest.mark.inv("INV-29")
+@pytest.mark.inv("INV-30")
+@pytest.mark.cap("CAP-DATA-BOOT")
+@pytest.mark.parametrize(
+    ("case", "reason"),
+    [("ledger file deleted", "ledger_missing"), ("folder moved away", "folder_missing")],
+)
+def test_a_missing_ledger_is_unavailable_and_never_created(tmp_path: Path, case: str, reason: str) -> None:
+    """L10.M-1 (review:L10-verif M-1; ADR-0019 "never an auto-created ledger"), at the boot (S0173): the boot is asked
+    to open a workspace whose ledger file was moved away (or a sync client is mid-replace), or whose whole folder is
+    gone; `GET /api/boot` answers `LEDGER_UNAVAILABLE`, and the parent folder is byte-identical afterwards: no ledger,
+    folder or `.finzytrack` is created, nothing is written (INV-29, INV-30). The switch's open runs the same
+    assessment (BL-0102)."""
+    books = tmp_path / "books"
+    folder = _workspace(books, "W")
+    (folder / ".finzytrack" / "workspace.json").write_text(_MANIFEST)  # the v0.4 manifest (S0051)
+    (folder / ".finzytrack" / "settings.yaml").unlink()
+    target = folder
+    if case == "ledger file deleted":
+        (folder / "main.beancount").unlink()  # moved away, or a sync client mid-replace (review:L10-verif M-1)
+    else:
+        shutil.rmtree(folder)
+    before = _tree(books)
 
-    result = user.open_workspace(key)
+    boot = Boot(target, probe=probe_workspace, log=RecordingLog())
+    boot.start(Done(Report(listed=True)))  # the boot's recover-all found nothing to recover
+    assert boot.wait(DEADLINE) is not None
+    container = FakeContainer(FixedAccess(Unknown()), boot=boot)  # pyright: ignore[reportArgumentType]
+    answer = client(create_app(lambda: container)).get("/api/boot").json()["data"]
 
-    assert result.phase == "LEDGER_UNAVAILABLE"
+    assert answer["workspace"]["phase"] == "LEDGER_UNAVAILABLE"
+    assert answer["workspace"]["problem"]["details"]["reason"] == reason
+    assert _tree(books) == before  # nothing created, written, renamed or removed (INV-29, INV-30)
     assert not (folder / "main.beancount").exists()
-    assert sorted(p.name for p in folder.iterdir()) == [".finzytrack"]
 
 
 # Calls that write or remove a file, by name wherever they appear (S0029 verifier F1: the adapters' own write
