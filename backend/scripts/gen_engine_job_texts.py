@@ -86,6 +86,7 @@ CODES = (
     ErrorCode.PREVIEW_STALE,
     ErrorCode.UNPROMOTED_MUTATOR_ON_REAL_LEDGER,
     ErrorCode.WORKSPACE_NOT_OPENED,  # S0184: the boot's open
+    ErrorCode.OPEN_UNDER_WAY,  # S0188 round 1 (V3): a switch asked for while the start or another switch runs
     ErrorCode.INTERNAL,
 )
 

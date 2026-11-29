@@ -44,10 +44,25 @@ goes on to the open unless that journal is the target's.
 `view` reads the published state without the lock (the API's `GET /api/switch`), with the job's text (`msg:waiting_for`,
 `msg:still_working`, Cancel offered where the table's Cancel would act) and, while closing, the switching text.
 
-**The thread's catch-all** (ARCHITECTURE.md §6.3): an exception in a switch's thread is logged `switch.internal_error`
-and ends the switch from where it stood: before the close as Stay (the current workspace serves again), after it as
-`NotOpened(INTERNAL)` (the window ends). **Limit (the app quitting during a quiesce):** the switch's thread stops
-waiting and the switch stays under way; the app is quitting, and every request is refused then anyway.
+**The thread's catch-all** (ARCHITECTURE.md §6.3; S0188 round 1): an exception in a switch's thread is logged
+`switch.internal_error`, and the switch ends from where **the record** stands, never from the switch's own phase (an
+effect can raise after the record moved on and before the switch's phase did). In order, each step logged and passed
+over if it raises too:
+1. a recover-all of this switch still in progress in the record ends with its job's own outcome (waited for outside
+   the lock; the user's Cancel still reaches it), else failed (fail closed, INV-32): no run stays in progress;
+2. the record is put back to a phase with no switch in it: `Closing` after this switch's own recover-all (the "close
+   it again" of an open the switch could not keep) closes; `Closing` before it is Stay; `Shut` mid-switch gets
+   `SwitchStopped`; then every listener is told the record's phase again (`OpenWorkspace.retell`: a listener that
+   raised left the queue apart from the record);
+3. the switch's window ends if `exclusive_began` was asked for (tracked per switch, so an end never misses it);
+4. the end is read from the record: the target serving after this switch's recover-all is `Opened` ("last opened"
+   recorded when the target's row changed since before the open); the workspace open before the switch serving is
+   `Stayed`; anything else, with nothing open before too, is `NotOpened(INTERNAL)` with Retry (and Back when a
+   workspace was open). The notices are always the record's latest recover-all outcome's (`undone_notices`) when
+   this switch's run ended, so an undone save is never reported as unchanged.
+The table ends the switch with that end (`Aborted`). **Limits:** a second raise inside the catch-all leaves that step
+undone (logged); a `submit` that raises after it queued its job is a job the switch never learns of; the app quitting
+during a quiesce: the switch's thread stops waiting and the switch stays under way (every request is refused then).
 """
 
 from __future__ import annotations
@@ -57,6 +72,7 @@ import time
 import traceback
 from collections.abc import Callable
 from dataclasses import dataclass
+from datetime import datetime
 from pathlib import Path
 from typing import Protocol
 
@@ -85,10 +101,20 @@ from app.workspaces.access import WorkspaceKey
 from app.workspaces.format.assess import Openable, assess_workspace
 from app.workspaces.format.manifest import Manifest
 from app.workspaces.format.registry import Row
-from app.workspaces.open_record import CurrentClosed, Serving, Shut, Stay, SwitchStarted, SwitchStopped
+from app.workspaces.open_record import (
+    Closing,
+    CurrentClosed,
+    RecoveryRunning,
+    Serving,
+    Shut,
+    Stay,
+    SwitchStarted,
+    SwitchStopped,
+)
 from app.workspaces.open_record import Refused as RecordRefused
 from app.workspaces.open_workspace import OpenWorkspace
 from app.workspaces.switch import (
+    Aborted,
     Assessing,
     BeginQuiesce,
     CancelJob,
@@ -145,10 +171,18 @@ class SwitchView:
 
 
 @dataclass(slots=True)
-class _Recovery:
+class _Switch:
+    """One switch's own facts, which the catch-all reads with the record: `runs`, the record's run count at the
+    request (a later run is this switch's); `window`, whether `exclusive_began` was asked for (the window must end);
+    its recover-all's run and job ticket; `opened_before`, the target's "last opened" before the open (whether an open
+    the catch-all finds was recorded)."""
+
     serial: int
-    run: int | None
-    ticket: JobTicket | Failed
+    runs: int
+    window: bool = False
+    run: int | None = None
+    ticket: JobTicket | Failed | None = None
+    opened_before: datetime | None = None
 
 
 class Switcher:
@@ -168,9 +202,9 @@ class Switcher:
         "_probe",
         "_quiet_seen",
         "_record",
-        "_recovery",
         "_registry",
         "_state",
+        "_switch",
     )
 
     def __init__(
@@ -202,7 +236,7 @@ class Switcher:
         self._state = initial()
         self._lock = threading.Lock()
         self._changed = threading.Condition()
-        self._recovery: _Recovery | None = None
+        self._switch: _Switch | None = None
         self._manifest: tuple[int, Manifest] | None = None
 
     # -- reads ------------------------------------------------------------------------------------------------------
@@ -244,9 +278,12 @@ class Switcher:
         with self._lock:
             if not isinstance(self._state.phase, Idle):
                 raise error(ErrorCode.OPEN_UNDER_WAY)
-            match self._record.record().phase:
+            record = self._record.record()
+            match record.phase:
                 case Serving(key=open_key):
                     previous = self._target(open_key)
+                    if previous is None:  # RT-F4: no product code forgets a row yet; never take it for "none open"
+                        raise error(ErrorCode.INTERNAL)
                 case Shut(switching=False):
                     previous = None
                 case _:  # a close under way outside a switch (the boot's not-recorded path)
@@ -256,6 +293,7 @@ class Switcher:
                 raise error(ErrorCode.WORKSPACE_UNKNOWN)
             self._step(Requested(target, previous, retry))
             serial = self._state.serials
+            self._switch = _Switch(serial, record.runs)
         threading.Thread(target=self._drive, args=(serial,), name="switch", daemon=True).start()
         return self.view()
 
@@ -308,6 +346,8 @@ class Switcher:
                 self._jobs.cancel(job)
             case Finish(opened=opened):
                 self._jobs.exclusive_ended()
+                if self._switch is not None:
+                    self._switch.window = False
                 if not opened:
                     self._record.handle(SwitchStopped())
             case _:  # Assess (the thread's), Refused
@@ -315,16 +355,21 @@ class Switcher:
         return None
 
     def _close_and_recover(self, serial: int, *, closes_current: bool) -> Event | None:
+        sw = self._switch
+        if sw is None or sw.serial != serial:  # pragma: no cover (set by the request under the same lock)
+            msg = "a close for a switch the shell does not hold"
+            raise AssertionError(msg)
+        sw.window = True  # before the call: a raise inside it still ends the window
         self._jobs.exclusive_began()  # §3: from the close on, only the switch's own jobs start
         if closes_current:
             self._record.handle(CurrentClosed())
         run = self._record.begin_recovery()
         if isinstance(run, RecordRefused):  # pragma: no cover (the record is shut after the close)
-            self._recovery = _Recovery(serial, None, Failed(error(ErrorCode.INTERNAL)))
+            sw.ticket = Failed(error(ErrorCode.INTERNAL))
             return None
-        ticket = self._jobs.submit(recover_all_spec(), recover_all_work(self._app_local_data))
-        self._recovery = _Recovery(serial, run, ticket)
-        return JobQueued(serial, ticket.id) if isinstance(ticket, JobTicket) else None
+        sw.run = run
+        sw.ticket = self._jobs.submit(recover_all_spec(), recover_all_work(self._app_local_data))
+        return JobQueued(serial, sw.ticket.id) if isinstance(sw.ticket, JobTicket) else None
 
     def _ended_now(self) -> None:
         phase = self._state.phase
@@ -350,11 +395,7 @@ class Switcher:
         try:
             self._run(serial)
         except Exception as exc:  # noqa: BLE001 (the switch thread's catch-all, ARCHITECTURE.md §6.3)
-            self._log(
-                SWITCH_INTERNAL_ERROR,
-                exception_type=type(exc).__name__,
-                exception="".join(traceback.format_exception(exc)),
-            )
+            self._internal(exc)
             self._abort(serial)
 
     def _run(self, serial: int) -> None:
@@ -367,15 +408,15 @@ class Switcher:
             return
         if not self._mine(serial, Recovering):
             return
-        recovery = self._recovery
-        if recovery is None or recovery.serial != serial:  # pragma: no cover (set by the close's step)
+        sw = self._switch
+        if sw is None or sw.serial != serial or sw.ticket is None:  # pragma: no cover (set by the close's step)
             return
-        ticket = recovery.ticket
+        ticket = sw.ticket
         outcome = ticket if isinstance(ticket, Failed) else ticket.wait()
         if outcome is None:  # pragma: no cover (a wait without a time limit returns the outcome)
             return
-        if recovery.run is not None:
-            self._record.finish_recovery(recovery.run, outcome)  # INV-32: the record holds it before any open
+        if sw.run is not None:
+            self._record.finish_recovery(sw.run, outcome)  # INV-32: the record holds it before any open
         target = self._state.phase.target if isinstance(self._state.phase, Recovering) else None
         if target is None:  # pragma: no cover (only this thread leaves Recovering)
             return
@@ -383,6 +424,7 @@ class Switcher:
         if not self._mine(serial, Opening) or self._manifest is None:
             return
         manifest = self._manifest[1]
+        sw.opened_before = self._last_opened(target.key)
         end = self._opener.open(
             target.folder, manifest, outcome, on_queued=lambda job: self._feed(JobQueued(serial, job))
         )
@@ -454,23 +496,99 @@ class Switcher:
                 return NotOpened(end)
 
     def _abort(self, serial: int) -> None:
-        """The thread's catch-all: end the switch from where it stood (the module's docstring)."""
-        internal = NotOpened(OpenFailed(Failed(error(ErrorCode.INTERNAL))))
+        """The thread's catch-all: settle the record and the window, then end the switch as the record stands (the
+        module's docstring, steps 1-4)."""
+        sw = self._switch
+        if sw is None or sw.serial != serial:  # pragma: no cover (set by the request before the thread starts)
+            return
+        outcome = self._own_outcome(sw)  # step 1's outcome, outside the lock (Cancel still reaches the job)
         with self._lock:
-            match self._state.phase:
-                case Assessing(serial=s) | Quiescing(serial=s) if s == serial:
-                    self._step(StayPressed())
-                case Recovering(serial=s) if s == serial:
-                    recovery = self._recovery
-                    if recovery is not None and recovery.serial == serial and recovery.run is not None:
-                        # the record must not keep a run in progress (no later recover-all could start): it ends
-                        # failed, which blocks every open until the next recover-all (fail closed, INV-32)
-                        self._record.finish_recovery(recovery.run, Failed(error(ErrorCode.INTERNAL)))
-                    self._step(RecoveredEnded(serial, internal, ()))
-                case Opening(serial=s) if s == serial:
-                    self._step(OpenEnded(serial, internal))
-                case _:
-                    pass
+            phase = self._state.phase
+            if isinstance(phase, Idle) or phase.serial != serial:
+                return
+            self._guarded(lambda: self._end_run(sw, outcome))
+            self._guarded(lambda: self._unswitch(sw))
+            self._guarded(self._record.retell)
+            if sw.window:
+                self._guarded(self._jobs.exclusive_ended)
+                sw.window = False
+            end: End = _internal()
+            notices: tuple[str, ...] = ()
+            try:
+                end, notices = self._read_end(phase, sw)
+            except Exception as exc:  # noqa: BLE001 (a raise inside the catch-all: logged, the end stays INTERNAL)
+                self._internal(exc)
+            self._step(Aborted(serial, end, notices))
+
+    def _own_outcome(self, sw: _Switch) -> Outcome | None:
+        """The outcome of this switch's recover-all while the record still holds its run in progress, else None."""
+        match self._record.record().phase:
+            case Shut(recovery=RecoveryRunning(run=run)) if run == sw.run:
+                pass
+            case _:
+                return None
+        if isinstance(sw.ticket, JobTicket):
+            try:
+                return sw.ticket.wait()
+            except Exception as exc:  # noqa: BLE001 (the catch-all's; the run then ends failed)
+                self._internal(exc)
+                return None
+        return sw.ticket
+
+    def _end_run(self, sw: _Switch, outcome: Outcome | None) -> None:
+        """Step 1: no recover-all of this switch stays in progress in the record."""
+        record = self._record.record()
+        match record.phase:
+            case Shut(recovery=RecoveryRunning(run=run)) if record.runs > sw.runs:
+                self._record.finish_recovery(run, outcome if outcome is not None else Failed(error(ErrorCode.INTERNAL)))
+            case _:
+                pass
+
+    def _unswitch(self, sw: _Switch) -> None:
+        """Step 2: the record back to a phase with no switch in it."""
+        record = self._record.record()
+        if isinstance(record.phase, Closing):
+            self._record.handle(CurrentClosed() if record.runs > sw.runs else Stay())
+        if isinstance(self._record.record().phase, Shut):
+            self._record.handle(SwitchStopped())  # refused (nothing changes) when no switch is marked
+
+    def _read_end(
+        self, phase: Assessing | Quiescing | Recovering | Opening, sw: _Switch
+    ) -> tuple[End, tuple[str, ...]]:
+        """Step 4: the end as the record stands, and the notices of this switch's recover-all if it ended."""
+        record = self._record.record()
+        ran = record.runs > sw.runs
+        notices: tuple[str, ...] = ()
+        if ran and record.recovered is not None:
+            target = phase.target
+            probe = safe_probe(self._probe, Path(target.folder), self._log)
+            rows = self._registry.rows()
+            notices = undone_notices(record.recovered, rows, target.folder, target.key, target_lineage(probe))
+        match record.phase:
+            case Serving(key=key, mirror=mirror) if ran:  # only the switch's own open serves after its recover-all
+                return Opened(key, mirror, recorded=self._last_opened(key) != sw.opened_before), notices
+            case Serving():  # the workspace open before the switch
+                return Stayed(), ()
+            case _:
+                return _internal(), notices
+
+    def _guarded(self, step: Callable[[], object]) -> None:
+        try:
+            step()
+        except Exception as exc:  # noqa: BLE001 (a raise inside the catch-all: logged, the next step still runs)
+            self._internal(exc)
+
+    def _internal(self, exc: Exception) -> None:
+        self._log(
+            SWITCH_INTERNAL_ERROR, exception_type=type(exc).__name__, exception="".join(traceback.format_exception(exc))
+        )
+
+    def _last_opened(self, key: str) -> datetime | None:
+        return next((r.last_opened for r in self._registry.rows() if r.key == key), None)
+
+
+def _internal() -> NotOpened:
+    return NotOpened(OpenFailed(Failed(error(ErrorCode.INTERNAL))))
 
 
 def _outcome_name(end: End) -> str:

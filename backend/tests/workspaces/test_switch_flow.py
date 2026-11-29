@@ -26,7 +26,7 @@ from typing import Any, cast, override
 
 import pytest
 
-from app.boot.core import AppConfigInvalid, Blocked, Ended, OpenFailed, Recovering, WorkspaceOpened
+from app.boot.core import AppConfigInvalid, Blocked, Ended, OpenFailed, Recovering, WorkspaceOpened, undone_notices
 from app.boot.opening import BootOpener
 from app.boot.sequence import Boot
 from app.boot.switching import Switcher
@@ -45,7 +45,7 @@ from app.platform.observability.events import SWITCH_ENDED
 from app.workspaces.access import NotOpen, Open, WorkspaceKey
 from app.workspaces.format.manifest import LineageId
 from app.workspaces.format.registry import REGISTRY_FILE, Place
-from app.workspaces.open_record import Closing, Serving, Shut, WorkspaceLoaded
+from app.workspaces.open_record import Closing, RecoveryRunning, Serving, Shut, WorkspaceLoaded
 from app.workspaces.open_workspace import OpenWorkspace
 from app.workspaces.probe import probe_workspace
 from app.workspaces.registry import Changed, WorkspaceRegistry
@@ -240,8 +240,8 @@ def seed(app: AppFolder, key: WorkspaceKey, folder: Path, lineage: str) -> None:
     assert isinstance(reg.record_open(Opened(3, 0, 1, "published"), place), Changed)
 
 
-@pytest.fixture
-def rig(tmp_path: Path) -> Iterator[Rig]:
+def make_rig(tmp_path: Path) -> Rig:
+    tmp_path.mkdir(parents=True, exist_ok=True)
     folder = tmp_path / "app-local-data"
     folder.mkdir(mode=0o700)
     app = AppFolder.of(folder)
@@ -249,7 +249,12 @@ def rig(tmp_path: Path) -> Iterator[Rig]:
     b = make_workspace(tmp_path, "B", LIN_B)
     seed(app, KA, a, LIN_A)
     seed(app, KB, b, LIN_B)
-    r = Rig(tmp_path, app, a, b, Engine())
+    return Rig(tmp_path, app, a, b, Engine())
+
+
+@pytest.fixture
+def rig(tmp_path: Path) -> Iterator[Rig]:
+    r = make_rig(tmp_path)
     yield r
     if hasattr(r, "jobs"):
         r.jobs.close()
@@ -742,9 +747,10 @@ def test_a_raise_while_judging_the_recovery_leaves_no_run_in_progress_and_the_ne
     assert isinstance(rig.switch(KA).end, SwitchOpened)
 
 
-def test_a_raise_before_the_record_holds_the_recovery_ends_its_run_failed_so_no_run_stays_in_progress(rig: Rig) -> None:
+def test_a_raise_before_the_record_holds_the_recovery_ends_its_run_with_its_jobs_outcome(rig: Rig) -> None:
     """The catch-all after the close: the record's run must not stay in progress (every later recover-all would be
-    refused); it ends failed, which blocks every open until the next recover-all (fail closed, INV-32)."""
+    refused). Since round 1 it ends with its job's own outcome, which the job had (so the record, its block check and
+    the notices hold what recover-all really did); failed only when that outcome cannot be had (fail closed, INV-32)."""
     opened_a(rig)
     record = rig.record
 
@@ -768,6 +774,450 @@ def test_a_raise_before_the_record_holds_the_recovery_ends_its_run_failed_so_no_
     phase = rig.record.record().phase
     assert isinstance(phase, Shut)
     assert type(phase.recovery).__name__ == "RecoveryRan"
-    assert isinstance(phase.recovery.outcome, Failed)  # type: ignore[union-attr]
+    assert isinstance(phase.recovery.outcome, Done)  # type: ignore[union-attr]
     rig.switcher._record = record  # pyright: ignore[reportPrivateUsage]
     assert isinstance(rig.switch(KA).end, SwitchOpened)
+
+
+# -- the catch-all reads the record (round 1: V1, RT-F1, RT-F1b, RT-F2, RT-F3, RT-F4) ---------------------------------
+#
+# Each test injects a raise where the red team or the verifier found one, and asserts that the switch's end agrees with
+# the record, the gate and the window afterwards, and that no later request is wedged. The walk below injects a raise
+# at every call the switch's thread makes.
+
+
+class Fault:
+    """A one-shot raise at the `at`-th call of the wrapped methods made on the switch's thread (None: never): `after`
+    the real call (its effect happened, then the raise) or before it. `calls` names every call it counted."""
+
+    def __init__(self, at: int | None = None, *, after: bool = False) -> None:
+        self.at = at
+        self.after = after
+        self.calls: list[str] = []
+        self.fired: str | None = None
+        self._lock = threading.Lock()
+
+    def hit(self, label: str) -> bool:
+        if threading.current_thread().name != "switch":
+            return False
+        with self._lock:
+            n = len(self.calls)
+            self.calls.append(label)
+            if n == self.at:
+                self.fired = label
+                return True
+        return False
+
+    def wrap(self, obj: Any, names: set[str], label: str) -> Any:
+        return Faulty(obj, names, self, label)
+
+
+class Faulty:
+    """`obj` with the methods `names` passed through `fault`."""
+
+    def __init__(self, obj: Any, names: set[str], fault: Fault, label: str) -> None:
+        self._obj, self._names, self._fault, self._label = obj, names, fault, label
+
+    def __getattr__(self, name: str) -> Any:
+        real = getattr(self._obj, name)
+        if name not in self._names:
+            return real
+
+        def call(*args: Any, **kwargs: Any) -> Any:
+            if self._fault.hit(f"{self._label}.{name}"):
+                if self._fault.after:
+                    real(*args, **kwargs)
+                msg = f"injected at {self._label}.{name}"
+                raise RuntimeError(msg)
+            return real(*args, **kwargs)
+
+        return call
+
+
+LISTENER_CALLS = {"workspace_opened", "workspace_closing", "workspace_stayed", "workspace_closed"}
+
+
+def inject(rig: Rig, fault: Fault) -> None:
+    """Every call the switch's thread makes into the record, its listeners, the queue, the registry and the opener."""
+    sw: Any = rig.switcher
+    op: Any = rig.opener
+    rig.record._listeners = (fault.wrap(rig.jobs, LISTENER_CALLS, "listener"),)  # pyright: ignore[reportPrivateUsage]
+    sw._record = fault.wrap(rig.record, {"handle", "begin_recovery", "finish_recovery", "record"}, "record")
+    sw._jobs = fault.wrap(
+        rig.jobs, {"exclusive_began", "exclusive_ended", "submit", "wait_quiet", "status", "closed"}, "jobs"
+    )
+    sw._registry = fault.wrap(rig.registry, {"rows", "registered"}, "rows")
+    sw._opener = fault.wrap(rig.opener, {"open"}, "opener")
+    op._record = fault.wrap(rig.record, {"handle"}, "opener.record")
+    op._jobs = fault.wrap(rig.jobs, {"submit"}, "opener.jobs")
+    op._registry = fault.wrap(rig.registry, {"record_open", "registered"}, "opener.registry")
+
+
+def last_opened_of(rig: Rig, key: str) -> datetime | None:
+    return next((r.last_opened for r in rig.registry.rows() if r.key == key), None)
+
+
+def assert_agrees(rig: Rig, end: Ending, *, runs_before: int, b_opened_before: datetime | None) -> None:
+    """The switch's end agrees with the record, the gate, the queue and the window."""
+    record = rig.record.record()
+    queue = rig.jobs.status().queue
+    assert isinstance(rig.switcher.state().phase, Idle)
+    assert not queue.exclusive, "the switch's window is still held"
+    assert not queue.closing, "the queue still quiesces"
+    ran = record.runs > runs_before
+    match end.end:
+        case SwitchOpened(key=key, mirror=mirror, recorded=recorded):
+            assert ran
+            assert record.phase == Serving(key, mirror)
+            assert rig.record.access(key) == Open(key)
+            assert queue.open_workspace == key
+            assert recorded == (last_opened_of(rig, key) != b_opened_before)
+        case Stayed() | NeedsUser():
+            assert not ran
+            assert record.phase == Serving(KA, "READY")
+            assert rig.record.access(KA) == Open(KA)
+            assert queue.open_workspace == KA
+        case Cancelled() | NotOpened():
+            assert isinstance(record.phase, Shut)
+            assert not record.phase.switching
+            assert rig.record.access(KA) == NotOpen(None, switching=False)
+            assert queue.open_workspace is None
+            assert actions(end) == {"retry", "back"}
+    if ran:
+        if isinstance(record.phase, Shut):
+            assert not isinstance(record.phase.recovery, RecoveryRunning), (
+                "a run left in progress refuses every later one"
+            )
+        assert record.recovered is not None
+        rows = rig.registry.rows()
+        assert end.notices == undone_notices(record.recovered, rows, str(rig.b), KB, LIN_B)
+    else:
+        assert end.notices == ()
+
+
+def assert_not_wedged(rig: Rig) -> None:
+    """A later switch runs and opens (no window, record or queue state left behind)."""
+    serving = rig.record.record().phase
+    to = KB if serving == Serving(KA, "READY") else KA
+    after = rig.switch(to)
+    assert isinstance(after.end, SwitchOpened), after.end
+    assert rig.record.access(to) == Open(to)
+
+
+def b_undone(rig: Rig) -> None:
+    """The switch's recover-all undoes a save of B (a notice the screen must show)."""
+    rig.engine.scripted["recover_list"] = [listing(listed("s1-j1", key=KB, lineage=LIN_B))]
+    rig.engine.scripted["recover_try"] = [tried("resolved")]
+
+
+def faulted_switch(rig: Rig, fault: Fault, *, b_refused: bool = False) -> tuple[Ending, int, datetime | None]:
+    opened_a(rig)
+    b_undone(rig)
+    if b_refused:  # the engine refuses B's open: the switch ends `NotOpened` through `Finish`'s `SwitchStopped`
+        rig.engine.scripted["open"] = [refused("encrypted", str(rig.b / "x.gpg"))]
+    runs_before = rig.record.record().runs
+    b_before = last_opened_of(rig, KB)
+    inject(rig, fault)
+    end = rig.switch(KB)
+    fault.at = None
+    return end, runs_before, b_before
+
+
+def test_V1_a_raise_after_the_record_accepted_the_open_ends_opened_as_the_record_serves(rig: Rig) -> None:
+    """Round 1 V1: a raise in "last opened" after the record accepted B's open ended `NotOpened(INTERNAL)` while the
+    record served B and the gate answered Open."""
+    opened_a(rig)
+    b_before = last_opened_of(rig, KB)
+    runs = rig.record.record().runs
+    opener: Any = rig.opener
+    opener._registry = Faulty(rig.registry, {"record_open"}, Fault(0), "registry")
+    end = rig.switch(KB)
+    assert end.end == SwitchOpened(KB, "READY", recorded=False)
+    assert rig.record.record().phase == Serving(KB, "READY")
+    assert rig.record.access(KB) == Open(KB)
+    assert_agrees(rig, end, runs_before=runs, b_opened_before=b_before)
+    assert_not_wedged(rig)
+
+
+def test_RT_F1_a_raise_after_a_closed_ends_not_opened_frees_the_window_and_a_later_switch_runs(rig: Rig) -> None:
+    """Round 1 RT-F1: a raise in `CloseAndRecover` after `CurrentClosed` ended `Stayed()` while A was closed, the
+    window held and every later request refused `OPEN_UNDER_WAY`."""
+    opened_a(rig)
+    runs = rig.record.record().runs
+    fault = Fault()
+    rig.record._listeners = (fault.wrap(rig.jobs, LISTENER_CALLS, "listener"),)  # pyright: ignore[reportPrivateUsage]
+    fault.at = 1  # the quiesce's `workspace_closing` is call 0; the close's `workspace_closed` is call 1
+    end = rig.switch(KB)
+    assert fault.fired == "listener.workspace_closed"
+    assert isinstance(end.end, NotOpened)
+    assert actions(end) == {"retry", "back"}
+    assert_agrees(rig, end, runs_before=runs, b_opened_before=None)
+    assert_not_wedged(rig)
+
+
+def test_RT_F1_with_nothing_open_a_raise_after_recover_all_was_numbered_ends_not_opened_and_frees_the_window(
+    rig: Rig,
+) -> None:
+    """Round 1 RT-F1, "same with nothing open in `_ready`": the run begun, then a raise before its job was queued."""
+    opened_a(rig)
+    rig.engine.scripted["open"] = [refused("encrypted", str(rig.b / "x.gpg"))]
+    assert isinstance(rig.switch(KB).end, NotOpened)  # A closed, B refused: nothing open
+    runs = rig.record.record().runs
+    switcher: Any = rig.switcher
+    switcher._jobs = Faulty(rig.jobs, {"submit"}, Fault(0), "jobs")
+    end = rig.switch(KB)
+    assert isinstance(end.end, NotOpened)
+    record = rig.record.record()
+    assert record.runs == runs + 1
+    assert isinstance(record.phase, Shut)
+    assert not record.phase.switching
+    assert type(record.phase.recovery).__name__ == "RecoveryRan", "a run left in progress refuses every later one"
+    assert not rig.jobs.status().queue.exclusive
+    rig.switcher._jobs = rig.jobs  # pyright: ignore[reportPrivateUsage]
+    assert isinstance(rig.switch(KA).end, SwitchOpened)
+
+
+def test_with_nothing_open_a_raise_before_the_run_ends_not_opened_with_retry_not_stayed(rig: Rig) -> None:
+    """Round 1: with nothing open, a raise before the switch's recover-all began ends "not opened" with Retry: the user
+    asked for B and B did not open ("stayed" would show nothing, as if the request had not been made)."""
+    opened_a(rig)
+    rig.engine.scripted["open"] = [refused("encrypted", str(rig.b / "x.gpg"))]
+    assert isinstance(rig.switch(KB).end, NotOpened)  # A closed, B refused: nothing open
+    runs = rig.record.record().runs
+    switcher: Any = rig.switcher
+    switcher._jobs = Faulty(rig.jobs, {"exclusive_began"}, Fault(0), "jobs")
+    end = rig.switch(KB)
+    assert isinstance(end.end, NotOpened)
+    assert isinstance(end.end.problem, OpenFailed)
+    assert isinstance(end.end.problem.cause, Failed)
+    assert end.end.problem.cause.error.code == ErrorCode.INTERNAL
+    assert actions(end) == {"retry"}
+    record = rig.record.record()
+    assert record.runs == runs
+    assert isinstance(record.phase, Shut)
+    assert not record.phase.switching
+    assert not rig.jobs.status().queue.exclusive
+    switcher._jobs = rig.jobs
+    assert isinstance(rig.switch(KA).end, SwitchOpened)
+
+
+def test_a_raise_while_closing_again_an_open_the_queue_could_not_take_ends_not_opened(rig: Rig) -> None:
+    """Round 1: S0179 Q1's "close it again" (the scheduler closed after the record accepted B) raises at its
+    `CurrentClosed`; the record is left `Closing(B)` after the switch's own recover-all, so the catch-all closes it
+    (never Stay, which would serve B while the queue holds nothing)."""
+    opened_a(rig)
+    record = rig.record
+
+    @dataclass
+    class ClosingOpener:
+        def open(self, folder: str, manifest: Any, recovery: Any, on_queued: Any = None) -> WorkspaceOpened:
+            rig.jobs.close()  # the app quits between the open job's end and the record's tell
+            record.handle(WorkspaceLoaded(KB, LIN_B, mirror_ready=True))
+            return WorkspaceOpened(KB, "READY", recorded=True)
+
+    class Once:
+        def __init__(self) -> None:
+            self.raised = False
+
+        def __getattr__(self, name: str) -> Any:
+            return getattr(record, name)
+
+        def handle(self, event: Any) -> Any:
+            closing_b = record.record().phase == Closing(KB, "READY")
+            if type(event).__name__ == "CurrentClosed" and closing_b and not self.raised:
+                self.raised = True
+                msg = "boom closing B again"
+                raise RuntimeError(msg)
+            return record.handle(event)
+
+    switcher: Any = rig.switcher
+    once = Once()
+    switcher._opener = ClosingOpener()
+    switcher._record = once
+    end = rig.switch(KB)
+    assert once.raised
+    assert isinstance(end.end, NotOpened)
+    phase = rig.record.record().phase
+    assert isinstance(phase, Shut)
+    assert not phase.switching
+    assert rig.record.access(KB) == NotOpen(None, switching=False)
+
+
+def test_RT_F1b_a_raise_after_the_window_began_and_before_the_close_ends_stayed_with_a_serving_and_its_save_runs(
+    rig: Rig,
+) -> None:
+    """Round 1 RT-F1b: a raise between `exclusive_began` and `CurrentClosed` ended `Stayed()` with the window held, so
+    an admitted confirmed save of A never started."""
+    opened_a(rig)
+    real = rig.record._guard  # pyright: ignore[reportPrivateUsage]
+    armed = threading.Event()
+
+    def guard() -> None:
+        if armed.is_set():
+            armed.clear()
+            msg = "boom at CurrentClosed"
+            raise RuntimeError(msg)
+        assert real is not None
+        real()
+
+    def seen(serial: int) -> None:
+        armed.set()  # the next record event is the close's `CurrentClosed`, after `exclusive_began`
+
+    rig.switcher._quiet_seen = seen  # pyright: ignore[reportPrivateUsage]
+    rig.record._guard = guard  # pyright: ignore[reportPrivateUsage]
+    end = rig.switch(KB)
+    assert end.end == Stayed()
+    assert rig.record.record().phase == Serving(KA, "READY")
+    queue = rig.jobs.status().queue
+    assert (queue.exclusive, queue.closing, queue.open_workspace) == (False, False, KA)
+    save = rig.jobs.submit(SAVE_A, blocking_work())
+    assert isinstance(save, JobTicket)
+    wait_until(lambda: (r := rig.jobs.status().queue.running) is not None and r.job.id == save.id)
+    rig.engine.release()
+    assert save.wait(DEADLINE) == Done("done")
+    rig.switcher._quiet_seen = None  # pyright: ignore[reportPrivateUsage]
+    rig.record._guard = real  # pyright: ignore[reportPrivateUsage]
+    assert_not_wedged(rig)
+
+
+def test_RT_F2_a_raise_in_the_quiesce_announcement_ends_stayed_with_a_serving_again(rig: Rig) -> None:
+    """Round 1 RT-F2: the record publishes `Closing` before it tells the queue; a raise there ended `Stayed()` while the
+    record stayed `Closing(A)` for ever."""
+    opened_a(rig)
+    fault = Fault(0)
+    rig.record._listeners = (fault.wrap(rig.jobs, LISTENER_CALLS, "listener"),)  # pyright: ignore[reportPrivateUsage]
+    end = rig.switch(KB)
+    assert fault.fired == "listener.workspace_closing"
+    assert end.end == Stayed()
+    assert rig.record.record().phase == Serving(KA, "READY")
+    assert rig.record.access(KA) == Open(KA)
+    assert not rig.jobs.status().queue.closing
+    assert_not_wedged(rig)
+
+
+def test_RT_F3_a_raise_while_judging_after_recover_all_undid_a_save_keeps_the_undone_notice(
+    rig: Rig, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Round 1 RT-F3: the catch-all ended with no notices, a false "unchanged" for B's undone save."""
+    opened_a(rig)
+    b_undone(rig)
+    import app.boot.switching as switching
+
+    def boom(*args: Any, **kwargs: Any) -> Any:
+        msg = "boom in the judgement"
+        raise RuntimeError(msg)
+
+    monkeypatch.setattr(switching, "boot_end", boom)
+    end = rig.switch(KB)
+    assert isinstance(end.end, NotOpened)
+    assert end.notices == (undone_notice("B"),)
+    monkeypatch.undo()
+    assert_not_wedged(rig)
+
+
+def test_RT_F3_a_raise_in_the_ends_switch_stopped_after_a_block_keeps_the_undone_notice(rig: Rig) -> None:
+    """Round 1 RT-F3, "same if `Finish`'s `SwitchStopped` raises after a normal end": recover-all undid a save of A
+    and left B's journal blocking, so the switch ends at the judgement; then the record's `SwitchStopped` raises."""
+    opened_a(rig)
+    rig.engine.scripted["recover_list"] = [
+        listing(listed("s1-j1", key=KA, lineage=LIN_A), listed("s1-j2", key=KB, lineage=LIN_B))
+    ]
+    rig.engine.scripted["recover_try"] = [tried("resolved"), tried("stopped", "foreign_bytes")]
+    record = rig.record
+
+    class Once:
+        def __init__(self) -> None:
+            self.raised = False
+
+        def __getattr__(self, name: str) -> Any:
+            return getattr(record, name)
+
+        def handle(self, event: Any) -> Any:
+            if type(event).__name__ == "SwitchStopped" and not self.raised:
+                self.raised = True
+                msg = "boom in SwitchStopped"
+                raise RuntimeError(msg)
+            return record.handle(event)
+
+    rig.switcher._record = cast("OpenWorkspace", Once())  # pyright: ignore[reportPrivateUsage]
+    end = rig.switch(KB)
+    assert isinstance(end.end, NotOpened)
+    assert end.notices == (undone_notice("A"),)
+    phase = rig.record.record().phase
+    assert isinstance(phase, Shut)
+    assert not phase.switching
+    assert not rig.jobs.status().queue.exclusive
+    rig.switcher._record = record  # pyright: ignore[reportPrivateUsage]
+    assert isinstance(rig.switch(KA).end, SwitchOpened)
+
+
+def test_RT_F4_a_switch_from_an_open_workspace_with_no_registry_row_is_refused_before_anything(rig: Rig) -> None:
+    """Round 1 RT-F4: the open workspace with no row was taken for "nothing open", and the record stayed `Closing`."""
+    opened_a(rig)
+    registry = rig.registry
+
+    class Rows:
+        def rows(self) -> Any:
+            return tuple(r for r in registry.rows() if r.key != KA)
+
+        def registered(self, key: str) -> bool:
+            return registry.registered(key)
+
+    rig.switcher._registry = Rows()  # pyright: ignore[reportPrivateUsage]
+    with pytest.raises(DomainError) as refusal:
+        rig.switcher.request(KB)
+    assert refusal.value.code == ErrorCode.INTERNAL
+    assert rig.record.record().phase == Serving(KA, "READY")
+    assert isinstance(rig.switcher.state().phase, Idle)
+    rig.switcher._registry = registry  # pyright: ignore[reportPrivateUsage]
+    assert_not_wedged(rig)
+
+
+@pytest.mark.parametrize("b_refused", [False, True], ids=["b_opens", "b_refused"])
+def test_a_raise_at_every_call_of_the_switch_ends_it_in_agreement_with_the_record_and_wedges_nothing(
+    tmp_path: Path, b_refused: bool
+) -> None:
+    """Round 1: the walk. A clean switch A -> B (its recover-all undoes a save of B; B opens, or the engine refuses it)
+    counts the calls its thread makes into the record, the record's listener, the queue, the registry and the opener;
+    then, for each call, a fresh sidecar raises once there, before the call and after it. Every end agrees with the
+    record, the gate, the queue and the window (`assert_agrees`), and a later switch opens. Limit: a `submit` that
+    raises after it queued its job is not walked: the switch never learns of that job (a limit stated in
+    `app.boot.switching`)."""
+    clean = make_rig(tmp_path / "clean")
+    count = Fault()
+    try:
+        end, runs, b_before = faulted_switch(clean, count, b_refused=b_refused)
+        assert isinstance(end.end, NotOpened if b_refused else SwitchOpened)
+        assert end.notices == (undone_notice("B"),)
+        assert_agrees(clean, end, runs_before=runs, b_opened_before=b_before)
+    finally:
+        clean.jobs.close()
+    calls = list(count.calls)
+    assert len(calls) >= 15, calls
+    walked: list[str] = []
+    for at, label in enumerate(calls):
+        for after in (False, True):
+            if after and label.endswith(".submit"):
+                continue
+            case = make_rig(tmp_path / f"c{at}{'a' if after else 'b'}")
+            fault = Fault(at, after=after)
+            try:
+                end, runs, b_before = faulted_switch(case, fault, b_refused=b_refused)
+                assert fault.fired == label, (fault.fired, label)
+                try:
+                    assert_agrees(case, end, runs_before=runs, b_opened_before=b_before)
+                    case.engine.scripted.pop("open", None)  # an open the fault came before: B opens now
+                    assert_not_wedged(case)
+                except AssertionError as exc:
+                    msg = f"raise {'after' if after else 'before'} call {at} ({label}): {end.end!r}"
+                    raise AssertionError(msg) from exc
+                walked.append(label)
+            finally:
+                case.jobs.close()
+    ends = {"record.handle"} if b_refused else {"listener.workspace_opened", "opener.registry.record_open"}
+    assert {
+        "listener.workspace_closing",
+        "listener.workspace_closed",
+        "jobs.exclusive_began",
+        "opener.open",
+    } | ends <= set(walked)

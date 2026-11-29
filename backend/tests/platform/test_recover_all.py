@@ -603,9 +603,11 @@ def test_a_cancel_per_journal_through_the_table(make: Callable[[dict[str, list[o
 def test_a_cancel_between_two_calls_after_the_listing_marks_the_next_journal_cancelled_and_goes_on(
     make: Callable[[dict[str, list[object]]], Rig],
 ) -> None:
-    """S0062 r1 O5 (settled in S0188): a Cancel that lands after the listing while no call is in flight ends the
-    job's engine; the next journal's call answers our end, so that journal is `cancelled` (not `failed`, as a death
-    would say), and the run goes on with the one after in a fresh engine."""
+    """@regression-guard (S0188 round 1, V4): passes on the base's product code; it guards the corrected fake engine,
+    which now answers a call on an engine we ended at rest `cancelled`, as the real client does (S0062 r1 O5, settled in
+    S0188): a Cancel that lands after the listing while no call is in flight ends the job's engine; the next journal's
+    call answers our end, so that journal is `cancelled` (not `failed`, as a death would say), and the run goes on with
+    the one after in a fresh engine."""
     rig = make(
         {
             "recover_list": [listing(listed("s1-j1"), listed("s1-j2"), listed("s1-j3"))],

@@ -24,8 +24,12 @@ The rules, each a must-not-pass test in `tests/workspaces/test_switch.py`:
    refused `closed` (the switch's own job is the user's to cancel instead).
 4. **No open before the switch's recovery has ended** (INV-32): `Opening` follows only `RecoveredReady`; the window
    ends (`Finish`) only once the close has happened, on every end after it.
-5. **Every end names its screen's actions** (`actions`): before the close, Stay (A is open) and Retry; after it,
-   Retry, and Back to the previous workspace when there was one other than the target (a Reopen's Back is its Retry).
+5. **Every end names its screen's actions** (`actions`): before the close, Retry, and Stay while a workspace is open
+   (none is offered Back: the workspace it would go back to is the open one, which Stay keeps); after it, Retry, and
+   Back to the previous workspace when there was one other than the target (a Reopen's Back is its Retry).
+6. **The catch-all's end is the shell's** (`Aborted`; S0188 round 1): when an effect raises, the shell puts the record
+   and the window right and reads the end from the record (`app.boot.switching`); the table ends the switch of that
+   serial with it, in any phase under way, and asks for no effect.
 
 A refused event changes nothing and has the one effect `Refused(reason)`.
 """
@@ -118,7 +122,7 @@ def actions(ending: Ending) -> frozenset[Action]:
         case Opened() | Stayed():
             return frozenset()
         case NeedsUser():
-            return frozenset({"stay", "retry"})
+            return frozenset({"stay", "retry"} if ending.previous is not None else {"retry"})
         case Cancelled() | NotOpened():
             prev = ending.previous
             back = prev is not None and prev.key != ending.target.key
@@ -251,6 +255,16 @@ class CancelPressed:
     pass
 
 
+@dataclass(frozen=True, slots=True)
+class Aborted:
+    """The switch's thread raised; the shell has settled the record and the window and read `end` and `notices` from
+    the record (rule 6)."""
+
+    serial: int
+    end: End
+    notices: tuple[str, ...]
+
+
 type Event = (
     Requested
     | TargetReady
@@ -262,6 +276,7 @@ type Event = (
     | RecoveredEnded
     | OpenEnded
     | CancelPressed
+    | Aborted
 )
 
 # -- effects ----------------------------------------------------------------------------------------------------------
@@ -421,6 +436,19 @@ def _cancel(s: SwitchState, e: CancelPressed) -> Step:
             return _refuse(s, "nothing_to_cancel")
 
 
+def _aborted(s: SwitchState, e: Aborted) -> Step:
+    match s.phase:
+        case (
+            Assessing(serial=serial)
+            | Quiescing(serial=serial)
+            | Recovering(serial=serial)
+            | Opening(serial=serial) as p
+        ) if serial == e.serial:
+            return Step(_ended(s, p, e.end, e.notices))
+        case _:
+            return _refuse(s, "stale")
+
+
 type Handler = Callable[[SwitchState, Any], Step]
 
 HANDLERS: tuple[tuple[type, Handler], ...] = (
@@ -434,6 +462,7 @@ HANDLERS: tuple[tuple[type, Handler], ...] = (
     (RecoveredEnded, _recovered_ended),
     (OpenEnded, _open_ended),
     (CancelPressed, _cancel),
+    (Aborted, _aborted),
 )
 
 

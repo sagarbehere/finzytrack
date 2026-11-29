@@ -20,6 +20,7 @@ from hypothesis.stateful import RuleBasedStateMachine, invariant, rule, run_stat
 
 from app.workspaces.access import WorkspaceKey
 from app.workspaces.switch import (
+    Aborted,
     Assess,
     Assessing,
     BeginQuiesce,
@@ -217,6 +218,22 @@ def test_cancel_cancels_the_switchs_own_job_only() -> None:
         assert refused(state, CancelPressed()) == "nothing_to_cancel"
 
 
+@pytest.mark.parametrize("make", [assessing, quiescing, recovering, opening])
+def test_the_catch_alls_end_ends_the_switch_with_the_end_and_notices_the_shell_read(
+    make: Callable[[], SwitchState],
+) -> None:
+    """Round 1 (RT-F1..F3, V1): the shell has already put the record and the window right and read the end from the
+    record; the table only ends the switch with it, and asks for no effect (no second `Finish`, no `TellStay`)."""
+    state, effects = run(make(), Aborted(1, Opened(B.key, "READY", recorded=False), ("undid",)))
+    assert effects == []
+    assert last(state) == Ending(B, A, Opened(B.key, "READY", recorded=False), ("undid",))
+
+
+def test_the_catch_alls_end_of_another_switch_is_stale() -> None:
+    assert refused(recovering(), Aborted(2, Stayed(), ())) == "stale"
+    assert refused(initial(), Aborted(1, Stayed(), ())) == "stale"
+
+
 def test_a_job_of_another_switch_is_stale() -> None:
     assert refused(recovering(), JobQueued(2, 9)) == "stale"
     assert refused(recovering(), RecoveredReady(2, ())) == "stale"
@@ -228,6 +245,12 @@ def test_a_job_of_another_switch_is_stale() -> None:
 
 def test_before_the_close_the_screen_offers_stay_and_retry() -> None:
     assert actions(Ending(B, A, NeedsUser("x"), ())) == {"stay", "retry"}
+
+
+def test_V2_with_nothing_open_a_target_that_needs_the_user_offers_no_stay() -> None:
+    """Round 1 V2: Stay keeps the open workspace; with none open there is nothing to stay in. Back is not offered
+    before the close either: the workspace it would go back to is the open one, which Stay keeps."""
+    assert actions(Ending(B, None, NeedsUser("x"), ())) == {"retry"}
 
 
 @pytest.mark.parametrize("end", [Cancelled(), NotOpened("x")])
@@ -269,6 +292,7 @@ EVENTS: dict[str, Event] = {
     "recovered_ended": RecoveredEnded(1, Cancelled(), ()),
     "open_ended": OpenEnded(1, Cancelled()),
     "cancel": CancelPressed(),
+    "aborted": Aborted(1, NotOpened("internal"), ()),
 }
 ACCEPTED: dict[tuple[str, str], str] = {
     ("idle", "requested"): "Assessing",
@@ -292,6 +316,13 @@ ACCEPTED: dict[tuple[str, str], str] = {
     ("opening_job", "open_ended"): "Idle",
     ("recovering_job", "cancel"): "Recovering",
     ("opening_job", "cancel"): "Opening",
+    ("assessing", "aborted"): "Idle",
+    ("assessing_alone", "aborted"): "Idle",
+    ("quiescing", "aborted"): "Idle",
+    ("recovering", "aborted"): "Idle",
+    ("recovering_job", "aborted"): "Idle",
+    ("opening", "aborted"): "Idle",
+    ("opening_job", "aborted"): "Idle",
 }
 
 
@@ -394,6 +425,10 @@ class SwitchWalk(RuleBasedStateMachine):
     @rule()
     def cancel(self) -> None:
         self.feed(CancelPressed())
+
+    @rule(back=st.integers(0, 1))
+    def aborted(self, back: int) -> None:
+        self.feed(Aborted(self.state.serials - back, NotOpened("internal"), ()))
 
     @invariant()
     def one_switch_at_a_time(self) -> None:

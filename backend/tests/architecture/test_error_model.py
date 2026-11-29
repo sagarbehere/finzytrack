@@ -50,8 +50,23 @@ CATCH_ALL: dict[tuple[str, str, str], tuple[int, str]] = {
     ),
     ("app.boot.switching", "Switcher._drive", "swallow"): (
         1,
-        "the switch's thread (§6.3, S0188): logged `switch.internal_error`, the switch ended from where it stood "
-        "(before the close as Stay, after it NotOpened INTERNAL, its window ended), never left under way",
+        "the switch's thread (§6.3, S0188): logged `switch.internal_error`, the switch ended from where the record "
+        "stands (`_abort`, S0188 round 1), never left under way",
+    ),
+    ("app.boot.switching", "Switcher._abort", "swallow"): (
+        1,
+        "the catch-all's reading of the end (S0188 round 1): a second raise there is logged and the end stays "
+        "NotOpened INTERNAL, so the switch still ends",
+    ),
+    ("app.boot.switching", "Switcher._own_outcome", "swallow"): (
+        1,
+        "the catch-all's wait for its recover-all's own outcome (S0188 round 1): a raise is logged and the run ends "
+        "failed (fail closed, INV-32), never left in progress",
+    ),
+    ("app.boot.switching", "Switcher._guarded", "swallow"): (
+        1,
+        "each settling step of the switch's catch-all (S0188 round 1): a raise is logged and the next step still runs "
+        "(the window still ends, the switch still ends)",
     ),
     ("app.platform.engine_jobs.scheduler", "EngineJobs._loop", "swallow"): (
         1,
