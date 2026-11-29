@@ -820,6 +820,8 @@ Format:
 - Trigger: S0180's first hand-off push failed when two frontend unit tests hit vitest's default limits under load from another agent's suites (5005 ms on a test, a 10 s hook); a rerun with no change passed.
 - What changed: gate config and test: `frontend/vite.config.ts` sets `testTimeout: 0` and `hookTimeout: 0` (none); the 120 s limit on `galleryBuild.test.ts`'s build hook is gone; `frontend/tests/unit/gates.test.ts` pins both and scans the unit tests for any per-test or per-hook limit; `fixmeHelpers.test.ts` imports two small modules instead of the whole shell (1.3 s to 0.4 s unloaded).
 - PROCESS.md section: §6 (one sentence after the hang-detector rule).
+- Kept: the waits inside tests for a child process or an event, and the per-test hang guards of six backend test files (`faulthandler.dump_traceback_later(..., exit=True)`, 60-300 s, which print the hung test's stack); their margins are 10-100× their usual time.
+- Stated limit: with fewer than 3 green runs of "frontend unit tests" in a clone the gate timer sets no limit, so a hung unit test holds the push until stopped by hand (before, vitest's 5 s ended it); in CI only the job's `timeout-minutes: 60` applies.
 - Why: the owner's rule that a time limit on a gate check is a hang detector relative to the check's history (S0034) applied to the check, not to the tests inside it; vitest's defaults are fixed budgets of exactly the kind the rule forbids.
 - Expected effect: no push fails because a unit test was slow under load. Metric: pushes that fail on a test time limit and pass on rerun (expected zero); the gate timer's hang stops of the frontend unit tests.
 - Status: new.

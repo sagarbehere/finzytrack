@@ -813,27 +813,74 @@ describe('ESLint agrees with prettier on formatting (S0032)', () => {
 // S0181: a fixed per-test limit fails a slow test under load (S0180's first push: 5005 ms on a test, a 10 s hook), so
 // the unit tests set none; a hang is caught by the gate timer's relative hang detector around the whole run
 // (PROCESS.md §6, scripts/gate_timer.py). vitest reads 0 as "no limit". The scan reads every `.ts` file under tests/
-// (tests and helpers) with TypeScript's parser. Stated limits: a limit passed through a spread object, a variable
-// holding the options, a wrapper helper or the vitest CLI flags in a hook is not seen (the pre-push hook is pinned byte
-// for byte by scripts/tests/test_hooks.py, so a flag added there is a deliberate edit); `teardownTimeout` stays at its
-// default, since it only ends a process that has finished its tests and failed none on its own.
-const RUNNER_CALLS = new Set(['it', 'test', 'describe', 'suite', 'beforeAll', 'afterAll', 'beforeEach', 'afterEach'])
+// (tests and helpers) with TypeScript's parser. On a test, suite or hook call (also under an alias imported from
+// vitest, and a hook called as a method, `ctx.onTestFinished`) it refuses any argument after the body (the first
+// argument after the name, or a hook's first, that is not an object literal: an inline function, a function by
+// reference, an options variable) and a `timeout` option; anywhere it refuses a `testTimeout` or `hookTimeout` key.
+// Parentheses, `as`, `satisfies` and `!` are looked through. Stated limits: a limit through a spread object, a runner
+// renamed through a variable (`const t = test.extend({})`), a wrapper helper or the vitest CLI flags in a hook is not
+// seen (the pre-push hook is pinned byte for byte by scripts/tests/test_hooks.py, so a flag added there is a deliberate
+// edit); `teardownTimeout` stays at its default, since it only ends a process that has finished its tests and failed
+// none on its own.
+const TEST_CALLS = new Set(['it', 'test', 'describe', 'suite'])
+const HOOK_CALLS = new Set([
+  'beforeAll',
+  'afterAll',
+  'beforeEach',
+  'afterEach',
+  'aroundAll',
+  'aroundEach',
+  'onTestFinished',
+  'onTestFailed',
+])
 const LIMIT_KEYS = new Set(['testTimeout', 'hookTimeout'])
 
-function rootName(expr: ts.Expression): string | undefined {
+function unwrap(expr: ts.Expression): ts.Expression {
   let e = expr
-  while (ts.isPropertyAccessExpression(e) || ts.isCallExpression(e) || ts.isElementAccessExpression(e)) e = e.expression
-  return ts.isIdentifier(e) ? e.text : undefined
+  while (
+    ts.isParenthesizedExpression(e) ||
+    ts.isAsExpression(e) ||
+    ts.isSatisfiesExpression(e) ||
+    ts.isNonNullExpression(e)
+  )
+    e = e.expression
+  return e
 }
 
-const keyName = (p: ts.ObjectLiteralElementLike): string | undefined =>
-  p.name && (ts.isIdentifier(p.name) || ts.isStringLiteral(p.name)) ? p.name.text : undefined
+// The runner a call names: its root identifier (`it.each(t)(...)` is `it`), or a hook called as a method.
+function runnerName(callee: ts.Expression, aliases: Map<string, string>): string | undefined {
+  const named = unwrap(callee)
+  if (ts.isPropertyAccessExpression(named) && HOOK_CALLS.has(named.name.text)) return named.name.text
+  let e = named
+  while (ts.isPropertyAccessExpression(e) || ts.isCallExpression(e) || ts.isElementAccessExpression(e))
+    e = unwrap(e.expression)
+  if (!ts.isIdentifier(e)) return undefined
+  return aliases.get(e.text) ?? e.text
+}
 
-const isBody = (a: ts.Expression): boolean => ts.isArrowFunction(a) || ts.isFunctionExpression(a)
+function keyName(p: ts.ObjectLiteralElementLike): string | undefined {
+  if (!p.name) return undefined
+  if (ts.isIdentifier(p.name) || ts.isStringLiteral(p.name)) return p.name.text
+  if (ts.isComputedPropertyName(p.name)) {
+    const inner = unwrap(p.name.expression)
+    if (ts.isStringLiteral(inner) || ts.isNoSubstitutionTemplateLiteral(inner)) return inner.text
+  }
+  return undefined
+}
 
 // Each fixed time limit in the source, as `file:line what`.
 function timeLimits(source: string, file = 'planted.test.ts'): string[] {
   const sf = ts.createSourceFile(file, source, ts.ScriptTarget.Latest, true)
+  const aliases = new Map<string, string>()
+  for (const st of sf.statements) {
+    const named = ts.isImportDeclaration(st) ? st.importClause?.namedBindings : undefined
+    if (
+      named &&
+      ts.isNamedImports(named) &&
+      (st as ts.ImportDeclaration).moduleSpecifier.getText(sf).includes('vitest')
+    )
+      for (const el of named.elements) if (el.propertyName) aliases.set(el.name.text, el.propertyName.getText(sf))
+  }
   const found: string[] = []
   const add = (node: ts.Node, what: string) => {
     found.push(`${file}:${String(sf.getLineAndCharacterOfPosition(node.getStart(sf)).line + 1)} ${what}`)
@@ -846,14 +893,15 @@ function timeLimits(source: string, file = 'planted.test.ts'): string[] {
       }
     }
     if (ts.isCallExpression(node)) {
-      const root = rootName(node.expression)
-      if (root !== undefined && RUNNER_CALLS.has(root)) {
-        const args = [...node.arguments]
-        const body = args.findIndex(isBody)
-        if (body !== -1 && body < args.length - 1) add(node, `passes ${root} an argument after its body`)
+      const name = runnerName(node.expression, aliases)
+      if (name !== undefined && (TEST_CALLS.has(name) || HOOK_CALLS.has(name))) {
+        const args = node.arguments.map(unwrap)
+        const first = HOOK_CALLS.has(name) ? 0 : 1
+        const body = args.findIndex((a, i) => i >= first && !ts.isObjectLiteralExpression(a))
+        if (body !== -1 && body < args.length - 1) add(node, `passes ${name} an argument after its body`)
         for (const a of args) {
           if (ts.isObjectLiteralExpression(a) && a.properties.some((p) => keyName(p) === 'timeout'))
-            add(a, `gives ${root} a timeout option`)
+            add(a, `gives ${name} a timeout option`)
         }
       }
     }
@@ -863,13 +911,47 @@ function timeLimits(source: string, file = 'planted.test.ts'): string[] {
   return found
 }
 
+// What in vitest's resolved `test` config sets a fixed limit or could override the pinned values.
+function configLimits(test: {
+  testTimeout?: number
+  hookTimeout?: number
+  projects?: unknown
+  tags?: readonly object[]
+}): string[] {
+  return [
+    ...(test.testTimeout === 0 ? [] : [`testTimeout is ${String(test.testTimeout)}`]),
+    ...(test.hookTimeout === 0 ? [] : [`hookTimeout is ${String(test.hookTimeout)}`]),
+    ...(test.projects === undefined ? [] : ['projects can set their own limits']),
+    ...(test.tags ?? []).filter((t) => 'timeout' in t).map(() => 'a tag sets a timeout'),
+  ]
+}
+
 describe('[S0181] the unit tests set no fixed time limit', () => {
   it('turns off vitest’s test and hook limits in the one config vitest reads', () => {
     expect(globSync('vitest.{config,workspace}.*', { cwd: root })).toEqual([])
-    const test = viteConfig.test ?? {}
-    expect(test.testTimeout).toBe(0)
-    expect(test.hookTimeout).toBe(0)
-    expect(test.projects).toBeUndefined()
+    expect(configLimits(viteConfig.test ?? {})).toEqual([])
+  })
+
+  // The planted configs are built from entries, so this file's own scan does not read them as limits.
+  const planted = (test?: number, hook?: number, extra: object = {}) => ({
+    ...Object.fromEntries([
+      ['testTimeout', test],
+      ['hookTimeout', hook],
+    ]),
+    ...extra,
+  })
+  it.each([
+    ['no testTimeout', planted(undefined, 0)],
+    ['a testTimeout', planted(5000, 0)],
+    ['a hookTimeout', planted(0, 10_000)],
+    ['projects', planted(0, 0, { projects: [] })],
+    ['a tag with a timeout', planted(0, 0, { tags: [{ name: 'slow', timeout: 5000 }] })],
+  ])('refuses a config with %s', (_label, test) => {
+    expect(configLimits(test)).not.toEqual([])
+  })
+
+  it('accepts a config with both limits off and a tag with no timeout', () => {
+    expect(configLimits(planted(0, 0, { tags: [{ name: 'slow' }] }))).toEqual([])
   })
 
   it('passes no time limit in the package scripts', () => {
@@ -895,6 +977,19 @@ describe('[S0181] the unit tests set no fixed time limit', () => {
     ['a limit on a hook', 'beforeAll(async () => {}, 120_000)\n'],
     ['a limit on an each-hook', 'afterEach(function () {}, 10)\n'],
     ['vi.setConfig with testTimeout', "import { vi } from 'vitest'\nvi.setConfig({ testTimeout: 60_000 })\n"],
+    ['a body by reference on a hook', 'const setup = async () => {}\nbeforeAll(setup, 10_000)\n'],
+    ['a body by reference on a test', "async function body() {}\nit('a', body, 5000)\n"],
+    ['a parenthesized body', "it('a', (async () => {}), 5000)\n"],
+    ['an options variable before the body', "const opts = { timeout: 5 }\nit('a', opts, () => {})\n"],
+    ['a runner imported under another name', "import { it as spec } from 'vitest'\nspec('a', () => {}, 5000)\n"],
+    ['a limit on aroundEach', 'aroundEach(async (run) => { await run() }, 5000)\n'],
+    ['a limit on aroundAll', 'aroundAll(async (run) => { await run() }, 5000)\n'],
+    ['a limit on onTestFinished', "it('a', () => { onTestFinished(() => {}, 5000) })\n"],
+    ['a limit on the context’s onTestFailed', "it('a', (ctx) => { ctx.onTestFailed(() => {}, 5000) })\n"],
+    ['a computed timeout key', "it('a', { ['timeout']: 5000 }, () => {})\n"],
+    ['a computed testTimeout key', "vi.setConfig({ ['testTimeout']: 1 })\n"],
+    ['a timeout option through as', "it('a', { timeout: 5000 } as object, () => {})\n"],
+    ['a limit through a cast runner', "(it as typeof it).each([[1]])('a %s', (n) => { void n }, 5000)\n"],
     ['hookTimeout in shorthand', 'const hookTimeout = 1\nexport const c = { hookTimeout }\n'],
   ])('refuses %s', (_label, code) => {
     expect(timeLimits(code)).not.toEqual([])
@@ -905,6 +1000,10 @@ describe('[S0181] the unit tests set no fixed time limit', () => {
     ['a table test with no limit', "it.each([[1]])('a %s', (n) => { void n })\n"],
     ['a hook with no limit', 'beforeAll(async () => { await Promise.resolve() })\n'],
     ['a timeout option on something else', "export const f = () => fetch('/x', { timeout: 5 } as RequestInit)\n"],
+    ['a name held in a variable', "const title = 'a'\nit(title, () => {})\n"],
+    ['an options object before the body', "it('a', { retry: 2 }, () => {})\n"],
+    ['a cast options object before the body', "it('a', { retry: 2 } as object, () => {})\n"],
+    ['a table test whose table is a variable', "const rows = [[1]]\nit.each(rows)('a %s', (n) => { void n })\n"],
     ['a regex test call', "export const ok = /x/.test('x') && pattern.test('y', () => 1, 2)\nconst pattern = /y/\n"],
   ])('accepts %s', (_label, code) => {
     expect(timeLimits(code)).toEqual([])
