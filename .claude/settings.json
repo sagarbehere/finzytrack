@@ -20,7 +20,7 @@
     ]
   },
   "sandbox": {
-    "enabled": true,
+    "enabled": false,
     "allowUnsandboxedCommands": false,
     "excludedCommands": [
       "git push origin next",

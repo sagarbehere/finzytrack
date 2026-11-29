@@ -1,0 +1,14 @@
+# S0175: The app shell and the boot screens, as the owner chose them
+
+Status: brief drafted by the coordinator on 2026-11-29 from the owner's review of the mock-up (ADR-0071: the design step comes first); the implementer completes the brief (orient, acceptance tests, doc impact) and runs the slice. It starts after S0173 (the boot sequence, server side) and S0174 (Inter, BL-0328) land.
+
+## Owner decisions (2026-11-29, in session, verbatim)
+The mock-up: https://claude.ai/artifact/5zWMBKNa2fCzPHC8qdM5EK (canvas "M2 shell and boot screens", private to the owner). Boards: `Main.dc.html` (shell, faithful), `ShellReimagined.dc.html`, `ShellChosen.dc.html` (the chosen mix), `BootFullscreen.dc.html` (A), `BootInShell.dc.html` (B), `Shortcuts.dc.html` (the keyboard map).
+- **Shell:** "For the app shell, I want the v0.3 faithful overall, but with the following parts mixed in from the re-imagined version 1) The narrow notification band at the top, and the keyboard shortcuts displayed next to the sidebar items." The board `ShellChosen.dc.html` draws exactly this: v0.3's shell (the sidebar with the app name, the workspace name that opens the switch, the eight pages, Settings at the bottom, the drag-to-resize edge; the top bar with back, forward, refresh, search, notifications with their count, the theme toggle) in the visual language, plus the narrow notice band under the top bar and each page's shortcut beside its sidebar item (Settings' too).
+- **Boot screens:** "I want Boot states B." The boot states show inside the shell, its menu inactive, as on `BootInShell.dc.html`.
+- **Keyboard map and the proposed state-4 text:** shown on the canvas with the question; the owner did not change them, so they stand as drawn (⌘1-⌘8 the pages, ⌘, Settings, ⌘K search, ⌘[ and ⌘] back and forward, ⌘R refresh, ⌘O switch workspace, `?` the shortcut list, Esc close; Ctrl on Windows and Linux; shortcuts silent while typing in a field except ⌘K and Esc). The coordinator confirms with the owner if a key turns out to clash with the platform.
+
+## Brief (to complete)
+- **Goal:** the shell and the boot screens of M2 as chosen above, reading `GET /api/boot` (S0173's states, codes and texts; its journal lists them, and the start screens the shell shows from the sidecar's exit code). INV-33 from the first commit: the shortcut list (`?`), every page reachable by its key, focus order as on the canvas, the skip link, focus return after each dialog, a keyboard-only Playwright flow for the shell (BL-0329's first flow).
+- **Kind:** product code (shipped), frontend; review row "other product code".
+- **Read first:** this file; ADR-0071, INV-33, `design/specs/visual-language.md`; S0173's journal (the boot states); the canvas boards (read them with the Artifact tool); the legacy shell for behaviour (`AppShell.vue`, `GlobalSearch.vue` in the legacy worktree, read only).

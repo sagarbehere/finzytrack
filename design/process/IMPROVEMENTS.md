@@ -779,3 +779,12 @@ Format:
 - Expected effect: a P1 row can be handed off with its real test, and never with a test that only names it. Metric: false positives of this meta-test in later P1 slices.
 - Status: new.
 - Owner approval: "Narrow the exception (Recommended)" (2026-11-29, in session, relayed by the coordinator; the option as put: "An in-progress P1 row passes without its fixme only if a real product test (in backend, engine or frontend tests, not in scripts/tests) is tagged with that P1 ID and is not a fixme. Otherwise the check fails as before. A small, owner-approved loosening that matches the hand-off rule."). Covers S0173's round-1 commit.
+
+## IMP-0085: Claude Code's OS sandbox switched off (2026-11-29)
+- Trigger: the owner found the sandbox too constraining (it refused headless browsers for screenshots, pnpm's lock, `ps` for the process tests, and needed exact bare command lines for pushes and the acceptance suite).
+- What changed: the owner set `"enabled": false` in the `sandbox` block of `.claude/settings.json` (the owner's own edit; committed with this entry). PROCESS.md §11 states what is left: the permission deny rules (the live data folder, the legacy worktree, `git clean -x`), the guard hooks and the agents' rule (INV-24). The sandbox block's other keys stay in the file, inert, so switching it back on is one value.
+- PROCESS.md section: §11.
+- Why: the owner's call; a loosening of a second-line guard of real data (S0139), which only the owner makes (§9).
+- Expected effect: fewer refused commands and workarounds; the real-sidecar process tests run in agent sessions. Metric: none; a guard escape would be an INV-24 incident.
+- Status: new.
+- Owner approval: "I also want to remove the sandbox from this project. It is too constraining.." then "I have switched off the sandbox and deleted the oracle folder" (2026-11-29, in session). Covers the commit that adds this entry.
