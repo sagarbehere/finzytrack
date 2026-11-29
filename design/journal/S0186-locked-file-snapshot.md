@@ -31,3 +31,14 @@
 
 ## Windows proof
 - Run 1 (manual `ci.yml` on the hand-off `33449ba9`): `backend-windows` success, 3875 passed, 69 skipped, 22 xfailed; the four BL-0343 tests PASSED; of the new module, five PASSED and the POSIX mode-000 test skipped with `NO_MODE_BITS`. `repo-checks`, `frontend`, `engine`, `oracle-unit`, `shell` success. `backend` (Linux) failed on one test S0186 does not touch, `test_engine_client.py::test_an_engine_that_died_between_requests_is_restarted` (`crashed` where `Pong()` was expected); 25 of 25 local reruns pass; not a known flake, so it is a new row, BL-0344. `engine-windows` was still running at the report (engine untouched).
+
+## Verifier
+- Round 1, head fa4db356: **PASS WITH FINDINGS**, risk Low, no High or Medium. Tooling row, so no fix round (PROCESS.md §3 step 7; IMP-0066); both findings are handled in the landing commit (docs only). The verifier confirmed that S0186 cannot have caused CI run 1's Linux `backend` failure (it touches neither that test nor anything it imports) and that BL-0344's row describes it accurately.
+
+| ID | Severity | Class | Disposition |
+|---|---|---|---|
+| F1 | Low | d | `tree_state`'s first docstring paragraph said without condition that two equal states mean nothing was written. Fixed: the qualifier for a file recorded `Locked` (its size, identity, mtime and mode; the lock keeps every other writer out). |
+| F2 | Low | c | No Windows test for a named file refused with access denied (an ACL deny); the code re-raises it (winerror 5 is not `ERROR_LOCK_VIOLATION`). Dropped as one line in the helper's stated limits (tooling row, IMP-0066). |
+
+## Retro
+- Build about 10 min, fix 0 min (landing docstring only), by commit times; 1 verifier round, findings 0H/0M/2L. Cheaper gate: none needed; the Windows runner was the only place the branch could be proven, and run 1 proved it. Process checks: the Windows runner 1 catch (S0185's run found BL-0343) / 0 false positive; the Linux `backend` job 1 catch outside the slice (BL-0344) / 0 false positive.

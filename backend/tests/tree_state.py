@@ -1,6 +1,7 @@
 """What "touches nothing" means in a test (S0176, BL-0100): every path under a folder (the folder itself included),
 its kind, each file's bytes, and each entry's modification time and mode. Two equal states mean nothing was made,
-removed, renamed, written or had its mode changed there; a read (an access time) is not counted.
+removed, renamed, written or had its mode changed there (for a file recorded `Locked`: its size, identity, mtime and
+mode; the lock keeps every other writer out); a read (an access time) is not counted.
 
 **A file a lock holds, on Windows** (S0186, BL-0343): Windows refuses every read of a file another handle holds with
 `LockFileEx` (the app-instance lock covers the whole file, so no part is left to read). A caller names the files a
@@ -10,7 +11,9 @@ place of its bytes, beside its mtime and mode. Everything else fails the snapsho
 other refusal (a sharing violation, access denied), any other OS. On macOS and Linux `flock` does not stop a read, so
 a named file keeps its bytes there. A file read as bytes in one snapshot and as `Locked` in another compares unequal.
 The engine's tests stand a locked file by its size on any `PermissionError` (`tests/test_copy_ops.py`, S0146); this
-is the same approach, narrowed to named files and the lock's own code (EP-23; no engine import, ADR-0054)."""
+is the same approach, narrowed to named files and the lock's own code (EP-23; no engine import, ADR-0054).
+Stated limit: no Windows test refuses a named file for access denied (an ACL deny); the code re-raises it, since
+`_lock_refuses_read` accepts only `ERROR_LOCK_VIOLATION` (winerror 5 is not)."""
 
 from __future__ import annotations
 
