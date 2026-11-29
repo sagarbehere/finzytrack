@@ -130,6 +130,7 @@ from app.platform.engine_supervision import (
     Close,
     Closed,
     CloseInput,
+    Crashed,
     DiscardBytecode,
     Effect,
     End,
@@ -833,8 +834,10 @@ class EngineClient:
         its exit), an end or close of ours not yet settled is settled, and an `Unavailable` engine whose window has
         let a stop go is looked at (`Look`), as the next call would do first; nothing is started. A call in flight
         holds the call lock: then the published state is returned at once (`Busy`, or a passing state), never
-        waiting for it; that call observes any end itself. Never call it from a call's own `on_event` (it answers the
-        published state there)."""
+        waiting for it; that call observes any end itself. **Never `Ready` for a dead engine** (S0177 verifier F1):
+        when the lock is held (another look, a call between its settle and its request) and the published state is
+        `Ready`, the answer is what the table would make of that engine's exit if it has exited (`_projected`), and
+        nothing is fed or carried out: the holder, or the next look, settles it."""
         if self._lock.acquire(blocking=False):
             try:
                 if not self._in_call:
@@ -846,7 +849,18 @@ class EngineClient:
             finally:
                 self._lock.release()
             self._settle_if_idle()  # an end or close that came while this look held the lock (R1-F4)
-        return self._state
+        return self._projected()
+
+    def _projected(self) -> SupervisionState:
+        """The published state, or, when it is `Ready` and that engine has exited, the state the table's `Exited` would
+        give (pure: `transition` alone; no effect carried out, nothing published). Asks the OS without waiting."""
+        state, run = self._state, self._run
+        if not isinstance(state, Ready) or run is None or run.proc.pid != state.pid:
+            return state
+        if not (run.group.exited.is_set() or run.group.leader_exited()):
+            return state
+        exited = Exited("the engine exited between requests", self._monotonic(), run.group.exit_status())
+        return transition(self._policy, state, exited).state
 
     @property
     def state(self) -> SupervisionState:
@@ -1122,7 +1136,9 @@ class EngineClient:
             return state.failure
         if isinstance(state, Idle):
             return EngineFailure("cancelled", "the job's engine was ended by us; no other engine is started for it")
-        return EngineFailure("crashed", "the job's engine is no longer running; no other engine is started for it")
+        returncode = state.returncode if isinstance(state, (Crashed, Unavailable)) else None  # S0177 verifier F3
+        detail = "the job's engine is no longer running; no other engine is started for it"
+        return EngineFailure("crashed", detail, returncode)
 
     def _observed_end(self, run: _Running) -> SupervisionEvent | None:
         """Our end of this engine, if we recorded one: it wins over what the output did (§5.2)."""

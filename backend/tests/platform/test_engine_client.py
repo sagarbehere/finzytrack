@@ -28,6 +28,7 @@ from typing import Any, override
 
 import pytest
 
+from app.platform.adapters import engine_client as engine_client_module
 from app.platform.adapters.app_folder import AppFolder
 from app.platform.adapters.engine_client import (
     EngineClient,
@@ -2976,4 +2977,166 @@ def test_our_own_ends_carry_no_exit(fake_time: FakeTime) -> None:
         assert (failure.kind, failure.returncode) == ("cancelled", None)
         assert isinstance(c.fresh_state(), Idle)
     finally:
+        c.close()
+
+
+def test_a_look_while_the_call_lock_is_held_never_says_ready_for_a_dead_engine(fake_time: FakeTime) -> None:
+    """S0177 verifier F1 (must-not-pass): two `/health` at once, or a look while a call holds the lock between its
+    settle and its request: the look cannot settle, and must still not answer `Ready` for an engine that has exited.
+    It answers the stop the table would record, and leaves the table to the lock's holder."""
+    c = EngineClient(engine_command(), monotonic=fake_time.monotonic, pause=fake_time.pause)
+    try:
+        assert isinstance(c.start(), EngineInfo)
+        pid = c.pid
+        assert pid is not None
+        kill(pid)
+        assert wait_until(lambda: not alive(pid))
+        held, go = threading.Event(), threading.Event()
+
+        def holder() -> None:
+            with c._lock:  # pyright: ignore[reportPrivateUsage] (the contention is forced at this one point)
+                held.set()
+                go.wait(DEADLINE)
+
+        t = threading.Thread(target=holder, daemon=True)
+        t.start()
+        assert held.wait(DEADLINE)
+        try:
+            state = c.fresh_state()
+            assert isinstance(state, Crashed), f"a contended look said {type(state).__name__} for a dead engine"
+            assert state.returncode == -signal.SIGKILL
+            assert isinstance(c.state, Ready), "the contended look fed the table: only the lock's holder may"
+        finally:
+            go.set()
+            t.join(DEADLINE)
+        assert isinstance(c.fresh_state(), Crashed)  # the next look settles it
+    finally:
+        c.close()
+
+
+def test_a_contended_look_at_a_live_engine_is_ready(fake_time: FakeTime) -> None:
+    """The must-pass beside F1's: a contended look at a running idle engine still says `Ready`."""
+    c = EngineClient(engine_command(), monotonic=fake_time.monotonic, pause=fake_time.pause)
+    try:
+        assert isinstance(c.start(), EngineInfo)
+        with c._lock:  # pyright: ignore[reportPrivateUsage] (held by this thread: a look from another one contends)
+            _, out = in_thread(c.fresh_state)
+            assert wait_until(lambda: len(out) == 1)
+        assert isinstance(out[0], Ready)
+    finally:
+        c.close()
+
+
+def test_a_job_call_on_an_engine_killed_while_idle_carries_its_signal(fake_time: FakeTime) -> None:
+    """S0177 verifier F3: the scheduler's calls inside a job go only to a ready engine (`spawn=False`); one the system
+    killed while idle fails with the signal the settle recorded, so the job can end `killed_by_system`."""
+    c = EngineClient(engine_command(), monotonic=fake_time.monotonic, pause=fake_time.pause)
+    try:
+        assert isinstance(c.start(), EngineInfo)
+        pid = c.pid
+        assert pid is not None
+        kill(pid)
+        assert wait_until(lambda: not alive(pid))
+        out = c.call("ping", {}, spawn=False)
+        assert isinstance(out, EngineFailure)
+        assert (out.kind, out.returncode) == ("crashed", -signal.SIGKILL)
+    finally:
+        c.close()
+
+
+class ExitSeenLate(PosixGroupOps):
+    """The OS tells nothing of the leader's exit until released: neither the reaper nor a direct ask sees it. `looks`
+    counts the direct asks made after the test armed it (the grace's polling)."""
+
+    def __init__(self) -> None:
+        self.release = threading.Event()
+        self.armed = False
+        self.looks = 0
+
+    @override
+    def wait_leader(self, pid: int) -> None:
+        self.release.wait()
+        super().wait_leader(pid)
+
+    @override
+    def leader_exited(self, pid: int) -> bool:
+        if not self.release.is_set():
+            if self.armed:
+                self.looks += 1
+            return False
+        return super().leader_exited(pid)
+
+
+def stalled_call(c: EngineClient) -> tuple[threading.Thread, list[Any], int]:
+    assert isinstance(c.start(), EngineInfo)
+    pid = c.pid
+    assert pid is not None
+    t, out = in_thread(lambda: c.call("test.stall", {}))
+    assert wait_until(lambda: "stalling" in c.stderr_tail())
+    return t, out, pid
+
+
+def test_a_call_waits_within_the_grace_for_the_exit_it_reports(fake_time: FakeTime) -> None:
+    """S0177 verifier F2 (`EXIT_GRACE`): the output ends before the OS tells the exit; the call keeps asking, and once
+    the exit is known it reports it."""
+    ops = ExitSeenLate()
+    c = EngineClient(engine_command(), monotonic=fake_time.monotonic, pause=fake_time.pause, group_ops=ops)
+    try:
+        t, out, pid = stalled_call(c)
+        ops.armed = True
+        kill(pid)
+        assert wait_until(lambda: ops.looks >= 3), "the call did not wait for the exit"
+        assert t.is_alive(), "the call ended before the exit was known"
+        ops.release.set()
+        t.join(DEADLINE)
+        failure = out[0]
+        assert isinstance(failure, EngineFailure)
+        assert (failure.kind, failure.returncode) == ("crashed", -signal.SIGKILL)
+    finally:
+        ops.release.set()
+        c.close()
+
+
+def test_a_call_whose_engines_exit_is_not_seen_within_the_grace_reports_none(
+    fake_time: FakeTime, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """`EXIT_GRACE`'s expiry: the call has waited the grace, then fails `crashed` without an exit (never a guess)."""
+    monkeypatch.setattr(engine_client_module, "EXIT_GRACE", 0.2)
+    ops = ExitSeenLate()
+    c = EngineClient(engine_command(), monotonic=fake_time.monotonic, pause=fake_time.pause, group_ops=ops)
+    try:
+        t, out, pid = stalled_call(c)
+        ops.armed = True
+        began = time.monotonic()
+        kill(pid)
+        t.join(DEADLINE)
+        elapsed = time.monotonic() - began
+        failure = out[0]
+        assert isinstance(failure, EngineFailure)
+        assert (failure.kind, failure.returncode) == ("crashed", None)
+        assert elapsed >= 0.2, f"the call gave up after {elapsed:.3f} s, before the grace"
+    finally:
+        ops.release.set()
+        c.close()
+
+
+def test_our_end_during_the_grace_wins_over_the_engines_own_end(fake_time: FakeTime) -> None:
+    """§5.2 (a recorded reason wins over the exit status): a Cancel that comes while the call waits for the exit makes
+    it our end, `cancelled`, no stop, no exit."""
+    ops = ExitSeenLate()
+    c = EngineClient(engine_command(), monotonic=fake_time.monotonic, pause=fake_time.pause, group_ops=ops)
+    try:
+        t, out, pid = stalled_call(c)
+        ops.armed = True
+        kill(pid)
+        assert wait_until(lambda: ops.looks >= 3), "the call did not wait for the exit"
+        c.end("cancel")
+        ops.release.set()
+        t.join(DEADLINE)
+        failure = out[0]
+        assert isinstance(failure, EngineFailure)
+        assert (failure.kind, failure.returncode) == ("cancelled", None)
+        assert isinstance(c.fresh_state(), Idle)
+    finally:
+        ops.release.set()
         c.close()
