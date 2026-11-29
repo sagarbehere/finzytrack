@@ -1071,7 +1071,7 @@ The versions below are the newest stable releases published on or before **2026-
 | typescript | **6.0.3** | **TS 7.0.2 is excluded:** typescript-eslint 8.71.1 declares `typescript >=4.8.4 <6.1.0` |
 | vue-tsc | 3.3.13 | `vue-tsc --noEmit` is the type gate (`.ts` and `.vue`) |
 | vite / @vitejs/plugin-vue | 8.3.4 / 6.0.10 | |
-| vitest | 5.0.3 | with happy-dom 20.14.6 and @vue/test-utils 2.5.1; @testing-library/user-event pinned when first used (candidate 14.6.7) |
+| vitest | 5.0.3 | with happy-dom 20.14.6 and @vue/test-utils 2.5.1; @testing-library/user-event pinned when first used (candidate 14.6.7); no per-test or per-hook time limit (`testTimeout`, `hookTimeout` 0; S0181) |
 | eslint | 10.12.0 | + typescript-eslint 8.71.1 (strict type-checked), eslint-plugin-vue 10.11.1 with vue-eslint-parser 10.4.1, eslint-plugin-vuejs-accessibility 2.6.1 (INV-18), eslint-plugin-boundaries 7.2.0 (INV-12), globals 17.13.0 |
 | prettier | 3.9.10 | + eslint-config-prettier 10.1.8 (S0032): turns off the ESLint layout rules that fight prettier (8.10.1, 9.1.1, 10.1.6 and 10.1.7 were the compromised releases of 2025-07; never adopt them) |
 | @playwright/test / @axe-core/playwright | 1.64.0 / 4.13.0 | Chromium and WebKit (S13 measured in WebKit) |

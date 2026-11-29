@@ -8,12 +8,16 @@ import { fileURLToPath } from 'node:url'
 import { ESLint, type Linter } from 'eslint'
 import prettierOff from 'eslint-config-prettier'
 import * as prettier from 'prettier'
+import ts from 'typescript'
 import { beforeAll, describe, expect, it } from 'vitest'
+
+import viteConfig from '../../vite.config'
 
 const root = fileURLToPath(new URL('../..', import.meta.url))
 
 // One ESLint for the file, warmed before any test: its cold start (loading the config and every plugin) took 1-4 s
-// and timed out the first lint test under load (S0071 round 2). Paid here, it is outside every test's own time.
+// and timed out the first lint test under load (S0071 round 2); under heavier load it once passed the hook's own 10 s,
+// which the unit tests no longer set (S0181).
 let eslint: ESLint
 beforeAll(async () => {
   eslint = new ESLint({ cwd: root })
@@ -803,5 +807,106 @@ describe('ESLint agrees with prettier on formatting (S0032)', () => {
       const on = off.filter((name) => severity(config.rules?.[name]) !== 0)
       expect(on, file).toEqual([])
     }
+  })
+})
+
+// S0181: a fixed per-test limit fails a slow test under load (S0180's first push: 5005 ms on a test, a 10 s hook), so
+// the unit tests set none; a hang is caught by the gate timer's relative hang detector around the whole run
+// (PROCESS.md §6, scripts/gate_timer.py). vitest reads 0 as "no limit". The scan reads every `.ts` file under tests/
+// (tests and helpers) with TypeScript's parser. Stated limits: a limit passed through a spread object, a variable
+// holding the options, a wrapper helper or the vitest CLI flags in a hook is not seen (the pre-push hook is pinned byte
+// for byte by scripts/tests/test_hooks.py, so a flag added there is a deliberate edit); `teardownTimeout` stays at its
+// default, since it only ends a process that has finished its tests and failed none on its own.
+const RUNNER_CALLS = new Set(['it', 'test', 'describe', 'suite', 'beforeAll', 'afterAll', 'beforeEach', 'afterEach'])
+const LIMIT_KEYS = new Set(['testTimeout', 'hookTimeout'])
+
+function rootName(expr: ts.Expression): string | undefined {
+  let e = expr
+  while (ts.isPropertyAccessExpression(e) || ts.isCallExpression(e) || ts.isElementAccessExpression(e)) e = e.expression
+  return ts.isIdentifier(e) ? e.text : undefined
+}
+
+const keyName = (p: ts.ObjectLiteralElementLike): string | undefined =>
+  p.name && (ts.isIdentifier(p.name) || ts.isStringLiteral(p.name)) ? p.name.text : undefined
+
+const isBody = (a: ts.Expression): boolean => ts.isArrowFunction(a) || ts.isFunctionExpression(a)
+
+// Each fixed time limit in the source, as `file:line what`.
+function timeLimits(source: string, file = 'planted.test.ts'): string[] {
+  const sf = ts.createSourceFile(file, source, ts.ScriptTarget.Latest, true)
+  const found: string[] = []
+  const add = (node: ts.Node, what: string) => {
+    found.push(`${file}:${String(sf.getLineAndCharacterOfPosition(node.getStart(sf)).line + 1)} ${what}`)
+  }
+  const visit = (node: ts.Node): void => {
+    if (ts.isObjectLiteralExpression(node)) {
+      for (const p of node.properties) {
+        const key = keyName(p)
+        if (key !== undefined && LIMIT_KEYS.has(key)) add(p, `sets ${key}`)
+      }
+    }
+    if (ts.isCallExpression(node)) {
+      const root = rootName(node.expression)
+      if (root !== undefined && RUNNER_CALLS.has(root)) {
+        const args = [...node.arguments]
+        const body = args.findIndex(isBody)
+        if (body !== -1 && body < args.length - 1) add(node, `passes ${root} an argument after its body`)
+        for (const a of args) {
+          if (ts.isObjectLiteralExpression(a) && a.properties.some((p) => keyName(p) === 'timeout'))
+            add(a, `gives ${root} a timeout option`)
+        }
+      }
+    }
+    ts.forEachChild(node, visit)
+  }
+  visit(sf)
+  return found
+}
+
+describe('[S0181] the unit tests set no fixed time limit', () => {
+  it('turns off vitest’s test and hook limits in the one config vitest reads', () => {
+    expect(globSync('vitest.{config,workspace}.*', { cwd: root })).toEqual([])
+    const test = viteConfig.test ?? {}
+    expect(test.testTimeout).toBe(0)
+    expect(test.hookTimeout).toBe(0)
+    expect(test.projects).toBeUndefined()
+  })
+
+  it('passes no time limit in the package scripts', () => {
+    const pkg = JSON.parse(readFileSync(`${root}/package.json`, 'utf8')) as { scripts: Record<string, string> }
+    expect(Object.values(pkg.scripts).filter((s) => /timeout/i.test(s))).toEqual([])
+  })
+
+  it('finds no per-test or per-hook limit in any test file or helper', () => {
+    const files = globSync('tests/**/*.ts', { cwd: root })
+    expect(files).toContain('tests/unit/fixtures/boot.ts') // helpers too
+    expect(files).toContain('tests/unit/app/galleryBuild.test.ts')
+    expect(files.flatMap((file) => timeLimits(readFileSync(`${root}/${file}`, 'utf8'), file))).toEqual([])
+  })
+
+  it.each([
+    ['a number after the body', "it('a', () => {}, 5000)\n"],
+    ['a variable after the body', "const LONG = 1\nit('a', async () => {}, LONG)\n"],
+    ['a timeout option before the body', "it('a', { timeout: 5000 }, () => {})\n"],
+    ['a quoted timeout option', "test('a', { 'timeout': 5000 }, () => {})\n"],
+    ['a timeout option on describe', "describe('a', { timeout: 5000 }, () => {})\n"],
+    ['a limit on a table test', "it.each([[1]])('a %s', (n) => { void n }, 5000)\n"],
+    ['a limit on a concurrent test', "test.concurrent('a', async () => {}, 5000)\n"],
+    ['a limit on a hook', 'beforeAll(async () => {}, 120_000)\n'],
+    ['a limit on an each-hook', 'afterEach(function () {}, 10)\n'],
+    ['vi.setConfig with testTimeout', "import { vi } from 'vitest'\nvi.setConfig({ testTimeout: 60_000 })\n"],
+    ['hookTimeout in shorthand', 'const hookTimeout = 1\nexport const c = { hookTimeout }\n'],
+  ])('refuses %s', (_label, code) => {
+    expect(timeLimits(code)).not.toEqual([])
+  })
+
+  it.each([
+    ['a setTimeout inside the body', "it('a', async () => { await new Promise((r) => setTimeout(r, 10)) })\n"],
+    ['a table test with no limit', "it.each([[1]])('a %s', (n) => { void n })\n"],
+    ['a hook with no limit', 'beforeAll(async () => { await Promise.resolve() })\n'],
+    ['a timeout option on something else', "export const f = () => fetch('/x', { timeout: 5 } as RequestInit)\n"],
+    ['a regex test call', "export const ok = /x/.test('x') && pattern.test('y', () => 1, 2)\nconst pattern = /y/\n"],
+  ])('accepts %s', (_label, code) => {
+    expect(timeLimits(code)).toEqual([])
   })
 })

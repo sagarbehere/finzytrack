@@ -815,3 +815,11 @@ Format:
 - Expected effect: the switch and the boot's open match a blocking journal by key and lineage only, with no ledger-set input to define. Metric: none; a user report of a shared file opened half-applied would reopen the question.
 - Status: new.
 - Owner approval: "Policy: block only A (Recommended)" (2026-11-29, in session, relayed by the coordinator; the option as put: "No code. Block the save's own workspace (also when its folder is moved or copied) and every copy reading its files; a file shared with another workspace is not blocked there, a stated limit. Rewords INV-32 (an invariant change, so an ADR) and adds one line to the user docs."). Covers S0180's hand-off and landing commits.
+
+## IMP-0089: the unit-test runners set no fixed per-test time limit (S0181, 2026-11-29)
+- Trigger: S0180's first hand-off push failed when two frontend unit tests hit vitest's default limits under load from another agent's suites (5005 ms on a test, a 10 s hook); a rerun with no change passed.
+- What changed: gate config and test: `frontend/vite.config.ts` sets `testTimeout: 0` and `hookTimeout: 0` (none); the 120 s limit on `galleryBuild.test.ts`'s build hook is gone; `frontend/tests/unit/gates.test.ts` pins both and scans the unit tests for any per-test or per-hook limit; `fixmeHelpers.test.ts` imports two small modules instead of the whole shell (1.3 s to 0.4 s unloaded).
+- PROCESS.md section: §6 (one sentence after the hang-detector rule).
+- Why: the owner's rule that a time limit on a gate check is a hang detector relative to the check's history (S0034) applied to the check, not to the tests inside it; vitest's defaults are fixed budgets of exactly the kind the rule forbids.
+- Expected effect: no push fails because a unit test was slow under load. Metric: pushes that fail on a test time limit and pass on rerun (expected zero); the gate timer's hang stops of the frontend unit tests.
+- Status: new.

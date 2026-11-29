@@ -85,13 +85,13 @@ const containsGallery = (files: string[]) =>
 
 let production: string[] = []
 let development: string[] = []
-// Two real builds run here, side by side; the hook's time is the builds' own.
+// Two real builds run here, side by side, in a hook with no time limit of its own (S0181).
 beforeAll(async () => {
   ;[production, development] = await Promise.all([
     viteBuild('production', undefined),
     viteBuild('development', 'development'),
   ])
-}, 120_000)
+})
 afterAll(() => {
   rmSync(out, { recursive: true, force: true })
 })

@@ -13,6 +13,8 @@ import { expectedToFail, planned, PlannedMissing } from '../fixme'
 const meta = { id: 'L9-01', due: 'M2', reason: 'capability not built' }
 // A file that "exists" for planned()'s check but cannot be imported: a built module whose import fails.
 const BROKEN = '/src/components/app/ExistsButBroken'
+// A built component with few imports.
+const SMALL_VUE = '/src/components/app/DestructiveButton.vue'
 
 afterEach(() => {
   vi.restoreAllMocks()
@@ -32,11 +34,12 @@ describe('planned()', () => {
     await expect(planned('/src/components/app/notBuiltYet')).rejects.toBeInstanceOf(PlannedMissing)
   })
 
+  // Two small modules (S0181): App.vue and main.ts pulled in the whole shell and took over 5 s under load.
   it('loads a file that exists, named as Vite resolves it', async () => {
-    expect(await planned<{ default: unknown }>('/src/App.vue')).toHaveProperty('default')
-    vi.spyOn(console, 'warn').mockImplementation(() => undefined) // main.ts mounts on a page with no #app
-    expect(await planned<object>('/src/main')).toBeDefined()
-    await expect(planned('/src/App')).rejects.toBeInstanceOf(PlannedMissing) // Vite needs `.vue` spelled out
+    expect(await planned<{ default: unknown }>(SMALL_VUE)).toHaveProperty('default')
+    expect(await planned<object>('/src/platform/os')).toHaveProperty('isApplePlatform')
+    await expect(planned(SMALL_VUE.slice(0, -4))).rejects.toBeInstanceOf(PlannedMissing) // Vite needs `.vue` spelled out
+    await expect(planned('/src/App')).rejects.toBeInstanceOf(PlannedMissing) // the folder src/app on a case-insensitive disk
   })
 
   it('passes on the error of a file that exists but fails to import, never calling it missing', async () => {
@@ -62,7 +65,7 @@ describe('the wrapped body rejects only while the planned module is missing', ()
   it('resolves and reports the error when the module exists but the body throws', async () => {
     const report = vi.spyOn(console, 'error').mockImplementation(() => undefined)
     const run = expectedToFail(meta, async () => {
-      await planned('/src/App.vue')
+      await planned(SMALL_VUE)
       expect('Delete').toBe('Cancel') // a buggy first implementation
     })
     await expect(run()).resolves.toBeUndefined()
