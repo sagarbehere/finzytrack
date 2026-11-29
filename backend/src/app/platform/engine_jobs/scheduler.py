@@ -558,16 +558,17 @@ class EngineJobs:
 
     # -- requests ---------------------------------------------------------------------------------------------
 
-    def start(self) -> JobTicket | Failed:
+    def start(self, *, hold_window: bool = False) -> JobTicket | Failed:
         """The boot (§5.1, §9.2): the scheduler thread starts, the engine lock is waited for, and the boot's own
-        `recover_all` is queued; its engine is the session's first. The boot's window ends with that job (§3; the
-        boot's open is BL-0152/BL-0154). Never waits for the lock or the engine."""
+        `recover_all` is queued; its engine is the session's first. Never waits for the lock or the engine. The boot's
+        window (§3: only the boot's own jobs start) ends with that job, or, with `hold_window`, only when the boot
+        calls `exclusive_ended` (S0184: the boot's open runs in it; the composition root holds it, `app.boot`)."""
         with self._guard:
             if self._started or self._closed:
                 return self._closing()
             self._started = True
         self._thread.start()
-        return self._ask(self._boot, self._closing())
+        return self._ask(lambda: self._boot(hold_window=hold_window), self._closing())
 
     def submit(self, spec: JobSpec, work: Work) -> JobTicket | Failed:
         """Queue a job; refused at once for a workspace that is not open or a full queue (§3). A kind the queue keeps
@@ -777,10 +778,10 @@ class EngineJobs:
 
     # -- requests on the scheduler thread ---------------------------------------------------------------------
 
-    def _boot(self) -> JobTicket | Failed:
+    def _boot(self, *, hold_window: bool) -> JobTicket | Failed:
         self._step(Boot())
         spec = JobSpec(kind="recover_all", workspace=None, waited_for=True, confirmed=False, owner="switch")
-        return self._submit(spec, self._recover_all or _recover_nothing, boot=True)
+        return self._submit(spec, self._recover_all or _recover_nothing, boot=not hold_window)
 
     def _submit(self, spec: JobSpec, work: Work, *, boot: bool) -> JobTicket | Failed:
         self._submitting = (spec, work, boot)
@@ -909,7 +910,7 @@ class EngineJobs:
         if job.worker is not None:
             job.worker.end()
         if job.boot:
-            self._follow.append(ExclusiveEnded())  # §3, §9.2: the boot ends with its job (its open: BL-0154)
+            self._follow.append(ExclusiveEnded())  # §3, §9.2: the boot's window ends with its job (unless held, S0184)
 
     def _lost_outcome(self, job_id: int) -> Failed:
         job = self._jobs.get(job_id)

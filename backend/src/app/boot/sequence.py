@@ -17,8 +17,15 @@
    record (`on_recovered`: the run `app.workspaces.open_workspace.OpenWorkspace.begin_recovery` numbered before the
    scheduler started, so the record accepts an open only after it; S0179, INV-32), then probes the workspace the boot
    was asked to open (read-only, `app.workspaces.probe`; never on a refused registry: no workspace opens then),
-   judges it (`app.boot.core.boot_end`), publishes the end once and logs `boot.ended`;
+   judges it (`app.boot.core.boot_end`, with the target's registry key when the registry knows the folder), and when
+   it is `Openable` publishes `Opening` and opens it (`app.boot.opening.BootOpener`, S0184: the open job, the record,
+   "last opened"); then it publishes the end once, with the undone notices (`app.boot.core.undone_notices`), logs
+   `boot.ended`, and ends the boot's window (`window_ended`: the scheduler's `exclusive_ended`, §3: only the boot's
+   own jobs start until the boot ends), on every path, a raise included;
 6. the bind and the handshake: the API answers from then on, `GET /api/boot` with `RECOVERING` until step 5 ends.
+
+The boot's target (S0184; ADR-0019, §9.2) is the composition root's: `--workspace` when given, else the registry's
+last opened workspace, else none (`NO_WORKSPACE`).
 
 The thread waits for the ticket without a time limit: the job ends, or `EngineJobs.close()` answers it
 (`ENGINE_UNAVAILABLE {closing}`). It is a daemon, so it never holds the process's exit. A probe that raises is the
@@ -32,6 +39,7 @@ from __future__ import annotations
 import threading
 import traceback
 from collections.abc import Callable
+from dataclasses import replace
 from pathlib import Path
 from typing import Protocol
 
@@ -43,14 +51,24 @@ from app.boot.core import (
     BootState,
     Ended,
     NewerAppState,
+    NotRecorded,
+    OpenFailed,
+    Opening,
     Recovering,
+    WorkspaceOpened,
     boot_end,
+    target_lineage,
+    undone_notices,
 )
+from app.platform.engine_jobs.opening import CacheOnShare, CloudOnly, EncryptedFile, NotLoadable, NotOpened
 from app.platform.engine_jobs.recovery import Blocking
 from app.platform.engine_jobs.scheduler import Done, Failed, Outcome
+from app.platform.errors import ErrorCode, error
 from app.platform.observability import EventSink
 from app.platform.observability.events import BOOT_ENDED, BOOT_INTERNAL_ERROR, BOOT_REGISTRY_REFUSED
 from app.workspaces.format.assess import ConfigInvalid, LedgerUnavailable, Look, Newer, Openable, WorkspaceProbe
+from app.workspaces.format.manifest import Manifest
+from app.workspaces.format.registry import Row
 
 type Probe = Callable[[Path], WorkspaceProbe]
 
@@ -67,10 +85,29 @@ class BootStatus(Protocol):
     def state(self) -> BootState: ...
 
 
-class Boot:
-    """The boot's published state (`state()`: one reference, replaced once) and the thread that ends it."""
+class Opener(Protocol):
+    """The boot's open of an `Openable` target (`app.boot.opening.BootOpener`)."""
 
-    __slots__ = ("_app", "_ended", "_log", "_on_recovered", "_probe", "_started", "_state", "_target")
+    def open(self, folder: str, manifest: Manifest, recovery: Outcome) -> WorkspaceOpened | OpenFailed | Blocked: ...
+
+
+class Boot:
+    """The boot's published state (`state()`: one reference, replaced at each step) and the thread that ends it."""
+
+    __slots__ = (
+        "_app",
+        "_ended",
+        "_key",
+        "_log",
+        "_on_recovered",
+        "_opener",
+        "_probe",
+        "_rows",
+        "_started",
+        "_state",
+        "_target",
+        "_window_ended",
+    )
 
     def __init__(
         self,
@@ -80,9 +117,17 @@ class Boot:
         log: EventSink,
         on_recovered: Callable[[Outcome], object] | None = None,
         app: AppProblem | None = None,
+        key: str | None = None,
+        rows: tuple[Row, ...] = (),
+        opener: Opener | None = None,
+        window_ended: Callable[[], object] | None = None,
     ) -> None:
         self._target = target
         self._app = app
+        self._key = key
+        self._rows = rows
+        self._opener = opener
+        self._window_ended = window_ended
         self._on_recovered = on_recovered
         self._probe = probe
         self._log = log
@@ -109,15 +154,19 @@ class Boot:
         return state if isinstance(state, Ended) else None
 
     def _run(self, recovery: Answer | Outcome) -> None:
-        outcome = recovery if isinstance(recovery, Done | Failed) else recovery.wait()
-        if outcome is None:  # pragma: no cover (a wait without a time limit returns the outcome)
-            return
-        if self._on_recovered is not None:
-            self._on_recovered(outcome)  # the open-workspace record's run (S0179), before the target is probed
-        end = self._end(outcome)
-        self._state = end
-        self._ended.set()
-        self._log(BOOT_ENDED, **_fields(end))
+        try:
+            outcome = recovery if isinstance(recovery, Done | Failed) else recovery.wait()
+            if outcome is None:  # pragma: no cover (a wait without a time limit returns the outcome)
+                return
+            if self._on_recovered is not None:
+                self._on_recovered(outcome)  # the open-workspace record's run (S0179), before the target is probed
+            end = self._end(outcome)
+            self._state = end
+            self._ended.set()
+            self._log(BOOT_ENDED, **_fields(end))
+        finally:
+            if self._window_ended is not None:
+                self._window_ended()  # §3: the boot's window ends with the boot, on every path (S0184)
 
     def _end(self, outcome: Outcome) -> Ended:
         target = self._target
@@ -134,7 +183,22 @@ class Boot:
                 exception="".join(traceback.format_exception(exc)),
             )
             probe = WorkspaceProbe(Look("unreadable"))  # judged like a folder the system would not show
-        return boot_end(outcome, str(target), probe)
+        folder = str(target)
+        notices = undone_notices(outcome, self._rows, folder, self._key, target_lineage(probe))
+        end = replace(boot_end(outcome, folder, probe, key=self._key), notices=notices)
+        if not isinstance(end.workspace, Openable) or self._opener is None:
+            return end
+        self._state = Opening(folder, notices)
+        try:
+            opened = self._opener.open(folder, end.workspace.manifest, outcome)
+        except Exception as exc:  # noqa: BLE001 (the boot thread's catch-all, ARCHITECTURE.md §6.3)
+            self._log(
+                BOOT_INTERNAL_ERROR,
+                exception_type=type(exc).__name__,
+                exception="".join(traceback.format_exception(exc)),
+            )
+            opened = OpenFailed(Failed(error(ErrorCode.INTERNAL)))
+        return replace(end, workspace=opened)
 
 
 def _app_fields(problem: AppProblem) -> dict[str, object]:
@@ -158,8 +222,12 @@ def _fields(end: Ended) -> dict[str, object]:
     match end.workspace:
         case None:
             out["phase"] = "NO_WORKSPACE"
-        case Openable():
+        case Openable():  # pragma: no cover (an Openable target is opened; kept for a boot without an opener)
             out["phase"] = "READY"
+        case WorkspaceOpened(mirror=mirror):
+            out["phase"] = mirror
+        case OpenFailed(cause=cause):
+            out |= {"phase": "NOT_OPENED", "reason": _open_reason(cause)}
         case LedgerUnavailable(reason=reason):
             out |= {"phase": "LEDGER_UNAVAILABLE", "reason": reason}
         case ConfigInvalid(reason=reason):
@@ -174,3 +242,22 @@ def _fields(end: Ended) -> dict[str, object]:
     if end.engine is not None:
         out["engine"] = end.engine.reason
     return out
+
+
+def _open_reason(cause: object) -> str:
+    """The open's failure as a closed reason for the log (never a path, INV-23)."""
+    match cause:
+        case NotOpened(error=err) | Failed(error=err):
+            return str(err.code).lower()
+        case EncryptedFile():
+            return "encrypted"
+        case NotLoadable(why=why):
+            return why
+        case CacheOnShare():
+            return "cache_on_share"
+        case CloudOnly():
+            return "cloud_unavailable"
+        case NotRecorded():
+            return "not_recorded"
+        case _:  # pragma: no cover (the failure's union is closed)
+            return "internal"

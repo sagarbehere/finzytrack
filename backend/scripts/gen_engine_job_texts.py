@@ -85,6 +85,7 @@ CODES = (
     ErrorCode.PLAN_UNKNOWN,
     ErrorCode.PREVIEW_STALE,
     ErrorCode.UNPROMOTED_MUTATOR_ON_REAL_LEDGER,
+    ErrorCode.WORKSPACE_NOT_OPENED,  # S0184: the boot's open
     ErrorCode.INTERNAL,
 )
 
@@ -190,6 +191,31 @@ JOB: tuple[Row, ...] = (
         "the open refused `cloud_unavailable`: a ledger file only in the cloud that Windows could not download "
         "(S0149, BL-0283)",
         lambda: jt.cloud_unavailable_text(FILE),
+    ),
+    (
+        "msg:open.encrypted",
+        "the boot's open refused `encrypted`: the ledger includes an encrypted file (ADR-0059; S0184)",
+        lambda: jt.encrypted_cause(FILE),
+    ),
+    (
+        "msg:open.number_failed",
+        "the boot's open: Beancount's arithmetic failed on a transaction, line known (S0098; S0184)",
+        lambda: jt.not_loadable_cause(FILE, 12),
+    ),
+    (
+        "msg:open.beancount_failed",
+        "the boot's open: Beancount's own load raised, no line known (S0098; S0184)",
+        lambda: jt.not_loadable_cause(FILE, None),
+    ),
+    (
+        "msg:open.not_recorded",
+        "the boot's open reached `Opened`, but the registry could not add the new folder: closed again (S0184)",
+        lambda: jt.not_recorded_cause(None),
+    ),
+    (
+        "msg:open.not_recorded_errno",
+        "the same, the write failed with an error the system answered (S0184)",
+        lambda: jt.not_recorded_cause(28),
     ),
 )
 

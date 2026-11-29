@@ -480,6 +480,22 @@ class RebuildResult(Message):
     line: int | None = Field(ge=1)
 
 
+class IdentifyParams(Message):
+    """`identify` (S0184; engine-jobs §6.3): the identities of the folder at `path`, for the registry (ADR-0017: one
+    row per folder, deduplicated by its `path_key`). Read only: it resolves the path and writes nothing."""
+
+    path: AbsPath
+
+
+class IdentifyResult(Message):
+    """`identify`'s answer: `canonical`, the path with every link resolved and each existing component in the volume's
+    stored spelling (to open the folder and show it), and `key`, its `path_key` (to compare it; §6.3). Both are
+    `ledger.paths.identify`'s."""
+
+    canonical: AbsPath
+    key: AbsPath
+
+
 class OpenParams(Message):
     """`open` (S0088; engine-jobs §2, §7; BL-0152): the overlay load of the ledger rooted at `root` and its publish
     (`design/specs/mirror/publish.md` §4) into `<app cache>/workspaces/<workspace_key>/mirror/`, the app cache being
@@ -854,6 +870,13 @@ OPS: dict[str, OpSpec] = {
             "today": "2026-11-08",
             "built_at": "2026-11-08T10:00:00+05:30",
         },
+        needs_engine_lock=True,
+    ),
+    "identify": OpSpec(
+        IdentifyParams,
+        IdentifyResult,
+        {"canonical": "/ledgers/Books", "key": "/ledgers/books"},
+        {"path": "/ledgers/books"},
         needs_engine_lock=True,
     ),
     "open": OpSpec(

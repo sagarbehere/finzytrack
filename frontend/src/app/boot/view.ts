@@ -4,7 +4,8 @@
 // next step; app.api.boot, app.boot.text). The app's own problem comes first (S0183: a refused workspace registry; no
 // workspace was assessed then, and no Retry in the app can help it). Then an engine problem: it is why the saves could
 // not be checked, and the workspace's "could not check" problem would only repeat it. Only APP_READY with a READY
-// workspace opens the shell. The frontend boot machine of ARCHITECTURE.md §7
+// (or WARMING: open, saves wait for the mirror; S0184) workspace opens the shell; while the workspace opens (OPENING)
+// the shell says so. The frontend boot machine of ARCHITECTURE.md §7
 // arrives with the boot's first user event (Retry, BL-0154, BL-0333); today the boot has none, only a poll.
 import type { BootData } from '../../api/schemas'
 
@@ -16,6 +17,7 @@ export interface BootWorkspace {
 export type BootView =
   | { kind: 'ready'; workspace: BootWorkspace }
   | { kind: 'recovering' }
+  | { kind: 'opening'; workspace: BootWorkspace }
   | { kind: 'welcome' }
   | {
       kind: 'problem'
@@ -43,13 +45,23 @@ export function bootView(data: BootData): BootView {
       workspace,
     }
   }
-  if (data.app.phase === 'APP_READY' && workspace !== null && data.workspace?.phase === 'READY') {
+  const phase = data.workspace?.phase
+  if (data.app.phase === 'APP_READY' && workspace !== null && (phase === 'READY' || phase === 'WARMING')) {
     return { kind: 'ready', workspace }
+  }
+  if (data.app.phase === 'APP_READY' && workspace !== null && phase === 'OPENING') {
+    return { kind: 'opening', workspace }
   }
   return { kind: 'welcome' }
 }
 
-/** The poll interval for the answer last seen: only while the boot is recovering. */
+/** The poll interval for the answer last seen: only while the boot recovers or opens its workspace. */
 export function bootPollMs(data: BootData | undefined): number | false {
-  return data?.app.phase === 'RECOVERING' ? BOOT_POLL_MS : false
+  if (data === undefined) return false
+  return data.app.phase === 'RECOVERING' || data.workspace?.phase === 'OPENING' ? BOOT_POLL_MS : false
+}
+
+/** The notices the boot asks for (S0184: one per workspace whose interrupted save it undid), in its own words. */
+export function bootNotices(data: BootData | undefined): readonly string[] {
+  return data?.notices.map((n) => n.text) ?? []
 }

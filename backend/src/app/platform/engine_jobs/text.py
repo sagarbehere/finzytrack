@@ -16,6 +16,7 @@ from __future__ import annotations
 from dataclasses import dataclass
 from typing import Final
 
+from app.platform.engine_jobs import recovery_text
 from app.platform.engine_jobs.queue import cancel_offered
 from app.platform.engine_jobs.recovery_text import not_downloaded
 from app.platform.engine_jobs.scheduler import DISPLAY_DELAY, JobsStatus, ShownPhase
@@ -118,21 +119,58 @@ cannot start; an incompatible one, a damaged install); the app closing; the app 
 (S0102, BL-0244)."""
 
 
+OPEN_REFUSED: Final = "Finzytrack cannot open this workspace."
+LEDGER_NOT_CHANGED: Final = "Your ledger files are not changed."
+
+
+def cache_on_share_cause(folder: str) -> str:
+    """Why the open refused `cache_on_share` (S0134): `folder`, the first folder of the cache's path on the share."""
+    return (
+        f"Finzytrack's cache is in {folder}, which is on a network share. Finzytrack keeps its cache only on a local "
+        "disk."
+    )
+
+
 def cache_on_share_text(folder: str) -> str:
     """§11, the open refused `cache_on_share` (S0134, BL-0298; owner, 2026-11-19: "Ok. Option 1 for Bl-0298."):
     `folder`, the first folder of the cache's path on the share, as the engine named it."""
-    return (
-        f"Finzytrack cannot open this workspace. Finzytrack's cache is in {folder}, which is on a network share. "
-        "Finzytrack keeps its cache only on a local disk. Your ledger files are not changed."
-    )
+    return f"{OPEN_REFUSED} {cache_on_share_cause(folder)} {LEDGER_NOT_CHANGED}"
+
+
+def cloud_unavailable_cause(path: str) -> str:
+    """Why the open refused `cloud_unavailable` (S0149): the file, by its name."""
+    return not_downloaded(last_name(path))
 
 
 def cloud_unavailable_text(path: str) -> str:
     """§11, the open refused `cloud_unavailable` (S0149, BL-0283): `path`, the ledger file Windows could not download,
     as the engine named it; the text names the file."""
+    return f"{OPEN_REFUSED} {cloud_unavailable_cause(path)} {LEDGER_NOT_CHANGED}"
+
+
+def encrypted_cause(path: str) -> str:
+    """§11, the open refused `encrypted` (ADR-0059; S0184): the encrypted file, by its name."""
+    return f"{last_name(path)} is encrypted. This version of Finzytrack does not read encrypted ledger files."
+
+
+def not_loadable_cause(path: str, line: int | None) -> str:
+    """§11, Beancount's own load raised on the ledger (S0098; S0184): with the transaction's line when known."""
+    name = last_name(path)
+    if line is not None:
+        return (
+            f"Beancount cannot compute an amount of the transaction on line {line} of {name}, and bean-check fails "
+            "there too. Check its numbers: one with more than 28 digits, or a quantity of 0 with a total price or cost."
+        )
     return (
-        f"Finzytrack cannot open this workspace. {not_downloaded(last_name(path))} Your ledger files are not changed."
+        f"Beancount cannot load your ledger ({name}). bean-check fails on it too. A plugin of the ledger may have made "
+        "an entry Beancount cannot check."
     )
+
+
+def not_recorded_cause(errno: int | None) -> str:
+    """§11, an opened folder the registry could not add (S0184): it is not opened; the system's answer when known."""
+    base = "Finzytrack could not add this workspace to its list of workspaces, so it did not open it."
+    return base if errno is None else f"{base} The system answered: {recovery_text.system_answer(errno)}."
 
 
 def unavailable_text(details: EngineUnavailableDetails) -> str:

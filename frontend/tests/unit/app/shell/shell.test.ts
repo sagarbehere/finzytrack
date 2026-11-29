@@ -9,7 +9,7 @@ import { createMemoryHistory } from 'vue-router'
 import App from '../../../../src/App.vue'
 import type { BootData } from '../../../../src/api/schemas'
 import { installShellApp } from '../../../../src/app/install'
-import { bootAnswers, readyAnswer, recoveringAnswer } from '../../fixtures/boot'
+import { bootAnswers, openingAnswer, readyAfterUndoAnswer, readyAnswer, recoveringAnswer } from '../../fixtures/boot'
 
 /** Each request takes the next answer (the last repeats): a boot answer, 'fail' (no answer from the server) or
  * 'hang' (no answer yet). */
@@ -153,6 +153,28 @@ describe('[CAP-DATA-BOOT] the boot states inside the shell', () => {
     expect(nav.findAll('a')).toHaveLength(0)
     expect(nav.findAll('[aria-disabled="true"]')).toHaveLength(9)
     expect(w.get('header input').attributes('disabled')).toBeDefined()
+  })
+
+  it('shows the workspace opening with the menu inactive, then the shell once it has opened (S0184)', async () => {
+    const w = await mountShell([openingAnswer])
+    expect(w.get('main [role="status"] h1').text()).toBe('Opening Personal…')
+    expect(document.title).toBe('Opening Personal…')
+    expect(w.get('nav[aria-label="Main"]').findAll('a')).toHaveLength(0)
+  })
+
+  it("shows the boot's undone notice in the notice band once, and Dismiss removes it (S0184)", async () => {
+    const w = await mountShell([readyAfterUndoAnswer])
+    const band = () => w.findAll('[role="status"]').filter((e) => e.text().includes('interrupted save'))
+    expect(band()).toHaveLength(1)
+    expect(band()[0]?.text()).toContain('Finzytrack undid an interrupted save in Personal.')
+    expect(w.get('nav[aria-label="Main"]').findAll('a')).toHaveLength(9) // the shell opened beside the notice
+    await band()[0]?.get('button[aria-label="Dismiss"]').trigger('click')
+    expect(band()).toHaveLength(0)
+  })
+
+  it('shows no notice when the boot undid nothing', async () => {
+    const w = await mountShell([readyAnswer])
+    expect(w.findAll('[role="status"]').filter((e) => e.text().includes('interrupted save'))).toHaveLength(0)
   })
 
   it.each(Object.keys(bootAnswers) as (keyof typeof bootAnswers)[])(

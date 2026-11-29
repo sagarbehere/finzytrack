@@ -26,6 +26,13 @@ const emit = defineEmits<{ retry: [] }>()
         </div>
         <p class="text-sm">Finzytrack checks for changes that were not finished, then opens your workspace.</p>
       </template>
+      <template v-else-if="props.view.kind === 'opening'">
+        <h1 class="text-lg font-bold">{{ bootHeading(props.view) }}</h1>
+        <div aria-hidden="true" class="bg-muted h-1 overflow-hidden rounded-full">
+          <div class="bg-primary h-1 w-2/5 animate-pulse rounded-full"></div>
+        </div>
+        <p class="text-sm">Finzytrack reads your ledger, then opens your workspace.</p>
+      </template>
       <template v-else-if="props.view.kind === 'welcome'">
         <h1 class="text-lg font-bold">{{ bootHeading(props.view) }}</h1>
         <p class="text-sm">No workspace is open.</p>

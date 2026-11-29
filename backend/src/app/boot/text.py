@@ -159,3 +159,22 @@ def boot_engine_words(details: EngineUnavailableDetails) -> EngineWords:
             return EngineWords(
                 "Finzytrack is closing.", "No workspace opens.", "Open Finzytrack again.", retryable=False
             )
+
+
+def not_opened_next_step(reason: str) -> str:
+    """`WORKSPACE_NOT_OPENED`'s next step by reason (S0184): the boot offers no Retry yet (BL-0333), so each ends with
+    opening Finzytrack again."""
+    match reason:
+        case "encrypted":
+            return "Open Finzytrack again once the ledger no longer includes an encrypted file."
+        case "number_failed" | "beancount_failed":
+            return "Fix the ledger until bean-check passes, then open Finzytrack again."
+        case "cache_on_share":
+            return "Open Finzytrack again with its cache on a local disk."
+        case "cloud_unavailable":
+            return "Check that you are online and that the sync app is running, then open Finzytrack again."
+        case _:  # not_recorded
+            return (
+                "Check that Finzytrack may write workspaces.json and that the disk has space. Then open Finzytrack "
+                "again."
+            )

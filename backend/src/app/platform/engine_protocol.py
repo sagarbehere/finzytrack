@@ -37,6 +37,7 @@ from app.platform.engine import (
     EngineRefusal,
     EntryKind,
     EntrySeen,
+    FolderIdentity,
     GateReached,
     InspectedFile,
     JournalFile,
@@ -85,6 +86,7 @@ OPS = (
     "save",
     "save_outcome",
     "rebuild",
+    "identify",
     "open",
     "preview",
     "create",
@@ -138,6 +140,7 @@ ABS_PATHS: Final[tuple[tuple[str, tuple[str, ...]], ...]] = (
     ("save", ("root", "changes.*.path", "app_local_data", "confine.path")),
     ("save_outcome", ("app_local_data", "targets.*.path")),
     ("rebuild", ("root", "app_local_data")),
+    ("identify", ("path",)),
     ("open", ("root", "app_local_data")),
     ("preview", ("root", "app_local_data")),
     ("create", ("target",)),
@@ -724,6 +727,18 @@ def _open(result: Mapping[str, object]) -> OpenAnswer:
 def decode_open(result: Mapping[str, object]) -> OpenAnswer | Violation:
     """The `open` result (S0088)."""
     return _decoded(_open, result)
+
+
+def _identify(result: Mapping[str, object]) -> FolderIdentity:
+    o = _keys(dict(result), frozenset({"canonical", "key"}), "the identify result")
+    return FolderIdentity(
+        canonical=cast("str", _path(o["canonical"], "canonical")), key=cast("str", _path(o["key"], "key"))
+    )
+
+
+def decode_identify(result: Mapping[str, object]) -> FolderIdentity | Violation:
+    """The `identify` result (S0184): a folder's canonical path and its `path_key` (engine-jobs §6.3)."""
+    return _decoded(_identify, result)
 
 
 _PREVIEW = frozenset(

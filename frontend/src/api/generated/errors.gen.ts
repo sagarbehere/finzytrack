@@ -29,6 +29,7 @@ export const serverErrorClasses = {
   UNPROMOTED_MUTATOR_ON_REAL_LEDGER: 'forbidden',
   VALIDATION_FAILED: 'invalid',
   WORKSPACE_NOT_OPEN: 'conflict',
+  WORKSPACE_NOT_OPENED: 'conflict',
   WORKSPACE_NOT_READY: 'conflict',
   WORKSPACE_UNKNOWN: 'not_found',
   WRITES_PAUSED: 'conflict',

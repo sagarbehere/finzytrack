@@ -6,7 +6,13 @@
 import type { Page } from '@playwright/test'
 
 import type { BootData } from '../src/api/schemas'
-import { bootAnswers, readyAnswer, recoveringAnswer } from '../tests/unit/fixtures/boot'
+import {
+  bootAnswers,
+  openingAnswer,
+  readyAfterUndoAnswer,
+  readyAnswer,
+  recoveringAnswer,
+} from '../tests/unit/fixtures/boot'
 import { checkA11y, expect, test } from './harness/fixtures'
 import { settled, shortcutKeys } from './keys'
 
@@ -89,6 +95,27 @@ test.describe('[CAP-DATA-BOOT] boot states inside the shell', () => {
     expect(after).toBe(3)
     await page.waitForTimeout(1500) // no polling once the boot has ended
     expect(served.count()).toBe(after)
+  })
+
+  test('while the workspace opens the shell says so and polls; then the undone notice shows in the band (S0184)', async ({
+    page,
+  }) => {
+    const served = await serveBoot(page, [openingAnswer, openingAnswer, readyAfterUndoAnswer])
+    await page.goto('/accounts')
+    const status = page.getByRole('main').getByRole('status')
+    await expect(status.getByRole('heading', { level: 1 })).toHaveText('Opening Personal…')
+    await expect(nav(page).getByRole('link')).toHaveCount(0)
+    await checkA11y(page)
+    await expect(nav(page).getByRole('link')).toHaveCount(9)
+    expect(served.count()).toBe(3)
+    const notice = page.getByRole('status').filter({ hasText: 'Finzytrack undid an interrupted save in Personal.' })
+    await expect(notice).toHaveCount(1)
+    await checkA11y(page)
+    // INV-33: Dismiss is reached and pressed with the keyboard
+    const dismiss = notice.getByRole('button', { name: 'Dismiss' })
+    await dismiss.focus()
+    await page.keyboard.press('Enter')
+    await expect(notice).toHaveCount(0)
   })
 
   for (const [state, answer] of Object.entries(bootAnswers)) {

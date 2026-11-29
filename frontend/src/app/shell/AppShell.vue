@@ -9,6 +9,7 @@ import { useRoute } from 'vue-router'
 
 import { TooltipProvider } from '../../components/ui/tooltip'
 import BootScreen from '../boot/BootScreen.vue'
+import { useNotices } from '../notices'
 import { bootHeading, useBoot } from '../boot/useBoot'
 import AppSidebar from './AppSidebar.vue'
 import type { ShortcutAction } from './keymap'
@@ -22,6 +23,16 @@ import { useShortcuts } from './useShortcuts'
 
 const boot = useBoot()
 const view = boot.view
+// The boot's notices go to the notice band (S0184: "Finzytrack undid an interrupted save in <workspace>."), each once.
+const notices = useNotices()
+const shownBootNotices = new Set<string>()
+watchEffect(() => {
+  for (const text of boot.notices.value) {
+    if (shownBootNotices.has(text)) continue // once: a dismissed notice stays dismissed while the boot polls
+    shownBootNotices.add(text)
+    notices.show({ id: `boot-notice-${String(shownBootNotices.size)}`, tone: 'info', title: text, body: '' })
+  }
+})
 const ready = computed(() => (view.value.kind === 'ready' ? view.value : null))
 const workspace = computed(() => {
   const v = view.value

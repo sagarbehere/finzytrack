@@ -9,6 +9,10 @@ store, each with `workspace_opened(key)` and `workspace_closed()`) what the tabl
 Each listener is called under the record's lock; neither listener calls back into the record, so the lock order is
 always record first.
 
+**No open while the app has a problem** (S0183 verifier; INV-12, INV-29; S0184): built with `app_problem` True (the
+workspace registry is one this app may not write, `app.boot.core.assess_app`), the shell refuses every
+`WorkspaceLoaded` (`app_problem`) before the table sees it, so no route or boot step can record an open then.
+
 `access` reads the published record without the lock and does no I/O (the gate runs on the event loop,
 `app.api.workspace`). `{ws}` resolves only through the caller's `Registry` (INV-28): the composition root passes the
 workspace registry (`app.workspaces.registry.WorkspaceRegistry`, S0182), read from memory.
@@ -32,6 +36,7 @@ from app.workspaces.open_record import (
     Refused,
     ToldClosed,
     ToldOpened,
+    WorkspaceLoaded,
     access,
     initial,
     transition,
@@ -58,11 +63,12 @@ class Listener(Protocol):
 
 
 class OpenWorkspace:
-    __slots__ = ("_listeners", "_lock", "_record", "_registry")
+    __slots__ = ("_app_problem", "_listeners", "_lock", "_record", "_registry")
 
-    def __init__(self, registry: Registry, listeners: Sequence[Listener]) -> None:
+    def __init__(self, registry: Registry, listeners: Sequence[Listener], *, app_problem: bool = False) -> None:
         self._registry = registry
         self._listeners = tuple(listeners)
+        self._app_problem = app_problem
         self._record = initial()
         self._lock = threading.Lock()
 
@@ -73,6 +79,8 @@ class OpenWorkspace:
         return access(self._record.phase, key, registered=self._registry.registered(key))
 
     def handle(self, event: Event) -> tuple[Effect, ...]:
+        if self._app_problem and isinstance(event, WorkspaceLoaded):
+            return (Refused("app_problem"),)
         with self._lock:
             step = transition(self._record, event)
             for effect in step.effects:

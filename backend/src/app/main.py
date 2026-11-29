@@ -10,8 +10,9 @@ through it (S0030; review:27 §1(d)), since the CLI is the one channel between a
 
 **The boot** (S0173, L10-04; `app.boot.sequence` gives the whole order): the app folder, the log, the services that
 need no setup decision, the scheduler's start with the boot's `recover_all`, then the boot's own thread, which waits
-for that job and assesses the workspace `--workspace` names, read-only (a missing one is `LEDGER_UNAVAILABLE`, never
-created, and never stops the start); `GET /api/boot` answers from the handshake on.
+for that job, assesses the workspace `--workspace` names (else the registry's last opened one, S0184), read-only (a
+missing one is `LEDGER_UNAVAILABLE`, never created, and never stops the start), and opens it when it may
+(`app.boot.opening`: the open job, the record, "last opened"); `GET /api/boot` answers from the handshake on.
 
 The API (`app.api.create_app`, S0046) is served by uvicorn on that socket (S0048, BL-0105), with the container the
 composition root builds (`SidecarContainer`: the version, uuid7 ids, the open-workspace record as the workspace gate
@@ -80,6 +81,7 @@ from fastapi import FastAPI
 from app.api import ApiContainer, create_app
 from app.api.container import EngineStatusSource
 from app.boot.core import assess_app
+from app.boot.opening import BootOpener, boot_target
 from app.boot.sequence import Boot, BootStatus
 from app.domain.text import UntrustedText
 from app.platform.adapters.app_folder import AppFolder, AppFolderRefusal
@@ -311,17 +313,33 @@ def wire(args: Args, folder: AppFolder, log: EventSink, app_version: str) -> Wir
     # (INV-28). One this app may not write (damaged, newer, unreadable) refuses every change and stops the boot in an
     # app phase of its own, with no workspace opened (`assess_app`; S0183, BL-0341).
     registry = WorkspaceRegistry.load(folder, clock=clock)
-    workspaces = OpenWorkspace(registry, (jobs, plans))
+    app_problem = assess_app(registry.state(), str(folder.path / REGISTRY_FILE))
+    # S0183's verifier (S0184): no open is recorded while the registry is refused, whatever asks for it
+    workspaces = OpenWorkspace(registry, (jobs, plans), app_problem=app_problem is not None)
     run = workspaces.begin_recovery()  # the boot's recover-all, numbered before the scheduler queues it (INV-32)
     if isinstance(run, Refused):  # pragma: no cover (a new record is shut and has run nothing)
         msg = f"the boot's recover-all was refused: {run.reason}"
         raise RuntimeError(msg)  # noqa: TRY004 (a broken invariant, not a wrong argument type)
+    # The boot's target (S0184; ADR-0019, engine-jobs §9.2): `--workspace`, else the workspace opened last
+    target, key = boot_target(args.workspace, registry)
+    opener = BootOpener(
+        jobs=jobs,
+        registry=registry,
+        record=workspaces,
+        clock=clock,
+        app_local_data=args.app_local_data.resolve(),
+        log=log,
+    )
     boot = Boot(
-        args.workspace,
+        target,
         probe=probe_workspace,
         log=log,
         on_recovered=partial(workspaces.finish_recovery, run),
-        app=assess_app(registry.state(), str(folder.path / REGISTRY_FILE)),
+        app=app_problem,
+        key=key,
+        rows=registry.rows(),
+        opener=opener,
+        window_ended=jobs.exclusive_ended,  # the boot's window is held until the boot ends (`main`: hold_window)
     )
     return Wiring(
         clock=clock,
@@ -509,7 +527,7 @@ def main(argv: list[str] | None = None) -> int:
     try:
         # never waits: the lock wait and the boot's recover-all run on their own threads (S0058); the boot's own
         # thread then assesses the workspace asked for, on the recovered files (S0173; app.boot.sequence)
-        wiring.boot.start(wiring.jobs.start())
+        wiring.boot.start(wiring.jobs.start(hold_window=True))  # the boot ends its window (S0184)
         with bind(args.port) as sock:
             config = server_config(create_app(lambda: wiring.api), sock)
             config.load()  # a configuration uvicorn refuses fails here, before the handshake

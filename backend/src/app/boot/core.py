@@ -26,27 +26,37 @@ included, is `NEWER_APP_STATE` (ADR-0019 refuses newer app state and rejects a r
 system refused is `APP_CONFIG_UNREADABLE` (no ADR names it; a phase of its own so its next step can be true). The
 boot stays `RECOVERING` until its recover-all ends either way (ADR-0063: recovery before anything else).
 
+**The open** (S0184, BL-0154): an `Openable` target is then opened (`app.boot.opening`; the boot is `Opening`
+meanwhile), and the boot ends with `WorkspaceOpened` (`READY` or `WARMING`) or `OpenFailed` (the open's own answer, the
+job's failure, or a new folder the registry could not record), or `Blocked` when the open-workspace record refuses it
+as blocked. A blocking journal is matched by the target's registry key (when the registry knows the folder) and its
+lineage (step 3). **The notices** (`undone_notices`): one `msg:recovery.undone` per workspace whose save the boot's
+recover-all undid (its report's `undone`), never for a journal kept, blocking or absent; each names the workspace by
+its registry row (by key, then by lineage), else the target's folder when the journal is the target's, else "an
+unknown workspace".
+
 `app_phase` names ADR-0019's app phases the boot reaches today: `RECOVERING`, `APP_CONFIG_INVALID`,
 `NEWER_APP_STATE`, `APP_CONFIG_UNREADABLE`, `NO_WORKSPACE`, `APP_READY` (`APP_UPGRADE_PENDING` arrives with the
-migration framework, M3). The boot's
-own open of an `Openable` target (the open job, the registry's "last opened", `WARMING`) is BL-0154's: the boot ends
-at the assessment for now. **Deviation from EP-17** (S0173 journal): the boot is one event with two outcomes, so it is
-this function and a tagged union, not a transition table; the table comes with the boot's second event (Retry, Cancel,
-the open's end; BL-0154).
+migration framework, M3); while the target opens the app is `APP_READY` and the workspace `OPENING`.
+**Deviation from EP-17** (S0173 journal): the boot is a sequence of steps with one outcome each and no user event, so
+it is these functions and tagged unions, not a transition table; the table comes with the boot's first user event
+(Retry, Cancel, Open another workspace; BL-0333).
 """
 
 from __future__ import annotations
 
 from dataclasses import dataclass
+from pathlib import PurePath
 from typing import Literal
 
+from app.platform.engine_jobs.opening import CacheOnShare, CloudOnly, EncryptedFile, NotLoadable, NotOpened
 from app.platform.engine_jobs.recovery import Blocking, NotRecovered, Report, blocking_for
-from app.platform.engine_jobs.recovery_text import APP_FOLDER_CAUSES
+from app.platform.engine_jobs.recovery_text import APP_FOLDER_CAUSES, undone_notice
 from app.platform.engine_jobs.scheduler import Done, Failed, Outcome
 from app.platform.errors import AppConfigInvalidReason, EngineUnavailableDetails
 from app.workspaces.format.assess import FolderAssessment, WorkspaceProbe, assess_workspace, read_bounded
 from app.workspaces.format.manifest import Manifest
-from app.workspaces.format.registry import FORMAT, Registry, RegistryInvalid, RegistryNewer
+from app.workspaces.format.registry import FORMAT, Registry, RegistryInvalid, RegistryNewer, Row
 from app.workspaces.registry import RegistryState, RegistryUnreadable
 
 type AppPhase = Literal[
@@ -111,22 +121,65 @@ class Blocked:
     cause: Blocking | NotRecovered
 
 
-type TargetEnd = FolderAssessment | Blocked
+type Mirror = Literal["READY", "WARMING"]
+
+
+@dataclass(frozen=True, slots=True)
+class WorkspaceOpened:
+    """The target is open (S0184): `key` its registry key, `mirror` whether saves can pass the gate yet (`WARMING`
+    until a generation is published, ADR-0015), `recorded` whether "last opened" was written (False: the registry
+    could not write it, and the key was already known)."""
+
+    key: str
+    mirror: Mirror
+    recorded: bool
+
+
+@dataclass(frozen=True, slots=True)
+class NotRecorded:
+    """The open reached `Opened`, but the registry could not add the new folder (`reason`: its refusal, or
+    `write_failed` with the system's `errno`): the open-workspace record closed it again, so nothing serves a key the
+    registry does not know (INV-28)."""
+
+    reason: str
+    errno: int | None
+
+
+type OpenFailure = NotOpened | EncryptedFile | NotLoadable | CacheOnShare | CloudOnly | Failed | NotRecorded
+
+
+@dataclass(frozen=True, slots=True)
+class OpenFailed:
+    """The target was assessed openable, but did not open: the open's answer, the job's failure, or `NotRecorded`."""
+
+    cause: OpenFailure
+
+
+type TargetEnd = FolderAssessment | Blocked | WorkspaceOpened | OpenFailed
 
 
 @dataclass(frozen=True, slots=True)
 class Ended:
-    """The boot has ended: `target` the folder it was asked to open (None: none), `workspace` its assessment (None
-    with no target, or with an app problem), `engine` the boot's engine problem (None: none), `app` the app's own
-    problem (None: none; S0183)."""
+    """The boot has ended: `target` the folder it was asked to open (None: none), `workspace` its assessment or its
+    open's end (None with no target, or with an app problem), `engine` the boot's engine problem (None: none), `app`
+    the app's own problem (None: none; S0183), `notices` the undone notices (S0184)."""
 
     target: str | None
     workspace: TargetEnd | None
     engine: EngineUnavailableDetails | None
     app: AppProblem | None = None
+    notices: tuple[str, ...] = ()
 
 
-type BootState = Recovering | Ended
+@dataclass(frozen=True, slots=True)
+class Opening:
+    """The target was assessed openable and its open job is queued or running (S0184)."""
+
+    target: str
+    notices: tuple[str, ...] = ()
+
+
+type BootState = Recovering | Opening | Ended
 
 
 def _no_engine_reason(why: str) -> Literal["stopped_often", "cannot_start", "incompatible"] | None:
@@ -158,6 +211,11 @@ def engine_problem(recovery: Outcome) -> EngineUnavailableDetails | None:
             return None
 
 
+def target_lineage(probe: WorkspaceProbe) -> str | None:
+    """The lineage id of the target's manifest, when the probe read one."""
+    return _lineage(probe)
+
+
 def _lineage(probe: WorkspaceProbe) -> str | None:
     if probe.manifest_bytes is None:
         return None
@@ -166,8 +224,13 @@ def _lineage(probe: WorkspaceProbe) -> str | None:
 
 
 def boot_end(
-    recovery: Outcome, target: str | None, probe: WorkspaceProbe | None, app: AppProblem | None = None
+    recovery: Outcome,
+    target: str | None,
+    probe: WorkspaceProbe | None,
+    app: AppProblem | None = None,
+    key: str | None = None,
 ) -> Ended:
+    """The boot's judgement before any open: `key` is the target's registry key when the registry knows its folder."""
     engine = engine_problem(recovery)
     if app is not None:  # no workspace opens while the app's registry is refused: the target is not assessed
         return Ended(target, None, engine, app)
@@ -176,18 +239,59 @@ def boot_end(
     report = recovery.value if isinstance(recovery, Done) and isinstance(recovery.value, Report) else None
     if report is None and isinstance(recovery, Failed):
         blockers = blocking_for(recovery.error, workspace_key=None, lineage=None, ledger_keys=())
-    else:
-        # TODO(BL-0337): the registry key (the owner's policy of 2026-11-29 needs no ledger-set keys here, BL-0257)
-        blockers = blocking_for(report, workspace_key=None, lineage=_lineage(probe), ledger_keys=())
+    else:  # the save's own workspace by key and lineage, not a sharer (INV-32, BL-0257): no ledger-set keys
+        blockers = blocking_for(report, workspace_key=key, lineage=_lineage(probe), ledger_keys=())
     if blockers:
         return Ended(target, Blocked(blockers[0]), engine)
     return Ended(target, assess_workspace(target, probe), engine)
+
+
+def display_name(row: Row) -> str:
+    """A workspace's name for the user: its own name, else its folder's last part."""
+    return row.name or PurePath(row.folder).name or row.folder
+
+
+UNKNOWN_WORKSPACE = "an unknown workspace"
+"""A journal's workspace that neither the registry nor the boot's target names (`app.boot.text.UNKNOWN_WORKSPACE`'s
+words; held equal by a test)."""
+
+
+def undone_notices(
+    recovery: Outcome,
+    rows: tuple[Row, ...],
+    target: str | None,
+    target_key: str | None,
+    target_lineage: str | None,
+) -> tuple[str, ...]:
+    """`msg:recovery.undone` once per workspace whose save the recover-all undid (§8.1 "Afterwards"), in the report's
+    order: only the report's `undone` journals (never one kept, blocking, or of a run with no report)."""
+    if not (isinstance(recovery, Done) and isinstance(recovery.value, Report)):
+        return ()
+    names: list[str] = []
+    for j in recovery.value.undone:
+        row = next((r for r in rows if j.workspace_key is not None and r.key == j.workspace_key), None)
+        row = row or next((r for r in rows if j.lineage is not None and r.lineage_id == j.lineage), None)
+        if row is not None:
+            name = display_name(row)
+        elif target is not None and (
+            (target_key is not None and j.workspace_key == target_key)
+            or (target_lineage is not None and j.lineage == target_lineage)
+        ):
+            name = PurePath(target).name or target
+        else:
+            name = UNKNOWN_WORKSPACE
+        text = undone_notice(name)
+        if text not in names:
+            names.append(text)
+    return tuple(names)
 
 
 def app_phase(state: BootState) -> AppPhase:
     match state:
         case Recovering():
             return "RECOVERING"
+        case Opening():
+            return "APP_READY"
         case Ended(app=AppConfigInvalid()):
             return "APP_CONFIG_INVALID"
         case Ended(app=NewerAppState()):

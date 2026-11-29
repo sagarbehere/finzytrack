@@ -83,6 +83,7 @@ describe('[S0046] the generated API types', () => {
       | 'APP_CONFIG_INVALID'
       | 'NEWER_APP_STATE'
       | 'APP_CONFIG_UNREADABLE'
+      | 'WORKSPACE_NOT_OPENED'
       | 'INTERNAL'
     >()
   })
@@ -94,7 +95,14 @@ describe('[S0046] the generated API types', () => {
     >()
     type Workspace = NonNullable<Boot['workspace']>
     expectTypeOf<Workspace['phase']>().toEqualTypeOf<
-      'READY' | 'LEDGER_UNAVAILABLE' | 'WS_CONFIG_INVALID' | 'NEWER_WORKSPACE' | 'RECOVERY_BLOCKED'
+      | 'OPENING'
+      | 'READY'
+      | 'WARMING'
+      | 'NOT_OPENED'
+      | 'LEDGER_UNAVAILABLE'
+      | 'WS_CONFIG_INVALID'
+      | 'NEWER_WORKSPACE'
+      | 'RECOVERY_BLOCKED'
     >()
     type Problem = NonNullable<Workspace['problem']>
     expectTypeOf<Extract<Problem, { code: 'LEDGER_UNAVAILABLE' }>['details']['reason']>().toEqualTypeOf<
@@ -107,6 +115,11 @@ describe('[S0046] the generated API types', () => {
       | 'unreadable'
     >()
     expectTypeOf<NonNullable<Boot['engine']>['code']>().toEqualTypeOf<'ENGINE_UNAVAILABLE'>()
+    // S0184: the open's refusal, and the notices
+    expectTypeOf<Extract<Problem, { code: 'WORKSPACE_NOT_OPENED' }>['details']['reason']>().toEqualTypeOf<
+      'encrypted' | 'number_failed' | 'beancount_failed' | 'cache_on_share' | 'cloud_unavailable' | 'not_recorded'
+    >()
+    expectTypeOf<Boot['notices'][number]>().toEqualTypeOf<{ key: 'recovery.undone'; text: string }>()
   })
 
   it("[S0183] type the app's own problem: a refused workspace registry, told apart by its code", () => {

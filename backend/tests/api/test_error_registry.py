@@ -130,6 +130,8 @@ def test_the_codes_of_architecture_6_1_this_slice_raises_have_their_classes() ->
         "APP_CONFIG_INVALID": ErrorClass.CONFLICT,
         "NEWER_APP_STATE": ErrorClass.CONFLICT,
         "APP_CONFIG_UNREADABLE": ErrorClass.CONFLICT,
+        # S0184: the boot's open refused (the ledger, its cache folder or the registry), a state to change first
+        "WORKSPACE_NOT_OPENED": ErrorClass.CONFLICT,
         "INTERNAL": ErrorClass.INTERNAL,
     }
     assert {s.code: s.error_class for s in specs()} == expected

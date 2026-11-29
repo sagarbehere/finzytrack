@@ -43,6 +43,7 @@ from app.platform.engine_protocol import (
     Violation,
     decode_create,
     decode_create_outcome,
+    decode_identify,
     decode_info,
     decode_open,
     decode_pong,
@@ -126,6 +127,7 @@ DECODERS: dict[str, Any] = {
     "save": decode_save,
     "save_outcome": decode_save_outcome,
     "rebuild": decode_rebuild,
+    "identify": decode_identify,
     "open": decode_open,
     "preview": decode_preview,
     "create": decode_create,
@@ -422,6 +424,7 @@ RECOVER_OPS = (  # and the save's (S0063), the rebuild's (S0070), the create's (
     "save",
     "save_outcome",
     "rebuild",
+    "identify",
     "open",
     "preview",
     "create",
@@ -600,7 +603,7 @@ def test_S0146_the_codecs_absolute_paths_are_the_schemas() -> None:
     defs = schema()["$defs"]
     found = {op: tuple(_abs_positions(defs[f"{stem(op)}Request"]["properties"]["params"], defs)) for op in OPS}
     assert {op: at for op, at in found.items() if at} == dict(ABS_PATHS)
-    assert (len(ABS_PATHS), sum(len(at) for _, at in ABS_PATHS)) == (12, 28)
+    assert (len(ABS_PATHS), sum(len(at) for _, at in ABS_PATHS)) == (13, 29)  # S0184: `identify`'s `path`
 
 
 def _respelled(value: Any, steps: list[str], spell: str) -> Any:

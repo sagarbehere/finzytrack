@@ -341,6 +341,15 @@ type OpenOutcome = Literal["loaded", "moved", "fresh", "paused", "refused"]
 
 
 @dataclass(frozen=True, slots=True)
+class FolderIdentity:
+    """The engine's `identify` (S0184; engine-jobs §6.3): a folder's canonical path (to open it and show it) and its
+    `path_key` (to compare it: the registry's one row per folder, ADR-0017)."""
+
+    canonical: str
+    key: str
+
+
+@dataclass(frozen=True, slots=True)
 class OpenAnswer:
     """The result of the engine's `open` (engine-jobs §2, §7; S0088, BL-0152) and its publish
     (`design/specs/mirror/publish.md` §4): `loaded` (Beancount's result for the disk the overlay load parsed;

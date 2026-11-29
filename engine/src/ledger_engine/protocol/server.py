@@ -90,6 +90,7 @@ from ledger_engine.protocol import app_folder
 from ledger_engine.protocol.app_folder import AppFolderChangedError, Identity, parse_identity
 from ledger_engine.protocol.copy import COPY_HANDLERS, COPY_OUTCOME_HANDLERS
 from ledger_engine.protocol.create import CREATE_HANDLERS, CREATE_OUTCOME_HANDLERS
+from ledger_engine.protocol.identify import IDENTIFY_HANDLERS
 from ledger_engine.protocol.messages import (
     MAX_ECHO_CHARS,
     MAX_ID,
@@ -418,6 +419,7 @@ PRODUCTION: dict[str, Handler] = {
     **{op: _handler(op, run) for op, run in SAVE_HANDLERS.items()},
     **{op: _handler(op, run) for op, run in REBUILD_HANDLERS.items()},
     **{op: _handler(op, run) for op, run in OPEN_HANDLERS.items()},
+    **{op: _handler(op, run) for op, run in IDENTIFY_HANDLERS.items()},
     **{op: _handler(op, run) for op, run in PREVIEW_HANDLERS.items()},
     **{op: _handler(op, run) for op, run in CREATE_HANDLERS.items()},
     **{op: _handler(op, run) for op, run in CREATE_OUTCOME_HANDLERS.items()},

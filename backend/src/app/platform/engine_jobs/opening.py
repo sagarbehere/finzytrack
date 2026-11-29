@@ -34,10 +34,21 @@ app's cache (owner, 2026-11-08, "Only its own mirror"). The request carries the 
 sidecar's clock (the engine reads none, INV-07) and the floor for the generation number; TODO(BL-0126): the floor
 comes from the open workspace's holder of the highest number published or served this session (0 until then). The
 result is logged, counts only (INV-23): never the encrypted file's path.
+
+**The open of a folder** (S0184; `folder_open_work`, the boot's): the registry key is chosen from the folder's own
+identity, which only the engine resolves (engine-jobs §6.3: `path_key` is "the identity of every fingerprint entry,
+journal match and registry deduplication"; ADR-0017: one row per folder). The job's first call, `identify`, gives the
+folder's canonical path and `path_key` (it reads names, writes nothing and runs no user code, so the open's first try
+runs in the same engine); the caller's `key_for` gives the key for that `path_key` (the folder's row's, or a new key);
+then the open's tries run with that key on the ledger root below the canonical folder. Its value is `FolderOpen`: the
+open's value with the identity and the key, so the caller records the row with the very key the mirror and the journal
+look-up used. An identify refused or not of its shape is `NotOpened(INTERNAL)` with no identity (logged
+`unidentified`); an engine failure ends the job as for any read.
 """
 
 from __future__ import annotations
 
+from collections.abc import Callable
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Final, Literal
@@ -45,11 +56,11 @@ from typing import Final, Literal
 from app.domain.dates import civil_date
 from app.domain.errors import DomainError
 from app.platform.clock import Clock
-from app.platform.engine import EngineFailure, EngineRefusal, LoadRefusal, OpenAnswer, Publish
+from app.platform.engine import EngineFailure, EngineRefusal, FolderIdentity, LoadRefusal, OpenAnswer, Publish
 from app.platform.engine_jobs.queue import JobSpec
 from app.platform.engine_jobs.rebuild import names_its_generation
 from app.platform.engine_jobs.scheduler import EngineJobs, Failed, JobContext, JobTicket, Work, WorkResult
-from app.platform.engine_protocol import Violation, decode_open
+from app.platform.engine_protocol import Violation, decode_identify, decode_open
 from app.platform.errors import ErrorCode, WritesPausedDetails, error
 from app.platform.observability.events import OPEN_LOADED, OPEN_NOT_LOADED
 
@@ -143,6 +154,7 @@ type NotLoadedWhy = Literal[
     "beancount_failed",
     "cache_on_share",
     "cloud_unavailable",
+    "unidentified",
 ]
 
 
@@ -261,3 +273,70 @@ def submit_open(jobs: EngineJobs, workspace: str, target: OpenTarget, *, clock: 
     not open yet and starts only inside their window (§3: `EngineJobs.exclusive_began`, which the switch and the boot
     open, BL-0154)."""
     return jobs.submit(open_spec(workspace), open_work(target, clock))
+
+
+@dataclass(frozen=True, slots=True)
+class FolderTarget:
+    """A workspace folder to open (S0184): its path as the caller found it (the registry row's folder, or the one
+    asked for), the ledger root the manifest names inside it (`/`-separated, relative), the manifest's lineage id, the
+    app's machine-local folder and the generation floor (as `OpenTarget`'s)."""
+
+    folder: str
+    root: str
+    lineage: str
+    app_local_data: Path
+    floor: int = 0
+
+
+@dataclass(frozen=True, slots=True)
+class FolderOpen:
+    """The open of a folder's value: the open's own (`value`), the folder's identity (None when `identify` failed:
+    then `value` is `NotOpened`) and the registry key the open ran with (None then too)."""
+
+    value: OpenValue
+    identity: FolderIdentity | None
+    key: str | None
+
+
+type KeyFor = Callable[[str], str]
+"""The registry key for a folder's `path_key`: its row's, or a new one (`WorkspaceRegistry.key_for`)."""
+
+
+def _root_below(canonical: str, root: str) -> str:
+    """The ledger root, joined to the canonical folder as this system joins a path."""
+    return str(Path(canonical).joinpath(*root.split("/")))
+
+
+def run_folder_open(ctx: JobContext, target: FolderTarget, key_for: KeyFor, clock: Clock) -> FolderOpen | None:
+    """The module's "open of a folder": `identify`, the key, then `run_open`. None when an engine failed or the job was
+    cancelled (the scheduler answers the job then)."""
+    out = ctx.call("identify", {"path": target.folder})
+    if isinstance(out, EngineFailure):
+        return None
+    identity = None if isinstance(out, EngineRefusal) else decode_identify(out)
+    if not isinstance(identity, FolderIdentity):
+        ctx.log(OPEN_NOT_LOADED, why="unidentified", job=ctx.job_id)
+        return FolderOpen(_not_opened(ErrorCode.INTERNAL), None, None)
+    key = key_for(identity.key)
+    open_target = OpenTarget(key, _root_below(identity.canonical, target.root), target.lineage, target.app_local_data)
+    opened = run_open(ctx, open_target, clock)
+    if opened is None:
+        return None
+    value, why = opened
+    log_result(ctx, open_target, value, why)
+    return FolderOpen(value, identity, key)
+
+
+def folder_open_work(target: FolderTarget, key_for: KeyFor, clock: Clock) -> Work:
+    def work(ctx: JobContext) -> WorkResult:
+        out = run_folder_open(ctx, target, key_for, clock)
+        return WorkResult(out, ran_user_code=out is not None and out.identity is not None)
+
+    return work
+
+
+def submit_folder_open(jobs: EngineJobs, target: FolderTarget, key_for: KeyFor, *, clock: Clock) -> JobTicket | Failed:
+    """Queue the open of a folder: the boot's own job (owner `switch`, no workspace yet: its key is chosen inside the
+    job), which starts only inside the boot's window (§3)."""
+    spec = JobSpec(kind="open", workspace=None, waited_for=True, confirmed=False, owner="switch")
+    return jobs.submit(spec, folder_open_work(target, key_for, clock))

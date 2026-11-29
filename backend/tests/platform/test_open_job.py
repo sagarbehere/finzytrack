@@ -26,20 +26,24 @@ import pytest
 from jsonschema import Draft202012Validator
 
 from app.platform.clock import FrozenClock
-from app.platform.engine import EngineRefusal
+from app.platform.engine import EngineRefusal, FolderIdentity
 from app.platform.engine_jobs.opening import (
     MAX_TRIES,
     CacheOnShare,
     CloudOnly,
     EncryptedFile,
+    FolderOpen,
+    FolderTarget,
     NotLoadable,
     NotOpened,
     Opened,
     OpenTarget,
     open_spec,
+    submit_folder_open,
     submit_open,
 )
-from app.platform.engine_jobs.scheduler import Done, EngineJobs, Failed, JobTicket
+from app.platform.engine_jobs.queue import JobSpec
+from app.platform.engine_jobs.scheduler import Done, EngineJobs, Failed, JobTicket, WorkResult
 from app.platform.errors import ErrorCode, WritesPausedDetails
 from app.platform.observability import Event as LogEvent
 from tests.host_paths import host
@@ -381,3 +385,106 @@ def test_the_floor_is_sent(make: Any) -> None:
     rig = make({"open": [loaded()]})
     rig.open(replace(TARGET, floor=41))
     assert rig.engine.params[0][2]["floor"] == 41
+
+
+# -- the open of a folder (S0184): identify, the key from its path_key, then the open ---------------------------------
+
+FOLDER = host("/Books/Personal")
+FOLDER_TARGET = FolderTarget(folder=FOLDER, root="ledger/main.bean", lineage="lin2", app_local_data=ALD)
+IDENTITY = {"canonical": host("/Books/Personal"), "key": host("/books/personal")}
+
+
+def open_folder(rig: Rig, keys: dict[str, str]) -> object:
+    ticket = submit_folder_open(rig.jobs, FOLDER_TARGET, lambda k: keys.get(k, "fresh0000000key0"), clock=CLOCK)
+    assert isinstance(ticket, JobTicket), ticket
+    out = ticket.wait(DEADLINE)
+    assert out is not None, "the job never ended"
+    return out
+
+
+def test_a_folder_is_identified_first_and_opened_with_the_key_for_its_path_key(make: Any) -> None:
+    rig = make({"identify": [IDENTITY], "open": [loaded()]})
+    out = open_folder(rig, {host("/books/personal"): "k-known"})
+    assert isinstance(out, Done)
+    value = out.value
+    assert isinstance(value, FolderOpen)
+    assert isinstance(value.value, Opened)
+    assert value.identity == FolderIdentity(host("/Books/Personal"), host("/books/personal"))
+    assert value.key == "k-known"
+    assert rig.ops() == ["identify", "open"]
+    (_, _, identify), (_, _, opened) = rig.engine.params
+    assert identify == {"path": FOLDER}
+    assert opened["workspace_key"] == "k-known"
+    assert opened["root"] == str(Path(host("/Books/Personal")).joinpath("ledger", "main.bean"))
+
+
+def test_the_folder_open_is_the_boots_own_job_with_no_workspace_yet(make: Any) -> None:
+    rig = make({"identify": [IDENTITY], "open": [loaded()]})
+    rig.jobs.exclusive_ended()
+    rig.jobs.workspace_opened(W1)
+    ticket = submit_folder_open(rig.jobs, FOLDER_TARGET, lambda k: "k", clock=CLOCK)
+    assert isinstance(ticket, JobTicket)
+    assert ticket.wait(0.2) is None  # §3: only in the boot's (or a switch's) window
+    assert rig.ops() == []
+    rig.jobs.workspace_closed()
+    rig.jobs.exclusive_began()
+    assert isinstance(ticket.wait(DEADLINE), Done)
+
+
+@pytest.mark.parametrize(
+    "reply", [EngineRefusal("engine.internal", "no"), {"canonical": "relative", "key": "x"}], ids=["refused", "bad"]
+)
+def test_an_identify_that_fails_is_not_opened_and_nothing_is_loaded(make: Any, reply: object) -> None:
+    rig = make({"identify": [reply], "open": [loaded()]})
+    out = open_folder(rig, {})
+    assert isinstance(out, Done)
+    value = out.value
+    assert isinstance(value, FolderOpen)
+    assert value.identity is None
+    assert value.key is None
+    assert isinstance(value.value, NotOpened)
+    assert value.value.error.code == ErrorCode.INTERNAL
+    assert rig.ops() == ["identify"]
+    assert ("open.not_loaded", {"why": "unidentified", "job": 2}) in rig.lines()
+
+
+def test_an_engine_death_at_identify_ends_the_folder_open_engine_stopped(make: Any) -> None:
+    rig = make({"identify": [CRASH], "open": [loaded()]})
+    out = open_folder(rig, {})
+    assert isinstance(out, Failed)
+    assert out.error.code == ErrorCode.ENGINE_STOPPED
+
+
+def test_the_identify_request_is_what_the_engine_protocol_takes() -> None:
+    schema = json.loads((REPO / "contracts" / "engine-protocol.schema.json").read_text(encoding="utf-8"))
+    validator = Draft202012Validator({"$ref": "#/$defs/IdentifyRequest", "$defs": schema["$defs"]})
+    request: Any = {"v": 2, "id": 1, "op": "identify", "params": {"path": FOLDER}}
+    assert validator.is_valid(request)  # pyright: ignore[reportUnknownMemberType]
+
+
+def test_a_held_boot_window_keeps_other_jobs_out_until_it_is_ended() -> None:
+    """§3 (S0184): with the boot's window held, after the boot's recover-all only the boot's own jobs start, until
+    the boot ends it; an app-scoped job waits."""
+    engine = FakeEngine(scripted={"identify": [IDENTITY], "open": [loaded()]})
+    jobs = EngineJobs(engine, wait_engine_lock=lambda: None)
+    engine.spawned = jobs.engine_spawned
+    engine.ended = jobs.engine_ended
+    try:
+        boot = jobs.start(hold_window=True)
+        assert isinstance(boot, JobTicket)
+        assert boot.wait(DEADLINE) is not None
+        assert jobs.status().queue.exclusive
+        other = jobs.submit(
+            JobSpec(kind="create", workspace=None, waited_for=True, confirmed=True, owner="user"),
+            lambda ctx: WorkResult("created"),
+        )
+        assert isinstance(other, JobTicket)
+        assert other.wait(0.2) is None
+        own = submit_folder_open(jobs, FOLDER_TARGET, lambda k: "k", clock=CLOCK)
+        assert isinstance(own, JobTicket)
+        assert isinstance(own.wait(DEADLINE), Done)
+        assert other.wait(0) is None
+        jobs.exclusive_ended()
+        assert other.wait(DEADLINE) == Done("created")
+    finally:
+        jobs.close()

@@ -23,16 +23,19 @@ from app.boot.core import (
     Blocked,
     Ended,
     NewerAppState,
+    OpenFailed,
+    Opening,
     Recovering,
+    WorkspaceOpened,
     boot_end,
 )
-from app.domain.paths import WorkspacePath
 from app.platform.engine import JournalFile
+from app.platform.engine_jobs.opening import EncryptedFile, NotOpened
 from app.platform.engine_jobs.recovery import Blocking, Journal
+from app.platform.engine_jobs.recovery_text import undone_notice
 from app.platform.engine_jobs.scheduler import Failed
 from app.platform.errors import EngineUnavailableDetails, ErrorCode, error
-from app.workspaces.format.assess import ConfigInvalid, LedgerUnavailable, Look, Newer, Openable, WorkspaceProbe
-from app.workspaces.format.manifest import Inside, Manifest
+from app.workspaces.format.assess import ConfigInvalid, LedgerUnavailable, Look, Newer, WorkspaceProbe
 from tests.api.test_boot_route import LINEAGE, boot_answer
 
 pytestmark = pytest.mark.cap("CAP-DATA-BOOT")
@@ -50,7 +53,6 @@ FIXTURES = Path(__file__).resolve().parents[3] / "frontend" / "tests" / "unit" /
 
 
 def answers() -> dict[str, Any]:
-    manifest = Manifest(1, 1, LINEAGE, Inside(WorkspacePath.parse("main.beancount")))
     ledger = str(FOLDER / "main.beancount")
     journal = Journal(
         "/app/local/k/journal", "j1.open", True, "k", LINEAGE, (JournalFile(ledger, "k1", created=False),)
@@ -58,7 +60,20 @@ def answers() -> dict[str, Any]:
     engine_failed = Failed(error(ErrorCode.ENGINE_UNAVAILABLE, EngineUnavailableDetails("cannot_start")))
     return {
         "RECOVERING": boot_answer(Recovering()),
-        "READY": boot_answer(ended(Openable(manifest))),
+        "READY": boot_answer(ended(WorkspaceOpened("aaaaaaaaaaaaaaaa", "READY", recorded=True))),
+        # S0184 (BL-0154): the boot's open
+        "OPENING": boot_answer(Opening(str(FOLDER), (undone_notice("Personal"),))),
+        "WARMING": boot_answer(ended(WorkspaceOpened("aaaaaaaaaaaaaaaa", "WARMING", recorded=True))),
+        "NOT_OPENED": boot_answer(ended(OpenFailed(EncryptedFile(str(FOLDER / "secret.beancount.gpg"))))),
+        "LEDGER_CHANGING": boot_answer(ended(OpenFailed(NotOpened(error(ErrorCode.LEDGER_CHANGING))))),
+        "READY_AFTER_UNDO": boot_answer(
+            Ended(
+                str(FOLDER),
+                WorkspaceOpened("aaaaaaaaaaaaaaaa", "READY", recorded=True),
+                None,
+                notices=(undone_notice("Personal"),),
+            )
+        ),
         "NO_WORKSPACE": boot_answer(Ended(None, None, None)),
         "LEDGER_UNAVAILABLE": boot_answer(ended(LedgerUnavailable("folder_missing", str(FOLDER)))),
         "WS_CONFIG_INVALID": boot_answer(

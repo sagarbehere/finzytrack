@@ -292,6 +292,7 @@ OPEN_NOT_LOADED = Event(
                     "beancount_failed",
                     "cache_on_share",
                     "cloud_unavailable",
+                    "unidentified",  # S0184: the folder open's `identify` was refused or not of its shape
                 }
             ),
         ),
@@ -355,6 +356,9 @@ BOOT_PHASES: frozenset[str] = frozenset(
         "WS_CONFIG_INVALID",
         "NEWER_WORKSPACE",
         "RECOVERY_BLOCKED",
+        # the open's end (S0184)
+        "WARMING",
+        "NOT_OPENED",
         # the app's own phases (S0183; `APP_REFUSED_PHASES`, held within by a test)
         "APP_CONFIG_INVALID",
         "NEWER_APP_STATE",
@@ -389,6 +393,19 @@ BOOT_REASONS: frozenset[str] = frozenset(
         "duplicate-workspace",
         "unknown_fields",
         "newer",
+        # NOT_OPENED's (S0184; `app.boot.sequence._open_reason`, held equal by `tests/boot/test_boot_open.py`)
+        "ledger_changing",
+        "writes_paused",
+        "internal",
+        "engine_stopped",
+        "engine_unavailable",
+        "job_cancelled",
+        "encrypted",
+        "number_failed",
+        "beancount_failed",
+        "cache_on_share",
+        "cloud_unavailable",
+        "not_recorded",
     }
 )
 """Held equal to the registry's reason types by `tests/boot/test_boot.py`."""
@@ -428,6 +445,36 @@ BOOT_REGISTRY_REFUSED = Event(
 )
 """The boot starts on a workspace registry this app may not write (S0183, BL-0341): no workspace opens until the user
 restores, moves or fixes `workspaces.json` and opens Finzytrack again; told at the start, before recover-all ends."""
+BOOT_NOT_RECORDED = Event(
+    "boot.not_recorded",
+    "warning",
+    "boot",
+    (
+        Field(
+            "reason",
+            Kind.ENUM,  # the registry's refusal (`app.workspaces.registry.RefusedReason`), or how its write failed
+            frozenset(
+                {
+                    "not_opened",
+                    "newer",
+                    "unknown_fields",
+                    "damaged",
+                    "unreadable",
+                    "unknown_key",
+                    "full",
+                    "invalid_place",
+                    "key_taken",
+                    "write_failed",
+                    "sync_failed",
+                }
+            ),
+        ),
+        Field("errno", Kind.COUNT),  # the system's error number, when it gave one
+        Field("workspace", Kind.ENUM, frozenset({"opened", "closed"})),  # opened: its key was known; closed: new
+    ),
+)
+"""The boot's open reached `Opened`, but the registry did not record "last opened" (S0184): a known workspace opens
+anyway; a new folder is closed again and not opened (`app.boot.opening`). Never a path (INV-23)."""
 
 # -- Lines the log writes for what is not a registered event -------------------------------------------------------
 

@@ -43,6 +43,7 @@ from app.platform.adapters.engine_client import (
     EngineCommand,
     bytecode_build_dir,
     packaged_engine_site,
+    venv_python,
     venv_site,
 )
 from app.platform.adapters.instance_lock import AlreadyRunning, take_instance_lock
@@ -54,7 +55,7 @@ from app.workspaces.access import NotOpen, Unknown
 from tests.api.support import Counted, FakeContainer, FixedAccess
 from tests.platform.test_instance_lock import Holder
 from tests.tree_state import tree_state
-from tests.windows_pending import NO_MODE_BITS, NO_SIGTERM, POSIX_SUPERVISION, SHELL_STAND_IN
+from tests.windows_pending import NO_MODE_BITS, NO_SIGTERM, POSIX_SUPERVISION, REGISTRY_WRITE, SHELL_STAND_IN
 
 # BL-0309: its children need a group kill or `ps` (tests/process_control.py).
 pytestmark = pytest.mark.needs_process_control
@@ -386,14 +387,16 @@ def test_an_unknown_route_is_route_not_found_in_the_envelope_from_the_real_serve
 
 
 def boot_settled(port: int, timeout: float) -> dict[str, object]:
-    """`GET /api/boot`'s data once the boot has ended (its phase is no longer RECOVERING)."""
+    """`GET /api/boot`'s data once the boot has ended (no longer RECOVERING, and its workspace no longer OPENING)."""
     end = time.monotonic() + timeout
     tick = threading.Event()
     while True:
         status, answer = get(port, "/api/boot")
         assert status == 200, answer
         data = cast("dict[str, object]", answer["data"])
-        if cast("dict[str, object]", data["app"])["phase"] != "RECOVERING" or time.monotonic() >= end:
+        workspace = cast("dict[str, object] | None", data["workspace"])
+        opening = workspace is not None and workspace["phase"] == "OPENING"  # S0184: the boot's open
+        if (cast("dict[str, object]", data["app"])["phase"] != "RECOVERING" and not opening) or time.monotonic() >= end:
             return data
         tick.wait(0.05)
 
@@ -421,6 +424,106 @@ def test_the_sidecar_boots_on_a_missing_workspace_and_reports_it_unavailable(
     finally:
         assert sidecar.stop() == 0 or not GRACEFUL_STOP
     assert list(books.iterdir()) == []
+
+
+LINEAGE = "0192f3a4-5b6c-7d8e-9f00-a1b2c3d4e5f6"
+MAIN = b'option "operating_currency" "USD"\n2026-01-01 open Assets:Cash\n'
+
+
+def a_workspace(root: Path) -> Path:
+    """A workspace folder in the test's own temp folder: its manifest and one ledger file."""
+    folder = root / "Books"
+    (folder / ".finzytrack").mkdir(parents=True)
+    (folder / ".finzytrack" / "workspace.json").write_text(
+        f'{{"format": 1, "min_reader": 1, "lineage_id": "{LINEAGE}", "ledger": {{"root": "main.beancount"}}}}'
+    )
+    (folder / "main.beancount").write_bytes(MAIN)
+    return folder
+
+
+def plant_unfinished_save(app_local_data: Path, ledger: Path, key: str) -> None:
+    """A save cut off right before its close, written by the engine's own durable order (`engine/tests/
+    plant_unfinished_save.py`; the sidecar never imports the engine, so it runs as the engine's module)."""
+    subprocess.run(  # noqa: S603 (fixed argv: the engine venv's interpreter, a module of the engine's tests)
+        [
+            str(venv_python(ENGINE_VENV)),
+            "-m",
+            "tests.plant_unfinished_save",
+            "--app-local-data",
+            str(app_local_data),
+            "--ledger",
+            str(ledger),
+            "--key",
+            key,
+            "--lineage",
+            LINEAGE,
+        ],
+        cwd=REPO / "engine",
+        check=True,
+        capture_output=True,
+    )
+
+
+@pytest.mark.skipif(sys.platform == "win32", reason=REGISTRY_WRITE)
+@pytest.mark.inv("INV-30")
+@pytest.mark.inv("INV-29")
+@pytest.mark.cap("CAP-DATA-BOOT")
+def test_the_sidecar_opens_its_workspace_records_it_and_never_writes_its_folder(
+    tmp_path: Path, dirs: tuple[Path, Path]
+) -> None:
+    """S0184 (BL-0154): the real boot opens the workspace `--workspace` names (READY: the open published its mirror),
+    records it in the registry with "last opened", and writes no byte of the workspace folder, at the first open and
+    at a second start, which opens the registry's last opened workspace with no `--workspace` (INV-30: "Opening,
+    switching and closing a workspace N times leaves the folder's bytes unchanged"; ADR-0019, engine-jobs §9.2)."""
+    books = a_workspace(tmp_path)
+    before = tree_state(books)
+    data_dir = dirs[0]
+    keys: list[str] = []
+    for extra in (("--workspace", str(books)), ()):
+        sidecar = Sidecar(dirs, *extra, "--engine-venv", str(ENGINE_VENV))
+        try:
+            data = boot_settled(sidecar.handshake(), DEADLINE)
+            workspace = cast("dict[str, object]", data["workspace"])
+            assert workspace["phase"] == "READY", data
+            assert workspace["path"] == str(books)
+            assert data["notices"] == []
+            assert sidecar.event("boot.ended")["phase"] == "READY"
+        finally:
+            assert sidecar.stop() == 0 or not GRACEFUL_STOP
+        registry = json.loads((data_dir / "workspaces.json").read_text(encoding="utf-8"))
+        (row,) = registry["workspaces"]
+        assert row["lineage_id"] == LINEAGE
+        assert row["folder"] == os.path.realpath(books)
+        keys.append(row["key"])
+        assert tree_state(books) == before, "the open wrote into the workspace folder"
+    assert keys[0] == keys[1], "the same folder kept its registry key"
+
+
+@pytest.mark.skipif(sys.platform == "win32", reason=REGISTRY_WRITE)
+@pytest.mark.inv("INV-01")
+@pytest.mark.inv("INV-22")
+@pytest.mark.inv("INV-32")
+@pytest.mark.cap("CAP-WS-RECOVER-FIRST")
+def test_an_interrupted_save_is_undone_before_the_open_and_the_notice_names_the_workspace(
+    tmp_path: Path, dirs: tuple[Path, Path]
+) -> None:
+    """S0184: recover-all runs before the open (INV-32) and puts the ledger file back to its bytes before the cut-off
+    save (ADR-0012's undo, through the real boot); the workspace then opens, and the boot's answer carries
+    "Finzytrack undid an interrupted save in Books." (`msg:recovery.undone`)."""
+    books = a_workspace(tmp_path)
+    ledger = books / "main.beancount"
+    plant_unfinished_save(dirs[0], ledger, "0123456789abcdef")
+    assert ledger.read_bytes() != MAIN  # the cut-off save's bytes are on disk
+    sidecar = Sidecar(dirs, "--workspace", str(books), "--engine-venv", str(ENGINE_VENV))
+    try:
+        data = boot_settled(sidecar.handshake(), DEADLINE)
+        assert cast("dict[str, object]", data["workspace"])["phase"] == "READY", data
+        assert data["notices"] == [{"key": "recovery.undone", "text": "Finzytrack undid an interrupted save in Books."}]
+    finally:
+        assert sidecar.stop() == 0 or not GRACEFUL_STOP
+    assert ledger.read_bytes() == MAIN, "the interrupted save was not undone"
+    journal = dirs[0] / "local" / "0123456789abcdef" / "journal"
+    assert not list(journal.glob("*.open")), "the journal is still open"
 
 
 # -- The engine at boot (S0038; BL-0083; ADR-0054 decision 4) ---------------------------------------------------
@@ -1237,7 +1340,7 @@ def test_the_stop_handler_is_in_place_before_the_engine_can_start(
     the first engine), so the handlers are read at that call."""
     seen: dict[int, object] = {}
 
-    def start(self: EngineJobs) -> None:
+    def start(self: EngineJobs, *, hold_window: bool = False) -> None:
         seen.update({s: signal.getsignal(s) for s in main.stop_signals()})
         raise EngineStartAsked
 

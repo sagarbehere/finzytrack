@@ -64,7 +64,7 @@ CLEAN: Outcome = Done(Report(listed=True))
 
 
 def loaded(key: str = A, *, lineage: str | None = LINEAGE_A, ready: bool = True) -> WorkspaceLoaded:
-    return WorkspaceLoaded(WorkspaceKey(key), lineage, (), mirror_ready=ready)
+    return WorkspaceLoaded(WorkspaceKey(key), lineage, mirror_ready=ready)
 
 
 def journal(*, key: str | None = "other", lineage: str | None = LINEAGE_B, readable: bool = True) -> Journal:
@@ -569,7 +569,7 @@ class OpenRecordWalk(RuleBasedStateMachine):
 
     @rule(key=st.sampled_from(KEYS), ready=st.booleans())
     def load(self, key: WorkspaceKey, ready: bool) -> None:
-        self.gate.handle(WorkspaceLoaded(key, LINEAGES[key], (), mirror_ready=ready))
+        self.gate.handle(WorkspaceLoaded(key, LINEAGES[key], mirror_ready=ready))
 
     @rule(key=st.sampled_from(KEYS))
     def publish(self, key: WorkspaceKey) -> None:

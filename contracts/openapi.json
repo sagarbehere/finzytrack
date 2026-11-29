@@ -528,7 +528,7 @@
         "type": "string"
       },
       "BootData": {
-        "description": "The boot's answer. `engine` is the boot's own engine problem: what its recover-all met, kept until the boot runs\nagain; null means the boot met none, not that an engine runs now. The live engine status is `GET /health`'s\n`engine` (BL-0094, S0177).",
+        "description": "The boot's answer. `engine` is the boot's own engine problem: what its recover-all met, kept until the boot runs\nagain; null means the boot met none, not that an engine runs now. The live engine status is `GET /health`'s\n`engine` (BL-0094, S0177). `notices`: one per workspace whose interrupted save the boot's recover-all undid.",
         "properties": {
           "app": {
             "$ref": "#/components/schemas/AppBoot"
@@ -542,6 +542,13 @@
                 "type": "null"
               }
             ]
+          },
+          "notices": {
+            "items": {
+              "$ref": "#/components/schemas/BootNotice"
+            },
+            "title": "Notices",
+            "type": "array"
           },
           "workspace": {
             "anyOf": [
@@ -557,9 +564,30 @@
         "required": [
           "app",
           "workspace",
-          "engine"
+          "engine",
+          "notices"
         ],
         "title": "BootData",
+        "type": "object"
+      },
+      "BootNotice": {
+        "description": "A notice for the notice band (S0184): `key` the text's key in §11, `text` its words.",
+        "properties": {
+          "key": {
+            "const": "recovery.undone",
+            "title": "Key",
+            "type": "string"
+          },
+          "text": {
+            "title": "Text",
+            "type": "string"
+          }
+        },
+        "required": [
+          "key",
+          "text"
+        ],
+        "title": "BootNotice",
         "type": "object"
       },
       "BootWorkspace": {
@@ -1150,6 +1178,56 @@
         "title": "EngineStoppedError",
         "type": "object"
       },
+      "EngineStoppedProblem": {
+        "properties": {
+          "cause": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Cause"
+          },
+          "code": {
+            "const": "ENGINE_STOPPED",
+            "title": "Code",
+            "type": "string"
+          },
+          "data_safe": {
+            "title": "Data Safe",
+            "type": "boolean"
+          },
+          "details": {
+            "$ref": "#/components/schemas/EngineStoppedDetails"
+          },
+          "message": {
+            "title": "Message",
+            "type": "string"
+          },
+          "next_step": {
+            "title": "Next Step",
+            "type": "string"
+          },
+          "retryable": {
+            "title": "Retryable",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "message",
+          "data_safe",
+          "next_step",
+          "retryable",
+          "cause",
+          "code",
+          "details"
+        ],
+        "title": "EngineStoppedProblem",
+        "type": "object"
+      },
       "EngineUnavailableDetails": {
         "description": "No engine could be started for this job (engine-jobs §5.3, §11). `stopped_often`: the restart bound is\nreached (failure-modes E1); `incompatible`: the engine speaks another protocol, a damaged install (E6: reinstall);\n`cannot_start`: the wait for the engine lock failed (E6); `closing`: Finzytrack is closing; `app_folder_missing`:\nthe app's data folder is missing or another folder since the start (S0102, BL-0244: quit and reopen).",
         "properties": {
@@ -1356,6 +1434,7 @@
                 "UNPROMOTED_MUTATOR_ON_REAL_LEDGER": "#/components/schemas/UnpromotedMutatorOnRealLedgerError",
                 "VALIDATION_FAILED": "#/components/schemas/ValidationFailedError",
                 "WORKSPACE_NOT_OPEN": "#/components/schemas/WorkspaceNotOpenError",
+                "WORKSPACE_NOT_OPENED": "#/components/schemas/WorkspaceNotOpenedError",
                 "WORKSPACE_NOT_READY": "#/components/schemas/WorkspaceNotReadyError",
                 "WORKSPACE_UNKNOWN": "#/components/schemas/WorkspaceUnknownError",
                 "WRITES_PAUSED": "#/components/schemas/WritesPausedError",
@@ -1461,6 +1540,9 @@
               },
               {
                 "$ref": "#/components/schemas/AppConfigUnreadableError"
+              },
+              {
+                "$ref": "#/components/schemas/WorkspaceNotOpenedError"
               },
               {
                 "$ref": "#/components/schemas/InternalError"
@@ -1572,6 +1654,57 @@
         "title": "InternalError",
         "type": "object"
       },
+      "InternalProblem": {
+        "properties": {
+          "cause": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Cause"
+          },
+          "code": {
+            "const": "INTERNAL",
+            "title": "Code",
+            "type": "string"
+          },
+          "data_safe": {
+            "title": "Data Safe",
+            "type": "boolean"
+          },
+          "details": {
+            "title": "Details",
+            "type": "null"
+          },
+          "message": {
+            "title": "Message",
+            "type": "string"
+          },
+          "next_step": {
+            "title": "Next Step",
+            "type": "string"
+          },
+          "retryable": {
+            "title": "Retryable",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "message",
+          "data_safe",
+          "next_step",
+          "retryable",
+          "cause",
+          "code",
+          "details"
+        ],
+        "title": "InternalProblem",
+        "type": "object"
+      },
       "Issue": {
         "description": "A located problem of an invalid request (`app.domain.errors.Issue` on the wire).",
         "properties": {
@@ -1674,6 +1807,56 @@
         "title": "JobCancelledError",
         "type": "object"
       },
+      "JobCancelledProblem": {
+        "properties": {
+          "cause": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Cause"
+          },
+          "code": {
+            "const": "JOB_CANCELLED",
+            "title": "Code",
+            "type": "string"
+          },
+          "data_safe": {
+            "title": "Data Safe",
+            "type": "boolean"
+          },
+          "details": {
+            "$ref": "#/components/schemas/JobCancelledDetails"
+          },
+          "message": {
+            "title": "Message",
+            "type": "string"
+          },
+          "next_step": {
+            "title": "Next Step",
+            "type": "string"
+          },
+          "retryable": {
+            "title": "Retryable",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "message",
+          "data_safe",
+          "next_step",
+          "retryable",
+          "cause",
+          "code",
+          "details"
+        ],
+        "title": "JobCancelledProblem",
+        "type": "object"
+      },
       "LedgerChangingError": {
         "properties": {
           "class": {
@@ -1742,6 +1925,57 @@
           "correlation_id"
         ],
         "title": "LedgerChangingError",
+        "type": "object"
+      },
+      "LedgerChangingProblem": {
+        "properties": {
+          "cause": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Cause"
+          },
+          "code": {
+            "const": "LEDGER_CHANGING",
+            "title": "Code",
+            "type": "string"
+          },
+          "data_safe": {
+            "title": "Data Safe",
+            "type": "boolean"
+          },
+          "details": {
+            "title": "Details",
+            "type": "null"
+          },
+          "message": {
+            "title": "Message",
+            "type": "string"
+          },
+          "next_step": {
+            "title": "Next Step",
+            "type": "string"
+          },
+          "retryable": {
+            "title": "Retryable",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "message",
+          "data_safe",
+          "next_step",
+          "retryable",
+          "cause",
+          "code",
+          "details"
+        ],
+        "title": "LedgerChangingProblem",
         "type": "object"
       },
       "LedgerExternallyChangedError": {
@@ -3185,6 +3419,185 @@
         "title": "WorkspaceNotOpenError",
         "type": "object"
       },
+      "WorkspaceNotOpenedDetails": {
+        "description": "The open of a workspace was refused (S0184; engine-jobs §7, §11): an encrypted ledger file (ADR-0059),\nBeancount's own load raised (`number_failed` with the transaction's `line`, `beancount_failed`; S0098), the cache\nfolder on a network share (S0134), a ledger file only in the cloud (S0149), or the registry could not add the new\nfolder (`not_recorded`, `errno` when the system answered). `path`: the file or folder concerned, when one is.",
+        "properties": {
+          "errno": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Errno"
+          },
+          "line": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Line"
+          },
+          "path": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Path"
+          },
+          "reason": {
+            "$ref": "#/components/schemas/WorkspaceNotOpenedReason"
+          }
+        },
+        "required": [
+          "reason",
+          "path",
+          "line",
+          "errno"
+        ],
+        "title": "WorkspaceNotOpenedDetails",
+        "type": "object"
+      },
+      "WorkspaceNotOpenedError": {
+        "properties": {
+          "class": {
+            "const": "conflict",
+            "title": "Class",
+            "type": "string"
+          },
+          "code": {
+            "const": "WORKSPACE_NOT_OPENED",
+            "title": "Code",
+            "type": "string"
+          },
+          "correlation_id": {
+            "title": "Correlation Id",
+            "type": "string"
+          },
+          "data_safe": {
+            "title": "Data Safe",
+            "type": "boolean"
+          },
+          "details": {
+            "$ref": "#/components/schemas/WorkspaceNotOpenedDetails"
+          },
+          "issues": {
+            "items": {
+              "$ref": "#/components/schemas/Issue"
+            },
+            "title": "Issues",
+            "type": "array"
+          },
+          "message": {
+            "title": "Message",
+            "type": "string"
+          },
+          "next_step": {
+            "title": "Next Step",
+            "type": "string"
+          },
+          "retry_after_ms": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Retry After Ms"
+          },
+          "retryable": {
+            "title": "Retryable",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "code",
+          "class",
+          "message",
+          "data_safe",
+          "next_step",
+          "issues",
+          "retryable",
+          "retry_after_ms",
+          "details",
+          "correlation_id"
+        ],
+        "title": "WorkspaceNotOpenedError",
+        "type": "object"
+      },
+      "WorkspaceNotOpenedProblem": {
+        "properties": {
+          "cause": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Cause"
+          },
+          "code": {
+            "const": "WORKSPACE_NOT_OPENED",
+            "title": "Code",
+            "type": "string"
+          },
+          "data_safe": {
+            "title": "Data Safe",
+            "type": "boolean"
+          },
+          "details": {
+            "$ref": "#/components/schemas/WorkspaceNotOpenedDetails"
+          },
+          "message": {
+            "title": "Message",
+            "type": "string"
+          },
+          "next_step": {
+            "title": "Next Step",
+            "type": "string"
+          },
+          "retryable": {
+            "title": "Retryable",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "message",
+          "data_safe",
+          "next_step",
+          "retryable",
+          "cause",
+          "code",
+          "details"
+        ],
+        "title": "WorkspaceNotOpenedProblem",
+        "type": "object"
+      },
+      "WorkspaceNotOpenedReason": {
+        "enum": [
+          "encrypted",
+          "number_failed",
+          "beancount_failed",
+          "cache_on_share",
+          "cloud_unavailable",
+          "not_recorded"
+        ],
+        "type": "string"
+      },
       "WorkspaceNotReadyDetails": {
         "description": "The workspace named is the open one, but it cannot serve yet (ADR-0018).",
         "properties": {
@@ -3269,7 +3682,10 @@
       },
       "WorkspacePhase": {
         "enum": [
+          "OPENING",
           "READY",
+          "WARMING",
+          "NOT_OPENED",
           "LEDGER_UNAVAILABLE",
           "WS_CONFIG_INVALID",
           "NEWER_WORKSPACE",
@@ -3280,9 +3696,16 @@
       "WorkspaceProblem": {
         "discriminator": {
           "mapping": {
+            "ENGINE_STOPPED": "#/components/schemas/EngineStoppedProblem",
+            "ENGINE_UNAVAILABLE": "#/components/schemas/EngineUnavailableProblem",
+            "INTERNAL": "#/components/schemas/InternalProblem",
+            "JOB_CANCELLED": "#/components/schemas/JobCancelledProblem",
+            "LEDGER_CHANGING": "#/components/schemas/LedgerChangingProblem",
             "LEDGER_UNAVAILABLE": "#/components/schemas/LedgerUnavailableProblem",
             "NEWER_WORKSPACE": "#/components/schemas/NewerWorkspaceProblem",
             "RECOVERY_BLOCKED": "#/components/schemas/RecoveryBlockedProblem",
+            "WORKSPACE_NOT_OPENED": "#/components/schemas/WorkspaceNotOpenedProblem",
+            "WRITES_PAUSED": "#/components/schemas/WritesPausedProblem",
             "WS_CONFIG_INVALID": "#/components/schemas/WsConfigInvalidProblem"
           },
           "propertyName": "code"
@@ -3299,6 +3722,27 @@
           },
           {
             "$ref": "#/components/schemas/RecoveryBlockedProblem"
+          },
+          {
+            "$ref": "#/components/schemas/LedgerChangingProblem"
+          },
+          {
+            "$ref": "#/components/schemas/WritesPausedProblem"
+          },
+          {
+            "$ref": "#/components/schemas/InternalProblem"
+          },
+          {
+            "$ref": "#/components/schemas/EngineStoppedProblem"
+          },
+          {
+            "$ref": "#/components/schemas/EngineUnavailableProblem"
+          },
+          {
+            "$ref": "#/components/schemas/JobCancelledProblem"
+          },
+          {
+            "$ref": "#/components/schemas/WorkspaceNotOpenedProblem"
           }
         ]
       },
@@ -3602,6 +4046,56 @@
           "correlation_id"
         ],
         "title": "WritesPausedError",
+        "type": "object"
+      },
+      "WritesPausedProblem": {
+        "properties": {
+          "cause": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Cause"
+          },
+          "code": {
+            "const": "WRITES_PAUSED",
+            "title": "Code",
+            "type": "string"
+          },
+          "data_safe": {
+            "title": "Data Safe",
+            "type": "boolean"
+          },
+          "details": {
+            "$ref": "#/components/schemas/WritesPausedDetails"
+          },
+          "message": {
+            "title": "Message",
+            "type": "string"
+          },
+          "next_step": {
+            "title": "Next Step",
+            "type": "string"
+          },
+          "retryable": {
+            "title": "Retryable",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "message",
+          "data_safe",
+          "next_step",
+          "retryable",
+          "cause",
+          "code",
+          "details"
+        ],
+        "title": "WritesPausedProblem",
         "type": "object"
       },
       "WsConfigInvalidDetails": {

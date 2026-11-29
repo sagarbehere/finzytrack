@@ -4,6 +4,7 @@
 One run per Playwright worker (`frontend/e2e/harness/`), started with the backend venv's Python:
 
     backend/.venv/bin/python scripts/acceptance/launcher.py [--tz America/Los_Angeles | --tz Asia/Kolkata] [--keep]
+                                                            [--plant-unfinished-save]
 
 It creates a fresh temp root, generates a fresh demo workspace into it (`backend/scripts/gen_demo.py`, anchored at
 the frozen local date, with its workspace manifest, S0175), starts an OpenAI-compatible LLM stub and the main sidecar (`python -m app.main`) on
@@ -25,6 +26,11 @@ The checks remove whole classes of risk (EP-30) rather than modelling paths:
 - Engine: a run whose sidecar reports `engine.start_failed`, exits, or reports no engine verdict in time is
   refused; the verdict is read from the sidecar's structured log, `<app-local-data>/logs/finzytrack.jsonl`
   (ARCHITECTURE.md §6A.1; S0039). Its text fields are redacted there, so a refusal names the failure's kind only.
+- An unfinished save (`--plant-unfinished-save`, S0184): before the sidecar starts, the engine's own durable order
+  (`engine/tests/plant_unfinished_save.py`, run with the engine venv's interpreter, `cwd` `engine/`) writes one line
+  into the demo's `main.beancount` with its journal in this run's app folder and leaves the record `.open`, as a crash
+  right before a save's close does; the boot's recover-all then undoes it before the open. Only into folders this run
+  made.
 Exit status: 0 after a clean stop, 2 when refused or when a step failed.
 """
 
@@ -420,10 +426,35 @@ def probe(port: int, version: str) -> None:
         raise Refused(f"the sidecar's /health answered {str(data)[:120]}, not ok with version {version}")
 
 
+PLANTED_KEY = "00000000000000aa"
+"""The registry key the planted save's journal records: no row holds it, so recover-all names its workspace by the
+lineage id, which is the demo's (S0184)."""
+
+
+def engine_python() -> Path:
+    """The engine venv's interpreter (`engine_client.venv_python`'s rule, without importing the sidecar)."""
+    return ENGINE_VENV / ("Scripts/python.exe" if os.name == "nt" else "bin/python")
+
+
+def plant_unfinished_save(root: TempRoot, dirs: Dirs, env: dict[str, str]) -> None:
+    """S0184: a save cut off right before its close, in the demo's `main.beancount` (the module docstring)."""
+    workspace = root.check_own(dirs.workspace)
+    manifest = json.loads((workspace / ".finzytrack" / "workspace.json").read_text(encoding="utf-8"))
+    proc = subprocess.run(  # noqa: S603 (fixed argv: the engine venv's interpreter and a module of the engine's tests)
+        [str(engine_python()), "-m", "tests.plant_unfinished_save",
+         "--app-local-data", str(root.check_own(dirs.app_local_data)),
+         "--ledger", str(workspace / "main.beancount"), "--key", PLANTED_KEY, "--lineage", manifest["lineage_id"]],
+        cwd=REPO / "engine", env=env, stdin=subprocess.DEVNULL, capture_output=True, text=True, timeout=120,
+        check=False)
+    if proc.returncode != 0:
+        raise Refused(f"planting the unfinished save failed ({proc.returncode}): {proc.stderr.strip()[-300:]}")
+
+
 def probe_boot(port: int, timeout: float = ENGINE_TIMEOUT_S) -> None:
     """S0175: the run's sidecar boots the demo workspace READY. `GET /api/boot` is asked again while the boot's recovery
-    runs (`RECOVERING`, with a hang limit far above it); once it has ended it must be `APP_READY`, the workspace
-    `READY` and no engine problem. Anything else refuses the run, naming what the boot said."""
+    runs (`RECOVERING`) or its open (S0184: the workspace `OPENING`), with a hang limit far above both; once it has
+    ended it must be `APP_READY`, the workspace `READY` and no engine problem. Anything else refuses the run, naming
+    what the boot said."""
     deadline = time.monotonic() + timeout
     while True:
         conn = http.client.HTTPConnection(LOOPBACK, check_port(port), timeout=10)
@@ -448,13 +479,13 @@ def probe_boot(port: int, timeout: float = ENGINE_TIMEOUT_S) -> None:
             raise Refused(f"the sidecar's /api/boot answered {str(data)[:120]}, not the boot's state")
         app = data.get("app")
         phase = app.get("phase") if isinstance(app, dict) else None
-        if phase != "RECOVERING":
+        workspace = data.get("workspace")
+        ws_phase = workspace.get("phase") if isinstance(workspace, dict) else None
+        if phase != "RECOVERING" and ws_phase != "OPENING":
             break
         if time.monotonic() > deadline:
-            raise Refused(f"the sidecar's boot was still recovering after {timeout} s")
+            raise Refused(f"the sidecar's boot was still recovering or opening after {timeout} s")
         time.sleep(0.1)
-    workspace = data.get("workspace")
-    ws_phase = workspace.get("phase") if isinstance(workspace, dict) else None
     if phase != "APP_READY" or ws_phase != "READY" or data.get("engine") is not None:
         raise Refused(f"the demo workspace did not boot READY: app {phase}, workspace {ws_phase}, "
                       f"engine {str(data.get('engine'))[:80]}")
@@ -618,6 +649,8 @@ def main(argv: list[str] | None = None) -> int:
     ap = argparse.ArgumentParser(description=__doc__.split("\n\n")[0])
     ap.add_argument("--tz", default=DEFAULT_TZ, help=f"one of {sorted(PROFILES)}")
     ap.add_argument("--keep", action="store_true", help="leave the temp root in place (debugging)")
+    ap.add_argument("--plant-unfinished-save", action="store_true",
+                    help="leave an interrupted save in the demo for the boot to undo (S0184)")
     args = ap.parse_args(argv)
     kids, stub, root = Children(), None, None
     for sig in (signal.SIGTERM, *([signal.SIGHUP] if hasattr(signal, "SIGHUP") else [])):
@@ -630,6 +663,8 @@ def main(argv: list[str] | None = None) -> int:
         env = child_env(root, dirs, args.tz)
         generate_demo(kids, root, dirs, today, env)
         write_manifest(root, dirs)
+        if args.plant_unfinished_save:
+            plant_unfinished_save(root, dirs, env)
         stub = LlmStub(frozen)
         stub.start()
         check_port(stub.port)

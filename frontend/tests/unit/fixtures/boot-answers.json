@@ -6,7 +6,8 @@
       "problem": null
     },
     "workspace": null,
-    "engine": null
+    "engine": null,
+    "notices": []
   },
   "READY": {
     "app": {
@@ -20,7 +21,114 @@
       "phase": "READY",
       "problem": null
     },
-    "engine": null
+    "engine": null,
+    "notices": []
+  },
+  "OPENING": {
+    "app": {
+      "phase": "APP_READY",
+      "version": "9.9.9-test",
+      "problem": null
+    },
+    "workspace": {
+      "name": "Personal",
+      "path": "/books/Personal",
+      "phase": "OPENING",
+      "problem": null
+    },
+    "engine": null,
+    "notices": [
+      {
+        "key": "recovery.undone",
+        "text": "Finzytrack undid an interrupted save in Personal."
+      }
+    ]
+  },
+  "WARMING": {
+    "app": {
+      "phase": "APP_READY",
+      "version": "9.9.9-test",
+      "problem": null
+    },
+    "workspace": {
+      "name": "Personal",
+      "path": "/books/Personal",
+      "phase": "WARMING",
+      "problem": null
+    },
+    "engine": null,
+    "notices": []
+  },
+  "NOT_OPENED": {
+    "app": {
+      "phase": "APP_READY",
+      "version": "9.9.9-test",
+      "problem": null
+    },
+    "workspace": {
+      "name": "Personal",
+      "path": "/books/Personal",
+      "phase": "NOT_OPENED",
+      "problem": {
+        "message": "Finzytrack cannot open this workspace.",
+        "data_safe": true,
+        "next_step": "Open Finzytrack again once the ledger no longer includes an encrypted file.",
+        "retryable": false,
+        "cause": "secret.beancount.gpg is encrypted. This version of Finzytrack does not read encrypted ledger files.",
+        "code": "WORKSPACE_NOT_OPENED",
+        "details": {
+          "reason": "encrypted",
+          "path": "/books/Personal/secret.beancount.gpg",
+          "line": null,
+          "errno": null
+        }
+      }
+    },
+    "engine": null,
+    "notices": []
+  },
+  "LEDGER_CHANGING": {
+    "app": {
+      "phase": "APP_READY",
+      "version": "9.9.9-test",
+      "problem": null
+    },
+    "workspace": {
+      "name": "Personal",
+      "path": "/books/Personal",
+      "phase": "NOT_OPENED",
+      "problem": {
+        "message": "Your ledger kept changing while Finzytrack read it (another program, or one of the ledger's own plugins).",
+        "data_safe": true,
+        "next_step": "Wait until it stops, then try again.",
+        "retryable": true,
+        "cause": null,
+        "code": "LEDGER_CHANGING",
+        "details": null
+      }
+    },
+    "engine": null,
+    "notices": []
+  },
+  "READY_AFTER_UNDO": {
+    "app": {
+      "phase": "APP_READY",
+      "version": "9.9.9-test",
+      "problem": null
+    },
+    "workspace": {
+      "name": "Personal",
+      "path": "/books/Personal",
+      "phase": "READY",
+      "problem": null
+    },
+    "engine": null,
+    "notices": [
+      {
+        "key": "recovery.undone",
+        "text": "Finzytrack undid an interrupted save in Personal."
+      }
+    ]
   },
   "NO_WORKSPACE": {
     "app": {
@@ -29,7 +137,8 @@
       "problem": null
     },
     "workspace": null,
-    "engine": null
+    "engine": null,
+    "notices": []
   },
   "LEDGER_UNAVAILABLE": {
     "app": {
@@ -55,7 +164,8 @@
         }
       }
     },
-    "engine": null
+    "engine": null,
+    "notices": []
   },
   "WS_CONFIG_INVALID": {
     "app": {
@@ -81,7 +191,8 @@
         }
       }
     },
-    "engine": null
+    "engine": null,
+    "notices": []
   },
   "NEWER_WORKSPACE": {
     "app": {
@@ -106,7 +217,8 @@
         }
       }
     },
-    "engine": null
+    "engine": null,
+    "notices": []
   },
   "RECOVERY_BLOCKED": {
     "app": {
@@ -132,7 +244,8 @@
         }
       }
     },
-    "engine": null
+    "engine": null,
+    "notices": []
   },
   "ENGINE_UNAVAILABLE": {
     "app": {
@@ -168,7 +281,8 @@
       "details": {
         "reason": "cannot_start"
       }
-    }
+    },
+    "notices": []
   },
   "APP_CONFIG_INVALID": {
     "app": {
@@ -189,7 +303,8 @@
       }
     },
     "workspace": null,
-    "engine": null
+    "engine": null,
+    "notices": []
   },
   "NEWER_APP_STATE": {
     "app": {
@@ -210,7 +325,8 @@
       }
     },
     "workspace": null,
-    "engine": null
+    "engine": null,
+    "notices": []
   },
   "APP_CONFIG_UNREADABLE": {
     "app": {
@@ -230,6 +346,7 @@
       }
     },
     "workspace": null,
-    "engine": null
+    "engine": null,
+    "notices": []
   }
 }

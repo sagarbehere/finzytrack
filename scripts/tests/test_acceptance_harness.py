@@ -623,6 +623,20 @@ class BootProbeTest(unittest.TestCase):
         with self.assertRaises(harness.Refused):
             harness.probe_boot(server.server_address[1])
 
+    def test_a_boot_that_opens_its_workspace_is_asked_again_until_it_is_ready(self) -> None:
+        """S0184: the workspace is `OPENING` while the boot's open runs; the probe waits for its end."""
+        server = self.serve(200, boot_body(ws_phase="OPENING"))
+        with self.assertRaises(harness.Refused):
+            harness.probe_boot(server.server_address[1], timeout=0.5)
+        self.assertGreater(len(server.paths), 1)  # it asked again while opening
+
+    def test_an_open_that_did_not_open_refuses_the_run(self) -> None:
+        for ws_phase in ("NOT_OPENED", "WARMING"):
+            with self.subTest(phase=ws_phase):
+                server = self.serve(200, boot_body(ws_phase=ws_phase))
+                with self.assertRaises(harness.Refused):
+                    harness.probe_boot(server.server_address[1])
+
     def test_a_boot_that_never_ends_recovering_refuses_the_run_at_the_hang_limit(self) -> None:
         server = self.serve(200, boot_body(app_phase="RECOVERING", ws_phase=None))
         with self.assertRaises(harness.Refused):
@@ -675,7 +689,8 @@ class EndToEndTest(EnvMixin):
             self.assertEqual(health.status, 200)
             data = json.loads(health.read())["data"]
             self.assertEqual((data["status"], data["version"]), ("ok", run["version"]))
-            self.assertEqual(data["engine"]["state"], "ready")  # S0177: the boot's engine waits idle
+            # S0184: the boot's open ran the ledger's plugins, so its engine was retired (engine-jobs §5.1): none runs
+            self.assertEqual(data["engine"]["state"], "idle")
             conn.close()
             conn = http.client.HTTPConnection("127.0.0.1", port, timeout=10)
             conn.request("GET", "/api/boot")  # S0175: the demo is a workspace, and it boots READY
@@ -695,7 +710,9 @@ class EndToEndTest(EnvMixin):
             assert engine is not None and engine[0] == "ready", engine
             engine_pid = engine[1]
             assert isinstance(engine_pid, int)
-            self.assertTrue(pid_alive(engine_pid), "the run's engine is not running")
+            # S0184: the run's first engine is a real child of its sidecar (it served recover-all and the open's first
+            # try); the open ran the ledger's plugins, so the sidecar retired it (engine-jobs §5.1)
+            self.assertTrue(gone(engine_pid), "the run's first engine was not retired after the boot's open")
             proc.stdin.close()  # the worker is done
             self.assertEqual(proc.wait(timeout=30), 0, proc.stderr.read() if proc.stderr else "")
             self.assertFalse(root.exists())

@@ -241,12 +241,27 @@ export interface components {
          * BootData
          * @description The boot's answer. `engine` is the boot's own engine problem: what its recover-all met, kept until the boot runs
          *     again; null means the boot met none, not that an engine runs now. The live engine status is `GET /health`'s
-         *     `engine` (BL-0094, S0177).
+         *     `engine` (BL-0094, S0177). `notices`: one per workspace whose interrupted save the boot's recover-all undid.
          */
         BootData: {
             app: components["schemas"]["AppBoot"];
             engine: components["schemas"]["EngineUnavailableProblem"] | null;
+            /** Notices */
+            notices: components["schemas"]["BootNotice"][];
             workspace: components["schemas"]["BootWorkspace"] | null;
+        };
+        /**
+         * BootNotice
+         * @description A notice for the notice band (S0184): `key` the text's key in §11, `text` its words.
+         */
+        BootNotice: {
+            /**
+             * Key
+             * @constant
+             */
+            key: "recovery.undone";
+            /** Text */
+            text: string;
         };
         /**
          * BootWorkspace
@@ -488,6 +503,25 @@ export interface components {
             /** Retryable */
             retryable: boolean;
         };
+        /** EngineStoppedProblem */
+        EngineStoppedProblem: {
+            /** Cause */
+            cause: string | null;
+            /**
+             * @description discriminator enum property added by openapi-typescript
+             * @enum {string}
+             */
+            code: "ENGINE_STOPPED";
+            /** Data Safe */
+            data_safe: boolean;
+            details: components["schemas"]["EngineStoppedDetails"];
+            /** Message */
+            message: string;
+            /** Next Step */
+            next_step: string;
+            /** Retryable */
+            retryable: boolean;
+        };
         /**
          * EngineUnavailableDetails
          * @description No engine could be started for this job (engine-jobs §5.3, §11). `stopped_often`: the restart bound is
@@ -531,8 +565,8 @@ export interface components {
             /** Cause */
             cause: string | null;
             /**
-             * Code
-             * @constant
+             * @description discriminator enum property added by openapi-typescript
+             * @enum {string}
              */
             code: "ENGINE_UNAVAILABLE";
             /** Data Safe */
@@ -560,7 +594,7 @@ export interface components {
         /** ErrorEnvelope */
         ErrorEnvelope: {
             /** Error */
-            error: components["schemas"]["ValidationFailedError"] | components["schemas"]["RouteNotFoundError"] | components["schemas"]["WorkspaceUnknownError"] | components["schemas"]["WorkspaceNotOpenError"] | components["schemas"]["WorkspaceNotReadyError"] | components["schemas"]["EngineQueueFullError"] | components["schemas"]["JobCancelledError"] | components["schemas"]["EngineStoppedError"] | components["schemas"]["EngineUnavailableError"] | components["schemas"]["ChangeOutcomeUnknownError"] | components["schemas"]["LedgerExternallyChangedError"] | components["schemas"]["LedgerChangingError"] | components["schemas"]["WritesPausedError"] | components["schemas"]["ChangeNotSavedError"] | components["schemas"]["AckRequiredError"] | components["schemas"]["AckUnexpectedError"] | components["schemas"]["WriteRefusedUnintendedChangeError"] | components["schemas"]["WriteRefusedCheckFailedError"] | components["schemas"]["EncryptedFileNotEditableError"] | components["schemas"]["LedgerFileTooLargeError"] | components["schemas"]["PlanExpiredError"] | components["schemas"]["PlanUnknownError"] | components["schemas"]["PlanAlreadyConfirmedError"] | components["schemas"]["PreviewStaleError"] | components["schemas"]["UnpromotedMutatorOnRealLedgerError"] | components["schemas"]["LedgerUnavailableError"] | components["schemas"]["WsConfigInvalidError"] | components["schemas"]["NewerWorkspaceError"] | components["schemas"]["RecoveryBlockedError"] | components["schemas"]["AppConfigInvalidError"] | components["schemas"]["NewerAppStateError"] | components["schemas"]["AppConfigUnreadableError"] | components["schemas"]["InternalError"];
+            error: components["schemas"]["ValidationFailedError"] | components["schemas"]["RouteNotFoundError"] | components["schemas"]["WorkspaceUnknownError"] | components["schemas"]["WorkspaceNotOpenError"] | components["schemas"]["WorkspaceNotReadyError"] | components["schemas"]["EngineQueueFullError"] | components["schemas"]["JobCancelledError"] | components["schemas"]["EngineStoppedError"] | components["schemas"]["EngineUnavailableError"] | components["schemas"]["ChangeOutcomeUnknownError"] | components["schemas"]["LedgerExternallyChangedError"] | components["schemas"]["LedgerChangingError"] | components["schemas"]["WritesPausedError"] | components["schemas"]["ChangeNotSavedError"] | components["schemas"]["AckRequiredError"] | components["schemas"]["AckUnexpectedError"] | components["schemas"]["WriteRefusedUnintendedChangeError"] | components["schemas"]["WriteRefusedCheckFailedError"] | components["schemas"]["EncryptedFileNotEditableError"] | components["schemas"]["LedgerFileTooLargeError"] | components["schemas"]["PlanExpiredError"] | components["schemas"]["PlanUnknownError"] | components["schemas"]["PlanAlreadyConfirmedError"] | components["schemas"]["PreviewStaleError"] | components["schemas"]["UnpromotedMutatorOnRealLedgerError"] | components["schemas"]["LedgerUnavailableError"] | components["schemas"]["WsConfigInvalidError"] | components["schemas"]["NewerWorkspaceError"] | components["schemas"]["RecoveryBlockedError"] | components["schemas"]["AppConfigInvalidError"] | components["schemas"]["NewerAppStateError"] | components["schemas"]["AppConfigUnreadableError"] | components["schemas"]["WorkspaceNotOpenedError"] | components["schemas"]["InternalError"];
             meta: components["schemas"]["Meta"];
         };
         /** HealthData */
@@ -600,6 +634,26 @@ export interface components {
             next_step: string;
             /** Retry After Ms */
             retry_after_ms: number | null;
+            /** Retryable */
+            retryable: boolean;
+        };
+        /** InternalProblem */
+        InternalProblem: {
+            /** Cause */
+            cause: string | null;
+            /**
+             * @description discriminator enum property added by openapi-typescript
+             * @enum {string}
+             */
+            code: "INTERNAL";
+            /** Data Safe */
+            data_safe: boolean;
+            /** Details */
+            details: null;
+            /** Message */
+            message: string;
+            /** Next Step */
+            next_step: string;
             /** Retryable */
             retryable: boolean;
         };
@@ -651,6 +705,25 @@ export interface components {
             /** Retryable */
             retryable: boolean;
         };
+        /** JobCancelledProblem */
+        JobCancelledProblem: {
+            /** Cause */
+            cause: string | null;
+            /**
+             * @description discriminator enum property added by openapi-typescript
+             * @enum {string}
+             */
+            code: "JOB_CANCELLED";
+            /** Data Safe */
+            data_safe: boolean;
+            details: components["schemas"]["JobCancelledDetails"];
+            /** Message */
+            message: string;
+            /** Next Step */
+            next_step: string;
+            /** Retryable */
+            retryable: boolean;
+        };
         /** LedgerChangingError */
         LedgerChangingError: {
             /**
@@ -677,6 +750,26 @@ export interface components {
             next_step: string;
             /** Retry After Ms */
             retry_after_ms: number | null;
+            /** Retryable */
+            retryable: boolean;
+        };
+        /** LedgerChangingProblem */
+        LedgerChangingProblem: {
+            /** Cause */
+            cause: string | null;
+            /**
+             * @description discriminator enum property added by openapi-typescript
+             * @enum {string}
+             */
+            code: "LEDGER_CHANGING";
+            /** Data Safe */
+            data_safe: boolean;
+            /** Details */
+            details: null;
+            /** Message */
+            message: string;
+            /** Next Step */
+            next_step: string;
             /** Retryable */
             retryable: boolean;
         };
@@ -1250,6 +1343,71 @@ export interface components {
             retryable: boolean;
         };
         /**
+         * WorkspaceNotOpenedDetails
+         * @description The open of a workspace was refused (S0184; engine-jobs §7, §11): an encrypted ledger file (ADR-0059),
+         *     Beancount's own load raised (`number_failed` with the transaction's `line`, `beancount_failed`; S0098), the cache
+         *     folder on a network share (S0134), a ledger file only in the cloud (S0149), or the registry could not add the new
+         *     folder (`not_recorded`, `errno` when the system answered). `path`: the file or folder concerned, when one is.
+         */
+        WorkspaceNotOpenedDetails: {
+            /** Errno */
+            errno: number | null;
+            /** Line */
+            line: number | null;
+            /** Path */
+            path: string | null;
+            reason: components["schemas"]["WorkspaceNotOpenedReason"];
+        };
+        /** WorkspaceNotOpenedError */
+        WorkspaceNotOpenedError: {
+            /**
+             * Class
+             * @constant
+             */
+            class: "conflict";
+            /**
+             * @description discriminator enum property added by openapi-typescript
+             * @enum {string}
+             */
+            code: "WORKSPACE_NOT_OPENED";
+            /** Correlation Id */
+            correlation_id: string;
+            /** Data Safe */
+            data_safe: boolean;
+            details: components["schemas"]["WorkspaceNotOpenedDetails"];
+            /** Issues */
+            issues: components["schemas"]["Issue"][];
+            /** Message */
+            message: string;
+            /** Next Step */
+            next_step: string;
+            /** Retry After Ms */
+            retry_after_ms: number | null;
+            /** Retryable */
+            retryable: boolean;
+        };
+        /** WorkspaceNotOpenedProblem */
+        WorkspaceNotOpenedProblem: {
+            /** Cause */
+            cause: string | null;
+            /**
+             * @description discriminator enum property added by openapi-typescript
+             * @enum {string}
+             */
+            code: "WORKSPACE_NOT_OPENED";
+            /** Data Safe */
+            data_safe: boolean;
+            details: components["schemas"]["WorkspaceNotOpenedDetails"];
+            /** Message */
+            message: string;
+            /** Next Step */
+            next_step: string;
+            /** Retryable */
+            retryable: boolean;
+        };
+        /** @enum {string} */
+        WorkspaceNotOpenedReason: "encrypted" | "number_failed" | "beancount_failed" | "cache_on_share" | "cloud_unavailable" | "not_recorded";
+        /**
          * WorkspaceNotReadyDetails
          * @description The workspace named is the open one, but it cannot serve yet (ADR-0018).
          */
@@ -1285,8 +1443,8 @@ export interface components {
             retryable: boolean;
         };
         /** @enum {string} */
-        WorkspacePhase: "READY" | "LEDGER_UNAVAILABLE" | "WS_CONFIG_INVALID" | "NEWER_WORKSPACE" | "RECOVERY_BLOCKED";
-        WorkspaceProblem: components["schemas"]["LedgerUnavailableProblem"] | components["schemas"]["WsConfigInvalidProblem"] | components["schemas"]["NewerWorkspaceProblem"] | components["schemas"]["RecoveryBlockedProblem"];
+        WorkspacePhase: "OPENING" | "READY" | "WARMING" | "NOT_OPENED" | "LEDGER_UNAVAILABLE" | "WS_CONFIG_INVALID" | "NEWER_WORKSPACE" | "RECOVERY_BLOCKED";
+        WorkspaceProblem: components["schemas"]["LedgerUnavailableProblem"] | components["schemas"]["WsConfigInvalidProblem"] | components["schemas"]["NewerWorkspaceProblem"] | components["schemas"]["RecoveryBlockedProblem"] | components["schemas"]["LedgerChangingProblem"] | components["schemas"]["WritesPausedProblem"] | components["schemas"]["InternalProblem"] | components["schemas"]["EngineStoppedProblem"] | components["schemas"]["EngineUnavailableProblem"] | components["schemas"]["JobCancelledProblem"] | components["schemas"]["WorkspaceNotOpenedProblem"];
         /** WorkspaceUnknownError */
         WorkspaceUnknownError: {
             /**
@@ -1410,6 +1568,25 @@ export interface components {
             next_step: string;
             /** Retry After Ms */
             retry_after_ms: number | null;
+            /** Retryable */
+            retryable: boolean;
+        };
+        /** WritesPausedProblem */
+        WritesPausedProblem: {
+            /** Cause */
+            cause: string | null;
+            /**
+             * @description discriminator enum property added by openapi-typescript
+             * @enum {string}
+             */
+            code: "WRITES_PAUSED";
+            /** Data Safe */
+            data_safe: boolean;
+            details: components["schemas"]["WritesPausedDetails"];
+            /** Message */
+            message: string;
+            /** Next Step */
+            next_step: string;
             /** Retryable */
             retryable: boolean;
         };

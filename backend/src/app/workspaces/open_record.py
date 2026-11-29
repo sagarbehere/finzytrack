@@ -16,11 +16,11 @@ The rules, each a must-not-pass test in `tests/workspaces/test_open_record.py`:
 1. **No open without a recover-all since the last close** (INV-32; §8.1 "The open of the target starts only after
    every journal has been recovered or marked blocking"): `WorkspaceLoaded` is accepted only in `Shut(RecoveryRan)`.
 2. **No open that the recover-all blocks** (§8.1 "Afterwards"): `recovery.blocking_for` on that run's outcome, with
-   the workspace's key and lineage, must be empty. INV-32 (reworded 2026-11-29, S0180) blocks no workspace through a
-   file it shares, so an open passes no ledger-set keys; today the record still passes `WorkspaceLoaded.ledger_keys`
-   (nothing emits one yet), and BL-0154's slice 3 drops it. A run that never listed, failed or left no report
-   blocks every open (fail closed, INV-22). The open's own code checks it too before it loads; this is the record's
-   own refusal, so no open is ever recorded past it.
+   the workspace's key and lineage and no ledger-set keys, must be empty. INV-32 (reworded 2026-11-29, S0180) blocks
+   no workspace through a file it shares, so an open names none (S0184 dropped `WorkspaceLoaded.ledger_keys`). A run
+   that never listed, failed or left no report blocks every open (fail closed, INV-22). The boot checks it too before
+   it submits the open (`app.boot.core.boot_end`), and the engine's open refuses a workspace with an `.open` journal
+   of its key or lineage; this is the record's own refusal, so no open is ever recorded past it.
 3. **One open workspace** (INV-31): no open while one is open or closing.
 4. **Recovery only while none is open** (ADR-0063 decision 2; INV-31): `RecoveryStarted` only in `Shut`, and one run
    at a time. `RecoveryFinished` counts only for the run in progress (a stale run's end is refused).
@@ -54,6 +54,7 @@ type RefusalReason = Literal[
     "not_closing",  # Stay or the close, with no workspace closing
     "not_switching",  # the end of a switch, with none under way
     "stale_run",  # the end of a recover-all that is not this period's run in progress
+    "app_problem",  # the app's registry is one this app may not write (`assess_app`; the shell's refusal, S0184)
 ]
 
 # -- phases -----------------------------------------------------------------------------------------------------------
@@ -132,7 +133,6 @@ class WorkspaceLoaded:
 
     key: WorkspaceKey
     lineage: str | None
-    ledger_keys: tuple[str, ...]
     mirror_ready: bool
 
 
@@ -242,9 +242,9 @@ def _blocks(outcome: Outcome, e: WorkspaceLoaded) -> bool:
             source = err
         case Done():
             source = None  # not a report: every open blocked (fail closed)
-    # TODO(BL-0154): pass no ledger-set keys. INV-32 (reworded 2026-11-29, S0180) blocks the save's own workspace (key,
-    # lineage) and copies, not a workspace through a file it shares; passing `e.ledger_keys` here would block one.
-    return bool(blocking_for(source, workspace_key=e.key, lineage=e.lineage, ledger_keys=e.ledger_keys))
+    # INV-32 (reworded 2026-11-29, S0180): the save's own workspace (key, lineage) is blocked, not one through a file
+    # it shares, so an open names no ledger-set keys (engine-jobs §8.1 "Afterwards")
+    return bool(blocking_for(source, workspace_key=e.key, lineage=e.lineage, ledger_keys=()))
 
 
 def _loaded(r: OpenRecord, e: WorkspaceLoaded) -> Step:

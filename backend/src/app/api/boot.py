@@ -12,6 +12,14 @@ details the open's route raises (BL-0102, BL-0154), so the frontend presents bot
 mock-up first; the states and texts are listed in the S0173 journal. The app's own problem (S0183, BL-0341: a workspace
 registry this app may not write) is `app.problem`, worded the same way (`app.boot.text.app_problem_cause`); no
 workspace is assessed then.
+
+**The open** (S0184, BL-0154): while the target opens, the workspace's phase is `OPENING` (the app `APP_READY`); it
+ends `READY` or `WARMING` (open; saves wait for the mirror), or `NOT_OPENED` with the open's problem: the registry's
+words for the open's own code (`LEDGER_CHANGING`, `WRITES_PAUSED`, `INTERNAL`, the job's `ENGINE_STOPPED`,
+`ENGINE_UNAVAILABLE` or `JOB_CANCELLED`), or `WORKSPACE_NOT_OPENED {reason, path, line, errno}` with its cause by
+reason (`app.platform.engine_jobs.text`) and its next step (`app.boot.text.not_opened_next_step`). No cause says the
+ledger files are unchanged: recover-all may have undone a save before the open. `notices` carries the undone notices
+(`msg:recovery.undone`), in every state after recover-all.
 """
 
 from __future__ import annotations
@@ -34,7 +42,12 @@ from app.boot.core import (
     BootState,
     Ended,
     NewerAppState,
+    NotRecorded,
+    OpenFailed,
+    OpenFailure,
+    Opening,
     Recovering,
+    WorkspaceOpened,
     app_phase,
 )
 from app.boot.text import (
@@ -45,27 +58,44 @@ from app.boot.text import (
     boot_engine_words,
     config_invalid_cause,
     not_checked_cause,
+    not_opened_next_step,
     unavailable_cause,
     unavailable_next_step,
 )
+from app.platform.engine_jobs import text as job_text
+from app.platform.engine_jobs.opening import CacheOnShare, CloudOnly, EncryptedFile, NotLoadable, NotOpened
 from app.platform.engine_jobs.recovery import Blocking, NotRecovered
 from app.platform.engine_jobs.recovery_text import not_recovered_screen
+from app.platform.engine_jobs.scheduler import Failed
 from app.platform.errors import (
     AppConfigInvalidDetails,
     AppConfigUnreadableDetails,
+    EngineStoppedDetails,
     EngineUnavailableDetails,
     ErrorCode,
     ErrorSpec,
+    JobCancelledDetails,
     LedgerUnavailableDetails,
     NewerAppStateDetails,
     NewerWorkspaceDetails,
     RecoveryBlockedDetails,
+    WorkspaceNotOpenedDetails,
+    WritesPausedDetails,
     WsConfigInvalidDetails,
     spec_for,
 )
 from app.workspaces.format.assess import ConfigInvalid, LedgerUnavailable, Newer, Openable
 
-type WorkspacePhase = Literal["READY", "LEDGER_UNAVAILABLE", "WS_CONFIG_INVALID", "NEWER_WORKSPACE", "RECOVERY_BLOCKED"]
+type WorkspacePhase = Literal[
+    "OPENING",
+    "READY",
+    "WARMING",
+    "NOT_OPENED",
+    "LEDGER_UNAVAILABLE",
+    "WS_CONFIG_INVALID",
+    "NEWER_WORKSPACE",
+    "RECOVERY_BLOCKED",
+]
 
 
 class _Problem(BaseModel, frozen=True):
@@ -101,6 +131,36 @@ class EngineUnavailableProblem(_Problem, frozen=True):
     details: EngineUnavailableDetails
 
 
+class LedgerChangingProblem(_Problem, frozen=True):
+    code: Literal["LEDGER_CHANGING"]
+    details: None
+
+
+class WritesPausedProblem(_Problem, frozen=True):
+    code: Literal["WRITES_PAUSED"]
+    details: WritesPausedDetails
+
+
+class InternalProblem(_Problem, frozen=True):
+    code: Literal["INTERNAL"]
+    details: None
+
+
+class EngineStoppedProblem(_Problem, frozen=True):
+    code: Literal["ENGINE_STOPPED"]
+    details: EngineStoppedDetails
+
+
+class JobCancelledProblem(_Problem, frozen=True):
+    code: Literal["JOB_CANCELLED"]
+    details: JobCancelledDetails
+
+
+class WorkspaceNotOpenedProblem(_Problem, frozen=True):
+    code: Literal["WORKSPACE_NOT_OPENED"]
+    details: WorkspaceNotOpenedDetails
+
+
 class AppConfigInvalidProblem(_Problem, frozen=True):
     code: Literal["APP_CONFIG_INVALID"]
     details: AppConfigInvalidDetails
@@ -122,7 +182,17 @@ type AppBootProblem = Annotated[
 
 
 type WorkspaceProblem = Annotated[
-    LedgerUnavailableProblem | WsConfigInvalidProblem | NewerWorkspaceProblem | RecoveryBlockedProblem,
+    LedgerUnavailableProblem
+    | WsConfigInvalidProblem
+    | NewerWorkspaceProblem
+    | RecoveryBlockedProblem
+    | LedgerChangingProblem
+    | WritesPausedProblem
+    | InternalProblem
+    | EngineStoppedProblem
+    | EngineUnavailableProblem
+    | JobCancelledProblem
+    | WorkspaceNotOpenedProblem,
     Field(discriminator="code"),
 ]
 
@@ -146,14 +216,22 @@ class BootWorkspace(BaseModel, frozen=True):
     problem: WorkspaceProblem | None
 
 
+class BootNotice(BaseModel, frozen=True):
+    """A notice for the notice band (S0184): `key` the text's key in §11, `text` its words."""
+
+    key: Literal["recovery.undone"]
+    text: str
+
+
 class BootData(BaseModel, frozen=True):
     """The boot's answer. `engine` is the boot's own engine problem: what its recover-all met, kept until the boot runs
     again; null means the boot met none, not that an engine runs now. The live engine status is `GET /health`'s
-    `engine` (BL-0094, S0177)."""
+    `engine` (BL-0094, S0177). `notices`: one per workspace whose interrupted save the boot's recover-all undid."""
 
     app: AppBoot
     workspace: BootWorkspace | None
     engine: EngineUnavailableProblem | None
+    notices: list[BootNotice]
 
 
 def _spec(code: ErrorCode) -> ErrorSpec:
@@ -179,8 +257,17 @@ def _workspace(target: str, end: object, engine: EngineUnavailableDetails | None
     name = PurePath(target).name or target
     problem: WorkspaceProblem | None
     match end:
-        case Openable():
-            phase: WorkspacePhase = "READY"
+        case "OPENING":
+            phase: WorkspacePhase = "OPENING"
+            problem = None
+        case WorkspaceOpened(mirror=mirror):
+            phase = mirror
+            problem = None
+        case OpenFailed(cause=cause):
+            phase = "NOT_OPENED"
+            problem = _open_problem(cause)
+        case Openable():  # pragma: no cover (an openable target is opened; a boot without an opener only)
+            phase = "READY"
             problem = None
         case LedgerUnavailable(reason=reason, path=path, errno=number):
             phase = "LEDGER_UNAVAILABLE"
@@ -216,6 +303,51 @@ def _workspace(target: str, end: object, engine: EngineUnavailableDetails | None
             msg = f"not a boot end: {end!r}"
             raise TypeError(msg)
     return BootWorkspace(name=name, path=target, phase=phase, problem=problem)
+
+
+def _open_problem(cause: OpenFailure) -> WorkspaceProblem:
+    """The open's failure in the registry's words for its code (the module's docstring)."""
+    match cause:
+        case NotOpened(error=err) | Failed(error=err):
+            return _coded_problem(ErrorCode(err.code), err.details)
+        case EncryptedFile(path=path):
+            return _not_opened("encrypted", job_text.encrypted_cause(path), path)
+        case NotLoadable(why=why, path=path, line=line):
+            return _not_opened(why, job_text.not_loadable_cause(path, line), path, line)
+        case CacheOnShare(folder=folder):
+            return _not_opened("cache_on_share", job_text.cache_on_share_cause(folder), folder)
+        case CloudOnly(path=path):
+            return _not_opened("cloud_unavailable", job_text.cloud_unavailable_cause(path), path)
+        case NotRecorded(errno=number):
+            return _not_opened("not_recorded", job_text.not_recorded_cause(number), None, None, number)
+
+
+def _coded_problem(code: ErrorCode, details: object) -> WorkspaceProblem:
+    """An open or job error with the registry's words; the engine's own texts as the cause where they say more."""
+    match code, details:
+        case ErrorCode.LEDGER_CHANGING, _:
+            return LedgerChangingProblem.model_validate(_parts(code, None) | {"details": None})
+        case ErrorCode.WRITES_PAUSED, WritesPausedDetails():
+            return WritesPausedProblem.model_validate(_parts(code, None) | {"details": details})
+        case ErrorCode.ENGINE_STOPPED, EngineStoppedDetails():
+            cause = job_text.stopped_text(details) if details.reason == "killed_by_system" else None
+            return EngineStoppedProblem.model_validate(_parts(code, cause) | {"details": details})
+        case ErrorCode.ENGINE_UNAVAILABLE, EngineUnavailableDetails():
+            return EngineUnavailableProblem.model_validate(
+                _parts(code, job_text.unavailable_text(details)) | {"details": details}
+            )
+        case ErrorCode.JOB_CANCELLED, JobCancelledDetails():
+            return JobCancelledProblem.model_validate(_parts(code, None) | {"details": details})
+        case _:  # INTERNAL, and any code the open does not give: never a word it did not mean
+            return InternalProblem.model_validate(_parts(ErrorCode.INTERNAL, None) | {"details": None})
+
+
+def _not_opened(
+    reason: str, cause: str, path: str | None, line: int | None = None, number: int | None = None
+) -> WorkspaceNotOpenedProblem:
+    parts = _parts(ErrorCode.WORKSPACE_NOT_OPENED, cause) | {"next_step": not_opened_next_step(reason)}
+    details = WorkspaceNotOpenedDetails(reason, path, line, number)  # pyright: ignore[reportArgumentType]
+    return WorkspaceNotOpenedProblem.model_validate(parts | {"details": details})
 
 
 def _not_checked_follows(cause: NotRecovered, engine: EngineUnavailableDetails | None) -> dict[str, object]:
@@ -262,10 +394,23 @@ def boot_data(state: BootState, version: str) -> BootData:
     )
     match state:
         case Recovering():
-            return BootData(app=app, workspace=None, engine=None)
-        case Ended(target=target, workspace=end, engine=engine):
+            return BootData(app=app, workspace=None, engine=None, notices=[])
+        case Opening(target=target, notices=notices):
+            return BootData(
+                app=app, workspace=_workspace(target, "OPENING", None), engine=None, notices=_notices(notices)
+            )
+        case Ended(target=target, workspace=end, engine=engine, notices=notices):
             workspace = _workspace(target, end, engine) if target is not None and end is not None else None
-            return BootData(app=app, workspace=workspace, engine=_engine(engine) if engine is not None else None)
+            return BootData(
+                app=app,
+                workspace=workspace,
+                engine=_engine(engine) if engine is not None else None,
+                notices=_notices(notices),
+            )
+
+
+def _notices(texts: tuple[str, ...]) -> list[BootNotice]:
+    return [BootNotice(key="recovery.undone", text=t) for t in texts]
 
 
 def _engine(details: EngineUnavailableDetails) -> EngineUnavailableProblem:

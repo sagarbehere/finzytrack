@@ -27,24 +27,32 @@ from app.boot.core import (
     Blocked,
     Ended,
     NewerAppState,
+    NotRecorded,
+    OpenFailed,
+    Opening,
     Recovering,
+    WorkspaceOpened,
     boot_end,
 )
-from app.domain.paths import WorkspacePath
 from app.platform.engine import JournalFile
+from app.platform.engine_jobs.opening import CacheOnShare, CloudOnly, EncryptedFile, NotLoadable, NotOpened
 from app.platform.engine_jobs.recovery import Blocking, Journal, NotRecovered, Report
+from app.platform.engine_jobs.recovery_text import undone_notice
 from app.platform.engine_jobs.scheduler import Done, Failed
 from app.platform.errors import (
     AppConfigInvalidReason,
+    EngineStoppedDetails,
     EngineUnavailableDetails,
     ErrorCode,
+    JobCancelledDetails,
     LedgerUnavailableReason,
+    WritesPausedDetails,
     error,
     spec_for,
 )
 from app.workspaces.access import Unknown
-from app.workspaces.format.assess import ConfigInvalid, LedgerUnavailable, Look, Newer, Openable, WorkspaceProbe
-from app.workspaces.format.manifest import Inside, LineageId, Manifest
+from app.workspaces.format.assess import ConfigInvalid, LedgerUnavailable, Look, Newer, WorkspaceProbe
+from app.workspaces.format.manifest import LineageId
 from tests.api.support import VERSION, FakeContainer, FixedAccess, FixedBoot, body, client
 
 pytestmark = pytest.mark.cap("CAP-DATA-BOOT")
@@ -90,6 +98,7 @@ def test_while_the_boots_recover_all_runs_the_answer_is_recovering() -> None:
         "app": {"phase": "RECOVERING", "version": VERSION, "problem": None},
         "workspace": None,
         "engine": None,
+        "notices": [],
     }
 
 
@@ -98,14 +107,115 @@ def test_with_no_workspace_asked_for_the_answer_is_no_workspace() -> None:
         "app": {"phase": "NO_WORKSPACE", "version": VERSION, "problem": None},
         "workspace": None,
         "engine": None,
+        "notices": [],
     }
 
 
-def test_a_target_that_may_open_is_ready_with_no_problem() -> None:
-    manifest = Manifest(1, 1, LINEAGE, Inside(WorkspacePath.parse("main.beancount")))
-    data = boot_answer(ended(Openable(manifest)))
+@pytest.mark.parametrize("mirror", ["READY", "WARMING"])
+def test_an_opened_target_is_ready_or_warming_with_no_problem(mirror: str) -> None:
+    data = boot_answer(ended(WorkspaceOpened("aaaaaaaaaaaaaaaa", mirror, recorded=True)))  # pyright: ignore[reportArgumentType]
     assert data["app"] == {"phase": "APP_READY", "version": VERSION, "problem": None}
-    assert data["workspace"] == {"name": "Personal", "path": str(FOLDER), "phase": "READY", "problem": None}
+    assert data["workspace"] == {"name": "Personal", "path": str(FOLDER), "phase": mirror, "problem": None}
+
+
+def test_while_the_target_opens_the_workspace_is_opening() -> None:
+    notice = undone_notice("Personal")
+    data = boot_answer(Opening(str(FOLDER), (notice,)))
+    assert data["app"] == {"phase": "APP_READY", "version": VERSION, "problem": None}
+    assert data["workspace"] == {"name": "Personal", "path": str(FOLDER), "phase": "OPENING", "problem": None}
+    assert data["notices"] == [{"key": "recovery.undone", "text": "Finzytrack undid an interrupted save in Personal."}]
+
+
+def test_the_notices_are_carried_whatever_the_end() -> None:
+    notices = (undone_notice("Personal"), undone_notice("Shop"))
+    for end in (
+        Ended(None, None, None, notices=notices),
+        Ended(str(FOLDER), Blocked(NotRecovered(None, None, "no_report")), None, notices=notices),
+        Ended(str(FOLDER), OpenFailed(NotRecorded("full", None)), None, notices=notices),
+    ):
+        assert [n["text"] for n in boot_answer(end)["notices"]] == list(notices)
+
+
+def not_opened(cause: object) -> dict[str, Any]:
+    """The open's problem: its code's registry words, phase `NOT_OPENED`."""
+    data = boot_answer(ended(OpenFailed(cause)))  # pyright: ignore[reportArgumentType]
+    assert data["app"]["phase"] == "APP_READY"
+    workspace = data["workspace"]
+    assert workspace["phase"] == "NOT_OPENED"
+    problem = workspace["problem"]
+    spec = spec_for(problem["code"])
+    assert spec is not None
+    assert (problem["message"], problem["data_safe"], problem["retryable"]) == (
+        spec.message,
+        spec.data_safe,
+        spec.retryable,
+    )
+    assert "not changed" not in (problem["cause"] or "")  # recover-all may have undone a save before the open
+    return problem
+
+
+@pytest.mark.error_code("WORKSPACE_NOT_OPENED")
+@pytest.mark.parametrize(
+    ("cause", "reason", "named"),
+    [
+        (EncryptedFile(str(FOLDER / "secret.beancount.gpg")), "encrypted", "secret.beancount.gpg"),
+        (
+            NotLoadable("number_failed", str(FOLDER / "main.beancount"), 12),
+            "number_failed",
+            "line 12 of main.beancount",
+        ),
+        (NotLoadable("beancount_failed", str(FOLDER / "main.beancount"), None), "beancount_failed", "main.beancount"),
+        (CacheOnShare("/net/share"), "cache_on_share", "/net/share"),
+        (CloudOnly(str(FOLDER / "main.beancount")), "cloud_unavailable", "main.beancount"),
+        (NotRecorded("write_failed", errno.ENOSPC), "not_recorded", "list of workspaces"),
+        (NotRecorded("full", None), "not_recorded", "list of workspaces"),
+    ],
+)
+def test_an_open_the_ledger_or_the_registry_refused_is_workspace_not_opened(
+    cause: object, reason: str, named: str
+) -> None:
+    problem = not_opened(cause)
+    assert problem["code"] == "WORKSPACE_NOT_OPENED"
+    assert problem["details"]["reason"] == reason
+    assert named in problem["cause"]
+    assert "open finzytrack again" in problem["next_step"].lower()  # no Retry at boot yet (BL-0333)
+    assert problem["retryable"] is False
+
+
+def test_a_registry_write_that_failed_says_what_the_system_answered() -> None:
+    problem = not_opened(NotRecorded("write_failed", errno.ENOSPC))
+    assert problem["details"] == {"reason": "not_recorded", "path": None, "line": None, "errno": errno.ENOSPC}
+    assert "did not open it" in problem["cause"]
+
+
+@pytest.mark.error_code("LEDGER_CHANGING")
+@pytest.mark.error_code("WRITES_PAUSED")
+@pytest.mark.error_code("INTERNAL")
+@pytest.mark.error_code("ENGINE_STOPPED")
+@pytest.mark.error_code("ENGINE_UNAVAILABLE")
+@pytest.mark.error_code("JOB_CANCELLED")
+@pytest.mark.parametrize(
+    ("cause", "code"),
+    [
+        (NotOpened(error(ErrorCode.LEDGER_CHANGING)), "LEDGER_CHANGING"),
+        (NotOpened(error(ErrorCode.WRITES_PAUSED, WritesPausedDetails("unfinished_save", None))), "WRITES_PAUSED"),
+        (NotOpened(error(ErrorCode.INTERNAL)), "INTERNAL"),
+        (Failed(error(ErrorCode.ENGINE_STOPPED, EngineStoppedDetails("crashed"))), "ENGINE_STOPPED"),
+        (Failed(error(ErrorCode.ENGINE_STOPPED, EngineStoppedDetails("killed_by_system"))), "ENGINE_STOPPED"),
+        (Failed(error(ErrorCode.ENGINE_UNAVAILABLE, EngineUnavailableDetails("closing"))), "ENGINE_UNAVAILABLE"),
+        (Failed(error(ErrorCode.JOB_CANCELLED, JobCancelledDetails(cannot_stop_ahead=False))), "JOB_CANCELLED"),
+    ],
+)
+def test_an_open_that_ended_with_its_own_code_has_that_codes_words(cause: object, code: str) -> None:
+    problem = not_opened(cause)
+    assert problem["code"] == code
+
+
+def test_an_engine_stopped_by_the_system_says_so_and_a_crash_adds_nothing_to_the_message() -> None:
+    killed = not_opened(Failed(error(ErrorCode.ENGINE_STOPPED, EngineStoppedDetails("killed_by_system"))))
+    assert "low on memory" in killed["cause"]
+    crashed = not_opened(Failed(error(ErrorCode.ENGINE_STOPPED, EngineStoppedDetails("crashed"))))
+    assert crashed["cause"] is None
 
 
 @pytest.mark.error_code("LEDGER_UNAVAILABLE")
@@ -343,7 +453,7 @@ def test_every_app_problem_agrees_with_what_the_boot_knows(code: str) -> None:
     problem = app_problem_of(boot_answer(Ended(None, None, None, APP_PROBLEMS[code])), code)
     assert problem["retryable"] is False
     assert "retry" not in (problem["message"] + problem["cause"] + problem["next_step"]).lower()
-    assert problem["next_step"].endswith("open Finzytrack again.")
+    assert "open finzytrack again" in problem["next_step"].lower()  # no Retry at boot yet (BL-0333)
     assert problem["data_safe"] is (code == "NEWER_APP_STATE")
     words = problem["message"] + " " + problem["cause"]
     assert "safe" not in words.lower()

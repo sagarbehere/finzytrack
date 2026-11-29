@@ -67,8 +67,10 @@ from app.workspaces.format.registry import (
     empty_registry,
     encode_registry,
     find,
+    find_folder,
     forget,
     read_registry,
+    recent,
     record_opened,
 )
 
@@ -99,7 +101,15 @@ class Changed:
 
 
 type RefusedReason = Literal[
-    "not_opened", "newer", "unknown_fields", "damaged", "unreadable", "unknown_key", "full", "invalid_place"
+    "not_opened",
+    "newer",
+    "unknown_fields",
+    "damaged",
+    "unreadable",
+    "unknown_key",
+    "full",
+    "invalid_place",
+    "key_taken",
 ]
 
 
@@ -176,15 +186,40 @@ class WorkspaceRegistry:
     def registered(self, key: str) -> bool:
         return self.resolve(key) is not None
 
-    def record_open(self, end: OpenValue, place: Place) -> Outcome:
-        """Record an open that reached READY or WARMING (`Opened`): its row, with "last opened" now (INV-29)."""
+    def rows(self) -> tuple[Row, ...]:
+        """The known workspaces (none when the registry is not one this app may read)."""
+        state = self._state
+        return state.rows if isinstance(state, Registry) else ()
+
+    def last_opened(self) -> Row | None:
+        """The workspace opened last, if any: the boot's target when none is asked for (ADR-0019; S0184)."""
+        state = self._state
+        rows = recent(state) if isinstance(state, Registry) else ()
+        return rows[0] if rows else None
+
+    def key_for(self, folder_key: str) -> WorkspaceKey:
+        """The key of the folder whose `path_key` is `folder_key`: its row's, or a new one no row holds, which
+        `record_open` then gives that folder's row (S0184: the open runs with the key before it is recorded)."""
+        with self._lock:
+            state = self._state
+            held = state if isinstance(state, Registry) else empty_registry()
+            known = find_folder(held, folder_key)
+            return known.key if known is not None else self._draw(held)
+
+    def record_open(self, end: OpenValue, place: Place, new_key: WorkspaceKey | None = None) -> Outcome:
+        """Record an open that reached READY or WARMING (`Opened`): its row, with "last opened" now (INV-29). A known
+        folder (its `path_key`) keeps its key; a new one gets `new_key` (the key its open ran with, `key_for`), or a
+        new key when none is given. A `new_key` another row holds is refused (`key_taken`), nothing written."""
         if not isinstance(end, Opened):
             return Refused("not_opened")
         with self._lock:
             held = self._writable()
             if isinstance(held, Refused):
                 return held
-            new_key = self._draw(held)
+            if new_key is None:
+                new_key = self._draw(held)
+            elif find_folder(held, place.folder_key) is None and find(held, new_key) is not None:
+                return Refused("key_taken")
             registry, key = record_opened(held, place, self._clock.now(), new_key)
             return self._write(registry, key)
 

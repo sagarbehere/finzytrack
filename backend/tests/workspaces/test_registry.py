@@ -506,3 +506,42 @@ def test_R2_a_newer_readable_registry_with_unknown_fields_is_refused_as_newer(ap
     (app.path / REGISTRY_FILE).write_bytes(json.dumps(data).encode())
     reg = load(app)
     assert reg.forget("000000000000000a") == Refused("newer")
+
+
+# ---- S0184: the key an open ran with -------------------------------------------------------------------------------
+
+
+@posix_only
+@pytest.mark.inv("INV-29")
+def test_S0184_a_new_folder_gets_the_key_its_open_ran_with_and_a_known_one_keeps_its_own(app: AppFolder) -> None:
+    reg = load(app)
+    key = reg.key_for(place().folder_key)
+    assert key == "1111111111111111"
+    assert not reg.registered(key)  # drawn, not recorded: nothing is written before the open reached Opened
+    assert on_disk(app) is None
+    assert reg.record_open(OPENED, place(), key) == Changed(key)
+    assert reg.key_for(place().folder_key) == key  # the folder's row's key from now on
+    assert reg.record_open(OPENED, place(), WorkspaceKey("9999999999999999")) == Changed(key)
+
+
+@posix_only
+@pytest.mark.inv("INV-29")
+def test_S0184_a_key_another_row_holds_is_refused_and_nothing_is_written(app: AppFolder) -> None:
+    reg = load(app)
+    assert reg.record_open(OPENED, place("/srv/books/a")) == Changed(WorkspaceKey("1111111111111111"))
+    before = on_disk(app)
+    assert reg.record_open(OPENED, place("/srv/books/b"), WorkspaceKey("1111111111111111")) == Refused("key_taken")
+    assert on_disk(app) == before
+    assert [r.folder for r in reg.rows()] == ["/srv/books/a"]
+
+
+@posix_only
+def test_S0184_the_last_opened_workspace_is_the_newest(app: AppFolder) -> None:
+    assert load(app).last_opened() is None
+    early = WorkspaceRegistry.load(app, clock=FrozenClock(AT), new_key=keys("1111111111111111"))
+    early.record_open(OPENED, place("/srv/books/a"))
+    late = WorkspaceRegistry.load(app, clock=FrozenClock(AT + timedelta(hours=1)), new_key=keys("2222222222222222"))
+    late.record_open(OPENED, place("/srv/books/b"))
+    newest = WorkspaceRegistry.load(app, clock=FrozenClock(AT)).last_opened()
+    assert newest is not None
+    assert newest.folder == "/srv/books/b"

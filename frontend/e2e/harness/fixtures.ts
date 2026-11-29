@@ -38,8 +38,9 @@ interface Launched {
   child: ChildProcessWithoutNullStreams
 }
 
-function launch(tz: string): Promise<Launched> {
-  const child = spawn(PYTHON, [LAUNCHER, '--tz', tz], { cwd: REPO, stdio: 'pipe' })
+function launch(tz: string, plantUnfinishedSave: boolean): Promise<Launched> {
+  const extra = plantUnfinishedSave ? ['--plant-unfinished-save'] : []
+  const child = spawn(PYTHON, [LAUNCHER, '--tz', tz, ...extra], { cwd: REPO, stdio: 'pipe' })
   let stderr = ''
   child.stderr.on('data', (chunk: Buffer) => (stderr += chunk.toString()))
   return new Promise((resolve, reject) => {
@@ -178,12 +179,14 @@ type NewContext = Browser['newContext']
 
 export const test = base.extend<
   { demo: Demo; llm: Llm; problems: string[]; guard: undefined },
-  { run: Run; launched: Launched }
+  { run: Run; launched: Launched; plantUnfinishedSave: boolean }
 >({
+  // S0184: a run whose demo holds an interrupted save the boot's recover-all undoes (scripts/acceptance/launcher.py)
+  plantUnfinishedSave: [false, { scope: 'worker', option: true }],
   launched: [
-    async ({}, use, workerInfo) => {
+    async ({ plantUnfinishedSave }, use, workerInfo) => {
       const tz = workerInfo.project.use.timezoneId ?? 'America/Los_Angeles'
-      const launched = await launch(tz)
+      const launched = await launch(tz, plantUnfinishedSave)
       try {
         await use(launched)
       } finally {

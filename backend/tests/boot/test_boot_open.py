@@ -1,0 +1,699 @@
+"""The boot opens its target (ADR-0019, ADR-0063 decisions 1 and 2; engine-jobs §3, §8.1 "Afterwards", §9.2; INV-28,
+INV-29, INV-31, INV-32; S0184, BL-0154).
+
+Spec, from the brief and the rules it implements:
+- the order (§9.2): recover-all, the record holding its outcome, the block check by the target's registry key and
+  lineage id (no ledger-set keys, INV-32 as reworded on 2026-11-29), the read-only assessment, the open job inside the
+  boot's window (§3), the record READY or WARMING, then "last opened" in the registry; the window ends with the boot;
+- INV-29: "last opened and every registry change happen only after `assess_workspace` returns READY/WARMING": every
+  other end of the boot, each phase of its open, leaves the registry's bytes (or their absence) unchanged;
+- INV-32 both ways: a blocking journal of the target's own key or lineage stops the boot before any open job; another
+  workspace's journal naming a file the target shares does not;
+- INV-28: the gate never serves a key the registry does not know (a new folder the registry cannot record is not
+  left open);
+- the notice `msg:recovery.undone` once per workspace whose save recover-all undid, and only then.
+The engine is faked at its protocol answers (the open job's real work runs on them); the registry, the record and the
+probe are the product's, on the test's own temp folders (INV-24).
+"""
+
+from __future__ import annotations
+
+import errno
+import sys
+from collections.abc import Callable, Mapping
+from dataclasses import dataclass, field
+from datetime import UTC, datetime
+from functools import partial
+from pathlib import Path
+from typing import Any, cast, override
+
+import pytest
+
+from app.boot.core import (
+    UNKNOWN_WORKSPACE,
+    AppConfigInvalid,
+    Blocked,
+    Ended,
+    NotRecorded,
+    OpenFailed,
+    Opening,
+    WorkspaceOpened,
+    undone_notices,
+)
+from app.boot.opening import BootOpener, boot_target
+from app.boot.sequence import Boot, _open_reason  # pyright: ignore[reportPrivateUsage]
+from app.boot.text import UNKNOWN_WORKSPACE as TEXT_UNKNOWN_WORKSPACE
+from app.platform.adapters.app_files import ReplaceFailedError, replace_app_file
+from app.platform.adapters.app_folder import AppFolder
+from app.platform.clock import FrozenClock
+from app.platform.engine import EngineFailure, EngineRefusal, JournalFile
+from app.platform.engine_jobs.opening import CacheOnShare, CloudOnly, EncryptedFile, NotLoadable, NotOpened, Opened
+from app.platform.engine_jobs.queue import JobSpec
+from app.platform.engine_jobs.recovery import Blocking, Journal, Report
+from app.platform.engine_jobs.recovery_text import undone_notice
+from app.platform.engine_jobs.scheduler import Done, EngineJobs, Failed, JobContext, Outcome, Work
+from app.platform.errors import (
+    EngineStoppedDetails,
+    EngineUnavailableDetails,
+    ErrorCode,
+    JobCancelledDetails,
+    WritesPausedDetails,
+    error,
+)
+from app.platform.observability.events import BOOT_ENDED, BOOT_NOT_RECORDED
+from app.workspaces.access import NotOpen, NotReady, Open, Unknown, WorkspaceKey
+from app.workspaces.format.manifest import LineageId
+from app.workspaces.format.registry import REGISTRY_FILE, Place, Row
+from app.workspaces.open_record import RecoveryRan, Serving, Shut
+from app.workspaces.open_workspace import OpenWorkspace
+from app.workspaces.probe import probe_workspace
+from app.workspaces.registry import Changed, WorkspaceRegistry
+from tests.api.support import RecordingLog
+from tests.windows_pending import REGISTRY_WRITE
+
+pytestmark = [pytest.mark.cap("CAP-DATA-BOOT"), pytest.mark.skipif(sys.platform == "win32", reason=REGISTRY_WRITE)]
+
+AT = datetime(2026, 11, 29, 10, 0, tzinfo=UTC)
+LATER = datetime(2026, 11, 29, 11, 0, tzinfo=UTC)
+"""The boots' clock: later than the seeded row's "last opened", so a registry write always changes its bytes."""
+LINEAGE = "0192f3a4-5b6c-7d8e-9f00-a1b2c3d4e5f6"
+OTHER = "0192f3a4-5b6c-7d8e-9f00-000000000000"
+KNOWN = WorkspaceKey("aaaaaaaaaaaaaaaa")
+NEW = WorkspaceKey("bbbbbbbbbbbbbbbb")
+CLEAN = Done(Report(listed=True))
+OPEN_REASONS = frozenset(
+    {
+        "ledger_changing",
+        "writes_paused",
+        "internal",
+        "engine_stopped",
+        "engine_unavailable",
+        "job_cancelled",
+        "encrypted",
+        "number_failed",
+        "beancount_failed",
+        "cache_on_share",
+        "cloud_unavailable",
+        "not_recorded",
+    }
+)
+"""`boot.ended`'s reasons for `NOT_OPENED` (the log's closed list; `test_boot.py` holds the event's list equal)."""
+
+
+def loaded(publish: str = "published") -> dict[str, object]:
+    ready = publish in ("published", "fresh")
+    return {
+        "outcome": "loaded",
+        "entries": 3,
+        "errors": 0,
+        "publish": publish,
+        "number": 1 if ready else None,
+        "ledger_version": ("1/sha256:" + "0" * 64) if ready else None,
+        "removed": 0,
+        "remove_failed": 0,
+        "refused": None,
+        "refusal": None,
+        "line": None,
+    }
+
+
+def refused(refusal: str, path: str, line: int | None = None) -> dict[str, object]:
+    return {**loaded(), "outcome": "refused", "publish": None, "number": None, "ledger_version": None} | {
+        "refused": path,
+        "refusal": refusal,
+        "line": line,
+    }
+
+
+type Reply = Mapping[str, object] | EngineRefusal | EngineFailure
+
+
+@dataclass
+class FakeCtx:
+    """The job's context for the open's real work: the engine's answers by op."""
+
+    replies: dict[str, list[Reply]]
+    calls: list[tuple[str, dict[str, object]]] = field(default_factory=lambda: [])
+    job_id: int = 7
+
+    def call(self, op: str, params: dict[str, object]) -> Reply:
+        self.calls.append((op, params))
+        queue = self.replies[op]
+        return queue.pop(0) if len(queue) > 1 else queue[0]
+
+    def fresh_engine(self) -> EngineFailure | None:
+        return None
+
+    def log(self, event: object, /, **fields: object) -> None:
+        pass
+
+
+@dataclass
+class FakeJobs:
+    """The scheduler, as the boot's open uses it: `submit` runs the job's real work on `FakeCtx`, or answers
+    `outcome` / `refusal` as given; it records what the record held when the job was submitted."""
+
+    ctx: FakeCtx
+    outcome: Outcome | None = None
+    refusal: Failed | None = None
+    specs: list[JobSpec] = field(default_factory=lambda: [])
+    seen_at_submit: list[object] = field(default_factory=lambda: [])
+    record: OpenWorkspace | None = None
+    windows_ended: int = 0
+
+    def submit(self, spec: JobSpec, work: Work) -> object:
+        self.specs.append(spec)
+        if self.record is not None:
+            self.seen_at_submit.append(self.record.record().phase)
+        if self.refusal is not None:
+            return self.refusal
+        outcome = self.outcome or Done(work(cast("JobContext", self.ctx)).value)
+        return _Ticket(outcome)
+
+    def exclusive_ended(self) -> None:
+        self.windows_ended += 1
+
+
+@dataclass
+class _Ticket:
+    outcome: Outcome
+
+    def wait(self, timeout: float | None = None) -> Outcome:
+        return self.outcome
+
+
+@dataclass
+class Listener:
+    told: list[str] = field(default_factory=lambda: [])
+
+    def workspace_opened(self, key: str, /) -> None:
+        self.told.append(f"opened {key}")
+
+    def workspace_closed(self) -> None:
+        self.told.append("closed")
+
+
+def make_workspace(root: Path, name: str = "Books", lineage: str = LINEAGE) -> Path:
+    folder = root / name
+    (folder / ".finzytrack").mkdir(parents=True)
+    (folder / ".finzytrack" / "workspace.json").write_text(
+        f'{{"format": 1, "min_reader": 1, "lineage_id": "{lineage}", "ledger": {{"root": "main.beancount"}}}}'
+    )
+    (folder / "main.beancount").write_bytes(b"2026-01-01 open Assets:Cash\n")
+    return folder
+
+
+@dataclass
+class Rig:
+    """One boot over the product's registry, record and probe, with the engine faked."""
+
+    tmp: Path
+    app: AppFolder
+    workspace: Path
+    identity_key: str
+    replies: dict[str, list[Reply]]
+    replace: Callable[[AppFolder, str, bytes], None] = replace_app_file
+    rows: tuple[Row, ...] = ()
+    outcome: Outcome | None = None
+    refusal: Failed | None = None
+    log: RecordingLog = field(default_factory=RecordingLog)
+    listener: Listener = field(default_factory=Listener)
+    ctx_type: type[FakeCtx] = FakeCtx
+
+    def registry_bytes(self) -> bytes | None:
+        path = self.app.path / REGISTRY_FILE
+        return path.read_bytes() if path.exists() else None
+
+    def run(
+        self,
+        recovery: Outcome = CLEAN,
+        *,
+        target: Path | str | None = "workspace",
+        key: str | None = None,
+        app: AppConfigInvalid | None = None,
+    ) -> tuple[Ended, FakeJobs, OpenWorkspace, WorkspaceRegistry]:
+        self.registry = registry = WorkspaceRegistry.load(
+            self.app, clock=FrozenClock(LATER), new_key=iter([NEW, "cccccccccccccccc"]).__next__, replace=self.replace
+        )
+        record = OpenWorkspace(registry, (self.listener,), app_problem=app is not None)
+        jobs = FakeJobs(self.ctx_type(self.replies), self.outcome, self.refusal, record=record)
+        run = record.begin_recovery()
+        assert isinstance(run, int)
+        opener = BootOpener(
+            jobs=cast("EngineJobs", jobs),
+            registry=registry,
+            record=record,
+            clock=FrozenClock(AT),
+            app_local_data=self.app.path,
+            log=self.log,
+        )
+        boot = Boot(
+            self.workspace if target == "workspace" else cast("Path | None", target),
+            probe=probe_workspace,
+            log=self.log,
+            on_recovered=partial(record.finish_recovery, run),
+            app=app,
+            key=key,
+            rows=registry.rows(),
+            opener=opener,
+            window_ended=jobs.exclusive_ended,
+        )
+        boot.start(recovery)
+        end = boot.wait(10)
+        assert end is not None
+        return end, jobs, record, registry
+
+
+@pytest.fixture
+def rig(tmp_path: Path) -> Rig:
+    folder = tmp_path / "app-local-data"
+    folder.mkdir(mode=0o700)
+    workspace = make_workspace(tmp_path)
+    key = str(workspace).lower()
+    replies: dict[str, list[Reply]] = {"identify": [{"canonical": str(workspace), "key": key}], "open": [loaded()]}
+    return Rig(tmp_path, AppFolder.of(folder), workspace, key, replies)
+
+
+def seed(rig: Rig, key: WorkspaceKey = KNOWN, folder_key: str | None = None, lineage: str = LINEAGE) -> None:
+    """A registry that already knows the workspace's folder (an earlier open)."""
+    reg = WorkspaceRegistry.load(rig.app, clock=FrozenClock(AT), new_key=lambda: key)
+    place = Place(str(rig.workspace), folder_key or rig.identity_key, LineageId(lineage), None)
+    assert isinstance(reg.record_open(Opened(3, 0, 1, "published"), place), Changed)
+
+
+def journal(key: str | None, lineage: str | None, files: tuple[JournalFile, ...] = ()) -> Journal:
+    return Journal("/app/local/k/journal", "s1-j1.open", True, key, lineage, files)
+
+
+def blocked_by(j: Journal) -> Outcome:
+    return Done(Report(listed=True, blocking=(Blocking(j, "stopped"),)))
+
+
+# -- the open: READY or WARMING, and "last opened" -------------------------------------------------------------------
+
+
+@pytest.mark.inv("INV-29")
+@pytest.mark.parametrize(("publish", "mirror"), [("published", "READY"), ("fresh", "READY"), ("incomplete", "WARMING")])
+def test_an_openable_target_opens_and_is_recorded_with_last_opened(rig: Rig, publish: str, mirror: str) -> None:
+    rig.replies["open"] = [{**loaded(publish), "outcome": "fresh"} if publish == "fresh" else loaded(publish)]
+    end, jobs, record, registry = rig.run()
+    assert end.workspace == WorkspaceOpened(NEW, mirror, recorded=True)  # type: ignore[arg-type]
+    row = registry.resolve(NEW)
+    assert row is not None
+    assert (row.folder, row.folder_key, row.lineage_id, row.last_opened) == (
+        str(rig.workspace),
+        rig.identity_key,
+        LINEAGE,
+        LATER,
+    )
+    assert record.record().phase == Serving(NEW, mirror)  # type: ignore[arg-type]
+    assert record.access(NEW) == (Open(NEW) if mirror == "READY" else NotReady("WARMING"))
+    assert rig.listener.told == [f"opened {NEW}"]
+    assert [op for op, _ in jobs.ctx.calls] == ["identify", "open"]
+    assert jobs.ctx.calls[1][1]["workspace_key"] == NEW  # the open ran with the key the registry then records
+    assert jobs.ctx.calls[1][1]["root"] == str(rig.workspace / "main.beancount")
+
+
+def test_a_folder_the_registry_knows_keeps_its_key(rig: Rig) -> None:
+    seed(rig)
+    end, jobs, _, registry = rig.run()
+    assert end.workspace == WorkspaceOpened(KNOWN, "READY", recorded=True)
+    assert jobs.ctx.calls[1][1]["workspace_key"] == KNOWN
+    assert [r.key for r in registry.rows()] == [KNOWN]
+
+
+def test_the_open_job_is_the_boots_own_queued_after_recover_all_ended_and_the_window_ends_with_the_boot(
+    rig: Rig,
+) -> None:
+    _, jobs, _, _ = rig.run()
+    assert jobs.specs == [JobSpec(kind="open", workspace=None, waited_for=True, confirmed=False, owner="switch")]
+    assert len(jobs.seen_at_submit) == 1
+    phase = jobs.seen_at_submit[0]
+    assert isinstance(phase, Shut)
+    assert isinstance(phase.recovery, RecoveryRan)  # the record held recover-all's outcome before the open
+    assert jobs.windows_ended == 1
+
+
+# -- INV-29: a boot that does not open records nothing, at every phase ------------------------------------------------
+
+
+def _engine_stopped() -> Failed:
+    return Failed(error(ErrorCode.ENGINE_STOPPED, EngineStoppedDetails(reason="crashed")))
+
+
+OPEN_FAILURES: list[tuple[str, dict[str, Any]]] = [
+    ("changing", {"open": [{**loaded(), "outcome": "moved", "publish": None, "number": None, "ledger_version": None}]}),
+    ("paused", {"open": [{**loaded(), "outcome": "paused", "publish": None, "number": None, "ledger_version": None}]}),
+    ("encrypted", {"open": [refused("encrypted", "/x/secret.beancount.gpg")]}),
+    ("number_failed", {"open": [refused("number_failed", "/x/main.beancount", 12)]}),
+    ("beancount_failed", {"open": [refused("beancount_failed", "/x/main.beancount")]}),
+    ("cache_on_share", {"open": [refused("cache_on_share", "/net/share")]}),
+    ("cloud_unavailable", {"open": [refused("cloud_unavailable", "/x/main.beancount")]}),
+    ("open refused", {"open": [EngineRefusal("engine.internal", "x")]}),
+    ("identify refused", {"identify": [EngineRefusal("engine.internal", "x")]}),
+    ("identify not of its shape", {"identify": [{"canonical": "relative"}]}),
+]
+
+
+@pytest.mark.inv("INV-29")
+@pytest.mark.parametrize(("why", "replies"), OPEN_FAILURES, ids=[w for w, _ in OPEN_FAILURES])
+def test_an_open_that_does_not_reach_opened_records_nothing(rig: Rig, why: str, replies: dict[str, Any]) -> None:
+    seed(rig)
+    before = rig.registry_bytes()
+    rig.replies.update(replies)
+    end, _, record, _ = rig.run()
+    assert isinstance(end.workspace, OpenFailed), why
+    assert rig.registry_bytes() == before, why
+    assert isinstance(record.record().phase, Shut), why
+    assert rig.listener.told == [], why
+
+
+@pytest.mark.inv("INV-29")
+@pytest.mark.parametrize(
+    "failure",
+    [
+        _engine_stopped(),
+        Failed(error(ErrorCode.ENGINE_UNAVAILABLE, EngineUnavailableDetails("stopped_often"))),
+        Failed(error(ErrorCode.JOB_CANCELLED, JobCancelledDetails(cannot_stop_ahead=False))),
+    ],
+    ids=["engine_stopped", "engine_unavailable", "cancelled"],
+)
+def test_an_open_job_that_failed_records_nothing(rig: Rig, failure: Failed) -> None:
+    rig.outcome = failure
+    end, _, record, _ = rig.run()
+    assert end.workspace == OpenFailed(failure)
+    assert rig.registry_bytes() is None
+    assert isinstance(record.record().phase, Shut)
+
+
+@pytest.mark.inv("INV-29")
+def test_an_open_the_queue_refused_records_nothing(rig: Rig) -> None:
+    rig.refusal = Failed(error(ErrorCode.ENGINE_UNAVAILABLE, EngineUnavailableDetails("stopped_often")))
+    end, _, _, _ = rig.run()
+    assert end.workspace == OpenFailed(rig.refusal)
+    assert rig.registry_bytes() is None
+
+
+@pytest.mark.inv("INV-29")
+@pytest.mark.parametrize("damage", ["missing", "not_a_workspace", "no_ledger", "bad_manifest", "newer"])
+def test_a_target_that_is_not_openable_never_reaches_the_open_and_records_nothing(rig: Rig, damage: str) -> None:
+    seed(rig)
+    before = rig.registry_bytes()
+    manifest = rig.workspace / ".finzytrack" / "workspace.json"
+    match damage:
+        case "missing":
+            target: Path = rig.tmp / "Gone"
+        case "not_a_workspace":
+            manifest.unlink()
+            target = rig.workspace
+        case "no_ledger":
+            (rig.workspace / "main.beancount").unlink()
+            target = rig.workspace
+        case "bad_manifest":
+            manifest.write_text("{")
+            target = rig.workspace
+        case _:
+            manifest.write_text('{"format": 9, "min_reader": 9}')
+            target = rig.workspace
+    end, jobs, _, _ = rig.run(target=target)
+    assert end.workspace is not None
+    assert not isinstance(end.workspace, WorkspaceOpened | OpenFailed)
+    assert jobs.specs == []
+    assert rig.registry_bytes() == before
+
+
+@pytest.mark.inv("INV-29")
+def test_with_an_app_problem_no_target_is_assessed_or_opened(rig: Rig) -> None:
+    end, jobs, _, _ = rig.run(app=AppConfigInvalid("/app/workspaces.json", "not-json", None))
+    assert end.workspace is None
+    assert jobs.specs == []
+    assert rig.registry_bytes() is None
+
+
+def test_with_no_target_the_boot_ends_no_workspace_and_its_window_ends(rig: Rig) -> None:
+    end, jobs, _, _ = rig.run(target=None)
+    assert end.target is None
+    assert jobs.specs == []
+    assert jobs.windows_ended == 1
+
+
+class Raising(FakeCtx):
+    @override
+    def call(self, op: str, params: dict[str, object]) -> Reply:
+        raise RuntimeError(op)
+
+
+def test_an_open_that_raises_ends_the_boot_internal_and_its_window(rig: Rig) -> None:
+    rig.ctx_type = Raising
+    end, jobs, record, _ = rig.run()
+    assert isinstance(end.workspace, OpenFailed)
+    assert jobs.windows_ended == 1
+    assert rig.registry_bytes() is None
+    assert isinstance(record.record().phase, Shut)
+
+
+# -- INV-32 both ways -------------------------------------------------------------------------------------------------
+
+
+@pytest.mark.inv("INV-32")
+def test_a_blocking_journal_of_the_targets_own_key_stops_the_boot_before_any_open(rig: Rig) -> None:
+    seed(rig)
+    before = rig.registry_bytes()
+    end, jobs, _, _ = rig.run(blocked_by(journal(KNOWN, OTHER)), key=KNOWN)
+    assert isinstance(end.workspace, Blocked)
+    assert jobs.specs == []
+    assert rig.registry_bytes() == before
+
+
+@pytest.mark.inv("INV-32")
+def test_a_blocking_journal_of_the_targets_lineage_stops_the_boot_before_any_open(rig: Rig) -> None:
+    end, jobs, _, _ = rig.run(blocked_by(journal("0000000000000000", LINEAGE)))
+    assert isinstance(end.workspace, Blocked)
+    assert jobs.specs == []
+    assert rig.registry_bytes() is None
+
+
+@pytest.mark.inv("INV-32")
+def test_another_workspaces_journal_naming_a_file_the_target_shares_does_not_block_it(rig: Rig) -> None:
+    """INV-32 as reworded (S0180): "a file shared with another workspace (not supported) is not blocked there"."""
+    shared = JournalFile(str(rig.workspace / "main.beancount"), rig.identity_key + "/main.beancount", created=False)
+    end, _, _, _ = rig.run(blocked_by(journal("0000000000000000", OTHER, (shared,))))
+    assert isinstance(end.workspace, WorkspaceOpened)
+
+
+@pytest.mark.inv("INV-32")
+def test_a_journal_of_the_key_identify_found_is_refused_by_the_record_and_nothing_is_recorded(rig: Rig) -> None:
+    """`--workspace` spelled otherwise than the registry's row: the boot's check knew no key, so the record's own
+    check, with the key `identify` found, is the line that refuses (the engine's open refuses it too, by its key)."""
+    seed(rig)
+    before = rig.registry_bytes()
+    end, _, record, _ = rig.run(blocked_by(journal(KNOWN, OTHER)), key=None)
+    assert isinstance(end.workspace, Blocked)
+    assert rig.registry_bytes() == before
+    assert isinstance(record.record().phase, Shut)
+
+
+# -- INV-28: a registry write that fails after an accepted open -------------------------------------------------------
+
+
+def _failing(replaced: bool) -> Callable[[AppFolder, str, bytes], None]:
+    def replace(app: AppFolder, name: str, data: bytes) -> None:
+        if replaced:
+            replace_app_file(app, name, data)
+        raise ReplaceFailedError(errno.EIO, replaced=replaced)
+
+    return replace
+
+
+@pytest.mark.inv("INV-28")
+@pytest.mark.inv("INV-29")
+def test_a_new_folder_the_registry_cannot_record_is_closed_again_and_not_served(rig: Rig) -> None:
+    rig.replace = _failing(replaced=False)
+    end, _, record, _ = rig.run()
+    assert end.workspace == OpenFailed(NotRecorded("write_failed", errno.EIO))
+    assert rig.registry_bytes() is None
+    assert record.access(NEW) == Unknown()
+    assert isinstance(record.record().phase, Shut)
+    assert rig.listener.told == [f"opened {NEW}", "closed"]
+    assert (BOOT_NOT_RECORDED, {"reason": "write_failed", "workspace": "closed", "errno": errno.EIO}) in rig.log.lines
+
+
+@pytest.mark.inv("INV-28")
+def test_a_known_folder_whose_last_opened_cannot_be_written_still_opens(rig: Rig) -> None:
+    seed(rig)
+    before = rig.registry_bytes()
+    rig.replace = _failing(replaced=False)
+    end, _, record, _ = rig.run()
+    assert end.workspace == WorkspaceOpened(KNOWN, "READY", recorded=False)
+    assert rig.registry_bytes() == before
+    assert record.access(KNOWN) == Open(KNOWN)
+
+
+def test_a_write_whose_folder_sync_failed_is_held_and_opens(rig: Rig) -> None:
+    rig.replace = _failing(replaced=True)
+    end, _, record, registry = rig.run()
+    assert end.workspace == WorkspaceOpened(NEW, "READY", recorded=True)
+    assert registry.registered(NEW)
+    assert record.access(NEW) == Open(NEW)
+
+
+# -- the boot's target ------------------------------------------------------------------------------------------------
+
+
+def test_the_boots_target_is_the_one_asked_for_else_the_last_opened_else_none(rig: Rig) -> None:
+    reg = WorkspaceRegistry.load(rig.app, clock=FrozenClock(AT))
+    assert boot_target(None, reg) == (None, None)
+    asked = rig.tmp / "Asked"
+    assert boot_target(asked, reg) == (asked, None)
+    seed(rig)
+    reg = WorkspaceRegistry.load(rig.app, clock=FrozenClock(AT))
+    assert boot_target(None, reg) == (rig.workspace, KNOWN)
+    assert boot_target(rig.workspace, reg) == (rig.workspace, KNOWN)
+    assert boot_target(asked, reg) == (asked, None)
+
+
+# -- the undone notice ------------------------------------------------------------------------------------------------
+
+
+def _row(key: str, folder: str, lineage: str, name: str | None = None) -> Row:
+    return Row(WorkspaceKey(key), folder, folder.lower(), LineageId(lineage), None, AT, name=name)
+
+
+ROWS = (_row("1111111111111111", "/srv/Home Books", LINEAGE), _row("2222222222222222", "/srv/Shop", OTHER, "Shop"))
+
+
+def _undone(*journals: Journal, kept: tuple[Journal, ...] = ()) -> Outcome:
+    return Done(Report(listed=True, undone=journals, kept=kept))
+
+
+def test_a_notice_names_each_workspace_whose_save_was_undone_once() -> None:
+    out = undone_notices(
+        _undone(
+            journal("1111111111111111", None),
+            journal("1111111111111111", LINEAGE),
+            journal("9999999999999999", OTHER),  # forgotten key, but its lineage is the Shop's
+            journal(None, "0192f3a4-5b6c-7d8e-9f00-111111111111"),  # the target's own lineage
+            journal("8888888888888888", "0192f3a4-5b6c-7d8e-9f00-222222222222"),  # nobody's
+        ),
+        ROWS,
+        "/books/Target",
+        None,
+        "0192f3a4-5b6c-7d8e-9f00-111111111111",
+    )
+    assert out == (
+        undone_notice("Home Books"),
+        undone_notice("Shop"),
+        undone_notice("Target"),
+        undone_notice(UNKNOWN_WORKSPACE),
+    )
+    assert out[0] == "Finzytrack undid an interrupted save in Home Books."
+
+
+@pytest.mark.parametrize(
+    "recovery",
+    [
+        CLEAN,
+        _undone(kept=(journal("1111111111111111", LINEAGE),)),
+        blocked_by(journal("1111111111111111", LINEAGE)),
+        Done(Report(listed=False, why_not_listed="cancelled")),
+        Failed(error(ErrorCode.INTERNAL)),
+        Done("not a report"),
+    ],
+    ids=["clean", "kept", "blocking", "never listed", "failed", "not a report"],
+)
+def test_no_notice_when_nothing_was_undone(recovery: Outcome) -> None:
+    assert undone_notices(recovery, ROWS, "/books/Target", None, LINEAGE) == ()
+
+
+def test_the_unknown_workspaces_words_are_the_boot_texts() -> None:
+    assert UNKNOWN_WORKSPACE == TEXT_UNKNOWN_WORKSPACE
+
+
+def test_the_boot_carries_its_notices_whatever_its_end(rig: Rig) -> None:
+    j = journal(None, LINEAGE)
+    end, _, _, _ = rig.run(Done(Report(listed=True, undone=(j,))))
+    assert isinstance(end.workspace, WorkspaceOpened)
+    assert end.notices == (undone_notice("Books"),)
+    blocked, _, _, _ = rig.run(Done(Report(listed=True, undone=(j,), blocking=(Blocking(j, "stopped"),))))
+    assert isinstance(blocked.workspace, Blocked)
+    assert blocked.notices == (undone_notice("Books"),)
+
+
+def test_while_the_target_opens_the_boot_is_opening_with_its_notices(rig: Rig) -> None:
+    seen: list[object] = []
+    j = journal(None, LINEAGE)
+
+    class Watching(FakeJobs):
+        @override
+        def submit(self, spec: JobSpec, work: Work) -> object:
+            seen.append(boot_ref[0].state())
+            return super().submit(spec, work)
+
+    boot_ref: list[Boot] = []
+    registry = WorkspaceRegistry.load(rig.app, clock=FrozenClock(AT), new_key=lambda: NEW)
+    record = OpenWorkspace(registry, ())
+    jobs = Watching(FakeCtx(rig.replies))
+    run = record.begin_recovery()
+    assert isinstance(run, int)
+    opener = BootOpener(
+        jobs=cast("EngineJobs", jobs),
+        registry=registry,
+        record=record,
+        clock=FrozenClock(AT),
+        app_local_data=rig.app.path,
+        log=rig.log,
+    )
+    boot = Boot(
+        rig.workspace,
+        probe=probe_workspace,
+        log=rig.log,
+        on_recovered=partial(record.finish_recovery, run),
+        opener=opener,
+    )
+    boot_ref.append(boot)
+    boot.start(Done(Report(listed=True, undone=(j,))))
+    assert boot.wait(10) is not None
+    assert seen == [Opening(str(rig.workspace), (undone_notice("Books"),))]
+
+
+# -- the log ----------------------------------------------------------------------------------------------------------
+
+
+def test_the_open_reasons_are_the_logs_and_every_failure_has_one() -> None:
+    failures = [
+        NotOpened(error(ErrorCode.LEDGER_CHANGING)),
+        NotOpened(error(ErrorCode.WRITES_PAUSED, WritesPausedDetails("unfinished_save", None))),
+        NotOpened(error(ErrorCode.INTERNAL)),
+        _engine_stopped(),
+        Failed(error(ErrorCode.ENGINE_UNAVAILABLE, EngineUnavailableDetails("stopped_often"))),
+        Failed(error(ErrorCode.JOB_CANCELLED, JobCancelledDetails(cannot_stop_ahead=False))),
+        EncryptedFile("/x"),
+        NotLoadable("number_failed", "/x", 1),
+        NotLoadable("beancount_failed", "/x", None),
+        CacheOnShare("/x"),
+        CloudOnly("/x"),
+        NotRecorded("write_failed", None),
+    ]
+    assert {_open_reason(f) for f in failures} == OPEN_REASONS
+
+
+def test_the_boot_logs_its_open_without_a_path(rig: Rig) -> None:
+    rig.replies["open"] = [refused("encrypted", str(rig.workspace / "secret.gpg"))]
+    rig.run()
+    ended = [f for e, f in rig.log.lines if e is BOOT_ENDED]
+    assert ended[-1] == {"phase": "NOT_OPENED", "reason": "encrypted"}
+    assert str(rig.workspace) not in repr(rig.log.lines)
+    rig.replies["open"] = [loaded("incomplete")]
+    rig.run()
+    assert [f for e, f in rig.log.lines if e is BOOT_ENDED][-1] == {"phase": "WARMING"}
+
+
+def test_a_new_folders_row_is_absent_until_the_open_was_accepted(rig: Rig) -> None:
+    """The order record-then-registry: a key drawn for the open is not in the registry before the record accepted
+    it (so a refused open never leaves a row), and the gate does not serve it before then either."""
+    rig.replies["open"] = [{**loaded(), "outcome": "paused", "publish": None, "number": None, "ledger_version": None}]
+    end, _, record, registry = rig.run()
+    assert isinstance(end.workspace, OpenFailed)
+    assert not registry.registered(NEW)
+    assert record.access(NEW) == Unknown()
+    assert record.access(NEW) != NotOpen(NEW, switching=False)

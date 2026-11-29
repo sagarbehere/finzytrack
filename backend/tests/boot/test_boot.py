@@ -68,6 +68,7 @@ from app.workspaces.open_workspace import NoRegistry, OpenWorkspace
 from app.workspaces.registry import Refused as RegistryRefused
 from app.workspaces.registry import RegistryUnreadable, WorkspaceRegistry
 from tests.api.support import RecordingLog
+from tests.boot.test_boot_open import OPEN_REASONS
 
 pytestmark = pytest.mark.cap("CAP-DATA-BOOT")
 
@@ -261,13 +262,11 @@ def test_the_boot_hands_its_recover_all_to_the_open_record_before_it_ends(tmp_pa
     ticket = Ticket()
     boot.start(ticket)
     assert boot.wait(0.05) is None
-    assert record.handle(WorkspaceLoaded(WorkspaceKey("k"), None, (), mirror_ready=True)) == (
-        Refused("recovery_running"),
-    )
+    assert record.handle(WorkspaceLoaded(WorkspaceKey("k"), None, mirror_ready=True)) == (Refused("recovery_running"),)
     ticket.answer(CLEAN)
     assert boot.wait(5) is not None
     assert seen == [RecoveryRan(run, CLEAN)]  # handed over before the target was probed
-    assert record.handle(WorkspaceLoaded(WorkspaceKey("k"), None, (), mirror_ready=True)) == (
+    assert record.handle(WorkspaceLoaded(WorkspaceKey("k"), None, mirror_ready=True)) == (
         ToldOpened(WorkspaceKey("k")),
     )
 
@@ -316,6 +315,7 @@ def test_the_boot_events_reasons_are_the_registrys() -> None:
         *get_args(RecoveryBlockedReason.__value__),
         *get_args(AppConfigInvalidReason.__value__),  # S0183: the app's own phases
         "newer",
+        *OPEN_REASONS,  # S0184: the open's failures (`tests/boot/test_boot_open.py` holds them to the codes)
     }
     fields = {f.name: f.values for f in BOOT_ENDED.fields}
     assert fields["reason"] == reasons

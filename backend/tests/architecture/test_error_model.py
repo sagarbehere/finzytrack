@@ -39,9 +39,10 @@ CATCH_ALL: dict[tuple[str, str, str], tuple[int, str]] = {
         "the API edge (§6.3): a failed container factory answered INTERNAL, then re-raised for the server's log",
     ),
     ("app.boot.sequence", "Boot._end", "swallow"): (
-        1,
+        2,
         "the boot thread's probe of its target (§6.3, S0173): logged `boot.internal_error`, the target judged like a "
-        "folder the system would not show, so the boot never stays RECOVERING",
+        "folder the system would not show, so the boot never stays RECOVERING; and its open (S0184): logged, the open "
+        "failed INTERNAL with nothing recorded, so the boot never stays OPENING",
     ),
     ("app.platform.engine_jobs.scheduler", "EngineJobs._loop", "swallow"): (
         1,

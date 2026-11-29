@@ -5,7 +5,8 @@ before the scheduler starts and the boot hands it to the record); `app.workspace
 told to the listeners before the record is published, so the queue admits the workspace's jobs by the time the gate
 serves its requests"; ADR-0063 decision 1 step 3 (the switch tells the queue and the plan store); INV-32 ("a journal
 that cannot be recovered blocks the open of … its own workspace", the owner's policy of 2026-11-29: the save's own
-workspace and its moved or copied folder, matched by key, lineage and the ledger-set keys the open passes).
+workspace and its moved or copied folder, matched by key and lineage; an open passes no ledger-set keys, S0180, S0184);
+S0183's verifier: no open while `assess_app` reports an app problem.
 """
 
 from __future__ import annotations
@@ -25,6 +26,7 @@ from app.workspaces.open_record import (
     RecoveryRan,
     RecoveryRunning,
     RecoveryStarted,
+    Refused,
     Shut,
     ToldOpened,
     WorkspaceLoaded,
@@ -69,21 +71,18 @@ def test_the_listeners_are_told_of_an_open_before_the_gate_serves_it() -> None:
     run = gate.begin_recovery()
     assert isinstance(run, int)
     gate.finish_recovery(run, CLEAN)
-    assert gate.handle(WorkspaceLoaded(A, None, (), mirror_ready=True)) == (ToldOpened(A),)
+    assert gate.handle(WorkspaceLoaded(A, None, mirror_ready=True)) == (ToldOpened(A),)
     assert len(queue.seen) == 1
     assert queue.seen[0] != Open(A)  # not served yet while the queue is told
     assert gate.access(A) == Open(A)
 
 
-@pytest.mark.xfail(
-    strict=True,
-    reason="BL-0154 slice 3: the record still passes the open's ledger-set keys to `blocking_for` (S0180 verifier F1)",
-)
+@pytest.mark.inv("INV-32")
 def test_a_workspace_sharing_a_file_with_a_blocking_journal_opens() -> None:
     """INV-32 as reworded on 2026-11-29 (S0180): "a file shared with another workspace (not supported) is not blocked
     there"; engine-jobs §8.1: an open "passes no `ledger_keys`". Another workspace's blocking journal names a file the
-    target loads (`k1`): the open is told, not refused. Expected to fail until BL-0154's slice 3 drops the record's
-    `ledger_keys` (or passes `()`); it then becomes INV-32's must-not-pass test for this clause."""
+    target loads (`k1`): the open is told, not refused. S0184 dropped the record's `ledger_keys` (S0180 verifier F1;
+    the must-not-pass test for this clause: a record that matched by the journal's files would refuse it)."""
     j = Journal(
         "/app/local/other/journal",
         "j1.open",
@@ -94,7 +93,33 @@ def test_a_workspace_sharing_a_file_with_a_blocking_journal_opens() -> None:
     )
     r = transition(initial(), RecoveryStarted()).record
     r = transition(r, RecoveryFinished(r.runs, Done(Report(listed=True, blocking=(Blocking(j, "stopped"),))))).record
-    assert transition(r, WorkspaceLoaded(A, "linA", ("k1",), mirror_ready=True)).effects == (ToldOpened(A),)
+    assert transition(r, WorkspaceLoaded(A, "linA", mirror_ready=True)).effects == (ToldOpened(A),)
+
+
+@pytest.mark.inv("INV-32")
+@pytest.mark.parametrize(("key", "lineage"), [(A, None), (WorkspaceKey("old"), "linA")])
+def test_the_saves_own_workspace_by_key_or_lineage_is_still_blocked(key: WorkspaceKey, lineage: str | None) -> None:
+    """The positive side of the same rule: the journal's own key, or its lineage (the folder moved or copied)."""
+    j = Journal("/app/local/k/journal", "j1.open", True, key, lineage, ())
+    r = transition(initial(), RecoveryStarted()).record
+    r = transition(r, RecoveryFinished(r.runs, Done(Report(listed=True, blocking=(Blocking(j, "stopped"),))))).record
+    assert transition(r, WorkspaceLoaded(A, "linA", mirror_ready=True)).effects == (Refused("blocked"),)
+
+
+@pytest.mark.inv("INV-29")
+@pytest.mark.inv("INV-12")
+def test_with_an_app_problem_the_shell_refuses_every_open_and_tells_nobody() -> None:
+    """S0183's verifier (BL-0154): no open is recorded while `assess_app` reports an app problem, even after a clean
+    recover-all; the queue and the plan store hear nothing."""
+    queue = Peeking()
+    gate = OpenWorkspace(Everyone(), (queue,), app_problem=True)
+    queue.gate = gate
+    run = gate.begin_recovery()
+    assert isinstance(run, int)
+    gate.finish_recovery(run, CLEAN)
+    assert gate.handle(WorkspaceLoaded(A, None, mirror_ready=True)) == (Refused("app_problem"),)
+    assert queue.seen == []
+    assert gate.access(A) != Open(A)
 
 
 def _wired(tmp_path: Path) -> main.Wiring:

@@ -73,6 +73,7 @@ class ErrorCode(StrEnum):
     APP_CONFIG_INVALID = "APP_CONFIG_INVALID"
     NEWER_APP_STATE = "NEWER_APP_STATE"
     APP_CONFIG_UNREADABLE = "APP_CONFIG_UNREADABLE"
+    WORKSPACE_NOT_OPENED = "WORKSPACE_NOT_OPENED"
     INTERNAL = "INTERNAL"
 
 
@@ -332,6 +333,24 @@ class AppConfigUnreadableDetails:
     one."""
 
     path: str
+    errno: int | None
+
+
+type WorkspaceNotOpenedReason = Literal[
+    "encrypted", "number_failed", "beancount_failed", "cache_on_share", "cloud_unavailable", "not_recorded"
+]
+
+
+@dataclass(frozen=True, slots=True)
+class WorkspaceNotOpenedDetails:
+    """The open of a workspace was refused (S0184; engine-jobs §7, §11): an encrypted ledger file (ADR-0059),
+    Beancount's own load raised (`number_failed` with the transaction's `line`, `beancount_failed`; S0098), the cache
+    folder on a network share (S0134), a ledger file only in the cloud (S0149), or the registry could not add the new
+    folder (`not_recorded`, `errno` when the system answered). `path`: the file or folder concerned, when one is."""
+
+    reason: WorkspaceNotOpenedReason
+    path: str | None
+    line: int | None
     errno: int | None
 
 
@@ -675,6 +694,15 @@ def specs() -> tuple[ErrorSpec, ...]:
             next_step="Check that Finzytrack may read workspaces.json and that the disk works. Then open Finzytrack "
             "again.",
             details=AppConfigUnreadableDetails,
+        ),
+        ErrorSpec(
+            ErrorCode.WORKSPACE_NOT_OPENED,
+            ErrorClass.CONFLICT,
+            retryable=False,  # the same ledger, folder or registry refuses the same way (the cause says what to change)
+            message="Finzytrack cannot open this workspace.",
+            data_safe=True,  # the open writes no ledger byte (INV-30): only the app's cache, never half a mirror
+            next_step="Follow the steps shown, then open Finzytrack again.",
+            details=WorkspaceNotOpenedDetails,
         ),
         ErrorSpec(
             ErrorCode.INTERNAL,

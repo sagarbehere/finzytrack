@@ -14,6 +14,7 @@
     "save",
     "save_outcome",
     "rebuild",
+    "identify",
     "open",
     "preview",
     "create",
@@ -1126,6 +1127,152 @@
         "beancount_version"
       ],
       "title": "HandshakeResult",
+      "type": "object"
+    },
+    "IdentifyParams": {
+      "additionalProperties": false,
+      "description": "`identify` (S0184; engine-jobs §6.3): the identities of the folder at `path`, for the registry (ADR-0017: one\nrow per folder, deduplicated by its `path_key`). Read only: it resolves the path and writes nothing.",
+      "properties": {
+        "path": {
+          "minLength": 1,
+          "pattern": "^(?:/|[A-Za-z]:[\\\\/]|[\\\\/]{2})",
+          "title": "Path",
+          "type": "string"
+        }
+      },
+      "required": [
+        "path"
+      ],
+      "title": "IdentifyParams",
+      "type": "object"
+    },
+    "IdentifyReply": {
+      "additionalProperties": false,
+      "description": "The accepted reply to `identify`.",
+      "examples": [
+        {
+          "id": 1,
+          "ok": true,
+          "op": "identify",
+          "result": {
+            "canonical": "/ledgers/Books",
+            "key": "/ledgers/books"
+          },
+          "v": 2
+        }
+      ],
+      "properties": {
+        "v": {
+          "const": 2,
+          "title": "V",
+          "type": "integer"
+        },
+        "id": {
+          "maximum": 2147483647,
+          "minimum": 0,
+          "title": "Id",
+          "type": "integer"
+        },
+        "op": {
+          "const": "identify",
+          "title": "Op",
+          "type": "string"
+        },
+        "ok": {
+          "const": true,
+          "title": "Ok",
+          "type": "boolean"
+        },
+        "result": {
+          "$ref": "#/$defs/IdentifyResult"
+        },
+        "decision": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Decision"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        }
+      },
+      "required": [
+        "v",
+        "id",
+        "op",
+        "ok",
+        "result"
+      ],
+      "title": "IdentifyReply",
+      "type": "object"
+    },
+    "IdentifyRequest": {
+      "additionalProperties": false,
+      "description": "The `identify` request.",
+      "examples": [
+        {
+          "id": 1,
+          "op": "identify",
+          "params": {
+            "path": "/ledgers/books"
+          },
+          "v": 2
+        }
+      ],
+      "properties": {
+        "v": {
+          "const": 2,
+          "title": "V",
+          "type": "integer"
+        },
+        "id": {
+          "maximum": 2147483647,
+          "minimum": 0,
+          "title": "Id",
+          "type": "integer"
+        },
+        "op": {
+          "const": "identify",
+          "title": "Op",
+          "type": "string"
+        },
+        "params": {
+          "$ref": "#/$defs/IdentifyParams"
+        }
+      },
+      "required": [
+        "v",
+        "id",
+        "op",
+        "params"
+      ],
+      "title": "IdentifyRequest",
+      "type": "object"
+    },
+    "IdentifyResult": {
+      "additionalProperties": false,
+      "description": "`identify`'s answer: `canonical`, the path with every link resolved and each existing component in the volume's\nstored spelling (to open the folder and show it), and `key`, its `path_key` (to compare it; §6.3). Both are\n`ledger.paths.identify`'s.",
+      "properties": {
+        "canonical": {
+          "minLength": 1,
+          "pattern": "^(?:/|[A-Za-z]:[\\\\/]|[\\\\/]{2})",
+          "title": "Canonical",
+          "type": "string"
+        },
+        "key": {
+          "minLength": 1,
+          "pattern": "^(?:/|[A-Za-z]:[\\\\/]|[\\\\/]{2})",
+          "title": "Key",
+          "type": "string"
+        }
+      },
+      "required": [
+        "canonical",
+        "key"
+      ],
+      "title": "IdentifyResult",
       "type": "object"
     },
     "InspectedFile": {
@@ -3516,6 +3663,9 @@
           "$ref": "#/$defs/RebuildReply"
         },
         {
+          "$ref": "#/$defs/IdentifyReply"
+        },
+        {
           "$ref": "#/$defs/OpenReply"
         },
         {
@@ -3564,6 +3714,9 @@
         },
         {
           "$ref": "#/$defs/RebuildRequest"
+        },
+        {
+          "$ref": "#/$defs/IdentifyRequest"
         },
         {
           "$ref": "#/$defs/OpenRequest"

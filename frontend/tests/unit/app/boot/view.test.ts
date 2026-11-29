@@ -5,8 +5,16 @@
 import { describe, expect, it } from 'vitest'
 
 import type { BootData } from '../../../../src/api/schemas'
-import { bootPollMs, bootView, BOOT_POLL_MS } from '../../../../src/app/boot/view'
-import { bootAnswers, engineProblem, readyAnswer, recoveringAnswer } from '../../fixtures/boot'
+import { bootNotices, bootPollMs, bootView, BOOT_POLL_MS } from '../../../../src/app/boot/view'
+import {
+  bootAnswers,
+  engineProblem,
+  openingAnswer,
+  readyAfterUndoAnswer,
+  readyAnswer,
+  recoveringAnswer,
+  warmingAnswer,
+} from '../../fixtures/boot'
 
 describe('bootView', () => {
   it('shows the shell when the workspace may open', () => {
@@ -19,6 +27,39 @@ describe('bootView', () => {
   it('shows the recovering status while the boot checks for unfinished saves (no workspace is named yet)', () => {
     expect(bootView(recoveringAnswer)).toEqual({ kind: 'recovering' })
   })
+
+  // S0184 (BL-0154): the boot opens its workspace
+  it('shows that the workspace is opening while the open runs, naming it', () => {
+    expect(bootView(openingAnswer)).toEqual({
+      kind: 'opening',
+      workspace: { name: 'Personal', path: '/books/Personal' },
+    })
+  })
+
+  it('shows the shell for a workspace that opened warming (saves wait for its mirror)', () => {
+    expect(bootView(warmingAnswer)).toEqual({
+      kind: 'ready',
+      workspace: { name: 'Personal', path: '/books/Personal' },
+    })
+  })
+
+  it.each(['NOT_OPENED', 'LEDGER_CHANGING'] as const)(
+    "shows an open that did not open (%s) in the server's own words",
+    (state) => {
+      const answer = bootAnswers[state]
+      const problem = answer.workspace?.problem
+      if (!problem) throw new Error('fixture without a problem')
+      expect(answer.workspace?.phase).toBe('NOT_OPENED')
+      expect(bootView(answer)).toEqual({
+        kind: 'problem',
+        code: problem.code,
+        message: problem.message,
+        cause: problem.cause,
+        nextStep: problem.next_step,
+        workspace: { name: 'Personal', path: '/books/Personal' },
+      })
+    },
+  )
 
   it('shows the welcome state when the app was started without a workspace', () => {
     expect(bootView(bootAnswers.NO_WORKSPACE)).toEqual({ kind: 'welcome' })
@@ -83,6 +124,7 @@ describe('bootView', () => {
   })
 
   it('never shows the shell for a workspace that is not READY, whatever the app phase says', () => {
+    expect(bootView(openingAnswer).kind).not.toBe('ready')
     for (const answer of Object.values(bootAnswers)) {
       if (answer.workspace?.phase === 'READY' && answer.engine === null) continue
       expect(bootView(answer).kind, JSON.stringify(answer)).not.toBe('ready')
@@ -109,9 +151,21 @@ describe('bootView', () => {
 })
 
 describe('bootPollMs', () => {
-  it('polls while the boot is recovering and stops once it has ended', () => {
+  it('polls while the boot is recovering or opening, and stops once it has ended', () => {
     expect(bootPollMs(recoveringAnswer)).toBe(BOOT_POLL_MS)
+    expect(bootPollMs(openingAnswer)).toBe(BOOT_POLL_MS)
     expect(bootPollMs(undefined)).toBe(false)
-    for (const answer of [readyAnswer, ...Object.values(bootAnswers)]) expect(bootPollMs(answer)).toBe(false)
+    for (const answer of [readyAnswer, warmingAnswer, readyAfterUndoAnswer, ...Object.values(bootAnswers)])
+      expect(bootPollMs(answer)).toBe(false)
+  })
+})
+
+describe('bootNotices', () => {
+  it("gives the server's notices in its own words, and none when it sent none", () => {
+    expect(bootNotices(readyAfterUndoAnswer)).toEqual(['Finzytrack undid an interrupted save in Personal.'])
+    expect(bootNotices(openingAnswer)).toEqual(['Finzytrack undid an interrupted save in Personal.'])
+    expect(bootNotices(readyAnswer)).toEqual([])
+    expect(bootNotices(recoveringAnswer)).toEqual([])
+    expect(bootNotices(undefined)).toEqual([])
   })
 })

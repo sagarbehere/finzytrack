@@ -302,6 +302,11 @@ def find(registry: Registry, key: str) -> Row | None:
     return next((r for r in registry.rows if r.key == key), None)
 
 
+def find_folder(registry: Registry, folder_key: str) -> Row | None:
+    """The row of the folder whose `path_key` is `folder_key` (one folder, one row)."""
+    return next((r for r in registry.rows if r.folder_key == folder_key), None)
+
+
 def record_opened(
     registry: Registry, place: Place, at: datetime, new_key: WorkspaceKey
 ) -> tuple[Registry, WorkspaceKey]:
@@ -311,7 +316,7 @@ def record_opened(
     if at.tzinfo is None or at.utcoffset() is None:
         msg = "last_opened must be an instant"
         raise ValueError(msg)
-    known = next((r for r in registry.rows if r.folder_key == place.folder_key), None)
+    known = find_folder(registry, place.folder_key)
     if known is not None:
         updated = replace(known, folder=place.folder, lineage_id=place.lineage_id, ledger=place.ledger, last_opened=at)
         return replace(registry, rows=tuple(updated if r is known else r for r in registry.rows)), known.key

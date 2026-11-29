@@ -19,6 +19,11 @@ type State =
   | 'APP_CONFIG_INVALID'
   | 'NEWER_APP_STATE'
   | 'APP_CONFIG_UNREADABLE'
+  | 'OPENING'
+  | 'WARMING'
+  | 'NOT_OPENED'
+  | 'LEDGER_CHANGING'
+  | 'READY_AFTER_UNDO'
 
 const all = JSON.parse(readFileSync(path.join(import.meta.dirname, 'boot-answers.json'), 'utf8')) as Record<
   State,
@@ -27,6 +32,10 @@ const all = JSON.parse(readFileSync(path.join(import.meta.dirname, 'boot-answers
 
 export const recoveringAnswer: BootData = all.RECOVERING
 export const readyAnswer: BootData = all.READY
+// S0184 (BL-0154): the boot's open
+export const openingAnswer: BootData = all.OPENING
+export const warmingAnswer: BootData = all.WARMING
+export const readyAfterUndoAnswer: BootData = all.READY_AFTER_UNDO
 
 /** Every answer that ends the boot without opening the shell. */
 export const bootAnswers = {
@@ -40,6 +49,9 @@ export const bootAnswers = {
   APP_CONFIG_INVALID: all.APP_CONFIG_INVALID,
   NEWER_APP_STATE: all.NEWER_APP_STATE,
   APP_CONFIG_UNREADABLE: all.APP_CONFIG_UNREADABLE,
+  // S0184 (BL-0154): the boot's open did not open the workspace
+  NOT_OPENED: all.NOT_OPENED,
+  LEDGER_CHANGING: all.LEDGER_CHANGING,
 }
 
 const engine = all.ENGINE_UNAVAILABLE.engine
