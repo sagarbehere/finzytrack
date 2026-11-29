@@ -23,13 +23,18 @@ from pathlib import Path
 platform = sys.argv[sys.argv.index("--pythonplatform") + 1] if "--pythonplatform" in sys.argv else "none"
 with open(Path(__file__).with_name(f"pyright-{platform}.log"), "w") as f:
     f.write(" ".join(sys.argv[1:]) + "\\n")
+with open(Path(__file__).with_name(f"env-{platform}.log"), "w") as f:
+    for key in sorted(k for k in os.environ if k.startswith("PYRIGHT_PYTHON_")):
+        f.write(f"{key}={os.environ[key]}\\n")
 failing = os.environ.get("FAIL_PLATFORM") == platform
 print(f"{'3 errors' if failing else '0 errors'}, 0 warnings, 0 informations ({platform})")
 sys.exit(1 if failing else 0)
 """
 
 
-class PyrightPlatforms(unittest.TestCase):
+class ScratchPackage(unittest.TestCase):
+    """A scratch package with the stand-in pyright; no tests of its own."""
+
     def setUp(self) -> None:
         self.tmp = tempfile.TemporaryDirectory()
         self.package = Path(self.tmp.name) / "pkg"
@@ -44,8 +49,9 @@ class PyrightPlatforms(unittest.TestCase):
         pyright.write_text(FAKE_PYRIGHT)
         pyright.chmod(pyright.stat().st_mode | stat.S_IXUSR)
 
-    def run_script(self, fail: str = "") -> subprocess.CompletedProcess[str]:
-        env = {k: v for k, v in os.environ.items() if k != "FAIL_PLATFORM"}
+    def run_script(self, fail: str = "", parent: dict[str, str] | None = None) -> subprocess.CompletedProcess[str]:
+        env = {k: v for k, v in os.environ.items() if k != "FAIL_PLATFORM" and not k.startswith("PYRIGHT_PYTHON_")}
+        env.update(parent or {})
         if fail:
             env["FAIL_PLATFORM"] = fail
         return subprocess.run([sys.executable, str(SCRIPT), str(self.package)], capture_output=True, text=True,
@@ -59,6 +65,8 @@ class PyrightPlatforms(unittest.TestCase):
             sys.path.pop(0)
         return list(pyright_platforms.PLATFORMS)
 
+
+class PyrightPlatforms(ScratchPackage):
     def test_every_platform_is_checked_with_the_packages_own_config(self) -> None:
         self.fake()
         r = self.run_script()
@@ -83,6 +91,44 @@ class PyrightPlatforms(unittest.TestCase):
         r = self.run_script()
         self.assertEqual(r.returncode, 1, r.stdout + r.stderr)
         self.assertIn("missing", r.stderr)
+
+
+class Offline(ScratchPackage):
+    """S0178: the PyPI pyright wrapper asks pypi.org on every run whether a newer pyright exists, unless
+    PYRIGHT_PYTHON_IGNORE_WARNINGS is true; the gate's type check must not depend on the network. Every pass runs the
+    bundled (locked) pyright, whatever the parent shell sets."""
+
+    PINNED = ("PYRIGHT_PYTHON_IGNORE_WARNINGS=1\n", "PYRIGHT_PYTHON_USE_BUNDLED_PYRIGHT=1\n")
+
+    def child_env(self, platform: str) -> str:
+        return (self.bin / f"env-{platform}.log").read_text()
+
+    def test_every_pass_skips_the_version_question_and_runs_the_bundled_pyright(self) -> None:
+        """Must not pass: a pass started without PYRIGHT_PYTHON_IGNORE_WARNINGS=1 (the wrapper would ask pypi.org)."""
+        self.fake()
+        r = self.run_script()
+        self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
+        for platform in self.platforms():
+            env = self.child_env(platform)
+            for line in self.PINNED:
+                self.assertIn(line, env, f"{platform}: the child pyright must see {line.strip()}")
+
+    def test_a_parent_shell_cannot_bring_the_network_back(self) -> None:
+        """Must not pass: the parent's own values (warnings on, bundled off, a forced or Pylance version) reaching
+        the child; each makes the wrapper ask pypi.org, npm or GitHub, or check with another pyright than the lock's."""
+        self.fake()
+        r = self.run_script(parent={"PYRIGHT_PYTHON_IGNORE_WARNINGS": "0", "PYRIGHT_PYTHON_USE_BUNDLED_PYRIGHT": "0",
+                                    "PYRIGHT_PYTHON_FORCE_VERSION": "latest",
+                                    "PYRIGHT_PYTHON_PYLANCE_VERSION": "latest-release",
+                                    "PYRIGHT_PYTHON_CACHE_DIR": "/elsewhere"})
+        self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
+        for platform in self.platforms():
+            env = self.child_env(platform)
+            for line in self.PINNED:
+                self.assertIn(line, env, platform)
+            self.assertNotIn("PYRIGHT_PYTHON_FORCE_VERSION", env, platform)
+            self.assertNotIn("PYRIGHT_PYTHON_PYLANCE_VERSION", env, platform)
+            self.assertIn("PYRIGHT_PYTHON_CACHE_DIR=/elsewhere\n", env, f"{platform}: other variables pass through")
 
 
 class Wired(unittest.TestCase):
