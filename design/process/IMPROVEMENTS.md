@@ -788,3 +788,12 @@ Format:
 - Expected effect: fewer refused commands and workarounds; the real-sidecar process tests run in agent sessions. Metric: none; a guard escape would be an INV-24 incident.
 - Status: new.
 - Owner approval: "I also want to remove the sandbox from this project. It is too constraining.." then "I have switched off the sandbox and deleted the oracle folder" (2026-11-29, in session). Covers the commit that adds this entry.
+
+## IMP-0086: OFL-1.1 passes the licence check as pending legal advice (S0174, 2026-11-29)
+- Trigger: Inter, the visual language's face (BL-0328), is licensed OFL-1.1, which the licence check refused.
+- What changed: gate (a loosening). `licences.allow.toml` lists `"OFL-1.1"` under `[pending_legal_advice]`: `scripts/check_licences.py` passes it with a warning, and it joins the pre-release legal review's list (ADR-0042), like Apache-2.0. Any other unlisted licence is still refused.
+- PROCESS.md section: none.
+- Why: the owner chose the font with its licence; the FSF calls OFL GPL-incompatible for code, and whether a font shipped beside the program is a separate work is the bundle question ADR-0042 leaves to legal advice. The bundle's copy of the OFL text is BL-0086 (M11).
+- Expected effect: the font ships in development builds; the legal review sees it. Metric: none.
+- Status: new.
+- Owner approval: "Yes, pending advice (Recommended)" (2026-11-29, in session, relayed by the coordinator; the question as put: "Inter's licence (OFL-1.1, the standard font licence) was refused by the licence check before; it now passes with a warning under 'pending legal advice', like the Apache-2.0 packages, and goes on the pre-release legal review list (ADR-0042). OK to keep it that way?"). Covers S0174's hand-off commit 6b2af443.

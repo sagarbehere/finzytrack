@@ -41,6 +41,8 @@ async function viteBuild(name: string, nodeEnv: string | undefined): Promise<str
 interface FontFace {
   family: string
   urls: string[]
+  /** Every `url(` token, parsed or not (round 1, L1: an unparsed one must not pass unseen). */
+  tokens: number
 }
 
 const unquote = (value: string) => value.trim().replace(/^(["'])(.*)\1$/, '$2')
@@ -49,7 +51,8 @@ const unquote = (value: string) => value.trim().replace(/^(["'])(.*)\1$/, '$2')
 function fontFaces(css: string): FontFace[] {
   return [...css.matchAll(/@font-face\s*\{([^}]*)\}/g)].map(([, body = '']) => ({
     family: unquote(/font-family:([^;}]+)/.exec(body)?.[1] ?? ''),
-    urls: [...body.matchAll(/url\(\s*(["']?)([^"')]+)\1\s*\)/g)].map((m) => m[2] ?? ''),
+    urls: [...body.matchAll(/url\(\s*(["']?)([^"')]+)\1\s*\)/gi)].map((m) => m[2] ?? ''),
+    tokens: body.match(/url\(/gi)?.length ?? 0,
   }))
 }
 
@@ -63,6 +66,10 @@ function firstSansFamily(css: string): string {
 function fontProblem(css: string, family: string, files: string[]): string | null {
   const faces = fontFaces(css).filter((f) => f.family === family)
   if (faces.length === 0) return `no @font-face for ${family}`
+  for (const face of faces) {
+    if (face.urls.length === 0) return `a face of ${family} has no font file`
+    if (face.urls.length !== face.tokens) return `a face of ${family} has a url() this check cannot read`
+  }
   for (const url of faces.flatMap((f) => f.urls)) {
     if (/^[a-z][a-z0-9+.-]*:/i.test(url) || url.startsWith('//')) return `not served by the app: ${url.slice(0, 40)}`
     if (!files.includes(url.replace(/^\.?\//, ''))) return `not emitted: ${url}`
@@ -136,6 +143,20 @@ describe('[S0174] the production build serves Inter itself', () => {
     expect(fontProblem(face('"Inter Variable"', '/assets/b.woff2'), 'Inter Variable', files)).toMatch(/not emitted/)
     expect(fontProblem(face('Inter', '/assets/a.woff2'), 'Inter Variable', files)).toMatch(/no @font-face/)
     expect(fontProblem('body{color:red}', 'Inter Variable', files)).toMatch(/no @font-face/)
+    // Round 1, L1: a face with no file of its own (local only, no src) and an upper-case URL( are refused too.
+    const own = face('"Inter Variable"', '/assets/a.woff2')
+    expect(
+      fontProblem(own + '@font-face{font-family:"Inter Variable";src:local("Inter")}', 'Inter Variable', files),
+    ).toMatch(/no font file/)
+    expect(
+      fontProblem(own + '@font-face{font-family:"Inter Variable";font-weight:400}', 'Inter Variable', files),
+    ).toMatch(/no font file/)
+    expect(
+      fontProblem('@font-face{font-family:"Inter Variable";src:URL(https://x/a.woff2)}', 'Inter Variable', files),
+    ).toMatch(/not served/)
+    expect(
+      fontProblem('@font-face{font-family:"Inter Variable";src:url(/assets/a.woff2),url()}', 'Inter Variable', files),
+    ).toMatch(/cannot read/)
     expect(firstSansFamily(':root{--font-sans:system-ui,"Inter Variable"}')).toBe('system-ui')
   })
 })
