@@ -53,6 +53,7 @@ import argparse
 import asyncio
 import contextlib
 import json
+import os
 import signal
 import socket
 import sys
@@ -177,6 +178,18 @@ def _workspace(text: str) -> Path:
     return Path(text).absolute()
 
 
+def _within(path: Path, folder: Path) -> bool:
+    """Whether `path` is `folder` or inside it, both resolved as far as they exist (links followed, nothing created).
+    S0173 round 1 (F4): a workspace inside the app's own folders is refused before any effect, since the start writes
+    there (the log folder, the mirror) and would create the folder the user named. Limit: a spelling in another case
+    on a case-insensitive drive, for the part of the path that does not exist yet, is not seen."""
+    real_path, real_folder = os.path.realpath(path), os.path.realpath(folder)
+    try:
+        return os.path.commonpath([real_path, real_folder]) == real_folder
+    except ValueError:  # Windows: two drives
+        return False
+
+
 def _instant(text: str) -> datetime:
     try:
         at = datetime.fromisoformat(text)
@@ -207,6 +220,10 @@ def parse_args(argv: list[str] | None) -> Args:
     )
     parser.add_argument("--session-id", type=_session_id, help="this launch's id, from the shell (made here if absent)")
     ns = parser.parse_args(argv)
+    if ns.workspace is not None:
+        for flag, folder in (("--app-local-data", ns.app_local_data), ("--app-cache", ns.app_cache)):
+            if _within(ns.workspace, folder):
+                parser.error(f"--workspace {ns.workspace} is inside the app's own folder ({flag}); choose another one")
     return Args(ns.app_local_data, ns.app_cache, ns.port, ns.workspace, ns.frozen_clock, ns.engine_venv, ns.session_id)
 
 

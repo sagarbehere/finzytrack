@@ -5,7 +5,9 @@ It reads the boot's published state (`app.boot.sequence.Boot.state`, one referen
 (EP-25): no I/O, no wait for the boot, no engine call, so it answers from the first request on, while the boot's
 recover-all runs. Every problem is the
 registry's entry for its code (message, data-safety statement, next step, retryable; ARCHITECTURE.md §6.1, EP-27),
-the cause sentence of `app.boot.text` naming the folder or file, and the code's typed details: the same codes and
+the cause sentence of `app.boot.text` naming the folder or file, and the code's typed details; `app.boot.text` also
+gives `LEDGER_UNAVAILABLE` its next step by reason, `RECOVERY_BLOCKED {not_listed}` its own outcome and the boot's
+`ENGINE_UNAVAILABLE` all its words (S0173 round 1, F2, F3, F8): the same codes and
 details the open's route raises (BL-0102, BL-0154), so the frontend presents both one way. The screens are ADR-0071's
 mock-up first; the states and texts are listed in the S0173 journal.
 """
@@ -22,9 +24,15 @@ from pydantic import BaseModel, Field
 from app.api.envelope import Envelope, context_of, ok
 from app.api.scope import declare
 from app.boot.core import AppPhase, Blocked, BootState, Ended, Recovering, app_phase
-from app.boot.text import blocked_cause, config_invalid_cause, unavailable_cause
+from app.boot.text import (
+    NOT_CHECKED,
+    blocked_cause,
+    boot_engine_words,
+    config_invalid_cause,
+    unavailable_cause,
+    unavailable_next_step,
+)
 from app.platform.engine_jobs.recovery import Blocking
-from app.platform.engine_jobs.text import unavailable_text
 from app.platform.errors import (
     EngineUnavailableDetails,
     ErrorCode,
@@ -130,7 +138,10 @@ def _workspace(target: str, end: object) -> BootWorkspace:
             phase = "LEDGER_UNAVAILABLE"
             problem = LedgerUnavailableProblem.model_validate(
                 _parts(ErrorCode.LEDGER_UNAVAILABLE, unavailable_cause(end))
-                | {"details": LedgerUnavailableDetails(reason, path, number)}
+                | {
+                    "next_step": unavailable_next_step(reason),
+                    "details": LedgerUnavailableDetails(reason, path, number),
+                }
             )
         case ConfigInvalid(reason=reason, path=path, field=field):
             phase = "WS_CONFIG_INVALID"
@@ -145,13 +156,13 @@ def _workspace(target: str, end: object) -> BootWorkspace:
             )
         case Blocked(cause=cause):
             phase = "RECOVERY_BLOCKED"
+            parts = _parts(ErrorCode.RECOVERY_BLOCKED, blocked_cause(end, name))
             if isinstance(cause, Blocking):
                 details = RecoveryBlockedDetails(cause.reason, cause.path, cause.journal.workspace_key)
-            else:
+            else:  # nobody knows whether an unfinished change exists: never "could not be undone" (round 1, F2)
                 details = RecoveryBlockedDetails("not_listed", cause.folder, None)
-            problem = RecoveryBlockedProblem.model_validate(
-                _parts(ErrorCode.RECOVERY_BLOCKED, blocked_cause(end, name)) | {"details": details}
-            )
+                parts["message"] = NOT_CHECKED
+            problem = RecoveryBlockedProblem.model_validate(parts | {"details": details})
         case _:  # pragma: no cover (the end's union is closed)
             msg = f"not a boot end: {end!r}"
             raise TypeError(msg)
@@ -166,14 +177,22 @@ def boot_data(state: BootState, version: str) -> BootData:
             return BootData(app=app, workspace=None, engine=None)
         case Ended(target=target, workspace=end, engine=engine):
             workspace = _workspace(target, end) if target is not None and end is not None else None
-            problem = (
-                EngineUnavailableProblem.model_validate(
-                    _parts(ErrorCode.ENGINE_UNAVAILABLE, unavailable_text(engine)) | {"details": engine}
-                )
-                if engine is not None
-                else None
-            )
-            return BootData(app=app, workspace=workspace, engine=problem)
+            return BootData(app=app, workspace=workspace, engine=_engine(engine) if engine is not None else None)
+
+
+def _engine(details: EngineUnavailableDetails) -> EngineUnavailableProblem:
+    """The boot's engine problem, in the boot's own words (`app.boot.text.boot_engine_words`, round 1 F3): the
+    running session's texts would claim what the boot cannot know."""
+    words = boot_engine_words(details)
+    return EngineUnavailableProblem(
+        code="ENGINE_UNAVAILABLE",
+        message=words.message,
+        data_safe=False,  # recover-all never ran: nothing was checked
+        next_step=words.next_step,
+        retryable=words.retryable,
+        cause=words.cause,
+        details=details,
+    )
 
 
 def boot_router() -> APIRouter:

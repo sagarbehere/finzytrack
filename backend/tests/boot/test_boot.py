@@ -24,6 +24,7 @@ from app.boot.sequence import Boot
 from app.domain.errors import DomainError
 from app.platform.engine import JournalFile, UnlistedFolder
 from app.platform.engine_jobs.recovery import Blocking, Journal, NotRecovered, Report
+from app.platform.engine_jobs.recovery import Reason as RecoveryReason
 from app.platform.engine_jobs.scheduler import Done, Failed, Outcome
 from app.platform.errors import EngineUnavailableDetails, ErrorCode, JobCancelledDetails, error
 from app.platform.errors.registry import (
@@ -253,3 +254,9 @@ def test_the_boot_events_reasons_are_the_registrys() -> None:
     fields = {f.name: f.values for f in BOOT_ENDED.fields}
     assert fields["reason"] == reasons
     assert fields["engine"] == set(get_args(EngineUnavailableReason.__value__))
+
+
+def test_the_blocked_reasons_are_recoverys_plus_not_listed() -> None:
+    """Round 1 (F7): a new journal reason in `recovery.Reason` would fail the boot answer's validation (INTERNAL for the
+    session) unless the registry's details type gains it too."""
+    assert set(get_args(RecoveryBlockedReason.__value__)) == {*get_args(RecoveryReason.__value__), "not_listed"}

@@ -82,9 +82,9 @@ def _test_file(rel: str) -> bool:
     return in_tests and under and (PY_TEST_FILE.match(path.name) is not None or TS_TEST_FILE.search(path.name) is not None)
 
 
-def _cap_mark(node: ast.AST) -> str | None:
-    """The ID of an exact `pytest.mark.cap("<ID>")` call, else None."""
-    if not (isinstance(node, ast.Call) and isinstance(node.func, ast.Attribute) and node.func.attr == "cap"):
+def _cap_mark(node: ast.AST, mark_name: str = "cap") -> str | None:
+    """The ID of an exact `pytest.mark.cap("<ID>")` call (or of the mark `mark_name`: S0173's `closes`), else None."""
+    if not (isinstance(node, ast.Call) and isinstance(node.func, ast.Attribute) and node.func.attr == mark_name):
         return None
     mark = node.func.value
     if not (isinstance(mark, ast.Attribute) and mark.attr == "mark" and isinstance(mark.value, ast.Name)
@@ -131,7 +131,7 @@ def _test_methods(node: ast.ClassDef) -> list[ast.FunctionDef | ast.AsyncFunctio
             if isinstance(f, (ast.FunctionDef, ast.AsyncFunctionDef)) and f.name.startswith("test")]
 
 
-def _py_tags(text: str, unittest_only: bool) -> set[str]:
+def _py_tags(text: str, unittest_only: bool, mark_name: str = "cap") -> set[str]:
     """The capability IDs tagged on real tests. `unittest_only`: the file runs under unittest (scripts/), which collects
     TestCase classes only; pytest also collects `test_*` functions and `Test*` classes."""
     try:
@@ -145,17 +145,17 @@ def _py_tags(text: str, unittest_only: bool) -> set[str]:
         is_class = isinstance(node, ast.ClassDef) and (node.name in cases or not unittest_only and node.name.startswith("Test"))
         if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef)) and node.name.startswith("test") and not unittest_only:
             has_test = True
-            found |= {cid for d in node.decorator_list if (cid := _cap_mark(d))}
+            found |= {cid for d in node.decorator_list if (cid := _cap_mark(d, mark_name))}
         elif isinstance(node, ast.ClassDef) and is_class and _test_methods(node):
             has_test = True
-            found |= {cid for d in node.decorator_list if (cid := _cap_mark(d))}
-            found |= {cid for f in _test_methods(node) for d in f.decorator_list if (cid := _cap_mark(d))}
+            found |= {cid for d in node.decorator_list if (cid := _cap_mark(d, mark_name))}
+            found |= {cid for f in _test_methods(node) for d in f.decorator_list if (cid := _cap_mark(d, mark_name))}
     if has_test:
         for node in tree.body:
             targets = node.targets if isinstance(node, ast.Assign) else [node.target] if isinstance(node, ast.AnnAssign) else []
             if any(isinstance(t, ast.Name) and t.id == "pytestmark" for t in targets) and node.value is not None:
                 values = node.value.elts if isinstance(node.value, (ast.List, ast.Tuple)) else [node.value]
-                found |= {cid for v in values if (cid := _cap_mark(v))}
+                found |= {cid for v in values if (cid := _cap_mark(v, mark_name))}
     return found
 
 
@@ -205,7 +205,7 @@ def _depths(code: str, strings: list[tuple[int, int]]) -> list[int]:
     return depths
 
 
-def _ts_tags(text: str) -> set[str]:
+def _ts_tags(text: str, id_pattern: str = r"CAP-[A-Z0-9-]+") -> set[str]:
     """Tagged titles of a top-level `describe`/`it`/`test` call (a call inside a function may never run); a tagged
     `describe` counts only when its callback body holds an `it` or `test` call (S0105 round 1 L1)."""
     code, strings = _ts_code(text)
@@ -218,7 +218,7 @@ def _ts_tags(text: str) -> set[str]:
         if in_string[m.start()] or depths[m.start()] != 0:
             continue
         title = m.group(1)
-        ids = {i.group(0) for i in re.finditer(r"CAP-[A-Z0-9-]+", title) if f"[{i.group(0)}]" in title}
+        ids = {i.group(0) for i in re.finditer(id_pattern, title) if f"[{i.group(0)}]" in title}
         if not ids:
             continue
         if re.match(r"(?:test\.)?describe\b", m.group(0)):
@@ -234,8 +234,11 @@ def _ts_tags(text: str) -> set[str]:
     return found
 
 
-def real_tags(root: Path, files: list[str]) -> dict[str, list[str]]:
-    """capability ID -> the files among `files` that hold a real test tagged with it (BL-0077)."""
+def real_tags(root: Path, files: list[str], mark_name: str = "cap",
+              id_pattern: str = r"CAP-[A-Z0-9-]+") -> dict[str, list[str]]:
+    """capability ID -> the files among `files` that hold a real test tagged with it (BL-0077). `mark_name` and
+    `id_pattern` name another tag of the same convention (S0173: `pytest.mark.closes("<backlog ID>")` and a
+    `[<backlog ID>]` title, for a P1 row a slice has handed off)."""
     tags: dict[str, list[str]] = {}
     for rel in files:
         path = root / rel
@@ -245,7 +248,8 @@ def real_tags(root: Path, files: list[str]) -> dict[str, list[str]]:
         if check_invariants._has_fixme(rel, text) \
                 or check_invariants.switched_off(rel, text, root, parametrize=False, any_path=True):  # noqa: SLF001
             continue
-        found = _py_tags(text, unittest_only=rel.startswith("scripts/")) if rel.endswith(".py") else _ts_tags(text)
+        found = (_py_tags(text, unittest_only=rel.startswith("scripts/"), mark_name=mark_name) if rel.endswith(".py")
+                 else _ts_tags(text, id_pattern))
         for cid in sorted(found):
             tags.setdefault(cid, []).append(rel)
     return tags

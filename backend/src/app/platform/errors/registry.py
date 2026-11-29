@@ -557,10 +557,10 @@ def specs() -> tuple[ErrorSpec, ...]:
             ErrorCode.LEDGER_UNAVAILABLE,
             ErrorClass.CONFLICT,
             retryable=True,  # a drive reconnected or a sync finished: Retry opens it
-            message="Finzytrack cannot open this workspace because it cannot find its ledger.",
-            data_safe=False,  # the ledger is missing: Finzytrack cannot say it is safe
-            next_step="Check that the folder is still there and its drive is connected, then press Retry. If you "
-            "moved the folder, choose its new place.",
+            # round 1 (F8): the outcome only; the reason's cause sentence and next step say why (`app.boot.text`)
+            message="Finzytrack cannot open this workspace.",
+            data_safe=False,  # the ledger may be missing: Finzytrack cannot say it is safe
+            next_step="Read the details, then press Retry or choose the folder of your workspace.",
             details=LedgerUnavailableDetails,
         ),
         ErrorSpec(
@@ -585,6 +585,8 @@ def specs() -> tuple[ErrorSpec, ...]:
             ErrorCode.RECOVERY_BLOCKED,
             ErrorClass.CONFLICT,
             retryable=True,  # Retry runs recover-all again (engine-jobs §9.1 step 6, §9.2)
+            # round 1 (F2): said only where a journal was found; recover-all that never listed has its own outcome
+            # (`app.boot.text.NOT_CHECKED`)
             message="Finzytrack cannot open this workspace yet: a change that was not finished could not be undone.",
             data_safe=False,  # a file may hold part of an unfinished save
             next_step="Read the details, then press Retry.",

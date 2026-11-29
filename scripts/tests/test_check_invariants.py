@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import re
+import subprocess
 import sys
 import tempfile
 import unittest
@@ -11,7 +12,22 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
+import check_capabilities as cc  # noqa: E402
 import check_invariants as ci  # noqa: E402
+
+P1_TAG_DIRS = ("backend/", "engine/", "frontend/")
+
+
+def p1_closing(root: Path, backlog: str, files: list[str]) -> set[str]:
+    """The P1 rows a slice has handed off but not landed (S0173, F1; owner, 2026-11-29: "Narrow the exception
+    (Recommended)"; IMPROVEMENTS.md IMP-0084): an `in-progress` P1 row counts as closing without its fixme only when a
+    real product test is tagged with its ID, by the capability check's convention (`pytest.mark.closes("<ID>")` on a
+    test or in `pytestmark`, or a `[<ID>]` title of a top-level `describe`/`it`/`test`), in a test file under
+    backend/, engine/ or frontend/ (never scripts/tests) that holds no fixme marker and no switched-off test."""
+    in_progress = {r["ID"] for r in ci.table_rows(backlog) if r.get("Status") == "in-progress"} & set(ci.P1_FINDINGS)
+    pattern = "|".join(re.escape(i) for i in sorted(ci.P1_FINDINGS, key=len, reverse=True))
+    tags = cc.real_tags(root, [f for f in files if f.startswith(P1_TAG_DIRS)], mark_name="closes", id_pattern=pattern)
+    return in_progress & set(tags)
 
 GOOD = """
 ### INV-01: First
@@ -272,6 +288,60 @@ TS_OK = ("import { fixme } from '../fixme'\n\n"
          "fixme({ id: 'L4-01', due: 'M6', reason: 'capability not built' }, 'fills open slots', async () => {})\n")
 
 
+def lines(*parts: str) -> str:
+    """A fixture's source, one line per part (no escaped newline touches a decorator's `@`: the privacy scan reads
+    such a pair as an email, S0173 round 1)."""
+    return "\n".join(parts) + "\n"
+
+
+class P1ClosingTag(unittest.TestCase):
+    """S0173 F1: what lets an in-progress P1 row pass without its fixme, and what does not (EP-29 must-not-pass)."""
+
+    BACKLOG = "| ID | Title | Milestone | Status |\n|---|---|---|---|\n| L10-02 | x | M3 | in-progress |\n"
+
+    def closing(self, files: dict[str, str]) -> set[str]:
+        with tempfile.TemporaryDirectory() as d:
+            root = Path(d)
+            for rel, text in files.items():
+                (root / rel).parent.mkdir(parents=True, exist_ok=True)
+                (root / rel).write_text(text, encoding="utf-8")
+            return p1_closing(root, self.BACKLOG, list(files))
+
+    def test_a_real_tagged_backend_test_closes(self) -> None:
+        text = lines("import pytest", "", '@pytest.mark.closes("L10-02")', "def test_x():", "    assert True")
+        self.assertEqual(self.closing({"backend/tests/integrity/test_x.py": text}), {"L10-02"})
+
+    def test_a_tag_in_pytestmark_and_a_frontend_title_close(self) -> None:
+        py = 'import pytest\n\npytestmark = pytest.mark.closes("L10-02")\n\ndef test_x():\n    assert True\n'
+        self.assertEqual(self.closing({"engine/tests/test_x.py": py}), {"L10-02"})
+        ts = "describe('[L10-02] x', () => {\n  it('y', () => {})\n})\n"
+        self.assertEqual(self.closing({"frontend/tests/unit/x.test.ts": ts}), {"L10-02"})
+
+    def test_the_vacuous_repro_does_not_close(self) -> None:
+        """The verifier's repro: the meta-test itself names every P1 id; naming is not tagging."""
+        self.assertEqual(self.closing({"scripts/tests/test_meta.py": 'P1 = {"L10-02"}\n'}), set())
+        self.assertEqual(self.closing({"backend/tests/test_x.py": 'IDS = ["L10-02"]\ndef test_x():\n    pass\n'}),
+                         set())
+
+    def test_a_tag_only_in_a_comment_does_not_close(self) -> None:
+        text = '# @pytest.mark.closes("L10-02")\ndef test_x():\n    assert True\n'
+        self.assertEqual(self.closing({"backend/tests/test_x.py": text}), set())
+
+    def test_a_tag_on_a_fixme_test_does_not_close(self) -> None:
+        text = lines("import pytest", "", '@pytest.mark.closes("L10-02")',
+                     '@pytest.mark.fixme(id="L10-02", due="M3", reason="x")', "def test_x():", "    assert True")
+        self.assertEqual(self.closing({"backend/tests/integrity/test_x.py": text}), set())
+
+    def test_a_tag_only_in_scripts_tests_does_not_close(self) -> None:
+        text = lines("import unittest", "import pytest", "", "", "class T(unittest.TestCase):",
+                     '    @pytest.mark.closes("L10-02")', "    def test_x(self):", "        pass")
+        self.assertEqual(self.closing({"scripts/tests/test_x.py": text}), set())
+
+    def test_a_row_that_is_not_in_progress_or_not_p1_does_not_close(self) -> None:
+        text = lines("import pytest", "", '@pytest.mark.closes("BL-0001")', "def test_x():", "    assert True")
+        self.assertEqual(self.closing({"backend/tests/test_x.py": text}), set())
+
+
 class FixmeMarkers(unittest.TestCase):
     """S0029: every fixme names an open backlog row with the same milestone; the row keeps the exit run red."""
 
@@ -490,15 +560,8 @@ class FixmeMarkers(unittest.TestCase):
         self.assertEqual(p1, set(ci.P1_FINDINGS))
         p1 |= {f"BL-00{n}" for n in range(64, 71)}  # the integrity flows A1, A2, A4 (two parts), A7, A10, A13
         closed = {r["ID"] for r in ci.table_rows(backlog) if r.get("Status") == "done"}
-        # S0173: between a slice's hand-off and its landing its rows are `in-progress` (PROCESS.md §3 step 7): such a
-        # row counts as closing only when a test file under the fixme roots names it, the real test that replaced its
-        # fixme.
-        tests_text = "\n".join(p.read_text(encoding="utf-8", errors="replace") for d in ci.FIXME_ROOTS
-                               for p in (root / d).rglob("test_*.py"))
-        closing = {r["ID"] for r in ci.table_rows(backlog)
-                   if r.get("Status") == "in-progress" and re.search(rf"(?<![\w.-]){re.escape(r['ID'])}(?![\w-])",
-                                                                     tests_text)}
-        # review:27 §1(d): each P1 finding has its fixme test until a slice closes it (then the test runs for real).
+        files = subprocess.run(["git", "ls-files", "-z"], cwd=root, capture_output=True, check=True).stdout.decode()
+        closing = p1_closing(root, backlog, [f for f in files.split("\0") if f])
         self.assertEqual(sorted(p1 - ids - closed - closing), [])
 
 

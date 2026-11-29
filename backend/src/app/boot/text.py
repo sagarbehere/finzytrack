@@ -1,18 +1,40 @@
-"""The cause sentence of a boot problem (S0173; PROCESS.md §3: the outcome exact, the cause best effort). Pure.
+"""The words of a boot problem beyond the registry's (S0173; PROCESS.md §3: the outcome exact, the cause best effort).
+Pure.
 
-The registry gives each code its message, data-safety statement and next step; this adds one short sentence naming
-the folder or file at fault, for readers whose first language is not English. A folder is named by its full path, a
-ledger file by its name and its folder. `RECOVERY_BLOCKED` takes `recovery_text`'s screen text and `ENGINE_UNAVAILABLE`
-`text.unavailable_text` (engine-jobs §11), so each situation has one wording.
+The registry gives each code its outcome message, data-safety statement and next step. The boot adds:
+- a cause sentence naming the folder or file at fault, and for `LEDGER_UNAVAILABLE` a next step that fits its reason
+  (round 1, F8: the registry's message is the outcome only);
+- for `RECOVERY_BLOCKED` when recover-all never listed (`not_listed`), its own outcome: nobody knows then whether an
+  unfinished change exists, so "could not be undone" would be false (round 1, F2);
+- for the boot's `ENGINE_UNAVAILABLE`, words that claim nothing the boot cannot know: at boot recover-all never ran,
+  so no workspace opens and nothing says the ledger files are safe (round 1, F3; the coordinator's proposal for
+  `cannot_start`, pending the owner's review of the boot screens).
+`RECOVERY_BLOCKED`'s cause is `recovery_text`'s screen text, so each situation has one wording. Short sentences, for
+readers whose first language is not English; a folder by its full path, a ledger file by its name and its folder.
 """
 
 from __future__ import annotations
+
+from dataclasses import dataclass
+from typing import Final
 
 from app.boot.core import Blocked
 from app.platform.engine_jobs.recovery import Blocking
 from app.platform.engine_jobs.recovery_text import blocked_screen, not_recovered_screen, system_answer
 from app.platform.engine_paths import folder_of, last_name
-from app.workspaces.format.assess import ConfigInvalid, LedgerUnavailable
+from app.platform.errors import EngineUnavailableDetails
+from app.workspaces.format.assess import ConfigInvalid, LedgerUnavailable, UnavailableReason
+
+NOT_CHECKED: Final = "Finzytrack cannot open this workspace yet: it could not check for unfinished saves."
+"""`RECOVERY_BLOCKED`'s outcome when recover-all never listed (`not_listed`)."""
+
+UNKNOWN_WORKSPACE: Final = "an unknown workspace"
+"""The journal's workspace when its record cannot be read (round 1, F5): never the target's name."""
+
+NEEDS_ENGINE: Final = (
+    "Finzytrack checks for unfinished saves before it opens a workspace, and it needs the ledger engine for that. "
+    "No workspace opens until the engine works."
+)
 
 
 def unavailable_cause(problem: LedgerUnavailable) -> str:
@@ -27,7 +49,7 @@ def unavailable_cause(problem: LedgerUnavailable) -> str:
         case "ledger_missing":
             return f"The ledger file {last_name(path)} is not in the folder {folder_of(path)}."
         case "ledger_not_a_file":
-            return f"{path} is not a file."
+            return f"{path} should be the ledger file, but it is not a file."
         case "ledger_elsewhere":
             return f"The ledger of {path} is in another folder, and Finzytrack does not know where."
         case "unreadable":
@@ -35,14 +57,72 @@ def unavailable_cause(problem: LedgerUnavailable) -> str:
             return f"Finzytrack could not read {path}{answer}."
 
 
+def unavailable_next_step(reason: UnavailableReason) -> str:
+    match reason:
+        case "folder_missing":
+            return (
+                "Check that the folder is there and its drive is connected, then press Retry. If you moved it, "
+                "choose its new place."
+            )
+        case "not_a_folder" | "not_a_workspace":
+            return "Choose the folder of your workspace."
+        case "ledger_missing" | "ledger_not_a_file":
+            return "Put the ledger file back, or wait until your sync app has finished, then press Retry."
+        case "ledger_elsewhere":
+            return "Open the workspace from the workspace list."
+        case "unreadable":
+            return "Check that Finzytrack may read this folder, then press Retry."
+
+
 def config_invalid_cause(problem: ConfigInvalid) -> str:
     return f"Finzytrack cannot read the file {problem.path}."
 
 
 def blocked_cause(problem: Blocked, workspace: str) -> str:
-    """`workspace`: the display name of the journal's workspace. A journal matched to the target is the target's own
-    (its lineage), so the caller passes the target folder's name until the registry gives display names (BL-0102)."""
+    """`workspace`: the display name of the journal's workspace. A readable journal matched to the target is the
+    target's own (its lineage), so the caller passes the target folder's name until the registry gives display names
+    (BL-0102); an unreadable record names no workspace, so it is told generically."""
     cause = problem.cause
-    return (
-        blocked_screen(cause, workspace).message if isinstance(cause, Blocking) else not_recovered_screen(cause).message
-    )
+    if not isinstance(cause, Blocking):
+        return not_recovered_screen(cause).message
+    return blocked_screen(cause, workspace if cause.journal.readable else UNKNOWN_WORKSPACE).message
+
+
+@dataclass(frozen=True, slots=True)
+class EngineWords:
+    message: str
+    cause: str
+    next_step: str
+    retryable: bool
+
+
+def boot_engine_words(details: EngineUnavailableDetails) -> EngineWords:
+    """The boot's `ENGINE_UNAVAILABLE`, by reason. `data_safe` is false for every one: at boot nothing was checked."""
+    match details.reason:
+        case "cannot_start":
+            return EngineWords(
+                "The ledger engine could not start.",
+                NEEDS_ENGINE,
+                "Press Retry. If it keeps failing, reinstall Finzytrack.",
+                retryable=True,
+            )
+        case "stopped_often":
+            return EngineWords(
+                "The ledger engine stopped several times.",
+                NEEDS_ENGINE,
+                "Press Retry. If it keeps failing, copy the diagnostics and report a problem.",
+                retryable=True,
+            )
+        case "incompatible":
+            return EngineWords("This installation is damaged.", NEEDS_ENGINE, "Reinstall Finzytrack.", retryable=False)
+        case "app_folder_missing":
+            return EngineWords(
+                "Finzytrack's data folder was removed or replaced while Finzytrack was open.",
+                "No workspace opens until Finzytrack starts again.",
+                "Quit Finzytrack and open it again.",
+                retryable=False,
+            )
+        case "closing":  # never a boot problem (`app.boot.core.engine_problem`); worded for completeness
+            return EngineWords(
+                "Finzytrack is closing.", "No workspace opens.", "Open Finzytrack again.", retryable=False
+            )

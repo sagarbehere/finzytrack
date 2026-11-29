@@ -5453,7 +5453,7 @@ demo = "no"
 backlog = ["L10-04", "L10-09", "L10-13", "L10.M-1"]
 adrs = ["ADR-0019", "ADR-0063"]
 code = ["backend/src/app/boot/core.py", "backend/src/app/boot/sequence.py", "backend/src/app/api/boot.py", "backend/src/app/workspaces/format/assess.py", "backend/src/app/workspaces/probe.py"]
-tests = ["backend/tests/boot/test_boot.py", "backend/tests/api/test_boot_route.py", "backend/tests/workspaces/test_assess.py", "backend/tests/integrity/test_workspace_open.py"]
+tests = ["backend/tests/boot/test_boot.py", "backend/tests/api/test_boot_route.py", "backend/tests/workspaces/test_assess.py", "backend/tests/integrity/test_missing_ledger.py"]
 
 [[capability]]
 id = "CAP-DATA-BACKUPS"

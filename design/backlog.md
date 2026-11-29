@@ -500,7 +500,7 @@ Evidence: `review:L10`, `review:L10-verif`, `review:15`; index `review:99 §4.11
 | L10-15 | Versioned config; dead flags removed; one port default | Low | WS-LIFECYCLE | M3 | open | — | `review:L10` |
 | L10-16 | Per-run lifecycle backups, bounded | Low | WS-LIFECYCLE | M3 | open | — | `review:L10` |
 | L10-18 | Builds of one tag are reproducible | Low | WS-LIFECYCLE | M0 | done | — | `review:L10`; closed by S0027 (the demo generator takes its anchor from `--anchor` or `SOURCE_DATE_EPOCH`, never the clock, and writes into an output folder outside the source tree with `generated-for.json`; tests: same bytes under other clocks and time zones; calling it from the release build is BL-0063) |
-| L10.M-1 | A missing ledger is "ledger unavailable", never created | Med-High | WS-LIFECYCLE | M2 | in-progress | — | `review:L10-verif`; S0173 (`app.workspaces.format.assess`, `app.workspaces.probe`; the P1 test `backend/tests/integrity/test_workspace_open.py`) |
+| L10.M-1 | A missing ledger is "ledger unavailable", never created | Med-High | WS-LIFECYCLE | M2 | in-progress | — | `review:L10-verif`; S0173 (`app.workspaces.format.assess`, `app.workspaces.probe`; the P1 test `backend/tests/integrity/test_missing_ledger.py`, tagged `closes("L10.M-1")`) |
 | L10.M-2 | No backup, no write | Medium | WS-LIFECYCLE | M3 | open | — | `review:L10-verif` |
 | L10.M-4 | The setup probe rejects unparseable or non-UTF-8 files | Low | WS-LIFECYCLE | M3 | open | — | `review:L10-verif` |
 

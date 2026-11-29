@@ -13,7 +13,7 @@ from __future__ import annotations
 
 import errno
 from pathlib import Path
-from typing import Any
+from typing import Any, get_args
 
 import pytest
 
@@ -24,7 +24,7 @@ from app.boot.core import Blocked, Ended, Recovering
 from app.domain.paths import WorkspacePath
 from app.platform.engine import JournalFile
 from app.platform.engine_jobs.recovery import Blocking, Journal, NotRecovered
-from app.platform.errors import EngineUnavailableDetails, spec_for
+from app.platform.errors import EngineUnavailableDetails, LedgerUnavailableReason, spec_for
 from app.workspaces.access import Unknown
 from app.workspaces.format.assess import ConfigInvalid, LedgerUnavailable, Newer, Openable
 from app.workspaces.format.manifest import Inside, LineageId, Manifest
@@ -47,18 +47,20 @@ def boot_answer(state: object) -> dict[str, Any]:
 
 
 def problem_of(data: dict[str, Any], code: str) -> dict[str, Any]:
+    """The workspace's problem: the registry's data-safety statement and retryable flag, and its message unless the
+    boot words it itself (`RECOVERY_BLOCKED {not_listed}`, round 1 F2); `LEDGER_UNAVAILABLE`'s next step is its
+    reason's (F8)."""
     workspace = data["workspace"]
     assert workspace["phase"] == code
     problem = workspace["problem"]
     spec = spec_for(code)
     assert spec is not None
     assert problem["code"] == code
-    assert (problem["message"], problem["data_safe"], problem["next_step"], problem["retryable"]) == (
-        spec.message,
-        spec.data_safe,
-        spec.next_step,
-        spec.retryable,
-    )
+    assert (problem["data_safe"], problem["retryable"]) == (spec.data_safe, spec.retryable)
+    if problem["details"].get("reason") != "not_listed":
+        assert problem["message"] == spec.message
+    if code != "LEDGER_UNAVAILABLE":
+        assert problem["next_step"] == spec.next_step
     return problem
 
 
@@ -113,6 +115,22 @@ def test_every_unavailable_reason_has_a_cause(reason: str) -> None:
     problem = problem_of(boot_answer(ended(unavailable)), "LEDGER_UNAVAILABLE")
     assert problem["details"]["reason"] == reason
     assert problem["cause"]
+    assert problem["next_step"]
+
+
+@pytest.mark.error_code("LEDGER_UNAVAILABLE")
+def test_each_unavailable_reason_has_its_own_cause_and_the_outcome_is_the_same() -> None:
+    """Round 1 (F7, F8): the message is the outcome only, the same for every reason; each reason's cause differs."""
+    causes: dict[str, str] = {}
+    messages: set[str] = set()
+    for reason in get_args(LedgerUnavailableReason.__value__):
+        problem = problem_of(
+            boot_answer(ended(LedgerUnavailable(reason, str(FOLDER / "main.beancount")))), "LEDGER_UNAVAILABLE"
+        )
+        causes[reason] = problem["cause"]
+        messages.add(problem["message"])
+    assert len(set(causes.values())) == len(causes), causes
+    assert messages == {"Finzytrack cannot open this workspace."}
 
 
 @pytest.mark.error_code("WS_CONFIG_INVALID")
@@ -134,6 +152,9 @@ def test_a_recover_all_that_never_listed_is_recovery_blocked_with_its_screen_tex
     problem = problem_of(boot_answer(ended(Blocked(NotRecovered(None, None, "no_report")))), "RECOVERY_BLOCKED")
     assert problem["details"] == {"reason": "not_listed", "path": None, "workspace": None}
     assert "unfinished saves" in problem["cause"]
+    # round 1 (F2): nobody knows whether an unfinished change exists, so never "could not be undone"
+    assert problem["message"] == "Finzytrack cannot open this workspace yet: it could not check for unfinished saves."
+    assert "undone" not in problem["message"]
 
 
 @pytest.mark.error_code("RECOVERY_BLOCKED")
@@ -144,18 +165,42 @@ def test_a_blocking_journal_is_recovery_blocked_naming_its_file() -> None:
     problem = problem_of(boot_answer(ended(Blocked(b))), "RECOVERY_BLOCKED")
     assert problem["details"] == {"reason": "stopped", "path": str(FOLDER / "main.beancount"), "workspace": "k"}
     assert problem["cause"]
+    assert "undone" in problem["message"]  # a journal was found: the registry's outcome holds
+
+
+@pytest.mark.error_code("RECOVERY_BLOCKED")
+def test_an_unreadable_record_never_names_the_target_as_its_workspace() -> None:
+    """Round 1 (F5): a record that cannot be read names no workspace."""
+    j = Journal("/app/local/x/journal", "j1.open", False, None, None, ())
+    problem = problem_of(boot_answer(ended(Blocked(Blocking(j, "failed")))), "RECOVERY_BLOCKED")
+    assert "Personal" not in problem["cause"]
 
 
 @pytest.mark.error_code("ENGINE_UNAVAILABLE")
 def test_a_boot_that_met_no_engine_reports_the_engine_problem() -> None:
     data = boot_answer(Ended(None, None, EngineUnavailableDetails("cannot_start")))
     engine = data["engine"]
-    spec = spec_for("ENGINE_UNAVAILABLE")
-    assert spec is not None
-    assert engine["code"] == "ENGINE_UNAVAILABLE"
-    assert engine["message"] == spec.message
-    assert engine["details"] == {"reason": "cannot_start"}
-    assert "could not start" in engine["cause"]
+    assert engine == {
+        "code": "ENGINE_UNAVAILABLE",
+        "message": "The ledger engine could not start.",
+        "data_safe": False,
+        "next_step": "Press Retry. If it keeps failing, reinstall Finzytrack.",
+        "retryable": True,
+        "cause": "Finzytrack checks for unfinished saves before it opens a workspace, and it needs the ledger engine "
+        "for that. No workspace opens until the engine works.",
+        "details": {"reason": "cannot_start"},
+    }
+
+
+@pytest.mark.error_code("ENGINE_UNAVAILABLE")
+@pytest.mark.parametrize("reason", ["cannot_start", "stopped_often", "incompatible", "app_folder_missing"])
+def test_the_boots_engine_problem_claims_nothing_the_boot_cannot_know(reason: str) -> None:
+    """Round 1 (F3): at boot recover-all never ran, so no text says the files are safe or that ledgers can be read."""
+    engine = boot_answer(Ended(None, None, EngineUnavailableDetails(reason)))["engine"]  # pyright: ignore[reportArgumentType]
+    assert engine["data_safe"] is False
+    words = " ".join((engine["message"], engine["cause"], engine["next_step"])).lower()
+    assert "safe" not in words
+    assert "look at your ledgers" not in words
 
 
 def test_the_product_serves_the_boot_route() -> None:

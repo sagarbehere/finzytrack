@@ -157,6 +157,22 @@ def test_a_workspace_that_is_not_there_is_accepted_made_absolute_and_not_created
     assert not (tmp_path / "rel").exists()
 
 
+def test_a_workspace_inside_the_apps_own_folders_is_refused_before_any_effect(
+    tmp_path: Path, dirs: tuple[Path, Path]
+) -> None:
+    """S0173 round 1 (F4): `--workspace` naming a path inside the app-local-data or app-cache folder (or one of them)
+    is refused at parse, before the start makes the log folder there; nothing is created at that path."""
+    data, cache = dirs
+    for workspace in (data / "logs", data, data / "a" / "b", cache / "workspaces" / "x", cache):
+        with pytest.raises(SystemExit) as exc:
+            main.parse_args(argv(*dirs, "--workspace", str(workspace)))
+        assert exc.value.code == 2
+    assert sorted(p.name for p in data.iterdir()) == []
+    assert sorted(p.name for p in cache.iterdir()) == []
+    beside = tmp_path / "local-books"  # a sibling whose name starts with the app folder's is not inside it
+    assert main.parse_args(argv(*dirs, "--workspace", str(beside))).workspace == beside
+
+
 def test_the_handshake_line_is_ft_ready_with_port_and_version() -> None:
     line = main.handshake_line(51234, "0.4.0.dev0")
     assert line.startswith("FT_READY ")
