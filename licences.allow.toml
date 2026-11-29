@@ -16,6 +16,7 @@ allowed = [
 [pending_legal_advice]
 "Apache-2.0" = "echarts, the openai SDK, several Rust crates; the FSF considers Apache-2.0 incompatible with GPL-2.0"
 "Apache-2.0 WITH LLVM-exception" = "Rust toolchain-adjacent crates"
+"OFL-1.1" = "the Inter font files (@fontsource-variable/inter, S0174, BL-0328): a font shipped beside the program and loaded by it; the FSF calls OFL GPL-incompatible for code, so the bundle question covers it"
 
 [engine]
 # GPL-2.0-compatible licences only (the FSF's licence list): the shared list without LGPL-3.0-or-later (GPLv3-only

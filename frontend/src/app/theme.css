@@ -111,8 +111,8 @@
   --badge-expenses-foreground: #ffd28a;
 }
 
-/* The type scale. Inter is the face; until the app serves its font file (S0170 hand-off: @fontsource-variable/inter,
-   imported in main.ts), the system font stands in. */
+/* The type scale. Inter is the face, served by the app (S0174: @fontsource-variable/inter, imported in main.ts, declares
+   the family 'Inter Variable'); the system font stands in only while the file loads (font-display: swap). */
 @theme {
   --font-sans: 'Inter Variable', Inter, system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif;
   --text-brand: 20px; /* the app's name in the sidebar */

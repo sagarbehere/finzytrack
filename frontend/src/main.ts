@@ -1,5 +1,9 @@
 import { createApp, defineAsyncComponent } from 'vue'
 
+// S0174 (BL-0328): Inter, the visual language's face, served by the app itself: the build bundles its weight-axis
+// files (upright only; the app draws no italic) and serves them from its own origin under the CSP's
+// `default-src 'self'`. Nothing is fetched from outside (tests/unit/app/galleryBuild.test.ts).
+import '@fontsource-variable/inter/wght.css'
 import './app/theme.css'
 
 import App from './App.vue'

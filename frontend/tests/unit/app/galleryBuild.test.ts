@@ -1,8 +1,12 @@
 // @vitest-environment node
-// The design gallery (S0170) is a dev-server page only: it must not reach the shipped app. main.ts mounts it only
+// Two checks on the real production build. (1) The design gallery (S0170) is a dev-server page only: it must not reach the shipped app. main.ts mounts it only
 // when `import.meta.env.DEV` is true, which Vite makes false in a production build, so the branch and its chunk are
 // dropped. Proved on the real config: `vite build` exactly as `pnpm build` runs it (NODE_ENV unset) emits no gallery
 // code, and the same build with NODE_ENV=development (the must-not-pass control) does, so the search can see it.
+// (2) S0174 (BL-0328): the app serves Inter itself. The built CSS declares an `@font-face` for the family the theme
+// names first in `--font-sans`, and every `src` of it is a file the build emitted beside the page: never a `data:` URI
+// (the CSP's `default-src 'self'` would refuse it) and never an outside URL (offline use; no font fetched at run time).
+// It reuses the gallery check's production build, so a test run makes no third build.
 import { execFile } from 'node:child_process'
 import { mkdtempSync, readdirSync, readFileSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
@@ -34,6 +38,38 @@ async function viteBuild(name: string, nodeEnv: string | undefined): Promise<str
   return readdirSync(dir, { recursive: true, encoding: 'utf8' }).map((f) => join(dir, f))
 }
 
+interface FontFace {
+  family: string
+  urls: string[]
+}
+
+const unquote = (value: string) => value.trim().replace(/^(["'])(.*)\1$/, '$2')
+
+/** Every `@font-face` rule of `css`, with its family and the URLs of its `src`. */
+function fontFaces(css: string): FontFace[] {
+  return [...css.matchAll(/@font-face\s*\{([^}]*)\}/g)].map(([, body = '']) => ({
+    family: unquote(/font-family:([^;}]+)/.exec(body)?.[1] ?? ''),
+    urls: [...body.matchAll(/url\(\s*(["']?)([^"')]+)\1\s*\)/g)].map((m) => m[2] ?? ''),
+  }))
+}
+
+/** The first family of the built `--font-sans`. */
+function firstSansFamily(css: string): string {
+  return unquote(/--font-sans:([^,;}]+)/.exec(css)?.[1] ?? '')
+}
+
+/** Why the built CSS does not serve `family` from the emitted `files` (paths relative to the output folder, with `/`),
+ * or null when it does: at least one face, every `src` a same-origin path to an emitted file. */
+function fontProblem(css: string, family: string, files: string[]): string | null {
+  const faces = fontFaces(css).filter((f) => f.family === family)
+  if (faces.length === 0) return `no @font-face for ${family}`
+  for (const url of faces.flatMap((f) => f.urls)) {
+    if (/^[a-z][a-z0-9+.-]*:/i.test(url) || url.startsWith('//')) return `not served by the app: ${url.slice(0, 40)}`
+    if (!files.includes(url.replace(/^\.?\//, ''))) return `not emitted: ${url}`
+  }
+  return null
+}
+
 const containsGallery = (files: string[]) =>
   files.some(
     (f) =>
@@ -61,5 +97,45 @@ describe('[S0170] the design gallery is left out of the production build', () =>
 
   it('does emit the gallery in a development build (the search can see it)', () => {
     expect(containsGallery(development)).toBe(true)
+  })
+})
+
+describe('[S0174] the production build serves Inter itself', () => {
+  const rel = (f: string) =>
+    f
+      .slice(join(out, 'production').length + 1)
+      .split('\\')
+      .join('/')
+  const css = () =>
+    production
+      .filter((f) => f.endsWith('.css'))
+      .map((f) => readFileSync(f, 'utf8'))
+      .join('\n')
+
+  it('serves the family the built font stack names first, Inter Variable, from font files the build emitted', () => {
+    const family = firstSansFamily(css())
+    expect(family).toBe('Inter Variable')
+    expect(fontProblem(css(), family, production.map(rel))).toBeNull()
+    expect(production.map(rel).some((f) => /^assets\/inter-latin-wght-normal-[\w-]+\.woff2$/.test(f))).toBe(true)
+  })
+
+  it('refuses a data: font, an outside URL, another family and no face (must not pass)', () => {
+    const face = (family: string, url: string) => `@font-face{font-family:${family};src:url(${url}) format("woff2")}`
+    const files = ['assets/a.woff2']
+    expect(fontProblem(face('"Inter Variable"', '/assets/a.woff2'), 'Inter Variable', files)).toBeNull()
+    expect(fontProblem(face("'Inter Variable'", './assets/a.woff2'), 'Inter Variable', files)).toBeNull()
+    expect(fontProblem(face('"Inter Variable"', 'data:font/woff2;base64,AAAA'), 'Inter Variable', files)).toMatch(
+      /not served/,
+    )
+    expect(fontProblem(face('"Inter Variable"', 'https://fonts.gstatic.com/a.woff2'), 'Inter Variable', files)).toMatch(
+      /not served/,
+    )
+    expect(fontProblem(face('"Inter Variable"', '//fonts.gstatic.com/a.woff2'), 'Inter Variable', files)).toMatch(
+      /not served/,
+    )
+    expect(fontProblem(face('"Inter Variable"', '/assets/b.woff2'), 'Inter Variable', files)).toMatch(/not emitted/)
+    expect(fontProblem(face('Inter', '/assets/a.woff2'), 'Inter Variable', files)).toMatch(/no @font-face/)
+    expect(fontProblem('body{color:red}', 'Inter Variable', files)).toMatch(/no @font-face/)
+    expect(firstSansFamily(':root{--font-sans:system-ui,"Inter Variable"}')).toBe('system-ui')
   })
 })

@@ -45,6 +45,7 @@ typing_extensions 4.16.0  PSF-2.0
 @floating-ui/dom 1.8.0  MIT
 @floating-ui/utils 0.2.12  MIT
 @floating-ui/vue 2.0.1  MIT
+@fontsource-variable/inter 5.3.0  OFL-1.1
 @internationalized/date 3.12.4  Apache-2.0
 @internationalized/number 3.6.9  Apache-2.0
 @jridgewell/sourcemap-codec 1.6.0  MIT
