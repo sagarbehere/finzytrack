@@ -41,7 +41,8 @@ from tests.workspaces.test_switch_flow import rig as rig  # the fixture
 pytestmark = pytest.mark.cap("CAP-DATA-ENGINE-JOBS")
 
 SAVE_LINE = "The change being saved may be undone the next time Finzytrack starts."
-SAFE_LINE = "Your ledger stays safe."
+# The owner's sentence (2026-11-30, S0190).
+REOPEN_LINE = "Open Finzytrack again before you use these files in another program."
 RECOVERY_LINE = "Finzytrack will finish undoing interrupted saves the next time it starts."
 FINISHING = "Finishing your last change…"
 
@@ -163,7 +164,7 @@ def test_a_quit_while_a_confirmed_save_runs_finishes_it_then_is_done(rig: Rig) -
     assert data["text"] == FINISHING
     assert data["quit_anyway"] is True
     assert data["confirm"] == (
-        f"Quit now? {SAVE_LINE} 1 more change waiting to be saved will not be saved. {SAFE_LINE}"
+        f"Quit now? {SAVE_LINE} 1 more change waiting to be saved will not be saved. {REOPEN_LINE}"
     )
     assert (data["saving"], data["waiting"], data["recovering"], data["making"]) == (True, 1, False, 0)
     rig.engine.release()
@@ -223,7 +224,7 @@ def test_quit_anyway_on_a_confirmation_that_became_untrue_answers_the_new_one_an
     wait_until(lambda: (r := rig.jobs.status().queue.running) is not None and r.job.id == second.id)
     data = anyway(rig, shown)
     assert data["phase"] == "FINISHING"
-    assert data["confirm"] == f"Quit now? {SAVE_LINE} {SAFE_LINE}"
+    assert data["confirm"] == f"Quit now? {SAVE_LINE} {REOPEN_LINE}"
     assert second.outcome is None
     assert not any(reason == "quit_anyway" for _, reason in rig.engine.ends)
     assert anyway(rig, data)["phase"] == "DONE"
@@ -316,7 +317,7 @@ def test_a_quit_during_the_switchs_quiesce_lets_as_save_finish_and_the_switch_en
     wait_until(lambda: isinstance(rig.phase(), Quiescing))
     data = post(rig)
     assert data["phase"] == "FINISHING"
-    assert data["confirm"] == f"Quit now? {SAVE_LINE} {SAFE_LINE}"
+    assert data["confirm"] == f"Quit now? {SAVE_LINE} {REOPEN_LINE}"
     rig.engine.release()
     assert save.wait(DEADLINE) == Done("done")
     end = rig.switcher.wait(DEADLINE)

@@ -56,7 +56,9 @@ QUIT_RECOVERING: Final = "Checking for unfinished saves…"
 recovering screen)."""
 QUIT_NOW: Final = "Quit now?"
 QUIT_SAVE_CUT: Final = "The change being saved may be undone the next time Finzytrack starts."
-QUIT_SAFE: Final = "Your ledger stays safe."
+QUIT_REOPEN_FIRST: Final = "Open Finzytrack again before you use these files in another program."
+"""Said with a save running or waiting (owner, 2026-11-30, S0190; it replaced "Your ledger stays safe."): a save Quit
+anyway cuts past its commit point can leave its files mixed on disk until the next start's recover-all (§9.3)."""
 QUIT_RECOVERY_CUT: Final = "Finzytrack will finish undoing interrupted saves the next time it starts."
 """§11's two Quit anyway confirmations (§9.3 step 3; S0189), sentence by sentence (`quit_confirm`)."""
 
@@ -152,7 +154,7 @@ def quit_confirm(facts: QuitFacts) -> str:
     if facts.waiting:
         parts.append(_waiting_sentence(facts.waiting, saving=facts.saving))
     if facts.saving or facts.waiting:
-        parts.append(QUIT_SAFE)
+        parts.append(QUIT_REOPEN_FIRST)
     if facts.recovering:
         parts.append(QUIT_RECOVERY_CUT)
     return " ".join(parts)

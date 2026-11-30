@@ -271,7 +271,8 @@ def test_once_the_closing_workspace_is_quiet_or_closed_the_text_is_switching() -
 # -- the quit (§9.3 step 3, §11 "quitting during a save"; S0189) ------------------------------------------------------
 
 SAVE_LINE = "The change being saved may be undone the next time Finzytrack starts."
-SAFE_LINE = "Your ledger stays safe."
+# The owner's sentence (2026-11-30, S0190).
+REOPEN_LINE = "Open Finzytrack again before you use these files in another program."
 RECOVERY_LINE = "Finzytrack will finish undoing interrupted saves the next time it starts."
 RECOVER = Job(6, "recover_all", None, True, False, "switch", True)
 CREATE = Job(7, "create", None, True, True, "user", True)
@@ -311,18 +312,20 @@ def test_the_quit_is_done_only_with_nothing_queued_or_running() -> None:
 @pytest.mark.parametrize("past", [False, True])
 def test_while_a_save_runs_the_quit_says_finishing_and_asks_the_save_confirmation(past: bool) -> None:
     """§11: "Finishing your last change…"; Quit anyway asks "Quit now? The change being saved may be undone the next
-    time Finzytrack starts. N more changes waiting to be saved will not be saved. Your ledger stays safe." (N = 0:
-    no N sentence)."""
+    time Finzytrack starts. N more changes waiting to be saved will not be saved. Open Finzytrack again before you
+    use these files in another program." (N = 0: no N sentence; the last sentence is the owner's, 2026-11-30, S0190:
+    it names the gap until the next start's recover-all, §9.3). Must-not-pass: the old "Your ledger stays safe."."""
     view = quit_view(quit_state(running=Running(SAVE, past_commit=past)))
     assert view.text == "Finishing your last change…"
-    assert view.confirm == f"Quit now? {SAVE_LINE} {SAFE_LINE}"
+    assert view.confirm == f"Quit now? {SAVE_LINE} {REOPEN_LINE}"
+    assert "stays safe" not in (view.confirm or "")
     assert view.facts == QuitFacts(saving=True, waiting=0, recovering=False, making=0)
 
 
 @pytest.mark.parametrize(("n", "line"), [(1, "1 more change"), (3, "3 more changes")])
 def test_the_confirmation_counts_the_saves_waiting_behind_the_running_one(n: int, line: str) -> None:
     view = quit_view(quit_state(running=Running(SAVE), queued=saves(n)))
-    assert view.confirm == f"Quit now? {SAVE_LINE} {line} waiting to be saved will not be saved. {SAFE_LINE}"
+    assert view.confirm == f"Quit now? {SAVE_LINE} {line} waiting to be saved will not be saved. {REOPEN_LINE}"
     assert view.facts.waiting == n
 
 
@@ -330,15 +333,15 @@ def test_with_no_save_running_the_confirmation_says_nothing_is_being_saved_and_c
     """Must-not-pass: "the change being saved" while no save runs (queued saves behind the engine's start)."""
     view = quit_view(quit_state(queued=saves(2)))
     assert SAVE_LINE not in (view.confirm or "")
-    assert view.confirm == f"Quit now? 2 changes waiting to be saved will not be saved. {SAFE_LINE}"
+    assert view.confirm == f"Quit now? 2 changes waiting to be saved will not be saved. {REOPEN_LINE}"
     assert view.text == "Finishing your last change…"
 
 
 @pytest.mark.parametrize("queued", [False, True], ids=["running", "queued"])
 def test_while_a_recover_all_runs_or_waits_the_quit_asks_its_own_confirmation(queued: bool) -> None:
     """§9.3 step 3, §11: "During a switch's or the boot's `recover_all` it asks 'Quit now? Finzytrack will finish
-    undoing interrupted saves the next time it starts.'" Must-not-pass: a save sentence, or "Your ledger stays
-    safe.", with no save."""
+    undoing interrupted saves the next time it starts.'" Must-not-pass: a save sentence, or "Open Finzytrack again
+    before you use these files in another program.", with no save."""
     state = quit_state(queued=(RECOVER,)) if queued else quit_state(running=Running(RECOVER, listed=True))
     view = quit_view(state)
     assert view.confirm == f"Quit now? {RECOVERY_LINE}"
@@ -358,4 +361,4 @@ def test_a_recover_all_beside_a_waiting_create_says_both_facts_and_no_save_sente
 def test_a_background_save_past_its_commit_point_is_a_change_being_saved() -> None:
     bg = Job(8, "save", "ws-1", False, False, "app", True)
     view = quit_view(quit_state(running=Running(bg, past_commit=True)))
-    assert view.confirm == f"Quit now? {SAVE_LINE} {SAFE_LINE}"
+    assert view.confirm == f"Quit now? {SAVE_LINE} {REOPEN_LINE}"
