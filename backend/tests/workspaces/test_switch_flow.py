@@ -1434,6 +1434,50 @@ def test_R3_RT_F1_a_raise_in_the_ended_log_after_b_opened_keeps_opened(rig: Rig)
     assert rig.record.record().phase == Serving(KB, "READY")
 
 
+def test_R4_F1_a_raise_inside_the_lock_on_a_stayed_switchs_thread_never_marks_the_live_switch(
+    rig: Rig, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Round 4 F1 (kills the mutant "`_feed` ignoring the thread's serial"): the first switch stayed while its thread
+    was assessing; switch 2 is opening B. The first thread's next step under the lock (its stale `TargetReady` feed)
+    raises inside `_critical`. Owner's rule (mark only the live switch): it only logs; switch 2 is not marked."""
+    opened_a(rig)
+    gate = threading.Event()
+    first: list[int] = []
+
+    def probe(path: Path) -> WorkspaceProbe:
+        if not first:
+            first.append(threading.get_ident())
+            assert gate.wait(DEADLINE)
+        return probe_workspace(path)
+
+    rig.switcher._probe = probe  # pyright: ignore[reportPrivateUsage]
+    rig.switcher.request(KB)
+    wait_until(lambda: bool(first))
+    assert isinstance(rig.switcher.stay().state.phase, Idle)
+    rig.engine.scripted["open"] = [BLOCK, loaded()]
+    rig.switcher.request(KB)
+    wait_until(lambda: isinstance(p := rig.phase(), Opening) and p.job is not None)
+    import app.boot.switching as switching
+
+    real = switching.transition
+
+    def raising(state: Any, event: Any) -> Any:
+        if threading.get_ident() == first[0] and type(event).__name__ == "TargetReady":
+            msg = "a bug in a step of the stayed switch's thread"
+            raise RuntimeError(msg)
+        return real(state, event)
+
+    monkeypatch.setattr(switching, "transition", raising)
+    gate.set()
+    wait_until(partial(internal_error_logged, rig))
+    monkeypatch.setattr(switching, "transition", real)
+    assert isinstance(rig.phase(), Opening), rig.phase()  # the live switch is not the raising thread's
+    rig.engine.release("open")
+    done = rig.switcher.wait(DEADLINE)
+    assert isinstance(done, Ending), done
+    assert isinstance(done.end, SwitchOpened), done
+
+
 @pytest.mark.parametrize("b_refused", [False, True], ids=["b_opens", "b_refused"])
 def test_a_raise_at_every_call_of_the_switch_breaks_it_refuses_everything_and_the_app_still_quits(
     tmp_path: Path, b_refused: bool
