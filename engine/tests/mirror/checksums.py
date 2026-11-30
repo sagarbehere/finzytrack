@@ -31,6 +31,7 @@ from __future__ import annotations
 import glob
 import hashlib
 import json
+import os
 import re
 import shutil
 import sys
@@ -187,11 +188,15 @@ def as_listed() -> Generator[None]:
 
 def forget_copied_modules() -> None:
     """Forget every module imported from a temp folder (another test's copy of a case), so this copy imports its own
-    plugin modules and `plugin_files` sees them: a module of the same name left by an earlier load would be reused."""
-    temp = Path(tempfile.gettempdir()).resolve()
+    plugin modules and `plugin_files` sees them: a module of the same name left by an earlier load would be reused.
+    The copies are under the temp folder `tempfile` answers (the generator's) or under pytest's own, which the suite's
+    temp guard keeps apart from it (`PYTEST_DEBUG_TEMPROOT`, `tests/temp_guard.py`; S0193 round 1, F4)."""
+    temps = [Path(tempfile.gettempdir()).resolve()]
+    if pytest_root := os.environ.get("PYTEST_DEBUG_TEMPROOT"):
+        temps.append(Path(pytest_root).resolve())
     for name, module in list(sys.modules.items()):
         origin = getattr(module, "__file__", None)
-        if isinstance(origin, str) and Path(origin).resolve().is_relative_to(temp):
+        if isinstance(origin, str) and any(Path(origin).resolve().is_relative_to(temp) for temp in temps):
             del sys.modules[name]
 
 

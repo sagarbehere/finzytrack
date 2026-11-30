@@ -1037,14 +1037,17 @@ class DocsSelectionInventory(unittest.TestCase):
     }
     # Hits read by hand that reach nothing in design/: each walk starts inside its own package folder.
     NOT_READERS = {
+        "backend/tests/temp_guard.py": "os.walk over the run's own temp folder (S0193)",
         "backend/tests/workspaces/test_assess.py": "os.walk over the test's temp folder (S0173)",
         "engine/scripts/probe_windows_share_save.py": "os.walk over the probe's own scratch folder",
         "engine/src/ledger_engine/ledger/fingerprint.py": "os.walk over a ledger's documents root (corpora or temp)",
         "engine/tests/ledger/test_save.py": "os.walk over the test's temp folder",
         "engine/tests/mirror/test_publish.py": "os.walk over a temp or cache folder the test made",
+        "engine/tests/temp_guard.py": "os.walk over the run's own temp folder (S0193)",
         "frontend/tests/unit/app/galleryBuild.test.ts": "walks the gallery build's own output folder",
         "frontend/tests/unit/boundaries.test.ts": "a `?raw` import as a planted lint case (a string, not an import)",
         "frontend/tests/unit/gates.test.ts": "globSync with cwd = frontend/",
+        "frontend/tests/tempGuard.ts": "readdirSync over the run's own temp folder (S0193)",
         "frontend/tests/unit/rawColours.test.ts": "readdirSync under frontend/src",
     }
 

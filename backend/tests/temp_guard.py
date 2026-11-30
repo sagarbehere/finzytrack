@@ -47,13 +47,25 @@ def left_behind(run: Path) -> list[str]:
 
 
 def remove(folder: Path) -> None:
-    """Remove `folder` and everything in it, also what a test left read-only (links are removed, never followed)."""
-    for root, dirs, files in os.walk(folder):
-        for name in dirs + files:
+    """Remove `folder` and everything in it, also what a test left read-only (links are removed, never followed).
+
+    Only folders are made writable: removing an entry needs write permission on its folder, never on the entry, and a
+    file's mode is its inode's, which a hard link shares with a file outside (S0193 round 1, F3). On Windows a
+    read-only file cannot be removed, so its attribute is cleared there, only on a file with one link."""
+    with contextlib.suppress(OSError):
+        os.chmod(folder, stat.S_IRWXU)
+    for root, dirs, files in os.walk(folder):  # top-down: a folder is made writable before it is listed
+        for name in dirs:
             path = os.path.join(root, name)
             if not os.path.islink(path):
                 with contextlib.suppress(OSError):
                     os.chmod(path, stat.S_IRWXU)
+        if sys.platform == "win32":
+            for name in files:
+                path = os.path.join(root, name)
+                with contextlib.suppress(OSError):
+                    if os.lstat(path).st_nlink == 1 and not os.path.islink(path):
+                        os.chmod(path, stat.S_IWRITE | stat.S_IREAD)
     shutil.rmtree(folder, ignore_errors=True)
 
 

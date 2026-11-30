@@ -274,3 +274,19 @@ def test_the_generator_hashes_as_the_engine_does_whatever_seed_it_is_started_wit
     engine = subprocess.run(cmd, cwd=repo, env=fresh_load.environment(), check=True, capture_output=True, text=True)  # noqa: S603
     assert rows("1") == rows("2") == engine.stdout
     assert "More than one currency" in engine.stdout
+
+
+def test_a_module_imported_from_another_copy_is_forgotten_before_a_load(tmp_path: Path) -> None:
+    """Verifier F4 (S0193): the copies are made under pytest's own temp folder, which is no longer the temp folder
+    `tempfile` answers (the run's own, `tests/temp_guard.py`); a module left from a copy there is still forgotten."""
+    plugin = tmp_path / "copy" / "left_plugin_s0193.py"
+    plugin.parent.mkdir()
+    plugin.write_text("X = 1\n")
+    sys.path.insert(0, str(plugin.parent))
+    try:
+        __import__("left_plugin_s0193")
+        checksums.forget_copied_modules()
+        assert "left_plugin_s0193" not in sys.modules
+    finally:
+        sys.path.remove(str(plugin.parent))
+        sys.modules.pop("left_plugin_s0193", None)

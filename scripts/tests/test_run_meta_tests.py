@@ -6,6 +6,7 @@ skipped, so the pre-push hook can prove the enforcement tests ran."""
 
 from __future__ import annotations
 
+import importlib.util
 import os
 import subprocess
 import sys
@@ -369,6 +370,28 @@ class OwnTempFolder(unittest.TestCase):
         r = self.run_fixture("import unittest\nclass A(unittest.TestCase):\n    def test_x(self): self.fail()\n")
         self.assertEqual(r.returncode, 1)
         self.assertEqual(os.listdir(self.outer), [])
+
+    def test_the_removal_never_changes_a_file_outside_through_a_hard_link(self) -> None:  # verifier F3
+        spec = importlib.util.spec_from_file_location("run_meta_tests_under_test", RUNNER)
+        assert spec is not None and spec.loader is not None
+        runner = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(runner)
+        kept = self.outer / "data.txt"
+        kept.write_text("keep")
+        os.chmod(kept, 0o444)
+        self.addCleanup(os.chmod, kept, 0o644)
+        mode = os.stat(kept).st_mode
+        run = Path(self.tmp.name) / "run"
+        (run / "read-only").mkdir(parents=True)
+        os.link(kept, run / "hard")
+        os.link(kept, run / "read-only" / "hard")
+        os.symlink(self.outer, run / "link")
+        os.chmod(run / "read-only", 0o500)
+        runner.end_temp_folder(run, {})
+        if sys.platform != "win32":  # Windows: a read-only file with a second link stays (its attribute is shared)
+            self.assertFalse(run.exists())
+        self.assertEqual(os.stat(kept).st_mode, mode)
+        self.assertEqual(os.listdir(self.outer), ["data.txt"])
 
 
 if __name__ == "__main__":

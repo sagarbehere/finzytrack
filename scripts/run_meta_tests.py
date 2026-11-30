@@ -177,12 +177,23 @@ def end_temp_folder(run: Path, before: dict[str, str | None]) -> None:
         else:
             os.environ[name] = value
     tempfile.tempdir = None
-    for root, dirs, files in os.walk(run):
-        for name in dirs + files:
+    # Only folders are made writable: removing an entry needs write permission on its folder, never on the entry, and
+    # a file's mode is its inode's, which a hard link shares with a file outside (S0193 round 1, F3). On Windows a
+    # read-only file cannot be removed, so its attribute is cleared there, only on a file with one link.
+    with contextlib.suppress(OSError):
+        os.chmod(run, stat.S_IRWXU)
+    for root, dirs, files in os.walk(run):  # top-down: a folder is made writable before it is listed
+        for name in dirs:
             path = os.path.join(root, name)
             if not os.path.islink(path):
                 with contextlib.suppress(OSError):
                     os.chmod(path, stat.S_IRWXU)
+        if sys.platform == "win32":
+            for name in files:
+                path = os.path.join(root, name)
+                with contextlib.suppress(OSError):
+                    if os.lstat(path).st_nlink == 1 and not os.path.islink(path):
+                        os.chmod(path, stat.S_IWRITE | stat.S_IREAD)
     shutil.rmtree(run, ignore_errors=True)
 
 

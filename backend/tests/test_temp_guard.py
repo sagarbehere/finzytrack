@@ -100,3 +100,32 @@ def test_a_failing_run_stays_failed_and_its_folder_is_removed(tmp_path: Path) ->
     assert done.returncode == 1
     assert "BL-0346" in done.stdout
     assert os.listdir(outer) == []
+
+
+def test_only_pytests_own_folders_are_not_a_tests_entry(tmp_path: Path) -> None:  # verifier F5
+    for name in ("pytest-of-x", "pytest-ofx", "a-pytest-of-x", "left"):
+        (tmp_path / name).mkdir()
+    assert temp_guard.left_behind(tmp_path) == ["a-pytest-of-x", "left", "pytest-ofx"]
+
+
+def test_the_removal_never_changes_a_file_outside_through_a_hard_link(tmp_path: Path) -> None:  # verifier F3
+    outside = tmp_path / "outside"
+    outside.mkdir()
+    kept = outside / "data.txt"
+    kept.write_text("keep")
+    os.chmod(kept, 0o444)
+    mode = os.stat(kept).st_mode
+    run = tmp_path / "run"
+    (run / "read-only").mkdir(parents=True)
+    os.link(kept, run / "hard")
+    os.link(kept, run / "read-only" / "hard")
+    os.symlink(outside, run / "link")
+    os.chmod(run / "read-only", 0o500)
+    try:
+        temp_guard.remove(run)
+        if sys.platform != "win32":  # Windows: a read-only file with a second link stays (its attribute is shared)
+            assert not run.exists()
+        assert os.stat(kept).st_mode == mode
+        assert os.listdir(outside) == ["data.txt"]
+    finally:
+        os.chmod(kept, 0o644)
