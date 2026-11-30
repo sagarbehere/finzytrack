@@ -39,6 +39,7 @@ from tests.api.support import (
     FixedAccess,
     FixedBoot,
     FixedEngine,
+    IdleQuit,
     IdleSwitch,
     SequentialIds,
     body,
@@ -315,6 +316,7 @@ class _LoggingContainer:
     ids: SequentialIds = field(default_factory=SequentialIds)
     engine: FixedEngine = field(default_factory=FixedEngine)
     switch: IdleSwitch = field(default_factory=IdleSwitch)
+    quit: IdleQuit = field(default_factory=IdleQuit)
 
 
 def test_the_internal_error_log_line_carries_the_correlation_id_the_answer_shows(tmp_path: Path) -> None:

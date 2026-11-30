@@ -63,6 +63,9 @@ from app.platform.engine_jobs.queue import (
     Queued,
     QueuePolicy,
     QueueState,
+    QuitAnyway,
+    QuitEnded,
+    QuitStarted,
     RecoveryListed,
     Refused,
     ResetEngine,
@@ -81,6 +84,7 @@ from app.platform.engine_jobs.queue import (
     WorkspaceStayed,
     cancel_offered,
     quiet,
+    quit_done,
     transition,
 )
 
@@ -739,6 +743,288 @@ def test_a_close_without_a_quiesce_ends_a_running_read() -> None:
     assert EndEngine("cancel") in effects
     assert Dropped(jid) in effects
     assert state.running is None
+
+
+# -- the quit (§9.3 steps 2-3; §4 "Quit anyway"; S0189) --------------------------------------------------------------
+
+BIG = QueuePolicy(max_queued=16)
+
+
+def big(state: QueueState, event: Event) -> tuple[QueueState, list[Effect]]:
+    step = transition(BIG, state, event)
+    return step.state, list(step.effects)
+
+
+def quit_keeps(job: Job) -> bool:
+    """§9.3 step 2, written from the spec: a confirmed save, a `create` or a `copy` is kept and finishes ("like a
+    confirmed save"); step 3: a switch's or the boot's `recover_all` is ended only by Quit anyway."""
+    return job.kind in ("create", "copy", "recover_all") or (job.kind == "save" and job.confirmed)
+
+
+def quit_keeps_running(r: Running) -> bool:
+    """A running job the quit leaves to finish: one it keeps queued, and any job past its commit point or reading its
+    outcome from disk (§4: only Quit anyway ends a writing job past its commit point; §6.6)."""
+    return quit_keeps(r.job) or r.past_commit or r.outcome_owed
+
+
+def may_have_written(r: Running) -> bool:
+    """A running job Quit anyway cuts may have written: past its commit point, reading its outcome from disk, a
+    `create` or `copy` (it writes its files before its commit point, §8.2 step 3), a `recover_all` after its listing
+    (§8.1: it undoes journal by journal)."""
+    if r.past_commit or r.outcome_owed or r.job.kind in ("create", "copy"):
+        return True
+    return r.job.kind == "recover_all" and r.listed
+
+
+QUIT_SPECS = [
+    user("preview"),
+    user("bql"),
+    user("rebuild"),
+    background("rebuild"),
+    background("save"),
+    user("save"),
+    user("create", None),
+    user("copy", None),
+    switch_job("recover_all"),
+    switch_job("open", W1),
+]
+QUIT_IDS = ["preview", "bql", "rebuild", "bg rebuild", "bg save", "save", "create", "copy", "recover_all", "open"]
+
+
+def quitting(state: QueueState) -> tuple[QueueState, list[Effect]]:
+    return run(state, QuitStarted())
+
+
+@pytest.mark.parametrize("spec", QUIT_SPECS, ids=QUIT_IDS)
+def test_while_quitting_every_new_job_is_refused_closing(spec: JobSpec) -> None:
+    """§9.3 step 2: the app is closing; a job asked for now never runs (`ENGINE_UNAVAILABLE {closing}`: "did not do
+    this", true), so the work the quit waits for only shrinks: whatever the job names (a workspace, the app, a
+    switch's or the boot's own job), during a window or not."""
+    for exclusive in (False, True):
+        state, _ = quitting(dataclasses.replace(ready(W1), exclusive=exclusive))
+        after, effects = run(state, Submit(spec))
+        assert effects == [Refused("ENGINE_UNAVAILABLE")]
+        assert after == state
+
+
+def test_the_quit_drops_every_queued_job_that_loses_nothing_and_keeps_the_ones_that_must_finish() -> None:
+    """§9.3 step 2: "The same quiesce as §9.1 step 2, for the open workspace ..., with no target. Creates and copies
+    are app-scoped and confirmed, so ... a queued or running `create` or `copy` is kept and finishes, like a confirmed
+    save"; step 3: a `recover_all` is ended only by Quit anyway. An `open` loses nothing (the next start opens again).
+    Each dropped job is answered as never run."""
+    state, running = busy_with(user("save"), QueueState(engine_lock="free", open_workspace=W1))
+    ids: dict[str, int] = {}
+    for spec, name in zip(QUIT_SPECS, QUIT_IDS, strict=True):
+        state, effects = big(state, Submit(spec))
+        (queued,) = [e for e in effects if isinstance(e, Queued)]
+        ids[name] = queued.job_id
+    state, effects = big(state, QuitStarted())
+    dropped = {name for name, jid in ids.items() if QuitEnded(jid, may_have_written=False) in effects}
+    assert dropped == {"preview", "bql", "rebuild", "bg rebuild", "bg save", "open"}
+    assert [j.id for j in state.queued] == [ids[n] for n in ("save", "create", "copy", "recover_all")]
+    assert not any(isinstance(e, EndEngine) for e in effects), "the running confirmed save was ended"
+    assert state.running is not None
+    assert state.running.job.id == running
+    assert state.quitting
+
+
+@pytest.mark.parametrize(
+    "spec",
+    [user("preview"), user("bql"), background("rebuild"), background("save"), switch_job("open", W2)],
+    ids=["preview", "bql", "bg rebuild", "bg save before its commit point", "open"],
+)
+def test_the_quit_ends_a_running_job_that_loses_nothing_with_a_cancel_and_answers_it(spec: JobSpec) -> None:
+    """§9.3 step 2 (§9.1 step 2's rule): a running read, a background save before its commit point and an open are
+    ended (`cancel`, not a stop); nothing of them wrote."""
+    state, jid = busy_with(spec, QueueState(engine_lock="free", open_workspace=W1, exclusive=spec.owner == "switch"))
+    state, effects = quitting(state)
+    assert effects == [EndEngine("cancel"), ArmAdviceTimer(state.epoch), QuitEnded(jid, may_have_written=False)]
+    assert state.running is None
+    assert quit_done(state)
+
+
+@pytest.mark.parametrize("kind", ["save", "create", "copy"])
+@pytest.mark.parametrize("past", [False, True], ids=["before its commit point", "past its commit point"])
+def test_the_quit_never_ends_a_running_confirmed_write(kind: JobKind, past: bool) -> None:
+    """Must-not-pass: the quit drops a confirmed write. §9.3 step 2: kept "like a confirmed save", before or past its
+    commit point; its gate is still answered."""
+    state, jid = busy_with(user(kind, W1 if kind == "save" else None))
+    if past:
+        state = past_commit(state, jid)
+    state, effects = quitting(state)
+    assert effects == []
+    assert state.running is not None
+    assert state.running.job.id == jid
+    assert not quit_done(state)
+    if not past:
+        _, effects = run(state, Gate(jid))
+        assert effects == [Proceed(jid)]
+
+
+def test_the_quit_never_ends_a_background_save_past_its_commit_point_or_reading_its_outcome() -> None:
+    """§4: past the commit point only Quit anyway ends a writing job; §6.6: one reading its outcome may have
+    written."""
+    state, jid = busy_with(background("save"))
+    state, effects = quitting(past_commit(state, jid))
+    assert effects == []
+    assert state.running is not None
+    state, jid = busy_with(background("save"))
+    state, _ = run(state, EngineDied(1), EngineNeeded(jid))
+    state, effects = quitting(state)
+    assert not any(isinstance(e, QuitEnded | EndEngine) for e in effects)
+    assert state.running is not None
+    assert state.running.job.id == jid
+
+
+@pytest.mark.parametrize("listed", [False, True])
+def test_the_quit_never_ends_a_running_recover_all(listed: bool) -> None:
+    """§9.3 step 3: "A quit during a switch's or the boot's `recover_all` asks its own confirmation instead and ends it
+    the same way" (Quit anyway); the quit alone keeps it."""
+    state, jid = busy_with(switch_job("recover_all"), QueueState(engine_lock="free", exclusive=True))
+    if listed:
+        state, _ = run(state, RecoveryListed(jid))
+    state, effects = quitting(state)
+    assert effects == []
+    assert state.running is not None
+    assert not quit_done(state)
+
+
+def test_a_kept_queued_save_still_starts_while_quitting_and_the_quit_is_done_once_it_ends() -> None:
+    """§9.3 step 3: "While saves finish"; done only when none of the work that must finish is queued or running."""
+    state, read = busy_with(user("preview"))
+    state, (save,) = submit(state, user("save"))
+    state, effects = quitting(state)
+    assert QuitEnded(read, may_have_written=False) in effects
+    assert not quit_done(state)
+    state, effects = run(state, EngineEnded())
+    assert started(effects) == [save]
+    assert not quit_done(state)
+    state, effects = run(state, Gate(save), JobDone(save, ran_user_code=True))
+    assert Finished(save) in effects
+    assert quit_done(state)
+
+
+def test_a_kept_save_whose_engine_died_still_gets_a_fresh_engine_to_read_its_outcome_while_quitting() -> None:
+    """§6.6: a writing job whose engine died reads its outcome in a fresh engine; the quit refuses new jobs, never a
+    kept job's next engine (it would be answered as if nothing was written)."""
+    state, jid = busy_with(user("save"))
+    state = past_commit(state, jid)
+    state, _ = quitting(state)
+    state, effects = run(state, EngineDied(1), EngineNeeded(jid), EngineEnded())
+    assert [(e.job.id, e.reuse) for e in effects if isinstance(e, Start)] == [(jid, False)]
+
+
+def test_the_quit_is_done_only_while_quitting_with_nothing_queued_or_running() -> None:
+    assert not quit_done(ready(W1)), "done before any quit"
+    state, _ = quitting(ready(W1))
+    assert quit_done(state)
+    state, _ = busy_with(user("save"))
+    state, _ = quitting(state)
+    assert not quit_done(state)
+
+
+def test_the_quit_again_and_quit_anyway_again_change_nothing() -> None:
+    state, _ = busy_with(user("save"))
+    state, _ = quitting(state)
+    again, effects = quitting(state)
+    assert effects == []
+    assert again == state
+    state, _ = run(state, QuitAnyway())
+    again, effects = run(state, QuitAnyway())
+    assert effects == []
+    assert again == state
+
+
+def test_the_requesters_own_cancel_of_a_kept_save_still_works_while_quitting() -> None:
+    """§4: a Cancel ends your own job before its commit point; the quit does not take that away."""
+    state, jid = busy_with(user("save"))
+    state, _ = quitting(state)
+    state, effects = run(state, Cancel(jid))
+    assert Cancelled(jid) in effects
+    assert quit_done(state)
+
+
+def test_quit_anyway_removes_every_queued_job_as_never_run_and_also_begins_the_quit() -> None:
+    """§9.3 step 3: "Quit anyway removes queued saves, creates and copies (nothing written)"; pressed first, it is the
+    quit too (it refuses what comes after)."""
+    state, _ = busy_with(switch_job("recover_all"), QueueState(engine_lock="free", exclusive=True))
+    state, effects = big(state, Submit(user("create", None)))
+    (create,) = [e.job_id for e in effects if isinstance(e, Queued)]
+    state, effects = big(state, Submit(user("copy", None)))
+    (copy,) = [e.job_id for e in effects if isinstance(e, Queued)]
+    assert not state.quitting
+    state, effects = run(state, QuitAnyway())
+    assert QuitEnded(create, may_have_written=False) in effects
+    assert QuitEnded(copy, may_have_written=False) in effects
+    assert state.queued == ()
+    assert state.running is None
+    assert state.quitting
+    assert quit_done(state)
+    _, effects = run(state, Submit(user("preview", None)))
+    assert effects == [Refused("ENGINE_UNAVAILABLE")]
+
+
+@pytest.mark.parametrize(
+    ("spec", "past", "listed", "written"),
+    [
+        (user("save"), False, False, False),
+        (user("save"), True, False, True),
+        (user("create", None), False, False, True),
+        (user("create", None), True, False, True),
+        (user("copy", None), False, False, True),
+        (switch_job("recover_all"), False, False, False),
+        (switch_job("recover_all"), False, True, True),
+    ],
+    ids=[
+        "save before its commit point",
+        "save past its commit point",
+        "create before its commit point",
+        "create past its commit point",
+        "copy",
+        "recover_all before its listing",
+        "recover_all after its listing",
+    ],
+)
+def test_quit_anyway_ends_the_running_job_with_its_own_reason_and_says_whether_it_may_have_written(
+    spec: JobSpec, past: bool, listed: bool, written: bool
+) -> None:
+    """§4: "Quit anyway (§9.3) is the one case where we end a writing job past its commit point"; §5.2: the reason
+    `quit_anyway` is recorded before the signal. Its answer may say "nothing done" only when nothing of it can have
+    written (INV-22: fail closed)."""
+    base = QueueState(engine_lock="free", open_workspace=W1, exclusive=spec.owner == "switch")
+    state, jid = busy_with(spec, base)
+    if past:
+        state = past_commit(state, jid)
+    if listed:
+        state, _ = run(state, RecoveryListed(jid))
+    state, effects = run(state, QuitAnyway())
+    assert effects == [EndEngine("quit_anyway"), ArmAdviceTimer(state.epoch), QuitEnded(jid, may_have_written=written)]
+    assert state.running is None
+    assert state.slot == "ending"
+    # its late answer changes nothing: the table no longer runs it
+    after, late = run(state, JobDone(jid, ran_user_code=True))
+    assert late == []
+    assert after == state
+
+
+def test_quit_anyway_cuts_a_save_reading_its_outcome_without_an_engine_to_end_and_says_it_may_have_written() -> None:
+    state, jid = busy_with(user("save"))
+    state, _ = run(state, EngineDied(1), EngineNeeded(jid))
+    assert state.running is not None
+    assert state.running.outcome_owed
+    assert state.slot == "ending"
+    state, effects = run(state, QuitAnyway())
+    assert effects == [QuitEnded(jid, may_have_written=True)]
+    assert state.running is None
+
+
+def test_our_cancel_and_the_quit_never_send_quit_anyway_only_quit_anyway_does() -> None:
+    state, jid = busy_with(user("save"))
+    state = past_commit(state, jid)
+    for event in (Cancel(jid), QuitStarted(), WorkspaceClosing(), WorkspaceClosed()):
+        _, effects = run(state, event)
+        assert EndEngine("quit_anyway") not in effects
+        assert not any(isinstance(e, EndEngine) for e in effects), f"{type(event).__name__} ended a save past its gate"
 
 
 # -- Cancel (§4) ------------------------------------------------------------------------------------------------------
@@ -1416,9 +1702,11 @@ def check_step(policy: QueuePolicy, before: QueueState, event: Event, step: Step
     starts = [e for e in effects if isinstance(e, Start)]
     cancelled = {e.job_id for e in effects if isinstance(e, Cancelled)}
     dropped_ids = {e.job_id for e in effects if isinstance(e, Dropped)}  # S0187: the quiesce's and the close's ends
+    dropped_ids |= {e.job_id for e in effects if isinstance(e, QuitEnded)}  # S0189: the quit's and Quit anyway's
     no_engine = [e for e in effects if isinstance(e, NoEngine)]
     _check_recover_all(before, event, after, effects)
     _check_quiesce(before, event, after, effects)
+    _check_quit(before, event, after, effects)
     # AtMostOneJobRunning, AtMostOneEngine (also across a restart: none before the engine lock was waited out)
     assert len(starts) <= 1
     if starts:
@@ -1523,7 +1811,7 @@ def check_step(policy: QueuePolicy, before: QueueState, event: Event, step: Step
         assert after.engine_lock == "waiting"
     # a waited-for job that leaves the queue without starting is answered (EveryWaitedForJobEnds, safety half)
     left = {j.id for j in before.queued} - {j.id for j in after.queued} - {s.job.id for s in starts}
-    assert left <= cancelled | {e.job_id for e in no_engine} | {e.job_id for e in effects if isinstance(e, Dropped)}
+    assert left <= cancelled | {e.job_id for e in no_engine} | dropped_ids
 
 
 def droppable_queued(job: Job) -> bool:
@@ -1577,12 +1865,54 @@ def _check_quiesce(before: QueueState, event: Event, after: QueueState, effects:
     if isinstance(event, WorkspaceClosed):
         assert not after.closing
         assert not any(of_closing(j, ws) for j in after.queued), "a job of the closed workspace left queued"
-    if isinstance(event, Submit) and before.closing:
+    if isinstance(event, Submit) and before.closing and not before.quitting:  # quitting refuses first (S0189)
         spec = event.spec
         if spec.owner != "switch" and spec.workspace is not None:
             assert list(effects[:1]) == [Refused("WORKSPACE_NOT_OPEN", switching=True)]
     if after.closing:
         assert after.open_workspace is not None, "closing with no open workspace"
+
+
+def _check_quit(before: QueueState, event: Event, after: QueueState, effects: Sequence[Effect]) -> None:
+    """The quit's rules (§9.3 steps 2-3, §4 "Quit anyway"; S0189) after every step, written from the spec: once
+    quitting, always quitting, and nothing is admitted; only the quit and Quit anyway remove a job as the quit's; the
+    quit removes only what loses nothing; Quit anyway removes everything and says "may have written" for every job
+    that may have; only Quit anyway sends the reason `quit_anyway`."""
+    assert after.quitting or not before.quitting, "the quit was undone"
+    ended = [e for e in effects if isinstance(e, QuitEnded)]
+    r = before.running
+    queued = {j.id: j for j in before.queued}
+    if ended:
+        assert isinstance(event, QuitStarted | QuitAnyway), f"{type(event).__name__} ended a job as the quit's"
+    if EndEngine("quit_anyway") in effects:
+        assert isinstance(event, QuitAnyway), f"{type(event).__name__} sent quit_anyway"
+    if isinstance(event, Submit) and before.quitting:
+        assert list(effects[:1]) == [Refused("ENGINE_UNAVAILABLE")]
+        assert not any(isinstance(e, Queued) for e in effects)
+    for e in ended:
+        if r is not None and r.job.id == e.job_id:
+            if isinstance(event, QuitStarted):
+                assert not quit_keeps_running(r), "the quit ended a job that must finish"
+            assert e.may_have_written == (isinstance(event, QuitAnyway) and may_have_written(r))
+        else:
+            assert e.job_id in queued
+            assert not e.may_have_written, "a queued job never ran"
+            if isinstance(event, QuitStarted):
+                assert not quit_keeps(queued[e.job_id]), "the quit dropped a queued job that must finish"
+    if isinstance(event, QuitStarted):
+        assert after.quitting
+        assert all(quit_keeps(j) for j in after.queued if j.id in queued)
+        if r is not None and quit_keeps_running(r):
+            assert after.running == r or not any(e.job_id == r.job.id for e in ended)
+    if isinstance(event, QuitAnyway):
+        assert after.quitting
+        assert after.queued == ()
+        assert after.running is None
+        assert {e.job_id for e in ended} == set(queued) | ({r.job.id} if r is not None else set[int]())
+        assert (EndEngine("quit_anyway") in effects) == (r is not None and before.slot == "busy")
+    if after.quitting and quit_done(after):
+        assert after.running is None
+        assert after.queued == ()
 
 
 def _check_recover_all(before: QueueState, event: Event, after: QueueState, effects: Sequence[Effect]) -> None:
@@ -1690,6 +2020,8 @@ def events_for(state: QueueState) -> st.SearchStrategy[Event]:
         st.just(WorkspaceStayed()),
         st.just(ExclusiveBegan()),
         st.just(ExclusiveEnded()),
+        st.just(QuitStarted()),
+        st.just(QuitAnyway()),
     )
 
 
@@ -1729,6 +2061,8 @@ def abstract_states() -> Iterable[QueueState]:
             if listed and job.kind != "recover_all":
                 continue
             runnings.append(Running(job, past_commit=past, wants_engine=wants, listed=listed))
+        if job.kind in WRITING:  # a writing job whose engine died, reading its outcome from disk (§6.6; S0189)
+            runnings.append(Running(job, wants_engine=True, outcome_owed=True))
     queues: list[tuple[Job, ...]] = [()]
     queues += [(Job(6, "preview", W1, True, False, "user", True),), (Job(6, "rebuild", W1, False, False, "app", True),)]
     queues += [(Job(6, "recover_all", None, True, False, "switch", True),)]
@@ -1789,6 +2123,7 @@ def abstract_events(state: QueueState) -> Iterable[Event]:
     )
     yield from (WorkspaceOpened(W2), WorkspaceClosed(), WorkspaceClosing(), WorkspaceStayed())
     yield from (ExclusiveBegan(), ExclusiveEnded())
+    yield from (QuitStarted(), QuitAnyway())
     yield from (Submit(user("preview")), Submit(background("rebuild")), Submit(user("create", None)))
     yield Submit(switch_job("recover_all"))
 
@@ -1800,6 +2135,20 @@ def test_every_event_is_defined_in_every_abstract_state_and_the_properties_hold(
     for state in abstract_states():
         for event in abstract_events(state):
             check_step(POLICY, state, event, transition(POLICY, state, event))
+            pairs += 1
+    assert pairs > 10_000
+
+
+def test_every_event_is_defined_in_every_quitting_state_and_the_properties_hold() -> None:
+    """The same sweep with the quit begun (S0189), over the states with no advice and no reset under way (the quit
+    reads neither): every event, the quit's own included, in every such state."""
+    pairs = 0
+    for state in abstract_states():
+        if state.advice or state.resetting:
+            continue
+        quit_state = dataclasses.replace(state, quitting=True)
+        for event in abstract_events(quit_state):
+            check_step(POLICY, quit_state, event, transition(POLICY, quit_state, event))
             pairs += 1
     assert pairs > 10_000
 

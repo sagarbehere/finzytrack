@@ -9,9 +9,10 @@ switch on a thread of its own. The order, each step the table's:
 1. **The request** (`request`, on an API worker thread): refused before anything while the app's registry is refused
    (the boot's app problem, its own code; S0183's verifier), for a key the registry does not know
    (`WORKSPACE_UNKNOWN`), while the boot or another switch is under way (`OPEN_UNDER_WAY`), and after the switch
-   broke (`SWITCH_BROKEN`, fail-stop below). The target and the open workspace (`previous`) are named by their
-   registry rows. A Reopen is the open workspace's own key; Back is the previous workspace's key; Retry is the same key
-   again (ADR-0063's amendments: each recovers first).
+   broke (`SWITCH_BROKEN`, fail-stop below), and while the app is quitting (`ENGINE_UNAVAILABLE {closing}`, S0189).
+   The target and the open workspace (`previous`) are named by their registry rows. A Reopen is the open workspace's
+   own key; Back is the previous workspace's key; Retry is the same key again (ADR-0063's amendments: each recovers
+   first).
 2. **The read-only assessment** (§9.1 step 1; the switch's thread): the cheap probe and `assess_workspace` of the
    target's folder, and while a workspace is open and the user has not asked to Retry, the latest recover-all's
    report (the record's `recovered`) by the target's key and lineage: a journal of the target that run left blocking
@@ -287,6 +288,8 @@ class Switcher:
             raise error(ErrorCode.WORKSPACE_UNKNOWN)
         if not isinstance(self._boot.state(), Ended):
             raise error(ErrorCode.OPEN_UNDER_WAY)
+        if self._jobs.quitting():  # S0189: the app is quitting; a switch would close the open workspace for nothing
+            raise error(ErrorCode.ENGINE_UNAVAILABLE, EngineUnavailableDetails(reason="closing"))
         with self._lock:
             if isinstance(self._state.phase, Broken):
                 raise error(ErrorCode.SWITCH_BROKEN)

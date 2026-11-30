@@ -26,6 +26,8 @@ from app.api.routes import declare
 from app.api.workspace import open_workspace, workspace_router
 from app.boot.core import BootState, Recovering
 from app.boot.switching import SwitchView
+from app.platform.engine_jobs.queue import QueueState
+from app.platform.engine_jobs.text import QuitView, quit_view
 from app.platform.engine_supervision import Idle, SupervisionState
 from app.platform.errors import ErrorCode, error
 from app.platform.observability import Event
@@ -105,6 +107,20 @@ class IdleSwitch:
 
 
 @dataclass
+class IdleQuit:
+    """The quit's port with no quit begun (`app.api.container.QuitPort`); its actions answer the same idle state."""
+
+    def view(self) -> QuitView:
+        return quit_view(QueueState())
+
+    def begin(self) -> QuitView:
+        return self.view()
+
+    def anyway(self) -> QuitView:
+        return self.view()
+
+
+@dataclass
 class FakeContainer:
     workspaces: FixedAccess
     boot: FixedBoot = field(default_factory=lambda: FixedBoot(Recovering()))
@@ -113,6 +129,7 @@ class FakeContainer:
     log: RecordingLog = field(default_factory=RecordingLog)
     engine: FixedEngine = field(default_factory=FixedEngine)
     switch: IdleSwitch = field(default_factory=IdleSwitch)
+    quit: IdleQuit = field(default_factory=IdleQuit)
 
 
 class Probe(BaseModel):

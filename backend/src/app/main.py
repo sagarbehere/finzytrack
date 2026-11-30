@@ -48,7 +48,9 @@ write and sync only inside it. A failure exits with code 2 before the handshake,
 stderr. Its identity then (`AppFolder`, S0102, BL-0244) goes to the lock wait, every engine (`--app-folder-id`) and
 the bytecode fill: none writes in a folder removed or replaced since.
 
-**The stop** (failure-modes M7). SIGTERM and SIGINT (and SIGBREAK on Windows) have one handler for the process's
+**The quit** (S0189; engine-jobs §9.3): `POST /api/app/quiesce` and Quit anyway run over the scheduler while the
+server still serves (`app.platform.engine_jobs.quit.Quit`, behind `app.api.quit`); the shell's stop signal comes after
+them. **The stop** (failure-modes M7). SIGTERM and SIGINT (and SIGBREAK on Windows) have one handler for the process's
 life, `StopRequest`, installed before the engine can start. It only records: the first signal ends the serve, which
 waits for the requests in flight; a later one closes their connections, so the serve ends (`ApiServer`). It never
 raises, so no signal at any line can cut the way from the server's end to `engine.close()`, which every path (a stop,
@@ -81,7 +83,7 @@ import uvicorn
 from fastapi import FastAPI
 
 from app.api import ApiContainer, create_app
-from app.api.container import EngineStatusSource, SwitchPort
+from app.api.container import EngineStatusSource, QuitPort, SwitchPort
 from app.boot.core import assess_app
 from app.boot.opening import BootOpener, boot_target
 from app.boot.sequence import Boot, BootStatus
@@ -103,6 +105,7 @@ from app.platform.adapters.ids import Uuid7Ids
 from app.platform.adapters.instance_lock import InstanceLock, take_instance_lock
 from app.platform.clock import Clock, FrozenClock
 from app.platform.engine import EngineEnd
+from app.platform.engine_jobs.quit import Quit
 from app.platform.engine_jobs.recovery import recover_all_work
 from app.platform.engine_jobs.scheduler import EngineJobs
 from app.platform.engine_supervision import RestartPolicy
@@ -153,6 +156,7 @@ class SidecarContainer:
     boot: BootStatus
     engine: EngineStatusSource  # `/health`'s live engine status (BL-0094): the engine client
     switch: SwitchPort  # the switch's shell (S0188)
+    quit: QuitPort  # the quit's actions over the scheduler (S0189)
 
 
 @dataclass(frozen=True, slots=True)
@@ -380,6 +384,7 @@ def wire(args: Args, folder: AppFolder, log: EventSink, app_version: str) -> Wir
             boot=boot,
             engine=engine,
             switch=switch,
+            quit=Quit(jobs),
         ),
     )
 
@@ -459,7 +464,8 @@ class StopRequest:
             return
         server.should_exit = True
         if self._count > 1:
-            # TODO(BL-0109): the quit of engine-jobs §9.3 (quiesce, Quit anyway) replaces this second-signal rule.
+            # The quit's quiesce and Quit anyway come before the stop, through the API (`POST /api/app/quiesce`,
+            # engine-jobs §9.3; S0189); a signal stays the stop itself (failure-modes M7, S7)
             server.force_exit = True
 
 
@@ -567,8 +573,8 @@ def main(argv: list[str] | None = None) -> int:
             server.run(sockets=[sock])
     finally:
         # Signals the engine's group once without waiting for a call in flight, then waits for its drain and its logged
-        # close at most the display delay (engine-jobs §5.5, §9.3 step 4; S0057, S0076, S0078). TODO(BL-0154): the
-        # quiesce of §9.3 runs first.
+        # close at most the display delay (engine-jobs §5.5, §9.3 step 4; S0057, S0076, S0078). The quiesce of §9.3
+        # runs before the stop, through the API (S0189): the shell signals once `GET /api/app/quiesce` says `DONE`.
         try:
             wiring.jobs.close()  # answers the waiting jobs; never waits for one
         finally:

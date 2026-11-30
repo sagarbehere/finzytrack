@@ -1402,6 +1402,22 @@
         "title": "Envelope[HealthData]",
         "type": "object"
       },
+      "Envelope_QuitData_": {
+        "properties": {
+          "data": {
+            "$ref": "#/components/schemas/QuitData"
+          },
+          "meta": {
+            "$ref": "#/components/schemas/Meta"
+          }
+        },
+        "required": [
+          "data",
+          "meta"
+        ],
+        "title": "Envelope[QuitData]",
+        "type": "object"
+      },
       "Envelope_SwitchData_": {
         "properties": {
           "data": {
@@ -3032,6 +3048,74 @@
         "title": "PreviewStaleError",
         "type": "object"
       },
+      "QuitData": {
+        "description": "The quit's state (the module's docstring). `saving`: a save runs; `waiting`: saves waiting to be saved;\n`recovering`: a recover-all runs or waits; `making`: creates and copies running or waiting.",
+        "properties": {
+          "confirm": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Confirm"
+          },
+          "making": {
+            "title": "Making",
+            "type": "integer"
+          },
+          "phase": {
+            "enum": [
+              "IDLE",
+              "FINISHING",
+              "DONE"
+            ],
+            "title": "Phase",
+            "type": "string"
+          },
+          "quit_anyway": {
+            "title": "Quit Anyway",
+            "type": "boolean"
+          },
+          "recovering": {
+            "title": "Recovering",
+            "type": "boolean"
+          },
+          "saving": {
+            "title": "Saving",
+            "type": "boolean"
+          },
+          "text": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Text"
+          },
+          "waiting": {
+            "title": "Waiting",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "phase",
+          "text",
+          "confirm",
+          "quit_anyway",
+          "saving",
+          "waiting",
+          "recovering",
+          "making"
+        ],
+        "title": "QuitData",
+        "type": "object"
+      },
       "RecoveryBlockedDetails": {
         "description": "An unfinished save that could not be undone blocks this workspace (ADR-0063 decision 2, INV-32; engine-jobs §11\n`RECOVERY_BLOCKED {path, workspace, reason}`). `path`: the file or folder concerned, when one is known;\n`workspace`: the registry key the journal records, when it is readable.",
         "properties": {
@@ -4631,6 +4715,94 @@
   },
   "openapi": "3.1.0",
   "paths": {
+    "/api/app/quiesce": {
+      "get": {
+        "operationId": "quit_state_api_app_quiesce_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Envelope_QuitData_"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "An error, in the envelope (ARCHITECTURE.md §6)."
+          }
+        },
+        "summary": "Quit State",
+        "x-ft-scope": "app",
+        "x-ft-writes": "none"
+      },
+      "post": {
+        "operationId": "quiesce_api_app_quiesce_post",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Envelope_QuitData_"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "An error, in the envelope (ARCHITECTURE.md §6)."
+          }
+        },
+        "summary": "Quiesce",
+        "x-ft-scope": "app",
+        "x-ft-writes": "none"
+      }
+    },
+    "/api/app/quiesce/anyway": {
+      "post": {
+        "operationId": "quit_anyway_api_app_quiesce_anyway_post",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Envelope_QuitData_"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "An error, in the envelope (ARCHITECTURE.md §6)."
+          }
+        },
+        "summary": "Quit Anyway",
+        "x-ft-scope": "app",
+        "x-ft-writes": "none"
+      }
+    },
     "/api/boot": {
       "get": {
         "operationId": "boot_api_boot_get",

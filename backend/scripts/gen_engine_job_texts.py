@@ -190,6 +190,27 @@ JOB: tuple[Row, ...] = (
         "a switch that met an unexpected exception and did not finish (fail-stop; §9.1; S0188 round 2)",
         lambda: jt.SWITCH_BROKEN,
     ),
+    (
+        "msg:quit.finishing",
+        "the quit while a save, create or copy is left to finish (§9.3 step 3; S0189)",
+        lambda: jt.QUIT_FINISHING,
+    ),
+    (
+        "msg:quit.recovering",
+        "the quit while only a switch's or the boot's recover-all is left (§9.3 step 3; S0189)",
+        lambda: jt.QUIT_RECOVERING,
+    ),
+    (
+        "msg:quit.confirm_save",
+        "Quit anyway's confirmation while a save runs and two more wait (§9.3 step 3, §11; S0189); each sentence only "
+        'when its fact holds (one change: "1 more change"; none running: no first sentence and no "more")',
+        lambda: jt.quit_confirm(jt.QuitFacts(saving=True, waiting=2, recovering=False, making=0)),
+    ),
+    (
+        "msg:quit.confirm_recovery",
+        "Quit anyway's confirmation while a switch's or the boot's recover-all runs or waits (§9.3 step 3, §11; S0189)",
+        lambda: jt.quit_confirm(jt.QuitFacts(saving=False, waiting=0, recovering=True, making=0)),
+    ),
     *(
         (f"msg:unavailable.{reason}", f"`ENGINE_UNAVAILABLE {{{reason}}}`", lambda r=reason: _unavailable(r))
         for reason, _ in jt.UNAVAILABLE

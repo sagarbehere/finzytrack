@@ -14,10 +14,10 @@ shows these is BL-0092.
 from __future__ import annotations
 
 from dataclasses import dataclass
-from typing import Final
+from typing import Final, Literal
 
 from app.platform.engine_jobs import recovery_text
-from app.platform.engine_jobs.queue import cancel_offered, quiet
+from app.platform.engine_jobs.queue import QueueState, cancel_offered, quiet, quit_done
 from app.platform.engine_jobs.recovery_text import not_downloaded
 from app.platform.engine_jobs.scheduler import DISPLAY_DELAY, JobsStatus, ShownPhase
 from app.platform.engine_paths import last_name
@@ -49,6 +49,16 @@ SWITCH_BROKEN: Final = (
     "Something went wrong inside Finzytrack. The switch did not finish. Quit Finzytrack and open it again."
 )
 """§11's "switch broken" row (S0188 round 2, fail-stop): the `SWITCH_BROKEN` code's message and next step."""
+QUIT_FINISHING: Final = "Finishing your last change…"
+"""§11's "quitting during a save" row (§9.3 step 3; S0189): while a save, create or copy is left to finish."""
+QUIT_RECOVERING: Final = "Checking for unfinished saves…"
+"""The quit while only a switch's or the boot's recover-all is left (S0189; S0179's proposed text for the boot's
+recovering screen)."""
+QUIT_NOW: Final = "Quit now?"
+QUIT_SAVE_CUT: Final = "The change being saved may be undone the next time Finzytrack starts."
+QUIT_SAFE: Final = "Your ledger stays safe."
+QUIT_RECOVERY_CUT: Final = "Finzytrack will finish undoing interrupted saves the next time it starts."
+"""§11's two Quit anyway confirmations (§9.3 step 3; S0189), sentence by sentence (`quit_confirm`)."""
 
 
 @dataclass(frozen=True, slots=True)
@@ -111,6 +121,76 @@ def switch_text(status: JobsStatus, *, switching: bool) -> str | None:
         return None
     state = status.queue
     return SWITCH_FINISHING if state.closing and not quiet(state) else SWITCHING
+
+
+type QuitPhase = Literal["IDLE", "FINISHING", "DONE"]
+
+
+@dataclass(frozen=True, slots=True)
+class QuitFacts:
+    """What the quit's texts are made of, read from the queue (S0189): `saving` a save runs; `waiting` how many saves
+    wait (after the quit began only confirmed ones are left); `recovering` a recover-all runs or waits; `making` how
+    many creates and copies run or wait."""
+
+    saving: bool
+    waiting: int
+    recovering: bool
+    making: int
+
+
+@dataclass(frozen=True, slots=True)
+class QuitView:
+    """The quit's state (§9.3; S0189): `IDLE` before any quit, `FINISHING` while work that must finish is queued or
+    running (with its text and Quit anyway's confirmation), `DONE` once none is (the shell may stop the sidecar)."""
+
+    phase: QuitPhase
+    text: str | None
+    confirm: str | None
+    facts: QuitFacts
+
+
+def quit_facts(state: QueueState) -> QuitFacts:
+    jobs = [*state.queued, *([state.running.job] if state.running is not None else [])]
+    return QuitFacts(
+        saving=state.running is not None and state.running.job.kind == "save",
+        waiting=sum(1 for j in state.queued if j.kind == "save"),
+        recovering=any(j.kind == "recover_all" for j in jobs),
+        making=sum(1 for j in jobs if j.kind in ("create", "copy")),
+    )
+
+
+def _waiting_sentence(waiting: int, *, saving: bool) -> str:
+    changes = "change" if waiting == 1 else "changes"
+    more = " more" if saving else ""
+    return f"{waiting}{more} {changes} waiting to be saved will not be saved."
+
+
+def quit_confirm(facts: QuitFacts) -> str:
+    """Quit anyway's confirmation (§11 "quitting during a save"; S0189): each sentence only when its fact holds. A
+    create's or copy's own sentence is not built: no route queues one yet (TODO(BL-0345))."""
+    parts = [QUIT_NOW]
+    if facts.saving:
+        parts.append(QUIT_SAVE_CUT)
+    if facts.waiting:
+        parts.append(_waiting_sentence(facts.waiting, saving=facts.saving))
+    if facts.saving or facts.waiting:
+        parts.append(QUIT_SAFE)
+    if facts.recovering:
+        parts.append(QUIT_RECOVERY_CUT)
+    return " ".join(parts)
+
+
+def quit_view(state: QueueState) -> QuitView:
+    """The quit's state from the queue's published state (pure; S0189). After the quit began nothing is admitted, so
+    the facts only shrink between a read and the user's press: a sentence read earlier can become vacuous, never
+    false."""
+    facts = quit_facts(state)
+    if not state.quitting:
+        return QuitView("IDLE", None, None, facts)
+    if quit_done(state):
+        return QuitView("DONE", None, None, facts)
+    only_recovery = facts.recovering and not (facts.saving or facts.waiting or facts.making)
+    return QuitView("FINISHING", QUIT_RECOVERING if only_recovery else QUIT_FINISHING, quit_confirm(facts), facts)
 
 
 def cancelled_text(details: JobCancelledDetails) -> str:

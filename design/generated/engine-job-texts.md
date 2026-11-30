@@ -24,6 +24,10 @@ What the user reads about engine jobs, saves and recovery, rendered from the cod
 | `msg:switch.finishing` | a switch while a confirmed save of the closing workspace finishes (§9.1 step 3; S0187) | Finishing your change before switching… |
 | `msg:switch.cancelled` | a switch whose own job was cancelled after the close (§9.1 step 3; S0188) | Switch cancelled. |
 | `msg:switch.broken` | a switch that met an unexpected exception and did not finish (fail-stop; §9.1; S0188 round 2) | Something went wrong inside Finzytrack. The switch did not finish. Quit Finzytrack and open it again. |
+| `msg:quit.finishing` | the quit while a save, create or copy is left to finish (§9.3 step 3; S0189) | Finishing your last change… |
+| `msg:quit.recovering` | the quit while only a switch's or the boot's recover-all is left (§9.3 step 3; S0189) | Checking for unfinished saves… |
+| `msg:quit.confirm_save` | Quit anyway's confirmation while a save runs and two more wait (§9.3 step 3, §11; S0189); each sentence only when its fact holds (one change: "1 more change"; none running: no first sentence and no "more") | Quit now? The change being saved may be undone the next time Finzytrack starts. 2 more changes waiting to be saved will not be saved. Your ledger stays safe. |
+| `msg:quit.confirm_recovery` | Quit anyway's confirmation while a switch's or the boot's recover-all runs or waits (§9.3 step 3, §11; S0189) | Quit now? Finzytrack will finish undoing interrupted saves the next time it starts. |
 | `msg:unavailable.stopped_often` | `ENGINE_UNAVAILABLE {stopped_often}` | The ledger engine stopped several times. Your ledger files are safe. Saving is off until it works again. |
 | `msg:unavailable.cannot_start` | `ENGINE_UNAVAILABLE {cannot_start}` | The ledger engine could not start. You can still look at your ledgers; saving changes is off. |
 | `msg:unavailable.incompatible` | `ENGINE_UNAVAILABLE {incompatible}` | This installation is damaged. Please reinstall Finzytrack. |

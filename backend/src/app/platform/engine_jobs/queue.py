@@ -77,7 +77,18 @@ product calls it. Each rule names its spec line.
   `WorkspaceClosed` drops every job of the closed workspace still queued (a caller that closes without quiescing: none
   of them ran) and ends its running read as the quiesce does; a running confirmed save is never ended there either.
 
-Not here yet (BL-0109's later pieces): the quit's quiesce and the screens (BL-0154).
+- **The quit** (§9.3 steps 2-3, §4 "Quit anyway"; S0189): `QuitStarted` (the app's `POST /api/app/quiesce`) marks the
+  queue `quitting`, for good. From then on every new job is refused (`Refused("ENGINE_UNAVAILABLE")`, answered
+  `ENGINE_UNAVAILABLE {closing}`), whatever it names, so the work the quit waits for only shrinks. Every queued job that
+  loses nothing (`quit_keeps` is False: a read, a save nobody confirmed, an `open`) is dropped, and a running one is
+  ended before its commit point (`cancel`), each answered `QuitEnded(may_have_written=False)`; a confirmed save, a
+  `create`, a `copy` and a `recover_all` are kept, queued or running, and so is any job past its commit point or
+  reading its outcome from disk. `quit_done(state)`: quitting, with no job queued or running (the shell may stop the
+  sidecar). `QuitAnyway` (it also begins the quit) removes every queued job (`QuitEnded`, never ran) and the running
+  one, whose engine it ends with the reason `quit_anyway` (§5.2: past the commit point only this reason ends it), with
+  `may_have_written` from `may_have_written`. Kept jobs still start and still get a fresh engine to read their outcome.
+
+Not here yet (BL-0109's later pieces): the screens (BL-0154).
 """
 
 from __future__ import annotations
@@ -86,22 +97,23 @@ from collections.abc import Callable
 from dataclasses import dataclass, replace
 from typing import Any, Final, Literal
 
-TABLE_VERSION: Final = 11  # 2 (S0058): the lock before every fresh engine, the engine unavailable; 3: Try again;
+TABLE_VERSION: Final = 12  # 2 (S0058): the lock before every fresh engine, the engine unavailable; 3: Try again;
 # 4 (S0062): recover-all goes on per journal (Cancel after its listing, a death, no engine); 5 (S0063): a save whose
 # engine died reads its outcome from disk in a fresh engine; 6 (S0066) and 7 (S0068): the removed re-check job after a
 # save (its history: those journals); 8 (S0070, ADR-0068 D1): that job kind is gone, and the background `rebuild` after
 # a save takes its place in every rule; 9 (S0073, ADR-0068 D7): a Cancel ends only its own job; 10 (S0080): a
 # `create` or `copy` whose engine died is kept to read its outcome from disk, like a save, and every writing job
 # answers itself when no engine can be had for that read (V3); 11 (S0187): the quiesce (`WorkspaceClosing`,
-# `WorkspaceStayed`, `Dropped`) and `WorkspaceClosed` dropping the closed workspace's queued jobs
+# `WorkspaceStayed`, `Dropped`) and `WorkspaceClosed` dropping the closed workspace's queued jobs; 12 (S0189): the
+# quit (`QuitStarted`, `QuitAnyway`, `QuitEnded`, the refusal `ENGINE_UNAVAILABLE` while quitting)
 """Raised whenever a decision changes, so a decision log line (§12; BL-0154) names the table that made it."""
 
 type JobKind = Literal["open", "rebuild", "preview", "save", "bql", "recover_all", "create", "copy"]
 type Owner = Literal["user", "app", "switch"]
 type Slot = Literal["none", "idle", "busy", "ending"]
 type EngineLock = Literal["unchecked", "waiting", "free"]
-type EndReason = Literal["cancel", "retire", "crashed"]
-type RefusalCode = Literal["WORKSPACE_NOT_OPEN", "ENGINE_QUEUE_FULL"]
+type EndReason = Literal["cancel", "retire", "crashed", "quit_anyway"]
+type RefusalCode = Literal["WORKSPACE_NOT_OPEN", "ENGINE_QUEUE_FULL", "ENGINE_UNAVAILABLE"]
 type NoEngineWhy = Literal["unavailable", "lock_failed", "app_folder"]
 
 WRITING: frozenset[JobKind] = frozenset({"save", "create", "copy"})
@@ -169,7 +181,8 @@ class QueueState:
     names one engine and never an earlier one (§5.3). `engine_lock`: `waiting` while the sidecar waits for it, `free`
     once waited out, `unchecked` after a fresh start or a failed wait (the next fresh engine waits again).
     `unavailable`: the engine cannot be started (§5.3); `resetting`: Try again's reset of the client is under way.
-    `closing`: the open workspace is being quiesced by a switch (§9.1 step 2)."""
+    `closing`: the open workspace is being quiesced by a switch (§9.1 step 2). `quitting`: the app is quitting (§9.3;
+    S0189): never lifted."""
 
     queued: tuple[Job, ...] = ()
     running: Running | None = None
@@ -185,6 +198,7 @@ class QueueState:
     unavailable: bool = False
     resetting: bool = False
     closing: bool = False
+    quitting: bool = False
 
 
 # -- Events -----------------------------------------------------------------------------------------------------------
@@ -321,6 +335,16 @@ class WorkspaceStayed:
 
 
 @dataclass(frozen=True, slots=True)
+class QuitStarted:
+    """The app is quitting (§9.3 step 2; the app's `POST /api/app/quiesce`, S0189)."""
+
+
+@dataclass(frozen=True, slots=True)
+class QuitAnyway:
+    """The user confirmed Quit anyway (§9.3 step 3, §4; S0189)."""
+
+
+@dataclass(frozen=True, slots=True)
 class ExclusiveBegan:
     """A switch, Reopen or boot is past its close: only its own jobs start (§3)."""
 
@@ -351,6 +375,8 @@ type Event = (
     | WorkspaceClosed
     | WorkspaceClosing
     | WorkspaceStayed
+    | QuitStarted
+    | QuitAnyway
     | ExclusiveBegan
     | ExclusiveEnded
 )
@@ -376,6 +402,8 @@ EVENTS: tuple[type, ...] = (
     WorkspaceClosed,
     WorkspaceClosing,
     WorkspaceStayed,
+    QuitStarted,
+    QuitAnyway,
     ExclusiveBegan,
     ExclusiveEnded,
 )
@@ -495,6 +523,16 @@ class Dropped:
 
 
 @dataclass(frozen=True, slots=True)
+class QuitEnded:
+    """A job the quit dropped or ended, or Quit anyway removed or cut (§9.3; S0189). `may_have_written`: it ran far
+    enough to have written (`may_have_written`), so its answer is `CHANGE_OUTCOME_UNKNOWN`; else nothing of it wrote and
+    it is answered `ENGINE_UNAVAILABLE {closing}`."""
+
+    job_id: int
+    may_have_written: bool
+
+
+@dataclass(frozen=True, slots=True)
 class NoEngine:
     """The job ends without an engine (§5.3, §11 `ENGINE_UNAVAILABLE`): the engine is unavailable, or the wait for the
     engine lock failed. Nothing of it ran (a running job between engines keeps what its earlier parts did)."""
@@ -537,6 +575,7 @@ type Effect = (
     | EngineLost
     | Finished
     | Dropped
+    | QuitEnded
     | NoEngine
     | JournalCancelled
     | EngineRefused
@@ -765,6 +804,8 @@ def _submit(p: QueuePolicy, s: QueueState, e: Submit) -> Step:
     one queued background rebuild and one queued background save per workspace; refused beyond `max_queued`
     (INV-10)."""
     spec = e.spec
+    if s.quitting:  # §9.3 (S0189): the app is closing; nothing new runs, so the work left only shrinks
+        return Step(s, (Refused("ENGINE_UNAVAILABLE"),))
     if spec.owner != "switch" and spec.workspace is not None and (s.closing or spec.workspace != s.open_workspace):
         return Step(s, (Refused("WORKSPACE_NOT_OPEN", switching=s.closing),))
     if not spec.waited_for and spec.kind in ("rebuild", "save"):
@@ -976,6 +1017,65 @@ def _closed(p: QueuePolicy, s: QueueState, e: WorkspaceClosed) -> Step:
     return Step(state, effects)
 
 
+def quit_keeps(job: Job) -> bool:
+    """§9.3 step 2: a job the quit keeps and lets finish: a confirmed save, a `create` or a `copy` ("like a confirmed
+    save"); step 3: a `recover_all`, which only Quit anyway ends. Everything else loses nothing (a read, a save nobody
+    confirmed, an `open`: the next start opens again)."""
+    return job.kind in ("create", "copy", "recover_all") or (job.kind == "save" and job.confirmed)
+
+
+def _quit_keeps_running(r: Running) -> bool:
+    """A running job the quit leaves to finish: a kept kind, or any job past its commit point or reading its outcome
+    from disk (§4, §6.6; the switch's `_ends_at_quiesce` rule)."""
+    return quit_keeps(r.job) or r.past_commit or r.outcome_owed
+
+
+def may_have_written(r: Running) -> bool:
+    """Whether a running job Quit anyway cuts may have written (INV-22: fail closed): past its commit point, reading its
+    outcome from disk, any `create` or `copy` (it writes its files before its commit point, §8.2 step 3), a
+    `recover_all` after its listing (it undoes journal by journal, §8.1)."""
+    if r.past_commit or r.outcome_owed or r.job.kind in ("create", "copy"):
+        return True
+    return r.job.kind == "recover_all" and r.listed
+
+
+def quit_done(state: QueueState) -> bool:
+    """§9.3: the quit has nothing left to finish: quitting, with no job queued or running. Stable once true: nothing is
+    admitted while quitting."""
+    return state.quitting and state.running is None and not state.queued
+
+
+def _quit(p: QueuePolicy, s: QueueState, e: QuitStarted) -> Step:
+    """§9.3 step 2: the quiesce with no target. Told again, it drops again (nothing new was admitted in between)."""
+    state = replace(s, quitting=True)
+    effects: list[Effect] = []
+    r = state.running
+    if r is not None and not _quit_keeps_running(r):
+        state, ended = _end_running(state)
+        effects += [*ended, QuitEnded(r.job.id, may_have_written=False)]
+    gone = [j for j in state.queued if not quit_keeps(j)]
+    if gone:
+        state = replace(state, queued=tuple(j for j in state.queued if j not in gone))
+        effects += [QuitEnded(j.id, may_have_written=False) for j in gone]
+    return Step(state, tuple(effects))
+
+
+def _quit_anyway(p: QueuePolicy, s: QueueState, e: QuitAnyway) -> Step:
+    """§9.3 step 3, §4: every queued job removed (it never ran); the running job removed and its engine, if it holds
+    one, ended with `quit_anyway`, the one reason that ends a job past its commit point."""
+    state = replace(s, quitting=True, queued=())
+    effects: list[Effect] = []
+    r = state.running
+    if r is not None:
+        state = replace(state, running=None)
+        if state.slot == "busy":
+            state, ended = _ending(state, "quit_anyway")
+            effects += ended
+        effects.append(QuitEnded(r.job.id, may_have_written=may_have_written(r)))
+    effects += [QuitEnded(j.id, may_have_written=False) for j in s.queued]
+    return Step(state, tuple(effects))
+
+
 def _exclusive(p: QueuePolicy, s: QueueState, e: ExclusiveBegan) -> Step:
     return Step(replace(s, exclusive=True))
 
@@ -1008,6 +1108,8 @@ HANDLERS: tuple[tuple[type, Handler], ...] = (
     (WorkspaceClosed, _closed),
     (WorkspaceClosing, _closing),
     (WorkspaceStayed, _stayed),
+    (QuitStarted, _quit),
+    (QuitAnyway, _quit_anyway),
     (ExclusiveBegan, _exclusive),
     (ExclusiveEnded, _shared),
 )

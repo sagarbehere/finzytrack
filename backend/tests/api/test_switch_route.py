@@ -21,6 +21,7 @@ from app.api.switch import switch_data, switch_router
 from app.boot.core import Blocked, OpenFailed, WorkspaceOpened
 from app.boot.switching import SwitchView
 from app.platform.engine_jobs.opening import EncryptedFile
+from app.platform.engine_jobs.quit import Quit
 from app.platform.engine_jobs.recovery import NotRecovered
 from app.platform.engine_jobs.text import SWITCH_BROKEN, JobText
 from app.workspaces.access import Unknown
@@ -80,6 +81,10 @@ class Container:
     @property
     def switch(self) -> Any:
         return self.rig.switcher
+
+    @property
+    def quit(self) -> Any:
+        return Quit(self.rig.jobs)
 
 
 def app_of(rig: Rig, calls: list[str] | None = None) -> Any:

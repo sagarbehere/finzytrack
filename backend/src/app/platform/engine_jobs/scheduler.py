@@ -56,8 +56,15 @@ wait, at most two engines in the books (the previous one until its end report, a
   save that finished during it, is kept and queued again on Stay (`_announced`); the close forgets it. `closed()`
   says whether the scheduler has closed (S0179 verifier Q1).
 
+- **The quit** (S0189; §9.3 steps 2-3): `quit()` and `quit_anyway()` are one table step each (`QuitStarted`,
+  `QuitAnyway`); each returns whether its step ran (False when it raised, logged: the caller claims nothing). A job the
+  quit drops or ends, or Quit anyway removes, is answered `ENGINE_UNAVAILABLE {closing}` when nothing of it can have
+  written, else `CHANGE_OUTCOME_UNKNOWN` (`QuitEnded.may_have_written`); such a job is marked cut first, so `close()`,
+  which answers every unanswered job `closing`, answers a cut one `CHANGE_OUTCOME_UNKNOWN` if its answer was lost to a
+  raise. The job's own late answer is dropped (the table no longer runs it). `quitting()` reads the published state.
+
 Not here yet: the decision log's `sched.input` and `sched.decision` lines (§12; BL-0154; ADR-0068 D7 defers the
-rest), the quit (BL-0154), the job's CPU (BL-0082).
+rest), the job's CPU (BL-0082).
 """
 
 from __future__ import annotations
@@ -119,6 +126,9 @@ from app.platform.engine_jobs.queue import (
     Queued,
     QueuePolicy,
     QueueState,
+    QuitAnyway,
+    QuitEnded,
+    QuitStarted,
     RecoveryListed,
     Refused,
     ResetEngine,
@@ -233,6 +243,12 @@ def _switching() -> Failed:
     """§9.1 step 2: the answer to a job the quiesce refused, dropped or ended, the gate's own during a switch (INV-28;
     a function, not a module constant: the globals check reads an instance at module level as state, INV-11)."""
     return Failed(error(ErrorCode.WORKSPACE_NOT_OPEN, WorkspaceNotOpenDetails(open_workspace=None, switching=True)))
+
+
+def _outcome_unknown() -> Failed:
+    """The answer of a job Quit anyway cut where it may have written (S0189; §9.3 step 3): the next start's recover-all
+    undoes a save whose journal is still open (§8.1), so whether it was done is not known yet."""
+    return Failed(error(ErrorCode.CHANGE_OUTCOME_UNKNOWN))
 
 
 type CancelAnswer = Literal["cancelled", "too_late", "nothing"]
@@ -525,6 +541,7 @@ class _Job:
     failure: EngineFailure | None = None
     past_commit: bool = False  # `Proceed` was sent for it (§4)
     spec: JobSpec | None = None
+    cut: bool = False  # Quit anyway cut it where it may have written (S0189): never answered `closing`
 
 
 class _Books:
@@ -671,6 +688,23 @@ class EngineJobs:
         kept, self._stay_rebuild = self._stay_rebuild, None
         if isinstance(event, WorkspaceStayed) and kept is not None:
             self._submit(kept[0], kept[1], boot=False)
+
+    def quit(self) -> bool:
+        """§9.3 step 2 (S0189): the quiesce with no target, one table step. True when the step ran; False when it
+        raised (logged) or the scheduler has closed: then nothing is claimed."""
+        return self._ask(lambda: self._ran(QuitStarted()), False)
+
+    def quit_anyway(self) -> bool:
+        """§9.3 step 3, §4 (S0189): Quit anyway, one table step (it also begins the quit); True when it ran."""
+        return self._ask(lambda: self._ran(QuitAnyway()), False)
+
+    def quitting(self) -> bool:
+        """Whether the quit has begun (the published state; a read that never waits)."""
+        return self._status.queue.quitting
+
+    def _ran(self, event: QuitStarted | QuitAnyway) -> bool:
+        self._step(event)
+        return True
 
     def wait_quiet(self, timeout: float | None = None) -> bool:
         """§9.1 step 4: wait until none of the closing workspace's jobs is queued or running (`queue.quiet`); True
@@ -828,7 +862,7 @@ class EngineJobs:
         step = transition(self._policy, self._state, event)
         self._state = step.state
         for effect in step.effects:  # a job's worker learns that its job has ended before its engine is signalled
-            ended = isinstance(effect, (Cancelled, EngineLost, NoEngine, Dropped))
+            ended = isinstance(effect, (Cancelled, EngineLost, NoEngine, Dropped, QuitEnded))
             if ended and (job := self._jobs.get(effect.job_id)) is not None and job.worker is not None:
                 job.worker.end()
         for effect in step.effects:
@@ -904,6 +938,8 @@ class EngineJobs:
                 case Refused(code="WORKSPACE_NOT_OPEN"):
                     details = WorkspaceNotOpenDetails(open_workspace=self._state.open_workspace, switching=False)
                     return Failed(error(ErrorCode.WORKSPACE_NOT_OPEN, details))
+                case Refused(code="ENGINE_UNAVAILABLE"):
+                    return self._closing()  # §9.3 (S0189): the app is quitting
                 case Refused():
                     return Failed(error(ErrorCode.ENGINE_QUEUE_FULL))
                 case _:
@@ -931,7 +967,7 @@ class EngineJobs:
                 if job.worker is not None:
                     job.worker.close()
                 continue  # it finishes (§4); "not done" would be untrue, and the app is quitting (§9.3, BL-0154)
-            job.box.answer(closing)
+            job.box.answer(_outcome_unknown() if job.cut else closing)  # a cut job may have written (S0189)
             if job.worker is not None:
                 job.worker.end()
 
@@ -967,6 +1003,11 @@ class EngineJobs:
             case Dropped(job_id=job_id):
                 self._keep_for_stay(job_id)
                 self._finish(job_id, _switching())
+            case QuitEnded(job_id=job_id, may_have_written=written):
+                job = self._jobs.get(job_id)
+                if job is not None and written:
+                    job.cut = True  # first: `close()` must never answer it `closing` (S0189)
+                self._finish(job_id, _outcome_unknown() if written else self._closing())
             case NoEngine(job_id=job_id, why=why):
                 unavailable = no_engine_reason(why, self._unavailable_reason)
                 self._finish(job_id, Failed(error(ErrorCode.ENGINE_UNAVAILABLE, EngineUnavailableDetails(unavailable))))

@@ -13,6 +13,7 @@ from typing import Protocol
 
 from app.boot.sequence import BootStatus
 from app.boot.switching import SwitchView
+from app.platform.engine_jobs.text import QuitView
 from app.platform.engine_supervision import SupervisionState
 from app.platform.ids import Ids
 from app.platform.observability import EventSink
@@ -38,6 +39,16 @@ class SwitchPort(Protocol):
     def cancel(self) -> SwitchView: ...
 
 
+class QuitPort(Protocol):
+    """What the quit's routes need (`app.api.quit`; `app.platform.engine_jobs.quit.Quit`, S0189)."""
+
+    def view(self) -> QuitView: ...
+
+    def begin(self) -> QuitView: ...
+
+    def anyway(self) -> QuitView: ...
+
+
 class ApiContainer(Protocol):
     @property
     def app_version(self) -> str: ...
@@ -59,6 +70,9 @@ class ApiContainer(Protocol):
 
     @property
     def switch(self) -> SwitchPort: ...
+
+    @property
+    def quit(self) -> QuitPort: ...
 
 
 type ContainerFactory = Callable[[], ApiContainer]
