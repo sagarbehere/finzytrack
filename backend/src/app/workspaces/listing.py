@@ -18,7 +18,9 @@ folder, and of the external ledger's root file when the row names one (`Row.ledg
 creates or writes anything (INV-29). A path the system refuses (`OSError`, or `ValueError` for a NUL in a path the
 registry held) is not reachable; any other exception is a bug and propagates. **Limit:** a folder on a drive that
 does not answer blocks the request's worker thread for as long as the system's `stat` waits (as the open's probe,
-S0173). Nothing is logged here (the rows hold the user's paths, INV-23).
+S0173). One shell reuses its read in flight when the list is reopened, so one ⌘O loop never stacks them; several
+clients or tabs could each hold a stuck worker on such a drive (S0196 round 2, Q2). Nothing is logged here (the rows
+hold the user's paths, INV-23).
 """
 
 from __future__ import annotations

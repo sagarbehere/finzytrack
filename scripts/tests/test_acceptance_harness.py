@@ -20,6 +20,7 @@ import tempfile
 import threading
 import time
 import unittest
+from collections.abc import Callable
 from datetime import UTC, date, datetime, timedelta
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
@@ -731,6 +732,102 @@ class SecondWorkspaceTest(EnvMixin):
             (dirs.workspace / "link").symlink_to(self.live)
             with self.assertRaises(harness.Refused):
                 harness.copy_workspace(root, dirs.workspace, second)
+
+
+class _FakeProc:
+    """A sidecar that never runs: alive until stopped (`poll` None), then exit 0."""
+
+    def __init__(self) -> None:
+        self.returncode: int | None = None
+
+    def poll(self) -> int | None:
+        return self.returncode
+
+
+class _FakeKids:
+    """`Children` without processes: each spawn appends `line` to the shared log, as a sidecar's start writes it."""
+
+    def __init__(self, log: Path | Callable[[], Path], line: str) -> None:
+        self.log, self.line, self.spawned = log, line, 0
+
+    def spawn(self, argv: list[str], **kwargs: object) -> _FakeProc:
+        self.spawned += 1
+        log = self.log if isinstance(self.log, Path) else self.log()
+        log.parent.mkdir(parents=True, exist_ok=True)
+        with log.open("a", encoding="utf-8") as f:
+            f.write(self.line)
+        return _FakeProc()
+
+    def stop(self, proc: _FakeProc) -> None:
+        proc.returncode = 0
+
+    def stop_all(self) -> None:
+        pass
+
+
+class LogStartWiringTest(EnvMixin):
+    """Round 2, F1: both call sites measure the log before their sidecar starts (`main` after `boot_once`, and
+    `boot_once` itself), so an earlier sidecar's `engine.ready` is never read as this one's. Must not pass: either
+    call site reading from byte 0 (`start = 0`), where the earlier ready line hides this sidecar's failure."""
+
+    EARLIER = event_line("engine.ready", pid=111)
+    MINE = event_line("engine.start_failed", kind="start_failed", detail="mine")
+
+    def stubs(self) -> contextlib.ExitStack:
+        stack = contextlib.ExitStack()
+        stack.enter_context(mock.patch.object(harness, "read_handshake", return_value=(40000, "0.4.0")))
+        stack.enter_context(mock.patch.object(harness, "probe"))
+        stack.enter_context(mock.patch.object(harness, "probe_boot"))
+        return stack
+
+    def test_boot_once_reads_only_its_own_sidecars_lines(self) -> None:
+        root = harness.TempRoot(self.base)
+        try:
+            dirs = harness.Dirs.make(root)
+            second = root.make_dir("second")
+            log = harness.log_file(dirs)
+            log.parent.mkdir(parents=True, exist_ok=True)
+            log.write_text(self.EARLIER, encoding="utf-8")
+            kids = _FakeKids(log, self.MINE)
+            with self.stubs(), self.assertRaises(harness.Refused) as caught:
+                harness.boot_once(kids, root, dirs, datetime(2026, 4, 1, 4, 30, tzinfo=UTC), {}, second)  # type: ignore[arg-type]
+            self.assertIn("mine", str(caught.exception))
+            self.assertEqual(kids.spawned, 1)
+        finally:
+            root.remove()
+
+    def test_the_runs_sidecar_reads_only_lines_after_the_second_boot(self) -> None:
+        made: list[harness.TempRoot] = []
+        kids: list[_FakeKids] = []
+
+        real = harness.TempRoot
+
+        def temp_root() -> harness.TempRoot:
+            made.append(real(self.base))
+            return made[-1]
+
+        def fake_kids() -> _FakeKids:  # made before the root; its log is the root's, found at the first spawn
+            kids.append(_FakeKids(lambda: made[0].path / "app-local-data" / harness.LOG_FILE, self.MINE))
+            return kids[-1]
+
+        def boot_once(k: object, root: harness.TempRoot, dirs: harness.Dirs, *rest: object) -> None:
+            log = harness.log_file(dirs)
+            log.parent.mkdir(parents=True, exist_ok=True)
+            with log.open("a", encoding="utf-8") as f:
+                f.write(self.EARLIER)  # the second boot's engine was ready, then stopped
+
+        err = io.StringIO()
+        with (self.stubs(), contextlib.redirect_stderr(err), contextlib.redirect_stdout(io.StringIO()),
+              mock.patch.object(harness, "TempRoot", side_effect=temp_root),
+              mock.patch.object(harness, "Children", side_effect=fake_kids),
+              mock.patch.object(harness, "require_backend_python"),
+              mock.patch.object(harness, "generate_demo"),
+              mock.patch.object(harness, "boot_once", side_effect=boot_once),
+              mock.patch.object(harness.sys, "stdin", io.StringIO(""))):
+            code = harness.main(["--second-workspace"])
+        self.assertEqual(code, 2, err.getvalue())
+        self.assertIn("mine", err.getvalue())
+        self.assertEqual(kids[0].spawned, 1)
 
 
 class OptionsTest(EnvMixin):
