@@ -46,9 +46,24 @@ async function caught(p: Promise<unknown>): Promise<AppError> {
 }
 
 describe('[L2-06] a call through the API layer', () => {
+  it('S0194: carries the shell token on every request, as the X-FT-Token header', async () => {
+    const s = stub(() => json(200, { data: { status: 'ok', version: '0.4.0' }, meta: meta(null) }))
+    const api = createApi({ baseUrl: base, token: 'T'.repeat(43), fetch: s.fetch })
+    await api.get('/health', {})
+    await api.get('/health', {})
+    expect(s.seen.map((r) => r.headers.get('X-FT-Token'))).toEqual(['T'.repeat(43), 'T'.repeat(43)])
+    expect(s.seen[0]?.url).not.toContain('T'.repeat(43)) // never in a URL
+  })
+
+  it('S0194: sends no token header when it has none (the sidecar refuses the request)', async () => {
+    const s = stub(() => json(200, { data: { status: 'ok', version: '0.4.0' }, meta: meta(null) }))
+    await createApi({ baseUrl: base, token: null, fetch: s.fetch }).get('/health', {})
+    expect(s.seen[0]?.headers.has('X-FT-Token')).toBe(false)
+  })
+
   it('unwraps data and returns meta', async () => {
     const s = stub(() => json(200, { data: { status: 'ok', version: '0.4.0' }, meta: meta(null) }))
-    const answer = await createApi({ baseUrl: base, fetch: s.fetch }).get('/health', {})
+    const answer = await createApi({ baseUrl: base, token: null, fetch: s.fetch }).get('/health', {})
     expect(answer).toEqual({ data: { status: 'ok', version: '0.4.0' }, meta: meta(null) })
     expect(s.seen[0]?.url).toBe(`${base}/health`)
     expect(s.seen[0]?.method).toBe('GET')
@@ -71,7 +86,7 @@ describe('[L2-06] a call through the API layer', () => {
       meta: meta(null),
     }
     const s = stub(() => json(404, body))
-    const e = await caught(createApi({ baseUrl: base, fetch: s.fetch }).get('/health', {}))
+    const e = await caught(createApi({ baseUrl: base, token: null, fetch: s.fetch }).get('/health', {}))
     expect(e.code).toBe('ROUTE_NOT_FOUND')
     expect(e.message).toBe('This address does not exist in this version of Finzytrack.')
     expect(e.status).toBe(404)
@@ -82,13 +97,15 @@ describe('[L2-06] a call through the API layer', () => {
     ['a 2xx that is not JSON', () => new Response('ok', { status: 200 })],
     ['a 2xx without the envelope', () => json(200, { status: 'ok' })],
   ])('throws CLIENT_DECODE for %s', async (_label, answer) => {
-    const e = await caught(createApi({ baseUrl: base, fetch: stub(answer).fetch }).get('/health', {}))
+    const e = await caught(createApi({ baseUrl: base, token: null, fetch: stub(answer).fetch }).get('/health', {}))
     expect(e.code).toBe('CLIENT_DECODE')
   })
 
   it('throws CLIENT_NETWORK when no answer came', async () => {
     const s = stub(() => Promise.reject(new TypeError('Load failed')))
-    expect((await caught(createApi({ baseUrl: base, fetch: s.fetch }).get('/health', {}))).code).toBe('CLIENT_NETWORK')
+    expect((await caught(createApi({ baseUrl: base, token: null, fetch: s.fetch }).get('/health', {}))).code).toBe(
+      'CLIENT_NETWORK',
+    )
   })
 
   it("passes the caller's signal, and an aborted call is CLIENT_ABORTED", async () => {
@@ -101,7 +118,7 @@ describe('[L2-06] a call through the API layer', () => {
           })
         }),
     )
-    const call = createApi({ baseUrl: base, fetch: s.fetch }).get('/health', {}, controller.signal)
+    const call = createApi({ baseUrl: base, token: null, fetch: s.fetch }).get('/health', {}, controller.signal)
     controller.abort()
     expect((await caught(call)).code).toBe('CLIENT_ABORTED')
     expect(s.seen[0]?.signal.aborted).toBe(true)
@@ -113,7 +130,7 @@ describe('[INV-28] a workspace call is accepted only from the workspace it named
 
   it('accepts the answer of the named workspace', async () => {
     const s = stub(() => json(200, { data: [], meta: meta('ws-a') }))
-    const get = looseGet(createApi({ baseUrl: base, fetch: s.fetch }))
+    const get = looseGet(createApi({ baseUrl: base, token: null, fetch: s.fetch }))
     expect(await get(path, { path: { ws: 'ws-a' } })).toEqual({ data: [], meta: meta('ws-a') })
     expect(s.seen[0]?.url).toBe(`${base}/api/w/ws-a/accounts`)
   })
@@ -124,7 +141,7 @@ describe('[INV-28] a workspace call is accepted only from the workspace it named
     ['no workspace', null],
   ])('refuses the answer of %s as CLIENT_WRONG_WORKSPACE', async (_label, served) => {
     const s = stub(() => json(200, { data: [], meta: meta(served) }))
-    const get = looseGet(createApi({ baseUrl: base, fetch: s.fetch }))
+    const get = looseGet(createApi({ baseUrl: base, token: null, fetch: s.fetch }))
     const e = await caught(get(path, { path: { ws: 'ws-a' } }))
     expect(e.code).toBe('CLIENT_WRONG_WORKSPACE')
   })
@@ -133,7 +150,7 @@ describe('[INV-28] a workspace call is accepted only from the workspace it named
 describe('[L2-03] a read query', () => {
   it('uses the same parameters for its key and its request, and consumes the signal', async () => {
     const s = stub(() => json(200, { data: { status: 'ok', version: '0.4.0' }, meta: meta(null) }))
-    const q = readQuery(createApi({ baseUrl: base, fetch: s.fetch }), '/health', {})
+    const q = readQuery(createApi({ baseUrl: base, token: null, fetch: s.fetch }), '/health', {})
     expect(q.queryKey).toEqual(queryKey('/health', {}))
     const controller = new AbortController()
     expect(await q.queryFn({ signal: controller.signal })).toEqual({ status: 'ok', version: '0.4.0' })
@@ -149,7 +166,7 @@ const Root = {}
 describe('[L2-06] one API per app', () => {
   it('is what the code of that app reads', () => {
     const app = createApp(Root)
-    const api = createApi({ baseUrl: base })
+    const api = createApi({ baseUrl: base, token: null })
     installApi(app, api)
     expect(app.runWithContext(() => useApi())).toBe(api)
   })

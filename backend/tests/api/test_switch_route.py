@@ -15,7 +15,6 @@ from typing import Any
 
 import pytest
 
-from app.api import create_app
 from app.api.boot import boot_router
 from app.api.switch import switch_data, switch_router
 from app.boot.core import Blocked, OpenFailed, WorkspaceOpened
@@ -51,6 +50,7 @@ from tests.api.support import (
     SequentialIds,
     body,
     client,
+    create_app,
     probe_router,
 )
 from tests.workspaces.test_switch_flow import KA, KB, LISTENER_CALLS, UNKNOWN_KEY, Fault, Rig, opened_a

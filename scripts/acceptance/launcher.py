@@ -19,6 +19,10 @@ The checks remove whole classes of risk (EP-30) rather than modelling paths:
   as a direct child of its own `mkdtemp` root, is not a symlink and still has the identity it was made with; the
   root is never created in, or around, the repo, the live data folder or the legacy worktree (resolved,
   case-insensitively: `copies.refuse_dir`).
+- Who may call (S0194, BL-0115): the run makes a fresh shell token (`secrets.token_urlsafe(32)`, as the shell does)
+  and gives it to the sidecar only, in its environment (`FT_SHELL_TOKEN`, named by `--shell-token-env`), never in
+  argv; its probes send it, and the ready line hands it to the worker, whose pages get it as the shell's window does
+  (`window.__FT_SHELL__`, `frontend/e2e/harness/fixtures.ts`).
 - Ports: the run never picks a port. The sidecar gets `--port 0`; only the port in its own child's handshake is
   used, and the owner's port (8001), privileged ports and nonsense are refused.
 - Processes: only the `Popen` handles this run created are ever signalled. The engine is the sidecar's child: the
@@ -42,6 +46,7 @@ import json
 import os
 import queue
 import re
+import secrets
 import shutil
 import signal
 import stat
@@ -72,6 +77,8 @@ import copies  # noqa: E402  (the shared copy guards, stdlib only)
 
 OWNER_PORT = 8001  # the owner's running app (scripts/oracle/launch_legacy.py OWNER_PORT; a test keeps them equal)
 LOOPBACK = "127.0.0.1"
+TOKEN_VAR = "FT_SHELL_TOKEN"  # noqa: S105 (a variable name; ARCHITECTURE.md §5)
+TOKEN_HEADER = "X-FT-Token"  # noqa: S105 (a header name; app.api.callers.TOKEN_HEADER, a test keeps them equal)
 READY = "FT_HARNESS_READY "
 ROOT_PREFIX = "ft-acceptance-"
 DIR_NAME = re.compile(r"[a-z0-9][a-z0-9-]*")
@@ -300,7 +307,18 @@ def backend_argv(root: TempRoot, dirs: Dirs, frozen: datetime) -> list[str]:
             "--app-local-data", str(root.check_own(dirs.app_local_data)),
             "--app-cache", str(root.check_own(dirs.app_cache)),
             "--workspace", str(root.check_own(dirs.workspace)),
-            "--port", "0", "--frozen-clock", frozen.isoformat(), "--engine-venv", str(ENGINE_VENV)]
+            "--port", "0", "--frozen-clock", frozen.isoformat(), "--engine-venv", str(ENGINE_VENV),
+            "--shell-token-env", TOKEN_VAR]
+
+
+def new_token() -> str:
+    """A fresh shell token for this run: 32 random bytes, base64url without padding (43 characters), as the shell's."""
+    return secrets.token_urlsafe(32)
+
+
+def sidecar_env(env: dict[str, str], token: str) -> dict[str, str]:
+    """The sidecar's environment: the run's small one plus the token (S0194); no other child gets the token."""
+    return {**env, TOKEN_VAR: token}
 
 
 def child_env(root: TempRoot, dirs: Dirs, tz: str) -> dict[str, str]:
@@ -395,12 +413,12 @@ def _is_success_envelope(body: object) -> bool:
     return all(meta[f] is None or isinstance(meta[f], str) for f in META_FIELDS - {"request_id"})
 
 
-def probe(port: int, version: str) -> None:
+def probe(port: int, version: str, token: str) -> None:
     """The sidecar serves the API (S0048, BL-0105): `GET /health` answers 200 in the success envelope, `ok`, with the
     version its handshake gave. Anything else refuses the run."""
     conn = http.client.HTTPConnection(LOOPBACK, check_port(port), timeout=10)
     try:
-        conn.request("GET", "/health")
+        conn.request("GET", "/health", headers={TOKEN_HEADER: token})
         response = conn.getresponse()
         status, raw = response.status, response.read()
     except OSError as e:
@@ -450,7 +468,7 @@ def plant_unfinished_save(root: TempRoot, dirs: Dirs, env: dict[str, str]) -> No
         raise Refused(f"planting the unfinished save failed ({proc.returncode}): {proc.stderr.strip()[-300:]}")
 
 
-def probe_boot(port: int, timeout: float = ENGINE_TIMEOUT_S) -> None:
+def probe_boot(port: int, token: str, timeout: float = ENGINE_TIMEOUT_S) -> None:
     """S0175: the run's sidecar boots the demo workspace READY. `GET /api/boot` is asked again while the boot's recovery
     runs (`RECOVERING`) or its open (S0184: the workspace `OPENING`), with a hang limit far above both; once it has
     ended it must be `APP_READY`, the workspace `READY` and no engine problem. Anything else refuses the run, naming
@@ -459,7 +477,7 @@ def probe_boot(port: int, timeout: float = ENGINE_TIMEOUT_S) -> None:
     while True:
         conn = http.client.HTTPConnection(LOOPBACK, check_port(port), timeout=10)
         try:
-            conn.request("GET", "/api/boot")
+            conn.request("GET", "/api/boot", headers={TOKEN_HEADER: token})
             response = conn.getresponse()
             status, raw = response.status, response.read()
         except OSError as e:
@@ -668,17 +686,19 @@ def main(argv: list[str] | None = None) -> int:
         stub = LlmStub(frozen)
         stub.start()
         check_port(stub.port)
+        token = new_token()
         with (root.path / "sidecar.log").open("wb") as log:
-            proc = kids.spawn(backend_argv(root, dirs, frozen), cwd=root.path, env=env, stdin=subprocess.DEVNULL,
+            proc = kids.spawn(backend_argv(root, dirs, frozen), cwd=root.path, env=sidecar_env(env, token),
+                              stdin=subprocess.DEVNULL,
                               stdout=subprocess.PIPE, stderr=log, text=True)
         port, version = read_handshake(proc, timeout=30)
         wait_for_engine(log_file(dirs), proc)
-        probe(port, version)
-        probe_boot(port)
+        probe(port, version, token)
+        probe_boot(port, token)
         print(READY + json.dumps({
             "backend": f"http://{LOOPBACK}:{port}", "llm": f"http://{LOOPBACK}:{stub.port}/v1",
             "root": str(root.path), "workspace": str(dirs.workspace), "tz": args.tz,
-            "frozenAt": frozen.isoformat(), "today": today.isoformat(), "version": version,
+            "frozenAt": frozen.isoformat(), "today": today.isoformat(), "version": version, "token": token,
         }), flush=True)
         sys.stdin.read()  # until the worker closes our stdin, or dies
         return 0

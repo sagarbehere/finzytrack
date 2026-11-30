@@ -20,8 +20,8 @@ import pytest
 from fastapi import FastAPI
 from jsonschema import Draft202012Validator
 
-from app.api import create_app, export_openapi
 from app.api import errors as errors_module
+from app.api import export_openapi
 from app.api.errors import status_for
 from app.api.health import health_router
 from app.boot.core import Recovering
@@ -44,6 +44,7 @@ from tests.api.support import (
     SequentialIds,
     body,
     client,
+    create_app,
     failing_router,
     make_app,
 )

@@ -1,6 +1,7 @@
 """The app factory (ARCHITECTURE.md §2.3: `create_app(container_factory) -> FastAPI`; ADR-0038).
 
-Builds the FastAPI app around the given routers (the product's by default): the edge middleware, the error handlers,
+Builds the FastAPI app around the given routers (the product's by default): the caller gate (S0194: only the
+window's own requests, by `Host` and shell token, reach anything), the edge middleware, the error handlers,
 the error envelope as every operation's `default` answer, and the route-scope check, which refuses a misdeclared
 route here. It does no I/O and serves nothing itself; `app.main` serves it with uvicorn (S0048). FastAPI's own
 documentation pages and `/openapi.json` route are off: the contract is exported offline (`app.api.contract`).
@@ -16,6 +17,7 @@ from fastapi.exceptions import RequestValidationError
 from fastapi.telemetry import TelemetryConfig
 from starlette.exceptions import HTTPException
 
+from app.api.callers import CallerGate, Callers
 from app.api.container import ContainerFactory
 from app.api.errors import Edge, error_envelope_model, on_domain_error, on_http_error, on_validation_error
 from app.api.routes import RouteScopeError, product_routers, route_scope_problems
@@ -32,7 +34,10 @@ def no_telemetry() -> TelemetryConfig:
     return {"tracing": False, "metrics": False, "logs": False, "operation_spans": False, "auto_configure": False}
 
 
-def create_app(container_factory: ContainerFactory, routers: Sequence[APIRouter] | None = None) -> FastAPI:
+def create_app(
+    container_factory: ContainerFactory, routers: Sequence[APIRouter] | None = None, *, callers: Callers
+) -> FastAPI:
+    """`callers` has no default: an app is never built without saying who may call it (S0194, `app.api.callers`)."""
     app = FastAPI(
         title="Finzytrack",
         version=version(DISTRIBUTION),
@@ -51,6 +56,8 @@ def create_app(container_factory: ContainerFactory, routers: Sequence[APIRouter]
     app.add_exception_handler(RequestValidationError, on_validation_error)
     app.add_exception_handler(HTTPException, on_http_error)
     app.add_middleware(Edge, container_factory=container_factory)
+    # Added last, so it is the outermost of ours: it runs before the edge reads anything (S0194, BL-0115)
+    app.add_middleware(CallerGate, callers=callers)
     problems = route_scope_problems(app)
     if problems:
         raise RouteScopeError("\n".join(problems))

@@ -18,13 +18,12 @@ from pathlib import Path
 
 import pytest
 
-from app.api import create_app
 from app.boot.sequence import Boot
 from app.platform.engine_jobs.recovery import Report
 from app.platform.engine_jobs.scheduler import Done
 from app.workspaces.access import Unknown
 from app.workspaces.probe import probe_workspace
-from tests.api.support import FakeContainer, FixedAccess, RecordingLog, client
+from tests.api.support import FakeContainer, FixedAccess, RecordingLog, client, create_app
 
 pytestmark = [pytest.mark.inv("INV-29"), pytest.mark.inv("INV-30"), pytest.mark.cap("CAP-DATA-BOOT")]
 

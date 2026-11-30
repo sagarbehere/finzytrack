@@ -23,12 +23,12 @@ from typing import Any
 
 import pytest
 
-from app.api import create_app, export_openapi
+from app.api import export_openapi
 from app.api.contract import contract_problems, render
 from app.api.health import health_router
 from app.platform.errors import specs
 from app.workspaces.access import Unknown
-from tests.api.support import FakeContainer, FixedAccess, probe_router
+from tests.api.support import FakeContainer, FixedAccess, create_app, probe_router
 
 BACKEND = Path(__file__).resolve().parents[2]
 
@@ -114,6 +114,24 @@ def test_an_undeclared_path_parameter_is_refused() -> None:
 
 def test_the_product_contract_passes_its_own_rules() -> None:
     assert contract_problems(export_openapi()) == []
+
+
+def test_S0194_the_contract_declares_the_shell_token_on_every_operation() -> None:
+    """The caller gate refuses any request without the token (`app.api.callers`); the contract says so: one
+    security scheme, the token header, required by the document's top-level security, which no operation overrides."""
+    doc = export_openapi()
+    assert doc["components"]["securitySchemes"] == {
+        "shellToken": {
+            "type": "apiKey",
+            "in": "header",
+            "name": "X-FT-Token",
+            "description": doc["components"]["securitySchemes"]["shellToken"]["description"],
+        }
+    }
+    assert doc["security"] == [{"shellToken": []}]
+    for item in doc["paths"].values():
+        for op in item.values():
+            assert "security" not in op
 
 
 def test_the_contract_lists_every_registry_code_once_in_the_error_union() -> None:

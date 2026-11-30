@@ -87,6 +87,8 @@ describe('[S0046] the generated API types', () => {
       | 'OPEN_UNDER_WAY'
       | 'SWITCH_BROKEN'
       | 'CONFIRMATION_CHANGED'
+      | 'CALLER_NOT_ALLOWED'
+      | 'REQUEST_TOO_LARGE'
       | 'INTERNAL'
     >()
   })

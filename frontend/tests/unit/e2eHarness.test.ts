@@ -55,6 +55,7 @@ const ready = {
   frozenAt: '2026-03-31T21:30:00-07:00',
   today: '2026-03-31',
   version: '0.4.0.dev0',
+  token: 'A'.repeat(43),
 }
 
 describe('the launcher handshake', () => {
@@ -77,6 +78,10 @@ describe('the launcher handshake', () => {
       { ...ready, frozenAt: '2026-03-31T21:30:00' },
       { ...ready, tz: 'UTC' },
       { ...ready, version: 3 },
+      // S0194: the run's shell token, 43 URL-safe characters as the launcher makes it
+      { ...ready, token: 'short' },
+      { ...ready, token: 'A'.repeat(42) + '=' },
+      { ...ready, token: 7 },
     ]
     for (const run of bad) {
       expect(() => parseReady(`FT_HARNESS_READY ${JSON.stringify(run)}`), JSON.stringify(run)).toThrow()

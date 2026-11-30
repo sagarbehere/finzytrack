@@ -14,7 +14,6 @@ from typing import Any
 
 import pytest
 
-from app.api import create_app
 from app.api.health import health_router
 from app.platform.engine import EngineFailure, EngineInfo
 from app.platform.engine_supervision import (
@@ -32,7 +31,7 @@ from app.platform.engine_supervision import (
     Unavailable,
 )
 from app.workspaces.access import Unknown
-from tests.api.support import VERSION, FakeContainer, FixedAccess, FixedEngine, body, client
+from tests.api.support import VERSION, FakeContainer, FixedAccess, FixedEngine, body, client, create_app
 
 INFO = EngineInfo(protocol=2, engine_version="0.4.0", beancount_version="3.2.0")
 T = 1000.0

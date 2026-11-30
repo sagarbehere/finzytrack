@@ -1,12 +1,20 @@
 """The composition root and main sidecar entry (ARCHITECTURE.md §2.2 `main.py`, §5 the shell interface).
 
-    python -m app.main --app-local-data DIR --app-cache DIR [--port N] [--workspace PATH] [--frozen-clock ISO]
-                       [--engine-venv DIR] [--session-id ID]
+    python -m app.main --app-local-data DIR --app-cache DIR --shell-token-env NAME [--port N] [--workspace PATH]
+                       [--frozen-clock ISO] [--engine-venv DIR] [--session-id ID]
 
 It binds a free loopback port (`--port 0`), listening, and prints one handshake line,
 `FT_READY {"port":…,"version":…}`, on stdout; a connection made right after it is queued until the server runs.
 `--frozen-clock` (an instant with its UTC offset) is test-only: the acceptance harness freezes the backend's clock
 through it (S0030; review:27 §1(d)), since the CLI is the one channel between a parent and the sidecar.
+
+**Who may call** (S0194, BL-0115; ADR-0040 amendment of 2026-11-30): `--shell-token-env NAME` names the environment
+variable that holds the shell's token. It is read first, before anything is written, and removed from this process's
+environment (no child inherits it); a missing flag, an unset variable or a value that is not 32 to 128 characters of
+`A-Z a-z 0-9 - _` exits with code 2 and `app.main: refused: <text>` on stderr, which never echoes the value. The API
+then admits only requests that name `127.0.0.1:<port>` or `localhost:<port>` in their `Host` and carry the token
+(`app.api.callers`). The token is never on the command line (another local user's process list shows it), never in a
+URL and never logged.
 
 **The boot** (S0173, L10-04; `app.boot.sequence` gives the whole order): the app folder, the log, the services that
 need no setup decision, the scheduler's start with the boot's `recover_all`, then the boot's own thread, which waits
@@ -70,7 +78,7 @@ import os
 import signal
 import socket
 import sys
-from collections.abc import Generator
+from collections.abc import Generator, MutableMapping
 from dataclasses import dataclass, replace
 from datetime import datetime
 from functools import partial
@@ -83,6 +91,7 @@ import uvicorn
 from fastapi import FastAPI
 
 from app.api import ApiContainer, create_app
+from app.api.callers import Callers, valid_token
 from app.api.container import EngineStatusSource, QuitPort, SwitchPort
 from app.boot.core import assess_app
 from app.boot.opening import BootOpener, boot_target
@@ -142,6 +151,7 @@ class Args:
     frozen_clock: datetime | None
     engine_venv: Path | None
     session_id: str | None
+    shell_token_env: str | None = None  # the variable's name, never the token (S0194)
 
 
 @dataclass(frozen=True, slots=True)
@@ -257,6 +267,11 @@ def parse_args(argv: list[str] | None) -> Args:
         "--engine-venv", type=_folder, help="development and tests: run the engine from this virtual environment"
     )
     parser.add_argument("--session-id", type=_session_id, help="this launch's id, from the shell (made here if absent)")
+    parser.add_argument(
+        "--shell-token-env",
+        metavar="NAME",
+        help="the environment variable holding the shell's token (required to serve)",
+    )
     ns = parser.parse_args(argv)
     if ns.workspace is not None:
         for flag, folder in (("--app-local-data", ns.app_local_data), ("--app-cache", ns.app_cache)):
@@ -264,7 +279,16 @@ def parse_args(argv: list[str] | None) -> Args:
                 parser.error(f"--workspace {ns.workspace} is inside the app's own folder ({flag}); choose another one")
             if _within(folder, ns.workspace):
                 parser.error(f"--workspace {ns.workspace} contains the app's own folder ({flag}); choose another one")
-    return Args(ns.app_local_data, ns.app_cache, ns.port, ns.workspace, ns.frozen_clock, ns.engine_venv, ns.session_id)
+    return Args(
+        ns.app_local_data,
+        ns.app_cache,
+        ns.port,
+        ns.workspace,
+        ns.frozen_clock,
+        ns.engine_venv,
+        ns.session_id,
+        ns.shell_token_env,
+    )
 
 
 def engine_command(args: Args, folder: AppFolder, app_version: str) -> EngineCommand:
@@ -387,6 +411,18 @@ def wire(args: Args, folder: AppFolder, log: EventSink, app_version: str) -> Wir
             quit=Quit(jobs),
         ),
     )
+
+
+TOKEN_REFUSAL = "the shell token is missing or not valid (see --shell-token-env)"  # noqa: S105 (a message)
+
+
+def take_shell_token(name: str | None, environ: MutableMapping[str, str]) -> str | None:
+    """The shell's token from the variable `name`, removed from `environ` (no child inherits it); None when there is
+    no name, no variable or no valid token (`app.api.callers.valid_token`)."""
+    if name is None:
+        return None
+    token = environ.pop(name, None)
+    return token if token is not None and valid_token(token) else None
 
 
 def handshake_line(port: int, ver: str) -> str:
@@ -531,6 +567,12 @@ def server_config(app: FastAPI, sock: socket.socket) -> uvicorn.Config:
 
 def main(argv: list[str] | None = None) -> int:
     args = parse_args(argv)
+    # S0194 (BL-0115): first, before anything is written: without the token every request would be refused
+    token = take_shell_token(args.shell_token_env, os.environ)
+    if token is None:
+        # TODO(BL-0095): the shell shows this text in its start failure screen
+        sys.stderr.write(f"app.main: refused: {TOKEN_REFUSAL}\n")
+        return 2
     app_version = version(DISTRIBUTION)
     # S0100 (BL-0163 (a); owner, 2026-11-10: "Sidecar makes it once (Recommended)"): the app folder made if missing and
     # its parent synced, before anything is written in it; the save and recovery never write above it
@@ -564,7 +606,8 @@ def main(argv: list[str] | None = None) -> int:
         # thread then assesses the workspace asked for, on the recovered files (S0173; app.boot.sequence)
         wiring.boot.start(wiring.jobs.start(hold_window=True))  # the boot ends its window (S0184)
         with bind(args.port) as sock:
-            config = server_config(create_app(lambda: wiring.api), sock)
+            callers = Callers.loopback(bound_address(sock)[1], token)  # this port's two names and the token
+            config = server_config(create_app(lambda: wiring.api, callers=callers), sock)
             config.load()  # a configuration uvicorn refuses fails here, before the handshake
             server = ApiServer(config)
             stop.attach(server)

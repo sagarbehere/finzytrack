@@ -234,7 +234,9 @@ test('a problem left at the end of a test fails it', ({}, testInfo) => {
 test("the page's own /api is the run's sidecar (S0175)", async ({ page, request, run }) => {
   await page.goto('/')
   const fromPage = await page.evaluate(async () => {
-    const r = await fetch('/api/boot')
+    // S0194: the sidecar answers only with the shell token, which the page's host set (as the window's does)
+    const { token } = (window as unknown as { __FT_SHELL__: { token: string } }).__FT_SHELL__
+    const r = await fetch('/api/boot', { headers: { 'X-FT-Token': token } })
     return (await r.json()) as { data: unknown }
   })
   const direct = (await (await request.get(`${run.backend}/api/boot`)).json()) as { data: unknown }
@@ -242,4 +244,10 @@ test("the page's own /api is the run's sidecar (S0175)", async ({ page, request,
   // Only /api is forwarded: another path of the preview origin is the preview server's own.
   const other = await page.evaluate(async () => (await fetch('/health')).headers.get('content-type') ?? '')
   expect(other).toContain('text/html')
+})
+
+test("S0194: the app's own API requests carry the run's shell token", async ({ page, run }) => {
+  const boot = page.waitForRequest((r) => new URL(r.url()).pathname === '/api/boot')
+  await page.goto('/')
+  expect((await boot).headers()['x-ft-token']).toBe(run.token)
 })

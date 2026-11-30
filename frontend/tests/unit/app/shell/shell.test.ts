@@ -38,7 +38,7 @@ async function mountShell(answers: Answer[], path = '/accounts') {
         {
           install: (app) => {
             installShellApp(app, {
-              api: { baseUrl: 'http://127.0.0.1:1', fetch: fetchAnswering(answers) },
+              api: { baseUrl: 'http://127.0.0.1:1', token: null, fetch: fetchAnswering(answers) },
               history,
               apple: true,
             })

@@ -19,7 +19,6 @@ from typing import Any
 
 import pytest
 
-from app.api import create_app
 from app.api.boot import boot_router
 from app.api.quit import quit_router
 from app.api.switch import switch_router
@@ -32,7 +31,7 @@ from app.workspaces.open_record import CurrentClosed, Serving, Shut
 from app.workspaces.open_workspace import OpenWorkspace
 from app.workspaces.probe import probe_workspace
 from app.workspaces.switch import Broken, Ending, Idle, NotOpened, Opening, Quiescing, Recovering
-from tests.api.support import FixedEngine, RecordingLog, SequentialIds, body, client
+from tests.api.support import FixedEngine, RecordingLog, SequentialIds, body, client, create_app
 from tests.platform.fake_job_engine import BLOCK
 from tests.platform.test_engine_scheduler import DEADLINE, wait_until
 from tests.workspaces.test_switch_flow import CREATE, KA, KB, SAVE_A, Rig, blocking_work, opened_a

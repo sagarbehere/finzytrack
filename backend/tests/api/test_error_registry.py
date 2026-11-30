@@ -137,6 +137,9 @@ def test_the_codes_of_architecture_6_1_this_slice_raises_have_their_classes() ->
         # S0188 round 2: a switch asked for after the switch met an unexpected exception (fail-stop; a restart ends it)
         "SWITCH_BROKEN": ErrorClass.CONFLICT,
         "CONFIRMATION_CHANGED": ErrorClass.CONFLICT,
+        # S0194 (BL-0115): the caller gate's refusals, before any route (ARCHITECTURE §6.1's Forbidden and Invalid rows)
+        "CALLER_NOT_ALLOWED": ErrorClass.FORBIDDEN,
+        "REQUEST_TOO_LARGE": ErrorClass.INVALID,
         "INTERNAL": ErrorClass.INTERNAL,
     }
     assert {s.code: s.error_class for s in specs()} == expected
@@ -150,6 +153,8 @@ def test_a_refusal_that_happens_before_any_handler_says_the_data_is_safe() -> No
         "WORKSPACE_UNKNOWN",
         "WORKSPACE_NOT_OPEN",
         "WORKSPACE_NOT_READY",
+        "CALLER_NOT_ALLOWED",  # S0194: the caller gate runs before the container or the body is touched
+        "REQUEST_TOO_LARGE",
     ):
         spec = spec_for(code)
         assert spec is not None

@@ -17,10 +17,12 @@ export interface Run {
   frozenAt: string
   today: string
   version: string
+  /** The run's shell token (S0194): pages get it as the shell's window does; only for this run's sidecar. */
+  token: string
 }
 
 const READY = 'FT_HARNESS_READY '
-const KEYS = ['backend', 'frozenAt', 'llm', 'root', 'today', 'tz', 'version', 'workspace']
+const KEYS = ['backend', 'frozenAt', 'llm', 'root', 'today', 'token', 'tz', 'version', 'workspace']
 
 function effectivePort(u: URL): number {
   if (u.port) return Number(u.port)
@@ -75,6 +77,7 @@ export function parseReady(line: string): Run {
     throw new Error(`harness: ${r.frozenAt} is not an instant with an offset`)
   }
   if (!/^\d{4}-\d{2}-\d{2}$/.test(r.today)) throw new Error(`harness: ${r.today} is not a date`)
+  if (!/^[A-Za-z0-9_-]{43}$/.test(r.token)) throw new Error('harness: the token is not 43 URL-safe characters')
   return r
 }
 

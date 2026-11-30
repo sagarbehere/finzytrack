@@ -16,13 +16,13 @@ import pytest
 from fastapi import APIRouter, Depends, Request, WebSocket
 from starlette.responses import PlainTextResponse
 
-from app.api import create_app, export_openapi
+from app.api import export_openapi
 from app.api.envelope import Envelope, ok
 from app.api.health import health_router
 from app.api.routes import RouteScopeError, declare, product_routers, route_scope_problems
 from app.api.workspace import GatedRoute, open_workspace, workspace_router
 from app.workspaces.access import NotOpen, Unknown, WorkspaceKey
-from tests.api.support import Counted, FakeContainer, FixedAccess, client, probe_router
+from tests.api.support import Counted, FakeContainer, FixedAccess, client, create_app, probe_router
 
 
 def _build(*routers: APIRouter) -> Any:

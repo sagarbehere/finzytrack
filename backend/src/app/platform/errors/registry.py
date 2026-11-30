@@ -77,6 +77,8 @@ class ErrorCode(StrEnum):
     OPEN_UNDER_WAY = "OPEN_UNDER_WAY"
     SWITCH_BROKEN = "SWITCH_BROKEN"
     CONFIRMATION_CHANGED = "CONFIRMATION_CHANGED"
+    CALLER_NOT_ALLOWED = "CALLER_NOT_ALLOWED"
+    REQUEST_TOO_LARGE = "REQUEST_TOO_LARGE"
     INTERNAL = "INTERNAL"
 
 
@@ -739,6 +741,25 @@ def specs() -> tuple[ErrorSpec, ...]:
             message="What you confirmed has changed since you looked at it, so Finzytrack did not do it.",
             data_safe=True,  # refused before anything: nothing was closed, recovered, kept or deleted
             next_step="Look at the screen again, then choose again.",
+            details=None,
+        ),
+        # S0194 (BL-0115; ADR-0040 amendment of 2026-11-30): the caller gate (`app.api.callers`), before any route
+        ErrorSpec(
+            ErrorCode.CALLER_NOT_ALLOWED,
+            ErrorClass.FORBIDDEN,
+            retryable=False,  # the same request is refused again: only the window's own requests pass
+            message="This request did not come from the Finzytrack window, so Finzytrack refused it.",
+            data_safe=True,  # refused before the container or the body was touched: nothing read, nothing run
+            next_step="If you see this in Finzytrack, restart it.",
+            details=None,
+        ),
+        ErrorSpec(
+            ErrorCode.REQUEST_TOO_LARGE,
+            ErrorClass.INVALID,
+            retryable=False,
+            message="This request is too large for Finzytrack.",
+            data_safe=True,  # refused before any route ran
+            next_step="Reload the window. If it happens again, report a problem.",
             details=None,
         ),
         ErrorSpec(

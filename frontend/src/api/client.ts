@@ -2,6 +2,7 @@
 // openapi-fetch and the generated types. A call returns the envelope's `{data, meta}`, or throws one AppError
 // (src/api/errors.ts); it passes the caller's AbortSignal (ADR-0037); and a workspace call is accepted only from the
 // workspace its path named, so an answer from another workspace never reaches a screen (INV-28's client assertion).
+// Every request carries the shell token (S0194, BL-0115): the sidecar refuses any other.
 // One instance per app (`createApi`, provided by `installApi`), never a module-level client (EP-04).
 // Not yet here: the typed SSE reader (`sse.ts`, with the first stream) and writes (with the first write route).
 import createClient from 'openapi-fetch'
@@ -14,6 +15,8 @@ import { queryKey, type QueryKey, type ReadParams, type ReadPath } from './keys'
 export interface ApiOptions {
   /** The backend's origin, e.g. `http://127.0.0.1:52345`. */
   baseUrl: string
+  /** The shell token, sent as `X-FT-Token` on every request (S0194; `platform/shellToken.ts`); null sends none. */
+  token: string | null
   /** For tests; the platform's fetch otherwise. */
   fetch?: typeof globalThis.fetch
 }
@@ -41,6 +44,8 @@ interface RawResult {
 type RawGet = (path: string, init: { params: unknown; signal?: AbortSignal }) => Promise<RawResult>
 
 const WORKSPACE_PREFIX = '/api/w/{ws}/'
+/** The sidecar admits only requests that carry the shell token in this header (S0194; `app.api.callers`). */
+const TOKEN_HEADER = 'X-FT-Token'
 
 function namedWorkspace(params: unknown): unknown {
   if (typeof params !== 'object' || params === null) return undefined
@@ -51,6 +56,7 @@ function namedWorkspace(params: unknown): unknown {
 export function createApi(options: ApiOptions): Api {
   const client = createClient<paths>({
     baseUrl: options.baseUrl,
+    ...(options.token === null ? {} : { headers: { [TOKEN_HEADER]: options.token } }),
     ...(options.fetch === undefined ? {} : { fetch: options.fetch }),
   })
   // The generic GET is typed for one path at a time; this layer checks every answer itself, so it calls it untyped.

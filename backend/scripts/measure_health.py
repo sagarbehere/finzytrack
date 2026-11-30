@@ -29,6 +29,7 @@ import argparse
 import http.client
 import json
 import os
+import secrets
 import shutil
 import statistics
 import subprocess
@@ -39,6 +40,7 @@ import time
 from collections.abc import Callable
 from pathlib import Path
 
+from app.api.callers import TOKEN_HEADER
 from app.main import main as sidecar_main
 from app.mirror.query import QueryRunner, UserSql
 from app.mirror.reader import Reader
@@ -46,6 +48,7 @@ from app.mirror.reader import Reader
 BACKEND = Path(__file__).resolve().parents[1]
 REPO = BACKEND.parent
 ENGINE_VENV = REPO / "engine" / ".venv"
+TOKEN_VAR = "FT_SHELL_TOKEN"  # noqa: S105 (a variable name)
 ANCHOR = "2026-03-31"
 # Probes are spaced, as a health probe is; unspaced, each new connection's TIME_WAIT uses up the loopback's
 # ephemeral ports within seconds (EADDRNOTAVAIL). The spacing waits between probes, never inside one.
@@ -61,12 +64,13 @@ USER_SQL = (
 )
 
 
-def probe_once(port: int) -> float:
-    """One `GET /health` on a new connection; milliseconds until the whole answer was read."""
+def probe_once(port: int, token: str) -> float:
+    """One `GET /health` on a new connection, with the run's shell token (S0194); milliseconds until the whole answer
+    was read."""
     began = time.perf_counter()
     conn = http.client.HTTPConnection("127.0.0.1", port, timeout=30)
     try:
-        conn.request("GET", "/health")
+        conn.request("GET", "/health", headers={TOKEN_HEADER: token})
         response = conn.getresponse()
         response.read()
         if response.status != 200:
@@ -183,7 +187,8 @@ def main(argv: list[str] | None = None) -> int:
             cwd=BACKEND, check=True, stdout=subprocess.DEVNULL,
         )  # fmt: skip
         sidecar_args = ["--app-local-data", str(local), "--app-cache", str(cache), "--port", "0",
-                        "--engine-venv", str(ENGINE_VENV)]  # fmt: skip
+                        "--engine-venv", str(ENGINE_VENV), "--shell-token-env", TOKEN_VAR]  # fmt: skip
+        token = secrets.token_urlsafe(32)  # this run's shell token, in the sidecar's environment only (S0194)
         control: Path | None = None
         if args.reads_mirror is None:
             argv_sidecar = [sys.executable, "-m", "app.main", *sidecar_args]
@@ -197,20 +202,21 @@ def main(argv: list[str] | None = None) -> int:
         sidecar = subprocess.Popen(  # noqa: S603 (fixed argv: the sidecar under measurement)
             argv_sidecar,
             cwd=BACKEND, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, text=True,
+            env={**os.environ, TOKEN_VAR: token},
         )  # fmt: skip
         if sidecar.stdout is None:
             msg = "the sidecar has no stdout pipe"
             raise RuntimeError(msg)
         port = int(json.loads(sidecar.stdout.readline().removeprefix("FT_READY "))["port"])
         for _ in range(20):  # warm-up: imports, first connections
-            probe_once(port)
+            probe_once(port, token)
         pause = threading.Event()  # never set: its wait is the pause between two probes
         report: dict[str, object] = {"size": args.size}
 
         def probe_for(count: int) -> list[float]:
             samples: list[float] = []
             for _ in range(count):
-                samples.append(probe_once(port))
+                samples.append(probe_once(port, token))
                 pause.wait(PACE_S)
             return samples
 
@@ -247,7 +253,7 @@ def main(argv: list[str] | None = None) -> int:
         loader = threading.Thread(target=load_repeatedly)
         loader.start()
         while not done.is_set():
-            during.append(probe_once(port))
+            during.append(probe_once(port, token))
             done.wait(PACE_S)
         loader.join()
         if any(failed):

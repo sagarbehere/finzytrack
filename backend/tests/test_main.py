@@ -32,6 +32,7 @@ from fastapi import APIRouter
 
 from app import main
 from app.api import ApiContainer, create_app
+from app.api.callers import TOKEN_HEADER, Callers
 from app.api.envelope import Envelope
 from app.api.health import health_router
 from app.api.routes import declare
@@ -103,8 +104,12 @@ def _engine_command(args: main.Args, version: str) -> EngineCommand:
     return main.engine_command(args, AppFolder.of(args.app_local_data), version)
 
 
+TOKEN_VAR = "FT_SHELL_TOKEN"  # noqa: S105 (a variable name; S0194: the shell's token, in the environment)
+TOKEN = "test-shell-token-" + "1" * 24
+
+
 def argv(data: Path, cache: Path, *extra: str) -> list[str]:
-    return ["--app-local-data", str(data), "--app-cache", str(cache), *extra]
+    return ["--app-local-data", str(data), "--app-cache", str(cache), "--shell-token-env", TOKEN_VAR, *extra]
 
 
 def test_args_default_to_port_0_and_the_system_clock(dirs: tuple[Path, Path]) -> None:
@@ -239,7 +244,7 @@ def test_a_sidecar_whose_app_folder_is_held_exits_at_once_and_changes_nothing(
             capture_output=True,
             text=True,
             timeout=DEADLINE,
-            env={**os.environ, "PYTHONDONTWRITEBYTECODE": "1"},
+            env={**os.environ, "PYTHONDONTWRITEBYTECODE": "1", TOKEN_VAR: TOKEN},
             check=False,
         )
         assert (done.returncode, done.stdout, done.stderr) == (2, "", ALREADY_RUNNING_LINE)
@@ -275,7 +280,9 @@ def test_a_second_sidecar_on_one_app_folder_exits_with_the_reason_and_the_first_
 
 @pytest.mark.cap("CAP-SHELL-OPEN")
 @pytest.mark.skipif(sys.platform == "win32", reason=POSIX_SUPERVISION)  # a folder link: a privilege on Windows
-def test_the_instance_lock_is_held_until_the_process_ends(tmp_path: Path, dirs: tuple[Path, Path]) -> None:
+def test_the_instance_lock_is_held_until_the_process_ends(
+    tmp_path: Path, dirs: tuple[Path, Path], monkeypatch: pytest.MonkeyPatch
+) -> None:
     """S0176 (BL-0100; ADR-0062: "holds it for its life"): `main` never lets go of the lock, also when it returns, so a
     process whose exit is held after `main` (work on a worker thread, a disk that does not answer) still holds it.
     Here a start that stops after taking it (its log folder leads outside the app folder) returns 2, and the lock is
@@ -284,6 +291,7 @@ def test_the_instance_lock_is_held_until_the_process_ends(tmp_path: Path, dirs: 
     elsewhere = tmp_path / "elsewhere"
     elsewhere.mkdir()
     (data / "logs").symlink_to(elsewhere, target_is_directory=True)
+    monkeypatch.setenv(TOKEN_VAR, TOKEN)
     assert main.main(argv(data, cache)) == 2
     assert isinstance(take_instance_lock(AppFolder.of(data)), AlreadyRunning)
 
@@ -323,11 +331,12 @@ def test_the_server_binds_loopback_only_on_an_os_assigned_port_and_listens_befor
         sock.close()
 
 
-def get(port: int, path: str) -> tuple[int, dict[str, object]]:
-    """One request to the sidecar under test, on its own loopback port; the status and the JSON body."""
+def get(port: int, path: str, headers: dict[str, str] | None = None) -> tuple[int, dict[str, object]]:
+    """One request to the sidecar under test, on its own loopback port (http.client sends `Host: 127.0.0.1:<port>`),
+    with the shell token unless `headers` are given; the status and the JSON body."""
     conn = http.client.HTTPConnection("127.0.0.1", port, timeout=10)
     try:
-        conn.request("GET", path)
+        conn.request("GET", path, headers={TOKEN_HEADER: TOKEN} if headers is None else headers)
         response = conn.getresponse()
         return response.status, cast("dict[str, object]", json.loads(response.read()))
     finally:
@@ -342,7 +351,7 @@ def test_the_process_prints_the_handshake_and_serves_health(dirs: tuple[Path, Pa
         stdout=subprocess.PIPE,
         stderr=subprocess.DEVNULL,
         text=True,
-        env={**os.environ, "PYTHONDONTWRITEBYTECODE": "1"},
+        env={**os.environ, "PYTHONDONTWRITEBYTECODE": "1", TOKEN_VAR: TOKEN},
     )
     try:
         assert proc.stdout is not None
@@ -384,6 +393,77 @@ def test_an_unknown_route_is_route_not_found_in_the_envelope_from_the_real_serve
         assert cast("dict[str, object]", answer["error"])["code"] == "ROUTE_NOT_FOUND"
     finally:
         assert sidecar.stop() == 0 or not GRACEFUL_STOP
+
+
+@pytest.mark.parametrize(
+    ("flag", "value"),
+    [
+        (False, TOKEN),  # no --shell-token-env
+        (True, None),  # the variable is not set
+        (True, ""),
+        (True, "A" * 31),  # too short
+        (True, "A" * 129),  # too long
+        (True, "A" * 40 + "+/="),  # not URL-safe
+    ],
+    ids=["no-flag", "unset", "empty", "short", "long", "other-characters"],
+)
+def test_S0194_the_start_refuses_without_a_valid_shell_token_and_writes_nothing(
+    tmp_path: Path, flag: bool, value: str | None
+) -> None:
+    """S0194 (BL-0115; ADR-0040 amendment of 2026-11-30): a sidecar with no valid token would refuse every request, so
+    it does not start: exit 2 before the handshake, one `app.main: refused:` line that never echoes the value, and no
+    file or folder made (the app folder is not even created)."""
+    data, cache = tmp_path / "local", tmp_path / "cache"
+    cache.mkdir()
+    args = argv(data, cache) if flag else ["--app-local-data", str(data), "--app-cache", str(cache)]
+    env = {k: v for k, v in os.environ.items() if k != TOKEN_VAR}
+    if value is not None:
+        env[TOKEN_VAR] = value
+    before = tree_state(tmp_path)
+    done = subprocess.run(  # noqa: S603 (fixed argv: this interpreter running the entry under test)
+        [sys.executable, "-m", "app.main", *args, "--port", "0"],
+        stdin=subprocess.DEVNULL,
+        capture_output=True,
+        text=True,
+        timeout=DEADLINE,
+        env={**env, "PYTHONDONTWRITEBYTECODE": "1"},
+        check=False,
+    )
+    assert (done.returncode, done.stdout) == (2, "")
+    assert done.stderr.startswith("app.main: refused: "), done.stderr
+    assert done.stderr.count("\n") == 1, done.stderr
+    assert "shell token" in done.stderr
+    if value:
+        assert value not in done.stderr
+    assert tree_state(tmp_path) == before
+
+
+def test_S0194_the_token_is_taken_from_the_environment_and_removed_from_it() -> None:
+    """No child of the sidecar inherits the token (the engine's environment also drops `FT_*`)."""
+    environ = {TOKEN_VAR: TOKEN, "OTHER": "kept"}
+    assert main.take_shell_token(TOKEN_VAR, environ) == TOKEN
+    assert environ == {"OTHER": "kept"}
+    assert main.take_shell_token(None, {TOKEN_VAR: TOKEN}) is None
+    assert main.take_shell_token(TOKEN_VAR, {}) is None
+    assert main.take_shell_token(TOKEN_VAR, {TOKEN_VAR: "short"}) is None
+
+
+def test_S0194_the_real_sidecar_answers_only_its_own_host_with_the_token_and_never_logs_it(
+    dirs: tuple[Path, Path],
+) -> None:
+    sidecar = Sidecar(dirs)
+    try:
+        port = sidecar.handshake()
+        assert get(port, "/health")[0] == 200
+        for headers in ({}, {TOKEN_HEADER: "x" * 43}, {TOKEN_HEADER: TOKEN, "Host": f"evil.example:{port}"}):
+            status, answer = get(port, "/health", headers)
+            assert status == 403
+            assert cast("dict[str, object]", answer["error"])["code"] == "CALLER_NOT_ALLOWED"
+        assert get(port, "/health", {TOKEN_HEADER: TOKEN, "Host": f"localhost:{port}"})[0] == 200
+    finally:
+        assert sidecar.stop() == 0 or not GRACEFUL_STOP
+    assert TOKEN not in sidecar.log_path.read_text(encoding="utf-8")
+    assert TOKEN not in sidecar.stderr_after_exit()
 
 
 def boot_settled(port: int, timeout: float) -> dict[str, object]:
@@ -792,7 +872,7 @@ class Sidecar:
             stdout=subprocess.PIPE,
             stderr=subprocess.PIPE,
             text=True,
-            env={**os.environ, "PYTHONDONTWRITEBYTECODE": "1"},
+            env={**os.environ, "PYTHONDONTWRITEBYTECODE": "1", TOKEN_VAR: TOKEN},
         )
         _STARTED.append(self.proc)
         self.raw: list[str] = []
@@ -1093,7 +1173,7 @@ def test_the_sidecar_refuses_to_start_when_its_log_folder_leads_outside(
         capture_output=True,
         text=True,
         timeout=DEADLINE,
-        env={**os.environ, "PYTHONDONTWRITEBYTECODE": "1"},
+        env={**os.environ, "PYTHONDONTWRITEBYTECODE": "1", TOKEN_VAR: TOKEN},
         check=False,
     )
     assert r.returncode == 2, r.stderr
@@ -1220,7 +1300,7 @@ def test_while_uvicorn_serves_the_stop_handlers_are_the_composition_roots() -> N
     stop = main.StopRequest()
     main.install_stop_handler(stop)
     sock = main.bind(0)
-    server = OneTick(main.server_config(create_app(_unused_container), sock))
+    server = OneTick(main.server_config(create_app(_unused_container, callers=Callers.nobody()), sock))
     stop.attach(server)
     server.run(sockets=[sock])
     assert seen == [dict.fromkeys(main.stop_signals(), stop)]
@@ -1233,7 +1313,7 @@ def test_while_uvicorn_serves_the_stop_handlers_are_the_composition_roots() -> N
 def test_the_server_config_turns_off_what_the_sidecar_does_itself() -> None:
     sock = main.bind(0)
     try:
-        config = main.server_config(create_app(_unused_container), sock)
+        config = main.server_config(create_app(_unused_container, callers=Callers.nobody()), sock)
         assert (config.host, config.port) == main.bound_address(sock)
     finally:
         sock.close()
@@ -1270,7 +1350,9 @@ def test_the_first_stop_waits_for_a_request_in_flight_and_a_second_ends_it() -> 
     container = FakeContainer(FixedAccess(Unknown()))
     sock = main.bind(0)
     port = main.bound_address(sock)[1]
-    server = main.ApiServer(main.server_config(create_app(lambda: container, routers=[health_router(), hung]), sock))
+    callers = Callers.loopback(port, TOKEN)
+    app = create_app(lambda: container, routers=[health_router(), hung], callers=callers)
+    server = main.ApiServer(main.server_config(app, sock))
     stop = main.StopRequest()
     stop.attach(server)
     serving = threading.Thread(target=server.run, kwargs={"sockets": [sock]}, daemon=True)
@@ -1278,7 +1360,9 @@ def test_the_first_stop_waits_for_a_request_in_flight_and_a_second_ends_it() -> 
     wait_until(lambda: server.started)
     client = socket.create_connection(("127.0.0.1", port), timeout=DEADLINE)
     try:
-        client.sendall(b"GET /api/test/hang HTTP/1.1\r\nHost: 127.0.0.1\r\n\r\n")
+        client.sendall(
+            f"GET /api/test/hang HTTP/1.1\r\nHost: 127.0.0.1:{port}\r\n{TOKEN_HEADER}: {TOKEN}\r\n\r\n".encode()
+        )
         assert reached.wait(DEADLINE)
         stop(signal.SIGTERM, None)
         serving.join(0.5)
@@ -1323,7 +1407,7 @@ async def sync() -> Envelope[Counted]:
     await anyio.to_thread.run_sync(blocking)
     raise AssertionError
 
-main.create_app = lambda container: create_app(container, routers=[health_router(), work])
+main.create_app = lambda container, **kw: create_app(container, routers=[health_router(), work], **kw)
 raise SystemExit(main.main(sys.argv[2:]))
 """
 
@@ -1355,7 +1439,7 @@ class SyncWorkSidecar(Sidecar):
             stdout=subprocess.PIPE,
             stderr=subprocess.PIPE,
             text=True,
-            env={**os.environ, "PYTHONDONTWRITEBYTECODE": "1", "PYTHONPATH": child_path()},
+            env={**os.environ, "PYTHONDONTWRITEBYTECODE": "1", TOKEN_VAR: TOKEN, "PYTHONPATH": child_path()},
         )
         self.raw = []
         self._pumping = threading.Thread(target=self._pump, daemon=True)
@@ -1376,7 +1460,9 @@ def test_a_second_stop_closes_the_engine_while_sync_work_is_in_flight(tmp_path: 
         port = sidecar.handshake()
         sidecar.event("engine.ready")
         client = socket.create_connection((main.LOOPBACK, port), timeout=DEADLINE)
-        client.sendall(b"GET /api/test/sync HTTP/1.1\r\nHost: 127.0.0.1\r\n\r\n")
+        client.sendall(
+            f"GET /api/test/sync HTTP/1.1\r\nHost: 127.0.0.1:{port}\r\n{TOKEN_HEADER}: {TOKEN}\r\n\r\n".encode()
+        )
         wait_until(flag.exists)
         sidecar.proc.send_signal(signal.SIGTERM)
         sidecar.proc.send_signal(signal.SIGINT)
@@ -1433,6 +1519,7 @@ def test_the_stop_handler_is_in_place_before_the_engine_can_start(
         return lambda: None
 
     monkeypatch.setattr(EventLog, "capture_process", capture_process)
+    monkeypatch.setenv(TOKEN_VAR, TOKEN)
     try:
         with pytest.raises(EngineStartAsked):
             main.main(argv(*dirs))
@@ -1523,7 +1610,7 @@ class StormedSidecar(Sidecar):
             stdout=subprocess.PIPE,
             stderr=subprocess.PIPE,
             text=True,
-            env={**os.environ, "PYTHONDONTWRITEBYTECODE": "1"},
+            env={**os.environ, "PYTHONDONTWRITEBYTECODE": "1", TOKEN_VAR: TOKEN},
         )
         self.raw = []
         self._pumping = threading.Thread(target=self._pump, daemon=True)
@@ -1587,7 +1674,7 @@ def _start(data: Path, cache: Path) -> subprocess.CompletedProcess[str]:
         capture_output=True,
         text=True,
         timeout=DEADLINE,
-        env={**os.environ, "PYTHONDONTWRITEBYTECODE": "1"},
+        env={**os.environ, "PYTHONDONTWRITEBYTECODE": "1", TOKEN_VAR: TOKEN},
         check=False,
     )
 

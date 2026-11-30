@@ -17,6 +17,7 @@ from collections.abc import Iterator
 from typing import Any, cast
 
 from app.api.app import create_app
+from app.api.callers import TOKEN_HEADER, Callers
 from app.api.container import ApiContainer
 
 HEADER = (
@@ -36,8 +37,24 @@ def _no_container() -> ApiContainer:
     raise ExportServesNoRequest
 
 
+SECURITY_SCHEME = "shellToken"
+
+
 def export_openapi() -> dict[str, Any]:
-    return create_app(_no_container).openapi()
+    """The contract, with the shell token declared as the security of every operation (S0194: the caller gate
+    refuses any request without it, `app.api.callers`). The exported app admits nobody; it is never served."""
+    doc = create_app(_no_container, callers=Callers.nobody()).openapi()
+    doc.setdefault("components", {})["securitySchemes"] = {
+        SECURITY_SCHEME: {
+            "type": "apiKey",
+            "in": "header",
+            "name": TOKEN_HEADER,
+            "description": "This launch's shell token (ADR-0040 amendment of 2026-11-30). Every request also names "
+            "the loopback address the sidecar serves in its Host header.",
+        }
+    }
+    doc["security"] = [{SECURITY_SCHEME: []}]
+    return doc
 
 
 def render(doc: dict[str, Any]) -> str:

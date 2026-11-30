@@ -307,6 +307,8 @@ class LaunchSpecTest(EnvMixin):
                             ("--workspace", dirs.workspace)):
                 self.assertEqual(argv[argv.index(flag) + 1], str(d))
             self.assertEqual(datetime.fromisoformat(argv[argv.index("--frozen-clock") + 1]), frozen)
+            # S0194: the token's variable is named on the command line; the token itself never is (argv is public)
+            self.assertEqual(argv[argv.index("--shell-token-env") + 1], harness.TOKEN_VAR)
             foreign = harness.Dirs(home=dirs.home, app_local_data=self.live, app_cache=dirs.app_cache,
                                    workspace=dirs.workspace)
             with self.assertRaises(harness.Refused):
@@ -323,8 +325,17 @@ class LaunchSpecTest(EnvMixin):
             self.assertEqual(env["HOME"], str(dirs.home))
             self.assertLessEqual(set(env), {"PATH", "TZ", "HOME", "LANG", "PYTHONDONTWRITEBYTECODE", "SYSTEMROOT"})
             self.assertNotIn("FT_LIVE_DATA", env)
+            self.assertNotIn(harness.TOKEN_VAR, env)  # S0194: only the sidecar's own environment holds the token
         finally:
             root.remove()
+
+    def test_S0194_the_sidecar_alone_gets_a_fresh_valid_token_in_its_environment(self) -> None:
+        env = {"PATH": "/bin"}
+        token = harness.new_token()
+        self.assertRegex(token, r"^[A-Za-z0-9_-]{43}$")
+        self.assertNotEqual(token, harness.new_token())
+        self.assertEqual(harness.sidecar_env(env, token), {"PATH": "/bin", harness.TOKEN_VAR: token})
+        self.assertEqual(env, {"PATH": "/bin"})
 
 
 class ProfileTest(unittest.TestCase):
@@ -432,6 +443,10 @@ class EngineTest(EnvMixin):
     """The harness starts a real engine per worker (S0038; BL-0083): the sidecar gets the repo's engine venv, and a
     run whose engine did not start is refused, not handed to a worker."""
 
+    def test_S0194_the_token_header_is_the_sidecars(self) -> None:
+        source = (REPO / "backend/src/app/api/callers.py").read_text(encoding="utf-8")
+        self.assertIn(f'TOKEN_HEADER = "{harness.TOKEN_HEADER}"', source)
+
     def test_the_sidecar_gets_the_repos_engine_venv(self) -> None:
         root = harness.TempRoot(parent=self.base)
         try:
@@ -502,7 +517,7 @@ class _FakeSidecar(ThreadingHTTPServer):
     """A loopback server that answers `GET /health` with a fixed status and body (bytes)."""
 
     def __init__(self, status: int, body: bytes) -> None:
-        self.status, self.body, self.paths = status, body, []
+        self.status, self.body, self.paths, self.tokens = status, body, [], []
         super().__init__(("127.0.0.1", 0), _FakeHandler)
 
 
@@ -511,6 +526,7 @@ class _FakeHandler(BaseHTTPRequestHandler):
 
     def do_GET(self) -> None:  # noqa: N802 (http.server's name)
         self.server.paths.append(self.path)
+        self.server.tokens.append(self.headers.get("X-FT-Token"))
         self.send_response(self.server.status)
         self.send_header("Content-Type", "application/json")
         self.send_header("Content-Length", str(len(self.server.body)))
@@ -521,6 +537,7 @@ class _FakeHandler(BaseHTTPRequestHandler):
         pass
 
 
+TOKEN = "t" * 43  # a well-formed shell token (S0194)
 META = {"request_id": "r", "workspace_id": None, "ledger_version": None, "config_version": None}
 ENGINE = {"state": "ready", "stop": None, "exit_code": None, "signal": None}  # S0177: the engine's live status
 HEALTH = {"status": "ok", "version": "0.4.0.dev0", "engine": ENGINE}
@@ -543,8 +560,9 @@ class HealthProbeTest(unittest.TestCase):
 
     def test_a_sidecar_that_serves_health_with_its_version_passes(self) -> None:
         server = self.serve(200, health_body())
-        harness.probe(server.server_address[1], "0.4.0.dev0")
+        harness.probe(server.server_address[1], "0.4.0.dev0", TOKEN)
         self.assertEqual(server.paths, ["/health"])
+        self.assertEqual(server.tokens, [TOKEN])  # S0194: the run's own token on every probe
 
     def test_any_other_answer_refuses_the_run(self) -> None:
         cases = {
@@ -573,14 +591,14 @@ class HealthProbeTest(unittest.TestCase):
             with self.subTest(case=name):
                 server = self.serve(status, body)
                 with self.assertRaises(harness.Refused):
-                    harness.probe(server.server_address[1], "0.4.0.dev0")
+                    harness.probe(server.server_address[1], "0.4.0.dev0", TOKEN)
 
     def test_nothing_answering_refuses_the_run(self) -> None:
         server = _FakeSidecar(200, b"")
         port = server.server_address[1]
         server.server_close()  # the port is free again: nothing listens there
         with self.assertRaises(harness.Refused):
-            harness.probe(port, "0.4.0.dev0")
+            harness.probe(port, "0.4.0.dev0", TOKEN)
 
 
 def boot_body(app_phase: str = "APP_READY", ws_phase: str | None = "READY", engine: object = None) -> bytes:
@@ -602,8 +620,9 @@ class BootProbeTest(unittest.TestCase):
 
     def test_a_ready_boot_passes(self) -> None:
         server = self.serve(200, boot_body())
-        harness.probe_boot(server.server_address[1])
+        harness.probe_boot(server.server_address[1], TOKEN)
         self.assertEqual(server.paths, ["/api/boot"])
+        self.assertEqual(server.tokens, [TOKEN])
 
     def test_any_other_end_refuses_the_run(self) -> None:
         cases = {
@@ -618,16 +637,16 @@ class BootProbeTest(unittest.TestCase):
             with self.subTest(case=name):
                 server = self.serve(200, body)
                 with self.assertRaises(harness.Refused):
-                    harness.probe_boot(server.server_address[1])
+                    harness.probe_boot(server.server_address[1], TOKEN)
         server = self.serve(500, boot_body())
         with self.assertRaises(harness.Refused):
-            harness.probe_boot(server.server_address[1])
+            harness.probe_boot(server.server_address[1], TOKEN)
 
     def test_a_boot_that_opens_its_workspace_is_asked_again_until_it_is_ready(self) -> None:
         """S0184: the workspace is `OPENING` while the boot's open runs; the probe waits for its end."""
         server = self.serve(200, boot_body(ws_phase="OPENING"))
         with self.assertRaises(harness.Refused):
-            harness.probe_boot(server.server_address[1], timeout=0.5)
+            harness.probe_boot(server.server_address[1], TOKEN, timeout=0.5)
         self.assertGreater(len(server.paths), 1)  # it asked again while opening
 
     def test_an_open_that_did_not_open_refuses_the_run(self) -> None:
@@ -635,12 +654,12 @@ class BootProbeTest(unittest.TestCase):
             with self.subTest(phase=ws_phase):
                 server = self.serve(200, boot_body(ws_phase=ws_phase))
                 with self.assertRaises(harness.Refused):
-                    harness.probe_boot(server.server_address[1])
+                    harness.probe_boot(server.server_address[1], TOKEN)
 
     def test_a_boot_that_never_ends_recovering_refuses_the_run_at_the_hang_limit(self) -> None:
         server = self.serve(200, boot_body(app_phase="RECOVERING", ws_phase=None))
         with self.assertRaises(harness.Refused):
-            harness.probe_boot(server.server_address[1], timeout=0.5)
+            harness.probe_boot(server.server_address[1], TOKEN, timeout=0.5)
         self.assertGreater(len(server.paths), 1)  # it asked again while recovering
 
 
@@ -683,8 +702,15 @@ class EndToEndTest(EnvMixin):
             assert m is not None, backend
             port = int(m.group(1))
             self.assertNotEqual(port, harness.OWNER_PORT)
+            token = run["token"]
+            self.assertRegex(token, r"^[A-Za-z0-9_-]{43}$")
             conn = http.client.HTTPConnection("127.0.0.1", port, timeout=10)
-            conn.request("GET", "/health")  # S0048: the sidecar serves the API
+            conn.request("GET", "/health")  # S0194: without the token the sidecar answers nothing but its refusal
+            refused = conn.getresponse()
+            self.assertEqual((refused.status, json.loads(refused.read())["error"]["code"]), (403, "CALLER_NOT_ALLOWED"))
+            conn.close()
+            conn = http.client.HTTPConnection("127.0.0.1", port, timeout=10)
+            conn.request("GET", "/health", headers={"X-FT-Token": token})  # S0048: the sidecar serves the API
             health = conn.getresponse()
             self.assertEqual(health.status, 200)
             data = json.loads(health.read())["data"]
@@ -693,7 +719,7 @@ class EndToEndTest(EnvMixin):
             self.assertEqual(data["engine"]["state"], "idle")
             conn.close()
             conn = http.client.HTTPConnection("127.0.0.1", port, timeout=10)
-            conn.request("GET", "/api/boot")  # S0175: the demo is a workspace, and it boots READY
+            conn.request("GET", "/api/boot", headers={"X-FT-Token": token})  # S0175: the demo boots READY
             boot = json.loads(conn.getresponse().read())["data"]
             self.assertEqual((boot["app"]["phase"], boot["workspace"]["phase"], boot["engine"]),
                              ("APP_READY", "READY", None))

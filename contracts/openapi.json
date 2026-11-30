@@ -726,6 +726,76 @@
         "title": "BootWorkspace",
         "type": "object"
       },
+      "CallerNotAllowedError": {
+        "properties": {
+          "class": {
+            "const": "forbidden",
+            "title": "Class",
+            "type": "string"
+          },
+          "code": {
+            "const": "CALLER_NOT_ALLOWED",
+            "title": "Code",
+            "type": "string"
+          },
+          "correlation_id": {
+            "title": "Correlation Id",
+            "type": "string"
+          },
+          "data_safe": {
+            "title": "Data Safe",
+            "type": "boolean"
+          },
+          "details": {
+            "title": "Details",
+            "type": "null"
+          },
+          "issues": {
+            "items": {
+              "$ref": "#/components/schemas/Issue"
+            },
+            "title": "Issues",
+            "type": "array"
+          },
+          "message": {
+            "title": "Message",
+            "type": "string"
+          },
+          "next_step": {
+            "title": "Next Step",
+            "type": "string"
+          },
+          "retry_after_ms": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Retry After Ms"
+          },
+          "retryable": {
+            "title": "Retryable",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "code",
+          "class",
+          "message",
+          "data_safe",
+          "next_step",
+          "issues",
+          "retryable",
+          "retry_after_ms",
+          "details",
+          "correlation_id"
+        ],
+        "title": "CallerNotAllowedError",
+        "type": "object"
+      },
       "ChangeNotSavedDetails": {
         "description": "A save that did not happen, and why (engine-jobs §6.1 step 8's refusals, §6.4, §6.6, §11; S0063). `path`: the\nfile it is about (an I/O error's file); `folder` and `acl_entry`: for `permission`, the folder and the ACL entry\n(in `chmod`'s words, no subject) that stop it, for `linked_folder` the link in place of the save's own folder, for\n`folder_appeared` the folder that appeared, for `app_folder_missing` the app's folder, for `outside_folder` the test\ncopy's folder the save is confined to (`path`: the file that led out of it, when known), for an `io_error` with no\n`path` the network share's folder whose sync refused it (S0148, BL-0306); `unchanged`: every file\nthe save would write was hashed again and equals its bytes before the save (only then may the user read \"Your\nledger is unchanged\"); `changed`: the first file that re-hash found not at those bytes (None when none was found,\nor when it could not read a file; S0100, BL-0163 (b)). The UI words each reason\n(`app.platform.engine_jobs.save_text.not_saved_text`).",
         "properties": {
@@ -1615,6 +1685,7 @@
                 "ACK_UNEXPECTED": "#/components/schemas/AckUnexpectedError",
                 "APP_CONFIG_INVALID": "#/components/schemas/AppConfigInvalidError",
                 "APP_CONFIG_UNREADABLE": "#/components/schemas/AppConfigUnreadableError",
+                "CALLER_NOT_ALLOWED": "#/components/schemas/CallerNotAllowedError",
                 "CHANGE_NOT_SAVED": "#/components/schemas/ChangeNotSavedError",
                 "CHANGE_OUTCOME_UNKNOWN": "#/components/schemas/ChangeOutcomeUnknownError",
                 "CONFIRMATION_CHANGED": "#/components/schemas/ConfirmationChangedError",
@@ -1636,6 +1707,7 @@
                 "PLAN_UNKNOWN": "#/components/schemas/PlanUnknownError",
                 "PREVIEW_STALE": "#/components/schemas/PreviewStaleError",
                 "RECOVERY_BLOCKED": "#/components/schemas/RecoveryBlockedError",
+                "REQUEST_TOO_LARGE": "#/components/schemas/RequestTooLargeError",
                 "ROUTE_NOT_FOUND": "#/components/schemas/RouteNotFoundError",
                 "SWITCH_BROKEN": "#/components/schemas/SwitchBrokenError",
                 "UNPROMOTED_MUTATOR_ON_REAL_LEDGER": "#/components/schemas/UnpromotedMutatorOnRealLedgerError",
@@ -1759,6 +1831,12 @@
               },
               {
                 "$ref": "#/components/schemas/ConfirmationChangedError"
+              },
+              {
+                "$ref": "#/components/schemas/CallerNotAllowedError"
+              },
+              {
+                "$ref": "#/components/schemas/RequestTooLargeError"
               },
               {
                 "$ref": "#/components/schemas/InternalError"
@@ -3584,6 +3662,76 @@
         "title": "RecoveryOffer",
         "type": "object"
       },
+      "RequestTooLargeError": {
+        "properties": {
+          "class": {
+            "const": "invalid",
+            "title": "Class",
+            "type": "string"
+          },
+          "code": {
+            "const": "REQUEST_TOO_LARGE",
+            "title": "Code",
+            "type": "string"
+          },
+          "correlation_id": {
+            "title": "Correlation Id",
+            "type": "string"
+          },
+          "data_safe": {
+            "title": "Data Safe",
+            "type": "boolean"
+          },
+          "details": {
+            "title": "Details",
+            "type": "null"
+          },
+          "issues": {
+            "items": {
+              "$ref": "#/components/schemas/Issue"
+            },
+            "title": "Issues",
+            "type": "array"
+          },
+          "message": {
+            "title": "Message",
+            "type": "string"
+          },
+          "next_step": {
+            "title": "Next Step",
+            "type": "string"
+          },
+          "retry_after_ms": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Retry After Ms"
+          },
+          "retryable": {
+            "title": "Retryable",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "code",
+          "class",
+          "message",
+          "data_safe",
+          "next_step",
+          "issues",
+          "retryable",
+          "retry_after_ms",
+          "details",
+          "correlation_id"
+        ],
+        "title": "RequestTooLargeError",
+        "type": "object"
+      },
       "RouteNotFoundError": {
         "properties": {
           "class": {
@@ -5058,6 +5206,14 @@
         "title": "WsConfigInvalidProblem",
         "type": "object"
       }
+    },
+    "securitySchemes": {
+      "shellToken": {
+        "description": "This launch's shell token (ADR-0040 amendment of 2026-11-30). Every request also names the loopback address the sidecar serves in its Host header.",
+        "in": "header",
+        "name": "X-FT-Token",
+        "type": "apiKey"
+      }
     }
   },
   "info": {
@@ -5372,5 +5528,10 @@
         "x-ft-writes": "none"
       }
     }
-  }
+  },
+  "security": [
+    {
+      "shellToken": []
+    }
+  ]
 }

@@ -2,6 +2,7 @@
 
 Pointers only. Package map, dependency rules and pins: `design/ARCHITECTURE.md` §2 and §10. Principles: `design/ENGINEERING.md`. Write safety: the D1 contract ADRs in `design/decisions/` and INV-01, INV-22.
 
+- **Who may call** (S0194, `app.api.callers`): `create_app` takes `callers=` (no default); every request needs our `Host` and the shell token, else `CALLER_NOT_ALLOWED` before any route. Tests build apps with `tests.api.support.create_app` and its `Client`, which send both; `app.main` needs `--shell-token-env NAME` with a valid token in that variable.
 - Python and Beancount versions are pinned on purpose (ADR-0004); lock with `uv`, never install outside the lockfile.
 - This is the main sidecar (GPLv3): it **never imports Beancount**; Beancount lives in the separate ledger engine (`engine/`, ADR-0054; `.importlinter`, `tests/architecture/` and `scripts/check_engine_boundary.py` enforce it). Ledger work goes through `app.platform.engine.EnginePort` only; never import `ledger_engine`. No module-level mutable state outside the allowlist (INV-11).
 - The engine tests here (`tests/platform/test_engine_client.py`) spawn the real engine from `engine/.venv`: run `uv sync --locked` in `engine/` too.

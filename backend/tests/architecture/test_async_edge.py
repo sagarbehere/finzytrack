@@ -34,6 +34,17 @@ ROOTS: dict[str, str] = {
 MEMORY = "in memory"
 REVIEWED: dict[tuple[str, str], str] = {
     ("app.api.envelope:context_of", "request.scope.get"): "a dict read of the ASGI scope",
+    # S0194: the caller gate, before the edge: header comparisons and the body's messages, all in memory
+    ("app.api.callers:CallerGate.__call__", "scope.get"): "a dict read of the ASGI scope",
+    ("app.api.callers:CallerGate.__call__", "self.callers.admits"): (
+        "`Callers.admits`: compares the request's headers with the admitted Host values and the token "
+        "(`hmac.compare_digest`), in memory"
+    ),
+    ("app.api.callers:CallerGate.__call__.replay", "body.pop"): "hands on a body message already read (memory)",
+    ("app.api.callers:_declared_length", "values[0].isdigit"): MEMORY,
+    ("app.api.callers:_read_body", "messages.append"): MEMORY,
+    ("app.api.callers:_read_body", "message.get"): "a dict read of an ASGI message",
+    ("app.api.callers:_refuse", "JSONResponse"): "Starlette renders the body to bytes in memory",
     ("app.api.boot:boot_router.boot", "container.boot.state"): (
         "one attribute read of the boot's published state (`app.boot.sequence.Boot.state`, S0173); the words are built "
         "on a worker thread"
@@ -105,6 +116,7 @@ def test_the_walk_reaches_the_edge_and_every_route() -> None:
     found = walk(index(), tuple(ROOTS))
     keys = {f.key for f in found.reached}
     assert {
+        "app.api.callers:CallerGate.__call__",
         "app.api.errors:Edge.__call__",
         "app.api.errors:on_domain_error",
         "app.api.errors:_internal",

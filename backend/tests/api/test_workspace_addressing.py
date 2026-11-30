@@ -17,7 +17,6 @@ from typing import Any, cast, get_args
 import httpx
 import pytest
 
-from app.api import create_app
 from app.api.health import health_router
 from app.platform.errors import NotReadyPhase
 from app.workspaces.access import (
@@ -29,7 +28,7 @@ from app.workspaces.access import (
     Unknown,
     WorkspaceKey,
 )
-from tests.api.support import FakeContainer, FixedAccess, body, client, make_app, probe_router
+from tests.api.support import FakeContainer, FixedAccess, body, client, create_app, make_app, probe_router
 
 PERSONAL = WorkspaceKey("personal")
 BUSINESS = WorkspaceKey("business")

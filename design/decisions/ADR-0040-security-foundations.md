@@ -2,7 +2,7 @@
 
 This record states the security requirements every v0.4 build meets from the start, and how security work is handled in a public repo.
 
-- **Status:** Accepted. Amended 2026-10-29 (S0056): no trust prompt on desktop in v0.4.0 (a same-day amendment that asked for one is superseded).
+- **Status:** Accepted. Amended 2026-10-29 (S0056): no trust prompt on desktop in v0.4.0 (a same-day amendment that asked for one is superseded). Amended 2026-11-30 (S0194): the shell token on every API request, and a `Host` check.
 - **Date:** 2026-10-24
 - **Deciders:** owner
 - **Area:** security, privacy
@@ -66,6 +66,17 @@ Owner, 2026-10-29, in session, after the S0056 verifier found that one more of B
 - **The seam stays.** `LoadPolicy` is still asked before every file read, plugin, code folder and documents root, so a later trust prompt (BL-0156, `post-v0.4`) and the hosted body (ADR-0041) need no change to the load.
 - **Moot:** the question of the S0056 verifier (F3, second part) whether the pre-trust scan of a ledger's code reads includes outside any confinement: there is no pre-trust scan in v0.4.0. Also moot: which of Beancount's own plugins evaluate their config (F1) and whether the trust key holds each config's text (F2); BL-0156 records both for whoever builds the prompt.
 - INV-03 is unchanged: every ledger loads in full, as Beancount loads it. CAP-WS-TRUST is `deferred`; L11-02, L11-06 and L11.M-1 are `post-v0.4` (only their hosted body is left).
+
+## Amendment (2026-11-30): who may call the local API: the shell token on every request, and a `Host` check
+
+Owner, 2026-10-28, in session (`design/inbox/answered/20261028-local-api-callers.md`): "For the model, let's go with B. For the security question, option 1." (the model part answers another question). Option 1: "Every API request carries the shell token (a header the window sends, from the shell's injection script; the browser and headless builds get it another way, decided with BL-0095), and the server also refuses a `Host` header other than `127.0.0.1:<port>` or `localhost:<port>`." Built in S0194 (BL-0115).
+
+- **Why.** The sidecar serves HTTP on a loopback port, and any web page open in the user's browser can reach it. Example: while Finzytrack runs, the user visits a hostile page. The page tries ports one by one. It can send `POST /api/app/quiesce` as a simple request, which the browser sends without asking first (a write by CSRF); and by pointing its own domain at `127.0.0.1` (DNS rebinding) it can read answers such as `GET /api/boot`. The page has neither the shell's token nor a `Host` of ours, so both attacks fail.
+- **Replaces** the decision's "path-taking endpoints … require the shell token" for loopback: **every** request needs it, `/health` included (refuse first: every caller starts the sidecar and holds the token from the start). The LAN rule for path-taking endpoints stays as written.
+- **The caller gate** (`app.api.callers.CallerGate`) is the outermost of the API's middlewares, so it runs before the edge makes a request context, calls the container or reads the body. It admits a request only with exactly one `Host` header that is byte for byte `127.0.0.1:<port>` or `localhost:<port>` for the bound port, and exactly one `X-FT-Token` header equal to the launch's token (compared in constant time). Anything else answers `403 CALLER_NOT_ALLOWED` (one code for both checks, no details, not logged). Then a body over 1 MiB answers `422 REQUEST_TOO_LARGE` before any route runs; a caller without the token never has its body read.
+- **The token's way in.** The shell makes it (32 random bytes, base64url), passes it to the sidecar only in the environment variable that `--shell-token-env` names (never in argv, which other local users can list), and to the window in its initialization script as `window.__FT_SHELL__ = {token}`; the window sends it on every request. The sidecar removes the variable from its own environment and refuses to start without a valid token (exit 2, before anything is written). The token is never logged and never in a URL (INV-23). The shell's half lands with its supervisor (BL-0095); the acceptance harness does the same today.
+- **No CORS** (unchanged): a page of another origin cannot send the token header without a preflight, and the sidecar answers none. So the desktop window loads from the sidecar's own origin, or BL-0095 decides an allowance for exactly the window's origin.
+- **Not covered:** a local program running as the same user can read the sidecar's environment or the window's memory; the token keeps out web pages and other users, not malware with the user's rights.
 
 ## References
 

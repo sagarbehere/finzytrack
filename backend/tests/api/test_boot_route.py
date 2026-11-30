@@ -17,7 +17,6 @@ from typing import Any, get_args
 
 import pytest
 
-from app.api import create_app
 from app.api.boot import boot_router
 from app.api.health import health_router
 from app.boot.core import (
@@ -61,7 +60,7 @@ from app.platform.errors import (
 from app.workspaces.access import Unknown
 from app.workspaces.format.assess import ConfigInvalid, LedgerUnavailable, Look, Newer, WorkspaceProbe
 from app.workspaces.format.manifest import LineageId
-from tests.api.support import VERSION, FakeContainer, FixedAccess, FixedBoot, body, client
+from tests.api.support import VERSION, FakeContainer, FixedAccess, FixedBoot, body, client, create_app
 
 pytestmark = pytest.mark.cap("CAP-DATA-BOOT")
 

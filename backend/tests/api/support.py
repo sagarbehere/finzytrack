@@ -19,7 +19,8 @@ from fastapi.responses import StreamingResponse
 from pydantic import BaseModel
 from starlette.exceptions import HTTPException
 
-from app.api import create_app
+from app.api import create_app as product_create_app
+from app.api.callers import TOKEN_HEADER, Callers
 from app.api.envelope import Envelope, ok
 from app.api.health import health_router
 from app.api.routes import declare
@@ -35,6 +36,16 @@ from app.workspaces.access import Access, WorkspaceKey
 from app.workspaces.switch import initial as initial_switch
 
 VERSION = "9.9.9-test"
+
+PORT = 47_001
+TOKEN = "test-shell-token-" + "0" * 24
+CALLERS = Callers.loopback(PORT, TOKEN)
+"""The callers the tests' apps admit (S0194): `Client` sends this Host and token on every request."""
+
+
+def create_app(container_factory: Any, routers: Sequence[APIRouter] | None = None) -> FastAPI:
+    """`app.api.create_app` admitting the tests' `Client` (S0194; `tests/api/test_callers.py` tests the gate)."""
+    return product_create_app(container_factory, routers, callers=CALLERS)
 
 
 class SequentialIds:
@@ -232,7 +243,12 @@ class Client:
     def request(self, method: str, url: str, **kw: Any) -> httpx.Response:
         async def go() -> httpx.Response:
             transport = httpx.ASGITransport(app=self.app, raise_app_exceptions=self.raise_app_exceptions)
-            async with httpx.AsyncClient(transport=transport, base_url="http://test", cookies=self.cookies) as c:
+            async with httpx.AsyncClient(
+                transport=transport,
+                base_url=f"http://127.0.0.1:{PORT}",
+                headers={TOKEN_HEADER: TOKEN},
+                cookies=self.cookies,
+            ) as c:
                 return await c.request(method, url, **kw)
 
         return asyncio.run(go())
