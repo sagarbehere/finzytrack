@@ -363,6 +363,17 @@ def test_a_recover_all_beside_a_waiting_create_says_both_facts_and_no_save_sente
     assert view.text == "Finishing your last change…"
 
 
+@pytest.mark.parametrize("queued", [False, True], ids=["running", "queued"])
+def test_a_create_alone_never_asks_to_reopen_first(queued: bool) -> None:
+    """§11: the reopen sentence only with a save running or a recover-all running or waiting (S0190). A create or
+    copy alone is neither, and Quit anyway's cut of one never touches the open ledger's files (§8.2). Must-not-pass:
+    the reopen sentence for a create (verifier S0190 F1, mutant `... or facts.making:`)."""
+    state = quit_state(queued=(CREATE,)) if queued else quit_state(running=Running(CREATE))
+    view = quit_view(state)
+    assert view.facts.making == 1
+    assert REOPEN_LINE not in (view.confirm or "")
+
+
 def test_a_save_running_beside_a_waiting_recover_all_says_the_reopen_sentence_once_at_the_end() -> None:
     """A switch's recover-all queued behind a confirmed save: both facts, then the reopen sentence once (S0190)."""
     view = quit_view(quit_state(running=Running(SAVE), queued=(RECOVER,)))

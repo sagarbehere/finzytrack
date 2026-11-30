@@ -15,14 +15,13 @@ BL-0154).
   `IDLE` before any quit.
 
 Every answer is `QuitData`: `phase` (`IDLE` before any quit, `FINISHING` while work that must finish is queued or
-running, `DONE` once none is: the shell may stop the sidecar), `text` ("Finishing your last change…", or "Checking
-for unfinished saves…" with only a recover-all left), `quit_anyway` (offered while finishing), `confirm` (Quit
-anyway's confirmation, each sentence only when its fact holds: "Quit now? The change being saved may be undone the
-next time Finzytrack starts. N more changes waiting to be saved will not be saved. Open Finzytrack again before you
-use your ledger files in another program." while a save runs; "Quit now? Finzytrack will finish undoing interrupted
-saves the next time it starts. Open Finzytrack again before you use your ledger files in another program." while a
-recover-all runs or waits) and the facts they come from. A step
-that did not run (an internal error, logged) answers `INTERNAL`.
+running, `DONE` once none is: the shell may stop the sidecar), `text` ("Finishing your last change…", or "Checking for
+unfinished saves…" with only a recover-all left), `quit_anyway` (offered while finishing), `confirm` (Quit anyway's
+confirmation, each sentence only when its fact holds: "Quit now? The change being saved may be undone the next time
+Finzytrack starts. N more changes waiting to be saved will not be saved. Open Finzytrack again before you use your
+ledger files in another program." while a save runs; "Quit now? Finzytrack will finish undoing interrupted saves the
+next time it starts. Open Finzytrack again before you use your ledger files in another program." while a recover-all
+runs or waits) and the facts they come from. A step that did not run (an internal error, logged) answers `INTERNAL`.
 The screens are slice 10's, after the owner's mock-up (ADR-0071).
 """
 

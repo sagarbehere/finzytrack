@@ -57,11 +57,11 @@ recovering screen)."""
 QUIT_NOW: Final = "Quit now?"
 QUIT_SAVE_CUT: Final = "The change being saved may be undone the next time Finzytrack starts."
 QUIT_RECOVERY_CUT: Final = "Finzytrack will finish undoing interrupted saves the next time it starts."
+# QUIT_REOPEN_FIRST is said last, once, with a save running or a recover-all running or waiting (owner, 2026-11-30,
+# S0190; it replaced "Your ledger stays safe."): a save Quit anyway cuts past its commit point, and an interrupted
+# save a cut or waiting recover-all has not undone yet, can leave the ledger files mixed on disk until the next
+# start's recover-all (§9.3). Not said while saves only wait: Quit anyway removes them before they write anything.
 QUIT_REOPEN_FIRST: Final = "Open Finzytrack again before you use your ledger files in another program."
-"""Said last, once, with a save running or a recover-all running or waiting (owner, 2026-11-30, S0190; it replaced
-"Your ledger stays safe."): a save Quit anyway cuts past its commit point, and an interrupted save a cut or waiting
-recover-all has not undone yet, can leave the ledger files mixed on disk until the next start's recover-all (§9.3).
-Not said while saves only wait: Quit anyway removes them before they write anything."""
 """§11's two Quit anyway confirmations (§9.3 step 3; S0189), sentence by sentence (`quit_confirm`)."""
 
 

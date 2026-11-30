@@ -27,5 +27,16 @@
 - Population: the old sentence's every product use, by `git grep "stays safe\|QUIT_SAFE"`: 1 constant, 1 use in `quit_confirm`, 1 API docstring, 1 generated page row, 2 spec places (§9.3 limit, §11 row), the pins in 3 test files, the generator's row description → all changed; journal history (S0189 brief and verifier rows, S0179 cut-table row 21) left as history.
 
 ## Verifier
+- Round 1, verifier head 6cf80acb: PASS WITH FINDINGS, risk Low unchanged; backend suite 4553 passed. Three Lows, tests and docstrings only; no further round (review budget).
+
+| ID | Severity | Class | Disposition |
+|---|---|---|---|
+| F1 | Low | c | Fixed: `test_engine_jobs_text.py::test_a_create_alone_never_asks_to_reopen_first` (running and queued; the verifier's proposed test in the file's style). It kills the surviving mutant `if facts.saving or facts.recovering or facts.making:` (seeded by hand: 2 failed, 41 passed; restored: 43 passed). |
+| F2 | Low | d | Fixed: the group string "§11's two Quit anyway confirmations …" follows the four confirmation constants again; the reopen sentence's reason is a comment above `QUIT_REOPEN_FIRST` (`text.py`). |
+| F3 | Low | d | Fixed: `quit.py`'s module docstring paragraph reflowed. |
+
+- **The orchestrator's question (verifier's answer):** the reopen sentence is right for a waiting recover-all too: the interrupted saves it was queued to undo are already mixed on disk, so the files stay mixed until the next start's recover-all.
+- **Landing gates:** `test_engine_jobs_text.py` 43 passed; ruff format/check and pyright on the touched files; the push gate runs the rest.
 
 ## Retro
+- One honest sentence took a hand-off, an owner round and a review round; the surviving mutant shows a condition's negative case (a create alone) needs its own pin even in a text-only slice.
