@@ -477,6 +477,22 @@ describe('[CAP-WS-SWITCH] until the switch and the quit are known, the shell is 
     await settle()
     expect(links()).toBe(9)
   })
+
+  it('after both first reads failed, one Try again reads the switch and the quit again (verifier round 2, R2-2)', async () => {
+    const server = fakeServer(
+      routes({
+        'GET /api/switch': [new TypeError('Failed to fetch'), S.IDLE],
+        'GET /api/app/quiesce': [new TypeError('Failed to fetch'), Q.IDLE],
+      }),
+    )
+    await mountShell(server)
+    await pass(100)
+    await settle()
+    expect(links()).toBe(0)
+    button('Try again')?.click()
+    await settle()
+    expect(links()).toBe(9)
+  })
 })
 
 describe('[CAP-WS-SWITCH] [INV-33] focus (V3, V6) and presses that name nothing', () => {
