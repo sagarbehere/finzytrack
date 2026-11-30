@@ -825,3 +825,11 @@ Format:
 - Why: the owner's rule that a time limit on a gate check is a hang detector relative to the check's history (S0034) applied to the check, not to the tests inside it; vitest's defaults are fixed budgets of exactly the kind the rule forbids.
 - Expected effect: no push fails because a unit test was slow under load. Metric: pushes that fail on a test time limit and pass on rerun (expected zero); the gate timer's hang stops of the frontend unit tests.
 - Status: new.
+
+## IMP-0090: implementers run the meta-tests after adding an engine-jobs limit (S0189 retro, 2026-11-30)
+- Trigger: the limits-index meta-test (`scripts/tests/test_engine_jobs_limits.py`) caught a §9 limit missing from engine-jobs §15 three times in two slices (S0187 once, S0189 twice), each time only at the orchestrator's stop hook, after the implementer believed it was done.
+- What changed: process (a tightening, applied by the orchestrator and approved afterwards, PROCESS.md §9): `.claude/agents/implementer.md` gains one rule: after adding or renaming a "Limit" in `design/specs/engine-jobs.md`, run `python3 scripts/run_meta_tests.py` before committing.
+- PROCESS.md section: none (the agent definition only).
+- Why: the check is cheap (about 45 s) and was always right (0 false positives); running it at the edit instead of at the stop hook saves a round trip.
+- Expected effect: no stop-hook failure for a missing §15 entry. Metric: stop-hook catches of this check per slice (expected zero).
+- Status: new; awaiting the owner's approval.
