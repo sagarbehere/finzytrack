@@ -534,7 +534,7 @@ RECOVERY: tuple[Row, ...] = (
     ("msg:recovery.not_tried", "`not_tried`", lambda: _screen(_blocking("not_tried"))),
     (
         "msg:recovery.failed_engine",
-        "`failed`, the engine stopped during the try",
+        "`failed`, the engine stopped during the try or a delete (S0191 V2-1)",
         lambda: _screen(_blocking("failed", ENGINE_STOPPED)),
     ),
     (

@@ -171,8 +171,9 @@ def test_failed_with_no_read_permission_says_to_check_the_permissions() -> None:
 
 
 def test_an_engine_that_stopped_while_undoing() -> None:
+    """S0191 round 2 V2-1: the same words for a lost try and a lost delete, so they name neither step."""
     message = blocked_screen(Blocking(J, "failed", ENGINE_STOPPED), WS).message
-    assert "stopped while it was undoing it" in message
+    assert message.endswith(" The ledger engine stopped while it was working on it. Press Retry to try again."), message
 
 
 def test_nothing_listed_blocks_every_open_with_retry() -> None:

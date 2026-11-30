@@ -37,7 +37,7 @@ from app.platform.engine_jobs.recovery import (
     recover_all_spec,
     recover_all_work,
 )
-from app.platform.engine_jobs.recovery_text import not_recovered_screen
+from app.platform.engine_jobs.recovery_text import blocked_screen, not_recovered_screen
 from app.platform.engine_jobs.scheduler import Done, EngineJobs, Failed, JobContext, JobTicket, no_engine_reason
 from app.platform.errors import EngineStoppedDetails, EngineUnavailableDetails, ErrorCode, JobCancelledDetails, error
 from tests.host_paths import host
@@ -429,7 +429,7 @@ def test_S0191_must_not_pass_a_keep_that_did_not_happen_is_never_followed_by_a_t
 def test_S0191_must_not_pass_a_keep_whose_call_was_lost_is_told_as_a_keep_never_as_an_undo(lost: object) -> None:
     """Round 1 V3, RT-F1: the engine died, our Cancel cut the call, or the engine refused the op: the Keep may or may
     not have happened (the rename may be done). Its journal is not tried, and it blocks `failed` with `keep_not_done`
-    (never `engine_stopped` "while it was undoing it", `cancelled` "Press Retry to undo it", or a refusal's "Press
+    (never `engine_stopped`, a lost step's words, `cancelled` "Press Retry to undo it", or a refusal's "Press
     Retry"), so its next screen never pushes the undo the user chose against."""
     s = Script(
         {
@@ -444,6 +444,29 @@ def test_S0191_must_not_pass_a_keep_whose_call_was_lost_is_told_as_a_keep_never_
     assert (b.journal.name, b.reason, b.cause) == ("s1-j1", "failed", "keep_not_done")
     assert [(a.outcome.outcome) for a in report.actions] == ["failed"]
     every_journal_ends_once(report, {"s1-j1", "s1-j2"})
+
+
+@pytest.mark.parametrize(
+    "action",
+    [
+        DeleteKept(JD1, "s1-j1", host("/L/a.bean"), "a.bean.kept-s1-j1", "b" * 64),
+        DeleteCreated(JD1, "s1-j1", host("/L/p"), "0" * 64),
+    ],
+    ids=["delete_kept", "delete_created"],
+)
+def test_S0191_a_lost_delete_is_never_told_as_an_undo(action: DeleteKept | DeleteCreated) -> None:
+    """Round 2 V2-1 (the verifier's repro): a delete whose call the engine's death cut settles `failed` with
+    `engine_stopped`; its screen names no step the engine was not on ("while it was undoing it") and keeps Retry,
+    the right next step after a lost delete (§8.1: a delete refused or failed leaves its journal to its try)."""
+    s = Script(
+        {"recover_list": [listing(listed("s1-j1"))], "recover_act": [CRASHED], "recover_try": [tried("resolved")]}
+    )
+    report = run(s, action)
+    (b,) = report.blocking
+    assert (b.reason, b.cause) == ("failed", ENGINE_STOPPED)
+    message = blocked_screen(b, "Personal").message
+    assert "undoing" not in message, message
+    assert message.endswith(" The ledger engine stopped while it was working on it. Press Retry to try again."), message
 
 
 def test_a_cancel_during_an_action_marks_its_journal_cancelled_and_goes_on() -> None:

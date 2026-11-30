@@ -352,7 +352,8 @@ def _not_undone(b: Blocking, workspace: str) -> Screen:
     if b.cause in APP_FOLDER_CAUSES:
         message += f" {APP_FOLDER_GONE}"
     elif b.reason == "failed" and b.cause == ENGINE_STOPPED:
-        message += " The ledger engine stopped while it was undoing it. Press Retry to try again."
+        # S0191 round 2 V2-1: also a lost Delete the kept copy / Delete it, so the words name no one step
+        message += " The ledger engine stopped while it was working on it. Press Retry to try again."
     elif b.reason == "failed" and b.errno is not None:
         where = b.entry or b.path or file
         if b.errno == errnos.EROFS:

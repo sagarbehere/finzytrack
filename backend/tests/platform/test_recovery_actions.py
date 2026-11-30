@@ -278,6 +278,16 @@ def test_a_journal_of_a_moved_or_copied_folder_resolves_by_its_lineage() -> None
     assert resolve(report, keep_for_copy.confirm, target="kc", lineage=LIN) == keep_for_copy
 
 
+def test_a_journal_resolves_by_its_registry_key_alone() -> None:
+    """Round 2 V2-3: the journal records the target's own key and the target's folder now holds another lineage; the
+    key alone makes it block the target, so the press finds its offer (`blocking_for` by key, not only lineage)."""
+    b = kept_blocking(kept_copy())
+    assert b.journal.workspace_key == K
+    report = Report(listed=True, blocking=(b,))
+    keep = offers(b, K)[0]
+    assert resolve(report, keep.confirm, target=K, lineage="other") == keep
+
+
 def test_must_not_pass_an_id_of_a_journal_that_no_longer_blocks_resolves_to_nothing() -> None:
     b = kept_blocking(kept_copy())
     (keep, _) = offers(b, K)
