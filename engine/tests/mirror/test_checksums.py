@@ -249,7 +249,7 @@ def test_without_the_sorted_listing_the_order_shows_in_the_rows(tmp_path: Path) 
 # ---- the generator ------------------------------------------------------------------------------------------------
 
 
-def test_the_generator_hashes_as_the_engine_does_whatever_seed_it_is_started_with() -> None:
+def test_the_generator_hashes_as_the_engine_does_whatever_seed_it_is_started_with(tmp_path: Path) -> None:
     """Beancount's `onecommodity`, `close_tree` and `commodity_attr` plugins word their errors and order their
     entries by set order (`parity/plugins-builtin`: seeds 1 and 2 give different `ledger_errors`). The engine runs
     with `PYTHONHASHSEED=0` (`app.platform.adapters.engine_client`; `fresh_load.environment` for a load it starts), so
@@ -264,10 +264,10 @@ def test_the_generator_hashes_as_the_engine_does_whatever_seed_it_is_started_wit
 
     # The truth: the same rows built directly in a process with the environment the engine gives a load it starts.
     direct = (
-        "import json, sys, tempfile; from pathlib import Path; "
+        "import json, sys; from pathlib import Path; "
         f"sys.path[:0] = [{str(GENERATOR.parents[1] / 'src')!r}, {str(GENERATOR.parents[1])!r}]; "
         "from tests.mirror import checksums; "
-        "rows = dict(checksums.iter_rows(Path(tempfile.mkdtemp()).resolve(), 'parity/plugins-builtin')); "
+        f"rows = dict(checksums.iter_rows(Path({str(tmp_path)!r}).resolve(), 'parity/plugins-builtin')); "
         "[print(json.dumps(r, ensure_ascii=False)) for r in rows['ledger_errors']]"
     )
     cmd = [sys.executable, "-s", "-P", "-c", direct]

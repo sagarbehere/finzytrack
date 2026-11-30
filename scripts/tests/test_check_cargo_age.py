@@ -9,6 +9,7 @@ only with a journal line naming the advisory. "Adopted" is the commit that first
 from __future__ import annotations
 
 import os
+import shutil
 import subprocess
 import sys
 import tempfile
@@ -19,6 +20,13 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
 import check_cargo_age as cca  # noqa: E402
+
+
+def scratch(test: unittest.TestCase) -> Path:
+    """A fresh temp folder, removed when the test ends (S0193, BL-0346: a folder left behind fails the run)."""
+    path = Path(tempfile.mkdtemp())
+    test.addCleanup(shutil.rmtree, path, ignore_errors=True)
+    return path
 
 T0 = datetime(2026, 10, 1, 12, 0, tzinfo=UTC)
 CRATES = 'source = "registry+https://github.com/rust-lang/crates.io-index"'
@@ -45,7 +53,7 @@ class Entries(unittest.TestCase):
 
 class Evaluate(unittest.TestCase):
     def setUp(self) -> None:
-        self.journal = Path(tempfile.mkdtemp())
+        self.journal = scratch(self)
         (self.journal / "S0099-fix.md").write_text(
             "- Security exception (EP-24): ring 0.17.99 fixes RUSTSEC-2026-0042, adopted early.\n"
             "- ring is also mentioned here.\n- GHSA-abcd-efgh-jkmp is about something else.\n")
@@ -72,7 +80,7 @@ class Evaluate(unittest.TestCase):
         (self.journal / "S0095-prefix.md").write_text("- ring-compat fixes RUSTSEC-2026-0042.\n")
         (self.journal / "S0094-other-version.md").write_text("- ring 0.17.98 fixes RUSTSEC-2026-0042.\n")
         (self.journal / "S0093-longer.md").write_text("- ring 0.17.990 fixes RUSTSEC-2026-0042.\n")
-        outside = Path(tempfile.mkdtemp()) / "x.md"
+        outside = scratch(self) / "x.md"
         outside.write_text("- ring fixes RUSTSEC-2026-0042.\n")
         cases = {
             "no exception": "",
@@ -178,7 +186,7 @@ class Adoption(unittest.TestCase):
     """Adoption is the earliest commit holding the version; re-committing it later does not reset the clock."""
 
     def setUp(self) -> None:
-        self.repo = Path(tempfile.mkdtemp())
+        self.repo = scratch(self)
         self.old_root = cca.ROOT
         cca.ROOT = self.repo
         self.git("init", "-q")
@@ -224,7 +232,7 @@ class Adoption(unittest.TestCase):
     def test_a_shallow_clone_fails_closed(self) -> None:
         self.commit(lock(("a", "1.0.0")), "2026-10-01T12:00:00+00:00")
         self.commit(lock(("a", "1.0.0")), "2026-10-02T12:00:00+00:00")
-        shallow = Path(tempfile.mkdtemp()) / "s"
+        shallow = scratch(self) / "s"
         subprocess.run(["git", "clone", "-q", "--depth", "1", self.repo.as_uri(), str(shallow)], check=True,
                        capture_output=True)
         cca.ROOT = shallow

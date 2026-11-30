@@ -21,6 +21,9 @@ Outcomes: killed (the command failed), killed (timeout), survived (the command p
 fails or times out, a malformed plan, a mutant whose `find` text is not exactly once in its file, or a mutant
 file outside the copy is an error: no mutant is counted. Exit 0 = every mutant killed, 1 = at least one survived, 2 = error.
 
+Each run's command gets a temp folder of its own beside its copy (TMPDIR; TEMP and TMP on Windows), removed with the
+copy, so what a test run or a timed-out child leaves there never reaches the shared temp folder (S0193, BL-0346).
+
 Stated limit (Windows, S0146 verifier F-2): a timed-out run is ended with `taskkill /F /T`, which follows parent
 links only, so a grandchild whose parent already exited survives. On Windows the tool runs only in temporary steps
 on CI's throwaway runners, where a survivor ends with the runner; never run it on Windows elsewhere without a Job
@@ -138,10 +141,15 @@ def validate(repo: Path, files: list[str], mutants: list[Mutant]) -> None:
             raise PlanError(f"{m.id}: `find` occurs {n} times in {m.file} (must be exactly once)")
 
 
-def run_cmd(cmd: str, cwd: Path, timeout: int) -> str:
-    """'pass', 'fail' or 'timeout'. The whole process group (Windows: the process tree) is killed on timeout."""
+TEMP_VARIABLES = ("TMPDIR", "TEMP", "TMP") if sys.platform == "win32" else ("TMPDIR",)
+
+
+def run_cmd(cmd: str, cwd: Path, timeout: int, temp: Path) -> str:
+    """'pass', 'fail' or 'timeout'. The whole process group (Windows: the process tree) is killed on timeout. The
+    command's temp folder is `temp` (S0193, BL-0346): what it or a killed child leaves there is removed with it."""
+    env = {**os.environ, **dict.fromkeys(TEMP_VARIABLES, str(temp))}
     proc = subprocess.Popen(cmd, shell=True, cwd=cwd, stdout=subprocess.DEVNULL,
-                            stderr=subprocess.DEVNULL, start_new_session=True)
+                            stderr=subprocess.DEVNULL, start_new_session=True, env=env)
     try:
         return "pass" if proc.wait(timeout=timeout) == 0 else "fail"
     except subprocess.TimeoutExpired:
@@ -156,14 +164,16 @@ def run_cmd(cmd: str, cwd: Path, timeout: int) -> str:
 
 def run_once(repo: Path, files: list[str], work: Path, cmd: str, timeout: int, m: Mutant | None) -> str:
     copy = Path(tempfile.mkdtemp(prefix="run-", dir=work))
+    temp = Path(tempfile.mkdtemp(prefix="tmp-", dir=work))
     try:
         snapshot(repo, files, copy)
         if m is not None:
             p = target(copy, m)
             p.write_bytes(p.read_bytes().replace(m.find.encode(), m.replace.encode(), 1))
-        return run_cmd(cmd, copy, timeout)
+        return run_cmd(cmd, copy, timeout, temp)
     finally:
         shutil.rmtree(copy, ignore_errors=True)
+        shutil.rmtree(temp, ignore_errors=True)
 
 
 def main(argv: list[str] | None = None) -> int:

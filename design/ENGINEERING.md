@@ -439,10 +439,11 @@ log.event(Ev.IMPORT_DUPLICATE_FOUND, session=session_id, row_count=1)   # payee/
 - One behaviour per test, tagged with its IDs (`INV`, `CAP`, finding).
 - A property test names its property in its name or docstring.
 - Goldens stay small: one behaviour per golden, reviewed side by side when changed (`PROCESS.md` (golden change rule)).
+- A test removes every temp entry it makes: pytest's `tmp_path`, a context manager or `addCleanup`, never a bare `mkdtemp` (S0193, BL-0346: the runs had left about 58,000 folders in the user's temp folder).
 
 **Why.** Tests coupled to internals block the refactors the rebuild relies on; sleeps and real time cause flakes, the main threat to speed (`PROCESS.md` (limits)).
 
-**Enforcement.** Lint bans on `time.sleep` / `setTimeout`-based waits in tests and on importing private names in tests; checklist `[EP-28]`.
+**Enforcement.** Lint bans on `time.sleep` / `setTimeout`-based waits in tests and on importing private names in tests; checklist `[EP-28]`. Temp entries: each run makes them in a folder of its own, removed at its end, and a run that leaves one there fails and names it: the backend's and the engine's pytest (`tests/temp_guard.py`, one file in both), the check-script and oracle meta-tests (`scripts/run_meta_tests.py`), vitest (`frontend/tests/tempGuard.ts`); `scripts/mutants.py` gives each run's command a temp folder beside its copy. Limits: a process started with an environment without `TMPDIR` writes to the shared temp folder unseen; a run killed outright leaves its one folder; Playwright's acceptance runs are not guarded.
 
 ### EP-29 Tests come from the spec, not from the code (owner, 2026-10-25)
 **Rule.**

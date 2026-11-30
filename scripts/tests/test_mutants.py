@@ -159,6 +159,25 @@ replace = "LOOP = True"
         self.assertRegex(out, r"hang\s+killed \(timeout\)")
 
 
+    def test_each_run_has_its_own_temp_folder_removed_with_its_copy(self) -> None:
+        """S0193 (BL-0346): a run's command makes its temp entries in a folder of the run's own, beside its copy, and
+        what it leaves there is removed with the copy."""
+        seen = self.root / "seen.txt"
+        leaky = TESTS.replace("import sys\n", (
+            "import os, sys, tempfile\n"
+            "tempfile.mkdtemp(prefix='left-')\n"
+            f"open({str(seen)!r}, 'a').write(os.environ['TMPDIR'] + '\\n')\n"), 1)
+        repo = make_repo(self.root, {"check.py": CHECK, "test_check.py": leaky})
+        work = self.root / "work"
+        code, out = run_main(repo, plan_file(self.root, LOOSEN), "--work", str(work))
+        self.assertEqual(code, 0, out)
+        temps = seen.read_text().split()
+        self.assertEqual(len(temps), 2)  # the baseline and the mutant, each its own
+        self.assertEqual(len(set(temps)), 2)
+        for t in temps:
+            self.assertEqual(Path(t).parent, work.resolve())
+        self.assertEqual(list(work.iterdir()), [])
+
 class PlanErrors(unittest.TestCase):
     """A malformed plan or target is an error (exit 2), never a kill or a survivor (verifier S0005 F2, F8)."""
 

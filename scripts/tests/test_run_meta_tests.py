@@ -6,6 +6,7 @@ skipped, so the pre-push hook can prove the enforcement tests ran."""
 
 from __future__ import annotations
 
+import os
 import subprocess
 import sys
 import tempfile
@@ -306,6 +307,68 @@ class Fixtures(unittest.TestCase):
         r = runner("--start", str(self.start))
         self.assertEqual(r.returncode, 1)
         self.assertIn("not the 1 discovered", r.stderr)
+
+
+class OwnTempFolder(unittest.TestCase):
+    """S0193 (BL-0346): the run makes its temp folder inside the one it was started with, every test runs in it, a run
+    that leaves an entry there fails and names it, and the folder is removed whether the run passed or not."""
+
+    def setUp(self) -> None:
+        self.tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(self.tmp.cleanup)
+        self.start = Path(self.tmp.name) / "tests"
+        self.start.mkdir()
+        self.outer = Path(self.tmp.name) / "outer"
+        self.outer.mkdir()
+
+    def run_fixture(self, body: str) -> subprocess.CompletedProcess[str]:
+        (self.start / "test_fx.py").write_text(textwrap.dedent(body))
+        return subprocess.run([PY, str(RUNNER), "--start", str(self.start)], cwd=REPO, capture_output=True, text=True,
+                              timeout=300, env={**os.environ, "TMPDIR": str(self.outer)})
+
+    def test_a_clean_run_passes_in_its_own_folder_and_leaves_nothing(self) -> None:
+        r = self.run_fixture(f"""
+            import os, tempfile, unittest
+            from pathlib import Path
+            class A(unittest.TestCase):
+                def test_x(self):
+                    run = Path(os.environ["TMPDIR"])
+                    self.assertTrue(run.name.startswith("ft-meta-"))
+                    self.assertEqual(run.parent, Path({str(self.outer)!r}))
+                    with tempfile.TemporaryDirectory() as folder:
+                        self.assertEqual(Path(folder).parent, run)
+                    open(run / "uv-0123abcd.lock", "w").close()  # uv's own lock file is not a test's
+        """)
+        self.assertEqual(r.returncode, 0, r.stderr)
+        self.assertEqual(os.listdir(self.outer), [])
+
+    def test_must_not_pass_a_run_that_leaves_an_entry(self) -> None:
+        r = self.run_fixture("""
+            import os, stat, tempfile, unittest
+            class A(unittest.TestCase):
+                def test_folder(self):
+                    tempfile.mkdtemp(prefix="left-folder-")
+            class B(unittest.TestCase):
+                def test_file(self):
+                    tempfile.NamedTemporaryFile(prefix="left-file-", delete=False).close()
+                def test_read_only(self):
+                    folder = tempfile.mkdtemp(prefix="left-read-only-")
+                    open(folder + "/x", "w").close()
+                    os.chmod(folder, stat.S_IRUSR | stat.S_IXUSR)
+                def test_lock_like(self):
+                    open(os.environ["TMPDIR"] + "/uv-x.lock.txt", "w").close()
+        """)
+        self.assertEqual(r.returncode, 1)
+        self.assertIn("BL-0346: the tests left 4 entries in the run's temp folder", r.stderr)
+        for prefix in ("left-file-", "left-folder-", "left-read-only-", "uv-x.lock.txt"):
+            self.assertIn(prefix, r.stderr)
+        self.assertIn("run_meta_tests: FAILED", r.stderr)
+        self.assertEqual(os.listdir(self.outer), [])  # removed, the read-only folder too
+
+    def test_a_failing_run_also_removes_its_folder(self) -> None:
+        r = self.run_fixture("import unittest\nclass A(unittest.TestCase):\n    def test_x(self): self.fail()\n")
+        self.assertEqual(r.returncode, 1)
+        self.assertEqual(os.listdir(self.outer), [])
 
 
 if __name__ == "__main__":

@@ -18,6 +18,8 @@ export default defineConfig({
   test: {
     environment: 'happy-dom',
     include: ['tests/unit/**/*.test.ts'],
+    // S0193 (BL-0346): a temp folder per run; a run that leaves an entry in it fails (tests/tempGuard.ts).
+    globalSetup: ['tests/tempGuard.ts'],
     // S0181: no fixed per-test or per-hook limit (0 is "none"): under load a slow test is not a failure. A hang is
     // caught by the gate timer's relative hang detector around the whole run (PROCESS.md §6; tests/unit/gates.test.ts).
     testTimeout: 0,

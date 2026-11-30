@@ -15,6 +15,7 @@ import hashlib
 import io
 import json
 import re
+import shutil
 import sys
 import subprocess
 import tarfile
@@ -28,6 +29,13 @@ ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT / "shell/sidecar"))
 
 import build_sidecar as bs  # noqa: E402
+
+
+def scratch(test: unittest.TestCase) -> Path:
+    """A fresh temp folder, removed when the test ends (S0193, BL-0346: a folder left behind fails the run)."""
+    path = Path(tempfile.mkdtemp())
+    test.addCleanup(shutil.rmtree, path, ignore_errors=True)
+    return path
 
 LOCK = json.loads((ROOT / "shell/sidecar/pbs.lock.json").read_text())
 
@@ -70,7 +78,7 @@ class Lock(unittest.TestCase):
 
 class Fetch(unittest.TestCase):
     def setUp(self) -> None:
-        self.tmp = Path(tempfile.mkdtemp())
+        self.tmp = scratch(self)
         self.source = self.tmp / "src.tar.gz"
         self.source.write_bytes(b"archive bytes")
         self.good = hashlib.sha256(b"archive bytes").hexdigest()
@@ -93,7 +101,7 @@ class Fetch(unittest.TestCase):
 
 class Extract(unittest.TestCase):
     def extract(self, members: list[tarfile.TarInfo]) -> Path:
-        tmp = Path(tempfile.mkdtemp())
+        tmp = scratch(self)
         make_tar(tmp / "a.tar.gz", members)
         (tmp / "out").mkdir()
         bs.extract(tmp / "a.tar.gz", tmp / "out")
@@ -121,7 +129,7 @@ class Extract(unittest.TestCase):
 
 class Tree(unittest.TestCase):
     def test_no_symlink_survives(self) -> None:
-        tmp = Path(tempfile.mkdtemp())
+        tmp = scratch(self)
         (tmp / "bin").mkdir()
         (tmp / "bin/python3.13").write_text("x")
         (tmp / "bin/python3").symlink_to("python3.13")
@@ -133,7 +141,7 @@ class Tree(unittest.TestCase):
 
     def test_trim_removes_tcl_tk_of_any_version_and_keeps_the_runtime(self) -> None:
         # The layout of PBS 20261009 (verifier S0012 F1): versioned Tcl/Tk folders and their libraries.
-        python = Path(tempfile.mkdtemp()) / "python"
+        python = scratch(self) / "python"
         keep = ["lib/libpython3.13.dylib", "lib/python3.13/json/__init__.py", "bin/python3.13"]
         drop = ["lib/tcl9.0/init.tcl", "lib/tk9.0/tk.tcl", "lib/itcl4.3.8/x", "lib/thread3.0.6/x",
                 "lib/libtcl9.0.dylib", "lib/python3.13/tkinter/__init__.py", "lib/python3.13/test/x.py",
@@ -145,7 +153,7 @@ class Tree(unittest.TestCase):
         self.assertEqual([r for r in keep + drop if (python / r).exists()], keep)
 
     def test_macho_files_are_found_by_content_deepest_first(self) -> None:
-        tmp = Path(tempfile.mkdtemp())
+        tmp = scratch(self)
         (tmp / "a/b").mkdir(parents=True)
         (tmp / "top.so").write_bytes(b"\xcf\xfa\xed\xfe" + b"\0" * 8)  # 64-bit little-endian Mach-O
         (tmp / "a/b/deep.dylib").write_bytes(b"\xca\xfe\xba\xbe" + b"\0" * 8)  # universal
@@ -186,7 +194,7 @@ class FakeRun:
 
 class EngineInstall(unittest.TestCase):
     def setUp(self) -> None:
-        self.tmp = Path(tempfile.mkdtemp())
+        self.tmp = scratch(self)
         self.site = self.tmp / "sidecar" / bs.ENGINE_SITE
         self.fake = FakeRun()
         patcher = mock.patch.object(bs, "run", self.fake)
@@ -255,7 +263,7 @@ class Separation(unittest.TestCase):
 
     def check(self, main: Sequence[str], engine: Sequence[str], main_dirs: Sequence[str] = (),
               engine_dirs: Sequence[str] = ()) -> list[str]:
-        tmp = Path(tempfile.mkdtemp())
+        tmp = scratch(self)
         return bs.check_separation(make_site(tmp / "main", main, ["app", *main_dirs]),
                                    make_site(tmp / "engine", engine, ["beancount", "ledger_engine", *engine_dirs]),
                                    self.MAIN, self.ENGINE)
@@ -307,7 +315,7 @@ def good_report(tree: Path) -> dict[str, object]:
 
 class SelfcheckJudge(unittest.TestCase):
     def setUp(self) -> None:
-        self.tree = Path(tempfile.mkdtemp()) / "sidecar"
+        self.tree = scratch(self) / "sidecar"
         for d in ("python/lib/python3.13/site-packages", "engine/site-packages"):
             (self.tree / d).mkdir(parents=True)
 
@@ -358,7 +366,7 @@ class SelfcheckJudgeWindowsLayout(unittest.TestCase):
     unchanged; the report's fix is pinned in `backend/tests/test_selfcheck.py`."""
 
     def setUp(self) -> None:
-        self.tree = Path(tempfile.mkdtemp()) / "sidecar"
+        self.tree = scratch(self) / "sidecar"
         self.prefix = self.tree / "python"
         self.main_site = self.prefix / "Lib/site-packages"
         self.engine_site = self.tree / "engine/site-packages"
@@ -392,7 +400,7 @@ class BuildOrder(unittest.TestCase):
 
     def run_build(self, verify: object) -> list[str]:
         calls: list[str] = []
-        tmp = Path(tempfile.mkdtemp())
+        tmp = scratch(self)
 
         def fake_extract(archive: Path, dest: Path) -> None:
             (dest / "python/bin").mkdir(parents=True)

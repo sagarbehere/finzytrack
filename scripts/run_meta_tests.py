@@ -6,7 +6,9 @@ folder, pattern and import path), runs each test class in a process of its own (
 fixtures or `load_tests`), as many at once as there are CPUs, and then checks that the processes together ran
 exactly the discovered tests. Exit 0 only when every test ran
 and passed; 1 on a failure, an error, an unexpected success, a module that could not be imported, a module process
-that ended without its result or ran other tests than were discovered, or no tests at all.
+that ended without its result or ran other tests than were discovered, no tests at all, or an entry the tests left in
+the run's own temp folder (S0193, BL-0346: the run makes it inside the temp folder it was started in, points TMPDIR
+at it for every process, names what was left and removes it at the end; uv's own lock file is not counted).
 
 With `--junit PATH` it also writes a JUnit XML report (S0105, BL-0078): one testcase per test that ran, its classname
 the path of the file that collected it (relative to the current folder when inside it), its name the test ID, and a
@@ -25,10 +27,13 @@ Usage: python3 scripts/run_meta_tests.py [-v] [-j JOBS] [--start DIR] [--list] [
 from __future__ import annotations
 
 import argparse
+import contextlib
 import importlib.util
 import json
 import os
 import re
+import shutil
+import stat
 import subprocess
 import sys
 import tempfile
@@ -59,6 +64,10 @@ PATTERN = "test*.py"  # unittest discover's default
 MODULE_WIDE = ("setUpModule", "tearDownModule", "load_tests")  # a module with one of these runs in one process
 # unittest's placeholder for a class or module fixture that raised: "setUpClass (module.Class)", "setUpModule (module)"
 FIXTURE_SKIP = re.compile(r"^(setUpClass|setUpModule) \((.+)\)$")
+# S0193 (BL-0346): the run's own temp folder, and the one entry in it that is not a test's: uv's lock file.
+RUN_PREFIX = "ft-meta-"
+TEMP_VARIABLES = ("TMPDIR", "TEMP", "TMP") if sys.platform == "win32" else ("TMPDIR",)
+UV_LOCK = re.compile(r"uv-[0-9a-f]+\.lock")
 
 
 def as_unittest_main() -> None:
@@ -142,6 +151,41 @@ def worker(start: Path, unit: str, result_path: Path, verbose: bool) -> int:
     return 0 if ok else 1
 
 
+def own_temp_folder() -> tuple[Path, dict[str, str | None]]:
+    """S0193 (BL-0346): a temp folder of this run's own, inside the one it was started with; every unit process and
+    every process a test starts inherits it through TMPDIR (TEMP and TMP on Windows). Returns it and the variables'
+    values before."""
+    run = Path(tempfile.mkdtemp(prefix=RUN_PREFIX))
+    before = {name: os.environ.get(name) for name in TEMP_VARIABLES}
+    for name in TEMP_VARIABLES:
+        os.environ[name] = str(run)
+    tempfile.tempdir = None  # `tempfile` caches the folder it found first
+    return run, before
+
+
+def left_behind(run: Path) -> list[str]:
+    """The entries the tests left in the run's folder, sorted; uv's own lock file is uv's, not a test's."""
+    return sorted(name for name in os.listdir(run) if not UV_LOCK.fullmatch(name))
+
+
+def end_temp_folder(run: Path, before: dict[str, str | None]) -> None:
+    """Put the variables back and remove the run's folder with everything in it, also what a test left read-only
+    (links are removed, never followed)."""
+    for name, value in before.items():
+        if value is None:
+            os.environ.pop(name, None)
+        else:
+            os.environ[name] = value
+    tempfile.tempdir = None
+    for root, dirs, files in os.walk(run):
+        for name in dirs + files:
+            path = os.path.join(root, name)
+            if not os.path.islink(path):
+                with contextlib.suppress(OSError):
+                    os.chmod(path, stat.S_IRWXU)
+    shutil.rmtree(run, ignore_errors=True)
+
+
 def run_unit(start: Path, unit: str, verbose: bool) -> tuple[dict | None, str, int, float]:
     began = time.monotonic()
     with tempfile.TemporaryDirectory() as tmp:
@@ -200,7 +244,14 @@ def main(argv: list[str] | None = None) -> int:
     as_unittest_main()
     if args.worker:
         return worker(args.start, args.worker, args.result, args.verbose)
+    run, before = own_temp_folder()
+    try:
+        return run_all(args, run)
+    finally:
+        end_temp_folder(run, before)
 
+
+def run_all(args: argparse.Namespace, run: Path) -> int:
     began = time.monotonic()
     tests, errors = discover(args.start)
     if args.list:
@@ -253,6 +304,10 @@ def main(argv: list[str] | None = None) -> int:
     gate_timer.save_json(times_file, {u: last[u] for u in order})
     if args.junit:
         write_junit(args.junit, reported)
+    left = left_behind(run)
+    if left:
+        shown = ", ".join(left[:20]) + (f" and {len(left) - 20} more" if len(left) > 20 else "")
+        problems.append(f"BL-0346: the tests left {len(left)} entries in the run's temp folder (removed now): {shown}")
     seconds = time.monotonic() - began
     summary = (f"{counts['tests']} tests in {len(modules)} modules ({len(order)} processes, {jobs} at once), "
                f"{seconds:.1f} s (failures={counts['failures']}, errors={counts['errors']}, "
