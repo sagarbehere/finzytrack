@@ -17,7 +17,7 @@ from dataclasses import dataclass
 from typing import Final, Literal
 
 from app.platform.engine_jobs import recovery_text
-from app.platform.engine_jobs.queue import QueueState, cancel_offered, quiet, quit_done
+from app.platform.engine_jobs.queue import QueueState, QuitFacts, cancel_offered, quiet, quit_done, quit_facts
 from app.platform.engine_jobs.recovery_text import not_downloaded
 from app.platform.engine_jobs.scheduler import DISPLAY_DELAY, JobsStatus, ShownPhase
 from app.platform.engine_paths import last_name
@@ -127,18 +127,6 @@ type QuitPhase = Literal["IDLE", "FINISHING", "DONE"]
 
 
 @dataclass(frozen=True, slots=True)
-class QuitFacts:
-    """What the quit's texts are made of, read from the queue (S0189): `saving` a save runs; `waiting` how many saves
-    wait (after the quit began only confirmed ones are left); `recovering` a recover-all runs or waits; `making` how
-    many creates and copies run or wait."""
-
-    saving: bool
-    waiting: int
-    recovering: bool
-    making: int
-
-
-@dataclass(frozen=True, slots=True)
 class QuitView:
     """The quit's state (§9.3; S0189): `IDLE` before any quit, `FINISHING` while work that must finish is queued or
     running (with its text and Quit anyway's confirmation), `DONE` once none is (the shell may stop the sidecar)."""
@@ -147,16 +135,6 @@ class QuitView:
     text: str | None
     confirm: str | None
     facts: QuitFacts
-
-
-def quit_facts(state: QueueState) -> QuitFacts:
-    jobs = [*state.queued, *([state.running.job] if state.running is not None else [])]
-    return QuitFacts(
-        saving=state.running is not None and state.running.job.kind == "save",
-        waiting=sum(1 for j in state.queued if j.kind == "save"),
-        recovering=any(j.kind == "recover_all" for j in jobs),
-        making=sum(1 for j in jobs if j.kind in ("create", "copy")),
-    )
 
 
 def _waiting_sentence(waiting: int, *, saving: bool) -> str:
@@ -181,9 +159,10 @@ def quit_confirm(facts: QuitFacts) -> str:
 
 
 def quit_view(state: QueueState) -> QuitView:
-    """The quit's state from the queue's published state (pure; S0189). After the quit began nothing is admitted, so
-    the facts only shrink between a read and the user's press: a sentence read earlier can become vacuous, never
-    false."""
+    """The quit's state from the queue's published state (pure; S0189). The facts can change between this read and the
+    user's press (a waiting save starts, and may pass its commit point: "will not be saved" would then be false), so
+    Quit anyway carries the facts its confirmation was built from (`facts`) and acts only if they are still the facts
+    at its own table step (`queue._quit_anyway`; round 1, RT-F1): a confirmation is never acted on once untrue."""
     facts = quit_facts(state)
     if not state.quitting:
         return QuitView("IDLE", None, None, facts)

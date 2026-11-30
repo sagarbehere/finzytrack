@@ -88,6 +88,17 @@ def post(rig: Rig, path: str = "/api/app/quiesce") -> dict[str, Any]:
     return body(answer)["data"]
 
 
+FACTS = ("saving", "waiting", "recovering", "making")
+
+
+def anyway(rig: Rig, shown: dict[str, Any] | None = None) -> dict[str, Any]:
+    """Quit anyway on the confirmation `shown` (an earlier answer), or on the one a read now gives."""
+    shown = shown if shown is not None else get(rig)
+    answer = client(app_of(rig)).request("POST", "/api/app/quiesce/anyway", json={name: shown[name] for name in FACTS})
+    assert answer.status_code == 200, answer.text
+    return body(answer)["data"]
+
+
 def phase(rig: Rig) -> str:
     return str(get(rig)["phase"])
 
@@ -171,17 +182,87 @@ def test_quit_anyway_cuts_the_running_save_answers_the_waiting_one_as_never_run_
     waiting = rig.jobs.submit(SAVE_A, blocking_work("ok"))
     assert isinstance(waiting, JobTicket)
     assert post(rig)["phase"] == "FINISHING"
-    data = post(rig, "/api/app/quiesce/anyway")
+    data = anyway(rig)
     assert data["phase"] == "DONE"
     assert code_of(waiting.wait(DEADLINE)) == ErrorCode.ENGINE_UNAVAILABLE
     assert code_of(save.wait(DEADLINE)) == ErrorCode.ENGINE_UNAVAILABLE  # before its commit point: nothing written
     assert any(reason == "quit_anyway" for _, reason in rig.engine.ends)
 
 
-def test_quit_anyway_pressed_first_is_the_quit_too(rig: Rig) -> None:
+def test_quit_anyway_before_any_quit_cuts_nothing_and_begins_nothing(rig: Rig) -> None:
+    """Must-not-pass (round 1, RT-F1, RT-F4's first half): before the quit began no confirmation was offered, so a
+    press confirms nothing: the running save is not cut, the quit does not begin, and the answer is `IDLE`."""
     opened_a(rig)
-    assert post(rig, "/api/app/quiesce/anyway")["phase"] == "DONE"
-    assert code_of(rig.jobs.submit(SAVE_A, blocking_work())) == ErrorCode.ENGINE_UNAVAILABLE
+    save = rig.jobs.submit(SAVE_A, blocking_work())
+    assert isinstance(save, JobTicket)
+    wait_until(lambda: rig.jobs.status().queue.running is not None)
+    shown = get(rig)
+    assert shown["phase"] == "IDLE"
+    assert anyway(rig, shown)["phase"] == "IDLE"
+    assert anyway(rig, {**shown, "waiting": 0, "saving": True})["phase"] == "IDLE"
+    assert not any(reason == "quit_anyway" for _, reason in rig.engine.ends)
+    assert not rig.jobs.quitting()
+    rig.engine.release()
+    assert save.wait(DEADLINE) == Done("done")
+
+
+def test_quit_anyway_on_a_confirmation_that_became_untrue_answers_the_new_one_and_cuts_nothing(rig: Rig) -> None:
+    """Round 1, RT-F1, through the route: the screen read "1 more change waiting to be saved will not be saved."; the
+    first save ended and the waiting one started before the press. The press cuts nothing and answers the
+    confirmation of now; pressing on that one cuts."""
+    opened_a(rig)
+    first = rig.jobs.submit(SAVE_A, blocking_work())
+    assert isinstance(first, JobTicket)
+    wait_until(lambda: rig.jobs.status().queue.running is not None)
+    second = rig.jobs.submit(SAVE_A, blocking_work())
+    assert isinstance(second, JobTicket)
+    shown = post(rig)
+    assert "1 more change waiting to be saved will not be saved." in shown["confirm"]
+    rig.engine.release()
+    assert first.wait(DEADLINE) == Done("done")
+    wait_until(lambda: (r := rig.jobs.status().queue.running) is not None and r.job.id == second.id)
+    data = anyway(rig, shown)
+    assert data["phase"] == "FINISHING"
+    assert data["confirm"] == f"Quit now? {SAVE_LINE} {SAFE_LINE}"
+    assert second.outcome is None
+    assert not any(reason == "quit_anyway" for _, reason in rig.engine.ends)
+    assert anyway(rig, data)["phase"] == "DONE"
+    assert code_of(second.wait(DEADLINE)) == ErrorCode.ENGINE_UNAVAILABLE  # before its commit point
+    assert any(reason == "quit_anyway" for _, reason in rig.engine.ends)
+
+
+CONFIRMED = b'{"saving": true, "waiting": 0, "recovering": false, "making": 0}'
+
+
+@pytest.mark.parametrize(
+    ("headers", "content"),
+    [({}, None), ({"Content-Type": "text/plain"}, CONFIRMED), ({}, CONFIRMED)],
+    ids=["no body", "text/plain body", "JSON body with no Content-Type"],
+)
+def test_a_cross_origin_simple_request_to_quit_anyway_is_refused_and_cuts_nothing(
+    rig: Rig, headers: dict[str, str], content: bytes | None
+) -> None:
+    """Round 1, RT-F4 (the red team's repro): a page of any origin can send a "simple" POST (no body, a text/plain
+    body, or a body with no Content-Type, as a typeless Blob sends) without a CORS preflight. Quit anyway now needs the
+    confirmed facts as `application/json` (FastAPI's strict content type, on by default, refuses a body with no
+    Content-Type), which a browser sends cross-origin only after a preflight the app never allows (it has no CORS
+    middleware): none of these shapes reaches it, and the running save goes on. The token and Host check are
+    BL-0115's."""
+    opened_a(rig)
+    save = rig.jobs.submit(SAVE_A, blocking_work())
+    assert isinstance(save, JobTicket)
+    wait_until(lambda: rig.jobs.status().queue.running is not None)
+    assert post(rig)["phase"] == "FINISHING"
+    answer = client(app_of(rig)).request(
+        "POST",
+        "/api/app/quiesce/anyway",
+        headers={"Origin": "https://evil.example", **headers},
+        content=content,
+    )
+    assert answer.status_code == 422, answer.text
+    assert not any(reason == "quit_anyway" for _, reason in rig.engine.ends)
+    rig.engine.release()
+    assert save.wait(DEADLINE) == Done("done")
 
 
 @pytest.mark.parametrize("path", ["/api/app/quiesce", "/api/app/quiesce/anyway"])
@@ -193,8 +274,13 @@ def test_a_quit_step_that_did_not_run_answers_internal_and_claims_no_quit(
     the next read tells what is true."""
     opened_a(rig)
     monkeypatch.setattr(rig.jobs, "quit", lambda: False)
-    monkeypatch.setattr(rig.jobs, "quit_anyway", lambda: False)
-    answer = client(app_of(rig)).request("POST", path)
+
+    def did_not_run(confirmed: object) -> bool:
+        return False
+
+    monkeypatch.setattr(rig.jobs, "quit_anyway", did_not_run)
+    facts = {"saving": False, "waiting": 0, "recovering": False, "making": 0}
+    answer = client(app_of(rig)).request("POST", path, json=facts)
     assert answer.status_code == 500, answer.text
     assert body(answer)["error"]["code"] == "INTERNAL"
     assert phase(rig) == "IDLE"
@@ -254,7 +340,7 @@ def test_a_quit_during_the_switchs_recover_all_asks_the_recovery_confirmation_an
     assert data["text"] == "Checking for unfinished saves…"
     assert data["confirm"] == f"Quit now? {RECOVERY_LINE}"
     assert data["recovering"] is True
-    assert post(rig, "/api/app/quiesce/anyway")["phase"] == "DONE"
+    assert anyway(rig, data)["phase"] == "DONE"
     end = rig.switcher.wait(DEADLINE)
     assert isinstance(end, Ending), end  # never broken: the refusals are values
     assert isinstance(end.end, NotOpened)
@@ -299,7 +385,7 @@ def test_a_quit_while_the_boots_recover_all_runs_keeps_it_and_quit_anyway_ends_t
     wait_until(lambda: rig.jobs.status().queue.running is not None)
     data = post(rig)
     assert data["confirm"] == f"Quit now? {RECOVERY_LINE}"
-    assert post(rig, "/api/app/quiesce/anyway")["phase"] == "DONE"
+    assert anyway(rig, data)["phase"] == "DONE"
     end = rig.boot.wait(DEADLINE)
     assert isinstance(end, Ended)
     assert not isinstance(rig.record.record().phase, Serving)
@@ -330,6 +416,6 @@ def test_a_broken_switch_marks_nothing_of_the_quit_and_a_job_held_behind_its_win
     data = post(rig)
     assert data["phase"] == "FINISHING"
     assert data["making"] == 1
-    assert post(rig, "/api/app/quiesce/anyway")["phase"] == "DONE"
+    assert anyway(rig, data)["phase"] == "DONE"
     assert code_of(create.wait(DEADLINE)) == ErrorCode.ENGINE_UNAVAILABLE
     assert isinstance(rig.switcher.state().phase, Broken)

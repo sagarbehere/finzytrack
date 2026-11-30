@@ -6,9 +6,13 @@ BL-0154).
   that loses nothing is dropped, and confirmed saves, creates, copies and a switch's or the boot's recover-all are
   left to finish. Pressed again it changes nothing.
 - `GET /api/app/quiesce` answers the quit's state without waiting.
-- `POST /api/app/quiesce/anyway` is Quit anyway (it also begins the quit): queued work is removed (nothing of it
-  written) and the running job is ended, before or past its commit point; the next start's recover-all finds what it
-  left.
+- `POST /api/app/quiesce/anyway` is Quit anyway: queued work is removed (nothing of it written) and the running job
+  is ended, before or past its commit point; the next start's recover-all finds what it left. Its body is the facts of
+  the confirmation the user confirmed (`saving`, `waiting`, `recovering`, `making`, as the last answer gave them,
+  `QuitConfirmed`): it acts only while Quit anyway is offered and those facts still hold at its own step (S0189 round
+  1, RT-F1: a waiting save may have started meanwhile, and "will not be saved" would be false). Otherwise it does
+  nothing and answers the state of now: `FINISHING` with the confirmation to show again, `DONE` when nothing is left,
+  `IDLE` before any quit.
 
 Every answer is `QuitData`: `phase` (`IDLE` before any quit, `FINISHING` while work that must finish is queued or
 running, `DONE` once none is: the shell may stop the sidecar), `text` ("Finishing your last change…", or "Checking
@@ -26,10 +30,12 @@ from typing import Literal
 
 from fastapi import APIRouter, Request
 from fastapi.concurrency import run_in_threadpool
-from pydantic import BaseModel
+from pydantic import BaseModel, Field
 
+from app.api.container import QuitPort
 from app.api.envelope import Envelope, context_of, ok
 from app.api.scope import declare
+from app.platform.engine_jobs.queue import QuitFacts
 from app.platform.engine_jobs.text import QuitView
 
 
@@ -47,6 +53,18 @@ class QuitData(BaseModel, frozen=True):
     making: int
 
 
+class QuitConfirmed(BaseModel, frozen=True):
+    """What the user confirmed: the facts of the confirmation shown (`QuitData`'s fields of the same names)."""
+
+    saving: bool
+    waiting: int = Field(ge=0)
+    recovering: bool
+    making: int = Field(ge=0)
+
+    def facts(self) -> QuitFacts:
+        return QuitFacts(saving=self.saving, waiting=self.waiting, recovering=self.recovering, making=self.making)
+
+
 def quit_data(view: QuitView) -> QuitData:
     """The answer for `view` (pure)."""
     facts = view.facts
@@ -60,6 +78,11 @@ def quit_data(view: QuitView) -> QuitData:
         recovering=facts.recovering,
         making=facts.making,
     )
+
+
+def _anyway(port: QuitPort, body: QuitConfirmed) -> QuitView:
+    """Quit anyway on the confirmed facts (on a worker thread, as every port call)."""
+    return port.anyway(body.facts())
 
 
 def quit_router() -> APIRouter:
@@ -76,8 +99,8 @@ def quit_router() -> APIRouter:
         return ok(request, quit_data(await run_in_threadpool(port.begin)))
 
     @router.post("/api/app/quiesce/anyway", openapi_extra=declare("app"))
-    async def quit_anyway(request: Request) -> Envelope[QuitData]:
+    async def quit_anyway(request: Request, body: QuitConfirmed) -> Envelope[QuitData]:
         port = context_of(request).container.quit
-        return ok(request, quit_data(await run_in_threadpool(port.anyway)))
+        return ok(request, quit_data(await run_in_threadpool(_anyway, port, body)))
 
     return router

@@ -84,9 +84,11 @@ product calls it. Each rule names its spec line.
   ended before its commit point (`cancel`), each answered `QuitEnded(may_have_written=False)`; a confirmed save, a
   `create`, a `copy` and a `recover_all` are kept, queued or running, and so is any job past its commit point or
   reading its outcome from disk. `quit_done(state)`: quitting, with no job queued or running (the shell may stop the
-  sidecar). `QuitAnyway` (it also begins the quit) removes every queued job (`QuitEnded`, never ran) and the running
-  one, whose engine it ends with the reason `quit_anyway` (§5.2: past the commit point only this reason ends it), with
-  `may_have_written` from `may_have_written`. Kept jobs still start and still get a fresh engine to read their outcome.
+  sidecar). `QuitAnyway` removes every queued job (`QuitEnded`, never ran) and the running one, whose engine it ends
+  with the reason `quit_anyway` (§5.2: past the commit point only this reason ends it), with `may_have_written` from
+  `may_have_written`; it acts only while offered (`quit_offered`) and only on the facts the user confirmed
+  (`QuitAnyway.confirmed` equal to `quit_facts` in the same step; round 1, RT-F1), else it changes nothing. Kept jobs
+  still start and still get a fresh engine to read their outcome.
 
 Not here yet (BL-0109's later pieces): the screens (BL-0154).
 """
@@ -340,8 +342,23 @@ class QuitStarted:
 
 
 @dataclass(frozen=True, slots=True)
+class QuitFacts:
+    """What the quit's confirmation is made of (S0189): `saving` a save runs; `waiting` how many saves wait (after the
+    quit began only confirmed ones are left); `recovering` a recover-all runs or waits; `making` how many creates and
+    copies run or wait. `quit_facts` reads them from the state; the texts are built from them (`text.quit_confirm`)."""
+
+    saving: bool
+    waiting: int
+    recovering: bool
+    making: int
+
+
+@dataclass(frozen=True, slots=True)
 class QuitAnyway:
-    """The user confirmed Quit anyway (§9.3 step 3, §4; S0189)."""
+    """The user confirmed Quit anyway (§9.3 step 3, §4; S0189) on a confirmation built from `confirmed` (round 1,
+    RT-F1): the step acts only when Quit anyway is offered and the facts are still these (`_quit_anyway`)."""
+
+    confirmed: QuitFacts
 
 
 @dataclass(frozen=True, slots=True)
@@ -1031,10 +1048,12 @@ def _quit_keeps_running(r: Running) -> bool:
 
 
 def may_have_written(r: Running) -> bool:
-    """Whether a running job Quit anyway cuts may have written (INV-22: fail closed): past its commit point, reading its
-    outcome from disk, any `create` or `copy` (it writes its files before its commit point, §8.2 step 3), a
-    `recover_all` after its listing (it undoes journal by journal, §8.1)."""
-    if r.past_commit or r.outcome_owed or r.job.kind in ("create", "copy"):
+    """Whether a running job Quit anyway cuts may have written (INV-22: fail closed): past its commit point, any
+    `create` or `copy` (it writes its files before its commit point, §8.2 step 3), a `recover_all` after its listing
+    (it undoes journal by journal, §8.1). A save before its commit point wrote nothing, also while it waits to read
+    its outcome from disk (its engine died before `Proceed`, §4, §6.6: save.py's own answer there is "not done",
+    `ENGINE_STOPPED`; round 1, RT-F2). Only writing jobs read an outcome from disk, so `outcome_owed` adds nothing."""
+    if r.past_commit or r.job.kind in ("create", "copy"):
         return True
     return r.job.kind == "recover_all" and r.listed
 
@@ -1043,6 +1062,22 @@ def quit_done(state: QueueState) -> bool:
     """§9.3: the quit has nothing left to finish: quitting, with no job queued or running. Stable once true: nothing is
     admitted while quitting."""
     return state.quitting and state.running is None and not state.queued
+
+
+def quit_offered(state: QueueState) -> bool:
+    """Quit anyway is offered (with its confirmation): the quit has begun and work is left to finish."""
+    return state.quitting and not quit_done(state)
+
+
+def quit_facts(state: QueueState) -> QuitFacts:
+    """The facts the quit's confirmation is built from (pure)."""
+    jobs = [*state.queued, *([state.running.job] if state.running is not None else [])]
+    return QuitFacts(
+        saving=state.running is not None and state.running.job.kind == "save",
+        waiting=sum(1 for j in state.queued if j.kind == "save"),
+        recovering=any(j.kind == "recover_all" for j in jobs),
+        making=sum(1 for j in jobs if j.kind in ("create", "copy")),
+    )
 
 
 def _quit(p: QueuePolicy, s: QueueState, e: QuitStarted) -> Step:
@@ -1062,8 +1097,16 @@ def _quit(p: QueuePolicy, s: QueueState, e: QuitStarted) -> Step:
 
 def _quit_anyway(p: QueuePolicy, s: QueueState, e: QuitAnyway) -> Step:
     """§9.3 step 3, §4: every queued job removed (it never ran); the running job removed and its engine, if it holds
-    one, ended with `quit_anyway`, the one reason that ends a job past its commit point."""
-    state = replace(s, quitting=True, queued=())
+    one, ended with `quit_anyway`, the one reason that ends a job past its commit point.
+
+    Only on what the user confirmed (round 1, RT-F1): the facts can change between the screen's read and the press (a
+    waiting save starts and passes its commit point, so "will not be saved" would be false). So the step acts only
+    when Quit anyway is offered and the facts now equal `e.confirmed`, in this one step (no gap between the check and
+    the cut); otherwise it changes nothing and the caller shows the confirmation of now (also before any quit, or once
+    nothing is left: nothing was offered)."""
+    if not quit_offered(s) or quit_facts(s) != e.confirmed:
+        return Step(s)
+    state = replace(s, queued=())
     effects: list[Effect] = []
     r = state.running
     if r is not None:

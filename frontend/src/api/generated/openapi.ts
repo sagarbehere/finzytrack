@@ -1298,6 +1298,20 @@ export interface components {
             retryable: boolean;
         };
         /**
+         * QuitConfirmed
+         * @description What the user confirmed: the facts of the confirmation shown (`QuitData`'s fields of the same names).
+         */
+        QuitConfirmed: {
+            /** Making */
+            making: number;
+            /** Recovering */
+            recovering: boolean;
+            /** Saving */
+            saving: boolean;
+            /** Waiting */
+            waiting: number;
+        };
+        /**
          * QuitData
          * @description The quit's state (the module's docstring). `saving`: a save runs; `waiting`: saves waiting to be saved;
          *     `recovering`: a recover-all runs or waits; `making`: creates and copies running or waiting.
@@ -1992,7 +2006,11 @@ export interface operations {
             path?: never;
             cookie?: never;
         };
-        requestBody?: never;
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["QuitConfirmed"];
+            };
+        };
         responses: {
             /** @description Successful Response */
             200: {

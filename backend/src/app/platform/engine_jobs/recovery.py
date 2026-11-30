@@ -7,7 +7,8 @@ answered only by an engine that holds the engine lock, so the sidecar never read
 
 1. **The listing** (`recover_list`): every `.open` journal after a `durable_sync` of each journal folder; `.part`
    records removed. An engine's death before it: a fresh engine lists again (model `rc_spawn` then `rc_init`). Then
-   `JobContext.listed()`: from now on a Cancel ends only the engine (§4).
+   `JobContext.listed()`, which returns once the table took it: from now on a Cancel ends only the engine (§4); a
+   Cancel or Quit anyway decided before it ended the job, whose next call is then refused (S0189 round 1).
 2. **The actions** the blocked screen asked for (Keep the files as they are now, Delete the kept copy, Delete it), in
    order, each on a journal the listing found `.open` (any other is refused `not_open`, or `unlisted` when its folder
    could not be listed, without a call); a kept journal is not tried.

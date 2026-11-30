@@ -26,7 +26,7 @@ from app.api.routes import declare
 from app.api.workspace import open_workspace, workspace_router
 from app.boot.core import BootState, Recovering
 from app.boot.switching import SwitchView
-from app.platform.engine_jobs.queue import QueueState
+from app.platform.engine_jobs.queue import QueueState, QuitFacts
 from app.platform.engine_jobs.text import QuitView, quit_view
 from app.platform.engine_supervision import Idle, SupervisionState
 from app.platform.errors import ErrorCode, error
@@ -116,7 +116,7 @@ class IdleQuit:
     def begin(self) -> QuitView:
         return self.view()
 
-    def anyway(self) -> QuitView:
+    def anyway(self, confirmed: QuitFacts) -> QuitView:
         return self.view()
 
 

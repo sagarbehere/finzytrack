@@ -46,7 +46,16 @@ from app.platform.engine import (
     EngineRefusal,
     GateReached,
 )
-from app.platform.engine_jobs.queue import JobKind, JobSpec, QueuePolicy, QuitAnyway, QuitStarted, quit_done
+from app.platform.engine_jobs.queue import (
+    JobKind,
+    JobSpec,
+    QueuePolicy,
+    QuitAnyway,
+    QuitFacts,
+    QuitStarted,
+    quit_done,
+    quit_facts,
+)
 from app.platform.engine_jobs.rebuild import Loaded, RebuildTarget, rebuild_spec, rebuild_work
 from app.platform.engine_jobs.recovery import Report
 from app.platform.engine_jobs.save import (
@@ -69,7 +78,7 @@ from app.platform.engine_jobs.scheduler import (
     Work,
     WorkResult,
 )
-from app.platform.engine_jobs.text import ADVICE, describe, notice
+from app.platform.engine_jobs.text import ADVICE, describe, notice, quit_view
 from app.platform.engine_supervision import Reset, RestartPolicy
 from app.platform.errors import (
     EngineStoppedDetails,
@@ -1151,6 +1160,29 @@ def gated_save() -> Work:
     return lambda ctx: WorkResult(ctx.call("gate", {}))
 
 
+def anyway(rig: Rig) -> bool:
+    """Quit anyway on the confirmation of now (the facts the screen just read)."""
+    return rig.jobs.quit_anyway(quit_facts(rig.jobs.status().queue))
+
+
+def stall(rig: Rig) -> threading.Event:
+    """Hold the scheduler's thread inside one step until the returned event is set, so the messages posted meanwhile
+    queue up behind it in order."""
+    hold, held = threading.Event(), threading.Event()
+
+    def stalled() -> None:
+        held.set()
+        hold.wait(DEADLINE)
+
+    threading.Thread(target=lambda: rig.jobs._ask(stalled, None), daemon=True).start()  # pyright: ignore[reportPrivateUsage]
+    assert held.wait(DEADLINE)
+    return hold
+
+
+def inbox(rig: Rig) -> int:
+    return rig.jobs._inbox.qsize()  # pyright: ignore[reportPrivateUsage]
+
+
 def test_a_running_confirmed_save_holds_the_quit_until_it_ends_done_with_its_own_answer(rig: Rig) -> None:
     """§9.3 steps 2-3: the quit keeps a confirmed save and waits for it; its requester gets its own outcome; the quit
     is done only then. A read beside it is ended and answered `ENGINE_UNAVAILABLE {closing}` (nothing of it ran)."""
@@ -1197,7 +1229,7 @@ def test_quit_anyway_past_the_commit_point_ends_the_engine_and_answers_outcome_u
     serial = rig.engine.serial
     queued = submit(rig, user("save"), calls("ok"))
     assert rig.jobs.quit()
-    assert rig.jobs.quit_anyway()
+    assert anyway(rig)
     assert code_of(outcome(save)) == ErrorCode.CHANGE_OUTCOME_UNKNOWN
     out = outcome(queued)
     assert code_of(out) == ErrorCode.ENGINE_UNAVAILABLE  # it never ran
@@ -1213,7 +1245,8 @@ def test_quit_anyway_before_the_commit_point_answers_the_save_as_never_run(rig: 
     """§4: a save ended before its commit point wrote nothing (the disk is unchanged)."""
     save = submit(rig, user("save"), calls("block"))
     blocked(rig)
-    assert rig.jobs.quit_anyway()
+    assert rig.jobs.quit()
+    assert anyway(rig)
     out = outcome(save)
     assert code_of(out) == ErrorCode.ENGINE_UNAVAILABLE
     assert details(out) == CLOSING
@@ -1239,7 +1272,7 @@ def test_a_raise_in_the_quits_step_returns_false_logs_it_and_changes_nothing(
     blocked(rig)
     monkeypatch.setattr(scheduler_module, "transition", raising)
     assert not rig.jobs.quit()
-    assert not rig.jobs.quit_anyway()
+    assert not rig.jobs.quit_anyway(QuitFacts(saving=True, waiting=0, recovering=False, making=0))
     assert not rig.jobs.quitting()
     assert [f["exception_type"] for f in rig.log.of(JOB_INTERNAL_ERROR)] == ["RuntimeError", "RuntimeError"]
     monkeypatch.setattr(scheduler_module, "transition", original)
@@ -1263,8 +1296,9 @@ def test_a_raise_while_answering_a_cut_job_leaves_the_close_answering_it_outcome
 
     save = submit(rig, user("save"), gated_save())
     wait_until(lambda: rig.engine.proceeded == 1)
+    assert rig.jobs.quit()
     monkeypatch.setattr(EngineJobs, "_finish", finish)
-    assert rig.jobs.quit_anyway()
+    assert anyway(rig)
     assert [f["exception_type"] for f in rig.log.of(JOB_INTERNAL_ERROR)] == ["RuntimeError"]
     assert save.outcome is None
     assert quit_done(rig.jobs.status().queue)
@@ -1284,13 +1318,207 @@ def test_the_quit_keeps_a_queued_recover_all_and_quit_anyway_answers_it_as_never
         absent_for_a_while()
         assert ticket.outcome is None
         assert not quit_done(rig.jobs.status().queue)
-        assert rig.jobs.quit_anyway()
+        assert anyway(rig)
         out = outcome(ticket)
         assert code_of(out) == ErrorCode.ENGINE_UNAVAILABLE
         assert details(out) == CLOSING
     finally:
         rig.lock.free()
         rig.close()
+
+
+def test_quit_anyway_on_a_confirmation_that_became_untrue_cuts_nothing_and_the_view_asks_again(rig: Rig) -> None:
+    """Must-not-pass (round 1, RT-F1, the red team's repro): the confirmation was read while S2 waited ("1 more change
+    waiting to be saved will not be saved."); S1 landed and S2 started and passed its commit point before the press.
+    Quit anyway on that confirmation cuts nothing (S2 would have been told "will not be saved" while it may land);
+    the view of now asks again with its own confirmation, and Quit anyway on that one cuts S2 as may-have-written."""
+    s1 = submit(rig, user("save"), gated_save())
+    wait_until(lambda: rig.engine.proceeded == 1)
+    s2 = submit(rig, user("save"), gated_save())
+    assert rig.jobs.quit()
+    shown = quit_facts(rig.jobs.status().queue)
+    assert "1 more change waiting to be saved will not be saved." in (quit_view(rig.jobs.status().queue).confirm or "")
+    rig.engine.release("gate")
+    assert outcome(s1) == Done({"wrote": True})
+    wait_until(lambda: rig.engine.proceeded == 2)
+    assert rig.jobs.quit_anyway(shown)  # the step ran, and did nothing
+    assert s2.outcome is None
+    assert not any(reason == "quit_anyway" for _, reason in rig.engine.ends)
+    view = quit_view(rig.jobs.status().queue)
+    assert view.phase == "FINISHING"
+    assert view.confirm == (
+        "Quit now? The change being saved may be undone the next time Finzytrack starts. Your ledger stays safe."
+    )
+    assert anyway(rig)
+    assert code_of(outcome(s2)) == ErrorCode.CHANGE_OUTCOME_UNKNOWN
+    assert any(reason == "quit_anyway" for _, reason in rig.engine.ends)
+    assert quit_done(rig.jobs.status().queue)
+
+
+def test_quit_anyway_compares_the_confirmation_in_its_own_step_never_against_an_earlier_read(rig: Rig) -> None:
+    """Must-not-pass (round 1, RT-F1): the comparison and the cut are one table step. Here the published state still
+    matches the confirmation when Quit anyway is asked (S1 runs, S2 waits), but S1's end, already on its way, is taken
+    first and starts S2: the step finds other facts and cuts nothing. A check against the published state before the
+    step would cut S2."""
+    s1 = submit(rig, user("save"), gated_save())
+    wait_until(lambda: rig.engine.proceeded == 1)
+    s2 = submit(rig, user("save"), gated_save())
+    assert rig.jobs.quit()
+    shown = quit_facts(rig.jobs.status().queue)
+    hold = stall(rig)
+    rig.engine.release("gate")  # S1 lands; its end waits behind the stalled step
+    wait_until(lambda: inbox(rig) >= 1)
+    pressed: list[bool] = []
+    threading.Thread(target=lambda: pressed.append(rig.jobs.quit_anyway(shown)), daemon=True).start()
+    wait_until(lambda: inbox(rig) >= 2)
+    assert quit_facts(rig.jobs.status().queue) == shown  # what a check outside the step would compare
+    hold.set()
+    wait_until(lambda: pressed == [True])
+    assert outcome(s1) == Done({"wrote": True})
+    assert s2.outcome is None
+    assert not any(reason == "quit_anyway" for _, reason in rig.engine.ends)
+    wait_until(lambda: rig.engine.proceeded == 2)
+    rig.engine.release("gate")
+    assert outcome(s2) == Done({"wrote": True})
+    wait_until(lambda: quit_done(rig.jobs.status().queue))
+
+
+def test_quit_anyway_answers_a_save_whose_engine_died_before_its_commit_point_as_never_run(rig: Rig) -> None:
+    """Round 1, RT-F2 (the red team's repro): a confirmed save whose engine died before its `gate` (no `Proceed` was
+    sent: nothing written, §4) waits for a fresh engine to read its outcome. Quit anyway answers it "did not do this"
+    (`ENGINE_UNAVAILABLE {closing}`), as save.py itself would (`ENGINE_STOPPED`), never `CHANGE_OUTCOME_UNKNOWN`."""
+
+    def work(ctx: JobContext) -> WorkResult:
+        out = ctx.call("crash", {})
+        assert isinstance(out, EngineFailure)
+        return WorkResult(ctx.fresh_engine(), ran_user_code=False)
+
+    rig.lock.hold()  # the fresh engine waits for the engine lock
+    try:
+        save = submit(rig, user("save"), work)
+        wait_until(lambda: (r := rig.jobs.status().queue.running) is not None and r.outcome_owed)
+        running = rig.jobs.status().queue.running
+        assert running is not None
+        assert not running.past_commit
+        assert rig.jobs.quit()
+        assert anyway(rig)
+        out = outcome(save)
+        assert code_of(out) == ErrorCode.ENGINE_UNAVAILABLE
+        assert details(out) == CLOSING
+    finally:
+        rig.lock.free()
+
+
+def test_a_raise_while_telling_a_cut_jobs_worker_still_ends_its_engine_and_never_answers_it_closing(
+    rig: Rig, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Must-not-pass (round 1, RT-F3, injected): telling the cut save's worker that it ended raised, and its answer
+    raised too. The step's other effects still happen (the engine is ended with `quit_anyway`, so the save stops
+    writing; the step ran), and the job was marked cut before anything that can raise, so the close at the stop
+    answers it `CHANGE_OUTCOME_UNKNOWN`, never "did not do this"."""
+    import app.platform.engine_jobs.scheduler as scheduler_module
+
+    original_end = scheduler_module._Worker.end  # pyright: ignore[reportPrivateUsage]
+    armed = {"end": False}
+
+    def end(self: Any) -> None:
+        if armed["end"]:
+            armed["end"] = False
+            msg = "a bug while telling the worker"
+            raise RuntimeError(msg)
+        original_end(self)
+
+    original_finish = EngineJobs._finish  # pyright: ignore[reportPrivateUsage]
+
+    def finish(self: EngineJobs, job_id: int, out: Outcome) -> None:
+        if isinstance(out, Failed) and out.error.code == ErrorCode.CHANGE_OUTCOME_UNKNOWN:
+            msg = "a bug while answering"
+            raise RuntimeError(msg)
+        original_finish(self, job_id, out)
+
+    save = submit(rig, user("save"), gated_save())
+    wait_until(lambda: rig.engine.proceeded == 1)
+    serial = rig.engine.serial
+    assert rig.jobs.quit()
+    monkeypatch.setattr(scheduler_module._Worker, "end", end)  # pyright: ignore[reportPrivateUsage]
+    monkeypatch.setattr(EngineJobs, "_finish", finish)
+    armed["end"] = True
+    assert anyway(rig)
+    assert (serial, "quit_anyway") in rig.engine.ends
+    assert [f["exception_type"] for f in rig.log.of(JOB_INTERNAL_ERROR)] == ["RuntimeError", "RuntimeError"]
+    assert save.outcome is None
+    assert quit_done(rig.jobs.status().queue)
+    rig.close()
+    assert code_of(outcome(save)) == ErrorCode.CHANGE_OUTCOME_UNKNOWN
+
+
+def test_a_recover_all_cancelled_before_its_listing_was_taken_never_tries_a_journal_after_its_cancelled_answer(
+    rig: Rig,
+) -> None:
+    """Round 1 (the same race as verifier F1, for Cancel; BL-0154): a Cancel decided before the table took the
+    recover-all's listing ends the whole job (§4: before the listing nothing is marked), so the job, waiting in
+    `listed()`, never sends a journal's try to the engine after its Cancel was answered."""
+    rig.jobs.exclusive_began()
+    go = threading.Event()
+    tried: list[object] = []
+
+    def work(ctx: JobContext) -> WorkResult:
+        go.wait(DEADLINE)
+        ctx.listed()
+        tried.append(ctx.call("block", {}))
+        return WorkResult(None, ran_user_code=False)
+
+    spec = JobSpec(kind="recover_all", workspace=None, waited_for=True, confirmed=False, owner="switch")
+    ticket = submit(rig, spec, work)
+    wait_until(lambda: rig.jobs.status().queue.running is not None)
+    hold = stall(rig)
+    answers: list[str] = []
+    threading.Thread(target=lambda: answers.append(rig.jobs.cancel(ticket.id)), daemon=True).start()
+    wait_until(lambda: inbox(rig) >= 1)
+    go.set()
+    wait_until(lambda: inbox(rig) >= 2)
+    hold.set()
+    assert code_of(outcome(ticket)) == ErrorCode.JOB_CANCELLED
+    wait_until(lambda: len(tried) == 1)
+    assert isinstance(tried[0], EngineFailure)
+    assert not any(op == "block" for _, op in rig.engine.calls), "a journal was tried after the Cancel's answer"
+
+
+def test_a_recover_all_cut_before_its_listing_was_taken_never_tries_a_journal_after_its_closing_answer(
+    rig: Rig,
+) -> None:
+    """Round 1, verifier F1 (its repro): Quit anyway was decided before the table took the recover-all's listing, so
+    it answers the job "did not do this" (`ENGINE_UNAVAILABLE {closing}`). The listing is a step the job waits for
+    (`JobContext.listed()` returns once taken), so the job, already ended, never sends a journal's try to the engine
+    after that answer."""
+    rig.jobs.exclusive_began()
+    go = threading.Event()
+    tried: list[object] = []
+
+    def work(ctx: JobContext) -> WorkResult:
+        go.wait(DEADLINE)
+        ctx.listed()
+        tried.append(ctx.call("block", {}))  # stands for recover_act undoing a journal
+        return WorkResult(None, ran_user_code=False)
+
+    spec = JobSpec(kind="recover_all", workspace=None, waited_for=True, confirmed=False, owner="switch")
+    ticket = submit(rig, spec, work)
+    wait_until(lambda: rig.jobs.status().queue.running is not None)
+    assert rig.jobs.quit()
+    hold = stall(rig)
+    pressed: list[bool] = []
+    threading.Thread(target=lambda: pressed.append(anyway(rig)), daemon=True).start()
+    wait_until(lambda: inbox(rig) >= 1)  # Quit anyway is queued first
+    go.set()
+    wait_until(lambda: inbox(rig) >= 2)  # then the listing
+    hold.set()
+    out = outcome(ticket)
+    assert code_of(out) == ErrorCode.ENGINE_UNAVAILABLE
+    assert details(out) == CLOSING
+    wait_until(lambda: len(tried) == 1)
+    assert isinstance(tried[0], EngineFailure)
+    assert tried[0].kind == "cancelled"
+    assert not any(op == "block" for _, op in rig.engine.calls), "a journal was tried after the closing answer"
 
 
 # -- a fresh engine mid-job (§5.1), the boot, the log, close ---------------------------------------------------------

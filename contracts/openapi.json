@@ -3048,6 +3048,37 @@
         "title": "PreviewStaleError",
         "type": "object"
       },
+      "QuitConfirmed": {
+        "description": "What the user confirmed: the facts of the confirmation shown (`QuitData`'s fields of the same names).",
+        "properties": {
+          "making": {
+            "minimum": 0.0,
+            "title": "Making",
+            "type": "integer"
+          },
+          "recovering": {
+            "title": "Recovering",
+            "type": "boolean"
+          },
+          "saving": {
+            "title": "Saving",
+            "type": "boolean"
+          },
+          "waiting": {
+            "minimum": 0.0,
+            "title": "Waiting",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "saving",
+          "waiting",
+          "recovering",
+          "making"
+        ],
+        "title": "QuitConfirmed",
+        "type": "object"
+      },
       "QuitData": {
         "description": "The quit's state (the module's docstring). `saving`: a save runs; `waiting`: saves waiting to be saved;\n`recovering`: a recover-all runs or waits; `making`: creates and copies running or waiting.",
         "properties": {
@@ -4776,6 +4807,16 @@
     "/api/app/quiesce/anyway": {
       "post": {
         "operationId": "quit_anyway_api_app_quiesce_anyway_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/QuitConfirmed"
+              }
+            }
+          },
+          "required": true
+        },
         "responses": {
           "200": {
             "content": {

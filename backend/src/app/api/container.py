@@ -13,6 +13,7 @@ from typing import Protocol
 
 from app.boot.sequence import BootStatus
 from app.boot.switching import SwitchView
+from app.platform.engine_jobs.queue import QuitFacts
 from app.platform.engine_jobs.text import QuitView
 from app.platform.engine_supervision import SupervisionState
 from app.platform.ids import Ids
@@ -46,7 +47,7 @@ class QuitPort(Protocol):
 
     def begin(self) -> QuitView: ...
 
-    def anyway(self) -> QuitView: ...
+    def anyway(self, confirmed: QuitFacts) -> QuitView: ...
 
 
 class ApiContainer(Protocol):

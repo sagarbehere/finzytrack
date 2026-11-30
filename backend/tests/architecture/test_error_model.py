@@ -67,8 +67,9 @@ CATCH_ALL: dict[tuple[str, str, str], tuple[int, str]] = {
         "a request's step on the scheduler thread: logged, the caller gets its fallback, never None",
     ),
     ("app.platform.engine_jobs.scheduler", "EngineJobs._step", "swallow"): (
-        1,
-        "one effect of a step: logged, the step's other effects still happen (S0058 verifier F1)",
+        2,
+        "one effect of a step, and telling an ended job's worker (S0189 round 1, RT-F3): logged, the step's other "
+        "effects still happen (S0058 verifier F1)",
     ),
     ("app.platform.engine_jobs.scheduler", "EngineJobs._run", "swallow"): (
         1,

@@ -56,12 +56,15 @@ wait, at most two engines in the books (the previous one until its end report, a
   save that finished during it, is kept and queued again on Stay (`_announced`); the close forgets it. `closed()`
   says whether the scheduler has closed (S0179 verifier Q1).
 
-- **The quit** (S0189; §9.3 steps 2-3): `quit()` and `quit_anyway()` are one table step each (`QuitStarted`,
-  `QuitAnyway`); each returns whether its step ran (False when it raised, logged: the caller claims nothing). A job the
-  quit drops or ends, or Quit anyway removes, is answered `ENGINE_UNAVAILABLE {closing}` when nothing of it can have
-  written, else `CHANGE_OUTCOME_UNKNOWN` (`QuitEnded.may_have_written`); such a job is marked cut first, so `close()`,
-  which answers every unanswered job `closing`, answers a cut one `CHANGE_OUTCOME_UNKNOWN` if its answer was lost to a
-  raise. The job's own late answer is dropped (the table no longer runs it). `quitting()` reads the published state.
+- **The quit** (S0189; §9.3 steps 2-3): `quit()` and `quit_anyway(confirmed)` are one table step each (`QuitStarted`,
+  `QuitAnyway`); each returns whether its step ran (False when it raised, logged: the caller claims nothing). Quit
+  anyway acts only on the facts the user confirmed, compared in its own step (round 1, RT-F1). A job the quit drops or
+  ends, or Quit anyway removes, is answered `ENGINE_UNAVAILABLE {closing}` when nothing of it can have written, else
+  `CHANGE_OUTCOME_UNKNOWN` (`QuitEnded.may_have_written`); such a job is marked cut first, before its worker is told
+  (a raise there is logged and skips nothing, round 1, RT-F3), so `close()`, which answers every unanswered job
+  `closing`, answers a cut one `CHANGE_OUTCOME_UNKNOWN` if its answer was lost to a raise. The job's own late answer is
+  dropped (the table no longer runs it). `quitting()` reads the published state. A recover-all's `listed()` is a table
+  step the job waits for (round 1, verifier F1), so an end decided before it is never followed by a journal's try.
 
 Not here yet: the decision log's `sched.input` and `sched.decision` lines (§12; BL-0154; ADR-0068 D7 defers the
 rest), the job's CPU (BL-0082).
@@ -128,6 +131,7 @@ from app.platform.engine_jobs.queue import (
     QueueState,
     QuitAnyway,
     QuitEnded,
+    QuitFacts,
     QuitStarted,
     RecoveryListed,
     Refused,
@@ -351,6 +355,7 @@ class _Worker:
         books: _Books,
         job_id: int,
         kind: JobKind,
+        step: Callable[[Event], None],
         log: EventSink = _no_log,
     ) -> None:
         self.job_id = job_id
@@ -358,6 +363,7 @@ class _Worker:
         self.log = log
         self._engine = engine
         self._post = post
+        self._step_now = step  # a table step that returns once taken (`listed`)
         self._books = books
         self._cond = threading.Condition()
         self._grant: Start | None = None
@@ -414,7 +420,10 @@ class _Worker:
         return self.begin(grant)
 
     def listed(self) -> None:
-        self._post(_Feed(RecoveryListed(self.job_id)))
+        """Returns once the table has taken the listing (S0189 round 1, verifier F1): a Quit anyway or a Cancel decided
+        before it has ended this worker first, so the job's next call is refused here and never reaches the engine;
+        one decided after it sees `listed` (the job may undo journals from now on)."""
+        self._step_now(RecoveryListed(self.job_id))
 
     def refuse(self, failure: EngineFailure) -> None:
         """No engine can be had for the job's next part (`EngineRefused`): its `fresh_engine` returns `failure`."""
@@ -694,13 +703,19 @@ class EngineJobs:
         raised (logged) or the scheduler has closed: then nothing is claimed."""
         return self._ask(lambda: self._ran(QuitStarted()), False)
 
-    def quit_anyway(self) -> bool:
-        """§9.3 step 3, §4 (S0189): Quit anyway, one table step (it also begins the quit); True when it ran."""
-        return self._ask(lambda: self._ran(QuitAnyway()), False)
+    def quit_anyway(self, confirmed: QuitFacts) -> bool:
+        """§9.3 step 3, §4 (S0189): Quit anyway on the confirmation built from `confirmed`, one table step; True when
+        the step ran. The table acts only while Quit anyway is offered and the facts are still `confirmed` (round 1,
+        RT-F1); otherwise the step changes nothing, and the caller reads the state of now."""
+        return self._ask(lambda: self._ran(QuitAnyway(confirmed)), False)
 
     def quitting(self) -> bool:
         """Whether the quit has begun (the published state; a read that never waits)."""
         return self._status.queue.quitting
+
+    def _step_from_worker(self, event: Event) -> None:
+        """A table step asked for by a job's worker; returns once it is taken (at once once the scheduler closed)."""
+        self._ask(lambda: self._step(event), None)
 
     def _ran(self, event: QuitStarted | QuitAnyway) -> bool:
         self._step(event)
@@ -863,8 +878,14 @@ class EngineJobs:
         self._state = step.state
         for effect in step.effects:  # a job's worker learns that its job has ended before its engine is signalled
             ended = isinstance(effect, (Cancelled, EngineLost, NoEngine, Dropped, QuitEnded))
-            if ended and (job := self._jobs.get(effect.job_id)) is not None and job.worker is not None:
-                job.worker.end()
+            if ended and (job := self._jobs.get(effect.job_id)) is not None:
+                if isinstance(effect, QuitEnded) and effect.may_have_written:
+                    job.cut = True  # before anything that can raise: `close()` must never answer it `closing` (S0189)
+                if job.worker is not None:
+                    try:  # the rule below holds here too (round 1, RT-F3): a raise skips none of the step's effects
+                        job.worker.end()
+                    except Exception as exc:  # noqa: BLE001 (the rule below)
+                        self._log_internal(None, exc)
         for effect in step.effects:
             # Effects must not raise; one that does (a bug) is logged and the step's other effects still happen, so
             # no step is left half carried out after its state was taken (S0058 verifier F1).
@@ -1003,10 +1024,7 @@ class EngineJobs:
             case Dropped(job_id=job_id):
                 self._keep_for_stay(job_id)
                 self._finish(job_id, _switching())
-            case QuitEnded(job_id=job_id, may_have_written=written):
-                job = self._jobs.get(job_id)
-                if job is not None and written:
-                    job.cut = True  # first: `close()` must never answer it `closing` (S0189)
+            case QuitEnded(job_id=job_id, may_have_written=written):  # marked cut already (`_step`'s first loop)
                 self._finish(job_id, _outcome_unknown() if written else self._closing())
             case NoEngine(job_id=job_id, why=why):
                 unavailable = no_engine_reason(why, self._unavailable_reason)
@@ -1045,7 +1063,9 @@ class EngineJobs:
         if job.worker is not None:
             job.worker.granted(start)  # a fresh engine for the job's next part
             return
-        job.worker = _Worker(self._engine, self._post, self._books, start.job.id, start.job.kind, self._log)
+        job.worker = _Worker(
+            self._engine, self._post, self._books, start.job.id, start.job.kind, self._step_from_worker, self._log
+        )
         threading.Thread(target=self._run, args=(job.worker, job.work, start), name="engine-job", daemon=True).start()
 
     def _finish(self, job_id: int, outcome: Outcome) -> None:
