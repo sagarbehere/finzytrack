@@ -226,16 +226,27 @@ def test_a_raise_marks_the_switch_broken_from_any_phase_with_no_end_and_no_effec
     """Round 2, fail-stop (owner, 2026-11-30): the shell met an unexpected exception; the table ends the switch
     `Broken` with the notices the shell gives, claims no end (no `Idle(last)`), and asks for no effect (no `Finish`, no
     `TellStay`: nothing is repaired)."""
-    state, effects = run(make(), Broke(("undid",)))
+    state, effects = run(make(), Broke(1, ("undid",)))
     assert effects == []
     assert state.phase == Broken(B, A, ("undid",))
 
 
-def test_a_raise_after_an_end_marks_the_switch_broken_too() -> None:
-    """The shell's catch-all marks broken even when a Stay ended the switch first (any raise is a bug: restart)."""
-    ended, _ = run(assessing(), StayPressed())
-    assert run(ended, Broke(()))[0].phase == Broken(None, None, ())
-    assert run(initial(), Broke(()))[0].phase == Broken(None, None, ())
+def test_a_raise_of_an_ended_or_earlier_switch_changes_nothing() -> None:
+    """Round 3 V3 (owner, 2026-11-30: "Mark only the live switch (Recommended)"): only the switch still under way whose
+    step raised is marked. A raise after its end (a Stay ended it first), or on the thread of an earlier switch while a
+    later one runs or has ended, is refused `stale`: the shell only logs it, and "stayed" or "opened" stays true."""
+    stayed, _ = run(assessing(), StayPressed())
+    assert refused(stayed, Broke(1, ())) == "stale"
+    assert refused(initial(), Broke(0, ())) == "stale"
+    second = run(stayed, Requested(B, A, retry=False))[0]
+    assert refused(second, Broke(1, ("undid",))) == "stale"  # the first switch's leftover thread
+    opened, _ = run(
+        second, TargetReady(2), Quiet(2), RecoveredReady(2, ()), OpenEnded(2, Opened(B.key, "READY", recorded=True))
+    )
+    assert isinstance(last(opened).end, Opened)
+    for serial in (1, 2):
+        assert refused(opened, Broke(serial, ())) == "stale"
+    assert run(second, Broke(2, ()))[0].phase == Broken(B, A, ())  # the live switch is marked
 
 
 @pytest.mark.parametrize(
@@ -249,13 +260,13 @@ def test_a_raise_after_an_end_marks_the_switch_broken_too() -> None:
         JobQueued(1, 9),
         RecoveredReady(1, ()),
         OpenEnded(1, Opened(B.key, "READY", recorded=True)),
-        Broke(("other",)),
+        Broke(1, ("other",)),
     ],
 )
 def test_a_broken_switch_refuses_every_event_until_the_app_restarts(event: Event) -> None:
     """Rule 6: Stay, Cancel, a new switch and every late observation are refused `broken`; nothing changes."""
     for make in (assessing, quiescing, recovering, opening):
-        broken = run(make(), Broke(()))[0]
+        broken = run(make(), Broke(1, ()))[0]
         assert refused(broken, event) == "broken"
 
 
@@ -305,7 +316,7 @@ PHASES: dict[str, SwitchState] = {
     "recovering_job": recovering(7),
     "opening": opening(None),
     "opening_job": opening(8),
-    "broken": run(opening(8), Broke(()))[0],
+    "broken": run(opening(8), Broke(1, ()))[0],
 }
 EVENTS: dict[str, Event] = {
     "requested": Requested(A, B, retry=True),
@@ -318,7 +329,7 @@ EVENTS: dict[str, Event] = {
     "recovered_ended": RecoveredEnded(1, Cancelled(), ()),
     "open_ended": OpenEnded(1, Cancelled()),
     "cancel": CancelPressed(),
-    "broke": Broke(()),
+    "broke": Broke(1, ()),
 }
 ACCEPTED: dict[tuple[str, str], str] = {
     ("idle", "requested"): "Assessing",
@@ -342,7 +353,6 @@ ACCEPTED: dict[tuple[str, str], str] = {
     ("opening_job", "open_ended"): "Idle",
     ("recovering_job", "cancel"): "Recovering",
     ("opening_job", "cancel"): "Opening",
-    ("idle", "broke"): "Broken",
     ("assessing", "broke"): "Broken",
     ("assessing_alone", "broke"): "Broken",
     ("quiescing", "broke"): "Broken",
@@ -377,7 +387,8 @@ def test_the_table_covers_every_event() -> None:
 
 class SwitchWalk(RuleBasedStateMachine):
     """Properties after every step: a close only on its own switch's quiet (or with nothing open); an open only after
-    its recovery; the window ends only after a close; Stay told to the record only from the quiesce; serials grow."""
+    its recovery; the window ends only after a close; Stay told to the record only from the quiesce; only the live
+    switch whose step raised is marked broken; serials grow."""
 
     def __init__(self) -> None:
         super().__init__()
@@ -391,6 +402,10 @@ class SwitchWalk(RuleBasedStateMachine):
         if isinstance(before.phase, Broken):  # rule 6: broken until the app restarts
             assert step.state == before
             assert list(step.effects) == [Refused("broken")]
+        elif isinstance(step.state.phase, Broken):  # V3: only the live switch whose step raised is marked
+            assert isinstance(event, Broke)
+            assert not isinstance(before.phase, Idle)
+            assert before.phase.serial == event.serial
         for effect in step.effects:
             match effect:
                 case CloseAndRecover(serial=serial, closes_current=closes):
@@ -456,9 +471,9 @@ class SwitchWalk(RuleBasedStateMachine):
     def cancel(self) -> None:
         self.feed(CancelPressed())
 
-    @rule()
-    def broke(self) -> None:
-        self.feed(Broke(()))
+    @rule(back=st.integers(0, 1))
+    def broke(self, back: int) -> None:
+        self.feed(Broke(self.state.serials - back, ()))
 
     @invariant()
     def one_switch_at_a_time(self) -> None:

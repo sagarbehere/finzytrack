@@ -45,30 +45,36 @@ goes on to the open unless that journal is the target's.
 `view` reads the published state without the lock (the API's `GET /api/switch`), with the job's text (`msg:waiting_for`,
 `msg:still_working`, Cancel offered where the table's Cancel would act) and, while closing, the switching text.
 
-**Fail-stop** (ARCHITECTURE.md §6.3; table rule 6; S0188 round 2, owner 2026-11-30: "Fail-stop (Recommended)",
-ADR-0063 amendment of that date): an unexpected exception in a switch's step marks the switch `Broken` at once, before
-the lock is let go: inside a step under the lock (`_critical`: the table's effects, the close's check) the mark is set
-in that same critical section, so a Stay, a Cancel or a request waiting on the lock meets "broken", never the stale
-phase; a raise on the switch's thread outside the lock (the assessment, the wait for its recover-all, the judgement,
-the open) is marked by the thread's catch-all, which takes the lock and marks (a Stay that came first in `Assessing`
-ended a switch that had changed nothing, which "stayed" says truly). The raise is logged `switch.internal_error`. From
-then on the switch refuses Stay and Cancel (they answer the broken state) and every new switch (`SWITCH_BROKEN`), and
-`GET /api/switch` shows the broken end: "Something went wrong inside Finzytrack. The switch did not finish. Quit
-Finzytrack and open it again." (`msg:switch.broken`), with no claim about either workspace. The switch repairs nothing
-and guesses no outcome: the record, the queue and the window stay where the raise left them, and the gate answers
-from the record (a workspace the record still serves is served; one closing or closed is refused
-`WORKSPACE_NOT_OPEN {switching: true}`). The undone notices are shown only from this switch's recover-all once it has
-finished and the record holds its outcome (`_Switch.notices`, set after `finish_recovery`), never from an earlier run
-or one still in progress. **Limits:** until the app restarts it does nothing more for workspaces: no switch, and a job
-that waits behind the switch's window (or of a workspace the queue does not hold) waits until the quit, which answers
-it (`EngineJobs.close`); the restart runs the normal boot (S0184), which undoes interrupted saves and opens the
-workspace opened last. An undo the switch's recover-all did is not reported when the switch broke before that run's
-outcome reached the record and its notices were read (the run then goes on unreported; the boot's recover-all after
-the restart finds the journal already undone). A raise in the scheduler's own step after it queued the switch's
-recover-all is answered `Failed(ENGINE_UNAVAILABLE closing)` by `EngineJobs._ask`: the switch takes its run as failed
-and ends "not opened" with Retry while the queued recover-all may still run and undo a save no screen reports. The
-app quitting during a quiesce: the switch's thread stops waiting and the switch stays under way (every request is
-refused then).
+**Fail-stop** (ARCHITECTURE.md §6.3; table rule 6; S0188 round 2, owner 2026-11-30: "Fail-stop (Recommended)", ADR-0063
+amendment of that date): an unexpected exception in a switch's step marks the switch `Broken` at once, before the lock
+is let go: inside a step under the lock (`_critical`: the table's effects, the close's check) the mark is set in that
+same critical section, so a Stay, a Cancel or a request waiting on the lock meets "broken", never the stale phase; a
+raise on the switch's thread outside the lock (the assessment, the wait for its recover-all, the judgement, the open) is
+marked by the thread's catch-all, which takes the lock and marks. Only the live switch is marked (round 3 V3, owner
+2026-11-30: "Mark only the live switch (Recommended)"): each mark names the switch whose step raised (its thread's
+serial; the API's Stay and Cancel act for the current switch) and the table refuses it once that switch has ended or a
+later one is current, so a raise after a Stay that came first, after a real end (its `switch.ended` log included), or on
+a stayed switch's leftover thread while a new switch runs only logs, and "stayed" or "opened" stays true. The raise is
+logged `switch.internal_error` either way. From then on the switch refuses Stay and Cancel (they answer the broken
+state) and every new switch (`SWITCH_BROKEN`), and `GET /api/switch` shows the broken end: "Something went wrong inside
+Finzytrack. The switch did not finish. Quit Finzytrack and open it again." (`msg:switch.broken`), with no claim about
+either workspace. The switch repairs nothing and guesses no outcome: the record, the queue and the window stay where the
+raise left them, and the gate answers from the record (a workspace the record still serves is served; one closing or
+closed is refused `WORKSPACE_NOT_OPEN {switching: true}`). An open already under way when another thread sets the mark
+(a Cancel whose step raised while the switch's thread is in `opener.open`) may still finish: the record accepts the
+target and "last opened" is written after it (INV-29 holds: the record accepts before the registry's write), the screen
+stays broken, and the window, still held, keeps the target's jobs out until the restart, which opens the target. The
+undone notices are shown only from this switch's recover-all once it has finished and the record holds its outcome
+(`_Switch.notices`, set after `finish_recovery`), never from an earlier run or one still in progress. **Limits:** until
+the app restarts it does nothing more for workspaces: no switch, and a job that waits behind the switch's window (or of
+a workspace the queue does not hold) waits until the quit, which answers it (`EngineJobs.close`); the restart runs the
+normal boot (S0184), which undoes interrupted saves and opens the workspace opened last. An undo the switch's
+recover-all did is not reported when the switch broke before that run's outcome reached the record and its notices were
+read (the run then goes on unreported; the boot's recover-all after the restart finds the journal already undone). A
+raise in the scheduler's own step after it queued the switch's recover-all is answered `Failed(ENGINE_UNAVAILABLE
+closing)` by `EngineJobs._ask`: the switch takes its run as failed and ends "not opened" with Retry while the queued
+recover-all may still run and undo a save no screen reports. The app quitting during a quiesce: the switch's thread
+stops waiting and the switch stays under way (every request is refused then).
 """
 
 from __future__ import annotations
@@ -385,31 +391,33 @@ class Switcher:
         row = next((r for r in self._registry.rows() if r.key == key), None)
         return None if row is None else Target(WorkspaceKey(row.key), row.folder, display_name(row))
 
-    def _feed(self, event: Event) -> bool:
-        """One table step under the lock; False when refused, or when it raised (the switch is then broken)."""
+    def _feed(self, event: Event, serial: int | None = None) -> bool:
+        """One table step under the lock for switch `serial` (None: the current one, the API's Stay and Cancel); False
+        when refused, or when it raised (the switch is then broken if it was still under way)."""
         try:
-            with self._critical():
+            with self._critical(serial):
                 return self._step(event)
         except _Stopped:
             return False
 
     @contextmanager
-    def _critical(self) -> Generator[None]:
-        """The switch's lock; an exception inside marks the switch broken before the lock is let go (fail-stop, the
-        module's docstring), then `_Stopped` is raised."""
+    def _critical(self, serial: int | None = None) -> Generator[None]:
+        """The switch's lock, held for switch `serial` (None: the current one); an exception inside marks that switch
+        broken before the lock is let go if it is still under way (fail-stop, the module's docstring), then `_Stopped`
+        is raised."""
         with self._lock:
             try:
                 yield
             except Exception as exc:
-                self._break(exc)
+                self._break(exc, self._state.serials if serial is None else serial)
                 raise _Stopped from exc
 
-    def _break(self, exc: Exception) -> None:
-        """Mark the switch broken (under the lock), then log the raise: the mark comes before anything that can raise
-        again."""
+    def _break(self, exc: Exception, serial: int) -> None:
+        """Under the lock: mark switch `serial` broken if it is the live one (the table refuses a `Broke` after its
+        end or of an earlier switch: V3), then log the raise; the mark comes before anything that can raise again.
+        The notices are the current switch's (`request` sets `_switch` with the serial, under the lock)."""
         sw = self._switch
-        notices = sw.notices if sw is not None and sw.serial == self._state.serials else ()
-        self._state = transition(self._state, Broke(notices)).state
+        self._state = transition(self._state, Broke(serial, sw.notices if sw is not None else ())).state
         with self._changed:
             self._changed.notify_all()
         self._internal(exc)
@@ -427,14 +435,14 @@ class Switcher:
             pass
         except Exception as exc:  # noqa: BLE001 (the switch thread's catch-all, ARCHITECTURE.md §6.3)
             with self._lock:
-                self._break(exc)
+                self._break(exc, serial)
 
     def _run(self, serial: int) -> None:
         phase = self._state.phase
         if not isinstance(phase, Assessing) or phase.serial != serial:
             return
         problem = self._assess(phase)
-        self._feed(TargetReady(serial) if problem is None else TargetNeedsUser(serial, problem))
+        self._feed(TargetReady(serial) if problem is None else TargetNeedsUser(serial, problem), serial)
         if self._mine(serial, Quiescing) and not self._close_when_quiet(serial):
             return
         if not self._mine(serial, Recovering):
@@ -454,14 +462,14 @@ class Switcher:
         probe = safe_probe(self._probe, Path(target.folder), self._log)
         notices = undone_notices(outcome, self._registry.rows(), target.folder, target.key, target_lineage(probe))
         sw.notices = notices  # the run has finished and the record holds it (its own run: never refused stale)
-        self._feed(self._judge(serial, target, outcome, probe, notices))
+        self._feed(self._judge(serial, target, outcome, probe, notices), serial)
         if not self._mine(serial, Opening) or self._manifest is None:
             return
         manifest = self._manifest[1]
         end = self._opener.open(
-            target.folder, manifest, outcome, on_queued=lambda job: self._feed(JobQueued(serial, job))
+            target.folder, manifest, outcome, on_queued=lambda job: self._feed(JobQueued(serial, job), serial)
         )
-        self._feed(OpenEnded(serial, self._opened(end)))
+        self._feed(OpenEnded(serial, self._opened(end)), serial)
 
     def _assess(self, phase: Assessing) -> object | None:
         """§9.1 step 1, read-only: None when the target may be opened, else what needs the user."""
@@ -491,7 +499,7 @@ class Switcher:
             self._jobs.wait_quiet()
             if self._quiet_seen is not None:
                 self._quiet_seen(serial)
-            with self._critical():
+            with self._critical(serial):
                 if not self._mine(serial, Quiescing) or self._jobs.closed():
                     return False
                 state = self._jobs.status().queue

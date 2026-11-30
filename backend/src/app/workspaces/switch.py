@@ -28,10 +28,13 @@ The rules, each a must-not-pass test in `tests/workspaces/test_switch.py`:
 5. **Every end names its screen's actions** (`actions`): before the close, Retry, and Stay while a workspace is open
    (none is offered Back: the workspace it would go back to is the open one, which Stay keeps); after it, Retry, and
    Back to the previous workspace when there was one other than the target (a Reopen's Back is its Retry).
-6. **Fail-stop** (`Broke`; S0188 round 2, owner 2026-11-30, ADR-0063 amendment of that date): when the shell meets an
-   unexpected exception it ends the switch `Broken`, from any phase, under its lock in the step that raised; from then
-   on every event is refused `broken` (Stay, Cancel, a new switch, a late observation) until the app restarts. The
-   table claims no end for it: the switch did not finish (`app.boot.switching`).
+6. **Fail-stop** (`Broke(serial)`; S0188 round 2, owner 2026-11-30, ADR-0063 amendment of that date): when the shell
+   meets an unexpected exception in a step of switch `serial` it ends that switch `Broken`, from any phase under way,
+   under its lock in the step that raised; from then on every event is refused `broken` (Stay, Cancel, a new switch, a
+   late observation) until the app restarts. The table claims no end for it: the switch did not finish
+   (`app.boot.switching`). Only the live switch is marked (round 3 V3, owner 2026-11-30: "Mark only the live switch
+   (Recommended)"): a `Broke` after the switch ended, or of an earlier switch, is refused `stale`, so an end that
+   happened ("stayed", "opened") stays true.
 
 A refused event changes nothing and has the one effect `Refused(reason)`.
 """
@@ -49,7 +52,7 @@ type Mirror = Literal["READY", "WARMING"]
 type Action = Literal["stay", "retry", "back"]
 type RefusalReason = Literal[
     "switching",  # a switch is already under way (rule 1)
-    "stale",  # an observation of another switch, or of another step of this one
+    "stale",  # an observation of another switch, or of another step of this one, or a raise after the end (rule 6)
     "closed",  # Stay after the current workspace has closed (rule 3)
     "not_switching",  # Stay with no switch under way
     "nothing_to_cancel",  # Cancel while the switch has no job of its own queued or running
@@ -175,10 +178,10 @@ class Opening:
 @dataclass(frozen=True, slots=True)
 class Broken:
     """The switch met an unexpected exception and did not finish (rule 6): `target` and `previous` of the switch under
-    way then (None after an end), `notices` the undone notices of its recover-all if that run had finished and the
-    record held its outcome."""
+    way then, `notices` the undone notices of its recover-all if that run had finished and the record held its
+    outcome."""
 
-    target: Target | None
+    target: Target
     previous: Target | None
     notices: tuple[str, ...]
 
@@ -271,8 +274,10 @@ class CancelPressed:
 
 @dataclass(frozen=True, slots=True)
 class Broke:
-    """The shell met an unexpected exception (rule 6); `notices`: those of the switch's finished recover-all, if any."""
+    """The shell met an unexpected exception in a step of switch `serial` (rule 6); `notices`: those of the switch's
+    finished recover-all, if any."""
 
+    serial: int
     notices: tuple[str, ...]
 
 
@@ -451,12 +456,15 @@ def _cancel(s: SwitchState, e: CancelPressed) -> Step:
 
 def _broke(s: SwitchState, e: Broke) -> Step:
     match s.phase:
-        case Idle():
-            return Step(replace(s, phase=Broken(None, None, e.notices)))
-        case Assessing() | Quiescing() | Recovering() | Opening() as p:
+        case (
+            Assessing(serial=serial)
+            | Quiescing(serial=serial)
+            | Recovering(serial=serial)
+            | Opening(serial=serial) as p
+        ) if serial == e.serial:
             return Step(replace(s, phase=Broken(p.target, p.previous, e.notices)))
-        case Broken():  # pragma: no cover (`transition` refuses every event while broken)
-            return _refuse(s, "broken")
+        case _:  # V3: ended, or another switch's: the shell only logs the raise
+            return _refuse(s, "stale")
 
 
 type Handler = Callable[[SwitchState, Any], Step]

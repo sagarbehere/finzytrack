@@ -42,9 +42,11 @@ from app.platform.engine_jobs.recovery_text import undone_notice
 from app.platform.engine_jobs.scheduler import Done, EngineJobs, JobContext, JobTicket, WorkResult
 from app.platform.engine_jobs.text import SWITCH_BROKEN, SWITCH_FINISHING
 from app.platform.errors import ErrorCode
+from app.platform.observability import Event
 from app.platform.observability.events import SWITCH_ENDED, SWITCH_INTERNAL_ERROR
 from app.platform.plans import PlanStore
 from app.workspaces.access import NotOpen, Open, WorkspaceKey
+from app.workspaces.format.assess import WorkspaceProbe
 from app.workspaces.format.manifest import LineageId
 from app.workspaces.format.registry import REGISTRY_FILE, Place
 from app.workspaces.open_record import Closing, RecoveryRunning, Serving, Shut, WorkspaceLoaded
@@ -1292,11 +1294,11 @@ def test_a_raise_on_an_api_thread_inside_cancel_breaks_the_switch_there(rig: Rig
     assert_can_quit(rig)
 
 
-def test_the_threads_catch_all_marks_under_the_lock_so_a_step_in_progress_never_overwrites_broken(rig: Rig) -> None:
-    """The mark outside the lock would race: a Stay whose step is in progress (its record call under the lock) when the
-    switch's thread raises outside the lock (in its wait for quiet) publishes its own phase after the mark and wipes
-    it, leaving the switch "stayed" with its thread gone. Under the lock the catch-all waits for that step, then
-    marks."""
+def test_the_threads_catch_all_waits_for_a_step_in_progress_and_a_stay_that_came_first_stays_true(rig: Rig) -> None:
+    """The catch-all decides under the lock: a Stay whose step is in progress (its record call under the lock) when the
+    switch's thread raises outside the lock (in its wait for quiet) ends first; the catch-all queues on the lock, then
+    finds the switch ended and only logs (round 3 V3, owner 2026-11-30: only the live switch is marked). Outside the
+    lock its check could read the phase before the Stay published and mark after it, over a true "stayed"."""
     opened_a(rig)
     lock = counting_lock(rig)
     go, stay_may_go = threading.Event(), threading.Event()
@@ -1329,16 +1331,107 @@ def test_the_threads_catch_all_marks_under_the_lock_so_a_step_in_progress_never_
     stay.start()
     wait_until(lambda: lock.locked())  # Stay's step holds the lock, its record call waiting
     go.set()
-    wait_until(lambda: lock.waiting >= 1 or any(e == SWITCH_INTERNAL_ERROR for e, _ in rig.log.lines))
+    wait_until(lambda: lock.waiting >= 1)  # the catch-all waits for the Stay's step
+    assert not any(e == SWITCH_INTERNAL_ERROR for e, _ in rig.log.lines)
     stay_may_go.set()
     stay.join(DEADLINE)
     assert answer
-    assert isinstance(answer[0].state.phase, Idle | Broken)  # stayed, and marked broken after it
-    wait_until(lambda: isinstance(rig.switcher.state().phase, Broken))
+    wait_until(lambda: any(e == SWITCH_INTERNAL_ERROR for e, _ in rig.log.lines))
     rig.switcher._jobs = jobs  # pyright: ignore[reportPrivateUsage]
     rig.switcher._record = record  # pyright: ignore[reportPrivateUsage]
+    for phase in (answer[0].state.phase, rig.switcher.state().phase):
+        assert isinstance(phase, Idle)
+        assert phase.last is not None
+        assert phase.last.end == Stayed()
     assert rig.record.record().phase == Serving(KA, "READY")  # the Stay came first: truly stayed
-    assert_broken(rig, ())
+    end = rig.switch(KB)  # nothing broken: the next switch runs
+    assert isinstance(end.end, SwitchOpened)
+
+
+def internal_error_logged(rig: Rig) -> bool:
+    return any(e == SWITCH_INTERNAL_ERROR for e, _ in rig.log.lines)
+
+
+@pytest.mark.parametrize("second", ["ended", "under_way"])
+def test_V3_a_raise_on_the_thread_of_a_stayed_switch_never_marks_the_next_switch(rig: Rig, second: str) -> None:
+    """Round 3 V3 (class a; owner 2026-11-30: "Mark only the live switch (Recommended)"): a switch that stayed leaves
+    its thread finishing the assessment; a new switch to B runs; the first thread then raises, after the new switch
+    opened B or while it is still opening B. It only logs: the new switch goes on or stays "opened", B serves, and a
+    further switch is not refused SWITCH_BROKEN."""
+    opened_a(rig)
+    gate = threading.Event()
+    first: list[int] = []
+    record = rig.record
+
+    def probe(path: Path) -> WorkspaceProbe:
+        if not first:
+            first.append(threading.get_ident())
+            assert gate.wait(DEADLINE)
+        return probe_workspace(path)
+
+    class RaisesOnTheFirstThread:
+        def __getattr__(self, name: str) -> Any:
+            return getattr(record, name)
+
+        def record(self) -> Any:
+            if first and threading.get_ident() == first[0]:
+                msg = "a bug on the stayed switch's own thread"
+                raise RuntimeError(msg)
+            return record.record()
+
+    rig.switcher._probe = probe  # pyright: ignore[reportPrivateUsage]
+    rig.switcher._record = cast("OpenWorkspace", RaisesOnTheFirstThread())  # pyright: ignore[reportPrivateUsage]
+    rig.switcher.request(KB)
+    wait_until(lambda: bool(first))
+    stayed = rig.switcher.stay().state.phase
+    assert isinstance(stayed, Idle)
+    assert stayed.last is not None
+    assert stayed.last.end == Stayed()
+    if second == "ended":
+        end = rig.switch(KB)
+        gate.set()  # the first switch's thread goes on and raises
+        wait_until(partial(internal_error_logged, rig))
+    else:
+        rig.engine.scripted["open"] = [BLOCK, loaded()]
+        rig.switcher.request(KB)
+        wait_until(lambda: isinstance(p := rig.phase(), Opening) and p.job is not None)
+        gate.set()
+        wait_until(partial(internal_error_logged, rig))
+        assert isinstance(rig.phase(), Opening), rig.phase()  # the live switch is not the raising thread's
+        rig.engine.release("open")
+        done = rig.switcher.wait(DEADLINE)
+        assert isinstance(done, Ending), done
+        end = done
+    assert isinstance(end.end, SwitchOpened), end
+    phase = rig.switcher.state().phase
+    assert isinstance(phase, Idle), phase
+    assert phase.last == end
+    assert rig.record.record().phase == Serving(KB, "READY")
+    assert switch_data(rig.switcher.view()).phase == "IDLE"
+    rig.switcher._record = record  # pyright: ignore[reportPrivateUsage]
+    assert isinstance(rig.switch(KA).end, SwitchOpened)  # not refused SWITCH_BROKEN
+
+
+def test_R3_RT_F1_a_raise_in_the_ended_log_after_b_opened_keeps_opened(rig: Rig) -> None:
+    """Red team run 3 F1 (injected): the `switch.ended` log runs after the table published the end; a raise there is
+    a raise after the end, so it only logs (V3's rule) and "opened" stays."""
+    opened_a(rig)
+    log = rig.log
+
+    def ended_raises(event: Event, /, **fields: object) -> None:
+        if event == SWITCH_ENDED:
+            msg = "boom in the ended log"
+            raise RuntimeError(msg)
+        log(event, **fields)
+
+    rig.switcher._log = ended_raises  # pyright: ignore[reportPrivateUsage]
+    rig.switcher.request(KB)
+    wait_until(partial(internal_error_logged, rig))
+    phase = rig.switcher.state().phase
+    assert isinstance(phase, Idle), phase
+    assert phase.last is not None
+    assert isinstance(phase.last.end, SwitchOpened)
+    assert rig.record.record().phase == Serving(KB, "READY")
 
 
 @pytest.mark.parametrize("b_refused", [False, True], ids=["b_opens", "b_refused"])
@@ -1349,10 +1442,11 @@ def test_a_raise_at_every_call_of_the_switch_breaks_it_refuses_everything_and_th
     the engine refuses it) counts the calls its thread makes into the record, the record's two listeners, the queue,
     the registry and the opener; then, for each call, a fresh sidecar raises once there, before the call and after
     it, while the user presses Stay or Cancel at that instant (queued on the switch's lock when the switch's thread
-    holds it; each point meets both presses across the two parameters). Every case: the switch ends broken, never
-    with an outcome; a press that ended the switch first is only a Stay before anything changed (A serving); the notices
-    are B's undo exactly when the switch's run had finished, reached the record and its notices were read; Stay,
-    Cancel and every new switch are refused; the app still quits, answering a job that waits."""
+    holds it; each point meets both presses across the two parameters). Every case: a press that ended the switch
+    first is only a Stay before anything changed (A serving), and it stays "stayed" (round 3 V3: only the live switch
+    is marked); else the switch ends broken, never with an outcome, the notices are B's undo exactly when the switch's
+    run had finished, reached the record and its notices were read, and Stay, Cancel and every new switch are refused;
+    the app still quits, answering a job that waits."""
     clean = make_rig(tmp_path / "clean")
     count = Fault()
     try:
@@ -1384,22 +1478,23 @@ def test_a_raise_at_every_call_of_the_switch_breaks_it_refuses_everything_and_th
                 fault = Fault(at, after=after, racer=racer)
                 inject(case, fault)
                 case.switcher.request(KB)
-                case.switcher.wait(DEADLINE)  # a Stay that came first ends the switch before the thread's mark
-                wait_until(lambda: isinstance(case.switcher.state().phase, Broken))  # noqa: B023 (this case's)
+                wait_until(partial(internal_error_logged, case))  # logged after the switch's thread decided the mark
                 ended = case.switcher.state().phase
                 fault.at = None
                 try:
                     assert fault.fired == label, (fault.fired, label)
-                    assert isinstance(ended, Broken), ended
                     answer = racer.view().state.phase
                     if isinstance(answer, Idle):  # the press came first and ended the switch: only a Stay
                         assert press == "stay"  # before anything changed, with A serving
                         assert answer.last is not None
                         assert answer.last.end == Stayed()
                         assert case.record.record().phase == Serving(KA, "READY"), "stayed while A was not serving"
-                    # else broken, or refused while under way (it claims nothing)
-                    assert_broken(case, (undone_notice("B"),) if at > read else ())
-                    assert_can_quit(case)
+                        assert case.switcher.state().phase == answer, "a raise after the end marked it"
+                        assert_can_quit(case)
+                    else:  # broken, or refused while under way (it claims nothing)
+                        assert isinstance(ended, Broken), ended
+                        assert_broken(case, (undone_notice("B"),) if at > read else ())
+                        assert_can_quit(case)
                 except AssertionError as exc:
                     msg = f"raise {'after' if after else 'before'} call {at} ({label}), {press}: {ended!r}"
                     raise AssertionError(msg) from exc
