@@ -14,6 +14,7 @@
 import { computed, nextTick, ref, shallowRef, watch, watchEffect } from 'vue'
 import { useRoute } from 'vue-router'
 
+import ConfirmHost from '../../components/app/ConfirmHost.vue'
 import { TooltipProvider } from '../../components/ui/tooltip'
 import BootScreen from '../boot/BootScreen.vue'
 import { useNotices } from '../notices'
@@ -281,6 +282,8 @@ useShortcuts(apple, run)
         </main>
       </div>
       <ShortcutsDialog v-model:open="helpOpen" />
+      <!-- The one host of the questions asked through useConfirm (S0197). -->
+      <ConfirmHost />
     </div>
   </TooltipProvider>
 </template>

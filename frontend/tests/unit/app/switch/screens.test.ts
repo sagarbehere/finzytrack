@@ -180,17 +180,17 @@ describe('[CAP-WS-SWITCH] [INV-33] the blocked screen (B2)', () => {
     key('ArrowUp')
     ;(choices[1] as HTMLElement).click()
     await settle()
-    const dialog = document.querySelector('[role="dialog"]')
+    const dialog = document.querySelector('[role="alertdialog"]')
     expect(dialog?.textContent).toContain('Keep the files as they are now?')
     expect(dialog?.textContent).toContain('Finzytrack will stop trying to undo the unfinished save in Business')
     expect(focused()?.textContent.trim()).toBe('Cancel') // never the action
     key('Escape')
     await settle()
-    expect(document.querySelector('[role="dialog"]')).toBeNull()
+    expect(document.querySelector('[role="alertdialog"]')).toBeNull()
     expect(server.posts()).toEqual([])
     ;(choices[1] as HTMLElement).click()
     await settle()
-    const keep = [...(document.querySelector('[role="dialog"]')?.querySelectorAll('button') ?? [])].find(
+    const keep = [...(document.querySelector('[role="alertdialog"]')?.querySelectorAll('button') ?? [])].find(
       (b) => b.textContent.trim() === 'Keep the files as they are now',
     )
     keep?.click()
@@ -221,7 +221,7 @@ describe('[CAP-WS-SWITCH] [INV-33] the blocked screen (B2)', () => {
     const before = server.gets('/api/switch')
     ;(document.querySelectorAll('ol[aria-label="What to do"] button')[1] as HTMLElement).click()
     await settle()
-    ;[...(document.querySelector('[role="dialog"]')?.querySelectorAll('button') ?? [])]
+    ;[...(document.querySelector('[role="alertdialog"]')?.querySelectorAll('button') ?? [])]
       .find((b) => b.textContent.trim() === 'Keep the files as they are now')
       ?.click()
     await settle()
@@ -303,7 +303,7 @@ describe('[CAP-WS-SWITCH] [INV-33] the quit screen (C2)', () => {
     })
     await settle()
     expect(server.gets('/api/app/quiesce')).toBeGreaterThan(1)
-    expect(document.querySelector('[role="dialog"]')?.textContent).toContain('2 more changes')
+    expect(document.querySelector('[role="alertdialog"]')?.textContent).toContain('2 more changes')
     button('Quit anyway')?.click()
     await settle()
     expect(server.posts()[0]?.body).toEqual({ saving: true, waiting: 2, recovering: false, making: 0 })
@@ -322,14 +322,14 @@ describe('[CAP-WS-SWITCH] [INV-33] the quit screen (C2)', () => {
     await settle()
     button('Quit anyway…')?.click()
     await settle()
-    let dialog = document.querySelector('[role="dialog"]')
+    let dialog = document.querySelector('[role="alertdialog"]')
     expect(dialog?.querySelector('h2')?.textContent).toBe('Quit now?')
     expect(dialog?.textContent).toContain('2 more changes waiting to be saved will not be saved.')
     expect(dialog?.textContent).not.toContain(LEAD) // a first confirmation has no lead
     expect(focused()?.textContent.trim()).toBe('Keep waiting')
     key('Escape')
     await settle()
-    expect(document.querySelector('[role="dialog"]')).toBeNull()
+    expect(document.querySelector('[role="alertdialog"]')).toBeNull()
     expect(server.posts()).toEqual([])
     button('Quit anyway…')?.click()
     await settle()
@@ -343,7 +343,7 @@ describe('[CAP-WS-SWITCH] [INV-33] the quit screen (C2)', () => {
         body: { saving: true, waiting: 2, recovering: false, making: 0 },
       },
     ])
-    dialog = document.querySelector('[role="dialog"]')
+    dialog = document.querySelector('[role="alertdialog"]')
     expect(dialog?.textContent).toContain('1 more change waiting to be saved will not be saved.')
     // the server's lead above the new confirmation (owner, 2026-11-30: "I agree with your recommendations")
     expect(dialog?.querySelector('[role="alert"]')?.textContent).toContain(LEAD)
@@ -353,7 +353,7 @@ describe('[CAP-WS-SWITCH] [INV-33] the quit screen (C2)', () => {
     button('Quit anyway')?.click()
     await settle()
     expect(server.posts()[1]?.body).toEqual({ saving: true, waiting: 1, recovering: false, making: 0 })
-    expect(document.querySelector('[role="dialog"]')).toBeNull()
+    expect(document.querySelector('[role="alertdialog"]')).toBeNull()
     expect(document.querySelector('main [role="status"] h1')?.textContent).toBe('Finzytrack is closing.')
   })
 })
@@ -438,7 +438,7 @@ describe('[CAP-WS-SWITCH] a read in flight never overwrites the answer of a pres
     poll.release(Q.FINISHING_SAVE)
     await settle()
     expect(document.querySelector('main [role="status"] h1')?.textContent).toBe('Finzytrack is closing.')
-    expect(document.querySelector('[role="dialog"]')).toBeNull()
+    expect(document.querySelector('[role="alertdialog"]')).toBeNull()
   })
 })
 
@@ -514,7 +514,7 @@ describe('[CAP-WS-SWITCH] [INV-33] focus (V3, V6) and presses that name nothing'
     action?.click()
     await settle()
     expect(server.posts()).toHaveLength(1)
-    expect(document.querySelector('[role="dialog"]')).not.toBeNull()
+    expect(document.querySelector('[role="alertdialog"]')).not.toBeNull()
     expect(focused()?.textContent.trim()).toBe('Keep waiting')
   })
 
@@ -526,10 +526,10 @@ describe('[CAP-WS-SWITCH] [INV-33] focus (V3, V6) and presses that name nothing'
     ) as HTMLElement
     keepChoice.click()
     await settle()
-    expect(document.querySelector('[role="dialog"]')).not.toBeNull()
+    expect(document.querySelector('[role="alertdialog"]')).not.toBeNull()
     key('Escape')
     await settle()
-    expect(document.querySelector('[role="dialog"]')).toBeNull()
+    expect(document.querySelector('[role="alertdialog"]')).toBeNull()
     expect(document.querySelector('ol[aria-label="What to do"]')).not.toBeNull()
     expect(server.posts()).toEqual([])
   })

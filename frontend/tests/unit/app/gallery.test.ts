@@ -3,7 +3,7 @@
 // accounts table in the board's style (a multi-currency row, neutral balance links), the filters, badges, buttons,
 // links and fields; `?theme=dark` and `?theme=light` force a theme for screenshots. Its absence from the production
 // build is proved in galleryBuild.test.ts.
-import { mount, type VueWrapper } from '@vue/test-utils'
+import { flushPromises, mount, type VueWrapper } from '@vue/test-utils'
 import { afterEach, describe, expect, it } from 'vitest'
 
 import GalleryPage from '../../../src/app/gallery/GalleryPage.vue'
@@ -134,5 +134,42 @@ describe('[S0170] the design gallery', () => {
     wrapper = open()
     const hrefs = wrapper.findAll('a').map((a) => a.attributes('href'))
     expect(hrefs).toEqual(expect.arrayContaining(['?theme=light', '?theme=dark']))
+  })
+
+  // S0197: the dialogs section, for the owner's review of the new states in both themes.
+  it('opens a destructive and a neutral question and a form dialog whose close asks once it is changed', async () => {
+    wrapper = open()
+    // the gallery's Buttons section has its own Cancel: a label is looked up in the open dialog first
+    const press = async (label: string) => {
+      const scope = document.querySelector('[role="alertdialog"]') ?? document.querySelector('[role="dialog"]')
+      const inScope = [...(scope?.querySelectorAll('button') ?? [])].find((x) => x.textContent.trim() === label)
+      const b = inScope ?? [...document.querySelectorAll('button')].find((x) => x.textContent.trim() === label)
+      if (!b) throw new Error(`no button ${label}`)
+      b.click()
+      await flushPromises()
+    }
+    const question = () => document.querySelector('[role="alertdialog"]')
+    const status = () => wrapper?.get('#g-dialogs').element.parentElement?.querySelector('[role="status"]')?.textContent
+
+    await press('Delete 3 transactions…')
+    expect(question()?.textContent).toContain('Delete 3 transactions?')
+    await press('Cancel')
+    expect(status()).toBe('Answer: Cancel.')
+
+    await press('Mark as checked…')
+    expect(question()?.textContent).toContain('Mark 2 transactions as checked?')
+    await press('Mark as checked')
+    expect(status()).toBe('Answer: Mark as checked.')
+
+    await press('Edit budget…')
+    const field = document.querySelector<HTMLInputElement>('#g-budget-amount')
+    if (!field) throw new Error('no field')
+    field.value = '13,000.00'
+    field.dispatchEvent(new Event('input'))
+    await flushPromises()
+    await press('Cancel')
+    expect(question()?.textContent).toContain('Discard unsaved changes?')
+    await press('Discard')
+    expect(document.querySelector('[role="dialog"]')).toBeNull()
   })
 })

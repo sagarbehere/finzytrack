@@ -224,6 +224,33 @@ const networkSyntax = [
   },
   { selector: "ImportExpression[source.value='openapi-fetch']", message: network },
 ]
+// L9-02 (S0197, ADR-0035): one confirmation pattern, `useConfirm` and its one `ConfirmHost`; the browser's own blocking
+// dialogs (no safe focus, no styling, no keyboard rules of ours) are refused in src, by name and through globalThis,
+// window or self, and by syntax through another window (`document.defaultView`, `window.parent`, `top`, `opener`).
+// Stated limits (left to review): a property read through a key held in a variable, an alias made in a component
+// layer and exported, and `Reflect.get(window, 'confirm')`. A local `confirm` (what `useConfirm()` returns) is not the
+// global and passes.
+const nativeDialog = 'L9-02: ask through useConfirm (components/app); no native confirm, alert or prompt'
+const nativeDialogNames = ['confirm', 'alert', 'prompt']
+const nativeDialogGlobals = nativeDialogNames.map((name) => ({ name, message: nativeDialog }))
+const nativeDialogProperties = ['globalThis', 'window', 'self'].flatMap((object) =>
+  nativeDialogNames.map((property) => ({ object, property, message: nativeDialog })),
+)
+const nativeDialogSyntax = [
+  {
+    selector: `MemberExpression[property.name=/^(${nativeDialogNames.join('|')})$/][object.property.name=/^(defaultView|parent|top|opener|frames)$/]`,
+    message: nativeDialog,
+  },
+]
+// L9-04 (S0197, ADR-0035): one dialog shell. Outside components/ui and components/app nothing opens a dialog of its own:
+// the vendored dialog and Reka's dialog parts are refused, so a dialog is ConfirmDialog (through useConfirm) or
+// DialogShell. Popovers are not dialogs here and stay allowed. Stated limits (left to review): a dialog made by hand
+// (a div with role="dialog"), and a deep import of Reka's own files.
+const oneDialogShell = 'L9-04: use DialogShell or useConfirm (components/app), not the dialog parts'
+const dialogImports = [
+  { group: ['**/components/ui/dialog', '**/components/ui/dialog/**'], message: oneDialogShell },
+  { group: ['reka-ui'], importNamePattern: '^(Alert)?Dialog', message: oneDialogShell },
+]
 // L2-03, INV-10 (S0166): the one QueryClient is made by src/app/queryClient.ts with its declared bound (gcTime and
 // a cap on cached queries); elsewhere its classes are refused, and nowhere may a query or a client switch its
 // garbage collection off. Stated limit (left to review): an Infinity held in a variable or computed (`1 / 0`).
@@ -238,10 +265,13 @@ const unboundedCache = [
 ]
 // L9-17 (S0169, ADR-0035): Lucide (`@lucide/vue`) is the one icon set; the names a copied snippet brings are refused.
 const oneIconSet = 'L9-17: icons come from @lucide/vue only (ADR-0035)'
-const restrictedImports = (apiAllowed, cacheAllowed) => [
+const restrictedImports = (apiAllowed, cacheAllowed, dialogsAllowed = false) => [
   'error',
   {
-    patterns: [{ group: ['@heroicons/*', 'lucide-vue-next', 'lucide-vue-next/*'], message: oneIconSet }],
+    patterns: [
+      { group: ['@heroicons/*', 'lucide-vue-next', 'lucide-vue-next/*'], message: oneIconSet },
+      ...(dialogsAllowed ? [] : dialogImports),
+    ],
     paths: [
       ...(apiAllowed ? [] : [{ name: 'openapi-fetch', message: network }]),
       ...(cacheAllowed
@@ -312,7 +342,14 @@ const rawElementScript = [
   { selector: "CallExpression[callee.name='h'][arguments.0.value=/^(button|input)$/i]", message: rawElement },
 ]
 // The syntax bans of app code (the src/** block below), without the raw-element ban.
-const appSyntax = [...systemTime, ...appClock, ...kernelConcepts, ...unboundedCache, ...networkSyntax]
+const appSyntax = [
+  ...systemTime,
+  ...appClock,
+  ...kernelConcepts,
+  ...unboundedCache,
+  ...networkSyntax,
+  ...nativeDialogSyntax,
+]
 const srcFiles = ['src/**/*.{ts,mts,cts,tsx,js,mjs,cjs,jsx,vue}']
 
 const appProperties = [
@@ -387,24 +424,41 @@ export default tseslint.config(
         { name: 'Date', message: today },
         { name: 'parseFloat', message: floatParse },
         ...networkGlobals,
+        ...nativeDialogGlobals,
       ],
-      'no-restricted-properties': ['error', ...appProperties, ...networkProperties],
+      'no-restricted-properties': ['error', ...appProperties, ...networkProperties, ...nativeDialogProperties],
       '@typescript-eslint/no-restricted-imports': restrictedImports(false, false),
     },
   },
   {
     // L9-16 (S0169 verifier round 2 F8): the two primitive layers may make the raw elements with h() too; the other
     // app-code syntax bans stay (later config replaces a rule's options, so they are repeated).
+    // L9-04 (S0197): they are also the two layers that may use the dialog parts.
     files: ['src/components/ui/**', 'src/components/app/**'],
-    rules: { 'no-restricted-syntax': ['error', ...appSyntax] },
+    rules: {
+      'no-restricted-syntax': ['error', ...appSyntax],
+      '@typescript-eslint/no-restricted-imports': restrictedImports(false, false, true),
+    },
   },
   {
     // L2-06 (S0166): src/api may talk HTTP; the INV-06/INV-07 bans above are repeated (later config replaces options).
     files: ['src/api/**/*.{ts,mts,cts,tsx,js,mjs,cjs,jsx,vue}'],
     rules: {
-      'no-restricted-syntax': ['error', ...systemTime, ...appClock, ...kernelConcepts, ...unboundedCache],
-      'no-restricted-globals': ['error', { name: 'Date', message: today }, { name: 'parseFloat', message: floatParse }],
-      'no-restricted-properties': ['error', ...appProperties],
+      'no-restricted-syntax': [
+        'error',
+        ...systemTime,
+        ...appClock,
+        ...kernelConcepts,
+        ...unboundedCache,
+        ...nativeDialogSyntax,
+      ],
+      'no-restricted-globals': [
+        'error',
+        { name: 'Date', message: today },
+        { name: 'parseFloat', message: floatParse },
+        ...nativeDialogGlobals,
+      ],
+      'no-restricted-properties': ['error', ...appProperties, ...nativeDialogProperties],
       '@typescript-eslint/no-restricted-imports': restrictedImports(true, false),
     },
   },
@@ -481,13 +535,22 @@ export default tseslint.config(
     // included, gets the kernel bans. Later config replaces a rule's options, so each block repeats what it keeps.
     files: ['src/platform/**/*.{ts,mts,cts,tsx,js,mjs,cjs,jsx,vue}'],
     rules: {
-      'no-restricted-syntax': ['error', ...systemTime, ...kernelConcepts, ...unboundedCache, ...networkSyntax],
-      // L2-06, L2-03 (S0166): src/platform may name Date, but neither talk HTTP nor make a QueryClient.
-      'no-restricted-globals': ['error', ...networkGlobals],
+      'no-restricted-syntax': [
+        'error',
+        ...systemTime,
+        ...kernelConcepts,
+        ...unboundedCache,
+        ...networkSyntax,
+        ...nativeDialogSyntax,
+      ],
+      // L2-06, L2-03 (S0166): src/platform may name Date, but neither talk HTTP nor make a QueryClient; nor open a
+      // native dialog (L9-02, S0197).
+      'no-restricted-globals': ['error', ...networkGlobals, ...nativeDialogGlobals],
       'no-restricted-properties': [
         'error',
         { property: 'toFixed', message: 'INV-06: format money through src/domain' },
         ...networkProperties,
+        ...nativeDialogProperties,
       ],
       '@typescript-eslint/no-restricted-imports': restrictedImports(false, false),
     },

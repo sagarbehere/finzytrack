@@ -9,23 +9,21 @@
 // L9.M-1 is due by M2 in the backlog (Appendix B says M10 for the full Settings page; the backlog's triage wins), so
 // it runs on a fixture tab set here; A10 re-checks it on the real page in M10.
 //
-// Interface: `components/app/` primitives named by ADR-0035 and ARCHITECTURE.md §3.1. Assumed, not decided: one file
-// per primitive (`ConfirmHost.vue`, `useConfirm.ts`, `useUnsavedGuard.ts`, `DialogShell.vue`, `PageTabs.vue`), the
-// option names `title`/`confirmLabel`/`tone`, the guard's `confirmLeave()` (what the router's leave hook calls), and
-// the props of `DialogShell` (`open`, `dirty`) and `PageTabs` (`tabs`, `modelValue`).
+// Interface: `components/app/` primitives named by ADR-0035 and ARCHITECTURE.md §3.1. Decided by S0197 (ADR-0035,
+// amendment of 2026-11-30): `ConfirmHost.vue`, `useConfirm.ts` with ConfirmDialog's option names (`title`, `body`,
+// `action`, `safe`, `destructive`), `DialogShell.vue` (`open`, `dirty`). Still assumed, not decided (batch 4):
+// `useUnsavedGuard.ts` with its `confirmLeave()` (what the router's leave hook calls) and `PageTabs.vue` (`tabs`,
+// `modelValue`); the two pending tests wait only on those two files.
 import { flushPromises, mount } from '@vue/test-utils'
-import { describe, expect } from 'vitest'
+import { describe, expect, it } from 'vitest'
 import { type Component, defineComponent, h, ref, type Ref, type VNodeChild } from 'vue'
 
+import ConfirmHost from '../../../src/components/app/ConfirmHost.vue'
+import DialogShell from '../../../src/components/app/DialogShell.vue'
+import { useConfirm } from '../../../src/components/app/useConfirm'
 import { fixme, planned } from '../../fixme'
 import { rulesTabFixture } from './rulesTabFixture'
 
-interface ConfirmOptions {
-  title: string
-  confirmLabel: string
-  tone?: 'danger' | 'neutral'
-}
-type Confirm = (options: ConfirmOptions) => Promise<boolean>
 interface Guard {
   confirmLeave(): Promise<boolean>
 }
@@ -40,40 +38,31 @@ const button = (label: string): HTMLElement => {
 }
 // One host component per test, set up by the test (one defineComponent call site in this file).
 const mountHost = (setup: () => () => VNodeChild) => mount(defineComponent({ setup }), { attachTo: document.body })
-const confirmHost = async (): Promise<Component> => (await planned<Default>(`${APP}/ConfirmHost.vue`)).default
 
 describe('safe confirm and unsaved guards (P1)', () => {
-  fixme(
-    { id: 'L9-01', due: 'M2', reason: 'capability not built' },
-    'a destructive confirm opens with Cancel focused, so Enter does not delete',
-    async () => {
-      const ConfirmHost = await confirmHost()
-      const { useConfirm } = await planned<{ useConfirm: () => Confirm }>(`${APP}/useConfirm`)
-      let confirm: Confirm | undefined
-      const wrapper = mountHost(() => {
-        confirm = useConfirm()
-        return () => h(ConfirmHost)
-      })
-      const answer = confirm?.({ title: 'Delete 3 transactions?', confirmLabel: 'Delete', tone: 'danger' })
-      await flushPromises()
+  it('[L9-01] a destructive confirm opens with Cancel focused, so Enter does not delete', async () => {
+    let confirm: ReturnType<typeof useConfirm> | undefined
+    const wrapper = mountHost(() => {
+      confirm = useConfirm()
+      return () => h(ConfirmHost)
+    })
+    const answer = confirm?.({ title: 'Delete 3 transactions?', action: 'Delete', destructive: true })
+    await flushPromises()
 
-      expect(document.querySelector('[role="alertdialog"]')).not.toBeNull()
-      expect(focusedText()).toBe('Cancel')
-      ;(document.activeElement as HTMLElement).click() // what Enter or Space does to the focused button
-      expect(await answer).toBe(false)
-      wrapper.unmount()
-    },
-  )
+    expect(document.querySelector('[role="alertdialog"]')).not.toBeNull()
+    expect(focusedText()).toBe('Cancel')
+    ;(document.activeElement as HTMLElement).click() // what Enter or Space does to the focused button
+    expect(await answer).toBe(false)
+    wrapper.unmount()
+  })
 
   fixme(
     { id: 'L9.M-3', due: 'M2', reason: 'capability not built' },
     'one guard covers reload, route leave and dialog close, and only while dirty',
     async () => {
-      const ConfirmHost = await confirmHost()
       const { useUnsavedGuard } = await planned<{ useUnsavedGuard: (dirty: Ref<boolean>) => Guard }>(
         `${APP}/useUnsavedGuard`,
       )
-      const DialogShell = (await planned<Default>(`${APP}/DialogShell.vue`)).default
       const dirty = ref(true)
       const open = ref(true)
       let guard: Guard | undefined
@@ -83,7 +72,12 @@ describe('safe confirm and unsaved guards (P1)', () => {
           h(ConfirmHost),
           h(
             DialogShell,
-            { open: open.value, dirty: dirty.value, 'onUpdate:open': (v: boolean) => (open.value = v) },
+            {
+              open: open.value,
+              dirty: dirty.value,
+              title: 'Budget',
+              'onUpdate:open': (v: boolean) => (open.value = v),
+            },
             () => h('p', 'draft budget'),
           ),
         ]
@@ -118,7 +112,6 @@ describe('safe confirm and unsaved guards (P1)', () => {
     { id: 'L9.M-1', due: 'M2', reason: 'capability not built' },
     'switching tabs with unsaved edits asks first, and Cancel keeps the edits',
     async () => {
-      const ConfirmHost = await confirmHost()
       const PageTabs = (await planned<Default>(`${APP}/PageTabs.vue`)).default
       const { useUnsavedGuard } = await planned<{ useUnsavedGuard: (dirty: Ref<boolean>) => Guard }>(
         `${APP}/useUnsavedGuard`,

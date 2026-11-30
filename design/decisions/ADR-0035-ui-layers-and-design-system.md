@@ -2,7 +2,7 @@
 
 This record decides the UI component layers, the theme, accessibility rules and lint guards.
 
-- **Status:** Accepted. Amended 2026-10-29 (Vue 3), 2026-11-28 (recorded type-gate patches in vendored copies), 2026-11-28 (the look: one theme file, no user theming; S0170) and 2026-11-29 (plain HTML attributes on vendored components; S0171).
+- **Status:** Accepted. Amended 2026-10-29 (Vue 3), 2026-11-28 (recorded type-gate patches in vendored copies), 2026-11-28 (the look: one theme file, no user theming; S0170), 2026-11-29 (plain HTML attributes on vendored components; S0171) and 2026-11-30 (the confirmation and dialog primitives as built; S0197).
 - **Date:** 2026-10-24
 - **Deciders:** owner
 - **Area:** frontend, UI, accessibility
@@ -65,6 +65,14 @@ Owner, 2026-11-28, in session, on a design canvas (S0170; the words in full in `
 - **Visual language and information design are separate** (owner: "I like your suggestions."): restyling changes presentation only, and no information element v0.3 shows is dropped without the owner ("No, that isn't good.. because I'll need all the information elements that are now missing in your update"). Each vertical's brief starts with a design step: the owner sees "faithful" and "re-imagined" (ADR-0043) versions on a canvas and picks per screen (roadmap §3.3).
 - **Rejected along the way** (owner, same session): option C ("it looks a bit like a toy (not serious) look"); "v0.3 2" ("it looks .. just cluttered.."); a cream background with indigo ("I think the Indigo accents go well with the bluish/grayish/slate kind of background colors"); a restyle that dropped columns.
 - The rest of this ADR stands: two layers, safe focus, pickers, the bans, the accessibility target, and the token contrast test, which now covers every pair the look draws.
+
+## Amendment (2026-11-30): the confirmation and dialog primitives as built
+
+Agent, S0197 (M2 breadth batch 1; owner, 2026-11-29: "Reuse S0195's frontend/src/components/app/ConfirmDialog.vue as the app's one dialog component"). Within the Decision above; recorded so the later slices build on the same interface (`design/journal/S0197-dialogs.md`).
+- **`useConfirm()`** returns `confirm(options) → Promise<boolean>`; the options are ConfirmDialog's own names: `title`, `body?`, `action`, `safe?` (default "Cancel"), `destructive?`. The answer is true only from a press of the action; Esc, an outside click, the safe button, the asking component unmounting, a second question while one is open and a missing host answer false. **One question at a time, app-wide:** a second one answers false at once and is never shown or queued (a queued question could appear after its context changed).
+- **One `ConfirmHost`**, mounted in the app shell; a second host renders nothing. It shows the question with **ConfirmDialog**, which is now an **alert dialog** (WAI-ARIA `alertdialog`). Callers whose question changes while it is open (the quit's and the blocked screen's server confirmations, S0195) keep driving ConfirmDialog directly.
+- **`DialogShell`** (`open`, `title`, `description?`, `dirty?`, `busy?`, `wide?`; a footer slot with `close`) is the one shell for form and content dialogs: every close request takes one path, ignored while `busy`, and asks `DISCARD_CHANGES` ("Discard unsaved changes?", Cancel / Discard) through `useConfirm` while `dirty`. `useUnsavedGuard` (route leave, reload, tab switch) asks the same question. `SheetShell` arrives with its first consumer.
+- **Guards:** the `confirm()` ban is built and widened to the browser's `alert` and `prompt` (globals, `window`/`globalThis`/`self` properties, and through another window by syntax); outside `components/ui` and `components/app` the vendored dialog and Reka's `Dialog*`/`AlertDialog*` parts are refused, so every dialog is ConfirmDialog or DialogShell (`frontend/tests/unit/gates.test.ts`).
 
 ## References
 

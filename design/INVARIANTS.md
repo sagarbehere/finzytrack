@@ -107,8 +107,8 @@ Origin: accepted by the owner as a starting point on 2026-10-24 (review:20 §2),
 ### INV-16: Destructive actions are safe
 - **Rule:** A destructive action has a preview, safe focus (Cancel), a backup, and undo where possible.
 - **Why:** Users must see what a destructive action does before it happens and be able to recover (review:17).
-- **Enforced by:** planned: acceptance flows; component tests.
-- **Status:** pending (BL-0016, by M2)
+- **Enforced by:** built: safe focus. Every confirmation is ConfirmDialog, an alert dialog that opens on its safe button, and its answer is yes only from a press of the action (`frontend/tests/unit/integrity/guards.test.ts` L9-01, `frontend/tests/unit/components/confirm.test.ts`); the lint refuses the browser's own `confirm`, `alert` and `prompt` and any dialog part outside `components/ui` and `components/app` (`frontend/tests/unit/gates.test.ts`), so no other dialog can ask (S0197). Planned: preview, backup and undo, in acceptance flows and component tests with the first destructive action (BL-0016, with I1 in M4).
+- **Status:** pending (BL-0016, by M4)
 
 ### INV-17: Never write a newer format
 - **Rule:** Never write a format newer than this app understands, per workspace. Migrations are idempotent, dry-runnable and backed up. A step that raises `min_reader` is gate-class. *(Amended by review:23 §7.2.)*

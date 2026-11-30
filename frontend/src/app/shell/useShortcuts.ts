@@ -19,8 +19,14 @@ export function isTypingTarget(target: EventTarget | null): boolean {
   return role === 'combobox' || role === 'textbox' || role === 'searchbox'
 }
 
+const LAYER = '[role="dialog"], [role="alertdialog"], [role="menu"]'
+
+/** Whether the key belongs to a dialog or menu: its target is inside one, or one is open anywhere in the document
+ * (L8-29, S0197): a click on a dialog's text moves focus to `body`, and the page's shortcuts and Esc must still not
+ * reach the shell under an open dialog. Reka marks an open layer `data-state="open"`. */
 function inDialog(target: EventTarget | null): boolean {
-  return target instanceof Element && target.closest('[role="dialog"], [role="alertdialog"], [role="menu"]') !== null
+  if (target instanceof Element && target.closest(LAYER) !== null) return true
+  return document.querySelector(`:is(${LAYER})[data-state="open"]`) !== null
 }
 
 export function useShortcuts(apple: boolean, run: (action: ShortcutAction) => void): void {

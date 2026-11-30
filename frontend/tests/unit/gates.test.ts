@@ -610,6 +610,90 @@ describe('[L9-16][L9-17] UI primitives and icons have one source (ADR-0035; S016
   })
 })
 
+describe('[L9-02][L9-04] one confirmation pattern and one dialog shell (ADR-0035; S0197)', () => {
+  const restricted = '@typescript-eslint/no-restricted-imports'
+  // Every src block that sets the global and property bans: app code, src/api, src/platform.
+  const places: [string, string][] = [
+    ['main.ts', 'src'],
+    ['keymap.ts', 'src/app/shell'],
+    ['keys.ts', 'src/api'],
+    ['storage.ts', 'src/platform'],
+  ]
+
+  it.each([
+    ['confirm()', "export const ok = confirm('Delete?')\n", 'no-restricted-globals'],
+    ['alert()', "alert('Saved')\n", 'no-restricted-globals'],
+    ['prompt()', "export const name = prompt('Name?')\n", 'no-restricted-globals'],
+    ['window.confirm', "export const ok = window.confirm('Delete?')\n", 'no-restricted-properties'],
+    ['globalThis.alert', "globalThis.alert('Saved')\n", 'no-restricted-properties'],
+    ['self.prompt', "export const n = self.prompt('Name?')\n", 'no-restricted-properties'],
+    [
+      'document.defaultView.confirm',
+      "export const ok = document.defaultView?.confirm('Delete?')\n",
+      'no-restricted-syntax',
+    ],
+    ['window.parent.confirm', "export const ok = window.parent.confirm('Delete?')\n", 'no-restricted-syntax'],
+  ])('refuses the native %s everywhere in src', async (_label, code, rule) => {
+    for (const [file, dir] of places) expect(await ruleIds(code, file, dir)).toContain(rule)
+  })
+
+  // @regression-guard: the must-pass beside the native-dialog ban: our own confirm, and a field named confirm.
+  it.each([
+    [
+      'the confirm useConfirm returns',
+      "import { useConfirm } from './components/app/useConfirm'\nconst confirm = useConfirm()\nexport const a = confirm({ title: 'x', action: 'y' })\n",
+    ],
+    ['a field named confirm', 'declare const offer: { confirm: string }\nexport const id = offer.confirm\n'],
+  ])('accepts %s @regression-guard', async (_label, code) => {
+    const ids = await ruleIds(code)
+    expect(ids).not.toContain('no-restricted-globals')
+    expect(ids).not.toContain('no-restricted-properties')
+    expect(ids).not.toContain('no-restricted-syntax')
+  })
+
+  it.each([
+    ['the vendored dialog', "import { Dialog } from './components/ui/dialog'\nexport const d = Dialog\n"],
+    [
+      'a file of the vendored dialog',
+      "import DialogContent from './components/ui/dialog/DialogContent.vue'\nexport const d = DialogContent\n",
+    ],
+    ["Reka's dialog", "import { DialogRoot } from 'reka-ui'\nexport const d = DialogRoot\n"],
+    ["Reka's alert dialog", "import { AlertDialogContent } from 'reka-ui'\nexport const d = AlertDialogContent\n"],
+  ])('refuses %s outside the two component layers', async (_label, code) => {
+    expect(await ruleIds(code)).toContain(restricted)
+    expect(await ruleIds(code, 'keymap.ts', 'src/app/shell')).toContain(restricted)
+  })
+
+  it('refuses them in a feature (src/features has no file yet: its rules are read from the resolved config)', async () => {
+    const config = (await eslint.calculateConfigForFile(`${root}/src/features/a/views/A.vue`)) as Linter.Config
+    expect(JSON.stringify(config.rules?.[restricted])).toContain('L9-04')
+  })
+
+  // @regression-guard: the must-pass beside the dialog ban: the component layers use the vendored dialog, and app code
+  // keeps Reka's other parts and the popover.
+  it("accepts the vendored dialog in components/app and components/ui, and the popover and Reka's combobox in app code @regression-guard", async () => {
+    for (const file of ['src/components/app/ConfirmDialog.vue', 'src/components/ui/dialog/DialogContent.vue']) {
+      const config = (await eslint.calculateConfigForFile(`${root}/${file}`)) as Linter.Config
+      expect(JSON.stringify(config.rules?.[restricted])).not.toContain('L9-04')
+      expect(JSON.stringify(config.rules?.[restricted])).toContain('L9-17') // the icon ban stays
+    }
+    expect(
+      await ruleIds(
+        "import { ComboboxRoot } from 'reka-ui'\nexport const c = ComboboxRoot\n",
+        'keymap.ts',
+        'src/app/shell',
+      ),
+    ).not.toContain(restricted)
+    expect(
+      await ruleIds(
+        "import { Popover } from '../../components/ui/popover'\nexport const p = Popover\n",
+        'keymap.ts',
+        'src/app/shell',
+      ),
+    ).not.toContain(restricted)
+  })
+})
+
 describe('[INV-18] labels name their controls, the vendored checkbox included (S0170)', () => {
   const page = (body: string) =>
     `<script setup lang="ts">\nimport { Checkbox } from './components/ui/checkbox'\n</script>\n\n<template>\n  <main>${body}</main>\n</template>\n`

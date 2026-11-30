@@ -210,7 +210,7 @@ test.describe('[CAP-WS-SWITCH] [INV-33] the blocked screen (B2), keyboard only',
     await expect(focused(page)).toHaveText('2Keep the files as they are now')
     expect(presses).toEqual([]) // a number moves to a choice; it never presses by itself
     await page.keyboard.press('Enter')
-    const dialog = page.getByRole('dialog', { name: 'Keep the files as they are now?' })
+    const dialog = page.getByRole('alertdialog', { name: 'Keep the files as they are now?' })
     await expect(dialog).toContainText('Finzytrack will stop trying to undo the unfinished save in Business')
     await expect(focused(page)).toHaveText('Cancel')
     await bothThemes(page)
@@ -283,7 +283,7 @@ test.describe('[CAP-WS-SWITCH] [INV-33] the quit screen (C2), keyboard only', ()
     await page.keyboard.press('Tab')
     await expect(focused(page)).toHaveText('Quit anyway…')
     await page.keyboard.press('Enter')
-    const dialog = page.getByRole('dialog', { name: 'Quit now?' })
+    const dialog = page.getByRole('alertdialog', { name: 'Quit now?' })
     await expect(dialog).toContainText('2 more changes waiting to be saved will not be saved.')
     await expect(dialog.getByRole('alert')).toHaveCount(0) // a first confirmation has no lead
     await expect(focused(page)).toHaveText('Keep waiting')

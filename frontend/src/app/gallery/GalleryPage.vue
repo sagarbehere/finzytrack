@@ -29,6 +29,7 @@ import { Button } from '../../components/ui/button'
 import { Checkbox } from '../../components/ui/checkbox'
 import { Input } from '../../components/ui/input'
 import AccountRow from './AccountRow.vue'
+import DialogSpecimens from './DialogSpecimens.vue'
 import TypeBadge from './TypeBadge.vue'
 
 const forced = new URLSearchParams(window.location.search).get('theme')
@@ -299,6 +300,8 @@ const SELECT =
               <p class="text-muted-foreground">No accounts match this filter. Clear the filter to see all accounts.</p>
               <p class="text-destructive">The ledger could not be read. Check the file, then try again.</p>
             </section>
+
+            <DialogSpecimens />
           </div>
         </section>
       </main>
