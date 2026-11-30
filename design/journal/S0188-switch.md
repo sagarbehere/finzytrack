@@ -35,7 +35,7 @@ S0179's cut plan, slice 6 (`design/journal/S0179-open-record.md`, cut table row 
 - **Dependencies added:** none.
 - **Keyboard-only flow (INV-33):** no UI.
 - **Conformance replays:** not touched (the switch is outside the model since S0072; no engine code changes).
-- **Open questions:** none that hits the rubric (below, Decisions). **Parked 2026-11-30 after round 2** (verifier F1, class (a); red team run 2 R2-F1 High, R2-F2, R2-F3): a second fix round on the switch's catch-all needs the owner's options note (ADR-0068 D6): `design/inbox/20261130-switch-unexpected-error.md`.
+- **Open questions:** none that hits the rubric (below, Decisions). **Parked 2026-11-30 after round 2** (verifier F1, class (a); red team run 2 R2-F1 High, R2-F2, R2-F3): a second fix round on the switch's catch-all needs the owner's options note (ADR-0068 D6): `design/inbox/answered/20261130-switch-unexpected-error.md`. **Answered** (owner, 2026-11-30): "Fail-stop (Recommended)": after any unexpected error the switch stops, refuses Stay, Cancel and new switches, and says it did not finish; the self-repair goes (fix round 2).
 
 ## Decisions
 - **Where the shell lives (agent):** `app.boot.switching`, not `app.workspaces`: it reuses `app.boot.core.boot_end`, `undone_notices` and `app.boot.opening.BootOpener` (EP-23: one open path for boot and switch), and the layers contract puts `boot` above `workspaces`. The pure table stays in `app.workspaces.switch`.

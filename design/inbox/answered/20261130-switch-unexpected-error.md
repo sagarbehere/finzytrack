@@ -27,3 +27,4 @@ Round 2 still found false reports in narrower cases:
 Review history of the self-repair (the mechanism options 1 and 3 keep): S0188 round 1, verifier 1 Medium (class a) and 3 Low, data-safety red team 3 High and 1 Medium; fix round 1 (105780cf); round 2, verifier 1 Medium (class a) and 2 Low, red team 1 High, 2 Medium and 2 Low. Its family: the queue (S0053, 2 rounds; S0187, 1 round), the boot (S0173, 3 rounds; S0184, 2 rounds). Option 2's fail-stop has no history yet; it is the boot's own pattern (a boot that fails ends on a screen that says "open Finzytrack again", S0173, S0184).
 
 ## Answer (owner, verbatim, with date)
+"Fail-stop (Recommended)" (owner, 2026-11-30, answering the question in this session)
