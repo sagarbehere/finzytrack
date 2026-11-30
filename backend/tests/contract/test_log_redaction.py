@@ -213,6 +213,7 @@ EVERY_KIND = Event(
         Field("a_choice", Kind.ENUM, frozenset({"open", "closed"})),
         Field("a_text", Kind.SAFE_TEXT, frozenset({"the engine is starting"})),
         Field("a_detail", Kind.DEBUG_DETAIL),
+        Field("a_name", Kind.NAME),
     ),
 )
 
@@ -239,6 +240,9 @@ def kinds(tmp_path: Path) -> Iterator[Logs]:
         ("a_choice", "closed"),
         ("a_text", "the engine is starting"),
         ("a_detail", None),
+        ("a_name", "saved"),
+        ("a_name", "app_folder_missing"),
+        ("a_name", "x" * 64),
     ],
 )
 def test_a_value_that_fits_its_safe_kind_is_shown(kinds: Logs, field: str, value: object) -> None:
@@ -276,6 +280,25 @@ def test_a_value_that_fits_its_safe_kind_is_shown(kinds: Logs, field: str, value
         ("a_text", "the engine is starting!", "<text len=23>"),
         ("a_detail", "anything", "<text len=8>"),
         ("a_detail", 12, "<number>"),
+        # S0192: `name` is lower-case letters in words joined by `_`, 1 to 64 characters
+        ("a_name", "main.beancount", "<text len=14>"),
+        ("a_name", "/srv/x/main", "<text len=11>"),
+        ("a_name", "Assets:Bank", "<text len=11>"),
+        ("a_name", "Saved", "<text len=5>"),
+        ("a_name", "not saved", "<text len=9>"),
+        ("a_name", "a3f9c2e1", "<text len=8>"),
+        ("a_name", "1234", "<text len=4>"),
+        ("a_name", "2026-11-30", "<text len=10>"),
+        ("a_name", "INR", "<text len=3>"),
+        ("a_name", "_saved", "<text len=6>"),
+        ("a_name", "saved_", "<text len=6>"),
+        ("a_name", "not__saved", "<text len=10>"),
+        ("a_name", "", "<text len=0>"),
+        ("a_name", "x" * 65, "<text len=65>"),
+        ("a_name", "saved\n", "<text len=6>"),
+        ("a_name", UntrustedText("saved"), "<untrusted len=5>"),
+        ("a_name", 3, "<number>"),
+        ("a_name", True, "<value type=bool>"),
     ],
 )
 def test_a_value_that_does_not_fit_its_kind_is_redacted_by_its_type(
@@ -490,10 +513,17 @@ class Liar(str):
 
 
 def test_a_str_subclass_cannot_change_what_is_checked_or_written(kinds: Logs) -> None:
-    kinds.log(EVERY_KIND, an_id=Liar(PAYEE), a_choice=Liar(PAYEE), a_text=Liar(PAYEE), a_detail=Liar(PAYEE))
+    kinds.log(
+        EVERY_KIND,
+        an_id=Liar(PAYEE),
+        a_choice=Liar(PAYEE),
+        a_text=Liar(PAYEE),
+        a_detail=Liar(PAYEE),
+        a_name=Liar(PAYEE),
+    )
     line = kinds.last()
     marker = f"<text len={len(PAYEE)}>"
-    assert (line["an_id"], line["a_choice"], line["a_text"], line["a_detail"]) == (marker,) * 4
+    assert (line["an_id"], line["a_choice"], line["a_text"], line["a_detail"], line["a_name"]) == (marker,) * 5
     assert_no_leak(kinds.text())
 
 

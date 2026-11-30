@@ -20,6 +20,8 @@ from app.platform.observability.events import (
     ENGINE_STOPPED,
     ENGINE_UNAVAILABLE,
     JOB_INTERNAL_ERROR,
+    SCHED_DECISION,
+    SCHED_INPUT,
 )
 
 GOOD = Event("engine.ready", "info", "platform", (Field("pid", Kind.ID), Field("protocol", Kind.ID)))
@@ -147,3 +149,26 @@ def test_every_event_the_module_defines_is_in_the_registry() -> None:
     defined = {name for name, value in vars(module).items() if isinstance(value, Event)}
     registered = {name for name, value in vars(module).items() if isinstance(value, Event) and value in module.EVENTS}
     assert defined - registered == set()
+
+
+@pytest.mark.inv("INV-23")
+@pytest.mark.parametrize("event", [SCHED_INPUT, SCHED_DECISION], ids=lambda e: e.name)
+def test_the_decision_logs_lines_carry_content_free_kinds_only(event: Event) -> None:
+    """S0192 (engine-jobs §12): ids, counts, closed enums and the engine's outcome names; no free text in any mode
+    (no `debug_detail`, no `safe_text`), at the debug level class (ARCHITECTURE.md §6A.5)."""
+    kinds = {f.kind for f in event.fields}
+    assert kinds <= {Kind.ID, Kind.COUNT, Kind.ENUM, Kind.NAME}
+    assert event.level == "debug"
+    assert event.feature == "platform"
+
+
+def test_only_the_engines_decision_inputs_use_the_name_kind() -> None:
+    """`name` is for the engine's outcome names (S0192): the queue's own values are closed enums."""
+    assert not [f.name for f in SCHED_DECISION.fields if f.kind is Kind.NAME]
+    named = {f.name for f in SCHED_INPUT.fields if f.kind is Kind.NAME}
+    assert named == {"output", "reason", "record", "manifest", "cause", "publish", "refusal", "step", "stale"}
+
+
+def test_a_name_kind_takes_no_values() -> None:
+    bad = Event("engine.ready", "info", "platform", (Field("why", Kind.NAME, frozenset({"a"})),))
+    assert any("values" in p for p in registry_problems((bad,)))

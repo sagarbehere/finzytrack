@@ -3,9 +3,10 @@
 An event declares its name, its level class (§6A.5), its feature, its source and its typed fields. A field's kind
 says how its value may be written:
 
-- the safe kinds `id`, `count`, `duration_ms`, `bytes`, `enum` and `safe_text` are written as themselves, but only
-  when the value fits the kind (`app.platform.observability.redaction`); `enum` and `safe_text` list their values
-  (`safe_text`: developer-written constants only);
+- the safe kinds `id`, `count`, `duration_ms`, `bytes`, `enum`, `safe_text` and `name` are written as themselves, but
+  only when the value fits the kind (`app.platform.observability.redaction`); `enum` and `safe_text` list their values
+  (`safe_text`: developer-written constants only); `name` is an outcome name another process sends (S0192: lower-case
+  letters in words joined by `_`, so never a path, a file name, an amount, a hash value or an account);
 - `debug_detail` is written only in debug mode, and redacted by its value's type otherwise.
 
 A value that is not a declared field is never written. The registry is checked by `registry_problems` (EP-26's
@@ -49,6 +50,7 @@ class Kind(StrEnum):
     BYTES = "bytes"
     ENUM = "enum"
     SAFE_TEXT = "safe_text"
+    NAME = "name"
     DEBUG_DETAIL = "debug_detail"
 
 
@@ -539,6 +541,187 @@ RECOVERY_ACTION = Event(
 """A blocked screen's action ran in a switch's recover-all (S0191; `app.boot.switching`), logged once the run's
 outcome reached the record."""
 
+# -- The decision log (S0192; engine-jobs §12; ADR-0064, ADR-0068 D7): content-free lines of each step of the
+# scheduler's table and of each engine decision, at the debug class (§6A.5). Written by
+# `app.platform.engine_jobs.decision_log`; what may be written is decided here, field by field (INV-23). Booleans are
+# written `yes`/`no`.
+
+YES_NO: frozenset[str] = frozenset({"yes", "no"})
+SCHED_JOB_KINDS: frozenset[str] = frozenset(
+    {"open", "rebuild", "preview", "save", "bql", "recover_all", "create", "copy"}
+)
+SCHED_OWNERS: frozenset[str] = frozenset({"user", "app", "switch"})
+SCHED_TABLES: frozenset[str] = frozenset(
+    {
+        "queue",  # the scheduler's table (`app.platform.engine_jobs.queue`)
+        # the engine's decision tables (`app.platform.engine.Decision.table`)
+        "engine.preview",
+        "engine.recovery",
+        "engine.save",
+        "engine.open",
+        "engine.create",
+        "engine.copy",
+        "engine.rebuild",
+    }
+)
+SCHED_EVENTS: frozenset[str] = frozenset(
+    {
+        # the members of `app.platform.engine_jobs.queue.Event`, held equal by `tests/platform/test_decision_log.py`
+        "Boot",
+        "EngineLockFree",
+        "EngineLockFailed",
+        "EngineAvailability",
+        "TryAgain",
+        "Submit",
+        "Cancel",
+        "ClientGone",
+        "Gate",
+        "JobDone",
+        "EngineDied",
+        "EngineEnded",
+        "EngineNeeded",
+        "RecoveryListed",
+        "RetireEngine",
+        "AdviceTimer",
+        "WorkspaceOpened",
+        "WorkspaceClosed",
+        "WorkspaceClosing",
+        "WorkspaceStayed",
+        "QuitStarted",
+        "QuitAnyway",
+        "ExclusiveBegan",
+        "ExclusiveEnded",
+        "Decision",  # an engine decision a reply carried (`app.platform.engine.Decision`)
+    }
+)
+SCHED_EFFECTS: frozenset[str] = frozenset(
+    {
+        # the members of `app.platform.engine_jobs.queue.Effect`, held equal by `tests/platform/test_decision_log.py`
+        "WaitEngineLock",
+        "ResetEngine",
+        "ArmAdviceTimer",
+        "ShowAdvice",
+        "HideAdvice",
+        "Queued",
+        "Refused",
+        "AlreadyQueued",
+        "Start",
+        "Proceed",
+        "EndEngine",
+        "Cancelled",
+        "TooLate",
+        "EngineLost",
+        "Finished",
+        "Dropped",
+        "QuitEnded",
+        "NoEngine",
+        "JournalCancelled",
+        "EngineRefused",
+    }
+)
+# An engine decision's inputs (the engine's seven tables at S0192), declared in `SCHED_INPUT` after `output`: an input
+# not named here, one named like a field of the table's own included, is counted in `undeclared_fields`, never written
+# (`decision_log.log_engine`).
+SCHED_ENGINE_INPUTS: frozenset[str] = frozenset(
+    {
+        "reason",
+        "unchanged",
+        "trimmed",
+        "trim_left",
+        "trim_skipped",
+        "record",
+        "manifest",
+        "left",
+        "cause",
+        "errors",
+        "publish",
+        "removed",
+        "remove_failed",
+        "refusal",
+        "files",
+        "new_errors",
+        "step",
+        "stale",
+    }
+)
+SCHED_INPUT = Event(
+    "sched.input",
+    "debug",
+    "platform",
+    (
+        Field("table", Kind.ENUM, SCHED_TABLES),
+        Field("version", Kind.COUNT),  # the table's version (`queue.TABLE_VERSION`, `Decision.version`)
+        Field("seq", Kind.COUNT),  # the scheduler's step number, shared by a step's input and decision lines
+        Field("input", Kind.ENUM, SCHED_EVENTS),  # the event's type
+        Field("job", Kind.ID),  # the job's id in the queue
+        Field("kind", Kind.ENUM, SCHED_JOB_KINDS),
+        Field("workspace", Kind.ID),  # the workspace's registry key (16 hex digits), never its folder
+        Field("waited_for", Kind.ENUM, YES_NO),
+        Field("confirmed", Kind.ENUM, YES_NO),
+        Field("owner", Kind.ENUM, SCHED_OWNERS),
+        Field("engine", Kind.COUNT),  # the queue's engine number
+        Field("epoch", Kind.COUNT),
+        Field("ran_user_code", Kind.ENUM, YES_NO),
+        Field("available", Kind.ENUM, YES_NO),
+        Field("app_folder", Kind.ENUM, YES_NO),
+        # the quit's facts (`QuitAnyway.confirmed`)
+        Field("saving", Kind.ENUM, YES_NO),
+        Field("waiting", Kind.COUNT),
+        Field("recovering", Kind.ENUM, YES_NO),
+        Field("making", Kind.COUNT),
+        Field("output", Kind.NAME),  # an engine decision's output
+        Field("reason", Kind.NAME),
+        Field("unchanged", Kind.ENUM, YES_NO),
+        Field("trimmed", Kind.COUNT),  # the history trim's counts (engine.save, spec §15)
+        Field("trim_left", Kind.COUNT),
+        Field("trim_skipped", Kind.COUNT),
+        Field("record", Kind.NAME),
+        Field("manifest", Kind.NAME),
+        Field("left", Kind.COUNT),
+        Field("cause", Kind.NAME),
+        Field("errors", Kind.COUNT),
+        Field("publish", Kind.NAME),
+        Field("removed", Kind.COUNT),
+        Field("remove_failed", Kind.COUNT),
+        Field("refusal", Kind.NAME),
+        Field("files", Kind.COUNT),
+        Field("new_errors", Kind.COUNT),
+        Field("step", Kind.NAME),
+        Field("stale", Kind.NAME),
+    ),
+)
+"""Before each step of the scheduler's table (the event), and for each engine decision before the job acts on it."""
+SCHED_DECISION = Event(
+    "sched.decision",
+    "debug",
+    "platform",
+    (
+        Field("table", Kind.ENUM, SCHED_TABLES),
+        Field("version", Kind.COUNT),  # the table's version (`queue.TABLE_VERSION`, `Decision.version`)
+        Field("seq", Kind.COUNT),  # the scheduler's step number, shared by a step's input and decision lines
+        Field("effects", Kind.COUNT),  # how many effects the step has (one line each; one line when none)
+        Field("at", Kind.COUNT),  # this effect's place among them, from 0
+        Field("effect", Kind.ENUM, SCHED_EFFECTS),  # the effect's type
+        Field("job", Kind.ID),  # the job's id in the queue
+        Field("kind", Kind.ENUM, SCHED_JOB_KINDS),
+        Field("workspace", Kind.ID),  # the workspace's registry key (16 hex digits), never its folder
+        Field("waited_for", Kind.ENUM, YES_NO),
+        Field("confirmed", Kind.ENUM, YES_NO),
+        Field("owner", Kind.ENUM, SCHED_OWNERS),
+        Field("requester_present", Kind.ENUM, YES_NO),
+        Field("engine", Kind.COUNT),  # the queue's engine number
+        Field("epoch", Kind.COUNT),
+        Field("reuse", Kind.ENUM, YES_NO),
+        Field("reason", Kind.ENUM, frozenset({"cancel", "retire", "crashed", "quit_anyway"})),
+        Field("code", Kind.ENUM, frozenset({"WORKSPACE_NOT_OPEN", "ENGINE_QUEUE_FULL", "ENGINE_UNAVAILABLE"})),
+        Field("switching", Kind.ENUM, YES_NO),
+        Field("why", Kind.ENUM, frozenset({"unavailable", "lock_failed", "app_folder"})),
+        Field("cannot_stop_ahead", Kind.ENUM, YES_NO),
+        Field("may_have_written", Kind.ENUM, YES_NO),
+    ),
+)
+"""After each step of the scheduler's table: its effects, in order."""
+
 # -- Lines the log writes for what is not a registered event -------------------------------------------------------
 
 LIB_RECORD = Event(
@@ -582,6 +765,8 @@ EVENTS = (
     SWITCH_ENDED,
     SWITCH_INTERNAL_ERROR,
     RECOVERY_ACTION,
+    SCHED_INPUT,
+    SCHED_DECISION,
     LIB_RECORD,
     UNCAUGHT,
     UNREGISTERED,

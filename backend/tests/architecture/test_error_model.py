@@ -82,6 +82,16 @@ CATCH_ALL: dict[tuple[str, str, str], tuple[int, str]] = {
     ("app.platform.engine_jobs.scheduler", "EngineJobs._wait_lock", "suppress"): (1, LOSES_A_LINE),
     ("app.platform.engine_jobs.scheduler", "EngineJobs._log_exit", "suppress"): (1, LOSES_A_LINE),
     ("app.platform.engine_jobs.scheduler", "EngineJobs._log_internal", "suppress"): (1, LOSES_A_LINE),
+    ("app.platform.engine_jobs.scheduler", "EngineJobs._log_line", "swallow"): (
+        1,
+        "a decision log line (S0192, engine-jobs §12): a raise in its encoding or sink loses that line, logged "
+        "`jobs.internal_error`; the step and its effects go on",
+    ),
+    ("app.platform.engine_jobs.scheduler", "_Worker._log_decision", "swallow"): (
+        1,
+        "an engine decision's log line (S0192): a raise loses that line, logged; the job still gets its reply",
+    ),
+    ("app.platform.engine_jobs.scheduler", "_Worker._log_decision", "suppress"): (1, LOSES_A_LINE),
     ("app.platform.adapters.engine_client", "_pump_stderr", "swallow"): (
         1,
         "the engine's stderr pump: a log sink that raises is dropped, so the pump keeps draining the pipe (the "

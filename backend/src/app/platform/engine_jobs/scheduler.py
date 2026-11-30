@@ -66,8 +66,12 @@ wait, at most two engines in the books (the previous one until its end report, a
   dropped (the table no longer runs it). `quitting()` reads the published state. A recover-all's `listed()` is a table
   step the job waits for (round 1, verifier F1), so an end decided before it is never followed by a journal's try.
 
-Not here yet: the decision log's `sched.input` and `sched.decision` lines (§12; BL-0154; ADR-0068 D7 defers the
-rest), the job's CPU (BL-0082).
+- **The decision log** (S0192; §12; ADR-0068 D7): each table step writes `sched.input` before it and `sched.decision`
+  after it, before its effects are carried out (`app.platform.engine_jobs.decision_log`); an engine decision a reply
+  carries is written by the job's worker before the job sees the reply. A raise in encoding or writing a line loses
+  that line only: it is logged `jobs.internal_error` (inside a suppress), and the step, its effects and the job go on.
+
+Not here yet: the job's CPU (BL-0082).
 """
 
 from __future__ import annotations
@@ -83,6 +87,7 @@ from typing import Final, Literal, Protocol
 from app.domain.errors import DomainError
 from app.platform.engine import (
     AppFolderChangedError,
+    Decision,
     EndReason,
     EngineEnd,
     EngineEvent,
@@ -95,6 +100,7 @@ from app.platform.engine import (
     Progress,
     ended_by_system,
 )
+from app.platform.engine_jobs import decision_log
 from app.platform.engine_jobs.queue import (
     WRITING,
     AdviceTimer,
@@ -359,7 +365,7 @@ class _Worker:
         log: EventSink = _no_log,
     ) -> None:
         self.job_id = job_id
-        self.kind = kind
+        self.kind: JobKind = kind
         self.log = log
         self._engine = engine
         self._post = post
@@ -387,6 +393,8 @@ class _Worker:
         post, job_id = self._post, self.job_id
 
         def events(event: EngineEvent) -> None:
+            if isinstance(event, Decision):
+                self._log_decision(event)  # §12: before the job acts on the reply
             if on_event is not None:
                 on_event(event)
             if isinstance(event, Progress):
@@ -398,6 +406,14 @@ class _Worker:
         if isinstance(out, EngineFailure):
             self.fail(out)
         return out
+
+    def _log_decision(self, decision: Decision) -> None:
+        """The engine decision's `sched.input` line; a raise loses the line only (logged, never raised)."""
+        try:
+            decision_log.log_engine(self.log, self.job_id, self.kind, decision)
+        except Exception as exc:  # noqa: BLE001 (a log line never stops a job: S0192)
+            with contextlib.suppress(Exception):
+                self.log(JOB_INTERNAL_ERROR, job=self.job_id, exception_type=type(exc).__name__, exception=exc)
 
     def fresh_engine(self) -> EngineFailure | None:
         self._post(_Feed(RetireEngine(self.job_id)))
@@ -609,6 +625,7 @@ class EngineJobs:
         self._status = JobsStatus(self._state, self._policy, {})
         self._published = threading.Condition()  # notified after every publish and at close (`wait_quiet`)
         self._stay_rebuild: tuple[JobSpec, Work] | None = None  # the background rebuild Stay queues again (S0188)
+        self._seq = 0  # the table steps taken: the decision log's step number (S0192)
 
     # -- requests ---------------------------------------------------------------------------------------------
 
@@ -874,8 +891,12 @@ class EngineJobs:
 
     def _step(self, event: Event) -> tuple[Effect, ...]:
         """One table step and its effects; then the steps they called for, and the slot's books."""
+        self._seq += 1
+        seq = self._seq
+        self._log_line(lambda: decision_log.log_input(self._log, seq, event))
         step = transition(self._policy, self._state, event)
         self._state = step.state
+        self._log_line(lambda: decision_log.log_decision(self._log, seq, step.effects))
         for effect in step.effects:  # a job's worker learns that its job has ended before its engine is signalled
             ended = isinstance(effect, (Cancelled, EngineLost, NoEngine, Dropped, QuitEnded))
             if ended and (job := self._jobs.get(effect.job_id)) is not None:
@@ -1203,6 +1224,13 @@ class EngineJobs:
                 signal=-code if code < 0 else None,
                 max_rss_kib=end.max_rss_kib,
             )
+
+    def _log_line(self, write: Callable[[], None]) -> None:
+        """A decision log line (§12; S0192): a raise in its encoding or its sink loses that line only."""
+        try:
+            write()
+        except Exception as exc:  # noqa: BLE001 (a log line never stops a step: S0192)
+            self._log_internal(None, exc)
 
     def _log_internal(self, job_id: int | None, exc: Exception) -> None:
         with contextlib.suppress(Exception):

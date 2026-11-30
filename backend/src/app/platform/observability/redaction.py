@@ -6,7 +6,10 @@ as itself only when its event declares the field with a safe kind and the value 
 - `id`: an int >= 0, or a `str` of 1 to 128 letters, digits and `._+-` that starts with a letter or digit (no
   spaces, no colons, so no account name and no sentence); `UntrustedText` never fits;
 - `count`, `bytes`: an int >= 0; `duration_ms`: a finite int or float >= 0 (never a bool or a `Decimal`);
-- `enum`, `safe_text`: a `str` equal to one of the field's declared values.
+- `enum`, `safe_text`: a `str` equal to one of the field's declared values;
+- `name` (S0192): a `str` of 1 to 64 lower-case letters in words joined by `_` (`not_saved`): an outcome name another
+  process sends; no digit, dot, capital, colon or `/`, so no path, file name, amount, date, hash value, currency or
+  account fits. Stated limit: a lower-case letters-only word (such as a tag) fits; the kind is the declaration.
 
 Every other value is replaced by a marker of its type (`by_type`): `Decimal` → `<money>`, `str` → `<text len=N>`,
 `UntrustedText` → `<untrusted len=N>`, `Secret` → `<secret>`, a path under the app dirs → `app:/…` or
@@ -34,6 +37,8 @@ from app.domain.text import Secret, UntrustedText
 from app.platform.observability.events import Event, Field, Kind, Level
 
 ID_TEXT = re.compile(r"[A-Za-z0-9][A-Za-z0-9._+-]{0,127}")
+NAME_TEXT = re.compile(r"[a-z]+(?:_[a-z]+)*")
+NAME_CAP = 64
 DEBUG_CAP = 2000
 MAX_FRAMES = 20
 CONTEXT_IDS = ("correlation_id", "ws")
@@ -109,6 +114,9 @@ def _safe(kind: Kind, values: frozenset[str], value: object, roots: Roots) -> Js
                 return int(value) if isinstance(value, int) else float(value)  # not money: a duration
         case Kind.ENUM | Kind.SAFE_TEXT:
             if isinstance(value, str) and str.__str__(value) in values:
+                return str.__str__(value)
+        case Kind.NAME:
+            if isinstance(value, str) and NAME_TEXT.fullmatch(value) and str.__len__(value) <= NAME_CAP:
                 return str.__str__(value)
         case Kind.DEBUG_DETAIL:
             pass
