@@ -30,8 +30,21 @@ from ledger_engine.protocol.save import app_cache_of, engine_build
 
 TABLE: Final = "engine.preview"
 TYPE_CHARS: Final = 128  # `PreviewError.type`
-TABLE_VERSION: Final = 2  # 1 (S0116): the baseline, the producer, the contract's prepare, the re-check; 2 (S0118):
-# a `not_fresh` answer carries the generation's stamp of this ledger as the rebuild's hint
+TABLE_VERSION: Final = 3  # 1 (S0116): the baseline, the producer, the contract's prepare, the re-check; 2 (S0118):
+# a `not_fresh` answer carries the generation's stamp of this ledger as the rebuild's hint; 3 (S0192 round 1, F1): a
+# load's `reason` by its protocol name (`LOAD_REASONS`), in the answer and the decision alike
+LOAD_REASONS: Final[dict[str, str]] = {
+    "encrypted": "encrypted",
+    "not-reached": "not_reached",
+    "read-refused": "read_refused",
+    "plugin-refused": "plugin_refused",
+    "pythonpath-refused": "pythonpath_refused",
+    "documents-refused": "documents_refused",
+    "number-failed": "number_failed",
+    "beancount-failed": "beancount_failed",
+}
+"""The load's refusals (`overlay.RefusalReason`) by their protocol names, as the open's and the rebuild's (`REFUSAL`):
+lower-case words joined by `_`, which the sidecar's decision log writes as themselves (engine-jobs §12)."""
 
 
 class PreviewJob(Publisher, Protocol):
@@ -74,7 +87,7 @@ def result_of(a: preview.Answer) -> PreviewResult:
         ],
         errors=0 if p is None else p.errors,
         step=None if r is None else r.step,
-        reason=None if r is None else r.reason,
+        reason=None if r is None else LOAD_REASONS.get(r.reason, r.reason),
         path=None if r is None else _abs(r.path),
         detail=None if r is None else _detail(r),
         line=None if r is None else _line(r.line),

@@ -79,7 +79,7 @@ class Scenarios:
         return self._preview_error(self._refused("diff", "not_intended_change"))
 
     def check_failed(self) -> object:
-        return self._preview_error(self._refused("load", "plugin-refused"))
+        return self._preview_error(self._refused("load", "plugin_refused"))
 
     def encrypted(self) -> object:
         return self._preview_error(self._refused("apply", "encrypted_file"))

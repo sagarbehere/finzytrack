@@ -355,24 +355,24 @@ def test_an_engine_decision_is_an_input_line_with_its_table_and_the_trim_counts(
     [
         Decision(
             "engine.open",
-            5,
+            6,
             {"errors": 2, "publish": "published", "removed": 1, "remove_failed": 0, "refusal": None},
             "loaded",
         ),
         Decision(
             "engine.rebuild",
-            3,
+            7,
             {"errors": 0, "publish": "fresh", "removed": 0, "remove_failed": 0, "refusal": None},
             "loaded",
         ),
         Decision(
             "engine.preview",
-            2,
+            3,
             {"files": 2, "new_errors": 0, "errors": 1, "step": None, "reason": None, "stale": None},
             "prepared",
         ),
         Decision("engine.save", 4, {"record": "closed", "unchanged": None}, "facts"),
-        Decision("engine.create", 1, {"reason": "target_exists", "left": None}, "not_created"),
+        Decision("engine.create", 1, {"reason": "not_empty", "left": None}, "not_created"),
         Decision("engine.copy", 1, {"manifest": "ours", "left": 2}, "facts"),
         Decision("engine.recovery", 3, {"cause": "wrong_drive"}, "failed"),
     ],
@@ -605,3 +605,110 @@ def test_a_sink_that_raises_on_the_decision_lines_loses_them_never_a_job() -> No
         assert ticket.wait(DEADLINE) == Done({"op": "ok"})
     finally:
         jobs.close()
+
+
+# -- S0192 round 1 ----------------------------------------------------------------------------------------------------
+
+DIGIT_NAMES: frozenset[str] = frozenset({"name_not_utf8"})
+"""The engine's names with a digit, which the `name` kind refuses (engine-jobs §12 "Limit (decision log)")."""
+
+
+def _engine_names() -> list[tuple[str, str, str]]:
+    """Every name the engine's decisions carry that the sidecar's codec knows, as (table, input, value): the codec's
+    and the jobs' own value sets (the engine holds the same names: `engine/tests/test_decision_names.py`)."""
+    from app.platform import engine_protocol as ep
+    from app.platform.engine_jobs import create, save
+
+    sets: list[tuple[str, str, frozenset[str]]] = [
+        ("engine.open", "refusal", ep.OPEN_REFUSALS),
+        ("engine.rebuild", "refusal", ep.REBUILD_REFUSALS),
+        ("engine.open", "publish", ep.PUBLISH),
+        ("engine.open", "output", ep.OPEN_OUTCOMES),
+        ("engine.rebuild", "output", ep.REBUILD_OUTCOMES),
+        ("engine.preview", "step", ep.PREVIEW_STEPS),
+        ("engine.preview", "stale", ep.PREVIEW_STALE),
+        ("engine.preview", "output", ep.PREVIEW_OUTCOMES),
+        ("engine.save", "reason", save.WRITER_REASONS | save.OUTSIDE),
+        ("engine.create", "reason", create.REASONS),
+    ]
+    return [(table, key, value) for table, key, values in sets for value in sorted(values)]
+
+
+@pytest.mark.parametrize(("table", "key", "value"), _engine_names())
+def test_real_engine_names_are_written_as_themselves(logs: Logs, table: str, key: str, value: str) -> None:
+    """F1 (verifier round 1): an engine name is written as itself, never as its length; the engine sends its
+    refusals by their protocol names (`cache_on_share`), never the kernel's hyphenated ones."""
+    inputs: dict[str, str | int | bool | None] = {} if key == "output" else {key: value}
+    output = value if key == "output" else "refused"
+    decision_log.log_engine(logs.log, 1, "open", Decision(table, 1, inputs, output))
+    (line,) = logs.lines()
+    expected = f"<text len={len(value)}>" if value in DIGIT_NAMES else value
+    assert line[key] == expected
+
+
+def test_the_digit_names_are_still_the_engines() -> None:
+    assert {v for _, _, v in _engine_names()} >= DIGIT_NAMES
+
+
+def test_engine_decision_line_precedes_the_jobs_on_event() -> None:
+    """F2 (verifier round 1): the engine decision's line is written before the job's own `on_event` sees it (§12)."""
+    order: list[str] = []
+    lock = threading.Lock()
+
+    def sink(event: Event, /, **fields: object) -> None:
+        if event is SCHED_INPUT and fields.get("table") == "engine.save":
+            with lock:
+                order.append("log")
+
+    jobs, _ = scheduler(sink)
+    try:
+        boot(jobs)
+
+        def work(ctx: JobContext) -> WorkResult:
+            def on_event(e: EngineEvent) -> None:
+                if isinstance(e, Decision):
+                    with lock:
+                        order.append("job")
+
+            return WorkResult(ctx.call("decided", {}, on_event=on_event), ran_user_code=False)
+
+        t = jobs.submit(JobSpec(kind="preview", workspace=W1, waited_for=True, confirmed=False, owner="user"), work)
+        assert isinstance(t, JobTicket)
+        assert t.wait(DEADLINE) == Done({"op": "ok"})
+    finally:
+        jobs.close()
+    assert order == ["log", "job"]
+
+
+def test_a_steps_input_line_is_written_even_when_the_step_raises(monkeypatch: pytest.MonkeyPatch) -> None:
+    """F3 (verifier round 1): the input line is written before the step, so a table that raises on an event still
+    leaves that event in the file (a field bug is read from it)."""
+    from app.platform.engine_jobs import scheduler as scheduler_module
+
+    real = scheduler_module.transition
+    broken = threading.Event()
+
+    def raising(policy: QueuePolicy, state: QueueState, event: q.Event) -> object:
+        if broken.is_set() and isinstance(event, Submit):
+            msg = "the table broke"
+            raise RuntimeError(msg)
+        return real(policy, state, event)
+
+    monkeypatch.setattr(scheduler_module, "transition", raising)
+    log = Recorder()
+    jobs, _ = scheduler(log)
+    try:
+        boot(jobs)
+        broken.set()
+        spec = JobSpec(kind="preview", workspace=W1, waited_for=True, confirmed=False, owner="user")
+        jobs.submit(spec, preview([]))  # its answer is the call's fallback: the step raised
+        broken.clear()
+    finally:
+        jobs.close()
+    lines = log.snapshot()
+    inputs = [f for e, f in lines if e is SCHED_INPUT and f.get("table") == "queue"]
+    decided = {f["seq"] for e, f in lines if e is SCHED_DECISION}
+    raised = [f for f in inputs if f["input"] == "Submit" and f["seq"] not in decided]
+    assert len(raised) == 1, inputs
+    assert raised[0]["kind"] == "preview"
+    assert any(e is JOB_INTERNAL_ERROR and f["exception_type"] == "RuntimeError" for e, f in lines)

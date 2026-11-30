@@ -284,6 +284,8 @@ def test_a_value_that_fits_its_safe_kind_is_shown(kinds: Logs, field: str, value
         ("a_name", "main.beancount", "<text len=14>"),
         ("a_name", "/srv/x/main", "<text len=11>"),
         ("a_name", "Assets:Bank", "<text len=11>"),
+        ("a_name", "assets:bank", "<text len=11>"),  # an account written in lower case (S0192 round 1, F4)
+        ("a_name", "cache-on-share", "<text len=14>"),  # a hyphen stays refused (F1: the engine sends `cache_on_share`)
         ("a_name", "Saved", "<text len=5>"),
         ("a_name", "not saved", "<text len=9>"),
         ("a_name", "a3f9c2e1", "<text len=8>"),

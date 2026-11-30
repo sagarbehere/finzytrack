@@ -61,7 +61,7 @@ def test_the_open_loads_and_publishes_through_the_protocol(ws: tuple[Path, Path,
     assert result["entries"] > 0
     assert (result["refused"], result["refusal"], result["line"]) == (None, None, None)
     assert reply["events"] == ["reading"]
-    assert (reply["decision"]["table"], reply["decision"]["version"]) == ("engine.open", 5)
+    assert (reply["decision"]["table"], reply["decision"]["version"]) == ("engine.open", 6)
     mirror = ald.parent / "cache" / "workspaces" / "k1" / "mirror"
     name = current_in(mirror)
     assert name is not None
@@ -159,7 +159,7 @@ def test_a_ledger_beancount_cannot_load_is_refused_through_the_protocol(ws: tupl
         4,
     )
     assert (result["publish"], result["number"]) == (None, None)
-    assert reply["decision"]["inputs"]["refusal"] == "number-failed"
+    assert reply["decision"]["inputs"]["refusal"] == result["refusal"]  # S0192 round 1, F1: the result's own name
 
 
 def on_a_share(monkeypatch: pytest.MonkeyPatch, folder: Path) -> None:
@@ -207,5 +207,5 @@ def test_a_cache_folder_on_a_network_share_refuses_the_open_by_name(
     assert os.path.samefile(result["refused"], cache)
     assert reply["events"] == []  # nothing loaded
     assert tree(cache) == before
-    assert reply["decision"]["inputs"]["refusal"] == "cache-on-share"
+    assert reply["decision"]["inputs"]["refusal"] == result["refusal"]  # S0192 round 1, F1: the result's own name
     assert str(cache) not in json.dumps(reply["decision"])  # INV-23: the folder is never in the decision

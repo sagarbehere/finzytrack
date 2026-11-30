@@ -35,9 +35,10 @@ REFUSAL: Final[dict[opening.Refusal, OpenRefusal]] = {
     "cloud-unavailable": "cloud_unavailable",
 }
 TABLE: Final = "engine.open"
-TABLE_VERSION: Final = 5  # 1 (S0088): the open's load and publish; 2 (S0098): `refusal` among the inputs; 3 (S0132):
+TABLE_VERSION: Final = 6  # 1 (S0088): the open's load and publish; 2 (S0098): `refusal` among the inputs; 3 (S0132):
 # `sync_refused`; 4 (S0134): `sync_refused` gone with the share's best effort, `refusal` `cache-on-share` (§2);
-# 5 (S0149): `refusal` `cloud-unavailable`
+# 5 (S0149): `refusal` `cloud-unavailable`; 6 (S0192 round 1, F1): `refusal` by its protocol name (`REFUSAL`), as the
+# result names it (`cache_on_share`), which the sidecar's decision log writes as itself
 
 
 def run(params: Message, ctx: OpenJob) -> Message:
@@ -46,12 +47,13 @@ def run(params: Message, ctx: OpenJob) -> Message:
     target = target_of(params, ctx, fs)
     a = opening.run(opening.Ports(fs=fs), params.root, ctx, target)
     f = fields_of(a.outcome, a.published, a.cleaned)
+    refusal = None if a.refusal is None else REFUSAL[a.refusal]
     inputs = {
         "errors": a.errors,
         "publish": f.publish,
         "removed": f.removed,
         "remove_failed": f.remove_failed,
-        "refusal": a.refusal,
+        "refusal": refusal,
     }
     ctx.decide(TABLE, TABLE_VERSION, inputs, a.outcome)
     return OpenResult(
@@ -64,7 +66,7 @@ def run(params: Message, ctx: OpenJob) -> Message:
         removed=f.removed,
         remove_failed=f.remove_failed,
         refused=a.refused,
-        refusal=None if a.refusal is None else REFUSAL[a.refusal],
+        refusal=refusal,
         line=a.line,
     )
 

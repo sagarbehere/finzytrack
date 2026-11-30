@@ -65,7 +65,7 @@ def test_a_saved_ledger_is_rebuilt_through_the_protocol(fresh_setup: tuple[Path,
     assert (result["outcome"], result["errors"]) == ("loaded", 0)
     assert result["entries"] > 0
     assert reply["events"] == ["updating_views"]
-    assert (reply["decision"]["table"], reply["decision"]["version"]) == ("engine.rebuild", 6)
+    assert (reply["decision"]["table"], reply["decision"]["version"]) == ("engine.rebuild", 7)
     # S0087 (BL-0113): published after the save's generation (number 1, the setup's), the save's change in it
     assert (result["publish"], result["number"]) == ("published", 2)
     mirror = ald.parent / "cache" / "workspaces" / "k1" / "mirror"
@@ -168,7 +168,7 @@ def test_a_ledger_beancount_cannot_load_is_refused_through_the_protocol(
         lines + 1,
     )
     assert (result["publish"], result["number"]) == (None, None)
-    assert reply["decision"]["inputs"]["refusal"] == "number-failed"
+    assert reply["decision"]["inputs"]["refusal"] == result["refusal"]  # S0192 round 1, F1: the result's own name
 
 
 def test_a_cache_folder_on_a_network_share_refuses_the_rebuild_by_name(
@@ -198,5 +198,5 @@ def test_a_cache_folder_on_a_network_share_refuses_the_rebuild_by_name(
     assert os.path.samefile(result["refused"], cache)
     assert result["fingerprint"] == target["fingerprint"]
     assert tree(cache) == before
-    assert reply["decision"]["inputs"]["refusal"] == "cache-on-share"
+    assert reply["decision"]["inputs"]["refusal"] == result["refusal"]  # S0192 round 1, F1: the result's own name
     assert str(cache) not in json.dumps(reply["decision"])  # INV-23

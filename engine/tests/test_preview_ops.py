@@ -107,7 +107,7 @@ def test_a_preview_prepares_a_plan_that_the_save_then_lands(ws: tuple[Path, Path
     assert reply["events"] == ["checking_change"]
     assert (reply["decision"]["table"], reply["decision"]["version"], reply["decision"]["output"]) == (
         "engine.preview",
-        2,
+        3,
         "prepared",
     )
     assert reply["decision"]["inputs"] == {
@@ -632,6 +632,7 @@ def test_a_load_refusal_names_its_plugin_and_line_in_the_answer() -> None:
     refused = contract.Refused("load", "beancount-failed", "my_plugin", "the load of the candidate cannot run", 7)
     out = result_of(preview.Answer("refused", refused=refused))
     assert (out.path, out.line) == (None, 7)
+    assert out.reason == "beancount_failed"  # S0192 round 1, F1: the protocol's name, never the kernel's
     assert out.detail is not None
     assert out.detail.startswith("my_plugin: ")
     main = "C:\\l\\main.bean" if sys.platform == "win32" else "/l/main.bean"  # an absolute path of this OS
