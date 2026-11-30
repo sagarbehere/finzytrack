@@ -96,7 +96,7 @@ class IdleSwitch:
     def view(self) -> SwitchView:
         return SwitchView(initial_switch(), None, None)
 
-    def request(self, key: str, *, retry: bool = False) -> SwitchView:
+    def request(self, key: str, *, retry: bool = False, confirm: str | None = None) -> SwitchView:
         raise error(ErrorCode.OPEN_UNDER_WAY)
 
     def stay(self) -> SwitchView:

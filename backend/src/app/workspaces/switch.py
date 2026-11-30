@@ -45,6 +45,7 @@ from collections.abc import Callable
 from dataclasses import dataclass, replace
 from typing import Any, Literal
 
+from app.platform.engine_jobs.recovery_actions import Acted
 from app.platform.errors import EngineUnavailableDetails
 from app.workspaces.access import WorkspaceKey
 
@@ -114,12 +115,13 @@ type End = Opened | Stayed | NeedsUser | Cancelled | NotOpened
 @dataclass(frozen=True, slots=True)
 class Ending:
     """A switch's end and what its screen shows: the target, the workspace open before it (None: none), the end and
-    the undone notices of its recover-all."""
+    the undone notices of its recover-all; `acted`: what the blocked screen's action pressed for it did (S0191)."""
 
     target: Target
     previous: Target | None
     end: End
     notices: tuple[str, ...]
+    acted: Acted | None = None
 
 
 def actions(ending: Ending) -> frozenset[Action]:
@@ -173,17 +175,19 @@ class Opening:
     previous: Target | None
     job: int | None
     notices: tuple[str, ...]
+    acted: Acted | None = None
 
 
 @dataclass(frozen=True, slots=True)
 class Broken:
     """The switch met an unexpected exception and did not finish (rule 6): `target` and `previous` of the switch under
     way then, `notices` the undone notices of its recover-all if that run had finished and the record held its
-    outcome."""
+    outcome; `acted` the same run's action outcome, under the same condition (S0191)."""
 
     target: Target
     previous: Target | None
     notices: tuple[str, ...]
+    acted: Acted | None = None
 
 
 type Under = Assessing | Quiescing | Recovering | Opening
@@ -246,10 +250,12 @@ class JobQueued:
 
 @dataclass(frozen=True, slots=True)
 class RecoveredReady:
-    """The switch's recover-all has ended and the target may be opened (`notices`: the undone notices)."""
+    """The switch's recover-all has ended and the target may be opened (`notices`: the undone notices; `acted`: its
+    action's outcome, S0191)."""
 
     serial: int
     notices: tuple[str, ...]
+    acted: Acted | None = None
 
 
 @dataclass(frozen=True, slots=True)
@@ -259,6 +265,7 @@ class RecoveredEnded:
     serial: int
     end: Cancelled | NotOpened
     notices: tuple[str, ...]
+    acted: Acted | None = None
 
 
 @dataclass(frozen=True, slots=True)
@@ -275,10 +282,11 @@ class CancelPressed:
 @dataclass(frozen=True, slots=True)
 class Broke:
     """The shell met an unexpected exception in a step of switch `serial` (rule 6); `notices`: those of the switch's
-    finished recover-all, if any."""
+    finished recover-all, if any; `acted` its action's outcome, under the same condition (S0191)."""
 
     serial: int
     notices: tuple[str, ...]
+    acted: Acted | None = None
 
 
 type Event = (
@@ -354,8 +362,10 @@ def _refuse(s: SwitchState, reason: RefusalReason) -> Step:
     return Step(s, (Refused(reason),))
 
 
-def _ended(s: SwitchState, p: Under, end: End, notices: tuple[str, ...] = ()) -> SwitchState:
-    return replace(s, phase=Idle(Ending(p.target, p.previous, end, notices)))
+def _ended(
+    s: SwitchState, p: Under, end: End, notices: tuple[str, ...] = (), acted: Acted | None = None
+) -> SwitchState:
+    return replace(s, phase=Idle(Ending(p.target, p.previous, end, notices, acted)))
 
 
 # -- rules ------------------------------------------------------------------------------------------------------------
@@ -425,7 +435,7 @@ def _queued(s: SwitchState, e: JobQueued) -> Step:
 def _recovered_ready(s: SwitchState, e: RecoveredReady) -> Step:
     match s.phase:
         case Recovering(serial=serial, target=target, previous=previous) if serial == e.serial:
-            return Step(replace(s, phase=Opening(serial, target, previous, None, e.notices)))
+            return Step(replace(s, phase=Opening(serial, target, previous, None, e.notices, e.acted)))
         case _:
             return _refuse(s, "stale")
 
@@ -433,15 +443,15 @@ def _recovered_ready(s: SwitchState, e: RecoveredReady) -> Step:
 def _recovered_ended(s: SwitchState, e: RecoveredEnded) -> Step:
     match s.phase:
         case Recovering(serial=serial) as p if serial == e.serial:
-            return Step(_ended(s, p, e.end, e.notices), (Finish(opened=False),))
+            return Step(_ended(s, p, e.end, e.notices, e.acted), (Finish(opened=False),))
         case _:
             return _refuse(s, "stale")
 
 
 def _open_ended(s: SwitchState, e: OpenEnded) -> Step:
     match s.phase:
-        case Opening(serial=serial, notices=notices) as p if serial == e.serial:
-            return Step(_ended(s, p, e.end, notices), (Finish(opened=isinstance(e.end, Opened)),))
+        case Opening(serial=serial, notices=notices, acted=acted) as p if serial == e.serial:
+            return Step(_ended(s, p, e.end, notices, acted), (Finish(opened=isinstance(e.end, Opened)),))
         case _:
             return _refuse(s, "stale")
 
@@ -462,7 +472,7 @@ def _broke(s: SwitchState, e: Broke) -> Step:
             | Recovering(serial=serial)
             | Opening(serial=serial) as p
         ) if serial == e.serial:
-            return Step(replace(s, phase=Broken(p.target, p.previous, e.notices)))
+            return Step(replace(s, phase=Broken(p.target, p.previous, e.notices, e.acted)))
         case _:  # V3: ended, or another switch's: the shell only logs the raise
             return _refuse(s, "stale")
 

@@ -241,7 +241,17 @@
           "reason": "stopped",
           "path": "/books/Personal/main.beancount",
           "workspace": "k"
-        }
+        },
+        "actions": ["retry", "stay_or_back", "keep", "show_both", "delete_kept"],
+        "offers": [
+          {
+            "kind": "keep",
+            "text": "Keep the files as they are now? Finzytrack will stop trying to undo the unfinished save in Personal and will not change these files: main.beancount.",
+            "removes": null,
+            "confirm": "<confirm id>"
+          }
+        ],
+        "files": []
       }
     },
     "engine": null,
@@ -268,7 +278,10 @@
           "reason": "not_listed",
           "path": null,
           "workspace": null
-        }
+        },
+        "actions": ["retry"],
+        "offers": [],
+        "files": []
       }
     },
     "engine": {

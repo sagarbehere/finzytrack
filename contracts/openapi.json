@@ -158,6 +158,65 @@
         "title": "AckUnexpectedError",
         "type": "object"
       },
+      "ActedData": {
+        "description": "What the blocked screen's action of the press did (S0191; IMP-0078: exact): `outcome` `DONE`, `REFUSED`\n(nothing written by it), `NOT_DONE` (it never ran), `UNKNOWN` (it may or may not have happened); `text` the outcome\nsentence, `cause` a refusal's cause (best effort), `removes` the path a delete was to remove.",
+        "properties": {
+          "cause": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Cause"
+          },
+          "kind": {
+            "enum": [
+              "keep",
+              "delete_kept",
+              "delete_created"
+            ],
+            "title": "Kind",
+            "type": "string"
+          },
+          "outcome": {
+            "enum": [
+              "DONE",
+              "REFUSED",
+              "NOT_DONE",
+              "UNKNOWN"
+            ],
+            "title": "Outcome",
+            "type": "string"
+          },
+          "removes": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Removes"
+          },
+          "text": {
+            "title": "Text",
+            "type": "string"
+          }
+        },
+        "required": [
+          "kind",
+          "outcome",
+          "text",
+          "cause",
+          "removes"
+        ],
+        "title": "ActedData",
+        "type": "object"
+      },
       "AppBoot": {
         "description": "The app's phase (ADR-0019 `assess_app`), its version, and its own problem when the phase is one (S0183: a\nrefused workspace registry; no workspace is assessed then).",
         "properties": {
@@ -527,6 +586,49 @@
         ],
         "type": "string"
       },
+      "BlockedFile": {
+        "description": "A file the blocking journal names, as its try saw it (Show both, Show it): `created` the save was creating it,\n`reachable` its folder was looked into, `now` what stands there, `kept` the kept copies beside it.",
+        "properties": {
+          "created": {
+            "title": "Created",
+            "type": "boolean"
+          },
+          "kept": {
+            "items": {
+              "$ref": "#/components/schemas/KeptCopy"
+            },
+            "title": "Kept",
+            "type": "array"
+          },
+          "now": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/SeenEntry"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "path": {
+            "title": "Path",
+            "type": "string"
+          },
+          "reachable": {
+            "title": "Reachable",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "path",
+          "created",
+          "reachable",
+          "now",
+          "kept"
+        ],
+        "title": "BlockedFile",
+        "type": "object"
+      },
       "BootData": {
         "description": "The boot's answer. `engine` is the boot's own engine problem: what its recover-all met, kept until the boot runs\nagain; null means the boot met none, not that an engine runs now. The live engine status is `GET /health`'s\n`engine` (BL-0094, S0177). `notices`: one per workspace whose interrupted save the boot's recover-all undid.",
         "properties": {
@@ -840,6 +942,76 @@
           "too-large"
         ],
         "type": "string"
+      },
+      "ConfirmationChangedError": {
+        "properties": {
+          "class": {
+            "const": "conflict",
+            "title": "Class",
+            "type": "string"
+          },
+          "code": {
+            "const": "CONFIRMATION_CHANGED",
+            "title": "Code",
+            "type": "string"
+          },
+          "correlation_id": {
+            "title": "Correlation Id",
+            "type": "string"
+          },
+          "data_safe": {
+            "title": "Data Safe",
+            "type": "boolean"
+          },
+          "details": {
+            "title": "Details",
+            "type": "null"
+          },
+          "issues": {
+            "items": {
+              "$ref": "#/components/schemas/Issue"
+            },
+            "title": "Issues",
+            "type": "array"
+          },
+          "message": {
+            "title": "Message",
+            "type": "string"
+          },
+          "next_step": {
+            "title": "Next Step",
+            "type": "string"
+          },
+          "retry_after_ms": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Retry After Ms"
+          },
+          "retryable": {
+            "title": "Retryable",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "code",
+          "class",
+          "message",
+          "data_safe",
+          "next_step",
+          "issues",
+          "retryable",
+          "retry_after_ms",
+          "details",
+          "correlation_id"
+        ],
+        "title": "ConfirmationChangedError",
+        "type": "object"
       },
       "ContractStep": {
         "enum": [
@@ -1445,6 +1617,7 @@
                 "APP_CONFIG_UNREADABLE": "#/components/schemas/AppConfigUnreadableError",
                 "CHANGE_NOT_SAVED": "#/components/schemas/ChangeNotSavedError",
                 "CHANGE_OUTCOME_UNKNOWN": "#/components/schemas/ChangeOutcomeUnknownError",
+                "CONFIRMATION_CHANGED": "#/components/schemas/ConfirmationChangedError",
                 "ENCRYPTED_FILE_NOT_EDITABLE": "#/components/schemas/EncryptedFileNotEditableError",
                 "ENGINE_QUEUE_FULL": "#/components/schemas/EngineQueueFullError",
                 "ENGINE_STOPPED": "#/components/schemas/EngineStoppedError",
@@ -1583,6 +1756,9 @@
               },
               {
                 "$ref": "#/components/schemas/SwitchBrokenError"
+              },
+              {
+                "$ref": "#/components/schemas/ConfirmationChangedError"
               },
               {
                 "$ref": "#/components/schemas/InternalError"
@@ -1895,6 +2071,23 @@
           "details"
         ],
         "title": "JobCancelledProblem",
+        "type": "object"
+      },
+      "KeptCopy": {
+        "properties": {
+          "now": {
+            "$ref": "#/components/schemas/SeenEntry"
+          },
+          "path": {
+            "title": "Path",
+            "type": "string"
+          }
+        },
+        "required": [
+          "path",
+          "now"
+        ],
+        "title": "KeptCopy",
         "type": "object"
       },
       "LedgerChangingError": {
@@ -2680,8 +2873,20 @@
         "type": "string"
       },
       "OpenRequest": {
-        "description": "`retry`: the user's Retry (the module's docstring).",
+        "description": "`retry`: the user's Retry; `confirm`: the id of a blocked screen's offer (`RecoveryOffer.confirm`), a Retry\nwith that action first (the module's docstring). No path and no hash: the action is the server's own report's.",
         "properties": {
+          "confirm": {
+            "anyOf": [
+              {
+                "pattern": "^[0-9a-f]{64}$",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Confirm"
+          },
           "retry": {
             "default": false,
             "title": "Retry",
@@ -3254,7 +3459,15 @@
         "type": "object"
       },
       "RecoveryBlockedProblem": {
+        "description": "`actions` the screen's (named, not worded: `app.platform.engine_jobs.recovery_text`), `offers` the actions\nthe user may confirm, `files` what the try saw; all empty when no journal is known (a run that never listed, a\nfolder that could not be listed: Retry only).",
         "properties": {
+          "actions": {
+            "items": {
+              "$ref": "#/components/schemas/ScreenAction"
+            },
+            "title": "Actions",
+            "type": "array"
+          },
           "cause": {
             "anyOf": [
               {
@@ -3278,6 +3491,13 @@
           "details": {
             "$ref": "#/components/schemas/RecoveryBlockedDetails"
           },
+          "files": {
+            "items": {
+              "$ref": "#/components/schemas/BlockedFile"
+            },
+            "title": "Files",
+            "type": "array"
+          },
           "message": {
             "title": "Message",
             "type": "string"
@@ -3285,6 +3505,13 @@
           "next_step": {
             "title": "Next Step",
             "type": "string"
+          },
+          "offers": {
+            "items": {
+              "$ref": "#/components/schemas/RecoveryOffer"
+            },
+            "title": "Offers",
+            "type": "array"
           },
           "retryable": {
             "title": "Retryable",
@@ -3298,7 +3525,10 @@
           "retryable",
           "cause",
           "code",
-          "details"
+          "details",
+          "actions",
+          "offers",
+          "files"
         ],
         "title": "RecoveryBlockedProblem",
         "type": "object"
@@ -3312,6 +3542,47 @@
           "not_listed"
         ],
         "type": "string"
+      },
+      "RecoveryOffer": {
+        "description": "An action of the blocked screen the user may confirm (S0191): `text` its confirmation, `removes` the full path a\ndelete removes (null for Keep), `confirm` the id `POST /api/workspaces/{key}/open` takes to run it.",
+        "properties": {
+          "confirm": {
+            "title": "Confirm",
+            "type": "string"
+          },
+          "kind": {
+            "enum": [
+              "keep",
+              "delete_kept",
+              "delete_created"
+            ],
+            "title": "Kind",
+            "type": "string"
+          },
+          "removes": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Removes"
+          },
+          "text": {
+            "title": "Text",
+            "type": "string"
+          }
+        },
+        "required": [
+          "kind",
+          "text",
+          "removes",
+          "confirm"
+        ],
+        "title": "RecoveryOffer",
+        "type": "object"
       },
       "RouteNotFoundError": {
         "properties": {
@@ -3381,6 +3652,44 @@
           "correlation_id"
         ],
         "title": "RouteNotFoundError",
+        "type": "object"
+      },
+      "ScreenAction": {
+        "enum": [
+          "retry",
+          "stay_or_back",
+          "keep",
+          "show_both",
+          "delete_kept",
+          "show_it",
+          "delete_created"
+        ],
+        "type": "string"
+      },
+      "SeenEntry": {
+        "description": "What stands at a path now: its kind (`file`, `dir`, `link`, `other`) and size; null when nothing does.",
+        "properties": {
+          "kind": {
+            "title": "Kind",
+            "type": "string"
+          },
+          "size": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Size"
+          }
+        },
+        "required": [
+          "kind",
+          "size"
+        ],
+        "title": "SeenEntry",
         "type": "object"
       },
       "StopCause": {
@@ -3553,8 +3862,18 @@
         "type": "object"
       },
       "SwitchEnd": {
-        "description": "How the latest switch ended: `workspace` the target's phase and problem (none for Stay), `message` the end's\nown words (\"Switch cancelled.\"), `actions` the screen's (Back opens `previous`).",
+        "description": "How the latest switch ended: `workspace` the target's phase and problem (none for Stay), `message` the end's\nown words (\"Switch cancelled.\"), `actions` the screen's (Back opens `previous`), `acted` what the blocked screen's\naction pressed for this switch did (none without one).",
         "properties": {
+          "acted": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ActedData"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "actions": {
             "items": {
               "$ref": "#/components/schemas/SwitchAction"
@@ -3591,7 +3910,8 @@
           "outcome",
           "message",
           "workspace",
-          "actions"
+          "actions",
+          "acted"
         ],
         "title": "SwitchEnd",
         "type": "object"

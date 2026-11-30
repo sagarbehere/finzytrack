@@ -4,7 +4,10 @@ The boot screens show the server's words only, and their tests and the acceptanc
 through the harness's sidecar serve these answers (`frontend/tests/unit/fixtures/boot-answers.json`, read by
 `frontend/tests/unit/fixtures/boot.ts`). This test builds each answer through the route, from the boot states S0173
 defines, and requires the file to hold exactly them, so a changed text or detail in the backend fails here until the
-file is regenerated: `uv run python -m tests.api.test_boot_fixtures` (from `backend/`) prints the file's content.
+file is regenerated: `uv run python -m tests.api.test_boot_fixtures` (from `backend/`) prints the file's content,
+then the frontend's Prettier formats it (`npx prettier --write tests/unit/fixtures/boot-answers.json` from
+`frontend/`), so the file is compared as JSON, not as text. An offer's `confirm` id (S0191) is a digest, which the
+privacy scan reads as a possible secret; the file holds `<confirm id>` in its place (the screens treat it as opaque).
 """
 
 from __future__ import annotations
@@ -91,14 +94,27 @@ def answers() -> dict[str, Any]:
     }
 
 
+CONFIRM_ID = "<confirm id>"
+
+
+def masked(value: Any) -> Any:
+    """`value` with every offer's `confirm` id replaced by `CONFIRM_ID` (the module's docstring)."""
+    if isinstance(value, dict):
+        return {k: CONFIRM_ID if k == "confirm" else masked(v) for k, v in value.items()}  # pyright: ignore[reportUnknownVariableType]
+    if isinstance(value, list):
+        return [masked(v) for v in value]  # pyright: ignore[reportUnknownVariableType]
+    return value
+
+
 def rendered() -> str:
-    return json.dumps(answers(), indent=2, ensure_ascii=False) + "\n"
+    return json.dumps(masked(answers()), indent=2, ensure_ascii=False) + "\n"
 
 
 def test_the_frontends_boot_fixtures_are_the_backends_answers() -> None:
-    assert FIXTURES.read_text(encoding="utf-8") == rendered(), (
+    assert json.loads(FIXTURES.read_text(encoding="utf-8")) == json.loads(rendered()), (
         "frontend/tests/unit/fixtures/boot-answers.json differs from the backend's answers; regenerate it with "
-        "`uv run python -m tests.api.test_boot_fixtures > ../frontend/tests/unit/fixtures/boot-answers.json`"
+        "`uv run python -m tests.api.test_boot_fixtures > ../frontend/tests/unit/fixtures/boot-answers.json`, then "
+        "Prettier on it"
     )
 
 

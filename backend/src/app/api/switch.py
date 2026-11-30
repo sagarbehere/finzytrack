@@ -3,7 +3,10 @@ BL-0154).
 
 - `POST /api/workspaces/{key}/open` starts a switch to the registered workspace `key` (`app.boot.switching.Switcher`):
   the same route is Retry (`{"retry": true}`: a block the last recover-all left does not stop the close, recover-all
-  runs again first), Back (the previous workspace's key) and Reopen (the open workspace's own key). Refused before
+  runs again first), Back (the previous workspace's key) and Reopen (the open workspace's own key). With
+  `{"confirm": "<id>"}` (S0191) it is Retry with a blocked screen's action first (Keep the files as they are now,
+  Delete the kept copy, Delete it): the id of an offer of a `RECOVERY_BLOCKED` answer, refused `CONFIRMATION_CHANGED`
+  before anything unless the latest recover-all still offers it; the end's `acted` says what it did. Refused before
   anything for an unknown key (`WORKSPACE_UNKNOWN`), while the boot or another switch runs (`OPEN_UNDER_WAY`),
   after the switch broke (`SWITCH_BROKEN`), and while the app's registry is refused (the boot's own code). It answers
   at once with the switch's state; the switch runs on its own thread.
@@ -16,13 +19,13 @@ BL-0154).
   it again." and no actions; Stay and Cancel change nothing, and a new switch is refused `SWITCH_BROKEN`, until the
   app restarts.
 
-Every answer is the table's state in words (`SwitchData`): the phase, the target and the previous workspace (their
-keys, names and folders as the registry holds them), the switching text while the current workspace closes, the
-switch's own job's text and whether Cancel is offered, whether Stay is offered, and the latest end with its screen's
-actions (Stay and Retry before the close; Retry and Back after it), the target's phase and problem in the boot's own
-words (`app.api.boot.workspace_answer`), "Switch cancelled." for a cancelled switch, and the undone notices. The
-screens are slice 10's, after the owner's mock-up (ADR-0071). Keys only: no route here takes a path (Locate and
-"Open folder…" are later rows).
+Every answer is the table's state in words (`SwitchData`): the phase, the target and the previous workspace (their keys,
+names and folders as the registry holds them), the switching text while the current workspace closes, the switch's own
+job's text and whether Cancel is offered, whether Stay is offered, and the latest end with its screen's actions (Stay
+and Retry before the close; Retry and Back after it), what a blocked screen's action did (`acted`), the target's phase
+and problem in the boot's own words (`app.api.boot.workspace_answer`), "Switch cancelled." for a cancelled switch, and
+the undone notices. The screens are slice 10's, after the owner's mock-up (ADR-0071). Keys only: no route here takes a
+path or a hash (Locate and "Open folder…" are later rows; a blocked screen's action is named by its offer's id, S0191).
 """
 
 from __future__ import annotations
@@ -31,13 +34,16 @@ from typing import Annotated, Literal
 
 from fastapi import APIRouter, Body, Path, Request
 from fastapi.concurrency import run_in_threadpool
-from pydantic import BaseModel
+from pydantic import BaseModel, StringConstraints
 
 from app.api.boot import BootNotice, BootWorkspace, workspace_answer
 from app.api.envelope import Envelope, context_of, ok
 from app.api.scope import declare
 from app.boot.core import WorkspaceOpened
 from app.boot.switching import SwitchView
+from app.platform.engine import ActOutcome
+from app.platform.engine_jobs.recovery_actions import Acted, acted_text
+from app.platform.engine_jobs.recovery_text import action_text
 from app.platform.engine_jobs.text import SWITCH_BROKEN, SWITCH_CANCELLED
 from app.workspaces.format.registry import WorkspaceKey
 from app.workspaces.switch import (
@@ -77,14 +83,28 @@ class SwitchJob(BaseModel, frozen=True):
     cancel: bool
 
 
+class ActedData(BaseModel, frozen=True):
+    """What the blocked screen's action of the press did (S0191; IMP-0078: exact): `outcome` `DONE`, `REFUSED`
+    (nothing written by it), `NOT_DONE` (it never ran), `UNKNOWN` (it may or may not have happened); `text` the outcome
+    sentence, `cause` a refusal's cause (best effort), `removes` the path a delete was to remove."""
+
+    kind: Literal["keep", "delete_kept", "delete_created"]
+    outcome: Literal["DONE", "REFUSED", "NOT_DONE", "UNKNOWN"]
+    text: str
+    cause: str | None
+    removes: str | None
+
+
 class SwitchEnd(BaseModel, frozen=True):
     """How the latest switch ended: `workspace` the target's phase and problem (none for Stay), `message` the end's
-    own words ("Switch cancelled."), `actions` the screen's (Back opens `previous`)."""
+    own words ("Switch cancelled."), `actions` the screen's (Back opens `previous`), `acted` what the blocked screen's
+    action pressed for this switch did (none without one)."""
 
     outcome: SwitchOutcome
     message: str | None
     workspace: BootWorkspace | None
     actions: list[SwitchAction]
+    acted: ActedData | None
 
 
 class SwitchData(BaseModel, frozen=True):
@@ -103,9 +123,39 @@ class SwitchData(BaseModel, frozen=True):
 
 
 class OpenRequest(BaseModel, frozen=True):
-    """`retry`: the user's Retry (the module's docstring)."""
+    """`retry`: the user's Retry; `confirm`: the id of a blocked screen's offer (`RecoveryOffer.confirm`), a Retry
+    with that action first (the module's docstring). No path and no hash: the action is the server's own report's."""
 
     retry: bool = False
+    confirm: Annotated[str, StringConstraints(pattern=r"^[0-9a-f]{64}$")] | None = None
+
+
+def acted_data(acted: Acted | None) -> ActedData | None:
+    """The press's action outcome in words (pure)."""
+    if acted is None:
+        return None
+    cause = None
+    if acted.outcome == "refused":
+        cause = action_text(ActOutcome("refused", acted.reason, None, None, None))
+    return ActedData(
+        kind=acted.kind,
+        outcome=_acted_outcome(acted),
+        text=acted_text(acted),
+        cause=cause,
+        removes=acted.removes,
+    )
+
+
+def _acted_outcome(acted: Acted) -> Literal["DONE", "REFUSED", "NOT_DONE", "UNKNOWN"]:
+    match acted.outcome:
+        case "done":
+            return "DONE"
+        case "refused":
+            return "REFUSED"
+        case "not_done":
+            return "NOT_DONE"
+        case "unknown":
+            return "UNKNOWN"
 
 
 def _workspace(t: Target | None) -> SwitchWorkspace | None:
@@ -137,7 +187,13 @@ def switch_data(view: SwitchView) -> SwitchData:
             )
         case Idle(last=last) if last is not None:
             outcome, message, workspace = _end(last.target, last.end)
-            end = SwitchEnd(outcome=outcome, message=message, workspace=workspace, actions=sorted(actions(last)))
+            end = SwitchEnd(
+                outcome=outcome,
+                message=message,
+                workspace=workspace,
+                actions=sorted(actions(last)),
+                acted=acted_data(last.acted),
+            )
             return SwitchData(
                 phase="IDLE",
                 target=_workspace(last.target),
@@ -172,7 +228,7 @@ def switch_data(view: SwitchView) -> SwitchData:
                 end=None,
                 notices=[BootNotice(key="recovery.undone", text=t) for t in notices],
             )
-        case Broken(target=target, previous=previous, notices=notices):
+        case Broken(target=target, previous=previous, notices=notices, acted=acted):
             return SwitchData(
                 phase="BROKEN",
                 target=_workspace(target),
@@ -180,7 +236,9 @@ def switch_data(view: SwitchView) -> SwitchData:
                 text=None,
                 job=None,
                 stay=False,
-                end=SwitchEnd(outcome="BROKEN", message=SWITCH_BROKEN, workspace=None, actions=[]),
+                end=SwitchEnd(
+                    outcome="BROKEN", message=SWITCH_BROKEN, workspace=None, actions=[], acted=acted_data(acted)
+                ),
                 notices=[BootNotice(key="recovery.undone", text=t) for t in notices],
             )
         case _:  # pragma: no cover (the phases are closed)
@@ -199,7 +257,8 @@ def switch_router() -> APIRouter:
     ) -> Envelope[SwitchData]:
         switch = context_of(request).container.switch
         retry = body is not None and body.retry
-        view = await run_in_threadpool(lambda: switch.request(key, retry=retry))
+        confirm = None if body is None else body.confirm
+        view = await run_in_threadpool(lambda: switch.request(key, retry=retry, confirm=confirm))
         return ok(request, await run_in_threadpool(switch_data, view))
 
     @router.get("/api/switch", openapi_extra=declare("app"))

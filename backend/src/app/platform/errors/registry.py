@@ -76,6 +76,7 @@ class ErrorCode(StrEnum):
     WORKSPACE_NOT_OPENED = "WORKSPACE_NOT_OPENED"
     OPEN_UNDER_WAY = "OPEN_UNDER_WAY"
     SWITCH_BROKEN = "SWITCH_BROKEN"
+    CONFIRMATION_CHANGED = "CONFIRMATION_CHANGED"
     INTERNAL = "INTERNAL"
 
 
@@ -729,6 +730,15 @@ def specs() -> tuple[ErrorSpec, ...]:
             message="Something went wrong inside Finzytrack. The switch did not finish.",
             data_safe=True,  # this request was refused before anything: nothing was closed, recovered or written
             next_step="Quit Finzytrack and open it again.",
+            details=None,
+        ),
+        ErrorSpec(
+            ErrorCode.CONFIRMATION_CHANGED,
+            ErrorClass.CONFLICT,
+            retryable=False,  # the same confirmation stays out of date: the screen must be read again (S0191)
+            message="What you confirmed has changed since you looked at it, so Finzytrack did not do it.",
+            data_safe=True,  # refused before anything: nothing was closed, recovered, kept or deleted
+            next_step="Look at the screen again, then choose again.",
             details=None,
         ),
         ErrorSpec(

@@ -27,12 +27,21 @@ from app.platform.adapters import app_folder, instance_lock
 from app.platform.engine import ActOutcome, EntrySeen, InspectedFile, JournalFile, KeptCopySeen
 from app.platform.engine_jobs import copy_text as cpt
 from app.platform.engine_jobs import create_text as ct
+from app.platform.engine_jobs import recovery_actions as ra
 from app.platform.engine_jobs import recovery_text as rt
 from app.platform.engine_jobs import save_text as st
 from app.platform.engine_jobs import text as jt
 from app.platform.engine_jobs.copy import NotCopied, NotCopiedReason
 from app.platform.engine_jobs.create import NotCreated, NotCreatedReason
-from app.platform.engine_jobs.recovery import ENGINE_STOPPED, UNREADABLE, Blocking, Journal, NotRecovered, Reason
+from app.platform.engine_jobs.recovery import (
+    ENGINE_STOPPED,
+    KEEP_NOT_DONE,
+    UNREADABLE,
+    Blocking,
+    Journal,
+    NotRecovered,
+    Reason,
+)
 from app.platform.errors import (
     ChangeNotSavedDetails,
     EngineStoppedDetails,
@@ -88,6 +97,7 @@ CODES = (
     ErrorCode.WORKSPACE_NOT_OPENED,  # S0184: the boot's open
     ErrorCode.OPEN_UNDER_WAY,  # S0188 round 1 (V3): a switch asked for while the start or another switch runs
     ErrorCode.SWITCH_BROKEN,  # S0188 round 2: the switch met an unexpected exception (fail-stop)
+    ErrorCode.CONFIRMATION_CHANGED,  # S0191: a blocked screen's press whose confirmation no longer holds
     ErrorCode.INTERNAL,
 )
 
@@ -554,6 +564,12 @@ RECOVERY: tuple[Row, ...] = (
         lambda: _screen(_blocking("failed", "<refusal key>")),
     ),
     (
+        "msg:recovery.keep_not_done",
+        "`failed`, cause `keep_not_done`: a Keep refused or failed, so the journal was not tried after it (S0191); "
+        "with an error number, the system's answer before it",
+        lambda: _screen(_blocking("failed", KEEP_NOT_DONE)),
+    ),
+    (
         "msg:recovery.failed_app_folder",
         "`failed` or `not_tried`: the app's data folder was removed or replaced while the app ran (S0102, BL-0244)",
         lambda: _screen(_blocking("failed", rt.APP_FOLDER_MISSING)),
@@ -647,7 +663,27 @@ RECOVERY: tuple[Row, ...] = (
         for reason, _ in rt.ACTION_REFUSED
     ),
     ("msg:recovery.refused_other", "an action refused for another reason", lambda: _act("refused", "other")),
-    ("msg:recovery.action_failed", "an action that failed", lambda: _act("failed")),
+    (
+        "msg:recovery.action_failed",
+        "an action that failed, or whose call was lost (its cause; `msg:recovery.action_unknown` is its outcome)",
+        lambda: _act("failed"),
+    ),
+    ("msg:recovery.action_kept", "the outcome of a Keep the engine did (S0191)", lambda: ra.KEPT),
+    (
+        "msg:recovery.action_deleted",
+        "the outcome of a delete the engine did (S0191)",
+        lambda: ra.acted_text(ra.Acted("delete_kept", "done", None, KEPT)),
+    ),
+    (
+        "msg:recovery.action_not_done",
+        "the outcome of an action refused, or that never ran (S0191)",
+        lambda: ra.NOT_DONE,
+    ),
+    (
+        "msg:recovery.action_unknown",
+        "the outcome of an action that may or may not have happened (S0191)",
+        lambda: ra.UNKNOWN,
+    ),
 )
 
 

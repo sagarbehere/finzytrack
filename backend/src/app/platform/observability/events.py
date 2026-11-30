@@ -503,6 +503,42 @@ SWITCH_INTERNAL_ERROR = Event(
 """A switch's own thread raised (S0188): the switch ends on its failed screen (`INTERNAL`) or, before the close, keeps
 the open workspace; never left under way."""
 
+ACTION_REFUSALS: frozenset[str] = frozenset(
+    {
+        # the engine's (`ledger_engine.ledger.recover_all.Refused`) and the run's own (`recovery._Run`)
+        "not_open",
+        "unreadable",
+        "not_in_record",
+        "not_kept_name",
+        "not_created",
+        "absent",
+        "not_a_file",
+        "changed",
+        "path_moved",
+        "permission",
+        "wrong_drive",
+        "unknown_drive",
+        "unlisted",
+        "other",  # a reason this list does not name
+    }
+)
+RECOVERY_ACTION = Event(
+    "recovery.action",
+    "info",
+    "boot",
+    (
+        # ADR-0063: "The action is logged" (S0191): what the user confirmed and what it did, never a key or a path at
+        # this level (INV-23); the files it names only in debug mode
+        Field("action", Kind.ENUM, frozenset({"keep", "delete_kept", "delete_created"})),
+        Field("outcome", Kind.ENUM, frozenset({"done", "refused", "not_done", "unknown"})),
+        Field("reason", Kind.ENUM, ACTION_REFUSALS),
+        Field("files", Kind.COUNT),  # the files the journal names (Keep releases them)
+        Field("paths", Kind.DEBUG_DETAIL),  # those files, and the file a delete removes
+    ),
+)
+"""A blocked screen's action ran in a switch's recover-all (S0191; `app.boot.switching`), logged once the run's
+outcome reached the record."""
+
 # -- Lines the log writes for what is not a registered event -------------------------------------------------------
 
 LIB_RECORD = Event(
@@ -545,6 +581,7 @@ EVENTS = (
     BOOT_NOT_RECORDED,
     SWITCH_ENDED,
     SWITCH_INTERNAL_ERROR,
+    RECOVERY_ACTION,
     LIB_RECORD,
     UNCAUGHT,
     UNREGISTERED,

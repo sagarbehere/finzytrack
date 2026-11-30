@@ -8,7 +8,9 @@ registry's entry for its code (message, data-safety statement, next step, retrya
 the cause sentence of `app.boot.text` naming the folder or file, and the code's typed details; `app.boot.text` also
 gives `LEDGER_UNAVAILABLE` its next step by reason, `RECOVERY_BLOCKED {not_listed}` its own outcome and the boot's
 `ENGINE_UNAVAILABLE` all its words (S0173 round 1, F2, F3, F8): the same codes and
-details the open's route raises (BL-0102, BL-0154), so the frontend presents both one way. The screens are ADR-0071's
+details the open's route raises (BL-0102, BL-0154), so the frontend presents both one way. A blocking journal's
+`RECOVERY_BLOCKED` also carries its screen's `actions`, what the try saw (`files`) and the `offers` the user may confirm
+(S0191, `app.platform.engine_jobs.recovery_actions`), pressed through the switch's route. The screens are ADR-0071's
 mock-up first; the states and texts are listed in the S0173 journal. The app's own problem (S0183, BL-0341: a workspace
 registry this app may not write) is `app.problem`, worded the same way (`app.boot.text.app_problem_cause`); no
 workspace is assessed then.
@@ -54,6 +56,7 @@ from app.boot.core import (
 from app.boot.text import (
     NO_RETRY_NEXT_STEP,
     NOT_CHECKED,
+    UNKNOWN_WORKSPACE,
     app_problem_cause,
     blocked_cause,
     boot_engine_words,
@@ -74,7 +77,8 @@ from app.platform.engine_jobs.opening import (
     NotOpened,
 )
 from app.platform.engine_jobs.recovery import Blocking, NotRecovered
-from app.platform.engine_jobs.recovery_text import not_recovered_screen
+from app.platform.engine_jobs.recovery_actions import offer_text, offers
+from app.platform.engine_jobs.recovery_text import blocked_screen, not_recovered_screen
 from app.platform.engine_jobs.scheduler import Failed
 from app.platform.errors import (
     AppConfigInvalidDetails,
@@ -130,9 +134,52 @@ class NewerWorkspaceProblem(_Problem, frozen=True):
     details: NewerWorkspaceDetails
 
 
+type ScreenAction = Literal["retry", "stay_or_back", "keep", "show_both", "delete_kept", "show_it", "delete_created"]
+
+
+class RecoveryOffer(BaseModel, frozen=True):
+    """An action of the blocked screen the user may confirm (S0191): `text` its confirmation, `removes` the full path a
+    delete removes (null for Keep), `confirm` the id `POST /api/workspaces/{key}/open` takes to run it."""
+
+    kind: Literal["keep", "delete_kept", "delete_created"]
+    text: str
+    removes: str | None
+    confirm: str
+
+
+class SeenEntry(BaseModel, frozen=True):
+    """What stands at a path now: its kind (`file`, `dir`, `link`, `other`) and size; null when nothing does."""
+
+    kind: str
+    size: int | None
+
+
+class KeptCopy(BaseModel, frozen=True):
+    path: str
+    now: SeenEntry
+
+
+class BlockedFile(BaseModel, frozen=True):
+    """A file the blocking journal names, as its try saw it (Show both, Show it): `created` the save was creating it,
+    `reachable` its folder was looked into, `now` what stands there, `kept` the kept copies beside it."""
+
+    path: str
+    created: bool
+    reachable: bool
+    now: SeenEntry | None
+    kept: list[KeptCopy]
+
+
 class RecoveryBlockedProblem(_Problem, frozen=True):
+    """`actions` the screen's (named, not worded: `app.platform.engine_jobs.recovery_text`), `offers` the actions
+    the user may confirm, `files` what the try saw; all empty when no journal is known (a run that never listed, a
+    folder that could not be listed: Retry only)."""
+
     code: Literal["RECOVERY_BLOCKED"]
     details: RecoveryBlockedDetails
+    actions: list[ScreenAction]
+    offers: list[RecoveryOffer]
+    files: list[BlockedFile]
 
 
 class EngineUnavailableProblem(_Problem, frozen=True):
@@ -305,15 +352,36 @@ def workspace_answer(target: str, end: object, engine: EngineUnavailableDetails 
             parts = _parts(ErrorCode.RECOVERY_BLOCKED, blocked_cause(end, name))
             if isinstance(cause, Blocking):
                 details = RecoveryBlockedDetails(cause.reason, cause.path, cause.journal.workspace_key)
+                parts |= _blocked_screen(cause, name if cause.journal.readable else UNKNOWN_WORKSPACE)
             else:  # nobody knows whether an unfinished change exists: never "could not be undone" (round 1, F2)
                 details = RecoveryBlockedDetails("not_listed", cause.folder, None)
                 parts["message"] = NOT_CHECKED
                 parts |= _not_checked_follows(cause, engine)
+                parts |= {"actions": list(not_recovered_screen(cause).actions), "offers": [], "files": []}
             problem = RecoveryBlockedProblem.model_validate(parts | {"details": details})
         case _:  # pragma: no cover (the end's union is closed)
             msg = f"not a boot end: {end!r}"
             raise TypeError(msg)
     return BootWorkspace(name=name, path=target, phase=phase, problem=problem)
+
+
+def _blocked_screen(b: Blocking, workspace: str) -> dict[str, object]:
+    """S0191: the blocked screen's actions, its offers with their confirmations and ids, and what the try saw."""
+    offered = [
+        RecoveryOffer(kind=o.kind, text=offer_text(o, b, workspace), removes=o.removes, confirm=o.confirm)
+        for o in offers(b)
+    ]
+    files = [
+        BlockedFile(
+            path=i.path,
+            created=i.created,
+            reachable=i.reachable,
+            now=None if i.now is None else SeenEntry(kind=i.now.kind, size=i.now.size),
+            kept=[KeptCopy(path=k.path, now=SeenEntry(kind=k.seen.kind, size=k.seen.size)) for k in i.kept],
+        )
+        for i in b.inspection or ()
+    ]
+    return {"actions": list(blocked_screen(b, workspace).actions), "offers": offered, "files": files}
 
 
 def _open_problem(cause: OpenFailure) -> WorkspaceProblem:

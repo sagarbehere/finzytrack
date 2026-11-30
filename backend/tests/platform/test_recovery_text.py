@@ -292,7 +292,28 @@ def test_the_delete_confirmations() -> None:
     assert "the other program's version of accounts.beancount" in delete_kept_confirmation(
         "/L/accounts.beancount", "accounts.beancount.kept-s1-j7"
     )
-    assert delete_created_confirmation("prices.bean") == "Delete prices.bean? This cannot be undone."
+    assert delete_created_confirmation("prices.bean") == (
+        "Delete prices.bean? This cannot be undone. Then Finzytrack tries again to undo the unfinished save."
+    )
+
+
+def test_S0191_a_delete_confirmation_says_the_press_tries_the_undo_again() -> None:
+    """The press runs the delete, then every journal still `.open` is tried (S0062's order): the confirmation names
+    that second half, so the press changes nothing the user was not told of."""
+    text = delete_kept_confirmation("/L/a.bean", "/L/a.bean.kept-s1")
+    assert text.endswith("This cannot be undone. Then Finzytrack tries again to undo the unfinished save.")
+
+
+def test_S0191_a_failed_action_claims_neither_done_nor_not_done() -> None:
+    """IMP-0078: the engine's `failed` can follow the rename or the removal (then a folder sync failed)."""
+    text = action_text(ActOutcome("failed", None, None, None, 5))
+    assert text == "Finzytrack could not finish this. It may or may not have happened."
+
+
+def test_S0191_a_refusal_for_another_reason_does_not_claim_nothing_changed() -> None:
+    """The same press tries every other journal, which may undo other saves."""
+    text = action_text(ActOutcome("refused", "not_in_record", None, None, None))
+    assert text == "Finzytrack did not do this. Press Retry."
 
 
 def test_an_action_refused_because_the_bytes_changed() -> None:
@@ -539,3 +560,14 @@ def test_S0161_keeps_count_is_the_history_trims() -> None:
     found = re.search(r"^KEEP: Final = (\d+)$", src.read_text(encoding="utf-8"), re.M)
     assert found is not None
     assert int(found.group(1)) == recovery_text.KEPT_BACKUPS
+
+
+def test_S0191_a_journal_whose_keep_did_not_happen_offers_keep_again_or_retry() -> None:
+    """Not tried after a Keep that was refused or failed: the screen claims no outcome of the Keep (the press's own
+    `acted` does) and offers both ways."""
+    b = Blocking(J, "failed", "keep_not_done", "/app/local/k1/journal", errno=5)
+    screen = blocked_screen(b, WS)
+    assert "has not undone yet" in screen.message
+    assert screen.message.endswith("Choose Keep the files as they are now again, or press Retry to undo the save.")
+    assert "could not read or change /app/local/k1/journal" in screen.message
+    assert "keep" in screen.actions

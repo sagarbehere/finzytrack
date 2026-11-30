@@ -122,6 +122,7 @@ Each blocked screen's actions are `Screen.actions` (§11).
 | `msg:recovery.failed_in_use` | `failed` with `EBUSY` on Windows: another program holds the file (S0148, BL-0284; elsewhere the system's answer, `msg:recovery.failed_errno`) | <file> has an unfinished save from <workspace> that Finzytrack has not undone yet. Another program is using <path>/<file>, for example an editor, antivirus or OneDrive. Close that program or wait a moment, then press Retry. |
 | `msg:recovery.failed_read_only` | `failed` with `EROFS` | <file> has an unfinished save from <workspace> that Finzytrack has not undone yet. The drive with <path>/<file> is read-only, so Finzytrack cannot undo the change there. Make the drive writable and press Retry, or choose Keep the files as they are now. |
 | `msg:recovery.failed` | `failed` with no error number: the engine refused a step (cause: its refusal key) | <file> has an unfinished save from <workspace> that Finzytrack has not undone yet. Press Retry to try again. |
+| `msg:recovery.keep_not_done` | `failed`, cause `keep_not_done`: a Keep refused or failed, so the journal was not tried after it (S0191); with an error number, the system's answer before it | <file> has an unfinished save from <workspace> that Finzytrack has not undone yet. Choose Keep the files as they are now again, or press Retry to undo the save. |
 | `msg:recovery.failed_app_folder` | `failed` or `not_tried`: the app's data folder was removed or replaced while the app ran (S0102, BL-0244) | <file> has an unfinished save from <workspace> that Finzytrack has not undone yet. Its data folder was removed or replaced while Finzytrack was open. Quit Finzytrack and open it again. |
 | `msg:recovery.app_folder_missing` | every open blocked: the listing was refused, or the lock wait refused the job's engine; the app's data folder removed or replaced (S0102, BL-0244, BL-0248) | Finzytrack could not check for unfinished saves. Its data folder was removed or replaced while Finzytrack was open. Quit Finzytrack and open it again. |
 | `msg:recovery.not_listed` | every open blocked: a journal folder could not be listed | Finzytrack could not read its list of unfinished saves in <folder>: <system's answer>. No workspace opens until it can. Press Retry. |
@@ -143,8 +144,8 @@ Each blocked screen's actions are `Screen.actions` (§11).
 | `msg:recovery.keep_drive_backup` | added to Keep's confirmation after a `wrong_drive` or `unknown_drive` stop, per replaced file behind that drive with its backup checked good (S0090) | If <file> is missing from its folder, it will stay missing. Its old version is in <backup file>. Finzytrack keeps backups only for the last 16 saves you chose to keep, so copy that file to a safe place if you need it. Before you copy a file back, check that the drive is the one you saved on. |
 | `msg:recovery.keep_drive_backup_others` | `msg:recovery.keep_drive_backup` when the save has other files too (S0100, BL-0223) | If <file> is missing from its folder, it will stay missing. Its old version is in <backup file>. Finzytrack keeps backups only for the last 16 saves you chose to keep, so copy that file to a safe place if you need it. Other files of this save may hold its new version, so copying back only a missing file can leave your ledger part old, part new. Before you copy a file back, check that the drive is the one you saved on. |
 | `msg:recovery.keep_kept_copy` | Keep's confirmation with a kept copy | Keep the files as they are now? Finzytrack will stop trying to undo the unfinished save in <workspace> and will not change these files: <file>. The kept copy <kept copy> stays. Delete or move it before you use the ledger. |
-| `msg:recovery.delete_kept` | the confirmation of Delete the kept copy | Delete <kept copy>? It holds the other program's version of <file>. This cannot be undone. |
-| `msg:recovery.delete_created` | the confirmation of Delete it | Delete <file>? This cannot be undone. |
+| `msg:recovery.delete_kept` | the confirmation of Delete the kept copy | Delete <kept copy>? It holds the other program's version of <file>. This cannot be undone. Then Finzytrack tries again to undo the unfinished save. |
+| `msg:recovery.delete_created` | the confirmation of Delete it | Delete <file>? This cannot be undone. Then Finzytrack tries again to undo the unfinished save. |
 | `msg:recovery.refused_changed` | an action refused `changed` | The file changed after you looked at it, so Finzytrack did not delete it. Look at it again. |
 | `msg:recovery.refused_absent` | an action refused `absent` | The file is no longer there. |
 | `msg:recovery.refused_not_open` | an action refused `not_open` | This unfinished save was already resolved. |
@@ -153,8 +154,12 @@ Each blocked screen's actions are `Screen.actions` (§11).
 | `msg:recovery.refused_permission` | an action refused `permission` | Finzytrack has no permission to change this folder. Check its permissions. |
 | `msg:recovery.refused_wrong_drive` | an action refused `wrong_drive` | This file is not in the folder Finzytrack saved it in (another drive, or the folder changed). Plug in the drive that held your ledger, then press Retry. |
 | `msg:recovery.refused_unknown_drive` | an action refused `unknown_drive` | Finzytrack cannot identify the drive with this file. Plug in the drive that held your ledger, then press Retry. |
-| `msg:recovery.refused_other` | an action refused for another reason | Finzytrack did not do this, and changed nothing. Press Retry. |
-| `msg:recovery.action_failed` | an action that failed | Finzytrack could not do this. Press Retry. |
+| `msg:recovery.refused_other` | an action refused for another reason | Finzytrack did not do this. Press Retry. |
+| `msg:recovery.action_failed` | an action that failed, or whose call was lost (its cause; `msg:recovery.action_unknown` is its outcome) | Finzytrack could not finish this. It may or may not have happened. |
+| `msg:recovery.action_kept` | the outcome of a Keep the engine did (S0191) | Finzytrack kept the files as they are now. It will not try to undo this unfinished save again. |
+| `msg:recovery.action_deleted` | the outcome of a delete the engine did (S0191) | Finzytrack deleted <kept copy>. |
+| `msg:recovery.action_not_done` | the outcome of an action refused, or that never ran (S0191) | Finzytrack did not do this. |
+| `msg:recovery.action_unknown` | the outcome of an action that may or may not have happened (S0191) | Finzytrack could not finish this. It may or may not have happened. |
 
 ## Creates (`app.platform.engine_jobs.create_text`)
 
@@ -264,4 +269,5 @@ The text a save shows for a code it has no own words for (`save_text.text`), and
 | `msg:code.WORKSPACE_NOT_OPENED` | `WORKSPACE_NOT_OPENED`: the registry's message and next step | **Message:** Finzytrack cannot open this workspace. **Next step:** Follow the steps shown, then open Finzytrack again. |
 | `msg:code.OPEN_UNDER_WAY` | `OPEN_UNDER_WAY`: the registry's message and next step | **Message:** Finzytrack is already opening a workspace. **Next step:** Wait until it has finished, then try again. |
 | `msg:code.SWITCH_BROKEN` | `SWITCH_BROKEN`: the registry's message and next step | **Message:** Something went wrong inside Finzytrack. The switch did not finish. **Next step:** Quit Finzytrack and open it again. |
+| `msg:code.CONFIRMATION_CHANGED` | `CONFIRMATION_CHANGED`: the registry's message and next step | **Message:** What you confirmed has changed since you looked at it, so Finzytrack did not do it. **Next step:** Look at the screen again, then choose again. |
 | `msg:code.INTERNAL` | `INTERNAL`: the registry's message and next step | **Message:** Something went wrong inside Finzytrack. **Next step:** Copy the diagnostics and report a problem. |

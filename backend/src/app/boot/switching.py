@@ -12,7 +12,11 @@ switch on a thread of its own. The order, each step the table's:
    broke (`SWITCH_BROKEN`, fail-stop below), and while the app is quitting (`ENGINE_UNAVAILABLE {closing}`, S0189).
    The target and the open workspace (`previous`) are named by their registry rows. A Reopen is the open workspace's
    own key; Back is the previous workspace's key; Retry is the same key again (ADR-0063's amendments: each recovers
-   first).
+   first). **A blocked screen's action** (S0191): `confirm` names an offer of the latest recover-all the
+   record holds (`recovery_actions.resolve`, under the lock, before `Requested`: no run can end in between); none:
+   `CONFIRMATION_CHANGED`, nothing started. Else it is a Retry whose recover-all runs that action first (step 4), and
+   its outcome (`acted`) is set with the undone notices once the run's outcome is in the record, carried to the end (or
+   the broken screen) and logged (`recovery.action`).
 2. **The read-only assessment** (§9.1 step 1; the switch's thread): the cheap probe and `assess_workspace` of the
    target's folder, and while a workspace is open and the user has not asked to Retry, the latest recover-all's
    report (the record's `recovered`) by the target's key and lineage: a journal of the target that run left blocking
@@ -105,11 +109,12 @@ from app.boot.sequence import BootStatus, Opener, Probe, safe_probe
 from app.domain.errors import DomainError
 from app.platform.engine_jobs.queue import quiet
 from app.platform.engine_jobs.recovery import Report, blocking_for, recover_all_spec, recover_all_work
+from app.platform.engine_jobs.recovery_actions import Acted, Offer, acted_of, resolve
 from app.platform.engine_jobs.scheduler import Done, EngineJobs, Failed, JobTicket, Outcome
 from app.platform.engine_jobs.text import JobText, describe, switch_text
 from app.platform.errors import EngineUnavailableDetails, ErrorCode, error
 from app.platform.observability import EventSink
-from app.platform.observability.events import SWITCH_ENDED, SWITCH_INTERNAL_ERROR
+from app.platform.observability.events import ACTION_REFUSALS, RECOVERY_ACTION, SWITCH_ENDED, SWITCH_INTERNAL_ERROR
 from app.workspaces.access import WorkspaceKey
 from app.workspaces.format.assess import Openable, WorkspaceProbe, assess_workspace
 from app.workspaces.format.manifest import Manifest
@@ -185,12 +190,16 @@ class SwitchView:
 @dataclass(slots=True)
 class _Switch:
     """One switch's own facts: its recover-all's run and job ticket, and `notices`, the undone notices of that run once
-    it has finished and the record holds its outcome (fail-stop shows these, never an earlier run's)."""
+    it has finished and the record holds its outcome (fail-stop shows these, never an earlier run's); `offer`: the
+    blocked screen's action the press confirmed (S0191), run first in that recover-all; `acted`: what it did, set with
+    `notices`."""
 
     serial: int
+    offer: Offer | None = None
     run: int | None = None
     ticket: JobTicket | Failed | None = None
     notices: tuple[str, ...] = ()
+    acted: Acted | None = None
 
 
 class _Stopped(Exception):
@@ -280,8 +289,10 @@ class Switcher:
 
     # -- the user's requests (API worker threads) -------------------------------------------------------------------
 
-    def request(self, key: str, *, retry: bool = False) -> SwitchView:
-        """Start a switch to the registered workspace `key` (the module's step 1); raises the refusal's error."""
+    def request(self, key: str, *, retry: bool = False, confirm: str | None = None) -> SwitchView:
+        """Start a switch to the registered workspace `key` (the module's step 1); raises the refusal's error.
+        `confirm`: the id of a blocked screen's offer (S0191): a Retry with that action first, refused
+        `CONFIRMATION_CHANGED` unless the latest recover-all the record holds still offers it (`_offer`)."""
         if self._app_problem is not None:
             raise app_problem_error(self._app_problem)
         if not self._registry.registered(key):
@@ -308,11 +319,26 @@ class Switcher:
             target = self._target(key)
             if target is None:  # pragma: no cover (checked above; a forget in between)
                 raise error(ErrorCode.WORKSPACE_UNKNOWN)
-            self._step(Requested(target, previous, retry))
+            offer = None if confirm is None else self._offer(record.recovered, confirm)
+            self._step(Requested(target, previous, retry or offer is not None))
             serial = self._state.serials
-            self._switch = _Switch(serial)
+            self._switch = _Switch(serial, offer)
         threading.Thread(target=self._drive, args=(serial,), name="switch", daemon=True).start()
         return self.view()
+
+    @staticmethod
+    def _offer(recovered: Outcome | None, confirm: str) -> Offer:
+        """The offer `confirm` names in the latest recover-all the record holds (S0191), in the same step as the
+        request (the switch's lock, phase `Idle`: no run can end before the switch starts, and the boot has ended);
+        else `CONFIRMATION_CHANGED`: what the user saw no longer holds, so nothing starts."""
+        match recovered:
+            case Done(value=Report() as report):
+                offer = resolve(report, confirm)
+            case _:
+                offer = None
+        if offer is None:
+            raise error(ErrorCode.CONFIRMATION_CHANGED)
+        return offer
 
     def stay(self) -> SwitchView:
         """Stay (§9.1 step 3): ends the switch before the close; refused by the table after it, and while broken
@@ -381,7 +407,8 @@ class Switcher:
             sw.ticket = Failed(error(ErrorCode.INTERNAL))
             return None
         sw.run = run
-        sw.ticket = self._jobs.submit(recover_all_spec(), recover_all_work(self._app_local_data))
+        actions = () if sw.offer is None else (sw.offer.action,)
+        sw.ticket = self._jobs.submit(recover_all_spec(), recover_all_work(self._app_local_data, actions))
         return JobQueued(serial, sw.ticket.id) if isinstance(sw.ticket, JobTicket) else None
 
     def _ended_now(self) -> None:
@@ -420,7 +447,8 @@ class Switcher:
         end or of an earlier switch: V3), then log the raise; the mark comes before anything that can raise again.
         The notices are the current switch's (`request` sets `_switch` with the serial, under the lock)."""
         sw = self._switch
-        self._state = transition(self._state, Broke(serial, sw.notices if sw is not None else ())).state
+        broke = Broke(serial, sw.notices, sw.acted) if sw is not None else Broke(serial, ())
+        self._state = transition(self._state, broke).state
         with self._changed:
             self._changed.notify_all()
         self._internal(exc)
@@ -464,8 +492,11 @@ class Switcher:
             return
         probe = safe_probe(self._probe, Path(target.folder), self._log)
         notices = undone_notices(outcome, self._registry.rows(), target.folder, target.key, target_lineage(probe))
-        sw.notices = notices  # the run has finished and the record holds it (its own run: never refused stale)
-        self._feed(self._judge(serial, target, outcome, probe, notices), serial)
+        acted = None if sw.offer is None else acted_of(outcome, sw.offer)
+        sw.notices, sw.acted = notices, acted  # the run has finished and the record holds it (never refused stale)
+        if sw.offer is not None and acted is not None:
+            self._log_action(sw.offer, acted)
+        self._feed(self._judge(serial, target, outcome, probe, notices, acted), serial)
         if not self._mine(serial, Opening) or self._manifest is None:
             return
         manifest = self._manifest[1]
@@ -513,17 +544,32 @@ class Switcher:
                     return False
 
     def _judge(
-        self, serial: int, target: Target, outcome: Outcome, probe: WorkspaceProbe, notices: tuple[str, ...]
+        self,
+        serial: int,
+        target: Target,
+        outcome: Outcome,
+        probe: WorkspaceProbe,
+        notices: tuple[str, ...],
+        acted: Acted | None,
     ) -> Event:
         """§9.1 step 6's judgement on the recovered files, the boot's (`boot_end`): go on to the open, or end here."""
         if isinstance(outcome, Failed) and outcome.error.code == ErrorCode.JOB_CANCELLED:
-            return RecoveredEnded(serial, Cancelled(), notices)
+            return RecoveredEnded(serial, Cancelled(), notices, acted)
         judged = boot_end(outcome, target.folder, probe, key=target.key)
         workspace = judged.workspace
         if isinstance(workspace, Openable):
             self._manifest = (serial, workspace.manifest)
-            return RecoveredReady(serial, notices)
-        return RecoveredEnded(serial, NotOpened(workspace, judged.engine), notices)
+            return RecoveredReady(serial, notices, acted)
+        return RecoveredEnded(serial, NotOpened(workspace, judged.engine), notices, acted)
+
+    def _log_action(self, offer: Offer, acted: Acted) -> None:
+        """ADR-0063: "The action is logged" (S0191): content-free; the files only as debug detail."""
+        files = list(offer.files)
+        fields: dict[str, object] = {"action": acted.kind, "outcome": acted.outcome, "files": len(files)}
+        if acted.reason is not None:
+            fields["reason"] = acted.reason if acted.reason in ACTION_REFUSALS else "other"
+        fields["paths"] = ", ".join([*files, *([acted.removes] if acted.removes else [])])
+        self._log(RECOVERY_ACTION, **fields)
 
     def _opened(self, end: WorkspaceOpened | OpenFailed | Blocked) -> Opened | Cancelled | NotOpened:
         match end:

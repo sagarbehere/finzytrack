@@ -391,6 +391,36 @@ def test_a_refused_delete_leaves_the_journal_to_its_try() -> None:
     assert [(a.outcome.outcome, a.outcome.reason) for a in report.actions] == [("refused", "changed")]
 
 
+@pytest.mark.parametrize(
+    "answer",
+    [
+        acted("refused", "path_moved"),
+        acted("refused", "permission"),
+        {"outcome": "failed", "reason": None, "path": host("/app-data/local/k1/journal"), "detail": None, "errno": 5},
+    ],
+)
+def test_S0191_must_not_pass_a_keep_that_did_not_happen_is_never_followed_by_a_try_of_its_journal(
+    answer: dict[str, Any],
+) -> None:
+    """The user chose to keep the files as they are; a try in the same press could undo the save they kept (the
+    brief: Keep's confirmation says "will not change these files"). The journal stays blocking (`failed`); the next
+    journal is still tried."""
+    s = Script(
+        {
+            "recover_list": [listing(listed("s1-j1"), listed("s1-j2"))],
+            "recover_act": [answer],
+            "recover_try": [tried("resolved")],
+        }
+    )
+    report = run(s, Keep(JD1, "s1-j1"))
+    assert [p["name"] for op, p in s.log if op == "recover_try"] == ["s1-j2"]
+    assert reasons(report) == {"s1-j1": "failed"}
+    assert [j.name for j in report.undone] == ["s1-j2"]
+    every_journal_ends_once(report, {"s1-j1", "s1-j2"})
+    (b,) = report.blocking
+    assert b.errno == answer["errno"]
+
+
 def test_a_cancel_during_an_action_marks_its_journal_cancelled_and_goes_on() -> None:
     s = Script(
         {

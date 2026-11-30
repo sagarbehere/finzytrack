@@ -23,7 +23,7 @@ from dataclasses import dataclass
 from typing import Final, Literal
 
 from app.platform.engine import ActOutcome, InspectedFile
-from app.platform.engine_jobs.recovery import ENGINE_STOPPED, UNREADABLE, Blocking, NotRecovered
+from app.platform.engine_jobs.recovery import ENGINE_STOPPED, KEEP_NOT_DONE, UNREADABLE, Blocking, NotRecovered
 from app.platform.engine_paths import folder_of, last_name
 
 type Action = Literal["retry", "stay_or_back", "keep", "show_both", "delete_kept", "show_it", "delete_created"]
@@ -329,6 +329,10 @@ def _not_undone(b: Blocking, workspace: str) -> Screen:
     message = f"{file} has an unfinished save from {workspace} that Finzytrack has not undone yet."
     if b.cause in APP_FOLDER_CAUSES:
         message += f" {APP_FOLDER_GONE}"
+    elif b.reason == "failed" and b.cause == KEEP_NOT_DONE:  # S0191: not tried after a Keep that did not happen
+        if b.errno is not None:
+            message += f" Finzytrack could not read or change {b.path or file}: {system_answer(b.errno)}."
+        message += " Choose Keep the files as they are now again, or press Retry to undo the save."
     elif b.reason == "failed" and b.cause == ENGINE_STOPPED:
         message += " The ledger engine stopped while it was undoing it. Press Retry to try again."
     elif b.reason == "failed" and b.errno is not None:
@@ -445,12 +449,17 @@ def keep_confirmation(b: Blocking, workspace: str) -> str:
     return text
 
 
+TRIES_AGAIN: Final = "Then Finzytrack tries again to undo the unfinished save."
+"""S0191: the press of a delete runs recover-all with the delete first, then every journal still `.open` is tried
+(S0062's order): the owner's "delete it and press Retry" in one press, so its confirmation says the second half."""
+
+
 def delete_kept_confirmation(file: str, kept: str) -> str:
-    return f"Delete {kept}? It holds the other program's version of {_name(file)}. This cannot be undone."
+    return f"Delete {kept}? It holds the other program's version of {_name(file)}. This cannot be undone. {TRIES_AGAIN}"
 
 
 def delete_created_confirmation(file: str) -> str:
-    return f"Delete {file}? This cannot be undone."
+    return f"Delete {file}? This cannot be undone. {TRIES_AGAIN}"
 
 
 ACTION_REFUSED: Final[tuple[tuple[str, str], ...]] = (
@@ -472,8 +481,11 @@ ACTION_REFUSED: Final[tuple[tuple[str, str], ...]] = (
     ),
 )
 """What a refused action tells (`ActOutcome.reason`); any other reason gets `ACTION_REFUSED_OTHER`."""
-ACTION_REFUSED_OTHER: Final = "Finzytrack did not do this, and changed nothing. Press Retry."
-ACTION_FAILED: Final = "Finzytrack could not do this. Press Retry."
+ACTION_REFUSED_OTHER: Final = "Finzytrack did not do this. Press Retry."
+"""S0191: no "and changed nothing": the same press tries every other journal, which may undo other saves."""
+ACTION_FAILED: Final = "Finzytrack could not finish this. It may or may not have happened."
+"""S0191 (IMP-0078): the engine's `failed` can come after the step that acted (Keep's rename, a delete's removal,
+then a folder sync failed), and a lost call's outcome is not known, so the text claims neither."""
 
 
 def action_text(outcome: ActOutcome) -> str | None:

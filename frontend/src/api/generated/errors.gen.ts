@@ -8,6 +8,7 @@ export const serverErrorClasses = {
   APP_CONFIG_UNREADABLE: 'conflict',
   CHANGE_NOT_SAVED: 'conflict',
   CHANGE_OUTCOME_UNKNOWN: 'unavailable',
+  CONFIRMATION_CHANGED: 'conflict',
   ENCRYPTED_FILE_NOT_EDITABLE: 'contract_refused',
   ENGINE_QUEUE_FULL: 'unavailable',
   ENGINE_STOPPED: 'unavailable',

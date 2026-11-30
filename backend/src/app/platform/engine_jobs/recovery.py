@@ -11,7 +11,10 @@ answered only by an engine that holds the engine lock, so the sidecar never read
    Cancel or Quit anyway decided before it ended the job, whose next call is then refused (S0189 round 1).
 2. **The actions** the blocked screen asked for (Keep the files as they are now, Delete the kept copy, Delete it), in
    order, each on a journal the listing found `.open` (any other is refused `not_open`, or `unlisted` when its folder
-   could not be listed, without a call); a kept journal is not tried.
+   could not be listed, without a call); a kept journal is not tried, and neither is one whose Keep was refused or
+   failed (S0191): it blocks `failed` (cause `keep_not_done`, with the engine's path and error number), so a press of
+   Keep never undoes, in the same run, the save the user chose to keep. A delete refused or failed leaves its journal
+   to its try (the kept copy or the created file still there stops it again).
 3. **Each journal still `.open` is tried** (`recover_try`), in the listing's order, in the same engine (it runs no
    user code). A record that is not a file or does not decode is not tried: it blocks (`stopped`, cause
    `unreadable`); an error while reading it ends the try `failed`, naming the record (§8.1 "What").
@@ -77,6 +80,9 @@ engine did not start, S0062 verifier r1 V1; a fresh engine that does not start e
 ENGINE_STOPPED = "engine_stopped"
 """The cause of a `failed` journal whose try ended without an answer (the engine died, or broke the protocol)."""
 UNREADABLE = "unreadable"
+KEEP_NOT_DONE = "keep_not_done"
+"""The cause of a `failed` journal whose Keep in this run was refused or failed (S0191): it is not tried after, so a
+press of Keep never undoes the save the user chose to keep; its next screen offers Keep again and Retry."""
 
 
 # -- the blocked screen's actions (§8.1 "Afterwards", §11) -----------------------------------------------------------
@@ -339,6 +345,8 @@ class _Run:
                 if isinstance(action, Keep) and act.outcome == "done":
                     settled[where] = j
                     kept.append(j)
+                elif isinstance(action, Keep):  # S0191: never undo, in the same press, a save the user chose to keep
+                    settled[where] = Blocking(j, "failed", KEEP_NOT_DONE, act.path, errno=act.errno)
             for j in journals:
                 where = (j.journal_dir, j.name)
                 if where in settled:

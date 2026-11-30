@@ -136,6 +136,7 @@ def test_the_codes_of_architecture_6_1_this_slice_raises_have_their_classes() ->
         "OPEN_UNDER_WAY": ErrorClass.CONFLICT,
         # S0188 round 2: a switch asked for after the switch met an unexpected exception (fail-stop; a restart ends it)
         "SWITCH_BROKEN": ErrorClass.CONFLICT,
+        "CONFIRMATION_CHANGED": ErrorClass.CONFLICT,
         "INTERNAL": ErrorClass.INTERNAL,
     }
     assert {s.code: s.error_class for s in specs()} == expected

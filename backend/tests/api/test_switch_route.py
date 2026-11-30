@@ -153,7 +153,13 @@ def test_a_broken_switch_through_the_routes_says_it_did_not_finish_refuses_a_new
     assert isinstance(rig.switcher.wait(20), Broken)
     state = body(tab.get("/api/switch"))["data"]
     assert state["phase"] == "BROKEN"
-    assert state["end"] == {"outcome": "BROKEN", "message": SWITCH_BROKEN, "workspace": None, "actions": []}
+    assert state["end"] == {
+        "outcome": "BROKEN",
+        "message": SWITCH_BROKEN,
+        "workspace": None,
+        "actions": [],
+        "acted": None,
+    }
     assert body(tab.request("POST", "/api/switch/stay"))["data"] == state
     assert body(tab.request("POST", "/api/switch/cancel"))["data"] == state
     again = tab.request("POST", f"/api/workspaces/{KA}/open", json={})
@@ -215,17 +221,19 @@ def test_stay_and_cancel_through_the_routes_answer_the_state(rig: Rig) -> None:
 
 @dataclass
 class Asking:
-    """The switch's port, recording each request's `retry`."""
+    """The switch's port, recording each request's `retry` and `confirm`."""
 
     rig: Rig
     asked: list[bool] = field(default_factory=lambda: [])
+    confirmed: list[str | None] = field(default_factory=lambda: [])
 
     def view(self) -> SwitchView:
         return self.rig.switcher.view()
 
-    def request(self, key: str, *, retry: bool = False) -> SwitchView:
+    def request(self, key: str, *, retry: bool = False, confirm: str | None = None) -> SwitchView:
         self.asked.append(retry)
-        return self.rig.switcher.request(key, retry=retry)
+        self.confirmed.append(confirm)
+        return self.rig.switcher.request(key, retry=retry, confirm=confirm)
 
     def stay(self) -> SwitchView:
         return self.rig.switcher.stay()
@@ -244,6 +252,37 @@ def test_the_retry_body_reaches_the_switch(rig: Rig) -> None:
     assert client(app).request("POST", f"/api/workspaces/{KA}/open").status_code == 200
     assert rig.switcher.wait(20) is not None
     assert port.asked == [True, False]
+
+
+@pytest.mark.error_code("CONFIRMATION_CHANGED")
+def test_S0191_the_confirm_id_reaches_the_switch_and_an_unknown_one_is_confirmation_changed(rig: Rig) -> None:
+    opened_a(rig)
+    port = Asking(rig)
+    container = FakeContainer(FixedAccess(Unknown()), switch=port)  # type: ignore[arg-type]
+    app = create_app(lambda: container, routers=(switch_router(),))
+    r = client(app).request("POST", f"/api/workspaces/{KB}/open", json={"confirm": "0" * 64})
+    assert r.status_code == 409
+    assert r.json()["error"]["code"] == "CONFIRMATION_CHANGED"
+    assert port.confirmed == ["0" * 64]
+    assert rig.switcher.view().state.serials == 0, "nothing started"
+
+
+@pytest.mark.parametrize(
+    "body",
+    [
+        {"confirm": "/L/accounts.beancount"},  # a path is never an id
+        {"confirm": "A" * 64},
+        {"confirm": "0" * 63},
+        {"confirm": ""},
+    ],
+)
+def test_S0191_a_confirm_that_is_not_an_id_is_refused_by_the_model(rig: Rig, body: dict[str, str]) -> None:
+    opened_a(rig)
+    port = Asking(rig)
+    container = FakeContainer(FixedAccess(Unknown()), switch=port)  # type: ignore[arg-type]
+    app = create_app(lambda: container, routers=(switch_router(),))
+    assert client(app).request("POST", f"/api/workspaces/{KB}/open", json=body).status_code == 422
+    assert port.asked == []
 
 
 def test_the_routes_are_app_scoped_and_only_the_open_writes(rig: Rig) -> None:
@@ -307,7 +346,13 @@ def test_an_opened_end_names_the_mirror_phase_and_offers_nothing() -> None:
 
 
 def test_a_stayed_end_offers_nothing() -> None:
-    assert data_of(ending(Stayed()))["end"] == {"outcome": "STAYED", "message": None, "workspace": None, "actions": []}
+    assert data_of(ending(Stayed()))["end"] == {
+        "outcome": "STAYED",
+        "message": None,
+        "workspace": None,
+        "actions": [],
+        "acted": None,
+    }
 
 
 def test_a_target_that_needs_the_user_shows_its_problem_with_stay_and_retry() -> None:
@@ -326,6 +371,7 @@ def test_a_cancelled_switch_says_so_with_retry_and_back() -> None:
         "message": "Switch cancelled.",
         "workspace": None,
         "actions": ["back", "retry"],
+        "acted": None,
     }
 
 

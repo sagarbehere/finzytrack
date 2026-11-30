@@ -208,6 +208,30 @@ export interface components {
             retryable: boolean;
         };
         /**
+         * ActedData
+         * @description What the blocked screen's action of the press did (S0191; IMP-0078: exact): `outcome` `DONE`, `REFUSED`
+         *     (nothing written by it), `NOT_DONE` (it never ran), `UNKNOWN` (it may or may not have happened); `text` the outcome
+         *     sentence, `cause` a refusal's cause (best effort), `removes` the path a delete was to remove.
+         */
+        ActedData: {
+            /** Cause */
+            cause: string | null;
+            /**
+             * Kind
+             * @enum {string}
+             */
+            kind: "keep" | "delete_kept" | "delete_created";
+            /**
+             * Outcome
+             * @enum {string}
+             */
+            outcome: "DONE" | "REFUSED" | "NOT_DONE" | "UNKNOWN";
+            /** Removes */
+            removes: string | null;
+            /** Text */
+            text: string;
+        };
+        /**
          * AppBoot
          * @description The app's phase (ADR-0019 `assess_app`), its version, and its own problem when the phase is one (S0183: a
          *     refused workspace registry; no workspace is assessed then).
@@ -341,6 +365,22 @@ export interface components {
         /** @enum {string} */
         AppPhase: "RECOVERING" | "APP_CONFIG_INVALID" | "NEWER_APP_STATE" | "APP_CONFIG_UNREADABLE" | "NO_WORKSPACE" | "APP_READY";
         /**
+         * BlockedFile
+         * @description A file the blocking journal names, as its try saw it (Show both, Show it): `created` the save was creating it,
+         *     `reachable` its folder was looked into, `now` what stands there, `kept` the kept copies beside it.
+         */
+        BlockedFile: {
+            /** Created */
+            created: boolean;
+            /** Kept */
+            kept: components["schemas"]["KeptCopy"][];
+            now: components["schemas"]["SeenEntry"] | null;
+            /** Path */
+            path: string;
+            /** Reachable */
+            reachable: boolean;
+        };
+        /**
          * BootData
          * @description The boot's answer. `engine` is the boot's own engine problem: what its recover-all met, kept until the boot runs
          *     again; null means the boot met none, not that an engine runs now. The live engine status is `GET /health`'s
@@ -464,6 +504,35 @@ export interface components {
         };
         /** @enum {string} */
         ConfigInvalidReason: "not-utf8" | "not-json" | "duplicate-key" | "not-an-object" | "invalid" | "not-a-file" | "too-large";
+        /** ConfirmationChangedError */
+        ConfirmationChangedError: {
+            /**
+             * Class
+             * @constant
+             */
+            class: "conflict";
+            /**
+             * @description discriminator enum property added by openapi-typescript
+             * @enum {string}
+             */
+            code: "CONFIRMATION_CHANGED";
+            /** Correlation Id */
+            correlation_id: string;
+            /** Data Safe */
+            data_safe: boolean;
+            /** Details */
+            details: null;
+            /** Issues */
+            issues: components["schemas"]["Issue"][];
+            /** Message */
+            message: string;
+            /** Next Step */
+            next_step: string;
+            /** Retry After Ms */
+            retry_after_ms: number | null;
+            /** Retryable */
+            retryable: boolean;
+        };
         /** @enum {string} */
         ContractStep: "plan" | "apply" | "parse" | "diff" | "spans" | "load" | "errors" | "files";
         /**
@@ -707,7 +776,7 @@ export interface components {
         /** ErrorEnvelope */
         ErrorEnvelope: {
             /** Error */
-            error: components["schemas"]["ValidationFailedError"] | components["schemas"]["RouteNotFoundError"] | components["schemas"]["WorkspaceUnknownError"] | components["schemas"]["WorkspaceNotOpenError"] | components["schemas"]["WorkspaceNotReadyError"] | components["schemas"]["EngineQueueFullError"] | components["schemas"]["JobCancelledError"] | components["schemas"]["EngineStoppedError"] | components["schemas"]["EngineUnavailableError"] | components["schemas"]["ChangeOutcomeUnknownError"] | components["schemas"]["LedgerExternallyChangedError"] | components["schemas"]["LedgerChangingError"] | components["schemas"]["WritesPausedError"] | components["schemas"]["ChangeNotSavedError"] | components["schemas"]["AckRequiredError"] | components["schemas"]["AckUnexpectedError"] | components["schemas"]["WriteRefusedUnintendedChangeError"] | components["schemas"]["WriteRefusedCheckFailedError"] | components["schemas"]["EncryptedFileNotEditableError"] | components["schemas"]["LedgerFileTooLargeError"] | components["schemas"]["PlanExpiredError"] | components["schemas"]["PlanUnknownError"] | components["schemas"]["PlanAlreadyConfirmedError"] | components["schemas"]["PreviewStaleError"] | components["schemas"]["UnpromotedMutatorOnRealLedgerError"] | components["schemas"]["LedgerUnavailableError"] | components["schemas"]["WsConfigInvalidError"] | components["schemas"]["NewerWorkspaceError"] | components["schemas"]["RecoveryBlockedError"] | components["schemas"]["AppConfigInvalidError"] | components["schemas"]["NewerAppStateError"] | components["schemas"]["AppConfigUnreadableError"] | components["schemas"]["WorkspaceNotOpenedError"] | components["schemas"]["OpenUnderWayError"] | components["schemas"]["SwitchBrokenError"] | components["schemas"]["InternalError"];
+            error: components["schemas"]["ValidationFailedError"] | components["schemas"]["RouteNotFoundError"] | components["schemas"]["WorkspaceUnknownError"] | components["schemas"]["WorkspaceNotOpenError"] | components["schemas"]["WorkspaceNotReadyError"] | components["schemas"]["EngineQueueFullError"] | components["schemas"]["JobCancelledError"] | components["schemas"]["EngineStoppedError"] | components["schemas"]["EngineUnavailableError"] | components["schemas"]["ChangeOutcomeUnknownError"] | components["schemas"]["LedgerExternallyChangedError"] | components["schemas"]["LedgerChangingError"] | components["schemas"]["WritesPausedError"] | components["schemas"]["ChangeNotSavedError"] | components["schemas"]["AckRequiredError"] | components["schemas"]["AckUnexpectedError"] | components["schemas"]["WriteRefusedUnintendedChangeError"] | components["schemas"]["WriteRefusedCheckFailedError"] | components["schemas"]["EncryptedFileNotEditableError"] | components["schemas"]["LedgerFileTooLargeError"] | components["schemas"]["PlanExpiredError"] | components["schemas"]["PlanUnknownError"] | components["schemas"]["PlanAlreadyConfirmedError"] | components["schemas"]["PreviewStaleError"] | components["schemas"]["UnpromotedMutatorOnRealLedgerError"] | components["schemas"]["LedgerUnavailableError"] | components["schemas"]["WsConfigInvalidError"] | components["schemas"]["NewerWorkspaceError"] | components["schemas"]["RecoveryBlockedError"] | components["schemas"]["AppConfigInvalidError"] | components["schemas"]["NewerAppStateError"] | components["schemas"]["AppConfigUnreadableError"] | components["schemas"]["WorkspaceNotOpenedError"] | components["schemas"]["OpenUnderWayError"] | components["schemas"]["SwitchBrokenError"] | components["schemas"]["ConfirmationChangedError"] | components["schemas"]["InternalError"];
             meta: components["schemas"]["Meta"];
         };
         /** HealthData */
@@ -836,6 +905,12 @@ export interface components {
             next_step: string;
             /** Retryable */
             retryable: boolean;
+        };
+        /** KeptCopy */
+        KeptCopy: {
+            now: components["schemas"]["SeenEntry"];
+            /** Path */
+            path: string;
         };
         /** LedgerChangingError */
         LedgerChangingError: {
@@ -1141,9 +1216,12 @@ export interface components {
         NotSavedReason: "hard_linked" | "locked" | "not_a_file" | "permission" | "io_error" | "in_use" | "cloud_unavailable" | "read_back" | "name_not_utf8" | "linked_folder" | "no_drive_id" | "no_folder_id" | "engine_stopped" | "case_twins" | "folder_appeared" | "app_folder_missing" | "outside_folder" | "link_in_copy" | "copy_folder_moved" | "copy_folder_missing" | "unsafe_app_folder";
         /**
          * OpenRequest
-         * @description `retry`: the user's Retry (the module's docstring).
+         * @description `retry`: the user's Retry; `confirm`: the id of a blocked screen's offer (`RecoveryOffer.confirm`), a Retry
+         *     with that action first (the module's docstring). No path and no hash: the action is the server's own report's.
          */
         OpenRequest: {
+            /** Confirm */
+            confirm?: string | null;
             /**
              * Retry
              * @default false
@@ -1378,8 +1456,15 @@ export interface components {
             /** Retryable */
             retryable: boolean;
         };
-        /** RecoveryBlockedProblem */
+        /**
+         * RecoveryBlockedProblem
+         * @description `actions` the screen's (named, not worded: `app.platform.engine_jobs.recovery_text`), `offers` the actions
+         *     the user may confirm, `files` what the try saw; all empty when no journal is known (a run that never listed, a
+         *     folder that could not be listed: Retry only).
+         */
         RecoveryBlockedProblem: {
+            /** Actions */
+            actions: components["schemas"]["ScreenAction"][];
             /** Cause */
             cause: string | null;
             /**
@@ -1390,15 +1475,37 @@ export interface components {
             /** Data Safe */
             data_safe: boolean;
             details: components["schemas"]["RecoveryBlockedDetails"];
+            /** Files */
+            files: components["schemas"]["BlockedFile"][];
             /** Message */
             message: string;
             /** Next Step */
             next_step: string;
+            /** Offers */
+            offers: components["schemas"]["RecoveryOffer"][];
             /** Retryable */
             retryable: boolean;
         };
         /** @enum {string} */
         RecoveryBlockedReason: "stopped" | "failed" | "cancelled" | "not_tried" | "not_listed";
+        /**
+         * RecoveryOffer
+         * @description An action of the blocked screen the user may confirm (S0191): `text` its confirmation, `removes` the full path a
+         *     delete removes (null for Keep), `confirm` the id `POST /api/workspaces/{key}/open` takes to run it.
+         */
+        RecoveryOffer: {
+            /** Confirm */
+            confirm: string;
+            /**
+             * Kind
+             * @enum {string}
+             */
+            kind: "keep" | "delete_kept" | "delete_created";
+            /** Removes */
+            removes: string | null;
+            /** Text */
+            text: string;
+        };
         /** RouteNotFoundError */
         RouteNotFoundError: {
             /**
@@ -1427,6 +1534,18 @@ export interface components {
             retry_after_ms: number | null;
             /** Retryable */
             retryable: boolean;
+        };
+        /** @enum {string} */
+        ScreenAction: "retry" | "stay_or_back" | "keep" | "show_both" | "delete_kept" | "show_it" | "delete_created";
+        /**
+         * SeenEntry
+         * @description What stands at a path now: its kind (`file`, `dir`, `link`, `other`) and size; null when nothing does.
+         */
+        SeenEntry: {
+            /** Kind */
+            kind: string;
+            /** Size */
+            size: number | null;
         };
         /** @enum {string} */
         StopCause: "crashed" | "killed_by_system" | "protocol_violation" | "start_failed";
@@ -1483,9 +1602,11 @@ export interface components {
         /**
          * SwitchEnd
          * @description How the latest switch ended: `workspace` the target's phase and problem (none for Stay), `message` the end's
-         *     own words ("Switch cancelled."), `actions` the screen's (Back opens `previous`).
+         *     own words ("Switch cancelled."), `actions` the screen's (Back opens `previous`), `acted` what the blocked screen's
+         *     action pressed for this switch did (none without one).
          */
         SwitchEnd: {
+            acted: components["schemas"]["ActedData"] | null;
             /** Actions */
             actions: components["schemas"]["SwitchAction"][];
             /** Message */
