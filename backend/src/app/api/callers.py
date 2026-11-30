@@ -16,9 +16,12 @@ method or path:
 
 A failed 1 or 2 answers `CALLER_NOT_ALLOWED` (one code, so the caller learns nothing it did not send), a failed 3
 `REQUEST_TOO_LARGE`; neither is logged (a hostile page could fill the log; the shell sees its own refusals) and both
-carry the request id `unassigned`, the edge's value for an answer given before the request had a container. No route
-is exempt, `/health` included: every caller starts the sidecar and so holds the token from the start. There is no
-CORS: a preflight carries no token and is refused like any other request.
+carry the request id `unassigned`, the edge's value for an answer given before the request had a container; both
+close the connection, so the server never reads on into a refused body (SEC-F1). No route is exempt today, `/health`
+included: every caller starts the sidecar and so holds the token from the start. There is no CORS: a preflight carries
+no token and is refused like any other request. The one planned exception (owner, 2026-11-30, "Let's go with option
+1"; ADR-0040 amendment): once the sidecar serves the app bundle (BL-0095 / BL-0324), `GET`/`HEAD` of the bundle's own
+files, by an explicit allowlist from the build output, pass without the token, still behind the `Host` check.
 
 The token is never logged, never in a URL and never in argv: `app.main` reads it from the environment and the
 settings' `repr` hides it (INV-23).
@@ -120,12 +123,16 @@ async def _read_body(receive: Receive, limit: int) -> list[Message]:
 
 
 async def _refuse(code: ErrorCode, send: Send) -> None:
-    """The envelope's error for `code`, with no request context (nothing was asked of the container)."""
+    """The envelope's error for `code`, with no request context (nothing was asked of the container), and the
+    connection closed after it (S0194 security round 1 SEC-F1): on a kept-alive connection the server (uvicorn, h11)
+    would otherwise read and discard the rest of a refused request's body, however large, to reuse the connection."""
     spec = spec_for(code)
     if spec is None:  # ErrorCode and the registry are held equal by a test
         raise LookupError(code)
     response = JSONResponse(
-        error_body(spec, UNASSIGNED, None, None), status_code=status_for(spec.error_class, str(spec.code))
+        error_body(spec, UNASSIGNED, None, None),
+        status_code=status_for(spec.error_class, str(spec.code)),
+        headers={"connection": "close"},
     )
     await send({"type": "http.response.start", "status": response.status_code, "headers": response.raw_headers})
     await send({"type": "http.response.body", "body": response.body})

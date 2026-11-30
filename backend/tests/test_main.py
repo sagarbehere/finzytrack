@@ -448,6 +448,81 @@ def test_S0194_the_token_is_taken_from_the_environment_and_removed_from_it() -> 
     assert main.take_shell_token(TOKEN_VAR, {TOKEN_VAR: "short"}) is None
 
 
+class _StopAfterToken(Exception):
+    """Raised by the step right after the token is taken, so `main` ends there in process."""
+
+
+@pytest.mark.parametrize("name", [TOKEN_VAR, "SIDECAR_SECRET_FOR_TEST"])
+def test_S0194_main_removes_the_token_variable_from_its_own_environment(
+    dirs: tuple[Path, Path], name: str, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Verifier round 1 F2: `main` itself takes the token out of `os.environ` (not out of a copy), whatever the
+    variable is called: the engine's environment drops `FT_*`, but a name the shell chose otherwise would reach every
+    child. In process, stopped at the step after the token (the version lookup)."""
+    monkeypatch.setenv(name, TOKEN)
+
+    def stop(_: str) -> str:
+        raise _StopAfterToken
+
+    monkeypatch.setattr(main, "version", stop)
+    args = ["--app-local-data", str(dirs[0]), "--app-cache", str(dirs[1]), "--shell-token-env", name]
+    with pytest.raises(_StopAfterToken):
+        main.main(args)
+    assert name not in os.environ
+
+
+_MIB = 1024 * 1024
+
+
+def _refused_then_cut_off(port: int, request: bytes, chunked: bool) -> tuple[bytes, int]:
+    """Sends `request`'s headers, reads the whole answer, then keeps sending its body, 1 MiB at a time, up to 64 MiB;
+    the answer and how many MiB the server took before it closed the connection (64: it drained them all). No timing:
+    the server either closes or reads on (uvicorn's keep-alive timer restarts with every byte that arrives)."""
+    with socket.create_connection(("127.0.0.1", port), timeout=10) as conn:
+        conn.sendall(request)
+        answer = b""
+        while b"\r\n\r\n" not in answer:
+            answer += conn.recv(65536)
+        head, _, body = answer.partition(b"\r\n\r\n")
+        declared = re.search(rb"(?im)^content-length: *(\d+)", head)
+        assert declared is not None, head
+        length = int(declared.group(1))
+        while len(body) < length:
+            body += conn.recv(65536)
+        piece = (b"%x\r\n%s\r\n" % (_MIB, b"b" * _MIB)) if chunked else b"b" * _MIB
+        for taken in range(64):
+            try:
+                conn.sendall(piece)
+            except OSError:
+                return head + b"\r\n\r\n" + body, taken
+        return head + b"\r\n\r\n" + body, 64
+
+
+def test_SEC_F1_the_real_sidecar_closes_the_connection_after_a_refusal(dirs: tuple[Path, Path]) -> None:
+    """Security red team round 1 SEC-F1: after a refusal uvicorn kept the connection alive and drained whatever body
+    followed (256 MiB from a refused caller). Each refusal says `connection: close`, so the server closes the
+    connection right after its answer and reads no more of the body."""
+    sidecar = Sidecar(dirs)
+    try:
+        port = sidecar.handshake()
+        foreign = b"POST /api/app/quiesce HTTP/1.1\r\nHost: evil.example\r\nTransfer-Encoding: chunked\r\n\r\n"
+        refused, taken = _refused_then_cut_off(port, foreign, chunked=True)
+        assert refused.startswith(b"HTTP/1.1 403 "), refused[:80]
+        assert b"CALLER_NOT_ALLOWED" in refused
+        assert taken < 64, "the server drained a refused caller's body"
+        large = (
+            f"POST /api/app/quiesce HTTP/1.1\r\nHost: 127.0.0.1:{port}\r\n{TOKEN_HEADER}: {TOKEN}\r\n"
+            f"Content-Length: {128 * _MIB}\r\n\r\n"
+        ).encode()
+        too_large, taken = _refused_then_cut_off(port, large, chunked=False)
+        assert too_large.startswith(b"HTTP/1.1 422 "), too_large[:80]
+        assert b"REQUEST_TOO_LARGE" in too_large
+        assert taken < 64, "the server drained a body over the limit"
+        assert get(port, "/health")[0] == 200  # the sidecar serves on
+    finally:
+        assert sidecar.stop() == 0 or not GRACEFUL_STOP
+
+
 def test_S0194_the_real_sidecar_answers_only_its_own_host_with_the_token_and_never_logs_it(
     dirs: tuple[Path, Path],
 ) -> None:

@@ -63,6 +63,11 @@ class Exchange:
     body: dict[str, Any]
     raw: bytes
     received: int  # how many times the app called `receive`
+    headers: list[tuple[bytes, bytes]]  # the response's own headers, as the gate or the app sent them
+
+    def closes(self) -> bool:
+        """The answer tells the server to close the connection after it (SEC-F1)."""
+        return (b"connection", b"close") in self.headers
 
 
 def _headers(host: str | None, tokens: Sequence[str], extra: Sequence[tuple[bytes, bytes]] = ()) -> list[Any]:
@@ -119,7 +124,7 @@ def send(
     start = next(m for m in messages if m["type"] == "http.response.start")
     raw = b"".join(m.get("body", b"") for m in messages if m["type"] == "http.response.body")
     parsed: dict[str, Any] = json.loads(raw) if raw else {}
-    return Exchange(start["status"], parsed, raw, received)
+    return Exchange(start["status"], parsed, raw, received, [tuple(h) for h in start.get("headers", ())])
 
 
 def product(factory: Counting) -> FastAPI:
@@ -196,6 +201,7 @@ def test_a_caller_without_our_host_and_token_is_refused_and_nothing_is_read_or_r
     assert factory.calls == 0, "the container was reached: a route could read or act"
     assert answer.received == 0, "the body was read"
     assert TOKEN.encode() not in answer.raw
+    assert answer.closes(), "a refused caller's connection stays open: the server would drain its body (SEC-F1)"
 
 
 @pytest.mark.parametrize(("method", "path"), ROUTES[:-3])
@@ -206,6 +212,7 @@ def test_the_window_with_our_host_and_token_reaches_every_route(method: str, pat
     answer = send(product(factory), method, path, host=host, chunks=(CONFIRM,))
     assert answer.body.get("error", {}).get("code") not in ("CALLER_NOT_ALLOWED", "REQUEST_TOO_LARGE")
     assert factory.calls == 1
+    assert not answer.closes()  # the window's own connection is kept alive
 
 
 def test_S0191_N1_a_confirm_press_from_a_foreign_host_or_without_the_token_starts_no_switch() -> None:
@@ -252,6 +259,7 @@ def test_a_declared_length_over_the_limit_is_refused_without_reading_the_body() 
     assert answer.body["error"]["code"] == "REQUEST_TOO_LARGE"
     assert answer.received == 0
     assert factory.calls == 0
+    assert answer.closes()  # SEC-F1: the rest of the body is never drained
 
 
 def test_a_streamed_body_that_grows_past_the_limit_is_refused_before_the_route() -> None:
@@ -260,6 +268,7 @@ def test_a_streamed_body_that_grows_past_the_limit_is_refused_before_the_route()
     answer = send(echo_app(factory), "POST", "/api/test/echo", chunks=(half, half, b"x"))
     assert answer.body["error"]["code"] == "REQUEST_TOO_LARGE"
     assert factory.calls == 0
+    assert answer.closes()  # SEC-F1: the rest of the body is never drained
 
 
 def test_a_body_at_the_limit_reaches_the_route_whole() -> None:
