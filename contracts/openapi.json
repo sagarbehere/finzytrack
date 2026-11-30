@@ -693,8 +693,19 @@
         "type": "object"
       },
       "BootWorkspace": {
-        "description": "The workspace the boot was asked to open: its folder's name and path, its phase, and the problem when it cannot\nopen (`READY`: none).",
+        "description": "The workspace the boot was asked to open: its folder's name and path, its registry `key` (null while the registry\ndoes not know the folder, and while it opens; S0195: the screens name it in a press, `POST\n/api/workspaces/{key}/open`, as Retry or a blocked screen's action), its phase, and the problem when it cannot open\n(`READY`: none).",
         "properties": {
+          "key": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Key"
+          },
           "name": {
             "title": "Name",
             "type": "string"
@@ -720,6 +731,7 @@
         "required": [
           "name",
           "path",
+          "key",
           "phase",
           "problem"
         ],

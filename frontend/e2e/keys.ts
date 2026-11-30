@@ -19,14 +19,32 @@ export async function shortcutKeys(page: Page): Promise<Keys> {
 }
 
 /** Waits until every running animation and transition has ended, so axe measures the colours the page settles on
- * (a theme switch fades the vendored buttons' colours: `transition-all`). A loop that never ends is not waited for. */
+ * (a theme switch fades the vendored buttons' colours: `transition-all`). A loop that never ends is not waited for; a
+ * transition cancelled meanwhile (another theme change, a dialog closing) counts as ended. One transition can start
+ * another once it ends (S0195: a dialog's buttons after a theme switch), so it waits until two frames pass with none
+ * running. */
 export async function settled(page: Page): Promise<void> {
-  await page.evaluate(() =>
-    Promise.all(
-      document
-        .getAnimations()
-        .filter((a) => a.effect?.getTiming().iterations !== Infinity)
-        .map((a) => a.finished),
-    ),
-  )
+  await page.evaluate(async () => {
+    const frames = () =>
+      new Promise<void>((resolve) => {
+        requestAnimationFrame(() => {
+          requestAnimationFrame(() => {
+            resolve()
+          })
+        })
+      })
+    for (;;) {
+      await frames()
+      const running = document.getAnimations().filter((a) => a.effect?.getTiming().iterations !== Infinity)
+      if (running.length === 0) return
+      await Promise.all(
+        running.map((a) =>
+          a.finished.then(
+            () => undefined,
+            () => undefined,
+          ),
+        ),
+      )
+    }
+  })
 }

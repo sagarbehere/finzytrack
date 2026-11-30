@@ -263,11 +263,14 @@ class AppBoot(BaseModel, frozen=True):
 
 
 class BootWorkspace(BaseModel, frozen=True):
-    """The workspace the boot was asked to open: its folder's name and path, its phase, and the problem when it cannot
-    open (`READY`: none)."""
+    """The workspace the boot was asked to open: its folder's name and path, its registry `key` (null while the registry
+    does not know the folder, and while it opens; S0195: the screens name it in a press, `POST
+    /api/workspaces/{key}/open`, as Retry or a blocked screen's action), its phase, and the problem when it cannot open
+    (`READY`: none)."""
 
     name: str
     path: str
+    key: str | None
     phase: WorkspacePhase
     problem: WorkspaceProblem | None
 
@@ -314,8 +317,10 @@ def workspace_answer(
 ) -> BootWorkspace:
     """The workspace part of an answer (the boot's, and a switch's end, S0188): its phase and its problem in the
     registry's words. `key`: the target's registry key, to which a blocked screen's offers are bound (S0191 round 1
-    V1); None (a folder the registry does not know) offers none, since no press could name it."""
+    V1); None (a folder the registry does not know) offers none, since no press could name it. An opened target's key is
+    the open's own (`WorkspaceOpened.key`, a registry key; S0195)."""
     name = PurePath(target).name or target
+    named = end.key if isinstance(end, WorkspaceOpened) else key
     problem: WorkspaceProblem | None
     match end:
         case "OPENING":
@@ -367,7 +372,7 @@ def workspace_answer(
         case _:  # pragma: no cover (the end's union is closed)
             msg = f"not a boot end: {end!r}"
             raise TypeError(msg)
-    return BootWorkspace(name=name, path=target, phase=phase, problem=problem)
+    return BootWorkspace(name=name, path=target, key=named, phase=phase, problem=problem)
 
 
 def _blocked_screen(b: Blocking, workspace: str, key: str | None) -> dict[str, object]:

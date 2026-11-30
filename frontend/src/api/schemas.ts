@@ -1,5 +1,18 @@
 // The contract's schemas the rest of the app names (ADR-0038): only src/api reads api/generated (INV-12's layer map).
 import type { components } from './generated/openapi'
 
+type Schemas = components['schemas']
+
 /** The answer of `GET /api/boot` (S0173): the app's phase, the workspace the boot was asked to open, an engine problem. */
-export type BootData = components['schemas']['BootData']
+export type BootData = Schemas['BootData']
+/** The answer of `GET /api/switch` and of the switch's presses (S0188, S0191). */
+export type SwitchData = Schemas['SwitchData']
+/** A problem of the workspace a boot or a switch could not open; the blocked screen's (S0191). */
+export type WorkspaceProblem = NonNullable<Schemas['BootWorkspace']['problem']>
+export type BlockedProblem = Schemas['RecoveryBlockedProblem']
+/** The body of `POST /api/workspaces/{key}/open`: Retry, or a blocked screen's offer by its id (S0191). */
+export type OpenRequest = Schemas['OpenRequest']
+/** The answer of `GET /api/app/quiesce` and of the quit's presses (S0189). */
+export type QuitData = Schemas['QuitData']
+/** The body of `POST /api/app/quiesce/anyway`: the facts of the confirmation the user confirmed. */
+export type QuitConfirmed = Schemas['QuitConfirmed']

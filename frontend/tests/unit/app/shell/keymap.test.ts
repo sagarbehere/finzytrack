@@ -75,13 +75,51 @@ describe('[INV-33] the shell keymap', () => {
     expect(keyHint('Esc', true)).toBe('Esc')
   })
 
+  it('maps a plain Esc outside fields and dialogs to the shell (S0195, D1: Stay while a switch offers it)', () => {
+    expect(shortcutFor({ ...none, key: 'Escape' }, true)).toEqual({ kind: 'escape' })
+    expect(shortcutFor({ ...none, key: 'Escape' }, false)).toEqual({ kind: 'escape' })
+    expect(shortcutFor({ ...none, key: 'Escape', inField: true }, true)).toBeNull() // the field's own
+    expect(shortcutFor({ ...none, key: 'Escape', inDialog: true }, true)).toBeNull() // the dialog's own
+    expect(shortcutFor(mac('Escape'), true)).toBeNull()
+    expect(shortcutFor({ ...none, key: 'Escape', shiftKey: true }, true)).toBeNull()
+  })
+
+  it("writes the blocked screen's number keys as they are", () => {
+    expect(keyHint('1–3', true)).toBe('1–3')
+    expect(keyHint('1–3', false)).toBe('1–3')
+  })
+
   it("lists every shortcut of the map in the ? list, in the board's groups", () => {
     expect(SHORTCUT_GROUPS.map((g) => g.name)).toEqual(['Go to', 'Find and move', 'Workspace', 'Help'])
     const keys = SHORTCUT_GROUPS.flatMap((g) => g.rows.map((r) => r.key))
-    expect(keys).toEqual(['1', '2', '3', '4', '5', '6', '7', '8', ',', 'K', '[', ']', 'R', 'O', '?', 'Esc'])
-    // Every listed chord except Esc reaches an action (Esc is handled by each dialog, menu and field).
-    for (const key of keys.filter((k) => k !== 'Esc' && k !== '?')) {
+    expect(keys).toEqual([
+      '1',
+      '2',
+      '3',
+      '4',
+      '5',
+      '6',
+      '7',
+      '8',
+      ',',
+      'K',
+      '[',
+      ']',
+      'R',
+      'O',
+      'Esc',
+      '1–3',
+      '?',
+      'Esc',
+    ])
+    // Every listed chord reaches an action, except the plain keys a screen or a dialog handles itself.
+    for (const key of keys.filter((k) => k !== 'Esc' && k !== '?' && k !== '1–3')) {
       expect(shortcutFor(mac(key.toLowerCase()), true), key).not.toBeNull()
     }
+    expect(SHORTCUT_GROUPS.find((g) => g.name === 'Workspace')?.rows).toEqual([
+      { what: 'Open the workspace menu', key: 'O' },
+      { what: 'Stay in the current workspace while switching', key: 'Esc' },
+      { what: 'Go to a choice on the blocked screen', key: '1–3' },
+    ])
   })
 })

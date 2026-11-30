@@ -1,0 +1,113 @@
+// The switch's state for the shell (CAP-WS-SWITCH; S0195): `GET /api/switch` through Vue Query (ADR-0037), read at
+// start and asked again every SWITCH_POLL_MS while a switch is under way, and the presses (`POST
+// /api/workspaces/{key}/open` as Retry, Back or a blocked screen's action; Stay; Cancel), whose answers are the state
+// after them. A press is sent once: while one is in flight another is not sent, and nothing re-sends a press by itself
+// (S0191: a changed confirmation is shown again, never re-sent). A refused press is shown in the error's own words
+// (`refusal`); `CONFIRMATION_CHANGED` also reads the screens again, so they show the new offers.
+import { useQuery, useQueryClient } from '@tanstack/vue-query'
+import { computed, ref, shallowRef, watch, type ComputedRef, type Ref } from 'vue'
+
+import { readQuery, useApi } from '../../api/client'
+import { AppError, clientError } from '../../api/errors'
+import { queryKey } from '../../api/keys'
+import type { OpenRequest, SwitchData } from '../../api/schemas'
+import { useNotices } from '../notices'
+import { switchPollMs, switchShell, type Strip, type SwitchShell } from './view'
+
+export interface UseSwitch {
+  readonly shell: ComputedRef<SwitchShell>
+  /** The last refused press, in the error's words; cleared by the next press or a new switch. */
+  readonly refusal: Readonly<Ref<Strip | null>>
+  /** Start a switch to `key` (Retry, Back, a blocked screen's offer). */
+  open(key: string, body: OpenRequest): void
+  stay(): void
+  cancel(): void
+  /** Stay on a "needs the user" end: nothing changes on the server; the open workspace shows again. */
+  acknowledge(): void
+}
+
+export function useSwitch(): UseSwitch {
+  const api = useApi()
+  const client = useQueryClient()
+  const notices = useNotices()
+  const key = queryKey('/api/switch', {})
+  const query = useQuery({
+    ...readQuery(api, '/api/switch', {}),
+    refetchInterval: (q) => switchPollMs(q.state.data),
+    meta: { errors: 'state' }, // a failed read keeps the last answer; the boot's screen tells an unreachable server
+  })
+  const acknowledged = ref(false)
+  const refusal = shallowRef<Strip | null>(null)
+  let pressing = false
+
+  // The switch's notices go to the notice band as soon as it reports them, each once (a dismissed one stays dismissed
+  // while the shell polls): the undone notices (`msg:recovery.undone`) and, beside an opened workspace, what a blocked
+  // screen's action did (its outcome in the server's words). A new switch under way starts the count again, and
+  // clears what the user acknowledged or was refused on the screen before it.
+  let shown = 0
+  let actedShown = false
+  let underWay = false
+  watch(
+    () => query.data.value,
+    (data) => {
+      if (data === undefined) return
+      const now = data.phase !== 'IDLE' && data.phase !== 'BROKEN'
+      if (now && !underWay) {
+        shown = 0
+        actedShown = false
+        acknowledged.value = false
+        refusal.value = null
+      }
+      underWay = now
+      for (; shown < data.notices.length; shown += 1) {
+        const title = data.notices[shown]?.text ?? ''
+        notices.show({ id: `switch-notice-${String(shown)}`, tone: 'info', title, body: '' })
+      }
+      const acted = data.end?.outcome === 'OPENED' ? data.end.acted : null
+      if (acted !== null && !actedShown) {
+        actedShown = true
+        notices.show({ id: 'switch-acted', tone: 'info', title: acted.text, body: acted.cause ?? '' })
+      }
+    },
+    { immediate: true },
+  )
+
+  function press(call: () => Promise<{ data: SwitchData }>): void {
+    if (pressing) return
+    pressing = true
+    refusal.value = null
+    acknowledged.value = false
+    call()
+      .then(({ data }) => {
+        client.setQueryData(key, data)
+      })
+      .catch((e: unknown) => {
+        const error = e instanceof AppError ? e : clientError('CLIENT_UNEXPECTED') // the API layer throws only AppError
+        refusal.value = { tone: 'error', title: error.message, body: error.nextStep }
+        if (error.code === 'CONFIRMATION_CHANGED') {
+          void client.invalidateQueries({ queryKey: key })
+          void client.invalidateQueries({ queryKey: queryKey('/api/boot', {}) })
+        }
+      })
+      .finally(() => {
+        pressing = false
+      })
+  }
+
+  return {
+    shell: computed(() => switchShell(query.data.value, acknowledged.value)),
+    refusal,
+    open(target, body) {
+      press(() => api.post('/api/workspaces/{key}/open', { path: { key: target } }, body))
+    },
+    stay() {
+      press(() => api.post('/api/switch/stay', {}, undefined))
+    },
+    cancel() {
+      press(() => api.post('/api/switch/cancel', {}, undefined))
+    },
+    acknowledge() {
+      acknowledged.value = true
+    },
+  }
+}

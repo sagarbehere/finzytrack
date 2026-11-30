@@ -18,6 +18,7 @@
     "workspace": {
       "name": "Personal",
       "path": "/books/Personal",
+      "key": "aaaaaaaaaaaaaaaa",
       "phase": "READY",
       "problem": null
     },
@@ -33,6 +34,7 @@
     "workspace": {
       "name": "Personal",
       "path": "/books/Personal",
+      "key": null,
       "phase": "OPENING",
       "problem": null
     },
@@ -53,6 +55,7 @@
     "workspace": {
       "name": "Personal",
       "path": "/books/Personal",
+      "key": "aaaaaaaaaaaaaaaa",
       "phase": "WARMING",
       "problem": null
     },
@@ -68,6 +71,7 @@
     "workspace": {
       "name": "Personal",
       "path": "/books/Personal",
+      "key": "aaaaaaaaaaaaaaaa",
       "phase": "NOT_OPENED",
       "problem": {
         "message": "Finzytrack cannot open this workspace.",
@@ -96,6 +100,7 @@
     "workspace": {
       "name": "Personal",
       "path": "/books/Personal",
+      "key": "aaaaaaaaaaaaaaaa",
       "phase": "NOT_OPENED",
       "problem": {
         "message": "Your ledger kept changing while Finzytrack read it (another program, or one of the ledger's own plugins).",
@@ -119,6 +124,7 @@
     "workspace": {
       "name": "Personal",
       "path": "/books/Personal",
+      "key": "aaaaaaaaaaaaaaaa",
       "phase": "READY",
       "problem": null
     },
@@ -149,6 +155,7 @@
     "workspace": {
       "name": "Personal",
       "path": "/books/Personal",
+      "key": "aaaaaaaaaaaaaaaa",
       "phase": "LEDGER_UNAVAILABLE",
       "problem": {
         "message": "Finzytrack cannot open this workspace.",
@@ -176,6 +183,7 @@
     "workspace": {
       "name": "Personal",
       "path": "/books/Personal",
+      "key": "aaaaaaaaaaaaaaaa",
       "phase": "WS_CONFIG_INVALID",
       "problem": {
         "message": "Finzytrack cannot open this workspace because its workspace file is damaged.",
@@ -203,6 +211,7 @@
     "workspace": {
       "name": "Personal",
       "path": "/books/Personal",
+      "key": "aaaaaaaaaaaaaaaa",
       "phase": "NEWER_WORKSPACE",
       "problem": {
         "message": "This workspace was set up by a newer version of Finzytrack.",
@@ -229,6 +238,7 @@
     "workspace": {
       "name": "Personal",
       "path": "/books/Personal",
+      "key": "aaaaaaaaaaaaaaaa",
       "phase": "RECOVERY_BLOCKED",
       "problem": {
         "message": "Finzytrack cannot open this workspace yet: a change that was not finished could not be undone.",
@@ -266,6 +276,7 @@
     "workspace": {
       "name": "Personal",
       "path": "/books/Personal",
+      "key": null,
       "phase": "RECOVERY_BLOCKED",
       "problem": {
         "message": "Finzytrack cannot open this workspace yet: it could not check for unfinished saves.",

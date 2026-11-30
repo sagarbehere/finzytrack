@@ -4,7 +4,9 @@
 // workspace its path named, so an answer from another workspace never reaches a screen (INV-28's client assertion).
 // Every request carries the shell token (S0194, BL-0115): the sidecar refuses any other.
 // One instance per app (`createApi`, provided by `installApi`), never a module-level client (EP-04).
-// Not yet here: the typed SSE reader (`sse.ts`, with the first stream) and writes (with the first write route).
+// Writes (S0195): `post` for the app-scoped POST routes (the switch's open, Stay and Cancel; the quit's begin and Quit
+// anyway), each answering its state in the same envelope; a failure is the same one AppError. A press is sent once:
+// nothing here retries (ADR-0037, §6.4). Not yet here: the typed SSE reader (`sse.ts`, with the first stream).
 import createClient from 'openapi-fetch'
 import { inject, type App, type InjectionKey } from 'vue'
 
@@ -27,6 +29,22 @@ type ReadData<P extends ReadPath> = paths[P] extends {
   ? D
   : never
 
+/** A path of the contract that answers POST. */
+type WritePath = {
+  [P in keyof paths]: paths[P] extends { post: { parameters: unknown } } ? P : never
+}[keyof paths]
+type WriteParams<P extends WritePath> = paths[P] extends { post: { parameters: infer A } } ? A : never
+type WriteBody<P extends WritePath> = paths[P] extends {
+  post: { requestBody?: { content: { 'application/json': infer B } } }
+}
+  ? B
+  : undefined
+type WriteData<P extends WritePath> = paths[P] extends {
+  post: { responses: { 200: { content: { 'application/json': { data: infer D } } } } }
+}
+  ? D
+  : never
+
 interface Answer<T> {
   data: T
   meta: Meta
@@ -34,6 +52,7 @@ interface Answer<T> {
 
 export interface Api {
   get<P extends ReadPath>(path: P, params: ReadParams<P>, signal?: AbortSignal): Promise<Answer<ReadData<P>>>
+  post<P extends WritePath>(path: P, params: WriteParams<P>, body: WriteBody<P>): Promise<Answer<WriteData<P>>>
 }
 
 interface RawResult {
@@ -42,6 +61,7 @@ interface RawResult {
   response: Response
 }
 type RawGet = (path: string, init: { params: unknown; signal?: AbortSignal }) => Promise<RawResult>
+type RawPost = (path: string, init: { params: unknown; body?: unknown }) => Promise<RawResult>
 
 const WORKSPACE_PREFIX = '/api/w/{ws}/'
 /** The sidecar admits only requests that carry the shell token in this header (S0194; `app.api.callers`). */
@@ -61,6 +81,7 @@ export function createApi(options: ApiOptions): Api {
   })
   // The generic GET is typed for one path at a time; this layer checks every answer itself, so it calls it untyped.
   const rawGet = client.GET.bind(client) as unknown as RawGet
+  const rawPost = client.POST.bind(client) as unknown as RawPost
 
   async function get(path: string, params: unknown, signal?: AbortSignal): Promise<Answer<unknown>> {
     let result: RawResult
@@ -69,6 +90,20 @@ export function createApi(options: ApiOptions): Api {
     } catch (thrown) {
       throw failureOf(thrown, signal)
     }
+    return answerOf(path, params, result)
+  }
+
+  async function post(path: string, params: unknown, body: unknown): Promise<Answer<unknown>> {
+    let result: RawResult
+    try {
+      result = await rawPost(path, { params, ...(body === undefined ? {} : { body }) })
+    } catch (thrown) {
+      throw failureOf(thrown, undefined)
+    }
+    return answerOf(path, params, result)
+  }
+
+  function answerOf(path: string, params: unknown, result: RawResult): Answer<unknown> {
     const { status, ok } = result.response
     if (!ok) throw decodeError(status, result.error)
     const answer = decodeSuccess(status, result.data)
@@ -79,7 +114,7 @@ export function createApi(options: ApiOptions): Api {
     return answer
   }
 
-  return { get: get as Api['get'] }
+  return { get: get as Api['get'], post: post as Api['post'] }
 }
 
 /** A read as Vue Query options: its key and its request take the same parameters, and the request the signal. */

@@ -1,0 +1,708 @@
+{
+  "IDLE": {
+    "phase": "IDLE",
+    "target": null,
+    "previous": null,
+    "text": null,
+    "job": null,
+    "stay": false,
+    "end": null,
+    "notices": []
+  },
+  "ASSESSING": {
+    "phase": "ASSESSING",
+    "target": {
+      "key": "bbbbbbbbbbbbbbbb",
+      "name": "Business",
+      "path": "/books/Business"
+    },
+    "previous": {
+      "key": "aaaaaaaaaaaaaaaa",
+      "name": "Personal",
+      "path": "/books/Personal"
+    },
+    "text": null,
+    "job": null,
+    "stay": true,
+    "end": null,
+    "notices": []
+  },
+  "CLOSING": {
+    "phase": "CLOSING",
+    "target": {
+      "key": "bbbbbbbbbbbbbbbb",
+      "name": "Business",
+      "path": "/books/Business"
+    },
+    "previous": {
+      "key": "aaaaaaaaaaaaaaaa",
+      "name": "Personal",
+      "path": "/books/Personal"
+    },
+    "text": "Just a moment… switching workspaces.",
+    "job": null,
+    "stay": true,
+    "end": null,
+    "notices": []
+  },
+  "CLOSING_FINISHING": {
+    "phase": "CLOSING",
+    "target": {
+      "key": "bbbbbbbbbbbbbbbb",
+      "name": "Business",
+      "path": "/books/Business"
+    },
+    "previous": {
+      "key": "aaaaaaaaaaaaaaaa",
+      "name": "Personal",
+      "path": "/books/Personal"
+    },
+    "text": "Finishing your change before switching…",
+    "job": null,
+    "stay": true,
+    "end": null,
+    "notices": []
+  },
+  "RECOVERING_QUEUED": {
+    "phase": "RECOVERING",
+    "target": {
+      "key": "bbbbbbbbbbbbbbbb",
+      "name": "Business",
+      "path": "/books/Business"
+    },
+    "previous": null,
+    "text": null,
+    "job": {
+      "text": "Waiting for: Saving…",
+      "cancel": true
+    },
+    "stay": false,
+    "end": null,
+    "notices": []
+  },
+  "RECOVERING_RUNNING": {
+    "phase": "RECOVERING",
+    "target": {
+      "key": "bbbbbbbbbbbbbbbb",
+      "name": "Business",
+      "path": "/books/Business"
+    },
+    "previous": null,
+    "text": null,
+    "job": {
+      "text": "Still working…",
+      "cancel": false
+    },
+    "stay": false,
+    "end": null,
+    "notices": []
+  },
+  "OPENING": {
+    "phase": "OPENING",
+    "target": {
+      "key": "bbbbbbbbbbbbbbbb",
+      "name": "Business",
+      "path": "/books/Business"
+    },
+    "previous": {
+      "key": "aaaaaaaaaaaaaaaa",
+      "name": "Personal",
+      "path": "/books/Personal"
+    },
+    "text": null,
+    "job": {
+      "text": "Reading your ledger…",
+      "cancel": true
+    },
+    "stay": false,
+    "end": null,
+    "notices": [
+      {
+        "key": "recovery.undone",
+        "text": "Finzytrack undid an interrupted save in Business."
+      }
+    ]
+  },
+  "OPENED": {
+    "phase": "IDLE",
+    "target": {
+      "key": "bbbbbbbbbbbbbbbb",
+      "name": "Business",
+      "path": "/books/Business"
+    },
+    "previous": {
+      "key": "aaaaaaaaaaaaaaaa",
+      "name": "Personal",
+      "path": "/books/Personal"
+    },
+    "text": null,
+    "job": null,
+    "stay": false,
+    "end": {
+      "outcome": "OPENED",
+      "message": null,
+      "workspace": {
+        "name": "Business",
+        "path": "/books/Business",
+        "key": "bbbbbbbbbbbbbbbb",
+        "phase": "WARMING",
+        "problem": null
+      },
+      "actions": [],
+      "acted": null
+    },
+    "notices": [
+      {
+        "key": "recovery.undone",
+        "text": "Finzytrack undid an interrupted save in Business."
+      }
+    ]
+  },
+  "OPENED_KEPT": {
+    "phase": "IDLE",
+    "target": {
+      "key": "bbbbbbbbbbbbbbbb",
+      "name": "Business",
+      "path": "/books/Business"
+    },
+    "previous": {
+      "key": "aaaaaaaaaaaaaaaa",
+      "name": "Personal",
+      "path": "/books/Personal"
+    },
+    "text": null,
+    "job": null,
+    "stay": false,
+    "end": {
+      "outcome": "OPENED",
+      "message": null,
+      "workspace": {
+        "name": "Business",
+        "path": "/books/Business",
+        "key": "bbbbbbbbbbbbbbbb",
+        "phase": "WARMING",
+        "problem": null
+      },
+      "actions": [],
+      "acted": {
+        "kind": "keep",
+        "outcome": "DONE",
+        "text": "Finzytrack kept the files as they are now. It will not try to undo this unfinished save again.",
+        "cause": null,
+        "removes": null
+      }
+    },
+    "notices": []
+  },
+  "STAYED": {
+    "phase": "IDLE",
+    "target": {
+      "key": "bbbbbbbbbbbbbbbb",
+      "name": "Business",
+      "path": "/books/Business"
+    },
+    "previous": {
+      "key": "aaaaaaaaaaaaaaaa",
+      "name": "Personal",
+      "path": "/books/Personal"
+    },
+    "text": null,
+    "job": null,
+    "stay": false,
+    "end": {
+      "outcome": "STAYED",
+      "message": null,
+      "workspace": null,
+      "actions": [],
+      "acted": null
+    },
+    "notices": []
+  },
+  "CANCELLED": {
+    "phase": "IDLE",
+    "target": {
+      "key": "bbbbbbbbbbbbbbbb",
+      "name": "Business",
+      "path": "/books/Business"
+    },
+    "previous": {
+      "key": "aaaaaaaaaaaaaaaa",
+      "name": "Personal",
+      "path": "/books/Personal"
+    },
+    "text": null,
+    "job": null,
+    "stay": false,
+    "end": {
+      "outcome": "CANCELLED",
+      "message": "Switch cancelled.",
+      "workspace": null,
+      "actions": ["back", "retry"],
+      "acted": null
+    },
+    "notices": []
+  },
+  "NOT_OPENED": {
+    "phase": "IDLE",
+    "target": {
+      "key": "bbbbbbbbbbbbbbbb",
+      "name": "Business",
+      "path": "/books/Business"
+    },
+    "previous": {
+      "key": "aaaaaaaaaaaaaaaa",
+      "name": "Personal",
+      "path": "/books/Personal"
+    },
+    "text": null,
+    "job": null,
+    "stay": false,
+    "end": {
+      "outcome": "NOT_OPENED",
+      "message": null,
+      "workspace": {
+        "name": "Business",
+        "path": "/books/Business",
+        "key": "bbbbbbbbbbbbbbbb",
+        "phase": "NOT_OPENED",
+        "problem": {
+          "message": "Your ledger kept changing while Finzytrack read it (another program, or one of the ledger's own plugins).",
+          "data_safe": true,
+          "next_step": "Wait until it stops, then try again.",
+          "retryable": true,
+          "cause": null,
+          "code": "LEDGER_CHANGING",
+          "details": null
+        }
+      },
+      "actions": ["back", "retry"],
+      "acted": null
+    },
+    "notices": []
+  },
+  "NOT_OPENED_FROM_NONE": {
+    "phase": "IDLE",
+    "target": {
+      "key": "bbbbbbbbbbbbbbbb",
+      "name": "Business",
+      "path": "/books/Business"
+    },
+    "previous": null,
+    "text": null,
+    "job": null,
+    "stay": false,
+    "end": {
+      "outcome": "NOT_OPENED",
+      "message": null,
+      "workspace": {
+        "name": "Business",
+        "path": "/books/Business",
+        "key": "bbbbbbbbbbbbbbbb",
+        "phase": "NOT_OPENED",
+        "problem": {
+          "message": "Your ledger kept changing while Finzytrack read it (another program, or one of the ledger's own plugins).",
+          "data_safe": true,
+          "next_step": "Wait until it stops, then try again.",
+          "retryable": true,
+          "cause": null,
+          "code": "LEDGER_CHANGING",
+          "details": null
+        }
+      },
+      "actions": ["retry"],
+      "acted": null
+    },
+    "notices": []
+  },
+  "NEEDS_USER": {
+    "phase": "IDLE",
+    "target": {
+      "key": "bbbbbbbbbbbbbbbb",
+      "name": "Business",
+      "path": "/books/Business"
+    },
+    "previous": {
+      "key": "aaaaaaaaaaaaaaaa",
+      "name": "Personal",
+      "path": "/books/Personal"
+    },
+    "text": null,
+    "job": null,
+    "stay": false,
+    "end": {
+      "outcome": "NEEDS_USER",
+      "message": null,
+      "workspace": {
+        "name": "Business",
+        "path": "/books/Business",
+        "key": "bbbbbbbbbbbbbbbb",
+        "phase": "LEDGER_UNAVAILABLE",
+        "problem": {
+          "message": "Finzytrack cannot open this workspace.",
+          "data_safe": false,
+          "next_step": "Check that the folder is there and its drive is connected, then press Retry. If you moved it, choose its new place.",
+          "retryable": true,
+          "cause": "The folder /books/Business is not there. It may have been moved or deleted, or its drive is not connected.",
+          "code": "LEDGER_UNAVAILABLE",
+          "details": {
+            "reason": "folder_missing",
+            "path": "/books/Business",
+            "errno": null
+          }
+        }
+      },
+      "actions": ["retry", "stay"],
+      "acted": null
+    },
+    "notices": []
+  },
+  "BLOCKED": {
+    "phase": "IDLE",
+    "target": {
+      "key": "bbbbbbbbbbbbbbbb",
+      "name": "Business",
+      "path": "/books/Business"
+    },
+    "previous": {
+      "key": "aaaaaaaaaaaaaaaa",
+      "name": "Personal",
+      "path": "/books/Personal"
+    },
+    "text": null,
+    "job": null,
+    "stay": false,
+    "end": {
+      "outcome": "NOT_OPENED",
+      "message": null,
+      "workspace": {
+        "name": "Business",
+        "path": "/books/Business",
+        "key": "bbbbbbbbbbbbbbbb",
+        "phase": "RECOVERY_BLOCKED",
+        "problem": {
+          "message": "Finzytrack cannot open this workspace yet: a change that was not finished could not be undone.",
+          "data_safe": false,
+          "next_step": "Read the details, then press Retry.",
+          "retryable": true,
+          "cause": "Another program changed 2026.bean while Finzytrack was saving or undoing a change in Business. Finzytrack kept the other program's version as /books/Business/2026.bean.kept-s1-j7. Compare the two files. To undo Finzytrack's unfinished change, delete the kept copy and press Retry. To keep the files as they are now, choose Keep the files as they are now, then delete or move the kept copy before you use the ledger.",
+          "code": "RECOVERY_BLOCKED",
+          "details": {
+            "reason": "stopped",
+            "path": "/books/Business/2026.bean",
+            "workspace": "bbbbbbbbbbbbbbbb"
+          },
+          "actions": ["retry", "stay_or_back", "keep", "show_both", "delete_kept"],
+          "offers": [
+            {
+              "kind": "keep",
+              "text": "Keep the files as they are now? Finzytrack will stop trying to undo the unfinished save in Business and will not change these files: 2026.bean. The kept copy /books/Business/2026.bean.kept-s1-j7 stays. Delete or move it before you use the ledger.",
+              "removes": null,
+              "confirm": "<confirm id>"
+            },
+            {
+              "kind": "delete_kept",
+              "text": "Delete /books/Business/2026.bean.kept-s1-j7? It holds the other program's version of 2026.bean. This cannot be undone. Then Finzytrack tries again to undo the unfinished save.",
+              "removes": "/books/Business/2026.bean.kept-s1-j7",
+              "confirm": "<confirm id>"
+            }
+          ],
+          "files": [
+            {
+              "path": "/books/Business/2026.bean",
+              "created": false,
+              "reachable": true,
+              "now": {
+                "kind": "file",
+                "size": 48213
+              },
+              "kept": [
+                {
+                  "path": "/books/Business/2026.bean.kept-s1-j7",
+                  "now": {
+                    "kind": "file",
+                    "size": 48190
+                  }
+                }
+              ]
+            }
+          ]
+        }
+      },
+      "actions": ["back", "retry"],
+      "acted": null
+    },
+    "notices": []
+  },
+  "BLOCKED_REFUSED": {
+    "phase": "IDLE",
+    "target": {
+      "key": "bbbbbbbbbbbbbbbb",
+      "name": "Business",
+      "path": "/books/Business"
+    },
+    "previous": {
+      "key": "aaaaaaaaaaaaaaaa",
+      "name": "Personal",
+      "path": "/books/Personal"
+    },
+    "text": null,
+    "job": null,
+    "stay": false,
+    "end": {
+      "outcome": "NOT_OPENED",
+      "message": null,
+      "workspace": {
+        "name": "Business",
+        "path": "/books/Business",
+        "key": "bbbbbbbbbbbbbbbb",
+        "phase": "RECOVERY_BLOCKED",
+        "problem": {
+          "message": "Finzytrack cannot open this workspace yet: a change that was not finished could not be undone.",
+          "data_safe": false,
+          "next_step": "Read the details, then press Retry.",
+          "retryable": true,
+          "cause": "Another program changed 2026.bean while Finzytrack was saving or undoing a change in Business. Finzytrack kept the other program's version as /books/Business/2026.bean.kept-s1-j7. Compare the two files. To undo Finzytrack's unfinished change, delete the kept copy and press Retry. To keep the files as they are now, choose Keep the files as they are now, then delete or move the kept copy before you use the ledger.",
+          "code": "RECOVERY_BLOCKED",
+          "details": {
+            "reason": "stopped",
+            "path": "/books/Business/2026.bean",
+            "workspace": "bbbbbbbbbbbbbbbb"
+          },
+          "actions": ["retry", "stay_or_back", "keep", "show_both", "delete_kept"],
+          "offers": [
+            {
+              "kind": "keep",
+              "text": "Keep the files as they are now? Finzytrack will stop trying to undo the unfinished save in Business and will not change these files: 2026.bean. The kept copy /books/Business/2026.bean.kept-s1-j7 stays. Delete or move it before you use the ledger.",
+              "removes": null,
+              "confirm": "<confirm id>"
+            },
+            {
+              "kind": "delete_kept",
+              "text": "Delete /books/Business/2026.bean.kept-s1-j7? It holds the other program's version of 2026.bean. This cannot be undone. Then Finzytrack tries again to undo the unfinished save.",
+              "removes": "/books/Business/2026.bean.kept-s1-j7",
+              "confirm": "<confirm id>"
+            }
+          ],
+          "files": [
+            {
+              "path": "/books/Business/2026.bean",
+              "created": false,
+              "reachable": true,
+              "now": {
+                "kind": "file",
+                "size": 48213
+              },
+              "kept": [
+                {
+                  "path": "/books/Business/2026.bean.kept-s1-j7",
+                  "now": {
+                    "kind": "file",
+                    "size": 48190
+                  }
+                }
+              ]
+            }
+          ]
+        }
+      },
+      "actions": ["back", "retry"],
+      "acted": {
+        "kind": "keep",
+        "outcome": "REFUSED",
+        "text": "Finzytrack did not do this.",
+        "cause": "The file changed after you looked at it, so Finzytrack did not delete it. Look at it again.",
+        "removes": null
+      }
+    },
+    "notices": []
+  },
+  "BLOCKED_UNKNOWN": {
+    "phase": "IDLE",
+    "target": {
+      "key": "bbbbbbbbbbbbbbbb",
+      "name": "Business",
+      "path": "/books/Business"
+    },
+    "previous": {
+      "key": "aaaaaaaaaaaaaaaa",
+      "name": "Personal",
+      "path": "/books/Personal"
+    },
+    "text": null,
+    "job": null,
+    "stay": false,
+    "end": {
+      "outcome": "NOT_OPENED",
+      "message": null,
+      "workspace": {
+        "name": "Business",
+        "path": "/books/Business",
+        "key": "bbbbbbbbbbbbbbbb",
+        "phase": "RECOVERY_BLOCKED",
+        "problem": {
+          "message": "Finzytrack cannot open this workspace yet: a change that was not finished could not be undone.",
+          "data_safe": false,
+          "next_step": "Read the details, then press Retry.",
+          "retryable": true,
+          "cause": "Another program changed 2026.bean while Finzytrack was saving or undoing a change in Business. Finzytrack kept the other program's version as /books/Business/2026.bean.kept-s1-j7. Compare the two files. To undo Finzytrack's unfinished change, delete the kept copy and press Retry. To keep the files as they are now, choose Keep the files as they are now, then delete or move the kept copy before you use the ledger.",
+          "code": "RECOVERY_BLOCKED",
+          "details": {
+            "reason": "stopped",
+            "path": "/books/Business/2026.bean",
+            "workspace": "bbbbbbbbbbbbbbbb"
+          },
+          "actions": ["retry", "stay_or_back", "keep", "show_both", "delete_kept"],
+          "offers": [
+            {
+              "kind": "keep",
+              "text": "Keep the files as they are now? Finzytrack will stop trying to undo the unfinished save in Business and will not change these files: 2026.bean. The kept copy /books/Business/2026.bean.kept-s1-j7 stays. Delete or move it before you use the ledger.",
+              "removes": null,
+              "confirm": "<confirm id>"
+            },
+            {
+              "kind": "delete_kept",
+              "text": "Delete /books/Business/2026.bean.kept-s1-j7? It holds the other program's version of 2026.bean. This cannot be undone. Then Finzytrack tries again to undo the unfinished save.",
+              "removes": "/books/Business/2026.bean.kept-s1-j7",
+              "confirm": "<confirm id>"
+            }
+          ],
+          "files": [
+            {
+              "path": "/books/Business/2026.bean",
+              "created": false,
+              "reachable": true,
+              "now": {
+                "kind": "file",
+                "size": 48213
+              },
+              "kept": [
+                {
+                  "path": "/books/Business/2026.bean.kept-s1-j7",
+                  "now": {
+                    "kind": "file",
+                    "size": 48190
+                  }
+                }
+              ]
+            }
+          ]
+        }
+      },
+      "actions": ["back", "retry"],
+      "acted": {
+        "kind": "keep",
+        "outcome": "UNKNOWN",
+        "text": "Finzytrack could not finish this. It may or may not have happened.",
+        "cause": null,
+        "removes": null
+      }
+    },
+    "notices": []
+  },
+  "BLOCKED_AT_NEEDS_USER": {
+    "phase": "IDLE",
+    "target": {
+      "key": "bbbbbbbbbbbbbbbb",
+      "name": "Business",
+      "path": "/books/Business"
+    },
+    "previous": {
+      "key": "aaaaaaaaaaaaaaaa",
+      "name": "Personal",
+      "path": "/books/Personal"
+    },
+    "text": null,
+    "job": null,
+    "stay": false,
+    "end": {
+      "outcome": "NEEDS_USER",
+      "message": null,
+      "workspace": {
+        "name": "Business",
+        "path": "/books/Business",
+        "key": "bbbbbbbbbbbbbbbb",
+        "phase": "RECOVERY_BLOCKED",
+        "problem": {
+          "message": "Finzytrack cannot open this workspace yet: a change that was not finished could not be undone.",
+          "data_safe": false,
+          "next_step": "Read the details, then press Retry.",
+          "retryable": true,
+          "cause": "Another program changed 2026.bean while Finzytrack was saving or undoing a change in Business. Finzytrack kept the other program's version as /books/Business/2026.bean.kept-s1-j7. Compare the two files. To undo Finzytrack's unfinished change, delete the kept copy and press Retry. To keep the files as they are now, choose Keep the files as they are now, then delete or move the kept copy before you use the ledger.",
+          "code": "RECOVERY_BLOCKED",
+          "details": {
+            "reason": "stopped",
+            "path": "/books/Business/2026.bean",
+            "workspace": "bbbbbbbbbbbbbbbb"
+          },
+          "actions": ["retry", "stay_or_back", "keep", "show_both", "delete_kept"],
+          "offers": [
+            {
+              "kind": "keep",
+              "text": "Keep the files as they are now? Finzytrack will stop trying to undo the unfinished save in Business and will not change these files: 2026.bean. The kept copy /books/Business/2026.bean.kept-s1-j7 stays. Delete or move it before you use the ledger.",
+              "removes": null,
+              "confirm": "<confirm id>"
+            },
+            {
+              "kind": "delete_kept",
+              "text": "Delete /books/Business/2026.bean.kept-s1-j7? It holds the other program's version of 2026.bean. This cannot be undone. Then Finzytrack tries again to undo the unfinished save.",
+              "removes": "/books/Business/2026.bean.kept-s1-j7",
+              "confirm": "<confirm id>"
+            }
+          ],
+          "files": [
+            {
+              "path": "/books/Business/2026.bean",
+              "created": false,
+              "reachable": true,
+              "now": {
+                "kind": "file",
+                "size": 48213
+              },
+              "kept": [
+                {
+                  "path": "/books/Business/2026.bean.kept-s1-j7",
+                  "now": {
+                    "kind": "file",
+                    "size": 48190
+                  }
+                }
+              ]
+            }
+          ]
+        }
+      },
+      "actions": ["retry", "stay"],
+      "acted": null
+    },
+    "notices": []
+  },
+  "BROKEN": {
+    "phase": "BROKEN",
+    "target": {
+      "key": "bbbbbbbbbbbbbbbb",
+      "name": "Business",
+      "path": "/books/Business"
+    },
+    "previous": {
+      "key": "aaaaaaaaaaaaaaaa",
+      "name": "Personal",
+      "path": "/books/Personal"
+    },
+    "text": null,
+    "job": null,
+    "stay": false,
+    "end": {
+      "outcome": "BROKEN",
+      "message": "Something went wrong inside Finzytrack. The switch did not finish. Quit Finzytrack and open it again.",
+      "workspace": null,
+      "actions": [],
+      "acted": null
+    },
+    "notices": [
+      {
+        "key": "recovery.undone",
+        "text": "Finzytrack undid an interrupted save in Business."
+      }
+    ]
+  }
+}

@@ -391,3 +391,11 @@ def test_the_opened_answer_is_the_boots_own_wording() -> None:
     data = data_of(ending(Opened(KB, "READY", recorded=False)))
     want = workspace_answer("/w/B", WorkspaceOpened(KB, "READY", recorded=False), None).model_dump(mode="json")
     assert data["end"]["workspace"] == want
+
+
+def test_S0195_every_end_with_a_workspace_names_the_targets_registry_key() -> None:
+    """The screens press Retry with the target's key; the end's workspace names it as the boot's answer does."""
+    opened = data_of(ending(Opened(KB, "READY", recorded=False)))["end"]["workspace"]
+    failed = data_of(ending(NotOpened(OpenFailed(EncryptedFile("/w/B/x.gpg")))))["end"]["workspace"]
+    needs = data_of(ending(NeedsUser(LedgerUnavailable("folder_missing", "/w/B"))))["end"]["workspace"]
+    assert (opened["key"], failed["key"], needs["key"]) == (KB, KB, KB)

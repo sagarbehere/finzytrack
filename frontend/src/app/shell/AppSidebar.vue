@@ -72,6 +72,12 @@ const nav = ref<HTMLElement | null>(null)
 const edge = ref<HTMLElement | null>(null)
 useSidebarEdge(edge, nav, width)
 
+/** Focus the workspace button (S0195: after Stay, so ⌘O or Enter opens the menu again). */
+function focusWorkspace(): void {
+  nav.value?.querySelector<HTMLElement>('button[aria-haspopup]')?.focus()
+}
+defineExpose({ focusWorkspace })
+
 // One class string per state, so no two colour classes compete (S0175 verifier F1): the current page by its
 // `aria-current` (an attribute selector outranks the plain colour), an inactive item in `muted-foreground`.
 const base = 'flex items-center gap-3 rounded-lg px-3 py-2 font-medium'

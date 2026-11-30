@@ -2,15 +2,23 @@
 // The app shell as the owner chose it (S0175; board `ShellChosen.dc.html`, owner 2026-11-29: v0.3's shell, plus the
 // narrow notice band under the top bar and each page's shortcut beside its sidebar item): the skip link, the sidebar,
 // the top bar, the notice band and the main region. Until `GET /api/boot` says the workspace may open, the main region
-// shows the boot's state and the menu is inactive (board `BootInShell.dc.html`). One key listener runs the shortcuts
-// (INV-33); `?` and ⌘R work in every state, the others only once the shell is active.
-import { computed, nextTick, ref, watchEffect } from 'vue'
+// shows the boot's state and the menu is inactive (board `BootInShell.dc.html`). Since S0195 a quit or a switch shows
+// its own card there first (the switch mock-up, A1 and C2): a quit that runs (`GET /api/app/quiesce`), then a switch
+// (`GET /api/switch`), which once one has run also says which workspace is open (the boot's answer is the boot's
+// own). One key listener runs the shortcuts (INV-33); `?` works in every state, ⌘R in every state but while a switch
+// or a quit runs, the others only once the shell is active; Esc is Stay while a switch offers it (D1).
+import { computed, nextTick, ref, watch, watchEffect } from 'vue'
 import { useRoute } from 'vue-router'
 
 import { TooltipProvider } from '../../components/ui/tooltip'
 import BootScreen from '../boot/BootScreen.vue'
 import { useNotices } from '../notices'
 import { bootHeading, useBoot } from '../boot/useBoot'
+import QuitScreen from '../quit/QuitScreen.vue'
+import { useQuit } from '../quit/useQuit'
+import SwitchScreen from '../switch/SwitchScreen.vue'
+import { useSwitch } from '../switch/useSwitch'
+import type { ChoiceAction, ProblemScreen } from '../switch/view'
 import AppSidebar from './AppSidebar.vue'
 import type { ShortcutAction } from './keymap'
 import NoticeBand from './NoticeBand.vue'
@@ -35,22 +43,50 @@ watchEffect(() => {
     notices.show({ id: `boot-notice-${String(shownBootNotices)}`, tone: 'info', title, body: '' }) // once: a dismissed one stays dismissed
   }
 })
-const ready = computed(() => (view.value.kind === 'ready' ? view.value : null))
+const sw = useSwitch()
+const quit = useQuit()
+const quitScreen = computed(() => {
+  const q = quit.screen.value
+  return q.kind === 'none' ? null : q
+})
+const switchScreen = computed(() => (sw.shell.value.kind === 'screen' ? sw.shell.value : null))
+/** The open workspace the shell shows: the one a switch left open, else the boot's (once it is ready). */
+const ready = computed(() => {
+  if (quitScreen.value !== null || switchScreen.value !== null) return null
+  const s = sw.shell.value
+  if (s.kind === 'open') return { kind: 'ready' as const, workspace: s.workspace }
+  return view.value.kind === 'ready' ? view.value : null
+})
+/** A switch or a quit runs: the page shortcuts, ⌘O and ⌘R do nothing (the switch mock-up's Keyboard board). */
+const busy = computed(() => quitScreen.value !== null || switchScreen.value?.busy === true)
 const workspace = computed(() => {
+  if (ready.value !== null) return ready.value.workspace
+  if (quitScreen.value !== null) return null
+  if (switchScreen.value !== null) return switchScreen.value.sidebar
   const v = view.value
-  return v.kind === 'ready' || v.kind === 'problem' ? v.workspace : null
+  return v.kind === 'problem' ? v.workspace : null
 })
 
 // The window title: the page's ("Budgets - Finzytrack") once the shell is active, else the boot screen's heading.
 const route = useRoute()
 watchEffect(() => {
   const v = view.value
+  const q = quitScreen.value
+  const sc = switchScreen.value?.screen
   document.title =
-    v.kind !== 'ready'
-      ? bootHeading(v)
-      : route.meta.title === undefined
-        ? 'Finzytrack'
-        : `${route.meta.title} - Finzytrack`
+    q !== null
+      ? q.heading
+      : sc !== undefined
+        ? sc.kind === 'problem'
+          ? sc.problem.heading
+          : sc.heading
+        : ready.value !== null
+          ? route.meta.title === undefined
+            ? 'Finzytrack'
+            : `${route.meta.title} - Finzytrack`
+          : v.kind !== 'ready'
+            ? bootHeading(v)
+            : 'Finzytrack'
 })
 
 const actions = useShellActions()
@@ -59,6 +95,38 @@ const helpOpen = ref(false)
 const workspaceOpen = ref(false)
 const topBar = ref<InstanceType<typeof TopBar> | null>(null)
 const main = ref<HTMLElement | null>(null)
+const sidebar = ref<InstanceType<typeof AppSidebar> | null>(null)
+
+// When a switch's card gives way to the open workspace, focus goes to the workspace button after Stay (so ⌘O or Enter
+// opens the menu again), else to the main region.
+watch(
+  () => (ready.value === null ? null : sw.shell.value),
+  (now, before) => {
+    if (now === null || before !== null || now.kind !== 'open') return
+    const stayed = now.stayed
+    void nextTick(() => {
+      if (stayed) sidebar.value?.focusWorkspace()
+      else main.value?.focus()
+    })
+  },
+)
+
+/** A choice on a problem screen: Retry and Keep name `problem.target`, Back `problem.back`; Stay acknowledges. */
+function choose(problem: ProblemScreen | null, action: Exclude<ChoiceAction, 'keep'>): void {
+  if (problem === null) return
+  if (action === 'stay') sw.acknowledge()
+  else if (action === 'retry' && problem.target !== null) sw.open(problem.target, { retry: true })
+  else if (action === 'back' && problem.back !== null) sw.open(problem.back, { retry: false })
+}
+
+function keep(problem: ProblemScreen | null, confirm: string): void {
+  if (problem?.target != null) sw.open(problem.target, { retry: false, confirm })
+}
+
+const switchProblem = computed(() => {
+  const sc = switchScreen.value?.screen
+  return sc?.kind === 'problem' ? sc.problem : null
+})
 
 function goFromSearch(page: PageId): void {
   actions.goTo(page)
@@ -70,8 +138,16 @@ function run(action: ShortcutAction): void {
     helpOpen.value = true
     return
   }
+  if (busy.value) {
+    if (action.kind === 'escape') escape()
+    return
+  }
   if (action.kind === 'refresh') {
     actions.refresh()
+    return
+  }
+  if (action.kind === 'escape') {
+    escape()
     return
   }
   if (ready.value === null) return
@@ -94,6 +170,13 @@ function run(action: ShortcutAction): void {
   }
 }
 
+/** D1: Esc is Stay while the switch offers it (and on a "needs the user" end), otherwise nothing; never Cancel. */
+function escape(): void {
+  const sc = switchScreen.value?.screen
+  if (sc?.kind === 'progress' && sc.stay !== null) sw.stay()
+  else if (sc?.kind === 'problem' && sc.escStays) sw.acknowledge()
+}
+
 useShortcuts(apple, run)
 </script>
 
@@ -106,13 +189,44 @@ useShortcuts(apple, run)
         class="bg-card sr-only z-50 rounded-lg px-3 py-2 font-medium focus:not-sr-only focus:absolute focus:top-2 focus:left-2"
         >Skip to content</a
       >
-      <AppSidebar v-model:workspace-open="workspaceOpen" :active="ready !== null" :workspace="workspace" />
+      <AppSidebar
+        ref="sidebar"
+        v-model:workspace-open="workspaceOpen"
+        :active="ready !== null"
+        :workspace="workspace"
+      />
       <div class="flex min-w-0 flex-1 flex-col">
         <TopBar ref="topBar" :active="ready !== null" @go="goFromSearch" />
         <NoticeBand />
         <main id="main" ref="main" tabindex="-1" class="flex min-h-0 flex-1 flex-col overflow-auto px-page-x py-page-y">
-          <RouterView v-if="ready" />
-          <BootScreen v-else-if="view.kind !== 'ready'" :view="view" @retry="boot.retry()" />
+          <QuitScreen
+            v-if="quitScreen"
+            :screen="quitScreen"
+            :anyway="quit.anyway.value"
+            :dialog="quit.dialog.value"
+            @open="quit.openDialog()"
+            @keep-waiting="quit.keepWaiting()"
+            @confirm="quit.confirm()"
+          />
+          <SwitchScreen
+            v-else-if="switchScreen"
+            :screen="switchScreen.screen"
+            :refusal="sw.refusal.value"
+            @stay="sw.stay()"
+            @cancel="sw.cancel()"
+            @choose="choose(switchProblem, $event)"
+            @keep="keep(switchProblem, $event)"
+          />
+          <RouterView v-else-if="ready" />
+          <BootScreen
+            v-else-if="view.kind !== 'ready'"
+            :view="view"
+            :problem="boot.problem.value"
+            :refusal="sw.refusal.value"
+            @retry="boot.retry()"
+            @choose="choose(boot.problem.value, $event)"
+            @keep="keep(boot.problem.value, $event)"
+          />
         </main>
       </div>
       <ShortcutsDialog v-model:open="helpOpen" />

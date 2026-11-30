@@ -1,0 +1,62 @@
+{
+  "IDLE": {
+    "phase": "IDLE",
+    "text": null,
+    "confirm": null,
+    "quit_anyway": false,
+    "saving": false,
+    "waiting": 0,
+    "recovering": false,
+    "making": 0
+  },
+  "FINISHING_SAVE": {
+    "phase": "FINISHING",
+    "text": "Finishing your last change…",
+    "confirm": "Quit now? The change being saved may be undone the next time Finzytrack starts. 2 more changes waiting to be saved will not be saved. Open Finzytrack again before you use your ledger files in another program.",
+    "quit_anyway": true,
+    "saving": true,
+    "waiting": 2,
+    "recovering": false,
+    "making": 0
+  },
+  "FINISHING_SAVE_CHANGED": {
+    "phase": "FINISHING",
+    "text": "Finishing your last change…",
+    "confirm": "Quit now? The change being saved may be undone the next time Finzytrack starts. 1 more change waiting to be saved will not be saved. Open Finzytrack again before you use your ledger files in another program.",
+    "quit_anyway": true,
+    "saving": true,
+    "waiting": 1,
+    "recovering": false,
+    "making": 0
+  },
+  "FINISHING_WAITING": {
+    "phase": "FINISHING",
+    "text": "Finishing your last change…",
+    "confirm": "Quit now? 2 changes waiting to be saved will not be saved.",
+    "quit_anyway": true,
+    "saving": false,
+    "waiting": 2,
+    "recovering": false,
+    "making": 0
+  },
+  "FINISHING_RECOVERY": {
+    "phase": "FINISHING",
+    "text": "Checking for unfinished saves…",
+    "confirm": "Quit now? Finzytrack will finish undoing interrupted saves the next time it starts. Open Finzytrack again before you use your ledger files in another program.",
+    "quit_anyway": true,
+    "saving": false,
+    "waiting": 0,
+    "recovering": true,
+    "making": 0
+  },
+  "DONE": {
+    "phase": "DONE",
+    "text": null,
+    "confirm": null,
+    "quit_anyway": false,
+    "saving": false,
+    "waiting": 0,
+    "recovering": false,
+    "making": 0
+  }
+}

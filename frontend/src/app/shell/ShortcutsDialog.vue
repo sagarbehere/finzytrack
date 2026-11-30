@@ -38,7 +38,8 @@ const { apple, hint } = usePlatform()
       </div>
       <p class="text-muted-foreground border-hairline border-t pt-2.5 text-sm">
         Tab moves through the sidebar, then the top bar, then the page. In the sidebar, ↑ and ↓ move between the pages.
-        Shortcuts do nothing while you type in a field, except {{ hint('K') }} and Esc.
+        Shortcuts do nothing while you type in a field, except {{ hint('K') }} and Esc. While Finzytrack switches
+        workspaces or quits, page shortcuts do nothing.
       </p>
     </DialogContent>
   </Dialog>

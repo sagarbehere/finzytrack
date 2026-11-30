@@ -1,11 +1,13 @@
 // The boot's state for the shell (CAP-DATA-BOOT; S0175): `GET /api/boot` through Vue Query (ADR-0037), asked again
-// every BOOT_POLL_MS while the boot recovers or opens its workspace (S0184) and never after it has ended (the server's state does not change then
-// until a later slice adds Retry, BL-0154). Before the first answer the shell says it is starting; a request that
+// every BOOT_POLL_MS while the boot recovers or opens its workspace (S0184) and never after it has ended (the boot's
+// state does not change then: a Retry or a blocked screen's action from the boot screen is a switch, S0195, and the
+// switch's answer takes over the shell). Before the first answer the shell says it is starting; a request that
 // fails is shown with the API layer's own message and a way to ask again.
 import { useQuery } from '@tanstack/vue-query'
 import { computed, type ComputedRef } from 'vue'
 
 import { readQuery, useApi } from '../../api/client'
+import { bootProblemScreen, type ProblemScreen } from '../switch/view'
 import { bootNotices, bootPollMs, bootView, type BootView } from './view'
 
 export type ShellBoot = BootView | { kind: 'starting' } | { kind: 'unreachable'; message: string }
@@ -14,6 +16,8 @@ export interface UseBoot {
   readonly view: ComputedRef<ShellBoot>
   /** The notices the server asks the band to show (S0184: interrupted saves it undid), in its words. */
   readonly notices: ComputedRef<readonly string[]>
+  /** The boot's problem with its ways out (S0195: Retry, and Keep on the blocked screen), or null. */
+  readonly problem: ComputedRef<ProblemScreen | null>
   /** Asks the server again (after a failed request). */
   retry(): void
 }
@@ -31,6 +35,7 @@ export function useBoot(): UseBoot {
   return {
     view,
     notices: computed(() => bootNotices(query.data.value)),
+    problem: computed(() => (query.data.value === undefined ? null : bootProblemScreen(query.data.value))),
     retry() {
       void query.refetch()
     },

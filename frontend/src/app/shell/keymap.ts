@@ -13,6 +13,8 @@ export type ShortcutAction =
   | { kind: 'refresh' }
   | { kind: 'workspace' }
   | { kind: 'help' }
+  /** A plain Esc nothing else took (S0195, D1): the shell gives it to its screen (Stay while a switch offers it). */
+  | { kind: 'escape' }
 
 /** What the listener knows about one key press. */
 export interface KeyFacts {
@@ -43,6 +45,7 @@ export function shortcutFor(e: KeyFacts, apple: boolean): ShortcutAction | null 
   if (!mod) {
     // `?` is Shift with / on most layouts; no ⌘ or Ctrl with it.
     if (e.key === '?' && !e.metaKey && !e.ctrlKey && !e.inField) return { kind: 'help' }
+    if (e.key === 'Escape' && !e.metaKey && !e.ctrlKey && !e.shiftKey && !e.inField) return { kind: 'escape' }
     return null
   }
   if (e.shiftKey) return null
@@ -52,9 +55,13 @@ export function shortcutFor(e: KeyFacts, apple: boolean): ShortcutAction | null 
   return action
 }
 
-/** A shortcut as the UI writes it: `⌘1` on Apple systems, `Ctrl+1` elsewhere; `?` and `Esc` as they are. */
+/** Keys the UI writes as they are: no ⌘ or Ctrl with them. */
+const PLAIN = new Set(['?', 'Esc', '1–3'])
+
+/** A shortcut as the UI writes it: `⌘1` on Apple systems, `Ctrl+1` elsewhere; `?`, `Esc` and the blocked screen's
+ * number keys as they are. */
 export function keyHint(key: string, apple: boolean): string {
-  if (key === '?' || key === 'Esc') return key
+  if (PLAIN.has(key)) return key
   return apple ? `⌘${key}` : `Ctrl+${key}`
 }
 
@@ -68,7 +75,8 @@ export interface ShortcutGroup {
   readonly rows: readonly ShortcutRow[]
 }
 
-/** The `?` list, in the board's groups. The workspace switch itself is BL-0102's; ⌘O opens the workspace menu. */
+/** The `?` list, in the board's groups. ⌘O opens the workspace menu (its list of workspaces is BL-0342's); Esc and
+ * the number keys are the switch screens' (S0195; the switch mock-up's Keyboard board). */
 export const SHORTCUT_GROUPS: readonly ShortcutGroup[] = [
   { name: 'Go to', rows: [...PAGES, SETTINGS].map((p) => ({ what: p.label, key: p.key })) },
   {
@@ -80,7 +88,14 @@ export const SHORTCUT_GROUPS: readonly ShortcutGroup[] = [
       { what: 'Refresh the page', key: 'R' },
     ],
   },
-  { name: 'Workspace', rows: [{ what: 'Open the workspace menu', key: 'O' }] },
+  {
+    name: 'Workspace',
+    rows: [
+      { what: 'Open the workspace menu', key: 'O' },
+      { what: 'Stay in the current workspace while switching', key: 'Esc' },
+      { what: 'Go to a choice on the blocked screen', key: '1–3' },
+    ],
+  },
   {
     name: 'Help',
     rows: [

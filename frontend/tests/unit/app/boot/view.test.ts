@@ -137,6 +137,7 @@ describe('bootView', () => {
       workspace: {
         name: 'Personal',
         path: '/books/Personal',
+        key: null,
         phase: 'LEDGER_UNAVAILABLE',
         problem: null,
       },

@@ -125,6 +125,62 @@ describe('[L2-06] a call through the API layer', () => {
   })
 })
 
+describe('[L2-06] a write through the API layer (S0195)', () => {
+  const idle = {
+    phase: 'IDLE',
+    target: null,
+    previous: null,
+    text: null,
+    job: null,
+    stay: false,
+    end: null,
+    notices: [],
+  }
+
+  it('posts its JSON body to the path with its parameter, with the shell token, and unwraps the answer', async () => {
+    const s = stub(() => json(200, { data: idle, meta: meta(null) }))
+    const api = createApi({ baseUrl: base, token: 'T'.repeat(43), fetch: s.fetch })
+    const answer = await api.post('/api/workspaces/{key}/open', { path: { key: 'k1' } }, { retry: true })
+    expect(answer.data).toEqual(idle)
+    const sent = s.seen[0]
+    expect([sent?.method, sent?.url, sent?.headers.get('X-FT-Token')]).toEqual([
+      'POST',
+      `${base}/api/workspaces/k1/open`,
+      'T'.repeat(43),
+    ])
+    expect(await sent?.json()).toEqual({ retry: true })
+  })
+
+  it('sends no body to a route that takes none', async () => {
+    const s = stub(() => json(200, { data: idle, meta: meta(null) }))
+    await createApi({ baseUrl: base, token: null, fetch: s.fetch }).post('/api/switch/stay', {}, undefined)
+    expect([s.seen[0]?.method, await s.seen[0]?.text()]).toEqual(['POST', ''])
+  })
+
+  it('throws the one AppError of a refused write, and CLIENT_NETWORK when no answer came', async () => {
+    const error = {
+      code: 'OPEN_UNDER_WAY',
+      class: 'conflict',
+      message: 'm',
+      data_safe: true,
+      next_step: 'n',
+      issues: [],
+      retryable: false,
+      retry_after_ms: null,
+      details: null,
+      correlation_id: 'c',
+    }
+    const refused = stub(() => json(409, { error, meta: meta(null) }))
+    const api = createApi({ baseUrl: base, token: null, fetch: refused.fetch })
+    const e = await caught(api.post('/api/switch/cancel', {}, undefined))
+    expect([e.code, e.message, e.nextStep, e.status]).toEqual(['OPEN_UNDER_WAY', 'm', 'n', 409])
+    const down = stub(() => Promise.reject(new TypeError('Load failed')))
+    const facts = { saving: true, waiting: 0, recovering: false, making: 0 }
+    const call = createApi({ baseUrl: base, token: null, fetch: down.fetch }).post('/api/app/quiesce/anyway', {}, facts)
+    expect((await caught(call)).code).toBe('CLIENT_NETWORK')
+  })
+})
+
 describe('[INV-28] a workspace call is accepted only from the workspace it named', () => {
   const path = '/api/w/{ws}/accounts'
 

@@ -12,6 +12,7 @@ workspace is named, and `meta.workspace_id` is null. The handler only reads the 
 from __future__ import annotations
 
 import errno
+from dataclasses import replace
 from pathlib import Path, PurePosixPath
 from typing import Any, get_args
 
@@ -122,14 +123,16 @@ def test_with_no_workspace_asked_for_the_answer_is_no_workspace() -> None:
 def test_an_opened_target_is_ready_or_warming_with_no_problem(mirror: str) -> None:
     data = boot_answer(ended(WorkspaceOpened("aaaaaaaaaaaaaaaa", mirror, recorded=True)))  # pyright: ignore[reportArgumentType]
     assert data["app"] == {"phase": "APP_READY", "version": VERSION, "problem": None}
-    assert data["workspace"] == {"name": "Personal", "path": str(FOLDER), "phase": mirror, "problem": None}
+    want = {"name": "Personal", "path": str(FOLDER), "key": "aaaaaaaaaaaaaaaa", "phase": mirror, "problem": None}
+    assert data["workspace"] == want
 
 
 def test_while_the_target_opens_the_workspace_is_opening() -> None:
     notice = undone_notice("Personal")
     data = boot_answer(Opening(str(FOLDER), (notice,)))
     assert data["app"] == {"phase": "APP_READY", "version": VERSION, "problem": None}
-    assert data["workspace"] == {"name": "Personal", "path": str(FOLDER), "phase": "OPENING", "problem": None}
+    want = {"name": "Personal", "path": str(FOLDER), "key": None, "phase": "OPENING", "problem": None}
+    assert data["workspace"] == want
     assert data["notices"] == [{"key": "recovery.undone", "text": "Finzytrack undid an interrupted save in Personal."}]
 
 
@@ -324,6 +327,40 @@ def test_a_blocking_journal_is_recovery_blocked_naming_its_file() -> None:
     assert problem["details"] == {"reason": "stopped", "path": str(FOLDER / "main.beancount"), "workspace": "k"}
     assert problem["cause"]
     assert "undone" in problem["message"]  # a journal was found: the registry's outcome holds
+
+
+def test_S0195_the_opened_workspace_names_the_registry_key_the_open_recorded() -> None:
+    """The open's own key (`WorkspaceOpened.key`, always a registry key) is the answer's, so the screens can name the
+    open workspace in a press (Reopen, Back); the boot's key from before the open does not replace it."""
+    data = boot_answer(replace(ended(WorkspaceOpened("bbbbbbbbbbbbbbbb", "READY", recorded=True)), key=None))
+    assert data["workspace"]["key"] == "bbbbbbbbbbbbbbbb"
+
+
+@pytest.mark.error_code("RECOVERY_BLOCKED")
+def test_S0195_a_blocked_boot_names_the_key_its_offers_are_bound_to() -> None:
+    """A press from the boot's blocked screen names its target by this key (`POST /api/workspaces/{key}/open`)."""
+    files = (JournalFile(str(FOLDER / "main.beancount"), "k1", created=False),)
+    j = Journal("/app/local/k/journal", "j1.open", True, "k", LINEAGE, files)
+    b = Blocking(j, "stopped", "kept_copy", path=str(FOLDER / "main.beancount"))
+    data = boot_answer(replace(ended(Blocked(b)), key="aaaaaaaaaaaaaaaa"))
+    assert data["workspace"]["key"] == "aaaaaaaaaaaaaaaa"
+    assert data["workspace"]["problem"]["offers"]  # bound to that key
+
+
+@pytest.mark.error_code("RECOVERY_BLOCKED")
+def test_S0195_a_folder_the_registry_does_not_know_has_no_key_and_no_offers() -> None:
+    files = (JournalFile(str(FOLDER / "main.beancount"), "k1", created=False),)
+    j = Journal("/app/local/k/journal", "j1.open", True, "k", LINEAGE, files)
+    b = Blocking(j, "stopped", "kept_copy", path=str(FOLDER / "main.beancount"))
+    data = boot_answer(ended(Blocked(b)))
+    assert data["workspace"]["key"] is None
+    assert data["workspace"]["problem"]["offers"] == []
+
+
+@pytest.mark.error_code("LEDGER_UNAVAILABLE")
+def test_S0195_a_problem_answer_names_the_boots_key() -> None:
+    data = boot_answer(replace(ended(LedgerUnavailable("folder_missing", str(FOLDER))), key="aaaaaaaaaaaaaaaa"))
+    assert data["workspace"]["key"] == "aaaaaaaaaaaaaaaa"
 
 
 @pytest.mark.error_code("RECOVERY_BLOCKED")

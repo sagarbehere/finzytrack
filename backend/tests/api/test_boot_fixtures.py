@@ -15,7 +15,6 @@ from __future__ import annotations
 import errno
 import json
 import sys
-from dataclasses import replace
 from pathlib import Path, PurePosixPath
 from typing import Any
 
@@ -49,8 +48,12 @@ FOLDER = PurePosixPath("/books/Personal")
 REGISTRY = str(PurePosixPath("/appdata/workspaces.json"))
 
 
+KEY = "aaaaaaaaaaaaaaaa"
+
+
 def ended(workspace: object, engine: EngineUnavailableDetails | None = None) -> Ended:
-    return Ended(str(FOLDER), workspace, engine)  # pyright: ignore[reportArgumentType]
+    """A boot end for the registered folder (its key known, as the real boot's: S0195, a press names it)."""
+    return Ended(str(FOLDER), workspace, engine, key=KEY)  # pyright: ignore[reportArgumentType]
 
 
 FIXTURES = Path(__file__).resolve().parents[3] / "frontend" / "tests" / "unit" / "fixtures" / "boot-answers.json"
@@ -84,9 +87,7 @@ def answers() -> dict[str, Any]:
             ended(ConfigInvalid("not-json", str(FOLDER / ".finzytrack" / "workspace.json")))
         ),
         "NEWER_WORKSPACE": boot_answer(ended(Newer(2, 2))),
-        "RECOVERY_BLOCKED": boot_answer(
-            replace(ended(Blocked(Blocking(journal, "stopped", "kept_copy", path=ledger))), key="aaaaaaaaaaaaaaaa")
-        ),
+        "RECOVERY_BLOCKED": boot_answer(ended(Blocked(Blocking(journal, "stopped", "kept_copy", path=ledger)))),
         "ENGINE_UNAVAILABLE": boot_answer(boot_end(engine_failed, str(FOLDER), WorkspaceProbe(Look("missing")))),
         # S0183 (BL-0341): a refused workspace registry, the app's own phase
         "APP_CONFIG_INVALID": boot_answer(Ended(str(FOLDER), None, None, AppConfigInvalid(REGISTRY, "not-json", None))),

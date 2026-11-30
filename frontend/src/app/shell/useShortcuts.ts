@@ -39,7 +39,8 @@ export function useShortcuts(apple: boolean, run: (action: ShortcutAction) => vo
       apple,
     )
     if (action === null) return
-    e.preventDefault()
+    // Esc is never claimed (S0195): a menu, popover or dialog that listens on the window after us still closes on it.
+    if (action.kind !== 'escape') e.preventDefault()
     run(action)
   }
   onMounted(() => {

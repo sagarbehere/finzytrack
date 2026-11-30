@@ -408,10 +408,14 @@ export interface components {
         };
         /**
          * BootWorkspace
-         * @description The workspace the boot was asked to open: its folder's name and path, its phase, and the problem when it cannot
-         *     open (`READY`: none).
+         * @description The workspace the boot was asked to open: its folder's name and path, its registry `key` (null while the registry
+         *     does not know the folder, and while it opens; S0195: the screens name it in a press, `POST
+         *     /api/workspaces/{key}/open`, as Retry or a blocked screen's action), its phase, and the problem when it cannot open
+         *     (`READY`: none).
          */
         BootWorkspace: {
+            /** Key */
+            key: string | null;
             /** Name */
             name: string;
             /** Path */

@@ -1,0 +1,58 @@
+<script setup lang="ts">
+// A confirmation (S0195; the switch mock-up's Keyboard board, INV-33): the title and body are the caller's (a server
+// text split after its first sentence), then the safe button and the action, in that Tab order. Focus starts on the
+// safe button, never on the action (a delete or a quit never defaults); Esc is the safe button; closing gives focus
+// back to what opened it (Reka's dialog). `strip`: a line above the body in the caller's words (a refused press).
+// When the body changes while it is open (the server answered with a new confirmation), focus goes back to the safe
+// button, so a second press is always a new, deliberate one.
+import { nextTick, ref, watch } from 'vue'
+
+import { Button } from '../ui/button'
+import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '../ui/dialog'
+import DestructiveButton from './DestructiveButton.vue'
+
+const props = defineProps<{
+  title: string
+  body: string
+  safe: string
+  action: string
+  destructive?: boolean
+  strip?: { title: string; body: string | null } | null
+}>()
+const open = defineModel<boolean>('open', { default: false })
+const emit = defineEmits<{ confirm: [] }>()
+
+const footer = ref<HTMLElement | null>(null)
+watch(
+  () => [props.title, props.body] as const,
+  () => {
+    if (open.value) void nextTick(() => footer.value?.querySelector('button')?.focus())
+  },
+)
+</script>
+
+<template>
+  <Dialog v-model:open="open">
+    <DialogContent :show-close-button="false" class="bg-card gap-4 sm:max-w-md">
+      <DialogHeader>
+        <DialogTitle>{{ props.title }}</DialogTitle>
+        <p
+          v-if="props.strip"
+          role="alert"
+          class="bg-notice-warning text-notice-warning-foreground rounded-md p-2 text-sm"
+        >
+          <strong class="font-semibold">{{ props.strip.title }}</strong>
+          {{ props.strip.body }}
+        </p>
+        <DialogDescription v-if="props.body">{{ props.body }}</DialogDescription>
+      </DialogHeader>
+      <div ref="footer">
+        <DialogFooter>
+          <Button variant="outline" @click="open = false">{{ props.safe }}</Button>
+          <DestructiveButton v-if="props.destructive" @click="emit('confirm')">{{ props.action }}</DestructiveButton>
+          <Button v-else @click="emit('confirm')">{{ props.action }}</Button>
+        </DialogFooter>
+      </div>
+    </DialogContent>
+  </Dialog>
+</template>
