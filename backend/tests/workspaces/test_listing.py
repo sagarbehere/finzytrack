@@ -202,6 +202,32 @@ def test_a_missing_external_ledger_root_file_is_not_reachable(tmp_path: Path) ->
     assert reachable(row(folder=str(folder), ledger=str(ledger))) is True
 
 
+NO_LINKS = "this system does not let the test make a symlink"
+
+
+def _link(link: Path, target: Path) -> None:
+    try:
+        link.symlink_to(target, target_is_directory=True)
+    except OSError as e:  # Windows without the right to make links
+        raise pytest.skip.Exception(NO_LINKS) from e
+
+
+def test_a_link_to_a_folder_is_reachable_as_the_open_follows_it(tmp_path: Path) -> None:
+    """@regression-guard (round 1, V3; the base follows links): the look follows a link, as the open's probe does, so
+    a workspace reached by a link is Available. Kills the `os.lstat` mutant of `_there`."""
+    target = tmp_path / "Real"
+    target.mkdir()
+    _link(tmp_path / "Books", target)
+    assert reachable(row(folder=str(tmp_path / "Books"))) is True
+
+
+def test_a_link_whose_target_is_gone_is_not_reachable(tmp_path: Path) -> None:
+    """@regression-guard (round 1, V3): a dangling link (its drive unplugged, its folder moved) is Unavailable, never
+    Available because the link itself exists."""
+    _link(tmp_path / "Books", tmp_path / "Gone")
+    assert reachable(row(folder=str(tmp_path / "Books"))) is False
+
+
 def test_a_path_the_system_refuses_is_not_reachable() -> None:
     """A path with a NUL (JSON can hold one) makes `stat` raise ValueError: Unavailable, never an error of the list."""
     assert reachable(row(folder="/books/a\x00b")) is False

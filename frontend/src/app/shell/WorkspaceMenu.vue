@@ -157,7 +157,14 @@ function roving(i: number, count: number): Record<string, unknown> {
         <p v-if="view.kind === 'loading'" role="status" class="text-muted-foreground px-2 py-1 text-sm">
           Loading workspaces…
         </p>
-        <p v-else-if="view.kind === 'failed'" role="alert" class="px-2 py-1 text-sm">{{ view.message }}</p>
+        <p
+          v-else-if="view.kind === 'failed'"
+          role="alert"
+          class="bg-notice-warning text-notice-warning-foreground rounded-md p-2 text-sm"
+        >
+          <strong class="font-semibold">{{ view.message }}</strong>
+          {{ view.nextStep }}
+        </p>
         <div v-else-if="view.kind === 'problem'" role="alert" class="flex flex-col gap-1 px-2 py-1 text-sm">
           <p class="font-semibold">{{ view.heading }}</p>
           <p v-if="view.cause">{{ view.cause }}</p>

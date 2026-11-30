@@ -47,6 +47,16 @@ const UNDER_WAY = {
   },
 }
 
+const INTERNAL = {
+  ...UNDER_WAY.error,
+  code: 'INTERNAL',
+  class: 'internal',
+  message: 'Finzytrack hit an unexpected problem.',
+  data_safe: false,
+  next_step: 'Try again. If it happens again, report a problem.',
+  retryable: false,
+}
+
 describe('[CAP-WS-SWITCH] [INV-33] the switcher list', () => {
   it('⌘O reads the list and focuses the open row; ↓ and Enter open the next workspace once; the list closes as the switch starts', async () => {
     const server = fakeServer(
@@ -77,6 +87,16 @@ describe('[CAP-WS-SWITCH] [INV-33] the switcher list', () => {
     ])
     expect(list()).toBeNull()
     expect(document.querySelector('main')?.textContent).toContain('Checking Business…')
+  })
+
+  it("a failed read of the list shows the server's words and its next step, and no row (round 1, V2)", async () => {
+    const server = fakeServer(routes({ 'GET /api/workspaces': [{ ...UNDER_WAY, status: 500, error: INTERNAL }] }))
+    await mountShell(server)
+    await openList()
+    const alert = list()?.querySelector('[role="alert"]')
+    expect(alert?.textContent).toContain('Finzytrack hit an unexpected problem.')
+    expect(alert?.textContent).toContain('Try again. If it happens again, report a problem.')
+    expect(list()?.querySelectorAll('li')).toHaveLength(0)
   })
 
   it("Enter on the open workspace's row closes the list and sends nothing", async () => {

@@ -38,7 +38,9 @@ The checks remove whole classes of risk (EP-30) rather than modelling paths:
 - A second workspace (`--second-workspace`, S0196): the demo's files are copied into a second folder this run made,
   with its own manifest and lineage; the sidecar boots it once and is stopped cleanly (its open records it in the
   registry), then the run's sidecar boots the demo, so the registry holds both and the switcher lists both. Its folder
-  is `<root>/second`; the ready line is unchanged.
+  is `<root>/second`; the ready line is unchanged. Both sidecars write the one app-folder log, so each start reads
+  only the lines written after it began. Refused together with `--plant-unfinished-save`: the second boot's
+  recover-all would finish the planted save before the run starts.
 Exit status: 0 after a clean stop, 2 when refused or when a step failed.
 """
 
@@ -286,13 +288,32 @@ def engine_state(log_text: str) -> tuple[str, int | str] | None:
     return None
 
 
-def wait_for_engine(log: Path, proc: subprocess.Popen[Any], timeout: float = ENGINE_TIMEOUT_S) -> int:
+def log_size(log: Path) -> int:
+    """The log's size now (0 when there is none): taken before a sidecar starts, so its wait reads only its own lines."""
+    try:
+        return log.stat().st_size
+    except FileNotFoundError:
+        return 0
+
+
+def read_log(log: Path, start: int) -> str:
+    """The log's text from byte `start` on ("" while there is none)."""
+    try:
+        with log.open("rb") as f:
+            f.seek(start)
+            return f.read().decode("utf-8", errors="replace")
+    except FileNotFoundError:
+        return ""
+
+
+def wait_for_engine(log: Path, proc: subprocess.Popen[Any], timeout: float = ENGINE_TIMEOUT_S, start: int = 0) -> int:
     """The pid of the sidecar's engine once it reported ready; Refused when it failed, the sidecar exited, or no
-    verdict came within *timeout*."""
+    verdict came within *timeout*. `start`: the log's size before this sidecar started (`log_size`); only the lines
+    after it are this sidecar's (S0196: the second workspace's boot wrote the same log first, round 1 V1)."""
     end = time.monotonic() + timeout
     tick = threading.Event()
     while True:
-        state = engine_state(log.read_text(encoding="utf-8", errors="replace") if log.exists() else "")
+        state = engine_state(read_log(log, start))
         if state is not None:
             kind, value = state
             if kind == "ready" and isinstance(value, int):
@@ -386,11 +407,12 @@ def boot_once(kids: Children, root: TempRoot, dirs: Dirs, frozen: datetime, env:
     The same checks as the run's own start (handshake, engine verdict, health, a READY boot); the token is used only
     for this start."""
     token = new_token()
+    start = log_size(log_file(dirs))
     with (root.path / "second-boot.log").open("wb") as log:
         proc = kids.spawn(backend_argv(root, dirs, frozen, workspace), cwd=root.path, env=sidecar_env(env, token),
                           stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=log, text=True)
     port, version = read_handshake(proc, timeout=30)
-    wait_for_engine(log_file(dirs), proc)
+    wait_for_engine(log_file(dirs), proc, start=start)
     probe(port, version, token)
     probe_boot(port, token)
     kids.stop(proc)
@@ -712,6 +734,10 @@ def main(argv: list[str] | None = None) -> int:
     ap.add_argument("--second-workspace", action="store_true",
                     help="register a second workspace, a copy of the demo, before the run's sidecar starts (S0196)")
     args = ap.parse_args(argv)
+    if args.plant_unfinished_save and args.second_workspace:  # round 1, Q1
+        print("harness: refused: --plant-unfinished-save and --second-workspace cannot be used together: the second "
+              "workspace's boot finishes the planted save before the run starts", file=sys.stderr)
+        return 2
     kids, stub, root = Children(), None, None
     for sig in (signal.SIGTERM, *([signal.SIGHUP] if hasattr(signal, "SIGHUP") else [])):
         signal.signal(sig, _stop_on_signal)
@@ -735,12 +761,13 @@ def main(argv: list[str] | None = None) -> int:
         stub.start()
         check_port(stub.port)
         token = new_token()
+        start = log_size(log_file(dirs))  # after the second workspace's boot, whose lines are not this sidecar's
         with (root.path / "sidecar.log").open("wb") as log:
             proc = kids.spawn(backend_argv(root, dirs, frozen), cwd=root.path, env=sidecar_env(env, token),
                               stdin=subprocess.DEVNULL,
                               stdout=subprocess.PIPE, stderr=log, text=True)
         port, version = read_handshake(proc, timeout=30)
-        wait_for_engine(log_file(dirs), proc)
+        wait_for_engine(log_file(dirs), proc, start=start)
         probe(port, version, token)
         probe_boot(port, token)
         print(READY + json.dumps({

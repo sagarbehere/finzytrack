@@ -89,13 +89,22 @@ describe('[CAP-WS-SWITCH] the switcher list', () => {
     expect(switcherView(undefined, null, true)).toEqual({ kind: 'loading' })
     // Must not pass: rows from an earlier read shown while the list is read again (they may be stale).
     expect(switcherView(W.FOUR, null, true)).toEqual({ kind: 'loading' })
-    expect(switcherView(undefined, 'The request failed.', false)).toEqual({
+    const failed = { message: 'The request failed.', nextStep: 'Try again.' }
+    expect(switcherView(undefined, failed, false)).toEqual({
       kind: 'failed',
       message: 'The request failed.',
+      nextStep: 'Try again.',
     })
-    expect(switcherView(W.FOUR, 'The request failed.', false)).toEqual({
+    expect(switcherView(W.FOUR, failed, false)).toEqual({
       kind: 'failed',
       message: 'The request failed.',
+      nextStep: 'Try again.',
     })
+  })
+
+  // Must not pass (EP-27; round 1, V2): a failed read that says what happened and not what to do.
+  it("a failed read shows the error's next step, not only its message", () => {
+    const v = switcherView(undefined, { message: 'Finzytrack hit an unexpected problem.', nextStep: 'Reload.' }, false)
+    expect(v).toMatchObject({ kind: 'failed', nextStep: 'Reload.' })
   })
 })

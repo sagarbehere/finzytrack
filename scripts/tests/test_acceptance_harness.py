@@ -7,7 +7,9 @@ not pass (EP-29). The end-to-end test starts the real sidecar from the backend's
 
 from __future__ import annotations
 
+import contextlib
 import http.client
+import io
 import json
 import os
 import re
@@ -470,18 +472,23 @@ class EngineTest(EnvMixin):
             with self.subTest(pid=pid):
                 self.assertIsNone(harness.engine_state(event_line("engine.ready", pid=pid)))
 
-    def wait(self, text: str | None, alive: bool = True, timeout: float = 0.3) -> int:
+    def wait(self, text: str | None, alive: bool = True, timeout: float = 0.3, before: str = "") -> int:
         log = self.base / "app-local-data" / "logs" / "finzytrack.jsonl"
         log.unlink(missing_ok=True)
-        if text is not None:
-            log.parent.mkdir(parents=True, exist_ok=True)
-            log.write_text(text)
+        log.parent.mkdir(parents=True, exist_ok=True)
+        log.write_text(before)  # an earlier sidecar's lines (S0196: the second workspace's boot)
+        start = harness.log_size(log)
+        if text is None:
+            log.unlink()
+        else:
+            with log.open("a") as f:
+                f.write(text)
         proc = subprocess.Popen([sys.executable, "-c", "import sys; sys.stdin.read()" if alive else "pass"],  # noqa: S603
                                 stdin=subprocess.PIPE)
         try:
             if not alive:
                 proc.wait(timeout=10)
-            return harness.wait_for_engine(log, proc, timeout=timeout)
+            return harness.wait_for_engine(log, proc, timeout=timeout, start=start)
         finally:
             if proc.stdin is not None:
                 proc.stdin.close()
@@ -504,6 +511,18 @@ class EngineTest(EnvMixin):
         for name, (text, alive) in cases.items():
             with self.subTest(case=name), self.assertRaises(harness.Refused):
                 self.wait(text, alive=alive)
+
+    def test_only_lines_after_the_sidecar_started_count(self) -> None:
+        """Round 1, V1: with --second-workspace both sidecars write one log; the run's wait must not take the stopped
+        second boot's `engine.ready` for its own engine's verdict. Must not pass: an earlier ready hiding a failure, or
+        an earlier ready answering while the run's engine has said nothing yet."""
+        earlier = event_line("engine.ready", pid=111)
+        with self.assertRaises(harness.Refused) as caught:
+            self.wait(event_line("engine.start_failed", kind="start_failed", detail="mine"), before=earlier)
+        self.assertIn("mine", str(caught.exception))
+        with self.assertRaises(harness.Refused):
+            self.wait(event_line("engine.stderr", line="still starting"), before=earlier)
+        self.assertEqual(self.wait(event_line("engine.ready", pid=4242), before=earlier), 4242)
 
     def test_a_sidecar_that_exited_is_refused_at_once_not_after_the_timeout(self) -> None:
         began = time.monotonic()
@@ -712,6 +731,20 @@ class SecondWorkspaceTest(EnvMixin):
             (dirs.workspace / "link").symlink_to(self.live)
             with self.assertRaises(harness.Refused):
                 harness.copy_workspace(root, dirs.workspace, second)
+
+
+class OptionsTest(EnvMixin):
+    def test_a_planted_save_and_a_second_workspace_are_refused_together(self) -> None:
+        """Round 1, Q1: the second workspace's boot runs recover-all, which would undo the planted save before the
+        run's sidecar starts. Refused before anything is made, with the reason."""
+        err = io.StringIO()
+        with (mock.patch.object(harness, "TempRoot", side_effect=AssertionError("a root was made")) as made,
+              contextlib.redirect_stderr(err)):
+            code = harness.main(["--plant-unfinished-save", "--second-workspace"])
+        self.assertEqual(code, 2)
+        self.assertIn("--plant-unfinished-save", err.getvalue())
+        self.assertIn("--second-workspace", err.getvalue())
+        made.assert_not_called()
 
 
 class EndToEndTest(EnvMixin):

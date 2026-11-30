@@ -1,17 +1,17 @@
 """`GET /api/workspaces`: the switcher's list (S0196, BL-0342; ARCHITECTURE.md §4.2 `/api/workspaces/…` "list";
 ADR-0018, ADR-0063).
 
-Every registered workspace, the last opened first, with its key, name (the user's, else the folder's last name, as
-the boot names a workspace), folder, `pinned` flag and status: `OPEN_NOW`, `AVAILABLE`, `UNAVAILABLE` or `BLOCKED`
-(`app.workspaces.listing.status_of` judges it; `status_text` its words, `app.workspaces.text.status_text`). While
-the app's registry is refused (S0183) the list is empty and `problem` is the app's problem in the boot's own words
-(`app.api.boot.app_problem_answer`). Read-only: it writes nothing (INV-29), takes no parameter, and answers on a worker
-thread (the folder looks are I/O; EP-25). An unexpected exception is the edge's `INTERNAL`: no partial list.
+Every registered workspace, the last opened first, with its key, name (the user's, else the folder's last name:
+`app.boot.core.display_name`, the boot's), folder, `pinned` flag and status: `OPEN_NOW`, `AVAILABLE`,
+`UNAVAILABLE` or `BLOCKED` (`app.workspaces.listing.status_of` judges it; `status_text` its words,
+`app.workspaces.text.status_text`). While the app's registry is refused (S0183) the list is empty and `problem` is
+the app's problem in the boot's own words (`app.api.boot.app_problem_answer`). Read-only: it writes nothing
+(INV-29), takes no parameter, and answers on a worker thread (the folder looks are I/O; EP-25). An unexpected
+exception is the edge's `INTERNAL`: no partial list.
 """
 
 from __future__ import annotations
 
-from pathlib import PurePath
 from typing import Literal
 
 from fastapi import APIRouter, Request
@@ -21,6 +21,7 @@ from pydantic import BaseModel
 from app.api.boot import AppBootProblem, app_problem_answer
 from app.api.envelope import Envelope, context_of, ok
 from app.api.scope import declare
+from app.boot.core import display_name
 from app.boot.listing import Listing
 from app.workspaces.text import Status, status_text
 
@@ -54,7 +55,7 @@ def workspaces_data(listed: Listing) -> WorkspacesData:
         workspaces=[
             WorkspaceEntry(
                 key=x.row.key,
-                name=x.row.name or PurePath(x.row.folder).name or x.row.folder,
+                name=display_name(x.row),  # the boot's one naming rule (EP-23; round 1, V5)
                 path=x.row.folder,
                 pinned=x.row.pinned,
                 status=_status(x.status),

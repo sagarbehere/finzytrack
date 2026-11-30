@@ -24,7 +24,8 @@ export interface SwitcherRow {
 export type SwitcherView =
   /** The list is being read (each time it opens: an earlier answer may be stale). */
   | { kind: 'loading' }
-  | { kind: 'failed'; message: string }
+  /** A failed read: what happened and what to do, in the one AppError's words (EP-27). */
+  | { kind: 'failed'; message: string; nextStep: string }
   /** The app's own problem (a registry this app may not write): its words, no row. */
   | { kind: 'problem'; heading: string; cause: string | null; nextStep: string }
   | { kind: 'empty' }
@@ -39,10 +40,20 @@ const TONES: Record<Entry['status'], SwitcherRow['tone']> = {
   BLOCKED: 'error',
 }
 
+/** A failed read's words: the AppError's message and next step. */
+export interface ReadFailure {
+  readonly message: string
+  readonly nextStep: string
+}
+
 /** `data` the last answer, `error` a failed read's words, `fetching` a read under way. */
-export function switcherView(data: WorkspacesData | undefined, error: string | null, fetching: boolean): SwitcherView {
+export function switcherView(
+  data: WorkspacesData | undefined,
+  error: ReadFailure | null,
+  fetching: boolean,
+): SwitcherView {
   if (fetching) return { kind: 'loading' }
-  if (error !== null) return { kind: 'failed', message: error }
+  if (error !== null) return { kind: 'failed', message: error.message, nextStep: error.nextStep }
   if (data === undefined) return { kind: 'loading' }
   if (data.problem !== null) {
     return {

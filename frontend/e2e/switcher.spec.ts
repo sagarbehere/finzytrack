@@ -7,7 +7,7 @@
 import type { Page } from '@playwright/test'
 
 import type { BootData, SwitchData, WorkspacesData } from '../src/api/schemas'
-import { bootAnswers } from '../tests/unit/fixtures/boot'
+import { bootAnswers, readyAnswer } from '../tests/unit/fixtures/boot'
 import { switchAnswers as S } from '../tests/unit/fixtures/switch'
 import { workspacesAnswers as W } from '../tests/unit/fixtures/workspaces'
 import { checkA11y, expect, test } from './harness/fixtures'
@@ -61,12 +61,14 @@ test.describe('[CAP-WS-SWITCH] [INV-33] the switcher list, keyboard only', () =>
     page,
   }) => {
     const presses: Press[] = []
+    await serve(page, 'GET', '**/api/boot', [readyAnswer], presses) // Personal is open, as the list says
     await serve(page, 'GET', '**/api/workspaces', [W.FOUR], presses)
     await serve(page, 'GET', '**/api/switch', [S.IDLE, S.ASSESSING], presses)
     await serve(page, 'POST', '**/api/workspaces/*/open', [S.ASSESSING], presses)
     await page.goto('/accounts')
     await active(page)
-    const { mod } = await shortcutKeys(page)
+    const { mod, hint } = await shortcutKeys(page)
+    await expect(page.getByRole('button', { name: `Workspace: Personal (${hint('O')})` })).toBeVisible()
     await page.keyboard.press(`${mod}+o`)
     const list = switcher(page)
     await expect(list).toBeVisible()
@@ -88,11 +90,13 @@ test.describe('[CAP-WS-SWITCH] [INV-33] the switcher list, keyboard only', () =>
     page,
   }) => {
     const presses: Press[] = []
+    // The boot and the list agree (round 1, V4): the workspace button names the list's Open now row.
+    await serve(page, 'GET', '**/api/boot', [readyAnswer], presses)
     await serve(page, 'GET', '**/api/workspaces', [W.FOUR], presses)
     await page.goto('/accounts')
     await active(page)
     const { mod, hint } = await shortcutKeys(page)
-    const button = page.getByRole('button', { name: `Workspace: workspace (${hint('O')})` })
+    const button = page.getByRole('button', { name: `Workspace: Personal (${hint('O')})` })
     await page.keyboard.press(`${mod}+o`)
     await expect(focused(page)).toContainText('Open now') // the rows are read; focus on the open one
     await page.keyboard.press('Enter')
