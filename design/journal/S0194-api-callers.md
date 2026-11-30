@@ -86,3 +86,13 @@ Product code, security (High risk class): verifier + security red team. Fix roun
 Also (orchestrator): ADR-0040 and ARCHITECTURE §5's "removes the variable from its own environment" now add "(the process's original environment block stays readable by the same user, as ADR-0040's 'Not covered' says)".
 
 - **Self-mutation** (plan `mutants-s0194-r1.toml` in the session scratchpad; the copy's `src` on `PYTHONPATH`, asserted; `tests/api/test_callers.py` and `tests/test_main.py -k 'callers or refused or S0194 or SEC_F1 or window'`): 6 mutants, 6 killed: `connection: close` dropped on every refusal, dropped on `CALLER_NOT_ALLOWED` only, dropped on `REQUEST_TOO_LARGE` only, made `keep-alive`; `main` taking the token from a copy of the environment (F2's mutant), and removing it only for `FT_` names.
+
+### Round 2 (head 019d2949): verifier PASS WITH FINDINGS; no High, no (a)/(b)
+Backend 5812 passed. One Low (d), docs only; fixed in the landing commit without a further review (review budget, PROCESS.md §3).
+
+| # | Sev | Finding | Disposition |
+|---|---|---|---|
+| R2-F1 | Low (d) | ARCHITECTURE §4.2 said "No route is exempt, `/health` included" without "today"; §5 worded the never-a-path-prefix rule as "that could reach `/api` or a data file", leaving out `/health`; neither said the token is never written into a served file. Both drift from ADR-0040's 2026-11-30 amendment and BL-0095 / BL-0324 | Fixed: §4.2 now says "Today no route is exempt" and names the explicit allowlist "never a path prefix or pattern that could reach `/api`, `/health` or a data file"; §4.2 and §5 both say the token is never written into a served file (the window gets it only from its initialization script), matching the amendment's wording |
+
+## Retro
+- Build 33 min, fix 28 min (most of it the owner's answer on the window's origin), 2 verifier rounds, findings 0H/1M/3L. Cheaper gate: a brief step that asks "how does the page itself reach the server under this rule?" would have raised F1 before coding, not at review. Process checks: none recorded as firing in this journal.
