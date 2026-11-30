@@ -46,6 +46,9 @@ UNREADABLE = Journal(JD, "s9-j9", False, None, None, ())
 SHA_A = "a" * 64
 SHA_B = "b" * 64
 SHA_C = "c" * 64
+K = "k1"
+"""The target's registry key the screens were shown for (J's own)."""
+LIN = "lin1"
 
 
 def kept_copy(name: str = "accounts.beancount.kept-s1-j7", sha: str | None = SHA_B, kind: str = "file") -> KeptCopySeen:
@@ -65,7 +68,7 @@ def created_blocking(now: EntrySeen | None = None) -> Blocking:
 
 
 def kinds(b: Blocking) -> list[str]:
-    return [o.kind for o in offers(b)]
+    return [o.kind for o in offers(b, K)]
 
 
 # -- what is offered -----------------------------------------------------------------------------------------------
@@ -73,7 +76,7 @@ def kinds(b: Blocking) -> list[str]:
 
 @pytest.mark.parametrize("reason", ["stopped", "failed", "cancelled", "not_tried"])
 def test_keep_is_offered_for_every_blocking_journal(reason: str) -> None:
-    (keep,) = offers(Blocking(J, reason, "backup_bad" if reason == "stopped" else None))  # type: ignore[arg-type]
+    (keep,) = offers(Blocking(J, reason, "backup_bad" if reason == "stopped" else None), K)  # type: ignore[arg-type]
     assert keep.kind == "keep"
     assert keep.action == Keep(JD, "s1-j7")
     assert keep.removes is None
@@ -81,14 +84,14 @@ def test_keep_is_offered_for_every_blocking_journal(reason: str) -> None:
 
 def test_keep_is_offered_for_a_record_that_cannot_be_read() -> None:
     """ADR-0063: Keep "resolves ... one that cannot be read"."""
-    (keep,) = offers(Blocking(UNREADABLE, "stopped", "unreadable"))
+    (keep,) = offers(Blocking(UNREADABLE, "stopped", "unreadable"), K)
     assert keep.action == Keep(JD, "s9-j9")
 
 
 @pytest.mark.parametrize("cause", ["kept_copy", "displaced", "outside_save_in_temp"])
 def test_delete_the_kept_copy_is_offered_per_kept_copy_with_the_reports_bytes(cause: str) -> None:
     b = kept_blocking(kept_copy(), kept_copy("accounts.beancount.kept-s1-j7-2", SHA_C), cause=cause)
-    deletes = [o for o in offers(b) if o.kind == "delete_kept"]
+    deletes = [o for o in offers(b, K) if o.kind == "delete_kept"]
     assert [o.action for o in deletes] == [
         DeleteKept(JD, "s1-j7", FILE, "accounts.beancount.kept-s1-j7", SHA_B),
         DeleteKept(JD, "s1-j7", FILE, "accounts.beancount.kept-s1-j7-2", SHA_C),
@@ -130,7 +133,7 @@ def test_must_not_pass_no_delete_of_a_kept_copy_beside_another_file_than_the_one
 def test_delete_it_is_offered_for_a_file_at_a_created_path_with_the_reports_bytes() -> None:
     b = created_blocking()
     assert kinds(b) == ["keep", "delete_created"]
-    delete = offers(b)[1]
+    delete = offers(b, K)[1]
     assert delete.action == DeleteCreated(JD, "s1-j7", CREATED_FILE, SHA_C)
     assert delete.removes == CREATED_FILE
 
@@ -153,7 +156,7 @@ def test_must_not_pass_no_delete_it_for_a_replaced_file() -> None:
 
 
 def _ids(b: Blocking) -> list[str]:
-    return [o.confirm for o in offers(b)]
+    return [o.confirm for o in offers(b, K)]
 
 
 def test_the_id_is_stable_for_the_same_facts() -> None:
@@ -185,12 +188,12 @@ CHANGES: tuple[Callable[[Blocking], Blocking], ...] = (
 @pytest.mark.parametrize("change", CHANGES)
 def test_the_keep_id_changes_with_any_fact_the_confirmation_comes_from(change: Callable[[Blocking], Blocking]) -> None:
     b = kept_blocking(kept_copy())
-    assert offers(change(b))[0].confirm != offers(b)[0].confirm
+    assert offers(change(b), K)[0].confirm != offers(b, K)[0].confirm
 
 
 def test_the_delete_id_changes_with_the_kept_copys_bytes() -> None:
-    before = [o.confirm for o in offers(kept_blocking(kept_copy())) if o.kind == "delete_kept"]
-    after = [o.confirm for o in offers(kept_blocking(kept_copy(sha=SHA_C))) if o.kind == "delete_kept"]
+    before = [o.confirm for o in offers(kept_blocking(kept_copy()), K) if o.kind == "delete_kept"]
+    after = [o.confirm for o in offers(kept_blocking(kept_copy(sha=SHA_C)), K) if o.kind == "delete_kept"]
     assert before != after
 
 
@@ -198,34 +201,89 @@ def test_the_id_does_not_carry_the_workspace_name() -> None:
     """The boot words its screen by the target folder's name and the switch by the registry row's (the brief, (2)):
     the same facts must give the same id, or a boot screen's press would be refused for ever."""
     b = kept_blocking(kept_copy())
-    keep = offers(b)[0]
+    keep = offers(b, K)[0]
     assert offer_text(keep, b, "Personal") != offer_text(keep, b, "Business")
-    assert keep.confirm == offers(b)[0].confirm
+    assert keep.confirm == offers(b, K)[0].confirm
 
 
 def test_resolve_finds_the_offer_only_in_the_report_it_is_given() -> None:
     b = kept_blocking(kept_copy())
-    keep, delete = offers(b)
+    keep, delete = offers(b, K)
     report = Report(listed=True, blocking=(Blocking(J2, "failed"), b))
-    assert resolve(report, keep.confirm) == keep
-    assert resolve(report, delete.confirm) == delete
+    assert resolve(report, keep.confirm, target=K, lineage=LIN) == keep
+    assert resolve(report, delete.confirm, target=K, lineage=LIN) == delete
     newer = Report(listed=True, blocking=(kept_blocking(kept_copy(sha=SHA_C)),))
-    assert resolve(newer, delete.confirm) is None, "a kept copy rewritten since must be looked at again"
-    assert resolve(newer, offers(newer.blocking[0])[1].confirm) is not None
+    assert resolve(newer, delete.confirm, target=K, lineage=LIN) is None, (
+        "a kept copy rewritten since must be looked at again"
+    )
+    assert resolve(newer, offers(newer.blocking[0], K)[1].confirm, target=K, lineage=LIN) is not None
 
 
 @pytest.mark.parametrize("confirm", ["", "0" * 64, "keep", "../../etc/passwd"])
 def test_must_not_pass_a_made_up_id_resolves_to_nothing(confirm: str) -> None:
     report = Report(listed=True, blocking=(kept_blocking(kept_copy()),))
-    assert resolve(report, confirm) is None
+    assert resolve(report, confirm, target=K, lineage=LIN) is None
+
+
+def test_each_kept_copy_has_its_own_id_and_resolves_to_itself() -> None:
+    """Round 1 V4: two kept copies beside one file get two ids, each naming its own copy (the id without the action's
+    params would let the press for copy 2 delete copy 1)."""
+    b = kept_blocking(
+        kept_copy("accounts.beancount.kept-s1-j7", SHA_B), kept_copy("accounts.beancount.kept-s1-j7-2", SHA_C)
+    )
+    deletes = [o for o in offers(b, K) if o.kind == "delete_kept"]
+    assert len(deletes) == 2
+    assert deletes[0].confirm != deletes[1].confirm
+    report = Report(listed=True, blocking=(b,))
+    for o in deletes:
+        got = resolve(report, o.confirm, target=K, lineage=LIN)
+        assert got is not None
+        assert isinstance(got.action, DeleteKept)
+        assert got.action == o.action
+
+
+# -- the binding to the screen's target (round 1 V1, SEC-F1, RT-F3; INV-28: the action never retargets) ---------------
+
+
+def test_must_not_pass_the_id_binds_the_target_it_was_shown_for() -> None:
+    """A record nobody can read blocks every open, so it shows on every target's screen: the same journal's Keep
+    shown for workspace k1 must not run from a press naming k2."""
+    b = Blocking(UNREADABLE, "stopped", "unreadable")
+    report = Report(listed=True, blocking=(b,))
+    (shown_for_k1,) = offers(b, K)
+    (shown_for_k2,) = offers(b, "k2")
+    assert shown_for_k1.confirm != shown_for_k2.confirm
+    assert resolve(report, shown_for_k1.confirm, target="k2", lineage="lin2") is None
+    assert resolve(report, shown_for_k2.confirm, target="k2", lineage="lin2") == shown_for_k2
+    assert resolve(report, shown_for_k1.confirm, target=K, lineage=LIN) == shown_for_k1
+
+
+def test_must_not_pass_resolve_looks_only_at_journals_that_block_the_target() -> None:
+    """A copy of k1's folder (lineage lin1) registered as kc shows k1's journal on its screen. Once kc's folder holds
+    another lineage, the journal no longer blocks kc: its old confirmation names nothing."""
+    b = kept_blocking(kept_copy())
+    report = Report(listed=True, blocking=(b,))
+    keep_for_copy = offers(b, "kc")[0]
+    assert resolve(report, keep_for_copy.confirm, target="kc", lineage="lin-other") is None
+    assert resolve(report, keep_for_copy.confirm, target="kc", lineage=None) is None
+
+
+def test_a_journal_of_a_moved_or_copied_folder_resolves_by_its_lineage() -> None:
+    """INV-32's supported case: the journal records another key (the folder was registered again, or copied), its
+    lineage is the target's; the target's screen offers its Keep and the press finds it (never a plain key equality)."""
+    b = kept_blocking(kept_copy())
+    assert b.journal.workspace_key == K
+    report = Report(listed=True, blocking=(b,))
+    keep_for_copy = offers(b, "kc")[0]
+    assert resolve(report, keep_for_copy.confirm, target="kc", lineage=LIN) == keep_for_copy
 
 
 def test_must_not_pass_an_id_of_a_journal_that_no_longer_blocks_resolves_to_nothing() -> None:
     b = kept_blocking(kept_copy())
-    (keep, _) = offers(b)
-    assert resolve(Report(listed=True, kept=(J,)), keep.confirm) is None
-    assert resolve(Report(listed=True, undone=(J,)), keep.confirm) is None
-    assert resolve(Report(listed=False), keep.confirm) is None
+    (keep, _) = offers(b, K)
+    assert resolve(Report(listed=True, kept=(J,)), keep.confirm, target=K, lineage=LIN) is None
+    assert resolve(Report(listed=True, undone=(J,)), keep.confirm, target=K, lineage=LIN) is None
+    assert resolve(Report(listed=False), keep.confirm, target=K, lineage=LIN) is None
 
 
 # -- the texts of the confirmations ------------------------------------------------------------------------------------
@@ -233,14 +291,14 @@ def test_must_not_pass_an_id_of_a_journal_that_no_longer_blocks_resolves_to_noth
 
 def test_each_offer_has_its_confirmation_text() -> None:
     b = kept_blocking(kept_copy())
-    keep, delete = offers(b)
+    keep, delete = offers(b, K)
     assert offer_text(keep, b, "Personal").startswith("Keep the files as they are now? ")
     assert offer_text(delete, b, "Personal") == (
         "Delete /L/accounts.beancount.kept-s1-j7? It holds the other program's version of accounts.beancount. "
         "This cannot be undone. Then Finzytrack tries again to undo the unfinished save."
     )
     c = created_blocking()
-    assert offer_text(offers(c)[1], c, "Personal") == (
+    assert offer_text(offers(c, K)[1], c, "Personal") == (
         "Delete /L/y2026/prices.bean? This cannot be undone. Then Finzytrack tries again to undo the unfinished save."
     )
 
@@ -318,6 +376,6 @@ def test_the_outcome_texts() -> None:
 def test_the_removed_path_of_a_delete_is_the_offers() -> None:
     a = acted_of(_done(ActionResult(DEL_ACTION, ActOutcome("done", None, None, None, None))), DEL)
     assert a.removes == "/L/accounts.beancount.kept-s1-j7"
-    (_, created) = offers(created_blocking())
+    (_, created) = offers(created_blocking(), K)
     done = _done(ActionResult(created.action, ActOutcome("done", None, None, None, None)))
     assert acted_of(done, created).removes == CREATED_FILE

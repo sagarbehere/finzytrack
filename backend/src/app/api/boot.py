@@ -76,9 +76,9 @@ from app.platform.engine_jobs.opening import (
     NotLoadable,
     NotOpened,
 )
-from app.platform.engine_jobs.recovery import Blocking, NotRecovered
+from app.platform.engine_jobs.recovery import KEEP_NOT_DONE, Blocking, NotRecovered
 from app.platform.engine_jobs.recovery_actions import offer_text, offers
-from app.platform.engine_jobs.recovery_text import blocked_screen, not_recovered_screen
+from app.platform.engine_jobs.recovery_text import KEEP_NOT_DONE_NEXT_STEP, blocked_screen, not_recovered_screen
 from app.platform.engine_jobs.scheduler import Failed
 from app.platform.errors import (
     AppConfigInvalidDetails,
@@ -309,9 +309,12 @@ def _parts(code: ErrorCode, cause: str | None) -> dict[str, object]:
     }
 
 
-def workspace_answer(target: str, end: object, engine: EngineUnavailableDetails | None) -> BootWorkspace:
+def workspace_answer(
+    target: str, end: object, engine: EngineUnavailableDetails | None, key: str | None = None
+) -> BootWorkspace:
     """The workspace part of an answer (the boot's, and a switch's end, S0188): its phase and its problem in the
-    registry's words."""
+    registry's words. `key`: the target's registry key, to which a blocked screen's offers are bound (S0191 round 1
+    V1); None (a folder the registry does not know) offers none, since no press could name it."""
     name = PurePath(target).name or target
     problem: WorkspaceProblem | None
     match end:
@@ -352,7 +355,9 @@ def workspace_answer(target: str, end: object, engine: EngineUnavailableDetails 
             parts = _parts(ErrorCode.RECOVERY_BLOCKED, blocked_cause(end, name))
             if isinstance(cause, Blocking):
                 details = RecoveryBlockedDetails(cause.reason, cause.path, cause.journal.workspace_key)
-                parts |= _blocked_screen(cause, name if cause.journal.readable else UNKNOWN_WORKSPACE)
+                parts |= _blocked_screen(cause, name if cause.journal.readable else UNKNOWN_WORKSPACE, key)
+                if cause.cause == KEEP_NOT_DONE:  # round 1 V3: never "press Retry" as the way on after a Keep
+                    parts["next_step"] = KEEP_NOT_DONE_NEXT_STEP
             else:  # nobody knows whether an unfinished change exists: never "could not be undone" (round 1, F2)
                 details = RecoveryBlockedDetails("not_listed", cause.folder, None)
                 parts["message"] = NOT_CHECKED
@@ -365,11 +370,12 @@ def workspace_answer(target: str, end: object, engine: EngineUnavailableDetails 
     return BootWorkspace(name=name, path=target, phase=phase, problem=problem)
 
 
-def _blocked_screen(b: Blocking, workspace: str) -> dict[str, object]:
-    """S0191: the blocked screen's actions, its offers with their confirmations and ids, and what the try saw."""
+def _blocked_screen(b: Blocking, workspace: str, key: str | None) -> dict[str, object]:
+    """S0191: the blocked screen's actions, its offers with their confirmations and ids (bound to the target's `key`;
+    none without one), and what the try saw."""
     offered = [
         RecoveryOffer(kind=o.kind, text=offer_text(o, b, workspace), removes=o.removes, confirm=o.confirm)
-        for o in offers(b)
+        for o in (offers(b, key) if key is not None else ())
     ]
     files = [
         BlockedFile(
@@ -487,8 +493,8 @@ def boot_data(state: BootState, version: str) -> BootData:
             return BootData(
                 app=app, workspace=workspace_answer(target, "OPENING", None), engine=None, notices=_notices(notices)
             )
-        case Ended(target=target, workspace=end, engine=engine, notices=notices):
-            workspace = workspace_answer(target, end, engine) if target is not None and end is not None else None
+        case Ended(target=target, workspace=end, engine=engine, notices=notices, key=key):
+            workspace = workspace_answer(target, end, engine, key) if target is not None and end is not None else None
             return BootData(
                 app=app,
                 workspace=workspace,

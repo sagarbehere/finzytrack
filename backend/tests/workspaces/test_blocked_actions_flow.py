@@ -13,8 +13,9 @@ The scheduler is the product's over the fake engine (`tests/workspaces/test_swit
 
 from __future__ import annotations
 
+import shutil
 from collections.abc import Iterator
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from pathlib import Path
 from typing import Any
 
@@ -24,6 +25,7 @@ from app.api.boot import boot_data
 from app.api.switch import switch_data
 from app.boot.core import Blocked, Ended
 from app.domain.errors import DomainError
+from app.platform.engine import EngineRefusal
 from app.platform.engine_jobs.recovery import Blocking
 from app.platform.engine_jobs.recovery_actions import Acted
 from app.platform.engine_jobs.recovery_text import undone_notice
@@ -34,15 +36,16 @@ from app.workspaces.switch import Broken, Cancelled, NeedsUser, NotOpened
 from app.workspaces.switch import Opened as SwitchOpened
 from app.workspaces.switch import Recovering as SwitchRecovering
 from tests.host_paths import host
-from tests.platform.fake_job_engine import BLOCK
+from tests.platform.fake_job_engine import BLOCK, CRASH
 from tests.platform.test_engine_scheduler import DEADLINE, wait_until
-from tests.platform.test_recover_all import JD1, acted, listed, listing, tried
+from tests.platform.test_recover_all import JD1, JD2, acted, listed, listing, tried, unreadable
 from tests.workspaces.test_switch_flow import (
     CREATE,
     KA,
     KB,
     LIN_A,
     LIN_B,
+    UNKNOWN_KEY,
     Rig,
     blocking_work,
     make_rig,
@@ -66,6 +69,7 @@ KEPT_PATH = host(f"/L/{KEPT}")
 SHA_FILE = "a" * 64
 SHA_KEPT = "b" * 64
 SHA_NEWER = "c" * 64
+FILE_B = host("/LB/b.beancount")
 
 
 def inspection(kept_sha: str = SHA_KEPT) -> list[dict[str, Any]]:
@@ -355,3 +359,225 @@ def test_a_raise_after_the_run_finished_shows_the_actions_outcome_on_the_broken_
     data = switch_data(rig.switcher.view()).model_dump(mode="json")["end"]
     assert data["outcome"] == "BROKEN"
     assert data["acted"]["outcome"] == "DONE"
+
+
+# -- round 1: the binding to the screen's target (V1, SEC-F1, RT-F3; INV-28: the action never retargets) --------------
+
+
+def test_must_not_pass_an_offer_of_a_pressed_with_bs_key_is_refused_before_anything(rig: Rig) -> None:
+    """A's screen's Keep sent with B's key: the request names B, so nothing of A's may run and no switch starts."""
+    keep = offer(boot_blocked_on_a(rig), "keep")
+    ops = list(rig.engine.ops())
+    refused_changed(rig, KB, keep["confirm"])
+    assert rig.engine.ops() == ops
+    assert rig.switcher.view().state.serials == 0, "no switch started"
+
+
+def test_must_not_pass_an_id_of_another_workspaces_journal_is_refused(rig: Rig) -> None:
+    """Both A's and B's journals stop. The switch to B shows B's offers; a press naming A with B's Keep is refused
+    (round 1 V1): the id belongs to B's journal and B's screen."""
+    both = listing(
+        listed("s1-j1", key=KA, lineage=LIN_A, files=(FILE,)),
+        listed("s1-j2", JD2, key=KB, lineage=LIN_B, files=(FILE_B,)),
+    )
+    rig.engine.scripted = {"recover_list": [both], "recover_try": [stopped_on_kept_copy(), stopped_on_kept_copy()]}
+    rig.start()
+    rig.engine.scripted = {"recover_list": [both], "recover_try": [stopped_on_kept_copy(), stopped_on_kept_copy()]}
+    end = rig.switch(KB, retry=True)
+    assert isinstance(end.end, NotOpened)
+    b_keep = offer(problem_of(switch_data(rig.switcher.view()).model_dump(mode="json")["end"]["workspace"]), "keep")
+    ops = list(rig.engine.ops())
+    refused_changed(rig, KA, b_keep["confirm"])
+    assert rig.engine.ops() == ops
+    assert acts(rig) == []
+
+
+def test_must_not_pass_a_record_nobody_can_read_shown_for_a_does_not_run_from_a_press_naming_b(rig: Rig) -> None:
+    """An unreadable record blocks every open, so A's screen and B's both show it: A's confirmation must not run
+    from a press naming B; A's own press runs it."""
+    rig.engine.scripted = {"recover_list": [listing(unreadable("s9-j9"))]}
+    end = rig.start()
+    assert isinstance(end.workspace, Blocked)
+    keep = offer(problem_of(boot_data(end, "0.4").model_dump(mode="json")["workspace"]), "keep")
+    refused_changed(rig, KB, keep["confirm"])
+    assert acts(rig) == []
+    rig.engine.scripted = {"recover_list": [listing(unreadable("s9-j9"))], "recover_act": [acted()]}
+    rig.switcher.request(KA, confirm=keep["confirm"])
+    done = rig.switcher.wait(DEADLINE)
+    assert done is not None
+    assert [a["name"] for a in acts(rig)] == ["s9-j9"]
+
+
+@pytest.mark.inv("INV-32")
+def test_a_journal_of_a_moved_or_copied_folder_is_kept_from_its_targets_screen(rig: Rig) -> None:
+    """INV-32's supported case: the journal records another registry key (the folder was registered again, or this
+    is its copy) and A's lineage; it blocks A by lineage and A's screen's Keep runs it (never a plain key equality)."""
+    moved = listing(listed("s1-j1", key=UNKNOWN_KEY, lineage=LIN_A, files=(FILE,)))
+    rig.engine.scripted = {"recover_list": [moved], "recover_try": [stopped_on_kept_copy()]}
+    end = rig.start()
+    assert isinstance(end.workspace, Blocked)
+    keep = offer(problem_of(boot_data(end, "0.4").model_dump(mode="json")["workspace"]), "keep")
+    rig.engine.scripted = {"recover_list": [moved], "recover_act": [acted()]}
+    rig.switcher.request(KA, confirm=keep["confirm"])
+    done = rig.switcher.wait(DEADLINE)
+    assert done is not None
+    assert not isinstance(done, Broken)
+    assert [a["action"] for a in acts(rig)] == ["keep"]
+    assert done.acted == Acted("keep", "done", None, None)
+    assert isinstance(done.end, SwitchOpened)
+
+
+# -- round 1: a Keep whose call was lost (V3, RT-F1; V5) ---------------------------------------------------------------
+
+
+@pytest.mark.parametrize(
+    "lost", [CRASH, EngineRefusal("engine.internal", "boom", None)], ids=["engine_death", "refusal"]
+)
+def test_must_not_pass_a_keep_whose_call_was_lost_is_not_tried_and_its_screen_never_pushes_retry(
+    rig: Rig, lost: object
+) -> None:
+    keep = offer(boot_blocked_on_a(rig), "keep")
+    rig.engine.scripted = {
+        "recover_list": [journal(KA, LIN_A)],
+        "recover_act": [lost],
+        "recover_try": [tried("resolved")],  # what a try would do: undo the save the user chose to keep
+    }
+    rig.switcher.request(KA, confirm=keep["confirm"])
+    end = rig.switcher.wait(DEADLINE)
+    assert end is not None
+    assert not isinstance(end, Broken)
+    assert tries(rig) == ["s1-j1"], "only the boot's try"
+    assert isinstance(end.end, NotOpened)
+    _told_as_a_keep(switch_data(rig.switcher.view()).model_dump(mode="json")["end"])
+
+
+def test_must_not_pass_a_keep_cut_by_cancel_is_not_tried_and_its_screen_never_pushes_retry(rig: Rig) -> None:
+    keep = offer(boot_blocked_on_a(rig), "keep")
+    rig.engine.scripted = {
+        "recover_list": [journal(KA, LIN_A)],
+        "recover_act": [BLOCK, acted()],
+        "recover_try": [tried("resolved")],
+    }
+    rig.switcher.request(KA, confirm=keep["confirm"])
+    wait_until(lambda: "recover_act" in rig.engine.ops())
+    rig.switcher.cancel()
+    end = rig.switcher.wait(DEADLINE)
+    assert end is not None
+    assert not isinstance(end, Broken)
+    assert tries(rig) == ["s1-j1"], "only the boot's try"
+    _told_as_a_keep(switch_data(rig.switcher.view()).model_dump(mode="json")["end"])
+
+
+def _told_as_a_keep(data: dict[str, Any]) -> None:
+    assert data["acted"]["outcome"] == "UNKNOWN"
+    problem = problem_of(data["workspace"])
+    assert problem["details"]["reason"] == "failed"
+    words = f"{problem['cause']} {problem['next_step']}"
+    assert "Retry" not in words, words
+    assert "undoing" not in words, words
+    assert "choose Keep the files as they are now again" in problem["cause"]
+    assert [o["kind"] for o in problem["offers"]] == ["keep"], "Keep may be pressed again"
+
+
+# -- round 1: a press whose switch ends before the close (V2, RT-F2) ---------------------------------------------------
+
+
+def test_a_press_whose_switch_ends_at_the_assessment_says_the_action_was_not_done(rig: Rig) -> None:
+    keep = offer(boot_blocked_on_a(rig), "keep")
+    shutil.rmtree(rig.a)
+    rig.switcher.request(KA, confirm=keep["confirm"])
+    end = rig.switcher.wait(DEADLINE)
+    assert end is not None
+    assert not isinstance(end, Broken)
+    assert acts(rig) == []
+    assert end.acted == Acted("keep", "not_done", None, None)
+    data = switch_data(rig.switcher.view()).model_dump(mode="json")["end"]
+    assert data["acted"]["outcome"] == "NOT_DONE"
+    assert data["acted"]["text"] == "Finzytrack did not do this."
+
+
+def test_a_press_from_needs_user_whose_target_breaks_before_the_close_says_not_done(rig: Rig) -> None:
+    rig.engine.scripted = {"recover_list": [journal(KB, LIN_B)], "recover_try": [stopped_on_kept_copy()]}
+    opened_a(rig)
+    first = rig.switch(KB)
+    assert isinstance(first.end, NeedsUser)
+    keep = offer(problem_of(switch_data(rig.switcher.view()).model_dump(mode="json")["end"]["workspace"]), "keep")
+    (rig.b / "main.beancount").unlink()
+    rig.switcher.request(KB, confirm=keep["confirm"])
+    end = rig.switcher.wait(DEADLINE)
+    assert end is not None
+    assert not isinstance(end, Broken)
+    assert isinstance(end.end, NeedsUser)
+    assert acts(rig) == []
+    assert end.acted == Acted("keep", "not_done", None, None)
+    assert rig.record.access(KA) == Open(KA), "A stays open: nothing closed"
+
+
+# -- round 1: Delete it end to end (V5) --------------------------------------------------------------------------------
+
+CREATED = host("/L/y2026/prices.bean")
+SHA_CREATED = "d" * 64
+
+
+def test_delete_it_from_a_switch_sends_the_reports_path_and_bytes_then_tries_and_opens(rig: Rig) -> None:
+    created_journal = listing(listed("s1-j1", key=KB, lineage=LIN_B, files=(CREATED,)))
+    seen = {"kind": "file", "sha256": SHA_CREATED, "size": 7}
+    taken = tried(
+        "stopped",
+        "created_path_taken",
+        path=CREATED,
+        inspection=[
+            {
+                "path": CREATED,
+                "created": True,
+                "reachable": True,
+                "now": seen,
+                "kept": [],
+                "errno": None,
+                "backup": None,
+            }
+        ],
+    )
+    opened_a(rig)
+    rig.engine.scripted = {"recover_list": [created_journal], "recover_try": [taken]}
+    first = rig.switch(KB, retry=True)
+    assert isinstance(first.end, NotOpened)
+    problem = problem_of(switch_data(rig.switcher.view()).model_dump(mode="json")["end"]["workspace"])
+    delete = offer(problem, "delete_created")
+    assert delete["removes"] == CREATED
+    rig.engine.scripted = {
+        "recover_list": [created_journal],
+        "recover_act": [acted()],
+        "recover_try": [tried("resolved")],
+    }
+    rig.switcher.request(KB, confirm=delete["confirm"])
+    end = rig.switcher.wait(DEADLINE)
+    assert end is not None
+    assert not isinstance(end, Broken)
+    assert acts(rig) == [
+        {
+            "app_local_data": str(rig.app.path),
+            "journal_dir": JD1,
+            "name": "s1-j1",
+            "action": "delete_created",
+            "file": CREATED,
+            "sha256": SHA_CREATED,
+        }
+    ]
+    assert tries(rig)[-1] == "s1-j1", "then the journal is tried again"
+    assert isinstance(end.end, SwitchOpened)
+    assert end.acted == Acted("delete_created", "done", None, CREATED)
+    data = switch_data(rig.switcher.view()).model_dump(mode="json")["end"]
+    assert data["acted"]["text"] == f"Finzytrack deleted {CREATED}."
+
+
+def test_a_blocked_folder_the_registry_does_not_know_offers_nothing_to_confirm(rig: Rig) -> None:
+    """The offers are bound to the target's registry key (round 1 V1); a folder with no key could never be pressed
+    (the route takes a key), so its screen offers no confirmation it would refuse."""
+    rig.engine.scripted = {"recover_list": [journal(KA, LIN_A)], "recover_try": [stopped_on_kept_copy()]}
+    end = rig.start()
+    assert isinstance(end, Ended)
+    assert end.key == KA
+    problem = problem_of(boot_data(replace(end, key=None), "0.4").model_dump(mode="json")["workspace"])
+    assert problem["offers"] == []
+    assert "keep" in problem["actions"], "the screen still names its actions; only the confirmations need a key"

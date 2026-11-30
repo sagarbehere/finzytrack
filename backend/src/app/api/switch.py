@@ -169,11 +169,11 @@ def _end(target: Target, end: End) -> tuple[SwitchOutcome, str | None, BootWorks
         case Stayed():
             return "STAYED", None, None
         case NeedsUser(problem=problem):
-            return "NEEDS_USER", None, workspace_answer(target.folder, problem, None)
+            return "NEEDS_USER", None, workspace_answer(target.folder, problem, None, target.key)
         case Cancelled():
             return "CANCELLED", SWITCH_CANCELLED, None
         case NotOpened(problem=problem, engine=engine):
-            return "NOT_OPENED", None, workspace_answer(target.folder, problem, engine)
+            return "NOT_OPENED", None, workspace_answer(target.folder, problem, engine, target.key)
 
 
 def switch_data(view: SwitchView) -> SwitchData:

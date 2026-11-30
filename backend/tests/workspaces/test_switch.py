@@ -18,6 +18,7 @@ from hypothesis import settings
 from hypothesis import strategies as st
 from hypothesis.stateful import RuleBasedStateMachine, invariant, rule, run_state_machine_as_test  # pyright: ignore[reportUnknownVariableType]
 
+from app.platform.engine_jobs.recovery_actions import Acted
 from app.workspaces.access import WorkspaceKey
 from app.workspaces.switch import (
     Assess,
@@ -210,6 +211,42 @@ def test_a_target_that_needs_the_user_ends_the_switch_before_anything_changes() 
     state, effects = run(assessing(), TargetNeedsUser(1, "missing"))
     assert effects == []
     assert last(state) == Ending(B, A, NeedsUser("missing"), ())
+
+
+NEVER_RAN = Acted("delete_kept", "not_done", None, "/w/b/a.bean.kept-s1")
+"""What a press's action is told when its switch ends before the close (S0191 round 1 V2, RT-F2): it never ran."""
+
+
+def _pressed() -> SwitchState:
+    return run(initial(), Requested(B, A, retry=True, offered=NEVER_RAN))[0]
+
+
+@pytest.mark.parametrize(
+    "ending",
+    [
+        lambda: run(_pressed(), TargetNeedsUser(1, "missing"))[0],
+        lambda: run(_pressed(), StayPressed())[0],
+        lambda: run(_pressed(), TargetReady(1), StayPressed())[0],
+    ],
+    ids=["needs_user", "stay_assessing", "stay_quiescing"],
+)
+def test_S0191_a_press_whose_switch_ends_before_the_close_says_its_action_was_not_done(
+    ending: Callable[[], SwitchState],
+) -> None:
+    """The action runs only in the switch's recover-all, after the close: an end before it is `NOT_DONE`, never no
+    outcome at all (the user pressed and must be told)."""
+    assert last(ending()).acted == NEVER_RAN
+
+
+def test_S0191_a_press_whose_recovery_ran_carries_the_runs_outcome_not_the_never_ran_one() -> None:
+    told = Acted("delete_kept", "done", None, "/w/b/a.bean.kept-s1")
+    state, _ = run(_pressed(), TargetReady(1), Quiet(1), RecoveredEnded(1, Cancelled(), (), told))
+    assert last(state).acted == told
+
+
+def test_S0191_a_switch_without_a_press_tells_no_action() -> None:
+    state, _ = run(assessing(), StayPressed())
+    assert last(state).acted is None
 
 
 def test_cancel_cancels_the_switchs_own_job_only() -> None:

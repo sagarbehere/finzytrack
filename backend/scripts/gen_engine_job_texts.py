@@ -565,8 +565,9 @@ RECOVERY: tuple[Row, ...] = (
     ),
     (
         "msg:recovery.keep_not_done",
-        "`failed`, cause `keep_not_done`: a Keep refused or failed, so the journal was not tried after it (S0191); "
-        "with an error number, the system's answer before it",
+        "`failed`, cause `keep_not_done`: a Keep refused, failed or lost (an engine death, a Cancel, a refusal of the "
+        "op), so the journal was not tried after it (S0191); with an error number, the system's answer before its last "
+        "sentence; the next step reads `Read the details, then choose what to do.`",
         lambda: _screen(_blocking("failed", KEEP_NOT_DONE)),
     ),
     (

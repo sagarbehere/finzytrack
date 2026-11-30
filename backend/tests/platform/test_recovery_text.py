@@ -562,12 +562,25 @@ def test_S0161_keeps_count_is_the_history_trims() -> None:
     assert int(found.group(1)) == recovery_text.KEPT_BACKUPS
 
 
-def test_S0191_a_journal_whose_keep_did_not_happen_offers_keep_again_or_retry() -> None:
-    """Not tried after a Keep that was refused or failed: the screen claims no outcome of the Keep (the press's own
-    `acted` does) and offers both ways."""
+def test_S0191_a_journal_whose_keep_did_not_happen_offers_keep_again_and_never_pushes_the_undo() -> None:
+    """Not tried after a Keep that was refused, failed or cut (round 1 V3, RT-F1): the record may already be kept (the
+    engine's `failed` after the rename, a cut call), so the screen claims no outcome of the Keep (the press's own
+    `acted` does), says only what the run did (no undo was tried) and invites Keep again, never Retry as "the undo"."""
     b = Blocking(J, "failed", "keep_not_done", "/app/local/k1/journal", errno=5)
     screen = blocked_screen(b, WS)
-    assert "has not undone yet" in screen.message
-    assert screen.message.endswith("Choose Keep the files as they are now again, or press Retry to undo the save.")
+    assert screen.message.startswith(
+        "accounts.beancount has an unfinished save from Personal. Finzytrack did not try to undo it, because you chose "
+        "to keep the files as they are now."
+    )
     assert "could not read or change /app/local/k1/journal" in screen.message
+    assert screen.message.endswith("To keep them, choose Keep the files as they are now again.")
     assert "keep" in screen.actions
+    lost = blocked_screen(Blocking(J, "failed", "keep_not_done"), WS).message
+    assert lost == (
+        "accounts.beancount has an unfinished save from Personal. Finzytrack did not try to undo it, because you chose "
+        "to keep the files as they are now. To keep them, choose Keep the files as they are now again."
+    )
+    for text in (screen.message, lost):
+        assert "Retry" not in text
+        assert "undoing" not in text
+        assert "not undone yet" not in text

@@ -15,6 +15,7 @@ from __future__ import annotations
 import errno
 import json
 import sys
+from dataclasses import replace
 from pathlib import Path, PurePosixPath
 from typing import Any
 
@@ -83,7 +84,9 @@ def answers() -> dict[str, Any]:
             ended(ConfigInvalid("not-json", str(FOLDER / ".finzytrack" / "workspace.json")))
         ),
         "NEWER_WORKSPACE": boot_answer(ended(Newer(2, 2))),
-        "RECOVERY_BLOCKED": boot_answer(ended(Blocked(Blocking(journal, "stopped", "kept_copy", path=ledger)))),
+        "RECOVERY_BLOCKED": boot_answer(
+            replace(ended(Blocked(Blocking(journal, "stopped", "kept_copy", path=ledger))), key="aaaaaaaaaaaaaaaa")
+        ),
         "ENGINE_UNAVAILABLE": boot_answer(boot_end(engine_failed, str(FOLDER), WorkspaceProbe(Look("missing")))),
         # S0183 (BL-0341): a refused workspace registry, the app's own phase
         "APP_CONFIG_INVALID": boot_answer(Ended(str(FOLDER), None, None, AppConfigInvalid(REGISTRY, "not-json", None))),

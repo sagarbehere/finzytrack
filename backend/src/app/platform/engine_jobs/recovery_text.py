@@ -321,18 +321,36 @@ def holds_are_in_use() -> bool:
     return sys.platform == "win32"
 
 
+def keep_not_done(b: Blocking, workspace: str) -> str:
+    """§11's `msg:recovery.keep_not_done` (S0191, round 1 V3): the journal was not tried after a Keep that was refused,
+    failed or lost. The Keep may have happened (the engine's `failed` after the rename, a lost call: the press's own
+    `acted` says "may or may not"), so this claims only what the run did (no undo tried) and invites Keep again, which
+    is right either way (a kept record refuses it as already resolved); never Retry as the way on (it undoes). The
+    file named is the journal's own first file: `b.path` is where the engine's Keep failed (its journal folder)."""
+    file = _name(b.journal.files[0].path if b.journal.files else None)
+    message = (
+        f"{file} has an unfinished save from {workspace}. Finzytrack did not try to undo it, because you chose to keep "
+        "the files as they are now."
+    )
+    if b.errno is not None:
+        message += f" Finzytrack could not read or change {b.path or file}: {system_answer(b.errno)}."
+    return message + " To keep them, choose Keep the files as they are now again."
+
+
+KEEP_NOT_DONE_NEXT_STEP: Final = "Read the details, then choose what to do."
+"""The next step of a `keep_not_done` screen (round 1 V3) in place of the registry's "... then press Retry."."""
+
+
 def _not_undone(b: Blocking, workspace: str) -> Screen:
     """§11's row for `cancelled`, `failed` and `not_tried`; for `failed` with an error, the file, the entry that
     failed when it is not the file, and the system's answer (S0061 rounds 5-7), with the read-only-drive wording for
     `EROFS` (red team r8 F1) and the ACL way out for a permission error (§15)."""
+    if b.reason == "failed" and b.cause == KEEP_NOT_DONE:  # S0191: not tried after a Keep that did not happen
+        return Screen(keep_not_done(b, workspace), BASE)
     file = _name(_file_of(b))
     message = f"{file} has an unfinished save from {workspace} that Finzytrack has not undone yet."
     if b.cause in APP_FOLDER_CAUSES:
         message += f" {APP_FOLDER_GONE}"
-    elif b.reason == "failed" and b.cause == KEEP_NOT_DONE:  # S0191: not tried after a Keep that did not happen
-        if b.errno is not None:
-            message += f" Finzytrack could not read or change {b.path or file}: {system_answer(b.errno)}."
-        message += " Choose Keep the files as they are now again, or press Retry to undo the save."
     elif b.reason == "failed" and b.cause == ENGINE_STOPPED:
         message += " The ledger engine stopped while it was undoing it. Press Retry to try again."
     elif b.reason == "failed" and b.errno is not None:

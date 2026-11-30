@@ -13,10 +13,11 @@ switch on a thread of its own. The order, each step the table's:
    The target and the open workspace (`previous`) are named by their registry rows. A Reopen is the open workspace's
    own key; Back is the previous workspace's key; Retry is the same key again (ADR-0063's amendments: each recovers
    first). **A blocked screen's action** (S0191): `confirm` names an offer of the latest recover-all the
-   record holds (`recovery_actions.resolve`, under the lock, before `Requested`: no run can end in between); none:
-   `CONFIRMATION_CHANGED`, nothing started. Else it is a Retry whose recover-all runs that action first (step 4), and
-   its outcome (`acted`) is set with the undone notices once the run's outcome is in the record, carried to the end (or
-   the broken screen) and logged (`recovery.action`).
+   record holds for a journal that blocks the target, on the target's screen (`recovery_actions.resolve` by the
+   target's key and its folder's lineage, read before the lock; under the lock, before `Requested`: no run can end in
+   between); none: `CONFIRMATION_CHANGED`, nothing started. Else it is a Retry whose recover-all runs that action first
+   (step 4), and its outcome (`acted`) is set with the undone notices once the run's outcome is in the record, carried
+   to the end (or the broken screen) and logged (`recovery.action`); an end before the close says `NOT_DONE`.
 2. **The read-only assessment** (§9.1 step 1; the switch's thread): the cheap probe and `assess_workspace` of the
    target's folder, and while a workspace is open and the user has not asked to Retry, the latest recover-all's
    report (the record's `recovered`) by the target's key and lineage: a journal of the target that run left blocking
@@ -109,7 +110,7 @@ from app.boot.sequence import BootStatus, Opener, Probe, safe_probe
 from app.domain.errors import DomainError
 from app.platform.engine_jobs.queue import quiet
 from app.platform.engine_jobs.recovery import Report, blocking_for, recover_all_spec, recover_all_work
-from app.platform.engine_jobs.recovery_actions import Acted, Offer, acted_of, resolve
+from app.platform.engine_jobs.recovery_actions import Acted, Offer, acted_of, never_ran, resolve
 from app.platform.engine_jobs.scheduler import Done, EngineJobs, Failed, JobTicket, Outcome
 from app.platform.engine_jobs.text import JobText, describe, switch_text
 from app.platform.errors import EngineUnavailableDetails, ErrorCode, error
@@ -301,6 +302,7 @@ class Switcher:
             raise error(ErrorCode.OPEN_UNDER_WAY)
         if self._jobs.quitting():  # S0189: the app is quitting; a switch would close the open workspace for nothing
             raise error(ErrorCode.ENGINE_UNAVAILABLE, EngineUnavailableDetails(reason="closing"))
+        lineage = None if confirm is None else self._lineage(key)
         with self._lock:
             if isinstance(self._state.phase, Broken):
                 raise error(ErrorCode.SWITCH_BROKEN)
@@ -319,21 +321,31 @@ class Switcher:
             target = self._target(key)
             if target is None:  # pragma: no cover (checked above; a forget in between)
                 raise error(ErrorCode.WORKSPACE_UNKNOWN)
-            offer = None if confirm is None else self._offer(record.recovered, confirm)
-            self._step(Requested(target, previous, retry or offer is not None))
+            offer = None if confirm is None else self._offer(record.recovered, confirm, target.key, lineage)
+            self._step(
+                Requested(target, previous, retry or offer is not None, None if offer is None else never_ran(offer))
+            )
             serial = self._state.serials
             self._switch = _Switch(serial, offer)
         threading.Thread(target=self._drive, args=(serial,), name="switch", daemon=True).start()
         return self.view()
 
+    def _lineage(self, key: str) -> str | None:
+        """The lineage of the folder of the registered workspace `key` (S0191 round 1 V1), read before the switch's
+        lock (a probe of a slow drive never holds it); a folder changed between this read and the press only narrows
+        what `_offer` finds (the assessment reads it again)."""
+        target = self._target(key)
+        return None if target is None else target_lineage(safe_probe(self._probe, Path(target.folder), self._log))
+
     @staticmethod
-    def _offer(recovered: Outcome | None, confirm: str) -> Offer:
-        """The offer `confirm` names in the latest recover-all the record holds (S0191), in the same step as the
-        request (the switch's lock, phase `Idle`: no run can end before the switch starts, and the boot has ended);
-        else `CONFIRMATION_CHANGED`: what the user saw no longer holds, so nothing starts."""
+    def _offer(recovered: Outcome | None, confirm: str, target: str, lineage: str | None) -> Offer:
+        """The offer `confirm` names in the latest recover-all the record holds (S0191), among the journals that block
+        the workspace `target` with `lineage` and on its screen (round 1 V1, INV-28: the action never retargets), in
+        the same step as the request (the switch's lock, phase `Idle`: no run can end before the switch starts, and
+        the boot has ended); else `CONFIRMATION_CHANGED`: what the user saw no longer holds, so nothing starts."""
         match recovered:
             case Done(value=Report() as report):
-                offer = resolve(report, confirm)
+                offer = resolve(report, confirm, target=target, lineage=lineage)
             case _:
                 offer = None
         if offer is None:

@@ -16,6 +16,9 @@ The phases (one switch at a time; each has a `serial`, so an observation of an e
 - `Opening`: the target is judged on the recovered files and opened (step 6); Cancel cancels the open job.
 - `Broken`: the switch met an unexpected exception and did not finish (rule 6); it stays so until the app restarts.
 
+A press of a blocked screen's action (S0191) is told on every end: an end before the close (the assessment, Stay) says
+it was not done (`Requested.offered`, round 1 V2), an end after it says what the switch's recover-all reports.
+
 The rules, each a must-not-pass test in `tests/workspaces/test_switch.py`:
 1. **One switch at a time**: `Requested` only in `Idle`.
 2. **A closes only on its own switch's quiet** (INV-31; S0187 verifier F1): `Quiet(serial)` is accepted only in
@@ -151,6 +154,7 @@ class Assessing:
     target: Target
     previous: Target | None
     retry: bool
+    offered: Acted | None = None
 
 
 @dataclass(frozen=True, slots=True)
@@ -158,6 +162,7 @@ class Quiescing:
     serial: int
     target: Target
     previous: Target | None
+    offered: Acted | None = None
 
 
 @dataclass(frozen=True, slots=True)
@@ -212,11 +217,14 @@ def initial() -> SwitchState:
 @dataclass(frozen=True, slots=True)
 class Requested:
     """`POST /api/workspaces/{key}/open`: `previous` is the open workspace (None: none); `retry`: the user's Retry,
-    so a block the last recover-all left does not stop the close (recover-all runs again first)."""
+    so a block the last recover-all left does not stop the close (recover-all runs again first); `offered`: for a
+    press of a blocked screen's action (S0191), what its end says of the action if the switch ends before the close
+    (round 1 V2: `NOT_DONE`, the action runs only in the switch's recover-all)."""
 
     target: Target
     previous: Target | None
     retry: bool
+    offered: Acted | None = None
 
 
 @dataclass(frozen=True, slots=True)
@@ -375,7 +383,7 @@ def _requested(s: SwitchState, e: Requested) -> Step:
     if not isinstance(s.phase, Idle):
         return _refuse(s, "switching")
     serial = s.serials + 1
-    return Step(SwitchState(Assessing(serial, e.target, e.previous, e.retry), serial), (Assess(serial),))
+    return Step(SwitchState(Assessing(serial, e.target, e.previous, e.retry, e.offered), serial), (Assess(serial),))
 
 
 def _ready(s: SwitchState, e: TargetReady) -> Step:
@@ -385,8 +393,8 @@ def _ready(s: SwitchState, e: TargetReady) -> Step:
                 replace(s, phase=Recovering(serial, target, None, None)),
                 (BeginQuiesce(), CloseAndRecover(serial, closes_current=False)),
             )
-        case Assessing(serial=serial, target=target, previous=previous) if serial == e.serial:
-            return Step(replace(s, phase=Quiescing(serial, target, previous)), (BeginQuiesce(),))
+        case Assessing(serial=serial, target=target, previous=previous, offered=offered) if serial == e.serial:
+            return Step(replace(s, phase=Quiescing(serial, target, previous, offered)), (BeginQuiesce(),))
         case _:
             return _refuse(s, "stale")
 
@@ -394,7 +402,7 @@ def _ready(s: SwitchState, e: TargetReady) -> Step:
 def _needs_user(s: SwitchState, e: TargetNeedsUser) -> Step:
     match s.phase:
         case Assessing(serial=serial) as p if serial == e.serial:
-            return Step(_ended(s, p, NeedsUser(e.problem)))
+            return Step(_ended(s, p, NeedsUser(e.problem), acted=p.offered))
         case _:
             return _refuse(s, "stale")
 
@@ -402,9 +410,9 @@ def _needs_user(s: SwitchState, e: TargetNeedsUser) -> Step:
 def _stay(s: SwitchState, e: StayPressed) -> Step:
     match s.phase:
         case Assessing() as p:
-            return Step(_ended(s, p, Stayed()))
+            return Step(_ended(s, p, Stayed(), acted=p.offered))
         case Quiescing() as p:
-            return Step(_ended(s, p, Stayed()), (TellStay(),))
+            return Step(_ended(s, p, Stayed(), acted=p.offered), (TellStay(),))
         case Recovering() | Opening():
             return _refuse(s, "closed")
         case Idle():

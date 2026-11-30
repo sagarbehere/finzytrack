@@ -195,13 +195,15 @@ type TargetEnd = FolderAssessment | Blocked | WorkspaceOpened | OpenFailed
 class Ended:
     """The boot has ended: `target` the folder it was asked to open (None: none), `workspace` its assessment or its
     open's end (None with no target, or with an app problem), `engine` the boot's engine problem (None: none), `app`
-    the app's own problem (None: none; S0183), `notices` the undone notices (S0184)."""
+    the app's own problem (None: none; S0183), `notices` the undone notices (S0184), `key` the target's registry key
+    when the registry knows its folder (S0191 round 1: a blocked screen's offers are bound to it)."""
 
     target: str | None
     workspace: TargetEnd | None
     engine: EngineUnavailableDetails | None
     app: AppProblem | None = None
     notices: tuple[str, ...] = ()
+    key: str | None = None
 
 
 @dataclass(frozen=True, slots=True)
@@ -275,8 +277,8 @@ def boot_end(
     else:  # the save's own workspace by key and lineage, not a sharer (INV-32, BL-0257): no ledger-set keys
         blockers = blocking_for(report, workspace_key=key, lineage=_lineage(probe), ledger_keys=())
     if blockers:
-        return Ended(target, Blocked(blockers[0]), engine)
-    return Ended(target, assess_workspace(target, probe), engine)
+        return Ended(target, Blocked(blockers[0]), engine, key=key)
+    return Ended(target, assess_workspace(target, probe), engine, key=key)
 
 
 def display_name(row: Row) -> str:

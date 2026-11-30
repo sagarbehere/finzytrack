@@ -11,10 +11,12 @@ answered only by an engine that holds the engine lock, so the sidecar never read
    Cancel or Quit anyway decided before it ended the job, whose next call is then refused (S0189 round 1).
 2. **The actions** the blocked screen asked for (Keep the files as they are now, Delete the kept copy, Delete it), in
    order, each on a journal the listing found `.open` (any other is refused `not_open`, or `unlisted` when its folder
-   could not be listed, without a call); a kept journal is not tried, and neither is one whose Keep was refused or
-   failed (S0191): it blocks `failed` (cause `keep_not_done`, with the engine's path and error number), so a press of
-   Keep never undoes, in the same run, the save the user chose to keep. A delete refused or failed leaves its journal
-   to its try (the kept copy or the created file still there stops it again).
+   could not be listed, without a call); a kept journal is not tried, and neither is one whose Keep was refused,
+   failed or lost (S0191): it blocks `failed` (cause `keep_not_done`, with the engine's path and error number when it
+   answered; also when the call was lost, an engine death, our Cancel or a refusal of the op, round 1 V3), so a press
+   of Keep never undoes, in the same run, the save the user chose to keep, and its screen never tells it as an undo.
+   A delete refused or failed leaves its journal to its try (the kept copy or the created file still there stops it
+   again).
 3. **Each journal still `.open` is tried** (`recover_try`), in the listing's order, in the same engine (it runs no
    user code). A record that is not a file or does not decode is not tried: it blocks (`stopped`, cause
    `unreadable`); an error while reading it ends the try `failed`, naming the record (§8.1 "What").
@@ -81,8 +83,8 @@ ENGINE_STOPPED = "engine_stopped"
 """The cause of a `failed` journal whose try ended without an answer (the engine died, or broke the protocol)."""
 UNREADABLE = "unreadable"
 KEEP_NOT_DONE = "keep_not_done"
-"""The cause of a `failed` journal whose Keep in this run was refused or failed (S0191): it is not tried after, so a
-press of Keep never undoes the save the user chose to keep; its next screen offers Keep again and Retry."""
+"""The cause of a `failed` journal whose Keep in this run was refused, failed or lost (S0191): it is not tried after,
+so a press of Keep never undoes the save the user chose to keep; its next screen invites Keep again."""
 
 
 # -- the blocked screen's actions (§8.1 "Afterwards", §11) -----------------------------------------------------------
@@ -337,7 +339,8 @@ class _Run:
                 ):
                     blocking = self._lost(j, out)
                     results.append(ActionResult(action, ActOutcome("failed", blocking.cause, None, None, None)))
-                    settled[where] = blocking
+                    # S0191 round 1 V3: a Keep whose call was lost may have happened; told as a Keep, never an undo
+                    settled[where] = Blocking(j, "failed", KEEP_NOT_DONE) if isinstance(action, Keep) else blocking
                     if not isinstance(out, EngineRefusal):  # died, cancelled, or broke the protocol (verifier r1 O6)
                         self._fresh()
                     continue
