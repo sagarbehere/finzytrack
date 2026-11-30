@@ -131,6 +131,13 @@ class IdleQuit:
         return self.view()
 
 
+class EmptyListing:
+    """The switcher list's port with no registered workspace (`app.api.container.ListingPort`)."""
+
+    def listing(self) -> tuple[()]:
+        return ()
+
+
 @dataclass
 class FakeContainer:
     workspaces: FixedAccess
@@ -141,6 +148,7 @@ class FakeContainer:
     engine: FixedEngine = field(default_factory=FixedEngine)
     switch: IdleSwitch = field(default_factory=IdleSwitch)
     quit: IdleQuit = field(default_factory=IdleQuit)
+    listing: Any = field(default_factory=EmptyListing)
 
 
 class Probe(BaseModel):

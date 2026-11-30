@@ -8,8 +8,10 @@
 // own). Until both the switch and the quit have answered once, the shell is not active: it shows the boot's neutral
 // "Starting" card (or, if a read failed, the failure and Try again), so a page loaded during a switch or a quit never
 // shows the old workspace live (round 1, V2). One key listener runs the shortcuts (INV-33); `?` works in every state, ⌘R in every state but while a switch
-// or a quit runs, the others only once the shell is active; Esc is Stay while a switch offers it (D1).
-import { computed, nextTick, ref, watch, watchEffect } from 'vue'
+// or a quit runs, the others only once the shell is active; Esc is Stay while a switch offers it (D1). ⌘O opens the
+// switcher list (S0196); a boot screen's or a switch end's "Open another workspace" opens it too; a switch that starts
+// closes it.
+import { computed, nextTick, ref, shallowRef, watch, watchEffect } from 'vue'
 import { useRoute } from 'vue-router'
 
 import { TooltipProvider } from '../../components/ui/tooltip'
@@ -20,7 +22,7 @@ import QuitScreen from '../quit/QuitScreen.vue'
 import { useQuit } from '../quit/useQuit'
 import SwitchScreen from '../switch/SwitchScreen.vue'
 import { useSwitch } from '../switch/useSwitch'
-import type { ChoiceAction, ProblemScreen } from '../switch/view'
+import type { ChoiceAction, ProblemScreen, Strip } from '../switch/view'
 import AppSidebar from './AppSidebar.vue'
 import type { ShortcutAction } from './keymap'
 import NoticeBand from './NoticeBand.vue'
@@ -109,6 +111,23 @@ const actions = useShellActions()
 const { apple } = usePlatform()
 const helpOpen = ref(false)
 const workspaceOpen = ref(false)
+/** The switcher list's refused press (S0196), shown in the list; cleared when it opens or closes and by a new press. */
+const listRefusal = shallowRef<Strip | null>(null)
+watch(workspaceOpen, () => {
+  listRefusal.value = null
+})
+// A switch or a quit that starts takes the page: the list closes (its focus is the switch card's then).
+watch(busy, (now) => {
+  if (now) workspaceOpen.value = false
+})
+
+/** A row of the switcher list: a switch to its key, sent once (S0195's press); a refusal shows in the list. */
+function openFromList(key: string): void {
+  listRefusal.value = null
+  sw.open(key, { retry: false }, (strip) => {
+    listRefusal.value = strip
+  })
+}
 const topBar = ref<InstanceType<typeof TopBar> | null>(null)
 const main = ref<HTMLElement | null>(null)
 const sidebar = ref<InstanceType<typeof AppSidebar> | null>(null)
@@ -128,8 +147,13 @@ watch(
   },
 )
 
-/** A choice on a problem screen: Retry and Keep name `problem.target`, Back `problem.back`; Stay acknowledges. */
+/** A choice on a problem screen: Retry and Keep name `problem.target`, Back `problem.back`; Stay acknowledges; Open
+ * another workspace opens the switcher list. */
 function choose(problem: ProblemScreen | null, action: Exclude<ChoiceAction, 'keep'>): void {
+  if (action === 'another') {
+    workspaceOpen.value = true // S0196 (BL-0333): the switcher list, anchored at the workspace's place
+    return
+  }
   if (problem === null) return
   if (action === 'stay') sw.acknowledge()
   else if (action === 'retry' && problem.target !== null) sw.open(problem.target, { retry: true })
@@ -218,6 +242,9 @@ useShortcuts(apple, run)
         v-model:workspace-open="workspaceOpen"
         :active="ready !== null"
         :workspace="workspace"
+        :list-refusal="listRefusal"
+        :return-focus="!busy"
+        @open-workspace="openFromList($event)"
       />
       <div class="flex min-w-0 flex-1 flex-col">
         <TopBar ref="topBar" :active="ready !== null" @go="goFromSearch" />

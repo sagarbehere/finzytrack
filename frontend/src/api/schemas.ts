@@ -12,6 +12,8 @@ export type WorkspaceProblem = NonNullable<Schemas['BootWorkspace']['problem']>
 export type BlockedProblem = Schemas['RecoveryBlockedProblem']
 /** The body of `POST /api/workspaces/{key}/open`: Retry, or a blocked screen's offer by its id (S0191). */
 export type OpenRequest = Schemas['OpenRequest']
+/** The answer of `GET /api/workspaces`: the registered workspaces with their status, or the app's problem (S0196). */
+export type WorkspacesData = Schemas['WorkspacesData']
 /** The answer of `GET /api/app/quiesce` and of the quit's presses (S0189). */
 export type QuitData = Schemas['QuitData']
 /** The body of `POST /api/app/quiesce/anyway`: the facts of the confirmation the user confirmed. */

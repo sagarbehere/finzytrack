@@ -6,9 +6,11 @@
 // server's, except the approved frontend words: "Checking <workspace>…", "Checking for unfinished saves…",
 // "Opening <workspace>…", "Stay in <workspace>", "Back to <workspace>", "Retry", "Keep the files as they are now", and
 // the file list's descriptions of what stands at a path (its kind and size).
-// Not offered, for want of a route (BL-0347): Show both / Show it, so no delete either (B2 enables a delete only after
-// its Show); "Choose its new place…", "Forget" and "Open another workspace" (BL-0342, BL-0333); Copy diagnostics
-// (BL-0333).
+// "Open another workspace" (S0196, BL-0333; the boards BootInShell and the switch mock-up's boot variants) is the last
+// choice on a boot problem of the workspace's own (never the app's problem, where no workspace may open, nor the boot's
+// engine problem) and on a switch's end that left nothing open (no previous workspace, so no Back or Stay); it opens
+// the switcher list. Not offered, for want of a route (BL-0347): Show both / Show it, so no delete either (B2 enables a
+// delete only after its Show); "Choose its new place…" and "Forget" (BL-0342, BL-0333); Copy diagnostics (BL-0333).
 import type { BlockedProblem, BootData, SwitchData, WorkspaceProblem } from '../../api/schemas'
 
 /** A registered workspace the shell can name, and name in a press (`key`; null when the registry does not know it). */
@@ -18,7 +20,8 @@ interface Workspace {
   readonly key: string | null
 }
 
-export type ChoiceAction = 'retry' | 'keep' | 'back' | 'stay'
+/** `another`: Open another workspace (S0196, BL-0333): the shell opens the switcher list; it names no key. */
+export type ChoiceAction = 'retry' | 'keep' | 'back' | 'stay' | 'another'
 
 export interface Choice {
   readonly action: ChoiceAction
@@ -167,6 +170,7 @@ export function switchShell(data: SwitchData | undefined, acknowledged: boolean)
   if (back !== null) choices.push({ action: 'back', label: `Back to ${back.name}` })
   const stays = end.actions.includes('stay') && previous !== null
   if (stays) choices.push({ action: 'stay', label: `Stay in ${previous.name}` })
+  if (previous === null) choices.push(ANOTHER)
   const retryFirst = (end.outcome === 'CANCELLED' || end.outcome === 'NOT_OPENED') && blocked === null
   return {
     kind: 'screen',
@@ -192,9 +196,9 @@ export function switchShell(data: SwitchData | undefined, acknowledged: boolean)
 }
 
 /** The boot's problem screen with its ways out (S0195, BL-0333): Retry for a retryable problem of a workspace the
- * registry knows (the press names its key), and on the blocked screen Retry and Keep as its answer offers them. No
- * Back or Stay at boot (nothing is open), and none for the app's own problem or the boot's engine problem. Null when
- * the boot shows no problem. */
+ * registry knows (the press names its key), and on the blocked screen Retry and Keep as its answer offers them; last,
+ * Open another workspace (S0196). No Back or Stay at boot (nothing is open), and none of these for the app's own
+ * problem or the boot's engine problem. Null when the boot shows no problem. */
 export function bootProblemScreen(data: BootData): ProblemScreen | null {
   const app = data.app.problem
   const engine = data.engine
@@ -211,6 +215,7 @@ export function bootProblemScreen(data: BootData): ProblemScreen | null {
     keep = blocked === null ? null : keepOffer(blocked)
     if (keep !== null) choices.push({ action: 'keep', label: 'Keep the files as they are now' })
   }
+  if (app === null && engine === null && problem !== null) choices.push(ANOTHER)
   return {
     heading: shown.message,
     cause: shown.cause,
@@ -226,6 +231,8 @@ export function bootProblemScreen(data: BootData): ProblemScreen | null {
 }
 
 const nonEmpty = (key: string | null): key is string => key !== null && key !== ''
+
+const ANOTHER: Choice = { action: 'another', label: 'Open another workspace' }
 
 function keepOffer(p: BlockedProblem): ProblemScreen['keep'] {
   if (!p.actions.includes('keep')) return null

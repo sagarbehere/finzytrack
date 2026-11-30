@@ -223,9 +223,10 @@ test.describe('[INV-33] [CAP-UI-NAV] [CAP-UI-HISTORY-BUTTONS] [CAP-UI-SIDEBAR-RE
   test('⌘O opens the workspace menu and the bell opens the notifications; Esc gives focus back', async ({ page }) => {
     const { mod, hint } = await openShell(page)
     await page.keyboard.press(`${mod}+o`)
-    const menu = page.getByRole('dialog', { name: 'Workspace' })
+    // S0196: the menu is the switcher list; the harness's one workspace is the open one
+    const menu = page.getByRole('dialog', { name: 'Workspaces' })
     await expect(menu).toBeVisible()
-    await expect(menu).toContainText('workspace')
+    await expect(menu.getByRole('button', { name: /workspace.*Open now/ })).toBeFocused()
     await checkA11y(page)
     await page.keyboard.press('Escape')
     await expect(menu).toHaveCount(0)

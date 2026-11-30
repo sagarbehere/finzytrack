@@ -254,7 +254,8 @@ test.describe('[CAP-WS-SWITCH] [INV-33] the blocked screen (B2), keyboard only',
     await serve(page, 'POST', '**/api/workspaces/aaaaaaaaaaaaaaaa/open', [S.ASSESSING], presses)
     await page.goto('/accounts')
     const choices = page.getByRole('list', { name: 'What to do' }).getByRole('button')
-    await expect(choices).toHaveText(['1Retry', '2Keep the files as they are now'])
+    // S0196 (BL-0333): Open another workspace is the last choice at boot
+    await expect(choices).toHaveText(['1Retry', '2Keep the files as they are now', '3Open another workspace'])
     await bothThemes(page)
     await choices.first().focus()
     await page.keyboard.press('Enter')

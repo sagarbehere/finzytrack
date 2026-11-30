@@ -48,6 +48,23 @@ async function drawnIn(page: Page, selector: string, token: string): Promise<boo
   )
 }
 
+/** Whether every element `selector` matches (at least one) is drawn in `token` (S0196, BL-0334: every inactive item). */
+async function allDrawnIn(page: Page, selector: string, token: string): Promise<boolean> {
+  return page.evaluate(
+    ([sel, tok]) => {
+      const els = [...document.querySelectorAll(sel)]
+      if (els.length === 0) throw new Error(`no ${sel}`)
+      const probe = document.createElement('span')
+      probe.style.color = `var(--${tok})`
+      document.body.append(probe)
+      const want = getComputedStyle(probe).color
+      probe.remove()
+      return els.every((el) => getComputedStyle(el).color === want)
+    },
+    [selector, token] as const,
+  )
+}
+
 test.describe('[CAP-DATA-BOOT] boot states inside the shell', () => {
   test('the harness workspace boots READY through the real sidecar and the shell is active', async ({ page }) => {
     await page.goto('/accounts')
@@ -145,9 +162,10 @@ test.describe('[CAP-DATA-BOOT] boot states inside the shell', () => {
         await expect(page.getByRole('heading', { level: 1 })).toHaveText('Welcome to Finzytrack')
       }
       await expect(nav(page).getByRole('link')).toHaveCount(0)
-      // The inactive items are drawn in muted-foreground (visual-language §5; S0175 verifier F1, F2), and the window
-      // title names the screen (F7).
-      expect(await drawnIn(page, 'nav [aria-disabled="true"]', 'muted-foreground')).toBe(true)
+      // Every inactive item, Settings included, is drawn in muted-foreground (visual-language §5; S0175 verifier F1,
+      // F2; S0196, BL-0334: light here, dark below), and the window title names the screen (F7).
+      await expect(nav(page).locator('[aria-disabled="true"]')).toHaveCount(9)
+      expect(await allDrawnIn(page, 'nav [aria-disabled="true"]', 'muted-foreground')).toBe(true)
       await expect(page).toHaveTitle(await page.getByRole('heading', { level: 1 }).innerText())
       await expect(page.getByRole('combobox', { name: `Search (${hint('K')})` })).toBeDisabled()
       await page.keyboard.press(`${mod}+1`)
@@ -160,6 +178,7 @@ test.describe('[CAP-DATA-BOOT] boot states inside the shell', () => {
       await page.emulateMedia({ colorScheme: 'dark' })
       await expect(page.locator('html')).toHaveClass(/(^|\s)dark(\s|$)/)
       await settled(page)
+      expect(await allDrawnIn(page, 'nav [aria-disabled="true"]', 'muted-foreground')).toBe(true)
       await checkA11y(page)
     })
   }

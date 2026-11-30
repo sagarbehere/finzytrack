@@ -674,6 +674,46 @@ class ManifestTest(EnvMixin):
         self.assertRegex(data["lineage_id"], r"^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$")
 
 
+class SecondWorkspaceTest(EnvMixin):
+    """S0196: the second workspace is a folder this run made, a copy of the demo under its own lineage."""
+
+    def test_the_second_boot_targets_the_second_folder_and_only_one_this_run_made(self) -> None:
+        root = harness.TempRoot(self.base)
+        dirs = harness.Dirs.make(root)
+        second = root.make_dir("second")
+        frozen = datetime(2026, 4, 1, 4, 30, tzinfo=UTC)
+        argv = harness.backend_argv(root, dirs, frozen, second)
+        self.assertEqual(argv[argv.index("--workspace") + 1], str(second))
+        with self.assertRaises(harness.Refused):
+            harness.backend_argv(root, dirs, frozen, self.live)
+
+    def test_the_copy_has_the_demo_files_and_its_own_lineage(self) -> None:
+        root = harness.TempRoot(self.base)
+        dirs = harness.Dirs.make(root)
+        (dirs.workspace / "main.beancount").write_text("; demo\n", encoding="utf-8")
+        (dirs.workspace / "sub").mkdir()
+        (dirs.workspace / "sub" / "a.beancount").write_text("; a\n", encoding="utf-8")
+        second = root.make_dir("second")
+        harness.copy_workspace(root, dirs.workspace, second)
+        harness.write_manifest(root, dirs, second)
+        harness.write_manifest(root, dirs)
+        self.assertEqual((second / "sub" / "a.beancount").read_text("utf-8"), "; a\n")
+        lineage = [json.loads((d / ".finzytrack" / "workspace.json").read_text("utf-8"))["lineage_id"]
+                   for d in (dirs.workspace, second)]
+        self.assertNotEqual(lineage[0], lineage[1])
+
+    def test_the_copy_refuses_a_link_and_a_folder_this_run_did_not_make(self) -> None:
+        root = harness.TempRoot(self.base)
+        dirs = harness.Dirs.make(root)
+        second = root.make_dir("second")
+        with self.assertRaises(harness.Refused):
+            harness.copy_workspace(root, dirs.workspace, self.live)
+        if os.name != "nt":
+            (dirs.workspace / "link").symlink_to(self.live)
+            with self.assertRaises(harness.Refused):
+                harness.copy_workspace(root, dirs.workspace, second)
+
+
 class EndToEndTest(EnvMixin):
     def test_a_run_starts_isolated_and_leaves_nothing_behind(self) -> None:
         # An INV-24 enforcement file never switches a test off: a missing backend venv fails, it does not skip.

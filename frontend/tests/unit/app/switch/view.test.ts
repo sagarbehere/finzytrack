@@ -124,7 +124,11 @@ describe('[CAP-WS-SWITCH] the switch screen per answer', () => {
     })
     expect(p.choices.map((c) => c.action)).toEqual(['retry', 'back'])
     const none = problem(S.NOT_OPENED_FROM_NONE)
-    expect(none.choices.map((c) => c.action)).toEqual(['retry'])
+    // S0196 (BL-0333): nothing is open to go back to, so the boot's way out is offered instead of Back
+    expect(none.choices).toEqual([
+      { action: 'retry', label: 'Retry' },
+      { action: 'another', label: 'Open another workspace' },
+    ])
     expect(none.back).toBeNull()
   })
 
@@ -237,23 +241,27 @@ describe('[CAP-WS-SWITCH] the switch screen per answer', () => {
 describe("[CAP-DATA-BOOT] the boot screen's ways out (S0195; BL-0333)", () => {
   it('a retryable problem of a registered workspace offers Retry, naming its key', () => {
     const p = bootProblemScreen(bootAnswers.LEDGER_UNAVAILABLE)
-    expect(p?.choices).toEqual([{ action: 'retry', label: 'Retry' }])
+    expect(p?.choices).toEqual([
+      { action: 'retry', label: 'Retry' },
+      { action: 'another', label: 'Open another workspace' },
+    ])
     expect(p?.target).toBe('aaaaaaaaaaaaaaaa')
   })
 
   it('the blocked boot screen offers Retry and Keep, never Back or Stay (nothing is open)', () => {
     const p = bootProblemScreen(bootAnswers.RECOVERY_BLOCKED)
-    expect(p?.choices.map((c) => c.action)).toEqual(['retry', 'keep'])
+    expect(p?.choices.map((c) => c.action)).toEqual(['retry', 'keep', 'another'])
     expect(p?.files).toEqual([]) // the blocked layout; this answer's try saw no file (no inspection)
   })
 
-  it("no way out without a key, for the app's own problem, the engine's, or a problem that is not retryable", () => {
+  it("no Retry or Keep without a key, for the app's own problem, the engine's, or a problem that is not retryable", () => {
     const blocked = bootAnswers.RECOVERY_BLOCKED
     if (!blocked.workspace) throw new Error('fixture')
-    expect(bootProblemScreen({ ...blocked, workspace: { ...blocked.workspace, key: null } })?.choices).toEqual([])
+    const keyless = bootProblemScreen({ ...blocked, workspace: { ...blocked.workspace, key: null } })
+    expect(keyless?.choices.map((c) => c.action)).toEqual(['another']) // S0196: it names no key
     expect(bootProblemScreen(bootAnswers.APP_CONFIG_INVALID)?.choices).toEqual([])
     expect(bootProblemScreen(bootAnswers.ENGINE_UNAVAILABLE)?.choices).toEqual([])
-    expect(bootProblemScreen(bootAnswers.NEWER_WORKSPACE)?.choices).toEqual([])
+    expect(bootProblemScreen(bootAnswers.NEWER_WORKSPACE)?.choices.map((c) => c.action)).toEqual(['another'])
     expect(bootProblemScreen(readyAnswer)).toBeNull()
     // The boot's engine problem is what shows, even when the workspace has a key: no Retry from it.
     const withKey = bootAnswers.ENGINE_UNAVAILABLE
@@ -264,6 +272,53 @@ describe("[CAP-DATA-BOOT] the boot screen's ways out (S0195; BL-0333)", () => {
       problem: null,
     }
     expect(bootProblemScreen({ ...withKey, workspace: { ...ws, key: 'aaaaaaaaaaaaaaaa' } })?.choices).toEqual([])
+  })
+})
+
+describe('[CAP-DATA-BOOT] Open another workspace (S0196; BL-0333; the boards BootInShell and the switch mock-up)', () => {
+  const another = { action: 'another', label: 'Open another workspace' }
+
+  it("is the last choice on every boot problem of the workspace's own, with or without its key", () => {
+    const own = Object.entries(bootAnswers).filter(
+      ([, a]) => a.app.problem === null && a.engine === null && a.workspace?.problem != null,
+    )
+    expect(own.map(([name]) => name).sort()).toEqual(
+      [
+        'LEDGER_CHANGING',
+        'LEDGER_UNAVAILABLE',
+        'NEWER_WORKSPACE',
+        'NOT_OPENED',
+        'RECOVERY_BLOCKED',
+        'WS_CONFIG_INVALID',
+      ].sort(),
+    )
+    for (const [, answer] of own) expect(bootProblemScreen(answer)?.choices.at(-1)).toEqual(another)
+  })
+
+  it("is never offered for the app's own problem (no workspace may open) nor the boot's engine problem", () => {
+    for (const name of [
+      'APP_CONFIG_INVALID',
+      'NEWER_APP_STATE',
+      'APP_CONFIG_UNREADABLE',
+      'ENGINE_UNAVAILABLE',
+    ] as const)
+      expect(bootProblemScreen(bootAnswers[name])?.choices).not.toContainEqual(another)
+  })
+
+  it('on a switch end only when nothing was open before it: never beside Back or Stay', () => {
+    for (const [name, answer] of Object.entries(S)) {
+      const shell = switchShell(answer, false)
+      if (shell.kind !== 'screen' || shell.screen.kind !== 'problem') continue
+      const choices = shell.screen.problem.choices
+      const offered = choices.some((c) => c.action === 'another')
+      expect(offered, name).toBe(answer.previous === null)
+      if (offered)
+        expect(
+          choices.some((c) => c.action === 'back' || c.action === 'stay'),
+          name,
+        ).toBe(false)
+    }
+    expect(problem(S.NOT_OPENED_FROM_NONE).choices.at(-1)).toEqual(another)
   })
 })
 

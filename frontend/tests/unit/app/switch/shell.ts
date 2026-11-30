@@ -5,12 +5,13 @@ import { flushPromises, mount } from '@vue/test-utils'
 import { createMemoryHistory } from 'vue-router'
 
 import App from '../../../../src/App.vue'
-import type { BootData, QuitData, SwitchData } from '../../../../src/api/schemas'
+import type { BootData, QuitData, SwitchData, WorkspacesData } from '../../../../src/api/schemas'
 import { installShellApp } from '../../../../src/app/install'
 import { readyAnswer } from '../../fixtures/boot'
 import { quitAnswers as Q, switchAnswers as S } from '../../fixtures/switch'
+import { workspacesAnswers as W } from '../../fixtures/workspaces'
 
-export type Body = BootData | SwitchData | QuitData | { status: number; error: object }
+export type Body = BootData | SwitchData | QuitData | WorkspacesData | { status: number; error: object }
 
 interface Sent {
   method: string
@@ -80,7 +81,13 @@ export function fakeServer(routes: Record<string, Answer[]>) {
 }
 
 export function routes(over: Record<string, Answer[]>): Record<string, Answer[]> {
-  return { 'GET /api/boot': [readyAnswer], 'GET /api/switch': [S.IDLE], 'GET /api/app/quiesce': [Q.IDLE], ...over }
+  return {
+    'GET /api/boot': [readyAnswer],
+    'GET /api/switch': [S.IDLE],
+    'GET /api/app/quiesce': [Q.IDLE],
+    'GET /api/workspaces': [W.FOUR],
+    ...over,
+  }
 }
 
 const mounted: { unmount(): void }[] = []

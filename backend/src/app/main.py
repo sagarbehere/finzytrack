@@ -92,8 +92,9 @@ from fastapi import FastAPI
 
 from app.api import ApiContainer, create_app
 from app.api.callers import Callers, valid_token
-from app.api.container import EngineStatusSource, QuitPort, SwitchPort
+from app.api.container import EngineStatusSource, ListingPort, QuitPort, SwitchPort
 from app.boot.core import assess_app
+from app.boot.listing import WorkspaceLister
 from app.boot.opening import BootOpener, boot_target
 from app.boot.sequence import Boot, BootStatus
 from app.boot.switching import Switcher
@@ -167,6 +168,7 @@ class SidecarContainer:
     engine: EngineStatusSource  # `/health`'s live engine status (BL-0094): the engine client
     switch: SwitchPort  # the switch's shell (S0188)
     quit: QuitPort  # the quit's actions over the scheduler (S0189)
+    listing: ListingPort  # the switcher's list (S0196)
 
 
 @dataclass(frozen=True, slots=True)
@@ -409,6 +411,7 @@ def wire(args: Args, folder: AppFolder, log: EventSink, app_version: str) -> Wir
             engine=engine,
             switch=switch,
             quit=Quit(jobs),
+            listing=WorkspaceLister(registry, workspaces, app_problem),
         ),
     )
 

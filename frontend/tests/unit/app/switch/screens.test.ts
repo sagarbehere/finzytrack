@@ -245,6 +245,7 @@ describe('[CAP-WS-SWITCH] [INV-33] the blocked screen (B2)', () => {
     expect(choices.map((b) => [...b.querySelectorAll('span')].map((x) => x.textContent.trim()).join(' '))).toEqual([
       '1 Retry',
       '2 Keep the files as they are now',
+      '3 Open another workspace', // S0196 (BL-0333)
     ])
     ;(choices[0] as HTMLElement).click()
     await settle()

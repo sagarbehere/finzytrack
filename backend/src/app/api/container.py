@@ -11,6 +11,7 @@ from collections.abc import Callable
 from dataclasses import dataclass
 from typing import Protocol
 
+from app.boot.listing import Listing
 from app.boot.sequence import BootStatus
 from app.boot.switching import SwitchView
 from app.platform.engine_jobs.queue import QuitFacts
@@ -50,6 +51,12 @@ class QuitPort(Protocol):
     def anyway(self, confirmed: QuitFacts) -> QuitView: ...
 
 
+class ListingPort(Protocol):
+    """What the switcher's list needs (`app.api.workspaces`; `app.boot.listing.WorkspaceLister`, S0196)."""
+
+    def listing(self) -> Listing: ...
+
+
 class ApiContainer(Protocol):
     @property
     def app_version(self) -> str: ...
@@ -74,6 +81,9 @@ class ApiContainer(Protocol):
 
     @property
     def quit(self) -> QuitPort: ...
+
+    @property
+    def listing(self) -> ListingPort: ...
 
 
 type ContainerFactory = Callable[[], ApiContainer]

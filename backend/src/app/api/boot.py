@@ -465,8 +465,9 @@ def _not_checked_follows(cause: NotRecovered, engine: EngineUnavailableDetails |
     return {}
 
 
-def _app_problem(problem: AppProblem) -> AppBootProblem:
-    """The app's problem: the registry's words for its code, the cause naming the file, and its details (S0183)."""
+def app_problem_answer(problem: AppProblem) -> AppBootProblem:
+    """The app's problem: the registry's words for its code, the cause naming the file, and its details (S0183; also
+    the switcher list's answer while the registry is refused, S0196)."""
     match problem:
         case AppConfigInvalid(path=path, reason=reason, field=field):
             return AppConfigInvalidProblem.model_validate(
@@ -489,7 +490,7 @@ def boot_data(state: BootState, version: str) -> BootData:
     """The answer for `state` (pure)."""
     problem = state.app if isinstance(state, Ended) else None
     app = AppBoot(
-        phase=app_phase(state), version=version, problem=_app_problem(problem) if problem is not None else None
+        phase=app_phase(state), version=version, problem=app_problem_answer(problem) if problem is not None else None
     )
     match state:
         case Recovering():

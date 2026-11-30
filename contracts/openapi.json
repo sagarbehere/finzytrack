@@ -1688,6 +1688,22 @@
         "title": "Envelope[SwitchData]",
         "type": "object"
       },
+      "Envelope_WorkspacesData_": {
+        "properties": {
+          "data": {
+            "$ref": "#/components/schemas/WorkspacesData"
+          },
+          "meta": {
+            "$ref": "#/components/schemas/Meta"
+          }
+        },
+        "required": [
+          "data",
+          "meta"
+        ],
+        "title": "Envelope[WorkspacesData]",
+        "type": "object"
+      },
       "ErrorEnvelope": {
         "properties": {
           "error": {
@@ -4306,6 +4322,44 @@
         "title": "ValidationFailedError",
         "type": "object"
       },
+      "WorkspaceEntry": {
+        "description": "A registered workspace in the switcher: `key` what `POST /api/workspaces/{key}/open` takes, `name` and `path`\nto show, `pinned` the user's pin, `status` and its words `status_text`.",
+        "properties": {
+          "key": {
+            "title": "Key",
+            "type": "string"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          },
+          "path": {
+            "title": "Path",
+            "type": "string"
+          },
+          "pinned": {
+            "title": "Pinned",
+            "type": "boolean"
+          },
+          "status": {
+            "$ref": "#/components/schemas/WorkspaceStatus"
+          },
+          "status_text": {
+            "title": "Status Text",
+            "type": "string"
+          }
+        },
+        "required": [
+          "key",
+          "name",
+          "path",
+          "pinned",
+          "status",
+          "status_text"
+        ],
+        "title": "WorkspaceEntry",
+        "type": "object"
+      },
       "WorkspaceNotOpenDetails": {
         "description": "The workspace named is registered but not open (ADR-0063). `open_workspace`: the workspace a request may name\nnow, or, while a switch runs, the one being opened; none when no workspace is open. `switching`: a switch is\nrunning.",
         "properties": {
@@ -4729,6 +4783,15 @@
           }
         ]
       },
+      "WorkspaceStatus": {
+        "enum": [
+          "OPEN_NOW",
+          "AVAILABLE",
+          "UNAVAILABLE",
+          "BLOCKED"
+        ],
+        "type": "string"
+      },
       "WorkspaceUnknownError": {
         "properties": {
           "class": {
@@ -4797,6 +4860,34 @@
           "correlation_id"
         ],
         "title": "WorkspaceUnknownError",
+        "type": "object"
+      },
+      "WorkspacesData": {
+        "description": "The list, the last opened first; `problem` the app's own problem (then the list is empty).",
+        "properties": {
+          "problem": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/AppBootProblem"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "workspaces": {
+            "items": {
+              "$ref": "#/components/schemas/WorkspaceEntry"
+            },
+            "title": "Workspaces",
+            "type": "array"
+          }
+        },
+        "required": [
+          "workspaces",
+          "problem"
+        ],
+        "title": "WorkspacesData",
         "type": "object"
       },
       "WriteRefusedCheckFailedError": {
@@ -5460,6 +5551,36 @@
           }
         },
         "summary": "Stay",
+        "x-ft-scope": "app",
+        "x-ft-writes": "none"
+      }
+    },
+    "/api/workspaces": {
+      "get": {
+        "operationId": "workspaces_api_workspaces_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Envelope_WorkspacesData_"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "An error, in the envelope (ARCHITECTURE.md §6)."
+          }
+        },
+        "summary": "Workspaces",
         "x-ft-scope": "app",
         "x-ft-writes": "none"
       }

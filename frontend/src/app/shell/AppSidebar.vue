@@ -1,6 +1,6 @@
 <script setup lang="ts">
 // The sidebar (CAP-UI-NAV, CAP-UI-SIDEBAR-RESIZE; S0175; the board `ShellChosen.dc.html`): the app name, the
-// workspace (its menu; the switch is BL-0102's), the eight pages with their shortcut hints, Settings at the bottom,
+// workspace (its switcher list, S0196), the eight pages with their shortcut hints, Settings at the bottom,
 // and the edge that resizes it by pointer or keyboard. The pages are one Tab stop with ↑/↓ between them (INV-33).
 // While the boot has not ended READY the menu is inactive: names only, no links (the board `BootInShell.dc.html`).
 import {
@@ -20,6 +20,7 @@ import { useRoute } from 'vue-router'
 
 import { browserStorage } from '../../platform/storage'
 import type { BootWorkspace } from '../boot/view'
+import type { Strip } from '../switch/view'
 import { PAGES, SETTINGS, type PageId } from './pages'
 import { usePlatform } from './platform'
 import { rovingIndex } from './roving'
@@ -27,7 +28,14 @@ import { createSidebarWidth, MAX_WIDTH, MIN_WIDTH } from './sidebarWidth'
 import { useSidebarEdge } from './useSidebarEdge'
 import WorkspaceMenu from './WorkspaceMenu.vue'
 
-const props = defineProps<{ active: boolean; workspace: BootWorkspace | null }>()
+const props = defineProps<{
+  active: boolean
+  workspace: BootWorkspace | null
+  /** The switcher list's refused press and whether it gives focus back on close (S0196; WorkspaceMenu). */
+  listRefusal: Strip | null
+  returnFocus: boolean
+}>()
+const emit = defineEmits<{ openWorkspace: [key: string] }>()
 const workspaceOpen = defineModel<boolean>('workspaceOpen', { default: false })
 
 const ICONS: Record<PageId, LucideIcon> = {
@@ -79,7 +87,8 @@ function focusWorkspace(): void {
 defineExpose({ focusWorkspace })
 
 // One class string per state, so no two colour classes compete (S0175 verifier F1): the current page by its
-// `aria-current` (an attribute selector outranks the plain colour), an inactive item in `muted-foreground`.
+// `aria-current` (an attribute selector outranks the plain colour), an inactive item in `muted-foreground` (Settings
+// too: S0196, BL-0334).
 const base = 'flex items-center gap-3 rounded-lg px-3 py-2 font-medium'
 const itemClass = `${base} text-sidebar-foreground hover:bg-accent focus-visible:outline-2 focus-visible:outline-offset-[-2px] aria-[current=page]:bg-sidebar-accent aria-[current=page]:text-sidebar-accent-foreground aria-[current=page]:font-semibold`
 const inactiveClass = `${base} text-muted-foreground`
@@ -93,7 +102,14 @@ const inactiveClass = `${base} text-muted-foreground`
     :style="{ width: `${String(width.px.value)}px` }"
   >
     <div class="text-brand px-3 font-bold tracking-tight">Finzytrack</div>
-    <WorkspaceMenu v-model:open="workspaceOpen" :workspace="props.workspace" :active="props.active" />
+    <WorkspaceMenu
+      v-model:open="workspaceOpen"
+      :workspace="props.workspace"
+      :active="props.active"
+      :refusal="props.listRefusal"
+      :return-focus="props.returnFocus"
+      @open-workspace="emit('openWorkspace', $event)"
+    />
 
     <ul v-if="props.active" ref="list" class="flex flex-col gap-0.5">
       <li v-for="(page, i) in PAGES" :key="page.id">
@@ -133,7 +149,7 @@ const inactiveClass = `${base} text-muted-foreground`
         <span class="flex-1">{{ SETTINGS.label }}</span>
         <span aria-hidden="true" class="text-muted-foreground text-xs font-medium">{{ hint(SETTINGS.key) }}</span>
       </RouterLink>
-      <span v-else aria-disabled="true" :class="itemClass" class="text-muted-foreground hover:bg-transparent">
+      <span v-else aria-disabled="true" :class="inactiveClass">
         <Settings aria-hidden="true" class="size-5 shrink-0" :stroke-width="1.7" />
         <span class="flex-1">{{ SETTINGS.label }}</span>
       </span>

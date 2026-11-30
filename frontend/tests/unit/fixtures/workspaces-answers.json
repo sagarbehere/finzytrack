@@ -1,0 +1,80 @@
+{
+  "FOUR": {
+    "workspaces": [
+      {
+        "key": "aaaaaaaaaaaaaaaa",
+        "name": "Personal",
+        "path": "/books/Personal",
+        "pinned": true,
+        "status": "OPEN_NOW",
+        "status_text": "Open now"
+      },
+      {
+        "key": "bbbbbbbbbbbbbbbb",
+        "name": "Business",
+        "path": "/books/Business",
+        "pinned": false,
+        "status": "AVAILABLE",
+        "status_text": "Available"
+      },
+      {
+        "key": "cccccccccccccccc",
+        "name": "Archive",
+        "path": "/books/Archive",
+        "pinned": false,
+        "status": "UNAVAILABLE",
+        "status_text": "Unavailable"
+      },
+      {
+        "key": "dddddddddddddddd",
+        "name": "Family 2025",
+        "path": "/books/Family",
+        "pinned": true,
+        "status": "BLOCKED",
+        "status_text": "Blocked"
+      }
+    ],
+    "problem": null
+  },
+  "NONE_OPEN": {
+    "workspaces": [
+      {
+        "key": "bbbbbbbbbbbbbbbb",
+        "name": "Business",
+        "path": "/books/Business",
+        "pinned": false,
+        "status": "AVAILABLE",
+        "status_text": "Available"
+      },
+      {
+        "key": "aaaaaaaaaaaaaaaa",
+        "name": "Personal",
+        "path": "/books/Personal",
+        "pinned": true,
+        "status": "AVAILABLE",
+        "status_text": "Available"
+      }
+    ],
+    "problem": null
+  },
+  "EMPTY": {
+    "workspaces": [],
+    "problem": null
+  },
+  "APP_PROBLEM": {
+    "workspaces": [],
+    "problem": {
+      "message": "Finzytrack cannot open any workspace: its list of workspaces is from a newer version.",
+      "data_safe": true,
+      "next_step": "Update Finzytrack. Or put back workspaces.json from a backup made by this version, then open Finzytrack again.",
+      "retryable": false,
+      "cause": "The file /app/workspaces.json was saved in a newer format. Finzytrack does not change it.",
+      "code": "NEWER_APP_STATE",
+      "details": {
+        "format": 2,
+        "min_reader": 2,
+        "path": "/app/workspaces.json"
+      }
+    }
+  }
+}

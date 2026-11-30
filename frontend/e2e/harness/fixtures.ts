@@ -40,8 +40,11 @@ interface Launched {
   child: ChildProcessWithoutNullStreams
 }
 
-function launch(tz: string, plantUnfinishedSave: boolean): Promise<Launched> {
-  const extra = plantUnfinishedSave ? ['--plant-unfinished-save'] : []
+function launch(tz: string, plantUnfinishedSave: boolean, secondWorkspace: boolean): Promise<Launched> {
+  const extra = [
+    ...(plantUnfinishedSave ? ['--plant-unfinished-save'] : []),
+    ...(secondWorkspace ? ['--second-workspace'] : []),
+  ]
   const child = spawn(PYTHON, [LAUNCHER, '--tz', tz, ...extra], { cwd: REPO, stdio: 'pipe' })
   let stderr = ''
   child.stderr.on('data', (chunk: Buffer) => (stderr += chunk.toString()))
@@ -189,14 +192,16 @@ type NewContext = Browser['newContext']
 
 export const test = base.extend<
   { demo: Demo; llm: Llm; problems: string[]; guard: undefined },
-  { run: Run; launched: Launched; plantUnfinishedSave: boolean }
+  { run: Run; launched: Launched; plantUnfinishedSave: boolean; secondWorkspace: boolean }
 >({
   // S0184: a run whose demo holds an interrupted save the boot's recover-all undoes (scripts/acceptance/launcher.py)
   plantUnfinishedSave: [false, { scope: 'worker', option: true }],
+  // S0196: a run whose registry holds a second workspace, `<root>/second` (a copy of the demo), for a real switch
+  secondWorkspace: [false, { scope: 'worker', option: true }],
   launched: [
-    async ({ plantUnfinishedSave }, use, workerInfo) => {
+    async ({ plantUnfinishedSave, secondWorkspace }, use, workerInfo) => {
       const tz = workerInfo.project.use.timezoneId ?? 'America/Los_Angeles'
-      const launched = await launch(tz, plantUnfinishedSave)
+      const launched = await launch(tz, plantUnfinishedSave, secondWorkspace)
       try {
         await use(launched)
       } finally {

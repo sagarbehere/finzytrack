@@ -75,7 +75,7 @@ watch(
         <Button
           v-for="(c, i) in props.problem.choices"
           :key="c.action"
-          :variant="i === 0 ? 'default' : c.action === 'stay' ? 'ghost' : 'outline'"
+          :variant="i === 0 ? 'default' : c.action === 'stay' || c.action === 'another' ? 'ghost' : 'outline'"
           @click="c.action !== 'keep' && emit('choose', c.action)"
           >{{ c.label }}</Button
         >

@@ -103,6 +103,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/workspaces": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Workspaces */
+        get: operations["workspaces_api_workspaces_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/workspaces/{key}/open": {
         parameters: {
             query?: never;
@@ -804,6 +821,11 @@ export interface components {
         /** Envelope[SwitchData] */
         Envelope_SwitchData_: {
             data: components["schemas"]["SwitchData"];
+            meta: components["schemas"]["Meta"];
+        };
+        /** Envelope[WorkspacesData] */
+        Envelope_WorkspacesData_: {
+            data: components["schemas"]["WorkspacesData"];
             meta: components["schemas"]["Meta"];
         };
         /** ErrorEnvelope */
@@ -1772,6 +1794,24 @@ export interface components {
             retryable: boolean;
         };
         /**
+         * WorkspaceEntry
+         * @description A registered workspace in the switcher: `key` what `POST /api/workspaces/{key}/open` takes, `name` and `path`
+         *     to show, `pinned` the user's pin, `status` and its words `status_text`.
+         */
+        WorkspaceEntry: {
+            /** Key */
+            key: string;
+            /** Name */
+            name: string;
+            /** Path */
+            path: string;
+            /** Pinned */
+            pinned: boolean;
+            status: components["schemas"]["WorkspaceStatus"];
+            /** Status Text */
+            status_text: string;
+        };
+        /**
          * WorkspaceNotOpenDetails
          * @description The workspace named is registered but not open (ADR-0063). `open_workspace`: the workspace a request may name
          *     now, or, while a switch runs, the one being opened; none when no workspace is open. `switching`: a switch is
@@ -1915,6 +1955,8 @@ export interface components {
         /** @enum {string} */
         WorkspacePhase: "OPENING" | "READY" | "WARMING" | "NOT_OPENED" | "LEDGER_UNAVAILABLE" | "WS_CONFIG_INVALID" | "NEWER_WORKSPACE" | "RECOVERY_BLOCKED";
         WorkspaceProblem: components["schemas"]["LedgerUnavailableProblem"] | components["schemas"]["WsConfigInvalidProblem"] | components["schemas"]["NewerWorkspaceProblem"] | components["schemas"]["RecoveryBlockedProblem"] | components["schemas"]["LedgerChangingProblem"] | components["schemas"]["WritesPausedProblem"] | components["schemas"]["InternalProblem"] | components["schemas"]["EngineStoppedProblem"] | components["schemas"]["EngineUnavailableProblem"] | components["schemas"]["JobCancelledProblem"] | components["schemas"]["WorkspaceNotOpenedProblem"];
+        /** @enum {string} */
+        WorkspaceStatus: "OPEN_NOW" | "AVAILABLE" | "UNAVAILABLE" | "BLOCKED";
         /** WorkspaceUnknownError */
         WorkspaceUnknownError: {
             /**
@@ -1943,6 +1985,15 @@ export interface components {
             retry_after_ms: number | null;
             /** Retryable */
             retryable: boolean;
+        };
+        /**
+         * WorkspacesData
+         * @description The list, the last opened first; `problem` the app's own problem (then the list is empty).
+         */
+        WorkspacesData: {
+            problem: components["schemas"]["AppBootProblem"] | null;
+            /** Workspaces */
+            workspaces: components["schemas"]["WorkspaceEntry"][];
         };
         /** WriteRefusedCheckFailedError */
         WriteRefusedCheckFailedError: {
@@ -2322,6 +2373,35 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["Envelope_SwitchData_"];
+                };
+            };
+            /** @description An error, in the envelope (ARCHITECTURE.md §6). */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+        };
+    };
+    workspaces_api_workspaces_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Envelope_WorkspacesData_"];
                 };
             };
             /** @description An error, in the envelope (ARCHITECTURE.md §6). */

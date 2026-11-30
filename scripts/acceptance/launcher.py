@@ -4,7 +4,7 @@
 One run per Playwright worker (`frontend/e2e/harness/`), started with the backend venv's Python:
 
     backend/.venv/bin/python scripts/acceptance/launcher.py [--tz America/Los_Angeles | --tz Asia/Kolkata] [--keep]
-                                                            [--plant-unfinished-save]
+                                                            [--plant-unfinished-save] [--second-workspace]
 
 It creates a fresh temp root, generates a fresh demo workspace into it (`backend/scripts/gen_demo.py`, anchored at
 the frozen local date, with its workspace manifest, S0175), starts an OpenAI-compatible LLM stub and the main sidecar (`python -m app.main`) on
@@ -35,6 +35,10 @@ The checks remove whole classes of risk (EP-30) rather than modelling paths:
   into the demo's `main.beancount` with its journal in this run's app folder and leaves the record `.open`, as a crash
   right before a save's close does; the boot's recover-all then undoes it before the open. Only into folders this run
   made.
+- A second workspace (`--second-workspace`, S0196): the demo's files are copied into a second folder this run made,
+  with its own manifest and lineage; the sidecar boots it once and is stopped cleanly (its open records it in the
+  registry), then the run's sidecar boots the demo, so the registry holds both and the switcher lists both. Its folder
+  is `<root>/second`; the ready line is unchanged.
 Exit status: 0 after a clean stop, 2 when refused or when a step failed.
 """
 
@@ -301,12 +305,13 @@ def wait_for_engine(log: Path, proc: subprocess.Popen[Any], timeout: float = ENG
         tick.wait(0.05)
 
 
-def backend_argv(root: TempRoot, dirs: Dirs, frozen: datetime) -> list[str]:
-    """The sidecar's command: port 0, and only folders this run made (ARCHITECTURE.md §5 args)."""
+def backend_argv(root: TempRoot, dirs: Dirs, frozen: datetime, workspace: Path | None = None) -> list[str]:
+    """The sidecar's command: port 0, and only folders this run made (ARCHITECTURE.md §5 args). `workspace`: the boot's
+    target, the demo unless given (S0196: the second workspace's first boot)."""
     return [str(backend_python()), "-I", "-B", "-m", "app.main",
             "--app-local-data", str(root.check_own(dirs.app_local_data)),
             "--app-cache", str(root.check_own(dirs.app_cache)),
-            "--workspace", str(root.check_own(dirs.workspace)),
+            "--workspace", str(root.check_own(dirs.workspace if workspace is None else workspace)),
             "--port", "0", "--frozen-clock", frozen.isoformat(), "--engine-venv", str(ENGINE_VENV),
             "--shell-token-env", TOKEN_VAR]
 
@@ -359,12 +364,47 @@ def generate_demo(kids: Children, root: TempRoot, dirs: Dirs, today: date, env: 
     shutil.rmtree(stage)
 
 
-def write_manifest(root: TempRoot, dirs: Dirs) -> None:
+def copy_workspace(root: TempRoot, source: Path, dest: Path) -> None:
+    """S0196: the demo's files copied into another folder this run made (plain files and folders only), before either
+    has its manifest, so the second workspace holds the same ledger under its own lineage."""
+    src, out = root.check_own(source), root.check_own(dest)
+    for item in sorted(src.rglob("*")):
+        st = os.lstat(item)
+        target = out / item.relative_to(src)
+        if stat.S_ISDIR(st.st_mode):
+            target.mkdir()
+        elif stat.S_ISREG(st.st_mode):
+            shutil.copyfile(item, target)
+        else:
+            raise Refused(f"the demo holds {item.relative_to(src)}, which is not a plain file or folder")
+
+
+def boot_once(kids: Children, root: TempRoot, dirs: Dirs, frozen: datetime, env: dict[str, str],
+              workspace: Path) -> None:
+    """S0196: the sidecar boots `workspace` once (its open records it in the registry), then stops cleanly, so the
+    run's own sidecar starts with two registered workspaces: the switcher lists both and a switch can open the other.
+    The same checks as the run's own start (handshake, engine verdict, health, a READY boot); the token is used only
+    for this start."""
+    token = new_token()
+    with (root.path / "second-boot.log").open("wb") as log:
+        proc = kids.spawn(backend_argv(root, dirs, frozen, workspace), cwd=root.path, env=sidecar_env(env, token),
+                          stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=log, text=True)
+    port, version = read_handshake(proc, timeout=30)
+    wait_for_engine(log_file(dirs), proc)
+    probe(port, version, token)
+    probe_boot(port, token)
+    kids.stop(proc)
+    if proc.returncode != 0:
+        raise Refused(f"the second workspace's boot did not stop cleanly ({proc.returncode})")
+
+
+def write_manifest(root: TempRoot, dirs: Dirs, folder: Path | None = None) -> None:
     """The demo folder becomes a Finzytrack workspace (S0175): its manifest, `.finzytrack/workspace.json` in format 1
     (`app.workspaces.format.manifest`; the bytes `encode_manifest` writes), naming the demo's `main.beancount` and a new
     lineage id, so the run's sidecar boots it READY and the shell is active. Written once, into the folder this run
-    made; the M3 demo (CAP-SETUP-DEMO) will make the same file through the `create` job."""
-    folder = root.check_own(dirs.workspace) / ".finzytrack"
+    made; the M3 demo (CAP-SETUP-DEMO) will make the same file through the `create` job. `folder`: another workspace
+    folder this run made (S0196), the demo's unless given."""
+    folder = root.check_own(dirs.workspace if folder is None else folder) / ".finzytrack"
     folder.mkdir()
     wire = {"format": 1, "min_reader": 1, "lineage_id": str(uuid.uuid4()), "ledger": {"root": "main.beancount"}}
     (folder / "workspace.json").write_text(json.dumps(wire, indent=2) + "\n", encoding="utf-8")
@@ -669,6 +709,8 @@ def main(argv: list[str] | None = None) -> int:
     ap.add_argument("--keep", action="store_true", help="leave the temp root in place (debugging)")
     ap.add_argument("--plant-unfinished-save", action="store_true",
                     help="leave an interrupted save in the demo for the boot to undo (S0184)")
+    ap.add_argument("--second-workspace", action="store_true",
+                    help="register a second workspace, a copy of the demo, before the run's sidecar starts (S0196)")
     args = ap.parse_args(argv)
     kids, stub, root = Children(), None, None
     for sig in (signal.SIGTERM, *([signal.SIGHUP] if hasattr(signal, "SIGHUP") else [])):
@@ -680,9 +722,15 @@ def main(argv: list[str] | None = None) -> int:
         dirs = Dirs.make(root)
         env = child_env(root, dirs, args.tz)
         generate_demo(kids, root, dirs, today, env)
+        second = root.make_dir("second") if args.second_workspace else None
+        if second is not None:
+            copy_workspace(root, dirs.workspace, second)
+            write_manifest(root, dirs, second)
         write_manifest(root, dirs)
         if args.plant_unfinished_save:
             plant_unfinished_save(root, dirs, env)
+        if second is not None:
+            boot_once(kids, root, dirs, frozen, env, second)
         stub = LlmStub(frozen)
         stub.start()
         check_port(stub.port)

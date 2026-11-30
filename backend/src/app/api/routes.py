@@ -25,6 +25,7 @@ from app.api.quit import quit_router
 from app.api.scope import SCOPES, WRITES, declare
 from app.api.switch import switch_router
 from app.api.workspace import PREFIX, GatedRoute, open_workspace
+from app.api.workspaces import workspaces_router
 
 __all__ = ["RouteScopeError", "declare", "product_routers", "route_scope_problems"]
 
@@ -35,8 +36,8 @@ class RouteScopeError(ValueError):
 
 def product_routers() -> tuple[APIRouter, ...]:
     """Every router the product serves (S0046: `/health`; S0173: `/api/boot`; S0188: the switch's; S0189: the quit's;
-    the verticals add theirs here)."""
-    return (health_router(), boot_router(), switch_router(), quit_router())
+    S0196: the switcher's list; the verticals add theirs here)."""
+    return (health_router(), boot_router(), switch_router(), quit_router(), workspaces_router())
 
 
 def _gated(dependant: Dependant) -> bool:

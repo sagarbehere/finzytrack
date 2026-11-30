@@ -25,8 +25,9 @@ export interface UseSwitch {
   refetch(): void
   /** The last refused press, in the error's words; cleared by the next press or a new switch. */
   readonly refusal: Readonly<Ref<Strip | null>>
-  /** Start a switch to `key` (Retry, Back, a blocked screen's offer). */
-  open(key: string, body: OpenRequest): void
+  /** Start a switch to `key` (Retry, Back, a blocked screen's offer, a row of the switcher list). `refused`: where a
+   * refused press is shown instead of `refusal` (S0196: the switcher list shows its own, in the list). */
+  open(key: string, body: OpenRequest, refused?: (strip: Strip) => void): void
   stay(): void
   cancel(): void
   /** Stay on a "needs the user" end: nothing changes on the server; the open workspace shows again. */
@@ -81,7 +82,7 @@ export function useSwitch(): UseSwitch {
     { immediate: true },
   )
 
-  function press(call: () => Promise<{ data: SwitchData }>): void {
+  function press(call: () => Promise<{ data: SwitchData }>, refused?: (strip: Strip) => void): void {
     if (pressing) return
     pressing = true
     refusal.value = null
@@ -92,7 +93,9 @@ export function useSwitch(): UseSwitch {
       })
       .catch((e: unknown) => {
         const error = e instanceof AppError ? e : clientError('CLIENT_UNEXPECTED') // the API layer throws only AppError
-        refusal.value = { tone: 'error', title: error.message, body: error.nextStep }
+        const strip: Strip = { tone: 'error', title: error.message, body: error.nextStep }
+        if (refused === undefined) refusal.value = strip
+        else refused(strip)
         if (error.code === 'CONFIRMATION_CHANGED') {
           void client.invalidateQueries({ queryKey: key })
           void client.invalidateQueries({ queryKey: queryKey('/api/boot', {}) })
@@ -111,8 +114,8 @@ export function useSwitch(): UseSwitch {
       void query.refetch()
     },
     refusal,
-    open(target, body) {
-      press(() => api.post('/api/workspaces/{key}/open', { path: { key: target } }, body))
+    open(target, body, refused) {
+      press(() => api.post('/api/workspaces/{key}/open', { path: { key: target } }, body), refused)
     },
     stay() {
       press(() => api.post('/api/switch/stay', {}, undefined))

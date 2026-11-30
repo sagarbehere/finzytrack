@@ -254,14 +254,20 @@ def _recovery_finished(r: OpenRecord, e: RecoveryFinished) -> Step:
             return _refuse(r, "stale_run")
 
 
-def _blocks(outcome: Outcome, e: WorkspaceLoaded) -> bool:
+def report_source(outcome: Outcome) -> Report | DomainError | None:
+    """What `blocking_for` judges for a recover-all's outcome: its report, its error, or None for a value that is not
+    a report (every open blocked: fail closed). The switcher's list reads an outcome the same way (S0196)."""
     match outcome:
         case Done(value=Report() as report):
-            source: Report | DomainError | None = report
+            return report
         case Failed(error=err):
-            source = err
+            return err
         case Done():
-            source = None  # not a report: every open blocked (fail closed)
+            return None
+
+
+def _blocks(outcome: Outcome, e: WorkspaceLoaded) -> bool:
+    source = report_source(outcome)
     # INV-32 (reworded 2026-11-29, S0180): the save's own workspace (key, lineage) is blocked, not one through a file
     # it shares, so an open names no ledger-set keys (engine-jobs §8.1 "Afterwards")
     return bool(blocking_for(source, workspace_key=e.key, lineage=e.lineage, ledger_keys=()))

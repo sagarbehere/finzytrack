@@ -20,6 +20,9 @@ export const operations = {
   '/api/switch/stay': {
     post: { scope: 'app', writes: 'none' },
   },
+  '/api/workspaces': {
+    get: { scope: 'app', writes: 'none' },
+  },
   '/api/workspaces/{key}/open': {
     post: { scope: 'app', writes: 'config' },
   },
