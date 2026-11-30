@@ -203,7 +203,8 @@ JOB: tuple[Row, ...] = (
     (
         "msg:quit.confirm_save",
         "Quit anyway's confirmation while a save runs and two more wait (§9.3 step 3, §11; S0189); each sentence only "
-        'when its fact holds (one change: "1 more change"; none running: no first sentence and no "more")',
+        'when its fact holds (one change: "1 more change"; none running: no first sentence, no "more" and no last '
+        "sentence; S0190)",
         lambda: jt.quit_confirm(jt.QuitFacts(saving=True, waiting=2, recovering=False, making=0)),
     ),
     (

@@ -1348,7 +1348,7 @@ def test_quit_anyway_on_a_confirmation_that_became_untrue_cuts_nothing_and_the_v
     assert view.phase == "FINISHING"
     assert view.confirm == (
         "Quit now? The change being saved may be undone the next time Finzytrack starts. "
-        "Open Finzytrack again before you use these files in another program."
+        "Open Finzytrack again before you use your ledger files in another program."
     )
     assert anyway(rig)
     assert code_of(outcome(s2)) == ErrorCode.CHANGE_OUTCOME_UNKNOWN

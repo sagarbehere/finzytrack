@@ -42,7 +42,7 @@ pytestmark = pytest.mark.cap("CAP-DATA-ENGINE-JOBS")
 
 SAVE_LINE = "The change being saved may be undone the next time Finzytrack starts."
 # The owner's sentence (2026-11-30, S0190).
-REOPEN_LINE = "Open Finzytrack again before you use these files in another program."
+REOPEN_LINE = "Open Finzytrack again before you use your ledger files in another program."
 RECOVERY_LINE = "Finzytrack will finish undoing interrupted saves the next time it starts."
 FINISHING = "Finishing your last change…"
 
@@ -339,7 +339,7 @@ def test_a_quit_during_the_switchs_recover_all_asks_the_recovery_confirmation_an
     data = post(rig)
     assert data["phase"] == "FINISHING"
     assert data["text"] == "Checking for unfinished saves…"
-    assert data["confirm"] == f"Quit now? {RECOVERY_LINE}"
+    assert data["confirm"] == f"Quit now? {RECOVERY_LINE} {REOPEN_LINE}"
     assert data["recovering"] is True
     assert anyway(rig, data)["phase"] == "DONE"
     end = rig.switcher.wait(DEADLINE)
@@ -385,7 +385,7 @@ def test_a_quit_while_the_boots_recover_all_runs_keeps_it_and_quit_anyway_ends_t
     rig.boot.start(rig.jobs.start(hold_window=True))
     wait_until(lambda: rig.jobs.status().queue.running is not None)
     data = post(rig)
-    assert data["confirm"] == f"Quit now? {RECOVERY_LINE}"
+    assert data["confirm"] == f"Quit now? {RECOVERY_LINE} {REOPEN_LINE}"
     assert anyway(rig, data)["phase"] == "DONE"
     end = rig.boot.wait(DEADLINE)
     assert isinstance(end, Ended)

@@ -272,7 +272,7 @@ def test_once_the_closing_workspace_is_quiet_or_closed_the_text_is_switching() -
 
 SAVE_LINE = "The change being saved may be undone the next time Finzytrack starts."
 # The owner's sentence (2026-11-30, S0190).
-REOPEN_LINE = "Open Finzytrack again before you use these files in another program."
+REOPEN_LINE = "Open Finzytrack again before you use your ledger files in another program."
 RECOVERY_LINE = "Finzytrack will finish undoing interrupted saves the next time it starts."
 RECOVER = Job(6, "recover_all", None, True, False, "switch", True)
 CREATE = Job(7, "create", None, True, True, "user", True)
@@ -313,8 +313,9 @@ def test_the_quit_is_done_only_with_nothing_queued_or_running() -> None:
 def test_while_a_save_runs_the_quit_says_finishing_and_asks_the_save_confirmation(past: bool) -> None:
     """§11: "Finishing your last change…"; Quit anyway asks "Quit now? The change being saved may be undone the next
     time Finzytrack starts. N more changes waiting to be saved will not be saved. Open Finzytrack again before you
-    use these files in another program." (N = 0: no N sentence; the last sentence is the owner's, 2026-11-30, S0190:
-    it names the gap until the next start's recover-all, §9.3). Must-not-pass: the old "Your ledger stays safe."."""
+    use your ledger files in another program." (N = 0: no N sentence; the last sentence is the owner's, 2026-11-30,
+    S0190: it names the gap until the next start's recover-all, §9.3). Must-not-pass: the old "Your ledger stays
+    safe."."""
     view = quit_view(quit_state(running=Running(SAVE, past_commit=past)))
     assert view.text == "Finishing your last change…"
     assert view.confirm == f"Quit now? {SAVE_LINE} {REOPEN_LINE}"
@@ -330,21 +331,25 @@ def test_the_confirmation_counts_the_saves_waiting_behind_the_running_one(n: int
 
 
 def test_with_no_save_running_the_confirmation_says_nothing_is_being_saved_and_counts_without_more() -> None:
-    """Must-not-pass: "the change being saved" while no save runs (queued saves behind the engine's start)."""
+    """Must-not-pass: "the change being saved" while no save runs (queued saves behind the engine's start), and the
+    reopen sentence while saves only wait: nothing can be left partly done (owner, 2026-11-30, S0190: "Only while a
+    save runs (Recommended)")."""
     view = quit_view(quit_state(queued=saves(2)))
     assert SAVE_LINE not in (view.confirm or "")
-    assert view.confirm == f"Quit now? 2 changes waiting to be saved will not be saved. {REOPEN_LINE}"
+    assert REOPEN_LINE not in (view.confirm or "")
+    assert view.confirm == "Quit now? 2 changes waiting to be saved will not be saved."
     assert view.text == "Finishing your last change…"
 
 
 @pytest.mark.parametrize("queued", [False, True], ids=["running", "queued"])
 def test_while_a_recover_all_runs_or_waits_the_quit_asks_its_own_confirmation(queued: bool) -> None:
     """§9.3 step 3, §11: "During a switch's or the boot's `recover_all` it asks 'Quit now? Finzytrack will finish
-    undoing interrupted saves the next time it starts.'" Must-not-pass: a save sentence, or "Open Finzytrack again
-    before you use these files in another program.", with no save."""
+    undoing interrupted saves the next time it starts. Open Finzytrack again before you use your ledger files in
+    another program.'" (the last sentence: owner, 2026-11-30, S0190, "Add it there too (Recommended)": an
+    interrupted save stays mixed on disk until the next start). Must-not-pass: a save sentence with no save."""
     state = quit_state(queued=(RECOVER,)) if queued else quit_state(running=Running(RECOVER, listed=True))
     view = quit_view(state)
-    assert view.confirm == f"Quit now? {RECOVERY_LINE}"
+    assert view.confirm == f"Quit now? {RECOVERY_LINE} {REOPEN_LINE}"
     assert view.text == "Checking for unfinished saves…"
     assert view.facts == QuitFacts(saving=False, waiting=0, recovering=True, making=0)
 
@@ -353,9 +358,16 @@ def test_a_recover_all_beside_a_waiting_create_says_both_facts_and_no_save_sente
     """A create queued behind a switch's recover-all (it waits for the switch's window): the recovery sentence, and
     no claim about saves; the create's own sentence waits for its route (BL-0345)."""
     view = quit_view(quit_state(running=Running(RECOVER), queued=(CREATE,)))
-    assert view.confirm == f"Quit now? {RECOVERY_LINE}"
+    assert view.confirm == f"Quit now? {RECOVERY_LINE} {REOPEN_LINE}"
     assert view.facts == QuitFacts(saving=False, waiting=0, recovering=True, making=1)
     assert view.text == "Finishing your last change…"
+
+
+def test_a_save_running_beside_a_waiting_recover_all_says_the_reopen_sentence_once_at_the_end() -> None:
+    """A switch's recover-all queued behind a confirmed save: both facts, then the reopen sentence once (S0190)."""
+    view = quit_view(quit_state(running=Running(SAVE), queued=(RECOVER,)))
+    assert view.confirm == f"Quit now? {SAVE_LINE} {RECOVERY_LINE} {REOPEN_LINE}"
+    assert (view.confirm or "").count(REOPEN_LINE) == 1
 
 
 def test_a_background_save_past_its_commit_point_is_a_change_being_saved() -> None:
