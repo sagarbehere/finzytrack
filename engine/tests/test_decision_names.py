@@ -6,14 +6,20 @@ most 64 (`backend/src/app/platform/observability/redaction.py`, `NAME_TEXT`, `NA
 other text is written as its length. So a decision names a refusal as its protocol result does (`cache_on_share`,
 never the kernel's `cache-on-share`), with one mapping per op (`opening.REFUSAL`, `rebuild.REFUSAL`,
 `preview.LOAD_REASONS`). The value sets are read from the engine's own types (by behaviour: what each handler passes
-to `decide`), so a new member that does not fit fails here.
+to `decide`), so a new member that does not fit fails here. The preview's own reasons (`path_not_normal`, `fault`,
+`undecidable`, `unknown_mutator`) have no type (`contract.Refused.reason` is a `str`): they are read from the source
+of the two modules that build a `Refused`, every string literal passed as its `reason` (S0192 round 2, V2).
+
+Limit: a reason built there from a variable is covered only through the typed set it comes from (the load's, the text
+steps', the producer's); a third module that builds a `contract.Refused` must be added to `OWN_REASON_SOURCES`.
 """
 
 from __future__ import annotations
 
+import ast
 import re
 from pathlib import Path
-from typing import get_args
+from typing import Any, get_args
 
 import pytest
 
@@ -42,6 +48,26 @@ def _outcomes(result: type[m.Message]) -> tuple[str, ...]:
     return _literal(result.model_fields["outcome"].annotation)
 
 
+OWN_REASON_SOURCES: tuple[Path, ...] = (Path(contract.__file__), Path(preview.__file__))
+"""The modules that build a `contract.Refused` (`grep -rn "Refused(" engine/src`, S0192 round 2)."""
+
+
+def _own_reasons() -> tuple[str, ...]:
+    """Every string literal passed as a `Refused(step, reason, ...)`'s `reason` in `OWN_REASON_SOURCES`."""
+    found: set[str] = set()
+    for source in OWN_REASON_SOURCES:
+        for node in ast.walk(ast.parse(source.read_text(encoding="utf-8"))):
+            if not isinstance(node, ast.Call) or len(node.args) < 2:
+                continue
+            f = node.func
+            if (f.id if isinstance(f, ast.Name) else f.attr if isinstance(f, ast.Attribute) else "") != "Refused":
+                continue
+            r = node.args[1]
+            if isinstance(r, ast.Constant) and isinstance(r.value, str):
+                found.add(r.value)
+    return tuple(sorted(found))
+
+
 DECIDED: dict[str, tuple[str, ...]] = {
     # engine.open, engine.rebuild: inputs `refusal`, `publish`; output the outcome
     "open refusal": tuple(open_op.REFUSAL.values()),
@@ -53,7 +79,7 @@ DECIDED: dict[str, tuple[str, ...]] = {
     "preview step": _literal(contract.Step),
     "preview load reason": tuple(preview_op.LOAD_REASONS.values()),
     "preview text reason": tuple(r.value for r in (*se.Reason, *sd.Reason)),
-    "preview own reason": ("fault", "undecidable", "unknown_mutator"),
+    "preview own reason": _own_reasons(),
     "preview stale": _literal(m.PreviewStale),
     "preview outcome": _outcomes(m.PreviewResult),
     # engine.save: input `reason`; output the outcome; `save_outcome`'s `record`, output `facts`
@@ -111,3 +137,52 @@ def test_a_preview_load_refusal_is_answered_and_decided_by_its_protocol_name() -
         assert out.reason == name
     out = preview_op.result_of(preview.Answer("refused", refused=contract.Refused("apply", "not_utf8", None, "d")))
     assert out.reason == "not_utf8"  # a text step's reason is its own name
+
+
+def test_the_preview_own_reasons_are_read_from_its_code() -> None:
+    """Non-vacuous: the source read finds the reasons the contract and the preview build (a `Refused` renamed or
+    moved would empty it)."""
+    assert set(_own_reasons()) >= {"path_not_normal", "fault", "undecidable", "unknown_mutator"}
+
+
+class _Decisions:
+    def __init__(self) -> None:
+        self.decided: list[tuple[str, int, dict[str, Any], str]] = []
+
+    def decide(self, table: str, version: int, inputs: dict[str, Any], output: str) -> None:
+        self.decided.append((table, version, inputs, output))
+
+
+@pytest.mark.parametrize(("kernel", "name"), sorted(preview_op.LOAD_REASONS.items()))
+def test_the_preview_decision_names_a_load_refusal_by_its_protocol_name(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path, kernel: str, name: str
+) -> None:
+    """Must not pass: `run` feeds `decide` the kernel's hyphenated reason while its answer is mapped (S0192 round 2,
+    V1; the verifier's test)."""
+    refused = contract.Refused("load", kernel, None, "d")
+
+    def answer(*_: object, **__: object) -> preview.Answer:
+        return preview.Answer("refused", refused=refused)
+
+    def folder(*_: object) -> str:
+        return str(tmp_path)
+
+    monkeypatch.setattr(preview, "run", answer)
+    monkeypatch.setattr(preview_op, "app_cache_of", folder)
+    monkeypatch.setattr(preview_op, "app_local_data_of", folder)
+    params = m.PreviewParams(
+        root=str(tmp_path / "main.beancount"),
+        app_local_data=str(tmp_path),
+        workspace_key="k1",
+        lineage="l",
+        generation=1,
+        mutator="test.edit",
+        request={},
+    )
+    ctx = _Decisions()
+    out = preview_op.run(params, ctx)  # type: ignore[arg-type]  # only `decide` is reached
+    assert isinstance(out, m.PreviewResult)
+    assert out.reason == name
+    ((table, _, inputs, _),) = ctx.decided
+    assert table == preview_op.TABLE
+    assert inputs["reason"] == name
