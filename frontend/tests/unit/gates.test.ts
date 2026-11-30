@@ -633,6 +633,14 @@ describe('[L9-02][L9-04] one confirmation pattern and one dialog shell (ADR-0035
       'no-restricted-syntax',
     ],
     ['window.parent.confirm', "export const ok = window.parent.confirm('Delete?')\n", 'no-restricted-syntax'],
+    // S0197 verifier V2: any window reference, bare or as a property, behind ?. or a TypeScript !
+    ['top?.confirm', "export const ok = top?.confirm('Delete?')\n", 'no-restricted-syntax'],
+    ['bare parent.alert', "parent.alert('Saved')\n", 'no-restricted-syntax'],
+    ['opener.prompt', "export const n = opener?.prompt('Name?')\n", 'no-restricted-syntax'],
+    ['frames[0]?.confirm', "export const ok = frames[0]?.confirm('Delete?')\n", 'no-restricted-syntax'],
+    ['globalThis.window.confirm', "export const ok = globalThis.window.confirm('Delete?')\n", 'no-restricted-syntax'],
+    ['window.window.confirm', "export const ok = window.window.confirm('Delete?')\n", 'no-restricted-syntax'],
+    ['document.defaultView!.alert', "document.defaultView!.alert('Saved')\n", 'no-restricted-syntax'],
   ])('refuses the native %s everywhere in src', async (_label, code, rule) => {
     for (const [file, dir] of places) expect(await ruleIds(code, file, dir)).toContain(rule)
   })
@@ -659,9 +667,14 @@ describe('[L9-02][L9-04] one confirmation pattern and one dialog shell (ADR-0035
     ],
     ["Reka's dialog", "import { DialogRoot } from 'reka-ui'\nexport const d = DialogRoot\n"],
     ["Reka's alert dialog", "import { AlertDialogContent } from 'reka-ui'\nexport const d = AlertDialogContent\n"],
+    ['a dynamic import of reka-ui (S0197 verifier V2)', "export const m = import('reka-ui')\n"],
   ])('refuses %s outside the two component layers', async (_label, code) => {
-    expect(await ruleIds(code)).toContain(restricted)
-    expect(await ruleIds(code, 'keymap.ts', 'src/app/shell')).toContain(restricted)
+    // by the import ban, or (a dynamic import) by syntax: either way with the L9-04 message
+    const l904 = async (file: string, dir: string) => {
+      const [result] = await eslint.lintText(code, { filePath: `${root}/${dir}/${file}` })
+      return (result?.messages ?? []).filter((m) => m.message.includes('L9-04')).length
+    }
+    for (const [file, dir] of places) expect(await l904(file, dir)).toBeGreaterThan(0)
   })
 
   it('refuses them in a feature (src/features has no file yet: its rules are read from the resolved config)', async () => {

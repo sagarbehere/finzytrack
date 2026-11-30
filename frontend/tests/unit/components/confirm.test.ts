@@ -128,6 +128,48 @@ describe('[L9-01] [INV-16] [INV-33] a confirmation', () => {
 })
 
 describe('[L9-02] one question at a time, answered once', () => {
+  // S0197 verifier V1: a double click whose first click answers yes, when the caller asks a follow-up at once: the
+  // second click lands on the follow-up's action under the pointer. Chromium and WebKit give that click detail 2.
+  it('a double click answers one question: the second click does not answer a follow-up yes', async () => {
+    const { confirm } = mountPage()
+    const did: string[] = []
+    const flow = (async () => {
+      if (!(await confirm(DELETE))) return
+      did.push('first yes')
+      if (await confirm({ title: 'Also delete the 2 linked prices?', action: 'Delete', destructive: true }))
+        did.push('second yes')
+      else did.push('second no')
+    })()
+    await flushPromises()
+    const click = (detail: number) => {
+      const b = buttons().find((x) => x.textContent.trim() === 'Delete')
+      if (!b) throw new Error('no Delete')
+      b.dispatchEvent(new MouseEvent('click', { bubbles: true, cancelable: true, detail }))
+    }
+    click(1) // the first click of the double click
+    await flushPromises() // the follow-up opens between the two clicks
+    expect(dialog()?.textContent).toContain('Also delete the 2 linked prices?')
+    click(2) // the second click, on the follow-up's Delete
+    await flushPromises()
+    expect(dialog()?.textContent).toContain('Also delete the 2 linked prices?') // still asking
+    press('Cancel')
+    await flow
+    expect(did).toEqual(['first yes', 'second no'])
+  })
+
+  it('a key press (detail 0) and a single click (detail 1) on the action answer yes @regression-guard', async () => {
+    const { confirm } = mountPage()
+    for (const detail of [0, 1]) {
+      const answer = confirm(DELETE)
+      await flushPromises()
+      buttons()
+        .find((x) => x.textContent.trim() === 'Delete')
+        ?.dispatchEvent(new MouseEvent('click', { bubbles: true, cancelable: true, detail }))
+      expect(await answer).toBe(true)
+      await flushPromises()
+    }
+  })
+
   it('answers a second question false at once while one is open, and never shows it', async () => {
     const { confirm } = mountPage()
     const first = confirm(DELETE)
@@ -203,6 +245,55 @@ describe('[L9-02] one question at a time, answered once', () => {
     wrapper.unmount()
     mounted.splice(mounted.indexOf(wrapper), 1)
     expect(await answer).toBe(false)
+  })
+
+  // S0197 verifier V4: a host refused while another was mounted takes over when that one unmounts.
+  it('a second host shows the questions once the first one unmounts', async () => {
+    vi.spyOn(console, 'error').mockImplementation(() => undefined)
+    const showFirst = ref(true)
+    let confirm: Confirm | undefined
+    const Asker = component(() => {
+      confirm = useConfirm()
+      return () => h('p', 'page')
+    })
+    attach(() => () => [showFirst.value ? h(ConfirmHost, { key: 'a' }) : null, h(ConfirmHost, { key: 'b' }), h(Asker)])
+    showFirst.value = false
+    await flushPromises()
+    const answer = confirm?.(DELETE)
+    await flushPromises()
+    expect(document.querySelectorAll('[role="alertdialog"]')).toHaveLength(1)
+    press('Delete')
+    expect(await answer).toBe(true)
+  })
+
+  // S0197 verifier V5: with no body there is no description, and nothing points at one.
+  it('a question with no body has no aria-describedby and Reka gives no warning', async () => {
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => undefined)
+    const { confirm } = mountPage()
+    void confirm({ title: 'Replace price?', action: 'Replace' })
+    await flushPromises()
+    expect(dialog()?.hasAttribute('aria-describedby')).toBe(false)
+    expect(warn.mock.calls.flat().join(' ')).not.toContain('Description')
+    press('Cancel')
+    await flushPromises()
+    void confirm(DELETE)
+    await flushPromises()
+    const described = dialog()?.getAttribute('aria-describedby') ?? 'missing'
+    expect(document.getElementById(described)?.textContent).toBe('They are removed from the ledger.')
+  })
+
+  // S0197 verifier V3: a caller can end its own question.
+  it('an aborted signal ends the question with false', async () => {
+    const { confirm } = mountPage()
+    const controller = new AbortController()
+    const answer = confirm(DELETE, { signal: controller.signal })
+    await flushPromises()
+    expect(dialog()).not.toBeNull()
+    controller.abort()
+    expect(await answer).toBe(false)
+    await flushPromises()
+    expect(dialog()).toBeNull()
+    expect(await confirm(DELETE, { signal: controller.signal })).toBe(false) // already aborted: never shown
   })
 
   it('lets the next host show questions after the first one unmounts', async () => {

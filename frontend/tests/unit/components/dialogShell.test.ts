@@ -3,8 +3,8 @@
 // changes?" through `useConfirm` (Cancel focused) and closes only on Discard, so a typed draft is never dropped by a
 // stray Esc or click; otherwise it closes.
 import { flushPromises, mount, type VueWrapper } from '@vue/test-utils'
-import { afterEach, describe, expect, it } from 'vitest'
-import { defineComponent, h, ref } from 'vue'
+import { afterEach, describe, expect, it, vi } from 'vitest'
+import { defineComponent, h, ref, type VNodeChild } from 'vue'
 
 import ConfirmHost from '../../../src/components/app/ConfirmHost.vue'
 import DialogShell from '../../../src/components/app/DialogShell.vue'
@@ -14,39 +14,41 @@ const mounted: VueWrapper[] = []
 afterEach(() => {
   for (const w of mounted.splice(0)) w.unmount()
   document.body.innerHTML = ''
+  vi.restoreAllMocks()
 })
+
+// One component call site in this file (vue/one-component-per-file).
+const attach = (render: () => VNodeChild): VueWrapper => {
+  const wrapper = mount(defineComponent({ setup: () => render }), { attachTo: document.body })
+  mounted.push(wrapper)
+  return wrapper
+}
 
 /** A form dialog beside the one host, opened from a plain focusable opener. */
 async function mountForm(state: { dirty?: boolean; busy?: boolean } = {}) {
   const open = ref(true)
   const dirty = ref(state.dirty ?? false)
   const busy = ref(state.busy ?? false)
-  const wrapper = mount(
-    defineComponent({
-      setup: () => () => [
-        h('a', { href: '#x', id: 'opener' }, 'Edit budget'),
-        h(
-          DialogShell,
-          {
-            open: open.value,
-            title: 'Edit budget',
-            description: 'Groceries, monthly',
-            dirty: dirty.value,
-            busy: busy.value,
-            'onUpdate:open': (v: boolean) => (open.value = v),
-          },
-          {
-            default: () => h('textarea', { id: 'note', 'aria-label': 'Note' }),
-            footer: ({ close }: { close: () => void }) =>
-              h('a', { href: '#c', id: 'footer-cancel', onClick: close }, 'Close form'),
-          },
-        ),
-        h(ConfirmHost),
-      ],
-    }),
-    { attachTo: document.body },
-  )
-  mounted.push(wrapper)
+  attach(() => [
+    h('a', { href: '#x', id: 'opener' }, 'Edit budget'),
+    h(
+      DialogShell,
+      {
+        open: open.value,
+        title: 'Edit budget',
+        description: 'Groceries, monthly',
+        dirty: dirty.value,
+        busy: busy.value,
+        'onUpdate:open': (v: boolean) => (open.value = v),
+      },
+      {
+        default: () => h('textarea', { id: 'note', 'aria-label': 'Note' }),
+        footer: ({ close }: { close: () => void }) =>
+          h('a', { href: '#c', id: 'footer-cancel', onClick: close }, 'Close form'),
+      },
+    ),
+    h(ConfirmHost),
+  ])
   await flushPromises()
   return { open, dirty, busy }
 }
@@ -185,6 +187,55 @@ describe('[L9-03] a typed draft is not dropped by a stray close', () => {
     await flushPromises()
     expect(question()).toBeNull()
     expect(open.value).toBe(false)
+  })
+})
+
+describe('[L9-03] the question and the form end together, and focus goes home', () => {
+  // S0197 verifier V3: a caller closing a dirty form while it asks also ends the question.
+  it('a caller that closes the form while the discard question is open ends the question', async () => {
+    const { open } = await mountForm({ dirty: true })
+    escape()
+    await flushPromises()
+    expect(question()).not.toBeNull()
+    open.value = false // a save finished, a server event
+    await flushPromises()
+    expect(shell()).toBeNull()
+    expect(question()).toBeNull()
+  })
+
+  it('after Discard, focus returns to the element that opened the form @regression-guard', async () => {
+    const open = ref(false)
+    attach(() => [
+      h('a', { href: '#x', id: 'opener', onClick: () => (open.value = true) }, 'Edit budget'),
+      h(
+        DialogShell,
+        { open: open.value, title: 'Edit budget', dirty: true, 'onUpdate:open': (v: boolean) => (open.value = v) },
+        { default: () => h('textarea', { id: 'note', 'aria-label': 'Note' }) },
+      ),
+      h(ConfirmHost),
+    ])
+    const opener = document.getElementById('opener') as HTMLElement
+    opener.focus()
+    opener.click()
+    await flushPromises()
+    expect(shell()?.contains(document.activeElement)).toBe(true)
+    escape()
+    await flushPromises()
+    answer('Discard')
+    await flushPromises()
+    await new Promise((resolve) => window.setTimeout(resolve, 0))
+    await flushPromises()
+    expect(open.value).toBe(false)
+    expect(document.activeElement).toBe(opener)
+  })
+
+  // S0197 verifier V5
+  it('a dialog with no description has no aria-describedby and Reka gives no warning', async () => {
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => undefined)
+    attach(() => h(DialogShell, { open: true, title: 'Edit budget' }, () => 'x'))
+    await flushPromises()
+    expect(shell()?.hasAttribute('aria-describedby')).toBe(false)
+    expect(warn.mock.calls.flat().join(' ')).not.toContain('Description')
   })
 })
 

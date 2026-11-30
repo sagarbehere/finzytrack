@@ -226,31 +226,39 @@ const networkSyntax = [
 ]
 // L9-02 (S0197, ADR-0035): one confirmation pattern, `useConfirm` and its one `ConfirmHost`; the browser's own blocking
 // dialogs (no safe focus, no styling, no keyboard rules of ours) are refused in src, by name and through globalThis,
-// window or self, and by syntax through another window (`document.defaultView`, `window.parent`, `top`, `opener`).
-// Stated limits (left to review): a property read through a key held in a variable, an alias made in a component
+// window or self, and by syntax through any window reference: `parent`, `top`, `opener`, `frames[i]` (bare or as a
+// property: `window.top`, `globalThis.window`, `window.window`, `document.defaultView`), also behind `?.` or a
+// TypeScript `!` (S0197 verifier V2). Stated limits (left to review): a property read through a key held in a
+// variable, a window reference held in a variable (`const w = window.top; w.confirm()`), an alias made in a component
 // layer and exported, and `Reflect.get(window, 'confirm')`. A local `confirm` (what `useConfirm()` returns) is not the
-// global and passes.
+// global and passes, and so does a field of that name on anything else (`offer.confirm`).
 const nativeDialog = 'L9-02: ask through useConfirm (components/app); no native confirm, alert or prompt'
 const nativeDialogNames = ['confirm', 'alert', 'prompt']
 const nativeDialogGlobals = nativeDialogNames.map((name) => ({ name, message: nativeDialog }))
 const nativeDialogProperties = ['globalThis', 'window', 'self'].flatMap((object) =>
   nativeDialogNames.map((property) => ({ object, property, message: nativeDialog })),
 )
+const dialogMember = `MemberExpression[property.name=/^(${nativeDialogNames.join('|')})$/]`
+const windowNames = '/^(parent|top|opener|frames|window|globalThis|self|defaultView)$/'
 const nativeDialogSyntax = [
-  {
-    selector: `MemberExpression[property.name=/^(${nativeDialogNames.join('|')})$/][object.property.name=/^(defaultView|parent|top|opener|frames)$/]`,
-    message: nativeDialog,
-  },
-]
+  `${dialogMember}[object.name=${windowNames}]`,
+  `${dialogMember}[object.property.name=${windowNames}]`,
+  `${dialogMember}[object.computed=true][object.object.name=${windowNames}]`,
+  `${dialogMember}[object.computed=true][object.object.property.name=${windowNames}]`,
+  `${dialogMember}[object.type='TSNonNullExpression'][object.expression.name=${windowNames}]`,
+  `${dialogMember}[object.type='TSNonNullExpression'][object.expression.property.name=${windowNames}]`,
+].map((selector) => ({ selector, message: nativeDialog }))
 // L9-04 (S0197, ADR-0035): one dialog shell. Outside components/ui and components/app nothing opens a dialog of its own:
 // the vendored dialog and Reka's dialog parts are refused, so a dialog is ConfirmDialog (through useConfirm) or
 // DialogShell. Popovers are not dialogs here and stay allowed. Stated limits (left to review): a dialog made by hand
-// (a div with role="dialog"), and a deep import of Reka's own files.
+// (a div with role="dialog", a native <dialog>), and a deep import of Reka's own files. A dynamic `import('reka-ui')`
+// is refused by syntax outside the component layers (S0197 verifier V2), whatever part it is for.
 const oneDialogShell = 'L9-04: use DialogShell or useConfirm (components/app), not the dialog parts'
 const dialogImports = [
   { group: ['**/components/ui/dialog', '**/components/ui/dialog/**'], message: oneDialogShell },
   { group: ['reka-ui'], importNamePattern: '^(Alert)?Dialog', message: oneDialogShell },
 ]
+const dialogSyntax = [{ selector: "ImportExpression[source.value='reka-ui']", message: oneDialogShell }]
 // L2-03, INV-10 (S0166): the one QueryClient is made by src/app/queryClient.ts with its declared bound (gcTime and
 // a cap on cached queries); elsewhere its classes are refused, and nowhere may a query or a client switch its
 // garbage collection off. Stated limit (left to review): an Infinity held in a variable or computed (`1 / 0`).
@@ -418,7 +426,7 @@ export default tseslint.config(
     files: srcFiles,
     ignores: ['src/platform/**'],
     rules: {
-      'no-restricted-syntax': ['error', ...appSyntax, ...rawElementScript],
+      'no-restricted-syntax': ['error', ...appSyntax, ...rawElementScript, ...dialogSyntax],
       'no-restricted-globals': [
         'error',
         { name: 'Date', message: today },
@@ -451,6 +459,7 @@ export default tseslint.config(
         ...kernelConcepts,
         ...unboundedCache,
         ...nativeDialogSyntax,
+        ...dialogSyntax,
       ],
       'no-restricted-globals': [
         'error',
@@ -542,6 +551,7 @@ export default tseslint.config(
         ...unboundedCache,
         ...networkSyntax,
         ...nativeDialogSyntax,
+        ...dialogSyntax,
       ],
       // L2-06, L2-03 (S0166): src/platform may name Date, but neither talk HTTP nor make a QueryClient; nor open a
       // native dialog (L9-02, S0197).

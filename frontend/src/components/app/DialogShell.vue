@@ -7,6 +7,8 @@
 // question at a time: a close request while it asks does nothing (useConfirm answers a second question false). Focus starts on the first focusable element inside,
 // stays inside while open, and goes back to the opener on close (Reka's dialog). The guard of a route leave, a reload
 // or a tab switch is `useUnsavedGuard`'s (batch 4), which asks the same question.
+import { watch } from 'vue'
+
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '../ui/dialog'
 import { DISCARD_CHANGES, useConfirm } from './useConfirm'
 
@@ -24,6 +26,12 @@ const open = defineModel<boolean>('open', { default: false })
 const slots = defineSlots<{ default?: () => unknown; footer?: (scope: { close: () => void }) => unknown }>()
 
 const confirm = useConfirm()
+/** Ends the discard question when the caller closes the form under it (a save finished, a server event; S0197
+ * verifier V3), so no question stays on screen with no form behind it. */
+let asking: AbortController | null = null
+watch(open, (now) => {
+  if (!now) asking?.abort()
+})
 
 async function requestClose(): Promise<void> {
   if (props.busy) return
@@ -32,8 +40,15 @@ async function requestClose(): Promise<void> {
     return
   }
   // A second request while the question is open asks nothing more: useConfirm answers it false at once.
-  if (await confirm(DISCARD_CHANGES)) open.value = false
+  const controller = new AbortController()
+  asking = controller
+  const yes = await confirm(DISCARD_CHANGES, { signal: controller.signal })
+  if (asking === controller) asking = null
+  if (yes) open.value = false
 }
+
+// With no description, `aria-describedby` is left off (Reka's advice), so Reka does not warn (S0197 verifier V5).
+const NO_DESCRIPTION: Record<string, unknown> = { 'aria-describedby': undefined }
 
 function close(): void {
   void requestClose()
@@ -51,6 +66,7 @@ function setOpen(value: boolean): void {
       class="bg-card gap-4"
       :class="props.wide ? 'sm:max-w-3xl' : 'sm:max-w-lg'"
       :aria-busy="props.busy ? 'true' : undefined"
+      v-bind="props.description ? {} : NO_DESCRIPTION"
     >
       <DialogHeader>
         <DialogTitle>{{ props.title }}</DialogTitle>

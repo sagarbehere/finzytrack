@@ -2,19 +2,20 @@
 // The one place questions asked through `useConfirm()` are shown (ADR-0035; S0197): mounted once in the app shell
 // (and once in the dev gallery, a separate app). It draws the open question with ConfirmDialog; the action's press
 // answers true, every other close (Esc, an outside click, the safe button) false. A second host mounted at the same
-// time renders nothing.
+// time renders nothing until the first one unmounts.
 import { computed, onBeforeUnmount, shallowRef, watch } from 'vue'
 
 import ConfirmDialog from './ConfirmDialog.vue'
-import { answerQuestion, claimHost, openQuestion, releaseHost, type ConfirmOptions } from './useConfirm'
+import { answerQuestion, claimHost, isShowingHost, openQuestion, releaseHost, type ConfirmOptions } from './useConfirm'
 
 const id = Symbol('ConfirmHost')
-const owner = claimHost(id)
+claimHost(id)
+const owner = computed(() => isShowingHost(id))
 onBeforeUnmount(() => {
   releaseHost(id)
 })
 
-const question = computed(() => (owner ? openQuestion.value : null))
+const question = computed(() => (owner.value ? openQuestion.value : null))
 /** The words on screen: the last question's, kept while the dialog closes so it never shows empty. */
 const words = shallowRef<ConfirmOptions | null>(null)
 watch(question, (q) => {

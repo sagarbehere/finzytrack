@@ -22,7 +22,8 @@ interface Question {
 }
 
 const current = shallowRef<Question | null>(null)
-let host: symbol | null = null
+/** The mounted hosts, in mount order; the first one shows questions, and the next takes over when it unmounts. */
+const hosts = shallowRef<readonly symbol[]>([])
 
 /** The question on screen, for the one `ConfirmHost`: the question itself (not a readonly proxy of it), since an
  * answer is matched by identity. */
@@ -35,26 +36,33 @@ export function answerQuestion(question: Question, answer: boolean): void {
   question.resolve(answer)
 }
 
-/** A host claims the right to show questions; only the first mounted one gets it (a second renders nothing). */
-export function claimHost(id: symbol): boolean {
-  if (host !== null) {
+/** A host registers when it mounts; only the first registered one shows questions (a second is a mistake, logged). */
+export function claimHost(id: symbol): void {
+  if (hosts.value.length > 0)
     console.error('A second ConfirmHost is mounted; only the first one shows questions (ADR-0035).')
-    return false
-  }
-  host = id
-  return true
+  hosts.value = [...hosts.value, id]
 }
 
-/** The host that claimed gives the right back (it unmounts): an open question is answered false. */
+/** Whether `id` is the host that shows questions now. */
+export const isShowingHost = (id: symbol): boolean => hosts.value[0] === id
+
+/** A host leaves (it unmounts). If it was showing questions, an open question is answered false and the next
+ * registered host, if any, shows the questions from then on (S0197 verifier V4). */
 export function releaseHost(id: symbol): void {
-  if (host !== id) return
-  host = null
-  if (current.value !== null) answerQuestion(current.value, false)
+  const showing = isShowingHost(id)
+  hosts.value = hosts.value.filter((h) => h !== id)
+  if (showing && current.value !== null) answerQuestion(current.value, false)
+}
+
+/** How a caller may end its own question: `signal` aborted answers it false and closes it (DialogShell, when its
+ * caller closes the form under the question; S0197 verifier V3). */
+export interface AskOptions {
+  signal?: AbortSignal
 }
 
 /** Ask one question; the promise resolves with the user's answer. Called in a component's setup, its open question is
  * answered false when that component unmounts. */
-export function useConfirm(): (options: ConfirmOptions) => Promise<boolean> {
+export function useConfirm(): (options: ConfirmOptions, ask?: AskOptions) => Promise<boolean> {
   const mine = new Set<Question>()
   if (getCurrentScope()) {
     onScopeDispose(() => {
@@ -62,9 +70,13 @@ export function useConfirm(): (options: ConfirmOptions) => Promise<boolean> {
       mine.clear()
     })
   }
-  return (options) =>
+  return (options, ask = {}) =>
     new Promise<boolean>((resolve) => {
-      if (host === null) {
+      if (ask.signal?.aborted === true) {
+        resolve(false)
+        return
+      }
+      if (hosts.value.length === 0) {
         console.error('confirm() was called with no ConfirmHost mounted; the answer is "no" (ADR-0035).')
         resolve(false)
         return
@@ -82,6 +94,13 @@ export function useConfirm(): (options: ConfirmOptions) => Promise<boolean> {
       }
       mine.add(question)
       current.value = question
+      ask.signal?.addEventListener(
+        'abort',
+        () => {
+          answerQuestion(question, false)
+        },
+        { once: true },
+      )
     })
 }
 
