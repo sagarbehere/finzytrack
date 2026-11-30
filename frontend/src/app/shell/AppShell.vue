@@ -5,7 +5,9 @@
 // shows the boot's state and the menu is inactive (board `BootInShell.dc.html`). Since S0195 a quit or a switch shows
 // its own card there first (the switch mock-up, A1 and C2): a quit that runs (`GET /api/app/quiesce`), then a switch
 // (`GET /api/switch`), which once one has run also says which workspace is open (the boot's answer is the boot's
-// own). One key listener runs the shortcuts (INV-33); `?` works in every state, ⌘R in every state but while a switch
+// own). Until both the switch and the quit have answered once, the shell is not active: it shows the boot's neutral
+// "Starting" card (or, if a read failed, the failure and Try again), so a page loaded during a switch or a quit never
+// shows the old workspace live (round 1, V2). One key listener runs the shortcuts (INV-33); `?` works in every state, ⌘R in every state but while a switch
 // or a quit runs, the others only once the shell is active; Esc is Stay while a switch offers it (D1).
 import { computed, nextTick, ref, watch, watchEffect } from 'vue'
 import { useRoute } from 'vue-router'
@@ -13,7 +15,7 @@ import { useRoute } from 'vue-router'
 import { TooltipProvider } from '../../components/ui/tooltip'
 import BootScreen from '../boot/BootScreen.vue'
 import { useNotices } from '../notices'
-import { bootHeading, useBoot } from '../boot/useBoot'
+import { bootHeading, useBoot, type ShellBoot } from '../boot/useBoot'
 import QuitScreen from '../quit/QuitScreen.vue'
 import { useQuit } from '../quit/useQuit'
 import SwitchScreen from '../switch/SwitchScreen.vue'
@@ -50,18 +52,33 @@ const quitScreen = computed(() => {
   return q.kind === 'none' ? null : q
 })
 const switchScreen = computed(() => (sw.shell.value.kind === 'screen' ? sw.shell.value : null))
+/** The boot's card while the switch or the quit is not known yet (V2): starting, or the failed read's words. */
+const unknown = computed((): Exclude<ShellBoot, { kind: 'ready' }> | null => {
+  if (sw.known.value && quit.known.value) return null
+  const failure = sw.failure.value ?? quit.failure.value
+  return failure === null ? { kind: 'starting' } : { kind: 'unreachable', message: failure }
+})
+/** The boot's card the main region shows, if any: the boot's own while it has not answered or failed, else the card
+ * for an unknown switch or quit, else the boot's state when it is not ready. */
+const bootCard = computed((): Exclude<ShellBoot, { kind: 'ready' }> | null => {
+  const v = view.value
+  if (v.kind === 'starting' || v.kind === 'unreachable') return v
+  if (unknown.value !== null) return unknown.value
+  return v.kind === 'ready' ? null : v
+})
 /** The open workspace the shell shows: the one a switch left open, else the boot's (once it is ready). */
 const ready = computed(() => {
-  if (quitScreen.value !== null || switchScreen.value !== null) return null
+  if (unknown.value !== null || quitScreen.value !== null || switchScreen.value !== null) return null
   const s = sw.shell.value
   if (s.kind === 'open') return { kind: 'ready' as const, workspace: s.workspace }
   return view.value.kind === 'ready' ? view.value : null
 })
-/** A switch or a quit runs: the page shortcuts, ⌘O and ⌘R do nothing (the switch mock-up's Keyboard board). */
-const busy = computed(() => quitScreen.value !== null || switchScreen.value?.busy === true)
+/** A switch or a quit runs, or is not known yet: the page shortcuts, ⌘O and ⌘R do nothing (the switch mock-up's
+ * Keyboard board). */
+const busy = computed(() => unknown.value !== null || quitScreen.value !== null || switchScreen.value?.busy === true)
 const workspace = computed(() => {
   if (ready.value !== null) return ready.value.workspace
-  if (quitScreen.value !== null) return null
+  if (unknown.value !== null || quitScreen.value !== null) return null
   if (switchScreen.value !== null) return switchScreen.value.sidebar
   const v = view.value
   return v.kind === 'problem' ? v.workspace : null
@@ -70,7 +87,6 @@ const workspace = computed(() => {
 // The window title: the page's ("Budgets - Finzytrack") once the shell is active, else the boot screen's heading.
 const route = useRoute()
 watchEffect(() => {
-  const v = view.value
   const q = quitScreen.value
   const sc = switchScreen.value?.screen
   document.title =
@@ -84,8 +100,8 @@ watchEffect(() => {
           ? route.meta.title === undefined
             ? 'Finzytrack'
             : `${route.meta.title} - Finzytrack`
-          : v.kind !== 'ready'
-            ? bootHeading(v)
+          : bootCard.value !== null
+            ? bootHeading(bootCard.value)
             : 'Finzytrack'
 })
 
@@ -98,7 +114,8 @@ const main = ref<HTMLElement | null>(null)
 const sidebar = ref<InstanceType<typeof AppSidebar> | null>(null)
 
 // When a switch's card gives way to the open workspace, focus goes to the workspace button after Stay (so ⌘O or Enter
-// opens the menu again), else to the main region.
+// opens the menu again), else to the page's heading (the Keyboard board; a heading takes focus by `tabindex="-1"`,
+// no Tab stop), or the main region on a page without one.
 watch(
   () => (ready.value === null ? null : sw.shell.value),
   (now, before) => {
@@ -106,7 +123,7 @@ watch(
     const stayed = now.stayed
     void nextTick(() => {
       if (stayed) sidebar.value?.focusWorkspace()
-      else main.value?.focus()
+      else (main.value?.querySelector<HTMLElement>('h1[tabindex="-1"]') ?? main.value)?.focus()
     })
   },
 )
@@ -170,6 +187,13 @@ function run(action: ShortcutAction): void {
   }
 }
 
+/** Try again on the boot's card: the boot, the switch and the quit are read again (each read that failed). */
+function retryReads(): void {
+  if (view.value.kind === 'unreachable') boot.retry()
+  if (sw.failure.value !== null) sw.refetch()
+  if (quit.failure.value !== null) quit.refetch()
+}
+
 /** D1: Esc is Stay while the switch offers it (and on a "needs the user" end), otherwise nothing; never Cancel. */
 function escape(): void {
   const sc = switchScreen.value?.screen
@@ -219,11 +243,11 @@ useShortcuts(apple, run)
           />
           <RouterView v-else-if="ready" />
           <BootScreen
-            v-else-if="view.kind !== 'ready'"
-            :view="view"
+            v-else-if="bootCard"
+            :view="bootCard"
             :problem="boot.problem.value"
             :refusal="sw.refusal.value"
-            @retry="boot.retry()"
+            @retry="retryReads()"
             @choose="choose(boot.problem.value, $event)"
             @keep="keep(boot.problem.value, $event)"
           />

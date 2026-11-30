@@ -269,7 +269,7 @@ test.describe('[CAP-WS-SWITCH] [INV-33] the quit screen (C2), keyboard only', ()
   }) => {
     const presses: Press[] = []
     await serve(page, 'GET', '**/api/app/quiesce', [Q.FINISHING_SAVE], presses)
-    await serve(page, 'POST', '**/api/app/quiesce/anyway', [Q.FINISHING_SAVE_CHANGED, Q.DONE], presses)
+    await serve(page, 'POST', '**/api/app/quiesce/anyway', [Q.ANYWAY_CHANGED, Q.DONE], presses)
     await page.goto('/accounts')
     const status = page.getByRole('main').getByRole('status')
     await expect(status.getByRole('heading', { level: 1 })).toHaveText('Finishing your last change…')
@@ -284,6 +284,7 @@ test.describe('[CAP-WS-SWITCH] [INV-33] the quit screen (C2), keyboard only', ()
     await page.keyboard.press('Enter')
     const dialog = page.getByRole('dialog', { name: 'Quit now?' })
     await expect(dialog).toContainText('2 more changes waiting to be saved will not be saved.')
+    await expect(dialog.getByRole('alert')).toHaveCount(0) // a first confirmation has no lead
     await expect(focused(page)).toHaveText('Keep waiting')
     await bothThemes(page)
     await page.keyboard.press('Escape')
@@ -294,7 +295,9 @@ test.describe('[CAP-WS-SWITCH] [INV-33] the quit screen (C2), keyboard only', ()
     await expect(focused(page)).toHaveText('Quit anyway')
     await page.keyboard.press('Enter')
     await expect(dialog).toContainText('1 more change waiting to be saved will not be saved.')
+    await expect(dialog.getByRole('alert')).toHaveText(Q.ANYWAY_CHANGED.lead ?? 'missing') // the server's lead
     await expect(focused(page)).toHaveText('Keep waiting')
+    await bothThemes(page)
     await page.waitForTimeout(500)
     expect(presses).toHaveLength(1) // shown again, never sent by itself
     await page.keyboard.press('Tab')
@@ -309,7 +312,7 @@ test.describe('[CAP-WS-SWITCH] [INV-33] the quit screen (C2), keyboard only', ()
 })
 
 test.describe('[CAP-WS-SWITCH] a real switch through the sidecar', () => {
-  test('a Reopen of the demo workspace (a switch to its own key) ends opened, and the shell shows it', async ({
+  test('a Reopen of the demo workspace (a switch to its own key): the page shows nothing live until the switch is known, then its progress, then the opened workspace', async ({
     page,
     request,
     run,
@@ -319,14 +322,45 @@ test.describe('[CAP-WS-SWITCH] a real switch through the sidecar', () => {
     const boot = (await (await request.get(`${run.backend}/api/boot`)).json()) as { data: BootData }
     const key = boot.data.workspace?.key
     expect(key, 'the boot names the open workspace by its registry key (S0195)').toMatch(/^[0-9a-f]{16}$/)
-    const started = await request.post(`${run.backend}/api/workspaces/${key ?? ''}/open`, { data: {} })
-    expect(started.status()).toBe(200)
+    // Every answer of the switch the page reads, in order.
+    const seen: SwitchData[] = []
+    page.on('response', (response) => {
+      if (response.request().method() !== 'GET' || !response.url().endsWith('/api/switch')) return
+      void response.json().then((body: { data: SwitchData }) => seen.push(body.data))
+    })
+    // The page's first read of the switch is held until the switch has started, so the page reads it under way.
+    let release: () => void = () => undefined
+    const started = new Promise<void>((resolve) => {
+      release = resolve
+    })
+    let first = true
+    await page.route('**/api/switch', async (route) => {
+      if (first && route.request().method() === 'GET') {
+        first = false
+        await started
+      }
+      await route.fallback()
+    })
     await page.reload()
-    // The page reads the switch's state: its progress while it runs, then the opened workspace.
-    await expect(nav(page).getByRole('link')).toHaveCount(9, { timeout: 30_000 })
-    const state = (await (await request.get(`${run.backend}/api/switch`)).json()) as { data: SwitchData }
-    expect(state.data.end?.outcome).toBe('OPENED')
-    expect(state.data.target?.key).toBe(key)
+    // Until the switch answers, the shell is not active: no page and no shortcut on the old workspace (round 1, V2).
+    const main = page.getByRole('main')
+    await expect(main.getByRole('heading', { level: 1 })).toHaveText('Starting Finzytrack…')
+    await expect(nav(page).getByRole('link')).toHaveCount(0)
+    const open = await request.post(`${run.backend}/api/workspaces/${key ?? ''}/open`, { data: {} })
+    expect(open.status()).toBe(200)
+    release()
+    // The switch's progress card (A1), then the opened workspace.
+    await expect(
+      main.getByRole('status').getByRole('heading', { level: 1 }).filter({ hasNotText: 'Starting Finzytrack…' }),
+    ).toBeVisible()
+    await expect(nav(page).getByRole('link')).toHaveCount(0)
+    await expect.poll(() => seen.at(-1)?.end?.outcome, { timeout: 30_000 }).toBe('OPENED')
+    expect(seen[0]?.phase, 'the first answer the page read was under way').toMatch(
+      /^(ASSESSING|CLOSING|RECOVERING|OPENING)$/,
+    )
+    expect(seen.at(-1)?.target?.key).toBe(key)
+    await expect(nav(page).getByRole('link')).toHaveCount(9)
+    await expect(focused(page)).toHaveText('Accounts') // the page's heading (the Keyboard board; V6)
     await expect(page.getByRole('button', { name: /^Workspace: workspace/ })).toBeVisible()
     await checkA11y(page)
   })

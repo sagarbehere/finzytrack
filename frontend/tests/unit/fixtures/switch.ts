@@ -29,7 +29,13 @@ type SwitchState =
   | 'BROKEN'
 
 type QuitState =
-  'IDLE' | 'FINISHING_SAVE' | 'FINISHING_SAVE_CHANGED' | 'FINISHING_WAITING' | 'FINISHING_RECOVERY' | 'DONE'
+  | 'IDLE'
+  | 'FINISHING_SAVE'
+  | 'FINISHING_SAVE_CHANGED'
+  | 'ANYWAY_CHANGED'
+  | 'FINISHING_WAITING'
+  | 'FINISHING_RECOVERY'
+  | 'DONE'
 
 const read = (name: string): unknown => JSON.parse(readFileSync(path.join(import.meta.dirname, name), 'utf8'))
 

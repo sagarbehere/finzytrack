@@ -11,11 +11,18 @@ import { readQuery, useApi } from '../../api/client'
 import { AppError, clientError } from '../../api/errors'
 import { queryKey } from '../../api/keys'
 import type { OpenRequest, SwitchData } from '../../api/schemas'
+import { fencedRead } from '../fencedRead'
 import { useNotices } from '../notices'
 import { switchPollMs, switchShell, type Strip, type SwitchShell } from './view'
 
 export interface UseSwitch {
   readonly shell: ComputedRef<SwitchShell>
+  /** The switch has answered once (until then the shell does not know whether a switch runs; V2). */
+  readonly known: ComputedRef<boolean>
+  /** The read failed before any answer, in the error's words. */
+  readonly failure: ComputedRef<string | null>
+  /** Read the switch again (after a failed first read). */
+  refetch(): void
   /** The last refused press, in the error's words; cleared by the next press or a new switch. */
   readonly refusal: Readonly<Ref<Strip | null>>
   /** Start a switch to `key` (Retry, Back, a blocked screen's offer). */
@@ -30,9 +37,11 @@ export function useSwitch(): UseSwitch {
   const api = useApi()
   const client = useQueryClient()
   const notices = useNotices()
-  const key = queryKey('/api/switch', {})
+  const read = fencedRead(client, readQuery(api, '/api/switch', {}))
+  const key = read.queryKey
   const query = useQuery({
-    ...readQuery(api, '/api/switch', {}),
+    queryKey: key,
+    queryFn: read.queryFn,
     refetchInterval: (q) => switchPollMs(q.state.data),
     meta: { errors: 'state' }, // a failed read keeps the last answer; the boot's screen tells an unreachable server
   })
@@ -79,7 +88,7 @@ export function useSwitch(): UseSwitch {
     acknowledged.value = false
     call()
       .then(({ data }) => {
-        client.setQueryData(key, data)
+        read.write(data) // a poll sent before this answer does not overwrite it (round 1, V1)
       })
       .catch((e: unknown) => {
         const error = e instanceof AppError ? e : clientError('CLIENT_UNEXPECTED') // the API layer throws only AppError
@@ -96,6 +105,11 @@ export function useSwitch(): UseSwitch {
 
   return {
     shell: computed(() => switchShell(query.data.value, acknowledged.value)),
+    known: computed(() => query.data.value !== undefined),
+    failure: computed(() => (query.data.value === undefined ? (query.error.value?.message ?? null) : null)),
+    refetch() {
+      void query.refetch()
+    },
     refusal,
     open(target, body) {
       press(() => api.post('/api/workspaces/{key}/open', { path: { key: target } }, body))

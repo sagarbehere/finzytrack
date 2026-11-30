@@ -2,15 +2,15 @@
 // Why a workspace did not open, and the ways on (S0195; A1's end card, B2's blocked screen): the server's message as
 // the heading, its cause and next step; above them a strip for what the last press did or why it was refused (the
 // server's words; focused when it appears, role alert); on the blocked screen the files as a plain list, then the
-// numbered choices; elsewhere the choices as buttons, Retry first. Focus on arrival (`focusOnArrival`): Retry or the
-// heading, as the screen says; never a destructive action.
+// numbered choices; elsewhere the choices as buttons, Retry first. Focus on arrival: the strip, Retry or the heading, as
+// the screen says; never a destructive action.
 import { computed, nextTick, onMounted, ref, watch } from 'vue'
 
 import { Button } from '../../components/ui/button'
 import BlockedChoices from './BlockedChoices.vue'
 import type { ChoiceAction, ProblemScreen, Strip } from './view'
 
-const props = defineProps<{ problem: ProblemScreen; refusal: Strip | null; focusOnArrival: boolean }>()
+const props = defineProps<{ problem: ProblemScreen; refusal: Strip | null }>()
 const emit = defineEmits<{ choose: [action: Exclude<ChoiceAction, 'keep'>]; keep: [confirm: string] }>()
 
 const heading = ref<HTMLElement | null>(null)
@@ -30,9 +30,7 @@ function focusArrival(): void {
   else heading.value?.focus()
 }
 
-onMounted(() => {
-  if (props.focusOnArrival) void nextTick(focusArrival)
-})
+onMounted(() => void nextTick(focusArrival))
 // A new strip (an outcome, a refusal) takes focus, so it is read and the screen is entered from it.
 watch(
   () => strips.value[0],

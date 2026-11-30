@@ -157,11 +157,13 @@ export function switchShell(data: SwitchData | undefined, acknowledged: boolean)
   }
   const problem = end.workspace?.problem ?? null
   const choices: Choice[] = []
-  if (end.actions.includes('retry')) choices.push({ action: 'retry', label: 'Retry' })
+  // A press names a workspace by its key: no choice is shown whose press would name none (round 1).
+  const named = nonEmpty(target.key)
+  if (named && end.actions.includes('retry')) choices.push({ action: 'retry', label: 'Retry' })
   const blocked = problem?.code === 'RECOVERY_BLOCKED' ? problem : null
-  const keep = blocked === null ? null : keepOffer(blocked)
+  const keep = blocked === null || !named ? null : keepOffer(blocked)
   if (keep !== null) choices.push({ action: 'keep', label: 'Keep the files as they are now' })
-  const back = end.actions.includes('back') && previous !== null ? previous : null
+  const back = end.actions.includes('back') && previous !== null && nonEmpty(previous.key) ? previous : null
   if (back !== null) choices.push({ action: 'back', label: `Back to ${back.name}` })
   const stays = end.actions.includes('stay') && previous !== null
   if (stays) choices.push({ action: 'stay', label: `Stay in ${previous.name}` })
@@ -178,7 +180,7 @@ export function switchShell(data: SwitchData | undefined, acknowledged: boolean)
         cause: problem?.cause ?? null,
         nextStep: problem?.next_step ?? null,
         choices,
-        target: target.key,
+        target: named ? target.key : null,
         back: back?.key ?? null,
         keep,
         files: blocked === null ? null : fileRows(blocked),
@@ -222,6 +224,8 @@ export function bootProblemScreen(data: BootData): ProblemScreen | null {
     focus: 'heading',
   }
 }
+
+const nonEmpty = (key: string | null): key is string => key !== null && key !== ''
 
 function keepOffer(p: BlockedProblem): ProblemScreen['keep'] {
   if (!p.actions.includes('keep')) return null

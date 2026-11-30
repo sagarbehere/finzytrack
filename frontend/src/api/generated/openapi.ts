@@ -1424,12 +1424,16 @@ export interface components {
         };
         /**
          * QuitData
-         * @description The quit's state (the module's docstring). `saving`: a save runs; `waiting`: saves waiting to be saved;
+         * @description The quit's state (the module's docstring). `lead`: only on Quit anyway's answer of `FINISHING` (it did nothing:
+         *     the confirmation the user read no longer holds), `CONFIRMATION_CHANGED`'s message, said above the new
+         *     confirmation; null on every other answer. `saving`: a save runs; `waiting`: saves waiting to be saved;
          *     `recovering`: a recover-all runs or waits; `making`: creates and copies running or waiting.
          */
         QuitData: {
             /** Confirm */
             confirm: string | null;
+            /** Lead */
+            lead: string | null;
             /** Making */
             making: number;
             /**

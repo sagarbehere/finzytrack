@@ -1,0 +1,145 @@
+// The shell over a fake sidecar for the switch, blocked and quit screens' tests (S0195): the real API layer and Vue
+// Query, a fake `fetch` that answers each route from a list of the backend's own answers (the last repeats), and
+// helpers to press keys and read focus.
+import { flushPromises, mount } from '@vue/test-utils'
+import { createMemoryHistory } from 'vue-router'
+
+import App from '../../../../src/App.vue'
+import type { BootData, QuitData, SwitchData } from '../../../../src/api/schemas'
+import { installShellApp } from '../../../../src/app/install'
+import { readyAnswer } from '../../fixtures/boot'
+import { quitAnswers as Q, switchAnswers as S } from '../../fixtures/switch'
+
+export type Body = BootData | SwitchData | QuitData | { status: number; error: object }
+
+interface Sent {
+  method: string
+  path: string
+  body: unknown
+}
+
+/** An answer the test releases later (a request in flight): `release(body)` answers it. Like a real `fetch`, it is
+ * dropped with an `AbortError` if the request's signal aborts first. */
+export interface Held {
+  readonly held: Promise<Body>
+  release(body: Body): void
+}
+
+export function held(): Held {
+  let release: (body: Body) => void = () => undefined
+  const promise = new Promise<Body>((resolve) => {
+    release = resolve
+  })
+  return {
+    held: promise,
+    release: (body) => {
+      release(body)
+    },
+  }
+}
+
+/** A route's answer: a body, one held until the test releases it, or a network failure (an `Error`). */
+type Answer = Body | Held | Error
+
+const isHeld = (a: Answer): a is Held => !(a instanceof Error) && 'held' in a
+
+/** A fake sidecar: each route answers from its list (the last repeats); every request is recorded. */
+export function fakeServer(routes: Record<string, Answer[]>) {
+  const sent: Sent[] = []
+  const counts = new Map<string, number>()
+  const fetch: typeof globalThis.fetch = async (input, init) => {
+    const request = input instanceof Request ? input : new Request(String(input), init)
+    const path = new URL(request.url).pathname
+    const route = `${request.method} ${path}`
+    const text = request.method === 'POST' ? await request.text() : ''
+    sent.push({ method: request.method, path, body: text === '' ? undefined : (JSON.parse(text) as unknown) })
+    const answers = routes[route]
+    if (answers === undefined) return Promise.reject(new Error(`unexpected ${route}`))
+    const n = counts.get(route) ?? 0
+    counts.set(route, n + 1)
+    const next = answers[Math.min(n, answers.length - 1)]
+    if (next instanceof Error) return Promise.reject(next)
+    const signal = init?.signal ?? request.signal
+    const answer =
+      next !== undefined && isHeld(next)
+        ? await new Promise<Body>((resolve, reject) => {
+            signal.addEventListener('abort', () => {
+              reject(new DOMException('aborted', 'AbortError'))
+            })
+            void next.held.then(resolve)
+          })
+        : next
+    const meta = { request_id: 'r', workspace_id: null, ledger_version: null, config_version: null }
+    if (answer !== undefined && 'error' in answer && 'status' in answer)
+      return new Response(JSON.stringify({ error: answer.error }), { status: answer.status })
+    return new Response(JSON.stringify({ data: answer, meta }), { status: 200 })
+  }
+  const posts = () => sent.filter((s) => s.method === 'POST')
+  const gets = (path: string) => sent.filter((s) => s.method === 'GET' && s.path === path).length
+  return { fetch, sent, posts, gets }
+}
+
+export function routes(over: Record<string, Answer[]>): Record<string, Answer[]> {
+  return { 'GET /api/boot': [readyAnswer], 'GET /api/switch': [S.IDLE], 'GET /api/app/quiesce': [Q.IDLE], ...over }
+}
+
+const mounted: { unmount(): void }[] = []
+
+export function unmountAll(): void {
+  for (const w of mounted.splice(0)) w.unmount()
+  document.body.innerHTML = ''
+}
+
+export async function mountShell(server: ReturnType<typeof fakeServer>) {
+  const wrapper = mount(App, {
+    attachTo: document.body,
+    global: {
+      plugins: [
+        {
+          install: (app) => {
+            installShellApp(app, {
+              api: { baseUrl: 'http://127.0.0.1:1', token: null, fetch: server.fetch },
+              history: createMemoryHistory(),
+              apple: true,
+            })
+          },
+        },
+      ],
+    },
+  })
+  mounted.push(wrapper)
+  await wrapper.vm.$router.push('/accounts')
+  await settle()
+  return wrapper
+}
+
+export async function settle(): Promise<void> {
+  for (let i = 0; i < 5; i += 1) await flushPromises()
+}
+
+export function key(k: string, extra: KeyboardEventInit = {}): void {
+  ;(document.activeElement ?? document.body).dispatchEvent(
+    new KeyboardEvent('keydown', { key: k, bubbles: true, cancelable: true, ...extra }),
+  )
+}
+
+export const focused = () => document.activeElement
+export const mainText = () => document.querySelector('main')?.textContent ?? ''
+export const button = (name: string) =>
+  [...document.querySelectorAll('button')].find((b) => b.textContent.trim() === name) ?? null
+
+export const CHANGED = {
+  status: 409,
+  error: {
+    code: 'CONFIRMATION_CHANGED',
+    class: 'conflict',
+    message: 'What you confirmed has changed since you looked at it, so Finzytrack did not do it.',
+    data_safe: true,
+    next_step: 'Look at the screen again, then choose again.',
+    issues: [],
+    retryable: false,
+    retry_after_ms: null,
+    details: null,
+    correlation_id: 'c1',
+  },
+}

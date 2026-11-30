@@ -3,8 +3,9 @@
 // finishes, nothing to press at first, then after the display delay an outline "Quit anyway…" button, which never takes
 // focus by itself (focus rests on the status). Its confirmation is the server's (first sentence the title): "Keep
 // waiting" first and focused, Esc = Keep waiting, focus back on "Quit anyway…". A changed confirmation is shown in
-// the same dialog, focus back on Keep waiting, and is never sent by itself. Waiting is the obvious default (owner,
-// 2026-11-30, S0190).
+// the same dialog under the server's lead (why it asks again; owner, 2026-11-30, S0195 round 1), focus back on Keep
+// waiting (on every FINISHING answer, also when its words are the same), and is never sent by itself. Waiting is the
+// obvious default (owner, 2026-11-30, S0190).
 import { nextTick, onMounted, ref } from 'vue'
 
 import ConfirmDialog from '../../components/app/ConfirmDialog.vue'
@@ -25,6 +26,12 @@ onMounted(() => void nextTick(() => card.value?.focus()))
 
 function confirmation(d: QuitDialog): { title: string; body: string } {
   return splitSentence(d.shown.confirm ?? '')
+}
+
+/** The line above the confirmation: a failed press in the error's words, else the server's lead when it asks again. */
+function strip(d: QuitDialog): { title: string; body: string | null } | null {
+  if (d.refusal !== null) return d.refusal
+  return d.shown.lead === null ? null : { title: d.shown.lead, body: null }
 }
 
 function setOpen(open: boolean): void {
@@ -61,7 +68,8 @@ function setOpen(open: boolean): void {
     :open="props.dialog !== null"
     :title="props.dialog ? confirmation(props.dialog).title : ''"
     :body="props.dialog ? confirmation(props.dialog).body : ''"
-    :strip="props.dialog?.refusal ?? null"
+    :strip="props.dialog ? strip(props.dialog) : null"
+    :asked="props.dialog?.asked ?? 0"
     safe="Keep waiting"
     action="Quit anyway"
     destructive

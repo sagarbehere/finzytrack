@@ -3,8 +3,9 @@
 // text split after its first sentence), then the safe button and the action, in that Tab order. Focus starts on the
 // safe button, never on the action (a delete or a quit never defaults); Esc is the safe button; closing gives focus
 // back to what opened it (Reka's dialog). `strip`: a line above the body in the caller's words (a refused press).
-// When the body changes while it is open (the server answered with a new confirmation), focus goes back to the safe
-// button, so a second press is always a new, deliberate one.
+// When the caller asks again while it is open (a new `asked`, or new words: the server answered with a new
+// confirmation, whose words may be the same), focus goes back to the safe button, so a second press is always a new,
+// deliberate one (S0195 round 1, V3).
 import { nextTick, ref, watch } from 'vue'
 
 import { Button } from '../ui/button'
@@ -18,13 +19,15 @@ const props = defineProps<{
   action: string
   destructive?: boolean
   strip?: { title: string; body: string | null } | null
+  /** A new value asks again: focus back to the safe button. */
+  asked?: number
 }>()
 const open = defineModel<boolean>('open', { default: false })
 const emit = defineEmits<{ confirm: [] }>()
 
 const footer = ref<HTMLElement | null>(null)
 watch(
-  () => [props.title, props.body] as const,
+  () => [props.title, props.body, props.asked] as const,
   () => {
     if (open.value) void nextTick(() => footer.value?.querySelector('button')?.focus())
   },

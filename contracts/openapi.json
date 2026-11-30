@@ -3375,7 +3375,7 @@
         "type": "object"
       },
       "QuitData": {
-        "description": "The quit's state (the module's docstring). `saving`: a save runs; `waiting`: saves waiting to be saved;\n`recovering`: a recover-all runs or waits; `making`: creates and copies running or waiting.",
+        "description": "The quit's state (the module's docstring). `lead`: only on Quit anyway's answer of `FINISHING` (it did nothing:\nthe confirmation the user read no longer holds), `CONFIRMATION_CHANGED`'s message, said above the new\nconfirmation; null on every other answer. `saving`: a save runs; `waiting`: saves waiting to be saved;\n`recovering`: a recover-all runs or waits; `making`: creates and copies running or waiting.",
         "properties": {
           "confirm": {
             "anyOf": [
@@ -3387,6 +3387,17 @@
               }
             ],
             "title": "Confirm"
+          },
+          "lead": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Lead"
           },
           "making": {
             "title": "Making",
@@ -3433,6 +3444,7 @@
           "phase",
           "text",
           "confirm",
+          "lead",
           "quit_anyway",
           "saving",
           "waiting",

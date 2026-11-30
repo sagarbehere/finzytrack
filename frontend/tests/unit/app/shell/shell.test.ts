@@ -10,6 +10,7 @@ import App from '../../../../src/App.vue'
 import type { BootData } from '../../../../src/api/schemas'
 import { installShellApp } from '../../../../src/app/install'
 import { bootAnswers, openingAnswer, readyAfterUndoAnswer, readyAnswer, recoveringAnswer } from '../../fixtures/boot'
+import { quitAnswers, switchAnswers } from '../../fixtures/switch'
 
 /** Each request takes the next answer (the last repeats): a boot answer, 'fail' (no answer from the server) or
  * 'hang' (no answer yet). */
@@ -19,13 +20,17 @@ function fetchAnswering(answers: Answer[]): typeof fetch {
   let i = 0
   return (input) => {
     const url = input instanceof Request ? input.url : String(input)
+    const meta = { request_id: 'r', workspace_id: null, ledger_version: null, config_version: null }
+    const answer = (data: unknown) => Promise.resolve(new Response(JSON.stringify({ data, meta }), { status: 200 }))
+    // No switch and no quit: the shell waits for both before it is active (S0195 round 1, V2).
+    if (url.endsWith('/api/switch')) return answer(switchAnswers.IDLE)
+    if (url.endsWith('/api/app/quiesce')) return answer(quitAnswers.IDLE)
     if (!url.endsWith('/api/boot')) return Promise.reject(new Error(`unexpected ${url}`))
     const data = answers[Math.min(i, answers.length - 1)]
     i += 1
     if (data === 'fail') return Promise.reject(new TypeError('Failed to fetch'))
     if (data === 'hang') return new Promise<Response>(() => undefined)
-    const meta = { request_id: 'r', workspace_id: null, ledger_version: null, config_version: null }
-    return Promise.resolve(new Response(JSON.stringify({ data, meta }), { status: 200 }))
+    return answer(data)
   }
 }
 

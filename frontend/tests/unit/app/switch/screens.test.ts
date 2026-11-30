@@ -3,113 +3,27 @@
 // own answers (switch-answers.json, quit-answers.json, boot-answers.json). Pinned: what each screen offers, where focus
 // goes, Esc per D1, the page shortcuts silent while a switch runs, and every press sent once: a changed confirmation is
 // shown again, never re-sent (S0189, S0191).
-import { flushPromises, mount } from '@vue/test-utils'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { createMemoryHistory } from 'vue-router'
 
-import App from '../../../../src/App.vue'
-import type { BootData, QuitData, SwitchData } from '../../../../src/api/schemas'
-import { installShellApp } from '../../../../src/app/install'
-import { bootAnswers, readyAnswer } from '../../fixtures/boot'
+import { bootAnswers } from '../../fixtures/boot'
 import { quitAnswers as Q, switchAnswers as S } from '../../fixtures/switch'
+import type { QuitData, SwitchData } from '../../../../src/api/schemas'
+import {
+  button,
+  CHANGED,
+  fakeServer,
+  focused,
+  held,
+  key,
+  mainText,
+  mountShell,
+  routes,
+  settle,
+  unmountAll,
+} from './shell'
 
-type Body = BootData | SwitchData | QuitData | { status: number; error: object }
-
-interface Sent {
-  method: string
-  path: string
-  body: unknown
-}
-
-/** A fake sidecar: each route answers from its list (the last repeats); every request is recorded. */
-function fakeServer(routes: Record<string, Body[]>) {
-  const sent: Sent[] = []
-  const counts = new Map<string, number>()
-  const fetch: typeof globalThis.fetch = async (input) => {
-    const request = input instanceof Request ? input : new Request(String(input))
-    const path = new URL(request.url).pathname
-    const route = `${request.method} ${path}`
-    const text = request.method === 'POST' ? await request.text() : ''
-    sent.push({ method: request.method, path, body: text === '' ? undefined : (JSON.parse(text) as unknown) })
-    const answers = routes[route]
-    if (answers === undefined) return Promise.reject(new Error(`unexpected ${route}`))
-    const n = counts.get(route) ?? 0
-    counts.set(route, n + 1)
-    const answer = answers[Math.min(n, answers.length - 1)]
-    const meta = { request_id: 'r', workspace_id: null, ledger_version: null, config_version: null }
-    if (answer !== undefined && 'error' in answer && 'status' in answer)
-      return new Response(JSON.stringify({ error: answer.error }), { status: answer.status })
-    return new Response(JSON.stringify({ data: answer, meta }), { status: 200 })
-  }
-  const posts = () => sent.filter((s) => s.method === 'POST')
-  const gets = (path: string) => sent.filter((s) => s.method === 'GET' && s.path === path).length
-  return { fetch, sent, posts, gets }
-}
-
-function routes(over: Record<string, Body[]>): Record<string, Body[]> {
-  return { 'GET /api/boot': [readyAnswer], 'GET /api/switch': [S.IDLE], 'GET /api/app/quiesce': [Q.IDLE], ...over }
-}
-
-const mounted: { unmount(): void }[] = []
-
-function unmountAll(): void {
-  for (const w of mounted.splice(0)) w.unmount()
-  document.body.innerHTML = ''
-}
-
-async function mountShell(server: ReturnType<typeof fakeServer>) {
-  const wrapper = mount(App, {
-    attachTo: document.body,
-    global: {
-      plugins: [
-        {
-          install: (app) => {
-            installShellApp(app, {
-              api: { baseUrl: 'http://127.0.0.1:1', token: null, fetch: server.fetch },
-              history: createMemoryHistory(),
-              apple: true,
-            })
-          },
-        },
-      ],
-    },
-  })
-  mounted.push(wrapper)
-  await wrapper.vm.$router.push('/accounts')
-  await settle()
-  return wrapper
-}
-
-async function settle(): Promise<void> {
-  for (let i = 0; i < 5; i += 1) await flushPromises()
-}
-
-function key(k: string, extra: KeyboardEventInit = {}): void {
-  ;(document.activeElement ?? document.body).dispatchEvent(
-    new KeyboardEvent('keydown', { key: k, bubbles: true, cancelable: true, ...extra }),
-  )
-}
-
-const focused = () => document.activeElement
-const mainText = () => document.querySelector('main')?.textContent ?? ''
-const button = (name: string) =>
-  [...document.querySelectorAll('button')].find((b) => b.textContent.trim() === name) ?? null
-
-const CHANGED = {
-  status: 409,
-  error: {
-    code: 'CONFIRMATION_CHANGED',
-    class: 'conflict',
-    message: 'What you confirmed has changed since you looked at it, so Finzytrack did not do it.',
-    data_safe: true,
-    next_step: 'Look at the screen again, then choose again.',
-    issues: [],
-    retryable: false,
-    retry_after_ms: null,
-    details: null,
-    correlation_id: 'c1',
-  },
-}
+/** The lead of a Quit anyway asked again: the server's (CONFIRMATION_CHANGED's message, in the backend's answer). */
+const LEAD = Q.ANYWAY_CHANGED.lead ?? 'missing'
 
 beforeEach(() => {
   vi.useRealTimers()
@@ -399,7 +313,7 @@ describe('[CAP-WS-SWITCH] [INV-33] the quit screen (C2)', () => {
     const server = fakeServer(
       routes({
         'GET /api/app/quiesce': [Q.FINISHING_SAVE],
-        'POST /api/app/quiesce/anyway': [Q.FINISHING_SAVE_CHANGED, Q.DONE],
+        'POST /api/app/quiesce/anyway': [Q.ANYWAY_CHANGED, Q.DONE],
       }),
     )
     await mountShell(server)
@@ -410,6 +324,7 @@ describe('[CAP-WS-SWITCH] [INV-33] the quit screen (C2)', () => {
     let dialog = document.querySelector('[role="dialog"]')
     expect(dialog?.querySelector('h2')?.textContent).toBe('Quit now?')
     expect(dialog?.textContent).toContain('2 more changes waiting to be saved will not be saved.')
+    expect(dialog?.textContent).not.toContain(LEAD) // a first confirmation has no lead
     expect(focused()?.textContent.trim()).toBe('Keep waiting')
     key('Escape')
     await settle()
@@ -429,6 +344,8 @@ describe('[CAP-WS-SWITCH] [INV-33] the quit screen (C2)', () => {
     ])
     dialog = document.querySelector('[role="dialog"]')
     expect(dialog?.textContent).toContain('1 more change waiting to be saved will not be saved.')
+    // the server's lead above the new confirmation (owner, 2026-11-30: "I agree with your recommendations")
+    expect(dialog?.querySelector('[role="alert"]')?.textContent).toContain(LEAD)
     expect(focused()?.textContent.trim()).toBe('Keep waiting')
     await settle()
     expect(server.posts()).toHaveLength(1) // shown again, never sent by itself
@@ -437,5 +354,185 @@ describe('[CAP-WS-SWITCH] [INV-33] the quit screen (C2)', () => {
     expect(server.posts()[1]?.body).toEqual({ saving: true, waiting: 1, recovering: false, making: 0 })
     expect(document.querySelector('[role="dialog"]')).toBeNull()
     expect(document.querySelector('main [role="status"] h1')?.textContent).toBe('Finzytrack is closing.')
+  })
+})
+
+/** Real time passes (the switch's and the quit's polls are 500 ms intervals). */
+const pass = (ms: number) =>
+  new Promise((resolve) => {
+    const id = setInterval(() => {
+      clearInterval(id)
+      resolve(undefined)
+    }, ms)
+  })
+
+const links = () => document.querySelectorAll('nav[aria-label="Main"] a').length
+
+describe('[CAP-WS-SWITCH] a read in flight never overwrites the answer of a press (verifier round 1, V1)', () => {
+  it('Stay: a poll sent before the press answers ASSESSING after STAYED; the card does not come back', async () => {
+    const poll = held()
+    const server = fakeServer(
+      routes({ 'GET /api/switch': [S.ASSESSING, poll, S.STAYED], 'POST /api/switch/stay': [S.STAYED] }),
+    )
+    await mountShell(server)
+    expect(focused()?.textContent.trim()).toBe('Stay in Personal')
+    await pass(650) // the 500 ms poll is in flight, held
+    expect(server.gets('/api/switch')).toBe(2)
+    key('Escape')
+    await settle()
+    expect(links()).toBe(9)
+    poll.release(S.ASSESSING) // true when it was read, before the Stay
+    await settle()
+    expect(document.querySelector('main [role="status"]')).toBeNull()
+    expect(links()).toBe(9)
+    expect(focused()?.getAttribute('aria-label')).toBe('Workspace: Personal (⌘O)')
+  })
+
+  it('Cancel: a stale poll neither brings the progress back nor shows a dismissed notice again', async () => {
+    const notices = S.OPENING.notices
+    const running: SwitchData = { ...S.RECOVERING_QUEUED, notices }
+    const cancelled: SwitchData = { ...S.CANCELLED, notices }
+    const poll = held()
+    const server = fakeServer(
+      routes({ 'GET /api/switch': [running, poll, cancelled], 'POST /api/switch/cancel': [cancelled] }),
+    )
+    await mountShell(server)
+    const band = () => document.body.textContent.includes('Finzytrack undid an interrupted save in Business.')
+    expect(band()).toBe(true)
+    ;(document.querySelector('button[aria-label="Dismiss"]') as HTMLElement).click()
+    await settle()
+    expect(band()).toBe(false)
+    await pass(650)
+    button('Cancel')?.click()
+    await settle()
+    expect(document.querySelector('main [role="alert"] h1')?.textContent).toBe('Switch cancelled.')
+    poll.release(running)
+    await settle()
+    await pass(650) // had the stale answer won, the poll would run again and answer CANCELLED once more
+    await settle()
+    expect(document.querySelector('main [role="alert"] h1')?.textContent).toBe('Switch cancelled.')
+    expect(focused()?.textContent.trim()).toBe('Retry')
+    expect(band()).toBe(false)
+  })
+
+  it("Quit anyway: a poll in flight answers FINISHING after the press's DONE; the closing card stays", async () => {
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] })
+    const poll = held()
+    const server = fakeServer(
+      routes({
+        'GET /api/app/quiesce': [Q.FINISHING_SAVE, poll, Q.DONE],
+        'POST /api/app/quiesce/anyway': [Q.DONE],
+      }),
+    )
+    await mountShell(server)
+    vi.advanceTimersByTime(2000)
+    await settle()
+    button('Quit anyway…')?.click()
+    await settle()
+    await pass(650)
+    expect(server.gets('/api/app/quiesce')).toBe(2)
+    button('Quit anyway')?.click()
+    await settle()
+    expect(document.querySelector('main [role="status"] h1')?.textContent).toBe('Finzytrack is closing.')
+    poll.release(Q.FINISHING_SAVE)
+    await settle()
+    expect(document.querySelector('main [role="status"] h1')?.textContent).toBe('Finzytrack is closing.')
+    expect(document.querySelector('[role="dialog"]')).toBeNull()
+  })
+})
+
+describe('[CAP-WS-SWITCH] until the switch and the quit are known, the shell is not active (V2)', () => {
+  it('a page loaded during a switch shows a neutral card, not the old workspace, until the switch answers', async () => {
+    const first = held()
+    const server = fakeServer(routes({ 'GET /api/switch': [first, S.ASSESSING] }))
+    await mountShell(server)
+    expect(links()).toBe(0)
+    expect(document.querySelector('main h1')?.textContent).toBe('Starting Finzytrack…')
+    expect(document.querySelector('nav[aria-label="Main"]')?.textContent).not.toContain('Personal')
+    first.release(S.ASSESSING)
+    await settle()
+    expect(links()).toBe(0)
+    expect(document.querySelector('main [role="status"] h1')?.textContent).toBe('Checking Business…')
+  })
+
+  it('and until the quit answers', async () => {
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] })
+    const first = held()
+    const server = fakeServer(routes({ 'GET /api/app/quiesce': [first, Q.FINISHING_SAVE] }))
+    await mountShell(server)
+    expect(links()).toBe(0)
+    expect(document.querySelector('main h1')?.textContent).toBe('Starting Finzytrack…')
+    first.release(Q.FINISHING_SAVE)
+    await settle()
+    expect(document.querySelector('main [role="status"] h1')?.textContent).toBe('Finishing your last change…')
+  })
+
+  it('a failed read of the switch says so, and Try again reads it again', async () => {
+    const server = fakeServer(routes({ 'GET /api/switch': [new TypeError('Failed to fetch'), S.IDLE] }))
+    await mountShell(server)
+    expect(links()).toBe(0)
+    const again = button('Try again')
+    expect(again).not.toBeNull()
+    again?.click()
+    await settle()
+    expect(links()).toBe(9)
+  })
+})
+
+describe('[CAP-WS-SWITCH] [INV-33] focus (V3, V6) and presses that name nothing', () => {
+  it('a FINISHING answer to Quit anyway with the same words still moves focus back to Keep waiting', async () => {
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] })
+    // `making` differs (a create or copy started): the confirmation words no sentence for it (BL-0345), same text
+    const changed: QuitData = { ...Q.FINISHING_SAVE, making: 1 }
+    const server = fakeServer(
+      routes({ 'GET /api/app/quiesce': [Q.FINISHING_SAVE], 'POST /api/app/quiesce/anyway': [changed, Q.DONE] }),
+    )
+    await mountShell(server)
+    vi.advanceTimersByTime(2000)
+    await settle()
+    button('Quit anyway…')?.click()
+    await settle()
+    const action = button('Quit anyway')
+    action?.focus()
+    action?.click()
+    await settle()
+    expect(server.posts()).toHaveLength(1)
+    expect(document.querySelector('[role="dialog"]')).not.toBeNull()
+    expect(focused()?.textContent.trim()).toBe('Keep waiting')
+  })
+
+  it("Esc in Keep's confirmation on a needs-the-user blocked screen only closes the dialog; it is not also Stay", async () => {
+    const server = fakeServer(routes({ 'GET /api/switch': [S.BLOCKED_AT_NEEDS_USER] }))
+    await mountShell(server)
+    const keepChoice = [...document.querySelectorAll('ol[aria-label="What to do"] button')].find((b) =>
+      b.textContent.includes('Keep'),
+    ) as HTMLElement
+    keepChoice.click()
+    await settle()
+    expect(document.querySelector('[role="dialog"]')).not.toBeNull()
+    key('Escape')
+    await settle()
+    expect(document.querySelector('[role="dialog"]')).toBeNull()
+    expect(document.querySelector('ol[aria-label="What to do"]')).not.toBeNull()
+    expect(server.posts()).toEqual([])
+  })
+
+  it("the boot's blocked screen puts focus on its heading on arrival", async () => {
+    const server = fakeServer(routes({ 'GET /api/boot': [bootAnswers.RECOVERY_BLOCKED] }))
+    await mountShell(server)
+    expect(document.querySelector('ol[aria-label="What to do"]')).not.toBeNull()
+    expect(focused()?.tagName).toBe('H1')
+  })
+
+  it("after Opened focus goes to the page's heading, which is no Tab stop", async () => {
+    const server = fakeServer(routes({ 'GET /api/switch': [S.OPENING, S.OPENED] }))
+    await mountShell(server)
+    await pass(650)
+    await settle()
+    expect(links()).toBe(9)
+    const heading = document.querySelector('main h1')
+    expect(heading?.textContent).toBe('Accounts')
+    expect(focused()).toBe(heading)
+    expect(heading?.getAttribute('tabindex')).toBe('-1')
   })
 })

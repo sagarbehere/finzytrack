@@ -18,17 +18,18 @@ import pytest
 
 from app.api.quit import quit_data
 from app.platform.engine_jobs.queue import QuitFacts
-from app.platform.engine_jobs.text import QUIT_FINISHING, QUIT_RECOVERING, QuitView, quit_confirm
+from app.platform.engine_jobs.text import CLOSING, QUIT_FINISHING, QUIT_RECOVERING, QuitView, quit_confirm
 
 pytestmark = pytest.mark.cap("CAP-WS-SWITCH")
 
 FIXTURES = Path(__file__).resolve().parents[3] / "frontend" / "tests" / "unit" / "fixtures" / "quit-answers.json"
 
 
-def finishing(facts: QuitFacts) -> Any:
+def finishing(facts: QuitFacts, *, pressed: bool = False) -> Any:
     only_recovery = facts.recovering and not (facts.saving or facts.waiting or facts.making)
     text = QUIT_RECOVERING if only_recovery else QUIT_FINISHING
-    return quit_data(QuitView("FINISHING", text, quit_confirm(facts), facts)).model_dump(mode="json")
+    view = QuitView("FINISHING", text, quit_confirm(facts), facts)
+    return quit_data(view, pressed=pressed).model_dump(mode="json")
 
 
 def answers() -> dict[str, Any]:
@@ -37,9 +38,11 @@ def answers() -> dict[str, Any]:
         "IDLE": quit_data(QuitView("IDLE", None, None, none)).model_dump(mode="json"),
         "FINISHING_SAVE": finishing(QuitFacts(saving=True, waiting=2, recovering=False, making=0)),
         "FINISHING_SAVE_CHANGED": finishing(QuitFacts(saving=True, waiting=1, recovering=False, making=0)),
+        # Quit anyway's answer when the confirmation it confirmed no longer holds: the same state, with the lead
+        "ANYWAY_CHANGED": finishing(QuitFacts(saving=True, waiting=1, recovering=False, making=0), pressed=True),
         "FINISHING_WAITING": finishing(QuitFacts(saving=False, waiting=2, recovering=False, making=0)),
         "FINISHING_RECOVERY": finishing(QuitFacts(saving=False, waiting=0, recovering=True, making=0)),
-        "DONE": quit_data(QuitView("DONE", None, None, none)).model_dump(mode="json"),
+        "DONE": quit_data(QuitView("DONE", CLOSING, None, none)).model_dump(mode="json"),
     }
 
 

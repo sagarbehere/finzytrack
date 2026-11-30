@@ -4,7 +4,8 @@
 // heading, its cause sentence, its next step. Since S0195 a problem shows on the switch screens' card (ProblemCard)
 // with its ways out: Retry, and on the blocked screen (B2) Keep the files as they are now, each pressed through the
 // switch's route (the press names the boot's workspace by its key). Not yet: Choose its new place, Open another
-// workspace, Copy diagnostics (BL-0333).
+// workspace, Copy diagnostics (BL-0333). Like every screen that replaces the page, a problem's card takes focus on its
+// heading (or its strip) on arrival (the Keyboard board; S0195 round 1, V6).
 import { Button } from '../../components/ui/button'
 import ProblemCard from '../switch/ProblemCard.vue'
 import type { ChoiceAction, ProblemScreen, Strip } from '../switch/view'
@@ -23,7 +24,6 @@ const emit = defineEmits<{ retry: []; choose: [action: Exclude<ChoiceAction, 'ke
     v-if="props.view.kind === 'problem' && props.problem"
     :problem="props.problem"
     :refusal="props.refusal"
-    :focus-on-arrival="false"
     @choose="emit('choose', $event)"
     @keep="emit('keep', $event)"
   />

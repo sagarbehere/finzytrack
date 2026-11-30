@@ -304,6 +304,7 @@ def test_the_quit_is_done_only_with_nothing_queued_or_running() -> None:
     """§9.3 step 4: the stop comes once nothing that must finish is left (the shell's SIGTERM, failure-modes S7)."""
     assert quit_view(quit_state()).phase == "DONE"
     assert quit_view(quit_state()).confirm is None
+    assert quit_view(quit_state()).text == "Finzytrack is closing."  # msg:unavailable.closing (S0195 round 1, V4)
     assert quit_view(quit_state(running=Running(SAVE))).phase == "FINISHING"
     assert quit_view(quit_state(queued=saves(1))).phase == "FINISHING"
     assert quit_view(quit_state(queued=(RECOVER,))).phase == "FINISHING"

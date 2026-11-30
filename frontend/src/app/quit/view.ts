@@ -2,8 +2,8 @@
 // 2026-11-30; engine-jobs §9.3 steps 2-3, failure-modes S7). Pure (INV-12): the quit's state is the server's (S0189).
 // Quit anyway acts only on the confirmation the user read: its press carries the shown answer's facts, and an answer
 // of FINISHING to it means the facts changed, so the screen shows the new confirmation and never re-sends (S0189
-// round 1). "Finzytrack is closing." is the screen's own heading for DONE (the answer has no text then; the shell's
-// stop on DONE is BL-0095).
+// round 1). At DONE the heading is the server's `msg:unavailable.closing` ("Finzytrack is closing.", S0195 round 1, V4);
+// the shell's stop on DONE is BL-0095.
 import type { QuitConfirmed, QuitData } from '../../api/schemas'
 import { splitSentence, type Confirmation } from '../switch/view'
 
@@ -23,7 +23,7 @@ export function quitPollMs(data: QuitData | undefined): number | false {
 
 export function quitScreen(data: QuitData | undefined): QuitScreen {
   if (data === undefined || data.phase === 'IDLE') return { kind: 'none' }
-  if (data.phase === 'DONE') return { kind: 'closing', heading: 'Finzytrack is closing.' }
+  if (data.phase === 'DONE') return { kind: 'closing', heading: data.text ?? '' }
   return {
     kind: 'finishing',
     heading: data.text ?? '',

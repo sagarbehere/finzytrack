@@ -274,3 +274,25 @@ describe('splitSentence', () => {
     expect(splitSentence('Open /a/b.bean? Then.')).toEqual({ title: 'Open /a/b.bean?', body: 'Then.' })
   })
 })
+
+describe('[CAP-WS-SWITCH] a choice that would name no workspace is not shown (verifier round 1)', () => {
+  // The contract gives every switch workspace a key; the screen still never shows a press that would name nothing
+  // (Retry and Keep name the target, Back the previous workspace; the shell does nothing for a missing key).
+  const keyless = (w: SwitchData['target']) => (w === null ? null : { ...w, key: null })
+  // (a computed key: TypeScript widens the spread, so the contract's `key: string` does not refuse the null here)
+  const withNoKey = (data: SwitchData, which: 'target' | 'previous'): SwitchData => ({
+    ...data,
+    [which]: keyless(data[which]),
+  })
+
+  it("no Retry or Keep without the target's key", () => {
+    const choices = problem(withNoKey(S.BLOCKED, 'target')).choices.map((c) => c.action)
+    expect(choices).toEqual(['back'])
+    expect(problem(withNoKey(S.NEEDS_USER, 'target')).choices.map((c) => c.action)).toEqual(['stay'])
+  })
+
+  it("no Back without the previous workspace's key; Stay needs none", () => {
+    expect(problem(withNoKey(S.CANCELLED, 'previous')).choices.map((c) => c.action)).toEqual(['retry'])
+    expect(problem(withNoKey(S.NEEDS_USER, 'previous')).choices.map((c) => c.action)).toEqual(['retry', 'stay'])
+  })
+})

@@ -54,6 +54,8 @@ QUIT_FINISHING: Final = "Finishing your last change…"
 QUIT_RECOVERING: Final = "Checking for unfinished saves…"
 """The quit while only a switch's or the boot's recover-all is left (S0189; S0179's proposed text for the boot's
 recovering screen)."""
+CLOSING: Final = "Finzytrack is closing."
+"""`msg:unavailable.closing`: a job refused while the app quits, and the quit's `DONE` answer (S0195 round 1, V4)."""
 QUIT_NOW: Final = "Quit now?"
 QUIT_SAVE_CUT: Final = "The change being saved may be undone the next time Finzytrack starts."
 QUIT_RECOVERY_CUT: Final = "Finzytrack will finish undoing interrupted saves the next time it starts."
@@ -63,6 +65,16 @@ QUIT_RECOVERY_CUT: Final = "Finzytrack will finish undoing interrupted saves the
 # start's recover-all (§9.3). Not said while saves only wait: Quit anyway removes them before they write anything.
 QUIT_REOPEN_FIRST: Final = "Open Finzytrack again before you use your ledger files in another program."
 """§11's two Quit anyway confirmations (§9.3 step 3; S0189), sentence by sentence (`quit_confirm`)."""
+
+
+def quit_changed_lead() -> str:
+    """The lead of a Quit anyway asked again because the confirmation the user read no longer holds (S0195 round 1;
+    owner, 2026-11-30: "I agree with your recommendations"): `CONFIRMATION_CHANGED`'s own message, one home (the
+    error registry)."""
+    spec = spec_for(ErrorCode.CONFIRMATION_CHANGED)
+    if spec is None:  # pragma: no cover (the registry holds every code, by a test)
+        raise LookupError(ErrorCode.CONFIRMATION_CHANGED)
+    return spec.message
 
 
 @dataclass(frozen=True, slots=True)
@@ -133,7 +145,8 @@ type QuitPhase = Literal["IDLE", "FINISHING", "DONE"]
 @dataclass(frozen=True, slots=True)
 class QuitView:
     """The quit's state (§9.3; S0189): `IDLE` before any quit, `FINISHING` while work that must finish is queued or
-    running (with its text and Quit anyway's confirmation), `DONE` once none is (the shell may stop the sidecar)."""
+    running (with its text and Quit anyway's confirmation), `DONE` once none is (the shell may stop the sidecar; its
+    text is `CLOSING`, the words the quit's closing card shows)."""
 
     phase: QuitPhase
     text: str | None
@@ -171,7 +184,7 @@ def quit_view(state: QueueState) -> QuitView:
     if not state.quitting:
         return QuitView("IDLE", None, None, facts)
     if quit_done(state):
-        return QuitView("DONE", None, None, facts)
+        return QuitView("DONE", CLOSING, None, facts)
     only_recovery = facts.recovering and not (facts.saving or facts.waiting or facts.making)
     return QuitView("FINISHING", QUIT_RECOVERING if only_recovery else QUIT_FINISHING, quit_confirm(facts), facts)
 
@@ -188,7 +201,7 @@ UNAVAILABLE: Final[tuple[tuple[str, str], ...]] = (
     ),
     ("cannot_start", "The ledger engine could not start. You can still look at your ledgers; saving changes is off."),
     ("incompatible", "This installation is damaged. Please reinstall Finzytrack."),
-    ("closing", "Finzytrack is closing."),
+    ("closing", CLOSING),
     (
         "app_folder_missing",
         "Finzytrack's data folder was removed or replaced while Finzytrack was open. Your ledger files are safe. "

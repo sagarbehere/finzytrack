@@ -44,6 +44,8 @@ SAVE_LINE = "The change being saved may be undone the next time Finzytrack start
 REOPEN_LINE = "Open Finzytrack again before you use your ledger files in another program."
 RECOVERY_LINE = "Finzytrack will finish undoing interrupted saves the next time it starts."
 FINISHING = "Finishing your last change…"
+CHANGED_LEAD = "What you confirmed has changed since you looked at it, so Finzytrack did not do it."
+"""`CONFIRMATION_CHANGED`'s message (the error registry), the lead of a Quit anyway asked again (S0195 round 1)."""
 
 
 @dataclass
@@ -133,6 +135,7 @@ def test_before_any_quit_the_quiesce_is_idle_and_offers_nothing(rig: Rig) -> Non
         "phase": "IDLE",
         "text": None,
         "confirm": None,
+        "lead": None,
         "quit_anyway": False,
         "saving": False,
         "waiting": 0,
@@ -145,6 +148,7 @@ def test_a_quit_with_nothing_to_finish_is_done_at_once(rig: Rig) -> None:
     opened_a(rig)
     data = post(rig)
     assert data["phase"] == "DONE"
+    assert data["text"] == "Finzytrack is closing."  # the closing card's words are the server's (S0195 round 1, V4)
     assert data["quit_anyway"] is False
     assert data["confirm"] is None
 
@@ -161,6 +165,8 @@ def test_a_quit_while_a_confirmed_save_runs_finishes_it_then_is_done(rig: Rig) -
     data = post(rig)
     assert data["phase"] == "FINISHING"
     assert data["text"] == FINISHING
+    assert data["lead"] is None  # a first confirmation has no lead (S0195 round 1, the owner's answer)
+    assert get(rig)["lead"] is None
     assert data["quit_anyway"] is True
     assert data["confirm"] == (
         f"Quit now? {SAVE_LINE} 1 more change waiting to be saved will not be saved. {REOPEN_LINE}"
@@ -218,15 +224,22 @@ def test_quit_anyway_on_a_confirmation_that_became_untrue_answers_the_new_one_an
     assert isinstance(second, JobTicket)
     shown = post(rig)
     assert "1 more change waiting to be saved will not be saved." in shown["confirm"]
+    assert shown["lead"] is None
     rig.engine.release()
     assert first.wait(DEADLINE) == Done("done")
     wait_until(lambda: (r := rig.jobs.status().queue.running) is not None and r.job.id == second.id)
     data = anyway(rig, shown)
     assert data["phase"] == "FINISHING"
     assert data["confirm"] == f"Quit now? {SAVE_LINE} {REOPEN_LINE}"
+    # S0195 round 1 (owner, 2026-11-30: "I agree with your recommendations"): the answer says why it asks again, in
+    # CONFIRMATION_CHANGED's own words; a read of the quit afterwards does not (it is the press's answer only)
+    assert data["lead"] == CHANGED_LEAD
+    assert get(rig)["lead"] is None
     assert second.outcome is None
     assert not any(reason == "quit_anyway" for _, reason in rig.engine.ends)
-    assert anyway(rig, data)["phase"] == "DONE"
+    done = anyway(rig, data)
+    assert done["phase"] == "DONE"
+    assert done["lead"] is None
     assert code_of(second.wait(DEADLINE)) == ErrorCode.ENGINE_UNAVAILABLE  # before its commit point
     assert any(reason == "quit_anyway" for _, reason in rig.engine.ends)
 

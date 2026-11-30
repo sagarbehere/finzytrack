@@ -46,7 +46,6 @@ watch(
     v-if="props.screen.kind === 'problem'"
     :problem="props.screen.problem"
     :refusal="props.refusal"
-    :focus-on-arrival="true"
     @choose="emit('choose', $event)"
     @keep="emit('keep', $event)"
   />

@@ -26,8 +26,12 @@ describe('[CAP-WS-SWITCH] the quit screen', () => {
     expect(quitScreen(Q.FINISHING_RECOVERY)).toMatchObject({ heading: 'Checking for unfinished saves…' })
   })
 
-  it('done: the closing card', () => {
+  it("done: the closing card in the server's words (msg:unavailable.closing), never a copy of them (INV-12, V4)", () => {
     expect(quitScreen(Q.DONE)).toEqual({ kind: 'closing', heading: 'Finzytrack is closing.' })
+    expect(quitScreen({ ...Q.DONE, text: 'The server says so.' })).toEqual({
+      kind: 'closing',
+      heading: 'The server says so.',
+    })
   })
 
   it("the press carries exactly the shown answer's facts", () => {
