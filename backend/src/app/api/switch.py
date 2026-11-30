@@ -4,13 +4,17 @@ BL-0154).
 - `POST /api/workspaces/{key}/open` starts a switch to the registered workspace `key` (`app.boot.switching.Switcher`):
   the same route is Retry (`{"retry": true}`: a block the last recover-all left does not stop the close, recover-all
   runs again first), Back (the previous workspace's key) and Reopen (the open workspace's own key). Refused before
-  anything for an unknown key (`WORKSPACE_UNKNOWN`), while the boot or another switch runs (`OPEN_UNDER_WAY`), and
-  while the app's registry is refused (the boot's own code). It answers at once with the switch's state; the switch
-  runs on its own thread.
+  anything for an unknown key (`WORKSPACE_UNKNOWN`), while the boot or another switch runs (`OPEN_UNDER_WAY`),
+  after the switch broke (`SWITCH_BROKEN`), and while the app's registry is refused (the boot's own code). It answers
+  at once with the switch's state; the switch runs on its own thread.
 - `GET /api/switch` answers the switch's state without waiting.
 - `POST /api/switch/stay` is Stay (before the current workspace has closed); `POST /api/switch/cancel` cancels the
   switch's own job (after the close). Each answers the state after it: a Stay after the close, or a Cancel with no job
   of the switch's own, changes nothing, and the state shows it (the phase is still under way).
+- **Broken** (S0188 round 2, fail-stop): after an unexpected exception inside the switch, every answer is phase and
+  outcome `BROKEN` with "Something went wrong inside Finzytrack. The switch did not finish. Quit Finzytrack and open
+  it again." and no actions; Stay and Cancel change nothing, and a new switch is refused `SWITCH_BROKEN`, until the
+  app restarts.
 
 Every answer is the table's state in words (`SwitchData`): the phase, the target and the previous workspace (their
 keys, names and folders as the registry holds them), the switching text while the current workspace closes, the
@@ -34,10 +38,11 @@ from app.api.envelope import Envelope, context_of, ok
 from app.api.scope import declare
 from app.boot.core import WorkspaceOpened
 from app.boot.switching import SwitchView
-from app.platform.engine_jobs.text import SWITCH_CANCELLED
+from app.platform.engine_jobs.text import SWITCH_BROKEN, SWITCH_CANCELLED
 from app.workspaces.format.registry import WorkspaceKey
 from app.workspaces.switch import (
     Assessing,
+    Broken,
     Cancelled,
     End,
     Idle,
@@ -52,8 +57,8 @@ from app.workspaces.switch import (
     actions,
 )
 
-type SwitchPhase = Literal["IDLE", "ASSESSING", "CLOSING", "RECOVERING", "OPENING"]
-type SwitchOutcome = Literal["OPENED", "STAYED", "NEEDS_USER", "CANCELLED", "NOT_OPENED"]
+type SwitchPhase = Literal["IDLE", "ASSESSING", "CLOSING", "RECOVERING", "OPENING", "BROKEN"]
+type SwitchOutcome = Literal["OPENED", "STAYED", "NEEDS_USER", "CANCELLED", "NOT_OPENED", "BROKEN"]
 type SwitchAction = Literal["stay", "retry", "back"]
 
 
@@ -165,6 +170,17 @@ def switch_data(view: SwitchView) -> SwitchData:
                 job=job,
                 stay=False,
                 end=None,
+                notices=[BootNotice(key="recovery.undone", text=t) for t in notices],
+            )
+        case Broken(target=target, previous=previous, notices=notices):
+            return SwitchData(
+                phase="BROKEN",
+                target=_workspace(target),
+                previous=_workspace(previous),
+                text=None,
+                job=None,
+                stay=False,
+                end=SwitchEnd(outcome="BROKEN", message=SWITCH_BROKEN, workspace=None, actions=[]),
                 notices=[BootNotice(key="recovery.undone", text=t) for t in notices],
             )
         case _:  # pragma: no cover (the phases are closed)

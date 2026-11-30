@@ -75,6 +75,7 @@ class ErrorCode(StrEnum):
     APP_CONFIG_UNREADABLE = "APP_CONFIG_UNREADABLE"
     WORKSPACE_NOT_OPENED = "WORKSPACE_NOT_OPENED"
     OPEN_UNDER_WAY = "OPEN_UNDER_WAY"
+    SWITCH_BROKEN = "SWITCH_BROKEN"
     INTERNAL = "INTERNAL"
 
 
@@ -719,6 +720,15 @@ def specs() -> tuple[ErrorSpec, ...]:
             message="Finzytrack is already opening a workspace.",
             data_safe=True,  # refused before anything: nothing was closed, recovered or written
             next_step="Wait until it has finished, then try again.",
+            details=None,
+        ),
+        ErrorSpec(
+            ErrorCode.SWITCH_BROKEN,
+            ErrorClass.CONFLICT,
+            retryable=False,  # only a restart ends it (the switch's fail-stop; S0188 round 2, ADR-0063 2026-11-30)
+            message="Something went wrong inside Finzytrack. The switch did not finish.",
+            data_safe=True,  # this request was refused before anything: nothing was closed, recovered or written
+            next_step="Quit Finzytrack and open it again.",
             details=None,
         ),
         ErrorSpec(

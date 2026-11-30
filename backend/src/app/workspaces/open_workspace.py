@@ -34,7 +34,6 @@ from typing import Protocol
 from app.platform.engine_jobs.scheduler import Outcome
 from app.workspaces.access import Access
 from app.workspaces.open_record import (
-    Closing,
     Effect,
     Event,
     OpenRecord,
@@ -42,8 +41,6 @@ from app.workspaces.open_record import (
     RecoveryFinished,
     RecoveryStarted,
     Refused,
-    Serving,
-    Shut,
     ToldClosed,
     ToldClosing,
     ToldOpened,
@@ -129,25 +126,6 @@ class OpenWorkspace:
                         case _:
                             pass
             return step.effects
-
-    def retell(self) -> None:
-        """Tell every listener the published phase again (the switch's catch-all, S0188 round 1): a listener that
-        raised left the record and the listeners apart (an announcement told some and not others, or a listener told
-        before a publish that never came). Each listener's answer to a repeated announcement is the same as to the
-        first: the queue sets the open workspace and its quiesce, and the plan store drops the plans of every workspace
-        but the one open (`workspace_opened`) or every plan (`workspace_closed`)."""
-        if self._guard is not None:
-            self._guard()
-        with self._lock:
-            phase = self._record.phase
-            for listener in self._listeners:
-                match phase:
-                    case Serving(key=key):
-                        listener.workspace_opened(key)
-                    case Closing():
-                        listener.workspace_closing()
-                    case Shut():
-                        listener.workspace_closed()
 
     def begin_recovery(self) -> int | Refused:
         """The number of the recover-all run about to be submitted, or why none may run now."""

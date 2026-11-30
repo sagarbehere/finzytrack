@@ -87,6 +87,7 @@ CODES = (
     ErrorCode.UNPROMOTED_MUTATOR_ON_REAL_LEDGER,
     ErrorCode.WORKSPACE_NOT_OPENED,  # S0184: the boot's open
     ErrorCode.OPEN_UNDER_WAY,  # S0188 round 1 (V3): a switch asked for while the start or another switch runs
+    ErrorCode.SWITCH_BROKEN,  # S0188 round 2: the switch met an unexpected exception (fail-stop)
     ErrorCode.INTERNAL,
 )
 
@@ -183,6 +184,11 @@ JOB: tuple[Row, ...] = (
         "msg:switch.cancelled",
         "a switch whose own job was cancelled after the close (§9.1 step 3; S0188)",
         lambda: jt.SWITCH_CANCELLED,
+    ),
+    (
+        "msg:switch.broken",
+        "a switch that met an unexpected exception and did not finish (fail-stop; §9.1; S0188 round 2)",
+        lambda: jt.SWITCH_BROKEN,
     ),
     *(
         (f"msg:unavailable.{reason}", f"`ENGINE_UNAVAILABLE {{{reason}}}`", lambda r=reason: _unavailable(r))

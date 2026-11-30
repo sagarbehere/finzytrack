@@ -27,6 +27,7 @@ export const serverErrorClasses = {
   PREVIEW_STALE: 'conflict',
   RECOVERY_BLOCKED: 'conflict',
   ROUTE_NOT_FOUND: 'not_found',
+  SWITCH_BROKEN: 'conflict',
   UNPROMOTED_MUTATOR_ON_REAL_LEDGER: 'forbidden',
   VALIDATION_FAILED: 'invalid',
   WORKSPACE_NOT_OPEN: 'conflict',

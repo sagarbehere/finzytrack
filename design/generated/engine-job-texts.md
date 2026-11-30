@@ -23,6 +23,7 @@ What the user reads about engine jobs, saves and recovery, rendered from the cod
 | `msg:switch.switching` | a switch under way (§9.1 step 3; S0187) | Just a moment… switching workspaces. |
 | `msg:switch.finishing` | a switch while a confirmed save of the closing workspace finishes (§9.1 step 3; S0187) | Finishing your change before switching… |
 | `msg:switch.cancelled` | a switch whose own job was cancelled after the close (§9.1 step 3; S0188) | Switch cancelled. |
+| `msg:switch.broken` | a switch that met an unexpected exception and did not finish (fail-stop; §9.1; S0188 round 2) | Something went wrong inside Finzytrack. The switch did not finish. Quit Finzytrack and open it again. |
 | `msg:unavailable.stopped_often` | `ENGINE_UNAVAILABLE {stopped_often}` | The ledger engine stopped several times. Your ledger files are safe. Saving is off until it works again. |
 | `msg:unavailable.cannot_start` | `ENGINE_UNAVAILABLE {cannot_start}` | The ledger engine could not start. You can still look at your ledgers; saving changes is off. |
 | `msg:unavailable.incompatible` | `ENGINE_UNAVAILABLE {incompatible}` | This installation is damaged. Please reinstall Finzytrack. |
@@ -258,4 +259,5 @@ The text a save shows for a code it has no own words for (`save_text.text`), and
 | `msg:code.UNPROMOTED_MUTATOR_ON_REAL_LEDGER` | `UNPROMOTED_MUTATOR_ON_REAL_LEDGER`: the registry's message and next step | **Message:** Finzytrack is still testing this kind of change, so it saves it only in a test copy of a workspace. **Next step:** Make the change in a test copy of your workspace. |
 | `msg:code.WORKSPACE_NOT_OPENED` | `WORKSPACE_NOT_OPENED`: the registry's message and next step | **Message:** Finzytrack cannot open this workspace. **Next step:** Follow the steps shown, then open Finzytrack again. |
 | `msg:code.OPEN_UNDER_WAY` | `OPEN_UNDER_WAY`: the registry's message and next step | **Message:** Finzytrack is already opening a workspace. **Next step:** Wait until it has finished, then try again. |
+| `msg:code.SWITCH_BROKEN` | `SWITCH_BROKEN`: the registry's message and next step | **Message:** Something went wrong inside Finzytrack. The switch did not finish. **Next step:** Quit Finzytrack and open it again. |
 | `msg:code.INTERNAL` | `INTERNAL`: the registry's message and next step | **Message:** Something went wrong inside Finzytrack. **Next step:** Copy the diagnostics and report a problem. |

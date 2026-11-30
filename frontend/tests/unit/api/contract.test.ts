@@ -85,6 +85,7 @@ describe('[S0046] the generated API types', () => {
       | 'APP_CONFIG_UNREADABLE'
       | 'WORKSPACE_NOT_OPENED'
       | 'OPEN_UNDER_WAY'
+      | 'SWITCH_BROKEN'
       | 'INTERNAL'
     >()
   })

@@ -45,6 +45,10 @@ SWITCHING: Final = "Just a moment… switching workspaces."
 SWITCH_FINISHING: Final = "Finishing your change before switching…"
 SWITCH_CANCELLED: Final = "Switch cancelled."
 """§11's "switch cancelled while its own job was queued" row (S0188): after the close, with Retry and Back."""
+SWITCH_BROKEN: Final = (
+    "Something went wrong inside Finzytrack. The switch did not finish. Quit Finzytrack and open it again."
+)
+"""§11's "switch broken" row (S0188 round 2, fail-stop): the `SWITCH_BROKEN` code's message and next step."""
 
 
 @dataclass(frozen=True, slots=True)

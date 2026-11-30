@@ -20,10 +20,11 @@ from hypothesis.stateful import RuleBasedStateMachine, invariant, rule, run_stat
 
 from app.workspaces.access import WorkspaceKey
 from app.workspaces.switch import (
-    Aborted,
     Assess,
     Assessing,
     BeginQuiesce,
+    Broke,
+    Broken,
     CancelJob,
     Cancelled,
     CancelPressed,
@@ -219,19 +220,43 @@ def test_cancel_cancels_the_switchs_own_job_only() -> None:
 
 
 @pytest.mark.parametrize("make", [assessing, quiescing, recovering, opening])
-def test_the_catch_alls_end_ends_the_switch_with_the_end_and_notices_the_shell_read(
+def test_a_raise_marks_the_switch_broken_from_any_phase_with_no_end_and_no_effect(
     make: Callable[[], SwitchState],
 ) -> None:
-    """Round 1 (RT-F1..F3, V1): the shell has already put the record and the window right and read the end from the
-    record; the table only ends the switch with it, and asks for no effect (no second `Finish`, no `TellStay`)."""
-    state, effects = run(make(), Aborted(1, Opened(B.key, "READY", recorded=False), ("undid",)))
+    """Round 2, fail-stop (owner, 2026-11-30): the shell met an unexpected exception; the table ends the switch
+    `Broken` with the notices the shell gives, claims no end (no `Idle(last)`), and asks for no effect (no `Finish`, no
+    `TellStay`: nothing is repaired)."""
+    state, effects = run(make(), Broke(("undid",)))
     assert effects == []
-    assert last(state) == Ending(B, A, Opened(B.key, "READY", recorded=False), ("undid",))
+    assert state.phase == Broken(B, A, ("undid",))
 
 
-def test_the_catch_alls_end_of_another_switch_is_stale() -> None:
-    assert refused(recovering(), Aborted(2, Stayed(), ())) == "stale"
-    assert refused(initial(), Aborted(1, Stayed(), ())) == "stale"
+def test_a_raise_after_an_end_marks_the_switch_broken_too() -> None:
+    """The shell's catch-all marks broken even when a Stay ended the switch first (any raise is a bug: restart)."""
+    ended, _ = run(assessing(), StayPressed())
+    assert run(ended, Broke(()))[0].phase == Broken(None, None, ())
+    assert run(initial(), Broke(()))[0].phase == Broken(None, None, ())
+
+
+@pytest.mark.parametrize(
+    "event",
+    [
+        StayPressed(),
+        CancelPressed(),
+        Requested(A, B, retry=False),
+        TargetReady(1),
+        Quiet(1),
+        JobQueued(1, 9),
+        RecoveredReady(1, ()),
+        OpenEnded(1, Opened(B.key, "READY", recorded=True)),
+        Broke(("other",)),
+    ],
+)
+def test_a_broken_switch_refuses_every_event_until_the_app_restarts(event: Event) -> None:
+    """Rule 6: Stay, Cancel, a new switch and every late observation are refused `broken`; nothing changes."""
+    for make in (assessing, quiescing, recovering, opening):
+        broken = run(make(), Broke(()))[0]
+        assert refused(broken, event) == "broken"
 
 
 def test_a_job_of_another_switch_is_stale() -> None:
@@ -280,6 +305,7 @@ PHASES: dict[str, SwitchState] = {
     "recovering_job": recovering(7),
     "opening": opening(None),
     "opening_job": opening(8),
+    "broken": run(opening(8), Broke(()))[0],
 }
 EVENTS: dict[str, Event] = {
     "requested": Requested(A, B, retry=True),
@@ -292,7 +318,7 @@ EVENTS: dict[str, Event] = {
     "recovered_ended": RecoveredEnded(1, Cancelled(), ()),
     "open_ended": OpenEnded(1, Cancelled()),
     "cancel": CancelPressed(),
-    "aborted": Aborted(1, NotOpened("internal"), ()),
+    "broke": Broke(()),
 }
 ACCEPTED: dict[tuple[str, str], str] = {
     ("idle", "requested"): "Assessing",
@@ -316,13 +342,14 @@ ACCEPTED: dict[tuple[str, str], str] = {
     ("opening_job", "open_ended"): "Idle",
     ("recovering_job", "cancel"): "Recovering",
     ("opening_job", "cancel"): "Opening",
-    ("assessing", "aborted"): "Idle",
-    ("assessing_alone", "aborted"): "Idle",
-    ("quiescing", "aborted"): "Idle",
-    ("recovering", "aborted"): "Idle",
-    ("recovering_job", "aborted"): "Idle",
-    ("opening", "aborted"): "Idle",
-    ("opening_job", "aborted"): "Idle",
+    ("idle", "broke"): "Broken",
+    ("assessing", "broke"): "Broken",
+    ("assessing_alone", "broke"): "Broken",
+    ("quiescing", "broke"): "Broken",
+    ("recovering", "broke"): "Broken",
+    ("recovering_job", "broke"): "Broken",
+    ("opening", "broke"): "Broken",
+    ("opening_job", "broke"): "Broken",
 }
 
 
@@ -361,6 +388,9 @@ class SwitchWalk(RuleBasedStateMachine):
     def feed(self, event: Event) -> None:
         before = self.state
         step = transition(before, event)
+        if isinstance(before.phase, Broken):  # rule 6: broken until the app restarts
+            assert step.state == before
+            assert list(step.effects) == [Refused("broken")]
         for effect in step.effects:
             match effect:
                 case CloseAndRecover(serial=serial, closes_current=closes):
@@ -426,14 +456,14 @@ class SwitchWalk(RuleBasedStateMachine):
     def cancel(self) -> None:
         self.feed(CancelPressed())
 
-    @rule(back=st.integers(0, 1))
-    def aborted(self, back: int) -> None:
-        self.feed(Aborted(self.state.serials - back, NotOpened("internal"), ()))
+    @rule()
+    def broke(self) -> None:
+        self.feed(Broke(()))
 
     @invariant()
     def one_switch_at_a_time(self) -> None:
         phase = self.state.phase
-        if not isinstance(phase, Idle):
+        if not isinstance(phase, Idle | Broken):
             assert phase.serial == self.state.serials
 
 

@@ -14,6 +14,7 @@ The phases (one switch at a time; each has a `serial`, so an observation of an e
 - `Recovering`: A has closed (step 4), the switch's window is open and its `recover_all` runs (step 5); no Stay any
   more; Cancel cancels its job (§4);
 - `Opening`: the target is judged on the recovered files and opened (step 6); Cancel cancels the open job.
+- `Broken`: the switch met an unexpected exception and did not finish (rule 6); it stays so until the app restarts.
 
 The rules, each a must-not-pass test in `tests/workspaces/test_switch.py`:
 1. **One switch at a time**: `Requested` only in `Idle`.
@@ -27,9 +28,10 @@ The rules, each a must-not-pass test in `tests/workspaces/test_switch.py`:
 5. **Every end names its screen's actions** (`actions`): before the close, Retry, and Stay while a workspace is open
    (none is offered Back: the workspace it would go back to is the open one, which Stay keeps); after it, Retry, and
    Back to the previous workspace when there was one other than the target (a Reopen's Back is its Retry).
-6. **The catch-all's end is the shell's** (`Aborted`; S0188 round 1): when an effect raises, the shell puts the record
-   and the window right and reads the end from the record (`app.boot.switching`); the table ends the switch of that
-   serial with it, in any phase under way, and asks for no effect.
+6. **Fail-stop** (`Broke`; S0188 round 2, owner 2026-11-30, ADR-0063 amendment of that date): when the shell meets an
+   unexpected exception it ends the switch `Broken`, from any phase, under its lock in the step that raised; from then
+   on every event is refused `broken` (Stay, Cancel, a new switch, a late observation) until the app restarts. The
+   table claims no end for it: the switch did not finish (`app.boot.switching`).
 
 A refused event changes nothing and has the one effect `Refused(reason)`.
 """
@@ -51,6 +53,7 @@ type RefusalReason = Literal[
     "closed",  # Stay after the current workspace has closed (rule 3)
     "not_switching",  # Stay with no switch under way
     "nothing_to_cancel",  # Cancel while the switch has no job of its own queued or running
+    "broken",  # the switch met an unexpected exception: nothing more until the app restarts (rule 6)
 ]
 
 
@@ -169,8 +172,19 @@ class Opening:
     notices: tuple[str, ...]
 
 
+@dataclass(frozen=True, slots=True)
+class Broken:
+    """The switch met an unexpected exception and did not finish (rule 6): `target` and `previous` of the switch under
+    way then (None after an end), `notices` the undone notices of its recover-all if that run had finished and the
+    record held its outcome."""
+
+    target: Target | None
+    previous: Target | None
+    notices: tuple[str, ...]
+
+
 type Under = Assessing | Quiescing | Recovering | Opening
-type Phase = Idle | Under
+type Phase = Idle | Under | Broken
 
 
 @dataclass(frozen=True, slots=True)
@@ -256,12 +270,9 @@ class CancelPressed:
 
 
 @dataclass(frozen=True, slots=True)
-class Aborted:
-    """The switch's thread raised; the shell has settled the record and the window and read `end` and `notices` from
-    the record (rule 6)."""
+class Broke:
+    """The shell met an unexpected exception (rule 6); `notices`: those of the switch's finished recover-all, if any."""
 
-    serial: int
-    end: End
     notices: tuple[str, ...]
 
 
@@ -276,7 +287,7 @@ type Event = (
     | RecoveredEnded
     | OpenEnded
     | CancelPressed
-    | Aborted
+    | Broke
 )
 
 # -- effects ----------------------------------------------------------------------------------------------------------
@@ -383,6 +394,8 @@ def _stay(s: SwitchState, e: StayPressed) -> Step:
             return _refuse(s, "closed")
         case Idle():
             return _refuse(s, "not_switching")
+        case Broken():  # pragma: no cover (`transition` refuses every event while broken)
+            return _refuse(s, "broken")
 
 
 def _quiet(s: SwitchState, e: Quiet) -> Step:
@@ -436,17 +449,14 @@ def _cancel(s: SwitchState, e: CancelPressed) -> Step:
             return _refuse(s, "nothing_to_cancel")
 
 
-def _aborted(s: SwitchState, e: Aborted) -> Step:
+def _broke(s: SwitchState, e: Broke) -> Step:
     match s.phase:
-        case (
-            Assessing(serial=serial)
-            | Quiescing(serial=serial)
-            | Recovering(serial=serial)
-            | Opening(serial=serial) as p
-        ) if serial == e.serial:
-            return Step(_ended(s, p, e.end, e.notices))
-        case _:
-            return _refuse(s, "stale")
+        case Idle():
+            return Step(replace(s, phase=Broken(None, None, e.notices)))
+        case Assessing() | Quiescing() | Recovering() | Opening() as p:
+            return Step(replace(s, phase=Broken(p.target, p.previous, e.notices)))
+        case Broken():  # pragma: no cover (`transition` refuses every event while broken)
+            return _refuse(s, "broken")
 
 
 type Handler = Callable[[SwitchState, Any], Step]
@@ -462,11 +472,13 @@ HANDLERS: tuple[tuple[type, Handler], ...] = (
     (RecoveredEnded, _recovered_ended),
     (OpenEnded, _open_ended),
     (CancelPressed, _cancel),
-    (Aborted, _aborted),
+    (Broke, _broke),
 )
 
 
 def transition(state: SwitchState, event: Event) -> Step:
+    if isinstance(state.phase, Broken):  # rule 6: nothing more until the app restarts
+        return _refuse(state, "broken")
     for kind, handler in HANDLERS:
         if type(event) is kind:
             return handler(state, event)

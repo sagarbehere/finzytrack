@@ -22,11 +22,12 @@ from app.boot.core import Blocked, OpenFailed, WorkspaceOpened
 from app.boot.switching import SwitchView
 from app.platform.engine_jobs.opening import EncryptedFile
 from app.platform.engine_jobs.recovery import NotRecovered
-from app.platform.engine_jobs.text import JobText
+from app.platform.engine_jobs.text import SWITCH_BROKEN, JobText
 from app.workspaces.access import Unknown
 from app.workspaces.format.assess import LedgerUnavailable
 from app.workspaces.switch import (
     Assessing,
+    Broken,
     Cancelled,
     Ending,
     Idle,
@@ -51,7 +52,7 @@ from tests.api.support import (
     client,
     probe_router,
 )
-from tests.workspaces.test_switch_flow import KA, KB, UNKNOWN_KEY, Rig, opened_a
+from tests.workspaces.test_switch_flow import KA, KB, LISTENER_CALLS, UNKNOWN_KEY, Fault, Rig, opened_a
 from tests.workspaces.test_switch_flow import rig as rig  # the fixture
 
 pytestmark = pytest.mark.cap("CAP-WS-SWITCH")
@@ -128,6 +129,38 @@ def test_a_switch_through_the_routes_opens_b_and_tab_one_s_save_naming_a_is_refu
     assert body(refused)["error"]["details"] == {"open_workspace": KB, "switching": False}
     assert tab2.request("POST", f"/api/w/{KB}/save").status_code == 200
     assert calls == [f"save {KA}", f"save {KB}"], "tab 1's save after the switch was served somewhere"
+
+
+@pytest.mark.error_code("SWITCH_BROKEN")
+@pytest.mark.inv("INV-28")
+def test_a_broken_switch_through_the_routes_says_it_did_not_finish_refuses_a_new_one_and_the_gate_refuses_a(
+    rig: Rig,
+) -> None:
+    """S0188 round 2, fail-stop: the close's listener raises after A closed. `GET /api/switch` says the switch did not
+    finish (no outcome, no actions), Stay changes nothing, a new switch is refused `SWITCH_BROKEN`, and tab 1's save
+    naming A is refused by the gate from the record (`WORKSPACE_NOT_OPEN {switching: true}`), served nowhere."""
+    opened_a(rig)
+    fault = Fault(1)  # the quiesce's `workspace_closing` is call 0; the close's `workspace_closed` is call 1
+    rig.record._listeners = (fault.wrap(rig.jobs, LISTENER_CALLS, "listener"),)  # pyright: ignore[reportPrivateUsage]
+    calls: list[str] = []
+    tab = client(app_of(rig, calls))
+    assert tab.request("POST", f"/api/workspaces/{KB}/open", json={}).status_code == 200
+    assert isinstance(rig.switcher.wait(20), Broken)
+    state = body(tab.get("/api/switch"))["data"]
+    assert state["phase"] == "BROKEN"
+    assert state["end"] == {"outcome": "BROKEN", "message": SWITCH_BROKEN, "workspace": None, "actions": []}
+    assert body(tab.request("POST", "/api/switch/stay"))["data"] == state
+    assert body(tab.request("POST", "/api/switch/cancel"))["data"] == state
+    again = tab.request("POST", f"/api/workspaces/{KA}/open", json={})
+    assert again.status_code == 409
+    error = body(again)["error"]
+    assert error["code"] == "SWITCH_BROKEN"
+    assert f"{error['message']} {error['next_step']}" == SWITCH_BROKEN
+    refused = tab.request("POST", f"/api/w/{KA}/save")
+    assert refused.status_code == 409
+    assert body(refused)["error"]["code"] == "WORKSPACE_NOT_OPEN"
+    assert body(refused)["error"]["details"] == {"open_workspace": None, "switching": True}
+    assert calls == []
 
 
 @pytest.mark.error_code("OPEN_UNDER_WAY")
