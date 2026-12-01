@@ -833,3 +833,12 @@ Format:
 - Why: the check is cheap (about 45 s) and was always right (0 false positives); running it at the edit instead of at the stop hook saves a round trip.
 - Expected effect: no stop-hook failure for a missing §15 entry. Metric: stop-hook catches of this check per slice (expected zero).
 - Status: new; awaiting the owner's approval.
+
+## IMP-0091: EP-31, phone-ready interaction, joins the verifier checklist (S0201, 2026-12-01)
+- Trigger: the owner's answer to the orchestrator's proposal of four phone-ready checks (2026-12-01); no escape: the built code has none of the four faults yet, and the checks are cheapest while the primitives are new.
+- What changed: a tightening (a new EP): `design/ENGINEERING.md` §2 gains EP-31 (nothing hover-only; no right-click-only action; pointer events, not mouse-only events; primitives work at 400 px without the page scrolling sideways), §3 its checklist row; `design/specs/visual-language.md` §16 states the same for the look. No phone or iPad layout is built before the desktop app is done (ADR-0036's phone principle, unchanged).
+- PROCESS.md section: none (ENGINEERING.md §2 and §3; the verifier already runs the §3 checklist).
+- Why: each fault is cheap to avoid in a new part and costly to retrofit once screens depend on it; ADR-0036 asks that primitives stay responsive-capable but nothing checked it.
+- Expected effect: no hover-only, right-click-only or mouse-only interaction and no 400 px page overflow in a primitive reaches a landed slice. Metric: verifier `[EP-31]` findings per UI slice, and phone-layout work later needing no rewrite of a primitive.
+- Status: new.
+- Owner approval: "Yes." (2026-12-01, relayed by the orchestrator, to: "add those four checks to the verifier checklist now, and the second-device point to BL-0359; no phone or iPad layouts until the desktop app is done"). Covers S0201's commits.

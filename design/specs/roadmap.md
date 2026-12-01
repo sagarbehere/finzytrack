@@ -25,14 +25,16 @@
 9. Logger and diagnostics: BL-0093, BL-0099, L11.M-9, BL-0289; then BL-0333's Copy diagnostics. Full, backend, L.
 10. Shell supervisor A, the sidecar's life, the token and the bundle: BL-0095, BL-0073, BL-0324. Security, shell, L.
 11. Shell supervisor B, the webview, the forward and the Windows stop: BL-0096, BL-0335, BL-0296. Full, shell, M.
-12. Headless mode and the LAN guard: BL-0359. Security, backend and shell, M.
+12. Headless mode and the LAN guard: BL-0359, widened by S0201 to self-hosting on a VPS for one person (allowed Host names behind a reverse proxy, the token entered once in the browser and kept in a secure cookie, HTTPS from the proxy, `--workspace` at start); its token cookie and the LAN guard's trigger go to the owner before coding. Security, backend and shell, L.
 13. Batch 6, safe markdown (after 10, for BL-0324's CSP header): L6-01, N2, BL-0009. Security, frontend, M.
-14. Batch 7, frontend hygiene: L2-07, L2-10, L2-11, L2-nits, L8-08, L11.M-8, BL-0327, BL-0351, BL-0354, BL-0361, L1-12 (its frontend half). Light, frontend, M.
+14. Batch 7, frontend hygiene: L2-07, L2-10, L2-11, L2-nits, L8-08, L11.M-8, BL-0327, BL-0351, BL-0354, BL-0361, BL-0363 (the gallery at 400 px, EP-31), L1-12 (its frontend half). Light, frontend, M.
 15. Tooling: BL-0043, BL-0056, BL-0051, BL-0251, BL-0353, L1-12 (a backend dead-code check). Tooling, M.
 16. Invariant enforcement: BL-0004, BL-0028, BL-0029, BL-0030, BL-0031 (A→B→A ×20 with an in-run relative memory check), BL-0103, L11-08. Full, backend and e2e, L.
 17. Capability sweep: every M2 capability row checked against what is built (stale statuses; rows with no backlog row). Docs, S.
-18. Exit-gate work: BL-0071, BL-0329, L9-10; §3.2's and M2's exit runs (route scope, the globals registry, axe, the security red team on safe markdown, CSP, path-taking endpoints and the LAN guard, the pace gate). QA, e2e, M.
-19. Docs at the milestone's end: BL-0157, BL-0186, BL-0336, BL-0339, BL-0318. Docs, S to M.
+18. Exit-gate work: BL-0071, BL-0329, L9-10; §3.2's and M2's exit runs (route scope, the globals registry, axe, the security red team on safe markdown, CSP, path-taking endpoints, the LAN guard and headless mode's allowed Host names and token cookie, the pace gate). QA, e2e, M.
+19. Docs at the milestone's end: BL-0157, BL-0186, BL-0336, BL-0339, BL-0318, BL-0359's "Self-hosting on a VPS" page. Docs, S to M.
+
+**Portability rules (S0201, 2026-12-01).** The owner's two answers of 2026-12-01: the phone-ready checks are EP-31 (verifier checklist; visual-language §16; no phone or iPad layout before the desktop app is done, ADR-0036), and v0.4 is self-hostable on a VPS in headless mode by one person (BL-0359 widened, step 12; the server-only Linux package BL-0362, M11; multi-user hosting stays deferred).
 
 Rows named in two steps: BL-0031 closes in 16 (the A→B→A ×20 check); 4 builds its cache registry per workspace. L1-12 closes in 15 (the backend dead-code check); 14 removes the frontend's dead code. BL-0333 closes in 9 (Copy diagnostics, once §6A.4's route exists); 8 wires Choose its new place. BL-0324 closes in 10 (the backend CSP header and the bundle allowlist); 13 only relies on that header for BL-0009's CSP test.
 
@@ -243,7 +245,7 @@ After M4's first replace, delete and multi-entry promotions: promoted mutators s
 - **Dogfood:** yes, with every mutator promoted. You may move your book of record to v0.4 if you choose; never both apps writing.
 
 ### M11: Release hardening (L)
-- **Built:** the updater statechart with a signed manifest (stable channel; beta deferred); `release.yml` for three OSes (ad-hoc signing on macOS, sidecar and engine signed too); the user-facing performance and accessibility enforcement (INV-20, INV-18); the whole-system review; the Linux and Windows sessions on real machines before the dogfood window (ADR-0061: installers, platform UX, hands-on testing; since its amendment of 2026-11-14 platform-only `fixme` rows are due the next milestone, not M11).
+- **Built:** the updater statechart with a signed manifest (stable channel; beta deferred); `release.yml` for three OSes (ad-hoc signing on macOS, sidecar and engine signed too); the user-facing performance and accessibility enforcement (INV-20, INV-18); the whole-system review; the server-only Linux package for headless self-hosting (BL-0362; owner, 2026-12-01, S0201); the Linux and Windows sessions on real machines before the dogfood window (ADR-0061: installers, platform UX, hands-on testing; since its amendment of 2026-11-14 platform-only `fixme` rows are due the next milestone, not M11).
 - **Exit:** every acceptance flow green, none `fixme`, in both engines and on packaged builds; all four red teams once more; the spot audit with the seeded-defect catch rate. The dogfood window starts.
 - **Dogfood:** the release candidate is your only finance app for **4 weeks**, with one month-end reconciliation and one broker sync, zero reconciliation mismatches, and the ledger under git.
 

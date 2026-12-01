@@ -689,7 +689,7 @@ Hand-written TanStack Vue Query composables live in `features/*/queries.ts`. The
 
 **TypeScript side.** One `ShellPort` with a Tauri implementation and a browser implementation (ADR-0007): `pickFolder`, `pickFile`, `reveal`, `setRecents`, `onOpenTarget`, `onCloseRequested`, plus `checkForUpdate` / `installUpdate`. The `ShellPort` is the only module that imports `@tauri-apps/*`, which ESLint enforces.
 
-**Headless mode** (`--headless --host … --port N`) keeps a stable port for browser and phone access, with the LAN guard (ADR-0040).
+**Headless mode** (`--headless --host … --port N`) keeps a stable port for browser and phone access, with the LAN guard (ADR-0040). Not built yet (BL-0359). It also serves one person self-hosting on a VPS behind a reverse proxy (owner, 2026-12-01, S0201): allowed Host names besides loopback, the token entered once in the browser, HTTPS from the proxy, the workspace given at start; a server-only Linux package without the shell (BL-0362, M11).
 
 ---
 

@@ -463,6 +463,17 @@ log.event(Ev.IMPORT_DUPLICATE_FOUND, session=session_id, row_count=1)   # payee/
 
 **Enforcement.** Verifier checklist `[EP-30]`.
 
+### EP-31 Phone-ready interaction: desktop first, phone not precluded (owner, 2026-12-01)
+**Rule.** Every screen and primitive is built for the desktop first (ADR-0036's phone principle), and none of them forecloses a later phone or iPad layout (CAP-PHONE-UI, deferred). No phone or iPad layout is built before the desktop app is done. Four checks:
+- **Nothing hover-only.** Whatever a hover or a tooltip reveals is also reachable by tap and by keyboard focus. A tooltip may only repeat the control's own accessible name or show its keyboard shortcut; a value, an explanation, a chart's hovered figure or an action is never shown on hover alone.
+- **No right-click-only action.** Every action in a context menu also has a visible button or sits in a `⋯` menu.
+- **Pointer events, not mouse-only events.** Handlers use `pointer*` events or `click` (which fire for mouse, pen and touch), never `mouse*` events alone (`@mouseenter`, `@mousedown` and the like). A library's own handling inside a vendored primitive is the library's.
+- **Primitives work at 400 px.** A primitive (`components/ui`, `components/app`) at a 400 px wide viewport fits without the page scrolling sideways; a wide table scrolls inside its own card, never the page (visual-language §7). The desktop shell's sidebar is not a primitive (its narrow form is CAP-UI-NAV's mobile drawer, not built).
+
+**Why.** Owner, 2026-12-01: "Yes.", to the orchestrator's proposal of these four checks and of no phone or iPad layouts until the desktop app is done (quoted in `design/journal/S0201-portability-rules.md`). Each check is cheap while a part is new and costly to retrofit once screens depend on it: a hover-only explanation, a right-click-only action or a mouse-only handler has no touch equivalent, and a primitive with a fixed desktop width makes every screen that uses it scroll sideways on a phone. Example: a dashboard widget's help text shown only on hover cannot be read on an iPad at all.
+
+**Enforcement.** Verifier checklist `[EP-31]` on every UI diff. Its must-not-pass cases: a help text or value shown only on hover; an action reachable only by right-click; a handler on `mouse*` events with no `pointer*` or `click` equivalent; a primitive in the gallery that widens the page at 400 px. Not automated yet: the built code has no `mouse*` handler and no `contextmenu` (S0201), so a lint would be a gate without a real escape (PROCESS.md §9); the 400 px check of the gallery is BL-0363.
+
 ## 3. Verifier checklist (generated from this file)
 
 The verifier prompt includes this list. **Every finding cites at least one ID**: an `INV-nn` (must), an `EP-nn` (should), an `ADR-nnnn`, a `CAP-…` row, a `SPEC:<file>#<anchor>`, or `BUG` with a repro. It gives a repro or the rule it breaks (`PROCESS.md` (agents)).
@@ -499,6 +510,7 @@ The verifier prompt includes this list. **Every finding cites at least one ID**:
 | EP-28 | Test through internals, a mock inside the core, a sleep, or several behaviours in one test? | partly (lint bans) |
 | EP-29 | Does any test take its expected value from the code instead of the spec, lack the negative case, or change its expectation without a spec reason? | partly (mutation testing) |
 | EP-30 | Does a check defend case by case against a risk class that a simpler design would remove? | no |
+| EP-31 | Anything hover-only, right-click-only, mouse-only, or a primitive that makes the page scroll sideways at 400 px? | no (BL-0363 adds the gallery's 400 px check) |
 
 ---
 

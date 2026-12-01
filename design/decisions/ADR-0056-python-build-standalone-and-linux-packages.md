@@ -2,7 +2,7 @@
 
 This record replaces PyInstaller with python-build-standalone (PBS) for the Python processes and fixes the Linux package set, from spike S1.
 
-- **Status:** Accepted
+- **Status:** Accepted. Amended 2026-12-01 (S0201): a server-only Linux package for headless self-hosting
 - **Date:** 2026-10-25
 - **Deciders:** owner: "I accept the recommendations for 21 and 22." (2026-10-25, in session)
 - **Area:** packaging, desktop
@@ -29,6 +29,14 @@ Spike S1 built the Tauri 2 shell with both sidecar variants on Apple-silicon mac
 - ARCHITECTURE.md §5 (sidecar supervisor), §10 (drop the PyInstaller pin; add the PBS release pin) and §11 (`shell/sidecar/` holds the PBS build script) follow this record; the S1 build script is the starting point.
 - CAP-DESK-INSTALLERS and CAP-DESK-AUTOUPDATE text: Linux = AppImage + `.deb`; the updater handles both.
 - The licence notices include CPython's licence (PSF) for the bundled interpreter.
+
+## Amendment (2026-12-01): a server-only Linux package for headless self-hosting
+
+Owner, 2026-12-01, relayed by the orchestrator (S0201, `design/journal/S0201-portability-rules.md`): "by the time v0.4 is released, it should be self-hostable on a power user's VPS, and be able to run there also in headless mode, just as v0.3 can do today", then "Single user (Recommended)", whose option named "a server-only package".
+
+- **Adds** to the Linux package set: a server-only `.tar.gz` (Linux x86-64) with the main sidecar and the ledger engine on the same python-build-standalone tree, without the Tauri shell, which starts in headless mode (BL-0359). AppImage and `.deb` stay as decided; `.rpm` is still not built.
+- It is updated by hand; the Tauri updater is the shell's and does not apply. An arm64 build and a container image are left to its brief (BL-0362, M11), for the owner.
+- Multi-user hosting stays deferred (CAP-HOSTED-WORKSPACES).
 
 ## References
 

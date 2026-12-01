@@ -71,7 +71,7 @@ This folder holds the architecture decision records of Finzytrack v0.4: why the 
 | [ADR-0053](ADR-0053-frontend-framework-is-vue.md) | The frontend framework is Vue 3 (spike S13 outcome) | Accepted | 2026-10-25 | frontend, stack |
 | [ADR-0054](ADR-0054-beancount-in-its-own-engine-process.md) | Beancount runs in its own ledger-engine process; the main sidecar never imports it | Accepted; amended by ADR-0064 | 2026-10-25 | architecture, licence, backend |
 | [ADR-0055](ADR-0055-mirror-legacy-postings-columns.md) | The mirror keeps the documented v0.2.2 `postings` columns, computed by the mirror | Accepted | 2026-10-25 | mirror, compatibility |
-| [ADR-0056](ADR-0056-python-build-standalone-and-linux-packages.md) | Sidecar packaging uses python-build-standalone; Linux ships AppImage and .deb | Accepted | 2026-10-25 | packaging, desktop |
+| [ADR-0056](ADR-0056-python-build-standalone-and-linux-packages.md) | Sidecar packaging uses python-build-standalone; Linux ships AppImage and .deb | Accepted; amended by S0201 (a server-only Linux package for headless self-hosting) | 2026-10-25 | packaging, desktop |
 | [ADR-0057](ADR-0057-pilot-result.md) | The pilot's result: hand-off checks, re-verification, and a first slice count | Accepted | 2026-10-25 | process |
 | [ADR-0058](ADR-0058-process-overhead-trim.md) | Verification scaled to risk, process checks built on evidence, shorter journals | Accepted; decision 1 superseded by the review budget (IMP-0068) | 2026-10-25 | process |
 | [ADR-0059](ADR-0059-encrypted-ledgers-not-read-in-v0-4-0.md) | Encrypted ledger files are not read in v0.4.0 | Accepted | 2026-10-25 | ledger loading, scope |
