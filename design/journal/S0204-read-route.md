@@ -65,6 +65,12 @@
 - **`/health` with the route under load (D7, BL-0126):** `measure_health.py --size 5k --loads 3 --reads-route` (4 route threads, load 3.9 at start): `/health` idle median 1.74 ms, max 12.25; with the route's reads alone median 0.97, max 9.59; during the loads median 1.06, max 2.02 (47 probes; the 5k loads took 0.19 s each); the route itself median 1.76 ms, max 14.69 (13,039 calls), during the loads max 3.9. Against the M1a exit's 100 ms. The 54k run is the owner's (agents run the small tier only); the route's answer here is small (the demo ledger has no errors), so the heavy encoding case is BL-0365's (user SQL).
 
 ## Verifier
+- Round 1, head f3d5891b (range 47458238..f3d5891b): PASS WITH FINDINGS, no High, nothing in (b). Held: key and path injection, A→B→A, the post-read check, the floor, the redactor, the caller gate, `MIRROR_UNAVAILABLE`'s claims, the container's life, BL-0364, the contract, layering, BL-0365's citation, I6.
+
+| ID | Severity | Class | Disposition |
+|---|---|---|---|
+| V1 | Low | a | A switch's close landing between the gate's admission and the route's `workspace(ws)` answered `500 INTERNAL` ("report a problem", data not safe) instead of the gate's refusal. Fixed in fix round 1: with no container the route asks the gate again (`served`) and answers `INTERNAL` only while the gate still serves the key; the verifier's repro is `test_V1_a_close_between_the_gate_and_the_route_is_the_gates_refusal_not_internal` (fails at f3d5891b with 500 INTERNAL); loosening mutant `v1-no-gate-before-internal` killed. |
+| Cleanup (optional) | — | e | `ERRORS_SQL` reads `entry_json` that the route drops: not taken. `Reader.ledger_errors` returns it to its other callers (`LedgerError.entry_json`); a second projection would add a second row type for at most 1000 rows of one read. |
 
 ## Golden changes
 

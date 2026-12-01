@@ -2,8 +2,10 @@
 ARCHITECTURE.md §4.2, §9.1; CAP-NOTIFY-SERVER's server half; ADR-0015, ADR-0018, ADR-0037, ADR-0063).
 
 The workspace gate admits the request first (`app.api.workspace`: only the open, ready workspace, by the key in the
-path). The route then takes the open workspace's container (`ApiContainer.workspace`; none for an admitted key is a
-wiring bug: `INTERNAL`, nothing read) and, on one worker thread (EP-25), reads and encodes the answer:
+path). The route then takes the open workspace's container (`ApiContainer.workspace`; when there is none it asks the
+gate again: a switch that closed the workspace since the admission is the gate's refusal, and only a key the gate
+still serves without a container is a wiring bug, `INTERNAL`; nothing is read either way) and, on one worker thread
+(EP-25), reads and encodes the answer:
 
 1. the read (`WorkspaceContainer.ledger_errors`): the generation `current.db` names, pinned once; the first `limit`
    errors in the load's order and how many there are, with that generation's `meta`, through one read-only connection;
@@ -131,6 +133,9 @@ def ledger_router() -> APIRouter:
         ctx = context_of(request)
         admitted = ctx.container.workspace(ws)
         if admitted is None:
+            # S0204 V1: a switch's close can land between the gate and here; the gate's own refusal then, and
+            # INTERNAL only while the gate still serves this key without a container (a wiring bug)
+            served(ctx.container.workspaces.access(ws), ws)
             raise NoWorkspaceContainer
         body = await run_in_threadpool(answer, ctx.container, admitted, ctx.request_id, limit)
         return Response(body, media_type="application/json")

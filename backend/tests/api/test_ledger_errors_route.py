@@ -246,6 +246,30 @@ def test_an_admitted_workspace_with_no_container_is_internal_and_reads_nothing(r
     assert (event, fields["exception_type"]) == (API_INTERNAL_ERROR, "NoWorkspaceContainer")  # refused, not crashed
 
 
+def test_V1_a_close_between_the_gate_and_the_route_is_the_gates_refusal_not_internal(rig: Rig) -> None:
+    """S0204 verifier V1 (Low, a): a switch's close lands after the gate admitted the request and before the route
+    takes the container (the record stops serving K, then the slot lets K's container go). The answer is the gate's
+    refusal, never INTERNAL ("report a problem", data not safe), and nothing is read."""
+    asked: list[str] = []
+
+    @dataclass
+    class ClosingGate:
+        def access(self, key: str) -> Access:
+            asked.append(key)
+            if len(asked) == 1:
+                rig.container.containers.clear()  # the close, between the admission and the route's body
+                return Open(K)
+            return NotOpen(None, switching=True)
+
+    rig.container.workspaces = ClosingGate()  # pyright: ignore[reportAttributeAccessIssue]
+    r = rig.app_client().get(URL)
+    answer = body(r)
+    assert (r.status_code, answer["error"]["code"]) == (409, "WORKSPACE_NOT_OPEN"), r.text
+    assert answer["error"]["details"] == {"open_workspace": None, "switching": True}
+    assert rig.pins == []
+    assert rig.container.log.lines == []  # no internal error logged
+
+
 # -- a read that ends after its open ended (ADR-0063 decision 1 step 3) ------------------------------------------------
 
 

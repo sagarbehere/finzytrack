@@ -79,6 +79,10 @@ REVIEWED: dict[tuple[str, str], str] = {
         "`ApiContainer.workspace`: one reference read of the open workspace's container (`WorkspaceSlot.workspace`, "
         "no lock, no I/O)"
     ),
+    ("app.api.ledger:ledger_router.ledger_errors", "ctx.container.workspaces.access"): (
+        "the workspace gate asked again when there is no container (S0204 V1): `WorkspaceAccess.access` must not do "
+        "I/O or wait (memory)"
+    ),
     ("app.api.ledger:ledger_router.ledger_errors", "Response"): (
         "wraps the bytes the worker thread encoded (the answer's JSON is never built on the loop, BL-0126)"
     ),
