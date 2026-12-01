@@ -118,6 +118,37 @@ test.describe('[INV-33] keyboard only', () => {
     await expect(toasts(page)).toHaveCount(0, { timeout: PAST_THE_DURATION_MS + 2000 }) // then it runs its time
   })
 
+  // S0198 verifier round 2, F1: WebKit fires no focusout when a focused toast is removed; the hold on the timers must
+  // still end, or every later timed toast stays for good.
+  test('click a toast, then its Dismiss: a later timed toast still closes', async ({ page }) => {
+    const section = await openGallery(page)
+    await section.getByRole('button', { name: 'Error' }).click()
+    const error = toasts(page).filter({ hasText: 'The ledger engine stopped' })
+    await expect(error).toHaveCount(1)
+    await error.getByText('Open Finzytrack again.').click() // WebKit focuses the toast item
+    await error.getByRole('button', { name: 'Dismiss' }).click()
+    await expect(error).toHaveCount(0)
+    await section.getByRole('button', { name: 'Info' }).click()
+    await page.mouse.move(0, 0)
+    await expect(toasts(page)).toHaveCount(1)
+    await expect(toasts(page)).toHaveCount(0, { timeout: PAST_THE_DURATION_MS + 2000 })
+  })
+
+  test('Tab into a toast, Enter on its Dismiss: a later timed toast still closes', async ({ page }) => {
+    const section = await openGallery(page)
+    const trigger = section.getByRole('button', { name: 'Error' })
+    await trigger.focus()
+    await page.keyboard.press('Enter')
+    await expect(toasts(page)).toHaveCount(1)
+    await toasts(page).first().getByRole('button', { name: 'Dismiss' }).focus() // as Tab reaches it: no key, no way back
+    await page.keyboard.press('Enter')
+    await expect(toasts(page)).toHaveCount(0)
+    await section.getByRole('button', { name: 'Success' }).click()
+    await page.mouse.move(0, 0)
+    await expect(toasts(page)).toHaveCount(1)
+    await expect(toasts(page)).toHaveCount(0, { timeout: PAST_THE_DURATION_MS + 2000 })
+  })
+
   test('Esc leaves the toasts and gives focus back', async ({ page }) => {
     const section = await openGallery(page)
     const trigger = section.getByRole('button', { name: 'Error' })

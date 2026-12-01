@@ -54,11 +54,11 @@ function giveBack(): void {
 /** Esc leaves the toasts: back to where focus came from, or, when it came by Tab or a click, to the page's main region
  * (the shell's `#main`, which takes focus), else nowhere in the toasts (S0198 verifier Q3). */
 function leave(): void {
-  if (cameFrom !== null) {
-    giveBack()
-    return
-  }
-  document.querySelector<HTMLElement>('main#main, main')?.focus()
+  const back = cameFrom
+  cameFrom = null
+  // where focus came from, if it is still in the page (S0198 verifier round 2, Q), else the main region
+  if (back?.isConnected === true) back.focus()
+  else document.querySelector<HTMLElement>('main#main, main')?.focus()
   const active = document.activeElement
   if (active instanceof HTMLElement && root.value?.contains(active) === true) active.blur()
 }
@@ -70,7 +70,20 @@ const removals = new MutationObserver((records) => {
       const id = node instanceof HTMLElement ? node.dataset['testid'] : undefined
       if (id !== undefined) releaseToastId(id)
     }
+  recheck() // WebKit fires no focusout when a focused item is removed (S0198 verifier round 2, F1)
 })
+
+/** Whether focus is in the toasts is read from the page, never kept from focus events alone: WebKit fires no
+ * focusout when the focused element is removed, so a kept flag would hold every timer for good (S0198 verifier round
+ * 2, F1). Run after every focus change in the toasts and every removal of one of their items. */
+function recheck(): void {
+  const active = document.activeElement
+  const inside = active !== null && root.value?.contains(active) === true
+  focusInside.value = inside
+  setToastsFocused(inside)
+  // focus fell to the page because the focused toast went away: back to where it came from
+  if (!inside && (active === null || active === document.body)) giveBack()
+}
 
 function focusNewest(): boolean {
   if (count.value === 0 || root.value === null) return false
@@ -90,24 +103,23 @@ function onKeydown(e: KeyboardEvent): void {
   leave()
 }
 
+// Every toast's clock waits while focus is anywhere in them (D4b; S0198 verifier V1).
 function onFocusIn(): void {
-  focusInside.value = true
-  setToastsFocused(true) // every toast's clock waits while focus is anywhere in them (D4b; S0198 verifier V1)
+  recheck()
 }
 
 function onFocusOut(e: FocusEvent): void {
   const next = e.relatedTarget
-  if (next instanceof Node && root.value?.contains(next) === true) return
-  focusInside.value = false
-  setToastsFocused(false)
-  if (next !== null) {
-    cameFrom = null // the user moved on with Tab or a click
+  if (next instanceof Node) {
+    if (root.value?.contains(next) === true) return // focus moves within the toasts
+    cameFrom = null // moved on with Tab or a click
+    focusInside.value = false
+    setToastsFocused(false)
     return
   }
-  // Focus fell to the page because the focused toast went away: back to where it came from.
-  void nextTick(() => {
-    if (document.activeElement === null || document.activeElement === document.body) giveBack()
-  })
+  // Focus goes nowhere we are told of: read the page once focus has settled. Not a microtask: one runs inside the
+  // browser's focus change, while the page still says `body`, and would send focus back mid-Tab.
+  setTimeout(recheck, 0)
 }
 
 /** A press of any button in the toasts (an action, Dismiss, Dismiss all) gives focus back, once the press ran. */

@@ -447,6 +447,60 @@ describe('[INV-33] [L9-13] the keyboard reaches the toasts (D5a)', () => {
     expect(titles()).toEqual([])
   })
 
+  it('a focused toast that is removed releases the hold, even with no focusout (WebKit; verifier round 2, F1)', async () => {
+    mountHost()
+    showToast({ tone: 'error', title: 'Failed' })
+    await settle()
+    const item = cards()[0]
+    item?.focus()
+    await settle()
+    expect(document.activeElement).toBe(item)
+    // WebKit fires no focusout when the focused element is removed: stop focusout reaching the host, as there
+    const swallow = (e: Event) => {
+      e.stopImmediatePropagation()
+    }
+    document.addEventListener('focusout', swallow, true)
+    try {
+      dismissToast(toastEntries.value[0]?.id ?? '')
+      for (let i = 0; i < 20; i += 1) {
+        await settle()
+        await new Promise((r) => setTimeout(r, 20)) // vue-sonner removes the item after its closing animation
+      }
+      expect(cards()).toHaveLength(0)
+      vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] })
+      showToast({ tone: 'info', title: 'Later' })
+      vi.advanceTimersByTime(TOAST_DURATION_MS)
+      expect(titles()).toEqual([]) // no hold left behind
+    } finally {
+      document.removeEventListener('focusout', swallow, true)
+    }
+  })
+
+  it('Esc with the place focus came from gone moves focus to the main region (verifier round 2, Q)', async () => {
+    const w = mount(
+      component(() =>
+        h('div', [
+          h('main', { id: 'main', tabindex: '-1' }, 'Page'),
+          h('button', { id: 'gone' }, 'Gone'),
+          h(ToastHost, { apple: true }),
+        ]),
+      ),
+      { attachTo: document.body },
+    )
+    mounted.push(w)
+    showToast({ tone: 'error', title: 'Failed' })
+    await settle()
+    const gone = document.getElementById('gone') as HTMLElement
+    gone.focus()
+    focusToasts()
+    await settle()
+    gone.remove()
+    document.activeElement?.dispatchEvent(
+      new KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true }),
+    )
+    expect(document.activeElement?.id).toBe('main')
+  })
+
   it('Esc after reaching the toasts by Tab moves focus out of them, to the main region', async () => {
     const w = mount(
       component(() => h('div', [h('main', { id: 'main', tabindex: '-1' }, 'Page'), h(ToastHost, { apple: true })])),
