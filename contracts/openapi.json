@@ -1656,6 +1656,22 @@
         "title": "Envelope[HealthData]",
         "type": "object"
       },
+      "Envelope_LedgerErrorsData_": {
+        "properties": {
+          "data": {
+            "$ref": "#/components/schemas/LedgerErrorsData"
+          },
+          "meta": {
+            "$ref": "#/components/schemas/Meta"
+          }
+        },
+        "required": [
+          "data",
+          "meta"
+        ],
+        "title": "Envelope[LedgerErrorsData]",
+        "type": "object"
+      },
       "Envelope_QuitData_": {
         "properties": {
           "data": {
@@ -1727,6 +1743,7 @@
                 "LEDGER_EXTERNALLY_CHANGED": "#/components/schemas/LedgerExternallyChangedError",
                 "LEDGER_FILE_TOO_LARGE": "#/components/schemas/LedgerFileTooLargeError",
                 "LEDGER_UNAVAILABLE": "#/components/schemas/LedgerUnavailableError",
+                "MIRROR_UNAVAILABLE": "#/components/schemas/MirrorUnavailableError",
                 "NEWER_APP_STATE": "#/components/schemas/NewerAppStateError",
                 "NEWER_WORKSPACE": "#/components/schemas/NewerWorkspaceError",
                 "OPEN_UNDER_WAY": "#/components/schemas/OpenUnderWayError",
@@ -1766,6 +1783,9 @@
               },
               {
                 "$ref": "#/components/schemas/WorkspaceNotReadyError"
+              },
+              {
+                "$ref": "#/components/schemas/MirrorUnavailableError"
               },
               {
                 "$ref": "#/components/schemas/EngineQueueFullError"
@@ -2317,6 +2337,78 @@
         "title": "LedgerChangingProblem",
         "type": "object"
       },
+      "LedgerErrorItem": {
+        "description": "One error of the load: a parser, booking, validation or plugin error. `source_file` and `line_number` are null\nwhen Beancount gives none.",
+        "properties": {
+          "error_type": {
+            "title": "Error Type",
+            "type": "string"
+          },
+          "id": {
+            "title": "Id",
+            "type": "integer"
+          },
+          "line_number": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Line Number"
+          },
+          "message": {
+            "title": "Message",
+            "type": "string",
+            "x-ft-type": "UntrustedText"
+          },
+          "source_file": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Source File",
+            "x-ft-type": "UntrustedText"
+          }
+        },
+        "required": [
+          "id",
+          "source_file",
+          "line_number",
+          "message",
+          "error_type"
+        ],
+        "title": "LedgerErrorItem",
+        "type": "object"
+      },
+      "LedgerErrorsData": {
+        "description": "The first errors in the load's order, and how many there are in all.",
+        "properties": {
+          "errors": {
+            "items": {
+              "$ref": "#/components/schemas/LedgerErrorItem"
+            },
+            "title": "Errors",
+            "type": "array"
+          },
+          "total": {
+            "title": "Total",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "total",
+          "errors"
+        ],
+        "title": "LedgerErrorsData",
+        "type": "object"
+      },
       "LedgerExternallyChangedError": {
         "properties": {
           "class": {
@@ -2640,7 +2732,8 @@
                 "type": "null"
               }
             ],
-            "title": "Ledger Version"
+            "title": "Ledger Version",
+            "x-ft-type": "LedgerVersion"
           },
           "request_id": {
             "title": "Request Id",
@@ -2655,7 +2748,8 @@
                 "type": "null"
               }
             ],
-            "title": "Workspace Id"
+            "title": "Workspace Id",
+            "x-ft-type": "WorkspaceKey"
           }
         },
         "required": [
@@ -2666,6 +2760,95 @@
         ],
         "title": "Meta",
         "type": "object"
+      },
+      "MirrorUnavailableDetails": {
+        "description": "A read of the open workspace's mirror got nothing to answer (ADR-0015; S0204, BL-0126). A cause, told best effort\n(PROCESS.md §3): `busy`, it may work at once (SQLite out of its shared heap, the pinned generation removed by the\ncleanup, or the read was of an open of this workspace that has ended since); `gone`, no published mirror or a file\nthat is not one (the OS purged the cache under the running app). Nothing queues a rebuild for either.",
+        "properties": {
+          "reason": {
+            "$ref": "#/components/schemas/MirrorUnavailableReason"
+          }
+        },
+        "required": [
+          "reason"
+        ],
+        "title": "MirrorUnavailableDetails",
+        "type": "object"
+      },
+      "MirrorUnavailableError": {
+        "properties": {
+          "class": {
+            "const": "unavailable",
+            "title": "Class",
+            "type": "string"
+          },
+          "code": {
+            "const": "MIRROR_UNAVAILABLE",
+            "title": "Code",
+            "type": "string"
+          },
+          "correlation_id": {
+            "title": "Correlation Id",
+            "type": "string"
+          },
+          "data_safe": {
+            "title": "Data Safe",
+            "type": "boolean"
+          },
+          "details": {
+            "$ref": "#/components/schemas/MirrorUnavailableDetails"
+          },
+          "issues": {
+            "items": {
+              "$ref": "#/components/schemas/Issue"
+            },
+            "title": "Issues",
+            "type": "array"
+          },
+          "message": {
+            "title": "Message",
+            "type": "string"
+          },
+          "next_step": {
+            "title": "Next Step",
+            "type": "string"
+          },
+          "retry_after_ms": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Retry After Ms"
+          },
+          "retryable": {
+            "title": "Retryable",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "code",
+          "class",
+          "message",
+          "data_safe",
+          "next_step",
+          "issues",
+          "retryable",
+          "retry_after_ms",
+          "details",
+          "correlation_id"
+        ],
+        "title": "MirrorUnavailableError",
+        "type": "object"
+      },
+      "MirrorUnavailableReason": {
+        "enum": [
+          "busy",
+          "gone"
+        ],
+        "type": "string"
       },
       "NewerAppStateDetails": {
         "description": "The workspace registry was written by a newer app (ADR-0019 `NEWER_APP_STATE`, INV-17; S0183): its format, the\noldest format a reader must understand, and the file.",
@@ -5552,6 +5735,59 @@
         },
         "summary": "Stay",
         "x-ft-scope": "app",
+        "x-ft-writes": "none"
+      }
+    },
+    "/api/w/{ws}/ledger/errors": {
+      "get": {
+        "operationId": "ledger_errors_api_w__ws__ledger_errors_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "ws",
+            "required": true,
+            "schema": {
+              "title": "Ws",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "limit",
+            "required": false,
+            "schema": {
+              "default": 100,
+              "maximum": 1000,
+              "minimum": 1,
+              "title": "Limit",
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Envelope_LedgerErrorsData_"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "An error, in the envelope (ARCHITECTURE.md §6)."
+          }
+        },
+        "summary": "Ledger Errors",
+        "x-ft-scope": "ledger",
         "x-ft-writes": "none"
       }
     },

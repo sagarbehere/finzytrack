@@ -2,7 +2,8 @@
 
 The edge asks the factory for the caller's container once per request: on the desktop one container serves every
 request; a hosted build would return the calling user's (ADR-0041, don't foreclose). `{ws}` resolves only through
-this container's gate (INV-28). The `UserContainer` of M2 (BL-0102) implements it.
+this container's gate (INV-28); a workspace route then reads through the open workspace's container (`workspace`).
+`app.main.UserContainer` implements it (L1-07, S0204).
 """
 
 from __future__ import annotations
@@ -20,6 +21,7 @@ from app.platform.engine_supervision import SupervisionState
 from app.platform.ids import Ids
 from app.platform.observability import EventSink
 from app.workspaces.access import WorkspaceAccess, WorkspaceKey
+from app.workspaces.containers import WorkspaceContainer
 
 
 class EngineStatusSource(Protocol):
@@ -84,6 +86,11 @@ class ApiContainer(Protocol):
 
     @property
     def listing(self) -> ListingPort: ...
+
+    def workspace(self, key: str, /) -> WorkspaceContainer | None:
+        """The open workspace's container when `key` names it (S0204; `app.workspaces.containers.WorkspaceSlot`);
+        must not do I/O or wait (the workspace routes ask it on the event loop)."""
+        ...
 
 
 type ContainerFactory = Callable[[], ApiContainer]

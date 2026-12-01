@@ -81,6 +81,13 @@ def health(tmp_path: Path) -> None:
     report = run("measure_health.py", *args, tmp_path=tmp_path)
     for key in ("health_ms_idle", "health_ms_reads_only", "health_ms_during_load", "reads_done"):
         assert key in report, report
+    # S0204 (BL-0126): the first workspace route called over HTTP while the sidecar serves /health
+    args = ("--size", "demo", "--loads", "1", "--idle", "5", "--reads-route", "--read-threads", "2")
+    report = run("measure_health.py", *args, tmp_path=tmp_path)
+    for key in ("health_ms_route_only", "route_ms_route_only", "route_ms_during_load", "route_calls"):
+        assert key in report, report
+    calls = cast("dict[str, int]", report["route_calls"])
+    assert calls["route_only"] > 0, report
 
 
 def protocol(tmp_path: Path) -> None:

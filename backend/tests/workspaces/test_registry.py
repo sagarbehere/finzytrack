@@ -457,9 +457,10 @@ def test_F2_a_place_the_schema_refuses_is_a_refusal_and_writes_nothing(app: AppF
 
 
 def test_RT_F2_only_the_composition_root_makes_a_registry_holder() -> None:
-    """One holder per app folder per process (two would share the temporary's name): `app.main.wire` is the one
-    place in the product that makes one. **Limit:** a source scan of direct calls; an import alias, `getattr` or
-    `functools.partial` escapes it, which only a deliberate bypass would use (S0182 round 2, R2-F2; PROCESS.md §9)."""
+    """One holder per app folder per process (two would share the temporary's name): `app.main.build_user_container`
+    is the one place in the product that makes one. **Limit:** a source scan of direct calls; an import alias,
+    `getattr` or `functools.partial` escapes it, which only a deliberate bypass would use (S0182 round 2, R2-F2;
+    PROCESS.md §9)."""
     import ast
 
     src = Path(__file__).resolve().parents[2] / "src"

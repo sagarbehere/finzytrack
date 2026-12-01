@@ -19,13 +19,20 @@ that also runs `--read-threads` worker threads (default 4), each running the mir
 (`app.mirror.reader.Reader`, `app.mirror.query.QueryRunner`) back to back over a copy of MIRROR, as the reads will run
 behind a route (ARCHITECTURE.md §2.5: on worker threads). The report gains a phase with the reads and no load
 (`health_ms_reads_only`), the reads run through the load phase too, and `reads_done` counts the reads of each phase.
-Limit: no route serves the mirror yet (BL-0126, M2), so a route's own work on the event loop (its request and the
-JSON of its answer) is not in it; BL-0126 measures again with that route.
+Limit: these reads run beside the server, so a route's own work on the event loop is not in them.
+
+With `--reads-route` (S0204, BL-0126) the sidecar opens the generated ledger as its workspace (`--workspace`, a manifest
+written beside it in the temp folder) and `--read-threads` threads of this process call the first workspace route,
+`GET /api/w/{key}/ledger/errors`, back to back over keep-alive connections: the request, the gate, the read on the
+sidecar's worker thread and the answer's JSON (encoded on that thread). The report gains `health_ms_route_only` (the
+route's reads, no load), the route's own latencies (`route_ms_route_only`, `route_ms_during_load`) and how many route
+calls each phase made (`route_calls`).
 """
 
 from __future__ import annotations
 
 import argparse
+import contextlib
 import http.client
 import json
 import os
@@ -37,8 +44,10 @@ import sys
 import tempfile
 import threading
 import time
-from collections.abc import Callable
+from collections.abc import Callable, Generator
+from contextlib import contextmanager
 from pathlib import Path
+from typing import cast
 
 from app.api.callers import TOKEN_HEADER
 from app.main import main as sidecar_main
@@ -146,6 +155,82 @@ def sidecar_with_reads(argv: list[str]) -> int:
         stop.set()
 
 
+# -- the first workspace route, called over HTTP (S0204, BL-0126) ------------------------------------------------------
+
+LINEAGE = "0192f3a4-5b6c-7d8e-9f00-a1b2c3d4e5f6"
+
+
+def as_workspace(ledger: Path) -> None:
+    """The generated ledger's folder made a workspace: its manifest, in the script's own temp folder."""
+    (ledger / ".finzytrack").mkdir()
+    (ledger / ".finzytrack" / "workspace.json").write_text(
+        f'{{"format": 1, "min_reader": 1, "lineage_id": "{LINEAGE}", "ledger": {{"root": "main.beancount"}}}}',
+        encoding="utf-8",
+    )
+
+
+def get_json(port: int, token: str, path: str) -> tuple[int, dict[str, object]]:
+    conn = http.client.HTTPConnection("127.0.0.1", port, timeout=60)
+    try:
+        conn.request("GET", path, headers={TOKEN_HEADER: token})
+        response = conn.getresponse()
+        return response.status, cast("dict[str, object]", json.loads(response.read()))
+    finally:
+        conn.close()
+
+
+def opened_key(port: int, token: str) -> str:
+    """The registry key of the workspace the boot opened, once the boot has ended READY."""
+    pause = threading.Event()
+    while True:
+        _, answer = get_json(port, token, "/api/boot")
+        data = cast("dict[str, object]", answer["data"])
+        workspace = cast("dict[str, object] | None", data["workspace"])
+        phase = None if workspace is None else workspace["phase"]
+        if workspace is not None and phase == "READY":
+            return str(workspace["key"])
+        if phase not in (None, "OPENING"):
+            msg = f"the workspace did not open: {phase}"
+            raise RuntimeError(msg)
+        pause.wait(0.1)
+
+
+@contextmanager
+def route_reads(port: int, token: str, key: str, threads: int) -> Generator[list[float]]:
+    """`threads` threads calling the route back to back while the block runs; yields their latencies (ms)."""
+    stop = threading.Event()
+    latencies: list[float] = []
+    failures: list[int] = []
+
+    def call() -> None:
+        conn = http.client.HTTPConnection("127.0.0.1", port, timeout=60)  # one keep-alive connection per thread
+        try:
+            while not stop.is_set():
+                began = time.perf_counter()
+                conn.request("GET", f"/api/w/{key}/ledger/errors?limit=100", headers={TOKEN_HEADER: token})
+                response = conn.getresponse()
+                response.read()
+                latencies.append((time.perf_counter() - began) * 1000)
+                if response.status != 200:
+                    failures.append(response.status)
+                    return
+        finally:
+            conn.close()
+
+    workers = [threading.Thread(target=call, name=f"measure-route-{i}") for i in range(threads)]
+    for w in workers:
+        w.start()
+    try:
+        yield latencies
+    finally:
+        stop.set()
+        for w in workers:
+            w.join()
+    if failures:
+        msg = f"the route answered {failures[0]}: nothing was measured"
+        raise RuntimeError(msg)
+
+
 # -- the measuring process ---------------------------------------------------------------------------------------------
 
 
@@ -173,8 +258,11 @@ def main(argv: list[str] | None = None) -> int:
     ap.add_argument("--size", default="54k", choices=["demo", "5k", "54k"])
     ap.add_argument("--idle", type=int, default=500, help="probes before the load (and with the reads alone)")
     ap.add_argument("--reads-mirror", type=Path, help="a mirror file the sidecar reads during the measurement")
+    ap.add_argument("--reads-route", action="store_true", help="threads call the first workspace route during it")
     ap.add_argument("--read-threads", type=int, default=4)
     args = ap.parse_args(argv)
+    if args.reads_route and args.reads_mirror is not None:
+        ap.error("--reads-route and --reads-mirror measure different things: choose one")
     root = Path(tempfile.mkdtemp(prefix="ft-measure-health-"))
     sidecar: subprocess.Popen[str] | None = None
     try:
@@ -188,6 +276,9 @@ def main(argv: list[str] | None = None) -> int:
         )  # fmt: skip
         sidecar_args = ["--app-local-data", str(local), "--app-cache", str(cache), "--port", "0",
                         "--engine-venv", str(ENGINE_VENV), "--shell-token-env", TOKEN_VAR]  # fmt: skip
+        if args.reads_route:
+            as_workspace(ledger)
+            sidecar_args += ["--workspace", str(ledger)]
         token = secrets.token_urlsafe(32)  # this run's shell token, in the sidecar's environment only (S0194)
         control: Path | None = None
         if args.reads_mirror is None:
@@ -220,7 +311,14 @@ def main(argv: list[str] | None = None) -> int:
                 pause.wait(PACE_S)
             return samples
 
+        key = opened_key(port, token) if args.reads_route else None
         report["health_ms_idle"] = summary(probe_for(args.idle))
+        route: contextlib.AbstractContextManager[list[float] | None] = contextlib.nullcontext()
+        if key is not None:
+            with route_reads(port, token, key, args.read_threads) as route_only:
+                report["health_ms_route_only"] = summary(probe_for(args.idle))
+            report["route_ms_route_only"] = summary(route_only)
+            route = route_reads(port, token, key, args.read_threads)
         reads_done: dict[str, int | None] = {}
         if control is not None:
             reads_phase(control, on=True, phase=1)
@@ -250,12 +348,19 @@ def main(argv: list[str] | None = None) -> int:
                 done.set()
 
         reads_phase(control, on=True, phase=2)
-        loader = threading.Thread(target=load_repeatedly)
-        loader.start()
-        while not done.is_set():
-            during.append(probe_once(port, token))
-            done.wait(PACE_S)
-        loader.join()
+        with route as route_during:
+            loader = threading.Thread(target=load_repeatedly)
+            loader.start()
+            while not done.is_set():
+                during.append(probe_once(port, token))
+                done.wait(PACE_S)
+            loader.join()
+        if key is not None and route_during is not None:
+            report["route_ms_during_load"] = summary(route_during)
+            report["route_calls"] = {
+                "route_only": cast("dict[str, int]", report["route_ms_route_only"])["count"],
+                "during_load": len(route_during),
+            }
         if any(failed):
             msg = f"bean-check did not load the ledger (exit codes {failed}): nothing was measured"
             raise RuntimeError(msg)

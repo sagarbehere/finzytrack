@@ -46,6 +46,7 @@ class ErrorCode(StrEnum):
     WORKSPACE_UNKNOWN = "WORKSPACE_UNKNOWN"
     WORKSPACE_NOT_OPEN = "WORKSPACE_NOT_OPEN"
     WORKSPACE_NOT_READY = "WORKSPACE_NOT_READY"
+    MIRROR_UNAVAILABLE = "MIRROR_UNAVAILABLE"
     ENGINE_QUEUE_FULL = "ENGINE_QUEUE_FULL"
     JOB_CANCELLED = "JOB_CANCELLED"
     ENGINE_STOPPED = "ENGINE_STOPPED"
@@ -97,6 +98,19 @@ class WorkspaceNotReadyDetails:
     """The workspace named is the open one, but it cannot serve yet (ADR-0018)."""
 
     phase: NotReadyPhase
+
+
+type MirrorUnavailableReason = Literal["busy", "gone"]
+
+
+@dataclass(frozen=True, slots=True)
+class MirrorUnavailableDetails:
+    """A read of the open workspace's mirror got nothing to answer (ADR-0015; S0204, BL-0126). A cause, told best effort
+    (PROCESS.md §3): `busy`, it may work at once (SQLite out of its shared heap, the pinned generation removed by the
+    cleanup, or the read was of an open of this workspace that has ended since); `gone`, no published mirror or a file
+    that is not one (the OS purged the cache under the running app). Nothing queues a rebuild for either."""
+
+    reason: MirrorUnavailableReason
 
 
 @dataclass(frozen=True, slots=True)
@@ -425,6 +439,15 @@ def specs() -> tuple[ErrorSpec, ...]:
             # PLAN_ALREADY_CONFIRMED; a save goes back to a new preview (one text for reads, the preview and the save)
             next_step="Wait a moment and try again. If you were saving a change, preview it again.",
             details=WorkspaceNotReadyDetails,
+        ),
+        ErrorSpec(
+            ErrorCode.MIRROR_UNAVAILABLE,
+            ErrorClass.UNAVAILABLE,
+            retryable=True,
+            message="Finzytrack could not read this workspace's data just now.",
+            data_safe=True,  # a read: a read-only connection, nothing written anywhere
+            next_step="Try again. If it keeps happening, open the workspace again.",
+            details=MirrorUnavailableDetails,
         ),
         ErrorSpec(
             ErrorCode.ENGINE_QUEUE_FULL,

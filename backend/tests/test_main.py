@@ -37,6 +37,8 @@ from app.api.envelope import Envelope
 from app.api.health import health_router
 from app.api.routes import declare
 from app.boot.core import AppConfigInvalid, app_phase
+from app.mirror.files import MirrorInfo, mirror_dir, pin
+from app.mirror.reader import Reader
 from app.platform.adapters.app_folder import AppFolder
 from app.platform.adapters.clock import SystemClock
 from app.platform.adapters.engine_client import (
@@ -95,9 +97,9 @@ def dirs(tmp_path: Path) -> tuple[Path, Path]:
 VERSION = "9.9.9-test"
 
 
-def _wire(args: main.Args, log: EventSink, version: str) -> main.Wiring:
-    """`main.wire` with the app folder as the start makes it (S0102: with its identity)."""
-    return main.wire(args, AppFolder.of(args.app_local_data), log, version)
+def _wire(args: main.Args, log: EventSink, version: str) -> main.UserContainer:
+    """`main.build_user_container` with the app folder as the start makes it (S0102: with its identity)."""
+    return main.build_user_container(args, AppFolder.of(args.app_local_data), log, version)
 
 
 def _engine_command(args: main.Args, version: str) -> EngineCommand:
@@ -653,6 +655,55 @@ def test_the_sidecar_opens_its_workspace_records_it_and_never_writes_its_folder(
     assert keys[0] == keys[1], "the same folder kept its registry key"
 
 
+ERRORED = MAIN + b'2026-01-02 * "Lunch"\n  Assets:Cash  -5 USD\n  Expenses:Food  5 USD\n'
+"""`Expenses:Food` is never opened: Beancount's validation reports it on the transaction's line (3)."""
+
+
+@pytest.mark.inv("INV-28")
+@pytest.mark.inv("INV-05")
+@pytest.mark.cap("CAP-DATA-MIRROR")
+@pytest.mark.cap("CAP-NOTIFY-SERVER")
+def test_BL_0258_the_route_reads_what_the_real_engine_published_in_the_folder_the_sidecar_names(
+    tmp_path: Path, dirs: tuple[Path, Path]
+) -> None:
+    """S0204 (BL-0258, BL-0126): the real boot opens a workspace whose ledger has a known Beancount error; the engine
+    publishes its mirror; `GET /api/w/{key}/ledger/errors` answers that error through the sidecar's own reader
+    (`app.mirror.files`: the pin, the header and `meta` checks), from the folder the sidecar names
+    (`app.mirror.files.mirror_dir`), with the published generation's `ledger_version`. A key that is not open is
+    refused. Nothing of the workspace folder is written."""
+    books = a_workspace(tmp_path)
+    (books / "main.beancount").write_bytes(ERRORED)
+    before = tree_state(books)
+    sidecar = Sidecar(dirs, "--workspace", str(books), "--engine-venv", str(ENGINE_VENV))
+    try:
+        port = sidecar.handshake()
+        data = boot_settled(port, DEADLINE)
+        workspace = cast("dict[str, object]", data["workspace"])
+        assert workspace["phase"] == "READY", data
+        key = str(workspace["key"])
+        status, answer = get(port, f"/api/w/{key}/ledger/errors")
+        assert status == 200, answer
+        errors = cast("dict[str, object]", answer["data"])
+        assert errors["total"] == 1
+        (error,) = cast("list[dict[str, object]]", errors["errors"])
+        assert "Expenses:Food" in str(error["message"])
+        assert error["line_number"] == 3
+        assert str(error["source_file"]).endswith("main.beancount")
+        meta = cast("dict[str, object]", answer["meta"])
+        assert meta["workspace_id"] == key
+        folder = mirror_dir(dirs[1].resolve(), key)
+        pinned = pin(folder)
+        assert isinstance(pinned, str), pinned  # the engine published where the sidecar looks
+        info = Reader(pinned).info()
+        assert isinstance(info, MirrorInfo), info
+        assert meta["ledger_version"] == info.ledger_version
+        assert re.fullmatch(r"[1-9][0-9]*/sha256:[0-9a-f]{64}", str(meta["ledger_version"]))
+        assert get(port, "/api/w/ffffffffffffffff/ledger/errors")[0] == 404
+    finally:
+        assert sidecar.stop() == 0 or not GRACEFUL_STOP
+    assert tree_state(books) == before, "the open or the read wrote into the workspace folder"
+
+
 @pytest.mark.inv("INV-01")
 @pytest.mark.inv("INV-22")
 @pytest.mark.inv("INV-32")
@@ -826,8 +877,8 @@ def test_the_gate_resolves_keys_in_the_registry_read_from_the_app_folder(dirs: t
     wiring = _wire(main.parse_args(argv(*dirs, "--engine-venv", str(ENGINE_VENV))), no_log, VERSION)
     try:
         assert wiring.registry.registered("000000000000000a")
-        assert wiring.api.workspaces.access("000000000000000a") == NotOpen(None, switching=False)
-        assert wiring.api.workspaces.access("ffffffffffffffff") == Unknown()
+        assert wiring.workspaces.access("000000000000000a") == NotOpen(None, switching=False)
+        assert wiring.workspaces.access("ffffffffffffffff") == Unknown()
         assert tree_state(dirs[0]) == before
     finally:
         wiring.jobs.close()
@@ -1282,7 +1333,7 @@ def test_an_exception_that_leaves_main_is_logged_as_its_type_and_never_printed(d
 def test_the_api_container_has_the_version_uuid7_ids_no_workspaces_and_the_log(dirs: tuple[Path, Path]) -> None:
     wiring = _wire(main.parse_args(argv(*dirs)), no_log, VERSION)
     try:
-        api = wiring.api
+        api = wiring
         assert api.app_version == VERSION
         first, second = api.ids.new_id(), api.ids.new_id()
         assert uuid.UUID(first).version == 7

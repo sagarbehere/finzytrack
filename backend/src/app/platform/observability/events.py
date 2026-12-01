@@ -317,6 +317,19 @@ API_INTERNAL_ERROR = Event(
 """A request ended in `INTERNAL`: an exception nothing expected, or a malformed `DomainError`. The line carries the
 request's id as `correlation_id`, which the error envelope shows to the user (§6.6)."""
 
+MIRROR_READ_UNAVAILABLE = Event(
+    "mirror.read_unavailable",
+    "warning",
+    "mirror",
+    (
+        # why the open workspace's mirror read got nothing (`app.mirror.files.UnavailableReason`); never SQLite's
+        # message or a path, which can carry ledger text (INV-23)
+        Field("reason", Kind.ENUM, frozenset({"cannot_open", "not_a_mirror", "out_of_memory", "not_published"})),
+    ),
+)
+"""A workspace route's mirror read was answered `MIRROR_UNAVAILABLE` (S0204, BL-0126): nothing was read, nothing is
+rebuilt for it (ADR-0015). The line carries the request's id as `correlation_id` and the workspace as `ws`."""
+
 # -- The engine job scheduler (S0058; ARCHITECTURE.md §6.3: the job runner is one of the three catch-all places) -----
 
 JOB_INTERNAL_ERROR = Event(
@@ -752,6 +765,7 @@ EVENTS = (
     ENGINE_STDERR,
     ENGINE_CLOSED,
     API_INTERNAL_ERROR,
+    MIRROR_READ_UNAVAILABLE,
     JOB_INTERNAL_ERROR,
     REBUILD_LOADED,
     REBUILD_NOT_LOADED,

@@ -84,6 +84,24 @@ REGISTRY: tuple[StateEntry, ...] = (
         "none needed beyond the bound: one record, replaced at each event; a close drops the closed workspace's key",
     ),
     StateEntry(
+        "app.workspaces.containers",
+        "WorkspaceSlot",
+        "UserContainer",  # S0204 (L1-07): the open workspace's container (ARCHITECTURE §2.5 "Workspace containers")
+        "at most one WorkspaceContainer (ADR-0063: a second open while one is held raises), which holds its key, its "
+        "mirror folder's path and the user container's floors, never a connection or a ledger (each read pins and "
+        "opens its own); one lock",
+        "the record's close lets the container go at once (workspace_closed), not kept for a quick return; Stay keeps "
+        "it",
+    ),
+    StateEntry(
+        "app.workspaces.containers",
+        "GenerationFloors",
+        "UserContainer",  # S0204 (BL-0126, publish.md §3): survives a switch, so A's numbers never go back in a session
+        "one number per workspace key: the keys still registered (the registry's rows, MAX_REGISTRY_BYTES) and the "
+        "one being opened; one lock",
+        "each change drops every other key that is no longer registered (a forgotten workspace)",
+    ),
+    StateEntry(
         "app.boot.switching",
         "Switcher",
         "UserContainer",  # S0188: the switch's shell (one switch at a time), behind the switch's routes

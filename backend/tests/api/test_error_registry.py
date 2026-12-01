@@ -98,6 +98,8 @@ def test_the_codes_of_architecture_6_1_this_slice_raises_have_their_classes() ->
         "JOB_CANCELLED": ErrorClass.CONFLICT,
         "ENGINE_STOPPED": ErrorClass.UNAVAILABLE,
         "ENGINE_UNAVAILABLE": ErrorClass.UNAVAILABLE,
+        # S0204 (BL-0126; ARCHITECTURE §6.1's `Unavailable` row: try again): a workspace route's mirror read got nothing
+        "MIRROR_UNAVAILABLE": ErrorClass.UNAVAILABLE,
         # S0058 round 1 (verifier F5): a writing job cut past its commit point, until BL-0151 resolves it from disk
         "CHANGE_OUTCOME_UNKNOWN": ErrorClass.UNAVAILABLE,
         # S0063 (engine-jobs §11, ARCHITECTURE §6.1's `Conflict` row: state moved underneath, or a pause to clear):
@@ -180,6 +182,7 @@ def test_not_ready_is_retryable_and_the_others_are_not() -> None:
         "LEDGER_UNAVAILABLE",  # S0173: Retry once the drive is back or the sync has finished (ADR-0019)
         "RECOVERY_BLOCKED",  # S0173: Retry runs recover-all again (engine-jobs §9.1 step 6, §9.2)
         "OPEN_UNDER_WAY",  # S0188: once the start or the switch under way has ended
+        "MIRROR_UNAVAILABLE",  # S0204: a read that got nothing just now (BL-0126: "try again", never a rebuild)
     }
     assert {s.code for s in specs() if s.retryable} == retryable
 

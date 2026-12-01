@@ -56,6 +56,7 @@ describe('[S0046] the generated API types', () => {
       | 'WORKSPACE_UNKNOWN'
       | 'WORKSPACE_NOT_OPEN'
       | 'WORKSPACE_NOT_READY'
+      | 'MIRROR_UNAVAILABLE'
       | 'ENGINE_QUEUE_FULL'
       | 'JOB_CANCELLED'
       | 'ENGINE_STOPPED'

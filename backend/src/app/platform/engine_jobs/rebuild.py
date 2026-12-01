@@ -19,9 +19,11 @@ workspace's mirror folder (`<app cache>/workspaces/<key>/mirror/`, under the cac
 `ledger_version`; a `fresh` answer means the published generation already describes the disk; `paused` means an
 unfinished save's `.open` journal was seen at the re-check (no try again: only recovery ends it). The request carries
 the civil date and the instant from the sidecar's clock (the engine reads none, INV-07) and the floor for the
-generation number. TODO(BL-0126): the floor comes from the open workspace's holder of the highest number published or
-served this session; until reads are served it is 0, so after the OS purges the cache under a running app the number
-may start again at 1 (no screen reads it yet). TODO(BL-0211): the screens' "Checking…" text until the rebuild ends.
+generation number. TODO(BL-0215): the floor comes from the user container's holder of the highest number published
+or served this session (`app.workspaces.containers.GenerationFloors`, S0204: the open sends it already); no product
+path queues a rebuild before the focus check (the write core's routes come with M3), so until then it is 0 and after
+the OS purges the cache under a running app a rebuild's number may start again at 1. TODO(BL-0211): the screens'
+"Checking…" text until the rebuild ends.
 
 **Who queues it** (`rebuild_submitter`, one helper for every caller): a landed save, a save read from disk as saved,
 and since S0118 (BL-0255) a save the gate refused `mirror_stale` and a preview answered `stale/not_fresh` with the

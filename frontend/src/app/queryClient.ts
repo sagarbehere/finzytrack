@@ -8,6 +8,9 @@
 // one error path (src/app/errors), except a cancelled one and one whose query asks for its error as state. A query's
 // error goes with its workspace (the key's `ws`: the sink drops another workspace's), when it failed, and its Retry:
 // the query read again, joining a read already running (S0203, BL-0352).
+// Reads and writes never pause for the OS's network state (`networkMode: 'always'`; BL-0364, S0204): the sidecar is
+// on localhost, so "offline" says nothing about whether it answers, and Vue Query's default would leave a page read
+// paused with no data and no error and stop the boot's poll. A hosted mode decides its own (BL-0359).
 // Stated limit: eviction can remove an unobserved query while `fetchQuery`/`ensureQueryData` is fetching it, which
 // cancels that fetch (the caller gets a CancelledError); a screen reads through `useQuery`, whose query is observed.
 import {
@@ -86,8 +89,8 @@ export function createAppQueryClient(bounds: CacheBounds, sink: ErrorSink): Quer
     queryCache,
     mutationCache,
     defaultOptions: {
-      queries: { gcTime: gcTimeMs, staleTime: Infinity, retry: false },
-      mutations: { gcTime: gcTimeMs, retry: false },
+      queries: { gcTime: gcTimeMs, staleTime: Infinity, retry: false, networkMode: 'always' },
+      mutations: { gcTime: gcTimeMs, retry: false, networkMode: 'always' },
     },
   })
   return client

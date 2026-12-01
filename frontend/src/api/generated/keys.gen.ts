@@ -20,6 +20,9 @@ export const operations = {
   '/api/switch/stay': {
     post: { scope: 'app', writes: 'none' },
   },
+  '/api/w/{ws}/ledger/errors': {
+    get: { scope: 'ledger', writes: 'none' },
+  },
   '/api/workspaces': {
     get: { scope: 'app', writes: 'none' },
   },

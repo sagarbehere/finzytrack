@@ -17,7 +17,7 @@ A request's reader reads the generation it pinned (`files.pin`, publish.md §7; 
 request's whole life.
 Whether a generation is fresh (its fingerprint against the disk, its `export_version`, `engine_build` and `as_of`) is
 the engine's check (`ledger_engine.mirror.publish.fresh`, publish.md §8; the sidecar never reads the ledger): the
-rebuild uses it since S0087. TODO(BL-0152): the open and the focus check run it before reading.
+rebuild uses it since S0087, the open since S0088 (BL-0152). TODO(BL-0215): the focus check runs it before reading.
 """
 
 from __future__ import annotations
@@ -40,7 +40,7 @@ from app.mirror.files import (
     require_table,
 )
 
-__all__ = ["LedgerError", "LedgerErrors", "MirrorInfo", "Reader"]
+__all__ = ["ErrorsRead", "LedgerError", "LedgerErrors", "MirrorInfo", "Reader"]
 
 ERROR_COUNT_SQL: Final[LiteralString] = "SELECT COUNT(*) FROM m_ledger_errors"
 ERRORS_SQL: Final[LiteralString] = (
@@ -71,6 +71,14 @@ class LedgerErrors:
     errors: tuple[LedgerError, ...]
 
 
+@dataclass(frozen=True, slots=True)
+class ErrorsRead:
+    """The load's errors (`LedgerErrors`) and the `meta` of the file they were read from, through one connection."""
+
+    info: MirrorInfo
+    errors: LedgerErrors
+
+
 class Reader:
     """Reads one mirror file. Holds only its path."""
 
@@ -92,6 +100,14 @@ class Reader:
             msg = f"limit must be between 1 and {MAX_LIMIT}, not {limit}"
             raise ValueError(msg)
         return self._read(lambda mirror: _errors(mirror.con, limit))
+
+    def ledger_errors_with_info(self, limit: int) -> ErrorsRead | MirrorUnavailable:
+        """`ledger_errors(limit)` and `info()` of one connection: the route's read (S0204, BL-0126), whose answer
+        carries the generation's `ledger_version` beside its rows."""
+        if not 0 < limit <= MAX_LIMIT:
+            msg = f"limit must be between 1 and {MAX_LIMIT}, not {limit}"
+            raise ValueError(msg)
+        return self._read(lambda mirror: ErrorsRead(mirror.info, _errors(mirror.con, limit)))
 
     def _read[T](self, read: Callable[[OpenMirror], T]) -> T | MirrorUnavailable:
         mirror = open_mirror(self._path)

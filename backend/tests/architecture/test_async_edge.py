@@ -51,7 +51,7 @@ REVIEWED: dict[tuple[str, str], str] = {
     ),
     ("app.api.envelope:context_of", "request.scope.get('state', {}).get"): "a dict read of the ASGI scope",
     ("app.api.errors:Edge.__call__", "self.container_factory"): (
-        "the composition root's factory: `lambda: wiring.api` (app.main), returns the one container; a hosted build "
+        "the composition root's factory: `lambda: user` (app.main), returns the one container; a hosted build "
         "would look the caller's up in memory (ApiContainer)"
     ),
     ("app.api.errors:Edge.__call__", "container.ids.new_id"): "a uuid7 from memory (`Uuid7Ids`)",
@@ -74,6 +74,14 @@ REVIEWED: dict[tuple[str, str], str] = {
     ("app.api.errors:error_body", "meta_of(ctx, request_id).model_dump"): MEMORY,
     ("app.api.errors:on_validation_error", "exc.errors"): "pydantic's list of errors, in memory",
     ("app.api.workspace:admit", "request.path_params.get"): "a dict read",
+    # S0204 (BL-0126): the first workspace route; its read and the answer's JSON run on a worker thread
+    ("app.api.ledger:ledger_router.ledger_errors", "ctx.container.workspace"): (
+        "`ApiContainer.workspace`: one reference read of the open workspace's container (`WorkspaceSlot.workspace`, "
+        "no lock, no I/O)"
+    ),
+    ("app.api.ledger:ledger_router.ledger_errors", "Response"): (
+        "wraps the bytes the worker thread encoded (the answer's JSON is never built on the loop, BL-0126)"
+    ),
     ("app.api.workspace:admit", "ctx.container.workspaces.access"): (
         "the workspace gate: `WorkspaceAccess.access` must not do I/O or wait (its docstring; `OpenWorkspace` reads "
         "its published record without a lock, and `WorkspaceRegistry.registered` its published registry: memory)"

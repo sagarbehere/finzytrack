@@ -24,11 +24,11 @@ sizes and measures nothing: the files for `engine/scripts/measure_save.py`.
 
 Everything happens in a fresh temp folder (honours TMPDIR): the app's folder and cache are made there, and the jobs run
 through the sidecar's own scheduler (`EngineJobs`) and write use cases (`app.workspaces.writes`), as the product wires
-them (`app.main.wire`), on the sidecar's own engine command (`app.main.engine_command`: the engine of `../engine/.venv`,
-its bytecode folder, the engine lock and the app cache), so each job gets the engine the scheduler gives it: a fresh
-one after any job that ran the ledger's plugins (engine-jobs §5.1), its start inside the job's time. The bytecode fill
-is awaited before the first open (the state of every launch after the first); on Windows the product has no fill
-(BL-0288), so none is awaited and each engine compiles the engine's code as it imports it, as there.
+them (`app.main.build_user_container`), on the sidecar's own engine command (`app.main.engine_command`: the engine of
+`../engine/.venv`, its bytecode folder, the engine lock and the app cache), so each job gets the engine the scheduler
+gives it: a fresh one after any job that ran the ledger's plugins (engine-jobs §5.1), its start inside the job's time.
+The bytecode fill is awaited before the first open (the state of every launch after the first); on Windows the product
+has no fill (BL-0288), so none is awaited and each engine compiles the engine's code as it imports it, as there.
 
 **The producer.** No mutator exists yet and the shipped engine registers none (`preview.PRODUCERS` is empty,
 `tests/workspaces/test_writes_end_to_end.py::test_the_shipped_engine_has_no_producer`). This script's engine command

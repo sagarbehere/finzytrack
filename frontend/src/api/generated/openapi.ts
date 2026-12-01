@@ -103,6 +103,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/w/{ws}/ledger/errors": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Ledger Errors */
+        get: operations["ledger_errors_api_w__ws__ledger_errors_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/workspaces": {
         parameters: {
             query?: never;
@@ -813,6 +830,11 @@ export interface components {
             data: components["schemas"]["HealthData"];
             meta: components["schemas"]["Meta"];
         };
+        /** Envelope[LedgerErrorsData] */
+        Envelope_LedgerErrorsData_: {
+            data: components["schemas"]["LedgerErrorsData"];
+            meta: components["schemas"]["Meta"];
+        };
         /** Envelope[QuitData] */
         Envelope_QuitData_: {
             data: components["schemas"]["QuitData"];
@@ -831,7 +853,7 @@ export interface components {
         /** ErrorEnvelope */
         ErrorEnvelope: {
             /** Error */
-            error: components["schemas"]["ValidationFailedError"] | components["schemas"]["RouteNotFoundError"] | components["schemas"]["WorkspaceUnknownError"] | components["schemas"]["WorkspaceNotOpenError"] | components["schemas"]["WorkspaceNotReadyError"] | components["schemas"]["EngineQueueFullError"] | components["schemas"]["JobCancelledError"] | components["schemas"]["EngineStoppedError"] | components["schemas"]["EngineUnavailableError"] | components["schemas"]["ChangeOutcomeUnknownError"] | components["schemas"]["LedgerExternallyChangedError"] | components["schemas"]["LedgerChangingError"] | components["schemas"]["WritesPausedError"] | components["schemas"]["ChangeNotSavedError"] | components["schemas"]["AckRequiredError"] | components["schemas"]["AckUnexpectedError"] | components["schemas"]["WriteRefusedUnintendedChangeError"] | components["schemas"]["WriteRefusedCheckFailedError"] | components["schemas"]["EncryptedFileNotEditableError"] | components["schemas"]["LedgerFileTooLargeError"] | components["schemas"]["PlanExpiredError"] | components["schemas"]["PlanUnknownError"] | components["schemas"]["PlanAlreadyConfirmedError"] | components["schemas"]["PreviewStaleError"] | components["schemas"]["UnpromotedMutatorOnRealLedgerError"] | components["schemas"]["LedgerUnavailableError"] | components["schemas"]["WsConfigInvalidError"] | components["schemas"]["NewerWorkspaceError"] | components["schemas"]["RecoveryBlockedError"] | components["schemas"]["AppConfigInvalidError"] | components["schemas"]["NewerAppStateError"] | components["schemas"]["AppConfigUnreadableError"] | components["schemas"]["WorkspaceNotOpenedError"] | components["schemas"]["OpenUnderWayError"] | components["schemas"]["SwitchBrokenError"] | components["schemas"]["ConfirmationChangedError"] | components["schemas"]["CallerNotAllowedError"] | components["schemas"]["RequestTooLargeError"] | components["schemas"]["InternalError"];
+            error: components["schemas"]["ValidationFailedError"] | components["schemas"]["RouteNotFoundError"] | components["schemas"]["WorkspaceUnknownError"] | components["schemas"]["WorkspaceNotOpenError"] | components["schemas"]["WorkspaceNotReadyError"] | components["schemas"]["MirrorUnavailableError"] | components["schemas"]["EngineQueueFullError"] | components["schemas"]["JobCancelledError"] | components["schemas"]["EngineStoppedError"] | components["schemas"]["EngineUnavailableError"] | components["schemas"]["ChangeOutcomeUnknownError"] | components["schemas"]["LedgerExternallyChangedError"] | components["schemas"]["LedgerChangingError"] | components["schemas"]["WritesPausedError"] | components["schemas"]["ChangeNotSavedError"] | components["schemas"]["AckRequiredError"] | components["schemas"]["AckUnexpectedError"] | components["schemas"]["WriteRefusedUnintendedChangeError"] | components["schemas"]["WriteRefusedCheckFailedError"] | components["schemas"]["EncryptedFileNotEditableError"] | components["schemas"]["LedgerFileTooLargeError"] | components["schemas"]["PlanExpiredError"] | components["schemas"]["PlanUnknownError"] | components["schemas"]["PlanAlreadyConfirmedError"] | components["schemas"]["PreviewStaleError"] | components["schemas"]["UnpromotedMutatorOnRealLedgerError"] | components["schemas"]["LedgerUnavailableError"] | components["schemas"]["WsConfigInvalidError"] | components["schemas"]["NewerWorkspaceError"] | components["schemas"]["RecoveryBlockedError"] | components["schemas"]["AppConfigInvalidError"] | components["schemas"]["NewerAppStateError"] | components["schemas"]["AppConfigUnreadableError"] | components["schemas"]["WorkspaceNotOpenedError"] | components["schemas"]["OpenUnderWayError"] | components["schemas"]["SwitchBrokenError"] | components["schemas"]["ConfirmationChangedError"] | components["schemas"]["CallerNotAllowedError"] | components["schemas"]["RequestTooLargeError"] | components["schemas"]["InternalError"];
             meta: components["schemas"]["Meta"];
         };
         /** HealthData */
@@ -1016,6 +1038,33 @@ export interface components {
             /** Retryable */
             retryable: boolean;
         };
+        /**
+         * LedgerErrorItem
+         * @description One error of the load: a parser, booking, validation or plugin error. `source_file` and `line_number` are null
+         *     when Beancount gives none.
+         */
+        LedgerErrorItem: {
+            /** Error Type */
+            error_type: string;
+            /** Id */
+            id: number;
+            /** Line Number */
+            line_number: number | null;
+            /** Message */
+            message: string;
+            /** Source File */
+            source_file: string | null;
+        };
+        /**
+         * LedgerErrorsData
+         * @description The first errors in the load's order, and how many there are in all.
+         */
+        LedgerErrorsData: {
+            /** Errors */
+            errors: components["schemas"]["LedgerErrorItem"][];
+            /** Total */
+            total: number;
+        };
         /** LedgerExternallyChangedError */
         LedgerExternallyChangedError: {
             /**
@@ -1147,6 +1196,46 @@ export interface components {
             /** Workspace Id */
             workspace_id: string | null;
         };
+        /**
+         * MirrorUnavailableDetails
+         * @description A read of the open workspace's mirror got nothing to answer (ADR-0015; S0204, BL-0126). A cause, told best effort
+         *     (PROCESS.md §3): `busy`, it may work at once (SQLite out of its shared heap, the pinned generation removed by the
+         *     cleanup, or the read was of an open of this workspace that has ended since); `gone`, no published mirror or a file
+         *     that is not one (the OS purged the cache under the running app). Nothing queues a rebuild for either.
+         */
+        MirrorUnavailableDetails: {
+            reason: components["schemas"]["MirrorUnavailableReason"];
+        };
+        /** MirrorUnavailableError */
+        MirrorUnavailableError: {
+            /**
+             * Class
+             * @constant
+             */
+            class: "unavailable";
+            /**
+             * @description discriminator enum property added by openapi-typescript
+             * @enum {string}
+             */
+            code: "MIRROR_UNAVAILABLE";
+            /** Correlation Id */
+            correlation_id: string;
+            /** Data Safe */
+            data_safe: boolean;
+            details: components["schemas"]["MirrorUnavailableDetails"];
+            /** Issues */
+            issues: components["schemas"]["Issue"][];
+            /** Message */
+            message: string;
+            /** Next Step */
+            next_step: string;
+            /** Retry After Ms */
+            retry_after_ms: number | null;
+            /** Retryable */
+            retryable: boolean;
+        };
+        /** @enum {string} */
+        MirrorUnavailableReason: "busy" | "gone";
         /**
          * NewerAppStateDetails
          * @description The workspace registry was written by a newer app (ADR-0019 `NEWER_APP_STATE`, INV-17; S0183): its format, the
@@ -2373,6 +2462,39 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["Envelope_SwitchData_"];
+                };
+            };
+            /** @description An error, in the envelope (ARCHITECTURE.md §6). */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+        };
+    };
+    ledger_errors_api_w__ws__ledger_errors_get: {
+        parameters: {
+            query?: {
+                limit?: number;
+            };
+            header?: never;
+            path: {
+                ws: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Envelope_LedgerErrorsData_"];
                 };
             };
             /** @description An error, in the envelope (ARCHITECTURE.md §6). */

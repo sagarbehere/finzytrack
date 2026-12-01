@@ -5,8 +5,9 @@ class a container holds, its bound and its eviction. The globals test (`test_glo
 module and class level in `app`. This file adds what that scan cannot see:
 
 1. **The long-lived graph, at run time.** Everything the composition root builds and keeps for the process's life
-   (`app.main.wire` and the log) is walked through attributes, slots, dataclass fields, closures, a function's
-   attributes, bound methods, partials and the class-level values of each object's classes. Default-deny: only an
+   (`app.main.build_user_container` and the log, and with a workspace open its `WorkspaceContainer`, S0204) is walked
+   through attributes, slots, dataclass fields, closures, a function's attributes, bound methods, partials and the
+   class-level values of each object's classes. Default-deny: only an
    immutable value (a constant, a tuple, a frozen dataclass), a function, an object whose type has no storage of its
    own beyond `object`'s header (no `__dict__`, no slot, no C fields, read from the type's layout) and the C types
    allowed by name (`STATELESS_C`: locks) are entered; anything else (a dict, list, deque, array, queue, an
@@ -61,13 +62,19 @@ from datetime import date, datetime, time, timedelta, tzinfo
 from decimal import Decimal
 from enum import Enum
 from pathlib import Path, PurePath
+from typing import cast
 
 import pytest
 
 from app import main
 from app.platform.adapters.app_folder import AppFolder
+from app.platform.engine_jobs.recovery import Report
+from app.platform.engine_jobs.scheduler import Done
 from app.platform.observability.events import Event
 from app.platform.state_registry import REGISTRY, StateEntry
+from app.workspaces.access import WorkspaceKey
+from app.workspaces.containers import GenerationFloors, WorkspaceContainer
+from app.workspaces.open_record import RecoveryRunning, Shut, WorkspaceLoaded
 from tests.architecture.test_globals import MEMOIZER_MODULES, MEMOIZER_NAMES, dotted, import_aliases, scan
 
 pytestmark = pytest.mark.inv("INV-10")
@@ -250,7 +257,7 @@ def product_roots(tmp_path: Path, request: pytest.FixtureRequest) -> Iterator[di
     args = main.parse_args(["--app-local-data", str(data), "--app-cache", str(cache), *extra])
     log = main.open_log(args, "9.9.9-test")
     assert isinstance(log, main.EventLog), log
-    wiring = main.wire(args, AppFolder.of(data), log, "9.9.9-test")
+    wiring = main.build_user_container(args, AppFolder.of(data), log, "9.9.9-test")
     try:
         yield {"log": log, "wiring": wiring}
     finally:
@@ -261,6 +268,32 @@ def product_roots(tmp_path: Path, request: pytest.FixtureRequest) -> Iterator[di
 def test_every_long_lived_store_of_the_product_is_registered(product_roots: dict[str, object]) -> None:
     """It failed on 321be18d: `Uuid7Ids` and `NoWorkspaces` had a `__dict__` (now `__slots__ = ()`)."""
     assert graph_problems(product_roots, REGISTRY) == []
+
+
+OPEN_KEY = "000000000000000a"
+
+
+@pytest.mark.inv("INV-31")
+@pytest.mark.inv("INV-11")
+def test_with_a_workspace_open_its_container_holds_only_registered_stores(product_roots: dict[str, object]) -> None:
+    """BL-0031's per-workspace part (S0204): the user container with a workspace open, its `WorkspaceContainer`
+    walked too (the slot that holds it is a registered holder, so the walk would not enter it)."""
+    user = product_roots["wiring"]
+    assert isinstance(user, main.UserContainer)
+    run = user.workspaces.record().phase
+    assert isinstance(run, Shut)
+    assert isinstance(run.recovery, RecoveryRunning)
+    user.workspaces.finish_recovery(run.recovery.run, Done(Report(listed=True)))
+    user.workspaces.handle(WorkspaceLoaded(WorkspaceKey(OPEN_KEY), None, mirror_ready=True))
+    workspace = user.workspace(OPEN_KEY)
+    assert isinstance(workspace, WorkspaceContainer)
+    assert graph_problems({**product_roots, "workspace": workspace}, REGISTRY) == []
+
+
+def test_a_store_inside_the_workspace_container_is_refused() -> None:
+    planted = WorkspaceContainer(WorkspaceKey(OPEN_KEY), "/m", cast("GenerationFloors", {}))
+    problems = graph_problems({"workspace": planted}, (HELD,))
+    assert any(p.startswith("workspace.floors: builtins.dict") for p in problems), problems
 
 
 class Held:

@@ -12,7 +12,9 @@ start until the boot ends). In order:
    `OpenFailed(HoldsAppFolder)` (S0173 F4, S0176 BL-0330, for every target and every spelling: round 1, RT-F6); the
    registry key for its `path_key` (`WorkspaceRegistry.key_for`: the folder's row's, or a new key); the block check
    again with that key and the lineage (the boot's own, before the job, knew the key only for a `--workspace`
-   spelled as its row: round 1, RT-F2), refused as `Blocked`; then the open's tries with that key.
+   spelled as its row: round 1, RT-F2), refused as `Blocked`; then the open's tries with that key and its
+   generation floor (the user container's `GenerationFloors`, S0204: the highest number seen for the key this
+   session), whose published or fresh number raises the floor.
    The open writes only the workspace's mirror folder in the app's cache, never a byte of the workspace folder
    (INV-30; the engine's own must-not-pass test, `engine/tests/ledger/test_open.py`). Any answer but `Opened`, and a
    job that failed, end the boot `OpenFailed` with nothing recorded (INV-29).
@@ -58,6 +60,7 @@ from app.platform.errors import ErrorCode, error
 from app.platform.observability import EventSink
 from app.platform.observability.events import BOOT_NOT_RECORDED
 from app.workspaces.access import WorkspaceKey
+from app.workspaces.containers import GenerationFloors
 from app.workspaces.format.manifest import Inside, LineageId, Manifest
 from app.workspaces.format.registry import Place
 from app.workspaces.open_record import CurrentClosed, Effect, Refused, SwitchStarted, SwitchStopped, WorkspaceLoaded
@@ -90,7 +93,7 @@ def boot_target(asked: Path | None, registry: WorkspaceRegistry) -> tuple[Path |
 class BootOpener:
     """The boot's open (the module's docstring). Built by the composition root; used once, by the boot's thread."""
 
-    __slots__ = ("_app_cache", "_app_local_data", "_clock", "_jobs", "_log", "_record", "_registry")
+    __slots__ = ("_app_cache", "_app_local_data", "_clock", "_floors", "_jobs", "_log", "_record", "_registry")
 
     def __init__(
         self,
@@ -102,7 +105,11 @@ class BootOpener:
         app_local_data: Path,
         app_cache: Path,
         log: EventSink,
+        floors: GenerationFloors | None = None,
     ) -> None:
+        """`floors`: the user container's generation floors (S0204): the open sends the key's floor and its published
+        number raises it. None (tests) sends 0 and keeps nothing."""
+        self._floors = floors
         self._jobs = jobs
         self._registry = registry
         self._record = record
@@ -125,7 +132,10 @@ class BootOpener:
         def vet(key: str) -> Blocking | NotRecovered | None:  # step 1: the block check with the key identify found
             return next(iter(_blockers(recovery, key, lineage)), None)
 
-        ticket = submit_folder_open(self._jobs, target, self._registry.key_for, clock=self._clock, vet=vet)
+        floor_for = None if self._floors is None else self._floors.floor
+        ticket = submit_folder_open(
+            self._jobs, target, self._registry.key_for, clock=self._clock, vet=vet, floor_for=floor_for
+        )
         if on_queued is not None and isinstance(ticket, JobTicket):
             on_queued(ticket.id)
         outcome = ticket if isinstance(ticket, Failed) else ticket.wait()
@@ -138,6 +148,8 @@ class BootOpener:
             case Vetoed(cause=cause):
                 return Blocked(cause)
             case Opened() as opened if end.identity is not None and end.key is not None:
+                if self._floors is not None and opened.number is not None:
+                    self._floors.seen(end.key, opened.number)  # published or fresh: the session has seen it (§3)
                 return self._record_open(end, opened, lineage, recovery)
             case Opened():  # pragma: no cover (an open runs only with an identity and a key)
                 return OpenFailed(Failed(_internal()))

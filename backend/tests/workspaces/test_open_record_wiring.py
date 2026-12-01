@@ -155,12 +155,12 @@ def test_with_an_app_problem_the_shell_refuses_every_open_and_tells_nobody() -> 
     assert gate.access(A) != Open(A)
 
 
-def _wired(tmp_path: Path) -> main.Wiring:
+def _wired(tmp_path: Path) -> main.UserContainer:
     data, cache = tmp_path / "data", tmp_path / "cache"
     data.mkdir()
     cache.mkdir()
     args = main.parse_args(["--app-local-data", str(data), "--app-cache", str(cache)])
-    return main.wire(args, AppFolder.of(data), RecordingLog(), "9.9.9")
+    return main.build_user_container(args, AppFolder.of(data), RecordingLog(), "9.9.9")
 
 
 @pytest.mark.inv("INV-32")
@@ -168,7 +168,6 @@ def _wired(tmp_path: Path) -> main.Wiring:
 def test_the_composition_root_numbers_the_boots_recover_all_and_the_boot_hands_it_over(tmp_path: Path) -> None:
     wiring = _wired(tmp_path)
     try:
-        assert wiring.api.workspaces is wiring.workspaces  # the record's shell is the API's gate
         phase = wiring.workspaces.record().phase
         assert isinstance(phase, Shut)
         assert isinstance(phase.recovery, RecoveryRunning)  # numbered before the scheduler starts
@@ -181,10 +180,12 @@ def test_the_composition_root_numbers_the_boots_recover_all_and_the_boot_hands_i
 
 
 @pytest.mark.inv("INV-31")
-def test_the_composition_root_tells_the_queue_and_the_plan_store(tmp_path: Path) -> None:
+def test_the_composition_root_tells_the_queue_the_plan_store_and_the_workspace_slot(tmp_path: Path) -> None:
+    """S0204: the open workspace's container is kept in step with the record, beside the queue and the plan store."""
     wiring = _wired(tmp_path)
     try:
-        assert wiring.workspaces._listeners == (wiring.jobs, wiring.plans)  # pyright: ignore[reportPrivateUsage]
+        listeners = wiring.workspaces._listeners  # pyright: ignore[reportPrivateUsage]
+        assert listeners == (wiring.jobs, wiring.plans, wiring.slot)
     finally:
         wiring.engine.close()
 
@@ -233,6 +234,5 @@ def test_the_composition_root_guards_the_record_with_the_schedulers_thread_check
     wiring = _wired(tmp_path)
     try:
         assert wiring.workspaces._guard == wiring.jobs.check_announcer  # pyright: ignore[reportPrivateUsage]
-        assert wiring.api.switch is wiring.switch
     finally:
         wiring.engine.close()

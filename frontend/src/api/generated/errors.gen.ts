@@ -20,6 +20,7 @@ export const serverErrorClasses = {
   LEDGER_EXTERNALLY_CHANGED: 'conflict',
   LEDGER_FILE_TOO_LARGE: 'contract_refused',
   LEDGER_UNAVAILABLE: 'conflict',
+  MIRROR_UNAVAILABLE: 'unavailable',
   NEWER_APP_STATE: 'conflict',
   NEWER_WORKSPACE: 'conflict',
   OPEN_UNDER_WAY: 'conflict',

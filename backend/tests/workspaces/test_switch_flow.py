@@ -46,6 +46,7 @@ from app.platform.observability import Event
 from app.platform.observability.events import SWITCH_ENDED, SWITCH_INTERNAL_ERROR
 from app.platform.plans import PlanStore
 from app.workspaces.access import NotOpen, Open, WorkspaceKey
+from app.workspaces.containers import GenerationFloors, WorkspaceSlot
 from app.workspaces.format.assess import WorkspaceProbe
 from app.workspaces.format.manifest import LineageId
 from app.workspaces.format.registry import REGISTRY_FILE, Place
@@ -97,7 +98,10 @@ def hang_guard() -> Iterator[None]:
 @dataclass
 class Engine(FakeEngine):
     """The fake engine with the open's ops: `identify` answers the path as its own canonical path and key (folded);
-    `recover_list` and `open` answer an empty listing and a published load when nothing is scripted."""
+    `recover_list` and `open` answer an empty listing and a published load when nothing is scripted. `open_params`:
+    the params of every `open` asked for (S0204: its floor)."""
+
+    open_params: list[dict[str, object]] = field(default_factory=lambda: [])
 
     @override
     def call(
@@ -117,6 +121,8 @@ class Engine(FakeEngine):
                 self.calls.append((eng.serial, op))
             path = str(params["path"])
             return {"canonical": path, "key": path.lower()}
+        if op == "open":
+            self.open_params.append(dict(params))
         defaults: dict[str, object] = {"recover_list": listing(), "open": loaded()}
         if op in defaults and not self.scripted.get(op):
             self.scripted.setdefault(op, []).append(defaults[op])
@@ -183,7 +189,10 @@ class Rig:
         self.engine.ended = self.jobs.engine_ended
         self.registry = WorkspaceRegistry.load(self.app, clock=TickingClock())
         self.plans = PlanStore(FrozenClock(AT))
-        self.record = OpenWorkspace(self.registry, (self.jobs, self.plans), guard=self.jobs.check_announcer)
+        # S0204: the open workspace's container and the floors, wired as the composition root wires them
+        self.floors = GenerationFloors(self.registry)
+        self.slot = WorkspaceSlot((self.tmp / "app-cache").resolve(), self.floors)
+        self.record = OpenWorkspace(self.registry, (self.jobs, self.plans, self.slot), guard=self.jobs.check_announcer)
         self.opener = BootOpener(
             jobs=self.jobs,
             registry=self.registry,
@@ -192,6 +201,7 @@ class Rig:
             app_local_data=self.app.path,
             app_cache=self.tmp / "app-cache",
             log=self.log,
+            floors=self.floors,
         )
         self._boot_state = boot_state
         self.switcher = Switcher(
@@ -319,6 +329,23 @@ def test_at_no_moment_do_two_workspaces_serve(rig: Rig) -> None:
     assert seen
     assert not any(isinstance(a, Open) and isinstance(b, Open) for a, b in seen)
     assert any(isinstance(a, NotOpen) and a.switching for a, _ in seen)  # the sampler saw a switch under way
+
+
+@pytest.mark.cap("CAP-DATA-MIRROR")
+def test_each_open_sends_the_highest_generation_seen_for_its_key_this_session(rig: Rig) -> None:
+    """S0204 (BL-0126; publish.md §3): the floor is the highest number published or served for the key in this
+    session, and it survives a switch away and back, so A's `ledger_version` never goes back (even had the OS purged
+    A's cache between)."""
+    rig.engine.scripted = {"open": [{**loaded(), "number": 4, "ledger_version": "4/sha256:" + "0" * 64}]}
+    opened_a(rig)
+    assert rig.engine.open_params[-1]["floor"] == 0  # nothing seen yet
+    assert rig.floors.floor(KA) == 4
+    rig.switch(KB)
+    assert rig.engine.open_params[-1]["floor"] == 0  # B's own floor
+    assert rig.slot.workspace(KA) is None
+    rig.switch(KA)
+    assert rig.engine.open_params[-1]["floor"] == 4
+    assert rig.slot.workspace(KA) is not None
 
 
 # -- before the close: the target that needs the user ----------------------------------------------------------------

@@ -149,6 +149,11 @@ class FakeContainer:
     switch: IdleSwitch = field(default_factory=IdleSwitch)
     quit: IdleQuit = field(default_factory=IdleQuit)
     listing: Any = field(default_factory=EmptyListing)
+    containers: dict[str, Any] = field(default_factory=lambda: {})
+
+    def workspace(self, key: str, /) -> Any:
+        """The open workspace's container (S0204): the one a test put in `containers` for `key`, else none."""
+        return self.containers.get(key)
 
 
 class Probe(BaseModel):

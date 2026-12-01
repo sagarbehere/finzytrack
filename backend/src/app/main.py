@@ -25,9 +25,9 @@ missing one is `LEDGER_UNAVAILABLE`, never created, and never stops the start), 
 the scheduler, the registry and the boot's opener, so a switch opens its target by the boot's own path.
 
 The API (`app.api.create_app`, S0046) is served by uvicorn on that socket (S0048, BL-0105), with the container the
-composition root builds (`SidecarContainer`: the version, uuid7 ids, the open-workspace record as the workspace gate
-(S0179), which resolves keys in the workspace registry read from the app folder at wiring (S0182, BL-0337), and the
-structured log). uvicorn's
+composition root builds (`UserContainer`, L1-07, S0204: the version, uuid7 ids, the open-workspace record as the
+workspace gate (S0179), which resolves keys in the workspace registry read from the app folder at the start (S0182,
+BL-0337), the open workspace's container, which serves the workspace routes (S0204), and the structured log). uvicorn's
 own logging setup, access log, lifespan, proxy headers, websockets and server header are off: library records reach the
 structured log, the composition root starts and stops the engine itself, and nothing proxies a loopback app.
 
@@ -90,13 +90,12 @@ from typing import Protocol, override
 import uvicorn
 from fastapi import FastAPI
 
-from app.api import ApiContainer, create_app
+from app.api import create_app
 from app.api.callers import Callers, valid_token
-from app.api.container import EngineStatusSource, ListingPort, QuitPort, SwitchPort
 from app.boot.core import assess_app
 from app.boot.listing import WorkspaceLister
 from app.boot.opening import BootOpener, boot_target
-from app.boot.sequence import Boot, BootStatus
+from app.boot.sequence import Boot
 from app.boot.switching import Switcher
 from app.domain.text import UntrustedText
 from app.platform.adapters.app_folder import AppFolder, AppFolderRefusal
@@ -132,7 +131,7 @@ from app.platform.observability import (
 )
 from app.platform.observability.events import ENGINE_STDERR
 from app.platform.plans import PlanStore
-from app.workspaces.access import WorkspaceAccess
+from app.workspaces.containers import GenerationFloors, WorkspaceContainer, WorkspaceSlot
 from app.workspaces.format.registry import REGISTRY_FILE
 from app.workspaces.open_record import Refused
 from app.workspaces.open_workspace import OpenWorkspace
@@ -156,34 +155,31 @@ class Args:
 
 
 @dataclass(frozen=True, slots=True)
-class SidecarContainer:
-    """The API's container (`app.api.ApiContainer`): one for every request on the desktop. Replaced by the
-    `UserContainer` of M2 (BL-0102), which holds the registry (BL-0337) and the open-workspace record (S0179)."""
+class UserContainer:
+    """The composition root's one container per user (L1-07, S0204; ARCHITECTURE.md §2.3, §2.5; INV-11): every
+    long-lived service hangs off it, and it is the API's container (`app.api.ApiContainer`), one for every request on
+    the desktop. The open workspace's container hangs off it too, through `slot` (`app.workspaces.containers`), which
+    the open-workspace record keeps in step: at most one, released at the close (ADR-0063). It lives here, in the
+    composition root, since it holds the boot's and the switch's shells (`app.boot`, a layer above `app.workspaces`)."""
 
     app_version: str
     ids: Ids
-    workspaces: WorkspaceAccess
     log: EventSink
-    boot: BootStatus
-    engine: EngineStatusSource  # `/health`'s live engine status (BL-0094): the engine client
-    switch: SwitchPort  # the switch's shell (S0188)
-    quit: QuitPort  # the quit's actions over the scheduler (S0189)
-    listing: ListingPort  # the switcher's list (S0196)
-
-
-@dataclass(frozen=True, slots=True)
-class Wiring:
-    """What the composition root builds. Grows into `build_user_container` (L1-07)."""
-
     clock: Clock
-    engine: EngineClient
+    engine: EngineClient  # `/health`'s live engine status (BL-0094)
     jobs: EngineJobs
     plans: PlanStore
     registry: WorkspaceRegistry
-    workspaces: OpenWorkspace
+    workspaces: OpenWorkspace  # the open-workspace record, the API's workspace gate (S0179)
+    floors: GenerationFloors  # the highest generation number seen per workspace this session (BL-0126)
+    slot: WorkspaceSlot  # the open workspace's container (S0204)
     boot: Boot
-    switch: Switcher
-    api: ApiContainer
+    switch: Switcher  # the switch's shell (S0188)
+    quit: Quit  # the quit's actions over the scheduler (S0189)
+    listing: WorkspaceLister  # the switcher's list (S0196)
+
+    def workspace(self, key: str, /) -> WorkspaceContainer | None:
+        return self.slot.workspace(key)
 
 
 def _folder(text: str) -> Path:
@@ -312,7 +308,7 @@ def engine_command(args: Args, folder: AppFolder, app_version: str) -> EngineCom
     return replace(command, app_cache=args.app_cache.resolve())  # the mirror's only place (S0087; BL-0212 V4)
 
 
-def wire(args: Args, folder: AppFolder, log: EventSink, app_version: str) -> Wiring:
+def build_user_container(args: Args, folder: AppFolder, log: EventSink, app_version: str) -> UserContainer:
     """Build, never start: the scheduler starts in `main` (S0038, S0058)."""
 
     def engine_stderr(line: str) -> None:
@@ -354,7 +350,13 @@ def wire(args: Args, folder: AppFolder, log: EventSink, app_version: str) -> Wir
     app_problem = assess_app(registry.state(), str(folder.path / REGISTRY_FILE))
     # S0183's verifier (S0184): no open is recorded while the registry is refused, whatever asks for it
     # The scheduler's thread check runs before the record publishes anything (S0187 verifier F2, S0188)
-    workspaces = OpenWorkspace(registry, (jobs, plans), app_problem=app_problem is not None, guard=jobs.check_announcer)
+    # The open workspace's container (S0204): the record tells the slot each open and close, as it tells the queue and
+    # the plan store, so a workspace is served only while its container exists (ADR-0063)
+    floors = GenerationFloors(registry)
+    slot = WorkspaceSlot(args.app_cache.resolve(), floors)  # the folder the engine publishes under (engine_command)
+    workspaces = OpenWorkspace(
+        registry, (jobs, plans, slot), app_problem=app_problem is not None, guard=jobs.check_announcer
+    )
     run = workspaces.begin_recovery()  # the boot's recover-all, numbered before the scheduler queues it (INV-32)
     if isinstance(run, Refused):  # pragma: no cover (a new record is shut and has run nothing)
         msg = f"the boot's recover-all was refused: {run.reason}"
@@ -369,6 +371,7 @@ def wire(args: Args, folder: AppFolder, log: EventSink, app_version: str) -> Wir
         app_local_data=args.app_local_data.resolve(),
         app_cache=args.app_cache.resolve(),
         log=log,
+        floors=floors,
     )
     boot = Boot(
         target,
@@ -393,26 +396,22 @@ def wire(args: Args, folder: AppFolder, log: EventSink, app_version: str) -> Wir
         log=log,
         app_problem=app_problem,
     )
-    return Wiring(
+    return UserContainer(
+        app_version=app_version,
+        ids=Uuid7Ids(),
+        log=log,
         clock=clock,
         engine=engine,
         jobs=jobs,
         plans=plans,
         registry=registry,
         workspaces=workspaces,
+        floors=floors,
+        slot=slot,
         boot=boot,
         switch=switch,
-        api=SidecarContainer(
-            app_version=app_version,
-            ids=Uuid7Ids(),
-            workspaces=workspaces,
-            log=log,
-            boot=boot,
-            engine=engine,
-            switch=switch,
-            quit=Quit(jobs),
-            listing=WorkspaceLister(registry, workspaces, app_problem),
-        ),
+        quit=Quit(jobs),
+        listing=WorkspaceLister(registry, workspaces, app_problem),
     )
 
 
@@ -601,16 +600,14 @@ def main(argv: list[str] | None = None) -> int:
     log.capture_process()
     stop = StopRequest()
     install_stop_handler(stop)  # before the engine can start, so every later stop reaches the close below
-    wiring = wire(
-        args, folder, log, app_version
-    )  # nothing reads the clock yet; the first use case receives it from here
+    user = build_user_container(args, folder, log, app_version)  # nothing reads the clock before the boot
     try:
         # never waits: the lock wait and the boot's recover-all run on their own threads (S0058); the boot's own
         # thread then assesses the workspace asked for, on the recovered files (S0173; app.boot.sequence)
-        wiring.boot.start(wiring.jobs.start(hold_window=True))  # the boot ends its window (S0184)
+        user.boot.start(user.jobs.start(hold_window=True))  # the boot ends its window (S0184)
         with bind(args.port) as sock:
             callers = Callers.loopback(bound_address(sock)[1], token)  # this port's two names and the token
-            config = server_config(create_app(lambda: wiring.api, callers=callers), sock)
+            config = server_config(create_app(lambda: user, callers=callers), sock)
             config.load()  # a configuration uvicorn refuses fails here, before the handshake
             server = ApiServer(config)
             stop.attach(server)
@@ -622,9 +619,9 @@ def main(argv: list[str] | None = None) -> int:
         # close at most the display delay (engine-jobs §5.5, §9.3 step 4; S0057, S0076, S0078). The quiesce of §9.3
         # runs before the stop, through the API (S0189): the shell signals once `GET /api/app/quiesce` says `DONE`.
         try:
-            wiring.jobs.close()  # answers the waiting jobs; never waits for one
+            user.jobs.close()  # answers the waiting jobs; never waits for one
         finally:
-            wiring.engine.close()  # logs engine.closed
+            user.engine.close()  # logs engine.closed
     return 0
 
 

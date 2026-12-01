@@ -31,8 +31,9 @@ An engine death ends the job as any waited-for read's (§5.3: `ENGINE_STOPPED` w
 each try is counted, since a user waits for it); a Cancel ends it with nothing to undo (§4). Each try after the first
 runs in a fresh engine (the last one ran user code, §5.1). The open writes only the workspace's mirror folder in the
 app's cache (owner, 2026-11-08, "Only its own mirror"). The request carries the civil date and the instant from the
-sidecar's clock (the engine reads none, INV-07) and the floor for the generation number; TODO(BL-0126): the floor
-comes from the open workspace's holder of the highest number published or served this session (0 until then). The
+sidecar's clock (the engine reads none, INV-07) and the floor for the generation number: the user container's
+highest number published or served this session for the workspace's key (`app.workspaces.containers.GenerationFloors`,
+S0204, BL-0126; the open of a folder asks `floor_for` with the key it chose). The
 result is logged, counts only (INV-23): never the encrypted file's path.
 
 **The open of a folder** (S0184; `folder_open_work`, the boot's): the registry key is chosen from the folder's own
@@ -310,15 +311,15 @@ def submit_open(jobs: EngineJobs, workspace: str, target: OpenTarget, *, clock: 
 @dataclass(frozen=True, slots=True)
 class FolderTarget:
     """A workspace folder to open (S0184): its path as the caller found it (the registry row's folder, or the one
-    asked for), the ledger root the manifest names inside it (`/`-separated, relative), the manifest's lineage id, the
-    app's machine-local folder and the generation floor (as `OpenTarget`'s)."""
+    asked for), the ledger root the manifest names inside it (`/`-separated, relative), the manifest's lineage id and
+    the app's machine-local and cache folders. The generation floor is asked for the key the job chooses
+    (`FloorFor`)."""
 
     folder: str
     root: str
     lineage: str
     app_local_data: Path
     app_cache: Path
-    floor: int = 0
 
 
 @dataclass(frozen=True, slots=True)
@@ -334,6 +335,8 @@ class FolderOpen:
 
 type KeyFor = Callable[[str], str]
 """The registry key for a folder's `path_key`: its row's, or a new one (`WorkspaceRegistry.key_for`)."""
+type FloorFor = Callable[[str], int]
+"""The generation floor for a registry key (`app.workspaces.containers.GenerationFloors.floor`; publish.md §3)."""
 
 
 def _root_below(canonical: str, root: str) -> str:
@@ -360,7 +363,12 @@ def _within(inner: str, outer: str) -> bool:
 
 
 def run_folder_open(
-    ctx: JobContext, target: FolderTarget, key_for: KeyFor, clock: Clock, vet: Vet | None = None
+    ctx: JobContext,
+    target: FolderTarget,
+    key_for: KeyFor,
+    clock: Clock,
+    vet: Vet | None = None,
+    floor_for: FloorFor | None = None,
 ) -> FolderOpen | None:
     """The module's "open of a folder": `identify`, the app's folders apart, the key, `vet`, then `run_open`. None when
     an engine failed or the job was cancelled (the scheduler answers the job then)."""
@@ -385,7 +393,9 @@ def run_folder_open(
     if blocker is not None:
         ctx.log(OPEN_NOT_LOADED, why="blocked", job=ctx.job_id, workspace_key=key)
         return FolderOpen(Vetoed(blocker), identity, key)
-    open_target = OpenTarget(key, _root_below(identity.canonical, target.root), target.lineage, target.app_local_data)
+    floor = 0 if floor_for is None else floor_for(key)
+    root = _root_below(identity.canonical, target.root)
+    open_target = OpenTarget(key, root, target.lineage, target.app_local_data, floor=floor)
     opened = run_open(ctx, open_target, clock)
     if opened is None:
         return None
@@ -394,9 +404,11 @@ def run_folder_open(
     return FolderOpen(value, identity, key)
 
 
-def folder_open_work(target: FolderTarget, key_for: KeyFor, clock: Clock, vet: Vet | None = None) -> Work:
+def folder_open_work(
+    target: FolderTarget, key_for: KeyFor, clock: Clock, vet: Vet | None = None, floor_for: FloorFor | None = None
+) -> Work:
     def work(ctx: JobContext) -> WorkResult:
-        out = run_folder_open(ctx, target, key_for, clock, vet)
+        out = run_folder_open(ctx, target, key_for, clock, vet, floor_for)
         ran = out is not None and out.key is not None and not isinstance(out.value, Vetoed)  # the open itself ran
         return WorkResult(out, ran_user_code=ran)
 
@@ -404,9 +416,15 @@ def folder_open_work(target: FolderTarget, key_for: KeyFor, clock: Clock, vet: V
 
 
 def submit_folder_open(
-    jobs: EngineJobs, target: FolderTarget, key_for: KeyFor, *, clock: Clock, vet: Vet | None = None
+    jobs: EngineJobs,
+    target: FolderTarget,
+    key_for: KeyFor,
+    *,
+    clock: Clock,
+    vet: Vet | None = None,
+    floor_for: FloorFor | None = None,
 ) -> JobTicket | Failed:
     """Queue the open of a folder: the boot's own job (owner `switch`, no workspace yet: its key is chosen inside the
-    job), which starts only inside the boot's window (§3)."""
+    job), which starts only inside the boot's window (§3). `floor_for` None sends the floor 0 (tests)."""
     spec = JobSpec(kind="open", workspace=None, waited_for=True, confirmed=False, owner="switch")
-    return jobs.submit(spec, folder_open_work(target, key_for, clock, vet))
+    return jobs.submit(spec, folder_open_work(target, key_for, clock, vet, floor_for))

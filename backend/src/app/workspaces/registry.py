@@ -33,7 +33,7 @@ held one, encoded (refused `full` if it would be larger than a read takes back),
 `registered` and `resolve` read the published value without the lock and do no I/O (the gate runs on the event loop).
 **Limits.** A hand edit of the file while the app runs is not supported: the next change replaces it with the app's
 copy. **One holder per app folder per process:** two holders would share the temporary's name and each hold its own
-copy, so only `app.main.wire` makes one (S0182 round 1, red team RT-F2;
+copy, so only `app.main.build_user_container` makes one (S0182 round 1, red team RT-F2;
 `tests/workspaces/test_registry.py::test_RT_F2_only_the_composition_root_makes_a_registry_holder` checks it). Windows
 reads and writes it the same way (S0185, BL-0340); an app folder on a network share there refuses every change before
 any effect (`WriteFailed(ENOTSUP)`, refuse first).

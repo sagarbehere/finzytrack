@@ -28,7 +28,7 @@ from fastapi.routing import APIRoute
 
 from app.api.envelope import context_of
 from app.platform.errors import ErrorCode, WorkspaceNotOpenDetails, WorkspaceNotReadyDetails, error
-from app.workspaces.access import NotOpen, NotReady, Open, Unknown, WorkspaceKey
+from app.workspaces.access import Access, NotOpen, NotReady, Open, Unknown, WorkspaceKey
 
 PREFIX = "/api/w/{ws}"
 
@@ -47,9 +47,16 @@ def admit(request: Request) -> WorkspaceKey:
     ws = request.path_params.get("ws")
     if not isinstance(ws, str):
         raise NotAdmitted
-    match ctx.container.workspaces.access(ws):
+    key = served(ctx.container.workspaces.access(ws), ws)
+    ctx.workspace_id = key
+    return key
+
+
+def served(access: Access, ws: str) -> WorkspaceKey:
+    """The key `ws` when the gate's answer `access` serves it; else raises the refusal. The gate's own rule, asked
+    again by a route after its work (S0204: a read that ended after its workspace's open ended is refused)."""
+    match access:
         case Open(key=key) if key == ws:
-            ctx.workspace_id = key
             return key
         case Open():
             raise GateAnsweredForAnotherWorkspace

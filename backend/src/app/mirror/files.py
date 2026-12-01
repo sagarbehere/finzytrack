@@ -43,6 +43,7 @@ __all__ = [
     "OpenMirror",
     "absolute",
     "generation_number",
+    "mirror_dir",
     "open_mirror",
     "pin",
     "unavailable",
@@ -80,6 +81,14 @@ POINTER_LIMIT: Final = 64
 FILE_ATTRIBUTE_REPARSE_POINT: Final = 0x400
 GENERATION: Final = re.compile(r"gen-[1-9][0-9]{0,11}-[0-9a-f]{16}\.db")  # publish.md §3: N has at most 12 digits
 SURFACE_VERSION: Final = re.compile(r"[0-9]{1,9}")  # ASCII digits only; `int()` would also take other scripts' digits
+WORKSPACES: Final = "workspaces"
+FOLDER: Final = "mirror"
+"""The workspace's mirror folder is `<app cache>/workspaces/<key>/mirror/`: the engine's `ledger_engine.mirror.publish`
+names it the same way (`WORKSPACES`, `FOLDER`); the sidecar never imports the engine (ADR-0054), so a real-engine test
+holds the two equal (BL-0258, S0204: `tests/test_main.py`)."""
+KEY: Final = re.compile(r"[A-Za-z0-9_-]{1,128}")
+"""A key that names one folder and no other: no separator, no `.` or `..`, nothing a path could read otherwise (the
+registry's keys are 16 lower-case hex digits; this is the mirror folder's own guard)."""
 
 
 @dataclass(frozen=True, slots=True)
@@ -167,6 +176,15 @@ def _check_header(path: Path) -> MirrorUnavailable | None:
     if header[18] != ROLLBACK or header[19] != ROLLBACK:
         return MirrorUnavailable("not_a_mirror", "the file is not in rollback-journal mode")
     return None
+
+
+def mirror_dir(app_cache: Path | str, key: str) -> str:
+    """The mirror folder of the workspace `key` under the app cache folder (absolute; a relative one, or a key that is
+    not one plain folder name, is a caller error, `ValueError`)."""
+    if not KEY.fullmatch(key):
+        msg = f"{key!r} is not a workspace key"
+        raise ValueError(msg)
+    return str(absolute(str(app_cache)) / WORKSPACES / key / FOLDER)
 
 
 @tla_action("R_Resolve", model="mirror-publish")

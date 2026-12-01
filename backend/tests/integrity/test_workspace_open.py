@@ -1,4 +1,5 @@
-"""P1 integrity tests for opening a workspace (review:27 §1(d), Appendix B: green in M2): I6, L1-04 (M3 since S0199).
+"""P1 integrity tests for opening a workspace (review:27 §1(d), Appendix B): L1-04 (M3 since S0199). I6 runs on the real
+switch path in `test_failed_open.py` since S0204.
 
 Spec: INV-29 (record only after `READY`/`WARMING`; a missing ledger is never created), INV-30 (opening never writes
 the folder), ADR-0019 (a missing ledger is `LEDGER_UNAVAILABLE`, never auto-created), ADR-0015 (the v0.3 "export the
@@ -6,12 +7,7 @@ mirror" endpoints are not rebuilt), review:23 §3.3 step 3.4 and §3.9 (a failed
 a new container and nothing is swapped in place), ARCHITECTURE.md §2.2 (`platform/adapters` is the only place that
 does real I/O) and ADR-0054 (ledger writes happen in the engine, through the write contract).
 
-Interface: `workspaces.open_workspace(key) -> Opened | NotReady(phase)`, `workspaces.Registry`, `UserContainer`
-(ARCHITECTURE.md §2.3); `api.create_app(container_factory)`. Assumed, not decided: `UserContainer(app_root)` with
-`.registry.add(folder) -> key` and `.open_workspace(key)`, the registry file `workspaces.json` in the app root
-(ARCHITECTURE.md §2.5 names the file), a `NotReady` result with a `.phase` string, and the workspace layout
-`<folder>/main.beancount` + `<folder>/.finzytrack/workspace.json` written by a test helper. L10.M-1's test moved to
-`test_missing_ledger.py` in S0173, against the boot, the first open built.
+L10.M-1's test moved to `test_missing_ledger.py` in S0173, against the boot, the first open built.
 """
 
 from __future__ import annotations
@@ -25,47 +21,6 @@ import pytest
 from tests.integrity.planned import planned
 
 APP = Path(__file__).resolve().parents[2] / "src" / "app"
-LEDGER = 'option "operating_currency" "USD"\n2026-01-01 open Assets:Checking USD\n'
-
-
-def _snapshot(folder: Path) -> dict[str, bytes]:
-    return {p.relative_to(folder).as_posix(): p.read_bytes() for p in sorted(folder.rglob("*")) if p.is_file()}
-
-
-def _user(tmp_path: Path) -> tuple[Any, Path]:
-    container = planned("app.workspaces.containers", "UserContainer")(tmp_path / "app")
-    return container, tmp_path / "app"
-
-
-def _workspace(tmp_path: Path, name: str, *, ledger: bool = True, settings: str = "{}\n") -> Path:
-    folder = tmp_path / name
-    (folder / ".finzytrack").mkdir(parents=True)
-    (folder / ".finzytrack" / "workspace.json").write_text('{"ledger": "main.beancount"}\n')
-    (folder / ".finzytrack" / "settings.yaml").write_text(settings)
-    if ledger:
-        (folder / "main.beancount").write_text(LEDGER)
-    return folder
-
-
-@pytest.mark.fixme(id="I6", due="M2", reason="capability not built")
-@pytest.mark.parametrize(
-    ("broken", "phase"),
-    [({"ledger": False}, "LEDGER_UNAVAILABLE"), ({"settings": "accounts: [unclosed\n"}, "WS_CONFIG_INVALID")],
-)
-def test_a_failed_open_records_nothing_and_swaps_nothing(tmp_path: Path, broken: dict[str, Any], phase: str) -> None:
-    user, app_root = _user(tmp_path)
-    good = user.registry.add(_workspace(tmp_path, "A"))
-    bad = user.registry.add(_workspace(tmp_path, "B", **broken))
-    opened_a = user.open_workspace(good)
-    registry_before = (app_root / "workspaces.json").read_bytes()
-    folder_before = _snapshot(tmp_path / "B")
-
-    result = user.open_workspace(bad)
-
-    assert result.phase == phase  # NotReady(phase), never Opened
-    assert (app_root / "workspaces.json").read_bytes() == registry_before  # "last opened" still names A (INV-29)
-    assert _snapshot(tmp_path / "B") == folder_before  # nothing written in B (INV-30)
-    assert user.open_workspace(good).container is opened_a.container  # A's container was not replaced in place
 
 
 # Calls that write or remove a file, by name wherever they appear (S0029 verifier F1: the adapters' own write
