@@ -2,7 +2,7 @@
 // One toast as the owner picked it (S0198, D3a and D7a on the toasts canvas, 2026-12-01): a neutral card with a
 // coloured icon per tone, the title in bold with a "×N" pill when it repeated (read aloud as "N times"), the body, the
 // action, then Dismiss, in that Tab order. vue-sonner draws it inside its list item (the stack, the live region);
-// `isPaused` is vue-sonner's (the pointer over the stack). An error is also an alert, so it is announced at once.
+// `isPaused` is vue-sonner's (the pointer over the stack); focus in the toasts is the host's to report. An error is also an alert, so it is announced at once.
 // The second click of a double click is not a press (as in ConfirmDialog, S0197 V1).
 import { CircleCheck, CircleX, Info, TriangleAlert, X } from '@lucide/vue'
 import { computed, onBeforeUnmount, watch } from 'vue'
@@ -33,15 +33,6 @@ onBeforeUnmount(() => {
   pauseToast(props.entry.id, 'pointer', false)
 })
 
-function onFocusIn(): void {
-  pauseToast(props.entry.id, 'focus', true)
-}
-function onFocusOut(e: FocusEvent): void {
-  const next = e.relatedTarget
-  if (next instanceof Node && (e.currentTarget as HTMLElement).contains(next)) return
-  pauseToast(props.entry.id, 'focus', false)
-}
-
 /** The action runs once: a second press while the closing toast is still drawn (its animation) does nothing. */
 function onAction(e: MouseEvent): void {
   if (e.detail > 1) return
@@ -53,11 +44,7 @@ function onAction(e: MouseEvent): void {
 </script>
 
 <template>
-  <div
-    class="bg-card text-foreground shadow-card flex w-(--width) gap-3 rounded-xl p-3.5 text-sm"
-    @focusin="onFocusIn"
-    @focusout="onFocusOut"
-  >
+  <div class="bg-card text-foreground shadow-card flex w-(--width) gap-3 rounded-xl p-3.5 text-sm">
     <component :is="look.icon" class="mt-0.5 size-4 shrink-0" :class="look.tone" aria-hidden="true" />
     <div class="min-w-0 flex-1" :role="props.entry.tone === 'error' ? 'alert' : undefined">
       <p class="font-semibold">

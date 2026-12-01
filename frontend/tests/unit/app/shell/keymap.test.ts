@@ -119,7 +119,7 @@ describe('[INV-33] the shell keymap', () => {
   })
 
   it("lists every shortcut of the map in the ? list, in the board's groups", () => {
-    expect(SHORTCUT_GROUPS.map((g) => g.name)).toEqual(['Go to', 'Find and move', 'Workspace', 'Notifications', 'Help'])
+    expect(SHORTCUT_GROUPS.map((g) => g.name)).toEqual(['Go to', 'Find and move', 'Workspace', 'Messages', 'Help'])
     const keys = SHORTCUT_GROUPS.flatMap((g) => g.rows.map((r) => r.key))
     expect(keys).toEqual([
       '1',
@@ -143,9 +143,9 @@ describe('[INV-33] the shell keymap', () => {
       '?',
       'Esc',
     ])
-    expect(SHORTCUT_GROUPS.find((g) => g.name === 'Notifications')?.rows).toEqual([
-      { what: 'Go to the newest notification', key: '⌥T' },
-      { what: 'Leave the notifications', key: 'Esc' },
+    expect(SHORTCUT_GROUPS.find((g) => g.name === 'Messages')?.rows).toEqual([
+      { what: 'Go to the newest message', key: '⌥T' },
+      { what: 'Leave the messages', key: 'Esc' },
     ])
     // Every listed chord reaches an action, except the plain keys a screen or a dialog handles itself.
     for (const key of keys.filter((k) => k !== 'Esc' && k !== '?' && k !== '1–3' && k !== '⌥T')) {

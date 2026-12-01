@@ -12,7 +12,7 @@ import ConfirmHost from '../../../src/components/app/ConfirmHost.vue'
 import DialogShell from '../../../src/components/app/DialogShell.vue'
 import ToastHost from '../../../src/components/app/ToastHost.vue'
 import { useConfirm } from '../../../src/components/app/useConfirm'
-import { dismissAllToasts, showToast, toastEntries } from '../../../src/components/app/useToasts'
+import { dismissAllToasts, showToast, TOAST_DURATION_MS, toastEntries } from '../../../src/components/app/useToasts'
 
 const mounted: VueWrapper[] = []
 afterEach(() => {
@@ -176,5 +176,41 @@ describe('[L9-13] [INV-16] a toast over an open confirmation', () => {
     expect(run).toHaveBeenCalledTimes(1)
     expect(answer).toBeUndefined()
     expect(document.querySelector('[role="alertdialog"]')).not.toBeNull()
+  })
+})
+
+describe("[L9-13] an open confirmation holds the toasts' timers (D4b, D6i; S0198 verifier V4)", () => {
+  it('a timed toast waits while a question is open, and runs its whole time once it is answered', async () => {
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] })
+    const step = async () => {
+      for (let i = 0; i < 8; i += 1) {
+        await flushPromises()
+        await nextTick()
+        await vi.advanceTimersByTimeAsync(1)
+      }
+    }
+    let ask: (() => Promise<boolean>) | undefined
+    const Page = component(() => {
+      const confirm = useConfirm()
+      ask = () => confirm({ title: 'Delete 3 transactions?', action: 'Delete', destructive: true })
+      return () => h('p', 'The page')
+    })
+    attach(() => () => h('div', [h(ConfirmHost), h(Page)]))
+    await step()
+    const answer = ask?.()
+    await step()
+    expect(document.querySelector('[role="alertdialog"]')).not.toBeNull()
+    showToast({ tone: 'success', title: 'Prices updated' })
+    vi.advanceTimersByTime(TOAST_DURATION_MS * 3)
+    expect(toastEntries.value.map((t) => t.title)).toEqual(['Prices updated'])
+    const cancel = [...document.querySelectorAll<HTMLButtonElement>('[role="alertdialog"] button')].find(
+      (b) => b.textContent.trim() === 'Cancel',
+    )
+    cancel?.click()
+    expect(await answer).toBe(false)
+    await step()
+    vi.advanceTimersByTime(TOAST_DURATION_MS)
+    expect(toastEntries.value).toEqual([])
+    vi.useRealTimers()
   })
 })

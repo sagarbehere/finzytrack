@@ -24,7 +24,9 @@ import {
   MAX_TOASTS,
   redrawToasts,
   releaseToastHost,
+  releaseToastId,
   setToastHostKeys,
+  setToastsFocused,
   toastEntries,
 } from './useToasts'
 
@@ -49,6 +51,27 @@ function giveBack(): void {
   if (el?.isConnected === true) el.focus()
 }
 
+/** Esc leaves the toasts: back to where focus came from, or, when it came by Tab or a click, to the page's main region
+ * (the shell's `#main`, which takes focus), else nowhere in the toasts (S0198 verifier Q3). */
+function leave(): void {
+  if (cameFrom !== null) {
+    giveBack()
+    return
+  }
+  document.querySelector<HTMLElement>('main#main, main')?.focus()
+  const active = document.activeElement
+  if (active instanceof HTMLElement && root.value?.contains(active) === true) active.blur()
+}
+
+/** vue-sonner's items leaving the page free their ids for reuse (the store's `releaseToastId`; S0198 verifier V2). */
+const removals = new MutationObserver((records) => {
+  for (const r of records)
+    for (const node of r.removedNodes) {
+      const id = node instanceof HTMLElement ? node.dataset['testid'] : undefined
+      if (id !== undefined) releaseToastId(id)
+    }
+})
+
 function focusNewest(): boolean {
   if (count.value === 0 || root.value === null) return false
   const active = document.activeElement
@@ -64,17 +87,19 @@ function onKeydown(e: KeyboardEvent): void {
   if (e.key !== 'Escape') return
   e.preventDefault()
   e.stopPropagation()
-  giveBack()
+  leave()
 }
 
 function onFocusIn(): void {
   focusInside.value = true
+  setToastsFocused(true) // every toast's clock waits while focus is anywhere in them (D4b; S0198 verifier V1)
 }
 
 function onFocusOut(e: FocusEvent): void {
   const next = e.relatedTarget
   if (next instanceof Node && root.value?.contains(next) === true) return
   focusInside.value = false
+  setToastsFocused(false)
   if (next !== null) {
     cameFrom = null // the user moved on with Tab or a click
     return
@@ -100,10 +125,15 @@ let attached: HTMLElement | null = null
 function attach(el: HTMLElement | null): void {
   if (el === attached) return
   for (const [type, fn] of Object.entries(LISTENERS)) attached?.removeEventListener(type, fn as EventListener)
-  if (attached !== null) setToastHostKeys(null)
+  if (attached !== null) {
+    removals.disconnect()
+    setToastHostKeys(null)
+    setToastsFocused(false)
+  }
   attached = el
   if (el === null) return
   for (const [type, fn] of Object.entries(LISTENERS)) el.addEventListener(type, fn as EventListener)
+  removals.observe(el, { childList: true, subtree: true })
   setToastHostKeys({ focusNewest })
   redrawToasts()
 }
@@ -129,7 +159,7 @@ const offset = computed(() => ({ right: 24, bottom: count.value >= 2 ? 64 : 24 }
   <div v-if="owner" ref="root" v-bind="HOST_MARK" aria-live="off" class="pointer-events-auto">
     <Toaster
       position="bottom-right"
-      container-aria-label="Notifications"
+      container-aria-label="Messages"
       :hotkey="[KEY_LABEL]"
       :visible-toasts="MAX_TOASTS"
       :expand="focusInside"

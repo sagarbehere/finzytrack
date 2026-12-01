@@ -24,11 +24,17 @@ afterEach(() => {
   document.body.innerHTML = ''
 })
 
-async function mountShell(state: { boot: 'ready' | 'fail'; switch: 'IDLE' | 'ASSESSING' }) {
+interface State {
+  boot: 'ready' | 'fail'
+  switch: 'IDLE' | 'ASSESSING' | 'OPENED'
+  quit?: 'IDLE' | 'FINISHING_SAVE'
+}
+
+async function mountShell(state: State) {
   const fetch: typeof globalThis.fetch = (input) => {
     const url = input instanceof Request ? input.url : String(input)
     if (url.endsWith('/api/switch')) return answer(switchAnswers[state.switch])
-    if (url.endsWith('/api/app/quiesce')) return answer(quitAnswers.IDLE)
+    if (url.endsWith('/api/app/quiesce')) return answer(quitAnswers[state.quit ?? 'IDLE'])
     if (url.endsWith('/api/boot'))
       return state.boot === 'fail' ? Promise.reject(new TypeError('Failed to fetch')) : answer(readyAnswer)
     return Promise.reject(new Error(`unexpected ${url}`))
@@ -91,7 +97,7 @@ describe('[L9-13] the shell mounts one toast host', () => {
 
 describe('[L9-13] toasts end with their workspace', () => {
   it("every toast closes when a switch's screen takes the page", async () => {
-    const state: { boot: 'ready'; switch: 'IDLE' | 'ASSESSING' } = { boot: 'ready', switch: 'IDLE' }
+    const state: State = { boot: 'ready', switch: 'IDLE' }
     const { client } = await mountShell(state)
     showToast({ tone: 'error', title: 'About the old workspace' })
     await settle()
@@ -100,6 +106,29 @@ describe('[L9-13] toasts end with their workspace', () => {
     await client.invalidateQueries()
     await settle()
     expect(document.body.textContent).toContain('Checking')
+    expect(toastEntries.value).toEqual([])
+  })
+
+  it('every toast closes when a switch ends with another workspace open (no screen in between)', async () => {
+    const state: State = { boot: 'ready', switch: 'IDLE' }
+    const { client } = await mountShell(state)
+    showToast({ tone: 'error', title: 'About Personal' })
+    await settle()
+    state.switch = 'OPENED' // Business is open now
+    await client.invalidateQueries()
+    await settle()
+    expect(document.querySelector('nav[aria-label="Main"]')?.textContent).toContain('Business')
+    expect(toastEntries.value).toEqual([])
+  })
+
+  it("every toast closes when the quit's screen takes the page", async () => {
+    const state: State = { boot: 'ready', switch: 'IDLE', quit: 'IDLE' }
+    const { client } = await mountShell(state)
+    showToast({ tone: 'error', title: 'About Personal' })
+    await settle()
+    state.quit = 'FINISHING_SAVE'
+    await client.invalidateQueries()
+    await settle()
     expect(toastEntries.value).toEqual([])
   })
 

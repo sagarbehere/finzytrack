@@ -7,6 +7,9 @@
 import type { Locator, Page } from '@playwright/test'
 
 import { expect, test } from '../harness/fixtures'
+// Longer than TOAST_DURATION_MS (5 s; src/components/app/useToasts.ts, which imports a .vue file the spec runner
+// cannot load); the test stays right if that constant is lowered.
+const PAST_THE_DURATION_MS = 6500
 import { settled } from '../keys'
 
 async function openGallery(page: Page, theme: 'light' | 'dark' = 'light'): Promise<Locator> {
@@ -97,6 +100,22 @@ test.describe('[INV-33] keyboard only', () => {
     await expect(toasts(page).first()).toBeFocused()
     await expect(toasts(page).first()).toHaveCSS('outline-style', 'solid')
     await settled(page)
+  })
+
+  test('a timed toast reached with the key stays while focus is in it (D4b; S0198 verifier V1)', async ({ page }) => {
+    const section = await openGallery(page)
+    const trigger = section.getByRole('button', { name: 'Info' })
+    await trigger.focus()
+    await page.keyboard.press('Enter')
+    await expect(toasts(page)).toHaveCount(1)
+    await page.keyboard.press('Alt+KeyT')
+    await expect(toasts(page).first()).toBeFocused()
+    await page.mouse.move(0, 0) // the pointer away from the toasts: only focus holds it
+    await page.waitForTimeout(PAST_THE_DURATION_MS) // past the time an info toast stays
+    await expect(toasts(page)).toHaveCount(1)
+    await page.keyboard.press('Escape')
+    await expect(trigger).toBeFocused()
+    await expect(toasts(page)).toHaveCount(0, { timeout: PAST_THE_DURATION_MS + 2000 }) // then it runs its time
   })
 
   test('Esc leaves the toasts and gives focus back', async ({ page }) => {

@@ -22,7 +22,6 @@ import {
   showToast,
   TOAST_DURATION_MS,
   toastEntries,
-  TOAST_SLOTS,
 } from '../../../src/components/app/useToasts'
 
 const titles = () => toastEntries.value.map((t) => t.title)
@@ -222,9 +221,10 @@ describe('[L8.M-15] [INV-10] many toasts (D2a)', () => {
   })
 
   it("vue-sonner's history stays bounded however many toasts were shown", () => {
+    const before = sonner.getHistory().length
     for (let i = 0; i < 300; i += 1) showToast({ tone: 'error', title: `T${String(i)}` })
-    expect(TOAST_SLOTS).toBeLessThanOrEqual(64)
-    expect(sonner.getHistory().length).toBeLessThanOrEqual(TOAST_SLOTS)
+    // with no host drawing them, an id is free as soon as its toast leaves the store
+    expect(sonner.getHistory().length - before).toBeLessThanOrEqual(MAX_TOASTS + 1)
     expect(titles()).toHaveLength(MAX_TOASTS)
   })
 })
@@ -357,6 +357,45 @@ describe('[L9-13] the stack (D2a)', () => {
 })
 
 describe('[L9-13] the hand-over to vue-sonner', () => {
+  it('[INV-10] an id is reused once its item has left the page: the same burst again makes no new ids', async () => {
+    mountHost()
+    const settleLong = async () => {
+      for (let i = 0; i < 30; i += 1) {
+        await flushPromises()
+        await nextTick()
+        await new Promise((r) => setTimeout(r, 20))
+      }
+    }
+    const burst = async (tag: string) => {
+      for (let i = 0; i < 10; i += 1) showToast({ tone: 'error', title: `${tag}${String(i)}` })
+      await settleLong()
+    }
+    await burst('A')
+    await burst('B') // the ids it needs while A's items are still leaving are made now
+    const made = sonner.getHistory().length
+    await burst('C')
+    await burst('D')
+    expect(sonner.getHistory().length).toBe(made) // B's and C's items left the page: their ids are reused
+    expect(cards()).toHaveLength(MAX_TOASTS)
+  })
+
+  for (const n of [10, 64, 70, 200]) {
+    it(`a burst of ${String(n)} distinct toasts draws exactly the ${String(MAX_TOASTS)} the store holds`, async () => {
+      mountHost()
+      for (let i = 0; i < n; i += 1) showToast({ tone: 'error', title: `E${String(i)}` })
+      for (let i = 0; i < 30; i += 1) {
+        await flushPromises()
+        await nextTick()
+        await new Promise((r) => setTimeout(r, 20)) // vue-sonner's removals: frames, then its closing animation
+      }
+      const drawn = cards()
+        .map((c) => c.textContent.trim().split(/\s/)[0])
+        .sort()
+      expect(drawn).toEqual(toastEntries.value.map((t) => t.title).sort())
+      expect(drawn).toHaveLength(MAX_TOASTS)
+    })
+  }
+
   it('a toast closed before it was handed over is never drawn', async () => {
     mountHost()
     showToast({ tone: 'error', title: 'First' })
@@ -383,6 +422,46 @@ describe('[L9-13] a second host', () => {
 })
 
 describe('[INV-33] [L9-13] the keyboard reaches the toasts (D5a)', () => {
+  it('a timed toast reached with the key waits while focus is in the toasts, and goes on when focus leaves (D4b)', async () => {
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] })
+    const step = async () => {
+      for (let i = 0; i < 8; i += 1) {
+        await flushPromises()
+        await nextTick()
+        await vi.advanceTimersByTimeAsync(1)
+      }
+    }
+    mountHost()
+    showToast({ tone: 'info', title: 'Prices updated' })
+    await step()
+    const before = document.getElementById('before') as HTMLElement
+    before.focus()
+    expect(focusToasts()).toBe(true)
+    await step()
+    expect((document.activeElement as HTMLElement).matches('[data-sonner-toast]')).toBe(true)
+    vi.advanceTimersByTime(TOAST_DURATION_MS * 3)
+    expect(titles()).toEqual(['Prices updated'])
+    before.focus() // focus leaves the toasts: the clock runs its whole time again
+    await step()
+    vi.advanceTimersByTime(TOAST_DURATION_MS)
+    expect(titles()).toEqual([])
+  })
+
+  it('Esc after reaching the toasts by Tab moves focus out of them, to the main region', async () => {
+    const w = mount(
+      component(() => h('div', [h('main', { id: 'main', tabindex: '-1' }, 'Page'), h(ToastHost, { apple: true })])),
+      { attachTo: document.body },
+    )
+    mounted.push(w)
+    showToast({ tone: 'error', title: 'Failed' })
+    await settle()
+    const item = cards()[0]
+    item?.focus() // as Tab does: no key, so nowhere to give focus back to
+    expect(document.activeElement).toBe(item)
+    item?.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true }))
+    expect(document.activeElement?.id).toBe('main')
+  })
+
   it('focusToasts moves focus to the newest toast; Esc gives it back', async () => {
     mountHost()
     showToast({ tone: 'error', title: 'Older' })
@@ -429,7 +508,7 @@ describe('[INV-33] [L9-13] the keyboard reaches the toasts (D5a)', () => {
     mountHost()
     showToast({ tone: 'error', title: 'Failed' })
     await settle()
-    expect(region()?.getAttribute('aria-label')).toMatch(/^Notifications (⌥T|Alt\+T)$/)
+    expect(region()?.getAttribute('aria-label')).toMatch(/^Messages (⌥T|Alt\+T)$/) // not the bell's name (Q2)
     const field = document.createElement('input')
     document.body.append(field)
     field.focus()

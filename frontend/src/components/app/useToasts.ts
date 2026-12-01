@@ -3,13 +3,16 @@
 // too long."). One store, app-wide (as useConfirm's), drawn by the one `ToastHost` through vue-sonner.
 // - What stays: info and success close after TOAST_DURATION_MS (the one place the time is written: change it here);
 //   errors, warnings, sticky toasts and toasts with an action stay until dismissed (D4b). A timer waits while the
-//   pointer is over the toasts, while one has focus, and while a modal dialog is open (D6i), and then runs its whole
-//   time again.
+//   pointer is over the toasts, while focus is anywhere in them, and while a modal dialog is open (D6i), and then runs
+//   its whole time again.
 // - A repeat shows again (L8.M-15): the same tone, title, body and key while shown is replaced by a fresh toast with
 //   its count (×N), so it is announced again and its timer starts again; after it closed it shows again from one.
 // - At most MAX_TOASTS at once; the next one closes the oldest (D2a, INV-10).
-// - vue-sonner never times a toast (each lasts forever there; ours closes it), and it is handed one of TOAST_SLOTS
-//   ids, reused, because it keeps every id it was ever given in a module history it never trims.
+// - vue-sonner never times a toast (each lasts forever there; ours closes it). It keeps every id it was ever given in
+//   a module history it never trims, so ids are reused: an id handed over is busy until the host sees vue-sonner's
+//   item for it leave the page (vue-sonner adds a toast a tick later and removes a closed one a few frames and an
+//   animation later; an id reused before that merges into the old item and never shows: S0198 verifier V2). A new
+//   id is made only when none is free, so the history holds at most the most toasts drawn or leaving at once.
 import { computed, markRaw, shallowRef, watch } from 'vue'
 import { toast as sonner } from 'vue-sonner'
 
@@ -20,9 +23,6 @@ import ToastCard from './ToastCard.vue'
 export const TOAST_DURATION_MS = 5000
 /** The most toasts on screen at once. */
 export const MAX_TOASTS = 5
-/** The ids handed to vue-sonner, reused least recently first; far more than MAX_TOASTS, so an id is free again long
- * after its toast's closing animation ended. */
-export const TOAST_SLOTS = 64
 
 type ToastTone = 'info' | 'success' | 'warning' | 'error'
 
@@ -64,13 +64,17 @@ interface Live {
   timed: boolean
   timer: ReturnType<typeof setTimeout> | undefined
   pauses: Set<PauseReason>
+  /** Handed over to vue-sonner (it may draw it). */
+  handed: boolean
 }
 
 /** Newest first. */
 const live = shallowRef<readonly Live[]>([])
 let serial = 0
 /** Slot numbers, least recently used first. */
-let slots: number[] = Array.from({ length: TOAST_SLOTS }, (_, i) => i)
+let slots: number[] = []
+/** Ids handed to a host's vue-sonner whose item has not left the page yet. */
+const busy = new Set<number>()
 
 /** The toasts on screen, newest first. */
 export const toastEntries = computed((): readonly ToastEntry[] => live.value.map((l) => l.entry))
@@ -78,8 +82,18 @@ export const toastEntries = computed((): readonly ToastEntry[] => live.value.map
 const slotId = (slot: number) => `ft-toast-${String(slot)}`
 const keyOf = (o: ToastOptions) => JSON.stringify([o.tone, o.title, o.body ?? '', o.key ?? ''])
 
+/** Focus is somewhere in the toasts (the host reports it): every clock waits (D4b). */
+const focused = shallowRef(false)
+
+export function setToastsFocused(on: boolean): void {
+  focused.value = on
+}
+
+/** Every clock waits while a modal dialog is open or focus is in the toasts. */
+const held = computed(() => modalOpen.value || focused.value)
+
 function paused(l: Live): boolean {
-  return l.pauses.size > 0 || modalOpen.value
+  return l.pauses.size > 0 || held.value
 }
 
 // A pause stops the clock; when the last pause ends the toast has its whole time again. So nothing here reads a clock
@@ -99,7 +113,9 @@ function startClock(l: Live): void {
 function remove(l: Live): void {
   stopClock(l)
   queue = queue.filter((q) => q !== l) // a toast closed before it was drawn is never drawn
-  sonner.dismiss(slotId(l.slot))
+  // Only a toast vue-sonner was given is dismissed there: its dismiss lands frames later and would close whatever
+  // then holds the id (a toast that reused it; S0198 verifier V2).
+  if (l.handed) sonner.dismiss(slotId(l.slot))
   slots = [...slots.filter((s) => s !== l.slot), l.slot]
 }
 
@@ -116,7 +132,8 @@ export function showToast(options: ToastOptions): string {
     rest = rest.slice(0, -1)
   }
   const inUse = new Set(rest.map((l) => l.slot))
-  const slot = slots.find((s) => !inUse.has(s)) ?? 0
+  const free = slots.find((s) => !inUse.has(s) && !busy.has(s))
+  const slot = free ?? slots.length
   slots = [...slots.filter((s) => s !== slot), slot]
   serial += 1
   const sticky =
@@ -137,6 +154,7 @@ export function showToast(options: ToastOptions): string {
     timed: !sticky,
     timer: undefined,
     pauses: new Set(),
+    handed: false,
   }
   live.value = [l, ...rest]
   startClock(l)
@@ -152,8 +170,11 @@ let queue: Live[] = []
 let drawing = false
 
 function handOver(l: Live): void {
+  if (hostKeys !== null) busy.add(l.slot) // with no host nothing draws it, so it is free again once it leaves the store
+  l.handed = true
   sonner.custom(markRaw(ToastCard), {
     id: slotId(l.slot),
+    testId: slotId(l.slot), // vue-sonner writes it as the item's data-testid: the host finds a drawn id by it
     duration: Infinity,
     dismissible: false,
     componentProps: { entry: l.entry },
@@ -197,7 +218,7 @@ export function dismissAllToasts(): void {
   live.value = []
 }
 
-/** A toast's clock waits while the pointer is over the toasts or one of them has focus. */
+/** A toast's clock waits while the pointer is over the toasts (vue-sonner's `isPaused`) or for another reason. */
 export function pauseToast(id: string, reason: PauseReason, on: boolean): void {
   const l = live.value.find((x) => x.entry.id === id)
   if (l === undefined) return
@@ -210,10 +231,9 @@ export function pauseToast(id: string, reason: PauseReason, on: boolean): void {
   }
 }
 
-// Every clock waits while a modal dialog is open.
-watch(modalOpen, (open) => {
+watch(held, (now) => {
   for (const l of live.value) {
-    if (open) stopClock(l)
+    if (now) stopClock(l)
     else startClock(l)
   }
 })
@@ -244,6 +264,15 @@ let hostKeys: HostKeys | null = null
 /** The showing host registers how to reach its toasts. */
 export function setToastHostKeys(keys: HostKeys | null): void {
   hostKeys = keys
+  // `busy` is kept: vue-sonner sends a dismiss a frame after it is asked, to whatever toaster is listening then, so an
+  // id freed when a host goes could be closed under a new one. Ids busy then stay busy (a host that goes is the app's
+  // or the gallery's end, or a rare take-over), and new ids are made instead.
+}
+
+/** The host saw vue-sonner's item with this id leave the page: the id may be reused. */
+export function releaseToastId(id: string): void {
+  const slot = slots.find((s) => slotId(s) === id)
+  if (slot !== undefined) busy.delete(slot)
 }
 
 /** ⌥T / Alt+T: focus moves to the newest toast; false when there is none (or no host). */

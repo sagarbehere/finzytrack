@@ -108,10 +108,10 @@ export const SHORTCUT_GROUPS: readonly ShortcutGroup[] = [
     ],
   },
   {
-    name: 'Notifications',
+    name: 'Messages',
     rows: [
-      { what: 'Go to the newest notification', key: '⌥T' },
-      { what: 'Leave the notifications', key: 'Esc' },
+      { what: 'Go to the newest message', key: '⌥T' },
+      { what: 'Leave the messages', key: 'Esc' },
     ],
   },
   {

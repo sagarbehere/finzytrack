@@ -1088,7 +1088,7 @@ The versions below are the newest stable releases published on or before **2026-
 | reka-ui | 2.11.0 | vendored shadcn-vue 2.9.0 (style new-york-v4; ADR-0035): the CLI's bytes except the recorded type-gate patches (S0169); the copies also need `cn` 0.5.2 (shadcn's class merging, which replaced clsx + tailwind-merge in the registry), `class-variance-authority` 0.7.1 (Apache-2.0, pending legal advice) and `@vueuse/core` 14.4.0 (the line reka-ui itself resolves, so one copy) |
 | tailwindcss + @tailwindcss/vite | 4.3.3 | dev dependencies (build time); the theme is `src/app/theme.css` (S0169), the one source of the look (S0170, ADR-0035 amendment) |
 | @lucide/vue | 1.55.0 | ADR-0035; the one icon set (lint refuses `lucide-vue-next` and `@heroicons/*`, S0169) |
-| vue-sonner | 2.0.9 | toasts outside inert regions (ADR-0035; S0198, MIT, 2025-10-01); the vendored shadcn-vue toaster over it; vue-sonner never times a toast and is given one of 64 reused ids (`useToasts.ts`) |
+| vue-sonner | 2.0.9 | toasts outside inert regions (ADR-0035; S0198, MIT, 2025-10-01); the vendored shadcn-vue toaster over it; vue-sonner never times a toast, and its ids are reused once its item has left the page (`useToasts.ts`) |
 | xstate / @xstate/vue / @xstate/graph | pinned when first used (candidates 5.33.2 / 5.0.1 / 3.0.4) | §7 |
 | temporal-polyfill | pinned when first used (candidate 1.0.5) | ADR-0023 |
 | decimal.js | pinned when first used (candidate 10.6.0) | behind `Money` |
