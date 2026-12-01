@@ -66,16 +66,17 @@ The originals stay open on M2 with a line naming what left. New rows are not che
 - Roadmap §1: the stale "Next: G1…" lead and S0198's "Next: the M2 triage commit…" replaced by the post-triage plan; batch 5's list updated; M2's "Built" line notes the `Money` brand's move.
 
 ## Decisions
-- D1 (agent): **BL-0107 stays in M2.** The triage's caveat holds: the first read route (BL-0126, slice 4) fills `meta.ledger_version`, and ADR-0038 and ARCHITECTURE.md §4.1 list `LedgerVersion` and `WorkspaceKey` among the `x-ft-type` brands; M2's routes already send `meta.workspace_id`. Unsure whether M2 brands them, so kept, as the orchestrator asked; slice 4 decides.
+- D1 (agent): **BL-0107 stays in M2.** The triage's caveat holds: the first read route (BL-0126, slice 4) fills `meta.ledger_version`, and ARCHITECTURE.md §4.1 lists `LedgerVersion` among the `x-ft-type` brands (ADR-0038's list names `WorkspaceKey`, not `LedgerVersion`; corrected in round 1, F2); M2's routes already send `meta.workspace_id`. Unsure whether M2 brands them, so kept, as the orchestrator asked; slice 4 decides.
 - D2 (agent): **BL-0092's create texts stay on BL-0092.** No M3 row names the create-workspace screen, and M2 has its own create: BL-0197 (create with an external ledger, slice 7) is a `create` job, the first screen that can show `create_text.cancelled_text` or a create's `CHANGE_OUTCOME_UNKNOWN`.
 - D3 (agent): **the LAN guard is its own slice (12), security lane,** rather than inside supervisor B (full lane), so each slice keeps one lane (IMP-0072). The row notes that headless token delivery goes to the owner first if it changes ADR-0040's security model.
 - D4 (agent): **a capability sweep before the exit-gate slice** (plan slice 17): the triage found 33 M2 capability rows not `built`, several without a backlog row and some stale after S0196/S0198. Not done here: it needs each row read against the code.
-- D5 (agent, listed for the owner's daily batch): **INV-31's ×20 memory check is an in-run relative RSS check** in M2 (BL-0031's row), not against BL-0020's M11 baselines. INV-31's "against the baseline (flat RSS)" is read as the run's own baseline; `INVARIANTS.md` is not edited.
+- D5 (agent proposal, **awaiting the owner**; the orchestrator takes it to the owner): **INV-31's ×20 memory check as an in-run relative RSS check** in M2 (written on BL-0031's row), not against BL-0020's M11 baselines, reading INV-31's "against the baseline (flat RSS)" as the run's own baseline. Not decided; `INVARIANTS.md` is not edited.
 - D6 (agent, from S0198, listed for the owner's daily batch): **warnings stay until dismissed,** an extension of the owner's D4b (which named errors and toasts with an action); the ADR amendments say so.
 - D7 (agent): **CAP-WS-MULTI-ROOT is split into two rows** rather than narrowed in place: a row has one milestone, one status and one `writes`, and the two variants differ in all three. The original ID keeps the M2 variant so its references stay right.
 - D8 (agent, as the orchestrator directed): I6 is not repointed or closed here; the repoint belongs to the composition-root slice (L1-07), where `UserContainer` will exist or the test moves onto `SidecarContainer`.
 - D9 (agent): BL-0236's status is `done` (closed by this slice on the owner's words), following BL-0313's precedent (S0167).
 - D10 (agent): BL-0353 and BL-0354 (filed after the triage) are planned in tooling (slice 15) and frontend hygiene (slice 14).
+- D12 (agent, round 1's question): **L11.M-9 stays in M2.** CAP-DATA-LOGS (M2) cites it and BL-0093's diagnostics write in M2; the AI diagnostics file is BL-0358's (M6); no env file is read in M2. BL-0358 added to CAP-AI-DIAGNOSTICS's backlog list.
 - D11 (agent): the test module's docstring (`test_workspace_open.py`) notes L1-04 is M3 since S0199, beside the marker change.
 
 ## Hand-off (PROCESS.md §3 step 4; ADR-0057)
@@ -85,5 +86,16 @@ The originals stay open on M2 with a line naming what left. New rows are not che
 - Gates run: listed in the hand-off report.
 
 ## Verifier
+- Round 1, head af60a207: PASS WITH FINDINGS. No High, nothing in class (a) or (b). Confirmed: the moves and their consumers, the deferral check, the counts, the capability split, the ADR amendments. Docs only: fixed in the landing commit, no further round (PROCESS.md §3, IMP-0075).
+
+| ID | Severity | Class | Disposition |
+|---|---|---|---|
+| F1 | Low | d | Fixed. failure-modes gave BL-0092 the write half: E1 ("Checking whether your change was saved"), E2, E3, E4, M1, M2 and the Orientation lines 10 and 18 now cite BL-0355 for a write (and BL-0356 for Reopen), BL-0092 for a read. The Test cells were unchanged (`check_failure_modes` green). |
+| F2 | Low | d | Fixed. INVARIANTS.md INV-10 "BL-0229, M3 since S0199" (status text only); BL-0092 "a network error (no request has a time limit since S0057)"; BL-0311 names CAP-WS-MULTI-ROOT-COPY; roadmap §1's batches line records BL-0097's decision; BL-0095's scope adds W6; BL-0107 cites ARCHITECTURE §4.1 for `LedgerVersion`, not ADR-0038. |
+| F3 | Low | e | Fixed. L2-F3 for the read-side texts (`recovery_text`, `unavailable_text`, a job's `text`) stays on BL-0092 (M2), saying batch 5 must not re-derive `unavailable_text` by `details.reason` in TypeScript; BL-0355 keeps it for `save_text`, and takes E4's write half. |
+| F4 | Low | d | Fixed. Roadmap §1 says which step closes BL-0031 (16), L1-12 (15), BL-0333 (9) and BL-0324 (10), and what the other step does. |
+| Q (L11.M-9) | — | — | Kept in M2 (D12); BL-0358 added to CAP-AI-DIAGNOSTICS. |
+| BL-0031 reading | — | — | Marked awaiting the owner (D5); the orchestrator takes it to the owner. |
 
 ## Retro
+- Build about 60 min, fix about 20 min, 1 verifier round, findings 0H/0M/4L (+1 question). Cheaper gate: a script that lists every prose mention of a split row's ID in `design/specs/` would have caught F1 and most of F2 before hand-off. Process checks: the deferral check 0 catch / 0 false positive (it passed the nine moves and refused the two planted bad citations); `check_failure_modes` 0 / 0 (it reads only Test cells, so F1's prose was out of its reach).
