@@ -17,7 +17,7 @@
 1. Batch 3, forms and fields: L9-05, L9-06, L9-07, L9.M-6. Light, frontend, M. **Landed (S0200).**
 2. Batch 4, unsaved-change guards: L9.M-3, L9.M-1, L8-14, BL-0350, BL-0097 (decided 2026-11-30: no drafts are kept; the notice says unsaved edits were lost; 2026-12-01: one question, "Discard unsaved changes?" with Cancel / Discard, everywhere, and the notice names the workspace). Light, frontend, M. **Landed (S0202).**
 3. Batch 5, loading, empty and error states: L9-14, BL-0092 (read side), BL-0352. Light, frontend, M.
-4. Composition root and the first read route: L1-07, BL-0126, BL-0258, BL-0215, BL-0031 (the cache registry per workspace), BL-0107 (the brands, if the route's fields carry them); I6's fixme test repointed onto the real path. Full, backend, L.
+4. Composition root and the first read route: L1-07, BL-0126, BL-0258, BL-0215, BL-0031 (the cache registry per workspace), BL-0107 (the brands, if the route's fields carry them); I6's fixme test repointed onto the real path. Obligation from S0203: BL-0364 (queries must not pause when the OS reports offline: set the QueryClient's `networkMode` before the first page reads). Full, backend, L.
 5. Notices from the server: BL-0331, BL-0323, BL-0166. Light, frontend, M.
 6. Engine robustness at open: BL-0237 (with BL-0236's better `ENGINE_STOPPED` text), BL-0238, BL-0239, BL-0240, BL-0344. Full, engine, M.
 7. Switch leftovers A, registry actions and the path-taking open: BL-0342, BL-0214, BL-0102 (Locate, Open folder…), BL-0197, BL-0304, L10-01. Security, backend, L.

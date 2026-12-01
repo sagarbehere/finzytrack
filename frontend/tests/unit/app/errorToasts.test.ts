@@ -160,6 +160,10 @@ describe('[BL-0352] the error dialog and Try again (S0203)', () => {
     })
     sink.present(clientError('CLIENT_WRONG_WORKSPACE')) // class conflict
     await nextTick()
+    // S0203 round 2 (Q2): the words fit the dialog's Reload (it reads the page again)
+    expect(openDialogError.value?.facts.nextStep).toBe(
+      'Reload the page. If it happens again, quit Finzytrack and open it again.',
+    )
     openDialogError.value?.reload?.()
     expect(reloads).toBe(1)
     closeErrorDialog()

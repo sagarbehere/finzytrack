@@ -19,7 +19,7 @@ import { Button } from '../ui/button'
 import { clockTime } from './clockTime'
 import { useCopyDiagnostics } from './diagnostics'
 import DiagnosticsText from './DiagnosticsText.vue'
-import { afterMessage } from './errorFacts'
+import { afterMessage, DATA_SAFE } from './errorFacts'
 import ErrorState from './ErrorState.vue'
 import { STILL_WORKING } from './timing'
 import type { QueryStateView } from './useQueryState'
@@ -90,6 +90,8 @@ watch(
         <p v-if="staleError && !staleError.facts.retryable" class="mt-0.5">
           {{ staleError.facts.message }} {{ afterMessage(staleError.facts.dataSafe, staleError.facts.nextStep) }}
         </p>
+        <!-- S0203 V2-1: with Try again too, the safe sentence from the server's flag (the owner, 2026-12-01) -->
+        <p v-else-if="staleError?.facts.dataSafe" class="mt-0.5">{{ DATA_SAFE }}</p>
       </div>
       <Button
         v-if="!staleError || staleError.facts.retryable"

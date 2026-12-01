@@ -6,12 +6,14 @@
 // the copy key and claims nothing. Must not pass: focus on Copy or Reload at open; a success toast after a refusal.
 import { flushPromises, mount, type VueWrapper } from '@vue/test-utils'
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import { defineComponent, h, nextTick, type VNodeChild } from 'vue'
+import { defineComponent, h, nextTick, shallowRef, type VNodeChild } from 'vue'
 
 import { provideDiagnostics, type DiagnosticsPort } from '../../../src/components/app/diagnostics'
 import type { ErrorFacts } from '../../../src/components/app/errorFacts'
 import ErrorHost from '../../../src/components/app/ErrorHost.vue'
 import ErrorState from '../../../src/components/app/ErrorState.vue'
+import QueryState from '../../../src/components/app/QueryState.vue'
+import { useQueryState } from '../../../src/components/app/useQueryState'
 import { closeErrorDialog, showErrorDialog } from '../../../src/components/app/useErrorDialog'
 import { dismissAllToasts, toastEntries } from '../../../src/components/app/useToasts'
 
@@ -194,6 +196,53 @@ describe('[L9-14] [BL-0092] ErrorState', () => {
     await flushPromises()
     await nextTick()
     expect(document.querySelector('textarea')?.value).toContain('Error: INTERNAL')
+    expect(document.body.textContent).toContain('Press ⌘C to copy it.')
+    expect(toastEntries.value).toEqual([])
+  })
+})
+
+describe('[L9-14] the stale strip without Try again: Copy diagnostics (S0203 round 2, V2-4)', () => {
+  /** A page whose data is on screen and whose re-read failed with an error Try again cannot mend. */
+  const StalePage = component(() => {
+    const q = {
+      data: shallowRef<readonly string[] | undefined>(['Assets:Bank']),
+      error: shallowRef<unknown>(INTERNAL),
+      isFetching: shallowRef(false),
+      dataUpdatedAt: shallowRef(1_796_135_520_000),
+      errorUpdatedAt: shallowRef(7),
+      refetch: () => Promise.resolve(),
+    }
+    const state = useQueryState<readonly string[]>(q)
+    return () =>
+      h(
+        QueryState<readonly string[]>,
+        { state, noun: 'accounts', columns: 1 },
+        {
+          head: () => h('tr', [h('th', 'Account')]),
+          empty: () => null,
+          default: () => h('tr', [h('td', 'Assets:Bank')]),
+        },
+      )
+  })
+
+  it('offers Copy diagnostics, not Try again, and copies the summary with "Diagnostics copied"', async () => {
+    const p = port(true)
+    mountHost(p, () => h(StalePage))
+    expect(button('Try again')).toBeUndefined()
+    button('Copy diagnostics')?.click()
+    await flushPromises()
+    expect(p.copied).toEqual(['Error: INTERNAL · HTTP 500\nCorrelation id: 7f3c9a1e\nat 7'])
+    expect(toastEntries.value.map((t) => t.title)).toEqual(['Diagnostics copied'])
+  })
+
+  it('a refused copy shows the text selected with the copy key, and claims nothing', async () => {
+    mountHost(port(false), () => h(StalePage))
+    button('Copy diagnostics')?.click()
+    await flushPromises()
+    await nextTick()
+    const area = document.querySelector('textarea')
+    expect(area?.value).toBe('Error: INTERNAL · HTTP 500\nCorrelation id: 7f3c9a1e\nat 7')
+    expect(document.activeElement).toBe(area)
     expect(document.body.textContent).toContain('Press ⌘C to copy it.')
     expect(toastEntries.value).toEqual([])
   })

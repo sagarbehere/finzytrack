@@ -4,8 +4,9 @@
 // the workspace problems whose server words said it then (`ENGINE_UNAVAILABLE {stopped_often, app_folder_missing}`),
 // and the toasts, the switch's and quit's strips and the switcher list never add it. Must not pass: the sentence added on
 // a non-batch-5 screen for a `data_safe: true` code; the sentence dropped where the base had it.
+import { flushPromises, mount, type VueWrapper } from '@vue/test-utils'
 import { afterEach, describe, expect, it } from 'vitest'
-import { effectScope, nextTick } from 'vue'
+import { defineComponent, effectScope, h, nextTick, shallowRef } from 'vue'
 
 import { decodeError } from '../../../src/api/errors'
 import { serverErrorClasses } from '../../../src/api/generated/errors.gen'
@@ -15,6 +16,11 @@ import { createErrorSink } from '../../../src/app/errors'
 import { showErrors } from '../../../src/app/errors/present'
 import { switcherView } from '../../../src/app/shell/switcher'
 import { bootProblemScreen, switchShell } from '../../../src/app/switch/view'
+import ErrorHost from '../../../src/components/app/ErrorHost.vue'
+import ErrorState from '../../../src/components/app/ErrorState.vue'
+import QueryState from '../../../src/components/app/QueryState.vue'
+import { closeErrorDialog, showErrorDialog } from '../../../src/components/app/useErrorDialog'
+import { useQueryState } from '../../../src/components/app/useQueryState'
 import { dismissAllToasts, toastEntries } from '../../../src/components/app/useToasts'
 import { readyAnswer } from '../fixtures/boot'
 import { switchAnswers as S } from '../fixtures/switch'
@@ -134,5 +140,157 @@ describe('[BL-0352] toasts and the switcher list never add it', () => {
     for (const t of toastEntries.value) expect(t.body).toBe(NEXT)
     expect(switcherView(undefined, error, false)).toEqual({ kind: 'failed', message: error.message, nextStep: NEXT })
     scope.stop()
+  })
+})
+
+// ---- the batch 5 side: ErrorState, the stale strip (with and without Try again) and the error dialog add the sentence
+// from the server's flag, with the server's own words (S0203 round 2, V2-1; the owner, 2026-12-01: "Fix code, one more
+// round (Recommended)").
+
+const server = (code: string, message: string, nextStep: string, dataSafe: boolean, retryable: boolean) =>
+  decodeError(503, {
+    error: {
+      code,
+      class: serverErrorClasses[code as keyof typeof serverErrorClasses],
+      message,
+      data_safe: dataSafe,
+      next_step: nextStep,
+      issues: [],
+      retryable,
+      retry_after_ms: null,
+      details: code === 'ENGINE_STOPPED' ? { reason: 'crashed' } : null,
+      correlation_id: 'r1',
+    },
+    meta: { request_id: 'r1', workspace_id: null, ledger_version: null, config_version: null },
+  })
+// The registry's words (backend app.platform.errors.registry), as the server sends them.
+const STOPPED = () =>
+  server(
+    'ENGINE_STOPPED',
+    'The ledger engine stopped while working on this.',
+    'Try again. If it happens again, copy the diagnostics and report a problem.',
+    true,
+    true,
+  )
+const NOT_READY = () =>
+  server(
+    'WORKSPACE_NOT_READY',
+    'This workspace is still getting ready.',
+    'Wait a moment and try again. If you were saving a change, preview it again.',
+    true,
+    true,
+  )
+const CHANGED = () =>
+  server(
+    'LEDGER_EXTERNALLY_CHANGED',
+    'Your ledger changed after this preview, so Finzytrack did not save your change.',
+    'Review it again.',
+    true,
+    false,
+  )
+const NOT_SAFE_RETRY = () =>
+  server(
+    'LEDGER_UNAVAILABLE',
+    'Finzytrack cannot open this workspace.',
+    'Read the details, then press Retry or choose the folder of your workspace.',
+    false,
+    true,
+  )
+const INTERNAL = () =>
+  server(
+    'INTERNAL',
+    'Something went wrong inside Finzytrack.',
+    'Copy the diagnostics and report a problem.',
+    false,
+    false,
+  )
+
+const mounted: VueWrapper[] = []
+afterEach(() => {
+  closeErrorDialog()
+  for (const w of mounted.splice(0)) w.unmount()
+  document.body.innerHTML = ''
+})
+
+/** A page whose data is on screen and whose re-read failed with `error` (the stale strip). */
+async function strip(error: unknown): Promise<string> {
+  const q = {
+    data: shallowRef<readonly string[] | undefined>(['Assets:Bank']),
+    error: shallowRef<unknown>(null),
+    isFetching: shallowRef(false),
+    dataUpdatedAt: shallowRef(1_796_135_520_000),
+    errorUpdatedAt: shallowRef(0),
+    refetch: () => Promise.resolve(),
+  }
+  const page = defineComponent({
+    setup() {
+      const state = useQueryState<readonly string[]>(q)
+      return () =>
+        h(
+          QueryState<readonly string[]>,
+          { state, noun: 'accounts', columns: 1 },
+          {
+            head: () => h('tr', [h('th', 'Account')]),
+            empty: () => null,
+            default: ({ data }: { data: readonly string[] }) => data.map((r) => h('tr', { key: r }, [h('td', r)])),
+          },
+        )
+    },
+  })
+  mounted.push(mount(page, { attachTo: document.body }))
+  q.error.value = error
+  await nextTick()
+  return document.querySelector('[role="alert"]')?.textContent.replace(/\s+/g, ' ').trim() ?? ''
+}
+
+describe('[L9-14] [BL-0092] the batch 5 places add the sentence from the flag', () => {
+  it('the stale strip with Try again (retryable, data_safe): the sentence after the lead', async () => {
+    const text = await strip(STOPPED())
+    expect(text).toMatch(
+      /^Could not update the accounts\. Showing what was read at \d\d:\d\d\. Your ledger files are safe\.$/,
+    )
+    expect([...document.querySelectorAll('button')].map((b) => b.textContent.trim())).toEqual(['Try again'])
+  })
+
+  it('the stale strip with Try again and another data_safe code (WORKSPACE_NOT_READY)', async () => {
+    expect(await strip(NOT_READY())).toContain(SAFE)
+  })
+
+  it('the stale strip with Try again, data_safe false: no sentence', async () => {
+    const text = await strip(NOT_SAFE_RETRY())
+    expect(text).not.toContain(SAFE)
+  })
+
+  it('the stale strip without Try again (data_safe): the server words with the sentence before the next step', async () => {
+    const text = await strip(CHANGED())
+    expect(text).toContain(
+      'Your ledger changed after this preview, so Finzytrack did not save your change. Your ledger files are safe. Review it again.',
+    )
+  })
+
+  it('the stale strip without Try again, data_safe false: no sentence', async () => {
+    const text = await strip(INTERNAL())
+    expect(text).toContain('Something went wrong inside Finzytrack. Copy the diagnostics and report a problem.')
+    expect(text).not.toContain(SAFE)
+  })
+
+  it('ErrorState: the sentence exactly with the flag', () => {
+    mounted.push(mount(ErrorState, { props: { error: STOPPED(), at: null }, attachTo: document.body }))
+    expect(document.querySelector('[role="alert"]')?.textContent).toContain(SAFE)
+    document.body.innerHTML = ''
+    mounted.push(mount(ErrorState, { props: { error: INTERNAL(), at: null }, attachTo: document.body }))
+    expect(document.querySelector('[role="alert"]')?.textContent).not.toContain(SAFE)
+  })
+
+  it('the error dialog: the sentence exactly with the flag', async () => {
+    mounted.push(mount(ErrorHost, { attachTo: document.body }))
+    showErrorDialog(CHANGED())
+    await flushPromises()
+    expect(document.querySelector('[role="alertdialog"]')?.textContent).toContain(`${SAFE} Review it again.`)
+    closeErrorDialog()
+    await flushPromises()
+    showErrorDialog(INTERNAL())
+    await flushPromises()
+    expect(document.querySelector('[role="alertdialog"]')?.textContent).not.toContain(SAFE)
   })
 })

@@ -155,8 +155,11 @@ def not_opened(cause: object) -> dict[str, Any]:
     problem = workspace["problem"]
     spec = spec_for(problem["code"])
     assert spec is not None
-    # ENGINE_UNAVAILABLE's Retry is its reason's (S0203 round 1, V1; pinned in test_engine_job_codes.py)
-    retryable = spec.retryable if problem["code"] != "ENGINE_UNAVAILABLE" else problem["retryable"]
+    # ENGINE_UNAVAILABLE's Retry is its reason's (S0203 round 1, V1), pinned here as literals (S0203 round 2)
+    reason = (problem["details"] or {}).get("reason")
+    retryable = (
+        spec.retryable if problem["code"] != "ENGINE_UNAVAILABLE" else reason in {"stopped_often", "cannot_start"}
+    )
     assert (problem["message"], problem["data_safe"], problem["retryable"]) == (
         spec.message,
         spec.data_safe,

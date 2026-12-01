@@ -53,6 +53,30 @@ test.describe('[L9-14] [INV-33] a failed read, by keyboard', () => {
     await expect(stale.getByRole('cell', { name: 'Assets:Bank:Checking' })).toBeVisible()
   })
 
+  test('a re-read Try again cannot mend: the strip has the server words and Copy diagnostics, by keyboard', async ({
+    page,
+  }) => {
+    const section = await openGallery(page)
+    const stale = specimen(section, 'Update failed, no Try again')
+    await expect(stale.getByRole('alert')).toContainText('Finzytrack received an answer it could not read.')
+    await expect(stale.getByRole('button', { name: 'Try again' })).toHaveCount(0)
+    await stale.getByRole('searchbox').focus()
+    await page.keyboard.press('Tab')
+    const copy = stale.getByRole('button', { name: 'Copy diagnostics' })
+    await expect(copy).toBeFocused()
+    await page.keyboard.press('Enter')
+    const copied = page.getByText('Diagnostics copied')
+    const shown = stale.getByRole('textbox', { name: 'Diagnostics' })
+    await expect(copied.or(shown)).toBeVisible()
+    if (await shown.isVisible()) {
+      await expect(shown).toBeFocused()
+      await expect(copied).toHaveCount(0)
+    } else {
+      await expect(copy).toBeFocused()
+    }
+    await settled(page)
+  })
+
   test('Clear filter in the empty state, then focus on the filter field', async ({ page }) => {
     const section = await openGallery(page)
     const empty = specimen(section, 'Empty')

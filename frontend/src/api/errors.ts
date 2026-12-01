@@ -33,7 +33,8 @@ const clientErrors = {
     errorClass: 'conflict',
     retryable: false,
     message: 'The answer came from another workspace than the one this window shows.',
-    nextStep: 'Quit Finzytrack and open it again.',
+    // S0203 round 2 (Q2): its dialog offers Reload, which reads the page again (as ⌘R and the top bar's Refresh do)
+    nextStep: 'Reload the page. If it happens again, quit Finzytrack and open it again.',
   },
   CLIENT_UNEXPECTED: {
     errorClass: 'internal',
