@@ -176,6 +176,10 @@ test.describe('[L9.M-6] [L9-05] tooltips are not clipped, and stay in their land
     }
   })
 
+  // Not a clipping case without the layer: the dialog's transform makes it the containing block, outside its body's
+  // scroller, so a tooltip drawn in place there is not cut either. This case pins that the tooltip is shown and inside
+  // the dialog; that it is drawn in the dialog's own layer (not sent back into `main`) is pinned by
+  // tests/unit/components/iconButton.test.ts.
   test('in a dialog whose body scrolls', async ({ page }) => {
     await page.setViewportSize({ width: 1280, height: 420 })
     await openGallery(page)

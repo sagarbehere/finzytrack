@@ -185,9 +185,13 @@ describe('[S0170] the design gallery', () => {
   it('groups each balance by its currency: INR in lakhs and crores, USD in thousands and millions', () => {
     wrapper = open()
     const balances = wrapper.findAll('section[aria-label="Accounts"] tbody td:last-child a').map((a) => a.text())
-    const inr = /^[−-]?(\d{1,2}(,\d{2})*,)?\d{1,3}\.\d{2} INR$/
+    const inr = /^[−-]?(\d{1,2}(,\d{2})*,\d{3}|\d{1,3})\.\d{2} INR$/
     const usd = /^[−-]?\d{1,3}(,\d{3})*\.\d{2} USD$/
     expect(balances.filter((b) => b.endsWith('USD')).length).toBeGreaterThan(3)
+    expect('12,34.00 INR').not.toMatch(inr) // a grouped number ends in a group of three
+    expect('123,456.00 INR').not.toMatch(inr) // thousands grouping is not INR's
+    expect('1,23,456.00 INR').toMatch(inr)
+    expect('10,78,850.40 USD').not.toMatch(usd)
     for (const b of balances) expect(b, b).toMatch(b.endsWith('INR') ? inr : usd)
   })
 

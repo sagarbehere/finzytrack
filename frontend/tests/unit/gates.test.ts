@@ -620,12 +620,19 @@ describe('[L9-05] an icon-only button is the IconButton primitive (ADR-0035; S02
   const withButton = (attrs: string) =>
     `<script setup lang="ts">\nimport { Button } from './components/ui/button'\n</script>\n\n<template>\n  <main><Button ${attrs} aria-label="Back">x</Button></main>\n</template>\n`
 
-  it.each([['size="icon"'], ['size="icon-sm"'], ['size="icon-lg"'], ['size="icon-xs"'], [':size="\'icon\'"']])(
-    'refuses the vendored Button with %s in app code',
-    async (attrs) => {
-      expect(await iconBan(withButton(attrs))).toBe(1)
-    },
-  )
+  it.each([
+    ['size="icon"'],
+    ['size="icon-sm"'],
+    ['size="icon-lg"'],
+    ['size="icon-xs"'],
+    [':size="\'icon\'"'],
+    [':size="`icon-sm`"'],
+    [":size=\"Math.random() > 1 ? 'sm' : 'icon'\""],
+    ['v-bind="{ size: \'icon\' }"'],
+    ["v-bind=\"{ 'size': 'icon-sm' }\""],
+  ])('refuses the vendored Button with %s in app code', async (attrs) => {
+    expect(await iconBan(withButton(attrs))).toBe(1)
+  })
 
   it('refuses it in a feature (src/features has no file yet: its rules are read from the resolved config)', async () => {
     const config = (await eslint.calculateConfigForFile(

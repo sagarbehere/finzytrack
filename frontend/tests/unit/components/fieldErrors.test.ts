@@ -104,15 +104,46 @@ describe('[L9-06] when checks run (F2 refined)', () => {
     expect(form.error('note')).toBeNull() // optional, no rule
   })
 
-  it('updates a shown error live as the user fixes it, and keeps checking the field', async () => {
+  it('updates a shown error live until it is fixed; then the field waits to be left again', async () => {
     const { values, form } = mountForm({ date: '2026-12-05' })
     form.leave('date')
     await nextTick()
     expect(form.error('date')).toBe('A price cannot be dated after today.')
+    values.date = '' // still showing an error: it follows the value
+    await nextTick()
+    expect(form.error('date')).toBe('Enter a date.')
     values.date = '2026-11-30'
     await nextTick()
     expect(form.error('date')).toBeNull()
-    values.date = '' // emptied again after it was checked: its error shows live
+    values.date = '2026-12-09' // fixed once, now typing again: nothing until the field is left (S0200 verifier V1)
+    await nextTick()
+    expect(form.error('date')).toBeNull()
+    form.leave('date')
+    await nextTick()
+    expect(form.error('date')).toBe('A price cannot be dated after today.')
+  })
+
+  // S0200 verifier V1: "live" is only for a field that shows an error, never for one left valid (F2c was rejected).
+  it('shows nothing while a field left valid is typed into again, until it is left again', async () => {
+    const { values, form } = mountForm({ date: '2026-11-30' })
+    form.leave('date')
+    await nextTick()
+    expect(form.error('date')).toBeNull()
+    values.date = '2026-12-0'
+    await nextTick()
+    expect(form.error('date')).toBeNull()
+  })
+
+  it('does not flag a field left valid and then emptied before Save; Save does', async () => {
+    const { values, form } = mountForm({ date: '2026-11-30', price: '1' })
+    form.leave('date')
+    values.date = ''
+    await nextTick()
+    expect(form.error('date')).toBeNull()
+    form.leave('date') // left empty: still nothing
+    await nextTick()
+    expect(form.error('date')).toBeNull()
+    expect(form.submit()).toBeNull()
     await nextTick()
     expect(form.error('date')).toBe('Enter a date.')
   })
@@ -168,7 +199,7 @@ describe('[L9-06] located server issues', () => {
     form.target(attempt).place(issues(['/price', 'A price must be above zero.']))
     values.price = ''
     await nextTick()
-    expect(form.error('price')).toBe('Enter a price.')
+    expect(form.error('price')).toBeNull() // the server's answer is gone; empty is flagged on Save
     values.price = '99'
     await nextTick()
     expect(form.error('price')).toBeNull()
@@ -186,6 +217,28 @@ describe('[L9-06] located server issues', () => {
     expect(form.target(attempt).place(issues(['/price', 'A price must be above zero.']))).toBe(false)
     expect(form.error('price')).toBeNull()
     expect(form.target(attempt).place([])).toBe(false) // no issue: nothing to place, the caller toasts
+  })
+
+  // S0200 verifier V6: a new Save starts from no server error; its own answer will say what still stands.
+  it('clears the marks of the last answer when the user saves again', () => {
+    const { form } = mountForm({ date: '2026-11-30', price: '1234.50' })
+    const first = form.submit()
+    if (!first) throw new Error('refused')
+    form.target(first).place(issues(['/price', 'A price must be above zero.']))
+    expect(form.error('price')).toBe('A price must be above zero.')
+    expect(form.submit()).not.toBeNull()
+    expect(form.error('price')).toBeNull()
+  })
+
+  // S0200 verifier V2: no message of the answer is lost; two on one field are shown together, in the server's order.
+  it('shows two issues on one field together', () => {
+    const { form } = mountForm({ date: '2026-11-30', price: '1234.50' })
+    const attempt = form.submit()
+    if (!attempt) throw new Error('refused')
+    expect(form.target(attempt).place(issues(['/price', 'Too many digits.'], ['/price', 'Must be above zero.']))).toBe(
+      true,
+    )
+    expect(form.error('price')).toBe('Too many digits. Must be above zero.')
   })
 
   it('marks nothing for an answer to an older attempt', () => {
@@ -262,6 +315,29 @@ describe('[L9-06][INV-33] Enter saves from a one-line field (F9a)', () => {
       enter(input)
     }
     expect(submitted()).toBe(0)
+  })
+
+  it('does not submit on the Enter that ends an IME composition in WebKit (key code 229, isComposing false)', () => {
+    const { form, submitted } = mountForm()
+    const event = new KeyboardEvent('keydown', { key: 'Enter', bubbles: true, cancelable: true })
+    Object.defineProperty(event, 'keyCode', { value: 229 })
+    el(form.id('price')).dispatchEvent(event)
+    expect(submitted()).toBe(0)
+  })
+
+  // S0200 verifier V4: the browser's own Enter does not submit while the submit button is disabled (a save in flight).
+  it("does not submit while the form's submit button is disabled, and submits through it when enabled", () => {
+    const { form, submitted } = mountForm()
+    const save = document.createElement('button')
+    save.type = 'submit'
+    save.disabled = true
+    document.querySelector('form')?.append(save)
+    const event = enter(el(form.id('price')))
+    expect(submitted()).toBe(0)
+    expect(event.defaultPrevented).toBe(true) // and no native submission either
+    save.disabled = false
+    enter(el(form.id('price')))
+    expect(submitted()).toBe(1)
   })
 
   it('ignores other keys', () => {

@@ -4,7 +4,7 @@
 
 Every user-visible capability of Finzytrack, with its status: `planned`, `partial`, `built`, `cut` (absent on purpose) or `deferred` (not in v0.4.0), and what it writes: `ledger`, `config` (files that are not ledger files) or `none` (BL-0049). This page is the index; each row's full description, what changes in v0.4, where it lived in v0.3, its doc page, backlog items, ADRs, code and tests are in `design/capabilities.toml` (search for the ID). Edit the `.toml`, then run `python3 scripts/gen_capabilities.py`. Rules: `design/process/PROCESS.md` ("Project memory").
 
-**Totals:** built 4, cut 16, deferred 13, partial 12, planned 298; 343 rows; release-blocking 309; writes: config 63, ledger 94, none 186.
+**Totals:** built 4, cut 17, deferred 13, partial 12, planned 297; 343 rows; release-blocking 308; writes: config 63, ledger 94, none 186.
 
 ## Setup and workspaces
 
@@ -400,7 +400,7 @@ Every user-visible capability of Finzytrack, with its status: `planned`, `partia
 | CAP-SET-NOTICES | "Show dismissed notices" | keep | planned | M10 | yes | config |
 | CAP-SET-ABOUT | About: version, links (docs, website, source, discussions), diagnostics with Copy, "Report an… | keep | planned | M10 | yes | none |
 | CAP-SET-YAML | Hand-edit `config.yaml` (comment-preserving merge, validated, atomic with backup) | change | planned | M10 | yes | config |
-| CAP-SET-NUMBER-FORMAT | App-wide decimal mark and group separator, plus a per-currency override | new | planned | M10 | yes | config |
+| CAP-SET-NUMBER-FORMAT | App-wide decimal mark and group separator, plus a per-currency override | cut | cut | M10 | n/a | config |
 | CAP-SET-BOOKING-DEFAULT | Ledger default booking method | new | planned | M8 | yes | ledger |
 | CAP-SET-UPDATE-CHANNEL | Update channel (stable / beta) | new | planned | M11 | no | config |
 

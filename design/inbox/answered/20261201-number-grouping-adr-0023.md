@@ -1,6 +1,6 @@
 # How should money be grouped: ADR-0023 as written, or the follow-up answers of 2026-12-01?
 - Asked: 2026-12-01 by the implementer of S0200-forms (M2 batch 3)
-- blocks: BL-0360's grouping text and L3-08's start (both M4); nothing in S0200
+- blocks: BL-0360's grouping text and L3-08's start (both M4); nothing in S0200 (answered 2026-12-01; recorded in S0200's fix round 1)
 - Rubric item: 4 (changing an ADR) and 5 (cutting a release-blocking capability, CAP-SET-NUMBER-FORMAT)
 - ADRs checked: ADR-0023 (it decides this question already, and the follow-up answers differ from it on three points), ADR-0035, ADR-0047 (no number default there)
 
@@ -27,3 +27,4 @@ Your first words and ADR-0023 agree (grouping follows the currency; INR in lakhs
 **Option 2.** Point 1: the four other rupee-and-taka currencies are written in lakhs and crores in their own countries, and listing five codes costs nothing over listing one. Point 2: always `.` matches your answer, keeps every amount the same on every screen, and removes a settings page and its tests; a user who writes `1.234,50` at home still reads `1,234.50` here, which the docs say. Point 3: a share count of `1234.5` and of `1,234.5` are both clear, but a large unit count (a fund with `152340.123` units) reads better grouped, and following the price currency needs no new rule. No mechanism has a review history yet (L3-08 is not built).
 
 ## Answer (owner, verbatim, with date)
+Owner, 2026-12-01, in session: **"ADR-0023, no setting (Recommended)"**, on the option as put: "Five lakh/crore currencies (INR, NPR, PKR, BDT, LKR), thousands for the rest; always '.' and ','; share counts and fund units grouped like their price currency. Cuts the M10 number-format setting (CAP-SET-NUMBER-FORMAT, recorded as cut). An ADR-0023 amendment." (This note's option 2.) It supersedes the follow-up answers "INR only (Recommended)" and "Always '.' (Recommended)" of the same day as to the currency list; the decimal mark stays always `.`, and a non-currency commodity is grouped by its price currency, falling back to the reporting currency. Recorded: ADR-0023 amendment of 2026-12-01; CAP-SET-NUMBER-FORMAT `cut`; BL-0360; visual-language §9; `design/journal/S0200-forms.md`.

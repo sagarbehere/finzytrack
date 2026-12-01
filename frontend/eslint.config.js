@@ -353,17 +353,20 @@ const rawElementTemplate = [
 ]
 // L9-05 (S0200, ADR-0035's IconButton "label required"): an icon-only button is the IconButton primitive (a required,
 // non-blank name, its shortcut in the name, a tooltip). Outside components/ui and components/app the vendored Button
-// at an icon size is refused: `size` written as `icon…`, or bound to a literal or a ternary branch that is one.
-// Stated limits (left to review): a size computed at run time (`:size="s"`), a Button imported under another name,
-// and an icon-only button drawn at a text size with no visible text.
+// at an icon size is refused: `size` written as `icon…`; bound to a literal, a template literal or a branch of a
+// ternary that starts with `icon`; or a `size` key in a `v-bind` object. Stated limits (left to review): a size held in
+// a variable or computed (`:size="s"`), a Button imported under another name, and an icon-only button drawn at a text
+// size with no visible text.
 const iconButton = 'L9-05: use IconButton (components/app) for an icon-only button'
-const buttonSize = "VElement[rawName='Button'] > VStartTag > VAttribute"
+const buttonAttr = "VElement[rawName='Button'] > VStartTag > VAttribute"
+const sizeBinding = `${buttonAttr}[directive=true][key.argument.name='size'] > VExpressionContainer`
+const vBindObject = `${buttonAttr}[directive=true][key.name.name='bind'][key.argument=null] > VExpressionContainer`
 const iconButtonTemplate = [
-  { selector: `${buttonSize}[directive=false][key.name='size'][value.value=/^icon/]`, message: iconButton },
-  {
-    selector: `${buttonSize}[directive=true][key.argument.name='size'] > VExpressionContainer Literal[value=/^icon/]`,
-    message: iconButton,
-  },
+  { selector: `${buttonAttr}[directive=false][key.name='size'][value.value=/^icon/]`, message: iconButton },
+  { selector: `${sizeBinding} Literal[value=/^icon/]`, message: iconButton },
+  { selector: `${sizeBinding} TemplateElement[value.raw=/^icon/]`, message: iconButton },
+  { selector: `${vBindObject} Property[key.name='size'] > Literal[value=/^icon/]`, message: iconButton },
+  { selector: `${vBindObject} Property[key.value='size'] > Literal[value=/^icon/]`, message: iconButton },
 ]
 const rawElementScript = [
   { selector: "CallExpression[callee.name='h'][arguments.0.value=/^(button|input)$/i]", message: rawElement },

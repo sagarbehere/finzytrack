@@ -58,6 +58,19 @@ describe('[L9-05] the icon button', () => {
     expect(() => attach(() => h(TooltipProvider, () => iconButton({ label })))).toThrow('IconButton needs a label')
   })
 
+  // S0200 verifier V8: a shipped build does not stop rendering over a missing name; it logs it.
+  it('in a shipped build, logs a blank label and draws a stand-in name instead of throwing', () => {
+    vi.stubEnv('DEV', false)
+    const logged = vi.spyOn(console, 'error').mockImplementation(() => undefined)
+    try {
+      attach(() => h(TooltipProvider, () => iconButton({ label: ' ' })))
+      expect(button('Unnamed button')).toBeTruthy()
+      expect(logged).toHaveBeenCalledWith('IconButton needs a label: an icon-only button must have a name')
+    } finally {
+      vi.unstubAllEnvs()
+    }
+  })
+
   it("keeps the caller's class after its own", () => {
     attach(() => h(TooltipProvider, () => iconButton({ label: 'Dismiss', class: 'text-notice-warning-foreground' })))
     expect(button('Dismiss').classList).toContain('text-notice-warning-foreground')

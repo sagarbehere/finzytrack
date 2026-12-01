@@ -121,6 +121,20 @@ describe('[L9-07][INV-33] opening a tab (F11a)', () => {
     expect(active.value).toBe('prices')
   })
 
+  // S0200 verifier V3: Reka moves no focus for a modified key, and Alt+←/→ is the shell's back and forward.
+  it.each(['shiftKey', 'altKey', 'ctrlKey', 'metaKey'])(
+    'opens nothing on an arrow, Home or End with %s',
+    async (mod) => {
+      const { asked } = await mountTabs()
+      for (const k of ['ArrowRight', 'ArrowLeft', 'Home', 'End'])
+        tab('Prices').dispatchEvent(
+          new KeyboardEvent('keydown', { key: k, bubbles: true, cancelable: true, [mod]: true }),
+        )
+      await flushPromises()
+      expect(asked).toEqual([])
+    },
+  )
+
   it('opens a tab on a click', async () => {
     const { active } = await mountTabs()
     tab('Statement').click()

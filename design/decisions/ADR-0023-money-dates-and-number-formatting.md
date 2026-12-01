@@ -2,7 +2,7 @@
 
 This record decides the types for money and dates, the rounding policy, and how numbers are formatted.
 
-- **Status:** Accepted
+- **Status:** Accepted. Amended 2026-12-01 (one fixed decimal mark and group separator; the setting cut; S0200).
 - **Date:** 2026-10-24
 - **Deciders:** owner
 - **Area:** domain kernel
@@ -32,6 +32,13 @@ The review found the sale form rounding units to 2 decimals, user numbers re-sca
 
 - One concept counter per formatter and per "today" helper (EP-23).
 - Tests run with `TZ` west of UTC and one job east of UTC.
+
+## Amendment (2026-12-01): one fixed decimal mark and group separator; the number-format setting cut
+
+Owner, 2026-12-01, in session, on `design/inbox/answered/20261201-number-grouping-adr-0023.md` (S0200, the forms canvas's F5c): "ADR-0023, no setting (Recommended)", on the option: "Five lakh/crore currencies (INR, NPR, PKR, BDT, LKR), thousands for the rest; always '.' and ','; share counts and fund units grouped like their price currency. Cuts the M10 number-format setting (CAP-SET-NUMBER-FORMAT, recorded as cut). An ADR-0023 amendment."
+- **Replaces** "The decimal mark and group separator are one app-wide setting (default `.` and `,`), never varying per row. A per-currency override exists in settings." and "Implementation: format with the currency's grouping, then substitute the app-wide separators." with: **the decimal mark is always `.` and the group separator always `,`**, everywhere in the app, for every currency; there is no number-format setting and no per-currency override. CAP-SET-NUMBER-FORMAT is cut.
+- **Unchanged:** grouping follows the currency, never the user's locale: lakh/crore grouping (and compact units) for INR, NPR, PKR, BDT and LKR, thousands/millions for all others; a non-currency commodity (a share count, fund units) follows its price currency, falling back to the reporting currency; the written scale is kept; one `format.ts`.
+- **Added (the owner's F5c, 2026-12-01):** no grouping where the currency is not chosen or not known (an amount typed before its currency is picked). In a money field the text stays as typed while the user edits it and is grouped once the user leaves it; a pasted grouped number is accepted (ADR-0035 amendment of 2026-12-01, BL-0360).
 
 ## References
 

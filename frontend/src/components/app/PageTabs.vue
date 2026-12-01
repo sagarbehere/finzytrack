@@ -33,6 +33,8 @@ function target(from: number, key: string): number | null {
 }
 
 function onKeydown(event: KeyboardEvent, from: number): void {
+  // A modified key is not the tabs' (Reka moves no focus for it, and Alt+←/→ is back and forward; S0200 verifier V3).
+  if (event.altKey || event.ctrlKey || event.metaKey || event.shiftKey) return
   const to = target(from, event.key)
   const tab = to === null ? undefined : props.tabs[to]
   if (tab !== undefined) ask(tab.id) // Reka's roving focus moves focus to the same tab

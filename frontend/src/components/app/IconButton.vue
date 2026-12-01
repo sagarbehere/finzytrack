@@ -20,10 +20,16 @@ defineOptions({ inheritAttrs: false })
 const props = defineProps<{ label: string; shortcut?: string; disabled?: boolean; size?: 'icon' | 'icon-sm' }>()
 const emit = defineEmits<{ click: [] }>()
 
-// A blank name is a nameless button to a screen reader; the type cannot refuse an empty string, so this does (L9-05).
-if (props.label.trim() === '') throw new Error('IconButton needs a label: an icon-only button must have a name')
-
-const name = computed(() => (props.shortcut === undefined ? props.label : `${props.label} (${props.shortcut})`))
+// A blank name is a nameless button to a screen reader; the type cannot refuse an empty string, so this does (L9-05):
+// in development and the tests it throws; a shipped build logs it and keeps the page working with a stand-in name
+// (S0200 verifier V8).
+const BLANK = 'IconButton needs a label: an icon-only button must have a name'
+if (props.label.trim() === '') {
+  if (import.meta.env.DEV) throw new Error(BLANK)
+  console.error(BLANK)
+}
+const label = computed(() => (props.label.trim() === '' ? 'Unnamed button' : props.label))
+const name = computed(() => (props.shortcut === undefined ? label.value : `${label.value} (${props.shortcut})`))
 const layer = usePopupLayer()
 const target = computed(() => layer?.value ?? null)
 </script>
@@ -49,7 +55,7 @@ const target = computed(() => layer?.value ?? null)
         :side-offset="4"
         class="bg-foreground text-background z-50 w-fit rounded-md px-3 py-1.5 text-xs text-balance"
       >
-        {{ props.label }}
+        {{ label }}
         <Kbd v-if="props.shortcut !== undefined" class="ml-1">{{ props.shortcut }}</Kbd>
         <TooltipArrow class="fill-foreground" />
       </TooltipContent>
