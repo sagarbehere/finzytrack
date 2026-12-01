@@ -3,7 +3,7 @@
 // leaves Retry to the user (no automatic retry), and sends every query or mutation error to the one error path once,
 // unless a query asks for its error as state (`meta.errors: 'state'`). A cancelled query is never shown.
 import { CancelledError, QueryObserver } from '@tanstack/vue-query'
-import { describe, expect, it } from 'vitest'
+import { describe, expect, it, vi } from 'vitest'
 
 import { clientError } from '../../../src/api/errors'
 import { createErrorSink } from '../../../src/app/errors'
@@ -138,5 +138,77 @@ describe('[L2-05] query and mutation errors reach the one error path once', () =
     await expect(run()).rejects.toBe(error)
     await expect(run({ errors: 'state' })).rejects.toBe(error)
     expect(sink.notices.value.map((n) => n.error)).toEqual([error])
+  })
+})
+
+describe('[BL-0352] a query error goes with its workspace and its Retry (S0203)', () => {
+  it('an error of a workspace that is not the open one is not recorded (S0198 verifier Q4)', async () => {
+    const sink = createErrorSink()
+    const client = createAppQueryClient(bounds, sink)
+    sink.setOpenWorkspace('ws-new')
+    const fail = (ws: string) =>
+      client.query({
+        queryKey: ['ws', ws, 'ledger', '/x', {}, null],
+        queryFn: () => Promise.reject(clientError('CLIENT_NETWORK')),
+      })
+    await expect(fail('ws-old')).rejects.toBeDefined() // a read of the workspace switched away, failing afterwards
+    expect(sink.notices.value).toEqual([])
+    await expect(fail('ws-new')).rejects.toBeDefined()
+    expect(sink.notices.value).toHaveLength(1)
+  })
+
+  it('with no workspace open, no workspace error is recorded; an app error still is', async () => {
+    const sink = createErrorSink()
+    const client = createAppQueryClient(bounds, sink)
+    await expect(
+      client.query({
+        queryKey: ['ws', 'w', 'ledger', '/x', {}, null],
+        queryFn: () => Promise.reject(clientError('CLIENT_NETWORK')),
+      }),
+    ).rejects.toBeDefined()
+    expect(sink.notices.value).toEqual([])
+    await expect(
+      client.query({ queryKey: ['app', '/x', {}, null], queryFn: () => Promise.reject(clientError('CLIENT_NETWORK')) }),
+    ).rejects.toBeDefined()
+    expect(sink.notices.value).toHaveLength(1)
+  })
+
+  it('Try again reads the failed query once, and the data then shows (§6.7: a retryable toast whose Retry succeeds)', async () => {
+    const sink = createErrorSink()
+    const client = createAppQueryClient(bounds, sink)
+    let calls = 0
+    const key = ['app', '/flaky', {}, null]
+    const observer = new QueryObserver(client, {
+      queryKey: key,
+      queryFn: () => {
+        calls += 1
+        return calls === 1 ? Promise.reject(clientError('CLIENT_NETWORK')) : Promise.resolve('data')
+      },
+    })
+    const off = observer.subscribe(() => undefined)
+    await vi.waitFor(() => {
+      expect(sink.notices.value).toHaveLength(1)
+    })
+    const [notice] = sink.notices.value
+    expect(notice?.at).toBeGreaterThan(0)
+    notice?.retry?.()
+    notice?.retry?.() // a second press while the read runs joins it
+    await vi.waitFor(() => {
+      expect(client.getQueryData(key)).toBe('data')
+    })
+    expect(calls).toBe(2)
+    off()
+  })
+
+  it('a non-retryable error carries no Retry', async () => {
+    const sink = createErrorSink()
+    const client = createAppQueryClient(bounds, sink)
+    await expect(
+      client.query({
+        queryKey: ['app', '/bad', {}, null],
+        queryFn: () => Promise.reject(clientError('CLIENT_DECODE')),
+      }),
+    ).rejects.toBeDefined()
+    expect(sink.notices.value[0]?.retry).toBeNull()
   })
 })

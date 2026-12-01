@@ -14,8 +14,6 @@ export type QuitScreen =
 
 /** How often the shell asks again: only while the quit is finishing. */
 const QUIT_POLL_MS = 500
-/** §5.4's display delay: Quit anyway appears only once the wait is no longer instant (C2). */
-export const DISPLAY_DELAY_MS = 2000
 
 export function quitPollMs(data: QuitData | undefined): number | false {
   return data?.phase === 'FINISHING' ? QUIT_POLL_MS : false

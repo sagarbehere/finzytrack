@@ -291,7 +291,7 @@ PACKAGE_READS = (
     "design/backlog.md",  # backend tests/architecture/test_tla_mapping.py (a PLANNED row's backlog ID)
     "design/invariants.md",  # check_invariants.py --ran, after the package suites (the enforcement files)
     "design/specs/engine-jobs.md",  # backend test_engine_job_texts_spec.py, test_save_job.py
-    "design/generated/engine-job-texts.md",  # the same two
+    "design/generated/engine-job-texts.md",  # the same two; frontend queryState.test.ts (S0203)
     "design/specs/mirror/surface.toml",  # engine tests/mirror/test_surface.py
     "design/demo", "design/s0027-case-probe",  # backend test_gen_demo_script.py: these must not exist
 )

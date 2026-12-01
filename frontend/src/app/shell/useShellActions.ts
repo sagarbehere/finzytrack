@@ -1,16 +1,18 @@
 // What the shell's buttons and shortcuts do (S0175), in one place so a key and a button never differ: open a page,
 // go back or forward in the window's history (the desktop window has no browser chrome, CAP-UI-HISTORY-BUTTONS), and
-// refresh, which reloads the page as v0.3's Refresh did. With unsaved edits, a page change asks first (the router's
-// guard), and so does a refresh: "Discard unsaved changes?", reloading only on Discard (S0202, L9.M-3); a refresh after
-// Discard leaves no lost-edits notice (the user chose).
+// refresh. With unsaved edits, a page change asks first (the router's guard; S0202, L9.M-3). Refresh (⌘R and the top
+// bar's ↻) reads the data on screen again: every query a screen shows, joining a read already running (the owner's
+// pick E10a on the batch 5 mock-up, 2026-12-01, S0203). The window, its messages and unsaved edits stay, so it asks
+// nothing (S0202's question on ⌘R went with the window reload, its D11); while it reads, a page shows "Updating…"
+// and its bar (E3).
+import { useQueryClient } from '@tanstack/vue-query'
 import { isNavigationFailure, NavigationFailureType, useRouter } from 'vue-router'
-
-import { confirmLeaveAll, discardEdits } from '../../components/app/useUnsavedGuard'
 
 import { pageById, type PageId } from './pages'
 
 export function useShellActions() {
   const router = useRouter()
+  const client = useQueryClient()
   return {
     /** Open `page`; true once it is open, false when the move was refused (the user kept unsaved edits). */
     async goTo(page: PageId): Promise<boolean> {
@@ -26,10 +28,8 @@ export function useShellActions() {
     forward(): void {
       router.forward()
     },
-    async refresh(): Promise<void> {
-      if (!(await confirmLeaveAll())) return
-      discardEdits()
-      window.location.reload()
+    refresh(): void {
+      void client.refetchQueries({ type: 'active' }, { cancelRefetch: false })
     },
   }
 }

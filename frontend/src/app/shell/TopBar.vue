@@ -39,7 +39,7 @@ defineExpose({
       <IconButton label="Go forward" :shortcut="hint(']')" :disabled="!props.active" @click="actions.forward()">
         <ArrowRight aria-hidden="true" />
       </IconButton>
-      <IconButton label="Refresh page" :shortcut="hint('R')" @click="void actions.refresh()">
+      <IconButton label="Refresh page" :shortcut="hint('R')" @click="actions.refresh()">
         <RotateCw aria-hidden="true" />
       </IconButton>
       <PageSearch ref="search" :disabled="!props.active" @go="emit('go', $event)" />

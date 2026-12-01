@@ -8,6 +8,7 @@ import { afterEach, describe, expect, it } from 'vitest'
 
 import { createErrorSink, installErrors } from '../../../src/app/errors'
 import GalleryPage from '../../../src/app/gallery/GalleryPage.vue'
+import { LOADING_DELAY_MS } from '../../../src/components/app/timing'
 import { dismissAllToasts, toastEntries } from '../../../src/components/app/useToasts'
 
 // The gallery is mounted with the app's foundations (main.ts); its forms read the error sink.
@@ -298,5 +299,22 @@ describe("[S0202] [CAP-UI-UNSAVED-GUARD] the gallery's unsaved changes", () => {
     }
     expect(status()).toBe('Stayed: the edits are kept.')
     expect((section.get('[role="tabpanel"] input').element as HTMLInputElement).value).toBe('Expenses:Food')
+  })
+})
+
+describe('[L9-14] [BL-0352] the gallery draws the loading, empty and error states (S0203)', () => {
+  it('has the states the owner picked, each on a small Accounts page, and the error dialog buttons', async () => {
+    wrapper = open()
+    await flushPromises()
+    const section = wrapper.get('section[aria-labelledby="g-states"]')
+    const labels = section.findAll('section > p.uppercase').map((p) => p.text())
+    expect(labels).toEqual(['Loading', 'Updating', 'Empty', 'First read failed', 'Update failed', 'Error dialog'])
+    expect(section.text()).toContain('No accounts match this filter.')
+    expect(section.text()).toContain('The ledger engine stopped while working on this.')
+    expect(section.text()).toContain('Your ledger files are safe.')
+    expect(section.text()).toContain('Could not update the accounts. Showing what was read at')
+    await new Promise((done) => setTimeout(done, LOADING_DELAY_MS + 50)) // the bar shows after the one delay (E2a)
+    expect(section.find('[role="progressbar"]').attributes('aria-label')).toBe('Updating the accounts')
+    expect(section.text()).not.toContain('The ledger could not be read.') // the text specimen gave way to the parts
   })
 })

@@ -3,6 +3,10 @@
 // (src/app/queryClient.ts), and so may a composable or a machine's error state. Its visual design (toasts, modals,
 // history) comes with the notification primitives (L9-13, L8.M-15); this is the path they will read.
 // One sink per app (`createErrorSink`, provided by `installErrors`), never a module-level store (EP-04).
+// S0203 (BL-0352): a failed query's entry carries its Retry (`retry`: the query read again, joining a read already
+// running) and when it failed (`at`); an error of a workspace that is not the open one is not recorded, so a read of
+// the workspace switched away that fails afterwards never shows in the new one (S0198 verifier Q4; INV-28). The shell
+// says which workspace is open (`setOpenWorkspace`); with none open, no workspace's error is shown.
 import { inject, readonly, shallowRef, type App, type InjectionKey, type Ref } from 'vue'
 
 import { AppError, clientError, type ErrorClass } from '../../api/errors'
@@ -31,6 +35,10 @@ export function presentationOf(error: AppError): Presentation {
 interface ErrorNotice {
   readonly error: AppError
   readonly presentation: Exclude<Presentation, 'none'>
+  /** Reads the failed query again (only for a retryable error of a query). */
+  readonly retry: (() => void) | null
+  /** When it failed (ms since the epoch), when known: for the diagnostics. */
+  readonly at: number | null
 }
 
 /** The most recent notices kept: a fixed-size history ring (INV-10's diagnostic-buffer clause). */
@@ -43,19 +51,32 @@ export interface ErrorSink {
    * field of its current submit, whose value is still the one sent) is shown on the fields and not recorded; any
    * other answer is recorded as without a form, so a failed save is never silent (S0200). */
   present(thrown: unknown, context?: PresentContext): void
+  /** The workspace now open (its registry key), or null; an error of any other workspace is not recorded. */
+  setOpenWorkspace(key: string | null): void
 }
 
 interface PresentContext {
   /** The form the failed request was sent from (`useFieldErrors(...).target(attempt)`). */
   readonly form?: FormTarget
+  /** The workspace whose request failed (a `['ws', ws, …]` query's `ws`); none for an app request. */
+  readonly workspace?: string
+  /** Reads the failed request again; offered only when the error is retryable. */
+  readonly retry?: () => void
+  /** When it failed (ms since the epoch). */
+  readonly at?: number
 }
 
 export function createErrorSink(limit = NOTICE_HISTORY): ErrorSink {
   const notices = shallowRef<readonly ErrorNotice[]>([])
   const seen = new WeakSet()
+  let open: string | null = null
   return {
     notices: readonly(notices),
+    setOpenWorkspace(key) {
+      open = key
+    },
     present(thrown, context) {
+      if (context?.workspace !== undefined && context.workspace !== open) return
       if (typeof thrown === 'object' && thrown !== null) {
         if (seen.has(thrown)) return
         seen.add(thrown)
@@ -67,7 +88,8 @@ export function createErrorSink(limit = NOTICE_HISTORY): ErrorSink {
       if (error.errorClass === 'invalid' && context?.form?.place(error.issues) === true) return
       const presentation = presentationOf(error)
       if (presentation === 'none') return
-      notices.value = [...notices.value, { error, presentation }].slice(-limit)
+      const retry = error.retryable && context?.retry !== undefined ? context.retry : null
+      notices.value = [...notices.value, { error, presentation, retry, at: context?.at ?? null }].slice(-limit)
     },
   }
 }

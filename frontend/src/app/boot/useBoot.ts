@@ -18,6 +18,9 @@ export interface UseBoot {
   readonly notices: ComputedRef<readonly string[]>
   /** The boot's problem with its ways out (S0195: Retry, and Keep on the blocked screen), or null. */
   readonly problem: ComputedRef<ProblemScreen | null>
+  /** The boot's facts for Copy diagnostics and the error path (S0203): the app's version and phase, and the registry
+   * key of the workspace the boot opened (null until known). */
+  readonly facts: ComputedRef<{ version: string | null; phase: string | null; workspaceKey: string | null }>
   /** Asks the server again (after a failed request). */
   retry(): void
 }
@@ -37,6 +40,14 @@ export function useBoot(): UseBoot {
     view,
     notices: computed(() => bootNotices(query.data.value)),
     problem: computed(() => (query.data.value === undefined ? null : bootProblemScreen(query.data.value))),
+    facts: computed(() => {
+      const data = query.data.value
+      return {
+        version: data?.app.version ?? null,
+        phase: data?.app.phase ?? null,
+        workspaceKey: data?.workspace?.key ?? null,
+      }
+    }),
     retry() {
       void query.refetch()
     },

@@ -14,7 +14,8 @@ import { AppError, clientError } from '../../api/errors'
 import type { QuitData } from '../../api/schemas'
 import { fencedRead } from '../fencedRead'
 import type { Strip } from '../switch/view'
-import { confirmedFacts, DISPLAY_DELAY_MS, pressResult, quitPollMs, quitScreen, type QuitScreen } from './view'
+import { DISPLAY_DELAY_MS } from '../../components/app/timing'
+import { confirmedFacts, pressResult, quitPollMs, quitScreen, type QuitScreen } from './view'
 
 export interface QuitDialog {
   /** The answer the confirmation shows (and the press confirms). */

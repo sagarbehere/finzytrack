@@ -19,14 +19,38 @@ from fastapi import APIRouter, FastAPI
 from jsonschema import Draft202012Validator
 
 from app.api.envelope import Envelope
+from app.api.errors import error_body
 from app.api.routes import declare
 from app.platform.clock import FrozenClock
 from app.platform.engine_jobs.opening import NotOpened, OpenTarget, submit_open
 from app.platform.engine_jobs.queue import JobSpec, QueuePolicy
-from app.platform.engine_jobs.save import ChangeText, NotDone, SaveRequest, save_spec, save_work
+from app.platform.engine_jobs.save import (
+    ChangeText,
+    NotDone,
+    SaveRequest,
+    save_spec,
+    save_work,
+)
 from app.platform.engine_jobs.save_text import paused_text
-from app.platform.engine_jobs.scheduler import Done, EngineJobs, Failed, JobContext, JobTicket, Work, WorkResult
-from app.platform.errors import ErrorCode, WritesPausedDetails, spec_for
+from app.platform.engine_jobs.scheduler import (
+    Done,
+    EngineJobs,
+    Failed,
+    JobContext,
+    JobTicket,
+    Work,
+    WorkResult,
+)
+from app.platform.engine_jobs.text import envelope_words
+from app.platform.errors import (
+    EngineStoppedDetails,
+    EngineUnavailableDetails,
+    ErrorCode,
+    JobCancelledDetails,
+    WritesPausedDetails,
+    error,
+    spec_for,
+)
 from app.workspaces.access import Unknown
 from tests.api.support import Counted, body, client, make_app
 from tests.host_paths import host
@@ -270,9 +294,51 @@ def test_an_engine_that_cannot_run_is_engine_unavailable_with_its_reason(scenari
     assert status == 503
     error = payload["error"]
     assert error["code"] == "ENGINE_UNAVAILABLE"
-    assert error["retryable"] is True
     assert error["details"] == {"reason": "incompatible"}
+    # S0203 (G1 lens L2-F3, the read side): the answer carries the reason's own words, composed at the edge, so the
+    # window shows them as they come and never words a reason itself; Try again cannot mend a damaged install.
+    assert error["message"] == "This installation is damaged."
+    assert error["next_step"] == "Please reinstall Finzytrack."
+    assert error["retryable"] is False
+    assert error["data_safe"] is True
     conforms(app, payload)
+
+
+@pytest.mark.parametrize(
+    "details",
+    [
+        EngineUnavailableDetails(reason="stopped_often"),
+        EngineUnavailableDetails(reason="cannot_start"),
+        EngineUnavailableDetails(reason="incompatible"),
+        EngineUnavailableDetails(reason="closing"),
+        EngineUnavailableDetails(reason="app_folder_missing"),
+        EngineStoppedDetails(reason="crashed"),
+        EngineStoppedDetails(reason="killed_by_system"),
+    ],
+    ids=lambda d: f"{type(d).__name__}-{d.reason}",
+)
+def test_S0203_the_edge_words_an_engine_answer_by_its_reason(details: object) -> None:
+    """The envelope's message, next step and Try again for each engine reason are `envelope_words`' (one text path,
+    G1 lens L2-F3); the data-safe sentence is never in the message (the window adds it from `data_safe`)."""
+    code = ErrorCode.ENGINE_UNAVAILABLE if isinstance(details, EngineUnavailableDetails) else ErrorCode.ENGINE_STOPPED
+    spec = spec_for(code)
+    assert spec is not None
+    words = envelope_words(details)
+    assert words is not None
+    body_ = error_body(spec, "r1", None, error(code, details))["error"]
+    assert (body_["message"], body_["next_step"], body_["retryable"]) == (
+        words.message,
+        words.next_step,
+        words.retryable,
+    )
+    assert "safe" not in body_["message"]
+
+
+def test_S0203_an_error_with_no_engine_reason_keeps_its_registry_words() -> None:
+    spec = spec_for(ErrorCode.JOB_CANCELLED)
+    assert spec is not None
+    body_ = error_body(spec, "r1", None, error(ErrorCode.JOB_CANCELLED, JobCancelledDetails(cannot_stop_ahead=False)))
+    assert (body_["error"]["message"], body_["error"]["next_step"]) == (spec.message, spec.next_step)
 
 
 @pytest.mark.error_code("CHANGE_OUTCOME_UNKNOWN")

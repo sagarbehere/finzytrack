@@ -142,7 +142,7 @@ describe('[L8.M-15] [CAP-NOTIFY-TOASTS] how long a toast stays (D4b)', () => {
       'src/components/app/useToasts.ts',
       'src/components/app/ToastHost.vue',
       'src/components/app/ToastCard.vue',
-      'src/app/errors/toasts.ts',
+      'src/app/errors/present.ts',
     ]
     for (const f of files) {
       const text = readFileSync(resolve(__dirname, '../../..', f), 'utf8')

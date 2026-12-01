@@ -1,6 +1,6 @@
 // [L9.M-3] [L8-14] [CAP-UI-UNSAVED-GUARD] [CAP-WS-SWITCH] [INV-33] Leaving a page with unsaved edits, in the real shell
 // and router over a fake sidecar (S0202; the owner's answer of 2026-12-01, "Two buttons everywhere (Recommended)"):
-// a page change (a sidebar link, a page shortcut, Back), ⌘R and Refresh, and a row of the ⌘O switcher list ask
+// a page change (a sidebar link, a page shortcut, Back) and a row of the ⌘O switcher list ask
 // "Discard unsaved changes?" first, Cancel focused. Cancel keeps the page and its edits and sends nothing; Discard
 // leaves. With no unsaved edits nothing is asked. A leave question still open when a switch's screen takes the page
 // is ended, and nothing follows from it. The page holding edits is stood in for by a component that registers a guard
@@ -161,33 +161,29 @@ describe('[L9.M-3] [CAP-UI-UNSAVED-GUARD] [INV-33] leaving the page', () => {
   })
 })
 
-describe('[L9.M-3] [CAP-UI-UNSAVED-GUARD] ⌘R and Refresh', () => {
-  it('ask with unsaved edits: Cancel does not reload; Discard reloads and leaves no lost-edits flag', async () => {
+describe('[L9-14] [INV-33] ⌘R and Refresh read the data on screen again (E10a, S0203)', () => {
+  // The owner's pick E10a (2026-12-01): ⌘R reads the page's data again instead of reloading the window, so the
+  // window, its messages and unsaved edits stay and nothing is asked (S0202's question on ⌘R went with the reload,
+  // its D11). Golden change: S0202 pinned "ask with unsaved edits; Discard reloads" and "reload at once".
+  it('ask nothing with unsaved edits, never reload, and read every query on screen again', async () => {
     const reload = vi.spyOn(window.location, 'reload').mockImplementation(() => undefined)
-    await shell()
+    const { server } = await shell()
     editor(ref(true))
-    expect(window.localStorage.getItem('ft/v1/app/unsaved')).toBe('{"workspace":"Personal"}')
-    key('r', { metaKey: true })
-    await settle()
-    expect(question()).not.toBeNull()
-    await answer('Cancel')
-    expect(reload).not.toHaveBeenCalled()
-    const refresh = document.querySelector<HTMLElement>('button[aria-label^="Refresh page"]')
-    refresh?.click()
-    await settle()
-    await answer('Discard')
-    expect(reload).toHaveBeenCalledTimes(1)
-    expect(window.localStorage.getItem('ft/v1/app/unsaved')).toBeNull()
-  })
-
-  it('reload at once with no unsaved edits', async () => {
-    const reload = vi.spyOn(window.location, 'reload').mockImplementation(() => undefined)
-    await shell()
-    editor(ref(false))
+    const boots = server.gets('/api/boot')
+    const switches = server.gets('/api/switch')
     key('r', { metaKey: true })
     await settle()
     expect(question()).toBeNull()
-    expect(reload).toHaveBeenCalledTimes(1)
+    expect(reload).not.toHaveBeenCalled()
+    expect(server.gets('/api/boot')).toBe(boots + 1)
+    expect(server.gets('/api/switch')).toBe(switches + 1)
+    expect(window.localStorage.getItem('ft/v1/app/unsaved')).toBe('{"workspace":"Personal"}')
+    const refresh = document.querySelector<HTMLElement>('button[aria-label^="Refresh page"]')
+    refresh?.click()
+    await settle()
+    expect(question()).toBeNull()
+    expect(reload).not.toHaveBeenCalled()
+    expect(server.gets('/api/boot')).toBe(boots + 2)
   })
 })
 

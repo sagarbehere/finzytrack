@@ -86,7 +86,7 @@ test.describe('[INV-33] keyboard only', () => {
     await expect(toasts(page).first()).toHaveCSS('outline-style', 'solid')
     await expect(toasts(page).first()).toHaveCSS('outline-width', '3px')
     await page.keyboard.press('Tab')
-    await expect(page.getByRole('button', { name: 'Try again' })).toBeFocused()
+    await expect(toasts(page).getByRole('button', { name: 'Try again' })).toBeFocused() // the toast's (the states' specimens have their own, S0203)
     await page.keyboard.press('Enter')
     await expect(toasts(page)).toHaveCount(0)
     await expect(trigger).toBeFocused()

@@ -35,6 +35,7 @@ import AccountRow from './AccountRow.vue'
 import DialogSpecimens from './DialogSpecimens.vue'
 import FormSpecimens from './FormSpecimens.vue'
 import GuardSpecimens from './GuardSpecimens.vue'
+import StateSpecimens from './StateSpecimens.vue'
 import ToastSpecimens from './ToastSpecimens.vue'
 import TypeBadge from './TypeBadge.vue'
 
@@ -307,21 +308,11 @@ const SELECT =
                   <p id="g-payee-error" class="-mt-1.5 text-sm text-destructive">Enter a payee.</p>
                 </section>
 
-                <section
-                  aria-labelledby="g-voice"
-                  class="flex flex-col gap-2 rounded-xl bg-card p-5 shadow-card md:col-span-2"
-                >
-                  <h3 id="g-voice" class="font-semibold">Empty and error text</h3>
-                  <p class="text-muted-foreground">
-                    No accounts match this filter. Clear the filter to see all accounts.
-                  </p>
-                  <p class="text-destructive">The ledger could not be read. Check the file, then try again.</p>
-                </section>
-
                 <DialogSpecimens />
                 <ToastSpecimens />
                 <FormSpecimens />
                 <GuardSpecimens />
+                <StateSpecimens />
               </div>
             </section>
           </PopupLayer>

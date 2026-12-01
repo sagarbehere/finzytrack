@@ -194,23 +194,44 @@ def cancelled_text(details: JobCancelledDetails) -> str:
     return CANNOT_STOP_FROM_HERE if details.cannot_stop_ahead else CANCELLED
 
 
-UNAVAILABLE: Final[tuple[tuple[str, str], ...]] = (
+@dataclass(frozen=True)
+class Words:
+    """What the window shows for an error: what happened, what to do next, and whether Try again can help."""
+
+    message: str
+    next_step: str
+    retryable: bool
+
+
+def _registry_words(code: ErrorCode) -> Words:
+    spec = spec_for(code)
+    if spec is None:  # pragma: no cover (the registry holds every code, by a test)
+        raise LookupError(code)
+    return Words(spec.message, spec.next_step, spec.retryable)
+
+
+UNAVAILABLE: Final[tuple[tuple[str, str, str | None, bool], ...]] = (
+    ("stopped_often", "The ledger engine stopped several times. Saving is off until it works again.", None, True),
     (
-        "stopped_often",
-        "The ledger engine stopped several times. Your ledger files are safe. Saving is off until it works again.",
+        "cannot_start",
+        "The ledger engine could not start. You can still look at your ledgers; saving changes is off.",
+        None,
+        True,
     ),
-    ("cannot_start", "The ledger engine could not start. You can still look at your ledgers; saving changes is off."),
-    ("incompatible", "This installation is damaged. Please reinstall Finzytrack."),
-    ("closing", CLOSING),
+    ("incompatible", "This installation is damaged.", "Please reinstall Finzytrack.", False),
+    ("closing", CLOSING, "No action is needed.", False),
     (
         "app_folder_missing",
-        "Finzytrack's data folder was removed or replaced while Finzytrack was open. Your ledger files are safe. "
+        "Finzytrack's data folder was removed or replaced while Finzytrack was open.",
         "Quit Finzytrack and open it again.",
+        False,
     ),
 )
 """§11's "no engine" row (`msg:unavailable.*`): the bound reached, failure-modes E1; E6's two texts (an engine that
 cannot start; an incompatible one, a damaged install); the app closing; the app folder not the one of the start
-(S0102, BL-0244)."""
+(S0102, BL-0244). Each reason: what happened, its own next step (None: the registry's "Try again in a moment…"), and
+whether Try again can help. "Your ledger files are safe." is not in them: the window adds it from `data_safe` (true for
+the code), as for every `ENGINE_STOPPED`, so it is said once (S0203)."""
 
 
 OPEN_REFUSED: Final = "Finzytrack cannot open this workspace."
@@ -276,9 +297,20 @@ def not_recorded_cause(errno: int | None) -> str:
     return base if errno is None else f"{base} The system answered: {recovery_text.system_answer(errno)}."
 
 
-def unavailable_text(details: EngineUnavailableDetails) -> str:
+def unavailable_words(details: EngineUnavailableDetails) -> Words:
     """`ENGINE_UNAVAILABLE` worded by its reason (§11; the registry's message is the code's short form)."""
-    return next(text for reason, text in UNAVAILABLE if reason == details.reason)
+    base = _registry_words(ErrorCode.ENGINE_UNAVAILABLE)
+    return next(
+        Words(message, next_step or base.next_step, retryable)
+        for reason, message, next_step, retryable in UNAVAILABLE
+        if reason == details.reason
+    )
+
+
+def unavailable_text(details: EngineUnavailableDetails) -> str:
+    """The reason's words as the window shows them, without the data-safe sentence it adds from `data_safe`."""
+    words = unavailable_words(details)
+    return f"{words.message} {words.next_step}"
 
 
 KILLED_BY_SYSTEM: Final = (
@@ -297,3 +329,17 @@ def stopped_text(details: EngineStoppedDetails) -> str:
     if spec is None:  # pragma: no cover (the registry holds every code, by a test)
         raise LookupError(ErrorCode.ENGINE_STOPPED)
     return spec.message
+
+
+def envelope_words(details: object) -> Words | None:
+    """The words the API edge puts in an error's envelope (G1 lens L2-F3's read side, S0203: one path, so the window
+    shows the server's composed words and never words a reason itself): an engine code by its reason; None keeps the
+    registry's words."""
+    match details:
+        case EngineUnavailableDetails():
+            return unavailable_words(details)
+        case EngineStoppedDetails():
+            base = _registry_words(ErrorCode.ENGINE_STOPPED)
+            return Words(stopped_text(details), base.next_step, base.retryable)
+        case _:
+            return None

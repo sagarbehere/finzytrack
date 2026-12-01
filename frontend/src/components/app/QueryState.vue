@@ -1,0 +1,143 @@
+<script setup lang="ts" generic="T">
+// One read's region on a list page (ADR-0035's QueryState; L9-14, BL-0092's read side; S0203, the owner's picks on
+// the batch 5 mock-up, 2026-12-01), under the page's filters. What it shows comes from `useQueryState` (INV-12):
+// - E6a: data whose last re-read failed stays, under a warning strip "Could not update the <noun>. Showing what was
+//   read at 14:32." with Try again (never shown as current, never replaced by an error);
+// - E5a: a first read that failed: ErrorState in place of the card;
+// - otherwise the card holding one table, its header row (`#head`) kept in every state: E1a skeleton rows while it
+//   loads (a hidden "Loading <noun>…" for screen readers, "Still working…" after the display delay, E2a), the
+//   `#empty` slot (E4a, an EmptyState) or the data (the default slot); E3 "E3a plus a bar": a thin bar runs across
+//   the top of the card while the data on screen is read again (still under `prefers-reduced-motion`), and the page
+//   puts `UpdatingNote` beside its title.
+// Keyboard (INV-33): nothing here takes focus by itself. Try again in the error moves focus to the page's heading
+// (`h1` of the enclosing `main`, `tabindex="-1"`) while it reads, and back to Try again if it fails again.
+import { TriangleAlert } from '@lucide/vue'
+import { nextTick, ref, watch } from 'vue'
+
+import { Button } from '../ui/button'
+import { clockTime } from './clockTime'
+import ErrorState from './ErrorState.vue'
+import { STILL_WORKING } from './timing'
+import type { QueryStateView } from './useQueryState'
+
+const props = withDefaults(
+  defineProps<{
+    state: QueryStateView<T>
+    /** What is read, in the plural: "accounts" ("Loading accounts…", "Could not update the accounts."). */
+    noun: string
+    /** The table's columns (the skeleton's cells, the empty row's span). */
+    columns: number
+    /** Skeleton rows while it loads. */
+    rows?: number
+    /** The heading Try again moves focus to; by default the enclosing `main`'s `h1[tabindex="-1"]`. */
+    heading?: (() => HTMLElement | null) | null
+  }>(),
+  { rows: 5, heading: null },
+)
+defineSlots<{
+  head(): unknown
+  empty(): unknown
+  default(props: { data: T }): unknown
+}>()
+
+const root = ref<HTMLElement | null>(null)
+const errorState = ref<InstanceType<typeof ErrorState> | null>(null)
+let pressed = false
+
+function retryFromError(): void {
+  pressed = true
+  props.state.retry()
+  void nextTick(() => {
+    const heading =
+      props.heading?.() ?? root.value?.closest('main')?.querySelector<HTMLElement>('h1[tabindex="-1"]') ?? null
+    heading?.focus()
+  })
+}
+
+watch(
+  () => props.state.kind.value,
+  (kind) => {
+    if (kind === 'error' && pressed)
+      void nextTick(() => {
+        errorState.value?.focusRetry()
+      })
+    if (kind !== 'idle' && kind !== 'loading') pressed = false
+  },
+)
+</script>
+
+<template>
+  <div ref="root" class="flex flex-col gap-3">
+    <div
+      v-if="props.state.stale.value && props.state.kind.value !== 'error'"
+      class="bg-notice-warning text-notice-warning-foreground flex flex-wrap items-center gap-x-3 gap-y-2 rounded-lg px-3.5 py-2.5 text-sm"
+    >
+      <TriangleAlert class="size-4 shrink-0" aria-hidden="true" />
+      <p role="alert" class="min-w-0 flex-1">
+        Could not update the {{ props.noun }}. Showing what was read at {{ clockTime(props.state.stale.value.readAt) }}.
+      </p>
+      <Button
+        variant="outline"
+        size="sm"
+        :aria-busy="props.state.fetching.value ? 'true' : 'false'"
+        @click="props.state.retry()"
+        >Try again</Button
+      >
+    </div>
+    <ErrorState
+      v-if="props.state.kind.value === 'error' && props.state.error.value"
+      ref="errorState"
+      :error="props.state.error.value.facts"
+      :at="props.state.error.value.at"
+      :busy="props.state.fetching.value"
+      @retry="retryFromError"
+    />
+    <div
+      v-else
+      :aria-busy="props.state.kind.value === 'loading' ? 'true' : 'false'"
+      class="bg-card shadow-card relative overflow-x-auto rounded-xl"
+    >
+      <div
+        v-if="props.state.updating.value"
+        role="progressbar"
+        :aria-label="`Updating the ${props.noun}`"
+        class="bg-primary/15 absolute inset-x-0 top-0 h-0.75 overflow-hidden"
+      >
+        <div class="bg-primary motion-safe:animate-reread h-full w-1/3" />
+      </div>
+      <p role="status" class="sr-only">
+        {{ props.state.kind.value === 'loading' ? `Loading ${props.noun}…` : '' }}
+      </p>
+      <table class="text-table w-full border-collapse">
+        <thead>
+          <slot name="head" />
+        </thead>
+        <tbody v-if="props.state.kind.value === 'loading'" aria-hidden="true">
+          <tr v-for="row in props.rows" :key="row" class="border-hairline border-t">
+            <td v-for="cell in props.columns" :key="cell" class="py-cell-y px-3 first:pl-5.5 last:pr-5.5">
+              <span
+                class="bg-muted block h-3.5 rounded motion-safe:animate-pulse"
+                :class="cell === 1 ? 'w-2/3' : 'w-1/2'"
+              />
+            </td>
+          </tr>
+        </tbody>
+        <tbody v-else-if="props.state.kind.value === 'empty'">
+          <tr class="border-hairline border-t">
+            <td :colspan="props.columns"><slot name="empty" /></td>
+          </tr>
+        </tbody>
+        <tbody v-else-if="props.state.kind.value === 'data' && props.state.data.value !== undefined">
+          <slot :data="props.state.data.value" />
+        </tbody>
+      </table>
+      <p
+        v-if="props.state.kind.value === 'loading' && props.state.slow.value"
+        role="status"
+        class="text-muted-foreground border-hairline border-t px-5.5 py-2.5 text-sm"
+      >
+        {{ STILL_WORKING }}
+      </p>
+    </div>
+  </div>
+</template>

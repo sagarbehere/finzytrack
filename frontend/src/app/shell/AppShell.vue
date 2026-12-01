@@ -14,11 +14,18 @@
 // closes when the open workspace changes. Unsaved edits (S0202): a row of the switcher list asks "Discard unsaved
 // changes?" before its press, so nothing is unmounted before the user answered (L8-14); a leave question still open
 // when a switch's or a quit's screen takes the page is ended (answered "stay") and nothing follows from it; the
-// lost-edits flag and its notice at the next start are `unsavedFlag.ts`'s (BL-0097).
+// lost-edits flag and its notice at the next start are `unsavedFlag.ts`'s (BL-0097). The error dialog (S0203,
+// BL-0352): one ErrorHost; modal-class errors open it, a conflict's Reload reads the page's data again (as ⌘R, which
+// since E10a reads the data on screen again and asks nothing); it closes, as the toasts do, when the open workspace
+// changes; the sink is told which workspace is open, so another workspace's error is never shown here; Copy
+// diagnostics builds its summary from the boot's facts and the page's title.
 import { computed, nextTick, ref, shallowRef, watch, watchEffect } from 'vue'
 import { useRoute } from 'vue-router'
 
 import ConfirmHost from '../../components/app/ConfirmHost.vue'
+import { provideDiagnostics } from '../../components/app/diagnostics'
+import ErrorHost from '../../components/app/ErrorHost.vue'
+import { closeErrorDialog } from '../../components/app/useErrorDialog'
 import PopupLayer from '../../components/app/PopupLayer.vue'
 import ToastHost from '../../components/app/ToastHost.vue'
 import { dismissAllToasts, focusToasts } from '../../components/app/useToasts'
@@ -26,7 +33,8 @@ import { abortLeaveQuestions, confirmLeaveAll, discardEdits } from '../../compon
 import { TooltipProvider } from '../../components/ui/tooltip'
 import BootScreen from '../boot/BootScreen.vue'
 import { useErrors } from '../errors'
-import { showErrorToasts } from '../errors/toasts'
+import { diagnosticsPort } from '../errors/diagnostics'
+import { showErrors } from '../errors/present'
 import { useNotices } from '../notices'
 import { browserStorage } from '../../platform/storage'
 import { bootHeading, useBoot, type ShellBoot } from '../boot/useBoot'
@@ -60,8 +68,8 @@ watchEffect(() => {
     notices.show({ id: `boot-notice-${String(shownBootNotices)}`, tone: 'info', title, body: '' }) // once: a dismissed one stays dismissed
   }
 })
-// S0198: the errors the app records from now on show as toasts (the error path's presentation, ARCHITECTURE.md §6.4).
-showErrorToasts(useErrors())
+// S0198, S0203: the errors the app records from now on show as toasts or in the error dialog (ARCHITECTURE.md §6.4).
+const errors = useErrors()
 const sw = useSwitch()
 const quit = useQuit()
 const quitScreen = computed(() => {
@@ -87,9 +95,17 @@ const bootCard = computed((): Exclude<ShellBoot, { kind: 'ready' }> | null => {
 const ready = computed(() => {
   if (unknown.value !== null || quitScreen.value !== null || switchScreen.value !== null) return null
   const s = sw.shell.value
-  if (s.kind === 'open') return { kind: 'ready' as const, workspace: s.workspace }
-  return view.value.kind === 'ready' ? view.value : null
+  if (s.kind === 'open') return { kind: 'ready' as const, workspace: s.workspace, key: s.workspace.key }
+  return view.value.kind === 'ready' ? { ...view.value, key: boot.facts.value.workspaceKey } : null
 })
+// S0203 (BL-0352): only the open workspace's errors are shown; with none open, none.
+watch(
+  () => ready.value?.key ?? null,
+  (key) => {
+    errors.setOpenWorkspace(key)
+  },
+  { immediate: true },
+)
 /** A switch or a quit runs, or is not known yet: the page shortcuts, ⌘O and ⌘R do nothing (the switch mock-up's
  * Keyboard board). */
 const busy = computed(() => unknown.value !== null || quitScreen.value !== null || switchScreen.value?.busy === true)
@@ -98,7 +114,10 @@ const busy = computed(() => unknown.value !== null || quitScreen.value !== null 
 watch(
   () => ready.value?.workspace.path ?? null,
   (now, before) => {
-    if (before !== null && now !== before) dismissAllToasts()
+    if (before !== null && now !== before) {
+      dismissAllToasts()
+      closeErrorDialog()
+    }
   },
 )
 const workspace = computed(() => {
@@ -132,6 +151,22 @@ watchEffect(() => {
 
 const actions = useShellActions()
 const { apple } = usePlatform()
+showErrors(errors, {
+  reload: () => {
+    actions.refresh()
+  },
+})
+provideDiagnostics(
+  diagnosticsPort(
+    () => ({
+      appVersion: boot.facts.value.version,
+      appPhase: boot.facts.value.phase,
+      page: ready.value === null ? null : (route.meta.title ?? null),
+      workspaceOpen: ready.value !== null,
+    }),
+    apple,
+  ),
+)
 const helpOpen = ref(false)
 const workspaceOpen = ref(false)
 /** The switcher list's refused press (S0196), shown in the list; cleared when it opens or closes and by a new press. */
@@ -226,7 +261,7 @@ function run(action: ShortcutAction): void {
     return
   }
   if (action.kind === 'refresh') {
-    void actions.refresh()
+    actions.refresh()
     return
   }
   if (action.kind === 'escape') {
@@ -329,6 +364,8 @@ useShortcuts(apple, run)
       <ConfirmHost />
       <!-- The one host of the toasts (S0198), outside the main region and the dialogs. -->
       <ToastHost :apple="apple" />
+      <!-- The one host of the error dialog (S0203), outside the main region. -->
+      <ErrorHost />
     </div>
   </TooltipProvider>
 </template>

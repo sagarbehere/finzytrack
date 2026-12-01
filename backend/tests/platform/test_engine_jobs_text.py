@@ -25,15 +25,22 @@ from app.platform.engine_jobs.text import (
     SWITCH_FINISHING,
     SWITCHING,
     QuitFacts,
+    Words,
     cancelled_text,
     describe,
+    envelope_words,
     notice,
     quit_view,
     stopped_text,
     switch_text,
     unavailable_text,
+    unavailable_words,
 )
-from app.platform.errors import EngineStoppedDetails, EngineUnavailableDetails, JobCancelledDetails
+from app.platform.errors import (
+    EngineStoppedDetails,
+    EngineUnavailableDetails,
+    JobCancelledDetails,
+)
 
 POLICY = QueuePolicy()
 NOW = 100.0
@@ -197,25 +204,57 @@ def test_a_background_job_queued_carries_no_advice_so_the_notice_shows() -> None
 
 
 @pytest.mark.parametrize(
-    ("reason", "text"),
+    ("reason", "message", "next_step", "retryable"),
     [
         (
             "stopped_often",
-            "The ledger engine stopped several times. Your ledger files are safe. Saving is off until it works again.",
+            "The ledger engine stopped several times. Saving is off until it works again.",
+            "Try again in a moment. If it happens again, copy the diagnostics and report a problem.",
+            True,
         ),
         (
             "cannot_start",
             "The ledger engine could not start. You can still look at your ledgers; saving changes is off.",
+            "Try again in a moment. If it happens again, copy the diagnostics and report a problem.",
+            True,
         ),
-        ("incompatible", "This installation is damaged. Please reinstall Finzytrack."),
-        ("closing", "Finzytrack is closing."),
+        ("incompatible", "This installation is damaged.", "Please reinstall Finzytrack.", False),
+        ("closing", "Finzytrack is closing.", "No action is needed.", False),
+        (
+            "app_folder_missing",
+            "Finzytrack's data folder was removed or replaced while Finzytrack was open.",
+            "Quit Finzytrack and open it again.",
+            False,
+        ),
     ],
 )
-def test_the_engine_unavailable_answer_is_worded_by_its_reason(reason: str, text: str) -> None:
+def test_the_engine_unavailable_answer_is_worded_by_its_reason(
+    reason: str, message: str, next_step: str, retryable: bool
+) -> None:
     """§11's "no engine" row (`msg:unavailable.*`): the bound reached, failure-modes E1; E6's text for an engine that
-    cannot start (S0058 verifier F8).
-    The registry's message is the code's short form; these are the words the UI shows for each reason (BL-0092)."""
-    assert unavailable_text(EngineUnavailableDetails(reason=reason)) == text  # type: ignore[arg-type]
+    cannot start (S0058 verifier F8). The words the window shows for each reason (BL-0092), in one place (G1 lens
+    L2-F3, S0203): what happened, then what to do, and whether Try again can help. "Your ledger files are safe." is
+    never in them: the UI adds it from `data_safe`, as for `ENGINE_STOPPED`, so it is never said twice."""
+    words = unavailable_words(EngineUnavailableDetails(reason=reason))  # type: ignore[arg-type]
+    assert words == Words(message, next_step, retryable)
+    assert unavailable_text(EngineUnavailableDetails(reason=reason)) == f"{message} {next_step}"  # type: ignore[arg-type]
+    assert "safe" not in words.message
+
+
+def test_S0203_the_envelope_words_come_from_the_details_and_nowhere_else() -> None:
+    """G1 lens L2-F3's read side (S0203): the edge asks `envelope_words` for the words of an error with details; the
+    engine codes' reasons are worded here, every other error keeps its registry words (None)."""
+    stopped = envelope_words(EngineStoppedDetails(reason="killed_by_system"))
+    assert stopped is not None
+    assert stopped.message == stopped_text(EngineStoppedDetails(reason="killed_by_system"))
+    assert stopped.retryable is True
+    crashed = envelope_words(EngineStoppedDetails(reason="crashed"))
+    assert crashed is not None
+    assert crashed.message == "The ledger engine stopped while working on this."
+    unavailable = envelope_words(EngineUnavailableDetails(reason="closing"))
+    assert unavailable == unavailable_words(EngineUnavailableDetails(reason="closing"))
+    assert envelope_words(JobCancelledDetails(cannot_stop_ahead=False)) is None
+    assert envelope_words(None) is None
 
 
 @pytest.mark.parametrize(

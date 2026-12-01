@@ -14,10 +14,10 @@ import IconButton from '../../components/app/IconButton.vue'
 import PageTabs from '../../components/app/PageTabs.vue'
 import { Button } from '../../components/ui/button'
 import { useErrors } from '../errors'
-import { showErrorToasts } from '../errors/toasts'
+import { showErrors } from '../errors/present'
 import AddPriceForm from './AddPriceForm.vue'
 
-showErrorToasts(useErrors())
+showErrors(useErrors())
 
 const TABS = [
   { id: 'prices', label: 'Prices' },

@@ -29,6 +29,7 @@ from app.api.container import ContainerFactory, RequestContext
 from app.api.envelope import STATE_KEY, Meta, context_of, meta_of
 from app.domain.errors import DomainError, ErrorClass
 from app.domain.errors import Issue as DomainIssue
+from app.platform.engine_jobs.text import Words, envelope_words
 from app.platform.errors import ErrorCode, ErrorSpec, details_fit, spec_for, specs
 from app.platform.observability import bound_context
 from app.platform.observability.events import API_INTERNAL_ERROR
@@ -110,15 +111,18 @@ def _error_shape(spec: ErrorSpec) -> type[BaseModel]:
 
 def error_body(spec: ErrorSpec, request_id: str, ctx: RequestContext | None, err: DomainError | None) -> dict[str, Any]:
     details = err.details if err is not None else None
+    # An engine code is worded by its reason (S0203, G1 lens L2-F3's read side): the window shows these words as they
+    # come and never words a reason itself; every other error keeps its registry words.
+    words = envelope_words(details) or Words(spec.message, spec.next_step, spec.retryable)
     return {
         "error": {
             "code": str(spec.code),
             "class": spec.error_class.value,
-            "message": spec.message,
+            "message": words.message,
             "data_safe": spec.data_safe,
-            "next_step": spec.next_step,
+            "next_step": words.next_step,
             "issues": [dataclasses.asdict(i) for i in (err.issues if err is not None else ())],
-            "retryable": spec.retryable,
+            "retryable": words.retryable,
             "retry_after_ms": None,
             "details": dataclasses.asdict(details) if details is not None else None,  # pyright: ignore[reportArgumentType] (a registry dataclass, checked by details_fit)
             "correlation_id": request_id,

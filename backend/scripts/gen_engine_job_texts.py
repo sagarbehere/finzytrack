@@ -224,7 +224,7 @@ JOB: tuple[Row, ...] = (
     ),
     *(
         (f"msg:unavailable.{reason}", f"`ENGINE_UNAVAILABLE {{{reason}}}`", lambda r=reason: _unavailable(r))
-        for reason, _ in jt.UNAVAILABLE
+        for reason, *_ in jt.UNAVAILABLE
     ),
     (
         "msg:stopped.killed_by_system",

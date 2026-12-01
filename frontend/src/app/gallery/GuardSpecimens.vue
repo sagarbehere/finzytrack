@@ -1,10 +1,11 @@
 <script setup lang="ts">
 // The gallery's unsaved-change guards (S0202; the owner's answers of 2026-12-01: "Two buttons everywhere
 // (Recommended)" and "Name the workspace"): one question, "Discard unsaved changes?" with Cancel focused, before a tab
-// switch (PageTabs over a guarded editor), and before a page leave, a workspace switch and ⌘R, which the buttons below
-// stand in for (the gallery has no router, switcher or reload: each asks through `confirmLeaveAll` as the shell does,
-// and says what would have happened); and the notice band's lost-edits notice as the next start shows it. Every word
-// and name is invented (INV-23).
+// switch (PageTabs over a guarded editor), and before a page leave, a workspace switch and the window's close request
+// (BL-0095), which the buttons below stand in for (the gallery has no router, switcher or window to close: each asks
+// through `confirmLeaveAll` as the shell does, and says what would have happened); and the notice band's lost-edits
+// notice as the next start shows it. ⌘R asks nothing since S0203 (E10a: it reads the data again and keeps the edits).
+// Every word and name is invented (INV-23).
 import { ref } from 'vue'
 
 import PageTabs from '../../components/app/PageTabs.vue'
@@ -42,7 +43,7 @@ if (notice !== null) notices.show(notice)
     <div class="flex flex-wrap items-center gap-2 border-t border-border pt-4">
       <Button variant="outline" @click="leave('Left for Budgets.')">Open Budgets</Button>
       <Button variant="outline" @click="leave('Switched to Business.')">Switch to Business</Button>
-      <Button variant="outline" @click="leave('Reloaded the window.')">Reload</Button>
+      <Button variant="outline" @click="leave('Closed the window.')">Close the window</Button>
       <p role="status" class="text-sm text-muted-foreground">{{ status }}</p>
     </div>
     <div class="overflow-hidden rounded-lg border border-border">

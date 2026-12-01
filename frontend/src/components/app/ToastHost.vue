@@ -6,7 +6,7 @@
 // Over a modal dialog (D6i): Reka hides everything outside the dialog from assistive technology except elements that
 // carry `aria-live` when it opens, so this wrapper carries `aria-live="off"` (it announces nothing itself; the toaster
 // inside it is the polite live region) and is always in the page; Reka also sets `pointer-events: none` on the body,
-// so the wrapper sets them back for the toasts; and ConfirmDialog and DialogShell ignore an outside click on a toast.
+// so the wrapper sets them back for the toasts; and ConfirmDialog, DialogShell and ErrorDialog ignore an outside click on a toast.
 // The keyboard (D5a): ⌥T / Alt+T (the shell's keymap, which keeps it silent in fields and under a dialog) focuses the
 // newest toast; Tab moves through each toast's action and Dismiss, then the next toast, then "Dismiss all"; Esc, a
 // press of a toast's button, or the last toast closing under focus gives focus back to where it was. vue-sonner's own
@@ -127,7 +127,7 @@ function onClick(e: MouseEvent): void {
   if (e.target instanceof Element && e.target.closest('button') !== null && cameFrom !== null) giveBack()
 }
 
-/** The mark ConfirmDialog and DialogShell look for: a press inside it is not an outside click (modalPresence.ts). */
+/** The mark ConfirmDialog, DialogShell and ErrorDialog look for: a press inside it is not an outside click (modalPresence.ts). */
 const HOST_MARK = { 'data-ft-toasts': '' }
 
 // The wrapper's listeners are delegated from the toasts' own buttons and items (the wrapper itself is no control).

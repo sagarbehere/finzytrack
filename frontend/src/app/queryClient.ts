@@ -5,7 +5,9 @@
 // elsewhere and a `gcTime: Infinity` anywhere (eslint.config.js, tests/unit/gates.test.ts).
 // Ledger-derived data stays fresh until an event invalidates it (`staleTime: Infinity`; the event invalidation is
 // BL-0323), and Retry is the user's (§6.4), so nothing retries by itself. Every query or mutation error goes to the
-// one error path (src/app/errors), except a cancelled one and one whose query asks for its error as state.
+// one error path (src/app/errors), except a cancelled one and one whose query asks for its error as state. A query's
+// error goes with its workspace (the key's `ws`: the sink drops another workspace's), when it failed, and its Retry:
+// the query read again, joining a read already running (S0203, BL-0352).
 // Stated limit: eviction can remove an unobserved query while `fetchQuery`/`ensureQueryData` is fetching it, which
 // cancels that fetch (the caller gets a CancelledError); a screen reads through `useQuery`, whose query is observed.
 import {
@@ -43,18 +45,26 @@ export function createAppQueryClient(bounds: CacheBounds, sink: ErrorSink): Quer
   if (!Number.isSafeInteger(maxQueries) || maxQueries < 1)
     throw new Error(`maxQueries must be a positive whole number, not ${String(maxQueries)}`)
 
-  const present = (error: unknown, meta: { errors?: 'state' } | undefined) => {
-    if (error instanceof CancelledError || meta?.errors === 'state') return
-    sink.present(error)
-  }
+  const shown = (error: unknown, meta: { errors?: 'state' } | undefined) =>
+    !(error instanceof CancelledError) && meta?.errors !== 'state'
+  let client: QueryClient | null = null
   const queryCache = new QueryCache({
     onError: (error, query) => {
-      present(error, query.meta)
+      if (!shown(error, query.meta)) return
+      const key = query.queryKey
+      const ws = key[0] === 'ws' && typeof key[1] === 'string' ? key[1] : undefined
+      sink.present(error, {
+        ...(ws === undefined ? {} : { workspace: ws }),
+        at: query.state.errorUpdatedAt,
+        retry: () => {
+          void client?.refetchQueries({ queryKey: key, exact: true }, { cancelRefetch: false })
+        },
+      })
     },
   })
   const mutationCache = new MutationCache({
     onError: (error, _variables, _context, mutation) => {
-      present(error, mutation.meta)
+      if (shown(error, mutation.meta)) sink.present(error)
     },
   })
 
@@ -72,7 +82,7 @@ export function createAppQueryClient(bounds: CacheBounds, sink: ErrorSink): Quer
     }
   })
 
-  return new QueryClient({
+  client = new QueryClient({
     queryCache,
     mutationCache,
     defaultOptions: {
@@ -80,6 +90,7 @@ export function createAppQueryClient(bounds: CacheBounds, sink: ErrorSink): Quer
       mutations: { gcTime: gcTimeMs, retry: false },
     },
   })
+  return client
 }
 
 export function installQueryClient(app: App, client: QueryClient): void {

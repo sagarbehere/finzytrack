@@ -135,6 +135,16 @@
   --text-caption: 13px; /* secondary cells: a row's currencies */
   --text-badge: 12px;
   --tracking-title: -0.02em;
+  /* The re-read bar (S0203, the owner's "E3a plus a bar"): a short stripe runs across the top of the table's card. */
+  --animate-reread: reread 1.2s ease-in-out infinite;
+  @keyframes reread {
+    from {
+      translate: -100% 0;
+    }
+    to {
+      translate: 300% 0;
+    }
+  }
 }
 
 @theme inline {

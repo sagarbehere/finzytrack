@@ -1,5 +1,5 @@
-// Whether a modal dialog is open (S0198): ConfirmDialog and DialogShell, the only two dialogs the app draws (the lint
-// refuses the vendored dialog and Reka's dialog parts elsewhere; S0197), report while they are open. The toasts read it:
+// Whether a modal dialog is open (S0198): ConfirmDialog, DialogShell and ErrorDialog (S0203), the only dialogs the app
+// draws (the lint refuses the vendored dialog and Reka's dialog parts elsewhere; S0197), report while they are open. The toasts read it:
 // their timers wait while a dialog is open (the owner's picks D4b and D6i, 2026-12-01), since the keyboard cannot
 // reach a toast until the dialog closes. A count, so stacked dialogs (a discard question over a form) add up.
 import { computed, onScopeDispose, shallowRef, watch, type Ref } from 'vue'

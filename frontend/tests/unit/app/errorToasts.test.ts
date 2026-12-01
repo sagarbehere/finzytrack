@@ -1,6 +1,6 @@
-// [L9-13] [L8.M-15] [L2-05] The error path shows its errors as toasts (ARCHITECTURE.md §6.4; S0198; the owner,
-// 2026-12-01: until the error modal row lands, modal-class errors show as error toasts that stay, in the error's own
-// words). Every error the sink records is shown once, in its own words (what happened, then the next step), and stays
+// [L9-13] [L8.M-15] [L2-05] [BL-0352] The error path shows its errors as toasts and in the error dialog
+// (ARCHITECTURE.md §6.4; S0198; S0203: modal-class errors open the error dialog, the owner's pick E8a, 2026-12-01; with
+// no dialog host, or another error open, they show as error toasts that stay, in the error's own words). Every error the sink records is shown once, in its own words (what happened, then the next step), and stays
 // until dismissed (D4b: errors stay). The same error again is the same toast with its count. Errors a screen shows
 // itself (a query with `meta.errors: 'state'`, the boot's) never reach the sink.
 import { afterEach, describe, expect, it } from 'vitest'
@@ -8,7 +8,13 @@ import { effectScope, nextTick } from 'vue'
 
 import { clientError } from '../../../src/api/errors'
 import { createErrorSink, NOTICE_HISTORY } from '../../../src/app/errors'
-import { showErrorToasts } from '../../../src/app/errors/toasts'
+import { showErrors } from '../../../src/app/errors/present'
+import {
+  claimErrorHost,
+  closeErrorDialog,
+  openDialogError,
+  releaseErrorHost,
+} from '../../../src/components/app/useErrorDialog'
 import { dismissAllToasts, toastEntries } from '../../../src/components/app/useToasts'
 
 const scopes: ReturnType<typeof effectScope>[] = []
@@ -22,7 +28,7 @@ function wired() {
   const scope = effectScope()
   scopes.push(scope)
   scope.run(() => {
-    showErrorToasts(sink)
+    showErrors(sink)
   })
   return sink
 }
@@ -46,7 +52,7 @@ describe('[L9-13] errors become toasts', () => {
     ])
   })
 
-  it('a modal-class error (internal) shows as an error toast that stays, until the error modal exists', async () => {
+  it('a modal-class error (internal) with no dialog host shows as an error toast that stays', async () => {
     const sink = wired()
     sink.present(new Error('a bug')) // not an AppError: CLIENT_UNEXPECTED, class internal
     await nextTick()
@@ -95,12 +101,88 @@ describe('[L9-13] errors become toasts', () => {
     const scope = effectScope()
     scopes.push(scope)
     scope.run(() => {
-      showErrorToasts(sink)
+      showErrors(sink)
     })
     await nextTick()
     expect(shown()).toEqual([])
     sink.present(clientError('CLIENT_DECODE')) // news: only it shows
     await nextTick()
     expect(shown().map((t) => t.title)).toEqual(['Finzytrack received an answer it could not read.'])
+  })
+})
+
+describe('[BL-0352] the error dialog and Try again (S0203)', () => {
+  const host = Symbol('test host')
+  afterEach(() => {
+    releaseErrorHost(host)
+    closeErrorDialog()
+  })
+
+  it('a modal-class error opens the dialog, and no toast', async () => {
+    claimErrorHost(host)
+    const sink = wired()
+    sink.present(new Error('a bug'))
+    await nextTick()
+    expect(openDialogError.value?.facts.code).toBe('CLIENT_UNEXPECTED')
+    expect(shown()).toEqual([])
+  })
+
+  it('the same code again counts in the open dialog; another modal-class error waits as a sticky toast', async () => {
+    claimErrorHost(host)
+    const sink = wired()
+    sink.present(new Error('one'))
+    await nextTick()
+    sink.present(new Error('two'))
+    await nextTick()
+    expect(openDialogError.value?.count).toBe(2)
+    sink.present(clientError('CLIENT_DECODE'))
+    await nextTick()
+    expect(openDialogError.value?.facts.code).toBe('CLIENT_UNEXPECTED')
+    expect(shown()).toEqual([
+      {
+        tone: 'error',
+        title: 'Finzytrack received an answer it could not read.',
+        body: 'Reload the window. If it happens again, report a problem.',
+        count: 1,
+        sticky: true,
+      },
+    ])
+  })
+
+  it("a conflict's dialog gets Reload; another class gets none", async () => {
+    claimErrorHost(host)
+    const sink = createErrorSink()
+    const scope = effectScope()
+    scopes.push(scope)
+    let reloads = 0
+    scope.run(() => {
+      showErrors(sink, { reload: () => (reloads += 1) })
+    })
+    sink.present(clientError('CLIENT_WRONG_WORKSPACE')) // class conflict
+    await nextTick()
+    openDialogError.value?.reload?.()
+    expect(reloads).toBe(1)
+    closeErrorDialog()
+    sink.present(new Error('internal'))
+    await nextTick()
+    expect(openDialogError.value?.reload).toBeNull()
+  })
+
+  it('a retryable error with a Retry gets Try again, which reads again and closes the toast', async () => {
+    const sink = wired()
+    let reads = 0
+    sink.present(clientError('CLIENT_NETWORK'), { retry: () => (reads += 1) })
+    await nextTick()
+    const [toast] = toastEntries.value
+    expect(toast?.action?.label).toBe('Try again')
+    toast?.action?.run()
+    expect(reads).toBe(1)
+  })
+
+  it('a non-retryable error gets no Try again, even with a Retry', async () => {
+    const sink = wired()
+    sink.present(clientError('CLIENT_DECODE'), { retry: () => undefined })
+    await nextTick()
+    expect(toastEntries.value[0]?.action).toBeUndefined()
   })
 })

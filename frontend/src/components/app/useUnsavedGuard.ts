@@ -1,7 +1,7 @@
 // The one unsaved-change guard (ADR-0035 and its amendment of 2026-12-01; L9.M-3, L9.M-1; S0202). An editor calls
 // `useUnsavedGuard(dirty)` in its setup; while the component lives, its `dirty` is in one registry, and every way of
 // leaving asks the one question "Discard unsaved changes?" (Cancel focused, through `useConfirm`) before the edits go:
-// - a route leave to another page (the router's guard, `app/router.ts`), ⌘R and Refresh (`useShellActions`), a
+// - a route leave to another page (the router's guard, `app/router.ts`), a
 //   workspace switch from the list (`AppShell`) and, through BL-0095, the window's close request: `confirmLeaveAll()`,
 //   one question however many guards are dirty;
 // - a tab switch: `PageTabs` asks the guards inside its panel (`provideTabGuards`);
@@ -117,7 +117,7 @@ async function askLeave(): Promise<boolean> {
   }
 }
 
-/** Ask once before leaving every guarded editor (a route leave, ⌘R, a switch, the window's close request): true at
+/** Ask once before leaving every guarded editor (a route leave, a switch, the window's close request): true at
  * once when none is dirty, else the user's answer. A leave asked while the leave question is open waits for the same
  * answer (a second navigation, such as a mouse back button, is then the one the router follows; S0202 verifier V3);
  * `ask.signal` aborted answers this caller false. */
@@ -146,7 +146,7 @@ export function abortLeaveQuestions(): void {
   for (const c of leaving) c.abort()
 }
 
-/** After the user pressed Discard and right before the edits go on purpose (⌘R's reload, a switch press): the guards
+/** After the user pressed Discard and right before the edits go on purpose (a switch press): the guards
  * registered now count as clean until their edits change, so `beforeunload` asks nothing more and the lost-edits flag
  * is removed. The returned function undoes it, when the leave did not happen after all (a refused switch press). */
 export function discardEdits(): () => void {
