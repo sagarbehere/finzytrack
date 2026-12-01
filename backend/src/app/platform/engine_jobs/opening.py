@@ -7,9 +7,12 @@ save is offered: the save's gate refuses `mirror_stale` while no fresh generatio
 an outside edit. `submit_open` queues it as the switch's own job (waited-for); its value is:
 
 - **`Opened`**: the engine loaded the ledger and published its generation (`published`), or found the published one
-  fresh (`fresh`); `mirror_ready` says whether saves can pass the gate. A load whose build was not published
-  (`inexact`, `incomplete`, `replaced`) is `Opened` too, with `mirror_ready` False: the caller opens the workspace
-  `WARMING` (ADR-0015) and saves stay refused until a generation is published.
+  fresh (`fresh`): saves can pass the gate (publish.md §7).
+- **`NotPrepared(why)`** (S0205; owner, 2026-12-01: "W1: refuse the open (Recommended)"; ADR-0015 amendment): the
+  load's build could not be put in place (`inexact`: a sum the mirror would have to round; `replaced`: the entry at
+  the new generation's name was not the file the build made; `incomplete`: a build that left a table out, none since
+  S0086). The open is refused with its reason, never recorded `WARMING`; no try again: the same ledger builds the same
+  way, and a racing program in the app's cache is refused first (IMP-0075).
 - **`NotOpened(error)`**: `LEDGER_CHANGING` after `MAX_TRIES` tries in a row each found the ledger moved (§7, Try
   again); `WRITES_PAUSED {unfinished_save}` when this workspace has an `.open` journal (no try again: only recovery
   ends it, and recovery runs before any open, INV-32, so meeting one here is a race with another program or a bug);
@@ -65,7 +68,7 @@ from typing import Final, Literal
 from app.domain.dates import civil_date
 from app.domain.errors import DomainError
 from app.platform.clock import Clock
-from app.platform.engine import EngineFailure, EngineRefusal, FolderIdentity, LoadRefusal, OpenAnswer, Publish
+from app.platform.engine import EngineFailure, EngineRefusal, FolderIdentity, LoadRefusal, OpenAnswer
 from app.platform.engine_jobs.queue import JobSpec
 from app.platform.engine_jobs.rebuild import names_its_generation
 from app.platform.engine_jobs.recovery import Blocking, NotRecovered
@@ -76,7 +79,8 @@ from app.platform.observability.events import OPEN_LOADED, OPEN_NOT_LOADED
 
 MAX_TRIES: Final = 3
 """§7: a moved fingerprint runs the job again, at most 3 times in a row."""
-READY: Final[frozenset[str]] = frozenset({"published", "fresh"})
+type Ready = Literal["published", "fresh"]
+type NotPublished = Literal["inexact", "replaced", "incomplete"]
 
 
 @dataclass(frozen=True, slots=True)
@@ -95,21 +99,23 @@ class OpenTarget:
 @dataclass(frozen=True, slots=True)
 class Opened:
     """Beancount's own result for the disk (its counts; 0 when `fresh`), the tries it took, and what became of the
-    mirror (`publish`); `number` and `ledger_version` name the current generation when published or fresh."""
+    mirror (`publish`: published, or found fresh); `number` and `ledger_version` name the current generation."""
 
     entries: int
     errors: int
     tries: int
-    publish: Publish
+    publish: Ready
     number: int | None = None
     ledger_version: str | None = None
     removed: int = 0
     remove_failed: int = 0
 
-    @property
-    def mirror_ready(self) -> bool:
-        """Whether a fresh generation is published, so the save's gate can pass (publish.md §7)."""
-        return self.publish in READY
+
+@dataclass(frozen=True, slots=True)
+class NotPrepared:
+    """The load's build could not be put in place (the module's docstring): the open is refused with its reason."""
+
+    why: NotPublished
 
 
 @dataclass(frozen=True, slots=True)
@@ -153,7 +159,7 @@ class CloudOnly:
     path: str
 
 
-type OpenValue = Opened | NotOpened | EncryptedFile | NotLoadable | CacheOnShare | CloudOnly
+type OpenValue = Opened | NotPrepared | NotOpened | EncryptedFile | NotLoadable | CacheOnShare | CloudOnly
 
 
 @dataclass(frozen=True, slots=True)
@@ -188,6 +194,9 @@ type NotLoadedWhy = Literal[
     "unidentified",
     "app_folder",
     "blocked",
+    "inexact",
+    "replaced",
+    "incomplete",
 ]
 
 
@@ -249,11 +258,16 @@ def run_open(ctx: JobContext, target: OpenTarget, clock: Clock) -> tuple[OpenVal
             return _not_opened(ErrorCode.INTERNAL), "violation"
         match a.outcome:
             case "loaded" | "fresh":
-                assert a.publish is not None  # noqa: S101 (`_holds_together`)
-                opened = Opened(
-                    a.entries, a.errors, tries, a.publish, a.number, a.ledger_version, a.removed, a.remove_failed
-                )
-                return opened, None
+                match a.publish:
+                    case "published" | "fresh" as ready:
+                        opened = Opened(
+                            a.entries, a.errors, tries, ready, a.number, a.ledger_version, a.removed, a.remove_failed
+                        )
+                        return opened, None
+                    case "inexact" | "replaced" | "incomplete" as why:  # S0205 (W1): refused, never WARMING
+                        return NotPrepared(why), why
+                    case None:  # pragma: no cover (`_holds_together`: a loaded or fresh answer says what became of it)
+                        return _not_opened(ErrorCode.INTERNAL), "violation"
             case "paused":
                 return _not_opened(ErrorCode.WRITES_PAUSED, WritesPausedDetails("unfinished_save", None)), "paused"
             case "refused":
@@ -326,11 +340,13 @@ class FolderTarget:
 class FolderOpen:
     """The open of a folder's value: the open's own (`value`), or a refusal before it (`HoldsAppFolder`, `Vetoed`);
     the folder's identity (None when `identify` failed: then `value` is `NotOpened`) and the registry key the open ran
-    with (None then too, and for `HoldsAppFolder`)."""
+    with (None then too, and for `HoldsAppFolder`); `root`, the ledger root the open loaded (S0205: the record tells it
+    to the workspace container, whose focus check rebuilds exactly that root; None when no open ran)."""
 
     value: OpenValue | HoldsAppFolder | Vetoed
     identity: FolderIdentity | None
     key: str | None
+    root: str | None = None
 
 
 type KeyFor = Callable[[str], str]
@@ -401,7 +417,7 @@ def run_folder_open(
         return None
     value, why = opened
     log_result(ctx, open_target, value, why)
-    return FolderOpen(value, identity, key)
+    return FolderOpen(value, identity, key, root)
 
 
 def folder_open_work(

@@ -16,7 +16,7 @@ From what the probe saw, in this order:
 **Never an auto-created ledger** (ADR-0019, INV-29): nothing here or in the probe writes; a missing file is a phase.
 A probe answer that leaves out a look this order needs fails closed (unavailable, never openable). `RECOVERY_BLOCKED`
 needs a recover-all report, so the caller combines it (`app.boot.core`; the switch's open, BL-0154); `UPGRADE_PENDING`
-and `WARMING` belong to the open's later steps (M3, BL-0154).
+belongs to the open's later steps (M3, BL-0154); there is no `WARMING` (S0205, ADR-0015 amendment).
 """
 
 from __future__ import annotations

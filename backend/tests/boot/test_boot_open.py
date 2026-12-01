@@ -4,7 +4,7 @@ INV-29, INV-31, INV-32; S0184, BL-0154).
 Spec, from the brief and the rules it implements:
 - the order (§9.2): recover-all, the record holding its outcome, the block check by the target's registry key and
   lineage id (no ledger-set keys, INV-32 as reworded on 2026-11-29), the read-only assessment, the open job inside the
-  boot's window (§3), the record READY or WARMING, then "last opened" in the registry; the window ends with the boot;
+  boot's window (§3), the record READY, then "last opened" in the registry; the window ends with the boot;
 - INV-29: "last opened and every registry change happen only after `assess_workspace` returns READY/WARMING": every
   other end of the boot, each phase of its open, leaves the registry's bytes (or their absence) unchanged;
 - INV-32 both ways: a blocking journal of the target's own key or lineage stops the boot before any open job; another
@@ -54,6 +54,7 @@ from app.platform.engine_jobs.opening import (
     HoldsAppFolder,
     NotLoadable,
     NotOpened,
+    NotPrepared,
     Opened,
 )
 from app.platform.engine_jobs.queue import JobSpec
@@ -69,10 +70,10 @@ from app.platform.errors import (
     error,
 )
 from app.platform.observability.events import BOOT_ENDED, BOOT_NOT_RECORDED
-from app.workspaces.access import NotOpen, NotReady, Open, Unknown, WorkspaceKey
+from app.workspaces.access import NotOpen, Open, Unknown, WorkspaceKey
 from app.workspaces.format.manifest import LineageId
 from app.workspaces.format.registry import REGISTRY_FILE, Place, Row
-from app.workspaces.open_record import RecoveryRan, Serving, Shut
+from app.workspaces.open_record import OpenedLedger, RecoveryRan, Serving, Shut
 from app.workspaces.open_workspace import OpenWorkspace
 from app.workspaces.probe import probe_workspace
 from app.workspaces.registry import Changed, WorkspaceRegistry
@@ -104,6 +105,7 @@ OPEN_REASONS = frozenset(
         "cloud_unavailable",
         "not_recorded",
         "app_folder",
+        "not_prepared",  # S0205 (W1)
     }
 )
 """`boot.ended`'s reasons for `NOT_OPENED` (the log's closed list; `test_boot.py` holds the event's list equal)."""
@@ -198,7 +200,7 @@ class _Ticket:
 class Listener:
     told: list[str] = field(default_factory=lambda: [])
 
-    def workspace_opened(self, key: str, /) -> None:
+    def workspace_opened(self, key: str, ledger: OpenedLedger, /) -> None:
         self.told.append(f"opened {key}")
 
     def workspace_closed(self) -> None:
@@ -309,15 +311,15 @@ def blocked_by(j: Journal) -> Outcome:
     return Done(Report(listed=True, blocking=(Blocking(j, "stopped"),)))
 
 
-# -- the open: READY or WARMING, and "last opened" -------------------------------------------------------------------
+# -- the open: READY, and "last opened" -------------------------------------------------------------------------------
 
 
 @pytest.mark.inv("INV-29")
-@pytest.mark.parametrize(("publish", "mirror"), [("published", "READY"), ("fresh", "READY"), ("incomplete", "WARMING")])
-def test_an_openable_target_opens_and_is_recorded_with_last_opened(rig: Rig, publish: str, mirror: str) -> None:
+@pytest.mark.parametrize("publish", ["published", "fresh"])
+def test_an_openable_target_opens_and_is_recorded_with_last_opened(rig: Rig, publish: str) -> None:
     rig.replies["open"] = [{**loaded(publish), "outcome": "fresh"} if publish == "fresh" else loaded(publish)]
     end, jobs, record, registry = rig.run()
-    assert end.workspace == WorkspaceOpened(NEW, mirror, recorded=True)  # type: ignore[arg-type]
+    assert end.workspace == WorkspaceOpened(NEW, recorded=True)
     row = registry.resolve(NEW)
     assert row is not None
     assert (row.folder, row.folder_key, row.lineage_id, row.last_opened) == (
@@ -326,8 +328,8 @@ def test_an_openable_target_opens_and_is_recorded_with_last_opened(rig: Rig, pub
         LINEAGE,
         LATER,
     )
-    assert record.record().phase == Serving(NEW, mirror)  # type: ignore[arg-type]
-    assert record.access(NEW) == (Open(NEW) if mirror == "READY" else NotReady("WARMING"))
+    assert record.record().phase == Serving(NEW)
+    assert record.access(NEW) == Open(NEW)
     assert rig.listener.told == [f"opened {NEW}"]
     assert [op for op, _ in jobs.ctx.calls] == ["identify", "identify", "identify", "open"]
     assert [p["path"] for _, p in jobs.ctx.calls[:3]] == [
@@ -342,7 +344,7 @@ def test_an_openable_target_opens_and_is_recorded_with_last_opened(rig: Rig, pub
 def test_a_folder_the_registry_knows_keeps_its_key(rig: Rig) -> None:
     seed(rig)
     end, jobs, _, registry = rig.run()
-    assert end.workspace == WorkspaceOpened(KNOWN, "READY", recorded=True)
+    assert end.workspace == WorkspaceOpened(KNOWN, recorded=True)
     assert jobs.ctx.calls[3][1]["workspace_key"] == KNOWN
     assert [r.key for r in registry.rows()] == [KNOWN]
 
@@ -409,6 +411,24 @@ def test_an_open_job_that_failed_records_nothing(rig: Rig, failure: Failed) -> N
     assert end.workspace == OpenFailed(failure)
     assert rig.registry_bytes() is None
     assert isinstance(record.record().phase, Shut)
+
+
+@pytest.mark.inv("INV-29")
+@pytest.mark.parametrize("why", ["inexact", "replaced", "incomplete"])
+@pytest.mark.parametrize("known", [False, True], ids=["new_folder", "known_folder"])
+def test_an_open_whose_build_was_not_published_is_refused_and_records_nothing(rig: Rig, why: str, known: bool) -> None:
+    """S0205 (owner, 2026-12-01: "W1: refuse the open (Recommended)"; ADR-0015 amendment): the open used to be
+    recorded `WARMING`, "last opened" written, every request then refused "still getting ready" until a Reopen. Now it
+    is refused with its reason: the record stays shut, nothing is told, and the registry's bytes are unchanged."""
+    if known:
+        seed(rig)
+    before = rig.registry_bytes()
+    rig.replies["open"] = [loaded(why)]
+    end, _, record, _ = rig.run()
+    assert end.workspace == OpenFailed(NotPrepared(why))  # type: ignore[arg-type]
+    assert rig.registry_bytes() == before
+    assert isinstance(record.record().phase, Shut)
+    assert rig.listener.told == []
 
 
 @pytest.mark.inv("INV-29")
@@ -550,7 +570,7 @@ def test_a_known_folder_whose_last_opened_cannot_be_written_still_opens(rig: Rig
     before = rig.registry_bytes()
     rig.replace = _failing(replaced=False)
     end, _, record, _ = rig.run()
-    assert end.workspace == WorkspaceOpened(KNOWN, "READY", recorded=False)
+    assert end.workspace == WorkspaceOpened(KNOWN, recorded=False)
     assert rig.registry_bytes() == before
     assert record.access(KNOWN) == Open(KNOWN)
 
@@ -558,7 +578,7 @@ def test_a_known_folder_whose_last_opened_cannot_be_written_still_opens(rig: Rig
 def test_a_write_whose_folder_sync_failed_is_held_and_opens(rig: Rig) -> None:
     rig.replace = _failing(replaced=True)
     end, _, record, registry = rig.run()
-    assert end.workspace == WorkspaceOpened(NEW, "READY", recorded=True)
+    assert end.workspace == WorkspaceOpened(NEW, recorded=True)
     assert registry.registered(NEW)
     assert record.access(NEW) == Open(NEW)
 
@@ -699,6 +719,7 @@ def test_the_open_reasons_are_the_logs_and_every_failure_has_one() -> None:
         EncryptedFile("/x"),
         NotLoadable("number_failed", "/x", 1),
         NotLoadable("beancount_failed", "/x", None),
+        NotPrepared("inexact"),
         CacheOnShare("/x"),
         CloudOnly("/x"),
         NotRecorded("write_failed", None),
@@ -715,7 +736,7 @@ def test_the_boot_logs_its_open_without_a_path(rig: Rig) -> None:
     assert str(rig.workspace) not in repr(rig.log.lines)
     rig.replies["open"] = [loaded("incomplete")]
     rig.run()
-    assert [f for e, f in rig.log.lines if e is BOOT_ENDED][-1] == {"phase": "WARMING"}
+    assert [f for e, f in rig.log.lines if e is BOOT_ENDED][-1] == {"phase": "NOT_OPENED", "reason": "not_prepared"}
 
 
 def test_a_new_folders_row_is_absent_until_the_open_was_accepted(rig: Rig) -> None:

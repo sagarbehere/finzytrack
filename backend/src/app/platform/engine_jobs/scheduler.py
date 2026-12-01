@@ -675,7 +675,8 @@ class EngineJobs:
         moves only when it moves it calls this after moving it (S0058 round 1: wall time decides no test)."""
         self._ask(self._fire_timers, None)
 
-    def workspace_opened(self, key: str) -> None:
+    def workspace_opened(self, key: str, ledger: object = None, /) -> None:
+        """The open-workspace record accepted an open of `key` (`ledger`, its root and lineage, is not the queue's)."""
         self._announce(WorkspaceOpened(key))
 
     def workspace_closing(self) -> None:

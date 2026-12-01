@@ -86,6 +86,16 @@ REVIEWED: dict[tuple[str, str], str] = {
     ("app.api.ledger:ledger_router.ledger_errors", "Response"): (
         "wraps the bytes the worker thread encoded (the answer's JSON is never built on the loop, BL-0126)"
     ),
+    # S0205 (BL-0215): the focus check; its wait for the engine's job and the answer's JSON run on a worker thread
+    ("app.api.version:version_router.version", "ctx.container.workspace"): (
+        "`ApiContainer.workspace`: one reference read of the open workspace's container (no lock, no I/O)"
+    ),
+    ("app.api.version:version_router.version", "ctx.container.workspaces.access"): (
+        "the workspace gate asked again when there is no container (as the read route, S0204 V1): memory"
+    ),
+    ("app.api.version:version_router.version", "Response"): (
+        "wraps the bytes the worker thread encoded (the answer's JSON is never built on the loop)"
+    ),
     ("app.api.workspace:admit", "ctx.container.workspaces.access"): (
         "the workspace gate: `WorkspaceAccess.access` must not do I/O or wait (its docstring; `OpenWorkspace` reads "
         "its published record without a lock, and `WorkspaceRegistry.registered` its published registry: memory)"
@@ -97,6 +107,9 @@ REVIEWED: dict[tuple[str, str], str] = {
     ("app.main:ApiServer.shutdown", "asyncio.ensure_future"): "schedules a task",
     ("app.main:ApiServer.shutdown", "super().shutdown"): "makes uvicorn's shutdown coroutine (awaited as a task)",
     ("app.main:ApiServer.shutdown", "ending.done"): "a task's state",
+    # S0205: `MIRROR_NOT_UPDATED`'s envelope words name the file the engine named, by its last name (string work)
+    ("app.platform.engine_paths:last_name", "ntpath.basename"): "a path's last name, cut from the string (memory)",
+    ("app.platform.engine_paths:last_name", "path.rpartition"): "a path's last name, cut from the string (memory)",
     ("app.platform.errors.registry:error", "_class_of(spec.error_class)"): (
         "builds the DomainError subclass `_class_of` returned (in memory)"
     ),

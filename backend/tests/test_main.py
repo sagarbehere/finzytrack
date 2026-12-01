@@ -389,8 +389,8 @@ def test_an_unknown_route_is_route_not_found_in_the_envelope_from_the_real_serve
         assert status == 404
         error = cast("dict[str, object]", answer["error"])
         assert error["code"] == "ROUTE_NOT_FOUND"
-        # A workspace path reaches no route yet, so no gate is asked (BL-0102 adds the routes and the gate).
-        status, answer = get(port, "/api/w/demo/version")
+        # A workspace path no route matches is never gated (precedence: ROUTE_NOT_FOUND first, ARCHITECTURE §4.2).
+        status, answer = get(port, "/api/w/demo/no-such-route")
         assert status == 404
         assert cast("dict[str, object]", answer["error"])["code"] == "ROUTE_NOT_FOUND"
     finally:
@@ -702,6 +702,47 @@ def test_BL_0258_the_route_reads_what_the_real_engine_published_in_the_folder_th
     finally:
         assert sidecar.stop() == 0 or not GRACEFUL_STOP
     assert tree_state(books) == before, "the open or the read wrote into the workspace folder"
+
+
+@pytest.mark.inv("INV-28")
+@pytest.mark.inv("INV-05")
+@pytest.mark.cap("CAP-DATA-EXTERNAL-EDIT")
+def test_S0205_the_focus_check_answers_the_version_and_an_outside_edit_publishes_a_newer_one(
+    tmp_path: Path, dirs: tuple[Path, Path]
+) -> None:
+    """S0205 (BL-0215; owner, 2026-12-01: "F2: on focus and ⌘R (Recommended)"): through the real boot and the real
+    engine, `GET /api/w/{key}/version` with nothing changed answers the published generation's `ledger_version` (the
+    engine's fresh shortcut, through the stamp the sidecar pinned and the root and lineage the open told the workspace
+    container); after an edit of the ledger outside the app it answers a newer one, which the next read serves too.
+    Nothing of the workspace folder is written by the checks."""
+    books = a_workspace(tmp_path)
+    ledger = books / "main.beancount"
+    sidecar = Sidecar(dirs, "--workspace", str(books), "--engine-venv", str(ENGINE_VENV))
+    try:
+        port = sidecar.handshake()
+        data = boot_settled(port, DEADLINE)
+        workspace = cast("dict[str, object]", data["workspace"])
+        assert workspace["phase"] == "READY", data
+        key = str(workspace["key"])
+        status, answer = get(port, f"/api/w/{key}/ledger/errors")
+        assert status == 200, answer
+        opened = str(cast("dict[str, object]", answer["meta"])["ledger_version"])
+        status, answer = get(port, f"/api/w/{key}/version")
+        assert status == 200, answer
+        assert cast("dict[str, object]", answer["data"]) == {"ledger_version": opened}
+        ledger.write_bytes(ERRORED)  # an edit in an editor while the app is open
+        before = tree_state(books)
+        status, answer = get(port, f"/api/w/{key}/version")
+        assert status == 200, answer
+        newer = str(cast("dict[str, object]", answer["data"])["ledger_version"])
+        assert int(newer.split("/")[0]) > int(opened.split("/")[0])
+        status, answer = get(port, f"/api/w/{key}/ledger/errors")
+        assert status == 200, answer
+        assert cast("dict[str, object]", answer["meta"])["ledger_version"] == newer
+        assert cast("dict[str, object]", answer["data"])["total"] == 1
+        assert tree_state(books) == before, "the check wrote into the workspace folder"
+    finally:
+        assert sidecar.stop() == 0 or not GRACEFUL_STOP
 
 
 @pytest.mark.inv("INV-01")

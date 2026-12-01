@@ -20,7 +20,6 @@ type State =
   | 'NEWER_APP_STATE'
   | 'APP_CONFIG_UNREADABLE'
   | 'OPENING'
-  | 'WARMING'
   | 'NOT_OPENED'
   | 'LEDGER_CHANGING'
   | 'READY_AFTER_UNDO'
@@ -34,7 +33,6 @@ export const recoveringAnswer: BootData = all.RECOVERING
 export const readyAnswer: BootData = all.READY
 // S0184 (BL-0154): the boot's open
 export const openingAnswer: BootData = all.OPENING
-export const warmingAnswer: BootData = all.WARMING
 export const readyAfterUndoAnswer: BootData = all.READY_AFTER_UNDO
 
 /** Every answer that ends the boot without opening the shell. */

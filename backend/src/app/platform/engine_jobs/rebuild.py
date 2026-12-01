@@ -19,11 +19,17 @@ workspace's mirror folder (`<app cache>/workspaces/<key>/mirror/`, under the cac
 `ledger_version`; a `fresh` answer means the published generation already describes the disk; `paused` means an
 unfinished save's `.open` journal was seen at the re-check (no try again: only recovery ends it). The request carries
 the civil date and the instant from the sidecar's clock (the engine reads none, INV-07) and the floor for the
-generation number. TODO(BL-0215): the floor comes from the user container's holder of the highest number published
-or served this session (`app.workspaces.containers.GenerationFloors`, S0204: the open sends it already); no product
-path queues a rebuild before the focus check (the write core's routes come with M3), so until then it is 0 and after
-the OS purges the cache under a running app a rebuild's number may start again at 1. TODO(BL-0211): the screens'
-"Checking…" text until the rebuild ends.
+generation number: the focus check sends the user container's highest number published or served this session
+(`app.workspaces.containers.GenerationFloors`, S0205); the rebuild after a save still sends 0 until its first product
+caller, M3's write routes, sends the floor too (TODO(BL-0268): the preview and save requests carry it).
+TODO(BL-0211): the screens' "Checking…" text until the rebuild ends.
+
+**The focus check's rebuild** (S0205, BL-0215; engine-jobs §2; the owner's "F2: on focus and ⌘R (Recommended)",
+2026-12-01): `check_spec` and `check_work`, the same loop as a waited-for job of the user's: each try counted (only the
+rebuild after a save is uncounted, §5.3); an engine death or a Cancel is answered by the scheduler as any waited-for
+read's (`ENGINE_STOPPED`, `JOB_CANCELLED`); a refusal keeps its file and line for the answer (`NotLoaded.path`,
+`line`); and a `fresh` answer keeps the engine, since it loaded nothing (§5.1: an engine is retired only after user
+code), so a check with nothing changed costs one request to a running engine.
 
 **Who queues it** (`rebuild_submitter`, one helper for every caller): a landed save, a save read from disk as saved,
 and since S0118 (BL-0255) a save the gate refused `mirror_stale` and a preview answered `stale/not_fresh` with the
@@ -101,13 +107,16 @@ type NotLoadedWhy = Literal[
 
 @dataclass(frozen=True, slots=True)
 class NotLoaded:
-    """The rebuild did not reach a result: logged, nothing shown, nothing gated, nothing owed. `number_failed` and
+    """The rebuild did not reach a result: logged, nothing gated, nothing owed. `number_failed` and
     `beancount_failed`: Beancount's own load raised on the ledger (S0098); `cache_on_share`: the cache folder is on a
     network share, refused before any effect (S0134; the open names it to the user); `cloud_unavailable`: a ledger file
-    only in the cloud that Windows could not download (S0149; the open and the save name it to the user). The file or
-    folder named is never logged (INV-23), and no screen shows a rebuild's result yet."""
+    only in the cloud that Windows could not download (S0149; the open and the save name it to the user). For those,
+    `path` is the file or folder the engine named and `line` the transaction's line when known: the focus check's answer
+    names them (S0205); they are never logged (INV-23)."""
 
     why: NotLoadedWhy
+    path: str | None = None
+    line: int | None = None
 
 
 @dataclass(frozen=True, slots=True)
@@ -179,15 +188,22 @@ def _refusal_holds_together(answer: RebuildAnswer) -> bool:
     return answer.line is None or answer.refusal in ("number_failed", "beancount_failed")
 
 
-def run_rebuild(ctx: JobContext, target: RebuildTarget, clock: Clock) -> RebuildResult:
-    """The module's docstring: at most `MAX_TRIES` loads, each in a fresh engine, each uncounted."""
+def check_spec(workspace: str) -> JobSpec:
+    """The focus check's rebuild (S0205; §2): waited-for, the user's, unconfirmed (it writes no ledger); never merged
+    with another job (§2: the queue merges nothing waited-for)."""
+    return JobSpec(kind="rebuild", workspace=workspace, waited_for=True, confirmed=False, owner="user")
+
+
+def run_rebuild(ctx: JobContext, target: RebuildTarget, clock: Clock, *, counted: bool = False) -> RebuildResult:
+    """The module's docstring: at most `MAX_TRIES` loads, each in a fresh engine; uncounted for the rebuild after a
+    save, counted for the focus check's."""
     hint = target.fingerprint
     for tries in range(1, MAX_TRIES + 1):
         if tries > 1:
             fresh = ctx.fresh_engine()  # the last try ran user code (§5.1)
             if fresh is not None:
                 return _failed(fresh)
-        out = ctx.call("rebuild", params_of(target, hint, clock), counted=False)
+        out = ctx.call("rebuild", params_of(target, hint, clock), counted=counted)
         if isinstance(out, EngineFailure):
             return _failed(out)
         if isinstance(out, EngineRefusal):
@@ -200,7 +216,7 @@ def run_rebuild(ctx: JobContext, target: RebuildTarget, clock: Clock) -> Rebuild
         if answer.outcome == "paused":
             return NotLoaded("paused")  # an unfinished save: no try again, only recovery ends it (§7)
         if answer.refusal is not None:  # Beancount's own load raised, or a cache on a share: the same in every try
-            return NotLoaded(answer.refusal)
+            return NotLoaded(answer.refusal, answer.refused, answer.line)
         hint = answer.fingerprint
     return NotLoaded("changing")
 
@@ -229,6 +245,21 @@ def rebuild_work(target: RebuildTarget, clock: Clock) -> Work:
         result = run_rebuild(ctx, target, clock)
         log_result(ctx, target, result)
         return WorkResult(None if isinstance(result, Cancelled) else result, ran_user_code=True)
+
+    return work
+
+
+def check_work(target: RebuildTarget, clock: Clock) -> Work:
+    """The focus check's work (the module's docstring): the value is `Loaded` or `NotLoaded`; an engine that failed
+    or a Cancel leave the answer to the scheduler (None)."""
+
+    def work(ctx: JobContext) -> WorkResult:
+        result = run_rebuild(ctx, target, clock, counted=True)
+        if isinstance(result, Cancelled) or result == NotLoaded("engine_failed"):
+            return WorkResult(None)  # the scheduler answers the job: `JOB_CANCELLED`, `ENGINE_STOPPED`, ...
+        log_result(ctx, target, result)
+        fresh = isinstance(result, Loaded) and result.publish == "fresh"  # nothing loaded: no user code ran (§5.1)
+        return WorkResult(result, ran_user_code=not fresh)
 
     return work
 

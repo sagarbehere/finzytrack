@@ -43,6 +43,7 @@ from app.platform.engine_jobs.opening import (
     HoldsAppFolder,
     NotLoadable,
     NotOpened,
+    NotPrepared,
 )
 from app.platform.engine_jobs.recovery import Blocking, Journal, NotRecovered, Report
 from app.platform.engine_jobs.recovery_text import undone_notice
@@ -119,11 +120,11 @@ def test_with_no_workspace_asked_for_the_answer_is_no_workspace() -> None:
     }
 
 
-@pytest.mark.parametrize("mirror", ["READY", "WARMING"])
-def test_an_opened_target_is_ready_or_warming_with_no_problem(mirror: str) -> None:
-    data = boot_answer(ended(WorkspaceOpened("aaaaaaaaaaaaaaaa", mirror, recorded=True)))  # pyright: ignore[reportArgumentType]
+def test_an_opened_target_is_ready_with_no_problem() -> None:
+    """S0205 (ADR-0015 amendment): an open is READY or refused; there is no WARMING phase."""
+    data = boot_answer(ended(WorkspaceOpened("aaaaaaaaaaaaaaaa", recorded=True)))
     assert data["app"] == {"phase": "APP_READY", "version": VERSION, "problem": None}
-    want = {"name": "Personal", "path": str(FOLDER), "key": "aaaaaaaaaaaaaaaa", "phase": mirror, "problem": None}
+    want = {"name": "Personal", "path": str(FOLDER), "key": "aaaaaaaaaaaaaaaa", "phase": "READY", "problem": None}
     assert data["workspace"] == want
 
 
@@ -214,6 +215,20 @@ def test_RT_F5_a_registry_write_that_failed_points_at_permission_and_space() -> 
     problem = not_opened(NotRecorded("write_failed", errno.EACCES))
     assert "may write workspaces.json" in problem["next_step"]
     assert "disk has space" in problem["next_step"]
+
+
+@pytest.mark.parametrize("why", ["inexact", "replaced", "incomplete"])
+def test_S0205_an_open_whose_build_was_not_published_is_not_opened_with_generic_words(why: str) -> None:
+    """Owner, 2026-12-01: "W1: refuse the open (Recommended)". IMP-0078: one generic cause text (the reasons are not
+    told apart to the user, only in the log); the words claim nothing about what was or was not recorded or changed,
+    and the next step is the boot's (no Retry yet, BL-0333)."""
+    problem = not_opened(NotPrepared(why))  # type: ignore[arg-type]
+    assert problem["details"] == {"reason": "not_prepared", "path": None, "line": None, "errno": None}
+    assert problem["cause"] == "Finzytrack could not prepare this ledger for its screens."
+    assert "open finzytrack again" in problem["next_step"].lower()
+    for claim in ("recorded", "unchanged", "not changed", "saved", "safe"):
+        assert claim not in (problem["cause"] + problem["next_step"]).lower()
+    assert problem["retryable"] is False
 
 
 def test_RT_F6_a_folder_holding_an_app_folder_names_it_and_claims_no_change() -> None:
@@ -338,7 +353,7 @@ def test_a_blocking_journal_is_recovery_blocked_naming_its_file() -> None:
 def test_S0195_the_opened_workspace_names_the_registry_key_the_open_recorded() -> None:
     """The open's own key (`WorkspaceOpened.key`, always a registry key) is the answer's, so the screens can name the
     open workspace in a press (Reopen, Back); the boot's key from before the open does not replace it."""
-    data = boot_answer(replace(ended(WorkspaceOpened("bbbbbbbbbbbbbbbb", "READY", recorded=True)), key=None))
+    data = boot_answer(replace(ended(WorkspaceOpened("bbbbbbbbbbbbbbbb", recorded=True)), key=None))
     assert data["workspace"]["key"] == "bbbbbbbbbbbbbbbb"
 
 

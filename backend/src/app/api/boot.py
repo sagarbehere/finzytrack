@@ -16,7 +16,7 @@ registry this app may not write) is `app.problem`, worded the same way (`app.boo
 workspace is assessed then.
 
 **The open** (S0184, BL-0154): while the target opens, the workspace's phase is `OPENING` (the app `APP_READY`); it
-ends `READY` or `WARMING` (open; saves wait for the mirror), or `NOT_OPENED` with the open's problem: the registry's
+ends `READY` (open; no `WARMING` since S0205), or `NOT_OPENED` with the open's problem: the registry's
 words for the open's own code (`LEDGER_CHANGING`, `WRITES_PAUSED`, `INTERNAL`, the job's `ENGINE_STOPPED`,
 `ENGINE_UNAVAILABLE` or `JOB_CANCELLED`), or `WORKSPACE_NOT_OPENED {reason, path, line, errno}` with its cause by
 reason (`app.platform.engine_jobs.text`) and its next step (`app.boot.text.not_opened_next_step`; for `not_recorded`
@@ -75,6 +75,7 @@ from app.platform.engine_jobs.opening import (
     HoldsAppFolder,
     NotLoadable,
     NotOpened,
+    NotPrepared,
 )
 from app.platform.engine_jobs.recovery import KEEP_NOT_DONE, Blocking, NotRecovered
 from app.platform.engine_jobs.recovery_actions import offer_text, offers
@@ -102,7 +103,6 @@ from app.workspaces.format.assess import ConfigInvalid, LedgerUnavailable, Newer
 type WorkspacePhase = Literal[
     "OPENING",
     "READY",
-    "WARMING",
     "NOT_OPENED",
     "LEDGER_UNAVAILABLE",
     "WS_CONFIG_INVALID",
@@ -326,8 +326,8 @@ def workspace_answer(
         case "OPENING":
             phase: WorkspacePhase = "OPENING"
             problem = None
-        case WorkspaceOpened(mirror=mirror):
-            phase = mirror
+        case WorkspaceOpened():
+            phase = "READY"
             problem = None
         case OpenFailed(cause=cause):
             phase = "NOT_OPENED"
@@ -404,6 +404,8 @@ def _open_problem(cause: OpenFailure) -> WorkspaceProblem:
             return _not_opened("encrypted", job_text.encrypted_cause(path), path)
         case NotLoadable(why=why, path=path, line=line):
             return _not_opened(why, job_text.not_loadable_cause(path, line), path, line)
+        case NotPrepared():  # S0205 (W1): one generic cause; the log names which (IMP-0078)
+            return _not_opened("not_prepared", job_text.not_prepared_cause(), None)
         case CacheOnShare(folder=folder):
             return _not_opened("cache_on_share", job_text.cache_on_share_cause(folder), folder)
         case CloudOnly(path=path):

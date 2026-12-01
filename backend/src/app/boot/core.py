@@ -27,8 +27,9 @@ system refused is `APP_CONFIG_UNREADABLE` (no ADR names it; a phase of its own s
 boot stays `RECOVERING` until its recover-all ends either way (ADR-0063: recovery before anything else).
 
 **The open** (S0184, BL-0154): an `Openable` target is then opened (`app.boot.opening`; the boot is `Opening`
-meanwhile), and the boot ends with `WorkspaceOpened` (`READY` or `WARMING`) or `OpenFailed` (the open's own answer, the
-job's failure, a folder that is, holds or is inside one of the app's own folders by its identity, or a new folder the
+meanwhile), and the boot ends with `WorkspaceOpened` (`READY`; no `WARMING` since S0205, ADR-0015 amendment) or
+`OpenFailed` (the open's own answer, among them an open whose mirror could not be published, `NotPrepared`, the job's
+failure, a folder that is, holds or is inside one of the app's own folders by its identity, or a new folder the
 registry could not record), or `Blocked` when the open job's check with the key `identify` found, or the
 open-workspace record, refuses it as blocked. A blocking journal is matched by the target's registry key (when the
 registry knows the folder) and its lineage (step 3), and again in the open job by the key `identify` found.
@@ -59,6 +60,7 @@ from app.platform.engine_jobs.opening import (
     HoldsAppFolder,
     NotLoadable,
     NotOpened,
+    NotPrepared,
 )
 from app.platform.engine_jobs.recovery import Blocking, NotRecovered, Report, blocking_for
 from app.platform.engine_jobs.recovery_text import APP_FOLDER_CAUSES, undone_notice
@@ -151,17 +153,12 @@ class Blocked:
     cause: Blocking | NotRecovered
 
 
-type Mirror = Literal["READY", "WARMING"]
-
-
 @dataclass(frozen=True, slots=True)
 class WorkspaceOpened:
-    """The target is open (S0184): `key` its registry key, `mirror` whether saves can pass the gate yet (`WARMING`
-    until a generation is published, ADR-0015), `recorded` whether "last opened" was written (False: the registry
-    could not write it, and the key was already known)."""
+    """The target is open and served (S0184; always READY since S0205): `key` its registry key, `recorded` whether
+    "last opened" was written (False: the registry could not write it, and the key was already known)."""
 
     key: str
-    mirror: Mirror
     recorded: bool
 
 
@@ -176,7 +173,15 @@ class NotRecorded:
 
 
 type OpenFailure = (
-    NotOpened | EncryptedFile | NotLoadable | CacheOnShare | CloudOnly | HoldsAppFolder | Failed | NotRecorded
+    NotOpened
+    | NotPrepared
+    | EncryptedFile
+    | NotLoadable
+    | CacheOnShare
+    | CloudOnly
+    | HoldsAppFolder
+    | Failed
+    | NotRecorded
 )
 
 

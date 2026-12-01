@@ -177,6 +177,8 @@ def not_opened_next_step(reason: str) -> str:
             return (
                 "Move the workspace to a folder of its own, outside Finzytrack's folders. Then open Finzytrack again."
             )
+        case "not_prepared":  # S0205 (W1): one generic next step (IMP-0078)
+            return "Open Finzytrack again. If it happens again, copy the diagnostics and report a problem."
         case _:  # not_recorded: its own next step by the registry's answer (`not_recorded_next_step`)
             return NO_RETRY_NEXT_STEP
 

@@ -1704,6 +1704,22 @@
         "title": "Envelope[SwitchData]",
         "type": "object"
       },
+      "Envelope_VersionData_": {
+        "properties": {
+          "data": {
+            "$ref": "#/components/schemas/VersionData"
+          },
+          "meta": {
+            "$ref": "#/components/schemas/Meta"
+          }
+        },
+        "required": [
+          "data",
+          "meta"
+        ],
+        "title": "Envelope[VersionData]",
+        "type": "object"
+      },
       "Envelope_WorkspacesData_": {
         "properties": {
           "data": {
@@ -1743,6 +1759,7 @@
                 "LEDGER_EXTERNALLY_CHANGED": "#/components/schemas/LedgerExternallyChangedError",
                 "LEDGER_FILE_TOO_LARGE": "#/components/schemas/LedgerFileTooLargeError",
                 "LEDGER_UNAVAILABLE": "#/components/schemas/LedgerUnavailableError",
+                "MIRROR_NOT_UPDATED": "#/components/schemas/MirrorNotUpdatedError",
                 "MIRROR_UNAVAILABLE": "#/components/schemas/MirrorUnavailableError",
                 "NEWER_APP_STATE": "#/components/schemas/NewerAppStateError",
                 "NEWER_WORKSPACE": "#/components/schemas/NewerWorkspaceError",
@@ -1786,6 +1803,9 @@
               },
               {
                 "$ref": "#/components/schemas/MirrorUnavailableError"
+              },
+              {
+                "$ref": "#/components/schemas/MirrorNotUpdatedError"
               },
               {
                 "$ref": "#/components/schemas/EngineQueueFullError"
@@ -2760,6 +2780,122 @@
         ],
         "title": "Meta",
         "type": "object"
+      },
+      "MirrorNotUpdatedDetails": {
+        "description": "The focus check found the ledger changed and could not update the app's copy of it (S0205, BL-0215; engine-jobs\n§7, §11): Beancount's own load raised (`number_failed` with the transaction's `line`, `beancount_failed`; S0098),\nthe cache folder is on a network share (S0134), a ledger file is only in the cloud (S0149), or the build could not\nbe put in place (`not_prepared`: one generic cause, IMP-0078). `path`: the file or folder concerned, when one is.\nThe previous generation stays the one every read is served from.",
+        "properties": {
+          "line": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Line"
+          },
+          "path": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Path"
+          },
+          "reason": {
+            "$ref": "#/components/schemas/MirrorNotUpdatedReason"
+          }
+        },
+        "required": [
+          "reason",
+          "path",
+          "line"
+        ],
+        "title": "MirrorNotUpdatedDetails",
+        "type": "object"
+      },
+      "MirrorNotUpdatedError": {
+        "properties": {
+          "class": {
+            "const": "conflict",
+            "title": "Class",
+            "type": "string"
+          },
+          "code": {
+            "const": "MIRROR_NOT_UPDATED",
+            "title": "Code",
+            "type": "string"
+          },
+          "correlation_id": {
+            "title": "Correlation Id",
+            "type": "string"
+          },
+          "data_safe": {
+            "title": "Data Safe",
+            "type": "boolean"
+          },
+          "details": {
+            "$ref": "#/components/schemas/MirrorNotUpdatedDetails"
+          },
+          "issues": {
+            "items": {
+              "$ref": "#/components/schemas/Issue"
+            },
+            "title": "Issues",
+            "type": "array"
+          },
+          "message": {
+            "title": "Message",
+            "type": "string"
+          },
+          "next_step": {
+            "title": "Next Step",
+            "type": "string"
+          },
+          "retry_after_ms": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Retry After Ms"
+          },
+          "retryable": {
+            "title": "Retryable",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "code",
+          "class",
+          "message",
+          "data_safe",
+          "next_step",
+          "issues",
+          "retryable",
+          "retry_after_ms",
+          "details",
+          "correlation_id"
+        ],
+        "title": "MirrorNotUpdatedError",
+        "type": "object"
+      },
+      "MirrorNotUpdatedReason": {
+        "enum": [
+          "number_failed",
+          "beancount_failed",
+          "cache_on_share",
+          "cloud_unavailable",
+          "not_prepared"
+        ],
+        "type": "string"
       },
       "MirrorUnavailableDetails": {
         "description": "A read of the open workspace's mirror got nothing to answer (ADR-0015; S0204, BL-0126). A cause, told best effort\n(PROCESS.md §3): `busy`, it may work at once (SQLite out of its shared heap, the pinned generation removed by the\ncleanup, or the read was of an open of this workspace that has ended since); `gone`, no published mirror or a file\nthat is not one (the OS purged the cache under the running app). Nothing queues a rebuild for either.",
@@ -4505,6 +4641,21 @@
         "title": "ValidationFailedError",
         "type": "object"
       },
+      "VersionData": {
+        "description": "The ledger's version now: the generation the engine found fresh against the disk, or just published.",
+        "properties": {
+          "ledger_version": {
+            "title": "Ledger Version",
+            "type": "string",
+            "x-ft-type": "LedgerVersion"
+          }
+        },
+        "required": [
+          "ledger_version"
+        ],
+        "title": "VersionData",
+        "type": "object"
+      },
       "WorkspaceEntry": {
         "description": "A registered workspace in the switcher: `key` what `POST /api/workspaces/{key}/open` takes, `name` and `path`\nto show, `pinned` the user's pin, `status` and its words `status_text`.",
         "properties": {
@@ -4814,7 +4965,8 @@
           "cache_on_share",
           "cloud_unavailable",
           "not_recorded",
-          "app_folder"
+          "app_folder",
+          "not_prepared"
         ],
         "type": "string"
       },
@@ -4904,7 +5056,6 @@
         "enum": [
           "OPENING",
           "READY",
-          "WARMING",
           "NOT_OPENED",
           "LEDGER_UNAVAILABLE",
           "WS_CONFIG_INVALID",
@@ -5787,6 +5938,47 @@
           }
         },
         "summary": "Ledger Errors",
+        "x-ft-scope": "ledger",
+        "x-ft-writes": "none"
+      }
+    },
+    "/api/w/{ws}/version": {
+      "get": {
+        "operationId": "version_api_w__ws__version_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "ws",
+            "required": true,
+            "schema": {
+              "title": "Ws",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Envelope_VersionData_"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "An error, in the envelope (ARCHITECTURE.md §6)."
+          }
+        },
+        "summary": "Version",
         "x-ft-scope": "ledger",
         "x-ft-writes": "none"
       }

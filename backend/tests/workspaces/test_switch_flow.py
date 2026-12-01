@@ -278,7 +278,7 @@ def rig(tmp_path: Path) -> Iterator[Rig]:
 
 def opened_a(rig: Rig) -> None:
     end = rig.start()
-    assert end.workspace == WorkspaceOpened(KA, "READY", recorded=True)
+    assert end.workspace == WorkspaceOpened(KA, recorded=True)
     assert rig.record.access(KA) == Open(KA)
     wait_until(lambda: not rig.jobs.status().queue.exclusive)
 
@@ -293,11 +293,11 @@ def test_a_switch_closes_a_recovers_every_journal_and_opens_b(rig: Rig) -> None:
     recover_lists = rig.engine.ops().count("recover_list")
     end = rig.switch(KB)
     assert isinstance(end.end, SwitchOpened)
-    assert end.end == SwitchOpened(KB, "READY", recorded=True)
+    assert end.end == SwitchOpened(KB, recorded=True)
     assert end.target.key == KB
     assert end.previous is not None
     assert end.previous.key == KA
-    assert rig.record.record().phase == Serving(KB, "READY")
+    assert rig.record.record().phase == Serving(KB)
     assert rig.record.access(KB) == Open(KB)
     assert rig.record.access(KA) == NotOpen(KB, switching=False)
     queue = rig.jobs.status().queue
@@ -375,7 +375,7 @@ def test_a_target_that_needs_the_user_leaves_a_open_and_records_nothing(rig: Rig
     assert isinstance(end.end, NeedsUser)
     assert actions(end) == {"stay", "retry"}
     assert rig.record.access(KA) == Open(KA)
-    assert rig.record.record().phase == Serving(KA, "READY")
+    assert rig.record.record().phase == Serving(KA)
     assert rig.registry_bytes() == before
     assert len(rig.engine.calls) == ops, "the engine was asked for something before the close"
     assert rig.jobs.status().queue.open_workspace == KA
@@ -701,8 +701,8 @@ def test_an_open_after_the_scheduler_closed_is_not_left_recorded_open(rig: Rig) 
     class ClosingOpener:
         def open(self, folder: str, manifest: Any, recovery: Any, on_queued: Any = None) -> WorkspaceOpened:
             rig.jobs.close()  # the app quits between the open job's end and the record's tell
-            rig.record.handle(WorkspaceLoaded(KB, LIN_B, mirror_ready=True))
-            return WorkspaceOpened(KB, "READY", recorded=True)
+            rig.record.handle(WorkspaceLoaded(KB, LIN_B, "/L/main.beancount"))
+            return WorkspaceOpened(KB, recorded=True)
 
     rig.switcher._opener = ClosingOpener()  # pyright: ignore[reportPrivateUsage]
     end = rig.switch(KB)
@@ -1021,7 +1021,7 @@ def test_V1_a_raise_after_the_record_accepted_the_open_breaks_and_never_claims_o
     opener._registry = Faulty(rig.registry, {"record_open"}, Fault(0), "registry")
     broken_switch(rig)
     assert_broken(rig, ())
-    assert rig.record.record().phase == Serving(KB, "READY")
+    assert rig.record.record().phase == Serving(KB)
     assert rig.record.access(KB) == Open(KB)
     assert_can_quit(rig)
 
@@ -1062,8 +1062,8 @@ def test_a_raise_while_closing_again_an_open_the_queue_could_not_take_breaks(rig
     class ClosingOpener:
         def open(self, folder: str, manifest: Any, recovery: Any, on_queued: Any = None) -> WorkspaceOpened:
             rig.jobs.close()  # the app quits between the open job's end and the record's tell
-            record.handle(WorkspaceLoaded(KB, LIN_B, mirror_ready=True))
-            return WorkspaceOpened(KB, "READY", recorded=True)
+            record.handle(WorkspaceLoaded(KB, LIN_B, "/L/main.beancount"))
+            return WorkspaceOpened(KB, recorded=True)
 
     class Once:
         def __init__(self) -> None:
@@ -1073,7 +1073,7 @@ def test_a_raise_while_closing_again_an_open_the_queue_could_not_take_breaks(rig
             return getattr(record, name)
 
         def handle(self, event: Any) -> Any:
-            closing_b = record.record().phase == Closing(KB, "READY")
+            closing_b = record.record().phase == Closing(KB)
             if type(event).__name__ == "CurrentClosed" and closing_b and not self.raised:
                 self.raised = True
                 msg = "boom closing B again"
@@ -1112,7 +1112,7 @@ def test_RT_F1b_a_raise_after_the_window_began_and_before_the_close_breaks_never
     rig.record._guard = guard  # pyright: ignore[reportPrivateUsage]
     broken_switch(rig)
     assert_broken(rig, ())
-    assert rig.record.record().phase == Closing(KA, "READY")
+    assert rig.record.record().phase == Closing(KA)
     assert rig.record.access(KA) == NotOpen(None, switching=True)
     assert_can_quit(rig)
 
@@ -1185,7 +1185,7 @@ def test_RT_F4_a_switch_from_an_open_workspace_with_no_registry_row_is_refused_b
     with pytest.raises(DomainError) as refusal:
         rig.switcher.request(KB)
     assert refusal.value.code == ErrorCode.INTERNAL
-    assert rig.record.record().phase == Serving(KA, "READY")
+    assert rig.record.record().phase == Serving(KA)
     assert isinstance(rig.switcher.state().phase, Idle)
     rig.switcher._registry = registry  # pyright: ignore[reportPrivateUsage]
     assert isinstance(rig.switch(KB).end, SwitchOpened)
@@ -1370,7 +1370,7 @@ def test_the_threads_catch_all_waits_for_a_step_in_progress_and_a_stay_that_came
         assert isinstance(phase, Idle)
         assert phase.last is not None
         assert phase.last.end == Stayed()
-    assert rig.record.record().phase == Serving(KA, "READY")  # the Stay came first: truly stayed
+    assert rig.record.record().phase == Serving(KA)  # the Stay came first: truly stayed
     end = rig.switch(KB)  # nothing broken: the next switch runs
     assert isinstance(end.end, SwitchOpened)
 
@@ -1433,7 +1433,7 @@ def test_V3_a_raise_on_the_thread_of_a_stayed_switch_never_marks_the_next_switch
     phase = rig.switcher.state().phase
     assert isinstance(phase, Idle), phase
     assert phase.last == end
-    assert rig.record.record().phase == Serving(KB, "READY")
+    assert rig.record.record().phase == Serving(KB)
     assert switch_data(rig.switcher.view()).phase == "IDLE"
     rig.switcher._record = record  # pyright: ignore[reportPrivateUsage]
     assert isinstance(rig.switch(KA).end, SwitchOpened)  # not refused SWITCH_BROKEN
@@ -1458,7 +1458,7 @@ def test_R3_RT_F1_a_raise_in_the_ended_log_after_b_opened_keeps_opened(rig: Rig)
     assert isinstance(phase, Idle), phase
     assert phase.last is not None
     assert isinstance(phase.last.end, SwitchOpened)
-    assert rig.record.record().phase == Serving(KB, "READY")
+    assert rig.record.record().phase == Serving(KB)
 
 
 def test_R4_F1_a_raise_inside_the_lock_on_a_stayed_switchs_thread_never_marks_the_live_switch(
@@ -1559,7 +1559,7 @@ def test_a_raise_at_every_call_of_the_switch_breaks_it_refuses_everything_and_th
                         assert press == "stay"  # before anything changed, with A serving
                         assert answer.last is not None
                         assert answer.last.end == Stayed()
-                        assert case.record.record().phase == Serving(KA, "READY"), "stayed while A was not serving"
+                        assert case.record.record().phase == Serving(KA), "stayed while A was not serving"
                         assert case.switcher.state().phase == answer, "a raise after the end marked it"
                         assert_can_quit(case)
                     else:  # broken, or refused while under way (it claims nothing)

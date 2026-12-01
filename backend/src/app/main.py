@@ -131,7 +131,7 @@ from app.platform.observability import (
 )
 from app.platform.observability.events import ENGINE_STDERR
 from app.platform.plans import PlanStore
-from app.workspaces.containers import GenerationFloors, WorkspaceContainer, WorkspaceSlot
+from app.workspaces.containers import Checks, GenerationFloors, WorkspaceContainer, WorkspaceSlot
 from app.workspaces.format.registry import REGISTRY_FILE
 from app.workspaces.open_record import Refused
 from app.workspaces.open_workspace import OpenWorkspace
@@ -353,7 +353,9 @@ def build_user_container(args: Args, folder: AppFolder, log: EventSink, app_vers
     # The open workspace's container (S0204): the record tells the slot each open and close, as it tells the queue and
     # the plan store, so a workspace is served only while its container exists (ADR-0063)
     floors = GenerationFloors(registry)
-    slot = WorkspaceSlot(args.app_cache.resolve(), floors)  # the folder the engine publishes under (engine_command)
+    # S0205: each open's container runs the focus check through the queue (`GET /api/w/{ws}/version`)
+    checks = Checks(jobs, clock, args.app_local_data.resolve())
+    slot = WorkspaceSlot(args.app_cache.resolve(), floors, checks)  # the folder the engine publishes under
     workspaces = OpenWorkspace(
         registry, (jobs, plans, slot), app_problem=app_problem is not None, guard=jobs.check_announcer
     )

@@ -16,10 +16,9 @@ from __future__ import annotations
 from dataclasses import dataclass
 from typing import Protocol
 
-from app.platform.errors import NotReadyPhase
 from app.workspaces.format.registry import WorkspaceKey
 
-__all__ = ["Access", "NoWorkspaces", "NotOpen", "NotReady", "Open", "Unknown", "WorkspaceAccess", "WorkspaceKey"]
+__all__ = ["Access", "NoWorkspaces", "NotOpen", "Open", "Unknown", "WorkspaceAccess", "WorkspaceKey"]
 
 
 @dataclass(frozen=True, slots=True)
@@ -42,14 +41,10 @@ class NotOpen:
     switching: bool
 
 
-@dataclass(frozen=True, slots=True)
-class NotReady:
-    """The open workspace, not ready to serve yet: `409 WORKSPACE_NOT_READY {phase}` (ADR-0018)."""
-
-    phase: NotReadyPhase
-
-
-type Access = Open | Unknown | NotOpen | NotReady
+type Access = Open | Unknown | NotOpen
+"""No "not ready" answer since S0205 (owner, 2026-12-01: "W1: refuse the open (Recommended)"; ADR-0015 amendment): an
+open whose mirror could not be published is refused, so the open workspace is always served. `WORKSPACE_NOT_READY
+{WARMING}` is the save's and the preview's own answer while the published generation is stale (publish.md §7)."""
 
 
 class WorkspaceAccess(Protocol):

@@ -4,8 +4,8 @@
 // next step; app.api.boot, app.boot.text). The app's own problem comes first (S0183: a refused workspace registry; no
 // workspace was assessed then, and no Retry in the app can help it). Then an engine problem: it is why the saves could
 // not be checked, and the workspace's "could not check" problem would only repeat it. Only APP_READY with a READY
-// (or WARMING: open, saves wait for the mirror; S0184) workspace opens the shell; while the workspace opens (OPENING)
-// the shell says so. The frontend boot machine of ARCHITECTURE.md §7
+// workspace opens the shell (no WARMING since S0205: an open whose mirror could not be published is NOT_OPENED); while
+// the workspace opens (OPENING) the shell says so. The frontend boot machine of ARCHITECTURE.md §7
 // arrives with the boot's first user event (Retry, BL-0154, BL-0333); today the boot has none, only a poll.
 import { problemNextStep } from '../../components/app/errorFacts'
 import type { BootData } from '../../api/schemas'
@@ -48,7 +48,7 @@ export function bootView(data: BootData): BootView {
     }
   }
   const phase = data.workspace?.phase
-  if (data.app.phase === 'APP_READY' && workspace !== null && (phase === 'READY' || phase === 'WARMING')) {
+  if (data.app.phase === 'APP_READY' && workspace !== null && phase === 'READY') {
     return { kind: 'ready', workspace }
   }
   if (data.app.phase === 'APP_READY' && workspace !== null && phase === 'OPENING') {

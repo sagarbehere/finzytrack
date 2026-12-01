@@ -234,8 +234,9 @@ class PlanStore:
                 return "gone"
             return "unknown"
 
-    def workspace_opened(self, workspace: str) -> None:
-        """A switch opened `workspace`: every other workspace's plans are dropped (ADR-0063)."""
+    def workspace_opened(self, workspace: str, ledger: object = None, /) -> None:
+        """A switch opened `workspace`: every other workspace's plans are dropped (ADR-0063). `ledger` (the opened root
+        and lineage, S0205) is not the plan store's."""
         with self._lock:
             for k in [k for k, p in self._plans.items() if p.workspace != workspace]:
                 self._let_go(k)

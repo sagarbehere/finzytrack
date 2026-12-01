@@ -18,14 +18,15 @@ start until the boot ends). In order:
    The open writes only the workspace's mirror folder in the app's cache, never a byte of the workspace folder
    (INV-30; the engine's own must-not-pass test, `engine/tests/ledger/test_open.py`). Any answer but `Opened`, and a
    job that failed, end the boot `OpenFailed` with nothing recorded (INV-29).
-2. **The record** (`WorkspaceLoaded` with the key, the lineage and whether the mirror is ready): the open-workspace
+2. **The record** (`WorkspaceLoaded` with the key, the lineage and the ledger root the open loaded): the open-workspace
    record accepts it only after this period's recover-all and only when its outcome does not block that key or
    lineage (no ledger-set keys, INV-32): the same check as step 1's, kept as the record's own guarantee. Refused as
    `blocked`, the boot ends `RECOVERY_BLOCKED`; refused otherwise, it ends `OpenFailed` with the job's answer. Nothing
    is recorded either way (INV-29).
 3. **"Last opened"** (`WorkspaceRegistry.record_open` with the open's `Opened`, the folder's canonical path and
    `path_key`, the lineage and the key the open ran with), only after the record accepted the open (INV-29: the
-   registry changes only for an open that reached READY or WARMING). Its outcome:
+   registry changes only for an open that reached READY; an open whose mirror could not be published is `NotPrepared`,
+   refused in step 1 with nothing recorded, S0205). Its outcome:
    - `Changed`, or `WriteFailed(replaced=True)` (the new file is in place and held; its folder's sync failed):
      `WorkspaceOpened(recorded=True)`;
    - refused or failed before the rename, the key already registered (a folder opened before): the workspace stays
@@ -160,29 +161,30 @@ class BootOpener:
         assert end.identity is not None  # noqa: S101 (checked by the caller)
         assert end.key is not None  # noqa: S101
         key = WorkspaceKey(end.key)
-        for effect in self._record.handle(WorkspaceLoaded(key, lineage, mirror_ready=opened.mirror_ready)):
+        if end.root is None:  # pragma: no cover (an `Opened` comes only from an open that ran with its root)
+            return OpenFailed(Failed(_internal()))
+        for effect in self._record.handle(WorkspaceLoaded(key, lineage, end.root)):
             if isinstance(effect, Refused):
                 if effect.reason == "blocked":
                     return Blocked(_first_blocker(recovery, key, lineage))
                 return OpenFailed(Failed(_internal()))
-        mirror = "READY" if opened.mirror_ready else "WARMING"
         place = Place(end.identity.canonical, end.identity.key, lineage, None)
         match self._registry.record_open(opened, place, key):
             case Changed(key=recorded):
-                return WorkspaceOpened(recorded, mirror, recorded=True)
+                return WorkspaceOpened(recorded, recorded=True)
             case WriteFailed(replaced=True, errno=number):
                 self._log(BOOT_NOT_RECORDED, reason="sync_failed", workspace="opened", **_errno(number))
-                return WorkspaceOpened(key, mirror, recorded=True)
+                return WorkspaceOpened(key, recorded=True)
             case WriteFailed(errno=number):
-                return self._not_recorded(key, mirror, "write_failed", number)
+                return self._not_recorded(key, "write_failed", number)
             case RegistryRefused(reason=reason):
-                return self._not_recorded(key, mirror, reason, None)
+                return self._not_recorded(key, reason, None)
 
-    def _not_recorded(self, key: WorkspaceKey, mirror: str, reason: str, number: int | None) -> OpenEnd:
+    def _not_recorded(self, key: WorkspaceKey, reason: str, number: int | None) -> OpenEnd:
         known = self._registry.registered(key)
         self._log(BOOT_NOT_RECORDED, reason=reason, workspace="opened" if known else "closed", **_errno(number))
         if known:  # served by its old row; only "last opened" is stale
-            return WorkspaceOpened(key, "READY" if mirror == "READY" else "WARMING", recorded=False)
+            return WorkspaceOpened(key, recorded=False)
         for event in (SwitchStarted(), CurrentClosed(), SwitchStopped()):  # INV-28: never serve an unknown key
             self._record.handle(event)
         return OpenFailed(NotRecorded(reason, number))

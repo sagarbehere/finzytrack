@@ -115,7 +115,7 @@ def three(rig: Rig) -> None:
 def test_the_list_has_every_row_last_opened_first_with_its_status_in_the_owners_words(rig: Rig) -> None:
     three(rig)
     rig.recovered()
-    rig.record.handle(WorkspaceLoaded(KA, LIN_A, mirror_ready=True))
+    rig.record.handle(WorkspaceLoaded(KA, LIN_A, "/L/main.beancount"))
     response = answer(rig.lister())
     assert response.status_code == 200, response.text
     data = body(response)
@@ -154,7 +154,7 @@ def test_the_list_has_every_row_last_opened_first_with_its_status_in_the_owners_
 def test_a_row_the_latest_recover_all_blocks_is_blocked(rig: Rig) -> None:
     three(rig)
     rig.recovered(blocked_by(journal(key=KB)))
-    rig.record.handle(WorkspaceLoaded(KA, LIN_A, mirror_ready=True))
+    rig.record.handle(WorkspaceLoaded(KA, LIN_A, "/L/main.beancount"))
     rows = {r["key"]: r for r in body(answer(rig.lister()))["data"]["workspaces"]}
     assert (rows[KB]["status"], rows[KB]["status_text"]) == ("BLOCKED", "Blocked")
     assert rows[KA]["status"] == "OPEN_NOW"

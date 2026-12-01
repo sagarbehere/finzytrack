@@ -493,7 +493,7 @@ def test_a_ledger_beancount_cannot_load_is_logged_with_why_and_not_tried_again(
     folder)."""
     refused = {**moved(), "outcome": "refused", "refusal": why, "refused": host("/L/main.bean"), "line": line}
     rig = make({"rebuild": [refused, loaded()]})
-    assert background(rig) == NotLoaded(why)  # type: ignore[arg-type]
+    assert background(rig) == NotLoaded(why, host("/L/main.bean"), line)  # type: ignore[arg-type]
     assert rig.ops() == ["rebuild"]
     ((name, fields),) = rig.lines()
     assert (name, fields["why"]) == ("rebuild.not_loaded", why)

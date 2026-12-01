@@ -7,7 +7,8 @@ open one; otherwise the request is refused before anything of the route runs, so
 - not registered: `404 WORKSPACE_UNKNOWN`;
 - registered but not open, or a switch is closing it: `409 WORKSPACE_NOT_OPEN {open_workspace, switching}`, never
   redirected to the open workspace;
-- open but still warming: `409 WORKSPACE_NOT_READY {phase}` (never recovering: ADR-0063 decision 2).
+- there is no "not ready" refusal since S0205 (ADR-0015 amendment of 2026-12-01: an open whose mirror could not be
+  published is refused, so the open workspace is always served; never recovering either: ADR-0063 decision 2).
 
 A gate that answers "open" for another key than the one named is a bug; the request fails closed as `INTERNAL`.
 
@@ -27,8 +28,8 @@ from fastapi import APIRouter, Depends, Path, Request, Response
 from fastapi.routing import APIRoute
 
 from app.api.envelope import context_of
-from app.platform.errors import ErrorCode, WorkspaceNotOpenDetails, WorkspaceNotReadyDetails, error
-from app.workspaces.access import Access, NotOpen, NotReady, Open, Unknown, WorkspaceKey
+from app.platform.errors import ErrorCode, WorkspaceNotOpenDetails, error
+from app.workspaces.access import Access, NotOpen, Open, Unknown, WorkspaceKey
 
 PREFIX = "/api/w/{ws}"
 
@@ -64,8 +65,6 @@ def served(access: Access, ws: str) -> WorkspaceKey:
             raise error(ErrorCode.WORKSPACE_UNKNOWN)
         case NotOpen(open_workspace=open_key, switching=switching):
             raise error(ErrorCode.WORKSPACE_NOT_OPEN, WorkspaceNotOpenDetails(open_key, switching))
-        case NotReady(phase=phase):
-            raise error(ErrorCode.WORKSPACE_NOT_READY, WorkspaceNotReadyDetails(phase))
 
 
 class GatedRoute(APIRoute):

@@ -284,7 +284,7 @@ def test_with_a_workspace_open_its_container_holds_only_registered_stores(produc
     assert isinstance(run, Shut)
     assert isinstance(run.recovery, RecoveryRunning)
     user.workspaces.finish_recovery(run.recovery.run, Done(Report(listed=True)))
-    user.workspaces.handle(WorkspaceLoaded(WorkspaceKey(OPEN_KEY), None, mirror_ready=True))
+    user.workspaces.handle(WorkspaceLoaded(WorkspaceKey(OPEN_KEY), None, "/L/main.beancount"))
     workspace = user.workspace(OPEN_KEY)
     assert isinstance(workspace, WorkspaceContainer)
     assert graph_problems({**product_roots, "workspace": workspace}, REGISTRY) == []

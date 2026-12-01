@@ -77,7 +77,7 @@ def test_open_now_wins_over_what_a_look_or_the_report_would_say() -> None:
 
 @pytest.mark.parametrize(
     "phase",
-    [Closing(KA, "READY"), Shut(NotRun(), switching=False), Shut(RecoveryRan(1, CLEAN), switching=True)],
+    [Closing(KA), Shut(NotRun(), switching=False), Shut(RecoveryRan(1, CLEAN), switching=True)],
     ids=["closing", "shut", "switching"],
 )
 def test_never_open_now_for_a_record_that_is_not_serving_it(phase: object) -> None:
@@ -145,7 +145,7 @@ def test_every_status_has_its_words_in_one_home() -> None:
 
 def test_the_list_is_the_registry_s_rows_last_opened_first() -> None:
     rows = (row(KA, when=1), row(KB, "/books/b", lineage=LIN_B, when=3), row("eeeeeeeeeeeeeeee", "/c", when=2))
-    record = OpenRecord(Serving(KA, "READY"), 1, CLEAN)
+    record = OpenRecord(Serving(KA), 1, CLEAN)
     out = listing(rows, record, lambda _r: True)
     assert [x.row.key for x in out] == [KB, "eeeeeeeeeeeeeeee", KA]
     assert out[2] == Listed(rows[0], "open_now")
@@ -160,7 +160,7 @@ def test_the_serving_row_is_not_looked_at() -> None:
         return True
 
     rows = (row(KA), row(KB, "/books/b", lineage=LIN_B))
-    listing(rows, OpenRecord(Serving(KA, "WARMING"), 1, CLEAN), look)
+    listing(rows, OpenRecord(Serving(KA), 1, CLEAN), look)
     assert looked == [KB]
 
 

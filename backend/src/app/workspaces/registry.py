@@ -17,7 +17,7 @@ never writes, whatever it finds (INV-29). What it found is held as one published
 only other writer, a second process, is refused by the instance lock, ADR-0062): the new registry is computed from the
 held one, encoded (refused `full` if it would be larger than a read takes back), and written by
 `app_files.replace_app_file` (a whole new file renamed over the old one, both synced). Only then is it published.
-- `record_open(end, place)` records only an open job's `Opened` (the workspace then READY or WARMING, INV-29); every
+- `record_open(end, place)` records only an open job's `Opened` (the workspace then READY, INV-29); every
   other answer of the open is `Refused("not_opened")` and touches nothing. A known folder (its `path_key`) keeps its
   key; a new one gets a fresh random key (`new_workspace_key`), drawn again while taken.
 - `forget(key)` removes the row only: journals in `local/<key>/` stay (ADR-0063 decision 2), as do the mirror's cache
@@ -208,7 +208,7 @@ class WorkspaceRegistry:
             return known.key if known is not None else self._draw(held)
 
     def record_open(self, end: OpenValue, place: Place, new_key: WorkspaceKey | None = None) -> Outcome:
-        """Record an open that reached READY or WARMING (`Opened`): its row, with "last opened" now (INV-29). A known
+        """Record an open that reached READY (`Opened`): its row, with "last opened" now (INV-29). A known
         folder (its `path_key`) keeps its key; a new one gets `new_key` (the key its open ran with, `key_for`), or a
         new key when none is given. A `new_key` another row holds is refused (`key_taken`), nothing written."""
         if not isinstance(end, Opened):

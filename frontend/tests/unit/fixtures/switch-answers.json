@@ -145,7 +145,7 @@
         "name": "Business",
         "path": "/books/Business",
         "key": "bbbbbbbbbbbbbbbb",
-        "phase": "WARMING",
+        "phase": "READY",
         "problem": null
       },
       "actions": [],
@@ -180,7 +180,7 @@
         "name": "Business",
         "path": "/books/Business",
         "key": "bbbbbbbbbbbbbbbb",
-        "phase": "WARMING",
+        "phase": "READY",
         "problem": null
       },
       "actions": [],

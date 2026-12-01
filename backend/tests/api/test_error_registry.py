@@ -100,6 +100,8 @@ def test_the_codes_of_architecture_6_1_this_slice_raises_have_their_classes() ->
         "ENGINE_UNAVAILABLE": ErrorClass.UNAVAILABLE,
         # S0204 (BL-0126; ARCHITECTURE §6.1's `Unavailable` row: try again): a workspace route's mirror read got nothing
         "MIRROR_UNAVAILABLE": ErrorClass.UNAVAILABLE,
+        # S0205 (BL-0215; ARCHITECTURE §6.1's `Conflict` row): the ledger changed and its copy could not follow
+        "MIRROR_NOT_UPDATED": ErrorClass.CONFLICT,
         # S0058 round 1 (verifier F5): a writing job cut past its commit point, until BL-0151 resolves it from disk
         "CHANGE_OUTCOME_UNKNOWN": ErrorClass.UNAVAILABLE,
         # S0063 (engine-jobs §11, ARCHITECTURE §6.1's `Conflict` row: state moved underneath, or a pause to clear):

@@ -451,7 +451,7 @@ def told(value: object) -> dict[str, Any]:
             "details": repr(value.error.details),
         }
     if isinstance(value, Opened):
-        return {"outcome": "opened" if value.mirror_ready else "opened, views not ready", "publish": value.publish}
+        return {"outcome": "opened", "publish": value.publish}
     return {"outcome": type(value).__name__, "details": repr(value)}
 
 

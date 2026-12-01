@@ -57,6 +57,7 @@ describe('[S0046] the generated API types', () => {
       | 'WORKSPACE_NOT_OPEN'
       | 'WORKSPACE_NOT_READY'
       | 'MIRROR_UNAVAILABLE'
+      | 'MIRROR_NOT_UPDATED' // S0205 (BL-0215): the focus check's ledger changed and its copy could not follow
       | 'ENGINE_QUEUE_FULL'
       | 'JOB_CANCELLED'
       | 'ENGINE_STOPPED'
@@ -102,8 +103,7 @@ describe('[S0046] the generated API types', () => {
     type Workspace = NonNullable<Boot['workspace']>
     expectTypeOf<Workspace['phase']>().toEqualTypeOf<
       | 'OPENING'
-      | 'READY'
-      | 'WARMING'
+      | 'READY' // no WARMING since S0205 (ADR-0015 amendment)
       | 'NOT_OPENED'
       | 'LEDGER_UNAVAILABLE'
       | 'WS_CONFIG_INVALID'
@@ -130,6 +130,7 @@ describe('[S0046] the generated API types', () => {
       | 'cloud_unavailable'
       | 'not_recorded'
       | 'app_folder' // S0184 round 1 (RT-F6)
+      | 'not_prepared' // S0205 (W1): the open's mirror could not be published
     >()
     expectTypeOf<Boot['notices'][number]>().toEqualTypeOf<{ key: 'recovery.undone'; text: string }>()
   })
@@ -169,6 +170,12 @@ describe('[S0046] the generated API types', () => {
     }>()
     expectTypeOf<Extract<ApiError, { code: 'WORKSPACE_NOT_READY' }>['details']>().toEqualTypeOf<{
       phase: 'WARMING'
+    }>()
+    // S0205 (BL-0215): the focus check could not update the app's copy of a changed ledger
+    expectTypeOf<Extract<ApiError, { code: 'MIRROR_NOT_UPDATED' }>['details']>().toEqualTypeOf<{
+      reason: 'number_failed' | 'beancount_failed' | 'cache_on_share' | 'cloud_unavailable' | 'not_prepared'
+      path: string | null
+      line: number | null
     }>()
     // S0117: the write contract's codes (BL-0106)
     expectTypeOf<Extract<ApiError, { code: 'ACK_REQUIRED' }>['details']>().toEqualTypeOf<{

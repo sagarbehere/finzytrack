@@ -5,7 +5,8 @@ Written from the invariants and the row, each must-not-pass:
 - INV-17: a newer registry is read (when its `min_reader` allows) and never written; one it may not read resolves
   nothing; either way every change is refused and the file's bytes stay as they were.
 - INV-29: "last opened and every registry change happen only after `assess_workspace` returns READY/WARMING": only an
-  open job's `Opened` (the workspace is then READY or WARMING) records; every other answer of the open records nothing.
+  open job's `Opened` (the workspace is then READY; no WARMING since S0205) records; every other answer of the open,
+  `NotPrepared` among them, records nothing.
   Loading the registry writes nothing. A refused or failed write leaves the bytes, and what the app holds, unchanged.
 - ADR-0019: a damaged registry is refused with its reason, never replaced or repaired.
 - ADR-0063 decision 2: forget removes the row only; journals in `local/<key>/` stay.
@@ -34,6 +35,7 @@ from app.platform.engine_jobs.opening import (
     EncryptedFile,
     NotLoadable,
     NotOpened,
+    NotPrepared,
     Opened,
     OpenValue,
 )
@@ -67,7 +69,7 @@ FIXTURES = Path(__file__).resolve().parents[3] / "corpora" / "app" / "registry"
 AT = datetime(2026, 11, 29, 10, 0, tzinfo=UTC)
 LINEAGE = LineageId("0192f3a4-5b6c-7d8e-9f00-a1b2c3d4e5f6")
 OPENED = Opened(entries=10, errors=0, tries=1, publish="published")
-WARMING = Opened(entries=10, errors=0, tries=1, publish="incomplete")  # opened; the mirror not ready yet
+FRESH = Opened(entries=0, errors=0, tries=1, publish="fresh")  # opened on a generation found fresh
 
 
 @pytest.fixture
@@ -106,6 +108,7 @@ FAILED_OPENS: list[OpenValue] = [
     NotLoadable("beancount_failed", "/srv/books/a/main.beancount", 3),
     CacheOnShare("/srv/share"),
     CloudOnly("/srv/books/a/main.beancount"),
+    NotPrepared("inexact"),  # S0205 (W1): an open whose mirror could not be published
 ]
 
 
@@ -149,11 +152,11 @@ def test_a_v1_registry_resolves_its_keys(app: AppFolder) -> None:
     assert reg.resolve("ffffffffffffffff") is None
 
 
-# ---- INV-29: only an open that reached READY or WARMING records ------------------------------------------------------
+# ---- INV-29: only an open that reached READY records -----------------------------------------------------------------
 
 
 @pytest.mark.inv("INV-29")
-@pytest.mark.parametrize("opened", [OPENED, WARMING])
+@pytest.mark.parametrize("opened", [OPENED, FRESH])
 def test_an_opened_workspace_is_recorded_with_a_new_key(app: AppFolder, opened: Opened) -> None:
     reg = load(app, "1111111111111111")
     got = reg.record_open(opened, place("/srv/books/a"))

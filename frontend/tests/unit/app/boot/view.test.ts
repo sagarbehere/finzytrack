@@ -13,7 +13,6 @@ import {
   readyAfterUndoAnswer,
   readyAnswer,
   recoveringAnswer,
-  warmingAnswer,
 } from '../../fixtures/boot'
 
 describe('bootView', () => {
@@ -32,13 +31,6 @@ describe('bootView', () => {
   it('shows that the workspace is opening while the open runs, naming it', () => {
     expect(bootView(openingAnswer)).toEqual({
       kind: 'opening',
-      workspace: { name: 'Personal', path: '/books/Personal' },
-    })
-  })
-
-  it('shows the shell for a workspace that opened warming (saves wait for its mirror)', () => {
-    expect(bootView(warmingAnswer)).toEqual({
-      kind: 'ready',
       workspace: { name: 'Personal', path: '/books/Personal' },
     })
   })
@@ -156,7 +148,7 @@ describe('bootPollMs', () => {
     expect(bootPollMs(recoveringAnswer)).toBe(BOOT_POLL_MS)
     expect(bootPollMs(openingAnswer)).toBe(BOOT_POLL_MS)
     expect(bootPollMs(undefined)).toBe(false)
-    for (const answer of [readyAnswer, warmingAnswer, readyAfterUndoAnswer, ...Object.values(bootAnswers)])
+    for (const answer of [readyAnswer, readyAfterUndoAnswer, ...Object.values(bootAnswers)])
       expect(bootPollMs(answer)).toBe(false)
   })
 })

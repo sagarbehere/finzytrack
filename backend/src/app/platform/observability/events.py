@@ -260,8 +260,8 @@ OPEN_LOADED = Event(
         Field("tries", Kind.COUNT),  # the loads it took (engine-jobs §7: at most 3)
         Field(
             "published",
-            Kind.ENUM,  # S0088 (BL-0152): the mirror's publish, or why not (publish.md §4)
-            frozenset({"published", "fresh", "inexact", "replaced", "incomplete"}),
+            Kind.ENUM,  # S0088 (BL-0152): the mirror's publish; since S0205 (W1) only these two open a workspace
+            frozenset({"published", "fresh"}),
         ),
         Field("number", Kind.COUNT),  # the current generation's number when published or fresh
         Field("removed", Kind.COUNT),  # the cleanup's removals
@@ -297,6 +297,10 @@ OPEN_NOT_LOADED = Event(
                     "unidentified",  # S0184: the folder open's `identify` was refused or not of its shape
                     "app_folder",  # S0184 round 1: the folder is, holds or is inside an app folder (RT-F6)
                     "blocked",  # S0184 round 1: the boot's check with the key `identify` found refused it (RT-F2)
+                    # S0205 (W1): the load's build could not be put in place; the open is refused, never WARMING
+                    "inexact",
+                    "replaced",
+                    "incomplete",
                 }
             ),
         ),
@@ -324,7 +328,12 @@ MIRROR_READ_UNAVAILABLE = Event(
     (
         # why the open workspace's mirror read got nothing (`app.mirror.files.UnavailableReason`); never SQLite's
         # message or a path, which can carry ledger text (INV-23)
-        Field("reason", Kind.ENUM, frozenset({"cannot_open", "not_a_mirror", "out_of_memory", "not_published"})),
+        # `no_usable_stamp` (S0205): the focus check found no stamp of this ledger to start its rebuild from
+        Field(
+            "reason",
+            Kind.ENUM,
+            frozenset({"cannot_open", "not_a_mirror", "out_of_memory", "not_published", "no_usable_stamp"}),
+        ),
     ),
 )
 """A workspace route's mirror read was answered `MIRROR_UNAVAILABLE` (S0204, BL-0126): nothing was read, nothing is
@@ -373,8 +382,7 @@ BOOT_PHASES: frozenset[str] = frozenset(
         "WS_CONFIG_INVALID",
         "NEWER_WORKSPACE",
         "RECOVERY_BLOCKED",
-        # the open's end (S0184)
-        "WARMING",
+        # the open's end (S0184; no WARMING since S0205, ADR-0015 amendment)
         "NOT_OPENED",
         # the app's own phases (S0183; `APP_REFUSED_PHASES`, held within by a test)
         "APP_CONFIG_INVALID",
@@ -424,6 +432,7 @@ BOOT_REASONS: frozenset[str] = frozenset(
         "cloud_unavailable",
         "not_recorded",
         "app_folder",  # S0184 round 1 (RT-F6)
+        "not_prepared",  # S0205 (W1): the open's build could not be put in place
     }
 )
 """Held equal to the registry's reason types by `tests/boot/test_boot.py`."""

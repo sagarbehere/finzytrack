@@ -46,22 +46,6 @@
       }
     ]
   },
-  "WARMING": {
-    "app": {
-      "phase": "APP_READY",
-      "version": "9.9.9-test",
-      "problem": null
-    },
-    "workspace": {
-      "name": "Personal",
-      "path": "/books/Personal",
-      "key": "aaaaaaaaaaaaaaaa",
-      "phase": "WARMING",
-      "problem": null
-    },
-    "engine": null,
-    "notices": []
-  },
   "NOT_OPENED": {
     "app": {
       "phase": "APP_READY",

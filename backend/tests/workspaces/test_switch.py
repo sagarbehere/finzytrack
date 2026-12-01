@@ -137,14 +137,14 @@ def test_the_quiet_of_this_switch_closes_the_workspace_and_recovers() -> None:
 
 
 def test_the_open_follows_only_the_end_of_the_recovery_and_the_window_ends_with_the_switch() -> None:
-    state, effects = run(opening(), OpenEnded(1, Opened(B.key, "READY", recorded=True)))
+    state, effects = run(opening(), OpenEnded(1, Opened(B.key, recorded=True)))
     assert effects == [Finish(opened=True)]
-    assert last(state) == Ending(B, A, Opened(B.key, "READY", recorded=True), ("undid",))
+    assert last(state) == Ending(B, A, Opened(B.key, recorded=True), ("undid",))
 
 
 @pytest.mark.inv("INV-32")
 def test_no_open_before_the_recovery_has_ended() -> None:
-    assert refused(recovering(), OpenEnded(1, Opened(B.key, "READY", recorded=True))) == "stale"
+    assert refused(recovering(), OpenEnded(1, Opened(B.key, recorded=True))) == "stale"
     assert refused(quiescing(), RecoveredReady(1, ())) == "stale"
 
 
@@ -277,9 +277,7 @@ def test_a_raise_of_an_ended_or_earlier_switch_changes_nothing() -> None:
     assert refused(initial(), Broke(0, ())) == "stale"
     second = run(stayed, Requested(B, A, retry=False))[0]
     assert refused(second, Broke(1, ("undid",))) == "stale"  # the first switch's leftover thread
-    opened, _ = run(
-        second, TargetReady(2), Quiet(2), RecoveredReady(2, ()), OpenEnded(2, Opened(B.key, "READY", recorded=True))
-    )
+    opened, _ = run(second, TargetReady(2), Quiet(2), RecoveredReady(2, ()), OpenEnded(2, Opened(B.key, recorded=True)))
     assert isinstance(last(opened).end, Opened)
     for serial in (1, 2):
         assert refused(opened, Broke(serial, ())) == "stale"
@@ -296,7 +294,7 @@ def test_a_raise_of_an_ended_or_earlier_switch_changes_nothing() -> None:
         Quiet(1),
         JobQueued(1, 9),
         RecoveredReady(1, ()),
-        OpenEnded(1, Opened(B.key, "READY", recorded=True)),
+        OpenEnded(1, Opened(B.key, recorded=True)),
         Broke(1, ("other",)),
     ],
 )
@@ -338,7 +336,7 @@ def test_no_back_without_another_previous_workspace(end: Cancelled | NotOpened) 
 
 
 def test_an_open_or_a_stay_offers_nothing() -> None:
-    assert actions(Ending(B, A, Opened(B.key, "WARMING", recorded=True), ())) == frozenset()
+    assert actions(Ending(B, A, Opened(B.key, recorded=True), ())) == frozenset()
     assert actions(Ending(B, A, Stayed(), ())) == frozenset()
 
 
@@ -501,7 +499,7 @@ class SwitchWalk(RuleBasedStateMachine):
 
     @rule(back=st.integers(0, 1), ok=st.booleans())
     def open_ended(self, back: int, ok: bool) -> None:
-        end = Opened(B.key, "READY", recorded=True) if ok else Cancelled()
+        end = Opened(B.key, recorded=True) if ok else Cancelled()
         self.feed(OpenEnded(self.state.serials - back, end))
 
     @rule()

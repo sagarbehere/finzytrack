@@ -15,7 +15,7 @@ target) | UserContainer | one").
 
 from __future__ import annotations
 
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, fields
 
 import pytest
 from hypothesis import settings
@@ -26,13 +26,14 @@ from app.platform.engine import JournalFile, UnlistedFolder
 from app.platform.engine_jobs.recovery import Blocking, Journal, Report
 from app.platform.engine_jobs.scheduler import Done, Failed, Outcome
 from app.platform.errors import EngineUnavailableDetails, ErrorCode, JobCancelledDetails, error
-from app.workspaces.access import NotOpen, NotReady, Open, Unknown, WorkspaceKey
+from app.workspaces import open_record
+from app.workspaces.access import NotOpen, Open, Unknown, WorkspaceKey
 from app.workspaces.open_record import (
     Closing,
     CurrentClosed,
     Event,
-    MirrorPublished,
     NotRun,
+    OpenedLedger,
     OpenRecord,
     RecoveryFinished,
     RecoveryRan,
@@ -65,8 +66,11 @@ LINEAGE_B = "0192f3a4-5b6c-7d8e-9f00-000000000000"
 CLEAN: Outcome = Done(Report(listed=True))
 
 
-def loaded(key: str = A, *, lineage: str | None = LINEAGE_A, ready: bool = True) -> WorkspaceLoaded:
-    return WorkspaceLoaded(WorkspaceKey(key), lineage, mirror_ready=ready)
+ROOT = "/L/main.beancount"
+
+
+def loaded(key: str = A, *, lineage: str | None = LINEAGE_A) -> WorkspaceLoaded:
+    return WorkspaceLoaded(WorkspaceKey(key), lineage, ROOT)
 
 
 def journal(*, key: str | None = "other", lineage: str | None = LINEAGE_B, readable: bool = True) -> Journal:
@@ -97,8 +101,8 @@ def recovered(outcome: Outcome = CLEAN, record: OpenRecord | None = None) -> Ope
     return record
 
 
-def serving(key: str = A, *, ready: bool = True) -> OpenRecord:
-    record, effects = run(recovered(), loaded(key, ready=ready))
+def serving(key: str = A) -> OpenRecord:
+    record, effects = run(recovered(), loaded(key))
     assert ToldOpened(WorkspaceKey(key)) in effects
     return record
 
@@ -132,7 +136,7 @@ def test_an_open_while_the_recover_all_still_runs_is_refused() -> None:
 @pytest.mark.inv("INV-32")
 def test_an_open_after_a_recover_all_that_ended_is_accepted_and_announced_once() -> None:
     record, effects = run(recovered(), loaded())
-    assert record.phase == Serving(A, "READY")
+    assert record.phase == Serving(A)
     assert effects == [ToldOpened(A)]
 
 
@@ -160,8 +164,8 @@ def test_the_end_of_a_recover_all_begun_before_the_close_is_stale_and_opens_noth
 def test_a_recover_all_after_the_close_lets_the_target_open() -> None:
     record, _ = run(serving(), SwitchStarted(), CurrentClosed())
     record = recovered(CLEAN, record)
-    record, effects = run(record, loaded(B, lineage=LINEAGE_B, ready=False))
-    assert record.phase == Serving(B, "WARMING")
+    record, effects = run(record, loaded(B, lineage=LINEAGE_B))
+    assert record.phase == Serving(B)
     assert effects == [ToldOpened(B)]
 
 
@@ -189,7 +193,7 @@ def test_an_open_that_the_recover_all_blocks_is_refused(outcome: Outcome, why: s
 @pytest.mark.inv("INV-32")
 def test_a_journal_of_another_workspace_does_not_block_this_one() -> None:
     record, effects = run(recovered(blocked_by(journal())), loaded())
-    assert record.phase == Serving(A, "READY")
+    assert record.phase == Serving(A)
     assert effects == [ToldOpened(A)]
 
 
@@ -237,28 +241,22 @@ def test_a_recover_all_after_one_ended_starts_a_new_run_which_the_open_then_need
 def test_a_switch_from_an_open_workspace_announces_its_quiesce_and_stay_announces_its_end() -> None:
     """§9.1 steps 2-3 (S0187): the queue hears the quiesce (`ToldClosing`) and Stay (`ToldStayed`), each once; a switch
     with no workspace open announces nothing (nothing to quiesce)."""
-    record, effects = run(serving(A, ready=False), SwitchStarted())
+    record, effects = run(serving(A), SwitchStarted())
     assert effects == [ToldClosing(A)]
     record, effects = run(record, Stay())
-    assert record.phase == Serving(A, "WARMING")
+    assert record.phase == Serving(A)
     assert effects == [ToldStayed(A)]
     _, effects = run(recovered(), SwitchStarted())
     assert effects == []
 
 
-def test_a_publish_while_closing_is_kept_for_stay() -> None:
-    record, _ = run(serving(A, ready=False), SwitchStarted(), MirrorPublished(A), Stay())
-    assert record.phase == Serving(A, "READY")
-
-
-def test_a_publish_of_the_open_warming_workspace_makes_it_ready_and_any_other_changes_nothing() -> None:
-    record, _ = run(serving(A, ready=False), MirrorPublished(B))
-    assert record.phase == Serving(A, "WARMING")
-    record, effects = run(record, MirrorPublished(A))
-    assert record.phase == Serving(A, "READY")
-    assert effects == []
-    shut, _ = run(serving(A), SwitchStarted(), CurrentClosed())
-    assert run(shut, MirrorPublished(A))[0] == shut
+def test_the_record_has_no_warming_phase_and_no_publish_event() -> None:
+    """S0205 (owner, 2026-12-01: "W1: refuse the open (Recommended)"; ADR-0015 amendment): an open whose build could
+    not be published is refused before the record, so an open workspace is always served; `MirrorPublished`, which
+    nothing ever sent, is gone with the `WARMING` phase."""
+    assert not hasattr(open_record, "MirrorPublished")
+    assert {f.name for f in fields(Serving)} == {"key"}
+    assert {f.name for f in fields(Closing)} == {"key"}
 
 
 def test_close_and_stay_are_refused_unless_closing() -> None:
@@ -307,14 +305,9 @@ def test_the_open_ready_workspace_is_served_and_only_it() -> None:
 
 
 @pytest.mark.inv("INV-28")
-def test_the_open_warming_workspace_is_not_ready() -> None:
-    assert ask(serving(A, ready=False), A) == NotReady("WARMING")
-
-
-@pytest.mark.inv("INV-28")
 def test_while_a_switch_closes_the_workspace_no_key_is_served() -> None:
     record, _ = run(serving(A), SwitchStarted())
-    assert record.phase == Closing(A, "READY")
+    assert record.phase == Closing(A)
     assert ask(record, A) == NotOpen(None, switching=True)
     assert ask(record, B) == NotOpen(None, switching=True)
 
@@ -351,7 +344,6 @@ EVENTS: dict[str, Event] = {
     "recovery started": RecoveryStarted(),
     "recovery finished (current run)": RecoveryFinished(-1, CLEAN),  # run filled in per phase below
     "loaded": loaded(),
-    "published": MirrorPublished(A),
     "switch started": SwitchStarted(),
     "stay": Stay(),
     "closed": CurrentClosed(),
@@ -363,7 +355,6 @@ EXPECTED: dict[tuple[str, str], str | None] = {
     ("shut, never recovered", "recovery started"): None,
     ("shut, never recovered", "recovery finished (current run)"): "stale_run",
     ("shut, never recovered", "loaded"): "not_recovered",
-    ("shut, never recovered", "published"): None,
     ("shut, never recovered", "switch started"): None,
     ("shut, never recovered", "stay"): "not_closing",
     ("shut, never recovered", "closed"): "not_closing",
@@ -371,7 +362,6 @@ EXPECTED: dict[tuple[str, str], str | None] = {
     ("shut, recovering", "recovery started"): "recovery_running",
     ("shut, recovering", "recovery finished (current run)"): None,
     ("shut, recovering", "loaded"): "recovery_running",
-    ("shut, recovering", "published"): None,
     ("shut, recovering", "switch started"): None,
     ("shut, recovering", "stay"): "not_closing",
     ("shut, recovering", "closed"): "not_closing",
@@ -379,7 +369,6 @@ EXPECTED: dict[tuple[str, str], str | None] = {
     ("shut, recovered", "recovery started"): None,
     ("shut, recovered", "recovery finished (current run)"): "stale_run",
     ("shut, recovered", "loaded"): None,
-    ("shut, recovered", "published"): None,
     ("shut, recovered", "switch started"): None,
     ("shut, recovered", "stay"): "not_closing",
     ("shut, recovered", "closed"): "not_closing",
@@ -387,7 +376,6 @@ EXPECTED: dict[tuple[str, str], str | None] = {
     ("serving", "recovery started"): "workspace_open",
     ("serving", "recovery finished (current run)"): "stale_run",
     ("serving", "loaded"): "workspace_open",
-    ("serving", "published"): None,
     ("serving", "switch started"): None,
     ("serving", "stay"): "not_closing",
     ("serving", "closed"): "not_closing",
@@ -395,7 +383,6 @@ EXPECTED: dict[tuple[str, str], str | None] = {
     ("closing", "recovery started"): "closing",
     ("closing", "recovery finished (current run)"): "stale_run",
     ("closing", "loaded"): "closing",
-    ("closing", "published"): None,
     ("closing", "switch started"): "switching",
     ("closing", "stay"): None,
     ("closing", "closed"): None,
@@ -403,7 +390,6 @@ EXPECTED: dict[tuple[str, str], str | None] = {
     ("shut after a close", "recovery started"): None,
     ("shut after a close", "recovery finished (current run)"): "stale_run",
     ("shut after a close", "loaded"): "not_recovered",
-    ("shut after a close", "published"): None,
     ("shut after a close", "switch started"): "switching",
     ("shut after a close", "stay"): "not_closing",
     ("shut after a close", "closed"): "not_closing",
@@ -416,25 +402,19 @@ CLEAN_RAN = RecoveryRan(1, CLEAN)
 # The phase each accepted pair leads to, by hand from the module's rules (SAME: the record is unchanged).
 EXPECTED_PHASE: dict[tuple[str, str], object] = {
     ("shut, never recovered", "recovery started"): Shut(RecoveryRunning(1), switching=False),
-    ("shut, never recovered", "published"): SAME,
     ("shut, never recovered", "switch started"): Shut(NotRun(), switching=True),
     ("shut, never recovered", "switch stopped"): SAME,
     ("shut, recovering", "recovery finished (current run)"): Shut(CLEAN_RAN, switching=False),
-    ("shut, recovering", "published"): SAME,
     ("shut, recovering", "switch started"): Shut(RecoveryRunning(1), switching=True),
     ("shut, recovering", "switch stopped"): SAME,
     ("shut, recovered", "recovery started"): Shut(RecoveryRunning(2), switching=False),
-    ("shut, recovered", "loaded"): Serving(A, "READY"),
-    ("shut, recovered", "published"): SAME,
+    ("shut, recovered", "loaded"): Serving(A),
     ("shut, recovered", "switch started"): Shut(CLEAN_RAN, switching=True),
     ("shut, recovered", "switch stopped"): SAME,
-    ("serving", "published"): SAME,
-    ("serving", "switch started"): Closing(A, "READY"),
-    ("closing", "published"): SAME,
-    ("closing", "stay"): Serving(A, "READY"),
+    ("serving", "switch started"): Closing(A),
+    ("closing", "stay"): Serving(A),
     ("closing", "closed"): Shut(NotRun(), switching=True),
     ("shut after a close", "recovery started"): Shut(RecoveryRunning(2), switching=True),
-    ("shut after a close", "published"): SAME,
     ("shut after a close", "switch stopped"): Shut(NotRun(), switching=False),
 }
 
@@ -471,10 +451,12 @@ class Listener:
 
     calls: list[str] = field(default_factory=list[str])
     open_key: str | None = None
+    ledgers: list[OpenedLedger] = field(default_factory=list[OpenedLedger])
 
-    def workspace_opened(self, key: str) -> None:
+    def workspace_opened(self, key: str, ledger: OpenedLedger, /) -> None:
         self.calls.append(f"opened {key}")
         self.open_key = key
+        self.ledgers.append(ledger)
 
     def workspace_closed(self) -> None:
         self.calls.append("closed")
@@ -525,6 +507,8 @@ def test_the_shell_announces_an_open_and_a_close_to_every_listener_in_order() ->
             "closed",
         ]
     )
+    # S0205: each listener is told the opened root and lineage (the workspace container's focus check needs them)
+    assert queue.ledgers == plans.ledgers == [OpenedLedger(ROOT, LINEAGE_A)]
 
 
 @pytest.mark.inv("INV-32")
@@ -593,13 +577,9 @@ class OpenRecordWalk(RuleBasedStateMachine):
         if not effects and number == self.started:
             self.ended = outcome
 
-    @rule(key=st.sampled_from(KEYS), ready=st.booleans())
-    def load(self, key: WorkspaceKey, ready: bool) -> None:
-        self.gate.handle(WorkspaceLoaded(key, LINEAGES[key], mirror_ready=ready))
-
     @rule(key=st.sampled_from(KEYS))
-    def publish(self, key: WorkspaceKey) -> None:
-        self.gate.handle(MirrorPublished(key))
+    def load(self, key: WorkspaceKey) -> None:
+        self.gate.handle(WorkspaceLoaded(key, LINEAGES[key], ROOT))
 
     @rule()
     def switch(self) -> None:
@@ -620,7 +600,7 @@ class OpenRecordWalk(RuleBasedStateMachine):
 
     @invariant()
     def at_most_one_key_is_served(self) -> None:
-        served = [k for k in KEYS if isinstance(self.gate.access(k), Open | NotReady)]
+        served = [k for k in KEYS if isinstance(self.gate.access(k), Open)]
         assert len(served) <= 1
 
     @precondition(lambda self: any(self.gate.access(k) == Open(k) for k in KEYS))

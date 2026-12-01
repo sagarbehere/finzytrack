@@ -8,8 +8,10 @@ open-workspace record (ARCHITECTURE §2.5, §7 "Workspace open / switch"). Its s
 - `Shut(recovery, switching)`: no workspace is open. `recovery` is the recover-all of this shut period: `NotRun`,
   `RecoveryRunning(run)` or `RecoveryRan(run, outcome)`. A close always starts a new period with `NotRun`, so the
   recover-all of before the close never counts (§9.1 steps 4-6: Back, Retry and Reopen recover first).
-- `Serving(key, mirror)`: the open workspace, `READY` or `WARMING` (saves wait for its mirror, §2).
-- `Closing(key, mirror)`: a switch is closing it (§9.1 steps 2-4): no request is served; Stay returns to `Serving`.
+- `Serving(key)`: the open workspace, served. An open whose mirror could not be published is refused before it reaches
+  the record (S0205; owner, 2026-12-01: "W1: refuse the open (Recommended)"; ADR-0015 amendment), so there is no
+  `WARMING` phase: a stale published generation refuses saves in the engine's own gate (publish.md §7).
+- `Closing(key)`: a switch is closing it (§9.1 steps 2-4): no request is served; Stay returns to `Serving`.
 
 The rules, each a must-not-pass test in `tests/workspaces/test_open_record.py`:
 
@@ -25,11 +27,12 @@ The rules, each a must-not-pass test in `tests/workspaces/test_open_record.py`:
 4. **Recovery only while none is open** (ADR-0063 decision 2; INV-31): `RecoveryStarted` only in `Shut`, and one run
    at a time. `RecoveryFinished` counts only for the run in progress (a stale run's end is refused).
 
-A refused event changes nothing and has the one effect `Refused(reason)`. An accepted open has `ToldOpened(key)`, an
+A refused event changes nothing and has the one effect `Refused(reason)`. An accepted open has `ToldOpened(key)` (the
+shell tells its listeners the opened ledger's root and lineage with it, `OpenedLedger`, S0205), an
 accepted close `ToldClosed()`, a switch from an open workspace `ToldClosing(key)` (the queue's quiesce, §9.1 step 2;
 S0187) and Stay `ToldStayed(key)`: the shell tells the queue and the plan store (§3 "Admission", ADR-0063 decision 1
 step 3). The gate's answer for a key is `access(phase, key, registered)` (ADR-0018, ADR-0063 decision 1): only the
-open, ready workspace is served; while a switch is under way no key is (`NotOpen {None, switching: true}`), and the
+open workspace is served; while a switch is under way no key is (`NotOpen {None, switching: true}`), and the
 answer never names another workspace to serve instead.
 """
 
@@ -42,9 +45,8 @@ from typing import Any, Literal
 from app.domain.errors import DomainError
 from app.platform.engine_jobs.recovery import Report, blocking_for
 from app.platform.engine_jobs.scheduler import Done, Failed, Outcome
-from app.workspaces.access import Access, NotOpen, NotReady, Open, Unknown, WorkspaceKey
+from app.workspaces.access import Access, NotOpen, Open, Unknown, WorkspaceKey
 
-type Mirror = Literal["READY", "WARMING"]
 type RefusalReason = Literal[
     "not_recovered",  # no recover-all ran in this shut period (INV-32)
     "recovery_running",  # the recover-all of this period has not ended (INV-32), or a second one asked for
@@ -89,13 +91,11 @@ class Shut:
 @dataclass(frozen=True, slots=True)
 class Serving:
     key: WorkspaceKey
-    mirror: Mirror
 
 
 @dataclass(frozen=True, slots=True)
 class Closing:
     key: WorkspaceKey
-    mirror: Mirror
 
 
 type Phase = Shut | Serving | Closing
@@ -133,16 +133,21 @@ class RecoveryFinished:
 
 @dataclass(frozen=True, slots=True)
 class WorkspaceLoaded:
-    """The open job has ended for `key` (its mirror published, or still building when `mirror_ready` is False)."""
+    """The open job has ended for `key` with its mirror published or found fresh: `lineage` the manifest's, `root` the
+    ledger's root the open loaded (S0205: the workspace container's focus check rebuilds that root)."""
 
     key: WorkspaceKey
     lineage: str | None
-    mirror_ready: bool
+    root: str
 
 
 @dataclass(frozen=True, slots=True)
-class MirrorPublished:
-    key: WorkspaceKey
+class OpenedLedger:
+    """What the record's listeners are told with an accepted open (S0205): the ledger's root and lineage the open
+    loaded, so the workspace container's focus check queues its rebuild for exactly that ledger."""
+
+    root: str
+    lineage: str | None
 
 
 @dataclass(frozen=True, slots=True)
@@ -165,16 +170,7 @@ class SwitchStopped:
     """The switch ended on its cancelled, failed or blocked screen (§9.1 step 6, §9.2)."""
 
 
-type Event = (
-    RecoveryStarted
-    | RecoveryFinished
-    | WorkspaceLoaded
-    | MirrorPublished
-    | SwitchStarted
-    | Stay
-    | CurrentClosed
-    | SwitchStopped
-)
+type Event = RecoveryStarted | RecoveryFinished | WorkspaceLoaded | SwitchStarted | Stay | CurrentClosed | SwitchStopped
 
 # -- effects ----------------------------------------------------------------------------------------------------------
 
@@ -287,22 +283,13 @@ def _loaded(r: OpenRecord, e: WorkspaceLoaded) -> Step:
         case RecoveryRan(outcome=outcome):
             if _blocks(outcome, e):
                 return _refuse(r, "blocked")
-            mirror: Mirror = "READY" if e.mirror_ready else "WARMING"
-            return Step(replace(r, phase=Serving(e.key, mirror)), (ToldOpened(e.key),))
-
-
-def _published(r: OpenRecord, e: MirrorPublished) -> Step:
-    match r.phase:
-        case Serving(key=key) | Closing(key=key) as p if key == e.key:
-            return Step(replace(r, phase=replace(p, mirror="READY")))
-        case _:
-            return Step(r)  # another workspace's publish, or none open: nothing to change
+            return Step(replace(r, phase=Serving(e.key)), (ToldOpened(e.key),))
 
 
 def _switch_started(r: OpenRecord, e: SwitchStarted) -> Step:
     match r.phase:
-        case Serving(key=key, mirror=mirror):
-            return Step(replace(r, phase=Closing(key, mirror)), (ToldClosing(key),))
+        case Serving(key=key):
+            return Step(replace(r, phase=Closing(key)), (ToldClosing(key),))
         case Shut(switching=False) as shut:
             return Step(replace(r, phase=replace(shut, switching=True)))  # a switch with no workspace open
         case Shut() | Closing():
@@ -311,8 +298,8 @@ def _switch_started(r: OpenRecord, e: SwitchStarted) -> Step:
 
 def _stay(r: OpenRecord, e: Stay) -> Step:
     match r.phase:
-        case Closing(key=key, mirror=mirror):
-            return Step(replace(r, phase=Serving(key, mirror)), (ToldStayed(key),))
+        case Closing(key=key):
+            return Step(replace(r, phase=Serving(key)), (ToldStayed(key),))
         case _:
             return _refuse(r, "not_closing")
 
@@ -341,7 +328,6 @@ HANDLERS: tuple[tuple[type, Handler], ...] = (
     (RecoveryStarted, _recovery_started),
     (RecoveryFinished, _recovery_finished),
     (WorkspaceLoaded, _loaded),
-    (MirrorPublished, _published),
     (SwitchStarted, _switch_started),
     (Stay, _stay),
     (CurrentClosed, _closed),
@@ -362,10 +348,8 @@ def access(phase: Phase, key: str, *, registered: bool) -> Access:
     if not registered:
         return Unknown()
     match phase:
-        case Serving(key=open_key, mirror="READY") if open_key == key:
-            return Open(open_key)
         case Serving(key=open_key) if open_key == key:
-            return NotReady("WARMING")
+            return Open(open_key)
         case Serving(key=open_key):
             return NotOpen(open_key, switching=False)
         case Closing():

@@ -147,7 +147,7 @@ class Rig:
         opened = opening.wait(DEADLINE)
         assert isinstance(opened, Done), opened
         assert isinstance(opened.value, Opened), opened.value
-        assert opened.value.mirror_ready, opened.value
+        assert opened.value.publish in ("published", "fresh"), opened.value
         self.jobs.exclusive_ended()
         self.jobs.workspace_opened(KEY)
         self.target = WriteTarget(

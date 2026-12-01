@@ -120,6 +120,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/w/{ws}/version": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Version */
+        get: operations["version_api_w__ws__version_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/workspaces": {
         parameters: {
             query?: never;
@@ -845,6 +862,11 @@ export interface components {
             data: components["schemas"]["SwitchData"];
             meta: components["schemas"]["Meta"];
         };
+        /** Envelope[VersionData] */
+        Envelope_VersionData_: {
+            data: components["schemas"]["VersionData"];
+            meta: components["schemas"]["Meta"];
+        };
         /** Envelope[WorkspacesData] */
         Envelope_WorkspacesData_: {
             data: components["schemas"]["WorkspacesData"];
@@ -853,7 +875,7 @@ export interface components {
         /** ErrorEnvelope */
         ErrorEnvelope: {
             /** Error */
-            error: components["schemas"]["ValidationFailedError"] | components["schemas"]["RouteNotFoundError"] | components["schemas"]["WorkspaceUnknownError"] | components["schemas"]["WorkspaceNotOpenError"] | components["schemas"]["WorkspaceNotReadyError"] | components["schemas"]["MirrorUnavailableError"] | components["schemas"]["EngineQueueFullError"] | components["schemas"]["JobCancelledError"] | components["schemas"]["EngineStoppedError"] | components["schemas"]["EngineUnavailableError"] | components["schemas"]["ChangeOutcomeUnknownError"] | components["schemas"]["LedgerExternallyChangedError"] | components["schemas"]["LedgerChangingError"] | components["schemas"]["WritesPausedError"] | components["schemas"]["ChangeNotSavedError"] | components["schemas"]["AckRequiredError"] | components["schemas"]["AckUnexpectedError"] | components["schemas"]["WriteRefusedUnintendedChangeError"] | components["schemas"]["WriteRefusedCheckFailedError"] | components["schemas"]["EncryptedFileNotEditableError"] | components["schemas"]["LedgerFileTooLargeError"] | components["schemas"]["PlanExpiredError"] | components["schemas"]["PlanUnknownError"] | components["schemas"]["PlanAlreadyConfirmedError"] | components["schemas"]["PreviewStaleError"] | components["schemas"]["UnpromotedMutatorOnRealLedgerError"] | components["schemas"]["LedgerUnavailableError"] | components["schemas"]["WsConfigInvalidError"] | components["schemas"]["NewerWorkspaceError"] | components["schemas"]["RecoveryBlockedError"] | components["schemas"]["AppConfigInvalidError"] | components["schemas"]["NewerAppStateError"] | components["schemas"]["AppConfigUnreadableError"] | components["schemas"]["WorkspaceNotOpenedError"] | components["schemas"]["OpenUnderWayError"] | components["schemas"]["SwitchBrokenError"] | components["schemas"]["ConfirmationChangedError"] | components["schemas"]["CallerNotAllowedError"] | components["schemas"]["RequestTooLargeError"] | components["schemas"]["InternalError"];
+            error: components["schemas"]["ValidationFailedError"] | components["schemas"]["RouteNotFoundError"] | components["schemas"]["WorkspaceUnknownError"] | components["schemas"]["WorkspaceNotOpenError"] | components["schemas"]["WorkspaceNotReadyError"] | components["schemas"]["MirrorUnavailableError"] | components["schemas"]["MirrorNotUpdatedError"] | components["schemas"]["EngineQueueFullError"] | components["schemas"]["JobCancelledError"] | components["schemas"]["EngineStoppedError"] | components["schemas"]["EngineUnavailableError"] | components["schemas"]["ChangeOutcomeUnknownError"] | components["schemas"]["LedgerExternallyChangedError"] | components["schemas"]["LedgerChangingError"] | components["schemas"]["WritesPausedError"] | components["schemas"]["ChangeNotSavedError"] | components["schemas"]["AckRequiredError"] | components["schemas"]["AckUnexpectedError"] | components["schemas"]["WriteRefusedUnintendedChangeError"] | components["schemas"]["WriteRefusedCheckFailedError"] | components["schemas"]["EncryptedFileNotEditableError"] | components["schemas"]["LedgerFileTooLargeError"] | components["schemas"]["PlanExpiredError"] | components["schemas"]["PlanUnknownError"] | components["schemas"]["PlanAlreadyConfirmedError"] | components["schemas"]["PreviewStaleError"] | components["schemas"]["UnpromotedMutatorOnRealLedgerError"] | components["schemas"]["LedgerUnavailableError"] | components["schemas"]["WsConfigInvalidError"] | components["schemas"]["NewerWorkspaceError"] | components["schemas"]["RecoveryBlockedError"] | components["schemas"]["AppConfigInvalidError"] | components["schemas"]["NewerAppStateError"] | components["schemas"]["AppConfigUnreadableError"] | components["schemas"]["WorkspaceNotOpenedError"] | components["schemas"]["OpenUnderWayError"] | components["schemas"]["SwitchBrokenError"] | components["schemas"]["ConfirmationChangedError"] | components["schemas"]["CallerNotAllowedError"] | components["schemas"]["RequestTooLargeError"] | components["schemas"]["InternalError"];
             meta: components["schemas"]["Meta"];
         };
         /** HealthData */
@@ -1196,6 +1218,51 @@ export interface components {
             /** Workspace Id */
             workspace_id: string | null;
         };
+        /**
+         * MirrorNotUpdatedDetails
+         * @description The focus check found the ledger changed and could not update the app's copy of it (S0205, BL-0215; engine-jobs
+         *     §7, §11): Beancount's own load raised (`number_failed` with the transaction's `line`, `beancount_failed`; S0098),
+         *     the cache folder is on a network share (S0134), a ledger file is only in the cloud (S0149), or the build could not
+         *     be put in place (`not_prepared`: one generic cause, IMP-0078). `path`: the file or folder concerned, when one is.
+         *     The previous generation stays the one every read is served from.
+         */
+        MirrorNotUpdatedDetails: {
+            /** Line */
+            line: number | null;
+            /** Path */
+            path: string | null;
+            reason: components["schemas"]["MirrorNotUpdatedReason"];
+        };
+        /** MirrorNotUpdatedError */
+        MirrorNotUpdatedError: {
+            /**
+             * Class
+             * @constant
+             */
+            class: "conflict";
+            /**
+             * @description discriminator enum property added by openapi-typescript
+             * @enum {string}
+             */
+            code: "MIRROR_NOT_UPDATED";
+            /** Correlation Id */
+            correlation_id: string;
+            /** Data Safe */
+            data_safe: boolean;
+            details: components["schemas"]["MirrorNotUpdatedDetails"];
+            /** Issues */
+            issues: components["schemas"]["Issue"][];
+            /** Message */
+            message: string;
+            /** Next Step */
+            next_step: string;
+            /** Retry After Ms */
+            retry_after_ms: number | null;
+            /** Retryable */
+            retryable: boolean;
+        };
+        /** @enum {string} */
+        MirrorNotUpdatedReason: "number_failed" | "beancount_failed" | "cache_on_share" | "cloud_unavailable" | "not_prepared";
         /**
          * MirrorUnavailableDetails
          * @description A read of the open workspace's mirror got nothing to answer (ADR-0015; S0204, BL-0126). A cause, told best effort
@@ -1883,6 +1950,14 @@ export interface components {
             retryable: boolean;
         };
         /**
+         * VersionData
+         * @description The ledger's version now: the generation the engine found fresh against the disk, or just published.
+         */
+        VersionData: {
+            /** Ledger Version */
+            ledger_version: string;
+        };
+        /**
          * WorkspaceEntry
          * @description A registered workspace in the switcher: `key` what `POST /api/workspaces/{key}/open` takes, `name` and `path`
          *     to show, `pinned` the user's pin, `status` and its words `status_text`.
@@ -2005,7 +2080,7 @@ export interface components {
             retryable: boolean;
         };
         /** @enum {string} */
-        WorkspaceNotOpenedReason: "encrypted" | "number_failed" | "beancount_failed" | "cache_on_share" | "cloud_unavailable" | "not_recorded" | "app_folder";
+        WorkspaceNotOpenedReason: "encrypted" | "number_failed" | "beancount_failed" | "cache_on_share" | "cloud_unavailable" | "not_recorded" | "app_folder" | "not_prepared";
         /**
          * WorkspaceNotReadyDetails
          * @description The workspace named is the open one, but it cannot serve yet (ADR-0018).
@@ -2042,7 +2117,7 @@ export interface components {
             retryable: boolean;
         };
         /** @enum {string} */
-        WorkspacePhase: "OPENING" | "READY" | "WARMING" | "NOT_OPENED" | "LEDGER_UNAVAILABLE" | "WS_CONFIG_INVALID" | "NEWER_WORKSPACE" | "RECOVERY_BLOCKED";
+        WorkspacePhase: "OPENING" | "READY" | "NOT_OPENED" | "LEDGER_UNAVAILABLE" | "WS_CONFIG_INVALID" | "NEWER_WORKSPACE" | "RECOVERY_BLOCKED";
         WorkspaceProblem: components["schemas"]["LedgerUnavailableProblem"] | components["schemas"]["WsConfigInvalidProblem"] | components["schemas"]["NewerWorkspaceProblem"] | components["schemas"]["RecoveryBlockedProblem"] | components["schemas"]["LedgerChangingProblem"] | components["schemas"]["WritesPausedProblem"] | components["schemas"]["InternalProblem"] | components["schemas"]["EngineStoppedProblem"] | components["schemas"]["EngineUnavailableProblem"] | components["schemas"]["JobCancelledProblem"] | components["schemas"]["WorkspaceNotOpenedProblem"];
         /** @enum {string} */
         WorkspaceStatus: "OPEN_NOW" | "AVAILABLE" | "UNAVAILABLE" | "BLOCKED";
@@ -2495,6 +2570,37 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["Envelope_LedgerErrorsData_"];
+                };
+            };
+            /** @description An error, in the envelope (ARCHITECTURE.md §6). */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+        };
+    };
+    version_api_w__ws__version_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                ws: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Envelope_VersionData_"];
                 };
             };
             /** @description An error, in the envelope (ARCHITECTURE.md §6). */

@@ -67,16 +67,15 @@ def answers() -> dict[str, Any]:
     engine_failed = Failed(error(ErrorCode.ENGINE_UNAVAILABLE, EngineUnavailableDetails("cannot_start")))
     return {
         "RECOVERING": boot_answer(Recovering()),
-        "READY": boot_answer(ended(WorkspaceOpened("aaaaaaaaaaaaaaaa", "READY", recorded=True))),
+        "READY": boot_answer(ended(WorkspaceOpened("aaaaaaaaaaaaaaaa", recorded=True))),
         # S0184 (BL-0154): the boot's open
         "OPENING": boot_answer(Opening(str(FOLDER), (undone_notice("Personal"),))),
-        "WARMING": boot_answer(ended(WorkspaceOpened("aaaaaaaaaaaaaaaa", "WARMING", recorded=True))),
         "NOT_OPENED": boot_answer(ended(OpenFailed(EncryptedFile(str(FOLDER / "secret.beancount.gpg"))))),
         "LEDGER_CHANGING": boot_answer(ended(OpenFailed(NotOpened(error(ErrorCode.LEDGER_CHANGING))))),
         "READY_AFTER_UNDO": boot_answer(
             Ended(
                 str(FOLDER),
-                WorkspaceOpened("aaaaaaaaaaaaaaaa", "READY", recorded=True),
+                WorkspaceOpened("aaaaaaaaaaaaaaaa", recorded=True),
                 None,
                 notices=(undone_notice("Personal"),),
             )

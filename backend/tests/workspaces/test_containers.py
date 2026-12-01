@@ -27,8 +27,16 @@ from app.workspaces.containers import (
     WorkspaceContainer,
     WorkspaceSlot,
     same_open,
+    stamp_root,
 )
-from app.workspaces.open_record import CurrentClosed, Stay, SwitchStarted, SwitchStopped, WorkspaceLoaded
+from app.workspaces.open_record import (
+    CurrentClosed,
+    OpenedLedger,
+    Stay,
+    SwitchStarted,
+    SwitchStopped,
+    WorkspaceLoaded,
+)
 from app.workspaces.open_workspace import OpenWorkspace
 
 pytestmark = [pytest.mark.inv("INV-31"), pytest.mark.cap("CAP-DATA-MIRROR")]
@@ -37,6 +45,7 @@ A = WorkspaceKey("000000000000000a")
 B = WorkspaceKey("000000000000000b")
 CLEAN = Done(Report(listed=True))
 CACHE = Path("/cache") if Path("/").anchor == "/" else Path("C:/cache")
+LEDGER = OpenedLedger("/L/main.beancount", "lin-a")
 
 
 class Keys:
@@ -57,7 +66,7 @@ def opened(record: OpenWorkspace, key: WorkspaceKey) -> None:
     run = record.begin_recovery()
     assert isinstance(run, int)
     record.finish_recovery(run, CLEAN)
-    record.handle(WorkspaceLoaded(key, None, mirror_ready=True))
+    record.handle(WorkspaceLoaded(key, LEDGER.lineage, LEDGER.root))
 
 
 def switch_away(record: OpenWorkspace) -> None:
@@ -77,6 +86,7 @@ def test_a_container_exists_exactly_while_its_workspace_is_open() -> None:
     assert isinstance(held, WorkspaceContainer)
     assert held.key == A
     assert held.mirror_dir == mirror_dir(CACHE, A)
+    assert held.ledger == LEDGER  # S0205: the open's root and lineage, for the focus check's rebuild
     assert slot.workspace(B) is None  # a container answers for its own key only
     assert record.access(A) == Open(A)
     switch_away(record)
@@ -91,7 +101,7 @@ def test_the_container_is_there_when_the_gate_starts_serving() -> None:
     served: list[object] = []
 
     class Peek:
-        def workspace_opened(self, key: str, /) -> None:
+        def workspace_opened(self, key: str, ledger: OpenedLedger, /) -> None:
             served.append(slot.workspace(key))
 
         def workspace_closing(self) -> None: ...
@@ -155,10 +165,10 @@ def test_after_a_to_b_nothing_holds_a_s_container() -> None:
 
 def test_a_second_container_while_one_is_held_is_refused() -> None:
     _, slot, _ = record_with_slot()
-    slot.workspace_opened(A)
+    slot.workspace_opened(A, LEDGER)
     held = slot.workspace(A)
     with pytest.raises(SecondWorkspaceContainer):
-        slot.workspace_opened(B)
+        slot.workspace_opened(B, LEDGER)
     assert slot.workspace(A) is held
     assert slot.workspace(B) is None
 
@@ -232,3 +242,25 @@ def test_an_open_of_a_key_not_registered_yet_is_kept_until_another_key_changes()
     keys.keys.add(A)
     floors.seen(B, 1)
     assert floors.floor(A) == 3
+
+
+# -- the focus check's stamp (S0205) ----------------------------------------------------------------------------------
+
+
+@pytest.mark.parametrize(
+    ("stamp", "root"),
+    [
+        ('{"root": "/L/main.beancount", "v": 2}', "/L/main.beancount"),
+        ('{"root": 7}', None),
+        ('{"root": null}', None),
+        ('{"root": ["/L/main.beancount"]}', None),
+        ("{}", None),
+        ('["/L/main.beancount"]', None),
+        ("not json", None),
+        ('{"root": 1.5}', None),
+    ],
+)
+def test_a_stamp_names_its_root_only_as_text(stamp: str, root: str | None) -> None:
+    """The check compares the stamp's root with the open's before queueing anything (S0205 D10): only a text root
+    names one; anything else names none, so nothing is queued from it."""
+    assert stamp_root(stamp) == root

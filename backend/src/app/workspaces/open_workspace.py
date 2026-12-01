@@ -36,6 +36,7 @@ from app.workspaces.access import Access
 from app.workspaces.open_record import (
     Effect,
     Event,
+    OpenedLedger,
     OpenRecord,
     RecoveryAccepted,
     RecoveryFinished,
@@ -66,7 +67,9 @@ class NoRegistry:
 
 
 class Listener(Protocol):
-    def workspace_opened(self, key: str, /) -> None: ...
+    def workspace_opened(self, key: str, ledger: OpenedLedger, /) -> None:
+        """An open of `key` was accepted; `ledger` is the root and lineage it loaded (S0205)."""
+        ...
 
     def workspace_closing(self) -> None: ...
 
@@ -109,8 +112,8 @@ class OpenWorkspace:
             for effect in step.effects:
                 for listener in self._listeners:
                     match effect:
-                        case ToldOpened(key=key):
-                            listener.workspace_opened(key)
+                        case ToldOpened(key=key) if isinstance(event, WorkspaceLoaded):  # only an open tells one
+                            listener.workspace_opened(key, OpenedLedger(event.root, event.lineage))
                         case ToldStayed():
                             listener.workspace_stayed()
                         case _:

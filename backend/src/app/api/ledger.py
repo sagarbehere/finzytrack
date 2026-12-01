@@ -76,7 +76,8 @@ class NoWorkspaceContainer(RuntimeError):
     """The gate admitted a workspace that has no container: a wiring bug, answered `INTERNAL` (fail closed)."""
 
 
-def _reason(unavailable: MirrorUnavailable) -> MirrorUnavailableReason:
+def unavailable_reason(unavailable: MirrorUnavailable) -> MirrorUnavailableReason:
+    """A read that got nothing, as the answer's reason: `busy` may work at once, `gone` will not until a rebuild."""
     match unavailable.reason:
         case "out_of_memory" | "cannot_open":
             return "busy"
@@ -110,7 +111,7 @@ def answer(container: ApiContainer, admitted: WorkspaceContainer, request_id: st
     if isinstance(read, MirrorUnavailable):
         with bound_context(ws=admitted.key):
             container.log(MIRROR_READ_UNAVAILABLE, reason=read.reason)  # never `detail`: SQLite's text (INV-23)
-        raise error(ErrorCode.MIRROR_UNAVAILABLE, MirrorUnavailableDetails(_reason(read)))
+        raise error(ErrorCode.MIRROR_UNAVAILABLE, MirrorUnavailableDetails(unavailable_reason(read)))
     meta = Meta(
         request_id=request_id,
         workspace_id=admitted.key,

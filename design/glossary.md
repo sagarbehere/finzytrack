@@ -63,7 +63,7 @@ Terms are grouped by area and sorted inside each group. Where a term is decided 
 - **Lifecycle run.** A planned, consented, backed-up sequence of file writes (create, adopt, migrate), recorded with apply-then-record (ADR-0019).
 - **Mirror.** The SQLite projection of the ledger in the cache dir. It is a rebuildable cache, published atomically as generations; outside tools may read it (ADR-0015).
 - **`r_*` views.** The versioned, documented SQL surface of the mirror for user queries (INV-05).
-- **Phase (boot / workspace).** The state an assessment returns, for example `NO_WORKSPACE`, `RECOVERING`, `LEDGER_UNAVAILABLE`, `WARMING`, `READY` (ADR-0019).
+- **Phase (boot / workspace).** The state an assessment returns, for example `NO_WORKSPACE`, `RECOVERING`, `LEDGER_UNAVAILABLE`, `READY` (ADR-0019; no open ends `WARMING` since S0205, ADR-0015 amendment of 2026-12-01).
 - **Portable.** A workspace whose folder contains everything needed to open it elsewhere, with no absolute paths or secret values; checked by `assess_portability` (ADR-0017, INV-27).
 - **Reconciliation.** Comparing a statement (bank) or a positions statement (broker) with the ledger and explaining the whole difference (ADR-0028, ADR-0032). "D2 reconciliation" is a different thing: the background `load_file` check after a write (ADR-0010).
 - **Switch (workspace).** Opening another workspace: the target is assessed first, then the open workspace is quiesced and shut, every unfinished save is recovered, then the target opens; the user may see "Just a moment… switching workspaces." (ADR-0063).

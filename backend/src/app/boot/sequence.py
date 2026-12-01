@@ -69,6 +69,7 @@ from app.platform.engine_jobs.opening import (
     HoldsAppFolder,
     NotLoadable,
     NotOpened,
+    NotPrepared,
 )
 from app.platform.engine_jobs.recovery import Blocking
 from app.platform.engine_jobs.scheduler import Done, Failed, Outcome
@@ -243,8 +244,8 @@ def _fields(end: Ended) -> dict[str, object]:
             out["phase"] = "NO_WORKSPACE"
         case Openable():  # pragma: no cover (an Openable target is opened; kept for a boot without an opener)
             out["phase"] = "READY"
-        case WorkspaceOpened(mirror=mirror):
-            out["phase"] = mirror
+        case WorkspaceOpened():
+            out["phase"] = "READY"
         case OpenFailed(cause=cause):
             out |= {"phase": "NOT_OPENED", "reason": _open_reason(cause)}
         case LedgerUnavailable(reason=reason):
@@ -272,6 +273,8 @@ def _open_reason(cause: object) -> str:
             return "encrypted"
         case NotLoadable(why=why):
             return why
+        case NotPrepared():
+            return "not_prepared"
         case CacheOnShare():
             return "cache_on_share"
         case CloudOnly():

@@ -27,7 +27,7 @@ from app.mirror.files import mirror_dir
 from app.mirror.reader import Reader
 from app.platform.observability.events import API_INTERNAL_ERROR, MIRROR_READ_UNAVAILABLE
 from app.workspaces import containers as containers_module
-from app.workspaces.access import Access, NotOpen, NotReady, Open, Unknown, WorkspaceKey
+from app.workspaces.access import Access, NotOpen, Open, Unknown, WorkspaceKey
 from app.workspaces.containers import GenerationFloors, WorkspaceContainer
 from tests.api.support import FakeContainer, body, client, create_app
 from tests.mirror.support import ERRORS, META, make_mirror, starve
@@ -201,7 +201,6 @@ def test_the_cap_itself_is_accepted(rig: Rig) -> None:
         (Unknown(), 404, "WORKSPACE_UNKNOWN"),
         (NotOpen(KB, switching=False), 409, "WORKSPACE_NOT_OPEN"),
         (NotOpen(None, switching=True), 409, "WORKSPACE_NOT_OPEN"),
-        (NotReady("WARMING"), 409, "WORKSPACE_NOT_READY"),
         (Open(KB), 500, "INTERNAL"),  # the gate answered for another key: fail closed
     ],
 )

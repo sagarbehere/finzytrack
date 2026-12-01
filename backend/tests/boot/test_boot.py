@@ -262,11 +262,13 @@ def test_the_boot_hands_its_recover_all_to_the_open_record_before_it_ends(tmp_pa
     ticket = Ticket()
     boot.start(ticket)
     assert boot.wait(0.05) is None
-    assert record.handle(WorkspaceLoaded(WorkspaceKey("k"), None, mirror_ready=True)) == (Refused("recovery_running"),)
+    assert record.handle(WorkspaceLoaded(WorkspaceKey("k"), None, "/L/main.beancount")) == (
+        Refused("recovery_running"),
+    )
     ticket.answer(CLEAN)
     assert boot.wait(5) is not None
     assert seen == [RecoveryRan(run, CLEAN)]  # handed over before the target was probed
-    assert record.handle(WorkspaceLoaded(WorkspaceKey("k"), None, mirror_ready=True)) == (
+    assert record.handle(WorkspaceLoaded(WorkspaceKey("k"), None, "/L/main.beancount")) == (
         ToldOpened(WorkspaceKey("k")),
     )
 

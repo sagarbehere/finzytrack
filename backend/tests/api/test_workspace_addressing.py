@@ -12,7 +12,7 @@ switching}`, changes nothing, never redirected). INV-28's planned "middleware te
 
 from __future__ import annotations
 
-from typing import Any, cast, get_args
+from typing import Any, get_args
 
 import httpx
 import pytest
@@ -22,7 +22,6 @@ from app.platform.errors import NotReadyPhase
 from app.workspaces.access import (
     Access,
     NotOpen,
-    NotReady,
     NoWorkspaces,
     Open,
     Unknown,
@@ -89,17 +88,11 @@ def test_a_registered_workspace_that_is_not_open_is_409_and_changes_nothing(
 
 
 @pytest.mark.inv("INV-28")
-@pytest.mark.error_code("WORKSPACE_NOT_READY")
-@pytest.mark.parametrize("phase", ["WARMING"])
-@pytest.mark.parametrize("method", ["GET", "POST"])
-def test_the_open_workspace_while_it_is_not_ready_is_409_with_its_phase(phase: str, method: str) -> None:
-    path = "/api/w/personal/probe" if method == "GET" else "/api/w/personal/save"
-    r, calls, _ = _ask(NotReady(phase=cast("NotReadyPhase", phase)), method, path)
-    assert r.status_code == 409
-    error = body(r)["error"]
-    assert (error["code"], error["class"], error["details"]) == ("WORKSPACE_NOT_READY", "conflict", {"phase": phase})
-    assert error["retryable"] is True
-    assert calls == []
+def test_the_gate_has_no_not_ready_answer() -> None:
+    """S0205 (owner, 2026-12-01: "W1: refuse the open (Recommended)"; ADR-0015 amendment): an open workspace is always
+    ready, so the gate serves it or refuses it as not open or unknown; `WORKSPACE_NOT_READY {WARMING}` is the save's
+    and the preview's own answer while the published generation is stale (publish.md §7)."""
+    assert get_args(Access.__value__) == (Open, Unknown, NotOpen)
 
 
 @pytest.mark.inv("INV-28")
@@ -111,7 +104,7 @@ def test_the_open_workspace_is_never_recovering() -> None:
 
 
 @pytest.mark.inv("INV-28")
-@pytest.mark.parametrize("outcome", [Unknown(), NotOpen(open_workspace=BUSINESS, switching=False), NotReady("WARMING")])
+@pytest.mark.parametrize("outcome", [Unknown(), NotOpen(open_workspace=BUSINESS, switching=False)])
 def test_a_refusal_names_no_workspace_in_its_meta(outcome: Access) -> None:
     r, _, _ = _ask(outcome)
     assert body(r)["meta"]["workspace_id"] is None
@@ -174,7 +167,7 @@ def test_no_workspace_is_known_until_the_registry_exists() -> None:
 
 
 @pytest.mark.inv("INV-28")
-@pytest.mark.parametrize("outcome", [Unknown(), NotOpen(open_workspace=BUSINESS, switching=False), NotReady("WARMING")])
+@pytest.mark.parametrize("outcome", [Unknown(), NotOpen(open_workspace=BUSINESS, switching=False)])
 def test_a_workspace_route_that_takes_no_workspace_parameter_is_still_gated(outcome: Access) -> None:
     """The router runs the gate for every route under it, not only for handlers that ask for the key."""
     r, calls, _ = _ask(outcome, "POST", "/api/w/personal/plain")

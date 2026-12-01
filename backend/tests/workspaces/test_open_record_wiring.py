@@ -23,6 +23,7 @@ from app.platform.engine_jobs.scheduler import Done
 from app.workspaces.access import Access, NotOpen, Open, WorkspaceKey
 from app.workspaces.open_record import (
     CurrentClosed,
+    OpenedLedger,
     RecoveryFinished,
     RecoveryRan,
     RecoveryRunning,
@@ -59,7 +60,7 @@ class Peeking:
         self.gate: OpenWorkspace | None = None
         self.seen: list[Access] = []
 
-    def workspace_opened(self, key: str, /) -> None:
+    def workspace_opened(self, key: str, ledger: OpenedLedger, /) -> None:
         assert self.gate is not None
         self.seen.append(self.gate.access(key))
 
@@ -84,7 +85,7 @@ def test_the_listeners_are_told_of_an_open_before_the_gate_serves_it() -> None:
     run = gate.begin_recovery()
     assert isinstance(run, int)
     gate.finish_recovery(run, CLEAN)
-    assert gate.handle(WorkspaceLoaded(A, None, mirror_ready=True)) == (ToldOpened(A),)
+    assert gate.handle(WorkspaceLoaded(A, None, "/L/main.beancount")) == (ToldOpened(A),)
     assert len(queue.seen) == 1
     assert queue.seen[0] != Open(A)  # not served yet while the queue is told
     assert gate.access(A) == Open(A)
@@ -106,7 +107,7 @@ def test_a_workspace_sharing_a_file_with_a_blocking_journal_opens() -> None:
     )
     r = transition(initial(), RecoveryStarted()).record
     r = transition(r, RecoveryFinished(r.runs, Done(Report(listed=True, blocking=(Blocking(j, "stopped"),))))).record
-    assert transition(r, WorkspaceLoaded(A, "linA", mirror_ready=True)).effects == (ToldOpened(A),)
+    assert transition(r, WorkspaceLoaded(A, "linA", "/L/main.beancount")).effects == (ToldOpened(A),)
 
 
 @pytest.mark.inv("INV-32")
@@ -116,7 +117,7 @@ def test_the_saves_own_workspace_by_key_or_lineage_is_still_blocked(key: Workspa
     j = Journal("/app/local/k/journal", "j1.open", True, key, lineage, ())
     r = transition(initial(), RecoveryStarted()).record
     r = transition(r, RecoveryFinished(r.runs, Done(Report(listed=True, blocking=(Blocking(j, "stopped"),))))).record
-    assert transition(r, WorkspaceLoaded(A, "linA", mirror_ready=True)).effects == (Refused("blocked"),)
+    assert transition(r, WorkspaceLoaded(A, "linA", "/L/main.beancount")).effects == (Refused("blocked"),)
 
 
 @pytest.mark.inv("INV-28")
@@ -130,7 +131,7 @@ def test_the_queue_hears_the_quiesce_after_the_gate_stops_serving_and_stay_befor
     run = gate.begin_recovery()
     assert isinstance(run, int)
     gate.finish_recovery(run, CLEAN)
-    gate.handle(WorkspaceLoaded(A, None, mirror_ready=True))
+    gate.handle(WorkspaceLoaded(A, None, "/L/main.beancount"))
     queue.seen.clear()
     assert gate.handle(SwitchStarted()) == (ToldClosing(A),)
     assert queue.seen == [NotOpen(None, switching=True)]
@@ -150,7 +151,7 @@ def test_with_an_app_problem_the_shell_refuses_every_open_and_tells_nobody() -> 
     run = gate.begin_recovery()
     assert isinstance(run, int)
     gate.finish_recovery(run, CLEAN)
-    assert gate.handle(WorkspaceLoaded(A, None, mirror_ready=True)) == (Refused("app_problem"),)
+    assert gate.handle(WorkspaceLoaded(A, None, "/L/main.beancount")) == (Refused("app_problem"),)
     assert queue.seen == []
     assert gate.access(A) != Open(A)
 
@@ -210,7 +211,7 @@ def test_an_event_on_a_refused_thread_changes_nothing_and_tells_nobody(event: st
     assert isinstance(run, int)
     ready.finish_recovery(run, CLEAN)
     if event != "open":
-        ready.handle(WorkspaceLoaded(A, None, mirror_ready=True))
+        ready.handle(WorkspaceLoaded(A, None, "/L/main.beancount"))
     if event in ("stay", "close"):
         ready.handle(SwitchStarted())
     record = ready.record()
@@ -220,7 +221,7 @@ def test_an_event_on_a_refused_thread_changes_nothing_and_tells_nobody(event: st
     told.gate = guarded
     events = {
         "switch": SwitchStarted(),
-        "open": WorkspaceLoaded(A, None, mirror_ready=True),
+        "open": WorkspaceLoaded(A, None, "/L/main.beancount"),
         "stay": Stay(),
         "close": CurrentClosed(),
     }

@@ -23,6 +23,9 @@ export const operations = {
   '/api/w/{ws}/ledger/errors': {
     get: { scope: 'ledger', writes: 'none' },
   },
+  '/api/w/{ws}/version': {
+    get: { scope: 'ledger', writes: 'none' },
+  },
   '/api/workspaces': {
     get: { scope: 'app', writes: 'none' },
   },

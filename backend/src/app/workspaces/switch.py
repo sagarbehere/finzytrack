@@ -52,7 +52,6 @@ from app.platform.engine_jobs.recovery_actions import Acted
 from app.platform.errors import EngineUnavailableDetails
 from app.workspaces.access import WorkspaceKey
 
-type Mirror = Literal["READY", "WARMING"]
 type Action = Literal["stay", "retry", "back"]
 type RefusalReason = Literal[
     "switching",  # a switch is already under way (rule 1)
@@ -78,10 +77,9 @@ class Target:
 
 @dataclass(frozen=True, slots=True)
 class Opened:
-    """The target is open (`key`: the key it opened with), `READY` or `WARMING`; `recorded`: "last opened" written."""
+    """The target is open and served (`key`: the key it opened with); `recorded`: "last opened" written."""
 
     key: WorkspaceKey
-    mirror: Mirror
     recorded: bool
 
 

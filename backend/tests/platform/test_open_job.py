@@ -39,6 +39,7 @@ from app.platform.engine_jobs.opening import (
     HoldsAppFolder,
     NotLoadable,
     NotOpened,
+    NotPrepared,
     Opened,
     OpenTarget,
     Vetoed,
@@ -192,8 +193,6 @@ def test_a_loaded_open_is_opened_with_its_published_mirror_and_logs_counts_only(
     rig = make({"open": [loaded(entries=9, errors=2, removed=1)]})
     value = rig.value()
     assert value == Opened(9, 2, 1, "published", 1, LV, removed=1)
-    assert isinstance(value, Opened)
-    assert value.mirror_ready
     ((name, fields),) = rig.lines()
     assert name == "open.loaded"
     assert {k: v for k, v in fields.items() if k != "job"} == {
@@ -213,18 +212,17 @@ def test_a_fresh_generation_is_opened_without_a_load(make: Any) -> None:
     rig = make({"open": [outcome("fresh", publish="fresh", number=4, ledger_version=lv4)]})
     value = rig.value()
     assert value == Opened(0, 0, 1, "fresh", 4, lv4)
-    assert isinstance(value, Opened)
-    assert value.mirror_ready
 
 
 @pytest.mark.parametrize("why", ["inexact", "incomplete", "replaced"])
-def test_a_build_not_published_is_opened_without_a_ready_mirror(make: Any, why: str) -> None:
-    """The save's gate refuses `mirror_stale` until a generation is published (publish.md §7): the open says so."""
-    rig = make({"open": [loaded(publish=why, number=None, ledger_version=None)]})
-    value = rig.value()
-    assert isinstance(value, Opened)
-    assert value.publish == why
-    assert not value.mirror_ready
+def test_a_build_not_published_refuses_the_open_with_its_reason(make: Any, why: str) -> None:
+    """S0205 (owner, 2026-12-01: "W1: refuse the open (Recommended)"; ADR-0015 amendment): an open whose build could
+    not be put in place is refused with its reason, never opened `WARMING`; no try again (the same ledger builds the
+    same way); logged with the reason only."""
+    rig = make({"open": [loaded(publish=why, number=None, ledger_version=None), loaded()]})
+    assert rig.value() == NotPrepared(why)  # type: ignore[arg-type]
+    assert rig.ops() == ["open"]
+    assert [(n, f["why"]) for n, f in rig.lines()] == [("open.not_loaded", why)]
 
 
 # -- §7: the tries -----------------------------------------------------------------------------------------------------

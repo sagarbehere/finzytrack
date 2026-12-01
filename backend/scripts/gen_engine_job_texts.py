@@ -81,6 +81,7 @@ CODES = (
     ErrorCode.CHANGE_OUTCOME_UNKNOWN,
     ErrorCode.LEDGER_EXTERNALLY_CHANGED,
     ErrorCode.LEDGER_CHANGING,
+    ErrorCode.MIRROR_NOT_UPDATED,  # S0205: the focus check could not update the app's copy of a changed ledger
     ErrorCode.WRITES_PAUSED,
     ErrorCode.CHANGE_NOT_SAVED,
     ErrorCode.ACK_REQUIRED,  # S0117: the write contract's preview and confirm
@@ -256,6 +257,11 @@ JOB: tuple[Row, ...] = (
         "msg:open.beancount_failed",
         "the boot's open: Beancount's own load raised, no line known (S0098; S0184)",
         lambda: jt.not_loadable_cause(FILE, None),
+    ),
+    (
+        "msg:open.not_prepared",
+        "the open's build could not be put in place (`inexact`, `replaced`, `incomplete`): the open refused (S0205)",
+        lambda: jt.not_prepared_cause(),
     ),
     (
         "msg:open.app_folder",

@@ -21,7 +21,14 @@ from app.platform.engine_jobs.queue import QueueState, QuitFacts, cancel_offered
 from app.platform.engine_jobs.recovery_text import not_downloaded
 from app.platform.engine_jobs.scheduler import DISPLAY_DELAY, JobsStatus, ShownPhase
 from app.platform.engine_paths import last_name
-from app.platform.errors import EngineStoppedDetails, EngineUnavailableDetails, ErrorCode, JobCancelledDetails, spec_for
+from app.platform.errors import (
+    EngineStoppedDetails,
+    EngineUnavailableDetails,
+    ErrorCode,
+    JobCancelledDetails,
+    MirrorNotUpdatedDetails,
+    spec_for,
+)
 
 PHASES: Final[tuple[tuple[str, str], ...]] = (
     ("starting", "Starting the ledger engine…"),
@@ -263,6 +270,37 @@ def cloud_unavailable_text(path: str) -> str:
     return f"{OPEN_REFUSED} {cloud_unavailable_cause(path)} {LEDGER_NOT_CHANGED}"
 
 
+NOT_PREPARED: Final = "Finzytrack could not prepare this ledger for its screens."
+"""§11, the build of a load could not be put in place (`inexact`, `replaced`, `incomplete`; S0205): one generic cause
+(IMP-0078: the outcome is exact, its cause best effort); the log names which."""
+
+
+def not_prepared_cause() -> str:
+    """§11, the open refused `not_prepared` (S0205; owner, 2026-12-01: "W1: refuse the open (Recommended)")."""
+    return NOT_PREPARED
+
+
+def not_updated_words(details: MirrorNotUpdatedDetails) -> Words:
+    """`MIRROR_NOT_UPDATED` worded by its reason (S0205, BL-0215; §11): the registry's message, the cause the open
+    gives for the same reason, and the reason's next step. It claims nothing about the ledger, a save or the screens."""
+    base = _registry_words(ErrorCode.MIRROR_NOT_UPDATED)
+    path = details.path or ""
+    match details.reason:
+        case "number_failed" | "beancount_failed":
+            cause = not_loadable_cause(path, details.line)
+            step = "Fix the ledger until bean-check passes, then try again."
+        case "cache_on_share":
+            cause = cache_on_share_cause(path)
+            step = base.next_step
+        case "cloud_unavailable":
+            cause = cloud_unavailable_cause(path)
+            step = "Check that you are online and that the sync app is running, then try again."
+        case "not_prepared":
+            cause = NOT_PREPARED
+            step = "Try again. If it happens again, copy the diagnostics and report a problem."
+    return Words(f"{base.message} {cause}", step, base.retryable)
+
+
 def encrypted_cause(path: str) -> str:
     """§11, the open refused `encrypted` (ADR-0059; S0184): the encrypted file, by its name."""
     return f"{last_name(path)} is encrypted. This version of Finzytrack does not read encrypted ledger files."
@@ -341,5 +379,7 @@ def envelope_words(details: object) -> Words | None:
         case EngineStoppedDetails():
             base = _registry_words(ErrorCode.ENGINE_STOPPED)
             return Words(stopped_text(details), base.next_step, base.retryable)
+        case MirrorNotUpdatedDetails():
+            return not_updated_words(details)
         case _:
             return None

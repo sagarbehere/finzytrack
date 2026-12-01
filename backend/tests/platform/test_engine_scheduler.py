@@ -1126,7 +1126,9 @@ def test_the_record_drives_the_quiesce_and_the_close_is_fed_from_outside_the_sch
     run = record.begin_recovery()
     assert isinstance(run, int)
     record.finish_recovery(run, Done(Report(listed=True)))
-    assert record.handle(WorkspaceLoaded(WorkspaceKey(W1), None, mirror_ready=True)) == (ToldOpened(WorkspaceKey(W1)),)
+    assert record.handle(WorkspaceLoaded(WorkspaceKey(W1), None, "/L/main.beancount")) == (
+        ToldOpened(WorkspaceKey(W1)),
+    )
     try:
         save = submit(rig, user("save"), calls("block", ran_user_code=False))
         blocked(rig)

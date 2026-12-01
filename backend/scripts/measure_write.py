@@ -515,7 +515,7 @@ def open_copy(
         seconds = time.perf_counter() - t
     finally:
         jobs.exclusive_ended()
-    if not (isinstance(opened, Done) and isinstance(opened.value, Opened) and opened.value.mirror_ready):
+    if not (isinstance(opened, Done) and isinstance(opened.value, Opened)):
         fail(f"open: {opened}")
     jobs.workspace_opened(key)
     target = WriteTarget(key, str(root), LINEAGE, folder.path, cache, copy=recorded_mark(copy))

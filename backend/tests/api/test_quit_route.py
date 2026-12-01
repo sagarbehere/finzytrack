@@ -312,7 +312,7 @@ def test_a_switch_asked_for_while_quitting_is_refused_and_a_stays_open(rig: Rig)
     error = body(answer)["error"]
     assert error["code"] == "ENGINE_UNAVAILABLE"
     assert error["details"] == {"reason": "closing"}
-    assert rig.record.record().phase == Serving(KA, "READY")
+    assert rig.record.record().phase == Serving(KA)
     assert isinstance(rig.switcher.state().phase, Idle)
 
 

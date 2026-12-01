@@ -338,10 +338,11 @@ def test_recovering_and_opening_show_the_jobs_text_and_cancel_and_no_stay() -> N
     assert opening["notices"] == [{"key": "recovery.undone", "text": "undid"}]
 
 
-def test_an_opened_end_names_the_mirror_phase_and_offers_nothing() -> None:
-    data = data_of(ending(Opened(KB, "WARMING", recorded=True)))
+def test_an_opened_end_is_ready_and_offers_nothing() -> None:
+    """S0205 (ADR-0015 amendment): an open is READY or refused; there is no WARMING phase."""
+    data = data_of(ending(Opened(KB, recorded=True)))
     assert data["end"]["outcome"] == "OPENED"
-    assert data["end"]["workspace"]["phase"] == "WARMING"
+    assert data["end"]["workspace"]["phase"] == "READY"
     assert data["end"]["actions"] == []
 
 
@@ -388,14 +389,14 @@ def test_a_failed_or_blocked_end_shows_the_open_s_problem_and_back_only_with_a_p
 def test_the_opened_answer_is_the_boots_own_wording() -> None:
     from app.api.boot import workspace_answer
 
-    data = data_of(ending(Opened(KB, "READY", recorded=False)))
-    want = workspace_answer("/w/B", WorkspaceOpened(KB, "READY", recorded=False), None).model_dump(mode="json")
+    data = data_of(ending(Opened(KB, recorded=False)))
+    want = workspace_answer("/w/B", WorkspaceOpened(KB, recorded=False), None).model_dump(mode="json")
     assert data["end"]["workspace"] == want
 
 
 def test_S0195_every_end_with_a_workspace_names_the_targets_registry_key() -> None:
     """The screens press Retry with the target's key; the end's workspace names it as the boot's answer does."""
-    opened = data_of(ending(Opened(KB, "READY", recorded=False)))["end"]["workspace"]
+    opened = data_of(ending(Opened(KB, recorded=False)))["end"]["workspace"]
     failed = data_of(ending(NotOpened(OpenFailed(EncryptedFile("/w/B/x.gpg")))))["end"]["workspace"]
     needs = data_of(ending(NeedsUser(LedgerUnavailable("folder_missing", "/w/B"))))["end"]["workspace"]
     assert (opened["key"], failed["key"], needs["key"]) == (KB, KB, KB)

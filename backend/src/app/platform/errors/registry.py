@@ -47,6 +47,7 @@ class ErrorCode(StrEnum):
     WORKSPACE_NOT_OPEN = "WORKSPACE_NOT_OPEN"
     WORKSPACE_NOT_READY = "WORKSPACE_NOT_READY"
     MIRROR_UNAVAILABLE = "MIRROR_UNAVAILABLE"
+    MIRROR_NOT_UPDATED = "MIRROR_NOT_UPDATED"
     ENGINE_QUEUE_FULL = "ENGINE_QUEUE_FULL"
     JOB_CANCELLED = "JOB_CANCELLED"
     ENGINE_STOPPED = "ENGINE_STOPPED"
@@ -111,6 +112,24 @@ class MirrorUnavailableDetails:
     that is not one (the OS purged the cache under the running app). Nothing queues a rebuild for either."""
 
     reason: MirrorUnavailableReason
+
+
+type MirrorNotUpdatedReason = Literal[
+    "number_failed", "beancount_failed", "cache_on_share", "cloud_unavailable", "not_prepared"
+]
+
+
+@dataclass(frozen=True, slots=True)
+class MirrorNotUpdatedDetails:
+    """The focus check found the ledger changed and could not update the app's copy of it (S0205, BL-0215; engine-jobs
+    §7, §11): Beancount's own load raised (`number_failed` with the transaction's `line`, `beancount_failed`; S0098),
+    the cache folder is on a network share (S0134), a ledger file is only in the cloud (S0149), or the build could not
+    be put in place (`not_prepared`: one generic cause, IMP-0078). `path`: the file or folder concerned, when one is.
+    The previous generation stays the one every read is served from."""
+
+    reason: MirrorNotUpdatedReason
+    path: str | None
+    line: int | None
 
 
 @dataclass(frozen=True, slots=True)
@@ -363,6 +382,7 @@ type WorkspaceNotOpenedReason = Literal[
     "cloud_unavailable",
     "not_recorded",
     "app_folder",
+    "not_prepared",
 ]
 
 
@@ -448,6 +468,16 @@ def specs() -> tuple[ErrorSpec, ...]:
             data_safe=True,  # a read: a read-only connection, nothing written anywhere
             next_step="Try again. If it keeps happening, open the workspace again.",
             details=MirrorUnavailableDetails,
+        ),
+        ErrorSpec(
+            ErrorCode.MIRROR_NOT_UPDATED,
+            ErrorClass.CONFLICT,
+            retryable=False,  # the same ledger fails the same way until it is changed (the cause says what to change)
+            # S0205: the screens keep the copy they had; the words claim nothing about the ledger, a save or the copy
+            message="Finzytrack could not show the latest version of your ledger.",
+            data_safe=True,  # a read and a rebuild of the app's cache: no ledger byte is written (INV-05)
+            next_step="Follow the steps shown, then try again.",
+            details=MirrorNotUpdatedDetails,
         ),
         ErrorSpec(
             ErrorCode.ENGINE_QUEUE_FULL,
