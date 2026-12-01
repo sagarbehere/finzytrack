@@ -22,7 +22,10 @@ still serves without a container is a wiring bug, `INTERNAL`; nothing is read ei
 `limit` is 1 to `MAX_LIMIT` (default `DEFAULT_LIMIT`), else `VALIDATION_FAILED` before anything is read. The answer
 leaves out each error's `entry_json` (the notice does not show it, and it can be large). `message` and `source_file`
 are ledger text: `x-ft-type: UntrustedText` in the contract (INV-09; the frontend's brand, BL-0107). Stated limit: a
-message is sent whole, as Beancount wrote it; the size of an answer is bounded by `limit` rows, not by bytes.
+message is sent whole, as Beancount wrote it; the size of an answer is bounded by `limit` rows, not by bytes. Stated
+limit (S0204 verifier V2-1; owner, 2026-12-01: "State it as a limit (Recommended)"): a close and a full reopen of the
+same workspace that both complete between the route's container look (none) and its second ask of the gate (open)
+answer `INTERNAL` instead of a retryable answer; it needs the event loop held for seconds, and nothing is read.
 """
 
 from __future__ import annotations
