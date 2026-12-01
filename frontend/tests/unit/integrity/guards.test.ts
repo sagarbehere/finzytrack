@@ -11,9 +11,11 @@
 //
 // Interface: `components/app/` primitives named by ADR-0035 and ARCHITECTURE.md §3.1. Decided by S0197 (ADR-0035,
 // amendment of 2026-11-30): `ConfirmHost.vue`, `useConfirm.ts` with ConfirmDialog's option names (`title`, `body`,
-// `action`, `safe`, `destructive`), `DialogShell.vue` (`open`, `dirty`). Still assumed, not decided (batch 4):
-// `useUnsavedGuard.ts` with its `confirmLeave()` (what the router's leave hook calls) and `PageTabs.vue` (`tabs`,
-// `modelValue`); the two pending tests wait only on those two files.
+// `action`, `safe`, `destructive`), `DialogShell.vue` (`open`, `dirty`); and by S0200 (amendment of 2026-12-01)
+// `PageTabs.vue` (`tabs`, `modelValue`; controlled, a click asks through `update:modelValue`). Still assumed, not
+// decided (batch 4): `useUnsavedGuard.ts` with its `confirmLeave()` (what the router's leave hook calls); the two
+// pending tests wait only on that file. In the tab test the parent takes every request, so batch 4's guard is asked
+// by PageTabs (or the guard's registry) before it emits.
 import { flushPromises, mount } from '@vue/test-utils'
 import { describe, expect, it } from 'vitest'
 import { type Component, defineComponent, h, ref, type Ref, type VNodeChild } from 'vue'

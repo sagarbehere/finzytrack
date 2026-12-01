@@ -3,9 +3,11 @@
 // band and the bell show nothing rather than invented content.
 import { mount } from '@vue/test-utils'
 import { describe, expect, it } from 'vitest'
+import { h } from 'vue'
 
 import { createNotices, installNotices } from '../../../src/app/notices'
 import NoticeBand from '../../../src/app/shell/NoticeBand.vue'
+import { TooltipProvider } from '../../../src/components/ui/tooltip'
 
 const warning = {
   id: 'ledger-errors',
@@ -49,8 +51,10 @@ describe('[CAP-NOTIFY-PANEL] the notices store', () => {
 })
 
 describe('[CAP-NOTIFY-SERVER] the notice band', () => {
+  // The band's Dismiss is an IconButton, whose tooltip needs the shell's TooltipProvider (S0200).
   const mountBand = (notices = createNotices()) =>
-    mount(NoticeBand, {
+    mount(TooltipProvider, {
+      slots: { default: () => h(NoticeBand) },
       global: {
         plugins: [
           {

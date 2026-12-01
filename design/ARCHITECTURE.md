@@ -571,7 +571,10 @@ frontend/src/
                     DateField/DateRangeField, ConfirmHost + useConfirm, DialogShell/SheetShell,
                     useUnsavedGuard, Field + useFieldErrors, QueryState/EmptyState/ErrorState,
                     PageHeader/PageTabs, IconButton, FileDropZone/ServerFilePicker, DataTable,
-                    SafeMarkdown, useECharts (a thin own composable over echarts, ADR-0050 item 11)
+                    SafeMarkdown, useECharts (a thin own composable over echarts, ADR-0050 item 11);
+                    built so far: ConfirmHost + useConfirm, DialogShell (S0197), ToastHost + useToasts
+                    (S0198), IconButton, Field (file FormField.vue) + useFieldErrors, PageTabs and the
+                    popup layer (PopupLayer + popupLayer.ts; S0175, S0200)
   features/<name>/  workspaces, boot, accounts, transactions, importing, dashboards, investments,
                     assistant, settings:
     index.ts        the feature's public surface (routes + anything another feature may use)
@@ -728,10 +731,10 @@ The taxonomy lives in `app.domain.errors`, and the code registry in `app.platfor
 ### 6.4 One frontend path
 
 - `api/client.ts` turns every non-2xx response, network failure and decode failure into one typed **`AppError`** (`api/errors.ts`: code, class, message, data safety, next step, issues, retryable, retry delay, correlation id, details, status). Nothing else reads response bodies, and the lint refuses `fetch`, `XMLHttpRequest`, `EventSource`, `WebSocket` and `openapi-fetch` in `src/` outside `src/api` (S0166).
-- **One handler** in `app/errors/` maps each error to its presentation by class (§6.1) and ADR-0039's rules. **Built (S0166):** the app's error sink (`createErrorSink`, `installErrors`, `useErrors`; `present(thrown)` records each failure once, never a cancelled request, and keeps the last 50); the form context and Retry come with the UI primitives (L9-06; Retry and the error modal: BL-0352). **Built (S0198):** every error the sink records from then on shows as an error toast in the error's own words (message, then next step), the same error again as the same toast with its count; until the error modal exists, `modal`-class errors show the same way (owner, 2026-12-01). A query whose screen shows its own error (`meta.errors: 'state'`, the boot's among them) never reaches the sink. The rules:
+- **One handler** in `app/errors/` maps each error to its presentation by class (§6.1) and ADR-0039's rules. **Built (S0166):** the app's error sink (`createErrorSink`, `installErrors`, `useErrors`; `present(thrown)` records each failure once, never a cancelled request, and keeps the last 50); the form context came with the UI primitives (L9-06, S0200, below); Retry and the error modal: BL-0352. **Built (S0198):** every error the sink records from then on shows as an error toast in the error's own words (message, then next step), the same error again as the same toast with its count; until the error modal exists, `modal`-class errors show the same way (owner, 2026-12-01). A query whose screen shows its own error (`meta.errors: 'state'`, the boot's among them) never reaches the sink. The rules:
   - toast-class errors show as toasts and stay in history; an error toast stays until dismissed (the owner's pick D4b, 2026-12-01, replacing "auto-dismiss": only info and success toasts close by themselves);
   - modal-class errors are sticky;
-  - when `context.form` is given, located issues go to `useFieldErrors` (the `Field` primitive, ADR-0035), and the rest go to a toast;
+  - when `context.form` is given, located issues go to `useFieldErrors` (the `Field` primitive, ADR-0035), and the rest go to a toast. **Built (S0200):** `present(thrown, { form: form.target(attempt) })`: an `invalid` answer whose every issue names a field of the form (by its JSON-pointer path, `/<name>` unless the form says otherwise), for the form's latest submit, while the field still holds the value sent, marks those fields, moves focus to the first, and is not toasted; any other answer (another class, no issues, an issue no field claims, a field edited since, an older submit, a form reset or gone) is toasted as without a form (a field it can still place is marked too; an older submit or a closed form marks none), so a failed save is never silent;
   - `retryable` errors offer **Retry**, which re-runs the failed query or mutation.
 - TanStack Query's global `QueryCache.onError` and `MutationCache.onError` call the handler unless a query opts into `meta.errors: 'state'`. Errors then render through `QueryState` / `ErrorState`.
 - Statecharts have explicit error states (§7). A machine's error state shows the same presentation through `presentError`, so a workflow never invents its own error UI.

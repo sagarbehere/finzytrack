@@ -79,3 +79,20 @@ The registry item `sonner` (shadcn-vue 2.9.0, `new-york-v4`), over `vue-sonner` 
 
 `sonner/index.ts` is unpatched. The copy's `--normal-*` colours style vue-sonner's own toasts only; ours are drawn by
 `components/app/ToastCard.vue` with the theme's tokens (the owner's pick D3a, S0198).
+
+## tabs (S0200)
+
+The registry item `tabs` (shadcn-vue 2.9.0, `new-york-v4`), under `components/app/PageTabs.vue`. The same
+`exactOptionalPropertyTypes` rule: the props are bound unchanged, only their type is narrowed to the Reka part's own.
+
+| File | Line as written by the CLI | Patched |
+|---|---|---|
+| `tabs/Tabs.vue` | `v-bind="forwarded"` | `v-bind="forwarded as TabsRootProps"` |
+| `tabs/TabsList.vue` | `v-bind="delegatedProps"` | `v-bind="delegatedProps as TabsListProps"` |
+| `tabs/TabsTrigger.vue` | `v-bind="forwardedProps"` | `v-bind="forwardedProps as TabsTriggerProps"` |
+| `tabs/TabsContent.vue` | `v-bind="delegatedProps"` | `v-bind="delegatedProps as TabsContentProps"` |
+
+`tabs/index.ts` is unpatched. The registry's `label` and `field` items were read and not copied (S0200): the `label`
+copy fails the accessibility rule `label-has-for` on its own (a `<Label>` with no control inside it), which stays on
+here, and `field` wires no ids and announces its error as an alert on every change; `components/app/FormField.vue`
+draws a native `<label>` instead.

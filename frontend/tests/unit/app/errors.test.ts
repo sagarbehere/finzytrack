@@ -128,3 +128,69 @@ describe('[L2-05] one sink per app', () => {
     expect(() => mount(Probe)).toThrow('no error sink installed')
   })
 })
+
+// [L9-06] ARCHITECTURE.md §6.4 (S0200): with a form, an `invalid` answer's located issues go to the form's fields
+// (`useFieldErrors`) and only the rest is toasted; an answer the form cannot place whole is toasted as before, so a
+// failed save is never silent.
+const invalid = (issues: { path: string; message: string }[]) =>
+  decodeError(422, {
+    error: {
+      code: 'VALIDATION_FAILED',
+      class: 'invalid',
+      message: 'm',
+      data_safe: true,
+      next_step: 'n',
+      issues,
+      retryable: false,
+      retry_after_ms: null,
+      details: null,
+      correlation_id: 'r',
+    },
+    meta,
+  })
+const formTarget = (placesAll: boolean) => {
+  const seenIssues: unknown[] = []
+  return {
+    seenIssues,
+    form: {
+      place: (issues: readonly unknown[]) => {
+        seenIssues.push(...issues)
+        return placesAll
+      },
+    },
+  }
+}
+
+describe('[L9-06] an invalid answer goes to its form', () => {
+  it('records nothing for a toast when the form places every issue', () => {
+    const sink = createErrorSink()
+    const { form, seenIssues } = formTarget(true)
+    const error = invalid([{ path: '/price', message: 'A price must be above zero.' }])
+    sink.present(error, { form })
+    expect(seenIssues).toEqual([{ path: '/price', message: 'A price must be above zero.' }])
+    expect(sink.notices.value).toEqual([])
+    sink.present(error) // the same answer again is not a new event
+    expect(sink.notices.value).toEqual([])
+  })
+
+  it('toasts the answer when the form cannot place it whole (stale, closed, edited, or no field claims it) @regression-guard', () => {
+    const sink = createErrorSink()
+    sink.present(invalid([{ path: '/postings/1/amount', message: 'x' }]), formTarget(false))
+    expect(sink.notices.value.map((n) => n.presentation)).toEqual(['toast'])
+  })
+
+  it('never offers another class to the form, and toasts it as before @regression-guard', () => {
+    const sink = createErrorSink()
+    const { form, seenIssues } = formTarget(true)
+    sink.present(serverError('INTERNAL', 'internal'), { form })
+    sink.present(clientError('CLIENT_NETWORK'), { form })
+    expect(seenIssues).toEqual([])
+    expect(sink.notices.value.map((n) => n.error.code)).toEqual(['INTERNAL', 'CLIENT_NETWORK'])
+  })
+
+  it('toasts an invalid answer without a form, as before @regression-guard', () => {
+    const sink = createErrorSink()
+    sink.present(invalid([{ path: '/price', message: 'x' }]))
+    expect(sink.notices.value.map((n) => n.presentation)).toEqual(['toast'])
+  })
+})

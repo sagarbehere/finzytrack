@@ -6,6 +6,7 @@ import { ArrowLeft, ArrowRight, Monitor, Moon, RotateCw, Sun } from '@lucide/vue
 import { computed, ref } from 'vue'
 
 import IconButton from '../../components/app/IconButton.vue'
+import PopupLayer from '../../components/app/PopupLayer.vue'
 import { themeLabel, useTheme } from './theme'
 import NotificationsButton from './NotificationsButton.vue'
 import type { PageId } from './pages'
@@ -31,21 +32,23 @@ defineExpose({
 
 <template>
   <header class="bg-card flex items-center gap-1 border-b px-7 py-3">
-    <IconButton label="Go back" :shortcut="hint('[')" :disabled="!props.active" @click="actions.back()">
-      <ArrowLeft aria-hidden="true" />
-    </IconButton>
-    <IconButton label="Go forward" :shortcut="hint(']')" :disabled="!props.active" @click="actions.forward()">
-      <ArrowRight aria-hidden="true" />
-    </IconButton>
-    <IconButton label="Refresh page" :shortcut="hint('R')" @click="actions.refresh()">
-      <RotateCw aria-hidden="true" />
-    </IconButton>
-    <PageSearch ref="search" :disabled="!props.active" @go="emit('go', $event)" />
-    <span class="ml-auto flex gap-1">
-      <NotificationsButton />
-      <IconButton :label="themeLabel(theme.choice.value)" @click="theme.cycle()">
-        <component :is="themeIcon" aria-hidden="true" />
+    <PopupLayer>
+      <IconButton label="Go back" :shortcut="hint('[')" :disabled="!props.active" @click="actions.back()">
+        <ArrowLeft aria-hidden="true" />
       </IconButton>
-    </span>
+      <IconButton label="Go forward" :shortcut="hint(']')" :disabled="!props.active" @click="actions.forward()">
+        <ArrowRight aria-hidden="true" />
+      </IconButton>
+      <IconButton label="Refresh page" :shortcut="hint('R')" @click="actions.refresh()">
+        <RotateCw aria-hidden="true" />
+      </IconButton>
+      <PageSearch ref="search" :disabled="!props.active" @go="emit('go', $event)" />
+      <span class="ml-auto flex gap-1">
+        <NotificationsButton />
+        <IconButton :label="themeLabel(theme.choice.value)" @click="theme.cycle()">
+          <component :is="themeIcon" aria-hidden="true" />
+        </IconButton>
+      </span>
+    </PopupLayer>
   </header>
 </template>

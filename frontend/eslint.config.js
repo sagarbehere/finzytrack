@@ -351,6 +351,20 @@ const rawElementTemplate = [
     message: rawElement,
   },
 ]
+// L9-05 (S0200, ADR-0035's IconButton "label required"): an icon-only button is the IconButton primitive (a required,
+// non-blank name, its shortcut in the name, a tooltip). Outside components/ui and components/app the vendored Button
+// at an icon size is refused: `size` written as `icon…`, or bound to a literal or a ternary branch that is one.
+// Stated limits (left to review): a size computed at run time (`:size="s"`), a Button imported under another name,
+// and an icon-only button drawn at a text size with no visible text.
+const iconButton = 'L9-05: use IconButton (components/app) for an icon-only button'
+const buttonSize = "VElement[rawName='Button'] > VStartTag > VAttribute"
+const iconButtonTemplate = [
+  { selector: `${buttonSize}[directive=false][key.name='size'][value.value=/^icon/]`, message: iconButton },
+  {
+    selector: `${buttonSize}[directive=true][key.argument.name='size'] > VExpressionContainer Literal[value=/^icon/]`,
+    message: iconButton,
+  },
+]
 const rawElementScript = [
   { selector: "CallExpression[callee.name='h'][arguments.0.value=/^(button|input)$/i]", message: rawElement },
 ]
@@ -477,11 +491,20 @@ export default tseslint.config(
     },
   },
   {
-    // L9-16: the raw-element ban (rawElementTemplate above); later config replaces options, so the template bans
-    // are repeated.
+    // L9-16: the raw-element ban (rawElementTemplate above), and L9-05's icon-size Button ban (S0200); later config
+    // replaces options, so the template bans are repeated.
     files: ['src/**/*.vue'],
     ignores: ['src/components/ui/**', 'src/components/app/**'],
-    rules: { 'vue/no-restricted-syntax': ['error', ...templateBans, ...rawElementTemplate] },
+    rules: { 'vue/no-restricted-syntax': ['error', ...templateBans, ...rawElementTemplate, ...iconButtonTemplate] },
+  },
+  {
+    // L9-06 (S0200): the field primitive's label wraps a <slot> (the form's control); the rule's own option for that
+    // case counts the slot as the nested control, in this one file only, and the label still needs its `for`. That
+    // the slotted control is the label's (`for` = `id`, `control.labels`) is pinned by tests/unit/components/field.test.ts.
+    files: ['src/components/app/FormField.vue'],
+    rules: {
+      'vuejs-accessibility/label-has-for': ['error', { controlComponents: ['Checkbox'], allowChildren: true }],
+    },
   },
   {
     // ADR-0035, amendment of 2026-11-28 (owner: "Patch + record (Recommended)"): the vendored copies keep

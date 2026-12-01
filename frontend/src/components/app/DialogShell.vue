@@ -7,11 +7,18 @@
 // question at a time: a close request while it asks does nothing (useConfirm answers a second question false). Focus starts on the first focusable element inside,
 // stays inside while open, and goes back to the opener on close (Reka's dialog). The guard of a route leave, a reload
 // or a tab switch is `useUnsavedGuard`'s (batch 4), which asks the same question. A press on a toast is not an outside
-// click (S0198, D6i), and the toasts' timers wait while it is open.
-import { watch } from 'vue'
+// click (S0198, D6i), and the toasts' timers wait while it is open. Content taller than the window scrolls in the body
+// (the header and footer stay); the dialog's popup layer sits outside that scroller (L9.M-6, S0200), so a tooltip in
+// the dialog stays in the dialog and is not clipped. A body that scrolls and holds nothing focusable (the `?` list on a
+// short window) is itself a Tab stop, named by the title, so the keyboard can scroll it (WCAG 2.1.1; axe's
+// `scrollable-region-focusable`); a body with fields is scrolled by tabbing through them, and focus still starts on the
+// first field.
+import { useResizeObserver } from '@vueuse/core'
+import { computed, ref, useTemplateRef, watch } from 'vue'
 
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '../ui/dialog'
 import { keepOpenForToasts, useModalPresence } from './modalPresence'
+import PopupLayer from './PopupLayer.vue'
 import { DISCARD_CHANGES, useConfirm } from './useConfirm'
 
 const props = defineProps<{
@@ -51,6 +58,19 @@ async function requestClose(): Promise<void> {
   if (yes) open.value = false
 }
 
+const body = useTemplateRef<HTMLElement>('body')
+const inner = useTemplateRef<HTMLElement>('inner')
+const FOCUSABLE =
+  'a[href], button:not([disabled]), input:not([disabled]), select, textarea, [tabindex]:not([tabindex="-1"])'
+const scrollStop = ref(false)
+useResizeObserver([body, inner], () => {
+  const el = body.value
+  scrollStop.value = el !== null && el.scrollHeight > el.clientHeight && el.querySelector(FOCUSABLE) === null
+})
+const bodyAttrs = computed((): Record<string, unknown> =>
+  scrollStop.value ? { tabindex: 0, role: 'region', 'aria-label': props.title } : {},
+)
+
 // With no description, `aria-describedby` is left off (Reka's advice), so Reka does not warn (S0197 verifier V5).
 const NO_DESCRIPTION: Record<string, unknown> = { 'aria-describedby': undefined }
 
@@ -67,20 +87,26 @@ function setOpen(value: boolean): void {
 <template>
   <Dialog :open="open" @update:open="setOpen">
     <DialogContent
-      class="bg-card gap-4"
+      class="bg-card flex max-h-[calc(100dvh-2rem)] flex-col gap-4"
       :class="props.wide ? 'sm:max-w-3xl' : 'sm:max-w-lg'"
       :aria-busy="props.busy ? 'true' : undefined"
       v-bind="props.description ? {} : NO_DESCRIPTION"
       @interact-outside="keepOpenForToasts"
     >
-      <DialogHeader>
-        <DialogTitle>{{ props.title }}</DialogTitle>
-        <DialogDescription v-if="props.description">{{ props.description }}</DialogDescription>
-      </DialogHeader>
-      <slot />
-      <DialogFooter v-if="slots.footer">
-        <slot name="footer" :close="close" />
-      </DialogFooter>
+      <PopupLayer>
+        <DialogHeader>
+          <DialogTitle>{{ props.title }}</DialogTitle>
+          <DialogDescription v-if="props.description">{{ props.description }}</DialogDescription>
+        </DialogHeader>
+        <div ref="body" data-slot="ft-dialog-body" class="-m-1 min-h-0 flex-1 overflow-y-auto p-1" v-bind="bodyAttrs">
+          <div ref="inner" class="flex flex-col gap-4">
+            <slot />
+          </div>
+        </div>
+        <DialogFooter v-if="slots.footer">
+          <slot name="footer" :close="close" />
+        </DialogFooter>
+      </PopupLayer>
     </DialogContent>
   </Dialog>
 </template>

@@ -16,6 +16,7 @@ import { computed, nextTick, ref, shallowRef, watch, watchEffect } from 'vue'
 import { useRoute } from 'vue-router'
 
 import ConfirmHost from '../../components/app/ConfirmHost.vue'
+import PopupLayer from '../../components/app/PopupLayer.vue'
 import ToastHost from '../../components/app/ToastHost.vue'
 import { dismissAllToasts, focusToasts } from '../../components/app/useToasts'
 import { TooltipProvider } from '../../components/ui/tooltip'
@@ -270,34 +271,36 @@ useShortcuts(apple, run)
         <TopBar ref="topBar" :active="ready !== null" @go="goFromSearch" />
         <NoticeBand />
         <main id="main" ref="main" tabindex="-1" class="flex min-h-0 flex-1 flex-col overflow-auto px-page-x py-page-y">
-          <QuitScreen
-            v-if="quitScreen"
-            :screen="quitScreen"
-            :anyway="quit.anyway.value"
-            :dialog="quit.dialog.value"
-            @open="quit.openDialog()"
-            @keep-waiting="quit.keepWaiting()"
-            @confirm="quit.confirm()"
-          />
-          <SwitchScreen
-            v-else-if="switchScreen"
-            :screen="switchScreen.screen"
-            :refusal="sw.refusal.value"
-            @stay="sw.stay()"
-            @cancel="sw.cancel()"
-            @choose="choose(switchProblem, $event)"
-            @keep="keep(switchProblem, $event)"
-          />
-          <RouterView v-else-if="ready" />
-          <BootScreen
-            v-else-if="bootCard"
-            :view="bootCard"
-            :problem="boot.problem.value"
-            :refusal="sw.refusal.value"
-            @retry="retryReads()"
-            @choose="choose(boot.problem.value, $event)"
-            @keep="keep(boot.problem.value, $event)"
-          />
+          <PopupLayer>
+            <QuitScreen
+              v-if="quitScreen"
+              :screen="quitScreen"
+              :anyway="quit.anyway.value"
+              :dialog="quit.dialog.value"
+              @open="quit.openDialog()"
+              @keep-waiting="quit.keepWaiting()"
+              @confirm="quit.confirm()"
+            />
+            <SwitchScreen
+              v-else-if="switchScreen"
+              :screen="switchScreen.screen"
+              :refusal="sw.refusal.value"
+              @stay="sw.stay()"
+              @cancel="sw.cancel()"
+              @choose="choose(switchProblem, $event)"
+              @keep="keep(switchProblem, $event)"
+            />
+            <RouterView v-else-if="ready" />
+            <BootScreen
+              v-else-if="bootCard"
+              :view="bootCard"
+              :problem="boot.problem.value"
+              :refusal="sw.refusal.value"
+              @retry="retryReads()"
+              @choose="choose(boot.problem.value, $event)"
+              @keep="keep(boot.problem.value, $event)"
+            />
+          </PopupLayer>
         </main>
       </div>
       <ShortcutsDialog v-model:open="helpOpen" />

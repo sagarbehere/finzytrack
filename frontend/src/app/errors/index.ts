@@ -6,11 +6,13 @@
 import { inject, readonly, shallowRef, type App, type InjectionKey, type Ref } from 'vue'
 
 import { AppError, clientError, type ErrorClass } from '../../api/errors'
+import type { FormTarget } from '../../components/app/useFieldErrors'
 
 export type Presentation = 'toast' | 'modal' | 'none'
 
-// ARCHITECTURE.md §6.1's default presentation per class. `invalid` becomes inline field errors once a form passes
-// its context (the Field primitive, ADR-0035); until then a toast. A cancelled request is never shown.
+// ARCHITECTURE.md §6.1's default presentation per class. An `invalid` answer presented with a form's context goes to
+// that form's fields when the form places every located issue (`useFieldErrors`, L9-06, S0200); otherwise, and
+// without a form, a toast. A cancelled request is never shown.
 const byClass: Record<ErrorClass, Presentation> = {
   invalid: 'toast',
   not_found: 'toast',
@@ -37,8 +39,15 @@ export const NOTICE_HISTORY = 50
 export interface ErrorSink {
   readonly notices: Readonly<Ref<readonly ErrorNotice[]>>
   /** Records `thrown` once (as its AppError, or CLIENT_UNEXPECTED if it is none); a cancelled request or an error
-   * already recorded adds nothing. */
-  present(thrown: unknown): void
+   * already recorded adds nothing. With `context.form`, an `invalid` answer the form places whole (every issue on a
+   * field of its current submit, whose value is still the one sent) is shown on the fields and not recorded; any
+   * other answer is recorded as without a form, so a failed save is never silent (S0200). */
+  present(thrown: unknown, context?: PresentContext): void
+}
+
+interface PresentContext {
+  /** The form the failed request was sent from (`useFieldErrors(...).target(attempt)`). */
+  readonly form?: FormTarget
 }
 
 export function createErrorSink(limit = NOTICE_HISTORY): ErrorSink {
@@ -46,7 +55,7 @@ export function createErrorSink(limit = NOTICE_HISTORY): ErrorSink {
   const seen = new WeakSet()
   return {
     notices: readonly(notices),
-    present(thrown) {
+    present(thrown, context) {
       if (typeof thrown === 'object' && thrown !== null) {
         if (seen.has(thrown)) return
         seen.add(thrown)
@@ -55,6 +64,7 @@ export function createErrorSink(limit = NOTICE_HISTORY): ErrorSink {
       // that reaches here unconverted is a bug, never "no answer from the server" (S0166 verifier F2).
       const error = thrown instanceof AppError ? thrown : clientError('CLIENT_UNEXPECTED')
       seen.add(error)
+      if (error.errorClass === 'invalid' && context?.form?.place(error.issues) === true) return
       const presentation = presentationOf(error)
       if (presentation === 'none') return
       notices.value = [...notices.value, { error, presentation }].slice(-limit)

@@ -7,13 +7,15 @@
 // confirmation, whose words may be the same), focus goes back to the safe button, so a second press is always a new,
 // deliberate one (S0195 round 1, V3). It is an alert dialog (WAI-ARIA: a dialog that asks for a decision; L9-01,
 // S0197); the role is passed as an attribute object, which Reka's content puts after its own `dialog` (the type gate
-// accepts no `role` named on a vendored component; S0195's `roving()` pattern).
+// accepts no `role` named on a vendored component; S0195's `roving()` pattern). It gives its own popup layer (L9.M-6,
+// S0200), so a popup inside it is never drawn outside the dialog.
 import { computed, nextTick, ref, watch } from 'vue'
 
 import { Button } from '../ui/button'
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '../ui/dialog'
 import DestructiveButton from './DestructiveButton.vue'
 import { keepOpenForToasts, useModalPresence } from './modalPresence'
+import PopupLayer from './PopupLayer.vue'
 
 const props = defineProps<{
   title: string
@@ -61,25 +63,27 @@ watch(
       v-bind="contentAttrs"
       @interact-outside="keepOpenForToasts"
     >
-      <DialogHeader>
-        <DialogTitle>{{ props.title }}</DialogTitle>
-        <p
-          v-if="props.strip"
-          role="alert"
-          class="bg-notice-warning text-notice-warning-foreground rounded-md p-2 text-sm"
-        >
-          <strong class="font-semibold">{{ props.strip.title }}</strong>
-          {{ props.strip.body }}
-        </p>
-        <DialogDescription v-if="props.body">{{ props.body }}</DialogDescription>
-      </DialogHeader>
-      <div ref="footer">
-        <DialogFooter>
-          <Button variant="outline" @click="open = false">{{ props.safe }}</Button>
-          <DestructiveButton v-if="props.destructive" @click="onAction">{{ props.action }}</DestructiveButton>
-          <Button v-else @click="onAction">{{ props.action }}</Button>
-        </DialogFooter>
-      </div>
+      <PopupLayer>
+        <DialogHeader>
+          <DialogTitle>{{ props.title }}</DialogTitle>
+          <p
+            v-if="props.strip"
+            role="alert"
+            class="bg-notice-warning text-notice-warning-foreground rounded-md p-2 text-sm"
+          >
+            <strong class="font-semibold">{{ props.strip.title }}</strong>
+            {{ props.strip.body }}
+          </p>
+          <DialogDescription v-if="props.body">{{ props.body }}</DialogDescription>
+        </DialogHeader>
+        <div ref="footer">
+          <DialogFooter>
+            <Button variant="outline" @click="open = false">{{ props.safe }}</Button>
+            <DestructiveButton v-if="props.destructive" @click="onAction">{{ props.action }}</DestructiveButton>
+            <Button v-else @click="onAction">{{ props.action }}</Button>
+          </DialogFooter>
+        </div>
+      </PopupLayer>
     </DialogContent>
   </Dialog>
 </template>

@@ -610,6 +610,39 @@ describe('[L9-16][L9-17] UI primitives and icons have one source (ADR-0035; S016
   })
 })
 
+describe('[L9-05] an icon-only button is the IconButton primitive (ADR-0035; S0200)', () => {
+  const iconBan = async (code: string, file = 'App.vue', dir = 'src') => {
+    const [result] = await eslint.lintText(code, { filePath: `${root}/${dir}/${file}` })
+    const messages = result?.messages ?? []
+    expect(messages.filter((m) => m.ruleId === null)).toEqual([]) // parsed: a count of 0 means something
+    return messages.filter((m) => m.message.startsWith('L9-05')).length
+  }
+  const withButton = (attrs: string) =>
+    `<script setup lang="ts">\nimport { Button } from './components/ui/button'\n</script>\n\n<template>\n  <main><Button ${attrs} aria-label="Back">x</Button></main>\n</template>\n`
+
+  it.each([['size="icon"'], ['size="icon-sm"'], ['size="icon-lg"'], ['size="icon-xs"'], [':size="\'icon\'"']])(
+    'refuses the vendored Button with %s in app code',
+    async (attrs) => {
+      expect(await iconBan(withButton(attrs))).toBe(1)
+    },
+  )
+
+  it('refuses it in a feature (src/features has no file yet: its rules are read from the resolved config)', async () => {
+    const config = (await eslint.calculateConfigForFile(
+      `${root}/src/features/accounts/views/AccountsView.vue`,
+    )) as Linter.Config
+    expect(JSON.stringify(config.rules?.['vue/no-restricted-syntax'])).toContain('L9-05')
+  })
+
+  // @regression-guard: the must-pass beside the ban.
+  it('accepts other sizes, and the icon sizes inside the primitive layers @regression-guard', async () => {
+    expect(await iconBan(withButton('size="sm"'))).toBe(0)
+    expect(await iconBan(withButton(''))).toBe(0)
+    expect(await iconBan(withButton('size="icon"'), 'IconButton.vue', 'src/components/app')).toBe(0)
+    expect(await iconBan(withButton('size="icon"'), 'Button.vue', 'src/components/ui/button')).toBe(0)
+  })
+})
+
 describe('[L9-02][L9-04] one confirmation pattern and one dialog shell (ADR-0035; S0197)', () => {
   const restricted = '@typescript-eslint/no-restricted-imports'
   // Every src block that sets the global and property bans: app code, src/api, src/platform.
@@ -720,6 +753,16 @@ describe('[INV-18] labels name their controls, the vendored checkbox included (S
     ['a label with for but no control inside', '<label for="c">Show closed</label><Checkbox id="c" />'],
   ])('refuses %s @regression-guard', async (_label, body) => {
     expect(await ruleIds(page(body), 'App.vue')).toContain('vuejs-accessibility/label-has-for')
+  })
+
+  // S0200 (L9-06): only the field primitive may count a <slot> inside its label as the control.
+  it('counts a slot as the labelled control only in the field primitive, and still asks for its for', async () => {
+    const slotted = (attrs: string) => `<template>\n  <div><label ${attrs}>Price <slot /></label></div>\n</template>\n`
+    const rule = 'vuejs-accessibility/label-has-for'
+    expect(await ruleIds(slotted('for="x"'), 'FormField.vue', 'src/components/app')).not.toContain(rule)
+    expect(await ruleIds(slotted(''), 'FormField.vue', 'src/components/app')).toContain(rule)
+    expect(await ruleIds(slotted('for="x"'), 'IconButton.vue', 'src/components/app')).toContain(rule)
+    expect(await ruleIds(slotted('for="x"'), 'App.vue')).toContain(rule)
   })
 })
 

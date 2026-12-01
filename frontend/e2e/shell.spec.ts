@@ -237,6 +237,7 @@ test.describe('[INV-33] [CAP-UI-NAV] [CAP-UI-HISTORY-BUTTONS] [CAP-UI-SIDEBAR-RE
     await page.keyboard.press('Enter')
     const panel = page.getByRole('dialog', { name: 'Notifications' })
     await expect(panel).toContainText('No notifications.')
+    await checkA11y(page) // S0200: the panel open (drawn at the end of the page by the vendored popover)
     await page.keyboard.press('Escape')
     await expect(panel).toHaveCount(0)
     await expect(bell).toBeFocused()

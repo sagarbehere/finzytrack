@@ -6,12 +6,17 @@
 import { flushPromises, mount, type VueWrapper } from '@vue/test-utils'
 import { afterEach, describe, expect, it } from 'vitest'
 
+import { createErrorSink, installErrors } from '../../../src/app/errors'
 import GalleryPage from '../../../src/app/gallery/GalleryPage.vue'
 import { dismissAllToasts, toastEntries } from '../../../src/components/app/useToasts'
 
+// The gallery is mounted with the app's foundations (main.ts); its forms read the error sink.
 function open(search = ''): VueWrapper {
   window.history.replaceState({}, '', `/dev/gallery${search}`)
-  return mount(GalleryPage, { attachTo: document.body })
+  const plugin = (app: Parameters<typeof installErrors>[0]) => {
+    installErrors(app, createErrorSink())
+  }
+  return mount(GalleryPage, { attachTo: document.body, global: { plugins: [plugin] } })
 }
 
 let wrapper: VueWrapper | undefined
@@ -175,6 +180,53 @@ describe('[S0170] the design gallery', () => {
   })
 
   // S0198: the toasts section, for the owner's review of the states the toasts canvas shows, in both themes.
+  // S0200 (ADR-0023; the owner's F5c of 2026-12-01: "INR must be grouped in lakhs and crores, USD in million"): the
+  // gallery's figures follow the currency's grouping. INR: the last three digits, then pairs; USD: groups of three.
+  it('groups each balance by its currency: INR in lakhs and crores, USD in thousands and millions', () => {
+    wrapper = open()
+    const balances = wrapper.findAll('section[aria-label="Accounts"] tbody td:last-child a').map((a) => a.text())
+    const inr = /^[−-]?(\d{1,2}(,\d{2})*,)?\d{1,3}\.\d{2} INR$/
+    const usd = /^[−-]?\d{1,3}(,\d{3})*\.\d{2} USD$/
+    expect(balances.filter((b) => b.endsWith('USD')).length).toBeGreaterThan(3)
+    for (const b of balances) expect(b, b).toMatch(b.endsWith('INR') ? inr : usd)
+  })
+
+  it('draws the forms canvas: tabs, a labelled form with help and the optional mark, and its error after Save', async () => {
+    wrapper = open()
+    const section = wrapper.get('section[aria-labelledby="g-forms"]')
+    expect(section.findAll('[role="tab"]').map((t) => t.text())).toEqual(['Prices', 'Statement', 'Setup & metadata'])
+    const labels = section.findAll('[role="tabpanel"] label').map((l) => l.text().replace(/\s+/g, ' ').trim())
+    expect(labels.slice(0, 5)).toEqual(['Commodity', 'Date', 'Price', 'Currency', 'Note (optional)'])
+    expect(section.text()).toContain('The day of the price. Not after today.')
+    const date = section.get('[role="tabpanel"] input[placeholder="YYYY-MM-DD"]')
+    expect((date.element as HTMLInputElement).value).toBe('2026-12-05')
+    await section.get('[role="tabpanel"] form').trigger('submit')
+    await flushPromises()
+    expect(document.activeElement).toBe(date.element)
+    expect(section.text()).toContain('A price cannot be dated after today.')
+    expect(date.attributes('aria-invalid')).toBe('true')
+  })
+
+  it('opens the form from a holding: Commodity read-only, Currency disabled with its reason (F7a)', async () => {
+    wrapper = open()
+    const b = [...document.querySelectorAll('button')].find((x) => x.textContent.trim() === 'Add price from a holding…')
+    b?.click()
+    await flushPromises()
+    const dialog = document.querySelector('[role="dialog"]')
+    const inputs = [...(dialog?.querySelectorAll('input') ?? [])]
+    expect(inputs[0]?.readOnly).toBe(true)
+    expect(inputs[3]?.disabled).toBe(true)
+    expect(dialog?.textContent).toContain('Chosen by the commodity.')
+  })
+
+  it('puts the icon buttons that test clipping in a clipping card, a scrolling card and a scrolling dialog', () => {
+    wrapper = open()
+    const section = wrapper.get('section[aria-labelledby="g-tips"]')
+    expect(section.find('#g-clipping-card button[aria-label="Copy price"]').exists()).toBe(true)
+    expect(section.find('#g-scrolling-card button[aria-label="Copy row"]').exists()).toBe(true)
+    expect(section.text()).toContain('Price history…')
+  })
+
   it('raises each toast state: info, success, error, an action, a repeat, five at once, and one over a dialog', async () => {
     wrapper = open()
     const press = async (label: string) => {
