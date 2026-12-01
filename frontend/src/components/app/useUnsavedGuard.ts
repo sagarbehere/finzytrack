@@ -9,8 +9,10 @@
 // - a reload or window close the page did not start (the browser's own reload, a native close): one window
 //   `beforeunload` listener, preventing only while a guard is dirty (a webview may show no prompt; the next start's
 //   notice says the edits were lost, BL-0097).
-// The answer is "leave" only from a press of Discard: a missing host, a question already open, an aborted question or
-// a guard's component unmounting all answer false, so nothing leaves and the edits stay. The registry is module state
+// The answer is "leave" only from a press of Discard: a missing host, another question already open, an aborted
+// question or a guard's component unmounting all answer false, so nothing leaves and the edits stay. A leave asked
+// while the leave question is open waits for its answer (`confirmLeaveAll`); a caller's aborted `signal` ends only
+// that caller's wait, not the shared question (BL-0095 decides this for its close request). The registry is module state
 // like `useConfirm`'s (one window, one app; EP-04): one entry per mounted guard, removed when its component unmounts.
 import { computed, getCurrentInstance, getCurrentScope, inject, onScopeDispose, provide, shallowRef, watch } from 'vue'
 import type { InjectionKey, Ref } from 'vue'

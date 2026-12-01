@@ -111,9 +111,16 @@ None: the two the draft raised were answered (above).
 | R-search | — | c | Added: `leaveGuard.test.ts` "the page search asks; Cancel keeps the page and does not move focus to it" (the search's `go` through the shell's `goFromSearch`); mutant `search-focus-on-cancel`. |
 | R-signal | — | c | Added: `unsavedGuard.test.ts` "an already aborted signal: false at once, nothing shown"; mutant `aborted-signal-asks`. |
 
+- Round 2, head `e7d07d1b4de9d0fb4e440318dc503543916353a4` (range `3bea786e..e7d07d1b`): PASS WITH FINDINGS, no High, nothing in class (a) or (b). Full Playwright at load 6.28: 238 passed, 21 skipped, 0 failed. Both golden changes accepted.
+
+| ID | Severity | Class | Disposition |
+|---|---|---|---|
+| R2-1 | Low | e | No product change now (fresh-round rule, IMP-0075): `confirmLeaveAll({ signal })` aborted while the shared question is open resolves that caller false but leaves the question on screen with nobody waiting (before round 1 the signal closed it). No production caller passes a signal; BL-0095's close request will be the first, so its row carries the obligation (abort the shared question when the last waiting caller's signal aborts, or document that the signal ends only the caller's wait, with a test; repro "R2-signal", scratchpad `s0202-r2-repros.test.ts`). |
+| R2-2 | Low | d | Fixed: `useUnsavedGuard.ts`'s header said a question already open answers false; for an open leave question the answer is now shared, and a caller's signal ends only its own wait. |
+
 ## Golden changes
-- `frontend/tests/unit/integrity/guards.test.ts` (P1, written blind in S0029/S0197 before the guard existed): the `fixme` markers and `planned()` loads replaced by static imports (the landing rule of `tests/fixme.ts`); the header names the interface as decided. Two `await flushPromises()` added in L9.M-3, nothing else changed: (1) after mounting, before the first leave: the test asked while the dialog was still opening in the same tick, so the dialog's focus scope, mounted after the question's, took focus from Cancel (a leave is a user's act after the dialog shows; a dialog opening under an open question is not a path the test is about); (2) after the first Cancel, before Esc: the closing question was still the top layer and took the Esc. Both assertions (Cancel focused; Esc on the dialog asks) are kept as written. The L9.M-1 test passes unchanged. Verifier verdict: pending.
-- `frontend/e2e/gallery/toasts.spec.ts` (S0198): its "Dismiss" press scoped to the toasts (`toasts(page).getByRole(...)`): the gallery now also shows the notice band's lost-edits notice, whose Dismiss made the page-wide locator match two buttons. The flow and its assertions are unchanged. Verifier verdict: pending.
+- `frontend/tests/unit/integrity/guards.test.ts` (P1, written blind in S0029/S0197 before the guard existed): the `fixme` markers and `planned()` loads replaced by static imports (the landing rule of `tests/fixme.ts`); the header names the interface as decided. Two `await flushPromises()` added in L9.M-3, nothing else changed: (1) after mounting, before the first leave: the test asked while the dialog was still opening in the same tick, so the dialog's focus scope, mounted after the question's, took focus from Cancel (a leave is a user's act after the dialog shows; a dialog opening under an open question is not a path the test is about); (2) after the first Cancel, before Esc: the closing question was still the top layer and took the Esc. Both assertions (Cancel focused; Esc on the dialog asks) are kept as written. The L9.M-1 test passes unchanged. Verifier verdict: accepted (rounds 1 and 2).
+- `frontend/e2e/gallery/toasts.spec.ts` (S0198): its "Dismiss" press scoped to the toasts (`toasts(page).getByRole(...)`): the gallery now also shows the notice band's lost-edits notice, whose Dismiss made the page-wide locator match two buttons. The flow and its assertions are unchanged. Verifier verdict: accepted (rounds 1 and 2).
 
 ## Gates (hand-off)
 - Frontend: vitest whole suite green (50 files, 947 passed, 6 expected fail; load about 2); lint, `vue-tsc`, prettier, knip green. Meta-tests green (1098; load about 3). `check_failure_modes`, `check_invariants`, `check_capabilities` green.
@@ -124,4 +131,11 @@ None: the two the draft raised were answered (above).
 - Full Playwright at load 7.5: 238 passed, 21 skipped, 0 failed (the gallery keyboard flow passes without PageTabs' `preventDefault`, V5).
 - Mutants (plan `mutants-s0202-r1.toml`, 32 with the round's new ones): 31 killed (`aborted-signal-asks` and `unmounted-guard-kept` by the run's timeout); `tabs-second-press-asks` survives, equivalent as at hand-off.
 - No gallery shot changed (no visible change in this round).
+
+## Landing
+- The owner saw the gallery (https://claude.ai/artifact/69LKiVcageM8CgAyDSo4aX, version 1); nothing visible changed since.
+- L9.M-1, L9.M-3, L8-14, BL-0350, BL-0097 done; CAP-UI-UNSAVED-GUARD built (code and tests named); BL-0095 carries R2-1; roadmap §1: next is batch 5.
+
+## Retro
+- Build about 35 min, fix about 30 min, 2 verifier rounds, findings 0H/1M/6L (round 1: V1 M a, V2 L c, V3 L e, V4 L a, V5 L c; round 2: R2-1 L e, R2-2 L d). Cheaper gate: a brief whose tests named each place a guard can sit (nested tabs, a page the shell itself unmounts) would have caught V1 and V4 before hand-off. Against the owner's rule, the hand-off's full Playwright run started at a 1-minute load of 48.9 (the check printed the load but did not wait); every later run and push waited for a load below 12. Process checks: invariants (P1 fixme closing tags) 1 catch / 0 false positive; generated (capabilities.md out of date) 1 catch / 0 false positive; push gate 0 / 0; capabilities 0 / 0.
 

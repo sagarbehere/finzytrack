@@ -5874,18 +5874,18 @@ id = "CAP-UI-UNSAVED-GUARD"
 area = "Shell and cross-cutting UI"
 capability = "Unsaved-change guards (five versions with different coverage)"
 v04 = "change"
-v04_note = "one `useUnsavedGuard` covering route leave, in-view tabs, reload and dialog close (review:17 §2, §3 1a); S0202 (hand-off): one registry asked by the router on a page change, ⌘R and Refresh, the switcher list, PageTabs and DialogShell, one `beforeunload`; no draft is kept, the next start says that unsaved changes in <workspace> were lost (BL-0097)"
-status = "planned"
+v04_note = "one `useUnsavedGuard` covering route leave, in-view tabs, reload and dialog close (review:17 §2, §3 1a); S0202 built one registry asked by the router on a page change, ⌘R and Refresh, the switcher list, PageTabs and DialogShell, one `beforeunload`; no draft is kept, the next start says that unsaved changes in <workspace> were lost (BL-0097)"
+status = "built"
 milestone = "M2"
 release_blocking = "yes"
 writes = "none"
 doc = "—"
 legacy_entry = "per-view `onBeforeRouteLeave` / `beforeunload`"
 demo = "no"
-backlog = ["L9.M-1", "L9.M-3", "L9-03"]
+backlog = ["L9.M-1", "L9.M-3", "L9-03", "BL-0097"]
 adrs = []
-code = []
-tests = []
+code = ["frontend/src/components/app/useUnsavedGuard.ts", "frontend/src/components/app/PageTabs.vue", "frontend/src/components/app/DialogShell.vue", "frontend/src/app/router.ts", "frontend/src/app/shell/unsavedFlag.ts"]
+tests = ["frontend/tests/unit/components/unsavedGuard.test.ts", "frontend/tests/unit/integrity/guards.test.ts", "frontend/tests/unit/app/shell/leaveGuard.test.ts", "frontend/tests/unit/app/unsavedFlag.test.ts", "frontend/e2e/gallery/guards.spec.ts"]
 
 [[capability]]
 id = "CAP-UI-PICKERS"
