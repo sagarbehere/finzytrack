@@ -4,7 +4,7 @@
 
 Every user-visible capability of Finzytrack, with its status: `planned`, `partial`, `built`, `cut` (absent on purpose) or `deferred` (not in v0.4.0), and what it writes: `ledger`, `config` (files that are not ledger files) or `none` (BL-0049). This page is the index; each row's full description, what changes in v0.4, where it lived in v0.3, its doc page, backlog items, ADRs, code and tests are in `design/capabilities.toml` (search for the ID). Edit the `.toml`, then run `python3 scripts/gen_capabilities.py`. Rules: `design/process/PROCESS.md` ("Project memory").
 
-**Totals:** built 5, cut 17, deferred 13, partial 13, planned 295; 343 rows; release-blocking 308; writes: config 63, ledger 94, none 186.
+**Totals:** built 5, cut 17, deferred 13, partial 14, planned 294; 343 rows; release-blocking 308; writes: config 63, ledger 94, none 186.
 
 ## Setup and workspaces
 
@@ -412,7 +412,7 @@ Every user-visible capability of Finzytrack, with its status: `planned`, `partia
 | CAP-NOTIFY-PANEL | Notification bell with unread badge and a history panel (mark all read, clear, expandable details… | change | partial | M2 | yes | none |
 | CAP-NOTIFY-SERVER | Server notice banners: ledger parse errors (with details), plugin not loaded, multi-file… | change | partial | M2 | yes | none |
 | CAP-NOTIFY-STARTUP | Startup tasks: a blocking gate for migrations needing consent and dismissible notices (seed… | change | planned | M3 | yes | ledger |
-| CAP-NOTIFY-ERRORS | Errors shown with code and details | change | planned | M2 | yes | none |
+| CAP-NOTIFY-ERRORS | Errors shown with code and details | change | partial | M2 | yes | none |
 
 ## Desktop app
 

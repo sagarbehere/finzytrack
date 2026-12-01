@@ -246,4 +246,15 @@ describe('[L9-14] the stale strip without Try again: Copy diagnostics (S0203 rou
     expect(document.body.textContent).toContain('Press ⌘C to copy it.')
     expect(toastEntries.value).toEqual([])
   })
+
+  it('before any press and after a copy that worked: no selected text, no "could not copy" (S0203 round 3, V3-1)', async () => {
+    mountHost(port(true), () => h(StalePage))
+    await flushPromises()
+    expect(document.querySelector('textarea')).toBeNull()
+    expect(document.body.textContent).not.toContain('could not copy')
+    button('Copy diagnostics')?.click()
+    await flushPromises()
+    expect(document.querySelector('textarea')).toBeNull()
+    expect(document.body.textContent).not.toContain('could not copy')
+  })
 })

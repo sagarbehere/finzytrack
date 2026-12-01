@@ -156,7 +156,8 @@ def not_opened(cause: object) -> dict[str, Any]:
     spec = spec_for(problem["code"])
     assert spec is not None
     # ENGINE_UNAVAILABLE's Retry is its reason's (S0203 round 1, V1), pinned here as literals (S0203 round 2)
-    reason = (problem["details"] or {}).get("reason")
+    details: dict[str, object] = problem["details"] or {}
+    reason = details.get("reason")
     retryable = (
         spec.retryable if problem["code"] != "ENGINE_UNAVAILABLE" else reason in {"stopped_often", "cannot_start"}
     )
