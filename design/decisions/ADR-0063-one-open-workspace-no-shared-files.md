@@ -109,6 +109,11 @@ Two attempts to prevent sharing failed review. A file-by-file check missed files
 - **Headless users with several tabs** see one workspace at a time; a tab left on another workspace says so and offers to switch back.
 - **INV-28 and INV-31** carry decision 1 (decision 5), tested by BL-0028, BL-0031 and BL-0102; decision 2 is INV-32, tested by BL-0103.
 
+
+## Amendment (2026-12-01): no open reaches WARMING (S0205)
+
+A consequence of ADR-0015's amendment of 2026-12-01 (the owner's "W1: refuse the open (Recommended)"); this record's decision text is unchanged. Decision 1 step 6's "recorded only on `READY`/`WARMING`" and the amendment's "only while it warms (`WARMING`)" now read `READY` and "never": since S0205 no open reaches `WARMING`, and the gate has no not-ready answer.
+
 ## References
 
 Review 4 of the engine-scheduler design (owner's private archive, `m1a/scheduler-design/review-4/REPORT.md`: H1, H2, H4, H5, L1, L2); the S0045 verifier reports (`m1a/s0045-verifier/`, `m1a/s0045-verifier-r2/`); `design/specs/engine-scheduler.md` draft 3 §4.8, §4.9, §5.2, §5.7, §11, §15; review:23 §3; review:10 I6; ADR-0008, ADR-0011, ADR-0012, ADR-0013, ADR-0015, ADR-0017, ADR-0018, ADR-0019, ADR-0021, ADR-0041, ADR-0062; INV-03, INV-11, INV-22, INV-25, INV-27, INV-28, INV-29, INV-30, INV-31, INV-32; CAP-WS-SWITCH, CAP-WS-MULTIWINDOW, CAP-WS-RECOVER-FIRST, CAP-WS-COPY-ITEM, CAP-WS-LIBRARY, CAP-HOSTED-WORKSPACES; BL-0101, BL-0102, BL-0103, BL-0104; inbox `design/inbox/answered/20261027-inv-32-recovery-rule.md`; journal `design/journal/S0045-one-workspace-at-a-time.md`.

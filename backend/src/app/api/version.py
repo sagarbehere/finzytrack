@@ -7,10 +7,13 @@ first (`app.api.workspace`), then, on one worker thread (EP-25):
 
 1. the open workspace's container checks (`WorkspaceContainer.check_version`): it pins the published generation and
    queues a waited-for `rebuild` from its stamp, which the engine answers `fresh` (nothing changed: nothing is loaded)
-   or by loading and publishing a newer generation. The answer's `ledger_version` is the engine's, never the pin's;
+   or by loading and publishing a newer generation. The answer's `ledger_version` is the engine's, never the pin's.
+   Requests join (`CheckJoin`, S0205 verifier V1): one asked while another's job has not started gets that one's
+   answer and holds no worker thread while it waits, so a burst of checks never takes the pool every route shares;
 2. **the open is asked again**, as the read route does (`app.api.ledger`): when the gate no longer serves the workspace
    (a switch started or closed it; the quiesce ended or dropped the check's job) the answer is the gate's refusal;
-   when it serves it through another container (A→B→A) the answer is `MIRROR_UNAVAILABLE {busy}` (try again);
+   when it serves it through another container (A→B→A), or serves this very open again after a Stay while the job
+   was ended `WORKSPACE_NOT_OPEN` by the quiesce (V4), the answer is `MIRROR_UNAVAILABLE {busy}` (try again);
 3. the answer: `{ledger_version}` with the same `meta.ledger_version`; or the job's error: `LEDGER_CHANGING` after 3
    tries, `WRITES_PAUSED {unfinished_save}`, `MIRROR_NOT_UPDATED {reason, path, line}` when the ledger changed and the
    app's copy could not be updated (its cause and next step by reason, `text.not_updated_words`), the queue's own
@@ -43,7 +46,7 @@ from app.platform.errors import ErrorCode, MirrorUnavailableDetails, error
 from app.platform.observability import bound_context
 from app.platform.observability.events import MIRROR_READ_UNAVAILABLE
 from app.workspaces.access import WorkspaceKey
-from app.workspaces.containers import Checked, NoUsableStamp, WorkspaceContainer, same_open
+from app.workspaces.containers import CheckAnswer, Checked, NoUsableStamp, WorkspaceContainer, same_open
 
 
 class VersionData(BaseModel, frozen=True):
@@ -52,9 +55,8 @@ class VersionData(BaseModel, frozen=True):
     ledger_version: Annotated[str, ft_type("LedgerVersion")]
 
 
-def answer(container: ApiContainer, admitted: WorkspaceContainer, request_id: str) -> bytes:
-    """Steps 1-3 of the module's docstring, on a worker thread; raises the refusal."""
-    checked = admitted.check_version()
+def answer(container: ApiContainer, admitted: WorkspaceContainer, request_id: str, checked: CheckAnswer) -> bytes:
+    """Steps 2-3 of the module's docstring for the check's answer `checked`, on a worker thread; raises the refusal."""
     served(container.workspaces.access(admitted.key), admitted.key)  # step 2: still served, else the gate's refusal
     if not same_open(container.workspace, admitted):
         raise error(ErrorCode.MIRROR_UNAVAILABLE, MirrorUnavailableDetails("busy"))
@@ -69,6 +71,10 @@ def answer(container: ApiContainer, admitted: WorkspaceContainer, request_id: st
             with bound_context(ws=admitted.key):
                 container.log(MIRROR_READ_UNAVAILABLE, reason=checked.reason)  # never `detail` (INV-23)
             raise error(ErrorCode.MIRROR_UNAVAILABLE, MirrorUnavailableDetails(unavailable_reason(checked)))
+        case DomainError(code=ErrorCode.WORKSPACE_NOT_OPEN):
+            # S0205 verifier V4: a switch's quiesce ended the check's job, and a Stay serves this very open again: the
+            # gate's word for the job is no longer true; nothing was answered, so "try again" is (as S0204 V1)
+            raise error(ErrorCode.MIRROR_UNAVAILABLE, MirrorUnavailableDetails("busy"))
         case DomainError():
             raise checked
     meta = Meta(request_id=request_id, workspace_id=admitted.key, ledger_version=version, config_version=None)
@@ -85,7 +91,8 @@ def version_router() -> APIRouter:
         if admitted is None:  # as the read route (S0204 V1): a close since the gate is the gate's refusal
             served(ctx.container.workspaces.access(ws), ws)
             raise NoWorkspaceContainer
-        body = await run_in_threadpool(answer, ctx.container, admitted, ctx.request_id)
+        checked = await admitted.joined.check(admitted.check_version)  # step 1, joined (S0205 V1)
+        body = await run_in_threadpool(answer, ctx.container, admitted, ctx.request_id, checked)
         return Response(body, media_type="application/json")
 
     return router

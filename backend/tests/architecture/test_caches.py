@@ -266,8 +266,11 @@ def product_roots(tmp_path: Path, request: pytest.FixtureRequest) -> Iterator[di
 
 
 def test_every_long_lived_store_of_the_product_is_registered(product_roots: dict[str, object]) -> None:
-    """It failed on 321be18d: `Uuid7Ids` and `NoWorkspaces` had a `__dict__` (now `__slots__ = ()`)."""
-    assert graph_problems(product_roots, REGISTRY) == []
+    """It failed on 321be18d: `Uuid7Ids` and `NoWorkspaces` had a `__dict__` (now `__slots__ = ()`). With no workspace
+    open, an entry a `WorkspaceContainer` owns is held by nothing (S0205: `CheckJoin`); the walk with one open below
+    must reach every entry."""
+    user_owned = tuple(e for e in REGISTRY if e.owner == "UserContainer")
+    assert graph_problems(product_roots, user_owned) == []
 
 
 OPEN_KEY = "000000000000000a"

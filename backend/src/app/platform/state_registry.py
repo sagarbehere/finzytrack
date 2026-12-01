@@ -95,6 +95,15 @@ REGISTRY: tuple[StateEntry, ...] = (
     ),
     StateEntry(
         "app.workspaces.containers",
+        "CheckJoin",
+        "WorkspaceContainer",  # S0205 verifier V1: the open workspace's focus checks, joined
+        "at most two focus checks of the workspace (one whose job runs, one asked for since and not started; every "
+        "later request joins the second), each one asyncio task and one thread of asyncio's default executor",
+        "a check's task leaves the set when it ends (it runs to its end, shielded from its requesters); the whole "
+        "goes with its WorkspaceContainer at the close",
+    ),
+    StateEntry(
+        "app.workspaces.containers",
         "GenerationFloors",
         "UserContainer",  # S0204 (BL-0126, publish.md §3): survives a switch, so A's numbers never go back in a session
         "one number per workspace key: the keys still registered (the registry's rows, MAX_REGISTRY_BYTES) and the "

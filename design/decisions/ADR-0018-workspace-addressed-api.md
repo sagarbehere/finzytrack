@@ -39,6 +39,11 @@ Owner: "1. Yes to forbidding two workspaces sharing a file. If it'll help we can
 - **New code** (agent): a request whose `{ws}` is registered but not open, also while a switch is closing it, gets `409 WORKSPACE_NOT_OPEN {open_workspace, switching}`, changes nothing and is never redirected. `WORKSPACE_UNKNOWN` and `WORKSPACE_NOT_READY {phase}` are unchanged.
 - **Unchanged:** every workspace-scoped request names its workspace; no request finds its target from server-side state; "a write started in A always completes in A"; the rejected alternatives. The open workspace is a gate, not a target: a request naming A is never served by B. INV-28 is reworded to match, with the owner's approval (ADR-0063 decision 5; `design/inbox/answered/20261027-workspace-invariants-one-open-no-shared-files.md`).
 
+
+## Amendment (2026-12-01): no open reaches WARMING (S0205)
+
+A consequence of ADR-0015's amendment of 2026-12-01 (the owner's "W1: refuse the open (Recommended)"); this record's decision text is unchanged. "The registry records an open only after `READY`/`WARMING`" and the gate's "not ready → 409 `WORKSPACE_NOT_READY {phase}`" now read `READY` and "no not-ready answer": since S0205 no open reaches `WARMING` (an open whose mirror could not be published is refused), and the gate serves the open workspace or refuses it as not open or unknown. `WORKSPACE_NOT_READY {WARMING}` remains the save's and the preview's answer while the published generation is stale.
+
 ## References
 
 review:23 §3.2–§3.10; review:10 I6; review:15 L10-01; ADR-0037, ADR-0038; INV-28, INV-29; CAP-WS-SWITCH, CAP-WS-MULTIWINDOW; ADR-0063.

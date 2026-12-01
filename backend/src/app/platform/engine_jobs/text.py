@@ -281,24 +281,28 @@ def not_prepared_cause() -> str:
 
 
 def not_updated_words(details: MirrorNotUpdatedDetails) -> Words:
-    """`MIRROR_NOT_UPDATED` worded by its reason (S0205, BL-0215; §11): the registry's message, the cause the open
-    gives for the same reason, and the reason's next step. It claims nothing about the ledger, a save or the screens."""
+    """`MIRROR_NOT_UPDATED` worded by its reason (S0205, BL-0215; §11; verifier V2): the registry's message, then what
+    happened in the open's words for the same reason; the reason's own next step, said once; and Try again only where
+    trying again can help (a file the sync app may download, or a build that a race kept out of place), never where the
+    same ledger or the same cache folder fails the same way. It claims nothing about the ledger, a save or the
+    screens."""
     base = _registry_words(ErrorCode.MIRROR_NOT_UPDATED)
     path = details.path or ""
     match details.reason:
         case "number_failed" | "beancount_failed":
-            cause = not_loadable_cause(path, details.line)
-            step = "Fix the ledger until bean-check passes, then try again."
+            cause, step, retry = not_loadable_cause(path, details.line), NOT_LOADABLE_STEP, False
         case "cache_on_share":
-            cause = cache_on_share_cause(path)
-            step = base.next_step
+            cause, step, retry = cache_on_share_cause(path), CACHE_ON_SHARE_STEP, False
         case "cloud_unavailable":
-            cause = cloud_unavailable_cause(path)
-            step = "Check that you are online and that the sync app is running, then try again."
+            cause, step, retry = recovery_text.cloud_only_fact(last_name(path)), recovery_text.CLOUD_ONLY_STEP, True
         case "not_prepared":
-            cause = NOT_PREPARED
-            step = "Try again. If it happens again, copy the diagnostics and report a problem."
-    return Words(f"{base.message} {cause}", step, base.retryable)
+            cause, step, retry = NOT_PREPARED, NOT_PREPARED_STEP, True
+    return Words(f"{base.message} {cause}", step, retry)
+
+
+NOT_LOADABLE_STEP: Final = "Fix the ledger until bean-check passes, then refresh."
+CACHE_ON_SHARE_STEP: Final = "Open Finzytrack again with its cache on a local disk."
+NOT_PREPARED_STEP: Final = "Try again. If it happens again, copy the diagnostics and report a problem."
 
 
 def encrypted_cause(path: str) -> str:

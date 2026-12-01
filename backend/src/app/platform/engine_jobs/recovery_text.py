@@ -308,10 +308,17 @@ def not_downloaded(name: str) -> str:
     2026-11-21, change D, and 2026-11-22: every sync app alike, "word the text accordingly"): the save's, the open's
     and Copy's `cloud_unavailable`. `name`: the file. It names no cause Windows did not give: the sync app may be
     offline, closed, paused or signed out (`ERROR_CLOUD_FILE_PROVIDER_NOT_RUNNING` and its kin)."""
-    return (
-        f"{name} is only in the cloud (OneDrive or another sync app), and Windows could not download it. Check that "
-        "you are online and that the sync app is running, then try again."
-    )
+    return f"{cloud_only_fact(name)} {CLOUD_ONLY_STEP}"
+
+
+def cloud_only_fact(name: str) -> str:
+    """`not_downloaded`'s first sentence alone, what happened (S0205 verifier V2: the focus check's answer gives the
+    step once, as its next step)."""
+    return f"{name} is only in the cloud (OneDrive or another sync app), and Windows could not download it."
+
+
+CLOUD_ONLY_STEP: Final = "Check that you are online and that the sync app is running, then try again."
+"""`not_downloaded`'s second sentence: what to do."""
 
 
 def holds_are_in_use() -> bool:

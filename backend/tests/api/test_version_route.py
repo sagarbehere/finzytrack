@@ -16,6 +16,7 @@ refusal sits beside the case that must not pass (EP-29).
 
 from __future__ import annotations
 
+import asyncio
 import json
 import threading
 from collections.abc import Iterator
@@ -23,17 +24,19 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 
+import httpx
 import pytest
 
 from app.api.version import VersionData
 from app.mirror.files import mirror_dir
 from app.platform.engine import EngineRefusal
+from app.platform.engine_jobs.rebuild import RebuildTarget, rebuild_spec, rebuild_work
 from app.platform.engine_jobs.scheduler import EngineJobs, JobTicket
 from app.platform.observability.events import API_INTERNAL_ERROR, MIRROR_READ_UNAVAILABLE
 from app.workspaces.access import NotOpen, Open, Unknown, WorkspaceKey
 from app.workspaces.containers import Checks, GenerationFloors, WorkspaceContainer
 from app.workspaces.open_record import OpenedLedger
-from tests.api.support import FakeContainer, body, client, create_app
+from tests.api.support import PORT, TOKEN, TOKEN_HEADER, FakeContainer, body, client, create_app
 from tests.api.test_ledger_errors_route import Everyone, Gate
 from tests.host_paths import host
 from tests.mirror.support import META, make_mirror
@@ -228,19 +231,20 @@ def test_an_unfinished_save_is_writes_paused(rig: Rig) -> None:
 
 @pytest.mark.error_code("MIRROR_NOT_UPDATED")
 @pytest.mark.parametrize(
-    ("why", "path", "line", "named"),
+    ("why", "path", "line", "named", "retryable", "step"),
     [
-        ("number_failed", ROOT, 12, "line 12 of main.beancount"),
-        ("beancount_failed", ROOT, None, "main.beancount"),
-        ("cache_on_share", host("/net/share"), None, host("/net/share")),
-        ("cloud_unavailable", ROOT, None, "main.beancount"),
+        ("number_failed", ROOT, 12, "line 12 of main.beancount", False, "Fix the ledger until bean-check passes"),
+        ("beancount_failed", ROOT, None, "main.beancount", False, "Fix the ledger until bean-check passes"),
+        ("cache_on_share", host("/net/share"), None, host("/net/share"), False, "with its cache on a local disk"),
+        ("cloud_unavailable", ROOT, None, "main.beancount", True, "Check that you are online"),
     ],
 )
 def test_a_ledger_the_rebuild_refused_is_mirror_not_updated_naming_its_cause(
-    rig: Rig, why: str, path: str, line: int | None, named: str
+    rig: Rig, why: str, path: str, line: int | None, named: str, retryable: bool, step: str
 ) -> None:
     """S0098 (BL-0215's row): the cause, file and line, never `LEDGER_CHANGING`; the words claim nothing about the
-    screens, the ledger or a save."""
+    screens, the ledger or a save. S0205 verifier V2: each reason's next step is its own and said once, and Try again
+    is offered only where trying again can help (a file the sync app may yet download)."""
     rig.script(outcome("refused", refusal=why, refused=path, line=line))
     r = rig.app_client().get(URL)
     assert r.status_code == 409
@@ -248,7 +252,11 @@ def test_a_ledger_the_rebuild_refused_is_mirror_not_updated_naming_its_cause(
     assert error["code"] == "MIRROR_NOT_UPDATED"
     assert error["details"] == {"reason": why, "path": path, "line": line}
     assert named in error["message"]
-    assert error["retryable"] is False
+    assert error["retryable"] is retryable
+    assert step in error["next_step"]
+    assert step not in error["message"]  # said once
+    assert "steps shown" not in error["next_step"]
+    assert ("try again" in error["next_step"].lower()) is retryable
     assert body(r)["meta"]["ledger_version"] is None
     assert len(rig.rebuilds()) == 1  # the same ledger fails the same way: no try again
 
@@ -259,7 +267,12 @@ def test_a_build_not_published_is_mirror_not_updated_with_generic_words(rig: Rig
     error = body(rig.app_client().get(URL))["error"]
     assert error["code"] == "MIRROR_NOT_UPDATED"
     assert error["details"] == {"reason": "not_prepared", "path": None, "line": None}
-    assert error["message"].startswith("Finzytrack could not show the latest version of your ledger.")
+    assert error["message"] == (
+        "Finzytrack could not show the latest version of your ledger. "
+        "Finzytrack could not prepare this ledger for its screens."
+    )
+    assert error["retryable"] is True  # a race in the cache folder may pass; the step says what to do if it does not
+    assert error["next_step"].startswith("Try again.")
 
 
 @pytest.mark.parametrize(
@@ -301,23 +314,65 @@ def test_no_published_mirror_queues_nothing_and_is_gone(rig: Rig) -> None:
 
 @pytest.mark.parametrize(
     "stamp",
-    [
-        STAMP.replace(json.dumps(ROOT)[1:-1], json.dumps(host("/Other/main.beancount"))[1:-1]),  # another ledger's
-        "{}",  # no root
-        "not json",
-        '{"root": 7}',
-        '[{"root": "x"}]',
-    ],
-    ids=["other_ledger", "no_root", "not_json", "root_not_text", "not_an_object"],
+    ["{}", "not json", '{"root": 7}', '[{"root": "x"}]'],
+    ids=["no_root", "not_json", "root_not_text", "not_an_object"],
 )
-def test_a_stamp_that_is_not_this_ledgers_queues_nothing_and_is_gone(rig: Rig, stamp: str) -> None:
+def test_a_stamp_that_names_no_ledger_queues_nothing_and_is_gone(rig: Rig, stamp: str) -> None:
     """S0118 round 1 (RT-F1): a rebuild started from anything but a stamp of this ledger would publish a stamp that
-    names none of its include patterns; the open's root is compared with the stamp's before anything is queued."""
+    names none of its include patterns; a stamp that names no root is refused before anything is queued."""
     rig.stamp(stamp)
     answer = body(rig.app_client().get(URL))
     assert answer["error"]["details"] == {"reason": "gone"}
     assert rig.engine.calls == []
     assert [f for e, f in rig.container.log.lines if e is MIRROR_READ_UNAVAILABLE] == [{"reason": "no_usable_stamp"}]
+
+
+OTHER = host("/Other/main.beancount")
+OTHER_STAMP = STAMP.replace(json.dumps(ROOT)[1:-1], json.dumps(OTHER)[1:-1])
+
+
+def identity(path: str, key: str) -> dict[str, object]:
+    return {"canonical": path, "key": key}
+
+
+def test_a_stamp_of_another_file_rebuilds_nothing_and_is_gone(rig: Rig) -> None:
+    """The stamp names another file than the open's root, by the engine's identity (`identify`'s `path_key`, engine-jobs
+    §6.3): nothing is rebuilt; logged with the reason only."""
+    rig.stamp(OTHER_STAMP)
+    rig.engine.scripted["identify"] = [
+        identity(OTHER, host("/other/main.beancount")),
+        identity(ROOT, host("/l/main.beancount")),
+    ]
+    answer = body(rig.app_client().get(URL))
+    assert answer["error"]["details"] == {"reason": "gone"}
+    assert [op for _, op in rig.engine.calls] == ["identify", "identify"]
+    assert rig.rebuilds() == []
+    assert [f for e, f in rig.container.log.lines if e is MIRROR_READ_UNAVAILABLE] == [{"reason": "no_usable_stamp"}]
+
+
+def test_a_root_that_cannot_be_identified_rebuilds_nothing_and_is_gone(rig: Rig) -> None:
+    rig.stamp(OTHER_STAMP)
+    rig.engine.scripted["identify"] = [EngineRefusal("engine.internal", "no such file")]
+    answer = body(rig.app_client().get(URL))
+    assert answer["error"]["details"] == {"reason": "gone"}
+    assert rig.rebuilds() == []
+
+
+def test_Q1_a_case_only_rename_is_the_same_ledger_and_rebuilds_under_the_stamps_spelling(rig: Rig) -> None:
+    """S0205 verifier Q1: after a folder renamed in case only (a case-insensitive volume), the open's root and the
+    stamp's are two spellings of one file; the check rebuilds it under the stamp's spelling (the engine takes only a
+    hint of the request's own root) and answers the version, instead of `gone` until the date changes."""
+    rig.stamp(OTHER_STAMP)
+    rig.engine.scripted["identify"] = [
+        identity(OTHER, host("/l/main.beancount")),
+        identity(ROOT, host("/l/main.beancount")),
+    ]
+    rig.script(FRESH)
+    answer = body(rig.app_client().get(URL))
+    assert answer["data"] == {"ledger_version": V4}
+    (sent,) = rig.rebuilds()
+    assert sent["root"] == OTHER
+    assert sent["fingerprint"] == OTHER_STAMP
 
 
 # -- the gate, before anything ----------------------------------------------------------------------------------------
@@ -370,6 +425,43 @@ def test_a_check_of_an_earlier_open_of_the_same_workspace_is_not_answered_as_the
     assert body(r)["meta"]["ledger_version"] is None
 
 
+def test_a_check_the_quiesce_ended_answers_the_gates_refusal(rig: Rig) -> None:
+    """The real quiesce at the route (engine-jobs §9.1 step 2): a switch ends the check's running job; the gate then
+    refuses the workspace, and the route answers that, never a version."""
+
+    def switch() -> None:
+        rig.gate.outcome = NotOpen(None, switching=True)
+        rig.jobs.workspace_closing()
+
+    r = during_check(rig, switch)
+    assert r.status_code == 409
+    assert body(r)["error"]["code"] == "WORKSPACE_NOT_OPEN"
+    assert body(r)["meta"]["ledger_version"] is None
+
+
+@pytest.mark.error_code("MIRROR_UNAVAILABLE")
+def test_V4_a_check_the_quiesce_ended_before_a_stay_is_try_again_not_not_open(rig: Rig) -> None:
+    """S0205 verifier V4: the quiesce ended the check's job (`WORKSPACE_NOT_OPEN {switching}`), then Stay serves the
+    same open again: "not open" would be false; the answer is `MIRROR_UNAVAILABLE {busy}` (try again)."""
+
+    def switch_then_stay() -> None:
+        rig.jobs.workspace_closing()
+        called_end(rig)
+        rig.jobs.workspace_stayed()
+
+    r = during_check(rig, switch_then_stay)
+    assert body(r)["error"]["code"] == "MIRROR_UNAVAILABLE"
+    assert body(r)["error"]["details"] == {"reason": "busy"}
+    assert body(r)["meta"]["ledger_version"] is None
+
+
+def called_end(rig: Rig) -> None:
+    """Wait until the held rebuild's engine was ended (the quiesce's cancel)."""
+    cond = rig.engine._cond  # pyright: ignore[reportPrivateUsage]
+    with cond:
+        assert cond.wait_for(lambda: bool(rig.engine.ends), DEADLINE), "the quiesce never ended the engine"
+
+
 def test_a_read_during_the_checks_rebuild_is_served_from_the_published_generation(rig: Rig) -> None:
     """ADR-0015: reads go on while a rebuild runs; the workspace is never sent to WARMING by a check (option F2)."""
     seen: list[Any] = []
@@ -400,3 +492,86 @@ def test_the_route_is_declared_a_ledger_read_and_its_version_carries_its_type(ri
     assert (op["x-ft-scope"], op["x-ft-writes"]) == ("ledger", "none")
     props = spec["components"]["schemas"][VersionData.__name__]["properties"]
     assert props["ledger_version"]["x-ft-type"] == "LedgerVersion"
+
+
+# -- a burst of checks (S0205 verifier V1): joined, never taking the shared worker pool --------------------------------
+
+
+@pytest.mark.parametrize("n", [40, 200])
+def test_V1_a_burst_of_checks_behind_a_held_rebuild_leaves_health_and_the_switch_answering(rig: Rig, n: int) -> None:
+    """The verifier's repro, N=40 (anyio's worker tokens) and well above: every check joins one, which holds no worker
+    of the pool the routes share, so `/health` and the switch's Cancel answer while the rebuild is held; then every
+    check gets the one answer, from two rebuild jobs at most (the held one, and the one all later requests joined)."""
+    rig.script(BLOCK, FRESH, FRESH)
+    container = rig.container
+    app = create_app(lambda: container)
+
+    async def go() -> tuple[int, int, list[int]]:
+        transport = httpx.ASGITransport(app=app, raise_app_exceptions=False)
+        async with httpx.AsyncClient(
+            transport=transport, base_url=f"http://127.0.0.1:{PORT}", headers={TOKEN_HEADER: TOKEN}, timeout=60.0
+        ) as c:
+            first = asyncio.create_task(c.get(URL))
+            await asyncio.to_thread(called, rig, "rebuild")  # the first check's job runs, held
+            checks = [asyncio.create_task(c.get(URL)) for _ in range(n)]
+            await asyncio.sleep(0.5)
+            health = await asyncio.wait_for(c.get("/health"), 10.0)
+            cancel = await asyncio.wait_for(c.post("/api/switch/cancel"), 10.0)
+            rig.engine.release("rebuild")
+            answers = await asyncio.gather(first, *checks)
+            return health.status_code, cancel.status_code, [a.status_code for a in answers]
+
+    health, cancel, statuses = asyncio.run(go())
+    assert health == 200
+    assert cancel in (200, 409)  # answered (no switch runs: its own refusal), never starved
+    assert statuses == [200] * (n + 1)
+    assert len(rig.rebuilds()) == 2  # the held one, and the one every later check joined
+
+
+def test_V1_a_check_asked_after_the_job_started_is_never_joined_to_it(rig: Rig) -> None:
+    """A job that has started may have looked at the disk before the second check was asked (an edit just before the
+    window regained focus): the second check gets a rebuild of its own, queued behind the first."""
+    rig.script(BLOCK, FRESH, FRESH)  # a held rebuild answers the next scripted one when released
+    out: list[Any] = []
+    t1 = threading.Thread(target=lambda: out.append(rig.app_client().get(URL)))
+    t1.start()
+    called(rig, "rebuild")
+    t2 = threading.Thread(target=lambda: out.append(rig.app_client().get(URL)))
+    t2.start()
+    rig.engine.release("rebuild")
+    t1.join(DEADLINE)
+    t2.join(DEADLINE)
+    assert [r.status_code for r in out] == [200, 200]
+    assert len(rig.rebuilds()) == 2
+
+
+def test_V1_a_requester_that_leaves_does_not_end_the_check_others_joined(rig: Rig) -> None:
+    """The joined check runs to its end when its first requester goes away (D9; shielded): a check queued behind a
+    held background rebuild, a second request joining it, the first request cancelled; the second still gets its
+    answer, from one check's rebuild."""
+    rig.script(BLOCK, FRESH, FRESH)
+    held = rig.jobs.submit(
+        rebuild_spec(K), rebuild_work(RebuildTarget(K, ROOT, STAMP, LINEAGE, rig.app_local_data), CLOCK)
+    )
+    called(rig, "rebuild")
+    container = rig.container
+    app = create_app(lambda: container)
+
+    async def go() -> int:
+        transport = httpx.ASGITransport(app=app, raise_app_exceptions=False)
+        async with httpx.AsyncClient(
+            transport=transport, base_url=f"http://127.0.0.1:{PORT}", headers={TOKEN_HEADER: TOKEN}, timeout=60.0
+        ) as c:
+            first = asyncio.create_task(c.get(URL))
+            await asyncio.sleep(0.3)  # the first check is queued behind the held rebuild, not started
+            second = asyncio.create_task(c.get(URL))
+            await asyncio.sleep(0.3)
+            first.cancel()
+            await asyncio.sleep(0.1)
+            rig.engine.release("rebuild")
+            return (await second).status_code
+
+    assert asyncio.run(go()) == 200
+    assert isinstance(held, JobTicket)
+    assert held.wait(DEADLINE) is not None
+    assert len(rig.rebuilds()) == 2  # the held background one, and the one check both requests shared

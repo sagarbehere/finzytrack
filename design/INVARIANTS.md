@@ -183,7 +183,7 @@ Origin: accepted by the owner as a starting point on 2026-10-24 (review:20 §2),
 - **Status:** pending (BL-0028, by M2)
 
 ### INV-29: Validate before recording
-- **Rule:** "Last opened" and every registry change happen only after `assess_workspace` returns `READY`/`WARMING`. A missing ledger is never created implicitly.
+- **Rule:** "Last opened" and every registry change happen only after `assess_workspace` returns `READY`. A missing ledger is never created implicitly.
 - **Why:** Recording a failed open, or creating a ledger for a typo, lost users' place and data (review:10 I6, review:19 L8-15).
 - **Enforced by:** built (S0182): the registry records only an open job's `Opened` (READY; since S0205 no open reaches WARMING: an open whose mirror could not be published is `NotPrepared`, refused with nothing recorded, `backend/tests/boot/test_boot_open.py::test_an_open_whose_build_was_not_published_is_refused_and_records_nothing`, ADR-0015 amendment of 2026-12-01); every other answer of the open, a refused or failed write, and loading the registry leave its bytes unchanged (`backend/tests/workspaces/test_registry.py`); built (S0184): the boot's open per phase (the target not openable, blocked, an app problem, each open answer that is not `Opened`, a failed job, the record's refusal) leaves the registry's bytes unchanged, and "last opened" is written only after the record accepted an `Opened` (`backend/tests/boot/test_boot_open.py`); built (S0188): a switch whose target needs the user, is blocked, fails to open or is cancelled leaves the registry's bytes unchanged (`backend/tests/workspaces/test_switch_flow.py`); planned: an architecture test that no open path calls a ledger creator.
 - **Status:** pending (BL-0029, by M2)

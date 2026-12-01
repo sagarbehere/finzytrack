@@ -44,17 +44,19 @@ is logged `rebuild.not_queued`, content-free (INV-23); it is never raised and ne
 
 from __future__ import annotations
 
+import json
 from collections.abc import Callable
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
+from decimal import Decimal
 from pathlib import Path
-from typing import Final, Literal
+from typing import Final, Literal, cast
 
 from app.domain.dates import civil_date
 from app.platform.clock import Clock
-from app.platform.engine import EngineFailure, EngineRefusal, Publish, RebuildAnswer
+from app.platform.engine import EngineFailure, EngineRefusal, FolderIdentity, Publish, RebuildAnswer
 from app.platform.engine_jobs.queue import JobSpec
 from app.platform.engine_jobs.scheduler import EngineJobs, Failed, JobContext, Work, WorkResult
-from app.platform.engine_protocol import Violation, decode_rebuild
+from app.platform.engine_protocol import Violation, decode_identify, decode_rebuild
 from app.platform.observability.events import REBUILD_LOADED, REBUILD_NOT_LOADED, REBUILD_NOT_QUEUED
 
 MAX_TRIES: Final = 3
@@ -93,6 +95,7 @@ class Loaded:
 
 
 type NotLoadedWhy = Literal[
+    "other_ledger",  # S0205: the focus check's stamp names no file, or another file than the open's root
     "changing",
     "engine_failed",
     "refused",
@@ -249,12 +252,58 @@ def rebuild_work(target: RebuildTarget, clock: Clock) -> Work:
     return work
 
 
-def check_work(target: RebuildTarget, clock: Clock) -> Work:
+def stamp_root(fingerprint: str) -> str | None:
+    """The ledger root a generation's stamp names (`ledger_set.encode`'s `root`), or None when it names none."""
+    try:
+        value: object = json.loads(fingerprint, parse_float=Decimal)
+    except ValueError:
+        return None
+    if not isinstance(value, dict):
+        return None
+    root = cast("dict[str, object]", value).get("root")
+    return root if isinstance(root, str) else None
+
+
+def _same_root(ctx: JobContext, a: str, b: str) -> bool | EngineFailure:
+    """Whether two spellings of a ledger root are one file by the engine's identity (`identify`'s `path_key`, the one
+    every fingerprint entry and journal match compares; engine-jobs §6.3): a folder renamed in case only on a
+    case-insensitive volume (S0205 verifier Q1). It reads names only and runs no user code. A path `identify` refuses
+    or cannot resolve is no match."""
+    keys: list[str] = []
+    for path in (a, b):
+        out = ctx.call("identify", {"path": path})
+        if isinstance(out, EngineFailure):
+            return out
+        found = None if isinstance(out, EngineRefusal) else decode_identify(out)
+        if not isinstance(found, FolderIdentity):
+            return False
+        keys.append(found.key)
+    return keys[0] == keys[1]
+
+
+def check_work(target: RebuildTarget, clock: Clock, on_start: Callable[[], None] | None = None) -> Work:
     """The focus check's work (the module's docstring): the value is `Loaded` or `NotLoaded`; an engine that failed
-    or a Cancel leave the answer to the scheduler (None)."""
+    or a Cancel leave the answer to the scheduler (None). `on_start` is told when the job starts running, so a check
+    asked for later never joins one that may have looked at the disk before it was asked (S0205 V1).
+
+    The stamp is the hint, and the engine takes only a hint of the request's own root (`params.root`). The open's root
+    and the stamp's may be two spellings of one file (a case-only rename on a case-insensitive volume, S0205 Q1): the
+    job then rebuilds under the stamp's spelling. Two different files, or a stamp that names none, are `other_ledger`:
+    nothing is rebuilt (engine-jobs §2 "Limit (no usable mirror)")."""
 
     def work(ctx: JobContext) -> WorkResult:
-        result = run_rebuild(ctx, target, clock, counted=True)
+        if on_start is not None:
+            on_start()
+        hinted = stamp_root(target.fingerprint)
+        if hinted is not None and hinted != target.root:
+            same = _same_root(ctx, hinted, target.root)
+            if isinstance(same, EngineFailure):
+                return WorkResult(None)  # the scheduler answers the job
+            hinted = hinted if same else None
+        if hinted is None:
+            log_result(ctx, target, NotLoaded("other_ledger"))
+            return WorkResult(NotLoaded("other_ledger"), ran_user_code=False)
+        result = run_rebuild(ctx, replace(target, root=hinted), clock, counted=True)
         if isinstance(result, Cancelled) or result == NotLoaded("engine_failed"):
             return WorkResult(None)  # the scheduler answers the job: `JOB_CANCELLED`, `ENGINE_STOPPED`, ...
         log_result(ctx, target, result)

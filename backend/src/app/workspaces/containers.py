@@ -22,25 +22,20 @@ engine's fresh shortcut answers when nothing changed (publish.md §8: the stamp'
 loads and publishes a new generation. A version is answered only from that answer, never from the pin. The workspace is
 not moved to any other state meanwhile: reads go on from the generation they pin (ADR-0015), and a save meanwhile is
 checked against the disk by the engine's own gate (publish.md §7). With no usable stamp (no published generation, or a
-stamp that cannot be read or whose root is not the open's) nothing is queued (engine-jobs §2 "Limit (no usable
-mirror)", S0118 round 1; BL-0272 lifts it). **Stated limits:** the check holds one worker thread while it waits (the
-queue's `max_queued` bounds how many wait); a check whose requester has gone runs to its end (its rebuild only writes
-the app's cache, and a cancel on every refocus could restart a long load again and again; S0205 D9).
-
-**`GenerationFloors`** (publish.md §3; BL-0126): the highest generation number seen this session per workspace key,
-published by an open or served by a pin, sent with every open as its `floor`, so a workspace's `ledger_version` never
-goes back within a session, even when the OS purges the cache under a running app between two opens of it (ADR-0037:
-a late answer cannot roll it back). Held by the user container, not the workspace container, since a switch releases
-the latter. Bounded by the registry: a key no longer registered is dropped at the next change of another key.
+stamp that names no root) nothing is queued; a stamp whose root is another file than the open's, by the engine's
+identity, rebuilds nothing (a case-only rename is the same file, S0205 Q1) (engine-jobs §2 "Limit (no usable
+mirror)", S0118 round 1; BL-0272 lifts it). **Stated limits:** a burst of requests shares one check
+(`CheckJoin`, S0205 verifier V1), which waits on asyncio's executor, never on the worker pool the routes share; a
+check whose requesters have gone runs to its end (its rebuild only writes the app's cache, and a
+cancel on every refocus could restart a long load again and again; S0205 D9).
 """
 
 from __future__ import annotations
 
-import json
+import asyncio
 import threading
 from collections.abc import Callable
-from dataclasses import dataclass
-from decimal import Decimal
+from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Final, Protocol, cast
 
@@ -48,7 +43,14 @@ from app.domain.errors import DomainError
 from app.mirror.files import MirrorUnavailable, generation_number, mirror_dir, pin
 from app.mirror.reader import ErrorsRead, Reader
 from app.platform.clock import Clock
-from app.platform.engine_jobs.rebuild import Loaded, NotLoaded, RebuildTarget, check_spec, check_work
+from app.platform.engine_jobs.rebuild import (
+    Loaded,
+    NotLoaded,
+    RebuildTarget,
+    check_spec,
+    check_work,
+    stamp_root,
+)
 from app.platform.engine_jobs.scheduler import EngineJobs, Failed
 from app.platform.errors import (
     ErrorCode,
@@ -126,16 +128,48 @@ type CheckAnswer = Checked | MirrorUnavailable | NoUsableStamp | DomainError
 _REFUSALS: Final = frozenset({"number_failed", "beancount_failed", "cache_on_share", "cloud_unavailable"})
 
 
-def stamp_root(fingerprint: str) -> str | None:
-    """The ledger root a generation's stamp names (`ledger_set.encode`'s `root`), or None when it names none."""
-    try:
-        value: object = json.loads(fingerprint, parse_float=Decimal)
-    except ValueError:
-        return None
-    if not isinstance(value, dict):
-        return None
-    root = cast("dict[str, object]", value).get("root")
-    return root if isinstance(root, str) else None
+class _Pending:
+    """One focus check of the open workspace, from its request until its job has started (`started`)."""
+
+    __slots__ = ("started", "task")
+
+    def __init__(self) -> None:
+        self.started = False
+        self.task: asyncio.Future[CheckAnswer] | None = None
+
+    def mark_started(self) -> None:
+        self.started = True  # the job's worker thread; read on the event loop under `CheckJoin`'s lock
+
+
+class CheckJoin:
+    """The open workspace's focus checks, joined (S0205 verifier V1): a check asked for while another is asked for
+    and its job has not started yet joins that one, and both requesters get its answer; it holds no worker thread of
+    its own while it waits (it awaits the first one's task). A check asked for once the job has started gets a new one,
+    since that job may have looked at the disk before it was asked. So at most two checks of a workspace hold a worker
+    thread at a time (one whose job runs, one waiting for it), whatever the number of requests; they wait on asyncio's
+    default executor, never on the worker-thread pool every route shares (anyio's 40 tokens), which keeps answering
+    `/health`, the switch and the quit. A check runs to its end when
+    its requesters have gone (shielded), which a joiner also gets."""
+
+    __slots__ = ("_live", "_pending")
+
+    def __init__(self) -> None:
+        self._pending: _Pending | None = None
+        self._live: set[asyncio.Future[CheckAnswer]] = set()  # running checks: at most two (the docstring)
+
+    async def check(self, run: Callable[[Callable[[], None]], CheckAnswer]) -> CheckAnswer:
+        """The answer of the check this request joins or starts; `run(mark_started)` is the check itself, run on a
+        worker thread. Called on the event loop."""
+        # Only the event loop's thread runs this (no await between the look and the change), so no lock is needed;
+        # `started` is set by the job's worker thread, a single attribute write
+        pending = self._pending
+        if pending is None or pending.started or pending.task is None or pending.task.done():
+            pending = _Pending()
+            pending.task = asyncio.ensure_future(asyncio.to_thread(run, pending.mark_started))
+            self._pending = pending
+            self._live.add(pending.task)
+            pending.task.add_done_callback(self._live.discard)
+        return await asyncio.shield(pending.task)
 
 
 @dataclass(frozen=True, slots=True, eq=False, weakref_slot=True)
@@ -147,6 +181,7 @@ class WorkspaceContainer:
     floors: GenerationFloors
     ledger: OpenedLedger | None = None
     checks: Checks | None = None
+    joined: CheckJoin = field(default_factory=CheckJoin)
 
     def ledger_errors(self, limit: int) -> ErrorsRead | MirrorUnavailable:
         """The first `limit` load errors and the total, with the `meta` of the one generation they were read from.
@@ -160,9 +195,10 @@ class WorkspaceContainer:
             self.floors.seen(self.key, number)
         return read
 
-    def check_version(self) -> CheckAnswer:
+    def check_version(self, on_start: Callable[[], None] | None = None) -> CheckAnswer:
         """The focus check (the module's docstring). Blocking: it waits for the engine's job; run it on a worker thread
-        (EP-25)."""
+        (EP-25), through `joined` so a burst of requests shares one (S0205 V1). `on_start` is told when its job
+        starts."""
         ledger, checks = self.ledger, self.checks
         if ledger is None or ledger.lineage is None or checks is None:
             raise NoOpenedLedger(self.key)
@@ -172,12 +208,12 @@ class WorkspaceContainer:
         info = Reader(pinned).info()
         if isinstance(info, MirrorUnavailable):
             return info
-        if stamp_root(info.fingerprint) != ledger.root:  # another ledger's, or none: S0118 round 1 (RT-F1)
-            return NoUsableStamp()
+        if stamp_root(info.fingerprint) is None:  # names no ledger: S0118 round 1 (RT-F1)
+            return NoUsableStamp()  # another root is judged in the job, by identity (S0205 Q1)
         target = RebuildTarget(
             self.key, ledger.root, info.fingerprint, ledger.lineage, checks.app_local_data, self.floors.floor(self.key)
         )
-        ticket = checks.jobs.submit(check_spec(self.key), check_work(target, checks.clock))
+        ticket = checks.jobs.submit(check_spec(self.key), check_work(target, checks.clock, on_start))
         if isinstance(ticket, Failed):
             return ticket.error
         out = ticket.wait()
@@ -187,13 +223,15 @@ class WorkspaceContainer:
             return error(ErrorCode.INTERNAL)
         return self._checked(out.value)
 
-    def _checked(self, value: object) -> Checked | DomainError:
+    def _checked(self, value: object) -> Checked | NoUsableStamp | DomainError:
         match value:
             case Loaded(publish="published" | "fresh", number=int() as number, ledger_version=str() as version):
                 self.floors.seen(self.key, number)
                 return Checked(version)
             case Loaded():  # inexact, replaced, incomplete: one generic cause (IMP-0078)
                 return error(ErrorCode.MIRROR_NOT_UPDATED, MirrorNotUpdatedDetails("not_prepared", None, None))
+            case NotLoaded(why="other_ledger"):  # another file than the open's, by identity (S0205 Q1)
+                return NoUsableStamp()
             case NotLoaded(why="changing"):
                 return error(ErrorCode.LEDGER_CHANGING)
             case NotLoaded(why="paused"):

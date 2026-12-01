@@ -21,7 +21,8 @@ Format 1:
   Both come from the caller (the open), which canonicalises the path; this module only compares them.
 - `lineage_id` is the manifest's id as last seen by an open (the journals' match by lineage, engine-jobs §6.5);
   `ledger` the external ledger root's absolute path when the manifest says `external` (ADR-0017), else null.
-- `last_opened`: when an open of this workspace last reached READY or WARMING (INV-29), an instant.
+- `last_opened`: when an open of this workspace last reached READY (INV-29; an app before S0205 also recorded one
+  that reached WARMING), an instant.
 - `pinned` and `name` are the switcher's (CAP-WS-REGISTRY; set by BL-0342); read and kept unchanged here.
 - `format` and `min_reader` as the manifest's (EP-14): a reader that understands `FORMAT` reads any file whose
   `min_reader` is at most `FORMAT`, ignoring fields it does not know; **a newer file is never written by it**
@@ -175,7 +176,7 @@ class RowV1(BaseModel, extra="ignore", frozen=True, strict=True):
         Field(description="The external ledger root's absolute path, or null when the ledger is in the folder."),
     ]
     last_opened: Annotated[
-        str, AfterValidator(_instant), Field(description="When an open last reached READY or WARMING (ISO 8601).")
+        str, AfterValidator(_instant), Field(description="When an open of the workspace was last recorded (ISO 8601).")
     ]
     pinned: Annotated[bool, Field(default=False, description="Pinned in the switcher.")] = False
     name: Annotated[str | None, Field(default=None, description="The user's name for it, or null.")] = None
@@ -310,7 +311,7 @@ def find_folder(registry: Registry, folder_key: str) -> Row | None:
 def record_opened(
     registry: Registry, place: Place, at: datetime, new_key: WorkspaceKey
 ) -> tuple[Registry, WorkspaceKey]:
-    """The registry after an open of `place` reached READY or WARMING at `at` (INV-29: the caller's check), and the
+    """The registry after an open of `place` reached READY at `at` (INV-29: the caller's check), and the
     workspace's key: the known row of that folder (by `folder_key`) keeps its key, its pin and its name and takes the
     rest from `place`; a new folder gets a row with `new_key`, which must not be taken."""
     if at.tzinfo is None or at.utcoffset() is None:

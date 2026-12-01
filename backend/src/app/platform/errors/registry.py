@@ -476,7 +476,8 @@ def specs() -> tuple[ErrorSpec, ...]:
             # S0205: the screens keep the copy they had; the words claim nothing about the ledger, a save or the copy
             message="Finzytrack could not show the latest version of your ledger.",
             data_safe=True,  # a read and a rebuild of the app's cache: no ledger byte is written (INV-05)
-            next_step="Follow the steps shown, then try again.",
+            # the registry's own words, only where no reason's words are (each reason has its own: S0205 verifier V2)
+            next_step="If it keeps happening, copy the diagnostics and report a problem.",
             details=MirrorNotUpdatedDetails,
         ),
         ErrorSpec(

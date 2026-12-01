@@ -217,6 +217,7 @@ REBUILD_NOT_LOADED = Event(
             # the cloud that Windows could not download (S0149)
             frozenset(
                 {
+                    "other_ledger",  # S0205: the focus check's stamp names no file, or another than the open's root
                     "changing",
                     "engine_failed",
                     "refused",

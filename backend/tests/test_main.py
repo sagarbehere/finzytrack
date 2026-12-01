@@ -13,6 +13,7 @@ import http.client
 import json
 import os
 import re
+import shutil
 import signal
 import socket
 import subprocess
@@ -741,6 +742,64 @@ def test_S0205_the_focus_check_answers_the_version_and_an_outside_edit_publishes
         assert cast("dict[str, object]", answer["meta"])["ledger_version"] == newer
         assert cast("dict[str, object]", answer["data"])["total"] == 1
         assert tree_state(books) == before, "the check wrote into the workspace folder"
+    finally:
+        assert sidecar.stop() == 0 or not GRACEFUL_STOP
+
+
+def post(port: int, path: str) -> tuple[int, dict[str, object]]:
+    """One POST with no body to the sidecar under test, with the shell token."""
+    conn = http.client.HTTPConnection("127.0.0.1", port, timeout=10)
+    try:
+        conn.request("POST", path, headers={TOKEN_HEADER: TOKEN})
+        response = conn.getresponse()
+        return response.status, cast("dict[str, object]", json.loads(response.read()))
+    finally:
+        conn.close()
+
+
+def switch_ended(port: int, timeout: float) -> dict[str, object]:
+    """`GET /api/switch` once the switch has ended (its `end` set)."""
+    deadline = time.monotonic() + timeout
+    while time.monotonic() < deadline:
+        _, answer = get(port, "/api/switch")
+        data = cast("dict[str, object]", answer["data"])
+        if data.get("phase") == "IDLE" and data.get("end") is not None:
+            return data
+        threading.Event().wait(0.05)
+    msg = "the switch never ended"
+    raise AssertionError(msg)
+
+
+@pytest.mark.inv("INV-05")
+@pytest.mark.cap("CAP-DATA-EXTERNAL-EDIT")
+def test_S0205_after_a_reopen_on_a_purged_cache_the_version_never_goes_back(
+    tmp_path: Path, dirs: tuple[Path, Path]
+) -> None:
+    """S0205 acceptance 6 (publish.md §3, the floor; ADR-0037: a version never goes back within a session), through the
+    real boot, the real switch and the real engine: an outside edit makes the focus check publish generation 2; the
+    OS purges the app's cache; a Reopen of the same workspace builds the mirror again, and its number starts above the
+    highest this session saw, so the next focus check answers a number above 2."""
+    books = a_workspace(tmp_path)
+    sidecar = Sidecar(dirs, "--workspace", str(books), "--engine-venv", str(ENGINE_VENV))
+    try:
+        port = sidecar.handshake()
+        workspace = cast("dict[str, object]", boot_settled(port, DEADLINE)["workspace"])
+        assert workspace["phase"] == "READY", workspace
+        key = str(workspace["key"])
+        (books / "main.beancount").write_bytes(ERRORED)  # an edit in an editor while the app is open
+        status, answer = get(port, f"/api/w/{key}/version")
+        assert status == 200, answer
+        seen = int(str(cast("dict[str, object]", answer["data"])["ledger_version"]).split("/")[0])
+        assert seen >= 2
+        shutil.rmtree(mirror_dir(dirs[1].resolve(), key))  # the OS purges the cache under the running app
+        status, answer = post(port, f"/api/workspaces/{key}/open")  # Reopen: a switch to the open workspace
+        assert status == 200, answer
+        end = cast("dict[str, object]", switch_ended(port, DEADLINE)["end"])
+        assert end["outcome"] == "OPENED", end
+        status, answer = get(port, f"/api/w/{key}/version")
+        assert status == 200, answer
+        after = int(str(cast("dict[str, object]", answer["data"])["ledger_version"]).split("/")[0])
+        assert after > seen
     finally:
         assert sidecar.stop() == 0 or not GRACEFUL_STOP
 

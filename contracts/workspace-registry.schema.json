@@ -40,7 +40,7 @@
           "title": "Ledger"
         },
         "last_opened": {
-          "description": "When an open last reached READY or WARMING (ISO 8601).",
+          "description": "When an open of the workspace was last recorded (ISO 8601).",
           "title": "Last Opened",
           "type": "string"
         },

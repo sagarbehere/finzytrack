@@ -50,6 +50,11 @@ Owner: "Keep it, note in ADR-0019 (Recommended)" (2026-11-29, in session, relaye
 - `assess_app` gains one phase (agent: the name): **`APP_CONFIG_UNREADABLE {path, errno}`**: the system refused to read an app-level file (today the workspace registry `workspaces.json`: a permission, an I/O error). Like `APP_CONFIG_INVALID` and `NEWER_APP_STATE`, no workspace opens and the file is never written; its next step is to check the file's permissions or the disk, then open Finzytrack again.
 - **Unchanged:** the rest of this ADR.
 
+
+## Amendment (2026-12-01): no open reaches WARMING (S0205)
+
+A consequence of ADR-0015's amendment of 2026-12-01 (the owner's "W1: refuse the open (Recommended)"); this record's decision text is unchanged. The assessment's `WARMING` is not reached by an open since S0205: an open whose mirror could not be published is refused (`WORKSPACE_NOT_OPENED {not_prepared}`), so an open ends `READY` or refused.
+
 ## References
 
 review:15 §1–§4; review:23 §4.1–§4.3; review:25 §7, §9.7; ADR-0012, ADR-0017, ADR-0022, ADR-0041; INV-16, INV-17, INV-29, INV-30; CAP-DATA-BOOT, CAP-DATA-NEWER-REFUSE, CAP-WS-CREATE, CAP-WS-UNAVAILABLE; ADR-0063.

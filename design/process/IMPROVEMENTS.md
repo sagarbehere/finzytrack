@@ -842,3 +842,12 @@ Format:
 - Expected effect: no hover-only, right-click-only or mouse-only interaction and no 400 px page overflow in a primitive reaches a landed slice. Metric: verifier `[EP-31]` findings per UI slice, and phone-layout work later needing no rewrite of a primitive.
 - Status: new.
 - Owner approval: "Yes." (2026-12-01, relayed by the orchestrator, to: "add those four checks to the verifier checklist now, and the second-device point to BL-0359; no phone or iPad layouts until the desktop app is done"). Covers S0201's commits.
+
+## IMP-0092: INV-29's rule text drops "/`WARMING`" (S0205, 2026-12-01)
+- Trigger: the owner's W1 of 2026-12-01 ("W1: refuse the open (Recommended)"; ADR-0015 amendment): an open whose mirror could not be published is refused, so no open reaches `WARMING`, and INV-29's rule named a state that no longer exists (S0205 D14, verifier V5).
+- What changed: invariant wording only: `design/INVARIANTS.md` INV-29's Rule reads `READY` where it read `READY`/`WARMING`. The rule's meaning is unchanged ("last opened" and every registry change only after a successful open), and its enforcement and status are unchanged.
+- PROCESS.md section: none.
+- Why: an invariant that names a state the code no longer has invites a reader to look for it.
+- Expected effect: none on behaviour. Metric: none.
+- Status: new.
+- Owner approval: The orchestrator's question (2026-12-01): "may I drop "/WARMING" from INV-29's rule text? The rule's meaning doesn't change, since that state no longer exists." The owner's answer, verbatim: "Yes" (2026-12-01, in session, relayed by the orchestrator). Covers S0205's fix-round-1 commit.

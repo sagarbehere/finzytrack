@@ -17,7 +17,8 @@ A request's reader reads the generation it pinned (`files.pin`, publish.md §7; 
 request's whole life.
 Whether a generation is fresh (its fingerprint against the disk, its `export_version`, `engine_build` and `as_of`) is
 the engine's check (`ledger_engine.mirror.publish.fresh`, publish.md §8; the sidecar never reads the ledger): the
-rebuild uses it since S0087, the open since S0088 (BL-0152). TODO(BL-0215): the focus check runs it before reading.
+rebuild uses it since S0087, the open since S0088 (BL-0152), and the focus check's rebuild since S0205 (BL-0215;
+`GET /api/w/{ws}/version`).
 """
 
 from __future__ import annotations
