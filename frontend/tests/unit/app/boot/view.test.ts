@@ -16,10 +16,6 @@ import {
   warmingAnswer,
 } from '../../fixtures/boot'
 
-/** S0203 round 1, V1: "Your ledger files are safe." comes before the next step exactly when the server said data_safe. */
-const safeThen = (p: { data_safe: boolean; next_step: string }): string =>
-  p.data_safe ? `Your ledger files are safe. ${p.next_step}` : p.next_step
-
 describe('bootView', () => {
   it('shows the shell when the workspace may open', () => {
     expect(bootView(readyAnswer)).toEqual({
@@ -59,7 +55,7 @@ describe('bootView', () => {
         code: problem.code,
         message: problem.message,
         cause: problem.cause,
-        nextStep: safeThen(problem),
+        nextStep: problem.next_step,
         workspace: { name: 'Personal', path: '/books/Personal' },
       })
     },
@@ -80,7 +76,7 @@ describe('bootView', () => {
         code,
         message: problem.message,
         cause: problem.cause,
-        nextStep: safeThen(problem),
+        nextStep: problem.next_step,
         workspace: { name: 'Personal', path: '/books/Personal' },
       })
     },
@@ -93,7 +89,7 @@ describe('bootView', () => {
       code: 'ENGINE_UNAVAILABLE',
       message: engineProblem.message,
       cause: engineProblem.cause,
-      nextStep: safeThen(engineProblem),
+      nextStep: engineProblem.next_step,
       workspace: { name: 'Personal', path: '/books/Personal' },
     })
   })
@@ -111,7 +107,7 @@ describe('bootView', () => {
         code,
         message: problem.message,
         cause: problem.cause,
-        nextStep: safeThen(problem),
+        nextStep: problem.next_step,
         workspace: null,
       })
     },

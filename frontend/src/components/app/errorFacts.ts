@@ -18,11 +18,28 @@ export interface ErrorFacts {
 /** The sentence added when the server said the user's data is safe (engine-jobs §11, "a read job's engine stopped"). */
 export const DATA_SAFE = 'Your ledger files are safe.'
 
-/** What comes after the message on every screen that shows a server's error or problem (S0203 round 1, V1): "Your
- * ledger files are safe." exactly when the server said `data_safe` (its texts never say it), then the next step. One
- * rule for the boot and switch screens, the switch's strips, the toasts, ErrorState and the error dialog. */
+/** What comes after the message on the batch 5 read-error places (S0203; the owner, 2026-12-01: "Batch 5 screens only
+ * (Recommended)"): ErrorState, the stale strip and the error dialog add "Your ledger files are safe." exactly when the
+ * server said `data_safe` (its texts never say it), then the next step. Every other screen keeps its wording (below). */
 export function afterMessage(dataSafe: boolean, nextStep: string): string {
   return dataSafe ? `${DATA_SAFE} ${nextStep}` : nextStep
+}
+
+/** The workspace problems whose words said "Your ledger files are safe." at base 3e7cd324, before S0203 moved the
+ * sentence out of the server's texts: an open's or a switch's job ended `ENGINE_UNAVAILABLE` by these reasons. The one
+ * closed list the boot and switch problem screens use, so they say it exactly where they said it then and nowhere else
+ * (the owner's decision above); toasts, strips and the switcher list never add it. */
+const SAID_SAFE: readonly (readonly [string, string])[] = [
+  ['ENGINE_UNAVAILABLE', 'stopped_often'],
+  ['ENGINE_UNAVAILABLE', 'app_folder_missing'],
+]
+
+/** A workspace problem's next step on the boot and switch screens: with the safe sentence first only for SAID_SAFE. */
+export function problemNextStep(problem: { code: string; details?: unknown; next_step: string }): string {
+  const d = problem.details
+  const reason = typeof d === 'object' && d !== null && 'reason' in d ? d.reason : undefined
+  const said = SAID_SAFE.some(([code, why]) => code === problem.code && why === reason)
+  return said ? `${DATA_SAFE} ${problem.next_step}` : problem.next_step
 }
 
 /** The facts shown for a thrown value that is not an error of the app (a bug): CLIENT_UNEXPECTED's own words

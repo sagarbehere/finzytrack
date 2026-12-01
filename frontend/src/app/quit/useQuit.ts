@@ -14,7 +14,6 @@ import { AppError, clientError } from '../../api/errors'
 import type { QuitData } from '../../api/schemas'
 import { fencedRead } from '../fencedRead'
 import type { Strip } from '../switch/view'
-import { afterMessage } from '../../components/app/errorFacts'
 import { DISPLAY_DELAY_MS } from '../../components/app/timing'
 import { confirmedFacts, pressResult, quitPollMs, quitScreen, type QuitScreen } from './view'
 
@@ -112,7 +111,7 @@ export function useQuit(): UseQuit {
           if (dialog.value === open)
             dialog.value = {
               ...open,
-              refusal: { tone: 'error', title: error.message, body: afterMessage(error.dataSafe, error.nextStep) },
+              refusal: { tone: 'error', title: error.message, body: error.nextStep },
             }
           void client.invalidateQueries({ queryKey: key })
         })

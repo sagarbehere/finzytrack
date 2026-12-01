@@ -80,7 +80,7 @@ watch(
       v-if="props.state.stale.value && props.state.kind.value !== 'error'"
       class="bg-notice-warning text-notice-warning-foreground flex flex-wrap items-center gap-x-3 gap-y-2 rounded-lg px-3.5 py-2.5 text-sm"
     >
-      <TriangleAlert class="size-4 shrink-0" aria-hidden="true" />
+      <TriangleAlert class="mt-0.5 size-4 shrink-0 self-start" aria-hidden="true" />
       <div role="alert" class="min-w-0 flex-1">
         <p>
           Could not update the {{ props.noun }}. Showing what was read at

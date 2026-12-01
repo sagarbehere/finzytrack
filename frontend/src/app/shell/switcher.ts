@@ -6,7 +6,6 @@
 // row, else the first), and what Enter does: the open workspace's row only closes the list (it is open), every other
 // row starts a switch to its key, whatever its status: the switch decides, and says why when it cannot open.
 import type { WorkspacesData } from '../../api/schemas'
-import { afterMessage } from '../../components/app/errorFacts'
 
 type Entry = WorkspacesData['workspaces'][number]
 
@@ -41,11 +40,10 @@ const TONES: Record<Entry['status'], SwitcherRow['tone']> = {
   BLOCKED: 'error',
 }
 
-/** A failed read's words: the AppError's message, next step and whether the server said the data is safe. */
+/** A failed read's words: the AppError's message and next step. */
 export interface ReadFailure {
   readonly message: string
   readonly nextStep: string
-  readonly dataSafe: boolean
 }
 
 /** `data` the last answer, `error` a failed read's words, `fetching` a read under way. */
@@ -55,15 +53,14 @@ export function switcherView(
   fetching: boolean,
 ): SwitcherView {
   if (fetching) return { kind: 'loading' }
-  if (error !== null)
-    return { kind: 'failed', message: error.message, nextStep: afterMessage(error.dataSafe, error.nextStep) }
+  if (error !== null) return { kind: 'failed', message: error.message, nextStep: error.nextStep }
   if (data === undefined) return { kind: 'loading' }
   if (data.problem !== null) {
     return {
       kind: 'problem',
       heading: data.problem.message,
       cause: data.problem.cause,
-      nextStep: afterMessage(data.problem.data_safe, data.problem.next_step), // S0203 round 1, V1
+      nextStep: data.problem.next_step,
     }
   }
   if (data.workspaces.length === 0) return { kind: 'empty' }

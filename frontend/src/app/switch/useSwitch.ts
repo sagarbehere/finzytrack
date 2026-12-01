@@ -11,7 +11,6 @@ import { readQuery, useApi } from '../../api/client'
 import { AppError, clientError } from '../../api/errors'
 import { queryKey } from '../../api/keys'
 import type { OpenRequest, SwitchData } from '../../api/schemas'
-import { afterMessage } from '../../components/app/errorFacts'
 import { fencedRead } from '../fencedRead'
 import { useNotices } from '../notices'
 import { switchPollMs, switchShell, type Strip, type SwitchShell } from './view'
@@ -94,7 +93,7 @@ export function useSwitch(): UseSwitch {
       })
       .catch((e: unknown) => {
         const error = e instanceof AppError ? e : clientError('CLIENT_UNEXPECTED') // the API layer throws only AppError
-        const strip: Strip = { tone: 'error', title: error.message, body: afterMessage(error.dataSafe, error.nextStep) }
+        const strip: Strip = { tone: 'error', title: error.message, body: error.nextStep }
         if (refused === undefined) refusal.value = strip
         else refused(strip)
         if (error.code === 'CONFIRMATION_CHANGED') {

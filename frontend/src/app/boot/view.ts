@@ -7,7 +7,7 @@
 // (or WARMING: open, saves wait for the mirror; S0184) workspace opens the shell; while the workspace opens (OPENING)
 // the shell says so. The frontend boot machine of ARCHITECTURE.md §7
 // arrives with the boot's first user event (Retry, BL-0154, BL-0333); today the boot has none, only a poll.
-import { afterMessage } from '../../components/app/errorFacts'
+import { problemNextStep } from '../../components/app/errorFacts'
 import type { BootData } from '../../api/schemas'
 
 export interface BootWorkspace {
@@ -42,7 +42,8 @@ export function bootView(data: BootData): BootView {
       code: problem.code,
       message: problem.message,
       cause: problem.cause,
-      nextStep: afterMessage(problem.data_safe, problem.next_step), // S0203 round 1, V1
+      // S0203: the safe sentence only on a workspace problem the base worded with it (`problemNextStep`)
+      nextStep: problem === data.workspace?.problem ? problemNextStep(problem) : problem.next_step,
       workspace,
     }
   }

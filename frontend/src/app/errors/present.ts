@@ -10,7 +10,6 @@
 //   it (no host, or another error is open), a sticky error toast, so no error is silent and dialogs never stack.
 import { watch } from 'vue'
 
-import { afterMessage } from '../../components/app/errorFacts'
 import { showErrorDialog } from '../../components/app/useErrorDialog'
 import { showToast } from '../../components/app/useToasts'
 import type { ErrorSink } from './index'
@@ -34,7 +33,7 @@ export function showErrors(sink: ErrorSink, options: ShowErrorsOptions = {}): vo
       showToast({
         tone: 'error',
         title: error.message,
-        body: afterMessage(error.dataSafe, error.nextStep),
+        body: error.nextStep,
         key: error.code,
         ...(retry === null ? {} : { action: { label: 'Try again', run: retry } }),
       })

@@ -12,7 +12,7 @@
 // the switcher list. Not offered, for want of a route (BL-0347): Show both / Show it, so no delete either (B2 enables a
 // delete only after its Show); "Choose its new place…" and "Forget" (BL-0342, BL-0333); Copy diagnostics (BL-0333).
 import type { BlockedProblem, BootData, SwitchData, WorkspaceProblem } from '../../api/schemas'
-import { afterMessage } from '../../components/app/errorFacts'
+import { problemNextStep } from '../../components/app/errorFacts'
 
 /** A registered workspace the shell can name, and name in a press (`key`; null when the registry does not know it). */
 interface Workspace {
@@ -183,7 +183,7 @@ export function switchShell(data: SwitchData | undefined, acknowledged: boolean)
       problem: {
         heading: end.message ?? problem?.message ?? '',
         cause: problem?.cause ?? null,
-        nextStep: problem === null ? null : afterMessage(problem.data_safe, problem.next_step), // S0203 round 1, V1
+        nextStep: problem === null ? null : problemNextStep(problem), // S0203: the sentence only where the base had it
         choices,
         target: named ? target.key : null,
         back: back?.key ?? null,
@@ -220,7 +220,7 @@ export function bootProblemScreen(data: BootData): ProblemScreen | null {
   return {
     heading: shown.message,
     cause: shown.cause,
-    nextStep: afterMessage(shown.data_safe, shown.next_step),
+    nextStep: shown === problem ? problemNextStep(problem) : shown.next_step,
     choices,
     target: key,
     back: null,
