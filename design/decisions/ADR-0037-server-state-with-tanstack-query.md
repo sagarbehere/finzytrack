@@ -44,6 +44,10 @@ Owner: "Yes, rename to composables everywhere including INV-12. Agreed with the 
 - The rejected alternative reads "generated TanStack Query helpers"; the reason is unchanged. Large results skip structural sharing and are held in `shallowRef` (ADR-0053).
 - Nothing else changes: workspace-scoped generated keys, `staleTime: Infinity`, invalidation by events and the ledger version, `signal` in every `queryFn`.
 
+## Amendment (2026-12-01): error toasts stay until dismissed
+
+A fact correction (S0199, the M2 triage; found by batch 5's preparation). The Decision's "toast-class errors auto-dismiss" no longer holds: the owner's pick D4b of 2026-12-01 (S0198, `design/journal/S0198-toasts.md`; owner: "All as recommended. Make sure the toast duration (D4) is tunable so we can reduce the duration to a lower value if 5s feels too long.") keeps every error toast until the user dismisses it; only info and success toasts close by themselves, after `TOAST_DURATION_MS`. Warnings stay too (an agent extension of D4b in S0198, listed for the owner's daily batch). Toast-class errors still stay in the history. ARCHITECTURE.md §6.4 holds the current rule.
+
 ## References
 
 review:10 D8, D9, D11, I7, I8; review:23 §3.5; review:25 §3.2; ADR-0006, ADR-0018, ADR-0029, ADR-0038, ADR-0039.

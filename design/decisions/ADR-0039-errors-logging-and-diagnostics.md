@@ -36,6 +36,10 @@ v0.3 had three backend error channels (HTTP errors raised from core, string-matc
 - Every registry code has a test that triggers it through the API; unused codes fail T1.
 - A redaction corpus test emits every event with hostile values.
 
+## Amendment (2026-12-01): error toasts stay until dismissed
+
+A fact correction (S0199, the M2 triage; found by batch 5's preparation). The Decision's "toast-class errors auto-dismiss" no longer holds: the owner's pick D4b of 2026-12-01 (S0198, `design/journal/S0198-toasts.md`; owner: "All as recommended. Make sure the toast duration (D4) is tunable so we can reduce the duration to a lower value if 5s feels too long.") keeps every error toast until the user dismisses it; only info and success toasts close by themselves, after `TOAST_DURATION_MS`. Warnings stay too (an agent extension of D4b in S0198, listed for the owner's daily batch). Toast-class errors still stay in the history. ARCHITECTURE.md §6.4 holds the current rule.
+
 ## References
 
 review:25 §6, §6A; review:10 D11; ADR-0008, ADR-0047; INV-22, INV-23; EP-13, EP-15, EP-26, EP-27; CAP-DATA-LOGS.

@@ -1,4 +1,4 @@
-"""P1 integrity tests for opening a workspace (review:27 §1(d), Appendix B: green in M2): I6, L1-04.
+"""P1 integrity tests for opening a workspace (review:27 §1(d), Appendix B: green in M2): I6, L1-04 (M3 since S0199).
 
 Spec: INV-29 (record only after `READY`/`WARMING`; a missing ledger is never created), INV-30 (opening never writes
 the folder), ADR-0019 (a missing ledger is `LEDGER_UNAVAILABLE`, never auto-created), ADR-0015 (the v0.3 "export the
@@ -127,7 +127,7 @@ def _file_writes() -> list[str]:
     return hits
 
 
-@pytest.mark.fixme(id="L1-04", due="M2", reason="capability not built")
+@pytest.mark.fixme(id="L1-04", due="M3", reason="capability not built")
 def test_seeding_goes_through_the_write_contract_and_no_mirror_export_endpoint_exists(tmp_path: Path) -> None:
     """Seeding and seed refresh cannot bypass the write lock (review:L1 L1-04): the main sidecar writes no file outside
     its I/O adapters, nothing outside them calls an adapter's write function (ledger writes are the engine's, through

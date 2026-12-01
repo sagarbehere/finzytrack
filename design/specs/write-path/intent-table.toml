@@ -34,7 +34,7 @@
 "CAP-AI-PROPOSALS" = "machinery: ADR-0038 (an AI proposal is previewed and confirmed through the one plan store; its ledger write is the mutator of what it proposes, CAP-AI-LEDGER-WRITES)"
 "CAP-WS-IMPORT" = "not built: ADR-0043 (the workspace archive is deferred to after v0.4.0; its row comes with the feature)"
 "CAP-WS-BRING-IN" = "pending: BL-0311 (copies an externally referenced ledger set into the workspace folder)"
-"CAP-WS-MULTI-ROOT" = "pending: BL-0311 (a copied workspace for another root ledger of the folder)"
+"CAP-WS-MULTI-ROOT-COPY" = "pending: BL-0311 (a copied workspace for another root ledger of the folder)"
 "CAP-WS-SETTINGS" = "pending: BL-0311 (hosts Bring in; whether its documents-folder field writes `option \"documents\"` through doc.documents-option is not specified)"
 "CAP-DATA-CURRENCY-UPGRADE" = "pending: BL-0311 (the ISO-codes-are-cash migration: what it writes is not specified)"
 "CAP-NOTIFY-STARTUP" = "pending: BL-0311 (the startup gate runs consented migrations; whether one writes the ledger is not specified)"

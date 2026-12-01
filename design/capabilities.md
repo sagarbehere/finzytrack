@@ -4,7 +4,7 @@
 
 Every user-visible capability of Finzytrack, with its status: `planned`, `partial`, `built`, `cut` (absent on purpose) or `deferred` (not in v0.4.0), and what it writes: `ledger`, `config` (files that are not ledger files) or `none` (BL-0049). This page is the index; each row's full description, what changes in v0.4, where it lived in v0.3, its doc page, backlog items, ADRs, code and tests are in `design/capabilities.toml` (search for the ID). Edit the `.toml`, then run `python3 scripts/gen_capabilities.py`. Rules: `design/process/PROCESS.md` ("Project memory").
 
-**Totals:** built 4, cut 16, deferred 13, partial 12, planned 297; 342 rows; release-blocking 308; writes: config 62, ledger 94, none 186.
+**Totals:** built 4, cut 16, deferred 13, partial 12, planned 298; 343 rows; release-blocking 309; writes: config 63, ledger 94, none 186.
 
 ## Setup and workspaces
 
@@ -18,7 +18,8 @@ Every user-visible capability of Finzytrack, with its status: `planned`, `partia
 | CAP-SETUP-AI | Wizard step: skip, or bring your own model (provider, URL, key, model) | keep | planned | M6 | yes | config |
 | CAP-WS-LEDGER-SWITCH | Switch ledger by typing a path (or Browse) in Settings → Data | change | planned | M2 | yes | config |
 | CAP-WS-AUTOCREATE | A nonexistent ledger path (a typo, a moved file, a sync client mid-replace) silently creates a… | cut | cut | M2 | n/a | ledger |
-| CAP-WS-MULTI-ROOT | Several root ledgers in one folder, switched freely | keep | planned | M2 | yes | ledger |
+| CAP-WS-MULTI-ROOT | Several root ledgers in one folder, switched freely | keep | planned | M2 | yes | config |
+| CAP-WS-MULTI-ROOT-COPY | Another root ledger of the folder brought in as a copied workspace | keep | planned | M3 | yes | ledger |
 | CAP-WS-SHARED-CONFIG | Rules, dashboards, themes and settings shared by every ledger (one `config/`) | change | planned | M3 | yes | config |
 | CAP-WS-SWITCH | Switch between registered workspaces from the shell header (pinned and recent, with status per row) | new | planned | M2 | yes | config |
 | CAP-WS-PALETTE | Command palette (⌘/Ctrl-K) with "Switch workspace" over the recents | new | planned | M2 | yes | config |
