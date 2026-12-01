@@ -2,8 +2,9 @@
 // (owner, 2026-11-30: "Say what was lost (Recommended)"). While some unsaved-change guard is dirty and a workspace is
 // open, the browser's storage holds the flag `ft/v1/app/unsaved` = `{ workspace: <display name> }` (owner, 2026-12-01:
 // "Name the workspace"; a name, never any edit content), written synchronously on each change and removed when the
-// edits are saved, left or discarded. At the next start the shell reads it once, before any page mounts: a valid flag
-// shows one notice in the band and is removed; anything else under the key is removed silently. A refused storage
+// edits are saved, left or discarded while the workspace is shown; edits dropped when a switch's or a quit's screen
+// takes the page keep it. At the next start the shell reads it once, before any page mounts: a valid flag shows one
+// notice in the band, and the key is removed whatever it held. A refused storage
 // keeps nothing and shows nothing (the behaviour before BL-0097, a stated limit), and never throws into the page.
 import { watch } from 'vue'
 
@@ -40,19 +41,21 @@ export function useUnsavedFlag(storage: Storage, notices: Notices, workspace: ()
   guarded(() => {
     flag = storage.read('unsaved')
   })
-  if (flag !== undefined) {
-    guarded(() => {
-      storage.remove('unsaved')
-    })
-    const notice = lostEditsNotice(flag)
-    if (notice !== null) notices.show(notice)
-  }
+  // Removed whatever it held: a value that is not JSON reads as nothing (S0202 verifier V2).
+  guarded(() => {
+    storage.remove('unsaved')
+  })
+  const notice = lostEditsNotice(flag)
+  if (notice !== null) notices.show(notice)
+  // Written and removed only while a workspace is shown: edits dropped when a switch's or a quit's screen takes the
+  // page were not discarded by the user, so their flag stays for the next start (S0202 verifier V4).
   watch(
     () => [hasUnsavedChanges.value, workspace()] as const,
-    ([dirty, name]) => {
+    ([dirty, name], [wasDirty]) => {
+      if (name === null) return
       guarded(() => {
-        if (dirty && name !== null) storage.write('unsaved', { workspace: name })
-        else storage.remove('unsaved')
+        if (dirty) storage.write('unsaved', { workspace: name })
+        else if (wasDirty) storage.remove('unsaved')
       })
     },
     { flush: 'sync' },

@@ -9,7 +9,7 @@ import { effectScope, ref, type EffectScope } from 'vue'
 
 import { createNotices } from '../../../src/app/notices'
 import { lostEditsNotice, useUnsavedFlag } from '../../../src/app/shell/unsavedFlag'
-import { discardForReload, useUnsavedGuard } from '../../../src/components/app/useUnsavedGuard'
+import { discardEdits, useUnsavedGuard } from '../../../src/components/app/useUnsavedGuard'
 import { browserStorage, type Storage } from '../../../src/platform/storage'
 
 const scopes: EffectScope[] = []
@@ -85,6 +85,15 @@ describe('[BL-0097] the notice at the next start', () => {
   })
 })
 
+describe('[BL-0097] a value that is not JSON', () => {
+  // S0202 verifier round 1, V2: the browser storage reads it as nothing, so it was never removed.
+  it('is removed at the start with no notice (R-malformed)', () => {
+    window.localStorage.setItem('ft/v1/app/unsaved', '{not json')
+    expect(start(browserStorage()).band.value).toEqual([])
+    expect(window.localStorage.getItem('ft/v1/app/unsaved')).toBeNull()
+  })
+})
+
 describe('[BL-0097] the flag while the page runs', () => {
   it("holds the open workspace's name while a guard is dirty, nothing else, and is removed when clean", () => {
     const storage = memory()
@@ -112,8 +121,23 @@ describe('[BL-0097] the flag while the page runs', () => {
     const storage = memory()
     start(storage)
     live(() => useUnsavedGuard(ref(true)))
-    discardForReload()
+    discardEdits()
     expect('unsaved' in storage.data).toBe(false)
+  })
+
+  // S0202 verifier round 1, V4: edits dropped when a switch's or a quit's screen takes the page (no workspace shown
+  // any more) were not the user's Discard: the flag stays for the next start.
+  it('stays when the workspace goes while edits are unsaved, and through the next workspace opening clean', () => {
+    const storage = memory()
+    const name = ref<string | null>('Home Books')
+    start(storage, () => name.value)
+    const scope = effectScope()
+    scope.run(() => useUnsavedGuard(ref(true)))
+    name.value = null // a switch's screen takes the page
+    scope.stop() // the page unmounts under it
+    expect(storage.data['unsaved']).toEqual({ workspace: 'Home Books' })
+    name.value = 'Business' // the switch opened another workspace, with nothing unsaved
+    expect(storage.data['unsaved']).toEqual({ workspace: 'Home Books' })
   })
 
   it('is not written while no workspace is open', () => {

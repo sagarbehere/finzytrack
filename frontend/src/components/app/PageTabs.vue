@@ -10,8 +10,8 @@
 // line, the others `muted-foreground`, on the `border` line; the vendored trigger's focus ring (§14) is kept.
 // The unsaved guard (L9.M-1, S0202): a guard registered inside the panel (`useUnsavedGuard`) with unsaved edits makes
 // a request for another tab ask "Discard unsaved changes?" first; Cancel keeps the tab and its panel (not remounted,
-// the edits stay), Discard opens the new tab; focus goes to the open tab either way. While it asks, an arrow key does
-// not move focus (Reka's roving focus is told so) and another request is ignored. A guard outside the tabs is not
+// the edits stay), Discard opens the new tab; focus goes to the open tab either way. While it asks, another request
+// is ignored. A guard outside the tabs is not
 // asked: a tab switch does not unmount it.
 import { useId } from 'vue'
 
@@ -64,11 +64,9 @@ function onKeydown(event: KeyboardEvent, from: number): void {
   if (event.altKey || event.ctrlKey || event.metaKey || event.shiftKey) return
   const to = target(from, event.key)
   const tab = to === null ? undefined : props.tabs[to]
-  if (tab === undefined) return
-  // Reka's roving focus moves focus to the same tab, unless the switch must ask first (or is asking): then focus stays
-  // on the open tab, and the question's answer decides where it goes.
-  if (asking || (tab.id !== active.value && guards.dirty())) event.preventDefault()
-  void ask(tab.id)
+  // Reka's roving focus moves focus to the same tab; when the switch asks first, the question takes focus and gives
+  // it to the open tab when it closes (`returnFocus`), so nothing here holds focus back (S0202 verifier V5).
+  if (tab !== undefined) void ask(tab.id)
 }
 
 // The type gate takes no keydown listener on a vendored component, so it is bound as an attribute object (Vue passes

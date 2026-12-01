@@ -12,7 +12,7 @@ import { useConfirm } from '../../../src/components/app/useConfirm'
 import {
   abortLeaveQuestions,
   confirmLeaveAll,
-  discardForReload,
+  discardEdits,
   hasUnsavedChanges,
   useUnsavedGuard,
   type UnsavedGuard,
@@ -144,7 +144,11 @@ describe('[CAP-UI-UNSAVED-GUARD] reload and window close (beforeunload)', () => 
   it('after the user discarded for a reload, it asks nothing until the edits change again', async () => {
     const dirty = ref(true)
     await guarded(dirty)
-    discardForReload()
+    const undo = discardEdits()
+    expect(unloadAsks()).toBe(false)
+    undo() // the leave did not happen after all (a refused switch press): the edits count again
+    expect(unloadAsks()).toBe(true)
+    discardEdits()
     expect(unloadAsks()).toBe(false)
     expect(hasUnsavedChanges.value).toBe(false)
     dirty.value = false
@@ -178,6 +182,28 @@ describe('[CAP-UI-UNSAVED-GUARD] when it cannot ask, it stays', () => {
     expect(question()?.textContent).toContain('Delete 3 transactions?')
     answer('Cancel')
     expect(await first).toBe(false)
+  })
+
+  it('an already aborted signal: false at once, nothing shown', async () => {
+    await guarded(ref(true))
+    const controller = new AbortController()
+    controller.abort()
+    expect(await confirmLeaveAll({ signal: controller.signal })).toBe(false)
+    expect(question()).toBeNull()
+  })
+
+  // S0202 verifier round 1, V3: a second leave while the leave question is open (a mouse back button) waits for the
+  // same answer instead of being refused, so the leave the user's Discard answers is the latest one.
+  it('a second confirmLeaveAll while one is open shares its answer, and only one question shows', async () => {
+    await guarded(ref(true))
+    const first = confirmLeaveAll()
+    await flushPromises()
+    const second = confirmLeaveAll()
+    await flushPromises()
+    expect(questions()).toBe(1)
+    answer('Discard')
+    expect(await first).toBe(true)
+    expect(await second).toBe(true)
   })
 
   it('abortLeaveQuestions ends an open confirmLeaveAll question: false, and the question is gone', async () => {

@@ -258,12 +258,13 @@ describe('[L9.M-1] [CAP-UI-UNSAVED-GUARD] [INV-33] a tab switch with unsaved edi
     expect(document.activeElement).toBe(tab('Statement'))
   })
 
-  it('an arrow key asks without moving focus; Cancel leaves focus on the open tab', async () => {
+  it('an arrow key asks with Cancel focused; Cancel puts focus back on the open tab', async () => {
     const { active } = await mountGuarded()
     await type('rule: rent')
     tab('Prices').focus()
     await key(tab('Prices'), 'ArrowRight')
     expect(question()).not.toBeNull()
+    expect(document.activeElement?.textContent.trim()).toBe('Cancel')
     await press('Cancel')
     expect(active.value).toBe('prices')
     expect(document.activeElement).toBe(tab('Prices'))
@@ -296,5 +297,59 @@ describe('[L9.M-1] [CAP-UI-UNSAVED-GUARD] [INV-33] a tab switch with unsaved edi
     await flushPromises()
     expect(question()).toBeNull()
     expect(active.value).toBe('statement')
+  })
+})
+
+// S0202 verifier round 1, V1: a guard in a PageTabs nested in another PageTabs' panel is asked by both.
+describe('[L9.M-1] [CAP-UI-UNSAVED-GUARD] nested tabs', () => {
+  it('a dirty editor in an inner tab panel makes the outer tab switch ask too (R-nested)', async () => {
+    const outer = ref('a')
+    const inner = ref('x')
+    attach(() => [
+      h(ConfirmHost),
+      h(
+        PageTabs,
+        {
+          tabs: [
+            { id: 'a', label: 'Outer A' },
+            { id: 'b', label: 'Outer B' },
+          ],
+          modelValue: outer.value,
+          'onUpdate:modelValue': (v: string) => (outer.value = v),
+        },
+        () =>
+          outer.value === 'a'
+            ? h(
+                PageTabs,
+                {
+                  tabs: [
+                    { id: 'x', label: 'Inner X' },
+                    { id: 'y', label: 'Inner Y' },
+                  ],
+                  modelValue: inner.value,
+                  'onUpdate:modelValue': (v: string) => (inner.value = v),
+                },
+                () => (inner.value === 'x' ? h(Editor) : h('p', 'y')),
+              )
+            : h('p', 'outer b'),
+      ),
+    ])
+    await flushPromises()
+    await type('rule: rent')
+    tab('Outer B').click()
+    await flushPromises()
+    expect(question()).not.toBeNull()
+    await press('Cancel')
+    expect(outer.value).toBe('a')
+    expect(document.querySelector('textarea')?.value).toBe('rule: rent')
+    tab('Inner Y').click()
+    await flushPromises()
+    expect(question()).not.toBeNull() // the inner switch asks as before
+    await press('Discard')
+    expect(inner.value).toBe('y')
+    tab('Outer B').click() // the editor has gone with its tab: nothing to ask about
+    await flushPromises()
+    expect(question()).toBeNull()
+    expect(outer.value).toBe('b')
   })
 })

@@ -5,7 +5,7 @@
 // Discard leaves no lost-edits notice (the user chose).
 import { isNavigationFailure, NavigationFailureType, useRouter } from 'vue-router'
 
-import { confirmLeaveAll, discardForReload } from '../../components/app/useUnsavedGuard'
+import { confirmLeaveAll, discardEdits } from '../../components/app/useUnsavedGuard'
 
 import { pageById, type PageId } from './pages'
 
@@ -28,7 +28,7 @@ export function useShellActions() {
     },
     async refresh(): Promise<void> {
       if (!(await confirmLeaveAll())) return
-      discardForReload()
+      discardEdits()
       window.location.reload()
     },
   }

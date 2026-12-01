@@ -8,11 +8,12 @@
 import { flushPromises, mount, type VueWrapper } from '@vue/test-utils'
 import type { QueryClient } from '@tanstack/vue-query'
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import { defineComponent, ref, type Ref } from 'vue'
+import { defineComponent, h, ref, type Ref } from 'vue'
 
+import PageSearch from '../../../../src/app/shell/PageSearch.vue'
 import { useUnsavedGuard } from '../../../../src/components/app/useUnsavedGuard'
 import { switchAnswers as S } from '../../fixtures/switch'
-import { fakeServer, key, mountShell, routes, settle, unmountAll } from '../switch/shell'
+import { CHANGED, fakeServer, key, mountShell, routes, settle, unmountAll } from '../switch/shell'
 
 const editors: VueWrapper[] = []
 afterEach(() => {
@@ -22,18 +23,19 @@ afterEach(() => {
   vi.restoreAllMocks()
 })
 
+/** The unsaved state of the editor mounted next (one component in this file). */
+let current: Ref<boolean> = ref(false)
+const Editor = defineComponent({
+  setup() {
+    useUnsavedGuard(current)
+    return () => h('p', 'An editor')
+  },
+})
+
 /** An editor somewhere on the page whose edits are unsaved while `dirty`. */
 function editor(dirty: Ref<boolean>): void {
-  editors.push(
-    mount(
-      defineComponent({
-        setup() {
-          useUnsavedGuard(dirty)
-          return () => null
-        },
-      }),
-    ),
-  )
+  current = dirty
+  editors.push(mount(Editor))
 }
 
 const question = () => document.querySelector<HTMLElement>('[role="alertdialog"]')
@@ -89,6 +91,56 @@ describe('[L9.M-3] [CAP-UI-UNSAVED-GUARD] [INV-33] leaving the page', () => {
     wrapper.vm.$router.back()
     await settle()
     expect(question()).not.toBeNull()
+    await answer('Cancel')
+    expect(path()).toBe('/budgets')
+  })
+
+  it('the page search asks; Cancel keeps the page and does not move focus to it', async () => {
+    const { wrapper, path } = await shell()
+    editor(ref(true))
+    const search = document.querySelector<HTMLInputElement>('input[aria-label^="Search"]')
+    search?.focus()
+    wrapper.findComponent(PageSearch).vm.$emit('go', 'budgets') // Enter on a result
+    await settle()
+    expect(question()).not.toBeNull()
+    await answer('Cancel')
+    await new Promise((resolve) => window.setTimeout(resolve, 0))
+    await settle()
+    expect(path()).toBe('/accounts')
+    expect(document.activeElement).not.toBe(document.querySelector('main'))
+    wrapper.findComponent(PageSearch).vm.$emit('go', 'budgets')
+    await settle()
+    await answer('Discard')
+    expect(path()).toBe('/budgets')
+  })
+
+  // S0202 verifier round 1, V3: a second navigation while the question is open (a mouse back button) used to cancel
+  // the first one, so Discard left the page where it was. It now waits for the same answer: Discard follows the
+  // latest navigation, as the router does, and Cancel keeps the page.
+  it('a Back while the question is open waits for the same answer: Discard follows it (R-race)', async () => {
+    const { wrapper, path } = await shell()
+    await wrapper.vm.$router.push('/budgets')
+    await settle()
+    editor(ref(true))
+    link('Investments')?.click()
+    await settle()
+    wrapper.vm.$router.back()
+    await settle()
+    expect(document.querySelectorAll('[role="alertdialog"]')).toHaveLength(1)
+    await answer('Discard')
+    expect(question()).toBeNull()
+    expect(path()).toBe('/accounts') // the latest navigation: Back from Budgets
+  })
+
+  it('a Back while the question is open: Cancel keeps the page', async () => {
+    const { wrapper, path } = await shell()
+    await wrapper.vm.$router.push('/budgets')
+    await settle()
+    editor(ref(true))
+    link('Investments')?.click()
+    await settle()
+    wrapper.vm.$router.back()
+    await settle()
     await answer('Cancel')
     expect(path()).toBe('/budgets')
   })
@@ -188,5 +240,51 @@ describe('[L8-14] [CAP-WS-SWITCH] [INV-33] a switch from the list asks before it
     await flushPromises()
     expect(question()).toBeNull()
     expect(server.posts()).toEqual([])
+  })
+})
+
+// S0202 verifier round 1, V4: edits the user did not discard, dropped when a switch's screen takes the page, leave the
+// lost-edits flag for the next start; the user's Discard before a switch press removes it, and a refused press puts it
+// back (the page and its edits stay).
+describe('[BL-0097] [CAP-WS-SWITCH] the lost-edits flag and a switch', () => {
+  const FLAG = 'ft/v1/app/unsaved'
+  const list = () => document.querySelector<HTMLElement>('[role="dialog"][aria-label="Workspaces"]')
+  const row = (name: string) =>
+    [...(list()?.querySelectorAll('button') ?? [])].find((b) => b.textContent.includes(name)) ?? null
+  const OPEN = 'POST /api/workspaces/bbbbbbbbbbbbbbbb/open'
+
+  it("a switch's screen taking a page with unsaved edits keeps the flag (R-flag)", async () => {
+    const { wrapper } = await shell({ 'GET /api/switch': [S.IDLE, S.ASSESSING] })
+    current = ref(true)
+    wrapper.vm.$router.addRoute({ path: '/edit', name: 'edit', component: Editor })
+    await wrapper.vm.$router.push('/edit')
+    await settle()
+    expect(document.querySelector('main')?.textContent).toContain('An editor')
+    expect(window.localStorage.getItem(FLAG)).toBe('{"workspace":"Personal"}')
+    const client = wrapper.vm.$.appContext.provides['VUE_QUERY_CLIENT'] as QueryClient
+    await client.invalidateQueries() // a switch under way, started elsewhere
+    await settle()
+    expect(document.querySelector('main')?.textContent).not.toContain('An editor') // the page is gone
+    expect(window.localStorage.getItem(FLAG)).toBe('{"workspace":"Personal"}')
+  })
+
+  it('Discard before a switch press removes the flag; a refused press puts it back with the edits', async () => {
+    const { server } = await shell({ [OPEN]: [CHANGED, S.ASSESSING] })
+    editor(ref(true))
+    key('o', { metaKey: true })
+    await settle()
+    row('Business')?.click()
+    await settle()
+    await answer('Discard')
+    expect(server.posts()).toHaveLength(1) // refused: the page and its edits stay
+    expect(window.localStorage.getItem(FLAG)).toBe('{"workspace":"Personal"}')
+    const unload = new Event('beforeunload', { cancelable: true })
+    window.dispatchEvent(unload)
+    expect(unload.defaultPrevented).toBe(true)
+    row('Business')?.click()
+    await settle()
+    await answer('Discard')
+    expect(server.posts()).toHaveLength(2)
+    expect(window.localStorage.getItem(FLAG)).toBeNull() // accepted: the user's Discard, no notice next time
   })
 })

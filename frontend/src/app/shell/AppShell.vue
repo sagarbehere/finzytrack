@@ -22,7 +22,7 @@ import ConfirmHost from '../../components/app/ConfirmHost.vue'
 import PopupLayer from '../../components/app/PopupLayer.vue'
 import ToastHost from '../../components/app/ToastHost.vue'
 import { dismissAllToasts, focusToasts } from '../../components/app/useToasts'
-import { abortLeaveQuestions, confirmLeaveAll } from '../../components/app/useUnsavedGuard'
+import { abortLeaveQuestions, confirmLeaveAll, discardEdits } from '../../components/app/useUnsavedGuard'
 import { TooltipProvider } from '../../components/ui/tooltip'
 import BootScreen from '../boot/BootScreen.vue'
 import { useErrors } from '../errors'
@@ -149,7 +149,10 @@ watch(busy, (now) => {
 async function openFromList(key: string): Promise<void> {
   listRefusal.value = null
   if (!(await confirmLeaveAll())) return
+  // The user's Discard: no lost-edits notice for these edits, unless the press is refused and the page stays.
+  const undo = discardEdits()
   sw.open(key, { retry: false }, (strip) => {
+    undo()
     listRefusal.value = strip
   })
 }

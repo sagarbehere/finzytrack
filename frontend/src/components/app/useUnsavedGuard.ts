@@ -12,14 +12,14 @@
 // The answer is "leave" only from a press of Discard: a missing host, a question already open, an aborted question or
 // a guard's component unmounting all answer false, so nothing leaves and the edits stay. The registry is module state
 // like `useConfirm`'s (one window, one app; EP-04): one entry per mounted guard, removed when its component unmounts.
-import { computed, getCurrentScope, inject, onScopeDispose, provide, shallowRef, watch } from 'vue'
+import { computed, getCurrentInstance, getCurrentScope, inject, onScopeDispose, provide, shallowRef, watch } from 'vue'
 import type { InjectionKey, Ref } from 'vue'
 
 import { DISCARD_CHANGES, useConfirm, type AskOptions } from './useConfirm'
 
 interface Entry {
   readonly dirty: Readonly<Ref<boolean>>
-  /** The user discarded these edits for a reload (`discardForReload`); cleared when `dirty` changes. */
+  /** The user discarded these edits (`discardEdits`); cleared when `dirty` changes. */
   readonly discarded: Ref<boolean>
 }
 
@@ -46,17 +46,26 @@ function unregister(entry: Entry): void {
   if (entries.value.length === 0) window.removeEventListener('beforeunload', onBeforeUnload)
 }
 
-/** The guards inside one `PageTabs` panel. */
+/** The guards inside one `PageTabs` panel, and the scope of the `PageTabs` around it, if any. */
 interface TabGuards {
   readonly entries: Set<Entry>
+  readonly parent: TabGuards | null
 }
 const tabGuardsKey: InjectionKey<TabGuards> = Symbol('ft-tab-guards')
 
-/** For `PageTabs`: the guards registered inside its panel, and whether one of them holds unsaved edits. */
+/** For `PageTabs`: the guards registered anywhere inside its panel (in nested tabs too, since switching this tab
+ * unmounts them all; S0202 verifier V1), and whether one of them holds unsaved edits. */
 export function provideTabGuards(): { dirty(): boolean } {
-  const scope: TabGuards = { entries: new Set() }
+  const scope: TabGuards = { entries: new Set(), parent: inject(tabGuardsKey, null) }
   provide(tabGuardsKey, scope)
   return { dirty: () => [...scope.entries].some(counts) }
+}
+
+/** Every tab scope around a guard, the nearest first. */
+function tabScopes(nearest: TabGuards | null): TabGuards[] {
+  const all: TabGuards[] = []
+  for (let s = nearest; s !== null; s = s.parent) all.push(s)
+  return all
 }
 
 export interface UnsavedGuard {
@@ -70,9 +79,9 @@ export function useUnsavedGuard(dirty: Readonly<Ref<boolean>>): UnsavedGuard {
   if (!getCurrentScope()) throw new Error('useUnsavedGuard must be called in a component setup (ADR-0035).')
   const confirm = useConfirm()
   const entry: Entry = { dirty, discarded: shallowRef(false) }
-  const tabs = inject(tabGuardsKey, null)
+  const tabs = tabScopes(getCurrentInstance() ? inject(tabGuardsKey, null) : null) // an effect scope has no tabs
   register(entry)
-  tabs?.entries.add(entry)
+  for (const t of tabs) t.entries.add(entry)
   // Synchronous, so edits that go clean and dirty again before the next tick still count as new.
   watch(
     dirty,
@@ -83,7 +92,7 @@ export function useUnsavedGuard(dirty: Readonly<Ref<boolean>>): UnsavedGuard {
   )
   onScopeDispose(() => {
     unregister(entry)
-    tabs?.entries.delete(entry)
+    for (const t of tabs) t.entries.delete(entry)
   })
   return {
     confirmLeave: () => (counts(entry) ? confirm(DISCARD_CHANGES) : Promise.resolve(true)),
@@ -92,22 +101,41 @@ export function useUnsavedGuard(dirty: Readonly<Ref<boolean>>): UnsavedGuard {
 
 const leaveConfirm = useConfirm() // outside any scope: its question is ended only by `abortLeaveQuestions`
 const leaving = new Set<AbortController>()
+/** The open leave question's answer, shared by every leave asked while it is open. */
+let pending: Promise<boolean> | null = null
 
-/** Ask once before leaving every guarded editor (a route leave, ⌘R, a switch, the window's close request): true at
- * once when none is dirty, else the user's answer. */
-export async function confirmLeaveAll(ask: AskOptions = {}): Promise<boolean> {
-  if (!hasUnsavedChanges.value) return true
+async function askLeave(): Promise<boolean> {
   const controller = new AbortController()
-  ask.signal?.addEventListener('abort', () => {
-    controller.abort()
-  })
-  if (ask.signal?.aborted === true) controller.abort()
   leaving.add(controller)
   try {
     return await leaveConfirm(DISCARD_CHANGES, { signal: controller.signal })
   } finally {
     leaving.delete(controller)
+    pending = null
   }
+}
+
+/** Ask once before leaving every guarded editor (a route leave, ⌘R, a switch, the window's close request): true at
+ * once when none is dirty, else the user's answer. A leave asked while the leave question is open waits for the same
+ * answer (a second navigation, such as a mouse back button, is then the one the router follows; S0202 verifier V3);
+ * `ask.signal` aborted answers this caller false. */
+export function confirmLeaveAll(ask: AskOptions = {}): Promise<boolean> {
+  if (!hasUnsavedChanges.value) return Promise.resolve(true)
+  const signal = ask.signal
+  if (signal?.aborted === true) return Promise.resolve(false)
+  pending ??= askLeave()
+  const shared = pending
+  if (signal === undefined) return shared
+  return new Promise<boolean>((resolve) => {
+    signal.addEventListener(
+      'abort',
+      () => {
+        resolve(false)
+      },
+      { once: true },
+    )
+    void shared.then(resolve)
+  })
 }
 
 /** End an open `confirmLeaveAll` question (answered false): the page it asked about was taken by a switch's or a
@@ -116,8 +144,13 @@ export function abortLeaveQuestions(): void {
   for (const c of leaving) c.abort()
 }
 
-/** After the user pressed Discard and right before the page reloads on purpose (⌘R): the guards registered now count
- * as clean until their edits change, so `beforeunload` asks nothing more and the lost-edits flag is removed. */
-export function discardForReload(): void {
-  for (const e of entries.value) e.discarded.value = true
+/** After the user pressed Discard and right before the edits go on purpose (⌘R's reload, a switch press): the guards
+ * registered now count as clean until their edits change, so `beforeunload` asks nothing more and the lost-edits flag
+ * is removed. The returned function undoes it, when the leave did not happen after all (a refused switch press). */
+export function discardEdits(): () => void {
+  const marked = entries.value.filter((e) => !e.discarded.value)
+  for (const e of marked) e.discarded.value = true
+  return () => {
+    for (const e of marked) e.discarded.value = false
+  }
 }
