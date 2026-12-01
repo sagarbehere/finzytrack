@@ -5839,7 +5839,7 @@ area = "Shell and cross-cutting UI"
 capability = "Confirmation dialogs"
 v04 = "change"
 v04_note = "one `useConfirm` with Cancel focused (Enter never does the destructive thing); no native `confirm()` (review:17 L9-01, §3 1a); S0197 built `useConfirm` with one `ConfirmHost` over ConfirmDialog (an alert dialog, focus on the safe button, yes only from the action), `DialogShell` (asks before a close while dirty) and the lint bans on native dialogs and on dialog parts outside the component layers"
-status = "planned"
+status = "built"
 milestone = "M2"
 release_blocking = "yes"
 writes = "none"
@@ -5848,8 +5848,8 @@ legacy_entry = "`components/common/ConfirmDialog.vue`; `composables/useConfirmDi
 demo = "no"
 backlog = ["L9-01", "L9-02"]
 adrs = []
-code = []
-tests = []
+code = ["frontend/src/components/app/useConfirm.ts", "frontend/src/components/app/ConfirmHost.vue", "frontend/src/components/app/ConfirmDialog.vue", "frontend/src/components/app/DialogShell.vue"]
+tests = ["frontend/tests/unit/components/confirm.test.ts", "frontend/tests/unit/integrity/guards.test.ts", "frontend/tests/unit/gates.test.ts"]
 
 [[capability]]
 id = "CAP-UI-UNSAVED-GUARD"

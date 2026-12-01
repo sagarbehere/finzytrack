@@ -230,8 +230,12 @@ const networkSyntax = [
 // property: `window.top`, `globalThis.window`, `window.window`, `document.defaultView`), also behind `?.` or a
 // TypeScript `!` (S0197 verifier V2). Stated limits (left to review): a property read through a key held in a
 // variable, a window reference held in a variable (`const w = window.top; w.confirm()`), an alias made in a component
-// layer and exported, and `Reflect.get(window, 'confirm')`. A local `confirm` (what `useConfirm()` returns) is not the
-// global and passes, and so does a field of that name on anything else (`offer.confirm`).
+// layer and exported, `Reflect.get(window, 'confirm')`, and (S0197 round 2, F3) a computed key on another window
+// (`window.top?.['confirm']`, `parent['alert']`), a window behind a cast (`(window.top as Window).confirm`), a name
+// taken by destructuring from another window (`const { confirm } = window.parent`). A local `confirm` (what
+// `useConfirm()` returns) is not the global and passes, and so does a field of that name on an object whose name is
+// not a window's (`offer.confirm`); a field on an object or property named like one is refused (`node.parent.confirm()`,
+// `tree.top.alert()`: a false positive, BL-0351).
 const nativeDialog = 'L9-02: ask through useConfirm (components/app); no native confirm, alert or prompt'
 const nativeDialogNames = ['confirm', 'alert', 'prompt']
 const nativeDialogGlobals = nativeDialogNames.map((name) => ({ name, message: nativeDialog }))
@@ -252,7 +256,8 @@ const nativeDialogSyntax = [
 // the vendored dialog and Reka's dialog parts are refused, so a dialog is ConfirmDialog (through useConfirm) or
 // DialogShell. Popovers are not dialogs here and stay allowed. Stated limits (left to review): a dialog made by hand
 // (a div with role="dialog", a native <dialog>), and a deep import of Reka's own files. A dynamic `import('reka-ui')`
-// is refused by syntax outside the component layers (S0197 verifier V2), whatever part it is for.
+// is refused by syntax outside the component layers (S0197 verifier V2), whatever part it is for; one written as a
+// template literal (import(`reka-ui`)) is not (S0197 round 2, F3, left to review).
 const oneDialogShell = 'L9-04: use DialogShell or useConfirm (components/app), not the dialog parts'
 const dialogImports = [
   { group: ['**/components/ui/dialog', '**/components/ui/dialog/**'], message: oneDialogShell },

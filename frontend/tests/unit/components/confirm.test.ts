@@ -59,7 +59,7 @@ const escape = () => {
 }
 const opener = () => document.getElementById('opener') as HTMLElement
 
-describe('[L9-01] [INV-16] [INV-33] a confirmation', () => {
+describe('[CAP-UI-CONFIRM] [L9-01] [INV-16] [INV-33] a confirmation', () => {
   it('is an alert dialog with the title, the body, the safe button first and focused, then the action', async () => {
     const { confirm } = mountPage()
     void confirm(DELETE)
@@ -264,6 +264,26 @@ describe('[L9-02] one question at a time, answered once', () => {
     expect(document.querySelectorAll('[role="alertdialog"]')).toHaveLength(1)
     press('Delete')
     expect(await answer).toBe(true)
+  })
+
+  // S0197 verifier round 2, F2: only the showing host's leaving answers the open question.
+  it('a host that is not showing questions leaves the open question alone when it unmounts', async () => {
+    vi.spyOn(console, 'error').mockImplementation(() => undefined)
+    const showSecond = ref(true)
+    let confirm: Confirm | undefined
+    const Asker = component(() => {
+      confirm = useConfirm()
+      return () => h('p', 'page')
+    })
+    attach(() => () => [h(ConfirmHost, { key: 'a' }), showSecond.value ? h(ConfirmHost, { key: 'b' }) : null, h(Asker)])
+    await flushPromises()
+    let settled: boolean | null = null
+    void confirm?.(DELETE).then((a) => (settled = a))
+    await flushPromises()
+    showSecond.value = false
+    await flushPromises()
+    expect(settled).toBeNull()
+    expect(dialog()).not.toBeNull()
   })
 
   // S0197 verifier V5: with no body there is no description, and nothing points at one.

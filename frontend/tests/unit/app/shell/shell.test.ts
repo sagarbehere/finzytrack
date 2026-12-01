@@ -34,6 +34,10 @@ function fetchAnswering(answers: Answer[]): typeof fetch {
   }
 }
 
+// Every app a test mounts is unmounted after it (S0197 landing): a shell left mounted keeps its effects, and a late
+// answer to one of its reads could set the next test's window title ("Accounts - Finzytrack" under "Starting").
+const mounted: { unmount(): void }[] = []
+
 async function mountShell(answers: Answer[], path = '/accounts') {
   const history = createMemoryHistory()
   const wrapper = mount(App, {
@@ -52,6 +56,7 @@ async function mountShell(answers: Answer[], path = '/accounts') {
       ],
     },
   })
+  mounted.push(wrapper)
   const router = wrapper.vm.$router
   await router.push(path)
   await flushPromises()
@@ -59,6 +64,7 @@ async function mountShell(answers: Answer[], path = '/accounts') {
 }
 
 afterEach(() => {
+  for (const w of mounted.splice(0)) w.unmount()
   document.body.innerHTML = ''
 })
 
