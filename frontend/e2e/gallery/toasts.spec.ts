@@ -64,7 +64,7 @@ test.describe('[L8.M-15] repeats and stacks', () => {
     await expect(toasts(page)).toHaveCount(1)
     await expect(toasts(page)).toContainText('×3')
     await expect(liveRegion(page)).toContainText('3 times')
-    await page.getByRole('button', { name: 'Dismiss' }).click()
+    await toasts(page).getByRole('button', { name: 'Dismiss' }).click() // the toast's, not the notice band's (S0202)
     await section.getByRole('button', { name: 'Five at once' }).click()
     await expect(toasts(page)).toHaveCount(5)
     await page.getByRole('button', { name: 'Dismiss all (5)' }).click()

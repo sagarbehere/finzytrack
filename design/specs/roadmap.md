@@ -15,7 +15,7 @@
 
 **M2's plan after the triage (S0199, 2026-12-01; `design/journal/S0199-m2-triage.md`).** One lane and one kind per slice (IMP-0072), in this order; sizes S, M or L, no dates. Batches 3 and 5 wait for the owner's picks on their mock-ups (ADR-0071): batch 3 https://claude.ai/artifact/8HyXLZP4i4ckDosb4RWXQU, batch 5 https://claude.ai/artifact/W7qA3hvVdXgx6a7XLtcrZg.
 1. Batch 3, forms and fields: L9-05, L9-06, L9-07, L9.M-6. Light, frontend, M. **Landed (S0200).**
-2. Batch 4, unsaved-change guards: L9.M-3, L9.M-1, L8-14, BL-0350, BL-0097 (decided 2026-11-30: no drafts are kept; the notice says unsaved edits were lost). Light, frontend, M.
+2. Batch 4, unsaved-change guards: L9.M-3, L9.M-1, L8-14, BL-0350, BL-0097 (decided 2026-11-30: no drafts are kept; the notice says unsaved edits were lost; 2026-12-01: one question, "Discard unsaved changes?" with Cancel / Discard, everywhere, and the notice names the workspace). Light, frontend, M. **Handed off (S0202).**
 3. Batch 5, loading, empty and error states: L9-14, BL-0092 (read side), BL-0352. Light, frontend, M.
 4. Composition root and the first read route: L1-07, BL-0126, BL-0258, BL-0215, BL-0031 (the cache registry per workspace), BL-0107 (the brands, if the route's fields carry them); I6's fixme test repointed onto the real path. Full, backend, L.
 5. Notices from the server: BL-0331, BL-0323, BL-0166. Light, frontend, M.

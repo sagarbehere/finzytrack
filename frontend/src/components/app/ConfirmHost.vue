@@ -18,8 +18,13 @@ onBeforeUnmount(() => {
 const question = computed(() => (owner.value ? openQuestion.value : null))
 /** The words on screen: the last question's, kept while the dialog closes so it never shows empty. */
 const words = shallowRef<ConfirmOptions | null>(null)
+/** Where focus goes when the last question closes, if its caller said (S0202). */
+const returnTo = shallowRef<(() => HTMLElement | null) | null>(null)
 watch(question, (q) => {
-  if (q !== null) words.value = q.options
+  if (q !== null) {
+    words.value = q.options
+    returnTo.value = q.returnFocus ?? null
+  }
 })
 
 function setOpen(open: boolean): void {
@@ -42,6 +47,7 @@ function confirm(): void {
     :safe="words?.safe ?? 'Cancel'"
     :action="words?.action ?? ''"
     :destructive="words?.destructive ?? false"
+    :return-focus="returnTo"
     @update:open="setOpen"
     @confirm="confirm"
   />

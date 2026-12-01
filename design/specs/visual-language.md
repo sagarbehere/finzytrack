@@ -114,6 +114,7 @@ The gallery (`pnpm --dir frontend dev`, then `http://localhost:5173/dev/gallery`
 | Tooltips in a card that clips, a card that scrolls, a scrolling dialog | `FormSpecimens.vue` | built (S0200, the popup layer: `components/app/PopupLayer.vue`) |
 | Empty and error text | plain text | `EmptyState`/`ErrorState` (L9-14) |
 | Toasts | `ToastSpecimens.vue` | built (S0198, `components/app/ToastHost.vue`, `useToasts.ts`) |
+| Unsaved changes: the question on a tab switch, a page leave, a switch and ⌘R; the lost-edits notice | `GuardSpecimens.vue`, `GuardedNote.vue` | built (S0202, `components/app/useUnsavedGuard.ts`, `app/shell/unsavedFlag.ts`) |
 
 ## 14. Where the theme differs from the board
 The board's values are kept except where WCAG 2.2 AA needs more:

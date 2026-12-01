@@ -8,7 +8,16 @@
 // coming back to a tab after a refused switch must not ask again. One press asks once (Reka's mousedown and Enter are
 // not passed on; the click that follows them is). F10a: an underline, the open tab in `foreground` on a 2 px `primary`
 // line, the others `muted-foreground`, on the `border` line; the vendored trigger's focus ring (§14) is kept.
+// The unsaved guard (L9.M-1, S0202): a guard registered inside the panel (`useUnsavedGuard`) with unsaved edits makes
+// a request for another tab ask "Discard unsaved changes?" first; Cancel keeps the tab and its panel (not remounted,
+// the edits stay), Discard opens the new tab; focus goes to the open tab either way. While it asks, an arrow key does
+// not move focus (Reka's roving focus is told so) and another request is ignored. A guard outside the tabs is not
+// asked: a tab switch does not unmount it.
+import { useId } from 'vue'
+
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '../ui/tabs'
+import { DISCARD_CHANGES, useConfirm } from './useConfirm'
+import { provideTabGuards } from './useUnsavedGuard'
 
 const props = defineProps<{
   tabs: readonly { id: string; label: string }[]
@@ -17,8 +26,26 @@ const props = defineProps<{
 }>()
 const active = defineModel<string>({ required: true })
 
+const guards = provideTabGuards()
+const confirm = useConfirm()
+const listId = useId()
+let asking = false
+
+/** The open tab's trigger, where focus goes after the question (read when it closes). */
+const openTrigger = (): HTMLElement | null =>
+  document.getElementById(listId)?.querySelector<HTMLElement>('[role="tab"][data-state="active"]') ?? null
+
 // Asking for the open tab emits nothing (`defineModel` emits only a change).
-function ask(id: string): void {
+async function ask(id: string): Promise<void> {
+  if (asking || id === active.value) return
+  if (guards.dirty()) {
+    asking = true
+    try {
+      if (!(await confirm(DISCARD_CHANGES, { returnFocus: openTrigger }))) return
+    } finally {
+      asking = false
+    }
+  }
   active.value = id
 }
 
@@ -37,7 +64,11 @@ function onKeydown(event: KeyboardEvent, from: number): void {
   if (event.altKey || event.ctrlKey || event.metaKey || event.shiftKey) return
   const to = target(from, event.key)
   const tab = to === null ? undefined : props.tabs[to]
-  if (tab !== undefined) ask(tab.id) // Reka's roving focus moves focus to the same tab
+  if (tab === undefined) return
+  // Reka's roving focus moves focus to the same tab, unless the switch must ask first (or is asking): then focus stays
+  // on the open tab, and the question's answer decides where it goes.
+  if (asking || (tab.id !== active.value && guards.dirty())) event.preventDefault()
+  void ask(tab.id)
 }
 
 // The type gate takes no keydown listener on a vendored component, so it is bound as an attribute object (Vue passes
@@ -58,14 +89,14 @@ const TRIGGER =
 
 <template>
   <Tabs :model-value="active" activation-mode="manual" class="gap-4">
-    <TabsList :class="LIST" v-bind="props.label ? { 'aria-label': props.label } : {}">
+    <TabsList :id="listId" :class="LIST" v-bind="props.label ? { 'aria-label': props.label } : {}">
       <TabsTrigger
         v-for="(tab, i) in props.tabs"
         :key="tab.id"
         :value="tab.id"
         :class="TRIGGER"
         v-bind="keys(i)"
-        @click="ask(tab.id)"
+        @click="void ask(tab.id)"
         >{{ tab.label }}</TabsTrigger
       >
     </TabsList>

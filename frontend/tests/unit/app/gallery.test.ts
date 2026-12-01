@@ -269,3 +269,34 @@ describe('[S0170] the design gallery', () => {
     dismissAllToasts()
   })
 })
+
+describe("[S0202] [CAP-UI-UNSAVED-GUARD] the gallery's unsaved changes", () => {
+  it('asks before a tab switch and each leave once the note is changed, and shows the lost-edits notice', async () => {
+    wrapper = open()
+    const section = wrapper.get('section[aria-labelledby="g-guards"]')
+    expect(section.text()).toContain('Unsaved changes in Home Books were lost.')
+    expect(section.text()).toContain('The window was closed or reloaded before they were saved.')
+    const status = () => section.get('[role="status"]').text()
+    await section
+      .findAll('button')
+      .find((b) => b.text() === 'Open Budgets')
+      ?.trigger('click')
+    await flushPromises()
+    expect(document.querySelector('[role="alertdialog"]')).toBeNull() // nothing changed yet
+    expect(status()).toBe('Left for Budgets.')
+    await section.get('[role="tabpanel"] input').setValue('Expenses:Food')
+    for (const press of ['Switch to Business', 'General']) {
+      const target = section.findAll('button').find((b) => b.text() === press)
+      await target?.trigger('click')
+      await flushPromises()
+      expect(document.querySelector('[role="alertdialog"]')?.textContent).toContain('Discard unsaved changes?')
+      const cancel = [...document.querySelectorAll<HTMLElement>('[role="alertdialog"] button')].find(
+        (b) => b.textContent.trim() === 'Cancel',
+      )
+      cancel?.click()
+      await flushPromises()
+    }
+    expect(status()).toBe('Stayed: the edits are kept.')
+    expect((section.get('[role="tabpanel"] input').element as HTMLInputElement).value).toBe('Expenses:Food')
+  })
+})

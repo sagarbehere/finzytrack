@@ -34,6 +34,7 @@ import { TooltipProvider } from '../../components/ui/tooltip'
 import AccountRow from './AccountRow.vue'
 import DialogSpecimens from './DialogSpecimens.vue'
 import FormSpecimens from './FormSpecimens.vue'
+import GuardSpecimens from './GuardSpecimens.vue'
 import ToastSpecimens from './ToastSpecimens.vue'
 import TypeBadge from './TypeBadge.vue'
 
@@ -320,6 +321,7 @@ const SELECT =
                 <DialogSpecimens />
                 <ToastSpecimens />
                 <FormSpecimens />
+                <GuardSpecimens />
               </div>
             </section>
           </PopupLayer>

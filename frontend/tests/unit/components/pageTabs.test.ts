@@ -5,15 +5,23 @@
 // nothing (focus coming back after a refused switch must not ask again). The focus ring is kept (§14).
 import { flushPromises, mount, type VueWrapper } from '@vue/test-utils'
 import { afterEach, describe, expect, it } from 'vitest'
-import { defineComponent, h, ref, type Ref } from 'vue'
+import { defineComponent, h, ref, type Ref, type VNodeChild } from 'vue'
 
+import ConfirmHost from '../../../src/components/app/ConfirmHost.vue'
 import PageTabs from '../../../src/components/app/PageTabs.vue'
+import { useUnsavedGuard } from '../../../src/components/app/useUnsavedGuard'
+import { rulesTabFixture } from '../integrity/rulesTabFixture'
 
 const mounted: VueWrapper[] = []
 afterEach(() => {
   for (const w of mounted.splice(0)) w.unmount()
   document.body.innerHTML = ''
 })
+
+// One component call site in this file (vue/one-component-per-file).
+const attach = (render: () => VNodeChild): void => {
+  mounted.push(mount(defineComponent({ setup: () => render }), { attachTo: document.body }))
+}
 
 const TABS = [
   { id: 'prices', label: 'Prices' },
@@ -25,26 +33,21 @@ const TABS = [
 async function mountTabs(accept = true): Promise<{ active: Ref<string>; asked: string[] }> {
   const active = ref('prices')
   const asked: string[] = []
-  const wrapper = mount(
-    defineComponent({
-      setup: () => () =>
-        h(
-          PageTabs,
-          {
-            tabs: TABS,
-            label: 'Commodity',
-            modelValue: active.value,
-            'onUpdate:modelValue': (v: string) => {
-              asked.push(v)
-              if (accept) active.value = v
-            },
-          },
-          () => h('p', { id: 'panel-text' }, `panel ${active.value}`),
-        ),
-    }),
-    { attachTo: document.body },
+  attach(() =>
+    h(
+      PageTabs,
+      {
+        tabs: TABS,
+        label: 'Commodity',
+        modelValue: active.value,
+        'onUpdate:modelValue': (v: string) => {
+          asked.push(v)
+          if (accept) active.value = v
+        },
+      },
+      () => h('p', { id: 'panel-text' }, `panel ${active.value}`),
+    ),
   )
-  mounted.push(wrapper)
   await flushPromises()
   return { active, asked }
 }
@@ -172,5 +175,126 @@ describe('[L9-07][INV-33] opening a tab (F11a)', () => {
     tab('Prices').click()
     await flushPromises()
     expect(asked).toEqual([])
+  })
+})
+
+// [L9.M-1] The unsaved guard on a tab switch (S0202; the owner's answer of 2026-12-01, "Two buttons everywhere"): an
+// editor in the open panel that registered `useUnsavedGuard` and holds unsaved edits makes a tab request ask first.
+const Editor = rulesTabFixture(useUnsavedGuard) // dirty once typed into
+const PageForm = rulesTabFixture(useUnsavedGuard) // the same editor, outside the tabs
+
+/** PageTabs over a guarded editor in the "Prices" panel, beside the one host; `outside`: a dirty editor beside the
+ * tabs instead. Every request is recorded and taken. */
+async function mountGuarded(outside = false): Promise<{ active: Ref<string>; asked: string[]; mounts: number[] }> {
+  const active = ref('prices')
+  const asked: string[] = []
+  const mounts = [0]
+  attach(() => [
+    h(ConfirmHost),
+    outside ? h(PageForm) : null,
+    h(
+      PageTabs,
+      {
+        tabs: TABS,
+        modelValue: active.value,
+        'onUpdate:modelValue': (v: string) => {
+          asked.push(v)
+          active.value = v
+        },
+      },
+      () =>
+        active.value === 'prices' && !outside
+          ? h(Editor, { onVnodeMounted: () => (mounts[0] = (mounts[0] ?? 0) + 1) })
+          : h('p', `panel ${active.value}`),
+    ),
+  ])
+  await flushPromises()
+  return { active, asked, mounts }
+}
+
+async function type(text: string): Promise<void> {
+  const area = document.querySelector<HTMLTextAreaElement>('textarea')
+  if (!area) throw new Error('no editor')
+  area.value = text
+  area.dispatchEvent(new Event('input'))
+  await flushPromises()
+}
+const question = () => document.querySelector<HTMLElement>('[role="alertdialog"]')
+const press = async (label: string) => {
+  const b = [...(question()?.querySelectorAll('button') ?? [])].find((x) => x.textContent.trim() === label)
+  if (!b) throw new Error(`no button ${label}`)
+  b.click()
+  await flushPromises()
+  await new Promise((resolve) => window.setTimeout(resolve, 0)) // the dialog gives focus back on a timer
+  await flushPromises()
+}
+
+describe('[L9.M-1] [CAP-UI-UNSAVED-GUARD] [INV-33] a tab switch with unsaved edits asks first', () => {
+  it('Cancel keeps the tab, the same panel and the edit, with focus on the open tab', async () => {
+    const { active, asked, mounts } = await mountGuarded()
+    await type('rule: rent')
+    tab('Statement').focus()
+    tab('Statement').click()
+    await flushPromises()
+    expect(question()?.textContent).toContain('Discard unsaved changes?')
+    expect(document.activeElement?.textContent.trim()).toBe('Cancel')
+    expect(asked).toEqual([]) // nothing is asked of the parent before the answer
+    await press('Cancel')
+    expect(asked).toEqual([])
+    expect(active.value).toBe('prices')
+    expect(mounts[0]).toBe(1) // not remounted
+    expect(document.querySelector('textarea')?.value).toBe('rule: rent')
+    expect(document.activeElement).toBe(tab('Prices'))
+  })
+
+  it('Discard opens the new tab once, with focus on it', async () => {
+    const { active, asked } = await mountGuarded()
+    await type('rule: rent')
+    tab('Statement').click()
+    await flushPromises()
+    await press('Discard')
+    expect(asked).toEqual(['statement'])
+    expect(active.value).toBe('statement')
+    expect(document.activeElement).toBe(tab('Statement'))
+  })
+
+  it('an arrow key asks without moving focus; Cancel leaves focus on the open tab', async () => {
+    const { active } = await mountGuarded()
+    await type('rule: rent')
+    tab('Prices').focus()
+    await key(tab('Prices'), 'ArrowRight')
+    expect(question()).not.toBeNull()
+    await press('Cancel')
+    expect(active.value).toBe('prices')
+    expect(document.activeElement).toBe(tab('Prices'))
+  })
+
+  it('one question per press: a second request while it asks is ignored', async () => {
+    const { asked } = await mountGuarded()
+    await type('rule: rent')
+    tab('Statement').click()
+    await flushPromises()
+    tab('Setup & metadata').click()
+    await key(tab('Prices'), 'End')
+    expect(document.querySelectorAll('[role="alertdialog"]')).toHaveLength(1)
+    await press('Discard')
+    expect(asked).toEqual(['statement'])
+  })
+
+  it('a clean panel switches at once, asking nothing', async () => {
+    const { active } = await mountGuarded()
+    tab('Statement').click()
+    await flushPromises()
+    expect(question()).toBeNull()
+    expect(active.value).toBe('statement')
+  })
+
+  it('an editor outside the tabs is not asked about: a tab switch does not unmount it', async () => {
+    const { active } = await mountGuarded(true)
+    await type('rule: rent')
+    tab('Statement').click()
+    await flushPromises()
+    expect(question()).toBeNull()
+    expect(active.value).toBe('statement')
   })
 })

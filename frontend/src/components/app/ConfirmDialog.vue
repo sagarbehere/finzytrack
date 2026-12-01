@@ -26,6 +26,8 @@ const props = defineProps<{
   strip?: { title: string; body: string | null } | null
   /** A new value asks again: focus back to the safe button. */
   asked?: number
+  /** Where focus goes when it closes, read then; by default back to what opened it (S0202). */
+  returnFocus?: (() => HTMLElement | null) | null
 }>()
 const open = defineModel<boolean>('open', { default: false })
 const emit = defineEmits<{ confirm: [] }>()
@@ -47,6 +49,13 @@ function onAction(e: MouseEvent): void {
   emit('confirm')
 }
 const footer = ref<HTMLElement | null>(null)
+
+function onCloseFocus(e: Event): void {
+  const to = props.returnFocus?.() ?? null
+  if (to === null) return
+  e.preventDefault()
+  to.focus()
+}
 watch(
   () => [props.title, props.body, props.asked] as const,
   () => {
@@ -62,6 +71,7 @@ watch(
       class="bg-card gap-4 sm:max-w-md"
       v-bind="contentAttrs"
       @interact-outside="keepOpenForToasts"
+      @close-auto-focus="onCloseFocus"
     >
       <PopupLayer>
         <DialogHeader>

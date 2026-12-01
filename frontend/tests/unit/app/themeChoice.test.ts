@@ -13,6 +13,9 @@ function fakeStorage(initial: Record<string, string> = {}): Storage & { data: Re
     write: (key, value) => {
       data[key] = JSON.stringify(value)
     },
+    remove: (key) => {
+      Reflect.deleteProperty(data, key)
+    },
   }
 }
 

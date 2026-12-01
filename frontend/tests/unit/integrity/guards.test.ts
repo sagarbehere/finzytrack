@@ -12,26 +12,20 @@
 // Interface: `components/app/` primitives named by ADR-0035 and ARCHITECTURE.md §3.1. Decided by S0197 (ADR-0035,
 // amendment of 2026-11-30): `ConfirmHost.vue`, `useConfirm.ts` with ConfirmDialog's option names (`title`, `body`,
 // `action`, `safe`, `destructive`), `DialogShell.vue` (`open`, `dirty`); and by S0200 (amendment of 2026-12-01)
-// `PageTabs.vue` (`tabs`, `modelValue`; controlled, a click asks through `update:modelValue`). Still assumed, not
-// decided (batch 4): `useUnsavedGuard.ts` with its `confirmLeave()` (what the router's leave hook calls); the two
-// pending tests wait only on that file. In the tab test the parent takes every request, so batch 4's guard is asked
-// by PageTabs (or the guard's registry) before it emits.
+// `PageTabs.vue` (`tabs`, `modelValue`; controlled, a click asks through `update:modelValue`); and by S0202 (amendment
+// of 2026-12-01, batch 4) `useUnsavedGuard.ts` with its `confirmLeave()`. In the tab test the parent takes every
+// request, so the guard is asked by PageTabs before it emits.
 import { flushPromises, mount } from '@vue/test-utils'
 import { describe, expect, it } from 'vitest'
-import { type Component, defineComponent, h, ref, type Ref, type VNodeChild } from 'vue'
+import { defineComponent, h, ref, type VNodeChild } from 'vue'
 
 import ConfirmHost from '../../../src/components/app/ConfirmHost.vue'
 import DialogShell from '../../../src/components/app/DialogShell.vue'
+import PageTabs from '../../../src/components/app/PageTabs.vue'
 import { useConfirm } from '../../../src/components/app/useConfirm'
-import { fixme, planned } from '../../fixme'
+import { useUnsavedGuard, type UnsavedGuard as Guard } from '../../../src/components/app/useUnsavedGuard'
 import { rulesTabFixture } from './rulesTabFixture'
 
-interface Guard {
-  confirmLeave(): Promise<boolean>
-}
-type Default = { default: Component }
-
-const APP = '/src/components/app'
 const focusedText = (): string => document.activeElement?.textContent.trim() ?? ''
 const button = (label: string): HTMLElement => {
   const found = [...document.querySelectorAll('button')].find((b) => b.textContent.trim() === label)
@@ -58,99 +52,86 @@ describe('safe confirm and unsaved guards (P1)', () => {
     wrapper.unmount()
   })
 
-  fixme(
-    { id: 'L9.M-3', due: 'M2', reason: 'capability not built' },
-    'one guard covers reload, route leave and dialog close, and only while dirty',
-    async () => {
-      const { useUnsavedGuard } = await planned<{ useUnsavedGuard: (dirty: Ref<boolean>) => Guard }>(
-        `${APP}/useUnsavedGuard`,
-      )
-      const dirty = ref(true)
-      const open = ref(true)
-      let guard: Guard | undefined
-      const wrapper = mountHost(() => {
-        guard = useUnsavedGuard(dirty)
-        return () => [
-          h(ConfirmHost),
-          h(
-            DialogShell,
-            {
-              open: open.value,
-              dirty: dirty.value,
-              title: 'Budget',
-              'onUpdate:open': (v: boolean) => (open.value = v),
-            },
-            () => h('p', 'draft budget'),
-          ),
-        ]
-      })
-      const reload = (): boolean => {
-        const event = new Event('beforeunload', { cancelable: true })
-        window.dispatchEvent(event)
-        return event.defaultPrevented
-      }
-
-      expect(reload()).toBe(true) // reload and window close
-      const leave = guard?.confirmLeave() // route leave
-      await flushPromises()
-      expect(focusedText()).toBe('Cancel')
-      button('Cancel').click()
-      expect(await leave).toBe(false)
-      document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true })) // dialog close
-      await flushPromises()
-      button('Cancel').click()
-      await flushPromises()
-      expect(open.value).toBe(true) // the draft dialog stays open
-
-      dirty.value = false
-      await flushPromises()
-      expect(reload()).toBe(false)
-      expect(await guard?.confirmLeave()).toBe(true) // clean: no question asked
-      wrapper.unmount()
-    },
-  )
-
-  fixme(
-    { id: 'L9.M-1', due: 'M2', reason: 'capability not built' },
-    'switching tabs with unsaved edits asks first, and Cancel keeps the edits',
-    async () => {
-      const PageTabs = (await planned<Default>(`${APP}/PageTabs.vue`)).default
-      const { useUnsavedGuard } = await planned<{ useUnsavedGuard: (dirty: Ref<boolean>) => Guard }>(
-        `${APP}/useUnsavedGuard`,
-      )
-      const RulesTab = rulesTabFixture(useUnsavedGuard) // a dirty editor that registers the guard itself
-      const active = ref('rules')
-      const wrapper = mountHost(() => () => [
+  it('[L9.M-3] one guard covers reload, route leave and dialog close, and only while dirty', async () => {
+    const dirty = ref(true)
+    const open = ref(true)
+    let guard: Guard | undefined
+    const wrapper = mountHost(() => {
+      guard = useUnsavedGuard(dirty)
+      return () => [
         h(ConfirmHost),
         h(
-          PageTabs,
+          DialogShell,
           {
-            tabs: [
-              { id: 'rules', label: 'Rules' },
-              { id: 'general', label: 'General' },
-            ],
-            modelValue: active.value,
-            'onUpdate:modelValue': (v: string) => (active.value = v),
+            open: open.value,
+            dirty: dirty.value,
+            title: 'Budget',
+            'onUpdate:open': (v: boolean) => (open.value = v),
           },
-          () => (active.value === 'rules' ? h(RulesTab) : h('p', 'general')),
+          () => h('p', 'draft budget'),
         ),
-      ])
+      ]
+    })
+    const reload = (): boolean => {
+      const event = new Event('beforeunload', { cancelable: true })
+      window.dispatchEvent(event)
+      return event.defaultPrevented
+    }
+    await flushPromises() // the dialog has opened (S0202: a leave is a user's act after it shows)
 
-      const area = document.querySelector<HTMLTextAreaElement>('textarea')
-      if (!area) throw new Error('no editor')
-      area.value = 'rule: groceries and rent' // the unsaved edit
-      area.dispatchEvent(new Event('input'))
-      await flushPromises()
-      button('General').click()
-      await flushPromises()
-      expect(focusedText()).toBe('Cancel')
-      button('Cancel').click()
-      await flushPromises()
+    expect(reload()).toBe(true) // reload and window close
+    const leave = guard?.confirmLeave() // route leave
+    await flushPromises()
+    expect(focusedText()).toBe('Cancel')
+    button('Cancel').click()
+    expect(await leave).toBe(false)
+    await flushPromises() // the question has closed
+    document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true })) // dialog close
+    await flushPromises()
+    button('Cancel').click()
+    await flushPromises()
+    expect(open.value).toBe(true) // the draft dialog stays open
 
-      expect(active.value).toBe('rules')
-      // the typed edit survives: a tab that was unmounted and remounted would show its initial text again
-      expect(document.querySelector<HTMLTextAreaElement>('textarea')?.value).toBe('rule: groceries and rent')
-      wrapper.unmount()
-    },
-  )
+    dirty.value = false
+    await flushPromises()
+    expect(reload()).toBe(false)
+    expect(await guard?.confirmLeave()).toBe(true) // clean: no question asked
+    wrapper.unmount()
+  })
+
+  it('[L9.M-1] switching tabs with unsaved edits asks first, and Cancel keeps the edits', async () => {
+    const RulesTab = rulesTabFixture(useUnsavedGuard) // a dirty editor that registers the guard itself
+    const active = ref('rules')
+    const wrapper = mountHost(() => () => [
+      h(ConfirmHost),
+      h(
+        PageTabs,
+        {
+          tabs: [
+            { id: 'rules', label: 'Rules' },
+            { id: 'general', label: 'General' },
+          ],
+          modelValue: active.value,
+          'onUpdate:modelValue': (v: string) => (active.value = v),
+        },
+        () => (active.value === 'rules' ? h(RulesTab) : h('p', 'general')),
+      ),
+    ])
+
+    const area = document.querySelector<HTMLTextAreaElement>('textarea')
+    if (!area) throw new Error('no editor')
+    area.value = 'rule: groceries and rent' // the unsaved edit
+    area.dispatchEvent(new Event('input'))
+    await flushPromises()
+    button('General').click()
+    await flushPromises()
+    expect(focusedText()).toBe('Cancel')
+    button('Cancel').click()
+    await flushPromises()
+
+    expect(active.value).toBe('rules')
+    // the typed edit survives: a tab that was unmounted and remounted would show its initial text again
+    expect(document.querySelector<HTMLTextAreaElement>('textarea')?.value).toBe('rule: groceries and rent')
+    wrapper.unmount()
+  })
 })

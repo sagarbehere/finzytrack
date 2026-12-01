@@ -11,7 +11,10 @@
 // or a quit runs, the others only once the shell is active; Esc is Stay while a switch offers it (D1). ⌘O opens the
 // switcher list (S0196); a boot screen's or a switch end's "Open another workspace" opens it too; a switch that starts
 // closes it. The toasts (S0198): one ToastHost; ⌥T reaches them; the error path's errors show there; every toast
-// closes when the open workspace changes.
+// closes when the open workspace changes. Unsaved edits (S0202): a row of the switcher list asks "Discard unsaved
+// changes?" before its press, so nothing is unmounted before the user answered (L8-14); a leave question still open
+// when a switch's or a quit's screen takes the page is ended (answered "stay") and nothing follows from it; the
+// lost-edits flag and its notice at the next start are `unsavedFlag.ts`'s (BL-0097).
 import { computed, nextTick, ref, shallowRef, watch, watchEffect } from 'vue'
 import { useRoute } from 'vue-router'
 
@@ -19,11 +22,13 @@ import ConfirmHost from '../../components/app/ConfirmHost.vue'
 import PopupLayer from '../../components/app/PopupLayer.vue'
 import ToastHost from '../../components/app/ToastHost.vue'
 import { dismissAllToasts, focusToasts } from '../../components/app/useToasts'
+import { abortLeaveQuestions, confirmLeaveAll } from '../../components/app/useUnsavedGuard'
 import { TooltipProvider } from '../../components/ui/tooltip'
 import BootScreen from '../boot/BootScreen.vue'
 import { useErrors } from '../errors'
 import { showErrorToasts } from '../errors/toasts'
 import { useNotices } from '../notices'
+import { browserStorage } from '../../platform/storage'
 import { bootHeading, useBoot, type ShellBoot } from '../boot/useBoot'
 import QuitScreen from '../quit/QuitScreen.vue'
 import { useQuit } from '../quit/useQuit'
@@ -37,6 +42,7 @@ import type { PageId } from './pages'
 import { usePlatform } from './platform'
 import ShortcutsDialog from './ShortcutsDialog.vue'
 import TopBar from './TopBar.vue'
+import { useUnsavedFlag } from './unsavedFlag'
 import { useShellActions } from './useShellActions'
 import { useShortcuts } from './useShortcuts'
 
@@ -138,13 +144,24 @@ watch(busy, (now) => {
   if (now) workspaceOpen.value = false
 })
 
-/** A row of the switcher list: a switch to its key, sent once (S0195's press); a refusal shows in the list. */
-function openFromList(key: string): void {
+/** A row of the switcher list: a switch to its key, sent once (S0195's press) and only after the unsaved-edits question
+ * was answered Discard (or there were none); a refusal shows in the list. */
+async function openFromList(key: string): Promise<void> {
   listRefusal.value = null
+  if (!(await confirmLeaveAll())) return
   sw.open(key, { retry: false }, (strip) => {
     listRefusal.value = strip
   })
 }
+// The page is gone (a switch's or a quit's screen took it): a leave question about it ends, answered "stay".
+watch(
+  () => ready.value === null,
+  (gone) => {
+    if (gone) abortLeaveQuestions()
+  },
+)
+// BL-0097: the lost-edits notice at the start, and the flag while there are unsaved edits.
+useUnsavedFlag(browserStorage(), notices, () => ready.value?.workspace.name ?? null)
 const topBar = ref<InstanceType<typeof TopBar> | null>(null)
 const main = ref<HTMLElement | null>(null)
 const sidebar = ref<InstanceType<typeof AppSidebar> | null>(null)
@@ -187,8 +204,9 @@ const switchProblem = computed(() => {
 })
 
 function goFromSearch(page: PageId): void {
-  actions.goTo(page)
-  void nextTick(() => main.value?.focus())
+  void actions.goTo(page).then((opened) => {
+    if (opened) void nextTick(() => main.value?.focus())
+  })
 }
 
 function run(action: ShortcutAction): void {
@@ -205,7 +223,7 @@ function run(action: ShortcutAction): void {
     return
   }
   if (action.kind === 'refresh') {
-    actions.refresh()
+    void actions.refresh()
     return
   }
   if (action.kind === 'escape') {
@@ -215,7 +233,7 @@ function run(action: ShortcutAction): void {
   if (ready.value === null) return
   switch (action.kind) {
     case 'page':
-      actions.goTo(action.page)
+      void actions.goTo(action.page)
       return
     case 'search':
       topBar.value?.focusSearch()
@@ -265,7 +283,7 @@ useShortcuts(apple, run)
         :workspace="workspace"
         :list-refusal="listRefusal"
         :return-focus="!busy"
-        @open-workspace="openFromList($event)"
+        @open-workspace="void openFromList($event)"
       />
       <div class="flex min-w-0 flex-1 flex-col">
         <TopBar ref="topBar" :active="ready !== null" @go="goFromSearch" />

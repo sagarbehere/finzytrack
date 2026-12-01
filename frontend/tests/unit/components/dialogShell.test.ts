@@ -9,6 +9,7 @@ import { defineComponent, h, ref, type VNodeChild } from 'vue'
 import ConfirmHost from '../../../src/components/app/ConfirmHost.vue'
 import DialogShell from '../../../src/components/app/DialogShell.vue'
 import { DISCARD_CHANGES } from '../../../src/components/app/useConfirm'
+import { hasUnsavedChanges } from '../../../src/components/app/useUnsavedGuard'
 
 const mounted: VueWrapper[] = []
 afterEach(() => {
@@ -256,5 +257,34 @@ describe('[L9-04] a busy dialog', () => {
     expect(question()).toBeNull()
     expect(open.value).toBe(true)
     expect(shell()?.getAttribute('aria-busy')).toBe('true')
+  })
+})
+
+// [BL-0350] S0197 verifier round 2, F1: a second close request while the question is open used to replace the shell's
+// abort controller, so a caller that then closed the form left the question on screen with no form behind it.
+describe('[BL-0350] [CAP-UI-UNSAVED-GUARD] a second close request and the guard', () => {
+  it('a second close request while it asks, then the caller closes the form: no question is left', async () => {
+    const { open } = await mountForm({ dirty: true })
+    closeButton().click()
+    await flushPromises()
+    document.getElementById('footer-cancel')?.click() // the second request (modal question: from code)
+    await flushPromises()
+    expect(question()).not.toBeNull()
+    open.value = false // a save finished
+    await flushPromises()
+    expect(shell()).toBeNull()
+    expect(question()).toBeNull()
+  })
+
+  it('an open dirty dialog counts as unsaved changes for a reload, a route leave and a switch; closed or clean, not', async () => {
+    const { open, dirty } = await mountForm({ dirty: true })
+    expect(hasUnsavedChanges.value).toBe(true)
+    dirty.value = false
+    await flushPromises()
+    expect(hasUnsavedChanges.value).toBe(false)
+    dirty.value = true
+    open.value = false
+    await flushPromises()
+    expect(hasUnsavedChanges.value).toBe(false)
   })
 })

@@ -18,6 +18,7 @@ export interface ConfirmOptions {
 
 interface Question {
   readonly options: ConfirmOptions
+  readonly returnFocus?: () => HTMLElement | null
   readonly resolve: (answer: boolean) => void
 }
 
@@ -55,9 +56,12 @@ export function releaseHost(id: symbol): void {
 }
 
 /** How a caller may end its own question: `signal` aborted answers it false and closes it (DialogShell, when its
- * caller closes the form under the question; S0197 verifier V3). */
+ * caller closes the form under the question; S0197 verifier V3). `returnFocus`: where focus goes when the question
+ * closes, read then (after the answer took effect), instead of back to the element that had it when it opened
+ * (PageTabs: the open tab, which is the new one after Discard; S0202). */
 export interface AskOptions {
   signal?: AbortSignal
+  returnFocus?: () => HTMLElement | null
 }
 
 /** Ask one question; the promise resolves with the user's answer. Called in a component's setup, its open question is
@@ -87,6 +91,7 @@ export function useConfirm(): (options: ConfirmOptions, ask?: AskOptions) => Pro
       }
       const question: Question = {
         options,
+        ...(ask.returnFocus ? { returnFocus: ask.returnFocus } : {}),
         resolve: (answer) => {
           mine.delete(question)
           resolve(answer)

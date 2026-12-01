@@ -4,10 +4,11 @@
 // Every close request (Esc, an outside click, the close button, the footer's `close`) takes one path, `requestClose`:
 // while `busy` it is ignored; while `dirty` it asks "Discard unsaved changes?" through `useConfirm` (Cancel focused)
 // and closes only on Discard, so a typed draft is never dropped by a stray key or click; otherwise it closes. One
-// question at a time: a close request while it asks does nothing (useConfirm answers a second question false). Focus starts on the first focusable element inside,
-// stays inside while open, and goes back to the opener on close (Reka's dialog). The guard of a route leave, a reload
-// or a tab switch is `useUnsavedGuard`'s (batch 4), which asks the same question. A press on a toast is not an outside
-// click (S0198, D6i), and the toasts' timers wait while it is open. Content taller than the window scrolls in the body
+// question at a time: a close request while it asks does nothing (BL-0350). Focus starts on the first focusable element
+// inside, stays inside while open, and goes back to the opener on close (Reka's dialog). The guard of a route leave, a
+// reload or a tab switch is `useUnsavedGuard`'s (S0202), which asks the same question; this shell registers `open &&
+// dirty` there, so an open dialog with unsaved input also counts for a reload, a route leave, a tab switch and a
+// workspace switch. A press on a toast is not an outside click (S0198, D6i), and the toasts' timers wait while it is open. Content taller than the window scrolls in the body
 // (the header and footer stay); the dialog's popup layer sits outside that scroller (L9.M-6, S0200), so a tooltip in
 // the dialog stays in the dialog and is not clipped. A body that scrolls and holds nothing focusable (the `?` list on a
 // short window) is itself a Tab stop, named by the title, so the keyboard can scroll it (WCAG 2.1.1; axe's
@@ -20,6 +21,7 @@ import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, D
 import { keepOpenForToasts, useModalPresence } from './modalPresence'
 import PopupLayer from './PopupLayer.vue'
 import { DISCARD_CHANGES, useConfirm } from './useConfirm'
+import { useUnsavedGuard } from './useUnsavedGuard'
 
 const props = defineProps<{
   title: string
@@ -35,6 +37,7 @@ const open = defineModel<boolean>('open', { default: false })
 const slots = defineSlots<{ default?: () => unknown; footer?: (scope: { close: () => void }) => unknown }>()
 
 const confirm = useConfirm()
+useUnsavedGuard(computed(() => open.value && props.dirty))
 // While open, the toasts' timers wait (S0198, D6i); a press on a toast is not a close request.
 useModalPresence(open)
 /** Ends the discard question when the caller closes the form under it (a save finished, a server event; S0197
@@ -50,7 +53,9 @@ async function requestClose(): Promise<void> {
     open.value = false
     return
   }
-  // A second request while the question is open asks nothing more: useConfirm answers it false at once.
+  // A second request while the question is open asks nothing more and leaves the first question tied to the form, so
+  // the caller's `open = false` still ends it (BL-0350).
+  if (asking !== null) return
   const controller = new AbortController()
   asking = controller
   const yes = await confirm(DISCARD_CHANGES, { signal: controller.signal })

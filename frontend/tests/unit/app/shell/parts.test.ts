@@ -22,6 +22,9 @@ const memory = (data: Record<string, unknown> = {}): Storage => ({
   write: (k, v) => {
     data[k] = v
   },
+  remove: (k) => {
+    data[k] = undefined
+  },
 })
 
 describe('[CAP-UI-NAV] the pages', () => {

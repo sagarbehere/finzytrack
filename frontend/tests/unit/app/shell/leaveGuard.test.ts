@@ -1,0 +1,192 @@
+// [L9.M-3] [L8-14] [CAP-UI-UNSAVED-GUARD] [CAP-WS-SWITCH] [INV-33] Leaving a page with unsaved edits, in the real shell
+// and router over a fake sidecar (S0202; the owner's answer of 2026-12-01, "Two buttons everywhere (Recommended)"):
+// a page change (a sidebar link, a page shortcut, Back), ⌘R and Refresh, and a row of the ⌘O switcher list ask
+// "Discard unsaved changes?" first, Cancel focused. Cancel keeps the page and its edits and sends nothing; Discard
+// leaves. With no unsaved edits nothing is asked. A leave question still open when a switch's screen takes the page
+// is ended, and nothing follows from it. The page holding edits is stood in for by a component that registers a guard
+// (no M2 page has a form yet).
+import { flushPromises, mount, type VueWrapper } from '@vue/test-utils'
+import type { QueryClient } from '@tanstack/vue-query'
+import { afterEach, describe, expect, it, vi } from 'vitest'
+import { defineComponent, ref, type Ref } from 'vue'
+
+import { useUnsavedGuard } from '../../../../src/components/app/useUnsavedGuard'
+import { switchAnswers as S } from '../../fixtures/switch'
+import { fakeServer, key, mountShell, routes, settle, unmountAll } from '../switch/shell'
+
+const editors: VueWrapper[] = []
+afterEach(() => {
+  for (const w of editors.splice(0)) w.unmount()
+  unmountAll()
+  window.localStorage.clear()
+  vi.restoreAllMocks()
+})
+
+/** An editor somewhere on the page whose edits are unsaved while `dirty`. */
+function editor(dirty: Ref<boolean>): void {
+  editors.push(
+    mount(
+      defineComponent({
+        setup() {
+          useUnsavedGuard(dirty)
+          return () => null
+        },
+      }),
+    ),
+  )
+}
+
+const question = () => document.querySelector<HTMLElement>('[role="alertdialog"]')
+async function answer(label: string): Promise<void> {
+  const b = [...(question()?.querySelectorAll('button') ?? [])].find((x) => x.textContent.trim() === label)
+  if (!b) throw new Error(`no button ${label}`)
+  b.click()
+  await settle()
+}
+const link = (name: string) =>
+  [...document.querySelectorAll<HTMLAnchorElement>('nav[aria-label="Main"] a')].find((a) =>
+    a.textContent.includes(name),
+  ) ?? null
+
+async function shell(over: Parameters<typeof routes>[0] = {}) {
+  const server = fakeServer(routes(over))
+  const wrapper = await mountShell(server)
+  const path = () => wrapper.vm.$router.currentRoute.value.fullPath
+  return { server, wrapper, path }
+}
+
+describe('[L9.M-3] [CAP-UI-UNSAVED-GUARD] [INV-33] leaving the page', () => {
+  it('a sidebar link asks with Cancel focused; Cancel stays on the page, Discard opens the other page', async () => {
+    const { path } = await shell()
+    editor(ref(true))
+    link('Budgets')?.click()
+    await settle()
+    expect(question()?.textContent).toContain('Discard unsaved changes?')
+    expect(document.activeElement?.textContent.trim()).toBe('Cancel')
+    await answer('Cancel')
+    expect(path()).toBe('/accounts')
+    link('Budgets')?.click()
+    await settle()
+    await answer('Discard')
+    expect(path()).toBe('/budgets')
+  })
+
+  it('a page shortcut (⌘3) asks the same question', async () => {
+    const { path } = await shell()
+    editor(ref(true))
+    key('3', { metaKey: true })
+    await settle()
+    expect(question()).not.toBeNull()
+    await answer('Cancel')
+    expect(path()).toBe('/accounts')
+  })
+
+  it('Back asks; Cancel keeps the page', async () => {
+    const { wrapper, path } = await shell()
+    await wrapper.vm.$router.push('/budgets')
+    await settle()
+    editor(ref(true))
+    wrapper.vm.$router.back()
+    await settle()
+    expect(question()).not.toBeNull()
+    await answer('Cancel')
+    expect(path()).toBe('/budgets')
+  })
+
+  it('with no unsaved edits it asks nothing; a query change on the same page asks nothing either', async () => {
+    const { wrapper, path } = await shell()
+    const dirty = ref(false)
+    editor(dirty)
+    link('Budgets')?.click()
+    await settle()
+    expect(question()).toBeNull()
+    expect(path()).toBe('/budgets')
+    dirty.value = true
+    await wrapper.vm.$router.push('/budgets?tab=general')
+    await settle()
+    expect(question()).toBeNull()
+    expect(path()).toBe('/budgets?tab=general')
+  })
+})
+
+describe('[L9.M-3] [CAP-UI-UNSAVED-GUARD] ⌘R and Refresh', () => {
+  it('ask with unsaved edits: Cancel does not reload; Discard reloads and leaves no lost-edits flag', async () => {
+    const reload = vi.spyOn(window.location, 'reload').mockImplementation(() => undefined)
+    await shell()
+    editor(ref(true))
+    expect(window.localStorage.getItem('ft/v1/app/unsaved')).toBe('{"workspace":"Personal"}')
+    key('r', { metaKey: true })
+    await settle()
+    expect(question()).not.toBeNull()
+    await answer('Cancel')
+    expect(reload).not.toHaveBeenCalled()
+    const refresh = document.querySelector<HTMLElement>('button[aria-label^="Refresh page"]')
+    refresh?.click()
+    await settle()
+    await answer('Discard')
+    expect(reload).toHaveBeenCalledTimes(1)
+    expect(window.localStorage.getItem('ft/v1/app/unsaved')).toBeNull()
+  })
+
+  it('reload at once with no unsaved edits', async () => {
+    const reload = vi.spyOn(window.location, 'reload').mockImplementation(() => undefined)
+    await shell()
+    editor(ref(false))
+    key('r', { metaKey: true })
+    await settle()
+    expect(question()).toBeNull()
+    expect(reload).toHaveBeenCalledTimes(1)
+  })
+})
+
+describe('[L8-14] [CAP-WS-SWITCH] [INV-33] a switch from the list asks before it closes the page', () => {
+  const list = () => document.querySelector<HTMLElement>('[role="dialog"][aria-label="Workspaces"]')
+  const row = (name: string) =>
+    [...(list()?.querySelectorAll('button') ?? [])].find((b) => b.textContent.includes(name)) ?? null
+  const OPEN = 'POST /api/workspaces/bbbbbbbbbbbbbbbb/open'
+
+  async function pressBusiness(): Promise<void> {
+    key('o', { metaKey: true })
+    await settle()
+    row('Business')?.focus()
+    row('Business')?.click()
+    await settle()
+  }
+
+  it('Cancel sends nothing, keeps the list and the page, and gives focus back to the row; Discard sends one press', async () => {
+    const { server } = await shell({ [OPEN]: [S.ASSESSING] })
+    editor(ref(true))
+    await pressBusiness()
+    expect(question()?.textContent).toContain('Discard unsaved changes?')
+    await answer('Cancel')
+    await new Promise((resolve) => window.setTimeout(resolve, 0)) // the question gives focus back on a timer
+    await settle()
+    expect(server.posts()).toEqual([])
+    expect(list()).not.toBeNull()
+    expect(document.activeElement).toBe(row('Business'))
+    row('Business')?.click()
+    await settle()
+    await answer('Discard')
+    expect(server.posts().map((p) => p.path)).toEqual(['/api/workspaces/bbbbbbbbbbbbbbbb/open'])
+  })
+
+  it('with no unsaved edits the press is sent at once', async () => {
+    const { server } = await shell({ [OPEN]: [S.ASSESSING] })
+    await pressBusiness()
+    expect(question()).toBeNull()
+    expect(server.posts()).toHaveLength(1)
+  })
+
+  it("a switch's screen taking the page while the question is open ends it, and nothing is sent", async () => {
+    const { server, wrapper } = await shell({ [OPEN]: [S.ASSESSING], 'GET /api/switch': [S.IDLE, S.ASSESSING] })
+    editor(ref(true))
+    await pressBusiness()
+    expect(question()).not.toBeNull()
+    const client = wrapper.vm.$.appContext.provides['VUE_QUERY_CLIENT'] as QueryClient
+    await client.invalidateQueries() // the server reports a switch under way (started elsewhere)
+    await settle()
+    await flushPromises()
+    expect(question()).toBeNull()
+    expect(server.posts()).toEqual([])
+  })
+})

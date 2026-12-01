@@ -3,7 +3,17 @@
 // per app (`createNotices`, provided by `installNotices`), never a module-level store (EP-04). Nothing fills it yet:
 // the server's notices and the error sink's history are its sources to come (BL-0331), so the band and the bell stay
 // empty rather than show invented content.
-import { computed, inject, readonly, shallowRef, type App, type ComputedRef, type InjectionKey, type Ref } from 'vue'
+import {
+  computed,
+  inject,
+  provide,
+  readonly,
+  shallowRef,
+  type App,
+  type ComputedRef,
+  type InjectionKey,
+  type Ref,
+} from 'vue'
 
 type NoticeTone = 'warning' | 'error' | 'info'
 
@@ -63,6 +73,11 @@ const noticesKey: InjectionKey<Notices> = Symbol('ft-notices')
 
 export function installNotices(app: App, notices: Notices): void {
   app.provide(noticesKey, notices)
+}
+
+/** For a part with its own store (the dev gallery's notice band, S0202): its children read `notices`. */
+export function provideNotices(notices: Notices): void {
+  provide(noticesKey, notices)
 }
 
 export function useNotices(): Notices {
