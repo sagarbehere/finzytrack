@@ -1034,6 +1034,8 @@ class DocsSelectionInventory(unittest.TestCase):
         "backend/tests/platform/test_save_job.py": ("design/specs/engine-jobs.md",
                                                     "design/generated/engine-job-texts.md"),
         "engine/tests/mirror/test_surface.py": ("design/specs/mirror/surface.toml",),
+        # S0203: "Still working…" is engine-jobs §11's msg:still_working
+        "frontend/tests/unit/components/queryState.test.ts": ("design/generated/engine-job-texts.md",),
     }
     # Hits read by hand that reach nothing in design/: each walk starts inside its own package folder.
     NOT_READERS = {

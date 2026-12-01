@@ -60,7 +60,7 @@ describe('[L9-13] errors become toasts', () => {
       {
         tone: 'error',
         title: 'Something went wrong in Finzytrack.',
-        body: 'Reload the window. If it happens again, report a problem.',
+        body: 'Quit Finzytrack and open it again. If it happens again, report a problem.',
         count: 1,
         sticky: true,
       },
@@ -142,7 +142,7 @@ describe('[BL-0352] the error dialog and Try again (S0203)', () => {
       {
         tone: 'error',
         title: 'Finzytrack received an answer it could not read.',
-        body: 'Reload the window. If it happens again, report a problem.',
+        body: 'Quit Finzytrack and open it again. If it happens again, report a problem.',
         count: 1,
         sticky: true,
       },

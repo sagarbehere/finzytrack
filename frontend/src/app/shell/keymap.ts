@@ -2,7 +2,8 @@
 // (2026-11-29): ⌘1-⌘8 the pages, ⌘, Settings, ⌘K search, ⌘[ and ⌘] back and forward, ⌘R refresh, ⌘O the workspace,
 // `?` the shortcut list, Esc closes; Ctrl instead of ⌘ on Windows and Linux. ⌥T (Alt+T) moves focus to the newest
 // toast (S0198; the owner's pick D5a on the toasts canvas, 2026-12-01). Shortcuts are silent while the user types
-// in a field, except ⌘K (Esc belongs to each field, menu and dialog), and silent inside an open dialog. Pure: a key
+// in a field, except ⌘K (Esc belongs to each field, menu and dialog) and ⌘R, and silent inside an open dialog except
+// ⌘R (S0203). Pure: a key
 // press's facts in, the shell's action (or nothing) out; `useShortcuts` listens and runs the action.
 import { PAGES, SETTINGS, type PageId } from './pages'
 
@@ -45,13 +46,16 @@ const CHORDS: Record<string, ShortcutAction> = {
 }
 
 export function shortcutFor(e: KeyFacts, apple: boolean): ShortcutAction | null {
+  const mod = apple ? e.metaKey && !e.ctrlKey : e.ctrlKey && !e.metaKey
+  // ⌘R is the app's everywhere, in a field and under a dialog too (S0203, E10a; the orchestrator's Q1): it reads the
+  // data on screen again, and the browser's own reload is never its effect.
+  if (mod && !e.altKey && !e.shiftKey && e.key.toLowerCase() === 'r') return { kind: 'refresh' }
   if (e.inDialog) return null
   if (e.altKey) {
     // ⌥T / Alt+T alone: never while typing (⌥T types a character on a Mac), never with another modifier.
     const toasts = e.code === 'KeyT' && !e.metaKey && !e.ctrlKey && !e.shiftKey && !e.inField
     return toasts ? { kind: 'toasts' } : null
   }
-  const mod = apple ? e.metaKey && !e.ctrlKey : e.ctrlKey && !e.metaKey
   if (!mod) {
     // `?` is Shift with / on most layouts; no ⌘ or Ctrl with it.
     if (e.key === '?' && !e.metaKey && !e.ctrlKey && !e.inField) return { kind: 'help' }

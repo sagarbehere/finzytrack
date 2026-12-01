@@ -76,7 +76,7 @@ describe('[L2-06] a call through the API layer', () => {
         class: 'not_found',
         message: 'This address does not exist in this version of Finzytrack.',
         data_safe: true,
-        next_step: 'Reload the window.',
+        next_step: 'Quit Finzytrack and open it again.',
         issues: [],
         retryable: false,
         retry_after_ms: null,

@@ -243,10 +243,40 @@ test.describe('[INV-33] [CAP-UI-NAV] [CAP-UI-HISTORY-BUTTONS] [CAP-UI-SIDEBAR-RE
     await expect(bell).toBeFocused()
   })
 
-  test('⌘R refreshes the page and the shell comes back on the same page', async ({ page }) => {
-    const { mod } = await openShell(page, '/budgets')
-    await page.keyboard.press(`${mod}+r`)
-    await page.waitForLoadState('load')
+  test('[S0203 E10a, Q1] ⌘R reads the data again and never reloads the window, in a field and under a dialog too', async ({
+    page,
+  }) => {
+    const { mod, hint } = await openShell(page, '/budgets')
+    const boots: string[] = []
+    page.on('request', (r) => {
+      if (new URL(r.url()).pathname === '/api/boot') boots.push(r.url())
+    })
+    // A value kept only in the page's memory: a window reload would lose it.
+    await page.evaluate(() => Reflect.set(window, '__ftS0203', 'kept'))
+    // ⌘R reads again; a press while a read is still running joins it (cancelRefetch: false), so each step presses until
+    // a new read is seen
+    const refresh = async () => {
+      const before = boots.length
+      await expect(async () => {
+        await page.keyboard.press(`${mod}+r`)
+        expect(boots.length).toBeGreaterThan(before)
+      }).toPass()
+    }
+    await refresh()
+    const search = page.getByRole('combobox', { name: `Search (${hint('K')})` })
+    await search.focus()
+    await refresh() // in a field
+    await expect(search).toBeFocused()
+    await page.keyboard.press('Escape')
+    await page.locator('main').focus()
+    await page.keyboard.press('?')
+    const list = page.getByRole('dialog', { name: /Keyboard shortcuts/i })
+    await expect(list).toBeVisible()
+    await refresh() // under a dialog
+    await expect(list).toBeVisible()
+    expect(await page.evaluate(() => Reflect.get(window, '__ftS0203') as unknown)).toBe('kept')
+    await page.keyboard.press('Escape')
+    await expect(list).toBeHidden()
     await expect(page).toHaveURL(/\/budgets$/)
     await expect(page.getByRole('heading', { level: 1 })).toHaveText('Budgets')
   })

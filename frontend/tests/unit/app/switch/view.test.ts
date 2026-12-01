@@ -9,6 +9,10 @@ import { bootProblemScreen, splitSentence, switchPollMs, switchShell } from '../
 import { bootAnswers, readyAnswer } from '../../fixtures/boot'
 import { switchAnswers as S } from '../../fixtures/switch'
 
+/** S0203 round 1, V1: "Your ledger files are safe." comes before the next step exactly when the server said data_safe. */
+const safeThen = (p: { data_safe: boolean; next_step: string }): string =>
+  p.data_safe ? `Your ledger files are safe. ${p.next_step}` : p.next_step
+
 function screen(data: SwitchData, acknowledged = false) {
   const shell = switchShell(data, acknowledged)
   if (shell.kind !== 'screen') throw new Error(`no screen: ${shell.kind}`)
@@ -119,7 +123,7 @@ describe('[CAP-WS-SWITCH] the switch screen per answer', () => {
     expect(p).toMatchObject({
       heading: words?.message,
       cause: words?.cause,
-      nextStep: words?.next_step,
+      nextStep: words === undefined || words === null ? words : safeThen(words),
       focus: 'retry',
     })
     expect(p.choices.map((c) => c.action)).toEqual(['retry', 'back'])

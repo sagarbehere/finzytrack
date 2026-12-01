@@ -2,7 +2,8 @@
 // One read's region on a list page (ADR-0035's QueryState; L9-14, BL-0092's read side; S0203, the owner's picks on
 // the batch 5 mock-up, 2026-12-01), under the page's filters. What it shows comes from `useQueryState` (INV-12):
 // - E6a: data whose last re-read failed stays, under a warning strip "Could not update the <noun>. Showing what was
-//   read at 14:32." with Try again (never shown as current, never replaced by an error);
+//   read at 14:32." with Try again (never shown as current, never replaced by an error); for an error Try again
+//   cannot mend, the strip adds the server's message and next step and offers Copy diagnostics instead (S0203 V3);
 // - E5a: a first read that failed: ErrorState in place of the card;
 // - otherwise the card holding one table, its header row (`#head`) kept in every state: E1a skeleton rows while it
 //   loads (a hidden "Loading <noun>…" for screen readers, "Still working…" after the display delay, E2a), the
@@ -12,10 +13,13 @@
 // Keyboard (INV-33): nothing here takes focus by itself. Try again in the error moves focus to the page's heading
 // (`h1` of the enclosing `main`, `tabindex="-1"`) while it reads, and back to Try again if it fails again.
 import { TriangleAlert } from '@lucide/vue'
-import { nextTick, ref, watch } from 'vue'
+import { computed, nextTick, ref, useId, watch } from 'vue'
 
 import { Button } from '../ui/button'
 import { clockTime } from './clockTime'
+import { useCopyDiagnostics } from './diagnostics'
+import DiagnosticsText from './DiagnosticsText.vue'
+import { afterMessage } from './errorFacts'
 import ErrorState from './ErrorState.vue'
 import { STILL_WORKING } from './timing'
 import type { QueryStateView } from './useQueryState'
@@ -40,7 +44,11 @@ defineSlots<{
   default(props: { data: T }): unknown
 }>()
 
+const id = useId()
 const root = ref<HTMLElement | null>(null)
+/** The error of a re-read that failed while data is on screen (E6a), or null. */
+const staleError = computed(() => (props.state.stale.value === null ? null : props.state.error.value))
+const staleCopy = useCopyDiagnostics(() => staleError.value)
 const errorState = ref<InstanceType<typeof ErrorState> | null>(null)
 let pressed = false
 
@@ -73,16 +81,34 @@ watch(
       class="bg-notice-warning text-notice-warning-foreground flex flex-wrap items-center gap-x-3 gap-y-2 rounded-lg px-3.5 py-2.5 text-sm"
     >
       <TriangleAlert class="size-4 shrink-0" aria-hidden="true" />
-      <p role="alert" class="min-w-0 flex-1">
-        Could not update the {{ props.noun }}. Showing what was read at {{ clockTime(props.state.stale.value.readAt) }}.
-      </p>
+      <div role="alert" class="min-w-0 flex-1">
+        <p>
+          Could not update the {{ props.noun }}. Showing what was read at
+          {{ clockTime(props.state.stale.value.readAt) }}.
+        </p>
+        <!-- S0203 V3: an error Try again cannot mend says what happened and what to do, in the server's words -->
+        <p v-if="staleError && !staleError.facts.retryable" class="mt-0.5">
+          {{ staleError.facts.message }} {{ afterMessage(staleError.facts.dataSafe, staleError.facts.nextStep) }}
+        </p>
+      </div>
       <Button
+        v-if="!staleError || staleError.facts.retryable"
         variant="outline"
         size="sm"
         :aria-busy="props.state.fetching.value ? 'true' : 'false'"
         @click="props.state.retry()"
         >Try again</Button
       >
+      <Button v-else-if="staleCopy.text.value !== null" variant="outline" size="sm" @click="void staleCopy.copy()"
+        >Copy diagnostics</Button
+      >
+      <DiagnosticsText
+        v-if="staleCopy.refused.value && staleCopy.text.value !== null"
+        :id="`${id}-stale`"
+        class="basis-full"
+        :text="staleCopy.text.value"
+        :copy-key="staleCopy.copyKey"
+      />
     </div>
     <ErrorState
       v-if="props.state.kind.value === 'error' && props.state.error.value"

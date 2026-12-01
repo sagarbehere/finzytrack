@@ -27,19 +27,19 @@ const clientErrors = {
     errorClass: 'internal',
     retryable: false,
     message: 'Finzytrack received an answer it could not read.',
-    nextStep: 'Reload the window. If it happens again, report a problem.',
+    nextStep: 'Quit Finzytrack and open it again. If it happens again, report a problem.',
   },
   CLIENT_WRONG_WORKSPACE: {
     errorClass: 'conflict',
     retryable: false,
     message: 'The answer came from another workspace than the one this window shows.',
-    nextStep: 'Reload the window.',
+    nextStep: 'Quit Finzytrack and open it again.',
   },
   CLIENT_UNEXPECTED: {
     errorClass: 'internal',
     retryable: false,
     message: 'Something went wrong in Finzytrack.',
-    nextStep: 'Reload the window. If it happens again, report a problem.',
+    nextStep: 'Quit Finzytrack and open it again. If it happens again, report a problem.',
   },
   CLIENT_ABORTED: {
     errorClass: 'aborted',

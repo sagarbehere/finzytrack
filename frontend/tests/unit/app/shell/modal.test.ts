@@ -34,10 +34,21 @@ describe('[L8-29] the shell keys while a dialog is open', () => {
   it('a page shortcut does nothing while a dialog is open, even with focus on the page body', async () => {
     await mountShell(fakeServer(routes({})))
     await openListAndBlur()
-    for (const k of ['3', 'r', '[', ']', 'k', 'o']) key(k, { metaKey: true })
+    for (const k of ['3', '[', ']', 'k', 'o']) key(k, { metaKey: true }) // ⌘R is claimed everywhere (S0203, Q1)
     await settle()
     for (const spy of Object.values(spies)) expect(spy).not.toHaveBeenCalled()
     expect(document.querySelectorAll('[role="dialog"]')).toHaveLength(1) // ⌘O opened no menu over it
+  })
+
+  it('[S0203 Q1] ⌘R reads the data again under an open dialog, which stays; the browser does not reload', async () => {
+    await mountShell(fakeServer(routes({})))
+    await openListAndBlur()
+    const press = new KeyboardEvent('keydown', { key: 'r', metaKey: true, bubbles: true, cancelable: true })
+    window.dispatchEvent(press)
+    await settle()
+    expect(spies.refresh).toHaveBeenCalledOnce()
+    expect(press.defaultPrevented).toBe(true)
+    expect(document.querySelectorAll('[role="dialog"]')).toHaveLength(1)
   })
 
   it("Esc is the dialog's alone: during a switch it closes the dialog and does not press Stay", async () => {

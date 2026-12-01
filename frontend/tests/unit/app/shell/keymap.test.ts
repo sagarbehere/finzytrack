@@ -63,8 +63,8 @@ describe('[INV-33] the shell keymap', () => {
     expect(shortcutFor(mac('?', { shiftKey: true }), true)).toBeNull()
   })
 
-  it('is silent while the user types in a field, except ⌘K', () => {
-    for (const key of ['1', ',', '[', ']', 'r', 'o']) expect(shortcutFor(mac(key, { inField: true }), true)).toBeNull()
+  it('is silent while the user types in a field, except ⌘K and ⌘R', () => {
+    for (const key of ['1', ',', '[', ']', 'o']) expect(shortcutFor(mac(key, { inField: true }), true)).toBeNull()
     expect(shortcutFor({ ...none, key: '?', shiftKey: true, inField: true }, true)).toBeNull()
     expect(shortcutFor(mac('k', { inField: true }), true)).toEqual({ kind: 'search' })
   })
@@ -73,6 +73,15 @@ describe('[INV-33] the shell keymap', () => {
     expect(shortcutFor(mac('1', { inDialog: true }), true)).toBeNull()
     expect(shortcutFor(mac('k', { inDialog: true }), true)).toBeNull()
     expect(shortcutFor({ ...none, key: '?', shiftKey: true, inDialog: true }, true)).toBeNull()
+  })
+
+  it('[S0203 Q1] claims ⌘R / Ctrl+R everywhere, in a field and inside a dialog: the browser never reloads by it', () => {
+    for (const where of [{}, { inField: true }, { inDialog: true }, { inField: true, inDialog: true }]) {
+      expect(shortcutFor(mac('r', where), true)).toEqual({ kind: 'refresh' })
+      expect(shortcutFor(mac('R', where), true)).toEqual({ kind: 'refresh' })
+      expect(shortcutFor({ ...none, key: 'r', ctrlKey: true, ...where }, false)).toEqual({ kind: 'refresh' })
+    }
+    expect(shortcutFor(mac('r', { shiftKey: true }), true)).toBeNull() // ⇧⌘R is not ours
   })
 
   it('[L9-13] maps ⌥T (Alt+T) to the toasts by the key code: on a Mac ⌥T types "†" (S0198, D5a)', () => {

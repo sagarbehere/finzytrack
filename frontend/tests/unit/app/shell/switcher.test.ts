@@ -7,6 +7,10 @@ import { describe, expect, it } from 'vitest'
 import { switcherPress, switcherView } from '../../../../src/app/shell/switcher'
 import { workspacesAnswers as W } from '../../fixtures/workspaces'
 
+/** S0203 round 1, V1: "Your ledger files are safe." comes before the next step exactly when the server said data_safe. */
+const safeThen = (p: { data_safe: boolean; next_step: string }): string =>
+  p.data_safe ? `Your ledger files are safe. ${p.next_step}` : p.next_step
+
 function rows(view: ReturnType<typeof switcherView>) {
   if (view.kind !== 'rows') throw new Error(`not rows: ${view.kind}`)
   return view
@@ -80,7 +84,7 @@ describe('[CAP-WS-SWITCH] the switcher list', () => {
       kind: 'problem',
       heading: problem.message,
       cause: problem.cause,
-      nextStep: problem.next_step,
+      nextStep: safeThen(problem),
     })
   })
 
@@ -89,7 +93,7 @@ describe('[CAP-WS-SWITCH] the switcher list', () => {
     expect(switcherView(undefined, null, true)).toEqual({ kind: 'loading' })
     // Must not pass: rows from an earlier read shown while the list is read again (they may be stale).
     expect(switcherView(W.FOUR, null, true)).toEqual({ kind: 'loading' })
-    const failed = { message: 'The request failed.', nextStep: 'Try again.' }
+    const failed = { message: 'The request failed.', nextStep: 'Try again.', dataSafe: false }
     expect(switcherView(undefined, failed, false)).toEqual({
       kind: 'failed',
       message: 'The request failed.',
@@ -104,7 +108,16 @@ describe('[CAP-WS-SWITCH] the switcher list', () => {
 
   // Must not pass (EP-27; round 1, V2): a failed read that says what happened and not what to do.
   it("a failed read shows the error's next step, not only its message", () => {
-    const v = switcherView(undefined, { message: 'Finzytrack hit an unexpected problem.', nextStep: 'Reload.' }, false)
+    const v = switcherView(
+      undefined,
+      { message: 'Finzytrack hit an unexpected problem.', nextStep: 'Reload.', dataSafe: false },
+      false,
+    )
     expect(v).toMatchObject({ kind: 'failed', nextStep: 'Reload.' })
+  })
+
+  it('[S0203 V1] says "Your ledger files are safe." exactly when the server said data_safe', () => {
+    const safe = switcherView(undefined, { message: 'm.', nextStep: 'Try again.', dataSafe: true }, false)
+    expect(safe).toMatchObject({ nextStep: 'Your ledger files are safe. Try again.' })
   })
 })

@@ -12,7 +12,7 @@ const MAC = {
   platform: 'MacIntel',
   userAgent: 'Mozilla/5.0 (Macintosh) AppleWebKit/605.1.15 (KHTML, like Gecko)',
 } as Navigator
-const facts: DiagnosticsFacts = { appVersion: '0.4.0', page: 'Accounts', appPhase: 'APP_READY', workspaceOpen: true }
+const facts: DiagnosticsFacts = { appVersion: '0.4.0', page: 'accounts', appPhase: 'APP_READY', workspaceOpen: true }
 const AT = 1796135527000 // 2026-12-01 14:32:07 UTC
 
 const user = ['an', 'na'].join('')
@@ -31,7 +31,7 @@ function appError(fields: Partial<ConstructorParameters<typeof AppError>[0]> = {
     retryable: false,
     retryAfterMs: null,
     details: null,
-    correlationId: '7f3c9a1e-52b0-4c1d',
+    correlationId: '019ad7a2-3f10-7c4e-9b21-5e8f0a6d4c13',
     status: 500,
     ...fields,
   })
@@ -43,8 +43,8 @@ describe('[BL-0352] the diagnostics summary', () => {
       'Finzytrack 0.4.0 · macOS · WebKit',
       'Time: 2026-12-01 14:32:07 UTC',
       'Error: INTERNAL (internal) · HTTP 500',
-      'Correlation id: 7f3c9a1e-52b0-4c1d',
-      'Page: Accounts',
+      'Correlation id: 019ad7a2-3f10-7c4e-9b21-5e8f0a6d4c13',
+      'Page: accounts',
       'App: APP_READY · Workspace: open',
       'Log lines: added with Report a problem',
     ])
@@ -93,5 +93,25 @@ describe('[BL-0352] the diagnostics summary', () => {
       expect(text).not.toContain(secret)
     expect(text).toContain('Correlation id: (not shown)')
     expect(text).toContain('Page: (not shown)')
+  })
+})
+
+describe('[INV-23] S0203 round 1, V5: the page and the correlation id have closed shapes', () => {
+  it('a page that is not a route name of the app (a title, a name) is not shown', () => {
+    for (const page of ['Anna Kowalski', 'Accounts', 'Groceries at Anna', 'accounts '])
+      expect(diagnosticsText(appError(), AT, { ...facts, page }, MAC)).toContain('Page: (not shown)')
+    expect(diagnosticsText(appError(), AT, { ...facts, page: 'settings' }, MAC)).toContain('Page: settings')
+  })
+
+  it('a correlation id is shown only as the sidecar issues it (a uuid7, or "unassigned")', () => {
+    const shown = (correlationId: string) => diagnosticsText(appError({ correlationId }), AT, facts, MAC).split('\n')[3]
+    expect(shown('unassigned')).toBe('Correlation id: unassigned')
+    for (const id of [
+      'anna-kowalski',
+      'r1',
+      '019ad7a2-3f10-4c4e-9b21-5e8f0a6d4c13',
+      '019AD7A2-3F10-7C4E-9B21-5E8F0A6D4C13',
+    ])
+      expect(shown(id)).toBe('Correlation id: (not shown)')
   })
 })

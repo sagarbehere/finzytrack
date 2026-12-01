@@ -30,8 +30,20 @@ export const ENGINE_STOPPED: ErrorFacts = {
   nextStep: 'Try again. If it happens again, copy the diagnostics and report a problem.',
   dataSafe: true,
   retryable: true,
-  correlationId: '7f3c9a1e-52b0-4c1d',
+  correlationId: '019ad7a2-3f10-7c4e-9b21-5e8f0a6d4c13',
   status: 503,
+}
+
+/** A read error Try again cannot mend (CLIENT_DECODE's own words, S0203 V3): the strip offers Copy diagnostics. */
+export const UNREADABLE: ErrorFacts = {
+  code: 'CLIENT_DECODE',
+  errorClass: 'internal',
+  message: 'Finzytrack received an answer it could not read.',
+  nextStep: 'Quit Finzytrack and open it again. If it happens again, report a problem.',
+  dataSafe: false,
+  retryable: false,
+  correlationId: null,
+  status: 200,
 }
 
 type Answer = { data: readonly SpecimenRow[] } | { error: ErrorFacts }

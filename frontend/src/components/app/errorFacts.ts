@@ -18,13 +18,20 @@ export interface ErrorFacts {
 /** The sentence added when the server said the user's data is safe (engine-jobs §11, "a read job's engine stopped"). */
 export const DATA_SAFE = 'Your ledger files are safe.'
 
+/** What comes after the message on every screen that shows a server's error or problem (S0203 round 1, V1): "Your
+ * ledger files are safe." exactly when the server said `data_safe` (its texts never say it), then the next step. One
+ * rule for the boot and switch screens, the switch's strips, the toasts, ErrorState and the error dialog. */
+export function afterMessage(dataSafe: boolean, nextStep: string): string {
+  return dataSafe ? `${DATA_SAFE} ${nextStep}` : nextStep
+}
+
 /** The facts shown for a thrown value that is not an error of the app (a bug): CLIENT_UNEXPECTED's own words
  * (src/api/errors.ts; held equal by tests/unit/components/queryState.test.ts). */
 export const UNEXPECTED: ErrorFacts = Object.freeze({
   code: 'CLIENT_UNEXPECTED',
   errorClass: 'internal',
   message: 'Something went wrong in Finzytrack.',
-  nextStep: 'Reload the window. If it happens again, report a problem.',
+  nextStep: 'Quit Finzytrack and open it again. If it happens again, report a problem.',
   dataSafe: false,
   retryable: false,
   correlationId: null,

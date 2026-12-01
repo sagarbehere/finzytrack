@@ -18,6 +18,7 @@ import pytest
 from fastapi import APIRouter, FastAPI
 from jsonschema import Draft202012Validator
 
+from app.api.boot import _coded_problem  # pyright: ignore[reportPrivateUsage]
 from app.api.envelope import Envelope
 from app.api.errors import error_body
 from app.api.routes import declare
@@ -41,7 +42,6 @@ from app.platform.engine_jobs.scheduler import (
     Work,
     WorkResult,
 )
-from app.platform.engine_jobs.text import envelope_words
 from app.platform.errors import (
     EngineStoppedDetails,
     EngineUnavailableDetails,
@@ -304,34 +304,89 @@ def test_an_engine_that_cannot_run_is_engine_unavailable_with_its_reason(scenari
     conforms(app, payload)
 
 
-@pytest.mark.parametrize(
-    "details",
-    [
+AGAIN = "Try again in a moment. If it happens again, copy the diagnostics and report a problem."
+STOPPED_AGAIN = "Try again. If it happens again, copy the diagnostics and report a problem."
+WORDS = [
+    # (details, message on the envelope, cause on the open/switch problem, next step, retryable)
+    (
         EngineUnavailableDetails(reason="stopped_often"),
+        "The ledger engine stopped several times. Saving is off until it works again.",
+        "The ledger engine stopped several times. Saving is off until it works again.",
+        AGAIN,
+        True,
+    ),
+    (
         EngineUnavailableDetails(reason="cannot_start"),
+        "The ledger engine could not start. You can still look at your ledgers; saving changes is off.",
+        "The ledger engine could not start. You can still look at your ledgers; saving changes is off.",
+        AGAIN,
+        True,
+    ),
+    (
         EngineUnavailableDetails(reason="incompatible"),
+        "This installation is damaged.",
+        "This installation is damaged.",
+        "Please reinstall Finzytrack.",
+        False,
+    ),
+    (
         EngineUnavailableDetails(reason="closing"),
+        "Finzytrack is closing.",
+        "Finzytrack is closing.",
+        "No action is needed.",
+        False,
+    ),
+    (
         EngineUnavailableDetails(reason="app_folder_missing"),
+        "Finzytrack's data folder was removed or replaced while Finzytrack was open.",
+        "Finzytrack's data folder was removed or replaced while Finzytrack was open.",
+        "Quit Finzytrack and open it again.",
+        False,
+    ),
+    (
         EngineStoppedDetails(reason="crashed"),
+        "The ledger engine stopped while working on this.",
+        None,
+        STOPPED_AGAIN,
+        True,
+    ),
+    (
         EngineStoppedDetails(reason="killed_by_system"),
-    ],
-    ids=lambda d: f"{type(d).__name__}-{d.reason}",
-)
-def test_S0203_the_edge_words_an_engine_answer_by_its_reason(details: object) -> None:
-    """The envelope's message, next step and Try again for each engine reason are `envelope_words`' (one text path,
-    G1 lens L2-F3); the data-safe sentence is never in the message (the window adds it from `data_safe`)."""
+        "The ledger engine was stopped by the system. This often happens when the computer is low on memory.",
+        "The ledger engine was stopped by the system. This often happens when the computer is low on memory.",
+        STOPPED_AGAIN,
+        True,
+    ),
+]
+
+
+@pytest.mark.parametrize(("details", "message", "cause", "next_step", "retryable"), WORDS, ids=lambda v: str(v)[:40])
+def test_S0203_the_edge_words_an_engine_answer_by_its_reason(
+    details: object, message: str, cause: str | None, next_step: str, retryable: bool
+) -> None:
+    """One rule for the envelope and the open/switch problem (S0203 round 1, V1): each engine reason's words, pinned
+    here as literals; `data_safe` is true for both codes, and the data-safe sentence is never in a text (the window adds
+    it from `data_safe`); the cause never repeats the next step; Try again agrees on both."""
     code = ErrorCode.ENGINE_UNAVAILABLE if isinstance(details, EngineUnavailableDetails) else ErrorCode.ENGINE_STOPPED
     spec = spec_for(code)
     assert spec is not None
-    words = envelope_words(details)
-    assert words is not None
-    body_ = error_body(spec, "r1", None, error(code, details))["error"]
-    assert (body_["message"], body_["next_step"], body_["retryable"]) == (
-        words.message,
-        words.next_step,
-        words.retryable,
+    envelope = error_body(spec, "r1", None, error(code, details))["error"]
+    assert (envelope["message"], envelope["next_step"], envelope["retryable"], envelope["data_safe"]) == (
+        message,
+        next_step,
+        retryable,
+        True,
     )
-    assert "safe" not in body_["message"]
+    problem = _coded_problem(code, details)
+    assert (problem.cause, problem.next_step, problem.retryable, problem.data_safe) == (
+        cause,
+        next_step,
+        retryable,
+        True,
+    )
+    for text in (envelope["message"], envelope["next_step"], problem.message, problem.cause or "", problem.next_step):
+        assert "safe" not in text
+    assert next_step not in (problem.cause or "")
 
 
 def test_S0203_an_error_with_no_engine_reason_keeps_its_registry_words() -> None:

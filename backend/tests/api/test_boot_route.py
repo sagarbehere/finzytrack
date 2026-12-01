@@ -155,10 +155,12 @@ def not_opened(cause: object) -> dict[str, Any]:
     problem = workspace["problem"]
     spec = spec_for(problem["code"])
     assert spec is not None
+    # ENGINE_UNAVAILABLE's Retry is its reason's (S0203 round 1, V1; pinned in test_engine_job_codes.py)
+    retryable = spec.retryable if problem["code"] != "ENGINE_UNAVAILABLE" else problem["retryable"]
     assert (problem["message"], problem["data_safe"], problem["retryable"]) == (
         spec.message,
         spec.data_safe,
-        spec.retryable,
+        retryable,
     )
     assert "not changed" not in (problem["cause"] or "")  # recover-all may have undone a save before the open
     return problem

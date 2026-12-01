@@ -12,7 +12,6 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { defineComponent, h, nextTick, shallowRef, type VNodeChild } from 'vue'
 
 import { clientError, decodeError } from '../../../src/api/errors'
-import { clockTime } from '../../../src/components/app/clockTime'
 import EmptyState from '../../../src/components/app/EmptyState.vue'
 import { UNEXPECTED } from '../../../src/components/app/errorFacts'
 import QueryState from '../../../src/components/app/QueryState.vue'
@@ -282,7 +281,11 @@ describe('[L9-14] reading again with data on screen (E3, E6a)', () => {
     await fail(q)
     expect(text()).toContain('Assets:Bank')
     const strip = document.querySelector('[role="alert"]')?.textContent ?? ''
-    expect(strip).toContain(`Could not update the accounts. Showing what was read at ${clockTime(1_796_135_520_000)}.`)
+    // 2026-12-01 14:32 UTC as the user's local time of day: 14:32 shifted by this run's time-zone offset (arithmetic,
+    // not the app's formatter; EP-29)
+    const minutes = (14 * 60 + 32 - new Date(1_796_135_520_000).getTimezoneOffset() + 24 * 60) % (24 * 60)
+    const expected = `${String(Math.floor(minutes / 60)).padStart(2, '0')}:${String(minutes % 60).padStart(2, '0')}`
+    expect(strip).toContain(`read at ${expected}.`)
     const button = [...document.querySelectorAll('button')].find((b) => b.textContent.trim() === 'Try again')
     button?.click()
     button?.click()
@@ -297,5 +300,47 @@ describe('[BL-0092] one text for "Still working…"', () => {
     const texts = readFileSync(resolve(import.meta.dirname, '../../../../design/generated/engine-job-texts.md'), 'utf8')
     const row = texts.split('\n').find((line) => line.startsWith('| `msg:still_working` |'))
     expect(row?.split('|').at(-2)?.trim()).toBe(STILL_WORKING)
+  })
+})
+
+describe('[L9-14] S0203 round 1', () => {
+  const unmendable = () =>
+    decodeError(503, {
+      error: {
+        code: 'ENGINE_UNAVAILABLE',
+        class: 'unavailable',
+        message: 'This installation is damaged.',
+        data_safe: true,
+        next_step: 'Please reinstall Finzytrack.',
+        issues: [],
+        retryable: false,
+        retry_after_ms: null,
+        details: { reason: 'incompatible' },
+        correlation_id: 'r1',
+      },
+      meta: { request_id: 'r1', workspace_id: null, ledger_version: null, config_version: null },
+    })
+
+  it('V3: a failed re-read Try again cannot mend offers no Try again; the strip says the server words', async () => {
+    const q = fakeQuery()
+    page(q)
+    await arrive(q, ['Assets:Bank'])
+    q.isFetching.value = true
+    await fail(q, unmendable())
+    const buttons = [...document.querySelectorAll('button')].map((b) => b.textContent.trim())
+    expect(buttons).not.toContain('Try again')
+    const strip = document.querySelector('[role="alert"]')?.textContent ?? ''
+    expect(strip).toContain('This installation is damaged. Your ledger files are safe. Please reinstall Finzytrack.')
+    expect(text()).toContain('Assets:Bank')
+  })
+
+  it('V4: a query that does not read (enabled: false) and has nothing shows nothing, never "Still working…"', async () => {
+    const q = fakeQuery()
+    q.isFetching.value = false // Vue Query's state for `enabled: false`
+    page(q)
+    await advance(60_000)
+    expect(text()).not.toContain(STILL_WORKING)
+    expect(skeleton()).toBe(0)
+    expect(card()?.getAttribute('aria-busy')).toBe('false')
   })
 })

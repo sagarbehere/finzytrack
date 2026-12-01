@@ -14,7 +14,7 @@ import { Button } from '../ui/button'
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '../ui/dialog'
 import { useCopyDiagnostics } from './diagnostics'
 import DiagnosticsText from './DiagnosticsText.vue'
-import { DATA_SAFE } from './errorFacts'
+import { afterMessage } from './errorFacts'
 import { keepOpenForToasts, useModalPresence } from './modalPresence'
 import PopupLayer from './PopupLayer.vue'
 import type { DialogError } from './useErrorDialog'
@@ -36,11 +36,10 @@ watch(
     details.value = false
   },
 )
-/** The data-safe sentence when the server said so, then the next step. */
+/** The data-safe sentence when the server said so, then the next step (one rule, `afterMessage`). */
 const description = computed(() => {
   const facts = props.error?.facts
-  if (facts === undefined) return ''
-  return facts.dataSafe ? `${DATA_SAFE} ${facts.nextStep}` : facts.nextStep
+  return facts === undefined ? '' : afterMessage(facts.dataSafe, facts.nextStep)
 })
 const conflict = computed(() => props.error?.facts.errorClass === 'conflict' && props.error.reload !== null)
 

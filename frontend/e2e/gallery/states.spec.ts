@@ -93,7 +93,7 @@ test.describe('[BL-0352] [INV-33] [INV-16] the error dialog, by keyboard', () =>
     await page.keyboard.press('Tab')
     await expect(dialog(page).getByRole('button', { name: 'Details' })).toBeFocused()
     await page.keyboard.press('Enter')
-    await expect(dialog(page).getByText('Correlation id: 7f3c9a1e-52b0-4c1d')).toBeVisible()
+    await expect(dialog(page).getByText('Correlation id: 019ad7a2-3f10-7c4e-9b21-5e8f0a6d4c13')).toBeVisible()
     await page.keyboard.press('Tab')
     const copy = dialog(page).getByRole('button', { name: 'Copy diagnostics' })
     await expect(copy).toBeFocused()

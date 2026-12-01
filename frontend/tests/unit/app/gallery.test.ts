@@ -308,7 +308,15 @@ describe('[L9-14] [BL-0352] the gallery draws the loading, empty and error state
     await flushPromises()
     const section = wrapper.get('section[aria-labelledby="g-states"]')
     const labels = section.findAll('section > p.uppercase').map((p) => p.text())
-    expect(labels).toEqual(['Loading', 'Updating', 'Empty', 'First read failed', 'Update failed', 'Error dialog'])
+    expect(labels).toEqual([
+      'Loading',
+      'Updating',
+      'Empty',
+      'First read failed',
+      'Update failed',
+      'Update failed, no Try again',
+      'Error dialog',
+    ])
     expect(section.text()).toContain('No accounts match this filter.')
     expect(section.text()).toContain('The ledger engine stopped while working on this.')
     expect(section.text()).toContain('Your ledger files are safe.')

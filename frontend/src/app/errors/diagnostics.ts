@@ -10,11 +10,12 @@ import type { ErrorFacts } from '../../components/app/errorFacts'
 import { copyText } from '../../platform/clipboard'
 import { systemName, windowEngine } from '../../platform/os'
 import { utcStamp } from '../../platform/time'
+import { ALL_PAGES } from '../shell/pages'
 
 export interface DiagnosticsFacts {
   /** The app's version (the boot's answer), or null before it answered. */
   readonly appVersion: string | null
-  /** The page's name (its title), or null outside a page. */
+  /** The page's route name (`PageId`, a closed list), or null outside a page. Never a title text (S0203 V5). */
   readonly page: string | null
   /** The app's phase (the boot's answer), or null before it answered. */
   readonly appPhase: string | null
@@ -25,8 +26,11 @@ export interface DiagnosticsFacts {
  * so no text the server or a bug put there can carry a path or a name out. */
 const plain = (v: string | null, shape = /^[\w.+-]{1,80}$/): string | null =>
   v === null ? null : shape.test(v) ? v : '(not shown)'
-/** A page's name: words of letters and digits (the app's own page titles). */
-const PAGE = /^\w+( \w+){0,4}$/
+/** The correlation id as the sidecar issues it: a uuid7 in its canonical lower-case form (`Uuid7Ids`), or the
+ * edge's fixed `unassigned` (a request answered before it had a container). */
+const CORRELATION = /^(?:[0-9a-f]{8}-[0-9a-f]{4}-7[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}|unassigned)$/
+/** The page's route name from the app's closed list of pages. */
+const PAGE_IDS: ReadonlySet<string> = new Set(ALL_PAGES.map((p) => p.id))
 
 export function diagnosticsText(
   error: ErrorFacts,
@@ -40,8 +44,8 @@ export function diagnosticsText(
     `Finzytrack ${plain(facts.appVersion) ?? '(version not known)'} · ${systemName(nav)} · ${windowEngine(nav)}`,
     `Time: ${at === null || !Number.isFinite(at) ? 'not known' : utcStamp(at)}`,
     `Error: ${plain(error.code) ?? ''} (${plain(error.errorClass) ?? ''})${status}`,
-    `Correlation id: ${plain(error.correlationId) ?? 'none'}`,
-    `Page: ${plain(facts.page, PAGE) ?? 'none'}`,
+    `Correlation id: ${plain(error.correlationId, CORRELATION) ?? 'none'}`,
+    `Page: ${facts.page === null ? 'none' : PAGE_IDS.has(facts.page) ? facts.page : '(not shown)'}`,
     `App: ${plain(facts.appPhase) ?? 'not known'} · Workspace: ${facts.workspaceOpen ? 'open' : 'none open'}`,
     'Log lines: added with Report a problem',
   ].join('\n')

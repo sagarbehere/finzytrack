@@ -50,8 +50,9 @@ export interface QueryStateOptions<T> {
 export function useQueryState<T>(query: QueryLike<T>, options: QueryStateOptions<T> = {}): QueryStateView<T> {
   const hasData = () => query.data.value !== undefined
   const failed = () => query.error.value !== null && query.error.value !== undefined
-  // A first read waits while it has neither data nor an error, and again while Try again re-reads after an error.
-  const first = useLoadingLook(() => !hasData() && (!failed() || query.isFetching.value))
+  // A first read waits while it reads with no data yet (again while Try again re-reads after an error). A query that
+  // does not read (`enabled: false`) and has nothing is idle: it shows nothing, never "Still working…" (S0203 V4).
+  const first = useLoadingLook(() => !hasData() && query.isFetching.value)
   const again = useLoadingLook(() => hasData() && query.isFetching.value)
 
   const kind = computed((): QueryKind => {

@@ -161,7 +161,7 @@ provideDiagnostics(
     () => ({
       appVersion: boot.facts.value.version,
       appPhase: boot.facts.value.phase,
-      page: ready.value === null ? null : (route.meta.title ?? null),
+      page: ready.value === null || typeof route.name !== 'string' ? null : route.name, // a PageId (S0203 V5)
       workspaceOpen: ready.value !== null,
     }),
     apple,

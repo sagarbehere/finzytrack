@@ -426,9 +426,12 @@ def _coded_problem(code: ErrorCode, details: object) -> WorkspaceProblem:
             cause = job_text.stopped_text(details) if details.reason == "killed_by_system" else None
             return EngineStoppedProblem.model_validate(_parts(code, cause) | {"details": details})
         case ErrorCode.ENGINE_UNAVAILABLE, EngineUnavailableDetails():
-            return EngineUnavailableProblem.model_validate(
-                _parts(code, job_text.unavailable_text(details)) | {"details": details}
-            )
+            # The reason's words, as the API edge's envelope has them (S0203 round 1, V1): the cause says what
+            # happened, the next step and Retry are the reason's own; the data-safe sentence is the window's, from
+            # `data_safe`, never in the text.
+            words = job_text.unavailable_words(details)
+            parts = _parts(code, words.message) | {"next_step": words.next_step, "retryable": words.retryable}
+            return EngineUnavailableProblem.model_validate(parts | {"details": details})
         case ErrorCode.JOB_CANCELLED, JobCancelledDetails():
             return JobCancelledProblem.model_validate(_parts(code, None) | {"details": details})
         case _:  # INTERNAL, and any code the open does not give: never a word it did not mean
