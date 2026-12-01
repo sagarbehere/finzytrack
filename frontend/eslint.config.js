@@ -355,8 +355,9 @@ const rawElementTemplate = [
 // non-blank name, its shortcut in the name, a tooltip). Outside components/ui and components/app the vendored Button
 // at an icon size is refused: `size` written as `icon…`; bound to a literal, a template literal or a branch of a
 // ternary that starts with `icon`; or a `size` key in a `v-bind` object. Stated limits (left to review): a size held in
-// a variable or computed (`:size="s"`), a Button imported under another name, and an icon-only button drawn at a text
-// size with no visible text.
+// a variable or computed (`:size="s"`), a ternary or a template literal as a `v-bind` object's `size`
+// (`v-bind="{ size: a ? 'icon' : 'sm' }"`; S0200 verifier R2-5), a Button imported under another name, and an icon-only
+// button drawn at a text size with no visible text.
 const iconButton = 'L9-05: use IconButton (components/app) for an icon-only button'
 const buttonAttr = "VElement[rawName='Button'] > VStartTag > VAttribute"
 const sizeBinding = `${buttonAttr}[directive=true][key.argument.name='size'] > VExpressionContainer`
