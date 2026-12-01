@@ -6,7 +6,15 @@ import { describe, expect, it } from 'vitest'
 
 import { type KeyFacts, keyHint, SHORTCUT_GROUPS, shortcutFor } from '../../../../src/app/shell/keymap'
 
-const none = { metaKey: false, ctrlKey: false, altKey: false, shiftKey: false, inField: false, inDialog: false }
+const none = {
+  code: '',
+  metaKey: false,
+  ctrlKey: false,
+  altKey: false,
+  shiftKey: false,
+  inField: false,
+  inDialog: false,
+}
 const mac = (key: string, extra: Partial<KeyFacts> = {}): KeyFacts => ({ ...none, key, metaKey: true, ...extra })
 const pc = (key: string, extra: Partial<KeyFacts> = {}): KeyFacts => ({ ...none, key, ctrlKey: true, ...extra })
 
@@ -67,6 +75,27 @@ describe('[INV-33] the shell keymap', () => {
     expect(shortcutFor({ ...none, key: '?', shiftKey: true, inDialog: true }, true)).toBeNull()
   })
 
+  it('[L9-13] maps ⌥T (Alt+T) to the toasts by the key code: on a Mac ⌥T types "†" (S0198, D5a)', () => {
+    const altT = (extra: Partial<KeyFacts> = {}): KeyFacts => ({
+      ...none,
+      key: '†',
+      code: 'KeyT',
+      altKey: true,
+      ...extra,
+    })
+    expect(shortcutFor(altT(), true)).toEqual({ kind: 'toasts' })
+    expect(shortcutFor(altT({ key: 't' }), false)).toEqual({ kind: 'toasts' })
+    expect(shortcutFor(altT({ inField: true }), true)).toBeNull() // typing: ⌥T is a character
+    expect(shortcutFor(altT({ inDialog: true }), true)).toBeNull() // the dialog keeps focus (D6i)
+    expect(shortcutFor(altT({ shiftKey: true }), true)).toBeNull()
+    expect(shortcutFor(altT({ metaKey: true }), true)).toBeNull()
+    expect(shortcutFor(altT({ ctrlKey: true }), false)).toBeNull()
+    expect(shortcutFor(mac('t'), true)).toBeNull() // ⌘T is not it
+    expect(shortcutFor({ ...none, key: '®', code: 'KeyR', altKey: true }, true)).toBeNull()
+    expect(keyHint('⌥T', true)).toBe('⌥T')
+    expect(keyHint('⌥T', false)).toBe('Alt+T')
+  })
+
   it('writes each hint with the platform key', () => {
     expect(keyHint('1', true)).toBe('⌘1')
     expect(keyHint('1', false)).toBe('Ctrl+1')
@@ -90,7 +119,7 @@ describe('[INV-33] the shell keymap', () => {
   })
 
   it("lists every shortcut of the map in the ? list, in the board's groups", () => {
-    expect(SHORTCUT_GROUPS.map((g) => g.name)).toEqual(['Go to', 'Find and move', 'Workspace', 'Help'])
+    expect(SHORTCUT_GROUPS.map((g) => g.name)).toEqual(['Go to', 'Find and move', 'Workspace', 'Notifications', 'Help'])
     const keys = SHORTCUT_GROUPS.flatMap((g) => g.rows.map((r) => r.key))
     expect(keys).toEqual([
       '1',
@@ -109,11 +138,17 @@ describe('[INV-33] the shell keymap', () => {
       'O',
       'Esc',
       '1–3',
+      '⌥T',
+      'Esc',
       '?',
       'Esc',
     ])
+    expect(SHORTCUT_GROUPS.find((g) => g.name === 'Notifications')?.rows).toEqual([
+      { what: 'Go to the newest notification', key: '⌥T' },
+      { what: 'Leave the notifications', key: 'Esc' },
+    ])
     // Every listed chord reaches an action, except the plain keys a screen or a dialog handles itself.
-    for (const key of keys.filter((k) => k !== 'Esc' && k !== '?' && k !== '1–3')) {
+    for (const key of keys.filter((k) => k !== 'Esc' && k !== '?' && k !== '1–3' && k !== '⌥T')) {
       expect(shortcutFor(mac(key.toLowerCase()), true), key).not.toBeNull()
     }
     expect(SHORTCUT_GROUPS.find((g) => g.name === 'Workspace')?.rows).toEqual([

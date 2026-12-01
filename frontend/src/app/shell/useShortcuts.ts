@@ -35,6 +35,7 @@ export function useShortcuts(apple: boolean, run: (action: ShortcutAction) => vo
     const action = shortcutFor(
       {
         key: e.key,
+        code: e.code,
         metaKey: e.metaKey,
         ctrlKey: e.ctrlKey,
         altKey: e.altKey,

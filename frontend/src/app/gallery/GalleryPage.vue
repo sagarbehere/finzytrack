@@ -30,6 +30,7 @@ import { Checkbox } from '../../components/ui/checkbox'
 import { Input } from '../../components/ui/input'
 import AccountRow from './AccountRow.vue'
 import DialogSpecimens from './DialogSpecimens.vue'
+import ToastSpecimens from './ToastSpecimens.vue'
 import TypeBadge from './TypeBadge.vue'
 
 const forced = new URLSearchParams(window.location.search).get('theme')
@@ -302,6 +303,7 @@ const SELECT =
             </section>
 
             <DialogSpecimens />
+            <ToastSpecimens />
           </div>
         </section>
       </main>

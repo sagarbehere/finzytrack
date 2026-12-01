@@ -1,0 +1,441 @@
+// [L8.M-15] [L9-13] [INV-10] [INV-33] Toasts (ADR-0035; S0198; the owner's picks of 2026-12-01 on the toasts canvas,
+// "All as recommended"): one store (`useToasts`), one `ToastHost` over vue-sonner. A repeat shows again (a fresh toast
+// with its count, its timer started again); at most five at once; info and success close after TOAST_DURATION_MS,
+// errors, warnings and toasts with an action stay; every toast sits in the live region; the key ⌥T / Alt+T reaches the
+// newest toast and Esc gives focus back.
+import { readFileSync } from 'node:fs'
+import { resolve } from 'node:path'
+
+import { flushPromises, mount, type VueWrapper } from '@vue/test-utils'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { defineComponent, effectScope, h, nextTick, ref } from 'vue'
+import { toast as sonner } from 'vue-sonner'
+
+import ToastHost from '../../../src/components/app/ToastHost.vue'
+import { useModalPresence } from '../../../src/components/app/modalPresence'
+import {
+  dismissAllToasts,
+  dismissToast,
+  focusToasts,
+  MAX_TOASTS,
+  pauseToast,
+  showToast,
+  TOAST_DURATION_MS,
+  toastEntries,
+  TOAST_SLOTS,
+} from '../../../src/components/app/useToasts'
+
+const titles = () => toastEntries.value.map((t) => t.title)
+
+const mounted: VueWrapper[] = []
+afterEach(() => {
+  for (const w of mounted.splice(0)) w.unmount()
+  dismissAllToasts()
+  // the hand-over to vue-sonner runs one per task: let a fake clock run it out, so no hand-over is left waiting
+  if (vi.isFakeTimers()) vi.runOnlyPendingTimers()
+  vi.useRealTimers()
+  document.body.innerHTML = ''
+  vi.restoreAllMocks()
+})
+
+describe('[L8.M-15] [CAP-NOTIFY-TOASTS] how long a toast stays (D4b)', () => {
+  beforeEach(() => {
+    vi.useFakeTimers()
+  })
+
+  it('the timed duration is 5 s, in one constant', () => {
+    expect(TOAST_DURATION_MS).toBe(5000)
+  })
+
+  it('closes an info or a success toast after TOAST_DURATION_MS, not before', () => {
+    showToast({ tone: 'info', title: 'Diagnostics copied' })
+    showToast({ tone: 'success', title: 'Prices updated' })
+    vi.advanceTimersByTime(TOAST_DURATION_MS - 1)
+    expect(titles()).toEqual(['Prices updated', 'Diagnostics copied'])
+    vi.advanceTimersByTime(1)
+    expect(titles()).toEqual([])
+  })
+
+  it('keeps errors, warnings, sticky toasts and toasts with an action until dismissed', () => {
+    showToast({ tone: 'error', title: 'Could not load the accounts' })
+    showToast({ tone: 'warning', title: 'Prices are old' })
+    showToast({ tone: 'info', title: 'Sticky', sticky: true })
+    showToast({ tone: 'success', title: 'With action', action: { label: 'Undo', run: () => undefined } })
+    vi.advanceTimersByTime(TOAST_DURATION_MS * 20)
+    expect(titles()).toHaveLength(4)
+  })
+
+  it('a pause (pointer or focus) stops the clock; when the last pause ends the toast has its whole time again', () => {
+    const id = showToast({ tone: 'info', title: 'Paused' })
+    vi.advanceTimersByTime(1000)
+    pauseToast(id, 'pointer', true)
+    vi.advanceTimersByTime(TOAST_DURATION_MS * 10)
+    pauseToast(id, 'focus', true)
+    pauseToast(id, 'pointer', false)
+    vi.advanceTimersByTime(TOAST_DURATION_MS * 10)
+    expect(titles()).toEqual(['Paused']) // still paused by focus
+    pauseToast(id, 'focus', false)
+    vi.advanceTimersByTime(TOAST_DURATION_MS - 1)
+    expect(titles()).toEqual(['Paused'])
+    vi.advanceTimersByTime(1)
+    expect(titles()).toEqual([])
+  })
+
+  it('waits while a modal dialog is open, and goes on when it closes', () => {
+    const open = ref(false)
+    const scope = effectScope()
+    scope.run(() => {
+      useModalPresence(open)
+    })
+    showToast({ tone: 'success', title: 'Saved elsewhere' })
+    vi.advanceTimersByTime(1000)
+    open.value = true
+    return nextTick().then(() => {
+      vi.advanceTimersByTime(TOAST_DURATION_MS * 10)
+      expect(titles()).toEqual(['Saved elsewhere'])
+      open.value = false
+      return nextTick().then(() => {
+        vi.advanceTimersByTime(TOAST_DURATION_MS - 1)
+        expect(titles()).toEqual(['Saved elsewhere'])
+        vi.advanceTimersByTime(1)
+        expect(titles()).toEqual([])
+        scope.stop()
+      })
+    })
+  })
+
+  it('a toast shown while a dialog is open waits too, and a pause that ends under the dialog keeps it waiting', async () => {
+    const open = ref(true)
+    const scope = effectScope()
+    scope.run(() => {
+      useModalPresence(open)
+    })
+    await nextTick()
+    const id = showToast({ tone: 'info', title: 'Raised under a dialog' })
+    pauseToast(id, 'pointer', true)
+    pauseToast(id, 'pointer', false)
+    vi.advanceTimersByTime(TOAST_DURATION_MS * 10)
+    expect(titles()).toEqual(['Raised under a dialog'])
+    open.value = false
+    await nextTick()
+    vi.advanceTimersByTime(TOAST_DURATION_MS)
+    expect(titles()).toEqual([])
+    scope.stop()
+  })
+
+  it('a dialog that unmounts while open stops holding the timers', async () => {
+    const scope = effectScope()
+    scope.run(() => {
+      useModalPresence(ref(true))
+    })
+    showToast({ tone: 'info', title: 'Held' })
+    await nextTick()
+    vi.advanceTimersByTime(TOAST_DURATION_MS * 3)
+    expect(titles()).toEqual(['Held'])
+    scope.stop()
+    await nextTick()
+    vi.advanceTimersByTime(TOAST_DURATION_MS)
+    expect(titles()).toEqual([])
+  })
+
+  it('one edit of TOAST_DURATION_MS changes every timed toast: no other duration is written in the toast code', () => {
+    const files = [
+      'src/components/app/useToasts.ts',
+      'src/components/app/ToastHost.vue',
+      'src/components/app/ToastCard.vue',
+      'src/app/errors/toasts.ts',
+    ]
+    for (const f of files) {
+      const text = readFileSync(resolve(__dirname, '../../..', f), 'utf8')
+        .replace(/\/\*[\s\S]*?\*\//g, '')
+        .replace(/<!--[\s\S]*?-->/g, '')
+        .replace(/\/\/.*$/gm, '') // comments may name dates and slice numbers
+      const numbers = [...text.matchAll(/(?<![\w.#-])\d[\d_]{2,}(?![\w%])/g)].map((m) => m[0])
+      const allowed = f.endsWith('useToasts.ts') ? ['5000'] : []
+      expect(numbers, f).toEqual(allowed)
+    }
+    // vue-sonner's own timer is never used: every toast handed to it lasts forever, and ours closes it.
+    const custom = vi.spyOn(sonner, 'custom')
+    showToast({ tone: 'info', title: 'A' })
+    showToast({ tone: 'error', title: 'B' })
+    vi.advanceTimersByTime(1) // handed over one per task
+    expect(custom.mock.calls.map((c) => c[1]?.duration)).toEqual([Infinity, Infinity])
+  })
+})
+
+describe('[L8.M-15] a repeated toast shows again (D7a)', () => {
+  beforeEach(() => {
+    vi.useFakeTimers()
+  })
+
+  it('a repeat while shown is one fresh toast with its count, and its timer starts again', () => {
+    showToast({ tone: 'info', title: 'Diagnostics copied' })
+    vi.advanceTimersByTime(4000)
+    const first = toastEntries.value[0]
+    showToast({ tone: 'info', title: 'Diagnostics copied' })
+    expect(toastEntries.value).toHaveLength(1)
+    expect(toastEntries.value[0]?.count).toBe(2)
+    expect(toastEntries.value[0]?.id).not.toBe(first?.id) // a new toast: read aloud again (the v0.3 bug: swallowed)
+    vi.advanceTimersByTime(4000) // 8 s after the first: the old timer would have closed it
+    expect(titles()).toEqual(['Diagnostics copied'])
+    vi.advanceTimersByTime(TOAST_DURATION_MS - 4000)
+    expect(titles()).toEqual([])
+  })
+
+  it('a repeat after the toast closed shows again, counted from one', () => {
+    showToast({ tone: 'success', title: 'Prices updated' })
+    vi.advanceTimersByTime(TOAST_DURATION_MS)
+    expect(titles()).toEqual([])
+    showToast({ tone: 'success', title: 'Prices updated' })
+    expect(toastEntries.value.map((t) => [t.title, t.count])).toEqual([['Prices updated', 1]])
+  })
+
+  it('the same words in another tone, body or key are another toast', () => {
+    showToast({ tone: 'error', title: 'Failed', body: 'One' })
+    showToast({ tone: 'error', title: 'Failed', body: 'Two' })
+    showToast({ tone: 'warning', title: 'Failed', body: 'One' })
+    showToast({ tone: 'error', title: 'Failed', body: 'One', key: 'ENGINE_UNAVAILABLE' })
+    expect(toastEntries.value.map((t) => t.count)).toEqual([1, 1, 1, 1])
+    showToast({ tone: 'error', title: 'Failed', body: 'One', key: 'ENGINE_UNAVAILABLE' })
+    expect(toastEntries.value.map((t) => t.count)).toEqual([2, 1, 1, 1])
+  })
+
+  it('a repeat moves to the front of the stack', () => {
+    showToast({ tone: 'error', title: 'A' })
+    showToast({ tone: 'error', title: 'B' })
+    showToast({ tone: 'error', title: 'A' })
+    expect(titles()).toEqual(['A', 'B'])
+  })
+})
+
+describe('[L8.M-15] [INV-10] many toasts (D2a)', () => {
+  it(`keeps at most ${String(MAX_TOASTS)}: the next one closes the oldest`, () => {
+    expect(MAX_TOASTS).toBe(5)
+    for (const t of ['1', '2', '3', '4', '5', '6', '7']) showToast({ tone: 'error', title: t })
+    expect(titles()).toEqual(['7', '6', '5', '4', '3'])
+  })
+
+  it('"Dismiss all" closes every toast', () => {
+    for (const t of ['1', '2', '3']) showToast({ tone: 'error', title: t })
+    dismissAllToasts()
+    expect(titles()).toEqual([])
+  })
+
+  it("vue-sonner's history stays bounded however many toasts were shown", () => {
+    for (let i = 0; i < 300; i += 1) showToast({ tone: 'error', title: `T${String(i)}` })
+    expect(TOAST_SLOTS).toBeLessThanOrEqual(64)
+    expect(sonner.getHistory().length).toBeLessThanOrEqual(TOAST_SLOTS)
+    expect(titles()).toHaveLength(MAX_TOASTS)
+  })
+})
+
+// ---- the host, in the DOM ----
+
+const component = (render: () => ReturnType<typeof h>) => defineComponent({ setup: () => render })
+function mountHost(): VueWrapper {
+  const w = mount(
+    component(() => h('div', [h('button', { id: 'before' }, 'Before'), h(ToastHost, { apple: true })])),
+    { attachTo: document.body },
+  )
+  mounted.push(w)
+  return w
+}
+const region = () => document.querySelector<HTMLElement>('section[aria-live="polite"]')
+// A closed toast stays in the DOM while vue-sonner's closing animation runs (data-removed): only the shown ones count.
+const cards = () => [...document.querySelectorAll<HTMLElement>('[data-sonner-toast]:not([data-removed="true"])')]
+const settle = async () => {
+  for (let i = 0; i < 8; i += 1) {
+    await flushPromises()
+    await nextTick()
+    await new Promise((r) => setTimeout(r, 0)) // toasts are handed to vue-sonner one per task
+  }
+  await flushPromises()
+}
+
+describe('[L9-13] [L8.M-15] the toast host', () => {
+  it('draws every toast inside the live region, with its title and body', async () => {
+    mountHost()
+    showToast({ tone: 'success', title: 'Prices updated', body: '12 prices for 30 Nov 2026.' })
+    await settle()
+    expect(region()?.textContent).toContain('Prices updated')
+    expect(region()?.textContent).toContain('12 prices for 30 Nov 2026.')
+  })
+
+  it('shows the count as a "×N" pill, read as "N times"', async () => {
+    mountHost()
+    showToast({ tone: 'error', title: 'Could not load the accounts' })
+    showToast({ tone: 'error', title: 'Could not load the accounts' })
+    showToast({ tone: 'error', title: 'Could not load the accounts' })
+    await settle()
+    expect(cards()).toHaveLength(1)
+    const pill = cards()[0]?.querySelector('p span[aria-hidden="true"]')
+    expect(pill?.textContent.trim()).toBe('×3')
+    expect(cards()[0]?.querySelector('.sr-only')?.textContent.trim()).toBe('3 times')
+  })
+
+  it('an error is announced as an alert; other tones are not', async () => {
+    mountHost()
+    showToast({ tone: 'error', title: 'Broke' })
+    showToast({ tone: 'info', title: 'Fine' })
+    await settle()
+    const byTitle = (t: string) => cards().find((c) => c.textContent.includes(t))
+    expect(byTitle('Broke')?.querySelector('[role="alert"]')).not.toBeNull()
+    expect(byTitle('Fine')?.querySelector('[role="alert"]')).toBeNull()
+  })
+
+  it('an action runs once and closes its toast; the second click of a double click is not a press', async () => {
+    mountHost()
+    const run = vi.fn()
+    showToast({ tone: 'error', title: 'Failed', action: { label: 'Try again', run } })
+    await settle()
+    const button = [...document.querySelectorAll('button')].find((b) => b.textContent.trim() === 'Try again')
+    button?.dispatchEvent(new MouseEvent('click', { bubbles: true, detail: 2 }))
+    expect(run).not.toHaveBeenCalled()
+    button?.dispatchEvent(new MouseEvent('click', { bubbles: true, detail: 1 }))
+    button?.dispatchEvent(new MouseEvent('click', { bubbles: true, detail: 1 }))
+    expect(run).toHaveBeenCalledTimes(1)
+    expect(titles()).toEqual([])
+  })
+
+  it('a toast closes with its Dismiss button', async () => {
+    mountHost()
+    showToast({ tone: 'error', title: 'Failed' })
+    await settle()
+    const dismiss = cards()[0]?.querySelector<HTMLButtonElement>('button[aria-label="Dismiss"]')
+    dismiss?.click()
+    expect(titles()).toEqual([])
+  })
+
+  it('offers "Dismiss all (N)" from two toasts on, which closes them all', async () => {
+    mountHost()
+    showToast({ tone: 'error', title: 'A' })
+    await settle()
+    const all = () => [...document.querySelectorAll('button')].find((b) => b.textContent.startsWith('Dismiss all'))
+    expect(all()).toBeUndefined()
+    showToast({ tone: 'error', title: 'B' })
+    await settle()
+    expect(all()?.textContent.trim()).toBe('Dismiss all (2)')
+    all()?.click()
+    expect(titles()).toEqual([])
+  })
+
+  it('draws the toasts shown before it was mounted (a toaster sees only what is published after it)', async () => {
+    showToast({ tone: 'error', title: 'Early' })
+    mountHost()
+    await settle()
+    expect(cards().map((c) => c.textContent)).toEqual([expect.stringContaining('Early')])
+  })
+
+  it('a second host draws nothing (one host, as ConfirmHost)', async () => {
+    vi.spyOn(console, 'error').mockImplementation(() => undefined)
+    mountHost()
+    mountHost()
+    showToast({ tone: 'error', title: 'Once' })
+    await settle()
+    expect(document.querySelectorAll('section[aria-live="polite"]')).toHaveLength(1)
+    expect(cards()).toHaveLength(1)
+  })
+})
+
+describe('[L9-13] the stack (D2a)', () => {
+  it('toasts raised together stack newest in front, in order, when the stack opens', async () => {
+    mountHost()
+    for (const t of ['1', '2', '3', '4', '5']) showToast({ tone: 'error', title: `Toast ${t}` })
+    await settle()
+    // vue-sonner orders the open stack by the heights its items report; items that mount in one render scramble it
+    const order = cards()
+      .map((c) => ({ title: c.textContent.trim().slice(0, 7), index: Number(c.dataset['index']) }))
+      .sort((a, b) => a.index - b.index)
+      .map((c) => c.title)
+    expect(order).toEqual(['Toast 5', 'Toast 4', 'Toast 3', 'Toast 2', 'Toast 1'])
+    const offsets = cards()
+      .sort((a, b) => Number(a.dataset['index']) - Number(b.dataset['index']))
+      .map((c) => Number.parseFloat(c.style.getPropertyValue('--offset')))
+    expect(offsets).toEqual([...offsets].sort((a, b) => a - b)) // each further back than the one in front of it
+    expect(new Set(offsets).size).toBe(5)
+  })
+})
+
+describe('[L9-13] the hand-over to vue-sonner', () => {
+  it('a toast closed before it was handed over is never drawn', async () => {
+    mountHost()
+    showToast({ tone: 'error', title: 'First' })
+    const second = showToast({ tone: 'error', title: 'Second' }) // waits for the next task
+    const custom = vi.spyOn(sonner, 'custom')
+    dismissToast(second)
+    await settle()
+    expect(custom).not.toHaveBeenCalled() // not handed over at all (it would flash, then leave)
+    expect(cards().map((c) => c.textContent)).toEqual([expect.stringContaining('First')])
+  })
+})
+
+describe('[L9-13] a second host', () => {
+  it('takes over, toasts and key, when the first one unmounts', async () => {
+    vi.spyOn(console, 'error').mockImplementation(() => undefined)
+    const first = mountHost()
+    mountHost()
+    first.unmount()
+    showToast({ tone: 'error', title: 'Taken over' }) // before the second host has drawn its toaster
+    await settle()
+    expect(cards()).toHaveLength(1)
+    expect(focusToasts()).toBe(true)
+  })
+})
+
+describe('[INV-33] [L9-13] the keyboard reaches the toasts (D5a)', () => {
+  it('focusToasts moves focus to the newest toast; Esc gives it back', async () => {
+    mountHost()
+    showToast({ tone: 'error', title: 'Older' })
+    showToast({ tone: 'error', title: 'Newest' })
+    await settle()
+    const before = document.getElementById('before') as HTMLElement
+    before.focus()
+    expect(focusToasts()).toBe(true)
+    await settle()
+    const active = document.activeElement as HTMLElement
+    expect(active.matches('[data-sonner-toast]')).toBe(true)
+    expect(active.textContent).toContain('Newest')
+    active.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true }))
+    expect(document.activeElement).toBe(before)
+  })
+
+  it('with no toast, the key does nothing', () => {
+    mountHost()
+    const before = document.getElementById('before') as HTMLElement
+    before.focus()
+    expect(focusToasts()).toBe(false)
+    expect(document.activeElement).toBe(before)
+  })
+
+  it('pressing an action from the keyboard runs it and gives focus back to where it was', async () => {
+    mountHost()
+    const run = vi.fn()
+    showToast({ tone: 'error', title: 'Failed', action: { label: 'Try again', run } })
+    await settle()
+    const before = document.getElementById('before') as HTMLElement
+    before.focus()
+    focusToasts()
+    await settle()
+    const button = [...document.querySelectorAll<HTMLButtonElement>('button')].find(
+      (b) => b.textContent.trim() === 'Try again',
+    )
+    button?.focus()
+    button?.dispatchEvent(new MouseEvent('click', { bubbles: true, detail: 0 })) // Enter clicks with detail 0
+    expect(run).toHaveBeenCalledTimes(1)
+    expect(document.activeElement).toBe(before)
+  })
+
+  it("the region's name says the key; vue-sonner's own key listener never fires", async () => {
+    mountHost()
+    showToast({ tone: 'error', title: 'Failed' })
+    await settle()
+    expect(region()?.getAttribute('aria-label')).toMatch(/^Notifications (⌥T|Alt\+T)$/)
+    const field = document.createElement('input')
+    document.body.append(field)
+    field.focus()
+    // Alt+T while typing in a field: the shell's keymap ignores it (keymap.test.ts), and vue-sonner must not take it.
+    document.dispatchEvent(new KeyboardEvent('keydown', { key: 't', code: 'KeyT', altKey: true, bubbles: true }))
+    await settle()
+    expect(document.activeElement).toBe(field)
+  })
+})

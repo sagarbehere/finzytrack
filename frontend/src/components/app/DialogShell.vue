@@ -6,10 +6,12 @@
 // and closes only on Discard, so a typed draft is never dropped by a stray key or click; otherwise it closes. One
 // question at a time: a close request while it asks does nothing (useConfirm answers a second question false). Focus starts on the first focusable element inside,
 // stays inside while open, and goes back to the opener on close (Reka's dialog). The guard of a route leave, a reload
-// or a tab switch is `useUnsavedGuard`'s (batch 4), which asks the same question.
+// or a tab switch is `useUnsavedGuard`'s (batch 4), which asks the same question. A press on a toast is not an outside
+// click (S0198, D6i), and the toasts' timers wait while it is open.
 import { watch } from 'vue'
 
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '../ui/dialog'
+import { keepOpenForToasts, useModalPresence } from './modalPresence'
 import { DISCARD_CHANGES, useConfirm } from './useConfirm'
 
 const props = defineProps<{
@@ -26,6 +28,8 @@ const open = defineModel<boolean>('open', { default: false })
 const slots = defineSlots<{ default?: () => unknown; footer?: (scope: { close: () => void }) => unknown }>()
 
 const confirm = useConfirm()
+// While open, the toasts' timers wait (S0198, D6i); a press on a toast is not a close request.
+useModalPresence(open)
 /** Ends the discard question when the caller closes the form under it (a save finished, a server event; S0197
  * verifier V3), so no question stays on screen with no form behind it. */
 let asking: AbortController | null = null
@@ -67,6 +71,7 @@ function setOpen(value: boolean): void {
       :class="props.wide ? 'sm:max-w-3xl' : 'sm:max-w-lg'"
       :aria-busy="props.busy ? 'true' : undefined"
       v-bind="props.description ? {} : NO_DESCRIPTION"
+      @interact-outside="keepOpenForToasts"
     >
       <DialogHeader>
         <DialogTitle>{{ props.title }}</DialogTitle>

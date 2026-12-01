@@ -66,3 +66,16 @@ layer map has no `@/` alias, so the import is the relative path the CLI's rewrit
 ```
 
 `kbd` (S0175) is unpatched.
+
+## sonner/Sonner.vue (S0198)
+
+The registry item `sonner` (shadcn-vue 2.9.0, `new-york-v4`), over `vue-sonner` 2.0.9. The same
+`exactOptionalPropertyTypes` rule: the props are bound unchanged, only their type is narrowed to vue-sonner's own.
+
+```diff
+-    v-bind="props"
++    v-bind="props as ToasterProps"
+```
+
+`sonner/index.ts` is unpatched. The copy's `--normal-*` colours style vue-sonner's own toasts only; ours are drawn by
+`components/app/ToastCard.vue` with the theme's tokens (the owner's pick D3a, S0198).

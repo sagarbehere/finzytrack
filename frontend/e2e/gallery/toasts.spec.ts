@@ -1,0 +1,127 @@
+// [L9-13] [L9.M-2] [L8.M-15] [INV-33] [INV-18] Toasts in real Chromium and WebKit (S0198), through the dev gallery's
+// Toasts section (the gallery is a dev-server page, left out of the build, so these projects run against `vite` on
+// its own port; playwright.config.ts). What a unit test cannot see: an open modal dialog sets `pointer-events: none`
+// on the body and hides the rest of the page from assistive technology; a toast raised then must still be announced
+// (inside the live region, not hidden) and take a real pointer click, without closing the dialog (D6i). Keyboard only:
+// ⌥T / Alt+T reaches the newest toast, Tab its action, Enter presses it, focus goes back to where it was; Esc too.
+import type { Locator, Page } from '@playwright/test'
+
+import { expect, test } from '../harness/fixtures'
+import { settled } from '../keys'
+
+async function openGallery(page: Page, theme: 'light' | 'dark' = 'light'): Promise<Locator> {
+  // The dev server's client opens a WebSocket for hot reload; it is answered here, by a socket that reaches nothing
+  // (the harness refuses every real WebSocket, INV-24), and the page is never reloaded.
+  await page.routeWebSocket(/^ws:\/\/localhost:5299\//, () => undefined)
+  await page.goto(`/dev/gallery?theme=${theme}`)
+  const section = page.locator('section[aria-labelledby="g-toasts"]')
+  await section.scrollIntoViewIfNeeded()
+  return section
+}
+
+const toasts = (page: Page) => page.locator('[data-sonner-toast]')
+const liveRegion = (page: Page) => page.locator('section[aria-live="polite"]')
+
+test.describe('[L9-13] [L9.M-2] a toast over an open dialog', () => {
+  test('is announced and clickable, and the dialog stays open', async ({ page }) => {
+    await openGallery(page)
+    await page.getByRole('button', { name: 'Over a dialog…' }).click()
+    const dialog = page.getByRole('dialog', { name: 'Edit budget' })
+    await expect(dialog).toBeVisible()
+    // the gallery raises the toast while the dialog is open (a save that failed)
+    await expect(toasts(page)).toHaveCount(1)
+    await expect(liveRegion(page)).toContainText('Could not save the budget')
+    // not hidden from assistive technology by the dialog
+    expect(await liveRegion(page).evaluate((el) => el.closest('[aria-hidden="true"], [inert]') === null)).toBe(true)
+    // a real pointer click: the body has pointer-events none while the dialog is open
+    await toasts(page).getByRole('button', { name: 'Try again' }).click()
+    // the page's status line is hidden from assistive technology while the dialog is open, so it is found by its text
+    await expect(page.getByText('Tried again (not really).')).toBeVisible()
+    await expect(dialog).toBeVisible()
+    await expect(page.getByRole('alertdialog')).toHaveCount(0)
+    await expect(toasts(page)).toHaveCount(0)
+  })
+
+  test('its Dismiss closes only the toast', async ({ page }) => {
+    await openGallery(page)
+    await page.getByRole('button', { name: 'Over a dialog…' }).click()
+    const dialog = page.getByRole('dialog', { name: 'Edit budget' })
+    await expect(toasts(page)).toHaveCount(1)
+    await toasts(page).getByRole('button', { name: 'Dismiss' }).click()
+    await expect(toasts(page)).toHaveCount(0)
+    await expect(dialog).toBeVisible()
+    await expect(page.getByRole('alertdialog')).toHaveCount(0)
+  })
+})
+
+test.describe('[L8.M-15] repeats and stacks', () => {
+  test('a repeat shows one toast with its count; five at once offer "Dismiss all (5)"', async ({ page }) => {
+    const section = await openGallery(page)
+    for (let i = 0; i < 3; i += 1) await section.getByRole('button', { name: 'Repeat' }).click()
+    await expect(toasts(page)).toHaveCount(1)
+    await expect(toasts(page)).toContainText('×3')
+    await expect(liveRegion(page)).toContainText('3 times')
+    await page.getByRole('button', { name: 'Dismiss' }).click()
+    await section.getByRole('button', { name: 'Five at once' }).click()
+    await expect(toasts(page)).toHaveCount(5)
+    await page.getByRole('button', { name: 'Dismiss all (5)' }).click()
+    await expect(toasts(page)).toHaveCount(0)
+  })
+})
+
+test.describe('[INV-33] keyboard only', () => {
+  test('⌥T / Alt+T reaches the newest toast, Tab its action, Enter presses it, focus goes back', async ({ page }) => {
+    const section = await openGallery(page)
+    const trigger = section.getByRole('button', { name: 'With an action' })
+    await trigger.focus()
+    await page.keyboard.press('Enter')
+    await expect(toasts(page)).toHaveCount(1)
+    await expect(trigger).toBeFocused() // a toast never takes focus by itself
+    await page.keyboard.press('Alt+KeyT')
+    await expect(toasts(page).first()).toBeFocused()
+    // the app's focus ring on the toast (vue-sonner's own is a faint shadow; theme.css)
+    await expect(toasts(page).first()).toHaveCSS('outline-style', 'solid')
+    await expect(toasts(page).first()).toHaveCSS('outline-width', '3px')
+    await page.keyboard.press('Tab')
+    await expect(page.getByRole('button', { name: 'Try again' })).toBeFocused()
+    await page.keyboard.press('Enter')
+    await expect(toasts(page)).toHaveCount(0)
+    await expect(trigger).toBeFocused()
+  })
+
+  test('after a mouse click, ⌥T / Alt+T still shows the focus ring on the toast', async ({ page }) => {
+    const section = await openGallery(page)
+    await section.getByRole('button', { name: 'Error' }).click() // browsers do not count a modifier chord as keyboard use
+    await expect(toasts(page)).toHaveCount(1)
+    await page.keyboard.press('Alt+KeyT')
+    await expect(toasts(page).first()).toBeFocused()
+    await expect(toasts(page).first()).toHaveCSS('outline-style', 'solid')
+    await settled(page)
+  })
+
+  test('Esc leaves the toasts and gives focus back', async ({ page }) => {
+    const section = await openGallery(page)
+    const trigger = section.getByRole('button', { name: 'Error' })
+    await trigger.focus()
+    await page.keyboard.press('Enter')
+    await expect(toasts(page)).toHaveCount(1)
+    await page.keyboard.press('Alt+KeyT')
+    await expect(toasts(page).first()).toBeFocused()
+    await page.keyboard.press('Escape')
+    await expect(trigger).toBeFocused()
+    await expect(toasts(page)).toHaveCount(1) // Esc leaves; it does not dismiss
+    await settled(page) // the stack's closing animation, before the harness's axe run
+  })
+})
+
+test.describe('[INV-18] the toasts in both themes', () => {
+  for (const theme of ['light', 'dark'] as const) {
+    test(`axe finds nothing with every tone shown (${theme})`, async ({ page }) => {
+      const section = await openGallery(page, theme)
+      for (const name of ['Info', 'Success', 'Error', 'With an action'])
+        await section.getByRole('button', { name }).click()
+      await expect(toasts(page)).toHaveCount(4)
+      await settled(page) // the stack's entry animation; then the harness's end-of-test axe run checks the page
+    })
+  }
+})

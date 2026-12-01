@@ -10,13 +10,18 @@
 // shows the old workspace live (round 1, V2). One key listener runs the shortcuts (INV-33); `?` works in every state, ⌘R in every state but while a switch
 // or a quit runs, the others only once the shell is active; Esc is Stay while a switch offers it (D1). ⌘O opens the
 // switcher list (S0196); a boot screen's or a switch end's "Open another workspace" opens it too; a switch that starts
-// closes it.
+// closes it. The toasts (S0198): one ToastHost; ⌥T reaches them; the error path's errors show there; every toast
+// closes when the open workspace changes.
 import { computed, nextTick, ref, shallowRef, watch, watchEffect } from 'vue'
 import { useRoute } from 'vue-router'
 
 import ConfirmHost from '../../components/app/ConfirmHost.vue'
+import ToastHost from '../../components/app/ToastHost.vue'
+import { dismissAllToasts, focusToasts } from '../../components/app/useToasts'
 import { TooltipProvider } from '../../components/ui/tooltip'
 import BootScreen from '../boot/BootScreen.vue'
+import { useErrors } from '../errors'
+import { showErrorToasts } from '../errors/toasts'
 import { useNotices } from '../notices'
 import { bootHeading, useBoot, type ShellBoot } from '../boot/useBoot'
 import QuitScreen from '../quit/QuitScreen.vue'
@@ -48,6 +53,8 @@ watchEffect(() => {
     notices.show({ id: `boot-notice-${String(shownBootNotices)}`, tone: 'info', title, body: '' }) // once: a dismissed one stays dismissed
   }
 })
+// S0198: the errors the app records from now on show as toasts (the error path's presentation, ARCHITECTURE.md §6.4).
+showErrorToasts(useErrors())
 const sw = useSwitch()
 const quit = useQuit()
 const quitScreen = computed(() => {
@@ -79,6 +86,14 @@ const ready = computed(() => {
 /** A switch or a quit runs, or is not known yet: the page shortcuts, ⌘O and ⌘R do nothing (the switch mock-up's
  * Keyboard board). */
 const busy = computed(() => unknown.value !== null || quitScreen.value !== null || switchScreen.value?.busy === true)
+// S0198: no toast outlives the workspace it was about. When the open workspace goes (a switch's or a quit's screen
+// takes the page) or another one is open, every toast closes; the first open after the boot closes nothing.
+watch(
+  () => ready.value?.workspace.path ?? null,
+  (now, before) => {
+    if (before !== null && now !== before) dismissAllToasts()
+  },
+)
 const workspace = computed(() => {
   if (ready.value !== null) return ready.value.workspace
   if (unknown.value !== null || quitScreen.value !== null) return null
@@ -178,6 +193,10 @@ function goFromSearch(page: PageId): void {
 function run(action: ShortcutAction): void {
   if (action.kind === 'help') {
     helpOpen.value = true
+    return
+  }
+  if (action.kind === 'toasts') {
+    focusToasts() // in every state: a toast may tell why a switch or the boot failed
     return
   }
   if (busy.value) {
@@ -284,6 +303,8 @@ useShortcuts(apple, run)
       <ShortcutsDialog v-model:open="helpOpen" />
       <!-- The one host of the questions asked through useConfirm (S0197). -->
       <ConfirmHost />
+      <!-- The one host of the toasts (S0198), outside the main region and the dialogs. -->
+      <ToastHost :apple="apple" />
     </div>
   </TooltipProvider>
 </template>

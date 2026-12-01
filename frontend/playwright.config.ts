@@ -2,9 +2,14 @@ import { defineConfig, devices } from '@playwright/test'
 
 // Acceptance flows run in Chromium and WebKit (PROCESS.md §4, UI testing) against the built bundle, each worker with
 // its own harness run (e2e/harness/fixtures.ts; S0030): every project is west of UTC, and one Chromium project is
-// east of UTC for the after-midnight case (review:27 §1(d); ENGINEERING.md EP-10).
+// east of UTC for the after-midnight case (review:27 §1(d); ENGINEERING.md EP-10). The gallery projects (S0198) run
+// e2e/gallery against the dev server's design gallery on its own port (the gallery is left out of the build); each
+// spec answers the dev client's WebSocket itself (the harness refuses every real one). They check what only a real
+// browser shows (toasts over a dialog).
 process.env['TZ'] = 'America/Los_Angeles'
 const west = { timezoneId: 'America/Los_Angeles', locale: 'en-US' }
+const GALLERY_PORT = 5299
+const GALLERY = `http://localhost:${String(GALLERY_PORT)}`
 
 export default defineConfig({
   testDir: 'e2e',
@@ -12,9 +17,30 @@ export default defineConfig({
   retries: 0,
   use: { baseURL: 'http://localhost:4173' },
   projects: [
-    { name: 'chromium', use: { ...devices['Desktop Chrome'], ...west } },
-    { name: 'webkit', use: { ...devices['Desktop Safari'], ...west } },
-    { name: 'chromium-kolkata', use: { ...devices['Desktop Chrome'], timezoneId: 'Asia/Kolkata', locale: 'en-US' } },
+    { name: 'chromium', testIgnore: 'gallery/**', use: { ...devices['Desktop Chrome'], ...west } },
+    { name: 'webkit', testIgnore: 'gallery/**', use: { ...devices['Desktop Safari'], ...west } },
+    {
+      name: 'chromium-kolkata',
+      testIgnore: 'gallery/**',
+      use: { ...devices['Desktop Chrome'], timezoneId: 'Asia/Kolkata', locale: 'en-US' },
+    },
+    {
+      name: 'gallery-chromium',
+      testDir: 'e2e/gallery',
+      use: { ...devices['Desktop Chrome'], ...west, baseURL: GALLERY },
+    },
+    {
+      name: 'gallery-webkit',
+      testDir: 'e2e/gallery',
+      use: { ...devices['Desktop Safari'], ...west, baseURL: GALLERY },
+    },
   ],
-  webServer: { command: 'pnpm build && pnpm preview', url: 'http://localhost:4173', reuseExistingServer: false },
+  webServer: [
+    { command: 'pnpm build && pnpm preview', url: 'http://localhost:4173', reuseExistingServer: false },
+    {
+      command: `pnpm exec vite --port ${String(GALLERY_PORT)} --strictPort`,
+      url: `${GALLERY}/dev/gallery`,
+      reuseExistingServer: false,
+    },
+  ],
 })

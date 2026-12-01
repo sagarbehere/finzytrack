@@ -152,6 +152,8 @@ const TOKENS = [
   'notice-warning-foreground',
   'count',
   'count-foreground',
+  // The toasts (S0198, D3a): a neutral card with a coloured icon; success is the one new tone.
+  'success',
 ] as const
 type Token = (typeof TOKENS)[number]
 
@@ -222,6 +224,12 @@ const PAIRS: Pair[] = [
   ...BADGES.map((b): Pair => ({ name: `${b} badge`, fg: `badge-${b}-foreground`, bg: `badge-${b}`, min: 4.5 })),
   { name: 'notice band text', fg: 'notice-warning-foreground', bg: 'notice-warning', min: 4.5 },
   { name: "the bell's unread count", fg: 'count-foreground', bg: 'count', min: 4.5 },
+  // A toast's icon on its card (S0198, D3a): a graphic that carries the tone (WCAG 1.4.11, 3:1); success is held to
+  // the text ratio, so it can also colour a word.
+  { name: 'success icon on a toast', fg: 'success', bg: 'card', min: 4.5 },
+  { name: 'error icon on a toast', fg: 'destructive', bg: 'card', min: 3 },
+  { name: 'info icon on a toast', fg: 'primary', bg: 'card', min: 3 },
+  { name: 'warning icon on a toast', fg: 'notice-warning-foreground', bg: 'card', min: 3 },
   // The tooltip (vendored: `bg-foreground text-background`), which shows each button's name and shortcut.
   { name: 'tooltip text', fg: 'background', bg: 'foreground', min: 4.5 },
   { name: 'field border on the page', fg: 'input', bg: 'background', min: 3 },

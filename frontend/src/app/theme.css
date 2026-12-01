@@ -64,6 +64,7 @@
   --notice-warning-foreground: #7f5300;
   --count: #b91c1c;
   --count-foreground: #ffffff;
+  --success: #15803d; /* green-700: a toast's success icon (S0198, D3a); 5:1 on a card */
 
   /* Density: comfortable (owner, 2026-11-28). A compact set would redefine only these. */
   --density-text: 15px;
@@ -120,6 +121,7 @@
   --notice-warning-foreground: #ffd28a;
   --count: #dc2626; /* white text 4.8:1 (the destructive red-500 would be 3.8:1) */
   --count-foreground: #ffffff;
+  --success: #4ade80; /* green-400 on the dark card */
 }
 
 /* The type scale. Inter is the face, served by the app (S0174: @fontsource-variable/inter, imported in main.ts, declares
@@ -192,6 +194,7 @@
   --color-notice-warning-foreground: var(--notice-warning-foreground);
   --color-count: var(--count);
   --color-count-foreground: var(--count-foreground);
+  --color-success: var(--success);
 }
 
 @layer base {
@@ -215,4 +218,14 @@
   select {
     font-size: 16px;
   }
+}
+
+/* A focused toast (S0198): vue-sonner's own stylesheet is unlayered and sets `outline: none` with only a faint 20%
+   shadow on focus, and an unlayered rule beats every Tailwind layer. So this one rule is unlayered too: the app's
+   focus ring (the `ring` token at 50%, 3 px, as `outline-ring/50` draws it) on a focused toast item (INV-33,
+   visual-language §14). On `:focus`, not `:focus-visible`: browsers do not count ⌥T (a modifier chord) as keyboard
+   use, so after a mouse click ⌥T would move focus to a toast with no ring. */
+[data-ft-toasts] [data-sonner-toast]:focus {
+  outline: 3px solid color-mix(in oklab, var(--ring) 50%, transparent);
+  outline-offset: 2px;
 }

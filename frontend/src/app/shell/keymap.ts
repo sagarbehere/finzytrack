@@ -1,6 +1,7 @@
 // The shell's keyboard map (INV-33, ADR-0071; S0175), as the owner reviewed it on the board `Shortcuts.dc.html`
 // (2026-11-29): ⌘1-⌘8 the pages, ⌘, Settings, ⌘K search, ⌘[ and ⌘] back and forward, ⌘R refresh, ⌘O the workspace,
-// `?` the shortcut list, Esc closes; Ctrl instead of ⌘ on Windows and Linux. Shortcuts are silent while the user types
+// `?` the shortcut list, Esc closes; Ctrl instead of ⌘ on Windows and Linux. ⌥T (Alt+T) moves focus to the newest
+// toast (S0198; the owner's pick D5a on the toasts canvas, 2026-12-01). Shortcuts are silent while the user types
 // in a field, except ⌘K (Esc belongs to each field, menu and dialog), and silent inside an open dialog. Pure: a key
 // press's facts in, the shell's action (or nothing) out; `useShortcuts` listens and runs the action.
 import { PAGES, SETTINGS, type PageId } from './pages'
@@ -13,12 +14,16 @@ export type ShortcutAction =
   | { kind: 'refresh' }
   | { kind: 'workspace' }
   | { kind: 'help' }
+  /** ⌥T / Alt+T: focus the newest toast (S0198, D5a). */
+  | { kind: 'toasts' }
   /** A plain Esc nothing else took (S0195, D1): the shell gives it to its screen (Stay while a switch offers it). */
   | { kind: 'escape' }
 
 /** What the listener knows about one key press. */
 export interface KeyFacts {
   key: string
+  /** The key's place on the keyboard (`KeyT`): on a Mac ⌥T types "†", so the toasts' key is read by its place. */
+  code: string
   metaKey: boolean
   ctrlKey: boolean
   altKey: boolean
@@ -40,7 +45,12 @@ const CHORDS: Record<string, ShortcutAction> = {
 }
 
 export function shortcutFor(e: KeyFacts, apple: boolean): ShortcutAction | null {
-  if (e.inDialog || e.altKey) return null
+  if (e.inDialog) return null
+  if (e.altKey) {
+    // ⌥T / Alt+T alone: never while typing (⌥T types a character on a Mac), never with another modifier.
+    const toasts = e.code === 'KeyT' && !e.metaKey && !e.ctrlKey && !e.shiftKey && !e.inField
+    return toasts ? { kind: 'toasts' } : null
+  }
   const mod = apple ? e.metaKey && !e.ctrlKey : e.ctrlKey && !e.metaKey
   if (!mod) {
     // `?` is Shift with / on most layouts; no ⌘ or Ctrl with it.
@@ -59,9 +69,10 @@ export function shortcutFor(e: KeyFacts, apple: boolean): ShortcutAction | null 
 const PLAIN = new Set(['?', 'Esc', '1–3'])
 
 /** A shortcut as the UI writes it: `⌘1` on Apple systems, `Ctrl+1` elsewhere; `?`, `Esc` and the blocked screen's
- * number keys as they are. */
+ * number keys as they are; the toasts' `⌥T` as `Alt+T` off Apple systems. */
 export function keyHint(key: string, apple: boolean): string {
   if (PLAIN.has(key)) return key
+  if (key.startsWith('⌥')) return apple ? key : `Alt+${key.slice(1)}`
   return apple ? `⌘${key}` : `Ctrl+${key}`
 }
 
@@ -94,6 +105,13 @@ export const SHORTCUT_GROUPS: readonly ShortcutGroup[] = [
       { what: 'Open the workspace menu', key: 'O' },
       { what: 'Stay in the current workspace while switching', key: 'Esc' },
       { what: 'Go to a choice on the blocked screen', key: '1–3' },
+    ],
+  },
+  {
+    name: 'Notifications',
+    rows: [
+      { what: 'Go to the newest notification', key: '⌥T' },
+      { what: 'Leave the notifications', key: 'Esc' },
     ],
   },
   {

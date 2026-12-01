@@ -32,6 +32,7 @@
 | Helper text, table headers, inactive segments | `muted-foreground` | slate gray | light slate |
 | Accent: primary button, link, hovered balance link | `primary` | indigo-700 | indigo-300 |
 | Error text, destructive button | `destructive` | red-700 | red-500 |
+| A toast's success icon (S0198) | `success` | green-700 | green-400 |
 | Field edge | `input` | mid gray, 3:1 or more | mid gray, 3:1 or more |
 | Focus ring (drawn at 50%) | `ring` | deep indigo | pale indigo |
 | Separators (decorative) | `border`, `sidebar-border`, `hairline`, `card-outline` | light grays | dark grays |
@@ -56,6 +57,7 @@ Text reaches 4.5:1 on every surface it is drawn on, and the field edge and the f
 - **Detail page:** page header with Back, then cards stacked with the section gap (20 px), each with a short heading.
 - **Dashboard:** page header and filter row, then a grid of cards.
 - **Dialogs and sheets** follow the card's look (radius 12 px, `card` surface); their shells are ADR-0035's `DialogShell` and `SheetShell`.
+- **Toasts** (S0198; the owner's picks on the toasts canvas, 2026-12-01): bottom right, 24 px from the edges; a neutral card (`card`, `shadow-card`, radius 12 px, 356 px wide) with a 16 px icon in the tone's colour (info `primary`, success `success`, warning `notice-warning-foreground`, error `destructive`), the title semibold, a "×N" pill (`muted`) after it when it repeated, the body in `muted-foreground`, an outline action button and a ghost Dismiss (×). A collapsed stack, newest in front, that opens on hover, focus and ⌥T; "Dismiss all (N)" (outline, small) under it from two toasts on. Info and success close after 5 s (`TOAST_DURATION_MS`); errors and toasts with an action stay.
 
 ## 7. Tables
 - A table sits in a **card defined by a faint outline**: `rounded-xl bg-card shadow-card` (a 1 px `card-outline` ring and a hint of lift), no heavy border. It scrolls sideways inside its card, never the page.
@@ -105,6 +107,7 @@ The gallery (`pnpm --dir frontend dev`, then `http://localhost:5173/dev/gallery`
 | Destructive button | `DestructiveButton` | built (BL-0325, S0170) |
 | Fields with help and error | vendored `Input` | `Field` + `useFieldErrors` (ADR-0035, L9-06) |
 | Empty and error text | plain text | `EmptyState`/`ErrorState` (L9-14) |
+| Toasts | `ToastSpecimens.vue` | built (S0198, `components/app/ToastHost.vue`, `useToasts.ts`) |
 
 ## 14. Where the theme differs from the board
 The board's values are kept except where WCAG 2.2 AA needs more:
@@ -115,4 +118,4 @@ The board's values are kept except where WCAG 2.2 AA needs more:
 - Hovered balance link in dark: the board's `#b4c0fd` is replaced by `primary` (`#a5b4fc`), one token less, both over 8:1.
 
 ## 15. Keyboard
-Keyboard use is part of the look (INV-33, ADR-0071). The focus ring of §14 is drawn on every focusable part and is never removed. A shortcut is shown where its action is: in the tooltip of its button or menu item, as a small key cap after the label, and in the shortcut list that `?` opens. Each screen's keys and focus order are chosen in its design step and shown on its mock-up (roadmap §3.3). Focus follows reading order: the shell's is the skip link, the sidebar, the top bar, then the page. **A link that must be a Tab stop carries `tabindex="0"`:** WebKit, and so the desktop app's macOS window, leaves links out of the Tab order by default (S0175). A popup (tooltip, list) is drawn inside its trigger's landmark, not at the end of the page.
+Keyboard use is part of the look (INV-33, ADR-0071). The focus ring of §14 is drawn on every focusable part and is never removed. A shortcut is shown where its action is: in the tooltip of its button or menu item, as a small key cap after the label, and in the shortcut list that `?` opens. Each screen's keys and focus order are chosen in its design step and shown on its mock-up (roadmap §3.3). Focus follows reading order: the shell's is the skip link, the sidebar, the top bar, then the page. **A link that must be a Tab stop carries `tabindex="0"`:** WebKit, and so the desktop app's macOS window, leaves links out of the Tab order by default (S0175). A popup (tooltip, list) is drawn inside its trigger's landmark, not at the end of the page. Toasts never take focus; ⌥T (Alt+T) moves focus to the newest one and Esc gives it back (S0198).

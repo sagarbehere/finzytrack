@@ -2,7 +2,7 @@
 
 This record decides the UI component layers, the theme, accessibility rules and lint guards.
 
-- **Status:** Accepted. Amended 2026-10-29 (Vue 3), 2026-11-28 (recorded type-gate patches in vendored copies), 2026-11-28 (the look: one theme file, no user theming; S0170), 2026-11-29 (plain HTML attributes on vendored components; S0171) and 2026-11-30 (the confirmation and dialog primitives as built; S0197).
+- **Status:** Accepted. Amended 2026-10-29 (Vue 3), 2026-11-28 (recorded type-gate patches in vendored copies), 2026-11-28 (the look: one theme file, no user theming; S0170), 2026-11-29 (plain HTML attributes on vendored components; S0171), 2026-11-30 (the confirmation and dialog primitives as built; S0197) and 2026-12-01 (the toasts as built; S0198).
 - **Date:** 2026-10-24
 - **Deciders:** owner
 - **Area:** frontend, UI, accessibility
@@ -74,6 +74,17 @@ Agent, S0197 (M2 breadth batch 1; owner, 2026-11-29: "Reuse S0195's frontend/src
 - **`DialogShell`** (`open`, `title`, `description?`, `dirty?`, `busy?`, `wide?`; a footer slot with `close`) is the one shell for form and content dialogs: every close request takes one path, ignored while `busy`, and asks `DISCARD_CHANGES` ("Discard unsaved changes?", Cancel / Discard) through `useConfirm` while `dirty`. `useUnsavedGuard` (route leave, reload, tab switch) asks the same question. `SheetShell` arrives with its first consumer.
 - **Guards:** the `confirm()` ban is built and widened to the browser's `alert` and `prompt` (globals, `window`/`globalThis`/`self` properties, and by syntax through any window reference: `parent`, `top`, `opener`, `frames[i]`, `document.defaultView`, behind `?.` or `!`); outside `components/ui` and `components/app` the vendored dialog and Reka's `Dialog*`/`AlertDialog*` parts are refused, and so is a dynamic `import('reka-ui')`, so a dialog is ConfirmDialog or DialogShell unless it is made by hand, which is left to review (`frontend/tests/unit/gates.test.ts`; the stated limits are in `frontend/eslint.config.js`).
 - **The second click of a double click is not a press** (verifier V1): ConfirmDialog's action ignores a click with `detail` above 1, so a double click cannot answer a follow-up question that opened under the pointer. A caller may end its own question with `confirm(options, { signal })`; DialogShell does so when its form is closed under the question. A second host takes over when the first unmounts.
+
+## Amendment (2026-12-01): the toasts as built
+
+Owner, 2026-12-01, in session, on the toasts canvas (S0198): "All as recommended. Make sure the toast duration (D4) is tunable so we can reduce the duration to a lower value if 5s feels too long." The picks, as the canvas numbers them, and how they are built (`design/journal/S0198-toasts.md`):
+- **One store, one host:** `useToasts.ts` (`showToast`, `dismissToast`, `dismissAllToasts`) and one `ToastHost` in the shell (a second host draws nothing until the first unmounts), over the vendored shadcn-vue `sonner` and vue-sonner 2.0.9. Each toast is drawn by `ToastCard` with the theme's tokens; vue-sonner gives the stack, its motion and the live region.
+- **D1a** bottom right; **D2a** a collapsed stack that opens on hover, focus and the key, at most 5 (the next closes the oldest), "Dismiss all (N)" under it from two toasts on; **D3a** a neutral card with a coloured icon per tone (one new token, `success`); **D7a** a repeat while shown is a fresh toast with a "×N" pill (read "N times") and a fresh timer, a repeat after it closed shows again from one (L8.M-15).
+- **D4b** info and success close after `TOAST_DURATION_MS` (5 s, the one place it is written: a one-line change); errors, warnings and toasts with an action stay until dismissed. A timer waits while the pointer is over the toasts, while one has focus and while a modal dialog is open, and then runs its whole time again (no clock is read in the component layers, INV-07's lint).
+- **D5a** ⌥T / Alt+T (the shell's keymap: silent in a field and under a dialog) focuses the newest toast; Tab moves through each toast's action and Dismiss, then the next toast, then "Dismiss all"; Esc, a press, or the last toast closing under focus gives focus back. vue-sonner's own key is off. The `?` list has a Notifications group.
+- **D6i** a toast over a modal dialog is outside it: kept visible to assistive technology (the host's wrapper carries `aria-live`, which Reka's hiding spares), clickable (the wrapper sets `pointer-events` back), and a press on it neither closes a dialog, asks to discard, nor answers a question (`keepOpenForToasts` on ConfirmDialog and DialogShell); the keyboard reaches it after the dialog closes.
+- **The error path** shows every error it records from then on as an error toast in the error's own words; `modal`-class errors too, until the error modal (BL-0352) (owner: "confirmed").
+- **vue-sonner's limits, worked around:** it never times our toasts (each lasts forever there); it keeps every id it was given, so it is given one of 64 reused ids; it scrambles the open stack's order for items that mount in one render, so toasts are handed over one per task; it draws only toasts published after it mounts, so a host that starts showing hands over the toasts already shown.
 
 ## References
 

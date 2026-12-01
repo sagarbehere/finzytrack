@@ -7,6 +7,7 @@ import { flushPromises, mount, type VueWrapper } from '@vue/test-utils'
 import { afterEach, describe, expect, it } from 'vitest'
 
 import GalleryPage from '../../../src/app/gallery/GalleryPage.vue'
+import { dismissAllToasts, toastEntries } from '../../../src/components/app/useToasts'
 
 function open(search = ''): VueWrapper {
   window.history.replaceState({}, '', `/dev/gallery${search}`)
@@ -171,5 +172,44 @@ describe('[S0170] the design gallery', () => {
     expect(question()?.textContent).toContain('Discard unsaved changes?')
     await press('Discard')
     expect(document.querySelector('[role="dialog"]')).toBeNull()
+  })
+
+  // S0198: the toasts section, for the owner's review of the states the toasts canvas shows, in both themes.
+  it('raises each toast state: info, success, error, an action, a repeat, five at once, and one over a dialog', async () => {
+    wrapper = open()
+    const press = async (label: string) => {
+      const b = [...document.querySelectorAll('button')].find((x) => x.textContent.trim() === label)
+      if (!b) throw new Error(`no button ${label}`)
+      b.click()
+      await flushPromises()
+    }
+    const shown = () => toastEntries.value.map((t) => `${t.tone}:${t.title}:${String(t.count)}`)
+    expect(wrapper.find('section[aria-labelledby="g-toasts"]').exists()).toBe(true)
+    await press('Info')
+    await press('Success')
+    await press('Error')
+    await press('With an action')
+    expect(shown()).toEqual([
+      'error:Could not load the accounts:1',
+      'error:The ledger engine stopped:1',
+      'success:Prices updated:1',
+      'info:Diagnostics copied:1',
+    ])
+    expect(toastEntries.value[0]?.action?.label).toBe('Try again')
+    dismissAllToasts()
+    await press('Repeat')
+    await press('Repeat')
+    await press('Repeat')
+    expect(shown()).toEqual(['error:Could not load the accounts:3'])
+    dismissAllToasts()
+    await press('Five at once')
+    expect(toastEntries.value).toHaveLength(5)
+    dismissAllToasts()
+    await press('Over a dialog…')
+    expect(document.querySelector('[role="dialog"]')).not.toBeNull()
+    await new Promise((r) => setTimeout(r, 400))
+    await flushPromises()
+    expect(shown()).toEqual(['error:Could not save the budget:1'])
+    dismissAllToasts()
   })
 })

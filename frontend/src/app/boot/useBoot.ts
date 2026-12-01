@@ -26,6 +26,7 @@ export function useBoot(): UseBoot {
   const query = useQuery({
     ...readQuery(useApi(), '/api/boot', {}),
     refetchInterval: (q) => bootPollMs(q.state.data),
+    meta: { errors: 'state' }, // the boot's screen shows a failed read (S0198: never also as a toast)
   })
   const view = computed((): ShellBoot => {
     if (query.data.value !== undefined) return bootView(query.data.value)

@@ -13,6 +13,7 @@ import { computed, nextTick, ref, watch } from 'vue'
 import { Button } from '../ui/button'
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '../ui/dialog'
 import DestructiveButton from './DestructiveButton.vue'
+import { keepOpenForToasts, useModalPresence } from './modalPresence'
 
 const props = defineProps<{
   title: string
@@ -26,6 +27,8 @@ const props = defineProps<{
 }>()
 const open = defineModel<boolean>('open', { default: false })
 const emit = defineEmits<{ confirm: [] }>()
+// While open, the toasts' timers wait; a press on a toast answers nothing (S0198, D6i).
+useModalPresence(open)
 
 // With no body there is no description: `aria-describedby` is left off (Reka's own advice), so no reader is pointed at
 // a missing element and Reka does not warn (S0197 verifier V5).
@@ -52,7 +55,12 @@ watch(
 
 <template>
   <Dialog v-model:open="open">
-    <DialogContent :show-close-button="false" class="bg-card gap-4 sm:max-w-md" v-bind="contentAttrs">
+    <DialogContent
+      :show-close-button="false"
+      class="bg-card gap-4 sm:max-w-md"
+      v-bind="contentAttrs"
+      @interact-outside="keepOpenForToasts"
+    >
       <DialogHeader>
         <DialogTitle>{{ props.title }}</DialogTitle>
         <p
