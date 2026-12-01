@@ -149,6 +149,52 @@ test.describe('[INV-33] keyboard only', () => {
     await expect(toasts(page)).toHaveCount(0, { timeout: PAST_THE_DURATION_MS + 2000 })
   })
 
+  // S0198 verifier round 3, R3-F1: a focused toast closed by no press inside the toasts (pushed out by the stack
+  // limit) gives focus back to where the key came from.
+  test('a focused toast pushed out by the stack limit gives focus back', async ({ page }) => {
+    const section = await openGallery(page)
+    const trigger = section.getByRole('button', { name: 'With an action' })
+    await trigger.focus()
+    await page.keyboard.press('Enter')
+    await page.keyboard.press('Alt+KeyT')
+    await expect(toasts(page).first()).toBeFocused()
+    // five more toasts, raised without moving focus (as a background error would): the focused one is the oldest
+    await page.evaluate(() => {
+      const five = [...document.querySelectorAll<HTMLElement>('section[aria-labelledby="g-toasts"] button')].find(
+        (b) => b.textContent.trim() === 'Five at once',
+      )
+      five?.click()
+    })
+    await expect(toasts(page).filter({ hasText: 'Try again' })).toHaveCount(0)
+    await expect(trigger).toBeFocused()
+    await settled(page)
+  })
+
+  // R3-F2: once focus has left the toasts by Tab or a click, nothing sends it back to where the key came from.
+  test('after leaving the toasts by Shift+Tab and a click on the page, a toast change moves no focus', async ({
+    page,
+  }) => {
+    const section = await openGallery(page)
+    const trigger = section.getByRole('button', { name: 'Error' })
+    await trigger.focus()
+    await page.keyboard.press('Enter')
+    await page.keyboard.press('Alt+KeyT')
+    await expect(toasts(page).first()).toBeFocused()
+    await page.keyboard.press('Shift+Tab') // out of the toasts, to the element before them
+    await expect(trigger).not.toBeFocused()
+    await page.mouse.click(400, 5) // a click on no control
+    await page.evaluate(() => {
+      const info = [...document.querySelectorAll<HTMLElement>('section[aria-labelledby="g-toasts"] button')].find(
+        (b) => b.textContent.trim() === 'Info',
+      )
+      info?.click() // a toast added: the host reads the page again
+    })
+    await expect(toasts(page)).toHaveCount(2)
+    await page.waitForTimeout(500) // any wrong return of focus would have happened by now
+    await expect(trigger).not.toBeFocused()
+    await settled(page)
+  })
+
   test('Esc leaves the toasts and gives focus back', async ({ page }) => {
     const section = await openGallery(page)
     const trigger = section.getByRole('button', { name: 'Error' })
