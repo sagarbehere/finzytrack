@@ -18,9 +18,10 @@ first (`app.api.workspace`), then, on one worker thread (EP-25):
    tries, `WRITES_PAUSED {unfinished_save}`, `MIRROR_NOT_UPDATED {reason, path, line}` when the ledger changed and the
    app's copy could not be updated (its cause and next step by reason, `text.not_updated_words`), the queue's own
    (`ENGINE_QUEUE_FULL`, `ENGINE_STOPPED`, `ENGINE_UNAVAILABLE`, `JOB_CANCELLED`, `WORKSPACE_NOT_OPEN`), `INTERNAL`
-   for an answer that does not hold together; `MIRROR_UNAVAILABLE {gone}` with nothing queued when there is no
-   published generation or its stamp is not one of this ledger (logged `no_usable_stamp`; BL-0272), `{busy}` when the
-   pinned file could not be read just now.
+   for an answer that does not hold together; `MIRROR_UNAVAILABLE {gone}` when there is no published generation or
+   its stamp names no root (nothing queued), or when the check's job finds the stamp's root another file than the
+   open's by the engine's identity (`rebuild.check_work`, `other_ledger`: nothing rebuilt; S0205 Q1); logged
+   `no_usable_stamp` (BL-0272); `{busy}` when the pinned file could not be read just now.
 
 Nothing of the workspace changes state: reads go on from the generation they pin while the rebuild runs (ADR-0015;
 no `WARMING`, ADR-0015 amendment of 2026-12-01), and every error answer carries no `ledger_version`. The answer is
