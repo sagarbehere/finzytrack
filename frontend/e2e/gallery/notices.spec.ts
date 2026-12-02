@@ -126,9 +126,12 @@ test.describe('[EP-31] the notices fit a phone', () => {
     expect(await overflowing(dialog, width)).toEqual([])
     await page.keyboard.press('Escape')
     await expect(dialog).toHaveCount(0)
-    await specimen(section, 'g-bell-button')
-      .getByRole('button', { name: /^Notifications/ })
-      .click()
+    await settled(page)
+    // By keyboard: in WebKit a pointer click on the bell right after the dialog closed left the popover shut about
+    // 1 time in 8 (first seen at load 4.96, S0207 round 2; cause not found); Enter opened it 20 times in 20.
+    const bell = specimen(section, 'g-bell-button').getByRole('button', { name: /^Notifications/ })
+    await bell.focus()
+    await page.keyboard.press('Enter')
     const popover = page.getByRole('dialog', { name: 'Notifications' })
     await expect(popover).toBeVisible()
     await settled(page)

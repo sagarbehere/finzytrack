@@ -126,4 +126,5 @@ ARCHITECTURE §6.4 (a failed check, the bell's sources), engine-jobs Orientation
 | R2-3 | Medium | e | Withdrawing the load-errors notice while its dialog is open (a newer ledger with 0 errors) returns focus to the gone Show details button, so focus is lost. Row BL-0369 (M2, plan step 14), with R2-1; visual-language §15 states it as a limit. |
 | R2-1 | Low | e | A withdrawal that leaves nothing hidden removes the "N more notices"/"Show fewer" line while it holds focus, so focus is lost. Row BL-0369, with R2-3. |
 | R2-2 | Low | c | Mutants on the live line's filter (inside the cap, while shown in place) survived, and "the last one withdrawn goes to the one above" had no test. Three tests added in `noticeBand.test.ts`; mutants C and D killed (`mutants-s0207-r2.toml`). |
+- **Flake, first sighting (IMP-0095):** `e2e/gallery/notices.spec.ts` "at 400 px ..." in WebKit, at load 4.96 (the full run at 536bd25b): a pointer click on the bell right after the errors dialog closed left the popover shut, about 1 in 8 repeats; cause not found. The test now opens the bell by keyboard (Enter), 20 of 20 in WebKit.
 
