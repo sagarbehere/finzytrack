@@ -32,3 +32,6 @@ S0170 fixed the visual language (ADR-0035 amendment of 2026-11-28) and opened ev
 - `design/specs/visual-language.md` §15 Keyboard: the focus ring and the shortcut hints as part of the look.
 - `design/process/IMPROVEMENTS.md` IMP-0082.
 - The verifier checks, on every UI slice, the brief's keyboard flow and the recorded mock-up review.
+
+## Amendment of 2026-12-02 (S0209; IMP-0102)
+From M3 on, a vertical's mock-up is part of its design file (`design/specs/verticals/`), and the owner's pick is quoted in that file's Reviews section, which each slice brief cites, in place of a quote in the journal. Point 2 is otherwise unchanged; outside a vertical's design (a shell part, a page template, a redesign) the pick is still quoted in the journal.

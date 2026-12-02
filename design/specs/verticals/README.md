@@ -14,7 +14,7 @@ One file per vertical, `<milestone>-<slug>.md` (e.g. `M4-accounts.md`), written 
 ## Part A: what the user can do, and how
 - Jobs: one line per thing the user can get done ("record a refund against the original purchase"), each with its capability row.
 - Screens and flows: per screen, what it shows (every information element v0.3 shows, or the owner's words dropping it; roadmap §3.3), each flow step by step through the UI, its empty, loading and error states, and its keyboard map (INV-33).
-- The mock-up: the canvas link with the faithful and re-imagined options (roadmap §3.3, ADR-0071), identical content across options.
+- The mock-up (a vertical that adds or changes screens): the canvas link with the faithful and re-imagined options (roadmap §3.3, ADR-0071), identical content across options.
 - Finance meaning: every number the user sees, what it means in plain words with one worked example, and its oracle (Beancount, bean-query, v0.3 on copies, a hand-checked fixture).
 - Out of scope: what the vertical does not do, with the row or ADR that says so.
 

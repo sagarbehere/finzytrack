@@ -17,5 +17,19 @@
 - The cut offer's threshold: no catch over 10 or more slices where the step ran, or cost rising with no rise in catches. The safety core and data guards are never offered, as IMP-0073 already says for the guards. (agent)
 
 ## Verifier
+- Round 1, head e42cd53d: PASS WITH FINDINGS. Attacks: 9 (quotes, baselines, contradictions, the verifier's inputs, frontmatter, blindness, loosening, light checks, cross-references).
+
+| ID | Severity | Class | Disposition |
+|---|---|---|---|
+| F1 | Medium | c | Shorter vertical briefs would have narrowed the verifier, which did not read the design. The verifier and the §4 row now read the design the brief points into; briefs keep their required fields, written out or pointing to a named section; the journal template has a Vertical design line. |
+| F2 | Low | d | Where the pick is quoted had two homes. From M3 on it is the design's Reviews section (PROCESS.md §3, roadmap §3.3, ADR-0071 amendment of 2026-12-02). |
+| F3 | Low | c | "Read-only" was untrue (Bash and Artifact remain). Both agents now carry "write no file and publish nothing", and IMP-0102 says "no edit tools". |
+| F4 | Low | c | The design reviewer was blind to Part B only by restraint. The orchestrator now gives it Part A as a scratch extract, and it does not open the design file. |
+| F5 | Low | d | IMP-0103's journal-size baseline was misattributed to S0197-S0205. Corrected to S016x and S0200-S0205. |
+| Q1 | - | d | Who writes the design: an implementer, as a docs-only step whose review is the two reviewers (PROCESS.md §3). |
+| Q2 | - | d | M3 has little UI: the template asks for the mock-up only when a vertical adds or changes screens. |
+
+Docs-only fixes, no further round (PROCESS.md §3 step 7).
 
 ## Retro
+- Build 20 min, fix 10 min, 1 verifier round, findings 0H/1M/4L. Cheaper gate: reading the verifier's input list whenever a rule shortens what the brief carries would have caught F1. Process checks: none fired.

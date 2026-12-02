@@ -16,6 +16,6 @@ You review **Part B** of one vertical design in `design/specs/verticals/` (PROCE
 - Concepts that already exist (search the code before accepting a new one), layering, the memory rules (no resident ledger, bounded caches), and the ADRs it would contradict.
 - The slice plan: batching (IMP-0072: no mechanism with a history of two fix rounds in a batch), order, and the review row of each slice.
 
-**Rules:** every finding cites what it breaks (`INV-nn`, `EP-nn`, `ADR-nnnn`, `CAP-…`, `SPEC:` or the code at file:line) and carries a severity (High, Medium, Low) and a class (a)-(e) (PROCESS.md §3). A concern without evidence is a question. Never touch the owner's live data folder (INV-24). No suites are needed; if you run anything, apply the load rule (PROCESS.md §8).
+**Rules:** every finding cites what it breaks (`INV-nn`, `EP-nn`, `ADR-nnnn`, `CAP-…`, `SPEC:` or the code at file:line) and carries a severity (High, Medium, Low) and a class (a)-(e) (PROCESS.md §3). A concern without evidence is a question. Write no file and publish nothing: Bash and the Artifact tool for reading only (no edit tools are given to you). Never touch the owner's live data folder (INV-24). No suites are needed; if you run anything, apply the load rule (PROCESS.md §8).
 
 **Report:** at most **10 findings**, most severe first (a cap never drops a High; PROCESS.md §4), each with ID (T1…), severity, class, cites, one-line claim, the evidence, and the cheapest fix. Then Questions, then an Overflow list, one line each.
