@@ -96,7 +96,7 @@ function bell(read: boolean): Notices {
     body: 'Try again in a moment.',
     facts: { code: 'ENGINE_UNAVAILABLE', reference: '5c61a0f9' },
   })
-  add(1, { id: 's', tone: 'success', title: 'Diagnostics copied' })
+  add(1, { id: 's', tone: 'success', title: 'Prices updated' })
   add(11, {
     id: 'b',
     tone: 'warning',

@@ -91,3 +91,12 @@ for (const theme of ['light', 'dark'] as const) {
     })
   })
 }
+
+test.describe('[EP-31] the notices fit a phone', () => {
+  test('the section fits 400 px without scrolling sideways', async ({ page }) => {
+    await page.setViewportSize({ width: 400, height: 800 })
+    const section = await openGallery(page, 'light')
+    const fits = await section.evaluate((el) => el.scrollWidth <= el.clientWidth)
+    expect(fits).toBe(true)
+  })
+})

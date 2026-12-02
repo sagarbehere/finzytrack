@@ -11,8 +11,14 @@ import { bootAnswers } from '../tests/unit/fixtures/boot'
 import { quitAnswers as Q, switchAnswers as S } from '../tests/unit/fixtures/switch'
 import { checkA11y, expect, test } from './harness/fixtures'
 import { settled, shortcutKeys } from './keys'
+import { noLoadErrors } from './loadErrors'
 
 const META = { request_id: 'r', workspace_id: null, ledger_version: null, config_version: null }
+
+// S0207: the fixture workspaces' load errors (the run's sidecar does not know them)
+test.beforeEach(async ({ page }) => {
+  await noLoadErrors(page)
+})
 
 type Answer = BootData | SwitchData | QuitData | { status: number; error: object }
 
