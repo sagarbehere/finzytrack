@@ -1,0 +1,32 @@
+# Vertical designs
+
+One file per vertical, `<milestone>-<slug>.md` (e.g. `M4-accounts.md`), written before any of the vertical's code (PROCESS.md §3 "Vertical design review"; IMP-0102; owner, 2026-12-02). It is the vertical's single design: each slice brief of the vertical points into it and stays short. It describes; it decides nothing an ADR decides, and it cites the ADRs it relies on.
+
+## Template
+
+```
+# <Mn>: <vertical name>, design
+
+- Status: draft | in review | picked (the owner's picks quoted below) | building | done
+- Capabilities: CAP-… (every row the vertical builds, from the capability map)
+- ADRs and invariants relied on: ADR-…, INV-…
+
+## Part A: what the user can do, and how
+- Jobs: one line per thing the user can get done ("record a refund against the original purchase"), each with its capability row.
+- Screens and flows: per screen, what it shows (every information element v0.3 shows, or the owner's words dropping it; roadmap §3.3), each flow step by step through the UI, its empty, loading and error states, and its keyboard map (INV-33).
+- The mock-up: the canvas link with the faithful and re-imagined options (roadmap §3.3, ADR-0071), identical content across options.
+- Finance meaning: every number the user sees, what it means in plain words with one worked example, and its oracle (Beancount, bean-query, v0.3 on copies, a hand-checked fixture).
+- Out of scope: what the vertical does not do, with the row or ADR that says so.
+
+## Part B: how it is built
+- Data and routes: reads and writes, new routes and their error codes, what the mirror adds.
+- Write paths: for each, the bytes it protects (PROCESS.md §3 step 2) and its review-budget row.
+- Neighbours, per mechanism (PROCESS.md §3 step 2, IMP-0100): every way in; everything it shares (same text on other screens, the pool or loop each wait holds and whether a stop or switch waits for it, the scopes around it); what must stay silent.
+- Dependencies added (exact versions; IMP-0087).
+- The slice plan: the slices in order, each with its rows, kind and review row (IMP-0072 batching).
+- Risks and open questions, cheapest option first, each with the ADRs it touches (IMP-0094).
+
+## Reviews
+- UX and finance review (`.claude/agents/design-reviewer.md`, Part A): date, head, the proposals in a table (ID, what changes for the user, cost, the reviewer's rank), and the owner's answer for each, quoted.
+- Technical review (`.claude/agents/tech-reviewer.md`, Part B): date, head, the findings in a table (ID, severity, class, cites, disposition).
+```

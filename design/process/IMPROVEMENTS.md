@@ -932,3 +932,22 @@ Format:
 - Expected effect: the bell shows times and prunes after an hour; no clock read appears outside the one file (the gate test).
 - Status: new.
 - Owner approval: "One clock file (Recommended)" (2026-12-02, in session, relayed by the orchestrator; the option as put: "One clock file (Recommended): Build EP-10's Clock as src/platform/clock.ts, the only file the lint lets read the clock (an instant in ms, never turned into a date, so INV-07 is unchanged). It is injected into the bell's store, so tests use a fixed clock. A test shows the lint still refuses it everywhere else. Recorded as an IMPROVEMENTS entry with your words."). Covers S0207.
+
+## IMP-0102: a design and two reviews before each vertical's code (S0209, 2026-12-02)
+- Trigger: the owner's proposal of 2026-12-02 (below), to catch issues before code; M3 onwards are feature verticals.
+- What changed: process (an added step). PROCESS.md §3 "Vertical design review" and §4's role table; roadmap §3.3; `design/specs/verticals/README.md` (the design template: Part A what the user can do and how, Part B how it is built); two read-only agents, `.claude/agents/design-reviewer.md` (UX and finance, Part A only, at most 10 ranked proposals) and `.claude/agents/tech-reviewer.md` (Part B, at most 10 findings with evidence), blind to each other and to the author's reasoning; one round each per vertical; the owner answers; then the first slice.
+- PROCESS.md section: §2, §3, §4.
+- Why: intent, finance meaning, missing states and contradictions with recorded decisions are cheapest to fix on paper; the per-slice loop catches mechanism defects (the S0197-S0205 escapes) and stays as it is.
+- Expected effect: fewer early findings and fix rounds in vertical slices. Metric, at each reflection from M3 on: round-1 Medium or class (a) findings per product slice (baseline S0197-S0205: 1.3) and slices with two or more fix rounds on one mechanism (baseline 3/7); the reviews' own cost (agent passes, owner minutes) and how many of their proposals or findings the owner took. If neither metric drops over the first two verticals, the reflection offers to trim the step (IMP-0103).
+- Status: new.
+- Owner approval: the owner's proposal, 2026-12-02, in session: "as we build out the feature verticals in upcoming work, I'm thinking of following a process where the agent first described what they'll build in terms of what the user will be able to do and how (via the UI), and how it'll all be implemented in code. We'll then have an agent who's competent in UI/UX and finance review it and make sure it makes sense and offer feedback and proposals for improvements (which I'll review). We'll also have this (or another agent) review the implementation approach/details and offer up findings. All of this happens before any code is written. Only then does it get implemented."; and, to the orchestrator's shaping (one design per vertical, two separate blind reviewers, at most about 10 ranked proposals, measured on M3/M4): "Yes, let'd do it. We'll also find ways to do retrospectives and cut out or improve process steps that don't yield much reward for the effort (if we are not doing so already as part of our process)" Covers S0209.
+
+## IMP-0103: every reflection weighs each process step's cost against its reward (S0209, 2026-12-02)
+- Trigger: the owner, 2026-12-02 (below). Until now only the automated checks were tallied (IMP-0073), and retiring one was offered once, at G1.
+- What changed: process (measurement and a standing offer). PROCESS.md §9 "Periodic reflection": a cost-against-reward table with one row per process step; a step with no catch over 10 or more slices where it ran, or whose cost rose with no rise in catches, is offered to the owner to cut or lighten, with the data. Cutting stays a loosening, the owner's. The data guards and the safety core are never offered.
+- PROCESS.md section: §9.
+- Why: the process should keep only steps that pay for themselves; overhead rose in S0197-S0205 (median journal 13.7 to 31.8 KB) while some steps caught nothing.
+- Expected effect: process overhead per slice falls or holds while escapes do not rise. Metric: agent passes and active minutes per product slice, and steps offered, cut or lightened per reflection.
+- Status: new.
+- Owner approval: "Yes, let'd do it. We'll also find ways to do retrospectives and cut out or improve process steps that don't yield much reward for the effort (if we are not doing so already as part of our process)" (2026-12-02, in session). Covers S0209.
+
