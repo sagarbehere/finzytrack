@@ -16,6 +16,7 @@ Template:
 - Risk class / lane: High | Medium | Low / full | specialist | light
 - Acceptance tests: <IDs, new or existing>
 - Expected doc impact: <user docs, generated docs, ADRs>
+- Neighbours (a brief that adds or changes a mechanism; PROCESS.md §3 step 2, IMP-0100): after an internal error / stale or racing / keyboard only: (1) every way in, (2) everything it shares (same text on other screens, the pool or loop each wait holds and whether a stop or switch waits for it, the scopes around it), (3) what must stay silent; each with its test
 - Open questions: <none | inbox file>
 
 ## Decisions
@@ -28,7 +29,7 @@ Template:
 - Population (if the slice claims to cover a whole set): <inventory used, built by behaviour; counts in / out>
 
 ## Verifier
-(Summarise the report; do not transcribe it. One table row per finding; class (a) bytes or a false outcome, (b) a wrong number, (c) a gap in our own checks or tests, (d) docs or wording, (e) other (PROCESS.md §3 review budget; IMP-0069). A process change is described once, in `IMPROVEMENTS.md`, and the journal points to its IMP entry. ADR-0058.)
+(Summarise the report; do not transcribe it. One table row per finding; class (a) bytes or a false outcome, (b) a wrong number, (c) a gap in our own checks or tests, (d) docs or wording, (e) other (PROCESS.md §3 review budget; IMP-0069). A process change is described once, in `IMPROVEMENTS.md`, and the journal points to its IMP entry. ADR-0058. A disposition cell is at most two sentences: what was wrong, and the fix with its test name, or the row or reason; mechanism detail goes in the commit message, the docstring or the spec. Mutant runs: counts and survivors only (IMP-0098).)
 - Round <n>, head <sha>: <verdict>. Attacks: <count and a few words>.
 
 | ID | Severity | Class | Disposition |
@@ -39,5 +40,6 @@ Template:
 - <file>: <why the old expectation was wrong>; verifier verdict: …; finding ID: …
 
 ## Retro
+(The template's line, plus at most one line for the owner's daily batch; IMP-0098. Counts come from runs on a committed tree, IMP-0093; a flake is named with its load at first sighting, IMP-0095.)
 - Build <n> min, fix <n> min, <n> verifier rounds, findings <n>H/<n>M/<n>L. Cheaper gate: <one sentence>. Process checks: <check> <n> catch / <n> false positive, for each one that fired (PROCESS.md §9; IMP-0073)
 ```

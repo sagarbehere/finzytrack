@@ -832,7 +832,7 @@ Format:
 - PROCESS.md section: none (the agent definition only).
 - Why: the check is cheap (about 45 s) and was always right (0 false positives); running it at the edit instead of at the stop hook saves a round trip.
 - Expected effect: no stop-hook failure for a missing §15 entry. Metric: stop-hook catches of this check per slice (expected zero).
-- Status: new; awaiting the owner's approval.
+- Status: subsumed by IMP-0099 (S0208, 2026-12-02): the implementer runs the meta-tests on the committed HEAD before every report, which covers this rule.
 
 ## IMP-0091: EP-31, phone-ready interaction, joins the verifier checklist (S0201, 2026-12-01)
 - Trigger: the owner's answer to the orchestrator's proposal of four phone-ready checks (2026-12-01); no escape: the built code has none of the four faults yet, and the checks are cheapest while the primitives are new.
@@ -851,3 +851,75 @@ Format:
 - Expected effect: none on behaviour. Metric: none.
 - Status: new.
 - Owner approval: The orchestrator's question (2026-12-01): "may I drop "/WARMING" from INV-29's rule text? The rule's meaning doesn't change, since that state no longer exists." The owner's answer, verbatim: "Yes" (2026-12-01, in session, relayed by the orchestrator). Covers S0205's fix-round-1 commit.
+
+## IMP-0093: mid-work reds are not counted (P1, S0208, 2026-12-02)
+- Trigger: the reflection S0197-S0205 (`design/process/reflections/2026-12-02-S0197-S0205.md`), P1: the same shape (a check red because new files were untracked or unstaged) was counted as a catch in S0204 and as a false positive in S0197 and S0205.
+- What changed: process (measurement rule): PROCESS.md §9's retro bullet: a run on a tree with untracked or unstaged new files is not counted; counts come from runs on a committed tree; the journal template's Retro note says the same.
+- PROCESS.md section: §9 (retro).
+- Why: The per-check false-positive rates measured timing, not the check.
+- Expected effect: FP rates that are meaningful at G2's tally. Metric: retro lines citing "not yet tracked/staged" (3 in S0197-S0205), target 0.
+- Status: new.
+- Owner approval: none needed. Agent-approved under PROCESS.md §9 (a tightening or a neutral rule); listed in the owner's daily batch. Covers S0208.
+
+## IMP-0094: look up the ADRs before asking the owner (P2, S0208, 2026-12-02)
+- Trigger: the reflection S0197-S0205 (`design/process/reflections/2026-12-02-S0197-S0205.md`), P2; escape E7 (S0200): follow-up questions contradicted ADR-0023 and would have cut release-blocking CAP-SET-NUMBER-FORMAT; the owner decided twice. The guard was only a private memory note, against PROCESS.md §2.
+- What changed: process (tightening): PROCESS.md §5: before any question to the owner, the asker runs `orient` on its topic and cites the ADRs and capability rows it touches; when an ADR decides it, the first option is "keep ADR-nnnn". The orchestrator's memory note now points here.
+- PROCESS.md section: §5.
+- Why: Questions were drafted without the decision record in view.
+- Expected effect: Metric: owner answers later found to contradict an ADR or capability (1 in S0197-S0205), target 0.
+- Status: new.
+- Owner approval: none needed. Agent-approved under PROCESS.md §9 (a tightening or a neutral rule); listed in the owner's daily batch. Covers S0208.
+
+## IMP-0095: a flake seen twice is a fault (P3, S0208, 2026-12-02)
+- Trigger: the reflection S0197-S0205 (`design/process/reflections/2026-12-02-S0197-S0205.md`), P3; escape E1 (S0197): a test failed once in fix round 1, was called load, and refused the landing push.
+- What changed: process (tightening): PROCESS.md §9 Guardrails: a test that fails and passes on rerun is named in the journal at its first sighting, with the load; a second sighting in any slice is a fault, fixed or quarantined with a backlog ID in that slice.
+- PROCESS.md section: §9 (guardrails).
+- Why: Flakes dismissed as load return at the landing push.
+- Expected effect: Metric: landing-push refusals by a test seen failing before (1 in S0197-S0205), target 0.
+- Status: new.
+- Owner approval: none needed. Agent-approved under PROCESS.md §9 (a tightening or a neutral rule); listed in the owner's daily batch. Covers S0208.
+
+## IMP-0096: fix-round mutants only on the fix's lines (P4, S0208, 2026-12-02)
+- Trigger: the reflection S0197-S0205 (`design/process/reflections/2026-12-02-S0197-S0205.md`), P4: fix rounds re-ran whole hand-off plans (about 150 mutants, 0 new survivors); both fix-round survivors were on the fix's own lines; mutant runs drove the load (S0205: 81.8).
+- What changed: process (consolidation): PROCESS.md §3 step 4 and the `slice` skill: in a fix round, loosening mutants are seeded only on the lines the fix changed (at least one per changed check); the hand-off plan is not re-run.
+- PROCESS.md section: §3 step 4.
+- Why: Re-running unchanged lines found nothing and cost time and load.
+- Expected effect: Fix-round minutes fall. Metric: survivors later found on unchanged lines, target 0.
+- Status: new.
+- Owner approval: "Apply both (Recommended)" (2026-12-02, in session, relayed by the orchestrator, on P4 and P6), recorded at the end of the reflection file. Covers S0208.
+
+## IMP-0097: the owner's load rule, written where agents read it (P5, S0208, 2026-12-02)
+- Trigger: the reflection S0197-S0205 (`design/process/reflections/2026-12-02-S0197-S0205.md`), P5: 12 test runs started above load 12 in 5 slices after the rule existed; the rule lived only in orchestrator prompts; S0202's check printed the load and did not wait; the 1-minute load swings from 5 to 37 within a minute.
+- What changed: process (tightening): PROCESS.md §8 states the rule and its wait loop; `.claude/agents/implementer.md`, `verifier.md` and the `slice` skill step 5 carry it: no test run (unit, e2e, mutants, real-engine, meta-tests, pyright, a push) starts until the 1-minute load is below 12 on two readings 30 s apart; wait with the loop (`sysctl -n vm.loadavg`), never only print it; a minute between two heavy suites; a run started above 12 is rerun, never reported; past 30 min of waiting, tell the orchestrator; check `ps` for stray workers before a full suite (S0206's retro). The verifier also never starts a suite while the orchestrator pushes.
+- PROCESS.md section: §8.
+- Why: Agents forget rules that live only in the orchestrator's prompt.
+- Expected effect: Metric: runs started above 12 per slice (2.4 in S0197-S0205), target at most 0.2; minutes waited per slice.
+- Status: new.
+- Owner approval: "1-min below 12, steady (Recommended)" (2026-12-02, in session, relayed by the orchestrator; the option as put: "Wait until the 1-minute load is below 12 on two readings 30 s apart, then start."), recorded at the end of the reflection file. Covers S0208.
+
+## IMP-0098: shorter journals (P6, S0208, 2026-12-02)
+- Trigger: the reflection S0197-S0205 (`design/process/reflections/2026-12-02-S0197-S0205.md`), P6: the median product journal grew from 13.7 KB (S016x) to 31.8 KB (S0200-S0205); S0205 is 54 KB; disposition cells ran past 1,000 characters.
+- What changed: record format (consolidation): `design/journal/README.md`: a disposition cell is at most two sentences (what was wrong; the fix with its test name, or the row or reason); mechanism detail goes in the commit message, docstring or spec; mutant runs as counts and survivors only; the retro is the template's line plus at most one line for the owner's daily batch.
+- PROCESS.md section: none (the journal template).
+- Why: Writing and reading the journal had become a growing share of each slice.
+- Expected effect: Metric: median product-journal size at most 20 KB at the next reflection, with every retro field still countable.
+- Status: new.
+- Owner approval: "Apply both (Recommended)" (2026-12-02, in session, relayed by the orchestrator, on P4 and P6), recorded at the end of the reflection file. Covers S0208.
+
+## IMP-0099: gates are reported from the committed HEAD (P7, S0208, 2026-12-02)
+- Trigger: the reflection S0197-S0205 (`design/process/reflections/2026-12-02-S0197-S0205.md`), P7; escapes E2 and E3 (S0203): a meta-test red at head and a pyright error reported green from runs made before the last change; 2 of 7 product slices had their landing push refused.
+- What changed: process (tightening, with one rule removed): `.claude/agents/implementer.md` and the `slice` skill: before reporting a hand-off or a fix round, commit, check `git status --porcelain` is empty, then run the meta-tests, `check_invariants`, `check_capabilities`, `check_generated`, pyright on every platform when Python changed, and each touched package's suites; report each as `<check> green at <sha>`. IMP-0090's rule (meta-tests after an engine-jobs limit) is removed from the implementer's definition, since this covers it.
+- PROCESS.md section: none (the agent definition and the skill).
+- Why: Landing refusals and "red at head" findings came from stale runs.
+- Expected effect: Metric: landing-push refusals per product slice (2/7) and verifier "red at head" findings (1), target 0.
+- Status: new.
+- Owner approval: none needed. Agent-approved under PROCESS.md §9 (a tightening or a neutral rule); listed in the owner's daily batch. Covers S0208.
+
+## IMP-0100: one Neighbours line in every mechanism brief (P8, S0208, 2026-12-02)
+- Trigger: the reflection S0197-S0205 (`design/process/reflections/2026-12-02-S0197-S0205.md`), P8: 3 of 7 product slices needed two or more fix rounds on one mechanism (4 owner decisions), 6 of 7 retros proposed their own brief-time enumeration, and the three standing questions lived only in orchestrator prompts.
+- What changed: process (tightening; consolidates the standing questions): PROCESS.md §3 step 2 and the journal template's Brief: a brief that adds or changes a mechanism lists its Neighbours under after an internal error, stale or racing, and keyboard only: every way in, everything it shares (same text elsewhere, the pool or loop each wait holds and whether a stop or switch waits for it, the scopes around it), and what must stay silent, each with its test.
+- PROCESS.md section: §3 step 2.
+- Why: Most round-1 Mediums and repeat rounds came from neighbours left unlisted at the brief.
+- Expected effect: Metric: round-1 Medium or (a) findings per product slice (1.3), slices with two or more fix rounds on one mechanism (3/7), owner-approved extra rounds (4), all lower at the next reflection.
+- Status: new.
+- Owner approval: none needed. Agent-approved under PROCESS.md §9 (a tightening or a neutral rule); listed in the owner's daily batch. Covers S0208.
