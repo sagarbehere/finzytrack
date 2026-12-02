@@ -23,8 +23,6 @@ export type Body =
 interface Sent {
   method: string
   path: string
-  /** The query string, with its `?` (S0207). */
-  search: string
   body: unknown
 }
 
@@ -56,16 +54,18 @@ const isHeld = (a: Answer): a is Held => !(a instanceof Error) && 'held' in a
 /** A fake sidecar: each route answers from its list (the last repeats); every request is recorded. */
 export function fakeServer(routes: Record<string, Answer[]>) {
   const sent: Sent[] = []
+  /** Every request's whole URL, its query included (S0207). */
+  const urls: string[] = []
   const counts = new Map<string, number>()
   const fetch: typeof globalThis.fetch = async (input, init) => {
     const request = input instanceof Request ? input : new Request(String(input), init)
     const path = new URL(request.url).pathname
     const route = `${request.method} ${path}`
     const text = request.method === 'POST' ? await request.text() : ''
+    urls.push(request.url)
     sent.push({
       method: request.method,
       path,
-      search: new URL(request.url).search,
       body: text === '' ? undefined : (JSON.parse(text) as unknown),
     })
     const answers = routes[route]
@@ -94,7 +94,7 @@ export function fakeServer(routes: Record<string, Answer[]>) {
   }
   const posts = () => sent.filter((s) => s.method === 'POST')
   const gets = (path: string) => sent.filter((s) => s.method === 'GET' && s.path === path).length
-  return { fetch, sent, posts, gets }
+  return { fetch, sent, urls, posts, gets }
 }
 
 export function routes(over: Record<string, Answer[]>): Record<string, Answer[]> {
