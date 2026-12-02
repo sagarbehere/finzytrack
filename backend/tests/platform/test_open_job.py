@@ -27,7 +27,7 @@ import pytest
 from jsonschema import Draft202012Validator
 
 from app.platform.clock import FrozenClock
-from app.platform.engine import EngineRefusal, FolderIdentity
+from app.platform.engine import EngineRefusal, FolderIdentity, OpenDrive
 from app.platform.engine_jobs import opening
 from app.platform.engine_jobs.opening import (
     MAX_TRIES,
@@ -568,9 +568,9 @@ def test_S0212_a_loaded_or_fresh_open_carries_the_kinds_of_drive(make: Any, driv
     lv4 = "4/sha256:" + "4" * 64
     fresh = outcome("fresh", publish="fresh", number=4, ledger_version=lv4, drives=drives)
     rig = make({"open": [loaded(drives=drives)]})
-    assert rig.value() == Opened(7, 0, 1, "published", 1, LV, drives=tuple(drives))
+    assert rig.value() == Opened(7, 0, 1, "published", 1, LV, drives=cast("tuple[OpenDrive, ...]", tuple(drives)))
     rig = make({"open": [fresh]})
-    assert rig.value() == Opened(0, 0, 1, "fresh", 4, lv4, drives=tuple(drives))
+    assert rig.value() == Opened(0, 0, 1, "fresh", 4, lv4, drives=cast("tuple[OpenDrive, ...]", tuple(drives)))
 
 
 def test_S0212_a_regular_disk_carries_none(make: Any) -> None:

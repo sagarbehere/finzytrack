@@ -126,7 +126,7 @@ def test_an_opened_target_is_ready_with_no_problem() -> None:
     """S0205 (ADR-0015 amendment): an open is READY or refused; there is no WARMING phase."""
     data = boot_answer(ended(WorkspaceOpened("aaaaaaaaaaaaaaaa", recorded=True)))
     assert data["app"] == {"phase": "APP_READY", "version": VERSION, "problem": None}
-    want = {
+    want: dict[str, object] = {
         "name": "Personal",
         "path": str(FOLDER),
         "key": "aaaaaaaaaaaaaaaa",
@@ -145,7 +145,7 @@ def test_S0212_a_ready_boot_carries_the_drive_notices_in_the_owners_words(
     words of `save_text`; on Windows a share shows the Windows notice, then the share's."""
     monkeypatch.setattr(save_text, "on_windows", lambda: windows)
     data = boot_answer(ended(WorkspaceOpened("aaaaaaaaaaaaaaaa", recorded=True, drives=("network_share",))))
-    want = (
+    want: list[dict[str, str]] = (
         [
             {"key": "save.best_effort_windows", "text": save_text.BEST_EFFORT_WINDOWS},
             {"key": "save.best_effort_share", "text": save_text.BEST_EFFORT_SHARE},
@@ -169,7 +169,7 @@ def test_while_the_target_opens_the_workspace_is_opening() -> None:
     notice = undone_notice("Personal")
     data = boot_answer(Opening(str(FOLDER), (notice,)))
     assert data["app"] == {"phase": "APP_READY", "version": VERSION, "problem": None}
-    want = {
+    want: dict[str, object] = {
         "name": "Personal",
         "path": str(FOLDER),
         "key": None,

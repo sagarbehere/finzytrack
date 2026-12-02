@@ -121,7 +121,7 @@ class Scenarios:
 
     def ledger_changing(self) -> object:
         """An open (S0088) whose ledger moved in each of its 3 tries (engine-jobs §7)."""
-        moved = {
+        moved: dict[str, object] = {
             "outcome": "moved",
             "entries": 0,
             "errors": 0,

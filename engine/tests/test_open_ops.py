@@ -234,7 +234,10 @@ def test_S0212_the_answer_carries_the_kinds_the_open_found(
     """The op passes the open's kinds on, by their protocol words (no drive without the swap is at hand here, so the
     open's own look answers as one: `ledger/test_open.py` holds the look itself)."""
     _, ald, params = ws
-    kinds = (DriveKind.BEST_EFFORT, DriveKind.NETWORK_SHARE)
-    monkeypatch.setattr(opening, "drives_of", lambda _fs, _set: kinds)  # pyright: ignore[reportUnknownLambdaType]
+
+    def found(_fs: object, _set: object) -> tuple[DriveKind, ...]:
+        return (DriveKind.BEST_EFFORT, DriveKind.NETWORK_SHARE)
+
+    monkeypatch.setattr(opening, "drives_of", found)
     result = call(ald, params)["result"]
     assert (result["outcome"], result["drives"]) == ("loaded", ["best_effort", "network_share"])

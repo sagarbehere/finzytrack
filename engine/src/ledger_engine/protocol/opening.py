@@ -21,7 +21,8 @@ from typing import Final, Protocol
 
 from ledger_engine.fs.this_os import for_this_os
 from ledger_engine.ledger import opening
-from ledger_engine.protocol.messages import Message, OpenParams, OpenRefusal, OpenResult
+from ledger_engine.ledger.handles import DriveKind
+from ledger_engine.protocol.messages import Message, OpenDrive, OpenParams, OpenRefusal, OpenResult
 from ledger_engine.protocol.rebuild import Publisher, fields_of, target_of
 
 
@@ -36,6 +37,11 @@ REFUSAL: Final[dict[opening.Refusal, OpenRefusal]] = {
     "cache-on-share": "cache_on_share",
     "cloud-unavailable": "cloud_unavailable",
 }
+DRIVE: Final[dict[DriveKind, OpenDrive]] = {
+    DriveKind.BEST_EFFORT: "best_effort",
+    DriveKind.NETWORK_SHARE: "network_share",
+}
+"""The open's kinds of drive by their protocol words (S0212); `swap` is never reported (`opening.drives_of`)."""
 TABLE: Final = "engine.open"
 TABLE_VERSION: Final = 6  # 1 (S0088): the open's load and publish; 2 (S0098): `refusal` among the inputs; 3 (S0132):
 # `sync_refused`; 4 (S0134): `sync_refused` gone with the share's best effort, `refusal` `cache-on-share` (§2);
@@ -70,7 +76,7 @@ def run(params: Message, ctx: OpenJob) -> Message:
         refused=a.refused,
         refusal=refusal,
         line=a.line,
-        drives=[d.value for d in a.drives],
+        drives=[DRIVE[d] for d in a.drives],
     )
 
 
