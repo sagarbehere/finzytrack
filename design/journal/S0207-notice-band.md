@@ -1,7 +1,7 @@
 # S0207: the notice band's sources and cap, the bell's entries, a failed focus check (M2 plan step 5, part 2)
 
 ## Brief
-**Status:** written and stopped for Q1 (the frontend clock) at a47cc7c0; Q1 answered 2026-12-02 (below), then built. Written at base a67109a1 before any test or code (PROCESS.md §3 step 2), after `orient` on BL-0331, CAP-NOTIFY-SERVER, CAP-NOTIFY-PANEL, CAP-NOTIFY-TOASTS, the focus check and BL-0368. S0206's journal holds the brief this part was split from (its P1-P5, S1, S2 and the standing answers); this brief builds the visible half to the owner's picks.
+**Status:** landed 2026-12-02. Written and stopped for Q1 (the frontend clock) at a47cc7c0; Q1 answered 2026-12-02 (below), then built. Written at base a67109a1 before any test or code (PROCESS.md §3 step 2), after `orient` on BL-0331, CAP-NOTIFY-SERVER, CAP-NOTIFY-PANEL, CAP-NOTIFY-TOASTS, the focus check and BL-0368. S0206's journal holds the brief this part was split from (its P1-P5, S1, S2 and the standing answers); this brief builds the visible half to the owner's picks.
 
 ### The owner's picks (quoted; 2026-12-02, recorded in S0206's journal, on BL-0331 and in roadmap §1)
 - On the notices mock-up https://claude.ai/artifact/8gxAZubGzdExn9z7b3r1Dr, owner: "For S0206, all as recommended". The orchestrator's reading, recorded as its reading: P1a, P2a, P3a, P4a, P5a. As written on BL-0331: "P1a: \"Show details\" opens a dialog listing the first 100 errors (file:line and message) with Copy; P2a: no \"Learn more\" now (BL-0368: the shell's link opener and the docs page); P3a: the band shows at most 3 notices, then \"N more notices\", which shows the rest in place; P4a: the bell's panel is v0.3's in the visual language: tone icon, title bold while unread, time, details expanding in place, \"Mark all as read\" and \"Clear\"; P5a: a failed focus check shows a band notice in the server's words (the message, the reason's cause and next step) that stays until a later check succeeds or the user dismisses it; the screens keep their data; a retryable failure shows nothing on focus and a toast on ⌘R."
@@ -81,6 +81,7 @@ ARCHITECTURE §6.4 (a failed check, the bell's sources), engine-jobs Orientation
 - D9 (agent) **A dialog to read starts on Close** (`DialogShell`'s new `startOnLast`), as the mock-up's keyboard table drew it; every other dialog keeps its first focus (test "without it ... as before").
 - D10 (agent) **The bell's entries use Reka's roving focus** (`RovingFocusGroup`, `RovingFocusItem`): the vendored Button takes no `tabindex` under the type gate (`vendored-ui.d.ts`), and widening that list is a gate change; the list is one Tab stop that hands focus to its current entry.
 - D11 (agent) **A band notice replaced by id keeps its place** (it was moved to the end before): a count that changes does not reorder the band.
+- **Gallery approved** (owner, 2026-12-02, in session, to the gallery review with screenshots 00-11 light and dark; the orchestrator asked for "gallery OK" or changes, optionally "fix the focus now", and proposed adding the WebKit bell click to BL-0369): "ok". Read as: gallery approved, BL-0369 stays a backlog row, and the WebKit click is added to it.
 
 ## Hand-off (PROCESS.md §3 step 4; ADR-0057)
 (The verifier reads only the Brief, so this section does not steer its attacks; it is the implementer's own record.)
@@ -127,4 +128,8 @@ ARCHITECTURE §6.4 (a failed check, the bell's sources), engine-jobs Orientation
 | R2-1 | Low | e | A withdrawal that leaves nothing hidden removes the "N more notices"/"Show fewer" line while it holds focus, so focus is lost. Row BL-0369, with R2-3. |
 | R2-2 | Low | c | Mutants on the live line's filter (inside the cap, while shown in place) survived, and "the last one withdrawn goes to the one above" had no test. Three tests added in `noticeBand.test.ts`; mutants C and D killed (`mutants-s0207-r2.toml`). |
 - **Flake, first sighting (IMP-0095):** `e2e/gallery/notices.spec.ts` "at 400 px ..." in WebKit, at load 4.96 (the full run at 536bd25b): a pointer click on the bell right after the errors dialog closed left the popover shut, about 1 in 8 repeats; cause not found. The test now opens the bell by keyboard (Enter), 20 of 20 in WebKit.
+
+## Retro
+- Build about 255 min (brief and clock stop 45, build 210), fix about 85 min (round 1 50, round 2 35); 2 verifier rounds; findings 0H/3M/6L (F1, F2, R2-3 M; F3-F6, R2-1, R2-2 L). Cheaper gate: the brief listed "an element removed" under Neighbours "stale or racing" but tested only Dismiss; one test per removal source (a withdrawal, the cap line, the dialog's notice) would have found F1, R2-1 and R2-3 at hand-off. Process checks: invariants 0 catch / 0 false positive; capabilities 0 / 0; generated 0 / 0; push gate 0 / 0; deferrals 0 / 0; privacy scan 0 / 0.
+- Daily batch: the owner approved one frontend clock file (IMP-0101); BL-0369 filed (M2, batch 7), with the WebKit bell click.
 
