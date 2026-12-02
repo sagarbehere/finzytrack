@@ -107,12 +107,14 @@ REVIEWED: dict[tuple[str, str], str] = {
     ("app.main:ApiServer.shutdown", "asyncio.ensure_future"): "schedules a task",
     ("app.main:ApiServer.shutdown", "super().shutdown"): "makes uvicorn's shutdown coroutine (awaited as a task)",
     ("app.main:ApiServer.shutdown", "ending.done"): "a task's state",
-    # S0205 verifier V1: the focus checks' join, on the loop by design; the check itself runs on asyncio's executor
+    # S0205 verifier V1: the focus checks' join, on the loop by design; the check itself runs on the worker pool
     ("app.workspaces.containers:CheckJoin.check", "pending.task.done"): "a future's state",
     ("app.workspaces.containers:CheckJoin.check", "asyncio.ensure_future"): "schedules a task",
-    ("app.workspaces.containers:CheckJoin.check", "asyncio.to_thread"): (
-        "makes the coroutine that runs the check on asyncio's default executor (awaited through the shielded task)"
+    ("app.workspaces.containers:CheckJoin.check", "offload"): (
+        "the API edge's `run_in_threadpool`: makes the coroutine that runs the check on the worker pool (awaited "
+        "through the shielded task; S0205 round 2, R2-1)"
     ),
+    ("app.workspaces.containers:CheckJoin.check", "partial"): "binds the check to its start mark (memory)",
     ("app.workspaces.containers:CheckJoin.check", "self._live.add"): "a set of at most two tasks (memory)",
     ("app.workspaces.containers:CheckJoin.check", "pending.task.add_done_callback"): "registers a callback",
     # S0205: `MIRROR_NOT_UPDATED`'s envelope words name the file the engine named, by its last name (string work)

@@ -1647,13 +1647,13 @@ def child_path() -> str:
 
 
 class SyncWorkSidecar(Sidecar):
-    def __init__(self, dirs: tuple[Path, Path], flag: Path) -> None:
+    def __init__(self, dirs: tuple[Path, Path], flag: Path, script: str = SYNC_WORK) -> None:
         self.log_path = dirs[0] / "logs" / "finzytrack.jsonl"
         self.proc = subprocess.Popen(  # noqa: S603 (fixed argv: this interpreter running the entry under test)
             [
                 sys.executable,
                 "-c",
-                SYNC_WORK,
+                script,
                 str(flag),
                 *argv(*dirs),
                 "--port",
@@ -1695,6 +1695,77 @@ def test_a_second_stop_closes_the_engine_while_sync_work_is_in_flight(tmp_path: 
         sidecar.event("engine.closed")  # while the sync work is still blocked on our stdin
     finally:
         sidecar.proc.stdin.close()  # the work returns
+        if client is not None:
+            client.close()
+        try:
+            code = sidecar.proc.wait(timeout=DEADLINE)
+        except subprocess.TimeoutExpired:
+            sidecar.proc.kill()  # our own child: never leave it running when the test fails
+            sidecar.proc.wait()
+            raise
+    assert code == 0, sidecar.stderr_after_exit()
+    engine_gone(sidecar)
+
+
+# The same child with the focus check's join (S0205 round 2, R2-1): its blocking work is a joined check, run as
+# `app.api.version` runs one (`CheckJoin.check` with the API edge's `run_in_threadpool`).
+CHECK_WORK = """
+import sys
+from pathlib import Path
+
+from fastapi import APIRouter
+from fastapi.concurrency import run_in_threadpool
+
+from app import main
+from app.api import create_app
+from app.api.envelope import Envelope
+from app.api.health import health_router
+from app.api.routes import declare
+from app.workspaces.containers import CheckJoin
+from tests.api.support import Counted
+
+FLAG = Path(sys.argv[1])
+work = APIRouter(prefix="/api/test")
+join = CheckJoin()
+
+def blocking(_on_start) -> None:
+    FLAG.touch()
+    sys.stdin.read()  # stands for the check's ticket.wait(): until the test closes our stdin
+
+@work.get("/check", openapi_extra=declare("app"))
+async def check() -> Envelope[Counted]:
+    await join.check(blocking, run_in_threadpool)
+    raise AssertionError
+
+main.create_app = lambda container, **kw: create_app(container, routers=[health_router(), work], **kw)
+raise SystemExit(main.main(sys.argv[2:]))
+"""
+
+
+@pytest.mark.skipif(os.name != "posix", reason=NO_SIGTERM)
+def test_R2_1_a_second_stop_closes_the_engine_at_once_while_a_focus_check_waits(
+    tmp_path: Path, dirs: tuple[Path, Path]
+) -> None:
+    """S0205 verifier round 2, R2-1 (its repro): a joined focus check waiting for its job holds no thread the event
+    loop's end joins (asyncio's default executor would, up to 300 s), so a second stop closes the engine at once, as
+    for any sync work (`test_a_second_stop_closes_the_engine_while_sync_work_is_in_flight`)."""
+    flag = tmp_path / "working"
+    sidecar = SyncWorkSidecar(dirs, flag, CHECK_WORK)
+    assert sidecar.proc.stdin is not None
+    client: socket.socket | None = None
+    try:
+        port = sidecar.handshake()
+        sidecar.event("engine.ready")
+        client = socket.create_connection((main.LOOPBACK, port), timeout=DEADLINE)
+        client.sendall(
+            f"GET /api/test/check HTTP/1.1\r\nHost: 127.0.0.1:{port}\r\n{TOKEN_HEADER}: {TOKEN}\r\n\r\n".encode()
+        )
+        wait_until(flag.exists)
+        sidecar.proc.send_signal(signal.SIGTERM)
+        sidecar.proc.send_signal(signal.SIGINT)
+        sidecar.event("engine.closed")  # while the check still waits on our stdin
+    finally:
+        sidecar.proc.stdin.close()  # the check returns
         if client is not None:
             client.close()
         try:

@@ -264,18 +264,27 @@ def stamp_root(fingerprint: str) -> str | None:
     return root if isinstance(root, str) else None
 
 
+def identify(ctx: JobContext, path: str) -> FolderIdentity | EngineFailure | None:
+    """The engine's identity of `path` (`identify`: its canonical path and `path_key`, engine-jobs §6.3; it reads names
+    only and runs no user code); None when it was refused or not of its shape. The open's and the focus check's one
+    helper (S0205 round 2, R2-4)."""
+    out = ctx.call("identify", {"path": path})
+    if isinstance(out, EngineFailure):
+        return out
+    found = None if isinstance(out, EngineRefusal) else decode_identify(out)
+    return found if isinstance(found, FolderIdentity) else None
+
+
 def _same_root(ctx: JobContext, a: str, b: str) -> bool | EngineFailure:
-    """Whether two spellings of a ledger root are one file by the engine's identity (`identify`'s `path_key`, the one
-    every fingerprint entry and journal match compares; engine-jobs §6.3): a folder renamed in case only on a
-    case-insensitive volume (S0205 verifier Q1). It reads names only and runs no user code. A path `identify` refuses
-    or cannot resolve is no match."""
+    """Whether two spellings of a ledger root are one file by the engine's identity (`path_key`, the one every
+    fingerprint entry and journal match compares; engine-jobs §6.3): a folder renamed in case only on a
+    case-insensitive volume (S0205 verifier Q1). A path `identify` refuses or cannot resolve is no match."""
     keys: list[str] = []
     for path in (a, b):
-        out = ctx.call("identify", {"path": path})
-        if isinstance(out, EngineFailure):
-            return out
-        found = None if isinstance(out, EngineRefusal) else decode_identify(out)
-        if not isinstance(found, FolderIdentity):
+        found = identify(ctx, path)
+        if isinstance(found, EngineFailure):
+            return found
+        if found is None:
             return False
         keys.append(found.key)
     return keys[0] == keys[1]

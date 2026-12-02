@@ -575,3 +575,14 @@ def test_V1_a_requester_that_leaves_does_not_end_the_check_others_joined(rig: Ri
     assert isinstance(held, JobTicket)
     assert held.wait(DEADLINE) is not None
     assert len(rig.rebuilds()) == 2  # the held background one, and the one check both requests shared
+
+
+def test_R2_2_a_check_that_never_started_a_job_is_not_joined_by_a_later_one(rig: Rig) -> None:
+    """S0205 verifier round 2, R2-2 (its test): a check that ended without its job ever starting (no usable stamp,
+    nothing queued) is done, so a later request starts its own check and never answers the first one's refusal."""
+    rig.stamp("{}")  # names no ledger: refused before anything is queued, so no job starts
+    c = rig.app_client()
+    assert body(c.get(URL))["error"]["details"] == {"reason": "gone"}
+    rig.stamp(STAMP)  # a rebuild published a usable generation since
+    rig.script(FRESH)
+    assert body(c.get(URL))["data"] == {"ledger_version": V4}

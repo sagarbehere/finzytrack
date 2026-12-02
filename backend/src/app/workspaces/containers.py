@@ -25,7 +25,7 @@ checked against the disk by the engine's own gate (publish.md §7). With no usab
 stamp that names no root) nothing is queued; a stamp whose root is another file than the open's, by the engine's
 identity, rebuilds nothing (a case-only rename is the same file, S0205 Q1) (engine-jobs §2 "Limit (no usable
 mirror)", S0118 round 1; BL-0272 lifts it). **Stated limits:** a burst of requests shares one check
-(`CheckJoin`, S0205 verifier V1), which waits on asyncio's executor, never on the worker pool the routes share; a
+(`CheckJoin`, S0205 verifier V1), at most two threads of the worker pool the routes share; a
 check whose requesters have gone runs to its end (its rebuild only writes the app's cache, and a
 cancel on every refocus could restart a long load again and again; S0205 D9).
 """
@@ -34,8 +34,9 @@ from __future__ import annotations
 
 import asyncio
 import threading
-from collections.abc import Callable
+from collections.abc import Awaitable, Callable
 from dataclasses import dataclass, field
+from functools import partial
 from pathlib import Path
 from typing import Final, Protocol, cast
 
@@ -124,6 +125,8 @@ class NoOpenedLedger(RuntimeError):
 
 
 type CheckAnswer = Checked | MirrorUnavailable | NoUsableStamp | DomainError
+type Offload = Callable[[Callable[[], CheckAnswer]], Awaitable[CheckAnswer]]
+"""Runs a check off the event loop on a worker thread (the API edge passes its `run_in_threadpool`)."""
 
 _REFUSALS: Final = frozenset({"number_failed", "beancount_failed", "cache_on_share", "cloud_unavailable"})
 
@@ -146,9 +149,10 @@ class CheckJoin:
     and its job has not started yet joins that one, and both requesters get its answer; it holds no worker thread of
     its own while it waits (it awaits the first one's task). A check asked for once the job has started gets a new one,
     since that job may have looked at the disk before it was asked. So at most two checks of a workspace hold a worker
-    thread at a time (one whose job runs, one waiting for it), whatever the number of requests; they wait on asyncio's
-    default executor, never on the worker-thread pool every route shares (anyio's 40 tokens), which keeps answering
-    `/health`, the switch and the quit. A check runs to its end when
+    thread at a time (one whose job runs, one waiting for it), whatever the number of requests, so the worker pool
+    every route shares (anyio's 40 tokens) keeps answering `/health`, the switch and the quit. They run on that
+    pool, never on asyncio's default executor, which the event loop's end joins: a check waiting there would hold a
+    stop's engine close for up to 300 s (S0205 round 2, R2-1). A check runs to its end when
     its requesters have gone (shielded), which a joiner also gets."""
 
     __slots__ = ("_live", "_pending")
@@ -157,15 +161,16 @@ class CheckJoin:
         self._pending: _Pending | None = None
         self._live: set[asyncio.Future[CheckAnswer]] = set()  # running checks: at most two (the docstring)
 
-    async def check(self, run: Callable[[Callable[[], None]], CheckAnswer]) -> CheckAnswer:
+    async def check(self, run: Callable[[Callable[[], None]], CheckAnswer], offload: Offload) -> CheckAnswer:
         """The answer of the check this request joins or starts; `run(mark_started)` is the check itself, run on a
-        worker thread. Called on the event loop."""
+        worker thread by `offload` (the API edge's pool: its threads are not joined when the event loop ends, so a
+        stop closes the engine at once, S0205 round 2, R2-1). Called on the event loop."""
         # Only the event loop's thread runs this (no await between the look and the change), so no lock is needed;
         # `started` is set by the job's worker thread, a single attribute write
         pending = self._pending
         if pending is None or pending.started or pending.task is None or pending.task.done():
             pending = _Pending()
-            pending.task = asyncio.ensure_future(asyncio.to_thread(run, pending.mark_started))
+            pending.task = asyncio.ensure_future(offload(partial(run, pending.mark_started)))
             self._pending = pending
             self._live.add(pending.task)
             pending.task.add_done_callback(self._live.discard)

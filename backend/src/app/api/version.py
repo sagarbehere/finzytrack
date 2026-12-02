@@ -91,7 +91,8 @@ def version_router() -> APIRouter:
         if admitted is None:  # as the read route (S0204 V1): a close since the gate is the gate's refusal
             served(ctx.container.workspaces.access(ws), ws)
             raise NoWorkspaceContainer
-        checked = await admitted.joined.check(admitted.check_version)  # step 1, joined (S0205 V1)
+        # step 1, joined (S0205 V1), on this pool: a stop never waits for it (R2-1)
+        checked = await admitted.joined.check(admitted.check_version, run_in_threadpool)
         body = await run_in_threadpool(answer, ctx.container, admitted, ctx.request_id, checked)
         return Response(body, media_type="application/json")
 

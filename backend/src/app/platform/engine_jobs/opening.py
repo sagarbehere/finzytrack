@@ -70,10 +70,10 @@ from app.domain.errors import DomainError
 from app.platform.clock import Clock
 from app.platform.engine import EngineFailure, EngineRefusal, FolderIdentity, LoadRefusal, OpenAnswer
 from app.platform.engine_jobs.queue import JobSpec
-from app.platform.engine_jobs.rebuild import names_its_generation
+from app.platform.engine_jobs.rebuild import identify, names_its_generation
 from app.platform.engine_jobs.recovery import Blocking, NotRecovered
 from app.platform.engine_jobs.scheduler import EngineJobs, Failed, JobContext, JobTicket, Work, WorkResult
-from app.platform.engine_protocol import Violation, decode_identify, decode_open
+from app.platform.engine_protocol import Violation, decode_open
 from app.platform.errors import ErrorCode, WritesPausedDetails, error
 from app.platform.observability.events import OPEN_LOADED, OPEN_NOT_LOADED
 
@@ -360,15 +360,6 @@ def _root_below(canonical: str, root: str) -> str:
     return str(Path(canonical).joinpath(*root.split("/")))
 
 
-def _identify(ctx: JobContext, path: str) -> FolderIdentity | EngineFailure | None:
-    """The engine's identity of `path`; None when it was refused or not of its shape."""
-    out = ctx.call("identify", {"path": path})
-    if isinstance(out, EngineFailure):
-        return out
-    identity = None if isinstance(out, EngineRefusal) else decode_identify(out)
-    return identity if isinstance(identity, FolderIdentity) else None
-
-
 def _within(inner: str, outer: str) -> bool:
     """Whether the `path_key` `inner` is `outer` or below it, by whole parts (the keys are folded already, so this
     compares identities, not spellings)."""
@@ -388,14 +379,14 @@ def run_folder_open(
 ) -> FolderOpen | None:
     """The module's "open of a folder": `identify`, the app's folders apart, the key, `vet`, then `run_open`. None when
     an engine failed or the job was cancelled (the scheduler answers the job then)."""
-    identity = _identify(ctx, target.folder)
+    identity = identify(ctx, target.folder)
     if isinstance(identity, EngineFailure):
         return None
     if identity is None:
         ctx.log(OPEN_NOT_LOADED, why="unidentified", job=ctx.job_id)
         return FolderOpen(_not_opened(ErrorCode.INTERNAL), None, None)
     for own in (target.app_local_data, target.app_cache):
-        theirs = _identify(ctx, str(own))
+        theirs = identify(ctx, str(own))
         if isinstance(theirs, EngineFailure):
             return None
         if theirs is None:
