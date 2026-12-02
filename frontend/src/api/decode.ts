@@ -13,7 +13,7 @@ interface BrandField {
   readonly brand: BrandName
   /** Property names from the value's root; `*` is each item of a list. */
   readonly path: readonly string[]
-  /** The steps of `path` whose value may be null (then nothing under it is checked). */
+  /** The steps of `path` whose value may be null (then nothing under it is checked); -1 is the value itself. */
   readonly nullAt: readonly number[]
 }
 export type BrandFields = readonly BrandField[]

@@ -91,7 +91,9 @@ describe('[BL-0107] the generated decoders', () => {
     ])
   })
 
-  it('follow references, array items and a nullable object on the way', () => {
+  // S0206 verifier F2 (golden change): the expectation was `nullAt: []`, which dropped that `data` itself may be null,
+  // so a valid `data: null` answer was refused; -1 is the value itself
+  it('follow references, array items and a nullable object on the way, the root included', () => {
     const out = generate(
       contract(
         {
@@ -103,7 +105,7 @@ describe('[BL-0107] the generated decoders', () => {
     )
     expect(out.status).toBe(0)
     expect(out.stdout).toContain(
-      "'/api/w/{ws}/things': {\n    get: [{ brand: 'UntrustedText', path: ['items', '*', 'note'], nullAt: [] }],",
+      "'/api/w/{ws}/things': {\n    get: [{ brand: 'UntrustedText', path: ['items', '*', 'note'], nullAt: [-1] }],",
     )
     expect(out.stdout).toContain('/** The fields of the envelope') // the meta table is there too
   })
@@ -118,14 +120,39 @@ describe('[BL-0107] the generated decoders', () => {
     ],
     ['a brand under additionalProperties', { additionalProperties: { type: 'string', 'x-ft-type': 'UntrustedText' } }],
     ['an unresolved reference', { $ref: '#/components/schemas/Nowhere' }],
+    // S0206 verifier F1: the types would brand these, so the walk must reach them or stop
+    ['a brand under allOf, by reference', { properties: { note: { allOf: [{ $ref: '#/components/schemas/Note' }] } } }],
+    [
+      'a brand under allOf, inline',
+      { properties: { note: { allOf: [{ type: 'string', 'x-ft-type': 'UntrustedText' }] } } },
+    ],
+    [
+      'a brand under prefixItems',
+      { properties: { pair: { type: 'array', prefixItems: [{ type: 'string', 'x-ft-type': 'UntrustedText' }] } } },
+    ],
+    [
+      'an x-ft-type beside a $ref',
+      { properties: { note: { $ref: '#/components/schemas/Plain', 'x-ft-type': 'UntrustedText' } } },
+    ],
   ])('refuse %s', (_label, data) => {
-    const out = generate(contract({}, data))
+    const out = generate(
+      contract({ Note: { type: 'string', 'x-ft-type': 'UntrustedText' }, Plain: { type: 'string' } }, data),
+    )
     expect(out.status).not.toBe(0)
     expect(out.stdout).toBe('')
   })
 })
 
 describe('[BL-0107] one list of brands', () => {
+  // S0206 verifier F1: every field the types brand is a field the decoders check (the population of x-ft-type fields)
+  it('the generated types brand exactly the fields the decoder table names', () => {
+    const types = readFileSync(join(root, 'src/api/generated/openapi.ts'), 'utf8')
+    const branded = (types.match(/__ftBrand: '/g) ?? []).length
+    const ops: Readonly<Record<string, Readonly<Record<string, readonly unknown[]>>>> = dataBrands
+    const checked = metaBrands.length + Object.values(ops).flatMap((op) => Object.values(op).flat()).length
+    expect(branded).toBe(checked)
+  })
+
   it('both generators know exactly the brands src/domain/brands.ts checks', () => {
     for (const script of ['gen-api-extras.mjs', 'gen-api-types.mjs']) {
       const text = readFileSync(join(root, 'scripts', script), 'utf8')
@@ -218,6 +245,12 @@ describe('[BL-0107] the API layer decodes every answer', () => {
 })
 
 describe('[BL-0107] checkBrands', () => {
+  // S0206 verifier F2 (its nullroot repro, read through the generator's fix): `data` that may be null is nullAt -1
+  it('accepts data: null where the root may be null, and refuses it where it may not', () => {
+    expect(checkBrands([{ brand: 'UntrustedText', path: ['note'], nullAt: [-1] }], null)).toBe(true)
+    expect(checkBrands([{ brand: 'UntrustedText', path: ['note'], nullAt: [] }], null)).toBe(false)
+  })
+
   const fields = [{ brand: 'UntrustedText', path: ['a', '*', 'b'], nullAt: [0] }] as const
   it('lets a container the schema allows to be null be null', () => {
     expect(checkBrands(fields, { a: null })).toBe(true)

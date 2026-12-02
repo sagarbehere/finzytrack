@@ -97,4 +97,36 @@ describe('[BL-0323] the shell runs the focus check', () => {
     expect(checks(server)).toBe(1)
     expect(document.body.textContent).not.toContain('could not show the latest version')
   })
+
+  // S0206 verifier F3: a hidden page asks nothing (a tab sent to the background fires visibilitychange too)
+  it('asks nothing while the page is hidden, and asks once it is visible again', async () => {
+    const server = await shell()
+    Object.defineProperty(document, 'visibilityState', { configurable: true, get: () => 'hidden' })
+    try {
+      document.dispatchEvent(new Event('visibilitychange'))
+      window.dispatchEvent(new FocusEvent('focus'))
+      await settle()
+      expect(checks(server)).toBe(0)
+    } finally {
+      // back to the document's own (jsdom: visible)
+      Reflect.deleteProperty(document, 'visibilityState')
+    }
+    expect(document.visibilityState).toBe('visible')
+    document.dispatchEvent(new Event('visibilitychange'))
+    await settle()
+    expect(checks(server)).toBe(1)
+  })
+
+  // S0206 verifier F3: the listeners go with the shell
+  it('a shell that is gone asks nothing on focus', async () => {
+    const server = await shell()
+    window.dispatchEvent(new FocusEvent('focus'))
+    await settle()
+    expect(checks(server)).toBe(1) // the control
+    unmountAll()
+    window.dispatchEvent(new FocusEvent('focus'))
+    document.dispatchEvent(new Event('visibilitychange'))
+    await settle()
+    expect(checks(server)).toBe(1)
+  })
 })

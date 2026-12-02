@@ -3,7 +3,7 @@
 // on ⌘R, the shell asks `GET /api/w/{ws}/version`; an edit made outside the app (here: a comment appended to the
 // demo's ledger, as an editor would) is seen by the next check as a newer `ledger_version`, and the page stays as it
 // was (no reload, no dialog). Driven by the keyboard (⌘R); the focus is the window's own event.
-import { appendFileSync } from 'node:fs'
+import { appendFileSync, readFileSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 
 import type { Page, Response } from '@playwright/test'
@@ -41,11 +41,19 @@ test.describe('[BL-0323] [CAP-DATA-EXTERNAL-EDIT] [INV-33] the focus check', () 
     })
     expect(same).toBe(first) // nothing changed on disk
 
-    appendFileSync(join(demo.path, 'main.beancount'), '\n; S0206: an edit made outside Finzytrack\n')
-    const after = await nextCheck(page, async () => {
-      await page.evaluate(() => window.dispatchEvent(new FocusEvent('focus')))
-    })
-    expect(generation(after)).toBeGreaterThan(generation(first))
+    // The worker's demo is shared by its tests: its bytes are put back after (S0206 verifier Q2), so no later test
+    // depends on this one's order.
+    const ledger = join(demo.path, 'main.beancount')
+    const original = readFileSync(ledger)
+    try {
+      appendFileSync(ledger, '\n; S0206: an edit made outside Finzytrack\n')
+      const after = await nextCheck(page, async () => {
+        await page.evaluate(() => window.dispatchEvent(new FocusEvent('focus')))
+      })
+      expect(generation(after)).toBeGreaterThan(generation(first))
+    } finally {
+      writeFileSync(ledger, original)
+    }
 
     expect(await page.evaluate(() => Reflect.get(window, '__ftS0206') as unknown)).toBe('kept')
     await expect(page.getByRole('alertdialog')).toHaveCount(0)

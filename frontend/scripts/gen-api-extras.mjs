@@ -16,7 +16,8 @@
 // operation outside /api/w/{ws}/, an app one inside it), or an error schema without its two constants, stops the
 // generator with a message instead of emitting a table that leaves it out. So does, for the decoders, a brand this
 // file does not know, a brand on anything but a string, an unresolved reference, and a brand the walk cannot reach by
-// a fixed path (inside a union of two object shapes, or under `additionalProperties`). Stated limit: the decoders
+// a fixed path: inside a union of two object shapes, or under any keyword the walk does not follow (`allOf`,
+// `prefixItems`, `additionalProperties`, an `x-ft-type` beside a `$ref`, …; S0206 verifier F1). Stated limit: the decoders
 // check the branded fields only; the closed-object check of ADR-0038's amendment (unknown keys) is BL-0367.
 import { readFileSync, writeFileSync } from 'node:fs'
 import { fileURLToPath } from 'node:url'
@@ -117,9 +118,22 @@ function hasBrand(doc, schema, seen = new Set()) {
   )
 }
 
-/** Every branded field under `schema`, each `{brand, path, nullAt}` (nullAt: the path's steps that may be null). */
+/** Stops the generator when a keyword this walk does not follow (`allOf`, `prefixItems`, `additionalProperties`, a
+ * keyword beside a `$ref`, …) holds a brand: the types would brand that field and no decoder would check it. */
+function refuseUnwalked(doc, schema, walked, path) {
+  for (const [key, value] of Object.entries(schema)) {
+    if (walked.has(key) || value === null || typeof value !== 'object') continue
+    if (hasBrand(doc, value)) fail(`a brand under ${key} at ${path.join('.') || 'the root'}`)
+  }
+}
+
+/** Every branded field under `schema`, each `{brand, path, nullAt}` (nullAt: the path's steps that may be null; -1 is
+ * the value itself). The walk follows `$ref`, `properties`, `items` and a union of one shape with null; a brand any
+ * other way (S0206 verifier F1) stops the generator. */
 function brandedFields(doc, schema, path = [], nullAt = [], stack = []) {
   if (schema.$ref !== undefined) {
+    if (schema['x-ft-type'] !== undefined) fail(`x-ft-type beside a $ref at ${path.join('.') || 'the root'}`)
+    refuseUnwalked(doc, schema, new Set(['$ref']), path)
     if (stack.includes(schema.$ref))
       return hasBrand(doc, resolveRef(doc, schema.$ref)) ? fail(`a brand inside the cycle at ${schema.$ref}`) : []
     return brandedFields(doc, resolveRef(doc, schema.$ref), path, nullAt, [...stack, schema.$ref])
@@ -127,6 +141,7 @@ function brandedFields(doc, schema, path = [], nullAt = [], stack = []) {
   const name = schema['x-ft-type']
   if (name !== undefined) {
     if (!BRANDS.has(name)) fail(`unknown x-ft-type ${JSON.stringify(name)}`)
+    refuseUnwalked(doc, schema, new Set(['anyOf']), path)
     const branches = schema.anyOf ?? [schema]
     const strings = branches.filter((b) => !isNull(b))
     if (strings.length !== 1 || strings[0].type !== 'string') fail(`x-ft-type ${name} on a schema that is not a string`)
@@ -134,22 +149,17 @@ function brandedFields(doc, schema, path = [], nullAt = [], stack = []) {
     return [{ brand: name, path, nullAt: nullable ? [...nullAt, path.length - 1] : nullAt }]
   }
   if (schema.anyOf !== undefined || schema.oneOf !== undefined) {
+    refuseUnwalked(doc, schema, new Set(['anyOf', 'oneOf']), path)
     const branches = schema.anyOf ?? schema.oneOf
     const others = branches.filter((b) => !isNull(b))
     const nullable = others.length < branches.length
     const branded = others.filter((b) => hasBrand(doc, b))
     if (branded.length === 0) return []
     if (others.length !== 1) fail(`a brand inside a union at ${path.join('.') || 'the root'}`)
-    return brandedFields(
-      doc,
-      others[0],
-      path,
-      nullable && path.length > 0 ? [...nullAt, path.length - 1] : nullAt,
-      stack,
-    )
+    // a nullable root (`data` itself may be null) is step -1 (S0206 verifier F2)
+    return brandedFields(doc, others[0], path, nullable ? [...nullAt, path.length - 1] : nullAt, stack)
   }
-  if (schema.additionalProperties !== undefined && hasBrand(doc, schema.additionalProperties))
-    fail(`a brand under additionalProperties at ${path.join('.') || 'the root'}`)
+  refuseUnwalked(doc, schema, new Set(['items', 'properties']), path)
   const out = []
   if (schema.items !== undefined) out.push(...brandedFields(doc, schema.items, [...path, '*'], nullAt, stack))
   for (const key of Object.keys(schema.properties ?? {}).sort())
