@@ -146,7 +146,8 @@
         "path": "/books/Business",
         "key": "bbbbbbbbbbbbbbbb",
         "phase": "READY",
-        "problem": null
+        "problem": null,
+        "drive_notices": []
       },
       "actions": [],
       "acted": null
@@ -181,7 +182,8 @@
         "path": "/books/Business",
         "key": "bbbbbbbbbbbbbbbb",
         "phase": "READY",
-        "problem": null
+        "problem": null,
+        "drive_notices": []
       },
       "actions": [],
       "acted": {
@@ -273,7 +275,8 @@
           "cause": null,
           "code": "LEDGER_CHANGING",
           "details": null
-        }
+        },
+        "drive_notices": []
       },
       "actions": ["back", "retry"],
       "acted": null
@@ -307,7 +310,8 @@
           "cause": null,
           "code": "LEDGER_CHANGING",
           "details": null
-        }
+        },
+        "drive_notices": []
       },
       "actions": ["retry"],
       "acted": null
@@ -349,7 +353,8 @@
             "path": "/books/Business",
             "errno": null
           }
-        }
+        },
+        "drive_notices": []
       },
       "actions": ["retry", "stay"],
       "acted": null
@@ -426,7 +431,8 @@
               ]
             }
           ]
-        }
+        },
+        "drive_notices": []
       },
       "actions": ["back", "retry"],
       "acted": null
@@ -503,7 +509,8 @@
               ]
             }
           ]
-        }
+        },
+        "drive_notices": []
       },
       "actions": ["back", "retry"],
       "acted": {
@@ -586,7 +593,8 @@
               ]
             }
           ]
-        }
+        },
+        "drive_notices": []
       },
       "actions": ["back", "retry"],
       "acted": {
@@ -669,7 +677,8 @@
               ]
             }
           ]
-        }
+        },
+        "drive_notices": []
       },
       "actions": ["retry", "stay"],
       "acted": null

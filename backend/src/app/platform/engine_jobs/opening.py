@@ -7,7 +7,8 @@ save is offered: the save's gate refuses `mirror_stale` while no fresh generatio
 an outside edit. `submit_open` queues it as the switch's own job (waited-for); its value is:
 
 - **`Opened`**: the engine loaded the ledger and published its generation (`published`), or found the published one
-  fresh (`fresh`): saves can pass the gate (publish.md §7).
+  fresh (`fresh`): saves can pass the gate (publish.md §7). `drives` (S0212, BL-0166): the kinds of drive without the
+  swap the ledger's folders are on, as the last try's answer told them, for the open's notice (§11); never logged.
 - **`NotPrepared(why)`** (S0205; owner, 2026-12-01: "W1: refuse the open (Recommended)"; ADR-0015 amendment): the
   load's build could not be put in place (`inexact`: a sum the mirror would have to round; `replaced`: the entry at
   the new generation's name was not the file the build made; `incomplete`: a build that left a table out, none since
@@ -68,7 +69,7 @@ from typing import Final, Literal
 from app.domain.dates import civil_date
 from app.domain.errors import DomainError
 from app.platform.clock import Clock
-from app.platform.engine import EngineFailure, EngineRefusal, FolderIdentity, LoadRefusal, OpenAnswer
+from app.platform.engine import EngineFailure, EngineRefusal, FolderIdentity, LoadRefusal, OpenAnswer, OpenDrive
 from app.platform.engine_jobs.queue import JobSpec
 from app.platform.engine_jobs.rebuild import identify, names_its_generation
 from app.platform.engine_jobs.recovery import Blocking, NotRecovered
@@ -99,7 +100,8 @@ class OpenTarget:
 @dataclass(frozen=True, slots=True)
 class Opened:
     """Beancount's own result for the disk (its counts; 0 when `fresh`), the tries it took, and what became of the
-    mirror (`publish`: published, or found fresh); `number` and `ledger_version` name the current generation."""
+    mirror (`publish`: published, or found fresh); `number` and `ledger_version` name the current generation; `drives`
+    the kinds of drive without the swap the ledger's folders are on (S0212; the notice, `save_text.drive_notices`)."""
 
     entries: int
     errors: int
@@ -109,6 +111,7 @@ class Opened:
     ledger_version: str | None = None
     removed: int = 0
     remove_failed: int = 0
+    drives: tuple[OpenDrive, ...] = ()
 
 
 @dataclass(frozen=True, slots=True)
@@ -222,8 +225,11 @@ def params_of(target: OpenTarget, clock: Clock) -> dict[str, object]:
 def _holds_together(a: OpenAnswer) -> bool:
     """A loaded answer says what became of its build (never `fresh`); a fresh one says `fresh`; a published or fresh
     generation is named by its number and `ledger_version` (`names_its_generation`); only a refusal, and every
-    refusal, names its file and why; only a refusal of the ledger by Beancount names a line."""
+    refusal, names its file and why; only a refusal of the ledger by Beancount names a line; only a loaded or fresh
+    answer tells kinds of drive (S0212)."""
     refused = a.outcome == "refused"
+    if a.drives and a.outcome not in ("loaded", "fresh"):
+        return False
     if refused != (a.refused is not None) or refused != (a.refusal is not None):
         return False
     if a.line is not None and a.refusal not in ("number_failed", "beancount_failed"):
@@ -261,7 +267,15 @@ def run_open(ctx: JobContext, target: OpenTarget, clock: Clock) -> tuple[OpenVal
                 match a.publish:
                     case "published" | "fresh" as ready:
                         opened = Opened(
-                            a.entries, a.errors, tries, ready, a.number, a.ledger_version, a.removed, a.remove_failed
+                            a.entries,
+                            a.errors,
+                            tries,
+                            ready,
+                            a.number,
+                            a.ledger_version,
+                            a.removed,
+                            a.remove_failed,
+                            a.drives,
                         )
                         return opened, None
                     case "inexact" | "replaced" | "incomplete" as why:  # S0205 (W1): refused, never WARMING

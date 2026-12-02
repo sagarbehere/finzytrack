@@ -618,7 +618,6 @@ def test_S0136_the_network_share_notice_is_its_own_row_and_says_a_server_crash_c
     spec = (REPO / "design" / "specs" / "engine-jobs.md").read_text(encoding="utf-8")
     row = next(ln for ln in spec.splitlines() if ln.startswith("| a workspace whose ledger is on a network share"))
     assert "| `msg:save.best_effort_share` |" in row
-    assert "Don't show again for this ledger" in row
     texts = (REPO / "design" / "generated" / "engine-job-texts.md").read_text(encoding="utf-8")
     rendered = next(ln for ln in texts.splitlines() if ln.startswith("| `msg:save.best_effort_share` |"))
     assert rendered.endswith(f"| {save_text.BEST_EFFORT_SHARE} |")
@@ -939,3 +938,55 @@ def test_S0165_L2F9_the_outcome_unknown_text_names_no_one_job() -> None:
     words = f"{spec.message} {spec.next_step}".lower()
     for one_job in ("sav", "creat", "cop", "ledger"):
         assert one_job not in re.sub(r"ledger engine", "", words), one_job
+
+
+# -- S0212 (BL-0166): the open's notices -------------------------------------------------------------------------
+
+DRIVE = ("save.best_effort_drive", save_text.BEST_EFFORT_DRIVE)
+WINDOWS = ("save.best_effort_windows", save_text.BEST_EFFORT_WINDOWS)
+SHARE = ("save.best_effort_share", save_text.BEST_EFFORT_SHARE)
+
+
+@pytest.mark.parametrize(
+    ("windows", "drives", "want"),
+    [
+        (False, (), []),
+        (False, ("best_effort",), [DRIVE]),
+        (False, ("network_share",), [DRIVE]),  # cannot happen there (`remote()` answers None); never dropped
+        (False, ("best_effort", "network_share"), [DRIVE]),
+        (True, (), []),  # cannot happen on Windows (no swap); nothing to tell
+        (True, ("best_effort",), [WINDOWS]),
+        (True, ("network_share",), [WINDOWS, SHARE]),  # owner, 2026-12-02: "Both notices (Recommended)"
+        (True, ("network_share", "best_effort"), [WINDOWS, SHARE]),
+    ],
+)
+def test_S0212_drive_notices_mapping(windows: bool, drives: tuple[str, ...], want: list[tuple[str, str]]) -> None:
+    """engine-jobs §11's three notice rows: macOS and Linux tell a drive without the swap with `best_effort_drive`;
+    Windows tells every drive with `best_effort_windows` (ADR-0069: its own-disk advice does not hold there), then a
+    share with `best_effort_share`. Must not pass: the drive text on Windows, a Windows text off Windows, a share's
+    notice without the Windows one (S0161 DS-F1: the share text alone does not say another program's change can be
+    lost)."""
+    assert save_text.drive_notices(drives, windows=windows) == want  # type: ignore[arg-type]
+
+
+def test_S0212_each_notice_key_is_its_spec_rows_key() -> None:
+    """The key the API sends is §11's `msg:` key without its prefix, so the generated reference names each notice."""
+    texts = (REPO / "design" / "generated" / "engine-job-texts.md").read_text(encoding="utf-8")
+    told = save_text.drive_notices(("network_share",), windows=True) + save_text.drive_notices(
+        ("best_effort",), windows=False
+    )
+    assert sorted(told) == sorted([DRIVE, WINDOWS, SHARE])
+    for key, text in told:
+        row = next(ln for ln in texts.splitlines() if ln.startswith(f"| `msg:{key}` |"))
+        assert row.endswith(f"| {text} |")
+
+
+def test_S0212_the_spec_rows_say_dismiss_hides_a_notice_for_the_session() -> None:
+    """Owner, 2026-12-02: "This session only": no stored choice, so no row promises "for this ledger"."""
+    spec = (REPO / "design" / "specs" / "engine-jobs.md").read_text(encoding="utf-8")
+    rows = [ln for ln in spec.splitlines() if "| `msg:save.best_effort_" in ln and ln.startswith("| a workspace whose")]
+    assert len(rows) == 3
+    for row in rows:
+        assert "Don't show again for this ledger" not in row, row
+        assert "Dismiss (hidden until Finzytrack quits;" in row, row
+        assert "handles.drive_kind" in row, row

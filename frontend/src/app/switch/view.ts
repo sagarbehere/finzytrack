@@ -11,7 +11,7 @@
 // engine problem) and on a switch's end that left nothing open (no previous workspace, so no Back or Stay); it opens
 // the switcher list. Not offered, for want of a route (BL-0347): Show both / Show it, so no delete either (B2 enables a
 // delete only after its Show); "Choose its new place…" and "Forget" (BL-0342, BL-0333); Copy diagnostics (BL-0333).
-import type { BlockedProblem, BootData, SwitchData, WorkspaceProblem } from '../../api/schemas'
+import type { BlockedProblem, BootData, DriveNotice, SwitchData, WorkspaceProblem } from '../../api/schemas'
 import { problemNextStep } from '../../components/app/errorFacts'
 
 /** A registered workspace the shell can name, and name in a press (`key`; null when the registry does not know it). */
@@ -72,8 +72,9 @@ export type SwitchScreen =
 export type SwitchShell =
   /** No switch has run (or none to show): the boot's answer decides. */
   | { kind: 'none' }
-  /** A switch ended with `workspace` open; `stayed`: the workspace that was open before stays (focus to its button). */
-  | { kind: 'open'; workspace: Workspace; stayed: boolean }
+  /** A switch ended with `workspace` open; `stayed`: the workspace that was open before stays (focus to its button);
+   * `drives`: the open's drive notices (S0212), null when this answer opened nothing (the workspace stayed open). */
+  | { kind: 'open'; workspace: Workspace; stayed: boolean; drives: readonly DriveNotice[] | null }
   /** A card in the main region (A1). `busy`: a switch is under way (shortcuts silent); `sidebar` the workspace the
    * sidebar names meanwhile (the open one until it closes, none after). */
   | { kind: 'screen'; screen: SwitchScreen; busy: boolean; sidebar: Workspace | null }
@@ -147,12 +148,13 @@ export function switchShell(data: SwitchData | undefined, acknowledged: boolean)
         kind: 'open',
         workspace: { name: end.workspace?.name ?? target.name, path: target.path, key: target.key },
         stayed: false,
+        drives: end.workspace?.drive_notices ?? [],
       }
     case 'STAYED':
-      return previous === null ? { kind: 'none' } : { kind: 'open', workspace: previous, stayed: true }
+      return previous === null ? { kind: 'none' } : { kind: 'open', workspace: previous, stayed: true, drives: null }
     case 'NEEDS_USER':
       if (acknowledged && previous !== null && end.actions.includes('stay'))
-        return { kind: 'open', workspace: previous, stayed: true }
+        return { kind: 'open', workspace: previous, stayed: true, drives: null }
       break
     case 'BROKEN': // pragma: the phase is BROKEN then (above)
     case 'CANCELLED':

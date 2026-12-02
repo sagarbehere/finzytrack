@@ -15,6 +15,7 @@ real APFS in scratch folders. Written from the spec's lines:
 
 from __future__ import annotations
 
+import errno
 import os
 import shutil
 import sqlite3
@@ -24,15 +25,17 @@ from collections.abc import Callable, Iterator
 from dataclasses import dataclass, field, replace
 from datetime import date
 from pathlib import Path
-from typing import Any, override
+from typing import Any, cast, override
 
 import pytest
 
+from ledger_engine.fs.port import Caps, DirHandle, FileSystem, Resolved
 from ledger_engine.fs.this_os import for_this_os
 from ledger_engine.ledger import beancount_port as port
 from ledger_engine.ledger import opening, overlay
 from ledger_engine.ledger.core.ledger_set import decode
 from ledger_engine.ledger.fingerprint import observe
+from ledger_engine.ledger.handles import DriveKind
 from ledger_engine.ledger.policy import DESKTOP
 from ledger_engine.mirror import publish as pb
 from ledger_engine.mirror.store import SqliteStore
@@ -567,3 +570,171 @@ def test_a_generation_whose_plugin_code_changed_is_not_fresh(w: World, change: s
         sys.modules.pop(name, None)
         sys.modules.pop("colorsys", None)
         (w.root.parent / "colorsys.py").unlink(missing_ok=True)
+
+
+# -- S0212 (BL-0166): the kind of drive of every folder of the ledger set, for the open's notice ----------------------
+
+
+class _AsKind:
+    """A real folder handle that answers as the given kind of drive (`caps`, `remote`), or fails to be asked."""
+
+    def __init__(self, inner: DirHandle, kind: DriveKind | None) -> None:
+        self._inner = inner
+        self._kind = kind
+
+    def __getattr__(self, name: str) -> Any:
+        return getattr(self._inner, name)
+
+    def __enter__(self) -> _AsKind:
+        return self
+
+    def __exit__(self, *exc: object) -> None:
+        self._inner.close()
+
+    def caps(self) -> Caps:
+        if self._kind is None:
+            raise OSError(errno.EIO, "the volume did not answer")
+        swap = self._kind is DriveKind.SWAP
+        return Caps(swap=swap, excl=swap)
+
+    def remote(self) -> bool | None:
+        if self._kind is None:
+            raise OSError(errno.EIO, "the volume did not answer")
+        return True if self._kind is DriveKind.NETWORK_SHARE else None
+
+
+@dataclass
+class KindFS:
+    """The machine's file system, whose folders in `kinds` answer as that kind of drive (None: asking fails), and whose
+    folders in `gone` cannot be opened; `asked` lists every folder opened under `under`."""
+
+    under: Path
+    kinds: dict[Path, DriveKind | None] = field(default_factory=dict[Path, DriveKind | None])
+    gone: set[Path] = field(default_factory=set[Path])
+    asked: list[str] = field(default_factory=list[str])
+    inner: FileSystem = field(default_factory=for_this_os)
+
+    def same_path(self, now: str, recorded: str) -> bool:
+        return self.inner.same_path(now, recorded)
+
+    def resolve(self, path: str) -> Resolved:
+        return self.inner.resolve(path)
+
+    def open_dir(self, path: str) -> DirHandle:
+        p = Path(path)
+        if p == self.under or self.under in p.parents:
+            self.asked.append(path)
+        if p in self.gone:
+            raise FileNotFoundError(errno.ENOENT, "gone", path)
+        h = self.inner.open_dir(path)
+        return cast("DirHandle", _AsKind(h, self.kinds[p])) if p in self.kinds else h
+
+
+def kinds_world(w: World, **kinds: DriveKind | None) -> KindFS:
+    """`w`'s ledger with `main.bean` in `L` and its include in `L/<folder>` for each folder named (`L` itself: `here`),
+    each answering as its kind."""
+    folders = {name: (w.root.parent if name == "here" else w.root.parent / name) for name in kinds}
+    lines = b""
+    for name, folder in folders.items():
+        if name == "here":
+            continue
+        folder.mkdir(exist_ok=True)
+        (folder / "inc.bean").write_bytes(f"2026-01-01 open Assets:{name.capitalize()}\n".encode())
+        lines += f'include "{name}/inc.bean"\n'.encode()
+    w.root.write_bytes(MAIN + lines)
+    return KindFS(w.root.parent, {folders[n]: k for n, k in kinds.items()})
+
+
+def test_S0212_an_open_reports_best_effort_for_a_folder_without_the_swap(w: World) -> None:
+    """engine-jobs §6.8, §11 (ADR-0068 D2): a ledger on a drive without the swap (a USB stick, an old Mac disk, every
+    Windows drive) is reported, so the sidecar can show the notice."""
+    fs = kinds_world(w, here=DriveKind.BEST_EFFORT)
+    a = w.go(opening.Ports(fs=fs))
+    assert a.outcome == "loaded"
+    assert a.drives == (DriveKind.BEST_EFFORT,)
+
+
+def test_S0212_an_include_on_a_share_is_reported_as_a_network_share(w: World) -> None:
+    """S0136 round 1 (verifier F3): every folder of the ledger set is asked, so an include on a share counts though the
+    root's folder is a regular disk."""
+    fs = kinds_world(w, here=DriveKind.SWAP, share=DriveKind.NETWORK_SHARE)
+    a = w.go(opening.Ports(fs=fs))
+    assert a.outcome == "loaded"
+    assert a.drives == (DriveKind.NETWORK_SHARE,)
+
+
+def test_S0212_both_kinds_are_reported_once_each_in_order(w: World) -> None:
+    fs = kinds_world(
+        w, here=DriveKind.NETWORK_SHARE, usb=DriveKind.BEST_EFFORT, nas=DriveKind.NETWORK_SHARE, disk=DriveKind.SWAP
+    )
+    a = w.go(opening.Ports(fs=fs))
+    assert a.drives == (DriveKind.BEST_EFFORT, DriveKind.NETWORK_SHARE)
+
+
+def test_S0212_an_open_on_the_swap_reports_no_drive(w: World) -> None:
+    """Must stay silent: a regular disk (APFS, ext4) shows no notice."""
+    fs = kinds_world(w, here=DriveKind.SWAP, sub=DriveKind.SWAP)
+    a = w.go(opening.Ports(fs=fs))
+    assert (a.outcome, a.drives) == ("loaded", ())
+
+
+def test_S0212_the_documents_folder_is_not_asked(w: World) -> None:
+    """No save writes in a documents root, so its drive is not told."""
+    docs = w.root.parent / "docs"
+    docs.mkdir()
+    fs = kinds_world(w, here=DriveKind.SWAP)
+    fs.kinds[docs] = DriveKind.BEST_EFFORT
+    w.root.write_bytes(w.root.read_bytes() + b'option "documents" "docs"\n')
+    a = w.go(opening.Ports(fs=fs))
+    assert (a.outcome, a.drives) == ("loaded", ())
+    assert str(docs) not in fs.asked
+
+
+def test_S0212_a_fresh_open_reports_the_drives_too(w: World) -> None:
+    fs = kinds_world(w, here=DriveKind.BEST_EFFORT, share=DriveKind.NETWORK_SHARE)
+    assert w.go(opening.Ports(fs=fs)).outcome == "loaded"
+    a = w.go(opening.Ports(fs=fs))
+    assert a.outcome == "fresh"
+    assert a.drives == (DriveKind.BEST_EFFORT, DriveKind.NETWORK_SHARE)
+
+
+@pytest.mark.parametrize("case", ["paused", "refused", "moved"])
+def test_S0212_refused_paused_and_moved_answers_report_no_drive(w: World, case: str) -> None:
+    """Only an open that loaded or found its generation fresh tells the drives: a refused, paused or moved one opens
+    nothing (the sidecar uses the last try's answer)."""
+    fs = kinds_world(w, here=DriveKind.BEST_EFFORT)
+    store: pb.Store = SqliteStore()
+    if case == "paused":
+        w.cut_save()
+    elif case == "refused":
+        (w.root.parent / "secret.bean.gpg").write_bytes(b"\x85\x01not really")
+        w.root.write_bytes(w.root.read_bytes() + b'include "secret.bean.gpg"\n')
+    else:
+        store = EditingStore(lambda: (w.root.parent / "inc.bean").write_bytes(INC + b"; edited\n"))
+    a = w.go(opening.Ports(fs=fs, store=store))
+    assert (a.outcome, a.drives) == (case, ())
+
+
+@pytest.mark.parametrize("how", ["gone", "unanswered"])
+def test_S0212_a_folder_whose_kind_cannot_be_asked_is_skipped(w: World, how: str) -> None:
+    """The notice never fails the open (a folder removed since the load, a volume that answers an error): that folder
+    is left out, the others still count. The save asks its own write mode before any write."""
+    fs = kinds_world(w, here=DriveKind.BEST_EFFORT, share=DriveKind.NETWORK_SHARE)
+    share = w.root.parent / "share"
+    if how == "gone":
+        fs.gone.add(share)
+    else:
+        fs.kinds[share] = None
+    a = w.go(opening.Ports(fs=fs))
+    assert (a.outcome, a.drives) == ("loaded", (DriveKind.BEST_EFFORT,))
+
+
+def test_S0212_each_folder_is_asked_once(w: World) -> None:
+    """INV-10: one look per distinct folder, however many files it holds."""
+    fs = kinds_world(w, here=DriveKind.BEST_EFFORT, sub=DriveKind.SWAP)
+    (w.root.parent / "sub" / "two.bean").write_bytes(b"2026-01-01 open Assets:Two\n")
+    w.root.write_bytes(w.root.read_bytes() + b'include "sub/two.bean"\n')
+    a = w.go(opening.Ports(fs=fs))
+    assert a.outcome == "loaded"
+    ledger = [p for p in fs.asked if Path(p) in (w.root.parent, w.root.parent / "sub")]
+    assert sorted(ledger) == sorted([str(w.root.parent), str(w.root.parent / "sub")])

@@ -133,6 +133,7 @@ class Scenarios:
             "refused": None,
             "refusal": None,
             "line": None,
+            "drives": [],
         }
         self.engine.scripted["open"] = [moved, moved, moved]
         self.jobs.workspace_closed()  # a switch past its close: only its own jobs start (§3, BL-0154)

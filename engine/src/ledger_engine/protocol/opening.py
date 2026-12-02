@@ -6,7 +6,9 @@ reads ledger and journal files, engine-jobs §5.1).
   in the app cache (`design/specs/mirror/publish.md` §4). It writes nothing else. It runs the ledger's plugins: the
   sidecar retires its engine after it. `app_local_data` must be the folder of this engine's lock (as for the save and
   the rebuild); the mirror folder is always `<app cache>/workspaces/<workspace_key>/mirror/` under the cache folder
-  the engine was started with (`--app-cache`), so no request names another folder to clean.
+  the engine was started with (`--app-cache`), so no request names another folder to clean. A `loaded` or `fresh`
+  answer carries `drives`, the kinds of drive without the swap the ledger's folders are on (S0212, BL-0166), for the
+  open's notice; they decide no outcome, so they are not among the decision's inputs.
 
 Any `OSError` reaches the server as `engine.internal`: the open did not run to a result. A cache folder on a network
 share is a named refusal (`cache_on_share`, S0134), never `engine.internal`.
@@ -68,6 +70,7 @@ def run(params: Message, ctx: OpenJob) -> Message:
         refused=a.refused,
         refusal=refusal,
         line=a.line,
+        drives=[d.value for d in a.drives],
     )
 
 

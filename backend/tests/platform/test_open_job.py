@@ -87,6 +87,7 @@ NOTHING: dict[str, object] = {
     "refused": None,
     "refusal": None,
     "line": None,
+    "drives": [],
 }
 
 
@@ -284,6 +285,9 @@ def test_an_encrypted_file_is_refused_and_named_but_never_logged(make: Any) -> N
         loaded(number=2),  # whose N is that number (LV is 1/...)
         outcome("fresh", publish="fresh", number=None, ledger_version=None),
         loaded(publish="inexact"),  # a build not published names no generation
+        outcome("refused", refused=host("/L/x.gpg"), refusal="encrypted", drives=["best_effort"]),  # S0212: only an
+        outcome("paused", drives=["network_share"]),  # open that loaded or found its generation fresh tells
+        outcome("moved", drives=["best_effort"]),  # the drives
         {"outcome": "pass"},
     ],
 )
@@ -554,3 +558,39 @@ def test_R2_F2_an_app_folder_the_engine_cannot_identify_fails_closed(make: Any) 
     assert value.key is None
     assert rig.ops() == ["identify", "identify"]
     assert ("open.not_loaded", {"why": "unidentified", "job": 2}) in rig.lines()
+
+
+# -- S0212 (BL-0166): the kinds of drive the open found, for the notice ------------------------------------------------
+
+
+@pytest.mark.parametrize("drives", [["best_effort"], ["network_share"], ["best_effort", "network_share"]])
+def test_S0212_a_loaded_or_fresh_open_carries_the_kinds_of_drive(make: Any, drives: list[str]) -> None:
+    lv4 = "4/sha256:" + "4" * 64
+    fresh = outcome("fresh", publish="fresh", number=4, ledger_version=lv4, drives=drives)
+    rig = make({"open": [loaded(drives=drives)]})
+    assert rig.value() == Opened(7, 0, 1, "published", 1, LV, drives=tuple(drives))
+    rig = make({"open": [fresh]})
+    assert rig.value() == Opened(0, 0, 1, "fresh", 4, lv4, drives=tuple(drives))
+
+
+def test_S0212_a_regular_disk_carries_none(make: Any) -> None:
+    rig = make({"open": [loaded()]})
+    value = rig.value()
+    assert isinstance(value, Opened)
+    assert value.drives == ()
+
+
+def test_S0212_a_moved_then_loaded_open_carries_the_last_tries_drives(make: Any) -> None:
+    rig = make({"open": [outcome("moved"), loaded(drives=["network_share"])]})
+    value = rig.value()
+    assert isinstance(value, Opened)
+    assert (value.tries, value.drives) == (2, ("network_share",))
+
+
+def test_S0212_the_drives_are_never_logged(make: Any) -> None:
+    """INV-23 and the open's line as it was: counts only; the kinds decide nothing the log needs."""
+    rig = make({"open": [loaded(drives=["best_effort"])]})
+    assert isinstance(rig.value(), Opened)
+    ((_, fields),) = rig.lines()
+    assert "drives" not in fields
+    assert "best_effort" not in repr(fields)

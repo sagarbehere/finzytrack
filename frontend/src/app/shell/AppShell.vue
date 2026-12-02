@@ -24,7 +24,7 @@
 // `useShellActions`); the check is told which workspace is open (a switch drops a running check), and the pages show
 // "Updating…" while it waits.
 // The notices (S0207, BL-0331; the owner's picks P1a-P5a): the load-errors notice of the open workspace with its Show
-// details dialog (`LoadErrorsNotice.vue`, one per open); the bell's entries are every toast (the
+// details dialog (`LoadErrorsNotice.vue`, one per open); the open's drive notices (S0212: saves there are best effort); the bell's entries are every toast (the
 // toasts' recorder, set here) and every error the error dialog shows (recorded read); a change of the open workspace
 // clears the bell as it closes the toasts; entries older than an hour are pruned every minute.
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, shallowRef, watch, watchEffect } from 'vue'
@@ -46,6 +46,7 @@ import { diagnosticsPort } from '../errors/diagnostics'
 import { showErrors } from '../errors/present'
 import { useFocusCheck } from '../focusCheck'
 import { useNotices } from '../notices'
+import { createDriveNotices } from '../notices/driveNotices'
 import { browserStorage } from '../../platform/storage'
 import { bootHeading, useBoot, type ShellBoot } from '../boot/useBoot'
 import QuitScreen from '../quit/QuitScreen.vue'
@@ -106,9 +107,20 @@ const bootCard = computed((): Exclude<ShellBoot, { kind: 'ready' }> | null => {
 const ready = computed(() => {
   if (unknown.value !== null || quitScreen.value !== null || switchScreen.value !== null) return null
   const s = sw.shell.value
-  if (s.kind === 'open') return { kind: 'ready' as const, workspace: s.workspace, key: s.workspace.key }
+  if (s.kind === 'open')
+    return { kind: 'ready' as const, workspace: s.workspace, key: s.workspace.key, drives: s.drives }
   return view.value.kind === 'ready' ? { ...view.value, key: boot.facts.value.workspaceKey } : null
 })
+// S0212 (BL-0166): the drive notices of the workspace shown (saves on its drive are best effort), from the answer that
+// opened it; none while no workspace is shown (`notices/driveNotices.ts`).
+const driveNotices = createDriveNotices(notices)
+watch(
+  () => [ready.value?.key ?? null, ready.value?.drives ?? null] as const,
+  ([key, drives]) => {
+    driveNotices.open(key, drives)
+  },
+  { immediate: true },
+)
 // S0203 (BL-0352): only the open workspace's errors are shown; with none open, none. S0206: the focus check (and its
 // version tracker) follows the same open.
 const check = useFocusCheck()

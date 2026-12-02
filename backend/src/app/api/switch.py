@@ -164,8 +164,8 @@ def _workspace(t: Target | None) -> SwitchWorkspace | None:
 
 def _end(target: Target, end: End) -> tuple[SwitchOutcome, str | None, BootWorkspace | None]:
     match end:
-        case Opened(key=key, recorded=recorded):
-            return "OPENED", None, workspace_answer(target.folder, WorkspaceOpened(key, recorded), None)
+        case Opened(key=key, recorded=recorded, drives=drives):
+            return "OPENED", None, workspace_answer(target.folder, WorkspaceOpened(key, recorded, drives), None)
         case Stayed():
             return "STAYED", None, None
         case NeedsUser(problem=problem):

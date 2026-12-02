@@ -48,6 +48,7 @@ from collections.abc import Callable
 from dataclasses import dataclass, replace
 from typing import Any, Literal
 
+from app.platform.engine import OpenDrive
 from app.platform.engine_jobs.recovery_actions import Acted
 from app.platform.errors import EngineUnavailableDetails
 from app.workspaces.access import WorkspaceKey
@@ -77,10 +78,12 @@ class Target:
 
 @dataclass(frozen=True, slots=True)
 class Opened:
-    """The target is open and served (`key`: the key it opened with); `recorded`: "last opened" written."""
+    """The target is open and served (`key`: the key it opened with); `recorded`: "last opened" written; `drives`: the
+    kinds of drive without the swap its ledger's folders are on, for the open's notice (S0212, BL-0166)."""
 
     key: WorkspaceKey
     recorded: bool
+    drives: tuple[OpenDrive, ...] = ()
 
 
 @dataclass(frozen=True, slots=True)

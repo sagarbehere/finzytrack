@@ -585,13 +585,13 @@ class Switcher:
 
     def _opened(self, end: WorkspaceOpened | OpenFailed | Blocked) -> Opened | Cancelled | NotOpened:
         match end:
-            case WorkspaceOpened(key=key, recorded=recorded):
+            case WorkspaceOpened(key=key, recorded=recorded, drives=drives):
                 if self._jobs.status().queue.open_workspace != key:  # Q1: a closed scheduler took no open
                     self._record.handle(SwitchStarted())
                     self._record.handle(CurrentClosed())
                     closing = EngineUnavailableDetails(reason="closing")
                     return NotOpened(OpenFailed(Failed(error(ErrorCode.ENGINE_UNAVAILABLE, closing))))
-                return Opened(WorkspaceKey(key), recorded)
+                return Opened(WorkspaceKey(key), recorded, drives)
             case OpenFailed(cause=Failed(error=err)) if err.code == ErrorCode.JOB_CANCELLED:
                 return Cancelled()
             case OpenFailed() | Blocked():

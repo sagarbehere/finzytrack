@@ -448,6 +448,10 @@ the cloud (OneDrive or another sync app) and Windows could not download it, noth
 (S0149, BL-0283)."""
 
 type OpenRefusal = Literal["encrypted", "number_failed", "beancount_failed", "cache_on_share", "cloud_unavailable"]
+type OpenDrive = Literal["best_effort", "network_share"]
+"""A kind of drive the open's notice tells (S0212, BL-0166; `ledger_engine.ledger.handles.DriveKind` without `swap`):
+`best_effort`, a drive without the atomic swap (a USB stick, an old Mac disk, every Windows drive); `network_share`, a
+network share (Windows only: `remote()` answers there)."""
 
 
 class RebuildResult(Message):
@@ -523,7 +527,9 @@ class OpenResult(Message):
     S0149; all three null otherwise). `publish`: what became of a
     `loaded` result (`published`, or why not), `fresh` for `fresh`, null otherwise. `number` and `ledger_version`: the
     current generation's when `publish` is `published` or `fresh`, else null. `removed`, `remove_failed`: the
-    cleanup's counts. It runs the ledger's plugins, so the engine is retired after it."""
+    cleanup's counts. `drives` (S0212, BL-0166): for `loaded` and `fresh`, the kinds of drive without the swap the
+    folders of the ledger's files are on, sorted, each once (empty on a regular disk); empty for every other outcome.
+    Kinds only, never a path (INV-23). It runs the ledger's plugins, so the engine is retired after it."""
 
     outcome: Literal["loaded", "moved", "fresh", "paused", "refused"]
     entries: int = Field(ge=0)
@@ -536,6 +542,7 @@ class OpenResult(Message):
     refused: AbsPath | None
     refusal: OpenRefusal | None
     line: int | None = Field(ge=1)
+    drives: list[OpenDrive] = Field(max_length=2, json_schema_extra={"uniqueItems": True})
 
 
 # -- The preview (S0116; engine-jobs §2, §7; ARCHITECTURE.md §9.2 steps 2 and 3; ADR-0008) -----------------------------
@@ -894,6 +901,7 @@ OPS: dict[str, OpSpec] = {
             "refused": None,
             "refusal": None,
             "line": None,
+            "drives": ["best_effort"],
         },
         {
             "root": "/ledgers/L/main.bean",

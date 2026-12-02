@@ -20,7 +20,18 @@ describe('bootView', () => {
     expect(bootView(readyAnswer)).toEqual({
       kind: 'ready',
       workspace: { name: 'Personal', path: '/books/Personal' },
+      drives: [],
     })
+  })
+
+  // S0212 (BL-0166): the open's drive notices go with the ready view, as the server sent them
+  it('carries the drive notices of the workspace it opened', () => {
+    const told = [{ key: 'save.best_effort_drive' as const, text: 'This drive can not. Keep it on your disk.' }]
+    const answer: BootData = {
+      ...readyAnswer,
+      workspace: readyAnswer.workspace === null ? null : { ...readyAnswer.workspace, drive_notices: told },
+    }
+    expect(bootView(answer)).toMatchObject({ kind: 'ready', drives: told })
   })
 
   it('shows the recovering status while the boot checks for unfinished saves (no workspace is named yet)', () => {
@@ -132,6 +143,7 @@ describe('bootView', () => {
         key: null,
         phase: 'LEDGER_UNAVAILABLE',
         problem: null,
+        drive_notices: [],
       },
     }
     expect(bootView(notReadyNoProblem).kind).not.toBe('ready')

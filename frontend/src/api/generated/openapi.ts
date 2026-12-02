@@ -462,9 +462,12 @@ export interface components {
          * @description The workspace the boot was asked to open: its folder's name and path, its registry `key` (null while the registry
          *     does not know the folder, and while it opens; S0195: the screens name it in a press, `POST
          *     /api/workspaces/{key}/open`, as Retry or a blocked screen's action), its phase, and the problem when it cannot open
-         *     (`READY`: none).
+         *     (`READY`: none). `drive_notices` (S0212): when `READY`, one per notice the drives of its ledger's folders call for
+         *     (saves there are best effort, engine-jobs §6.8, §11), in order; otherwise none.
          */
         BootWorkspace: {
+            /** Drive Notices */
+            drive_notices: components["schemas"]["DriveNotice"][];
             /** Key */
             key: string | null;
             /** Name */
@@ -626,6 +629,18 @@ export interface components {
         ContractStepDetails: {
             step: components["schemas"]["ContractStep"];
         };
+        /**
+         * DriveNotice
+         * @description A notice the open of a workspace asks the band to show (S0212, BL-0166): `key` §11's key without `msg:`, `text`
+         *     its words (`app.platform.engine_jobs.save_text.drive_notices`).
+         */
+        DriveNotice: {
+            key: components["schemas"]["DriveNoticeKey"];
+            /** Text */
+            text: string;
+        };
+        /** @enum {string} */
+        DriveNoticeKey: "save.best_effort_drive" | "save.best_effort_windows" | "save.best_effort_share";
         /**
          * EncryptedFileDetails
          * @description The encrypted file the change would edit (ADR-0059; S0117), when the refusal names one.

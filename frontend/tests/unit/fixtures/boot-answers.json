@@ -20,7 +20,8 @@
       "path": "/books/Personal",
       "key": "aaaaaaaaaaaaaaaa",
       "phase": "READY",
-      "problem": null
+      "problem": null,
+      "drive_notices": []
     },
     "engine": null,
     "notices": []
@@ -36,7 +37,8 @@
       "path": "/books/Personal",
       "key": null,
       "phase": "OPENING",
-      "problem": null
+      "problem": null,
+      "drive_notices": []
     },
     "engine": null,
     "notices": [
@@ -70,7 +72,8 @@
           "line": null,
           "errno": null
         }
-      }
+      },
+      "drive_notices": []
     },
     "engine": null,
     "notices": []
@@ -94,7 +97,8 @@
         "cause": null,
         "code": "LEDGER_CHANGING",
         "details": null
-      }
+      },
+      "drive_notices": []
     },
     "engine": null,
     "notices": []
@@ -110,7 +114,8 @@
       "path": "/books/Personal",
       "key": "aaaaaaaaaaaaaaaa",
       "phase": "READY",
-      "problem": null
+      "problem": null,
+      "drive_notices": []
     },
     "engine": null,
     "notices": [
@@ -153,7 +158,8 @@
           "path": "/books/Personal",
           "errno": null
         }
-      }
+      },
+      "drive_notices": []
     },
     "engine": null,
     "notices": []
@@ -181,7 +187,8 @@
           "path": "/books/Personal/.finzytrack/workspace.json",
           "field": null
         }
-      }
+      },
+      "drive_notices": []
     },
     "engine": null,
     "notices": []
@@ -208,7 +215,8 @@
           "format": 2,
           "min_reader": 2
         }
-      }
+      },
+      "drive_notices": []
     },
     "engine": null,
     "notices": []
@@ -246,7 +254,8 @@
           }
         ],
         "files": []
-      }
+      },
+      "drive_notices": []
     },
     "engine": null,
     "notices": []
@@ -277,7 +286,8 @@
         "actions": ["retry"],
         "offers": [],
         "files": []
-      }
+      },
+      "drive_notices": []
     },
     "engine": {
       "message": "The ledger engine could not start.",

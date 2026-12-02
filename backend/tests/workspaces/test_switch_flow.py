@@ -286,6 +286,14 @@ def opened_a(rig: Rig) -> None:
 # -- the switch -------------------------------------------------------------------------------------------------------
 
 
+def test_S0212_a_switch_end_carries_the_kinds_of_drive_the_open_found(rig: Rig) -> None:
+    """BL-0166: a switched-to workspace's notice needs its drives: they pass the switch's end."""
+    opened_a(rig)
+    rig.engine.scripted["open"] = [loaded(drives=("network_share",))]
+    end = rig.switch(KB)
+    assert end.end == SwitchOpened(KB, recorded=True, drives=("network_share",))
+
+
 @pytest.mark.inv("INV-29")
 @pytest.mark.inv("INV-32")
 def test_a_switch_closes_a_recovers_every_journal_and_opens_b(rig: Rig) -> None:

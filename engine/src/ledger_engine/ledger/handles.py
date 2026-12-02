@@ -259,7 +259,8 @@ def write_mode(h: DirHandle) -> Mode:
 
 
 class DriveKind(StrEnum):
-    """What the open's notice tells about the folder a ledger is in (`drive_kind`; spec §11's notice rows, BL-0166)."""
+    """What the open's notice tells about the folder a ledger is in (`drive_kind`; spec §11's notice rows; asked by the
+    open, `ledger.opening.drives_of`, S0212)."""
 
     SWAP = "swap"  # the swap: no notice
     BEST_EFFORT = "best_effort"  # a drive without the swap (a USB stick, an old Mac disk; every Windows drive)
@@ -267,7 +268,8 @@ class DriveKind(StrEnum):
 
 
 def drive_kind(h: DirHandle) -> DriveKind:
-    """The kind of drive the folder `h` is on, for the open's notice (spec §11; the open's call and screen are BL-0166):
+    """The kind of drive the folder `h` is on, for the open's notice (spec §11; the open asks it of every folder of the
+    ledger set, `ledger.opening.drives_of`, S0212):
     a network share when the volume answers so (`remote()` True: Windows only; macOS and Linux do not answer, and a
     share there refuses `no_drive_id`), else by `write_mode`. It tells, and changes nothing about how a save writes
     there (`write_mode` decides that). The one place this rule lives."""

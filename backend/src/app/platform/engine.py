@@ -338,6 +338,8 @@ class RebuildAnswer:
 
 
 type OpenOutcome = Literal["loaded", "moved", "fresh", "paused", "refused"]
+type OpenDrive = Literal["best_effort", "network_share"]
+"""A kind of drive the open's notice tells (S0212, BL-0166; the engine's `handles.DriveKind` without `swap`)."""
 
 
 @dataclass(frozen=True, slots=True)
@@ -358,8 +360,9 @@ class OpenAnswer:
     journal) or `refused` (nothing loaded: `refusal` says why, `refused` names the file, `line` the line when known:
     an encrypted file, ADR-0059; or Beancount's own load raised on the ledger, S0098; or the cache folder is on a
     network share, `refused` that folder, S0134). `publish`, `number`,
-    `ledger_version`, `removed`, `remove_failed`: as for the rebuild. It wrote only the workspace's mirror folder; the
-    ledger's plugins ran in that engine."""
+    `ledger_version`, `removed`, `remove_failed`: as for the rebuild. `drives` (S0212, BL-0166): for `loaded` and
+    `fresh`, the kinds of drive without the swap the ledger's folders are on, each once (none on a regular disk). It
+    wrote only the workspace's mirror folder; the ledger's plugins ran in that engine."""
 
     outcome: OpenOutcome
     entries: int
@@ -372,6 +375,7 @@ class OpenAnswer:
     refused: str | None
     refusal: OpenRefusal | None = None
     line: int | None = None
+    drives: tuple[OpenDrive, ...] = ()
 
 
 type PreviewOutcome = Literal["prepared", "refused", "moved", "paused", "stale"]

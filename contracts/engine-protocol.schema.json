@@ -1496,6 +1496,13 @@
       "title": "NoParams",
       "type": "object"
     },
+    "OpenDrive": {
+      "enum": [
+        "best_effort",
+        "network_share"
+      ],
+      "type": "string"
+    },
     "OpenParams": {
       "additionalProperties": false,
       "description": "`open` (S0088; engine-jobs §2, §7; BL-0152): the overlay load of the ledger rooted at `root` and its publish\n(`design/specs/mirror/publish.md` §4) into `<app cache>/workspaces/<workspace_key>/mirror/`, the app cache being\nthe folder the engine was started with (`--app-cache`; no request names it). No fingerprint: the load finds the\nledger set itself. `app_local_data` and `lineage` name the `.open` journals looked for; `floor`, `today` and\n`built_at` as for `rebuild`.",
@@ -1574,6 +1581,9 @@
           "ok": true,
           "op": "open",
           "result": {
+            "drives": [
+              "best_effort"
+            ],
             "entries": 3,
             "errors": 0,
             "ledger_version": "2/sha256:0000000000000000000000000000000000000000000000000000000000000000",
@@ -1687,7 +1697,7 @@
     },
     "OpenResult": {
       "additionalProperties": false,
-      "description": "`open`'s answer: `loaded` (Beancount's result for the disk the load parsed; `entries` and `errors` its counts),\n`moved` (the disk changed before the swap: nothing published; the sidecar runs the job again), `fresh` (the\npublished generation already describes the disk: nothing loaded), `paused` (an unfinished save's `.open` journal:\nnothing published) or `refused` (nothing loaded: `refusal` says why, `refused` names the file and `line` the line\nwhen known: `encrypted`, an encrypted file, ADR-0059; `number_failed` and `beancount_failed`, Beancount's own load\nraised on the ledger, S0098; `cache_on_share`, the cache folder is on a network share, nothing done, `refused`\nnaming that folder, S0134; `cloud_unavailable`, a ledger file only in the cloud that Windows could not download,\nS0149; all three null otherwise). `publish`: what became of a\n`loaded` result (`published`, or why not), `fresh` for `fresh`, null otherwise. `number` and `ledger_version`: the\ncurrent generation's when `publish` is `published` or `fresh`, else null. `removed`, `remove_failed`: the\ncleanup's counts. It runs the ledger's plugins, so the engine is retired after it.",
+      "description": "`open`'s answer: `loaded` (Beancount's result for the disk the load parsed; `entries` and `errors` its counts),\n`moved` (the disk changed before the swap: nothing published; the sidecar runs the job again), `fresh` (the\npublished generation already describes the disk: nothing loaded), `paused` (an unfinished save's `.open` journal:\nnothing published) or `refused` (nothing loaded: `refusal` says why, `refused` names the file and `line` the line\nwhen known: `encrypted`, an encrypted file, ADR-0059; `number_failed` and `beancount_failed`, Beancount's own load\nraised on the ledger, S0098; `cache_on_share`, the cache folder is on a network share, nothing done, `refused`\nnaming that folder, S0134; `cloud_unavailable`, a ledger file only in the cloud that Windows could not download,\nS0149; all three null otherwise). `publish`: what became of a\n`loaded` result (`published`, or why not), `fresh` for `fresh`, null otherwise. `number` and `ledger_version`: the\ncurrent generation's when `publish` is `published` or `fresh`, else null. `removed`, `remove_failed`: the\ncleanup's counts. `drives` (S0212, BL-0166): for `loaded` and `fresh`, the kinds of drive without the swap the\nfolders of the ledger's files are on, sorted, each once (empty on a regular disk); empty for every other outcome.\nKinds only, never a path (INV-23). It runs the ledger's plugins, so the engine is retired after it.",
       "properties": {
         "outcome": {
           "enum": [
@@ -1789,6 +1799,15 @@
             }
           ],
           "title": "Line"
+        },
+        "drives": {
+          "items": {
+            "$ref": "#/$defs/OpenDrive"
+          },
+          "maxItems": 2,
+          "title": "Drives",
+          "type": "array",
+          "uniqueItems": true
         }
       },
       "required": [
@@ -1802,7 +1821,8 @@
         "remove_failed",
         "refused",
         "refusal",
-        "line"
+        "line",
+        "drives"
       ],
       "title": "OpenResult",
       "type": "object"

@@ -3,7 +3,8 @@
 // 2026-12-02 (P1a-P5a): the band with one, three and five notices (P3a: three, then "2 more notices", shown in place),
 // the load-errors notice whose Show details opens the dialog of the first 100 errors (P1a; here 120, so it says "the
 // first 100 of 120"; no Learn more, P2a), a failed focus check in the server's words (P5a), and the bell's list
-// unread, read and empty (P4a; a press opens an entry's details), and the bell button with its popover. Each specimen has its own store and a fixed clock
+// unread, read and empty (P4a; a press opens an entry's details), and the bell button with its popover. S0212: the
+// open's drive notices (a USB stick on macOS; a Windows share, both notices, beside the others), in the server's words. Each specimen has its own store and a fixed clock
 // (EP-10). Every word, file and number is invented (INV-23).
 import { ref } from 'vue'
 
@@ -11,6 +12,7 @@ import type { LedgerErrorsData } from '../../api/schemas'
 import { parseUntrustedText } from '../../domain/brands'
 import { isApplePlatform } from '../../platform/os'
 import { createNotices, type BandNotice, type Notices } from '../notices'
+import { driveBandNotices } from '../notices/driveNotices'
 import { loadErrorsTitle } from '../notices/ledgerErrors'
 import LedgerErrorsDialog from '../shell/LedgerErrorsDialog.vue'
 import NoticeBand from '../shell/NoticeBand.vue'
@@ -79,6 +81,32 @@ const one = band([loadErrors])
 const three = band([loadErrors, lost, undone('Household')])
 const five = band([loadErrors, lost, undone('Household'), undone('Travel'), failedCheck])
 const check = band([failedCheck])
+// S0212 (BL-0166): the open's drive notices, in the words the server sends (`save_text`, engine-jobs §11)
+const DRIVE_WORDS = {
+  drive:
+    "This drive (for example a USB stick or network share) can't replace files in one safe step. Finzytrack still " +
+    'keeps a backup of every save, but if another program changes the same file while Finzytrack is saving it ' +
+    "(usually less than a second, longer for a large file or a slow drive), that program's change can be lost. For " +
+    "full protection, keep your ledger on your computer's own disk.",
+  windows:
+    "On Windows, Finzytrack can't replace a file in one safe step. It still keeps a backup of every save, but if " +
+    'another program changes the same file while Finzytrack is saving it (usually less than a second, longer for a ' +
+    "large file or a slow drive), that program's change can be lost. Close other programs that edit your ledger " +
+    'while you save in Finzytrack.',
+  share:
+    'Your ledger is on a network drive. If the file server crashes or loses power right after a save, that save, or ' +
+    'part of it, can be lost, and a file can even go missing. Finzytrack keeps the previous version in its backup on ' +
+    "this computer. For full protection, keep your ledger on your computer's own disk.",
+}
+const usb = band(driveBandNotices('gallery', [{ key: 'save.best_effort_drive', text: DRIVE_WORDS.drive }]))
+const share = band([
+  loadErrors,
+  ...driveBandNotices('gallery', [
+    { key: 'save.best_effort_windows', text: DRIVE_WORDS.windows },
+    { key: 'save.best_effort_share', text: DRIVE_WORDS.share },
+  ]),
+  failedCheck,
+])
 
 // 14:20 to 14:32 on an invented day, in the viewer's time zone
 const DAY = 1_796_000_000_000
@@ -144,6 +172,18 @@ const copyKey = isApplePlatform() ? '⌘C' : 'Ctrl+C'
           Five notices: three, then "2 more notices"
         </h4>
         <NoticeStore :notices="five"><NoticeBand /></NoticeStore>
+      </section>
+      <section aria-labelledby="g-notices-usb" class="overflow-hidden rounded-lg border border-border">
+        <h4 id="g-notices-usb" class="px-3 py-1.5 text-xs font-semibold text-muted-foreground">
+          A ledger on a USB stick (macOS, Linux): saves are best effort
+        </h4>
+        <NoticeStore :notices="usb"><NoticeBand /></NoticeStore>
+      </section>
+      <section aria-labelledby="g-notices-share" class="overflow-hidden rounded-lg border border-border">
+        <h4 id="g-notices-share" class="px-3 py-1.5 text-xs font-semibold text-muted-foreground">
+          A ledger on a Windows network share, with load errors and a failed check: "1 more notice"
+        </h4>
+        <NoticeStore :notices="share"><NoticeBand /></NoticeStore>
       </section>
       <section aria-labelledby="g-notices-check" class="overflow-hidden rounded-lg border border-border">
         <h4 id="g-notices-check" class="px-3 py-1.5 text-xs font-semibold text-muted-foreground">

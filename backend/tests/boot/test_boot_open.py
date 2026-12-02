@@ -111,7 +111,7 @@ OPEN_REASONS = frozenset(
 """`boot.ended`'s reasons for `NOT_OPENED` (the log's closed list; `test_boot.py` holds the event's list equal)."""
 
 
-def loaded(publish: str = "published") -> dict[str, object]:
+def loaded(publish: str = "published", drives: tuple[str, ...] = ()) -> dict[str, object]:
     ready = publish in ("published", "fresh")
     return {
         "outcome": "loaded",
@@ -125,6 +125,7 @@ def loaded(publish: str = "published") -> dict[str, object]:
         "refused": None,
         "refusal": None,
         "line": None,
+        "drives": list(drives),
     }
 
 
@@ -339,6 +340,13 @@ def test_an_openable_target_opens_and_is_recorded_with_last_opened(rig: Rig, pub
     ]  # the folder, then the app's own folders (RT-F6)
     assert jobs.ctx.calls[3][1]["workspace_key"] == NEW  # the open ran with the key the registry then records
     assert jobs.ctx.calls[3][1]["root"] == str(rig.workspace / "main.beancount")
+
+
+def test_S0212_the_opened_workspace_carries_the_kinds_of_drive_the_open_found(rig: Rig) -> None:
+    """BL-0166: the open's drives reach the boot's end, for the notice; a regular disk carries none (above)."""
+    rig.replies["open"] = [loaded(drives=("best_effort", "network_share"))]
+    end, *_ = rig.run()
+    assert end.workspace == WorkspaceOpened(NEW, recorded=True, drives=("best_effort", "network_share"))
 
 
 def test_a_folder_the_registry_knows_keeps_its_key(rig: Rig) -> None:
@@ -581,6 +589,18 @@ def test_a_write_whose_folder_sync_failed_is_held_and_opens(rig: Rig) -> None:
     assert end.workspace == WorkspaceOpened(NEW, recorded=True)
     assert registry.registered(NEW)
     assert record.access(NEW) == Open(NEW)
+
+
+@pytest.mark.parametrize("known", [False, True])
+def test_S0212_an_open_whose_registry_write_failed_still_carries_its_drives(rig: Rig, known: bool) -> None:
+    """BL-0166: every way an open ends served keeps the notice's drives: a held write whose folder sync failed, and a
+    known folder whose "last opened" could not be written."""
+    if known:
+        seed(rig)
+    rig.replace = _failing(replaced=not known)
+    rig.replies["open"] = [loaded(drives=("best_effort",))]
+    end, *_ = rig.run()
+    assert end.workspace == WorkspaceOpened(KNOWN if known else NEW, recorded=not known, drives=("best_effort",))
 
 
 # -- the boot's target ------------------------------------------------------------------------------------------------

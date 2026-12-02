@@ -26,6 +26,7 @@ from app.platform.engine import (
     EngineRefusal,
     GateReached,
     JournalListing,
+    OpenAnswer,
     Pong,
     Progress,
     RefusalKey,
@@ -674,3 +675,23 @@ def test_S0146_on_macos_and_linux_a_request_is_sent_as_given(platform: str) -> N
         {"v": 2, "id": 7, "op": "open", "params": params}, separators=(",", ":"), ensure_ascii=False
     ).encode()
     assert encode_request(7, "open", params, platform=platform) == want + b"\n"
+
+
+def test_S0212_the_open_answer_carries_each_kind_of_drive_once() -> None:
+    """BL-0166: `drives` is required; each kind is a word the engine has (never `swap`) and appears once; the decoder
+    and the schema agree on each."""
+    ex = examples("OpenReply")[0]
+    good: list[object] = [[], ["best_effort"], ["network_share"], ["best_effort", "network_share"]]
+    bad: list[object] = [["swap"], ["best_effort", "best_effort"], "best_effort", None, [1], ["Best_effort"]]
+    for drives, expected in [(d, True) for d in good] + [(d, False) for d in bad]:
+        variant = copy.deepcopy(ex)
+        variant["result"] = {**variant["result"], "drives": drives}
+        verdict = decoded(variant, "open")
+        assert valid("OpenReply", variant) == expected, (drives, "the schema")
+        assert (not isinstance(verdict, Violation)) == expected, (drives, verdict)
+        if expected:
+            assert isinstance(verdict, OpenAnswer)
+            assert verdict.drives == tuple(cast("list[str]", drives))
+    missing = copy.deepcopy(ex)
+    del missing["result"]["drives"]
+    assert isinstance(decoded(missing, "open"), Violation)

@@ -2,7 +2,7 @@
 // (S0207, BL-0331; the owner's picks P1a, P3a, P4a, P5a of 2026-12-02), through the dev gallery's "Notices and the
 // bell" section, keyboard only (no mouse event): "2 more notices" shows the rest in place and keeps focus; Show details
 // opens the dialog of the first 100 errors with focus on Close, and Esc gives focus back; Dismiss moves focus to the
-// next notice; the bell's entries are one Tab stop, ↓ moves, Enter opens details in place. The harness runs axe on
+// next notice (S0212: the open's drive notices too); the bell's entries are one Tab stop, ↓ moves, Enter opens details in place. The harness runs axe on
 // every page, in light and in dark.
 import type { Locator, Page } from '@playwright/test'
 
@@ -66,6 +66,30 @@ for (const theme of ['light', 'dark'] as const) {
       await expect(three.getByRole('status')).toHaveCount(2)
       await expect(three.getByRole('button', { name: 'Dismiss' }).first()).toBeFocused()
       await expect(three.getByRole('status').first()).toContainText('Unsaved changes in Household were lost.')
+    })
+
+    // S0212 (BL-0166): the open's drive notices share the band's three lines and its Dismiss (for the session)
+    test('the drive notices: Windows then the share, "1 more notice"; Dismiss by keyboard', async ({ page }) => {
+      const section = await openGallery(page, theme)
+      const share = specimen(section, 'g-notices-share')
+      const lines = share.getByRole('status')
+      await expect(lines).toHaveCount(3)
+      await expect(lines.nth(1)).toContainText("On Windows, Finzytrack can't replace a file in one safe step.")
+      await expect(lines.nth(2)).toContainText('Your ledger is on a network drive.')
+      await expect(share.getByRole('button', { name: '1 more notice' })).toBeVisible()
+      await share.getByRole('button', { name: 'Show details' }).focus()
+      await page.keyboard.press('Tab')
+      await expect(share.getByRole('button', { name: 'Dismiss' }).first()).toBeFocused()
+      await page.keyboard.press('Tab')
+      const windows = share.getByRole('button', { name: 'Dismiss' }).nth(1)
+      await expect(windows).toBeFocused()
+      await page.keyboard.press('Enter')
+      await expect(share).not.toContainText("On Windows, Finzytrack can't replace a file")
+      await expect(share.getByRole('button', { name: 'Dismiss' }).nth(1)).toBeFocused() // the share's took its place
+      await expect(lines.nth(1)).toContainText('Your ledger is on a network drive.')
+      const usb = specimen(section, 'g-notices-usb')
+      await expect(usb.getByRole('status')).toContainText('This drive (for example a USB stick or network share)')
+      await settled(page)
     })
 
     test("the bell's entries are one Tab stop; ↓ moves; Enter opens details and marks it read", async ({ page }) => {

@@ -53,6 +53,7 @@ from pathlib import PurePath
 from typing import Literal
 
 from app.domain.errors import DomainError
+from app.platform.engine import OpenDrive
 from app.platform.engine_jobs.opening import (
     CacheOnShare,
     CloudOnly,
@@ -156,10 +157,12 @@ class Blocked:
 @dataclass(frozen=True, slots=True)
 class WorkspaceOpened:
     """The target is open and served (S0184; always READY since S0205): `key` its registry key, `recorded` whether
-    "last opened" was written (False: the registry could not write it, and the key was already known)."""
+    "last opened" was written (False: the registry could not write it, and the key was already known); `drives` the
+    kinds of drive without the swap its ledger's folders are on (S0212, BL-0166: the open's notice)."""
 
     key: str
     recorded: bool
+    drives: tuple[OpenDrive, ...] = ()
 
 
 @dataclass(frozen=True, slots=True)

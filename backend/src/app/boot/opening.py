@@ -54,6 +54,7 @@ from typing import Protocol
 from app.boot.core import Blocked, NotRecorded, OpenFailed, WorkspaceOpened
 from app.domain.errors import DomainError
 from app.platform.clock import Clock
+from app.platform.engine import OpenDrive
 from app.platform.engine_jobs.opening import FolderOpen, FolderTarget, Opened, Vetoed, submit_folder_open
 from app.platform.engine_jobs.recovery import Blocking, NotRecovered, Report, blocking_for
 from app.platform.engine_jobs.scheduler import Done, EngineJobs, Failed, JobTicket, Outcome
@@ -171,20 +172,22 @@ class BootOpener:
         place = Place(end.identity.canonical, end.identity.key, lineage, None)
         match self._registry.record_open(opened, place, key):
             case Changed(key=recorded):
-                return WorkspaceOpened(recorded, recorded=True)
+                return WorkspaceOpened(recorded, recorded=True, drives=opened.drives)
             case WriteFailed(replaced=True, errno=number):
                 self._log(BOOT_NOT_RECORDED, reason="sync_failed", workspace="opened", **_errno(number))
-                return WorkspaceOpened(key, recorded=True)
+                return WorkspaceOpened(key, recorded=True, drives=opened.drives)
             case WriteFailed(errno=number):
-                return self._not_recorded(key, "write_failed", number)
+                return self._not_recorded(key, "write_failed", number, opened.drives)
             case RegistryRefused(reason=reason):
-                return self._not_recorded(key, reason, None)
+                return self._not_recorded(key, reason, None, opened.drives)
 
-    def _not_recorded(self, key: WorkspaceKey, reason: str, number: int | None) -> OpenEnd:
+    def _not_recorded(
+        self, key: WorkspaceKey, reason: str, number: int | None, drives: tuple[OpenDrive, ...]
+    ) -> OpenEnd:
         known = self._registry.registered(key)
         self._log(BOOT_NOT_RECORDED, reason=reason, workspace="opened" if known else "closed", **_errno(number))
         if known:  # served by its old row; only "last opened" is stale
-            return WorkspaceOpened(key, recorded=False)
+            return WorkspaceOpened(key, recorded=False, drives=drives)
         for event in (SwitchStarted(), CurrentClosed(), SwitchStopped()):  # INV-28: never serve an unknown key
             self._record.handle(event)
         return OpenFailed(NotRecorded(reason, number))

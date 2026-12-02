@@ -26,7 +26,11 @@ the job that publishes it. It reads the ledger and writes only the workspace's m
    looked for again (`paused`).
 
 The answer carries counts, the generation's number and `ledger_version`, and for a refusal the file's path (the
-sidecar never logs it, INV-23). Unlike the rebuild, the open needs no hint: the overlay load finds the ledger set
+sidecar never logs it, INV-23). A `loaded` or `fresh` answer also carries `drives` (S0212, BL-0166; engine-jobs
+§6.8, §11): the kinds of drive without the swap that the folders a save can write in are on, which are the parent
+folders of the ledger set's files (`drives_of`; documents roots are left out, no save writes there). It only asks
+(INV-30), and a folder that cannot be asked is skipped: the notice never fails the open, and the save asks its own
+write mode before any write. Unlike the rebuild, the open needs no hint: the overlay load finds the ledger set
 itself, so its stamp names every pattern the ledger includes (the rebuild's limit "the stamp's globs" does not apply
 to a generation an open published).
 Any port operation may raise `OSError`, and a policy refusal other than an encrypted file cannot happen under the
@@ -40,11 +44,13 @@ from collections.abc import Callable
 from dataclasses import dataclass, field
 from typing import Final, Literal, Protocol
 
+from ledger_engine.fs.pathmodel import host
 from ledger_engine.fs.port import CloudUnavailable, FileSystem
 from ledger_engine.fs.this_os import for_this_os
 from ledger_engine.ledger import fingerprint as _fingerprint
 from ledger_engine.ledger import overlay, publishing
-from ledger_engine.ledger.core.ledger_set import Fingerprint, LedgerSet
+from ledger_engine.ledger.core.ledger_set import Fingerprint, LedgerSet, decode
+from ledger_engine.ledger.handles import DriveKind, drive_kind
 from ledger_engine.ledger.policy import DESKTOP
 from ledger_engine.mirror import publish as pb
 from ledger_engine.mirror.store import SqliteStore
@@ -99,7 +105,8 @@ class Answer:
     encrypted file, ADR-0059; or Beancount's own load raised on the ledger, `number-failed` or `beancount-failed`,
     `ledger.load_failure`). `entries` and `errors`: the load's counts (`loaded` only; `errors` counts Beancount's
     errors, as bean-check reports them; the warnings on numbers it rounded are rows of `ledger_errors` but not
-    errors: S0098 round 1, finance F6). `cleaned`: what the cleanup did."""
+    errors: S0098 round 1, finance F6). `cleaned`: what the cleanup did. `drives` (`loaded` and `fresh` only): the
+    kinds of drive without the swap the ledger's folders are on, sorted, each once (`drives_of`; S0212)."""
 
     outcome: Outcome
     entries: int = 0
@@ -109,6 +116,24 @@ class Answer:
     refused: str | None = None
     refusal: Refusal | None = None
     line: int | None = None
+    drives: tuple[DriveKind, ...] = ()
+
+
+def drives_of(fs: FileSystem, ledger_set: LedgerSet) -> tuple[DriveKind, ...]:
+    """The kinds of drive (`best_effort`, `network_share`; never `swap`) of the folders of `ledger_set`'s files, sorted
+    and each once, for the open's notice (S0212, BL-0166; engine-jobs §11). One `open_dir` per distinct folder (INV-10);
+    asking writes nothing (INV-30). A folder that cannot be asked (`OSError`: gone since the load, a volume that answers
+    an error) is skipped."""
+    kinds: set[DriveKind] = set()
+    for folder in sorted({host().parent_and_name(f)[0] for f in ledger_set.files}):
+        try:
+            with fs.open_dir(folder) as h:
+                kind = drive_kind(h)
+        except OSError:
+            continue
+        if kind is not DriveKind.SWAP:
+            kinds.add(kind)
+    return tuple(sorted(kinds))
 
 
 def _named(e: CloudUnavailable, root: str) -> str:
@@ -133,7 +158,9 @@ def run(ports: Ports, root: str, job: Job, target: Target) -> Answer:
             return Answer("paused", cleaned=cleaned)
         cur = publishing.fresh_current(d, ports.store, cleaned, observe, ports.fs, root, target, by="open")  # step 2
         if cur is not None:
-            return Answer("fresh", published=pb.Published(cur.gen, cur.meta.ledger_version), cleaned=cleaned)
+            drives = drives_of(ports.fs, decode(cur.meta.fingerprint.encode("ascii")).ledger_set)
+            published = pb.Published(cur.gen, cur.meta.ledger_version)
+            return Answer("fresh", published=published, cleaned=cleaned, drives=drives)
         job.progress(PHASE)
         try:
             loaded = ports.load(root)  # step 3: Beancount's full load (user code)
@@ -164,4 +191,5 @@ def run(ports: Ports, root: str, job: Job, target: Target) -> Answer:
         )
     if isinstance(out, pb.NotPublished) and out.why in ("moved", "paused"):
         return Answer(out.why, cleaned=cleaned)
-    return Answer("loaded", len(loaded.entries), len(loaded.errors), published=out, cleaned=cleaned)
+    drives = drives_of(ports.fs, stamp.ledger_set)
+    return Answer("loaded", len(loaded.entries), len(loaded.errors), published=out, cleaned=cleaned, drives=drives)

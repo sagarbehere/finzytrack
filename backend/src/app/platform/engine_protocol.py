@@ -46,6 +46,7 @@ from app.platform.engine import (
     ListedJournal,
     ManifestSeen,
     OpenAnswer,
+    OpenDrive,
     OpenOutcome,
     OpenRefusal,
     OutcomeFacts,
@@ -696,9 +697,23 @@ _OPEN = frozenset(
         "refused",
         "refusal",
         "line",
+        "drives",
     }
 )
 OPEN_OUTCOMES: frozenset[str] = frozenset({"loaded", "moved", "fresh", "paused", "refused"})
+OPEN_DRIVES: frozenset[str] = frozenset({"best_effort", "network_share"})
+
+
+def _drives(value: object) -> tuple[OpenDrive, ...]:
+    """S0212: the open's kinds of drive, each a word the engine has, each once (the schema's `uniqueItems`)."""
+    if not isinstance(value, list):
+        msg = "drives must be an array"
+        raise _Bad(msg)
+    kinds = [_choice(v, OPEN_DRIVES, "a drive") for v in cast("list[object]", value)]
+    if len(set(kinds)) != len(kinds):
+        msg = "drives must name each kind once"
+        raise _Bad(msg)
+    return tuple(cast("list[OpenDrive]", kinds))
 
 
 def _open(result: Mapping[str, object]) -> OpenAnswer:
@@ -721,6 +736,7 @@ def _open(result: Mapping[str, object]) -> OpenAnswer:
         refused=_path(o["refused"], "refused", nullable=True),
         refusal=None if o["refusal"] is None else cast("OpenRefusal", _choice(o["refusal"], OPEN_REFUSALS, "refusal")),
         line=_int(o["line"], "line", nullable=True, low=1),
+        drives=_drives(o["drives"]),
     )
 
 

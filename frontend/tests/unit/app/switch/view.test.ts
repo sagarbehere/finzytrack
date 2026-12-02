@@ -81,7 +81,17 @@ describe('[CAP-WS-SWITCH] the switch screen per answer', () => {
       kind: 'open',
       workspace: { name: 'Business', path: '/books/Business', key: 'bbbbbbbbbbbbbbbb' },
       stayed: false,
+      drives: [],
     })
+  })
+
+  // S0212 (BL-0166): the open's drive notices go with the opened workspace, as the server sent them
+  it('opened: carries the drive notices of the workspace it opened', () => {
+    const told = [{ key: 'save.best_effort_share' as const, text: 'Your ledger is on a network drive. More.' }]
+    const end = S.OPENED.end
+    if (end?.workspace == null) throw new Error('no opened workspace in the fixture')
+    const data: SwitchData = { ...S.OPENED, end: { ...end, workspace: { ...end.workspace, drive_notices: told } } }
+    expect(switchShell(data, false)).toMatchObject({ kind: 'open', drives: told })
   })
 
   it('stayed: the shell comes back to the workspace that stayed open', () => {
@@ -89,6 +99,7 @@ describe('[CAP-WS-SWITCH] the switch screen per answer', () => {
       kind: 'open',
       workspace: { name: 'Personal', path: '/books/Personal', key: 'aaaaaaaaaaaaaaaa' },
       stayed: true,
+      drives: null,
     })
   })
 
@@ -146,6 +157,7 @@ describe('[CAP-WS-SWITCH] the switch screen per answer', () => {
       kind: 'open',
       workspace: { name: 'Personal', path: '/books/Personal', key: 'aaaaaaaaaaaaaaaa' },
       stayed: true,
+      drives: null,
     })
   })
 
@@ -270,6 +282,7 @@ describe("[CAP-DATA-BOOT] the boot screen's ways out (S0195; BL-0333)", () => {
       path: '/books/Personal',
       phase: 'LEDGER_UNAVAILABLE',
       problem: null,
+      drive_notices: [],
     }
     expect(bootProblemScreen({ ...withKey, workspace: { ...ws, key: 'aaaaaaaaaaaaaaaa' } })?.choices).toEqual([])
   })

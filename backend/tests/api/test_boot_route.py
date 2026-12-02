@@ -36,6 +36,7 @@ from app.boot.core import (
 )
 from app.boot.text import NO_RETRY_NEXT_STEP
 from app.platform.engine import JournalFile
+from app.platform.engine_jobs import save_text
 from app.platform.engine_jobs.opening import (
     CacheOnShare,
     CloudOnly,
@@ -125,15 +126,57 @@ def test_an_opened_target_is_ready_with_no_problem() -> None:
     """S0205 (ADR-0015 amendment): an open is READY or refused; there is no WARMING phase."""
     data = boot_answer(ended(WorkspaceOpened("aaaaaaaaaaaaaaaa", recorded=True)))
     assert data["app"] == {"phase": "APP_READY", "version": VERSION, "problem": None}
-    want = {"name": "Personal", "path": str(FOLDER), "key": "aaaaaaaaaaaaaaaa", "phase": "READY", "problem": None}
+    want = {
+        "name": "Personal",
+        "path": str(FOLDER),
+        "key": "aaaaaaaaaaaaaaaa",
+        "phase": "READY",
+        "problem": None,
+        "drive_notices": [],
+    }
     assert data["workspace"] == want
+
+
+@pytest.mark.parametrize("windows", [False, True])
+def test_S0212_a_ready_boot_carries_the_drive_notices_in_the_owners_words(
+    monkeypatch: pytest.MonkeyPatch, windows: bool
+) -> None:
+    """BL-0166 (owner, 2026-12-02: "Both notices (Recommended)"): the open's drives become §11's notices, keyed, in the
+    words of `save_text`; on Windows a share shows the Windows notice, then the share's."""
+    monkeypatch.setattr(save_text, "on_windows", lambda: windows)
+    data = boot_answer(ended(WorkspaceOpened("aaaaaaaaaaaaaaaa", recorded=True, drives=("network_share",))))
+    want = (
+        [
+            {"key": "save.best_effort_windows", "text": save_text.BEST_EFFORT_WINDOWS},
+            {"key": "save.best_effort_share", "text": save_text.BEST_EFFORT_SHARE},
+        ]
+        if windows
+        else [{"key": "save.best_effort_drive", "text": save_text.BEST_EFFORT_DRIVE}]
+    )
+    assert data["workspace"]["drive_notices"] == want
+
+
+def test_S0212_a_workspace_that_did_not_open_carries_no_drive_notice() -> None:
+    for state in (
+        Opening(str(FOLDER), ()),
+        ended(OpenFailed(EncryptedFile("/w/B/x.gpg"))),
+        ended(LedgerUnavailable("folder_missing", str(FOLDER))),
+    ):
+        assert boot_answer(state)["workspace"]["drive_notices"] == []
 
 
 def test_while_the_target_opens_the_workspace_is_opening() -> None:
     notice = undone_notice("Personal")
     data = boot_answer(Opening(str(FOLDER), (notice,)))
     assert data["app"] == {"phase": "APP_READY", "version": VERSION, "problem": None}
-    want = {"name": "Personal", "path": str(FOLDER), "key": None, "phase": "OPENING", "problem": None}
+    want = {
+        "name": "Personal",
+        "path": str(FOLDER),
+        "key": None,
+        "phase": "OPENING",
+        "problem": None,
+        "drive_notices": [],
+    }
     assert data["workspace"] == want
     assert data["notices"] == [{"key": "recovery.undone", "text": "Finzytrack undid an interrupted save in Personal."}]
 

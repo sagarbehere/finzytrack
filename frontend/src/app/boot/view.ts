@@ -8,7 +8,7 @@
 // the workspace opens (OPENING) the shell says so. The frontend boot machine of ARCHITECTURE.md §7
 // arrives with the boot's first user event (Retry, BL-0154, BL-0333); today the boot has none, only a poll.
 import { problemNextStep } from '../../components/app/errorFacts'
-import type { BootData } from '../../api/schemas'
+import type { BootData, DriveNotice } from '../../api/schemas'
 
 export interface BootWorkspace {
   readonly name: string
@@ -16,7 +16,8 @@ export interface BootWorkspace {
 }
 
 export type BootView =
-  | { kind: 'ready'; workspace: BootWorkspace }
+  /** `drives`: the open's drive notices (S0212), shown in the band. */
+  | { kind: 'ready'; workspace: BootWorkspace; drives: readonly DriveNotice[] }
   | { kind: 'recovering' }
   | { kind: 'opening'; workspace: BootWorkspace }
   | { kind: 'welcome' }
@@ -49,7 +50,7 @@ export function bootView(data: BootData): BootView {
   }
   const phase = data.workspace?.phase
   if (data.app.phase === 'APP_READY' && workspace !== null && phase === 'READY') {
-    return { kind: 'ready', workspace }
+    return { kind: 'ready', workspace, drives: data.workspace?.drive_notices ?? [] }
   }
   if (data.app.phase === 'APP_READY' && workspace !== null && phase === 'OPENING') {
     return { kind: 'opening', workspace }

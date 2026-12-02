@@ -7,6 +7,8 @@ type Schemas = components['schemas']
 export type BootData = Schemas['BootData']
 /** The answer of `GET /api/switch` and of the switch's presses (S0188, S0191). */
 export type SwitchData = Schemas['SwitchData']
+/** A notice the open of a workspace asks the band to show: saves on its drive are best effort (S0212, BL-0166). */
+export type DriveNotice = Schemas['DriveNotice']
 /** A problem of the workspace a boot or a switch could not open; the blocked screen's (S0191). */
 export type WorkspaceProblem = NonNullable<Schemas['BootWorkspace']['problem']>
 export type BlockedProblem = Schemas['RecoveryBlockedProblem']

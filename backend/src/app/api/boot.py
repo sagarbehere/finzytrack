@@ -67,6 +67,7 @@ from app.boot.text import (
     unavailable_cause,
     unavailable_next_step,
 )
+from app.platform.engine_jobs import save_text
 from app.platform.engine_jobs import text as job_text
 from app.platform.engine_jobs.opening import (
     CacheOnShare,
@@ -80,6 +81,7 @@ from app.platform.engine_jobs.opening import (
 from app.platform.engine_jobs.recovery import KEEP_NOT_DONE, Blocking, NotRecovered
 from app.platform.engine_jobs.recovery_actions import offer_text, offers
 from app.platform.engine_jobs.recovery_text import KEEP_NOT_DONE_NEXT_STEP, blocked_screen, not_recovered_screen
+from app.platform.engine_jobs.save_text import DriveNoticeKey, drive_notices
 from app.platform.engine_jobs.scheduler import Failed
 from app.platform.errors import (
     AppConfigInvalidDetails,
@@ -262,17 +264,27 @@ class AppBoot(BaseModel, frozen=True):
     problem: AppBootProblem | None
 
 
+class DriveNotice(BaseModel, frozen=True):
+    """A notice the open of a workspace asks the band to show (S0212, BL-0166): `key` §11's key without `msg:`, `text`
+    its words (`app.platform.engine_jobs.save_text.drive_notices`)."""
+
+    key: DriveNoticeKey
+    text: str
+
+
 class BootWorkspace(BaseModel, frozen=True):
     """The workspace the boot was asked to open: its folder's name and path, its registry `key` (null while the registry
     does not know the folder, and while it opens; S0195: the screens name it in a press, `POST
     /api/workspaces/{key}/open`, as Retry or a blocked screen's action), its phase, and the problem when it cannot open
-    (`READY`: none)."""
+    (`READY`: none). `drive_notices` (S0212): when `READY`, one per notice the drives of its ledger's folders call for
+    (saves there are best effort, engine-jobs §6.8, §11), in order; otherwise none."""
 
     name: str
     path: str
     key: str | None
     phase: WorkspacePhase
     problem: WorkspaceProblem | None
+    drive_notices: list[DriveNotice]
 
 
 class BootNotice(BaseModel, frozen=True):
@@ -318,7 +330,8 @@ def workspace_answer(
     """The workspace part of an answer (the boot's, and a switch's end, S0188): its phase and its problem in the
     registry's words. `key`: the target's registry key, to which a blocked screen's offers are bound (S0191 round 1
     V1); None (a folder the registry does not know) offers none, since no press could name it. An opened target's key is
-    the open's own (`WorkspaceOpened.key`, a registry key; S0195)."""
+    the open's own (`WorkspaceOpened.key`, a registry key; S0195), and its drive notices are its open's
+    (`WorkspaceOpened.drives`, S0212)."""
     name = PurePath(target).name or target
     named = end.key if isinstance(end, WorkspaceOpened) else key
     problem: WorkspaceProblem | None
@@ -372,7 +385,9 @@ def workspace_answer(
         case _:  # pragma: no cover (the end's union is closed)
             msg = f"not a boot end: {end!r}"
             raise TypeError(msg)
-    return BootWorkspace(name=name, path=target, key=named, phase=phase, problem=problem)
+    told = drive_notices(end.drives, windows=save_text.on_windows()) if isinstance(end, WorkspaceOpened) else []
+    notices = [DriveNotice(key=k, text=t) for k, t in told]
+    return BootWorkspace(name=name, path=target, key=named, phase=phase, problem=problem, drive_notices=notices)
 
 
 def _blocked_screen(b: Blocking, workspace: str, key: str | None) -> dict[str, object]:

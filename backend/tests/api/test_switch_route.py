@@ -19,6 +19,7 @@ from app.api.boot import boot_router
 from app.api.switch import switch_data, switch_router
 from app.boot.core import Blocked, OpenFailed, WorkspaceOpened
 from app.boot.switching import SwitchView
+from app.platform.engine_jobs import save_text
 from app.platform.engine_jobs.opening import EncryptedFile
 from app.platform.engine_jobs.quit import Quit
 from app.platform.engine_jobs.recovery import NotRecovered
@@ -346,6 +347,18 @@ def test_an_opened_end_is_ready_and_offers_nothing() -> None:
     assert data["end"]["outcome"] == "OPENED"
     assert data["end"]["workspace"]["phase"] == "READY"
     assert data["end"]["actions"] == []
+
+
+def test_S0212_an_opened_switch_end_carries_the_drive_notices(monkeypatch: pytest.MonkeyPatch) -> None:
+    """BL-0166: a switched-to workspace shows its notice as the boot's does; the notices of the latest switch's
+    recover-all stay apart (`notices`)."""
+    monkeypatch.setattr(save_text, "on_windows", lambda: False)
+    data = data_of(ending(Opened(KB, recorded=True, drives=("best_effort",))))
+    want = [{"key": "save.best_effort_drive", "text": save_text.BEST_EFFORT_DRIVE}]
+    assert data["end"]["workspace"]["drive_notices"] == want
+    assert data["notices"] == []
+    failed = data_of(ending(NotOpened(OpenFailed(EncryptedFile("/w/B/x.gpg")))))["end"]["workspace"]
+    assert failed["drive_notices"] == []
 
 
 def test_a_stayed_end_offers_nothing() -> None:

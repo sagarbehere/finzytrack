@@ -12,6 +12,8 @@ from typing import Any
 
 import pytest
 
+from ledger_engine.ledger import opening
+from ledger_engine.ledger.handles import DriveKind
 from ledger_engine.protocol.server import Engine
 from tests.mirror.publish_support import current_in
 from tests.test_save_ops import Channel, engine, request
@@ -209,3 +211,30 @@ def test_a_cache_folder_on_a_network_share_refuses_the_open_by_name(
     assert tree(cache) == before
     assert reply["decision"]["inputs"]["refusal"] == result["refusal"]  # S0192 round 1, F1: the result's own name
     assert str(cache) not in json.dumps(reply["decision"])  # INV-23: the folder is never in the decision
+
+
+def test_S0212_the_answer_tells_the_kinds_of_drive_of_the_ledgers_folders(
+    ws: tuple[Path, Path, dict[str, Any]],
+) -> None:
+    """BL-0166: the open's answer carries `drives`, the kinds a save there writes best effort on (`best_effort`,
+    `network_share`), never a path; a regular disk (APFS here) carries none. Every answer has the field."""
+    main, ald, params = ws
+    result = call(ald, params)["result"]
+    assert result["drives"] == []
+    assert call(ald, params)["result"]["drives"] == []  # fresh
+    main.write_bytes(MAIN + b'include "secret.bean.gpg"\n')
+    (main.parent / "secret.bean.gpg").write_bytes(b"\x85\x01not really")
+    refused = call(ald, params)["result"]
+    assert (refused["outcome"], refused["drives"]) == ("refused", [])
+
+
+def test_S0212_the_answer_carries_the_kinds_the_open_found(
+    ws: tuple[Path, Path, dict[str, Any]], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The op passes the open's kinds on, by their protocol words (no drive without the swap is at hand here, so the
+    open's own look answers as one: `ledger/test_open.py` holds the look itself)."""
+    _, ald, params = ws
+    kinds = (DriveKind.BEST_EFFORT, DriveKind.NETWORK_SHARE)
+    monkeypatch.setattr(opening, "drives_of", lambda _fs, _set: kinds)  # pyright: ignore[reportUnknownLambdaType]
+    result = call(ald, params)["result"]
+    assert (result["outcome"], result["drives"]) == ("loaded", ["best_effort", "network_share"])

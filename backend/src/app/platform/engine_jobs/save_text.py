@@ -9,10 +9,12 @@ an undo (`recovery_text.reopen_after_created`; S0061 red team r8 overflow 1).
 
 from __future__ import annotations
 
-from collections.abc import Sequence
-from typing import Final
+import sys
+from collections.abc import Iterable, Sequence
+from typing import Final, Literal
 
 from app.domain.errors import DomainError
+from app.platform.engine import OpenDrive
 from app.platform.engine_jobs.recovery_text import REOPEN, in_use, not_downloaded, reopen_after_created
 from app.platform.engine_paths import last_name
 from app.platform.errors import ChangeNotSavedDetails, ErrorCode, WritesPausedDetails, spec_for
@@ -30,9 +32,9 @@ BEST_EFFORT_DRIVE: Final = (
     "full protection, keep your ledger on your computer's own disk."
 )
 """§11's notice when a workspace whose ledger is on a drive without the swap opens (ADR-0068 D2, the owner's words;
-§6.8). The workspace open shows it (BL-0166); this is the one place its words live. S0161 (M1b data-safety red team
-DS-F1; owner, 2026-11-27: "State it honestly"): the window is the save's durable phase, from the backup's read to the
-file's rename (several disk syncs), not "the very moment you save"."""
+§6.8). The workspace open shows it (`drive_notices`, S0212); this is the one place its words live. S0161 (M1b
+data-safety red team DS-F1; owner, 2026-11-27: "State it honestly"): the window is the save's durable phase, from the
+backup's read to the file's rename (several disk syncs), not "the very moment you save"."""
 BEST_EFFORT_WINDOWS: Final = (
     "On Windows, Finzytrack can't replace a file in one safe step. It still keeps a backup of every save, but if "
     "another program changes the same file while Finzytrack is saving it (usually less than a second, longer for a "
@@ -41,8 +43,8 @@ BEST_EFFORT_WINDOWS: Final = (
 )
 """§11's notice on Windows, where every drive takes §6.8's mode (ADR-0069; S0128): the owner's words (2026-11-17, "1a,
 wording ok"); `BEST_EFFORT_DRIVE`'s advice to use the computer's own disk does not hold there. The workspace open shows
-it on Windows (BL-0166). S0161 (DS-F1; owner, 2026-11-27: "State it honestly"): "at the very last moment of a save"
-understated the window, which is the save's durable phase."""
+it on Windows (`drive_notices`, S0212). S0161 (DS-F1; owner, 2026-11-27: "State it honestly"): "at the very last
+moment of a save" understated the window, which is the save's durable phase."""
 BEST_EFFORT_SHARE: Final = (
     "Your ledger is on a network drive. If the file server crashes or loses power right after a save, that save, or "
     "part of it, can be lost, and a file can even go missing. Finzytrack keeps the previous version in its backup on "
@@ -55,7 +57,35 @@ back a save the server lost; then, after S0136's first review, "Short, plus what
 of a save can be lost, a file can go missing, the previous version is in the backup on this computer): the share's
 server makes a save durable when it does, so a crash or power loss of the server right after "saved" can bring back
 the old file, part of a save, or leave a file missing (§6.8, "Limit (network share durability)"). The engine tells a
-share apart (`handles.drive_kind`: `network_share`); the workspace open shows it (BL-0166)."""
+share apart (`handles.drive_kind`: `network_share`); the workspace open shows it after `BEST_EFFORT_WINDOWS`
+(`drive_notices`, S0212)."""
+
+
+type DriveNoticeKey = Literal["save.best_effort_drive", "save.best_effort_windows", "save.best_effort_share"]
+"""§11's key of each notice the open shows (`msg:` dropped), as the API sends it."""
+
+
+def on_windows() -> bool:
+    """Whether the app runs on Windows, where every drive takes §6.8's mode (ADR-0069). The engine runs on the same
+    machine, so the kinds it reports are this system's."""
+    return sys.platform == "win32"
+
+
+def drive_notices(drives: Iterable[OpenDrive], *, windows: bool) -> list[tuple[DriveNoticeKey, str]]:
+    """The notices the open of a workspace shows for the kinds of drive its ledger's folders are on (S0212, BL-0166;
+    engine-jobs §11's three rows): on Windows `BEST_EFFORT_WINDOWS` for any drive it reports (every Windows drive is
+    best effort), then `BEST_EFFORT_SHARE` for a network share (owner, 2026-12-02: "Both notices (Recommended)");
+    elsewhere `BEST_EFFORT_DRIVE` for any (a share is not told apart there: `remote()` answers None). None on a regular
+    disk. Pure: the caller says which system it is (`on_windows`)."""
+    kinds = set(drives)
+    if not kinds:
+        return []
+    if not windows:
+        return [("save.best_effort_drive", BEST_EFFORT_DRIVE)]
+    out: list[tuple[DriveNoticeKey, str]] = [("save.best_effort_windows", BEST_EFFORT_WINDOWS)]
+    if "network_share" in kinds:
+        out.append(("save.best_effort_share", BEST_EFFORT_SHARE))
+    return out
 
 
 def _name(path: str | None) -> str:
