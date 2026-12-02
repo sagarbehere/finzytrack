@@ -24,6 +24,8 @@ from datetime import date
 from pathlib import Path
 from typing import Any, override
 
+import beancount.loader as loader_module
+import beancount.parser.parser as parser_module
 import pytest
 
 from ledger_engine.fs.this_os import for_this_os
@@ -782,6 +784,136 @@ def test_the_real_load_reports_the_files_it_parsed(root: Path) -> None:
     parsed: list[str] = []
     port.real_load(str(root), parsed)
     assert parsed == [str(root), str(root.parent / "inc.bean")]
+
+
+# -- S0211 (BL-0240 F1 and its test gap): the include closure, never a plugin's own load -------------------------------
+
+LONG = "12345678901.123456789012345678"  # 29 significant digits: a written number Beancount rounds (a warning)
+NESTED = (
+    "import datetime, os\nfrom beancount import loader\nfrom beancount.core import data\n__plugins__ = ['p']\n"
+    "def p(entries, options):\n"
+    "    loader.load_file(os.path.join(os.path.dirname(options['filename']), 'other.bean'))\n"
+    "    if {bad}:  # an entry Beancount's own checks cannot read: its load raises after this plugin\n"
+    "        meta = data.new_metadata('<plugin>', 0)\n"
+    "        doc = data.Document(meta, datetime.date(2026, 1, 2), 'Assets:Cash', 42, frozenset(), frozenset())\n"
+    "        entries = entries + [doc]\n"
+    "    return entries, []\n"
+)
+
+
+def loading_another(root: Path, *, bad: bool = False) -> Path:
+    """A plugin that loads `other.bean` with Beancount's own `loader.load_file` (a ledger the root never includes,
+    with a long number in it), and, when `bad`, adds an entry Beancount's checks raise on; `inc.bean` (included) has a
+    long number too. Returns `other.bean`."""
+    mod = "nested_" + root.parent.parent.name.replace("-", "_") + ("_bad" if bad else "")  # one module per code
+    (root.parent / f"{mod}.py").write_text(NESTED.replace("{bad}", str(bad)))
+    other = root.parent / "other.bean"
+    other.write_text(f"2026-01-01 price ETH {LONG} USD\n")
+    (root.parent / "inc.bean").write_bytes(INC + f"2026-01-03 price ETH {LONG} USD\n".encode())
+    root.write_bytes(f'option "insert_pythonpath" "TRUE"\nplugin "{mod}"\n'.encode() + MAIN)
+    return other
+
+
+def test_a_ledger_a_plugin_loads_gives_no_warning_and_the_open_agrees(root: Path, cache: Path) -> None:
+    """BL-0240 F1: the rebuild's warnings read the ledger's include closure, as the open's read the files it parsed;
+    a ledger a plugin loads by itself is no file of the ledger, so its long number is not warned (the open never
+    did)."""
+    loading_another(root)
+    a = go(rebuild.Ports(), hint_of(root), FakeJob())
+    assert a.outcome == "loaded"  # the set never observes the plugin's own ledger: no extra try
+    assert isinstance(a.published, pb.Published)
+    con = sqlite3.connect(f"file:{mirror(cache) / a.published.gen.name}?mode=ro", uri=True)
+    query = "SELECT source_file, line_number, message FROM ledger_errors WHERE message LIKE 'Number longer%'"
+    got = list(con.execute(query))
+    assert [(f, n) for f, n, _ in got] == [(str(root.parent / "inc.bean"), 5)]
+    opened = overlay.load(str(root), {}, DesktopPolicy())
+    assert isinstance(opened, overlay.Loaded)
+    assert [(w.source["filename"], w.source["lineno"], w.message) for w in opened.warnings] == got
+
+
+def test_the_real_load_reports_its_include_closure_not_a_plugins_own_load(root: Path) -> None:
+    loading_another(root)
+    parsed: list[str] = []
+    port.real_load(str(root), parsed)
+    assert parsed == [str(root), str(root.parent / "inc.bean")]
+
+
+def test_a_load_that_raises_still_reports_every_file_it_parsed(root: Path) -> None:
+    """@regression-guard (it held on the base, which never cut the list): the owner's (a), 2026-12-02: a load that
+    raises keeps every file it parsed (S0149's cloud cause and S0098's second look read it), the plugin's own too."""
+    other = loading_another(root, bad=True)
+    parsed: list[str] = []
+    with pytest.raises(TypeError):
+        port.real_load(str(root), parsed)
+    assert parsed == [str(root), str(root.parent / "inc.bean"), str(other)]
+
+
+def test_the_loaders_parse_is_restored_after_every_load(root: Path) -> None:
+    """@regression-guard (the base swapped only `parse_file` and restored it): Beancount's loader functions are its
+    own again after a load that returns and after one that raises, and a plugin's own `loader.load_file` inside the
+    load returns its own result."""
+
+    def swapped() -> tuple[object, object]:
+        return (loader_module._parse_recursive, parser_module.parse_file)  # pyright: ignore[reportPrivateUsage]
+
+    real = swapped()
+    loading_another(root)
+    port.real_load(str(root), [])
+    assert swapped() == real
+    loading_another(root, bad=True)
+    with pytest.raises(TypeError):
+        port.real_load(str(root), [])
+    assert swapped() == real
+
+
+def refused_hint(root: Path) -> Fingerprint:
+    """What the open's load read of a ledger Beancount fails on (its refusal's fingerprint, plugin code included)."""
+    with fresh_engine():
+        out = overlay.load(str(root), {}, DesktopPolicy())
+    assert isinstance(out, overlay.LoadRefused), out
+    assert out.read is not None
+    return out.read
+
+
+def tries_from(hint: Fingerprint) -> list[str]:
+    """`tries`, from a given hint."""
+    out = list[str]()
+    for _ in range(3):
+        a = go(rebuild.Ports(), hint, FakeJob())
+        out.append(a.outcome)
+        if a.outcome != "moved":
+            break
+        hint = a.fingerprint
+    return out
+
+
+CRASH = '2026-01-04 * "Coins"\n  Assets:Cash  12345678901.123456789012345678 ETH\n  Expenses:Food\n'
+"""A transaction Beancount's load raises on (its fill cannot be quantized in 28 digits)."""
+
+
+@pytest.mark.parametrize("shape", ["several files", "a glob"])
+def test_an_unchanged_refusal_on_a_ledger_of_several_files_or_a_glob_is_refused_not_moved(
+    root: Path, shape: str
+) -> None:
+    """@regression-guard (BL-0240's test gap: S0098 round 3's attack showed it holds): the second look widens only by a
+    file outside the set; every file of an unchanged ledger is in it, by a plain include or a glob, so the first try is
+    refused, not moved."""
+    sub = root.parent / "years"
+    sub.mkdir()
+    (sub / "2025.bean").write_text('2025-06-01 * "Old"\n  Expenses:Food  1 USD\n  Assets:Cash\n')
+    (sub / "2026.bean").write_text(CRASH)
+    includes = (
+        'include "years/*.bean"\n' if shape == "a glob" else 'include "years/2025.bean"\ninclude "years/2026.bean"\n'
+    )
+    root.write_bytes(MAIN + includes.encode())
+    assert tries_from(refused_hint(root)) == ["refused"]
+
+
+def test_a_refusal_after_a_plugins_own_load_takes_one_moved_try_then_is_refused(root: Path) -> None:
+    """@regression-guard (the stated limit, engine-jobs §6.7; owner's (a), 2026-12-02): a load that raises keeps every
+    file it parsed, a plugin's own ledger too, so the second look widens by it once; the next try is refused."""
+    loading_another(root, bad=True)
+    assert tries_from(refused_hint(root)) == ["moved", "refused"]
 
 
 # -- the plugin code the load imports (S0099, BL-0124) ----------------------------------------------------------------

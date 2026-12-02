@@ -16,6 +16,7 @@ balance tolerances, metadata.
 from __future__ import annotations
 
 import decimal
+import shutil
 from decimal import Decimal
 from pathlib import Path
 
@@ -87,8 +88,10 @@ DIVIDED = txn("Assets:Broker  VTI @ 3 USD", "Assets:Bank  -10.00 USD")  # Beanco
 
 
 def test_a_plugin_that_changes_the_context_changes_only_its_own_load(tmp_path: Path) -> None:
-    """S0098 round 1, finance F1: a plugin's `getcontext().prec = 64` stands for the rest of its own load, as in
-    bean-check, and for no load after it in the same process (each load starts in `BEANCOUNT_CONTEXT`)."""
+    """S0098 round 1, finance F1: a plugin's `getcontext().prec = 64` stands for the rest of its own load and for no
+    load after it in the same process (each load starts in `BEANCOUNT_CONTEXT`). Set at import, it runs in the first
+    load of a process only, as in bean-check, whose loads are all first ones, like the product's: an engine that ran
+    user code is retired (BL-0239 L2)."""
     (tmp_path / "x").mkdir()
     (tmp_path / "p").mkdir()
 
@@ -416,8 +419,9 @@ def test_the_fill_the_check_reproduces_is_beancounts_own(tmp_path: Path) -> None
 
 def test_only_the_lines_needed_are_lexed(tmp_path: Path) -> None:
     """Finance M1: an everyday `@@` purchase with a blank cash leg is a candidate (its cut price's product needs more
-    than 28 digits), and a long digit run in a comment is one for `written`; each costs one line lexed, never the file.
-    Counted, not timed."""
+    than 28 digits), and a long digit run in a comment is one for `written`; neither costs the whole file. BL-0240 F3
+    (S0211): a candidate's line is lexed only when its bytes hold a run of as many digits as the number asked for, so
+    the `@@` lines (a price of 28 digits, written as `10`) are not lexed at all. Counted, not timed."""
     buys = "".join(
         f'2021-01-{1 + i % 28:02d} * "buy {i}"\n  Assets:Broker  7 TOK @@ 10 USD\n  Assets:Bank\n' for i in range(300)
     )
@@ -428,8 +432,7 @@ def test_only_the_lines_needed_are_lexed(tmp_path: Path) -> None:
     assert isinstance(out, Loaded)
     lexed = precision.Lexed({str(root): text.encode()})
     assert precision.warnings({str(root): text.encode()}, out.entries, out.options, lexed) == []
-    assert lexed.lexed == 300 + 1  # each purchase's `@@` line, and the comment's line
-    assert lexed.lexed < text.count("\n") / 3
+    assert lexed.lexed == 1  # the comment's line; no `@@` line can hold its cut price's 28 digits (S0211)
 
 
 @pytest.mark.parametrize(
@@ -459,3 +462,89 @@ def test_a_fill_from_a_cut_written_number_warns_with_the_fill_as_written(tmp_pat
     assert warned(tmp_path, body) == [(FIRST + 1, WRITTEN), (FIRST + 3, FILLED)]
     message = loaded(tmp_path, body).warnings[1].message
     assert "12345678901.12345678901234568 SHIB. The exact amount is 12345678901.123456789012345677 SHIB" in message
+
+
+# ---- the prefilter (S0211, BL-0240 F3) -------------------------------------------------------------------------------
+
+REPO = Path(__file__).resolve().parents[3]
+
+
+def _as_written_unfiltered(
+    files: dict[str, bytes], meta: dict[str, object], number: Decimal, lexed: set[tuple[str, int]]
+) -> Decimal | None:
+    """`Lexed.as_written` as it was before the prefilter: the line always lexed (added to `lexed`)."""
+    name, lineno = meta.get("filename"), meta.get("lineno")
+    assert isinstance(name, str)
+    assert isinstance(lineno, int)
+    lines = files[name].split(b"\n")
+    if not 1 <= lineno <= len(lines):
+        return None
+    lexed.add((name, lineno))
+    target, beancount = number.copy_abs(), port.BEANCOUNT_CONTEXT.copy()
+    for w in port.written_numbers(lines[lineno - 1]):
+        written = w.value.copy_abs()
+        if written == target or beancount.plus(written) == target:
+            return written.copy_sign(number)
+    return None
+
+
+def _bodies() -> list[str]:
+    """Every ledger text this module's parametrized cases load (read from their marks), and shapes of its own."""
+    out: list[str] = []
+    for value in list(globals().values()):
+        for mark in getattr(value, "pytestmark", []):
+            if mark.name == "parametrize" and mark.args[0] in ("body", "posting"):
+                for case in mark.args[1]:
+                    out.append(case if mark.args[0] == "body" else txn(case, "Equity:Opening"))
+    return out
+
+
+def _targets(number: Decimal) -> list[Decimal]:
+    """`number`, its 28-digit form (as Beancount keeps it), the same value padded to 28 digits with trailing zeros (a
+    quotient Beancount cut can be one), and a near miss."""
+    out = [number, port.BEANCOUNT_CONTEXT.plus(number), -number, number + 1]
+    if number.is_finite() and number != 0 and len(number.as_tuple().digits) < precision.DIGITS:
+        out.append(number.quantize(Decimal(1).scaleb(number.adjusted() - precision.DIGITS + 1)))
+    return out
+
+
+def test_the_prefilter_never_changes_what_a_line_is_read_as(tmp_path: Path) -> None:
+    """BL-0240 F3. For every posting number of every
+    ledger text this module loads and of every ledger of `corpora/ledgers` (each parsed from a temp copy), with each
+    number written on its line, in the forms a candidate can take, `Lexed.as_written` answers exactly what lexing the
+    line answers (the base's own reading); only the count of lines lexed falls. One `Lexed` holds every file, as a
+    load's does."""
+    files: dict[str, bytes] = {}
+    postings: list[port.Posting] = []
+    for i, body in enumerate(_bodies()):
+        path = tmp_path / f"case{i}.beancount"
+        path.write_text(OPEN + body, encoding="utf-8", newline="\n")
+        out = load(str(path), {}, DESKTOP)
+        if isinstance(out, Loaded):  # booked: costs and prices Beancount worked out, quotients it cut
+            files[str(path)] = path.read_bytes()
+            postings += [p for e in out.entries if isinstance(e, port.Transaction) for p in e.postings]
+    copied = tmp_path / "corpus"
+    shutil.copytree(REPO / "corpora" / "ledgers", copied)
+    for path in sorted([*copied.rglob("*.beancount"), *copied.rglob("*.bean")]):
+        files[str(path)] = path.read_bytes()
+        entries, _, _ = port.parse_file(str(path))
+        postings += [p for e in entries if isinstance(e, port.Transaction) for p in e.postings]
+    lexed = precision.Lexed(files)
+    asked, lines = 0, set[tuple[str, int]]()  # the lines the reading without the prefilter lexes
+    for p in postings:
+        meta = dict(p.meta or {})
+        if meta.get("filename") not in files:
+            continue
+        numbers = [getattr(p.units, "number", None), getattr(p.cost, "number", None), getattr(p.price, "number", None)]
+        line = files[str(meta["filename"])].split(b"\n")[int(meta["lineno"]) - 1]
+        numbers += [w.value for w in port.written_numbers(line)]
+        for n in numbers:
+            if not isinstance(n, Decimal):
+                continue
+            for target in _targets(n):
+                want = _as_written_unfiltered(files, meta, target, lines)
+                got = lexed.as_written(meta, target)
+                assert (got, str(got)) == (want, str(want)), (meta, target)
+                asked += 1
+    assert asked > 3000
+    assert lexed.lexed < len(lines)  # the prefilter skipped lines the base lexed (every line asked about)

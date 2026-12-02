@@ -41,3 +41,8 @@ def _load(
     extra_validations: list[Any] | None,
     encoding: str | None,
 ) -> tuple[Directives, list[BeancountError], OptionsMap]: ...
+
+# Its first step, whose include list the real load keeps (`beancount_port._recording`; S0211, BL-0240 F1).
+def _parse_recursive(
+    sources: list[tuple[str, bool]], log_timings: Any, encoding: str | None = None
+) -> tuple[Directives, list[BeancountError], OptionsMap]: ...

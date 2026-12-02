@@ -27,8 +27,9 @@ number: one with all 28 digits that is not written on its posting's own line (th
 price of `7 TOK @@ 10 USD` or the cost of a lot bought at `{{100 USD}}` and sold with `{}`. Summing it, Beancount fills
 `-10.00000000000000000000000000` where the exact product of its cut price is `-10.000000000000000000000000003`: noise,
 since the user wrote 10. A written 28-digit number (an 18-decimal token: `-1234567890.123456789012345678 SHIB`) is
-judged like any other. Limits (rare; Beancount's numbers are still shown, only the warning is missing): a `pad`
-amount, a balance assertion's sum, and an expression whose result has all 28 digits.
+judged like any other. Limits (rare; Beancount's numbers are still shown, only the warning is missing or false): a
+`pad` amount, a balance assertion's sum, an expression whose result has all 28 digits, and the others the mirror
+README "Exact numbers" lists under "Limits of the warnings" (S0211, BL-0239, BL-0240).
 
 Pure but for `of_disk`, which reads the files a real load parsed (the rebuild's load reports no bytes); the overlay load
 passes the bytes it parsed itself. The load's refusal, when Beancount's arithmetic raises instead of rounding, is
@@ -59,6 +60,9 @@ _LONG_RUN: Final = re.compile(rb"[0-9][0-9,.]{%d,}" % DIGITS)
 """A run of more than 28 characters of digits, separators and points: every number with more than 28 significant
 digits is in one (its digits from the first to the last are), so a file without one needs no lexing for `written`."""
 
+_RUN: Final = re.compile(rb"[0-9.,]+")
+"""A run of digits, separators and points: a number Beancount's lexer reads is inside one (`Lexed.as_written`)."""
+
 _SUM: Final = decimal.Context(
     prec=CHECK_DIGITS, traps=[decimal.Inexact, decimal.InvalidOperation, decimal.Overflow, decimal.DivisionByZero]
 )
@@ -88,14 +92,17 @@ def _significant(number: Decimal) -> int:
 class Lexed:
     """Written numbers by file and line, each line lexed alone and once, only when asked (Beancount's own lexer): a
     long digit run's line for `written`, a candidate posting's line for `filled_in`, never a whole file (S0098 round 2,
-    finance M1: a whole-file lex cost a third of a 54k load). `lexed` counts the lines lexed. A line lexed alone reads
+    finance M1: a whole-file lex cost a third of a 54k load), and a candidate's line only when its bytes can hold the
+    number asked for (`as_written`; S0211, BL-0240 F3). `lexed` counts the lines lexed. A line lexed alone reads
     as Beancount reads it, but for a line inside a string that spans lines: a long digit run there may warn
-    (a narration of several lines holding a number of more than 28 digits; rare, and only advice)."""
+    (a narration of several lines holding a number of more than 28 digits; rare, and only advice: a limit the mirror
+    README "Exact numbers" states)."""
 
     def __init__(self, files: Mapping[str, bytes]) -> None:
         self._files = files
         self._split: dict[str, list[bytes]] = {}
         self._lines: dict[tuple[str, int], list[port.WrittenNumber]] = {}
+        self._longest: dict[tuple[str, int], int] = {}
         self.lexed = 0
 
     def _text(self, name: str) -> list[bytes]:
@@ -120,6 +127,18 @@ class Lexed:
         self._lines[key] = got
         return got
 
+    def longest_run(self, name: str, lineno: int) -> int:
+        """The most digits in one run of digits, separators and points on line `lineno` of `name` (0 when there is no
+        such line), read from its bytes without lexing them, once per line."""
+        key = (name, lineno)
+        known = self._longest.get(key)
+        if known is None:
+            text = self._text(name)
+            line = text[lineno - 1] if 1 <= lineno <= len(text) else b""
+            known = max((len(m) - m.count(b".") - m.count(b",") for m in _RUN.findall(line)), default=0)
+            self._longest[key] = known
+        return known
+
     def long_lines(self, name: str) -> list[int]:
         """The lines of `name` holding a run of more than 28 digits, separators and points (in order, once each)."""
         data = self._files.get(name, b"")
@@ -135,13 +154,21 @@ class Lexed:
     def as_written(self, meta: Mapping[str, Any] | None, number: Decimal) -> Decimal | None:
         """The number as written on the line `meta` names, when `number` is one written there (sign aside) or
         Beancount's 28-digit negation of one (S0098 round 2, finance M2: `-12345678901.123456789012345678` is stored as
-        `-12345678901.12345678901234568`), with `number`'s sign; None when it is written nowhere on that line."""
+        `-12345678901.12345678901234568`), with `number`'s sign; None when it is written nowhere on that line.
+
+        The line is lexed only when one run of its bytes holds at least as many digits as `number` has significant
+        ones (S0211, BL-0240 F3: an `@@` buy's line, `7 TOK @@ 10 USD`, cannot hold its 28-digit price): a number
+        equal in value is written with at least that many, and one Beancount's 28 digits turn into `number` with
+        more than 28. Not a fixed 28: a quotient Beancount cut can be `1.000000000000000000000000000`, which a `1`
+        written on its line matches."""
         if not meta:
             return None
         name, lineno = meta.get("filename"), meta.get("lineno")
         if not isinstance(name, str) or not isinstance(lineno, int):
             return None
         target = number.copy_abs()
+        if self.longest_run(name, lineno) < _significant(target):
+            return None
         beancount = port.BEANCOUNT_CONTEXT.copy()  # a copy: the shared constant collects no flags
         for w in self.line(name, lineno):
             written = w.value.copy_abs()
@@ -298,8 +325,9 @@ def warnings(
 def of_disk(
     entries: Sequence[port.Directive], options: port.OptionsMap, parsed: Sequence[str]
 ) -> list[RoundingWarning]:
-    """The warnings of a real load (`beancount_port.real_load`): the files it parsed as ledger text (`parsed`, as the
-    overlay's warnings see the files it parsed; never what a plugin added to `options["include"]`), read again. A path
+    """The warnings of a real load (`beancount_port.real_load`): the files of the ledger's include closure it parsed
+    (`parsed`, as the overlay's warnings see the files it parsed; never what a plugin added to `options["include"]`
+    nor a ledger a plugin loaded by itself, S0211), read again. A path
     that is no regular file now holds no number and is skipped (a file gone since the load is a moved disk the
     rebuild's next observation sees). The rebuild reads them before it observes the set again, so a change in between
     is a moved disk; a file it cannot read raises `OSError`, which the rebuild answers as a moved disk too."""

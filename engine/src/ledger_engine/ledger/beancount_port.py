@@ -49,6 +49,7 @@ from importlib.metadata import version
 from types import ModuleType
 from typing import Any, Final, cast, override
 
+import beancount.loader as _loader_module
 import beancount.parser.parser as _parser_module
 from beancount.core.account import TYPE as _ACCOUNT_TYPE
 from beancount.core.amount import Amount as _Amount
@@ -357,7 +358,9 @@ so no plugin can change it: `decimal.DefaultContext` is itself a mutable object 
 def beancount_context() -> Generator[None]:
     """A load's own decimal context (S0098 round 1, finance F1): a fresh copy of `BEANCOUNT_CONTEXT` for the current
     thread, the caller's context restored after. A plugin that changes the context (`getcontext().prec = 64`) changes
-    it for the rest of its own load, as in bean-check, and for nothing after it."""
+    it for the rest of its own load and for nothing after it. A plugin that changes it when it is imported does so in
+    the first load of a process only (a module is imported once), as in bean-check, whose every load is a first one;
+    so is every product load, since the sidecar retires an engine after each job that ran user code (BL-0239 L2)."""
     with decimal.localcontext(BEANCOUNT_CONTEXT):
         yield
 
@@ -515,23 +518,39 @@ def _never_decrypt() -> Generator[None]:
 @contextmanager
 def _recording(parsed: list[str] | None) -> Generator[None]:
     """While the real load runs, each file Beancount's loader parses is appended to `parsed` (its `parse_file`, the one
-    call `loader._parse_recursive` reads a ledger file with), so the caller knows the files read as ledger text:
-    `options["include"]` can also hold what a plugin added (S0098 round 2, verifier F1). The same swap as
-    `_never_decrypt`; the engine runs one job at a time."""
+    call `loader._parse_recursive` reads a ledger file with), also a file a plugin's own `loader.load_file` parses.
+    When the load returns, `parsed` is cut to the ledger's include closure: the files in the include list of the
+    loader's first `_parse_recursive` (Beancount's own `sorted(filenames_seen)`, taken as it returns, before any plugin
+    runs), in the order parsed, each once (S0211, BL-0240 F1; owner, 2026-12-02: "Let's go with (a)."). So neither a
+    path a plugin adds to `options["include"]` (S0098 round 2, verifier F1) nor a ledger a plugin loads by itself is
+    read as ledger text. When the load raises, `parsed` keeps every file parsed, the plugin's own too: the rebuild's
+    cloud cause and second look read it (S0149, S0098 round 2). The same swaps as `_never_decrypt`, restored after
+    either; the engine runs one job at a time, so no other load sees them."""
     if parsed is None:
         yield
         return
-    real = _parser_module.parse_file
+    real_parse, real_recursive = _parser_module.parse_file, _loader_module._parse_recursive  # pyright: ignore[reportPrivateUsage]
+    closure: list[frozenset[str]] = []
 
     def record(filename: str, *args: Any, **kwargs: Any) -> Any:
         parsed.append(filename)
-        return real(filename, *args, **kwargs)
+        return real_parse(filename, *args, **kwargs)
+
+    def outer(*args: Any, **kwargs: Any) -> Any:
+        out = real_recursive(*args, **kwargs)
+        if not closure:  # the ledger's own parse; a plugin's `load_file` comes after it
+            closure.append(frozenset(out[2]["include"]))
+        return out
 
     setattr(_parser_module, "parse_file", record)  # noqa: B010 (the module's attribute, for this call only)
+    setattr(_loader_module, "_parse_recursive", outer)  # noqa: B010
     try:
         yield
     finally:
-        setattr(_parser_module, "parse_file", real)  # noqa: B010
+        setattr(_parser_module, "parse_file", real_parse)  # noqa: B010
+        setattr(_loader_module, "_parse_recursive", real_recursive)  # noqa: B010
+    if closure:  # reached only when the load returned
+        parsed[:] = [name for name in dict.fromkeys(parsed) if name in closure[0]]
 
 
 def real_load(root: str, parsed: list[str] | None = None) -> ParseResult:
@@ -540,7 +559,8 @@ def real_load(root: str, parsed: list[str] | None = None) -> ParseResult:
     validation, `input_hash`. No `LoadPolicy` is asked (the rebuild loads only a ledger set the preview's overlay load
     accepted, and its fingerprint checks before and after tell whether the disk is still that set); an encrypted file
     met is not decrypted: `EncryptedFileMet` (the overlay's own refusal, which a file added during the load would
-    escape). `parsed`, when given, receives each file the loader parsed, in its order, also when the load raises."""
+    escape). `parsed`, when given, receives the files of the ledger's include closure the loader parsed, in its
+    order; when the load raises, every file it parsed, a plugin's own load's too (`_recording`)."""
     with beancount_context(), _never_decrypt(), _recording(parsed):
         entries, errors, options = _loader_load([(root, True)], None, None, None)
     return list(entries), list(errors), dict(options)
