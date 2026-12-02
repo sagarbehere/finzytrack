@@ -410,7 +410,7 @@ Every user-visible capability of Finzytrack, with its status: `planned`, `partia
 |---|---|---|---|---|---|---|
 | CAP-NOTIFY-TOASTS | Toasts: auto-dismiss after 5 s unless persistent | change | partial | M2 | yes | none |
 | CAP-NOTIFY-PANEL | Notification bell with unread badge and a history panel (mark all read, clear, expandable details… | change | partial | M2 | yes | none |
-| CAP-NOTIFY-SERVER | Server notice banners: ledger parse errors (with details), plugin not loaded, multi-file… | change | partial | M2 | yes | none |
+| CAP-NOTIFY-SERVER | Server notice banners: ledger load errors (with details; a plugin not loaded is one of them)… | change | partial | M2 | yes | none |
 | CAP-NOTIFY-STARTUP | Startup tasks: a blocking gate for migrations needing consent and dismissible notices (seed… | change | planned | M3 | yes | ledger |
 | CAP-NOTIFY-ERRORS | Errors shown with code and details | change | partial | M2 | yes | none |
 

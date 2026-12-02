@@ -134,6 +134,22 @@ describe('[BL-0107] the generated decoders', () => {
       'an x-ft-type beside a $ref',
       { properties: { note: { $ref: '#/components/schemas/Plain', 'x-ft-type': 'UntrustedText' } } },
     ],
+    // S0206 verifier round 2 (V2-2): a keyword beside a `$ref`, and one beside a union, are walked or refused too
+    [
+      'an allOf beside a $ref',
+      {
+        properties: {
+          note: { $ref: '#/components/schemas/Plain', allOf: [{ type: 'string', 'x-ft-type': 'UntrustedText' }] },
+        },
+      },
+    ],
+    [
+      'branded properties beside a nullable union',
+      {
+        anyOf: [{ type: 'object' }, { type: 'null' }],
+        properties: { note: { type: 'string', 'x-ft-type': 'UntrustedText' } },
+      },
+    ],
   ])('refuse %s', (_label, data) => {
     const out = generate(
       contract({ Note: { type: 'string', 'x-ft-type': 'UntrustedText' }, Plain: { type: 'string' } }, data),
@@ -144,13 +160,49 @@ describe('[BL-0107] the generated decoders', () => {
 })
 
 describe('[BL-0107] one list of brands', () => {
-  // S0206 verifier F1: every field the types brand is a field the decoders check (the population of x-ft-type fields)
-  it('the generated types brand exactly the fields the decoder table names', () => {
-    const types = readFileSync(join(root, 'src/api/generated/openapi.ts'), 'utf8')
-    const branded = (types.match(/__ftBrand: '/g) ?? []).length
+  // S0206 verifier F1, then round 2 V2-1: every schema location the types brand (each `x-ft-type`, wherever it sits in
+  // the contract) is one the decoders reach from a 2xx answer's `data` or from `meta`; compared as sets of locations
+  // (JSON pointers), so a schema two routes share counts once and a branded request body is caught, not masked.
+  it('every branded schema location in the contract is reached by a decoder, and each reaching operation has one', () => {
+    const doc = JSON.parse(readFileSync(join(root, '..', 'contracts/openapi.json'), 'utf8')) as Contract
+    const c = brandCoverage(doc)
+    expect(c.unreached).toEqual([])
+    expect(c.meta).toBe(metaBrands.length)
     const ops: Readonly<Record<string, Readonly<Record<string, readonly unknown[]>>>> = dataBrands
-    const checked = metaBrands.length + Object.values(ops).flatMap((op) => Object.values(op).flat()).length
-    expect(branded).toBe(checked)
+    expect(c.reachingOps.filter(([path, method]) => (ops[path]?.[method] ?? []).length === 0)).toEqual([])
+  })
+
+  it('the coverage check counts a shared schema once and finds a branded request body (its own must-not-pass)', () => {
+    const thing = { properties: { memo: { type: 'string', 'x-ft-type': 'UntrustedText' } }, type: 'object' }
+    const get = (ref: string) => ({
+      responses: {
+        '200': {
+          content: {
+            'application/json': {
+              schema: { properties: { data: { $ref: ref }, meta: { $ref: '#/components/schemas/Meta' } } },
+            },
+          },
+        },
+      },
+    })
+    const reuse: Contract = {
+      paths: { '/a': { get: get('#/components/schemas/Thing') }, '/b': { get: get('#/components/schemas/Thing') } },
+      components: { schemas: { Meta: { properties: {} }, Thing: thing } },
+    }
+    expect(brandCoverage(reuse).unreached).toEqual([])
+    const mask: Contract = {
+      paths: {
+        ...reuse.paths,
+        '/c': {
+          post: {
+            requestBody: { content: { 'application/json': { schema: { $ref: '#/components/schemas/Body' } } } },
+            ...get('#/components/schemas/Thing'),
+          },
+        },
+      },
+      components: { schemas: { Meta: { properties: {} }, Thing: thing, Body: thing } },
+    }
+    expect(brandCoverage(mask).unreached).toEqual(['#/components/schemas/Body/properties/memo'])
   })
 
   it('both generators know exactly the brands src/domain/brands.ts checks', () => {
@@ -269,3 +321,60 @@ describe('[BL-0107] checkBrands', () => {
     expect(checkBrands([{ brand: 'UntrustedText', path: ['b'], nullAt: [] }], Object.create({ b: 'x' }))).toBe(false)
   })
 })
+
+type Contract = { paths: Record<string, Record<string, unknown>>; components: { schemas: Record<string, unknown> } }
+
+/** The contract's branded schema locations (JSON pointers) a decoder does not reach from any 2xx `data` or from
+ * `meta`, how many `meta` holds, and the operations whose `data` reaches one. Written apart from the generator. */
+function brandCoverage(doc: Contract) {
+  const all = new Set<string>()
+  const collect = (node: unknown, at: string): void => {
+    if (typeof node !== 'object' || node === null) return
+    if (!Array.isArray(node) && 'x-ft-type' in node) all.add(at)
+    for (const [k, v] of Object.entries(node)) collect(v, `${at}/${k}`)
+  }
+  collect(doc.paths, '#/paths')
+  collect(doc.components.schemas, '#/components/schemas')
+  const reach = (node: unknown, at: string, into: Set<string>, refs: Set<string>): void => {
+    if (typeof node !== 'object' || node === null) return
+    if (!Array.isArray(node)) {
+      const ref = (node as { $ref?: unknown }).$ref
+      if (typeof ref === 'string' && !refs.has(ref)) {
+        refs.add(ref)
+        const name = ref.replace('#/components/schemas/', '')
+        reach(doc.components.schemas[name], ref, into, refs)
+      }
+      if ('x-ft-type' in node) into.add(at)
+    }
+    for (const [k, v] of Object.entries(node)) if (k !== '$ref') reach(v, `${at}/${k}`, into, refs)
+  }
+  const reached = new Set<string>()
+  const meta = new Set<string>()
+  reach(doc.components.schemas['Meta'], '#/components/schemas/Meta', meta, new Set())
+  const reachingOps: [string, string][] = []
+  for (const [path, item] of Object.entries(doc.paths))
+    for (const [method, op] of Object.entries(item)) {
+      const responses = (op as { responses?: Record<string, unknown> }).responses ?? {}
+      for (const [status, response] of Object.entries(responses)) {
+        if (!/^2\d\d$/.test(status)) continue
+        const envelope = (response as { content?: Record<string, { schema?: unknown }> }).content?.['application/json']
+          ?.schema
+        const data = new Set<string>()
+        // the envelope, by reference or inline; the location of its `data` is written as `collect` writes it
+        const env = (envelope as { $ref?: string } | undefined)?.$ref
+        const name = env?.replace('#/components/schemas/', '')
+        const body = name === undefined ? envelope : doc.components.schemas[name]
+        const bodyAt =
+          name === undefined
+            ? `#/paths/${path}/${method}/responses/${status}/content/application/json/schema`
+            : `#/components/schemas/${name}`
+        const dataSchema = (body as { properties?: { data?: unknown } } | undefined)?.properties?.data
+        reach(dataSchema, `${bodyAt}/properties/data`, data, new Set())
+        if (data.size > 0) reachingOps.push([path, method])
+        for (const d of data) reached.add(d)
+      }
+    }
+  for (const m of meta) reached.add(m)
+  const unreached = [...all].filter((a) => !reached.has(a))
+  return { unreached, meta: meta.size, reachingOps }
+}
