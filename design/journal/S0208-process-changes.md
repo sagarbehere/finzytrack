@@ -18,5 +18,17 @@
 - P2's private memory note now points at PROCESS.md §5. (agent)
 
 ## Verifier
+- Round 1, head cfe1d540: PASS WITH FINDINGS. Attacks: 8 (each proposal against its text, P5 against the owner's answer, the loop with a fake `sysctl` under zsh and bash, the real loop, locale, guardrails, IMP entries, contradictions).
+
+| ID | Severity | Class | Disposition |
+|---|---|---|---|
+| F1 | Low | d | The loop's "9 min per call" needs the Bash tool's 600000 ms timeout, else it goes to the background with no go signal. All four copies now say so. |
+| F2 | Low | d | The retro length disagreed (template: one line plus one; PROCESS.md §9, the skill and the implementer: one line). All now say one line plus at most one for the daily batch; skill step 10 carries IMP-0093. |
+| F3 | Low | d | IMP-0096 was missing from the implementer's Before hand-off, and the skill said "adds or hardens" for Neighbours. Both are fixed. |
+| Q1 | - | d | The verifier cannot know when the orchestrator pushes, so that line was dropped from verifier.md and IMP-0097; the orchestrator keeps the rule. |
+| Q2 | - | e | Under a comma-decimal locale the loop never passes, which fails safe. The owner's locale is en_US, so this was dropped. |
+
+Docs-only fixes, no further round (PROCESS.md §3 step 7).
 
 ## Retro
+- Build 25 min, fix 5 min, 1 verifier round, findings 0H/0M/3L. Cheaper gate: a grep for each changed rule's other statements ("one line", "adds or hardens") before the hand-off would have caught F2 and F3. Process checks: none fired.
