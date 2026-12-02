@@ -27,7 +27,7 @@
 11. Shell supervisor B, the webview, the forward and the Windows stop: BL-0096, BL-0335, BL-0296. Full, shell, M.
 12. Headless mode and the LAN guard: BL-0359, widened by S0201 to self-hosting on a VPS for one person (allowed Host names behind a reverse proxy, the token entered once in the browser and kept in a secure cookie, HTTPS from the proxy, `--workspace` at start); its token cookie and the LAN guard's trigger go to the owner before coding. Security, backend and shell, L.
 13. Batch 6, safe markdown (after 10, for BL-0324's CSP header): L6-01, N2, BL-0009. Security, frontend, M.
-14. Batch 7, frontend hygiene: L2-07, L2-10, L2-11, L2-nits, L8-08, L11.M-8, BL-0327, BL-0351, BL-0354, BL-0361, BL-0363 (the gallery at 400 px, EP-31), L1-12 (its frontend half), BL-0367 (the decoders' unknown-key check, S0206). Light, frontend, M.
+14. Batch 7, frontend hygiene: L2-07, L2-10, L2-11, L2-nits, L8-08, L11.M-8, BL-0327, BL-0351, BL-0354, BL-0361, BL-0363 (the gallery at 400 px, EP-31), L1-12 (its frontend half), BL-0367 (the decoders' unknown-key check, S0206), BL-0369 (focus lost when a band line or its dialog is removed by its source, S0207). Light, frontend, M.
 15. Tooling: BL-0043, BL-0056, BL-0051, BL-0251, BL-0353, L1-12 (a backend dead-code check). Tooling, M.
 16. Invariant enforcement: BL-0004, BL-0028, BL-0029, BL-0030, BL-0031 (A→B→A ×20 with an in-run relative memory check), BL-0103, L11-08. Full, backend and e2e, L.
 17. Capability sweep: every M2 capability row checked against what is built (stale statuses; rows with no backlog row). Docs, S.

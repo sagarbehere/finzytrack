@@ -213,4 +213,38 @@ describe('[CAP-NOTIFY-SERVER] [INV-33] [INV-18] verifier round 1 (S0207)', () =>
     const live = [...document.querySelectorAll('[aria-live="polite"]')].map((e) => e.textContent).join(' ')
     expect(live).toContain('Finzytrack could not show the latest version of your ledger.')
   })
+
+  // R2-2 (mutant C): a notice drawn inside the cap has its own line; the live line stays quiet
+  it('a notice that arrives inside the cap is not put on the live line', async () => {
+    const notices = createNotices()
+    notices.show(notice(1))
+    mountBand(notices)
+    notices.show({ ...notice(2), title: 'Inside the cap.' })
+    await nextTick()
+    expect(document.querySelector('p[aria-live="polite"]')?.textContent).not.toContain('Inside the cap.')
+  })
+
+  // R2-2 (mutant D): with the rest shown in place, an arriving notice has its own line
+  it('a notice that arrives while the rest are shown in place is not put on the live line', async () => {
+    const notices = createNotices()
+    for (const n of [1, 2, 3, 4]) notices.show(notice(n))
+    mountBand(notices)
+    buttonNamed('1 more notice')?.click()
+    await nextTick()
+    notices.show({ ...notice(5), title: 'Shown in place.' })
+    await nextTick()
+    expect(document.querySelector('p[aria-live="polite"]')?.textContent).not.toContain('Shown in place.')
+    expect(statuses()).toContain('Shown in place.')
+  })
+
+  // R2-2: the last of several withdrawn while it holds focus: the one above
+  it('the last notice withdrawn while it holds focus gives focus to the one above', async () => {
+    const notices = createNotices()
+    for (const n of [1, 2]) notices.show(notice(n))
+    mountBand(notices)
+    document.querySelectorAll<HTMLButtonElement>('button[aria-label="Dismiss"]')[1]?.focus()
+    notices.withdraw('n2')
+    for (let i = 0; i < 4; i += 1) await nextTick()
+    expect(document.activeElement?.closest('[role="status"]')?.textContent).toContain('Notice 1.')
+  })
 })
