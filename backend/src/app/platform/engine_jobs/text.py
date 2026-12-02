@@ -314,10 +314,12 @@ NUMBER_FAILED_CHECK: Final = (
     "Check its numbers: an amount or a sum of amounts with more than 28 digits, or a quantity of 0 with a total "
     "cost or a price left blank."
 )
-"""What Beancount 3.2.0's arithmetic fails on, as checked against it (S0210, BL-0238): a filled-in amount that needs
-more than 28 digits (one long amount, or two 28-digit amounts summed), and a division by a quantity of 0 (a total cost,
-`0 TOK {{10 USD}}`, or a per-unit price it must work out, `0 TOK @ USD`). A total price on a quantity of 0
-(`0 TOK @@ 10 USD`) loads. Shared by the open's and Copy's `number_failed` (`copy_text`)."""
+"""A hint for a transaction Beancount 3.2.0's arithmetic already failed on (S0210, BL-0238; checked against it): a
+filled-in amount from decimal amounts that needs more than 28 digits (one long decimal amount, or two 28-digit decimal
+amounts summed), and a division by a quantity of 0 (a total cost, `0 TOK {{10 USD}}`, or a per-unit price it must work
+out, `0 TOK @ USD`). Not every long amount fails: whole amounts of 28 or 29 digits with a blank leg load (with a balance
+error at most), and a total price on a quantity of 0 (`0 TOK @@ 10 USD`) loads (verifier F3). Shared by the open's and
+Copy's `number_failed` (`copy_text`)."""
 
 
 def not_loadable_cause(path: str, line: int | None) -> str:

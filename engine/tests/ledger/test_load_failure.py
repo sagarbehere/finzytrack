@@ -194,8 +194,9 @@ def test_a_zero_quantity_with_a_total_price_is_loaded_never_refused(tmp_path: Pa
 
 
 def test_a_sum_of_amounts_that_needs_more_than_28_digits_is_a_number_failure(tmp_path: Path) -> None:
-    """@regression-guard (S0210, BL-0238): two amounts of 28 digits each, and a leg Beancount must fill in with their
-    sum of 29: the words say "an amount or a sum of amounts with more than 28 digits"."""
+    """@regression-guard (S0210, BL-0238): two decimal amounts of 28 digits each, and a leg Beancount must fill in with
+    their sum of 29: the words say "an amount or a sum of amounts with more than 28 digits" (whole amounts load:
+    the words are a hint for a transaction that already failed, verifier F3)."""
     amount = "9999999999.999999999999999999"  # 28 digits
     body = f'2021-01-01 * "sum"\n  Assets:Wallet  {amount} TOK\n  Assets:Wallet  {amount} TOK\n  Equity:Opening\n'
     root = write(tmp_path, OPEN + body)

@@ -197,6 +197,10 @@ FORMS: list[tuple[str, str, str, str]] = [
     (f"({SHIB} + 1) SHIB", SHIB, "expression", "units"),
     (f"{SHIB} * 1 SHIB", SHIB, "expression", "units"),
     (f"-{SHIB} + 0 SHIB", f"-{SHIB}", "expression", "units"),
+    (f"2 * {SHIB} SHIB", SHIB, "expression", "units"),  # verifier F1: after a binary sign that is no sign of a number
+    (f"1 * -{SHIB} SHIB", f"-{SHIB}", "expression", "units"),
+    (f"(2 * ({SHIB})) SHIB", SHIB, "expression", "units"),
+    (f"1 / ({SHIB}) SHIB", SHIB, "expression", "units"),
     (f"1 SHIB @ ({SHIB}) USD", f"({SHIB})", "kept", "price"),
     (f"1 SHIB {{+{SHIB} USD}}", f"+{SHIB}", "kept", "cost"),
 ]
