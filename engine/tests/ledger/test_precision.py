@@ -508,6 +508,18 @@ def _targets(number: Decimal) -> list[Decimal]:
     return out
 
 
+def test_a_cut_negative_number_written_with_separators_is_found_on_its_line(tmp_path: Path) -> None:
+    """S0211 verifier F2: thousands separators are part of a written number's run; a prefilter that stopped a run at
+    a comma would not find `-1,234,567,890.1234567890123456789` (29 digits, cut by Beancount) on its line, and the
+    fill it rounded would go unwarned."""
+    body = txn(
+        "Assets:Wallet  -1,234,567,890.1234567890123456789 USD",
+        "Expenses:Fees  0.00000000000000000001 USD",
+        "Assets:Bank",
+    )
+    assert warned(tmp_path, body) == [(FIRST + 1, WRITTEN), (FIRST + 3, FILLED)]
+
+
 def test_the_prefilter_never_changes_what_a_line_is_read_as(tmp_path: Path) -> None:
     """BL-0240 F3. For every posting number of every
     ledger text this module loads and of every ledger of `corpora/ledgers` (each parsed from a temp copy), with each

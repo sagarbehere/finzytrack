@@ -1,7 +1,7 @@
 # S0211: the rounding warnings' limits, the `@@` prefilter and the include filter (M2 plan step 6b)
 
 ## Brief
-Written at base 64fd0c74 before any test or code (PROCESS.md §3 step 2), after `orient` on BL-0239, BL-0240, `precision`, `real_load` and "Exact numbers". Input: the orchestrator's read-only draft brief (line numbers at 5d6e2477); what it got wrong is listed under "The draft, checked" below.
+**Status:** landed 2026-12-02 (hand-off 94c90763; verifier round 1 PASS WITH FINDINGS, 0H/0M/4L, tests and docs only, no further round). Written at base 64fd0c74 before any test or code (PROCESS.md §3 step 2), after `orient` on BL-0239, BL-0240, `precision`, `real_load` and "Exact numbers". Input: the orchestrator's read-only draft brief (line numbers at 5d6e2477); what it got wrong is listed under "The draft, checked" below.
 
 ### The owner's answers this slice builds (quoted verbatim)
 - BL-0239 and BL-0240 (owner, 2026-12-02, in session, to the options "State as limits (Recommended)" / "Limits + two small fixes" / "Fix every gap"; recorded on both rows): **"Limits + two small fixes"**. So: each detector gap becomes a stated limit in the mirror README; the missing multi-file/glob refusal test is added; BL-0240 F3's `@@` prefilter; BL-0240 F1's include filter.
@@ -113,8 +113,19 @@ None for the owner: both answers are above.
 - Population (the prefilter's equality): every posting number (units, cost, price) and every number written on its line, of the 36 ledger texts this module's parametrized `body`/`posting` cases load (read from their marks; 35 load, booked by the overlay load) and of the 65 `.beancount`/`.bean` files of `corpora/ledgers` (parsed from a temp copy), each in up to 5 forms (itself, its 28-digit form, negated, plus one, padded to 28 digits when shorter): 3526 readings compared, on 339 lines the unfiltered reading lexes; 0 differ.
 
 ## Verifier
+- Round 1, head 94c90763: PASS WITH FINDINGS (0H/0M/4L); "advice only" holds. Attacks: the cut's alternatives (option (b), nested and glob includes, a plugin reloading the root, editing the include list, raising, merging its load's entries, `load_string`), prefilter mutants, the limits' reproductions, further 64-digit shapes.
+
+| ID | Severity | Class | Disposition |
+|---|---|---|---|
+| F1 | Low | c | The owner-rejected option (b), the cut by the final `options["include"]`, passed every test. Added `test_a_plugin_that_appends_its_own_ledger_to_the_include_option_is_still_not_read`; it kills that mutant (the closure kept as the live list). |
+| F2 | Low | c | A `_RUN` without separators survived and loses a real warning. Added `test_a_cut_negative_number_written_with_separators_is_found_on_its_line`; it kills that mutant. |
+| F3 | Low | d | The README's "never on a file a plugin reads or loads by itself" held for written numbers only; a plugin that merges its load's entries gets their filled-in legs judged. Reworded: a number written in such a file is never warned; an entry a plugin adds is judged in the open and the rebuild alike. |
+| F4 | Low | d | A false "more than 64 digits" also comes from a partial sum in written order whose total fits. The README limit now names both shapes, with the example. |
+
+Mutants on the round's test-only fixes (plan `s0211/mutants-r1.toml`): 2 tried, 2 killed.
 
 ## Golden changes
-- `engine/tests/ledger/test_precision.py::test_only_the_lines_needed_are_lexed`: `300 + 1` → `1`; the old count encoded the missing prefilter (BL-0240 F3).
+- `engine/tests/ledger/test_precision.py::test_only_the_lines_needed_are_lexed`: `300 + 1` → `1`; the old count encoded the missing prefilter (BL-0240 F3); verifier verdict: no finding (round 1).
 
 ## Retro
+- Build 30 min, fix 15 min, 1 verifier round, findings 0H/0M/4L. Cheaper gate: the brief's Decisions named option (b) as rejected but no test pinned the difference; a must-not-pass test per rejected alternative of a check would have caught F1 at hand-off. Process checks: the engine-jobs §15 index meta-test 1 catch (the new limit unlisted) / 0 false positive.

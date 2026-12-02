@@ -30,10 +30,10 @@ Every column of an `r_*` or compatibility view is a plain reference to a base-ta
 - a leg filled in a currency where a negative number is written with trailing zeros past 28 digits: Beancount keeps the value but one decimal fewer, so it rounds the filled-in leg to a coarser step. Example: `-1.0000000000000000000000000000 X`, `0.0000000000000000000000000005 X` and a blank leg: Beancount fills `1.000000000000000000000000000 X`; from the numbers as written it is `0.9999999999999999999999999995 X`.
 
 A warning can be false:
-- "The exact amount has more than 64 significant digits" on a filled-in leg Beancount did not round, when another currency's postings in the same transaction sum to more than 64 digits (`1E+40 EUR` and `-1E-27 EUR` beside `1.5 USD` and a blank USD leg);
+- "The exact amount has more than 64 significant digits" on a filled-in leg Beancount did not round, when another currency's postings in the same transaction need more than 64 digits: in their sum (`1E+40 EUR` and `-1E-27 EUR` beside `1.5 USD` and a blank USD leg), or only in a partial sum, added in the order written, of a total that fits (`1E+40 EUR`, `1E-27 EUR`, `-1E+40 EUR`, `-1E-27 EUR`);
 - "Number longer than 28 digits" on a line inside a string that spans lines (a narration of several lines) holding a run of more than 28 digits that is no number: each line is read alone.
 
-The rebuild after a save warns on the files of the ledger's include closure only (`include`, nested or by glob), as the open does: never on a file a plugin reads or loads by itself (S0211).
+The rebuild after a save reads the files of the ledger's include closure only (`include`, nested or by glob), as the open does: a number written in a file a plugin reads or loads by itself is never warned (S0211). A filled-in leg of an entry a plugin adds from such a file is judged like any other, in the open and the rebuild alike.
 
 **Dates** are TEXT `YYYY-MM-DD`, civil dates as written in the ledger.
 

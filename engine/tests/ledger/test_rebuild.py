@@ -838,6 +838,29 @@ def test_the_real_load_reports_its_include_closure_not_a_plugins_own_load(root: 
     assert parsed == [str(root), str(root.parent / "inc.bean")]
 
 
+APPENDS = (
+    "import os\nfrom beancount import loader\n__plugins__ = ['p']\n"
+    "def p(entries, options):\n"
+    "    other = os.path.join(os.path.dirname(options['filename']), 'other.bean')\n"
+    "    loader.load_file(other)\n"
+    "    options['include'].append(other)  # so Fava reloads when it changes\n"
+    "    return entries, []\n"
+)
+
+
+def test_a_plugin_that_appends_its_own_ledger_to_the_include_option_is_still_not_read(root: Path) -> None:
+    """S0211 verifier F1: the closure is the include list as the ledger's own parse returned it, not the final
+    `options["include"]` (the owner's rejected option (b)), which a plugin may append its own ledger to."""
+    loading_another(root)
+    mod = "appends_" + root.parent.parent.name.replace("-", "_")
+    (root.parent / f"{mod}.py").write_text(APPENDS)
+    root.write_bytes(f'option "insert_pythonpath" "TRUE"\nplugin "{mod}"\n'.encode() + MAIN)
+    parsed: list[str] = []
+    _, _, options = port.real_load(str(root), parsed)
+    assert str(root.parent / "other.bean") in options["include"]  # the premise: the plugin named it
+    assert parsed == [str(root), str(root.parent / "inc.bean")]
+
+
 def test_a_load_that_raises_still_reports_every_file_it_parsed(root: Path) -> None:
     """@regression-guard (it held on the base, which never cut the list): the owner's (a), 2026-12-02: a load that
     raises keeps every file it parsed (S0149's cloud cause and S0098's second look read it), the plugin's own too."""
