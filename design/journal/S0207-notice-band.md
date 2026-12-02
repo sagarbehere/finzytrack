@@ -106,3 +106,17 @@ ARCHITECTURE §6.4 (a failed check, the bell's sources), engine-jobs Orientation
 - `frontend/tests/unit/app/switch/shell.ts` (the shared fake sidecar, not an expectation): the fixtures' workspaces answer `GET …/ledger/errors` with no errors, which the shell now reads at every open.
 - `frontend/e2e/boot.spec.ts`, `switch.spec.ts`, `switcher.spec.ts` (fixtures, not expectations): they serve their own boot and switch answers, which open fixture workspaces the run's sidecar does not know; the shell now reads those workspaces' load errors at every open, so they also serve "no errors" (`e2e/loadErrors.ts`). Found by the full Playwright run at the first hand-off commit (28 failures: the harness's failed-request check, and `gallery/states.spec.ts`'s page-wide "Diagnostics copied" matching a bell specimen, whose entry is now "Prices updated").
 
+## Verifier
+- Round 1, head 53b88ecd: PASS WITH FINDINGS (0H/2M/4L). Fixed in fix round 1 (product code changed: F1, F5), so a fresh round follows.
+
+| ID | Severity | Class | Disposition |
+|---|---|---|---|
+| F1 | Medium | e | A notice withdrawn by its source while it held focus dropped focus to the body. The band now moves focus on any removal of the focused line (next, else above, else heading); `noticeBand.test.ts` "a withdrawn notice that held focus ..." and "... leaves focus where it is". |
+| F2 | Medium | c | The 400 px check compared an overflow-hidden section's scroll width, so it could not fail. It now lays the section out 400 px wide and checks every element's right edge, plus the errors dialog and the real bell popover against the viewport; its must-not-pass test plants a 700 px line (`notices.spec.ts`). |
+| F3 | Low | c | No test pinned `limit=100` on the errors read. `ledgerErrors.test.ts` now asserts the query string `?limit=100` (the fake sidecar records it). |
+| F4 | Low | c | The recorder's removal, the interval's clear and the reset of "Show fewer" had no tests. Added in `shell/bell.test.ts` ("a toast after the shell is gone ...", "stops pruning ...") and `noticeBand.test.ts` ("\"Show fewer\" ends when nothing is hidden ..."). |
+| F5 | Low | e | A notice arriving behind the cap was announced nowhere. A polite live line reads out the newest such notice; `noticeBand.test.ts` "a notice that arrives behind the cap is announced politely". |
+| F6 | Low | c | The clock file's block did not refuse `Temporal.Now`, though the test title said so. The block now repeats the property bans with `.Now`; `gates.test.ts` asserts it. |
+
+- Fix round 1's mutants (`mutants-s0207-f1.toml`, only on the changed lines, IMP-0096): 4 tried, 3 killed; `focus-moved-though-kept` survived, got a test, rerun killed.
+

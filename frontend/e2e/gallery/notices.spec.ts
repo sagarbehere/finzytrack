@@ -92,11 +92,61 @@ for (const theme of ['light', 'dark'] as const) {
   })
 }
 
+/** The right edges that pass `limit` (px) among `root`'s elements and itself: a clipped child counts, since a card that
+ * hides its overflow would hide it from a scroll-width check (S0207 verifier F2). */
+async function overflowing(root: Locator, limit: number): Promise<string[]> {
+  return root.evaluate((el, max) => {
+    const all = [el, ...el.querySelectorAll('*')]
+    return all
+      .filter((e) => e.getBoundingClientRect().width > 0 && e.getBoundingClientRect().right > max + 0.5)
+      .map((e) => `${e.tagName.toLowerCase()} ${String(Math.round(e.getBoundingClientRect().right))}`)
+  }, limit)
+}
+
+/** Lays the section out 400 px wide, as a phone's page would give it (the gallery's own sidebar keeps the page wider
+ * than 400 px until BL-0363), and answers its right edge: nothing in it may pass it, so a line that needs more room
+ * overflows instead of widening the section. */
+const phoneWide = (root: Locator) =>
+  root.evaluate((el) => {
+    el.style.width = '400px'
+    el.style.maxWidth = '400px'
+    return el.getBoundingClientRect().right
+  })
+
 test.describe('[EP-31] the notices fit a phone', () => {
-  test('the section fits 400 px without scrolling sideways', async ({ page }) => {
+  test('at 400 px nothing in the section, the errors dialog or the bell popover passes its edge', async ({ page }) => {
     await page.setViewportSize({ width: 400, height: 800 })
     const section = await openGallery(page, 'light')
-    const fits = await section.evaluate((el) => el.scrollWidth <= el.clientWidth)
-    expect(fits).toBe(true)
+    expect(await overflowing(section, await phoneWide(section))).toEqual([])
+    const width = await page.evaluate(() => window.innerWidth)
+    await specimen(section, 'g-notices-one').getByRole('button', { name: 'Show details' }).click()
+    const dialog = page.getByRole('dialog', { name: 'Ledger errors in Household' })
+    await expect(dialog).toBeVisible()
+    await settled(page)
+    expect(await overflowing(dialog, width)).toEqual([])
+    await page.keyboard.press('Escape')
+    await expect(dialog).toHaveCount(0)
+    await specimen(section, 'g-bell-button')
+      .getByRole('button', { name: /^Notifications/ })
+      .click()
+    const popover = page.getByRole('dialog', { name: 'Notifications' })
+    await expect(popover).toBeVisible()
+    await settled(page)
+    expect(await overflowing(popover, width)).toEqual([])
+  })
+
+  // must-not-pass: a planted line wider than the section, inside a card that hides its overflow
+  test('the check finds a planted 700 px line inside a card that hides its overflow', async ({ page }) => {
+    await page.setViewportSize({ width: 400, height: 800 })
+    const section = await openGallery(page, 'light')
+    const right = await phoneWide(section)
+    await specimen(section, 'g-notices-one').evaluate((el) => {
+      const line = document.createElement('p')
+      line.style.width = '700px'
+      line.textContent = 'planted'
+      el.append(line)
+    })
+    const found = await overflowing(section, right)
+    expect(found.some((e) => e.startsWith('p '))).toBe(true)
   })
 })

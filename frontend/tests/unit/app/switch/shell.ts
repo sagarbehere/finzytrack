@@ -23,6 +23,8 @@ export type Body =
 interface Sent {
   method: string
   path: string
+  /** The query string, with its `?` (S0207). */
+  search: string
   body: unknown
 }
 
@@ -60,7 +62,12 @@ export function fakeServer(routes: Record<string, Answer[]>) {
     const path = new URL(request.url).pathname
     const route = `${request.method} ${path}`
     const text = request.method === 'POST' ? await request.text() : ''
-    sent.push({ method: request.method, path, body: text === '' ? undefined : (JSON.parse(text) as unknown) })
+    sent.push({
+      method: request.method,
+      path,
+      search: new URL(request.url).search,
+      body: text === '' ? undefined : (JSON.parse(text) as unknown),
+    })
     const answers = routes[route]
     if (answers === undefined) return Promise.reject(new Error(`unexpected ${route}`))
     const n = counts.get(route) ?? 0

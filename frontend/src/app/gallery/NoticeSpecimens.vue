@@ -3,7 +3,7 @@
 // 2026-12-02 (P1a-P5a): the band with one, three and five notices (P3a: three, then "2 more notices", shown in place),
 // the load-errors notice whose Show details opens the dialog of the first 100 errors (P1a; here 120, so it says "the
 // first 100 of 120"; no Learn more, P2a), a failed focus check in the server's words (P5a), and the bell's list
-// unread, read and empty (P4a; a press opens an entry's details). Each specimen has its own store and a fixed clock
+// unread, read and empty (P4a; a press opens an entry's details), and the bell button with its popover. Each specimen has its own store and a fixed clock
 // (EP-10). Every word, file and number is invented (INV-23).
 import { ref } from 'vue'
 
@@ -14,6 +14,7 @@ import { createNotices, type BandNotice, type Notices } from '../notices'
 import { loadErrorsTitle } from '../notices/ledgerErrors'
 import LedgerErrorsDialog from '../shell/LedgerErrorsDialog.vue'
 import NoticeBand from '../shell/NoticeBand.vue'
+import NotificationsButton from '../shell/NotificationsButton.vue'
 import NotificationPanel from '../shell/NotificationPanel.vue'
 import NoticeStore from './NoticeStore.vue'
 
@@ -165,6 +166,10 @@ const copyKey = isApplePlatform() ? '⌘C' : 'Ctrl+C'
         <NoticeStore :notices="empty"><NotificationPanel /></NoticeStore>
       </section>
     </div>
+    <section aria-labelledby="g-bell-button" class="flex items-center gap-3">
+      <h4 id="g-bell-button" class="text-xs font-semibold text-muted-foreground">The bell as the top bar has it</h4>
+      <NoticeStore :notices="unread"><NotificationsButton /></NoticeStore>
+    </section>
     <LedgerErrorsDialog v-model:open="detailsOpen" :errors="errors" workspace="Household" :copy-key="copyKey" />
   </section>
 </template>

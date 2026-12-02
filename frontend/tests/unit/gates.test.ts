@@ -151,6 +151,10 @@ describe('[INV-06][INV-07] lint bans', () => {
   it('still refuses a date of now and Temporal.Now in the clock file', async () => {
     expect(await ruleIds('export const d = new Date()\n', 'clock.ts', 'src/platform')).toContain('no-restricted-syntax')
     expect(await ruleIds('export const d = Date()\n', 'clock.ts', 'src/platform')).toContain('no-restricted-syntax')
+    // S0207 verifier F6: Temporal's clock too (IMP-0101 allows `Date.now()` only)
+    const temporalNow =
+      'declare const Temporal: { Now: { instant(): unknown } }\nexport const n = Temporal.Now.instant()\n'
+    expect(await ruleIds(temporalNow, 'clock.ts', 'src/platform')).toContain('no-restricted-properties')
   })
 
   it('lets src/platform (the home of the clock adapter) name Date, and still refuses the system clock there', async () => {

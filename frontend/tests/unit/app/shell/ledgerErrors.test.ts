@@ -66,7 +66,10 @@ async function switched(): Promise<void> {
 describe('[CAP-NOTIFY-SERVER] the load-errors notice', () => {
   it('reads the open workspace\'s errors, at most 100, and shows "Your ledger has N errors."', async () => {
     const server = await shell({ [ERRORS_A]: [errors(12)] })
-    expect(server.sent.some((s) => s.path === `/api/w/${A}/ledger/errors`)).toBe(true)
+    // S0207 verifier F3 (INV-10): the read asks for 100 errors, no more
+    expect(server.sent.filter((s) => s.path === `/api/w/${A}/ledger/errors`).map((s) => s.search)).toEqual([
+      '?limit=100',
+    ])
     expect(band()).toEqual([expect.stringContaining('Your ledger has 12 errors.')])
     expect(band()[0]).toContain('Finzytrack shows what it could read.')
     expect(document.body.textContent).not.toContain('Learn more') // P2a

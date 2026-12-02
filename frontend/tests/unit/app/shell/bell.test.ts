@@ -113,3 +113,24 @@ describe('[CAP-NOTIFY-PANEL] pruning', () => {
     expect(notices.items.value).toEqual([])
   })
 })
+
+describe('[CAP-NOTIFY-PANEL] the shell gone (S0207 verifier F4)', () => {
+  // mutant M14: the recorder left set after the shell unmounted
+  it('a toast after the shell is gone is no entry of its bell', async () => {
+    const { notices } = await shell()
+    unmountAll()
+    showToast({ tone: 'info', title: 'After the shell' })
+    expect(notices.items.value).toEqual([])
+  })
+
+  // mutant M13: the pruning interval left running
+  it('stops pruning when the shell is gone', async () => {
+    vi.useFakeTimers({ toFake: ['setInterval', 'clearInterval', 'Date'] })
+    const { notices } = await shell()
+    showToast({ tone: 'error', title: 'Old' })
+    await flushPromises()
+    unmountAll()
+    vi.advanceTimersByTime(2 * 60 * 60_000)
+    expect(notices.items.value).toHaveLength(1)
+  })
+})

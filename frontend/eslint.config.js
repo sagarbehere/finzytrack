@@ -614,6 +614,14 @@ export default tseslint.config(
         ...nativeDialogSyntax,
         ...dialogSyntax,
       ],
+      // S0207 verifier F6: Temporal's system clock too (IMP-0101 allows `Date.now()` only)
+      'no-restricted-properties': [
+        'error',
+        { property: 'toFixed', message: 'INV-06: format money through src/domain' },
+        { property: 'Now', message: today },
+        ...networkProperties,
+        ...nativeDialogProperties,
+      ],
     },
   },
   {

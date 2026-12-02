@@ -147,3 +147,70 @@ describe("[CAP-NOTIFY-SERVER] [INV-33] a notice's buttons and focus", () => {
     expect(document.querySelector('[role="status"]')?.textContent).toContain('<img src=x onerror=alert(1)>')
   })
 })
+
+describe('[CAP-NOTIFY-SERVER] [INV-33] [INV-18] verifier round 1 (S0207)', () => {
+  // F1: a notice its source withdraws while it holds focus (a later check succeeded, the count fell to 0)
+  it('a withdrawn notice that held focus gives focus to the next notice, else the one above, else the heading', async () => {
+    const notices = createNotices()
+    for (const n of [1, 2]) notices.show(notice(n))
+    mountBand(notices)
+    const dismissOf = (i: number) => document.querySelectorAll<HTMLButtonElement>('button[aria-label="Dismiss"]')[i]
+    dismissOf(0)?.focus()
+    notices.withdraw('n1')
+    for (let i = 0; i < 4; i += 1) await nextTick()
+    expect(document.activeElement?.closest('[role="status"]')?.textContent).toContain('Notice 2.')
+    notices.withdraw('n2', { forget: true })
+    for (let i = 0; i < 4; i += 1) await nextTick()
+    expect(document.activeElement?.tagName).toBe('H1')
+  })
+
+  it('a withdrawn notice that did not hold focus moves nothing @regression-guard', async () => {
+    const notices = createNotices()
+    for (const n of [1, 2]) notices.show(notice(n))
+    mountBand(notices)
+    const heading = document.querySelector<HTMLElement>('h1')
+    heading?.focus()
+    notices.withdraw('n1')
+    for (let i = 0; i < 4; i += 1) await nextTick()
+    expect(document.activeElement).toBe(heading)
+  })
+
+  // mutant `focus-moved-though-kept`: another notice withdrawn while focus is on a notice that stays
+  it('a notice withdrawn while focus is on another one leaves focus where it is', async () => {
+    const notices = createNotices()
+    notices.show(notice(1))
+    notices.show({ ...notice(2), action: { label: 'Show details', run: () => undefined } })
+    mountBand(notices)
+    const kept = document.querySelectorAll<HTMLButtonElement>('button[aria-label="Dismiss"]')[1]
+    kept?.focus()
+    notices.withdraw('n1')
+    for (let i = 0; i < 4; i += 1) await nextTick()
+    expect(document.activeElement).toBe(kept)
+  })
+
+  // F4 (mutant M12): the shown-in-place state ends with the hidden notices
+  it('"Show fewer" ends when nothing is hidden: a later fourth notice offers "1 more notice" again', async () => {
+    const notices = createNotices()
+    for (const n of [1, 2, 3, 4]) notices.show(notice(n))
+    mountBand(notices)
+    buttonNamed('1 more notice')?.click()
+    await nextTick()
+    notices.withdraw('n4')
+    await nextTick()
+    notices.show(notice(5))
+    await nextTick()
+    expect(buttonNamed('1 more notice')).not.toBeNull()
+    expect(statuses()).toHaveLength(3)
+  })
+
+  // F5: a notice that arrives behind the cap is still announced (INV-18)
+  it('a notice that arrives behind the cap is announced politely', async () => {
+    const notices = createNotices()
+    for (const n of [1, 2, 3]) notices.show(notice(n))
+    mountBand(notices)
+    notices.show({ ...notice(4), title: 'Finzytrack could not show the latest version of your ledger.' })
+    await nextTick()
+    const live = [...document.querySelectorAll('[aria-live="polite"]')].map((e) => e.textContent).join(' ')
+    expect(live).toContain('Finzytrack could not show the latest version of your ledger.')
+  })
+})
