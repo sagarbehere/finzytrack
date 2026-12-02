@@ -14,6 +14,8 @@ from dataclasses import replace
 
 import pytest
 
+from app.platform.engine_jobs import copy_text
+from app.platform.engine_jobs.copy import NotCopied
 from app.platform.engine_jobs.queue import Job, QueuePolicy, QueueState, Running
 from app.platform.engine_jobs.scheduler import JobsStatus, Shown
 from app.platform.engine_jobs.text import (
@@ -29,6 +31,7 @@ from app.platform.engine_jobs.text import (
     cancelled_text,
     describe,
     envelope_words,
+    not_loadable_cause,
     notice,
     quit_view,
     stopped_text,
@@ -41,6 +44,7 @@ from app.platform.errors import (
     EngineUnavailableDetails,
     JobCancelledDetails,
 )
+from tests.host_paths import host
 
 POLICY = QueuePolicy()
 NOW = 100.0
@@ -255,6 +259,41 @@ def test_S0203_the_envelope_words_come_from_the_details_and_nowhere_else() -> No
     assert unavailable == unavailable_words(EngineUnavailableDetails(reason="closing"))
     assert envelope_words(JobCancelledDetails(cannot_stop_ahead=False)) is None
     assert envelope_words(None) is None
+
+
+@pytest.mark.parametrize("reason", ["crashed", "killed_by_system"])
+def test_the_opens_cause_is_not_in_a_read_or_a_saves_engine_stopped(reason: str) -> None:
+    """@regression-guard (S0210's must-not-pass: it holds on the base). S0210 (BL-0237): the Beancount sentence is the
+    open's alone (`app.api.boot`); a read's, a preview's and a save's `ENGINE_STOPPED` reach the user through
+    `envelope_words`, which keeps the reason's own words."""
+    words = envelope_words(EngineStoppedDetails(reason=reason))  # type: ignore[arg-type]
+    assert words is not None
+    assert words.message == stopped_text(EngineStoppedDetails(reason=reason))  # type: ignore[arg-type]
+    assert "Beancount" not in f"{words.message} {words.next_step}"
+    often = envelope_words(EngineUnavailableDetails(reason="stopped_often"))
+    assert often is not None
+    assert "Beancount" not in f"{often.message} {often.next_step}"
+
+
+def test_the_number_failed_words_name_only_what_beancount_fails_on() -> None:
+    """S0210 (BL-0238; checked against Beancount 3.2.0, engine `tests/ledger/test_load_failure.py`): a quantity of 0
+    with a total price (`0 TOK @@ 10 USD`) loads; a total cost for it (`0 TOK {{10 USD}}`) or a price left blank
+    (`0 TOK @ USD`) raises, and so does a sum of amounts that needs more than 28 digits (two 28-digit amounts and a
+    blank leg). The open's and Copy's words say
+    the same."""
+    middle = (
+        "Check its numbers: an amount or a sum of amounts with more than 28 digits, or a quantity of 0 with a total "
+        "cost or a price left blank."
+    )
+    opened = not_loadable_cause(host("/books/main.beancount"), 12)
+    assert opened == (
+        "Beancount cannot compute an amount of the transaction on line 12 of main.beancount, and bean-check fails "
+        f"there too. {middle}"
+    )
+    source = host("/books/main.beancount")
+    copied = copy_text.text(NotCopied("number_failed", host("/books/Copy"), (), path=source, detail="12"))
+    assert middle in copied
+    assert "total price" not in opened + copied
 
 
 @pytest.mark.parametrize(

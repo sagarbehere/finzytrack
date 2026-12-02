@@ -13,6 +13,7 @@ from typing import Final
 from app.platform.engine_jobs import create_text, recovery_text
 from app.platform.engine_jobs.copy import NotCopied
 from app.platform.engine_jobs.create_text import REPORT, name_of
+from app.platform.engine_jobs.text import NUMBER_FAILED_CHECK
 
 NOT_COPIED: Final = "Not copied."
 UNFINISHED: Final = "an unfinished copy"
@@ -112,8 +113,7 @@ def _why(v: NotCopied) -> str | None:
         case "number_failed":
             return (
                 f"Beancount cannot compute an amount of the transaction{_at_line(v)} of {name_of(v.path)}, and "
-                "bean-check fails there too. Check its numbers: one with more than 28 digits, or a quantity of 0 "
-                "with a total price or cost. Writing every amount of the transaction can help."
+                f"bean-check fails there too. {NUMBER_FAILED_CHECK} Writing every amount of the transaction can help."
             )
         case "beancount_failed":
             return (

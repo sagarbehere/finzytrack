@@ -22,7 +22,9 @@ from app.boot.switching import SwitchView
 from app.platform.engine_jobs.opening import EncryptedFile
 from app.platform.engine_jobs.quit import Quit
 from app.platform.engine_jobs.recovery import NotRecovered
+from app.platform.engine_jobs.scheduler import Failed
 from app.platform.engine_jobs.text import SWITCH_BROKEN, JobText
+from app.platform.errors import EngineStoppedDetails, ErrorCode, error
 from app.workspaces.access import Unknown
 from app.workspaces.format.assess import LedgerUnavailable
 from app.workspaces.switch import (
@@ -384,6 +386,17 @@ def test_a_failed_or_blocked_end_shows_the_open_s_problem_and_back_only_with_a_p
     blocked = data_of(ending(NotOpened(Blocked(NotRecovered(None, None, "no_report"))), previous=None))["end"]
     assert blocked["workspace"]["phase"] == "RECOVERY_BLOCKED"
     assert blocked["actions"] == ["retry"]
+
+
+@pytest.mark.error_code("ENGINE_STOPPED")
+def test_a_switchs_open_whose_engine_stopped_has_the_opens_cause() -> None:
+    """S0210 (BL-0236, BL-0237): the switch's end shows the open's problem in the boot's words, the open's cause for
+    an engine that died while it opened the ledger included."""
+    crashed = OpenFailed(Failed(error(ErrorCode.ENGINE_STOPPED, EngineStoppedDetails("crashed"))))
+    problem = data_of(ending(NotOpened(crashed)))["end"]["workspace"]["problem"]
+    assert problem["code"] == "ENGINE_STOPPED"
+    assert problem["cause"].startswith("Beancount itself may be unable to read something in the ledger")
+    assert problem["retryable"] is True
 
 
 def test_the_opened_answer_is_the_boots_own_wording() -> None:

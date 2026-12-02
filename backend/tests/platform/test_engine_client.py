@@ -165,9 +165,22 @@ def alive(pid: int) -> bool:
     return not stat.stdout.strip().startswith("Z") and bool(stat.stdout.strip())
 
 
+def exited_for_parent(pid: int) -> bool:
+    """Whether the parent's `waitid` reports the process's exit (without reaping it), as the client asks
+    (`PosixGroupOps.leader_exited`); True when it was reaped already or is not our child. BL-0344: Linux reports a
+    thread-group leader's exit only once every thread of it has ended, and `ps` shows it a zombie before that (the
+    engine's parent watchdog is a second thread)."""
+    try:
+        report = os.waitid(os.P_PID, pid, os.WEXITED | os.WNOWAIT | os.WNOHANG)
+    except ChildProcessError:
+        return True
+    return report is not None and report.si_code in (os.CLD_EXITED, os.CLD_KILLED, os.CLD_DUMPED)
+
+
 def stopped(pid: int) -> bool:
-    """Wait until the process is no longer running."""
-    return wait_until(lambda: not alive(pid))
+    """Wait until the process is no longer running and its parent can see that it exited (BL-0344): a request sent
+    before that goes to an engine the client cannot yet know is dead, and is answered `crashed` once, by design."""
+    return wait_until(lambda: not alive(pid) and exited_for_parent(pid))
 
 
 def kill(pid: int) -> None:
@@ -240,6 +253,31 @@ def test_a_request_is_never_retried_after_a_crash(client: EngineClient) -> None:
     t.join(DEADLINE)
     assert isinstance(out[0], EngineFailure)
     assert client.pid is None  # no new engine was started, so nothing was resent on the caller's behalf
+
+
+def test_stopped_waits_for_what_the_parent_sees(monkeypatch: pytest.MonkeyPatch) -> None:
+    """BL-0344 (S0186's Linux CI run: `crashed` where `Pong()` was expected after `stopped(pid)`): `ps` shows a killed
+    engine as a zombie while Linux still holds back its exit from the parent's `waitid`, until the engine's second
+    thread has ended. The client asks `waitid`, so the helper waits for it too. The kernel's delay is played here by
+    `waitid` answering "not yet" three times for a child that `ps` already shows as a zombie."""
+    child = subprocess.Popen([sys.executable, "-I", "-c", "pass"])
+    try:
+        assert wait_until(lambda: not alive(child.pid))  # a zombie: ps no longer shows it running
+        real = os.waitid
+        late = [3]
+
+        def waitid(idtype: int, ident: int, options: int, /) -> os.waitid_result | None:
+            if ident == child.pid and late[0] > 0:
+                late[0] -= 1
+                return None
+            return real(idtype, ident, options)
+
+        monkeypatch.setattr(os, "waitid", waitid)
+        assert stopped(child.pid)
+        assert late == [0], "stopped() answered before the parent's waitid reported the exit"
+    finally:
+        monkeypatch.undo()
+        child.wait()
 
 
 def test_an_engine_that_died_between_requests_is_restarted(client: EngineClient, fake_time: FakeTime) -> None:
@@ -2517,7 +2555,7 @@ def test_an_engine_dead_between_requests_is_noticed_before_its_reaper_sees_it(fa
         pid = c.pid
         assert pid is not None
         kill(pid)
-        assert wait_until(lambda: not alive(pid))  # a zombie: dead, not reaped
+        assert stopped(pid)  # a zombie: dead, not reaped
         t, out = in_thread(c.ping)
         assert wait_until(lambda: not isinstance(c.state, Ready)), "the dead engine was taken for a live one"
         ops.release.set()

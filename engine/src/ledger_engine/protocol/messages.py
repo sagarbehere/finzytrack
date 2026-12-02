@@ -440,12 +440,12 @@ type Publish = Literal["published", "fresh", "inexact", "replaced", "incomplete"
 type RebuildRefusal = Literal["number_failed", "beancount_failed", "cache_on_share", "cloud_unavailable"]
 """Why a rebuild was refused. Beancount's own load raised although it ran (S0098, `ledger.load_failure`):
 `number_failed`, its decimal arithmetic raised while it worked on the transaction `line` names (a filled-in amount it
-cannot quantize, a total price or cost for a quantity of 0); `beancount_failed`, anything else of its own load raised
-(a plugin's entry its checks cannot read, a plugin that fails while imported); bean-check fails on the same ledger. Or
-`cache_on_share`: the mirror's cache folder is on a network share, refused before any effect, `refused` naming that
-folder (`design/specs/mirror/publish.md` §2, S0134). Or `cloud_unavailable`: a ledger file's data is only in the cloud
-(OneDrive or another sync app) and Windows could not download it, nothing loaded, `refused` naming that file (S0149,
-BL-0283)."""
+cannot quantize, a total cost or a blank per-unit price for a quantity of 0); `beancount_failed`, anything else of its
+own load raised (a plugin's entry its checks cannot read, a plugin that fails while imported); bean-check fails on the
+same ledger. Or `cache_on_share`: the mirror's cache folder is on a network share, refused before any effect, `refused`
+naming that folder (`design/specs/mirror/publish.md` §2, S0134). Or `cloud_unavailable`: a ledger file's data is only in
+the cloud (OneDrive or another sync app) and Windows could not download it, nothing loaded, `refused` naming that file
+(S0149, BL-0283)."""
 
 type OpenRefusal = Literal["encrypted", "number_failed", "beancount_failed", "cache_on_share", "cloud_unavailable"]
 

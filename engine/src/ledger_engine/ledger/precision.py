@@ -116,7 +116,7 @@ class Lexed:
         got: list[port.WrittenNumber] = []
         if 1 <= lineno <= len(text):
             self.lexed += 1
-            got = [port.WrittenNumber(lineno, w.text, w.value, w.alone) for w in port.written_numbers(text[lineno - 1])]
+            got = [port.WrittenNumber(lineno, w.text, w.value, w.used) for w in port.written_numbers(text[lineno - 1])]
         self._lines[key] = got
         return got
 
@@ -151,12 +151,13 @@ class Lexed:
 
 
 def _part(w: port.WrittenNumber) -> str:
-    if not w.alone:
+    """What Beancount does with a long written number (S0210, BL-0238): computes with it in an expression, uses
+    another value (a sign minus negates it with 28 digits), or keeps it as written (a plus sign and brackets change
+    nothing)."""
+    if w.used is None:
         return f"{w.text}, in an expression Beancount computes with 28 digits"
-    if w.value.is_signed():
-        with decimal.localcontext(port.BEANCOUNT_CONTEXT):
-            used = -w.value.copy_abs()  # Beancount's parser negates the written magnitude in its context
-        return f"{w.text} as written, used as {format(used, 'f')}"
+    if w.used != w.value:
+        return f"{w.text} as written, used as {format(w.used, 'f')}"
     return f"{w.text}, kept as written, but every sum with it is cut to 28 digits"
 
 

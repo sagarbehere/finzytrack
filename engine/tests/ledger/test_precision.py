@@ -182,6 +182,65 @@ def test_every_written_form_of_a_long_number_warns(tmp_path: Path, posting: str)
     assert warned(tmp_path, txn(posting, "Equity:Opening  -1 SHIB")) == [(FIRST + 1, WRITTEN)]
 
 
+FORMS: list[tuple[str, str, str, str]] = [
+    # (the posting's number part, the text the warning shows, what Beancount does with it, where Beancount keeps it)
+    (f"{SHIB} SHIB", SHIB, "kept", "units"),
+    (f"-{SHIB} SHIB", f"-{SHIB}", "used", "units"),
+    (f"- {SHIB} SHIB", f"-{SHIB}", "used", "units"),
+    (f"+{SHIB} SHIB", f"+{SHIB}", "kept", "units"),
+    (f"({SHIB}) SHIB", f"({SHIB})", "kept", "units"),
+    (f"-({SHIB}) SHIB", f"-({SHIB})", "used", "units"),
+    (f"(-{SHIB}) SHIB", f"(-{SHIB})", "used", "units"),
+    (f"--{SHIB} SHIB", f"--{SHIB}", "used", "units"),
+    (f"1 - {SHIB} SHIB", SHIB, "expression", "units"),
+    (f"1 -{SHIB} SHIB", SHIB, "expression", "units"),
+    (f"({SHIB} + 1) SHIB", SHIB, "expression", "units"),
+    (f"{SHIB} * 1 SHIB", SHIB, "expression", "units"),
+    (f"-{SHIB} + 0 SHIB", f"-{SHIB}", "expression", "units"),
+    (f"1 SHIB @ ({SHIB}) USD", f"({SHIB})", "kept", "price"),
+    (f"1 SHIB {{+{SHIB} USD}}", f"+{SHIB}", "kept", "cost"),
+]
+
+
+@pytest.mark.parametrize(("written", "shown", "does", "where"), FORMS, ids=[f[0] for f in FORMS])
+def test_each_written_form_is_worded_as_beancount_reads_it(
+    tmp_path: Path, written: str, shown: str, does: str, where: str
+) -> None:
+    """S0210 (BL-0238; S0098 round 2, verifier F5 and finance L3): the warning says what Beancount does with the
+    number, checked against the number Beancount stored. A number with only signs and brackets around it is kept as
+    written (a plus sign and brackets change nothing), or, after a minus sign, negated with 28 digits ("used as");
+    inside an expression with another number Beancount computes with 28 digits."""
+    body = txn(f"Assets:Wallet  {written}", "Equity:Opening  -1 SHIB")
+    assert warned(tmp_path, body) == [(FIRST + 1, WRITTEN)]
+    got = loaded(tmp_path, body)
+    posting = next(e for e in got.entries if isinstance(e, port.Transaction)).postings[0]
+    held = {"units": posting.units, "price": posting.price, "cost": posting.cost}[where]
+    stored = getattr(held, "number", None)
+    assert isinstance(stored, Decimal)
+    message = got.warnings[0].message
+    match does:
+        case "kept":
+            assert stored == Decimal(SHIB)  # Beancount's own value is the written one
+            assert f": {shown}, kept as written, but every sum with it is cut to 28 digits" in message
+        case "used":
+            assert stored != Decimal(shown.replace("(", "").replace(")", "").lstrip("-+"))
+            assert f": {shown} as written, used as {format(stored, 'f')}" in message
+        case _:
+            assert f": {shown}, in an expression Beancount computes with 28 digits" in message
+
+
+@pytest.mark.parametrize(
+    ("line", "value"),
+    [("x", 1), ("-x", -1), ("- x", -1), ("+x", 1), ("(x)", 1), ("-(x)", -1), ("(-x)", -1), ("--x", 1), ("-(-x)", 1)],
+)
+def test_a_written_numbers_value_is_as_written_with_each_minus_sign(line: str, value: int) -> None:
+    """S0210: `value` is the exact number the user wrote, each sign minus applied (Beancount's `used` may differ)."""
+    text = f"  Assets:Wallet  {line.replace('x', SHIB)} SHIB\n".encode()
+    (w,) = port.written_numbers(text)
+    assert w.value == (Decimal(SHIB).copy_negate() if value < 0 else Decimal(SHIB))  # exact: no context rounds it
+    assert w.used is not None
+
+
 def test_long_numbers_outside_transactions_warn(tmp_path: Path) -> None:
     body = (
         f"2021-01-02 balance Assets:Wallet  {SHIB} SHIB\n"

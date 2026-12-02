@@ -48,6 +48,7 @@ from app.platform.engine_jobs.opening import (
 from app.platform.engine_jobs.recovery import Blocking, Journal, NotRecovered, Report
 from app.platform.engine_jobs.recovery_text import undone_notice
 from app.platform.engine_jobs.scheduler import Done, Failed
+from app.platform.engine_jobs.text import unavailable_words
 from app.platform.errors import (
     AppConfigInvalidReason,
     EngineStoppedDetails,
@@ -266,11 +267,48 @@ def test_an_open_that_ended_with_its_own_code_has_that_codes_words(cause: object
     assert problem["code"] == code
 
 
-def test_an_engine_stopped_by_the_system_says_so_and_a_crash_adds_nothing_to_the_message() -> None:
-    killed = not_opened(Failed(error(ErrorCode.ENGINE_STOPPED, EngineStoppedDetails("killed_by_system"))))
-    assert "low on memory" in killed["cause"]
+OPEN_STOPPED = (
+    "Beancount itself may be unable to read something in the ledger, such as an amount it cannot compute or a plugin "
+    "that stops the program. If bean-check also stops on the ledger, fix the ledger first."
+)
+"""S0210 (BL-0236, BL-0237; owner, 2026-12-02: "Keep, better message"): the open's own cause for an engine that died
+while it opened the ledger, as the spec's literal."""
+
+
+@pytest.mark.error_code("ENGINE_STOPPED")
+def test_the_opens_engine_stopped_says_beancount_may_be_unable_to_read_the_ledger() -> None:
+    """A C-parser death (`(10/0) USD`), a plugin's `sys.exit()`: the engine dies, bean-check stops the same way. The
+    message, the next step and Try again stay the registry's; the cause says what may be wrong, best effort
+    (IMP-0078)."""
     crashed = not_opened(Failed(error(ErrorCode.ENGINE_STOPPED, EngineStoppedDetails("crashed"))))
-    assert crashed["cause"] is None
+    assert crashed["cause"] == OPEN_STOPPED
+    spec = spec_for("ENGINE_STOPPED")
+    assert spec is not None
+    assert (crashed["next_step"], crashed["retryable"]) == (spec.next_step, True)
+
+
+@pytest.mark.error_code("ENGINE_STOPPED")
+def test_an_engine_stopped_by_the_system_keeps_its_own_cause_at_the_open() -> None:
+    """@regression-guard (S0210's must-not-pass: it holds on the base): E4, a SIGKILL is the system's (often memory),
+    not Beancount's, so no Beancount sentence."""
+    killed = not_opened(Failed(error(ErrorCode.ENGINE_STOPPED, EngineStoppedDetails("killed_by_system"))))
+    assert killed["cause"] == (
+        "The ledger engine was stopped by the system. This often happens when the computer is low on memory."
+    )
+
+
+@pytest.mark.error_code("ENGINE_UNAVAILABLE")
+@pytest.mark.parametrize("reason", ["stopped_often", "cannot_start", "incompatible", "closing", "app_folder_missing"])
+def test_only_stopped_often_at_the_open_gets_the_beancount_sentence(reason: str) -> None:
+    """S0210: after three quick deaths the next try is refused `stopped_often` before any engine starts (engine-jobs
+    §5.3); at the open the sentence follows its message, so the hint stays on the try where it is needed. The other
+    reasons are not deaths of this open: their words are unchanged."""
+    details = EngineUnavailableDetails(reason)  # pyright: ignore[reportArgumentType]
+    problem = not_opened(Failed(error(ErrorCode.ENGINE_UNAVAILABLE, details)))
+    words = unavailable_words(details)
+    want = f"{words.message} {OPEN_STOPPED}" if reason == "stopped_often" else words.message
+    assert problem["cause"] == want
+    assert problem["next_step"] == words.next_step
 
 
 @pytest.mark.error_code("LEDGER_UNAVAILABLE")

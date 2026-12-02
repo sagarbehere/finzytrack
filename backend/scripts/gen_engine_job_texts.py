@@ -233,6 +233,12 @@ JOB: tuple[Row, ...] = (
         lambda: jt.stopped_text(EngineStoppedDetails("killed_by_system")),
     ),
     (
+        "msg:open.engine_stopped",
+        "the open's `ENGINE_STOPPED {crashed}`, and after its message the open's `ENGINE_UNAVAILABLE {stopped_often}`: "
+        "the cause (S0210, BL-0236, BL-0237)",
+        lambda: jt.OPEN_STOPPED_CAUSE,
+    ),
+    (
         "msg:open.cache_on_share",
         "the open refused `cache_on_share`: the cache folder is on a network share (S0134, BL-0298)",
         lambda: jt.cache_on_share_text(FOLDER),

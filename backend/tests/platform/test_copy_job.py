@@ -316,8 +316,8 @@ def test_a_source_beancount_cannot_load_names_its_file_and_line(make: Any) -> No
     assert isinstance(value, NotCopied)
     assert copy_text.text(value) == (
         "Not copied. Beancount cannot compute an amount of the transaction on line 3 of Main Books.beancount, and "
-        "bean-check fails there too. Check its numbers: one with more than 28 digits, or a quantity of 0 with a total "
-        "price or cost. Writing every amount of the transaction can help."
+        "bean-check fails there too. Check its numbers: an amount or a sum of amounts with more than 28 digits, or a "
+        "quantity of 0 with a total cost or a price left blank. Writing every amount of the transaction can help."
     )
     plugin = NotCopied("beancount_failed", FOLDER, (), path=SOURCE)
     assert copy_text.text(plugin) == (

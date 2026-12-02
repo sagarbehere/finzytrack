@@ -425,14 +425,22 @@ def _coded_problem(code: ErrorCode, details: object) -> WorkspaceProblem:
         case ErrorCode.WRITES_PAUSED, WritesPausedDetails():
             return WritesPausedProblem.model_validate(_parts(code, None) | {"details": details})
         case ErrorCode.ENGINE_STOPPED, EngineStoppedDetails():
-            cause = job_text.stopped_text(details) if details.reason == "killed_by_system" else None
+            # S0210 (BL-0236, BL-0237): an open's engine that died while it read the ledger may have died on the
+            # ledger itself (Beancount's C parser, a plugin's exit): the open's own cause; E4's for a SIGKILL.
+            cause = (
+                job_text.stopped_text(details) if details.reason == "killed_by_system" else job_text.OPEN_STOPPED_CAUSE
+            )
             return EngineStoppedProblem.model_validate(_parts(code, cause) | {"details": details})
         case ErrorCode.ENGINE_UNAVAILABLE, EngineUnavailableDetails():
             # The reason's words, as the API edge's envelope has them (S0203 round 1, V1): the cause says what
             # happened, the next step and Retry are the reason's own; the data-safe sentence is the window's, from
-            # `data_safe`, never in the text.
+            # `data_safe`, never in the text. S0210: after three quick deaths the next open is refused
+            # `stopped_often` before any engine starts; it keeps the open's cause after its message.
             words = job_text.unavailable_words(details)
-            parts = _parts(code, words.message) | {"next_step": words.next_step, "retryable": words.retryable}
+            said = words.message
+            if details.reason == "stopped_often":
+                said = f"{said} {job_text.OPEN_STOPPED_CAUSE}"
+            parts = _parts(code, said) | {"next_step": words.next_step, "retryable": words.retryable}
             return EngineUnavailableProblem.model_validate(parts | {"details": details})
         case ErrorCode.JOB_CANCELLED, JobCancelledDetails():
             return JobCancelledProblem.model_validate(_parts(code, None) | {"details": details})

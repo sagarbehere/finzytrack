@@ -306,12 +306,17 @@ def test_an_engine_that_cannot_run_is_engine_unavailable_with_its_reason(scenari
 
 AGAIN = "Try again in a moment. If it happens again, copy the diagnostics and report a problem."
 STOPPED_AGAIN = "Try again. If it happens again, copy the diagnostics and report a problem."
+OPEN_STOPPED = (
+    "Beancount itself may be unable to read something in the ledger, such as an amount it cannot compute or a plugin "
+    "that stops the program. If bean-check also stops on the ledger, fix the ledger first."
+)
+"""S0210 (BL-0236, BL-0237): the open's own cause, on the open/switch problem only, never on the envelope."""
 WORDS = [
     # (details, message on the envelope, cause on the open/switch problem, next step, retryable)
     (
         EngineUnavailableDetails(reason="stopped_often"),
         "The ledger engine stopped several times. Saving is off until it works again.",
-        "The ledger engine stopped several times. Saving is off until it works again.",
+        f"The ledger engine stopped several times. Saving is off until it works again. {OPEN_STOPPED}",
         AGAIN,
         True,
     ),
@@ -346,7 +351,7 @@ WORDS = [
     (
         EngineStoppedDetails(reason="crashed"),
         "The ledger engine stopped while working on this.",
-        None,
+        OPEN_STOPPED,
         STOPPED_AGAIN,
         True,
     ),
@@ -365,8 +370,9 @@ def test_S0203_the_edge_words_an_engine_answer_by_its_reason(
     details: object, message: str, cause: str | None, next_step: str, retryable: bool
 ) -> None:
     """One rule for the envelope and the open/switch problem (S0203 round 1, V1): each engine reason's words, pinned
-    here as literals; `data_safe` is true for both codes, and the data-safe sentence is never in a text (the window adds
-    it from `data_safe`); the cause never repeats the next step; Try again agrees on both."""
+    here as literals, the open's own cause added on the problem for a crash and for `stopped_often` (S0210); `data_safe`
+    is true for both codes, and the data-safe sentence is never in a text (the window adds it from `data_safe`); the
+    cause never repeats the next step; Try again agrees on both."""
     code = ErrorCode.ENGINE_UNAVAILABLE if isinstance(details, EngineUnavailableDetails) else ErrorCode.ENGINE_STOPPED
     spec = spec_for(code)
     assert spec is not None

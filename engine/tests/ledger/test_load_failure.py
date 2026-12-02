@@ -185,6 +185,25 @@ def test_a_division_by_a_zero_quantity_is_a_number_failure_on_its_transactions_l
     assert load(str(root), {}, DESKTOP) == LoadRefused("number-failed", str(root), 3)
 
 
+def test_a_zero_quantity_with_a_total_price_is_loaded_never_refused(tmp_path: Path) -> None:
+    """@regression-guard (S0210, BL-0238): Beancount loads `0 TOK @@ 10 USD`, so the `number_failed` words name a
+    total cost and a price left blank, never a total price."""
+    root = write(tmp_path, OPEN + '2021-01-01 * "zero"\n  Assets:Wallet  0 TOK @@ 10 USD\n  Equity:Opening\n')
+    port.real_load(str(root))  # bean-check does not fail on it
+    assert isinstance(load(str(root), {}, DESKTOP), Loaded)
+
+
+def test_a_sum_of_amounts_that_needs_more_than_28_digits_is_a_number_failure(tmp_path: Path) -> None:
+    """@regression-guard (S0210, BL-0238): two amounts of 28 digits each, and a leg Beancount must fill in with their
+    sum of 29: the words say "an amount or a sum of amounts with more than 28 digits"."""
+    amount = "9999999999.999999999999999999"  # 28 digits
+    body = f'2021-01-01 * "sum"\n  Assets:Wallet  {amount} TOK\n  Assets:Wallet  {amount} TOK\n  Equity:Opening\n'
+    root = write(tmp_path, OPEN + body)
+    with pytest.raises(decimal.InvalidOperation):
+        port.real_load(str(root))  # bean-check fails here too
+    assert load(str(root), {}, DESKTOP) == LoadRefused("number-failed", str(root), 3)
+
+
 def test_a_plugins_own_decimal_error_is_no_number_failure(tmp_path: Path) -> None:
     root = write(tmp_path, OPEN, "import decimal\nraise decimal.InvalidOperation('a plugin of its own')\n")
     assert load(str(root), {}, DESKTOP) == LoadRefused("beancount-failed", str(root), None)

@@ -242,18 +242,40 @@ def parse_string(data: bytes, report_filename: str | None = None) -> ParseResult
 
 _OPERATORS: Final = frozenset({"PLUS", "MINUS", "ASTERISK", "SLASH", "LPAREN", "RPAREN"})
 _OPERANDS: Final = frozenset({"NUMBER", "RPAREN"})
+_PREFIX: Final = frozenset({"MINUS", "PLUS", "LPAREN"})
+"""What may stand before a number that is alone: signs and opening brackets."""
 
 
 @dataclass(frozen=True, slots=True)
 class WrittenNumber:
-    """A number as written in a ledger file, read by Beancount's own lexer: its line, its text (thousands separators
-    kept; a sign minus included), its exact value as written (the sign applied, so `-x` is the negative number the
-    user wrote), and whether it stands alone (`alone`: a signed number, not part of an expression such as `(a + b)`)."""
+    """A number as written in a ledger file, read by Beancount's own lexer: its line, its text, its exact value as
+    written (each sign minus applied, so `-x` is the negative number the user wrote), and `used`: the value Beancount's
+    parser gives it when only signs and brackets surround it (S0210, BL-0238), else None (an expression with another
+    number, such as `1 - x` or `(x + 1)`, which Beancount computes with 28 digits). Beancount keeps such a number as
+    written after a plus sign and inside brackets, and negates it with 28 digits for each minus sign (`-x`, `-(x)`,
+    `--x`). `text` is the number with its signs and brackets as written (spaces dropped) when it is alone, else the
+    number with the sign minus right before it, if any."""
 
     lineno: int
     text: str
     value: Decimal
-    alone: bool
+    used: Decimal | None
+
+
+def _alone(kinds: Sequence[str], i: int) -> tuple[int, int] | None:
+    """The span `[start, end)` of the number at `i` with the signs and brackets around it, when nothing else of an
+    expression touches it; None when it is part of an expression with another number."""
+    start = i
+    while start > 0 and kinds[start - 1] in _PREFIX:
+        start -= 1
+    if start > 0 and kinds[start - 1] in _OPERATORS | _OPERANDS:  # the first sign is a binary one: `1 - x`, `2 * x`
+        return None
+    end, opened = i + 1, kinds[start:i].count("LPAREN")
+    while opened and end < len(kinds) and kinds[end] == "RPAREN":
+        end, opened = end + 1, opened - 1
+    if end < len(kinds) and kinds[end] in _OPERATORS | _OPERANDS:
+        return None
+    return start, end
 
 
 # @concept number-parsing
@@ -261,16 +283,25 @@ def written_numbers(data: bytes) -> Iterator[WrittenNumber]:
     """Each number written in `data`, as Beancount's own lexer reads it (`lexer.lex_iter`, the parser's lexer). A minus
     is a sign when no number or `)` stands before it; strings, comments, dates and names hold no number."""
     tokens = list(_lex_iter(io.BytesIO(data)))
+    kinds = [kind for kind, *_ in tokens]
     for i, (kind, lineno, text, value) in enumerate(tokens):
         if kind != "NUMBER" or not isinstance(value, Decimal):
             continue
-        before = tokens[i - 1][0] if i > 0 else ""
-        signed = before == "MINUS" and (i < 2 or tokens[i - 2][0] not in _OPERANDS)
-        first = tokens[i - 2][0] if signed and i > 1 else before
-        after = tokens[i + 1][0] if i + 1 < len(tokens) else ""
-        alone = (signed or before not in _OPERATORS) and first not in _OPERATORS and after not in _OPERATORS
-        shown = ("-" if signed else "") + text.decode("ascii", "replace")
-        yield WrittenNumber(lineno, shown, value.copy_negate() if signed else value, alone)
+        span = _alone(kinds, i)
+        if span is None:
+            signed = kinds[i - 1] == "MINUS" if i > 0 else False
+            signed = signed and (i < 2 or kinds[i - 2] not in _OPERANDS)
+            shown = ("-" if signed else "") + text.decode("ascii", "replace")
+            yield WrittenNumber(lineno, shown, value.copy_negate() if signed else value, None)
+            continue
+        start, end = span
+        minuses = kinds[start:i].count("MINUS")
+        used = value
+        with decimal.localcontext(BEANCOUNT_CONTEXT):
+            for _ in range(minuses):
+                used = -used  # Beancount's parser negates in its 28-digit context, once per sign
+        shown = b"".join(t[2] for t in tokens[start:end]).decode("ascii", "replace")
+        yield WrittenNumber(lineno, shown, value.copy_negate() if minuses % 2 else value, used)
 
 
 @dataclass(frozen=True, slots=True)
