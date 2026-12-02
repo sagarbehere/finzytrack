@@ -20,7 +20,7 @@ from app.api.container import RequestContext
 
 def ft_type(name: str) -> object:
     """The `x-ft-type` annotation of an edge field (ADR-0038; ARCHITECTURE.md §4.1): the contract names the domain type
-    the frontend brands it as (BL-0107; the brands and `decode.gen.ts` come with their first users)."""
+    the frontend brands it as (BL-0107; the frontend's brands and `decode.gen.ts` since S0206)."""
     return Field(json_schema_extra={"x-ft-type": name})
 
 

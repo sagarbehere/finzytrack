@@ -1,12 +1,14 @@
 // The app's plugins, in one place (S0166, S0175): the error sink, the API layer and the bounded QueryClient for every
-// page; the router, the theme and the notices for the shell. `main.ts` installs them on the real app; tests install
-// them with a memory history and a fake fetch.
+// page, with the ledger version tracker and the focus check (S0206); the router, the theme and the notices for the
+// shell. `main.ts` installs them on the real app; tests install them with a memory history and a fake fetch.
 import type { App } from 'vue'
 import type { RouterHistory } from 'vue-router'
 
 import { createApi, installApi, type ApiOptions } from '../api/client'
 import { browserStorage } from '../platform/storage'
 import { createErrorSink, installErrors } from './errors'
+import { createFocusCheck, installFocusCheck } from './focusCheck'
+import { createLedgerVersions } from './ledgerVersions'
 import { createNotices, installNotices } from './notices'
 import { createAppQueryClient, DESKTOP_CACHE_BOUNDS, installQueryClient } from './queryClient'
 import { createAppRouter } from './router'
@@ -21,8 +23,14 @@ export interface Foundations {
 export function installFoundations(app: App, options: Foundations): void {
   const errors = createErrorSink()
   installErrors(app, errors)
-  installApi(app, createApi(options.api))
-  installQueryClient(app, createAppQueryClient(DESKTOP_CACHE_BOUNDS, errors))
+  const client = createAppQueryClient(DESKTOP_CACHE_BOUNDS, errors)
+  // S0206 (BL-0323): one ledger version tracker, over the one QueryClient; the API layer feeds it every ledger answer,
+  // and the focus check asks with it.
+  const versions = createLedgerVersions(client)
+  const api = createApi({ ...options.api, versions })
+  installApi(app, api)
+  installQueryClient(app, client)
+  installFocusCheck(app, createFocusCheck({ api, versions, errors }))
 }
 
 export interface ShellOptions extends Foundations {

@@ -11,7 +11,8 @@ import { readyAnswer } from '../../fixtures/boot'
 import { quitAnswers as Q, switchAnswers as S } from '../../fixtures/switch'
 import { workspacesAnswers as W } from '../../fixtures/workspaces'
 
-export type Body = BootData | SwitchData | QuitData | WorkspacesData | { status: number; error: object }
+export type Body =
+  BootData | SwitchData | QuitData | WorkspacesData | { ledger_version: string } | { status: number; error: object }
 
 interface Sent {
   method: string
@@ -70,7 +71,10 @@ export function fakeServer(routes: Record<string, Answer[]>) {
             void next.held.then(resolve)
           })
         : next
-    const meta = { request_id: 'r', workspace_id: null, ledger_version: null, config_version: null }
+    // A workspace route answers as the open workspace named in its path, with its ledger version (S0206).
+    const ws = /^\/api\/w\/([^/]+)\//.exec(path)?.[1] ?? null
+    const version = ws !== null && answer !== undefined && 'ledger_version' in answer ? answer.ledger_version : null
+    const meta = { request_id: 'r', workspace_id: ws, ledger_version: version, config_version: null }
     if (answer !== undefined && 'error' in answer && 'status' in answer)
       return new Response(JSON.stringify({ error: answer.error }), { status: answer.status })
     return new Response(JSON.stringify({ data: answer, meta }), { status: 200 })
@@ -86,6 +90,9 @@ export function routes(over: Record<string, Answer[]>): Record<string, Answer[]>
     'GET /api/switch': [S.IDLE],
     'GET /api/app/quiesce': [Q.IDLE],
     'GET /api/workspaces': [W.FOUR],
+    // the focus check of the fixtures' workspaces (S0206): their ledger never changes here
+    'GET /api/w/aaaaaaaaaaaaaaaa/version': [{ ledger_version: `1/sha256:${'a'.repeat(64)}` }],
+    'GET /api/w/bbbbbbbbbbbbbbbb/version': [{ ledger_version: `1/sha256:${'b'.repeat(64)}` }],
     ...over,
   }
 }

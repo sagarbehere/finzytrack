@@ -572,3 +572,56 @@ describe('[INV-33] [L9-13] the keyboard reaches the toasts (D5a)', () => {
     expect(document.activeElement).toBe(field)
   })
 })
+
+describe('[CAP-NOTIFY-TOASTS] a press on a toast marks it read (S0206)', () => {
+  // CAP-NOTIFY-TOASTS's "click marks read" (S0198 moved it with BL-0331): the toast's `onRead` runs once, the first
+  // time the user presses it: a click anywhere in it (the pointer), or its action or Dismiss (the keyboard reaches
+  // only those). Its bell entry, where it has one, is what it marks (S0207 fills the bell from the error path).
+  // "Dismiss all" and a toast closing by itself are not a press of it.
+  it('a click in the toast marks it read once and leaves it open', async () => {
+    mountHost()
+    const onRead = vi.fn()
+    showToast({ tone: 'error', title: 'Failed', body: 'Words', onRead })
+    await settle()
+    const body = [...(cards()[0]?.querySelectorAll('p') ?? [])].find((p) => p.textContent === 'Words')
+    body?.click()
+    body?.click()
+    expect(onRead).toHaveBeenCalledTimes(1)
+    expect(titles()).toEqual(['Failed'])
+  })
+
+  it.each(['Dismiss', 'Try again'])('pressing %s marks it read', async (name) => {
+    mountHost()
+    const onRead = vi.fn()
+    showToast({ tone: 'error', title: 'Failed', action: { label: 'Try again', run: () => undefined }, onRead })
+    await settle()
+    const button = [...(cards()[0]?.querySelectorAll('button') ?? [])].find(
+      (b) => b.textContent.trim() === name || b.getAttribute('aria-label') === name,
+    )
+    button?.dispatchEvent(new MouseEvent('click', { bubbles: true, detail: 1 }))
+    expect(onRead).toHaveBeenCalledTimes(1)
+  })
+
+  // must-not-pass: a toast the user never pressed is not marked read
+  it('"Dismiss all" and a toast closing by itself do not mark it read', async () => {
+    mountHost()
+    const a = vi.fn()
+    const b = vi.fn()
+    showToast({ tone: 'error', title: 'A', onRead: a })
+    showToast({ tone: 'error', title: 'B', onRead: b })
+    await settle()
+    dismissAllToasts()
+    vi.useFakeTimers()
+    const c = vi.fn()
+    showToast({ tone: 'info', title: 'C', onRead: c })
+    vi.advanceTimersByTime(TOAST_DURATION_MS)
+    expect(titles()).toEqual([])
+    expect([a, b, c].map((f) => f.mock.calls.length)).toEqual([0, 0, 0])
+    vi.useRealTimers()
+    const d = vi.fn()
+    showToast({ tone: 'error', title: 'D', onRead: d })
+    await settle()
+    cards()[0]?.querySelector<HTMLButtonElement>('button[aria-label="Dismiss"]')?.click()
+    expect(d).toHaveBeenCalledTimes(1) // the control: a press does mark it
+  })
+})

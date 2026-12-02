@@ -4,7 +4,7 @@
 // (read from the deployment's configuration later, like the backend's, BL-0229). The lint refuses a QueryClient made
 // elsewhere and a `gcTime: Infinity` anywhere (eslint.config.js, tests/unit/gates.test.ts).
 // Ledger-derived data stays fresh until an event invalidates it (`staleTime: Infinity`; the event invalidation is
-// BL-0323), and Retry is the user's (§6.4), so nothing retries by itself. Every query or mutation error goes to the
+// `app/ledgerVersions.ts`, BL-0323, S0206), and Retry is the user's (§6.4), so nothing retries by itself. Every query or mutation error goes to the
 // one error path (src/app/errors), except a cancelled one and one whose query asks for its error as state. A query's
 // error goes with its workspace (the key's `ws`: the sink drops another workspace's), when it failed, and its Retry:
 // the query read again, joining a read already running (S0203, BL-0352).

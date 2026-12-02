@@ -81,3 +81,20 @@ describe('[CAP-NOTIFY-SERVER] the notice band', () => {
     expect(notices.band.value).toEqual([])
   })
 })
+
+describe('[CAP-NOTIFY-TOASTS] [CAP-NOTIFY-PANEL] marking one notification read (S0206)', () => {
+  it('marks only that one read; an id the bell does not hold changes nothing', () => {
+    const notices = createNotices()
+    notices.notify({ id: 'a', title: 'A' })
+    notices.notify({ id: 'b', title: 'B' })
+    notices.markRead('a')
+    expect(notices.items.value.map((n) => [n.id, n.read])).toEqual([
+      ['b', false],
+      ['a', true],
+    ])
+    expect(notices.unread.value).toBe(1)
+    const before = notices.items.value
+    notices.markRead('gone')
+    expect(notices.items.value).toBe(before)
+  })
+})

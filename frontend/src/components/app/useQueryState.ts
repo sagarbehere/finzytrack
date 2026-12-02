@@ -5,7 +5,8 @@
 //   ends by a clock);
 // - `error` (E5a): the first read failed, nothing to show: the error in place of the data;
 // - `empty` (E4a) / `data`;
-// - `updating` (E3 "E3a plus a bar"): data on screen while it is read again, with the same delay;
+// - `updating` (E3 "E3a plus a bar"): data on screen while it is read again, with the same delay; also while the
+//   open workspace's focus check waits (`ledgerChecking.ts`, BL-0323, S0206: the first half of ⌘R's re-read);
 // - `stale` (E6a): data on screen whose last re-read failed: kept, with the time it was read, never shown as current.
 // `retry()` reads again joining a read already running (`cancelRefetch: false`): one request, never two.
 // The query is a Vue Query result (`useQuery(...)`), or anything with these fields; a page's query declares
@@ -13,6 +14,7 @@
 import { computed, type ComputedRef, type Ref } from 'vue'
 
 import { factsOf, type ErrorFacts } from './errorFacts'
+import { useLedgerChecking } from './ledgerChecking'
 import { useLoadingLook } from './useLoadingLook'
 
 export interface QueryLike<T> {
@@ -53,7 +55,8 @@ export function useQueryState<T>(query: QueryLike<T>, options: QueryStateOptions
   // A first read waits while it reads with no data yet (again while Try again re-reads after an error). A query that
   // does not read (`enabled: false`) and has nothing is idle: it shows nothing, never "Still working…" (S0203 V4).
   const first = useLoadingLook(() => !hasData() && query.isFetching.value)
-  const again = useLoadingLook(() => hasData() && query.isFetching.value)
+  const checking = useLedgerChecking()
+  const again = useLoadingLook(() => hasData() && (query.isFetching.value || checking.value))
 
   const kind = computed((): QueryKind => {
     if (first.shown.value) return 'loading'

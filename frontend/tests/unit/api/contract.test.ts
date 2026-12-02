@@ -11,6 +11,7 @@ import { fileURLToPath } from 'node:url'
 import { describe, expect, expectTypeOf, it } from 'vitest'
 
 import type { components, paths } from '../../../src/api/generated/openapi'
+import type { LedgerVersion, WorkspaceKey } from '../../../src/domain/brands'
 
 type Schemas = components['schemas']
 type ApiError = Schemas['ErrorEnvelope']['error']
@@ -41,10 +42,11 @@ describe('[S0046] the generated API types', () => {
   })
 
   it('make every meta field required, nullable where the server may have no value', () => {
+    // S0206 (BL-0107): the two `x-ft-type` fields are typed as their brands
     expectTypeOf<Meta>().toEqualTypeOf<{
       request_id: string
-      workspace_id: string | null
-      ledger_version: string | null
+      workspace_id: WorkspaceKey | null
+      ledger_version: LedgerVersion | null
       config_version: string | null
     }>()
   })

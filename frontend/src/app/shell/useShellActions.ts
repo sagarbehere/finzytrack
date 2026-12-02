@@ -4,15 +4,19 @@
 // bar's ↻) reads the data on screen again: every query a screen shows, joining a read already running (the owner's
 // pick E10a on the batch 5 mock-up, 2026-12-01, S0203). The window, its messages and unsaved edits stay, so it asks
 // nothing (S0202's question on ⌘R went with the window reload, its D11); while it reads, a page shows "Updating…"
-// and its bar (E3).
+// and its bar (E3). S0206 (BL-0323; the owner's "F2: on focus and ⌘R (Recommended)", 2026-12-01): Refresh first asks
+// the focus check whether the ledger on disk changed (joining a check already running), then reads; a check that
+// fails is shown through the error path and the re-read still runs (the screens read what the app has).
 import { useQueryClient } from '@tanstack/vue-query'
 import { isNavigationFailure, NavigationFailureType, useRouter } from 'vue-router'
 
+import { useFocusCheck } from '../focusCheck'
 import { pageById, type PageId } from './pages'
 
 export function useShellActions() {
   const router = useRouter()
   const client = useQueryClient()
+  const check = useFocusCheck()
   return {
     /** Open `page`; true once it is open, false when the move was refused (the user kept unsaved edits). */
     async goTo(page: PageId): Promise<boolean> {
@@ -29,7 +33,7 @@ export function useShellActions() {
       router.forward()
     },
     refresh(): void {
-      void client.refetchQueries({ type: 'active' }, { cancelRefetch: false })
+      void check.run('refresh').then(() => client.refetchQueries({ type: 'active' }, { cancelRefetch: false }))
     },
   }
 }

@@ -1073,9 +1073,13 @@ export interface components {
             /** Line Number */
             line_number: number | null;
             /** Message */
-            message: string;
+            message: string & {
+                readonly __ftBrand: 'UntrustedText';
+            };
             /** Source File */
-            source_file: string | null;
+            source_file: (string & {
+                readonly __ftBrand: 'UntrustedText';
+            }) | null;
         };
         /**
          * LedgerErrorsData
@@ -1212,11 +1216,15 @@ export interface components {
             /** Config Version */
             config_version: string | null;
             /** Ledger Version */
-            ledger_version: string | null;
+            ledger_version: (string & {
+                readonly __ftBrand: 'LedgerVersion';
+            }) | null;
             /** Request Id */
             request_id: string;
             /** Workspace Id */
-            workspace_id: string | null;
+            workspace_id: (string & {
+                readonly __ftBrand: 'WorkspaceKey';
+            }) | null;
         };
         /**
          * MirrorNotUpdatedDetails
@@ -1955,7 +1963,9 @@ export interface components {
          */
         VersionData: {
             /** Ledger Version */
-            ledger_version: string;
+            ledger_version: string & {
+                readonly __ftBrand: 'LedgerVersion';
+            };
         };
         /**
          * WorkspaceEntry

@@ -41,6 +41,9 @@ export interface ToastOptions {
   sticky?: boolean
   /** Tells apart toasts with the same words (an error's code); never shown. */
   key?: string
+  /** Runs once, the first time the user presses the toast: a click in it, or its action or Dismiss (CAP-NOTIFY-TOASTS's
+   * "click marks read", S0206: its bell entry is marked read). "Dismiss all" and a timed close are not a press. */
+  onRead?: () => void
 }
 
 export interface ToastEntry {
@@ -52,6 +55,8 @@ export interface ToastEntry {
   readonly sticky: boolean
   /** How many times it was shown in a row while on screen (×N). */
   readonly count: number
+  /** The user pressed it (once; ToastCard calls it). */
+  readonly read: () => void
 }
 
 type PauseReason = 'pointer' | 'focus'
@@ -119,6 +124,15 @@ function remove(l: Live): void {
   slots = [...slots.filter((s) => s !== l.slot), l.slot]
 }
 
+function once(run: (() => void) | undefined): () => void {
+  let done = run === undefined
+  return () => {
+    if (done) return
+    done = true
+    run?.()
+  }
+}
+
 /** Shows a toast; returns its id. */
 export function showToast(options: ToastOptions): string {
   const key = keyOf(options)
@@ -146,6 +160,7 @@ export function showToast(options: ToastOptions): string {
     action: options.action,
     sticky,
     count: (repeated?.entry.count ?? 0) + 1,
+    read: once(options.onRead),
   }
   const l: Live = {
     entry,

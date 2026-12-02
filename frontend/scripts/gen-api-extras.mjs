@@ -1,18 +1,23 @@
 #!/usr/bin/env node
 // Generate the API's runtime tables from the contract (ADR-0038; ARCHITECTURE.md §4.1, §6.2; S0166, BL-0107).
 //
-// usage (from anywhere): node frontend/scripts/gen-api-extras.mjs [--contract PATH] [--stdout keys|errors]
+// usage (from anywhere): node frontend/scripts/gen-api-extras.mjs [--contract PATH] [--stdout keys|errors|decode]
 //
-// Reads contracts/openapi.json (or PATH) and writes two files under frontend/src/api/generated/ (with --stdout,
+// Reads contracts/openapi.json (or PATH) and writes three files under frontend/src/api/generated/ (with --stdout,
 // prints one of them instead; scripts/check_generated.py runs that and fails when the committed file differs):
 //   keys.gen.ts    every operation's declared scope and writes (`x-ft-scope`, `x-ft-writes`), by path and method:
 //                  the query keys are built from it (`api/keys.ts`), never by hand (ADR-0037);
 //   errors.gen.ts  every error code of the registry with its class, read from the error envelope's union
-//                  (`ErrorEnvelope.error`, one schema per code with `code` and `class` constants; S0046).
+//                  (`ErrorEnvelope.error`, one schema per code with `code` and `class` constants; S0046);
+//   decode.gen.ts  every `x-ft-type` field of the envelope's `meta` and of each operation's 2xx `data`, as a path
+//                  (property names, `*` for each item of a list) with the brand and the steps that may be null:
+//                  src/api/decode.ts checks them on every answer (ADR-0038, BL-0107, S0206).
 // Fails closed: an operation without both declarations, a scope that does not match its path (a ledger or config
 // operation outside /api/w/{ws}/, an app one inside it), or an error schema without its two constants, stops the
-// generator with a message instead of emitting a table that leaves it out. Not generated yet (BL-0107): the
-// `x-ft-type` brands and `decode.gen.ts`.
+// generator with a message instead of emitting a table that leaves it out. So does, for the decoders, a brand this
+// file does not know, a brand on anything but a string, an unresolved reference, and a brand the walk cannot reach by
+// a fixed path (inside a union of two object shapes, or under `additionalProperties`). Stated limit: the decoders
+// check the branded fields only; the closed-object check of ADR-0038's amendment (unknown keys) is BL-0367.
 import { readFileSync, writeFileSync } from 'node:fs'
 import { fileURLToPath } from 'node:url'
 
@@ -86,20 +91,128 @@ function errorsModule(doc) {
   )
 }
 
+/** The brands of src/domain/brands.ts (`BRANDS`); gen-api-types.mjs checks the same list. */
+const BRANDS = new Set(['LedgerVersion', 'WorkspaceKey', 'UntrustedText'])
+
+function resolveRef(doc, ref) {
+  const prefix = '#/components/schemas/'
+  const name = typeof ref === 'string' && ref.startsWith(prefix) ? ref.slice(prefix.length) : null
+  const schema = name === null ? undefined : doc.components?.schemas?.[name]
+  if (schema === undefined) fail(`unresolved reference ${JSON.stringify(ref)}`)
+  return schema
+}
+
+const isNull = (s) => s?.type === 'null' && Object.keys(s).length === 1
+/** Whether a schema (or anything it reaches) names a brand. */
+function hasBrand(doc, schema, seen = new Set()) {
+  if (schema === null || typeof schema !== 'object') return false
+  if (schema.$ref !== undefined) {
+    if (seen.has(schema.$ref)) return false
+    seen.add(schema.$ref)
+    return hasBrand(doc, resolveRef(doc, schema.$ref), seen)
+  }
+  if (schema['x-ft-type'] !== undefined) return true
+  return Object.values(schema).some((v) =>
+    Array.isArray(v) ? v.some((x) => hasBrand(doc, x, seen)) : hasBrand(doc, v, seen),
+  )
+}
+
+/** Every branded field under `schema`, each `{brand, path, nullAt}` (nullAt: the path's steps that may be null). */
+function brandedFields(doc, schema, path = [], nullAt = [], stack = []) {
+  if (schema.$ref !== undefined) {
+    if (stack.includes(schema.$ref))
+      return hasBrand(doc, resolveRef(doc, schema.$ref)) ? fail(`a brand inside the cycle at ${schema.$ref}`) : []
+    return brandedFields(doc, resolveRef(doc, schema.$ref), path, nullAt, [...stack, schema.$ref])
+  }
+  const name = schema['x-ft-type']
+  if (name !== undefined) {
+    if (!BRANDS.has(name)) fail(`unknown x-ft-type ${JSON.stringify(name)}`)
+    const branches = schema.anyOf ?? [schema]
+    const strings = branches.filter((b) => !isNull(b))
+    if (strings.length !== 1 || strings[0].type !== 'string') fail(`x-ft-type ${name} on a schema that is not a string`)
+    const nullable = branches.length > strings.length
+    return [{ brand: name, path, nullAt: nullable ? [...nullAt, path.length - 1] : nullAt }]
+  }
+  if (schema.anyOf !== undefined || schema.oneOf !== undefined) {
+    const branches = schema.anyOf ?? schema.oneOf
+    const others = branches.filter((b) => !isNull(b))
+    const nullable = others.length < branches.length
+    const branded = others.filter((b) => hasBrand(doc, b))
+    if (branded.length === 0) return []
+    if (others.length !== 1) fail(`a brand inside a union at ${path.join('.') || 'the root'}`)
+    return brandedFields(
+      doc,
+      others[0],
+      path,
+      nullable && path.length > 0 ? [...nullAt, path.length - 1] : nullAt,
+      stack,
+    )
+  }
+  if (schema.additionalProperties !== undefined && hasBrand(doc, schema.additionalProperties))
+    fail(`a brand under additionalProperties at ${path.join('.') || 'the root'}`)
+  const out = []
+  if (schema.items !== undefined) out.push(...brandedFields(doc, schema.items, [...path, '*'], nullAt, stack))
+  for (const key of Object.keys(schema.properties ?? {}).sort())
+    out.push(...brandedFields(doc, schema.properties[key], [...path, key], nullAt, stack))
+  return out
+}
+
+const field = (f) =>
+  `{ brand: '${f.brand}', path: [${f.path.map((p) => `'${p}'`).join(', ')}], nullAt: [${f.nullAt.join(', ')}] }`
+
+function decodeModule(doc) {
+  const meta = doc.components?.schemas?.Meta
+  if (meta === undefined) fail("no Meta schema (the envelope's meta)")
+  const metaFields = brandedFields(doc, meta)
+  const lines = []
+  for (const path of Object.keys(doc.paths ?? {}).sort()) {
+    const ops = []
+    for (const method of METHODS) {
+      const op = doc.paths[path][method]
+      if (op === undefined) continue
+      const fields = []
+      for (const status of Object.keys(op.responses ?? {}).sort()) {
+        if (!/^2\d\d$/.test(status)) continue
+        const envelope = op.responses[status]?.content?.['application/json']?.schema
+        if (envelope === undefined) continue
+        const resolved = envelope.$ref === undefined ? envelope : resolveRef(doc, envelope.$ref)
+        const data = resolved.properties?.data
+        if (data !== undefined) fields.push(...brandedFields(doc, data))
+      }
+      if (fields.length > 0) ops.push(`    ${method}: [${fields.map(field).join(', ')}],`)
+    }
+    if (ops.length > 0) lines.push(`  '${path}': {`, ...ops, '  },')
+  }
+  return (
+    header('x-ft-type') +
+    '// Read by src/api/decode.ts, which types them (this folder imports only itself, eslint.boundaries.js).\n\n' +
+    "/** The fields of the envelope's `meta` that carry a brand (every answer has them). */\n" +
+    `export const metaBrands = [${metaFields.map(field).join(', ')}] as const\n\n` +
+    "/** Each operation's branded fields of `data`, by path and method (an operation with none is left out). */\n" +
+    'export const dataBrands = {\n' +
+    lines.join('\n') +
+    (lines.length ? '\n' : '') +
+    '} as const\n'
+  )
+}
+
 const args = process.argv.slice(2)
 const at = args.indexOf('--contract')
 const contract = at >= 0 ? args[at + 1] : fileURLToPath(new URL('../../contracts/openapi.json', import.meta.url))
 if (contract === undefined) fail('--contract needs a path')
 const doc = JSON.parse(readFileSync(contract, 'utf8'))
-const outputs = { keys: keysModule(doc), errors: errorsModule(doc) }
+// Each table is made only when asked for (with --stdout) or written (all three), so a contract a test builds for one
+// table needs only what that table reads.
+const outputs = { keys: () => keysModule(doc), errors: () => errorsModule(doc), decode: () => decodeModule(doc) }
 
 const which = args.indexOf('--stdout')
 if (which >= 0) {
   const name = args[which + 1]
-  if (!(name in outputs)) fail('--stdout needs keys or errors')
-  process.stdout.write(outputs[name])
+  if (!(name in outputs)) fail('--stdout needs keys, errors or decode')
+  process.stdout.write(outputs[name]())
 } else {
-  for (const [name, text] of Object.entries(outputs)) {
+  const texts = Object.entries(outputs).map(([name, make]) => [name, make()]) // all made before any is written
+  for (const [name, text] of texts) {
     writeFileSync(fileURLToPath(new URL(`../src/api/generated/${name}.gen.ts`, import.meta.url)), text)
   }
 }

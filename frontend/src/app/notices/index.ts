@@ -44,6 +44,8 @@ export interface Notices {
   show(notice: BandNotice): void
   dismiss(id: string): void
   notify(n: Omit<Notification, 'read'>): void
+  /** Marks one notification read (a press on its toast: CAP-NOTIFY-TOASTS, S0206); an id it does not hold, nothing. */
+  markRead(id: string): void
   markAllRead(): void
 }
 
@@ -62,6 +64,10 @@ export function createNotices(limit = NOTIFICATION_HISTORY): Notices {
     },
     notify(n) {
       items.value = [{ ...n, read: false }, ...items.value].slice(0, limit)
+    },
+    markRead(id) {
+      if (!items.value.some((n) => n.id === id && !n.read)) return
+      items.value = items.value.map((n) => (n.id === id ? { ...n, read: true } : n))
     },
     markAllRead() {
       items.value = items.value.map((n) => ({ ...n, read: true }))

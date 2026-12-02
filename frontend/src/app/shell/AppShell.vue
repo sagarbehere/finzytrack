@@ -18,13 +18,18 @@
 // BL-0352): one ErrorHost; modal-class errors open it, a conflict's Reload reads the page's data again (as ⌘R, which
 // since E10a reads the data on screen again and asks nothing); it closes, as the toasts do, when the open workspace
 // changes; the sink is told which workspace is open, so another workspace's error is never shown here; Copy
-// diagnostics builds its summary from the boot's facts and the page's title.
-import { computed, nextTick, ref, shallowRef, watch, watchEffect } from 'vue'
+// diagnostics builds its summary from the boot's facts and the page's title. The focus check (S0206, BL-0323; the
+// owner's "F2: on focus and ⌘R (Recommended)"): when the window gains focus or the page becomes visible, with a
+// workspace open, the shell asks whether the ledger on disk changed (`app/focusCheck.ts`; ⌘R and Refresh ask through
+// `useShellActions`); the check is told which workspace is open (a switch drops a running check), and the pages show
+// "Updating…" while it waits.
+import { computed, nextTick, onBeforeUnmount, onMounted, ref, shallowRef, watch, watchEffect } from 'vue'
 import { useRoute } from 'vue-router'
 
 import ConfirmHost from '../../components/app/ConfirmHost.vue'
 import { provideDiagnostics } from '../../components/app/diagnostics'
 import ErrorHost from '../../components/app/ErrorHost.vue'
+import { provideLedgerChecking } from '../../components/app/ledgerChecking'
 import { closeErrorDialog } from '../../components/app/useErrorDialog'
 import PopupLayer from '../../components/app/PopupLayer.vue'
 import ToastHost from '../../components/app/ToastHost.vue'
@@ -35,6 +40,7 @@ import BootScreen from '../boot/BootScreen.vue'
 import { useErrors } from '../errors'
 import { diagnosticsPort } from '../errors/diagnostics'
 import { showErrors } from '../errors/present'
+import { useFocusCheck } from '../focusCheck'
 import { useNotices } from '../notices'
 import { browserStorage } from '../../platform/storage'
 import { bootHeading, useBoot, type ShellBoot } from '../boot/useBoot'
@@ -98,14 +104,32 @@ const ready = computed(() => {
   if (s.kind === 'open') return { kind: 'ready' as const, workspace: s.workspace, key: s.workspace.key }
   return view.value.kind === 'ready' ? { ...view.value, key: boot.facts.value.workspaceKey } : null
 })
-// S0203 (BL-0352): only the open workspace's errors are shown; with none open, none.
+// S0203 (BL-0352): only the open workspace's errors are shown; with none open, none. S0206: the focus check (and its
+// version tracker) follows the same open.
+const check = useFocusCheck()
+provideLedgerChecking(check.checking)
 watch(
   () => ready.value?.key ?? null,
   (key) => {
     errors.setOpenWorkspace(key)
+    check.setOpen(key)
   },
   { immediate: true },
 )
+// The window gained focus, or the page became visible: has the ledger changed on disk? (A no-op with none open; two
+// events of one return join one check.)
+function onFocus(): void {
+  if (document.visibilityState === 'hidden') return
+  void check.run('focus')
+}
+onMounted(() => {
+  window.addEventListener('focus', onFocus)
+  document.addEventListener('visibilitychange', onFocus)
+})
+onBeforeUnmount(() => {
+  window.removeEventListener('focus', onFocus)
+  document.removeEventListener('visibilitychange', onFocus)
+})
 /** A switch or a quit runs, or is not known yet: the page shortcuts, ⌘O and ⌘R do nothing (the switch mock-up's
  * Keyboard board). */
 const busy = computed(() => unknown.value !== null || quitScreen.value !== null || switchScreen.value?.busy === true)

@@ -117,6 +117,11 @@ GENERATORS: dict[str, tuple[list[str], list[str]]] = {
         ["node", "frontend/scripts/gen-api-extras.mjs", "--stdout", "errors"],
         ["contracts/openapi.json", "frontend/scripts/gen-api-extras.mjs"],
     ),
+    # Its decoders' table: every `x-ft-type` field of `meta` and of each operation's `data` (ADR-0038, BL-0107; S0206).
+    "frontend/src/api/generated/decode.gen.ts": (
+        ["node", "frontend/scripts/gen-api-extras.mjs", "--stdout", "decode"],
+        ["contracts/openapi.json", "frontend/scripts/gen-api-extras.mjs"],
+    ),
 }
 MARK = "GENERATED"
 

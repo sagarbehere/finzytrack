@@ -2,8 +2,8 @@
 // decoded here, once, into one AppError; nothing outside src/api reads a response body. A valid error envelope keeps
 // the server's words (the registry is the single source of codes and texts); anything else becomes a client code
 // with our own words, so a broken or foreign body can never put its text in front of the user.
-// Stated limit: `details` is checked to be an object or null, not against its code's own schema; the generated
-// decoders bring that (`decode.gen.ts`, BL-0107).
+// Stated limit: `details` is checked to be an object or null, not against its code's own schema (the generated
+// decoders, `decode.gen.ts`, check only the 2xx answers' branded fields since S0206; the shapes are BL-0367).
 import type { components } from './generated/openapi'
 import { serverErrorClasses } from './generated/errors.gen'
 

@@ -1,9 +1,9 @@
 """`GET /api/w/{ws}/version`: the focus check (S0205, BL-0215; ADR-0037, ADR-0015, ADR-0054; ARCHITECTURE.md §4.2,
 §9.1 step 5; engine-jobs §2, §7, §11). The owner's pick of 2026-12-01: "F2: on focus and ⌘R (Recommended)".
 
-The frontend asks it when the window gains focus and on ⌘R or Refresh (BL-0323, step 5): has the ledger changed on
-disk since the published generation was built (an edit in Fava or an editor)? The workspace gate admits the request
-first (`app.api.workspace`), then, on one worker thread (EP-25):
+The frontend asks it when the window gains focus and on ⌘R or Refresh (BL-0323, S0206: `app/focusCheck.ts`): has the
+ledger changed on disk since the published generation was built (an edit in Fava or an editor)? The workspace gate
+admits the request first (`app.api.workspace`), then, on one worker thread (EP-25):
 
 1. the open workspace's container checks (`WorkspaceContainer.check_version`): it pins the published generation and
    queues a waited-for `rebuild` from its stamp, which the engine answers `fresh` (nothing changed: nothing is loaded)

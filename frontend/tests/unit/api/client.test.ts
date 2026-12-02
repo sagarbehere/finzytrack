@@ -183,22 +183,25 @@ describe('[L2-06] a write through the API layer (S0195)', () => {
 
 describe('[INV-28] a workspace call is accepted only from the workspace it named', () => {
   const path = '/api/w/{ws}/accounts'
+  // Workspace ids are registry keys (16 lower-case hex digits): since S0206 the decoder refuses any other (BL-0107).
+  const WS_A = 'aaaaaaaaaaaaaaaa'
+  const WS_B = 'bbbbbbbbbbbbbbbb'
 
   it('accepts the answer of the named workspace', async () => {
-    const s = stub(() => json(200, { data: [], meta: meta('ws-a') }))
+    const s = stub(() => json(200, { data: [], meta: meta(WS_A) }))
     const get = looseGet(createApi({ baseUrl: base, token: null, fetch: s.fetch }))
-    expect(await get(path, { path: { ws: 'ws-a' } })).toEqual({ data: [], meta: meta('ws-a') })
-    expect(s.seen[0]?.url).toBe(`${base}/api/w/ws-a/accounts`)
+    expect(await get(path, { path: { ws: WS_A } })).toEqual({ data: [], meta: meta(WS_A) })
+    expect(s.seen[0]?.url).toBe(`${base}/api/w/${WS_A}/accounts`)
   })
 
   // must-not-pass
   it.each([
-    ['another workspace', 'ws-b'],
+    ['another workspace', WS_B],
     ['no workspace', null],
   ])('refuses the answer of %s as CLIENT_WRONG_WORKSPACE', async (_label, served) => {
     const s = stub(() => json(200, { data: [], meta: meta(served) }))
     const get = looseGet(createApi({ baseUrl: base, token: null, fetch: s.fetch }))
-    const e = await caught(get(path, { path: { ws: 'ws-a' } }))
+    const e = await caught(get(path, { path: { ws: WS_A } }))
     expect(e.code).toBe('CLIENT_WRONG_WORKSPACE')
   })
 })

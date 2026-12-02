@@ -7,12 +7,20 @@
 // Writes (S0195): `post` for the app-scoped POST routes (the switch's open, Stay and Cancel; the quit's begin and Quit
 // anyway), each answering its state in the same envelope; a failure is the same one AppError. A press is sent once:
 // nothing here retries (ADR-0037, §6.4). Not yet here: the typed SSE reader (`sse.ts`, with the first stream).
+// S0206 (BL-0107): every 2xx answer's branded fields are checked (`decode.ts`), or the answer is CLIENT_DECODE.
+// S0206 (BL-0323): a GET of a `ledger`-scoped operation feeds its `meta.ledger_version` to the version tracker
+// (`versions.ts`, given in the options): a newer one invalidates the workspace's other ledger queries; an older one
+// (a late answer, pinned before the ledger changed) is asked once more, and the server's floor (publish.md §3) makes
+// the second answer at least as new as what was seen; a second late answer is returned as it is (never a loop).
 import createClient from 'openapi-fetch'
 import { inject, type App, type InjectionKey } from 'vue'
 
+import { decodeAnswer } from './decode'
 import { clientError, decodeError, decodeSuccess, failureOf, type Meta } from './errors'
+import { operations } from './generated/keys.gen'
 import type { paths } from './generated/openapi'
 import { queryKey, type QueryKey, type ReadParams, type ReadPath } from './keys'
+import type { VersionTracker } from './versions'
 
 export interface ApiOptions {
   /** The backend's origin, e.g. `http://127.0.0.1:52345`. */
@@ -21,6 +29,8 @@ export interface ApiOptions {
   token: string | null
   /** For tests; the platform's fetch otherwise. */
   fetch?: typeof globalThis.fetch
+  /** The app's ledger version tracker (BL-0323); without one nothing is tracked. */
+  versions?: VersionTracker
 }
 
 type ReadData<P extends ReadPath> = paths[P] extends {
@@ -51,7 +61,13 @@ interface Answer<T> {
 }
 
 export interface Api {
-  get<P extends ReadPath>(path: P, params: ReadParams<P>, signal?: AbortSignal): Promise<Answer<ReadData<P>>>
+  /** `key`: the query the read fills, if any (left out of the invalidation its own newer answer starts). */
+  get<P extends ReadPath>(
+    path: P,
+    params: ReadParams<P>,
+    signal?: AbortSignal,
+    key?: QueryKey,
+  ): Promise<Answer<ReadData<P>>>
   post<P extends WritePath>(path: P, params: WriteParams<P>, body: WriteBody<P>): Promise<Answer<WriteData<P>>>
 }
 
@@ -83,14 +99,34 @@ export function createApi(options: ApiOptions): Api {
   const rawGet = client.GET.bind(client) as unknown as RawGet
   const rawPost = client.POST.bind(client) as unknown as RawPost
 
-  async function get(path: string, params: unknown, signal?: AbortSignal): Promise<Answer<unknown>> {
+  /** The workspace a GET of a ledger-scoped operation names, if it is one (only those carry a ledger version). */
+  function trackedWorkspace(path: string, params: unknown): string | null {
+    const table: Readonly<Record<string, Readonly<Partial<Record<string, { scope: string }>>>>> = operations
+    const scope = Object.hasOwn(table, path) ? table[path]?.['get']?.scope : undefined
+    const ws = namedWorkspace(params)
+    return scope === 'ledger' && typeof ws === 'string' ? ws : null
+  }
+
+  async function get(path: string, params: unknown, signal?: AbortSignal, key?: QueryKey): Promise<Answer<unknown>> {
+    const versions = options.versions
+    const ws = trackedWorkspace(path, params)
+    const ticket = versions === undefined || ws === null ? null : versions.begin(ws)
+    const answer = await getOnce(path, params, signal)
+    if (ticket === null || versions === undefined) return answer
+    if (versions.observe(ticket, answer.meta.ledger_version, key ?? null) !== 'older') return answer
+    const again = await getOnce(path, params, signal)
+    versions.observe(ticket, again.meta.ledger_version, key ?? null)
+    return again
+  }
+
+  async function getOnce(path: string, params: unknown, signal?: AbortSignal): Promise<Answer<unknown>> {
     let result: RawResult
     try {
       result = await rawGet(path, { params, ...(signal === undefined ? {} : { signal }) })
     } catch (thrown) {
       throw failureOf(thrown, signal)
     }
-    return answerOf(path, params, result)
+    return answerOf(path, 'get', params, result)
   }
 
   async function post(path: string, params: unknown, body: unknown): Promise<Answer<unknown>> {
@@ -100,13 +136,14 @@ export function createApi(options: ApiOptions): Api {
     } catch (thrown) {
       throw failureOf(thrown, undefined)
     }
-    return answerOf(path, params, result)
+    return answerOf(path, 'post', params, result)
   }
 
-  function answerOf(path: string, params: unknown, result: RawResult): Answer<unknown> {
+  function answerOf(path: string, method: string, params: unknown, result: RawResult): Answer<unknown> {
     const { status, ok } = result.response
     if (!ok) throw decodeError(status, result.error)
     const answer = decodeSuccess(status, result.data)
+    if (!decodeAnswer(path, method, answer)) throw clientError('CLIENT_DECODE', status)
     if (path.startsWith(WORKSPACE_PREFIX)) {
       const ws = namedWorkspace(params)
       if (typeof ws !== 'string' || answer.meta.workspace_id !== ws) throw clientError('CLIENT_WRONG_WORKSPACE', status)
@@ -123,9 +160,10 @@ export function readQuery<P extends ReadPath>(
   path: P,
   params: ReadParams<P>,
 ): { queryKey: QueryKey; queryFn: (context: { signal: AbortSignal }) => Promise<ReadData<P>> } {
+  const key = queryKey(path, params)
   return {
-    queryKey: queryKey(path, params),
-    queryFn: async ({ signal }) => (await api.get(path, params, signal)).data,
+    queryKey: key,
+    queryFn: async ({ signal }) => (await api.get(path, params, signal, key)).data,
   }
 }
 

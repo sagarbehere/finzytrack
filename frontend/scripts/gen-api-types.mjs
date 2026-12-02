@@ -6,12 +6,57 @@
 // Reads contracts/openapi.json (exported offline by backend/scripts/export_openapi.py) and writes
 // frontend/src/api/generated/openapi.ts with openapi-typescript (with --stdout, prints it instead).
 // scripts/check_generated.py runs it with --stdout and fails when the committed file differs, so the contract and
-// its types land in the same commit. Types only: the runtime tables (operation scopes, error classes) are
-// gen-api-extras.mjs's (S0166); the x-ft-type brands and the decoders are still to come (BL-0107).
+// its types land in the same commit. Types only: the runtime tables (operation scopes, error classes, decoders) are
+// gen-api-extras.mjs's (S0166, S0206).
+// The brands (BL-0107, S0206; ADR-0038; EP-21): a schema with `x-ft-type` is typed as its brand, the structural
+// `string & { readonly __ftBrand: '<name>' }` that src/domain/brands.ts names the same way, so this file imports
+// nothing of ours (api/generated imports only itself, eslint.boundaries.js) and the two are one type. Nullable stays
+// nullable. A name src/domain/brands.ts does not know, or a brand on anything but a string, stops the generator.
 import { readFileSync, writeFileSync } from 'node:fs'
 import { fileURLToPath } from 'node:url'
 
 import openapiTS, { astToString } from 'openapi-typescript'
+import ts from 'typescript'
+
+/** The brands of src/domain/brands.ts (`BRANDS`); gen-api-extras.mjs checks the same list. */
+const BRANDS = new Set(['LedgerVersion', 'WorkspaceKey', 'UntrustedText'])
+
+function fail(message) {
+  process.stderr.write(`gen-api-types: ${message}\n`)
+  process.exit(1)
+}
+
+/** The schema's string type and whether it may be null, or null when it is not a (nullable) string. */
+function stringShape(schema) {
+  if (schema.type === 'string') return { nullable: false }
+  const any = schema.anyOf
+  if (!Array.isArray(any) || any.length !== 2) return null
+  const types = any.map((s) => s.type).sort()
+  return types[0] === 'null' && types[1] === 'string' && any.every((s) => Object.keys(s).length === 1)
+    ? { nullable: true }
+    : null
+}
+
+function brandType(schema) {
+  const name = schema['x-ft-type']
+  if (name === undefined) return undefined
+  if (!BRANDS.has(name)) fail(`unknown x-ft-type ${JSON.stringify(name)}`)
+  const shape = stringShape(schema)
+  if (shape === null) fail(`x-ft-type ${name} on a schema that is not a string`)
+  const f = ts.factory
+  const brand = f.createIntersectionTypeNode([
+    f.createKeywordTypeNode(ts.SyntaxKind.StringKeyword),
+    f.createTypeLiteralNode([
+      f.createPropertySignature(
+        [f.createModifier(ts.SyntaxKind.ReadonlyKeyword)],
+        '__ftBrand',
+        undefined,
+        f.createLiteralTypeNode(f.createStringLiteral(name, true)),
+      ),
+    ]),
+  ])
+  return shape.nullable ? f.createUnionTypeNode([brand, f.createLiteralTypeNode(f.createNull())]) : brand
+}
 
 const contract = fileURLToPath(new URL('../../contracts/openapi.json', import.meta.url))
 const out = fileURLToPath(new URL('../src/api/generated/openapi.ts', import.meta.url))
@@ -20,7 +65,7 @@ const header =
 
 const doc = JSON.parse(readFileSync(contract, 'utf8'))
 delete doc.$comment // the file's GENERATED header, not part of the OpenAPI document
-const ast = await openapiTS(doc, { silent: true })
+const ast = await openapiTS(doc, { silent: true, transform: brandType })
 const text = header + astToString(ast)
 
 if (process.argv.includes('--stdout')) {
