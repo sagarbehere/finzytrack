@@ -1,7 +1,7 @@
 // [BL-0323] [CAP-DATA-EXTERNAL-EDIT] [INV-33] The shell asks the focus check (S0206; the owner's "F2: on focus and ⌘R
 // (Recommended)", 2026-12-01): when the window gains focus (or the page becomes visible) and on ⌘R and the top bar's
 // Refresh, before the re-read, with a workspace open; never while a switch or a quit holds the page, and never with
-// no workspace open. The re-read of ⌘R (E10a) follows the check's end.
+// no workspace open. The re-read of ⌘R (E10a) follows the check's end. A failed check shows as S0207's P5a says.
 import { afterEach, describe, expect, it } from 'vitest'
 
 import { switchAnswers as S } from '../../fixtures/switch'
@@ -72,7 +72,8 @@ describe('[BL-0323] the shell runs the focus check', () => {
     expect(server.gets(`/api/w/${B}/version`)).toBe(1)
   })
 
-  it('a check that fails on focus shows nothing new (until S0207)', async () => {
+  // S0207 (the owner's pick P5a): a band notice in the server's words, never the error dialog on focus
+  it("a check that fails on focus shows a band notice in the server's words, and no dialog", async () => {
     const server = await shell({
       [VERSION]: [
         {
@@ -82,7 +83,7 @@ describe('[BL-0323] the shell runs the focus check', () => {
             class: 'conflict',
             message: 'Finzytrack could not show the latest version of your ledger.',
             data_safe: true,
-            next_step: 'next',
+            next_step: 'Fix the ledger until bean-check passes, then refresh.',
             issues: [],
             retryable: false,
             retry_after_ms: null,
@@ -95,7 +96,10 @@ describe('[BL-0323] the shell runs the focus check', () => {
     window.dispatchEvent(new FocusEvent('focus'))
     await settle()
     expect(checks(server)).toBe(1)
-    expect(document.body.textContent).not.toContain('could not show the latest version')
+    const notice = document.querySelector('[role="status"]')?.textContent ?? ''
+    expect(notice).toContain('Finzytrack could not show the latest version of your ledger.')
+    expect(notice).toContain('Fix the ledger until bean-check passes, then refresh.')
+    expect(document.querySelector('[role="alertdialog"], [role="dialog"]')).toBeNull()
   })
 
   // S0206 verifier F3: a hidden page asks nothing (a tab sent to the background fires visibilitychange too)

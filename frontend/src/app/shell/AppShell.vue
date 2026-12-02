@@ -23,6 +23,10 @@
 // workspace open, the shell asks whether the ledger on disk changed (`app/focusCheck.ts`; ⌘R and Refresh ask through
 // `useShellActions`); the check is told which workspace is open (a switch drops a running check), and the pages show
 // "Updating…" while it waits.
+// The notices (S0207, BL-0331; the owner's picks P1a-P5a): the load-errors notice of the open workspace with its Show
+// details dialog (`LoadErrorsNotice.vue`, one per open); the bell's entries are every toast (the
+// toasts' recorder, set here) and every error the error dialog shows (recorded read); a change of the open workspace
+// clears the bell as it closes the toasts; entries older than an hour are pruned every minute.
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, shallowRef, watch, watchEffect } from 'vue'
 import { useRoute } from 'vue-router'
 
@@ -33,7 +37,7 @@ import { provideLedgerChecking } from '../../components/app/ledgerChecking'
 import { closeErrorDialog } from '../../components/app/useErrorDialog'
 import PopupLayer from '../../components/app/PopupLayer.vue'
 import ToastHost from '../../components/app/ToastHost.vue'
-import { dismissAllToasts, focusToasts } from '../../components/app/useToasts'
+import { dismissAllToasts, focusToasts, setToastRecorder } from '../../components/app/useToasts'
 import { abortLeaveQuestions, confirmLeaveAll, discardEdits } from '../../components/app/useUnsavedGuard'
 import { TooltipProvider } from '../../components/ui/tooltip'
 import BootScreen from '../boot/BootScreen.vue'
@@ -51,6 +55,7 @@ import { useSwitch } from '../switch/useSwitch'
 import type { ChoiceAction, ProblemScreen, Strip } from '../switch/view'
 import AppSidebar from './AppSidebar.vue'
 import type { ShortcutAction } from './keymap'
+import LoadErrorsNotice from './LoadErrorsNotice.vue'
 import NoticeBand from './NoticeBand.vue'
 import type { PageId } from './pages'
 import { usePlatform } from './platform'
@@ -122,14 +127,35 @@ function onFocus(): void {
   if (document.visibilityState === 'hidden') return
   void check.run('focus')
 }
+// S0207: the bell's entries from the toasts (a repeat of a toast on screen updates its entry), and pruning.
+const PRUNE_EVERY_MS = 60_000
+let toastEntry = 0
+let pruning: ReturnType<typeof setInterval> | undefined
 onMounted(() => {
   window.addEventListener('focus', onFocus)
   document.addEventListener('visibilitychange', onFocus)
+  setToastRecorder((toast, again) => {
+    toastEntry += 1
+    const id = again?.id ?? `toast-${String(toastEntry)}`
+    notices.notify({ id, ...toast })
+    return {
+      id,
+      read: () => {
+        notices.markRead(id)
+      },
+    }
+  })
+  pruning = setInterval(() => {
+    notices.prune()
+  }, PRUNE_EVERY_MS)
 })
 onBeforeUnmount(() => {
   window.removeEventListener('focus', onFocus)
   document.removeEventListener('visibilitychange', onFocus)
+  setToastRecorder(null)
+  clearInterval(pruning)
 })
+
 /** A switch or a quit runs, or is not known yet: the page shortcuts, ⌘O and ⌘R do nothing (the switch mock-up's
  * Keyboard board). */
 const busy = computed(() => unknown.value !== null || quitScreen.value !== null || switchScreen.value?.busy === true)
@@ -141,6 +167,7 @@ watch(
     if (before !== null && now !== before) {
       dismissAllToasts()
       closeErrorDialog()
+      notices.clear()
     }
   },
 )
@@ -175,9 +202,21 @@ watchEffect(() => {
 
 const actions = useShellActions()
 const { apple } = usePlatform()
+let dialogEntry = 0
 showErrors(errors, {
   reload: () => {
     actions.refresh()
+  },
+  shownInDialog: (error) => {
+    dialogEntry += 1
+    notices.notify({
+      id: `dialog-${String(dialogEntry)}`,
+      tone: 'error',
+      title: error.message,
+      body: error.nextStep,
+      facts: { code: error.code, reference: error.correlationId },
+      read: true,
+    })
   },
 })
 provideDiagnostics(
@@ -390,6 +429,14 @@ useShortcuts(apple, run)
       <ToastHost :apple="apple" />
       <!-- The one host of the error dialog (S0203), outside the main region. -->
       <ErrorHost />
+      <!-- Show details of the load-errors notice (S0207). -->
+      <LoadErrorsNotice
+        v-if="ready?.key"
+        :key="ready.key"
+        :ws="ready.key"
+        :workspace="ready.workspace.name"
+        :copy-key="apple ? '⌘C' : 'Ctrl+C'"
+      />
     </div>
   </TooltipProvider>
 </template>

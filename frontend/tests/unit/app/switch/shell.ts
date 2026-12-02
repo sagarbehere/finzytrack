@@ -12,7 +12,13 @@ import { quitAnswers as Q, switchAnswers as S } from '../../fixtures/switch'
 import { workspacesAnswers as W } from '../../fixtures/workspaces'
 
 export type Body =
-  BootData | SwitchData | QuitData | WorkspacesData | { ledger_version: string } | { status: number; error: object }
+  | BootData
+  | SwitchData
+  | QuitData
+  | WorkspacesData
+  | { ledger_version: string }
+  | { total: number; errors: object[] } // the load errors (S0207): their text fields are branded in the types
+  | { status: number; error: object }
 
 interface Sent {
   method: string
@@ -93,6 +99,9 @@ export function routes(over: Record<string, Answer[]>): Record<string, Answer[]>
     // the focus check of the fixtures' workspaces (S0206): their ledger never changes here
     'GET /api/w/aaaaaaaaaaaaaaaa/version': [{ ledger_version: `1/sha256:${'a'.repeat(64)}` }],
     'GET /api/w/bbbbbbbbbbbbbbbb/version': [{ ledger_version: `1/sha256:${'b'.repeat(64)}` }],
+    // the load errors of the fixtures' workspaces (S0207): none
+    'GET /api/w/aaaaaaaaaaaaaaaa/ledger/errors': [{ total: 0, errors: [] }],
+    'GET /api/w/bbbbbbbbbbbbbbbb/ledger/errors': [{ total: 0, errors: [] }],
     ...over,
   }
 }

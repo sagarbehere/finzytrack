@@ -1,6 +1,6 @@
 // The app's plugins, in one place (S0166, S0175): the error sink, the API layer and the bounded QueryClient for every
-// page, with the ledger version tracker and the focus check (S0206); the router, the theme and the notices for the
-// shell. `main.ts` installs them on the real app; tests install them with a memory history and a fake fetch.
+// page, with the ledger version tracker and the focus check (S0206) and the notices it shows a failed check in (S0207);
+// the router and the theme for the shell. `main.ts` installs them on the real app; tests install them with a memory history and a fake fetch.
 import type { App } from 'vue'
 import type { RouterHistory } from 'vue-router'
 
@@ -30,7 +30,10 @@ export function installFoundations(app: App, options: Foundations): void {
   const api = createApi({ ...options.api, versions })
   installApi(app, api)
   installQueryClient(app, client)
-  installFocusCheck(app, createFocusCheck({ api, versions, errors }))
+  // S0207: the notices are the app's (the focus check shows a failed check in the band)
+  const notices = createNotices()
+  installNotices(app, notices)
+  installFocusCheck(app, createFocusCheck({ api, versions, errors, notices }))
 }
 
 export interface ShellOptions extends Foundations {
@@ -50,6 +53,5 @@ export function installShellApp(app: App, options: ShellOptions): void {
       root: document.documentElement,
     }),
   )
-  installNotices(app, createNotices())
   installPlatform(app, { apple: options.apple })
 }

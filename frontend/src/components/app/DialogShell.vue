@@ -13,7 +13,7 @@
 // the dialog stays in the dialog and is not clipped. A body that scrolls and holds nothing focusable (the `?` list on a
 // short window) is itself a Tab stop, named by the title, so the keyboard can scroll it (WCAG 2.1.1; axe's
 // `scrollable-region-focusable`); a body with fields is scrolled by tabbing through them, and focus still starts on the
-// first field.
+// first field. A dialog to read (`startOnLast`) starts on its footer's last button, its Close (S0207).
 import { useResizeObserver } from '@vueuse/core'
 import { computed, ref, useTemplateRef, watch } from 'vue'
 
@@ -32,6 +32,9 @@ const props = defineProps<{
   busy?: boolean
   /** The wider frame (the `?` list's). */
   wide?: boolean
+  /** Focus starts on the footer's last button (a dialog to read: its Close), not on the first focusable element
+   * (S0207: the ledger errors, the owner's pick P1a). */
+  startOnLast?: boolean
 }>()
 const open = defineModel<boolean>('open', { default: false })
 const slots = defineSlots<{ default?: () => unknown; footer?: (scope: { close: () => void }) => unknown }>()
@@ -79,6 +82,17 @@ const bodyAttrs = computed((): Record<string, unknown> =>
 // With no description, `aria-describedby` is left off (Reka's advice), so Reka does not warn (S0197 verifier V5).
 const NO_DESCRIPTION: Record<string, unknown> = { 'aria-describedby': undefined }
 
+/** Reka's first focus: with `startOnLast`, the footer's last button takes it instead. */
+function openAutoFocus(event: Event): void {
+  if (!props.startOnLast) return
+  const last = [
+    ...(body.value?.parentElement?.querySelectorAll<HTMLElement>('[data-slot="dialog-footer"] button') ?? []),
+  ].at(-1)
+  if (last === undefined) return
+  event.preventDefault()
+  last.focus()
+}
+
 function close(): void {
   void requestClose()
 }
@@ -97,6 +111,7 @@ function setOpen(value: boolean): void {
       :aria-busy="props.busy ? 'true' : undefined"
       v-bind="props.description ? {} : NO_DESCRIPTION"
       @interact-outside="keepOpenForToasts"
+      @open-auto-focus="openAutoFocus"
     >
       <PopupLayer>
         <DialogHeader>

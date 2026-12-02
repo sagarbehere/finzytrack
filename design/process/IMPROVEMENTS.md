@@ -923,3 +923,12 @@ Format:
 - Expected effect: Metric: round-1 Medium or (a) findings per product slice (1.3), slices with two or more fix rounds on one mechanism (3/7), owner-approved extra rounds (4), all lower at the next reflection.
 - Status: new.
 - Owner approval: none needed. Agent-approved under PROCESS.md §9 (a tightening or a neutral rule); listed in the owner's daily batch. Covers S0208.
+
+## IMP-0101: one frontend file may read the clock (S0207, 2026-12-02)
+- Trigger: S0207 (the bell's time "14:32", the owner's pick P4a, and CAP-NOTIFY-PANEL's one-hour pruning need the time now); `design/inbox/answered/20261202-frontend-clock.md`.
+- What changed: gate (a narrow loosening, owner-approved): the frontend lint (S0092, INV-07) refused every clock read in `src/`, `src/platform/` included. Now exactly one file, `src/platform/clock.ts` (EP-10's `Clock`: an instant in milliseconds, never turned into a date), may call `Date.now()`; every other file is refused as before, held by `frontend/tests/unit/gates.test.ts`. The bell's store gets the clock injected, so tests use a fixed one. INV-07 is unchanged: "today" stays a civil date from Temporal in `src/domain` (L3-10).
+- PROCESS.md section: none (the frontend lint).
+- Why: EP-10 asks for an injected clock, and the frontend had no way to build one.
+- Expected effect: the bell shows times and prunes after an hour; no clock read appears outside the one file (the gate test).
+- Status: new.
+- Owner approval: "One clock file (Recommended)" (2026-12-02, in session, relayed by the orchestrator; the option as put: "One clock file (Recommended): Build EP-10's Clock as src/platform/clock.ts, the only file the lint lets read the clock (an instant in ms, never turned into a date, so INV-07 is unchanged). It is injected into the bell's store, so tests use a fixed clock. A test shows the lint still refuses it everywhere else. Recorded as an IMPROVEMENTS entry with your words."). Covers S0207.

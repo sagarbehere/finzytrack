@@ -13,6 +13,9 @@
 //   item for it leave the page (vue-sonner adds a toast a tick later and removes a closed one a few frames and an
 //   animation later; an id reused before that merges into the old item and never shows: S0198 verifier V2). A new
 //   id is made only when none is free, so the history holds at most the most toasts drawn or leaving at once.
+// - The bell (S0207, CAP-NOTIFY-PANEL): every toast is handed once to the one recorder (`setToastRecorder`, the
+//   shell's), which makes its bell entry; a repeat of a toast on screen names the record it had, so the bell updates
+//   that entry; the first press of the toast also marks its record read.
 import { computed, markRaw, shallowRef, watch } from 'vue'
 import { toast as sonner } from 'vue-sonner'
 
@@ -25,6 +28,31 @@ export const TOAST_DURATION_MS = 5000
 export const MAX_TOASTS = 5
 
 type ToastTone = 'info' | 'success' | 'warning' | 'error'
+
+interface ToastFacts {
+  code: string
+  reference: string | null
+}
+
+/** A toast's bell entry, as the recorder made it. */
+interface ToastRecord {
+  readonly id: string
+  /** Marks the entry read (the toast's first press). */
+  read(): void
+}
+
+/** Makes the bell entry of a toast; `again` is the record of the toast on screen it repeats, if any. */
+type ToastRecorder = (
+  toast: { tone: ToastTone; title: string; body: string | undefined; facts: ToastFacts | undefined },
+  again: ToastRecord | null,
+) => ToastRecord
+
+let recorder: ToastRecorder | null = null
+
+/** The one recorder of the toasts' bell entries (the shell's), or null. */
+export function setToastRecorder(next: ToastRecorder | null): void {
+  recorder = next
+}
 
 interface ToastAction {
   label: string
@@ -41,6 +69,8 @@ export interface ToastOptions {
   sticky?: boolean
   /** Tells apart toasts with the same words (an error's code); never shown. */
   key?: string
+  /** The error's code and reference, for its bell entry's details; never shown on the toast. */
+  facts?: ToastFacts
   /** Runs once, the first time the user presses the toast: a click in it, or its action or Dismiss (CAP-NOTIFY-TOASTS's
    * "click marks read", S0206: its bell entry is marked read). "Dismiss all" and a timed close are not a press. */
   onRead?: () => void
@@ -71,6 +101,8 @@ interface Live {
   pauses: Set<PauseReason>
   /** Handed over to vue-sonner (it may draw it). */
   handed: boolean
+  /** Its bell entry, if a recorder made one. */
+  record: ToastRecord | null
 }
 
 /** Newest first. */
@@ -150,6 +182,12 @@ export function showToast(options: ToastOptions): string {
   const slot = free ?? slots.length
   slots = [...slots.filter((s) => s !== slot), slot]
   serial += 1
+  const record =
+    recorder?.(
+      { tone: options.tone, title: options.title, body: options.body, facts: options.facts },
+      repeated?.record ?? null,
+    ) ?? null
+  const onRead = options.onRead
   const sticky =
     options.sticky === true || options.action !== undefined || options.tone === 'error' || options.tone === 'warning'
   const entry: ToastEntry = {
@@ -160,7 +198,14 @@ export function showToast(options: ToastOptions): string {
     action: options.action,
     sticky,
     count: (repeated?.entry.count ?? 0) + 1,
-    read: once(options.onRead),
+    read: once(
+      onRead === undefined && record === null
+        ? undefined
+        : () => {
+            onRead?.()
+            record?.read()
+          },
+    ),
   }
   const l: Live = {
     entry,
@@ -170,6 +215,7 @@ export function showToast(options: ToastOptions): string {
     timer: undefined,
     pauses: new Set(),
     handed: false,
+    record,
   }
   live.value = [l, ...rest]
   startClock(l)

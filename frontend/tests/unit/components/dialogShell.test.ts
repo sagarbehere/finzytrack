@@ -288,3 +288,29 @@ describe('[BL-0350] [CAP-UI-UNSAVED-GUARD] a second close request and the guard'
     expect(hasUnsavedChanges.value).toBe(false)
   })
 })
+
+describe('[INV-33] a dialog to read starts on its last footer button (S0207)', () => {
+  async function mountRead(startOnLast: boolean) {
+    attach(() =>
+      h(
+        DialogShell,
+        { open: true, title: 'Ledger errors', startOnLast },
+        {
+          default: () => h('p', 'Twelve errors'),
+          footer: () => [h('button', { id: 'copy' }, 'Copy'), h('button', { id: 'close' }, 'Close')],
+        },
+      ),
+    )
+    await flushPromises()
+  }
+
+  it('with startOnLast, focus starts on Close', async () => {
+    await mountRead(true)
+    expect(document.activeElement?.id).toBe('close')
+  })
+
+  it('without it, focus starts on the first focusable element, as before @regression-guard', async () => {
+    await mountRead(false)
+    expect(document.activeElement?.id).toBe('copy')
+  })
+})

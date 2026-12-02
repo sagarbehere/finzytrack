@@ -138,8 +138,23 @@ describe('[INV-06][INV-07] lint bans', () => {
     return config.rules ?? {}
   }
 
+  // IMP-0101 (owner, 2026-12-02: "One clock file (Recommended)"): EP-10's Clock, src/platform/clock.ts, is the one
+  // file that may read the system instant (`Date.now()`); every other file, the rest of src/platform included, may not.
+  it('lets only src/platform/clock.ts read the system instant', async () => {
+    const read = 'export function nowMs(): number {\n  return Date.now()\n}\n'
+    expect(await ruleIds(read, 'clock.ts', 'src/platform')).toEqual([])
+    // must-not-pass: another platform file, app code, a test
+    expect(await ruleIds(read, 'time.ts', 'src/platform')).toContain('no-restricted-syntax')
+    expect(await ruleIds(read)).toContain('no-restricted-syntax')
+  })
+
+  it('still refuses a date of now and Temporal.Now in the clock file', async () => {
+    expect(await ruleIds('export const d = new Date()\n', 'clock.ts', 'src/platform')).toContain('no-restricted-syntax')
+    expect(await ruleIds('export const d = Date()\n', 'clock.ts', 'src/platform')).toContain('no-restricted-syntax')
+  })
+
   it('lets src/platform (the home of the clock adapter) name Date, and still refuses the system clock there', async () => {
-    const platform = await rulesFor('src/platform/clock.ts')
+    const platform = await rulesFor('src/platform/time.ts')
     const app = await rulesFor('src/main.ts')
     expect(JSON.stringify(app['no-restricted-globals'])).toContain('"Date"')
     expect(JSON.stringify(platform['no-restricted-globals'] ?? 'off')).not.toContain('"Date"')

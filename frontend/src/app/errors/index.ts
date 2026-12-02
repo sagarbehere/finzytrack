@@ -64,6 +64,8 @@ interface PresentContext {
   readonly retry?: () => void
   /** When it failed (ms since the epoch). */
   readonly at?: number
+  /** Shown as a toast whatever its class (S0207: a retryable focus check that failed on ⌘R, P5a). */
+  readonly as?: 'toast'
 }
 
 export function createErrorSink(limit = NOTICE_HISTORY): ErrorSink {
@@ -86,7 +88,7 @@ export function createErrorSink(limit = NOTICE_HISTORY): ErrorSink {
       const error = thrown instanceof AppError ? thrown : clientError('CLIENT_UNEXPECTED')
       seen.add(error)
       if (error.errorClass === 'invalid' && context?.form?.place(error.issues) === true) return
-      const presentation = presentationOf(error)
+      const presentation = context?.as ?? presentationOf(error)
       if (presentation === 'none') return
       const retry = error.retryable && context?.retry !== undefined ? context.retry : null
       notices.value = [...notices.value, { error, presentation, retry, at: context?.at ?? null }].slice(-limit)

@@ -8,8 +8,11 @@
 // - `modal`-class (internal, conflict, forbidden, contract refused): the error dialog (the owner's pick E8a,
 //   2026-12-01), with Reload for a conflict (`reload`: the page's data read again, as ⌘R). When the dialog cannot show
 //   it (no host, or another error is open), a sticky error toast, so no error is silent and dialogs never stack.
+// - The bell (S0207): an error toast carries its code and reference for its entry's details; an error the dialog
+//   showed is told to `shownInDialog` (the shell records it read).
 import { watch } from 'vue'
 
+import type { AppError } from '../../api/errors'
 import { showErrorDialog } from '../../components/app/useErrorDialog'
 import { showToast } from '../../components/app/useToasts'
 import type { ErrorSink } from './index'
@@ -17,6 +20,9 @@ import type { ErrorSink } from './index'
 export interface ShowErrorsOptions {
   /** A conflict's Reload: the page's data read again. */
   reload?: () => void
+  /** The error dialog showed `error` (S0207: its bell entry, recorded read). A toast's entry is the toasts'
+   * recorder's. */
+  shownInDialog?: (error: AppError) => void
 }
 
 export function showErrors(sink: ErrorSink, options: ShowErrorsOptions = {}): void {
@@ -28,13 +34,17 @@ export function showErrors(sink: ErrorSink, options: ShowErrorsOptions = {}): vo
       const { error, retry } = notice
       if (notice.presentation === 'modal') {
         const reload = error.errorClass === 'conflict' ? (options.reload ?? null) : null
-        if (showErrorDialog(error, { at: notice.at, reload })) continue
+        if (showErrorDialog(error, { at: notice.at, reload })) {
+          options.shownInDialog?.(error)
+          continue
+        }
       }
       showToast({
         tone: 'error',
         title: error.message,
         body: error.nextStep,
         key: error.code,
+        facts: { code: error.code, reference: error.correlationId },
         ...(retry === null ? {} : { action: { label: 'Try again', run: retry } }),
       })
     }

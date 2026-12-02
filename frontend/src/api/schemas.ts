@@ -18,3 +18,6 @@ export type WorkspacesData = Schemas['WorkspacesData']
 export type QuitData = Schemas['QuitData']
 /** The body of `POST /api/app/quiesce/anyway`: the facts of the confirmation the user confirmed. */
 export type QuitConfirmed = Schemas['QuitConfirmed']
+/** The answer of `GET /api/w/{ws}/ledger/errors`: the first errors of the load and how many there are (S0204). */
+export type LedgerErrorsData = Schemas['LedgerErrorsData']
+export type LedgerErrorItem = Schemas['LedgerErrorItem']

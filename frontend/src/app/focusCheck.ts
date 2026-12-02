@@ -11,17 +11,24 @@
 // - `setOpen` (the shell, as the workspace open changes): the open's running check is dropped: `checking` goes false,
 //   the next call starts a new check, and the dropped one's answer is ignored (the tracker's ticket names its open;
 //   its failure is never shown). No thread or request is waited for: the browser's one fetch runs on to its end.
-// - A failed check (interim rule until S0207 decides P5, how a failed check shows): when the window gained focus, it
-//   shows nothing new (the screens keep what they show; the next focus or ⌘R asks again), so no dialog ever opens
-//   because the window got focus; on ⌘R or Refresh it goes to the error path, as any failed request does today (a
-//   toast, or the error dialog for a modal-class code such as MIRROR_NOT_UPDATED), once per press: joined callers
-//   share one AppError, which the sink records once.
+// - A failed check (S0207; the owner's pick P5a, 2026-12-02): the screens keep what they show. A failure that is not
+//   retryable is a band notice in the server's words (its message, then its next step, which carries the reason's
+//   cause), on focus and on ⌘R alike, never the error dialog (no dialog opens because the window got focus); it
+//   stays until a check succeeds (withdrawn, its dismissal forgotten) or the user dismisses it, and a dismissed one
+//   comes back only on ⌘R or Refresh (the press asked) or with other words. A retryable failure shows nothing on focus
+//   (the next focus or ⌘R tries again) and a toast on ⌘R, whatever its class, through the sink (so it is also a bell
+//   entry), once per press: joined callers share one AppError, which the sink records once. A new open withdraws the
+//   notice (it was about the workspace before).
 import { inject, readonly, shallowRef, type App, type InjectionKey, type Ref } from 'vue'
 
 import type { Api } from '../api/client'
 import { AppError, clientError } from '../api/errors'
 import type { VersionTracker } from '../api/versions'
 import type { ErrorSink } from './errors'
+import type { Notices } from './notices'
+
+/** The band notice of a failed check: one per app (about the open workspace). */
+const NOTICE_ID = 'focus-check'
 
 type CheckTrigger = 'focus' | 'refresh'
 
@@ -41,7 +48,12 @@ interface Running {
   readonly done: Promise<AppError | null>
 }
 
-export function createFocusCheck(deps: { api: Api; versions: VersionTracker; errors: ErrorSink }): FocusCheck {
+export function createFocusCheck(deps: {
+  api: Api
+  versions: VersionTracker
+  errors: ErrorSink
+  notices: Notices
+}): FocusCheck {
   const checking = shallowRef(false)
   let open: string | null = null
   let opens = 0
@@ -70,6 +82,7 @@ export function createFocusCheck(deps: { api: Api; versions: VersionTracker; err
       opens += 1
       running = null
       checking.value = false
+      deps.notices.withdraw(NOTICE_ID, { forget: true })
     },
     async run(trigger) {
       const ws = open
@@ -80,8 +93,25 @@ export function createFocusCheck(deps: { api: Api; versions: VersionTracker; err
       }
       const r = running
       const error = await r.done
-      if (error === null || trigger !== 'refresh' || r.open !== opens) return
-      deps.errors.present(error, { workspace: r.ws })
+      if (r.open !== opens) return // a check of an earlier open: never shown
+      if (error === null) {
+        deps.notices.withdraw(NOTICE_ID, { forget: true })
+        return
+      }
+      if (error.retryable) {
+        if (trigger === 'refresh') deps.errors.present(error, { workspace: r.ws, as: 'toast' })
+        return
+      }
+      deps.notices.show(
+        {
+          id: NOTICE_ID,
+          tone: 'warning',
+          title: error.message,
+          body: error.nextStep,
+          signature: `${error.code}\n${error.message}\n${error.nextStep}`,
+        },
+        { again: trigger === 'refresh' },
+      )
     },
   }
 }

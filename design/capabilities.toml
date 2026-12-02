@@ -5064,7 +5064,7 @@ id = "CAP-NOTIFY-TOASTS"
 area = "Notifications"
 capability = "Toasts: auto-dismiss after 5 s unless persistent; identical ones coalesce with ×N; click marks read; \"Dismiss all\""
 v04 = "change"
-v04_note = "vue-sonner mounted outside dialog-inert regions, announced to screen readers, coalescing kept (review:10 D11; review:17 §2) (Vue 3 stack, ADR-0053). Built and landed in S0198 (2026-12-01) to the owner's picks (2026-12-01): bottom right, a collapsed stack of at most 5 with \"Dismiss all (N)\", a repeat shown again with ×N; info and success close after 5 s (one constant), errors and toasts with an action stay (this replaces review:10 D11's \"only modal-class errors stay\"); ⌥T / Alt+T reaches them; warnings stay too (agent, S0198). S0206: a press on a toast (a click in it, its action or Dismiss) runs its `onRead` once, which marks its bell entry read; the error path links toasts to bell entries with the bell's sources (BL-0331, S0207)"
+v04_note = "vue-sonner mounted outside dialog-inert regions, announced to screen readers, coalescing kept (review:10 D11; review:17 §2) (Vue 3 stack, ADR-0053). Built and landed in S0198 (2026-12-01) to the owner's picks (2026-12-01): bottom right, a collapsed stack of at most 5 with \"Dismiss all (N)\", a repeat shown again with ×N; info and success close after 5 s (one constant), errors and toasts with an action stay (this replaces review:10 D11's \"only modal-class errors stay\"); ⌥T / Alt+T reaches them; warnings stay too (agent, S0198). S0206: a press on a toast (a click in it, its action or Dismiss) runs its `onRead` once, which marks its bell entry read; the error path links toasts to bell entries with the bell's sources (BL-0331, S0207). S0207: every toast is a bell entry (the toasts' one recorder, set by the shell; a repeat updates its entry), and the toast's first press marks that entry read"
 status = "partial"
 milestone = "M2"
 release_blocking = "yes"
@@ -5074,15 +5074,15 @@ legacy_entry = "`components/common/ToastNotifications.vue`; `composables/useNoti
 demo = "no"
 backlog = ["L9-13", "L8.M-15", "L10-17", "BL-0331"]
 adrs = []
-code = []
-tests = []
+code = ["frontend/src/components/app/useToasts.ts", "frontend/src/app/shell/AppShell.vue"]
+tests = ["frontend/tests/unit/components/toasts.test.ts", "frontend/tests/unit/app/shell/bell.test.ts"]
 
 [[capability]]
 id = "CAP-NOTIFY-PANEL"
 area = "Notifications"
 capability = "Notification bell with unread badge and a history panel (mark all read, clear, expandable details, 1-hour pruning)"
 v04 = "change"
-v04_note = "a Reka UI popover (Esc no longer closes it under a modal) (review:L8 §1.6 #12.5) (Vue 3 stack, ADR-0053) S0175: the bell with its unread count and a panel (Reka popover; Esc gives focus back) over a typed client store; no source fills it yet, and clear, details and pruning come with the sources (BL-0331)."
+v04_note = "a Reka UI popover (Esc no longer closes it under a modal) (review:L8 §1.6 #12.5) (Vue 3 stack, ADR-0053) S0175: the bell with its unread count and a panel (Reka popover; Esc gives focus back) over a typed client store; no source fills it yet, and clear, details and pruning come with the sources (BL-0331). S0207 (the owner's pick P4a, 2026-12-02): v0.3's panel in the visual language: each entry a tone icon, the title bold while unread and the time; Enter or a click marks it read and opens its details in place (the next step, the code, a reference); Mark all as read and Clear; the entries one Tab stop; its sources every toast and every error the error dialog shows (recorded read); cleared when the open workspace changes; pruned after an hour by the frontend's one clock (`platform/clock.ts`; owner: \"One clock file (Recommended)\", IMP-0101)."
 status = "partial"
 milestone = "M2"
 release_blocking = "yes"
@@ -5092,15 +5092,15 @@ legacy_entry = "`components/common/NotificationPanel.vue`"
 demo = "no"
 backlog = ["L8-29", "BL-0331"]
 adrs = []
-code = ["frontend/src/app/shell/NotificationsButton.vue", "frontend/src/app/notices/index.ts"]
-tests = ["frontend/tests/unit/app/notices.test.ts", "frontend/e2e/shell.spec.ts"]
+code = ["frontend/src/app/shell/NotificationsButton.vue", "frontend/src/app/shell/NotificationPanel.vue", "frontend/src/app/notices/index.ts", "frontend/src/platform/clock.ts"]
+tests = ["frontend/tests/unit/app/notices.test.ts", "frontend/tests/unit/app/shell/notificationPanel.test.ts", "frontend/tests/unit/app/shell/bell.test.ts", "frontend/e2e/gallery/notices.spec.ts", "frontend/e2e/shell.spec.ts"]
 
 [[capability]]
 id = "CAP-NOTIFY-SERVER"
 area = "Notifications"
 capability = "Server notice banners: ledger load errors (with details; a plugin not loaded is one of them), \"Learn more\"; dismissed per session by signature (the multi-file `pushtag`/`pushmeta` advisory dropped: owner, 2026-12-02)"
 v04 = "change"
-v04_note = "refreshed through the ledger version instead of scattered checks (review:10 D8, D9) S0175: the narrow notice band under the top bar (the owner's pick) reads a typed client store; the server source (`GET` notices) is BL-0331. S0204: the server half of the load-errors notice, `GET /api/w/{ws}/ledger/errors` (BL-0126); the band's use of it is BL-0331. Owner, 2026-12-02 (S0206): S1 \"Count with load errors (Recommended)\", whose option read \"They are counted in the 'your ledger has N errors' notice; its details show Beancount's own message, which names the plugin. No separate 'plugin not loaded' notice (a small cut of that capability's wording).\"; S2 \"Drop the advisory (Recommended)\", whose option read \"No advisory; the capability row is amended to say v0.4 never rewrites push blocks and refuses edits inside one (with its own clear refusal message when it happens).\" So v0.4 shows no plugin notice of its own (a plugin that failed to load is one of the counted load errors) and no pushtag/pushmeta advisory: v0.4 never rewrites push blocks and refuses an edit inside one with its own refusal (`Reason.PUSH_REGION`)."
+v04_note = "refreshed through the ledger version instead of scattered checks (review:10 D8, D9) S0175: the narrow notice band under the top bar (the owner's pick) reads a typed client store; the server source (`GET` notices) is BL-0331. S0204: the server half of the load-errors notice, `GET /api/w/{ws}/ledger/errors` (BL-0126); the band's use of it is BL-0331. Owner, 2026-12-02 (S0206): S1 \"Count with load errors (Recommended)\", whose option read \"They are counted in the 'your ledger has N errors' notice; its details show Beancount's own message, which names the plugin. No separate 'plugin not loaded' notice (a small cut of that capability's wording).\"; S2 \"Drop the advisory (Recommended)\", whose option read \"No advisory; the capability row is amended to say v0.4 never rewrites push blocks and refuses edits inside one (with its own clear refusal message when it happens).\" So v0.4 shows no plugin notice of its own (a plugin that failed to load is one of the counted load errors) and no pushtag/pushmeta advisory: v0.4 never rewrites push blocks and refuses an edit inside one with its own refusal (`Reason.PUSH_REGION`). S0207 (the owner's picks P1a, P2a, P3a, P5a, 2026-12-02): the load-errors notice \"Your ledger has N errors.\" from `GET /api/w/{ws}/ledger/errors` (the first 100), dismissed per session by its count; Show details opens a dialog of the first 100 errors (file:line and the message) with Copy; the band shows three notices, then \"N more notices\"; a failed focus check is a band notice in the server's words until a check succeeds or the user dismisses it. \"Learn more\" is BL-0368 (P2a)."
 status = "partial"
 milestone = "M2"
 release_blocking = "yes"
@@ -5108,10 +5108,10 @@ writes = "none"
 doc = "reference/ledger-rewrites.md"
 legacy_entry = "`core/notice_service.py`; `GET /api/notices`; `composables/useServerNotices.ts`"
 demo = "no"
-backlog = ["L2-03", "BL-0331", "BL-0126"]
+backlog = ["L2-03", "BL-0331", "BL-0126", "BL-0368"]
 adrs = []
-code = ["frontend/src/app/shell/NoticeBand.vue", "frontend/src/app/notices/index.ts", "backend/src/app/api/ledger.py"]
-tests = ["frontend/tests/unit/app/notices.test.ts", "backend/tests/api/test_ledger_errors_route.py"]
+code = ["frontend/src/app/shell/NoticeBand.vue", "frontend/src/app/notices/index.ts", "frontend/src/app/notices/ledgerErrors.ts", "frontend/src/app/shell/LedgerErrorsDialog.vue", "frontend/src/app/focusCheck.ts", "backend/src/app/api/ledger.py"]
+tests = ["frontend/tests/unit/app/notices.test.ts", "frontend/tests/unit/app/noticeBand.test.ts", "frontend/tests/unit/app/shell/ledgerErrors.test.ts", "frontend/tests/unit/app/focusCheck.test.ts", "frontend/e2e/gallery/notices.spec.ts", "backend/tests/api/test_ledger_errors_route.py"]
 
 [[capability]]
 id = "CAP-NOTIFY-STARTUP"

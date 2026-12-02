@@ -19,6 +19,7 @@ import {
   focusToasts,
   MAX_TOASTS,
   pauseToast,
+  setToastRecorder,
   showToast,
   TOAST_DURATION_MS,
   toastEntries,
@@ -623,5 +624,66 @@ describe('[CAP-NOTIFY-TOASTS] a press on a toast marks it read (S0206)', () => {
     await settle()
     cards()[0]?.querySelector<HTMLButtonElement>('button[aria-label="Dismiss"]')?.click()
     expect(d).toHaveBeenCalledTimes(1) // the control: a press does mark it
+  })
+})
+
+describe('[CAP-NOTIFY-TOASTS] [CAP-NOTIFY-PANEL] every toast is a bell entry (S0207)', () => {
+  // One recorder (the shell's): each toast shown is handed to it once, with its words and facts; a repeat of a toast on
+  // screen names the record it had (the bell then updates that entry); a press on the toast marks its record read.
+  function recorder() {
+    const seen: { title: string; facts: unknown; again: string | null }[] = []
+    const read: string[] = []
+    let n = 0
+    setToastRecorder((toast, again) => {
+      n += 1
+      const id = again?.id ?? `r${String(n)}`
+      seen.push({ title: toast.title, facts: toast.facts, again: again?.id ?? null })
+      return { id, read: () => read.push(id) }
+    })
+    return { seen, read }
+  }
+  // a host in every test, as vue-sonner's history would otherwise keep toasts no host drew (S0198 verifier V2)
+  beforeEach(() => {
+    mountHost()
+  })
+  afterEach(() => {
+    setToastRecorder(null)
+  })
+
+  it('hands each toast to the recorder with its words and facts', () => {
+    const r = recorder()
+    showToast({ tone: 'info', title: 'Diagnostics copied' })
+    showToast({ tone: 'error', title: 'Failed', body: 'Try again.', facts: { code: 'X', reference: 'c1' } })
+    expect(r.seen).toEqual([
+      { title: 'Diagnostics copied', facts: undefined, again: null },
+      { title: 'Failed', facts: { code: 'X', reference: 'c1' }, again: null },
+    ])
+  })
+
+  it('a repeat of a toast on screen names its record; one after it closed is new', () => {
+    const r = recorder()
+    showToast({ tone: 'error', title: 'Failed' })
+    showToast({ tone: 'error', title: 'Failed' })
+    dismissAllToasts()
+    showToast({ tone: 'error', title: 'Failed' })
+    expect(r.seen.map((s) => s.again)).toEqual([null, 'r1', null])
+  })
+
+  // must-not-pass: a press that does not mark the bell entry, or marks it twice
+  it("a press on the toast marks its record read once, and still runs the toast's own onRead", async () => {
+    const r = recorder()
+    const onRead = vi.fn()
+    showToast({ tone: 'error', title: 'Failed', onRead })
+    await settle()
+    const dismiss = cards()[0]?.querySelector<HTMLButtonElement>('button[aria-label="Dismiss"]')
+    cards()[0]?.querySelector('p')?.click() // a click in the toast
+    dismiss?.click()
+    expect(r.read).toEqual(['r1'])
+    expect(onRead).toHaveBeenCalledTimes(1)
+  })
+
+  it('with no recorder a toast still shows', () => {
+    showToast({ tone: 'info', title: 'Alone' })
+    expect(titles()).toEqual(['Alone'])
   })
 })

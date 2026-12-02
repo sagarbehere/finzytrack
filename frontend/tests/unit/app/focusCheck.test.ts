@@ -4,14 +4,17 @@
 // the running one (one request), and nothing aborts it (the server runs an abandoned check to its end, and a cancel
 // on every refocus would restart a long load). Its answer goes to the version tracker, so a changed ledger is read
 // again and an unchanged one reads nothing. While it waits, `checking` is true (the pages' E3 "Updating…", S0203).
-// Until S0207 decides how a failed check shows (P5): a check that fails on focus shows nothing new; one that fails on
-// ⌘R goes to the error path, as any failed request does today. A check of an earlier open is dropped.
+// A failed check (S0207; the owner's pick P5a, 2026-12-02): a failure that is not retryable is a band notice in the
+// server's words (the message, then the next step), on focus and on ⌘R alike, never the error dialog; it stays until
+// a check succeeds or the user dismisses it, and a dismissed one comes back on ⌘R only. A retryable failure shows
+// nothing on focus and a toast on ⌘R. A check of an earlier open is dropped.
 import { describe, expect, it } from 'vitest'
 
 import { createApi } from '../../../src/api/client'
 import { AppError } from '../../../src/api/errors'
 import { createVersionTracker } from '../../../src/api/versions'
 import { createErrorSink } from '../../../src/app/errors'
+import { createNotices } from '../../../src/app/notices'
 import { createFocusCheck } from '../../../src/app/focusCheck'
 
 const A = 'aaaaaaaaaaaaaaaa'
@@ -22,7 +25,7 @@ interface Pending {
   ws: string
   signal: AbortSignal | null
   answer(n: number): void
-  refuse(status: number, code: string, klass: string): void
+  refuse(status: number, code: string, klass: string, retryable?: boolean): void
 }
 
 function setup() {
@@ -41,7 +44,7 @@ function setup() {
           const meta = { request_id: 'r', workspace_id: ws, ledger_version: ver(n), config_version: null }
           resolve(new Response(JSON.stringify({ data: { ledger_version: ver(n) }, meta }), { status: 200 }))
         },
-        refuse: (status, code, klass) => {
+        refuse: (status, code, klass, retryable = klass === 'unavailable') => {
           const error = {
             code,
             class: klass,
@@ -49,7 +52,7 @@ function setup() {
             data_safe: true,
             next_step: 'next',
             issues: [],
-            retryable: klass === 'unavailable',
+            retryable,
             retry_after_ms: null,
             details: null,
             correlation_id: 'c',
@@ -65,11 +68,12 @@ function setup() {
   })
   const api = createApi({ baseUrl: 'http://127.0.0.1:9', token: null, fetch, versions })
   const errors = createErrorSink()
-  const check = createFocusCheck({ api, versions, errors })
+  const notices = createNotices()
+  const check = createFocusCheck({ api, versions, errors, notices })
   check.setOpen(A)
   invalidated.length = 0 // the open's own invalidation
   errors.setOpenWorkspace(A)
-  return { check, pending, invalidated, errors, versions }
+  return { check, pending, invalidated, errors, versions, notices }
 }
 
 const settle = async () => {
@@ -160,19 +164,92 @@ describe('[BL-0323] [CAP-DATA-EXTERNAL-EDIT] the focus check', () => {
     expect(s.invalidated).toEqual([B]) // B's open only: A's late answer moved nothing
   })
 
-  // the interim rule until S0207 (P5): nothing new on focus; the error path on ⌘R
-  it('a check that fails on focus shows nothing; on ⌘R it goes to the error path', async () => {
+  const band = (s: ReturnType<typeof setup>) => s.notices.band.value.map((n) => [n.title, n.body])
+
+  // must-not-pass: the error dialog (or anything modal) opened because the window got focus
+  it("a failure that is not retryable shows a band notice in the server's words, on focus and on ⌘R", async () => {
     const s = setup()
     let done = s.check.run('focus')
     await settle()
     s.pending[0]?.refuse(409, 'MIRROR_NOT_UPDATED', 'conflict')
     await done
+    expect(band(s)).toEqual([['words of MIRROR_NOT_UPDATED', 'next']])
+    expect(s.errors.notices.value).toEqual([]) // never the error path: no dialog, no toast
+    done = s.check.run('refresh')
+    await settle()
+    s.pending[1]?.refuse(500, 'INTERNAL', 'internal')
+    await done
+    expect(band(s)).toEqual([['words of INTERNAL', 'next']]) // one notice, the latest words
+    expect(s.errors.notices.value).toEqual([])
+  })
+
+  it('a retryable failure shows nothing on focus, a toast on ⌘R (whatever its class)', async () => {
+    const s = setup()
+    let done = s.check.run('focus')
+    await settle()
+    s.pending[0]?.refuse(503, 'ENGINE_QUEUE_FULL', 'unavailable')
+    await done
+    expect(band(s)).toEqual([])
     expect(s.errors.notices.value).toEqual([])
     done = s.check.run('refresh')
     await settle()
-    s.pending[1]?.refuse(409, 'MIRROR_NOT_UPDATED', 'conflict')
+    s.pending[1]?.refuse(409, 'WORKSPACE_NOT_READY', 'conflict', true)
     await done
-    expect(s.errors.notices.value.map((n) => n.error.code)).toEqual(['MIRROR_NOT_UPDATED'])
+    expect(band(s)).toEqual([])
+    expect(s.errors.notices.value.map((n) => [n.error.code, n.presentation])).toEqual([
+      ['WORKSPACE_NOT_READY', 'toast'],
+    ])
+  })
+
+  it('a successful check withdraws the notice and shows nothing', async () => {
+    const s = setup()
+    let done = s.check.run('focus')
+    await settle()
+    s.pending[0]?.refuse(409, 'MIRROR_NOT_UPDATED', 'conflict')
+    await done
+    expect(band(s)).toHaveLength(1)
+    done = s.check.run('focus')
+    await settle()
+    s.pending[1]?.answer(4)
+    await done
+    expect(band(s)).toEqual([])
+    expect(s.errors.notices.value).toEqual([])
+  })
+
+  it('a retryable failure leaves a standing notice as it is', async () => {
+    const s = setup()
+    let done = s.check.run('focus')
+    await settle()
+    s.pending[0]?.refuse(409, 'MIRROR_NOT_UPDATED', 'conflict')
+    await done
+    done = s.check.run('focus')
+    await settle()
+    s.pending[1]?.refuse(503, 'ENGINE_QUEUE_FULL', 'unavailable')
+    await done
+    expect(band(s)).toEqual([['words of MIRROR_NOT_UPDATED', 'next']])
+  })
+
+  it('a dismissed notice is not shown again on focus, but is on ⌘R and after a check that succeeded', async () => {
+    const s = setup()
+    const fail = async (trigger: 'focus' | 'refresh') => {
+      const done = s.check.run(trigger)
+      await settle()
+      s.pending.at(-1)?.refuse(409, 'MIRROR_NOT_UPDATED', 'conflict')
+      await done
+    }
+    await fail('focus')
+    s.notices.dismiss(s.notices.band.value[0]?.id ?? '')
+    await fail('focus')
+    expect(band(s)).toEqual([])
+    await fail('refresh')
+    expect(band(s)).toHaveLength(1)
+    s.notices.dismiss(s.notices.band.value[0]?.id ?? '')
+    const ok = s.check.run('focus')
+    await settle()
+    s.pending.at(-1)?.answer(4)
+    await ok
+    await fail('focus')
+    expect(band(s)).toHaveLength(1)
   })
 
   it('a focus check joined by ⌘R shows its failure once, as ⌘R asked', async () => {
@@ -187,6 +264,17 @@ describe('[BL-0323] [CAP-DATA-EXTERNAL-EDIT] the focus check', () => {
     expect(s.errors.notices.value[0]?.error).toBeInstanceOf(AppError)
   })
 
+  it('a switch withdraws the notice', async () => {
+    const s = setup()
+    const done = s.check.run('focus')
+    await settle()
+    s.pending[0]?.refuse(409, 'MIRROR_NOT_UPDATED', 'conflict')
+    await done
+    expect(band(s)).toHaveLength(1)
+    s.check.setOpen(B)
+    expect(band(s)).toEqual([])
+  })
+
   it('a failure of a check of an earlier open is never shown', async () => {
     const s = setup()
     const done = s.check.run('refresh')
@@ -196,6 +284,7 @@ describe('[BL-0323] [CAP-DATA-EXTERNAL-EDIT] the focus check', () => {
     s.pending[0]?.refuse(409, 'MIRROR_NOT_UPDATED', 'conflict')
     await done
     expect(s.errors.notices.value).toEqual([])
+    expect(band(s)).toEqual([])
   })
 
   // must-not-pass (mutant `dropped-failure-shown`): the sink alone cannot tell A's two opens apart
@@ -208,5 +297,6 @@ describe('[BL-0323] [CAP-DATA-EXTERNAL-EDIT] the focus check', () => {
     s.pending[0]?.refuse(409, 'MIRROR_NOT_UPDATED', 'conflict')
     await done
     expect(s.errors.notices.value).toEqual([])
+    expect(band(s)).toEqual([])
   })
 })

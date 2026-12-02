@@ -598,6 +598,25 @@ export default tseslint.config(
     },
   },
   {
+    // IMP-0101 (owner, 2026-12-02: "One clock file (Recommended)"): EP-10's Clock, the one file that may read the system
+    // instant (`Date.now()`); a date of now and every other clock form stay refused there (later config replaces
+    // options, so the platform block's bans are repeated).
+    files: ['src/platform/clock.ts'],
+    rules: {
+      'no-restricted-syntax': [
+        'error',
+        ...systemTime.filter(
+          (s) => s.selector !== "CallExpression[callee.object.name='Date'][callee.property.name='now']",
+        ),
+        ...kernelConcepts,
+        ...unboundedCache,
+        ...networkSyntax,
+        ...nativeDialogSyntax,
+        ...dialogSyntax,
+      ],
+    },
+  },
+  {
     files: srcTests,
     rules: {
       'no-restricted-syntax': [
