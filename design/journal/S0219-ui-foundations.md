@@ -14,7 +14,7 @@ Written at base 042d6844 (lane `lane/shared-fe`, fast-forwarded to `origin/next`
 - **Neighbours (IMP-0100):** per mechanism in Part B, B.1.11.
 - **Dependencies added:** none in this step. The build slices add `@tanstack/vue-table` 9.3.1, `@tanstack/vue-virtual` 3.13.52 and `temporal-polyfill` 1.0.8, each exact-pinned, at least 14 days old and licence-checked (Part B, B.1.2).
 - **Acceptance tests:** none (docs only). Gates: meta-tests, `check_invariants.py`, `check_capabilities.py`, `check_generated.py`.
-- **Expected doc impact:** `A-transactions.md`, inside Part B only (B.1; the orchestrator: "Keep your edits to A-transactions.md inside Part B"); shared-layer.md §6 (one pointer to Part B). Not changed here: roadmap §1 and shared-layer §8's estimate (the integrator's, §7.2; the re-projection is in Part B, B.1.14 and the hand-off report).
+- **Expected doc impact:** after the technical review also `design/backlog.md` (BL-0381) and a dated note on ADR-0023 (T10). `A-transactions.md`, inside Part B and its Reviews section only (B.1; the orchestrator: "Keep your edits to A-transactions.md inside Part B"); shared-layer.md §6 (one pointer to Part B). Not changed here: roadmap §1 and shared-layer §8's estimate (the integrator's, §7.2; the re-projection is in Part B, B.1.14 and the hand-off report).
 - **Open questions:** Part B, B.1.16, Q1-Q3, relayed by the orchestrator with the technical review's findings. No inbox file: they reach the owner through the vertical design review's relay, and nothing is coded before the answers.
 
 ## Decisions
@@ -26,9 +26,9 @@ Written at base 042d6844 (lane `lane/shared-fe`, fast-forwarded to `origin/next`
 - **Roving tabindex, not `aria-activedescendant`** (agent): real focus on the cell; the always-drawn active block removes the reason to keep focus on the container.
 - **Always virtualized, no "draw everything below 100 rows" path** (agent, EP-30).
 - **No `decimal.js` and no `zod` in S4** (agent): nothing in S4 computes money (BL-0226 adds `decimal.js` when something does), and the stored settings and URL values are parsed by hand at the edge (EP-06).
-- **`temporal-polyfill` 1.0.8, not ARCHITECTURE.md's candidate 1.0.5** (agent): the newest version at least 14 days old on 2026-12-03 (1.0.9 is four days old). ARCHITECTURE.md §10's row is updated by the slice that adds it (S0224).
-- **Slice IDs S0220-S0225 are proposed, not taken** (agent): the backend track draws from the same shared range (§7.2), and no journal in either checkout uses an ID after S0218; the integrator confirms them.
-- **The estimate is re-projected** from 3-4 to about 9.5 agent days (pace gates): stated in Part B, B.1.14, and in the hand-off; roadmap §1 and shared-layer §8 are the integrator's to change.
+- **`temporal-polyfill` 1.0.8, not ARCHITECTURE.md's candidate 1.0.5** (agent): the newest version at least 14 days old on 2026-12-03 (1.0.9 is four days old). ARCHITECTURE.md §10's row is updated by the slice that adds it (S0226 since the review's split).
+- **Slice IDs are proposed, not taken** (S0220-S0225 at first, S0220-S0227 after the review's split) (agent): the backend track draws from the same shared range (§7.2), and no journal in either checkout uses an ID after S0218; the integrator confirms them.
+- **The estimate is re-projected** from 3-4 to about 9.5 agent days, then 10.5 after the review's split (pace gates): stated in Part B, B.1.14, and in the hand-off; roadmap §1 and shared-layer §8 are the integrator's to change.
 
 ## Hand-off (PROCESS.md §3 step 4; ADR-0057)
 - Checks that accept, tag or refuse: none added or changed (docs only).
@@ -36,5 +36,23 @@ Written at base 042d6844 (lane `lane/shared-fe`, fast-forwarded to `origin/next`
 - Population: the key map in B.1.5 is built from Part A's keyboard map (14 rows) and shared-layer §6's row-mode keys; every Part A key is in it or named as the page's (o, a, n, u, h, ⌘⌫, ⌘S, ⌘Z, ⌘V, ⌘D, `?`: the page's or the shell's). The D5 checks in B.1.13 come from Part A's speed budget: eight promises; seven map to P-rows (two of them lane A's: P11, P12), and the eighth (the save's preview runs only on ⌘S or Review…) is lane A's and S-U2's, outside S4.
 
 ## Verifier
+(A vertical design step: the technical review stands in for the verifier, PROCESS.md §3 "Vertical design review".)
+- Technical review (`.claude/agents/tech-reviewer.md`), 2026-12-03, head bc44b73b: 1 High, 8 Medium, 1 Low, 8 overflow items. The orchestrator adopted every one; Part B amended (step 1, amended). The full table with each disposition is in `A-transactions.md`'s Reviews section; one line each here.
+
+| ID | Severity | Class | Disposition |
+|---|---|---|---|
+| T1 | High | a | The guard asks on a workspace change in the URL; RouterView keyed by the open workspace; switch-end order fixed; must-not-pass e2e (Back across a switch with a dirty guard asks, Cancel focused). |
+| T2 | Medium | a | Selection bound to the op input it was taken under, cleared with a message on change; remapped or cleared after a save; must-not-pass test. |
+| T3 | Medium | a | ⌘C under "select all" says "Copied 100 of 4,213 selected transactions (only the loaded rows)."; must-not-pass test. |
+| T4 | Medium | e | Eight slices; focus restore with return focus, the workspace card and AccountCombobox each alone; about 10.5 days. |
+| T5 | Medium | e | `CacheBounds.maxListPages` with previous-page reads (SQ7); an invalidation refetches only the kept pages; P13, P14. |
+| T6 | Medium | c | Timing checks on a production-built perf specimen; shell and router contracts in a gallery shell harness; routes on the built app. |
+| T7 | Medium | e | SQ5 amount key and SQ6 (every filter input, `text`'s fields, "unbalanced" from Beancount through the engine); S0226 depends on it; text handed to the orchestrator for shared-layer §5. |
+| T8 | Medium | e | `decideSave` decides "not on screen" from the draft per step; cross-check only changed and removed entries by `key_digest` (SQ2). |
+| T9 | Medium | e | `meta.errors: 'state'`; page-end failures only at the table's end; `CURSOR_STALE` inside the query function; must-not-pass tests. |
+| T10 | Low | e | `format.ts` over `Intl.NumberFormat` and `BigInt`; ADR-0023 dated note and BL-0381. |
+| O1-O8 | overflow | | Adopted: plain-notation Money; bytes-it-protects lines; the `v-memo` input contract; page keys vs the shell's chords; spacer ARIA; one generation and one count source; the card's focus hand-off; Reset with Undo. |
+
+- **The reviewer's three questions** were not relayed to the author with the findings, so Part B does not answer them yet; asked for in the hand-off report.
 
 ## Retro
