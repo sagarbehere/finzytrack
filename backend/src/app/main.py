@@ -365,7 +365,7 @@ def build_user_container(args: Args, folder: AppFolder, log: EventSink, app_vers
     # The open workspace's container (S0204): the record tells the slot each open and close, as it tells the queue and
     # the plan store, so a workspace is served only while its container exists (ADR-0063)
     floors = GenerationFloors(registry)
-    # S0205: each open's container runs the focus check through the queue (`GET /api/w/{ws}/version`)
+    # S0205: each open's container runs the focus check through the queue (the operation `workspace.version`)
     checks = Checks(jobs, clock, args.app_local_data.resolve())
     slot = WorkspaceSlot(args.app_cache.resolve(), floors, checks)  # the folder the engine publishes under
     workspaces = OpenWorkspace(

@@ -9,8 +9,9 @@ the MCP adapter will call in process (S-M), and what the operations' tests call 
    gate again (a switch's close since: the gate's refusal) and is otherwise a wiring bug (`INTERNAL`);
 3. **the run, on a worker thread** (EP-25: the event loop only awaits), through the edge's `offload`; a joined
    operation's concurrent calls share one run until it marks itself started (`CheckJoin`, S0205 V1);
-4. on a worker thread again (the same one, for an operation that is not joined): **the gate asked again** (S0204: a
-   read that ended after its workspace's open ended is the gate's refusal, never its data), then **the same open**
+4. on a worker thread again (the same one, for an operation that is not joined), **for a `query` or a `propose`
+   only** (`GATED_AFTER_RUN`; a `stage` or an `apply` keeps the outcome its run had): **the gate asked again** (S0204:
+   a read that ended after its workspace's open ended is the gate's refusal, never its data), then **the same open**
    (`same_open`: after A→B→A the answer is `MIRROR_UNAVAILABLE {busy}`, try again). An operation's
    `WORKSPACE_NOT_OPEN` while the gate serves this very open again (a quiesce that ended its job, then Stay; S0205 V4)
    is `{busy}` too. A read that got nothing (`ReadUnavailable`) is logged by reason and answered
@@ -32,7 +33,7 @@ from __future__ import annotations
 from collections.abc import Awaitable, Callable, Mapping
 from dataclasses import dataclass
 from functools import partial
-from typing import Any, Protocol, cast
+from typing import Any, Final, Protocol, cast
 
 from pydantic import BaseModel, ValidationError
 
@@ -79,6 +80,13 @@ class OpsHost(Protocol):
     def workspace(self, key: str, /) -> WorkspaceContainer | None: ...
 
     def current_workspace(self) -> Current: ...
+
+
+GATED_AFTER_RUN: Final = frozenset({"query", "propose"})
+"""The kinds whose answer is replaced by the gate's refusal when their open ended during the run (step 4): a query's
+rows and a propose's plan are of an open that has ended (the plan expires unused, nothing is written). A `stage` or an
+`apply` has an outcome that happened (a staged session, a saved change): it stands as the run answered it, never
+replaced by `WORKSPACE_NOT_OPEN` or "try again" (S0228's architecture read, T1)."""
 
 
 class NoWorkspaceContainer(RuntimeError):
@@ -174,7 +182,7 @@ class Dispatcher:
         """Steps 4-6, on a worker thread; raises the refusal."""
         with bound_context(correlation_id=rid, ws=admitted.key if admitted is not None else None):
             try:
-                if admitted is not None:
+                if admitted is not None and op.kind in GATED_AFTER_RUN:
                     self._still_served(admitted, outcome)
                 match outcome:
                     case _Raised(exception=ReadUnavailable() as unavailable):

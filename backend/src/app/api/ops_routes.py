@@ -4,9 +4,12 @@ One route per registered operation (`app.ops.registry.Registry`), and no other w
 
 - a workspace operation (`ledger`, `config`) is on `workspace_router()` at `/api/w/{ws}/ops/<name>`: a `GatedRoute`, so
   the gate runs before the body is read or any dependency (S0046 F1, F4); an app operation is at `/api/ops/<name>`;
-- a `query` is `GET`, its flat input in the query string (an unknown parameter is refused: inputs forbid extra
-  fields); a query declared `transport="post"`, a `propose` and a `stage` are `POST` with the input as the JSON body
-  and `x-ft-writes: none`; `changes.apply` (S-W1) will be the one `x-ft-writes: ledger`;
+- a `query` is `GET`, its flat input in the query string. An unknown parameter is refused (`VALIDATION_FAILED`) only
+  for an operation whose input has fields (inputs forbid extra fields): one with no input takes no query model, so
+  an unknown parameter there is ignored, as every hand-written route ignores one (S0228 verifier V3). `ledger.errors`
+  refuses one since S0228, where its hand-written route ignored it: an intended change;
+- a query declared `transport="post"`, a `propose` and a `stage` are `POST` with the input as the JSON body and
+  `x-ft-writes: none`; `changes.apply` (S-W1) will be the one `x-ft-writes: ledger`;
 - the declared answer is the envelope of the operation's output, and the error envelope for every other status;
 - the handler hands the call to the `Dispatcher` (`app.ops.dispatcher`), which runs it on a worker thread and returns
   the envelope's bytes encoded there (BL-0126), so FastAPI encodes nothing on the event loop.

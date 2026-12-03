@@ -10,7 +10,8 @@ row's keys and id (`Cursor`). Reading a cursor back (`decode_cursor`) refuses:
 - a cursor from another generation (the ledger changed since the page was read): `CURSOR_STALE` (retryable: start
   again from the first page).
 
-The text is base64url (no padding) of a compact JSON array `[1, op, filters, generation, keys, last_id]`. It is not
+The text is base64url without padding, read strictly (only `A-Z a-z 0-9 - _`; S0228 verifier V2), of a compact JSON
+array `[1, op, filters, generation, keys, last_id]`. It is not
 signed: a client that builds one by hand can only ask for a page after keys of its choosing, which every list binds as
 SQL parameters (§5: bound parameters only), so a forged cursor reads nothing a first page with other keys would not.
 Stated limit: a cursor decoded against a generation number that the floor reset between sessions (publish.md §3) is
@@ -23,6 +24,7 @@ import base64
 import binascii
 import hashlib
 import json
+import re
 from collections.abc import Mapping
 from dataclasses import dataclass
 from typing import Final, cast
@@ -44,6 +46,8 @@ __all__ = [
 ]
 
 FORMAT: Final = 1
+ALPHABET: Final = re.compile(r"[A-Za-z0-9_-]+")
+"""base64url without padding: any other character (`+`, `/`, `=`, a space, junk) is not one of ours (S0228 V2)."""
 MAX_CURSOR_CHARS: Final = 4096
 MAX_LIMIT: Final = 1000
 DEFAULT_LIMIT: Final = 100
@@ -104,10 +108,10 @@ def decode_cursor(text: str, *, op: str, filters: str, generation: int) -> Curso
 
 
 def _parse(text: str) -> Cursor | None:
-    if not 0 < len(text) <= MAX_CURSOR_CHARS or not text.isascii():
+    if not 0 < len(text) <= MAX_CURSOR_CHARS or not ALPHABET.fullmatch(text):
         return None
     try:
-        raw = base64.urlsafe_b64decode(text + "=" * (-len(text) % 4))
+        raw = base64.b64decode(text.replace("-", "+").replace("_", "/") + "=" * (-len(text) % 4), validate=True)
         value: object = json.loads(raw.decode("ascii"), parse_float=_no_float, parse_constant=_no_float)
     except (binascii.Error, ValueError):  # not base64, not ASCII, not JSON, a float (UnicodeDecodeError is one)
         return None

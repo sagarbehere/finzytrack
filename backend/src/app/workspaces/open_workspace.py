@@ -105,12 +105,14 @@ class OpenWorkspace:
 
     def current(self) -> Current:
         """The open workspace, as the gate serves it now (S0228, `workspaces.current`); in memory, no wait. A key the
-        gate would refuse is never named: a first open is served by the record before the registry holds its row
-        (`app.boot.opening`, step 3), and until then the gate answers `WORKSPACE_UNKNOWN` for it, so this answers
-        none (S0228: found by the real-engine dispatcher test)."""
+        gate would refuse is never named: the open of a new folder (the boot's, or a switch's) is served by the record
+        before the registry holds its row (`app.boot.opening`, step 3), and until then the gate answers
+        `WORKSPACE_UNKNOWN` for it. That open has not ended yet (it is undone when the row cannot be written), so the
+        answer is "none open, an open under way": `Current(None, switching=True)`, never "nothing under way" (S0228
+        verifier V1)."""
         now = current(self._record.phase)
         if now.key is not None and not self._registry.registered(now.key):
-            return Current(None, switching=False)
+            return Current(None, switching=True)
         return now
 
     def handle(self, event: Event) -> tuple[Effect, ...]:

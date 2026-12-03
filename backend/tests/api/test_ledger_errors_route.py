@@ -194,6 +194,13 @@ def test_a_limit_outside_one_to_the_cap_is_refused_before_anything_is_read(rig: 
     assert rig.pins == []
 
 
+def test_an_unknown_parameter_is_refused_before_anything_is_read(rig: Rig) -> None:
+    """S0228 (verifier V3): the operation's input forbids extra fields; the hand-written route ignored one."""
+    r = rig.app_client().get(URL, params={"limt": 5})
+    assert (r.status_code, body(r)["error"]["code"]) == (422, "VALIDATION_FAILED")
+    assert rig.pins == []
+
+
 def test_the_cap_itself_is_accepted(rig: Rig) -> None:
     assert rig.app_client().get(URL, params={"limit": MAX_LIMIT}).status_code == 200
 

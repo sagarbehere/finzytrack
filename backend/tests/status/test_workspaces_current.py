@@ -13,7 +13,16 @@ import pytest
 from app.platform.engine_jobs.recovery import Report
 from app.platform.engine_jobs.scheduler import Done
 from app.workspaces.access import Current, NotOpen, Open, Unknown, WorkspaceKey
-from app.workspaces.open_record import Closing, NotRun, Serving, Shut, WorkspaceLoaded, current
+from app.workspaces.open_record import (
+    Closing,
+    CurrentClosed,
+    NotRun,
+    Serving,
+    Shut,
+    SwitchStarted,
+    WorkspaceLoaded,
+    current,
+)
 from app.workspaces.open_workspace import OpenWorkspace
 from tests.api.support import FakeContainer, FixedAccess, body, client, create_app
 
@@ -49,6 +58,15 @@ def test_the_operation_answers_the_open_key_or_none(gate: object, workspace: str
     assert container.workspaces.asked == []  # it passes no gate
 
 
+KB = WorkspaceKey("000000000000000b")
+
+
+def recover(gate: OpenWorkspace) -> None:
+    run = gate.begin_recovery()
+    assert isinstance(run, int)
+    gate.finish_recovery(run, Done(Report(listed=True)))
+
+
 class Registered:
     def __init__(self) -> None:
         self.keys: set[str] = set()
@@ -58,17 +76,37 @@ class Registered:
 
 
 def test_a_served_key_the_registry_does_not_hold_yet_is_not_named() -> None:
-    """A first open is served by the record before the registry holds its row (`app.boot.opening` step 3); the gate
-    answers `WORKSPACE_UNKNOWN` for it meanwhile, so `current` names no key the gate would refuse (S0228: seen by the
-    real-engine dispatcher test, which asked `ledger.errors` with the key at once)."""
+    """A first open (the boot's) is served by the record before the registry holds its row (`app.boot.opening` step
+    3); the gate answers `WORKSPACE_UNKNOWN` for it meanwhile, so `current` names no key the gate would refuse (S0228:
+    seen by the real-engine dispatcher test, which asked `ledger.errors` with the key at once), and says an open is
+    under way (verifier V1)."""
     registry = Registered()
     gate = OpenWorkspace(registry, ())
-    run = gate.begin_recovery()
-    assert isinstance(run, int)
-    gate.finish_recovery(run, Done(Report(listed=True)))
+    recover(gate)
     gate.handle(WorkspaceLoaded(K, None, "/L/main.beancount"))
-    assert gate.current() == Current(None, switching=False)
+    assert gate.current() == Current(None, switching=True)  # the open is still under way (S0228 verifier V1)
     assert gate.access(K) == Unknown()
     registry.keys.add(K)
     assert gate.current() == Current(K, switching=False)
     assert gate.access(K) == Open(K)
+
+
+def test_V1_a_switch_to_a_new_folder_is_under_way_until_its_row_is_written() -> None:
+    """S0228 verifier V1 (Medium, a): a switch from K to a new folder KB; between `WorkspaceLoaded(KB)` and the
+    registry's row, `current` answered "nothing open, nothing under way", which is false: the switch has not ended
+    (its open is undone when the row cannot be written)."""
+    registry = Registered()
+    registry.keys.add(K)
+    gate = OpenWorkspace(registry, ())
+    recover(gate)
+    gate.handle(WorkspaceLoaded(K, None, "/L/main.beancount"))
+    assert gate.current() == Current(K, switching=False)
+    gate.handle(SwitchStarted())
+    assert gate.current() == Current(None, switching=True)
+    gate.handle(CurrentClosed())
+    assert gate.current() == Current(None, switching=True)
+    recover(gate)
+    gate.handle(WorkspaceLoaded(KB, None, "/M/main.beancount"))
+    assert gate.current() == Current(None, switching=True)
+    registry.keys.add(KB)
+    assert gate.current() == Current(KB, switching=False)

@@ -96,6 +96,13 @@ def b64(value: list[Any] | dict[str, Any]) -> str:
         b64([1, "transactions.list", DIGEST, 7, [], None]),  # no last id
         b64({"op": "transactions.list"}),
         base64.urlsafe_b64encode(b"\xff\xfe").decode(),
+        # S0228 verifier V2: characters outside base64url, which a lenient decoder drops
+        encode_cursor(CURSOR)[:5] + "!!*$" + encode_cursor(CURSOR)[5:],
+        encode_cursor(CURSOR)[:5] + " " + encode_cursor(CURSOR)[5:],
+        encode_cursor(CURSOR).replace("-", "+").replace("_", "/")
+        if any(c in encode_cursor(CURSOR) for c in "-_")
+        else encode_cursor(CURSOR) + "+",
+        encode_cursor(CURSOR) + "==",
     ],
 )
 def test_a_text_that_is_not_one_of_our_cursors_is_a_mismatch(text: str) -> None:
@@ -174,3 +181,16 @@ def test_a_cursor_of_another_list_through_the_api_is_a_mismatch() -> None:
     assert r.status_code == 422
     error = body(r)["error"]
     assert (error["code"], error["retryable"]) == ("CURSOR_MISMATCH", False)
+
+
+def test_V2_a_cursor_spelled_in_standard_base64_is_not_ours() -> None:
+    """S0228 verifier V2: the same bytes spelled with `+` and `/` (standard base64) decode under a lenient reader;
+    ours reads base64url only."""
+    cursor = next(
+        c
+        for c in (Cursor("transactions.list", DIGEST, 7, (), "?~>" * n) for n in range(1, 50))
+        if any(ch in encode_cursor(c) for ch in "-_")
+    )
+    text = encode_cursor(cursor)
+    assert decode_cursor(text, op="transactions.list", filters=DIGEST, generation=7) == cursor
+    assert code(text.translate(str.maketrans("-_", "+/")), generation=7) == ErrorCode.CURSOR_MISMATCH

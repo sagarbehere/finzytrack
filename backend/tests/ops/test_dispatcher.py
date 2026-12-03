@@ -16,6 +16,7 @@ from __future__ import annotations
 import asyncio
 import threading
 from collections.abc import Callable
+from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 
@@ -26,7 +27,7 @@ from pydantic import BaseModel, ConfigDict, Field
 from app.domain.errors import DomainError
 from app.ops.context import OpContext, ReadUnavailable
 from app.ops.dispatcher import Dispatcher, NoWorkspaceContainer, UndeclaredErrorCode, WorkspaceForAppOperation
-from app.ops.op import Caller, NoInput, query
+from app.ops.op import Caller, NoInput, Op, query
 from app.ops.registry import Registry
 from app.platform.errors import ErrorCode, MirrorUnavailableDetails, WorkspaceNotOpenDetails, error
 from app.platform.observability.events import MIRROR_READ_UNAVAILABLE, OP_UNDECLARED_ERROR
@@ -325,3 +326,44 @@ def test_a_joined_operations_concurrent_calls_share_one_run_until_it_starts(rig:
     assert runs == [1]  # one run for all three
     assert [a.envelope.data for a in answers] == [Out(n=1)] * 3
     assert len({a.envelope.meta.request_id for a in answers}) == 3  # each its own envelope
+
+
+# -- the after-run rule follows the kind (S0228's architecture read, T1) -----------------------------------------------
+
+
+@dataclass(frozen=True, slots=True)
+class UncheckedRegistry(Registry):
+    """A test-only seam: a registry that skips the rules, so an `apply` is dispatched before S-W1 serves the kind."""
+
+    def __post_init__(self) -> None:
+        object.__setattr__(self, "ops", tuple(self.ops))
+
+
+@pytest.mark.parametrize("kind", ["stage", "apply"])
+def test_T1_a_stage_or_apply_outcome_stands_when_the_open_ends_during_its_run(rig: Rig, kind: Any) -> None:
+    """A change that happened is never answered `WORKSPACE_NOT_OPEN` or "try again": its outcome stands."""
+
+    def switch() -> None:
+        rig.gate.outcome = NotOpen(None, switching=True)
+
+    rig.side = switch
+    applied = Op("test.read", 1, kind, "ledger", "s", Limit, Out, (), rig.run)
+    answered = rig.call(registry=UncheckedRegistry((applied,)))
+    assert answered.envelope.data == Out(n=1)
+    rig.gate.outcome = Open(K)
+
+    def reopen() -> None:
+        rig.host.containers[K] = WorkspaceContainer(K, rig.folder, rig.floors)
+
+    rig.side = reopen
+    assert rig.call(registry=UncheckedRegistry((applied,))).envelope.data == Out(n=1)
+
+
+def test_T1_a_query_of_the_same_run_is_refused(rig: Rig) -> None:
+    """Beside it, the must-not-pass: the same switch during a query's run is the gate's refusal."""
+
+    def switch() -> None:
+        rig.gate.outcome = NotOpen(None, switching=True)
+
+    rig.side = switch
+    assert code_of(rig) == ErrorCode.WORKSPACE_NOT_OPEN
