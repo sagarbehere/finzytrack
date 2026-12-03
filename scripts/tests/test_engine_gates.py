@@ -13,11 +13,14 @@ import os
 import shutil
 import stat
 import subprocess
+import sys
 import tempfile
 import unittest
 from pathlib import Path
 
 REPO = Path(__file__).resolve().parents[2]
+sys.path.insert(0, str(REPO / "scripts"))
+import git_env  # noqa: E402
 PASSING = "import sys\nsys.exit(0)\n"
 # A stand-in ruff: appends its arguments to ruff.log beside it; exits 1 for the subcommand named in FAIL_SUBCOMMAND.
 FAKE_RUFF = """#!/usr/bin/env python3
@@ -37,7 +40,7 @@ class PreCommitEngineBlock(unittest.TestCase):
         self.env = {**os.environ, "GIT_CONFIG_NOSYSTEM": "1", "GIT_CONFIG_GLOBAL": str(base / "gitconfig"),
                     "GIT_AUTHOR_NAME": "t", "GIT_AUTHOR_EMAIL": "t@example.com", "GIT_COMMITTER_NAME": "t",
                     "GIT_COMMITTER_EMAIL": "t@example.com"}
-        for k in ("GIT_DIR", "GIT_WORK_TREE", "GIT_INDEX_FILE", "GIT_NO_REPLACE_OBJECTS", "FAIL_SUBCOMMAND"):
+        for k in (*git_env.LOCATING, *git_env.KEPT, "FAIL_SUBCOMMAND"):  # S0229: every locating variable
             self.env.pop(k, None)
         self.repo = base / "repo"
         self.repo.mkdir()

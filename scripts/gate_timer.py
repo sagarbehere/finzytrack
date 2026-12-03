@@ -16,6 +16,12 @@ Usage (the pre-push hook's `run` function, and its time report at the end):
                                          run one check; exit 0 only when it ran and passed
   python3 scripts/gate_timer.py report <hook>   this hook run's check times against their usual
 
+Every check starts without git's repository-locating variables (S0229, `scripts/git_env.py`): inside a linked worktree
+git runs a hook with an absolute GIT_DIR, and a test's `git -C <scratch>` would then reach the real repository. Every
+check of the pre-push hook and the Stop hook starts here, so this is where they are cleared; a check finds the
+repository from its working folder (the pre-push hook's precondition, `check_push.py`, refuses a GIT_DIR that names
+another repository than the one found there).
+
 The history lives in the clone's git directory (`git rev-parse --git-path finzytrack`), never in the tree. Agents
 can write it: a forged history can raise a limit (weaker hang detection) or lower it (a false failure), never make a
 failing check pass. A deleted or unreadable history means no limit until the check has passed MIN_SAMPLES times.
@@ -34,6 +40,20 @@ import tempfile
 import time
 from dataclasses import dataclass
 from pathlib import Path
+
+
+def _load_git_env():
+    """scripts/git_env.py beside this file, under a private module name (this file is also loaded by path)."""
+    import importlib.util  # noqa: PLC0415
+
+    spec = importlib.util.spec_from_file_location("_gate_timer_git_env", Path(__file__).with_name("git_env.py"))
+    assert spec and spec.loader
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module
+
+
+git_env = _load_git_env()
 
 K = 8  # a check over K times its usual time is treated as hung (S0034 verifier F2: concurrent runs, see the journal)
 N = 5  # usual time = the median of the last N green runs
@@ -165,7 +185,8 @@ def run_check(cmd: list[str], cwd: Path, timeout: float | None, capture: bool) -
         _Held.signals = held = []  # a stop signal from here until the check is held waits (BL-0098)
         try:
             proc = subprocess.Popen(cmd, cwd=cwd, stdin=subprocess.DEVNULL, stdout=out,
-                                    stderr=subprocess.STDOUT if capture else None, start_new_session=True)
+                                    stderr=subprocess.STDOUT if capture else None, start_new_session=True,
+                                    env=git_env.scrubbed())  # S0229: no check inherits a hook's GIT_DIR
         except BaseException as exc:
             _Held.signals = None
             if held:

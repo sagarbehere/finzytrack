@@ -109,7 +109,7 @@ class OpenWorkspace:
         before the registry holds its row (`app.boot.opening`, step 3), and until then the gate answers
         `WORKSPACE_UNKNOWN` for it. That open has not ended yet (it is undone when the row cannot be written), so the
         answer is "none open, an open under way": `Current(None, switching=True)` (S0228 verifier V1). Known gap
-        (S0228 round 2, F1; BL-0385, fixed in S0229): during the boot's first open, before its load ends
+        (S0228 round 2, F1; BL-0385, fixed in S0230): during the boot's first open, before its load ends
         (`WorkspaceLoaded`), the record is shut with no switch, so this answers `Current(None, switching=False)`
         although an open is under way; a switch's open before its load answers `switching=True`."""
         now = current(self._record.phase)

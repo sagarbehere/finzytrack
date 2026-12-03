@@ -18,6 +18,7 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
+import git_env  # noqa: E402
 import mutants  # noqa: E402
 
 CHECK = "def accepts(x):\n    return x > 0\n"
@@ -32,7 +33,8 @@ WEAK_TESTS = "import sys\nfrom check import accepts\nsys.exit(0 if accepts(1) el
 
 
 def git(repo: Path, *args: str) -> None:
-    subprocess.run(["git", "-C", str(repo), *args], check=True, capture_output=True)
+    # S0229 (the escape): its own environment, so a hook's GIT_DIR never turns `-C repo` into the real repository
+    subprocess.run(["git", "-C", str(repo), *args], check=True, capture_output=True, env=git_env.isolated())
 
 
 def make_repo(root: Path, files: dict[str, str], *, commit: bool = True) -> Path:
@@ -429,7 +431,7 @@ class Copy(unittest.TestCase):
         (repo / "A").symlink_to("..")
         git(repo, "add", "-A")
         blob = subprocess.run(["git", "-C", str(repo), "hash-object", "-w", "--stdin"], input=b"planted\n",
-                              check=True, capture_output=True).stdout.decode().strip()
+                              check=True, capture_output=True, env=git_env.isolated()).stdout.decode().strip()
         git(repo, "update-index", "--add", "--cacheinfo", f"100644,{blob},a/repo/planted.txt")
         git(repo, "commit", "-q", "-m", "base", "--no-verify")
         (repo / "planted.txt").write_text("planted\n")  # what a/repo/planted.txt reads through A here

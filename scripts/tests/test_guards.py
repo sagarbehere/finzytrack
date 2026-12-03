@@ -16,6 +16,9 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[2] / ".claude/hooks"))
 
 import guards  # noqa: E402
 
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+import git_env  # noqa: E402
+
 
 class GuardBase(unittest.TestCase):
     """Stand-ins in a temp folder: the live data folder, the legacy and release/0.2.x worktrees, the repository."""
@@ -657,7 +660,7 @@ class ConfigWorktree(GuardBase):
 
 def git(*args: str, cwd: Path) -> str:
     """git with no global or system config (the user's hooks or settings never reach the temp repository)."""
-    env = {**os.environ, "GIT_CONFIG_NOSYSTEM": "1", "GIT_CONFIG_GLOBAL": os.devnull}
+    env = git_env.isolated()  # S0229: no GIT_DIR of a hook reaches it
     return subprocess.run(["git", "-c", "user.name=t", "-c", "user.email=t@example.invalid", *args], cwd=cwd, env=env,
                           text=True, capture_output=True, check=True).stdout.strip()
 
