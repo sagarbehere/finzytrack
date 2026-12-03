@@ -79,3 +79,16 @@ Written at base eedb4266 before any edit (PROCESS.md §3 step 2), after `orient`
 | V4 | Low | d | Stale route names: `ARCHITECTURE.md` (§3.2's focus check and load-errors lines), `app/main.py`, `app/mirror/reader.py`, and `engine-jobs.md`'s §1 line, now the `/ops/` paths. |
 | T1 | High | a (latent) | The dispatcher's after-run rules ignored the kind: a `stage` or `apply` outcome that happened would have been answered `WORKSPACE_NOT_OPEN` or "try again". Now per kind (`GATED_AFTER_RUN`); `test_T1_a_stage_or_apply_outcome_stands_when_the_open_ends_during_its_run` beside `test_T1_a_query_of_the_same_run_is_refused`. |
 
+- Round 2 (fresh, on the fix range), head 85c95363: PASS WITH FINDINGS (F1 Medium, a, pre-existing; F2-F5 Low). Repros in the session scratchpad (`s0228r2/test_r2_attacks.py`). Dispositions are tests and docs only (the orchestrator's ruling), so no further round.
+
+| ID | Severity | Class | Disposition |
+|---|---|---|---|
+| F1 | Medium | a | During the boot's first open, before its load ends, `workspaces.current` answers `{null, switching: false}` (pre-existing on 12b1322b): carried to S0229 as BL-0385 (repro `test_boot_open_sequence_is_consistent`); `OpenWorkspace.current`'s and `Current`'s docstrings now state the gap; the verifier's `test_not_recorded_undo_ends_with_nothing_under_way` added. |
+| F2 | Low | c | No test pinned `propose` in the gated-after-run set: `test_F2_a_propose_answer_is_refused_when_its_open_ends_during_the_run` (kills `frozenset({"query"})`). |
+| F3 | Low | d | The paging docstring said "read strictly"; it now says non-canonical trailing padding bits are accepted and decode to the same cursor. |
+| F4 | Low | c | Two V2 cases did not discriminate (a single space and `+` change the padding, so the lenient decoder refused them too): replaced by four spaces and four whitespace characters, each checked to be accepted by 12b1322b's decoder; `+` and `/` stay in `test_V2_a_cursor_spelled_in_standard_base64_is_not_ours`. |
+| F5 | Low | d | Old route spellings in `ARCHITECTURE.md` §9.1 step 5 and `publish.md`'s Orientation, now the `/ops/` paths. |
+
+## Retro
+- Build about 170 min, fix about 60 min, 2 verifier rounds plus the architecture read, findings 1H (T1, latent)/2M (V1, F1)/7L. Cheaper gate: T1 and V1 were both "what does an answer mean when its open ends mid-call", the brief's Neighbours "stale or racing" heading listed the switch cases for reads only and never asked the question per operation kind. Process checks: capabilities 1 catch / 0 false positive (rows naming the deleted route files), invariants 1 catch / 0 false positive (a parametrize over the registry in an enforcement file), push gate's docs inventory (meta-tests) 1 catch / 0 false positive (two new readers of `surface.toml`), generated 0 / 0, gate timer 0 / 0.
+- For the owner's batch: the backend now has one operations contract (S2); agents' read paths (`query.sql`, `query.schema`, `workspaces.current`) exist, and one gap in `workspaces.current` at boot is BL-0385 for S0229.

@@ -108,8 +108,10 @@ class OpenWorkspace:
         gate would refuse is never named: the open of a new folder (the boot's, or a switch's) is served by the record
         before the registry holds its row (`app.boot.opening`, step 3), and until then the gate answers
         `WORKSPACE_UNKNOWN` for it. That open has not ended yet (it is undone when the row cannot be written), so the
-        answer is "none open, an open under way": `Current(None, switching=True)`, never "nothing under way" (S0228
-        verifier V1)."""
+        answer is "none open, an open under way": `Current(None, switching=True)` (S0228 verifier V1). Known gap
+        (S0228 round 2, F1; BL-0385, fixed in S0229): during the boot's first open, before its load ends
+        (`WorkspaceLoaded`), the record is shut with no switch, so this answers `Current(None, switching=False)`
+        although an open is under way; a switch's open before its load answers `switching=True`."""
         now = current(self._record.phase)
         if now.key is not None and not self._registry.registered(now.key):
             return Current(None, switching=True)

@@ -49,9 +49,10 @@ open whose mirror could not be published is refused, so the open workspace is al
 
 @dataclass(frozen=True, slots=True)
 class Current:
-    """The instance's open workspace (`key`; None: none is) and whether a switch is under way: what an agent asks first
-    (`workspaces.current`, S0228; shared-layer §4.2). It names a workspace to address, never one a request is served
-    in instead of the one it names (ADR-0018)."""
+    """The instance's open workspace (`key`; None: none is) and whether a switch or an open is under way
+    (`switching`): what an agent asks first (`workspaces.current`, S0228; shared-layer §4.2). It names a workspace to
+    address, never one a request is served in instead of the one it names (ADR-0018). Known gap (BL-0385): during the
+    boot's first open, before its load ends, `switching` is False (`OpenWorkspace.current`)."""
 
     key: WorkspaceKey | None
     switching: bool

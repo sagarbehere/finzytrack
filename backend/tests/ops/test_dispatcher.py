@@ -367,3 +367,16 @@ def test_T1_a_query_of_the_same_run_is_refused(rig: Rig) -> None:
 
     rig.side = switch
     assert code_of(rig) == ErrorCode.WORKSPACE_NOT_OPEN
+
+
+def test_F2_a_propose_answer_is_refused_when_its_open_ends_during_the_run(rig: Rig) -> None:
+    """S0228 round 2, F2: `propose` is gated after its run like a query (its plan just expires)."""
+
+    def switch() -> None:
+        rig.gate.outcome = NotOpen(None, switching=True)
+
+    rig.side = switch
+    proposed = Op("test.read", 1, "propose", "ledger", "s", Limit, Out, (), rig.run)
+    with pytest.raises(DomainError) as e:
+        rig.call(registry=UncheckedRegistry((proposed,)))
+    assert e.value.code == ErrorCode.WORKSPACE_NOT_OPEN

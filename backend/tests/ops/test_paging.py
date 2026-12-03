@@ -98,10 +98,10 @@ def b64(value: list[Any] | dict[str, Any]) -> str:
         base64.urlsafe_b64encode(b"\xff\xfe").decode(),
         # S0228 verifier V2: characters outside base64url, which a lenient decoder drops
         encode_cursor(CURSOR)[:5] + "!!*$" + encode_cursor(CURSOR)[5:],
-        encode_cursor(CURSOR)[:5] + " " + encode_cursor(CURSOR)[5:],
-        encode_cursor(CURSOR).replace("-", "+").replace("_", "/")
-        if any(c in encode_cursor(CURSOR) for c in "-_")
-        else encode_cursor(CURSOR) + "+",
+        # four spaces keep the length's padding, so a lenient decoder drops them and reads the cursor (S0228 R2 F4;
+        # `+` and `/` are `test_V2_a_cursor_spelled_in_standard_base64_is_not_ours`'s)
+        encode_cursor(CURSOR)[:5] + "    " + encode_cursor(CURSOR)[5:],
+        encode_cursor(CURSOR)[:5] + "\n\t\n\t" + encode_cursor(CURSOR)[5:],
         encode_cursor(CURSOR) + "==",
     ],
 )

@@ -24,7 +24,7 @@
 | # | Slice | Weight | After it, the owner can |
 |---|---|---|---|
 | S1 | S-L dev launcher (**done**, S0216, 2026-12-03) | Light | start v0.4 with one command on a copy of the ledger: `python3 scripts/dev_launch.py --from-ledger <main.beancount> --workspace <new folder>` |
-| S2 | S-O operations kernel (with the architecture read; in progress, S0228) | Light | (base for everything) |
+| S2 | S-O operations kernel (with the architecture read; **done**, S0228, 2026-12-03) | Light | (base for everything) |
 | S3 | S-Q list reads and exact totals | Light, Full for totals | (data for screens and agents) |
 | S4 | S-U1 UI foundations (one mock-up with S9); the shared table built to the transaction grid's design (`design/specs/verticals/A-transactions.md`); Query leaves the sidebar (owner's note, 2026-12-03) | Light | (table, filters, drill-down, number formats in the gallery) |
 | S5 | S-M MCP adapter, "Allow AI agents" off by default | Security | ask Claude Desktop anything about the ledger |

@@ -10,8 +10,9 @@ row's keys and id (`Cursor`). Reading a cursor back (`decode_cursor`) refuses:
 - a cursor from another generation (the ledger changed since the page was read): `CURSOR_STALE` (retryable: start
   again from the first page).
 
-The text is base64url without padding, read strictly (only `A-Z a-z 0-9 - _`; S0228 verifier V2), of a compact JSON
-array `[1, op, filters, generation, keys, last_id]`. It is not
+The text is base64url without padding, of a compact JSON array `[1, op, filters, generation, keys, last_id]`. Its
+reading refuses every character outside `A-Z a-z 0-9 - _` (S0228 verifier V2); it accepts non-canonical trailing
+padding bits (a last character the encoder never writes), which decode to the same cursor (S0228 round 2, F3). It is not
 signed: a client that builds one by hand can only ask for a page after keys of its choosing, which every list binds as
 SQL parameters (§5: bound parameters only), so a forged cursor reads nothing a first page with other keys would not.
 Stated limit: a cursor decoded against a generation number that the floor reset between sessions (publish.md §3) is

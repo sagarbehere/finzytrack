@@ -20,6 +20,7 @@ from app.workspaces.open_record import (
     Serving,
     Shut,
     SwitchStarted,
+    SwitchStopped,
     WorkspaceLoaded,
     current,
 )
@@ -110,3 +111,17 @@ def test_V1_a_switch_to_a_new_folder_is_under_way_until_its_row_is_written() -> 
     assert gate.current() == Current(None, switching=True)
     registry.keys.add(KB)
     assert gate.current() == Current(KB, switching=False)
+
+
+def test_not_recorded_undo_ends_with_nothing_under_way() -> None:
+    """S0228 round 2 (the verifier's): an open whose registry row could not be written is undone
+    (`app.boot.opening._not_recorded`: switch started, current closed, switch stopped); afterwards nothing is open and
+    nothing is under way."""
+    registry = Registered()
+    gate = OpenWorkspace(registry, ())
+    recover(gate)
+    gate.handle(WorkspaceLoaded(K, None, "/L/main.beancount"))
+    assert gate.current() == Current(None, switching=True)
+    for event in (SwitchStarted(), CurrentClosed(), SwitchStopped()):
+        gate.handle(event)
+    assert gate.current() == Current(None, switching=False)
