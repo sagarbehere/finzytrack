@@ -420,9 +420,10 @@ PRECISE = 'option "use_precise_interpolation" "TRUE"\n'
 
 
 def test_a_ledger_with_precise_interpolation_gets_no_false_rounding_warning(tmp_path: Path) -> None:
-    """INV-02: with the option on, Beancount fills a blank leg to the finest tolerance its postings show (`mode="min"`
-    in `booking_full._book`), here 0.001 from `0.005 USD`, not 0.01 from `...45.67 USD`. The sum has 28 digits, so the
-    filled-in check judges the leg; its exact amount must be Beancount's fill, or the leg warns falsely."""
+    """INV-02: with the option on, Beancount fills a blank leg with the finest tolerance its postings show (`mode="min"`
+    in `booking_full._book`): 0.0005 from `0.005 USD`, not 0.005 from `...45.67 USD`, so it rounds to 0.001, not 0.01.
+    The sum has 28 digits, so the filled-in check judges the leg; its exact amount must be Beancount's fill, or the leg
+    warns falsely."""
     body = PRECISE + txn("Assets:Bank  1234567890123456789012345.67 USD", "Assets:Wallet  0.005 USD", "Equity:Opening")
     got = loaded(tmp_path, body)
     assert got.errors == []  # the option is Beancount's (3.2.0 reported "Invalid option")

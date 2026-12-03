@@ -543,7 +543,7 @@ as_of = "entry"
 origin = "v0.2.2"
 status = "decided"
 cites = ["ADR-0025", "ADR-0048"]
-note = "v0.2.2 added only commodities used as posting units; v0.4 also adds those seen only as a cost, price, price-directive or balance-assertion currency, so a join on any currency column finds its row. A code named only in metadata, an `open` directive's currency list or a `custom` directive has no row. Beancount 3.2.0's `options[\"commodities\"]` is empty, so it cannot serve as the list. Built since S0086 (BL-0120)."
+note = "v0.2.2 added only commodities used as posting units; v0.4 also adds those seen only as a cost, price, price-directive or balance-assertion currency, so a join on any currency column finds its row. A code named only in metadata, an `open` directive's currency list or a `custom` directive has no row. Beancount's `options[\"commodities\"]` is empty (3.2.0 and 3.2.3), so it cannot serve as the list. Built since S0086 (BL-0120)."
 
 [[table.column]]
 name = "code"

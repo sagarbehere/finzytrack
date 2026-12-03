@@ -89,7 +89,7 @@ Surface version 1. 18 tables, 126 columns: 121 from v0.2.2, 1 from v0.3.0, 4 fro
 - **One row is:** One commodity: every one declared with a `commodity` directive, and every one a posting uses as units, cost or price currency, a `price` directive names on either side, or a `balance` assertion counts in. Sorted by code. A code declared twice keeps the last declaration in entry order (Beancount reports the duplicate as an error; its own `getters.get_commodity_directives` and v0.2.2 keep the last too).
 - **As of:** entry
 - **Origin:** v0.2.2; **status:** decided; **cites:** ADR-0025, ADR-0048
-- **Note:** v0.2.2 added only commodities used as posting units; v0.4 also adds those seen only as a cost, price, price-directive or balance-assertion currency, so a join on any currency column finds its row. A code named only in metadata, an `open` directive's currency list or a `custom` directive has no row. Beancount 3.2.0's `options["commodities"]` is empty, so it cannot serve as the list. Built since S0086 (BL-0120).
+- **Note:** v0.2.2 added only commodities used as posting units; v0.4 also adds those seen only as a cost, price, price-directive or balance-assertion currency, so a join on any currency column finds its row. A code named only in metadata, an `open` directive's currency list or a `custom` directive has no row. Beancount's `options["commodities"]` is empty (3.2.0 and 3.2.3), so it cannot serve as the list. Built since S0086 (BL-0120).
 
 | Column | Type / format | Meaning | Source | Sign | Origin | Change from legacy | User SQL | Status |
 |---|---|---|---|---|---|---|---|---|
