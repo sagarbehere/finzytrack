@@ -6,7 +6,7 @@
 import type { Page } from '@playwright/test'
 
 import type { BootData, DriveNotice, SwitchData, WorkspacesData } from '../src/api/schemas'
-import { readyAnswer } from '../tests/unit/fixtures/boot'
+import { readyAfterUndoAnswer, readyAnswer } from '../tests/unit/fixtures/boot'
 import { switchAnswers as S } from '../tests/unit/fixtures/switch'
 import { workspacesAnswers as W } from '../tests/unit/fixtures/workspaces'
 import { expect, test } from './harness/fixtures'
@@ -61,6 +61,24 @@ function openedOnShare(): SwitchData {
   if (end?.workspace == null) throw new Error('no opened workspace in the fixture')
   return { ...S.OPENED, end: { ...end, workspace: { ...end.workspace, drive_notices: [SHARE] } } }
 }
+
+/** Every workspace's load errors: one error (registered after `noLoadErrors`, so it answers first). */
+async function oneLoadError(page: Page): Promise<void> {
+  await page.route('**/api/w/*/ledger/errors*', async (route) => {
+    const ws = /\/api\/w\/([^/]+)\//.exec(new URL(route.request().url()).pathname)?.[1] ?? null
+    const error = {
+      id: 1,
+      source_file: '/books/main.beancount',
+      line_number: 3,
+      message: 'Bad.',
+      error_type: 'ValidationError',
+    }
+    await route.fulfill({ json: { data: { total: 1, errors: [error] }, meta: { ...META, workspace_id: ws } } })
+  })
+}
+
+/** The band's lines, in order (the main region's status, a switch's screen, is not one of them). */
+const bandLines = (page: Page) => page.locator('[role="status"]:not(main [role="status"])')
 
 const notice = (page: Page, title: string) => page.getByRole('status').filter({ hasText: title })
 const active = (page: Page) => expect(page.getByRole('navigation', { name: 'Main' }).getByRole('link')).toHaveCount(9)
@@ -128,5 +146,50 @@ test.describe('[CAP-NOTIFY-SERVER] [INV-33] the drive notices follow the workspa
     await expect(band).toHaveCount(2)
     await expect(band.nth(0)).toContainText('Your ledger has 1 error.')
     await expect(band.nth(1)).toContainText(USB_TITLE)
+  })
+
+  // S0212 fix round 2: every data notice ranks above the drive notice, though the drive notice arrived with the answer
+  test("the boot's undone save and the load errors rank above the drive notice", async ({ page }) => {
+    if (readyAfterUndoAnswer.workspace === null) throw new Error('no workspace in the fixture')
+    const answer: BootData = {
+      ...readyAfterUndoAnswer,
+      workspace: { ...readyAfterUndoAnswer.workspace, drive_notices: [USB] },
+    }
+    await serve(page, 'GET', '**/api/boot', [answer])
+    await serve(page, 'GET', '**/api/switch', [S.IDLE])
+    await oneLoadError(page)
+    await page.goto('/accounts')
+    await active(page)
+    const lines = bandLines(page)
+    await expect(lines).toHaveCount(3)
+    await expect(lines.nth(0)).toContainText('Finzytrack undid an interrupted save in Personal.')
+    await expect(lines.nth(1)).toContainText('Your ledger has 1 error.')
+    await expect(lines.nth(2)).toContainText(USB_TITLE)
+  })
+
+  test("a switch's undone save, its action's outcome and the load errors rank above the drive notice", async ({
+    page,
+  }) => {
+    const end = S.OPENED_KEPT.end
+    if (end?.workspace == null || end.acted === null) throw new Error('no opened workspace in the fixture')
+    const kept: SwitchData = {
+      ...S.OPENED_KEPT,
+      end: { ...end, workspace: { ...end.workspace, drive_notices: [SHARE] } },
+    }
+    await serve(page, 'GET', '**/api/boot', [readyAnswer])
+    await serve(page, 'GET', '**/api/workspaces', [W.FOUR])
+    await serve(page, 'GET', '**/api/switch', [S.IDLE, kept])
+    await serve(page, 'POST', '**/api/workspaces/*/open', [S.OPENING])
+    await oneLoadError(page)
+    await page.goto('/accounts')
+    await active(page)
+    await switchToBusiness(page)
+    await expect(notice(page, 'Your ledger has 1 error.')).toHaveCount(1)
+    const lines = bandLines(page)
+    await expect(lines).toHaveCount(3)
+    await expect(lines.nth(0)).toContainText('Finzytrack undid an interrupted save in Business.')
+    await expect(lines.nth(1)).toContainText(end.acted.text)
+    await expect(lines.nth(2)).toContainText('Your ledger has 1 error.')
+    await expect(page.getByRole('button', { name: '1 more notice' })).toBeVisible() // the share's, folded
   })
 })
