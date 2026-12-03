@@ -35,7 +35,10 @@ group of its own, so Ctrl-C reaches only the launcher, which stops Vite's group,
 engine); a second Ctrl-C ends the sidecar at once (an unfinished save is undone at its next start, INV-32).
 Ctrl-C, SIGTERM and SIGHUP (a closed terminal window) all stop the children first; the launcher's own messages come
 after, and a terminal that is gone never keeps them running.
-Stated limits: a launcher that is killed with SIGKILL cannot stop its children (as the harness, BL-0073). Any program on
+Stated limits: a launcher that is killed with SIGKILL cannot stop its children (as the harness, BL-0073). A
+hard-linked ledger file cannot be told from its other names, so only the folder of the name given (or of the
+file a symbolic link points to) is kept out of the copy; on Linux a sibling folder whose name differs only in
+case is refused too (the comparison ignores case; it errs on the safe side). Any program on
 this machine that can reach 127.0.0.1, other user accounts included, can load the page and read the token in it, then
 call the sidecar with it: acceptable on a single-user machine and for dev use only; the packaged app (BL-0095) does not
 have this limit (owner, 2026-12-03: "For F1 (a) accept it as a stated limit. I'm the only one using my app"). The token is also in the sidecar's and Vite's process environments (a same-user program can read
@@ -126,7 +129,7 @@ def make_plan(ns: argparse.Namespace) -> Plan:
     if source is not None:
         if not source.is_file():
             raise Refused(f"--from-ledger: {source} is not a file. Name your ledger's main .beancount file")
-        books = source.parent
+        books = Path(os.path.realpath(source)).parent  # the file's own folder, through any link to it
         if copies.within(workspace, books) or copies.within(books, workspace):
             raise Refused(f"--workspace: {workspace} is inside (or contains) {books}, your ledger's folder, which is "
                           "only read. Choose a folder outside it")
@@ -256,6 +259,64 @@ def stop_vite(proc: subprocess.Popen[str]) -> None:
         proc.wait()
 
 
+STOP_SIGNALS = (signal.SIGINT, signal.SIGTERM, signal.SIGHUP)
+_DEFER = {"on": False, "pending": False}
+"""While a child is being started and recorded, a stop signal is only noted (`_on_stop_signal`), then raised once the
+child is in the run's list. Not a signal mask: a child would inherit it and ignore SIGTERM."""
+
+
+def _on_stop_signal(signum: int, frame: FrameType | None) -> None:
+    if _DEFER["on"]:
+        _DEFER["pending"] = True
+        return
+    raise KeyboardInterrupt
+
+
+def spawn_into(kids: dict[str, subprocess.Popen[str]], name: str, argv: list[str], **kwargs: Any
+               ) -> subprocess.Popen[str]:
+    """`spawn`, with a stop signal held back until the child is in `kids`, so no signal can leave a child that the
+    stop does not know about (S0216 round 2, F-R2-5)."""
+    _DEFER["on"] = True
+    try:
+        proc = kids[name] = spawn(argv, **kwargs)
+    finally:
+        _DEFER["on"] = False
+    if _DEFER["pending"]:
+        _DEFER["pending"] = False
+        raise KeyboardInterrupt
+    return proc
+
+
+def kill_group(proc: subprocess.Popen[str]) -> None:
+    if proc.poll() is None:
+        os.killpg(proc.pid, signal.SIGKILL)
+    proc.wait()
+
+
+def kill_now(proc: subprocess.Popen[str]) -> None:
+    if proc.poll() is None:
+        proc.kill()
+    proc.wait()
+
+
+def stop_all(kids: dict[str, subprocess.Popen[str]], out: TextIO) -> None:
+    """Vite's group, then the sidecar, until both are reaped. Further signals never cut it short: an interrupt that
+    lands anywhere in it makes what is left immediate (SIGKILL) and the stop goes on (S0216 round 2, F-R2-5)."""
+    urgent = False
+    while True:
+        try:
+            if "vite" in kids:
+                (kill_group if urgent else stop_vite)(kids["vite"])
+            if "sidecar" in kids:
+                if urgent:
+                    kill_now(kids["sidecar"])
+                else:
+                    stop_sidecar(kids["sidecar"], out)
+            return
+        except KeyboardInterrupt:
+            urgent = True
+
+
 class Pump:
     """A child's output, read to its end on a thread of its own so the child never blocks on a full pipe: with
     `ready`, the first line it matches gives a port and is not passed on; every other line is passed on to `out` with
@@ -320,10 +381,6 @@ def run_copy_in(plan: Plan, out: TextIO) -> int:
     return 130 if stopped else 0
 
 
-def _raise_interrupt(signum: int, frame: FrameType | None) -> None:
-    raise KeyboardInterrupt
-
-
 def run(plan: Plan, out: TextIO = sys.stdout, open_browser: Any = webbrowser.open) -> int:
     if plan.from_ledger is not None:
         plan.app_local_data.parent.mkdir(parents=True, exist_ok=True)
@@ -339,12 +396,12 @@ def run(plan: Plan, out: TextIO = sys.stdout, open_browser: Any = webbrowser.ope
     code = 0
     try:
         try:
-            sidecar = kids["sidecar"] = spawn(sidecar_argv(plan), cwd=BACKEND, env=sidecar_env(token),
+            sidecar = spawn_into(kids, "sidecar", sidecar_argv(plan), cwd=BACKEND, env=sidecar_env(token),
                                               stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.PIPE)
             Pump(sidecar, sidecar.stderr, out)
             port, version = harness.read_handshake(sidecar, timeout=START_TIMEOUT_S)
             harness.probe(port, version, token)
-            vite = kids["vite"] = spawn(vite_argv(), cwd=FRONTEND, env=vite_env(token, port), stdin=subprocess.DEVNULL,
+            vite = spawn_into(kids, "vite", vite_argv(), cwd=FRONTEND, env=vite_env(token, port), stdin=subprocess.DEVNULL,
                                         stdout=subprocess.PIPE, stderr=subprocess.STDOUT)
             vite_port = Pump(vite, vite.stdout, out, VITE_READY).port(START_TIMEOUT_S)
             harness.probe(vite_port, version, token)  # the same answer through Vite's proxy
@@ -359,10 +416,7 @@ def run(plan: Plan, out: TextIO = sys.stdout, open_browser: Any = webbrowser.ope
     finally:
         # The children first, whatever happens to our output (S0216 round 1, F2); a further signal here only makes
         # the stop immediate
-        if "vite" in kids:
-            stop_vite(kids["vite"])
-        if "sidecar" in kids:
-            stop_sidecar(kids["sidecar"], out)
+        stop_all(kids, out)
     say(out, note)
     return code
 
@@ -374,8 +428,8 @@ def main(argv: list[str] | None = None) -> int:
     except Refused as e:
         say(sys.stderr, f"{PREFIX}refused: {e}\n")
         return 2
-    for sig in (signal.SIGTERM, signal.SIGHUP):  # as Ctrl-C: a stop that stops the children
-        signal.signal(sig, _raise_interrupt)
+    for sig in STOP_SIGNALS:  # SIGTERM and SIGHUP as Ctrl-C: a stop that stops the children
+        signal.signal(sig, _on_stop_signal)
     try:
         return run(plan)
     except Refused as e:

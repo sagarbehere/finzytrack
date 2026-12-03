@@ -9,6 +9,7 @@ from __future__ import annotations
 import hashlib
 import importlib.util
 import json
+import os
 import subprocess
 import sys
 from pathlib import Path
@@ -182,7 +183,47 @@ def test_a_target_at_inside_or_around_the_sources_folder_is_refused_and_nothing_
         assert tree(books) == before
 
 
-def test_a_sibling_of_the_sources_folder_is_copied_into(books: Path, tmp_path: Path) -> None:
+def test_the_overlap_predicate_accepts_a_sibling_and_refuses_the_folder_itself(books: Path, tmp_path: Path) -> None:
+    """The predicate only (the copy into a sibling runs in the first test of this file)."""
     module = load_script()
     assert not module.overlaps_source_folder(books / "main.beancount", tmp_path / "books-v04")
+    assert not module.overlaps_source_folder(books / "main.beancount", tmp_path / "book")
     assert module.overlaps_source_folder(books / "main.beancount", books)
+
+
+def test_another_case_of_the_sources_folder_is_the_same_folder(books: Path, tmp_path: Path) -> None:
+    """S0216 round 2, F-R2-2: case is ignored (macOS' default disks), as the launcher ignores it."""
+    module = load_script()
+    assert module.overlaps_source_folder(books / "main.beancount", Path(str(books).upper()) / "v04")
+    done = run(books / "main.beancount", Path(str(books).swapcase()) / "v04", tmp_path / "app")
+    assert done.returncode == 2
+    assert "your ledger's folder, which is only read" in done.stdout, done.stdout
+
+
+def test_a_ledger_file_reached_through_a_link_keeps_its_real_folder_out(books: Path, tmp_path: Path) -> None:
+    """S0216 round 2, F-R2-1 (the verifier's repro): the folder is the ledger file's own, through a link to the file."""
+    elsewhere = tmp_path / "elsewhere"
+    elsewhere.mkdir()
+    (elsewhere / "main.beancount").symlink_to(books / "main.beancount")
+    before = tree(books)
+    done = run(elsewhere / "main.beancount", books / "v04", tmp_path / "app")
+    assert done.returncode == 2, done.stdout
+    assert "your ledger's folder, which is only read" in done.stdout
+    assert tree(books) == before
+
+
+@pytest.mark.skipif(sys.platform != "darwin", reason="the macOS firmlink spelling of the data volume")
+def test_the_firmlink_spelling_is_the_same_folder(books: Path) -> None:
+    """S0216 round 2, F-R2-3 (the verifier's repro B): compared by folder identity too, as the launcher compares."""
+    module = load_script()
+    data = Path(str(Path("/", "System", "Volumes", "Data")) + os.path.realpath(books))
+    assert data.is_dir()
+    assert module.overlaps_source_folder(books / "main.beancount", data / "v04")
+
+
+def test_the_refusal_comes_before_the_app_folder_is_touched(books: Path, tmp_path: Path) -> None:
+    """S0216 round 2, F-R2-2: refused before `prepare` makes the app folder (nothing is written anywhere)."""
+    app = tmp_path / "app"
+    done = run(books / "main.beancount", books / "v04", app)
+    assert done.returncode == 2
+    assert not (app / "data").exists()

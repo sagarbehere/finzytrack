@@ -189,6 +189,31 @@ class SourceFolderTest(FakeLiveMixin):
                             str(empty_parent), "--app-dir", str(self.top / "a")])
         self.assertIn("your ledger's folder", err)
 
+    def test_a_ledger_file_reached_through_a_link_keeps_its_real_folder_out(self) -> None:
+        """S0216 round 2, F-R2-1 (the verifier's repro): the folder is the file's own, through a link to the file."""
+        books, elsewhere = self.top / "books", self.top / "elsewhere"
+        books.mkdir()
+        elsewhere.mkdir()
+        (books / "main.beancount").write_text("", encoding="utf-8")
+        (elsewhere / "main.beancount").symlink_to(books / "main.beancount")
+        err = self.refused(["--from-ledger", str(elsewhere / "main.beancount"), "--workspace", str(books / "v04"),
+                            "--app-dir", str(self.top / "a")])
+        self.assertIn("your ledger's folder", err)
+
+    @unittest.skipUnless(sys.platform == "darwin", "macOS firmlink spelling")
+    def test_the_firmlink_spelling_and_dot_dot_are_the_same_folder(self) -> None:
+        """S0216 round 2, F-R2-3 (the verifier's repro D)."""
+        # Under a folder of its own, so the folder around it holds no (fake) live folder, whose refusal comes first
+        books = self.top / "outer" / "books"
+        books.mkdir(parents=True)
+        (books / "main.beancount").write_text("", encoding="utf-8")
+        data = Path(str(Path("/", "System", "Volumes", "Data")) + os.path.realpath(books))
+        for ws in (data / "v04", self.top / "outer" / "x" / ".." / "books" / "v04", data.parent):
+            with self.subTest(ws=ws):
+                err = self.refused(["--from-ledger", str(books / "main.beancount"), "--workspace", str(ws),
+                                    "--app-dir", str(self.top / "a")])
+                self.assertIn("your ledger's folder", err)
+
     def test_a_sibling_folder_is_accepted(self) -> None:
         books = self.top / "books"
         books.mkdir()
@@ -242,6 +267,20 @@ class TokenTest(unittest.TestCase):
             dev_launch.page_url(8001)
 
 
+def reap_group(proc: subprocess.Popen[str]) -> None:
+    """Cleanup for a helper the test started in a process group of its own: SIGKILL to its group (its own children
+    included) while the leader is unreaped, then reap it, so no helper outlives a test, even a failed or hung one."""
+    if proc.poll() is None:
+        try:
+            os.killpg(proc.pid, signal.SIGKILL)
+        except ProcessLookupError:
+            pass
+    proc.wait()
+    for pipe in (proc.stdout, proc.stderr):
+        if pipe is not None:
+            pipe.close()
+
+
 def sleeper_with_grandchild() -> list[str]:
     """A process that starts a grandchild in its own group, prints the grandchild's pid, and sleeps."""
     code = ("import subprocess,sys,time\n"
@@ -268,6 +307,7 @@ def gone(pid: int, timeout: float = 20.0) -> bool:
 class ProcessTest(unittest.TestCase):
     def test_stop_group_ends_the_child_and_its_own_children(self) -> None:
         proc = dev_launch.spawn(sleeper_with_grandchild(), stdout=subprocess.PIPE)
+        self.addCleanup(reap_group, proc)
         assert proc.stdout is not None
         grandchild = int(proc.stdout.readline())
         dev_launch.stop_group(proc)
@@ -277,7 +317,9 @@ class ProcessTest(unittest.TestCase):
 
     def test_a_child_that_exits_is_named_and_a_living_one_is_not(self) -> None:
         live = dev_launch.spawn([sys.executable, "-c", "import time; time.sleep(600)"])
+        self.addCleanup(reap_group, live)
         dead = dev_launch.spawn([sys.executable, "-c", "pass"])
+        self.addCleanup(reap_group, dead)
         try:
             self.assertEqual(dev_launch.watch({"the backend": live, "Vite": dead}, tick=0.05), "Vite")
         finally:
@@ -292,6 +334,7 @@ class ProcessTest(unittest.TestCase):
 
         def spawn(argv: list[str], **kwargs: object) -> subprocess.Popen[str]:
             proc = real_spawn([sys.executable, "-c", "import time; time.sleep(600)"], stdout=subprocess.PIPE)
+            self.addCleanup(reap_group, proc)
             started.append(proc)
             return proc
 
@@ -312,10 +355,70 @@ class ProcessTest(unittest.TestCase):
 
 
 class SecondInterruptTest(unittest.TestCase):
+    def test_a_signal_while_a_child_starts_is_raised_once_the_child_is_recorded(self) -> None:
+        """S0216 round 2, F-R2-5: the window between the child's start and its place in the run's list."""
+        kids: dict[str, subprocess.Popen[str]] = {}
+        real_spawn = dev_launch.spawn
+
+        def spawn(argv: list[str], **kwargs: object) -> subprocess.Popen[str]:
+            proc = real_spawn([sys.executable, "-c", "import time; time.sleep(600)"])
+            self.addCleanup(reap_group, proc)
+            os.kill(os.getpid(), signal.SIGINT)  # handled at once, inside the window
+            return proc
+
+        old = signal.signal(signal.SIGINT, dev_launch._on_stop_signal)
+        try:
+            with mock.patch.object(dev_launch, "spawn", spawn), self.assertRaises(KeyboardInterrupt):
+                dev_launch.spawn_into(kids, "sidecar", ["x"])
+        finally:
+            signal.signal(signal.SIGINT, old)
+        self.assertIn("sidecar", kids)
+        dev_launch.stop_sidecar(kids["sidecar"], io.StringIO())
+        # The child got no blocked signals from the launcher: SIGTERM ended it
+        self.assertEqual(kids["sidecar"].returncode, -signal.SIGTERM)
+
+    def test_an_interrupt_during_the_vite_kill_still_stops_the_sidecar(self) -> None:
+        """S0216 round 2, F-R2-5 (the verifier's repro): a further interrupt that lands inside the stop (here right
+        after Vite's stop) never leaves the sidecar running."""
+        started: list[subprocess.Popen[str]] = []
+
+        def spawn(argv: list[str], **kwargs: object) -> subprocess.Popen[str]:
+            p = subprocess.Popen([sys.executable, "-c", "import time; time.sleep(600)"],  # noqa: S603
+                                 start_new_session=True, text=True, stdout=subprocess.PIPE, stdin=subprocess.DEVNULL)
+            started.append(p)
+            self.addCleanup(reap_group, p)
+            return p
+
+        real_stop_vite = dev_launch.stop_vite
+
+        def stop_vite(proc: subprocess.Popen[str]) -> None:
+            real_stop_vite(proc)
+            raise KeyboardInterrupt  # the next Ctrl-C or SIGHUP lands right here
+
+        with tempfile.TemporaryDirectory() as tmp, \
+                mock.patch.object(dev_launch, "spawn", spawn), \
+                mock.patch.object(dev_launch, "stop_vite", stop_vite), \
+                mock.patch.object(dev_launch.harness, "read_handshake", return_value=(43123, "v")), \
+                mock.patch.object(dev_launch.harness, "probe"), \
+                mock.patch.object(dev_launch.Pump, "port", return_value=43124), \
+                mock.patch.object(dev_launch, "vite_argv", return_value=["node"]), \
+                mock.patch.object(dev_launch, "watch", side_effect=KeyboardInterrupt):
+            plan = dev_launch.Plan(Path(tmp) / "ws", None, Path(tmp) / "a" / "d", Path(tmp) / "a" / "c", browser=False)
+            self.assertEqual(dev_launch.run(plan, out=io.StringIO()), 0)
+        alive = [p for p in started if p.poll() is None]
+        for p in started:
+            if p.poll() is None:
+                os.killpg(p.pid, signal.SIGKILL)
+                p.wait()
+            assert p.stdout is not None
+            p.stdout.close()
+        self.assertEqual(alive, [], "a child outlived the launcher's stop")
+
     def test_a_second_ctrl_c_ends_a_slow_sidecar_at_once(self) -> None:
         """A sidecar that does not end on SIGTERM (here: one that ignores it) is ended at once by a second Ctrl-C."""
         code = "import signal,sys,time\nsignal.signal(signal.SIGTERM, signal.SIG_IGN)\nprint('up',flush=True)\ntime.sleep(600)\n"
         proc = dev_launch.spawn([sys.executable, "-c", code], stdout=subprocess.PIPE)
+        self.addCleanup(reap_group, proc)
         assert proc.stdout is not None
         proc.stdout.readline()
         out = io.StringIO()

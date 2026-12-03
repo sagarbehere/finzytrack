@@ -65,6 +65,38 @@ def descendants(pid: int) -> list[int]:
     return sorted(found)
 
 
+def kill_groups(pids: list[int]) -> None:
+    """Cleanup for the children a test recorded: any still alive (orphaned by a launcher that failed) is SIGKILLed by
+    its own process group, never the test's own group."""
+    own = os.getpgid(0)
+    for pid in pids:
+        try:
+            group = os.getpgid(pid)
+            if group != own:
+                os.killpg(group, signal.SIGKILL)
+        except ProcessLookupError:
+            pass
+
+
+def reap_tree(proc: subprocess.Popen[str]) -> None:
+    """Cleanup for the launcher a test started: every process below it is SIGKILLed by its process group (the sidecar,
+    its engine and Vite each lead one), then the launcher's own group; only processes this test started are touched."""
+    own = os.getpgid(0)
+    for pid in descendants(proc.pid) if proc.poll() is None else []:
+        try:
+            group = os.getpgid(pid)
+        except ProcessLookupError:
+            continue
+        if group != own:
+            try:
+                os.killpg(group, signal.SIGKILL)
+            except ProcessLookupError:
+                pass
+    if proc.poll() is None:
+        os.killpg(proc.pid, signal.SIGKILL)
+    proc.wait()
+
+
 LEDGER = (
     'option "operating_currency" "USD"\n\n'
     "2024-01-01 open Assets:Bank:Checking USD\n"
@@ -94,6 +126,7 @@ class EndToEndTest(FakeLiveMixin):
                 stdout=log, stderr=subprocess.STDOUT, stdin=subprocess.DEVNULL, start_new_session=True, text=True,
                 # Node would leave its compile cache in the run's temp folder (BL-0346's check); the owner's runs keep it
                 env={**os.environ, "NODE_DISABLE_COMPILE_CACHE": "1"})
+        self.addCleanup(reap_tree, proc)
         try:
             vite_port, side_port = self.wait_running(proc, log_path)
             # The copy: through the job (its manifest, a lineage id), the source and its folder unchanged
@@ -127,6 +160,7 @@ class EndToEndTest(FakeLiveMixin):
             status, headers, _ = get(vite_port, "/", {"Origin": "http://localhost:9999"})
             self.assertNotIn("access-control-allow-origin", headers)
             kids = descendants(proc.pid)
+            self.addCleanup(kill_groups, kids)
         finally:
             if proc.poll() is None:
                 os.kill(proc.pid, signal.SIGINT)  # Ctrl-C
@@ -145,11 +179,13 @@ class EndToEndTest(FakeLiveMixin):
         books = self.top / "books"
         books.mkdir()
         (books / "main.beancount").write_text(LEDGER, encoding="utf-8")
-        return subprocess.Popen(  # noqa: S603
+        proc = subprocess.Popen(  # noqa: S603
             [sys.executable, str(REPO / "scripts" / "dev_launch.py"), "--from-ledger", str(books / "main.beancount"),
              "--workspace", str(self.top / "ws"), "--app-dir", str(self.top / "app"), "--no-browser"],
             stdout=stdout, stderr=subprocess.STDOUT, stdin=subprocess.DEVNULL, start_new_session=True, text=True,
             env={**os.environ, "NODE_DISABLE_COMPILE_CACHE": "1"})
+        self.addCleanup(reap_tree, proc)
+        return proc
 
     def assert_all_stopped(self, ports: tuple[int, int], kids: list[int]) -> None:
         self.assertTrue(all(closed(p) for p in ports), "a child still listens after the stop")
@@ -162,6 +198,7 @@ class EndToEndTest(FakeLiveMixin):
         try:
             ports = self.wait_running(proc, log_path)
             kids = descendants(proc.pid)
+            self.addCleanup(kill_groups, kids)
         finally:
             if proc.poll() is None:
                 os.kill(proc.pid, signal.SIGTERM)
@@ -195,6 +232,7 @@ class EndToEndTest(FakeLiveMixin):
             self.assertIsNotNone(ports, text[-2000:])
             assert ports is not None
             kids = descendants(proc.pid)
+            self.addCleanup(kill_groups, kids)
         finally:
             os.close(master)  # the terminal window goes away
             if proc.poll() is None:

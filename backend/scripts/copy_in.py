@@ -23,7 +23,11 @@ a source reached through a link into a v0.3 install, or a v0.3 config whose `led
 lock; the copy's own re-check of the source (`source_changed`) still applies.
 
 The source's folder is only read (S0216 round 1, F3): a target at, inside or around the source ledger's folder is
-refused before anything is started, compared after resolving links, and without case on macOS and Windows.
+refused before anything is started (before the app folder is touched), compared as the launcher compares: the ledger
+file's own folder (through a link to the file), links resolved, case ignored, folder identity (a macOS firmlink
+spelling). Stated limits: a hard-linked ledger file cannot be told from its other names, so its other folders are not
+protected this way; on Linux a sibling whose name differs only in case is refused too (errs on the safe side; the
+owner's machine is macOS) (S0216 round 2, F-R2-1, F-R2-4).
 
 stdout: one line, "Copied into <folder>." or the copy job's own text (`copy_text`), or the error's message. Exit status:
 0 copied, 2 not copied or refused.
@@ -68,18 +72,35 @@ def legacy_locks(source: Path) -> tuple[str, ...]:
 
 
 def _key(path: Path) -> str:
-    text = os.path.realpath(path)
-    return text.lower() if sys.platform in ("darwin", "win32") else text
+    """Resolved (links, `..`), lower-cased text, as `scripts/oracle/copies.py`'s `_key`."""
+    return Path(os.path.realpath(path)).as_posix().rstrip("/").lower()
+
+
+def _identity(path: Path) -> tuple[int, int] | None:
+    try:
+        st = os.stat(path)
+    except (OSError, ValueError):
+        return None
+    return st.st_dev, st.st_ino
+
+
+def _within(path: Path, root: Path) -> bool:
+    """`path` is `root` or inside it: by resolved, case-free text, or by folder identity (another spelling of an
+    existing folder, such as a macOS firmlink into the data volume). A port of `scripts/oracle/copies.py`'s `within`,
+    the launcher's own comparison (the backend's tree does not import `scripts/`; S0216 round 2, F-R2-3)."""
+    a, b = _key(path), _key(root)
+    if a == b or a.startswith(b + "/"):
+        return True
+    target = _identity(root)
+    resolved = Path(os.path.realpath(path))
+    return target is not None and any(_identity(x) == target for x in (resolved, *resolved.parents))
 
 
 def overlaps_source_folder(source: Path, target: Path) -> bool:
-    """Whether `target` is the source ledger's folder, inside it, or contains it (links resolved, case per OS)."""
-    a, b = _key(target), _key(source.parent)
-    try:
-        common = os.path.commonpath([a, b])
-    except ValueError:  # Windows: two drives
-        return False
-    return common in (a, b)
+    """Whether `target` is the source ledger's folder, inside it, or contains it. The folder is the ledger FILE's own,
+    through any link to the file (S0216 round 2, F-R2-1)."""
+    books = Path(os.path.realpath(source)).parent
+    return _within(target, books) or _within(books, target)
 
 
 def error_text(code: str) -> str:

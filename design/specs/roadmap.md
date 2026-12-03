@@ -22,7 +22,7 @@
 
 | # | Slice | Weight | After it, the owner can |
 |---|---|---|---|
-| S1 | S-L dev launcher | Light | start v0.4 with one command on a copy of the ledger |
+| S1 | S-L dev launcher (**done**, S0216, 2026-12-03) | Light | start v0.4 with one command on a copy of the ledger: `python3 scripts/dev_launch.py --from-ledger <main.beancount> --workspace <new folder>` |
 | S2 | S-O operations kernel (with the architecture read) | Light | (base for everything) |
 | S3 | S-Q list reads and exact totals | Light, Full for totals | (data for screens and agents) |
 | S4 | S-U1 UI foundations (one mock-up with S9) | Light | (table, filters, drill-down, number formats in the gallery) |
