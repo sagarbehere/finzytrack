@@ -334,6 +334,15 @@ describe('[EP-23] [L3-08] numbers are parsed and formatted in one home each (ADR
     ['a number formatter through globalThis', "export const f = new globalThis.Intl.NumberFormat('en-US')\n"],
     ['toLocaleString', 'export const s = (n: number) => n.toLocaleString()\n'],
     ['toLocaleString with a locale', "export const s = (n: bigint) => n.toLocaleString('en-IN')\n"],
+    // S0222 verifier F2
+    ['toLocaleString by a literal key', "export const s = (n: number) => n['toLocaleString']()\n"],
+    [
+      'toLocaleString through the prototype',
+      'export const s = (n: number) => Number.prototype.toLocaleString.call(n)\n',
+    ],
+    ['toPrecision', 'export const s = (n: number) => n.toPrecision(4)\n'],
+    ['toExponential', 'export const s = (n: number) => n.toExponential(2)\n'],
+    ['toPrecision by a literal key', "export const s = (n: number) => n['toPrecision'](4)\n"],
   ])('refuses %s outside domain/format.ts', async (_label, code) => {
     expect(await ruleIds(code)).toContain('no-restricted-syntax')
     expect(await ruleIds(code, 'money.ts', 'src/domain')).toContain('no-restricted-syntax')

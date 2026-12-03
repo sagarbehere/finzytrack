@@ -309,6 +309,15 @@ describe('[L9-11][INV-18] theme tokens', () => {
     expect(tokenProblems(themeCss)).toEqual([])
   })
 
+  // S0222 verifier F1: the amount colours are v0.3's, by sign (owner, "Keep v0.3 colours"); a swap of the two (red for
+  // a gain) passes every contrast pair, so the values themselves are pinned.
+  it("draws a positive amount green and a negative one red, v0.3's values in both modes", () => {
+    const light = tokens(themeCss, 'light')
+    const dark = tokens(themeCss, 'dark')
+    expect([light.get('--amount-positive'), light.get('--amount-negative')]).toEqual(['#15803d', '#b91c1c'])
+    expect([dark.get('--amount-positive'), dark.get('--amount-negative')]).toEqual(['#4ade80', '#f87171'])
+  })
+
   it('declares the colour scheme per mode, so native controls and scrollbars match', () => {
     expect(tokens(themeCss, 'light').get('color-scheme')).toBe('light')
     expect(tokens(themeCss, 'dark').get('color-scheme')).toBe('dark')

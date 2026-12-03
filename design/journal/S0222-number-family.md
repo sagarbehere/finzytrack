@@ -63,5 +63,17 @@ Written on the lane at base `acf7be11` (S0221's landing `baca2f62` with `origin/
 - **Population:** every place in `frontend/src` that formats a number for display, found by behaviour (`grep` for `NumberFormat`, `toLocale`, `toFixed`, `BigInt` and `Intl.` over `src`): 2 hits before this slice, the switch screen's byte count (moved onto `formatCount`) and `clockTime.ts`'s `Intl.DateTimeFormat` (a time of day, not a number: left); after it, `format.ts` alone.
 
 ## Verifier
+- Round 1, head `ac2b7ff8`: PASS WITH FINDINGS, all Low, no false outcome (200,000 random values round-trip exactly). Light row: fixed in this round, then lands; no further review round.
+
+| ID | Severity | Class | Disposition |
+|---|---|---|---|
+| F1 | Low | c | No test pinned green for positive and red for negative (a swap of the token values passed). `theme.test.ts` "draws a positive amount green and a negative one red" pins the four values; the gallery e2e compares the computed colours with v0.3's. Swap seeded: the unit test and the light e2e fail; reverted. |
+| F2 | Low | c | The lint missed `n['toLocaleString']()`, `Number.prototype.toLocaleString.call(n)`, `toPrecision`, `toExponential`. All four are refused now (by name or literal key, called or not), with `gates.test.ts` cases; destructuring, a key in a variable and `Reflect.get` are stated limits in the block's comment. |
+| F3 | Low | d | BL-0391 closed (done) in the landing commit. |
+| F4 | Low | e | PercentText reuses the Money brand for a percent: one line in its docstring and in B.1.8 (its own brand comes with the first server percent field); not renamed. |
+
+- Not this slice (orchestrator): `app/ops/proposal.py`'s own `Annotated[str, ft_type("Money")]` stays for the backend track (S-W1).
 
 ## Retro
+- Build about 4 h (with the S0231 merge and BL-0391), fix 20 min, 1 verifier round, findings 0H/0M/4L. Cheaper gate: a test pinning a token's value where the sign carries meaning (contrast pairs cannot tell green from red) would have caught F1. Process checks: privacy scan 0 catch / 2 false positives (a 16-digit test value, then the same digits quoted in the journal); concept counters 0 / 0; generated 0 / 0; push gate's cargo 14-day check fired on nothing new but took 13 min per mid-slice push.
+- Daily batch: the number family landed on the lane (one formatter, lakh/thousands by currency, v0.3's green/red, `x-ft-type: Money` on the wire); a mid-slice push from the lane still runs the 13-minute Cargo date check.

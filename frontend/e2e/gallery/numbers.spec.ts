@@ -33,7 +33,10 @@ for (const theme of ['light', 'dark'] as const) {
       colour(zero),
       section.evaluate((e) => getComputedStyle(e).color),
     ])
-    expect(green).not.toBe(red)
+    // S0222 verifier F1: v0.3's colours by sign (green-700 / red-700; dark green-400 / red-400), never swapped
+    expect([green, red]).toEqual(
+      theme === 'light' ? ['rgb(21, 128, 61)', 'rgb(185, 28, 28)'] : ['rgb(74, 222, 128)', 'rgb(248, 113, 113)'],
+    )
     expect(plain).toBe(page_) // zero takes the text's own colour
     expect(await colour(lakh)).toBe(green)
     await expect(section.getByText('1,25,000.5 NIFTYBEES', { exact: true })).toBeVisible()
