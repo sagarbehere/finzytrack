@@ -1,6 +1,6 @@
 # Vertical designs
 
-One file per vertical, `<milestone>-<slug>.md` (e.g. `M4-accounts.md`), written before any of the vertical's code (PROCESS.md §3 "Vertical design review"; IMP-0102; owner, 2026-12-02). It is the vertical's single design: each slice brief of the vertical points into it and stays short. It describes; it decides nothing an ADR decides, and it cites the ADRs it relies on.
+One file per vertical, `<milestone>-<slug>.md` (e.g. `M4-accounts.md`; since the re-plan of 2026-12-03 orders work by lanes, the lane's letter takes the milestone's place, e.g. `A-transactions.md`), written before any of the vertical's code (PROCESS.md §3 "Vertical design review"; IMP-0102; owner, 2026-12-02). It is the vertical's single design: each slice brief of the vertical points into it and stays short. It describes; it decides nothing an ADR decides, and it cites the ADRs it relies on.
 
 ## Template
 

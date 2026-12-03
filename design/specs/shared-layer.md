@@ -1,6 +1,6 @@
 # The shared layer of Finzytrack v0.4: design (revision 3)
 
-- **Status:** revision 3, 2026-12-03. Revision 3 adds the full text of the UX decisions D1–D10. It adopts the technical review (T1–T10 and its overflow), the owner's answers of 2026-12-03 and the orchestrator's decisions. All three are recorded in §10, "Reviews". The design decides nothing by itself: the decisions are ADR-0072, ADR-0073 and the ADRs cited below.
+- **Status:** revision 3, 2026-12-03. Revision 3 adds the full text of the UX decisions D1–D10. It adopts the technical review (T1–T10 and its overflow), the owner's answers of 2026-12-03 and the orchestrator's decisions. All three are recorded in §10, "Reviews". **Amended 2026-12-03 after revision 3** (S0218) with the owner's answers on the transaction table: direct save for the window and for agents, the totals rule, the band and bell, one table with two modes, Query leaving the sidebar in S-U1, and the correction of §7.3 (§10 D). The design decides nothing by itself: the decisions are ADR-0072, ADR-0073 and the ADRs cited below.
 - **Repo state read:** `next` at 184a009c. The legacy v0.3 code and the review archive were read as evidence only.
 - **Scope:** the thin foundation that must exist before 2-3 vertical lanes run in parallel (ADR-0072 decision 7; ADR-0073, Consequences).
 - **Working rule:** reuse what exists, and add a mechanism only where an ADR asks for it. Anything that can wait for its first lane is marked **(waits)**.
@@ -73,7 +73,7 @@ Line counts come from `wc -l`. "Reusable" means the shared layer builds on it un
 - **T0 pre-commit:** staged guard, privacy scan, generated headers, ruff and eslint, failing closed when a package's tools are missing.
 - **Pre-push** (`check_push.py`): every pushed ref is HEAD, the tree is clean, and no replace objects exist.
 - **Structure checks:** import-linter, eslint-boundaries, route scope, `contract_problems`, `check_generated.py`, the engine boundary, the write corpus.
-- **Guard hooks** (`.claude/hooks/guards.py`): `REPO` is the checkout the hook file lives in (`:55`). They refuse writes outside it, writes to `core.hooksPath` (`:264`) and `--no-verify`.
+- **Guard hooks** (`.claude/hooks/guards.py`): `REPO` is the checkout the hook file lives in (`:55`). They refuse any use of the live data folder and writes into the legacy worktree, each named, writes to `core.hooksPath` (`:264`) and `--no-verify`. They do not refuse a write outside the checkout (corrected in S0218; §7.3).
 - **`.git/config`:** `core.hooksPath = .githooks` (relative) and `extensions.worktreeConfig = true`.
 
 ### 1.8 What the owner cannot do today
@@ -224,7 +224,7 @@ backend/src/app/
   - After a restart, an issued id with no record means the job never reached its pending write. That job saved nothing, so the answer is `not_applied`, with the reason "no record: not saved".
 - **Declared errors:** `PLAN_EXPIRED`, `PLAN_UNKNOWN`, `PREVIEW_STALE`, `ACK_REQUIRED`, `ACK_UNEXPECTED`, `UNPROMOTED_MUTATOR_ON_REAL_LEDGER`, `AGENT_APPLY_NOT_YET` (T2, §8), `ENCRYPTED_FILE_NOT_EDITABLE`, `WRITE_REFUSED_UNINTENDED_CHANGE`, `WRITE_REFUSED_CHECK_FAILED`, `LEDGER_EXTERNALLY_CHANGED`, `WRITES_PAUSED`, `WORKSPACE_NOT_READY`, `WORKSPACE_NOT_OPEN`, `ENGINE_UNAVAILABLE`, `ENGINE_STOPPED`, `TRAIL_UNAVAILABLE`, `AGENT_ACCESS_OFF`. `PLAN_ALREADY_CONFIRMED` becomes a success answer carrying the status.
 
-**5. Inline apply** (ADR-0038) is never offered to agents (INV-13). The UI applies only on a press of Apply.
+**5. Direct save** (ADR-0038 amendment of 2026-12-03). The window's ⌘S may combine preview and confirm when there is nothing to acknowledge and no changed row is off screen; otherwise the review opens and applies only on a press of Save (§6, ProposalReview). Agents always make two calls, a propose and then `changes.apply` naming the plan (INV-13); when they ask the user first is §4.4's rule.
 
 **What an agent cannot do:** send a change itself. It sends an id, a hash, the acknowledgements and a reason.
 
@@ -319,6 +319,7 @@ The review mark of §6 is a third, empty marker, `<change_id>.reviewed`.
 - The trim runs after each outcome, oldest first, in the same rule style as `history.py`.
 - A record holds about 1 KB per entry, so a 1000-entry import is about 1 MB.
 - A trimmed change loses its Undo, and the Activity page says so. That is a stated limit.
+- The user can also clear older changes by hand: Settings, "Clear activity older than…", which first says "removes N changes and their Undo" and asks to confirm (CAP-SET-ACTIVITY-CLEAR, the Settings lane; owner, 2026-12-03: "Yes, add it.").
 
 **Finding changes** (D3). `changes.list` filters by `account`, `date_from`, `date_to`, `client`, `reviewed` and `entry` (a `content_hash` or `key_digest`).
 - It scans the bounded record files.
@@ -368,7 +369,7 @@ The review mark of §6 is a third, empty marker, `<change_id>.reviewed`.
   - D2 renders it as: "Checking on 2026-11-30: was 4,210.00 = statement; after this change 4,150.00, off by −60.00 EUR";
   - every such key is in `ack_required`, so `changes.apply` without it answers `ACK_REQUIRED`;
   - the trail flags the change;
-  - the band and the bell show it (§6).
+  - the band and the bell show it when an agent applied the change (§6).
 - **Stated limit, pads:** a `pad` before an assertion absorbs a change to the balance it pads. The assertion keeps passing, so the change is not flagged. The changed pad amount is visible in the diff and in `net_effect`.
 - **Edits made outside the app** show up as load errors, as today.
 
@@ -425,7 +426,8 @@ There is **one implementation**: `app.mcp`, framework-free and built on `mcp-typ
 - `initialize` with `instructions` (about 20 lines):
   - call `workspaces_current` first;
   - writes are propose, then `changes_apply`;
-  - show the user the summary and net effect before applying;
+  - when the user asked for the change, apply it directly (propose, then `changes_apply`), then reply with the summary, the net effect and the change's Activity link;
+  - ask the user first only when the proposal has warnings: `ack_required` (a broken reconciled balance, a new ledger error) must be acknowledged in `changes_apply` (owner, 2026-12-03, in session, on direct save: "Yes to the direct save with one comment. The same rule should also apply for an AI agent. I don't foresee myself reviewing every single edit proposed by an AI agent.");
   - figures come from tools.
 - `tools/list` and `tools/call`, with `inputSchema`, `outputSchema`, `structuredContent` and a text block holding the same JSON.
 - Tool annotations: `readOnlyHint` on query and propose, `destructiveHint` on `changes_apply`, and `idempotentHint`.
@@ -474,6 +476,7 @@ All of it is server-side SQL (L2-12, L8 B11).
    - Shared: `workspaces.current`, `ledger.errors`, `accounts.list`, `transactions.list`. Rows only; no arithmetic.
    - **`transactions.totals`**, shared and new for D6:
      - it takes the same filters as `transactions.list` and returns `[{commodity, total}]` for the **whole** filter;
+     - it sums **only the postings that match the filter**, never the other postings of a matching transaction. Example: a card payment split Groceries +70.00 and Household +30.00, filtered on Groceries, totals 70.00, not 100.00 (D7 of `verticals/A-transactions.md`; owner, 2026-12-03: "All recommended.");
      - the sum is done in `Decimal`, per commodity, over the pinned generation;
      - it is **Full** weight (money), checked against Beancount's own sum (INV-02) through a BQL `SUM` over the same filter on the corpus;
      - the footer of a drilled-down table shows it, so the total matches the number that was clicked, never a sum of the loaded rows.
@@ -497,20 +500,19 @@ Owner, 2026-12-03: "I am accepting all, but make sure that the review activity i
 | Part | What | Uses |
 |---|---|---|
 | **Workspace routes** | `/w/:ws/<page>` (ADR-0018). Each feature exports `routes` from `features/<x>/index.ts`; `app/router.ts` concatenates them, one line each (the routing part of BL-0102). `/w/:ws/activity/:changeId` is a stable link (D9). | router, guard |
-| **DataTable (D7)** | `DataTable.vue` + `useDataTable` over `@tanstack/vue-table` 9.3.1 and `@tanstack/vue-virtual` 3.13.52. **Key map:** one Tab stop; ↑/↓, PageUp/PageDown, Home/End; Space selects, Shift+↑/↓ extends; Enter opens; ⌘C copies the selected rows as TSV (`platform/clipboard.ts`); `/` focuses the filter. **Focus is restored by row id** after a dialog or a refetch, since the virtual table removes rows. "Showing X of Y". Row actions are visible buttons or a ⋯ menu, never hover-only (EP-31). Grouped rows: the group header is a row, not a stop of its own. States from `QueryState`. | QueryState, Kbd |
+| **DataTable (D7)** | `DataTable.vue` + `useDataTable` over `@tanstack/vue-table` 9.3.1 and `@tanstack/vue-virtual` 3.13.52. **Key map:** one Tab stop; ↑/↓, PageUp/PageDown, Home/End; Space selects, Shift+↑/↓ extends; Enter opens; ⌘C copies the selected rows as TSV (`platform/clipboard.ts`); `/` focuses the filter. **Focus is restored by row id** after a dialog or a refetch, since the virtual table removes rows. "Showing X of Y". Row actions are visible buttons or a ⋯ menu, never hover-only (EP-31). Grouped rows: the group header is a row, not a stop of its own. States from `QueryState`. **One component, two modes** (owner, 2026-12-03: "All recommended."): **row mode** for read-only tables, as above; **cell mode** for the transaction grid, where Enter edits a cell and ← → move between columns; every other key is shared (`verticals/A-transactions.md`, keyboard map). **Row actions:** no ⋯ column; a ⋯ button shows at the right edge of the focused, clicked, tapped or hovered row, and `.`, Shift+F10 and a right-click open the same menu (owner: "Yes to the ⋯ menu."). **Density:** a compact toggle on the transaction grid only, remembered per table (visual-language §10). | QueryState, Kbd |
 | **Filters** | `FilterBar` + `useFilters(schema)`: the fields come from the op's flat input and stay in sync with the URL query, under CAP-TXN-DEEPLINK's parameter names. | FormField, Popover |
 | **Drill-down (D6)** | `useDrillLink(filters, from)`: any number becomes a link to the Transactions URL with typed filters. The target shows a chip, for example "From: Spending by category · Nov 2026 ×". The table footer shows `transactions.totals` per currency for the **whole** filter (§5). Back returns focus to the clicked number, by an element id kept in the history state. The Transactions page itself is lane A's; lane B's dashboards link into it. | router, FilterBar |
 | **Number family (D4)** | `domain/money.ts`, `format.ts` (ADR-0023). **`MoneyText` keeps v0.3's colours: green for positive, red for negative, with the real minus sign `−`** (WCAG 1.4.1). Also `MoneyCell`, `QuantityText`, `PriceText`, `PercentText`, `DateText`. The compact form appears only in KPI tiles. | brands |
 | **AccountCombobox** | Moved to shared (overflow: lane B needs it too). Built over `accounts.list`, keyboard-first; it never proposes a new name (INV-15). | `accounts.list` |
-| **ChangeView (D2)**: one component for the proposal, the Activity detail and the Undo preview | **Net-effect strip** on top, per account and currency, for example "Assets:Bank:Checking −3,412.18 EUR · Expenses:Groceries +1,020.40 EUR · 38 other postings" (the largest few by size; the rest counted). Under it, a **DataTable of entries grouped Added / Changed / Removed** (date, payee, account, amount). A changed field shows the old value struck through over the new one, as v0.3's CAP-TXN-MODIFIED did; the old value is also exposed to screen readers as text, not only as a strike. **`breaks_reconciled`** sits above the table: "Checking on 2026-11-30: was 4,210.00 = statement; after this change 4,150.00, off by −60.00 EUR". The **raw file diff is a second tab**: monospace, lines wrap, and at 400 px only its own panel scrolls sideways (overflow, EP-31). | DataTable, MoneyCell, PageTabs |
-| **ProposalReview (D8)** | ChangeView in a DialogShell. It **opens focused on the change table**, not on Apply, so a reflex Enter applies nothing. **⌘Enter applies; Esc cancels.** Warnings are acknowledged once: the button reads "Apply with 3 warnings" (ADR-0067: integrity blocks, accounting advises). A blocking error disables Apply and says why. A stale plan shows "The ledger changed since this preview. Preview again." A failed apply keeps the dialog open with "Not saved", the reason, and "Your ledger files are safe" when the server's `data_safe` says so. After an apply, focus returns to the opener, and the toast says "Saved. Undo". | DialogShell, useToasts, error registry texts |
+| **ChangeView (D2)**: one component for the proposal, the Activity detail and the Undo preview | **Net-effect strip** on top, per account and currency, for example "Assets:Bank:Checking −3,412.18 EUR · Expenses:Groceries +1,020.40 EUR · 38 other postings" (the largest few by size; the rest counted). Under it, a **DataTable of entries grouped Added / Changed / Removed** (date, payee, account, amount), drawn as the transaction grid's posting rows (one row per posting, the transaction's cells spanning them; owner, 2026-12-03: "All recommended."). A changed field shows the old value struck through over the new one, as v0.3's CAP-TXN-MODIFIED did; the old value is also exposed to screen readers as text, not only as a strike. **`breaks_reconciled`** sits above the table: "Checking on 2026-11-30: was 4,210.00 = statement; after this change 4,150.00, off by −60.00 EUR". The **raw file diff is a second tab**: monospace, lines wrap, and at 400 px only its own panel scrolls sideways (overflow, EP-31). | DataTable, MoneyCell, PageTabs |
+| **ProposalReview (D8)** | ChangeView in a DialogShell. It **opens focused on the change table**, not on Apply, so a reflex Enter applies nothing. **⌘Enter applies; Esc cancels.** Warnings are acknowledged once: the button reads "Apply with 3 warnings" (ADR-0067: integrity blocks, accounting advises). A blocking error disables Apply and says why. A stale plan shows "The ledger changed since this preview. Preview again." A failed apply keeps the dialog open with "Not saved", the reason, and "Your ledger files are safe" when the server's `data_safe` says so. After an apply, focus returns to the opener, and the toast says "Saved. Undo". **In the window it opens only when needed** (direct save, ADR-0038 amendment of 2026-12-03; owner: "Yes to the direct save with one comment. The same rule should also apply for an AI agent. I don't foresee myself reviewing every single edit proposed by an AI agent."): ⌘S applies at once with "Saved N transactions. Undo" unless the change breaks a reconciled balance, adds a new ledger error, or touches rows not on screen; then this dialog opens. "Review…" opens it on request, and "Show changes" stays. | DialogShell, useToasts, error registry texts |
 | **Undo (D5)** | The toast's Undo **acts at once only when nothing touched those entries since** (the exact or chain-mapped case, §3.3). Otherwise it opens ChangeView on the inverse plan, for example "2 later changes edited these entries: undo all three?". Outcomes are stated as they are: "Undone. 40 transactions removed" or "Not undone: the file was edited outside the app". An undo is its own trail entry with its own Undo, which is the redo. **⌘Z works only on the Activity page**, on the focused change (overflow). | ChangeView, `changes.propose_undo` |
-| **Activity page (D1, D3, D10)** | `features/activity/`: a sidebar item with its own shortcut, ⌘7, the slot Query frees (ADR-0072 cut Query; **visual-language §5 drops Query**, edited in S-U2). `changes.list` in the DataTable: when, who (proposer → applier), why, net effect, status, a guard flag. Agents' changes carry **"Not reviewed"** (D1). **`R` = Looks right** on the focused change; **"Mark all reviewed"** applies to the filtered set (`changes.mark_reviewed`). Filters by account, date and client (D3). Enter opens ChangeView with Undo. Rows marked "Outside change, no Undo" are derived (§3.2). **"Undo everything this agent did since…"** is in the ⋯ menu of a client filter, and is one previewed change (§3.3). **Empty state:** "No changes yet. Changes you or an agent apply appear here, each with Undo." **Stale state:** the existing "Could not update… Showing what was read at 14:32" strip (S0203). **The band and bell** show `breaks_reconciled` changes and the "Not reviewed" count with one link, and **the count is never shown from stale data**: a failed re-read hides it. | DataTable, ChangeView, band, bell |
+| **Activity page (D1, D3, D10)** | `features/activity/`: a sidebar item with its own shortcut, ⌘7, the slot Query frees (ADR-0072 cut Query; Query leaves the sidebar in S-U1, the Activity item comes with S-U2; visual-language §5). `changes.list` in the DataTable: when, who (proposer → applier), why, net effect, status, a guard flag. Agents' changes carry **"Not reviewed"** (D1). **`R` = Looks right** on the focused change; **"Mark all reviewed"** applies to the filtered set (`changes.mark_reviewed`). Filters by account, date and client (D3). Enter opens ChangeView with Undo. Rows marked "Outside change, no Undo" are derived (§3.2). **"Undo everything this agent did since…"** is in the ⋯ menu of a client filter, and is one previewed change (§3.3). **Empty state:** "No changes yet. Changes you or an agent apply appear here, each with Undo." **Stale state:** the existing "Could not update… Showing what was read at 14:32" strip (S0203). **The band and bell** show only agent changes that broke a reconciled balance, with one link; "Not reviewed" stays a filter of this page, never a count in the band or bell (amends D10; owner, 2026-12-03: "Yes, this is okay."). **Nothing is shown from stale data**: a failed re-read hides it. | DataTable, ChangeView, band, bell |
 | **"Show in Activity" (D3)** | A shared `useShowInActivity(content_hash)` action that any transaction or balance row can offer. It opens the change that wrote the entry, for example "Added by Claude Desktop, 2 Dec, request: 'import my November statement'", with Undo right there. Lane A puts it on the Transactions rows. | `changes.list {entry}` |
 
 **Waits:**
-- for the owner's call: a **compact density toggle** on DataTable (a prop is reserved; nothing is built);
-- for lane A: CommodityCombobox, FileDropZone, the import review table, the Transactions page;
+- for lane A: CommodityCombobox, FileDropZone, the import review table, the Transactions page (its design: `verticals/A-transactions.md`), and the transaction grid's compact density toggle (owner, 2026-12-03: "All recommended.");
 - for lane B: ECharts and the viz registry;
 - also waiting: SafeMarkdown.
 
@@ -572,8 +574,15 @@ Changing an existing shared file is a shared slice.
   - The relative `.githooks` value resolves per worktree.
   - `extensions.worktreeConfig = true` is already set.
 - **The owner runs, once per worktree, the main one included:** `git -C <wt> config --worktree core.hooksPath .githooks`. A later rewrite of the shared file then cannot switch the gates off. Agents cannot run this (`guards.py:264`).
+- **The one-time lane setup, as the owner ran it on 2026-12-03** for the first lane:
+  1. `git -C ~/experiments/finzytrack worktree add ../finzytrack-shared-fe -b lane/shared-fe next`;
+  2. `git -C <wt> config --worktree core.hooksPath .githooks`, for the new worktree and for the main checkout.
+  
+  A lane branch is pushed from inside its own worktree: `check_push.py` refuses a pushed ref that is not HEAD (§7.2).
 - **Each worktree needs:** `uv sync --locked` in `backend/` and `engine/`, and `pnpm install` in `frontend/`.
-- **Agents are confined to their worktree:** the guard hooks resolve `REPO` from their own file, so writes outside the lane's checkout are refused. The harness uses `--port 0` and `mkdtemp`.
+- **Nothing confines an agent to its worktree** (corrected in S0218; the earlier sentence here was false, as S0217 found: `design/journal/S0217-lane-worktrees.md`). The guard hooks run from the main checkout for every agent of its session and refuse, wherever the agent works: any use of the live data folder and writes into the legacy worktree (each named), `git clean -x`, `--no-verify`, changes to `core.hooksPath`, writes to `corpora/MANIFEST.tsv` and force pushes. They do not refuse a write outside the checkout: Claude Code's OS sandbox did that until the owner switched it off (IMP-0085; PROCESS.md §11).
+  - The owner's answer (2026-12-03, in session, to `design/inbox/answered/20261203-lane-worktrees-premise.md`): "option 2". So there is no allow-list of lane worktrees; the release/0.2.x worktree gets the legacy worktree's protection, and agent writes to a worktree's `config.worktree` are refused like `.git/config`. That guard change is S0217's.
+  - The harness uses `--port 0` and `mkdtemp`.
 - **Layout:** worktrees at sibling folders of the main checkout named `finzytrack-lane-a`, `finzytrack-lane-b` and `finzytrack-shared-fe`, with one implementer session each. Never `isolation: "worktree"`.
 
 ---
@@ -591,13 +600,13 @@ Changing an existing shared file is a shared slice.
 |---|---|---|---|---|---|---|
 | 1 | **S-L Dev launcher** | tooling / Light | new BL (dev launch) | none | 0.5–1 d | Run one command, `python3 scripts/dev_launch.py --workspace <folder>`. It refuses only the live data folder (INV-24). Git is never required: keeping the ledger under git is recommended, and the user decides (owner, 2026-12-03). It starts the sidecar the way `launcher.py` does and serves the frontend through Vite on loopback, with `server.allowedHosts` on (Vite's default) and a dev-only plugin that puts the token in the page as `__FT_SHELL__`. It proxies `/api`, `/health` and `/mcp` and opens the browser. Agents never start or stop it (ADR-0065). |
 | 2 | **S-O Operations kernel** | backend / Light, plus the one architecture read for this layer | BL-0365, BL-0126 follow-up, ARCHITECTURE §2.2/§2.4 | none | 2–3 d | Nothing visible. `ledger.errors` and `workspace.version` run as operations, and `workspaces.current`, `query.schema` and `query.sql` exist. |
-| 3 | **S-U1 UI foundations** | frontend / Light; one mock-up together with S-U2 (ADR-0071), showing D7's key map and the diff tab at 400 px; owner's picks | BL-0102 (routing part), CAP-UI-MONEY-FORMAT, CAP-TXN-DEEPLINK (the link half), D4, D6, D7 | the mock-up; S-O; S-Q for AccountCombobox and the totals footer | 3–4 d | Workspace URLs. DataTable with the full key map, FilterBar, the drill-down link and chip, the number family and AccountCombobox, all shown in the gallery. Lanes A and B build their screens on them. |
+| 3 | **S-U1 UI foundations** | frontend / Light; one mock-up together with S-U2 (ADR-0071), showing D7's key map and the diff tab at 400 px; owner's picks | BL-0102 (routing part), CAP-UI-MONEY-FORMAT, CAP-TXN-DEEPLINK (the link half), D4, D6, D7; DataTable built to the transaction grid's requirements in `verticals/A-transactions.md` Part A (row and cell mode, the ledger grid, compact density, ⋯ on the row, the speed budget), the Transactions page staying lane A's; **Query leaves the sidebar** (visual-language §5; moved here from S-U2 on the owner's note of 2026-12-03, in session: "The shell opened. I'll note that it still has the Query sidebar item that we decided to remove.") | the mock-up; S-O; S-Q for AccountCombobox and the totals footer | 3–4 d | Workspace URLs. DataTable with the full key map, FilterBar, the drill-down link and chip, the number family and AccountCombobox, all shown in the gallery. Lanes A and B build their screens on them. |
 | 4 | **S-Q List reads + totals** | backend / Light; **Full for `transactions.totals`** (money; Beancount's sum as the oracle) | CAP-TXN-QUERY (server half), CAP-ACCT-TREE (list half), D6's totals | S-O | 2–3 d | `accounts.list` and `transactions.list` with paging and filters, and per-currency totals for a whole filter. Both lanes build on them, and agents can ask "how much did I spend on X" with exact totals. |
 | 5 | **S-M MCP adapter** | backend + Settings section / Security | new rows CAP-MCP-SERVER and CAP-MCP-AGENT-SWITCH; CAP-AI-ANALYST (read path via SQL) | S-O | 3–4 d | Turn on "Allow AI agents", paste the snippet into Claude Desktop, and ask any question about the ledger (read-only). |
 | 6 | **S-W1a Protocol v3 + `txn.add`** | engine + backend / Full | new intent row `txn.add`; BL-0001 (its corpus part); protocol v3: splices, `net_effect`, `entries` with old values (D2, D3), and the account and date on `NewError` | S-O | 4–6 d | Nothing new for the owner. Proposals for one transaction work on test copies. |
 | 7 | **S-W1b Plan store, confirm extension, trail** | backend / Full | BL-0013, CAP-AI-PROPOSALS, INV-13 enforcement; D3 (the entries and accounts each change touched, `changes.list` filters, find by entry), D9 (the `link` in apply's answer; `--ui-origin`), the trail's size bound | S-W1a | 3–5 d | Agents can propose and apply on **test copies**, and each apply answers with a link to the change. Every change has a trail record that can be found by account, date, client or entry. |
 | 8 | **S-W2 Undo + promotion** | engine + backend / Full | CAP-DATA-UNDO, `data.undo` row amended, **the owner's one-line promotion** (decision C; the ADR-0014 rule was amended in S0215); D5: several changes undone as one plan, "undo all three", "everything this agent did since…", redo, outcomes stated truthfully | S-W1b | 4–6 d | Undo any change, or a run of them, through the agent. `txn.add` and `data.undo` are promoted together, and the window may apply on the real ledger. Agent applies on a real ledger still answer `AGENT_APPLY_NOT_YET` (T2). |
-| 9 | **S-U2 ChangeView, ProposalReview, Undo, Activity** | frontend / Light | CAP-AI-PROPOSALS (UI), CAP-DATA-UNDO (UI); D1, D2, D3 ("Show in Activity"), D5, D8, D9 (the route), D10 (sidebar item, empty and stale states; visual-language §5 drops Query); ⌘Z on Activity; derived "Outside change" rows | S-U1, S-W1b; Undo after S-W2 | 4–6 d | Open an agent's link to see the change, read its net effect and entry table first, mark it reviewed with one key or a whole batch at once, and undo with a preview whenever later changes are involved. **The last line of this slice removes `AGENT_APPLY_NOT_YET`**, so agents may now apply on the real ledger. |
+| 9 | **S-U2 ChangeView, ProposalReview, Undo, Activity** | frontend / Light | CAP-AI-PROPOSALS (UI), CAP-DATA-UNDO (UI); D1, D2, D3 ("Show in Activity"), D5, D8, D9 (the route), D10 (the Activity sidebar item with ⌘7, empty and stale states; Query left the sidebar in S-U1); ⌘Z on Activity; derived "Outside change" rows | S-U1, S-W1b; Undo after S-W2 | 4–6 d | Open an agent's link to see the change, read its net effect and entry table first, mark it reviewed with one key or a whole batch at once, and undo with a preview whenever later changes are involved. **The last line of this slice removes `AGENT_APPLY_NOT_YET`**, so agents may now apply on the real ledger. |
 
 **Parallelism (at most three writers):**
 - **Phase 1:**
@@ -648,7 +657,7 @@ Next comes `reconcile.propose_fix` (`recon.proceed`), then the import, reconcile
 - (b) Space, which clashes with row selection.
 - Recommend (a). The mock-up confirms it.
 
-**Q8. Compact density toggle on tables** (UX overflow; ADR-0035).
+**Q8. Compact density toggle on tables** (UX overflow; ADR-0035). **Settled 2026-12-03:** (b), on the transaction grid only, remembered per table (owner: "All recommended."; §10 D).
 - (a) **Not now.** The prop is reserved and the default density stays.
 - (b) A toggle in the table header, remembered per table in scoped localStorage.
 - This is the owner's call. Recommend (a) until a real screen feels crowded.
@@ -713,7 +722,7 @@ Next comes `reconcile.propose_fix` (`recon.proceed`), then the import, reconcile
 | A concurrent bridge | adopted (§4.1) |
 | Unique tool names | the registry check (§2.1) |
 | Lane branches pushed | adopted, with merges in place of rebases so no force-push is needed (§7.2) |
-| Agents confined to their worktree | already true through the guard's `REPO` (§7.3) |
+| Agents confined to their worktree | not true: nothing confines them since the sandbox went off (IMP-0085); corrected in S0218 (§7.3) |
 | The load rule across lanes | adopted (§7.2) |
 | Splice units | code points of decoded text (§1.1, §3.1) |
 
@@ -737,13 +746,13 @@ Next comes `reconcile.propose_fix` (`recon.proceed`), then the import, reconcile
 | D7 DataTable key map | §6; shown on the mock-up (S-U1) |
 | D8 ProposalReview | §6: focus on the table, ⌘Enter / Esc, "Apply with 3 warnings", stale plan, failed apply, focus return |
 | D9 stable link | `/w/:ws/activity/:changeId`; `link` in apply's answer (§2.4) |
-| D10 Activity in the sidebar | §6: ⌘7 (the slot Query frees), empty and stale states, a count never shown from stale data; visual-language §5 drops Query in S-U2 |
+| D10 Activity in the sidebar | §6: ⌘7 (the slot Query frees; Query leaves in S-U1, §10 D), empty and stale states, a count never shown from stale data; visual-language §5 drops Query (in S-U1 since 2026-12-03) |
 
 **UX overflow:**
 
 | Item | Where it went |
 |---|---|
-| Density toggle | the owner's call (Q8) |
+| Density toggle | the owner's call (Q8); settled: the transaction grid only (§10 D) |
 | Outside changes in the timeline | derived from breaks in the sha chain, with a stated limit (§3.2) |
 | "Undo everything this agent did since…" | §3.3, S-W2 |
 | ⌘Z | only on the Activity page (§6) |
@@ -755,3 +764,15 @@ Next comes `reconcile.propose_fix` (`recon.proceed`), then the import, reconcile
 
 - **The trail is machine-local**, in `local/<key>/activity/` (ADR-0017; §3.2).
 - **A mutator is promoted for real ledgers when its full-rigour slice lands** (ADR-0072 decision 3), on the owner's one-line yes, quoted in that slice's journal (ADR-0014 amendment of 2026-12-03, made in S0215; owner: "One line from you (Recommended)"). That slice asks it: S-W2 for `txn.add` and `data.undo` (§8).
+
+### D. The owner's answers of 2026-12-03 after revision 3 (in session, verbatim; S0218)
+
+| Answer | Where it went |
+|---|---|
+| The transaction table's proposals D1-D19 and the orchestrator's additions: "All recommended."; the design: "Yes, you have my go-ahead on the table design." | `verticals/A-transactions.md` (Part A and its Reviews); the totals rule (§5); one DataTable with row mode and cell mode, ChangeView's grouped posting rows, the compact toggle on the transaction grid (§6; §9 Q8) |
+| Direct save: "Yes to the direct save with one comment. The same rule should also apply for an AI agent. I don't foresee myself reviewing every single edit proposed by an AI agent." | §2.4 item 5; §4.4's instructions (agents apply directly when the user asked, reply after with the summary and the Activity link, and ask first only on warnings); §6 ProposalReview; ADR-0038 amendment of 2026-12-03; ADR-0073's note on it |
+| The band and bell showing only agent changes that broke a reconciled balance, "Not reviewed" an Activity filter only: "Yes, this is okay." | §6 Activity page (amends D10); §3.4 |
+| Row actions: "Yes to the ⋯ menu." | §6 DataTable |
+| Query in the shell: "The shell opened. I'll note that it still has the Query sidebar item that we decided to remove." | §8 row 3: Query leaves the sidebar in S-U1 (roadmap S4), not S-U2; the Activity item stays with S-U2 (S9); visual-language §5 |
+| Activity clearing: "Yes, add it." | §3.2; CAP-SET-ACTIVITY-CLEAR |
+| Lane worktrees: "option 2" | §1.7 and §7.3 corrected; the guard change is S0217's (`design/inbox/answered/20261203-lane-worktrees-premise.md`) |

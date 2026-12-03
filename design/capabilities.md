@@ -4,7 +4,7 @@
 
 Every user-visible capability of Finzytrack, with its status: `planned`, `partial`, `built`, `cut` (absent on purpose) or `deferred` (not in v0.4.0), and what it writes: `ledger`, `config` (files that are not ledger files) or `none` (BL-0049). This page is the index; each row's full description, what changes in v0.4, where it lived in v0.3, its doc page, backlog items, ADRs, code and tests are in `design/capabilities.toml` (search for the ID). Edit the `.toml`, then run `python3 scripts/gen_capabilities.py`. Rules: `design/process/PROCESS.md` ("Project memory").
 
-**Totals:** built 7, cut 22, deferred 26, partial 12, planned 276; 343 rows; release-blocking 294; writes: config 63, ledger 94, none 186.
+**Totals:** built 7, cut 22, deferred 26, partial 12, planned 277; 344 rows; release-blocking 294; writes: config 64, ledger 94, none 186.
 
 ## Setup and workspaces
 
@@ -104,7 +104,7 @@ Every user-visible capability of Finzytrack, with its status: `planned`, `partia
 | CAP-TXN-BULK | Bulk edits on the selection: replace account, add/remove tag or link, set flag, set/append payee or… | change | planned | M5 | yes | ledger |
 | CAP-TXN-OPLOG | Staged operation list with per-operation Undo | change | planned | M5 | yes | ledger |
 | CAP-TXN-BULK-CATEGORIZE | Autocategorize the selected transactions that have one unknown-account leg, as one undoable… | change | planned | M6 | yes | ledger |
-| CAP-TXN-DELETE | Delete one row or the selection, written immediately after a confirm | change | planned | M5 | yes | ledger |
+| CAP-TXN-DELETE | Delete one row or the selection (v0.3: written immediately after a confirm; v0.4: waits in the… | change | planned | M5 | yes | ledger |
 | CAP-TXN-STATUS | Info cell: document count, unbalanced ⚠, duplicate, categorize confidence, modified, new | change | planned | M5 | yes | none |
 | CAP-TXN-SUMMARY | Summary: edited, unbalanced, per top-level account totals over the quick-find set | change | planned | M5 | yes | none |
 | CAP-TXN-KEYBOARD | Keyboard: ↑/↓ between cells and postings, Alt+←/→ across columns, F2 to the first editable cell… | change | planned | M5 | yes | none |
@@ -398,6 +398,7 @@ Every user-visible capability of Finzytrack, with its status: `planned`, `partia
 | CAP-SET-LOGGING | Log level (live), max file size, rotated files kept | keep | planned | M10 | yes | config |
 | CAP-SET-SERVER | Server host and port (restart required) | change | planned | M10 | yes | config |
 | CAP-SET-NOTICES | "Show dismissed notices" | keep | planned | M10 | yes | config |
+| CAP-SET-ACTIVITY-CLEAR | Clear activity older than…: removes the activity trail's older changes on request | new | planned | M10 | no | config |
 | CAP-SET-ABOUT | About: version, links (docs, website, source, discussions), diagnostics with Copy, "Report an… | keep | planned | M10 | yes | none |
 | CAP-SET-YAML | Hand-edit `config.yaml` (comment-preserving merge, validated, atomic with backup) | change | planned | M10 | yes | config |
 | CAP-SET-NUMBER-FORMAT | App-wide decimal mark and group separator, plus a per-currency override | cut | cut | M10 | n/a | config |

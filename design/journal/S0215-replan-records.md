@@ -109,6 +109,8 @@ Each deferred row cites `ADR-0072` on its row, new since the base, so the deferr
 ### For the owner's daily batch
 1. BL-0219 deferred: its Windows part is done (S0136); what is left is a share identity for macOS network shares with no drive ID, extra platform depth; such a share stays refused.
 
+Answered 2026-12-03, in session (recorded in S0218): on BL-0219, "keep the network-share refusal."; on the two other calls of this slice, CAP-DESK-AUTOUPDATE and CAP-MIRROR-EXTERNAL deferred, "Okay to both."
+
 ## Hand-off (PROCESS.md §3 step 4; ADR-0057)
 - Checks that accept, tag or refuse, each with its must-not-pass test: none added or changed (docs only).
 - Self-mutation: not applicable (no check).

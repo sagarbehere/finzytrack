@@ -17,6 +17,7 @@
 - **How each feature is built** (ADR-0073, the standard way of working): operations with tests, then MCP exposure, then the human UI. A feature is done only when both the AI path and the manual path work.
 - **Review weight** (ADR-0072 decision 5): Full only for ledger bytes, money and security. Everything else gets tests, the structure checks and one verifier round. There is one architecture read per vertical, and no new process rules until 2027-01-14 except to fix a real escape.
 - **Git is never required** (owner, 2026-12-03).
+- **Real ledger until the switch** (explained to and accepted by the owner, 2026-12-03, in session): v0.3 stays the owner's daily app; v0.4 runs on disposable copies of the ledger meanwhile; at the switch the v0.4 workspace becomes the live ledger, and the guards and INV-24 are then extended to that folder, with the owner's approval.
 
 **Phase S, the shared layer** (`shared-layer.md` §8; two tracks, at most three writers):
 
@@ -25,7 +26,7 @@
 | S1 | S-L dev launcher (**done**, S0216, 2026-12-03) | Light | start v0.4 with one command on a copy of the ledger: `python3 scripts/dev_launch.py --from-ledger <main.beancount> --workspace <new folder>` |
 | S2 | S-O operations kernel (with the architecture read) | Light | (base for everything) |
 | S3 | S-Q list reads and exact totals | Light, Full for totals | (data for screens and agents) |
-| S4 | S-U1 UI foundations (one mock-up with S9) | Light | (table, filters, drill-down, number formats in the gallery) |
+| S4 | S-U1 UI foundations (one mock-up with S9); the shared table built to the transaction grid's design (`design/specs/verticals/A-transactions.md`); Query leaves the sidebar (owner's note, 2026-12-03) | Light | (table, filters, drill-down, number formats in the gallery) |
 | S5 | S-M MCP adapter, "Allow AI agents" off by default | Security | ask Claude Desktop anything about the ledger |
 | S6 | S-W1a protocol v3 and `txn.add` | Full | (proposals on test copies) |
 | S7 | S-W1b plan store, apply, activity trail | Full | (agents propose and apply on test copies; every change recorded) |
@@ -37,7 +38,7 @@
   - A1 `import.parse_file` (CSV, XLS/XLSX with rules, OFX);
   - A2 balances, `reconcile.status` and `find_gaps` (Full, Decimal, v0.3 oracle);
   - A3 `import.propose_commit`;
-  - then `reconcile.propose_fix`, AI-written parsing rules, natural-language entry, and the import, reconciliation and Transactions screens. Brokerage import waits for Investments.
+  - then `reconcile.propose_fix`, AI-written parsing rules, natural-language entry, and the import, reconciliation and Transactions screens. The Transactions screen's design pass is done (owner, 2026-12-03, in session: "Yes, you have my go-ahead on the table design."; `design/specs/verticals/A-transactions.md`, Part B still to write). Brokerage import waits for Investments.
 - **Lane B, dashboards:**
   - B1 `dashboards.validate`;
   - B2 `recipes.run` (Full, v0.3 oracle);
@@ -47,7 +48,7 @@
   - Accounts, currencies and the like (create, edit, delete, through operations);
   - Investments, after the owner's investments discussion (ADR-0072 amendment), built around matching balances and net worth;
   - the built-in assistant, a thin client of the operations;
-  - Settings;
+  - Settings, with the improvements the owner accepted on 2026-12-03 (listed on CAP-SET-TABS; detailed design when the lane starts) and "Clear activity older than…" (CAP-SET-ACTIVITY-CLEAR);
   - workspaces at parity: create a workspace by copying a ledger in, then switching (S0214's parked patch covers pin, rename and forget). Adoption (BL-0371), Locate and external workspaces are deferred by ADR-0072 decision 1.
 
 **Platform work, scheduled when a lane or a user needs it, at v0.3's level plus the review's fixes:**
@@ -60,7 +61,7 @@
 1. ~~Defer, in one batch citing ADR-0072, the capability and backlog rows beyond parity.~~ Done in S0215 (2026-12-03): 13 capability rows deferred and the Query screen's 5 rows cut; 6 backlog rows `post-v0.4`; the process and ADR amendments of ADR-0072 and ADR-0073 (`design/journal/S0215-replan-records.md`).
 2. Start S1 and S2.
 3. Make the S4/S9 mock-up for the owner.
-4. The owner runs one `git config --worktree core.hooksPath .githooks` per new worktree (agents may not).
+4. The owner runs one `git config --worktree core.hooksPath .githooks` per new worktree (agents may not). Done on 2026-12-03 for the main checkout and `finzytrack-shared-fe` (`design/specs/shared-layer.md` §7.3).
 
 **Pace gate:** re-project when Phase S ends, and again at lane A's A3.
 

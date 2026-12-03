@@ -41,6 +41,13 @@ Owner: "I'm accepting your recommendations/actions on questions 5-11." (owner, 2
 - **Unknown keys on closed objects:** the decoder rejects them in tests and development builds (catches contract drift) and drops them in production builds.
 - From spike S7: decoding happens in a small typed wrapper around openapi-fetch (middleware cannot return decoded values); civil dates in query strings use a custom serializer; parameters use the `Annotated[..., Query()]` form so `x-ft-type` survives; decimals serialize with `format(d, "f")`.
 
+## Amendment (2026-12-03, owner, in session): direct save in the window
+
+Owner, to the transaction table's direct save (⌘S applies at once; the review only when needed): "Yes to the direct save with one comment. The same rule should also apply for an AI agent. I don't foresee myself reviewing every single edit proposed by an AI agent."
+
+- **Preview and confirm may combine for the user's own edits in the window** when the plan has nothing to acknowledge (no broken reconciled balance, no new ledger error) and every row it changes is on screen. The toast then says what was saved and offers Undo. Otherwise the review opens and applies only on a press (`design/specs/shared-layer.md` §2.4 item 5 and §6, ProposalReview; `design/specs/verticals/A-transactions.md`, "The draft and saving"). This widens "a non-destructive insert with nothing to acknowledge may combine both" above to any window edit that meets these conditions, deletes included.
+- **Agents are unchanged at this layer:** they still propose and then call apply with the plan id and hash (INV-13). The owner's "same rule" for agents is how the MCP instructions tell them when to ask the user (ADR-0073 note of 2026-12-03; shared-layer §4.4).
+
 ## References
 
 review:25 §4.1–§4.3, §13 items 5, 7; review:10 D9; ADR-0018, ADR-0034, ADR-0037, ADR-0050; INV-19, INV-24, INV-28; EP-14, EP-16, EP-21.
