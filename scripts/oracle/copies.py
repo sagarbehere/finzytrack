@@ -103,6 +103,21 @@ def refuse_dir(folder: Path, *, allow_repo_corpora: bool = False) -> str | None:
     return None
 
 
+LIVE_DATA = "the owner's live data folder"
+"""The reason `_forbidden_roots` gives the live data folder's roots (its defaults and `FT_LIVE_DATA`)."""
+
+
+def refuse_live_data(folder: Path) -> str | None:
+    """Why *folder* must not be used by the dev launcher (S0216, BL-0380: a workspace, a new copy's folder, its own app
+    folder), or None: refuse_dir's rule cut to the owner's live data folder alone, so this repo, the legacy worktree
+    and any other folder pass: the folder itself, any folder inside it and any folder that contains it, links resolved
+    and case ignored (`within`). Git is never asked about (ADR-0072 amendment "git is never required")."""
+    for forbidden, why in _forbidden_roots():
+        if why == LIVE_DATA and (within(folder, forbidden) or within(forbidden, folder)):
+            return f"{folder} is (or contains, or is inside) {why}. Choose a folder outside it"
+    return None
+
+
 def local_tier_dir() -> tuple[Path | None, str | None]:
     """The T-local folder named by FT_LOCAL_TIER_DIR, or why there is none usable (PROCESS.md §8; S0030).
 

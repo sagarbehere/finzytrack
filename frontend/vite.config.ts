@@ -4,6 +4,8 @@ import tailwindcss from '@tailwindcss/vite'
 import vue from '@vitejs/plugin-vue'
 import { defineConfig } from 'vitest/config'
 
+import { devLaunch } from './scripts/dev-launch.mjs'
+
 // BL-0032 (ADR-0040): the desktop window's CSP is also the preview server's header, so the acceptance harness loads
 // the page under the shipped policy. The dev server sends none: hot reload injects inline styles and opens a
 // WebSocket, and dev is not shipped.
@@ -11,8 +13,9 @@ const tauri = JSON.parse(readFileSync(new URL('../shell/src-tauri/tauri.conf.jso
   app: { security: { csp: string } }
 }
 
+// S0216 (BL-0380): inert unless scripts/dev_launch.py started this Vite (scripts/dev-launch.mjs says what it does then)
 export default defineConfig({
-  plugins: [vue(), tailwindcss()],
+  plugins: [vue(), tailwindcss(), devLaunch()],
   build: { target: 'safari17' },
   preview: { headers: { 'Content-Security-Policy': tauri.app.security.csp } },
   test: {

@@ -78,7 +78,7 @@ Line counts come from `wc -l`. "Reusable" means the shared layer builds on it un
 
 ### 1.8 What the owner cannot do today
 
-The Tauri window starts no sidecar: only `shell/src-tauri/src/smoke.rs` spawns a process (BL-0095 and BL-0324 are M2 steps 10 and 12). Today only the acceptance harness runs the app (`scripts/acceptance/launcher.py`, with the token set by `addInitScript` in `frontend/e2e/harness/fixtures.ts:131`). The owner chose a dev launcher (§10 B), which is slice S-L.
+The Tauri window starts no sidecar: only `shell/src-tauri/src/smoke.rs` spawns a process (BL-0095 and BL-0324 are M2 steps 10 and 12). Today only the acceptance harness runs the app (`scripts/acceptance/launcher.py`, with the token set by `addInitScript` in `frontend/e2e/harness/fixtures.ts:131`). The owner chose a dev launcher (§10 B), which is slice S-L. **Built in S0216:** `python3 scripts/dev_launch.py --workspace <folder>`, or `--from-ledger <main.beancount> --workspace <new folder>` to copy a ledger in first through the product's `copy` job (`backend/scripts/copy_in.py`); its `--help` is the owner's guide. Not built: `--ui-origin` (S-W1b's, §2.4).
 
 ### 1.9 v0.3 evidence: what not to repeat
 

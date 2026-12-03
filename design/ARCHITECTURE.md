@@ -1205,7 +1205,12 @@ The versions below are the newest stable releases published on or before **2026-
                                                 legacy_api_tests.py + legacy_shim.py (S12), gen_domain_vectors.py
                                                 (the Beancount domain vectors; the main sidecar has no Beancount,
                                                 ADR-0054); own pinned env; acceptance/launcher.py (the acceptance
-                                                harness run: temp root, demo, sidecar, LLM stub; S0030)
+                                                harness run: temp root, demo, sidecar, LLM stub; S0030);
+                                                dev_launch.py (the owner's dev launcher, S0216: sidecar + Vite
+                                                with frontend/scripts/dev-launch.mjs on loopback, the token in the
+                                                page only; --from-ledger copies a ledger in through
+                                                backend/scripts/copy_in.py, the product's copy job; refuses only
+                                                the live data folder, copies.refuse_live_data)
                                                 (pyproject.toml + uv.lock, Beancount 3.2.3); secrets-scan/ (the
                                                 privacy scan's detect-secrets environment, S0016)
   .githooks/pre-commit                          T0

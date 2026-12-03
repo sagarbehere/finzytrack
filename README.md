@@ -8,6 +8,16 @@ Open-source personal finance software built on [Beancount](https://beancount.git
 
 Everything about how v0.4 is designed and built is in [`design/`](design/README.md): the rules it must keep, the architecture, every decision with its reasons, the capability map and the development process.
 
+## Run v0.4 from this checkout
+
+Once: `uv sync --locked` in `backend/` and in `engine/`, and `pnpm install` in `frontend/`. Then make a workspace from a copy of your ledger (your ledger and its folder are only read) and start the app:
+
+```
+python3 scripts/dev_launch.py --from-ledger <your main.beancount> --workspace <a new folder>
+```
+
+Next time, open the same workspace with `python3 scripts/dev_launch.py --workspace <that folder>`. Your browser opens the app; press Ctrl-C to stop it. Keeping your ledger under git is a good idea, but it is your choice. `python3 scripts/dev_launch.py --help` says more.
+
 ## Licence
 
 **Source code.** Every file of Finzytrack's own code is licensed under the **GNU General Public License, version 2 or (at your option) any later version** (GPL-2.0-or-later). See [`LICENSE`](LICENSE) for the text of version 2 and [`LICENSE-GPL-3.0`](LICENSE-GPL-3.0) for version 3.

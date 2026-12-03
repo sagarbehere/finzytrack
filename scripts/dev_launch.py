@@ -1,0 +1,342 @@
+#!/usr/bin/env python3
+"""Run Finzytrack v0.4 from this checkout on a workspace, with one command (S0216, BL-0380; shared-layer.md §8 row 1).
+
+Start v0.4 on a workspace folder (a folder with `.finzytrack/workspace.json`):
+
+    python3 scripts/dev_launch.py --workspace ~/Books-v04
+
+Make that workspace first from your ledger (a copy; your ledger and its folder are only read, never changed):
+
+    python3 scripts/dev_launch.py --from-ledger ~/path/to/main.beancount --workspace ~/Books-v04
+
+The folder after --workspace must be new or empty for --from-ledger. The copy has its own history: later changes
+to your original ledger do not reach it. After the copy, v0.4 starts on it; next time use the first command.
+
+Your browser opens the app. Press Ctrl-C in this window to stop it (press it twice to stop at once).
+
+Good to know:
+- Keeping your ledger folder under git is a good idea (every change becomes a diff you can review and undo), but it is
+  your choice: the launcher never requires or checks it.
+- The launcher refuses only the owner's live data folder: a workspace, a new copy or `--app-dir` there, inside it or
+  around it.
+- v0.4's own state (the list of workspaces, caches, logs) is kept in `--app-dir` (default `~/.finzytrack-dev`), never
+  in v0.3's folders. Only one v0.4 may run on one `--app-dir`.
+- It never stops, starts or calls the old Finzytrack app: every port is picked by the system.
+- Needs, once: `uv sync --locked` in `backend/` and `engine/`, and `pnpm install` in `frontend/`. macOS and Linux only.
+
+How it works: it starts the sidecar the way the acceptance harness does (`scripts/acceptance/launcher.py`: port 0, a
+fresh shell token passed only in the sidecar's environment), then Vite on 127.0.0.1 with the dev-only plugin
+`frontend/scripts/dev-launch.mjs`, which puts the token in the page as `window.__FT_SHELL__` and proxies `/api`,
+`/health` and `/mcp` to the sidecar. The token is never in a URL, a command line or a log line (INV-23, ADR-0040).
+`--from-ledger` runs the product's `copy` job through `backend/scripts/copy_in.py` first. Each child runs in a process
+group of its own, so Ctrl-C reaches only the launcher, which stops Vite's group, then the sidecar (it closes its
+engine); a second Ctrl-C ends the sidecar at once (an unfinished save is undone at its next start, INV-32).
+Stated limits: a launcher that is killed with SIGKILL cannot stop its children (as the harness, BL-0073); the page and
+the token in it can be read by another program running as you (ADR-0040's "Not covered").
+Exit status: 0 after a clean stop, 1 when a child ended on its own, 2 when refused, 130 when stopped during a copy.
+"""
+
+from __future__ import annotations
+
+import argparse
+import json
+import os
+import queue
+import re
+import shutil
+import signal
+import subprocess
+import sys
+import threading
+import webbrowser
+from dataclasses import dataclass
+from pathlib import Path
+from types import FrameType
+from typing import Any, TextIO
+
+REPO = Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(REPO / "scripts" / "acceptance"))
+sys.path.insert(0, str(REPO / "scripts" / "oracle"))
+
+import copies  # noqa: E402  (the shared copy guards, stdlib only)
+import launcher as harness  # noqa: E402  (the acceptance harness's handshake, probe and token helpers)
+
+BACKEND = REPO / "backend"
+FRONTEND = REPO / "frontend"
+VITE = FRONTEND / "node_modules" / "vite" / "bin" / "vite.js"
+COPY_IN = BACKEND / "scripts" / "copy_in.py"
+MANIFEST = Path(".finzytrack") / "workspace.json"
+DEFAULT_APP_DIR = "~/.finzytrack-dev"
+SIDECAR_TOKEN_VAR = harness.TOKEN_VAR  # the sidecar's (`--shell-token-env`), removed from its environment at start
+VITE_TOKEN_VAR = "FT_DEV_SHELL_TOKEN"  # frontend/scripts/dev-launch.mjs TOKEN_VAR (a test keeps them equal)
+VITE_PORT_VAR = "FT_DEV_SIDECAR_PORT"  # frontend/scripts/dev-launch.mjs PORT_VAR
+VITE_READY = re.compile(r"FT_VITE_READY (\{[^\n]*\})\n?")
+START_TIMEOUT_S = 120.0  # a hang detector for a start that normally takes seconds (the harness's own margin)
+GRACE_S = 15.0  # Vite's group, after SIGTERM, before SIGKILL
+PREFIX = "dev_launch: "
+
+Refused = harness.Refused
+
+
+@dataclass(frozen=True)
+class Plan:
+    workspace: Path
+    from_ledger: Path | None
+    app_local_data: Path
+    app_cache: Path
+    browser: bool
+
+
+def _absolute(text: str) -> Path:
+    """As the user meant it: `~` expanded, made absolute, `..` folded; links are left to the checks that resolve them."""
+    return Path(os.path.abspath(os.path.expanduser(text)))
+
+
+def parse(argv: list[str] | None) -> argparse.Namespace:
+    ap = argparse.ArgumentParser(
+        prog="python3 scripts/dev_launch.py",
+        description=(__doc__ or "").split("\n\nHow it works")[0],
+        formatter_class=argparse.RawDescriptionHelpFormatter,
+    )
+    ap.add_argument("--workspace", required=True, metavar="FOLDER", help="the workspace folder to open (or to create)")
+    ap.add_argument("--from-ledger", metavar="FILE", help="copy this ledger (its main file) into a new --workspace first")
+    ap.add_argument("--app-dir", default=DEFAULT_APP_DIR, metavar="FOLDER",
+                    help=f"where v0.4 keeps its own state (default {DEFAULT_APP_DIR})")
+    ap.add_argument("--no-browser", action="store_true", help="do not open the browser; print the address only")
+    return ap.parse_args(argv)
+
+
+def make_plan(ns: argparse.Namespace) -> Plan:
+    """Every check before any effect: nothing is started, made or copied when this refuses."""
+    if os.name == "nt":
+        raise Refused("the dev launcher runs on macOS and Linux only")
+    workspace, app_dir = _absolute(ns.workspace), _absolute(ns.app_dir)
+    for label, path in (("--workspace", workspace), ("--app-dir", app_dir)):
+        problem = copies.refuse_live_data(path)
+        if problem:
+            raise Refused(f"{label}: {problem}")
+    source = _absolute(ns.from_ledger) if ns.from_ledger is not None else None
+    if source is not None:
+        if not source.is_file():
+            raise Refused(f"--from-ledger: {source} is not a file. Name your ledger's main .beancount file")
+        if (workspace / MANIFEST).is_file():
+            raise Refused(f"--workspace: {workspace} is already a workspace. To open it, run the command without "
+                          "--from-ledger")
+        if workspace.exists() and (not workspace.is_dir() or any(workspace.iterdir())):
+            raise Refused(f"--workspace: {workspace} is not an empty folder. Name a new folder for the copy")
+    elif not (workspace / MANIFEST).is_file():
+        raise Refused(
+            f"{workspace} is not a Finzytrack v0.4 workspace (it has no {MANIFEST.as_posix()}). To make one from your "
+            "ledger, run: python3 scripts/dev_launch.py --from-ledger <your main.beancount> --workspace <a new folder>"
+        )
+    harness.require_backend_python()
+    if shutil.which("node") is None or not VITE.is_file():
+        raise Refused(f"{VITE} or node is missing; run `pnpm install` in frontend/ first")
+    return Plan(workspace, source, app_dir / "app-local-data", app_dir / "app-cache", not ns.no_browser)
+
+
+# --- The children's commands and environments: the token only in the two variables that carry it. ---
+
+
+def _clean_env() -> dict[str, str]:
+    """This process's environment without the variables that carry a token (none of ours inherits another's)."""
+    return {k: v for k, v in os.environ.items() if k not in (SIDECAR_TOKEN_VAR, VITE_TOKEN_VAR, VITE_PORT_VAR)}
+
+
+def copy_in_argv(plan: Plan) -> list[str]:
+    assert plan.from_ledger is not None  # noqa: S101
+    return [str(harness.backend_python()), "-I", "-B", str(COPY_IN), "--source", str(plan.from_ledger),
+            "--target", str(plan.workspace), "--app-local-data", str(plan.app_local_data),
+            "--app-cache", str(plan.app_cache), "--engine-venv", str(harness.ENGINE_VENV)]
+
+
+def sidecar_argv(plan: Plan) -> list[str]:
+    """The harness's command (port 0, the token's variable by name) on the owner's folders, with the real clock."""
+    return [str(harness.backend_python()), "-I", "-B", "-m", "app.main",
+            "--app-local-data", str(plan.app_local_data), "--app-cache", str(plan.app_cache),
+            "--workspace", str(plan.workspace), "--port", "0", "--engine-venv", str(harness.ENGINE_VENV),
+            "--shell-token-env", SIDECAR_TOKEN_VAR]
+
+
+def sidecar_env(token: str) -> dict[str, str]:
+    return {**_clean_env(), SIDECAR_TOKEN_VAR: token}
+
+
+def vite_argv() -> list[str]:
+    node = shutil.which("node")
+    if node is None:
+        raise Refused("node is missing")
+    return [node, str(VITE)]
+
+
+def vite_env(token: str, sidecar_port: int) -> dict[str, str]:
+    return {**_clean_env(), VITE_TOKEN_VAR: token, VITE_PORT_VAR: str(sidecar_port)}
+
+
+def page_url(port: int) -> str:
+    return f"http://{harness.LOOPBACK}:{harness.check_port(port)}/"
+
+
+# --- Processes: each in a group of its own; only the handles this run made are ever signalled. ---
+
+
+def spawn(argv: list[str], **kwargs: Any) -> subprocess.Popen[str]:
+    return subprocess.Popen(argv, start_new_session=True, text=True, **kwargs)  # noqa: S603 (argv built here)
+
+
+def stop_group(proc: subprocess.Popen[str], grace: float = GRACE_S) -> None:
+    """SIGTERM to the group this run started (`proc` leads it), then SIGKILL after `grace`. The group is signalled
+    only while its leader is alive and unreaped, so its id cannot have passed to another process."""
+    if proc.poll() is None:
+        os.killpg(proc.pid, signal.SIGTERM)
+        try:
+            proc.wait(timeout=grace)
+        except subprocess.TimeoutExpired:
+            if proc.poll() is None:
+                os.killpg(proc.pid, signal.SIGKILL)
+            proc.wait()
+
+
+def stop_sidecar(proc: subprocess.Popen[str], out: TextIO) -> None:
+    """SIGTERM, then wait as long as it takes: the sidecar ends its requests and closes its engine. A Ctrl-C while
+    waiting ends it at once (SIGKILL); its engine then ends by itself, and the next start undoes an unfinished save."""
+    if proc.poll() is not None:
+        return
+    proc.terminate()
+    try:
+        proc.wait()
+    except KeyboardInterrupt:
+        out.write(PREFIX + "stopping the backend at once\n")
+        out.flush()
+        proc.kill()
+        proc.wait()
+
+
+class VitePump:
+    """Vite's stdout: its ready line is taken, every other line is passed on to ours (the owner sees Vite's messages)."""
+
+    def __init__(self, proc: subprocess.Popen[str], out: TextIO) -> None:
+        self._ready: queue.Queue[int | None] = queue.Queue()
+        self._proc, self._out = proc, out
+        threading.Thread(target=self._run, daemon=True).start()
+
+    def _run(self) -> None:
+        assert self._proc.stdout is not None  # noqa: S101
+        for line in self._proc.stdout:
+            m = VITE_READY.fullmatch(line)
+            if m is not None:
+                port = json.loads(m.group(1)).get("port")
+                self._ready.put(port if type(port) is int else None)
+            else:
+                self._out.write(line)
+                self._out.flush()
+        self._ready.put(None)
+
+    def port(self, timeout: float) -> int:
+        try:
+            port = self._ready.get(timeout=timeout)
+        except queue.Empty as e:
+            raise Refused(f"Vite did not start within {timeout:.0f} s") from e
+        if port is None:
+            raise Refused(f"Vite stopped before it listened (code {self._proc.poll()})")
+        return harness.check_port(port)
+
+
+def watch(children: dict[str, subprocess.Popen[str]], tick: float = 0.5) -> str:
+    """Until a child ends on its own: its name. A Ctrl-C (KeyboardInterrupt) passes through."""
+    pause = threading.Event()
+    while True:
+        for name, proc in children.items():
+            if proc.poll() is not None:
+                return name
+        pause.wait(tick)  # interruptible by a signal on the main thread
+
+
+def run_copy_in(plan: Plan, out: TextIO) -> int:
+    """The copy job to its end: a Ctrl-C does not cut it (a cut copy would leave a half-made folder); it only keeps
+    the app from starting after it."""
+    out.write(PREFIX + f"copying {plan.from_ledger} into {plan.workspace}; this can take a minute\n")
+    out.flush()
+    proc = spawn(copy_in_argv(plan), cwd=BACKEND, env=_clean_env(), stdin=subprocess.DEVNULL)
+    stopped = False
+    while True:
+        try:
+            code = proc.wait()
+            break
+        except KeyboardInterrupt:
+            stopped = True
+            out.write(PREFIX + "the copy goes on to its end, then the launcher stops\n")
+            out.flush()
+    if code != 0:
+        return 2
+    return 130 if stopped else 0
+
+
+def _raise_interrupt(signum: int, frame: FrameType | None) -> None:
+    raise KeyboardInterrupt
+
+
+def run(plan: Plan, out: TextIO = sys.stdout, open_browser: Any = webbrowser.open) -> int:
+    if plan.from_ledger is not None:
+        plan.app_local_data.parent.mkdir(parents=True, exist_ok=True)
+        plan.app_cache.mkdir(parents=True, exist_ok=True)
+        code = run_copy_in(plan, out)
+        if code != 0:
+            return code
+    plan.app_local_data.parent.mkdir(parents=True, exist_ok=True)  # the sidecar makes the folder itself (S0100)
+    plan.app_cache.mkdir(parents=True, exist_ok=True)
+    token = harness.new_token()
+    sidecar: subprocess.Popen[str] | None = None
+    vite: subprocess.Popen[str] | None = None
+    try:
+        sidecar = spawn(sidecar_argv(plan), cwd=BACKEND, env=sidecar_env(token), stdin=subprocess.DEVNULL,
+                        stdout=subprocess.PIPE)
+        port, version = harness.read_handshake(sidecar, timeout=START_TIMEOUT_S)
+        harness.probe(port, version, token)
+        vite = spawn(vite_argv(), cwd=FRONTEND, env=vite_env(token, port), stdin=subprocess.DEVNULL,
+                     stdout=subprocess.PIPE, stderr=subprocess.STDOUT)
+        vite_port = VitePump(vite, out).port(START_TIMEOUT_S)
+        harness.probe(vite_port, version, token)  # the same answer through Vite's proxy
+        url = page_url(vite_port)
+        out.write(f"{PREFIX}Finzytrack v0.4 is running at {url} (backend on port {port}). Press Ctrl-C to stop.\n")
+        out.flush()
+        if plan.browser:
+            open_browser(url)
+        ended = watch({"the backend": sidecar, "Vite": vite})
+        out.write(f"{PREFIX}{ended} stopped by itself; stopping the rest\n")
+        return 1
+    except KeyboardInterrupt:
+        out.write(PREFIX + "stopping\n")
+        return 0
+    finally:
+        out.flush()
+        if vite is not None:
+            try:
+                stop_group(vite)
+            except KeyboardInterrupt:  # a second Ctrl-C while Vite stops: at once
+                if vite.poll() is None:
+                    os.killpg(vite.pid, signal.SIGKILL)
+                vite.wait()
+        if sidecar is not None:
+            stop_sidecar(sidecar, out)
+        out.flush()
+
+
+def main(argv: list[str] | None = None) -> int:
+    ns = parse(argv)
+    try:
+        plan = make_plan(ns)
+    except Refused as e:
+        print(f"{PREFIX}refused: {e}", file=sys.stderr)
+        return 2
+    for sig in (signal.SIGTERM, signal.SIGHUP):
+        signal.signal(sig, _raise_interrupt)
+    try:
+        return run(plan)
+    except Refused as e:
+        print(f"{PREFIX}refused: {e}", file=sys.stderr)
+        return 2
+
+
+if __name__ == "__main__":
+    sys.exit(main())
