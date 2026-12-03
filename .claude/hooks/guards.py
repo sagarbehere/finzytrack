@@ -1,17 +1,22 @@
 """Shared rules for the Claude Code guard hooks (INV-24): keep agents away from the owner's real data.
 
 These guards are a safety net, not a sandbox: they catch the common ways an agent could touch the live data
-folder, delete ignored files, write into the read-only legacy worktree, or switch off the git gates (meta-tested
-in scripts/tests/test_guards.py). Commands built on purpose to slip past the parser are a stated limit, not a
-target (S0054). The owner's running app is not guarded: agents never stop, start or call it, and ask the owner
-when it is in their way (INV-24, a working rule; owner, 2026-10-29). The rules are in design/process/PROCESS.md §8.
+folder, delete ignored files, write into a read-only worktree (the legacy one, and the release/0.2.x one since S0217),
+or switch off the git gates (meta-tested in scripts/tests/test_guards.py). Commands built on purpose to slip past the
+parser are a stated limit, not a target (S0054). The owner's running app is not guarded: agents never stop, start
+or call it, and ask the owner when it is in their way (INV-24, a working rule; owner, 2026-10-29). The rules are in
+design/process/PROCESS.md §8.
 
-The first line since 2026-11-21 is Claude Code's sandbox (`.claude/settings.json`): the OS refuses every agent shell
-write outside the checkout, the temp folder and the tool caches, and the live data folder and the legacy worktree by
-name (owner, 2026-11-21: "Sandbox + land (Recommended)", "Finzytrack only (Recommended)";
-design/inbox/answered/20261121-guard-shapes-or-sandbox.md). This guard is the second line. The sandbox does not
-cover the commands its settings exempt (`excludedCommands`: `git push`, and `gh api`, `gh workflow run`, `gh run
-list/view/watch`, which can change things on GitHub, though not the local disk); for them this guard is the only line.
+Claude Code's OS sandbox was the first line from 2026-11-21 until the owner switched it off on 2026-11-29 (IMP-0085):
+nothing now refuses an agent's shell write outside the checkout. What stays: the permission deny rules in
+`.claude/settings.json`, this guard and the agents' rule (INV-24); the stated limits below are no longer behind a
+sandbox (PROCESS.md §11).
+
+Read-only worktrees (S0217; owner, 2026-12-03: "option 2"): the legacy worktree and the release/0.2.x worktree, each
+found beside the checkout, under `~/experiments`, or by its variable (`FT_LEGACY_ROOT`, `FT_RELEASE_ROOT`, which only
+add a place). Every rule that refuses a write into the legacy worktree refuses the same write into the release one.
+A worktree's own git config, `config.worktree` (where its `core.hooksPath` lives, shared-layer.md §7.3), is refused
+like `.git/config`; limit: only under a folder named `.git` (a bare repository's `worktrees/` folder is not seen).
 
 Generated files (INV-19, BL-0307): a write to a file with a GENERATED first line is refused, except a copy in the
 system temp folder (`$TMPDIR`, `/tmp`, `/private/var/folders`) that is outside the repository by every spelling (a
@@ -23,7 +28,7 @@ Option values: the value of a glued `--opt=VALUE` is checked for the live data f
 option that names where it writes (`DEST_OPTS`: `--prefix=`, `--target=`, `--target-directory=`, ...), and of `-tDIR`
 for cp, mv, ln and install, is checked by every write rule.
 
-Stated limits (S0139; the guard is a safety net, PROCESS.md §11; the sandbox covers the two real-data folders):
+Stated limits (S0139; the guard is a safety net, PROCESS.md §11; written while the sandbox was on, IMP-0085):
 - Shapes the parser cannot see (S0139 round 2, R2-2 and R2-3, behind the sandbox; owner, 2026-11-21: "Sandbox + land
   (Recommended)"): git's own path options and a path git writes (`git -C DIR`, `git --work-tree=DIR`, `git add`), short
   glued options (`curl -oFILE`, `tar -CDIR`, `sort -oFILE`, `cp -rtDIR`), value options in the space form or by an
@@ -35,7 +40,7 @@ Stated limits (S0139; the guard is a safety net, PROCESS.md §11; the sandbox co
   `--write-batch=`, `--cache-dir=`, `--target-dir=`, `--wheel-dir=`, `--in-place=` and more) is checked only for the
   live data folder, so its value may name the legacy worktree, `.git/config` or a generated file (S0139 round 3,
   V3-1; round 1 refused these, before R2-4 narrowed the check to the list; owner, 2026-11-21: "Okay, let's go with
-  option 1"). The sandbox refuses writes to the legacy worktree and to `.git/config`, and `scripts/check_generated.py`
+  option 1"); the sandbox that refused those writes is off (IMP-0085). `scripts/check_generated.py`
   catches a changed generated file at commit.
 - A write aimed at a generated file's folder, not at the file (`cp page.md design/generated/`, `rm -r
   design/generated`), is not seen: `scripts/check_generated.py`, INV-19's gate, catches the drift at commit and push.
@@ -68,6 +73,25 @@ def legacy_roots() -> list[Path]:
     if os.environ.get("FT_LEGACY_ROOT"):
         roots.append(Path(os.environ["FT_LEGACY_ROOT"]).expanduser())
     return roots
+
+
+def release_roots() -> list[Path]:
+    """The release/0.2.x worktree (the owner's maintenance line), found as the legacy one is (S0217)."""
+    roots = [REPO.parent / "finzytrack-0.2", Path.home() / "experiments" / "finzytrack-0.2"]
+    if os.environ.get("FT_RELEASE_ROOT"):
+        roots.append(Path(os.environ["FT_RELEASE_ROOT"]).expanduser())
+    return roots
+
+
+READONLY = (("legacy worktree", legacy_roots), ("release worktree (release/0.2.x)", release_roots))
+
+
+def readonly_name(p: Path) -> str | None:
+    """Which read-only worktree holds this path ("legacy worktree", "release worktree ..."), or None."""
+    for name, roots in READONLY:
+        if any(_under(p, r) for r in roots()):
+            return name
+    return None
 
 
 def repo_roots() -> list[Path]:
@@ -139,18 +163,21 @@ def _expand(raw: str, cwd: Path) -> list[Path]:
 
 def path_problem(raw: str, cwd: Path, writing: bool) -> str | None:
     """Why an agent may not read or write this path, or None if it may. The live data folder is refused for reading
-    and writing; the legacy worktree, `.git/config` and `.git/hooks`, `corpora/MANIFEST.tsv` and a generated file
-    (except a one-link copy in the temp folder, outside the repository) for writing. Limits: the module docstring."""
+    and writing; the read-only worktrees, `.git/config`, a `config.worktree` and `.git/hooks`, `corpora/MANIFEST.tsv`
+    and a generated file (except a one-link copy in the temp folder, outside the repository) for writing. Limits: the
+    module docstring."""
     if LIVE_NAME.search(raw):
         return "the owner's live data folder is off-limits to agents (INV-24); use copies under a temp dir"
     for p in _expand(raw, cwd):
         if any(_under(p, r) for r in live_data_roots()):
             return "the owner's live data folder is off-limits to agents (INV-24); use copies under a temp dir"
-        if writing and any(_under(p, r) for r in legacy_roots()):
-            return "the legacy worktree is read-only; copy code out of it, never write into it"
+        if writing and (name := readonly_name(p)):
+            return f"the {name} is read-only; copy code out of it, never write into it"
         rp = Path(_norm(p))  # resolved (symlinks, `..`) and lower-cased: macOS disks are case-insensitive
-        if writing and ".git" in rp.parts and (rp.name == "config" or "hooks" in rp.parts[rp.parts.index(".git"):]):
-            return "writing .git/config or .git/hooks could switch off the git gates (BL-0055); refused"
+        if writing and ".git" in rp.parts and (rp.name in ("config", "config.worktree")
+                                               or "hooks" in rp.parts[rp.parts.index(".git"):]):
+            return ("writing .git/config, a config.worktree or .git/hooks could switch off the git gates (BL-0055); "
+                    "refused")
         if writing and rp.name == "manifest.tsv" and rp.parent.name == "corpora":
             return ("only the owner adds rows to corpora/MANIFEST.tsv (INV-23: owner-reviewed exports); ask the owner "
                     "to review the anonymized file and add its row")
@@ -284,13 +311,13 @@ def _git_problem(toks: list[str], cwd: Path) -> str | None:
         return "deleting tags (legacy-final, v*) is refused"
     if sub == "worktree" and args[:1] in (["remove"], ["prune"], ["move"]):
         return "removing or moving worktrees (the legacy worktree is the oracle) is refused"
-    # git -C <legacy> <writing subcommand>
+    # git -C <read-only worktree> <writing subcommand>
     target = cwd
     if "-C" in opts:
         target = _resolve(opts[opts.index("-C") + 1], cwd)
-    if any(_under(target, r) for r in legacy_roots()) and sub not in READONLY_GIT \
+    if (name := readonly_name(target)) and sub not in READONLY_GIT \
             and not (sub in ("branch", "tag") and not _short_flags(args) & {"d", "D", "m", "M", "f"} and not args[1:2]):
-        return f"git {sub} in the legacy worktree is refused; it is read-only"
+        return f"git {sub} in the {name} is refused; it is read-only"
     return None
 
 
@@ -314,7 +341,7 @@ def _without_heredoc_bodies(command: str) -> str:
 
 def bash_problem(command: str, cwd: Path) -> str | None:
     """Why this shell command is refused, or None if it may run. S0054: the guard refuses acts aimed at the owner's
-    data, the legacy worktree and the git gates; text that only mentions them passes (the live data folder
+    data, the read-only worktrees and the git gates; text that only mentions them passes (the live data folder
     excepted), and commands built on purpose to slip past the parser are a stated limit (PROCESS.md §11)."""
     if LIVE_NAME.search(command) or any(str(r).lower() in command.lower() for r in live_data_roots()):
         return "the owner's live data folder is off-limits to agents (INV-24)"
@@ -346,15 +373,15 @@ def bash_problem(command: str, cwd: Path) -> str | None:
             root = _resolve(start[0], here) if start else here
             if any(_is_ancestor(root, r) or _under(root, r) for r in live_data_roots()):
                 return "find over a folder that contains the owner's live data is refused; search inside the repo"
-            if any(a in ("-delete", "-exec", "-execdir", "-ok") for a in args) and any(_under(root, r) for r in legacy_roots()):
-                return "find -delete/-exec in the legacy worktree is refused; it is read-only"
+            if any(a in ("-delete", "-exec", "-execdir", "-ok") for a in args) and (name := readonly_name(root)):
+                return f"find -delete/-exec in the {name} is refused; it is read-only"
         # Writers: the refusal names its own reason (BL-0307), not one text for every rule.
         problem = None
         glued = _glued(cmd, args, dest_only=True)  # where an option says it writes (S0139 F3-live, R2-4)
         if cmd in WRITE_ANY_ARG or cmd in ("sed", "perl") and any(a.startswith("-i") or a == "--in-place" for a in args):
             problem = _first_problem(plain + glued, here)
-            if not problem and any(_under(here, r) for r in legacy_roots()):
-                problem = "it runs inside the legacy worktree, which is read-only"
+            if not problem and (name := readonly_name(here)):
+                problem = f"it runs inside the {name}, which is read-only"
         elif cmd in WRITE_LAST_ARG:
             dest = None
             if "-t" in args and args.index("-t") + 1 < len(args):
@@ -372,6 +399,6 @@ def bash_problem(command: str, cwd: Path) -> str | None:
         for a in plain + _glued(cmd, args):  # every option value, for the live data folder
             if (p := path_problem(a, here, writing=False)) and "live data" in p:
                 return p
-        if any(_under(here, r) for r in legacy_roots()) and cmd not in READONLY_CMDS and cmd not in ("sed", "find"):
-            return f"running {cmd} inside the legacy worktree is refused (it may write); read it from outside"
+        if (name := readonly_name(here)) and cmd not in READONLY_CMDS and cmd not in ("sed", "find"):
+            return f"running {cmd} inside the {name} is refused (it may write); read it from outside"
     return None
