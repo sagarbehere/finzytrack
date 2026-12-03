@@ -17,18 +17,22 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[2] / ".claude/hooks"))
 import guards  # noqa: E402
 
 
-class GuardTest(unittest.TestCase):
+class GuardBase(unittest.TestCase):
+    """Stand-ins in a temp folder: the live data folder, the legacy and release/0.2.x worktrees, the repository."""
+
     def setUp(self) -> None:
         self.tmp = tempfile.TemporaryDirectory()
         base = Path(self.tmp.name)
         self.live = base / "live"
         self.legacy = base / "legacy"
+        self.release = base / "release-0.2"
         self.repo = base / "repo"
-        for d in (self.live, self.legacy, self.repo):
+        for d in (self.live, self.legacy, self.release, self.repo):
             d.mkdir()
         self.t = base / "scratch"  # the test's own folder for files it writes: outside the stand-in repo (BL-0307)
         self.t.mkdir()
-        self.env = {"FT_LIVE_DATA": str(self.live), "FT_LEGACY_ROOT": str(self.legacy), "FT_GUARD_REPO": str(self.repo)}
+        self.env = {"FT_LIVE_DATA": str(self.live), "FT_LEGACY_ROOT": str(self.legacy),
+                    "FT_RELEASE_ROOT": str(self.release), "FT_GUARD_REPO": str(self.repo)}
         self.old = {k: os.environ.get(k) for k in self.env}
         os.environ.update(self.env)
 
@@ -43,6 +47,8 @@ class GuardTest(unittest.TestCase):
     def blocked(self, cmd: str) -> bool:
         return guards.bash_problem(cmd, self.repo) is not None
 
+
+class GuardTest(GuardBase):
     def test_git_clean_ignored(self) -> None:
         for cmd in ("git clean -fdx", "git clean -xfd", "git clean -X -n", "git -C . clean -ffx"):
             self.assertTrue(self.blocked(cmd), cmd)
@@ -386,7 +392,7 @@ class GuardTest(unittest.TestCase):
                 self.assert_generated_refused(raw, cwd)
 
     MARKERS = {"live": "live data folder", "legacy": "legacy worktree", "generated": "is generated",
-               "git": ".git/config or .git/hooks", "manifest": "only the owner adds rows"}
+               "git": "switch off the git gates", "manifest": "only the owner adds rows"}
 
     def test_each_writer_refusal_names_its_own_reason(self) -> None:
         """A refusal by `rm`, `tee`, `cp` and the other writers says why: before S0139 every one read "would write
@@ -524,6 +530,195 @@ class GuardTest(unittest.TestCase):
                     f"pytest --rootdir={L}"):  # reading the legacy worktree is allowed
             with self.subTest(allowed=cmd):
                 self.assertIsNone(guards.bash_problem(cmd, self.repo), cmd)
+
+
+HOOKS = Path(__file__).resolve().parents[2] / ".claude/hooks"
+
+
+def run_hook(hook: str, event: dict[str, object]) -> subprocess.CompletedProcess[str]:
+    """A guard hook run as Claude Code runs it: the event on stdin, exit 2 = refused (env from os.environ)."""
+    return subprocess.run([sys.executable, str(HOOKS / hook)], input=json.dumps(event), text=True,
+                          capture_output=True, check=False)
+
+
+class ReleaseWorktree(GuardBase):
+    """S0217 (owner, 2026-12-03: "option 2"): the release/0.2.x worktree is read-only to agents exactly as the legacy
+    worktree is, by the same rules; each refusal names the release worktree, not the legacy one."""
+
+    def test_every_legacy_shape_is_refused_in_the_release_worktree(self) -> None:
+        R, T = self.release, self.t
+        (T / "rl").symlink_to(R)
+        refused = [
+            f"rm -rf {R}/src", f"rmdir {R}/x", f"tee {R}/f", f"touch {R}/x", f"chmod +x {R}/run.sh", f"cp x.py {R}/x.py",
+            f"cp -t {R} x.py", f"cp -t{R} x.py", f"mv {R}/a.py b.py", f"mv b.py {R}/a.py", f"ln -s x {R}/y",
+            f"sed -i '' s/a/b/ {R}/f.py", f"perl -i -pe s/a/b/ {R}/f.py", f"echo hi > {R}/f.txt", f"printf x >> {R}/f",
+            f"dd if=/dev/zero of={R}/f", f"npm --prefix {R}/frontend install", f"npm --prefix={R}/fe install",
+            f"pip install --target={R}/site", f"rsync -a src/ {T}/o/ --dest={R}/x",
+            f"cd {R} && rm -rf src", f"cd {R} && touch x", f"cd {R} && python3 -m app.main",
+            f"cd {R} && sed -i -es/a/b/ {T}/f", f"find {R} -name '*.pyc' -delete", f"find {R} -exec rm {{}} +",
+            f"git -C {R} checkout main", f"git -C {R} branch -D release/0.2.x", f"git -C {R} commit -am x",
+            f"cd {R} && git reset --hard", f"git worktree remove --force {R}", f"rm -rf {R.parent}/*0.2*",
+            f"rm {T}/rl/f", f"cp x {T}/../release-0.2/y", f"touch {str(R).upper()}/x",
+        ]
+        for cmd in refused:
+            with self.subTest(cmd=cmd):
+                reason = guards.bash_problem(cmd, self.repo) or ""
+                self.assertTrue(reason, cmd)
+                if "worktree remove" not in cmd:
+                    self.assertIn("release worktree", reason, cmd)
+                    self.assertNotIn("legacy worktree", reason, cmd)
+
+    def test_the_write_tools_are_refused_and_reads_allowed(self) -> None:
+        R = self.release
+        for raw in (str(R / "src/a.py"), str(R), str(self.t / ".." / "release-0.2" / "a.py")):
+            with self.subTest(raw=raw):
+                self.assertIn("release worktree", guards.path_problem(raw, self.repo, writing=True) or "")
+                self.assertIsNone(guards.path_problem(raw, self.repo, writing=False))
+        self.assertIn("release worktree", guards.path_problem("a.py", R, writing=True) or "")  # relative, cwd inside
+
+    def test_reading_the_release_worktree_is_allowed(self) -> None:
+        R, T = self.release, self.t
+        for cmd in (f"cat {R}/README.md", f"grep -rn foo {R}/src", f"git -C {R} log --oneline -3",
+                    f"git -C {R} show HEAD:README.md", f"cd {R} && grep -rn foo src", f"cp {R}/a.py {T}/b.py",
+                    f"rsync -a {R}/ {T}/copy/", f"git -C {R} status", f"ls {R}"):
+            with self.subTest(cmd=cmd):
+                self.assertIsNone(guards.bash_problem(cmd, self.repo), cmd)
+
+    def test_its_default_places_are_named_like_the_legacy_ones(self) -> None:
+        """Beside the checkout and under ~/experiments, built from the home folder (no home path in the repo, INV-23);
+        `FT_RELEASE_ROOT` only adds a place. Only the paths are checked; nothing there is read or written."""
+        roots = guards.release_roots()
+        self.assertIn(guards.REPO.parent / "finzytrack-0.2", roots)
+        self.assertIn(Path.home() / "experiments" / "finzytrack-0.2", roots)
+        self.assertIn(self.release, roots)
+        default = guards.REPO.parent / "finzytrack-0.2" / "src" / "a.py"
+        self.assertIn("release worktree", guards.path_problem(str(default), self.repo, writing=True) or "")
+        self.assertIn("release worktree", guards.bash_problem(f"cd {default.parent} && rm a.py", self.repo) or "")
+
+    def test_the_legacy_list_is_unchanged(self) -> None:
+        """`legacy_roots()`/`legacy_root()` also name the legacy app the oracle launches; the release worktree is
+        never one of them."""
+        self.assertNotIn(self.release, guards.legacy_roots())
+        self.assertEqual(guards.legacy_root(), self.legacy)
+        self.assertIn("legacy worktree", guards.path_problem(str(self.legacy / "a.py"), self.repo, writing=True) or "")
+
+    def test_the_hooks_refuse_it_as_processes(self) -> None:
+        R = self.release
+        write = {"tool_name": "Write", "tool_input": {"file_path": str(R / "a.py")}, "cwd": str(self.repo)}
+        edit = {"tool_name": "Edit", "tool_input": {"file_path": str(R / "a.py")}, "cwd": str(self.repo)}
+        read = {"tool_name": "Read", "tool_input": {"file_path": str(R / "a.py")}, "cwd": str(self.repo)}
+        bash = {"tool_name": "Bash", "tool_input": {"command": f"cd {R} && rm -rf src"}, "cwd": str(self.repo)}
+        for hook, event, code in (("guard_paths.py", write, 2), ("guard_paths.py", edit, 2),
+                                  ("guard_paths.py", read, 0), ("guard_bash.py", bash, 2)):
+            with self.subTest(hook=hook, tool=event["tool_name"]):
+                r = run_hook(hook, event)
+                self.assertEqual(r.returncode, code, r.stderr)
+                if code == 2:
+                    self.assertIn("release worktree", r.stderr)
+
+
+class ConfigWorktree(GuardBase):
+    """S0217 (owner, 2026-12-03: "option 2"): a worktree's own git config, `config.worktree`, holds its
+    `core.hooksPath` (shared-layer.md §7.3); agent writes to it are refused like `.git/config`."""
+
+    PATHS = (".git/config.worktree", ".git/worktrees/lane/config.worktree", ".GIT/Config.Worktree",
+             ".git/worktrees/x/../lane/config.worktree")
+
+    def test_the_write_tools_are_refused_and_reads_allowed(self) -> None:
+        for rel in self.PATHS:
+            with self.subTest(rel=rel):
+                raw = str(self.repo / rel)
+                self.assertIn("switch off the git gates", guards.path_problem(raw, self.repo, writing=True) or "")
+                self.assertIsNone(guards.path_problem(raw, self.repo, writing=False))
+
+    def test_every_writer_shape_of_the_config_rule_refuses_it(self) -> None:
+        for rel in (".git/config.worktree", ".git/worktrees/lane/config.worktree"):
+            for shape in ("echo x > {}", "printf x >> {}", "git config --list > {}", "tee {}", "tee -a {}", "cp x {}",
+                          "mv x {}", "mv {} x", "sed -i '' s/a/b/ {}", "perl -i -pe s/a/b/ {}", "rm {}", "touch {}",
+                          "truncate -s 0 {}", "ln -sf x {}", "dd if=x of={}", "cp --target-directory={} x"):
+                cmd = shape.format(rel)
+                with self.subTest(cmd=cmd):
+                    self.assertIn("switch off the git gates", guards.bash_problem(cmd, self.repo) or "", cmd)
+        self.assertIn("switch off the git gates",
+                      guards.bash_problem("cd .git && echo x > config.worktree", self.repo) or "")
+
+    def test_reading_it_and_other_files_of_that_name_are_allowed(self) -> None:
+        for cmd in ("cat .git/config.worktree", "git config --get core.hooksPath",
+                    "echo x > config.worktree", f"echo x > {self.t}/config.worktree", "cp x docs/config.worktree",
+                    "echo x > .git/config.worktree.md.txt/../../notes.txt"):
+            with self.subTest(cmd=cmd):
+                self.assertIsNone(guards.bash_problem(cmd, self.repo), cmd)
+
+    def test_the_hook_refuses_it_as_a_process(self) -> None:
+        event = {"tool_name": "Write", "tool_input": {"file_path": ".git/config.worktree"}, "cwd": str(self.repo)}
+        r = run_hook("guard_paths.py", event)
+        self.assertEqual(r.returncode, 2, r.stderr)
+
+
+def git(*args: str, cwd: Path) -> str:
+    """git with no global or system config (the user's hooks or settings never reach the temp repository)."""
+    env = {**os.environ, "GIT_CONFIG_NOSYSTEM": "1", "GIT_CONFIG_GLOBAL": os.devnull}
+    return subprocess.run(["git", "-c", "user.name=t", "-c", "user.email=t@example.invalid", *args], cwd=cwd, env=env,
+                          text=True, capture_output=True, check=True).stdout.strip()
+
+
+class InsideALane(GuardBase):
+    """@regression-guard (S0217; shared-layer.md §7.3): in a lane made the owner's way (`git worktree add` beside
+    the checkout), the existing refusals hold exactly as in the checkout, and the lane's `config.worktree` (behind
+    its `.git` file) is refused. Real temp repository and worktree; nothing outside the test's folder is touched."""
+
+    def setUp(self) -> None:
+        super().setUp()
+        git("init", "-q", "-b", "next", cwd=self.repo)
+        git("commit", "-q", "--allow-empty", "-m", "base", cwd=self.repo)
+        git("config", "extensions.worktreeConfig", "true", cwd=self.repo)
+        self.lane = Path(self.tmp.name) / "lane-a"
+        git("worktree", "add", "-q", str(self.lane), "-b", "lane/a", "next", cwd=self.repo)
+        self.assertTrue((self.lane / ".git").is_file())
+
+    def refused(self, cmd: str, cwd: Path, marker: str) -> None:
+        with self.subTest(cmd=cmd, cwd=cwd.name):
+            self.assertIn(marker, guards.bash_problem(cmd, cwd) or "", cmd)
+
+    def test_the_existing_refusals_hold_inside_a_lane(self) -> None:
+        W, V, L, R = self.lane, self.live, self.legacy, self.repo
+        nv = "--no-" + "verify"
+        hp = "core.hooks" + "Path"
+        cases = [
+            (f"cat {V}/ledger.beancount", "live data folder"), ("cat ~/FinzytrackData/x", "live data folder"),
+            (f"rm -rf {L}/backend", "legacy worktree"), (f"cp x.py {L}/x.py", "legacy worktree"),
+            (f"rm -rf {self.release}/src", "release worktree"),
+            ("git clean -fdx", "deletes ignored files"), ("git clean -X -f", "deletes ignored files"),
+            (f"git commit {nv} -m x", "skipping the git hooks"), ("git commit -qnm x", "skipping the git hooks"),
+            (f"git config --worktree {hp} /dev/null", "switches off the gates"),
+            (f"git -c {hp}=/dev/null commit -m x", "switches off the gates"),
+            ("git push --force origin lane/a", "force pushes"), ("git push origin +lane/a", "push refspecs"),
+            ("printf x >> corpora/MANIFEST.tsv", "only the owner adds rows"),
+            ("cp x corpora/MANIFEST.tsv", "only the owner adds rows"),
+        ]
+        for cmd, marker in cases:
+            self.refused(cmd, W, marker)  # cwd: the lane
+            self.refused(f"cd {W} && {cmd}", R, marker)  # from the checkout, after a cd into the lane
+        self.refused(f"git -C {W} config --worktree {hp} /dev/null", R, "switches off the gates")
+        self.refused(f"git -C {W} clean -fdx", R, "deletes ignored files")
+        self.assertIn("only the owner adds rows",
+                      guards.path_problem(str(W / "corpora/MANIFEST.tsv"), W, writing=True) or "")
+        self.assertIn("live data folder", guards.path_problem(str(V / "x"), W, writing=False) or "")
+
+    def test_the_lanes_config_worktree_is_refused_behind_its_git_file(self) -> None:
+        W = self.lane
+        gitdir = Path((W / ".git").read_text().split("gitdir:", 1)[1].strip())
+        target = gitdir / "config.worktree"
+        self.assertEqual((W / git("rev-parse", "--git-path", "config.worktree", cwd=W)).resolve(strict=False),
+                         target.resolve(strict=False))
+        for raw, cwd in ((str(target), W), (str(target), self.repo), (".git/config.worktree", self.repo),
+                         (str(W / ".git" / "config.worktree"), W)):
+            with self.subTest(raw=raw, cwd=cwd.name):
+                self.assertIn("switch off the git gates", guards.path_problem(raw, cwd, writing=True) or "")
+        for cmd in (f"echo x > {target}", f"cp x {target}", f"tee {target}", f"cd {gitdir} && printf x > config.worktree"):
+            self.refused(cmd, W, "switch off the git gates")
+        self.assertIsNone(guards.bash_problem(f"cat {target}", W))
+        self.assertIsNone(guards.bash_problem("echo x > notes.md", W))  # an ordinary write in the lane is allowed
 
 
 # A path under the system temp folder, by its four absolute spellings (with or without the `private` and `var`
