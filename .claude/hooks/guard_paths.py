@@ -1,5 +1,6 @@
 #!/usr/bin/env python3
-"""PreToolUse hook for file tools (INV-24): no reads of the live data folder, no writes to the legacy worktree.
+"""PreToolUse hook for file tools (INV-24): no reads of the live data folder; no writes to the read-only worktrees
+(legacy, release/0.2.x), `.git/config`, a `config.worktree`, `.git/hooks`, `corpora/MANIFEST.tsv` or a generated file.
 
 Exit 2 = blocked (the reason goes to the agent on stderr).
 """

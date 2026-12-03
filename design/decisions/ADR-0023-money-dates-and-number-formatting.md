@@ -42,7 +42,7 @@ Owner, 2026-12-01, in session, on `design/inbox/answered/20261201-number-groupin
 
 ## Note (2026-12-03, S0219): the first frontend formatter leaves one case for later
 
-Agent, recording a gap found by the technical review of the shared table's design (`design/specs/verticals/A-transactions.md` Part B, B.1.8; finding T10); the decision text is unchanged. The frontend's `format.ts` wraps `Intl.NumberFormat` once (`en-IN` for lakh grouping, `en-US` for thousands, both over `BigInt` of the integer part, so no float is involved). It groups a non-currency commodity by its price currency only when the caller passes that currency, and it does not apply the reporting-currency fallback: no read gives the commodity → price-currency map or the reporting currency yet. Until one does, a fund unit priced in INR is grouped by thousands. BL-0381 tracks it.
+Agent, recording a gap found by the technical review of the shared table's design (`design/specs/verticals/A-transactions.md` Part B, B.1.8; finding T10); the decision text is unchanged. The frontend's `format.ts` wraps `Intl.NumberFormat` once (`en-IN` for lakh grouping, `en-US` for thousands, both over `BigInt` of the integer part, so no float is involved). It groups a non-currency commodity by its price currency only when the caller passes that currency, and it does not apply the reporting-currency fallback: no read gives the commodity → price-currency map or the reporting currency yet. Until one does, a fund unit priced in INR is grouped by thousands. BL-0382 tracks it.
 
 ## References
 

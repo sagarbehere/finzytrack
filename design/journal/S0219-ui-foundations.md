@@ -14,8 +14,8 @@ Written at base 042d6844 (lane `lane/shared-fe`, fast-forwarded to `origin/next`
 - **Neighbours (IMP-0100):** per mechanism in Part B, B.1.11.
 - **Dependencies added:** none in this step. The build slices add `@tanstack/vue-table` 9.3.1, `@tanstack/vue-virtual` 3.13.52 and `temporal-polyfill` 1.0.8, each exact-pinned, at least 14 days old and licence-checked (Part B, B.1.2).
 - **Acceptance tests:** none (docs only). Gates: meta-tests, `check_invariants.py`, `check_capabilities.py`, `check_generated.py`.
-- **Expected doc impact:** after the technical review also `design/backlog.md` (BL-0381) and a dated note on ADR-0023 (T10). `A-transactions.md`, inside Part B and its Reviews section only (B.1; the orchestrator: "Keep your edits to A-transactions.md inside Part B"); shared-layer.md §6 (one pointer to Part B). Not changed here: roadmap §1 and shared-layer §8's estimate (the integrator's, §7.2; the re-projection is in Part B, B.1.14 and the hand-off report).
-- **Open questions:** Part B, B.1.16, Q1-Q3, relayed by the orchestrator with the technical review's findings. No inbox file: they reach the owner through the vertical design review's relay, and nothing is coded before the answers.
+- **Expected doc impact:** after the technical review also `design/backlog.md` (BL-0382) and a dated note on ADR-0023 (T10). `A-transactions.md`, inside Part B and its Reviews section only (B.1; the orchestrator: "Keep your edits to A-transactions.md inside Part B"); shared-layer.md §6 (one pointer to Part B). Not changed here: roadmap §1 and shared-layer §8's estimate (the integrator's, §7.2; the re-projection is in Part B, B.1.14 and the hand-off report).
+- **Open questions:** none left. The three first put to the owner were decided by the orchestrator under accepted ADRs (Part B, B.1.16).
 
 ## Decisions
 - **Where Part B lives** (agent): in `A-transactions.md` as B.1, since the shared table is built to that design and A-transactions.md names S4's brief as Part B's author; shared-layer §6 points to it. Lane A's own Part B is B.2 of the same file.
@@ -29,6 +29,9 @@ Written at base 042d6844 (lane `lane/shared-fe`, fast-forwarded to `origin/next`
 - **`temporal-polyfill` 1.0.8, not ARCHITECTURE.md's candidate 1.0.5** (agent): the newest version at least 14 days old on 2026-12-03 (1.0.9 is four days old). ARCHITECTURE.md §10's row is updated by the slice that adds it (S0226 since the review's split).
 - **Slice IDs are proposed, not taken** (S0220-S0225 at first, S0220-S0227 after the review's split) (agent): the backend track draws from the same shared range (§7.2), and no journal in either checkout uses an ID after S0218; the integrator confirms them.
 - **The estimate is re-projected** from 3-4 to about 9.5 agent days, then 10.5 after the review's split (pace gates): stated in Part B, B.1.14, and in the hand-off; roadmap §1 and shared-layer §8 are the integrator's to change.
+
+- **Orchestrator decisions, 2026-12-03** (relayed in session): Q1 (a), v0.3's link filters keep v0.3's meaning (parity, ADR-0072 decision 1); Q2 (b), focus goes to the neighbour row; Q3 (a), no separate mock-up for S4 (ADR-0072 decision 4). Slice IDs S0220-S0227 confirmed for the lane; the backend track takes S0228 onward. SQ5-SQ7 go to S-Q's brief, carried by the orchestrator; shared-layer §5 and §8 are not edited on the lane.
+- **BL-0382, not BL-0381** (agent): S0217 took BL-0381 on `next` (eedb4266); the grouping gap's row was renumbered when `next` was merged into the lane, and every reference with it.
 
 ## Hand-off (PROCESS.md §3 step 4; ADR-0057)
 - Checks that accept, tag or refuse: none added or changed (docs only).
@@ -50,9 +53,10 @@ Written at base 042d6844 (lane `lane/shared-fe`, fast-forwarded to `origin/next`
 | T7 | Medium | e | SQ5 amount key and SQ6 (every filter input, `text`'s fields, "unbalanced" from Beancount through the engine); S0226 depends on it; text handed to the orchestrator for shared-layer §5. |
 | T8 | Medium | e | `decideSave` decides "not on screen" from the draft per step; cross-check only changed and removed entries by `key_digest` (SQ2). |
 | T9 | Medium | e | `meta.errors: 'state'`; page-end failures only at the table's end; `CURSOR_STALE` inside the query function; must-not-pass tests. |
-| T10 | Low | e | `format.ts` over `Intl.NumberFormat` and `BigInt`; ADR-0023 dated note and BL-0381. |
+| T10 | Low | e | `format.ts` over `Intl.NumberFormat` and `BigInt`; ADR-0023 dated note and BL-0382. |
 | O1-O8 | overflow | | Adopted: plain-notation Money; bytes-it-protects lines; the `v-memo` input contract; page keys vs the shell's chords; spacer ARIA; one generation and one count source; the card's focus hand-off; Reset with Undo. |
 
-- **The reviewer's three questions** were not relayed to the author with the findings, so Part B does not answer them yet; asked for in the hand-off report.
+- **The reviewer's three questions** were relayed after the first amendment and are answered in Part B, B.1.17 (the RouterView keyed by the open workspace, and the order at a switch's end; P5-P7 also on a production build; the accounts catalog through the generated ledger-scoped key, no cache of its own).
 
 ## Retro
+- Design step: base 042d6844 to the close; one technical review round, 1H/8M/1L and eight overflow items, all adopted; one docs fix for retired terms. Cheaper gate: run `check_retired_terms.py` before the first commit, and list "a same-page move across workspaces" among the router guard's ways in (T1's missing Neighbours entry).
