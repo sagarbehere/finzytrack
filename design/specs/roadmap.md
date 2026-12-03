@@ -29,7 +29,7 @@
 | S5 | S-M MCP adapter, "Allow AI agents" off by default | Security | ask Claude Desktop anything about the ledger |
 | S6 | S-W1a protocol v3 and `txn.add` | Full | (proposals on test copies) |
 | S7 | S-W1b plan store, apply, activity trail | Full | (agents propose and apply on test copies; every change recorded) |
-| S8 | S-W2 Undo, promotion (ADR-0014 amendment) | Full | undo any change, or a run of them |
+| S8 | S-W2 Undo, promotion (the owner's one line, ADR-0014 as amended in S0215) | Full | undo any change, or a run of them |
 | S9 | S-U2 ChangeView, review, Undo, Activity | Light | let agents write the real ledger; review in one key, undo with a preview |
 
 **Phase L, parallel lanes** (each in its own worktree, one implementer each; one design pass per vertical before its UI, ADR-0072 decision 4):
@@ -199,7 +199,7 @@ Since S0150 (BL-0087) the product writes on Windows: the engine selects the Wind
 "Book of record" means the ledger you treat as your real books; until release it stays the legacy install's ledger unless you move it.
 - **R1. Contract first.** No write capability exists before G1. Every write passes the write-safety contract, each step failing closed (INV-01, INV-22).
 - **R2. Unpromoted writes only on test copies.** A copy-adopted workspace is a normal workspace (real books). An unpromoted mutator runs only on an explicit test copy (CAP-WS-TEST-COPY); the guard checks every file the plan writes, and otherwise refuses with `UNPROMOTED_MUTATOR_ON_REAL_LEDGER`.
-- **R2a. Clearing writes** (ADR-0014 amendment of 2026-12-03, ADR-0072 decision 3): a mutator is promoted for real ledgers when its full-rigour slice lands; your own daily use on your ledger then clears it. No write counts, waiting periods or clearance pages.
+- **R2a. Clearing writes** (ADR-0014 amendment of 2026-12-03, ADR-0072 decision 3): when a mutator's full-rigour slice lands, you are asked in one line whether to promote it, and your yes is quoted in that slice's journal; your own daily use on your ledger then clears it. No write counts, waiting periods or clearance pages.
 - **R3. Git under the book of record** while dogfooding; you review the diff of every write.
 - **R4. Beancount's own result after each write** (ADR-0068 D1, owner, 2026-11-01; built in S0070, the screens' update with the mirror publish, BL-0113): after every save a background rebuild with Beancount's real loader updates the screens, in every mode, and never blocks writes. While dogfooding, compare what the screens show after a save with the preview you accepted; a difference stops dogfooding of that mutator until it is explained.
 - **R5. Never both apps writing one ledger.** v0.3 has no external-edit check and rewrites whole files. v0.4 has no Share mode (ADR-0062): your legacy ledger comes in by Copy, and the old app keeps its own file.

@@ -30,12 +30,13 @@ The rule applied to each row (the slice's prompt, from ADR-0072 decisions 1-2): 
 | CAP-WS-IMPORT | planned → deferred | same; L10-08 stays open on CAP-DATA-NEWER-REFUSE. |
 | CAP-WS-BRING-IN | planned → deferred | serves external references (owner: "external ledgers"). |
 | CAP-WS-SYNC-CONFLICT | planned → deferred | new, no finding, v0.3 had none. |
-| CAP-WS-COPY-ITEM | planned → deferred | new, no finding, v0.3 had none. |
+| CAP-WS-COPY-ITEM | planned → deferred → planned (fix round 1) | deferred at hand-off as new with no finding; brought back by the owner (F2 below). |
 | CAP-WS-MULTI-ROOT | planned → deferred | its v0.4 form needs in-place adoption and external references; v0.3's behaviour is served by CAP-WS-MULTI-ROOT-COPY. |
 | CAP-MIRROR-EXTERNAL | planned → deferred | an outside-tool feature v0.3 lacked; the S0087 stable path stays built; L5-20 stays on two planned rows. |
 | CAP-SHELL-RECENTS | planned → deferred | v0.3 had none; no finding. |
 | CAP-AI-FINZYTRACK | planned → deferred | a hosted future, already outside v0.4.0 (ADR-0043 item 4); status corrected. |
-| CAP-DESK-AUTOUPDATE | planned → deferred | v0.3 had no updater; no finding; decision 2 (platforms at v0.3's level). For the owner's daily batch (below). |
+| CAP-DESK-AUTOUPDATE | planned → deferred | v0.3 had no updater; no finding; decision 2 (platforms at v0.3's level). ADR-0007 and ADR-0012 amended (fix round 1, F3). |
+| CAP-SET-UPDATE-CHANNEL | planned → deferred (fix round 1, F3) | goes with the updater; v0.3 had no channel. |
 | CAP-QUERY-SQL | planned → cut | the Query screen goes; this row is the screen only, so it is cut whole; the engine stays as CAP-ENGINE-SQLITE, CAP-QUERY-SURFACE and the shared layer's `query.sql`. |
 | CAP-QUERY-BQL | planned → cut | the screen's BQL mode; BQL in recipes stays (CAP-ENGINE-BQL). |
 | CAP-QUERY-NL | planned → cut | the screen's query builder; the assistant replaces it. |
@@ -43,7 +44,9 @@ The rule applied to each row (the slice's prompt, from ADR-0072 decisions 1-2): 
 | CAP-QUERY-CHART | planned → cut | the screen's chart. |
 | CAP-QUERY-SURFACE | planned (note) | stays: the SQL engine under dashboards and the assistant. |
 | CAP-UI-NAV | partial (note) | Query leaves the sidebar. |
-| CAP-SETUP-EXISTING | planned (note) | v0.3 capability, kept: in v0.4.0 an existing ledger comes in by copy; its in-place forms (adoption, external reference) are deferred. For the owner's daily batch (below). |
+| CAP-SETUP-EXISTING | planned (capability text and note) | v0.3 used it in place; v0.4.0 copies it in; in place deferred (F1 below). |
+| CAP-WS-LEDGER-SWITCH, CAP-WS-MULTI-ROOT-COPY, CAP-WS-MULTI-ROOT, CAP-WS-SHARED-CONFIG, CAP-DATA-ENGINE-JOBS | planned/deferred (notes, fix round 1) | F1's answer cited; MULTI-ROOT-COPY's text no longer names the deferred in-place folder; SHARED-CONFIG points to the kept COPY-ITEM; ENGINE-JOBS drops the deferred BL-0197. |
+| 12 new rows with no finding (F7): CAP-WS-ALLOW-AI, CAP-DASH-WIDGET-LIBRARY, CAP-DASH-SQL-OVER-STEPS, CAP-DASH-PARTIAL-RUN, CAP-VIZ-A11Y, CAP-INV-SIMPLE-RETURN, CAP-INV-HOLDINGS-VIEW, CAP-INV-COMPARE-BROKER, CAP-INV-POSITIONS-ADAPTERS, CAP-PRICE-AUTO, CAP-SET-BOOKING-DEFAULT, CAP-APP-OFFLINE | planned (note) | "Pending its lane's design pass (ADR-0072 decision 1)". |
 | CAP-WS-REGISTRY | planned (note) | Locate deferred; pin, rename, reveal, forget stay. |
 | CAP-WS-UNAVAILABLE | planned (note) | Locate deferred; Retry, Stay, Forget stay. |
 | CAP-WS-SETTINGS | planned (note) | its deferred parts named; the rest waits for the Settings design pass. |
@@ -52,7 +55,7 @@ The rule applied to each row (the slice's prompt, from ADR-0072 decisions 1-2): 
 
 **CAP-LEGACY-ADOPT kept (agent):** ADR-0020 makes Copy adoption the only way a v0.2/v0.3 install comes in, and ADR-0043's gate item 4 (the upgrade matrix from v0.2.2) and INV-26 depend on it. It is how a v0.3 user, the owner included, reaches v0.4.0 with their ledgers, rules and dashboards, so it is parity, not new scope. Only BL-0101 (retire an install, then open its ledgers in place or by external reference) goes beyond parity and is deferred.
 
-**Population (capabilities):** all 343 rows of `design/capabilities.toml` at base, read row by row; 306 planned or partial rows judged (the 7 built, 17 cut and 13 deferred rows unchanged). Out: 13 deferred, 5 cut, 8 notes on rows that stay planned or partial. Totals after: built 7, cut 22, deferred 26, partial 12, planned 276.
+**Population (capabilities):** all 343 rows of `design/capabilities.toml` at base, read row by row; 306 planned or partial rows judged (the 7 built, 17 cut and 13 deferred rows unchanged). Out at hand-off: 13 deferred, 5 cut, 8 notes. After fix round 1: still 13 deferred (CAP-WS-COPY-ITEM back to planned, CAP-SET-UPDATE-CHANNEL deferred), 5 cut, and notes on 8 + 5 + 12 rows. Totals after: built 7, cut 22, deferred 26, partial 12, planned 276.
 
 ### Backlog rows (agent, applying ADR-0072)
 
@@ -82,13 +85,14 @@ Each deferred row cites `ADR-0072` on its row, new since the base, so the deferr
 - CAP-RECON-ASSISTANT, CAP-AI-ATTACH-INTENT and every CAP-AI-* row: the assistant design.
 - CAP-IMP-FX-PENDING (settling pending card alerts): lane A's design pass.
 - Every CAP-INV-* and CAP-PRICE-* row, CAP-INV-POSITIONS-ADAPTERS (already outside v0.4.0 by ADR-0043 item 2) and CAP-SET-BOOKING-DEFAULT: the owner's investments discussion comes first.
-- Every CAP-SET-* row, CAP-SET-UPDATE-CHANNEL included: the Settings design pass.
+- Every CAP-SET-* row except CAP-SET-UPDATE-CHANNEL (deferred with the updater in fix round 1): the Settings design pass.
 - CAP-APP-OFFLINE: v0.3 already works offline; the row is the acceptance flow that proves it.
 - BL-0102's "Open folder…" on a workspace folder, BL-0304 (share spellings) and BL-0198: the workspaces lane.
 - BL-0362 (server-only Linux package): the owner's choice of 2026-12-01; platform work decides when.
 - BL-0310 (cloud-only file text) and BL-0303 (false `wrong_drive` on exFAT): fixes to what exists, not new depth.
 
 ### ADRs with parts beyond parity
+- ADR-0007 and ADR-0012 (fix round 1, F3): the updater and its install guard are deferred (decision 2).
 - ADR-0017, ADR-0019, ADR-0063: amendment sections name the deferred parts (external references, Bring in, in-place adoption, the portability result; plain-folder adoption, the archive import, Locate; decision 3's rows and Locate/Open folder… as routes).
 - ADR-0020: amendment says Copy adoption stays (parity) and only retiring an install (BL-0101) is deferred.
 
@@ -97,13 +101,30 @@ Each deferred row cites `ADR-0072` on its row, new since the base, so the deferr
 - §3 standard way of working (IMP-0105); §3 step 2's mock-up line and ADR-0071 amendment, roadmap §3.3 (IMP-0106); §9 freeze until 2027-01-14 (IMP-0107; 2026-12-03 plus 42 days); §10 clearing writes, ADR-0014 and ADR-0043 amendments, roadmap §3.1 R2a (IMP-0108).
 - ADR-0014 amendment (agent reading): with no counts, the per-milestone clearance page has nothing to sign, so it goes with the counts; promotion is the full-rigour slice's landing (shared-layer.md §10 C). Flagged below.
 
-### For the owner's daily batch (agent judgement calls, cheap to reverse)
-1. CAP-DESK-AUTOUPDATE deferred (v0.3 had no updater; decision 2). If an updater is wanted for v0.4.0, it goes back to planned with BL-0338.
-2. CAP-SETUP-EXISTING kept, done by copy: using an existing ledger in place is deferred with adoption and external references, so v0.4.0 always copies a ledger into a workspace.
-3. ADR-0014's per-milestone clearance page dropped with the counts.
+### Owner's answers in fix round 1 (2026-12-03, in session; quoted verbatim)
+- **F1:** owner, 2026-12-03, in session, to "How should v0.4.0 open an existing ledger?": "Copy in, keep ADR-0072 (Recommended)", whose option read: "v0.4.0 copies your ledger into a new workspace folder; the original stays untouched. You'd make v0.4's copy your live ledger once you switch. Several root ledgers = one workspace each." v0.4.0 copies an existing ledger in; in-place use is deferred.
+- **F2:** asked whether "Copy to workspace…" should stay deferred: "Bring it back", whose option read: "'Copy to workspace…' on a dashboard or rule stays planned for v0.4.0." CAP-WS-COPY-ITEM is planned again.
+- **F4:** on who approves a promotion: "One line from you (Recommended)", whose option read: "When a write kind's full-rigour slice lands, I ask you in one line ("promote txn.add and data.undo?") and quote your yes in the journal. About one message per write kind; it's your real ledger. The rubric stays as is." ADR-0014's amendment, PROCESS.md §10, the glossary, roadmap §3.1 R2a and shared-layer.md §8 and §10 C say so; the rubric's "clearance sign-off per kind of edit" is that line.
+
+### For the owner's daily batch
+1. BL-0219 deferred: its Windows part is done (S0136); what is left is a share identity for macOS network shares with no drive ID, extra platform depth; such a share stays refused.
 
 ## Hand-off (PROCESS.md §3 step 4; ADR-0057)
 - Checks that accept, tag or refuse, each with its must-not-pass test: none added or changed (docs only).
 - Self-mutation: not applicable (no check).
 - Population: capabilities 343 rows in, 306 judged, 13 deferred, 5 cut, 8 annotated; backlog 331 open or in-progress rows in, 6 deferred, 4 annotated (tables above).
 - Process slip: one small run of `scripts/tests/test_intent_table.py` (17 tests) was made before the load-rule wait, to confirm the intent-table fix; it is not reported as a gate.
+
+## Verifier
+- Round 1, head 844e517e: PASS WITH FINDINGS, 0 High. Repros: the orchestrator's scratch `s0215_repro.sh` (read-only).
+
+| ID | Severity | Class | Disposition |
+|---|---|---|---|
+| F1 | not High (orchestrator's relay) | d | v0.3 used an existing ledger in place, so CAP-SETUP-EXISTING promised what v0.4.0 defers. Owner chose copy-in; row texts and notes reworded and the answer cited (above). |
+| F2 | not High (orchestrator's relay) | d | Deferring "Copy to workspace…" left v0.3's shared rules and dashboards with no way across workspaces. Owner: "Bring it back"; row planned again, ADR-0063 amendment corrected. |
+| F3 | not High (orchestrator's relay) | d | The updater was deferred but ADR-0007 and ADR-0012 still decided it, and CAP-SET-UPDATE-CHANNEL stayed planned. Both ADRs amended; the channel row deferred. |
+| F4 | not High (orchestrator's relay) | d | With the clearance page dropped, nothing said who approves a promotion. Owner: "One line from you (Recommended)"; ADR-0014 amendment, PROCESS.md §10, glossary, roadmap and shared-layer.md reworded. |
+| F5 | not High (orchestrator's relay) | d | Stale references (glossary Clearance, "before each clearance", shared-layer §8/§10 C, CAP-DATA-ENGINE-JOBS's BL-0197, MULTI-ROOT-COPY wording). All fixed. |
+| F6 | not High (orchestrator's relay) | d | Two additions beyond the ADRs: "a feature is done" (ADR-0073 says a vertical) and a brief citing the Reviews section. The first now quotes ADR-0073; the second is removed. |
+| F7 | not High (orchestrator's relay) | d | New rows with no finding and no lane were left planned with no mark. Each gets "Pending its lane's design pass (ADR-0072 decision 1)"; the ADR-0043 amendment says so and no longer claims all four ADR-0043 deferrals are `deferred` rows. |
+

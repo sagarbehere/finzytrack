@@ -4,7 +4,7 @@
 
 Every user-visible capability of Finzytrack, with its status: `planned`, `partial`, `built`, `cut` (absent on purpose) or `deferred` (not in v0.4.0), and what it writes: `ledger`, `config` (files that are not ledger files) or `none` (BL-0049). This page is the index; each row's full description, what changes in v0.4, where it lived in v0.3, its doc page, backlog items, ADRs, code and tests are in `design/capabilities.toml` (search for the ID). Edit the `.toml`, then run `python3 scripts/gen_capabilities.py`. Rules: `design/process/PROCESS.md` ("Project memory").
 
-**Totals:** built 7, cut 22, deferred 26, partial 12, planned 276; 343 rows; release-blocking 293; writes: config 63, ledger 94, none 186.
+**Totals:** built 7, cut 22, deferred 26, partial 12, planned 276; 343 rows; release-blocking 294; writes: config 63, ledger 94, none 186.
 
 ## Setup and workspaces
 
@@ -13,13 +13,13 @@ Every user-visible capability of Finzytrack, with its status: `planned`, `partia
 | CAP-SETUP-WIZARD | First-run wizard: currency → ledger mode (fresh / demo / existing) → optional AI → done | change | planned | M3 | yes | ledger |
 | CAP-SETUP-CURRENCY | Pick the default currency from 30 ISO codes or type a custom code | change | planned | M3 | yes | ledger |
 | CAP-SETUP-FRESH | Create a starter ledger with common accounts in the chosen currency | change | planned | M3 | yes | ledger |
-| CAP-SETUP-EXISTING | Use an existing ledger in place, without copying it (multi-file allowed) | change | planned | M2 | yes | config |
+| CAP-SETUP-EXISTING | Use an existing ledger (multi-file allowed): v0.3 used it in place | change | planned | M2 | yes | config |
 | CAP-SETUP-DEMO-MODE | Wizard "demo" mode points `ledger_file` at `data/ledgers/fake.beancount` inside the user's own… | change | planned | M3 | yes | ledger |
 | CAP-SETUP-AI | Wizard step: skip, or bring your own model (provider, URL, key, model) | keep | planned | M6 | yes | config |
 | CAP-WS-LEDGER-SWITCH | Switch ledger by typing a path (or Browse) in Settings → Data | change | planned | M2 | yes | config |
 | CAP-WS-AUTOCREATE | A nonexistent ledger path (a typo, a moved file, a sync client mid-replace) silently creates a… | cut | cut | M2 | n/a | ledger |
 | CAP-WS-MULTI-ROOT | Several root ledgers in one folder, switched freely | keep | deferred | M2 | no | config |
-| CAP-WS-MULTI-ROOT-COPY | Another root ledger of the folder brought in as a copied workspace | keep | planned | M3 | yes | ledger |
+| CAP-WS-MULTI-ROOT-COPY | Each root ledger of a folder that holds several, brought in as its own copied workspace | keep | planned | M3 | yes | ledger |
 | CAP-WS-SHARED-CONFIG | Rules, dashboards, themes and settings shared by every ledger (one `config/`) | change | planned | M3 | yes | config |
 | CAP-WS-SWITCH | Switch between registered workspaces from the shell header (pinned and recent, with status per row) | new | planned | M2 | yes | config |
 | CAP-WS-PALETTE | Command palette (⌘/Ctrl-K) with "Switch workspace" over the recents | new | deferred | M2 | no | config |
@@ -37,7 +37,7 @@ Every user-visible capability of Finzytrack, with its status: `planned`, `partia
 | CAP-WS-DEMO | "Try the demo": a separate demo workspace (`kind: demo`), replaced on each release without asking… | new | planned | M3 | yes | ledger |
 | CAP-WS-REGISTRY | Manage workspaces: recents, pin, rename, reveal, locate, forget (never deletes files) | new | planned | M2 | yes | config |
 | CAP-WS-UNAVAILABLE | "Ledger unavailable" screen with Retry / Locate / Stay / Forget | new | planned | M2 | yes | config |
-| CAP-WS-COPY-ITEM | "Copy to workspace…" on a dashboard, rule or theme, keeping its origin | new | deferred | M7 | no | config |
+| CAP-WS-COPY-ITEM | "Copy to workspace…" on a dashboard, rule or theme, keeping its origin | new | planned | M7 | yes | config |
 | CAP-WS-UI-MEMORY | UI memory (tabs, selections, layouts) scoped per workspace in localStorage | new | planned | M2 | yes | none |
 | CAP-WS-RESUME | Import sessions and AI threads survive a switch and come back with their workspace | new | planned | M9 | yes | config |
 | CAP-WS-ALLOW-AI | "Allow AI in this workspace" switch, stored in the folder so the policy travels (default on; AI… | new | planned | M6 | yes | config |
@@ -402,7 +402,7 @@ Every user-visible capability of Finzytrack, with its status: `planned`, `partia
 | CAP-SET-YAML | Hand-edit `config.yaml` (comment-preserving merge, validated, atomic with backup) | change | planned | M10 | yes | config |
 | CAP-SET-NUMBER-FORMAT | App-wide decimal mark and group separator, plus a per-currency override | cut | cut | M10 | n/a | config |
 | CAP-SET-BOOKING-DEFAULT | Ledger default booking method | new | planned | M8 | yes | ledger |
-| CAP-SET-UPDATE-CHANNEL | Update channel (stable / beta) | new | planned | M11 | no | config |
+| CAP-SET-UPDATE-CHANNEL | Update channel (stable / beta) | new | deferred | M11 | no | config |
 
 ## Notifications
 

@@ -29,7 +29,7 @@ Terms are grouped by area and sorted inside each group. Where a term is decided 
 
 ## Write path and data safety
 
-- **Clearance (promotion).** Enabling a mutator for real ledgers after it meets its criteria (corpus, properties, oracle comparison, volume and time per kind of edit) and the owner signs the milestone's clearance page. Until then it runs only on test copies (ADR-0014).
+- **Clearance (promotion).** Enabling a mutator for real ledgers: when its full-rigour slice lands (corpus, properties, oracle comparison), the owner approves it in one line, quoted in that slice's journal; the owner's own daily use then clears it. Until then it runs only on test copies (ADR-0014 as amended on 2026-12-03).
 - **Contract (write-safety contract).** The seven steps every ledger write passes before any byte reaches disk: parse, semantic diff, full load (a preview whose new errors the user may save anyway, ADR-0067), fingerprint, atomic write with backup, read-back, adopt (ADR-0008). Each fails closed: a check that cannot run refuses. Also called the D1 contract.
 - **Corpus.** A curated set of ledgers and inputs used as a test asset: the D1 write corpus (example ledgers, generated 5k/54k ledgers, nasty cases), import fixtures, attack-input corpora, old-workspace fixtures. Real-ledger copies live only outside the repo, in the local tier.
 - **D1 / D2.** Review names for the write-path design (D1: the contract and splicing) and the overlay load (D2). Kept as short names in tests and docs (ADR-0008 to ADR-0010).

@@ -962,7 +962,7 @@ Format:
 
 ## IMP-0105: the standard way of working, operations then MCP then the human UI (S0215, 2026-12-03)
 - Trigger: ADR-0073's amendment of 2026-12-03.
-- What changed: process (a default order of work). PROCESS.md §3: a feature is built as operations with tests, then MCP exposure, then the human UI, preceded by or interleaved with the manual work and screens that must exist anyway; it is done only when both the AI path and the manual path work.
+- What changed: process (a default order of work). PROCESS.md §3: a feature is built as operations with tests, then MCP exposure, then the human UI, preceded by or interleaved with the manual work and screens that must exist anyway; a vertical is done only when both the AI path and the manual path work (ADR-0073 decision 5).
 - PROCESS.md section: §3.
 - Why: operations are the contract (ADR-0073); the owner can use a vertical through an agent as soon as its operations exist.
 - Expected effect: usable features earlier. Metric: days from a vertical's first slice to the owner's first use of it through an agent.
@@ -989,9 +989,9 @@ Format:
 
 ## IMP-0108: writes cleared by the owner's own use, not by counts and a window (S0215, 2026-12-03)
 - Trigger: the re-plan (ADR-0072): the per-kind write counts and waiting periods made calendar time a bottleneck, and nothing was in real use.
-- What changed: process (a loosening). PROCESS.md §10 and roadmap §3.1 R2a: a mutator is promoted for real ledgers when its full-rigour slice lands (shared-layer.md §10 C; `txn.add` and `data.undo` in S-W2); the owner's daily use on their ledger clears it; no write counts, waiting periods, clearance pages or final dogfood window. ADR-0014 and ADR-0043 amendments of 2026-12-03. The write-safety core and its tests are unchanged.
+- What changed: process (a loosening). PROCESS.md §10 and roadmap §3.1 R2a: when a mutator's full-rigour slice lands, the owner approves its promotion in one line, quoted in that slice's journal (shared-layer.md §10 C; `txn.add` and `data.undo` in S-W2); the owner's daily use on their ledger clears it; no write counts, waiting periods, clearance pages or final dogfood window. ADR-0014 and ADR-0043 amendments of 2026-12-03. The write-safety core and its tests are unchanged.
 - PROCESS.md section: §10.
 - Why: real use on the owner's ledger, where every write is a reviewable diff, is a stronger check than counted writes on copies.
 - Expected effect: the first agent writes on the real ledger after S-U2 instead of weeks later. Metric: write defects found in the owner's use, by mutator.
 - Status: new.
-- Owner approval: "your own daily use on your ledger, kept under git (so every write is a reviewable diff and reversible), replaces those counts and the window; the write-safety core and its tests stay unchanged." Answer: "Own use + git (Recommended)" (owner, 2026-12-03, in session; ADR-0072 decision 3); git is the owner's practice, not a product rule: "DO NOT refuse a folder that isn't under git. While using git is a good idea and recommended, that's the user's decision. We are not forcing them to keep their ledgers under git." (owner, 2026-12-03, ADR-0072 amendment). Covers S0215.
+- Owner approval: "your own daily use on your ledger, kept under git (so every write is a reviewable diff and reversible), replaces those counts and the window; the write-safety core and its tests stay unchanged." Answer: "Own use + git (Recommended)" (owner, 2026-12-03, in session; ADR-0072 decision 3); git is the owner's practice, not a product rule: "DO NOT refuse a folder that isn't under git. While using git is a good idea and recommended, that's the user's decision. We are not forcing them to keep their ledgers under git." (owner, 2026-12-03, ADR-0072 amendment). On who approves a promotion (S0215 verifier F4): "One line from you (Recommended)", whose option read: "When a write kind's full-rigour slice lands, I ask you in one line ("promote txn.add and data.undo?") and quote your yes in the journal. About one message per write kind; it's your real ledger. The rubric stays as is." (owner, 2026-12-03, in session). Covers S0215.

@@ -2,7 +2,7 @@
 
 This record decides the desktop shell, its signing and update model, the permanent app identifier and the supported platforms.
 
-- **Status:** Accepted
+- **Status:** Accepted. Amended on 2026-12-03 (ADR-0072, S0215): the updater is deferred.
 - **Date:** 2026-10-24
 - **Deciders:** owner
 - **Area:** desktop, release
@@ -47,3 +47,8 @@ Owner: "I accept your recommendation of Macos 14 or later" (2026-10-25, in sessi
 ## References
 
 review:22 §2; review:25 §5, §9.8; review:F §2 item 8, steering 2; ADR-0012, ADR-0040, ADR-0043.
+
+## Amendment of 2026-12-03: the updater is deferred (ADR-0072, S0215)
+Owner, 2026-12-03, in session (ADR-0072 decision 2): "v0.4.0 supports what v0.3 does (macOS, Windows, Linux, headless/self-hosted) at v0.3's level plus the fixes the review asked for (e.g. headless security). Extra depth beyond that (more Windows durability modes, drive-type detection, etc.) only if it fixes a finding or a user asks."
+- **Deferred past v0.4.0:** the **Updates** bullet (the Tauri updater, its signing key pair, the signed manifest and the update channel; CAP-DESK-AUTOUPDATE, CAP-SET-UPDATE-CHANNEL). v0.3 had no updater, and no review finding asks for one. In v0.4.0 an upgrade is a manual install of the new version; boot recovers every unfinished save before any workspace opens (ADR-0063), and the migration rules of ADR-0019 apply as for any start.
+- **Unchanged:** the rest of this record (the shell, the sidecar, the bundles on three platforms).
