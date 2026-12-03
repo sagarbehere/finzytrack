@@ -722,6 +722,16 @@ export interface components {
             /** Retryable */
             retryable: boolean;
         };
+        /**
+         * CursorStaleDetails
+         * @description A page's cursor is of another generation of the mirror (the ledger changed since that page was read; S0230,
+         *     `app.ops.paging`). `restart_cursor` reads on from the same row, with the same filters and direction, in the
+         *     generation now: rows added or removed since may be passed over or seen again.
+         */
+        CursorStaleDetails: {
+            /** Restart Cursor */
+            restart_cursor: string;
+        };
         /** CursorStaleError */
         CursorStaleError: {
             /**
@@ -738,8 +748,7 @@ export interface components {
             correlation_id: string;
             /** Data Safe */
             data_safe: boolean;
-            /** Details */
-            details: null;
+            details: components["schemas"]["CursorStaleDetails"];
             /** Issues */
             issues: components["schemas"]["Issue"][];
             /** Message */
@@ -1027,7 +1036,7 @@ export interface components {
         /** ErrorEnvelope */
         ErrorEnvelope: {
             /** Error */
-            error: components["schemas"]["ValidationFailedError"] | components["schemas"]["RouteNotFoundError"] | components["schemas"]["WorkspaceUnknownError"] | components["schemas"]["WorkspaceNotOpenError"] | components["schemas"]["WorkspaceNotReadyError"] | components["schemas"]["MirrorUnavailableError"] | components["schemas"]["MirrorNotUpdatedError"] | components["schemas"]["EngineQueueFullError"] | components["schemas"]["JobCancelledError"] | components["schemas"]["EngineStoppedError"] | components["schemas"]["EngineUnavailableError"] | components["schemas"]["ChangeOutcomeUnknownError"] | components["schemas"]["LedgerExternallyChangedError"] | components["schemas"]["LedgerChangingError"] | components["schemas"]["WritesPausedError"] | components["schemas"]["ChangeNotSavedError"] | components["schemas"]["AckRequiredError"] | components["schemas"]["AckUnexpectedError"] | components["schemas"]["WriteRefusedUnintendedChangeError"] | components["schemas"]["WriteRefusedCheckFailedError"] | components["schemas"]["EncryptedFileNotEditableError"] | components["schemas"]["LedgerFileTooLargeError"] | components["schemas"]["PlanExpiredError"] | components["schemas"]["PlanUnknownError"] | components["schemas"]["PlanAlreadyConfirmedError"] | components["schemas"]["PreviewStaleError"] | components["schemas"]["UnpromotedMutatorOnRealLedgerError"] | components["schemas"]["LedgerUnavailableError"] | components["schemas"]["WsConfigInvalidError"] | components["schemas"]["NewerWorkspaceError"] | components["schemas"]["RecoveryBlockedError"] | components["schemas"]["AppConfigInvalidError"] | components["schemas"]["NewerAppStateError"] | components["schemas"]["AppConfigUnreadableError"] | components["schemas"]["WorkspaceNotOpenedError"] | components["schemas"]["OpenUnderWayError"] | components["schemas"]["SwitchBrokenError"] | components["schemas"]["ConfirmationChangedError"] | components["schemas"]["CallerNotAllowedError"] | components["schemas"]["RequestTooLargeError"] | components["schemas"]["CursorStaleError"] | components["schemas"]["CursorMismatchError"] | components["schemas"]["QueryRefusedError"] | components["schemas"]["InternalError"];
+            error: components["schemas"]["ValidationFailedError"] | components["schemas"]["RouteNotFoundError"] | components["schemas"]["WorkspaceUnknownError"] | components["schemas"]["WorkspaceNotOpenError"] | components["schemas"]["WorkspaceNotReadyError"] | components["schemas"]["MirrorUnavailableError"] | components["schemas"]["MirrorNotUpdatedError"] | components["schemas"]["EngineQueueFullError"] | components["schemas"]["JobCancelledError"] | components["schemas"]["EngineStoppedError"] | components["schemas"]["EngineUnavailableError"] | components["schemas"]["ChangeOutcomeUnknownError"] | components["schemas"]["LedgerExternallyChangedError"] | components["schemas"]["LedgerChangingError"] | components["schemas"]["WritesPausedError"] | components["schemas"]["ChangeNotSavedError"] | components["schemas"]["AckRequiredError"] | components["schemas"]["AckUnexpectedError"] | components["schemas"]["WriteRefusedUnintendedChangeError"] | components["schemas"]["WriteRefusedCheckFailedError"] | components["schemas"]["EncryptedFileNotEditableError"] | components["schemas"]["LedgerFileTooLargeError"] | components["schemas"]["PlanExpiredError"] | components["schemas"]["PlanUnknownError"] | components["schemas"]["PlanAlreadyConfirmedError"] | components["schemas"]["PreviewStaleError"] | components["schemas"]["UnpromotedMutatorOnRealLedgerError"] | components["schemas"]["LedgerUnavailableError"] | components["schemas"]["WsConfigInvalidError"] | components["schemas"]["NewerWorkspaceError"] | components["schemas"]["RecoveryBlockedError"] | components["schemas"]["AppConfigInvalidError"] | components["schemas"]["NewerAppStateError"] | components["schemas"]["AppConfigUnreadableError"] | components["schemas"]["WorkspaceNotOpenedError"] | components["schemas"]["OpenUnderWayError"] | components["schemas"]["SwitchBrokenError"] | components["schemas"]["ConfirmationChangedError"] | components["schemas"]["CallerNotAllowedError"] | components["schemas"]["RequestTooLargeError"] | components["schemas"]["CursorStaleError"] | components["schemas"]["CursorMismatchError"] | components["schemas"]["QueryRefusedError"] | components["schemas"]["OperationUnknownError"] | components["schemas"]["InternalError"];
             meta: components["schemas"]["Meta"];
         };
         /** HealthData */
@@ -1611,6 +1620,35 @@ export interface components {
              * @enum {string}
              */
             code: "OPEN_UNDER_WAY";
+            /** Correlation Id */
+            correlation_id: string;
+            /** Data Safe */
+            data_safe: boolean;
+            /** Details */
+            details: null;
+            /** Issues */
+            issues: components["schemas"]["Issue"][];
+            /** Message */
+            message: string;
+            /** Next Step */
+            next_step: string;
+            /** Retry After Ms */
+            retry_after_ms: number | null;
+            /** Retryable */
+            retryable: boolean;
+        };
+        /** OperationUnknownError */
+        OperationUnknownError: {
+            /**
+             * Class
+             * @constant
+             */
+            class: "not_found";
+            /**
+             * @description discriminator enum property added by openapi-typescript
+             * @enum {string}
+             */
+            code: "OPERATION_UNKNOWN";
             /** Correlation Id */
             correlation_id: string;
             /** Data Safe */

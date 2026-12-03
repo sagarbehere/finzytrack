@@ -7,9 +7,9 @@ item 2).
   (`r_tables`, `r_columns`) are M7's and would replace nothing here.
 - **`query.sql`** (ledger; POST, `x-ft-writes: none`): one `SELECT` with named parameters (`:name`), run over the one
   hardened runner (`app.mirror.query.QueryRunner`: an authorizer allowlist, no `ATTACH`, read-only, a time limit, row
-  and byte caps) on the generation `current.db` names, pinned once (`WorkspaceContainer.run_sql`). The answer is
-  `{columns, rows, truncated}`: `truncated` is `rows` or `bytes` when a cap ended the rows early, else null; its
-  `meta.ledger_version` is the pinned generation's, and serving it raises the floor. A refused query is
+  and byte caps) on the generation `current.db` names, pinned once for the call (`OpContext.read()`, S0230).
+  The answer is `{columns, rows, truncated}`: `truncated` is `rows` or `bytes` when a cap ended the rows early, else
+  null; its `meta.ledger_version` is the pinned generation's, and serving it raises the floor. A refused query is
   `QUERY_REFUSED {reason, message}`: `not_allowed`, `timed_out`, `too_large` or `invalid`. A parameter is an integer,
   a text or null (money is text, INV-06: a float is `VALIDATION_FAILED`).
   - A cell is an integer, a real, a text or null, as SQLite returns it. A **blob** cell (only a query can make one;
@@ -130,21 +130,20 @@ BLOB = "A value is binary data (a blob), which cannot be sent. Select hex(value)
 
 
 def sql(ctx: OpContext, inp: SqlInput) -> SqlRows:
-    read = ctx.ws.run_sql(UserSql(inp.sql), inp.params)
+    read = ctx.read().runner.run_user_sql(UserSql(inp.sql), inp.params)
     if isinstance(read, MirrorUnavailable):
         raise unavailable(read)
     if isinstance(read, QueryRefused):
         raise error(ErrorCode.QUERY_REFUSED, QueryRefusedDetails(read.reason, read.message))
     rows: list[list[Cell]] = []
-    for row in read.rows.rows:
+    for row in read.rows:
         cells: list[Cell] = []
         for value in row:
             if isinstance(value, bytes):
                 raise error(ErrorCode.QUERY_REFUSED, QueryRefusedDetails("invalid", BLOB))
             cells.append(value)
         rows.append(cells)
-    ctx.answered(read.info.ledger_version)
-    return SqlRows(columns=list(read.rows.columns), rows=rows, truncated=read.rows.truncated)
+    return SqlRows(columns=list(read.columns), rows=rows, truncated=read.truncated)
 
 
 SQL = Op(

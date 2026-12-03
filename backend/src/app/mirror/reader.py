@@ -41,7 +41,7 @@ from app.mirror.files import (
     require_table,
 )
 
-__all__ = ["ErrorsRead", "LedgerError", "LedgerErrors", "MirrorInfo", "Reader"]
+__all__ = ["LedgerError", "LedgerErrors", "MirrorInfo", "Reader"]
 
 ERROR_COUNT_SQL: Final[LiteralString] = "SELECT COUNT(*) FROM m_ledger_errors"
 ERRORS_SQL: Final[LiteralString] = (
@@ -72,14 +72,6 @@ class LedgerErrors:
     errors: tuple[LedgerError, ...]
 
 
-@dataclass(frozen=True, slots=True)
-class ErrorsRead:
-    """The load's errors (`LedgerErrors`) and the `meta` of the file they were read from, through one connection."""
-
-    info: MirrorInfo
-    errors: LedgerErrors
-
-
 class Reader:
     """Reads one mirror file. Holds only its path."""
 
@@ -101,14 +93,6 @@ class Reader:
             msg = f"limit must be between 1 and {MAX_LIMIT}, not {limit}"
             raise ValueError(msg)
         return self._read(lambda mirror: _errors(mirror.con, limit))
-
-    def ledger_errors_with_info(self, limit: int) -> ErrorsRead | MirrorUnavailable:
-        """`ledger_errors(limit)` and `info()` of one connection: the route's read (S0204, BL-0126), whose answer
-        carries the generation's `ledger_version` beside its rows."""
-        if not 0 < limit <= MAX_LIMIT:
-            msg = f"limit must be between 1 and {MAX_LIMIT}, not {limit}"
-            raise ValueError(msg)
-        return self._read(lambda mirror: ErrorsRead(mirror.info, _errors(mirror.con, limit)))
 
     def _read[T](self, read: Callable[[OpenMirror], T]) -> T | MirrorUnavailable:
         mirror = open_mirror(self._path)

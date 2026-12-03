@@ -109,14 +109,15 @@ def rig(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Rig:
 
 
 def during_read(monkeypatch: pytest.MonkeyPatch, side: Callable[[], None]) -> None:
-    """Runs `side` inside the read, after the pin and before the rows are read (a switch or a publish meanwhile)."""
-    real = Reader.ledger_errors_with_info
+    """Runs `side` inside the read, after the pin and its `meta` and before the rows are read (a switch or a publish
+    meanwhile). S0230 (T8): the rows are read by `Reader.ledger_errors` from the call's one pinned read."""
+    real = Reader.ledger_errors
 
     def read(self: Reader, limit: int) -> Any:
         side()
         return real(self, limit)
 
-    monkeypatch.setattr(reader_module.Reader, "ledger_errors_with_info", read)
+    monkeypatch.setattr(reader_module.Reader, "ledger_errors", read)
 
 
 # -- the answer -------------------------------------------------------------------------------------------------------

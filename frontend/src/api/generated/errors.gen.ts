@@ -27,6 +27,7 @@ export const serverErrorClasses = {
   NEWER_APP_STATE: 'conflict',
   NEWER_WORKSPACE: 'conflict',
   OPEN_UNDER_WAY: 'conflict',
+  OPERATION_UNKNOWN: 'not_found',
   PLAN_ALREADY_CONFIRMED: 'conflict',
   PLAN_EXPIRED: 'not_found',
   PLAN_UNKNOWN: 'not_found',

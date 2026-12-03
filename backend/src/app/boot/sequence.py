@@ -34,6 +34,11 @@ The thread waits for the ticket without a time limit: the job ends, or `EngineJo
 thread's one catch-all (ARCHITECTURE.md §6.3): logged `boot.internal_error`, and the target reported unavailable
 (`unreadable`), never a boot that stays `RECOVERING`. **Limit:** a target on a drive that never answers holds the
 probe's `stat`, so the boot stays `RECOVERING` (Quit still works).
+
+**The open workspace during the boot** (`current_workspace`; S0230, BL-0385): the open-workspace record cannot tell the
+boot's own open under way (it is shut with no switch until the open job's load ends), so `workspaces.current` also
+asks the boot (`Boot.open_under_way`): while it will open a target (its recover-all with a target, an openable
+registry and an opener) or opens one (`Opening`), "none open" is "an open under way", never "nothing under way".
 """
 
 from __future__ import annotations
@@ -76,6 +81,7 @@ from app.platform.engine_jobs.scheduler import Done, Failed, Outcome
 from app.platform.errors import ErrorCode, error
 from app.platform.observability import EventSink
 from app.platform.observability.events import BOOT_ENDED, BOOT_INTERNAL_ERROR, BOOT_REGISTRY_REFUSED
+from app.workspaces.access import Current
 from app.workspaces.format.assess import ConfigInvalid, LedgerUnavailable, Look, Newer, Openable, WorkspaceProbe
 from app.workspaces.format.manifest import Manifest
 from app.workspaces.format.registry import Row
@@ -150,6 +156,16 @@ class Boot:
     def state(self) -> BootState:
         return self._state
 
+    def open_under_way(self) -> bool:
+        """Whether the boot opens, or will open, its target now (the module's docstring): one read of its state."""
+        match self._state:
+            case Opening():
+                return True
+            case Recovering():
+                return self._target is not None and self._app is None and self._opener is not None
+            case _:
+                return False
+
     def start(self, recovery: Answer | Outcome) -> None:
         """Run the rest of the boot once the boot's `recover_all` has ended (or its outcome, given at once)."""
         if not self._started.acquire(blocking=False):
@@ -208,6 +224,26 @@ class Boot:
             )
             opened = OpenFailed(Failed(error(ErrorCode.INTERNAL)))
         return replace(end, workspace=opened)
+
+
+class OpensAtBoot(Protocol):
+    def open_under_way(self) -> bool: ...
+
+
+class OpenRecord(Protocol):
+    def current(self) -> Current: ...
+
+
+def current_workspace(boot: OpensAtBoot, record: OpenRecord) -> Current:
+    """The open workspace for `workspaces.current` (BL-0385; the module's docstring). The boot is read **before** the
+    record: the boot's open records its answer before the boot leaves `Opening`, so a boot read as not opening means
+    the record already holds what the open did. Read the other way round, an open that ended between the two reads
+    would leave "nothing open, nothing under way" while a workspace is open."""
+    under_way = boot.open_under_way()
+    now = record.current()
+    if now.key is None and not now.switching and under_way:
+        return Current(None, switching=True)
+    return now
 
 
 def safe_probe(probe: Probe, target: Path, log: EventSink) -> WorkspaceProbe:

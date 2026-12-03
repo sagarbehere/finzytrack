@@ -3,7 +3,11 @@
 `Dispatcher.call(name, ws, input, caller)` is what the HTTP route of each operation calls (`app.api.ops_routes`), what
 the MCP adapter will call in process (S-M), and what the operations' tests call directly (§2.6). In order:
 
-1. **the operation** by name, and its **input** validated against its model (`VALIDATION_FAILED` with located issues);
+1. **the operation** by name (`OPERATION_UNKNOWN`), and **the caller's policy**: an operation declared `agents=False`
+   is unknown to every caller but the window (S0230, the architecture read's T7; S-M's and S-W1's caller refusals join
+   here); then **the address** (an app operation takes no workspace, a workspace operation needs one: else
+   `VALIDATION_FAILED` at `/workspace`) and the **input** validated against its model (`VALIDATION_FAILED` with located
+   issues). Nothing of the operation has run, and no gate was asked;
 2. for a workspace operation, **the gate** (`app.ops.gate.served`: `WORKSPACE_UNKNOWN`, `WORKSPACE_NOT_OPEN`) and **the
    open workspace's container** (`OpsHost.workspace`); a container missing for a key the gate serves is asked of the
    gate again (a switch's close since: the gate's refusal) and is otherwise a wiring bug (`INTERNAL`);
@@ -20,8 +24,16 @@ the MCP adapter will call in process (S-M), and what the operations' tests call 
    (`op.undeclared_error`, naming the operation and the code, never its words); a strict dispatcher (tests) raises
    `UndeclaredErrorCode` instead (§2.1: "tests and dev builds assert");
 6. **the envelope** with the run's `ledger_version` (the pinned generation, or the engine's answer) and the request's
-   workspace, **encoded to JSON bytes on that worker thread** (BL-0126: one capped user query encoded on the event loop
-   held `/health` for about 94 ms).
+   workspace, **encoded to bytes on that worker thread** by the caller's encoder (BL-0126: one capped user query encoded
+   on the event loop held `/health` for about 94 ms). The HTTP edge's is `http_json`, the envelope's JSON; the MCP
+   adapter passes its own (S0230, T3). A `ledger` operation whose run named no `ledger_version` is a bug of ours (the
+   client's version tracker would read nothing): a strict dispatcher raises `MissingLedgerVersion`, production answers
+   `INTERNAL` and logs `op.no_ledger_version {op}` (S0230, T10).
+
+**Stated limits.** An engine code an operation raises but does not declare (a rare one of the queue's) is answered
+`INTERNAL`, which is never retryable, though the code may have been. A joined operation holds at most two worker
+threads that **wait** (its run, and the one queued behind it that later calls join); each caller's finish (step 4 on,
+no wait in it) then takes a thread briefly (S0230, the read's question 2).
 
 An exception the run raises that is neither a `DomainError` nor a `ReadUnavailable` leaves `call` at once (a bug of
 ours: the edge answers it `INTERNAL` and logs it); so does one of the dispatcher's own wiring bugs. The dispatcher
@@ -46,23 +58,34 @@ from app.ops.registry import Registry
 from app.platform.errors import ErrorCode, MirrorUnavailableDetails, error
 from app.platform.ids import Ids
 from app.platform.observability import EventSink, bound_context
-from app.platform.observability.events import MIRROR_READ_UNAVAILABLE, OP_UNDECLARED_ERROR
+from app.platform.observability.events import MIRROR_READ_UNAVAILABLE, OP_NO_LEDGER_VERSION, OP_UNDECLARED_ERROR
 from app.workspaces.access import Current, WorkspaceAccess
 from app.workspaces.containers import WorkspaceContainer, same_open
 
 __all__ = [
     "Answered",
     "Dispatcher",
+    "Encoder",
+    "MissingLedgerVersion",
     "NoWorkspaceContainer",
     "Offload",
     "OpsHost",
     "UndeclaredErrorCode",
-    "WorkspaceForAppOperation",
+    "http_json",
 ]
 
 type Offload = Callable[[Callable[[], Any]], Awaitable[Any]]
 """Runs blocking work on a worker thread and awaits it (the edge passes Starlette's `run_in_threadpool`: anyio's
 pool, which a stop never waits for, S0205 R2-1)."""
+
+
+type Encoder = Callable[[Envelope[Any]], bytes]
+"""Turns an answer's envelope into the bytes the caller sends, on the worker thread (step 6)."""
+
+
+def http_json(envelope: Envelope[Any]) -> bytes:
+    """The HTTP edge's encoder: the envelope's JSON, as its model declares it."""
+    return envelope.model_dump_json().encode()
 
 
 class OpsHost(Protocol):
@@ -93,8 +116,12 @@ class NoWorkspaceContainer(RuntimeError):
     """The gate admitted a workspace that has no container: a wiring bug, answered `INTERNAL` (fail closed)."""
 
 
-class WorkspaceForAppOperation(TypeError):
-    """An app-scope operation was called with a workspace, or a workspace operation without one: a caller's bug."""
+class MissingLedgerVersion(AssertionError):
+    """A strict dispatcher's `ledger` operation answered without naming its `ledger_version` (S0230, T10)."""
+
+    def __init__(self, op: str) -> None:
+        super().__init__(f"{op} answered ledger data without its ledger_version")
+        self.op = op
 
 
 class UndeclaredErrorCode(AssertionError):
@@ -145,25 +172,25 @@ class Dispatcher:
         caller: Caller,
         *,
         request_id: str | None = None,
+        encode: Encoder = http_json,
     ) -> Answered:
         op = self.registry.get(name)
+        if not op.agents and caller.kind != "window":
+            raise error(ErrorCode.OPERATION_UNKNOWN)  # T7: not offered to this caller, so not there for it
+        _addressed(op, ws)
         inp = _validated(op, payload)
         rid = request_id if request_id is not None else self.host.ids.new_id()
         admitted = self._admitted(op, ws)
         ctx = OpContext(caller, admitted, self.host.current_workspace)
         if op.joined and admitted is not None:
             outcome: _Outcome = await admitted.joined.check(partial(_run_joined, op, ctx, inp), self.offload)
-            return await self.offload(partial(self._finish, op, admitted, outcome, rid))
-        return await self.offload(partial(self._run_and_finish, op, admitted, ctx, inp, rid))
+            return await self.offload(partial(self._finish, op, admitted, outcome, rid, encode))
+        return await self.offload(partial(self._run_and_finish, op, admitted, ctx, inp, rid, encode))
 
     def _admitted(self, op: Op[Any, Any], ws: str | None) -> WorkspaceContainer | None:
         """Step 2, on the caller's thread (the event loop for the edge): in memory, no wait."""
-        if op.scope == "app":
-            if ws is not None:
-                raise WorkspaceForAppOperation(op.name)
-            return None
         if ws is None:
-            raise WorkspaceForAppOperation(op.name)
+            return None  # an app operation (`_addressed` held the address to the scope)
         key = served(self.host.workspaces.access(ws), ws)
         admitted = self.host.workspace(key)
         if admitted is None:
@@ -174,11 +201,19 @@ class Dispatcher:
         return admitted
 
     def _run_and_finish(
-        self, op: Op[Any, Any], admitted: WorkspaceContainer | None, ctx: OpContext, inp: BaseModel, rid: str
+        self,
+        op: Op[Any, Any],
+        admitted: WorkspaceContainer | None,
+        ctx: OpContext,
+        inp: BaseModel,
+        rid: str,
+        encode: Encoder,
     ) -> Answered:
-        return self._finish(op, admitted, _run(op, ctx, inp), rid)
+        return self._finish(op, admitted, _run(op, ctx, inp), rid, encode)
 
-    def _finish(self, op: Op[Any, Any], admitted: WorkspaceContainer | None, outcome: _Outcome, rid: str) -> Answered:
+    def _finish(
+        self, op: Op[Any, Any], admitted: WorkspaceContainer | None, outcome: _Outcome, rid: str, encode: Encoder
+    ) -> Answered:
         """Steps 4-6, on a worker thread; raises the refusal."""
         with bound_context(correlation_id=rid, ws=admitted.key if admitted is not None else None):
             try:
@@ -197,13 +232,18 @@ class Dispatcher:
                 if declared is e:
                     raise
                 raise declared from e
-        if not isinstance(output, op.output):
-            msg = f"{op.name} answered a {type(output).__name__}, not its output {op.output.__name__}"
-            raise TypeError(msg)
+            if not isinstance(output, op.output):
+                msg = f"{op.name} answered a {type(output).__name__}, not its output {op.output.__name__}"
+                raise TypeError(msg)
+            if op.scope == "ledger" and version is None:
+                if self.strict:
+                    raise MissingLedgerVersion(op.name)
+                self.host.log(OP_NO_LEDGER_VERSION, op=op.name)
+                raise error(ErrorCode.INTERNAL)
         workspace = admitted.key if admitted is not None else None
         meta = Meta(request_id=rid, workspace_id=workspace, ledger_version=version, config_version=None)
         envelope = Envelope[op.output](data=output, meta=meta)
-        return Answered(envelope, envelope.model_dump_json().encode())
+        return Answered(envelope, encode(envelope))
 
     def _still_served(self, admitted: WorkspaceContainer, outcome: _Outcome) -> None:
         """Step 4: the gate's refusal wins over the run's answer; another open of the same key is "try again"."""
@@ -222,6 +262,14 @@ class Dispatcher:
             raise UndeclaredErrorCode(op.name, e.code) from e
         self.host.log(OP_UNDECLARED_ERROR, op=op.name, code=e.code)
         return error(ErrorCode.INTERNAL)
+
+
+def _addressed(op: Op[Any, Any], ws: str | None) -> None:
+    """Step 1: an app operation names no workspace, a workspace operation names one; else the caller's own mistake, at
+    the MCP tool's `workspace` argument (over HTTP a route's path always fits its operation)."""
+    if (op.scope == "app") != (ws is None):
+        message = "an app operation takes no workspace" if ws is not None else "a workspace is required"
+        raise error(ErrorCode.VALIDATION_FAILED, issues=(Issue(path="/workspace", message=message),))
 
 
 def _validated(op: Op[Any, Any], payload: BaseModel | Mapping[str, object]) -> BaseModel:

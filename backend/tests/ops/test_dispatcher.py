@@ -26,14 +26,21 @@ from pydantic import BaseModel, ConfigDict, Field
 
 from app.domain.errors import DomainError
 from app.ops.context import OpContext, ReadUnavailable
-from app.ops.dispatcher import Dispatcher, NoWorkspaceContainer, UndeclaredErrorCode, WorkspaceForAppOperation
+from app.ops.dispatcher import (
+    Dispatcher,
+    MissingLedgerVersion,
+    NoWorkspaceContainer,
+    UndeclaredErrorCode,
+    http_json,
+)
 from app.ops.op import Caller, NoInput, Op, query
 from app.ops.registry import Registry
 from app.platform.errors import ErrorCode, MirrorUnavailableDetails, WorkspaceNotOpenDetails, error
-from app.platform.observability.events import MIRROR_READ_UNAVAILABLE, OP_UNDECLARED_ERROR
+from app.platform.observability.events import MIRROR_READ_UNAVAILABLE, OP_NO_LEDGER_VERSION, OP_UNDECLARED_ERROR
 from app.workspaces.access import Access, NotOpen, Open, Unknown, WorkspaceKey
 from app.workspaces.containers import GenerationFloors, WorkspaceContainer
 from tests.api.support import FakeContainer
+from tests.mirror.support import META, make_mirror
 
 K = WorkspaceKey("000000000000000a")
 KB = WorkspaceKey("000000000000000b")
@@ -100,10 +107,18 @@ class Rig:
         return Registry((query(**fields),))
 
     def call(
-        self, payload: Any = None, *, ws: str | None = K, strict: bool = True, registry: Registry | None = None
+        self,
+        payload: Any = None,
+        *,
+        ws: str | None = K,
+        strict: bool = True,
+        registry: Registry | None = None,
+        caller: Caller = TEST,
+        name: str = "test.read",
+        **kw: Any,
     ) -> Any:
         d = Dispatcher(registry or self.registry(), self.host, to_thread.run_sync, strict=strict)
-        return asyncio.run(d.call("test.read", ws, payload if payload is not None else {}, TEST))
+        return asyncio.run(d.call(name, ws, payload if payload is not None else {}, caller, **kw))
 
 
 @pytest.fixture
@@ -151,12 +166,20 @@ def test_the_input_model_itself_is_accepted(rig: Rig) -> None:
     assert rig.call(Limit(limit=2)).envelope.data == Out(n=2)
 
 
+def workspace_issue(rig: Rig, **kw: Any) -> tuple[str, tuple[str, ...]]:
+    with pytest.raises(DomainError) as e:
+        rig.call(**kw)
+    return e.value.code, tuple(i.path for i in e.value.issues)
+
+
 def test_an_app_operation_takes_no_workspace_and_a_workspace_operation_needs_one(rig: Rig) -> None:
-    with pytest.raises(WorkspaceForAppOperation):
-        rig.call(ws=None)
+    """S0230 (the architecture read's overflow): a caller's own mistake is `VALIDATION_FAILED` at `/workspace` (an MCP
+    tool's argument), never a raised `TypeError`; nothing runs and no gate is asked."""
+    assert workspace_issue(rig, ws=None) == (ErrorCode.VALIDATION_FAILED, ("/workspace",))
     app_registry = rig.registry(scope="app")
-    with pytest.raises(WorkspaceForAppOperation):
-        rig.call(ws=K, registry=app_registry)
+    assert workspace_issue(rig, ws=K, registry=app_registry) == (ErrorCode.VALIDATION_FAILED, ("/workspace",))
+    assert rig.ran == []
+    assert rig.gate.asked == []
     answered = rig.call(ws=None, registry=app_registry)
     assert answered.envelope.meta.workspace_id is None
     assert rig.gate.asked == []  # an app operation passes no gate
@@ -260,16 +283,16 @@ def test_a_read_that_got_nothing_is_mirror_unavailable_and_logged_by_its_reason_
 
 
 def test_an_undeclared_code_raises_in_a_strict_dispatcher(rig: Rig) -> None:
-    rig.raise_this = error(ErrorCode.CURSOR_STALE)
+    rig.raise_this = error(ErrorCode.CURSOR_MISMATCH)
     with pytest.raises(UndeclaredErrorCode) as e:
         rig.call()
-    assert (e.value.op, e.value.code) == ("test.read", "CURSOR_STALE")
+    assert (e.value.op, e.value.code) == ("test.read", "CURSOR_MISMATCH")
 
 
 def test_an_undeclared_code_is_internal_in_production_and_logged_by_op_and_code_only(rig: Rig) -> None:
-    rig.raise_this = error(ErrorCode.CURSOR_STALE)
+    rig.raise_this = error(ErrorCode.CURSOR_MISMATCH)
     assert code_of(rig, strict=False) == ErrorCode.INTERNAL
-    assert rig.host.log.lines == [(OP_UNDECLARED_ERROR, {"op": "test.read", "code": "CURSOR_STALE"})]
+    assert rig.host.log.lines == [(OP_UNDECLARED_ERROR, {"op": "test.read", "code": "CURSOR_MISMATCH"})]
 
 
 def test_an_implied_code_of_the_scope_counts_as_declared(rig: Rig) -> None:
@@ -380,3 +403,196 @@ def test_F2_a_propose_answer_is_refused_when_its_open_ends_during_the_run(rig: R
     with pytest.raises(DomainError) as e:
         rig.call(registry=UncheckedRegistry((proposed,)))
     assert e.value.code == ErrorCode.WORKSPACE_NOT_OPEN
+
+
+# -- the encoder (S0230; the architecture read's T3) -------------------------------------------------------------------
+
+
+def test_T3_the_answer_is_encoded_by_the_callers_encoder_off_its_thread(rig: Rig) -> None:
+    """The MCP adapter (S-M) passes its own encoder; it runs where the default does, on the worker thread."""
+    caller = threading.current_thread().name
+    seen: list[str] = []
+
+    def encode(envelope: Any) -> bytes:
+        seen.append(threading.current_thread().name)
+        return b"mine:" + http_json(envelope)
+
+    answered = rig.call({"limit": 2}, encode=encode)
+    assert answered.body == b"mine:" + answered.envelope.model_dump_json().encode()
+    assert seen
+    assert seen[0] != caller
+
+
+def test_T3_the_default_encoder_is_the_envelopes_json() -> None:
+    from app.ops.envelope import Envelope, Meta
+
+    envelope = Envelope[Out](
+        data=Out(n=1), meta=Meta(request_id="r", workspace_id=None, ledger_version=None, config_version=None)
+    )
+    assert http_json(envelope) == envelope.model_dump_json().encode()
+
+
+# -- caller policy and unknown names (S0230; the architecture read's T7 and overflow) ----------------------------------
+
+
+@pytest.mark.error_code("OPERATION_UNKNOWN")
+def test_a_name_the_registry_does_not_hold_is_operation_unknown(rig: Rig) -> None:
+    """Through the dispatcher, the operations' in-process API (shared-layer §2.6; the MCP adapter's path): over HTTP a
+    route exists only for a registered operation."""
+    with pytest.raises(DomainError) as e:
+        rig.call(name="test.nothing")
+    assert e.value.code == ErrorCode.OPERATION_UNKNOWN
+    assert rig.ran == []
+
+
+@pytest.mark.parametrize("kind", ["agent", "assistant"])
+def test_T7_an_operation_not_offered_to_agents_is_unknown_to_an_agent_and_nothing_runs(rig: Rig, kind: Any) -> None:
+    with pytest.raises(DomainError) as e:
+        rig.call({"limit": 99}, registry=rig.registry(agents=False), caller=Caller(kind, client="c"))
+    assert e.value.code == ErrorCode.OPERATION_UNKNOWN  # before the input: an invalid one tells nothing either
+    assert rig.ran == []
+    assert rig.gate.asked == []
+
+
+def test_T7_the_window_is_served_an_operation_not_offered_to_agents(rig: Rig) -> None:
+    assert rig.call({"limit": 2}, registry=rig.registry(agents=False)).envelope.data == Out(n=2)
+
+
+@pytest.mark.parametrize("kind", ["agent", "assistant"])
+def test_T7_an_operation_offered_to_agents_is_served_to_them(rig: Rig, kind: Any) -> None:
+    assert rig.call({"limit": 2}, caller=Caller(kind)).envelope.data == Out(n=2)
+
+
+# -- a ledger answer without its version (S0230; the architecture read's T10) ------------------------------------------
+
+
+def unversioned(ctx: OpContext, inp: Limit) -> Out:
+    return Out(n=inp.limit)  # never calls `ctx.answered`
+
+
+def test_T10_a_ledger_answer_without_its_version_raises_in_a_strict_dispatcher(rig: Rig) -> None:
+    with pytest.raises(MissingLedgerVersion) as e:
+        rig.call(registry=rig.registry(run=unversioned))
+    assert e.value.op == "test.read"
+
+
+def test_T10_a_ledger_answer_without_its_version_is_internal_and_logged_by_op_only(rig: Rig) -> None:
+    assert code_of(rig, strict=False, registry=rig.registry(run=unversioned)) == ErrorCode.INTERNAL
+    assert rig.host.log.lines == [(OP_NO_LEDGER_VERSION, {"op": "test.read"})]
+
+
+def test_T10_an_app_answer_needs_no_version(rig: Rig) -> None:
+    answered = rig.call(ws=None, registry=rig.registry(run=unversioned, scope="app"))
+    assert answered.envelope.meta.ledger_version is None
+
+
+# -- one pinned read per call (S0230; the architecture read's T8) ------------------------------------------------------
+
+GEN1 = "gen-1-" + "a" * 16 + ".db"
+GEN2 = "gen-2-" + "b" * 16 + ".db"
+V2 = "2/sha256:" + "2" * 64
+
+
+def published(rig: Rig) -> Path:
+    from app.mirror.files import mirror_dir
+
+    folder = Path(mirror_dir(Path(rig.folder) / "cache", K))
+    folder.mkdir(parents=True)
+    for name, version in ((GEN1, V1), (GEN2, V2)):
+        make_mirror(folder / name, meta=[(k, version if k == "ledger_version" else v) for k, v in META])
+    (folder / "current.db").symlink_to(GEN1)
+    rig.host.containers[K] = WorkspaceContainer(K, str(folder), rig.floors)
+    return folder
+
+
+def test_T8_every_read_of_one_call_is_of_the_one_generation_it_pinned_first(rig: Rig) -> None:
+    """A publish between two reads of one run changes nothing the answer says: one generation per answer (SQ7)."""
+    folder = published(rig)
+    seen: list[tuple[str, str]] = []
+
+    def twice(ctx: OpContext, inp: Limit) -> Out:
+        first = ctx.read()
+        (folder / "current.db.t.tmp").symlink_to(GEN2)
+        (folder / "current.db.t.tmp").rename(folder / "current.db")
+        second = ctx.read()
+        seen.extend([(first.generation, first.info.ledger_version), (second.generation, second.info.ledger_version)])
+        return Out(n=1)
+
+    answered = rig.call(registry=rig.registry(run=twice))
+    assert seen == [("gen-1-" + "a" * 16, V1)] * 2
+    assert answered.envelope.meta.ledger_version == V1  # `read` names the answer's version
+    assert rig.floors.floor(K) == 1  # raised once, by the generation read
+    assert rig.call(registry=rig.registry(run=twice)).envelope.meta.ledger_version == V2  # the next call pins again
+
+
+def test_T8_a_read_that_finds_no_mirror_is_mirror_unavailable(rig: Rig) -> None:
+    def reads(ctx: OpContext, inp: Limit) -> Out:
+        ctx.read()
+        return Out(n=1)
+
+    with pytest.raises(DomainError) as e:
+        rig.call(registry=rig.registry(run=reads))  # the rig's folder publishes nothing
+    assert (e.value.code, e.value.details) == (ErrorCode.MIRROR_UNAVAILABLE, MirrorUnavailableDetails("gone"))
+    assert rig.floors.floor(K) == 0
+
+
+# -- a joined operation's threads (S0230; the architecture read's question 2) ------------------------------------------
+
+
+def test_a_burst_of_joined_calls_waits_on_at_most_two_threads(rig: Rig) -> None:
+    """S0205 V1's claim, restated (S0230): at most two worker threads **wait** (the run whose job has started, and
+    the one queued behind it, which every later call joins); each caller's finish (the gate asked again, the
+    encoding) then takes a thread briefly, with no wait in it. The engine's queue is a lock here: a run marks itself
+    started once it holds it, as a rebuild job does once the queue starts it. Pins the existing behaviour (it passes
+    on the base commit; the claim was asked to be tested or restated)."""
+    queue = threading.Lock()
+    release = threading.Event()
+    in_run = 0
+    most = 0
+    count = threading.Lock()
+
+    def held(ctx: OpContext, inp: NoInput) -> Out:
+        nonlocal in_run, most
+        with count:
+            in_run += 1
+            most = max(most, in_run)
+        with queue:
+            ctx.started()
+            assert release.wait(10)
+        with count:
+            in_run -= 1
+        ctx.answered(V1)
+        return Out(n=1)
+
+    registry = Registry(
+        (
+            query(
+                name="test.check",
+                version=1,
+                scope="ledger",
+                summary="s",
+                input=NoInput,
+                output=Out,
+                errors=(),
+                run=held,
+                joined=True,
+            ),
+        )
+    )
+    d = Dispatcher(registry, rig.host, to_thread.run_sync, strict=True)
+
+    async def burst() -> list[Any]:
+        first = asyncio.ensure_future(d.call("test.check", K, {}, TEST))
+        while not queue.locked():
+            await asyncio.sleep(0.01)
+        rest = [asyncio.ensure_future(d.call("test.check", K, {}, TEST)) for _ in range(12)]
+        await asyncio.sleep(0.3)
+        waiting = in_run
+        release.set()
+        answers = list(await asyncio.gather(first, *rest))
+        assert waiting == 2
+        return answers
+
+    answers = asyncio.run(burst())
+    assert len(answers) == 13
+    assert most == 2

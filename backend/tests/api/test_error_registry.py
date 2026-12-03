@@ -144,6 +144,9 @@ def test_the_codes_of_architecture_6_1_this_slice_raises_have_their_classes() ->
         "CURSOR_STALE": ErrorClass.CONFLICT,
         "CURSOR_MISMATCH": ErrorClass.INVALID,
         "QUERY_REFUSED": ErrorClass.INVALID,
+        # S0230 (the architecture read's overflow; shared-layer §2.3): a name the registry does not hold, or an
+        # operation not offered to this caller (`agents=False`), is not found, as a tool not listed
+        "OPERATION_UNKNOWN": ErrorClass.NOT_FOUND,
         # S0188 round 2: a switch asked for after the switch met an unexpected exception (fail-stop; a restart ends it)
         "SWITCH_BROKEN": ErrorClass.CONFLICT,
         "CONFIRMATION_CHANGED": ErrorClass.CONFLICT,
@@ -191,7 +194,7 @@ def test_not_ready_is_retryable_and_the_others_are_not() -> None:
         "RECOVERY_BLOCKED",  # S0173: Retry runs recover-all again (engine-jobs §9.1 step 6, §9.2)
         "OPEN_UNDER_WAY",  # S0188: once the start or the switch under way has ended
         "MIRROR_UNAVAILABLE",  # S0204: a read that got nothing just now (BL-0126: "try again", never a rebuild)
-        "CURSOR_STALE",  # S0228: start again from the first page (shared-layer §5)
+        "CURSOR_STALE",  # S0228: read on from its `restart_cursor` (shared-layer §5; S0230, T2)
     }
     assert {s.code for s in specs() if s.retryable} == retryable
 

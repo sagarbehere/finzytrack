@@ -1,11 +1,12 @@
 """The open workspace's status, as operations (S0228; `design/specs/shared-layer.md` §2.3, §4.2, §5).
 
-- **`workspaces.current`** (app): the open workspace's key, none, or a switch under way. An agent asks it first, then
+- **`workspaces.current`** (app): the open workspace's key, none, or an open or a switch under way (the boot's own
+  open included: `app.boot.sequence.current_workspace`, BL-0385, S0230). An agent asks it first, then
   names that key in every workspace operation (§4.2; ADR-0018: it names a workspace to address, the server never
   serves another one instead).
 - **`ledger.errors`** (ledger; S0204, BL-0126; CAP-NOTIFY-SERVER's server half): the first `limit` load errors in the
-  load's order and how many there are, read from the generation `current.db` names, pinned once
-  (`WorkspaceContainer.ledger_errors`). `entry_json` is left out (the notice does not show it, and it can be large).
+  load's order and how many there are, read from the generation `current.db` names, pinned once for the call
+  (`OpContext.read()`, S0230). `entry_json` is left out (the notice does not show it, and it can be large).
   `message` and `source_file` are ledger text (`x-ft-type: UntrustedText`, INV-09). Stated limit: a message is sent
   whole, as Beancount wrote it; an answer is bounded by `limit` rows, not by bytes.
 - **`workspace.version`** (ledger; joined; S0205, BL-0215; ADR-0037; the owner's "F2: on focus and ⌘R (Recommended)",
@@ -29,7 +30,7 @@ from pydantic import BaseModel, Field
 
 from app.domain.errors import DomainError
 from app.mirror.files import MirrorUnavailable
-from app.mirror.reader import ErrorsRead
+from app.mirror.reader import LedgerErrors
 from app.ops.context import OpContext, ReadUnavailable, unavailable
 from app.ops.envelope import ft_type
 from app.ops.op import NoInput, Op
@@ -109,10 +110,10 @@ class LedgerErrorsData(BaseModel, frozen=True):
     errors: list[LedgerErrorItem]
 
 
-def errors_data(read: ErrorsRead) -> LedgerErrorsData:
+def errors_data(errors: LedgerErrors) -> LedgerErrorsData:
     """The answer's data for a read (pure)."""
     return LedgerErrorsData(
-        total=read.errors.total,
+        total=errors.total,
         errors=[
             LedgerErrorItem(
                 id=e.id,
@@ -121,17 +122,16 @@ def errors_data(read: ErrorsRead) -> LedgerErrorsData:
                 message=e.message.text,
                 error_type=e.error_type,
             )
-            for e in read.errors.errors
+            for e in errors.errors
         ],
     )
 
 
 def ledger_errors(ctx: OpContext, inp: LedgerErrorsInput) -> LedgerErrorsData:
-    read = ctx.ws.ledger_errors(inp.limit)
-    if isinstance(read, MirrorUnavailable):
-        raise unavailable(read)
-    ctx.answered(read.info.ledger_version)
-    return errors_data(read)
+    errors = ctx.read().reader.ledger_errors(inp.limit)
+    if isinstance(errors, MirrorUnavailable):
+        raise unavailable(errors)
+    return errors_data(errors)
 
 
 ERRORS = Op(

@@ -354,6 +354,16 @@ OP_UNDECLARED_ERROR = Event(
 """An operation raised an error code it does not declare (shared-layer §2.1: production answers it `INTERNAL`; tests
 and the strict dispatcher raise instead). The line carries the request's id as `correlation_id`."""
 
+OP_NO_LEDGER_VERSION = Event(
+    "op.no_ledger_version",
+    "error",
+    "ops",
+    (Field("op", Kind.ID),),  # the operation's name (`area.verb`, from the registry)
+)
+"""A `ledger` operation answered without naming the generation its data came from (S0230, the architecture read's T10;
+`app.ops.dispatcher`): production answers it `INTERNAL`; tests and the strict dispatcher raise instead. The line
+carries the request's id as `correlation_id`."""
+
 # -- The engine job scheduler (S0058; ARCHITECTURE.md §6.3: the job runner is one of the three catch-all places) -----
 
 JOB_INTERNAL_ERROR = Event(
@@ -791,6 +801,7 @@ EVENTS = (
     API_INTERNAL_ERROR,
     MIRROR_READ_UNAVAILABLE,
     OP_UNDECLARED_ERROR,
+    OP_NO_LEDGER_VERSION,
     JOB_INTERNAL_ERROR,
     REBUILD_LOADED,
     REBUILD_NOT_LOADED,

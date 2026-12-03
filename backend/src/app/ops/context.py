@@ -1,9 +1,15 @@
 """What an operation's `run` receives (`design/specs/shared-layer.md` §2.1; S0228).
 
-`OpContext` carries the caller, the admitted open workspace's container (`ws`: its reads pin one generation each,
-`app.workspaces.containers`) and the few things an operation tells the dispatcher back: the `ledger_version` its answer
-came from (`answered`; the envelope carries it, ADR-0038, mirror `publish.md` §8) and, for a joined operation, that its
-work has started (`started`, S0205 V1). It is never a FastAPI or MCP object, and one is made per call.
+`OpContext` carries the caller, the admitted open workspace's container (`ws`, `app.workspaces.containers`), the
+call's one read of its mirror (`read()`: S0230, the architecture read's T8) and the few things an operation tells the
+dispatcher back: the `ledger_version` its answer came from (`answered`; the envelope carries it, ADR-0038, mirror
+`publish.md` §8) and, for a joined operation, that its work has started (`started`, S0205 V1). It is never a FastAPI or
+MCP object, and one is made per call.
+
+**One generation per answer** (S0230; the S-Q requirement SQ7): `read()` pins the generation `current.db` names the
+first time it is asked (`WorkspaceContainer.pinned`: the pin, its `meta` and the floor, once) and answers that same
+read for the rest of the call, so every read of one operation's run (a list and its count, say) is of one generation,
+and the answer's `ledger_version` is that generation's. A publish meanwhile changes nothing the answer says.
 
 **A read that got nothing** is raised as `ReadUnavailable` (built from the mirror's `MirrorUnavailable` by
 `unavailable`): the dispatcher logs its reason (never SQLite's text or a path, INV-23) and answers
@@ -22,9 +28,9 @@ from typing import Literal
 from app.mirror.files import MirrorUnavailable
 from app.ops.op import Caller
 from app.workspaces.access import Current as CurrentWorkspace
-from app.workspaces.containers import WorkspaceContainer
+from app.workspaces.containers import PinnedRead, WorkspaceContainer
 
-__all__ = ["CurrentWorkspace", "NoWorkspace", "OpContext", "ReadUnavailable", "unavailable"]
+__all__ = ["CurrentWorkspace", "NoWorkspace", "OpContext", "PinnedRead", "ReadUnavailable", "unavailable"]
 
 type UnavailableAnswer = Literal["busy", "gone"]
 
@@ -62,6 +68,7 @@ class OpContext:
     current: Callable[[], CurrentWorkspace]
     on_started: Callable[[], None] = field(default=lambda: None)
     ledger_version: str | None = None
+    pinned: PinnedRead | None = None
 
     @property
     def ws(self) -> WorkspaceContainer:
@@ -69,6 +76,17 @@ class OpContext:
         if self.ws_container is None:
             raise NoWorkspace
         return self.ws_container
+
+    def read(self) -> PinnedRead:
+        """The call's one read of the open workspace's mirror (the module's docstring): the generation pinned the first
+        time, and the answer's `ledger_version` is its. Raises `ReadUnavailable` when there is none to read."""
+        if self.pinned is None:
+            pinned = self.ws.pinned()
+            if isinstance(pinned, MirrorUnavailable):
+                raise unavailable(pinned)
+            self.pinned = pinned
+            self.answered(pinned.info.ledger_version)
+        return self.pinned
 
     def answered(self, ledger_version: str) -> None:
         """The generation this answer's data came from: the envelope's `meta.ledger_version`."""

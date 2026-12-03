@@ -36,12 +36,14 @@ from typing import Final, Literal, LiteralString
 from app.mirror.model_map import tla_action
 
 __all__ = [
+    "GENERATION_NAME",
     "OUT_OF_MEMORY",
     "MirrorInfo",
     "MirrorUnavailable",
     "NotAMirrorError",
     "OpenMirror",
     "absolute",
+    "generation_name",
     "generation_number",
     "mirror_dir",
     "open_mirror",
@@ -79,7 +81,11 @@ POINTER: Final = "current.txt"
 """Windows' pointer file (S0130): its whole content is exactly one generation name, in ASCII."""
 POINTER_LIMIT: Final = 64
 FILE_ATTRIBUTE_REPARSE_POINT: Final = 0x400
-GENERATION: Final = re.compile(r"gen-[1-9][0-9]{0,11}-[0-9a-f]{16}\.db")  # publish.md §3: N has at most 12 digits
+GENERATION_NAME: Final = re.compile(r"gen-[1-9][0-9]{0,11}-[0-9a-f]{16}")  # publish.md §3: N has at most 12 digits
+"""A generation's name: its file's name without `.db`. Unique to one generation, across sessions too (a number the
+floor reset between sessions comes back with another hex part), so a page's cursor binds it (S0230,
+`app.ops.paging`)."""
+GENERATION: Final = re.compile(GENERATION_NAME.pattern + r"\.db")
 SURFACE_VERSION: Final = re.compile(r"[0-9]{1,9}")  # ASCII digits only; `int()` would also take other scripts' digits
 WORKSPACES: Final = "workspaces"
 FOLDER: Final = "mirror"
@@ -231,6 +237,12 @@ def generation_number(pinned: str) -> int | None:
     if not GENERATION.fullmatch(name):
         return None
     return int(name.split("-")[1])
+
+
+def generation_name(pinned: str) -> str | None:
+    """The name `gen-N-<hex>` of a generation path `pin` gave (publish.md §3); None for any other name (S0230)."""
+    name = Path(pinned).name
+    return name.removesuffix(".db") if GENERATION.fullmatch(name) else None
 
 
 @tla_action("R_Read1", "R_Read2", model="mirror-publish")

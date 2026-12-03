@@ -1,6 +1,7 @@
 """`workspaces.current` (S0228; `design/specs/shared-layer.md` §4.2: "`workspaces_current` gives the open workspace's
 key"; ADR-0018: it names a workspace to address, never one served instead; ADR-0063: at most one open, a switch under
-way has none).
+way has none). BL-0385 (S0230): during the boot's first open, `UserContainer.current_workspace` reads the boot's state
+too (`app.boot.sequence.current_workspace`), so an open under way is never "nothing under way".
 
 The open-workspace record's answer is pure (`app.workspaces.open_record.current`, the same phases as the gate's
 `access`); the operation answers it over the API at `GET /api/ops/workspaces.current`, an app route (no gate).
@@ -8,10 +9,18 @@ The open-workspace record's answer is pure (`app.workspaces.open_record.current`
 
 from __future__ import annotations
 
+import threading
+from functools import partial
+from pathlib import Path
+from typing import Any
+
 import pytest
 
+from app.boot.core import AppConfigInvalid, OpenFailed, WorkspaceOpened
+from app.boot.sequence import Boot, current_workspace
 from app.platform.engine_jobs.recovery import Report
-from app.platform.engine_jobs.scheduler import Done
+from app.platform.engine_jobs.scheduler import Done, Failed
+from app.platform.errors import ErrorCode, error
 from app.workspaces.access import Current, NotOpen, Open, Unknown, WorkspaceKey
 from app.workspaces.open_record import (
     Closing,
@@ -25,7 +34,9 @@ from app.workspaces.open_record import (
     current,
 )
 from app.workspaces.open_workspace import OpenWorkspace
-from tests.api.support import FakeContainer, FixedAccess, body, client, create_app
+from app.workspaces.probe import probe_workspace
+from tests.api.support import FakeContainer, FixedAccess, RecordingLog, body, client, create_app
+from tests.boot.test_boot_open import make_workspace
 
 K = WorkspaceKey("000000000000000a")
 
@@ -125,3 +136,100 @@ def test_not_recorded_undo_ends_with_nothing_under_way() -> None:
     for event in (SwitchStarted(), CurrentClosed(), SwitchStopped()):
         gate.handle(event)
     assert gate.current() == Current(None, switching=False)
+
+
+# -- BL-0385: the boot's first open is under way (S0230) ---------------------------------------------------------------
+
+
+class HeldOpener:
+    """The boot's open, held until the test lets it go: it then records the open (the record serves the key, the
+    registry holds its row) or fails, as `app.boot.opening.BootOpener` does."""
+
+    def __init__(self, record: OpenWorkspace, registry: Registered, *, succeed: bool) -> None:
+        self.record = record
+        self.registry = registry
+        self.succeed = succeed
+        self.entered = threading.Event()
+        self.release = threading.Event()
+
+    def open(self, folder: str, manifest: object, recovery: object, on_queued: object = None) -> object:
+        self.entered.set()
+        assert self.release.wait(10)
+        if not self.succeed:
+            return OpenFailed(Failed(error(ErrorCode.INTERNAL)))
+        self.record.handle(WorkspaceLoaded(K, None, folder))
+        self.registry.keys.add(K)
+        return WorkspaceOpened(K, recorded=True)
+
+
+def boot_rig(tmp_path: Path, *, succeed: bool = True, target: bool = True, app: bool = False) -> Any:
+    registry = Registered()
+    record = OpenWorkspace(registry, (), app_problem=app)
+    run = record.begin_recovery()
+    assert isinstance(run, int)
+    opener = HeldOpener(record, registry, succeed=succeed)
+    boot = Boot(
+        make_workspace(tmp_path) if target else None,
+        probe=probe_workspace,
+        log=RecordingLog(),
+        on_recovered=partial(record.finish_recovery, run),
+        app=AppConfigInvalid("/app/workspaces.json", "not-json", None) if app else None,
+        opener=opener,  # pyright: ignore[reportArgumentType]
+    )
+    return boot, record, opener
+
+
+def test_BL0385_while_the_boots_open_runs_an_open_is_under_way(tmp_path: Path) -> None:
+    """S0228 round 2, F1 (Medium, a): before its load ended, the boot's open answered "nothing open, nothing under
+    way". Before the boot starts (its recover-all), while its open job runs, then the key once recorded."""
+    boot, record, opener = boot_rig(tmp_path)
+    assert current_workspace(boot, record) == Current(None, switching=True)  # its recover-all comes first
+    boot.start(Done(Report(listed=True)))
+    assert opener.entered.wait(10)
+    assert record.current() == Current(None, switching=False)  # the record alone cannot tell (BL-0385)
+    assert current_workspace(boot, record) == Current(None, switching=True)
+    opener.release.set()
+    assert boot.wait(10) is not None
+    assert current_workspace(boot, record) == Current(K, switching=False)
+
+
+def test_BL0385_a_boot_open_that_failed_ends_with_nothing_under_way(tmp_path: Path) -> None:
+    boot, record, opener = boot_rig(tmp_path, succeed=False)
+    boot.start(Done(Report(listed=True)))
+    assert opener.entered.wait(10)
+    assert current_workspace(boot, record) == Current(None, switching=True)
+    opener.release.set()
+    assert boot.wait(10) is not None
+    assert current_workspace(boot, record) == Current(None, switching=False)
+
+
+@pytest.mark.parametrize(("target", "app"), [(False, False), (True, True)])
+def test_BL0385_a_boot_that_opens_nothing_has_nothing_under_way(tmp_path: Path, target: bool, app: bool) -> None:
+    """With no target, or with the app's own problem (no workspace opens), the boot's recover-all opens nothing."""
+    boot, record, _ = boot_rig(tmp_path, target=target, app=app)
+    assert current_workspace(boot, record) == Current(None, switching=False)
+    boot.start(Done(Report(listed=True)))
+    assert boot.wait(10) is not None
+    assert current_workspace(boot, record) == Current(None, switching=False)
+
+
+def test_BL0385_the_boot_is_read_before_the_record() -> None:
+    """The open can end between the two reads. Read the boot first: "ended" then means the record already holds the
+    open's answer. Read the record first, and a boot that ended meanwhile would leave "nothing open, nothing under
+    way" while the workspace is open (the must-not-pass order)."""
+
+    class Record:
+        def __init__(self) -> None:
+            self.now = Current(None, switching=False)
+
+        def current(self) -> Current:
+            return self.now
+
+    record = Record()
+
+    class EndsWhenAsked:
+        def open_under_way(self) -> bool:
+            record.now = Current(K, switching=False)  # the open ended, recorded, as the boot was asked
+            return False
+
+    assert current_workspace(EndsWhenAsked(), record) == Current(K, switching=False)

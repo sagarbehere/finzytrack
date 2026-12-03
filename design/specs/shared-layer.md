@@ -143,7 +143,7 @@ OPERATIONS = (ADD, LIST)
 
 **`OpContext`:**
 - `ws` (the admitted `WorkspaceContainer`);
-- `read()` (a pinned `Reader` and `QueryRunner`);
+- `read()` (a pinned `Reader` and `QueryRunner`; built in S0230 as `OpContext.read()` over `WorkspaceContainer.pinned()`: one pin, one `meta` read and one floor raise per call, every read of the call from that generation, whose `ledger_version` the answer carries);
 - `jobs`, `plans`, `clock`, `ids`, `trail` (the port);
 - `caller: Caller(kind: window | agent | assistant, client: str | None "as claimed", conversation: str | None)`.
 
@@ -164,7 +164,7 @@ backend/src/app/
   main.py          REGISTRY = Registry(changes.OPERATIONS + query.OPERATIONS + …)
 ```
 
-- **Layers:** `main → api → mcp → slices → ops → workspaces → mirror → platform → domain`. Slices stay independent. `api` and `mcp` read only the registry.
+- **Layers:** `main → api → mcp → slices → ops → boot → workspaces → mirror → platform → domain` (`boot` sits under `ops`, as built in S0228). Slices stay independent. `api` and `mcp` read only the registry. Every top-level package is a layer or a named exemption, and the slices' line is exactly what the edge may not import (S0230, `tests/architecture/test_contracts.py`).
 - **No fastapi below `app.api`**, checked by import-linter. This replaces each slice's planned `http.py` and `capabilities.py` (ARCHITECTURE §2.2) with one file.
 - **ARCHITECTURE §2.2 and §2.4 are amended in S-O** (done in S0228; the slices `status/` and `query/` hold the first operations, and `guard.py` joins `ops/` with S-W1).
 
@@ -173,7 +173,7 @@ backend/src/app/
 | Client | How | Generated |
 |---|---|---|
 | **HTTP** | `api/ops_routes.py` makes one `GatedRoute` per op. A `query` is `GET /api/w/{ws}/ops/<name>?…` (app scope: `/api/ops/<name>`). A `query` with `transport="post"`, a `propose` and a `stage` are `POST …/ops/<name>` with `x-ft-writes: none`. `changes.apply` is `POST …/ops/changes.apply` with `x-ft-writes: ledger`. The Dispatcher runs: gate → container → worker thread (EP-25) → `run` → re-ask the gate → envelope with the pinned `ledger_version` → bytes. | `openapi.json`, `openapi.ts`, `keys.gen.ts`, `decode.gen.ts`, all as today |
-| **Catalogue** | `contracts/operations.json` holds name, version, kind, scope, hints, schema refs, errors and description, held by `check_generated.py`. | yes |
+| **Catalogue** | `contracts/operations.json` holds name, version, kind, scope, hints, schemas, errors and description, held by `check_generated.py`. Since S0230 each schema is self-contained (the input as validated, the output as written, each with its own `$defs`), and the entry is the operation's own form: the MCP `inputSchema` adds `workspace` to a workspace operation's input, and the registry refuses an input field of that name. | yes |
 | **MCP** | `tools/list` comes from the registry (`agents=True`). The tool name is the op name with `.`→`_`. `inputSchema` is the op's input plus `workspace`, and `outputSchema` is its output. `tools/call` runs `Dispatcher.call` **in process**. | at runtime; a snapshot test against `operations.json` |
 | **Built-in assistant** | Pydantic AI tools from the same registry (ADR-0034) | **(waits)** |
 | **Frontend** | Thin `readQuery` calls per feature, and one `useProposal` (§6). A `POST` query (`query.sql`) is a plain call, not a cached query. | types are generated |
@@ -207,7 +207,7 @@ backend/src/app/
   - over the quota, the oldest agent plan goes, per the store's own rule.
 
 **3. The answer is a `Proposal`:**
-- `{plan_id, preview_hash, summary, net_effect, diff, new_errors, ack_required, warnings, breaks_reconciled, expires_at}`;
+- `{plan_id, preview_hash, summary, net_effect, entries, diff, new_errors, ack_required, warnings, breaks_reconciled, expires_at}` (`entries` added as a shape in S0230: `app.ops.proposal.ProposalEntry`);
 - `diff` is per-file hunks derived from the splices.
 
 **4. Apply** (`changes.apply {workspace, plan_id, preview_hash, acknowledged_error_keys, reason?}`):
@@ -449,11 +449,11 @@ Before an agent's ledger-scope read, the MCP adapter runs `check_version` (joine
 
 **Paging** (`ops.paging`):
 - **Input:** `{…flat filters, sort?, direction?, cursor?, limit? (1..1000, default 100)}`.
-- **Output:** `Page[T] = {items, next_cursor, total | null}`.
-- **Keyset order:** the sort keys, then a stable row id.
-- **The cursor is opaque.** It carries `(op name, digest of the filters and sort, generation, last keys, last id)`.
+- **Output:** `Page[T] = {items, next_cursor, prev_cursor, total | null}` (`prev_cursor` since S0230).
+- **Keyset order:** the sort keys, then a stable row id. An amount sort key travels as the ledger's decimal text and is compared cast in SQL (Money, below).
+- **The cursor is opaque.** It carries `(op name, digest of the filters and sort, generation name, direction, the keys and id of its row)` (format 2, S0230). The generation is bound by its whole name `gen-N-<hex>`, so a number the floor reset between sessions is another generation. The direction is `next` (the rows after its row) or `prev` (the rows before it).
   - A cursor reused with other filters or another op answers `CURSOR_MISMATCH`.
-  - A cursor from another generation answers `CURSOR_STALE` (retryable: start again).
+  - A cursor from another generation answers `CURSOR_STALE` (retryable). Its details carry `restart_cursor`: the same row, filters and direction in the generation now, so a client reads on where it was. Rows added or removed since may be passed over or seen twice; starting again shows them all.
 
 **Filters:**
 - `account` with `account_match: exact|subtree`;

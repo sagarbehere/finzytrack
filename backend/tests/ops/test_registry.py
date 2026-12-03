@@ -12,11 +12,12 @@ from __future__ import annotations
 from typing import Any, Literal
 
 import pytest
-from pydantic import BaseModel, ConfigDict
+from pydantic import BaseModel, ConfigDict, Field
 
+from app.domain.errors import DomainError
 from app.main import REGISTRY
 from app.ops.op import WORKSPACE_ERRORS, NoInput, Op, query
-from app.ops.registry import Registry, RegistryError, UnknownOperation
+from app.ops.registry import Registry, RegistryError
 from app.platform.errors import ErrorCode
 
 
@@ -133,8 +134,12 @@ def test_two_different_names_pass() -> None:
 
 
 def test_an_unknown_name_is_not_found() -> None:
-    with pytest.raises(UnknownOperation):
+    """S0230 (the architecture read's overflow): a `DomainError` of the registry's code, so an MCP tool call naming no
+    operation gets an answer, never a bare `LookupError`."""
+    with pytest.raises(DomainError) as e:
         Registry((op(),)).get("area.other")
+    assert e.value.code == ErrorCode.OPERATION_UNKNOWN
+    assert Registry((op(),)).get("area.verb").name == "area.verb"
 
 
 # -- version, kind, transport -----------------------------------------------------------------------------------------
@@ -179,6 +184,40 @@ def test_a_post_query_is_served_as_post_and_writes_nothing() -> None:
 
 
 # -- GET inputs are flat ----------------------------------------------------------------------------------------------
+
+
+class Addressed(BaseModel):
+    model_config = ConfigDict(frozen=True, extra="forbid")
+
+    workspace: str
+
+
+class Named(BaseModel):
+    model_config = ConfigDict(frozen=True, extra="forbid")
+
+    workspace_name: str
+
+
+@pytest.mark.parametrize("transport", ["get", "post"])
+def test_S0230_an_input_field_named_workspace_is_refused(transport: Any) -> None:
+    """The MCP tool's input is the operation's input plus `workspace` (shared-layer §2.3): an input of its own named
+    so would collide (the architecture read's overflow)."""
+    assert "an input field may not be named workspace" in problems(op(input=Addressed, transport=transport))
+    assert "workspace" in problems(op(input=Addressed, scope="app"))
+
+
+class Aliased(BaseModel):
+    model_config = ConfigDict(frozen=True, extra="forbid")
+
+    ws: str = Field(alias="workspace")
+
+
+def test_S0230_a_field_whose_wire_name_is_workspace_is_refused() -> None:
+    assert "an input field may not be named workspace" in problems(op(input=Aliased))
+
+
+def test_S0230_a_field_that_only_starts_with_workspace_passes() -> None:
+    Registry((op(input=Named),))
 
 
 def test_a_flat_get_input_is_accepted() -> None:

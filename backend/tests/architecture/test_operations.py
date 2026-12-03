@@ -95,7 +95,7 @@ def test_a_marked_test_counts(source: str) -> None:
 # -- one parametrised test per adapter ---------------------------------------------------------------------------------
 
 DOC = export_openapi(REGISTRY)
-CATALOGUE = operations_catalogue(REGISTRY, DOC)
+CATALOGUE = operations_catalogue(REGISTRY)
 
 
 def op_path(op: Op[Any, Any]) -> str:
@@ -155,8 +155,33 @@ def test_every_operation_has_its_catalogue_entry_with_every_code_it_may_answer(n
     )
     assert entry["errors"] == sorted(op.all_errors())
     assert set(op.errors) <= set(entry["errors"])
-    assert entry["output"]["$ref"].rsplit("/", 1)[-1] in DOC["components"]["schemas"]
+    # S0230 (T6): each schema is a document of its own, as an MCP tool's inputSchema and outputSchema are: the
+    # model's own schema, its references only into its own `$defs`, nothing into `openapi.json`
+    assert entry["input"] == op.input.model_json_schema(mode="validation")
+    assert entry["output"] == op.output.model_json_schema(mode="serialization")
+    for schema in (entry["input"], entry["output"]):
+        for ref in refs(schema):
+            assert ref.startswith("#/$defs/"), ref
+            assert ref.removeprefix("#/$defs/") in schema["$defs"], ref
     assert entry["hints"] == {"read_only": True, "destructive": False, "idempotent": True}  # queries only (S0228)
+
+
+def refs(node: Any) -> list[str]:
+    if isinstance(node, dict):
+        found: list[str] = []
+        for key, value in node.items():  # pyright: ignore[reportUnknownVariableType]
+            found += [value] if key == "$ref" and isinstance(value, str) else refs(value)
+        return found
+    if isinstance(node, list):
+        return [r for value in node for r in refs(value)]  # pyright: ignore[reportUnknownVariableType]
+    return []
+
+
+def test_T6_an_output_with_nested_models_is_self_contained() -> None:
+    """`ledger.errors`' output holds a list of another model: its schema carries that model in its own `$defs`."""
+    (entry,) = [e for e in CATALOGUE["operations"] if e["name"] == "ledger.errors"]
+    assert refs(entry["output"]) == ["#/$defs/LedgerErrorItem"]
+    assert "x-ft-type" in json.dumps(entry["output"]["$defs"]["LedgerErrorItem"])  # the brands survive
 
 
 def test_the_committed_catalogue_is_the_registrys() -> None:
@@ -178,7 +203,7 @@ class Out(BaseModel, frozen=True):
 
 
 def undeclared(ctx: OpContext, inp: NoInput) -> Out:
-    raise error(ErrorCode.CURSOR_STALE)
+    raise error(ErrorCode.CURSOR_MISMATCH)
 
 
 def test_the_tests_apps_run_a_strict_dispatcher() -> None:
