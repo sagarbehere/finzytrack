@@ -136,7 +136,240 @@ Row mode differs only in: Enter opens the row; ← → are unused; `R` = Looks r
 - For Part B: how the window's direct save calls preview and confirm (ADR-0038 amendment); the task-level operation that turns one draft into exactly one plan (shared-layer §2.5).
 
 ## Part B: how it is built
-To be written with S4's brief (roadmap §1: S-U1, the shared DataTable and its two modes) and lane A's first UI slice; the technical review (`.claude/agents/tech-reviewer.md`) then reviews it. Nothing is decided here yet.
+- **Status:** B.1, the shared table and S4's other parts (roadmap §1 S4 = shared-layer §8 row 3, S-U1), written in S0219 (base 042d6844, revised on d706414b after S0218 landed) for the technical review (`.claude/agents/tech-reviewer.md`); nothing in it is built yet. B.2, the Transactions page itself (the draft, the editors, saving, the details panel, import review mode, the running balance), is written with lane A's first UI slice.
+- **Reads with:** shared-layer.md §5 (read conventions), §6 (the shared UI parts, D1-D10), §7.1 (ownership), §8 row 3; visual-language.md §5-§10, §15, §16; ADR-0018, ADR-0023, ADR-0035, ADR-0038 (amendment of 2026-12-03), ADR-0071; INV-06, INV-07, INV-12, INV-15, INV-18, INV-33; EP-23, EP-24, EP-30, EP-31.
+
+### B.1 The shared table and the UI foundations (S4)
+
+#### B.1.1 What S4 builds, and what waits
+
+| Part | Built in S4 | Waits for |
+|---|---|---|
+| Workspace routes; Query leaves the sidebar | all (B.1.3) | nothing |
+| Number family (D4) | `domain/money.ts`, `domain/format.ts`, the `Money` and `CivilDate` brands, MoneyText, MoneyCell, QuantityText, PriceText, PercentText, DateText (B.1.8) | MoneyInput and DateField (BL-0360, lane A's first form); the commodity → price-currency map for grouping a fund unit (a commodities read, not planned in S-Q); the compact form (lane B's KPI tiles) |
+| DataTable (D7) | row mode; cell mode's navigation and edit lifecycle; blocks of posting rows; virtualization; sticky header and columns; resize; column menu, density, per-table settings; ⋯ menu; selection; ⌘C; sort headers; states; the gallery specimen (B.1.4-B.1.5) | the editors inside cells (lane A: the posting editor; DateField and MoneyInput, BL-0360); the draft and saving (lane A and S-U2) |
+| FilterBar, `useFilters`, the period presets (D4) | all, against S-Q's input (B.1.6) | "Custom range…" (DateField, BL-0360) |
+| The Transactions URL contract | `domain/transactionFilters.ts` (B.1.6) | S-Q's input names (R2) and Q1 |
+| `useDrillLink`, the "From:" chip, focus return (D6) | all (B.1.7) | lane B's figures (B3) and lane A's page, its two users |
+| TotalsFooter (D7) | the component (B.1.8) | S-Q's `transactions.totals` (R3) |
+| AccountCombobox | over `catalog/accounts.ts` (B.1.9) | S-Q's `accounts.list` (R1); "New account…" (the accounts vertical, ADR-0035's pick); suggestions marked new (INV-15; the categorizer and the AI) |
+| Direct save | nothing (B.1.10, fact 2) | S-U2's `useProposal` and lane A's draft |
+
+#### B.1.2 Dependencies added (EP-24, IMP-0087)
+Checked on 2026-12-03 in the npm registry; ages are days since publication.
+
+| Package | Version | Published (age) | Licence | Why, and notes |
+|---|---|---|---|---|
+| `@tanstack/vue-table` | 9.3.1 | 2026-10-12 (52) | MIT | ADR-0035's TanStack Table v9; brings `@tanstack/table-core` 9.3.1 (MIT) and `@tanstack/store` `^0.11.2` (MIT; the 14-day rule resolves 0.11.2 of 2026-09-29 today, and 0.11.3 of 2026-11-22 from 2026-12-06; the lockfile records the one resolved). 9.x has been the stable line since 9.0.0 (2026-08-04). Replaces ARCHITECTURE.md §10's "candidate 9.2.8"; confirms shared-layer §10's version. |
+| `@tanstack/vue-virtual` | 3.13.52 | 2026-11-03 (30) | MIT | **Already in the lockfile** as reka-ui 2.11.0's dependency (`^3.12.0`, with `@tanstack/virtual-core` 3.19.11, MIT), so the direct pin adds no code. 3.13.53 (2026-11-22) is not yet 14 days old. |
+| `temporal-polyfill` | 1.0.8 | 2026-11-04 (29) | MIT | ADR-0023's `Temporal.PlainDate` for the period presets and `today(tz, clock)` (INV-07); the newest version 14 days old, replacing ARCHITECTURE.md §10's candidate 1.0.5. Brings `temporal-spec` 1.0.1 (Apache-2.0: the licence check passes it as "pending legal advice", as it does `class-variance-authority`) and `temporal-utils` 1.0.4 (MIT). Added by S0224 only. |
+
+- **Vendored, no new package:** the shadcn-vue 2.9.0 registry items `dropdown-menu` (the ⋯ menu and the column menu) and `combobox` (AccountCombobox), copied as `components/ui/PATCHES.md` says (both exist at the tag; checked).
+- **Not added:** `decimal.js` (BL-0226 pins it "when first used" for computing; S4 formats decimal strings and computes nothing); `zod` (stored settings and URL values are parsed by hand at the edge, EP-06).
+
+#### B.1.3 Data and routes
+
+**Workspace routes** (ADR-0018; BL-0102's routing part; CAP-UI-NAV, CAP-UI-ROUTER):
+- `app/router.ts` serves `/w/:ws/<page>` for the seven pages and Settings, at today's paths under the prefix (`/w/:ws/dashboard`, `/w/:ws/transactions`, …). A feature exports its `routes` from `features/<x>/index.ts` and `router.ts` concatenates them, one line each (shared-layer §6); a page with no feature yet stays the empty page template. `:ws` must parse as a `WorkspaceKey`, else the path counts as having none.
+- **The open workspace is the shell's** (the boot's or the switch's answer, `AppShell`'s `ready.key`), provided to pages by `provideOpenWorkspace` (app/). The route's `:ws` names what a page reads (ADR-0018: "the key comes from the route and flows into the query key and the API call together"); a page renders only when the two agree.
+- **A path without a workspace** (`/`, `/transactions?search=…`, a v0.3-style link) renders `Rehome`, which, once the shell is ready, replaces it with `/w/<open>/<page>`, the query kept; `/`, an unknown page and the cut `/analyze` go to Dashboards. It is a replace, so Back never returns to it.
+- **A path naming another workspace** (`/w/A/…` while B is open: a tab left behind by a switch elsewhere, a bookmark, later an agent's change link) shows the **workspace card**, never B's data under A's address: "This page belongs to the workspace “A”, which is not open." with **Open A** (the switcher's own press: the unsaved-edits question first, then `sw.open(A)`, and the page opens after the switch) and **Go to <page> in B**. An unregistered key: "This link names a workspace that is not on this computer." with Go to <page> in B only. Names come from `useWorkspaces` (S0196). Focus goes to the card's heading. No automatic switch from a link: a switch closes the current workspace, so the user presses for it.
+- **After a switch** opens B, the shell replaces the URL with `/w/B/<same page>` without its query (A's filters name A's accounts).
+- **Query leaves the sidebar** (visual-language §5; owner, 2026-12-03): `pages.ts` drops `query`, so the sidebar, page search and the `?` list follow; ⌘7 stays unbound until S-U2's Activity; `/analyze` rehomes to Dashboards.
+- Unchanged: the window title, the unsaved guard (`to.name !== from.name`; the route name stays the page id), the focus check, ⌘R.
+
+**What S4 needs from S-Q** (shared-layer §5 as S0218 left it; the backend track's S3). S4 builds against these shapes with fakes. R3 and R4 restate what §5 already decides; R1, R2 and R5 are requirements for S-Q's brief to confirm or amend:
+- **R1 `accounts.list`** (AccountCombobox): every declared account (an `open` directive) with `name`, `account_type` (the mirror's, ADR-0024), `open_date`, `close_date | null`; implicit parents are not choices; by name; paged with `limit` up to 1000 (a ledger has hundreds of accounts), and the combobox reads every page.
+- **R2 `transactions.list`** pages by **transaction**, never by posting, so no transaction is split across pages (inventory 1.2): `Page[TransactionBlock]`, each `{id, date, flag, payee, narration, tags, links, postings: [{account, account_type, amount, commodity, cost…, price…}], …}`, `total` = matching transactions. `id` is the mirror's `transaction_id`: stable for an unchanged entry, but an edit can change it (a hand-written entry's id is its content hash, `surface.toml`), hence B.1.5's focus rule.
+- **R3 `transactions.totals`** as §5 defines it: `{by_root: [{root, commodity, total}], account: [{commodity, total}] | null}` over the whole filter. `by_root` is every posting of the selected transactions per top-level account type and commodity, in the backend's order (the frontend never lists root names: ADR-0024, EP-23's lint); `account`, present only when an account is filtered, is that account's postings alone (the drill-down headline, equal to the clicked figure). S4 also asks for the footer's counts (`transactions`, `unbalanced`) in the same answer, unless lane A takes them from elsewhere.
+- **R4 What the filters select**, as §5 decides: every filter selects whole transactions (the amount filter by any posting's absolute amount, inventory 7.18), and a result row keeps all its postings. The rows, `by_root` and the counts follow from that; only `account` sums a subset of postings.
+- **R5 Sorting** by `date`, `amount` or `payee` with a `direction`, on the server over the whole filter (D12), keyset with the stable id.
+
+**The paging adapter** `api/pages.ts`: `useCursorPages(op, input)` over Vue Query's infinite query, the key from the op's input (generated keys); the next page from `next_cursor`; the old pages kept while a new filter loads (`placeholderData`, so "Updating…" shows over the old rows); the signal passed, so a newer filter aborts the older read; `CURSOR_STALE` answered by dropping the pages and reading from the first page again with no error state (D5's quiet restart; the table keeps its scroll offset and focus, B.1.5). `CURSOR_MISMATCH` is a bug and goes to the error path.
+
+#### B.1.4 DataTable: structure
+
+**Files**, in `components/app/table/`. `components/app` may import only `components/ui`, `catalog` and `domain` (`eslint.boundaries.js`), so the clipboard, browser storage and the `?` list arrive through ports the app provides, as `diagnostics.ts` does today.
+- `DataTable.vue`: the one table component, markup only (INV-12).
+- `useDataTable.ts`: TanStack Table v9, `useTable({features, columns, data})` with `columnVisibilityFeature`, `columnOrderingFeature`, `columnSizingFeature`, `columnResizingFeature`, `columnPinningFeature`, `rowSelectionFeature` and `rowSortingFeature` with manual sorting (the server sorts; the feature holds `aria-sort`); no client filtering or pagination.
+- `columns.ts`: `TableColumn<B, L>` = `id`, `header`, `scope: 'block' | 'line'`, `width {initial, min}`, `align`, `pinned` (sticky left), `hideable`, `sortKey?`, `cell` (a component), `copyText(block, line)`, `editor?` (cell mode).
+- `blocks.ts`: `TableBlock<B, L> = {id, block, lines, group?}`; a read-only table's block has one line. TanStack's row is the block (`getRowId: b => b.id`).
+- `gridKeys.ts`: **pure** `gridKey(state, key, geometry, mode) → {state, effect}` for the whole key map (B.1.5).
+- `useGridFocus.ts`, `useBlockVirtualizer.ts`, `tableSettings.ts` (pure parse and write) with `useTableSettings`, `RowMenu.vue`, `ColumnMenu.vue`, `useKeyGroup.ts`; `TotalsFooter.vue` (B.1.8).
+
+**Options** (one object per table): `tableId`, `label` (the accessible name), `mode: 'row' | 'cell'`, `columns`, `blocks`, `total: number | null` ("Showing X of Y"), `state` (`useQueryState`), `hasMore`, `loadMore()`, `sort` and `onSort`, `selection` (`{ids}` or `{all: true, except}`), `rowMenu(block)`, `keys` (the page's keys), `onOpen(block)` (row mode's Enter), `onCommit(edit)` (cell mode), `remapFocus?(oldId)`, `densityToggle` (the transaction grid only, visual-language §10), `gridLines: 'rows' | 'ledger'` (grid variant B on the transaction grid only, §7).
+
+**Markup:** a scroll container (`role="region"` named by the label; `overflow: auto` both ways, inside the card; the page header, filter row and footer stay outside it, so the table fills the window under a sticky header, Part A) holding one `<table role="grid">` with `table-layout: fixed`, `border-collapse: separate` (sticky cells keep their borders), a `<colgroup>` of the visible widths, a sticky `<thead>`, and **one `<tbody role="rowgroup">` per block** (inventory 1.1-1.2): one `<tr>` per line; the block's own cells sit on its first line with `rowspan` and `aria-rowspan` = its lines; a group label (ChangeView's Added / Changed / Removed) is a `<tbody>` with one `<th scope="rowgroup" colspan>`, never a focus stop (shared-layer §6). ARIA: `aria-rowcount="-1"` (rows are paged, and Y counts transactions, not lines), `aria-rowindex` from each line's place among the loaded lines, `aria-colcount` and `aria-colindex` over the visible columns, `aria-selected` on a selected block's lines, `aria-multiselectable` when selection is on, `aria-sort` on the sorted header.
+
+**Geometry goes through the CSSOM only** (Vue's `:style`): spacer heights, widths, sticky offsets. The CSP refuses a `style` attribute in markup and any `<style>` element (`scripts/tests/test_shell_config.py`); a CSSOM write is neither (as vue-sonner's per-toast styles, S0198).
+
+**Virtualization by transaction block, with measured heights** (D5; inventory 1.17-1.19):
+- `useVirtualizer` over the blocks: `estimateSize(i)` = lines × the density's row height + the block's border; every `<tbody>` measured (`measureElement`: wrapped text and a cost line under an amount change heights); `getItemKey` = the block id; `overscan` 6 blocks (v0.3's 6, 1.18); `scrollMargin` = the header's height.
+- **Always virtualized:** v0.3 drew everything below 100 transactions (1.20); one path is kept (EP-30).
+- **The active block and the block being edited are always drawn** (a `rangeExtractor` adds their indexes), so scrolling never unmounts focus, an open editor or an open menu (1.19). This removes the "focused element removed by scrolling" case instead of recovering from it (EP-30). Drawn items go in index order, with a spacer `<tbody>` (one `<tr>` of the gap's height) before, between and after them.
+- **Paging:** when the last drawn index is within the overscan of the end, `hasMore` holds and no page is loading, `loadMore()`. A failed next page adds one line at the end, "Could not load more." with Try again; the loaded rows stay.
+- **A keystroke redraws no other block** (1.21, D5): each block renders under `v-memo` on (the block object, its selected state, the active cell if it is in the block, the editing cell if it is in the block, the visible-columns version, the density). Vue Query's structural sharing keeps an unchanged entry's object across a refetch.
+
+**Sticky header and left columns** (1.8-1.9): the `<thead>` is `position: sticky; top: 0`; pinned columns (checkbox, Status and # on the transaction grid) are `position: sticky; left: <the pinned widths before it>`, recomputed when a width changes, on the card's background so scrolled cells pass under them, in both themes (tokens only).
+
+**Resize** (1.11-1.13): a grip on each resizable header's right edge, dragged with pointer events and pointer capture (EP-31: pen and touch too); the width follows live, never below its minimum (1.12), and is stored when the drag ends. **From the keyboard:** in the column menu, ⌥← and ⌥→ narrow or widen the focused column by 16 px (the sidebar edge's step), read out as "Payee, 150 pixels". The grip is not a Tab stop (the table is one Tab stop). Board 2 shows only the drag; the keyboard path is a small addition inside the approved design (ADR-0071 point 2) that INV-33 requires.
+
+**Column menu** (board 2; inventory 2.17-2.24, S.6): a "Columns" button in the table's toolbar opens a menu: each hideable column with its check (↑/↓ move, Space shows or hides, ⌥↑/⌥↓ reorder, ⌥←/⌥→ width), columns that are always shown marked "always", the density control when `densityToggle` is on, and "Reset this table".
+
+**Per-table settings in scoped storage** (S.6, D12): `{v: 1, order, hidden, widths, density}` under `ft/v1/ws/<workspace key>/table/<tableId>` (ARCHITECTURE.md §3.1's `ft/v1/app|ws/…`), one key per table per workspace, through a storage port the app provides. Read through a parser (EP-06): an unknown column id is dropped; a missing one takes its default place and visibility; a width below its column's minimum is raised to it; a value that is not JSON or not version 1 reads as the defaults. Written when a setting changes (a drag's end, a menu press); "Reset this table" removes the key. Missing or refused storage leaves the defaults and says nothing (as `platform/storage.ts` does today). Stated limits: the keys of a forgotten workspace stay in browser storage (a few hundred bytes each); two tabs on one table: the last write wins, and the other tab reads it at its next mount.
+
+**Density** (visual-language §10): `density-compact` on the table's root redefines only the `--density-*` tokens (a new block in `app/theme.css` with the board's compact values); offered only with `densityToggle`.
+
+**Row actions, the ⋯ menu** (owner: "Yes to the ⋯ menu."): no ⋯ column. A ⋯ `IconButton` ("Actions for <row>", `aria-haspopup="menu"`, not a Tab stop) is drawn at the right edge of the active block and of a hovered block (CSS `:hover`; never the only way in, EP-31). It opens one `RowMenu` (the vendored dropdown-menu) with the page's `rowMenu(block)` items, each with its key. `.` and Shift+F10 open it on the active block; a right-click (`contextmenu`) makes that block active and opens the same menu at its ⋯. Esc closes it, and focus returns to the cell (the opener is in the pinned block).
+
+**Selection** (CAP-TXN-SELECT): by block. Space toggles the active block, Shift+↑/↓ extends from the anchor, the checkbox column toggles by pointer, Esc clears. `{all: true, except}` represents "Select all N matching" (S.7), which the page offers (lane A).
+
+**⌘C** copies the selected blocks, else the active block, as TSV: a header line of the visible columns, then one line per posting with the block's own values repeated, so a spreadsheet gets whole rows; amounts as plain decimals (`-`, no grouping) so a spreadsheet reads numbers; tabs and line breaks inside text become spaces. Through a clipboard port the app provides (`platform/clipboard.ts`): "Copied 3 transactions." as an info toast; a refused copy says "The system did not allow copying." as an error toast and claims nothing.
+
+**States** (S0203): DataTable sits in `QueryState` (header kept, skeleton rows, the empty slot, the stale strip, ErrorState); "Updating…" and the bar while a new filter loads over the old rows; "Showing X of Y" (or "Showing X" when `total` is null) in the toolbar slot.
+
+#### B.1.5 Keyboard and focus (INV-33; D7; Part A's keyboard map)
+**One Tab stop, roving tabindex:** exactly one element of the grid has `tabindex="0"` (the active cell in cell mode, the active line's first cell in row mode, or the active header cell) and holds real DOM focus, so screen readers follow it. `aria-activedescendant` (focus kept on the container) is not used: VoiceOver's grid support for it is weaker, and the pinned block removes the reason for it.
+
+| Keys | Row mode | Cell mode |
+|---|---|---|
+| ↑ ↓ | previous or next block | by line in line columns, by block in block columns (8.2-8.3); from a block column into a line column, the first line (8.6) |
+| ← → | not used | previous or next visible column (no Alt; fixes 8.5) |
+| Home End | first or last loaded row | first or last column of the row |
+| ⌘↑ ⌘↓ (Ctrl+ off Apple) | first or last loaded row | first or last loaded row |
+| PageUp PageDown | one screen up or down | same |
+| ↑ on the first row | the header row (sortable headers; Enter sorts, again reverses) | same |
+| Enter | open the row (`onOpen`) | edit the cell, if editable |
+| F2, a typed character | not used | edit the cell (a character replaces its text) |
+| In an editor | | Enter: keep and move down; Tab: keep and move right; Shift+Tab: keep and move left; Esc: cancel, focus back on the cell |
+| Space · Shift+↑/↓ | select · extend | same |
+| ⌘C | copy as TSV | same |
+| / | the filter bar's text field | same |
+| . · Shift+F10 | the ⋯ menu | same |
+| Esc | close a popup, else clear the selection | same |
+| The page's keys: letters (o a n u h k R …) and the draft's ⌘V ⌘D ⌘⌫ ⌘S ⌘Z | to the page, with the active cell and the selection | same |
+
+- Row mode's Home and End go to the first and last row (shared-layer §6's row-mode map), since ← → are unused there: one more difference than Part A's "Enter, ← → and R" (agent; recorded in S0219's journal).
+- **Letters never fire while typing** in an editor or any field (`isTypingTarget`, the shell's own function, moved to components/app so both use one). The table handles its keys on the grid and marks them handled; the shell's one window listener skips a handled key (`defaultPrevented`), so ⌘1-⌘8, ⌘K, ⌘O, ⌘R and `?` still work from the table and no table key reaches the shell. Esc is marked handled only when the table used it. A key during IME composition is ignored.
+- **The page's keys** are declared by the page (`keys: [{key, label, run}]`). In development and tests DataTable refuses a page key that is one of its own. `useKeyGroup` adds the table's and the page's keys to the `?` list as a group "This table" while the table is mounted (ShortcutsDialog reads a registry instead of today's fixed list).
+- **Focus is restored by row id** (shared-layer §6): the active position is `{blockId, line, columnId}`, never an index or an element.
+  - A refetch, a sort, a new page: the same block id keeps the active cell. A block the new data no longer has: the block now at the old index, else the last one (the neighbour rule, as the notice band's, S0207); if focus was in the table, it moves there. The table finds the removal from the data, not from `focusout`: WebKit fires no `focusout` when the focused element is removed (S0198 F1).
+  - A save that rewrites ids: the page passes `remapFocus(oldId)` (lane A maps through the proposal's entries); `null` falls back to the neighbour rule.
+  - A menu or dialog opened from the table returns focus to its opener, which is in the pinned block; if that block went meanwhile, the table's close handler focuses the active cell.
+  - A stale cursor's restart (B.1.3) keeps the scroll offset and the active id; pages are read again until the active id is loaded, at most as many pages as were loaded before.
+  - A background refetch while focus is elsewhere moves no focus.
+- Moving by keyboard to a block not drawn scrolls it into view first (8.10), then focuses it.
+- **Pointer and touch:** a click or tap makes a cell (cell mode) or a line (row mode) active; a double click edits in cell mode; `click` and `pointer*` events only (EP-31).
+
+#### B.1.6 FilterBar and `useFilters` (D4; CAP-TXN-QUERY, CAP-TXN-DEEPLINK, CAP-UI-DATE-PRESETS)
+- **`domain/filters.ts`**: a `FilterSchema` is a closed list of fields, each with its URL name, its kind (text, period, account, choice, amount range, tag, link, metadata key = value, documents), a pure `parse(raw) → value | invalid`, `format(value) → raw`, and its chip's words.
+- **`domain/transactionFilters.ts`**: the Transactions page's schema and **the one home of the Transactions URL contract** (CAP-TXN-QUERY: "the URL parameter names stay as a public contract for recipe links"). Lane A's page and every drill-down link (lane B) build on it, so a link and the page never disagree. It keeps v0.3's names (7.30: `dateFrom`, `dateTo`, `search`, `currency`, `flag`, `accountType`, `amountGreaterThan`, `amountLessThan`, …) for what v0.3 had, adds names for what v0.4 adds (`account` with `accountMatch`, `tag`, `link`, `meta`, `docs`, `sort`, `dir`, `from`), and serves v0.3's contains-filters as Q1 decides. `search` keeps its name with v0.4's wider match (payee, narration, memo and metadata values, D4).
+- **`useFilters(schema)`** (components/app) reads `route.query` into typed values; a value that does not parse is left out, and one info toast says so: "This link had a filter the page could not read: dateFrom. It was left out." (D19). It gives `values`, `input` (the op's flat input, which is the query key, so a new filter starts a new read and Vue Query aborts the older one), `set`, `clear` and `chips`. Writing: a settled change becomes a history entry after a 150 ms pause (`router.push`), so Back and Forward step through filters (Part A); while the text field keeps focus, further typing replaces that entry (`router.replace`), so one search is one Back step. Parameters the schema does not know are kept. A query change on the same page remounts nothing and asks nothing (`router.ts`).
+- **`FilterBar.vue`**: the period control (segments All, Year, This month, Last 90 days, and More with Last month, Last quarter, Last year, Last 30 days, Last N days; the range in helper text, visual-language §8), the text field (`/` focuses it), the account field (AccountCombobox: the account and its sub-accounts), chips with ×, "+ Filter" (a menu of the schema's other fields). Presets are civil dates from `domain/dates.ts`, `today(tz, clock)` (INV-07; Temporal through temporal-polyfill; the time zone from a platform port reading the system's, as there is no time-zone setting). "Custom range…" waits for DateField (BL-0360).
+- **Keyboard:** the bar's controls are ordinary Tab stops before the table; Enter in the text field moves focus to the table's first row; "Clear filters" moves focus to the text field (visual-language §15).
+
+#### B.1.7 `useDrillLink`, the chip, focus return (D6)
+- **`useDrillLink(filters, from)`** (components/app) turns a figure into a link to `/w/<ws>/transactions?<filters>&from=<label>` through `transactionFilters`, `ws` from the current route. It renders as `<a href tabindex="0">` (WebKit leaves links out of the Tab order otherwise, visual-language §15) with the neutral balance-link look (§7).
+- **Before it navigates** it records the figure's element id in the current history entry (`history.replaceState({...history.state, ftReturnFocus: id})`, vue-router's own keys kept). **Back** lands on the source page, which focuses that element once its data has loaded (`useReturnFocus()`), else its heading. The figure's id is stable by construction (`drill-<widget id>-<row key>`); that is the page's job.
+- **The chip** "From: <label> ×" stands before the filters; `from` is a URL parameter, so a reload keeps it, and it is drawn as text (a recipe's title is user content). × removes only the chip; the filters stay.
+- The target's footer equals the clicked figure when both come from the same filter (shared-layer §9's risk row; lane B's test).
+
+#### B.1.8 The number family and TotalsFooter (D4; ADR-0023; CAP-UI-MONEY-FORMAT, L3-08)
+- **`domain/money.ts`**: the `Money` brand, a decimal string the edge checked (`-?digits[.digits]`, the wire's plain notation; BL-0226), and `CivilDate` (`YYYY-MM-DD`), added to `BRANDS` and the generator's `x-ft-type` map with their first fields (S-Q's).
+- **`domain/format.ts`**, the frontend's one amount formatter (`@concept` home, EP-23 and BL-0250): `formatAmount(money, grouping)` works on the **string**, never a float (INV-06). The integer part is grouped by lakh (INR, NPR, PKR, BDT, LKR: `12,34,56,789`) or by thousands; the digits after the decimal mark stay as written (the written scale; derived numbers arrive quantized from the server, ADR-0023); `.` and `,` always; the real minus sign U+2212; a value whose digits are all zero is drawn without a sign. `groupingFor(commodity, priceCurrency?)`: one of the five, or a commodity priced in one of them, is grouped by lakh; anything else by thousands. **Stated limit** until a commodities read exists: a fund unit priced in INR is grouped by thousands, and the reporting-currency fallback (ADR-0023) is not applied.
+  - **The oracle:** `Intl.NumberFormat('en-IN' | 'en-US').format(BigInt(integerPart))`, exact for any length (BigInt, no float), in a property test over random digit strings.
+- **Components** (`components/app/`): `MoneyText` (amount and commodity; green for positive, red for negative with the real minus sign, v0.3's colours: owner, "Keep v0.3 colours"; the sign is in the text too, WCAG 1.4.1), `MoneyCell` (right-aligned, tabular, no wrap, one line per currency), `QuantityText` (units, grouped like their price currency, no colour), `PriceText` (a per-unit price, no colour), `PercentText` (a decimal string the server computed), `DateText` (ISO as written). Two new tokens, `amount-positive` and `amount-negative`, with their contrast pairs in `theme.test.ts` in both modes.
+- **`TotalsFooter.vue`**: under the table, outside its scroll container; takes the totals answer (R3) and its own read state: "Totals · computing…" while it loads, never holding back the rows. When an account is filtered, first the headline from `account`, labelled "<account> and sub-accounts, matching postings, whole filter:" ("<account>, matching postings, whole filter:" for an exact match; board 2); then `by_root`, one line per top-level account type in the server's order with one `MoneyText` per currency (board 1); then the count line ("2,906 transactions · 1 unbalanced"; the count's link that adds the unbalanced chip is lane A's). A failed totals read: "Could not read the totals." with Try again; the rows stay. It has no arithmetic: every number comes from the server.
+
+#### B.1.9 AccountCombobox (L9-08, L9-09, CAP-UI-PICKERS; INV-15)
+- Over `catalog/accounts.ts`: `useAccounts(ws)` reads every page of `accounts.list`, cached per ledger version (`catalog/` is what components/app may read, ADR-0035). The vendored shadcn-vue `combobox` on Reka's Combobox; its list virtualized with Reka's `ComboboxVirtualizer` (the same TanStack Virtual).
+- **Existing accounts only** (INV-15, ADR-0035): typing filters by any part of the name, case ignored; typed text is never the value; with no match the list says "No account matches “xyz”." and Enter does nothing.
+- `openOn?: CivilDate` (D15): only accounts open on that date, plus the value already held, marked "closed". A filter's combobox also lists closed accounts (old transactions).
+- `subtree` (filter use): the chip reads "Account: Expenses (and sub-accounts)".
+- Keys: ↓ or Alt+↓ opens, ↑/↓ move, Enter picks, Esc closes (in a cell it cancels the edit, B.1.5).
+
+#### B.1.10 The two facts S0218 left for Part B
+1. **Footer totals per top-level account** (board 1): settled by S0218's fix round 1 in shared-layer §5 (`by_root`, and `account` when an account is filtered); S-Q builds it at Full weight before S4's footer. B.1.8's TotalsFooter draws exactly that answer.
+2. **How the window's direct save calls preview and confirm** (ADR-0038 amendment of 2026-12-03): **two calls, no new server mode.** The window calls the draft's propose operation (lane A's task-level op: one plan, shared-layer §2.5), reads the `Proposal`, and calls `changes.apply {plan_id, preview_hash, acknowledged_error_keys: []}` straight away when a pure `decideSave(proposal, loadedKeys)` (S-U2's `useProposal`) finds nothing to look at: `ack_required` empty, `breaks_reconciled` empty, and every entry the plan touches (`entries[].key_digest`, protocol v3) among the transactions in the pages loaded so far (Part A's "not on screen": a loaded row scrolled out of view counts as seen; "Select all N matching" beyond the loaded pages does not). Otherwise ProposalReview opens on the same plan and saves only on its button, "Save with N warnings ⌘↵" (shared-layer §6). Why: the server cannot know what is on screen; one apply path keeps the trail, Undo and the stale-plan check the same for the window, the review and agents. ADR-0038's "may combine both" is read as this client-side sequence; its cost is one round trip, small beside the preview's (about 5 s at 54k, ADR-0008). A `PREVIEW_STALE` between the two calls (the ledger changed in the gap) opens the review with "The ledger changed since this preview. Preview again."; nothing is saved. **S4 builds none of it** (S-U2 and lane A); the window applies to a real ledger only after S-W2's promotion.
+
+#### B.1.11 Neighbours, per mechanism (PROCESS.md §3 step 2, IMP-0100)
+Headings: after an internal error / stale or racing / keyboard only. Focus paths are tested in Chromium and WebKit: `e2e/gallery/*.spec.ts` on the gallery specimens, `e2e/*.spec.ts` on the built app with the harness.
+
+| Mechanism | (1) Ways in | (2) What it shares | (3) What stays silent | Tests |
+|---|---|---|---|---|
+| Workspace routes and the card | a link with no workspace; `/w/A` while B is open; an unregistered key; a malformed key; a switch that ends (B open), fails (A stays) or is under way; Back across a switch; a second tab that switched (this tab's next read answers `WORKSPACE_NOT_OPEN`, the shell then shows B, and the URL is replaced) | the unsaved guard (Open A asks first, as the switcher does), the switch's press and refusal path (S0195-S0196) reused unchanged, the window title, the focus check, `LoadErrorsNotice` keyed by the open key | no read is sent for A while B is open (the card renders instead of the page); a rehome shows nothing | `tests/unit/app/router.test.ts` (rehome, card, unknown, malformed; must-not-pass: a page rendered under another workspace's key); `e2e/workspaceRoutes.spec.ts` keyboard only (Open A with unsaved edits asks first, focus on the heading; Back across a switch shows the card); shell and switch specs updated |
+| DataTable keys and focus | every key of B.1.5; click, tap, double click; a key while a page loads; a refetch, sort or filter while focused; the active block removed by data; a dialog or menu opened from a row and closed; Esc twice; IME composition; the page left with a menu open; two tables on one page (each its own Tab stop) | the shell's window listener (the `defaultPrevented` contract), the `?` list, the popup layer (menus inside `main` and inside a dialog: ChangeView), Vue Query refetch and abort, the toasts (⌥T from the table) | no letter while typing; no focus move when data changes while focus is elsewhere; no scroll jump on a refetch | `gridKeys.test.ts` (key × mode × position; must-not-pass: a letter in a field, ← → in row mode, a page key equal to a table key); `dataTable.test.ts` (restore by id, the neighbour rule, `remapFocus`, render counts); `e2e/gallery/table.spec.ts` keyboard only, both browsers (Tab in, every key, `.` opens the menu and Esc gives focus back, a refetch that removes the active row moves focus to the neighbour, `?` shows "This table", ⌘1 still leaves the page) |
+| Virtualization | scroll; keyboard to an undrawn block; window resize; density switch; a column hidden; wrapped text; 10,000 blocks | the scroll container, ResizeObserver, the page's layout | the active row does not jump when a measured height arrives | P1-P4, P7 below |
+| Column settings | drag; keyboard width; menu toggles, reorder, density, reset; corrupt or refused storage; a switch (another key); a column added by a later release | the storage port and the key space `ft/v1/ws/…` (the theme and sidebar keys under `ft/v1/app/` untouched) | nothing is shown for corrupt or refused storage | `tableSettings.test.ts` (must-not-pass: a width below the minimum kept, an unknown id kept, version 2 read as 1); gallery e2e: keyboard width and Reset |
+| `useFilters` and the URL | typing; a chip added or removed; a preset; Back and Forward; a typed or linked URL; an invalid value; a filter change while a page loads; the same page re-entered from the global search (CAP-TXN-DEEPLINK) | the router (no question on a query change), Vue Query keys, the URL contract with `useDrillLink` | no history entry per keystroke; no toast for a valid link | `filters.test.ts` round trips (must-not-pass: an invalid date accepted); `useFilters.test.ts` (push and replace, the 150 ms pause on a fake clock, the abort seen by a fake api, the toast once); `e2e/gallery/filters.spec.ts` keyboard only |
+| `useDrillLink` and return focus | click; Enter; ⌘-click (a new tab: no return needed); Back; Forward then Back; a reload of the target; the source slow to load on return; the figure gone | `history.state` with vue-router (its keys kept), the router's scrolling | no focus move on a Back with no recorded id; no error when the element is gone (the heading instead) | unit: the state merge keeps vue-router's keys; e2e both browsers |
+| Number family | positive, negative, zero, minus zero, 30 digits, 8 decimals, no decimals, every lakh and thousands boundary, long commodity names, several currencies in a cell | every screen with an amount (one formatter: the EP-23 marker and lint) | it never rescales and never rounds | the BigInt property test; must-not-pass: a float, an already grouped string, `1e5`; the concept-counter check |
+| AccountCombobox | typing; no match; a closed account held; `openOn` changing; the list loading or failing; Esc in a cell; inside a dialog; 1,000 accounts | the catalog's cache (a new ledger version reads again), the popup layer | never a free-text value; never a new name | unit and gallery e2e, keyboard only, both browsers; must-not-pass: Enter with unmatched text gives no value |
+| TotalsFooter | loading, failed, no matching postings, an account filter, several currencies | its own read, aborted with the filter | never a sum of the loaded rows (EP-23's sum shapes are refused by lint) | component tests; must-not-pass: rows loaded and totals pending shows "computing…", no number |
+| Query out of the sidebar | ⌘7, `/analyze`, page search | `PAGES`, the `?` list | — | the shell's tests updated |
+
+#### B.1.12 The two mechanism questions (IMP-0065), per mechanism
+
+| Mechanism | Which real setup needs it; can a policy forbid the rest? | Two or more fix rounds before (journal IDs)? |
+|---|---|---|
+| Workspace routes and the card | every page (ADR-0018) and the change links (D9). Policy: another workspace's URL is never served, and a link never switches by itself | yes, the family: the switch screens (S0195) and the switcher (S0196) had two rounds each; the card reuses their press and refusal path unchanged |
+| DataTable keys and focus | every table, the owner's daily grid. Policy: one Tab stop; the pinned block removes focus loss by scrolling; the neighbour rule is the only restore; nothing is restored across a switch | **yes**: focus after its element is removed needed rounds in S0198 (F1, WebKit) and S0207 (F1, R2-1, R2-3; BL-0369). The policy option is Q2 |
+| Virtualization | the owner's ledger size (the 54k tier, ADR-0008). Policy: always virtualized; no second path below 100 rows | no (new) |
+| Column settings | S.6. Policy: per table and workspace; the last write wins across tabs; no sync | no (the sidebar width, S0175, one round) |
+| `useFilters` and the URL | CAP-TXN-DEEPLINK, recipe links. Policy: only the schema's parameters; an invalid one left out with one toast | no (new) |
+| Return focus | D6. Policy: by element id on Back only; nothing on Forward or in a new tab | yes, the same focus family as above; the same rule (element gone: the heading) |
+| Number formatting | every amount. Policy: fixed separators, no locale (ADR-0023 amendment) | no (S0200's grouping wording took one docs fix) |
+| AccountCombobox | INV-15. Policy: existing accounts only | the popup layer (S0200) had two rounds; the combobox draws in it unchanged |
+| TotalsFooter | D7. Policy: server numbers only | no (new) |
+
+#### B.1.13 The speed budget (D5) as acceptance checks
+Two kinds: **structural** checks run in every suite (deterministic); **timing** checks run in a separate Playwright project (`perf`, Chromium) on the gallery specimen, only on a quiet machine (the load rule) by the integrator, never as a per-commit gate. The specimen's data is invented (INV-23). D5's numbers are absolute; a run made under load is rerun, never reported.
+
+| ID | Check | Kind | Slice |
+|---|---|---|---|
+| P1 | with 10,000 blocks loaded, the DOM holds at most the blocks that fit the viewport + 2 × 6 overscan + 2 pinned, at the top, the middle and the end | structural (e2e) | S0222 |
+| P2 | no block is split: at 50 random offsets every drawn `<tbody>` holds all its lines | structural (e2e) | S0222 |
+| P3 | a key move or an edit in one block re-renders no other block (render counters in a test-only hook) | structural (unit) | S0222, S0223 |
+| P4 | the active block stays drawn, with focus on its cell, after scrolling 5,000 blocks away (both browsers) | structural (e2e) | S0222 |
+| P5 | 100 blocks painted within 100 ms of the data arriving (the client's share of D5's 300 ms) | timing | S0222 |
+| P6 | ↓ to the next painted frame: p95 ≤ 16 ms over 200 presses with 10,000 blocks loaded | timing | S0222 |
+| P7 | no long task over 50 ms while scrolling through 10,000 blocks (`longtask` entries) | timing | S0222 |
+| P8 | a newer filter aborts the older read (the fake api sees the abort) | structural (unit) | S0224 |
+| P9 | a stale cursor restarts with no error state; scroll offset and active id kept | structural (unit) | S0222 |
+| P10 | the rows render while the totals are pending | structural (unit) | S0225 |
+| P11 | end to end: the first 100 rows of `transactions.list` on screen in under 300 ms at 54k entries | timing, the 54k tier | lane A's first Transactions slice, with S-Q (no page exists in S4) |
+| P12 | draft rows stay drawn through a refetch (1.19) | structural | lane A (the draft) |
+
+#### B.1.14 The slice plan
+S4's estimate in shared-layer §8 (3-4 days) predates the Transactions design, which made the shared table carry the grid's needs (cell mode, the column menu, density, the speed budget). Re-projected (pace gates, not a schedule): about 9.5 agent days in six slices of at most two days. Each is one lane (shared-fe) and one kind (product UI), with no loosening (IMP-0072). The IDs are proposed from the shared range; the backend track draws from it too, so the integrator confirms them.
+
+| ID | Slice | Rows | Kind / review row | Depends on | Estimate |
+|---|---|---|---|---|---|
+| S0220-workspace-routes | `/w/:ws/` routes, Rehome, the workspace card, the URL after a switch; Query leaves the sidebar | BL-0102 (routing part), CAP-UI-NAV, CAP-UI-ROUTER | product UI / Light | nothing | 1 d |
+| S0221-number-family | `Money` and `CivilDate` brands, `format.ts` (the EP-23 home), MoneyText to DateText, the two colour tokens, the gallery | CAP-UI-MONEY-FORMAT (display), L3-08 (the one formatter), BL-0226, BL-0250 (the frontend amount-format concept) | product UI / Light (it formats and computes nothing; the BigInt oracle) | nothing | 1 d |
+| S0222-datatable-core | the two TanStack packages; DataTable row mode: blocks, virtualization, sticky header and columns, roving focus and restore, selection, ⌘C, the ⋯ menu, states, the paging adapter, the `?` group, the gallery specimen; P1-P7, P9 | L9-15, CAP-TXN-GRID (shared half), D7 | product UI / Light | S0221 (MoneyCell in the specimen) | 2 d |
+| S0223-datatable-columns-cells | the column menu (visibility, order, width by pointer and keyboard), density, per-table settings, sort headers; cell mode's navigation and edit lifecycle with a plain text editor | CAP-TXN-GRID, CAP-TXN-KEYBOARD (shared half), S.6, D12 | product UI / Light | S0222 | 2 d |
+| S0224-filters-drilldown | `domain/filters.ts`, `transactionFilters.ts`, `useFilters`, FilterBar with the presets (temporal-polyfill, `today()`), `useDrillLink`, the chip, return focus | CAP-TXN-QUERY and CAP-TXN-DEEPLINK (link half), CAP-UI-DATE-PRESETS, D4, D6 | product UI / Light | S-Q's input (R2, R4) and Q1 | 2 d |
+| S0225-accounts-totals | `catalog/accounts.ts`, AccountCombobox, TotalsFooter, the filter bar's account field; wired to the real ops on the built app | CAP-UI-PICKERS (account half), L9-08, L9-09, D7's footer | product UI / Light | S-Q landed (R1, R3) | 1.5 d |
+
+S0220-S0223 need nothing from the backend track and can start now. S0224 and S0225 start when S-Q lands. Lane B needs S0222, S0224 and S0225 (row mode, links, the combobox); lane A needs all six.
+
+#### B.1.15 Risks
+- **TanStack Table v9 is four months old** (9.0.0 on 2026-08-04), and its Vue adapter tracks state through store atoms, whose cost at 10,000 blocks is unknown. The table uses it for the column model only (no client row models), and P5-P7 measure it in S0222. If it costs too much, the column state stays in TanStack and the rows are drawn from the blocks directly, which the design already does.
+- **`rowspan` with sticky cells and spacer bodies in WebKit:** the first hour of S0222 is a spike in both browsers before the component is written.
+- **Roving focus with VoiceOver:** the e2e checks that the active cell has focus and a name; a listening check by the owner later.
+- **`history.state` shared with vue-router:** a vue-router upgrade may change its keys; the unit test pins that ours are added beside them.
+- **S-Q may not adopt R1, R2 or R5:** S0224 and S0225 would then rework their adapters; they start after S-Q for that reason.
+- **The estimate:** about 9.5 days against 3-4 (above).
+
+#### B.1.16 Open questions for the owner (cheapest option first; each checked against the code and the design)
+- **Q1. v0.3's link filters** (`accountContains`, `payeeContains`, `narrationContains`, `tagsContain`, `linksContain`, `currency`, `accountType`, `year`, `quarter`; inventory 7.30). shared-layer §5's filter list does not have them. v0.3's dashboards link with them (for example `accountContains=Income` in the year summary). Lane B's ported dashboards should link with `account=Income&accountMatch=subtree` either way, since only an `account` filter gives the footer the headline that equals the clicked figure (§5).
+  - (a) **Keep them with v0.3's meaning:** S-Q serves them as filters, and the filter bar shows any that a link set as a removable chip ("Account contains: Income ×"); `year` and `quarter` become the period. Links in the user's own dashboards keep working. Recommended (parity, ADR-0072).
+  - (b) Translate them when the page reads the link: `accountContains=X` becomes the account X and its sub-accounts when X is an account, else text search. Fewer filters, but a link can then show other rows than it did in v0.3.
+- **Q2. Where focus goes when the focused row disappears** (a refetch drops it, or a save removes it); the family that needed fix rounds before (S0198, S0207).
+  - (a) The table's first row. Cheapest, but the user loses their place.
+  - (b) **The neighbour: the row now at the same place, else the last row**, the notice band's rule. Recommended: one rule for every table, and scrolling never removes the focused row (it is always drawn).
+- **Q3. No new mock-up for S4.** shared-layer §8 row 3 asks for one together with S-U2. The approved Transactions mock-up already shows the table in both modes, the column menu, density, the filter bar, the footer and the key map (boards 1, 2 and 9; board 9 also settles shared-layer §9 Q6, `R` = Looks right). What S4 adds beyond it is small and inside that design: the "From:" chip, the workspace card, the combobox's list, the keyboard width in the column menu. (a) **No mock-up for S4; S-U2's mock-up still covers ChangeView, the review and Activity.** Recommended. (b) Mock up S4's small parts with S-U2's before S0224.
 
 ## Reviews
 
