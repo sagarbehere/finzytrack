@@ -57,3 +57,7 @@ Owner, 2026-12-03, in session: "I agree with the recommendation about amending I
 - The shared layer (ADR-0072) includes the operations contract, the MCP adapter, the activity trail, Undo and the reconciled-balance guard.
 - BL-0013 (INV-13's enforcement) changes scope to the plan binding plus the trail and undo tests.
 - Capability rows for the assistant and MCP are re-planned in the new plan.
+
+## Amendment of 2026-12-03: the standard way of working
+Owner, 2026-12-03, in session, verbatim: "By the way, the pattern of operations --> MCP --> Human UI seems useful to building most of the functionality for now and in the future. It should be our standard way of working (always preceded by and interleaved with whatever manual work and screens that need to anyway exist)".
+So decision 5's order is the default for all functionality, not only the re-plan: operations with tests, then MCP exposure, then the human UI. Any manual work and screens that must exist anyway come before it or are interleaved with it. PROCESS.md §3 gets this line in the re-plan slice (ADR-0072).
