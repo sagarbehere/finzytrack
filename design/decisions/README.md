@@ -87,6 +87,7 @@ This folder holds the architecture decision records of Finzytrack v0.4: why the 
 | [ADR-0069](ADR-0069-the-replace-on-windows.md) | The replace on Windows (Windows has no one-step swap) | Accepted (owner, 2026-11-17; S0126) | 2026-11-17 | write path, data safety, platforms |
 | [ADR-0070](ADR-0070-the-engines-placeholder-mode.md) | The engine's placeholder mode (cloud files on Windows) | Accepted (owner, 2026-11-22; S0149) | 2026-11-22 | write path, data safety, platforms |
 | [ADR-0071](ADR-0071-keyboard-first-and-designs-shown-before-built.md) | Keyboard first, and every large GUI design shown before it is built | Accepted (owner, 2026-11-29) | 2026-11-29 | frontend, UX, process |
+| [ADR-0072](ADR-0072-re-plan-to-parity.md) | Re-plan v0.4.0 to parity, lighter review, parallel verticals | Accepted (owner, 2026-12-03) | 2026-12-03 | scope, process, sequencing |
 
 ## Template
 
