@@ -37,7 +37,7 @@ interface NoticeAction {
  * notice about the ledger's data (load errors, a failed focus check, lost edits, an undone save, what a recovery action
  * did); `advice`, an advisory about the setup (the drive notices: saves there are best effort). Every notice states
  * its own: there is no default. */
-export type NoticeRank = 'data' | 'advice'
+type NoticeRank = 'data' | 'advice'
 const RANK_ORDER: Readonly<Record<NoticeRank, number>> = { data: 0, advice: 1 }
 
 /** The band's order: data notices, then advisories; within a rank, arrival order (a stable sort). */
