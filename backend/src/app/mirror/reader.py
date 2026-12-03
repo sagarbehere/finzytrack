@@ -29,6 +29,7 @@ from dataclasses import dataclass
 from typing import Final, LiteralString, TypeGuard
 
 from app.domain.text import UntrustedText
+from app.mirror import listing
 from app.mirror.files import (
     OUT_OF_MEMORY,
     MirrorInfo,
@@ -40,6 +41,7 @@ from app.mirror.files import (
     open_mirror,
     require_table,
 )
+from app.mirror.listing import AccountRow, PostingAmount, Sort, Step, TxnFilter, TxnPage
 
 __all__ = ["LedgerError", "LedgerErrors", "MirrorInfo", "Reader"]
 
@@ -93,6 +95,37 @@ class Reader:
             msg = f"limit must be between 1 and {MAX_LIMIT}, not {limit}"
             raise ValueError(msg)
         return self._read(lambda mirror: _errors(mirror.con, limit))
+
+    def list_transactions(
+        self, f: TxnFilter, sort: Sort, descending: bool, step: Step | None, limit: int
+    ) -> tuple[TxnPage, int] | MirrorUnavailable:
+        """A page of the transactions `f` selects (`listing.transactions_page`) and how many it selects, read on one
+        connection to this one file."""
+        return self._read(
+            lambda m: (
+                listing.transactions_page(m.con, f, sort, descending, step, limit),
+                listing.transaction_count(m.con, f),
+            )
+        )
+
+    def posting_amounts(
+        self, f: TxnFilter, account: str | None, subtree: bool
+    ) -> tuple[tuple[PostingAmount, ...], tuple[PostingAmount, ...] | None, int] | MirrorUnavailable:
+        """What `transactions.totals` sums (`listing.posting_amounts`): every posting of the selected transactions,
+        those in `account` when one is given (else None), and how many transactions are selected."""
+        return self._read(
+            lambda m: (
+                listing.posting_amounts(m.con, f, None, subtree=False),
+                None if account is None else listing.posting_amounts(m.con, f, account, subtree=subtree),
+                listing.transaction_count(m.con, f),
+            )
+        )
+
+    def list_accounts(
+        self, step: Step | None, limit: int
+    ) -> tuple[tuple[AccountRow, ...], bool, bool] | MirrorUnavailable:
+        """A page of the declared accounts (`listing.accounts_page`)."""
+        return self._read(lambda m: listing.accounts_page(m.con, step, limit))
 
     def _read[T](self, read: Callable[[OpenMirror], T]) -> T | MirrorUnavailable:
         mirror = open_mirror(self._path)

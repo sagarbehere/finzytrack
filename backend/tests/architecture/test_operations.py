@@ -13,6 +13,7 @@ from __future__ import annotations
 
 import ast
 import json
+import re
 from collections.abc import Iterable
 from pathlib import Path
 from typing import Any
@@ -102,7 +103,16 @@ def op_path(op: Op[Any, Any]) -> str:
     return f"/api/ops/{op.name}" if op.scope == "app" else f"/api/w/{{ws}}/ops/{op.name}"
 
 
-OPERATIONS = ["ledger.errors", "query.schema", "query.sql", "workspace.version", "workspaces.current"]
+OPERATIONS = [
+    "accounts.list",
+    "ledger.errors",
+    "query.schema",
+    "query.sql",
+    "transactions.list",
+    "transactions.totals",
+    "workspace.version",
+    "workspaces.current",
+]
 """The registry's operations, written out so the parametrized tests below can never run over an empty list (an
 enforcement file's parametrize is a non-empty literal, `scripts/check_invariants.py`): each decorator repeats it, and
 both are held equal to the registry (`test_the_lists_are_the_registrys`)."""
@@ -119,7 +129,17 @@ def test_the_lists_are_the_registrys() -> None:
 
 
 @pytest.mark.parametrize(
-    "name", ["ledger.errors", "query.schema", "query.sql", "workspace.version", "workspaces.current"]
+    "name",
+    [
+        "accounts.list",
+        "ledger.errors",
+        "query.schema",
+        "query.sql",
+        "transactions.list",
+        "transactions.totals",
+        "workspace.version",
+        "workspaces.current",
+    ],
 )
 def test_every_operation_has_its_http_route(name: str) -> None:
     op = REGISTRY.get(name)
@@ -129,7 +149,8 @@ def test_every_operation_has_its_http_route(name: str) -> None:
     assert (route["x-ft-scope"], route["x-ft-writes"]) == (op.scope, op.writes)
     assert route["operationId"] == op.mcp_name
     ok = route["responses"]["200"]["content"]["application/json"]["schema"]["$ref"]
-    assert ok == f"#/components/schemas/Envelope_{op.output.__name__}_"
+    # a generic output (`Page[AccountItem]`) is named with its brackets as `_` (S0231)
+    assert ok == "#/components/schemas/Envelope_" + re.sub(r"[^A-Za-z0-9_]", "_", op.output.__name__) + "_"
     assert route["responses"]["default"]["content"]["application/json"]["schema"]["$ref"].endswith("ErrorEnvelope")
     workspace = [p for p in route.get("parameters", []) if p["in"] == "path"]
     assert [p["name"] for p in workspace] == ([] if op.scope == "app" else ["ws"])
@@ -141,7 +162,17 @@ def test_every_operation_has_its_http_route(name: str) -> None:
 
 
 @pytest.mark.parametrize(
-    "name", ["ledger.errors", "query.schema", "query.sql", "workspace.version", "workspaces.current"]
+    "name",
+    [
+        "accounts.list",
+        "ledger.errors",
+        "query.schema",
+        "query.sql",
+        "transactions.list",
+        "transactions.totals",
+        "workspace.version",
+        "workspaces.current",
+    ],
 )
 def test_every_operation_has_its_catalogue_entry_with_every_code_it_may_answer(name: str) -> None:
     op = REGISTRY.get(name)

@@ -19,7 +19,7 @@ import openapiTS, { astToString } from 'openapi-typescript'
 import ts from 'typescript'
 
 /** The brands of src/domain/brands.ts (`BRANDS`); gen-api-extras.mjs checks the same list. */
-const BRANDS = new Set(['LedgerVersion', 'WorkspaceKey', 'UntrustedText'])
+const BRANDS = new Set(['LedgerVersion', 'WorkspaceKey', 'UntrustedText', 'CivilDate'])
 
 function fail(message) {
   process.stderr.write(`gen-api-types: ${message}\n`)

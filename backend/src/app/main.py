@@ -90,6 +90,7 @@ from typing import Protocol, override
 import uvicorn
 from fastapi import FastAPI
 
+from app.accounts import operations as accounts
 from app.api import create_app
 from app.api.callers import Callers, valid_token
 from app.boot.core import assess_app
@@ -134,6 +135,7 @@ from app.platform.observability.events import ENGINE_STDERR
 from app.platform.plans import PlanStore
 from app.query import operations as query
 from app.status import operations as status
+from app.transactions import operations as transactions
 from app.workspaces.access import Current
 from app.workspaces.containers import Checks, GenerationFloors, WorkspaceContainer, WorkspaceSlot
 from app.workspaces.format.registry import REGISTRY_FILE
@@ -190,7 +192,7 @@ class UserContainer:
         return current_workspace(self.boot, self.workspaces)
 
 
-REGISTRY = Registry(status.OPERATIONS + query.OPERATIONS)
+REGISTRY = Registry(status.OPERATIONS + query.OPERATIONS + accounts.OPERATIONS + transactions.OPERATIONS)
 """Every operation the product serves (S0228; shared-layer §2.2): one explicit tuple of each slice's declarations,
 checked once at import (`app.ops.registry`). A slice adds its `OPERATIONS` here."""
 

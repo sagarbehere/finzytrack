@@ -9,18 +9,21 @@
 //   Versions are ordered by N (`generationOf`), never by their text.
 // - `WorkspaceKey`: the registry's key, 16 lower-case hex digits (`format.registry.KEY_PATTERN`).
 // - `UntrustedText`: ledger text (a message, a file name); any string, rendered as text and never as markup (INV-09).
+// - `CivilDate`: a calendar date `YYYY-MM-DD` with no time or zone (INV-07), a real day of its month (S0231).
 
 type Brand<Name extends string> = string & { readonly __ftBrand: Name }
 
 export type LedgerVersion = Brand<'LedgerVersion'>
 export type WorkspaceKey = Brand<'WorkspaceKey'>
 export type UntrustedText = Brand<'UntrustedText'>
+export type CivilDate = Brand<'CivilDate'>
 
 /** The brands the contract may name in `x-ft-type`, each with its check. */
 export const BRANDS = {
   LedgerVersion: parseLedgerVersion,
   WorkspaceKey: parseWorkspaceKey,
   UntrustedText: parseUntrustedText,
+  CivilDate: parseCivilDate,
 } as const
 export type BrandName = keyof typeof BRANDS
 
@@ -37,6 +40,17 @@ export function parseWorkspaceKey(wire: string): WorkspaceKey | null {
 
 export function parseUntrustedText(wire: string): UntrustedText {
   return wire as UntrustedText
+}
+
+const CIVIL_DATE = /^([0-9]{4})-([0-9]{2})-([0-9]{2})$/
+
+export function parseCivilDate(wire: string): CivilDate | null {
+  const m = CIVIL_DATE.exec(wire)
+  if (m === null) return null
+  const [year, month, day] = [Number(m[1]), Number(m[2]), Number(m[3])]
+  const leap = (year % 4 === 0 && year % 100 !== 0) || year % 400 === 0
+  const days = [31, leap ? 29 : 28, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31][month - 1]
+  return days !== undefined && day >= 1 && day <= days ? (wire as CivilDate) : null
 }
 
 /** The generation number N of a version: what orders versions (publish.md §8). At most 12 digits, so exact. */

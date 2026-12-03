@@ -1,0 +1,165 @@
+"""A synthetic mirror of transactions for the list and totals tests (S0231), from the build's own DDL snapshot
+(`contracts/mirror-ddl.sql`), with rows written as the engine's build writes them (`ledger_engine.mirror.core.rows
+.posting_rows`): the transaction's columns repeated on each posting, its metadata with the entry's `filename` and
+`lineno` (Beancount's location keys), tags and links as sorted JSON arrays, amounts as plain decimal text. The ledgers
+are synthetic (INV-23). The real build is checked by `test_totals_oracle.py`, through the real engine.
+"""
+
+from __future__ import annotations
+
+import hashlib
+import json
+import sqlite3
+from collections.abc import Sequence
+from dataclasses import dataclass, field
+from pathlib import Path
+from typing import Any
+
+from app.workspaces.access import Open, WorkspaceKey
+from app.workspaces.containers import GenerationFloors, WorkspaceContainer
+from tests.api.support import FakeContainer, FixedAccess, body, client, create_app
+from tests.mirror.support import META, make_mirror
+from tests.ops.test_dispatcher import Everyone
+
+K = WorkspaceKey("000000000000000a")
+V1 = "1/sha256:" + "1" * 64
+V2 = "2/sha256:" + "2" * 64
+GEN1 = "gen-1-" + "a" * 16 + ".db"
+GEN2 = "gen-2-" + "b" * 16 + ".db"
+
+
+@dataclass(frozen=True)
+class P:
+    """One posting: account, amount and commodity (None: Beancount left it without units), and the rest."""
+
+    account: str
+    amount: str | None
+    commodity: str | None = "EUR"
+    meta: dict[str, Any] | None = None
+    cost: tuple[str, str] | None = None
+    price: tuple[str, str] | None = None
+    kind: str | None = "same"  # the mirror's canonical kind: "same" = the written root (a default ledger)
+
+
+@dataclass(frozen=True)
+class T:
+    """One transaction."""
+
+    date: str
+    payee: str | None
+    narration: str
+    postings: tuple[P, ...]
+    flag: str = "*"
+    tags: tuple[str, ...] = ()
+    links: tuple[str, ...] = ()
+    meta: dict[str, Any] = field(default_factory=dict[str, Any])
+    id: str | None = None
+
+
+def rows_of(txns: list[T]) -> list[tuple[Any, ...]]:
+    out: list[tuple[Any, ...]] = []
+    for line, t in enumerate(txns, start=1):
+        meta = {"filename": "/books/main.beancount", "lineno": line * 10, **t.meta}
+        digest = hashlib.sha256(f"{t.date}|{t.payee}|{t.narration}|{line}".encode()).hexdigest()
+        docs = sum(1 for k in t.meta if k.startswith("document"))
+        for p in t.postings:
+            root = p.account.split(":")[0]
+            kind = root if p.kind == "same" else p.kind
+            pmeta = {"filename": "/books/main.beancount", "lineno": line * 10 + 1, **(p.meta or {})}
+            out.append(
+                (
+                    len(out) + 1,
+                    t.id or digest,
+                    digest,
+                    t.date,
+                    t.flag,
+                    t.payee,
+                    t.narration,
+                    json.dumps(sorted(t.tags)),
+                    json.dumps(sorted(t.links)),
+                    p.account,
+                    root,
+                    p.amount,
+                    p.commodity if p.amount is not None else None,
+                    None if p.cost is None else p.cost[0],
+                    None if p.cost is None else p.cost[1],
+                    None if p.cost is None else t.date,
+                    None if p.price is None else p.price[0],
+                    None if p.price is None else p.price[1],
+                    json.dumps(meta),
+                    json.dumps(pmeta),
+                    docs,
+                    kind,
+                )
+            )
+    return out
+
+
+COLUMNS = (
+    "posting_id, transaction_id, transaction_content_hash, transaction_date, transaction_flag, transaction_payee,"
+    " transaction_narration, transaction_tags, transaction_links, account, account_type, amount, currency,"
+    " cost_amount, cost_currency, cost_date, price_amount, price_currency, transaction_metadata_json,"
+    " posting_metadata_json, document_count, account_kind"
+)
+
+
+def write_mirror(
+    path: Path,
+    txns: list[T],
+    *,
+    version: str = V1,
+    accounts: Sequence[tuple[str, str | None, str, str | None]] | None = None,
+) -> None:
+    make_mirror(path, meta=[(k, version if k == "ledger_version" else v) for k, v in META])
+    con = sqlite3.connect(path)
+    try:
+        con.execute("DELETE FROM m_postings")
+        marks = ", ".join("?" for _ in COLUMNS.split(","))
+        con.executemany(f"INSERT INTO m_postings ({COLUMNS}) VALUES ({marks})", rows_of(txns))  # noqa: S608 (test)
+        con.executemany(
+            "INSERT INTO m_accounts (name, account_kind, open_date, close_date) VALUES (?, ?, ?, ?)", accounts or []
+        )
+        con.commit()
+    finally:
+        con.close()
+
+
+class Rig:
+    """A workspace container over a mirror folder whose `current.db` names GEN1; `swap` names GEN2."""
+
+    def __init__(
+        self, tmp: Path, txns: list[T], accounts: Sequence[tuple[str, str | None, str, str | None]] | None = None
+    ):
+        from app.mirror.files import mirror_dir
+
+        self.folder = Path(mirror_dir(tmp / "cache", K))
+        self.folder.mkdir(parents=True)
+        write_mirror(self.folder / GEN1, txns, accounts=accounts)
+        write_mirror(self.folder / GEN2, txns, version=V2, accounts=accounts)
+        (self.folder / "current.db").symlink_to(GEN1)
+        self.floors = GenerationFloors(Everyone())
+        self.container = FakeContainer(FixedAccess(Open(K)))
+        self.container.containers[K] = WorkspaceContainer(K, str(self.folder), self.floors)
+
+    def rewrite(self, name: str, txns: list[T], version: str) -> None:
+        (self.folder / name).unlink()
+        write_mirror(self.folder / name, txns, version=version)
+
+    def swap(self, name: str) -> None:
+        (self.folder / "current.db.t.tmp").symlink_to(name)
+        (self.folder / "current.db.t.tmp").rename(self.folder / "current.db")
+
+    def get(self, op: str, **params: Any) -> Any:
+        """The answer's body (status 200 asserted); `params` go in the query string."""
+        r = self.request(op, **params)
+        assert r.status_code == 200, r.text
+        return body(r)
+
+    def request(self, op: str, **params: Any) -> Any:
+        app = create_app(lambda: self.container)
+        return client(app, raise_app_exceptions=False).get(f"/api/w/{K}/ops/{op}", params=params)
+
+
+def refusal(response: Any) -> tuple[int, str, Any]:
+    error = body(response)["error"]
+    return response.status_code, error["code"], error["details"]

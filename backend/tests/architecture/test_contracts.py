@@ -298,7 +298,8 @@ def test_T9_a_new_package_in_no_layer_is_reported(tree: Path) -> None:
 
 
 def test_T9_a_slice_on_the_line_the_edge_may_import_is_reported() -> None:
-    planted = CONTRACTS.replace("    app.status | app.query\n", "    app.status | app.query | app.reports\n", 1)
+    line = "    app.status | app.query | app.accounts | app.transactions\n"
+    planted = CONTRACTS.replace(line, line.rstrip("\n") + " | app.reports\n", 1)
     assert planted != CONTRACTS
     (problem,) = layer_problems(planted, top_level_parts(BACKEND / "src") | {"app.reports"})
     assert "is not the edge's forbidden list" in problem

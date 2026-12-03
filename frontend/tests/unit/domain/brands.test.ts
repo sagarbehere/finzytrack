@@ -5,7 +5,13 @@
 // branded so it is never markup (INV-09). A value that does not parse is refused (null), never guessed at.
 import { describe, expect, it } from 'vitest'
 
-import { generationOf, parseLedgerVersion, parseUntrustedText, parseWorkspaceKey } from '../../../src/domain/brands'
+import {
+  generationOf,
+  parseCivilDate,
+  parseLedgerVersion,
+  parseUntrustedText,
+  parseWorkspaceKey,
+} from '../../../src/domain/brands'
 
 const HEX = 'a'.repeat(64)
 
@@ -58,5 +64,28 @@ describe('[BL-0107] [INV-09] UntrustedText', () => {
   it('accepts any string, markup included, as text', () => {
     expect(parseUntrustedText('<b>x</b>')).toBe('<b>x</b>')
     expect(parseUntrustedText('')).toBe('')
+  })
+})
+
+describe('[S0231] [INV-07] CivilDate', () => {
+  it.each(['2026-12-03', '2024-02-29', '2000-02-29', '0001-01-01'])('accepts %s', (wire) => {
+    expect(parseCivilDate(wire)).toBe(wire)
+  })
+
+  // must-not-pass: a day its month lacks, a time, a zone, another layout
+  it.each([
+    '2026-02-29',
+    '1900-02-29',
+    '2026-04-31',
+    '2026-13-01',
+    '2026-00-10',
+    '2026-01-00',
+    '2026-1-5',
+    '2026-12-03T00:00',
+    '2026-12-03Z',
+    '03.12.2026',
+    '',
+  ])('refuses %j', (wire) => {
+    expect(parseCivilDate(wire)).toBeNull()
   })
 })

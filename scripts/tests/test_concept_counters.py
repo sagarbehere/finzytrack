@@ -443,7 +443,8 @@ class RealTrees(unittest.TestCase):
                 "tolerance": {"engine": "ledger_engine.ledger.beancount_port"},
                 "balance-check": {"engine": "ledger_engine.ledger.grammar"},
                 "number-parsing": {"engine": "ledger_engine.ledger.beancount_port"},
-                "number-format": {"engine": "ledger_engine.mirror.core.rows"},
+                # S0231: the sidecar writes the wire's amounts in the mirror's plain notation (O1; ADR-0038 S7)
+                "number-format": {"engine": "ledger_engine.mirror.core.rows", "backend": "app.domain.money"},
             },
         )
 

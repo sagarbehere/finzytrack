@@ -53,6 +53,10 @@ SQL_SITES: dict[tuple[str, str], str] = {
         "a quoted name prepared on an empty in-memory connection, to ask SQLite whether it resolves (never the mirror)"
     ),
     ("app.mirror.query", "confine"): "`PRAGMA hard_heap_limit` with an int of the configured limits",
+    ("app.mirror.listing", "_run"): (
+        "the list reads' one execute (S0231): SQL assembled only from `listing`'s fixed fragments by the filters set,"
+        " every value a bound parameter (shared-layer §5: bound parameters only)"
+    ),
 }
 """(module, function) -> why its SQL that is not a constant of ours is safe."""
 

@@ -9,8 +9,14 @@ export const dataBrands = {
   '/api/ops/workspaces.current': {
     get: [{ brand: 'WorkspaceKey', path: ['workspace'], nullAt: [0] }],
   },
+  '/api/w/{ws}/ops/accounts.list': {
+    get: [{ brand: 'CivilDate', path: ['items', '*', 'close_date'], nullAt: [2] }, { brand: 'UntrustedText', path: ['items', '*', 'name'], nullAt: [] }, { brand: 'CivilDate', path: ['items', '*', 'open_date'], nullAt: [] }],
+  },
   '/api/w/{ws}/ops/ledger.errors': {
     get: [{ brand: 'UntrustedText', path: ['errors', '*', 'message'], nullAt: [] }, { brand: 'UntrustedText', path: ['errors', '*', 'source_file'], nullAt: [2] }],
+  },
+  '/api/w/{ws}/ops/transactions.list': {
+    get: [{ brand: 'CivilDate', path: ['items', '*', 'date'], nullAt: [] }, { brand: 'UntrustedText', path: ['items', '*', 'id'], nullAt: [] }, { brand: 'UntrustedText', path: ['items', '*', 'links', '*'], nullAt: [] }, { brand: 'UntrustedText', path: ['items', '*', 'narration'], nullAt: [] }, { brand: 'UntrustedText', path: ['items', '*', 'payee'], nullAt: [2] }, { brand: 'UntrustedText', path: ['items', '*', 'postings', '*', 'account'], nullAt: [] }, { brand: 'CivilDate', path: ['items', '*', 'postings', '*', 'cost_date'], nullAt: [4] }, { brand: 'UntrustedText', path: ['items', '*', 'postings', '*', 'cost_label'], nullAt: [4] }, { brand: 'UntrustedText', path: ['items', '*', 'postings', '*', 'memo'], nullAt: [4] }, { brand: 'UntrustedText', path: ['items', '*', 'tags', '*'], nullAt: [] }],
   },
   '/api/w/{ws}/ops/workspace.version': {
     get: [{ brand: 'LedgerVersion', path: ['ledger_version'], nullAt: [] }],

@@ -1,0 +1,89 @@
+; Totals oracle ledger (synthetic data, S0231): every kind of posting a total sums, for `transactions.totals` against
+; bean-query's SUM (corpora/vectors/totals/cases.toml). Amounts interpolated, at cost, at a price, padded, with many
+; digits; a transaction that does not balance; two transactions sharing a legacy `id`.
+option "title" "Totals oracle"
+option "operating_currency" "EUR"
+
+2025-01-01 open Assets:Bank:Checking EUR
+2025-01-01 open Assets:Bank:Savings EUR
+2025-01-01 open Assets:Cash
+2025-01-01 open Assets:Broker:Cash USD
+2025-01-01 open Assets:Broker:VTI VTI
+2025-01-01 open Liabilities:Card EUR
+2025-01-01 open Equity:Opening
+2025-01-01 open Income:Salary EUR
+2025-01-01 open Income:Interest
+2025-01-01 open Expenses:Groceries
+2025-01-01 open Expenses:Household
+2025-01-01 open Expenses:Food
+2025-01-01 open Expenses:Food:Snacks
+2025-01-01 open Expenses:Foodstuff
+2025-01-01 open Expenses:Travel
+2025-01-01 open Expenses:Fees
+
+2025-01-01 * "Opening balance"
+  Assets:Bank:Checking  2500.00 EUR
+  Equity:Opening
+
+2025-01-05 pad Assets:Bank:Savings Equity:Opening
+2025-01-06 balance Assets:Bank:Savings 800.00 EUR
+
+2025-01-10 * "Market" "card payment" #home ^bill-7
+  Liabilities:Card  -100.00 EUR
+  Expenses:Groceries  70.00 EUR
+  Expenses:Household  30.00 EUR
+
+2025-01-12 * "Bakery" "bread and snacks"
+  memo: "weekend"
+  Expenses:Food  4.20 EUR
+  Expenses:Food:Snacks  1.15 EUR
+    memo: "Pretzel"
+  Expenses:Foodstuff  2.05 EUR
+  Assets:Cash
+
+2025-02-01 * "Employer" "salary" #work ^pay-2
+  document: "payslip-feb.pdf"
+  Assets:Bank:Checking  3210.55 EUR
+  Income:Salary  -3210.55 EUR
+
+2025-02-03 ! "Bank" "interest, many digits"
+  Assets:Bank:Savings  0.123456789012345678 EUR
+  Income:Interest  -0.123456789012345678 EUR
+
+2025-02-04 * "Bank" "interest reversed"
+  Assets:Bank:Savings  -0.000000000000000001 EUR
+  Income:Interest  0.000000000000000001 EUR
+
+2025-02-10 * "Transfer to broker"
+  Assets:Bank:Checking  -920.00 EUR
+  Assets:Broker:Cash  1000.00 USD @ 0.92 EUR
+
+2025-02-11 * "Broker" "buy VTI"
+  Assets:Broker:VTI  4 VTI {200.00 USD}
+  Assets:Broker:Cash  -800.00 USD
+  Expenses:Fees  1.50 USD
+  Assets:Broker:Cash  -1.50 USD
+
+2025-03-01 * "Hotel" "trip to the lakes" #travel
+  document: "invoice.pdf"
+  document2: "receipt.pdf"
+  Expenses:Travel  250.00 USD
+  Liabilities:Card  -230.00 EUR @@ 250.00 USD
+
+2025-03-02 * "Shop" "same id one"
+  id: "legacy-1"
+  Expenses:Groceries  12.00 EUR
+  Assets:Cash  -12.00 EUR
+
+2025-03-02 * "Shop" "same id two"
+  id: "legacy-1"
+  Expenses:Fees  3.00 EUR
+  Assets:Cash  -3.00 EUR
+
+2025-03-05 * "Typo" "does not balance"
+  Expenses:Groceries  10.00 EUR
+  Assets:Cash  -9.90 EUR
+
+2025-03-09 * "Market" "50% off_week"
+  Expenses:Groceries  35.10 EUR
+  Liabilities:Card  -35.10 EUR

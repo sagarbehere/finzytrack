@@ -137,6 +137,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/w/{ws}/ops/accounts.list": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** List the ledger's declared accounts by name, a page at a time, with their type and open and close dates. */
+        get: operations["accounts_list"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/w/{ws}/ops/ledger.errors": {
         parameters: {
             query?: never;
@@ -165,6 +182,40 @@ export interface paths {
         put?: never;
         /** Run one read-only SELECT over the ledger's views (see query.schema) with named parameters. */
         post: operations["query_sql"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/w/{ws}/ops/transactions.list": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** List the transactions that match the filters, a page at a time, each with all its postings, sorted by date (newest first), amount or payee; total says how many match. */
+        get: operations["transactions_list"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/w/{ws}/ops/transactions.totals": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Exact totals of the transactions that match the filters (the whole filter, not a page): per top-level account type and commodity, and for the filtered account alone when an account filter is set. */
+        get: operations["transactions_totals"];
+        put?: never;
+        post?: never;
         delete?: never;
         options?: never;
         head?: never;
@@ -243,6 +294,23 @@ export interface paths {
 export type webhooks = Record<string, never>;
 export interface components {
     schemas: {
+        /** AccountItem */
+        AccountItem: {
+            /** Account Kind */
+            account_kind: string | null;
+            /** Close Date */
+            close_date: (string & {
+                readonly __ftBrand: 'CivilDate';
+            }) | null;
+            /** Name */
+            name: string & {
+                readonly __ftBrand: 'UntrustedText';
+            };
+            /** Open Date */
+            open_date: string & {
+                readonly __ftBrand: 'CivilDate';
+            };
+        };
         /**
          * AckRequiredDetails
          * @description The new errors the preview listed, by key (ADR-0008's error identity, as the engine's SHA-256 of it), each once:
@@ -641,6 +709,13 @@ export interface components {
             /** Retryable */
             retryable: boolean;
         };
+        /** CommodityTotal */
+        CommodityTotal: {
+            /** Commodity */
+            commodity: string;
+            /** Total */
+            total: string;
+        };
         /** @enum {string} */
         ConfigInvalidReason: "not-utf8" | "not-json" | "duplicate-key" | "not-an-object" | "invalid" | "not-a-file" | "too-large";
         /** ConfirmationChangedError */
@@ -1003,6 +1078,16 @@ export interface components {
             data: components["schemas"]["LedgerErrorsData"];
             meta: components["schemas"]["Meta"];
         };
+        /** Envelope[Page[AccountItem]] */
+        Envelope_Page_AccountItem__: {
+            data: components["schemas"]["Page_AccountItem_"];
+            meta: components["schemas"]["Meta"];
+        };
+        /** Envelope[Page[TransactionBlock]] */
+        Envelope_Page_TransactionBlock__: {
+            data: components["schemas"]["Page_TransactionBlock_"];
+            meta: components["schemas"]["Meta"];
+        };
         /** Envelope[QuerySchema] */
         Envelope_QuerySchema_: {
             data: components["schemas"]["QuerySchema"];
@@ -1021,6 +1106,11 @@ export interface components {
         /** Envelope[SwitchData] */
         Envelope_SwitchData_: {
             data: components["schemas"]["SwitchData"];
+            meta: components["schemas"]["Meta"];
+        };
+        /** Envelope[TransactionTotals] */
+        Envelope_TransactionTotals_: {
+            data: components["schemas"]["TransactionTotals"];
             meta: components["schemas"]["Meta"];
         };
         /** Envelope[VersionData] */
@@ -1666,6 +1756,28 @@ export interface components {
             /** Retryable */
             retryable: boolean;
         };
+        /** Page[AccountItem] */
+        Page_AccountItem_: {
+            /** Items */
+            items: components["schemas"]["AccountItem"][];
+            /** Next Cursor */
+            next_cursor: string | null;
+            /** Prev Cursor */
+            prev_cursor: string | null;
+            /** Total */
+            total: number | null;
+        };
+        /** Page[TransactionBlock] */
+        Page_TransactionBlock_: {
+            /** Items */
+            items: components["schemas"]["TransactionBlock"][];
+            /** Next Cursor */
+            next_cursor: string | null;
+            /** Prev Cursor */
+            prev_cursor: string | null;
+            /** Total */
+            total: number | null;
+        };
         /** @enum {string} */
         PausedReason: "unfinished_save" | "earlier_unfinished";
         /** PlanAlreadyConfirmedError */
@@ -1754,6 +1866,42 @@ export interface components {
             retry_after_ms: number | null;
             /** Retryable */
             retryable: boolean;
+        };
+        /**
+         * PostingItem
+         * @description One posting, as the ledger holds it after booking. `memo` is its `memo` metadata, else its `ofx_memo`.
+         */
+        PostingItem: {
+            /** Account */
+            account: string & {
+                readonly __ftBrand: 'UntrustedText';
+            };
+            /** Account Kind */
+            account_kind: string | null;
+            /** Amount */
+            amount: string | null;
+            /** Commodity */
+            commodity: string | null;
+            /** Cost Amount */
+            cost_amount: string | null;
+            /** Cost Commodity */
+            cost_commodity: string | null;
+            /** Cost Date */
+            cost_date: (string & {
+                readonly __ftBrand: 'CivilDate';
+            }) | null;
+            /** Cost Label */
+            cost_label: (string & {
+                readonly __ftBrand: 'UntrustedText';
+            }) | null;
+            /** Memo */
+            memo: (string & {
+                readonly __ftBrand: 'UntrustedText';
+            }) | null;
+            /** Price Amount */
+            price_amount: string | null;
+            /** Price Commodity */
+            price_commodity: string | null;
         };
         /** PreviewStaleError */
         PreviewStaleError: {
@@ -2002,6 +2150,15 @@ export interface components {
             /** Retryable */
             retryable: boolean;
         };
+        /** RootTotal */
+        RootTotal: {
+            /** Commodity */
+            commodity: string;
+            /** Root */
+            root: string;
+            /** Total */
+            total: string;
+        };
         /** RouteNotFoundError */
         RouteNotFoundError: {
             /**
@@ -2185,6 +2342,57 @@ export interface components {
             name: string;
             /** Path */
             path: string;
+        };
+        /**
+         * TransactionBlock
+         * @description One transaction and all its postings. `id` is the mirror's `transaction_id`: stable for an unchanged entry, but
+         *     two transactions may share it (BL-0059) and an edit may change it.
+         */
+        TransactionBlock: {
+            /** Content Hash */
+            content_hash: string;
+            /** Date */
+            date: string & {
+                readonly __ftBrand: 'CivilDate';
+            };
+            /** Document Count */
+            document_count: number;
+            /** Flag */
+            flag: string | null;
+            /** Id */
+            id: string & {
+                readonly __ftBrand: 'UntrustedText';
+            };
+            /** Links */
+            links: (string & {
+                readonly __ftBrand: 'UntrustedText';
+            })[];
+            /** Narration */
+            narration: string & {
+                readonly __ftBrand: 'UntrustedText';
+            };
+            /** Payee */
+            payee: (string & {
+                readonly __ftBrand: 'UntrustedText';
+            }) | null;
+            /** Postings */
+            postings: components["schemas"]["PostingItem"][];
+            /** Tags */
+            tags: (string & {
+                readonly __ftBrand: 'UntrustedText';
+            })[];
+        };
+        /**
+         * TransactionTotals
+         * @description Exact sums for the whole filter (`app.transactions.totals`), and how many transactions it selects.
+         */
+        TransactionTotals: {
+            /** Account */
+            account: components["schemas"]["CommodityTotal"][] | null;
+            /** By Root */
+            by_root: components["schemas"]["RootTotal"][];
+            /** Transactions */
+            transactions: number;
         };
         /**
          * UnpromotedDetails
@@ -2912,6 +3120,40 @@ export interface operations {
             };
         };
     };
+    accounts_list: {
+        parameters: {
+            query?: {
+                cursor?: string | null;
+                limit?: number;
+            };
+            header?: never;
+            path: {
+                ws: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Envelope_Page_AccountItem__"];
+                };
+            };
+            /** @description An error, in the envelope (ARCHITECTURE.md §6). */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+        };
+    };
     ledger_errors: {
         parameters: {
             query?: {
@@ -2967,6 +3209,116 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["Envelope_SqlRows_"];
+                };
+            };
+            /** @description An error, in the envelope (ARCHITECTURE.md §6). */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+        };
+    };
+    transactions_list: {
+        parameters: {
+            query?: {
+                cursor?: string | null;
+                limit?: number;
+                date_from?: string | null;
+                date_to?: string | null;
+                text?: string | null;
+                payee_contains?: string | null;
+                narration_contains?: string | null;
+                tags_contain?: string | null;
+                links_contain?: string | null;
+                tag?: string | null;
+                link?: string | null;
+                flag?: string | null;
+                account?: string | null;
+                account_match?: "exact" | "subtree";
+                account_contains?: string | null;
+                account_kind?: string | null;
+                currency?: string | null;
+                amount_min?: string | null;
+                amount_max?: string | null;
+                docs?: ("with" | "without" | "at_least" | "at_most") | null;
+                docs_count?: number | null;
+                meta_key?: string | null;
+                meta_value?: string | null;
+                sort?: "date" | "amount" | "payee";
+                direction?: "asc" | "desc";
+            };
+            header?: never;
+            path: {
+                ws: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Envelope_Page_TransactionBlock__"];
+                };
+            };
+            /** @description An error, in the envelope (ARCHITECTURE.md §6). */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+        };
+    };
+    transactions_totals: {
+        parameters: {
+            query?: {
+                date_from?: string | null;
+                date_to?: string | null;
+                text?: string | null;
+                payee_contains?: string | null;
+                narration_contains?: string | null;
+                tags_contain?: string | null;
+                links_contain?: string | null;
+                tag?: string | null;
+                link?: string | null;
+                flag?: string | null;
+                account?: string | null;
+                account_match?: "exact" | "subtree";
+                account_contains?: string | null;
+                account_kind?: string | null;
+                currency?: string | null;
+                amount_min?: string | null;
+                amount_max?: string | null;
+                docs?: ("with" | "without" | "at_least" | "at_most") | null;
+                docs_count?: number | null;
+                meta_key?: string | null;
+                meta_value?: string | null;
+            };
+            header?: never;
+            path: {
+                ws: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Envelope_TransactionTotals_"];
                 };
             };
             /** @description An error, in the envelope (ARCHITECTURE.md §6). */

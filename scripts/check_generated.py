@@ -71,6 +71,12 @@ GENERATORS: dict[str, tuple[list[str], list[str]]] = {
             "corpora/workspaces/legacy/",
         ],
     ),
+    # The totals oracle (S0231; INV-02): Beancount's own sums for each case, which `transactions.totals` must equal
+    # (backend/tests/transactions/test_totals_oracle.py). bean-query lives in the engine's environment.
+    "corpora/vectors/totals/totals.json": (
+        [str(ENGINE_PYTHON), "-I", "scripts/oracle/gen_totals_vectors.py", "--stdout"],
+        ["scripts/oracle/gen_totals_vectors.py", "corpora/vectors/totals/", "engine/uv.lock"],
+    ),
     "design/generated/statecharts/engine-supervision.md": (
         [str(BACKEND_PYTHON), "-I", "backend/scripts/gen_statecharts.py", "--stdout"],
         ["backend/src/app/platform/engine_supervision.py", "backend/scripts/gen_statecharts.py"],

@@ -1,0 +1,27 @@
+; Totals oracle ledger with custom root names (synthetic data, S0231; ADR-0024): the totals sum under the canonical
+; kinds (Vermoegen is Assets).
+option "title" "Totals oracle, custom roots"
+option "operating_currency" "EUR"
+option "name_assets" "Vermoegen"
+option "name_liabilities" "Schulden"
+option "name_equity" "Eigenkapital"
+option "name_income" "Einnahmen"
+option "name_expenses" "Ausgaben"
+
+2025-01-01 open Vermoegen:Bank EUR
+2025-01-01 open Schulden:Karte EUR
+2025-01-01 open Eigenkapital:Start
+2025-01-01 open Einnahmen:Gehalt EUR
+2025-01-01 open Ausgaben:Essen EUR
+
+2025-01-01 * "Start"
+  Vermoegen:Bank  1000.00 EUR
+  Eigenkapital:Start
+
+2025-01-15 * "Laden" "Essen"
+  Ausgaben:Essen  42.50 EUR
+  Schulden:Karte
+
+2025-01-31 * "Firma" "Gehalt"
+  Vermoegen:Bank  2000.00 EUR
+  Einnahmen:Gehalt

@@ -19,7 +19,7 @@ layers =
     app.main
     app.api
     (app.mcp)
-    app.status | app.query
+    app.status | app.query | app.accounts | app.transactions
     app.ops
     app.boot
     app.workspaces
@@ -37,6 +37,8 @@ source_modules =
 forbidden_modules =
     app.status
     app.query
+    app.accounts
+    app.transactions
 
 [importlinter:contract:no-beancount]
 name = The main sidecar never imports Beancount (ADR-0054, INV-02)

@@ -1,0 +1,190 @@
+# Totals oracle cases (S0231; INV-02; shared-layer §5 "`transactions.totals`"): each case is a `transactions.totals`
+# input and the same selection written by hand in bean-query (BQL). `where` selects the postings whose transaction is
+# selected (a BQL row is one posting, so conditions on one posting hold together, as the posting filters do;
+# `id IN (SELECT id WHERE ...)` says "another posting of the transaction"). `account` is the BQL condition on the
+# postings the `account` total sums, present exactly when the input has an `account` filter.
+#
+# scripts/oracle/gen_totals_vectors.py runs bean-query on the ledger and writes totals.json beside this file:
+# per case, Beancount's own SUM per root (mapped to its canonical kind through the ledger's name_* options) and
+# commodity, the account SUM per commodity, and how many transactions are selected. The backend's real-engine test
+# (backend/tests/transactions/test_totals_oracle.py) asks transactions.totals the same and compares.
+
+[[case]]
+id = "everything"
+ledger = "default.beancount"
+input = {}
+where = "TRUE"
+
+[[case]]
+id = "split-card-payment-on-groceries"
+ledger = "default.beancount"
+input = { account = "Expenses:Groceries" }
+where = "account = 'Expenses:Groceries'"
+account = "account = 'Expenses:Groceries'"
+
+[[case]]
+id = "food-subtree"
+ledger = "default.beancount"
+input = { account = "Expenses:Food", account_match = "subtree" }
+where = "account ~ '^Expenses:Food(:|$)'"
+account = "account ~ '^Expenses:Food(:|$)'"
+
+[[case]]
+id = "food-exact"
+ledger = "default.beancount"
+input = { account = "Expenses:Food" }
+where = "account = 'Expenses:Food'"
+account = "account = 'Expenses:Food'"
+
+[[case]]
+id = "dates-february"
+ledger = "default.beancount"
+input = { date_from = "2025-02-01", date_to = "2025-02-28" }
+where = "date >= 2025-02-01 AND date <= 2025-02-28"
+
+[[case]]
+id = "currency-usd"
+ledger = "default.beancount"
+input = { currency = "USD" }
+where = "currency = 'USD'"
+
+[[case]]
+id = "kind-expenses-above-50"
+ledger = "default.beancount"
+input = { account_kind = "Expenses", amount_min = "50" }
+where = "root(account, 1) = 'Expenses' AND abs(number) > 50"
+
+[[case]]
+id = "amount-range"
+ledger = "default.beancount"
+input = { amount_min = "30", amount_max = "250.00" }
+where = "abs(number) > 30 AND abs(number) < 250.00"
+
+[[case]]
+id = "card-in-a-range-on-one-posting"
+ledger = "default.beancount"
+input = { account = "Liabilities:Card", amount_min = "60", amount_max = "150" }
+where = "account = 'Liabilities:Card' AND abs(number) > 60 AND abs(number) < 150"
+account = "account = 'Liabilities:Card'"
+
+[[case]]
+id = "payee-market"
+ledger = "default.beancount"
+input = { payee_contains = "market" }
+where = "payee ~ 'market'"
+
+[[case]]
+id = "narration-percent-literal"
+ledger = "default.beancount"
+input = { narration_contains = "50%" }
+where = "narration ~ '50%'"
+
+[[case]]
+id = "tag-work"
+ledger = "default.beancount"
+input = { tag = "work" }
+where = "'work' IN tags"
+
+[[case]]
+id = "link-bill"
+ledger = "default.beancount"
+input = { link = "bill-7" }
+where = "'bill-7' IN links"
+
+[[case]]
+id = "flag-bang"
+ledger = "default.beancount"
+input = { flag = "!" }
+where = "flag = '!'"
+
+[[case]]
+id = "padding-flag"
+ledger = "default.beancount"
+input = { flag = "P" }
+where = "flag = 'P'"
+
+[[case]]
+id = "text-in-a-posting-memo"
+ledger = "default.beancount"
+input = { text = "pretzel" }
+where = "id IN (SELECT id WHERE any_meta('memo') ~ 'pretzel')"
+
+[[case]]
+id = "text-in-a-document-name"
+ledger = "default.beancount"
+input = { text = "payslip" }
+where = "entry_meta('document') ~ 'payslip'"
+
+[[case]]
+id = "documents-at-least-two"
+ledger = "default.beancount"
+input = { docs = "at_least", docs_count = 2 }
+where = "entry_meta('document2') IS NOT NULL"
+
+[[case]]
+id = "shared-id-second-only"
+ledger = "default.beancount"
+input = { account = "Expenses:Fees", currency = "EUR" }
+where = "account = 'Expenses:Fees' AND currency = 'EUR'"
+account = "account = 'Expenses:Fees'"
+
+[[case]]
+id = "does-not-balance"
+ledger = "default.beancount"
+input = { narration_contains = "does not balance" }
+where = "narration ~ 'does not balance'"
+
+[[case]]
+id = "many-digits"
+ledger = "default.beancount"
+input = { account = "Assets:Bank:Savings" }
+where = "account = 'Assets:Bank:Savings'"
+account = "account = 'Assets:Bank:Savings'"
+
+[[case]]
+id = "nothing-selected"
+ledger = "default.beancount"
+input = { payee_contains = "nobody at all" }
+where = "payee ~ 'nobody at all'"
+
+[[case]]
+id = "custom-roots-everything"
+ledger = "custom-roots.beancount"
+input = {}
+where = "TRUE"
+
+[[case]]
+id = "custom-roots-expenses"
+ledger = "custom-roots.beancount"
+input = { account_kind = "Expenses" }
+where = "root(account, 1) = 'Ausgaben'"
+
+[[case]]
+id = "account-contains-broker"
+ledger = "default.beancount"
+input = { account_contains = "broker" }
+where = "account ~ 'broker'"
+
+[[case]]
+id = "tags-contain-trav"
+ledger = "default.beancount"
+input = { tags_contain = "trav" }
+where = "findfirst('trav', tags) IS NOT NULL"
+
+[[case]]
+id = "links-contain-pay"
+ledger = "default.beancount"
+input = { links_contain = "pay" }
+where = "findfirst('pay', links) IS NOT NULL"
+
+[[case]]
+id = "meta-memo-weekend"
+ledger = "default.beancount"
+input = { meta_key = "memo", meta_value = "weekend" }
+where = "entry_meta('memo') = 'weekend'"
+
+[[case]]
+id = "documents-with"
+ledger = "default.beancount"
+input = { docs = "with" }
+where = "entry_meta('document') IS NOT NULL"
