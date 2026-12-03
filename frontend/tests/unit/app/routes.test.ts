@@ -2,7 +2,9 @@
 // A-transactions.md Part B, B.1.3; the technical review's T1): where a path without a usable workspace goes once the
 // open workspace is known, what the shell draws for a route, and when a move asks about unsaved edits.
 import { describe, expect, it } from 'vitest'
+import { createMemoryHistory } from 'vue-router'
 
+import { createAppRouter } from '../../../src/app/router'
 import { leaveAsks, pagePath, rehomeTarget, routeView } from '../../../src/app/routes'
 import { pageById } from '../../../src/app/shell/pages'
 
@@ -51,6 +53,8 @@ describe('[ADR-0018] routeView: what the shell draws for a route', () => {
   it('rehomes a route with no workspace, and draws nothing while no workspace is open', () => {
     expect(routeView(OPEN, { name: 'rehome', params: {} })).toBe('rehome')
     expect(routeView(null, page(OPEN))).toBe('rehome')
+    // the router's start, before its first navigation: no workspace named, so never the card (S0221)
+    expect(routeView(OPEN, { name: undefined, params: {} })).toBe('rehome')
   })
 })
 
@@ -67,5 +71,22 @@ describe('[L9.M-3] [ADR-0035] leaveAsks: a move asks about unsaved edits', () =>
 
   it('asks nothing when only the query or hash changes (the page follows its query itself)', () => {
     expect(leaveAsks(at('accounts', OPEN), at('accounts', OPEN))).toBe(false)
+  })
+})
+
+describe('[ADR-0018] S0220 verifier V1, V3: the router and the rehome agree on what a workspace address is', () => {
+  it('an upper-case key is no workspace: the router does not match it as a page (V1)', async () => {
+    const router = createAppRouter(createMemoryHistory())
+    await router.push('/w/AAAAAAAAAAAAAAAA/accounts')
+    expect(router.currentRoute.value.name).toBe('rehome')
+    expect(routeView(OPEN, router.currentRoute.value)).toBe('rehome')
+  })
+
+  it('a trailing slash names the same page, its query kept (V3)', () => {
+    expect(rehomeTarget('/accounts/', { search: 'x' }, OPEN)).toEqual({
+      path: `/w/${OPEN}/accounts`,
+      query: { search: 'x' },
+    })
+    expect(rehomeTarget(`/w/${OTHER}/accounts/`, {}, OPEN)).toEqual({ path: `/w/${OTHER}/accounts`, query: {} })
   })
 })

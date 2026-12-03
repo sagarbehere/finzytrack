@@ -39,7 +39,7 @@ test.describe('[ADR-0018] [CAP-UI-ROUTER] the workspace routes, keyboard only', 
     await expect(page).toHaveURL(/\/w\/[0-9a-f]{16}\/accounts$/)
   })
 
-  test("another workspace's address shows no page and reads nothing of it; Tab and Enter go to the open one's page", async ({
+  test("an unregistered workspace's address shows the card, reads nothing of it; Tab and Enter go to the open one's page, focus on its heading", async ({
     page,
   }) => {
     await page.emulateMedia({ colorScheme: 'light' })
@@ -51,13 +51,18 @@ test.describe('[ADR-0018] [CAP-UI-ROUTER] the workspace routes, keyboard only', 
       if (new URL(r.url()).pathname.startsWith(`/api/w/${other}/`)) asked.push(r.url())
     })
     await page.goto(`/w/${other}/accounts`)
-    await expect(page.getByRole('heading', { level: 1 })).toHaveText('This page belongs to another workspace.')
+    const heading = page.getByRole('heading', { level: 1 })
+    await expect(heading).toHaveText('This link names a workspace that is not on this computer.')
+    await expect(heading).toBeFocused() // the card's heading, focus being nowhere else (O7)
     await checkA11y(page)
+    // S0220 verifier V6: reached by Tab, as a keyboard user does
     const go = page.getByRole('button', { name: /^Go to Accounts in / })
-    await go.focus()
+    for (let i = 0; i < 20 && !(await go.evaluate((el) => el === document.activeElement)); i += 1)
+      await page.keyboard.press('Tab')
     await expect(go).toBeFocused()
     await page.keyboard.press('Enter')
-    await expect(page.getByRole('heading', { level: 1 })).toHaveText('Accounts')
+    await expect(heading).toHaveText('Accounts')
+    await expect(heading).toBeFocused() // S0220 verifier V4: never the body
     expect(new URL(page.url()).pathname).toBe(`/w/${key}/accounts`)
     expect(asked).toEqual([])
   })

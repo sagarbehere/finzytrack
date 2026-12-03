@@ -5,11 +5,19 @@
 import { useQuery } from '@tanstack/vue-query'
 import { computed, type ComputedRef, type Ref } from 'vue'
 
+import type { WorkspacesData } from '../../api/schemas'
+
 import { readQuery, useApi } from '../../api/client'
 import { AppError, clientError } from '../../api/errors'
 import { switcherView, type SwitcherView } from './switcher'
 
-export function useWorkspaces(open: Ref<boolean>): { view: ComputedRef<SwitcherView> } {
+/** `view`: the switcher list's view. `data`, `fetching`, `failed`: the raw read, for the workspace card (S0221). */
+export function useWorkspaces(open: Ref<boolean>): {
+  view: ComputedRef<SwitcherView>
+  data: ComputedRef<WorkspacesData | undefined>
+  fetching: ComputedRef<boolean>
+  failed: ComputedRef<boolean>
+} {
   const query = useQuery({
     ...readQuery(useApi(), '/api/workspaces', {}),
     enabled: open,
@@ -23,5 +31,8 @@ export function useWorkspaces(open: Ref<boolean>): { view: ComputedRef<SwitcherV
   })
   return {
     view: computed(() => switcherView(query.data.value, failure.value, query.isFetching.value)),
+    data: computed(() => query.data.value),
+    fetching: computed(() => query.isFetching.value),
+    failed: computed(() => failure.value !== null),
   }
 }

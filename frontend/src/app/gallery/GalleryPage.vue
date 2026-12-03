@@ -9,7 +9,6 @@ import {
   ArrowLeft,
   ArrowRight,
   Bell,
-  ChartColumn,
   ChevronDown,
   LayoutDashboard,
   List,
@@ -50,7 +49,6 @@ const NAV = [
   { label: 'Accounts', icon: Wallet },
   { label: 'Budgets', icon: Target },
   { label: 'Investments', icon: TrendingUp },
-  { label: 'Query', icon: ChartColumn },
   { label: 'AI Assistant', icon: Sparkles },
 ]
 const CURRENT = 'Accounts'

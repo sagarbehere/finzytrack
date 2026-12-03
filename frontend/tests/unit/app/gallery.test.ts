@@ -39,9 +39,8 @@ describe('[S0170] the design gallery', () => {
       'Accounts',
       'Budgets',
       'Investments',
-      'Query',
       'AI Assistant',
-    ])
+    ]) // S0221 (S0220 verifier V5): Query left the sidebar (visual-language §5)
     expect(nav.get('a[aria-current="page"]').text()).toBe('Accounts')
     const header = wrapper.get('header')
     for (const label of ['Back', 'Forward', 'Notifications', 'Theme'])

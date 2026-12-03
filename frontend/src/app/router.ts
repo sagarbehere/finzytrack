@@ -30,6 +30,8 @@ const Nothing = { name: 'RehomePlaceholder', render: () => null }
 export function createAppRouter(history: RouterHistory): Router {
   const router = createRouter({
     history,
+    // a workspace key is lower-case hex: `/w/<KEY IN UPPER CASE>/…` is no workspace (S0220 verifier V1)
+    sensitive: true,
     routes: [
       ...ALL_PAGES.map((p) => ({
         path: `/w/:ws(${WORKSPACE_KEY_PATTERN})${p.path}`,

@@ -91,17 +91,63 @@ describe('[ADR-0018] [CAP-UI-ROUTER] every page lives under its workspace', () =
   })
 })
 
-describe("[ADR-0018] [INV-28] another workspace's address", () => {
-  it("shows that the page belongs to another workspace, never the open one's page, and reads nothing of it", async () => {
+describe("[ADR-0018] [INV-28] another workspace's address: the workspace card (S0221)", () => {
+  it("names the workspace, never shows the open one's page, and reads nothing of it; Go to focuses the page's heading (V4)", async () => {
     const { server, router, path } = await shell()
     await router.push(`/w/${B}/accounts`)
     await settle()
-    expect(mainText()).toContain('This page belongs to another workspace.')
-    expect(document.querySelector('main h1')?.textContent).not.toBe('Accounts')
+    expect(document.querySelector('main h1')?.textContent.trim()).toBe(
+      'This page belongs to the workspace “Business”, which is not open.',
+    )
+    expect(document.title).toBe('Accounts - Finzytrack') // unchanged (Part B, B.1.3)
     expect(server.sent.filter((s) => s.path.startsWith(`/api/w/${B}/`))).toEqual([])
+    expect(button('Open Business')).not.toBeNull()
     button('Go to Accounts in Personal')?.click()
     await settle()
     expect(path()).toBe(`/w/${A}/accounts`)
+    const heading = document.querySelector('main h1')
+    expect(heading?.textContent).toBe('Accounts')
+    expect(focused()).toBe(heading)
+  })
+
+  it('an unregistered key says it is not on this computer, and offers no Open', async () => {
+    const { router } = await shell()
+    await router.push('/w/ffffffffffffffff/accounts')
+    await settle()
+    expect(document.querySelector('main h1')?.textContent.trim()).toBe(
+      'This link names a workspace that is not on this computer.',
+    )
+    expect([...document.querySelectorAll('main button')].map((b) => b.textContent.trim())).toEqual([
+      'Go to Accounts in Personal',
+    ])
+  })
+
+  it('Open Business asks about unsaved edits first (Cancel sends nothing), then sends one press; the page opens after the switch', async () => {
+    const { server, router, path } = await shell({
+      'POST /api/workspaces/bbbbbbbbbbbbbbbb/open': [S.ASSESSING],
+      'GET /api/switch': [S.IDLE, S.ASSESSING, S.OPENED],
+    })
+    editor(ref(true))
+    void router.push(`/w/${B}/accounts`)
+    await settle()
+    // the move to the card itself asked first (T1): Discard to reach it
+    await answer('Discard')
+    editor(ref(true)) // more unsaved edits elsewhere on the page
+    button('Open Business')?.click()
+    await settle()
+    expect(question()?.textContent).toContain('Discard unsaved changes?')
+    expect(focused()?.textContent.trim()).toBe('Cancel')
+    await answer('Cancel')
+    expect(server.posts()).toEqual([])
+    button('Open Business')?.click()
+    await settle()
+    await answer('Discard')
+    expect(server.posts().map((p) => p.path)).toEqual(['/api/workspaces/bbbbbbbbbbbbbbbb/open'])
+    for (let i = 0; i < 3 && document.querySelector('main h1')?.textContent !== 'Accounts'; i += 1) {
+      await new Promise((resolve) => setTimeout(resolve, 600)) // the switch's 500 ms poll
+      await settle()
+    }
+    expect(path()).toBe(`/w/${B}/accounts`)
     expect(document.querySelector('main h1')?.textContent).toBe('Accounts')
   })
 })
@@ -174,5 +220,28 @@ describe('[CAP-WS-SWITCH] [ADR-0018] after a switch', () => {
     expect(path()).toBe(`/w/${B}/accounts`)
     expect(document.querySelector('main h1')?.textContent).toBe('Accounts')
     expect(wrapper.findComponent(EmptyPage).vm).not.toBe(before)
+  })
+
+  it("never shows the workspace card while the URL is replaced at a switch's end (S0220 verifier V2)", async () => {
+    const { router } = await shell({
+      'POST /api/workspaces/bbbbbbbbbbbbbbbb/open': [S.OPENED],
+      'GET /api/switch': [S.IDLE, S.OPENED],
+    })
+    let seen = false
+    const watch = new MutationObserver(() => {
+      if (document.body.textContent.includes('This page belongs to')) seen = true
+    })
+    watch.observe(document.body, { childList: true, subtree: true, characterData: true })
+    key('o', { metaKey: true })
+    await settle()
+    const row = [...document.querySelectorAll('[role="dialog"][aria-label="Workspaces"] button')].find((b) =>
+      b.textContent.includes('Business'),
+    ) as HTMLElement | undefined
+    row?.click()
+    await settle()
+    await settle()
+    watch.disconnect()
+    expect(router.currentRoute.value.fullPath).toBe(`/w/${B}/accounts`)
+    expect(seen).toBe(false)
   })
 })

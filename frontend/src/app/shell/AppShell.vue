@@ -41,7 +41,7 @@ import { dismissAllToasts, focusToasts, setToastRecorder } from '../../component
 import { abortLeaveQuestions, confirmLeaveAll, discardEdits } from '../../components/app/useUnsavedGuard'
 import { TooltipProvider } from '../../components/ui/tooltip'
 import BootScreen from '../boot/BootScreen.vue'
-import OtherWorkspace from '../pages/OtherWorkspace.vue'
+import WorkspaceCard from '../pages/WorkspaceCard.vue'
 import { pagePath, REHOME, rehomeTarget, routeView, routeWorkspace } from '../routes'
 import { useErrors } from '../errors'
 import { diagnosticsPort } from '../errors/diagnostics'
@@ -68,6 +68,7 @@ import TopBar from './TopBar.vue'
 import { useUnsavedFlag } from './unsavedFlag'
 import { useShellActions } from './useShellActions'
 import { useShortcuts } from './useShortcuts'
+import { useWorkspaces } from './useWorkspaces'
 
 const boot = useBoot()
 const view = boot.view
@@ -241,10 +242,27 @@ watch(
   },
   { immediate: true },
 )
-/** The other-workspace state's way back: the same page in the open workspace. */
+// S0221: the workspace card (Part B, B.1.3) for an address naming another workspace: the workspace list names it
+// (the switcher's app-scoped read, only while the card shows); Open <it> is the switcher's press (`openFromList`), its
+// refusal shown on the card; Go to <page> in <open workspace> leaves it, focus on that page's heading (S0220 verifier
+// V4: never the body).
+const cardShown = computed(() => ready.value !== null && pageView.value === 'other-workspace' && !rehoming.value)
+const cardList = useWorkspaces(cardShown)
+const cardRefusal = shallowRef<Strip | null>(null)
+watch(
+  () => route.fullPath,
+  () => {
+    cardRefusal.value = null
+  },
+)
 function toOpenWorkspace(): void {
   const page = ALL_PAGES.find((p) => p.id === route.name)
-  if (openKey.value !== null && page !== undefined) void router.push(pagePath(page, openKey.value))
+  if (openKey.value === null || page === undefined) return
+  void router.push(pagePath(page, openKey.value)).then(() =>
+    nextTick(() => {
+      main.value?.querySelector<HTMLElement>('h1[tabindex="-1"]')?.focus()
+    }),
+  )
 }
 watchEffect(() => {
   const q = quitScreen.value
@@ -309,14 +327,18 @@ watch(busy, (now) => {
 
 /** A row of the switcher list: a switch to its key, sent once (S0195's press) and only after the unsaved-edits question
  * was answered Discard (or there were none); a refusal shows in the list. */
-async function openFromList(key: string): Promise<void> {
+async function openFromList(
+  key: string,
+  refused: (strip: Strip) => void = (strip) => (listRefusal.value = strip),
+): Promise<void> {
   listRefusal.value = null
+  cardRefusal.value = null
   if (!(await confirmLeaveAll())) return
   // The user's Discard: no lost-edits notice for these edits, unless the press is refused and the page stays.
   const undo = discardEdits()
   sw.open(key, { retry: false }, (strip) => {
     undo()
-    listRefusal.value = strip
+    refused(strip)
   })
 }
 // The page is gone (a switch's or a quit's screen took it): a leave question about it ends, answered "stay".
@@ -482,10 +504,16 @@ useShortcuts(apple, run)
               <!-- S0220: the page only under the open workspace's address, keyed by it (T1); nothing while the route
                    is placed -->
               <RouterView v-if="pageView === 'page' && !rehoming" :key="ready.key ?? ''" />
-              <OtherWorkspace
+              <WorkspaceCard
                 v-else-if="pageView === 'other-workspace' && !rehoming"
+                :target="routeWorkspace(route) ?? ''"
                 :page="route.meta.title ?? ''"
                 :workspace="ready.workspace.name"
+                :list="cardList.data.value"
+                :fetching="cardList.fetching.value"
+                :failed="cardList.failed.value"
+                :refusal="cardRefusal"
+                @open="void openFromList($event, (strip) => (cardRefusal = strip))"
                 @go="toOpenWorkspace()"
               />
             </template>

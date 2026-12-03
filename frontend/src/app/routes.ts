@@ -39,7 +39,9 @@ export function rehomeTarget(path: string, query: Query, open: string): { path: 
     ws = key
     rest = prefixed[2] ?? '/'
   }
-  const page = ALL_PAGES.find((p) => p.path === rest)
+  // a trailing slash names the same page (S0220 verifier V3): `/accounts/` is `/accounts`
+  const trimmed = rest.length > 1 ? rest.replace(/\/+$/, '') : rest
+  const page = ALL_PAGES.find((p) => p.path === trimmed)
   return page === undefined ? { path: pagePath(HOME, ws), query: {} } : { path: pagePath(page, ws), query }
 }
 
@@ -53,8 +55,10 @@ export type RouteView = 'page' | 'other-workspace' | 'rehome'
 
 /** What the shell draws for `route` while `open` is the open workspace (null: none yet). */
 export function routeView(open: string | null, route: RouteFacts): RouteView {
-  if (open === null || route.name === REHOME) return 'rehome'
-  return routeWorkspace(route) === open ? 'page' : 'other-workspace'
+  const ws = routeWorkspace(route)
+  // the rehome route, and the router's start before its first navigation (no route matched yet), name no workspace
+  if (open === null || route.name === REHOME || ws === null) return 'rehome'
+  return ws === open ? 'page' : 'other-workspace'
 }
 
 /** Whether a move from `from` to `to` asks about unsaved edits: another page, or the same page in another workspace

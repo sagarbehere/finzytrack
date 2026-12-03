@@ -5946,7 +5946,7 @@ id = "CAP-UI-ROUTER"
 area = "Shell and cross-cutting UI"
 capability = "Per-route scroll restoration of the main pane; document title \"<page> - Finzytrack\""
 v04 = "keep"
-v04_note = "(review:L8v §2.5 #13) S0175: the window title \"<page> - Finzytrack\" (a boot screen's heading while it shows) built; per-route scroll restoration not yet. **S0220 (ADR-0018):** every page at `/w/<workspace key><path>`; a path without a workspace (v0.3's paths, `/`, `/analyze`) rehomed to the open workspace with its query; another workspace's address shows no page and reads nothing; the unsaved guard also asks when the URL's workspace changes; the page view keyed by the open workspace; after a switch the URL follows the opened workspace."
+v04_note = "(review:L8v §2.5 #13) S0175: the window title \"<page> - Finzytrack\" (a boot screen's heading while it shows) built; per-route scroll restoration not yet. **S0220 (ADR-0018):** every page at `/w/<workspace key><path>`; a path without a workspace (v0.3's paths, `/`, `/analyze`) rehomed to the open workspace with its query; another workspace's address shows no page and reads nothing; the unsaved guard also asks when the URL's workspace changes; the page view keyed by the open workspace; after a switch the URL follows the opened workspace. **S0221:** the workspace card: another workspace's address names it (\"This page belongs to the workspace “A”, which is not open.\") with Open A (the switcher's press, the unsaved question first) and Go to <page> in <open workspace>; an unregistered key says it is not on this computer; routes are case-sensitive; a trailing slash names the same page."
 status = "partial"
 milestone = "M2"
 release_blocking = "yes"
@@ -5956,8 +5956,8 @@ legacy_entry = "`router/index.ts:98-152`"
 demo = "no"
 backlog = []
 adrs = []
-code = ["frontend/src/app/router.ts", "frontend/src/app/shell/AppShell.vue", "frontend/src/app/routes.ts", "frontend/src/app/pages/OtherWorkspace.vue"]
-tests = ["frontend/tests/unit/app/shell/shell.test.ts", "frontend/e2e/shell.spec.ts", "frontend/tests/unit/app/routes.test.ts", "frontend/tests/unit/app/shell/workspaceRoutes.test.ts", "frontend/e2e/workspaceRoutes.spec.ts"]
+code = ["frontend/src/app/router.ts", "frontend/src/app/shell/AppShell.vue", "frontend/src/app/routes.ts", "frontend/src/app/pages/WorkspaceCard.vue", "frontend/src/app/pages/workspaceCard.ts"]
+tests = ["frontend/tests/unit/app/shell/shell.test.ts", "frontend/e2e/shell.spec.ts", "frontend/tests/unit/app/routes.test.ts", "frontend/tests/unit/app/shell/workspaceRoutes.test.ts", "frontend/e2e/workspaceRoutes.spec.ts", "frontend/tests/unit/app/workspaceCard.test.ts"]
 
 [[capability]]
 id = "CAP-APP-OFFLINE"
