@@ -1,0 +1,59 @@
+# ADR-0073: Operations are the contract; MCP first; apply with a trail and undo
+
+This record amends ADR-0033 (one AI assistant over shared capabilities) and rewords INV-13.
+
+- **Status:** Accepted (owner, 2026-12-03, in session)
+- **Date:** 2026-12-03
+- **Deciders:** owner; written up by the orchestrator
+- **Area:** architecture, AI, MCP, process
+
+## Context
+
+The re-plan (ADR-0072) asked how the AI assistant and outside agents (Claude Desktop, Hermes, others over MCP) should work.
+
+The owner's goals: AI must be "highly capable"; what it does must also be doable by hand (AI is optional); and it must not need different handling per client. On approval the owner said "most users will just blindly click 'Okay' or 'Accept' and then if they later find something is off, they need to be able to figure out what, when, and why and how to prevent it from happening again". On the interface: "let's not tie the MCP content/architecture so tightly to the UI views that if the UI views change, the MCP needs to be changed". And: "when I built v0.3, my intention was: The backend provides all the durable operations. The frontend is just on possible UI that makes the backend's operations easy to use for a human being and later there could be other UIs."
+
+## Decision
+
+Owner, 2026-12-03, in session: "I agree with the recommendation about amending INV-13. Yes to 'MCP first', the approval model, and operations an the contract." Then, to the per-vertical order: "Yes, record it and start the shared-layer design".
+
+1. **Domain operations are the contract.** Every durable action is a backend operation named by what it does in the domain (for example `accounts.create`, `transactions.add`, `import.parse_file`, `import.rules.create`, `reconcile.find_gaps`, `dashboards.validate`, `query.run`).
+   - Operations are stable and versioned, and come at two levels: fine-grained, plus a few task-level ones that suit agents.
+   - The UI screens, the MCP server and the built-in assistant are thin clients over them. A screen redesign changes no operation.
+   - Operations are designed as a clean domain contract and tested directly; the MCP layer is generated from them.
+2. **MCP first.** The MCP server comes before the built-in assistant. Outside agents get the chat UI, attachments and model choice for free.
+   - Files are passed by path and parsed by Finzytrack, or uploaded first in headless mode.
+   - Rich review (reconciliation, diffs of many lines, dashboards) is Finzytrack's own UI.
+   - The built-in assistant comes later, as a thin client of the same operations.
+3. **The approval model, the same in every client.**
+   - Writes are two steps enforced by Finzytrack: a propose operation returns a plan with a plain-language summary and a diff, and `apply(plan)` commits it through the write-safety core. A client's own tool approval, where it exists, is the human check.
+   - Every applied change set is recorded in an **activity trail**: who (which agent or client), when, why (the request and the stated reason), what (the diff) and from which files. Each has a one-click **Undo**.
+   - A change that breaks a reconciled balance (a statement's balance assertion) is flagged in the trail and the app.
+   - No proposals inbox by default.
+4. **INV-13 reworded:** see `design/INVARIANTS.md`. An AI change is applied only by an explicit apply call naming the server's plan; every applied change is recorded in the trail and can be undone.
+5. **The per-vertical order:**
+   - (1) operations with tests;
+   - (2) MCP exposure, so the owner uses the vertical through an agent at once;
+   - (3) human UI: first the screens AI cannot replace (overviews, dashboards, review and diff tables, reconciliation, the activity trail with Undo), then the manual entry and edit forms and the rule editor, made pleasant.
+   - **A vertical is done only when both the AI path and the manual path work;** the release needs every vertical done. The trail, Undo and the reconciled-balance guard exist before the first agent write.
+6. **AI priorities** (owner, 2026-12-03):
+   - (1) import, including natural-language entry and AI-written parsing rules for CSV/XLS/XLSX statements (the manual rule editor stays and improves); brokerage import waits for investments;
+   - (2) dashboards: create and validate;
+   - (3) reconciliation: "Here's a statement. Figure out why the Finzytrack balance for that account is wrong and do the needful", ending in a screen of the missing transactions;
+   - (4) create, edit and delete accounts, currencies and the like.
+   All of the earlier capability list stays (questions, find what is missing, import from anything, investments from statements, categorize, natural-language entry, dashboards, rules and cleanup, multi-step work).
+
+## Unchanged from ADR-0033
+
+- Figures come from tools.
+- Untrusted content is marked.
+- Approvals are bound to server state (plan id and preview hash).
+- Bring-your-own provider and local models.
+- AI is off until a provider is configured, with a per-workspace switch (ADR-0021).
+- INV-15: the AI may create an account the user asked for by name; it never invents account names itself.
+
+## Consequences
+
+- The shared layer (ADR-0072) includes the operations contract, the MCP adapter, the activity trail, Undo and the reconciled-balance guard.
+- BL-0013 (INV-13's enforcement) changes scope to the plan binding plus the trail and undo tests.
+- Capability rows for the assistant and MCP are re-planned in the new plan.

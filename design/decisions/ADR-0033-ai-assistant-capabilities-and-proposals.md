@@ -42,3 +42,6 @@ In v0.3 the AI was a parallel application: its tools re-implemented paths the UI
 ## References
 
 review:13 §1–§3, §5; review:25 §4.2, §9.5; ADR-0014, ADR-0021, ADR-0034, ADR-0043; INV-09, INV-13; CAP-AI-PROPOSALS, CAP-AI-LEDGER-WRITES, CAP-RECON-ASSISTANT, CAP-AI-ATTACH-INTENT.
+
+## Amendment of 2026-12-03 (ADR-0073)
+Operations are the contract and the UI, MCP and the assistant are clients of them; MCP comes before the built-in assistant; writes are proposed and then applied by an explicit apply call, with an activity trail and Undo; INV-13 is reworded. "Proposals are never auto-applied" now reads as INV-13 states it. See ADR-0073.

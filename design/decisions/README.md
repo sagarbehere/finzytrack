@@ -88,6 +88,7 @@ This folder holds the architecture decision records of Finzytrack v0.4: why the 
 | [ADR-0070](ADR-0070-the-engines-placeholder-mode.md) | The engine's placeholder mode (cloud files on Windows) | Accepted (owner, 2026-11-22; S0149) | 2026-11-22 | write path, data safety, platforms |
 | [ADR-0071](ADR-0071-keyboard-first-and-designs-shown-before-built.md) | Keyboard first, and every large GUI design shown before it is built | Accepted (owner, 2026-11-29) | 2026-11-29 | frontend, UX, process |
 | [ADR-0072](ADR-0072-re-plan-to-parity.md) | Re-plan v0.4.0 to parity, lighter review, parallel verticals | Accepted (owner, 2026-12-03) | 2026-12-03 | scope, process, sequencing |
+| [ADR-0073](ADR-0073-operations-first-mcp-first.md) | Operations are the contract; MCP first; apply with a trail and undo | Accepted (owner, 2026-12-03) | 2026-12-03 | architecture, AI, MCP, process |
 
 ## Template
 

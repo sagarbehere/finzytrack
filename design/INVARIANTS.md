@@ -87,9 +87,9 @@ Origin: accepted by the owner as a starting point on 2026-10-24 (review:20 §2),
 - **Status:** enforced
 
 ### INV-13: AI changes are proposals
-- **Rule:** AI changes are proposals: server-bound, previewed and confirmed. A ledger, rule or dashboard change is never auto-applied.
-- **Why:** An AI model can be wrong or steered by injected content (review:13).
-- **Enforced by:** planned: proposal binding tests (tamper, replay, stale).
+- **Rule:** AI changes are proposals: server-bound and previewed. A ledger, rule or dashboard change by an AI, built-in or outside (MCP), is applied only by an explicit apply call naming the server's plan, and every applied change is recorded in the activity trail (who, when, why, what, from which files) and can be undone (ADR-0073, owner 2026-12-03).
+- **Why:** An AI model can be wrong or steered by injected content (review:13), and users approve without reading; a trail and undo keep a wrong change findable and reversible.
+- **Enforced by:** planned: proposal binding tests (tamper, replay, stale); a test that every applied AI change has a trail entry and an undo.
 - **Status:** pending (BL-0013, by M9)
 
 ### INV-14: Import never silently drops or guesses
