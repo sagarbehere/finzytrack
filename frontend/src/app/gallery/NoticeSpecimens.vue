@@ -44,6 +44,7 @@ const detailsOpen = ref(false)
 const loadErrors: BandNotice = {
   id: 'load-errors',
   tone: 'warning',
+  rank: 'data',
   title: loadErrorsTitle(TOTAL),
   body: 'Finzytrack shows what it could read.',
   action: {
@@ -56,18 +57,21 @@ const loadErrors: BandNotice = {
 const failedCheck: BandNotice = {
   id: 'focus-check',
   tone: 'warning',
+  rank: 'data',
   title: 'Finzytrack could not show the latest version of your ledger.',
   body: 'Beancount cannot load your ledger (main.beancount). Fix the ledger until bean-check passes, then refresh.',
 }
 const lost: BandNotice = {
   id: 'lost',
   tone: 'warning',
+  rank: 'data',
   title: 'Unsaved changes in Household were lost.',
   body: 'The window was closed or reloaded before they were saved.',
 }
 const undone = (name: string): BandNotice => ({
   id: `undone-${name}`,
   tone: 'info',
+  rank: 'data',
   title: `Finzytrack undid an interrupted save in ${name}.`,
   body: '',
 })
@@ -99,8 +103,9 @@ const DRIVE_WORDS = {
     "this computer. For full protection, keep your ledger on your computer's own disk.",
 }
 const usb = band(driveBandNotices('gallery', [{ key: 'save.best_effort_drive', text: DRIVE_WORDS.drive }]))
-// In the order the shell's band receives them (S0212 verifier Q1): the open's answer brings the drive notices, then
-// the load errors are read, then a focus check fails
+// Shown in the order the shell's band receives them (the open's answer brings the drive notices, then the load errors
+// are read, then a focus check fails); the band puts the data notices first (S0212 fix round 2; owner, 2026-12-03:
+// "Data notices first (Recommended)"), so the share's notice folds behind "1 more notice"
 const share = band([
   ...driveBandNotices('gallery', [
     { key: 'save.best_effort_windows', text: DRIVE_WORDS.windows },
@@ -183,7 +188,7 @@ const copyKey = isApplePlatform() ? '⌘C' : 'Ctrl+C'
       </section>
       <section aria-labelledby="g-notices-share" class="overflow-hidden rounded-lg border border-border">
         <h4 id="g-notices-share" class="px-3 py-1.5 text-xs font-semibold text-muted-foreground">
-          A ledger on a Windows network share, then load errors and a failed check, in the shell's order: "1 more
+          A ledger on a Windows network share, with load errors and a failed check: data notices first, then "1 more
           notice"
         </h4>
         <NoticeStore :notices="share"><NoticeBand /></NoticeStore>

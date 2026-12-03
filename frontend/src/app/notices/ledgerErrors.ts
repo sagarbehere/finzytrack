@@ -80,6 +80,7 @@ export function useLedgerErrors(ws: string): LedgerErrors {
       notices.show({
         id,
         tone: 'warning',
+        rank: 'data',
         title: loadErrorsTitle(d.total),
         body: 'Finzytrack shows what it could read.',
         signature: String(d.total),

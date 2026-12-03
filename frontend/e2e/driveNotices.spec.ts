@@ -105,4 +105,28 @@ test.describe('[CAP-NOTIFY-SERVER] [INV-33] the drive notices follow the workspa
     await expect(notice(page, SHARE_TITLE)).toHaveCount(1)
     await expect(notice(page, USB_TITLE)).toHaveCount(0)
   })
+
+  // S0212 fix round 2 (owner, 2026-12-03: "Data notices first (Recommended)"): the load errors arrive after the drive
+  // notice (their read follows the open) and still come first
+  test('the load errors, read after the open, show above the drive notice', async ({ page }) => {
+    await serve(page, 'GET', '**/api/boot', [bootOnUsb()])
+    await serve(page, 'GET', '**/api/switch', [S.IDLE])
+    await page.route('**/api/w/*/ledger/errors*', async (route) => {
+      const ws = /\/api\/w\/([^/]+)\//.exec(new URL(route.request().url()).pathname)?.[1] ?? null
+      const error = {
+        id: 1,
+        source_file: '/books/Personal/main.beancount',
+        line_number: 3,
+        message: 'Bad.',
+        error_type: 'ValidationError',
+      }
+      await route.fulfill({ json: { data: { total: 1, errors: [error] }, meta: { ...META, workspace_id: ws } } })
+    })
+    await page.goto('/accounts')
+    await active(page)
+    const band = page.getByRole('status').filter({ hasText: /Your ledger has 1 error\.|can't replace files/ })
+    await expect(band).toHaveCount(2)
+    await expect(band.nth(0)).toContainText('Your ledger has 1 error.')
+    await expect(band.nth(1)).toContainText(USB_TITLE)
+  })
 })

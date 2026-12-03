@@ -57,6 +57,7 @@ describe('[BL-0097] the notice at the next start', () => {
       {
         id: 'unsaved-lost',
         tone: 'warning',
+        rank: 'data', // S0212 fix round 2: lost edits are about the ledger's data
         title: 'Unsaved changes in Home Books were lost.',
         body: 'The window was closed or reloaded before they were saved.',
       },

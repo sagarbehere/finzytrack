@@ -39,8 +39,15 @@ function mountBand(notices: Notices) {
 const notice = (n: number) => ({
   id: `n${String(n)}`,
   tone: 'warning' as const,
+  rank: 'data' as const,
   title: `Notice ${String(n)}.`,
   body: '',
+})
+const advice = (n: number) => ({
+  ...notice(n),
+  id: `a${String(n)}`,
+  rank: 'advice' as const,
+  title: `Advice ${String(n)}.`,
 })
 const statuses = () =>
   [...document.querySelectorAll('[role="status"]')].map((e) => e.querySelector('strong')?.textContent)
@@ -246,5 +253,93 @@ describe('[CAP-NOTIFY-SERVER] [INV-33] [INV-18] verifier round 1 (S0207)', () =>
     notices.withdraw('n2')
     for (let i = 0; i < 4; i += 1) await nextTick()
     expect(document.activeElement?.closest('[role="status"]')?.textContent).toContain('Notice 1.')
+  })
+})
+
+// S0212 fix round 2 (owner, 2026-12-03: "Data notices first (Recommended)"): notices about the ledger's data rank above
+// advisories (the drive notices); within a rank, arrival order; the cap and "N more notices" after the order.
+describe('[CAP-NOTIFY-SERVER] [INV-10] [INV-33] data notices first, then advisories', () => {
+  it('a data notice that arrives while advisories fill the band shows within the cap; the last advisory folds', async () => {
+    const notices = createNotices()
+    for (const n of [1, 2, 3]) notices.show(advice(n))
+    mountBand(notices)
+    notices.show(notice(1))
+    await nextTick()
+    expect(statuses()).toEqual(['Notice 1.', 'Advice 1.', 'Advice 2.'])
+    expect(buttonNamed('1 more notice')).not.toBeNull()
+    buttonNamed('1 more notice')?.click()
+    await nextTick()
+    expect(statuses()).toEqual(['Notice 1.', 'Advice 1.', 'Advice 2.', 'Advice 3.'])
+  })
+
+  it('within a rank, arrival order: data in arrival order, then advice in arrival order', () => {
+    const notices = createNotices()
+    for (const n of [advice(1), notice(1), advice(2), notice(2)]) notices.show(n)
+    mountBand(notices)
+    expect(statuses()).toEqual(['Notice 1.', 'Notice 2.', 'Advice 1.'])
+  })
+
+  it('a replaced notice keeps its place within its rank @regression-guard', () => {
+    const notices = createNotices()
+    for (const n of [notice(1), notice(2), advice(1)]) notices.show(n)
+    notices.show({ ...notice(1), title: 'Notice 1, again.' })
+    mountBand(notices)
+    expect(statuses()).toEqual(['Notice 1, again.', 'Notice 2.', 'Advice 1.'])
+  })
+
+  it('a data notice that arrives inside the cap is not put on the live line; the advisory it folds is not either', async () => {
+    const notices = createNotices()
+    for (const n of [1, 2, 3]) notices.show(advice(n))
+    mountBand(notices)
+    notices.show({ ...notice(1), title: 'Your ledger has 2 errors.' })
+    await nextTick()
+    const live = document.querySelector('p[aria-live="polite"]')?.textContent ?? ''
+    expect(live).not.toContain('Your ledger has 2 errors.')
+    expect(live).not.toContain('Advice 3.')
+  })
+
+  it('an advisory that arrives behind a full band of data notices is announced politely @regression-guard', async () => {
+    const notices = createNotices()
+    for (const n of [1, 2, 3]) notices.show(notice(n))
+    mountBand(notices)
+    notices.show({ ...advice(1), title: 'Your ledger is on a network drive.' })
+    await nextTick()
+    expect(statuses()).toEqual(['Notice 1.', 'Notice 2.', 'Notice 3.'])
+    expect(document.querySelector('p[aria-live="polite"]')?.textContent).toContain('Your ledger is on a network drive.')
+  })
+
+  it('Dismiss of a data notice gives focus to the advisory that took its place', async () => {
+    const notices = createNotices()
+    for (const n of [advice(1), notice(1)]) notices.show(n)
+    mountBand(notices)
+    const dismiss = document.querySelectorAll<HTMLButtonElement>('button[aria-label="Dismiss"]')[0]
+    expect(dismiss?.closest('[role="status"]')?.textContent).toContain('Notice 1.')
+    dismiss?.focus()
+    dismiss?.click()
+    await nextTick()
+    await nextTick()
+    expect(document.activeElement?.closest('[role="status"]')?.textContent).toContain('Advice 1.')
+  })
+
+  it('an advisory that holds focus and is folded by an arriving data notice gives focus to "1 more notice"', async () => {
+    const notices = createNotices()
+    for (const n of [1, 2, 3]) notices.show(advice(n))
+    mountBand(notices)
+    const third = document.querySelectorAll<HTMLButtonElement>('button[aria-label="Dismiss"]')[2]
+    third?.focus()
+    notices.show(notice(1))
+    for (let i = 0; i < 4; i += 1) await nextTick()
+    expect(document.activeElement).toBe(buttonNamed('1 more notice'))
+  })
+
+  it('an advisory that holds focus and stays within the cap keeps it when a data notice arrives @regression-guard', async () => {
+    const notices = createNotices()
+    for (const n of [1, 2]) notices.show(advice(n))
+    mountBand(notices)
+    const first = document.querySelectorAll<HTMLButtonElement>('button[aria-label="Dismiss"]')[0]
+    first?.focus()
+    notices.show(notice(1))
+    for (let i = 0; i < 4; i += 1) await nextTick()
+    expect(document.activeElement).toBe(first)
   })
 })

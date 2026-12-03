@@ -71,12 +71,12 @@ export function useSwitch(): UseSwitch {
       underWay = now
       for (; shown < data.notices.length; shown += 1) {
         const title = data.notices[shown]?.text ?? ''
-        notices.show({ id: `switch-notice-${String(shown)}`, tone: 'info', title, body: '' })
+        notices.show({ id: `switch-notice-${String(shown)}`, tone: 'info', rank: 'data', title, body: '' })
       }
       const acted = data.end?.outcome === 'OPENED' ? data.end.acted : null
       if (acted !== null && !actedShown) {
         actedShown = true
-        notices.show({ id: 'switch-acted', tone: 'info', title: acted.text, body: acted.cause ?? '' })
+        notices.show({ id: 'switch-acted', tone: 'info', rank: 'data', title: acted.text, body: acted.cause ?? '' })
       }
     },
     { immediate: true },

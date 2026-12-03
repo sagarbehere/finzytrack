@@ -174,6 +174,7 @@ describe('[BL-0323] [CAP-DATA-EXTERNAL-EDIT] the focus check', () => {
     s.pending[0]?.refuse(409, 'MIRROR_NOT_UPDATED', 'conflict')
     await done
     expect(band(s)).toEqual([['words of MIRROR_NOT_UPDATED', 'next']])
+    expect(s.notices.band.value[0]?.rank).toBe('data') // S0212 fix round 2: above the advisories
     expect(s.errors.notices.value).toEqual([]) // never the error path: no dialog, no toast
     done = s.check.run('refresh')
     await settle()

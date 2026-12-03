@@ -49,6 +49,7 @@ describe('[CAP-NOTIFY-SERVER] the drive notices', () => {
     for (const [n, told] of band.map((b, i) => [b, [WINDOWS, SHARE][i]] as const)) {
       expect(`${n.title} ${n.body}`).toBe(told?.text)
       expect(n.tone).toBe('warning')
+      expect(n.rank).toBe('advice') // S0212 fix round 2: below the notices about the ledger's data
       expect(n.signature).toBe(told?.key)
       expect(n.action).toBeUndefined() // "Show me how" is BL-0368's
     }
@@ -117,7 +118,13 @@ describe('[CAP-NOTIFY-SERVER] the drive notices', () => {
 
   it("leaves the band's other notices alone", () => {
     const { notices, drives, ids } = rig()
-    notices.show({ id: `load-errors:${A}`, tone: 'warning', title: 'Your ledger has 2 errors.', body: '' })
+    notices.show({
+      id: `load-errors:${A}`,
+      tone: 'warning',
+      rank: 'data',
+      title: 'Your ledger has 2 errors.',
+      body: '',
+    })
     drives.open(A, [DRIVE])
     drives.open(null, null)
     expect(ids()).toEqual([`load-errors:${A}`])

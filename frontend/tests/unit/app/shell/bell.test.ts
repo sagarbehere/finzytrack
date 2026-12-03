@@ -79,7 +79,7 @@ describe("[CAP-NOTIFY-PANEL] the bell lists the toasts and the dialog's errors",
 
   it('band notices are not entries @regression-guard', async () => {
     const { notices } = await shell()
-    notices.show({ id: 'x', tone: 'warning', title: 'A band notice.', body: '' })
+    notices.show({ id: 'x', tone: 'warning', rank: 'data', title: 'A band notice.', body: '' })
     await settle()
     expect(notices.items.value).toEqual([])
   })

@@ -6,8 +6,9 @@
 // shows the rest in place and becomes "Show fewer" (focus stays on it). When a notice that held focus goes (its
 // Dismiss, or its source withdrew it: a later check succeeded, the error count fell to 0), focus goes to the notice
 // that took its place, else the one above, else the page heading (or the main region); a notice that arrives by
-// itself never moves focus (INV-33). A notice that arrives behind the cap is read out once by a polite live line,
-// since its own line (a status) is not drawn (INV-18; S0207 verifier F5). Ledger words are text, never markup (INV-09).
+// itself never moves focus (INV-33), except that a focused notice folded behind the cap by a data notice ranked above
+// it gives focus to "N more notices" (S0212 fix round 2). The order is the store's: data notices, then advisories. A
+// notice that arrives behind the cap is read out once by a polite live line, since its own line (a status) is not drawn (INV-18; S0207 verifier F5). Ledger words are text, never markup (INV-09).
 import { TriangleAlert, X } from '@lucide/vue'
 import { computed, nextTick, ref, useTemplateRef, watch } from 'vue'
 
@@ -28,6 +29,7 @@ const moreLabel = computed(() =>
 )
 
 const band = useTemplateRef<HTMLElement>('band')
+const moreLine = useTemplateRef<HTMLElement>('more')
 
 /** The index of the notice line that holds focus, or -1. */
 function focusedLine(): number {
@@ -36,14 +38,20 @@ function focusedLine(): number {
 }
 
 // A notice that held focus went (Dismiss or its source): focus to the line that took its place, else the one above,
-// else the page heading. Read before the band changes, acted on after.
+// else the page heading. A notice that held focus and was folded behind the cap by a data notice ranked above it (S0212
+// fix round 2) is still there: focus to "N more notices", which shows it. Read before the band changes, acted on after.
 watch(
   all,
-  () => {
+  (_now, before) => {
     const index = focusedLine()
     if (index < 0) return
+    const id = (expanded.value ? before : before.slice(0, BAND_CAP))[index]?.id // the line that held focus
     void nextTick(() => {
       if (band.value?.contains(document.activeElement) === true) return
+      if (id !== undefined && all.value.some((n) => n.id === id)) {
+        moreLine.value?.querySelector<HTMLElement>('button')?.focus()
+        return
+      }
       const lines = band.value?.querySelectorAll<HTMLElement>('[role="status"]') ?? []
       const next = lines[index] ?? lines[index - 1]
       const target =
@@ -97,7 +105,11 @@ watch(all, (now, before) => {
         <X aria-hidden="true" />
       </IconButton>
     </div>
-    <div v-if="hidden > 0" class="bg-notice-warning text-notice-warning-foreground border-b px-7 py-1 text-sm">
+    <div
+      v-if="hidden > 0"
+      ref="more"
+      class="bg-notice-warning text-notice-warning-foreground border-b px-7 py-1 text-sm"
+    >
       <Button
         variant="link"
         size="sm"

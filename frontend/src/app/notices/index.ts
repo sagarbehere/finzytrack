@@ -5,7 +5,9 @@
 // - The band (S0207; the owner's pick P3a): a notice may carry an action (Show details) and a signature. Dismiss
 //   remembers the dismissed signature per id for the session, so `show` of the same signature shows nothing until it
 //   changes (v0.3's "dismissed per session by signature"), unless the caller asks `again` (a press asked for it);
-//   a notice with no signature is never remembered. `withdraw` removes a notice its source no longer reports.
+//   a notice with no signature is never remembered. `withdraw` removes a notice its source no longer reports. The band
+//   holds notices about the ledger's data first, then advisories, each rank in arrival order (S0212 fix round 2;
+//   owner, 2026-12-03: "Data notices first (Recommended)"); the cap applies after that order.
 // - The bell (S0207; the owner's pick P4a): each entry has a tone, a time from the injected clock (EP-10, IMP-0101), a
 //   body and facts (the code and a reference for a report). A notify of an id it holds replaces that entry, newest
 //   first and unread again (a repeat of a toast). Bounded at NOTIFICATION_HISTORY (INV-10) and pruned after
@@ -31,9 +33,23 @@ interface NoticeAction {
   readonly run: () => void
 }
 
+/** Where a band notice ranks (S0212 fix round 2; owner, 2026-12-03: "Data notices first (Recommended)"): `data`, a
+ * notice about the ledger's data (load errors, a failed focus check, lost edits, an undone save, what a recovery action
+ * did); `advice`, an advisory about the setup (the drive notices: saves there are best effort). Every notice states
+ * its own: there is no default. */
+export type NoticeRank = 'data' | 'advice'
+const RANK_ORDER: Readonly<Record<NoticeRank, number>> = { data: 0, advice: 1 }
+
+/** The band's order: data notices, then advisories; within a rank, arrival order (a stable sort). */
+function ranked(list: readonly BandNotice[]): readonly BandNotice[] {
+  return [...list].sort((a, b) => RANK_ORDER[a.rank] - RANK_ORDER[b.rank])
+}
+
 export interface BandNotice {
   readonly id: string
   readonly tone: 'warning' | 'error' | 'info'
+  /** Data notices first, then advisories (`NoticeRank`). */
+  readonly rank: NoticeRank
   /** One short sentence, shown first in bold. */
   readonly title: string
   readonly body: string
@@ -115,7 +131,7 @@ export function createNotices(limit = NOTIFICATION_HISTORY, now: () => number = 
         return
       }
       const at = band.value.findIndex((n) => n.id === notice.id)
-      band.value = at < 0 ? [...band.value, notice] : band.value.map((n, i) => (i === at ? notice : n))
+      band.value = ranked(at < 0 ? [...band.value, notice] : band.value.map((n, i) => (i === at ? notice : n)))
     },
     dismiss(id) {
       const notice = band.value.find((n) => n.id === id)

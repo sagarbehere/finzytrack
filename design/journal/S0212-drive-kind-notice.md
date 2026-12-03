@@ -1,7 +1,7 @@
 # S0212: the best-effort drive notice at open (M2 plan step 6c, BL-0166)
 
 ## Brief
-**Status:** hand-off; verifier round 1 answered (tests, docs and the gallery specimen), waiting for the owner's Q1 answer before landing. Written at base 1c21fd0e before any test or code (PROCESS.md §3 step 2), after `orient` on BL-0166, `drive_kind`, `best_effort_drive`, `BEST_EFFORT` and the notices. Input: the orchestrator's read-only draft brief (written at 64fd0c74); what it got wrong is listed under "The draft, checked" below.
+**Status:** hand-off; verifier round 1 answered (tests, docs and the gallery specimen), fix round 2 (the owner's Q1 answer: data notices first) handed to a fresh verifier round. Written at base 1c21fd0e before any test or code (PROCESS.md §3 step 2), after `orient` on BL-0166, `drive_kind`, `best_effort_drive`, `BEST_EFFORT` and the notices. Input: the orchestrator's read-only draft brief (written at 64fd0c74); what it got wrong is listed under "The draft, checked" below.
 
 ### The owner's answers this slice builds (quoted verbatim; recorded on BL-0166's row)
 - Where "Don't show again" is kept (owner, 2026-12-02, in session): **"This session only"**: no stored choice and no new write; the notice returns at the next app start, so spec §11's "for this ledger" wording changes with the slice.
@@ -86,6 +86,7 @@ ADR-0071 / IMP-0082 asks for a canvas for a large GUI design (a vertical's scree
 
 ## Decisions
 - "This session only" and "Both notices (Recommended)": the owner's (above).
+- The band's order (verifier round 1, Q1; owner, 2026-12-03, in session, to "Should advisory notices (drive type) rank below notices about your data?" with the options "Keep arrival order" and "Data notices first (Recommended)"): **"Data notices first (Recommended)"**. So each band notice states a rank (`NoticeRank`: `data` or `advice`, required, no default); the store keeps data notices first, then advisories, each in arrival order (a stable sort); the cap and "N more notices" apply after it. A notice that holds focus and is folded behind the cap by a data notice ranked above it gives focus to "N more notices" (agent decision: it is still there, and that button shows it; the other S0207 focus rules are unchanged).
 - D1-D8 (above): agent decisions. D7 (no second button; Dismiss is the session's "don't show again"): agent decision under the owner's standing preference for the cheapest option on cosmetic choices, decided by the orchestrator for this slice.
 - Nothing new is logged at the open (agent): the kinds would help a diagnosis little (the user sees the notice), and the open's log line is held content-free by its own test.
 - The decision log's `engine.open` table is not bumped (agent): the drives decide no outcome, so they are not among its inputs.

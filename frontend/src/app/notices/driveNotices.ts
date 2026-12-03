@@ -15,7 +15,14 @@ import type { BandNotice, Notices } from './index'
 export function driveBandNotices(ws: string, told: readonly DriveNotice[]): BandNotice[] {
   return told.map((n) => {
     const words = splitSentence(n.text)
-    return { id: `drive:${ws}:${n.key}`, tone: 'warning', title: words.title, body: words.body, signature: n.key }
+    return {
+      id: `drive:${ws}:${n.key}`,
+      tone: 'warning',
+      rank: 'advice',
+      title: words.title,
+      body: words.body,
+      signature: n.key,
+    }
   })
 }
 

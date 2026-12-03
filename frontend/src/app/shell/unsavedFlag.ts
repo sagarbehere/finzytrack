@@ -22,6 +22,7 @@ export function lostEditsNotice(flag: unknown): BandNotice | null {
   return {
     id: 'unsaved-lost',
     tone: 'warning',
+    rank: 'data',
     title: `Unsaved changes in ${name} were lost.`,
     body: 'The window was closed or reloaded before they were saved.',
   }

@@ -69,23 +69,24 @@ for (const theme of ['light', 'dark'] as const) {
     })
 
     // S0212 (BL-0166): the open's drive notices share the band's three lines and its Dismiss (for the session)
-    test('the drive notices: Windows, the share, then the load errors; "1 more notice"; Dismiss by keyboard', async ({
+    // S0212 fix round 2 (owner, 2026-12-03: "Data notices first (Recommended)"): the data notices rank first
+    test('data notices first: load errors, the failed check, then Windows; the share folds; Dismiss by keyboard', async ({
       page,
     }) => {
       const section = await openGallery(page, theme)
       const share = specimen(section, 'g-notices-share')
       const lines = share.getByRole('status')
       await expect(lines).toHaveCount(3)
-      await expect(lines.nth(0)).toContainText("On Windows, Finzytrack can't replace a file in one safe step.")
-      await expect(lines.nth(1)).toContainText('Your ledger is on a network drive.')
-      await expect(lines.nth(2)).toContainText('Your ledger has 120 errors.')
+      await expect(lines.nth(0)).toContainText('Your ledger has 120 errors.')
+      await expect(lines.nth(1)).toContainText('Finzytrack could not show the latest version of your ledger.')
+      await expect(lines.nth(2)).toContainText("On Windows, Finzytrack can't replace a file in one safe step.")
       await expect(share.getByRole('button', { name: '1 more notice' })).toBeVisible()
-      await share.getByRole('button', { name: 'Dismiss' }).first().focus()
+      const windows = share.getByRole('button', { name: 'Dismiss' }).nth(2)
+      await windows.focus()
       await page.keyboard.press('Enter')
       await expect(share).not.toContainText("On Windows, Finzytrack can't replace a file")
-      await expect(share.getByRole('button', { name: 'Dismiss' }).first()).toBeFocused() // the share's took its place
-      await expect(lines.nth(0)).toContainText('Your ledger is on a network drive.')
-      await expect(lines.nth(2)).toContainText('Finzytrack could not show the latest version of your ledger.')
+      await expect(lines.nth(2)).toContainText('Your ledger is on a network drive.')
+      await expect(share.getByRole('button', { name: 'Dismiss' }).nth(2)).toBeFocused() // the share's took its place
       await expect(share.getByRole('button', { name: /more notice/ })).toHaveCount(0)
       const usb = specimen(section, 'g-notices-usb')
       await expect(usb.getByRole('status')).toContainText('This drive (for example a USB stick or network share)')

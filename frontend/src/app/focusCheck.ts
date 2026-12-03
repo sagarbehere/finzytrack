@@ -106,6 +106,7 @@ export function createFocusCheck(deps: {
         {
           id: NOTICE_ID,
           tone: 'warning',
+          rank: 'data',
           title: error.message,
           body: error.nextStep,
           signature: `${error.code}\n${error.message}\n${error.nextStep}`,

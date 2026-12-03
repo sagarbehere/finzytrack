@@ -77,7 +77,7 @@ watchEffect(() => {
   const texts = boot.notices.value
   for (; shownBootNotices < texts.length; shownBootNotices += 1) {
     const title = texts[shownBootNotices] ?? ''
-    notices.show({ id: `boot-notice-${String(shownBootNotices)}`, tone: 'info', title, body: '' }) // once: a dismissed one stays dismissed
+    notices.show({ id: `boot-notice-${String(shownBootNotices)}`, tone: 'info', rank: 'data', title, body: '' }) // once: a dismissed one stays dismissed
   }
 })
 // S0198, S0203: the errors the app records from now on show as toasts or in the error dialog (ARCHITECTURE.md §6.4).

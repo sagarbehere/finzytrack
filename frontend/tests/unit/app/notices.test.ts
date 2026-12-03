@@ -13,6 +13,7 @@ import { TooltipProvider } from '../../../src/components/ui/tooltip'
 const warning = {
   id: 'ledger-errors',
   tone: 'warning',
+  rank: 'data',
   title: 'Your ledger has 2 errors.',
   body: 'Finzytrack shows what it could read.',
 } as const
@@ -114,9 +115,9 @@ describe('[CAP-NOTIFY-SERVER] band notices: actions, signatures, withdrawal (S02
   // must-not-pass: a notice with no signature (a switch's, the boot's) suppressed after a dismissal
   it('a notice with no signature is never remembered as dismissed @regression-guard', () => {
     const notices = createNotices()
-    notices.show({ id: 'switch-acted', tone: 'info', title: 'One', body: '' })
+    notices.show({ id: 'switch-acted', tone: 'info', rank: 'data', title: 'One', body: '' })
     notices.dismiss('switch-acted')
-    notices.show({ id: 'switch-acted', tone: 'info', title: 'Two', body: '' })
+    notices.show({ id: 'switch-acted', tone: 'info', rank: 'data', title: 'Two', body: '' })
     expect(notices.band.value.map((n) => n.title)).toEqual(['Two'])
   })
 
@@ -147,7 +148,7 @@ describe('[CAP-NOTIFY-SERVER] band notices: actions, signatures, withdrawal (S02
   it('a second Dismiss of the same notice changes nothing', () => {
     const notices = createNotices()
     notices.show(warning)
-    notices.show({ id: 'other', tone: 'info', title: 'Other', body: '' })
+    notices.show({ id: 'other', tone: 'info', rank: 'data', title: 'Other', body: '' })
     notices.dismiss('ledger-errors')
     const before = notices.band.value
     notices.dismiss('ledger-errors')
