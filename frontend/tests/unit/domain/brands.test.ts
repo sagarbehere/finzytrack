@@ -68,9 +68,32 @@ describe('[BL-0107] [INV-09] UntrustedText', () => {
   })
 })
 
+describe('[S0231] [INV-07] CivilDate', () => {
+  it.each(['2026-12-03', '2024-02-29', '2000-02-29', '0001-01-01'])('accepts %s', (wire) => {
+    expect(parseCivilDate(wire)).toBe(wire)
+  })
+
+  // must-not-pass: a day its month lacks, a time, a zone, another layout
+  it.each([
+    '2026-02-29',
+    '1900-02-29',
+    '2026-04-31',
+    '2026-13-01',
+    '2026-00-10',
+    '2026-01-00',
+    '2026-1-5',
+    '2026-12-03T00:00',
+    '2026-12-03Z',
+    '03.12.2026',
+    '',
+  ])('refuses %j', (wire) => {
+    expect(parseCivilDate(wire)).toBeNull()
+  })
+})
+
 // S0222 (A-transactions.md Part B, B.1.8): a `CivilDate` is a calendar date `YYYY-MM-DD` with no time or zone (INV-07),
 // a real one (S0231's input check is the same), kept as the text the server wrote.
-describe('[BL-0226] [INV-07] CivilDate', () => {
+describe('[BL-0226] [INV-07] CivilDate (S0222: year 0 too, as Python refuses it)', () => {
   it.each(['2026-12-03', '2024-02-29', '2000-02-29', '1999-12-31', '0001-01-01', '2026-04-30'])(
     'accepts %s',
     (wire) => {

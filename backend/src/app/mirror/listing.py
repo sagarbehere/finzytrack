@@ -1,0 +1,552 @@
+"""The app's list reads of the mirror: accounts, transactions by filter and sort, and the postings a total sums
+(`design/specs/shared-layer.md` §5; S0231). The operations are `app.accounts.operations` and
+`app.transactions.operations`; this module is their SQL, kept in `app.mirror` (ADR-0016: no other package opens SQLite).
+
+**A transaction is selected** when one of its postings satisfies every **posting filter** together (`account` exact
+or subtree, `account_contains`, `account_kind`, `currency`, `amount_min`, `amount_max`) and the transaction satisfies
+every **transaction filter** (dates, flag, payee, narration, tags, links, documents, `text`, `meta_key`/`meta_value`):
+shared-layer §5 "Every filter selects transactions", v0.3's `transaction_id IN (SELECT … FROM postings WHERE <all
+posting filters>)`. A selected transaction keeps all its postings.
+
+**A transaction is told apart** by its `transaction_id` **and** its metadata (`transaction_metadata_json`, which
+holds the entry's file and line), never by the id alone: two transactions may share an id (BL-0059: a repeated legacy
+`id` or import key), and grouping by the id would merge them and sum one the filter did not select. Stated limit: two
+transactions with the same id and the same metadata, file and line included (only a plugin can make them), are one
+here; the mirror's own transaction ordinal is BL-0388. A page's row is named by one of its postings' `posting_id`
+(the first that matched, or, sorting by amount, the one with the largest amount): unique, and the same for the same
+filter and sort in one generation.
+
+**Text** matches anywhere, ignoring the case of ASCII letters (SQLite's `LIKE`; stated limit: `É` and `é` differ),
+with `%` and `_` taken literally (`LIKE … ESCAPE '\\'`, every value bound). `text` searches the payee, the narration
+and every metadata value of the transaction and of its postings (a posting's `memo` or `ofx_memo` among them), never
+Beancount's location keys (`filename`, `lineno`) or its internal `__…` keys: a search for the ledger's file name would
+otherwise match every transaction.
+
+**Sort keys** (§5; SQ5): `date` (the ISO text), `payee` (its first `PAYEE_KEY_CHARS` characters, ASCII case ignored;
+no payee sorts as empty), `amount` (the largest absolute units amount among the postings that satisfy the posting
+filters, all of them when there are none, compared as SQLite REAL whatever the commodity: 100 USD and 100 INR sort
+together, a stated limit), each followed by the row's posting id. Every key is bounded, so every cursor a list
+hands out stays within the decoder's cap (S0230 V3): the payee key is a prefix by definition, the amount key is one
+posting's decimal text (`AMOUNT_KEY_CHARS` at most; a longer text is carried as no key, and the page after it is
+found by its row in the same generation).
+
+**Amounts are text** (INV-06): filters and sort keys cast them (`CAST(… AS REAL)`; stated limit: beyond about 15
+significant digits a bound may compare inexactly); a total is summed by the caller in `Decimal` from the text rows
+`posting_amounts` answers, never by SQL `SUM`.
+"""
+
+from __future__ import annotations
+
+import sqlite3
+from collections.abc import Sequence
+from dataclasses import dataclass
+from typing import Final, Literal
+
+from app.domain.text import UntrustedText
+from app.mirror.files import NotAMirrorError, require_table
+
+__all__ = [
+    "AMOUNT_KEY_CHARS",
+    "NAME_KEY_CHARS",
+    "PAYEE_KEY_CHARS",
+    "AccountRow",
+    "Docs",
+    "PostingAmount",
+    "PostingRow",
+    "Sort",
+    "Step",
+    "TransactionRow",
+    "TxnFilter",
+    "TxnPage",
+    "accounts_page",
+    "posting_amounts",
+    "transaction_count",
+    "transactions_page",
+]
+
+PAYEE_KEY_CHARS: Final = 200
+"""The payee sort compares this many characters (code points), so its cursor key is bounded."""
+NAME_KEY_CHARS: Final = 200
+"""The account list sorts by this many characters of the name, then the row, for the same reason."""
+AMOUNT_KEY_CHARS: Final = 64
+"""The longest amount text a cursor carries as its key; a longer one is found again by its row, in the same
+generation."""
+
+type Sort = Literal["date", "amount", "payee"]
+type Docs = Literal["with", "without", "at_least", "at_most"]
+type Key = int | str | None
+
+ESCAPE: Final = "\\"
+LOCATION_KEYS: Final = ("filename", "lineno")
+
+
+@dataclass(frozen=True, slots=True)
+class TxnFilter:
+    """The filters of shared-layer §5 (each None: not set). Text values are matched as the module's docstring says;
+    `amount_min` and `amount_max` are non-negative decimal texts, bounds excluded; dates are ISO and included."""
+
+    date_from: str | None = None
+    date_to: str | None = None
+    text: str | None = None
+    payee_contains: str | None = None
+    narration_contains: str | None = None
+    tags_contain: str | None = None
+    links_contain: str | None = None
+    tag: str | None = None
+    link: str | None = None
+    flag: str | None = None
+    account: str | None = None
+    account_subtree: bool = False
+    account_contains: str | None = None
+    account_kind: str | None = None
+    currency: str | None = None
+    amount_min: str | None = None
+    amount_max: str | None = None
+    docs: Docs | None = None
+    docs_count: int | None = None
+    meta_key: str | None = None
+    meta_value: str | None = None
+
+
+@dataclass(frozen=True, slots=True)
+class Step:
+    """Where a page starts: after (`forward`) or before the row whose sort key is `key` and whose posting id is
+    `row_id`."""
+
+    key: Key
+    row_id: int
+    forward: bool
+
+
+@dataclass(frozen=True, slots=True)
+class PostingRow:
+    account: UntrustedText
+    account_kind: str | None
+    amount: str | None
+    commodity: str | None
+    cost_amount: str | None
+    cost_commodity: str | None
+    cost_date: str | None
+    cost_label: UntrustedText | None
+    price_amount: str | None
+    price_commodity: str | None
+    metadata_json: UntrustedText | None
+
+
+@dataclass(frozen=True, slots=True)
+class TransactionRow:
+    row_id: int
+    key: Key
+    id: UntrustedText
+    content_hash: str
+    date: str
+    flag: str | None
+    payee: UntrustedText | None
+    narration: UntrustedText
+    tags_json: UntrustedText
+    links_json: UntrustedText
+    document_count: int
+    postings: tuple[PostingRow, ...]
+
+
+@dataclass(frozen=True, slots=True)
+class TxnPage:
+    """The page's transactions in the list's order, and whether rows come before its first and after its last."""
+
+    rows: tuple[TransactionRow, ...]
+    has_before: bool
+    has_after: bool
+
+
+@dataclass(frozen=True, slots=True)
+class PostingAmount:
+    """One posting a total sums: its canonical kind (`account_kind`; the root as written when the mirror has no
+    kind), its commodity and its amount as the ledger's decimal text."""
+
+    root: str
+    commodity: str
+    amount: str
+
+
+@dataclass(frozen=True, slots=True)
+class AccountRow:
+    row: int
+    key: str
+    name: UntrustedText
+    account_kind: str | None
+    open_date: str
+    close_date: str | None
+
+
+def _run(con: sqlite3.Connection, sql: str, params: Sequence[object]) -> list[tuple[object, ...]]:
+    """The one place this module runs SQL: text assembled only from this module's fixed fragments, every value bound
+    as a parameter (a reviewed site of `tests/architecture/test_one_query_runner.py`)."""
+    return [tuple(r) for r in con.execute(sql, params).fetchall()]
+
+
+# -- the selection -----------------------------------------------------------------------------------------------------
+
+
+def _like(text: str) -> str:
+    """`text` as a `LIKE` pattern that matches it anywhere, `%`, `_` and the escape taken literally."""
+    escaped = text.replace(ESCAPE, ESCAPE * 2).replace("%", ESCAPE + "%").replace("_", ESCAPE + "_")
+    return f"%{escaped}%"
+
+
+_NOT_LOCATION: Final = (
+    "j.key NOT IN ('filename', 'lineno') AND substr(j.key, 1, 2) <> '__' AND j.type NOT IN ('object', 'array')"
+)
+
+
+def _selection(f: TxnFilter, params: list[object]) -> str:
+    """The `WHERE` of the postings that select their transaction (the module's docstring), its values appended to
+    `params` in order. Every part is fixed text; no value is ever written into the SQL."""
+    parts: list[str] = []
+
+    def bind(sql: str, *values: object) -> None:
+        parts.append(sql)
+        params.extend(values)
+
+    # transaction filters: the same on every posting of a transaction
+    if f.date_from is not None:
+        bind("p.transaction_date >= ?", f.date_from)
+    if f.date_to is not None:
+        bind("p.transaction_date <= ?", f.date_to)
+    if f.flag is not None:
+        bind("p.transaction_flag = ?", f.flag)
+    if f.payee_contains is not None:
+        bind("p.transaction_payee LIKE ? ESCAPE '\\'", _like(f.payee_contains))
+    if f.narration_contains is not None:
+        bind("p.transaction_narration LIKE ? ESCAPE '\\'", _like(f.narration_contains))
+    if f.tags_contain is not None:
+        bind(
+            "EXISTS (SELECT 1 FROM json_each(p.transaction_tags) j WHERE j.value LIKE ? ESCAPE '\\')",
+            _like(f.tags_contain),
+        )
+    if f.links_contain is not None:
+        bind(
+            "EXISTS (SELECT 1 FROM json_each(p.transaction_links) j WHERE j.value LIKE ? ESCAPE '\\')",
+            _like(f.links_contain),
+        )
+    if f.tag is not None:
+        bind("EXISTS (SELECT 1 FROM json_each(p.transaction_tags) j WHERE j.value = ?)", f.tag)
+    if f.link is not None:
+        bind("EXISTS (SELECT 1 FROM json_each(p.transaction_links) j WHERE j.value = ?)", f.link)
+    if f.docs is not None:
+        match f.docs:
+            case "with":
+                bind("p.document_count > 0")
+            case "without":
+                bind("p.document_count = 0")
+            case "at_least":
+                bind("p.document_count >= ?", f.docs_count)
+            case "at_most":
+                bind("p.document_count <= ?", f.docs_count)
+    if f.text is not None:
+        pattern = _like(f.text)
+        bind(
+            "(p.transaction_payee LIKE ? ESCAPE '\\' OR p.transaction_narration LIKE ? ESCAPE '\\'"  # noqa: S608 (fixed fragments, every value bound)
+            " OR EXISTS (SELECT 1 FROM json_each(p.transaction_metadata_json) j"
+            f" WHERE {_NOT_LOCATION} AND j.value LIKE ? ESCAPE '\\')"
+            " OR (p.transaction_id, COALESCE(p.transaction_metadata_json, '')) IN (SELECT q.transaction_id,"
+            " COALESCE(q.transaction_metadata_json, '') FROM m_postings q,"
+            f" json_each(q.posting_metadata_json) j WHERE {_NOT_LOCATION} AND j.value LIKE ? ESCAPE '\\'))",
+            pattern,
+            pattern,
+            pattern,
+            pattern,
+        )
+    if f.meta_key is not None:
+        match_sql = "j.key = ?" + ("" if f.meta_value is None else " AND CAST(j.value AS TEXT) = ?")
+        values: tuple[object, ...] = (f.meta_key,) if f.meta_value is None else (f.meta_key, f.meta_value)
+        bind(
+            f"(EXISTS (SELECT 1 FROM json_each(p.transaction_metadata_json) j WHERE {_NOT_LOCATION} AND {match_sql})"  # noqa: S608 (fixed fragments, every value bound)
+            " OR (p.transaction_id, COALESCE(p.transaction_metadata_json, '')) IN (SELECT q.transaction_id,"
+            " COALESCE(q.transaction_metadata_json, '') FROM m_postings q,"
+            f" json_each(q.posting_metadata_json) j WHERE {_NOT_LOCATION} AND {match_sql}))",
+            *values,
+            *values,
+        )
+    # posting filters: one posting satisfies all of them together
+    if f.account is not None:
+        if f.account_subtree:
+            bind("(p.account = ? OR substr(p.account, 1, length(?) + 1) = ? || ':')", f.account, f.account, f.account)
+        else:
+            bind("p.account = ?", f.account)
+    if f.account_contains is not None:
+        bind("p.account LIKE ? ESCAPE '\\'", _like(f.account_contains))
+    if f.account_kind is not None:
+        bind("p.account_kind = ?", f.account_kind)
+    if f.currency is not None:
+        bind("p.currency = ?", f.currency)
+    if f.amount_min is not None:
+        bind("ABS(CAST(p.amount AS REAL)) > CAST(? AS REAL)", f.amount_min)
+    if f.amount_max is not None:
+        bind("ABS(CAST(p.amount AS REAL)) < CAST(? AS REAL)", f.amount_max)
+    return " AND ".join(parts) if parts else "1"
+
+
+def _selected(f: TxnFilter, sort: Sort, params: list[object]) -> str:
+    """A `WITH sel(ord, k, t, tid, meta)` clause: each selected transaction's row (a posting id, the module's
+    docstring), its sort key as SQL compares it, the key's text a cursor carries, and the transaction's id and
+    metadata, which tell it apart."""
+    where = _selection(f, params)
+    match sort:
+        case "date":
+            inner = "MIN(p.posting_id) AS ord, p.transaction_date AS k, p.transaction_date AS t"
+            outer = "k, t"
+        case "payee":
+            payee = f"substr(COALESCE(p.transaction_payee, ''), 1, {PAYEE_KEY_CHARS})"
+            inner = f"MIN(p.posting_id) AS ord, {payee} AS k, {payee} AS t"
+            outer = "k, t"
+        case "amount":
+            # exactly one max() and bare columns: SQLite takes `p.posting_id` and `p.amount` from the row of that max
+            inner = "p.posting_id AS ord, MAX(ABS(CAST(p.amount AS REAL))) AS k, p.amount AS t"
+            outer = "COALESCE(k, 0.0) AS k, CASE WHEN k IS NULL THEN '0' ELSE t END AS t"
+    return (
+        f"WITH g AS (SELECT {inner}, p.transaction_id AS tid, p.transaction_metadata_json AS meta"  # noqa: S608 (fixed fragments, every value bound)
+        f" FROM m_postings p WHERE {where} GROUP BY p.transaction_id, p.transaction_metadata_json),"
+        f" sel AS (SELECT ord, {outer}, tid, meta FROM g)"
+    )
+
+
+def _key_sql(sort: Sort) -> tuple[str, str]:
+    """How the list compares a row's key with a cursor's (`k` and `?`)."""
+    match sort:
+        case "date":
+            return "k", "?"
+        case "payee":
+            return "k COLLATE NOCASE", "?"
+        case "amount":
+            return "k", "ABS(CAST(? AS REAL))"
+
+
+def transaction_count(con: sqlite3.Connection, f: TxnFilter) -> int:
+    """How many transactions the filter selects."""
+    require_table(con, "m_postings")
+    params: list[object] = []
+    sql = _selected(f, "date", params) + " SELECT COUNT(*) FROM sel"  # noqa: S608 (fixed fragments, every value bound)
+    ((count,),) = _run(con, sql, params)
+    return _int(count)
+
+
+def transactions_page(
+    con: sqlite3.Connection,
+    f: TxnFilter,
+    sort: Sort,
+    descending: bool,
+    step: Step | None,
+    limit: int,
+) -> TxnPage:
+    """Up to `limit` selected transactions in the list's order (`sort`, then the row id, both `descending` or not),
+    after `step` (or before it, when it is not `forward`), each with all its postings."""
+    require_table(con, "m_postings")
+    forward = step is None or step.forward
+    ascending = descending != forward  # reading backwards reverses the order
+    key_sql, cursor_sql = _key_sql(sort)
+    order = "ASC" if ascending else "DESC"
+    params: list[object] = []
+    with_sql = _selected(f, sort, params)
+    where = "1"
+    if step is not None:
+        found = _resolve(con, f, sort, step)
+        if found is not None:
+            where = f"({key_sql}, ord) {'>' if ascending else '<'} ({cursor_sql}, ?)"
+            params.extend((found, step.row_id))
+    rows = _run(
+        con,
+        f"{with_sql} SELECT ord, t FROM sel WHERE {where} ORDER BY {key_sql} {order}, ord {order} LIMIT ?",  # noqa: S608 (fixed fragments, every value bound)
+        [*params, limit + 1],
+    )
+    more = len(rows) > limit
+    rows = rows[:limit]
+    keys = [(_int(ord_), _key(t, sort)) for ord_, t in rows]
+    if not forward:
+        keys.reverse()
+    blocks = _blocks(con, keys)
+    if step is None:
+        return TxnPage(blocks, has_before=False, has_after=more)
+    if forward:
+        before = bool(blocks) and _beyond(con, f, sort, descending, blocks[0], ahead=False)
+        return TxnPage(blocks, has_before=before, has_after=more)
+    after = bool(blocks) and _beyond(con, f, sort, descending, blocks[-1], ahead=True)
+    return TxnPage(blocks, has_before=more, has_after=after)
+
+
+def _resolve(con: sqlite3.Connection, f: TxnFilter, sort: Sort, step: Step) -> Key:
+    """The cursor's key as the list compares it: its own, or, when it carries none (an amount text too long to
+    carry), the key of its row in this generation; None when neither is known (the page starts at the start)."""
+    if step.key is not None or sort != "amount":
+        return step.key
+    params: list[object] = []
+    sql = _selected(f, sort, params) + " SELECT t FROM sel WHERE ord = ?"  # noqa: S608 (fixed fragments, every value bound)
+    found = _run(con, sql, [*params, step.row_id])
+    return _text(found[0][0]) if found else None  # a bound value, never carried: its whole text
+
+
+def _beyond(
+    con: sqlite3.Connection, f: TxnFilter, sort: Sort, descending: bool, row: TransactionRow, *, ahead: bool
+) -> bool:
+    """Whether a selected transaction comes after (`ahead`) or before `row` in the list's order."""
+    key_sql, cursor_sql = _key_sql(sort)
+    after = ahead != descending
+    params: list[object] = []
+    sql = _selected(f, sort, params) + f" SELECT 1 FROM sel WHERE ({key_sql}, ord) {'>' if after else '<'} ("  # noqa: S608 (fixed fragments, every value bound)
+    sql += f"{cursor_sql}, ?) LIMIT 1"
+    key = row.key if row.key is not None else _resolve(con, f, sort, Step(None, row.row_id, forward=True))
+    return bool(_run(con, sql, [*params, key, row.row_id]))
+
+
+POSTING_COLUMNS: Final = (
+    "posting_id, transaction_id, transaction_content_hash, transaction_date, transaction_flag,"
+    " transaction_payee, transaction_narration, transaction_tags, transaction_links, document_count, account,"
+    " account_kind, amount, currency, cost_amount, cost_currency, cost_date, cost_label, price_amount,"
+    " price_currency, posting_metadata_json, transaction_metadata_json"
+)
+
+
+def _blocks(con: sqlite3.Connection, keys: Sequence[tuple[int, Key]]) -> tuple[TransactionRow, ...]:
+    """The transactions of `keys` (a posting id of each, its sort key), in that order, each with all its postings in
+    written order: the postings with the named posting's transaction id and metadata (two scans of the table)."""
+    if not keys:
+        return ()
+    marks = ", ".join("?" for _ in keys)
+    named: dict[int, tuple[str, str | None]] = {}
+    sql = f"SELECT posting_id, transaction_id, transaction_metadata_json FROM m_postings WHERE posting_id IN ({marks})"  # noqa: S608 (fixed fragments, every value bound)
+    for posting_id, tid, meta in _run(con, sql, [o for o, _ in keys]):
+        named[_int(posting_id)] = (_text(tid), _opt_text(meta))
+    ids = sorted({tid for tid, _ in named.values()})
+    found: dict[tuple[str, str | None], list[tuple[object, ...]]] = {}
+    sql = f"SELECT {POSTING_COLUMNS} FROM m_postings WHERE transaction_id IN ({', '.join('?' for _ in ids)})"  # noqa: S608 (fixed fragments, every value bound)
+    for row in _run(con, sql + " ORDER BY posting_id", ids):
+        found.setdefault((_text(row[1]), _opt_text(row[21])), []).append(row)
+    return tuple(_block(o, k, found[named[o]]) for o, k in keys if o in named and named[o] in found)
+
+
+def _block(row_id: int, key: Key, rows: list[tuple[object, ...]]) -> TransactionRow:
+    first = rows[0]
+    _, tid, chash, date, flag, payee, narration, tags, links, docs = first[:10]
+    return TransactionRow(
+        row_id=row_id,
+        key=key,
+        id=UntrustedText(_text(tid)),
+        content_hash=_text(chash),
+        date=_text(date),
+        flag=_opt_text(flag),
+        payee=_opt_untrusted(payee),
+        narration=UntrustedText(_text(narration)),
+        tags_json=UntrustedText(_text(tags)),
+        links_json=UntrustedText(_text(links)),
+        document_count=_int(docs),
+        postings=tuple(
+            PostingRow(
+                account=UntrustedText(_text(r[10])),
+                account_kind=_opt_text(r[11]),
+                amount=_opt_text(r[12]),
+                commodity=_opt_text(r[13]),
+                cost_amount=_opt_text(r[14]),
+                cost_commodity=_opt_text(r[15]),
+                cost_date=_opt_text(r[16]),
+                cost_label=_opt_untrusted(r[17]),
+                price_amount=_opt_text(r[18]),
+                price_commodity=_opt_text(r[19]),
+                metadata_json=_opt_untrusted(r[20]),
+            )
+            for r in rows
+        ),
+    )
+
+
+def posting_amounts(
+    con: sqlite3.Connection, f: TxnFilter, account: str | None, subtree: bool
+) -> tuple[PostingAmount, ...]:
+    """Every posting of the selected transactions (`account` None), or only those in `account` (or below it, when
+    `subtree`): what a total sums. A posting without units (Beancount leaves none only on an error) is left out."""
+    require_table(con, "m_postings")
+    params: list[object] = []
+    sql = _selected(f, "date", params)
+    sql += (
+        " SELECT COALESCE(p.account_kind, p.account_type), p.currency, p.amount FROM m_postings p JOIN sel"
+        " ON p.transaction_id = sel.tid AND p.transaction_metadata_json IS sel.meta WHERE p.amount IS NOT NULL"
+    )
+    if account is not None:
+        if subtree:
+            sql += " AND (p.account = ? OR substr(p.account, 1, length(?) + 1) = ? || ':')"
+            params.extend((account, account, account))
+        else:
+            sql += " AND p.account = ?"
+            params.append(account)
+    return tuple(
+        PostingAmount(_text(root), _text(commodity), _text(amount))
+        for root, commodity, amount in _run(con, sql, params)
+    )
+
+
+# -- accounts ----------------------------------------------------------------------------------------------------------
+
+
+def accounts_page(con: sqlite3.Connection, step: Step | None, limit: int) -> tuple[tuple[AccountRow, ...], bool, bool]:
+    """Up to `limit` declared accounts by name (its first `NAME_KEY_CHARS` characters, then the row), after or before
+    `step`; and whether accounts come before the first and after the last."""
+    require_table(con, "m_accounts")
+    forward = step is None or step.forward
+    op, order = (">", "ASC") if forward else ("<", "DESC")
+    key = f"substr(name, 1, {NAME_KEY_CHARS})"
+    sql = f"SELECT rowid, {key}, name, account_kind, open_date, close_date FROM m_accounts"  # noqa: S608 (fixed fragments, every value bound)
+    params: list[object] = []
+    if step is not None:
+        sql += f" WHERE ({key}, rowid) {op} (?, ?)"
+        params.extend((step.key, step.row_id))
+    rows = _run(con, f"{sql} ORDER BY {key} {order}, rowid {order} LIMIT ?", [*params, limit + 1])
+    more = len(rows) > limit
+    found = [
+        AccountRow(_int(r), _text(k), UntrustedText(_text(n)), _opt_text(kind), _text(o), _opt_text(c))
+        for r, k, n, kind, o, c in rows[:limit]
+    ]
+    if not forward:
+        found.reverse()
+    if step is None:
+        return tuple(found), False, more
+    edge = (found[0] if forward else found[-1]) if found else None
+    other = edge is not None and _account_beyond(con, edge, ahead=not forward)
+    return (tuple(found), other, more) if forward else (tuple(found), more, other)
+
+
+def _account_beyond(con: sqlite3.Connection, row: AccountRow, *, ahead: bool) -> bool:
+    key = f"substr(name, 1, {NAME_KEY_CHARS})"
+    sql = f"SELECT 1 FROM m_accounts WHERE ({key}, rowid) {'>' if ahead else '<'} (?, ?) LIMIT 1"  # noqa: S608 (fixed fragments, every value bound)
+    return bool(_run(con, sql, (row.key, row.row)))
+
+
+# -- the kinds of a row's values ---------------------------------------------------------------------------------------
+
+
+def _bad(value: object) -> NotAMirrorError:
+    return NotAMirrorError(f"a list read found a value not of its column's kind ({type(value).__name__})")
+
+
+def _text(value: object) -> str:
+    if not isinstance(value, str):
+        raise _bad(value)
+    return value
+
+
+def _opt_text(value: object) -> str | None:
+    return None if value is None else _text(value)
+
+
+def _opt_untrusted(value: object) -> UntrustedText | None:
+    return None if value is None else UntrustedText(_text(value))
+
+
+def _int(value: object) -> int:
+    if not isinstance(value, int) or isinstance(value, bool):
+        raise _bad(value)
+    return value
+
+
+def _key(value: object, sort: Sort) -> Key:
+    """A sort key's text as a cursor carries it: an amount text longer than `AMOUNT_KEY_CHARS` is carried as none (a
+    date is 10 characters, a payee key at most `PAYEE_KEY_CHARS`)."""
+    text = _text(value)
+    return None if sort == "amount" and len(text) > AMOUNT_KEY_CHARS else text

@@ -273,9 +273,12 @@ def test_every_problem_is_listed_at_once() -> None:
 
 def test_the_products_registry_holds_the_shared_layers_first_operations() -> None:
     assert sorted(o.name for o in REGISTRY.ops) == [
+        "accounts.list",
         "ledger.errors",
         "query.schema",
         "query.sql",
+        "transactions.list",
+        "transactions.totals",
         "workspace.version",
         "workspaces.current",
     ]

@@ -10,8 +10,8 @@
 // - `WorkspaceKey`: the registry's key, 16 lower-case hex digits (`format.registry.KEY_PATTERN`).
 // - `UntrustedText`: ledger text (a message, a file name); any string, rendered as text and never as markup (INV-09).
 // - `Money` (S0222; `domain/money.ts`, its one home of `number-parsing`): an exact decimal in plain notation.
-// - `CivilDate` (S0222; INV-07): a real calendar date `YYYY-MM-DD`, no time or zone, year 1 to 9999 (Python's
-//   `date.fromisoformat`, which the sidecar's input check uses); kept as the text (Temporal arrives with S0226).
+// - `CivilDate`: a calendar date `YYYY-MM-DD` with no time or zone (INV-07), a real day of its month (S0231), year 1
+//   to 9999 as Python's `date.fromisoformat` (S0222).
 
 import { parseMoney } from './money'
 
@@ -34,8 +34,6 @@ export type BrandName = keyof typeof BRANDS
 
 const LEDGER_VERSION = /^([1-9][0-9]{0,11})\/sha256:[0-9a-f]{64}$/
 const WORKSPACE_KEY = /^[0-9a-f]{16}$/
-const CIVIL_DATE = /^([0-9]{4})-([0-9]{2})-([0-9]{2})$/
-const DAYS_IN_MONTH = [31, 28, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31] as const
 
 export function parseLedgerVersion(wire: string): LedgerVersion | null {
   return LEDGER_VERSION.test(wire) ? (wire as LedgerVersion) : null
@@ -49,13 +47,15 @@ export function parseUntrustedText(wire: string): UntrustedText {
   return wire as UntrustedText
 }
 
+const CIVIL_DATE = /^([0-9]{4})-([0-9]{2})-([0-9]{2})$/
+
 export function parseCivilDate(wire: string): CivilDate | null {
-  const match = CIVIL_DATE.exec(wire)
-  if (match === null) return null
-  const [year, month, day] = [Number(match[1]), Number(match[2]), Number(match[3])]
-  const leap = year % 4 === 0 && (year % 100 !== 0 || year % 400 === 0)
-  const days = month === 2 && leap ? 29 : (DAYS_IN_MONTH[month - 1] ?? 0)
-  return year >= 1 && day >= 1 && day <= days ? (wire as CivilDate) : null
+  const m = CIVIL_DATE.exec(wire)
+  if (m === null) return null
+  const [year, month, day] = [Number(m[1]), Number(m[2]), Number(m[3])]
+  const leap = (year % 4 === 0 && year % 100 !== 0) || year % 400 === 0
+  const days = [31, leap ? 29 : 28, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31][month - 1]
+  return year >= 1 && days !== undefined && day >= 1 && day <= days ? (wire as CivilDate) : null
 }
 
 /** The generation number N of a version: what orders versions (publish.md §8). At most 12 digits, so exact. */

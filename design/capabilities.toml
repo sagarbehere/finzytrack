@@ -690,7 +690,7 @@ id = "CAP-ACCT-TREE"
 area = "Accounts"
 capability = "Accounts view: hierarchy with implicit (virtual) parents, rolled-up per-currency balances (top 2 plus \"+N more\"), type, status and currency badges, Expand/Collapse all, `?expanded=1`, tree expansion kept for the session"
 v04 = "change"
-v04_note = "D10 split into an account catalog and a period-balances endpoint; DataTable with tree rows (review:10 D10; review:L8 §1.6 #1)"
+v04_note = "D10 split into an account catalog and a period-balances endpoint; DataTable with tree rows (review:10 D10; review:L8 §1.6 #1). S0231 built the catalog's read, `accounts.list` (declared accounts, kind, open and close dates); the tree, balances and badges are lane A's."
 status = "planned"
 milestone = "M4"
 release_blocking = "yes"
@@ -1014,18 +1014,18 @@ id = "CAP-TXN-QUERY"
 area = "Transactions"
 capability = "Filter panel: date range with presets (default last 90 days), amount > / < (absolute), search, payee / narration / account / tags / links contain, currency, flag, account type, year, quarter, documents (any, with, without, ≥ N, ≤ N), limit; \"Showing X of Y\""
 v04 = "change"
-v04_note = "a backend transaction-filter endpoint (exact account or subtree, bound parameters, canonical postings including `cost_date` and price kind); the URL parameter names stay as a public contract for recipe links (review:19 §3; review:L8v §2.1 #2, #5) **Transactions design (\"Yes, you have my go-ahead on the table design.\", 2026-12-03; `design/specs/verticals/A-transactions.md`):** one filter bar with chips over server paging, live after 150 ms; Max Results goes (100 rows a page, more on scroll); every filter selects transactions (shared-layer §5)"
-status = "planned"
+v04_note = "a backend transaction-filter endpoint (exact account or subtree, bound parameters, canonical postings including `cost_date` and price kind); the URL parameter names stay as a public contract for recipe links (review:19 §3; review:L8v §2.1 #2, #5) **Transactions design (\"Yes, you have my go-ahead on the table design.\", 2026-12-03; `design/specs/verticals/A-transactions.md`):** one filter bar with chips over server paging, live after 150 ms; Max Results goes (100 rows a page, more on scroll); every filter selects transactions (shared-layer §5) **Server half built in S0231:** `transactions.list` filters, sorts and pages on the server over the whole filter (shared-layer §5's filter table; every filter selects transactions); the `unbalanced` filter waits for BL-0389; the filter bar is S4's and the page lane A's."
+status = "partial"
 milestone = "M5"
 release_blocking = "yes"
 writes = "none"
 doc = "views/transactions.md#filter-panel"
 legacy_entry = "`components/transactions/TransactionFilterPanel.vue`; `composables/useTransactionQuery.ts` → `POST /api/ledger/query`"
 demo = "yes: household"
-backlog = ["L2-12", "L8.M-3", "L8.M-6", "L8.M-16"]
+backlog = ["L2-12", "L8.M-3", "L8.M-6", "L8.M-16", "BL-0390", "BL-0389"]
 adrs = []
-code = []
-tests = []
+code = ["backend/src/app/transactions/operations.py", "backend/src/app/mirror/listing.py"]
+tests = ["backend/tests/transactions/test_transactions_list.py"]
 
 [[capability]]
 id = "CAP-TXN-DEEPLINK"
@@ -1248,18 +1248,18 @@ id = "CAP-TXN-SUMMARY"
 area = "Transactions"
 capability = "Summary: edited, unbalanced, per top-level account totals over the quick-find set"
 v04 = "change"
-v04_note = "import-only figures (net flow, duplicates) key on the Draft anchor; dropped from the ledger view (review:L8 §1.1 B13) **Transactions design (\"Yes, you have my go-ahead on the table design.\", 2026-12-03; `design/specs/verticals/A-transactions.md`):** the footer shows exact totals of the matching postings for the whole filter (`transactions.totals`, shared-layer §5), never of the loaded rows"
-status = "planned"
+v04_note = "import-only figures (net flow, duplicates) key on the Draft anchor; dropped from the ledger view (review:L8 §1.1 B13) **Transactions design (\"Yes, you have my go-ahead on the table design.\", 2026-12-03; `design/specs/verticals/A-transactions.md`):** the footer shows exact totals of the matching postings for the whole filter (`transactions.totals`, shared-layer §5), never of the loaded rows **Server half built in S0231:** `transactions.totals` (exact per root and commodity, the account's headline, the count; Beancount's sums as the oracle); the unbalanced count waits for BL-0389; the footer is S4's."
+status = "partial"
 milestone = "M5"
 release_blocking = "yes"
 writes = "none"
 doc = "views/transactions.md#summary"
 legacy_entry = "`components/common/TransactionTableSummary.vue`"
 demo = "no"
-backlog = []
+backlog = ["BL-0390", "BL-0389"]
 adrs = []
-code = []
-tests = []
+code = ["backend/src/app/transactions/operations.py", "backend/src/app/transactions/totals.py"]
+tests = ["backend/tests/transactions/test_transactions_totals.py", "backend/tests/transactions/test_totals_oracle.py"]
 
 [[capability]]
 id = "CAP-TXN-KEYBOARD"

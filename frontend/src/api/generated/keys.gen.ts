@@ -26,11 +26,20 @@ export const operations = {
   '/api/switch/stay': {
     post: { scope: 'app', writes: 'none' },
   },
+  '/api/w/{ws}/ops/accounts.list': {
+    get: { scope: 'ledger', writes: 'none' },
+  },
   '/api/w/{ws}/ops/ledger.errors': {
     get: { scope: 'ledger', writes: 'none' },
   },
   '/api/w/{ws}/ops/query.sql': {
     post: { scope: 'ledger', writes: 'none' },
+  },
+  '/api/w/{ws}/ops/transactions.list': {
+    get: { scope: 'ledger', writes: 'none' },
+  },
+  '/api/w/{ws}/ops/transactions.totals': {
+    get: { scope: 'ledger', writes: 'none' },
   },
   '/api/w/{ws}/ops/workspace.version': {
     get: { scope: 'ledger', writes: 'none' },

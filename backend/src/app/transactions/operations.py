@@ -1,0 +1,309 @@
+"""The transactions slice's operations (`design/specs/shared-layer.md` §5; S0231).
+
+- **`transactions.list`** (ledger, query): the transactions the filters select, a page at a time, **by transaction**
+  (no transaction is split across pages), each with all its postings, sorted on the server over the whole filter by
+  `date` (default, newest first), `amount` or `payee`, either way; `total` is how many the filters select. Paged both
+  ways with `next_cursor` and `prev_cursor` (`app.ops.paging`); one generation per answer (`OpContext.read()`).
+- **`transactions.totals`** (ledger, query; Full weight: money): exact sums for the **whole** filter, never a page:
+  `by_root` (every posting of the selected transactions, per top-level account kind and commodity), `account` (only
+  when an `account` filter is set: the postings in that account, or below it with `account_match: subtree`), and
+  `transactions`, the same count as the list's `total` (`app.transactions.totals`).
+
+What each filter selects, the sort keys and the stated limits are `app.mirror.listing`'s docstring. Ledger text is
+`UntrustedText` (INV-09); amounts are `Money` in plain notation (O1; ADR-0038 S7), never a float (INV-06); dates are
+`CivilDate` (INV-07).
+"""
+
+from __future__ import annotations
+
+import json
+from decimal import Decimal
+from typing import Any, Final, Literal, Self
+
+from pydantic import BaseModel, Field, model_validator
+
+from app.domain.money import plain
+from app.mirror.files import MirrorUnavailable
+from app.mirror.listing import PostingRow, Step, TransactionRow, TxnFilter
+from app.ops.context import OpContext, unavailable
+from app.ops.fields import AbsoluteAmount, CivilDate, CivilDateInput, Money, Untrusted
+from app.ops.op import Op
+from app.ops.paging import MAX_CURSOR_CHARS, Cursor, Page, PageInput, decode_cursor, encode_cursor, filters_digest
+from app.platform.errors import ErrorCode, error
+from app.transactions import totals
+
+__all__ = [
+    "LIST",
+    "OPERATIONS",
+    "TOTALS",
+    "CommodityTotal",
+    "ListTransactions",
+    "PostingItem",
+    "RootTotal",
+    "TransactionBlock",
+    "TransactionFilters",
+    "TransactionTotals",
+]
+
+TEXT_MAX: Final = 500
+NAME_MAX: Final = 1000
+
+
+class TransactionFilters(BaseModel, frozen=True, extra="forbid"):
+    """The filters of shared-layer §5; each selects whole transactions, and they combine with AND."""
+
+    date_from: CivilDateInput | None = None
+    date_to: CivilDateInput | None = None
+    text: str | None = Field(default=None, min_length=1, max_length=TEXT_MAX)
+    payee_contains: str | None = Field(default=None, min_length=1, max_length=TEXT_MAX)
+    narration_contains: str | None = Field(default=None, min_length=1, max_length=TEXT_MAX)
+    tags_contain: str | None = Field(default=None, min_length=1, max_length=TEXT_MAX)
+    links_contain: str | None = Field(default=None, min_length=1, max_length=TEXT_MAX)
+    tag: str | None = Field(default=None, min_length=1, max_length=TEXT_MAX)
+    link: str | None = Field(default=None, min_length=1, max_length=TEXT_MAX)
+    flag: str | None = Field(default=None, min_length=1, max_length=1)
+    account: str | None = Field(default=None, min_length=1, max_length=NAME_MAX)
+    account_match: Literal["exact", "subtree"] = "exact"
+    account_contains: str | None = Field(default=None, min_length=1, max_length=TEXT_MAX)
+    account_kind: str | None = Field(default=None, min_length=1, max_length=TEXT_MAX)
+    currency: str | None = Field(default=None, min_length=1, max_length=TEXT_MAX)
+    amount_min: AbsoluteAmount | None = None
+    amount_max: AbsoluteAmount | None = None
+    docs: Literal["with", "without", "at_least", "at_most"] | None = None
+    docs_count: int | None = Field(default=None, ge=0, le=1_000_000)
+    meta_key: str | None = Field(default=None, min_length=1, max_length=TEXT_MAX)
+    meta_value: str | None = Field(default=None, min_length=1, max_length=TEXT_MAX)
+
+    @model_validator(mode="after")
+    def _pairs(self) -> Self:
+        if (self.docs in ("at_least", "at_most")) != (self.docs_count is not None):
+            msg = "docs_count goes with docs at_least or at_most, and only with them"
+            raise ValueError(msg)
+        if self.meta_value is not None and self.meta_key is None:
+            msg = "meta_value needs meta_key"
+            raise ValueError(msg)
+        return self
+
+    def selection(self) -> TxnFilter:
+        return TxnFilter(
+            date_from=self.date_from,
+            date_to=self.date_to,
+            text=self.text,
+            payee_contains=self.payee_contains,
+            narration_contains=self.narration_contains,
+            tags_contain=self.tags_contain,
+            links_contain=self.links_contain,
+            tag=self.tag,
+            link=self.link,
+            flag=self.flag,
+            account=self.account,
+            account_subtree=self.account_match == "subtree",
+            account_contains=self.account_contains,
+            account_kind=self.account_kind,
+            currency=self.currency,
+            amount_min=self.amount_min,
+            amount_max=self.amount_max,
+            docs=self.docs,
+            docs_count=self.docs_count,
+            meta_key=self.meta_key,
+            meta_value=self.meta_value,
+        )
+
+
+class ListTransactions(TransactionFilters, PageInput, frozen=True, extra="forbid"):
+    """The filters, the sort and the page (`cursor`, `limit`)."""
+
+    sort: Literal["date", "amount", "payee"] = "date"
+    direction: Literal["asc", "desc"] = "desc"
+
+
+class PostingItem(BaseModel, frozen=True):
+    """One posting, as the ledger holds it after booking. `memo` is its `memo` metadata, else its `ofx_memo`."""
+
+    account: Untrusted
+    account_kind: str | None
+    amount: Money | None
+    commodity: str | None
+    cost_amount: Money | None
+    cost_commodity: str | None
+    cost_date: CivilDate | None
+    cost_label: Untrusted | None
+    price_amount: Money | None
+    price_commodity: str | None
+    memo: Untrusted | None
+
+
+class TransactionBlock(BaseModel, frozen=True):
+    """One transaction and all its postings. `id` is the mirror's `transaction_id`: stable for an unchanged entry, but
+    two transactions may share it (BL-0059) and an edit may change it."""
+
+    id: Untrusted
+    content_hash: str
+    date: CivilDate
+    flag: str | None
+    payee: Untrusted | None
+    narration: Untrusted
+    tags: list[Untrusted]
+    links: list[Untrusted]
+    document_count: int
+    postings: list[PostingItem]
+
+
+class RootTotal(BaseModel, frozen=True):
+    root: str
+    commodity: str
+    total: Money
+
+
+class CommodityTotal(BaseModel, frozen=True):
+    commodity: str
+    total: Money
+
+
+class TransactionTotals(BaseModel, frozen=True):
+    """Exact sums for the whole filter (`app.transactions.totals`), and how many transactions it selects."""
+
+    by_root: list[RootTotal]
+    account: list[CommodityTotal] | None
+    transactions: int
+
+
+# -- transactions.list -------------------------------------------------------------------------------------------------
+
+LIST_NAME: Final = "transactions.list"
+
+
+def _memo(metadata_json: str | None) -> str | None:
+    if metadata_json is None:
+        return None
+    meta: object = json.loads(metadata_json, parse_float=Decimal)
+    if not isinstance(meta, dict):
+        return None
+    values: dict[str, Any] = meta  # pyright: ignore[reportUnknownVariableType]
+    for key in ("memo", "ofx_memo"):
+        value = values.get(key)
+        if value is not None:
+            return value if isinstance(value, str) else json.dumps(value, default=str)
+    return None
+
+
+def _texts(list_json: str) -> list[str]:
+    value: object = json.loads(list_json, parse_float=Decimal)
+    items: list[Any] = value if isinstance(value, list) else []  # pyright: ignore[reportUnknownVariableType]
+    return [str(v) for v in items]
+
+
+def _posting(p: PostingRow) -> PostingItem:
+    return PostingItem(
+        account=p.account.text,
+        account_kind=p.account_kind,
+        amount=p.amount,
+        commodity=p.commodity,
+        cost_amount=p.cost_amount,
+        cost_commodity=p.cost_commodity,
+        cost_date=p.cost_date,
+        cost_label=None if p.cost_label is None else p.cost_label.text,
+        price_amount=p.price_amount,
+        price_commodity=p.price_commodity,
+        memo=_memo(None if p.metadata_json is None else p.metadata_json.text),
+    )
+
+
+def block(row: TransactionRow) -> TransactionBlock:
+    return TransactionBlock(
+        id=row.id.text,
+        content_hash=row.content_hash,
+        date=row.date,
+        flag=row.flag,
+        payee=None if row.payee is None else row.payee.text,
+        narration=row.narration.text,
+        tags=_texts(row.tags_json.text),
+        links=_texts(row.links_json.text),
+        document_count=row.document_count,
+        postings=[_posting(p) for p in row.postings],
+    )
+
+
+def _step(text: str, *, digest: str, generation: str) -> Step:
+    cursor = decode_cursor(text, op=LIST_NAME, filters=digest, generation=generation)
+    match cursor.keys:
+        case (str() | None as key,) if isinstance(cursor.row_id, int):
+            return Step(key, cursor.row_id, forward=cursor.direction == "next")
+        case _:  # a cursor of ours carries one text key and the row id
+            raise error(ErrorCode.CURSOR_MISMATCH)
+
+
+def _cursor(row: TransactionRow, *, digest: str, generation: str, forward: bool) -> str:
+    text = encode_cursor(Cursor(LIST_NAME, digest, generation, "next" if forward else "prev", (row.key,), row.row_id))
+    if len(text) > MAX_CURSOR_CHARS:  # every key is bounded (`app.mirror.listing`), so this is a bug of ours
+        msg = f"a cursor of {len(text)} characters is over the cap"
+        raise RuntimeError(msg)
+    return text
+
+
+def list_page(ctx: OpContext, inp: ListTransactions) -> Page[TransactionBlock]:
+    pinned = ctx.read()
+    digest = filters_digest(inp.model_dump(mode="json", exclude={"cursor", "limit"}))
+    step = None if inp.cursor is None else _step(inp.cursor, digest=digest, generation=pinned.generation)
+    read = pinned.reader.list_transactions(inp.selection(), inp.sort, inp.direction == "desc", step, inp.limit)
+    if isinstance(read, MirrorUnavailable):
+        raise unavailable(read)
+    page, total = read
+    rows = page.rows
+    return Page[TransactionBlock](
+        items=[block(r) for r in rows],
+        next_cursor=_cursor(rows[-1], digest=digest, generation=pinned.generation, forward=True)
+        if rows and page.has_after
+        else None,
+        prev_cursor=_cursor(rows[0], digest=digest, generation=pinned.generation, forward=False)
+        if rows and page.has_before
+        else None,
+        total=total,
+    )
+
+
+LIST = Op(
+    name=LIST_NAME,
+    version=1,
+    kind="query",
+    scope="ledger",
+    summary="List the transactions that match the filters, a page at a time, each with all its postings, sorted by"
+    " date (newest first), amount or payee; total says how many match.",
+    input=ListTransactions,
+    output=Page[TransactionBlock],
+    errors=(ErrorCode.CURSOR_STALE, ErrorCode.CURSOR_MISMATCH),
+    run=list_page,
+)
+
+
+# -- transactions.totals -----------------------------------------------------------------------------------------------
+
+
+def totals_of(ctx: OpContext, inp: TransactionFilters) -> TransactionTotals:
+    read = ctx.read().reader.posting_amounts(inp.selection(), inp.account, inp.account_match == "subtree")
+    if isinstance(read, MirrorUnavailable):
+        raise unavailable(read)
+    every, in_account, count = read
+    return TransactionTotals(
+        by_root=[RootTotal(root=r, commodity=c, total=plain(t)) for r, c, t in totals.by_root(every)],
+        account=None
+        if in_account is None
+        else [CommodityTotal(commodity=c, total=plain(t)) for c, t in totals.per_commodity(in_account)],
+        transactions=count,
+    )
+
+
+TOTALS = Op(
+    name="transactions.totals",
+    version=1,
+    kind="query",
+    scope="ledger",
+    summary="Exact totals of the transactions that match the filters (the whole filter, not a page): per top-level"
+    " account type and commodity, and for the filtered account alone when an account filter is set.",
+    input=TransactionFilters,
+    output=TransactionTotals,
+    errors=(),
+    run=totals_of,
+)
+
+OPERATIONS: Final[tuple[Op[Any, Any], ...]] = (LIST, TOTALS)

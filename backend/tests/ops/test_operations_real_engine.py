@@ -127,3 +127,41 @@ def test_every_operation_through_the_dispatcher_on_a_demo_copy_with_the_real_eng
     with pytest.raises(DomainError) as e:
         call(user, "ledger.errors", "ffffffffffffffff", {})
     assert e.value.code == ErrorCode.WORKSPACE_UNKNOWN
+
+
+@pytest.mark.op("accounts.list")
+@pytest.mark.op("transactions.list")
+@pytest.mark.op("transactions.totals")
+@pytest.mark.cap("CAP-TXN-QUERY")
+def test_the_list_reads_agree_with_the_published_mirror(user: main.UserContainer) -> None:
+    """S0231: on the demo copy, `accounts.list` gives every declared account, `transactions.list` pages through every
+    transaction once (its `total` the mirror's count of transactions) and `transactions.totals` counts the same."""
+    key = user.current_workspace().key
+    assert key is not None
+    [[declared, transactions]] = call(
+        user,
+        "query.sql",
+        key,
+        {"sql": "SELECT (SELECT COUNT(*) FROM r_accounts), (SELECT COUNT(DISTINCT transaction_id) FROM r_postings)"},
+    ).envelope.data.rows
+    accounts: list[str] = []
+    payload: dict[str, Any] = {"limit": 1000}
+    while True:
+        page = call(user, "accounts.list", key, payload).envelope.data
+        accounts += [a.name for a in page.items]
+        if page.next_cursor is None:
+            break
+        payload = {"limit": 1000, "cursor": page.next_cursor}
+    assert len(accounts) == declared
+    assert accounts == sorted(accounts)
+    seen = 0
+    payload = {"limit": 1000}
+    while True:
+        answer = call(user, "transactions.list", key, payload).envelope
+        seen += len(answer.data.items)
+        assert answer.data.total == transactions  # the demo has no shared id
+        if answer.data.next_cursor is None:
+            break
+        payload = {"limit": 1000, "cursor": answer.data.next_cursor}
+    assert seen == transactions
+    assert call(user, "transactions.totals", key, {}).envelope.data.transactions == transactions

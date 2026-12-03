@@ -132,7 +132,11 @@ CONCEPTS: dict[str, Concept] = {
     ),
     "number-format": Concept(
         "writing a number as text (the mirror's plain notation); in the frontend, every number shown (ADR-0023)",
-        {"engine": "ledger_engine.mirror.core.rows", "frontend": "src/domain/format.ts"},
+        {
+            "engine": "ledger_engine.mirror.core.rows",
+            "backend": "app.domain.money",
+            "frontend": "src/domain/format.ts",
+        },
     ),
 }
 
@@ -140,15 +144,20 @@ CONCEPTS: dict[str, Concept] = {
 EP23_COVERAGE: dict[str, tuple[tuple[str, ...], str]] = {
     "amount parse/format": (
         ("number-parsing", "number-format"),
-        "the main sidecar writes amounts only in the demo's ledger text (a reviewed site; BL-0063 moves it to "
-        "`ledger.core`'s text builders); the sidecar's amount parse and format are not built (BL-0250); the "
-        "frontend's are its homes above (S0222), with its lint bans (`frontend/eslint.config.js`)",
+        "the main sidecar writes amounts on the wire through its one home, `app.domain.money.plain` (S0231), and in "
+        "the demo's ledger text (a reviewed site; BL-0063 moves it to `ledger.core`'s text builders); the sidecar's "
+        "amount parse is not built (BL-0250); the frontend's parse and format are its homes above (S0222), with its "
+        "lint bans (`frontend/eslint.config.js`)",
     ),
     '"today"': ((), "scripts/check_money_dates.py and the frontend's lint (INV-07)"),
     "account roots/kinds": (("account-roots", "account-kinds"), ""),
     "SQL runners": ((), "backend/tests/architecture/test_one_query_runner.py (ADR-0016)"),
     "balance and tolerance checks": (("balance-check", "tolerance"), ""),
-    "metadata-key filters": ((), "not built (BL-0250)"),
+    "metadata-key filters": (
+        (),
+        "the sidecar's one so far is the list reads' text search, which leaves out Beancount's location and `__` "
+        "keys in SQL (`app.mirror.listing._NOT_LOCATION`, S0231); a shared filter for screens is not built (BL-0250)",
+    ),
     "LLM prompt loaders": ((), "not built (BL-0250)"),
     "tree builders": ((), "not built (BL-0250)"),
     "draft converters": ((), "not built (BL-0250)"),
@@ -221,6 +230,14 @@ REVIEWED: dict[Site, str] = {
     ): (
         "the demo generator writes its two-decimal amounts as ledger text and names one in its refusal; it moves "
         "to `ledger.core`'s text builders with BL-0063"
+    ),
+    Site("app.ops.fields", "<module>", "number-parsing", "a regex on written numbers"): (
+        "`AbsoluteAmount` is the shape an input bound must have on the wire (`digits[.digits]`, S0231); the number "
+        "is never read from it in the sidecar: the mirror's SQL compares it cast, as the amounts it bounds"
+    ),
+    Site("app.transactions.totals", "<module>", "account-kinds", "a list of root names"): (
+        "`KIND_ORDER` is the order the totals list the mirror's canonical kinds in (S0231); the kind itself is the "
+        "mirror's `account_kind`, never derived from a root here"
     ),
 }
 """(module, function, concept, shape) -> why the shape there is not a second implementation."""
