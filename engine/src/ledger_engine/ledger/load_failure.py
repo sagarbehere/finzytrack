@@ -1,13 +1,14 @@
 """What a load tells when Beancount's own load raises on a ledger (S0049's contract: the load returns, never raises;
 BL-0123; S0098).
 
-Beancount 3.2.0 raises out of its load, and bean-check fails the same way, when its decimal arithmetic cannot compute an
-amount of a transaction (its quantize of a filled-in amount that needs more than 28 digits, a total cost or a per-unit
-price left blank for a quantity of 0, S0210: `decimal.InvalidOperation`, `DivisionByZero`), when an entry a plugin made
-is one its own checks cannot read (a `document` whose file name is not text: `TypeError` in `validate_documents_paths`),
-or when a plugin fails while it is imported. The overlay load and the rebuild's real load turn such an exception into a
-refusal (`of`): `number-failed` when a decimal error is raised while Beancount works on a transaction it names (so the
-text can say "the transaction on line N"), `beancount-failed` for any other, with the file and line when known.
+The pinned Beancount (3.2.0, and 3.2.3 since S0213) raises out of its load, and bean-check fails the same way, when its
+decimal arithmetic cannot compute an amount of a transaction (its quantize of a filled-in amount that needs more than 28
+digits, a total cost or a per-unit price left blank for a quantity of 0, S0210: `decimal.InvalidOperation`,
+`DivisionByZero`), when an entry a plugin made is one its own checks cannot read (a `document` whose file name is not
+text: `TypeError` in `validate_documents_paths`), or when a plugin fails while it is imported. The overlay load and the
+rebuild's real load turn such an exception into a refusal (`of`): `number-failed` when a decimal error is raised while
+Beancount works on a transaction it names (so the text can say "the transaction on line N"), `beancount-failed` for any
+other, with the file and line when known.
 
 **Not Beancount's** (`beancounts`): a `MemoryError`, and an exception whose innermost frame is the engine's own code
 (a fault of a port wrapper), stay the engine's (`engine.internal`): a refusal tells the user to fix the ledger, and

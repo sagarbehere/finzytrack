@@ -45,7 +45,7 @@ refused = "main.beancount.gpg"
 features = []
 expect = "load"
 errors = {}
-note = "Every directive type Beancount 3.2.0 parses but document, with the custom directives and metadata Fava reads."
+note = "Every directive type Beancount (3.2.0, 3.2.3) parses but document, with the custom directives and metadata Fava reads."
 
 [includes]
 features = [
@@ -66,7 +66,7 @@ note = "The options that change parsing, booking and checking, each to a non-def
 features = ["plugin-config", "plugin-adds-entries"]
 expect = "load"
 errors = { BalanceError = 2, CheckCommodityError = 2, CommodityError = 3, CompareError = 2, LeafOnlyError = 4, OneCommodityError = 3, UniquePricesError = 2, UnusedAccountError = 4, ValidationError = 1 }
-note = "Every module of beancount.plugins in 3.2.0, in the default mode (documents first, pad and balance last)."
+note = "Every module of beancount.plugins in 3.2.0 and 3.2.3, in the default mode (documents first, pad and balance last)."
 
 [plugins-local]
 features = [

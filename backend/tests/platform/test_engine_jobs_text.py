@@ -276,11 +276,11 @@ def test_the_opens_cause_is_not_in_a_read_or_a_saves_engine_stopped(reason: str)
 
 
 def test_the_number_failed_words_never_name_a_total_price() -> None:
-    """S0210 (BL-0238; checked against Beancount 3.2.0, engine `tests/ledger/test_load_failure.py`): a quantity of 0
-    with a total price (`0 TOK @@ 10 USD`) loads; a total cost for it (`0 TOK {{10 USD}}`) or a price left blank
-    (`0 TOK @ USD`) raises, and so does a sum of decimal amounts that needs more than 28 digits (two 28-digit decimal
-    amounts and a blank leg; whole amounts load). The words are a hint for a transaction that already failed; the
-    open's and Copy's say the same."""
+    """S0210 (BL-0238; checked against Beancount 3.2.0 and 3.2.3, engine `tests/ledger/test_load_failure.py`): a
+    quantity of 0 with a total price (`0 TOK @@ 10 USD`) loads; a total cost for it (`0 TOK {{10 USD}}`) or a price left
+    blank (`0 TOK @ USD`) raises, and so does a sum of decimal amounts that needs more than 28 digits (two 28-digit
+    decimal amounts and a blank leg; whole amounts load). The words are a hint for a transaction that already failed;
+    the open's and Copy's say the same."""
     middle = (
         "Check its numbers: an amount or a sum of amounts with more than 28 digits, or a quantity of 0 with a total "
         "cost or a price left blank."

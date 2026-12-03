@@ -207,7 +207,7 @@ def test_a_change_the_next_load_would_see_changes_the_fingerprint(change: str, t
 
 @pytest.mark.parametrize("change", sorted(DOCUMENT_AND_LINK_CHANGES))
 def test_each_of_these_changes_changes_the_next_load(change: str, tmp_path: Path) -> None:
-    """The changes above are not superfluous: the next load reports other errors (Beancount 3.2.0's own messages)."""
+    """The changes above are not superfluous: the next load reports other errors (Beancount's own messages)."""
     root = book(tmp_path)
     before = sorted(e.message for e in loaded(root).errors)
     DOCUMENT_AND_LINK_CHANGES[change](tmp_path)

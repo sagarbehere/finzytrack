@@ -205,7 +205,7 @@ def test_the_client_is_an_engine_port(client: EngineClient) -> None:
 
 def test_start_handshakes(client: EngineClient) -> None:
     info = client.start()
-    assert info == EngineInfo(protocol=2, engine_version=engine_version(), beancount_version="3.2.0")
+    assert info == EngineInfo(protocol=2, engine_version=engine_version(), beancount_version="3.2.3")
     assert client.pid is not None
     assert alive(client.pid)
 

@@ -31,6 +31,15 @@ This record pins the Python runtime and the Beancount version, and states when t
 - Any Beancount upgrade, including security fixes, is its own slice with the full T1 suite plus the D2 equivalence suite.
 - The overlay module carries a header naming Beancount 3.2.0 and the function it mirrors.
 
+## Amendment (2026-12-03): Beancount 3.2.3 before v0.4.0; Python stays 3.13 (S0213, BL-0370)
+
+The owner moved Beancount ahead of the Python move (2026-12-02, in session, to "a small slice to move to 3.2.3 ... after S0212 and before step 7. Want me to add it to the plan?": "Yes"), and then chose, to the options "3.2.3, legacy on 3.2.0 (Recommended)" / "Move legacy too": **"3.2.3, legacy on 3.2.0 (Recommended)"**, whose text was "Pin v0.4 at exactly 3.2.3; Python stays 3.13 until after v0.4.0; the legacy app and its oracle environment stay on 3.2.0. If any behaviour pinned by our tests turns out to differ, the slice stops and brings you options."
+
+- **`beancount==3.2.3` exactly** in the engine and in v0.4's oracle environment (`scripts/oracle`, pinned to the app's version so the write corpus, the vectors and the goldens are checked with the Beancount the app runs). **Python stays 3.13.16** until after v0.4.0; that later slice moves Python alone.
+- **The legacy app keeps 3.2.0** (its own environment in the legacy worktree). The decision above that both apps stay on one Beancount while the oracle runs is replaced by this: 3.2.3's default behaviour is 3.2.0's (S0213 compared the two releases' sources): the loader functions the overlay mirrors are byte-identical, the C grammar and lexer sources are unchanged, and no number changes unless a ledger sets the new option `use_precise_interpolation` (3.2.0 refused it as an invalid option). Two texts differ: the `allow_pipe_separator` deprecation message ("temporarily" for "temporary") and the printer's spacing of tags and links (only the oracle harness prints, both sides with one version).
+- **Not 3.2.1 or 3.2.2:** they made the finer fill the default, which changes filled-in amounts of existing ledgers; 3.2.3 made it opt-in again.
+- The engine follows the new option where it reproduces Beancount's fill (`beancount_port.quantize_fill`, ADR-0024), and the `(10/0) USD` stop of the C parser (BL-0236) is pinned by a test, so the next upgrade shows whether it changed. The D2 run on copies of the owner's ledgers was skipped by the owner's choice ("Skip it (Recommended)", 2026-12-02).
+
 ## References
 
 review:25 §10 and §14 item 2; review:F §3.10; ADR-0010, ADR-0050; INV-02.

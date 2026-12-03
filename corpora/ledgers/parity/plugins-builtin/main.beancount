@@ -1,4 +1,4 @@
-; Parity corpus (synthetic data, S0094): every plugin module Beancount 3.2.0 ships in beancount.plugins, each with a
+; Parity corpus (synthetic data, S0094): every plugin module Beancount 3.2.0 and 3.2.3 ship in beancount.plugins, each with a
 ; configuration where it takes one, over entries that make most of them report or add something.
 option "title" "Every built-in plugin"
 option "operating_currency" "USD"

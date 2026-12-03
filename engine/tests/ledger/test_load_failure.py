@@ -1,6 +1,6 @@
 """A ledger Beancount's own load fails on is refused, never raised (S0049's contract; BL-0123; S0098).
 
-Beancount 3.2.0 raises out of its load in two known ways, and bean-check fails on both: a number its 28-digit
+The pinned Beancount raises out of its load in two known ways, and bean-check fails on both: a number its 28-digit
 arithmetic cannot quantize (an amount of more than 28 digits whose other leg it must fill in: `decimal.
 InvalidOperation`), and an entry a plugin made that its own checks cannot read (a `document` whose file name is not
 text: `TypeError` in `validate_documents_paths`). The overlay load answers `LoadRefused("number-failed" |
@@ -11,6 +11,8 @@ root. A disk error (`OSError`) and an encrypted file met keep their own paths.
 from __future__ import annotations
 
 import decimal
+import subprocess
+import sys
 from pathlib import Path
 from types import SimpleNamespace
 
@@ -183,6 +185,26 @@ def test_a_division_by_a_zero_quantity_is_a_number_failure_on_its_transactions_l
     with pytest.raises(decimal.DecimalException):
         port.real_load(str(root))  # bean-check fails here too
     assert load(str(root), {}, DESKTOP) == LoadRefused("number-failed", str(root), 3)
+
+
+DIVISION_BY_ZERO = '2021-01-01 * "x"\n  Assets:Wallet  (10/0) USD\n  Equity:Opening\n'
+
+
+def test_beancounts_parser_still_stops_the_process_on_a_division_by_zero() -> None:
+    """@regression-guard (S0213, BL-0236, BL-0370): the pinned Beancount's C parser ends the process on `(10/0) USD`
+    (a signal, no Python exception: bean-check ends the same way), so no load can refuse it and the open answers
+    `ENGINE_STOPPED` with S0210's text (engine-jobs §11). A Beancount upgrade that changes this fails here: the text
+    and BL-0236's decision are then the owner's to revisit."""
+    code = f"from beancount.parser import parser\nparser.parse_string({DIVISION_BY_ZERO!r})\nprint('returned')\n"
+    done = subprocess.run(  # noqa: S603 (this interpreter, a fixed one-liner)
+        [sys.executable, "-I", "-c", code], capture_output=True, text=True, check=False
+    )
+    assert "returned" not in done.stdout
+    assert "Traceback" not in done.stderr, done.stderr
+    if sys.platform == "win32":
+        assert done.returncode != 0, done
+    else:
+        assert done.returncode < 0, done  # ended by a signal (SIGSEGV on macOS)
 
 
 def test_a_zero_quantity_with_a_total_price_is_loaded_never_refused(tmp_path: Path) -> None:

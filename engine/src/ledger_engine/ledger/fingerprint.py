@@ -8,7 +8,8 @@ a plain path it asks `lexists` of the path as written, before the loader normali
 documents` through `account.walk`, then `verify_document_files_exist`); `os.path.exists` for the file of each
 `document` entry Beancount checks (`verify_document_files_exist`). The overlay load uses the same functions while it
 loads (`overlay.load`), so the fingerprint it records and a later observation cannot drift apart. The inventory of every
-read a Beancount 3.2.0 load makes, and why each is here or irrelevant, is in the S0051 journal's Hand-off.
+read a Beancount 3.2.0 load makes, and why each is here or irrelevant, is in the S0051 journal's Hand-off (unchanged
+in 3.2.3: S0213's Hand-off).
 
 A documents root's listing holds every file name under it, not only the dated names in account folders that
 Beancount turns into entries: a superset cannot miss what Beancount reads, and an extra file costs at most one

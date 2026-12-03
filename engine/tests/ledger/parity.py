@@ -202,10 +202,10 @@ def corpus_cases(tmp: Path) -> list[Case]:
     return cases
 
 
-# Beancount's example ledger (`bean-example`, shipped in the pinned Beancount 3.2.0; GPL-2.0-only like the engine),
-# generated, never committed. The CLI ignores its date options in 3.2.0 (`LiberalDate.convert` returns nothing, so it
-# always ends today), so the generator's function is called with fixed dates. Its output is pinned: a Beancount
-# upgrade that changes the generator fails `test_the_example_generator_is_pinned` until the hash is updated.
+# Beancount's example ledger (`bean-example`, shipped in the pinned Beancount; GPL-2.0-only like the engine),
+# generated, never committed. The CLI ignored its date options in 3.2.0 (`LiberalDate.convert` returned nothing, so it
+# always ended today; 3.2.3 fixes it), so the generator's function is called with fixed dates. Its output is pinned:
+# a Beancount upgrade that changes the generator fails `test_the_example_generator_is_pinned` until the hash is updated.
 EXAMPLE_SEED = 20261110
 EXAMPLE_DATES = (date(1980, 5, 12), date(2022, 1, 1), date(2024, 1, 1))  # birth, begin, end
 EXAMPLE_PIN = {"sha256": "349cf0f6467fb77f29fd744effe3c6383c7fd3b0742024413ab66af0e1b9a5bc"}
@@ -502,7 +502,8 @@ def _is_root(x: Facts) -> bool:
 DEFAULT_ROOTS = ("Assets", "Liabilities", "Equity", "Income", "Expenses")
 ROOT_OPTIONS = ("name_assets", "name_liabilities", "name_equity", "name_income", "name_expenses")
 
-# The inventory of loader behaviour (S0094 Hand-off, "Population"), read from Beancount 3.2.0's `loader.py`
+# The inventory of loader behaviour (S0094 Hand-off, "Population"), read from Beancount 3.2.0's `loader.py` (its code
+# unchanged in 3.2.3, S0213)
 # (`_parse_recursive`, `aggregate_options_map`, `run_transformations`), `ops/documents.py` and `utils/encryption.py`.
 # Every option, built-in plugin and directive type is a population of its own (`test_parity_corpus.py`), read from
 # Beancount at run time.

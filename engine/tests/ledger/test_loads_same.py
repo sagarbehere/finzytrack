@@ -154,8 +154,8 @@ def test_a_class_is_compared_only_when_the_parser_records_it_as_a_value_type() -
 
 
 def test_the_value_types_are_what_the_parser_gives(tmp_path: Path) -> None:
-    # Every value form of Beancount 3.2.0's `custom` grammar: a string, an account, a number (and an expression), an
-    # amount, a date, a flag. The classes it records must be exactly the comparison's list.
+    # Every value form of the pinned Beancount's `custom` grammar: a string, an account, a number (and an expression),
+    # an amount, a date, a flag. The classes it records must be exactly the comparison's list.
     a = load(
         tmp_path / "a",
         "2026-01-01 open Assets:Cash EUR\n"

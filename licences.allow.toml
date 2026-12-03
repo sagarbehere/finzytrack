@@ -30,7 +30,7 @@ allowed = [
 [engine.reviewed]
 # ADR-0054 decision 5: Beancount's own required dependencies, an explicit reviewed list, pending legal advice.
 # Each passes with a warning only while its licence is exactly the reviewed expression; a change is refused.
-# Beancount 3.2.0 requires both (its METADATA: Requires-Dist regex, python-dateutil).
+# Beancount 3.2.3 requires both, as 3.2.0 did (its METADATA: Requires-Dist regex, python-dateutil).
 "regex" = "Apache-2.0 AND CNRI-Python"
 "python-dateutil" = "Apache-2.0 AND BSD-3-Clause"
 # beanquery 0.2.0 requires TatSu-LTS. Added by the owner's decision (ADR-0054 amendment, 2026-10-26): "Please include
@@ -77,5 +77,5 @@ source = "tatsu_lts-5.16.0.dist-info/licenses/LICENSE, clause 4; read 2026-10-26
 # licence file a distribution declares or lists; one with none fails unless named here for its exact version, with
 # where its licence was read instead.
 [no_licence_text.beancount]
-version = "3.2.0"
-reason = "the 3.2.0 wheel ships no licence file (no License-File, none in RECORD); METADATA License: GPL-2.0-only, beancount/__init__.py __license__ = 'GNU GPLv2', and the upstream repository's LICENSE is GPL version 2; no acknowledgment clause; read 2026-10-26 (S0037)"
+version = "3.2.3"
+reason = "the 3.2.3 wheel ships no licence file (no License-File, none in RECORD), as 3.2.0's did; METADATA License: GPL-2.0-only, beancount/__init__.py __license__ = 'GNU GPLv2', and the upstream repository's LICENSE is GPL version 2; no acknowledgment clause; read 2026-10-26 (S0037), again for 3.2.3 on 2026-12-03 (S0213)"

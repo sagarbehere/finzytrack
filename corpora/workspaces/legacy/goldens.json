@@ -7,7 +7,7 @@
   "backend/app/core/beancount_engine.py": "BeancountEngine.compute_hash_from_transaction 849-874",
   "backend/app/services/sqlite_exporter.py": "SQLiteExporter._get_transaction_id 1618-1638; SQLiteExporter._compute_fallback_id_map 1641-1668; SQLiteExporter._json_key 1499-1513; SQLiteExporter._has_unsafe_keys 1516-1530; SQLiteExporter._convert_value_to_json_serializable 1533-1555; SQLiteExporter._metadata_to_json 1574-1615"
  },
- "beancount": "3.2.0",
+ "beancount": "3.2.3",
  "installs": {
   "v022-fresh": {
    "configured_root": "data/ledgers/one.beancount",

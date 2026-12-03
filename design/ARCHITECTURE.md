@@ -1039,7 +1039,7 @@ The versions below are the newest stable releases published on or before **2026-
 
 | Item | Pin | Why |
 |---|---|---|
-| Python | **3.13.16** (2026-09-30); 3.14 + Beancount 3.2.3 **after v0.4.0** | **Beancount 3.2.0 ships no cp314 wheel** (only cp39–cp313; 3.2.3 adds cp314). The overlay load (ADR-0010) pins 3.2.0, and the legacy oracle runs 3.2.0 on 3.13, so oracle comparisons have no version noise. 3.15.0 came out 2026-10-09, too new. Move to 3.14 with Beancount 3.2.3 in the first slice after v0.4.0 (ADR-0004) |
+| Python | **3.13.16** (2026-09-30); 3.14 **after v0.4.0** | Kept on 3.13 through v0.4.0 (ADR-0004 and its amendment of 2026-12-03: one runtime change at a time). The legacy oracle runs Beancount 3.2.0 on 3.13; v0.4 runs 3.2.3, whose default behaviour is 3.2.0's (S0213). 3.15.0 came out 2026-10-09, too new. Move to 3.14 in the first slice after v0.4.0 (ADR-0004) |
 | Package manager (Python) | **uv 0.13.0** | lock, venvs, Python install, `exclude-newer`; build backend `uv_build` 0.13.0 (S0006) |
 | Node.js | **24.21.0 LTS "Krypton"** (2026-09-07) | Node 26 is not LTS yet (26.11.1 on 2026-10-07; LTS expected late October) |
 | Package manager (JS) | **pnpm 12.12.0** | strict `node_modules` (no phantom dependencies, which helps the boundary rules); `minimumReleaseAge`. Legacy used npm |
@@ -1053,7 +1053,7 @@ The versions below are the newest stable releases published on or before **2026-
 
 | Library | Pin | Notes |
 |---|---|---|
-| beancount | **3.2.0** (ADR-0004; 3.2.3 exists) | engine only; wrapped by `ledger.beancount_port`; its dependencies click 8.5.0, python-dateutil 2.9.0.post0, regex 2026.9.29, six 1.17.0, as in `scripts/oracle` |
+| beancount | **3.2.3** (ADR-0004, amended 2026-12-03, S0213; the legacy app keeps 3.2.0) | engine only; wrapped by `ledger.beancount_port`; its dependencies click 8.5.0, python-dateutil 2.9.0.post0, regex 2026.9.29, six 1.17.0, as in `scripts/oracle` |
 | beanquery | 0.2.0 | engine only (since S0037); BQL steps, statement allowlist (L11-07). Its dependency TatSu-LTS 5.16.0 (via the lock; click and python-dateutil as for Beancount) is on the engine's reviewed licence list pending legal advice, by the owner's decision (ADR-0054 amendment 2026-10-26, BL-0085); its required acknowledgment is in `THIRD_PARTY_NOTICES` |
 | fastapi | 0.143.0 | Starlette is resolved by the lock |
 | uvicorn | 0.54.0 | since S0048: plain h11 and asyncio (no `[standard]` extras: no uvloop, httptools, websockets or watchfiles); its h11 0.16.0 and click 8.5.0 join the sidecar's runtime closure |
@@ -1206,7 +1206,7 @@ The versions below are the newest stable releases published on or before **2026-
                                                 (the Beancount domain vectors; the main sidecar has no Beancount,
                                                 ADR-0054); own pinned env; acceptance/launcher.py (the acceptance
                                                 harness run: temp root, demo, sidecar, LLM stub; S0030)
-                                                (pyproject.toml + uv.lock, Beancount 3.2.0); secrets-scan/ (the
+                                                (pyproject.toml + uv.lock, Beancount 3.2.3); secrets-scan/ (the
                                                 privacy scan's detect-secrets environment, S0016)
   .githooks/pre-commit                          T0
   .github/workflows/  ci.yml (T1)  nightly.yml (T2)  packaged.yml (3-OS build + smoke)  release.yml

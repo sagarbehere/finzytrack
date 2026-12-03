@@ -1,4 +1,4 @@
-# Beancount 3.2.0 beancount/ops/balance.py: the names the engine uses (S0049).
+# Beancount 3.2.3 (re-read in S0213) beancount/ops/balance.py: the names the engine uses (S0049).
 from decimal import Decimal
 from typing import Any
 

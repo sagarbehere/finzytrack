@@ -1,12 +1,13 @@
 """The overlay load: Beancount's full load of a ledger set, with candidate bytes in place of some files (ADR-0010).
 
-Mirrors Beancount 3.2.0's `beancount/loader.py`: `_parse_recursive` (the only loader step that touches files) and the
-sequence of `_load` after it. A file with candidate bytes is parsed from them (`parse_string` with its path as the
-report filename, so entries carry the same metadata and includes resolve from the same folder); every other file
-from the bytes this module read from disk, the same way (see below). Then Beancount's own sort, `booking.book`,
-`run_transformations` and `validation.validate`, unchanged. `load(root, {}, policy)` is the plain load of the
-disk, and equals `loader.load_file(root)`; the equivalence and the pin of the mirrored source are
-`engine/tests/ledger/test_overlay.py` (guardrails 1 and 2). A Beancount upgrade re-mirrors this module first (ADR-0004).
+Mirrors the pinned Beancount's `beancount/loader.py` (3.2.3; the two functions are byte-identical to 3.2.0's):
+`_parse_recursive` (the only loader step that touches files) and the sequence of `_load` after it. A file with candidate
+bytes is parsed from them (`parse_string` with its path as the report filename, so entries carry the same metadata and
+includes resolve from the same folder); every other file from the bytes this module read from disk, the same way (see
+below). Then Beancount's own sort, `booking.book`, `run_transformations` and `validation.validate`, unchanged.
+`load(root, {}, policy)` is the plain load of the disk, and equals `loader.load_file(root)`; the equivalence and the pin
+of the mirrored source are `engine/tests/ledger/test_overlay.py` (guardrails 1 and 2). A Beancount upgrade re-mirrors
+this module first (ADR-0004).
 
 Where it differs from Beancount, on purpose (each refuses the whole load, EP-13; nothing is partly loaded):
 - **Encrypted files** in the include tree, the root included, are refused, never decrypted (ADR-0059); a candidate

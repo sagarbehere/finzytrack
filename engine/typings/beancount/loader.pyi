@@ -1,4 +1,4 @@
-# Beancount 3.2.0 beancount/loader.py: the names the engine and its tests use (S0049).
+# Beancount 3.2.3 (re-read in S0213) beancount/loader.py: the names the engine and its tests use (S0049).
 from pathlib import Path
 from typing import Any
 

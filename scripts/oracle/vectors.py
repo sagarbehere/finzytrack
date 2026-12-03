@@ -25,7 +25,7 @@ import beancount
 REPO = Path(__file__).resolve().parents[2]
 CORPUS = REPO / "corpora" / "vectors"
 DECISIONS = REPO / "design" / "decisions"
-PINNED = "3.2.0"  # ADR-0004
+PINNED = "3.2.3"  # ADR-0004
 TXN_DATE = "2020-06-01"
 
 FAMILIES = ("tolerance", "balance", "account", "currency", "price", "precision", "booking")

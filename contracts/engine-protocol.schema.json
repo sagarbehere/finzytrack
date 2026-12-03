@@ -1008,7 +1008,7 @@
           "ok": true,
           "op": "handshake",
           "result": {
-            "beancount_version": "3.2.0",
+            "beancount_version": "3.2.3",
             "engine_version": "0.4.0",
             "protocol": 2
           },

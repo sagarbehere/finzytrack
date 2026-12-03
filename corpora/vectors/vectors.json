@@ -1,6 +1,6 @@
 {
  "about": "Beancount domain vectors (S0024): each vector is an input from corpora/vectors/cases.toml and what Beancount says about it. Written by scripts/oracle/gen_domain_vectors.py; spec design/specs/kernel/vectors.md. Never edit by hand.",
- "beancount": "3.2.0",
+ "beancount": "3.2.3",
  "generator": "scripts/oracle/gen_domain_vectors.py",
  "cases": "corpora/vectors/cases.toml",
  "families": {
@@ -4448,7 +4448,7 @@
      "beancount:beancount.parser.booking_method.booking_method_AVERAGE",
      "ADR-0031"
     ],
-    "about": "AVERAGE is declared but Beancount 3.2.0 refuses to book with it.",
+    "about": "AVERAGE is declared but Beancount (3.2.0, 3.2.3) refuses to book with it.",
     "polarity": "negative",
     "input": {
      "options": [],

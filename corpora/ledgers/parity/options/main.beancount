@@ -14,6 +14,7 @@ option "render_commas" "TRUE"
 option "long_string_maxlines" "2"
 option "allow_pipe_separator" "TRUE"
 option "allow_deprecated_none_for_tags_and_links" "TRUE"
+option "use_precise_interpolation" "TRUE"
 option "no_such_option" "x"
 option "name_assets" "lowercase"
 

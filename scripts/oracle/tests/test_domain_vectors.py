@@ -1,6 +1,6 @@
 """The Beancount domain vectors (S0024; spec design/specs/kernel/vectors.md; INV-02, ADR-0024, BL-0002).
 
-The committed vectors equal a fresh run of the generator in Beancount 3.2.0, and every structural check passes on
+The committed vectors equal a fresh run of the generator in the pinned Beancount, and every structural check passes on
 the real files. Each check has a must-not-pass test (EP-29): a corrupted copy of the inputs or the vectors that the
 check refuses, naming its rule.
 """
@@ -389,8 +389,8 @@ class Corpus(unittest.TestCase):
 
 class Inputs(Corpus):
     def test_a_wrong_beancount_pin(self) -> None:
-        self.edit_cases('beancount = "3.2.0"', 'beancount = "3.2.3"')
-        self.assertReports("beancount must be '3.2.0'")
+        self.edit_cases('beancount = "3.2.3"', 'beancount = "3.2.0"')
+        self.assertReports("beancount must be '3.2.3'")
 
     def test_an_unknown_family(self) -> None:
         self.edit_cases("[[currency]]", "[[currencies]]")
@@ -484,12 +484,12 @@ class Inputs(Corpus):
 
 class Vectors(Corpus):
     def test_vectors_from_another_beancount(self) -> None:
-        self.doc["beancount"] = "3.2.3"
-        self.assertReports("vectors.json: written by Beancount '3.2.3', the pin is '3.2.0'")
+        self.doc["beancount"] = "3.2.0"
+        self.assertReports("vectors.json: written by Beancount '3.2.0', the pin is '3.2.3'")
 
     def test_an_environment_running_another_beancount(self) -> None:
-        with mock.patch.object(vectors.beancount, "__version__", "3.2.3"):
-            self.assertReports("the oracle environment runs Beancount 3.2.3")
+        with mock.patch.object(vectors.beancount, "__version__", "3.2.0"):
+            self.assertReports("the oracle environment runs Beancount 3.2.0")
 
     def test_a_missing_family(self) -> None:
         del self.doc["families"]["booking"]

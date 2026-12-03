@@ -736,7 +736,7 @@ _COPY = {
 
 OPS: dict[str, OpSpec] = {
     "handshake": OpSpec(
-        NoParams, HandshakeResult, {"protocol": 2, "engine_version": "0.4.0", "beancount_version": "3.2.0"}
+        NoParams, HandshakeResult, {"protocol": 2, "engine_version": "0.4.0", "beancount_version": "3.2.3"}
     ),
     "ping": OpSpec(NoParams, PingResult, {"status": "ok"}),
     "recover_list": OpSpec(

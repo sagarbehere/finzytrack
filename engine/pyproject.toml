@@ -1,6 +1,6 @@
 # The ledger engine (ADR-0054): Beancount, beanquery and our ledger code, in its own process and environment.
 # Our source is GPL-2.0-or-later; the combined program is GPL-2.0-only (Beancount). It imports nothing from backend/.
-# Pins: ARCHITECTURE.md §10 (EP-24); Beancount 3.2.0 on Python 3.13 (ADR-0004), as scripts/oracle pins it.
+# Pins: ARCHITECTURE.md §10 (EP-24); Beancount 3.2.3 on Python 3.13 (ADR-0004), as scripts/oracle pins it.
 [project]
 name = "finzytrack-engine"
 version = "0.4.0.dev0"
@@ -9,7 +9,7 @@ license = "GPL-2.0-or-later"
 # beanquery 0.2.0 (ARCHITECTURE.md §10) by the owner's decision of 2026-10-26 (S0037; ADR-0054 amendment): its
 # dependency TatSu-LTS is on licences.allow.toml's [engine.reviewed] list pending legal advice (BL-0085).
 dependencies = [
-  "beancount==3.2.0",
+  "beancount==3.2.3",
   "beanquery==0.2.0",
   "pydantic==2.14.0",
 ]

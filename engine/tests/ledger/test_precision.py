@@ -1,7 +1,7 @@
 """Numbers Beancount rounds: the load follows Beancount and warns on each line (BL-0123; owner, 2026-11-10, "Follow
 Beancount (Recommended)", `design/inbox/answered/20261110-numbers-beyond-28-digits-divisions.md` option 3; S0098).
 
-Beancount 3.2.0 computes in Python's default decimal context, 28 significant digits. The load keeps exactly
+The pinned Beancount computes in Python's default decimal context, 28 significant digits. The load keeps exactly
 Beancount's numbers (the same as bean-check and Fava) and adds one warning per line where Beancount rounded one:
 a number written with more than 28 significant digits, and an amount Beancount filled in whose exact value differs
 from the one it computed. A number Beancount divides (`@@`, `{{ }}`, a filled-in price, cost or quantity) is cut in
@@ -42,7 +42,7 @@ FILLED = precision.FILLED_KEY
 
 def loaded(tmp_path: Path, body: str, name: str = "main.beancount") -> Loaded:
     root = tmp_path / name
-    # `\n` on every OS: Windows' `write_text` writes `\r\n`, and Beancount 3.2.0's lexer refuses a one-letter
+    # `\n` on every OS: Windows' `write_text` writes `\r\n`, and Beancount's lexer (3.2.0, 3.2.3) refuses a one-letter
     # currency before a `\r` ("Invalid token: 'X'", on every OS; the 2026-11-19 run 5).
     root.write_text(OPEN + body, encoding="utf-8", newline="\n")
     out = load(str(root), {}, DESKTOP)
@@ -412,6 +412,40 @@ def test_the_fill_the_check_reproduces_is_beancounts_own(tmp_path: Path) -> None
                     assert (filled, str(filled)) == (p.units.number, str(p.units.number)), body
                     checked += 1
     assert checked == 8
+
+
+# ---- the option use_precise_interpolation (Beancount 3.2.3; S0213, BL-0370) -----------------------------------------
+
+PRECISE = 'option "use_precise_interpolation" "TRUE"\n'
+
+
+def test_a_ledger_with_precise_interpolation_gets_no_false_rounding_warning(tmp_path: Path) -> None:
+    """INV-02: with the option on, Beancount fills a blank leg to the finest tolerance its postings show (`mode="min"`
+    in `booking_full._book`), here 0.001 from `0.005 USD`, not 0.01 from `...45.67 USD`. The sum has 28 digits, so the
+    filled-in check judges the leg; its exact amount must be Beancount's fill, or the leg warns falsely."""
+    body = PRECISE + txn("Assets:Bank  1234567890123456789012345.67 USD", "Assets:Wallet  0.005 USD", "Equity:Opening")
+    got = loaded(tmp_path, body)
+    assert got.errors == []  # the option is Beancount's (3.2.0 reported "Invalid option")
+    (entry,) = [e for e in got.entries if isinstance(e, port.Transaction)]
+    leg = entry.postings[2]
+    assert leg.units is not None
+    assert port.is_interpolated(leg)
+    assert str(leg.units.number) == "-1234567890123456789012345.675"  # the finer fill (the coarser one ends .68)
+    others = [p for p in entry.postings if not port.is_interpolated(p)]
+    assert port.filled_amount(others, "USD", got.options) == leg.units.number
+    assert warned(tmp_path, body) == []
+
+
+def test_the_balance_check_keeps_the_loosest_tolerance_with_precise_interpolation(tmp_path: Path) -> None:
+    """@regression-guard (S0213): the option changes only the fill; Beancount checks balance with the loosest
+    tolerance (0.05 from `-10.1 USD`), so a residual of 0.03 passes, and `check_transaction` agrees."""
+    body = PRECISE + txn("Assets:Bank  -10.1 USD", "Expenses:Fees  10.13 USD")
+    got = loaded(tmp_path, body)
+    assert not any("balance" in e.message for e in got.errors), got.errors
+    (entry,) = [e for e in got.entries if isinstance(e, port.Transaction)]
+    check = port.check_transaction(entry.postings, got.options)
+    assert check.balanced
+    assert check.tolerances == {"USD": Decimal("0.05")}
 
 
 # ---- round 2 (S0098 round 2, finance M1, M2) ---------------------------------------------------------------------

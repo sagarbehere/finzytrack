@@ -1,4 +1,4 @@
-# Beancount 3.2.0 beancount/ops/validation.py: the names the engine uses (S0049).
+# Beancount 3.2.3 (re-read in S0213) beancount/ops/validation.py: the names the engine uses (S0049).
 from typing import Any
 
 from beancount.core.data import BeancountError, Directives

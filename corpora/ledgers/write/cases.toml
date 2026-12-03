@@ -1,6 +1,6 @@
 # D1 write corpus: one table per case folder (spec: design/specs/write-path/write-corpus.md).
 # features: what the case exercises, from scripts/check_write_corpus.py FEATURES; must equal what its detectors find.
-# expect:   "load" (Beancount 3.2.0 loads it with exactly `errors`) or "refuse" (an encrypted file, ADR-0059: never loaded).
+# expect:   "load" (the pinned Beancount loads it with exactly `errors`) or "refuse" (an encrypted file, ADR-0059: never loaded).
 # errors:   Beancount's errors as {type, message fragment}, a multiset; [] when it reports none.
 
 [asc-plain]

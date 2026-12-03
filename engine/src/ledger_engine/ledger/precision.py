@@ -1,7 +1,7 @@
 """Numbers Beancount rounds: one load warning per line (BL-0123; owner, 2026-11-10, "Follow Beancount (Recommended)",
 `design/inbox/answered/20261110-numbers-beyond-28-digits-divisions.md` option 3; S0098).
 
-Beancount 3.2.0 computes in Python's default decimal context: 28 significant digits, rounding silently. Finzytrack
+The pinned Beancount computes in Python's default decimal context: 28 significant digits, rounding silently. Finzytrack
 loads exactly as Beancount does, so its numbers are the ones bean-check and Fava show, and it tells the user where
 Beancount rounded one, with a warning in the mirror's `ledger_errors` (never one of Beancount's errors):
 

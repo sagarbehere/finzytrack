@@ -124,7 +124,7 @@ def segment_matches(name: str, pattern: str) -> bool:
 
 
 def encrypted_exact(name: str, data: bytes) -> bool:
-    """Beancount 3.2.0's `is_encrypted_file`, approximately: the load test checks the real one on every file."""
+    """The pinned Beancount's `is_encrypted_file`, approximately: the load test checks the real one on every file."""
     if posixpath.splitext(name)[1] == ".gpg":
         return True
     head = data[:1024]

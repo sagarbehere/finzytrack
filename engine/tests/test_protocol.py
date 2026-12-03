@@ -65,7 +65,7 @@ def test_handshake_reports_versions() -> None:
         "result": {
             "protocol": 2,
             "engine_version": version("finzytrack-engine"),
-            "beancount_version": "3.2.0",  # ADR-0004
+            "beancount_version": "3.2.3",  # ADR-0004
         },
     }
 

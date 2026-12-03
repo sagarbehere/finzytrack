@@ -41,7 +41,8 @@ CASES: dict[str, Any] = tomllib.loads((CORPUS / "cases.toml").read_text(encoding
 LOAD_CASES = sorted(k for k, v in CASES.items() if v["expect"] == "load")
 REFUSE_CASES = sorted(k for k, v in CASES.items() if v["expect"] == "refuse")
 
-# Guardrail 2: the replica mirrors these functions of Beancount 3.2.0's `beancount/loader.py`. A change to either
+# Guardrail 2: the replica mirrors these functions of the pinned Beancount's `beancount/loader.py` (3.2.3; 3.2.0 had
+# the same two functions byte for byte, S0213). A change to either
 # fails this pin; re-mirror `overlay.py` first, then update the hashes (ADR-0004, ADR-0010).
 MIRRORED = {
     "_parse_recursive": {"sha256": "5abcf9a2e28b6ad08a03133b20570c8e93f1d09cbcf8bc79c5f4a693a7847d1a"},
@@ -604,11 +605,11 @@ def test_the_policy_is_asked_before_the_load_touches_a_file(monkeypatch: pytest.
     assert load(str(missing), {}, Recording(refuse={str(missing)})) == LoadRefused("read-refused", str(missing))
 
 
-# ---- guardrail 2: the replica is pinned to Beancount 3.2.0 -------------------------------------------------------
+# ---- guardrail 2: the replica is pinned to Beancount 3.2.3 -------------------------------------------------------
 
 
 def test_the_mirrored_loader_functions_are_unchanged() -> None:
-    assert port.BEANCOUNT_VERSION == "3.2.0"
+    assert port.BEANCOUNT_VERSION == "3.2.3"
     spec = find_spec("beancount.loader")
     assert spec is not None
     assert spec.origin is not None

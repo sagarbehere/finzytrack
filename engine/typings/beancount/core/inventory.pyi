@@ -1,4 +1,4 @@
-# Beancount 3.2.0 beancount/core/inventory.py: the names the engine uses (S0049, S0050).
+# Beancount 3.2.3 (re-read in S0213) beancount/core/inventory.py: the names the engine uses (S0049, S0050).
 from collections.abc import Iterator, Mapping
 from decimal import Decimal
 from enum import Enum

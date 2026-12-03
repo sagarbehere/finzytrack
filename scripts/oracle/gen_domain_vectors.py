@@ -1,6 +1,6 @@
 """Generate the Beancount domain vectors (S0024; spec design/specs/kernel/vectors.md; INV-02, ADR-0024, BL-0002).
 
-Reads the hand-written inputs in `corpora/vectors/cases.toml`, runs Beancount 3.2.0 on each of them and writes what
+Reads the hand-written inputs in `corpora/vectors/cases.toml`, runs the pinned Beancount (ADR-0004) on each of them and writes what
 Beancount says to `corpora/vectors/vectors.json`. The vectors are never edited by hand: a Beancount upgrade (ADR-0004)
 reruns this script, and `scripts/oracle/tests/test_domain_vectors.py` fails while the committed file differs from a
 fresh run.

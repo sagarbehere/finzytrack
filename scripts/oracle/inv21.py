@@ -32,7 +32,7 @@ REPO = Path(__file__).resolve().parents[2]
 CORPUS = REPO / "corpora" / "ledgers" / "inv21"
 INSTALLS = REPO / "corpora" / "workspaces" / "legacy"
 LEGACY_TAG = "v0.2.2"
-BEANCOUNT = "3.2.0"
+BEANCOUNT = "3.2.3"
 SOURCE_PREFIXES = ("Assets:", "Liabilities:")  # the literal text v0.2.2 matches (README "Ids")
 
 

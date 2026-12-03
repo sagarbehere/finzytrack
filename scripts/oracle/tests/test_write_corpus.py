@@ -1,4 +1,4 @@
-"""The D1 write corpus in Beancount 3.2.0 (S0020; review:D1 §6, §8, §9 guardrail 1; ADR-0059).
+"""The D1 write corpus in the pinned Beancount (S0020; review:D1 §6, §8, §9 guardrail 1; ADR-0059).
 
 Every `load` case loads with exactly the errors `cases.toml` declares; a `refuse` case is never loaded, and its
 encrypted file is one Beancount itself would decrypt; no `load` case holds such a file. The include tree the stdlib

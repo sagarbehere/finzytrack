@@ -29,7 +29,7 @@ with that cache: they read the ledger files and nothing else (no `.picklecache` 
 names before the loader reads it. `find_modules` asks the same questions again later without importing anything (the
 save's gate runs no user code, ADR-0068 D1).
 
-Pinned to Beancount 3.2.0 (ADR-0004); `BEANCOUNT_VERSION` is checked by the overlay's pin test.
+Pinned to Beancount 3.2.3 (ADR-0004, amended 2026-12-03); `BEANCOUNT_VERSION` is checked by the overlay's pin test.
 """
 
 from __future__ import annotations
@@ -172,7 +172,7 @@ CUSTOM_VALUE_TYPES: Final[dict[type, str]] = {
     _Amount: "Amount",
     datetime.date: "date",
 }
-"""Every class Beancount 3.2.0's parser records as a `custom` value's type (`grammar.Builder.custom_value`: the
+"""Every class the pinned Beancount's parser records as a `custom` value's type (`grammar.Builder.custom_value`: the
 value's own type for a string, a date, a flag, an amount and a number; an account gets the text `account.TYPE`,
 not a class), by identity, each with a fixed name (S0095 red team F1: a class is compared only when it is one of
 these, never by its name). `engine/tests/ledger/test_loads_same.py` holds it equal to what the parser gives."""
@@ -661,8 +661,11 @@ def fill_weight(others: Sequence[Posting], currency: str) -> Decimal:
 def quantize_fill(others: Sequence[Posting], currency: str, number: Decimal, options: OptionsMap) -> Decimal:
     """`number` quantized as Beancount quantizes a filled-in amount: to the tolerance it infers for `currency` from
     the transaction's postings (`interpolate.infer_tolerances`, `quantize_with_tolerance`; a leg left blank has no
-    number, so the other postings infer the same). In the caller's decimal context."""
-    return _quantize_with_tolerance(_infer_tolerances(list(others), options), currency, number)
+    number, so the other postings infer the same). With the option `use_precise_interpolation` Beancount fills to the
+    finest tolerance the postings show (`mode="min"` in `booking_full._book`, Beancount 3.2.3; S0213), else the
+    loosest; its balance check keeps the loosest either way (`check_transaction`). In the caller's decimal context."""
+    mode = "min" if options["use_precise_interpolation"] else "max"
+    return _quantize_with_tolerance(_infer_tolerances(list(others), options, mode=mode), currency, number)
 
 
 def with_units_number(posting: Posting, number: Decimal) -> Posting:

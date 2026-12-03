@@ -1,4 +1,5 @@
-# Beancount 3.2.0 beancount/scripts/example.py (`bean-example`): the name the parity corpus uses (S0094).
+# Beancount 3.2.3 (re-read in S0213) beancount/scripts/example.py (`bean-example`): the name the parity corpus
+# uses (S0094).
 import datetime
 from typing import TextIO
 

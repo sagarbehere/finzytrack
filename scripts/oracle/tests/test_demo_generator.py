@@ -1,4 +1,4 @@
-"""The demo generator in Beancount 3.2.0 (S0027; ADR-0022 "Validity gates"; review:22 §1; review:27 §1(d)).
+"""The demo generator in the pinned Beancount (S0027; ADR-0022 "Validity gates"; review:22 §1; review:27 §1(d)).
 
 The generator lives in the main sidecar and writes ledger text only (ADR-0054); this oracle-environment test
 imports it from `backend/src`, writes each size to a temp folder, loads it with Beancount and checks:

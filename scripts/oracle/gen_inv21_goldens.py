@@ -4,7 +4,8 @@ Two files: `corpora/ledgers/inv21/goldens.json` (the ledgers of `cases.toml`) an
 (every ledger root of the v0.2.2 install fixtures beside it, made by `gen_v022_install.py`; S0095).
 
 The functions are read from the `v0.2.2` tag of this repository (`git show`, read-only), extracted verbatim by syntax
-tree and run on the case ledgers (copied to a temp folder) in Beancount 3.2.0:
+tree and run on the case ledgers (copied to a temp folder) in the pinned Beancount (3.2.0 until S0213, then 3.2.3:
+the same values):
   backend/app/libs/content_hash.py          the whole module (compute_content_hash)
   backend/app/core/constants.py             SOURCE_ACCOUNT_TYPES, SOURCE_ACCOUNT_PREFIXES
   backend/app/core/beancount_engine.py      BeancountEngine.compute_hash_from_transaction

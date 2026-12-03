@@ -763,9 +763,9 @@ class Config(unittest.TestCase):
                     cl.load_config(path)
 
     def test_beancount_is_reviewed_as_shipping_no_licence_text_for_its_exact_version(self) -> None:
-        # Verifier S0037 F1(b): beancount 3.2.0's wheel has no licence file; its licence was read upstream.
+        # Verifier S0037 F1(b): beancount 3.2.0's wheel had no licence file, nor has 3.2.3's (S0213); read upstream.
         self.assertEqual(set(self.cfg.textless), {"beancount"})
-        self.assertEqual(self.cfg.textless["beancount"].version, "3.2.0")
+        self.assertEqual(self.cfg.textless["beancount"].version, "3.2.3")
         self.assertIn("GPL-2.0-only", self.cfg.textless["beancount"].reason)
 
     def test_a_malformed_no_licence_text_entry_is_refused(self) -> None:

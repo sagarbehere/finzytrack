@@ -134,7 +134,7 @@ Since S0150 (BL-0087) the product writes on Windows: the engine selects the Wind
 **Fixed points the whole plan assumes** (each an owner decision):
 - **Release cut line** (ADR-0043): every capability blocks the release except four, deferred past v0.4.0: the workspace export/import archive, broker formats beyond CAS, the beta update channel, Finzytrack AI mode. Bring-your-own cloud and local AI providers stay in v0.4.0.
 - **Platforms** (ADR-0007, ADR-0056): Apple-silicon macOS (macOS 14+, ad-hoc signed, not notarized), Windows 10/11 x64 (unsigned), Linux x64 (AppImage and .deb). Identifier `com.finzytrack.desktop`.
-- **Stack:** Vue 3 frontend (ADR-0053); a GPLv3 main sidecar that never imports Beancount, and a GPL-2.0-only ledger engine process that holds it (ADR-0054); Python 3.13 with Beancount 3.2.0 (ADR-0004), moving to 3.14 with 3.2.3 in the first slice after v0.4.0.
+- **Stack:** Vue 3 frontend (ADR-0053); a GPLv3 main sidecar that never imports Beancount, and a GPL-2.0-only ledger engine process that holds it (ADR-0054); Python 3.13 with Beancount 3.2.3 (ADR-0004, amended 2026-12-03, S0213), moving to Python 3.14 in the first slice after v0.4.0.
 - **Agents run locally; CI is deterministic only; direct commits on `next`** (ADR-0045).
 - **Shortest path to a releasable v0.4.0, not early visibility** (owner steering, review:27 "Owner steering" 1). A re-order that shows things earlier is welcome only if it costs no time.
 

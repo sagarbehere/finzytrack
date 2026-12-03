@@ -1,12 +1,12 @@
 """The `balance` domain vectors through the mirror's `balance_assertions` rows (spec design/specs/kernel/vectors.md,
 family `balance`, consumer "the `balance_assertions` rows"; surface.toml `balance_assertions`; ADR-0024; INV-02).
 
-Each vector is a ledger, its assertion and Beancount 3.2.0's answer: the tolerance it allows, the difference (actual
-minus asserted) and its errors. The vectors' own check (`scripts/oracle/tests/test_domain_vectors.py`) holds that
-the tolerance and difference explain Beancount's verdict: the assertion fails exactly when |difference| exceeds the
-tolerance. The row for the assertion must say what the spec says: `tolerance` is the one written on the directive
-(the vector's input, NULL when none), `passed` is Beancount's verdict, and `diff_number`/`diff_currency` are
-Beancount's difference when it failed and NULL when it passed. Every vector, built from disk.
+Each vector is a ledger, its assertion and the pinned Beancount's answer: the tolerance it allows, the difference
+(actual minus asserted) and its errors. The vectors' own check (`scripts/oracle/tests/test_domain_vectors.py`) holds
+that the tolerance and difference explain Beancount's verdict: the assertion fails exactly when |difference| exceeds the
+tolerance. The row for the assertion must say what the spec says: `tolerance` is the one written on the directive (the
+vector's input, NULL when none), `passed` is Beancount's verdict, and `diff_number`/`diff_currency` are Beancount's
+difference when it failed and NULL when it passed. Every vector, built from disk.
 """
 
 from __future__ import annotations

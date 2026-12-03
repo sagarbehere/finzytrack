@@ -108,7 +108,7 @@ def test_a_real_engine_answers_through_the_packaged_bootstrap() -> None:
     try:
         info = client.start()
         assert isinstance(info, EngineInfo), info
-        assert info.beancount_version == "3.2.0"
+        assert info.beancount_version == "3.2.3"
         assert client.ping() == Pong()
     finally:
         client.close()

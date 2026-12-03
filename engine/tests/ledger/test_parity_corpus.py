@@ -304,7 +304,8 @@ def options_missing(cases: list[Case]) -> list[str]:
 
 
 def test_every_option_beancount_has_is_set_by_a_load_case(tmp_path: Path) -> None:
-    assert len(BEANCOUNT_OPTIONS) == 28  # Beancount 3.2.0; an upgrade that adds one fails below until a case sets it
+    assert len(BEANCOUNT_OPTIONS) == 29  # Beancount 3.2.3 (3.2.0 had 28; 3.2.3 adds use_precise_interpolation, S0213);
+    # an upgrade that adds one fails below until a case sets it
     assert options_missing(every_case(tmp_path)) == []
 
 
@@ -321,6 +322,7 @@ def test_an_option_no_case_sets_is_found(tmp_path: Path) -> None:
         "long_string_maxlines",
         "render_commas",
         "tolerance_multiplier",
+        "use_precise_interpolation",
     ]
     # A line that sets an option is not enough: a later line puts render_commas back to its default (the verifier's
     # round 1 case: "SOMETIMES" reads as false), and the alias's target set elsewhere does not count for the alias.
@@ -361,7 +363,7 @@ def plugins_missing(cases: list[Case]) -> list[str]:
 
 
 def test_every_builtin_plugin_runs_in_a_load_case(tmp_path: Path) -> None:
-    assert len(BUILTIN_PLUGINS) == 18  # Beancount 3.2.0
+    assert len(BUILTIN_PLUGINS) == 18  # Beancount 3.2.0 and 3.2.3
     assert plugins_missing(every_case(tmp_path)) == []
 
 
@@ -384,7 +386,7 @@ def directives_missing(cases: list[Case]) -> list[str]:
 
 
 def test_every_directive_type_is_loaded_by_a_load_case(tmp_path: Path) -> None:
-    assert len(DIRECTIVES) == 12  # Beancount 3.2.0
+    assert len(DIRECTIVES) == 12  # Beancount 3.2.0 and 3.2.3
     assert directives_missing(every_case(tmp_path)) == []
 
 
