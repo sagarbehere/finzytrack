@@ -6,6 +6,7 @@ says must not pass (EP-29). The copy shadows the installed package through PYTHO
 
 from __future__ import annotations
 
+import configparser
 import os
 import shutil
 import subprocess
@@ -233,3 +234,80 @@ def test_lockfile_has_no_beancount() -> None:
 def test_lock_check_sees_a_planted_beancount() -> None:
     planted = '[[package]]\nname = "beancount"\nversion = "3.2.0"\n'
     assert "beancount" in lock_packages(planted)
+
+
+# -- every package has a place in the layers (S0230; S0228's architecture read, T9) ------------------------------------
+
+LAYER_EXEMPT = {
+    "app.content": "shipped content and the demo generator: pure, held by its own contract (`content-pure`)",
+    "app.selfcheck": "the packaged build's engine self-check, an entry run on its own (`python -m app.selfcheck`)",
+}
+"""Top-level parts of `app` outside the kernel layers, each with why; every other one is a layer or on a layer's line
+(ARCHITECTURE.md §2.4 rule 1; shared-layer §2.2)."""
+
+
+def _contract(text: str, name: str) -> configparser.SectionProxy:
+    parser = configparser.ConfigParser(interpolation=None)
+    parser.read_string(text)
+    return parser[f"importlinter:contract:{name}"]
+
+
+def _lines(value: str) -> list[str]:
+    return [line.strip() for line in value.splitlines() if line.strip() and not line.strip().startswith("#")]
+
+
+def layered(text: str) -> tuple[set[str], set[str]]:
+    """Every module the `kernel-layers` contract names (optional ones without their parentheses), and the slices' line:
+    the line of independent packages (`a | b`) just above `app.ops`."""
+    layers = _lines(_contract(text, "kernel-layers")["layers"])
+    names = {m.strip().strip("()") for line in layers for m in line.split("|")}
+    slices = {m.strip() for m in layers[layers.index("app.ops") - 1].split("|")}
+    return names, slices
+
+
+def layer_problems(text: str, parts: set[str]) -> list[str]:
+    names, slices = layered(text)
+    out = [f"{p}: in no kernel layer and not exempt" for p in sorted(parts - names - set(LAYER_EXEMPT))]
+    forbidden = set(_lines(_contract(text, "edge-reads-the-registry")["forbidden_modules"]))
+    if forbidden != slices:
+        out.append(f"the slices' line {sorted(slices)} is not the edge's forbidden list {sorted(forbidden)}")
+    return out
+
+
+def top_level_parts(src: Path) -> set[str]:
+    """Every top-level package (a folder with `__init__.py`) and module of `app`, by what is on disk."""
+    app = src / "app"
+    packages = {f"app.{p.name}" for p in app.iterdir() if p.is_dir() and (p / "__init__.py").exists()}
+    modules = {f"app.{p.stem}" for p in app.glob("*.py") if p.name != "__init__.py"}
+    return packages | modules
+
+
+CONTRACTS = (BACKEND / ".importlinter").read_text(encoding="utf-8")
+
+
+def test_T9_every_top_level_part_of_app_is_layered_or_exempt() -> None:
+    parts = top_level_parts(BACKEND / "src")
+    assert {"app.ops", "app.status", "app.query", "app.main"} <= parts  # the inventory reads the real tree
+    assert layer_problems(CONTRACTS, parts) == []
+    assert set(LAYER_EXEMPT) <= parts  # no stale exemption
+
+
+def test_T9_a_new_package_in_no_layer_is_reported(tree: Path) -> None:
+    plant(tree, "app.reports.operations", "")
+    assert layer_problems(CONTRACTS, top_level_parts(tree)) == ["app.reports: in no kernel layer and not exempt"]
+
+
+def test_T9_a_slice_on_the_line_the_edge_may_import_is_reported() -> None:
+    planted = CONTRACTS.replace("    app.status | app.query\n", "    app.status | app.query | app.reports\n", 1)
+    assert planted != CONTRACTS
+    (problem,) = layer_problems(planted, top_level_parts(BACKEND / "src") | {"app.reports"})
+    assert "is not the edge's forbidden list" in problem
+
+
+def test_T9_a_forbidden_module_off_the_slices_line_is_reported() -> None:
+    planted = CONTRACTS.replace(
+        "forbidden_modules =\n    app.status\n", "forbidden_modules =\n    app.boot\n    app.status\n", 1
+    )
+    assert planted != CONTRACTS
+    (problem,) = layer_problems(planted, top_level_parts(BACKEND / "src"))
+    assert "is not the edge's forbidden list" in problem

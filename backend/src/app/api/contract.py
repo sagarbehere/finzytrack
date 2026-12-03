@@ -155,17 +155,18 @@ OPERATIONS_HEADER = (
 )
 
 
-def operations_catalogue(ops: Registry, doc: dict[str, Any]) -> dict[str, Any]:
+def operations_catalogue(ops: Registry) -> dict[str, Any]:
     """`contracts/operations.json` (shared-layer §2.3): every operation's name, MCP name, version, kind, scope, HTTP
-    method and path, whether agents are offered it, the MCP hints, its input's JSON Schema, its output's schema in the
-    contract `doc` (by reference), every code it may answer and its description. Raises `KeyError` when an output has
-    no schema in `doc` (the contract and the catalogue are exported from the same registry)."""
-    schemas: dict[str, Any] = doc["components"]["schemas"]
+    method and path, whether agents are offered it, the MCP hints, its input's and its output's JSON Schema, every code
+    it may answer and its description.
+
+    **Self-contained** (S0230, the architecture read's T6): each schema is a document of its own, the model's own
+    (the input as it is validated, the output as it is written), its references only into its own `$defs`, so a
+    reader needs no `openapi.json`. The catalogue holds the operation's own form: the MCP tool's `inputSchema` is the
+    input plus `workspace` for a workspace operation (the registry refuses an input field of that name), which the MCP
+    adapter adds (S-M)."""
     entries: list[dict[str, Any]] = []
     for op in sorted(ops.ops, key=lambda o: o.name):
-        output = op.output.__name__
-        if output not in schemas:
-            raise KeyError(output)
         entries.append(
             {
                 "name": op.name,
@@ -181,8 +182,8 @@ def operations_catalogue(ops: Registry, doc: dict[str, Any]) -> dict[str, Any]:
                     "destructive": op.kind == "apply",
                     "idempotent": op.idempotent,
                 },
-                "input": op.input.model_json_schema(),
-                "output": {"$ref": f"#/components/schemas/{output}"},
+                "input": op.input.model_json_schema(mode="validation"),
+                "output": op.output.model_json_schema(mode="serialization"),
                 "errors": sorted(op.all_errors()),
                 "description": op.summary,
             }

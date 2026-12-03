@@ -13,7 +13,12 @@ nowhere. It is an immutable tuple: nothing is registered at run time (INV-11).
 - a `transport` of `post` on a kind that is not a query (propose, stage and apply are always POST);
 - a GET query whose input is not flat (each field a scalar, an enum of scalars, or a list of those, optional or not):
   a structured input does not belong in a query string, and is declared `transport="post"`;
-- a joined operation with input fields, of the app scope, or a second joined operation (one join per open).
+- a joined operation with input fields, of the app scope, or a second joined operation (one join per open);
+- an input field named `workspace` (S0230, the architecture read's overflow): an MCP tool's input is the operation's
+  input plus `workspace` (§2.3), which such a field would collide with.
+
+`get(name)` answers the operation, or raises `OPERATION_UNKNOWN` (S0230: a `DomainError`, so an MCP tool call naming
+no operation gets an answer, never a bare `LookupError`).
 """
 
 from __future__ import annotations
@@ -24,8 +29,9 @@ from dataclasses import dataclass
 from typing import Any, Final
 
 from app.ops.op import Op
+from app.platform.errors import ErrorCode, error
 
-__all__ = ["NAME", "Registry", "RegistryError", "UnknownOperation", "registry_problems"]
+__all__ = ["NAME", "Registry", "RegistryError", "registry_problems"]
 
 NAME: Final = re.compile(r"[a-z][a-z0-9_]*(\.[a-z][a-z0-9_]*)+")
 MAX_NAME: Final = 64
@@ -35,10 +41,6 @@ SCALARS: Final = frozenset({"string", "integer", "number", "boolean", "null"})
 
 class RegistryError(ValueError):
     """A registry whose operations break the rules (the module's docstring); the message lists every problem."""
-
-
-class UnknownOperation(LookupError):
-    """No registered operation has this name."""
 
 
 @dataclass(frozen=True, slots=True)
@@ -57,7 +59,7 @@ class Registry:
         for op in self.ops:
             if op.name == name:
                 return op
-        raise UnknownOperation(name)
+        raise error(ErrorCode.OPERATION_UNKNOWN)
 
 
 def registry_problems(ops: tuple[Op[Any, Any], ...]) -> list[str]:
@@ -90,6 +92,9 @@ def _problems(op: Op[Any, Any]) -> Iterator[str]:
         yield "only a query declares its transport (propose, stage and apply are always POST)"
     if op.method == "GET" and not _flat(op.input.model_json_schema()):
         yield 'a GET input is flat (scalars, enums, lists of scalars); declare transport="post" for another'
+    wire = set(op.input.model_fields) | set(op.input.model_json_schema().get("properties", {}))  # names and aliases
+    if "workspace" in wire:
+        yield "an input field may not be named workspace (the MCP tool adds the workspace to the input)"
     if op.joined:
         if op.input.model_fields:
             yield "a joined operation takes no input (every caller asks the same question)"

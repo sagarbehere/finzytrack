@@ -1242,6 +1242,20 @@
         "title": "CursorMismatchError",
         "type": "object"
       },
+      "CursorStaleDetails": {
+        "description": "A page's cursor is of another generation of the mirror (the ledger changed since that page was read; S0230,\n`app.ops.paging`). `restart_cursor` reads on from the same row, with the same filters and direction, in the\ngeneration now: rows added or removed since may be passed over or seen again.",
+        "properties": {
+          "restart_cursor": {
+            "title": "Restart Cursor",
+            "type": "string"
+          }
+        },
+        "required": [
+          "restart_cursor"
+        ],
+        "title": "CursorStaleDetails",
+        "type": "object"
+      },
       "CursorStaleError": {
         "properties": {
           "class": {
@@ -1263,8 +1277,7 @@
             "type": "boolean"
           },
           "details": {
-            "title": "Details",
-            "type": "null"
+            "$ref": "#/components/schemas/CursorStaleDetails"
           },
           "issues": {
             "items": {
@@ -2031,6 +2044,7 @@
                 "NEWER_APP_STATE": "#/components/schemas/NewerAppStateError",
                 "NEWER_WORKSPACE": "#/components/schemas/NewerWorkspaceError",
                 "OPEN_UNDER_WAY": "#/components/schemas/OpenUnderWayError",
+                "OPERATION_UNKNOWN": "#/components/schemas/OperationUnknownError",
                 "PLAN_ALREADY_CONFIRMED": "#/components/schemas/PlanAlreadyConfirmedError",
                 "PLAN_EXPIRED": "#/components/schemas/PlanExpiredError",
                 "PLAN_UNKNOWN": "#/components/schemas/PlanUnknownError",
@@ -2182,6 +2196,9 @@
               },
               {
                 "$ref": "#/components/schemas/QueryRefusedError"
+              },
+              {
+                "$ref": "#/components/schemas/OperationUnknownError"
               },
               {
                 "$ref": "#/components/schemas/InternalError"
@@ -3666,6 +3683,76 @@
           "correlation_id"
         ],
         "title": "OpenUnderWayError",
+        "type": "object"
+      },
+      "OperationUnknownError": {
+        "properties": {
+          "class": {
+            "const": "not_found",
+            "title": "Class",
+            "type": "string"
+          },
+          "code": {
+            "const": "OPERATION_UNKNOWN",
+            "title": "Code",
+            "type": "string"
+          },
+          "correlation_id": {
+            "title": "Correlation Id",
+            "type": "string"
+          },
+          "data_safe": {
+            "title": "Data Safe",
+            "type": "boolean"
+          },
+          "details": {
+            "title": "Details",
+            "type": "null"
+          },
+          "issues": {
+            "items": {
+              "$ref": "#/components/schemas/Issue"
+            },
+            "title": "Issues",
+            "type": "array"
+          },
+          "message": {
+            "title": "Message",
+            "type": "string"
+          },
+          "next_step": {
+            "title": "Next Step",
+            "type": "string"
+          },
+          "retry_after_ms": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Retry After Ms"
+          },
+          "retryable": {
+            "title": "Retryable",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "code",
+          "class",
+          "message",
+          "data_safe",
+          "next_step",
+          "issues",
+          "retryable",
+          "retry_after_ms",
+          "details",
+          "correlation_id"
+        ],
+        "title": "OperationUnknownError",
         "type": "object"
       },
       "PausedReason": {

@@ -92,6 +92,7 @@ describe('[S0046] the generated API types', () => {
       | 'CURSOR_STALE' // S0228: the operations kernel's paging (shared-layer §5)
       | 'CURSOR_MISMATCH'
       | 'QUERY_REFUSED' // S0228: query.sql's refusals (ADR-0016)
+      | 'OPERATION_UNKNOWN' // S0230: a name no operation has, or one not offered to the caller
       | 'SWITCH_BROKEN'
       | 'CONFIRMATION_CHANGED'
       | 'CALLER_NOT_ALLOWED'

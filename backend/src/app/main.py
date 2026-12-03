@@ -95,7 +95,7 @@ from app.api.callers import Callers, valid_token
 from app.boot.core import assess_app
 from app.boot.listing import WorkspaceLister
 from app.boot.opening import BootOpener, boot_target
-from app.boot.sequence import Boot
+from app.boot.sequence import Boot, current_workspace
 from app.boot.switching import Switcher
 from app.domain.text import UntrustedText
 from app.ops.registry import Registry
@@ -186,7 +186,8 @@ class UserContainer:
         return self.slot.workspace(key)
 
     def current_workspace(self) -> Current:
-        return self.workspaces.current()
+        """The open workspace, an open under way during the boot's own open included (BL-0385, S0230)."""
+        return current_workspace(self.boot, self.workspaces)
 
 
 REGISTRY = Registry(status.OPERATIONS + query.OPERATIONS)

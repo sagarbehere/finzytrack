@@ -5,7 +5,8 @@ usage (from the repo root): backend/.venv/bin/python -I backend/scripts/export_o
 
 Builds the contract from the product's registry (`app.main.REGISTRY`, no server, no I/O) and writes
 `contracts/operations.json` (with `--stdout`, prints it instead): every operation's name, version, kind, scope, hints,
-schema references, codes and description (`app.api.contract.operations_catalogue`). `scripts/check_generated.py`
+its input's and output's schemas (each self-contained, S0230), codes and description
+(`app.api.contract.operations_catalogue`). `scripts/check_generated.py`
 runs it with `--stdout` and fails when the committed file differs; the MCP adapter's tool list (S-M) is tested against
 it.
 """
@@ -15,7 +16,6 @@ from __future__ import annotations
 import sys
 from pathlib import Path
 
-from app.api import export_openapi
 from app.api.contract import operations_catalogue, render_catalogue
 from app.main import REGISTRY
 
@@ -23,7 +23,7 @@ OUT = Path(__file__).resolve().parents[2] / "contracts" / "operations.json"
 
 
 def main(argv: list[str]) -> int:
-    text = render_catalogue(operations_catalogue(REGISTRY, export_openapi(REGISTRY)))
+    text = render_catalogue(operations_catalogue(REGISTRY))
     if "--stdout" in argv:
         sys.stdout.write(text)
     else:

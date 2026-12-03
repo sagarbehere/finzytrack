@@ -15,7 +15,12 @@ One route per registered operation (`app.ops.registry.Registry`), and no other w
   the envelope's bytes encoded there (BL-0126), so FastAPI encodes nothing on the event loop.
 
 The edge reads only the registry (`.importlinter`: `app.api` imports no slice). The caller is always the window here
-(`Caller("window")`); the MCP adapter (S-M) calls the dispatcher in process with its own caller.
+(`Caller("window")`) and the encoder the dispatcher's default (`http_json`); the MCP adapter (S-M) calls the dispatcher
+in process with its own caller and encoder.
+
+`strict` is set only by the tests' apps (`tests.api.support.create_app`). The product, the acceptance launcher and the
+dev launcher (`scripts/dev_launch.py`) run a production dispatcher on purpose: an undeclared code is `INTERNAL` and
+logged there, as the owner's app would answer it (S0230, the architecture read's question 3).
 """
 
 from __future__ import annotations

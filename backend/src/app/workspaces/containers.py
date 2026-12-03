@@ -11,8 +11,8 @@ has ended since, even after A→B→A (`same_open`).
 
 It holds nothing resident (INV-10, ADR-0011): its key, its mirror folder, the user container's floors, the ledger's root
 and lineage the open loaded (`OpenedLedger`, S0205) and how a focus check runs (`Checks`). Every read pins the
-generation `current.db` names once (`app.mirror.files.pin`, publish.md §7) and reads only that file through
-`app.mirror.reader.Reader`, one read-only connection opened and closed by the read.
+generation `current.db` names once (`pinned`; `app.mirror.files.pin`, publish.md §7) and reads only that file through
+`app.mirror.reader.Reader` or `app.mirror.query.QueryRunner`, one read-only connection opened and closed by each read.
 
 **The focus check** (`check_version`; S0205, BL-0215; ADR-0037; the owner's "F2: on focus and ⌘R (Recommended)",
 2026-12-01): is the ledger on disk still the one the published generation describes? Only the engine can say (ADR-0054:
@@ -34,16 +34,16 @@ from __future__ import annotations
 
 import asyncio
 import threading
-from collections.abc import Awaitable, Callable, Mapping
+from collections.abc import Awaitable, Callable
 from dataclasses import dataclass, field
 from functools import partial
 from pathlib import Path
 from typing import Final, Protocol, cast
 
 from app.domain.errors import DomainError
-from app.mirror.files import MirrorUnavailable, generation_number, mirror_dir, pin
-from app.mirror.query import QueryRefused, QueryRows, QueryRunner, SqlParam, UserSql
-from app.mirror.reader import ErrorsRead, MirrorInfo, Reader
+from app.mirror.files import MirrorUnavailable, generation_name, generation_number, mirror_dir, pin
+from app.mirror.query import QueryRunner
+from app.mirror.reader import MirrorInfo, Reader
 from app.platform.clock import Clock
 from app.platform.engine_jobs.rebuild import (
     Loaded,
@@ -100,11 +100,14 @@ class GenerationFloors:
 
 
 @dataclass(frozen=True, slots=True)
-class SqlRead:
-    """A user query's rows and the `meta` of the one generation they were read from (S0228, BL-0365)."""
+class PinnedRead:
+    """One pinned generation of the mirror (`WorkspaceContainer.pinned`): its name (`gen-N-<hex>`, which a page's
+    cursor binds), its `meta`, and the reader and the user-query runner of that one file."""
 
+    generation: str
     info: MirrorInfo
-    rows: QueryRows
+    reader: Reader
+    runner: QueryRunner
 
 
 @dataclass(frozen=True, slots=True)
@@ -200,37 +203,26 @@ class WorkspaceContainer:
     checks: Checks | None = None
     joined: CheckJoin = field(default_factory=CheckJoin)
 
-    def ledger_errors(self, limit: int) -> ErrorsRead | MirrorUnavailable:
-        """The first `limit` load errors and the total, with the `meta` of the one generation they were read from.
-        Pins once; the generation it served raises the floor. Blocking I/O: run it on a worker thread (EP-25)."""
-        pinned = pin(self.mirror_dir)
-        if isinstance(pinned, MirrorUnavailable):
-            return pinned
-        read = Reader(pinned).ledger_errors_with_info(limit)
-        number = generation_number(pinned)
-        if not isinstance(read, MirrorUnavailable) and number is not None:
-            self.floors.seen(self.key, number)
-        return read
-
-    def run_sql(
-        self, sql: UserSql, params: Mapping[str, SqlParam] | None = None
-    ) -> SqlRead | QueryRefused | MirrorUnavailable:
-        """One user query over the one hardened runner (ADR-0016), on the generation `current.db` names, pinned once:
-        its `meta` read through `Reader` and its rows through `QueryRunner`, both from that one pinned file (S0228,
-        BL-0365). The generation it served raises the floor. Blocking I/O: run it on a worker thread (EP-25)."""
-        pinned = pin(self.mirror_dir)
-        if isinstance(pinned, MirrorUnavailable):
-            return pinned
-        info = Reader(pinned).info()
+    def pinned(self) -> PinnedRead | MirrorUnavailable:
+        """One read of the open workspace's mirror (S0230, the architecture read's T8): the generation `current.db`
+        names, pinned once, its `meta` read once, and the floor raised once by its number; then its typed reads
+        (`reader`) and user queries (`runner`, ADR-0016) read only that file. An operation reads through
+        `OpContext.read()`, which keeps one per call; no operation adds a read method here. Blocking I/O: run it on a
+        worker thread (EP-25)."""
+        path = pin(self.mirror_dir)
+        if isinstance(path, MirrorUnavailable):
+            return path
+        name = generation_name(path)
+        if name is None:  # pragma: no cover (`pin` answers only a generation's path)
+            return MirrorUnavailable("not_published", "the pinned path names no generation")
+        reader = Reader(path)
+        info = reader.info()
         if isinstance(info, MirrorUnavailable):
             return info
-        rows = QueryRunner(pinned).run_user_sql(sql, params)
-        if not isinstance(rows, QueryRows):
-            return rows
-        number = generation_number(pinned)
+        number = generation_number(path)
         if number is not None:
             self.floors.seen(self.key, number)
-        return SqlRead(info, rows)
+        return PinnedRead(name, info, reader, QueryRunner(path))
 
     def check_version(self, on_start: Callable[[], None] | None = None) -> CheckAnswer:
         """The focus check (the module's docstring). Blocking: it waits for the engine's job; run it on a worker thread

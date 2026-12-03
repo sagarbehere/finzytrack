@@ -82,6 +82,7 @@ class ErrorCode(StrEnum):
     CURSOR_STALE = "CURSOR_STALE"
     CURSOR_MISMATCH = "CURSOR_MISMATCH"
     QUERY_REFUSED = "QUERY_REFUSED"
+    OPERATION_UNKNOWN = "OPERATION_UNKNOWN"
     CALLER_NOT_ALLOWED = "CALLER_NOT_ALLOWED"
     REQUEST_TOO_LARGE = "REQUEST_TOO_LARGE"
     INTERNAL = "INTERNAL"
@@ -133,6 +134,15 @@ class MirrorNotUpdatedDetails:
     reason: MirrorNotUpdatedReason
     path: str | None
     line: int | None
+
+
+@dataclass(frozen=True, slots=True)
+class CursorStaleDetails:
+    """A page's cursor is of another generation of the mirror (the ledger changed since that page was read; S0230,
+    `app.ops.paging`). `restart_cursor` reads on from the same row, with the same filters and direction, in the
+    generation now: rows added or removed since may be passed over or seen again."""
+
+    restart_cursor: str
 
 
 type QueryRefusedReason = Literal["not_allowed", "timed_out", "too_large", "invalid"]
@@ -839,8 +849,10 @@ def specs() -> tuple[ErrorSpec, ...]:
             retryable=True,
             message="The list changed since this page was read.",
             data_safe=True,  # a read
-            next_step="Read the list again from its first page.",
-            details=None,
+            next_step=(
+                "Read on with the restart cursor in the details. Rows may have moved: start again to see them all."
+            ),
+            details=CursorStaleDetails,
         ),
         ErrorSpec(
             ErrorCode.CURSOR_MISMATCH,
@@ -859,6 +871,15 @@ def specs() -> tuple[ErrorSpec, ...]:
             data_safe=True,  # a read-only, confined query (ADR-0016)
             next_step="Read the reason, change the query and run it again.",
             details=QueryRefusedDetails,
+        ),
+        ErrorSpec(
+            ErrorCode.OPERATION_UNKNOWN,
+            ErrorClass.NOT_FOUND,
+            retryable=False,
+            message="Finzytrack has no operation with this name.",
+            data_safe=True,  # refused before anything ran
+            next_step="Use a name from the list of operations.",
+            details=None,
         ),
         ErrorSpec(
             ErrorCode.INTERNAL,

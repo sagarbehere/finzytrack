@@ -30,7 +30,78 @@
         "type": "object"
       },
       "output": {
-        "$ref": "#/components/schemas/LedgerErrorsData"
+        "$defs": {
+          "LedgerErrorItem": {
+            "description": "One error of the load: a parser, booking, validation or plugin error. `source_file` and `line_number` are null\nwhen Beancount gives none.",
+            "properties": {
+              "id": {
+                "title": "Id",
+                "type": "integer"
+              },
+              "source_file": {
+                "anyOf": [
+                  {
+                    "type": "string"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "title": "Source File",
+                "x-ft-type": "UntrustedText"
+              },
+              "line_number": {
+                "anyOf": [
+                  {
+                    "type": "integer"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "title": "Line Number"
+              },
+              "message": {
+                "title": "Message",
+                "type": "string",
+                "x-ft-type": "UntrustedText"
+              },
+              "error_type": {
+                "title": "Error Type",
+                "type": "string"
+              }
+            },
+            "required": [
+              "id",
+              "source_file",
+              "line_number",
+              "message",
+              "error_type"
+            ],
+            "title": "LedgerErrorItem",
+            "type": "object"
+          }
+        },
+        "description": "The first errors in the load's order, and how many there are in all.",
+        "properties": {
+          "total": {
+            "title": "Total",
+            "type": "integer"
+          },
+          "errors": {
+            "items": {
+              "$ref": "#/$defs/LedgerErrorItem"
+            },
+            "title": "Errors",
+            "type": "array"
+          }
+        },
+        "required": [
+          "total",
+          "errors"
+        ],
+        "title": "LedgerErrorsData",
+        "type": "object"
       },
       "errors": [
         "INTERNAL",
@@ -63,7 +134,104 @@
         "type": "object"
       },
       "output": {
-        "$ref": "#/components/schemas/QuerySchema"
+        "$defs": {
+          "SchemaColumn": {
+            "description": "One documented column: `format` names how its text reads (`decimal`, `date`, `json-meta`, …); `sign` is the\nsign convention of an amount, null where it has none.",
+            "properties": {
+              "name": {
+                "title": "Name",
+                "type": "string"
+              },
+              "type": {
+                "title": "Type",
+                "type": "string"
+              },
+              "format": {
+                "title": "Format",
+                "type": "string"
+              },
+              "meaning": {
+                "title": "Meaning",
+                "type": "string"
+              },
+              "sign": {
+                "anyOf": [
+                  {
+                    "type": "string"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "title": "Sign"
+              }
+            },
+            "required": [
+              "name",
+              "type",
+              "format",
+              "meaning",
+              "sign"
+            ],
+            "title": "SchemaColumn",
+            "type": "object"
+          },
+          "SchemaTable": {
+            "description": "One public view: what one row is, and its documented columns in order.",
+            "properties": {
+              "name": {
+                "title": "Name",
+                "type": "string"
+              },
+              "row": {
+                "title": "Row",
+                "type": "string"
+              },
+              "columns": {
+                "items": {
+                  "$ref": "#/$defs/SchemaColumn"
+                },
+                "title": "Columns",
+                "type": "array"
+              }
+            },
+            "required": [
+              "name",
+              "row",
+              "columns"
+            ],
+            "title": "SchemaTable",
+            "type": "object"
+          }
+        },
+        "description": "The views `query.sql` may read and the conventions of their values.",
+        "properties": {
+          "surface_version": {
+            "title": "Surface Version",
+            "type": "integer"
+          },
+          "notes": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Notes",
+            "type": "array"
+          },
+          "tables": {
+            "items": {
+              "$ref": "#/$defs/SchemaTable"
+            },
+            "title": "Tables",
+            "type": "array"
+          }
+        },
+        "required": [
+          "surface_version",
+          "notes",
+          "tables"
+        ],
+        "title": "QuerySchema",
+        "type": "object"
       },
       "errors": [
         "INTERNAL",
@@ -118,7 +286,66 @@
         "type": "object"
       },
       "output": {
-        "$ref": "#/components/schemas/SqlRows"
+        "$defs": {
+          "Cell": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "number"
+              },
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "description": "A query's columns, its rows in SQLite's order, and which cap ended the rows early (`null`: every row is here).",
+        "properties": {
+          "columns": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Columns",
+            "type": "array"
+          },
+          "rows": {
+            "items": {
+              "items": {
+                "$ref": "#/$defs/Cell"
+              },
+              "type": "array"
+            },
+            "title": "Rows",
+            "type": "array"
+          },
+          "truncated": {
+            "anyOf": [
+              {
+                "enum": [
+                  "rows",
+                  "bytes"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Truncated"
+          }
+        },
+        "required": [
+          "columns",
+          "rows",
+          "truncated"
+        ],
+        "title": "SqlRows",
+        "type": "object"
       },
       "errors": [
         "INTERNAL",
@@ -152,7 +379,19 @@
         "type": "object"
       },
       "output": {
-        "$ref": "#/components/schemas/VersionData"
+        "description": "The ledger's version now: the generation the engine found fresh against the disk, or just published.",
+        "properties": {
+          "ledger_version": {
+            "title": "Ledger Version",
+            "type": "string",
+            "x-ft-type": "LedgerVersion"
+          }
+        },
+        "required": [
+          "ledger_version"
+        ],
+        "title": "VersionData",
+        "type": "object"
       },
       "errors": [
         "ENGINE_QUEUE_FULL",
@@ -192,7 +431,31 @@
         "type": "object"
       },
       "output": {
-        "$ref": "#/components/schemas/CurrentData"
+        "description": "The open workspace: its key (`null`: none is open), and whether a switch is under way.",
+        "properties": {
+          "workspace": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Workspace",
+            "x-ft-type": "WorkspaceKey"
+          },
+          "switching": {
+            "title": "Switching",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "workspace",
+          "switching"
+        ],
+        "title": "CurrentData",
+        "type": "object"
       },
       "errors": [
         "INTERNAL",
