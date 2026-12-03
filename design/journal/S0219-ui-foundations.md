@@ -31,6 +31,7 @@ Written at base 042d6844 (lane `lane/shared-fe`, fast-forwarded to `origin/next`
 - **The estimate is re-projected** from 3-4 to about 9.5 agent days, then 10.5 after the review's split (pace gates): stated in Part B, B.1.14, and in the hand-off; roadmap §1 and shared-layer §8 are the integrator's to change.
 
 - **Orchestrator decisions, 2026-12-03** (relayed in session): Q1 (a), v0.3's link filters keep v0.3's meaning (parity, ADR-0072 decision 1); Q2 (b), focus goes to the neighbour row; Q3 (a), no separate mock-up for S4 (ADR-0072 decision 4). Slice IDs S0220-S0227 confirmed for the lane; the backend track takes S0228 onward. SQ5-SQ7 go to S-Q's brief, carried by the orchestrator; shared-layer §5 and §8 are not edited on the lane.
+- **The BL-0381 row cites the freeze's decision** (agent): after the renumbering, the push gate's deferral check compared the lane's last pushed BL-0381 (this slice's open row) with S0217's parked BL-0381 and asked for the decision on the row; S0217's row parks the item under the gates' self-defence freeze, so the freeze's own owner quote (PROCESS.md §9, IMP-0045) was added to it. Nothing else in that row changed.
 - **BL-0382, not BL-0381** (agent): S0217 took BL-0381 on `next` (eedb4266); the grouping gap's row was renumbered when `next` was merged into the lane, and every reference with it.
 
 ## Hand-off (PROCESS.md §3 step 4; ADR-0057)
