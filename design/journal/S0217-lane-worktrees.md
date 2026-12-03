@@ -53,3 +53,4 @@ Rewritten at base d706414b for the owner's "option 2" (PROCESS.md §3 step 2), a
 
 ## Retro
 - Parked at the brief after a 20-minute check of the premise; no code. Cheaper gate: the options note's mechanism ("the guards also accept writes inside...") is checked against `guards.py` before it reaches the owner (the "verify options before asking" rule already covers it).
+- Landed (option 2): build about 75 min (about a third of it waiting on the load rule), fix 20 min, 1 verifier round (head e6258d70; fix round 1, 901a574a, docs and test labels only, no fresh round), findings 0H/1M/6L. Cheaper gate: the brief's Neighbours named the guards' docstrings and the regression-guard label but not as must-check items, so V4 and V5 were found by review; one line per touched docstring in the Neighbours list would have caught them. Process checks: the Stop hook's meta-test run fired once on the tests-first tree (0 catch, 0 false positive: the expected new failures).
