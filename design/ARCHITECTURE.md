@@ -1208,7 +1208,8 @@ The versions below are the newest stable releases published on or before **2026-
                                                 harness run: temp root, demo, sidecar, LLM stub; S0030);
                                                 dev_launch.py (the owner's dev launcher, S0216: sidecar + Vite
                                                 with frontend/scripts/dev-launch.mjs on loopback, the token in the
-                                                page only; --from-ledger copies a ledger in through
+                                                page and in the sidecar's and Vite's environments, never
+                                                argv, a URL or a log; --from-ledger copies a ledger in through
                                                 backend/scripts/copy_in.py, the product's copy job; refuses only
                                                 the live data folder, copies.refuse_live_data)
                                                 (pyproject.toml + uv.lock, Beancount 3.2.3); secrets-scan/ (the

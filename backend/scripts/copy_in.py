@@ -18,7 +18,12 @@ not registered here: the sidecar the launcher starts next opens it with `--works
 A v0.3 install (ADR-0062, INV-26): when the source lies under `<root>/data/` and `<root>/config/config.yaml` exists,
 v0.3's layout, its write lock `<root>/data/.write.lock` is named in the request, so the engine tries it once, without
 waiting and read-only, and refuses while the old app is saving ("Quit the old Finzytrack first"), and refuses a new
-folder under that root. Detecting other legacy layouts is M3's (CAP-SETUP-EXISTING).
+folder under that root. Detecting other legacy layouts is M3's (CAP-SETUP-EXISTING). Stated limit (S0216 round 1, F4):
+a source reached through a link into a v0.3 install, or a v0.3 config whose `ledger_file` lies outside `data/`, names no
+lock; the copy's own re-check of the source (`source_changed`) still applies.
+
+The source's folder is only read (S0216 round 1, F3): a target at, inside or around the source ledger's folder is
+refused before anything is started, compared after resolving links, and without case on macOS and Windows.
 
 stdout: one line, "Copied into <folder>." or the copy job's own text (`copy_text`), or the error's message. Exit status:
 0 copied, 2 not copied or refused.
@@ -62,6 +67,21 @@ def legacy_locks(source: Path) -> tuple[str, ...]:
     return tuple(locks)
 
 
+def _key(path: Path) -> str:
+    text = os.path.realpath(path)
+    return text.lower() if sys.platform in ("darwin", "win32") else text
+
+
+def overlaps_source_folder(source: Path, target: Path) -> bool:
+    """Whether `target` is the source ledger's folder, inside it, or contains it (links resolved, case per OS)."""
+    a, b = _key(target), _key(source.parent)
+    try:
+        common = os.path.commonpath([a, b])
+    except ValueError:  # Windows: two drives
+        return False
+    return common in (a, b)
+
+
 def error_text(code: str) -> str:
     spec = spec_for(code)
     return f"Not copied: {spec.message} {spec.next_step}".strip() if spec is not None else f"Not copied ({code})."
@@ -81,6 +101,12 @@ def outcome_text(value: object) -> tuple[int, str]:
 
 
 def copy_in(source: Path, target: Path, app_local_data: Path, app_cache: Path, engine_venv: Path) -> tuple[int, str]:
+    if overlaps_source_folder(source, target):
+        return (
+            2,
+            f"Not copied: {target} is inside (or contains) your ledger's folder, which is only read. "
+            "Choose a folder outside it.",
+        )
     folder = prepare(app_local_data)
     if not isinstance(folder, AppFolder):
         return 2, f"Not copied: {folder.text}"

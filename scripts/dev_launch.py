@@ -15,10 +15,12 @@ to your original ledger do not reach it. After the copy, v0.4 starts on it; next
 Your browser opens the app. Press Ctrl-C in this window to stop it (press it twice to stop at once).
 
 Good to know:
-- Keeping your ledger folder under git is a good idea (every change becomes a diff you can review and undo), but it is
-  your choice: the launcher never requires or checks it.
-- The launcher refuses only the owner's live data folder: a workspace, a new copy or `--app-dir` there, inside it or
-  around it.
+- v0.4 writes only to the workspace (the copy), never to your original ledger. To see v0.4's changes as diffs you can
+  review and undo, put the workspace folder under git (`git init` in it). Git is a good idea but your choice: the
+  launcher never requires or checks it.
+- The new workspace must be outside your ledger's folder (that folder is only read).
+- The launcher refuses only the owner's live data folder (INV-24): a workspace, a new copy or `--app-dir` there,
+  inside it or around it.
 - v0.4's own state (the list of workspaces, caches, logs) is kept in `--app-dir` (default `~/.finzytrack-dev`), never
   in v0.3's folders. Only one v0.4 may run on one `--app-dir`.
 - It never stops, starts or calls the old Finzytrack app: every port is picked by the system.
@@ -31,8 +33,13 @@ fresh shell token passed only in the sidecar's environment), then Vite on 127.0.
 `--from-ledger` runs the product's `copy` job through `backend/scripts/copy_in.py` first. Each child runs in a process
 group of its own, so Ctrl-C reaches only the launcher, which stops Vite's group, then the sidecar (it closes its
 engine); a second Ctrl-C ends the sidecar at once (an unfinished save is undone at its next start, INV-32).
-Stated limits: a launcher that is killed with SIGKILL cannot stop its children (as the harness, BL-0073); the page and
-the token in it can be read by another program running as you (ADR-0040's "Not covered").
+Ctrl-C, SIGTERM and SIGHUP (a closed terminal window) all stop the children first; the launcher's own messages come
+after, and a terminal that is gone never keeps them running.
+Stated limits: a launcher that is killed with SIGKILL cannot stop its children (as the harness, BL-0073). Any program on
+this machine that can reach 127.0.0.1, other user accounts included, can load the page and read the token in it, then
+call the sidecar with it: acceptable on a single-user machine and for dev use only; the packaged app (BL-0095) does not
+have this limit (owner, 2026-12-03: "For F1 (a) accept it as a stated limit. I'm the only one using my app"). The token is also in the sidecar's and Vite's process environments (a same-user program can read
+those, ADR-0040's "Not covered").
 Exit status: 0 after a clean stop, 1 when a child ended on its own, 2 when refused, 130 when stopped during a copy.
 """
 
@@ -52,7 +59,7 @@ import webbrowser
 from dataclasses import dataclass
 from pathlib import Path
 from types import FrameType
-from typing import Any, TextIO
+from typing import IO, Any, TextIO
 
 REPO = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(REPO / "scripts" / "acceptance"))
@@ -111,7 +118,7 @@ def make_plan(ns: argparse.Namespace) -> Plan:
     if os.name == "nt":
         raise Refused("the dev launcher runs on macOS and Linux only")
     workspace, app_dir = _absolute(ns.workspace), _absolute(ns.app_dir)
-    for label, path in (("--workspace", workspace), ("--app-dir", app_dir)):
+    for label, path in (("--workspace", workspace), ("--app-dir", app_dir)):  # INV-24: every folder it writes in
         problem = copies.refuse_live_data(path)
         if problem:
             raise Refused(f"{label}: {problem}")
@@ -119,6 +126,10 @@ def make_plan(ns: argparse.Namespace) -> Plan:
     if source is not None:
         if not source.is_file():
             raise Refused(f"--from-ledger: {source} is not a file. Name your ledger's main .beancount file")
+        books = source.parent
+        if copies.within(workspace, books) or copies.within(books, workspace):
+            raise Refused(f"--workspace: {workspace} is inside (or contains) {books}, your ledger's folder, which is "
+                          "only read. Choose a folder outside it")
         if (workspace / MANIFEST).is_file():
             raise Refused(f"--workspace: {workspace} is already a workspace. To open it, run the command without "
                           "--from-ledger")
@@ -197,6 +208,30 @@ def stop_group(proc: subprocess.Popen[str], grace: float = GRACE_S) -> None:
             proc.wait()
 
 
+def say(out: TextIO, text: str) -> None:
+    """Write `text` to `out` if it can be written. A closed terminal (a dead tty, EIO) or a closed pipe never stops the
+    launcher or its stop: the first failed write points this process's stdout and stderr at the null device, so later
+    writes and the interpreter's last flush succeed (S0216 round 1, F2)."""
+    try:
+        out.write(text)
+        out.flush()
+    except (OSError, ValueError):
+        _detach_terminal()
+
+
+def _detach_terminal() -> None:
+    try:
+        null = os.open(os.devnull, os.O_WRONLY)
+    except OSError:
+        return
+    for fd in (1, 2):
+        try:
+            os.dup2(null, fd)
+        except OSError:
+            pass
+    os.close(null)
+
+
 def stop_sidecar(proc: subprocess.Popen[str], out: TextIO) -> None:
     """SIGTERM, then wait as long as it takes: the sidecar ends its requests and closes its engine. A Ctrl-C while
     waiting ends it at once (SIGKILL); its engine then ends by itself, and the next start undoes an unfinished save."""
@@ -206,30 +241,43 @@ def stop_sidecar(proc: subprocess.Popen[str], out: TextIO) -> None:
     try:
         proc.wait()
     except KeyboardInterrupt:
-        out.write(PREFIX + "stopping the backend at once\n")
-        out.flush()
         proc.kill()
+        proc.wait()
+        say(out, PREFIX + "stopped the backend at once\n")
+
+
+def stop_vite(proc: subprocess.Popen[str]) -> None:
+    """`stop_group`, and at once (SIGKILL to its group) on a Ctrl-C while it waits."""
+    try:
+        stop_group(proc)
+    except KeyboardInterrupt:
+        if proc.poll() is None:
+            os.killpg(proc.pid, signal.SIGKILL)
         proc.wait()
 
 
-class VitePump:
-    """Vite's stdout: its ready line is taken, every other line is passed on to ours (the owner sees Vite's messages)."""
+class Pump:
+    """A child's output, read to its end on a thread of its own so the child never blocks on a full pipe: with
+    `ready`, the first line it matches gives a port and is not passed on; every other line is passed on to `out` with
+    `say`, so a closed terminal never ends the pump (S0216 round 1, F2)."""
 
-    def __init__(self, proc: subprocess.Popen[str], out: TextIO) -> None:
+    def __init__(self, proc: subprocess.Popen[str], stream: IO[str] | None, out: TextIO,
+                 ready: re.Pattern[str] | None = None) -> None:
         self._ready: queue.Queue[int | None] = queue.Queue()
-        self._proc, self._out = proc, out
+        self._proc, self._stream, self._out, self._match = proc, stream, out, ready
         threading.Thread(target=self._run, daemon=True).start()
 
     def _run(self) -> None:
-        assert self._proc.stdout is not None  # noqa: S101
-        for line in self._proc.stdout:
-            m = VITE_READY.fullmatch(line)
+        if self._stream is None:
+            self._ready.put(None)
+            return
+        for line in self._stream:
+            m = self._match.fullmatch(line) if self._match is not None else None
             if m is not None:
                 port = json.loads(m.group(1)).get("port")
                 self._ready.put(port if type(port) is int else None)
             else:
-                self._out.write(line)
-                self._out.flush()
+                say(self._out, line)
         self._ready.put(None)
 
     def port(self, timeout: float) -> int:
@@ -254,10 +302,11 @@ def watch(children: dict[str, subprocess.Popen[str]], tick: float = 0.5) -> str:
 
 def run_copy_in(plan: Plan, out: TextIO) -> int:
     """The copy job to its end: a Ctrl-C does not cut it (a cut copy would leave a half-made folder); it only keeps
-    the app from starting after it."""
-    out.write(PREFIX + f"copying {plan.from_ledger} into {plan.workspace}; this can take a minute\n")
-    out.flush()
-    proc = spawn(copy_in_argv(plan), cwd=BACKEND, env=_clean_env(), stdin=subprocess.DEVNULL)
+    the app from starting after it. Its one line of output is read here and passed on with `say`."""
+    say(out, PREFIX + f"copying {plan.from_ledger} into {plan.workspace}; this can take a minute\n")
+    proc = spawn(copy_in_argv(plan), cwd=BACKEND, env=_clean_env(), stdin=subprocess.DEVNULL,
+                 stdout=subprocess.PIPE, stderr=subprocess.STDOUT)
+    Pump(proc, proc.stdout, out)
     stopped = False
     while True:
         try:
@@ -265,8 +314,7 @@ def run_copy_in(plan: Plan, out: TextIO) -> int:
             break
         except KeyboardInterrupt:
             stopped = True
-            out.write(PREFIX + "the copy goes on to its end, then the launcher stops\n")
-            out.flush()
+            say(out, PREFIX + "the copy goes on to its end, then the launcher stops\n")
     if code != 0:
         return 2
     return 130 if stopped else 0
@@ -286,40 +334,37 @@ def run(plan: Plan, out: TextIO = sys.stdout, open_browser: Any = webbrowser.ope
     plan.app_local_data.parent.mkdir(parents=True, exist_ok=True)  # the sidecar makes the folder itself (S0100)
     plan.app_cache.mkdir(parents=True, exist_ok=True)
     token = harness.new_token()
-    sidecar: subprocess.Popen[str] | None = None
-    vite: subprocess.Popen[str] | None = None
+    kids: dict[str, subprocess.Popen[str]] = {}
+    note = PREFIX + "stopped\n"
+    code = 0
     try:
-        sidecar = spawn(sidecar_argv(plan), cwd=BACKEND, env=sidecar_env(token), stdin=subprocess.DEVNULL,
-                        stdout=subprocess.PIPE)
-        port, version = harness.read_handshake(sidecar, timeout=START_TIMEOUT_S)
-        harness.probe(port, version, token)
-        vite = spawn(vite_argv(), cwd=FRONTEND, env=vite_env(token, port), stdin=subprocess.DEVNULL,
-                     stdout=subprocess.PIPE, stderr=subprocess.STDOUT)
-        vite_port = VitePump(vite, out).port(START_TIMEOUT_S)
-        harness.probe(vite_port, version, token)  # the same answer through Vite's proxy
-        url = page_url(vite_port)
-        out.write(f"{PREFIX}Finzytrack v0.4 is running at {url} (backend on port {port}). Press Ctrl-C to stop.\n")
-        out.flush()
-        if plan.browser:
-            open_browser(url)
-        ended = watch({"the backend": sidecar, "Vite": vite})
-        out.write(f"{PREFIX}{ended} stopped by itself; stopping the rest\n")
-        return 1
-    except KeyboardInterrupt:
-        out.write(PREFIX + "stopping\n")
-        return 0
+        try:
+            sidecar = kids["sidecar"] = spawn(sidecar_argv(plan), cwd=BACKEND, env=sidecar_env(token),
+                                              stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.PIPE)
+            Pump(sidecar, sidecar.stderr, out)
+            port, version = harness.read_handshake(sidecar, timeout=START_TIMEOUT_S)
+            harness.probe(port, version, token)
+            vite = kids["vite"] = spawn(vite_argv(), cwd=FRONTEND, env=vite_env(token, port), stdin=subprocess.DEVNULL,
+                                        stdout=subprocess.PIPE, stderr=subprocess.STDOUT)
+            vite_port = Pump(vite, vite.stdout, out, VITE_READY).port(START_TIMEOUT_S)
+            harness.probe(vite_port, version, token)  # the same answer through Vite's proxy
+            url = page_url(vite_port)
+            say(out, f"{PREFIX}Finzytrack v0.4 is running at {url} (backend on port {port}). Press Ctrl-C to stop.\n")
+            if plan.browser:
+                open_browser(url)
+            ended = watch({"the backend": sidecar, "Vite": vite})
+            note, code = f"{PREFIX}{ended} stopped by itself; stopped the rest\n", 1
+        except KeyboardInterrupt:  # Ctrl-C, SIGTERM or SIGHUP (a closed terminal): stop, then say so
+            pass
     finally:
-        out.flush()
-        if vite is not None:
-            try:
-                stop_group(vite)
-            except KeyboardInterrupt:  # a second Ctrl-C while Vite stops: at once
-                if vite.poll() is None:
-                    os.killpg(vite.pid, signal.SIGKILL)
-                vite.wait()
-        if sidecar is not None:
-            stop_sidecar(sidecar, out)
-        out.flush()
+        # The children first, whatever happens to our output (S0216 round 1, F2); a further signal here only makes
+        # the stop immediate
+        if "vite" in kids:
+            stop_vite(kids["vite"])
+        if "sidecar" in kids:
+            stop_sidecar(kids["sidecar"], out)
+    say(out, note)
+    return code
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -327,14 +372,14 @@ def main(argv: list[str] | None = None) -> int:
     try:
         plan = make_plan(ns)
     except Refused as e:
-        print(f"{PREFIX}refused: {e}", file=sys.stderr)
+        say(sys.stderr, f"{PREFIX}refused: {e}\n")
         return 2
-    for sig in (signal.SIGTERM, signal.SIGHUP):
+    for sig in (signal.SIGTERM, signal.SIGHUP):  # as Ctrl-C: a stop that stops the children
         signal.signal(sig, _raise_interrupt)
     try:
         return run(plan)
     except Refused as e:
-        print(f"{PREFIX}refused: {e}", file=sys.stderr)
+        say(sys.stderr, f"{PREFIX}refused: {e}\n")
         return 2
 
 

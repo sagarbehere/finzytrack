@@ -78,7 +78,7 @@ Line counts come from `wc -l`. "Reusable" means the shared layer builds on it un
 
 ### 1.8 What the owner cannot do today
 
-The Tauri window starts no sidecar: only `shell/src-tauri/src/smoke.rs` spawns a process (BL-0095 and BL-0324 are M2 steps 10 and 12). Today only the acceptance harness runs the app (`scripts/acceptance/launcher.py`, with the token set by `addInitScript` in `frontend/e2e/harness/fixtures.ts:131`). The owner chose a dev launcher (§10 B), which is slice S-L. **Built in S0216:** `python3 scripts/dev_launch.py --workspace <folder>`, or `--from-ledger <main.beancount> --workspace <new folder>` to copy a ledger in first through the product's `copy` job (`backend/scripts/copy_in.py`); its `--help` is the owner's guide. Not built: `--ui-origin` (S-W1b's, §2.4).
+The Tauri window starts no sidecar: only `shell/src-tauri/src/smoke.rs` spawns a process (BL-0095 and BL-0324 are M2 steps 10 and 12). The acceptance harness runs the app for tests (`scripts/acceptance/launcher.py`, with the token set by `addInitScript` in `frontend/e2e/harness/fixtures.ts:131`). The owner chose a dev launcher (§10 B), which is slice S-L. **Built in S0216:** `python3 scripts/dev_launch.py --workspace <folder>`, or `--from-ledger <main.beancount> --workspace <new folder>` to copy a ledger in first through the product's `copy` job (`backend/scripts/copy_in.py`); its `--help` is the owner's guide. Not built: `--ui-origin` (S-W1b's, §2.4).
 
 ### 1.9 v0.3 evidence: what not to repeat
 
@@ -664,7 +664,7 @@ Next comes `reconcile.propose_fix` (`recon.proceed`), then the import, reconcile
 | Undo after a broken sha chain | Unique-text fallback; otherwise a clear refusal. |
 | Agents reading stale data | Per-call version check (§4.5), cost measured in S-M. |
 | Lane collisions | Ownership (§7.1), ID ranges, regenerate-not-merge, one integrator, merges with no force-push. |
-| Dev launcher token in a loopback page | Same-origin policy and Vite's host check keep out web pages and DNS rebinding. A same-user program can read it, as ADR-0040 already states. Dev use only; the packaged path stays BL-0095. |
+| Dev launcher token in a loopback page | Same-origin policy, Vite's host check and no CORS keep out web pages and DNS rebinding. Any program on the machine that can reach 127.0.0.1, other user accounts included, can load the page and read the token (S0216 round 1, F1): acceptable on a single-user machine and for dev use only; the packaged app (BL-0095) does not have this limit (owner, 2026-12-03: "For F1 (a) accept it as a stated limit. I'm the only one using my app"). |
 | Synchronous query, propose and stage calls under client timeouts | Stated limit (§2.4). Apply is safe through `change_id`. |
 | A drill-down total that differs from the dashboard's own figure | Both come from the same pinned generation with exact `Decimal` sums; lane B's tests assert that link totals equal the clicked figure on the seed dashboards. |
 | The trail's size with large imports | 256 MB cap, about 1 KB per entry; a trimmed change loses its Undo, and the page says so (§3.2). |

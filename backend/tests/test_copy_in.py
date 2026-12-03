@@ -166,3 +166,23 @@ def test_a_free_v03_lock_lets_the_copy_run_and_the_install_stays_as_it_was(tmp_p
     done = run(root / "data" / "ledgers" / "main.beancount", target, tmp_path / "app")
     assert (done.returncode, done.stdout) == (0, f"Copied into {target}.\n"), done.stderr
     assert tree(root) == before
+
+
+def test_a_target_at_inside_or_around_the_sources_folder_is_refused_and_nothing_is_written(
+    books: Path, tmp_path: Path
+) -> None:
+    """S0216 round 1, F3: the source's folder is only read, so the copy never goes into it (nor around it)."""
+    link = tmp_path / "books-link"
+    link.symlink_to(books)
+    before = tree(books)
+    for target in (books / "v04", books / "deep" / "v04", link / "v04", tmp_path):
+        done = run(books / "main.beancount", target, tmp_path / "app")
+        assert done.returncode == 2, target
+        assert "your ledger's folder, which is only read" in done.stdout, done.stdout
+        assert tree(books) == before
+
+
+def test_a_sibling_of_the_sources_folder_is_copied_into(books: Path, tmp_path: Path) -> None:
+    module = load_script()
+    assert not module.overlaps_source_folder(books / "main.beancount", tmp_path / "books-v04")
+    assert module.overlaps_source_folder(books / "main.beancount", books)

@@ -13,10 +13,10 @@ Everything about how v0.4 is designed and built is in [`design/`](design/README.
 Once: `uv sync --locked` in `backend/` and in `engine/`, and `pnpm install` in `frontend/`. Then make a workspace from a copy of your ledger (your ledger and its folder are only read) and start the app:
 
 ```
-python3 scripts/dev_launch.py --from-ledger <your main.beancount> --workspace <a new folder>
+python3 scripts/dev_launch.py --from-ledger <your main.beancount> --workspace <a new folder outside your ledger's folder>
 ```
 
-Next time, open the same workspace with `python3 scripts/dev_launch.py --workspace <that folder>`. Your browser opens the app; press Ctrl-C to stop it. Keeping your ledger under git is a good idea, but it is your choice. `python3 scripts/dev_launch.py --help` says more.
+Next time, open the same workspace with `python3 scripts/dev_launch.py --workspace <that folder>`. Your browser opens the app; press Ctrl-C to stop it. v0.4 writes only to that workspace copy, never to your original ledger; to see v0.4's changes as diffs you can review and undo, put the workspace folder under git (`git init` in it). Git is a good idea, but it is your choice. `python3 scripts/dev_launch.py --help` says more.
 
 ## Licence
 
