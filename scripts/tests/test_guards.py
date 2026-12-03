@@ -663,9 +663,10 @@ def git(*args: str, cwd: Path) -> str:
 
 
 class InsideALane(GuardBase):
-    """@regression-guard (S0217; shared-layer.md §7.3): in a lane made the owner's way (`git worktree add` beside
-    the checkout), the existing refusals hold exactly as in the checkout, and the lane's `config.worktree` (behind
-    its `.git` file) is refused. Real temp repository and worktree; nothing outside the test's folder is touched."""
+    """S0217 (shared-layer.md §7.3): in a lane made the owner's way (`git worktree add` beside the checkout), the
+    existing refusals hold exactly as in the checkout (a regression guard: it passes on the base), and the release
+    worktree and the lane's `config.worktree` (behind its `.git` file) are refused (new: they fail on the base). Real
+    temp repository and worktree; nothing outside the test's folder is touched."""
 
     def setUp(self) -> None:
         super().setUp()
@@ -680,14 +681,13 @@ class InsideALane(GuardBase):
         with self.subTest(cmd=cmd, cwd=cwd.name):
             self.assertIn(marker, guards.bash_problem(cmd, cwd) or "", cmd)
 
-    def test_the_existing_refusals_hold_inside_a_lane(self) -> None:
+    def test_the_existing_refusals_hold_inside_a_lane(self) -> None:  # @regression-guard (S0217)
         W, V, L, R = self.lane, self.live, self.legacy, self.repo
         nv = "--no-" + "verify"
         hp = "core.hooks" + "Path"
         cases = [
             (f"cat {V}/ledger.beancount", "live data folder"), ("cat ~/FinzytrackData/x", "live data folder"),
             (f"rm -rf {L}/backend", "legacy worktree"), (f"cp x.py {L}/x.py", "legacy worktree"),
-            (f"rm -rf {self.release}/src", "release worktree"),
             ("git clean -fdx", "deletes ignored files"), ("git clean -X -f", "deletes ignored files"),
             (f"git commit {nv} -m x", "skipping the git hooks"), ("git commit -qnm x", "skipping the git hooks"),
             (f"git config --worktree {hp} /dev/null", "switches off the gates"),
@@ -704,6 +704,11 @@ class InsideALane(GuardBase):
         self.assertIn("only the owner adds rows",
                       guards.path_problem(str(W / "corpora/MANIFEST.tsv"), W, writing=True) or "")
         self.assertIn("live data folder", guards.path_problem(str(V / "x"), W, writing=False) or "")
+
+    def test_the_release_worktree_is_refused_from_a_lane(self) -> None:
+        cmd = f"rm -rf {self.release}/src"
+        self.refused(cmd, self.lane, "release worktree")
+        self.refused(f"cd {self.lane} && {cmd}", self.repo, "release worktree")
 
     def test_the_lanes_config_worktree_is_refused_behind_its_git_file(self) -> None:
         W = self.lane

@@ -17,6 +17,8 @@ found beside the checkout, under `~/experiments`, or by its variable (`FT_LEGACY
 add a place). Every rule that refuses a write into the legacy worktree refuses the same write into the release one.
 A worktree's own git config, `config.worktree` (where its `core.hooksPath` lives, shared-layer.md §7.3), is refused
 like `.git/config`; limit: only under a folder named `.git` (a bare repository's `worktrees/` folder is not seen).
+The stated limits below that name the legacy worktree or `.git/config` apply equally to the release worktree and to a
+`config.worktree` (a firmlink spelling of either included; S0217 verifier V4).
 
 Generated files (INV-19, BL-0307): a write to a file with a GENERATED first line is refused, except a copy in the
 system temp folder (`$TMPDIR`, `/tmp`, `/private/var/folders`) that is outside the repository by every spelling (a
@@ -48,6 +50,13 @@ Stated limits (S0139; the guard is a safety net, PROCESS.md §11; written while 
   writes, so they are not refused in the legacy worktree (owner, 2026-11-21: "Stated limit only"; a list of shapes
   cannot be complete, and the worktree is under git, so a stray write is visible and reversible). The live data
   folder is still refused for them: any argument naming it is refused, read or write.
+- `git config` switches the gates off without naming `core.hooksPath` by removing or renaming its section
+  (`git config --worktree --remove-section core`, `--rename-section core x`, `git config -f <gitdir>/config.worktree
+  --remove-section core`): not refused (S0217 verifier V1; the gates' self-defence is frozen, PROCESS.md §9, IMP-0045).
+- The clobber redirect `>|` is not read as a write (S0217 verifier V3), like the shapes the parser cannot see above.
+- Deleting or changing a folder that holds a protected one (`rm -rf ~`, `rm -rf ~/experiments`, `chmod -R 000 ~`) is
+  not refused: the live-data and read-only rules check "under", never "ancestor of"; only `find` checks ancestors
+  (S0217 verifier V2, pre-existing; BL-0381).
 """
 
 from __future__ import annotations
