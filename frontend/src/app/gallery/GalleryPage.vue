@@ -35,6 +35,7 @@ import DialogSpecimens from './DialogSpecimens.vue'
 import FormSpecimens from './FormSpecimens.vue'
 import GuardSpecimens from './GuardSpecimens.vue'
 import NoticeSpecimens from './NoticeSpecimens.vue'
+import NumberSpecimens from './NumberSpecimens.vue'
 import StateSpecimens from './StateSpecimens.vue'
 import ToastSpecimens from './ToastSpecimens.vue'
 import TypeBadge from './TypeBadge.vue'
@@ -313,6 +314,7 @@ const SELECT =
                 <GuardSpecimens />
                 <StateSpecimens />
                 <NoticeSpecimens />
+                <NumberSpecimens />
               </div>
             </section>
           </PopupLayer>

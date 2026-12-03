@@ -324,6 +324,44 @@ describe('[EP-23] ledger semantics have one home, in the backend (INV-02, ADR-00
   })
 })
 
+describe('[EP-23] [L3-08] numbers are parsed and formatted in one home each (ADR-0023; BL-0250; S0222)', () => {
+  // `src/domain/money.ts` is the frontend's one home of `number-parsing` (the wire's Money grammar) and
+  // `src/domain/format.ts` of `number-format` (scripts/concept_counters.py marks both). Elsewhere a number formatter of
+  // the platform's is refused, so an amount cannot be grouped by the computer's locale or through a float.
+  it.each([
+    ['a number formatter', "export const f = new Intl.NumberFormat('en-US')\n"],
+    ['a number formatter without new', "export const f = Intl.NumberFormat('en-IN')\n"],
+    ['a number formatter through globalThis', "export const f = new globalThis.Intl.NumberFormat('en-US')\n"],
+    ['toLocaleString', 'export const s = (n: number) => n.toLocaleString()\n'],
+    ['toLocaleString with a locale', "export const s = (n: bigint) => n.toLocaleString('en-IN')\n"],
+  ])('refuses %s outside domain/format.ts', async (_label, code) => {
+    expect(await ruleIds(code)).toContain('no-restricted-syntax')
+    expect(await ruleIds(code, 'money.ts', 'src/domain')).toContain('no-restricted-syntax')
+  })
+
+  it('refuses toLocaleString in a template', async () => {
+    const code =
+      '<script setup lang="ts">\nconst n = 5\n</script>\n\n<template>\n  <p>{{ n.toLocaleString() }}</p>\n</template>\n'
+    expect(await ruleIds(code, 'App.vue')).toContain('vue/no-restricted-syntax')
+  })
+
+  it('accepts a number formatter in domain/format.ts, and the date formatter anywhere', async () => {
+    expect(await ruleIds("export const f = new Intl.NumberFormat('en-IN')\n", 'format.ts', 'src/domain')).toEqual([])
+    expect(await ruleIds("export const f = new Intl.DateTimeFormat(undefined, { hour: '2-digit' })\n")).toEqual([])
+  })
+
+  it('lifts the number-parsing ban in domain/money.ts only, and keeps the other EP-23 bans there', async () => {
+    const grammar = 'export const n = /^-?[0-9]+(\\.[0-9]+)?$/\n'
+    expect(await ruleIds(grammar, 'money.ts', 'src/domain')).toEqual([])
+    expect(await ruleIds(grammar, 'format.ts', 'src/domain')).toContain('no-restricted-syntax')
+    expect(await ruleIds(grammar)).toContain('no-restricted-syntax')
+    expect(
+      await ruleIds("export const isIncome = (r: string) => r === 'Income'\n", 'money.ts', 'src/domain'),
+    ).toContain('no-restricted-syntax')
+    expect(await ruleIds('export const d = new Date()\n', 'money.ts', 'src/domain')).toContain('no-restricted-syntax')
+  })
+})
+
 describe('[L9.M-7] tests stub components by import, not by name', () => {
   const inTest = (code: string) => ruleIds(code, 'fixmeHelpers.test.ts', 'tests/unit')
 

@@ -1,0 +1,53 @@
+// The frontend's one number formatter (ADR-0023 and its amendment of 2026-12-01; EP-23; L3-08; BL-0250;
+// design/specs/verticals/A-transactions.md Part B, B.1.8; S0222), one wrapper over `Intl.NumberFormat` as ADR-0023
+// says. Every amount the app shows is written here; elsewhere in `src` a platform number formatter is refused by the
+// lint (`frontend/eslint.config.js`, EP-23).
+// - Grouping follows the currency, never the computer's locale: lakh and crore for INR, NPR, PKR, BDT and LKR
+//   (`12,34,56,789`, `Intl.NumberFormat('en-IN')`), thousands for every other (`12,345,678`, `en-US`). A quantity
+//   (a share count, fund units) follows its price currency when the caller passes it (`groupingFor`); BL-0382: no read
+//   gives the commodity → price-currency map or the reporting currency yet, so a quantity with no price currency
+//   passed is grouped by thousands.
+// - The decimal mark is always `.` and the separator always `,` (both locales write them; ADR-0023's amendment).
+// - The value is never changed: the integer digits are grouped over `BigInt` (exact at any length, no float; INV-06)
+//   and the digits after the mark are appended as written (the written scale: never rounded, padded or cut; derived
+//   numbers arrive quantized from the server).
+// - The sign: the real minus sign U+2212 for a negative value; none for a value whose digits are all zero (`-0.00` is
+//   `0.00`); `+` for a positive value only when `signed`.
+// - `formatCount`: a whole count of things (rows, bytes), grouped by thousands.
+// A value that is not Money (only reachable by a cast past the edge's check) is refused with a TypeError, never drawn
+// as some other number.
+
+import { signOf, splitMoney, type Money } from './money'
+
+export type Grouping = 'lakh' | 'thousands'
+
+const LAKH_CURRENCIES: ReadonlySet<string> = new Set(['INR', 'NPR', 'PKR', 'BDT', 'LKR'])
+const MINUS = '−'
+
+// @concept number-format
+const GROUPERS: Readonly<Record<Grouping, Intl.NumberFormat>> = {
+  lakh: new Intl.NumberFormat('en-IN', { useGrouping: true }),
+  thousands: new Intl.NumberFormat('en-US', { useGrouping: true }),
+}
+
+/** How a commodity's numbers are grouped: by lakh for the five currencies, or for a quantity priced in one of them. */
+export function groupingFor(commodity: string, priceCurrency?: string): Grouping {
+  const lakh = LAKH_CURRENCIES.has(commodity) || (priceCurrency !== undefined && LAKH_CURRENCIES.has(priceCurrency))
+  return lakh ? 'lakh' : 'thousands'
+}
+
+/** A Money as the app shows it: grouped, its fraction as written, the real minus sign. */
+export function formatAmount(value: Money, grouping: Grouping, options: { signed?: boolean } = {}): string {
+  if (typeof value !== 'string') throw new TypeError('not a Money value')
+  const { integer, fraction } = splitMoney(value)
+  const sign = signOf(value)
+  const prefix = sign < 0 ? MINUS : sign > 0 && options.signed === true ? '+' : ''
+  const grouped = GROUPERS[grouping].format(BigInt(integer))
+  return `${prefix}${grouped}${fraction === '' ? '' : `.${fraction}`}`
+}
+
+/** A whole count, grouped by thousands ("2,906 transactions"). */
+export function formatCount(count: number): string {
+  if (!Number.isSafeInteger(count) || count < 0) throw new TypeError('not a count')
+  return GROUPERS.thousands.format(count)
+}

@@ -65,6 +65,9 @@
   --count: #b91c1c;
   --count-foreground: #ffffff;
   --success: #15803d; /* green-700: a toast's success icon (S0198, D3a); 5:1 on a card */
+  /* Amounts (S0222; A-transactions.md B.1.8): v0.3's colours (owner, "Keep v0.3 colours"), green-700 and red-700 */
+  --amount-positive: #15803d;
+  --amount-negative: #b91c1c;
 
   /* Density: comfortable (owner, 2026-11-28). A compact set would redefine only these. */
   --density-text: 15px;
@@ -122,6 +125,8 @@
   --count: #dc2626; /* white text 4.8:1 (the destructive red-500 would be 3.8:1) */
   --count-foreground: #ffffff;
   --success: #4ade80; /* green-400 on the dark card */
+  --amount-positive: #4ade80; /* v0.3's dark green-400 and red-400 */
+  --amount-negative: #f87171;
 }
 
 /* The type scale. Inter is the face, served by the app (S0174: @fontsource-variable/inter, imported in main.ts, declares
@@ -205,6 +210,8 @@
   --color-count: var(--count);
   --color-count-foreground: var(--count-foreground);
   --color-success: var(--success);
+  --color-amount-positive: var(--amount-positive);
+  --color-amount-negative: var(--amount-negative);
 }
 
 @layer base {

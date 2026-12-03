@@ -13,6 +13,7 @@
 // delete only after its Show); "Choose its new place…" and "Forget" (BL-0342, BL-0333); Copy diagnostics (BL-0333).
 import type { BlockedProblem, BootData, DriveNotice, SwitchData, WorkspaceProblem } from '../../api/schemas'
 import { problemNextStep } from '../../components/app/errorFacts'
+import { formatCount } from '../../domain/format'
 
 /** A registered workspace the shell can name, and name in a press (`key`; null when the registry does not know it). */
 interface Workspace {
@@ -248,13 +249,12 @@ function actedStrip(acted: NonNullable<NonNullable<SwitchData['end']>['acted']>)
   return { tone, title: acted.text, body: acted.cause }
 }
 
-const BYTES = new Intl.NumberFormat('en-US')
 const KINDS: Record<string, string> = { file: 'a file', dir: 'a folder', link: 'a link' }
 
 function seen(entry: { kind: string; size: number | null } | null): string[] {
   if (entry === null) return ['nothing is there now']
   const kind = KINDS[entry.kind] ?? 'something else'
-  return entry.size === null ? [kind] : [kind, `${BYTES.format(entry.size)} bytes`]
+  return entry.size === null ? [kind] : [kind, `${formatCount(entry.size)} bytes`]
 }
 
 /** The last name of a path the engine sent (either separator: the engine's paths are the OS's own). */

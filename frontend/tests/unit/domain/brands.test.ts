@@ -5,7 +5,14 @@
 // branded so it is never markup (INV-09). A value that does not parse is refused (null), never guessed at.
 import { describe, expect, it } from 'vitest'
 
-import { generationOf, parseLedgerVersion, parseUntrustedText, parseWorkspaceKey } from '../../../src/domain/brands'
+import {
+  BRANDS,
+  generationOf,
+  parseCivilDate,
+  parseLedgerVersion,
+  parseUntrustedText,
+  parseWorkspaceKey,
+} from '../../../src/domain/brands'
 
 const HEX = 'a'.repeat(64)
 
@@ -58,5 +65,41 @@ describe('[BL-0107] [INV-09] UntrustedText', () => {
   it('accepts any string, markup included, as text', () => {
     expect(parseUntrustedText('<b>x</b>')).toBe('<b>x</b>')
     expect(parseUntrustedText('')).toBe('')
+  })
+})
+
+// S0222 (A-transactions.md Part B, B.1.8): a `CivilDate` is a calendar date `YYYY-MM-DD` with no time or zone (INV-07),
+// a real one (S0231's input check is the same), kept as the text the server wrote.
+describe('[BL-0226] [INV-07] CivilDate', () => {
+  it.each(['2026-12-03', '2024-02-29', '2000-02-29', '1999-12-31', '0001-01-01', '2026-04-30'])(
+    'accepts %s',
+    (wire) => {
+      expect(parseCivilDate(wire)).toBe(wire)
+    },
+  )
+
+  // must-not-pass
+  it.each([
+    ['a day past the month', '2026-02-29'],
+    ['a century that is not a leap year', '1900-02-29'],
+    ['the 31st of a 30-day month', '2026-04-31'],
+    ['month 13', '2026-13-01'],
+    ['month 0', '2026-00-10'],
+    ['day 0', '2026-01-00'],
+    ['one-digit month', '2026-1-01'],
+    ['a time', '2026-12-03T00:00:00'],
+    ['a slash', '2026/12/03'],
+    ['year 0', '0000-01-01'],
+    ['the empty text', ''],
+  ])('refuses %s', (_label, wire) => {
+    expect(parseCivilDate(wire)).toBeNull()
+  })
+})
+
+describe('[BL-0107] the brands the contract may name', () => {
+  it('are the five, each with its check', () => {
+    expect(Object.keys(BRANDS).sort()).toEqual(['CivilDate', 'LedgerVersion', 'Money', 'UntrustedText', 'WorkspaceKey'])
+    expect(BRANDS.CivilDate('2026-12-03')).toBe('2026-12-03')
+    expect(BRANDS.CivilDate('2026-02-30')).toBeNull()
   })
 })

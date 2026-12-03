@@ -442,8 +442,10 @@ class RealTrees(unittest.TestCase):
                 "account-kinds": {"engine": "ledger_engine.mirror.core.rows"},
                 "tolerance": {"engine": "ledger_engine.ledger.beancount_port"},
                 "balance-check": {"engine": "ledger_engine.ledger.grammar"},
-                "number-parsing": {"engine": "ledger_engine.ledger.beancount_port"},
-                "number-format": {"engine": "ledger_engine.mirror.core.rows"},
+                # S0222 (BL-0250; A-transactions.md B.1.8): the frontend reads the wire's Money in `domain/money.ts`
+                # and writes every number for display in `domain/format.ts`.
+                "number-parsing": {"engine": "ledger_engine.ledger.beancount_port", "frontend": "src/domain/money.ts"},
+                "number-format": {"engine": "ledger_engine.mirror.core.rows", "frontend": "src/domain/format.ts"},
             },
         )
 

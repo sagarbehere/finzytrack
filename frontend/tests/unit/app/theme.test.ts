@@ -154,6 +154,9 @@ const TOKENS = [
   'count-foreground',
   // The toasts (S0198, D3a): a neutral card with a coloured icon; success is the one new tone.
   'success',
+  // The number family (S0222; A-transactions.md B.1.8): v0.3's amount colours (owner, "Keep v0.3 colours").
+  'amount-positive',
+  'amount-negative',
 ] as const
 type Token = (typeof TOKENS)[number]
 
@@ -230,6 +233,19 @@ const PAIRS: Pair[] = [
   { name: 'error icon on a toast', fg: 'destructive', bg: 'card', min: 3 },
   { name: 'info icon on a toast', fg: 'primary', bg: 'card', min: 3 },
   { name: 'warning icon on a toast', fg: 'notice-warning-foreground', bg: 'card', min: 3 },
+  // Amounts (S0222): text on the surfaces a table, its footer or a dialog draws them on. The sign is in the text too
+  // (WCAG 1.4.1), so the colour is held to the text ratio and needs no ratio between the two. Not on `muted` or
+  // `accent` (#eff1f5): v0.3's green-700 is 4.44:1 there, so a hovered or selected row (S0223) takes a lighter tint or
+  // adds its own pair here.
+  ...(['amount-positive', 'amount-negative'] as const).flatMap((fg) =>
+    (
+      [
+        ['the page', 'background'],
+        ['a card', 'card'],
+        ['a popover', 'popover'],
+      ] as const
+    ).map(([where, bg]): Pair => ({ name: `${fg} on ${where}`, fg, bg, min: 4.5 })),
+  ),
   // The tooltip (vendored: `bg-foreground text-background`), which shows each button's name and shortcut.
   { name: 'tooltip text', fg: 'background', bg: 'foreground', min: 4.5 },
   { name: 'field border on the page', fg: 'input', bg: 'background', min: 3 },

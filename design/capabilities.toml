@@ -5820,18 +5820,18 @@ id = "CAP-UI-MONEY-FORMAT"
 area = "Shell and cross-cutting UI"
 capability = "Money and number display"
 v04 = "change"
-v04_note = "one `format.ts`; per-commodity precision from the ledger (no `BTC 0.00`); grouping by currency (lakh/crore for INR, NPR, PKR, BDT, LKR); HALF_EVEN on both sides (review:11 Q1, L3-08)"
-status = "planned"
+v04_note = "one `format.ts`; per-commodity precision from the ledger (no `BTC 0.00`); grouping by currency (lakh/crore for INR, NPR, PKR, BDT, LKR); HALF_EVEN on both sides (review:11 Q1, L3-08). **Partial (S0222):** the display half: `domain/format.ts` over `Intl.NumberFormat` and `BigInt` (grouping by currency, `.` and `,` fixed, the written scale kept, the real minus sign), the `Money` and `CivilDate` brands, MoneyText (v0.3's green and red), MoneyCell, QuantityText, PriceText, PercentText, DateText, the lint that keeps number formatting in `format.ts`. Waiting: MoneyInput (BL-0360), grouping a quantity by its price currency from a commodities read (BL-0382), the compact form (lane B's KPI tiles)"
+status = "partial"
 milestone = "M4"
 release_blocking = "yes"
 writes = "none"
 doc = "—"
 legacy_entry = "26 local formatters, e.g. `utils/formatters.ts`"
 demo = "yes: multi-currency"
-backlog = ["L3-08", "L3.M-9", "L3.M-10", "L9-19", "BL-0360"]
-adrs = []
-code = []
-tests = []
+backlog = ["L3-08", "L3.M-9", "L3.M-10", "L9-19", "BL-0360", "BL-0382"]
+adrs = ["ADR-0023"]
+code = ["frontend/src/domain/format.ts", "frontend/src/domain/money.ts", "frontend/src/components/app/MoneyText.vue", "frontend/src/components/app/MoneyCell.vue"]
+tests = ["frontend/tests/unit/domain/format.test.ts", "frontend/tests/unit/domain/money.test.ts", "frontend/tests/unit/components/numbers.test.ts", "frontend/e2e/gallery/numbers.spec.ts"]
 
 [[capability]]
 id = "CAP-UI-TODAY"
