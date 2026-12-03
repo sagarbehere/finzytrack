@@ -255,3 +255,37 @@ def test_exact_sum_and_plain_writing() -> None:
     with pytest.raises(ValueError, match="finite"):
         exact_sum(["Infinity"])
     assert exact_sum(["10.50", "-10.5"]) == Decimal(0)
+
+
+def test_F1_two_padding_transactions_of_one_pad_with_an_id_are_two(tmp_path: Path) -> None:
+    """S0231 fix round 1, red team F1 (High, b): a `pad` with `id:` padding two currencies makes two transactions with
+    the same id and the same metadata (the pad's file and line); only their content tells them apart. Merged, a USD
+    filter would sum the EUR padding too and count one transaction."""
+    pads = [
+        T(
+            "2025-01-05",
+            None,
+            "Padding 100.00 EUR",
+            (P("Assets:Bank", "100.00"), P("Equity:Opening", "-100.00")),
+            flag="P",
+            id="pad-1",
+            lineno=7,
+        ),
+        T(
+            "2025-01-05",
+            None,
+            "Padding 50.00 USD",
+            (P("Assets:Bank", "50.00", "USD"), P("Equity:Opening", "-50.00", "USD")),
+            flag="P",
+            id="pad-1",
+            lineno=7,
+        ),
+    ]
+    rig = Rig(tmp_path, pads)
+    data = totals(rig, currency="USD")
+    assert roots(data) == [("Assets", "USD", "50.00"), ("Equity", "USD", "-50.00")]
+    assert data["transactions"] == 1
+    assert totals(rig)["transactions"] == 2
+    page = rig.get("transactions.list")["data"]
+    assert page["total"] == 2
+    assert [len(b["postings"]) for b in page["items"]] == [2, 2]

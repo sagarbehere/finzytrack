@@ -400,3 +400,135 @@ def test_the_answer_is_one_generation_and_a_list_logs_no_filter_text(rig: Rig) -
     logged = repr(rig.container.log.lines)
     assert "secret-words" not in logged
     assert "hidden-payee" not in logged
+
+
+# -- S0231 fix round 1 -------------------------------------------------------------------------------------------------
+
+
+def names(rig: Rig, **params: Any) -> list[str]:
+    return [b["narration"] for b in rig.get("transactions.list", **params)["data"]["items"]]
+
+
+def test_V1_a_metadata_amount_is_found_by_its_key_and_as_written(tmp_path: Path) -> None:
+    """Verifier V1 (Medium, a): the mirror writes `refund: 10.50 USD` as `["10.50", "USD"]`; §5: `meta_key` selects a
+    transaction that has the key, and a value compares as the ledger writes it."""
+    txn = T(
+        "2026-01-01", "p", "refunded", (P("Expenses:X", "1"), P("Assets:Bank", "-1")), meta={"refund": ["10.50", "USD"]}
+    )
+    rig = Rig(tmp_path, [txn, T("2026-01-02", "p", "other", (P("Expenses:X", "2"), P("Assets:Bank", "-2")))])
+    assert names(rig, meta_key="refund") == ["refunded"]
+    assert names(rig, meta_key="refund", meta_value="10.50 USD") == ["refunded"]
+    assert names(rig, meta_key="refund", meta_value="10.50") == []
+    assert names(rig, text="50 usd") == ["refunded"]
+    assert rig.get("transactions.totals", meta_key="refund")["data"]["transactions"] == 1
+
+
+def test_V2_a_metadata_boolean_compares_as_written(tmp_path: Path) -> None:
+    """Verifier V2 (Low, a): Beancount's `reviewed: TRUE` is JSON `true` in the mirror; it compares as `TRUE`."""
+    rig = Rig(
+        tmp_path,
+        [
+            T("2026-01-01", "p", "yes", (P("Expenses:X", "1"), P("Assets:Bank", "-1")), meta={"reviewed": True}),
+            T("2026-01-02", "p", "no", (P("Expenses:X", "1"), P("Assets:Bank", "-1")), meta={"reviewed": False}),
+        ],
+    )
+    assert names(rig, meta_key="reviewed") == ["no", "yes"]
+    assert names(rig, meta_key="reviewed", meta_value="TRUE") == ["yes"]
+    assert names(rig, meta_key="reviewed", meta_value="FALSE") == ["no"]
+    assert names(rig, meta_key="reviewed", meta_value="1") == []
+    assert names(rig, text="true") == ["yes"]
+
+
+def test_V3_an_entrys_line_number_is_never_matched(rig: Rig) -> None:
+    """Verifier V3 (Low, c): `lineno` is Beancount's location, like `filename`. Line 30 is salary's, 41 a posting's."""
+    assert listed(rig, text="30") == []
+    assert listed(rig, text="41") == []
+    assert listed(rig, meta_key="lineno") == []
+    assert listed(rig, meta_key="filename") == []
+
+
+def mixed() -> list[T]:
+    payees = ["b", "A", "a", "B", None, "", "ab", "AB", "c"]
+    amounts = ["100", "100.00", "-100", "99.999999999999999999", "1" + "0" * 70, "5", None, "0", "-0.00"]
+    return [
+        T(
+            f"2026-01-0{1 + i % 3}",
+            payee,
+            f"n{i}",
+            (P("Expenses:X", amt), P("Assets:Bank", None if amt is None else "-1")),
+        )
+        for i, (payee, amt) in enumerate(zip(payees, amounts, strict=True))
+    ]
+
+
+def walk(rig: Rig, **params: Any) -> tuple[list[str], list[dict[str, Any]]]:
+    out: list[str] = []
+    pages: list[dict[str, Any]] = []
+    p = dict(params)
+    while True:
+        data = rig.get("transactions.list", **p)["data"]
+        pages.append(data)
+        out += [b["narration"] for b in data["items"]]
+        if data["next_cursor"] is None:
+            return out, pages
+        p = {**params, "cursor": data["next_cursor"]}
+
+
+def walk_back(rig: Rig, cursor: str | None, **params: Any) -> list[str]:
+    back: list[str] = []
+    while cursor is not None:
+        data = rig.get("transactions.list", **params, cursor=cursor)["data"]
+        back = [b["narration"] for b in data["items"]] + back
+        cursor = data["prev_cursor"]
+    return back
+
+
+@pytest.mark.parametrize("sort", ["date", "amount", "payee"])
+@pytest.mark.parametrize("direction", ["asc", "desc"])
+@pytest.mark.parametrize("limit", [1, 2, 4])
+def test_every_sort_walks_both_ways_over_ties_case_and_null_keys(
+    tmp_path: Path, sort: str, direction: str, limit: int
+) -> None:
+    """The verifier's missing case (Low, c): backward paging under every sort, with payees alike but for case, none
+    and empty, amounts equal as numbers but not as text, a 71-digit amount and none."""
+    rig = Rig(tmp_path, mixed())
+    whole = listed(rig, sort=sort, direction=direction, limit=1000)
+    assert len(whole) == 9
+    forward, pages = walk(rig, sort=sort, direction=direction, limit=limit)
+    assert forward == whole
+    back = walk_back(rig, pages[-1]["prev_cursor"], sort=sort, direction=direction, limit=limit)
+    assert back + [b["narration"] for b in pages[-1]["items"]] == whole
+
+
+@pytest.mark.error_code("CURSOR_STALE")
+def test_a_stale_prev_cursor_restarts_backwards(tmp_path: Path) -> None:
+    rig = Rig(tmp_path, mixed())
+    _, pages = walk(rig, limit=3)
+    rig.swap(GEN2)
+    _, code, details = refusal(rig.request("transactions.list", limit=3, cursor=pages[-1]["prev_cursor"]))
+    assert code == ErrorCode.CURSOR_STALE
+    again = rig.get("transactions.list", limit=3, cursor=details["restart_cursor"])
+    assert again["meta"]["ledger_version"] == V2
+    assert narrations(again) == [b["narration"] for b in pages[-2]["items"]]
+
+
+@pytest.mark.error_code("CURSOR_STALE")
+def test_a_keyless_amount_cursor_reads_on_both_ways_and_restarts(tmp_path: Path) -> None:
+    """An amount over 64 characters is carried as no key and found again by its row."""
+    big = "7" * 80
+    txns = [T("2026-01-01", "p", f"n{i}", (P("Expenses:X", big), P("Assets:Bank", "-" + big))) for i in range(4)]
+    txns.append(T("2026-01-01", "p", "small", (P("Expenses:X", "1"), P("Assets:Bank", "-1"))))
+    rig = Rig(tmp_path, txns)
+    for direction in ("asc", "desc"):
+        whole = listed(rig, sort="amount", direction=direction)
+        forward, pages = walk(rig, sort="amount", direction=direction, limit=1)
+        assert forward == whole
+        back = walk_back(rig, pages[-1]["prev_cursor"], sort="amount", direction=direction, limit=1)
+        assert [*back, pages[-1]["items"][0]["narration"]] == whole
+    _, pages = walk(rig, sort="amount", direction="desc", limit=1)
+    rig.swap(GEN2)
+    request = rig.request("transactions.list", sort="amount", direction="desc", limit=1, cursor=pages[1]["next_cursor"])
+    _, code, details = refusal(request)
+    assert code == ErrorCode.CURSOR_STALE
+    again = rig.get("transactions.list", sort="amount", direction="desc", limit=1, cursor=details["restart_cursor"])
+    assert narrations(again) == [pages[2]["items"][0]["narration"]]

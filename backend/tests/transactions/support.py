@@ -54,12 +54,13 @@ class T:
     links: tuple[str, ...] = ()
     meta: dict[str, Any] = field(default_factory=dict[str, Any])
     id: str | None = None
+    lineno: int | None = None  # the entry's line in its metadata (default: its own); a pad's transactions share one
 
 
 def rows_of(txns: list[T]) -> list[tuple[Any, ...]]:
     out: list[tuple[Any, ...]] = []
     for line, t in enumerate(txns, start=1):
-        meta = {"filename": "/books/main.beancount", "lineno": line * 10, **t.meta}
+        meta = {"filename": "/books/main.beancount", "lineno": t.lineno or line * 10, **t.meta}
         digest = hashlib.sha256(f"{t.date}|{t.payee}|{t.narration}|{line}".encode()).hexdigest()
         docs = sum(1 for k in t.meta if k.startswith("document"))
         for p in t.postings:

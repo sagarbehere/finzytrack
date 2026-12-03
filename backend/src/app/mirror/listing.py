@@ -8,11 +8,14 @@ every **transaction filter** (dates, flag, payee, narration, tags, links, docume
 shared-layer §5 "Every filter selects transactions", v0.3's `transaction_id IN (SELECT … FROM postings WHERE <all
 posting filters>)`. A selected transaction keeps all its postings.
 
-**A transaction is told apart** by its `transaction_id` **and** its metadata (`transaction_metadata_json`, which
-holds the entry's file and line), never by the id alone: two transactions may share an id (BL-0059: a repeated legacy
-`id` or import key), and grouping by the id would merge them and sum one the filter did not select. Stated limit: two
-transactions with the same id and the same metadata, file and line included (only a plugin can make them), are one
-here; the mirror's own transaction ordinal is BL-0388. A page's row is named by one of its postings' `posting_id`
+**A transaction is told apart** by its `transaction_id`, its content hash (`transaction_content_hash`) **and** its
+metadata (`transaction_metadata_json`, which holds the entry's file and line), never by the id alone: two
+transactions may share an id (BL-0059: a repeated legacy `id` or import key), and grouping by the id would merge them
+and sum one the filter did not select. The metadata alone is not enough either: a `pad` with an `id:` that pads two
+currencies makes one padding transaction per currency with the same id and the same metadata, told apart by their
+content (S0231 fix round 1, F1). Stated limit: two transactions alike in all three (the same id, metadata and content:
+date, payee, narration, and the amount and account the content hash reads) are one here; the mirror's own
+transaction ordinal is BL-0388. A page's row is named by one of its postings' `posting_id`
 (the first that matched, or, sorting by amount, the one with the largest amount): unique, and the same for the same
 filter and sort in one generation.
 
@@ -20,7 +23,9 @@ filter and sort in one generation.
 with `%` and `_` taken literally (`LIKE … ESCAPE '\\'`, every value bound). `text` searches the payee, the narration
 and every metadata value of the transaction and of its postings (a posting's `memo` or `ofx_memo` among them), never
 Beancount's location keys (`filename`, `lineno`) or its internal `__…` keys: a search for the ledger's file name would
-otherwise match every transaction.
+otherwise match every transaction. A metadata value is matched as the ledger writes it (`_WRITTEN`): an Amount as
+`10.50 USD`, a boolean as `TRUE` or `FALSE`; `meta_key` matches the key whatever its value's type, and `meta_value`
+equals the value so written.
 
 **Sort keys** (§5; SQ5): `date` (the ISO text), `payee` (its first `PAYEE_KEY_CHARS` characters, ASCII case ignored;
 no payee sorts as empty), `amount` (the largest absolute units amount among the postings that satisfy the posting
@@ -193,8 +198,17 @@ def _like(text: str) -> str:
     return f"%{escaped}%"
 
 
-_NOT_LOCATION: Final = (
-    "j.key NOT IN ('filename', 'lineno') AND substr(j.key, 1, 2) <> '__' AND j.type NOT IN ('object', 'array')"
+_NOT_LOCATION: Final = "j.key NOT IN ('filename', 'lineno') AND substr(j.key, 1, 2) <> '__'"
+"""A metadata key the user wrote: not Beancount's location (`filename`, `lineno`) or one of its `__…` keys."""
+_WRITTEN: Final = (
+    "(CASE j.type WHEN 'array' THEN (SELECT group_concat(e.value, ' ') FROM json_each(j.value) e)"
+    " WHEN 'true' THEN 'TRUE' WHEN 'false' THEN 'FALSE' ELSE CAST(j.value AS TEXT) END)"
+)
+"""A metadata value as the ledger writes it: an Amount (the mirror's `["10.50", "USD"]`) is `10.50 USD`, a boolean
+`TRUE` or `FALSE`, a number, date or text its own text (S0231 fix round 1, V1, V2)."""
+_IDENTITY_P: Final = "(p.transaction_id, p.transaction_content_hash, COALESCE(p.transaction_metadata_json, ''))"
+_IDENTITY_Q: Final = (
+    "SELECT q.transaction_id, q.transaction_content_hash, COALESCE(q.transaction_metadata_json, '') FROM m_postings q"
 )
 
 
@@ -247,22 +261,20 @@ def _selection(f: TxnFilter, params: list[object]) -> str:
         bind(
             "(p.transaction_payee LIKE ? ESCAPE '\\' OR p.transaction_narration LIKE ? ESCAPE '\\'"  # noqa: S608 (fixed fragments, every value bound)
             " OR EXISTS (SELECT 1 FROM json_each(p.transaction_metadata_json) j"
-            f" WHERE {_NOT_LOCATION} AND j.value LIKE ? ESCAPE '\\')"
-            " OR (p.transaction_id, COALESCE(p.transaction_metadata_json, '')) IN (SELECT q.transaction_id,"
-            " COALESCE(q.transaction_metadata_json, '') FROM m_postings q,"
-            f" json_each(q.posting_metadata_json) j WHERE {_NOT_LOCATION} AND j.value LIKE ? ESCAPE '\\'))",
+            f" WHERE {_NOT_LOCATION} AND {_WRITTEN} LIKE ? ESCAPE '\\')"
+            f" OR {_IDENTITY_P} IN ({_IDENTITY_Q},"
+            f" json_each(q.posting_metadata_json) j WHERE {_NOT_LOCATION} AND {_WRITTEN} LIKE ? ESCAPE '\\'))",
             pattern,
             pattern,
             pattern,
             pattern,
         )
     if f.meta_key is not None:
-        match_sql = "j.key = ?" + ("" if f.meta_value is None else " AND CAST(j.value AS TEXT) = ?")
+        match_sql = "j.key = ?" + ("" if f.meta_value is None else f" AND {_WRITTEN} = ?")
         values: tuple[object, ...] = (f.meta_key,) if f.meta_value is None else (f.meta_key, f.meta_value)
         bind(
             f"(EXISTS (SELECT 1 FROM json_each(p.transaction_metadata_json) j WHERE {_NOT_LOCATION} AND {match_sql})"  # noqa: S608 (fixed fragments, every value bound)
-            " OR (p.transaction_id, COALESCE(p.transaction_metadata_json, '')) IN (SELECT q.transaction_id,"
-            " COALESCE(q.transaction_metadata_json, '') FROM m_postings q,"
+            f" OR {_IDENTITY_P} IN ({_IDENTITY_Q},"
             f" json_each(q.posting_metadata_json) j WHERE {_NOT_LOCATION} AND {match_sql}))",
             *values,
             *values,
@@ -287,9 +299,9 @@ def _selection(f: TxnFilter, params: list[object]) -> str:
 
 
 def _selected(f: TxnFilter, sort: Sort, params: list[object]) -> str:
-    """A `WITH sel(ord, k, t, tid, meta)` clause: each selected transaction's row (a posting id, the module's
-    docstring), its sort key as SQL compares it, the key's text a cursor carries, and the transaction's id and
-    metadata, which tell it apart."""
+    """A `WITH sel(ord, k, t, tid, chash, meta)` clause: each selected transaction's row (a posting id, the module's
+    docstring), its sort key as SQL compares it, the key's text a cursor carries, and the transaction's id, content
+    hash and metadata, which tell it apart."""
     where = _selection(f, params)
     match sort:
         case "date":
@@ -304,9 +316,10 @@ def _selected(f: TxnFilter, sort: Sort, params: list[object]) -> str:
             inner = "p.posting_id AS ord, MAX(ABS(CAST(p.amount AS REAL))) AS k, p.amount AS t"
             outer = "COALESCE(k, 0.0) AS k, CASE WHEN k IS NULL THEN '0' ELSE t END AS t"
     return (
-        f"WITH g AS (SELECT {inner}, p.transaction_id AS tid, p.transaction_metadata_json AS meta"  # noqa: S608 (fixed fragments, every value bound)
-        f" FROM m_postings p WHERE {where} GROUP BY p.transaction_id, p.transaction_metadata_json),"
-        f" sel AS (SELECT ord, {outer}, tid, meta FROM g)"
+        f"WITH g AS (SELECT {inner}, p.transaction_id AS tid, p.transaction_content_hash AS chash,"  # noqa: S608 (fixed fragments, every value bound)
+        f" p.transaction_metadata_json AS meta FROM m_postings p WHERE {where}"
+        " GROUP BY p.transaction_id, p.transaction_content_hash, p.transaction_metadata_json),"
+        f" sel AS (SELECT ord, {outer}, tid, chash, meta FROM g)"
     )
 
 
@@ -407,19 +420,22 @@ POSTING_COLUMNS: Final = (
 
 def _blocks(con: sqlite3.Connection, keys: Sequence[tuple[int, Key]]) -> tuple[TransactionRow, ...]:
     """The transactions of `keys` (a posting id of each, its sort key), in that order, each with all its postings in
-    written order: the postings with the named posting's transaction id and metadata (two scans of the table)."""
+    written order: the postings with the named posting's transaction id, content hash and metadata (two scans)."""
     if not keys:
         return ()
     marks = ", ".join("?" for _ in keys)
-    named: dict[int, tuple[str, str | None]] = {}
-    sql = f"SELECT posting_id, transaction_id, transaction_metadata_json FROM m_postings WHERE posting_id IN ({marks})"  # noqa: S608 (fixed fragments, every value bound)
-    for posting_id, tid, meta in _run(con, sql, [o for o, _ in keys]):
-        named[_int(posting_id)] = (_text(tid), _opt_text(meta))
-    ids = sorted({tid for tid, _ in named.values()})
-    found: dict[tuple[str, str | None], list[tuple[object, ...]]] = {}
+    named: dict[int, tuple[str, str, str | None]] = {}
+    sql = (
+        "SELECT posting_id, transaction_id, transaction_content_hash, transaction_metadata_json"  # noqa: S608 (fixed fragments, every value bound)
+        f" FROM m_postings WHERE posting_id IN ({marks})"
+    )
+    for posting_id, tid, chash, meta in _run(con, sql, [o for o, _ in keys]):
+        named[_int(posting_id)] = (_text(tid), _text(chash), _opt_text(meta))
+    ids = sorted({tid for tid, _, _ in named.values()})
+    found: dict[tuple[str, str, str | None], list[tuple[object, ...]]] = {}
     sql = f"SELECT {POSTING_COLUMNS} FROM m_postings WHERE transaction_id IN ({', '.join('?' for _ in ids)})"  # noqa: S608 (fixed fragments, every value bound)
     for row in _run(con, sql + " ORDER BY posting_id", ids):
-        found.setdefault((_text(row[1]), _opt_text(row[21])), []).append(row)
+        found.setdefault((_text(row[1]), _text(row[2]), _opt_text(row[21])), []).append(row)
     return tuple(_block(o, k, found[named[o]]) for o, k in keys if o in named and named[o] in found)
 
 
@@ -467,7 +483,8 @@ def posting_amounts(
     sql = _selected(f, "date", params)
     sql += (
         " SELECT COALESCE(p.account_kind, p.account_type), p.currency, p.amount FROM m_postings p JOIN sel"
-        " ON p.transaction_id = sel.tid AND p.transaction_metadata_json IS sel.meta WHERE p.amount IS NOT NULL"
+        " ON p.transaction_id = sel.tid AND p.transaction_content_hash = sel.chash"
+        " AND p.transaction_metadata_json IS sel.meta WHERE p.amount IS NOT NULL"
     )
     if account is not None:
         if subtree:

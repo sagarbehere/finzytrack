@@ -1,0 +1,26 @@
+; Totals oracle ledger (synthetic data, S0231 fix round 1, red team F1 and verifier V1, V2): a `pad` with an `id:` that
+; pads two currencies, so Beancount makes two padding transactions with the same id and the same metadata (file and
+; line), told apart only by their content; and metadata whose values are an Amount and a boolean.
+option "title" "Totals oracle, pad with id"
+option "operating_currency" "EUR"
+
+2025-01-01 open Assets:Bank
+2025-01-01 open Equity:Opening
+2025-01-01 open Expenses:Shop
+2025-01-01 open Liabilities:Card
+
+2025-01-05 pad Assets:Bank Equity:Opening
+  id: "pad-1"
+2025-01-06 balance Assets:Bank 100.00 EUR
+2025-01-06 balance Assets:Bank 50.00 USD
+
+2025-02-01 * "Shop" "returned goods"
+  refund: 10.50 USD
+  reviewed: TRUE
+  Expenses:Shop  25.00 USD
+  Liabilities:Card  -25.00 USD
+
+2025-02-02 * "Shop" "not reviewed"
+  reviewed: FALSE
+  Expenses:Shop  4.00 EUR
+  Liabilities:Card  -4.00 EUR
