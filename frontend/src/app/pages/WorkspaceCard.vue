@@ -21,18 +21,15 @@ const props = defineProps<{
   page: string
   /** The open workspace's display name. */
   workspace: string
-  /** The workspace list's last answer, whether it is being read, whether its read failed. */
+  /** The workspace list's last answer, and whether its read failed. */
   list: WorkspacesData | undefined
-  fetching: boolean
   failed: boolean
   /** A refused Open press, in the switch's words. */
   refusal: Strip | null
 }>()
 const emit = defineEmits<{ open: [key: string]; go: [] }>()
 
-const view = computed((): WorkspaceCardView =>
-  workspaceCardView(props.target, props.list, props.fetching, props.failed),
-)
+const view = computed((): WorkspaceCardView => workspaceCardView(props.target, props.list, props.failed))
 const heading = ref<HTMLElement | null>(null)
 
 onMounted(() => {

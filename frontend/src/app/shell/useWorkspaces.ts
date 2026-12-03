@@ -11,11 +11,10 @@ import { readQuery, useApi } from '../../api/client'
 import { AppError, clientError } from '../../api/errors'
 import { switcherView, type SwitcherView } from './switcher'
 
-/** `view`: the switcher list's view. `data`, `fetching`, `failed`: the raw read, for the workspace card (S0221). */
+/** `view`: the switcher list's view. `data`, `failed`: the raw read, for the workspace card (S0221). */
 export function useWorkspaces(open: Ref<boolean>): {
   view: ComputedRef<SwitcherView>
   data: ComputedRef<WorkspacesData | undefined>
-  fetching: ComputedRef<boolean>
   failed: ComputedRef<boolean>
 } {
   const query = useQuery({
@@ -32,7 +31,6 @@ export function useWorkspaces(open: Ref<boolean>): {
   return {
     view: computed(() => switcherView(query.data.value, failure.value, query.isFetching.value)),
     data: computed(() => query.data.value),
-    fetching: computed(() => query.isFetching.value),
     failed: computed(() => failure.value !== null),
   }
 }

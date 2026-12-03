@@ -11,7 +11,19 @@ import { defineComponent, h, ref, type Ref } from 'vue'
 import EmptyPage from '../../../../src/app/pages/EmptyPage.vue'
 import { useUnsavedGuard } from '../../../../src/components/app/useUnsavedGuard'
 import { switchAnswers as S } from '../../fixtures/switch'
-import { button, fakeServer, focused, key, mainText, mountShell, routes, settle, unmountAll } from '../switch/shell'
+import { workspacesAnswers as W } from '../../fixtures/workspaces'
+import {
+  button,
+  fakeServer,
+  focused,
+  held,
+  key,
+  mainText,
+  mountShell,
+  routes,
+  settle,
+  unmountAll,
+} from '../switch/shell'
 
 const A = 'aaaaaaaaaaaaaaaa' // the boot fixture's open workspace, Personal
 const B = 'bbbbbbbbbbbbbbbb' // Business
@@ -150,7 +162,88 @@ describe("[ADR-0018] [INV-28] another workspace's address: the workspace card (S
     expect(path()).toBe(`/w/${B}/accounts`)
     expect(document.querySelector('main h1')?.textContent).toBe('Accounts')
   })
+  const cardHeading = () => document.querySelector('main h1')?.textContent.trim()
+  const BUSINESS = 'This page belongs to the workspace “Business”, which is not open.'
+
+  // S0221 verifier F1: the list is read again while the card shows (the window shown again, the switcher opened: the
+  // same query, staleTime 0); the card keeps its last answer, so Open and the focus on it stay
+  it('a re-read of the list (the window shown again) keeps the card, Open and the focus on Open', async () => {
+    const again = held()
+    const { router } = await shell({ 'GET /api/workspaces': [W.FOUR, again] })
+    await router.push(`/w/${B}/accounts`)
+    await settle()
+    const open = button('Open Business')
+    open?.focus()
+    expect(focused()).toBe(open)
+    window.dispatchEvent(new Event('visibilitychange'))
+    await settle()
+    expect(cardHeading()).toBe(BUSINESS)
+    expect(focused()).toBe(open) // the same button, never the body
+    again.release(W.FOUR)
+    await settle()
+    expect(cardHeading()).toBe(BUSINESS)
+    expect(focused()).toBe(open)
+  })
+
+  it('opening the switcher over the card (the same list read again) keeps the card naming Business', async () => {
+    const again = held()
+    const { router } = await shell({ 'GET /api/workspaces': [W.FOUR, again] })
+    await router.push(`/w/${B}/accounts`)
+    await settle()
+    key('o', { metaKey: true })
+    await settle()
+    expect(cardHeading()).toBe(BUSINESS)
+    again.release(W.FOUR)
+    await settle()
+    expect(cardHeading()).toBe(BUSINESS)
+  })
+
+  // S0221 verifier F2 (the technical review's O7): the card takes focus only from the body or the main region
+  it('leaves focus where it is when the card shows while focus is elsewhere (a sidebar link)', async () => {
+    const { router } = await shell()
+    const link = navLinks().find((a) => a.textContent.includes('Transactions'))
+    link?.focus()
+    expect(focused()).toBe(link)
+    await router.push(`/w/${B}/accounts`)
+    await settle()
+    expect(cardHeading()).toBe(BUSINESS)
+    expect(focused()).toBe(link)
+  })
+
+  // S0221 verifier F3: a refused Open shows on the card in the switch's words; the card stays; one press is sent
+  it('a refused Open shows its strip on the card, and the card stays; a double press sends one request', async () => {
+    const answer = held()
+    const { server, router } = await shell({ [`POST /api/workspaces/${B}/open`]: [answer] })
+    await router.push(`/w/${B}/accounts`)
+    await settle()
+    button('Open Business')?.click()
+    button('Open Business')?.click()
+    await settle()
+    expect(server.posts()).toHaveLength(1)
+    answer.release(OPEN_UNDER_WAY)
+    await settle()
+    const alert = document.querySelector('main [role="alert"]')
+    expect(alert?.textContent).toContain('Another workspace is being opened.')
+    expect(alert?.textContent).toContain('Wait until it has opened, then try again.')
+    expect(cardHeading()).toBe(BUSINESS)
+  })
 })
+
+const OPEN_UNDER_WAY = {
+  status: 409,
+  error: {
+    code: 'OPEN_UNDER_WAY',
+    class: 'conflict',
+    message: 'Another workspace is being opened.',
+    data_safe: true,
+    next_step: 'Wait until it has opened, then try again.',
+    issues: [],
+    retryable: true,
+    retry_after_ms: null,
+    details: null,
+    correlation_id: 'c1',
+  },
+}
 
 describe('[L9.M-3] [ADR-0035] [INV-16] T1: the same page in another workspace asks about unsaved edits', () => {
   it('asks "Discard unsaved changes?" with Cancel focused; Cancel keeps the page, Discard moves', async () => {

@@ -510,7 +510,6 @@ useShortcuts(apple, run)
                 :page="route.meta.title ?? ''"
                 :workspace="ready.workspace.name"
                 :list="cardList.data.value"
-                :fetching="cardList.fetching.value"
                 :failed="cardList.failed.value"
                 :refusal="cardRefusal"
                 @open="void openFromList($event, (strip) => (cardRefusal = strip))"

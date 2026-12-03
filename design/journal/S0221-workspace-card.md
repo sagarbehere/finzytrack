@@ -43,11 +43,11 @@ Written on the lane after S0220's landing commit 79460604, before any edit (PROC
 
 ## Hand-off (PROCESS.md §3 step 4; ADR-0057)
 - **Checks that accept, tag or refuse, each with its must-not-pass test:**
-  - `workspaceCardView` (when the card may say a key is not on this computer) → `workspaceCard.test.ts` "must not claim the key is unknown while the list is read or when its read failed" (and the registry-problem case).
+  - `workspaceCardView` (when the card may say a key is not on this computer) → `workspaceCard.test.ts` "must not claim the key is unknown before the list has answered or when its read failed" (and the registry-problem case). After verifier F1 a re-read keeps the last answer → `workspaceRoutes.test.ts` "a re-read of the list (the window shown again) keeps the card, Open and the focus on Open".
   - `routeView` (no card for a route naming no workspace) → `routes.test.ts` the start-location case; the card never at a switch's end → `workspaceRoutes.test.ts` V2 (kills the removed-`!rehoming` mutant).
   - The router's case-sensitive match → `routes.test.ts` V1 (an upper-case key is the rehome route).
   - Open A asks first → `workspaceRoutes.test.ts` "Open Business asks about unsaved edits first (Cancel sends nothing)".
-- **Loosening mutants:** not required (no ledger data, finance, real-data privacy or product security). Seeded by hand: `!rehoming` removed from the card and the page → the V2 test fails.
+- **Loosening mutants:** not required (no ledger data, finance, real-data privacy or product security). Seeded by hand: `!rehoming` removed from the card and the page → the V2 test fails. Fix round (lines it changed): the verifier's M1 (the heading always takes focus) → the F2 test fails; the card's refusal callback emptied → the F3 test fails; M3 ("ignore fetching") no longer applies: the fix removes `fetching` from the view.
 - **Population:** the pages are `ALL_PAGES`; the card names any page the address names.
 
 ## Status (2026-12-03, second session)
@@ -55,5 +55,16 @@ Written on the lane after S0220's landing commit 79460604, before any edit (PROC
 - **S0221** was set aside in a tagged stash for the merge, applied back without conflict, and the entry dropped. Run at the hand-off tree, load below 12: the built-app e2e (chromium, webkit, chromium-kolkata) 213 passed, 21 skipped (the integrity specs' `fixme`), `workspaceRoutes.spec.ts` green in all three; vitest 73 files, 1274 passed, 6 expected fail; `pnpm typecheck`, `pnpm lint`, prettier green. `gen_capabilities.py` changed nothing.
 
 ## Verifier
+- Round 1, head `5e750482`: PASS WITH FINDINGS, no High, no false outcome. Fixed in the landing commit (Light row: no further round).
+
+| ID | Severity | Class | Disposition |
+|---|---|---|---|
+| F1 | Medium | e | A re-read of the workspace list while the card shows (window shown again, ⌘O) hid Open and dropped focus to the body, since the view read "being fetched" as "no answer". The view now keeps the last answer (`fetching` removed); tests "a re-read of the list … keeps the card, Open and the focus on Open" and "opening the switcher over the card … keeps the card naming Business". |
+| F2 | Low | c | No test that the card leaves focus alone when it mounts with focus elsewhere (O7). Test "leaves focus where it is when the card shows while focus is elsewhere (a sidebar link)"; it kills M1. |
+| F3 | Low | c | No test for a refused Open on the card. Test "a refused Open shows its strip on the card, and the card stays; a double press sends one request" (the verifier's P1). |
+| doc | - | d | CAP-WS-SWITCH names the card's Open as the same press; BL-0102's note says S0221 built the card. |
+
+- Limit kept, not a finding: a *failed* re-read still turns the card generic (the brief's rule: a failed read claims neither), so Open goes and focus can fall to the body; a failed read of the local sidecar's list is rare.
 
 ## Retro
+- Build not timed (two sessions split by the lane hold), fix 30 min, 1 verifier round, findings 0H/1M/2L. Cheaper gate: a shell test that re-reads a shared query while a view shows would have caught F1 before hand-off. Process checks: none fired.
