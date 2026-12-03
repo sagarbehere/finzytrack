@@ -116,15 +116,18 @@ Each deferred row cites `ADR-0072` on its row, new since the base, so the deferr
 - Process slip: one small run of `scripts/tests/test_intent_table.py` (17 tests) was made before the load-rule wait, to confirm the intent-table fix; it is not reported as a gate.
 
 ## Verifier
-- Round 1, head 844e517e: PASS WITH FINDINGS, 0 High. Repros: the orchestrator's scratch `s0215_repro.sh` (read-only).
+- Round 1, head 844e517e: PASS WITH FINDINGS, no High (4 Medium, 3 Low). Repros: the orchestrator's scratch `s0215_repro.sh` (read-only). Fix round 1 at 06041d0d (docs only, no fresh round: review row "Docs only"; the orchestrator accepted it). Rows: the slice put no backlog row `in-progress`, so landing marks none done; roadmap §1 "Next actions" item 1 was marked done at hand-off.
 
 | ID | Severity | Class | Disposition |
 |---|---|---|---|
-| F1 | not High (orchestrator's relay) | d | v0.3 used an existing ledger in place, so CAP-SETUP-EXISTING promised what v0.4.0 defers. Owner chose copy-in; row texts and notes reworded and the answer cited (above). |
-| F2 | not High (orchestrator's relay) | d | Deferring "Copy to workspace…" left v0.3's shared rules and dashboards with no way across workspaces. Owner: "Bring it back"; row planned again, ADR-0063 amendment corrected. |
-| F3 | not High (orchestrator's relay) | d | The updater was deferred but ADR-0007 and ADR-0012 still decided it, and CAP-SET-UPDATE-CHANNEL stayed planned. Both ADRs amended; the channel row deferred. |
-| F4 | not High (orchestrator's relay) | d | With the clearance page dropped, nothing said who approves a promotion. Owner: "One line from you (Recommended)"; ADR-0014 amendment, PROCESS.md §10, glossary, roadmap and shared-layer.md reworded. |
-| F5 | not High (orchestrator's relay) | d | Stale references (glossary Clearance, "before each clearance", shared-layer §8/§10 C, CAP-DATA-ENGINE-JOBS's BL-0197, MULTI-ROOT-COPY wording). All fixed. |
-| F6 | not High (orchestrator's relay) | d | Two additions beyond the ADRs: "a feature is done" (ADR-0073 says a vertical) and a brief citing the Reviews section. The first now quotes ADR-0073; the second is removed. |
-| F7 | not High (orchestrator's relay) | d | New rows with no finding and no lane were left planned with no mark. Each gets "Pending its lane's design pass (ADR-0072 decision 1)"; the ADR-0043 amendment says so and no longer claims all four ADR-0043 deferrals are `deferred` rows. |
+| F1 | Medium | e | v0.3 used an existing ledger in place, so CAP-SETUP-EXISTING promised what v0.4.0 defers. Owner chose copy-in; row texts and notes reworded and the answer cited (above). |
+| F2 | Medium | e | Deferring "Copy to workspace…" left v0.3's shared rules and dashboards with no way across workspaces. Owner: "Bring it back"; row planned again, ADR-0063 amendment corrected. |
+| F3 | Medium | d | The updater was deferred but ADR-0007 and ADR-0012 still decided it, and CAP-SET-UPDATE-CHANNEL stayed planned. Both ADRs amended; the channel row deferred. |
+| F4 | Medium | d | With the clearance page dropped, nothing said who approves a promotion. Owner: "One line from you (Recommended)"; ADR-0014 amendment, PROCESS.md §10, glossary, roadmap and shared-layer.md reworded. |
+| F5 | Low | d | Stale references (glossary Clearance, "before each clearance", shared-layer §8/§10 C, CAP-DATA-ENGINE-JOBS's BL-0197, MULTI-ROOT-COPY wording). All fixed. |
+| F6 | Low | d | Two additions beyond the ADRs: "a feature is done" (ADR-0073 says a vertical) and a brief citing the Reviews section. The first now quotes ADR-0073; the second is removed. |
+| F7 | Low | d | New rows with no finding and no lane were left planned with no mark. Each gets "Pending its lane's design pass (ADR-0072 decision 1)"; the ADR-0043 amendment says so and no longer claims all four ADR-0043 deferrals are `deferred` rows. |
 
+## Retro
+- Build about 75 min, fix about 30 min, 1 verifier round, findings 0H/4M/3L. Cheaper gate: a row-by-row deferral would have caught F1 and F2 if its brief had read each v0.3 capability's `legacy_entry` code (in place vs copy, shared `config/`) before judging the v0.4 form. Process checks: deferrals 0 catch / 0 false positive; capabilities 0 / 0; generated 0 / 0; invariants 0 / 0; retired terms 0 / 0; push gate 0 / 0; meta-tests 0 / 0 on committed trees (the Stop hook's run of the intent table's `LedgerWriters`, which refused `[ledger_writers]` lines for deferred rows, was on an uncommitted tree and is not counted, IMP-0093; it was a real catch).
+- Daily batch: S0215 landed: 13 rows deferred, the Query screen cut, review weight by kind, writes promoted on your one line; BL-0219 (macOS share identity) deferred.
