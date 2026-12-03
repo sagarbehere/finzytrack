@@ -25,6 +25,16 @@ files, by an explicit allowlist from the build output, pass without the token, s
 
 The token is never logged, never in a URL and never in argv: `app.main` reads it from the environment and the
 settings' `repr` hides it (INV-23).
+
+**The agent token** (S0232; `design/specs/shared-layer.md` §4.2, the technical review's T6): outside AI agents reach
+the sidecar through the MCP bridge, which holds a second token, made fresh by the sidecar at each start and handed
+over only in the run file (`app.main`, `mcp.json`, mode 0600). The gate admits it **only on `POST /mcp`**
+(`AGENT_PATH`), and admits only it there: the agent token on any other method or path, the shell token on
+`POST /mcp`, or both tokens, are `CALLER_NOT_ALLOWED`, refused like every other caller (same text, nothing read). An
+app built without an agent token admits no agent. The caller the gate admitted is put in the request's ASGI scope
+(`CALLER_KEY`: `window` or `agent`), so the MCP route can check it again. The `Host` check is the same for both.
+Whether agents are allowed at all is not the gate's business: an admitted agent whose access is off is told so by the
+dispatcher (`AGENT_ACCESS_OFF`), as a tool error the agent can show its user.
 """
 
 from __future__ import annotations
@@ -33,7 +43,7 @@ import hmac
 import re
 from collections.abc import Awaitable, Callable, MutableMapping
 from dataclasses import dataclass, field
-from typing import Any
+from typing import Any, Literal
 
 from fastapi.responses import JSONResponse
 
@@ -47,7 +57,16 @@ type Send = Callable[[Message], Awaitable[None]]
 type AsgiApp = Callable[[Scope, Receive, Send], Awaitable[None]]
 
 TOKEN_HEADER = "X-FT-Token"  # noqa: S105 (a header name, not a secret)
-"""The request header that carries the shell token (`createApi` sends it on every request)."""
+"""The request header that carries the shell token (`createApi` sends it on every request), or the agent token."""
+
+CLIENT_HEADER = "X-FT-Client"
+"""The MCP client's name as it claims it (the bridge sends `clientInfo.name`; never verified, T6)."""
+
+AGENT_PATH = "/mcp"
+"""The one path the agent token reaches, with `POST` only (S0232)."""
+
+CALLER_KEY = "ft.caller"
+"""The ASGI scope key where the gate leaves who it admitted: `window` or `agent`."""
 
 MAX_BODY_BYTES = 1024 * 1024
 """The largest request body the edge reads (1 MiB). Today's largest body, Quit anyway's facts or a blocked screen's
@@ -64,33 +83,47 @@ def valid_token(text: str) -> bool:
     return _TOKEN.fullmatch(text) is not None
 
 
+type Admitted = Literal["window", "agent"]
+
+
 @dataclass(frozen=True, slots=True)
 class Callers:
-    """The callers the gate admits: the `Host` values and the token. Its `repr` never shows the token."""
+    """The callers the gate admits: the `Host` values, the shell token and the agent token (empty: no agent). Its
+    `repr` never shows a token."""
 
     hosts: frozenset[bytes]
     token: bytes = field(repr=False)
+    agent_token: bytes = field(default=b"", repr=False)
 
     @classmethod
-    def loopback(cls, port: int, token: str) -> Callers:
+    def loopback(cls, port: int, token: str, agent_token: str | None = None) -> Callers:
         if not valid_token(token):
             msg = "the shell token must be 32 to 128 characters of A-Z, a-z, 0-9, - and _"
             raise ValueError(msg)
-        return cls(frozenset({f"127.0.0.1:{port}".encode(), f"localhost:{port}".encode()}), token.encode())
+        if agent_token is not None and (not valid_token(agent_token) or agent_token == token):
+            msg = "the agent token must be 32 to 128 characters of A-Z, a-z, 0-9, - and _, and not the shell token"
+            raise ValueError(msg)
+        hosts = frozenset({f"127.0.0.1:{port}".encode(), f"localhost:{port}".encode()})
+        return cls(hosts, token.encode(), (agent_token or "").encode())
 
     @classmethod
     def nobody(cls) -> Callers:
         """Admits no request: for an app that is only exported, never served (`app.api.contract`)."""
         return cls(frozenset(), b"")
 
-    def admits(self, headers: list[tuple[bytes, bytes]]) -> bool:
+    def admits(self, headers: list[tuple[bytes, bytes]], method: str = "GET", path: str = "") -> Admitted | None:
+        """Who this request is (the module's docstring), or None: refused."""
         hosts = [v for k, v in headers if k == _HOST]
         tokens = [v for k, v in headers if k == _TOKEN_KEY]
-        if len(hosts) != 1 or hosts[0] not in self.hosts:
-            return False
-        if len(tokens) != 1 or not self.token:
-            return False
-        return hmac.compare_digest(tokens[0], self.token)
+        if len(hosts) != 1 or hosts[0] not in self.hosts or len(tokens) != 1:
+            return None
+        if method == "POST" and path == AGENT_PATH:
+            expected, who = self.agent_token, "agent"
+        else:
+            expected, who = self.token, "window"
+        if not expected or not hmac.compare_digest(tokens[0], expected):
+            return None
+        return who
 
 
 def _declared_length(headers: list[tuple[bytes, bytes]]) -> int | None:
@@ -154,9 +187,11 @@ class CallerGate:
             await send({"type": "websocket.close", "code": 1008})
             return
         headers: list[tuple[bytes, bytes]] = list(scope.get("headers", ()))
-        if not self.callers.admits(headers):
+        who = self.callers.admits(headers, str(scope.get("method", "")), str(scope.get("path", "")))
+        if who is None:
             await _refuse(ErrorCode.CALLER_NOT_ALLOWED, send)
             return
+        scope[CALLER_KEY] = who
         declared = _declared_length(headers)
         if declared is not None and declared > self.max_body_bytes:
             await _refuse(ErrorCode.REQUEST_TOO_LARGE, send)

@@ -258,3 +258,21 @@ def _replace_windows(app: AppFolder, name: str, data: bytes, calls: Calls) -> No
         finally:
             with contextlib.suppress(OSError):
                 calls.close(wh)
+
+
+def remove_app_file(app: AppFolder, name: str) -> None:
+    """Remove the app folder's file `name` as an entry (a link itself, never its target), through the folder the start
+    made durable; nothing there is no error. Any other `OSError` (`AppFolderChangedError` included) is raised. Not
+    synced: a removal lost to a power cut leaves a file its next writer replaces (S0232: the run file, `mcp.json`)."""
+    if sys.platform == "win32":
+        from app.platform.adapters import windows_files  # Windows only
+
+        with windows_files.held_app_folder(app) as (api, h), contextlib.suppress(FileNotFoundError):
+            windows_files.remove_entry(api, name, dir_fd=h)
+        return
+    dfd = app.open()
+    try:
+        with contextlib.suppress(FileNotFoundError):
+            os.unlink(name, dir_fd=dfd)
+    finally:
+        os.close(dfd)

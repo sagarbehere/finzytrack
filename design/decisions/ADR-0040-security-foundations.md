@@ -83,6 +83,9 @@ Owner, 2026-10-28, in session (`design/inbox/answered/20261028-local-api-callers
 - **Today:** the sidecar serves no files (no static route, no mount), so nothing is exempt and the gate refuses every request without the token. No exemption is built ahead of the code that serves the bundle.
 - **The obligation on whichever row first serves the bundle (BL-0095 for the desktop window, BL-0324 for browser mode):** the exemption covers only `GET` and `HEAD` of the bundle's own files, named by an explicit allowlist built from the build output (`/` maps to the page), never by a path prefix or pattern that could reach `/api`, `/health` or a data file; the `Host` check applies to those files as to every request; they carry no ledger or app data, and the token is never written into a served file (the window gets it only from its initialization script); tests prove that a request without the token reaches no route and no data (every route of the route table and an unknown path still refused; a path outside the allowlist, a traversal, another method on a listed file all refused).
 
+## Note of 2026-12-04 (S0232): the agent token
+Built as the shared layer decided it (`design/specs/shared-layer.md` §4.2, the technical review's T6; ADR-0073): outside AI agents reach the sidecar with a second token, made fresh by the sidecar at each start and handed to the MCP bridge only in a 0600 run file in the app folder. The caller gate admits it only on `POST /mcp`, and only it there; the `Host` check is the same. Whether agents are allowed at all ("Allow AI agents", off by default) is checked after the gate, by the operations dispatcher, so a refused agent is told how to turn access on. "Not covered" applies unchanged: a program running as the same user can read the run file.
+
 ## References
 
 review:13 §1, §4; review:14 §0 (N1 constraint); review:18 §1–§2; review:23 §5.1; review:F §2 item 2; ADR-0007, ADR-0010, ADR-0016, ADR-0021, ADR-0033, ADR-0044; INV-09, INV-23.

@@ -1,0 +1,350 @@
+"""The MCP tools: one per operation offered to agents, run through the dispatcher in process (S0232;
+`design/specs/shared-layer.md` §2.3, §4.2, §4.4).
+
+Spec: §2.3 ("`tools/list` comes from the registry (`agents=True`). The tool name is the op name with `.`→`_`.
+`inputSchema` is the op's input plus `workspace`, and `outputSchema` is its output. `tools/call` runs `Dispatcher.call`
+in process"; "a snapshot test against `operations.json`"), §4.4 (hints: `readOnlyHint` on query and propose,
+`destructiveHint` on `changes_apply`, `idempotentHint`; `structuredContent` and a text block holding the same JSON;
+errors are tool results with `isError: true` and `{code, message, next_step, retryable, details}`; untrusted text as
+`{"untrusted": "…"}`), §4.2 (every workspace tool takes `workspace` explicitly; a key that is not open answers
+`WORKSPACE_NOT_OPEN {open_workspace}`; agent access off is `AGENT_ACCESS_OFF`, a tool error that says how to turn it
+on), ADR-0073 decision 1 (one contract for every client: a tool error carries the same words as the window's error
+envelope, ARCHITECTURE.md §6), BL-0387 (one `VALIDATION_FAILED` text: an issue points at the field). Each refusal sits
+beside the call that must pass (EP-29).
+"""
+
+from __future__ import annotations
+
+import json
+from copy import deepcopy
+from pathlib import Path
+from typing import Any, cast
+
+import pytest
+from pydantic import BaseModel
+
+from app.main import REGISTRY
+from app.ops.op import NoInput, query
+from app.ops.registry import Registry
+from app.platform.errors import ErrorCode, spec_for
+from app.workspaces.access import NotOpen, Unknown, WorkspaceKey
+from tests.api.support import FakeContainer, FixedAccess, body, client, create_app
+from tests.mcp.support import Agent, data_of, error_of
+from tests.query.test_query_ops import K, Rig
+
+REPO = Path(__file__).resolve().parents[3]
+CATALOGUE: list[dict[str, Any]] = json.loads((REPO / "contracts" / "operations.json").read_text("utf-8"))["operations"]
+WRAPPER_KEYS = {"properties", "required", "additionalProperties", "type"}
+
+
+def unwrapped(node: Any) -> Any:
+    """A tool's `outputSchema` with each `{"untrusted": …}` object put back as the text it wraps (the inverse of the
+    wrapping, written independently of the server's code)."""
+    if isinstance(node, dict):
+        obj = cast("dict[str, Any]", node)
+        props = obj.get("properties")
+        if (
+            obj.get("type") == "object"
+            and isinstance(props, dict)
+            and set(cast("dict[str, Any]", props)) == {"untrusted"}
+        ):
+            assert obj["required"] == ["untrusted"]
+            assert obj["additionalProperties"] is False
+            assert cast("dict[str, Any]", props)["untrusted"] == {"type": "string"}
+            rest = {k: v for k, v in obj.items() if k not in WRAPPER_KEYS}
+            return {"type": "string", **rest}
+        return {k: unwrapped(v) for k, v in obj.items()}
+    if isinstance(node, list):
+        return [unwrapped(v) for v in cast("list[Any]", node)]
+    return node
+
+
+def wraps(node: Any) -> int:
+    """How many `{"untrusted": …}` objects a schema declares."""
+    if isinstance(node, dict):
+        obj = cast("dict[str, Any]", node)
+        props = obj.get("properties")
+        here = (
+            obj.get("type") == "object"
+            and isinstance(props, dict)
+            and set(cast("dict[str, Any]", props)) == {"untrusted"}
+        )
+        return int(here) + sum(wraps(v) for v in obj.values())
+    if isinstance(node, list):
+        return sum(wraps(v) for v in cast("list[Any]", node))
+    return 0
+
+
+def tools(agent: Agent) -> dict[str, dict[str, Any]]:
+    listed = agent.result("tools/list")
+    assert "nextCursor" not in listed or listed["nextCursor"] is None
+    return {t["name"]: t for t in listed["tools"]}
+
+
+@pytest.fixture
+def rig(tmp_path: Path) -> Rig:
+    r = Rig(tmp_path)
+    r.container.agents = True
+    return r
+
+
+def agent_of(rig: Rig, **kw: Any) -> Agent:
+    return Agent(create_app(lambda: rig.container, routers=()), **kw)
+
+
+# -- tools/list --------------------------------------------------------------------------------------------------------
+
+
+def test_the_tools_are_the_catalogues_operations_offered_to_agents(rig: Rig) -> None:
+    """The snapshot test (§2.3): every operation the catalogue offers agents is a tool, by its MCP name, with its
+    description and hints; nothing else is."""
+    listed = tools(agent_of(rig))
+    offered = [e for e in CATALOGUE if e["agents"]]
+    assert len(offered) >= 8  # the population: the registry's operations (S0231: 8)
+    assert sorted(listed) == sorted(e["mcp_name"] for e in offered)
+    for entry in offered:
+        tool = listed[entry["mcp_name"]]
+        assert tool["description"] == entry["description"]
+        assert tool["annotations"] == {
+            "readOnlyHint": entry["hints"]["read_only"],
+            "destructiveHint": entry["hints"]["destructive"],
+            "idempotentHint": entry["hints"]["idempotent"],
+            "openWorldHint": False,
+        }
+
+
+def test_a_tools_input_is_its_operations_input_plus_the_workspace_for_a_workspace_operation(rig: Rig) -> None:
+    listed = tools(agent_of(rig))
+    for entry in (e for e in CATALOGUE if e["agents"]):
+        schema = deepcopy(listed[entry["mcp_name"]]["inputSchema"])
+        assert schema["type"] == "object"
+        if entry["scope"] == "app":
+            assert "workspace" not in schema.get("properties", {})
+            assert schema == entry["input"]
+            continue
+        workspace = schema["properties"].pop("workspace")
+        assert workspace["type"] == "string"
+        assert "workspaces_current" in workspace["description"]
+        assert "workspace" in schema["required"]
+        schema["required"].remove("workspace")
+        if not schema["required"]:
+            del schema["required"]
+        expected = deepcopy(entry["input"])
+        expected.setdefault("properties", {})
+        assert schema == expected
+
+
+def test_a_tools_output_is_its_operations_output_with_untrusted_text_wrapped(rig: Rig) -> None:
+    listed = tools(agent_of(rig))
+    for entry in (e for e in CATALOGUE if e["agents"]):
+        output = listed[entry["mcp_name"]]["outputSchema"]
+        assert output["type"] == "object"
+        assert unwrapped(output) == entry["output"]
+    # the population of wrapped places is not empty where the ledger's text is answered
+    assert wraps(listed["transactions_list"]["outputSchema"]) >= 7
+    assert wraps(listed["ledger_errors"]["outputSchema"]) == 2
+    assert wraps(listed["query_sql"]["outputSchema"]) == 1  # BL-0386: the cells
+    assert wraps(listed["query_schema"]["outputSchema"]) == 0  # our own words
+
+
+class Out(BaseModel, frozen=True):
+    n: int
+
+
+def _run(ctx: Any, inp: NoInput) -> Out:
+    return Out(n=1)
+
+
+def hidden_registry() -> Registry:
+    return Registry(
+        (
+            query(
+                name="test.hidden",
+                version=1,
+                scope="app",
+                summary="s",
+                input=NoInput,
+                output=Out,
+                errors=(),
+                run=_run,
+                agents=False,
+            ),
+            query(
+                name="test.shown", version=1, scope="app", summary="s", input=NoInput, output=Out, errors=(), run=_run
+            ),
+        )
+    )
+
+
+def test_an_operation_not_offered_to_agents_is_no_tool_and_unknown_when_called() -> None:
+    container = FakeContainer(FixedAccess(Unknown()), agents=True)
+    agent = Agent(create_app(lambda: container, routers=(), ops=hidden_registry()))
+    assert sorted(tools(agent)) == ["test_shown"]
+    assert data_of(agent.call("test_shown")) == {"n": 1}
+    assert error_of(agent.call("test_hidden"))["code"] == "OPERATION_UNKNOWN"
+    assert error_of(agent.call("test.shown"))["code"] == "OPERATION_UNKNOWN"  # a tool is named by its MCP name only
+
+
+# -- tools/call --------------------------------------------------------------------------------------------------------
+
+
+@pytest.mark.op("workspaces.current")
+def test_workspaces_current_names_the_open_workspace(rig: Rig) -> None:
+    assert data_of(agent_of(rig).call("workspaces_current")) == {"workspace": K, "switching": False}
+
+
+@pytest.mark.op("query.sql")
+def test_query_sql_answers_its_rows_with_every_text_cell_wrapped(rig: Rig) -> None:
+    result = agent_of(rig).call(
+        "query_sql",
+        {"workspace": K, "sql": "SELECT account, amount, posting_id, NULL AS n FROM r_postings ORDER BY posting_id"},
+    )
+    data = data_of(result)
+    assert data["columns"] == ["account", "amount", "posting_id", "n"]
+    assert data["rows"][0] == [{"untrusted": "Assets:Bank"}, {"untrusted": "-10.50"}, 1, None]
+    assert data["truncated"] is None
+    assert set(data) == {"columns", "rows", "truncated"}  # the data only: no envelope, no meta
+
+
+@pytest.mark.op("ledger.errors")
+def test_ledger_errors_wraps_the_message_and_the_file(rig: Rig) -> None:
+    data = data_of(agent_of(rig).call("ledger_errors", {"workspace": K, "limit": 2}))
+    first = data["errors"][0]
+    assert first["message"] == {"untrusted": "Balance failed for 'Assets:Bank'"}
+    assert first["source_file"] == {"untrusted": "/ledger/main.beancount"}
+    assert data["errors"][1]["message"] == {"untrusted": "Unbalanced <b>transaction</b>"}  # markup stays data
+
+
+def registry_words(code: str) -> tuple[str, str, bool]:
+    spec = spec_for(code)
+    assert spec is not None
+    return spec.message, spec.next_step, spec.retryable
+
+
+def http_error(rig: Rig, method: str, url: str, **kw: Any) -> dict[str, Any]:
+    r = client(create_app(lambda: rig.container), raise_app_exceptions=False).request(method, url, **kw)
+    error: dict[str, Any] = body(r)["error"]
+    return error
+
+
+@pytest.mark.error_code("QUERY_REFUSED")
+def test_a_tool_error_carries_the_registrys_words_and_the_same_fields_as_the_window(rig: Rig) -> None:
+    sql = "DELETE FROM m_postings"
+    tool = error_of(agent_of(rig).call("query_sql", {"workspace": K, "sql": sql}))
+    window = http_error(rig, "POST", f"/api/w/{K}/ops/query.sql", json={"sql": sql})
+    assert tool["code"] == window["code"] == "QUERY_REFUSED"
+    assert (tool["message"], tool["next_step"], tool["retryable"]) == registry_words("QUERY_REFUSED")
+    for key in ("message", "next_step", "retryable", "details", "issues", "data_safe"):
+        assert tool[key] == window[key], key
+    assert tool["details"]["reason"] == "not_allowed"
+
+
+@pytest.mark.parametrize(
+    ("arguments", "path"),
+    [
+        pytest.param({"workspace": K, "limit": 0}, "/limit", id="a limit out of range"),
+        pytest.param({"workspace": K, "limit": "x"}, "/limit", id="a limit that is no number"),
+        pytest.param({"workspace": K, "nope": 1}, "/nope", id="an unknown argument"),
+        pytest.param({"limit": 2}, "/workspace", id="no workspace"),
+        pytest.param({"workspace": 7, "limit": 2}, "/workspace", id="a workspace that is no text"),
+        pytest.param({"workspace": None, "limit": 2}, "/workspace", id="a null workspace"),
+    ],
+)
+def test_a_bad_argument_is_validation_failed_at_the_argument(rig: Rig, arguments: dict[str, Any], path: str) -> None:
+    error = error_of(agent_of(rig).call("ledger_errors", arguments))
+    assert error["code"] == "VALIDATION_FAILED"
+    assert [i["path"] for i in error["issues"]] == [path]
+    assert error["retryable"] is False
+
+
+def test_an_app_tool_takes_no_workspace(rig: Rig) -> None:
+    error = error_of(agent_of(rig).call("query_schema", {"workspace": K}))
+    assert error["code"] == "VALIDATION_FAILED"
+    assert [i["path"] for i in error["issues"]] == ["/workspace"]
+
+
+@pytest.mark.parametrize(
+    ("arguments", "url_query"),
+    [
+        pytest.param({"limit": 0}, "limit=0", id="out of range"),
+        pytest.param({"nope": 1}, "nope=1", id="unknown"),
+    ],
+)
+def test_BL0387_the_tool_and_the_route_give_one_validation_text(
+    rig: Rig, arguments: dict[str, Any], url_query: str
+) -> None:
+    tool = error_of(agent_of(rig).call("ledger_errors", {"workspace": K, **arguments}))
+    window = http_error(rig, "GET", f"/api/w/{K}/ops/ledger.errors?{url_query}")
+    assert tool["code"] == window["code"] == "VALIDATION_FAILED"
+    assert tool["issues"] == window["issues"]
+
+
+def test_BL0387_a_post_tool_and_its_route_give_one_validation_text(rig: Rig) -> None:
+    for arguments in ({"sql": ""}, {"sql": "SELECT 1", "params": {"a": 1.5}}, {}):
+        tool = error_of(agent_of(rig).call("query_sql", {"workspace": K, **arguments}))
+        window = http_error(rig, "POST", f"/api/w/{K}/ops/query.sql", json=arguments)
+        assert tool["issues"] == window["issues"], arguments
+    window = http_error(rig, "POST", f"/api/w/{K}/ops/query.sql")  # no body at all: as an empty object
+    assert window["issues"] == [{"path": "/sql", "message": "Field required"}]
+
+
+@pytest.mark.error_code("WORKSPACE_NOT_OPEN")
+def test_a_workspace_that_is_not_open_names_the_open_one(rig: Rig) -> None:
+    rig.container.workspaces.outcome = NotOpen(open_workspace=K, switching=False)
+    error = error_of(agent_of(rig).call("ledger_errors", {"workspace": WorkspaceKey("000000000000000b")}))
+    assert error["code"] == "WORKSPACE_NOT_OPEN"
+    assert error["details"] == {"open_workspace": K, "switching": False}
+
+
+@pytest.mark.error_code("AGENT_ACCESS_OFF")
+@pytest.mark.parametrize("tool", [*sorted(e["mcp_name"] for e in CATALOGUE if e["agents"]), "no_such_tool"])
+def test_every_tool_call_is_refused_while_agent_access_is_off_and_nothing_runs(rig: Rig, tool: str) -> None:
+    rig.container.agents = False
+    rig.container.workspaces.asked.clear()
+    error = error_of(agent_of(rig).call(tool, {"workspace": K, "sql": "SELECT 1"}))
+    assert error["code"] == "AGENT_ACCESS_OFF"
+    assert (error["message"], error["next_step"], error["retryable"]) == registry_words("AGENT_ACCESS_OFF")
+    assert "Allow AI agents" in error["next_step"]
+    assert rig.container.workspaces.asked == []  # refused before the gate, so before any read
+
+
+def test_the_window_is_never_asked_about_agents(rig: Rig) -> None:
+    rig.container.agents = False
+    r = client(create_app(lambda: rig.container)).request(
+        "POST", f"/api/w/{K}/ops/query.sql", json={"sql": "SELECT 1 AS one"}
+    )
+    assert r.status_code == 200, r.text
+
+
+def test_the_unknown_tool_is_unknown_only_once_access_is_on(rig: Rig) -> None:
+    assert error_of(agent_of(rig).call("no_such_tool"))["code"] == "OPERATION_UNKNOWN"
+    rig.container.agents = False
+    assert error_of(agent_of(rig).call("no_such_tool"))["code"] == "AGENT_ACCESS_OFF"
+
+
+def test_an_operation_that_answers_a_wrong_open_is_refused_by_the_gate(rig: Rig) -> None:
+    rig.container.workspaces.outcome = Unknown()
+    assert error_of(agent_of(rig).call("ledger_errors", {"workspace": K}))["code"] == "WORKSPACE_UNKNOWN"
+
+
+def test_ops_registry_holds_no_apply_yet() -> None:
+    """`AGENT_APPLY_NOT_YET` is tested on the dispatcher with an apply operation the registry would refuse
+    (`tests/ops/test_dispatcher.py`); the product's registry serves none yet (S-W1)."""
+    assert all(op.kind == "query" for op in REGISTRY.ops)
+    assert ErrorCode.AGENT_APPLY_NOT_YET in set(ErrorCode)
+
+
+def test_an_agents_query_answers_at_most_its_row_cap_and_says_so(rig: Rig) -> None:
+    """S0232 (BL-0384): an agent reads its answer as text; its rows are capped at `AGENT_MAX_ROWS`, the window's not."""
+    from app.query.operations import AGENT_MAX_ROWS
+
+    sql = "WITH RECURSIVE n(i) AS (SELECT 1 UNION ALL SELECT i + 1 FROM n WHERE i < :most) SELECT i FROM n"
+    params = {"most": AGENT_MAX_ROWS + 5}
+    data = data_of(agent_of(rig).call("query_sql", {"workspace": K, "sql": sql, "params": params}))
+    assert len(data["rows"]) == AGENT_MAX_ROWS
+    assert data["truncated"] == "rows"
+    r = client(create_app(lambda: rig.container)).request(
+        "POST", f"/api/w/{K}/ops/query.sql", json={"sql": sql, "params": params}
+    )
+    assert len(body(r)["data"]["rows"]) == AGENT_MAX_ROWS + 5
+    assert body(r)["data"]["truncated"] is None

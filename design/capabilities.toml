@@ -4578,7 +4578,7 @@ id = "CAP-AI-ANALYST"
 area = "AI assistant"
 capability = "Financial questions answered with SQL and compute tools over the ledger"
 v04 = "change"
-v04_note = "figures come from tools that use the kernel's financial functions, at full precision (net worth includes holdings) (review:13 L6-06)"
+v04_note = "figures come from tools that use the kernel's financial functions, at full precision (net worth includes holdings) (review:13 L6-06) **Outside agents first (ADR-0073; S0232):** an MCP client answers questions through `query_schema` and `query_sql` (and the list and totals tools) once CAP-MCP-SERVER's part 2 lets the owner connect Claude Desktop; the built-in assistant stays M9."
 status = "planned"
 milestone = "M9"
 release_blocking = "yes"
@@ -4590,6 +4590,42 @@ backlog = ["L6-06", "L6-11"]
 adrs = []
 code = []
 tests = []
+
+[[capability]]
+id = "CAP-MCP-SERVER"
+area = "AI assistant"
+capability = "Outside AI agents (Claude Desktop, any MCP client on this machine) read the ledger through Finzytrack's operations as MCP tools; writes only by propose, then an explicit apply naming the plan"
+v04 = "new"
+v04_note = "ADR-0073 decision 2 (MCP first); shared-layer §4, §8 row 5 (S-M). **S0232 (first part) built the server:** `POST /mcp` (JSON-RPC, tools only, stateless; `initialize` with the instructions, `tools/list` from the registry's operations offered to agents, `tools/call` through the dispatcher in process), the agent token admitted on `POST /mcp` only and handed over in the run file `mcp.json` (0600, removed at exit), the caller policy (`AGENT_ACCESS_OFF` while \"Allow AI agents\" is off, `AGENT_APPLY_NOT_YET`), every ledger text wrapped `{\"untrusted\": …}` (query rows included, BL-0386), at most 4 agent calls at once (`BUSY`), an agent's query capped at 1000 rows. **Part 2 (BL-0392):** the stdio bridge Claude Desktop starts, the Settings switch with the setup snippet, the agents' freshness check."
+status = "partial"
+milestone = "M2"
+release_blocking = "yes"
+writes = "none"
+doc = "—"
+legacy_entry = "—"
+demo = "no"
+backlog = ["BL-0384", "BL-0386", "BL-0387", "BL-0392"]
+adrs = ["ADR-0073", "ADR-0040", "ADR-0018"]
+code = ["backend/src/app/mcp/server.py", "backend/src/app/mcp/encoding.py", "backend/src/app/api/mcp_route.py", "backend/src/app/api/callers.py"]
+tests = ["backend/tests/mcp/test_protocol.py", "backend/tests/mcp/test_tools.py", "backend/tests/mcp/test_encoder.py", "backend/tests/api/test_mcp_route.py"]
+
+[[capability]]
+id = "CAP-MCP-AGENT-SWITCH"
+area = "AI assistant"
+capability = "Settings: \"Allow AI agents\", off by default; turning it on shows the one-time Claude Desktop setup (the config snippet with the bridge command and Copy)"
+v04 = "new"
+v04_note = "owner, 2026-12-03: agent access \"Off until switched on (Recommended)\" (shared-layer §4.2, §10 B). **S0232 built the read side:** `agents.json` in the app folder, read once at the start, off unless it says on (fail closed); the dispatcher refuses an agent with `AGENT_ACCESS_OFF` while it is off. The window's switch, its writer (`replace_app_file`) and the setup snippet are part 2 (BL-0392)."
+status = "planned"
+milestone = "M2"
+release_blocking = "yes"
+writes = "none"
+doc = "—"
+legacy_entry = "—"
+demo = "no"
+backlog = ["BL-0392"]
+adrs = ["ADR-0021", "ADR-0073"]
+code = ["backend/src/app/platform/agent_access.py"]
+tests = ["backend/tests/platform/test_agent_access.py"]
 
 [[capability]]
 id = "CAP-AI-VALIDATION"

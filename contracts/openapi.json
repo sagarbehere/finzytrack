@@ -262,6 +262,146 @@
         "title": "ActedData",
         "type": "object"
       },
+      "AgentAccessOffError": {
+        "properties": {
+          "class": {
+            "const": "forbidden",
+            "title": "Class",
+            "type": "string"
+          },
+          "code": {
+            "const": "AGENT_ACCESS_OFF",
+            "title": "Code",
+            "type": "string"
+          },
+          "correlation_id": {
+            "title": "Correlation Id",
+            "type": "string"
+          },
+          "data_safe": {
+            "title": "Data Safe",
+            "type": "boolean"
+          },
+          "details": {
+            "title": "Details",
+            "type": "null"
+          },
+          "issues": {
+            "items": {
+              "$ref": "#/components/schemas/Issue"
+            },
+            "title": "Issues",
+            "type": "array"
+          },
+          "message": {
+            "title": "Message",
+            "type": "string"
+          },
+          "next_step": {
+            "title": "Next Step",
+            "type": "string"
+          },
+          "retry_after_ms": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Retry After Ms"
+          },
+          "retryable": {
+            "title": "Retryable",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "code",
+          "class",
+          "message",
+          "data_safe",
+          "next_step",
+          "issues",
+          "retryable",
+          "retry_after_ms",
+          "details",
+          "correlation_id"
+        ],
+        "title": "AgentAccessOffError",
+        "type": "object"
+      },
+      "AgentApplyNotYetError": {
+        "properties": {
+          "class": {
+            "const": "forbidden",
+            "title": "Class",
+            "type": "string"
+          },
+          "code": {
+            "const": "AGENT_APPLY_NOT_YET",
+            "title": "Code",
+            "type": "string"
+          },
+          "correlation_id": {
+            "title": "Correlation Id",
+            "type": "string"
+          },
+          "data_safe": {
+            "title": "Data Safe",
+            "type": "boolean"
+          },
+          "details": {
+            "title": "Details",
+            "type": "null"
+          },
+          "issues": {
+            "items": {
+              "$ref": "#/components/schemas/Issue"
+            },
+            "title": "Issues",
+            "type": "array"
+          },
+          "message": {
+            "title": "Message",
+            "type": "string"
+          },
+          "next_step": {
+            "title": "Next Step",
+            "type": "string"
+          },
+          "retry_after_ms": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Retry After Ms"
+          },
+          "retryable": {
+            "title": "Retryable",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "code",
+          "class",
+          "message",
+          "data_safe",
+          "next_step",
+          "issues",
+          "retryable",
+          "retry_after_ms",
+          "details",
+          "correlation_id"
+        ],
+        "title": "AgentApplyNotYetError",
+        "type": "object"
+      },
       "AppBoot": {
         "description": "The app's phase (ADR-0019 `assess_app`), its version, and its own problem when the phase is one (S0183: a\nrefused workspace registry; no workspace is assessed then).",
         "properties": {
@@ -791,6 +931,76 @@
         "title": "BootWorkspace",
         "type": "object"
       },
+      "BusyError": {
+        "properties": {
+          "class": {
+            "const": "unavailable",
+            "title": "Class",
+            "type": "string"
+          },
+          "code": {
+            "const": "BUSY",
+            "title": "Code",
+            "type": "string"
+          },
+          "correlation_id": {
+            "title": "Correlation Id",
+            "type": "string"
+          },
+          "data_safe": {
+            "title": "Data Safe",
+            "type": "boolean"
+          },
+          "details": {
+            "title": "Details",
+            "type": "null"
+          },
+          "issues": {
+            "items": {
+              "$ref": "#/components/schemas/Issue"
+            },
+            "title": "Issues",
+            "type": "array"
+          },
+          "message": {
+            "title": "Message",
+            "type": "string"
+          },
+          "next_step": {
+            "title": "Next Step",
+            "type": "string"
+          },
+          "retry_after_ms": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Retry After Ms"
+          },
+          "retryable": {
+            "title": "Retryable",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "code",
+          "class",
+          "message",
+          "data_safe",
+          "next_step",
+          "issues",
+          "retryable",
+          "retry_after_ms",
+          "details",
+          "correlation_id"
+        ],
+        "title": "BusyError",
+        "type": "object"
+      },
       "CallerNotAllowedError": {
         "properties": {
           "class": {
@@ -860,22 +1070,6 @@
         ],
         "title": "CallerNotAllowedError",
         "type": "object"
-      },
-      "Cell": {
-        "anyOf": [
-          {
-            "type": "integer"
-          },
-          {
-            "type": "number"
-          },
-          {
-            "type": "string"
-          },
-          {
-            "type": "null"
-          }
-        ]
       },
       "ChangeNotSavedDetails": {
         "description": "A save that did not happen, and why (engine-jobs §6.1 step 8's refusals, §6.4, §6.6, §11; S0063). `path`: the\nfile it is about (an I/O error's file); `folder` and `acl_entry`: for `permission`, the folder and the ACL entry\n(in `chmod`'s words, no subject) that stop it, for `linked_folder` the link in place of the save's own folder, for\n`folder_appeared` the folder that appeared, for `app_folder_missing` the app's folder, for `outside_folder` the test\ncopy's folder the save is confined to (`path`: the file that led out of it, when known), for an `io_error` with no\n`path` the network share's folder whose sync refused it (S0148, BL-0306); `unchanged`: every file\nthe save would write was hashed again and equals its bytes before the save (only then may the user read \"Your\nledger is unchanged\"); `changed`: the first file that re-hash found not at those bytes (None when none was found,\nor when it could not read a file; S0100, BL-0163 (b)). The UI words each reason\n(`app.platform.engine_jobs.save_text.not_saved_text`).",
@@ -2132,8 +2326,11 @@
               "mapping": {
                 "ACK_REQUIRED": "#/components/schemas/AckRequiredError",
                 "ACK_UNEXPECTED": "#/components/schemas/AckUnexpectedError",
+                "AGENT_ACCESS_OFF": "#/components/schemas/AgentAccessOffError",
+                "AGENT_APPLY_NOT_YET": "#/components/schemas/AgentApplyNotYetError",
                 "APP_CONFIG_INVALID": "#/components/schemas/AppConfigInvalidError",
                 "APP_CONFIG_UNREADABLE": "#/components/schemas/AppConfigUnreadableError",
+                "BUSY": "#/components/schemas/BusyError",
                 "CALLER_NOT_ALLOWED": "#/components/schemas/CallerNotAllowedError",
                 "CHANGE_NOT_SAVED": "#/components/schemas/ChangeNotSavedError",
                 "CHANGE_OUTCOME_UNKNOWN": "#/components/schemas/ChangeOutcomeUnknownError",
@@ -2310,6 +2507,15 @@
               },
               {
                 "$ref": "#/components/schemas/OperationUnknownError"
+              },
+              {
+                "$ref": "#/components/schemas/AgentAccessOffError"
+              },
+              {
+                "$ref": "#/components/schemas/AgentApplyNotYetError"
+              },
+              {
+                "$ref": "#/components/schemas/BusyError"
               },
               {
                 "$ref": "#/components/schemas/InternalError"
@@ -5166,7 +5372,7 @@
         "type": "object"
       },
       "SqlRows": {
-        "description": "A query's columns, its rows in SQLite's order, and which cap ended the rows early (`null`: every row is here).",
+        "description": "A query's columns, its rows in SQLite's order, and which cap ended the rows early (`null`: every row is here).\nEvery text cell may be ledger text: `rows` is marked so (`x-ft-untrusted-cells`, BL-0386), and an agent receives\neach as `{\"untrusted\": …}` (`app.mcp.encoding`).",
         "properties": {
           "columns": {
             "items": {
@@ -5178,12 +5384,26 @@
           "rows": {
             "items": {
               "items": {
-                "$ref": "#/components/schemas/Cell"
+                "anyOf": [
+                  {
+                    "type": "integer"
+                  },
+                  {
+                    "type": "number"
+                  },
+                  {
+                    "type": "string"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
               },
               "type": "array"
             },
             "title": "Rows",
-            "type": "array"
+            "type": "array",
+            "x-ft-untrusted-cells": true
           },
           "truncated": {
             "anyOf": [

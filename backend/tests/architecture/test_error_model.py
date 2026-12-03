@@ -29,6 +29,11 @@ from tests.architecture.loop_calls import SRC, module_name
 LOSES_A_LINE = "a log line that raises loses that line, never a decision (S0041)"
 
 CATCH_ALL: dict[tuple[str, str, str], tuple[int, str]] = {
+    ("app.mcp.server", "McpServer._run", "swallow"): (
+        1,
+        "the MCP edge (S0232; §6.3 as the API edge): a bug in a tool call is logged as `api.internal_error` and "
+        "answered INTERNAL as a tool error (re-raised in the tests' strict apps)",
+    ),
     ("app.api.errors", "Edge.__call__", "swallow"): (
         1,
         "the API edge (§6.3): any exception logged with the request id and answered INTERNAL (re-raised when the "

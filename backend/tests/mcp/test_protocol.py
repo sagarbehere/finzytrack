@@ -1,0 +1,145 @@
+"""The MCP server's protocol: JSON-RPC over `POST /mcp` (S0232; `design/specs/shared-layer.md` §4.1, §4.4).
+
+Spec: §4.1 ("`app.api.mcp_route` mounts `POST /mcp` and hands the JSON body to `app.mcp`… Its responses are plain JSON,
+never SSE"; "it speaks tools only, statelessly"), §4.4 (used: `initialize` with `instructions`, `tools/list`,
+`tools/call`; "JSON-RPC errors are for protocol faults only"; not used: resources, prompts, sampling, elicitation,
+roots, notifications, progress). JSON-RPC 2.0: a request has `jsonrpc: "2.0"`, a method and an id (MCP: a string or an
+integer, never null); a message without an id is a notification and gets no answer (MCP's HTTP transport: 202 and no
+body); a parse error is -32700, an invalid request -32600, an unknown method -32601, invalid params -32602. Batches
+were removed from MCP in its 2025-06-18 revision. The handshake revisions are the ones `mcp-types` 2.3.0 negotiates
+through `initialize`; the stateless 2026-07-28 revision (`server/discover`) is not served, so a client falls back to
+`initialize` (stated limit). Each refusal sits beside the message that must pass (EP-29).
+"""
+
+from __future__ import annotations
+
+import json
+from typing import Any
+
+import pytest
+from mcp_types.version import HANDSHAKE_PROTOCOL_VERSIONS, LATEST_HANDSHAKE_VERSION
+
+from app.workspaces.access import Unknown
+from tests.api.support import VERSION, FakeContainer, FixedAccess, create_app
+from tests.mcp.support import Agent
+
+
+def agent(*, agents: bool = True) -> Agent:
+    container = FakeContainer(FixedAccess(Unknown()), agents=agents)
+    return Agent(create_app(lambda: container, routers=()))
+
+
+def answer_to(body: bytes) -> dict[str, Any]:
+    r = agent().post(body)
+    assert r.status_code == 200, r.text
+    assert r.headers["content-type"] == "application/json"
+    parsed: dict[str, Any] = json.loads(r.content)
+    return parsed
+
+
+@pytest.mark.parametrize("revision", HANDSHAKE_PROTOCOL_VERSIONS)
+def test_initialize_answers_the_clients_revision_when_known(revision: str) -> None:
+    result = agent().result(
+        "initialize",
+        {"protocolVersion": revision, "capabilities": {}, "clientInfo": {"name": "c", "version": "1"}},
+    )
+    assert result["protocolVersion"] == revision
+    assert result["capabilities"] == {"tools": {"listChanged": False}}  # tools only (§4.4)
+    assert result["serverInfo"]["name"] == "finzytrack"
+    assert result["serverInfo"]["version"] == VERSION
+
+
+@pytest.mark.parametrize("revision", ["1999-01-01", "2026-07-28", "", None])
+def test_initialize_answers_the_newest_handshake_revision_for_another(revision: str | None) -> None:
+    params: dict[str, Any] = {"capabilities": {}, "clientInfo": {"name": "c", "version": "1"}}
+    if revision is not None:
+        params["protocolVersion"] = revision
+    result = agent().result("initialize", params)
+    assert result["protocolVersion"] == LATEST_HANDSHAKE_VERSION
+
+
+def test_the_instructions_name_the_first_call_untrusted_text_and_the_two_step_write() -> None:
+    instructions: str = agent().result("initialize", {"protocolVersion": LATEST_HANDSHAKE_VERSION})["instructions"]
+    for needed in ("workspaces_current", '{"untrusted":', "changes_apply", "query_schema", "query_sql", "workspace"):
+        assert needed in instructions
+    assert len(instructions.splitlines()) <= 25  # about 20 lines (§4.4)
+
+
+def test_initialize_and_the_tool_list_answer_while_agents_are_off() -> None:
+    """The client connects and sees the tools; only a call is refused while access is off (§4.2: a tool error that
+    says how to turn access on)."""
+    off = agent(agents=False)
+    assert off.result("initialize", {"protocolVersion": LATEST_HANDSHAKE_VERSION})["serverInfo"]["name"] == "finzytrack"
+    assert off.result("tools/list")["tools"]
+
+
+def test_ping_answers_an_empty_result() -> None:
+    assert agent().result("ping") == {}
+
+
+@pytest.mark.parametrize("method", ["notifications/initialized", "notifications/cancelled", "anything/else"])
+def test_a_notification_gets_no_answer(method: str) -> None:
+    r = agent().post(json.dumps({"jsonrpc": "2.0", "method": method}).encode())
+    assert r.status_code == 202
+    assert r.content == b""
+
+
+@pytest.mark.parametrize(
+    ("body", "code"),
+    [
+        pytest.param(b"{not json", -32700, id="not JSON"),
+        pytest.param(b"\xff\xfe", -32700, id="not UTF-8"),
+        pytest.param(b"", -32700, id="empty"),
+        pytest.param(b'[{"jsonrpc": "2.0", "id": 1, "method": "ping"}]', -32600, id="a batch"),
+        pytest.param(b'"ping"', -32600, id="a string"),
+        pytest.param(b'{"id": 1, "method": "ping"}', -32600, id="no jsonrpc"),
+        pytest.param(b'{"jsonrpc": "1.0", "id": 1, "method": "ping"}', -32600, id="another jsonrpc"),
+        pytest.param(b'{"jsonrpc": "2.0", "id": 1}', -32600, id="no method"),
+        pytest.param(b'{"jsonrpc": "2.0", "id": 1, "method": 7}', -32600, id="a method that is no text"),
+        pytest.param(b'{"jsonrpc": "2.0", "id": null, "method": "ping"}', -32600, id="a null id"),
+        pytest.param(b'{"jsonrpc": "2.0", "id": true, "method": "ping"}', -32600, id="a boolean id"),
+        pytest.param(b'{"jsonrpc": "2.0", "id": 1.5, "method": "ping"}', -32600, id="a fractional id"),
+        pytest.param(b'{"jsonrpc": "2.0", "id": {}, "method": "ping"}', -32600, id="an object id"),
+    ],
+)
+def test_a_message_that_is_not_one_request_is_a_protocol_error_without_an_id(body: bytes, code: int) -> None:
+    answer = answer_to(body)
+    assert answer["jsonrpc"] == "2.0"
+    assert answer["id"] is None
+    assert answer["error"]["code"] == code
+    assert "result" not in answer
+
+
+@pytest.mark.parametrize("an_id", [0, 7, -3, "abc", ""])
+def test_the_requests_id_comes_back_as_sent(an_id: int | str) -> None:
+    answer = answer_to(json.dumps({"jsonrpc": "2.0", "id": an_id, "method": "ping"}).encode())
+    assert answer == {"jsonrpc": "2.0", "id": an_id, "result": {}}
+
+
+@pytest.mark.parametrize(
+    "method", ["server/discover", "resources/list", "prompts/list", "sampling/createMessage", "logging/setLevel", "x"]
+)
+def test_a_method_the_server_does_not_speak_is_method_not_found(method: str) -> None:
+    answer = agent().rpc(method)
+    assert answer["error"]["code"] == -32601
+    assert "result" not in answer
+
+
+@pytest.mark.parametrize(
+    "params",
+    [
+        pytest.param([], id="a list"),
+        pytest.param({}, id="no name"),
+        pytest.param({"name": 3}, id="a name that is no text"),
+        pytest.param({"name": "query_schema", "arguments": []}, id="arguments that are no object"),
+        pytest.param({"name": "query_schema", "arguments": "x"}, id="arguments that are a text"),
+    ],
+)
+def test_a_tool_call_without_a_name_and_an_argument_object_is_invalid_params(params: Any) -> None:
+    answer = agent().rpc("tools/call", params)
+    assert answer["error"]["code"] == -32602
+
+
+def test_a_tool_call_with_its_name_and_no_arguments_runs() -> None:
+    result = agent().call("query_schema")
+    assert result["isError"] is False

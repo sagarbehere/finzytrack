@@ -2160,3 +2160,102 @@ def test_S0100_r1_another_full_sync_error_still_refuses_the_start(
     refusal = app_folder.prepare(tmp_path / "app")
     assert isinstance(refusal, app_folder.AppFolderRefusal)
     assert refusal.errno == errno.EIO
+
+
+# -- the MCP server's run file and the agent token (S0232; shared-layer §4.2) ----------------------------------------
+
+
+def mcp_post(port: int, token: str, message: dict[str, object]) -> dict[str, object]:
+    """One JSON-RPC message to `POST /mcp` with the agent token (the tests' own client, never a real MCP client)."""
+    conn = http.client.HTTPConnection("127.0.0.1", port, timeout=DEADLINE)
+    try:
+        conn.request("POST", "/mcp", body=json.dumps(message), headers={TOKEN_HEADER: token})
+        response = conn.getresponse()
+        assert response.status == 200
+        return cast("dict[str, object]", json.loads(response.read()))
+    finally:
+        conn.close()
+
+
+def tool(port: int, token: str, name: str, arguments: dict[str, object]) -> dict[str, object]:
+    message: dict[str, object] = {
+        "jsonrpc": "2.0",
+        "id": 1,
+        "method": "tools/call",
+        "params": {"name": name, "arguments": arguments},
+    }
+    return cast("dict[str, object]", mcp_post(port, token, message)["result"])
+
+
+def run_file(data_dir: Path) -> dict[str, object]:
+    return cast("dict[str, object]", json.loads((data_dir / "mcp.json").read_text(encoding="utf-8")))
+
+
+def tool_error_code(result: dict[str, object]) -> str:
+    assert result["isError"] is True, result
+    (block,) = cast("list[dict[str, str]]", result["content"])
+    return str(json.loads(block["text"])["code"])
+
+
+@pytest.mark.cap("CAP-MCP-SERVER")
+def test_S0232_the_sidecar_writes_its_run_file_and_refuses_agents_while_access_is_off(dirs: tuple[Path, Path]) -> None:
+    data_dir = dirs[0]
+    (data_dir / "mcp.json").write_text("left by a crashed run")  # a stale run file is replaced at the start
+    sidecar = Sidecar(dirs)
+    try:
+        port = sidecar.handshake()
+        found = run_file(data_dir)
+        assert set(found) == {"format", "port", "token", "pid", "started_at"}
+        assert (found["format"], found["port"], found["pid"]) == (1, port, sidecar.proc.pid)
+        token = str(found["token"])
+        assert re.fullmatch(r"[A-Za-z0-9_-]{43}", token)
+        assert token != TOKEN
+        assert datetime.fromisoformat(str(found["started_at"])).tzinfo is not None
+        if os.name == "posix":
+            assert (data_dir / "mcp.json").stat().st_mode & 0o777 == 0o600
+        assert tool_error_code(tool(port, token, "workspaces_current", {})) == "AGENT_ACCESS_OFF"
+        assert get(port, "/health", {TOKEN_HEADER: token})[0] == 403  # the agent token is for /mcp only
+    finally:
+        assert sidecar.stop() == 0 or not GRACEFUL_STOP
+    if GRACEFUL_STOP:
+        assert not (data_dir / "mcp.json").exists()  # removed at exit
+    log = sidecar.log_path.read_text(encoding="utf-8")
+    assert token not in log
+    assert token not in sidecar.stderr_after_exit()
+
+
+@pytest.mark.cap("CAP-MCP-SERVER")
+@pytest.mark.inv("INV-09")
+def test_S0232_an_agent_reads_the_ledger_through_the_real_sidecar_once_access_is_on(
+    tmp_path: Path, dirs: tuple[Path, Path]
+) -> None:
+    """The slice's outcome: with "Allow AI agents" on, an agent finds the running app through its run file and asks
+    it about the ledger: the open workspace, the views, and a query whose text cells come wrapped."""
+    data_dir = dirs[0]
+    (data_dir / "agents.json").write_text('{"format": 1, "allowed": true}')
+    books = a_workspace(tmp_path)
+    (books / "main.beancount").write_bytes(ERRORED)
+    sidecar = Sidecar(dirs, "--workspace", str(books), "--engine-venv", str(ENGINE_VENV))
+    try:
+        port = sidecar.handshake()
+        assert cast("dict[str, object]", boot_settled(port, DEADLINE)["workspace"])["phase"] == "READY"
+        found = run_file(data_dir)
+        token = str(found["token"])
+        init = mcp_post(port, token, {"jsonrpc": "2.0", "id": 1, "method": "initialize", "params": {}})
+        assert "workspaces_current" in str(cast("dict[str, object]", init["result"])["instructions"])
+        current = cast("dict[str, object]", tool(port, token, "workspaces_current", {})["structuredContent"])
+        key = str(current["workspace"])
+        schema = cast("dict[str, object]", tool(port, token, "query_schema", {})["structuredContent"])
+        assert any(t["name"] == "r_postings" for t in cast("list[dict[str, object]]", schema["tables"]))
+        answer = tool(
+            port, token, "query_sql", {"workspace": key, "sql": "SELECT account, amount FROM r_postings ORDER BY 1"}
+        )
+        data = cast("dict[str, object]", answer["structuredContent"])
+        assert data["rows"] == [
+            [{"untrusted": "Assets:Cash"}, {"untrusted": "-5"}],
+            [{"untrusted": "Expenses:Food"}, {"untrusted": "5"}],
+        ]
+        (block,) = cast("list[dict[str, str]]", answer["content"])
+        assert json.loads(block["text"]) == data
+    finally:
+        assert sidecar.stop() == 0 or not GRACEFUL_STOP

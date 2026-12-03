@@ -84,6 +84,9 @@ class ErrorCode(StrEnum):
     QUERY_REFUSED = "QUERY_REFUSED"
     OPERATION_UNKNOWN = "OPERATION_UNKNOWN"
     CALLER_NOT_ALLOWED = "CALLER_NOT_ALLOWED"
+    AGENT_ACCESS_OFF = "AGENT_ACCESS_OFF"
+    AGENT_APPLY_NOT_YET = "AGENT_APPLY_NOT_YET"
+    BUSY = "BUSY"
     REQUEST_TOO_LARGE = "REQUEST_TOO_LARGE"
     INTERNAL = "INTERNAL"
 
@@ -879,6 +882,34 @@ def specs() -> tuple[ErrorSpec, ...]:
             message="Finzytrack has no operation with this name.",
             data_safe=True,  # refused before anything ran
             next_step="Use a name from the list of operations.",
+            details=None,
+        ),
+        # S0232 (shared-layer §2.4, §4.2; the architecture read's T7; T2): the caller policy for outside agents
+        ErrorSpec(
+            ErrorCode.AGENT_ACCESS_OFF,
+            ErrorClass.FORBIDDEN,
+            retryable=False,  # the same call is refused until the user turns access on
+            message="Finzytrack does not allow AI agents to use it now.",
+            data_safe=True,  # refused before anything was read or run
+            next_step="Ask the user to open Finzytrack and turn on Allow AI agents in Settings, then try again.",
+            details=None,
+        ),
+        ErrorSpec(
+            ErrorCode.AGENT_APPLY_NOT_YET,
+            ErrorClass.FORBIDDEN,
+            retryable=False,
+            message="Finzytrack does not let AI agents save changes to a ledger yet.",
+            data_safe=True,  # refused before anything ran: nothing was saved
+            next_step="Ask the user to make the change in the Finzytrack window.",
+            details=None,
+        ),
+        ErrorSpec(
+            ErrorCode.BUSY,
+            ErrorClass.UNAVAILABLE,
+            retryable=True,  # once one of the calls in flight has ended
+            message="Finzytrack is already answering several calls from AI agents.",
+            data_safe=True,  # refused before anything started
+            next_step="Wait a moment, then try again.",
             details=None,
         ),
         ErrorSpec(

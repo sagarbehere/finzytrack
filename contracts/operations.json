@@ -438,25 +438,7 @@
         "type": "object"
       },
       "output": {
-        "$defs": {
-          "Cell": {
-            "anyOf": [
-              {
-                "type": "integer"
-              },
-              {
-                "type": "number"
-              },
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ]
-          }
-        },
-        "description": "A query's columns, its rows in SQLite's order, and which cap ended the rows early (`null`: every row is here).",
+        "description": "A query's columns, its rows in SQLite's order, and which cap ended the rows early (`null`: every row is here).\nEvery text cell may be ledger text: `rows` is marked so (`x-ft-untrusted-cells`, BL-0386), and an agent receives\neach as `{\"untrusted\": …}` (`app.mcp.encoding`).",
         "properties": {
           "columns": {
             "items": {
@@ -468,12 +450,26 @@
           "rows": {
             "items": {
               "items": {
-                "$ref": "#/$defs/Cell"
+                "anyOf": [
+                  {
+                    "type": "integer"
+                  },
+                  {
+                    "type": "number"
+                  },
+                  {
+                    "type": "string"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
               },
               "type": "array"
             },
             "title": "Rows",
-            "type": "array"
+            "type": "array",
+            "x-ft-untrusted-cells": true
           },
           "truncated": {
             "anyOf": [

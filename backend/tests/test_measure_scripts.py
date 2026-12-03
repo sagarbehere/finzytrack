@@ -92,6 +92,10 @@ def health(tmp_path: Path) -> None:
     report = run("measure_health.py", *args, "--route-op", "sql", tmp_path=tmp_path)
     assert report["route_op"] == "sql", report
     assert cast("dict[str, int]", report["route_calls"])["route_only"] > 0, report
+    # S0232 (BL-0384): the same query as an outside agent's tool call over `POST /mcp`
+    report = run("measure_health.py", *args, "--route-op", "mcp-sql", tmp_path=tmp_path)
+    assert report["route_op"] == "mcp-sql", report
+    assert cast("dict[str, int]", report["route_calls"])["route_only"] > 0, report
 
 
 def protocol(tmp_path: Path) -> None:

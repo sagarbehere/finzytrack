@@ -96,6 +96,10 @@ class ApiContainer(Protocol):
         """The open workspace as the gate serves it now (S0228, `workspaces.current`); in memory, no wait."""
         ...
 
+    def agents_allowed(self) -> bool:
+        """Whether the user allows outside agents (S0232, `app.platform.agent_access`); in memory, no wait."""
+        ...
+
 
 type ContainerFactory = Callable[[], ApiContainer]
 

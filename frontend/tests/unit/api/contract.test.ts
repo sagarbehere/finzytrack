@@ -96,6 +96,9 @@ describe('[S0046] the generated API types', () => {
       | 'SWITCH_BROKEN'
       | 'CONFIRMATION_CHANGED'
       | 'CALLER_NOT_ALLOWED'
+      | 'AGENT_ACCESS_OFF' // S0232: the agents' caller policy (shared-layer §4.2)
+      | 'AGENT_APPLY_NOT_YET'
+      | 'BUSY' // S0232: the agents' calls in flight are bounded
       | 'REQUEST_TOO_LARGE'
       | 'INTERNAL'
     >()

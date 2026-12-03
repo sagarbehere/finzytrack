@@ -74,6 +74,31 @@ REVIEWED: dict[tuple[str, str], str] = {
     ("app.api.errors:error_body", "meta_of(ctx, request_id).model_dump"): MEMORY,
     ("app.api.errors:on_validation_error", "exc.errors"): "pydantic's list of errors, in memory",
     ("app.api.workspace:admit", "request.path_params.get"): "a dict read",
+    # S0232: the agents' route and the MCP server; the message's parsing, the tool's lookup, the refusals' words and
+    # the answer's JSON run on the worker pool (`McpServer._prepare`, the dispatcher's encoder); the loop only awaits
+    ("app.api.mcp_route:mcp_router.mcp", "request.scope.get"): "a dict read of the ASGI scope (the gate's word)",
+    ("app.api.mcp_route:mcp_router.mcp", "request.headers.getlist"): "the request's headers, in memory",
+    ("app.api.mcp_route:mcp_router.mcp", "Response"): "wraps bytes encoded on a worker thread (no encoding here)",
+    ("app.mcp.server:McpServer.handle", "partial"): MEMORY,
+    ("app.mcp.server:McpServer._run", "partial"): MEMORY,
+    ("app.mcp.server:McpServer._run", "traceback.format_exc"): (
+        "formats the exception in hand, in memory (as the API edge's `_internal` does), on a bug's path only"
+    ),
+    ("app.ops.dispatcher:Dispatcher.check_caller", "self.host.agents_allowed"): (
+        "the agent switch as read at the start (`UserContainer.agents`), in memory"
+    ),
+    # S0232 (BL-0387): an op route's validation issues located at the field, on the refusal's path only
+    ("app.api.ops_routes:_op_route.OpRoute.get_route_handler.at_the_field", "RequestValidationError"): MEMORY,
+    ("app.api.ops_routes:_op_route.OpRoute.get_route_handler.at_the_field", "e.errors"): (
+        "pydantic's list of errors, in memory"
+    ),
+    ("app.api.ops_routes:_at_the_field", "e.get"): "a dict read of pydantic's error",
+    ("app.api.ops_routes:_at_the_field", "op.input.model_validate"): (
+        "validates an empty object (a POST without a body) to name its required fields: microseconds, in memory"
+    ),
+    ("app.api.ops_routes:_at_the_field", "empty.errors"): "pydantic's list of errors, in memory",
+    ("app.api.ops_routes:_at_the_field", "out.extend"): MEMORY,
+    ("app.api.ops_routes:_at_the_field", "out.append"): MEMORY,
     # S0228: every operation's route hands the call to the dispatcher; the run and the answer's JSON run on a worker
     # thread (BL-0126), and what the loop does before it is in memory (S0204's and S0205's routes, now operations)
     ("app.api.ops_routes:_endpoint.endpoint", "params.get"): "a dict read of the handler's own keyword arguments",
