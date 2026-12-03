@@ -19,6 +19,7 @@ import { AppError } from '../../../src/api/errors'
 import { dataBrands, metaBrands } from '../../../src/api/generated/decode.gen'
 import type { components } from '../../../src/api/generated/openapi'
 import { BRANDS, type LedgerVersion, type UntrustedText, type WorkspaceKey } from '../../../src/domain/brands'
+import type { Money } from '../../../src/domain/money'
 
 const root = fileURLToPath(new URL('../../..', import.meta.url))
 const generator = join(root, 'scripts/gen-api-extras.mjs')
@@ -295,6 +296,44 @@ describe('[BL-0107] the API layer decodes every answer', () => {
     expect(await code(apiAnswering(body).get('/api/w/{ws}/ops/workspace.version', { path: { ws: KEY } }))).toBe(
       'CLIENT_DECODE',
     )
+  })
+})
+
+// S0222 (BL-0391): the wire's amounts carry `x-ft-type: Money`, so every amount a screen gets has been checked to be
+// plain decimal notation; one that is not is CLIENT_DECODE, never formatted as some other number (INV-06).
+describe('[BL-0391] [INV-06] amounts are checked as Money at the edge', () => {
+  const totals = (total: unknown) => ({
+    data: { by_root: [{ root: 'expense', commodity: 'EUR', total }], account: null, transactions: 1 },
+    meta: meta(),
+  })
+  const read = (body: unknown) =>
+    apiAnswering(body).get('/api/w/{ws}/ops/transactions.totals', { path: { ws: KEY }, query: {} })
+
+  it('names the amounts of transactions.list and transactions.totals', () => {
+    const money = (route: keyof typeof dataBrands) =>
+      (dataBrands[route] as { get: readonly { brand: string; path: readonly string[] }[] }).get
+        .filter((f) => f.brand === 'Money')
+        .map((f) => f.path.join('.'))
+    expect(money('/api/w/{ws}/ops/transactions.totals')).toEqual(['account.*.total', 'by_root.*.total'])
+    expect(money('/api/w/{ws}/ops/transactions.list')).toEqual([
+      'items.*.postings.*.amount',
+      'items.*.postings.*.cost_amount',
+      'items.*.postings.*.price_amount',
+    ])
+    expectTypeOf<components['schemas']['RootTotal']['total']>().toEqualTypeOf<Money>()
+  })
+
+  it('passes a plain decimal total', async () => {
+    expect((await read(totals('-1050.40'))).data.by_root[0]?.total).toBe('-1050.40')
+  })
+
+  // must-not-pass
+  it.each([
+    ['an exponent', '1e5'],
+    ['a grouped number', '1,050.40'],
+    ['a number', 1050.4],
+  ])('refuses %s', async (_label, total) => {
+    expect(await code(read(totals(total)))).toBe('CLIENT_DECODE')
   })
 })
 
