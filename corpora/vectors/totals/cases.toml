@@ -221,22 +221,25 @@ account = "account = 'Assets:Bank'"
 id = "meta-amount-key"
 ledger = "pad-with-id.beancount"
 input = { meta_key = "refund" }
-where = "narration = 'returned goods'"
+where = "entry_meta('refund') IS NOT NULL"
 
 [[case]]
 id = "meta-amount-value"
 ledger = "pad-with-id.beancount"
 input = { meta_key = "refund", meta_value = "10.50 USD" }
-where = "narration = 'returned goods'"
+where = "str(entry_meta('refund')) = '10.50 USD'"
 
 [[case]]
 id = "meta-boolean-value"
 ledger = "pad-with-id.beancount"
 input = { meta_key = "reviewed", meta_value = "FALSE" }
-where = "narration = 'not reviewed'"
+# beanquery 0.2.0 cannot compare two booleans (`entry_meta('reviewed') = FALSE` does not compile); its `str` of a
+# boolean is Beancount's written TRUE or FALSE
+where = "str(entry_meta('reviewed')) = 'FALSE'"
 
 [[case]]
 id = "text-boolean"
 ledger = "pad-with-id.beancount"
 input = { text = "true" }
-where = "narration = 'returned goods'"
+# BQL cannot walk every metadata key, so the ledger's user keys are named; its postings carry none
+where = "payee ~ 'true' OR narration ~ 'true' OR str(entry_meta('reviewed')) ~ 'true' OR str(entry_meta('refund')) ~ 'true'"

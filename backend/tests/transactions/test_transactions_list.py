@@ -532,3 +532,52 @@ def test_a_keyless_amount_cursor_reads_on_both_ways_and_restarts(tmp_path: Path)
     assert code == ErrorCode.CURSOR_STALE
     again = rig.get("transactions.list", sort="amount", direction="desc", limit=1, cursor=details["restart_cursor"])
     assert narrations(again) == [pages[2]["items"][0]["narration"]]
+
+
+# -- S0231 round 2 (verifier R2-1) -------------------------------------------------------------------------------------
+
+
+def twins(meta_on_first: dict[str, Any]) -> list[T]:
+    """Two transactions with the same id and the same metadata (a pad's two currencies), told apart by content only."""
+    return [
+        T(
+            "2025-01-05",
+            None,
+            "first",
+            (P("Assets:Bank", "100.00", meta=meta_on_first), P("Equity:Opening", "-100.00")),
+            flag="P",
+            id="pad-1",
+            lineno=7,
+        ),
+        T(
+            "2025-01-05",
+            None,
+            "second",
+            (P("Assets:Bank", "50.00", "USD"), P("Equity:Opening", "-50.00", "USD")),
+            flag="P",
+            id="pad-1",
+            lineno=7,
+        ),
+    ]
+
+
+def test_text_in_one_twins_posting_meta_selects_that_twin_only(tmp_path: Path) -> None:
+    """R2-1: the posting-metadata subquery tells twins apart by their content hash too."""
+    rig = Rig(tmp_path, twins({"memo": "needle"}))
+    assert names(rig, text="needle") == ["first"]
+    assert rig.get("transactions.totals", text="needle")["data"]["transactions"] == 1
+
+
+def test_meta_key_on_one_twins_posting_selects_that_twin_only(tmp_path: Path) -> None:
+    rig = Rig(tmp_path, twins({"receipt": "r1"}))
+    assert names(rig, meta_key="receipt") == ["first"]
+    assert names(rig, meta_key="receipt", meta_value="r1") == ["first"]
+    assert rig.get("transactions.totals", meta_key="receipt")["data"]["transactions"] == 1
+
+
+def test_internal_automatic_flag_is_never_text_true(tmp_path: Path) -> None:
+    """R2-1: Beancount's `__automatic__: True` on an interpolated posting is internal: never `TRUE` to a search."""
+    txn = T("2025-01-05", "p", "auto", (P("Expenses:X", "1"), P("Assets:Bank", "-1", meta={"__automatic__": True})))
+    rig = Rig(tmp_path, [txn])
+    assert names(rig, text="true") == []
+    assert names(rig, meta_key="__automatic__") == []
