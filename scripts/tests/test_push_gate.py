@@ -22,6 +22,8 @@ from pathlib import Path
 
 SCRIPTS = Path(__file__).resolve().parents[1]
 REPO = SCRIPTS.parent
+sys.path.insert(0, str(SCRIPTS))
+import git_env  # noqa: E402
 ZERO = "0" * 40
 
 
@@ -40,7 +42,7 @@ class Scratch(unittest.TestCase):
                     "GIT_AUTHOR_NAME": "t", "GIT_AUTHOR_EMAIL": "t@example.com", "GIT_COMMITTER_NAME": "t",
                     "GIT_COMMITTER_EMAIL": "t@example.com"}
         # the pre-push hook exports GIT_NO_REPLACE_OBJECTS; the scratch repos start from git's defaults
-        for k in ("GIT_DIR", "GIT_WORK_TREE", "GIT_INDEX_FILE", "GIT_NO_REPLACE_OBJECTS"):
+        for k in (*git_env.LOCATING, *git_env.KEPT):  # S0229: every variable that points git at a repository
             self.env.pop(k, None)
         self.origin = base / "origin.git"
         self.clone = base / "clone"
@@ -222,6 +224,34 @@ class ReplacementsAndMovingTrees(Scratch):
         self.commit("moved")
         self.assertIn("HEAD moved", self.script("check_push.py", "--still", head).stderr)
         self.assertEqual(self.script("check_push.py", "--still", "").returncode, 1)
+
+    def test_still_refuses_a_git_config_changed_during_the_checks(self) -> None:  # S0229 (must-not-pass)
+        head = self.head()
+        digest = self.script("check_push.py", "--config-digest")
+        self.assertEqual(digest.returncode, 0, digest.stderr)
+        start = digest.stdout.strip()
+        self.assertRegex(start, r"^[0-9a-f]{64}$")
+        self.assertEqual(self.script("check_push.py", "--still", head, "--config", start).returncode, 0)
+        config = self.clone / ".git/config"
+        original = config.read_bytes()
+        for label, change in (("a [user] section", lambda: self.git("config", "user.name", "t")),
+                              ("core.bare", lambda: self.git("config", "core.bare", "true")),
+                              ("a worktree's own config", lambda: (self.clone / ".git/config.worktree").write_text(
+                                  "[core]\n\tbare = true\n"))):
+            with self.subTest(label):
+                change()
+                try:
+                    r = self.script("check_push.py", "--still", head, "--config", start)
+                finally:
+                    config.write_bytes(original)
+                    (self.clone / ".git/config.worktree").unlink(missing_ok=True)
+                self.assertEqual(r.returncode, 1, r.stderr)
+                self.assertIn("git config", r.stderr)
+                self.assertNotIn("Traceback", r.stderr)
+        self.assertEqual(self.script("check_push.py", "--still", head, "--config", start).returncode, 0)
+        for extra in (("--config",), ("--recrod", "full"), ("--config", start, "x")):  # never a silent pass
+            with self.subTest(extra=extra):
+                self.assertEqual(self.script("check_push.py", "--still", head, *extra).returncode, 1)
 
 
 class Messages(Scratch):
@@ -1026,6 +1056,9 @@ class DocsSelectionInventory(unittest.TestCase):
     # compares them)
     READERS = {
         "backend/scripts/gen_engine_job_texts.py": (),
+        # S0228: `query.schema`'s data is generated from the mirror surface spec; a test holds it to the spec
+        "backend/scripts/gen_query_surface.py": ("design/specs/mirror/surface.toml",),
+        "backend/tests/query/test_query_ops.py": ("design/specs/mirror/surface.toml",),
         "backend/scripts/gen_statecharts.py": (),
         "backend/tests/architecture/test_tla_mapping.py": ("design/backlog.md",),
         "backend/tests/content/test_gen_demo_script.py": ("design/demo", "design/s0027-case-probe"),
@@ -1174,6 +1207,7 @@ class HookModes(Scratch):
         hook = (REPO / ".githooks/pre-push").read_bytes()
         self.write(".githooks/pre-push", hook)
         self.write("scripts/check_push.py", (SCRIPTS / "check_push.py").read_bytes())
+        self.write("scripts/git_env.py", (SCRIPTS / "git_env.py").read_bytes())  # S0229: the hook clears git's variables
         self.write("scripts/gate_timer.py", STUB_TIMER)
         for gate in ("backend/pyproject.toml", "engine/pyproject.toml", "shell/src-tauri/Cargo.toml",
                      "frontend/package.json"):  # every package section of the hook is entered

@@ -1,6 +1,6 @@
 // [CAP-NOTIFY-SERVER] [INV-28] [INV-09] [INV-33] The load-errors notice in the shell (S0207, BL-0331; the owner's
 // picks P1a and P2a, scope S1 "Count with load errors (Recommended)", 2026-12-02): while a workspace is open the shell
-// reads `GET /api/w/{ws}/ledger/errors?limit=100` (a ledger query, read again when the ledger version moves); a total
+// reads `GET /api/w/{ws}/ops/ledger.errors?limit=100` (a ledger query, read again when the ledger version moves); a total
 // above 0 is the band notice "Your ledger has N errors." with Show details, which opens a dialog of the first 100
 // errors (file:line and the message, as text) with Copy and Close; no Learn more. Dismissed, it stays dismissed until
 // the count changes; a count of 0 and a switch withdraw it; a failed read shows nothing.
@@ -13,8 +13,8 @@ import { button, fakeServer, held, mountShell, routes, settle, unmountAll } from
 
 const A = 'aaaaaaaaaaaaaaaa'
 const B = 'bbbbbbbbbbbbbbbb'
-const ERRORS_A = `GET /api/w/${A}/ledger/errors`
-const VERSION_A = `GET /api/w/${A}/version`
+const ERRORS_A = `GET /api/w/${A}/ops/ledger.errors`
+const VERSION_A = `GET /api/w/${A}/ops/workspace.version`
 const ver = (n: number) => ({ ledger_version: `${String(n)}/sha256:${'a'.repeat(64)}` })
 
 afterEach(() => {
@@ -67,7 +67,7 @@ describe('[CAP-NOTIFY-SERVER] the load-errors notice', () => {
   it('reads the open workspace\'s errors, at most 100, and shows "Your ledger has N errors."', async () => {
     const server = await shell({ [ERRORS_A]: [errors(12)] })
     // S0207 verifier F3 (INV-10): the read asks for 100 errors, no more
-    const reads = server.urls.map((u) => new URL(u)).filter((u) => u.pathname === `/api/w/${A}/ledger/errors`)
+    const reads = server.urls.map((u) => new URL(u)).filter((u) => u.pathname === `/api/w/${A}/ops/ledger.errors`)
     expect(reads.map((u) => u.search)).toEqual(['?limit=100'])
     expect(band()).toEqual([expect.stringContaining('Your ledger has 12 errors.')])
     expect(band()[0]).toContain('Finzytrack shows what it could read.')
@@ -106,7 +106,7 @@ describe('[CAP-NOTIFY-SERVER] the load-errors notice', () => {
 
   it('a newer ledger reads the errors again; a new count shows again, a count of 0 withdraws it', async () => {
     const server = await shell({ [ERRORS_A]: [errors(2), errors(3, 2), errors(0, 3)], [VERSION_A]: [ver(2), ver(3)] })
-    const reads = () => server.gets(`/api/w/${A}/ledger/errors`)
+    const reads = () => server.gets(`/api/w/${A}/ops/ledger.errors`)
     expect(reads()).toBe(1)
     document.querySelector<HTMLButtonElement>('[role="status"] button[aria-label="Dismiss"]')?.click()
     window.dispatchEvent(new FocusEvent('focus'))
@@ -123,7 +123,7 @@ describe('[CAP-NOTIFY-SERVER] the load-errors notice', () => {
   it("a switch withdraws the notice and shows the new workspace's", async () => {
     await shell({
       [ERRORS_A]: [errors(5)],
-      [`GET /api/w/${B}/ledger/errors`]: [errors(7)],
+      [`GET /api/w/${B}/ops/ledger.errors`]: [errors(7)],
       'GET /api/switch': [S.IDLE, S.OPENED],
     })
     expect(band()).toEqual([expect.stringContaining('Your ledger has 5 errors.')])

@@ -11,16 +11,32 @@ root_packages =
 include_external_packages = True
 
 [importlinter:contract:kernel-layers]
+# S0228 (shared-layer §2.2): main → api → mcp → slices → ops → boot → workspaces → mirror → platform → domain; the
+# slices on one line are independent of each other (`|`), and a slice joins that line with its first operation.
 name = Kernel layers (ARCHITECTURE.md §2.4 rule 1)
 type = layers
 layers =
     app.main
     app.api
-    (app.boot)
+    (app.mcp)
+    app.status | app.query
+    app.ops
+    app.boot
     app.workspaces
     app.mirror
     app.platform
     app.domain
+
+[importlinter:contract:edge-reads-the-registry]
+# S0228 (shared-layer §2.2: "`api` and `mcp` read only the registry"): the edge generates every operation's route
+# from `app.main.REGISTRY`, handed to `create_app`; it never imports a slice's declarations or use cases.
+name = The edge reads only the registry (shared-layer §2.2)
+type = forbidden
+source_modules =
+    app.api
+forbidden_modules =
+    app.status
+    app.query
 
 [importlinter:contract:no-beancount]
 name = The main sidecar never imports Beancount (ADR-0054, INV-02)

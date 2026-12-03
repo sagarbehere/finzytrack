@@ -1,0 +1,146 @@
+"""An operation, declared as data (ADR-0073 decision 1; `design/specs/shared-layer.md` §2.1; S0228).
+
+Every durable action and read of the backend is an `Op`: named by what it does in the domain, versioned, of one kind,
+in one scope, with Pydantic input and output models (their `x-ft-type` annotations survive into every client) and the
+error codes it may raise. Its `run` is a plain function over an `OpContext` (`app.ops.context`), never a FastAPI or MCP
+object, so the HTTP route, the MCP tool and the built-in assistant are generated from the same declaration
+(`app.api.ops_routes`; the MCP adapter in S-M). A slice declares its operations in `<slice>/operations.py` and the
+composition root lists them in one explicit tuple (`app.main.REGISTRY`, checked by `app.ops.registry.Registry`).
+
+The fields are frozen (shared-layer §2.1): `name` (`area.verb[_object]`), `version`, `kind` (closed: `query`,
+`propose`, `stage`, `apply`), `scope` (`ledger`, `config`, `app`), `input`, `output`, `errors`, `agents`, `run`;
+`idempotent` follows from the kind. Two fields this file adds, each a policy the registry checks:
+
+- `transport`: a `query` is served as `GET` with its flat input in the query string, unless it carries free text that
+  does not belong in a URL (`query.sql`), declared `"post"`: `POST` with `x-ft-writes: none` (§2.3);
+- `joined`: concurrent calls of the same open share one run until it marks itself started (`OpContext.started`), so a
+  burst of requests holds at most two worker threads (S0205 verifier V1: the focus check, `workspace.version`). Only
+  an operation with no input fields may be joined (every caller asks the same question), and only one per registry,
+  since the open workspace's container holds one join (`app.workspaces.containers.CheckJoin`).
+"""
+
+from __future__ import annotations
+
+from collections.abc import Callable
+from dataclasses import dataclass
+from typing import TYPE_CHECKING, Final, Literal
+
+from pydantic import BaseModel
+
+from app.platform.errors import ErrorCode
+
+if TYPE_CHECKING:
+    from app.ops.context import OpContext
+
+__all__ = [
+    "APP_ERRORS",
+    "WORKSPACE_ERRORS",
+    "Caller",
+    "CallerKind",
+    "Kind",
+    "NoInput",
+    "Op",
+    "Scope",
+    "Transport",
+    "implied_errors",
+    "query",
+]
+
+type Kind = Literal["query", "propose", "stage", "apply"]
+type Scope = Literal["ledger", "config", "app"]
+type Transport = Literal["get", "post"]
+type CallerKind = Literal["window", "agent", "assistant"]
+
+APP_ERRORS: Final = frozenset({ErrorCode.VALIDATION_FAILED, ErrorCode.INTERNAL})
+"""What every operation may answer: its input refused, or a fault of ours."""
+WORKSPACE_ERRORS: Final = frozenset(
+    {
+        ErrorCode.VALIDATION_FAILED,
+        ErrorCode.INTERNAL,
+        ErrorCode.WORKSPACE_UNKNOWN,
+        ErrorCode.WORKSPACE_NOT_OPEN,
+        ErrorCode.MIRROR_UNAVAILABLE,
+    }
+)
+"""What a workspace operation also may answer: the gate's refusals, and "try again" when its open ended during the
+run (S0204)."""
+
+
+def implied_errors(scope: Scope) -> frozenset[str]:
+    """The codes the dispatcher itself may answer for an operation of `scope`, declared for it (shared-layer §2.1:
+    `errors` are the operation's own)."""
+    return APP_ERRORS if scope == "app" else WORKSPACE_ERRORS
+
+
+@dataclass(frozen=True, slots=True)
+class Caller:
+    """Who calls (shared-layer §2.1): the window, an outside agent over MCP, or the built-in assistant. `client` is the
+    client's own name, as claimed (never verified, T6); `conversation` the assistant's or agent's thread, if any."""
+
+    kind: CallerKind
+    client: str | None = None
+    conversation: str | None = None
+
+
+class NoInput(BaseModel, frozen=True, extra="forbid"):
+    """The input of an operation that takes none (besides the workspace in its address)."""
+
+
+@dataclass(frozen=True, slots=True)
+class Op[I: BaseModel, O: BaseModel]:
+    """One operation (the module's docstring)."""
+
+    name: str
+    version: int
+    kind: Kind
+    scope: Scope
+    summary: str
+    input: type[I]
+    output: type[O]
+    errors: tuple[ErrorCode, ...]
+    run: Callable[[OpContext, I], O]
+    agents: bool = True
+    transport: Transport = "get"
+    joined: bool = False
+
+    @property
+    def idempotent(self) -> bool:
+        """From the kind (§2.1): a query reads; a stage is keyed by its session; a repeated apply answers the change's
+        status; only a propose makes a new plan on each call."""
+        return self.kind != "propose"
+
+    @property
+    def method(self) -> Literal["GET", "POST"]:
+        return "GET" if self.kind == "query" and self.transport == "get" else "POST"
+
+    @property
+    def writes(self) -> Literal["ledger", "none"]:
+        """What a successful call changes (`x-ft-writes`): only `changes.apply` writes a ledger (§2.1)."""
+        return "ledger" if self.kind == "apply" else "none"
+
+    @property
+    def mcp_name(self) -> str:
+        """The MCP tool's name: the op's name with `.` as `_` (§2.3)."""
+        return self.name.replace(".", "_")
+
+    def all_errors(self) -> frozenset[str]:
+        """Every code this operation may answer: its own and its scope's implied ones."""
+        return implied_errors(self.scope) | frozenset(self.errors)
+
+
+def query[I: BaseModel, O: BaseModel](
+    *,
+    name: str,
+    version: int,
+    scope: Scope,
+    summary: str,
+    input: type[I],
+    output: type[O],
+    errors: tuple[ErrorCode, ...],
+    run: Callable[[OpContext, I], O],
+    agents: bool = True,
+    transport: Transport = "get",
+    joined: bool = False,
+) -> Op[I, O]:
+    """A `query` operation: reads the mirror or config, no effect (§2.1)."""
+    return Op(name, version, "query", scope, summary, input, output, errors, run, agents, transport, joined)

@@ -27,12 +27,14 @@ from app.api.routes import declare
 from app.api.workspace import open_workspace, workspace_router
 from app.boot.core import BootState, Recovering
 from app.boot.switching import SwitchView
+from app.main import REGISTRY
+from app.ops.registry import Registry
 from app.platform.engine_jobs.queue import QueueState, QuitFacts
 from app.platform.engine_jobs.text import QuitView, quit_view
 from app.platform.engine_supervision import Idle, SupervisionState
 from app.platform.errors import ErrorCode, error
 from app.platform.observability import Event
-from app.workspaces.access import Access, WorkspaceKey
+from app.workspaces.access import Access, Current, NotOpen, Open, WorkspaceKey
 from app.workspaces.switch import initial as initial_switch
 
 VERSION = "9.9.9-test"
@@ -43,9 +45,15 @@ CALLERS = Callers.loopback(PORT, TOKEN)
 """The callers the tests' apps admit (S0194): `Client` sends this Host and token on every request."""
 
 
-def create_app(container_factory: Any, routers: Sequence[APIRouter] | None = None) -> FastAPI:
-    """`app.api.create_app` admitting the tests' `Client` (S0194; `tests/api/test_callers.py` tests the gate)."""
-    return product_create_app(container_factory, routers, callers=CALLERS)
+def create_app(
+    container_factory: Any, routers: Sequence[APIRouter] | None = None, *, ops: Registry | None = None
+) -> FastAPI:
+    """`app.api.create_app` admitting the tests' `Client` (S0194; `tests/api/test_callers.py` tests the gate), serving
+    the product's operations (`app.main.REGISTRY`, S0228) unless `ops` names others, with a strict dispatcher: an
+    operation's undeclared error code fails the test (shared-layer §2.1)."""
+    return product_create_app(
+        container_factory, routers, callers=CALLERS, ops=REGISTRY if ops is None else ops, strict_ops=True
+    )
 
 
 class SequentialIds:
@@ -154,6 +162,16 @@ class FakeContainer:
     def workspace(self, key: str, /) -> Any:
         """The open workspace's container (S0204): the one a test put in `containers` for `key`, else none."""
         return self.containers.get(key)
+
+    def current_workspace(self) -> Current:
+        """The open workspace as the fake gate's fixed answer says (S0228, `workspaces.current`)."""
+        match self.workspaces.outcome:
+            case Open(key=key):
+                return Current(key, switching=False)
+            case NotOpen(open_workspace=key, switching=switching):
+                return Current(key, switching=switching)
+            case _:
+                return Current(None, switching=False)
 
 
 class Probe(BaseModel):

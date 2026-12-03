@@ -71,7 +71,7 @@ describe('[S0216] the dev launcher plugin', () => {
     const keys = Object.keys(proxy)
     expect(keys).toHaveLength(1)
     const route = new RegExp(keys[0] ?? '')
-    for (const path of ['/api/boot', '/api', '/health', '/mcp', '/api/w/x/ledger/errors?a=1', '/health?x']) {
+    for (const path of ['/api/boot', '/api', '/health', '/mcp', '/api/w/x/ops/ledger.errors?a=1', '/health?x']) {
       expect(route.test(path), path).toBe(true)
     }
     for (const path of ['/', '/apix', '/healthz', '/mcpx', '/src/main.ts', '/x/api/boot', '/@vite/client']) {

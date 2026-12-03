@@ -1,6 +1,6 @@
 // [BL-0323] [CAP-DATA-EXTERNAL-EDIT] [INV-33] The focus check against the run's real sidecar and engine (S0206; the
 // owner's "F2: on focus and ⌘R (Recommended)", 2026-12-01; S0205 built the route): when the window gains focus and
-// on ⌘R, the shell asks `GET /api/w/{ws}/version`; an edit made outside the app (here: a comment appended to the
+// on ⌘R, the shell asks `GET /api/w/{ws}/ops/workspace.version`; an edit made outside the app (here: a comment appended to the
 // demo's ledger, as an editor would) is seen by the next check as a newer `ledger_version`, and the page stays as it
 // was (no reload, no dialog). Driven by the keyboard (⌘R); the focus is the window's own event.
 import { appendFileSync, readFileSync, writeFileSync } from 'node:fs'
@@ -15,7 +15,9 @@ const generation = (version: string) => Number(version.slice(0, version.indexOf(
 
 /** The next answer of the focus check, after `act`. */
 async function nextCheck(page: Page, act: () => Promise<void>): Promise<string> {
-  const answer: Promise<Response> = page.waitForResponse((r) => /\/api\/w\/[0-9a-f]{16}\/version$/.test(r.url()))
+  const answer: Promise<Response> = page.waitForResponse((r) =>
+    /\/api\/w\/[0-9a-f]{16}\/ops\/workspace\.version$/.test(r.url()),
+  )
   await act()
   const r = await answer
   expect(r.status()).toBe(200)

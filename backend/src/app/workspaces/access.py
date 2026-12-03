@@ -18,7 +18,7 @@ from typing import Protocol
 
 from app.workspaces.format.registry import WorkspaceKey
 
-__all__ = ["Access", "NoWorkspaces", "NotOpen", "Open", "Unknown", "WorkspaceAccess", "WorkspaceKey"]
+__all__ = ["Access", "Current", "NoWorkspaces", "NotOpen", "Open", "Unknown", "WorkspaceAccess", "WorkspaceKey"]
 
 
 @dataclass(frozen=True, slots=True)
@@ -45,6 +45,17 @@ type Access = Open | Unknown | NotOpen
 """No "not ready" answer since S0205 (owner, 2026-12-01: "W1: refuse the open (Recommended)"; ADR-0015 amendment): an
 open whose mirror could not be published is refused, so the open workspace is always served. `WORKSPACE_NOT_READY
 {WARMING}` is the save's and the preview's own answer while the published generation is stale (publish.md §7)."""
+
+
+@dataclass(frozen=True, slots=True)
+class Current:
+    """The instance's open workspace (`key`; None: none is) and whether a switch or an open is under way
+    (`switching`): what an agent asks first (`workspaces.current`, S0228; shared-layer §4.2). It names a workspace to
+    address, never one a request is served in instead of the one it names (ADR-0018). Known gap (BL-0385): during the
+    boot's first open, before its load ends, `switching` is False (`OpenWorkspace.current`)."""
+
+    key: WorkspaceKey | None
+    switching: bool
 
 
 class WorkspaceAccess(Protocol):

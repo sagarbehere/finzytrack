@@ -32,7 +32,7 @@ from collections.abc import Callable, Sequence
 from typing import Protocol
 
 from app.platform.engine_jobs.scheduler import Outcome
-from app.workspaces.access import Access
+from app.workspaces.access import Access, Current
 from app.workspaces.open_record import (
     Effect,
     Event,
@@ -48,6 +48,7 @@ from app.workspaces.open_record import (
     ToldStayed,
     WorkspaceLoaded,
     access,
+    current,
     initial,
     transition,
 )
@@ -101,6 +102,20 @@ class OpenWorkspace:
 
     def access(self, key: str) -> Access:
         return access(self._record.phase, key, registered=self._registry.registered(key))
+
+    def current(self) -> Current:
+        """The open workspace, as the gate serves it now (S0228, `workspaces.current`); in memory, no wait. A key the
+        gate would refuse is never named: the open of a new folder (the boot's, or a switch's) is served by the record
+        before the registry holds its row (`app.boot.opening`, step 3), and until then the gate answers
+        `WORKSPACE_UNKNOWN` for it. That open has not ended yet (it is undone when the row cannot be written), so the
+        answer is "none open, an open under way": `Current(None, switching=True)` (S0228 verifier V1). Known gap
+        (S0228 round 2, F1; BL-0385, fixed in S0230): during the boot's first open, before its load ends
+        (`WorkspaceLoaded`), the record is shut with no switch, so this answers `Current(None, switching=False)`
+        although an open is under way; a switch's open before its load answers `switching=True`."""
+        now = current(self._record.phase)
+        if now.key is not None and not self._registry.registered(now.key):
+            return Current(None, switching=True)
+        return now
 
     def handle(self, event: Event) -> tuple[Effect, ...]:
         if self._app_problem and isinstance(event, WorkspaceLoaded):

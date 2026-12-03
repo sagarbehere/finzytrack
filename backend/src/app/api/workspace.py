@@ -10,7 +10,9 @@ open one; otherwise the request is refused before anything of the route runs, so
 - there is no "not ready" refusal since S0205 (ADR-0015 amendment of 2026-12-01: an open whose mirror could not be
   published is refused, so the open workspace is always served; never recovering either: ADR-0063 decision 2).
 
-A gate that answers "open" for another key than the one named is a bug; the request fails closed as `INTERNAL`.
+A gate that answers "open" for another key than the one named is a bug; the request fails closed as `INTERNAL`. The rule
+itself (`served`) lives in `app.ops.gate` since S0228: the operations dispatcher asks it again before and after each
+operation's run.
 
 Every workspace route is a `GatedRoute`, made by `workspace_router()`: the gate runs as soon as the route matched,
 before the body is read and before any dependency, so a refused request runs nothing of the route (S0046 verifier F1,
@@ -28,14 +30,21 @@ from fastapi import APIRouter, Depends, Path, Request, Response
 from fastapi.routing import APIRoute
 
 from app.api.envelope import context_of
-from app.platform.errors import ErrorCode, WorkspaceNotOpenDetails, error
-from app.workspaces.access import Access, NotOpen, Open, Unknown, WorkspaceKey
+from app.ops.gate import GateAnsweredForAnotherWorkspace, served
+from app.workspaces.access import WorkspaceKey
+
+__all__ = [
+    "PREFIX",
+    "GateAnsweredForAnotherWorkspace",
+    "GatedRoute",
+    "NotAdmitted",
+    "admit",
+    "open_workspace",
+    "served",
+    "workspace_router",
+]
 
 PREFIX = "/api/w/{ws}"
-
-
-class GateAnsweredForAnotherWorkspace(RuntimeError):
-    """The gate answered "open" for a key other than the one the request named."""
 
 
 class NotAdmitted(RuntimeError):
@@ -51,20 +60,6 @@ def admit(request: Request) -> WorkspaceKey:
     key = served(ctx.container.workspaces.access(ws), ws)
     ctx.workspace_id = key
     return key
-
-
-def served(access: Access, ws: str) -> WorkspaceKey:
-    """The key `ws` when the gate's answer `access` serves it; else raises the refusal. The gate's own rule, asked
-    again by a route after its work (S0204: a read that ended after its workspace's open ended is refused)."""
-    match access:
-        case Open(key=key) if key == ws:
-            return key
-        case Open():
-            raise GateAnsweredForAnotherWorkspace
-        case Unknown():
-            raise error(ErrorCode.WORKSPACE_UNKNOWN)
-        case NotOpen(open_workspace=open_key, switching=switching):
-            raise error(ErrorCode.WORKSPACE_NOT_OPEN, WorkspaceNotOpenDetails(open_key, switching))
 
 
 class GatedRoute(APIRoute):

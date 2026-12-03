@@ -45,7 +45,7 @@ from typing import Any, Literal
 from app.domain.errors import DomainError
 from app.platform.engine_jobs.recovery import Report, blocking_for
 from app.platform.engine_jobs.scheduler import Done, Failed, Outcome
-from app.workspaces.access import Access, NotOpen, Open, Unknown, WorkspaceKey
+from app.workspaces.access import Access, Current, NotOpen, Open, Unknown, WorkspaceKey
 
 type RefusalReason = Literal[
     "not_recovered",  # no recover-all ran in this shut period (INV-32)
@@ -356,3 +356,15 @@ def access(phase: Phase, key: str, *, registered: bool) -> Access:
             return NotOpen(None, switching=True)
         case Shut(switching=switching):
             return NotOpen(None, switching=switching)
+
+
+def current(phase: Phase) -> Current:
+    """The open workspace and whether a switch is under way, as the gate would answer any registered key (S0228:
+    `workspaces.current`; the same phases as `access`)."""
+    match phase:
+        case Serving(key=open_key):
+            return Current(open_key, switching=False)
+        case Closing():
+            return Current(None, switching=True)
+        case Shut(switching=switching):
+            return Current(None, switching=switching)

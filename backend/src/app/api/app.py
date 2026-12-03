@@ -1,6 +1,7 @@
 """The app factory (ARCHITECTURE.md §2.3: `create_app(container_factory) -> FastAPI`; ADR-0038).
 
-Builds the FastAPI app around the given routers (the product's by default): the caller gate (S0194: only the
+Builds the FastAPI app around the given routers (the product's by default) and the registry's operations
+(S0228): the caller gate (S0194: only the
 window's own requests, by `Host` and shell token, reach anything), the edge middleware, the error handlers,
 the error envelope as every operation's `default` answer, and the route-scope check, which refuses a misdeclared
 route here. It does no I/O and serves nothing itself; `app.main` serves it with uvicorn (S0048). FastAPI's own
@@ -20,8 +21,10 @@ from starlette.exceptions import HTTPException
 from app.api.callers import CallerGate, Callers
 from app.api.container import ContainerFactory
 from app.api.errors import Edge, error_envelope_model, on_domain_error, on_http_error, on_validation_error
+from app.api.ops_routes import ops_routers
 from app.api.routes import RouteScopeError, product_routers, route_scope_problems
 from app.domain.errors import DomainError
+from app.ops.registry import Registry
 
 DISTRIBUTION = "finzytrack-backend"
 
@@ -35,9 +38,17 @@ def no_telemetry() -> TelemetryConfig:
 
 
 def create_app(
-    container_factory: ContainerFactory, routers: Sequence[APIRouter] | None = None, *, callers: Callers
+    container_factory: ContainerFactory,
+    routers: Sequence[APIRouter] | None = None,
+    *,
+    callers: Callers,
+    ops: Registry,
+    strict_ops: bool = False,
 ) -> FastAPI:
-    """`callers` has no default: an app is never built without saying who may call it (S0194, `app.api.callers`)."""
+    """`callers` has no default: an app is never built without saying who may call it (S0194, `app.api.callers`).
+    `ops` neither: every operation of the registry is served at its generated route (S0228, `app.api.ops_routes`), and
+    an app is never built without saying which (an empty `Registry(())` serves none). `strict_ops` (tests): an
+    operation's undeclared error code raises instead of answering `INTERNAL`."""
     app = FastAPI(
         title="Finzytrack",
         version=version(DISTRIBUTION),
@@ -50,7 +61,8 @@ def create_app(
     )
     error_envelope = error_envelope_model()
     default = {"model": error_envelope, "description": "An error, in the envelope (ARCHITECTURE.md §6)."}
-    for router in product_routers() if routers is None else routers:
+    chosen = (*(product_routers() if routers is None else routers), *ops_routers(ops, strict=strict_ops))
+    for router in chosen:
         app.include_router(router, responses={"default": default})
     app.add_exception_handler(DomainError, on_domain_error)
     app.add_exception_handler(RequestValidationError, on_validation_error)

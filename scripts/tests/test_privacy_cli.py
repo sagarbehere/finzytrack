@@ -19,6 +19,8 @@ import unittest
 from pathlib import Path
 
 SCRIPT = Path(__file__).resolve().parents[1] / "privacy_scan.py"
+sys.path.insert(0, str(SCRIPT.parent))
+import git_env  # noqa: E402
 FINDING = "contact: " + "someone.real" + "@" + "gmail.com\n"
 CLEAN = "contact: the owner, by the issue tracker\n"
 
@@ -33,7 +35,7 @@ class PrivacyScanExitCodes(unittest.TestCase):
         self.env = {**os.environ, "GIT_CONFIG_NOSYSTEM": "1", "GIT_CONFIG_GLOBAL": str(base / "gitconfig"),
                     "GIT_AUTHOR_NAME": "t", "GIT_AUTHOR_EMAIL": "t@example.com", "GIT_COMMITTER_NAME": "t",
                     "GIT_COMMITTER_EMAIL": "t@example.com", "FT_PRIVACY_DENYLIST": str(base / "no-denylist")}
-        for k in ("GIT_DIR", "GIT_WORK_TREE", "GIT_INDEX_FILE", "GIT_NO_REPLACE_OBJECTS"):
+        for k in (*git_env.LOCATING, *git_env.KEPT):  # S0229: every variable that points git at a repository
             self.env.pop(k, None)
         self.git("init", "-q", "-b", "next")
         self.write("README.md", "hello\n")

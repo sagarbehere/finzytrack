@@ -3,7 +3,9 @@
 
 Runs the check-script meta-tests (in parallel, `scripts/run_meta_tests.py`), the invariant and capability checks,
 and the privacy scan over files changed in the working tree, and fails when this clone's git hooks are not
-installed (S0031, the M0 gate red team L2: without `core.hooksPath = .githooks` no commit or push is checked). Exit
+installed (S0031, the M0 gate red team L2: without `core.hooksPath = .githooks` no commit or push is checked). It
+clears git's repository-locating variables first (S0229, `scripts/git_env.py`), so no test reaches a real repository
+through them. Exit
 2 sends the failures back to the agent once; when the hook has already asked for a fix (stop_hook_active), it lets
 the session stop and only prints the problems.
 
@@ -49,6 +51,18 @@ def load_timer():
     finally:
         sys.path.pop(0)
     return gate_timer
+
+
+def clear_git_locating() -> None:
+    """S0229 (the escape of 2026-12-03): clear git's repository-locating variables (`scripts/git_env.py` of the
+    repository this hook file is in) before any check or test starts, so a test's git reaches only the repository it
+    names, never the one a GIT_DIR in this hook's environment points at."""
+    sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "scripts"))
+    try:
+        import git_env  # noqa: PLC0415 (from the repo's scripts/, found at run time)
+    finally:
+        sys.path.pop(0)
+    git_env.scrub()
 
 
 def changed_files() -> list[str]:
@@ -144,6 +158,7 @@ def run_checks(timer, deadline: float) -> list[str]:
 
 def check(event: dict) -> list[str]:
     deadline = time.monotonic() + BACKSTOP_S
+    clear_git_locating()
     timer = load_timer()
     # The checks run in sessions of their own: when the harness ends this hook (SIGTERM, SIGHUP), the interrupt
     # stops the running check's process group, as in `gate_timer.py run` (S0034 verifier round 2 F4).

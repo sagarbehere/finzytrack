@@ -19,6 +19,7 @@ from unittest import mock
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 import gate_timer as gt  # noqa: E402
+import git_env  # noqa: E402
 
 PY = sys.executable
 REPO = Path(__file__).resolve().parents[2]
@@ -152,7 +153,7 @@ class Timed(unittest.TestCase):
     def setUp(self) -> None:
         self.tmp = tempfile.TemporaryDirectory()
         self.repo = Path(self.tmp.name) / "r"
-        subprocess.run(["git", "init", "-q", str(self.repo)], check=True)
+        subprocess.run(["git", "init", "-q", str(self.repo)], check=True, env=git_env.isolated())
         self.times = self.repo / ".git/finzytrack/times-t.json"
 
     def tearDown(self) -> None:
@@ -166,7 +167,7 @@ class Timed(unittest.TestCase):
         self.assertFalse(gt.timed(self.repo, "t", "bad", [PY, "-c", "raise SystemExit(1)"], capture=True).passed)
         self.assertEqual(list(self.history()), ["ok"])
         status = subprocess.run(["git", "-C", str(self.repo), "status", "--porcelain", "--ignored"],
-                                capture_output=True, text=True, check=True).stdout
+                                capture_output=True, text=True, check=True, env=git_env.isolated()).stdout
         self.assertEqual(status, "")
 
     def test_a_check_far_over_its_history_is_stopped_and_reported_with_the_numbers(self) -> None:
@@ -205,7 +206,7 @@ class Cli(unittest.TestCase):
     def setUp(self) -> None:
         self.tmp = tempfile.TemporaryDirectory()
         self.repo = Path(self.tmp.name) / "r"
-        subprocess.run(["git", "init", "-q", str(self.repo)], check=True)
+        subprocess.run(["git", "init", "-q", str(self.repo)], check=True, env=git_env.isolated())
         self.script = Path(gt.__file__).resolve()
 
     def tearDown(self) -> None:
@@ -213,7 +214,7 @@ class Cli(unittest.TestCase):
 
     def cli(self, *args: str, env: dict | None = None) -> subprocess.CompletedProcess[str]:
         return subprocess.run([PY, str(self.script), *args], cwd=self.repo, capture_output=True, text=True,
-                              env={**os.environ, **(env or {})}, timeout=120)
+                              env={**git_env.scrubbed(), **(env or {})}, timeout=120)
 
     def test_run_exit_codes(self) -> None:
         self.assertEqual(self.cli("run", "pre-push", "ok", "true").returncode, 0)
@@ -276,7 +277,7 @@ class SizeDependent(unittest.TestCase):
     def setUp(self) -> None:
         self.tmp = tempfile.TemporaryDirectory()
         self.repo = Path(self.tmp.name) / "r"
-        subprocess.run(["git", "init", "-q", str(self.repo)], check=True)
+        subprocess.run(["git", "init", "-q", str(self.repo)], check=True, env=git_env.isolated())
         self.times = self.repo / ".git/finzytrack/times-pre-push.json"
         self.times.parent.mkdir(parents=True)
         self.times.write_text(json.dumps({gt.check_key(self.LABEL): [0.1] * gt.N}))  # a limit of FLOOR_S
@@ -310,7 +311,7 @@ class SizeDependent(unittest.TestCase):
             self.assertIn(f"no command after {gt.SIZE_DEPENDENT}", err.getvalue())
 
     def test_the_report_says_which_checks_have_no_limit(self) -> None:
-        env = {**os.environ, "FT_GATE_RUN": "push-1"}
+        env = {**git_env.scrubbed(), "FT_GATE_RUN": "push-1"}
         script = str(Path(gt.__file__).resolve())
         for args in ([self.LABEL, gt.SIZE_DEPENDENT, "true"], ["invariants", "true"]):
             subprocess.run([PY, script, "run", "pre-push", *args], cwd=self.repo, env=env, check=True, timeout=120)
@@ -342,7 +343,7 @@ class Signals(unittest.TestCase):
     def setUp(self) -> None:
         self.tmp = tempfile.TemporaryDirectory()
         self.repo = Path(self.tmp.name) / "r"
-        subprocess.run(["git", "init", "-q", str(self.repo)], check=True)
+        subprocess.run(["git", "init", "-q", str(self.repo)], check=True, env=git_env.isolated())
 
     def tearDown(self) -> None:
         self.tmp.cleanup()

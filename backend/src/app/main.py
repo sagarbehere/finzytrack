@@ -98,6 +98,7 @@ from app.boot.opening import BootOpener, boot_target
 from app.boot.sequence import Boot
 from app.boot.switching import Switcher
 from app.domain.text import UntrustedText
+from app.ops.registry import Registry
 from app.platform.adapters.app_folder import AppFolder, AppFolderRefusal
 from app.platform.adapters.app_folder import prepare as prepare_app_folder
 from app.platform.adapters.clock import SystemClock
@@ -131,6 +132,9 @@ from app.platform.observability import (
 )
 from app.platform.observability.events import ENGINE_STDERR
 from app.platform.plans import PlanStore
+from app.query import operations as query
+from app.status import operations as status
+from app.workspaces.access import Current
 from app.workspaces.containers import Checks, GenerationFloors, WorkspaceContainer, WorkspaceSlot
 from app.workspaces.format.registry import REGISTRY_FILE
 from app.workspaces.open_record import Refused
@@ -180,6 +184,14 @@ class UserContainer:
 
     def workspace(self, key: str, /) -> WorkspaceContainer | None:
         return self.slot.workspace(key)
+
+    def current_workspace(self) -> Current:
+        return self.workspaces.current()
+
+
+REGISTRY = Registry(status.OPERATIONS + query.OPERATIONS)
+"""Every operation the product serves (S0228; shared-layer §2.2): one explicit tuple of each slice's declarations,
+checked once at import (`app.ops.registry`). A slice adds its `OPERATIONS` here."""
 
 
 def _folder(text: str) -> Path:
@@ -353,7 +365,7 @@ def build_user_container(args: Args, folder: AppFolder, log: EventSink, app_vers
     # The open workspace's container (S0204): the record tells the slot each open and close, as it tells the queue and
     # the plan store, so a workspace is served only while its container exists (ADR-0063)
     floors = GenerationFloors(registry)
-    # S0205: each open's container runs the focus check through the queue (`GET /api/w/{ws}/version`)
+    # S0205: each open's container runs the focus check through the queue (the operation `workspace.version`)
     checks = Checks(jobs, clock, args.app_local_data.resolve())
     slot = WorkspaceSlot(args.app_cache.resolve(), floors, checks)  # the folder the engine publishes under
     workspaces = OpenWorkspace(
@@ -609,7 +621,7 @@ def main(argv: list[str] | None = None) -> int:
         user.boot.start(user.jobs.start(hold_window=True))  # the boot ends its window (S0184)
         with bind(args.port) as sock:
             callers = Callers.loopback(bound_address(sock)[1], token)  # this port's two names and the token
-            config = server_config(create_app(lambda: user, callers=callers), sock)
+            config = server_config(create_app(lambda: user, callers=callers, ops=REGISTRY), sock)
             config.load()  # a configuration uvicorn refuses fails here, before the handshake
             server = ApiServer(config)
             stop.attach(server)

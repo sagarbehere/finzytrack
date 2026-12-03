@@ -340,6 +340,20 @@ MIRROR_READ_UNAVAILABLE = Event(
 """A workspace route's mirror read was answered `MIRROR_UNAVAILABLE` (S0204, BL-0126): nothing was read, nothing is
 rebuilt for it (ADR-0015). The line carries the request's id as `correlation_id` and the workspace as `ws`."""
 
+# -- The operations dispatcher (S0228; design/specs/shared-layer.md §2.1) ---------------------------------------------
+
+OP_UNDECLARED_ERROR = Event(
+    "op.undeclared_error",
+    "error",
+    "ops",
+    (
+        Field("op", Kind.ID),  # the operation's name (`area.verb`, from the registry)
+        Field("code", Kind.ID),  # the registry code it raised and did not declare
+    ),
+)
+"""An operation raised an error code it does not declare (shared-layer §2.1: production answers it `INTERNAL`; tests
+and the strict dispatcher raise instead). The line carries the request's id as `correlation_id`."""
+
 # -- The engine job scheduler (S0058; ARCHITECTURE.md §6.3: the job runner is one of the three catch-all places) -----
 
 JOB_INTERNAL_ERROR = Event(
@@ -776,6 +790,7 @@ EVENTS = (
     ENGINE_CLOSED,
     API_INTERNAL_ERROR,
     MIRROR_READ_UNAVAILABLE,
+    OP_UNDECLARED_ERROR,
     JOB_INTERNAL_ERROR,
     REBUILD_LOADED,
     REBUILD_NOT_LOADED,

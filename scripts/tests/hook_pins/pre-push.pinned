@@ -31,12 +31,18 @@ if ! ranges="$(printf '%s\n' "$refs" | python3 scripts/check_push.py "$remote_na
   exit 1
 fi
 head_at_start="$(git rev-parse HEAD)"
+# The repository's git config now; the last step fails when it changed during the checks (S0229).
+config_at_start="$(python3 scripts/check_push.py --config-digest)"
 # S0105 (BL-0078): each test runner writes a JUnit report here; after the last runner, check_invariants.py --ran proves
 # that every test file an enforced invariant names ran at least one test and skipped none.
 reports="$(mktemp -d)"
 
 fail=0
 # S0034: the timer exits 0 only for a check that ran and passed; the canary fails the push if it passes `false`.
+# S0229 (the escape of 2026-12-03): in a linked worktree git runs this hook with an absolute GIT_DIR; a test's
+# `git -C <scratch> init` and `git config` then wrote into this repository. The timer starts every check without
+# git's repository-locating variables (scripts/git_env.py; GIT_NO_REPLACE_OBJECTS stays exported), and check_push.py
+# above refused a GIT_DIR that names another repository than the one found from this tree's root.
 run() { local label="$1"; shift; if ! python3 scripts/gate_timer.py run pre-push "$label" "$@"; then echo "pre-push: FAILED: $label" >&2; fail=1; fi; }
 if ! bash -c "! python3 scripts/gate_timer.py run pre-push canary false"; then echo "pre-push: FAILED: the check timer passed a failing check" >&2; fail=1; fi
 
@@ -138,10 +144,11 @@ if [[ "$mode" != "mid-slice" ]]; then
   fi
 fi
 # Last (S0031 verifier F3): HEAD and the tree are still what the checks started on; a process that changed the
-# tree during the checks changed what they tested. With the tree unchanged, a full or docs run whose every check
-# passed records HEAD as this clone's green commit (S0172; check_push.py --record).
+# tree during the checks changed what they tested, and the repository's git config is what it was (S0229). With the
+# tree unchanged, a full or docs run whose every check passed records HEAD as this clone's green commit (S0172;
+# check_push.py --record).
 # Information only (it never fails): this push's check times against their usual times, and the total (S0034).
 run "check times" python3 scripts/gate_timer.py report pre-push
-run "tree unchanged during the checks" python3 scripts/check_push.py --still "$head_at_start" --record "$mode"
+run "tree unchanged during the checks" python3 scripts/check_push.py --still "$head_at_start" --record "$mode" --config "$config_at_start"
 rm -rf "$reports"
 exit "$fail"

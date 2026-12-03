@@ -38,7 +38,7 @@ function setup(versions: (number | null)[]) {
   return { api, tracker, invalidated, urls }
 }
 
-const errorsPath = '/api/w/{ws}/ledger/errors' as const
+const errorsPath = '/api/w/{ws}/ops/ledger.errors' as const
 const params = { path: { ws: KEY }, query: {} }
 
 describe('[BL-0323] the API layer and the ledger version', () => {

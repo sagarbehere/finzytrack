@@ -95,7 +95,7 @@ def test_a_container_exists_exactly_while_its_workspace_is_open() -> None:
 
 def test_the_container_is_there_when_the_gate_starts_serving() -> None:
     """The slot is told before the record publishes the open, so the gate never serves a workspace without its
-    container (`app.api.ledger` answers `INTERNAL` for that, never reads)."""
+    container (the dispatcher, `app.ops.dispatcher`, answers `INTERNAL` for that, never reads)."""
     floors = GenerationFloors(Keys(A))
     slot = WorkspaceSlot(CACHE, floors)
     served: list[object] = []

@@ -16,8 +16,11 @@ from pathlib import Path
 
 import pytest
 
+from app.ops.op import Caller, Op
+from app.ops.registry import Registry
 from app.platform.observability.events import Event, Field
 from app.platform.state_registry import REGISTRY, StateEntry
+from app.query.surface import SurfaceColumn, SurfaceTable
 
 SRC = Path(__file__).resolve().parents[2] / "src"
 # Calls whose result cannot change. Adding one is a reviewed change to this list (EP-04).
@@ -27,7 +30,9 @@ CONTAINER_CALLS = frozenset({"frozenset", "tuple"})
 # Frozen, slotted records of this tree, immutable only when every argument is (S0035: the registry's own entries,
 # `StateEntry`, a frozen dataclass of strings; before its first entry the registry was `()`. S0039: the event
 # registry's `Event` and `Field`, frozen dataclasses of strings, enums, frozensets and tuples of `Field`).
-RECORD_CALLS = frozenset({"StateEntry", "Event", "Field"})
+# S0228: the operations kernel's records: an operation (`Op`), the caller, the registry (its own check runs when it is
+# made) and the generated mirror surface's tables and columns, each a frozen, slotted dataclass.
+RECORD_CALLS = frozenset({"StateEntry", "Event", "Field", "Op", "Caller", "Registry", "SurfaceTable", "SurfaceColumn"})
 # In a class body, a per-instance default is not class state.
 CLASS_CALLS = frozenset({"field", "dataclasses.field"})
 # Memoizing decorators by their last name part, wherever imported from (functools, cachetools, ...).
@@ -357,7 +362,16 @@ def test_immutable_values_pass(source: str) -> None:
 
 def test_the_record_calls_are_frozen_slotted_dataclasses() -> None:
     """RECORD_CALLS trusts a call by its name; each name must be a frozen, slotted record of this tree."""
-    records = {"StateEntry": StateEntry, "Event": Event, "Field": Field}
+    records: dict[str, type] = {
+        "StateEntry": StateEntry,
+        "Event": Event,
+        "Field": Field,
+        "Op": Op,
+        "Caller": Caller,
+        "Registry": Registry,
+        "SurfaceTable": SurfaceTable,
+        "SurfaceColumn": SurfaceColumn,
+    }
     assert set(records) == RECORD_CALLS
     for name, cls in records.items():
         assert is_dataclass(cls), name

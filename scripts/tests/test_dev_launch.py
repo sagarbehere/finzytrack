@@ -25,6 +25,7 @@ sys.path.insert(0, str(REPO / "scripts"))
 sys.path.insert(0, str(REPO / "scripts" / "oracle"))
 
 import copies  # noqa: E402
+import git_env  # noqa: E402
 import dev_launch  # noqa: E402
 
 
@@ -80,7 +81,7 @@ class RefuseLiveDataTest(FakeLiveMixin):
         plain, under_git = self.top / "plain", self.top / "under-git"
         plain.mkdir()
         under_git.mkdir()
-        subprocess.run(["git", "init", "-q", str(under_git)], check=True)  # noqa: S603, S607
+        subprocess.run(["git", "init", "-q", str(under_git)], check=True, env=git_env.isolated())  # noqa: S603, S607
         for ok in (plain, under_git, under_git / "books", self.top / "new", self.legacy, copies.REPO, self.home / "x"):
             with self.subTest(ok=ok):
                 self.assertIsNone(copies.refuse_live_data(ok))

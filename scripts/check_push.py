@@ -17,7 +17,11 @@ so this script refuses the push unless:
   - no replacement object or graft changes what git shows (S0031 verifier F2): with a `refs/replace/*` ref or
     `info/grafts`, every local read (checkout, status, rev-list, cat-file) can see other objects than the ones
     `git push` sends, so either one refuses the push; every git read here also runs with replacements off
-    (the hooks export GIT_NO_REPLACE_OBJECTS=1 too).
+    (the hooks export GIT_NO_REPLACE_OBJECTS=1 too);
+  - git's environment names the git folder found from this folder (S0229): inside a linked worktree git gives the
+    hook an absolute GIT_DIR, and every check starts without it (`scripts/gate_timer.py`), so a GIT_DIR or a
+    GIT_WORK_TREE that names another repository is refused. The comparison is of git folders: GIT_COMMON_DIR,
+    GIT_OBJECT_DIRECTORY or GIT_INDEX_FILE aimed elsewhere pass here and fail the HEAD and tree checks instead.
 A ref deletion pushes no commit and is let through here (the guard hook refuses deletions by agents).
 
 On success it prints one line per pushed ref for `check_staged.py --range` and `privacy_scan.py --range`:
@@ -35,7 +39,11 @@ On success it prints one line per pushed ref for `check_staged.py --range` and `
 With `--still HEAD_SHA` (the last step of the pre-push hook, S0031 verifier F3) it checks only that HEAD is still
 HEAD_SHA and the tree is still clean: another process (a parallel agent, an editor's autosave) that changed the
 tree during the ~90 s of checks changed what they tested. Stated limit: a change made and undone between the two
-checks is not seen.
+checks is not seen. With `--config DIGEST` (S0229, the escape of 2026-12-03) it also checks that the repository's
+git config files (the common `config` and this worktree's `config.worktree`) still have the bytes whose digest
+`--config-digest` printed at the start of the checks: a test that reached the real repository through git's
+environment once set `core.bare = true` and a `[user]` there. Stated limit: a change made and undone during the checks,
+and a change to any other file of the git folder, are not seen.
 
 With `--mode` (S0141, BL-0308; owner, 2026-11-21: "I'm accepting the inbox note as written", change C) it reads the
 pre-push lines on stdin and prints the gate's mode, `mid-slice` or `full`, and always exits 0. It prints `mid-slice`
@@ -77,7 +85,8 @@ later write failure of the same run could hide; a tool environment changed witho
 
 Usage (from .githooks/pre-push):  python3 scripts/check_push.py <remote> [<push url>] < <pre-push stdin>
                                   python3 scripts/check_push.py --mode < <pre-push stdin>
-                                  python3 scripts/check_push.py --still <HEAD sha> [--record <mode>]
+                                  python3 scripts/check_push.py --config-digest
+                                  python3 scripts/check_push.py --still <HEAD sha> [--record <mode>] [--config <digest>]
 Exit 0 = lines printed (maybe none), 1 = refused.
 """
 
@@ -89,6 +98,8 @@ import subprocess
 import sys
 from dataclasses import dataclass
 from pathlib import PurePosixPath
+
+import git_env  # S0229: git's repository-locating variables
 
 ZERO = "0" * 40
 SHA = re.compile(r"^[0-9a-f]{40}$")
@@ -144,6 +155,23 @@ def git(*args: str, check: bool = True) -> str:
     if check and proc.returncode != 0:
         raise RuntimeError(f"git {' '.join(args[:3])}: {proc.stderr.strip()[-300:]}")
     return proc.stdout if proc.returncode == 0 else ""
+
+
+def git_dir_elsewhere() -> str | None:
+    """S0229: every check starts without git's repository-locating variables (`scripts/gate_timer.py`) and finds the
+    repository from this folder; None when that is the git folder git named for this hook (its GIT_DIR in a linked
+    worktree), else the refusal."""
+
+    def found(env: dict[str, str]) -> str | None:
+        proc = subprocess.run(["git", "rev-parse", "--absolute-git-dir"], capture_output=True, text=True, env=env)
+        out = proc.stdout.strip()
+        return os.path.realpath(out) if proc.returncode == 0 and out else None
+
+    named, here = found(dict(os.environ)), found(git_env.scrubbed())
+    if named is not None and named == here:
+        return None
+    return (f"git's environment names another git folder ({named or '?'}) than this folder's ({here or '?'}); the "
+            "checks start without it, so they would read another repository. Push from the work tree you push")
 
 
 def commit_of(sha: str) -> str | None:
@@ -254,12 +282,25 @@ def _is_ancestor(a: str, b: str) -> bool:
 def main(argv: list[str] | None = None, stdin: str | None = None) -> int:
     argv = sys.argv[1:] if argv is None else argv
     if argv[:1] == ["--still"]:
-        record_mode = argv[3] if len(argv) == 4 and argv[2] == "--record" else None
-        return still(argv[1] if len(argv) > 1 else "", record_mode)
+        options = dict(zip(argv[2::2], argv[3::2], strict=False))
+        if len(argv) % 2 or set(options) - {"--record", "--config"}:  # S0229: a misspelt option is no silent pass
+            print(f"pre-push: refused: check_push.py --still: unknown arguments {argv[2:]}", file=sys.stderr)
+            return 1
+        return still(argv[1] if len(argv) > 1 else "", options.get("--record"), options.get("--config"))
+    if argv == ["--config-digest"]:
+        try:
+            print(config_digest())
+        except (OSError, RuntimeError) as exc:
+            print(f"pre-push: refused: cannot read the repository's git config: {exc}", file=sys.stderr)
+            return 1
+        return 0
     if argv[:1] == ["--mode"]:
         return print_mode(stdin)
     remote = (argv[1] if len(argv) > 1 and argv[1] else argv[0]) if argv else ""  # the push URL when git gives it
     refs, problems = parse_refs(sys.stdin.read() if stdin is None else stdin)
+    elsewhere = git_dir_elsewhere()
+    if elsewhere:
+        problems.append(elsewhere)
     head = commit_of("HEAD")
     for r in refs:
         if r.local_sha == ZERO:
@@ -292,7 +333,8 @@ PACKAGE_READS = (
     "design/invariants.md",  # check_invariants.py --ran, after the package suites (the enforcement files)
     "design/specs/engine-jobs.md",  # backend test_engine_job_texts_spec.py, test_save_job.py
     "design/generated/engine-job-texts.md",  # the same two; frontend queryState.test.ts (S0203)
-    "design/specs/mirror/surface.toml",  # engine tests/mirror/test_surface.py
+    "design/specs/mirror/surface.toml",  # engine tests/mirror/test_surface.py; backend tests/query/test_query_ops.py
+    # and backend/scripts/gen_query_surface.py (S0228)
     "design/demo", "design/s0027-case-probe",  # backend test_gen_demo_script.py: these must not exist
 )
 # The root-level documents a docs push may change: a closed list, each read by no package test or tool (S0172 round 1,
@@ -446,14 +488,47 @@ def print_mode(stdin: str | None = None) -> int:
     return 0
 
 
-def still(head_at_start: str, record_mode: str | None = None) -> int:
-    """The end of the pre-push hook: HEAD and the tree are what the checks started on (S0031 verifier F3). With a
-    record mode, a clean, complete and green run also writes the green record (the module docstring)."""
+def config_digest() -> str:
+    """S0229: a digest of the repository's git config files, the common folder's `config` and this worktree's
+    `config.worktree` (each its bytes, or missing)."""
+    import hashlib
+
+    digest = hashlib.sha256()
+    common = git("rev-parse", "--git-common-dir").strip()
+    worktree = git("rev-parse", "--git-path", "config.worktree").strip()
+    if not common or not worktree:
+        raise RuntimeError("git named no git folder")
+    for path in (os.path.join(common, "config"), worktree):
+        try:
+            with open(path, "rb") as fh:
+                data = fh.read()
+            digest.update(b"file %d\0" % len(data) + data)
+        except FileNotFoundError:
+            digest.update(b"missing\0")
+    return digest.hexdigest()
+
+
+def still(head_at_start: str, record_mode: str | None = None, config_at_start: str | None = None) -> int:
+    """The end of the pre-push hook: HEAD and the tree are what the checks started on (S0031 verifier F3), and the
+    repository's git config is unchanged when its digest at the start is given (S0229). With a record mode, a clean,
+    complete and green run also writes the green record (the module docstring)."""
     problems = []
     head = commit_of("HEAD")
     if not SHA.match(head_at_start) or head != head_at_start:
         problems.append(f"HEAD moved during the checks ({head_at_start[:12] or '?'} -> {(head or '?')[:12]})")
-    problems += tree_problems()
+    if config_at_start is not None:
+        try:
+            now = config_digest()
+        except (OSError, RuntimeError) as exc:
+            now = f"unreadable ({exc})"
+        if now != config_at_start:
+            problems.append("the repository's git config (.git/config or this worktree's config.worktree) changed "
+                            "during the checks, maybe by a test that reached the repository; compare it with what "
+                            "you expect (core.bare, [user], core.hooksPath), restore it, then push again")
+    try:
+        problems += tree_problems()
+    except RuntimeError as exc:  # S0229: a config with core.bare = true leaves git no work tree to read
+        problems.append(f"git cannot read the tree ({exc})")
     for p in problems:
         print(f"pre-push: refused: the tree changed while the checks ran: {p}", file=sys.stderr)
     if not problems and record_mode is not None:

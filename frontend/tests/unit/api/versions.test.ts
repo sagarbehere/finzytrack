@@ -62,7 +62,7 @@ describe('[BL-0323] [CAP-DATA-EXTERNAL-EDIT] the version tracker', () => {
     t.setOpen(A)
     calls.length = 0
     t.observe(ticket(t, A), v(5), null)
-    const key = ['ws', A, 'ledger', '/api/w/{ws}/ledger/errors', {}, null]
+    const key = ['ws', A, 'ledger', '/api/w/{ws}/ops/ledger.errors', {}, null]
     expect(t.observe(ticket(t, A), v(6), key)).toBe('newer')
     expect(calls).toEqual([{ ws: A, except: key }])
     expect(t.observe(ticket(t, A), v(6), null)).toBe('same')

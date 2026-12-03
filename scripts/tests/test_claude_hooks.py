@@ -20,6 +20,9 @@ from unittest import mock
 
 HOOKS = Path(__file__).resolve().parents[2] / ".claude/hooks"
 SCRIPTS = Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(SCRIPTS))
+import git_env  # noqa: E402
+
 WAIT_BACKSTOP_S = 60.0  # a hang backstop only: the process waits end on their condition (BL-0098, S0043)
 
 
@@ -39,6 +42,7 @@ class HooksPathCheck(unittest.TestCase):
         empty.write_text("")
         self.env = mock.patch.dict(os.environ, {"GIT_CONFIG_GLOBAL": str(empty), "GIT_CONFIG_NOSYSTEM": "1"})
         self.env.start()
+        git_env.scrub()  # S0229: no GIT_DIR of a hook reaches the scratch repository's git (restored at stop)
         subprocess.run(["git", "init", "-q", str(self.repo)], check=True)
         self.session, self.stop = load("session_start"), load("stop_checks")
 
@@ -107,6 +111,7 @@ class StopHookCacheAndTimeLimits(unittest.TestCase):
         empty.write_text("[user]\n\tname = t\n\temail = t@example.invalid\n")
         self.env = mock.patch.dict(os.environ, {"GIT_CONFIG_GLOBAL": str(empty), "GIT_CONFIG_NOSYSTEM": "1"})
         self.env.start()
+        git_env.scrub()  # S0229: no GIT_DIR of a hook reaches the scratch repository's git (restored at stop)
         subprocess.run(["git", "init", "-q", str(self.repo)], check=True)
         subprocess.run(["git", "-C", str(self.repo), "config", "core.hooksPath", ".githooks"], check=True)
         (self.repo / ".gitignore").write_text("ignored.txt\n")
@@ -406,13 +411,14 @@ class StopHookSignals(unittest.TestCase):
         self.repo = base / "r"
         config = base / "gitconfig"
         config.write_text("[user]\n\tname = t\n\temail = t@example.invalid\n")
-        self.env = {**os.environ, "GIT_CONFIG_GLOBAL": str(config), "GIT_CONFIG_NOSYSTEM": "1"}
+        self.env = {**git_env.scrubbed(), "GIT_CONFIG_GLOBAL": str(config), "GIT_CONFIG_NOSYSTEM": "1"}
         subprocess.run(["git", "init", "-q", str(self.repo)], check=True, env=self.env)
         subprocess.run(["git", "-C", str(self.repo), "config", "core.hooksPath", ".githooks"], check=True, env=self.env)
         (self.repo / ".claude/hooks").mkdir(parents=True)
         (self.repo / "scripts").mkdir()
         shutil.copy(HOOKS / "stop_checks.py", self.repo / ".claude/hooks/stop_checks.py")
         shutil.copy(SCRIPTS / "gate_timer.py", self.repo / "scripts/gate_timer.py")
+        shutil.copy(SCRIPTS / "git_env.py", self.repo / "scripts/git_env.py")
         self.pids = base / "pids"
         # stands in for the meta-test runner: it starts a worker and both run long
         (self.repo / "scripts/run_meta_tests.py").write_text(

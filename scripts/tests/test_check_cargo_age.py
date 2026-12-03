@@ -8,7 +8,6 @@ only with a journal line naming the advisory. "Adopted" is the commit that first
 
 from __future__ import annotations
 
-import os
 import shutil
 import subprocess
 import sys
@@ -20,6 +19,7 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
 import check_cargo_age as cca  # noqa: E402
+import git_env  # noqa: E402
 
 
 def scratch(test: unittest.TestCase) -> Path:
@@ -199,7 +199,8 @@ class Adoption(unittest.TestCase):
 
     def git(self, *args: str, date: str | None = None) -> None:
         env = {"GIT_COMMITTER_DATE": date, "GIT_AUTHOR_DATE": date} if date else {}
-        subprocess.run(["git", "-C", str(self.repo), *args], check=True, capture_output=True, env={**os.environ, **env})
+        subprocess.run(["git", "-C", str(self.repo), *args], check=True, capture_output=True,
+                       env={**git_env.isolated(), **env})  # S0229: no GIT_DIR of a hook reaches it
 
     def commit(self, text: str, date: str) -> None:
         (self.repo / cca.LOCK).write_text(text)
@@ -234,7 +235,7 @@ class Adoption(unittest.TestCase):
         self.commit(lock(("a", "1.0.0")), "2026-10-02T12:00:00+00:00")
         shallow = scratch(self) / "s"
         subprocess.run(["git", "clone", "-q", "--depth", "1", self.repo.as_uri(), str(shallow)], check=True,
-                       capture_output=True)
+                       capture_output=True, env=git_env.isolated())
         cca.ROOT = shallow
         with self.assertRaises(cca.CheckError):
             cca.adoption_dates(lock(("a", "1.0.0")), datetime.now(UTC))

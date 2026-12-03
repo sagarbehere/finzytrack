@@ -1,6 +1,6 @@
 // The load-errors notice (CAP-NOTIFY-SERVER; S0207, BL-0331; the owner's picks P1a and P2a and the scope answer S1
 // "Count with load errors (Recommended)", 2026-12-02). While a workspace is open, its load errors are read from
-// `GET /api/w/{ws}/ledger/errors` (at most ERRORS_SHOWN): a ledger query, so the version tracker reads it again when
+// `GET /api/w/{ws}/ops/ledger.errors` (at most ERRORS_SHOWN): a ledger query, so the version tracker reads it again when
 // the ledger moves (ADR-0037). A total above 0 is the band notice "Your ledger has N errors." with Show details (the
 // dialog, `LedgerErrorsDialog.vue`); every error counts, a plugin that failed to load included (S1: no text is
 // matched, ADR-0039). Its id is per workspace and its signature the total, so a dismissed notice comes back when the
@@ -62,7 +62,7 @@ export function useLedgerErrors(ws: string): LedgerErrors {
   const notices = useNotices()
   const detailsOpen = ref(false)
   const query = useQuery({
-    ...readQuery(api, '/api/w/{ws}/ledger/errors', { path: { ws }, query: { limit: ERRORS_SHOWN } }),
+    ...readQuery(api, '/api/w/{ws}/ops/ledger.errors', { path: { ws }, query: { limit: ERRORS_SHOWN } }),
     meta: { errors: 'state' as const },
   })
   const data = computed(() => query.data.value ?? null)

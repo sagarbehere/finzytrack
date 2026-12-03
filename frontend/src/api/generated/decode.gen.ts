@@ -6,10 +6,13 @@ export const metaBrands = [{ brand: 'LedgerVersion', path: ['ledger_version'], n
 
 /** Each operation's branded fields of `data`, by path and method (an operation with none is left out). */
 export const dataBrands = {
-  '/api/w/{ws}/ledger/errors': {
+  '/api/ops/workspaces.current': {
+    get: [{ brand: 'WorkspaceKey', path: ['workspace'], nullAt: [0] }],
+  },
+  '/api/w/{ws}/ops/ledger.errors': {
     get: [{ brand: 'UntrustedText', path: ['errors', '*', 'message'], nullAt: [] }, { brand: 'UntrustedText', path: ['errors', '*', 'source_file'], nullAt: [2] }],
   },
-  '/api/w/{ws}/version': {
+  '/api/w/{ws}/ops/workspace.version': {
     get: [{ brand: 'LedgerVersion', path: ['ledger_version'], nullAt: [] }],
   },
 } as const

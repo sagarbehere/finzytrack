@@ -38,6 +38,7 @@ from app.api.envelope import Envelope
 from app.api.health import health_router
 from app.api.routes import declare
 from app.boot.core import AppConfigInvalid, app_phase
+from app.main import REGISTRY
 from app.mirror.files import MirrorInfo, mirror_dir, pin
 from app.mirror.reader import Reader
 from app.platform.adapters.app_folder import AppFolder
@@ -668,7 +669,7 @@ def test_BL_0258_the_route_reads_what_the_real_engine_published_in_the_folder_th
     tmp_path: Path, dirs: tuple[Path, Path]
 ) -> None:
     """S0204 (BL-0258, BL-0126): the real boot opens a workspace whose ledger has a known Beancount error; the engine
-    publishes its mirror; `GET /api/w/{key}/ledger/errors` answers that error through the sidecar's own reader
+    publishes its mirror; `GET /api/w/{key}/ops/ledger.errors` answers that error through the sidecar's own reader
     (`app.mirror.files`: the pin, the header and `meta` checks), from the folder the sidecar names
     (`app.mirror.files.mirror_dir`), with the published generation's `ledger_version`. A key that is not open is
     refused. Nothing of the workspace folder is written."""
@@ -682,7 +683,7 @@ def test_BL_0258_the_route_reads_what_the_real_engine_published_in_the_folder_th
         workspace = cast("dict[str, object]", data["workspace"])
         assert workspace["phase"] == "READY", data
         key = str(workspace["key"])
-        status, answer = get(port, f"/api/w/{key}/ledger/errors")
+        status, answer = get(port, f"/api/w/{key}/ops/ledger.errors")
         assert status == 200, answer
         errors = cast("dict[str, object]", answer["data"])
         assert errors["total"] == 1
@@ -699,7 +700,7 @@ def test_BL_0258_the_route_reads_what_the_real_engine_published_in_the_folder_th
         assert isinstance(info, MirrorInfo), info
         assert meta["ledger_version"] == info.ledger_version
         assert re.fullmatch(r"[1-9][0-9]*/sha256:[0-9a-f]{64}", str(meta["ledger_version"]))
-        assert get(port, "/api/w/ffffffffffffffff/ledger/errors")[0] == 404
+        assert get(port, "/api/w/ffffffffffffffff/ops/ledger.errors")[0] == 404
     finally:
         assert sidecar.stop() == 0 or not GRACEFUL_STOP
     assert tree_state(books) == before, "the open or the read wrote into the workspace folder"
@@ -712,10 +713,10 @@ def test_S0205_the_focus_check_answers_the_version_and_an_outside_edit_publishes
     tmp_path: Path, dirs: tuple[Path, Path]
 ) -> None:
     """S0205 (BL-0215; owner, 2026-12-01: "F2: on focus and ⌘R (Recommended)"): through the real boot and the real
-    engine, `GET /api/w/{key}/version` with nothing changed answers the published generation's `ledger_version` (the
-    engine's fresh shortcut, through the stamp the sidecar pinned and the root and lineage the open told the workspace
-    container); after an edit of the ledger outside the app it answers a newer one, which the next read serves too.
-    Nothing of the workspace folder is written by the checks."""
+    engine, `GET /api/w/{key}/ops/workspace.version` with nothing changed answers the published generation's
+    `ledger_version` (the engine's fresh shortcut, through the stamp the sidecar pinned and the root and lineage the
+    open told the workspace container); after an edit of the ledger outside the app it answers a newer one, which the
+    next read serves too. Nothing of the workspace folder is written by the checks."""
     books = a_workspace(tmp_path)
     ledger = books / "main.beancount"
     sidecar = Sidecar(dirs, "--workspace", str(books), "--engine-venv", str(ENGINE_VENV))
@@ -725,19 +726,19 @@ def test_S0205_the_focus_check_answers_the_version_and_an_outside_edit_publishes
         workspace = cast("dict[str, object]", data["workspace"])
         assert workspace["phase"] == "READY", data
         key = str(workspace["key"])
-        status, answer = get(port, f"/api/w/{key}/ledger/errors")
+        status, answer = get(port, f"/api/w/{key}/ops/ledger.errors")
         assert status == 200, answer
         opened = str(cast("dict[str, object]", answer["meta"])["ledger_version"])
-        status, answer = get(port, f"/api/w/{key}/version")
+        status, answer = get(port, f"/api/w/{key}/ops/workspace.version")
         assert status == 200, answer
         assert cast("dict[str, object]", answer["data"]) == {"ledger_version": opened}
         ledger.write_bytes(ERRORED)  # an edit in an editor while the app is open
         before = tree_state(books)
-        status, answer = get(port, f"/api/w/{key}/version")
+        status, answer = get(port, f"/api/w/{key}/ops/workspace.version")
         assert status == 200, answer
         newer = str(cast("dict[str, object]", answer["data"])["ledger_version"])
         assert int(newer.split("/")[0]) > int(opened.split("/")[0])
-        status, answer = get(port, f"/api/w/{key}/ledger/errors")
+        status, answer = get(port, f"/api/w/{key}/ops/ledger.errors")
         assert status == 200, answer
         assert cast("dict[str, object]", answer["meta"])["ledger_version"] == newer
         assert cast("dict[str, object]", answer["data"])["total"] == 1
@@ -787,7 +788,7 @@ def test_S0205_after_a_reopen_on_a_purged_cache_the_version_never_goes_back(
         assert workspace["phase"] == "READY", workspace
         key = str(workspace["key"])
         (books / "main.beancount").write_bytes(ERRORED)  # an edit in an editor while the app is open
-        status, answer = get(port, f"/api/w/{key}/version")
+        status, answer = get(port, f"/api/w/{key}/ops/workspace.version")
         assert status == 200, answer
         seen = int(str(cast("dict[str, object]", answer["data"])["ledger_version"]).split("/")[0])
         assert seen >= 2
@@ -796,7 +797,7 @@ def test_S0205_after_a_reopen_on_a_purged_cache_the_version_never_goes_back(
         assert status == 200, answer
         end = cast("dict[str, object]", switch_ended(port, DEADLINE)["end"])
         assert end["outcome"] == "OPENED", end
-        status, answer = get(port, f"/api/w/{key}/version")
+        status, answer = get(port, f"/api/w/{key}/ops/workspace.version")
         assert status == 200, answer
         after = int(str(cast("dict[str, object]", answer["data"])["ledger_version"]).split("/")[0])
         assert after > seen
@@ -1526,7 +1527,7 @@ def test_while_uvicorn_serves_the_stop_handlers_are_the_composition_roots() -> N
     stop = main.StopRequest()
     main.install_stop_handler(stop)
     sock = main.bind(0)
-    server = OneTick(main.server_config(create_app(_unused_container, callers=Callers.nobody()), sock))
+    server = OneTick(main.server_config(create_app(_unused_container, callers=Callers.nobody(), ops=REGISTRY), sock))
     stop.attach(server)
     server.run(sockets=[sock])
     assert seen == [dict.fromkeys(main.stop_signals(), stop)]
@@ -1539,7 +1540,7 @@ def test_while_uvicorn_serves_the_stop_handlers_are_the_composition_roots() -> N
 def test_the_server_config_turns_off_what_the_sidecar_does_itself() -> None:
     sock = main.bind(0)
     try:
-        config = main.server_config(create_app(_unused_container, callers=Callers.nobody()), sock)
+        config = main.server_config(create_app(_unused_container, callers=Callers.nobody(), ops=REGISTRY), sock)
         assert (config.host, config.port) == main.bound_address(sock)
     finally:
         sock.close()
@@ -1577,7 +1578,7 @@ def test_the_first_stop_waits_for_a_request_in_flight_and_a_second_ends_it() -> 
     sock = main.bind(0)
     port = main.bound_address(sock)[1]
     callers = Callers.loopback(port, TOKEN)
-    app = create_app(lambda: container, routers=[health_router(), hung], callers=callers)
+    app = create_app(lambda: container, routers=[health_router(), hung], callers=callers, ops=REGISTRY)
     server = main.ApiServer(main.server_config(app, sock))
     stop = main.StopRequest()
     stop.attach(server)
@@ -1708,7 +1709,8 @@ def test_a_second_stop_closes_the_engine_while_sync_work_is_in_flight(tmp_path: 
 
 
 # The same child with the focus check's join (S0205 round 2, R2-1): its blocking work is a joined check, run as
-# `app.api.version` runs one (`CheckJoin.check` with the API edge's `run_in_threadpool`).
+# `workspace.version` (`app.status.operations`, through `app.ops.dispatcher`) runs one (`CheckJoin.check` with the
+# API edge's `run_in_threadpool`).
 CHECK_WORK = """
 import sys
 from pathlib import Path

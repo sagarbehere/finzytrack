@@ -51,7 +51,7 @@ describe('[BL-0364] reads and writes run while the OS reports offline', () => {
     host(
       () => {
         query = useQuery({
-          queryKey: ['ws', 'a', 'ledger', '/api/w/{ws}/ledger/errors', null],
+          queryKey: ['ws', 'a', 'ledger', '/api/w/{ws}/ops/ledger.errors', null],
           queryFn: () => {
             fetched += 1
             return Promise.resolve(['x'])

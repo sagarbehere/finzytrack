@@ -1,0 +1,129 @@
+"""Every product operation through `Dispatcher.call`, on a copy of the demo ledger with the real engine (S0228;
+`design/specs/shared-layer.md` §2.6: "`Dispatcher.call(name, ws, input, caller=TEST)` runs on a copy of a demo ledger
+with a real engine (the `test_main.py` and harness fixtures), with no HTTP or MCP in between").
+
+The composition root's own container (`app.main.build_user_container`) boots and opens a workspace holding the demo
+generator's ledger (`app.content.demo`, size `demo`); the engine loads it and publishes its mirror; then each
+operation runs through a strict dispatcher (an undeclared code raises). The answers agree with each other: the
+version the focus check answers is the generation the reads were served from, and `query.sql` counts the postings the
+engine published.
+"""
+
+from __future__ import annotations
+
+import asyncio
+import threading
+import time
+from collections.abc import Iterator
+from pathlib import Path
+from typing import Any
+
+import pytest
+from anyio import to_thread
+
+from app import main
+from app.content.demo import Size, anchor_from_iso, default_fragments, generate
+from app.domain.errors import DomainError
+from app.main import REGISTRY
+from app.ops.dispatcher import Answered, Dispatcher
+from app.ops.op import Caller
+from app.platform.adapters.app_folder import AppFolder
+from app.platform.errors import ErrorCode
+from app.platform.observability import Event
+
+pytestmark = pytest.mark.needs_process_control  # the real engine, through an EngineClient the container holds
+
+REPO = Path(__file__).resolve().parents[3]
+ENGINE_VENV = REPO / "engine" / ".venv"
+DEADLINE = 60.0
+LINEAGE = "0192f3a4-5b6c-7d8e-9f00-a1b2c3d4e5f6"
+TEST = Caller("window", client="tests")
+
+
+def no_log(event: Event, /, **fields: object) -> None:
+    """An `EventSink` that drops every event."""
+
+
+def demo_workspace(root: Path) -> Path:
+    folder = root / "Demo"
+    (folder / ".finzytrack").mkdir(parents=True)
+    (folder / ".finzytrack" / "workspace.json").write_text(
+        f'{{"format": 1, "min_reader": 1, "lineage_id": "{LINEAGE}", "ledger": {{"root": "main.beancount"}}}}'
+    )
+    demo = generate(anchor_from_iso("2026-11-01"), Size("demo"), default_fragments())
+    for name, text in demo.files.items():
+        path = folder / name
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text(text, encoding="utf-8")
+    return folder
+
+
+@pytest.fixture
+def user(tmp_path: Path) -> Iterator[main.UserContainer]:
+    data, cache = tmp_path / "local", tmp_path / "cache"
+    data.mkdir()
+    cache.mkdir()
+    books = demo_workspace(tmp_path)
+    folders = ["--app-local-data", str(data), "--app-cache", str(cache)]
+    args = main.parse_args([*folders, "--workspace", str(books), "--engine-venv", str(ENGINE_VENV)])
+    container = main.build_user_container(args, AppFolder.of(args.app_local_data), no_log, "9.9.9-test")
+    try:
+        container.boot.start(container.jobs.start(hold_window=True))
+        end = time.monotonic() + DEADLINE
+        tick = threading.Event()
+        while container.current_workspace().key is None and time.monotonic() < end:
+            tick.wait(0.05)
+        assert container.current_workspace().key is not None, container.boot.state()
+        yield container
+    finally:
+        try:
+            container.jobs.close()
+        finally:
+            container.engine.close()
+
+
+def call(user: main.UserContainer, name: str, ws: str | None, payload: dict[str, Any]) -> Answered:
+    dispatcher = Dispatcher(REGISTRY, user, to_thread.run_sync, strict=True)
+    return asyncio.run(dispatcher.call(name, ws, payload, TEST))
+
+
+@pytest.mark.op("workspaces.current")
+@pytest.mark.op("ledger.errors")
+@pytest.mark.op("workspace.version")
+@pytest.mark.op("query.schema")
+@pytest.mark.op("query.sql")
+@pytest.mark.inv("INV-28")
+@pytest.mark.cap("CAP-DATA-MIRROR")
+def test_every_operation_through_the_dispatcher_on_a_demo_copy_with_the_real_engine(user: main.UserContainer) -> None:
+    current = call(user, "workspaces.current", None, {}).envelope.data
+    key = current.workspace
+    assert key is not None
+    assert current.switching is False
+
+    errors = call(user, "ledger.errors", key, {"limit": 5}).envelope
+    assert errors.meta.workspace_id == key
+    version = errors.meta.ledger_version
+    assert version is not None
+    assert errors.data.total == len(errors.data.errors) or errors.data.total > 5
+
+    checked = call(user, "workspace.version", key, {}).envelope
+    assert checked.data.ledger_version == version  # nothing changed on disk: the engine's fresh answer
+    assert checked.meta.ledger_version == version
+
+    schema = call(user, "query.schema", None, {}).envelope.data
+    assert "r_postings" in {t.name for t in schema.tables}
+
+    rows = call(user, "query.sql", key, {"sql": "SELECT COUNT(*) AS n, COUNT(DISTINCT transaction_id) FROM r_postings"})
+    assert rows.envelope.meta.ledger_version == version
+    [[postings, transactions]] = rows.envelope.data.rows
+    assert isinstance(postings, int)
+    assert isinstance(transactions, int)
+    assert postings >= 2 * transactions > 0  # the engine published the demo's transactions
+
+    with pytest.raises(DomainError) as e:
+        call(user, "query.sql", key, {"sql": "PRAGMA table_info(m_postings)"})
+    assert e.value.code == ErrorCode.QUERY_REFUSED
+
+    with pytest.raises(DomainError) as e:
+        call(user, "ledger.errors", "ffffffffffffffff", {})
+    assert e.value.code == ErrorCode.WORKSPACE_UNKNOWN

@@ -1,0 +1,118 @@
+"""The registry of operations: one explicit tuple, checked once (`design/specs/shared-layer.md` §2.1, §2.2; S0228).
+
+The composition root builds it from every slice's `OPERATIONS` (`app.main.REGISTRY`); the HTTP routes, the catalogue
+`contracts/operations.json` and (S-M) the MCP tools are generated from it, so an operation that is not in it is served
+nowhere. It is an immutable tuple: nothing is registered at run time (INV-11).
+
+`Registry(ops)` refuses, listing every problem (`RegistryError`):
+
+- a name outside `area.verb[_object]` (lower-case letters, digits and `_`, segments joined by `.`), longer than 64
+  characters (MCP's limit for a tool's name), or whose MCP form (`.` as `_`) is another operation's, or a duplicate;
+- a version below 1;
+- a kind this slice does not serve: only `query` until the propose and apply path exists (S-W1, BL-0013);
+- a `transport` of `post` on a kind that is not a query (propose, stage and apply are always POST);
+- a GET query whose input is not flat (each field a scalar, an enum of scalars, or a list of those, optional or not):
+  a structured input does not belong in a query string, and is declared `transport="post"`;
+- a joined operation with input fields, of the app scope, or a second joined operation (one join per open).
+"""
+
+from __future__ import annotations
+
+import re
+from collections.abc import Iterator
+from dataclasses import dataclass
+from typing import Any, Final
+
+from app.ops.op import Op
+
+__all__ = ["NAME", "Registry", "RegistryError", "UnknownOperation", "registry_problems"]
+
+NAME: Final = re.compile(r"[a-z][a-z0-9_]*(\.[a-z][a-z0-9_]*)+")
+MAX_NAME: Final = 64
+SERVED_KINDS: Final = frozenset({"query"})
+SCALARS: Final = frozenset({"string", "integer", "number", "boolean", "null"})
+
+
+class RegistryError(ValueError):
+    """A registry whose operations break the rules (the module's docstring); the message lists every problem."""
+
+
+class UnknownOperation(LookupError):
+    """No registered operation has this name."""
+
+
+@dataclass(frozen=True, slots=True)
+class Registry:
+    """The registered operations (the module's docstring), checked when it is made."""
+
+    ops: tuple[Op[Any, Any], ...]
+
+    def __post_init__(self) -> None:
+        object.__setattr__(self, "ops", tuple(self.ops))  # a list given is kept as a tuple: nothing changes it
+        problems = registry_problems(self.ops)
+        if problems:
+            raise RegistryError("\n".join(problems))
+
+    def get(self, name: str) -> Op[Any, Any]:
+        for op in self.ops:
+            if op.name == name:
+                return op
+        raise UnknownOperation(name)
+
+
+def registry_problems(ops: tuple[Op[Any, Any], ...]) -> list[str]:
+    out: list[str] = []
+    seen: dict[str, str] = {}
+    for op in ops:
+        out.extend(f"{op.name!r}: {p}" for p in _problems(op))
+        if op.mcp_name in seen:
+            other = seen[op.mcp_name]
+            what = "is registered twice" if other == op.name else f"has the MCP name of {other!r}"
+            out.append(f"{op.name!r}: {what} ({op.mcp_name})")
+        else:
+            seen[op.mcp_name] = op.name
+    joined = [op.name for op in ops if op.joined]
+    if len(joined) > 1:
+        out.append(f"{', '.join(map(repr, joined))}: only one operation may be joined (one join per open)")
+    return out
+
+
+def _problems(op: Op[Any, Any]) -> Iterator[str]:
+    if not NAME.fullmatch(op.name):
+        yield "a name is area.verb[_object]: lower-case words of letters, digits and _, joined by ."
+    if len(op.name) > MAX_NAME:
+        yield f"a name has at most {MAX_NAME} characters (MCP's limit for a tool), not {len(op.name)}"
+    if op.version < 1:
+        yield f"a version is 1 or more, not {op.version}"
+    if op.kind not in SERVED_KINDS:
+        yield f"the kind {op.kind!r} is not served before the propose and apply path (S-W1, BL-0013)"
+    if op.transport == "post" and op.kind != "query":
+        yield "only a query declares its transport (propose, stage and apply are always POST)"
+    if op.method == "GET" and not _flat(op.input.model_json_schema()):
+        yield 'a GET input is flat (scalars, enums, lists of scalars); declare transport="post" for another'
+    if op.joined:
+        if op.input.model_fields:
+            yield "a joined operation takes no input (every caller asks the same question)"
+        if op.scope == "app":
+            yield "a joined operation is a workspace operation (the open's container holds its join)"
+
+
+def _flat(schema: dict[str, Any]) -> bool:
+    defs: dict[str, Any] = schema.get("$defs", {})
+    properties: dict[str, Any] = schema.get("properties", {})
+    return all(_flat_field(field, defs, allow_list=True) for field in properties.values())
+
+
+def _flat_field(node: dict[str, Any], defs: dict[str, Any], *, allow_list: bool) -> bool:
+    ref = node.get("$ref")
+    if isinstance(ref, str):
+        return _flat_field(defs.get(ref.rsplit("/", 1)[-1], {}), defs, allow_list=allow_list)
+    for key in ("anyOf", "oneOf"):
+        if key in node:
+            return all(_flat_field(n, defs, allow_list=allow_list) for n in node[key])
+    if "const" in node or "enum" in node:
+        return node.get("type", "string") in SCALARS
+    kind = node.get("type")
+    if kind == "array" and allow_list:
+        return _flat_field(node.get("items", {}), defs, allow_list=False)
+    return kind in SCALARS

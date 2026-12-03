@@ -74,28 +74,33 @@ REVIEWED: dict[tuple[str, str], str] = {
     ("app.api.errors:error_body", "meta_of(ctx, request_id).model_dump"): MEMORY,
     ("app.api.errors:on_validation_error", "exc.errors"): "pydantic's list of errors, in memory",
     ("app.api.workspace:admit", "request.path_params.get"): "a dict read",
-    # S0204 (BL-0126): the first workspace route; its read and the answer's JSON run on a worker thread
-    ("app.api.ledger:ledger_router.ledger_errors", "ctx.container.workspace"): (
+    # S0228: every operation's route hands the call to the dispatcher; the run and the answer's JSON run on a worker
+    # thread (BL-0126), and what the loop does before it is in memory (S0204's and S0205's routes, now operations)
+    ("app.api.ops_routes:_endpoint.endpoint", "params.get"): "a dict read of the handler's own keyword arguments",
+    ("app.api.ops_routes:_endpoint.endpoint", "Response"): (
+        "wraps the bytes the worker thread encoded (the answer's JSON is never built on the loop, BL-0126)"
+    ),
+    ("app.ops.dispatcher:Dispatcher.call", "self.registry.get"): "a scan of the registry's tuple (memory)",
+    ("app.ops.dispatcher:Dispatcher.call", "self.host.ids.new_id"): "a uuid7 from memory (`Uuid7Ids`)",
+    ("app.ops.dispatcher:Dispatcher.call", "partial"): "builds a callable for the worker thread (memory)",
+    ("app.ops.dispatcher:Dispatcher._admitted", "self.host.workspaces.access"): (
+        "the workspace gate, before and again when there is no container (S0204 V1): `WorkspaceAccess.access` must "
+        "not do I/O or wait (memory)"
+    ),
+    ("app.ops.dispatcher:Dispatcher._admitted", "self.host.workspace"): (
         "`ApiContainer.workspace`: one reference read of the open workspace's container (`WorkspaceSlot.workspace`, "
         "no lock, no I/O)"
     ),
-    ("app.api.ledger:ledger_router.ledger_errors", "ctx.container.workspaces.access"): (
-        "the workspace gate asked again when there is no container (S0204 V1): `WorkspaceAccess.access` must not do "
-        "I/O or wait (memory)"
+    ("app.ops.dispatcher:_validated", "cast"): "a typing no-op",
+    ("app.ops.dispatcher:_validated", "payload.model_dump"): "a model to a dict (memory; an input under the 1 MiB cap)",
+    ("app.ops.dispatcher:_validated", "op.input.model_validate"): (
+        "pydantic's validation of the input, in memory, as FastAPI's own on the loop; the body is under the caller "
+        "gate's 1 MiB cap (S0194)"
     ),
-    ("app.api.ledger:ledger_router.ledger_errors", "Response"): (
-        "wraps the bytes the worker thread encoded (the answer's JSON is never built on the loop, BL-0126)"
-    ),
-    # S0205 (BL-0215): the focus check; its wait for the engine's job and the answer's JSON run on a worker thread
-    ("app.api.version:version_router.version", "ctx.container.workspace"): (
-        "`ApiContainer.workspace`: one reference read of the open workspace's container (no lock, no I/O)"
-    ),
-    ("app.api.version:version_router.version", "ctx.container.workspaces.access"): (
-        "the workspace gate asked again when there is no container (as the read route, S0204 V1): memory"
-    ),
-    ("app.api.version:version_router.version", "Response"): (
-        "wraps the bytes the worker thread encoded (the answer's JSON is never built on the loop)"
-    ),
+    ("app.ops.dispatcher:_validated", "e.errors"): "pydantic's list of errors, in memory",
+    ("app.ops.dispatcher:_issue", "str(p).replace"): MEMORY,
+    ("app.ops.dispatcher:_issue", "str(p).replace('~', '~0').replace"): MEMORY,
+    ("app.workspaces.containers:CheckJoin.check", "cast"): "a typing no-op",
     ("app.api.workspace:admit", "ctx.container.workspaces.access"): (
         "the workspace gate: `WorkspaceAccess.access` must not do I/O or wait (its docstring; `OpenWorkspace` reads "
         "its published record without a lock, and `WorkspaceRegistry.registered` its published registry: memory)"

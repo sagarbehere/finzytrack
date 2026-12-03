@@ -4,36 +4,19 @@ Success: `{data, meta}`; error: `{error, meta}` (`app.api.errors`). `meta` alway
 server has no value: `workspace_id` is the workspace that served the request (null for app-scoped routes and for any
 refusal before a workspace was served); `ledger_version` is the generation a workspace route's data came from
 (`<N>/<digest>`, mirror `publish.md` §8; S0204), set by the route that read it and null on every other answer, errors
-included; `config_version` arrives with the settings store. Response models carry no defaults, so every field is
+included; `config_version` arrives with the settings store. The models live in `app.ops.envelope` since S0228 (the
+dispatcher builds the envelope below the edge). Response models carry no defaults, so every field is
 required in the generated types (ADR-0038 amendment).
 """
 
 from __future__ import annotations
 
-from typing import Annotated
-
 from fastapi import Request
-from pydantic import BaseModel, Field
 
 from app.api.container import RequestContext
+from app.ops.envelope import Envelope, Meta, ft_type
 
-
-def ft_type(name: str) -> object:
-    """The `x-ft-type` annotation of an edge field (ADR-0038; ARCHITECTURE.md §4.1): the contract names the domain type
-    the frontend brands it as (BL-0107; the frontend's brands and `decode.gen.ts` since S0206)."""
-    return Field(json_schema_extra={"x-ft-type": name})
-
-
-class Meta(BaseModel, frozen=True):
-    request_id: str
-    workspace_id: Annotated[str | None, ft_type("WorkspaceKey")]
-    ledger_version: Annotated[str | None, ft_type("LedgerVersion")]
-    config_version: str | None
-
-
-class Envelope[T](BaseModel, frozen=True):
-    data: T
-    meta: Meta
+__all__ = ["STATE_KEY", "Envelope", "Meta", "NoRequestContext", "context_of", "ft_type", "meta_of", "ok"]
 
 
 STATE_KEY = "ft"

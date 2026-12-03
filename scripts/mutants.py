@@ -23,6 +23,8 @@ file outside the copy is an error: no mutant is counted. Exit 0 = every mutant k
 
 Each run's command gets a temp folder of its own beside its copy (TMPDIR; TEMP and TMP on Windows), removed with the
 copy, so what a test run or a timed-out child leaves there never reaches the shared temp folder (S0193, BL-0346).
+Git's repository-locating variables (`scripts/git_env.py`) reach neither the tree listing nor a command (S0229): a
+test's git reaches only the repository it names.
 
 Stated limit (Windows, S0146 verifier F-2): a timed-out run is ended with `taskkill /F /T`, which follows parent
 links only, so a grandchild whose parent already exited survives. On Windows the tool runs only in temporary steps
@@ -42,6 +44,8 @@ import tempfile
 import tomllib
 from dataclasses import dataclass
 from pathlib import Path
+
+import git_env
 
 ROOT = Path(__file__).resolve().parents[1]
 DEFAULT_TIMEOUT = 120
@@ -86,7 +90,7 @@ def tree_files(repo: Path) -> list[str]:
     """Tracked plus untracked-not-ignored paths that exist in the working tree."""
     res = subprocess.run(
         ["git", "-C", str(repo), "ls-files", "-z", "-c", "-o", "--exclude-standard"],
-        check=True, capture_output=True,
+        check=True, capture_output=True, env=git_env.scrubbed(),  # S0229: `-C repo` names the repository read
     )
     names = sorted({n for n in res.stdout.decode().split("\0") if n})
     return [n for n in names if os.path.lexists(repo / n)]
@@ -147,7 +151,7 @@ TEMP_VARIABLES = ("TMPDIR", "TEMP", "TMP") if sys.platform == "win32" else ("TMP
 def run_cmd(cmd: str, cwd: Path, timeout: int, temp: Path) -> str:
     """'pass', 'fail' or 'timeout'. The whole process group (Windows: the process tree) is killed on timeout. The
     command's temp folder is `temp` (S0193, BL-0346): what it or a killed child leaves there is removed with it."""
-    env = {**os.environ, **dict.fromkeys(TEMP_VARIABLES, str(temp))}
+    env = {**git_env.scrubbed(), **dict.fromkeys(TEMP_VARIABLES, str(temp))}  # S0229: no GIT_DIR reaches a test
     proc = subprocess.Popen(cmd, shell=True, cwd=cwd, stdout=subprocess.DEVNULL,
                             stderr=subprocess.DEVNULL, start_new_session=True, env=env)
     try:

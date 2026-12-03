@@ -9,6 +9,8 @@ and passed; 1 on a failure, an error, an unexpected success, a module that could
 that ended without its result or ran other tests than were discovered, no tests at all, or an entry the tests left in
 the run's own temp folder (S0193, BL-0346: the run makes it inside the temp folder it was started in, points TMPDIR
 at it for every process, names what was left and removes it at the end; uv's own lock file is not counted).
+Before anything runs it clears git's repository-locating variables (`scripts/git_env.py`, S0229), so a test's git
+reaches only the repository it names.
 
 With `--junit PATH` it also writes a JUnit XML report (S0105, BL-0078): one testcase per test that ran, its classname
 the path of the file that collected it (relative to the current folder when inside it), its name the test ID, and a
@@ -48,10 +50,10 @@ REPO = Path(__file__).resolve().parents[1]
 START = REPO / "scripts/tests"
 
 
-def _load_gate_timer():
-    """scripts/gate_timer.py (its git-directory state helpers: the units' last times order the next run), under a
-    private module name: a test that imports `gate_timer` must fail here as it does under `python3 -m unittest`."""
-    spec = importlib.util.spec_from_file_location("_run_meta_tests_gate_timer", REPO / "scripts/gate_timer.py")
+def _load_script(name: str):
+    """scripts/<name>.py under a private module name: a test that imports `gate_timer` or `git_env` must fail here as
+    it does under `python3 -m unittest`."""
+    spec = importlib.util.spec_from_file_location(f"_run_meta_tests_{name}", REPO / f"scripts/{name}.py")
     assert spec and spec.loader
     module = importlib.util.module_from_spec(spec)
     sys.modules[spec.name] = module
@@ -59,7 +61,8 @@ def _load_gate_timer():
     return module
 
 
-gate_timer = _load_gate_timer()
+gate_timer = _load_script("gate_timer")  # its git-directory state helpers: the units' last times order the next run
+git_env = _load_script("git_env")  # S0229: git's repository-locating variables, cleared before any test runs
 PATTERN = "test*.py"  # unittest discover's default
 MODULE_WIDE = ("setUpModule", "tearDownModule", "load_tests")  # a module with one of these runs in one process
 # unittest's placeholder for a class or module fixture that raised: "setUpClass (module.Class)", "setUpModule (module)"
@@ -252,6 +255,9 @@ def main(argv: list[str] | None = None) -> int:
     p.add_argument("--worker", help=argparse.SUPPRESS)
     p.add_argument("--result", type=Path, help=argparse.SUPPRESS)
     args = p.parse_args(argv)
+    # S0229 (the escape of 2026-12-03): no test inherits a GIT_DIR (a linked worktree's hook sets an absolute one) or
+    # another variable that points git at a repository; a test's `git -C <scratch>` then means its scratch repository.
+    git_env.scrub()
     as_unittest_main()
     if args.worker:
         return worker(args.start, args.worker, args.result, args.verbose)

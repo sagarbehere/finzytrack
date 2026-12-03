@@ -21,6 +21,7 @@ from app.api.envelope import Envelope, ok
 from app.api.health import health_router
 from app.api.routes import RouteScopeError, declare, product_routers, route_scope_problems
 from app.api.workspace import GatedRoute, open_workspace, workspace_router
+from app.main import REGISTRY
 from app.workspaces.access import NotOpen, Unknown, WorkspaceKey
 from tests.api.support import Counted, FakeContainer, FixedAccess, client, create_app, probe_router
 
@@ -217,7 +218,7 @@ def test_a_route_that_is_not_an_api_route_refuses_to_build_the_app(router: Any) 
 
 
 def test_the_contract_carries_both_extensions_on_every_operation() -> None:
-    for path, item in export_openapi()["paths"].items():
+    for path, item in export_openapi(REGISTRY)["paths"].items():
         for method, op in item.items():
             assert op.get("x-ft-scope") in {"app", "config", "ledger"}, (path, method)
             assert op.get("x-ft-writes") in {"ledger", "config", "none"}, (path, method)

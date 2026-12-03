@@ -79,6 +79,9 @@ class ErrorCode(StrEnum):
     OPEN_UNDER_WAY = "OPEN_UNDER_WAY"
     SWITCH_BROKEN = "SWITCH_BROKEN"
     CONFIRMATION_CHANGED = "CONFIRMATION_CHANGED"
+    CURSOR_STALE = "CURSOR_STALE"
+    CURSOR_MISMATCH = "CURSOR_MISMATCH"
+    QUERY_REFUSED = "QUERY_REFUSED"
     CALLER_NOT_ALLOWED = "CALLER_NOT_ALLOWED"
     REQUEST_TOO_LARGE = "REQUEST_TOO_LARGE"
     INTERNAL = "INTERNAL"
@@ -130,6 +133,20 @@ class MirrorNotUpdatedDetails:
     reason: MirrorNotUpdatedReason
     path: str | None
     line: int | None
+
+
+type QueryRefusedReason = Literal["not_allowed", "timed_out", "too_large", "invalid"]
+
+
+@dataclass(frozen=True, slots=True)
+class QueryRefusedDetails:
+    """A query `query.sql` ran did not run to its end (S0228; ADR-0016, `app.mirror.query.QueryRefused`): outside the
+    allowlist, stopped at its time limit, past a size limit, or a mistake in the query. `message` is plain text for
+    the person or agent who wrote the query (SQLite's own words for a mistake); it never holds a value of the ledger
+    beyond what the query itself named."""
+
+    reason: QueryRefusedReason
+    message: str
 
 
 @dataclass(frozen=True, slots=True)
@@ -815,6 +832,33 @@ def specs() -> tuple[ErrorSpec, ...]:
             data_safe=True,  # refused before any route ran
             next_step="Reload the window. If it happens again, report a problem.",
             details=None,
+        ),
+        ErrorSpec(
+            ErrorCode.CURSOR_STALE,
+            ErrorClass.CONFLICT,
+            retryable=True,
+            message="The list changed since this page was read.",
+            data_safe=True,  # a read
+            next_step="Read the list again from its first page.",
+            details=None,
+        ),
+        ErrorSpec(
+            ErrorCode.CURSOR_MISMATCH,
+            ErrorClass.INVALID,
+            retryable=False,
+            message="This page marker belongs to another list or other filters.",
+            data_safe=True,  # a read
+            next_step="Read the list again from its first page, with the same filters for every page.",
+            details=None,
+        ),
+        ErrorSpec(
+            ErrorCode.QUERY_REFUSED,
+            ErrorClass.INVALID,
+            retryable=False,
+            message="Finzytrack could not run this query.",
+            data_safe=True,  # a read-only, confined query (ADR-0016)
+            next_step="Read the reason, change the query and run it again.",
+            details=QueryRefusedDetails,
         ),
         ErrorSpec(
             ErrorCode.INTERNAL,

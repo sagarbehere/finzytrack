@@ -1,6 +1,6 @@
 // The focus check's client (BL-0323's obligation from S0205; ADR-0037; the owner's "F2: on focus and ⌘R
 // (Recommended)", 2026-12-01; engine-jobs §2, §4): when the window gains focus, and before ⌘R's re-read, the app asks
-// `GET /api/w/{ws}/version` whether the ledger on disk changed. One check per open at a time: a second trigger joins
+// `GET /api/w/{ws}/ops/workspace.version` whether the ledger on disk changed. One check per open at a time: a second trigger joins
 // the running one (one request), and nothing aborts it (the server runs an abandoned check to its end, and a cancel
 // on every refocus would restart a long load). Its answer goes to the version tracker, so a changed ledger is read
 // again and an unchanged one reads nothing. While it waits, `checking` is true (the pages' E3 "Updating…", S0203).
@@ -31,7 +31,7 @@ interface Pending {
 function setup() {
   const pending: Pending[] = []
   const fetch = ((input: Request) => {
-    const ws = /\/api\/w\/([^/]+)\/version$/.exec(new URL(input.url).pathname)?.[1]
+    const ws = /\/api\/w\/([^/]+)\/ops\/workspace\.version$/.exec(new URL(input.url).pathname)?.[1]
     if (ws === undefined) return Promise.reject(new Error(`unexpected ${input.url}`))
     return new Promise<Response>((resolve, reject) => {
       input.signal.addEventListener('abort', () => {

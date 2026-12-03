@@ -14,6 +14,7 @@ SCRIPTS = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(SCRIPTS))
 
 import check_deferrals as cd  # noqa: E402
+import git_env  # noqa: E402
 
 HEADER = "| ID | Title | Area | Milestone | Status | Ref |\n|---|---|---|---|---|---|\n"
 
@@ -245,7 +246,7 @@ class OnARange(unittest.TestCase):
         self.env = {**os.environ, "GIT_CONFIG_NOSYSTEM": "1", "GIT_CONFIG_GLOBAL": str(base / "gitconfig"),
                     "GIT_AUTHOR_NAME": "t", "GIT_AUTHOR_EMAIL": "t@example.com", "GIT_COMMITTER_NAME": "t",
                     "GIT_COMMITTER_EMAIL": "t@example.com"}
-        for k in ("GIT_DIR", "GIT_WORK_TREE", "GIT_INDEX_FILE", "GIT_NO_REPLACE_OBJECTS"):
+        for k in (*git_env.LOCATING, *git_env.KEPT):  # S0229: every variable that points git at a repository
             self.env.pop(k, None)
         self.git("init", "-q", "-b", "next")
         self.base = self.commit(backlog(row("L4-03", "M6")), "first", adr=True)

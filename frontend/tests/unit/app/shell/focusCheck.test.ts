@@ -8,7 +8,7 @@ import { switchAnswers as S } from '../../fixtures/switch'
 import { fakeServer, held, key, mountShell, routes, settle, unmountAll } from '../switch/shell'
 
 const A = 'aaaaaaaaaaaaaaaa'
-const VERSION = `GET /api/w/${A}/version`
+const VERSION = `GET /api/w/${A}/ops/workspace.version`
 const ver = (n: number) => ({ ledger_version: `${String(n)}/sha256:${'a'.repeat(64)}` })
 
 afterEach(() => {
@@ -20,7 +20,7 @@ async function shell(over: Parameters<typeof routes>[0] = {}) {
   await mountShell(server)
   return server
 }
-const checks = (server: ReturnType<typeof fakeServer>) => server.gets(`/api/w/${A}/version`)
+const checks = (server: ReturnType<typeof fakeServer>) => server.gets(`/api/w/${A}/ops/workspace.version`)
 
 describe('[BL-0323] the shell runs the focus check', () => {
   it('on window focus and when the page becomes visible; joined while it runs', async () => {
@@ -59,7 +59,10 @@ describe('[BL-0323] the shell runs the focus check', () => {
   // must-not-pass: a check while a switch holds the page, or of the workspace switched away
   it('asks nothing while a switch holds the page, then asks the workspace the switch opened', async () => {
     const B = 'bbbbbbbbbbbbbbbb'
-    const server = await shell({ 'GET /api/switch': [S.OPENING, S.OPENED], [`GET /api/w/${B}/version`]: [ver(1)] })
+    const server = await shell({
+      'GET /api/switch': [S.OPENING, S.OPENED],
+      [`GET /api/w/${B}/ops/workspace.version`]: [ver(1)],
+    })
     window.dispatchEvent(new FocusEvent('focus'))
     key('r', { metaKey: true })
     await settle()
@@ -69,7 +72,7 @@ describe('[BL-0323] the shell runs the focus check', () => {
     window.dispatchEvent(new FocusEvent('focus'))
     await settle()
     expect(checks(server)).toBe(0)
-    expect(server.gets(`/api/w/${B}/version`)).toBe(1)
+    expect(server.gets(`/api/w/${B}/ops/workspace.version`)).toBe(1)
   })
 
   // S0207 (the owner's pick P5a): a band notice in the server's words, never the error dialog on focus
