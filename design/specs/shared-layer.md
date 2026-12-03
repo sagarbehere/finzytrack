@@ -1,0 +1,760 @@
+# The shared layer of Finzytrack v0.4: design (revision 3)
+
+- **Status:** revision 3, 2026-12-03. Revision 3 adds the full text of the UX decisions D1–D10. It adopts the technical review (T1–T10 and its overflow), the owner's answers of 2026-12-03 and the orchestrator's decisions. All three are recorded in §10, "Reviews". The design decides nothing by itself: the decisions are ADR-0072, ADR-0073 and the ADRs cited below.
+- **Repo state read:** `next` at 184a009c. The legacy v0.3 code and the review archive were read as evidence only.
+- **Scope:** the thin foundation that must exist before 2-3 vertical lanes run in parallel (ADR-0072 decision 7; ADR-0073, Consequences).
+- **Working rule:** reuse what exists, and add a mechanism only where an ADR asks for it. Anything that can wait for its first lane is marked **(waits)**.
+
+---
+
+## 1. Inventory of what exists, by behaviour
+
+Line counts come from `wc -l`. "Reusable" means the shared layer builds on it unchanged, or nearly so.
+
+### 1.1 Engine and write-safety core (`engine/src/ledger_engine/`, about 19k lines): reusable as is
+
+| What it does | Where | Verdict |
+|---|---|---|
+| **Splicing.** `locate`, `route_insert`, `replace_token`, `apply_edits` and **`revert`** work over a byte `Snapshot`. `Applied.splices` records `(at, old, new)` per file. Offsets count code points of the decoded UTF-8 text (Python `str` indexes; `revert` slices `text[pos:…]`). | `ledger/core/source_edit.py:323,451,480,602,655` | Reusable. `revert` is the exact inverse that Undo needs (§3.3). |
+| **Contract prepare** (ADR-0008 steps 1-3): apply, parse, diff, spans, the overlay load, and the new errors (ADR-0067: these advise, they never block). | `ledger/contract.py:121`; `NewError` at `:82` | Reusable |
+| **The preview op**: baseline, snapshot, one **producer per mutator**, prepare, re-check. | `ledger/preview.py:64` (`PRODUCERS = {}`, empty), `:164-194` | Reusable. Each lane registers its producers here. |
+| **Save**: the gate, the atomic swap, the journal, read-back, rollback, recovery, and the history trim (16 per kind). | `ledger/save.py`, `writer.py`, `restore.py`, `recover_all.py`, `history.py` | Reusable; full rigour stays (ADR-0072, "Integrity stays") |
+| **Mirror build and publish**: the `m_*` and `r_*` tables and the v0.2.2 names. Amounts are **TEXT** in plain notation (`surface.toml:177-186`). | `mirror/core/schema.py`, `mirror/publish.py` | Reusable. Money reads cast explicitly and sum in `Decimal` (§5). |
+| **Protocol v2** | `protocol/messages.py`, `contracts/engine-protocol.schema.json` | Reusable. Moves to v3 once (§2.4). |
+
+### 1.2 Backend layering and composition root (`backend/src/app/`)
+
+| What | Where | Verdict |
+|---|---|---|
+| Import-linter layers: `main → api → boot → workspaces → mirror → platform → domain` | `backend/.importlinter` | Reusable; `ops` is added (§2.2) |
+| `UserContainer`, which builds `EngineJobs`, the `PlanStore` and the workspace slot | `main.py:158,311,335,345` | Reusable |
+| `PlanStore` and `WritePlan`: bounded, used once, bound to one workspace, dropped on a switch, remembers used ids, `preview_hash` | `platform/plans.py` | Reusable. It gains quotas per caller class and a used-plan→change map (§2.4). |
+| `submit_preview` and `submit_confirm`: plan, hash, acknowledgements, promotion guard, confinement | `workspaces/writes.py:263,303` | Reusable. **`PROMOTED` is empty**, so every confirm on a real ledger is refused today (§8: S-W2 promotes). |
+| Engine jobs: the FIFO queue, the preview, save and rebuild jobs | `platform/engine_jobs/*` | Reusable |
+| Error registry: code, class, message, `data_safe`, `next_step`, details | `platform/errors/registry.py` | Reusable; operations declare their codes from it |
+| `QueryRunner` (ADR-0016). No route uses it yet (BL-0365). | `mirror/query.py:305` | Reusable |
+| Mirror `Reader` and `pin` | `mirror/reader.py:83`, `mirror/files.py:191` | Reusable |
+| Atomic replace of app files, POSIX (`O_EXCL \| O_NOFOLLOW`, sync, rename, sync the folder) | `platform/adapters/app_files.py` | Its discipline is reused by the trail writer (§3.2) |
+| uuid7 ids | `platform/adapters/ids.py` | Reusable for `change_id` |
+
+### 1.3 API edge and read routes
+
+| What | Where | Verdict |
+|---|---|---|
+| Caller gate: `Host`, `X-FT-Token`, 1 MiB body limit, outermost | `api/callers.py` | Reusable. It gains the agent token, admitted on `POST /mcp` only (§4.2). |
+| Envelope, route-scope check, offline OpenAPI export, contract rules, `GatedRoute` | `api/envelope.py`, `routes.py`, `contract.py`, `workspace.py` | Reusable |
+| **Read routes** `GET /api/w/{ws}/ledger/errors` and `/version` | `api/ledger.py` (147 lines), `api/version.py` | **Not a template.** Each hand-codes about 80 lines of edge: gate re-ask, thread, same-open check, unavailable mapping, encoding. The dispatcher (§2.3) does this once, and both become operations. |
+| App lifecycle routes: boot, switch, quit, workspaces, health | `api/*.py` | Kept as routes; they are not domain operations |
+
+### 1.4 Generated client and data layer (frontend), reusable
+
+- `createApi` (`api/client.ts`): unwraps the envelope, raises `AppError`, passes the signal, checks the workspace, sends the token, and never retries a `post`.
+- Keys from the declared scope (`api/keys.ts`, `keys.gen.ts`), and `readQuery`.
+- Brands and `decode.gen.ts`, the version tracker (`api/versions.ts`), the bounded `QueryClient`, and `fencedRead`.
+
+### 1.5 UI primitives (`components/app/`, S0197-S0203), reusable
+
+- **Components:** ConfirmDialog with ConfirmHost and `useConfirm`, DialogShell, ErrorDialog with ErrorHost, ToastHost with `useToasts`, FormField with `useFieldErrors`, QueryState with `useQueryState`, EmptyState, ErrorState, UpdatingNote, PageTabs, IconButton, DestructiveButton, PopupLayer, `useUnsavedGuard`.
+- **Shell:** NoticeBand (the band), NotificationPanel and NotificationsButton (the bell), PageSearch, the keymap and ShortcutsDialog (INV-33), and the dev gallery.
+- **Missing:**
+  - money and number formatting (`domain/` has only `brands.ts`);
+  - `features/` and `catalog/`;
+  - TanStack Table and Virtual (not installed);
+  - `/w/:ws/` routes (`router.ts` maps all nine pages to `EmptyPage`; the shell takes `ws` from the boot or switch answer, `AppShell.vue:106`).
+
+### 1.6 Workspace open and switch, reusable
+
+- Boot: recover-all first (INV-32), then the open of `--workspace` (`boot/sequence.py`, `boot/opening.py`).
+- Switch (`boot/switching.py`), registry and switcher list.
+- "Open folder…" and Locate (BL-0102) are not needed by the first lanes.
+
+### 1.7 Gates, and git configuration as read
+
+- **T0 pre-commit:** staged guard, privacy scan, generated headers, ruff and eslint, failing closed when a package's tools are missing.
+- **Pre-push** (`check_push.py`): every pushed ref is HEAD, the tree is clean, and no replace objects exist.
+- **Structure checks:** import-linter, eslint-boundaries, route scope, `contract_problems`, `check_generated.py`, the engine boundary, the write corpus.
+- **Guard hooks** (`.claude/hooks/guards.py`): `REPO` is the checkout the hook file lives in (`:55`). They refuse writes outside it, writes to `core.hooksPath` (`:264`) and `--no-verify`.
+- **`.git/config`:** `core.hooksPath = .githooks` (relative) and `extensions.worktreeConfig = true`.
+
+### 1.8 What the owner cannot do today
+
+The Tauri window starts no sidecar: only `shell/src-tauri/src/smoke.rs` spawns a process (BL-0095 and BL-0324 are M2 steps 10 and 12). Today only the acceptance harness runs the app (`scripts/acceptance/launcher.py`, with the token set by `addInitScript` in `frontend/e2e/harness/fixtures.ts:131`). The owner chose a dev launcher (§10 B), which is slice S-L.
+
+### 1.9 v0.3 evidence: what not to repeat
+
+- **The AI was a parallel application.** Tools imported router internals, validators disagreed, writers had no server gate, and there were 21 hand-written schemas (L6-04, L6-13, L1-06, L5-03, L6-03, F20).
+- **Parsing ran in the browser** (L4-03).
+- **No dedupe or reconcile at commit** (L4-02, L4-04).
+- **Lists were capped at 1000 rows and filtered client-side** (L8 H1-H3 and B11, L2-12).
+- **No audit trail** (L10-16).
+
+---
+
+## 2. The operations contract
+
+### 2.1 Declaration
+
+Each slice declares its operations in one file, `<slice>/operations.py`. The declaration is data; its body is a plain function over the slice's use cases.
+
+```python
+# backend/src/app/transactions/operations.py   (no fastapi import: a rule, §2.2)
+ADD = propose(
+    name="transactions.add", version=1, mutator="txn.add",
+    summary="Propose adding one transaction. Nothing changes until changes.apply names the plan.",
+    input=AddTransaction,
+    errors=(E.ACCOUNT_NOT_OPEN, E.TRANSACTION_UNBALANCED, E.WORKSPACE_NOT_READY, E.PLAN_QUOTA),
+    run=usecases.plan_add,          # (ctx, inp) -> EngineRequest | DomainError
+    describe=usecases.describe_add, # (inp) -> plain-language summary, from the input, never from an LLM
+)
+LIST = query(name="transactions.list", version=1, input=ListTransactions, output=Page[TransactionRow],
+             errors=(E.CURSOR_STALE, E.CURSOR_MISMATCH, E.MIRROR_UNAVAILABLE), run=usecases.list_page)
+OPERATIONS = (ADD, LIST)
+```
+
+**The fields of `Op`** (frozen):
+
+- **`name`**: `area.verb[_object]`, a domain word, never a screen.
+  - The registry refuses a name whose MCP form (`.`→`_`) collides with another, is longer than 64 characters, or falls outside `^[a-z0-9_.]+$`.
+- **`version`**: an integer.
+  - Additive changes stay in place: a new optional input with a default, or a new output field.
+  - A breaking change is a new name (`…_v2`), and the old name stays until the next minor release.
+  - `oasdiff` and the `operations.json` diff catch an unlabelled break.
+- **`kind`**, a closed set:
+  - `query`: reads the mirror or config, no effect;
+  - `propose`: makes a plan, writes nothing;
+  - `stage`: machine-local working state only, such as import sessions or review marks;
+  - `apply`: only `changes.apply`.
+  
+  A ledger or config write is reachable only through `propose` and then `changes.apply`.
+- **`scope`**: `ledger`, `config` or `app`.
+- **`input` and `output`**: Pydantic models with `x-ft-type`.
+  - A `query` whose input is flat (scalars, enums, lists of scalars) is served as `GET`.
+  - A query with free text that does not belong in a URL (`query.sql`) is declared `transport="post"` and served as `POST` with `x-ft-writes: none` (§2.3).
+- **`errors`**: declared codes.
+  - Tests and dev builds assert that every raised code is declared.
+  - Production answers an undeclared code as `INTERNAL`.
+- **`idempotent`**: follows from the kind.
+  - `query` is idempotent.
+  - `propose` makes a new plan each call.
+  - `stage` is keyed by its session id.
+  - `apply` is used once, and a repeat answers the trail's status (T1, §2.4).
+- **`agents`**: whether the op is offered to agents; `True` by default.
+- **`run`**: receives an `OpContext`, never a FastAPI or MCP object.
+
+**`OpContext`:**
+- `ws` (the admitted `WorkspaceContainer`);
+- `read()` (a pinned `Reader` and `QueryRunner`);
+- `jobs`, `plans`, `clock`, `ids`, `trail` (the port);
+- `caller: Caller(kind: window | agent | assistant, client: str | None "as claimed", conversation: str | None)`.
+
+### 2.2 Where it lives (T10)
+
+```
+backend/src/app/
+  ops/             KERNEL: Op, kinds, OpContext, Caller, Proposal, Page[T] + cursor codec, Registry (explicit
+                   tuple), Dispatcher, guard.py (the reconciled-balance classifier, pure)
+  platform/trail.py          the TrailStore port (protocol) and the record types
+  platform/adapters/trail_files.py   its adapter (§3.2)
+  changes/         SLICE (shared): operations.py and usecases.py for changes.apply/get/list/propose_undo/
+                   mark_reviewed
+  query/           SLICE (shared): query.schema, query.sql
+  <slice>/operations.py      each vertical's declarations
+  mcp/             EDGE, framework-free: JSON-RPC handling over plain dicts and `mcp-types` models; no fastapi
+  api/ops_routes.py, api/mcp_route.py   EDGE: the generated op routes, and `POST /mcp`, which hands the body to app.mcp
+  main.py          REGISTRY = Registry(changes.OPERATIONS + query.OPERATIONS + …)
+```
+
+- **Layers:** `main → api → mcp → slices → ops → workspaces → mirror → platform → domain`. Slices stay independent. `api` and `mcp` read only the registry.
+- **No fastapi below `app.api`**, checked by import-linter. This replaces each slice's planned `http.py` and `capabilities.py` (ARCHITECTURE §2.2) with one file.
+- **ARCHITECTURE §2.2 and §2.4 are amended in S-O.**
+
+### 2.3 How the clients are derived
+
+| Client | How | Generated |
+|---|---|---|
+| **HTTP** | `api/ops_routes.py` makes one `GatedRoute` per op. A `query` is `GET /api/w/{ws}/ops/<name>?…` (app scope: `/api/ops/<name>`). A `query` with `transport="post"`, a `propose` and a `stage` are `POST …/ops/<name>` with `x-ft-writes: none`. `changes.apply` is `POST …/ops/changes.apply` with `x-ft-writes: ledger`. The Dispatcher runs: gate → container → worker thread (EP-25) → `run` → re-ask the gate → envelope with the pinned `ledger_version` → bytes. | `openapi.json`, `openapi.ts`, `keys.gen.ts`, `decode.gen.ts`, all as today |
+| **Catalogue** | `contracts/operations.json` holds name, version, kind, scope, hints, schema refs, errors and description, held by `check_generated.py`. | yes |
+| **MCP** | `tools/list` comes from the registry (`agents=True`). The tool name is the op name with `.`→`_`. `inputSchema` is the op's input plus `workspace`, and `outputSchema` is its output. `tools/call` runs `Dispatcher.call` **in process**. | at runtime; a snapshot test against `operations.json` |
+| **Built-in assistant** | Pydantic AI tools from the same registry (ADR-0034) | **(waits)** |
+| **Frontend** | Thin `readQuery` calls per feature, and one `useProposal` (§6). A `POST` query (`query.sql`) is a plain call, not a cached query. | types are generated |
+
+`ledger.errors` and `workspace.version` become operations, and their hand-written routes are deleted. This proves the dispatcher.
+
+### 2.4 Propose → plan → apply, through the existing core
+
+**1. Propose.**
+- `run` validates the input against the mirror and returns the mutator's engine request.
+- The dispatcher calls `submit_preview` (`writes.py:263`). The engine runs the producer and `contract.prepare`, and answers `Prepared`.
+- **Protocol v3** adds to the answer:
+  - `splices` per file (already computed in `Applied.splices`);
+  - `account` and `date` on each `NewError` (for the guard, §3.4);
+  - `net_effect: [{account, commodity, delta}]`, computed in the engine with `Decimal` from the intended change (for the review's net-effect strip, D2);
+  - `entries: [{change: added|changed|removed, key_digest, content_hash, date, flag, payee, narration, postings [{account, amount, commodity}], old?: {the fields that changed}}]`, made from the `IntendedChange`.
+    - `key_digest` is `entry_keys.digest`.
+    - `content_hash` is the mirror's transaction hash (`surface.toml:54`), so a row on any screen can find the change that wrote it (D3).
+    - This list is the source of D2's entry table.
+
+**2. The plan is kept.**
+- `WritePlan` gains:
+  - `op@version`;
+  - `proposer: Caller`;
+  - `reason` (untrusted text);
+  - `summary`, `splices`, `net_effect`;
+  - `source_files [{path, sha256}]`.
+- `preview_hash` covers all of them, **`reason` included**: what was seen is what is bound (ADR-0033).
+- **Quotas per caller class** (T7):
+  - agents get their own `max_plans` (default 4) and byte budget, so an agent's proposals never push out the window's plans;
+  - over the quota, the oldest agent plan goes, per the store's own rule.
+
+**3. The answer is a `Proposal`:**
+- `{plan_id, preview_hash, summary, net_effect, diff, new_errors, ack_required, warnings, breaks_reconciled, expires_at}`;
+- `diff` is per-file hunks derived from the splices.
+
+**4. Apply** (`changes.apply {workspace, plan_id, preview_hash, acknowledged_error_keys, reason?}`):
+- **Before the queue:** `submit_confirm` runs exactly as today, checking the plan, the hash, the promotion guard and the acknowledgements. Then a `change_id` (uuid7) is allocated.
+- **In the save job, after `PlanStore.take`:** the trail writes the `pending` record (T7, T8). **A failed pending write refuses the apply** with `TRAIL_UNAVAILABLE`, and nothing is saved. Then comes the save.
+- **At the job's end:** the outcome is written as a second, separate record file (§3.2).
+- **The answer** is `{change_id, status, link}`.
+  - `status` is one of `queued | pending | applied | not_applied | unknown`.
+  - `link` is the change's stable address `<ui origin>/w/<ws>/activity/<change_id>` (D9, ADR-0018), so an agent can say "Applied 40 transactions. Review or undo: <link>".
+  - The UI origin is the one the sidecar is told at start: `--ui-origin` from the dev launcher (S-L), or the sidecar's own origin once it serves the bundle (BL-0324).
+  - Bringing the packaged desktop window to the front from that link **waits** for the shell (BL-0095).
+- **A repeat apply of a used plan** answers the same `{change_id, status}`, read from the trail, never a blind "succeeded" (T1). An agent polls `changes.get {change_id}` until the status settles.
+  - Within a session, a `change_id` with no record yet is `queued`; the dispatcher keeps the in-flight ids in memory.
+  - After a restart, an issued id with no record means the job never reached its pending write. That job saved nothing, so the answer is `not_applied`, with the reason "no record: not saved".
+- **Declared errors:** `PLAN_EXPIRED`, `PLAN_UNKNOWN`, `PREVIEW_STALE`, `ACK_REQUIRED`, `ACK_UNEXPECTED`, `UNPROMOTED_MUTATOR_ON_REAL_LEDGER`, `AGENT_APPLY_NOT_YET` (T2, §8), `ENCRYPTED_FILE_NOT_EDITABLE`, `WRITE_REFUSED_UNINTENDED_CHANGE`, `WRITE_REFUSED_CHECK_FAILED`, `LEDGER_EXTERNALLY_CHANGED`, `WRITES_PAUSED`, `WORKSPACE_NOT_READY`, `WORKSPACE_NOT_OPEN`, `ENGINE_UNAVAILABLE`, `ENGINE_STOPPED`, `TRAIL_UNAVAILABLE`, `AGENT_ACCESS_OFF`. `PLAN_ALREADY_CONFIRMED` becomes a success answer carrying the status.
+
+**5. Inline apply** (ADR-0038) is never offered to agents (INV-13). The UI applies only on a press of Apply.
+
+**What an agent cannot do:** send a change itself. It sends an id, a hash, the acknowledgements and a reason.
+
+**Sync or job id under MCP client timeouts** (review question 1). Decided:
+- **`query`, `propose` and `stage` calls are synchronous.**
+  - The preview targets about 5 s at 54k entries (ADR-0008); common clients time a tool call out at about 60 s.
+  - If a client times out anyway, the job still finishes, and its plan simply expires unused. That is harmless, and a stated limit.
+- **`changes.apply` waits at most `MCP_WAIT`** (a setting, default 25 s; a protocol constraint, not a work budget). Then it answers `{change_id, status: queued|pending}`.
+  - The save is never cancelled by that answer.
+  - The agent polls `changes.get`, which is the T1 path.
+
+### 2.5 Fine-grained and task-level operations
+
+- **Fine-grained ops** map to one mutator or one read.
+- **Task-level ops** are a `query` or a `propose` that composes cores of the same slice, and **produce exactly one plan**: one change set, one Undo.
+  - Example: `reconcile.propose_fix` → one `recon.proceed` plan.
+- Agents see both kinds. Capability profiles (ADR-0033) **wait** for the built-in assistant.
+
+### 2.6 Tests: operations are tested directly
+
+- **Core:** unit and property tests.
+- **Operations:** `Dispatcher.call(name, ws, input, caller=TEST)` runs on a copy of a demo ledger with a real engine (the `test_main.py` and harness fixtures), with no HTTP or MCP in between.
+- **`@pytest.mark.op(name)`:** an architecture test fails when an op has no marked test, or raises an undeclared code. This is the `error_code` marker pattern.
+- **One parametrised test per adapter**, checking that the HTTP route, the MCP tool and their errors are generated for every op.
+- **Mutators get full rigour:** the D1 corpus, the fault tests, and the oracle where a v0.3 endpoint exists (BL-0001).
+
+### 2.7 Examples
+
+**`transactions.add`** (propose)
+- **Input:** `{workspace, date: CivilDate, payee?, narration, postings: [{account, amount?: Money, commodity?}] (2+, at most one amount left out), tags?, links?, reason?}`.
+- **Preconditions:**
+  - every account is open on `date` (`ACCOUNT_NOT_OPEN`);
+  - the postings balance within tolerance (`TRANSACTION_UNBALANCED`; the check is done in `Decimal`);
+  - an unknown account is refused, never invented (INV-15).
+- **Mutator:** a new intent row **`txn.add`**: kind add, edits insert, "exactly one transaction built by the domain builders".
+- **Output:** a `Proposal`, for example `net_effect: Expenses:Food +45.00 USD; Liabilities:Card −45.00 USD`.
+- **Bytes it protects:** the routed insert file only.
+
+**`import.parse_file`** (stage; lane A, shown to fix the shape)
+- **Input:** `{workspace, file: {path} | {upload_id}, anchor_account?, rule?, reason?}`.
+- **Behaviour:** ADR-0027's pipeline. The session is spilled to `local/<key>/import-sessions/`. The file's raw text is never sent back.
+- **Output:** `{session_id, anchor_account, buckets (INV-14), statement {opening?, closing?, as_of?, check}, drafts_page: Page[Draft]}`.
+
+**`reconcile.find_gaps`** (query, task-level; lane A)
+- **Input:** `{workspace, session_id, closing_balance?, as_of?}`.
+- **Behaviour:** looks from the last `balance` assertion to `as_of`, and matches one-to-one.
+- **Output:** `{ledger_balance, statement_balance, matched, missing_in_ledger, missing_on_statement, amount_differs, pending_before_as_of, residual, assertion_offered, why_not?}`, all computed in `Decimal`.
+- **Next step:** `reconcile.propose_fix` → `recon.proceed`.
+
+---
+
+## 3. The activity trail and Undo
+
+### 3.1 What a change set records
+
+- `change_id` (uuid7, also unique across restarts) and `at` (the injected clock).
+- `workspace`: the key and the lineage.
+- **`proposer` and `applier`** (review question 4), each a `Caller` (`kind`, `client` "as claimed", `conversation`). An agent may propose and the human apply, or the reverse.
+- `why`: `reason` (untrusted) and `summary`.
+- `what`:
+  - `op@version`, `mutator`, `target: ledger | config`;
+  - per file `{path, pre_sha, post_sha, splices}`, where splice offsets are code points of the decoded text;
+  - **the entries and accounts it touched** (D3): the plan's `entries` list and the set of accounts;
+  - `net_effect`, the acknowledged keys, `breaks_reconciled`.
+- `from`: `source_files`.
+- `plan_id`, `preview_hash`, and **the save's journal tag** `<session>-<job>`.
+- `undo_of`, set on an undo's own record.
+- `undone_by` is **not stored**: it is derived from the records whose `undo_of` names this one (T8).
+
+### 3.2 Where and how it is stored (decision C: machine-local, ADR-0017)
+
+**Placement.** `app_local_data/local/<key>/activity/`, the same class of file as journals and backups.
+
+**Files.** Two per change, each created once and never rewritten:
+- `<change_id>.pending.json`, written before the save;
+- `<change_id>.outcome.json`, written with `applied`, `not_applied` or `unknown` at the job's end.
+
+The review mark of §6 is a third, empty marker, `<change_id>.reviewed`.
+
+**The writer** (`platform/adapters/trail_files.py`, T8):
+- It makes `local/<key>/activity/` if missing, through the app folder's checked descriptor (`AppFolder.open`). It refuses a link at any component (`O_NOFOLLOW`, an identity check per folder) and syncs each folder it made.
+- Each file is created with `O_CREAT | O_EXCL | O_NOFOLLOW` and mode 0600. It is written whole and synced, then its folder is synced. An existing name refuses, so a `change_id` collision can never overwrite a record.
+- The POSIX discipline is `app_files`'. Windows follows ADR-0069's replace rules when its engine leaves placeholder mode.
+
+**Settling a record left without an outcome**, at open, after recovery (INV-32):
+1. read the save's own journal record by its tag: `.closed` means `applied`, `.resolved` means `not_applied`;
+2. otherwise compare hashes: every file at `post_sha` means `applied`, every file at `pre_sha` means `not_applied`;
+3. otherwise the status is `unknown`, shown as such and never guessed (INV-22).
+
+**Bound** (INV-10). The trail keeps the newest 1000 changes or 365 days, whichever keeps more, **and at most 256 MB in all**.
+- All three limits are settings.
+- The trim runs after each outcome, oldest first, in the same rule style as `history.py`.
+- A record holds about 1 KB per entry, so a 1000-entry import is about 1 MB.
+- A trimmed change loses its Undo, and the Activity page says so. That is a stated limit.
+
+**Finding changes** (D3). `changes.list` filters by `account`, `date_from`, `date_to`, `client`, `reviewed` and `entry` (a `content_hash` or `key_digest`).
+- It scans the bounded record files.
+- An in-memory index per open workspace, built at open and kept up to date, comes only if S-W1b measures the scan as slow.
+- "Show in Activity" on a transaction or a balance passes its `content_hash`.
+
+**Outside changes in the timeline** (overflow).
+- They are derived, never written. When a file's sha chain breaks between two records (record N's `pre_sha` ≠ record N−1's `post_sha` for that file), the list shows an **"Outside change, no Undo"** row between them.
+- Stated limit: an outside edit made after the last app change shows only once the next app change exists. Load errors keep showing it meanwhile.
+
+**Git and portability.** The ledger is under the owner's git, and every change is a diff there. The trail adds who, why and source files, and gives Undo. A folder moved to another machine starts an empty trail, which is a stated limit.
+
+### 3.3 Undo through the write core (T5)
+
+- **Undo is a proposal like any other.** `changes.propose_undo {change_id}` makes a plan with mutator **`data.undo`**, and `changes.apply` applies it.
+- **Refusals before planning:**
+  - a change that is `pending` or `unknown` (`CHANGE_NOT_SETTLED`);
+  - a change that is `not_applied`;
+  - a change already undone.
+- **The producer, per file of the change:**
+  1. **Exact:** the file is still at `post_sha`. `source_edit.revert` (`:655`) gives the pre bytes.
+  2. **Mapped through the splice chain:** every later trail record for this file continues the sha chain without a break (each later `pre_sha` equals the earlier `post_sha`, up to the file's sha now). Each span of the change is mapped through the later records' splices by offset shift. If a later splice overlaps the span, the undo refuses: "a later change `<id>` touched these entries: undo it first".
+  3. **Fallback by unique text:** the chain is broken (the file was edited outside Finzytrack). Each span's `new` text is located in the current file. If several copies exist, the one nearest the mapped position is taken; identical text means an identical entry. If none is found: "this file changed since; the entry this change added or changed is no longer there."
+- **Several changes in one undo** (D5 and the overflow item). `changes.propose_undo` takes either `{change_ids}` or `{client, since}`.
+  - The producer applies the inverses newest first on one snapshot, which gives one plan, one D2 preview and one trail entry.
+  - When later changes overlap the one asked for, the refusal becomes an offer: "2 later changes edited these entries: undo all three?". Accepting it proposes all three ids at once.
+  - "Undo everything this agent did since <time>" is the same call with `{client, since}`.
+- **Undo and redo.** An undo is its own trail entry, with its own Undo, which redoes it.
+- **Outcomes are stated truthfully, from the plan's counts and the save's outcome:**
+  - "Undone. 40 transactions removed."
+  - "Not undone: the file was edited outside the app."
+  - "Not undone: …" with the registry's reason.
+- **The intent row `data.undo` is amended** to these rules in S-W2.
+- **The contract checks the inverse** like any other write. New errors are listed, since an undo can break an assertion too.
+- **Bytes it protects:** the files of the undone change only.
+- **Config targets** (rules, dashboards) **wait** for the first config-writing lane. Only the record shape is fixed now.
+
+### 3.4 The reconciled-balance guard (T4)
+
+- **The classifier** is pure, in `ops/guard.py`.
+- **The rule:** a `NewError` of type `BalanceError` on a `balance` entry that **was in the baseline with no `BalanceError` of its own** is a broken reconciled balance. The baseline is the preview's published generation. An assertion that already failed before is not "broken by" this change.
+- **What follows:**
+  - it goes into `breaks_reconciled [{account, date, expected, actual, off_by, key}]`.
+  - `expected` is the assertion's amount, which equalled the ledger before the change, because the assertion passed in the baseline.
+  - `actual` is the balance after the change, taken from the `BalanceError`.
+  - `off_by` is `actual − expected`, computed in `Decimal`.
+  - D2 renders it as: "Checking on 2026-11-30: was 4,210.00 = statement; after this change 4,150.00, off by −60.00 EUR";
+  - every such key is in `ack_required`, so `changes.apply` without it answers `ACK_REQUIRED`;
+  - the trail flags the change;
+  - the band and the bell show it (§6).
+- **Stated limit, pads:** a `pad` before an assertion absorbs a change to the balance it pads. The assertion keeps passing, so the change is not flagged. The changed pad amount is visible in the diff and in `net_effect`.
+- **Edits made outside the app** show up as load errors, as today.
+
+---
+
+## 4. The MCP server
+
+### 4.1 Transport
+
+There is **one implementation**: `app.mcp`, framework-free and built on `mcp-types` 2.3.0 (MIT; it needs only `pydantic` and `typing-extensions`; released 2026-10-02).
+
+- **The full `mcp` 2.3.0 SDK is not used.** It pulls in opentelemetry, pyjwt, sse-starlette and uvicorn, and the handler is small: it speaks tools only, statelessly.
+- **The route:** `app.api.mcp_route` mounts `POST /mcp` and hands the JSON body to `app.mcp.handle(body, caller) -> body`. Its responses are plain JSON, never SSE.
+
+**Desktop clients (stdio).** The client starts `finzytrack-mcp`, a bridge of about 150 lines in the sidecar's tree, run as `python -m app.mcp.bridge` by the bundled interpreter.
+- It reads JSON-RPC lines from stdin and POSTs each one to `http://127.0.0.1:<port>/mcp`, **concurrently**, one thread per request. A slow apply never blocks a read, ids are preserved, and responses may arrive out of order.
+- It remembers `clientInfo` from `initialize` and sends it on every request as `X-FT-Client` (marked "as claimed", T6).
+
+**Headless** uses the same `/mcp` over HTTP **(waits for M2 step 12, BL-0359)**. Path input is refused beyond loopback (ADR-0040).
+
+### 4.2 Finding and authenticating to the running app (T6, §10 B)
+
+- **Discovery.** `app_local_data/run/mcp.json = {port, token, pid, started_at}`, mode 0600, created at start and removed at exit.
+  - A stale `pid` or a refused connect gives the tool error "Finzytrack is not running. Open it and try again."
+  - The bridge never starts the app (ADR-0062).
+- **The agent token.** It is made fresh at each launch and is separate from the shell token.
+  - The caller gate admits it **only on `POST /mcp`**. Any other path with it is `CALLER_NOT_ALLOWED`.
+  - It is **refused while agent access is off** with `AGENT_ACCESS_OFF`, a tool error that says how to turn access on.
+  - It is never logged and never in a URL (INV-23). The threat model is as stated in ADR-0040's "Not covered".
+- **Agent access is off by default** (the owner's answer, §10 B). Settings gets an **"Allow AI agents"** switch, off by default.
+  - It is an app-level file `app/agents.json` written with `replace_app_file`.
+  - Turning it on shows the one-time setup for Claude Desktop: the config snippet with the bridge command and a Copy button.
+  - The per-workspace "Allow AI in this workspace" switch (ADR-0021) **waits** for the settings store, and then applies to agents too.
+- **Bounded in flight** (T7): at most 4 agent calls run at once (a setting). More answer `BUSY` (retryable), with nothing started.
+- **Workspace addressing** (ADR-0018):
+  - every workspace tool takes `workspace` explicitly;
+  - `workspaces_current` gives the open workspace's key;
+  - the server's instructions say to call it first;
+  - a key that is not open answers `WORKSPACE_NOT_OPEN {open_workspace}`.
+
+### 4.3 Files
+
+**By path, on desktop and loopback only.**
+- The path must be absolute and name a regular file, with no link followed out of its folder, at most 50 MB.
+- The extension must be in the importers' list.
+- The file is read by the sidecar and **never echoed back raw**: only parsed fields or a reason are returned.
+- Its hash goes into the trail.
+
+**By upload (headless) (waits):** `files.upload` over multipart HTTP, returning `upload_id`. MCP base64 arguments are not used.
+
+### 4.4 MCP features used: the lowest common denominator
+
+**Used:**
+- `initialize` with `instructions` (about 20 lines):
+  - call `workspaces_current` first;
+  - writes are propose, then `changes_apply`;
+  - show the user the summary and net effect before applying;
+  - figures come from tools.
+- `tools/list` and `tools/call`, with `inputSchema`, `outputSchema`, `structuredContent` and a text block holding the same JSON.
+- Tool annotations: `readOnlyHint` on query and propose, `destructiveHint` on `changes_apply`, and `idempotentHint`.
+- Errors are tool results with `isError: true` and `{code, message, next_step, retryable, details}`. JSON-RPC errors are for protocol faults only.
+
+**Not used:** resources, prompts, sampling, elicitation, roots, notifications, progress.
+
+**Untrusted text** from the ledger or a file comes as `{"untrusted": "…"}`, and the instructions name it.
+
+**Rich review is Finzytrack's own UI** (ADR-0073), on the Activity page (§6). There is no "proposals waiting" bell entry (§10, question 3).
+
+### 4.5 Freshness for agents
+
+Before an agent's ledger-scope read, the MCP adapter runs `check_version` (joined, `CheckJoin`) when the last check is older than the previous MCP call. This catches edits made in an editor. Its cost is measured in S-M. Propose re-checks freshness itself.
+
+---
+
+## 5. Read-side conventions
+
+**Paging** (`ops.paging`):
+- **Input:** `{…flat filters, sort?, direction?, cursor?, limit? (1..1000, default 100)}`.
+- **Output:** `Page[T] = {items, next_cursor, total | null}`.
+- **Keyset order:** the sort keys, then a stable row id.
+- **The cursor is opaque.** It carries `(op name, digest of the filters and sort, generation, last keys, last id)`.
+  - A cursor reused with other filters or another op answers `CURSOR_MISMATCH`.
+  - A cursor from another generation answers `CURSOR_STALE` (retryable: start again).
+
+**Filters:**
+- `account` with `account_match: exact|subtree`;
+- `date_from` and `date_to` (`CivilDate`, INV-07);
+- `text` (with `LIKE`, bound parameters only);
+- `amount_min` and `amount_max`;
+- `flag`, `tag`, `link`, `meta_key` and `meta_value`.
+
+All of it is server-side SQL (L2-12, L8 B11).
+
+**Money (T3).** Amounts are TEXT in the mirror.
+- **Filters and sort keys** use explicit `CAST(amount AS REAL)` in internal SQL.
+  - Stated limit: values beyond about 15 significant digits may compare inexactly at a filter's bound. The values shown are never affected.
+- **Sums and balances never use SQL `SUM` over TEXT.** Rows are read as text and summed in Python `Decimal`, per commodity.
+- **`accounts.balances` and `reconcile.status` move to lane A's first reconcile slice** at full rigour, with the v0.3 oracle.
+- On the wire: `Money` strings with their `commodity`, and `UntrustedText` for ledger text.
+
+**How screens and agents read:**
+1. **Typed query ops.**
+   - Shared: `workspaces.current`, `ledger.errors`, `accounts.list`, `transactions.list`. Rows only; no arithmetic.
+   - **`transactions.totals`**, shared and new for D6:
+     - it takes the same filters as `transactions.list` and returns `[{commodity, total}]` for the **whole** filter;
+     - the sum is done in `Decimal`, per commodity, over the pinned generation;
+     - it is **Full** weight (money), checked against Beancount's own sum (INV-02) through a BQL `SUM` over the same filter on the corpus;
+     - the footer of a drilled-down table shows it, so the total matches the number that was clicked, never a sum of the loaded rows.
+   - Lane A: `accounts.balances`, `reconcile.status`.
+2. **`query.sql {sql, params}`** (POST) over the one `QueryRunner`, returning `{columns, rows, truncated}`, and **`query.schema`**, generated from `surface.toml`. Agents answer the owner's questions (daily task 3) from day one. `dsum` stays the user-SQL helper (ADR-0016).
+3. **Freshness:** the screens' version tracker and focus check as built; the agents' per-call check (§4.5).
+
+---
+
+## 6. Shared UI parts still missing (gaps only), with the UX decisions D1-D10
+
+Owner, 2026-12-03: "I am accepting all, but make sure that the review activity is easy and not cumbersome for the human user."
+
+**The rule over every part below: easy, not cumbersome.**
+- The net-effect strip and the entry table come first; the raw diff and the details open on demand.
+- One key marks a whole change "Looks right", and one action marks a filtered batch.
+- One acknowledgement covers all warnings.
+- Nothing forces a click or a checkbox per row.
+- Every number links somewhere useful, and every link comes back to where it started.
+
+| Part | What | Uses |
+|---|---|---|
+| **Workspace routes** | `/w/:ws/<page>` (ADR-0018). Each feature exports `routes` from `features/<x>/index.ts`; `app/router.ts` concatenates them, one line each (the routing part of BL-0102). `/w/:ws/activity/:changeId` is a stable link (D9). | router, guard |
+| **DataTable (D7)** | `DataTable.vue` + `useDataTable` over `@tanstack/vue-table` 9.3.1 and `@tanstack/vue-virtual` 3.13.52. **Key map:** one Tab stop; ↑/↓, PageUp/PageDown, Home/End; Space selects, Shift+↑/↓ extends; Enter opens; ⌘C copies the selected rows as TSV (`platform/clipboard.ts`); `/` focuses the filter. **Focus is restored by row id** after a dialog or a refetch, since the virtual table removes rows. "Showing X of Y". Row actions are visible buttons or a ⋯ menu, never hover-only (EP-31). Grouped rows: the group header is a row, not a stop of its own. States from `QueryState`. | QueryState, Kbd |
+| **Filters** | `FilterBar` + `useFilters(schema)`: the fields come from the op's flat input and stay in sync with the URL query, under CAP-TXN-DEEPLINK's parameter names. | FormField, Popover |
+| **Drill-down (D6)** | `useDrillLink(filters, from)`: any number becomes a link to the Transactions URL with typed filters. The target shows a chip, for example "From: Spending by category · Nov 2026 ×". The table footer shows `transactions.totals` per currency for the **whole** filter (§5). Back returns focus to the clicked number, by an element id kept in the history state. The Transactions page itself is lane A's; lane B's dashboards link into it. | router, FilterBar |
+| **Number family (D4)** | `domain/money.ts`, `format.ts` (ADR-0023). **`MoneyText` keeps v0.3's colours: green for positive, red for negative, with the real minus sign `−`** (WCAG 1.4.1). Also `MoneyCell`, `QuantityText`, `PriceText`, `PercentText`, `DateText`. The compact form appears only in KPI tiles. | brands |
+| **AccountCombobox** | Moved to shared (overflow: lane B needs it too). Built over `accounts.list`, keyboard-first; it never proposes a new name (INV-15). | `accounts.list` |
+| **ChangeView (D2)**: one component for the proposal, the Activity detail and the Undo preview | **Net-effect strip** on top, per account and currency, for example "Assets:Bank:Checking −3,412.18 EUR · Expenses:Groceries +1,020.40 EUR · 38 other postings" (the largest few by size; the rest counted). Under it, a **DataTable of entries grouped Added / Changed / Removed** (date, payee, account, amount). A changed field shows the old value struck through over the new one, as v0.3's CAP-TXN-MODIFIED did; the old value is also exposed to screen readers as text, not only as a strike. **`breaks_reconciled`** sits above the table: "Checking on 2026-11-30: was 4,210.00 = statement; after this change 4,150.00, off by −60.00 EUR". The **raw file diff is a second tab**: monospace, lines wrap, and at 400 px only its own panel scrolls sideways (overflow, EP-31). | DataTable, MoneyCell, PageTabs |
+| **ProposalReview (D8)** | ChangeView in a DialogShell. It **opens focused on the change table**, not on Apply, so a reflex Enter applies nothing. **⌘Enter applies; Esc cancels.** Warnings are acknowledged once: the button reads "Apply with 3 warnings" (ADR-0067: integrity blocks, accounting advises). A blocking error disables Apply and says why. A stale plan shows "The ledger changed since this preview. Preview again." A failed apply keeps the dialog open with "Not saved", the reason, and "Your ledger files are safe" when the server's `data_safe` says so. After an apply, focus returns to the opener, and the toast says "Saved. Undo". | DialogShell, useToasts, error registry texts |
+| **Undo (D5)** | The toast's Undo **acts at once only when nothing touched those entries since** (the exact or chain-mapped case, §3.3). Otherwise it opens ChangeView on the inverse plan, for example "2 later changes edited these entries: undo all three?". Outcomes are stated as they are: "Undone. 40 transactions removed" or "Not undone: the file was edited outside the app". An undo is its own trail entry with its own Undo, which is the redo. **⌘Z works only on the Activity page**, on the focused change (overflow). | ChangeView, `changes.propose_undo` |
+| **Activity page (D1, D3, D10)** | `features/activity/`: a sidebar item with its own shortcut, ⌘7, the slot Query frees (ADR-0072 cut Query; **visual-language §5 drops Query**, edited in S-U2). `changes.list` in the DataTable: when, who (proposer → applier), why, net effect, status, a guard flag. Agents' changes carry **"Not reviewed"** (D1). **`R` = Looks right** on the focused change; **"Mark all reviewed"** applies to the filtered set (`changes.mark_reviewed`). Filters by account, date and client (D3). Enter opens ChangeView with Undo. Rows marked "Outside change, no Undo" are derived (§3.2). **"Undo everything this agent did since…"** is in the ⋯ menu of a client filter, and is one previewed change (§3.3). **Empty state:** "No changes yet. Changes you or an agent apply appear here, each with Undo." **Stale state:** the existing "Could not update… Showing what was read at 14:32" strip (S0203). **The band and bell** show `breaks_reconciled` changes and the "Not reviewed" count with one link, and **the count is never shown from stale data**: a failed re-read hides it. | DataTable, ChangeView, band, bell |
+| **"Show in Activity" (D3)** | A shared `useShowInActivity(content_hash)` action that any transaction or balance row can offer. It opens the change that wrote the entry, for example "Added by Claude Desktop, 2 Dec, request: 'import my November statement'", with Undo right there. Lane A puts it on the Transactions rows. | `changes.list {entry}` |
+
+**Waits:**
+- for the owner's call: a **compact density toggle** on DataTable (a prop is reserved; nothing is built);
+- for lane A: CommodityCombobox, FileDropZone, the import review table, the Transactions page;
+- for lane B: ECharts and the viz registry;
+- also waiting: SafeMarkdown.
+
+---
+
+## 7. Lane boundaries and mechanics
+
+### 7.1 Ownership
+
+| Lane | Backend | Engine | Frontend |
+|---|---|---|---|
+| **Shared** (one integrator) | `ops/`, `changes/`, `query/`, `api/`, `mcp/`, `main.py`, `platform/`, `workspaces/`, `mirror/` | `protocol/`, `ledger/` except `ledger/producers/` | `api/`, `app/`, `components/`, `domain/`, `platform/`, `features/activity/` |
+| **A: import and reconciliation** | `importing/`, `transactions/`, `accounts/` | `ledger/producers/{txn_*,import_*,recon_*,account_*}.py` | `features/{import,transactions,accounts}/` |
+| **B: dashboards** | `recipes/`, `content/` dashboards | none | `features/dashboards/` |
+| **C: assistant** (later) | `ai/` | none | `features/assistant/` |
+
+**What a lane may touch outside its own folders:**
+- it may add a **new file** in a shared folder;
+- it may change only the one-line **registration points**:
+  - `main.py`'s registry tuple;
+  - `ledger/producers/__init__.py`;
+  - `app/router.ts`'s feature list;
+  - the error registry, in the lane's own block.
+
+Changing an existing shared file is a shared slice.
+
+**Neighbours per mechanism** (PROCESS §3 step 2, T7). Each mechanism's brief and verifier check these; "bytes" is what a write path may change.
+
+| Mechanism | Neighbours | Bytes it protects |
+|---|---|---|
+| Dispatcher | workspace gate, switch (re-ask), engine jobs queue, version tracker (`ledger_version`), error registry | none |
+| PlanStore quotas | switch (drop), save job (`take`), MCP concurrency bound | none |
+| `changes.apply` | `submit_confirm`, promotion guard, save job, recovery (INV-32), trail writer, history trim | the plan's files only (INV-01) |
+| Trail writer | app folder identity, recovery, the history trim (the journal tag it reads), switch, bound/trim | `local/<key>/activity/` only |
+| `data.undo` | trail chain, save, contract, guard | the undone change's files only |
+| Guard | preview baseline generation, ack check, band and bell | none |
+| `/mcp` and the bridge | caller gate, agent switch, run file, dispatcher, freshness check | `run/mcp.json` only |
+| Dev launcher (S-L) | acceptance launcher, the owner's running app (ADR-0065), INV-24 | none (it starts processes) |
+
+### 7.2 Shared records without collisions
+
+- **ID ranges:**
+  - slices: shared S0215–S0299, lane A S0300–, lane B S0400–, lane C S0500–;
+  - backlog: shared BL-0380–BL-0499, A BL-0500–, B BL-0600–, C BL-0700–;
+  - ADR and IMP numbers come only from the integrator.
+- **Capability and intent rows** are edited only by the lane that owns them.
+- **Generated files are never merged by hand**: `openapi.json`, `operations.json`, `frontend/src/api/generated/*`, `capabilities.md`, `intent-table.md`, `design/generated/*`. On a conflict, regenerate with the existing commands; `check_generated.py` proves the result.
+- **Roadmap §1 and the shared rows' status** are edited only by the integrator.
+- **Integration with no force-push:**
+  1. A lane **merges** `next` into `lane/<x>`; it never rebases.
+  2. It pushes `lane/<x>` after each landed slice, as a backup. That push is always a fast-forward, and it passes `check_push.py`, since the lane's HEAD is the pushed ref.
+  3. The integrator, in the main checkout, runs `git merge --ff-only lane/<x>` on `next` and pushes `next`.
+  4. Remote lane branches are never deleted by agents.
+- **Load across lanes.** Agents run only the small tier. Heavy runs are scheduled by the integrator, one at a time across all lanes: mutants, the 54k tier, the full e2e suite.
+
+### 7.3 Worktrees and the git hooks
+
+- **The cause of the old breakage** was the Agent tool's `isolation: "worktree"`, which rewrote the shared `core.hooksPath`. Plain `git worktree add` does not.
+  - The relative `.githooks` value resolves per worktree.
+  - `extensions.worktreeConfig = true` is already set.
+- **The owner runs, once per worktree, the main one included:** `git -C <wt> config --worktree core.hooksPath .githooks`. A later rewrite of the shared file then cannot switch the gates off. Agents cannot run this (`guards.py:264`).
+- **Each worktree needs:** `uv sync --locked` in `backend/` and `engine/`, and `pnpm install` in `frontend/`.
+- **Agents are confined to their worktree:** the guard hooks resolve `REPO` from their own file, so writes outside the lane's checkout are refused. The harness uses `--port 0` and `mkdtemp`.
+- **Layout:** worktrees at sibling folders of the main checkout named `finzytrack-lane-a`, `finzytrack-lane-b` and `finzytrack-shared-fe`, with one implementer session each. Never `isolation: "worktree"`.
+
+---
+
+## 8. Final slice plan
+
+**Review weights:**
+- **Full:** verifier, red team, mutants. For ledger bytes and money.
+- **Security:** Full plus a security red team.
+- **Light:** tests, structure checks, one verifier round, and a fix round only for a High.
+
+**Estimates** are ranges of agent working days per slice. Re-project at each exit (pace gates); they are not a schedule.
+
+| # | Slice | Kind / weight | Rows | Depends on | Estimate | The owner can then |
+|---|---|---|---|---|---|---|
+| 1 | **S-L Dev launcher** | tooling / Light | new BL (dev launch) | none | 0.5–1 d | Run one command, `python3 scripts/dev_launch.py --workspace <git-tracked copy>`. It refuses a folder that is not inside a git work tree and the live data folder. It starts the sidecar the way `launcher.py` does and serves the frontend through Vite on loopback, with `server.allowedHosts` on (Vite's default) and a dev-only plugin that puts the token in the page as `__FT_SHELL__`. It proxies `/api`, `/health` and `/mcp` and opens the browser. Agents never start or stop it (ADR-0065). |
+| 2 | **S-O Operations kernel** | backend / Light, plus the one architecture read for this layer | BL-0365, BL-0126 follow-up, ARCHITECTURE §2.2/§2.4 | none | 2–3 d | Nothing visible. `ledger.errors` and `workspace.version` run as operations, and `workspaces.current`, `query.schema` and `query.sql` exist. |
+| 3 | **S-U1 UI foundations** | frontend / Light; one mock-up together with S-U2 (ADR-0071), showing D7's key map and the diff tab at 400 px; owner's picks | BL-0102 (routing part), CAP-UI-MONEY-FORMAT, CAP-TXN-DEEPLINK (the link half), D4, D6, D7 | the mock-up; S-O; S-Q for AccountCombobox and the totals footer | 3–4 d | Workspace URLs. DataTable with the full key map, FilterBar, the drill-down link and chip, the number family and AccountCombobox, all shown in the gallery. Lanes A and B build their screens on them. |
+| 4 | **S-Q List reads + totals** | backend / Light; **Full for `transactions.totals`** (money; Beancount's sum as the oracle) | CAP-TXN-QUERY (server half), CAP-ACCT-TREE (list half), D6's totals | S-O | 2–3 d | `accounts.list` and `transactions.list` with paging and filters, and per-currency totals for a whole filter. Both lanes build on them, and agents can ask "how much did I spend on X" with exact totals. |
+| 5 | **S-M MCP adapter** | backend + Settings section / Security | new rows CAP-MCP-SERVER and CAP-MCP-AGENT-SWITCH; CAP-AI-ANALYST (read path via SQL) | S-O | 3–4 d | Turn on "Allow AI agents", paste the snippet into Claude Desktop, and ask any question about the ledger (read-only). |
+| 6 | **S-W1a Protocol v3 + `txn.add`** | engine + backend / Full | new intent row `txn.add`; BL-0001 (its corpus part); protocol v3: splices, `net_effect`, `entries` with old values (D2, D3), and the account and date on `NewError` | S-O | 4–6 d | Nothing new for the owner. Proposals for one transaction work on test copies. |
+| 7 | **S-W1b Plan store, confirm extension, trail** | backend / Full | BL-0013, CAP-AI-PROPOSALS, INV-13 enforcement; D3 (the entries and accounts each change touched, `changes.list` filters, find by entry), D9 (the `link` in apply's answer; `--ui-origin`), the trail's size bound | S-W1a | 3–5 d | Agents can propose and apply on **test copies**, and each apply answers with a link to the change. Every change has a trail record that can be found by account, date, client or entry. |
+| 8 | **S-W2 Undo + promotion** | engine + backend / Full | CAP-DATA-UNDO, `data.undo` row amended, **ADR-0014 amendment** (decision C); D5: several changes undone as one plan, "undo all three", "everything this agent did since…", redo, outcomes stated truthfully | S-W1b | 4–6 d | Undo any change, or a run of them, through the agent. `txn.add` and `data.undo` are promoted together, and the window may apply on the real ledger. Agent applies on a real ledger still answer `AGENT_APPLY_NOT_YET` (T2). |
+| 9 | **S-U2 ChangeView, ProposalReview, Undo, Activity** | frontend / Light | CAP-AI-PROPOSALS (UI), CAP-DATA-UNDO (UI); D1, D2, D3 ("Show in Activity"), D5, D8, D9 (the route), D10 (sidebar item, empty and stale states; visual-language §5 drops Query); ⌘Z on Activity; derived "Outside change" rows | S-U1, S-W1b; Undo after S-W2 | 4–6 d | Open an agent's link to see the change, read its net effect and entry table first, mark it reviewed with one key or a whole batch at once, and undo with a preview whenever later changes are involved. **The last line of this slice removes `AGENT_APPLY_NOT_YET`**, so agents may now apply on the real ledger. |
+
+**Parallelism (at most three writers):**
+- **Phase 1:**
+  - backend track: S-O, then S-Q, then S-M;
+  - `shared-fe` worktree: S-L, then the mock-up, then S-U1 once the owner has picked and S-Q has landed.
+- **Phase 2:**
+  - backend track: S-W1a, S-W1b, S-W2;
+  - `shared-fe` worktree: S-U2, starting once S-W1b lands;
+  - **lane A** starts its read slices once S-Q, S-M and S-U1 have landed.
+- **Phase 3:** the shared layer is done. Lane A continues and lane B starts. Lane B may start in phase 2 instead, while lane A waits on its design pass.
+
+**When the shared layer is done, the owner can:**
+- start v0.4 with one command on a git-tracked copy;
+- let Claude Desktop answer questions;
+- add transactions through the agent with an explicit apply;
+- open any change from the agent's link, or from "Show in Activity" on an entry;
+- see who, why and the net effect first, and mark changes reviewed with one key or as a batch;
+- undo them, with a preview whenever later changes are involved;
+- be warned when a change breaks a reconciled balance.
+
+**Lane A, first three slices** (order per ADR-0073: operations, then MCP, which is automatic, then UI; one design pass, a mock-up, before A's UI slices):
+- **A1 `import.parse_file`**: CSV and XLS with the existing rule files, and OFX, plus `import.drafts` and the buckets (INV-14). Stage and query. Full on the amount-parsing core with the v0.3 oracle; Light elsewhere. About 4–6 d. The owner can then hand a statement to the agent and see it parsed.
+- **A2 `accounts.balances`, `reconcile.status`, `reconcile.find_gaps`**: Full, money in `Decimal`, with the v0.3 oracle for balances (T3). About 4–6 d. The owner gets "why doesn't my balance match", answered through the agent (pain point 1).
+- **A3 `import.propose_commit`**: mutator `import.commit`, with dedupe at commit (L4-02). Full. About 4–6 d. The owner can import through the agent, apply, review and undo.
+
+Next comes `reconcile.propose_fix` (`recon.proceed`), then the import, reconcile and Transactions screens. The Transactions page is the drill-down target (D6): it shows the "From:" chip and the totals footer, and carries "Show in Activity" on its rows (D3).
+
+**Lane B, first three slices** (one design pass, a mock-up, before B3; ADR-0072 amendment: port v0.3's dashboards, not invent):
+- **B1 `dashboards.validate`**: `contracts/recipe.schema.json`, the one strict validator with located issues (ADR-0029), as a query op. Light. About 3–4 d.
+- **B2 `recipes.run`**: the step DAG over the `QueryRunner` with `dsum` and the transforms the year and month reviews need. Full (money), with the v0.3 oracle on the seed dashboards. About 5–7 d.
+- **B3 Year and month reviews**: ported as recipes, plus the Dashboards page with ECharts and the viz registry. Every figure is a drill-down link through `useDrillLink` (D6), and filters use AccountCombobox. Light. About 4–6 d. The owner sees their two main dashboards in v0.4, and agents can validate and run recipes.
+
+---
+
+## 9. Risks and remaining owner questions
+
+**Settled since revision 1:**
+- Q1 launch: the dev launcher (owner).
+- Q2 trail: machine-local (decision C).
+- Q3 agents: off until switched on (owner).
+- Q4 clearance: promotion when the full-rigour slice lands (decision C).
+- Q5 tool names: `area_verb`, agent-level.
+
+**Open, cheapest option first:**
+
+**Q6. "Looks right" key** (ADR-0071, INV-33).
+- (a) **`R` on the focused row**, plus "Mark all reviewed" on the filtered set. It needs no new mechanism beyond the marker op.
+- (b) Space, which clashes with row selection.
+- Recommend (a). The mock-up confirms it.
+
+**Q8. Compact density toggle on tables** (UX overflow; ADR-0035).
+- (a) **Not now.** The prop is reserved and the default density stays.
+- (b) A toggle in the table header, remembered per table in scoped localStorage.
+- This is the owner's call. Recommend (a) until a real screen feels crowded.
+
+**Q7. A git reminder** (ADR-0072 decision 3).
+- (a) **None.** The launcher already refuses a folder that is not a git work tree.
+- (b) A band line in the app as well. It needs a read-only `.git` probe at open.
+- Recommend (a).
+
+**Risks:**
+
+| Risk | Handling |
+|---|---|
+| Protocol v3 changes the engine's preview answer | Full weight; the corpus reruns. The splices exist already, and `net_effect` is new money code under full rigour. |
+| A record left without an outcome after a crash | Settled from the journal tag, then by hashes; `unknown` is shown, never guessed. |
+| Undo after a broken sha chain | Unique-text fallback; otherwise a clear refusal. |
+| Agents reading stale data | Per-call version check (§4.5), cost measured in S-M. |
+| Lane collisions | Ownership (§7.1), ID ranges, regenerate-not-merge, one integrator, merges with no force-push. |
+| Dev launcher token in a loopback page | Same-origin policy and Vite's host check keep out web pages and DNS rebinding. A same-user program can read it, as ADR-0040 already states. Dev use only; the packaged path stays BL-0095. |
+| Synchronous query, propose and stage calls under client timeouts | Stated limit (§2.4). Apply is safe through `change_id`. |
+| A drill-down total that differs from the dashboard's own figure | Both come from the same pinned generation with exact `Decimal` sums; lane B's tests assert that link totals equal the clicked figure on the seed dashboards. |
+| The trail's size with large imports | 256 MB cap, about 1 KB per entry; a trimmed change loses its Undo, and the page says so (§3.2). |
+| The change link opens a browser, not the packaged window | A stated limit until BL-0095 (§2.4). |
+
+---
+
+## 10. Reviews
+
+### A. Technical review (tech-reviewer). Adopted unless noted
+
+| Item | Change in this revision |
+|---|---|
+| **T1** (High, a) | Apply answers `{change_id, status}` from the trail; a retry never gets a blind "succeeded"; agents poll `changes.get` (§2.4). |
+| **T2** | No agent apply on a real ledger until S-W2 and S-U2 have landed (`AGENT_APPLY_NOT_YET`, removed in S-U2). `txn.add` and `data.undo` are promoted together in S-W2 (§8). |
+| **T3** | Money in `Decimal`, no SQL `SUM` over TEXT, explicit casts for filters and sorts. `accounts.balances` and `reconcile.status` move to lane A2 at full rigour with the v0.3 oracle (§5, §8). |
+| **T4** | The guard counts only assertions that passed in the baseline. The pad case is a stated limit (§3.4). |
+| **T5** | Spans are mapped through the splice chain, with a fallback to unique text (nearest copy). The refusal says "this file changed since". The `data.undo` row is amended in S-W2 (§3.3). |
+| **T6** | The agent token is admitted only on `POST /mcp` and refused while access is off. The bridge sends `clientInfo` in `X-FT-Client`, marked "as claimed" (§4.1, §4.2). |
+| **T7** | A neighbours table with "bytes it protects" (§7.1). Agent plan quota; the pending record is written in the job after `take` and the outcome at completion; agent calls in flight are bounded (§2.4, §4.2). |
+| **T8** | The trail writer makes its folders, refuses links and syncs folders. A failed pending write refuses the apply. Settling uses the journal record first and hashes as a fallback. `undone_by` is derived (§3.2). |
+| **T9** | S-W1 is split into S-W1a and S-W1b. S-R is dropped (the owner chose a dev launcher, S-L). Money reads and the Transactions page go to lane A. **Partial disagreement:** `transactions.list` stays in the shared S-Q, because it computes no money (text amounts and casts only) and lane B's drill-down needs it as much as lane A does. Only the Transactions *page* goes to lane A. |
+| **T10** | The trail port is in `platform/`, the guard in `ops/`. `/mcp` is mounted in `app.api`, and `app.mcp` has no fastapi. ARCHITECTURE §2.2 and §2.4 are amended in S-O (§2.2). |
+
+**Reviewer questions:**
+1. **Sync or job id:** decided in §2.4. Query, propose and stage are synchronous, with a stated limit. Apply waits up to `MCP_WAIT` and then answers `change_id` with a status.
+2. **Agents off by default:** per the owner (B).
+3. **"Proposals waiting for review"** is dropped from the bell. D1's "Not reviewed" replaces it (§6).
+4. **The trail records both proposer and applier** (§3.1).
+5. **Exact versions:**
+   - `mcp-types` 2.3.0, not the full `mcp` 2.3.0 SDK, which is rejected for its dependency weight;
+   - `@tanstack/vue-table` 9.3.1 and `@tanstack/vue-virtual` 3.13.52.
+   
+   All are older than 14 days (EP-24). Their licences and lockfiles are checked in their slices.
+
+**Overflow:**
+
+| Item | Where it went |
+|---|---|
+| Cursor binding | adopted: `CURSOR_MISMATCH` (§5) |
+| Declared codes for apply | adopted (§2.4) |
+| `query.sql` as POST | adopted (§2.1, §2.3) |
+| `reason` inside the hash | adopted (§2.4) |
+| `change_id` unique across restarts | uuid7, plus exclusive create (§3.2) |
+| Refusing undo of `pending` or `unknown` | adopted (§3.3) |
+| A concurrent bridge | adopted (§4.1) |
+| Unique tool names | the registry check (§2.1) |
+| Lane branches pushed | adopted, with merges in place of rebases so no force-push is needed (§7.2) |
+| Agents confined to their worktree | already true through the guard's `REPO` (§7.3) |
+| The load rule across lanes | adopted (§7.2) |
+| Splice units | code points of decoded text (§1.1, §3.1) |
+
+### B. The owner's answers, 2026-12-03, in session (verbatim)
+
+- **UX proposals D1–D10:** "I am accepting all, but make sure that the review activity is easy and not cumbersome for the human user." Built into §6 under one rule: easy, not cumbersome (table below).
+- **Amount colours:** "Keep v0.3 colours". `MoneyText` keeps green and red by sign, with the real minus sign. The rest of D4's number family stays (§6).
+- **Agent access:** "Off until switched on (Recommended)". The Settings switch "Allow AI agents" is off by default and shows the one-time Claude Desktop setup when turned on (ADR-0021; §4.2).
+- **Launch:** "A dev launcher script (Recommended)". This is S-L, the first slice. S-R is out of the shared layer (§8).
+
+### B1. Where each UX decision went (revision 3)
+
+| UX | Where |
+|---|---|
+| D1 "Not reviewed" | §6 Activity; `changes.mark_reviewed`; "Looks right" (`R`) and "Mark all reviewed"; replaces the bell's "proposals waiting" |
+| D2 ChangeView | §6; protocol v3 `entries` and `net_effect` (§2.4); `breaks_reconciled` with before, after and off-by (§3.4); one component for proposal, Activity detail and Undo preview |
+| D3 Show in Activity | trail records entries and accounts (§3.1); `changes.list` filters and find by entry (§3.2); `useShowInActivity` (§6) |
+| D4 number family | §6, with v0.3's colours and the real minus sign |
+| D5 Undo | §3.3: several changes as one plan, redo, truthful outcomes; §6: the toast acts at once only when nothing touched the entries since |
+| D6 drill-down | `transactions.totals` at Full (§5); `useDrillLink`, the chip, focus return (§6) |
+| D7 DataTable key map | §6; shown on the mock-up (S-U1) |
+| D8 ProposalReview | §6: focus on the table, ⌘Enter / Esc, "Apply with 3 warnings", stale plan, failed apply, focus return |
+| D9 stable link | `/w/:ws/activity/:changeId`; `link` in apply's answer (§2.4) |
+| D10 Activity in the sidebar | §6: ⌘7 (the slot Query frees), empty and stale states, a count never shown from stale data; visual-language §5 drops Query in S-U2 |
+
+**UX overflow:**
+
+| Item | Where it went |
+|---|---|
+| Density toggle | the owner's call (Q8) |
+| Outside changes in the timeline | derived from breaks in the sha chain, with a stated limit (§3.2) |
+| "Undo everything this agent did since…" | §3.3, S-W2 |
+| ⌘Z | only on the Activity page (§6) |
+| AccountCombobox | moved to shared, S-U1 |
+| Diff tab at 400 px | §6, shown on the mock-up |
+| Trail retention and size | 1000 changes / 365 days / 256 MB (§3.2) |
+
+### C. Orchestrator decisions
+
+- **The trail is machine-local**, in `local/<key>/activity/` (ADR-0017; §3.2).
+- **A mutator is promoted for real ledgers when its full-rigour slice lands** (ADR-0072 decision 3). The ADR-0014 amendment is made in that slice: S-W2 for `txn.add` and `data.undo` (§8).
