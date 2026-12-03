@@ -37,7 +37,7 @@ probe's `stat`, so the boot stays `RECOVERING` (Quit still works).
 
 **The open workspace during the boot** (`current_workspace`; S0230, BL-0385): the open-workspace record cannot tell the
 boot's own open under way (it is shut with no switch until the open job's load ends), so `workspaces.current` also
-asks the boot (`Boot.open_under_way`): while it will open a target (its recover-all with a target, an openable
+asks the boot (`Boot.open_under_way`): while it may open a target (its recover-all with a target, an openable
 registry and an opener) or opens one (`Opening`), "none open" is "an open under way", never "nothing under way".
 """
 
@@ -157,7 +157,7 @@ class Boot:
         return self._state
 
     def open_under_way(self) -> bool:
-        """Whether the boot opens, or will open, its target now (the module's docstring): one read of its state."""
+        """Whether the boot opens, or may open, its target now (the module's docstring): one read of its state."""
         match self._state:
             case Opening():
                 return True

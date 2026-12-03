@@ -71,5 +71,16 @@ Written at base 15a37fa8 before any edit (PROCESS.md §3 step 2), after `orient`
 - **Dependencies added:** none.
 
 ## Verifier
+- Round 1, head ceddc332: PASS WITH FINDINGS (no High, no false outcome). Light row: the fixes are tests and docs only, so no further round (the orchestrator's ruling). The verifier's repros are in the session scratchpad (`test_v1_wiring.py`, `v3_restart_len.py`, `mutants.py`). Fix-round self-mutation (IMP-0096, the changed lines; `s0230/r_fix.toml`): 3 tried, 3 killed (the wiring reverted, `opener_none`, the catalogue's modes swapped).
+
+| ID | Severity | Class | Disposition |
+|---|---|---|---|
+| V1 | Medium | c | BL-0385's product wiring was untested: `UserContainer.current_workspace` reverted to the record alone stayed green. The verifier's test is adopted as `test_V1_the_user_container_asks_the_boot_during_its_open` (`tests/status/test_workspaces_current.py`), which kills that revert. |
+| V2 | Low | c | `self._opener is not None` in `Boot.open_under_way` was untested. A boot with a target and no opener is now a case of `test_BL0385_a_boot_that_opens_nothing_has_nothing_under_way`, which kills `opener_none`. |
+| V3 | Low | e | `encode_cursor` does not check `MAX_CURSOR_CHARS`, so a long text key can make a cursor (a `restart_cursor` included) that the decoder refuses. No list pages yet, so this is carried to S-Q, whose lists have long text keys: shared-layer §5 "Paging" now says every cursor a list hands out stays within the cap, and S-Q tests its longest one. |
+| V4 | Low | c | The catalogue test computed the same expression as the code, so swapping the schema modes survived. `test_V4_the_catalogue_holds_the_input_as_read_and_the_output_as_written` plants a model with a computed field, and it kills the swap. |
+| W | Low | d | `Boot.open_under_way` says "may open", not "will open": with a target, it answers true through the recover-all, before the probe. |
 
 ## Retro
+- Build about 150 min, fix about 20 min, 1 verifier round, findings 0H/1M/4L (V1, V2, V4 c; V3 e; one wording d). Cheaper gate: the BL-0385 tests used `current_workspace` directly and never through the `UserContainer` the operation reaches, so a self-mutation plan with one mutant on each wiring line would have caught V1 before the hand-off. Process checks: generated 1 catch / 0 false positive (`errors.gen.ts` out of date after the new code), invariants 0 / 0, capabilities 0 / 0, push gate 0 / 0, gate timer 0 / 0.
+- For the owner's batch: the kernel is ready for S-Q and S-M. Pages read both ways and survive a ledger change with a restart cursor, the catalogue is self-contained for agents, and `workspaces.current` no longer says "nothing under way" while the app opens your workspace at start.

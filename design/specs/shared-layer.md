@@ -454,6 +454,7 @@ Before an agent's ledger-scope read, the MCP adapter runs `check_version` (joine
 - **The cursor is opaque.** It carries `(op name, digest of the filters and sort, generation name, direction, the keys and id of its row)` (format 2, S0230). The generation is bound by its whole name `gen-N-<hex>`, so a number the floor reset between sessions is another generation. The direction is `next` (the rows after its row) or `prev` (the rows before it).
   - A cursor reused with other filters or another op answers `CURSOR_MISMATCH`.
   - A cursor from another generation answers `CURSOR_STALE` (retryable). Its details carry `restart_cursor`: the same row, filters and direction in the generation now, so a client reads on where it was. Rows added or removed since may be passed over or seen twice; starting again shows them all.
+  - **Every cursor a list hands out stays within the decoder's cap** (`MAX_CURSOR_CHARS`, 4096). The codec does not check it on encoding, so a long text key could make a `next_cursor`, `prev_cursor` or `restart_cursor` that its own decoder refuses (S0230 verifier V3). S-Q, whose lists have long text keys (payee, narration), bounds or digests such keys and tests the longest cursor it can make.
 
 **Filters:**
 - `account` with `account_match: exact|subtree`;

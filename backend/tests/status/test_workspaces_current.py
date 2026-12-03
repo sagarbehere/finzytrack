@@ -12,10 +12,12 @@ from __future__ import annotations
 import threading
 from functools import partial
 from pathlib import Path
+from types import SimpleNamespace
 from typing import Any
 
 import pytest
 
+from app import main
 from app.boot.core import AppConfigInvalid, OpenFailed, WorkspaceOpened
 from app.boot.sequence import Boot, current_workspace
 from app.platform.engine_jobs.recovery import Report
@@ -162,7 +164,9 @@ class HeldOpener:
         return WorkspaceOpened(K, recorded=True)
 
 
-def boot_rig(tmp_path: Path, *, succeed: bool = True, target: bool = True, app: bool = False) -> Any:
+def boot_rig(
+    tmp_path: Path, *, succeed: bool = True, target: bool = True, app: bool = False, with_opener: bool = True
+) -> Any:
     registry = Registered()
     record = OpenWorkspace(registry, (), app_problem=app)
     run = record.begin_recovery()
@@ -174,7 +178,7 @@ def boot_rig(tmp_path: Path, *, succeed: bool = True, target: bool = True, app: 
         log=RecordingLog(),
         on_recovered=partial(record.finish_recovery, run),
         app=AppConfigInvalid("/app/workspaces.json", "not-json", None) if app else None,
-        opener=opener,  # pyright: ignore[reportArgumentType]
+        opener=opener if with_opener else None,  # pyright: ignore[reportArgumentType]
     )
     return boot, record, opener
 
@@ -203,10 +207,15 @@ def test_BL0385_a_boot_open_that_failed_ends_with_nothing_under_way(tmp_path: Pa
     assert current_workspace(boot, record) == Current(None, switching=False)
 
 
-@pytest.mark.parametrize(("target", "app"), [(False, False), (True, True)])
-def test_BL0385_a_boot_that_opens_nothing_has_nothing_under_way(tmp_path: Path, target: bool, app: bool) -> None:
-    """With no target, or with the app's own problem (no workspace opens), the boot's recover-all opens nothing."""
-    boot, record, _ = boot_rig(tmp_path, target=target, app=app)
+@pytest.mark.parametrize(
+    ("target", "app", "with_opener"), [(False, False, True), (True, True, True), (True, False, False)]
+)
+def test_BL0385_a_boot_that_opens_nothing_has_nothing_under_way(
+    tmp_path: Path, target: bool, app: bool, with_opener: bool
+) -> None:
+    """With no target, with the app's own problem (no workspace opens), or with no opener (S0230 verifier V2), the
+    boot's recover-all opens nothing."""
+    boot, record, _ = boot_rig(tmp_path, target=target, app=app, with_opener=with_opener)
     assert current_workspace(boot, record) == Current(None, switching=False)
     boot.start(Done(Report(listed=True)))
     assert boot.wait(10) is not None
@@ -233,3 +242,19 @@ def test_BL0385_the_boot_is_read_before_the_record() -> None:
             return False
 
     assert current_workspace(EndsWhenAsked(), record) == Current(K, switching=False)
+
+
+def test_V1_the_user_container_asks_the_boot_during_its_open() -> None:
+    """S0230 verifier V1 (Medium, c): the product's wiring, `UserContainer.current_workspace`, asks the boot; with it
+    reverted to the record alone, this fails."""
+
+    class OpeningBoot:
+        def open_under_way(self) -> bool:
+            return True
+
+    class ShutRecord:
+        def current(self) -> Current:
+            return Current(None, switching=False)
+
+    stub = SimpleNamespace(boot=OpeningBoot(), workspaces=ShutRecord())
+    assert main.UserContainer.current_workspace(stub) == Current(None, switching=True)  # pyright: ignore[reportArgumentType]

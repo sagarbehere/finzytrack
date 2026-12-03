@@ -18,7 +18,7 @@ from pathlib import Path
 from typing import Any
 
 import pytest
-from pydantic import BaseModel
+from pydantic import BaseModel, computed_field
 
 from app.api import export_openapi
 from app.api.contract import operations_catalogue
@@ -182,6 +182,42 @@ def test_T6_an_output_with_nested_models_is_self_contained() -> None:
     (entry,) = [e for e in CATALOGUE["operations"] if e["name"] == "ledger.errors"]
     assert refs(entry["output"]) == ["#/$defs/LedgerErrorItem"]
     assert "x-ft-type" in json.dumps(entry["output"]["$defs"]["LedgerErrorItem"])  # the brands survive
+
+
+class Doubled(BaseModel, frozen=True):
+    """A model whose two schemas differ: its computed field is written, never read."""
+
+    n: int
+
+    @computed_field
+    @property
+    def twice(self) -> int:
+        return 2 * self.n
+
+
+def doubled(ctx: OpContext, inp: Doubled) -> Doubled:
+    return inp
+
+
+def test_V4_the_catalogue_holds_the_input_as_read_and_the_output_as_written() -> None:
+    """S0230 verifier V4 (Low, c): the modes are told apart by a model whose schemas differ between them."""
+    registry = Registry(
+        (
+            query(
+                name="test.doubled",
+                version=1,
+                scope="app",
+                summary="s",
+                input=Doubled,
+                output=Doubled,
+                errors=(),
+                run=doubled,
+            ),
+        )
+    )
+    (entry,) = operations_catalogue(registry)["operations"]
+    assert "twice" not in entry["input"]["properties"]  # read: no computed field
+    assert "twice" in entry["output"]["properties"]  # written: the computed field is sent
 
 
 def test_the_committed_catalogue_is_the_registrys() -> None:
