@@ -4,7 +4,6 @@
 // and the edge that resizes it by pointer or keyboard. The pages are one Tab stop with ↑/↓ between them (INV-33).
 // While the boot has not ended READY the menu is inactive: names only, no links (the board `BootInShell.dc.html`).
 import {
-  ChartColumn,
   LayoutDashboard,
   List,
   Settings,
@@ -21,7 +20,9 @@ import { useRoute } from 'vue-router'
 import { browserStorage } from '../../platform/storage'
 import type { BootWorkspace } from '../boot/view'
 import type { Strip } from '../switch/view'
-import { PAGES, SETTINGS, type PageId } from './pages'
+import { pagePath } from '../routes'
+import { useOpenWorkspace } from './openWorkspace'
+import { PAGES, SETTINGS, type Page, type PageId } from './pages'
 import { usePlatform } from './platform'
 import { rovingIndex } from './roving'
 import { createSidebarWidth, MAX_WIDTH, MIN_WIDTH } from './sidebarWidth'
@@ -45,13 +46,15 @@ const ICONS: Record<PageId, LucideIcon> = {
   accounts: Wallet,
   budgets: Target,
   investments: TrendingUp,
-  query: ChartColumn,
   assistant: Sparkles,
   settings: Settings,
 }
 
 const { hint, keys } = usePlatform()
 const route = useRoute()
+const open = useOpenWorkspace()
+/** A page's link: under the open workspace (S0220); without one, the path the router rehomes once one is open. */
+const to = (page: Page) => (open.value === null ? page.path : pagePath(page, open.value))
 const width = createSidebarWidth(browserStorage())
 
 // Roving focus: the current page's link is the Tab stop, and it follows ↑/↓.
@@ -114,7 +117,7 @@ const inactiveClass = `${base} text-muted-foreground`
     <ul v-if="props.active" ref="list" class="flex flex-col gap-0.5">
       <li v-for="(page, i) in PAGES" :key="page.id">
         <RouterLink
-          :to="page.path"
+          :to="to(page)"
           :class="itemClass"
           :tabindex="i === stop ? 0 : -1"
           :aria-keyshortcuts="keys(page.key)"
@@ -140,7 +143,7 @@ const inactiveClass = `${base} text-muted-foreground`
     <div class="mt-auto">
       <RouterLink
         v-if="props.active"
-        :to="SETTINGS.path"
+        :to="to(SETTINGS)"
         tabindex="0"
         :class="itemClass"
         :aria-keyshortcuts="keys(SETTINGS.key)"

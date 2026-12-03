@@ -28,7 +28,7 @@
 // toasts' recorder, set here) and every error the error dialog shows (recorded read); a change of the open workspace
 // clears the bell as it closes the toasts; entries older than an hour are pruned every minute.
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, shallowRef, watch, watchEffect } from 'vue'
-import { useRoute } from 'vue-router'
+import { useRoute, useRouter, type RouteLocationRaw } from 'vue-router'
 
 import ConfirmHost from '../../components/app/ConfirmHost.vue'
 import { provideDiagnostics } from '../../components/app/diagnostics'
@@ -41,6 +41,8 @@ import { dismissAllToasts, focusToasts, setToastRecorder } from '../../component
 import { abortLeaveQuestions, confirmLeaveAll, discardEdits } from '../../components/app/useUnsavedGuard'
 import { TooltipProvider } from '../../components/ui/tooltip'
 import BootScreen from '../boot/BootScreen.vue'
+import OtherWorkspace from '../pages/OtherWorkspace.vue'
+import { pagePath, REHOME, rehomeTarget, routeView, routeWorkspace } from '../routes'
 import { useErrors } from '../errors'
 import { diagnosticsPort } from '../errors/diagnostics'
 import { showErrors } from '../errors/present'
@@ -58,7 +60,8 @@ import AppSidebar from './AppSidebar.vue'
 import type { ShortcutAction } from './keymap'
 import LoadErrorsNotice from './LoadErrorsNotice.vue'
 import NoticeBand from './NoticeBand.vue'
-import type { PageId } from './pages'
+import { provideOpenWorkspace } from './openWorkspace'
+import { ALL_PAGES, type PageId } from './pages'
 import { usePlatform } from './platform'
 import ShortcutsDialog from './ShortcutsDialog.vue'
 import TopBar from './TopBar.vue'
@@ -193,6 +196,56 @@ const workspace = computed(() => {
 
 // The window title: the page's ("Budgets - Finzytrack") once the shell is active, else the boot screen's heading.
 const route = useRoute()
+const router = useRouter()
+
+// S0220 (ADR-0018; design/specs/verticals/A-transactions.md Part B, B.1.3; the technical review's T1 and O7): the open
+// workspace's key, for the sidebar's and the top bar's links; what the main region draws for the route (the page only
+// when the route names the open workspace); and the route placed under the open workspace. A path without a workspace
+// is rehomed once one is open; when a switch opens another workspace while the route shows the previous one's page,
+// the URL becomes the same page in the opened one, without its query (the previous one's filters name its accounts).
+// The order at a switch's end: the open key changes; the URL is replaced while the main region draws nothing
+// (`rehoming`); the page, keyed by the open workspace, renders once the replace has settled; then focus moves (below).
+const openKey = computed(() => ready.value?.key ?? null)
+provideOpenWorkspace(() => openKey.value)
+const pageView = computed(() => routeView(openKey.value, route))
+const rehoming = ref(false)
+let placing: Promise<unknown> = Promise.resolve()
+function place(before: string | null): void {
+  const open = openKey.value
+  if (open === null || rehoming.value) return
+  const r = router.currentRoute.value
+  let target: RouteLocationRaw | null = null
+  if (r.name === REHOME) target = rehomeTarget(r.path, r.query, open)
+  else if (before !== null && before !== open && routeWorkspace(r) === before) {
+    const page = ALL_PAGES.find((p) => p.id === r.name)
+    if (page !== undefined) target = pagePath(page, open)
+  }
+  if (target === null) return
+  rehoming.value = true
+  placing = router.replace(target).finally(() => {
+    rehoming.value = false
+  })
+}
+// The workspace last shown: a switch's screen takes the page first (no workspace shown in between), so the previous
+// workspace is the last one shown, not the key's previous value (null then).
+let lastShown: string | null = null
+watch(openKey, (now) => {
+  const before = lastShown
+  if (now !== null) lastShown = now
+  place(before)
+})
+watch(
+  () => route.fullPath,
+  () => {
+    if (route.name === REHOME) place(null)
+  },
+  { immediate: true },
+)
+/** The other-workspace state's way back: the same page in the open workspace. */
+function toOpenWorkspace(): void {
+  const page = ALL_PAGES.find((p) => p.id === route.name)
+  if (openKey.value !== null && page !== undefined) void router.push(pagePath(page, openKey.value))
+}
 watchEffect(() => {
   const q = quitScreen.value
   const sc = switchScreen.value?.screen
@@ -212,7 +265,7 @@ watchEffect(() => {
             : 'Finzytrack'
 })
 
-const actions = useShellActions()
+const actions = useShellActions(() => openKey.value)
 const { apple } = usePlatform()
 let dialogEntry = 0
 showErrors(errors, {
@@ -287,10 +340,14 @@ watch(
   (now, before) => {
     if (now === null || before !== null || now.kind !== 'open') return
     const stayed = now.stayed
-    void nextTick(() => {
-      if (stayed) sidebar.value?.focusWorkspace()
-      else (main.value?.querySelector<HTMLElement>('h1[tabindex="-1"]') ?? main.value)?.focus()
-    })
+    // after the route is placed under the opened workspace (S0220, O7), so the heading is the page's
+    void nextTick()
+      .then(() => placing)
+      .then(() => nextTick())
+      .then(() => {
+        if (stayed) sidebar.value?.focusWorkspace()
+        else (main.value?.querySelector<HTMLElement>('h1[tabindex="-1"]') ?? main.value)?.focus()
+      })
   },
 )
 
@@ -421,7 +478,17 @@ useShortcuts(apple, run)
               @choose="choose(switchProblem, $event)"
               @keep="keep(switchProblem, $event)"
             />
-            <RouterView v-else-if="ready" />
+            <template v-else-if="ready">
+              <!-- S0220: the page only under the open workspace's address, keyed by it (T1); nothing while the route
+                   is placed -->
+              <RouterView v-if="pageView === 'page' && !rehoming" :key="ready.key ?? ''" />
+              <OtherWorkspace
+                v-else-if="pageView === 'other-workspace' && !rehoming"
+                :page="route.meta.title ?? ''"
+                :workspace="ready.workspace.name"
+                @go="toOpenWorkspace()"
+              />
+            </template>
             <BootScreen
               v-else-if="bootCard"
               :view="bootCard"

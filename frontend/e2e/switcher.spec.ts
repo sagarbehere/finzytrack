@@ -46,7 +46,7 @@ async function serve(page: Page, method: string, path: string, answers: Answer[]
 
 const focused = (page: Page) => page.locator(':focus')
 /** The shell is active (the boot and the switch answered): ⌘O works from here. */
-const active = (page: Page) => expect(page.getByRole('navigation', { name: 'Main' }).getByRole('link')).toHaveCount(9)
+const active = (page: Page) => expect(page.getByRole('navigation', { name: 'Main' }).getByRole('link')).toHaveCount(8)
 const switcher = (page: Page) => page.getByRole('dialog', { name: 'Workspaces' })
 
 async function bothThemes(page: Page): Promise<void> {

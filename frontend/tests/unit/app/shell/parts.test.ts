@@ -28,7 +28,7 @@ const memory = (data: Record<string, unknown> = {}): Storage => ({
 })
 
 describe('[CAP-UI-NAV] the pages', () => {
-  it("are the eight areas in v0.3's order with v0.3's paths, then Settings", () => {
+  it("are v0.3's areas in its order with its paths, Query dropped (visual-language §5, S0220), then Settings", () => {
     expect(PAGES.map((p) => [p.label, p.path, p.key])).toEqual([
       ['Dashboards', '/dashboard', '1'],
       ['Import', '/import', '2'],
@@ -36,7 +36,6 @@ describe('[CAP-UI-NAV] the pages', () => {
       ['Accounts', '/accounts', '4'],
       ['Budgets', '/budgets', '5'],
       ['Investments', '/investments', '6'],
-      ['Query', '/analyze', '7'],
       ['AI Assistant', '/assistant', '8'],
     ])
     expect([SETTINGS.label, SETTINGS.path, SETTINGS.key]).toEqual(['Settings', '/settings', ','])
@@ -84,12 +83,12 @@ describe('[CAP-UI-GLOBAL-SEARCH] the page search', () => {
     expect(matchPages('ACC').map((p) => p.id)).toEqual(['accounts'])
     expect(matchPages('in').map((p) => p.id)).toEqual(['investments', 'settings'])
     expect(matchPages('set').map((p) => p.id)).toEqual(['settings'])
-    expect(matchPages('  query ').map((p) => p.id)).toEqual(['query'])
+    expect(matchPages('  query ').map((p) => p.id)).toEqual([]) // Query left the sidebar (S0220)
     expect(matchPages('nothing like it')).toEqual([])
   })
 
   it('lists every page for an empty query', () => {
-    expect(matchPages('').length).toBe(9)
+    expect(matchPages('').length).toBe(8)
   })
 })
 

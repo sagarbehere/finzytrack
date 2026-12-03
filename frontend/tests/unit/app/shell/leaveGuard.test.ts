@@ -15,6 +15,9 @@ import { useUnsavedGuard } from '../../../../src/components/app/useUnsavedGuard'
 import { switchAnswers as S } from '../../fixtures/switch'
 import { CHANGED, fakeServer, key, mountShell, routes, settle, unmountAll } from '../switch/shell'
 
+/** The boot fixture's open workspace (S0220: every page lives under it, ADR-0018). */
+const A = 'aaaaaaaaaaaaaaaa'
+
 const editors: VueWrapper[] = []
 afterEach(() => {
   for (const w of editors.splice(0)) w.unmount()
@@ -66,11 +69,11 @@ describe('[L9.M-3] [CAP-UI-UNSAVED-GUARD] [INV-33] leaving the page', () => {
     expect(question()?.textContent).toContain('Discard unsaved changes?')
     expect(document.activeElement?.textContent.trim()).toBe('Cancel')
     await answer('Cancel')
-    expect(path()).toBe('/accounts')
+    expect(path()).toBe(`/w/${A}/accounts`)
     link('Budgets')?.click()
     await settle()
     await answer('Discard')
-    expect(path()).toBe('/budgets')
+    expect(path()).toBe(`/w/${A}/budgets`)
   })
 
   it('a page shortcut (⌘3) asks the same question', async () => {
@@ -80,7 +83,7 @@ describe('[L9.M-3] [CAP-UI-UNSAVED-GUARD] [INV-33] leaving the page', () => {
     await settle()
     expect(question()).not.toBeNull()
     await answer('Cancel')
-    expect(path()).toBe('/accounts')
+    expect(path()).toBe(`/w/${A}/accounts`)
   })
 
   it('Back asks; Cancel keeps the page', async () => {
@@ -92,7 +95,7 @@ describe('[L9.M-3] [CAP-UI-UNSAVED-GUARD] [INV-33] leaving the page', () => {
     await settle()
     expect(question()).not.toBeNull()
     await answer('Cancel')
-    expect(path()).toBe('/budgets')
+    expect(path()).toBe(`/w/${A}/budgets`)
   })
 
   it('the page search asks; Cancel keeps the page and does not move focus to it', async () => {
@@ -106,12 +109,12 @@ describe('[L9.M-3] [CAP-UI-UNSAVED-GUARD] [INV-33] leaving the page', () => {
     await answer('Cancel')
     await new Promise((resolve) => window.setTimeout(resolve, 0))
     await settle()
-    expect(path()).toBe('/accounts')
+    expect(path()).toBe(`/w/${A}/accounts`)
     expect(document.activeElement).not.toBe(document.querySelector('main'))
     wrapper.findComponent(PageSearch).vm.$emit('go', 'budgets')
     await settle()
     await answer('Discard')
-    expect(path()).toBe('/budgets')
+    expect(path()).toBe(`/w/${A}/budgets`)
   })
 
   // S0202 verifier round 1, V3: a second navigation while the question is open (a mouse back button) used to cancel
@@ -129,7 +132,7 @@ describe('[L9.M-3] [CAP-UI-UNSAVED-GUARD] [INV-33] leaving the page', () => {
     expect(document.querySelectorAll('[role="alertdialog"]')).toHaveLength(1)
     await answer('Discard')
     expect(question()).toBeNull()
-    expect(path()).toBe('/accounts') // the latest navigation: Back from Budgets
+    expect(path()).toBe(`/w/${A}/accounts`) // the latest navigation: Back from Budgets
   })
 
   it('a Back while the question is open: Cancel keeps the page', async () => {
@@ -142,7 +145,7 @@ describe('[L9.M-3] [CAP-UI-UNSAVED-GUARD] [INV-33] leaving the page', () => {
     wrapper.vm.$router.back()
     await settle()
     await answer('Cancel')
-    expect(path()).toBe('/budgets')
+    expect(path()).toBe(`/w/${A}/budgets`)
   })
 
   it('with no unsaved edits it asks nothing; a query change on the same page asks nothing either', async () => {
@@ -152,12 +155,12 @@ describe('[L9.M-3] [CAP-UI-UNSAVED-GUARD] [INV-33] leaving the page', () => {
     link('Budgets')?.click()
     await settle()
     expect(question()).toBeNull()
-    expect(path()).toBe('/budgets')
+    expect(path()).toBe(`/w/${A}/budgets`)
     dirty.value = true
-    await wrapper.vm.$router.push('/budgets?tab=general')
+    await wrapper.vm.$router.push(`/w/${A}/budgets?tab=general`) // S0220: the same page's address carries its workspace
     await settle()
     expect(question()).toBeNull()
-    expect(path()).toBe('/budgets?tab=general')
+    expect(path()).toBe(`/w/${A}/budgets?tab=general`)
   })
 })
 
@@ -252,8 +255,9 @@ describe('[BL-0097] [CAP-WS-SWITCH] the lost-edits flag and a switch', () => {
   it("a switch's screen taking a page with unsaved edits keeps the flag (R-flag)", async () => {
     const { wrapper } = await shell({ 'GET /api/switch': [S.IDLE, S.ASSESSING] })
     current = ref(true)
-    wrapper.vm.$router.addRoute({ path: '/edit', name: 'edit', component: Editor })
-    await wrapper.vm.$router.push('/edit')
+    // S0220: a page renders under the open workspace's address (ADR-0018)
+    wrapper.vm.$router.addRoute({ path: '/w/:ws/edit', name: 'edit', component: Editor })
+    await wrapper.vm.$router.push(`/w/${A}/edit`)
     await settle()
     expect(document.querySelector('main')?.textContent).toContain('An editor')
     expect(window.localStorage.getItem(FLAG)).toBe('{"workspace":"Personal"}')
