@@ -102,8 +102,27 @@ def op_path(op: Op[Any, Any]) -> str:
     return f"/api/ops/{op.name}" if op.scope == "app" else f"/api/w/{{ws}}/ops/{op.name}"
 
 
-@pytest.mark.parametrize("op", REGISTRY.ops, ids=lambda o: o.name)
-def test_every_operation_has_its_http_route(op: Op[Any, Any]) -> None:
+OPERATIONS = ["ledger.errors", "query.schema", "query.sql", "workspace.version", "workspaces.current"]
+"""The registry's operations, written out so the parametrized tests below can never run over an empty list (an
+enforcement file's parametrize is a non-empty literal, `scripts/check_invariants.py`): each decorator repeats it, and
+both are held equal to the registry (`test_the_lists_are_the_registrys`)."""
+
+
+def test_the_lists_are_the_registrys() -> None:
+    assert sorted(op.name for op in REGISTRY.ops) == OPERATIONS
+    for test in (
+        test_every_operation_has_its_http_route,
+        test_every_operation_has_its_catalogue_entry_with_every_code_it_may_answer,
+    ):
+        (mark,) = [m for m in getattr(test, "pytestmark") if m.name == "parametrize"]  # noqa: B009
+        assert sorted(mark.args[1]) == OPERATIONS
+
+
+@pytest.mark.parametrize(
+    "name", ["ledger.errors", "query.schema", "query.sql", "workspace.version", "workspaces.current"]
+)
+def test_every_operation_has_its_http_route(name: str) -> None:
+    op = REGISTRY.get(name)
     methods = DOC["paths"][op_path(op)]
     assert set(methods) == {op.method.lower()}
     route = methods[op.method.lower()]
@@ -121,8 +140,11 @@ def test_every_operation_has_its_http_route(op: Op[Any, Any]) -> None:
         assert ("requestBody" in route) == bool(op.input.model_fields)
 
 
-@pytest.mark.parametrize("op", REGISTRY.ops, ids=lambda o: o.name)
-def test_every_operation_has_its_catalogue_entry_with_every_code_it_may_answer(op: Op[Any, Any]) -> None:
+@pytest.mark.parametrize(
+    "name", ["ledger.errors", "query.schema", "query.sql", "workspace.version", "workspaces.current"]
+)
+def test_every_operation_has_its_catalogue_entry_with_every_code_it_may_answer(name: str) -> None:
+    op = REGISTRY.get(name)
     (entry,) = [e for e in CATALOGUE["operations"] if e["name"] == op.name]
     assert entry["mcp_name"] == op.mcp_name
     assert (entry["kind"], entry["scope"], entry["method"], entry["path"]) == (
