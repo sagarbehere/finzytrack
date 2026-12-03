@@ -19,8 +19,9 @@ so this script refuses the push unless:
     `git push` sends, so either one refuses the push; every git read here also runs with replacements off
     (the hooks export GIT_NO_REPLACE_OBJECTS=1 too);
   - git's environment names the git folder found from this folder (S0229): inside a linked worktree git gives the
-    hook an absolute GIT_DIR, and every check starts without it (`scripts/gate_timer.py`), so a GIT_DIR or another
-    locating variable that names another repository is refused.
+    hook an absolute GIT_DIR, and every check starts without it (`scripts/gate_timer.py`), so a GIT_DIR or a
+    GIT_WORK_TREE that names another repository is refused. The comparison is of git folders: GIT_COMMON_DIR,
+    GIT_OBJECT_DIRECTORY or GIT_INDEX_FILE aimed elsewhere pass here and fail the HEAD and tree checks instead.
 A ref deletion pushes no commit and is let through here (the guard hook refuses deletions by agents).
 
 On success it prints one line per pushed ref for `check_staged.py --range` and `privacy_scan.py --range`:

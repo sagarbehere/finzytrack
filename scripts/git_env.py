@@ -13,7 +13,7 @@ gate keeps exported (S0031 verifier F2), plus `GIT_NAMESPACE` and `GIT_DISCOVERY
 holds it to the installed git's list. `GIT_CEILING_DIRECTORIES` is kept: it only stops git's upward search, so a
 user's value can never point a test at a repository.
 
-Usage: python3 scripts/git_env.py --names     (one name per line; the pre-push hook unsets them)
+Usage: python3 scripts/git_env.py --names     (one name per line, for a hand run; the gates clear them in `gate_timer.py`)
 """
 
 from __future__ import annotations
