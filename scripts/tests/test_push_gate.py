@@ -1026,6 +1026,9 @@ class DocsSelectionInventory(unittest.TestCase):
     # compares them)
     READERS = {
         "backend/scripts/gen_engine_job_texts.py": (),
+        # S0228: `query.schema`'s data is generated from the mirror surface spec; a test holds it to the spec
+        "backend/scripts/gen_query_surface.py": ("design/specs/mirror/surface.toml",),
+        "backend/tests/query/test_query_ops.py": ("design/specs/mirror/surface.toml",),
         "backend/scripts/gen_statecharts.py": (),
         "backend/tests/architecture/test_tla_mapping.py": ("design/backlog.md",),
         "backend/tests/content/test_gen_demo_script.py": ("design/demo", "design/s0027-case-probe"),
