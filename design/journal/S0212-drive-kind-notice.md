@@ -1,7 +1,7 @@
 # S0212: the best-effort drive notice at open (M2 plan step 6c, BL-0166)
 
 ## Brief
-**Status:** hand-off; verifier round 1 answered (tests, docs and the gallery specimen), fix round 2 (the owner's Q1 answer: data notices first) handed to a fresh verifier round. Written at base 1c21fd0e before any test or code (PROCESS.md §3 step 2), after `orient` on BL-0166, `drive_kind`, `best_effort_drive`, `BEST_EFFORT` and the notices. Input: the orchestrator's read-only draft brief (written at 64fd0c74); what it got wrong is listed under "The draft, checked" below.
+**Status:** landed 2026-12-03 (hand-off 8ec67579..44164214; verifier round 1 PASS WITH FINDINGS at 44164214, 0H/1M/1L plus Q1; fix round 2 on the owner's Q1 answer; verifier round 2 PASS WITH FINDINGS at ce85e735, 0H/1M/2L, tests and docs only; round 2's fixes e113e515). Written at base 1c21fd0e before any test or code (PROCESS.md §3 step 2), after `orient` on BL-0166, `drive_kind`, `best_effort_drive`, `BEST_EFFORT` and the notices. Input: the orchestrator's read-only draft brief (written at 64fd0c74); what it got wrong is listed under "The draft, checked" below.
 
 ### The owner's answers this slice builds (quoted verbatim; recorded on BL-0166's row)
 - Where "Don't show again" is kept (owner, 2026-12-02, in session): **"This session only"**: no stored choice and no new write; the notice returns at the next app start, so spec §11's "for this ledger" wording changes with the slice.
@@ -90,6 +90,7 @@ ADR-0071 / IMP-0082 asks for a canvas for a large GUI design (a vertical's scree
 - D1-D8 (above): agent decisions. D7 (no second button; Dismiss is the session's "don't show again"): agent decision under the owner's standing preference for the cheapest option on cosmetic choices, decided by the orchestrator for this slice.
 - Nothing new is logged at the open (agent): the kinds would help a diagnosis little (the user sees the notice), and the open's log line is held content-free by its own test.
 - The decision log's `engine.open` table is not bumped (agent): the drives decide no outcome, so they are not among its inputs.
+- The gallery (owner, 2026-12-03, in session, to '"gallery OK", or what to change' with the data-first screenshots, share and USB, light and dark): **"Gallery ok"**.
 
 ## Hand-off (PROCESS.md §3 step 4; ADR-0057)
 (The verifier reads only the Brief, so this section does not steer its attacks; it is the implementer's own record.)
@@ -125,3 +126,6 @@ Fix round 2 self-mutation (IMP-0096: the changed lines only; by hand in the chec
 | F3 | Low | d | The brief's Neighbours line "a notice never moves focus when it arrives" was false after fix round 2; corrected. `frontend/e2e/driveNotices.spec.ts` added to INV-33's "Enforced by" in `design/INVARIANTS.md` (a tightening of the list, not of the rule). |
 
 ## Retro
+- Build about 25 min, fix about 40 min, 2 verifier rounds, findings 0H/2M/3L (plus Q1 to the owner). Cheaper gate: a Neighbours entry for "the shell code that consumes a new answer field, fed a non-empty fixture" would have caught R1 F1, and one for "each existing focus rule under the new order" R2 F1. Process checks: invariants 0 catch / 0 false positive, capabilities 0 / 0, generated 0 / 0, push gate 0 / 0, gate timer 0 / 0; the guard hook 1 catch (a `cp` over a generated file, refused; the generator was run instead).
+- Privacy scan workaround (PROCESS.md §8, one line per false positive): the landing commit's message was refused by the `iban` rule on a run of a verifier head SHA followed by upper-case words ("ce…S", 27 characters); the message names the heads by reference to this journal instead.
+- For the owner's daily batch: S0212 landed BL-0166, the best-effort drive notice at open; the band now shows data notices before advisories, as you chose on 2026-12-03.
