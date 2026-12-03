@@ -59,7 +59,7 @@ One page, Transactions, on the list-page template (visual-language §6), plus th
 
 **Filter bar** (D4; board 1): the Period control with the range beside it; one text field searching payee, narration, memo and metadata values on the server (it replaces v0.3's two searches); an Account combobox (the account and its sub-accounts); "+ Filter" chips for amount from/to (either sign), currency, flag, tag, link, account type, documents, metadata key = value. Results follow **live after a 150 ms pause**, with no Apply button; the old rows stay with "Updating…" meanwhile; a newer filter cancels the older request. The URL follows the filters under CAP-TXN-DEEPLINK's names, so Back and Forward step through them. Max Results goes: 100 rows a page, "Showing 100 of 4,213", more on scroll. One wording for flags: "* Cleared", "! Pending".
 
-**Footer totals** (D7; boards 1, 2, 6): exact totals for **every posting that matches the filter**, over the whole filter, never a sum of the loaded rows; "computing…" while they load, never holding back the rows. With an account chip it reads, for example, "Expenses and sub-accounts, matching postings, whole filter". Under it: the transaction count and "N unbalanced" (a link that adds a chip). Finance meaning below.
+**Footer totals** (D7; boards 1, 2, 6; `transactions.totals`, shared-layer §5): exact totals over the whole filter, never a sum of the loaded rows; "computing…" while they load, never holding back the rows. The filters select **transactions**, as in v0.3 (the amount chip selects a transaction when any posting's absolute amount is in range, 7.18). The footer has two parts: **per top-level account and currency**, the sum of every posting of the selected transactions (v0.3's "Account Totals", 7.10; board 1); and, **only when an account is filtered**, a headline with the sum of that account's postings alone (exact or with sub-accounts), for example "Expenses and sub-accounts, matching postings, whole filter" (board 2). Under it: the transaction count and "N unbalanced" (a link that adds a chip). Board 1's sample rows are illustrative: its Metro Transit row (49.00) does not meet its own "Amount ≥ 50.00" chip under either reading; the rule is this text. Finance meaning below.
 
 **Editing** (D3, D9, D15, D16; board 3):
 - Enter, F2 or a typed character starts editing (typing replaces the text); in a cell Enter saves and moves down, Tab saves and moves right, Esc cancels; Esc again leaves the cell.
@@ -75,10 +75,10 @@ One page, Transactions, on the list-page template (visual-language §6), plus th
 
 **The draft and saving** (D1 as amended by the direct-save answer; boards 4, 5):
 - Hand edits, bulk steps, deletes and new attachments collect in one **draft**. A strip above the table: "Draft: 3 steps · 42 transactions changed · nothing is saved yet", with Show changes, Discard…, Review… and Save ⌘S. Each step has its own Undo (5.27-5.29); ⌘Z undoes the last step.
-- **Deletes wait in the draft**, struck through with "will be removed when you save" and a Keep button (S.2; CAP-TXN-DELETE amended).
+- **Deletes wait in the draft**, struck through with "will be removed when you save" and a Keep button (S.2; CAP-TXN-DELETE amended). **No confirm at the delete** (INV-16; a constraint for Part B): a delete only marks rows in the draft, Keep reverses it, and nothing is written until Save, which has Undo; this replaces CAP-TXN-DELETE's "confirm with Cancel focused" (owner, 2026-12-03: "All recommended.", D1: deletes wait in the draft). Discard… and the review dialog keep the safe focus INV-16 asks for (below).
 - Changed cells show the old value struck through over the new (3.20, 3.22), also for metadata and documents (3.23).
 - **⌘S saves at once** when nothing needs a look: the toast reads "Saved 3 transactions. Undo" (or "Saved 42 transactions. 2 removed. Undo"). One ⌘S is **one change set with one Undo**, one entry in Activity.
-- **The review dialog opens instead** only when the save would break a balance that matched the statement (a reconciled balance), add a new ledger error (a warning that can be saved anyway, ADR-0067), or touch transactions not on screen (for example "all 412 matching"). It is ChangeView in ProposalReview (shared-layer §6): net effect first, the grouped posting rows of the same grid, focus on the list so Enter saves nothing, "Save with 1 warning ⌘↵", Esc cancels.
+- **The review dialog opens instead** only when the save would break a balance that matched the statement (a reconciled balance), add a new ledger error (a warning that can be saved anyway, ADR-0067), or touch transactions not on screen (for example "all 412 matching"). **"Not on screen"** (a constraint for Part B) means rows the draft changes that are not in the pages loaded so far, such as "Select all N matching" beyond what has been loaded; a row that is loaded but scrolled out of view counts as seen. The dialog is ChangeView in ProposalReview (shared-layer §6): net effect first, the grouped posting rows of the same grid, focus on the list so Enter saves nothing, the save button labelled "Save with N warnings ⌘↵" (board 5: "Save with 1 warning ⌘↵"), Esc cancels.
 - **Review…** is always there to look first; **Show changes** stays.
 - A failed save keeps the draft and says why.
 - **Discard…** asks "Discard the draft? 3 steps and 42 changed transactions will be lost. Your ledger has not been changed." with focus on Cancel (S.3, INV-16). Leaving the page or closing the window with a draft asks the same (the unsaved guard, `useUnsavedGuard`).
@@ -110,7 +110,7 @@ One page, Transactions, on the list-page template (visual-language §6), plus th
 | Space · ⇧↑↓ | Select transactions · extend the selection |
 | ⌘C · ⌘V · ⌘D | Copy rows as text for a spreadsheet · paste a column into the selection · fill down |
 | / | Go to the filter bar |
-| o · a · n | Details panel · add a posting · new transaction |
+| o · a · n | Details panel · add a posting · new transaction (in Import's review mode `n` is "next row needing review" instead, and a new transaction there is the Manual tab's or `⇧N`, so the two never collide) |
 | u · h | Next unbalanced · Show in Activity |
 | . or Shift+F10 | The row's ⋯ menu (also right-click) |
 | ⌘⌫ | Mark for removal (in the draft) |
@@ -123,7 +123,7 @@ Row mode differs only in: Enter opens the row; ← → are unused; `R` = Looks r
 **Speed budget** (D5; acceptance checks of the slices, not hopes): the first 100 rows on screen in under 300 ms at 54k entries; scrolling stays smooth, virtualized by transaction block with measured row heights; a keystroke paints in under 16 ms and never waits on the server or redraws other rows (1.21); totals load separately; a newer filter cancels the older request; draft rows stay drawn through a refetch (1.19); a stale cursor restarts quietly at the same scroll position; the save's preview (about 5 s at 54k, ADR-0008) runs only on ⌘S or Review…, with progress shown.
 
 ### Finance meaning
-- **Footer total = the matching postings only** (D7; shared-layer §5). A posting is one line of a transaction (one account, one amount). Example: a card payment of 100.00 split as Groceries +70.00 and Household +30.00, with the filter "Account: Groceries". v0.3 added every line of the loaded transactions and showed 100; the right figure is **70.00**, the Groceries line, because that is what the user asked about, and it equals the number a dashboard showed when the user clicked through to this table. Summed exactly in `Decimal` per currency over the whole filter; oracle: Beancount's own sum (BQL `SUM` over the same filter on the corpus, INV-02). Without an account filter, board 1 shows the totals per top-level account and currency (Assets, Liabilities, Expenses).
+- **Footer totals** (D7; shared-layer §5). A posting is one line of a transaction (one account, one amount). Example: a card payment of 100.00 split as Groceries +70.00 and Household +30.00, with the filter "Account: Groceries". The transaction is selected. The **headline is 70.00**, the Groceries line alone, because that is what the user asked about, and it equals the number a dashboard showed when the user clicked through to this table. The **per-root totals** add every line of the selected transactions: Expenses +100.00 (Groceries and Household) and Liabilities −100.00 (the card); for balanced transactions they add up to zero per currency. v0.3 showed only the per-root figures, and only for the loaded rows (7.10, 7.11). Both are summed exactly in `Decimal` per currency over the whole filter; oracle: Beancount's own sum (BQL `SUM` over the same filter on the corpus, INV-02).
 - **Running balance** (D6): the account's balance after each posting, in date order. Example (board 6): a statement balance of 5,000.00 EUR on 2026-11-01, salary +3,200.00 gives 8,200.00, the bakery −38.00 gives 8,162.00, and so on. Computed on the server in `Decimal` (Full weight, money), oracle Beancount's balances.
 - **Balance check** (a Beancount `balance` directive): the balance the statement says the account had at the start of that day. "= statement" means the ledger agrees; "off by −60.00 EUR" means the ledger has 60.00 less than the statement, so a transaction is missing or wrong. **Reconciled** marks every posting up to the last passing check.
 - **Unbalanced** (D17): a transaction whose postings do not add up to zero within Beancount's tolerance; the status says by how much and the tolerance.
@@ -133,7 +133,7 @@ Row mode differs only in: Enter opens the row; ← → are unused; `R` = Looks r
 - **Saved views (D18): later** (the orchestrator's recommendation, accepted with "All recommended."); no row yet.
 - The phone card list (CAP-TXN-CARDS, cut); the in-panel ‹ › document viewer (dropped above).
 - Where "Find what is missing" (board 6) leads: the reconciliation view's place in the app is lane A's, to be agreed with the owner in that view's design.
-- For Part B: the footer's totals per top-level account without an account filter (board 1) need `transactions.totals` (shared-layer §5) to group by account root as well as currency; how the window's direct save calls preview and confirm (ADR-0038 amendment); the task-level operation that turns one draft into exactly one plan (shared-layer §2.5).
+- For Part B: how the window's direct save calls preview and confirm (ADR-0038 amendment); the task-level operation that turns one draft into exactly one plan (shared-layer §2.5).
 
 ## Part B: how it is built
 To be written with S4's brief (roadmap §1: S-U1, the shared DataTable and its two modes) and lane A's first UI slice; the technical review (`.claude/agents/tech-reviewer.md`) then reviews it. Nothing is decided here yet.
@@ -141,7 +141,7 @@ To be written with S4's brief (roadmap §1: S-U1, the shared DataTable and its t
 ## Reviews
 
 ### UX and finance review (`.claude/agents/design-reviewer.md`, Part A)
-2026-12-03. Inputs: the inventory, the owner's v0.3 screenshots (not kept; their data is not quoted), visual-language.md, INVARIANTS.md, shared-layer.md §5-§6, ADR-0072, ADR-0073. The orchestrator lifted the ten-proposal cap, so the review has 19 proposals, ranked by value to the owner (D1 first).
+2026-12-03, on `next` at 243e18d2 (S0215 landed; recorded after the fact from the commit time and the review's run time). Inputs: the inventory, the owner's v0.3 screenshots (not kept; their data is not quoted), visual-language.md, INVARIANTS.md, shared-layer.md §5-§6, ADR-0072, ADR-0073. The orchestrator lifted the ten-proposal cap, so the review has 19 proposals, ranked by value to the owner (D1 first).
 
 | ID | What changes for the user | Cost | Owner's answer |
 |---|---|---|---|
@@ -151,7 +151,7 @@ To be written with S4's brief (roadmap §1: S-U1, the shared DataTable and its t
 | D4 | One filter bar with chips, live after 150 ms, URL in step, server paging, Max Results gone | M | Yes |
 | D5 | A speed budget at 54k entries as acceptance checks | S | Yes |
 | D6 | Running balance and balance checks when one account is filtered | M | Yes |
-| D7 | Footer totals exact for the whole filter, matching postings only | S | Yes; spec gap closed in shared-layer §5 |
+| D7 | Footer totals exact for the whole filter; with an account filter, that account's postings only | S | Yes; `transactions.totals` defined in shared-layer §5 (S0218 fix round 1) |
 | D8 | Import uses the same table in review mode; duplicates settled in the row | M | Yes |
 | D9 | Cost and price under the amount, a posting editor; "auto" for a computed amount; one-character flag | M | Yes |
 | D10 | Docked details panel that follows the focused row; documents stepped with ←/→ | M | Yes, amended: v0.3's simple preview dialog, no ‹ › viewer |

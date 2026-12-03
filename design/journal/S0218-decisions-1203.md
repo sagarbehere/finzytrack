@@ -32,11 +32,25 @@ Written at base 1fa4d163 before any edit (PROCESS.md §3 step 2), after `orient`
 - **PROCESS.md §11** gets one stated limit for the Beancount crash dialog; it adds no rule, so no IMPROVEMENTS entry (PROCESS.md §9 "Records"). No other process statement changed.
 - **Not changed:** shared-layer §9 Q6 ("Looks right" key) stays open, for the S4/S9 mock-up; INV-13 and every invariant.
 
+- **Fix round 1 (agent):** board 1's Metro Transit row (49.00, no posting of 50.00 or more) does not meet its own "Amount ≥ 50.00 (either sign)" chip under per-transaction filtering either, so it is not evidence for that rule, contrary to the round's note; Part A says the board's sample rows are illustrative and the rule is the text (v0.3's 7.18 is the evidence). F2 also gained CAP-TXN-DELETE's "confirm with Cancel focused" replaced (the verifier's question (a)).
+
 ## Hand-off (PROCESS.md §3 step 4; ADR-0057)
 - Checks that accept, tag or refuse: none added or changed (docs only).
 - Loosening mutants: not applicable (no check).
 - Population: the inventory claims to cover v0.3's transaction table: 249 items in 10 sections (24, 25, 25, 41, 31, 23, 33, 14, 20, 13) plus 10 in section S, from the inventory page built from about 45 files at `legacy-final` (the mobile card list left out); the conversion asserts each section's count equals its stated count and the total is 249. The proposals: 19 in, 19 in the Reviews table.
 
 ## Verifier
+- Round 1, head 042d6844: PASS WITH FINDINGS, no High (1 Medium, 5 Low). Fix round 1 (docs only, no fresh round: review row "Docs only").
+
+| ID | Severity | Class | Disposition |
+|---|---|---|---|
+| F1 | Medium | b | `transactions.totals` left undefined against board 1's footer (repro: the orchestrator's `s0218_totals_repro.py`). **Orchestrator's decision:** filters select transactions (v0.3 7.18); the result is `{by_root, account \| null}`; `account` only with an account filter (the drill-down headline); Decimal, Beancount as oracle; S-Q builds it at Full before S4. shared-layer §5 and §8's S-Q row, A-transactions Part A's footer and finance meaning. |
+| F2 | Low | d | Five more Transactions and Import rows lacked the design pointer: added on CAP-TXN-QUERY, -DEEPLINK, -SELECT, -METADATA and CAP-IMP-DEDUPE. |
+| F3 | Low | d | Two labels for the review button: now "Save with N warnings ⌘↵" in shared-layer §2.4 item 5 and §6 and in Part A; `changes.apply` stays the operation's name. |
+| F4 | Low | d | A wrong `guards.py` line cited, and §7.3 silent on whose hooks run: the symbol is cited; §7.3 says the session's project folder's hooks run (`$CLAUDE_PROJECT_DIR`), and that the chosen route is agents from the main session in lane folders added with `/add-dir` (the owner's, 2026-12-03), one session per worktree the alternative. |
+| F5 | Low | d | The UX review's head: `next` at 243e18d2, from the commit time (13:58) and the review's run (14:00-14:05, same day), recorded after the fact. |
+| F6 | Low | e | `n` meant both "new transaction" and Import's "next to review": the key map states Import's override (a new transaction there is the Manual tab's or `⇧N`). |
+
+- The verifier's questions, answered in Part A as constraints for Part B: (a) INV-16: a delete only marks rows in the draft, so no confirm at the delete; Discard and the review dialog keep safe focus; CAP-TXN-DELETE amended. (b) "Not on screen" = rows the draft changes outside the loaded pages; a loaded row scrolled out of view counts as seen.
 
 ## Retro
