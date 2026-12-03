@@ -43,7 +43,7 @@ Line counts come from `wc -l`. "Reusable" means the shared layer builds on it un
 |---|---|---|
 | Caller gate: `Host`, `X-FT-Token`, 1 MiB body limit, outermost | `api/callers.py` | Reusable. It gains the agent token, admitted on `POST /mcp` only (§4.2). |
 | Envelope, route-scope check, offline OpenAPI export, contract rules, `GatedRoute` | `api/envelope.py`, `routes.py`, `contract.py`, `workspace.py` | Reusable |
-| **Read routes** `GET /api/w/{ws}/ledger/errors` and `/version` | `api/ledger.py` (147 lines), `api/version.py` | **Not a template.** Each hand-codes about 80 lines of edge: gate re-ask, thread, same-open check, unavailable mapping, encoding. The dispatcher (§2.3) does this once, and both become operations. |
+| **Read routes** `GET /api/w/{ws}/ledger/errors` and `/version` | `api/ledger.py` (147 lines), `api/version.py` | **Not a template.** Each hand-codes about 80 lines of edge: gate re-ask, thread, same-open check, unavailable mapping, encoding. The dispatcher (§2.3) does this once, and both become operations. **Done in S0228:** both are operations (`ledger.errors`, `workspace.version`; `app.status.operations`) run by the dispatcher (`app.ops.dispatcher`); the two route files are deleted. |
 | App lifecycle routes: boot, switch, quit, workspaces, health | `api/*.py` | Kept as routes; they are not domain operations |
 
 ### 1.4 Generated client and data layer (frontend), reusable
@@ -166,7 +166,7 @@ backend/src/app/
 
 - **Layers:** `main → api → mcp → slices → ops → workspaces → mirror → platform → domain`. Slices stay independent. `api` and `mcp` read only the registry.
 - **No fastapi below `app.api`**, checked by import-linter. This replaces each slice's planned `http.py` and `capabilities.py` (ARCHITECTURE §2.2) with one file.
-- **ARCHITECTURE §2.2 and §2.4 are amended in S-O.**
+- **ARCHITECTURE §2.2 and §2.4 are amended in S-O** (done in S0228; the slices `status/` and `query/` hold the first operations, and `guard.py` joins `ops/` with S-W1).
 
 ### 2.3 How the clients are derived
 

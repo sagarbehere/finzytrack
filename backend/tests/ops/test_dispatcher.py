@@ -1,0 +1,327 @@
+"""The dispatcher's own order, with test operations and the product's workspace container (S0228;
+`design/specs/shared-layer.md` §2.1, §2.3; `app.ops.dispatcher`).
+
+Spec: §2.3 ("gate → container → worker thread (EP-25) → run → re-ask the gate → envelope with the pinned
+`ledger_version` → bytes"), §2.1 (`errors` declared: "Tests and dev builds assert that every raised code is declared.
+Production answers an undeclared code as `INTERNAL`"; `run` receives an `OpContext`), S0204 V1 and ADR-0063 decision 1
+step 3 (a run that ended after its open ended is the gate's refusal; another open of the same key is "try again"),
+S0205 V4 (an operation's `WORKSPACE_NOT_OPEN` while the gate serves this very open again is "try again"), S0205 V1 (a
+joined operation's concurrent calls share one run), INV-23 (the undeclared-code line names the operation and the
+code only). The product's operations are run through the dispatcher in `test_operations_real_engine.py` and their own
+route tests. Each refusal sits beside the call that must pass (EP-29).
+"""
+
+from __future__ import annotations
+
+import asyncio
+import threading
+from collections.abc import Callable
+from pathlib import Path
+from typing import Any
+
+import pytest
+from anyio import to_thread
+from pydantic import BaseModel, ConfigDict, Field
+
+from app.domain.errors import DomainError
+from app.ops.context import OpContext, ReadUnavailable
+from app.ops.dispatcher import Dispatcher, NoWorkspaceContainer, UndeclaredErrorCode, WorkspaceForAppOperation
+from app.ops.op import Caller, NoInput, query
+from app.ops.registry import Registry
+from app.platform.errors import ErrorCode, MirrorUnavailableDetails, WorkspaceNotOpenDetails, error
+from app.platform.observability.events import MIRROR_READ_UNAVAILABLE, OP_UNDECLARED_ERROR
+from app.workspaces.access import Access, NotOpen, Open, Unknown, WorkspaceKey
+from app.workspaces.containers import GenerationFloors, WorkspaceContainer
+from tests.api.support import FakeContainer
+
+K = WorkspaceKey("000000000000000a")
+KB = WorkspaceKey("000000000000000b")
+TEST = Caller("window")
+V1 = "1/sha256:" + "1" * 64
+
+
+class Out(BaseModel, frozen=True):
+    n: int
+
+
+class Limit(BaseModel):
+    model_config = ConfigDict(frozen=True, extra="forbid")
+
+    limit: int = Field(default=1, ge=1, le=10)
+
+
+class Everyone:
+    def registered(self, key: str) -> bool:
+        return True
+
+
+class Gate:
+    def __init__(self, outcome: Access) -> None:
+        self.outcome = outcome
+        self.asked: list[str] = []
+
+    def access(self, key: str) -> Access:
+        self.asked.append(key)
+        return self.outcome
+
+
+class Rig:
+    def __init__(self, tmp: Path) -> None:
+        self.gate = Gate(Open(K))
+        self.host = FakeContainer(self.gate)  # pyright: ignore[reportArgumentType] (the gate's port)
+        self.floors = GenerationFloors(Everyone())
+        self.folder = str(tmp)
+        self.host.containers[K] = WorkspaceContainer(K, self.folder, self.floors)
+        self.ran: list[str] = []
+        self.side: Callable[[], None] = lambda: None
+        self.raise_this: BaseException | None = None
+
+    def run(self, ctx: OpContext, inp: Limit) -> Out:
+        self.ran.append(threading.current_thread().name)
+        self.side()
+        if self.raise_this is not None:
+            raise self.raise_this
+        ctx.answered(V1)
+        return Out(n=inp.limit)
+
+    def registry(self, **kw: Any) -> Registry:
+        fields: dict[str, Any] = {
+            "name": "test.read",
+            "version": 1,
+            "scope": "ledger",
+            "summary": "s",
+            "input": Limit,
+            "output": Out,
+            "errors": (ErrorCode.LEDGER_CHANGING,),
+            "run": self.run,
+        }
+        fields.update(kw)
+        return Registry((query(**fields),))
+
+    def call(
+        self, payload: Any = None, *, ws: str | None = K, strict: bool = True, registry: Registry | None = None
+    ) -> Any:
+        d = Dispatcher(registry or self.registry(), self.host, to_thread.run_sync, strict=strict)
+        return asyncio.run(d.call("test.read", ws, payload if payload is not None else {}, TEST))
+
+
+@pytest.fixture
+def rig(tmp_path: Path) -> Rig:
+    return Rig(tmp_path)
+
+
+def code_of(rig: Rig, **kw: Any) -> str:
+    with pytest.raises(DomainError) as e:
+        rig.call(**kw)
+    return e.value.code
+
+
+# -- the answer --------------------------------------------------------------------------------------------------------
+
+
+def test_the_answer_is_the_envelope_of_the_output_with_the_runs_version_and_its_bytes(rig: Rig) -> None:
+    answered = rig.call({"limit": 3})
+    assert answered.envelope.data == Out(n=3)
+    meta = answered.envelope.meta
+    assert (meta.workspace_id, meta.ledger_version, meta.config_version) == (K, V1, None)
+    assert meta.request_id == "req-1"  # from the host's ids when the caller gives none
+    assert answered.body == answered.envelope.model_dump_json().encode()
+
+
+def test_the_run_and_the_encoding_run_off_the_callers_thread(rig: Rig) -> None:
+    caller = threading.current_thread().name
+    rig.call()
+    assert rig.ran
+    assert rig.ran[0] != caller
+
+
+@pytest.mark.parametrize("payload", [{"limit": 0}, {"limit": 11}, {"limit": "x"}, {"other": 1}])
+def test_an_input_its_model_refuses_is_validation_failed_and_nothing_runs(rig: Rig, payload: dict[str, Any]) -> None:
+    with pytest.raises(DomainError) as e:
+        rig.call(payload)
+    assert e.value.code == ErrorCode.VALIDATION_FAILED
+    assert e.value.issues
+    assert all(i.path.startswith("/") for i in e.value.issues)
+    assert rig.ran == []
+    assert rig.gate.asked == []  # refused before the gate
+
+
+def test_the_input_model_itself_is_accepted(rig: Rig) -> None:
+    assert rig.call(Limit(limit=2)).envelope.data == Out(n=2)
+
+
+def test_an_app_operation_takes_no_workspace_and_a_workspace_operation_needs_one(rig: Rig) -> None:
+    with pytest.raises(WorkspaceForAppOperation):
+        rig.call(ws=None)
+    app_registry = rig.registry(scope="app")
+    with pytest.raises(WorkspaceForAppOperation):
+        rig.call(ws=K, registry=app_registry)
+    answered = rig.call(ws=None, registry=app_registry)
+    assert answered.envelope.meta.workspace_id is None
+    assert rig.gate.asked == []  # an app operation passes no gate
+
+
+def test_an_output_of_another_type_is_a_bug_not_an_answer(rig: Rig) -> None:
+    def wrong(ctx: OpContext, inp: Limit) -> Any:
+        return Limit()
+
+    with pytest.raises(TypeError, match="not its output Out"):
+        rig.call(registry=rig.registry(run=wrong))
+
+
+# -- the gate, before and after the run --------------------------------------------------------------------------------
+
+
+@pytest.mark.parametrize(
+    ("outcome", "code"),
+    [(Unknown(), "WORKSPACE_UNKNOWN"), (NotOpen(KB, switching=False), "WORKSPACE_NOT_OPEN")],
+)
+def test_a_workspace_the_gate_does_not_serve_runs_nothing(rig: Rig, outcome: Access, code: str) -> None:
+    rig.gate.outcome = outcome
+    assert code_of(rig) == code
+    assert rig.ran == []
+
+
+def test_an_admitted_workspace_without_a_container_is_a_wiring_bug(rig: Rig) -> None:
+    rig.host.containers.clear()
+    with pytest.raises(NoWorkspaceContainer):
+        rig.call()
+    assert rig.ran == []
+
+
+@pytest.mark.parametrize("now", [Unknown(), NotOpen(None, switching=True), NotOpen(KB, switching=False)])
+def test_a_run_that_ends_after_its_open_ended_is_the_gates_refusal(rig: Rig, now: Access) -> None:
+    def switch() -> None:
+        rig.gate.outcome = now
+
+    rig.side = switch
+    assert code_of(rig) in ("WORKSPACE_UNKNOWN", "WORKSPACE_NOT_OPEN")
+    assert rig.gate.asked == [K, K]  # before and after the run
+
+
+def test_the_gates_refusal_wins_over_the_runs_own_error(rig: Rig) -> None:
+    def switch() -> None:
+        rig.gate.outcome = Unknown()
+
+    rig.side = switch
+    rig.raise_this = error(ErrorCode.LEDGER_CHANGING)
+    assert code_of(rig) == "WORKSPACE_UNKNOWN"
+
+
+def test_a_run_of_an_earlier_open_of_the_same_key_is_try_again(rig: Rig) -> None:
+    def reopen() -> None:
+        rig.host.containers[K] = WorkspaceContainer(K, rig.folder, rig.floors)
+
+    rig.side = reopen
+    with pytest.raises(DomainError) as e:
+        rig.call()
+    assert e.value.code == ErrorCode.MIRROR_UNAVAILABLE
+    assert e.value.details == MirrorUnavailableDetails("busy")
+
+
+def test_V4_not_open_from_the_run_while_the_gate_serves_this_open_is_try_again(rig: Rig) -> None:
+    rig.raise_this = error(ErrorCode.WORKSPACE_NOT_OPEN, WorkspaceNotOpenDetails(None, True))
+    with pytest.raises(DomainError) as e:
+        rig.call()
+    assert e.value.code == ErrorCode.MIRROR_UNAVAILABLE
+
+
+def test_not_open_from_the_run_while_the_gate_refuses_is_the_gates_refusal(rig: Rig) -> None:
+    def switch() -> None:
+        rig.gate.outcome = NotOpen(None, switching=True)
+
+    rig.side = switch
+    rig.raise_this = error(ErrorCode.WORKSPACE_NOT_OPEN, WorkspaceNotOpenDetails(None, True))
+    with pytest.raises(DomainError) as e:
+        rig.call()
+    assert e.value.code == ErrorCode.WORKSPACE_NOT_OPEN
+    assert e.value.details == WorkspaceNotOpenDetails(None, True)
+
+
+# -- what the run raises -----------------------------------------------------------------------------------------------
+
+
+def test_a_declared_code_passes_as_raised(rig: Rig) -> None:
+    rig.raise_this = error(ErrorCode.LEDGER_CHANGING)
+    assert code_of(rig) == "LEDGER_CHANGING"
+
+
+@pytest.mark.parametrize(("reason", "answer"), [("out_of_memory", "busy"), ("not_published", "gone")])
+def test_a_read_that_got_nothing_is_mirror_unavailable_and_logged_by_its_reason_only(
+    rig: Rig, reason: str, answer: str
+) -> None:
+    rig.raise_this = ReadUnavailable(reason, answer)  # pyright: ignore[reportArgumentType]
+    with pytest.raises(DomainError) as e:
+        rig.call()
+    assert e.value.code == ErrorCode.MIRROR_UNAVAILABLE
+    assert e.value.details == MirrorUnavailableDetails(answer)  # pyright: ignore[reportArgumentType]
+    assert rig.host.log.lines == [(MIRROR_READ_UNAVAILABLE, {"reason": reason})]
+
+
+def test_an_undeclared_code_raises_in_a_strict_dispatcher(rig: Rig) -> None:
+    rig.raise_this = error(ErrorCode.CURSOR_STALE)
+    with pytest.raises(UndeclaredErrorCode) as e:
+        rig.call()
+    assert (e.value.op, e.value.code) == ("test.read", "CURSOR_STALE")
+
+
+def test_an_undeclared_code_is_internal_in_production_and_logged_by_op_and_code_only(rig: Rig) -> None:
+    rig.raise_this = error(ErrorCode.CURSOR_STALE)
+    assert code_of(rig, strict=False) == ErrorCode.INTERNAL
+    assert rig.host.log.lines == [(OP_UNDECLARED_ERROR, {"op": "test.read", "code": "CURSOR_STALE"})]
+
+
+def test_an_implied_code_of_the_scope_counts_as_declared(rig: Rig) -> None:
+    rig.raise_this = error(ErrorCode.VALIDATION_FAILED)
+    assert code_of(rig) == "VALIDATION_FAILED"
+
+
+def test_any_other_exception_is_a_bug_and_leaves_the_dispatcher(rig: Rig) -> None:
+    rig.raise_this = KeyError("x")
+    with pytest.raises(KeyError):
+        rig.call()
+
+
+# -- a joined operation ------------------------------------------------------------------------------------------------
+
+
+def test_a_joined_operations_concurrent_calls_share_one_run_until_it_starts(rig: Rig) -> None:
+    release = threading.Event()
+    entered = threading.Event()
+    runs: list[int] = []
+
+    def held(ctx: OpContext, inp: NoInput) -> Out:
+        runs.append(1)
+        entered.set()
+        assert release.wait(10)
+        ctx.started()
+        ctx.answered(V1)
+        return Out(n=len(runs))
+
+    registry = Registry(
+        (
+            query(
+                name="test.check",
+                version=1,
+                scope="ledger",
+                summary="s",
+                input=NoInput,
+                output=Out,
+                errors=(),
+                run=held,
+                joined=True,
+            ),
+        )
+    )
+    d = Dispatcher(registry, rig.host, to_thread.run_sync, strict=True)
+
+    async def three() -> list[Any]:
+        calls = [asyncio.ensure_future(d.call("test.check", K, {}, TEST)) for _ in range(3)]
+        await asyncio.to_thread(entered.wait, 10)
+        release.set()
+        return list(await asyncio.gather(*calls))
+
+    answers = asyncio.run(three())
+    assert runs == [1]  # one run for all three
+    assert [a.envelope.data for a in answers] == [Out(n=1)] * 3
+    assert len({a.envelope.meta.request_id for a in answers}) == 3  # each its own envelope

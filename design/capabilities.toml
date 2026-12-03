@@ -5128,7 +5128,7 @@ legacy_entry = "`core/notice_service.py`; `GET /api/notices`; `composables/useSe
 demo = "no"
 backlog = ["L2-03", "BL-0331", "BL-0126", "BL-0368"]
 adrs = []
-code = ["frontend/src/app/shell/NoticeBand.vue", "frontend/src/app/notices/index.ts", "frontend/src/app/notices/ledgerErrors.ts", "frontend/src/app/notices/driveNotices.ts", "frontend/src/app/shell/LedgerErrorsDialog.vue", "frontend/src/app/focusCheck.ts", "backend/src/app/api/ledger.py"]
+code = ["frontend/src/app/shell/NoticeBand.vue", "frontend/src/app/notices/index.ts", "frontend/src/app/notices/ledgerErrors.ts", "frontend/src/app/notices/driveNotices.ts", "frontend/src/app/shell/LedgerErrorsDialog.vue", "frontend/src/app/focusCheck.ts", "backend/src/app/status/operations.py", "backend/src/app/ops/dispatcher.py", "backend/src/app/api/ops_routes.py"]
 tests = ["frontend/tests/unit/app/notices.test.ts", "frontend/tests/unit/app/noticeBand.test.ts", "frontend/tests/unit/app/shell/ledgerErrors.test.ts", "frontend/tests/unit/app/focusCheck.test.ts", "frontend/e2e/gallery/notices.spec.ts", "backend/tests/api/test_ledger_errors_route.py"]
 
 [[capability]]
@@ -5542,7 +5542,7 @@ legacy_entry = "`services/sqlite_exporter.py`, `sqlite_reader.py`"
 demo = "no"
 backlog = ["I4", "L1-10", "L1.M5", "BL-0057", "BL-0113", "BL-0120", "BL-0121", "BL-0122", "BL-0124", "BL-0125", "BL-0126", "BL-0152", "BL-0154", "BL-0215", "BL-0258", "BL-0365"]
 adrs = ["ADR-0015", "ADR-0016", "ADR-0048", "ADR-0055"]
-code = ["engine/src/ledger_engine/ledger/fingerprint.py", "engine/src/ledger_engine/ledger/core/ledger_set.py", "engine/src/ledger_engine/mirror/build.py", "engine/src/ledger_engine/mirror/core/rows.py", "engine/src/ledger_engine/mirror/core/schema.py", "engine/src/ledger_engine/mirror/core/iso4217.py", "backend/src/app/mirror/files.py", "backend/src/app/mirror/reader.py", "backend/src/app/mirror/query.py", "backend/src/app/workspaces/containers.py", "backend/src/app/api/ledger.py"]
+code = ["engine/src/ledger_engine/ledger/fingerprint.py", "engine/src/ledger_engine/ledger/core/ledger_set.py", "engine/src/ledger_engine/mirror/build.py", "engine/src/ledger_engine/mirror/core/rows.py", "engine/src/ledger_engine/mirror/core/schema.py", "engine/src/ledger_engine/mirror/core/iso4217.py", "backend/src/app/mirror/files.py", "backend/src/app/mirror/reader.py", "backend/src/app/mirror/query.py", "backend/src/app/workspaces/containers.py", "backend/src/app/status/operations.py"]
 tests = ["engine/tests/mirror/", "engine/tests/ledger/test_fingerprint.py", "engine/tests/ledger/test_ledger_set.py", "backend/tests/mirror/", "backend/tests/workspaces/test_containers.py", "backend/tests/api/test_ledger_errors_route.py", "backend/tests/api/test_version_route.py"]
 
 [[capability]]
@@ -5632,7 +5632,7 @@ legacy_entry = "—"
 demo = "no"
 backlog = ["I9", "BL-0109", "BL-0215", "BL-0323"]
 adrs = ["ADR-0008", "ADR-0013", "ADR-0015", "ADR-0037"]
-code = ["engine/src/ledger_engine/ledger/fingerprint.py", "backend/src/app/api/version.py", "backend/src/app/workspaces/containers.py"]
+code = ["engine/src/ledger_engine/ledger/fingerprint.py", "backend/src/app/status/operations.py", "backend/src/app/ops/dispatcher.py", "backend/src/app/workspaces/containers.py"]
 tests = ["engine/tests/ledger/test_fingerprint.py", "backend/tests/api/test_version_route.py", "backend/tests/platform/test_check_job.py"]
 
 [[capability]]

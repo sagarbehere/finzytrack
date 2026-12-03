@@ -64,7 +64,7 @@ function openedOnShare(): SwitchData {
 
 /** Every workspace's load errors: one error (registered after `noLoadErrors`, so it answers first). */
 async function oneLoadError(page: Page): Promise<void> {
-  await page.route('**/api/w/*/ledger/errors*', async (route) => {
+  await page.route('**/api/w/*/ops/ledger.errors*', async (route) => {
     const ws = /\/api\/w\/([^/]+)\//.exec(new URL(route.request().url()).pathname)?.[1] ?? null
     const error = {
       id: 1,
@@ -129,7 +129,7 @@ test.describe('[CAP-NOTIFY-SERVER] [INV-33] the drive notices follow the workspa
   test('the load errors, read after the open, show above the drive notice', async ({ page }) => {
     await serve(page, 'GET', '**/api/boot', [bootOnUsb()])
     await serve(page, 'GET', '**/api/switch', [S.IDLE])
-    await page.route('**/api/w/*/ledger/errors*', async (route) => {
+    await page.route('**/api/w/*/ops/ledger.errors*', async (route) => {
       const ws = /\/api\/w\/([^/]+)\//.exec(new URL(route.request().url()).pathname)?.[1] ?? null
       const error = {
         id: 1,

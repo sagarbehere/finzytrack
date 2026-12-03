@@ -82,11 +82,11 @@ describe('[BL-0107] the generated decoders', () => {
       { brand: 'LedgerVersion', path: ['ledger_version'], nullAt: [0] },
       { brand: 'WorkspaceKey', path: ['workspace_id'], nullAt: [0] },
     ])
-    expect(dataBrands['/api/w/{ws}/ledger/errors'].get).toEqual([
+    expect(dataBrands['/api/w/{ws}/ops/ledger.errors'].get).toEqual([
       { brand: 'UntrustedText', path: ['errors', '*', 'message'], nullAt: [] },
       { brand: 'UntrustedText', path: ['errors', '*', 'source_file'], nullAt: [2] },
     ])
-    expect(dataBrands['/api/w/{ws}/version'].get).toEqual([
+    expect(dataBrands['/api/w/{ws}/ops/workspace.version'].get).toEqual([
       { brand: 'LedgerVersion', path: ['ledger_version'], nullAt: [] },
     ])
   })
@@ -266,7 +266,7 @@ async function code(p: Promise<unknown>): Promise<string> {
 describe('[BL-0107] the API layer decodes every answer', () => {
   it('passes a well-formed answer unchanged, ledger text and a missing file included', async () => {
     const body = errorsBody([item(), item({ id: 2, source_file: null, line_number: null })])
-    const answer = await apiAnswering(body).get('/api/w/{ws}/ledger/errors', { path: { ws: KEY }, query: {} })
+    const answer = await apiAnswering(body).get('/api/w/{ws}/ops/ledger.errors', { path: { ws: KEY }, query: {} })
     expect(answer).toEqual({ data: body.data, meta: body.meta })
   })
 
@@ -280,7 +280,7 @@ describe('[BL-0107] the API layer decodes every answer', () => {
     ['errors that are not a list', { data: { total: 1, errors: { 0: item() } }, meta: meta() }],
     ['an item that is not an object', errorsBody(['x'])],
   ])('refuses %s', async (_label, body) => {
-    expect(await code(apiAnswering(body).get('/api/w/{ws}/ledger/errors', { path: { ws: KEY }, query: {} }))).toBe(
+    expect(await code(apiAnswering(body).get('/api/w/{ws}/ops/ledger.errors', { path: { ws: KEY }, query: {} }))).toBe(
       'CLIENT_DECODE',
     )
   })
@@ -292,7 +292,9 @@ describe('[BL-0107] the API layer decodes every answer', () => {
 
   it('refuses a version answer whose ledger_version is null (the route always names one)', async () => {
     const body = { data: { ledger_version: null }, meta: meta() }
-    expect(await code(apiAnswering(body).get('/api/w/{ws}/version', { path: { ws: KEY } }))).toBe('CLIENT_DECODE')
+    expect(await code(apiAnswering(body).get('/api/w/{ws}/ops/workspace.version', { path: { ws: KEY } }))).toBe(
+      'CLIENT_DECODE',
+    )
   })
 })
 

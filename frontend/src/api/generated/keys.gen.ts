@@ -11,6 +11,12 @@ export const operations = {
   '/api/boot': {
     get: { scope: 'app', writes: 'none' },
   },
+  '/api/ops/query.schema': {
+    get: { scope: 'app', writes: 'none' },
+  },
+  '/api/ops/workspaces.current': {
+    get: { scope: 'app', writes: 'none' },
+  },
   '/api/switch': {
     get: { scope: 'app', writes: 'none' },
   },
@@ -20,10 +26,13 @@ export const operations = {
   '/api/switch/stay': {
     post: { scope: 'app', writes: 'none' },
   },
-  '/api/w/{ws}/ledger/errors': {
+  '/api/w/{ws}/ops/ledger.errors': {
     get: { scope: 'ledger', writes: 'none' },
   },
-  '/api/w/{ws}/version': {
+  '/api/w/{ws}/ops/query.sql': {
+    post: { scope: 'ledger', writes: 'none' },
+  },
+  '/api/w/{ws}/ops/workspace.version': {
     get: { scope: 'ledger', writes: 'none' },
   },
   '/api/workspaces': {

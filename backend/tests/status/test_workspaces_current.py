@@ -1,0 +1,74 @@
+"""`workspaces.current` (S0228; `design/specs/shared-layer.md` §4.2: "`workspaces_current` gives the open workspace's
+key"; ADR-0018: it names a workspace to address, never one served instead; ADR-0063: at most one open, a switch under
+way has none).
+
+The open-workspace record's answer is pure (`app.workspaces.open_record.current`, the same phases as the gate's
+`access`); the operation answers it over the API at `GET /api/ops/workspaces.current`, an app route (no gate).
+"""
+
+from __future__ import annotations
+
+import pytest
+
+from app.platform.engine_jobs.recovery import Report
+from app.platform.engine_jobs.scheduler import Done
+from app.workspaces.access import Current, NotOpen, Open, Unknown, WorkspaceKey
+from app.workspaces.open_record import Closing, NotRun, Serving, Shut, WorkspaceLoaded, current
+from app.workspaces.open_workspace import OpenWorkspace
+from tests.api.support import FakeContainer, FixedAccess, body, client, create_app
+
+K = WorkspaceKey("000000000000000a")
+
+
+@pytest.mark.parametrize(
+    ("phase", "expected"),
+    [
+        (Serving(K), Current(K, switching=False)),
+        (Closing(K), Current(None, switching=True)),
+        (Shut(NotRun(), switching=True), Current(None, switching=True)),
+        (Shut(NotRun(), switching=False), Current(None, switching=False)),
+    ],
+)
+def test_the_records_phase_answers_the_open_workspace(phase: object, expected: Current) -> None:
+    assert current(phase) == expected  # pyright: ignore[reportArgumentType]
+
+
+@pytest.mark.op("workspaces.current")
+@pytest.mark.inv("INV-28")
+@pytest.mark.parametrize(
+    ("gate", "workspace", "switching"),
+    [(Open(K), K, False), (NotOpen(None, switching=True), None, True), (Unknown(), None, False)],
+)
+def test_the_operation_answers_the_open_key_or_none(gate: object, workspace: str | None, switching: bool) -> None:
+    container = FakeContainer(FixedAccess(gate))  # pyright: ignore[reportArgumentType]
+    r = client(create_app(lambda: container)).get("/api/ops/workspaces.current")
+    assert r.status_code == 200, r.text
+    answer = body(r)
+    assert answer["data"] == {"workspace": workspace, "switching": switching}
+    assert answer["meta"]["workspace_id"] is None  # an app route: served in no workspace
+    assert container.workspaces.asked == []  # it passes no gate
+
+
+class Registered:
+    def __init__(self) -> None:
+        self.keys: set[str] = set()
+
+    def registered(self, key: str) -> bool:
+        return key in self.keys
+
+
+def test_a_served_key_the_registry_does_not_hold_yet_is_not_named() -> None:
+    """A first open is served by the record before the registry holds its row (`app.boot.opening` step 3); the gate
+    answers `WORKSPACE_UNKNOWN` for it meanwhile, so `current` names no key the gate would refuse (S0228: seen by the
+    real-engine dispatcher test, which asked `ledger.errors` with the key at once)."""
+    registry = Registered()
+    gate = OpenWorkspace(registry, ())
+    run = gate.begin_recovery()
+    assert isinstance(run, int)
+    gate.finish_recovery(run, Done(Report(listed=True)))
+    gate.handle(WorkspaceLoaded(K, None, "/L/main.beancount"))
+    assert gate.current() == Current(None, switching=False)
+    assert gate.access(K) == Unknown()
+    registry.keys.add(K)
+    assert gate.current() == Current(K, switching=False)
+    assert gate.access(K) == Open(K)

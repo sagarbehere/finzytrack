@@ -16,12 +16,13 @@ from pathlib import Path
 
 from app.api import export_openapi
 from app.api.contract import contract_problems, render
+from app.main import REGISTRY
 
 OUT = Path(__file__).resolve().parents[2] / "contracts" / "openapi.json"
 
 
 def main(argv: list[str]) -> int:
-    doc = export_openapi()
+    doc = export_openapi(REGISTRY)
     problems = contract_problems(doc)
     if problems:
         for p in problems:

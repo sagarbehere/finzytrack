@@ -26,6 +26,7 @@ import pytest
 from app.api import export_openapi
 from app.api.contract import contract_problems, render
 from app.api.health import health_router
+from app.main import REGISTRY
 from app.platform.errors import specs
 from app.workspaces.access import Unknown
 from tests.api.support import FakeContainer, FixedAccess, create_app, probe_router
@@ -42,11 +43,11 @@ def test_the_export_opens_no_socket(monkeypatch: pytest.MonkeyPatch) -> None:
 
     monkeypatch.setattr(socket, "socket", refuse)
     monkeypatch.setattr(socket, "create_server", refuse)
-    assert export_openapi()["openapi"].startswith("3.")
+    assert export_openapi(REGISTRY)["openapi"].startswith("3.")
 
 
 def test_the_export_is_stable_and_sorted() -> None:
-    first, second = render(export_openapi()), render(export_openapi())
+    first, second = render(export_openapi(REGISTRY)), render(export_openapi(REGISTRY))
     assert first == second
     data = json.loads(first)
     assert next(iter(data)) == "$comment"
@@ -64,7 +65,7 @@ def test_the_export_script_prints_what_render_returns() -> None:
         capture_output=True,
         text=True,
     ).stdout
-    assert out == render(export_openapi())
+    assert out == render(export_openapi(REGISTRY))
 
 
 def _export_script() -> Any:
@@ -82,7 +83,7 @@ def test_the_export_script_refuses_a_contract_that_breaks_a_rule(
     script = _export_script()
     broken = _doc()
     _first_op(broken).pop("x-ft-scope")
-    monkeypatch.setattr(script, "export_openapi", lambda: broken)
+    monkeypatch.setattr(script, "export_openapi", lambda ops: broken)  # pyright: ignore[reportUnknownLambdaType, reportUnknownArgumentType]
     monkeypatch.setattr(script, "OUT", tmp_path / "openapi.json")
     assert script.main([]) == 1
     assert script.main(["--stdout"]) == 1
@@ -94,7 +95,7 @@ def test_the_export_script_writes_a_good_contract(monkeypatch: pytest.MonkeyPatc
     script = _export_script()
     monkeypatch.setattr(script, "OUT", tmp_path / "openapi.json")
     assert script.main([]) == 0
-    assert (tmp_path / "openapi.json").read_text(encoding="utf-8") == render(export_openapi())
+    assert (tmp_path / "openapi.json").read_text(encoding="utf-8") == render(export_openapi(REGISTRY))
 
 
 def test_a_workspace_router_contract_declares_the_key_on_every_route() -> None:
@@ -113,13 +114,13 @@ def test_an_undeclared_path_parameter_is_refused() -> None:
 
 
 def test_the_product_contract_passes_its_own_rules() -> None:
-    assert contract_problems(export_openapi()) == []
+    assert contract_problems(export_openapi(REGISTRY)) == []
 
 
 def test_S0194_the_contract_declares_the_shell_token_on_every_operation() -> None:
     """The caller gate refuses any request without the token (`app.api.callers`); the contract says so: one
     security scheme, the token header, required by the document's top-level security, which no operation overrides."""
-    doc = export_openapi()
+    doc = export_openapi(REGISTRY)
     assert doc["components"]["securitySchemes"] == {
         "shellToken": {
             "type": "apiKey",
@@ -135,7 +136,7 @@ def test_S0194_the_contract_declares_the_shell_token_on_every_operation() -> Non
 
 
 def test_the_contract_lists_every_registry_code_once_in_the_error_union() -> None:
-    doc = export_openapi()
+    doc = export_openapi(REGISTRY)
     union = doc["components"]["schemas"]["ErrorEnvelope"]["properties"]["error"]
     mapping = union["discriminator"]["mapping"]
     assert union["discriminator"]["propertyName"] == "code"
@@ -144,14 +145,14 @@ def test_the_contract_lists_every_registry_code_once_in_the_error_union() -> Non
 
 
 def test_the_workspace_not_open_details_are_typed_in_the_contract() -> None:
-    schemas = export_openapi()["components"]["schemas"]
+    schemas = export_openapi(REGISTRY)["components"]["schemas"]
     details = schemas["WorkspaceNotOpenDetails"]
     assert sorted(details["required"]) == ["open_workspace", "switching"]
     assert details["properties"]["switching"]["type"] == "boolean"
 
 
 def _doc() -> dict[str, Any]:
-    return copy.deepcopy(export_openapi())
+    return copy.deepcopy(export_openapi(REGISTRY))
 
 
 def _first_op(doc: dict[str, Any]) -> dict[str, Any]:

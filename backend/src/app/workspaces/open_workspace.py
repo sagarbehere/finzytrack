@@ -32,7 +32,7 @@ from collections.abc import Callable, Sequence
 from typing import Protocol
 
 from app.platform.engine_jobs.scheduler import Outcome
-from app.workspaces.access import Access
+from app.workspaces.access import Access, Current
 from app.workspaces.open_record import (
     Effect,
     Event,
@@ -48,6 +48,7 @@ from app.workspaces.open_record import (
     ToldStayed,
     WorkspaceLoaded,
     access,
+    current,
     initial,
     transition,
 )
@@ -101,6 +102,16 @@ class OpenWorkspace:
 
     def access(self, key: str) -> Access:
         return access(self._record.phase, key, registered=self._registry.registered(key))
+
+    def current(self) -> Current:
+        """The open workspace, as the gate serves it now (S0228, `workspaces.current`); in memory, no wait. A key the
+        gate would refuse is never named: a first open is served by the record before the registry holds its row
+        (`app.boot.opening`, step 3), and until then the gate answers `WORKSPACE_UNKNOWN` for it, so this answers
+        none (S0228: found by the real-engine dispatcher test)."""
+        now = current(self._record.phase)
+        if now.key is not None and not self._registry.registered(now.key):
+            return Current(None, switching=False)
+        return now
 
     def handle(self, event: Event) -> tuple[Effect, ...]:
         if self._app_problem and isinstance(event, WorkspaceLoaded):

@@ -816,6 +816,22 @@
         "title": "CallerNotAllowedError",
         "type": "object"
       },
+      "Cell": {
+        "anyOf": [
+          {
+            "type": "integer"
+          },
+          {
+            "type": "number"
+          },
+          {
+            "type": "string"
+          },
+          {
+            "type": "null"
+          }
+        ]
+      },
       "ChangeNotSavedDetails": {
         "description": "A save that did not happen, and why (engine-jobs §6.1 step 8's refusals, §6.4, §6.6, §11; S0063). `path`: the\nfile it is about (an I/O error's file); `folder` and `acl_entry`: for `permission`, the folder and the ACL entry\n(in `chmod`'s words, no subject) that stop it, for `linked_folder` the link in place of the save's own folder, for\n`folder_appeared` the folder that appeared, for `app_folder_missing` the app's folder, for `outside_folder` the test\ncopy's folder the save is confined to (`path`: the file that led out of it, when known), for an `io_error` with no\n`path` the network share's folder whose sync refused it (S0148, BL-0306); `unchanged`: every file\nthe save would write was hashed again and equals its bytes before the save (only then may the user read \"Your\nledger is unchanged\"); `changed`: the first file that re-hash found not at those bytes (None when none was found,\nor when it could not read a file; S0100, BL-0163 (b)). The UI words each reason\n(`app.platform.engine_jobs.save_text.not_saved_text`).",
         "properties": {
@@ -1127,6 +1143,173 @@
           "step"
         ],
         "title": "ContractStepDetails",
+        "type": "object"
+      },
+      "CurrentData": {
+        "description": "The open workspace: its key (`null`: none is open), and whether a switch is under way.",
+        "properties": {
+          "switching": {
+            "title": "Switching",
+            "type": "boolean"
+          },
+          "workspace": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Workspace",
+            "x-ft-type": "WorkspaceKey"
+          }
+        },
+        "required": [
+          "workspace",
+          "switching"
+        ],
+        "title": "CurrentData",
+        "type": "object"
+      },
+      "CursorMismatchError": {
+        "properties": {
+          "class": {
+            "const": "invalid",
+            "title": "Class",
+            "type": "string"
+          },
+          "code": {
+            "const": "CURSOR_MISMATCH",
+            "title": "Code",
+            "type": "string"
+          },
+          "correlation_id": {
+            "title": "Correlation Id",
+            "type": "string"
+          },
+          "data_safe": {
+            "title": "Data Safe",
+            "type": "boolean"
+          },
+          "details": {
+            "title": "Details",
+            "type": "null"
+          },
+          "issues": {
+            "items": {
+              "$ref": "#/components/schemas/Issue"
+            },
+            "title": "Issues",
+            "type": "array"
+          },
+          "message": {
+            "title": "Message",
+            "type": "string"
+          },
+          "next_step": {
+            "title": "Next Step",
+            "type": "string"
+          },
+          "retry_after_ms": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Retry After Ms"
+          },
+          "retryable": {
+            "title": "Retryable",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "code",
+          "class",
+          "message",
+          "data_safe",
+          "next_step",
+          "issues",
+          "retryable",
+          "retry_after_ms",
+          "details",
+          "correlation_id"
+        ],
+        "title": "CursorMismatchError",
+        "type": "object"
+      },
+      "CursorStaleError": {
+        "properties": {
+          "class": {
+            "const": "conflict",
+            "title": "Class",
+            "type": "string"
+          },
+          "code": {
+            "const": "CURSOR_STALE",
+            "title": "Code",
+            "type": "string"
+          },
+          "correlation_id": {
+            "title": "Correlation Id",
+            "type": "string"
+          },
+          "data_safe": {
+            "title": "Data Safe",
+            "type": "boolean"
+          },
+          "details": {
+            "title": "Details",
+            "type": "null"
+          },
+          "issues": {
+            "items": {
+              "$ref": "#/components/schemas/Issue"
+            },
+            "title": "Issues",
+            "type": "array"
+          },
+          "message": {
+            "title": "Message",
+            "type": "string"
+          },
+          "next_step": {
+            "title": "Next Step",
+            "type": "string"
+          },
+          "retry_after_ms": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Retry After Ms"
+          },
+          "retryable": {
+            "title": "Retryable",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "code",
+          "class",
+          "message",
+          "data_safe",
+          "next_step",
+          "issues",
+          "retryable",
+          "retry_after_ms",
+          "details",
+          "correlation_id"
+        ],
+        "title": "CursorStaleError",
         "type": "object"
       },
       "DriveNotice": {
@@ -1674,6 +1857,22 @@
         "title": "Envelope[BootData]",
         "type": "object"
       },
+      "Envelope_CurrentData_": {
+        "properties": {
+          "data": {
+            "$ref": "#/components/schemas/CurrentData"
+          },
+          "meta": {
+            "$ref": "#/components/schemas/Meta"
+          }
+        },
+        "required": [
+          "data",
+          "meta"
+        ],
+        "title": "Envelope[CurrentData]",
+        "type": "object"
+      },
       "Envelope_HealthData_": {
         "properties": {
           "data": {
@@ -1706,6 +1905,22 @@
         "title": "Envelope[LedgerErrorsData]",
         "type": "object"
       },
+      "Envelope_QuerySchema_": {
+        "properties": {
+          "data": {
+            "$ref": "#/components/schemas/QuerySchema"
+          },
+          "meta": {
+            "$ref": "#/components/schemas/Meta"
+          }
+        },
+        "required": [
+          "data",
+          "meta"
+        ],
+        "title": "Envelope[QuerySchema]",
+        "type": "object"
+      },
       "Envelope_QuitData_": {
         "properties": {
           "data": {
@@ -1720,6 +1935,22 @@
           "meta"
         ],
         "title": "Envelope[QuitData]",
+        "type": "object"
+      },
+      "Envelope_SqlRows_": {
+        "properties": {
+          "data": {
+            "$ref": "#/components/schemas/SqlRows"
+          },
+          "meta": {
+            "$ref": "#/components/schemas/Meta"
+          }
+        },
+        "required": [
+          "data",
+          "meta"
+        ],
+        "title": "Envelope[SqlRows]",
         "type": "object"
       },
       "Envelope_SwitchData_": {
@@ -1783,6 +2014,8 @@
                 "CHANGE_NOT_SAVED": "#/components/schemas/ChangeNotSavedError",
                 "CHANGE_OUTCOME_UNKNOWN": "#/components/schemas/ChangeOutcomeUnknownError",
                 "CONFIRMATION_CHANGED": "#/components/schemas/ConfirmationChangedError",
+                "CURSOR_MISMATCH": "#/components/schemas/CursorMismatchError",
+                "CURSOR_STALE": "#/components/schemas/CursorStaleError",
                 "ENCRYPTED_FILE_NOT_EDITABLE": "#/components/schemas/EncryptedFileNotEditableError",
                 "ENGINE_QUEUE_FULL": "#/components/schemas/EngineQueueFullError",
                 "ENGINE_STOPPED": "#/components/schemas/EngineStoppedError",
@@ -1802,6 +2035,7 @@
                 "PLAN_EXPIRED": "#/components/schemas/PlanExpiredError",
                 "PLAN_UNKNOWN": "#/components/schemas/PlanUnknownError",
                 "PREVIEW_STALE": "#/components/schemas/PreviewStaleError",
+                "QUERY_REFUSED": "#/components/schemas/QueryRefusedError",
                 "RECOVERY_BLOCKED": "#/components/schemas/RecoveryBlockedError",
                 "REQUEST_TOO_LARGE": "#/components/schemas/RequestTooLargeError",
                 "ROUTE_NOT_FOUND": "#/components/schemas/RouteNotFoundError",
@@ -1939,6 +2173,15 @@
               },
               {
                 "$ref": "#/components/schemas/RequestTooLargeError"
+              },
+              {
+                "$ref": "#/components/schemas/CursorStaleError"
+              },
+              {
+                "$ref": "#/components/schemas/CursorMismatchError"
+              },
+              {
+                "$ref": "#/components/schemas/QueryRefusedError"
               },
               {
                 "$ref": "#/components/schemas/InternalError"
@@ -3712,6 +3955,132 @@
         "title": "PreviewStaleError",
         "type": "object"
       },
+      "QueryRefusedDetails": {
+        "description": "A query `query.sql` ran did not run to its end (S0228; ADR-0016, `app.mirror.query.QueryRefused`): outside the\nallowlist, stopped at its time limit, past a size limit, or a mistake in the query. `message` is plain text for\nthe person or agent who wrote the query (SQLite's own words for a mistake); it never holds a value of the ledger\nbeyond what the query itself named.",
+        "properties": {
+          "message": {
+            "title": "Message",
+            "type": "string"
+          },
+          "reason": {
+            "$ref": "#/components/schemas/QueryRefusedReason"
+          }
+        },
+        "required": [
+          "reason",
+          "message"
+        ],
+        "title": "QueryRefusedDetails",
+        "type": "object"
+      },
+      "QueryRefusedError": {
+        "properties": {
+          "class": {
+            "const": "invalid",
+            "title": "Class",
+            "type": "string"
+          },
+          "code": {
+            "const": "QUERY_REFUSED",
+            "title": "Code",
+            "type": "string"
+          },
+          "correlation_id": {
+            "title": "Correlation Id",
+            "type": "string"
+          },
+          "data_safe": {
+            "title": "Data Safe",
+            "type": "boolean"
+          },
+          "details": {
+            "$ref": "#/components/schemas/QueryRefusedDetails"
+          },
+          "issues": {
+            "items": {
+              "$ref": "#/components/schemas/Issue"
+            },
+            "title": "Issues",
+            "type": "array"
+          },
+          "message": {
+            "title": "Message",
+            "type": "string"
+          },
+          "next_step": {
+            "title": "Next Step",
+            "type": "string"
+          },
+          "retry_after_ms": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Retry After Ms"
+          },
+          "retryable": {
+            "title": "Retryable",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "code",
+          "class",
+          "message",
+          "data_safe",
+          "next_step",
+          "issues",
+          "retryable",
+          "retry_after_ms",
+          "details",
+          "correlation_id"
+        ],
+        "title": "QueryRefusedError",
+        "type": "object"
+      },
+      "QueryRefusedReason": {
+        "enum": [
+          "not_allowed",
+          "timed_out",
+          "too_large",
+          "invalid"
+        ],
+        "type": "string"
+      },
+      "QuerySchema": {
+        "description": "The views `query.sql` may read and the conventions of their values.",
+        "properties": {
+          "notes": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Notes",
+            "type": "array"
+          },
+          "surface_version": {
+            "title": "Surface Version",
+            "type": "integer"
+          },
+          "tables": {
+            "items": {
+              "$ref": "#/components/schemas/SchemaTable"
+            },
+            "title": "Tables",
+            "type": "array"
+          }
+        },
+        "required": [
+          "surface_version",
+          "notes",
+          "tables"
+        ],
+        "title": "QuerySchema",
+        "type": "object"
+      },
       "QuitConfirmed": {
         "description": "What the user confirmed: the facts of the confirmation shown (`QuitData`'s fields of the same names).",
         "properties": {
@@ -4195,6 +4564,74 @@
         "title": "RouteNotFoundError",
         "type": "object"
       },
+      "SchemaColumn": {
+        "description": "One documented column: `format` names how its text reads (`decimal`, `date`, `json-meta`, …); `sign` is the\nsign convention of an amount, null where it has none.",
+        "properties": {
+          "format": {
+            "title": "Format",
+            "type": "string"
+          },
+          "meaning": {
+            "title": "Meaning",
+            "type": "string"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          },
+          "sign": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Sign"
+          },
+          "type": {
+            "title": "Type",
+            "type": "string"
+          }
+        },
+        "required": [
+          "name",
+          "type",
+          "format",
+          "meaning",
+          "sign"
+        ],
+        "title": "SchemaColumn",
+        "type": "object"
+      },
+      "SchemaTable": {
+        "description": "One public view: what one row is, and its documented columns in order.",
+        "properties": {
+          "columns": {
+            "items": {
+              "$ref": "#/components/schemas/SchemaColumn"
+            },
+            "title": "Columns",
+            "type": "array"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          },
+          "row": {
+            "title": "Row",
+            "type": "string"
+          }
+        },
+        "required": [
+          "name",
+          "row",
+          "columns"
+        ],
+        "title": "SchemaTable",
+        "type": "object"
+      },
       "ScreenAction": {
         "enum": [
           "retry",
@@ -4231,6 +4668,82 @@
           "size"
         ],
         "title": "SeenEntry",
+        "type": "object"
+      },
+      "SqlInput": {
+        "additionalProperties": false,
+        "properties": {
+          "params": {
+            "additionalProperties": {
+              "anyOf": [
+                {
+                  "type": "integer"
+                },
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "title": "Params",
+            "type": "object"
+          },
+          "sql": {
+            "minLength": 1,
+            "title": "Sql",
+            "type": "string"
+          }
+        },
+        "required": [
+          "sql"
+        ],
+        "title": "SqlInput",
+        "type": "object"
+      },
+      "SqlRows": {
+        "description": "A query's columns, its rows in SQLite's order, and which cap ended the rows early (`null`: every row is here).",
+        "properties": {
+          "columns": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Columns",
+            "type": "array"
+          },
+          "rows": {
+            "items": {
+              "items": {
+                "$ref": "#/components/schemas/Cell"
+              },
+              "type": "array"
+            },
+            "title": "Rows",
+            "type": "array"
+          },
+          "truncated": {
+            "anyOf": [
+              {
+                "enum": [
+                  "rows",
+                  "bytes"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Truncated"
+          }
+        },
+        "required": [
+          "columns",
+          "rows",
+          "truncated"
+        ],
+        "title": "SqlRows",
         "type": "object"
       },
       "StopCause": {
@@ -5833,6 +6346,66 @@
         "x-ft-writes": "none"
       }
     },
+    "/api/ops/query.schema": {
+      "get": {
+        "operationId": "query_schema",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Envelope_QuerySchema_"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "An error, in the envelope (ARCHITECTURE.md §6)."
+          }
+        },
+        "summary": "The ledger views query.sql can read, their columns and what each means, and how to read the values.",
+        "x-ft-scope": "app",
+        "x-ft-writes": "none"
+      }
+    },
+    "/api/ops/workspaces.current": {
+      "get": {
+        "operationId": "workspaces_current",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Envelope_CurrentData_"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "An error, in the envelope (ARCHITECTURE.md §6)."
+          }
+        },
+        "summary": "The open workspace's key: call this first, then name that key in every workspace operation.",
+        "x-ft-scope": "app",
+        "x-ft-writes": "none"
+      }
+    },
     "/api/switch": {
       "get": {
         "operationId": "switch_state_api_switch_get",
@@ -5923,9 +6496,9 @@
         "x-ft-writes": "none"
       }
     },
-    "/api/w/{ws}/ledger/errors": {
+    "/api/w/{ws}/ops/ledger.errors": {
       "get": {
-        "operationId": "ledger_errors_api_w__ws__ledger_errors_get",
+        "operationId": "ledger_errors",
         "parameters": [
           {
             "in": "path",
@@ -5971,14 +6544,65 @@
             "description": "An error, in the envelope (ARCHITECTURE.md §6)."
           }
         },
-        "summary": "Ledger Errors",
+        "summary": "The ledger's load errors (parser, booking, validation, plugin), first ones first, and how many in all.",
         "x-ft-scope": "ledger",
         "x-ft-writes": "none"
       }
     },
-    "/api/w/{ws}/version": {
+    "/api/w/{ws}/ops/query.sql": {
+      "post": {
+        "operationId": "query_sql",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "ws",
+            "required": true,
+            "schema": {
+              "title": "Ws",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SqlInput"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Envelope_SqlRows_"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "An error, in the envelope (ARCHITECTURE.md §6)."
+          }
+        },
+        "summary": "Run one read-only SELECT over the ledger's views (see query.schema) with named parameters.",
+        "x-ft-scope": "ledger",
+        "x-ft-writes": "none"
+      }
+    },
+    "/api/w/{ws}/ops/workspace.version": {
       "get": {
-        "operationId": "version_api_w__ws__version_get",
+        "operationId": "workspace_version",
         "parameters": [
           {
             "in": "path",
@@ -6012,7 +6636,7 @@
             "description": "An error, in the envelope (ARCHITECTURE.md §6)."
           }
         },
-        "summary": "Version",
+        "summary": "Check whether the ledger changed on disk (an outside edit) and answer its version now.",
         "x-ft-scope": "ledger",
         "x-ft-writes": "none"
       }

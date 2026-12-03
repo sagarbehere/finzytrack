@@ -88,6 +88,10 @@ def health(tmp_path: Path) -> None:
         assert key in report, report
     calls = cast("dict[str, int]", report["route_calls"])
     assert calls["route_only"] > 0, report
+    # S0228 (BL-0365): query.sql's capped answer called over HTTP while the sidecar serves /health
+    report = run("measure_health.py", *args, "--route-op", "sql", tmp_path=tmp_path)
+    assert report["route_op"] == "sql", report
+    assert cast("dict[str, int]", report["route_calls"])["route_only"] > 0, report
 
 
 def protocol(tmp_path: Path) -> None:

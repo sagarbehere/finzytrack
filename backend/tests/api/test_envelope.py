@@ -26,6 +26,7 @@ from app.api.errors import status_for
 from app.api.health import health_router
 from app.boot.core import Recovering
 from app.domain.errors import Conflict, DomainError, ErrorClass, NotFound
+from app.main import REGISTRY
 from app.platform.clock import FrozenClock
 from app.platform.errors import ErrorCode, WorkspaceNotReadyDetails, spec_for
 from app.platform.observability import EventLog, LogContext, Roots
@@ -64,7 +65,7 @@ def _conforms(app: FastAPI, path: str, method: str, status: int, payload: dict[s
 
 
 def _error_schema_conforms(payload: dict[str, Any]) -> None:
-    doc = export_openapi()
+    doc = export_openapi(REGISTRY)
     validator = Draft202012Validator({"$ref": "#/components/schemas/ErrorEnvelope", "components": doc["components"]})
     validator.validate(payload)  # pyright: ignore[reportUnknownMemberType] (jsonschema's stubs)
 

@@ -1,0 +1,181 @@
+"""Every operation is tested and served by every adapter (S0228; `design/specs/shared-layer.md` §2.3, §2.6).
+
+Spec: §2.6 ("`@pytest.mark.op(name)`: an architecture test fails when an op has no marked test, or raises an
+undeclared code. This is the `error_code` marker pattern"; "One parametrised test per adapter, checking that the HTTP
+route, the MCP tool and their errors are generated for every op"), §2.3 (the route's method, path, scope and writes;
+`contracts/operations.json`). The MCP adapter's half joins with it (S-M). "Raises an undeclared code" is checked where
+the code is raised: every test app (`tests.api.support.create_app`) and every direct dispatcher test runs a strict
+dispatcher, which raises `UndeclaredErrorCode` (`test_the_tests_apps_run_a_strict_dispatcher`). Each rule sits beside
+the case that must not pass (EP-29).
+"""
+
+from __future__ import annotations
+
+import ast
+import json
+from collections.abc import Iterable
+from pathlib import Path
+from typing import Any
+
+import pytest
+from pydantic import BaseModel
+
+from app.api import export_openapi
+from app.api.contract import operations_catalogue
+from app.main import REGISTRY
+from app.ops.context import OpContext
+from app.ops.dispatcher import UndeclaredErrorCode
+from app.ops.op import NoInput, Op, query
+from app.ops.registry import Registry
+from app.platform.errors import ErrorCode, error
+from app.platform.observability.events import API_INTERNAL_ERROR
+from app.workspaces.access import Unknown
+from tests.api.support import FakeContainer, FixedAccess, client, create_app
+
+TESTS = Path(__file__).resolve().parents[1]
+REPO = TESTS.parents[1]
+
+
+def marked_ops(sources: Iterable[str]) -> set[str]:
+    """Every name in a `pytest.mark.op("…")` marker of these test sources (a decorator or a `pytestmark` entry)."""
+    out: set[str] = set()
+    for text in sources:
+        for node in ast.walk(ast.parse(text)):
+            if (
+                isinstance(node, ast.Call)
+                and isinstance(node.func, ast.Attribute)
+                and node.func.attr == "op"
+                and isinstance(node.func.value, ast.Attribute)
+                and node.func.value.attr == "mark"
+                and node.args
+                and isinstance(node.args[0], ast.Constant)
+                and isinstance(node.args[0].value, str)
+            ):
+                out.add(node.args[0].value)
+    return out
+
+
+def _sources() -> list[str]:
+    return [p.read_text(encoding="utf-8") for p in sorted(TESTS.rglob("test_*.py"))]
+
+
+def test_every_registered_operation_has_a_marked_test() -> None:
+    assert sorted({op.name for op in REGISTRY.ops} - marked_ops(_sources())) == []
+
+
+def test_every_marked_operation_is_registered() -> None:
+    assert sorted(marked_ops(_sources()) - {op.name for op in REGISTRY.ops}) == []
+
+
+@pytest.mark.parametrize(
+    "source",
+    [
+        pytest.param("def test_x(): pass\n", id="no marker"),
+        pytest.param('@pytest.mark.cap("query.sql")\ndef test_x(): pass\n', id="another marker"),
+        pytest.param('# @pytest.mark.op("query.sql")\n', id="a comment"),
+        pytest.param('"""pytest.mark.op("query.sql")"""\n', id="a docstring"),
+        pytest.param('@pytest.mark.op("query.sqlx")\ndef test_x(): pass\n', id="another name"),
+    ],
+)
+def test_an_operation_without_a_marked_test_is_reported(source: str) -> None:
+    assert "query.sql" not in marked_ops([source])
+
+
+@pytest.mark.parametrize(
+    "source",
+    [
+        pytest.param('@pytest.mark.op("query.sql")\ndef test_x(): pass\n', id="a decorator"),
+        pytest.param('pytestmark = [pytest.mark.op("query.sql")]\n', id="a module mark"),
+    ],
+)
+def test_a_marked_test_counts(source: str) -> None:
+    assert "query.sql" in marked_ops([source])
+
+
+# -- one parametrised test per adapter ---------------------------------------------------------------------------------
+
+DOC = export_openapi(REGISTRY)
+CATALOGUE = operations_catalogue(REGISTRY, DOC)
+
+
+def op_path(op: Op[Any, Any]) -> str:
+    return f"/api/ops/{op.name}" if op.scope == "app" else f"/api/w/{{ws}}/ops/{op.name}"
+
+
+@pytest.mark.parametrize("op", REGISTRY.ops, ids=lambda o: o.name)
+def test_every_operation_has_its_http_route(op: Op[Any, Any]) -> None:
+    methods = DOC["paths"][op_path(op)]
+    assert set(methods) == {op.method.lower()}
+    route = methods[op.method.lower()]
+    assert (route["x-ft-scope"], route["x-ft-writes"]) == (op.scope, op.writes)
+    assert route["operationId"] == op.mcp_name
+    ok = route["responses"]["200"]["content"]["application/json"]["schema"]["$ref"]
+    assert ok == f"#/components/schemas/Envelope_{op.output.__name__}_"
+    assert route["responses"]["default"]["content"]["application/json"]["schema"]["$ref"].endswith("ErrorEnvelope")
+    workspace = [p for p in route.get("parameters", []) if p["in"] == "path"]
+    assert [p["name"] for p in workspace] == ([] if op.scope == "app" else ["ws"])
+    if op.method == "GET":
+        assert "requestBody" not in route
+        assert {p["name"] for p in route.get("parameters", []) if p["in"] == "query"} == set(op.input.model_fields)
+    else:
+        assert ("requestBody" in route) == bool(op.input.model_fields)
+
+
+@pytest.mark.parametrize("op", REGISTRY.ops, ids=lambda o: o.name)
+def test_every_operation_has_its_catalogue_entry_with_every_code_it_may_answer(op: Op[Any, Any]) -> None:
+    (entry,) = [e for e in CATALOGUE["operations"] if e["name"] == op.name]
+    assert entry["mcp_name"] == op.mcp_name
+    assert (entry["kind"], entry["scope"], entry["method"], entry["path"]) == (
+        op.kind,
+        op.scope,
+        op.method,
+        op_path(op),
+    )
+    assert entry["errors"] == sorted(op.all_errors())
+    assert set(op.errors) <= set(entry["errors"])
+    assert entry["output"]["$ref"].rsplit("/", 1)[-1] in DOC["components"]["schemas"]
+    assert entry["hints"] == {"read_only": True, "destructive": False, "idempotent": True}  # queries only (S0228)
+
+
+def test_the_committed_catalogue_is_the_registrys() -> None:
+    committed = json.loads((REPO / "contracts" / "operations.json").read_text(encoding="utf-8"))
+    assert committed == json.loads(json.dumps(CATALOGUE))
+
+
+def test_no_route_reaches_an_operation_but_its_own() -> None:
+    """Every `/ops/` path of the contract is a registered operation's: nothing else is served under the prefix."""
+    served = {path for path in DOC["paths"] if "/ops/" in path}
+    assert served == {op_path(op) for op in REGISTRY.ops}
+
+
+# -- the tests' apps run a strict dispatcher ---------------------------------------------------------------------------
+
+
+class Out(BaseModel, frozen=True):
+    n: int
+
+
+def undeclared(ctx: OpContext, inp: NoInput) -> Out:
+    raise error(ErrorCode.CURSOR_STALE)
+
+
+def test_the_tests_apps_run_a_strict_dispatcher() -> None:
+    registry = Registry(
+        (
+            query(
+                name="test.undeclared",
+                version=1,
+                scope="app",
+                summary="s",
+                input=NoInput,
+                output=Out,
+                errors=(),
+                run=undeclared,
+            ),
+        )
+    )
+    container = FakeContainer(FixedAccess(Unknown()))
+    r = client(create_app(lambda: container, ops=registry)).get("/api/ops/test.undeclared")
+    assert r.status_code == 500  # the test's expected answer never comes
+    [(event, fields)] = container.log.lines
+    assert (event, fields["exception_type"]) == (API_INTERNAL_ERROR, UndeclaredErrorCode.__name__)

@@ -21,11 +21,9 @@ from fastapi.routing import APIRoute, RouteContext, iter_route_contexts
 
 from app.api.boot import boot_router
 from app.api.health import health_router
-from app.api.ledger import ledger_router
 from app.api.quit import quit_router
 from app.api.scope import SCOPES, WRITES, declare
 from app.api.switch import switch_router
-from app.api.version import version_router
 from app.api.workspace import PREFIX, GatedRoute, open_workspace
 from app.api.workspaces import workspaces_router
 
@@ -38,16 +36,14 @@ class RouteScopeError(ValueError):
 
 def product_routers() -> tuple[APIRouter, ...]:
     """Every router the product serves (S0046: `/health`; S0173: `/api/boot`; S0188: the switch's; S0189: the quit's;
-    S0196: the switcher's list; S0204: the first workspace route, the load's errors; S0205: the focus check; the
-    verticals add theirs here)."""
+    S0196: the switcher's list; S0204's load errors and S0205's focus check are operations since S0228, served by
+    `app.api.ops_routes` from the registry, as every operation is)."""
     return (
         health_router(),
         boot_router(),
         switch_router(),
         quit_router(),
         workspaces_router(),
-        ledger_router(),
-        version_router(),
     )
 
 

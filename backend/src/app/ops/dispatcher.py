@@ -1,0 +1,250 @@
+"""The one way an operation runs, for every client (`design/specs/shared-layer.md` §2.3; S0228; BL-0126).
+
+`Dispatcher.call(name, ws, input, caller)` is what the HTTP route of each operation calls (`app.api.ops_routes`), what
+the MCP adapter will call in process (S-M), and what the operations' tests call directly (§2.6). In order:
+
+1. **the operation** by name, and its **input** validated against its model (`VALIDATION_FAILED` with located issues);
+2. for a workspace operation, **the gate** (`app.ops.gate.served`: `WORKSPACE_UNKNOWN`, `WORKSPACE_NOT_OPEN`) and **the
+   open workspace's container** (`OpsHost.workspace`); a container missing for a key the gate serves is asked of the
+   gate again (a switch's close since: the gate's refusal) and is otherwise a wiring bug (`INTERNAL`);
+3. **the run, on a worker thread** (EP-25: the event loop only awaits), through the edge's `offload`; a joined
+   operation's concurrent calls share one run until it marks itself started (`CheckJoin`, S0205 V1);
+4. on a worker thread again (the same one, for an operation that is not joined): **the gate asked again** (S0204: a
+   read that ended after its workspace's open ended is the gate's refusal, never its data), then **the same open**
+   (`same_open`: after A→B→A the answer is `MIRROR_UNAVAILABLE {busy}`, try again). An operation's
+   `WORKSPACE_NOT_OPEN` while the gate serves this very open again (a quiesce that ended its job, then Stay; S0205 V4)
+   is `{busy}` too. A read that got nothing (`ReadUnavailable`) is logged by reason and answered
+   `MIRROR_UNAVAILABLE {busy | gone}` (ADR-0015: nothing is rebuilt for it);
+5. **the declared codes**: a raised code outside the operation's `all_errors()` is `INTERNAL` and logged
+   (`op.undeclared_error`, naming the operation and the code, never its words); a strict dispatcher (tests) raises
+   `UndeclaredErrorCode` instead (§2.1: "tests and dev builds assert");
+6. **the envelope** with the run's `ledger_version` (the pinned generation, or the engine's answer) and the request's
+   workspace, **encoded to JSON bytes on that worker thread** (BL-0126: one capped user query encoded on the event loop
+   held `/health` for about 94 ms).
+
+An exception the run raises that is neither a `DomainError` nor a `ReadUnavailable` leaves `call` at once (a bug of
+ours: the edge answers it `INTERNAL` and logs it); so does one of the dispatcher's own wiring bugs. The dispatcher
+holds nothing but its registry, host and offload, and is made per request.
+"""
+
+from __future__ import annotations
+
+from collections.abc import Awaitable, Callable, Mapping
+from dataclasses import dataclass
+from functools import partial
+from typing import Any, Protocol, cast
+
+from pydantic import BaseModel, ValidationError
+
+from app.domain.errors import DomainError, Issue
+from app.ops.context import OpContext, ReadUnavailable
+from app.ops.envelope import Envelope, Meta
+from app.ops.gate import served
+from app.ops.op import Caller, Op
+from app.ops.registry import Registry
+from app.platform.errors import ErrorCode, MirrorUnavailableDetails, error
+from app.platform.ids import Ids
+from app.platform.observability import EventSink, bound_context
+from app.platform.observability.events import MIRROR_READ_UNAVAILABLE, OP_UNDECLARED_ERROR
+from app.workspaces.access import Current, WorkspaceAccess
+from app.workspaces.containers import WorkspaceContainer, same_open
+
+__all__ = [
+    "Answered",
+    "Dispatcher",
+    "NoWorkspaceContainer",
+    "Offload",
+    "OpsHost",
+    "UndeclaredErrorCode",
+    "WorkspaceForAppOperation",
+]
+
+type Offload = Callable[[Callable[[], Any]], Awaitable[Any]]
+"""Runs blocking work on a worker thread and awaits it (the edge passes Starlette's `run_in_threadpool`: anyio's
+pool, which a stop never waits for, S0205 R2-1)."""
+
+
+class OpsHost(Protocol):
+    """What the dispatcher needs from the user container (`app.main.UserContainer`; the API's `ApiContainer`)."""
+
+    @property
+    def workspaces(self) -> WorkspaceAccess: ...
+
+    @property
+    def log(self) -> EventSink: ...
+
+    @property
+    def ids(self) -> Ids: ...
+
+    def workspace(self, key: str, /) -> WorkspaceContainer | None: ...
+
+    def current_workspace(self) -> Current: ...
+
+
+class NoWorkspaceContainer(RuntimeError):
+    """The gate admitted a workspace that has no container: a wiring bug, answered `INTERNAL` (fail closed)."""
+
+
+class WorkspaceForAppOperation(TypeError):
+    """An app-scope operation was called with a workspace, or a workspace operation without one: a caller's bug."""
+
+
+class UndeclaredErrorCode(AssertionError):
+    """A strict dispatcher's operation raised a code it does not declare (tests: shared-layer §2.1)."""
+
+    def __init__(self, op: str, code: str) -> None:
+        super().__init__(f"{op} raised {code}, which it does not declare")
+        self.op = op
+        self.code = code
+
+
+@dataclass(frozen=True, slots=True)
+class Answered:
+    """An operation's answer: the envelope and its JSON bytes, encoded on the worker thread."""
+
+    envelope: Envelope[Any]
+    body: bytes
+
+
+@dataclass(frozen=True, slots=True)
+class _Ran:
+    output: BaseModel
+    ledger_version: str | None
+
+
+@dataclass(frozen=True, slots=True)
+class _Raised:
+    exception: Exception
+
+
+type _Outcome = _Ran | _Raised
+
+
+@dataclass(frozen=True, slots=True)
+class Dispatcher:
+    """Runs a registered operation (the module's docstring). `strict` (tests): an undeclared code raises."""
+
+    registry: Registry
+    host: OpsHost
+    offload: Offload
+    strict: bool = False
+
+    async def call(
+        self,
+        name: str,
+        ws: str | None,
+        payload: BaseModel | Mapping[str, object],
+        caller: Caller,
+        *,
+        request_id: str | None = None,
+    ) -> Answered:
+        op = self.registry.get(name)
+        inp = _validated(op, payload)
+        rid = request_id if request_id is not None else self.host.ids.new_id()
+        admitted = self._admitted(op, ws)
+        ctx = OpContext(caller, admitted, self.host.current_workspace)
+        if op.joined and admitted is not None:
+            outcome: _Outcome = await admitted.joined.check(partial(_run_joined, op, ctx, inp), self.offload)
+            return await self.offload(partial(self._finish, op, admitted, outcome, rid))
+        return await self.offload(partial(self._run_and_finish, op, admitted, ctx, inp, rid))
+
+    def _admitted(self, op: Op[Any, Any], ws: str | None) -> WorkspaceContainer | None:
+        """Step 2, on the caller's thread (the event loop for the edge): in memory, no wait."""
+        if op.scope == "app":
+            if ws is not None:
+                raise WorkspaceForAppOperation(op.name)
+            return None
+        if ws is None:
+            raise WorkspaceForAppOperation(op.name)
+        key = served(self.host.workspaces.access(ws), ws)
+        admitted = self.host.workspace(key)
+        if admitted is None:
+            # S0204 V1: a switch's close can land between the gate and here: the gate's own refusal then, and
+            # INTERNAL only while the gate still serves this key without a container (a wiring bug)
+            served(self.host.workspaces.access(ws), ws)
+            raise NoWorkspaceContainer(key)
+        return admitted
+
+    def _run_and_finish(
+        self, op: Op[Any, Any], admitted: WorkspaceContainer | None, ctx: OpContext, inp: BaseModel, rid: str
+    ) -> Answered:
+        return self._finish(op, admitted, _run(op, ctx, inp), rid)
+
+    def _finish(self, op: Op[Any, Any], admitted: WorkspaceContainer | None, outcome: _Outcome, rid: str) -> Answered:
+        """Steps 4-6, on a worker thread; raises the refusal."""
+        with bound_context(correlation_id=rid, ws=admitted.key if admitted is not None else None):
+            try:
+                if admitted is not None:
+                    self._still_served(admitted, outcome)
+                match outcome:
+                    case _Raised(exception=ReadUnavailable() as unavailable):
+                        self.host.log(MIRROR_READ_UNAVAILABLE, reason=unavailable.reason)  # never its detail (INV-23)
+                        raise error(ErrorCode.MIRROR_UNAVAILABLE, MirrorUnavailableDetails(unavailable.answer))
+                    case _Raised(exception=exception):
+                        raise exception
+                    case _Ran(output=output, ledger_version=version):
+                        pass
+            except DomainError as e:
+                declared = self._declared(op, e)
+                if declared is e:
+                    raise
+                raise declared from e
+        if not isinstance(output, op.output):
+            msg = f"{op.name} answered a {type(output).__name__}, not its output {op.output.__name__}"
+            raise TypeError(msg)
+        workspace = admitted.key if admitted is not None else None
+        meta = Meta(request_id=rid, workspace_id=workspace, ledger_version=version, config_version=None)
+        envelope = Envelope[op.output](data=output, meta=meta)
+        return Answered(envelope, envelope.model_dump_json().encode())
+
+    def _still_served(self, admitted: WorkspaceContainer, outcome: _Outcome) -> None:
+        """Step 4: the gate's refusal wins over the run's answer; another open of the same key is "try again"."""
+        served(self.host.workspaces.access(admitted.key), admitted.key)
+        if not same_open(self.host.workspace, admitted):
+            raise error(ErrorCode.MIRROR_UNAVAILABLE, MirrorUnavailableDetails("busy"))
+        if isinstance(outcome, _Raised) and _not_open(outcome.exception):
+            # S0205 V4: the gate serves this very open again (a Stay after a quiesce ended the job): its word for
+            # the job is no longer true, and nothing was answered, so "try again"
+            raise error(ErrorCode.MIRROR_UNAVAILABLE, MirrorUnavailableDetails("busy"))
+
+    def _declared(self, op: Op[Any, Any], e: DomainError) -> DomainError:
+        if e.code in op.all_errors():
+            return e
+        if self.strict:
+            raise UndeclaredErrorCode(op.name, e.code) from e
+        self.host.log(OP_UNDECLARED_ERROR, op=op.name, code=e.code)
+        return error(ErrorCode.INTERNAL)
+
+
+def _validated(op: Op[Any, Any], payload: BaseModel | Mapping[str, object]) -> BaseModel:
+    if isinstance(payload, op.input):
+        return cast("BaseModel", payload)
+    raw = payload.model_dump() if isinstance(payload, BaseModel) else dict(payload)
+    try:
+        return op.input.model_validate(raw)
+    except ValidationError as e:
+        issues = tuple(_issue(d["loc"], d["msg"]) for d in e.errors(include_url=False, include_input=False))
+        raise error(ErrorCode.VALIDATION_FAILED, issues=issues) from None
+
+
+def _issue(loc: tuple[int | str, ...], message: str) -> Issue:
+    """A located issue: the JSON pointer of the value and pydantic's message (it names the rule, never the value)."""
+    return Issue(path="/" + "/".join(str(p).replace("~", "~0").replace("/", "~1") for p in loc), message=message)
+
+
+def _run(op: Op[Any, Any], ctx: OpContext, inp: BaseModel) -> _Outcome:
+    """Step 3 on the worker thread: the run's answer, or what it raised, kept until the gate is asked again."""
+    try:
+        output = op.run(ctx, inp)
+    except (DomainError, ReadUnavailable) as e:
+        return _Raised(e)
+    return _Ran(output, ctx.ledger_version)
+
+
+def _run_joined(op: Op[Any, Any], ctx: OpContext, inp: BaseModel, mark_started: Callable[[], None]) -> _Outcome:
+    ctx.on_started = mark_started
+    return _run(op, ctx, inp)
+
+
+def _not_open(exception: Exception) -> bool:
+    return isinstance(exception, DomainError) and exception.code == ErrorCode.WORKSPACE_NOT_OPEN

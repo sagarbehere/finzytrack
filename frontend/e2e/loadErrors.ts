@@ -1,10 +1,10 @@
-// The load errors of a workspace a spec's own answers open (S0207): the shell reads `GET /api/w/{ws}/ledger/errors` at
+// The load errors of a workspace a spec's own answers open (S0207): the shell reads `GET /api/w/{ws}/ops/ledger.errors` at
 // every open, and a fixture workspace is not one the run's sidecar knows, so a spec that serves its own boot or switch
 // answers serves this one too: no errors, in the workspace the path names (the client checks `meta.workspace_id`).
 import type { Page } from '@playwright/test'
 
 export async function noLoadErrors(page: Page): Promise<void> {
-  await page.route('**/api/w/*/ledger/errors*', async (route) => {
+  await page.route('**/api/w/*/ops/ledger.errors*', async (route) => {
     const ws = /\/api\/w\/([^/]+)\//.exec(new URL(route.request().url()).pathname)?.[1] ?? null
     await route.fulfill({
       json: {

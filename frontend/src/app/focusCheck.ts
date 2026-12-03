@@ -1,5 +1,5 @@
 // The focus check's client (BL-0323's obligation from S0205; ADR-0037's "cheap focus-time version check"; the owner's
-// "F2: on focus and ⌘R (Recommended)", 2026-12-01; engine-jobs §2, §4, §11). `run` asks `GET /api/w/{ws}/version`
+// "F2: on focus and ⌘R (Recommended)", 2026-12-01; engine-jobs §2, §4, §11). `run` asks `GET /api/w/{ws}/ops/workspace.version`
 // whether the ledger on disk is still the one the screens show; the API layer hands its `meta.ledger_version` to the
 // version tracker (`api/versions.ts`), so a changed ledger invalidates the workspace's ledger queries and an unchanged
 // one reads nothing more. The shell calls it when the window gains focus and before ⌘R's and Refresh's re-read.
@@ -60,7 +60,7 @@ export function createFocusCheck(deps: {
   let running: Running | null = null
 
   function start(ws: string): Running {
-    const done = deps.api.get('/api/w/{ws}/version', { path: { ws } }).then(
+    const done = deps.api.get('/api/w/{ws}/ops/workspace.version', { path: { ws } }).then(
       () => null,
       (thrown: unknown) => (thrown instanceof AppError ? thrown : clientError('CLIENT_UNEXPECTED')),
     )

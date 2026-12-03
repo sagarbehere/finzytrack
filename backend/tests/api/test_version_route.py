@@ -1,4 +1,5 @@
-"""`GET /api/w/{ws}/version`, the focus check (S0205, BL-0215; `app.api.version`, `app.workspaces.containers`).
+"""`GET /api/w/{ws}/ops/workspace.version`, the focus check (S0205, BL-0215; an operation since S0228:
+`app.status.operations`, `app.ops.dispatcher`, `app.workspaces.containers`).
 
 Spec: ADR-0037 (the focus-time version check; `ledger_version` never back within a session), ADR-0015 (reads keep the
 previous generation while a rebuild runs; the version is answered only once a generation fresh against the disk is
@@ -27,12 +28,12 @@ from typing import Any
 import httpx
 import pytest
 
-from app.api.version import VersionData
 from app.mirror.files import mirror_dir
 from app.platform.engine import EngineRefusal
 from app.platform.engine_jobs.rebuild import RebuildTarget, rebuild_spec, rebuild_work
 from app.platform.engine_jobs.scheduler import EngineJobs, JobTicket
 from app.platform.observability.events import API_INTERNAL_ERROR, MIRROR_READ_UNAVAILABLE
+from app.status.operations import VersionData
 from app.workspaces.access import NotOpen, Open, Unknown, WorkspaceKey
 from app.workspaces.containers import Checks, GenerationFloors, WorkspaceContainer
 from app.workspaces.open_record import OpenedLedger
@@ -43,7 +44,7 @@ from tests.mirror.support import META, make_mirror
 from tests.platform.fake_job_engine import BLOCK, CRASH, FakeEngine
 from tests.platform.test_rebuild_job import CLOCK
 
-pytestmark = [pytest.mark.cap("CAP-DATA-EXTERNAL-EDIT"), pytest.mark.inv("INV-28")]
+pytestmark = [pytest.mark.cap("CAP-DATA-EXTERNAL-EDIT"), pytest.mark.inv("INV-28"), pytest.mark.op("workspace.version")]
 
 K = WorkspaceKey("000000000000000a")
 ROOT = host("/L/main.beancount")
@@ -57,7 +58,7 @@ V1 = "1/sha256:" + "1" * 64
 V4 = "4/sha256:" + "4" * 64
 V5 = "5/sha256:" + "5" * 64
 GEN1 = "gen-1-" + "a" * 16 + ".db"
-URL = f"/api/w/{K}/version"
+URL = f"/api/w/{K}/ops/workspace.version"
 DEADLINE = 20.0
 NOT_PUBLISHED: dict[str, object] = {
     "publish": None,
@@ -467,7 +468,7 @@ def test_a_read_during_the_checks_rebuild_is_served_from_the_published_generatio
     seen: list[Any] = []
 
     def read() -> None:
-        seen.append(rig.app_client().get(f"/api/w/{K}/ledger/errors"))
+        seen.append(rig.app_client().get(f"/api/w/{K}/ops/ledger.errors"))
 
     r = during_check(rig, read)
     assert r.status_code == 200
@@ -488,7 +489,7 @@ def test_the_check_waits_off_the_event_loop(rig: Rig) -> None:
 
 def test_the_route_is_declared_a_ledger_read_and_its_version_carries_its_type(rig: Rig) -> None:
     spec = create_app(lambda: rig.container).openapi()
-    op = spec["paths"]["/api/w/{ws}/version"]["get"]
+    op = spec["paths"]["/api/w/{ws}/ops/workspace.version"]["get"]
     assert (op["x-ft-scope"], op["x-ft-writes"]) == ("ledger", "none")
     props = spec["components"]["schemas"][VersionData.__name__]["properties"]
     assert props["ledger_version"]["x-ft-type"] == "LedgerVersion"

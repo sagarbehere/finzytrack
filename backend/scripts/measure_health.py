@@ -23,10 +23,12 @@ Limit: these reads run beside the server, so a route's own work on the event loo
 
 With `--reads-route` (S0204, BL-0126) the sidecar opens the generated ledger as its workspace (`--workspace`, a manifest
 written beside it in the temp folder) and `--read-threads` threads of this process call the first workspace route,
-`GET /api/w/{key}/ledger/errors`, back to back over keep-alive connections: the request, the gate, the read on the
+`GET /api/w/{key}/ops/ledger.errors`, back to back over keep-alive connections: the request, the gate, the read on the
 sidecar's worker thread and the answer's JSON (encoded on that thread). The report gains `health_ms_route_only` (the
 route's reads, no load), the route's own latencies (`route_ms_route_only`, `route_ms_during_load`) and how many route
-calls each phase made (`route_calls`).
+calls each phase made (`route_calls`). `--route-op sql` (S0228, BL-0365) makes the threads call `query.sql` instead
+(`POST /api/w/{key}/ops/query.sql`, `SELECT * FROM postings`: the capped 10,000-row answer whose JSON held `/health`
+for about 94 ms when it was encoded on the event loop, S0106 verifier attack 10); the report names it (`route_op`).
 """
 
 from __future__ import annotations
@@ -195,9 +197,14 @@ def opened_key(port: int, token: str) -> str:
         pause.wait(0.1)
 
 
+SQL_BODY = json.dumps({"sql": "SELECT * FROM postings"})
+"""`query.sql`'s measured query: every posting, capped at the runner's 10,000 rows (BL-0365, BL-0126's 94 ms case)."""
+
+
 @contextmanager
-def route_reads(port: int, token: str, key: str, threads: int) -> Generator[list[float]]:
-    """`threads` threads calling the route back to back while the block runs; yields their latencies (ms)."""
+def route_reads(port: int, token: str, key: str, threads: int, op: str = "errors") -> Generator[list[float]]:
+    """`threads` threads calling the route (`op`: `ledger.errors`, or `query.sql`) back to back while the block runs;
+    yields their latencies (ms)."""
     stop = threading.Event()
     latencies: list[float] = []
     failures: list[int] = []
@@ -207,7 +214,11 @@ def route_reads(port: int, token: str, key: str, threads: int) -> Generator[list
         try:
             while not stop.is_set():
                 began = time.perf_counter()
-                conn.request("GET", f"/api/w/{key}/ledger/errors?limit=100", headers={TOKEN_HEADER: token})
+                if op == "sql":
+                    headers = {TOKEN_HEADER: token, "Content-Type": "application/json"}
+                    conn.request("POST", f"/api/w/{key}/ops/query.sql", body=SQL_BODY, headers=headers)
+                else:
+                    conn.request("GET", f"/api/w/{key}/ops/ledger.errors?limit=100", headers={TOKEN_HEADER: token})
                 response = conn.getresponse()
                 response.read()
                 latencies.append((time.perf_counter() - began) * 1000)
@@ -260,6 +271,7 @@ def main(argv: list[str] | None = None) -> int:
     ap.add_argument("--reads-mirror", type=Path, help="a mirror file the sidecar reads during the measurement")
     ap.add_argument("--reads-route", action="store_true", help="threads call the first workspace route during it")
     ap.add_argument("--read-threads", type=int, default=4)
+    ap.add_argument("--route-op", choices=["errors", "sql"], default="errors", help="the route --reads-route calls")
     args = ap.parse_args(argv)
     if args.reads_route and args.reads_mirror is not None:
         ap.error("--reads-route and --reads-mirror measure different things: choose one")
@@ -315,10 +327,11 @@ def main(argv: list[str] | None = None) -> int:
         report["health_ms_idle"] = summary(probe_for(args.idle))
         route: contextlib.AbstractContextManager[list[float] | None] = contextlib.nullcontext()
         if key is not None:
-            with route_reads(port, token, key, args.read_threads) as route_only:
+            report["route_op"] = args.route_op
+            with route_reads(port, token, key, args.read_threads, args.route_op) as route_only:
                 report["health_ms_route_only"] = summary(probe_for(args.idle))
             report["route_ms_route_only"] = summary(route_only)
-            route = route_reads(port, token, key, args.read_threads)
+            route = route_reads(port, token, key, args.read_threads, args.route_op)
         reads_done: dict[str, int | None] = {}
         if control is not None:
             reads_phase(control, on=True, phase=1)

@@ -92,6 +92,17 @@ GENERATORS: dict[str, tuple[list[str], list[str]]] = {
         [str(BACKEND_PYTHON), "-I", "backend/scripts/export_openapi.py", "--stdout"],
         ["backend/src/app/", "backend/scripts/export_openapi.py", "backend/pyproject.toml", "backend/uv.lock"],
     ),
+    # The operations catalogue, exported from the registry (S0228; design/specs/shared-layer.md §2.3): every operation's
+    # declaration, its input schema and the codes it may answer. Like the contract, any module can change it.
+    "contracts/operations.json": (
+        [str(BACKEND_PYTHON), "-I", "backend/scripts/export_operations.py", "--stdout"],
+        ["backend/src/app/", "backend/scripts/export_operations.py", "backend/pyproject.toml", "backend/uv.lock"],
+    ),
+    # What `query.schema` answers, generated from the mirror surface spec (S0228), formatted by the backend's ruff.
+    "backend/src/app/query/surface_gen.py": (
+        [str(BACKEND_PYTHON), "-I", "backend/scripts/gen_query_surface.py", "--stdout"],
+        ["design/specs/mirror/surface.toml", "backend/scripts/gen_query_surface.py", "backend/ruff.toml"],
+    ),
     # The workspace manifest's JSON Schema, exported from its model (EP-14, EP-16; S0051).
     "contracts/workspace-manifest.schema.json": (
         [str(BACKEND_PYTHON), "-I", "backend/scripts/export_manifest_schema.py", "--stdout"],

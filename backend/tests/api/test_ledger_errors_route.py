@@ -1,4 +1,5 @@
-"""`GET /api/w/{ws}/ledger/errors`, the first workspace route (S0204, BL-0126; `app.api.ledger`).
+"""`GET /api/w/{ws}/ops/ledger.errors`, the first workspace read (S0204, BL-0126; an operation since S0228:
+`app.status.operations`, `app.ops.dispatcher`).
 
 Spec: BL-0126 (the open workspace's reads over its pinned generation, `meta.ledger_version` of that generation, the
 read and the answer's encoding off the event loop, `MirrorUnavailable` answered "try again" and never a rebuild, the
@@ -21,18 +22,23 @@ from typing import Any
 import pytest
 from fastapi import routing
 
-from app.api.ledger import MAX_LIMIT, LedgerErrorItem
 from app.mirror import reader as reader_module
 from app.mirror.files import mirror_dir
 from app.mirror.reader import Reader
 from app.platform.observability.events import API_INTERNAL_ERROR, MIRROR_READ_UNAVAILABLE
+from app.status.operations import MAX_LIMIT, LedgerErrorItem
 from app.workspaces import containers as containers_module
 from app.workspaces.access import Access, NotOpen, Open, Unknown, WorkspaceKey
 from app.workspaces.containers import GenerationFloors, WorkspaceContainer
 from tests.api.support import FakeContainer, body, client, create_app
 from tests.mirror.support import ERRORS, META, make_mirror, starve
 
-pytestmark = [pytest.mark.cap("CAP-DATA-MIRROR"), pytest.mark.cap("CAP-NOTIFY-SERVER"), pytest.mark.inv("INV-28")]
+pytestmark = [
+    pytest.mark.cap("CAP-DATA-MIRROR"),
+    pytest.mark.cap("CAP-NOTIFY-SERVER"),
+    pytest.mark.inv("INV-28"),
+    pytest.mark.op("ledger.errors"),
+]
 
 K = WorkspaceKey("000000000000000a")
 KB = WorkspaceKey("000000000000000b")
@@ -41,7 +47,7 @@ V2 = "2/sha256:" + "2" * 64
 GEN1 = "gen-1-" + "a" * 16 + ".db"
 GEN2 = "gen-2-" + "b" * 16 + ".db"
 GEN2_ERRORS = (("/other/main.beancount", 9, "Only in generation two", None, "ValidationError"),)
-URL = f"/api/w/{K}/ledger/errors"
+URL = f"/api/w/{K}/ops/ledger.errors"
 
 
 class Everyone:
@@ -220,7 +226,7 @@ def test_a_workspace_the_gate_does_not_serve_is_refused_before_any_pin(
 def test_a_request_naming_another_workspace_reads_nothing_of_the_open_one(rig: Rig) -> None:
     """ADR-0018: `{ws}` resolves only through the gate; a key the gate refuses never reaches K's container."""
     rig.gate.outcome = NotOpen(K, switching=False)
-    r = rig.app_client().get(f"/api/w/{KB}/ledger/errors")
+    r = rig.app_client().get(f"/api/w/{KB}/ops/ledger.errors")
     assert r.status_code == 409
     assert rig.gate.asked == [KB]
     assert rig.pins == []
@@ -229,7 +235,7 @@ def test_a_request_naming_another_workspace_reads_nothing_of_the_open_one(rig: R
 @pytest.mark.parametrize("ws", ["..", "%2e%2e", "a%2Fb", "000000000000000a%00", "Assets:Bank"])
 def test_a_key_that_is_not_a_registered_key_reads_nothing(rig: Rig, ws: str) -> None:
     rig.gate.outcome = Unknown()
-    r = rig.app_client().get(f"/api/w/{ws}/ledger/errors")
+    r = rig.app_client().get(f"/api/w/{ws}/ops/ledger.errors")
     assert r.status_code == 404
     assert rig.pins == []
 
@@ -407,7 +413,7 @@ def test_the_read_and_the_answers_json_run_off_the_event_loop(rig: Rig, monkeypa
 def test_the_route_is_declared_a_ledger_read_and_its_ledger_text_carries_its_type(rig: Rig) -> None:
     app = create_app(lambda: rig.container)
     spec = app.openapi()
-    op = spec["paths"]["/api/w/{ws}/ledger/errors"]["get"]
+    op = spec["paths"]["/api/w/{ws}/ops/ledger.errors"]["get"]
     assert (op["x-ft-scope"], op["x-ft-writes"]) == ("ledger", "none")
     schemas = spec["components"]["schemas"]
     item = schemas[LedgerErrorItem.__name__]["properties"]

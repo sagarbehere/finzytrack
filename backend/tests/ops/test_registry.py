@@ -1,0 +1,243 @@
+"""The operation declaration and the registry's rules (S0228; `design/specs/shared-layer.md` §2.1, §2.2).
+
+Spec: §2.1 (the frozen fields; the registry refuses a name whose MCP form collides with another, longer than 64
+characters, or outside `^[a-z0-9_.]+$`; the kind is a closed set and `idempotent` follows from it; a flat GET input,
+else `transport="post"`), §2.2 (one explicit tuple). `app.ops.registry`'s docstring adds the slice's own policies: only
+`query` served before S-W1, one joined operation, with no input and of a workspace scope. Each refusal sits beside the
+declaration that must pass (EP-29).
+"""
+
+from __future__ import annotations
+
+from typing import Any, Literal
+
+import pytest
+from pydantic import BaseModel, ConfigDict
+
+from app.main import REGISTRY
+from app.ops.op import WORKSPACE_ERRORS, NoInput, Op, query
+from app.ops.registry import Registry, RegistryError, UnknownOperation
+from app.platform.errors import ErrorCode
+
+
+class Out(BaseModel, frozen=True):
+    n: int
+
+
+class Flat(BaseModel):
+    model_config = ConfigDict(frozen=True, extra="forbid")
+
+    limit: int = 1
+    tags: list[str] = []
+    mode: Literal["a", "b"] = "a"
+    name: str | None = None
+
+
+class Inner(BaseModel):
+    x: int
+
+
+class Nested(BaseModel):
+    model_config = ConfigDict(frozen=True, extra="forbid")
+
+    inner: Inner
+
+
+class Matrix(BaseModel):
+    model_config = ConfigDict(frozen=True, extra="forbid")
+
+    rows: list[list[int]]
+
+
+def run(ctx: Any, inp: Any) -> Out:
+    return Out(n=1)
+
+
+def op(name: str = "area.verb", **kw: Any) -> Op[Any, Any]:
+    fields: dict[str, Any] = {
+        "name": name,
+        "version": 1,
+        "scope": "ledger",
+        "summary": "s",
+        "input": NoInput,
+        "output": Out,
+        "errors": (),
+        "run": run,
+    }
+    fields.update(kw)
+    return query(**fields)
+
+
+def problems(*ops: Op[Any, Any]) -> str:
+    with pytest.raises(RegistryError) as e:
+        Registry(ops)
+    return str(e.value)
+
+
+# -- names ------------------------------------------------------------------------------------------------------------
+
+
+@pytest.mark.parametrize(
+    "name", ["area.verb", "transactions.list", "import.rules.create", "query.sql", "a1.b_2", "x" * 30 + "." + "y" * 33]
+)
+def test_a_name_of_area_verb_words_up_to_64_characters_is_accepted(name: str) -> None:
+    assert Registry((op(name),)).get(name).name == name
+
+
+@pytest.mark.parametrize(
+    "name",
+    [
+        "verb",
+        "Area.verb",
+        "area.Verb",
+        "area-x.verb",
+        "area.verb.",
+        ".area.verb",
+        "area..verb",
+        "area.1verb",
+        "a b.c",
+        "area/verb",
+        "area.vérb",
+        "",
+    ],
+)
+def test_a_name_outside_area_verb_is_refused(name: str) -> None:
+    assert "area.verb[_object]" in problems(op(name))
+
+
+def test_a_name_longer_than_64_characters_is_refused() -> None:
+    name = "x" * 31 + "." + "y" * 33
+    assert len(name) == 65
+    assert "at most 64" in problems(op(name))
+
+
+def test_two_names_with_the_same_mcp_form_are_refused() -> None:
+    assert "has the MCP name of 'a.b_c'" in problems(op("a.b_c"), op("a.b.c"))
+    assert "has the MCP name of 'a_b.c'" in problems(op("a_b.c"), op("a.b_c"))
+
+
+def test_a_name_registered_twice_is_refused() -> None:
+    assert "registered twice" in problems(op(), op())
+
+
+def test_two_different_names_pass() -> None:
+    assert [
+        o.name
+        for o in Registry(
+            (
+                op("a.b"),
+                op("a.c"),
+            )
+        ).ops
+    ] == ["a.b", "a.c"]
+
+
+def test_an_unknown_name_is_not_found() -> None:
+    with pytest.raises(UnknownOperation):
+        Registry((op(),)).get("area.other")
+
+
+# -- version, kind, transport -----------------------------------------------------------------------------------------
+
+
+@pytest.mark.parametrize("version", [0, -1])
+def test_a_version_below_one_is_refused(version: int) -> None:
+    assert "a version is 1 or more" in problems(op(version=version))
+
+
+@pytest.mark.parametrize("kind", ["propose", "stage", "apply"])
+def test_a_kind_other_than_query_is_refused_until_s_w1(kind: Any) -> None:
+    declared = Op("area.verb", 1, kind, "ledger", "s", NoInput, Out, (), run)
+    assert "not served before the propose and apply path" in problems(declared)
+
+
+def test_a_post_transport_is_for_queries_only() -> None:
+    declared = Op("area.verb", 1, "stage", "ledger", "s", NoInput, Out, (), run, transport="post")
+    assert "only a query declares its transport" in problems(declared)
+
+
+@pytest.mark.parametrize(
+    ("kind", "idempotent", "method", "writes"),
+    [
+        ("query", True, "GET", "none"),
+        ("propose", False, "POST", "none"),
+        ("stage", True, "POST", "none"),
+        ("apply", True, "POST", "ledger"),
+    ],
+)
+def test_idempotent_method_and_writes_follow_from_the_kind(
+    kind: Any, idempotent: bool, method: str, writes: str
+) -> None:
+    declared = Op("area.verb", 1, kind, "ledger", "s", NoInput, Out, (), run)
+    assert (declared.idempotent, declared.method, declared.writes) == (idempotent, method, writes)
+
+
+def test_a_post_query_is_served_as_post_and_writes_nothing() -> None:
+    declared = op(transport="post", input=Nested)
+    assert (declared.method, declared.writes) == ("POST", "none")
+    Registry((declared,))
+
+
+# -- GET inputs are flat ----------------------------------------------------------------------------------------------
+
+
+def test_a_flat_get_input_is_accepted() -> None:
+    Registry((op(input=Flat),))
+
+
+@pytest.mark.parametrize("model", [Nested, Matrix])
+def test_a_get_input_that_is_not_flat_is_refused(model: type[BaseModel]) -> None:
+    assert 'declare transport="post"' in problems(op(input=model))
+
+
+# -- joined -----------------------------------------------------------------------------------------------------------
+
+
+def test_one_joined_operation_without_input_on_a_workspace_is_accepted() -> None:
+    Registry(
+        (
+            op(joined=True),
+            op("area.other"),
+        )
+    )
+
+
+def test_a_joined_operation_with_input_is_refused() -> None:
+    assert "takes no input" in problems(op(joined=True, input=Flat))
+
+
+def test_an_app_scope_joined_operation_is_refused() -> None:
+    assert "is a workspace operation" in problems(op(joined=True, scope="app"))
+
+
+def test_a_second_joined_operation_is_refused() -> None:
+    assert "only one operation may be joined" in problems(op("a.b", joined=True), op("a.c", joined=True))
+
+
+# -- the codes ---------------------------------------------------------------------------------------------------------
+
+
+def test_every_operation_answers_its_scopes_implied_codes_and_its_own() -> None:
+    declared = op(errors=(ErrorCode.QUERY_REFUSED,))
+    assert declared.all_errors() == WORKSPACE_ERRORS | {ErrorCode.QUERY_REFUSED}
+    assert ErrorCode.WORKSPACE_NOT_OPEN not in op(scope="app").all_errors()
+
+
+def test_every_problem_is_listed_at_once() -> None:
+    text = problems(op("Bad"), op(version=0))
+    assert "area.verb[_object]" in text
+    assert "a version is 1 or more" in text
+
+
+# -- the product's registry -------------------------------------------------------------------------------------------
+
+
+def test_the_products_registry_holds_the_shared_layers_first_operations() -> None:
+    assert sorted(o.name for o in REGISTRY.ops) == [
+        "ledger.errors",
+        "query.schema",
+        "query.sql",
+        "workspace.version",
+        "workspaces.current",
+    ]
+    assert isinstance(REGISTRY.ops, tuple)  # immutable: nothing registers at run time (INV-11)

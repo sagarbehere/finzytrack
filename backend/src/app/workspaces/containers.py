@@ -34,7 +34,7 @@ from __future__ import annotations
 
 import asyncio
 import threading
-from collections.abc import Awaitable, Callable
+from collections.abc import Awaitable, Callable, Mapping
 from dataclasses import dataclass, field
 from functools import partial
 from pathlib import Path
@@ -42,7 +42,8 @@ from typing import Final, Protocol, cast
 
 from app.domain.errors import DomainError
 from app.mirror.files import MirrorUnavailable, generation_number, mirror_dir, pin
-from app.mirror.reader import ErrorsRead, Reader
+from app.mirror.query import QueryRefused, QueryRows, QueryRunner, SqlParam, UserSql
+from app.mirror.reader import ErrorsRead, MirrorInfo, Reader
 from app.platform.clock import Clock
 from app.platform.engine_jobs.rebuild import (
     Loaded,
@@ -99,6 +100,14 @@ class GenerationFloors:
 
 
 @dataclass(frozen=True, slots=True)
+class SqlRead:
+    """A user query's rows and the `meta` of the one generation they were read from (S0228, BL-0365)."""
+
+    info: MirrorInfo
+    rows: QueryRows
+
+
+@dataclass(frozen=True, slots=True)
 class Checks:
     """How the open workspace's focus check runs (S0205): the user container's queue and clock, and the app's
     machine-local folder (the engine looks for an `.open` journal under it)."""
@@ -125,8 +134,8 @@ class NoOpenedLedger(RuntimeError):
 
 
 type CheckAnswer = Checked | MirrorUnavailable | NoUsableStamp | DomainError
-type Offload = Callable[[Callable[[], CheckAnswer]], Awaitable[CheckAnswer]]
-"""Runs a check off the event loop on a worker thread (the API edge passes its `run_in_threadpool`)."""
+type Offload[T] = Callable[[Callable[[], T]], Awaitable[T]]
+"""Runs work off the event loop on a worker thread (the API edge passes its `run_in_threadpool`)."""
 
 _REFUSALS: Final = frozenset({"number_failed", "beancount_failed", "cache_on_share", "cloud_unavailable"})
 
@@ -138,7 +147,7 @@ class _Pending:
 
     def __init__(self) -> None:
         self.started = False
-        self.task: asyncio.Future[CheckAnswer] | None = None
+        self.task: asyncio.Future[object] | None = None
 
     def mark_started(self) -> None:
         self.started = True  # the job's worker thread; read on the event loop under `CheckJoin`'s lock
@@ -153,15 +162,16 @@ class CheckJoin:
     every route shares (anyio's 40 tokens) keeps answering `/health`, the switch and the quit. They run on that
     pool, never on asyncio's default executor, which the event loop's end joins: a check waiting there would hold a
     stop's engine close for up to 300 s (S0205 round 2, R2-1). A check runs to its end when
-    its requesters have gone (shielded), which a joiner also gets."""
+    its requesters have gone (shielded), which a joiner also gets. Since S0228 the dispatcher runs the one joined
+    operation through it (`app.ops.dispatcher`; `workspace.version`), whose run answers a value, never raises."""
 
     __slots__ = ("_live", "_pending")
 
     def __init__(self) -> None:
         self._pending: _Pending | None = None
-        self._live: set[asyncio.Future[CheckAnswer]] = set()  # running checks: at most two (the docstring)
+        self._live: set[asyncio.Future[object]] = set()  # running checks: at most two (the docstring)
 
-    async def check(self, run: Callable[[Callable[[], None]], CheckAnswer], offload: Offload) -> CheckAnswer:
+    async def check[T](self, run: Callable[[Callable[[], None]], T], offload: Offload[T]) -> T:
         """The answer of the check this request joins or starts; `run(mark_started)` is the check itself, run on a
         worker thread by `offload` (the API edge's pool: its threads are not joined when the event loop ends, so a
         stop closes the engine at once, S0205 round 2, R2-1). Called on the event loop."""
@@ -170,11 +180,13 @@ class CheckJoin:
         pending = self._pending
         if pending is None or pending.started or pending.task is None or pending.task.done():
             pending = _Pending()
-            pending.task = asyncio.ensure_future(offload(partial(run, pending.mark_started)))
+            pending.task = cast(
+                "asyncio.Future[object]", asyncio.ensure_future(offload(partial(run, pending.mark_started)))
+            )
             self._pending = pending
             self._live.add(pending.task)
             pending.task.add_done_callback(self._live.discard)
-        return await asyncio.shield(pending.task)
+        return cast("T", await asyncio.shield(pending.task))
 
 
 @dataclass(frozen=True, slots=True, eq=False, weakref_slot=True)
@@ -199,6 +211,26 @@ class WorkspaceContainer:
         if not isinstance(read, MirrorUnavailable) and number is not None:
             self.floors.seen(self.key, number)
         return read
+
+    def run_sql(
+        self, sql: UserSql, params: Mapping[str, SqlParam] | None = None
+    ) -> SqlRead | QueryRefused | MirrorUnavailable:
+        """One user query over the one hardened runner (ADR-0016), on the generation `current.db` names, pinned once:
+        its `meta` read through `Reader` and its rows through `QueryRunner`, both from that one pinned file (S0228,
+        BL-0365). The generation it served raises the floor. Blocking I/O: run it on a worker thread (EP-25)."""
+        pinned = pin(self.mirror_dir)
+        if isinstance(pinned, MirrorUnavailable):
+            return pinned
+        info = Reader(pinned).info()
+        if isinstance(info, MirrorUnavailable):
+            return info
+        rows = QueryRunner(pinned).run_user_sql(sql, params)
+        if not isinstance(rows, QueryRows):
+            return rows
+        number = generation_number(pinned)
+        if number is not None:
+            self.floors.seen(self.key, number)
+        return SqlRead(info, rows)
 
     def check_version(self, on_start: Callable[[], None] | None = None) -> CheckAnswer:
         """The focus check (the module's docstring). Blocking: it waits for the engine's job; run it on a worker thread

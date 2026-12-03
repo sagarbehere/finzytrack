@@ -20,7 +20,7 @@ from app.platform.engine_jobs.text import QuitView
 from app.platform.engine_supervision import SupervisionState
 from app.platform.ids import Ids
 from app.platform.observability import EventSink
-from app.workspaces.access import WorkspaceAccess, WorkspaceKey
+from app.workspaces.access import Current, WorkspaceAccess, WorkspaceKey
 from app.workspaces.containers import WorkspaceContainer
 
 
@@ -90,6 +90,10 @@ class ApiContainer(Protocol):
     def workspace(self, key: str, /) -> WorkspaceContainer | None:
         """The open workspace's container when `key` names it (S0204; `app.workspaces.containers.WorkspaceSlot`);
         must not do I/O or wait (the workspace routes ask it on the event loop)."""
+        ...
+
+    def current_workspace(self) -> Current:
+        """The open workspace as the gate serves it now (S0228, `workspaces.current`); in memory, no wait."""
         ...
 
 

@@ -19,6 +19,7 @@ from app.api.boot import boot_router
 from app.api.switch import switch_data, switch_router
 from app.boot.core import Blocked, OpenFailed, WorkspaceOpened
 from app.boot.switching import SwitchView
+from app.main import REGISTRY
 from app.platform.engine_jobs import save_text
 from app.platform.engine_jobs.opening import EncryptedFile
 from app.platform.engine_jobs.quit import Quit
@@ -291,7 +292,7 @@ def test_S0191_a_confirm_that_is_not_an_id_is_refused_by_the_model(rig: Rig, bod
 def test_the_routes_are_app_scoped_and_only_the_open_writes(rig: Rig) -> None:
     from app.api.contract import export_openapi
 
-    paths = export_openapi()["paths"]
+    paths = export_openapi(REGISTRY)["paths"]
     open_op = paths["/api/workspaces/{key}/open"]["post"]
     assert (open_op["x-ft-scope"], open_op["x-ft-writes"]) == ("app", "config")
     for path, method in (("/api/switch", "get"), ("/api/switch/stay", "post"), ("/api/switch/cancel", "post")):

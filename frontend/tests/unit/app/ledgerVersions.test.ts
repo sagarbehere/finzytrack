@@ -67,19 +67,19 @@ const settle = async () => {
 describe('[BL-0323] [CAP-DATA-EXTERNAL-EDIT] a newer ledger version reads the workspace again', () => {
   it('reads every other ledger query of the workspace once, and not the one that brought it', async () => {
     const s = setup()
-    const one = readQuery(s.api, '/api/w/{ws}/ledger/errors', { path: { ws: A }, query: { limit: 1 } })
-    const two = readQuery(s.api, '/api/w/{ws}/ledger/errors', { path: { ws: A }, query: { limit: 2 } })
+    const one = readQuery(s.api, '/api/w/{ws}/ops/ledger.errors', { path: { ws: A }, query: { limit: 1 } })
+    const two = readQuery(s.api, '/api/w/{ws}/ops/ledger.errors', { path: { ws: A }, query: { limit: 2 } })
     s.watch(one)
     s.watch(two)
     await settle()
     expect([...s.counts.values()]).toEqual([1, 1])
     // the ledger changed on disk; the next read of `two` brings version 2
-    s.next.set('/api/w/aaaaaaaaaaaaaaaa/ledger/errors?limit=2', 2)
-    s.next.set('/api/w/aaaaaaaaaaaaaaaa/ledger/errors?limit=1', 2)
+    s.next.set('/api/w/aaaaaaaaaaaaaaaa/ops/ledger.errors?limit=2', 2)
+    s.next.set('/api/w/aaaaaaaaaaaaaaaa/ops/ledger.errors?limit=1', 2)
     await s.client.refetchQueries({ queryKey: two.queryKey, exact: true })
     await settle()
-    expect(s.counts.get('/api/w/aaaaaaaaaaaaaaaa/ledger/errors?limit=1')).toBe(2) // read again by the event
-    expect(s.counts.get('/api/w/aaaaaaaaaaaaaaaa/ledger/errors?limit=2')).toBe(2) // only its own refetch
+    expect(s.counts.get('/api/w/aaaaaaaaaaaaaaaa/ops/ledger.errors?limit=1')).toBe(2) // read again by the event
+    expect(s.counts.get('/api/w/aaaaaaaaaaaaaaaa/ops/ledger.errors?limit=2')).toBe(2) // only its own refetch
   })
 
   // must-not-pass (INV-28): another workspace's and the app's queries are not touched
@@ -87,12 +87,12 @@ describe('[BL-0323] [CAP-DATA-EXTERNAL-EDIT] a newer ledger version reads the wo
     const s = setup()
     const health = readQuery(s.api, '/health', {})
     s.watch(health)
-    const errorsA = readQuery(s.api, '/api/w/{ws}/ledger/errors', { path: { ws: A }, query: {} })
+    const errorsA = readQuery(s.api, '/api/w/{ws}/ops/ledger.errors', { path: { ws: A }, query: {} })
     s.watch(errorsA)
     await settle()
     const healthBefore = s.counts.get('/health')
     s.client.setQueryData(['ws', B, 'ledger', 'x', {}, null], { kept: true })
-    s.next.set('/api/w/aaaaaaaaaaaaaaaa/ledger/errors', 3)
+    s.next.set('/api/w/aaaaaaaaaaaaaaaa/ops/ledger.errors', 3)
     await s.client.refetchQueries({ queryKey: errorsA.queryKey, exact: true })
     await settle()
     expect(s.counts.get('/health')).toBe(healthBefore)
@@ -102,7 +102,7 @@ describe('[BL-0323] [CAP-DATA-EXTERNAL-EDIT] a newer ledger version reads the wo
   // must-not-pass: A's answers from before a switch shown as current after A→B→A (staleTime is Infinity)
   it('a new open of a workspace marks what the cache holds of it from an earlier open stale', () => {
     const s = setup()
-    const key = ['ws', A, 'ledger', '/api/w/{ws}/ledger/errors', {}, null]
+    const key = ['ws', A, 'ledger', '/api/w/{ws}/ops/ledger.errors', {}, null]
     s.client.setQueryData(key, { total: 0, errors: [] })
     expect(s.client.getQueryState(key)?.isInvalidated).toBe(false)
     s.versions.setOpen(null)
@@ -115,18 +115,18 @@ describe('[BL-0323] [CAP-DATA-EXTERNAL-EDIT] a newer ledger version reads the wo
   // must-not-pass (mutant `cancel-running-reads`): the event cancels a read already running and sends it again
   it('joins a read already running, never cancelling it', async () => {
     const s = setup()
-    const one = readQuery(s.api, '/api/w/{ws}/ledger/errors', { path: { ws: A }, query: { limit: 1 } })
-    const two = readQuery(s.api, '/api/w/{ws}/ledger/errors', { path: { ws: A }, query: { limit: 2 } })
+    const one = readQuery(s.api, '/api/w/{ws}/ops/ledger.errors', { path: { ws: A }, query: { limit: 1 } })
+    const two = readQuery(s.api, '/api/w/{ws}/ops/ledger.errors', { path: { ws: A }, query: { limit: 2 } })
     s.watch(one)
     s.watch(two)
     await settle()
-    s.hold.add('/api/w/aaaaaaaaaaaaaaaa/ledger/errors?limit=1')
+    s.hold.add('/api/w/aaaaaaaaaaaaaaaa/ops/ledger.errors?limit=1')
     void s.client.refetchQueries({ queryKey: one.queryKey, exact: true })
     await settle()
-    s.next.set('/api/w/aaaaaaaaaaaaaaaa/ledger/errors?limit=2', 2)
+    s.next.set('/api/w/aaaaaaaaaaaaaaaa/ops/ledger.errors?limit=2', 2)
     await s.client.refetchQueries({ queryKey: two.queryKey, exact: true })
     await settle()
-    expect(s.counts.get('/api/w/aaaaaaaaaaaaaaaa/ledger/errors?limit=1')).toBe(2) // the held read, not sent again
+    expect(s.counts.get('/api/w/aaaaaaaaaaaaaaaa/ops/ledger.errors?limit=1')).toBe(2) // the held read, not sent again
     expect(s.aborted).toEqual([])
   })
 })

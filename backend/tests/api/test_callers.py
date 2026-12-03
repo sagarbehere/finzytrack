@@ -30,6 +30,7 @@ from app.api import create_app
 from app.api.callers import MAX_BODY_BYTES, TOKEN_HEADER, Callers, valid_token
 from app.api.envelope import Envelope, ok
 from app.api.routes import declare
+from app.main import REGISTRY
 from tests.api.support import Counted, FakeContainer, FixedAccess
 
 PORT = 47_123
@@ -128,7 +129,7 @@ def send(
 
 
 def product(factory: Counting) -> FastAPI:
-    return create_app(factory, callers=Callers.loopback(PORT, TOKEN))
+    return create_app(factory, callers=Callers.loopback(PORT, TOKEN), ops=REGISTRY)
 
 
 def concrete(path: str) -> str:
@@ -247,7 +248,7 @@ def echo_router() -> APIRouter:
 
 
 def echo_app(factory: Counting) -> FastAPI:
-    return create_app(factory, routers=(echo_router(),), callers=Callers.loopback(PORT, TOKEN))
+    return create_app(factory, routers=(echo_router(),), callers=Callers.loopback(PORT, TOKEN), ops=REGISTRY)
 
 
 @pytest.mark.error_code("REQUEST_TOO_LARGE")
@@ -304,7 +305,7 @@ def test_the_token_is_never_shown_by_the_settings() -> None:
 
 
 def test_settings_with_an_empty_token_refuse_an_empty_token() -> None:
-    app = create_app(Counting(), callers=Callers(frozenset({HOST.encode()}), b""))
+    app = create_app(Counting(), callers=Callers(frozenset({HOST.encode()}), b""), ops=REGISTRY)
     assert send(app, "GET", "/health", tokens=("",)).status == 403
 
 
@@ -325,7 +326,7 @@ def test_a_websocket_is_closed_and_never_reaches_the_app() -> None:
 
 
 def test_an_app_that_allows_nobody_refuses_even_an_empty_token() -> None:
-    app = create_app(Counting(), callers=Callers.nobody())
+    app = create_app(Counting(), callers=Callers.nobody(), ops=REGISTRY)
     assert send(app, "GET", "/health", tokens=("",), host=HOST).status == 403
 
 

@@ -104,11 +104,11 @@ export function routes(over: Record<string, Answer[]>): Record<string, Answer[]>
     'GET /api/app/quiesce': [Q.IDLE],
     'GET /api/workspaces': [W.FOUR],
     // the focus check of the fixtures' workspaces (S0206): their ledger never changes here
-    'GET /api/w/aaaaaaaaaaaaaaaa/version': [{ ledger_version: `1/sha256:${'a'.repeat(64)}` }],
-    'GET /api/w/bbbbbbbbbbbbbbbb/version': [{ ledger_version: `1/sha256:${'b'.repeat(64)}` }],
+    'GET /api/w/aaaaaaaaaaaaaaaa/ops/workspace.version': [{ ledger_version: `1/sha256:${'a'.repeat(64)}` }],
+    'GET /api/w/bbbbbbbbbbbbbbbb/ops/workspace.version': [{ ledger_version: `1/sha256:${'b'.repeat(64)}` }],
     // the load errors of the fixtures' workspaces (S0207): none
-    'GET /api/w/aaaaaaaaaaaaaaaa/ledger/errors': [{ total: 0, errors: [] }],
-    'GET /api/w/bbbbbbbbbbbbbbbb/ledger/errors': [{ total: 0, errors: [] }],
+    'GET /api/w/aaaaaaaaaaaaaaaa/ops/ledger.errors': [{ total: 0, errors: [] }],
+    'GET /api/w/bbbbbbbbbbbbbbbb/ops/ledger.errors': [{ total: 0, errors: [] }],
     ...over,
   }
 }

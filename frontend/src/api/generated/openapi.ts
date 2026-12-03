@@ -52,6 +52,40 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/ops/query.schema": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** The ledger views query.sql can read, their columns and what each means, and how to read the values. */
+        get: operations["query_schema"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/ops/workspaces.current": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** The open workspace's key: call this first, then name that key in every workspace operation. */
+        get: operations["workspaces_current"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/switch": {
         parameters: {
             query?: never;
@@ -103,15 +137,15 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
-    "/api/w/{ws}/ledger/errors": {
+    "/api/w/{ws}/ops/ledger.errors": {
         parameters: {
             query?: never;
             header?: never;
             path?: never;
             cookie?: never;
         };
-        /** Ledger Errors */
-        get: operations["ledger_errors_api_w__ws__ledger_errors_get"];
+        /** The ledger's load errors (parser, booking, validation, plugin), first ones first, and how many in all. */
+        get: operations["ledger_errors"];
         put?: never;
         post?: never;
         delete?: never;
@@ -120,15 +154,32 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
-    "/api/w/{ws}/version": {
+    "/api/w/{ws}/ops/query.sql": {
         parameters: {
             query?: never;
             header?: never;
             path?: never;
             cookie?: never;
         };
-        /** Version */
-        get: operations["version_api_w__ws__version_get"];
+        get?: never;
+        put?: never;
+        /** Run one read-only SELECT over the ledger's views (see query.schema) with named parameters. */
+        post: operations["query_sql"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/w/{ws}/ops/workspace.version": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Check whether the ledger changed on disk (an outside edit) and answer its version now. */
+        get: operations["workspace_version"];
         put?: never;
         post?: never;
         delete?: never;
@@ -506,6 +557,7 @@ export interface components {
             /** Retryable */
             retryable: boolean;
         };
+        Cell: number | string | null;
         /**
          * ChangeNotSavedDetails
          * @description A save that did not happen, and why (engine-jobs §6.1 step 8's refusals, §6.4, §6.6, §11; S0063). `path`: the
@@ -628,6 +680,76 @@ export interface components {
          */
         ContractStepDetails: {
             step: components["schemas"]["ContractStep"];
+        };
+        /**
+         * CurrentData
+         * @description The open workspace: its key (`null`: none is open), and whether a switch is under way.
+         */
+        CurrentData: {
+            /** Switching */
+            switching: boolean;
+            /** Workspace */
+            workspace: (string & {
+                readonly __ftBrand: 'WorkspaceKey';
+            }) | null;
+        };
+        /** CursorMismatchError */
+        CursorMismatchError: {
+            /**
+             * Class
+             * @constant
+             */
+            class: "invalid";
+            /**
+             * @description discriminator enum property added by openapi-typescript
+             * @enum {string}
+             */
+            code: "CURSOR_MISMATCH";
+            /** Correlation Id */
+            correlation_id: string;
+            /** Data Safe */
+            data_safe: boolean;
+            /** Details */
+            details: null;
+            /** Issues */
+            issues: components["schemas"]["Issue"][];
+            /** Message */
+            message: string;
+            /** Next Step */
+            next_step: string;
+            /** Retry After Ms */
+            retry_after_ms: number | null;
+            /** Retryable */
+            retryable: boolean;
+        };
+        /** CursorStaleError */
+        CursorStaleError: {
+            /**
+             * Class
+             * @constant
+             */
+            class: "conflict";
+            /**
+             * @description discriminator enum property added by openapi-typescript
+             * @enum {string}
+             */
+            code: "CURSOR_STALE";
+            /** Correlation Id */
+            correlation_id: string;
+            /** Data Safe */
+            data_safe: boolean;
+            /** Details */
+            details: null;
+            /** Issues */
+            issues: components["schemas"]["Issue"][];
+            /** Message */
+            message: string;
+            /** Next Step */
+            next_step: string;
+            /** Retry After Ms */
+            retry_after_ms: number | null;
+            /** Retryable */
+            retryable: boolean;
         };
         /**
          * DriveNotice
@@ -857,6 +979,11 @@ export interface components {
             data: components["schemas"]["BootData"];
             meta: components["schemas"]["Meta"];
         };
+        /** Envelope[CurrentData] */
+        Envelope_CurrentData_: {
+            data: components["schemas"]["CurrentData"];
+            meta: components["schemas"]["Meta"];
+        };
         /** Envelope[HealthData] */
         Envelope_HealthData_: {
             data: components["schemas"]["HealthData"];
@@ -867,9 +994,19 @@ export interface components {
             data: components["schemas"]["LedgerErrorsData"];
             meta: components["schemas"]["Meta"];
         };
+        /** Envelope[QuerySchema] */
+        Envelope_QuerySchema_: {
+            data: components["schemas"]["QuerySchema"];
+            meta: components["schemas"]["Meta"];
+        };
         /** Envelope[QuitData] */
         Envelope_QuitData_: {
             data: components["schemas"]["QuitData"];
+            meta: components["schemas"]["Meta"];
+        };
+        /** Envelope[SqlRows] */
+        Envelope_SqlRows_: {
+            data: components["schemas"]["SqlRows"];
             meta: components["schemas"]["Meta"];
         };
         /** Envelope[SwitchData] */
@@ -890,7 +1027,7 @@ export interface components {
         /** ErrorEnvelope */
         ErrorEnvelope: {
             /** Error */
-            error: components["schemas"]["ValidationFailedError"] | components["schemas"]["RouteNotFoundError"] | components["schemas"]["WorkspaceUnknownError"] | components["schemas"]["WorkspaceNotOpenError"] | components["schemas"]["WorkspaceNotReadyError"] | components["schemas"]["MirrorUnavailableError"] | components["schemas"]["MirrorNotUpdatedError"] | components["schemas"]["EngineQueueFullError"] | components["schemas"]["JobCancelledError"] | components["schemas"]["EngineStoppedError"] | components["schemas"]["EngineUnavailableError"] | components["schemas"]["ChangeOutcomeUnknownError"] | components["schemas"]["LedgerExternallyChangedError"] | components["schemas"]["LedgerChangingError"] | components["schemas"]["WritesPausedError"] | components["schemas"]["ChangeNotSavedError"] | components["schemas"]["AckRequiredError"] | components["schemas"]["AckUnexpectedError"] | components["schemas"]["WriteRefusedUnintendedChangeError"] | components["schemas"]["WriteRefusedCheckFailedError"] | components["schemas"]["EncryptedFileNotEditableError"] | components["schemas"]["LedgerFileTooLargeError"] | components["schemas"]["PlanExpiredError"] | components["schemas"]["PlanUnknownError"] | components["schemas"]["PlanAlreadyConfirmedError"] | components["schemas"]["PreviewStaleError"] | components["schemas"]["UnpromotedMutatorOnRealLedgerError"] | components["schemas"]["LedgerUnavailableError"] | components["schemas"]["WsConfigInvalidError"] | components["schemas"]["NewerWorkspaceError"] | components["schemas"]["RecoveryBlockedError"] | components["schemas"]["AppConfigInvalidError"] | components["schemas"]["NewerAppStateError"] | components["schemas"]["AppConfigUnreadableError"] | components["schemas"]["WorkspaceNotOpenedError"] | components["schemas"]["OpenUnderWayError"] | components["schemas"]["SwitchBrokenError"] | components["schemas"]["ConfirmationChangedError"] | components["schemas"]["CallerNotAllowedError"] | components["schemas"]["RequestTooLargeError"] | components["schemas"]["InternalError"];
+            error: components["schemas"]["ValidationFailedError"] | components["schemas"]["RouteNotFoundError"] | components["schemas"]["WorkspaceUnknownError"] | components["schemas"]["WorkspaceNotOpenError"] | components["schemas"]["WorkspaceNotReadyError"] | components["schemas"]["MirrorUnavailableError"] | components["schemas"]["MirrorNotUpdatedError"] | components["schemas"]["EngineQueueFullError"] | components["schemas"]["JobCancelledError"] | components["schemas"]["EngineStoppedError"] | components["schemas"]["EngineUnavailableError"] | components["schemas"]["ChangeOutcomeUnknownError"] | components["schemas"]["LedgerExternallyChangedError"] | components["schemas"]["LedgerChangingError"] | components["schemas"]["WritesPausedError"] | components["schemas"]["ChangeNotSavedError"] | components["schemas"]["AckRequiredError"] | components["schemas"]["AckUnexpectedError"] | components["schemas"]["WriteRefusedUnintendedChangeError"] | components["schemas"]["WriteRefusedCheckFailedError"] | components["schemas"]["EncryptedFileNotEditableError"] | components["schemas"]["LedgerFileTooLargeError"] | components["schemas"]["PlanExpiredError"] | components["schemas"]["PlanUnknownError"] | components["schemas"]["PlanAlreadyConfirmedError"] | components["schemas"]["PreviewStaleError"] | components["schemas"]["UnpromotedMutatorOnRealLedgerError"] | components["schemas"]["LedgerUnavailableError"] | components["schemas"]["WsConfigInvalidError"] | components["schemas"]["NewerWorkspaceError"] | components["schemas"]["RecoveryBlockedError"] | components["schemas"]["AppConfigInvalidError"] | components["schemas"]["NewerAppStateError"] | components["schemas"]["AppConfigUnreadableError"] | components["schemas"]["WorkspaceNotOpenedError"] | components["schemas"]["OpenUnderWayError"] | components["schemas"]["SwitchBrokenError"] | components["schemas"]["ConfirmationChangedError"] | components["schemas"]["CallerNotAllowedError"] | components["schemas"]["RequestTooLargeError"] | components["schemas"]["CursorStaleError"] | components["schemas"]["CursorMismatchError"] | components["schemas"]["QueryRefusedError"] | components["schemas"]["InternalError"];
             meta: components["schemas"]["Meta"];
         };
         /** HealthData */
@@ -1610,6 +1747,60 @@ export interface components {
             retryable: boolean;
         };
         /**
+         * QueryRefusedDetails
+         * @description A query `query.sql` ran did not run to its end (S0228; ADR-0016, `app.mirror.query.QueryRefused`): outside the
+         *     allowlist, stopped at its time limit, past a size limit, or a mistake in the query. `message` is plain text for
+         *     the person or agent who wrote the query (SQLite's own words for a mistake); it never holds a value of the ledger
+         *     beyond what the query itself named.
+         */
+        QueryRefusedDetails: {
+            /** Message */
+            message: string;
+            reason: components["schemas"]["QueryRefusedReason"];
+        };
+        /** QueryRefusedError */
+        QueryRefusedError: {
+            /**
+             * Class
+             * @constant
+             */
+            class: "invalid";
+            /**
+             * @description discriminator enum property added by openapi-typescript
+             * @enum {string}
+             */
+            code: "QUERY_REFUSED";
+            /** Correlation Id */
+            correlation_id: string;
+            /** Data Safe */
+            data_safe: boolean;
+            details: components["schemas"]["QueryRefusedDetails"];
+            /** Issues */
+            issues: components["schemas"]["Issue"][];
+            /** Message */
+            message: string;
+            /** Next Step */
+            next_step: string;
+            /** Retry After Ms */
+            retry_after_ms: number | null;
+            /** Retryable */
+            retryable: boolean;
+        };
+        /** @enum {string} */
+        QueryRefusedReason: "not_allowed" | "timed_out" | "too_large" | "invalid";
+        /**
+         * QuerySchema
+         * @description The views `query.sql` may read and the conventions of their values.
+         */
+        QuerySchema: {
+            /** Notes */
+            notes: string[];
+            /** Surface Version */
+            surface_version: number;
+            /** Tables */
+            tables: components["schemas"]["SchemaTable"][];
+        };
+        /**
          * QuitConfirmed
          * @description What the user confirmed: the facts of the confirmation shown (`QuitData`'s fields of the same names).
          */
@@ -1802,6 +1993,35 @@ export interface components {
             /** Retryable */
             retryable: boolean;
         };
+        /**
+         * SchemaColumn
+         * @description One documented column: `format` names how its text reads (`decimal`, `date`, `json-meta`, …); `sign` is the
+         *     sign convention of an amount, null where it has none.
+         */
+        SchemaColumn: {
+            /** Format */
+            format: string;
+            /** Meaning */
+            meaning: string;
+            /** Name */
+            name: string;
+            /** Sign */
+            sign: string | null;
+            /** Type */
+            type: string;
+        };
+        /**
+         * SchemaTable
+         * @description One public view: what one row is, and its documented columns in order.
+         */
+        SchemaTable: {
+            /** Columns */
+            columns: components["schemas"]["SchemaColumn"][];
+            /** Name */
+            name: string;
+            /** Row */
+            row: string;
+        };
         /** @enum {string} */
         ScreenAction: "retry" | "stay_or_back" | "keep" | "show_both" | "delete_kept" | "show_it" | "delete_created";
         /**
@@ -1813,6 +2033,27 @@ export interface components {
             kind: string;
             /** Size */
             size: number | null;
+        };
+        /** SqlInput */
+        SqlInput: {
+            /** Params */
+            params?: {
+                [key: string]: number | string | null;
+            };
+            /** Sql */
+            sql: string;
+        };
+        /**
+         * SqlRows
+         * @description A query's columns, its rows in SQLite's order, and which cap ended the rows early (`null`: every row is here).
+         */
+        SqlRows: {
+            /** Columns */
+            columns: string[];
+            /** Rows */
+            rows: components["schemas"]["Cell"][][];
+            /** Truncated */
+            truncated: ("rows" | "bytes") | null;
         };
         /** @enum {string} */
         StopCause: "crashed" | "killed_by_system" | "protocol_violation" | "start_failed";
@@ -2488,6 +2729,64 @@ export interface operations {
             };
         };
     };
+    query_schema: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Envelope_QuerySchema_"];
+                };
+            };
+            /** @description An error, in the envelope (ARCHITECTURE.md §6). */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+        };
+    };
+    workspaces_current: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Envelope_CurrentData_"];
+                };
+            };
+            /** @description An error, in the envelope (ARCHITECTURE.md §6). */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+        };
+    };
     switch_state_api_switch_get: {
         parameters: {
             query?: never;
@@ -2575,7 +2874,7 @@ export interface operations {
             };
         };
     };
-    ledger_errors_api_w__ws__ledger_errors_get: {
+    ledger_errors: {
         parameters: {
             query?: {
                 limit?: number;
@@ -2608,7 +2907,42 @@ export interface operations {
             };
         };
     };
-    version_api_w__ws__version_get: {
+    query_sql: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                ws: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["SqlInput"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Envelope_SqlRows_"];
+                };
+            };
+            /** @description An error, in the envelope (ARCHITECTURE.md §6). */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+        };
+    };
+    workspace_version: {
         parameters: {
             query?: never;
             header?: never;
