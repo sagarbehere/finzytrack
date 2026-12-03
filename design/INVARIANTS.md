@@ -98,10 +98,10 @@ Origin: accepted by the owner as a starting point on 2026-10-24 (review:20 §2),
 - **Enforced by:** planned: an import corpus with bucket counts; a double-commit test.
 - **Status:** pending (BL-0014, by M6)
 
-### INV-15: No proposed account names
-- **Rule:** Finzytrack never proposes or auto-creates account names.
-- **Why:** An invented default account leads to a bad experience at best and a mistake at worst (owner, 2026-10-21).
-- **Enforced by:** planned: a lint/grep test; an acceptance flow.
+### INV-15: No account the user has not approved
+- **Rule:** Finzytrack never creates an account the user hasn't explicitly approved, and never fills in an invented default. A suggested new account (by the AI or the categorizer) is shown as a suggestion, marked **new**, beside the closest existing accounts; it follows the ledger's existing naming structure and is created only when the user accepts or edits it. Existing accounts are always preferred to new ones. (Reworded by the owner, 2026-12-03: "Yes, record that new wording for INV-15", to the orchestrator's proposed text; the earlier rule "never proposes or auto-creates account names" is superseded.)
+- **Why:** An invented default account, or one created silently, splits the books at best and is a mistake at worst (owner, 2026-10-21). A visible suggestion the user accepts, edits or rejects is useful and safe, since the change is a proposal with a trail and Undo (ADR-0073). The owner, 2026-12-03: "Why not let the AI propose account names where relevant, with the human accepting or rejecting or editing them? I feel saying "never invents account names" is unnecessarily strict and damages the UX".
+- **Enforced by:** planned: a test that no write creates an account without an approved plan naming it; an acceptance flow for a suggestion marked new.
 - **Status:** pending (BL-0015, by M4)
 
 ### INV-16: Destructive actions are safe

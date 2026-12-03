@@ -50,7 +50,7 @@ Owner, 2026-12-03, in session: "I agree with the recommendation about amending I
 - Approvals are bound to server state (plan id and preview hash).
 - Bring-your-own provider and local models.
 - AI is off until a provider is configured, with a per-workspace switch (ADR-0021).
-- INV-15: the AI may create an account the user asked for by name; it never invents account names itself.
+- INV-15 as reworded on 2026-12-03: the AI and the categorizer may suggest a new account, marked new and beside the closest existing ones; it is created only when the user accepts or edits it; no silent creation and no invented defaults.
 
 ## Consequences
 
@@ -61,3 +61,6 @@ Owner, 2026-12-03, in session: "I agree with the recommendation about amending I
 ## Amendment of 2026-12-03: the standard way of working
 Owner, 2026-12-03, in session, verbatim: "By the way, the pattern of operations --> MCP --> Human UI seems useful to building most of the functionality for now and in the future. It should be our standard way of working (always preceded by and interleaved with whatever manual work and screens that need to anyway exist)".
 So decision 5's order is the default for all functionality, not only the re-plan: operations with tests, then MCP exposure, then the human UI. Any manual work and screens that must exist anyway come before it or are interleaved with it. PROCESS.md §3 gets this line in the re-plan slice (ADR-0072).
+
+## Amendment of 2026-12-03: INV-15 reworded
+The owner, 2026-12-03, in session: "Why not let the AI propose account names where relevant, with the human accepting or rejecting or editing them? I feel saying \"never invents account names\" is unnecessarily strict and damages the UX". Then, to the proposed wording: "Yes, record that new wording for INV-15". INV-15 now forbids creating an account the user has not approved and filling in an invented default. A suggested new account is allowed: it is marked new, shown beside the closest existing accounts, follows the ledger's naming structure, and is created only on the user's acceptance or edit. The text is in `design/INVARIANTS.md`.
