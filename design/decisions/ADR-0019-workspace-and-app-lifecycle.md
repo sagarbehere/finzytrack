@@ -2,7 +2,7 @@
 
 This record decides how the app boots, opens workspaces, sets up new ones and migrates their formats.
 
-- **Status:** Accepted. Amended by ADR-0063 (2026-10-27): every unfinished save is recovered before any workspace opens, with a `RECOVERY_BLOCKED` phase; opening a workspace while another is open is a switch. Amended by ADR-0063's amendment of 2026-11-29 (S0180, BL-0257): `RECOVERY_BLOCKED` blocks the open of the journal's own workspace (also moved or copied), not a workspace only because a file of its ledger set is named by another workspace's journal (this record's "a file of this workspace's ledger set is named by a journal that could not be recovered"). Amended 2026-11-29 (S0183, BL-0341): `assess_app` gains `APP_CONFIG_UNREADABLE`.
+- **Status:** Accepted. Amended by ADR-0063 (2026-10-27): every unfinished save is recovered before any workspace opens, with a `RECOVERY_BLOCKED` phase; opening a workspace while another is open is a switch. Amended by ADR-0063's amendment of 2026-11-29 (S0180, BL-0257): `RECOVERY_BLOCKED` blocks the open of the journal's own workspace (also moved or copied), not a workspace only because a file of its ledger set is named by another workspace's journal (this record's "a file of this workspace's ledger set is named by a journal that could not be recovered"). Amended 2026-11-29 (S0183, BL-0341): `assess_app` gains `APP_CONFIG_UNREADABLE`. Amended on 2026-12-03 (ADR-0072, S0215): plain-folder adoption, the archive import and Locate are deferred.
 - **Date:** 2026-10-24
 - **Deciders:** owner
 - **Area:** lifecycle, migrations
@@ -58,3 +58,8 @@ A consequence of ADR-0015's amendment of 2026-12-01 (the owner's "W1: refuse the
 ## References
 
 review:15 §1–§4; review:23 §4.1–§4.3; review:25 §7, §9.7; ADR-0012, ADR-0017, ADR-0022, ADR-0041; INV-16, INV-17, INV-29, INV-30; CAP-DATA-BOOT, CAP-DATA-NEWER-REFUSE, CAP-WS-CREATE, CAP-WS-UNAVAILABLE; ADR-0063.
+
+## Amendment of 2026-12-03: the parts beyond parity are deferred (ADR-0072, S0215)
+Owner, 2026-12-03, in session (ADR-0072 decision 1): "v0.4.0 = v0.3's capabilities (switching ledgers included) without the review's findings. Anything beyond that (e.g. adopting folders, external ledgers, Locate, a hosted future) is deferred unless it fixes a finding or you ask for it in a vertical's design. The Query screen goes (the assistant replaces it; the SQL engine stays under dashboards and the assistant)."
+- **Deferred past v0.4.0:** `plan_adopt_workspace` for a plain folder (BL-0371) and `plan_import_workspace` (the archive, CAP-WS-IMPORT, already outside v0.4.0 by ADR-0043); Locate in `LEDGER_UNAVAILABLE`'s options and in the `RECOVERY_BLOCKED` screens (BL-0102, BL-0333, BL-0342).
+- **Unchanged:** the two assessments and their phases, never an auto-created ledger, setup as a plan, no backup no write, the migration framework, never write newer (INV-17), and `LEDGER_UNAVAILABLE`'s Retry, Stay and Forget.

@@ -4,7 +4,7 @@
 
 Every user-visible capability of Finzytrack, with its status: `planned`, `partial`, `built`, `cut` (absent on purpose) or `deferred` (not in v0.4.0), and what it writes: `ledger`, `config` (files that are not ledger files) or `none` (BL-0049). This page is the index; each row's full description, what changes in v0.4, where it lived in v0.3, its doc page, backlog items, ADRs, code and tests are in `design/capabilities.toml` (search for the ID). Edit the `.toml`, then run `python3 scripts/gen_capabilities.py`. Rules: `design/process/PROCESS.md` ("Project memory").
 
-**Totals:** built 7, cut 17, deferred 13, partial 12, planned 294; 343 rows; release-blocking 308; writes: config 63, ledger 94, none 186.
+**Totals:** built 7, cut 22, deferred 26, partial 12, planned 276; 343 rows; release-blocking 293; writes: config 63, ledger 94, none 186.
 
 ## Setup and workspaces
 
@@ -18,33 +18,33 @@ Every user-visible capability of Finzytrack, with its status: `planned`, `partia
 | CAP-SETUP-AI | Wizard step: skip, or bring your own model (provider, URL, key, model) | keep | planned | M6 | yes | config |
 | CAP-WS-LEDGER-SWITCH | Switch ledger by typing a path (or Browse) in Settings → Data | change | planned | M2 | yes | config |
 | CAP-WS-AUTOCREATE | A nonexistent ledger path (a typo, a moved file, a sync client mid-replace) silently creates a… | cut | cut | M2 | n/a | ledger |
-| CAP-WS-MULTI-ROOT | Several root ledgers in one folder, switched freely | keep | planned | M2 | yes | config |
+| CAP-WS-MULTI-ROOT | Several root ledgers in one folder, switched freely | keep | deferred | M2 | no | config |
 | CAP-WS-MULTI-ROOT-COPY | Another root ledger of the folder brought in as a copied workspace | keep | planned | M3 | yes | ledger |
 | CAP-WS-SHARED-CONFIG | Rules, dashboards, themes and settings shared by every ledger (one `config/`) | change | planned | M3 | yes | config |
 | CAP-WS-SWITCH | Switch between registered workspaces from the shell header (pinned and recent, with status per row) | new | planned | M2 | yes | config |
-| CAP-WS-PALETTE | Command palette (⌘/Ctrl-K) with "Switch workspace" over the recents | new | planned | M2 | yes | config |
+| CAP-WS-PALETTE | Command palette (⌘/Ctrl-K) with "Switch workspace" over the recents | new | deferred | M2 | no | config |
 | CAP-WS-CREATE | New workspace: Blank (currency + starter accounts) or "from settings of <workspace>" (copies… | new | planned | M3 | yes | ledger |
-| CAP-WS-ADOPT | Open an existing folder or `.beancount` as a workspace | new | planned | M2 | yes | config |
+| CAP-WS-ADOPT | Open an existing folder or `.beancount` as a workspace | new | deferred | M2 | no | config |
 | CAP-WS-RECOVER-FIRST | Every unfinished save in the app is undone before any workspace opens (at start and at each switch) | new | planned | M2 | yes | ledger |
 | CAP-WS-PORTABLE | One folder layout that is safe to sync, version and tar: no secrets, caches, absolute paths or… | new | planned | M3 | yes | none |
-| CAP-WS-PORTABILITY-CHECK | "Portable ✓" or a per-file issue list, in Settings and as a switcher badge (same check as the… | new | planned | M3 | yes | none |
-| CAP-WS-EXPORT | Export a locked, consistent `.tar.zst` of the ledger set and `.finzytrack/` with file list and… | new | planned | M3 | no | config |
-| CAP-WS-IMPORT | Import a workspace archive: safe extract, assessment and portability check, "same workspace or a… | new | planned | M3 | no | ledger |
-| CAP-WS-BRING-IN | "Bring the ledger into this folder": copy an externally referenced ledger set in, making the… | new | planned | M3 | yes | ledger |
+| CAP-WS-PORTABILITY-CHECK | "Portable ✓" or a per-file issue list, in Settings and as a switcher badge (same check as the… | new | deferred | M3 | no | none |
+| CAP-WS-EXPORT | Export a locked, consistent `.tar.zst` of the ledger set and `.finzytrack/` with file list and… | new | deferred | M3 | no | config |
+| CAP-WS-IMPORT | Import a workspace archive: safe extract, assessment and portability check, "same workspace or a… | new | deferred | M3 | no | ledger |
+| CAP-WS-BRING-IN | "Bring the ledger into this folder": copy an externally referenced ledger set in, making the… | new | deferred | M3 | no | ledger |
 | CAP-WS-TEST-COPY | Make a test copy: copies files (never an external reference) into a new workspace marked… | new | planned | M3 | yes | ledger |
 | CAP-WS-SECRETS | Per-workspace secret scope | new | planned | M3 | yes | config |
-| CAP-WS-SYNC-CONFLICT | Detect sync-client conflicted copies in the ledger set and `.finzytrack/` | new | planned | M2 | yes | none |
+| CAP-WS-SYNC-CONFLICT | Detect sync-client conflicted copies in the ledger set and `.finzytrack/` | new | deferred | M2 | no | none |
 | CAP-WS-DEMO | "Try the demo": a separate demo workspace (`kind: demo`), replaced on each release without asking… | new | planned | M3 | yes | ledger |
 | CAP-WS-REGISTRY | Manage workspaces: recents, pin, rename, reveal, locate, forget (never deletes files) | new | planned | M2 | yes | config |
 | CAP-WS-UNAVAILABLE | "Ledger unavailable" screen with Retry / Locate / Stay / Forget | new | planned | M2 | yes | config |
-| CAP-WS-COPY-ITEM | "Copy to workspace…" on a dashboard, rule or theme, keeping its origin | new | planned | M7 | yes | config |
+| CAP-WS-COPY-ITEM | "Copy to workspace…" on a dashboard, rule or theme, keeping its origin | new | deferred | M7 | no | config |
 | CAP-WS-UI-MEMORY | UI memory (tabs, selections, layouts) scoped per workspace in localStorage | new | planned | M2 | yes | none |
 | CAP-WS-RESUME | Import sessions and AI threads survive a switch and come back with their workspace | new | planned | M9 | yes | config |
 | CAP-WS-ALLOW-AI | "Allow AI in this workspace" switch, stored in the folder so the policy travels (default on; AI… | new | planned | M6 | yes | config |
 | CAP-WS-SETTINGS | Settings → Workspace: name, folder, ledger root or external reference, documents folder… | new | planned | M3 | yes | ledger |
-| CAP-MIRROR-EXTERNAL | Stable read-only mirror path with Copy / Reveal, and a documented `r_*` view surface for outside… | new | planned | M7 | yes | none |
+| CAP-MIRROR-EXTERNAL | Stable read-only mirror path with Copy / Reveal, and a documented `r_*` view surface for outside… | new | deferred | M7 | no | none |
 | CAP-SHELL-OPEN | File association (alternate handler), single-instance forward, drag-and-drop a ledger, CLI… | new | partial | M2 | yes | config |
-| CAP-SHELL-RECENTS | OS "Open Recent" menu / jump list from the registry | new | planned | M2 | yes | config |
+| CAP-SHELL-RECENTS | OS "Open Recent" menu / jump list from the registry | new | deferred | M2 | no | config |
 | CAP-LEGACY-ADOPT | Bring in a v0.2/v0.3 install: detect it, classify each ledger, copy settings, rules and dashboards | new | planned | M3 | yes | ledger |
 | CAP-LEGACY-COEXIST | Share a ledger with a running legacy app: take every legacy lock, banner when a legacy app runs… | new | cut | M3 | n/a | config |
 | CAP-WS-MULTIWINDOW | Several native windows on different workspaces | cut | cut | M2 | n/a | none |
@@ -271,12 +271,12 @@ Every user-visible capability of Finzytrack, with its status: `planned`, `partia
 
 | ID | Capability | v0.4 | Status | Milestone | Blocks release | Writes |
 |---|---|---|---|---|---|---|
-| CAP-QUERY-SQL | Query view, SQLite mode: editor, ⌘/Ctrl+Enter, "N rows in T ms", inline DB error, Clear | change | planned | M7 | yes | none |
-| CAP-QUERY-BQL | Query view, BQL mode (language toggle changes copy, placeholder and docs links) | change | planned | M7 | yes | none |
+| CAP-QUERY-SQL | Query view, SQLite mode: editor, ⌘/Ctrl+Enter, "N rows in T ms", inline DB error, Clear | change | cut | M7 | n/a | none |
+| CAP-QUERY-BQL | Query view, BQL mode (language toggle changes copy, placeholder and docs links) | change | cut | M7 | n/a | none |
 | CAP-QUERY-SURFACE | The queryable mirror: `postings`, `accounts`, `account_balances`, `balance_assertions`… | change | planned | M7 | yes | none |
-| CAP-QUERY-NL | Quick query builder: describe a query in words, the AI writes SQL or BQL (⌘/Ctrl+Enter; disabled… | keep | planned | M7 | yes | none |
-| CAP-QUERY-RESULTS | Results table (raw columns; integers grouped, other numbers to 2 dp) | change | planned | M7 | yes | none |
-| CAP-QUERY-CHART | Chart the results: bar, line, pie, area, scatter, treemap | change | planned | M7 | yes | none |
+| CAP-QUERY-NL | Quick query builder: describe a query in words, the AI writes SQL or BQL (⌘/Ctrl+Enter; disabled… | keep | cut | M7 | n/a | none |
+| CAP-QUERY-RESULTS | Results table (raw columns; integers grouped, other numbers to 2 dp) | change | cut | M7 | n/a | none |
+| CAP-QUERY-CHART | Chart the results: bar, line, pie, area, scatter, treemap | change | cut | M7 | n/a | none |
 
 ## Budgets
 
@@ -376,7 +376,7 @@ Every user-visible capability of Finzytrack, with its status: `planned`, `partia
 | CAP-AI-DASHBOARDS | Build dashboards and widgets: read the schema and examples, preview in the sidebar, save the recipe | change | planned | M9 | yes | config |
 | CAP-AI-FILE-PREVIEW | Sidebar preview of an attached CSV/XLS with row and column numbers and sheet tabs | change | planned | M9 | yes | none |
 | CAP-AI-PROVIDERS | Providers: OpenAI-compatible (LM Studio, Ollama, OpenAI, Groq…) and Anthropic | change | planned | M6 | yes | config |
-| CAP-AI-FINZYTRACK | "Finzytrack AI" provider mode (hosted proxy with a token) | change | planned | M9 | no | config |
+| CAP-AI-FINZYTRACK | "Finzytrack AI" provider mode (hosted proxy with a token) | change | deferred | M9 | no | config |
 | CAP-AI-DIAGNOSTICS | AI diagnostics log and endpoint | keep | planned | M9 | yes | config |
 | CAP-AI-DATA-SHARING | "What is shared with the AI" links on every AI surface, and the reference page | keep | planned | M6 | yes | none |
 | CAP-AI-PROPOSALS | One write model for everything the AI changes: propose → preview (diff) → confirm → commit → undo | new | planned | M9 | yes | ledger |
@@ -420,7 +420,7 @@ Every user-visible capability of Finzytrack, with its status: `planned`, `partia
 |---|---|---|---|---|---|---|
 | CAP-DESK-WINDOW | A native window on the system webview (WebKit, WebView2, WebKitGTK) with the Python backend in one… | change | planned | M2 | yes | none |
 | CAP-DESK-INSTALLERS | macOS `.app` (ad-hoc signed, Gatekeeper warnings), Linux AppImage, Windows build | change | planned | M11 | yes | none |
-| CAP-DESK-AUTOUPDATE | Signed auto-update from GitHub Releases | new | planned | M11 | yes | ledger |
+| CAP-DESK-AUTOUPDATE | Signed auto-update from GitHub Releases | new | deferred | M11 | no | ledger |
 | CAP-DESK-STARTUP | The launcher waits up to 180 s for the backend with no window | change | planned | M2 | yes | none |
 | CAP-DESK-HEADLESS | `--headless` server-only mode for browser, phone or self-hosting | keep | planned | M2 | yes | none |
 | CAP-DESK-CLI | Command-line options `--config/-c`, `--host`, `--port`, `--ledger-file`, `--log-level`, `--debug` | change | planned | M2 | yes | none |

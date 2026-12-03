@@ -2,7 +2,7 @@
 
 This record generalizes "the ledger" into portable workspace folders and decides where every kind of state lives.
 
-- **Status:** Accepted
+- **Status:** Accepted. Amended on 2026-12-03 (ADR-0072, S0215): external references, Bring in, in-place adoption and the portability result are deferred.
 - **Date:** 2026-10-24
 - **Deciders:** owner
 - **Area:** workspaces, state placement
@@ -40,3 +40,8 @@ The owner wants to switch ledgers seamlessly, and wants a set of books to be a s
 ## References
 
 review:23 §0, §1.1–§1.5, §7.1–§7.2; review:12 §3 (state placement); ADR-0018, ADR-0019, ADR-0021, ADR-0043; INV-04, INV-27, INV-30; CAP-WS-PORTABLE, CAP-WS-PORTABILITY-CHECK, CAP-WS-BRING-IN.
+
+## Amendment of 2026-12-03: the parts beyond parity are deferred (ADR-0072, S0215)
+Owner, 2026-12-03, in session (ADR-0072 decision 1): "v0.4.0 = v0.3's capabilities (switching ledgers included) without the review's findings. Anything beyond that (e.g. adopting folders, external ledgers, Locate, a hosted future) is deferred unless it fixes a finding or you ask for it in a vertical's design. The Query screen goes (the assistant replaces it; the SQL engine stays under dashboards and the assistant)."
+- **Deferred past v0.4.0:** the external-ledger reference and "Bring the ledger into this folder" (BL-0197, CAP-WS-BRING-IN); a `.finzytrack/` added in place beside an existing ledger (adoption, BL-0371, CAP-WS-ADOPT); the portability result shown to the user (CAP-WS-PORTABILITY-CHECK). In v0.4.0 every workspace folder is made by Finzytrack: by Create, or by copying a ledger in.
+- **Unchanged:** the folder is the workspace (INV-27), state placement (INV-04), the two-part identity, no absolute paths or secret values in the folder, `assess_portability` as the code behind INV-27's checks, and the registry deduplicated by canonical root.

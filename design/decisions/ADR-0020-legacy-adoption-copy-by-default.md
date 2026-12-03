@@ -2,7 +2,7 @@
 
 This record decides how v0.4 brings in a v0.2.x or v0.3 install, and how it coexists with a legacy app on a shared ledger.
 
-- **Status:** Accepted. Amended by ADR-0062 (2026-10-27): Share, the coexistence guard and the running-legacy-app banner are removed; Copy is the only mode.
+- **Status:** Accepted. Amended by ADR-0062 (2026-10-27): Share, the coexistence guard and the running-legacy-app banner are removed; Copy is the only mode. Amended on 2026-12-03 (ADR-0072, S0215): Copy adoption kept; retiring an install deferred.
 - **Date:** 2026-10-24
 - **Deciders:** owner
 - **Area:** workspaces, lifecycle, data safety
@@ -47,3 +47,9 @@ Owner: "Drop the coexistence policy; I approve the needed changes to INV-26 and 
 ## References
 
 review:23 §4.5, §4.6, §7.3 Q5; review:21 §3 step 7; review:F steering 3; ADR-0005, ADR-0007, ADR-0017, ADR-0027, ADR-0062; INV-26; CAP-LEGACY-ADOPT, CAP-LEGACY-COEXIST, CAP-LEGACY-REIMPORT.
+
+## Amendment of 2026-12-03: kept at parity (ADR-0072, S0215)
+Owner, 2026-12-03, in session (ADR-0072 decision 1): "v0.4.0 = v0.3's capabilities (switching ledgers included) without the review's findings. Anything beyond that (e.g. adopting folders, external ledgers, Locate, a hosted future) is deferred unless it fixes a finding or you ask for it in a vertical's design. The Query screen goes (the assistant replaces it; the SQL engine stays under dashboards and the assistant)."
+- **Kept:** Copy adoption of a v0.2/v0.3 install stays planned. It is how a v0.3 user reaches v0.4.0 with their ledgers, rules and dashboards, and ADR-0043's gate item 4 (the upgrade matrix) and INV-26 need it; it is parity, not new scope.
+- **Deferred past v0.4.0:** retiring a legacy install so that its ledgers open in place or as an external reference (ADR-0062 amendment, BL-0101), since in-place adoption and external references are deferred (ADR-0017 amendment of this date). Re-importing settings later stays deferred (CAP-LEGACY-REIMPORT).
+- **Unchanged:** the rest of this record as amended by ADR-0062.

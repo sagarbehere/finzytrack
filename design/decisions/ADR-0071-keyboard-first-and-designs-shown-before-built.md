@@ -2,7 +2,7 @@
 
 This record adds INV-33 (keyboard first) and makes the owner's review of a mock-up the first step of every large GUI design.
 
-- **Status:** Accepted (owner, 2026-11-29, in session)
+- **Status:** Accepted (owner, 2026-11-29, in session). Amended on 2026-12-03 (ADR-0072, S0215): one design pass per vertical, then no further mock-up rounds.
 - **Date:** 2026-11-29
 - **Deciders:** owner (2026-11-29); written up by the coordinator after S0170.
 - **Area:** frontend, UX, process
@@ -35,3 +35,8 @@ S0170 fixed the visual language (ADR-0035 amendment of 2026-11-28) and opened ev
 
 ## Amendment of 2026-12-02 (S0209; IMP-0102)
 From M3 on, a vertical's mock-up is part of its design file (`design/specs/verticals/`), and the owner's pick is quoted in that file's Reviews section, which each slice brief cites, in place of a quote in the journal. Point 2 is otherwise unchanged; outside a vertical's design (a shell part, a page template, a redesign) the pick is still quoted in the journal.
+
+## Amendment of 2026-12-03: one design pass per vertical (ADR-0072, S0215)
+Owner, 2026-12-03, in session (ADR-0072 decision 4): "one design pass per vertical (your 'what didn't work well' list, a mock-up, one UX + finance review and one technical review, your picks), then build with no further mock-up rounds. Small batches inside an approved design get none. Investments gets extra weight."
+- **Point 2** now reads, for a vertical: its screens are mocked up and shown once, in the vertical's design pass (PROCESS.md §3 "Vertical design review"), and its slices are then built to the owner's picks with no further mock-up rounds; a batch of slices inside the approved design gets none. Investments gets extra weight in its design pass.
+- **Unchanged:** point 1 (INV-33); point 2 for a large GUI design outside a vertical (a new page template or shell part, a redesign), with the pick quoted in the journal; the keyboard map on every mock-up.

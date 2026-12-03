@@ -2,7 +2,7 @@
 
 This record decides what v0.4.0 may ship without, and the gate that must hold before release.
 
-- **Status:** Accepted. Amended by ADR-0062 (2026-10-27): Share mode is cut, so it is no longer a release-blocking item. Amended by ADR-0064 (2026-10-27, applied in S0047): gate item 7's semaphore becomes the engine job queue. Note of 2026-10-29 (S0056): CAP-WS-TRUST becomes `deferred` (ADR-0040).
+- **Status:** Accepted. Amended by ADR-0062 (2026-10-27): Share mode is cut, so it is no longer a release-blocking item. Amended by ADR-0064 (2026-10-27, applied in S0047): gate item 7's semaphore becomes the engine job queue. Note of 2026-10-29 (S0056): CAP-WS-TRUST becomes `deferred` (ADR-0040). Amended on 2026-12-03 (ADR-0072, S0215): scope cut to parity; gate items 1 and 3 without counts or a dogfood window.
 - **Date:** 2026-10-24
 - **Deciders:** owner
 - **Area:** release, scope
@@ -58,3 +58,10 @@ Owner, on ADR-0064: "we go back to one engine doing one job at a time and massiv
 ## Note (2026-10-29): the desktop trust prompt leaves v0.4.0 (ADR-0040)
 
 Owner, 2026-10-29, in session: "I'd say, pause this feature. Mark it as something to be done later, and be done with it." (the full quote is in ADR-0040's amendment "no trust prompt on desktop in v0.4.0"). CAP-WS-TRUST, a release-blocking `planned` row until then, becomes `deferred` (not in v0.4.0's scope, blocks nothing). The four deferred `planned` capabilities and the release gate are unchanged.
+
+## Amendment of 2026-12-03: parity scope and the gate without counts or a dogfood window (ADR-0072, S0215)
+Owner, 2026-12-03, in session (ADR-0072 decisions 1-3): "v0.4.0 = v0.3's capabilities (switching ledgers included) without the review's findings. Anything beyond that (e.g. adopting folders, external ledgers, Locate, a hosted future) is deferred unless it fixes a finding or you ask for it in a vertical's design. The Query screen goes (the assistant replaces it; the SQL engine stays under dashboards and the assistant)." And: "v0.4.0 supports what v0.3 does (macOS, Windows, Linux, headless/self-hosted) at v0.3's level plus the fixes the review asked for (e.g. headless security). Extra depth beyond that (more Windows durability modes, drive-type detection, etc.) only if it fixes a finding or a user asks." And, on clearing writes: "your own daily use on your ledger, kept under git (so every write is a reviewable diff and reversible), replaces those counts and the window; the write-safety core and its tests stay unchanged." Answer: "Own use + git (Recommended)".
+- **Scope.** "Every `planned` row is release-blocking" now reads over a map cut to parity: the rows beyond v0.3 that fix no finding and are not in roadmap §1's plan are `deferred`, and the Query screen's rows are `cut`, citing ADR-0072 (S0215; the list is in `design/journal/S0215-replan-records.md`). The four deferred capabilities of this record are now `deferred` rows too. From the list "Release-blocking despite being proposed for deferral", Bring-in, the command palette and recents are deferred; partial dashboard runs, SQL over steps, reconcile-from-assistant, attach-intent and settling pending card alerts stay planned until their lanes' design passes judge them.
+- **Gate item 1** reads "every mutator promoted (ADR-0014 as amended on 2026-12-03: when its full-rigour slice lands)"; there is no per-mutator count or waiting period.
+- **Gate item 3** is replaced: the 4-week dogfood window, its month-end reconciliation, broker sync and zero-mismatch rule give way to the owner's own daily use on their ledger.
+- **Unchanged:** gate items 2 and 4-9 (the real-ledger write corpus with the oracle and D2 suites; the upgrade matrix from v0.2.2 by Copy; packaged builds on the three platforms; legal advice; the architecture checks and the 54k memory test; the mutation-score floor; the release notes), and the property and corpus suites at 54k of item 1.

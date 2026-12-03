@@ -875,12 +875,9 @@ Capability rows that write the ledger and that no row above cites, with why (BL-
 | `CAP-DATA-MULTIFILE` | machinery: ADR-0009 (where a mutator's insert lands: Fava's insert-entry options, else the default file) |
 | `CAP-DATA-BACKUPS` | machinery: ADR-0012 (the backup before each write and the save's rollback; the restore of a run's backup is ADR-0019's) |
 | `CAP-DATA-NEWER-REFUSE` | machinery: ADR-0019 ("restore backup of run X" puts back the bytes that run backed up) |
-| `CAP-DESK-AUTOUPDATE` | machinery: ADR-0019 (the rollback restores the pre-upgrade backup: the bytes that run backed up) |
 | `CAP-AI-PROPOSALS` | machinery: ADR-0038 (an AI proposal is previewed and confirmed through the one plan store; its ledger write is the mutator of what it proposes, CAP-AI-LEDGER-WRITES) |
-| `CAP-WS-IMPORT` | not built: ADR-0043 (the workspace archive is deferred to after v0.4.0; its row comes with the feature) |
-| `CAP-WS-BRING-IN` | pending: BL-0311 (copies an externally referenced ledger set into the workspace folder) |
 | `CAP-WS-MULTI-ROOT-COPY` | pending: BL-0311 (a copied workspace for another root ledger of the folder) |
-| `CAP-WS-SETTINGS` | pending: BL-0311 (hosts Bring in; whether its documents-folder field writes `option "documents"` through doc.documents-option is not specified) |
+| `CAP-WS-SETTINGS` | pending: BL-0311 (whether its documents-folder field writes `option "documents"` through doc.documents-option is not specified) |
 | `CAP-DATA-CURRENCY-UPGRADE` | pending: BL-0311 (the ISO-codes-are-cash migration: what it writes is not specified) |
 | `CAP-NOTIFY-STARTUP` | pending: BL-0311 (the startup gate runs consented migrations; whether one writes the ledger is not specified) |
 

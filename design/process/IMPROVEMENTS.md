@@ -951,3 +951,47 @@ Format:
 - Status: new.
 - Owner approval: "Yes, let'd do it. We'll also find ways to do retrospectives and cut out or improve process steps that don't yield much reward for the effort (if we are not doing so already as part of our process)" (2026-12-02, in session). Covers S0209.
 
+## IMP-0104: review weight by what the code does (S0215, 2026-12-03)
+- Trigger: the re-plan (ADR-0072): review rounds per slice had risen to 2.4 while 7 of 343 capabilities were built.
+- What changed: process (a loosening). PROCESS.md §3 review budget: each row has a weight. Full (verifier, red teams, fresh rounds, mutants) for code that writes ledger bytes, computes money or is a security surface; Light (tests, the automatic structure checks, one verifier round, a fix round only for a High or a false outcome) for everything else, tooling's stop rule read as its "false outcome". One architecture read per vertical replaces §4's area review every 5-8 slices. The structure checks stay strict on every weight; the safety core (INV-01, INV-22, INV-32, the data guards) is unchanged.
+- PROCESS.md section: §3 (review budget), §4.
+- Why: the independent review behind ADR-0072 found review rounds per slice rising (2.4) and robustness built ahead of need; ledger bytes, money and security are where a missed defect costs most.
+- Expected effect: fewer review rounds and less journal per Light slice, with no rise in escapes. Metric, at each reflection: verifier rounds per slice by weight, and escapes found later in Light slices.
+- Status: new.
+- Owner approval: "full rigour (verifier, red teams, fresh rounds, mutants) only for code that writes ledger bytes, computes money, or is a security surface. Everything else (read-only screens, UI parts, tooling): tests + the automatic structure checks + one verifier round, a fix round only for a High or a false outcome. One architecture read per vertical." (owner, 2026-12-03, in session, "Yes, as written (Recommended)"; ADR-0072 decision 5). Covers S0215.
+
+## IMP-0105: the standard way of working, operations then MCP then the human UI (S0215, 2026-12-03)
+- Trigger: ADR-0073's amendment of 2026-12-03.
+- What changed: process (a default order of work). PROCESS.md §3: a feature is built as operations with tests, then MCP exposure, then the human UI, preceded by or interleaved with the manual work and screens that must exist anyway; it is done only when both the AI path and the manual path work.
+- PROCESS.md section: §3.
+- Why: operations are the contract (ADR-0073); the owner can use a vertical through an agent as soon as its operations exist.
+- Expected effect: usable features earlier. Metric: days from a vertical's first slice to the owner's first use of it through an agent.
+- Status: new.
+- Owner approval: "By the way, the pattern of operations --> MCP --> Human UI seems useful to building most of the functionality for now and in the future. It should be our standard way of working (always preceded by and interleaved with whatever manual work and screens that need to anyway exist)" (owner, 2026-12-03, in session; ADR-0073 amendment). Covers S0215.
+
+## IMP-0106: one design pass per vertical, then no further mock-up rounds (S0215, 2026-12-03)
+- Trigger: the re-plan (ADR-0072): mock-up rounds per batch kept the owner in the loop on small UI steps.
+- What changed: process (a loosening). PROCESS.md §3 step 2 and roadmap §3.3: a vertical's screens are shown once, in its design pass; its slices then build to the owner's picks; batches inside the approved design get no mock-up. A large GUI design outside a vertical is still shown first (ADR-0071). ADR-0071 amendment of 2026-12-03.
+- PROCESS.md section: §3 step 2.
+- Why: one review of a vertical's whole design catches what per-batch mock-ups caught, at a fraction of the owner's time.
+- Expected effect: fewer owner touches per vertical. Metric: owner touches per vertical, and UI findings from the UX red team at parity.
+- Status: new.
+- Owner approval: "one design pass per vertical (your 'what didn't work well' list, a mock-up, one UX + finance review and one technical review, your picks), then build with no further mock-up rounds. Small batches inside an approved design get none. Investments gets extra weight." (owner, 2026-12-03, in session, "Yes, as written (Recommended)"; ADR-0072 decision 4). Covers S0215.
+
+## IMP-0107: no new process rules until 2027-01-14 (S0215, 2026-12-03)
+- Trigger: the re-plan (ADR-0072): process rules had grown with almost every slice.
+- What changed: process (a freeze). PROCESS.md §9: until 2027-01-14, six weeks from 2026-12-03, no rule, check, prompt line or step is added, tightenings included, except to fix a real escape.
+- PROCESS.md section: §9.
+- Why: let the lighter process run long enough to be measured.
+- Expected effect: process overhead per slice falls. Metric: IMP entries and new checks in the period (expected: only escape fixes), and journal size per slice.
+- Status: new.
+- Owner approval: "No new process rules for 6 weeks (except fixing a real escape)" (owner, 2026-12-03, in session, "Yes, as written (Recommended)"; ADR-0072 decision 5). Covers S0215.
+
+## IMP-0108: writes cleared by the owner's own use, not by counts and a window (S0215, 2026-12-03)
+- Trigger: the re-plan (ADR-0072): the per-kind write counts and waiting periods made calendar time a bottleneck, and nothing was in real use.
+- What changed: process (a loosening). PROCESS.md §10 and roadmap §3.1 R2a: a mutator is promoted for real ledgers when its full-rigour slice lands (shared-layer.md §10 C; `txn.add` and `data.undo` in S-W2); the owner's daily use on their ledger clears it; no write counts, waiting periods, clearance pages or final dogfood window. ADR-0014 and ADR-0043 amendments of 2026-12-03. The write-safety core and its tests are unchanged.
+- PROCESS.md section: §10.
+- Why: real use on the owner's ledger, where every write is a reviewable diff, is a stronger check than counted writes on copies.
+- Expected effect: the first agent writes on the real ledger after S-U2 instead of weeks later. Metric: write defects found in the owner's use, by mutator.
+- Status: new.
+- Owner approval: "your own daily use on your ledger, kept under git (so every write is a reviewable diff and reversible), replaces those counts and the window; the write-safety core and its tests stay unchanged." Answer: "Own use + git (Recommended)" (owner, 2026-12-03, in session; ADR-0072 decision 3); git is the owner's practice, not a product rule: "DO NOT refuse a folder that isn't under git. While using git is a good idea and recommended, that's the user's decision. We are not forcing them to keep their ledgers under git." (owner, 2026-12-03, ADR-0072 amendment). Covers S0215.
