@@ -589,7 +589,7 @@ Changing an existing shared file is a shared slice.
 
 | # | Slice | Kind / weight | Rows | Depends on | Estimate | The owner can then |
 |---|---|---|---|---|---|---|
-| 1 | **S-L Dev launcher** | tooling / Light | new BL (dev launch) | none | 0.5–1 d | Run one command, `python3 scripts/dev_launch.py --workspace <git-tracked copy>`. It refuses a folder that is not inside a git work tree and the live data folder. It starts the sidecar the way `launcher.py` does and serves the frontend through Vite on loopback, with `server.allowedHosts` on (Vite's default) and a dev-only plugin that puts the token in the page as `__FT_SHELL__`. It proxies `/api`, `/health` and `/mcp` and opens the browser. Agents never start or stop it (ADR-0065). |
+| 1 | **S-L Dev launcher** | tooling / Light | new BL (dev launch) | none | 0.5–1 d | Run one command, `python3 scripts/dev_launch.py --workspace <folder>`. It refuses only the live data folder (INV-24). Git is never required: keeping the ledger under git is recommended, and the user decides (owner, 2026-12-03). It starts the sidecar the way `launcher.py` does and serves the frontend through Vite on loopback, with `server.allowedHosts` on (Vite's default) and a dev-only plugin that puts the token in the page as `__FT_SHELL__`. It proxies `/api`, `/health` and `/mcp` and opens the browser. Agents never start or stop it (ADR-0065). |
 | 2 | **S-O Operations kernel** | backend / Light, plus the one architecture read for this layer | BL-0365, BL-0126 follow-up, ARCHITECTURE §2.2/§2.4 | none | 2–3 d | Nothing visible. `ledger.errors` and `workspace.version` run as operations, and `workspaces.current`, `query.schema` and `query.sql` exist. |
 | 3 | **S-U1 UI foundations** | frontend / Light; one mock-up together with S-U2 (ADR-0071), showing D7's key map and the diff tab at 400 px; owner's picks | BL-0102 (routing part), CAP-UI-MONEY-FORMAT, CAP-TXN-DEEPLINK (the link half), D4, D6, D7 | the mock-up; S-O; S-Q for AccountCombobox and the totals footer | 3–4 d | Workspace URLs. DataTable with the full key map, FilterBar, the drill-down link and chip, the number family and AccountCombobox, all shown in the gallery. Lanes A and B build their screens on them. |
 | 4 | **S-Q List reads + totals** | backend / Light; **Full for `transactions.totals`** (money; Beancount's sum as the oracle) | CAP-TXN-QUERY (server half), CAP-ACCT-TREE (list half), D6's totals | S-O | 2–3 d | `accounts.list` and `transactions.list` with paging and filters, and per-currency totals for a whole filter. Both lanes build on them, and agents can ask "how much did I spend on X" with exact totals. |
@@ -610,7 +610,7 @@ Changing an existing shared file is a shared slice.
 - **Phase 3:** the shared layer is done. Lane A continues and lane B starts. Lane B may start in phase 2 instead, while lane A waits on its design pass.
 
 **When the shared layer is done, the owner can:**
-- start v0.4 with one command on a git-tracked copy;
+- start v0.4 with one command on a copy of the ledger (under git if they choose);
 - let Claude Desktop answer questions;
 - add transactions through the agent with an explicit apply;
 - open any change from the agent's link, or from "Show in Activity" on an entry;
@@ -653,10 +653,7 @@ Next comes `reconcile.propose_fix` (`recon.proceed`), then the import, reconcile
 - (b) A toggle in the table header, remembered per table in scoped localStorage.
 - This is the owner's call. Recommend (a) until a real screen feels crowded.
 
-**Q7. A git reminder** (ADR-0072 decision 3).
-- (a) **None.** The launcher already refuses a folder that is not a git work tree.
-- (b) A band line in the app as well. It needs a read-only `.git` probe at open.
-- Recommend (a).
+**Q7. Git** (ADR-0072 decision 3). Decided by the owner, 2026-12-03, in session: "DO NOT refuse a folder that isn't under git. While using git is a good idea and recommended, that's the user's decision. We are not forcing them to keep their ledgers under git." So nothing in the app or the launcher requires or checks for git. The user docs recommend it. The activity trail, Undo and the backups (INV-01) are the app's own safety net.
 
 **Risks:**
 
