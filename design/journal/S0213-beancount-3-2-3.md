@@ -42,7 +42,7 @@
 3. "`amount.py`, `inventory.py`, `position.py` number code unchanged": `position.py` changes one rendering line (a currency-only `Cost`). No number code, and the engine does not render; the claim omitted it.
 4. Left out: `engine/tests/ledger/test_parity_corpus.py:307` `len(BEANCOUNT_OPTIONS) == 28` must become 29, and `test_an_option_no_case_sets_is_found` lists every option only the options case sets, so it gains `use_precise_interpolation`.
 5. Left out: `parity.EXAMPLE_PIN` (`test_the_example_generator_is_pinned`), which the example generator's change can move, and the mirror checksums of `parity/example*` with it.
-6. Left out: `scripts/tests/test_check_licences.py:768` reads the real `licences.allow.toml` and asserts version `3.2.0`: it moves with the allowlist.
+6. Left out: `scripts/tests/test_check_licences.py` reads the real `licences.allow.toml` in two places: `:768` asserts version `3.2.0`, and `EngineWiring.BEANCOUNT` (`:824`) bundles beancount at the allowlist's version (the draft listed this file's 3.2.0 strings as fakes to leave). Both move with the allowlist; the second was found by the meta-tests at the first hand-off commit (5 failures), not by reading.
 7. The draft's decision "Oracle environment moves with the engine" and the owner's option text "the legacy app and its oracle environment stay on 3.2.0" read differently at first sight. Decided below (D1).
 
 ### Decisions (agent; the verifier may challenge them)

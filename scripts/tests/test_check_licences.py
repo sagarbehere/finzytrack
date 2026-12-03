@@ -821,7 +821,7 @@ class EngineWiring(unittest.TestCase):
 
     TATSU = ("TatSu-LTS", "5.16.0", "BSD License")
 
-    BEANCOUNT = ("beancount", "3.2.0", "GPL-2.0-only")
+    BEANCOUNT = ("beancount", "3.2.3", "GPL-2.0-only")  # the pinned version: the committed config names it
 
     def run_main(self, engine: list[tuple[str, str, str]], backend: list[tuple[str, str, str]],
                  texts: dict[str, str] | None = None, backend_texts: dict[str, str] | None = None) -> int:
@@ -921,7 +921,7 @@ class EngineWiring(unittest.TestCase):
     def test_main_refuses_a_bundled_package_without_licence_text(self) -> None:
         # Verifier S0037 F1(b): must not pass.
         self.assertEqual(self.run_main([("lib", "1", "MIT")], [], {"lib": ""}), 1)
-        self.assertEqual(self.run_main([("lib", "1", "MIT")], []), 0)  # beancount 3.2.0 passes by its entry
+        self.assertEqual(self.run_main([("lib", "1", "MIT")], []), 0)  # beancount 3.2.3 passes by its entry
 
     def test_main_judges_the_engine_by_the_engine_list(self) -> None:
         # Must not pass: Apache-2.0 (only pending in the shared list) in the engine.
