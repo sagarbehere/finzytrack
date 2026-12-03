@@ -50,5 +50,18 @@ Written at base 560da13d (lane `lane/shared-fe`, `next` at eedb4266 merged in) b
 - **Population:** the pages are `ALL_PAGES` (seven areas and Settings after Query's removal); every one is routed under `/w/:ws/` by the same map, and the sidebar test counts eight links.
 
 ## Verifier
+- Round 1, head ddcaddd3: PASS WITH FINDINGS; no High, no false outcome, so no fix round (Light row, PROCESS.md §3 review budget). On the orchestrator's word the six Low findings join S0221's scope (the same mechanism, the next slice), each with its repro from the verifier's scratchpad.
+
+| ID | Severity | Class | Disposition |
+|---|---|---|---|
+| V1 | Low | c | The router matches paths case-insensitively, so `/w/<OPEN KEY IN UPPER CASE>/accounts` shows "another workspace" for the open one. S0221: strict, case-sensitive routes, with the verifier's `v1.test.ts` as the test. |
+| V2 | Low | c | Removing `!rehoming` in `AppShell.vue` survives every test. S0221: adds the verifier's `v2flash.test.ts`. |
+| V3 | Low | e | `/accounts/?search=x` (a trailing slash) rehomes to Dashboards and drops the query. S0221: a trailing slash names the same page. |
+| V4 | Low | e | After Enter on "Go to <page> in <workspace>" focus falls to `<body>` (INV-33). S0221: focus goes to the page's heading. |
+| V5 | Low | d | The gallery's sidebar specimen still lists Query (`GalleryPage.vue`). S0221: removed. |
+| V6 | Low | c | `workspaceRoutes.spec.ts` reaches the button with `focus()` rather than Tab. S0221: reached by Tab. |
+
+- **Deferred for lane A:** the built-app e2e of T1 (a move to another workspace's address with unsaved edits asks first) waits for the first built page that holds edits (lane A's Transactions draft); until then the real shell harness tests it (`workspaceRoutes.test.ts`).
 
 ## Retro
+- Build about 2 h, no fix round, 1 verifier round, findings 0H/0M/6L (moved to S0221). Cheaper gate: the shell harness should model a switch whose screen takes the page (A → null → B), which only the built-app e2e caught before hand-off. Process checks: `check_deferrals` 1 false positive (an ID reused across a lane and `next`, S0219's close).
