@@ -722,7 +722,7 @@ Next comes `reconcile.propose_fix` (`recon.proceed`), then the import, reconcile
 
 ### B. The owner's answers, 2026-12-03, in session (verbatim)
 
-- **UX proposals D1–D10:** "I am accepting all, but make sure that the review activity is easy and not cumbersome for the human user." Built into §6 under one rule: easy, not cumbersome (table below).
+- **UX proposals D1–D10:** "I am accepting all, but make sure that the review activity is easy and not cumbersome for the human user." Built into §6 under the owner's condition, easy and not cumbersome (table below).
 - **Amount colours:** "Keep v0.3 colours". `MoneyText` keeps green and red by sign, with the real minus sign. The rest of D4's number family stays (§6).
 - **Agent access:** "Off until switched on (Recommended)". The Settings switch "Allow AI agents" is off by default and shows the one-time Claude Desktop setup when turned on (ADR-0021; §4.2).
 - **Launch:** "A dev launcher script (Recommended)". This is S-L, the first slice. S-R is out of the shared layer (§8).
