@@ -342,4 +342,27 @@ describe('[CAP-NOTIFY-SERVER] [INV-10] [INV-33] data notices first, then advisor
     for (let i = 0; i < 4; i += 1) await nextTick()
     expect(document.activeElement).toBe(first)
   })
+
+  // S0212 verifier round 2 F1 (its V8, V9): a notice that goes while others are hidden is not a fold, so focus takes
+  // S0207's path, never "N more notices"
+  it('with notices still hidden, Dismiss gives focus to the notice that took its place @regression-guard', async () => {
+    const notices = createNotices()
+    for (const n of [1, 2, 3, 4, 5]) notices.show(notice(n))
+    mountBand(notices)
+    const dismiss = document.querySelectorAll<HTMLButtonElement>('button[aria-label="Dismiss"]')[0]
+    dismiss?.focus()
+    dismiss?.click()
+    for (let i = 0; i < 4; i += 1) await nextTick()
+    expect(document.activeElement?.closest('[role="status"]')?.textContent).toContain('Notice 2.')
+  })
+
+  it('with notices still hidden, a withdrawn notice that held focus gives it to the notice that took its place @regression-guard', async () => {
+    const notices = createNotices()
+    for (const n of [1, 2, 3, 4, 5]) notices.show(notice(n))
+    mountBand(notices)
+    document.querySelectorAll<HTMLButtonElement>('button[aria-label="Dismiss"]')[1]?.focus()
+    notices.withdraw('n2')
+    for (let i = 0; i < 4; i += 1) await nextTick()
+    expect(document.activeElement?.closest('[role="status"]')?.textContent).toContain('Notice 3.')
+  })
 })
