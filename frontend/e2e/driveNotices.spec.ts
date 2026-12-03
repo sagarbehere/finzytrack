@@ -1,0 +1,108 @@
+// [CAP-NOTIFY-SERVER] [CAP-DATA-ENGINE-JOBS] [INV-33] The open's drive notices in the shell (S0212, BL-0166; engine-jobs
+// §11): the shell's own wiring, from the answer that opened a workspace to the band. The answers are the contract's
+// (tests/unit/fixtures/boot.ts and switch.ts) with a drive notice added, served at the routes; keyboard only. The boot's
+// workspace shows its notice; a switch's screen takes it away; a switch that opens another workspace shows only that
+// one's; a switch that ends with the old workspace still open ("stayed") shows the old one's again (S0212 verifier F1).
+import type { Page } from '@playwright/test'
+
+import type { BootData, DriveNotice, SwitchData, WorkspacesData } from '../src/api/schemas'
+import { readyAnswer } from '../tests/unit/fixtures/boot'
+import { switchAnswers as S } from '../tests/unit/fixtures/switch'
+import { workspacesAnswers as W } from '../tests/unit/fixtures/workspaces'
+import { expect, test } from './harness/fixtures'
+import { shortcutKeys } from './keys'
+import { noLoadErrors } from './loadErrors'
+
+const META = { request_id: 'r', workspace_id: null, ledger_version: null, config_version: null }
+
+test.beforeEach(async ({ page }) => {
+  await noLoadErrors(page)
+})
+
+type Answer = BootData | SwitchData | WorkspacesData
+
+/** Serve `answers` for `method` at `path` (a glob), one per request, repeating the last. */
+async function serve(page: Page, method: string, path: string, answers: Answer[]): Promise<void> {
+  let n = 0
+  await page.route(path, async (route) => {
+    if (route.request().method() !== method) {
+      await route.fallback()
+      return
+    }
+    const answer = answers[Math.min(n, answers.length - 1)]
+    n += 1
+    await route.fulfill({ json: { data: answer, meta: META } })
+  })
+}
+
+// The server's words (`save_text`); the frontend shows the first sentence in bold, then the rest
+const USB: DriveNotice = {
+  key: 'save.best_effort_drive',
+  text:
+    "This drive (for example a USB stick or network share) can't replace files in one safe step. Finzytrack still " +
+    'keeps a backup of every save.',
+}
+const SHARE: DriveNotice = {
+  key: 'save.best_effort_share',
+  text: 'Your ledger is on a network drive. Finzytrack keeps the previous version in its backup on this computer.',
+}
+const USB_TITLE = "This drive (for example a USB stick or network share) can't replace files in one safe step."
+const SHARE_TITLE = 'Your ledger is on a network drive.'
+
+/** The boot's Personal (aaaa…) opened on a USB stick. */
+function bootOnUsb(): BootData {
+  if (readyAnswer.workspace === null) throw new Error('no workspace in the ready fixture')
+  return { ...readyAnswer, workspace: { ...readyAnswer.workspace, drive_notices: [USB] } }
+}
+
+/** The switch to Business (bbbb…) opened it on a network share. */
+function openedOnShare(): SwitchData {
+  const end = S.OPENED.end
+  if (end?.workspace == null) throw new Error('no opened workspace in the fixture')
+  return { ...S.OPENED, end: { ...end, workspace: { ...end.workspace, drive_notices: [SHARE] } } }
+}
+
+const notice = (page: Page, title: string) => page.getByRole('status').filter({ hasText: title })
+const active = (page: Page) => expect(page.getByRole('navigation', { name: 'Main' }).getByRole('link')).toHaveCount(9)
+
+async function switchToBusiness(page: Page): Promise<void> {
+  const { mod } = await shortcutKeys(page)
+  await page.keyboard.press(`${mod}+o`)
+  await expect(page.getByRole('dialog', { name: 'Workspaces' })).toBeVisible()
+  await expect(page.locator(':focus')).toContainText('Open now') // the rows are read; focus on the open one
+  await page.keyboard.press('ArrowDown')
+  await expect(page.locator(':focus')).toContainText('Business')
+  await page.keyboard.press('Enter')
+}
+
+test.describe('[CAP-NOTIFY-SERVER] [INV-33] the drive notices follow the workspace the shell shows', () => {
+  test("the boot's notice; a switch's screen takes it away; Stay brings it back", async ({ page }) => {
+    await serve(page, 'GET', '**/api/boot', [bootOnUsb()])
+    await serve(page, 'GET', '**/api/workspaces', [W.FOUR])
+    await serve(page, 'GET', '**/api/switch', [S.IDLE, S.ASSESSING])
+    await serve(page, 'POST', '**/api/workspaces/*/open', [S.ASSESSING])
+    await serve(page, 'POST', '**/api/switch/stay', [S.STAYED])
+    await page.goto('/accounts')
+    await active(page)
+    await expect(notice(page, USB_TITLE)).toHaveCount(1)
+    await switchToBusiness(page)
+    await expect(page.getByRole('main').getByRole('heading', { level: 1 })).toHaveText('Checking Business…')
+    await expect(notice(page, USB_TITLE)).toHaveCount(0)
+    await page.keyboard.press('Escape') // Stay (D1)
+    await active(page)
+    await expect(notice(page, USB_TITLE)).toHaveCount(1) // the stayed answer tells none; the shell kept Personal's
+  })
+
+  test("a switch that opens Business shows only Business's notice", async ({ page }) => {
+    await serve(page, 'GET', '**/api/boot', [bootOnUsb()])
+    await serve(page, 'GET', '**/api/workspaces', [W.FOUR])
+    await serve(page, 'GET', '**/api/switch', [S.IDLE, openedOnShare()])
+    await serve(page, 'POST', '**/api/workspaces/*/open', [S.OPENING])
+    await page.goto('/accounts')
+    await active(page)
+    await expect(notice(page, USB_TITLE)).toHaveCount(1)
+    await switchToBusiness(page)
+    await expect(notice(page, SHARE_TITLE)).toHaveCount(1)
+    await expect(notice(page, USB_TITLE)).toHaveCount(0)
+  })
+})

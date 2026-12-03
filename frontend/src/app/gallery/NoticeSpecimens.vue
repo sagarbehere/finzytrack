@@ -99,12 +99,14 @@ const DRIVE_WORDS = {
     "this computer. For full protection, keep your ledger on your computer's own disk.",
 }
 const usb = band(driveBandNotices('gallery', [{ key: 'save.best_effort_drive', text: DRIVE_WORDS.drive }]))
+// In the order the shell's band receives them (S0212 verifier Q1): the open's answer brings the drive notices, then
+// the load errors are read, then a focus check fails
 const share = band([
-  loadErrors,
   ...driveBandNotices('gallery', [
     { key: 'save.best_effort_windows', text: DRIVE_WORDS.windows },
     { key: 'save.best_effort_share', text: DRIVE_WORDS.share },
   ]),
+  loadErrors,
   failedCheck,
 ])
 
@@ -181,7 +183,8 @@ const copyKey = isApplePlatform() ? '⌘C' : 'Ctrl+C'
       </section>
       <section aria-labelledby="g-notices-share" class="overflow-hidden rounded-lg border border-border">
         <h4 id="g-notices-share" class="px-3 py-1.5 text-xs font-semibold text-muted-foreground">
-          A ledger on a Windows network share, with load errors and a failed check: "1 more notice"
+          A ledger on a Windows network share, then load errors and a failed check, in the shell's order: "1 more
+          notice"
         </h4>
         <NoticeStore :notices="share"><NoticeBand /></NoticeStore>
       </section>

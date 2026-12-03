@@ -1,7 +1,7 @@
 # S0212: the best-effort drive notice at open (M2 plan step 6c, BL-0166)
 
 ## Brief
-**Status:** hand-off. Written at base 1c21fd0e before any test or code (PROCESS.md §3 step 2), after `orient` on BL-0166, `drive_kind`, `best_effort_drive`, `BEST_EFFORT` and the notices. Input: the orchestrator's read-only draft brief (written at 64fd0c74); what it got wrong is listed under "The draft, checked" below.
+**Status:** hand-off; verifier round 1 answered (tests, docs and the gallery specimen), waiting for the owner's Q1 answer before landing. Written at base 1c21fd0e before any test or code (PROCESS.md §3 step 2), after `orient` on BL-0166, `drive_kind`, `best_effort_drive`, `BEST_EFFORT` and the notices. Input: the orchestrator's read-only draft brief (written at 64fd0c74); what it got wrong is listed under "The draft, checked" below.
 
 ### The owner's answers this slice builds (quoted verbatim; recorded on BL-0166's row)
 - Where "Don't show again" is kept (owner, 2026-12-02, in session): **"This session only"**: no stored choice and no new write; the notice returns at the next app start, so spec §11's "for this ledger" wording changes with the slice.
@@ -105,5 +105,12 @@ ADR-0071 / IMP-0082 asks for a canvas for a large GUI design (a vertical's scree
 - **Gallery:** the specimens "A ledger on a USB stick" and "A ledger on a Windows network share, with load errors and a failed check" in `NoticeSpecimens.vue`; screenshots (light and dark, Chromium and WebKit) in the session scratchpad `s0212-gallery/`.
 
 ## Verifier
+- Round 1, head 44164214: PASS WITH FINDINGS (0H/1M/1L, plus Q1 for the owner). The fixes change tests, docs and a gallery specimen only, so no further round follows (PROCESS.md §3 step 7).
+
+| ID | Severity | Class | Disposition |
+|---|---|---|---|
+| F1 | Medium | c | The AppShell watch that feeds `createDriveNotices` was untested: every fixture sent `drive_notices: []`, so making it a no-op survived. Added `frontend/e2e/driveNotices.spec.ts` (Chromium and WebKit, keyboard only, the contract's answers served with one notice added): boot ready shows A's notice, the switch's screen hides it, Stay ("stayed") brings it back, and a switch that opens B shows only B's. The mutant (`if (key === 'mutant') driveNotices.open(key, drives)`, by hand: the copy for `mutants.py` has no `node_modules`) fails all 4 runs; restored and checked clean. |
+| F2 | Low | a | After a window reload the kept list is gone, so a switch that ends "stayed" (or Stay after "needs the user") brings A back with no drive notice until A's next open. Dropped by stating it: engine-jobs §6.8 "Limit (drive notices)", indexed in §15; no code. Reason: "stayed" means the workspace was never closed, so the notice already showed in this window's session; a reload of the window is rare (the shell has no Reload of its own: ⌘R reads the data again). |
+| Q1 | (owner) | e | The band orders notices by arrival, so in the shell the drive notices come before the load errors, and a failed focus check can fall behind "1 more notice". Open with the owner; the order logic is unchanged. The gallery's share specimen now shows the shell's real arrival order (drive notices, load errors, the failed check); its e2e and the screenshots were updated. |
 
 ## Retro
