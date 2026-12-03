@@ -6,7 +6,6 @@ is named, so a held one refuses the copy with ADR-0062's words (INV-26)."""
 
 from __future__ import annotations
 
-import fcntl
 import hashlib
 import importlib.util
 import json
@@ -19,6 +18,7 @@ import pytest
 
 from app.platform.adapters.app_folder import AppFolder, prepare
 from app.platform.adapters.instance_lock import InstanceLock, take_instance_lock
+from tests.windows_pending import POSIX_SUPERVISION
 
 BACKEND = Path(__file__).resolve().parents[1]
 ENGINE_VENV = BACKEND.parent / "engine" / ".venv"
@@ -143,7 +143,12 @@ def test_the_v03_lock_is_named_only_for_v03s_layout(tmp_path: Path) -> None:
     assert module.legacy_locks(tmp_path / "books" / "main.beancount") == ()
 
 
+@pytest.mark.skipif(sys.platform == "win32", reason=POSIX_SUPERVISION)
 def test_a_held_v03_lock_refuses_the_copy_with_adr_0062s_words(tmp_path: Path) -> None:
+    if sys.platform == "win32":  # the mark skips it there; this line keeps the Windows type check
+        return
+    import fcntl  # POSIX only
+
     root = v03_install(tmp_path)
     before = tree(root)
     with (root / "data" / ".write.lock").open("rb+") as lock:
