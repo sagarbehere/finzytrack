@@ -12,6 +12,7 @@ S0234) is I/O. Regenerate in the same commit as any change to the table list (IN
 
 from __future__ import annotations
 
+import argparse
 import sys
 from pathlib import Path
 
@@ -33,7 +34,11 @@ def text() -> str:
 
 
 def main(argv: list[str]) -> int:
-    if "--stdout" in argv:
+    """An unknown argument is refused and `--help` prints the usage, both before anything is written (argparse exits
+    with 2 and 0)."""
+    ap = argparse.ArgumentParser(description="Write contracts/mirror-ddl.sql from the mirror build's table list.")
+    ap.add_argument("--stdout", action="store_true", help="print the snapshot instead of writing it")
+    if ap.parse_args(argv).stdout:
         sys.stdout.write(text())
     else:
         TARGET.write_text(text(), encoding="utf-8")

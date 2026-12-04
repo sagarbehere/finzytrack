@@ -65,5 +65,26 @@ Written at base 94b2e8ec before any edit (PROCESS.md §3 step 2), after `orient`
 - **Doc impact done:** shared-layer §5 (identity, the `unbalanced` row, the block's two fields, the totals' count) and §8 row 4; roadmap §1 S3; ARCHITECTURE §2.3 (`mirror` row); `design/specs/mirror/README.md` ("Transaction columns") and `surface.toml` → `surface.md`, `surface_gen.py`; `engine/CLAUDE.md` (the two regeneration commands, the new columns); the capability notes of CAP-TXN-QUERY, CAP-TXN-SUMMARY, CAP-TXN-STATUS; BL-0388, BL-0389 `in-progress`. `app.mirror.query`'s note on the widest view (31 columns; `tests/mirror/test_query.py` follows).
 
 ## Verifier
+- Round 1, head ba1a84d1: verifier PASS WITH FINDINGS (F1 Medium c; F2-F5 Low); finance red team PASS WITH FINDINGS (its F5, Low c, is the verifier's F2). No High, no wrong number; every disposition is tests, docs or tooling, so no fresh round (the orchestrator's ruling). Fix-round mutants on the changed lines (`s0234/r1.toml`): 3 tried, 3 killed (M1: the rebuild's load without `on_parse`; M3: the rebuild publishing `keys={}`; `off_by`'s `>` made `>=`).
+
+Verifier:
+
+| ID | Severity | Class | Disposition |
+|---|---|---|---|
+| F1 | Medium | c | Nothing checked the key digests the rebuild after a save publishes (mutants M1, M3 survived). Adopted the verifier's tests as `test_transaction_columns.py::test_the_rebuilds_load_fills_the_same_parse_keys_as_the_open` and `test_rebuild.py::test_the_rebuilds_mirror_carries_the_parse_keys`, and added the brief's corpus check `test_the_open_and_the_rebuild_find_the_same_parse_keys_on_every_corpus_root` (46 of 52 roots compared; 6 the open refuses); M1 and M3 killed. |
+| F2 | Low | c | `off_by`'s `>` made `>=` survived. Adopted `test_a_second_commodity_exactly_at_its_tolerance_is_not_listed`; killed. |
+| F3 | Low | d | shared-layer §5's totals shape lacked `unbalanced`; added. |
+| F4 | Low | e | The contract types `unbalanced` as `boolean \| null` while the server refuses `false`: BL-0397 (consumer S0226) and one line in §5's filter row; the product model is unchanged here (a change would need a fresh Full round). BL-0396, offered for it, was taken by the lane meanwhile. |
+| F5 | Low | e | `gen_mirror_ddl.py` ignored unknown arguments (`--stdot`, `--help` wrote the file). It parses with argparse now (unknown refused with 2, `--help` exits 0, nothing written); `test_generator_writers.py` holds both scripts to it (the checksums script already refused). |
+
+Finance red team:
+
+| ID | Severity | Class | Disposition |
+|---|---|---|---|
+| F5 | Low | c | = verifier F2, fixed there. |
+
+- **Note for S-U2** (no change here): one `key_digest` can name two rows, since two entries written alike share a key and a plugin's copy keeps its source's digest; S-U2's `decideSave` must allow for it (the orchestrator carries it to S-U2's brief).
 
 ## Retro
+- Build about 330 min (the write mode, the parse-key plumbing through both loads and the publish, the oracle's twins corpus, the row-by-row checksum review), fix about 35 min, 1 verifier round plus the finance red team, findings 0H/1M/5L (F1 Medium c; F2-F5 and red team F5 Low). Cheaper gate: the brief listed "the rebuild's real load and the open's overlay load give the same parse keys on the corpus ledgers" as an acceptance test, and the hand-off shipped only a one-ledger form over `port.real_load`, not the rebuild's own `_real_load` nor its published mirror; a hand-off check that each brief-listed acceptance test exists under its words would have caught F1. Process checks: concept counters 2 catches (a tolerance comparison outside its home; a second marker) / 0 false positive, money-dates 1 catch (a JSON decode without `parse_float`) / 0, retired terms 1 catch (a stale allowlist entry) / 0, generated 0 / 0, invariants 0 / 0, capabilities 0 / 0, push gate 0 / 0.
+- For the owner's batch: list rows now carry the digest that ties them to an AI proposal's entries, transactions are told apart exactly (even plugin-made twins), and lists and totals show which transactions Beancount says do not balance and by how much, all checked against Beancount's own results.

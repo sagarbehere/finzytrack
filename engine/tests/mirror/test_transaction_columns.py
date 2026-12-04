@@ -19,10 +19,13 @@ import pytest
 from beancount.ops.validation import ValidationError
 
 from ledger_engine.ledger import beancount_port as port
-from ledger_engine.ledger import overlay
+from ledger_engine.ledger import load_failure, overlay, rebuild
 from ledger_engine.ledger.core import entry_keys
+from ledger_engine.ledger.policy import DESKTOP
 from ledger_engine.mirror.core import rows as row_builders
 from ledger_engine.mirror.core import schema
+from tests.ledger import parity
+from tests.mirror import checksums
 
 from .support import STAMP, TODAY, build_text, load_root, rows, write_ledger
 
@@ -240,3 +243,51 @@ def test_a_commodity_without_an_inferred_tolerance_is_held_to_the_default(tmp_pa
         + '2021-05-10 * "fx"\n  Expenses:Food  10 EUR @ 1.105 USD\n  Assets:Bank  -11 USD\n',
     )
     assert marks(con) == [("fx", [{"commodity": "USD", "residual": "0.050", "tolerance": "0.01"}])]
+
+
+def test_the_rebuilds_load_fills_the_same_parse_keys_as_the_open(tmp_path: Path) -> None:
+    """S0234 round 1 (verifier F1): the rebuild after every save loads through `rebuild._real_load` (`Ports.load`'s
+    default); the keys it fills feed the published mirror and must equal the open's."""
+    root = write_ledger(tmp_path / "l", OPEN + LUNCH, {})
+    keys: dict[Any, str | None] = {}
+    rebuild._real_load(str(root), [], keys)  # pyright: ignore[reportPrivateUsage]
+    opened = load_root(root)
+    assert len(opened.keys) == 1
+    assert keys == opened.keys
+
+
+def test_the_open_and_the_rebuild_find_the_same_parse_keys_on_every_corpus_root(tmp_path: Path) -> None:
+    """The brief's corpus check: on every corpus root of the mirror checksums (`checksums.roots`) both loads parse
+    alike, place by place. A root either load refuses, or Beancount's own load raises on, has no keys to compare."""
+    compared = 0
+    refused: list[str] = []
+    for r in checksums.roots(tmp_path):
+        checksums.forget_copied_modules()
+        with parity.fresh_plugins(r.folder):
+            opened = overlay.load(str(r.root), {}, DESKTOP)
+            if not isinstance(opened, overlay.Loaded):
+                continue
+            keys: dict[Any, str | None] = {}
+            try:
+                rebuild._real_load(str(r.root), [], keys)  # pyright: ignore[reportPrivateUsage]
+            except Exception as e:  # Beancount's own load raising on the root: the rebuild refuses it
+                if not (isinstance(e, port.EncryptedFileMet) or load_failure.beancounts(e)):
+                    raise
+                refused.append(r.case)
+                continue
+        assert keys == opened.keys, r.case
+        compared += 1
+    assert compared >= 40, (compared, refused)
+
+
+def test_a_second_commodity_exactly_at_its_tolerance_is_not_listed(tmp_path: Path) -> None:
+    """S0234 round 1 (verifier F2, red team F5): Beancount's `Inventory.is_small` lists a commodity only when its
+    residual is beyond the tolerance. USD here: tolerance max(0.0005 from 5.005, 0.005 from -5.00) = 0.005, residual
+    5.005 - 5.00 = 0.005: equal, so within."""
+    con = build_text(
+        tmp_path,
+        OPEN
+        + '2021-05-10 * "eq"\n  Expenses:Food  10.10 EUR\n  Assets:Bank  -10.00 EUR\n'
+        + "  Expenses:Fees  5.005 USD\n  Assets:Card  -5.00 USD\n",
+    )
+    assert marks(con) == [("eq", [{"commodity": "EUR", "residual": "0.10", "tolerance": "0.005"}])]

@@ -1109,3 +1109,18 @@ def test_S0102_r1_an_include_its_observation_found_to_be_a_fifo_is_never_loaded(
     os.mkfifo(inc)
     with pytest.raises(OSError, match="not a regular file"):
         go(rebuild.Ports(), hint, FakeJob())
+
+
+def test_the_rebuilds_mirror_carries_the_parse_keys(root: Path, cache: Path) -> None:
+    """S0234 round 1 (verifier F1): the mirror the rebuild after a save publishes carries each transaction's key
+    digest, the same the open's load gives (`design/specs/mirror/README.md` "Transaction columns")."""
+    a = go(rebuild.Ports(), hint_of(root), FakeJob())
+    assert isinstance(a.published, pb.Published)
+    con = sqlite3.connect(f"file:{mirror(cache) / a.published.gen.name}?mode=ro", uri=True)
+    got = [r[0] for r in con.execute("SELECT DISTINCT transaction_key_digest FROM m_postings")]
+    con.close()
+    loaded = overlay.load(str(root), {}, DesktopPolicy())
+    assert isinstance(loaded, overlay.Loaded)
+    assert got == list(loaded.keys.values())
+    assert got[0] is not None
+    assert len(got[0]) == 64
