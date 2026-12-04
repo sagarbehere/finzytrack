@@ -87,7 +87,7 @@ Verifier:
 | F1 | High | a | The hunks counted lines at `\n` but printed them with `str.splitlines`, which also breaks at a form feed, a vertical tab, U+001C-001E, U+0085, U+2028, U+2029 and a lone CR, so one such character before the change showed an old line as added, dropped the new transaction's last posting and printed a false "No newline". `diff._lines` now splits at `\n` only, the docstring says so; adopted `test_diff_separators.py`, `test_diff_line_ends.py` (the red team's) and `test_a_page_break_before_the_change_leaves_the_diff_the_plans` (real engine). |
 | F2 | Low | c | `PlanStore.expires_at` was untested: adopted as `tests/platform/test_plan_expiry.py`. |
 | F3 | Medium | c | BL-0404: the sequence model's reach check passed or failed by test order in the process. Two targeted rules (`crash_prepared_preview`, `crash_recover`) reach `crash:preview` and `crash:recover` at a step drawn within each job's real length; `LENGTH["preview"]` 8 to 7; `test_a_crash_drawn_by_the_targeted_rules_always_lands_inside_its_job`. No assertion weakened. BL-0404 corrected (its suspected cause was wrong) and closed. |
-| F4 | Low | d | engine-jobs' preview-refused row now names `VALIDATION_FAILED` and its words. |
+| F4 | Low | d | engine-jobs' preview-refused row now names `VALIDATION_FAILED` and its words (in prose: the reference has no `msg:code.VALIDATION_FAILED` key, which `test_engine_job_texts_spec.py` caught in the fix round's suite). |
 
 Data-safety red team:
 
