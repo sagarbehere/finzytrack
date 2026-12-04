@@ -133,7 +133,6 @@ def transaction_balance(transaction: port.Transaction, options: port.OptionsMap)
     return port.check_transaction(transaction.postings, options)
 
 
-# @concept balance-check
 def off_by(check: port.TransactionCheck) -> tuple[tuple[str, Decimal, Decimal], ...]:
     """`(commodity, residual, tolerance)` for each commodity whose residual is beyond its tolerance, by commodity: the
     ones that make the check unbalanced, as Beancount's `Inventory.is_small` decides (a commodity's own tolerance,
