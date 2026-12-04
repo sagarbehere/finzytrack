@@ -339,7 +339,7 @@
                 "anyOf": [
                   {
                     "items": {
-                      "$ref": "#/$defs/ProposalEntry"
+                      "$ref": "#/$defs/RecordedEntry"
                     },
                     "type": "array"
                   },
@@ -359,7 +359,7 @@
               },
               "net_effect": {
                 "items": {
-                  "$ref": "#/$defs/NetEffect"
+                  "$ref": "#/$defs/RecordedDelta"
                 },
                 "title": "Net Effect",
                 "type": "array"
@@ -430,150 +430,6 @@
             "title": "ChangedFile",
             "type": "object"
           },
-          "EntryOld": {
-            "additionalProperties": false,
-            "description": "A changed entry's earlier values: only the fields that changed are set; the others are null (every field is\nnamed: an answer's model carries no defaults, ADR-0038 amendment).",
-            "properties": {
-              "date": {
-                "anyOf": [
-                  {
-                    "type": "string",
-                    "x-ft-type": "CivilDate"
-                  },
-                  {
-                    "type": "null"
-                  }
-                ],
-                "title": "Date"
-              },
-              "flag": {
-                "anyOf": [
-                  {
-                    "type": "string"
-                  },
-                  {
-                    "type": "null"
-                  }
-                ],
-                "title": "Flag"
-              },
-              "payee": {
-                "anyOf": [
-                  {
-                    "type": "string",
-                    "x-ft-type": "UntrustedText"
-                  },
-                  {
-                    "type": "null"
-                  }
-                ],
-                "title": "Payee"
-              },
-              "narration": {
-                "anyOf": [
-                  {
-                    "type": "string",
-                    "x-ft-type": "UntrustedText"
-                  },
-                  {
-                    "type": "null"
-                  }
-                ],
-                "title": "Narration"
-              },
-              "postings": {
-                "anyOf": [
-                  {
-                    "items": {
-                      "$ref": "#/$defs/EntryPosting"
-                    },
-                    "type": "array"
-                  },
-                  {
-                    "type": "null"
-                  }
-                ],
-                "title": "Postings"
-              }
-            },
-            "required": [
-              "date",
-              "flag",
-              "payee",
-              "narration",
-              "postings"
-            ],
-            "title": "EntryOld",
-            "type": "object"
-          },
-          "EntryPosting": {
-            "additionalProperties": false,
-            "description": "One posting of an entry, as the review's table shows it: the units amount as the ledger's text (INV-06), as\nBeancount booked it (an amount left out shows the amount it filled in); both null when the posting has none.",
-            "properties": {
-              "account": {
-                "title": "Account",
-                "type": "string",
-                "x-ft-type": "UntrustedText"
-              },
-              "amount": {
-                "anyOf": [
-                  {
-                    "type": "string",
-                    "x-ft-type": "Money"
-                  },
-                  {
-                    "type": "null"
-                  }
-                ],
-                "title": "Amount"
-              },
-              "commodity": {
-                "anyOf": [
-                  {
-                    "type": "string"
-                  },
-                  {
-                    "type": "null"
-                  }
-                ],
-                "title": "Commodity"
-              }
-            },
-            "required": [
-              "account",
-              "amount",
-              "commodity"
-            ],
-            "title": "EntryPosting",
-            "type": "object"
-          },
-          "NetEffect": {
-            "additionalProperties": false,
-            "description": "How much one account's balance in one commodity changes if the plan is applied (computed in the engine with\n`Decimal`, §2.4 item 1). Example: a 45.00 USD dinner paid by card is `Expenses:Food +45.00 USD` and\n`Liabilities:Card -45.00 USD`.",
-            "properties": {
-              "account": {
-                "title": "Account",
-                "type": "string",
-                "x-ft-type": "UntrustedText"
-              },
-              "commodity": {
-                "title": "Commodity",
-                "type": "string"
-              },
-              "delta": {
-                "title": "Delta",
-                "type": "string",
-                "x-ft-type": "Money"
-              }
-            },
-            "required": [
-              "account",
-              "commodity",
-              "delta"
-            ],
-            "title": "NetEffect",
-            "type": "object"
-          },
           "Party": {
             "additionalProperties": false,
             "description": "Who proposed or applied a change: the window, an outside agent or the assistant, with its name as it claimed it\nand its conversation, if any.",
@@ -620,9 +476,37 @@
             "title": "Party",
             "type": "object"
           },
-          "ProposalEntry": {
+          "RecordedDelta": {
             "additionalProperties": false,
-            "description": "One entry the plan adds, changes or removes (the module's docstring). Example: adding a 45.00 USD dinner paid by\ncard is `{change: added, date: 2026-12-03, flag: *, payee: \"Corner Bistro\", narration: \"Dinner\", postings:\n[Expenses:Food 45.00 USD, Liabilities:Card -45.00 USD], old: null}`.",
+            "description": "How much one balance moved, as the record holds it (its commodity untrusted).",
+            "properties": {
+              "account": {
+                "title": "Account",
+                "type": "string",
+                "x-ft-type": "UntrustedText"
+              },
+              "commodity": {
+                "title": "Commodity",
+                "type": "string",
+                "x-ft-type": "UntrustedText"
+              },
+              "delta": {
+                "title": "Delta",
+                "type": "string",
+                "x-ft-type": "Money"
+              }
+            },
+            "required": [
+              "account",
+              "commodity",
+              "delta"
+            ],
+            "title": "RecordedDelta",
+            "type": "object"
+          },
+          "RecordedEntry": {
+            "additionalProperties": false,
+            "description": "An entry a change added, as its record holds it (the `Proposal`'s entry, its flag and commodities untrusted).",
             "properties": {
               "change": {
                 "enum": [
@@ -655,7 +539,8 @@
               },
               "flag": {
                 "title": "Flag",
-                "type": "string"
+                "type": "string",
+                "x-ft-type": "UntrustedText"
               },
               "payee": {
                 "anyOf": [
@@ -692,20 +577,10 @@
               },
               "postings": {
                 "items": {
-                  "$ref": "#/$defs/EntryPosting"
+                  "$ref": "#/$defs/RecordedPosting"
                 },
                 "title": "Postings",
                 "type": "array"
-              },
-              "old": {
-                "anyOf": [
-                  {
-                    "$ref": "#/$defs/EntryOld"
-                  },
-                  {
-                    "type": "null"
-                  }
-                ]
               }
             },
             "required": [
@@ -718,10 +593,51 @@
               "narration",
               "tags",
               "links",
-              "postings",
-              "old"
+              "postings"
             ],
-            "title": "ProposalEntry",
+            "title": "RecordedEntry",
+            "type": "object"
+          },
+          "RecordedPosting": {
+            "additionalProperties": false,
+            "description": "A posting of a recorded entry: its account and commodity as the record's text (untrusted: a record is a file\nanother program could write, and the sidecar judges no commodity syntax, S0238 round 2), its amount as `Money`.",
+            "properties": {
+              "account": {
+                "title": "Account",
+                "type": "string",
+                "x-ft-type": "UntrustedText"
+              },
+              "amount": {
+                "anyOf": [
+                  {
+                    "type": "string",
+                    "x-ft-type": "Money"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "title": "Amount"
+              },
+              "commodity": {
+                "anyOf": [
+                  {
+                    "type": "string",
+                    "x-ft-type": "UntrustedText"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "title": "Commodity"
+              }
+            },
+            "required": [
+              "account",
+              "amount",
+              "commodity"
+            ],
+            "title": "RecordedPosting",
             "type": "object"
           }
         },

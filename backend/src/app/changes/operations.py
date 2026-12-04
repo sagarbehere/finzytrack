@@ -31,9 +31,8 @@ from pydantic import BaseModel, Field
 
 from app.domain.errors import DomainError
 from app.ops.context import OpContext
-from app.ops.fields import Untrusted
+from app.ops.fields import CivilDate, Money, Untrusted
 from app.ops.op import Op
-from app.ops.proposal import EntryPosting, NetEffect, ProposalEntry
 from app.platform.errors import ErrorCode
 from app.platform.plans import PlanCaller
 from app.platform.trail import CHANGE_ID_PATTERN, PendingRecord
@@ -50,6 +49,9 @@ __all__ = [
     "ChangedFile",
     "GetChange",
     "Party",
+    "RecordedDelta",
+    "RecordedEntry",
+    "RecordedPosting",
 ]
 
 MAX_KEYS: Final = 1000
@@ -87,6 +89,38 @@ class Party(BaseModel, frozen=True, extra="forbid"):
     conversation: Untrusted | None
 
 
+class RecordedPosting(BaseModel, frozen=True, extra="forbid"):
+    """A posting of a recorded entry: its account and commodity as the record's text (untrusted: a record is a file
+    another program could write, and the sidecar judges no commodity syntax, S0238 round 2), its amount as `Money`."""
+
+    account: Untrusted
+    amount: Money | None
+    commodity: Untrusted | None
+
+
+class RecordedEntry(BaseModel, frozen=True, extra="forbid"):
+    """An entry a change added, as its record holds it (the `Proposal`'s entry, its flag and commodities untrusted)."""
+
+    change: Literal["added", "changed", "removed"]
+    key_digest: str
+    content_hash: str | None
+    date: CivilDate
+    flag: Untrusted
+    payee: Untrusted | None
+    narration: Untrusted
+    tags: list[Untrusted]
+    links: list[Untrusted]
+    postings: list[RecordedPosting]
+
+
+class RecordedDelta(BaseModel, frozen=True, extra="forbid"):
+    """How much one balance moved, as the record holds it (its commodity untrusted)."""
+
+    account: Untrusted
+    commodity: Untrusted
+    delta: Money
+
+
 class ChangedFile(BaseModel, frozen=True, extra="forbid"):
     """A file the change writes, with the SHA-256 of its bytes before and after."""
 
@@ -106,9 +140,9 @@ class ChangeRecord(BaseModel, frozen=True, extra="forbid"):
     op: Untrusted
     mutator: Untrusted
     files: list[ChangedFile]
-    entries: list[ProposalEntry] | None
+    entries: list[RecordedEntry] | None
     accounts: list[Untrusted]
-    net_effect: list[NetEffect]
+    net_effect: list[RecordedDelta]
     acknowledged_error_keys: list[Untrusted]
     plan_id: Untrusted
     preview_hash: Untrusted
@@ -141,7 +175,7 @@ def record_of(r: PendingRecord) -> ChangeRecord:
         entries=None
         if r.entries is None
         else [
-            ProposalEntry(
+            RecordedEntry(
                 change="added",
                 key_digest=e.key_digest,
                 content_hash=e.content_hash,
@@ -151,13 +185,14 @@ def record_of(r: PendingRecord) -> ChangeRecord:
                 narration=e.narration,
                 tags=list(e.tags),
                 links=list(e.links),
-                postings=[EntryPosting(account=p.account, amount=p.amount, commodity=p.commodity) for p in e.postings],
-                old=None,
+                postings=[
+                    RecordedPosting(account=p.account, amount=p.amount, commodity=p.commodity) for p in e.postings
+                ],
             )
             for e in r.entries
         ],
         accounts=list(r.accounts),
-        net_effect=[NetEffect(account=d.account, commodity=d.commodity, delta=d.delta) for d in r.net_effect],
+        net_effect=[RecordedDelta(account=d.account, commodity=d.commodity, delta=d.delta) for d in r.net_effect],
         acknowledged_error_keys=list(r.acknowledged),
         plan_id=r.plan_id,
         preview_hash=r.preview_hash,

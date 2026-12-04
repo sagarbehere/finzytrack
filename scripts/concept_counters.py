@@ -247,8 +247,8 @@ REVIEWED: dict[Site, str] = {
         "is never read from it in the sidecar: the mirror's SQL compares it cast, as the amounts it bounds"
     ),
     Site("app.platform.trail", "<module>", "number-parsing", "a regex on written numbers"): (
-        "`AMOUNT` is the shape a trail record's amount must have to reach an agent bare as `Money` (the mirror's plain "
-        "notation; S0238 round 1, SF2): a record that fails it is unreadable; no number is read from it"
+        "`AMOUNT` compiles the wire's one plain-notation shape (`app.domain.money.PLAIN_NOTATION`) that a trail "
+        "record's amount must have to reach an agent bare as `Money` (S0238 rounds 1-2): no number is read from it"
     ),
     Site("app.transactions.totals", "<module>", "account-kinds", "a list of root names"): (
         "`KIND_ORDER` is the order the totals list the mirror's canonical kinds in (S0231); the kind itself is the "

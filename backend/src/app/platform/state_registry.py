@@ -56,7 +56,9 @@ REGISTRY: tuple[StateEntry, ...] = (
         "PlanStore",
         "UserContainer",  # ARCHITECTURE §2.5: keyed by workspace; S0117
         "per class (the window's, the AI callers'; S0238) at most PlanPolicy.max_plans / ai_max_plans write plans "
-        "plus the ones an apply has claimed (at most the queue's jobs; S0238 round 1) "
+        "plus the ones an apply has claimed (S0238 round 1; stated limit, round 2 F6: the claims are bounded only by "
+        "the queue, QueuePolicy.max_queued 64 waiting plus 1 running, so at most 65 claimed plans' new texts outside "
+        "the byte budgets; each apply holds its caller's request open, the window's one at a time in practice) "
         "(each its files' texts, hashes and splices and its binding's texts, never entries), their texts at most "
         "PlanPolicy.max_text_bytes / ai_max_text_bytes together plus each class's newest plan's (one engine answer, "
         "under the protocol's 256 MiB guard; S0120), each for at most PlanPolicy.ttl after the preview made it; one "

@@ -711,3 +711,23 @@ def test_an_apply_whose_plan_another_apply_took_meanwhile_answers_that_change(
     monkeypatch.setattr(applies_module, "confirm_checks", meanwhile)
     assert rig.apply(p) == Applied("c-other", "applied")
     assert rig.saves() == 0
+
+
+# -- S0238 round 2 ------------------------------------------------------------------------------------------------
+
+
+def test_a_repeat_after_the_memory_forgot_says_not_applied_not_not_found(rig: ApplyRig) -> None:
+    """R2-2 (the verifier's test): the plan store still knows the change this session issued here; with no record in
+    the trail its job wrote none, so nothing was saved."""
+    rig.memory = ChangeMemory(max_ended=1)
+    rig.applies = dataclasses.replace(rig.applies, memory=rig.memory)
+    p = rig.propose()
+    rig.generation += 1  # refused in the job (PREVIEW_STALE) after the take: nothing recorded, nothing saved
+    assert code(rig.apply(p)) == ErrorCode.PREVIEW_STALE
+    rig.memory.queued("ws-other", "x")  # another change ends: the memory (bound 1) forgets the first
+    assert rig.memory.start("ws-other", "x")
+    rig.memory.end("ws-other", "x", "applied", None)
+    again = rig.apply(p)
+    assert isinstance(again, Applied)
+    assert again.status == "not_applied"
+    assert rig.saves() == 0

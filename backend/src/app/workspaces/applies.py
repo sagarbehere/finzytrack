@@ -289,8 +289,13 @@ class WorkspaceApplies:
         return self._answer(key, change_id)
 
     def _answer(self, key: str, change_id: str) -> Applied | DomainError:
+        """A repeat's answer for a change the plan store says this session issued here (S0238 round 2, R2-2): when
+        the memory has forgotten it and the trail has no record of it, its job never wrote one, so nothing was
+        saved: `not_applied`, never "not found"."""
         known = self.status(key, change_id)
-        return known if isinstance(known, DomainError) else Applied(change_id, known.status)
+        if isinstance(known, DomainError):
+            return Applied(change_id, "not_applied") if known.code == ErrorCode.CHANGE_NOT_FOUND else known
+        return Applied(change_id, known.status)
 
     def _work(
         self,

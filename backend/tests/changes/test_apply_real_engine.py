@@ -176,3 +176,27 @@ def test_rt1_a_saved_dinner_whose_folder_cannot_be_read_is_unknown(copy: main.Us
     finally:
         activity.chmod(0o700)
     assert got.status == "unknown"
+
+
+@pytest.mark.op("changes.get")
+def test_rt5_a_change_in_a_long_commodity_reads_back_with_its_record(copy: main.UserContainer, tmp_path: Path) -> None:
+    """S0238 round 2 (R2-1, F5; the data-safety red team's repro): a change saved in a commodity Beancount takes
+    (36 characters) is recorded and read back with its record, the commodity wrapped as text."""
+    key = copy.current_workspace().key
+    assert key is not None
+    long = "VANGUARD_TOTAL_STOCK_MARKET_IDX_FUND"
+    d = dinner(copy, key)
+    d["postings"] = [
+        {**d["postings"][0], "commodity": long},
+        {**d["postings"][1], "amount": "-45.00", "commodity": long},
+    ]
+    plan = call(copy, "transactions.add", key, d).envelope.data
+    acks = [e.key for e in plan.new_errors]
+    args = {"plan_id": plan.plan_id, "preview_hash": plan.preview_hash, "acknowledged_error_keys": acks}
+    applied = call(copy, "changes.apply", key, args).envelope.data
+    assert applied.status == "applied"
+    copy.changes._flights.clear()  # pyright: ignore[reportPrivateUsage] (the memory gone, as after a restart)
+    got = call(copy, "changes.get", key, {"change_id": applied.change_id}).envelope.data
+    assert got.status == "applied"
+    assert got.change is not None
+    assert {d.commodity for d in got.change.net_effect} == {long}

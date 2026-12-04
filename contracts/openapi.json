@@ -1654,7 +1654,7 @@
             "anyOf": [
               {
                 "items": {
-                  "$ref": "#/components/schemas/ProposalEntry"
+                  "$ref": "#/components/schemas/RecordedEntry"
                 },
                 "type": "array"
               },
@@ -1678,7 +1678,7 @@
           },
           "net_effect": {
             "items": {
-              "$ref": "#/components/schemas/NetEffect"
+              "$ref": "#/components/schemas/RecordedDelta"
             },
             "title": "Net Effect",
             "type": "array"
@@ -5888,6 +5888,170 @@
           "making"
         ],
         "title": "QuitData",
+        "type": "object"
+      },
+      "RecordedDelta": {
+        "additionalProperties": false,
+        "description": "How much one balance moved, as the record holds it (its commodity untrusted).",
+        "properties": {
+          "account": {
+            "title": "Account",
+            "type": "string",
+            "x-ft-type": "UntrustedText"
+          },
+          "commodity": {
+            "title": "Commodity",
+            "type": "string",
+            "x-ft-type": "UntrustedText"
+          },
+          "delta": {
+            "title": "Delta",
+            "type": "string",
+            "x-ft-type": "Money"
+          }
+        },
+        "required": [
+          "account",
+          "commodity",
+          "delta"
+        ],
+        "title": "RecordedDelta",
+        "type": "object"
+      },
+      "RecordedEntry": {
+        "additionalProperties": false,
+        "description": "An entry a change added, as its record holds it (the `Proposal`'s entry, its flag and commodities untrusted).",
+        "properties": {
+          "change": {
+            "enum": [
+              "added",
+              "changed",
+              "removed"
+            ],
+            "title": "Change",
+            "type": "string"
+          },
+          "content_hash": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Content Hash"
+          },
+          "date": {
+            "title": "Date",
+            "type": "string",
+            "x-ft-type": "CivilDate"
+          },
+          "flag": {
+            "title": "Flag",
+            "type": "string",
+            "x-ft-type": "UntrustedText"
+          },
+          "key_digest": {
+            "title": "Key Digest",
+            "type": "string"
+          },
+          "links": {
+            "items": {
+              "type": "string",
+              "x-ft-type": "UntrustedText"
+            },
+            "title": "Links",
+            "type": "array"
+          },
+          "narration": {
+            "title": "Narration",
+            "type": "string",
+            "x-ft-type": "UntrustedText"
+          },
+          "payee": {
+            "anyOf": [
+              {
+                "type": "string",
+                "x-ft-type": "UntrustedText"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Payee"
+          },
+          "postings": {
+            "items": {
+              "$ref": "#/components/schemas/RecordedPosting"
+            },
+            "title": "Postings",
+            "type": "array"
+          },
+          "tags": {
+            "items": {
+              "type": "string",
+              "x-ft-type": "UntrustedText"
+            },
+            "title": "Tags",
+            "type": "array"
+          }
+        },
+        "required": [
+          "change",
+          "key_digest",
+          "content_hash",
+          "date",
+          "flag",
+          "payee",
+          "narration",
+          "tags",
+          "links",
+          "postings"
+        ],
+        "title": "RecordedEntry",
+        "type": "object"
+      },
+      "RecordedPosting": {
+        "additionalProperties": false,
+        "description": "A posting of a recorded entry: its account and commodity as the record's text (untrusted: a record is a file\nanother program could write, and the sidecar judges no commodity syntax, S0238 round 2), its amount as `Money`.",
+        "properties": {
+          "account": {
+            "title": "Account",
+            "type": "string",
+            "x-ft-type": "UntrustedText"
+          },
+          "amount": {
+            "anyOf": [
+              {
+                "type": "string",
+                "x-ft-type": "Money"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Amount"
+          },
+          "commodity": {
+            "anyOf": [
+              {
+                "type": "string",
+                "x-ft-type": "UntrustedText"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Commodity"
+          }
+        },
+        "required": [
+          "account",
+          "amount",
+          "commodity"
+        ],
+        "title": "RecordedPosting",
         "type": "object"
       },
       "RecoveryBlockedDetails": {
