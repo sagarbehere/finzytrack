@@ -641,9 +641,6 @@ class TransactionCheck:
     default: Decimal
     residual: dict[str, Decimal]
     balanced: bool
-    beyond: tuple[tuple[str, Decimal, Decimal], ...] = ()
-    """`(commodity, residual, tolerance)` for each commodity whose residual is beyond its tolerance, by commodity: the
-    ones that make `balanced` False (`Inventory.is_small`: a commodity's tolerance, else the default; S0234)."""
 
 
 # @concept tolerance
@@ -652,18 +649,11 @@ def check_transaction(postings: Sequence[Posting], options: OptionsMap) -> Trans
     tolerances = _infer_tolerances(list(postings), options)
     residual = _compute_residual(list(postings))
     amounts = {p.units.currency: p.units.number for p in residual if p.units.number is not None}
-    # Beancount's mapping answers its default for a commodity it holds no tolerance for (`ImmutableDictWithDefault`)
-    beyond = tuple(
-        (currency, number, tolerances[currency])
-        for currency, number in sorted(amounts.items())
-        if abs(number) > tolerances[currency]
-    )
     return TransactionCheck(
         tolerances=dict(tolerances),
         default=tolerances.default,
         residual=dict(sorted(amounts.items())),
         balanced=residual.is_small(tolerances),
-        beyond=beyond,
     )
 
 

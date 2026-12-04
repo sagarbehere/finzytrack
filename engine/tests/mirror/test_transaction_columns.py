@@ -228,3 +228,15 @@ def test_the_mark_is_beancounts_verdict_never_our_own(tmp_path: Path) -> None:
     assert sorted({(r[_column("transaction_narration")], r[at]) for r in marked}) == [("lunch", "[]"), ("off", None)]
     other_error = ValidationError(lunch.meta, "Some other error", lunch)
     assert {r[at] for r in table_rows(loaded, [other_error])} == {None}
+
+
+def test_a_commodity_without_an_inferred_tolerance_is_held_to_the_default(tmp_path: Path) -> None:
+    """Integer amounts infer no tolerance for USD here, so Beancount holds it to `inferred_tolerance_default`'s `*`
+    (0.01): 10 EUR at 1.105 USD weighs 11.050 USD against 11 USD, off by 0.050 where 0.01 is allowed."""
+    con = build_text(
+        tmp_path,
+        'option "inferred_tolerance_default" "*:0.01"\n'
+        + OPEN
+        + '2021-05-10 * "fx"\n  Expenses:Food  10 EUR @ 1.105 USD\n  Assets:Bank  -11 USD\n',
+    )
+    assert marks(con) == [("fx", [{"commodity": "USD", "residual": "0.050", "tolerance": "0.01"}])]

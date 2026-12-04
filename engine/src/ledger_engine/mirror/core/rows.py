@@ -244,7 +244,8 @@ def unbalanced_marks(
     `[{commodity, residual, tolerance}]`, when Beancount reported it as not balancing (`port.unbalanced_entry`: its
     balance error names this very entry), else None. The numbers are Beancount's own check
     (`grammar.transaction_balance`), run in Beancount's decimal context; only the commodities beyond their tolerance
-    are listed, so a mark can be an empty list when the check run here finds none (a plugin changed the context)."""
+    are listed (`grammar.off_by`), so a mark can be an empty list when the check run here finds none (a plugin
+    changed the context)."""
     reported = {id(entry) for error in errors if (entry := port.unbalanced_entry(error)) is not None}
     out: list[str | None] = []
     for txn in txns:
@@ -255,7 +256,7 @@ def unbalanced_marks(
             check = grammar.transaction_balance(txn, options)
         off = [
             {"commodity": commodity, "residual": number(residual), "tolerance": number(tolerance)}
-            for commodity, residual, tolerance in check.beyond
+            for commodity, residual, tolerance in grammar.off_by(check)
         ]
         out.append(json.dumps(off))
     return out

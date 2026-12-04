@@ -47,6 +47,7 @@ import json
 import sqlite3
 from collections.abc import Sequence
 from dataclasses import dataclass, replace
+from decimal import Decimal
 from typing import Final, Literal, cast
 
 from app.domain.text import UntrustedText
@@ -587,7 +588,7 @@ def _mark(value: object) -> tuple[Off, ...] | None:
     if value is None:
         return None
     try:
-        items: object = json.loads(_text(value))
+        items: object = json.loads(_text(value), parse_float=Decimal)
     except ValueError as e:
         raise _bad(value) from e
     if not isinstance(items, list):

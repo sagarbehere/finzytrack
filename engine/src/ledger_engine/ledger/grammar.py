@@ -133,6 +133,19 @@ def transaction_balance(transaction: port.Transaction, options: port.OptionsMap)
     return port.check_transaction(transaction.postings, options)
 
 
+# @concept balance-check
+def off_by(check: port.TransactionCheck) -> tuple[tuple[str, Decimal, Decimal], ...]:
+    """`(commodity, residual, tolerance)` for each commodity whose residual is beyond its tolerance, by commodity: the
+    ones that make the check unbalanced, as Beancount's `Inventory.is_small` decides (a commodity's own tolerance,
+    else the default; S0234). The magnitude is exact (`copy_abs`), never rounded by a decimal context."""
+    out: list[tuple[str, Decimal, Decimal]] = []
+    for commodity, residual in check.residual.items():
+        tolerance = check.tolerances.get(commodity, check.default)
+        if residual.copy_abs() > tolerance:
+            out.append((commodity, residual, tolerance))
+    return tuple(out)
+
+
 @dataclass(frozen=True, slots=True)
 class AssertionCheck:
     """A balance assertion against the ledger: Beancount's tolerance for it, the actual balance of the account and
