@@ -693,6 +693,7 @@ Next comes `reconcile.propose_fix` (`recon.proceed`), then the import, reconcile
 - (a) **`R` on the focused row**, plus "Mark all reviewed" on the filtered set. It needs no new mechanism beyond the marker op.
 - (b) Space, which clashes with row selection.
 - Recommend (a). The mock-up confirms it.
+- **Amended 2026-12-04** (owner: "Typing always edits; the shortcuts move to ⌥+letter everywhere on the grid"; S0237): the key is ⌥R, as every page letter shortcut on a table.
 
 **Q8. Compact density toggle on tables** (UX overflow; ADR-0035). **Settled 2026-12-03:** (b), on the transaction grid only, remembered per table (owner: "All recommended."; §10 D).
 - (a) **Not now.** The prop is reserved and the default density stays.
@@ -774,7 +775,7 @@ Next comes `reconcile.propose_fix` (`recon.proceed`), then the import, reconcile
 
 | UX | Where |
 |---|---|
-| D1 "Not reviewed" | §6 Activity; `changes.mark_reviewed`; "Looks right" (`R`) and "Mark all reviewed"; replaces the bell's "proposals waiting" |
+| D1 "Not reviewed" | §6 Activity; `changes.mark_reviewed`; "Looks right" (`R`, ⌥R since the owner's ⌥ rule of 2026-12-04, A-transactions.md keyboard map) and "Mark all reviewed"; replaces the bell's "proposals waiting" |
 | D2 ChangeView | §6; protocol v3 `entries` and `net_effect` (§2.4); `breaks_reconciled` with before, after and off-by (§3.4); one component for proposal, Activity detail and Undo preview |
 | D3 Show in Activity | trail records entries and accounts (§3.1); `changes.list` filters and find by entry (§3.2); `useShowInActivity` (§6) |
 | D4 number family | §6, with v0.3's colours and the real minus sign |

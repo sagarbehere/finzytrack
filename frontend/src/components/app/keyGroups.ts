@@ -7,7 +7,11 @@
 // A chord is a key with its modifiers: `mod` is ⌘ on Apple systems and Ctrl elsewhere. A printable key carries its own
 // Shift (`R` is Shift+r, `?` is Shift+/ on most layouts), so `shift` is read only for named keys (↓, F10); a letter
 // with ⌘ or ⌥ is one key whatever its case. `pageKeyProblems` refuses a page key that equals a table key or a shell
-// chord (O4): the DataTable throws on it in development and tests.
+// chord (O4): the DataTable throws on it in development and tests. **A page's letter shortcuts on a table are ⌥+letter**
+// (owner, 2026-12-04: "Typing always edits; the shortcuts move to ⌥+letter everywhere on the grid"; S0237): a page key
+// that is a printable key with neither ⌘ nor ⌥ is refused too, since every printable key on a grid cell types into it.
+// ⌥+letter is matched by the key's place (`code`: `KeyO`), never its character: on a Mac ⌥O types ø, and ⌥U or ⌥N
+// starts a dead key (`Dead`).
 import { computed, getCurrentInstance, inject, onBeforeUnmount, provide, shallowRef, watch } from 'vue'
 import type { ComputedRef, InjectionKey } from 'vue'
 
@@ -78,6 +82,8 @@ export function matchesChord(c: KeyChord, e: PressFacts, apple: boolean): boolea
   const other = apple ? e.ctrlKey : e.metaKey
   if (other || mod !== (c.mod === true) || e.altKey !== (c.alt === true)) return false
   if (!printable(c.key) && e.shiftKey !== (c.shift === true)) return false
+  // ⌥+letter by its place on the keyboard (`KeyO`), whatever character the layout makes of it (ø, a dead key)
+  if (c.alt === true && /^[a-z]$/i.test(c.key)) return e.code === `Key${c.key.toUpperCase()}`
   // a letter with ⌘ or ⌥ by its letter, whatever its case
   return c.mod === true || c.alt === true ? e.key.toLowerCase() === c.key.toLowerCase() : e.key === c.key
 }
@@ -100,6 +106,8 @@ export function pageKeyProblems(
     if (shellIds.has(id)) out.push(`the page key ${text} is the shell’s`)
     else if (tableIds.has(id)) out.push(`the page key ${text} is the table’s`)
     else if (seen.has(id)) out.push(`the page key ${text} is declared twice`)
+    else if (printable(key.key) && key.mod !== true && key.alt !== true)
+      out.push(`the page key ${text} needs ⌥: on a table every typed character edits (a letter shortcut is ⌥+letter)`)
     seen.add(id)
   }
   return out

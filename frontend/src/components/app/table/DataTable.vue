@@ -45,10 +45,11 @@
 //   active cell's ring. A press on a grip never sorts.
 // - **S0237, cell mode** (`mode: 'cell'`): the active position is a cell (block id, line, column id); ← → move between
 //   visible columns, ↑ ↓ by line or by block (`gridKeys`), the focused cell is ringed (row mode keeps the whole-row
-//   mark). Enter, F2, a typed character (after the page's keys) or a double click edits an editable cell with the plain
+//   mark). Enter, F2, any typed character (the page's letter shortcuts are ⌥+letter, owner 2026-12-04) or a double click edits an editable cell with the plain
 //   text editor (`CellEditor`); Enter keeps and moves down, Tab and Shift+Tab keep and move, Esc cancels with focus back
 //   on the cell, a press elsewhere keeps. A kept, changed edit goes to the page through `onCommit`; a cancelled or
-//   unchanged one, or one whose block left the data, sends nothing. The edited block is always drawn (it is the active
+//   unchanged one, or one whose block left the data or came back with other lines or another value there, sends
+//   nothing. The edited block is always drawn (it is the active
 //   one, and pinned again by name), and an edit redraws only its block (P3).
 import { useVirtualizer, type Range } from '@tanstack/vue-virtual'
 import { computed, nextTick, onBeforeUnmount, ref, shallowRef, toRaw, useId, useTemplateRef, watch } from 'vue'
@@ -64,7 +65,7 @@ import {
   type KeyChord,
 } from '../keyGroups'
 import { STILL_WORKING } from '../timing'
-import { isTypingTarget } from '../typing'
+import { imeKey, isTypingTarget } from '../typing'
 import { showToast } from '../useToasts'
 import { COPY_REFUSED, copyPlan, tsv, type Noun } from './copy'
 import DataTableBlock from './DataTableBlock.vue'
@@ -365,6 +366,8 @@ interface Editing {
   readonly selectAll: boolean
   readonly original: string
   readonly scope: 'block' | 'line'
+  /** The block's line count when the edit began. */
+  readonly lineCount: number
 }
 const editing = shallowRef<Editing | null>(null)
 
@@ -616,8 +619,13 @@ watch(
     // focus on a header stays there: only a cell's focus follows its block (S0237)
     const wasIn = gone && focusInTable() && focusedHeader.value === null
     if (menuGone) menuOpen.value = false
-    // the block being edited left the data: the edit ends with nothing kept (S0237)
-    if (editing.value !== null && !ids.has(editing.value.blockId)) editing.value = null
+    // the block being edited left the data, or came back with its lines or the edited value changed (a line added or
+    // removed above it: the line index would name another posting; S0237 verifier V2, V3): the edit ends with nothing
+    // kept; a cell's focus in the editor goes back to the active cell (its line kept within the block)
+    const ended = editing.value !== null && editStale(editing.value, now)
+    const editorFocused = ended && focusInTable()
+    if (ended) editing.value = null
+    if (editorFocused && !gone && old !== null) void focusSoon(old)
     if (!gone) return
     let remapped: string | null = null
     let failure: { error: unknown } | null = null
@@ -655,6 +663,34 @@ function activeCell(): HTMLElement | null {
   return region
 }
 
+/** The edit no longer names what the user started editing: its block left, or the block's line count or the edited
+ * cell's value is not what it was when the edit began. */
+function editStale(e: Editing, now: readonly TableBlock<B, L>[]): boolean {
+  const entry = now.find((b) => b.id === e.blockId)
+  if (entry === undefined) return true
+  if (entry.lines.length !== e.lineCount) return true
+  const column = props.columns.find((c) => c.id === e.columnId)
+  if (column?.editor === undefined) return true
+  return column.editor.value(entry.block, e.scope === 'line' ? entry.lines[e.line] : undefined) !== e.original
+}
+
+// The active header's column hidden, or the table no longer sorting: the Tab stop goes back to the rows, and focus
+// with it when the header had it (S0237 verifier V4: the table kept no Tab stop).
+watch(
+  sortable,
+  () => {
+    const id = activeHeader.value
+    if (id === null) return
+    const still = sortable.value.some((i) => model.layout.value[i]?.column.id === id)
+    if (still) return
+    const hadFocus = focusedHeader.value === id
+    activeHeader.value = null
+    focusedHeader.value = null
+    if (hadFocus) void focusSoon(tabStopId.value)
+  },
+  { flush: 'pre' },
+)
+
 // A hidden column cannot hold an edit: it ends with nothing kept.
 watch(
   () => model.layout.value,
@@ -681,6 +717,7 @@ function startEdit(text: string | null): void {
     selectAll: text === null,
     original,
     scope: column.scope,
+    lineCount: entry.lines.length,
   }
 }
 const EXIT_KEY: Record<'down' | 'right' | 'left', string> = {
@@ -900,8 +937,13 @@ function keyState(e: KeyboardEvent | null): RowState {
 }
 /** A page key for this press, if one matches (never while typing or composing). */
 function pageKeyFor(e: KeyboardEvent): PageKey<B> | undefined {
-  if (e.isComposing || isTypingTarget(e.target)) return undefined
+  if (e.isComposing || imeKey(e) || isTypingTarget(e.target)) return undefined
   return pageKeys.value.find((k) => matchesChord(k.key, e, port.apple))
+}
+/** The press is one of the shell's chords with no modifier (`?`, the key list; B.1.5: it works from the table). */
+function shellPlainKey(e: KeyboardEvent): boolean {
+  if (e.key === '?') return true
+  return (registry?.chords ?? []).some((c) => c.mod !== true && c.alt !== true && matchesChord(c, e, port.apple))
 }
 function onKeydown(e: KeyboardEvent): void {
   if (e.defaultPrevented) return
@@ -914,9 +956,9 @@ function onKeydown(e: KeyboardEvent): void {
       ctrlKey: e.ctrlKey,
       altKey: e.altKey,
       shiftKey: e.shiftKey,
-      isComposing: e.isComposing,
+      isComposing: e.isComposing || imeKey(e),
       inField: isTypingTarget(e.target),
-      pageKey: page !== undefined,
+      shellKey: shellPlainKey(e),
     },
     keyState(e),
     port.apple,
@@ -953,7 +995,8 @@ function onPointerdown(): void {
 }
 function onClick(e: MouseEvent): void {
   const id = blockOf(e.target)
-  if (id === null) return
+  // a press inside the editor is the editor's (a double click there selects a word; it starts no new edit)
+  if (id === null || isTypingTarget(e.target)) return
   if (e.target instanceof Element && e.target.closest('.ft-row-actions') !== null) {
     // the ⋯ opens the menu itself (`openMenu`, from the block)
     activeAtPress = null

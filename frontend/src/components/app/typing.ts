@@ -14,3 +14,10 @@ export function isTypingTarget(target: EventTarget | null): boolean {
   const role = target.getAttribute('role')
   return role === 'combobox' || role === 'textbox' || role === 'searchbox'
 }
+
+/** The key code a browser gives a key event that belongs to an IME composition. `keyCode` is deprecated, but WebKit
+ * sends the key that starts a composition, and the Enter that ends one, with `isComposing` false and only this code to
+ * tell it apart, so it is read through a plain type (the one place it is read; forms and the DataTable use it, S0237
+ * verifier V5). */
+const COMPOSING = 229
+export const imeKey = (event: KeyboardEvent): boolean => (event as { readonly keyCode?: number }).keyCode === COMPOSING

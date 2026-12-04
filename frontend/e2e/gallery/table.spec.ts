@@ -401,7 +401,7 @@ test.describe('[INV-33] S0233: the ⋯ menu', () => {
   test('the page’s key runs from the table with the active row', async ({ page }) => {
     await openTable(page)
     await tabTo(page, 4)
-    await page.keyboard.press('o')
+    await page.keyboard.press('Alt+KeyO')
     await expect(page.locator('#opened')).toHaveText('details #4')
     await page.getByRole('searchbox', { name: 'Filter' }).fill('o')
     await expect(page.locator('#opened')).toHaveText('details #4') // typing never fires it
@@ -510,11 +510,11 @@ test.describe('[INV-33] S0224: focus restore by row id (the neighbour rule)', ()
   }) => {
     await openTable(page, 4)
     await tabTo(page, 2)
-    await page.keyboard.press('x') // the page's key: the data read again without this row
+    await page.keyboard.press('Alt+KeyX') // the page's key: the data read again without this row
     await expect.poll(() => focusedNumber(page)).toBe('3')
     await page.keyboard.press('End')
     await expect.poll(() => focusedNumber(page)).toBe('4')
-    await page.keyboard.press('x')
+    await page.keyboard.press('Alt+KeyX')
     await expect.poll(() => focusedNumber(page)).toBe('3')
     await expect(page.locator(':focus')).toHaveAttribute('tabindex', '0')
     await expect(page.locator('table[role="grid"] [tabindex="0"]')).toHaveCount(1)
@@ -524,7 +524,7 @@ test.describe('[INV-33] S0224: focus restore by row id (the neighbour rule)', ()
   test('the last row left: focus goes to the table’s region, and Tab moves on from there', async ({ page }) => {
     await openTable(page, 1)
     await tabTo(page, 1)
-    await page.keyboard.press('x')
+    await page.keyboard.press('Alt+KeyX')
     await expect(page.getByRole('region', { name: 'Transactions' })).toBeFocused()
     await expect(page.getByRole('grid', { name: 'Transactions' })).toContainText('No transactions match these filters.')
     await page.keyboard.press('Tab')
@@ -536,7 +536,7 @@ test.describe('[INV-33] S0224: focus restore by row id (the neighbour rule)', ()
   }) => {
     await openTable(page, 20)
     await tabTo(page, 3)
-    await page.keyboard.press('l') // the page's key: drop this row in a moment
+    await page.keyboard.press('Alt+KeyL') // the page's key: drop this row in a moment
     await page.keyboard.press('.')
     await expect(menu(page)).toBeVisible()
     await expect(menu(page)).toHaveCount(0)
@@ -577,7 +577,7 @@ test.describe('[INV-33] S0224: focus restore by row id (the neighbour rule)', ()
   }) => {
     await openTable(page, 20)
     await tabTo(page, 5)
-    await page.keyboard.press('l') // the page's key: drop this row in a moment
+    await page.keyboard.press('Alt+KeyL') // the page's key: drop this row in a moment
     await page.keyboard.press('.')
     await page.keyboard.press('End')
     await page.keyboard.press('Enter') // Delete…
@@ -601,7 +601,7 @@ test.describe('[INV-33] S0224: focus restore by row id (the neighbour rule)', ()
     })
     await expect.poll(async () => (await drawnBlocks(page)).some((b) => b.n > 200)).toBe(true)
     const before = await scrollTop(page)
-    await page.keyboard.press('x') // focus is still on row 2 (the pinned block)
+    await page.keyboard.press('Alt+KeyX') // focus is still on row 2 (the pinned block)
     await expect.poll(() => focusedNumber(page)).toBe('3')
     // the view did not move to row 3: at most the removed row's height (WebKit anchors the content in view, so its
     // offset drops by that height; Chromium keeps the offset)
@@ -619,7 +619,7 @@ test.describe('[INV-33] S0224: focus restore by row id (the neighbour rule)', ()
       el.scrollTop = 120
     })
     await expect.poll(() => scrollTop(page)).toBe(120)
-    await page.keyboard.press('g') // the page's key: the same rows read again (a stale cursor's restart gives the same)
+    await page.keyboard.press('Alt+KeyG') // the page's key: the same rows read again (a stale cursor's restart gives the same)
     await expect(page.locator('#reads')).toHaveText('1')
     expect(await focusedNumber(page)).toBe('8')
     expect(await scrollTop(page)).toBe(120)
@@ -954,9 +954,26 @@ test.describe('[INV-33] S0237: cell mode', () => {
     await expect.poll(() => focusAt(page)).toEqual({ n: '2', line: 1, col: 6, ringed: true })
     await page.keyboard.press('ArrowDown')
     await expect.poll(() => focusAt(page)).toEqual({ n: '3', line: 0, col: 6, ringed: true })
-    // the page's key comes before a typed character; ↑ on the first row reaches the header row
-    await page.keyboard.press('o')
+    // the owner's rule (2026-12-04): the page's shortcut is ⌥O; a bare o types into the cell like any character
+    await page.keyboard.press('Alt+KeyO')
     await expect(page.locator('#opened')).toHaveText('details #3')
+    await page.keyboard.press('o')
+    await expect.poll(() => focusAt(page)).toEqual({ n: '3', line: 0, col: 6, editor: 'o' })
+    await page.keyboard.press('Escape')
+    // ⌥U is a dead key on a US Mac (it waits to accent the next letter): the table takes it by its place, and the next
+    // character typed into a cell arrives as itself. Playwright sends keys without the OS input method, so a real
+    // Mac's pending accent is not reproduced here (stated in the journal).
+    await page.keyboard.press('Alt+KeyU')
+    await expect(page.locator('#opened')).toHaveText('marked #3')
+    await page.keyboard.press('e')
+    await expect.poll(() => focusAt(page)).toEqual({ n: '3', line: 0, col: 6, editor: 'e' })
+    await page.keyboard.press('Escape')
+    // `?` reaches the shell from a cell: the key list opens and no edit starts (verifier V1)
+    await page.keyboard.press('Shift+?')
+    await expect(page.getByRole('dialog', { name: 'Keyboard shortcuts' })).toBeVisible()
+    await page.keyboard.press('Escape')
+    await expect(page.locator('table[role="grid"] input')).toHaveCount(0)
+    // ↑ on the first row reaches the header row
     await page.keyboard.press(`${(await shortcutKeys(page)).mod}+ArrowUp`)
     await page.keyboard.press('ArrowUp')
     await expect.poll(() => focusAt(page)).toEqual({ header: 'Date', ringed: true })

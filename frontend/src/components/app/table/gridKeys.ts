@@ -13,9 +13,11 @@
 // headers, Enter sorts (again reverses: `nextSort`), ↓ returns to the first row; ⌘A, ⌘C, `/` and Esc keep their meaning.
 // Cell mode: ← → the previous or next visible column; ↑ ↓ by line in a line column and by block in a block column
 // (into a line column from a block column, the first line: v0.3's 8.2-8.6); Home End the row's first or last column;
-// ⌘↑ ⌘↓ the first or last row; PageUp PageDown a screen of blocks; Enter and F2 edit an editable cell, and so does a
-// typed character (replacing its text) unless the page has that key: the page's keys come first (S0237's decision:
-// a page's letters are lower case, and ledger text starts with a capital, a digit, `-`, `#`, `^`, `*` or `!`).
+// ⌘↑ ⌘↓ the first or last row; PageUp PageDown a screen of blocks; Enter and F2 edit an editable cell, and so does
+// every typed character, replacing its text (owner, 2026-12-04: "Typing always edits; the shortcuts move to ⌥+letter
+// everywhere on the grid"): the page's letter shortcuts are ⌥+letter (`keyGroups.ts`), and only the shell's own plain
+// chord (`?`, the key list) is not typed into a cell (S0237 verifier V1). A key that belongs to an IME composition
+// (`isComposing`, or WebKit's keyCode 229) is never the table's.
 // In an editor, `editorKey`: Enter keeps and moves down, Tab right, Shift+Tab left, Esc cancels.
 
 export interface GridKeyFacts {
@@ -29,8 +31,8 @@ export interface GridKeyFacts {
   isComposing: boolean
   /** The key came from a field the user types in (`isTypingTarget`). */
   inField: boolean
-  /** One of the page's keys matches this press (S0237): it never starts an edit. */
-  pageKey?: boolean
+  /** The press is one of the shell's plain chords (`?`): it reaches the shell and never starts an edit (S0237 V1). */
+  shellKey?: boolean
 }
 
 /** A cell-mode table's visible column, as the key map needs it. */
@@ -147,9 +149,9 @@ export function gridKey(e: GridKeyFacts, s: RowState, apple: boolean): RowEffect
   // `/` is Shift+7 on some layouts (German), and `.` is shifted on others (French), so their Shift is not read.
   if (e.key === '/' && s.canFilter) return { kind: 'filter' }
   if (e.key === '.' && s.canMenu && from !== null) return { kind: 'menu' }
-  // A typed character edits the active cell, replacing its text, unless the page has that key (S0237).
-  if (cell !== null && from !== null && typed(e))
-    return editable(cell) && e.pageKey !== true ? { kind: 'edit', text: e.key } : null
+  // A typed character edits the active cell, replacing its text (S0237); the shell's `?` passes on.
+  if (cell !== null && from !== null && typed(e) && e.shellKey !== true)
+    return editable(cell) ? { kind: 'edit', text: e.key } : null
   if (e.key === '/' || e.key === '.') return null
   if (e.shiftKey) {
     if (e.key === 'F10') return s.canMenu && from !== null ? { kind: 'menu' } : null

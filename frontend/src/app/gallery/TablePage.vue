@@ -7,8 +7,8 @@
 // "Change the filter" changes the route's query (the read key), which asks nothing; "Make an unsaved edit" holds an
 // unsaved edit, so leaving the page asks first. The state buttons put the read in a state through QueryState's table
 // mode (S0233): loading, empty, reading again, a failed re-read.
-// S0224 (focus restore): the page's keys `x` (drop this row: the data read again without it), `l` (the same in a
-// moment, to open the ⋯ menu first) and `g` (the same rows read again, as a stale cursor's restart gives them), and
+// S0224 (focus restore): the page's keys ⌥X (drop this row: the data read again without it), ⌥L (the same in a
+// moment, to open the ⋯ menu first) and ⌥G (the same rows read again, as a stale cursor's restart gives them), and
 // the ⋯ menu's "Delete…", which asks first and gives the dialog's focus back through the table's `activeCell()`.
 // S0225: the table's id "transactions" gives it the Columns button (its settings kept under the harness's invented
 // workspace key) and the density toggle; Flag and Memo are hidden until shown. Tab from "Change the filter" reaches
@@ -16,7 +16,9 @@
 // S0237: Date, Payee and Amount sort from their headers; the page sorts its invented rows as the server would (a
 // stand-in for S-Q's `sort` and `direction`, shared-layer §5 SQ5, with a stable id as the tie-break; the read's own
 // order until a header is pressed). `?mode=cell` shows the same table in cell mode: Date, Payee, Narration, Account and Amount are edited
-// with the plain text editor, each kept edit makes a new block object (O3) and shows in "Last change".
+// with the plain text editor, each kept edit makes a new block object (O3) and shows in "Last change". The page's
+// letter shortcuts are ⌥+letter in both modes (owner, 2026-12-04: "Typing always edits; the shortcuts move to
+// ⌥+letter everywhere on the grid").
 import { computed, ref, shallowRef, useTemplateRef } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 
@@ -191,8 +193,8 @@ async function askDelete(b: Txn): Promise<void> {
   if (yes) drop(b)
 }
 const rowMenu = (b: Txn): readonly RowMenuItem[] => [
-  { label: 'Show details', keys: { key: 'o' }, run: () => (opened.value = `details #${String(b.n)}`) },
-  { label: 'Show in Activity', keys: { key: 'h' }, run: () => (opened.value = `activity #${String(b.n)}`) },
+  { label: 'Show details', keys: { key: 'o', alt: true }, run: () => (opened.value = `details #${String(b.n)}`) },
+  { label: 'Show in Activity', keys: { key: 'h', alt: true }, run: () => (opened.value = `activity #${String(b.n)}`) },
   {
     label: 'Delete…',
     run: () => {
@@ -201,7 +203,7 @@ const rowMenu = (b: Txn): readonly RowMenuItem[] => [
   },
 ]
 const keyFor = (what: string, key: string) => ({
-  key: { key },
+  key: { key, alt: true },
   label: what === 'details' ? 'Show details' : 'Show in Activity',
   run: ({ block }: { block: Txn | null }) => (opened.value = block === null ? 'none' : `${what} #${String(block.n)}`),
 })
@@ -209,14 +211,20 @@ const keys = [
   keyFor('details', 'o'),
   keyFor('activity', 'h'),
   {
-    key: { key: 'x' },
+    // ⌥U: a dead key on a US Mac, matched by its place (S0237)
+    key: { key: 'u', alt: true },
+    label: 'Mark this row',
+    run: ({ block }: { block: Txn | null }) => (opened.value = block === null ? 'none' : `marked #${String(block.n)}`),
+  },
+  {
+    key: { key: 'x', alt: true },
     label: 'Drop this row',
     run: ({ block }: { block: Txn | null }) => {
       if (block !== null) drop(block)
     },
   },
   {
-    key: { key: 'l' },
+    key: { key: 'l', alt: true },
     label: 'Drop this row in a moment',
     run: ({ block }: { block: Txn | null }) => {
       if (block !== null)
@@ -226,7 +234,7 @@ const keys = [
     },
   },
   {
-    key: { key: 'g' },
+    key: { key: 'g', alt: true },
     label: 'Read the same rows again',
     run: () => {
       // a new array holding the same block objects, as Vue Query's structural sharing gives a read that found the

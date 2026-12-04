@@ -305,14 +305,20 @@ describe('S0237: cell mode starts an edit (Enter, F2, a typed character)', () =>
       })
     expect(row(press('q'), cellAt(2, 0, 3))).toEqual({ kind: 'edit', text: 'q' })
   })
+  it('the owner’s rule (2026-12-04, "Typing always edits"): every lower-case letter edits too, the page’s letters included', () => {
+    for (const ch of ['o', 'a', 'n', 'u', 'h', 'k', 'r'])
+      expect(row(press(ch), cellAt(2, 0, 3)), ch).toEqual({ kind: 'edit', text: ch })
+  })
   it('must not pass: an edit started on a cell that is not editable, or by Enter in cell mode opening the row', () => {
     expect(row(press('Enter'), cellAt(2, 0, 5))).toBeNull()
     expect(row(press('F2'), cellAt(2, 0, 0))).toBeNull()
     expect(row(press('E'), cellAt(2, 0, 5))).toBeNull()
     expect(row(press('Enter'), cellAt(2, 0, 3, { canOpen: true }))).toEqual({ kind: 'edit', text: null })
   })
-  it('must not pass: the page’s key, Space, a key with ⌘, Ctrl or ⌥, a dead key, IME composition or a field', () => {
-    expect(row(press('o', { pageKey: true }), cellAt(2, 0, 3))).toBeNull()
+  it('must not pass: the shell’s `?` (V1), Space, a key with ⌘, Ctrl or ⌥, a dead key, IME composition or a field', () => {
+    expect(row(press('?', { shiftKey: true, shellKey: true }), cellAt(2, 0, 3))).toBeNull()
+    expect(row(press('ø', { altKey: true, code: 'KeyO' }), cellAt(2, 0, 3))).toBeNull() // a Mac's ⌥O: the page's
+    expect(row(press('Dead', { altKey: true, code: 'KeyU' }), cellAt(2, 0, 3))).toBeNull() // a Mac's ⌥U
     expect(row(press(' '), cellAt(2, 0, 3))).toEqual({ kind: 'toggle' })
     expect(row(press('e', { metaKey: true }), cellAt(2, 0, 3))).toBeNull()
     expect(row(press('e', { ctrlKey: true }), cellAt(2, 0, 3))).toBeNull()

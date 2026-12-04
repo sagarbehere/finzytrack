@@ -8,6 +8,7 @@
 // What was typed lives in the field only, so typing redraws no block (P3).
 import { onMounted, useTemplateRef } from 'vue'
 
+import { imeKey } from '../typing'
 import { editorKey, type EditorExit } from './gridKeys'
 
 const props = defineProps<{
@@ -44,7 +45,7 @@ function onKeydown(e: KeyboardEvent): void {
     ctrlKey: e.ctrlKey,
     altKey: e.altKey,
     shiftKey: e.shiftKey,
-    isComposing: e.isComposing,
+    isComposing: e.isComposing || imeKey(e),
     inField: true,
   })
   if (how === null) return

@@ -430,7 +430,7 @@ describe('S0233: the states inside the table (QueryState’s table mode)', () =>
 
 describe('S0233: the ⋯ menu', () => {
   const items = (runs: string[]) => (b: { n: number }) => [
-    { label: 'Details', keys: { key: 'o' }, run: () => runs.push(`details ${String(b.n)}`) },
+    { label: 'Details', keys: { key: 'o', alt: true }, run: () => runs.push(`details ${String(b.n)}`) },
     { label: 'Delete', run: () => runs.push(`delete ${String(b.n)}`) },
   ]
   const menu = () => document.querySelector('[role="menu"]')
@@ -456,7 +456,7 @@ describe('S0233: the ⋯ menu', () => {
     expect(key(active() as HTMLElement, { key: '.' }).defaultPrevented).toBe(true)
     await settle()
     expect(menu()?.textContent).toContain('Details')
-    expect(menu()?.textContent).toContain('o')
+    expect(menu()?.textContent).toContain('⌥O')
     const details = [...document.querySelectorAll('[role="menuitem"]')].find((e) => e.textContent.includes('Details'))
     ;(details as HTMLElement).click()
     await settle()
@@ -565,7 +565,7 @@ describe('S0233: the page’s keys and the `?` group "This table"', () => {
     const seen: string[] = []
     const keys = [
       {
-        key: { key: 'o' },
+        key: { key: 'o', alt: true },
         label: 'Open the details',
         run: (c: { block: { n: number } | null }) => seen.push(String(c.block?.n)),
       },
@@ -574,16 +574,18 @@ describe('S0233: the page’s keys and the `?` group "This table"', () => {
     await settle()
     const cell = tabStops(wrapper)[0]?.element as HTMLElement
     cell.focus()
-    expect(key(cell, { key: 'o' }).defaultPrevented).toBe(true)
+    // ⌥O by its place: a Mac types ø for it (S0237, the owner's rule)
+    expect(key(cell, { key: 'ø', code: 'KeyO', altKey: true }).defaultPrevented).toBe(true)
     expect(seen).toEqual(['1'])
+    expect(key(cell, { key: 'o', code: 'KeyO' }).defaultPrevented).toBe(false) // a bare o is not the page's
     const field = document.createElement('input')
     wrapper.find('td').element.append(field)
-    expect(key(field, { key: 'o' }).defaultPrevented).toBe(false)
+    expect(key(field, { key: 'ø', code: 'KeyO', altKey: true }).defaultPrevented).toBe(false)
     expect(seen).toEqual(['1'])
   })
   it('lists the table’s keys and the page’s while the table is mounted', async () => {
     const registry = shellRegistry()
-    const keys = [{ key: { key: 'o' }, label: 'Open the details', run: () => undefined }]
+    const keys = [{ key: { key: 'o', alt: true }, label: 'Open the details', run: () => undefined }]
     const { wrapper } = mountTable({ keys, rowMenu: () => [], onOpen: () => undefined }, {}, registry)
     await settle()
     const group = registry.groups.value.find((g) => g.name === 'This table')
@@ -593,7 +595,7 @@ describe('S0233: the page’s keys and the `?` group "This table"', () => {
     expect(rows['Select all loaded rows']).toBe('⌘A')
     expect(rows['Open the row’s menu']).toBe('. ⇧F10')
     expect(rows['Open the row']).toBe('Enter')
-    expect(rows['Open the details']).toBe('o')
+    expect(rows['Open the details']).toBe('⌥O')
     expect(rows['Go to the filter bar']).toBeUndefined() // no filter bar on this page
     wrapper.unmount()
     expect(registry.groups.value.map((g) => g.name)).toEqual(['Go to'])
@@ -1641,20 +1643,32 @@ describe('S0237: the edit lifecycle with the plain text editor (B.1.5 "In an edi
     expect(editor()).toBe(input)
     expect(input.value).toBe('Typed')
   })
-  it('must not pass: the page’s letter runs the page’s key and edits nothing; letters typed in the editor stay there', async () => {
+  it('the owner’s rule (2026-12-04, "Typing always edits; the shortcuts move to ⌥+letter"): o edits, ⌥O runs the page’s key', async () => {
     const seen: string[] = []
-    const keys = [{ key: { key: 'o' }, label: 'Open the details', run: () => seen.push('o') }]
+    const keys = [
+      { key: { key: 'o', alt: true }, label: 'Open the details', run: () => seen.push('o') },
+      { key: { key: 'u', alt: true }, label: 'Next unbalanced', run: () => seen.push('u') },
+    ]
     const { wrapper } = editing({ keys })
     await settle()
     await onPayee(wrapper)
-    key(active() as HTMLElement, { key: 'o' })
+    // a Mac's ⌥U is a dead key (`Dead`): matched by its place, handled, and no edit starts
+    expect(key(active() as HTMLElement, { key: 'Dead', code: 'KeyU', altKey: true }).defaultPrevented).toBe(true)
+    expect(key(active() as HTMLElement, { key: 'ø', code: 'KeyO', altKey: true }).defaultPrevented).toBe(true)
     await settle()
-    expect(seen).toEqual(['o'])
+    expect(seen).toEqual(['u', 'o'])
     expect(editor()).toBeNull()
-    key(active() as HTMLElement, { key: 'F2' })
+    key(active() as HTMLElement, { key: 'o', code: 'KeyO' })
     await settle()
-    expect(key(editor() as HTMLElement, { key: 'o' }).defaultPrevented).toBe(false)
-    expect(seen).toEqual(['o'])
+    expect(editor()?.value).toBe('o')
+    // in the editor, ⌥O is the field's (it types ø there) and runs nothing
+    expect(key(editor() as HTMLElement, { key: 'ø', code: 'KeyO', altKey: true }).defaultPrevented).toBe(false)
+    expect(seen).toEqual(['u', 'o'])
+  })
+  it('must not pass (O4, the owner’s rule): a bare letter as a page key throws in development and tests', () => {
+    const keys = [{ key: { key: 'o' }, label: 'Open the details', run: () => undefined }]
+    expect(() => mountTable({ mode: 'cell', keys })).toThrow(/the page key o needs ⌥/)
+    expect(() => mountTable({ keys })).toThrow(/the page key o needs ⌥/) // row mode too: one rule
   })
   it('a cell that is not editable: Enter, F2 and a character do nothing', async () => {
     const { wrapper } = editing()
@@ -1724,5 +1738,181 @@ describe('S0237: the edit lifecycle with the plain text editor (B.1.5 "In an edi
     await settle()
     expect(editor()).not.toBeNull()
     expect(bodyOf(wrapper, 't0')).toBeDefined()
+  })
+})
+
+describe('S0237 verifier round 1 (V1-V5), adopted', () => {
+  function editing(more: Record<string, unknown> = {}) {
+    const commits: unknown[] = []
+    const m = mountTable({ mode: 'cell', onCommit: (c: unknown) => commits.push(c), ...more })
+    return { ...m, commits }
+  }
+  const editor = () => document.querySelector<HTMLInputElement>('table input')
+
+  it('V1: `?` on an editable cell passes on to the shell (B.1.5: `?` works from the table); no edit starts', async () => {
+    const { wrapper } = editing()
+    await settle()
+    cellOf(wrapper, 't0', 0, PAYEE).focus()
+    await settle()
+    const e = key(active() as HTMLElement, { key: '?', shiftKey: true })
+    await settle()
+    expect(editor()).toBeNull()
+    expect(e.defaultPrevented).toBe(false)
+  })
+
+  it('V2: a line inserted above the edited line while editing: the edit ends, nothing names another posting', async () => {
+    const { wrapper, base, commits } = editing()
+    await settle()
+    cellOf(wrapper, 't0', 1, ACCOUNT).focus()
+    await settle()
+    key(active() as HTMLElement, { key: 'F2' })
+    await settle()
+    expect((editor() as HTMLInputElement).value).toBe('Assets:Bank:Checking')
+    ;(editor() as HTMLInputElement).value = 'Assets:Cash'
+    const blocks = makeBlocks(20).map((b) =>
+      b.id === 't0' ? { ...b, lines: [{ ...b.lines[0], account: 'Expenses:Inserted' }, ...b.lines] } : b,
+    )
+    await wrapper.setProps({ tableProps: { ...base, blocks } })
+    await settle()
+    expect(editor()).toBeNull()
+    expect(commits).toEqual([])
+    expect(where()).toEqual({ id: 't0', line: 1, col: ACCOUNT }) // focus back on the active cell
+  })
+
+  it('V2b: the edited value changed under the editor (same lines): the edit ends with nothing kept', async () => {
+    const { wrapper, base, commits } = editing()
+    await settle()
+    cellOf(wrapper, 't0', 0, PAYEE).focus()
+    await settle()
+    key(active() as HTMLElement, { key: 'Enter' })
+    await settle()
+    ;(editor() as HTMLInputElement).value = 'Mine'
+    const blocks = makeBlocks(20).map((b) => (b.id === 't0' ? { ...b, block: { ...b.block, payee: 'Theirs' } } : b))
+    await wrapper.setProps({ tableProps: { ...base, blocks } })
+    await settle()
+    expect(editor()).toBeNull()
+    expect(commits).toEqual([])
+  })
+
+  it('V3: the edited line removed while editing: nothing committed, no edit left behind to come back', async () => {
+    const { wrapper, base, commits } = editing()
+    await settle()
+    cellOf(wrapper, 't0', 1, ACCOUNT).focus()
+    await settle()
+    key(active() as HTMLElement, { key: 'F2' })
+    await settle()
+    ;(editor() as HTMLInputElement).value = 'Assets:Cash'
+    const shrunk = makeBlocks(20).map((b) => (b.id === 't0' ? { ...b, lines: b.lines.slice(0, 1) } : b))
+    await wrapper.setProps({ tableProps: { ...base, blocks: shrunk } })
+    await settle()
+    const afterShrink = { editor: editor() !== null, commits: [...commits], active: active()?.tagName }
+    await wrapper.setProps({ tableProps: { ...base, blocks: makeBlocks(20) } })
+    await settle()
+    const afterBack = { editor: editor()?.value ?? null, commits: [...commits] }
+    expect({ afterShrink, afterBack }).toEqual({
+      afterShrink: { editor: false, commits: [], active: 'TD' },
+      afterBack: { editor: null, commits: [] },
+    })
+  })
+
+  it('V4: the active header hidden, or the table no longer sorting: the table keeps one Tab stop (INV-33)', async () => {
+    const { wrapper, base } = editing({ sort: { key: 'date', direction: 'desc' }, onSort: () => undefined })
+    await settle()
+    cellOf(wrapper, 't0', 0, PAYEE).focus()
+    await settle()
+    key(active() as HTMLElement, { key: 'ArrowUp' })
+    await settle()
+    expect(active()?.tagName).toBe('TH')
+    const outside = document.createElement('button')
+    document.body.append(outside)
+    outside.focus()
+    await wrapper.setProps({ tableProps: { ...base, columns: COLUMNS.filter((c) => c.id !== 'payee') } })
+    await settle()
+    expect(tabStops(wrapper).length).toBe(1)
+    expect(tabStops(wrapper)[0]?.element.tagName).toBe('TD')
+  })
+
+  it('V4b: onSort removed while the header has focus: focus and the Tab stop go back to the rows', async () => {
+    const { wrapper, base } = mountTable({ sort: null, onSort: () => undefined })
+    await settle()
+    const first = tabStops(wrapper)[0]?.element as HTMLElement
+    first.focus()
+    key(first, { key: 'ArrowUp' })
+    await settle()
+    expect(active()?.tagName).toBe('TH')
+    await wrapper.setProps({ tableProps: { ...base, onSort: null } })
+    await settle()
+    expect(tabStops(wrapper).map((t) => t.element)).toEqual([first])
+    expect(active()).toBe(first)
+  })
+
+  it('V5: a WebKit IME keydown (keyCode 229, isComposing false) starts no edit and runs no page key', async () => {
+    const seen: string[] = []
+    const keys = [{ key: { key: 'k', alt: true }, label: 'Keep', run: () => seen.push('k') }]
+    const { wrapper } = editing({ keys })
+    await settle()
+    cellOf(wrapper, 't0', 0, PAYEE).focus()
+    await settle()
+    for (const init of [
+      { key: 'k', keyCode: 229 },
+      { key: 'k', code: 'KeyK', altKey: true, keyCode: 229 },
+    ]) {
+      const e = new KeyboardEvent('keydown', { bubbles: true, cancelable: true, ...init })
+      ;(active() as HTMLElement).dispatchEvent(e)
+      expect(e.defaultPrevented).toBe(false)
+    }
+    await settle()
+    expect(editor()).toBeNull()
+    expect(seen).toEqual([])
+  })
+
+  it('V5b: in the editor, WebKit’s Enter that ends a composition (keyCode 229) keeps editing', async () => {
+    const { wrapper, commits } = editing()
+    await settle()
+    cellOf(wrapper, 't0', 0, PAYEE).focus()
+    await settle()
+    key(active() as HTMLElement, { key: 'Enter' })
+    await settle()
+    const input = editor() as HTMLInputElement
+    input.value = '日本'
+    const e = new KeyboardEvent('keydown', { bubbles: true, cancelable: true, key: 'Enter', keyCode: 229 })
+    input.dispatchEvent(e)
+    await settle()
+    expect(e.defaultPrevented).toBe(false)
+    expect(editor()).toBe(input)
+    expect(commits).toEqual([])
+  })
+  it('V-F: a double click inside the open editor keeps what was typed', async () => {
+    const { wrapper, commits } = editing()
+    await settle()
+    cellOf(wrapper, 't0', 0, PAYEE).focus()
+    await settle()
+    key(active() as HTMLElement, { key: 'Enter' })
+    await settle()
+    const input = editor() as HTMLInputElement
+    input.value = 'Typed words'
+    input.dispatchEvent(new MouseEvent('click', { bubbles: true, detail: 1 }))
+    input.dispatchEvent(new MouseEvent('click', { bubbles: true, detail: 2 }))
+    await settle()
+    expect(editor()?.value).toBe('Typed words')
+    key(editor() as HTMLElement, { key: 'Enter' })
+    await settle()
+    expect(commits).toEqual([{ blockId: 't0', line: null, columnId: 'payee', value: 'Typed words' }])
+  })
+
+  it('V-G: Enter twice on a header the page has not re-sorted asks for the same next sort twice (the page decides)', async () => {
+    const sorts: unknown[] = []
+    const { wrapper } = editing({ sort: null, onSort: (s: unknown) => sorts.push(s) })
+    await settle()
+    cellOf(wrapper, 't0', 0, AMOUNT).focus()
+    await settle()
+    key(active() as HTMLElement, { key: 'ArrowUp' })
+    await settle()
+    key(active() as HTMLElement, { key: 'Enter' })
+    key(active() as HTMLElement, { key: 'Enter' })
+    expect(sorts).toEqual([
+      { key: 'amount', direction: 'asc' },
+      { key: 'amount', direction: 'asc' },
+    ])
   })
 })
