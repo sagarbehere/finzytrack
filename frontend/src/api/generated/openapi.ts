@@ -1005,7 +1005,7 @@ export interface components {
              */
             at: string;
             /** Entries */
-            entries: components["schemas"]["ProposalEntry"][] | null;
+            entries: components["schemas"]["RecordedEntry"][] | null;
             /** Files */
             files: components["schemas"]["ChangedFile"][];
             /** Mutator */
@@ -1013,7 +1013,7 @@ export interface components {
                 readonly __ftBrand: 'UntrustedText';
             };
             /** Net Effect */
-            net_effect: components["schemas"]["NetEffect"][];
+            net_effect: components["schemas"]["RecordedDelta"][];
             /** Op */
             op: string & {
                 readonly __ftBrand: 'UntrustedText';
@@ -2601,6 +2601,84 @@ export interface components {
             text: string | null;
             /** Waiting */
             waiting: number;
+        };
+        /**
+         * RecordedDelta
+         * @description How much one balance moved, as the record holds it (its commodity untrusted).
+         */
+        RecordedDelta: {
+            /** Account */
+            account: string & {
+                readonly __ftBrand: 'UntrustedText';
+            };
+            /** Commodity */
+            commodity: string & {
+                readonly __ftBrand: 'UntrustedText';
+            };
+            /** Delta */
+            delta: string & {
+                readonly __ftBrand: 'Money';
+            };
+        };
+        /**
+         * RecordedEntry
+         * @description An entry a change added, as its record holds it (the `Proposal`'s entry, its flag and commodities untrusted).
+         */
+        RecordedEntry: {
+            /**
+             * Change
+             * @enum {string}
+             */
+            change: "added" | "changed" | "removed";
+            /** Content Hash */
+            content_hash: string | null;
+            /** Date */
+            date: string & {
+                readonly __ftBrand: 'CivilDate';
+            };
+            /** Flag */
+            flag: string & {
+                readonly __ftBrand: 'UntrustedText';
+            };
+            /** Key Digest */
+            key_digest: string;
+            /** Links */
+            links: (string & {
+                readonly __ftBrand: 'UntrustedText';
+            })[];
+            /** Narration */
+            narration: string & {
+                readonly __ftBrand: 'UntrustedText';
+            };
+            /** Payee */
+            payee: (string & {
+                readonly __ftBrand: 'UntrustedText';
+            }) | null;
+            /** Postings */
+            postings: components["schemas"]["RecordedPosting"][];
+            /** Tags */
+            tags: (string & {
+                readonly __ftBrand: 'UntrustedText';
+            })[];
+        };
+        /**
+         * RecordedPosting
+         * @description A posting of a recorded entry: its account and commodity as the record's text (untrusted: a record is a file
+         *     another program could write, and the sidecar judges no commodity syntax, S0238 round 2), its amount as `Money`.
+         */
+        RecordedPosting: {
+            /** Account */
+            account: string & {
+                readonly __ftBrand: 'UntrustedText';
+            };
+            /** Amount */
+            amount: (string & {
+                readonly __ftBrand: 'Money';
+            }) | null;
+            /** Commodity */
+            commodity: (string & {
+                readonly __ftBrand: 'UntrustedText';
+            }) | null;
         };
         /**
          * RecoveryBlockedDetails

@@ -25,6 +25,7 @@ no id from a request can name another path (`..`, `/`, a dot file). `valid_name`
 
 from __future__ import annotations
 
+import datetime as dt
 import json
 import re
 from collections.abc import Mapping
@@ -33,6 +34,7 @@ from datetime import datetime
 from decimal import Decimal
 from typing import Final, Literal, Protocol, cast
 
+from app.domain.money import PLAIN_NOTATION
 from app.platform.engine import PreviewDelta, PreviewEntry, PreviewPosting, PreviewSplice
 from app.platform.plans import CallerKind, PlanCaller, SourceFile
 
@@ -68,14 +70,14 @@ type Settled = Literal["applied", "not_applied", "unknown"]
 SETTLED: Final[frozenset[str]] = frozenset({"applied", "not_applied", "unknown"})
 KINDS: Final[frozenset[str]] = frozenset({"window", "agent", "assistant"})
 
-# S0238 round 1 (SF2): the fields a record gives that reach an agent bare (not `UntrustedText`) must have our shapes,
-# so a record another program wrote cannot carry text there: Beancount's transaction flags, SHA-256 digests in
-# lower-case hex, a civil date, an amount in plain notation (`Money`) and Beancount's commodity syntax (v3: `/` too)
-FLAG: Final = re.compile(r"[*!&#?%PSTCURM]")
+# S0238 round 1 (SF2), simplified in round 2 (R2-1, F5: a second Beancount grammar refused records Finzytrack writes
+# from valid ledgers): the sidecar judges no Beancount syntax here. A flag and a commodity are read as text with no
+# control or separator character and are `UntrustedText` on the wire (`app.changes.operations`); the fields that reach
+# an agent bare keep our own shapes: SHA-256 digests in lower-case hex, a real calendar date, an amount in the wire's
+# plain notation (`app.domain.money.PLAIN_NOTATION`, no digit cap: a sum may pass 64 digits)
 HEX64: Final = re.compile(r"[0-9a-f]{64}")
 DATE: Final = re.compile(r"[0-9]{4}-[0-9]{2}-[0-9]{2}")
-AMOUNT: Final = re.compile(r"-?[0-9]{1,64}(\.[0-9]{1,64})?")
-COMMODITY: Final = re.compile(r"/?[A-Z0-9]([A-Z0-9'._-]{0,22}[A-Z0-9])?")
+AMOUNT: Final = re.compile(PLAIN_NOTATION)
 
 
 def valid_name(name: str) -> bool:
@@ -381,9 +383,30 @@ def _opt_shaped(v: object, shape: re.Pattern[str]) -> str | None:
     return None if v is None else _shaped(v, shape)
 
 
+def _plain_text(v: object) -> str:
+    """A flag's or a commodity's text: not empty, no control, format or line-separating character (bounded by the
+    record's size); its syntax is Beancount's, never checked here (round 2)."""
+    s = _str(v)
+    _check(s.isprintable() and s != "" and not s.isspace())
+    return s
+
+
+def _opt_plain_text(v: object) -> str | None:
+    return None if v is None else _plain_text(v)
+
+
+def _date(v: object) -> str:
+    s = _shaped(v, DATE)
+    try:
+        dt.date.fromisoformat(s)
+    except ValueError:
+        raise _Bad from None  # a calendar date that does not exist (round 2, SR2-1)
+    return s
+
+
 def _posting_of(v: object) -> PreviewPosting:
     o = _obj(v, POSTING)
-    return PreviewPosting(_str(o["account"]), _opt_shaped(o["amount"], AMOUNT), _opt_shaped(o["commodity"], COMMODITY))
+    return PreviewPosting(_str(o["account"]), _opt_shaped(o["amount"], AMOUNT), _opt_plain_text(o["commodity"]))
 
 
 def _entry_of(v: object) -> PreviewEntry:
@@ -391,8 +414,8 @@ def _entry_of(v: object) -> PreviewEntry:
     return PreviewEntry(
         key_digest=_shaped(o["key_digest"], HEX64),
         content_hash=_opt_shaped(o["content_hash"], HEX64),
-        date=_shaped(o["date"], DATE),
-        flag=_shaped(o["flag"], FLAG),
+        date=_date(o["date"]),
+        flag=_plain_text(o["flag"]),
         payee=_opt_str(o["payee"]),
         narration=_str(o["narration"]),
         tags=_strs(o["tags"]),
@@ -403,7 +426,7 @@ def _entry_of(v: object) -> PreviewEntry:
 
 def _delta_of(v: object) -> PreviewDelta:
     o = _obj(v, DELTA)
-    return PreviewDelta(_str(o["account"]), _shaped(o["commodity"], COMMODITY), _shaped(o["delta"], AMOUNT))
+    return PreviewDelta(_str(o["account"]), _plain_text(o["commodity"]), _shaped(o["delta"], AMOUNT))
 
 
 def _source_of(v: object) -> SourceFile:

@@ -22,6 +22,7 @@ from typing import Annotated, Final
 
 from pydantic import AfterValidator, Field
 
+from app.domain.money import PLAIN_NOTATION
 from app.ops.envelope import ft_type
 
 __all__ = ["MAX_AMOUNT_DIGITS", "AbsoluteAmount", "AmountInput", "CivilDate", "CivilDateInput", "Money", "Untrusted"]
@@ -51,5 +52,5 @@ Money = Annotated[str, ft_type("Money")]
 CivilDateInput = Annotated[str, Field(pattern=DATE_PATTERN), AfterValidator(_real_date)]
 AbsoluteAmount = Annotated[str, Field(pattern=r"^[0-9]{1,30}(\.[0-9]{1,30})?$")]
 AmountInput = Annotated[
-    str, Field(pattern=r"^-?[0-9]+(\.[0-9]+)?$", max_length=2 * MAX_AMOUNT_DIGITS), AfterValidator(_exact_amount)
+    str, Field(pattern=PLAIN_NOTATION, max_length=2 * MAX_AMOUNT_DIGITS), AfterValidator(_exact_amount)
 ]

@@ -71,6 +71,10 @@ Written at base 3c43d255 before any edit (PROCESS.md §3 step 2), after `orient`
 - **`trail.AMOUNT` is a reviewed site of the concept counter** (round 1; `scripts/concept_counters.REVIEWED`): the shape a record's amount must have to reach an agent bare as `Money`; no number is read from it (the meta-test caught the shape).
 - **The `apply()` factory is dropped** (round 1, V7): `changes.apply` is declared as an `Op` (the globals scan trusts `Op` records, not a factory's call).
 
+- **The sidecar judges no Beancount syntax in a record** (round 2, R2-1/F5; EP-30, simplify first): round 1's flag and commodity grammars refused records Finzytrack writes from valid ledgers (a 36-character commodity, a `/` commodity, flags A, X, Z) and its 64-digit amount cap refused a sum of two 64-digit amounts. A flag and a commodity are now read as printable text and answered as `UntrustedText` (`RecordedEntry`, `RecordedPosting`, `RecordedDelta`: agents get them wrapped); amounts use the wire's one plain-notation shape, `app.domain.money.PLAIN_NOTATION`, shared with `AmountInput` (it lives in `domain` since the platform layer cannot import `app.ops`), with no digit cap; a date must be a real calendar date (SR2-1).
+- **A repeat apply of a change the plan store remembers is `not_applied` when nothing is recorded** (round 2, R2-2): the store's change map proves the id was issued here this session, so a trail with no record means its job never wrote one. `changes.get` of the same id after the memory forgot it still answers `CHANGE_NOT_FOUND` (it is asked by change id, which the store does not index): stated limit.
+- **Claimed plans' bound is the queue's** (round 2, F6): a stated limit in `state_registry` (at most 65 claimed plans' texts outside the byte budgets); no cap added.
+
 ## Hand-off (PROCESS.md §3 step 4; ADR-0057)
 - **Checks that accept, tag or refuse, each with its must-not-pass test:**
   - The binding in the preview hash (`plans.preview_hash`, `_binding_value`): `test_the_preview_hash_binds_everything_the_propose_showed` (16 fields: op, proposer kind/client/conversation, reason, no reason, an empty reason, summary, net effect, entries absent/empty/changed, source files), `test_the_preview_hash_binds_each_files_splices`; must pass: the id is not in it. At the apply: `test_a_plan_bound_to_another_reason_is_another_hash`.
@@ -127,5 +131,17 @@ Security red team:
 | SF3 | Low | e | An agent's proposals could let a plan the window had claimed go: `add` lets only unclaimed plans go; `test_a_plan_an_apply_has_claimed_is_never_let_go_for_room`. |
 
 - Fix-round mutants on the changed lines (`s0238/r1.toml`, run on the committed fix 5c3e9f8b): 18 tried, 17 killed. The survivor `app-folder-gone-as-plain-oserror` was equivalent (the app folder's error is raised before any trail folder is looked up, where only a missing folder means "no record", so its errno never mattered); the class it mutated was removed as needless. Killed: the folder error read as "no record", "not found" read as `not_applied` or `unknown`, a claimed plan let go, each shape check dropped, the entry fields dropped from the hash, the exception path recorded `not_applied`, the second look after the checks dropped, `CHANGE_NOT_FOUND` swallowed by `changes.get`.
+
+- Round 2, head dc382695: verifier PASS WITH FINDINGS (R2-1 Medium a; R2-2, R2-3, R2-4 Low); data-safety red team PASS WITH FINDINGS (F5 Medium a = R2-1; F6 Low e); security red team PASS WITH FINDINGS (SR2-1 Low c). Every round-1 finding closed. R2-1 is a regression of the SF2 fix: a second fix round, simplifying first (EP-30); a fresh round 3 follows.
+
+| ID | Severity | Class | Disposition |
+|---|---|---|---|
+| R2-1 | Medium | a | The SF2 grammars refused records written from valid ledgers (a commodity over 24 characters or with `/`, flags A/X/Z, a 65-digit sum), so a saved change read with no record. Simplified: flag and commodity are printable text answered `UntrustedText`, amounts use `PLAIN_NOTATION` with no cap; `test_a_record_finzytrack_writes_from_a_valid_ledger_reads_back` (Beancount's examples x every flag), `test_a_sum_past_64_digits_reads_back`, real engine `test_rt5_a_change_in_a_long_commodity_reads_back_with_its_record`. |
+| R2-2 | Low | d | A repeat apply after the memory forgot a change refused before its record answered `CHANGE_NOT_FOUND`; the store knows the id was issued here, so it answers `not_applied`: `test_a_repeat_after_the_memory_forgot_says_not_applied_not_not_found`. |
+| R2-3 | Low | d | The amount shape was a second copy: one constant `app.domain.money.PLAIN_NOTATION` for `AmountInput` and the trail. |
+| R2-4 | Low | d | shared-layer §2.4 item 4's declared errors reconciled with `contracts/operations.json`. |
+| F5 | Medium | a | = R2-1. |
+| F6 | Low | e | Claimed plans sit outside the byte budgets, bounded by the queue: stated limit in `state_registry`'s PlanStore row (at most 65). |
+| SR2-1 | Low | c | `DATE` took `2026-13-45` and `0000-00-00`: a record's date must be a real calendar date; two refusal cases. |
 
 ## Retro
