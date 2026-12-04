@@ -65,6 +65,7 @@ import NoticeBand from './NoticeBand.vue'
 import { provideOpenWorkspace } from './openWorkspace'
 import { ALL_PAGES, type PageId } from './pages'
 import { usePlatform } from './platform'
+import { provideShellKeys } from './shellKeys'
 import ShortcutsDialog from './ShortcutsDialog.vue'
 import TopBar from './TopBar.vue'
 import { useUnsavedFlag } from './unsavedFlag'
@@ -317,6 +318,8 @@ provideDiagnostics(
 )
 // The DataTable's port (S0223): the clipboard for ⌘C and the command key.
 provideTablePort({ copy: copyText, apple })
+// The key registry (S0233): the `?` list's groups and the shell's chords; a DataTable adds "This table".
+provideShellKeys(apple)
 const helpOpen = ref(false)
 const workspaceOpen = ref(false)
 /** The switcher list's refused press (S0196), shown in the list; cleared when it opens or closes and by a new press. */

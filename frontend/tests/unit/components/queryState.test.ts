@@ -344,3 +344,62 @@ describe('[L9-14] S0203 round 1', () => {
     expect(card()?.getAttribute('aria-busy')).toBe('false')
   })
 })
+
+describe('[L9-14] S0233: the table mode (the DataTable is the content)', () => {
+  function tablePage(q: ReturnType<typeof fakeQuery>) {
+    const wrapper = mount(
+      component(() => {
+        const view = useQueryState<Rows>(q, { isEmpty: (rows) => rows.length === 0 })
+        return () =>
+          h('main', [
+            h('h1', { tabindex: '-1' }, 'Transactions'),
+            h(
+              QueryState<Rows>,
+              { state: view, noun: 'transactions', columns: 7, table: true },
+              {
+                // the own card's slots are typed as present; table mode never draws them
+                head: () => null,
+                empty: () => null,
+                default: () => null,
+                table: () => h('div', { id: 'the-table' }, `kind ${view.kind.value}`),
+              },
+            ),
+          ])
+      }),
+      { attachTo: document.body },
+    )
+    mounted.push(wrapper)
+  }
+  const table = () => document.querySelector('#the-table')
+
+  it('draws the table slot in every state but the error, and none of its own card', async () => {
+    const q = fakeQuery()
+    tablePage(q)
+    await advance(LOADING_DELAY_MS)
+    expect(table()?.textContent).toBe('kind loading')
+    expect(card()).toBeNull()
+    expect(document.querySelector('table')).toBeNull()
+    await arrive(q, [])
+    await advance(LOADING_MIN_MS) // the loading look is kept its minimum
+    expect(table()?.textContent).toBe('kind empty')
+    await arrive(q, ['t1'])
+    expect(table()?.textContent).toBe('kind data')
+  })
+  it('keeps the stale strip above the table after a failed re-read', async () => {
+    const q = fakeQuery()
+    tablePage(q)
+    await arrive(q, ['t1'])
+    q.isFetching.value = true
+    await fail(q)
+    expect(table()).not.toBeNull()
+    expect(document.querySelector('[role="alert"]')?.textContent).toContain('Could not update the transactions.')
+  })
+  it('a first read that fails shows the error in place of the table', async () => {
+    const q = fakeQuery()
+    tablePage(q)
+    await fail(q)
+    await advance(LOADING_MIN_MS)
+    expect(table()).toBeNull()
+    expect(text()).toContain('Try again')
+  })
+})

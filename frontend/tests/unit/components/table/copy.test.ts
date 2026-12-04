@@ -146,3 +146,14 @@ describe('must not pass (T3): a count that claims rows that were not loaded', ()
     expect(plan?.copied).not.toMatch(/^Copied 4,213/)
   })
 })
+
+describe('must not pass (S0233, the S0223 verifier’s Q1): selected ids that are not loaded', () => {
+  it('"Copied 2 of 5 selected transactions (only the loaded rows)." when 2 of 5 selected ids are loaded', () => {
+    let s = emptySelection('r')
+    for (const id of ['t1', 't3', 'far-1', 'far-2', 'far-3']) s = toggle(s, id)
+    const plan = copyPlan(LOADED, s, null, 3, NOUN)
+    expect(plan?.blocks.map((b) => b.id)).toEqual(['t1', 't3'])
+    expect(plan?.copied).toBe('Copied 2 of 5 selected transactions (only the loaded rows).')
+    expect(plan?.copied).not.toBe('Copied 2 transactions.')
+  })
+})

@@ -4,8 +4,9 @@
 // as a stop with the sort headers (S0225).
 //
 // Row mode: ↑ ↓ the previous or next block; Home End and ⌘↑ ⌘↓ (Ctrl off Apple) the first or last loaded block;
-// PageUp PageDown one screen; Shift+↑/↓ extend the selection; Space selects; Enter opens; ⌘C copies; `/` goes to the
-// filter bar; Esc clears the selection. A key while typing in a field or during IME composition is never the table's,
+// PageUp PageDown one screen; Shift+↑/↓ extend the selection; Space selects; ⌘A selects every loaded block (S0233,
+// the header checkbox's keyboard path); Enter opens; ⌘C copies; `/` goes to the filter bar; `.` and Shift+F10 open the
+// active row's ⋯ menu (S0233); Esc clears the selection. A key while typing in a field or during IME composition is never the table's,
 // and neither is a key with a modifier the map does not use (⌥↓, ⌘Space, Ctrl+↓ on a Mac).
 
 export interface GridKeyFacts {
@@ -36,6 +37,8 @@ export interface RowState {
   canFilter: boolean
   /** The page opens a row on Enter. */
   canOpen: boolean
+  /** The page gives rows a ⋯ menu (`.`, Shift+F10). */
+  canMenu: boolean
 }
 
 export type RowEffect =
@@ -46,6 +49,8 @@ export type RowEffect =
   | { kind: 'open' }
   | { kind: 'copy' }
   | { kind: 'filter' }
+  | { kind: 'menu' }
+  | { kind: 'selectAll' }
 
 const clamp = (n: number, count: number) => Math.min(count - 1, Math.max(0, n))
 
@@ -64,12 +69,16 @@ export function gridKey(e: GridKeyFacts, s: RowState, apple: boolean): RowEffect
     // By the letter; by its place only when the layout's key is not a Latin letter (Cyrillic, Greek), so Dvorak's ⌘J,
     // on the place of QWERTY's C, does not copy.
     const letter = e.key.toLowerCase()
-    if (letter === 'c' || (!/^[a-z]$/.test(letter) && e.code === 'KeyC')) return { kind: 'copy' }
+    const latin = /^[a-z]$/.test(letter)
+    if (letter === 'c' || (!latin && e.code === 'KeyC')) return { kind: 'copy' }
+    if (letter === 'a' || (!latin && e.code === 'KeyA')) return s.selectable ? { kind: 'selectAll' } : null
     return null
   }
-  // `/` is Shift+7 on some layouts (German), so its Shift is not read.
+  // `/` is Shift+7 on some layouts (German), and `.` is shifted on others (French), so their Shift is not read.
   if (e.key === '/') return s.canFilter ? { kind: 'filter' } : null
+  if (e.key === '.') return s.canMenu && from !== null ? { kind: 'menu' } : null
   if (e.shiftKey) {
+    if (e.key === 'F10') return s.canMenu && from !== null ? { kind: 'menu' } : null
     if (!s.selectable) return null
     if (e.key === 'ArrowUp') return { kind: 'extend', to: step(-1) }
     if (e.key === 'ArrowDown') return { kind: 'extend', to: step(1) }

@@ -1,7 +1,7 @@
 // Attributes `strictTemplates` accepts on every component without a patch to the vendored shadcn-vue copies
 // (src/components/ui; ADR-0035, amendments of 2026-11-28 and 2026-11-29). Vue passes an attribute a component does
 // not declare as a prop to its root element, so these reach the rendered element.
-// - The data-* attributes the copies set (S0169). Vue camelizes an attribute passed to a component, so the component
+// - The data-* attributes the copies set (S0169; `dataInset`, the dropdown menu's, S0233). Vue camelizes an attribute passed to a component, so the component
 //   form is camelCase.
 // - Every ARIA attribute (Vue's own `AriaAttributes`, typed) and `id`, `type`, `disabled`, `placeholder` (BL-0326;
 //   owner, 2026-11-29: "Declare once (Recommended)"), so a screen writes `<Button disabled aria-label="Back">`. The
@@ -22,6 +22,7 @@ declare module 'vue' {
     dataSlot?: string
     dataVariant?: unknown
     dataSize?: unknown
+    dataInset?: unknown
     id?: unknown
     type?: unknown
     disabled?: unknown

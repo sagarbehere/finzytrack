@@ -5,8 +5,10 @@
 // no other block (1.21, D5, P3): Vue redraws it only when one of its props changes, and the table passes each block
 // the same objects until that block itself changes (the block object, its selected state, whether it holds the Tab
 // stop, the column layout). The cells' geometry goes through the CSSOM (`:style`), which the CSP allows.
+import { Ellipsis } from '@lucide/vue'
 import { computed, inject, onBeforeUpdate, onMounted, watch, type ComponentPublicInstance } from 'vue'
 
+import IconButton from '../IconButton.vue'
 import { RENDER_PROBE, SELECT_COLUMN } from './probe'
 import type { TableBlock } from './types'
 import type { ColumnLayout } from './useColumnModel'
@@ -29,6 +31,12 @@ const props = defineProps<{
   /** Focus is on this block's cell: the whole row is marked (owner, 2026-12-04: "Mark the whole row"). */
   focused: boolean
   ledger: boolean
+  /** The row's name for its ⋯ ("Market Hall, 2026-11-29"); null when the table has no row menu (no ⋯ cell). */
+  actionsLabel: string | null
+  /** The ⋯ shows without hover: the block is the active or the focused one (never hover-only, EP-31). */
+  actionsShown: boolean
+  /** A press on the ⋯: the table opens this block's menu. */
+  openMenu: (id: string) => void
 }>()
 
 // The virtualizer finds a measured element's index in its `data-index` attribute, set here through the DOM (the
@@ -85,7 +93,7 @@ function cellStyle(ci: number, li: number, layout: ColumnLayout<B, L>): Record<s
 </script>
 
 <template>
-  <tbody :id="props.domId" :ref="bind">
+  <tbody :id="props.domId" :ref="bind" class="group">
     <tr
       v-for="li in lineIndexes"
       :key="li"
@@ -117,6 +125,34 @@ function cellStyle(ci: number, li: number, layout: ColumnLayout<B, L>): Record<s
           <component :is="layout.column.cell" v-else :block="props.entry.block" :line="props.entry.lines[li]" />
         </td>
       </template>
+      <!-- The ⋯ (S0233; B.1.4 "Row actions"): a zero-width cell sticky at the region's right edge, so the button sits
+           over the row's visible right edge and no column is added; shown on the active or focused row and on hover. -->
+      <td
+        v-if="props.actionsLabel !== null && li === 0"
+        role="gridcell"
+        :rowspan="lineCount > 1 ? lineCount : undefined"
+        :aria-rowspan="lineCount > 1 ? lineCount : undefined"
+        :aria-colindex="props.columns.length + 1"
+        class="ft-row-actions sticky right-0 z-[2] w-0 p-0 align-top"
+      >
+        <div
+          class="absolute top-1.5 right-1.5"
+          :class="props.actionsShown ? 'visible' : 'invisible group-hover:visible'"
+        >
+          <IconButton
+            size="icon-sm"
+            :label="`Actions for ${props.actionsLabel}`"
+            shortcut="."
+            :tab-stop="false"
+            aria-haspopup="menu"
+            class="shadow-card"
+            :class="props.selected ? 'bg-row-selected' : 'bg-card'"
+            @click="props.openMenu(props.entry.id)"
+          >
+            <Ellipsis aria-hidden="true" />
+          </IconButton>
+        </div>
+      </td>
     </tr>
   </tbody>
 </template>

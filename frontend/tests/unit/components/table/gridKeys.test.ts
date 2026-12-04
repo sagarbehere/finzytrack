@@ -24,6 +24,7 @@ const at = (active: number | null, more: Partial<RowState> = {}): RowState => ({
   hasSelection: false,
   canFilter: true,
   canOpen: true,
+  canMenu: true,
   ...more,
 })
 const row = (e: GridKeyFacts, s: RowState, apple = true) => gridKey(e, s, apple)
@@ -116,5 +117,41 @@ describe('must not pass: keys that are never the table’s', () => {
   it('an empty table takes no key', () => {
     for (const key of ['ArrowDown', 'Home', ' ', 'Enter', '/'])
       expect(row(press(key), at(null, { count: 0 }))).toBeNull()
+  })
+})
+
+describe('S0233: the ⋯ menu and select all loaded', () => {
+  it('`.` and Shift+F10 open the active row’s menu (`.` with or without Shift: a layout may need it)', () => {
+    expect(row(press('.'), at(2))).toEqual({ kind: 'menu' })
+    expect(row(press('.', { shiftKey: true }), at(2))).toEqual({ kind: 'menu' })
+    expect(row(press('F10', { shiftKey: true }), at(2))).toEqual({ kind: 'menu' })
+  })
+  it('⌘A (Ctrl+A off Apple) selects every loaded block, by the letter or, on a non-Latin layout, its place', () => {
+    expect(row(press('a', { metaKey: true }), at(2))).toEqual({ kind: 'selectAll' })
+    expect(row(press('a', { metaKey: true }), at(null))).toEqual({ kind: 'selectAll' })
+    expect(row(press('a', { ctrlKey: true }), at(2), false)).toEqual({ kind: 'selectAll' })
+    expect(row(press('ф', { metaKey: true, code: 'KeyA' }), at(2))).toEqual({ kind: 'selectAll' })
+  })
+})
+
+describe('must not pass (S0233): the menu and select all where they are not the table’s', () => {
+  it('`.` and Shift+F10 in a table with no row menu, or with no active block', () => {
+    expect(row(press('.'), at(2, { canMenu: false }))).toBeNull()
+    expect(row(press('F10', { shiftKey: true }), at(2, { canMenu: false }))).toBeNull()
+    expect(row(press('.'), at(null))).toBeNull()
+    expect(row(press('F10', { shiftKey: true }), at(null))).toBeNull()
+  })
+  it('`.` from a field, F10 without Shift, ⌘. and ⌥.', () => {
+    expect(row(press('.', { inField: true }), at(2))).toBeNull()
+    expect(row(press('F10'), at(2))).toBeNull()
+    expect(row(press('.', { metaKey: true }), at(2))).toBeNull()
+    expect(row(press('.', { altKey: true }), at(2))).toBeNull()
+  })
+  it('⌘A in a table that selects nothing, ⌘⇧A, Ctrl+A on a Mac, a bare a, and Dvorak’s ⌘A on QWERTY’s place', () => {
+    expect(row(press('a', { metaKey: true }), at(2, { selectable: false }))).toBeNull()
+    expect(row(press('a', { metaKey: true, shiftKey: true }), at(2))).toBeNull()
+    expect(row(press('a', { ctrlKey: true }), at(2))).toBeNull()
+    expect(row(press('a'), at(2))).toBeNull()
+    expect(row(press('o', { metaKey: true, code: 'KeyA' }), at(2))).toBeNull()
   })
 })

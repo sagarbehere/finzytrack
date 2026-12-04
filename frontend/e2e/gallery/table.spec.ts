@@ -3,12 +3,21 @@
 // every row-mode key, the selection, ⌘C, the shell's chords still reaching the shell from the table, and the
 // structural speed checks P1 (only the blocks near the view are drawn), P2 (no block is ever split) and P4 (the
 // active block stays drawn and focused far away). The harness runs axe on the page at the end.
+// S0233: the page runs inside the gallery's shell harness (a memory router, the shell's keys, the `?` list, the unsaved
+// question; T6): the ⋯ menu (`.`, Shift+F10, a right-click, the ⋯ itself; Esc gives focus back to the row), the header
+// checkbox and ⌘A, `?` listing "This table", ⌘1 leaving the page (and asking first with an unsaved edit, while a
+// filter change asks nothing), and the read's states inside the table.
 import type { Page } from '@playwright/test'
 
 import { expect, test } from '../harness/fixtures'
 import { settled, shortcutKeys } from '../keys'
 
 async function openTable(page: Page, blocks = 200, theme: 'light' | 'dark' = 'light'): Promise<void> {
+  // The harness freezes the page's clock (`setFixedTime`); Vue skips a second listener on an event's path when the
+  // event is not newer than that listener (`_vts`, compared by `Date.now()`), so under a frozen clock only the first
+  // Vue listener on a path runs (Reka's menu keys, a click inside a block). The table's tests let the clock run from
+  // an invented instant (the gallery reads no date; S0233; BL-0398 for the harness).
+  await page.clock.setSystemTime(Date.parse('2026-12-04T10:00:00Z'))
   // The dev server's hot-reload socket is answered by one that reaches nothing (INV-24), as in the other gallery specs.
   await page.routeWebSocket(/^ws:\/\/localhost:5299\//, () => undefined)
   await page.goto(`/dev/gallery/table?blocks=${String(blocks)}&theme=${theme}`)
@@ -32,7 +41,7 @@ const rowMarks = (page: Page) =>
     let all = focused !== null && focused !== undefined
     const edge = focused?.getBoundingClientRect()
     for (const b of document.querySelectorAll('table[role="grid"] tbody:not([aria-hidden])'))
-      for (const td of b.querySelectorAll('td')) {
+      for (const td of b.querySelectorAll('td:not(.ft-row-actions)')) {
         const marked = getComputedStyle(td).boxShadow !== 'none'
         if (b !== focused) {
           if (marked) others += 1
@@ -44,7 +53,8 @@ const rowMarks = (page: Page) =>
           (Math.abs(r.top - edge.top) < 1 ||
             Math.abs(r.bottom - edge.bottom) < 1 ||
             (td.previousElementSibling === null && Math.abs(r.left - edge.left) < 1) ||
-            (td.nextElementSibling === null && Math.abs(r.right - edge.right) < 1))
+            ((td.nextElementSibling === null || td.nextElementSibling.classList.contains('ft-row-actions')) &&
+              Math.abs(r.right - edge.right) < 1))
         all &&= marked === touches
       }
     return { focused: all ? 'all' : 'not all', others }
@@ -121,11 +131,6 @@ test.describe('[INV-33] keyboard only', () => {
     // Enter opens the row
     await page.keyboard.press('Enter')
     await expect(page.locator('#opened')).toHaveText('#2 City Power')
-
-    // the shell's chords pass through the table (the table marks only its own keys handled)
-    await page.keyboard.press(`${keys.mod}+1`)
-    await expect(page.locator('#shell')).toHaveText(/^page /)
-    expect(await focusedNumber(page)).toBe('2')
 
     // `/` goes to the filter bar; Shift+Tab from the table leaves it in one step, Tab returns to the same row
     await page.keyboard.press('/')
@@ -297,4 +302,162 @@ test('[INV-18] the table in dark mode passes axe with a selected row', async ({ 
   await page.keyboard.press('Tab')
   await page.keyboard.press(' ')
   await expect(page.locator('tbody tr[aria-selected="true"]').first()).toBeVisible()
+})
+
+/** The ⋯ menu, when open. */
+const menu = (page: Page) => page.getByRole('menu')
+/** Tabs into the table from the button before it, and moves to block `n`. */
+async function tabTo(page: Page, n: number): Promise<void> {
+  await page.getByRole('button', { name: 'Change the filter' }).focus()
+  await page.keyboard.press('Tab')
+  for (let i = 1; i < n; i++) await page.keyboard.press('ArrowDown')
+  expect(await focusedNumber(page)).toBe(String(n))
+}
+
+test.describe('[INV-33] S0233: the ⋯ menu', () => {
+  test('`.` and Shift+F10 open the active row’s menu; Esc gives focus back to the row; a choice runs', async ({
+    page,
+  }) => {
+    await openTable(page)
+    await tabTo(page, 3)
+    // the ⋯ shows on the focused row with no hover, named for the row, and is no Tab stop
+    const more = rowOf(page, 3).getByRole('button', { name: /^Actions for Corner Bakery/ })
+    await expect(more).toBeVisible()
+    await expect(more).toHaveAttribute('tabindex', '-1')
+    const at = await more.boundingBox() // before the menu opens: an open menu hides the page from the accessibility tree
+    await page.keyboard.press('.')
+    await expect(menu(page)).toBeVisible()
+    await expect(menu(page)).toBeInViewport() // placed at the row's ⋯, not off screen
+    const box = await menu(page).boundingBox()
+    expect(Math.abs((box?.y ?? 0) - ((at?.y ?? 0) + (at?.height ?? 0)))).toBeLessThan(12) // just under the ⋯
+    await expect(page.getByRole('menuitem', { name: /Show details/ })).toBeFocused() // opened by a key: the first item
+    await page.keyboard.press('Escape')
+    await expect(menu(page)).toHaveCount(0)
+    expect(await focusedNumber(page)).toBe('3')
+    await page.keyboard.press('Shift+F10')
+    await expect(page.getByRole('menuitem', { name: /Show details/ })).toBeFocused()
+    await page.keyboard.press('ArrowDown')
+    await expect(page.getByRole('menuitem', { name: /Show in Activity/ })).toBeFocused()
+    await page.keyboard.press('Enter')
+    await expect(menu(page)).toHaveCount(0)
+    await expect(page.locator('#opened')).toHaveText('activity #3')
+    expect(await focusedNumber(page)).toBe('3')
+    await settled(page)
+  })
+
+  test('a right-click on a row makes it active and opens its menu; a press on the ⋯ opens it too', async ({ page }) => {
+    await openTable(page)
+    await rowOf(page, 5).locator('td').nth(3).click({ button: 'right' })
+    await expect(menu(page)).toBeVisible()
+    await page.keyboard.press('Escape')
+    expect(await focusedNumber(page)).toBe('5')
+    await rowOf(page, 2).locator('td').nth(3).hover()
+    await rowOf(page, 2)
+      .getByRole('button', { name: /^Actions for City Power/ })
+      .click()
+    await expect(menu(page)).toBeVisible()
+    await page.getByRole('menuitem', { name: /Show details/ }).click()
+    await expect(page.locator('#opened')).toHaveText('details #2')
+  })
+
+  test('the page’s key runs from the table with the active row', async ({ page }) => {
+    await openTable(page)
+    await tabTo(page, 4)
+    await page.keyboard.press('o')
+    await expect(page.locator('#opened')).toHaveText('details #4')
+    await page.getByRole('searchbox', { name: 'Filter' }).fill('o')
+    await expect(page.locator('#opened')).toHaveText('details #4') // typing never fires it
+  })
+})
+
+test.describe('[INV-33] S0233: the header checkbox and ⌘A (v0.3 inventory 5.2)', () => {
+  test('the header checkbox selects or clears the loaded rows, with a dash when some are; ⌘A from the keyboard', async ({
+    page,
+  }) => {
+    await openTable(page, 50)
+    const keys = await shortcutKeys(page)
+    const all = page.getByRole('checkbox', { name: 'Select all loaded transactions' })
+    await expect(all).toHaveAttribute('aria-checked', 'false')
+    await tabTo(page, 2)
+    await page.keyboard.press(' ')
+    await expect(all).toHaveAttribute('aria-checked', 'mixed')
+    await all.click()
+    await expect(all).toHaveAttribute('aria-checked', 'true')
+    await expect(page.locator('#selected')).toHaveText('50')
+    expect(await focusedNumber(page)).toBe('2') // focus back on the table's Tab stop
+    await all.click()
+    await expect(page.locator('#selected')).toHaveText('0')
+    await page.keyboard.press(`${keys.mod}+a`)
+    await expect(page.locator('#selected')).toHaveText('50')
+    await expect(all).toHaveAttribute('aria-checked', 'true')
+    await page.keyboard.press('Escape')
+    await expect(page.locator('#selected')).toHaveText('0')
+  })
+})
+
+test.describe('[INV-33] S0233: inside the shell (T6)', () => {
+  test('`?` lists "This table" with the table’s keys; Esc gives focus back to the row', async ({ page }) => {
+    await openTable(page)
+    const keys = await shortcutKeys(page)
+    await tabTo(page, 2)
+    await page.keyboard.press('Shift+?')
+    const dialog = page.getByRole('dialog', { name: 'Keyboard shortcuts' })
+    await expect(dialog).toBeVisible()
+    const group = dialog.getByRole('region', { name: 'This table' })
+    await expect(group).toContainText('Select all loaded rows')
+    await expect(group).toContainText(keys.hint('A'))
+    await expect(group).toContainText('Open the row’s menu')
+    await expect(group).toContainText('Show details')
+    await expect(dialog.getByRole('region', { name: 'Go to' })).toBeVisible()
+    await settled(page)
+    await page.keyboard.press('Escape')
+    await expect(dialog).toHaveCount(0)
+    expect(await focusedNumber(page)).toBe('2')
+  })
+
+  test('⌘1 leaves the page from the table; with an unsaved edit it asks first, and a filter change asks nothing', async ({
+    page,
+  }) => {
+    await openTable(page)
+    const keys = await shortcutKeys(page)
+    await page.getByRole('button', { name: 'Make an unsaved edit' }).click()
+    await page.getByRole('button', { name: 'Change the filter' }).click()
+    await expect(page.getByRole('alertdialog')).toHaveCount(0)
+    await tabTo(page, 2)
+    await page.keyboard.press(`${keys.mod}+1`)
+    const ask = page.getByRole('alertdialog', { name: 'Discard unsaved changes?' })
+    await expect(ask).toBeVisible()
+    await expect(ask.getByRole('button', { name: 'Cancel' })).toBeFocused()
+    await page.keyboard.press('Escape')
+    await expect(ask).toHaveCount(0)
+    await expect(page.getByRole('heading', { name: 'Transactions' })).toBeVisible()
+    await page.getByRole('button', { name: 'Make an unsaved edit' }).click()
+    await page.getByRole('button', { name: 'Change the filter' }).focus()
+    await page.keyboard.press('Tab')
+    expect(await focusedNumber(page)).toBe('2') // the Tab stop stayed on the row
+    await page.keyboard.press(`${keys.mod}+1`)
+    await expect(page.getByRole('heading', { name: 'Dashboards' })).toBeVisible()
+    await expect(page.locator('#shell')).toHaveText('page dashboards')
+  })
+})
+
+test.describe('[L9-14] S0233: the read’s states inside the table', () => {
+  test('loading keeps the header with skeleton rows; empty shows the message; reading again shows the bar', async ({
+    page,
+  }) => {
+    await openTable(page, 50)
+    const grid = page.getByRole('grid', { name: 'Transactions' })
+    await page.getByRole('button', { name: 'Loading', exact: true }).click()
+    await expect(page.getByRole('region', { name: 'Transactions' })).toHaveAttribute('aria-busy', 'true')
+    await expect(grid.getByRole('columnheader', { name: 'Payee' })).toBeVisible()
+    await expect(page.getByText('Still working…')).toBeVisible()
+    await page.getByRole('button', { name: 'Empty', exact: true }).click()
+    await expect(grid).toContainText('No transactions match these filters.')
+    await page.getByRole('button', { name: 'Reading again' }).click()
+    await expect(page.getByRole('progressbar', { name: 'Updating the transactions' })).toBeVisible()
+    await page.getByRole('button', { name: 'Re-read failed' }).click()
+    await expect(page.getByRole('alert')).toContainText('Could not update the transactions.')
+    await expect(grid.locator('tbody:not([aria-hidden])').first()).toBeVisible()
+    await settled(page)
+  })
 })

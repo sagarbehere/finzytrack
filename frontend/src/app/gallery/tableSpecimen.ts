@@ -7,6 +7,9 @@ import MoneyText from '../../components/app/MoneyText.vue'
 import type { CellProps, TableBlock, TableColumn } from '../../components/app/table/types'
 import { parseMoney, type Money } from '../../domain/money'
 
+/** The shell harness's workspace key (S0233), invented. */
+export const HARNESS_WORKSPACE = '0123456789abcdef'
+
 export interface Txn {
   n: number
   date: string

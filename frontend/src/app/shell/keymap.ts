@@ -5,6 +5,7 @@
 // in a field, except ⌘K (Esc belongs to each field, menu and dialog) and ⌘R, and silent inside an open dialog except
 // ⌘R (S0203). Pure: a key
 // press's facts in, the shell's action (or nothing) out; `useShortcuts` listens and runs the action.
+import type { KeyChord } from '../../components/app/keyGroups'
 import { PAGES, SETTINGS, type PageId } from './pages'
 
 export type ShortcutAction =
@@ -44,6 +45,14 @@ const CHORDS: Record<string, ShortcutAction> = {
   r: { kind: 'refresh' },
   o: { kind: 'workspace' },
 }
+
+/** The shell's chords, for the key registry (S0233; overflow O4): a page key may take none of them. */
+export const SHELL_CHORDS: readonly KeyChord[] = [
+  ...Object.keys(CHORDS).map((key) => ({ key, mod: true })),
+  { key: '?' },
+  { key: 't', alt: true },
+  { key: 'Escape' },
+]
 
 export function shortcutFor(e: KeyFacts, apple: boolean): ShortcutAction | null {
   const mod = apple ? e.metaKey && !e.ctrlKey : e.ctrlKey && !e.metaKey

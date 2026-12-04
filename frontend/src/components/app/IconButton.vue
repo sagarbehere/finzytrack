@@ -17,7 +17,14 @@ import { usePopupLayer } from './popupLayer'
 
 defineOptions({ inheritAttrs: false })
 
-const props = defineProps<{ label: string; shortcut?: string; disabled?: boolean; size?: 'icon' | 'icon-sm' }>()
+const props = defineProps<{
+  label: string
+  shortcut?: string
+  disabled?: boolean
+  size?: 'icon' | 'icon-sm'
+  /** False: not a Tab stop (`tabindex="-1"`), for a button inside a component that is one stop (the DataTable's ⋯). */
+  tabStop?: boolean
+}>()
 const emit = defineEmits<{ click: [] }>()
 
 // A blank name is a nameless button to a screen reader; the type cannot refuse an empty string, so this does (L9-05):
@@ -41,7 +48,7 @@ const target = computed(() => layer?.value ?? null)
         variant="ghost"
         :size="props.size ?? 'icon'"
         class="text-muted-foreground"
-        v-bind="$attrs"
+        v-bind="{ ...$attrs, ...(props.tabStop === false ? { tabindex: -1 } : {}) }"
         :aria-label="name"
         :disabled="props.disabled"
         @click="emit('click')"

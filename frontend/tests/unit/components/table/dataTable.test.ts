@@ -5,14 +5,16 @@
 // a block mutated in place throws (O3); and P3: a key press redraws no other block.
 import { mount, type VueWrapper } from '@vue/test-utils'
 import { afterAll, afterEach, beforeAll, describe, expect, it } from 'vitest'
-import { defineComponent, h, nextTick, type DefineComponent } from 'vue'
+import { defineComponent, h, nextTick, ref, type DefineComponent } from 'vue'
 
 import { COLUMNS, makeBlocks } from '../../../../src/app/gallery/tableSpecimen'
 import DataTable from '../../../../src/components/app/table/DataTable.vue'
 import DataTableBlock from '../../../../src/components/app/table/DataTableBlock.vue'
+import { createKeyRegistry, provideKeyGroups, type KeyRegistry } from '../../../../src/components/app/keyGroups'
 import { RENDER_PROBE } from '../../../../src/components/app/table/probe'
 import { provideTablePort, type TablePort } from '../../../../src/components/app/table/tablePort'
 import { dismissAllToasts, toastEntries } from '../../../../src/components/app/useToasts'
+import { TooltipProvider } from '../../../../src/components/ui/tooltip'
 
 // The port's injection key is private to its module; a test provides it the way the app does, from a host component.
 // The block component is generic; the test reads two of its props.
@@ -28,12 +30,18 @@ interface Mounted {
   renders: string[]
 }
 
-function mountTable(props: Record<string, unknown> = {}, port: Partial<TablePort> = {}): Mounted {
+function mountTable(
+  props: Record<string, unknown> = {},
+  port: Partial<TablePort> = {},
+  registry: KeyRegistry | null = null,
+  slots: Record<string, () => unknown> = {},
+): Mounted {
   const copied: string[] = []
   const renders: string[] = []
   const Host = defineComponent({
     props: { tableProps: { type: Object, required: true } },
     setup(hostProps) {
+      if (registry !== null) provideKeyGroups(registry)
       provideTablePort({
         copy: (text) => {
           copied.push(text)
@@ -43,7 +51,8 @@ function mountTable(props: Record<string, unknown> = {}, port: Partial<TablePort
         ...port,
       })
       // A generic component's props through `h`: the test passes them whole, as a page's template would.
-      return () => h(DataTable as never, hostProps.tableProps)
+      // the ⋯ button's tooltip needs the provider the shell gives
+      return () => h(TooltipProvider, null, () => h(DataTable as never, hostProps.tableProps, slots))
     },
   })
   const base: Record<string, unknown> = {
@@ -361,5 +370,205 @@ describe('P3: a key press redraws no other block', () => {
     key(active() as HTMLElement, { key: ' ' })
     await settle()
     expect([...new Set(renders)]).toEqual(['t1'])
+  })
+})
+
+// --- S0233 -----------------------------------------------------------------------------------------------------
+
+/** A query state as `useQueryState` gives it (only the parts the table reads). */
+const stateOf = (kind: 'idle' | 'loading' | 'empty' | 'data', more: { slow?: boolean; updating?: boolean } = {}) => ({
+  kind: ref(kind),
+  slow: ref(more.slow ?? false),
+  updating: ref(more.updating ?? false),
+})
+
+describe('S0233: the states inside the table (QueryState’s table mode)', () => {
+  it('loading: the header kept, skeleton rows, a hidden "Loading transactions…", no "Showing"', async () => {
+    const { wrapper } = mountTable({ blocks: [], total: null, state: stateOf('loading') })
+    await settle()
+    expect(wrapper.findAll('th').length).toBeGreaterThan(1)
+    expect(wrapper.findAll('tbody[aria-hidden="true"] tr').length).toBe(5)
+    expect(wrapper.find('[role="region"]').attributes('aria-busy')).toBe('true')
+    expect(wrapper.text()).toContain('Loading transactions…')
+    expect(wrapper.text()).not.toContain('Showing')
+    expect(wrapper.text()).not.toContain('Still working…')
+    expect(tabStops(wrapper)).toHaveLength(0)
+  })
+  it('a slow first read adds "Still working…"', async () => {
+    const { wrapper } = mountTable({ blocks: [], total: null, state: stateOf('loading', { slow: true }) })
+    await settle()
+    expect(wrapper.text()).toContain('Still working…')
+  })
+  it('empty: the page’s empty message in one row across the columns', async () => {
+    const { wrapper } = mountTable({ blocks: [], total: 0, selectable: false, state: stateOf('empty') }, {}, null, {
+      empty: () => h('p', 'No transactions match these filters.'),
+    })
+    await settle()
+    const cell = wrapper.find('tbody td[colspan]')
+    expect(cell.attributes('colspan')).toBe(String(COLUMNS.length))
+    expect(cell.text()).toBe('No transactions match these filters.')
+    expect(wrapper.text()).not.toContain('Showing')
+  })
+  it('reading again over the rows: the bar, the rows kept', async () => {
+    const { wrapper } = mountTable({ state: stateOf('data', { updating: true }) })
+    await settle()
+    expect(wrapper.find('[role="progressbar"]').attributes('aria-label')).toBe('Updating the transactions')
+    expect(bodies(wrapper).length).toBeGreaterThan(0)
+    expect(wrapper.text()).toContain('Showing 20 of 20')
+  })
+})
+
+describe('S0233: the ⋯ menu', () => {
+  const items = (runs: string[]) => (b: { n: number }) => [
+    { label: 'Details', keys: { key: 'o' }, run: () => runs.push(`details ${String(b.n)}`) },
+    { label: 'Delete', run: () => runs.push(`delete ${String(b.n)}`) },
+  ]
+  const menu = () => document.querySelector('[role="menu"]')
+  it('draws a ⋯ for each block, named for its row, in a zero-width last column no Tab reaches', async () => {
+    const { wrapper } = mountTable({ rowMenu: items([]), rowLabel: (b: { payee: string }) => b.payee })
+    await settle()
+    const buttons = wrapper.findAll('button[aria-haspopup="menu"]')
+    expect(buttons.length).toBe(bodies(wrapper).length)
+    expect(buttons[0]?.attributes('aria-label')).toBe('Actions for Market Hall (.)')
+    expect(buttons[0]?.attributes('tabindex')).toBe('-1')
+    expect(wrapper.findAll('th').at(-1)?.text()).toBe('Actions')
+    expect(wrapper.find('table').attributes('aria-colcount')).toBe(String(COLUMNS.length + 2))
+    expect(tabStops(wrapper)).toHaveLength(1)
+  })
+  it('`.` opens the active row’s menu with the page’s items and their keys; a choice runs and closes it', async () => {
+    const runs: string[] = []
+    const { wrapper } = mountTable({ rowMenu: items(runs) })
+    await settle()
+    const cell = tabStops(wrapper)[0]?.element as HTMLElement
+    cell.focus()
+    key(cell, { key: 'ArrowDown' })
+    await settle()
+    expect(key(active() as HTMLElement, { key: '.' }).defaultPrevented).toBe(true)
+    await settle()
+    expect(menu()?.textContent).toContain('Details')
+    expect(menu()?.textContent).toContain('o')
+    const details = [...document.querySelectorAll('[role="menuitem"]')].find((e) => e.textContent.includes('Details'))
+    ;(details as HTMLElement).click()
+    await settle()
+    expect(runs).toEqual(['details 2'])
+    expect(menu()).toBeNull()
+  })
+  it('a right-click on a block makes it active and opens its menu', async () => {
+    const runs: string[] = []
+    const { wrapper } = mountTable({ rowMenu: items(runs) })
+    await settle()
+    const third = bodies(wrapper)[2]?.find('td:nth-child(4)').element as HTMLElement
+    const e = new MouseEvent('contextmenu', { bubbles: true, cancelable: true })
+    third.dispatchEvent(e)
+    expect(e.defaultPrevented).toBe(true)
+    await settle()
+    expect(menu()).not.toBeNull()
+    const del = [...document.querySelectorAll('[role="menuitem"]')].find((x) => x.textContent.includes('Delete'))
+    ;(del as HTMLElement).click()
+    await settle()
+    expect(runs).toEqual(['delete 3'])
+  })
+  it('must not pass: a table with no row menu takes neither `.` nor a right-click, and draws no ⋯', async () => {
+    const { wrapper } = mountTable()
+    await settle()
+    expect(wrapper.find('button[aria-haspopup="menu"]').exists()).toBe(false)
+    const cell = tabStops(wrapper)[0]?.element as HTMLElement
+    cell.focus()
+    expect(key(cell, { key: '.' }).defaultPrevented).toBe(false)
+    const e = new MouseEvent('contextmenu', { bubbles: true, cancelable: true })
+    cell.dispatchEvent(e)
+    expect(e.defaultPrevented).toBe(false)
+  })
+})
+
+describe('S0233: the header checkbox and ⌘A (v0.3 inventory 5.2)', () => {
+  const header = (w: VueWrapper) => w.find('th [role="checkbox"]')
+  it('selects every loaded block, shows a dash when some are, and clears when all are', async () => {
+    const { wrapper } = mountTable()
+    await settle()
+    expect(header(wrapper).attributes('aria-checked')).toBe('false')
+    expect(header(wrapper).attributes('aria-label')).toBe('Select all loaded transactions')
+    expect(header(wrapper).attributes('tabindex')).toBe('-1')
+    const cell = tabStops(wrapper)[0]?.element as HTMLElement
+    cell.focus()
+    key(cell, { key: ' ' })
+    await settle()
+    expect(header(wrapper).attributes('aria-checked')).toBe('mixed')
+    await header(wrapper).trigger('click')
+    await settle()
+    expect(header(wrapper).attributes('aria-checked')).toBe('true')
+    expect(wrapper.findAll('tbody tr[aria-selected="false"]')).toHaveLength(0)
+    await header(wrapper).trigger('click')
+    await settle()
+    expect(header(wrapper).attributes('aria-checked')).toBe('false')
+    expect(tabStops(wrapper)).toHaveLength(1)
+  })
+  it('⌘A selects every loaded block from the keyboard', async () => {
+    const { wrapper } = mountTable()
+    await settle()
+    const cell = tabStops(wrapper)[0]?.element as HTMLElement
+    cell.focus()
+    expect(key(cell, { key: 'a', metaKey: true }).defaultPrevented).toBe(true)
+    await settle()
+    expect(header(wrapper).attributes('aria-checked')).toBe('true')
+  })
+  it('a table that selects nothing has no header checkbox and leaves ⌘A alone', async () => {
+    const { wrapper } = mountTable({ selectable: false })
+    await settle()
+    expect(header(wrapper).exists()).toBe(false)
+    const cell = tabStops(wrapper)[0]?.element as HTMLElement
+    cell.focus()
+    expect(key(cell, { key: 'a', metaKey: true }).defaultPrevented).toBe(false)
+  })
+})
+
+describe('S0233: the page’s keys and the `?` group "This table"', () => {
+  const shellRegistry = () =>
+    createKeyRegistry(
+      [{ name: 'Go to', rows: [{ what: 'Dashboards', keys: '⌘1' }] }],
+      [{ key: '1', mod: true }, { key: 'k', mod: true }, { key: '?' }, { key: 't', alt: true }, { key: 'Escape' }],
+    )
+  it('a page key runs with the active block, is marked handled, and never fires from a field', async () => {
+    const seen: string[] = []
+    const keys = [
+      {
+        key: { key: 'o' },
+        label: 'Open the details',
+        run: (c: { block: { n: number } | null }) => seen.push(String(c.block?.n)),
+      },
+    ]
+    const { wrapper } = mountTable({ keys }, {}, shellRegistry())
+    await settle()
+    const cell = tabStops(wrapper)[0]?.element as HTMLElement
+    cell.focus()
+    expect(key(cell, { key: 'o' }).defaultPrevented).toBe(true)
+    expect(seen).toEqual(['1'])
+    const field = document.createElement('input')
+    wrapper.find('td').element.append(field)
+    expect(key(field, { key: 'o' }).defaultPrevented).toBe(false)
+    expect(seen).toEqual(['1'])
+  })
+  it('lists the table’s keys and the page’s while the table is mounted', async () => {
+    const registry = shellRegistry()
+    const keys = [{ key: { key: 'o' }, label: 'Open the details', run: () => undefined }]
+    const { wrapper } = mountTable({ keys, rowMenu: () => [], onOpen: () => undefined }, {}, registry)
+    await settle()
+    const group = registry.groups.value.find((g) => g.name === 'This table')
+    const rows = Object.fromEntries((group?.rows ?? []).map((r) => [r.what, r.keys]))
+    expect(rows['Previous or next row']).toBe('↑ ↓')
+    expect(rows['Select or clear the row']).toBe('Space')
+    expect(rows['Select all loaded rows']).toBe('⌘A')
+    expect(rows['Open the row’s menu']).toBe('. ⇧F10')
+    expect(rows['Open the row']).toBe('Enter')
+    expect(rows['Open the details']).toBe('o')
+    expect(rows['Go to the filter bar']).toBeUndefined() // no filter bar on this page
+    wrapper.unmount()
+    expect(registry.groups.value.map((g) => g.name)).toEqual(['Go to'])
+  })
+  it('must not pass (O4): a page key equal to a shell chord or a table key throws in development and tests', () => {
+    for (const chord of [{ key: 'k', mod: true }, { key: '?' }, { key: ' ' }, { key: 'c', mod: true }]) {
+      const keys = [{ key: chord, label: 'Shadow', run: () => undefined }]
+      expect(() => mountTable({ keys }, {}, shellRegistry()), JSON.stringify(chord)).toThrow(/DataTable: the page key/)
+    }
   })
 })

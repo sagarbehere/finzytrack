@@ -7,10 +7,13 @@ import {
   clear,
   emptySelection,
   extend,
+  headerPress,
+  headerState,
   isEmpty,
   isSelected,
   rebind,
   selectAllMatching,
+  selectLoaded,
   selectedCount,
   toggle,
 } from '../../../../src/components/app/table/selection'
@@ -75,5 +78,45 @@ describe('must not pass (T2): a selection outlives the read it was made in', () 
     const s = toggle(emptySelection('r1'), 'b')
     expect(rebind(s, 'r1')).toEqual({ selection: s, cleared: false })
     expect(rebind(emptySelection('r1'), 'r2').cleared).toBe(false)
+  })
+})
+
+describe('S0233: the header checkbox and ⌘A (v0.3 inventory 5.2)', () => {
+  const LOADED = ['b', 'c', 'd']
+  it('selectLoaded adds every loaded block to the selection, keeping what was selected elsewhere', () => {
+    const s = selectLoaded(toggle(emptySelection('r1'), 'f'), LOADED)
+    expect(chosen(s)).toEqual(['b', 'c', 'd', 'f'])
+    expect(s.readKey).toBe('r1')
+  })
+  it('under "all matching" it takes the loaded blocks out of the exceptions', () => {
+    let s = toggle(toggle(selectAllMatching('r1'), 'c'), 'e')
+    s = selectLoaded(s, LOADED)
+    expect(isSelected(s, 'c')).toBe(true)
+    expect(isSelected(s, 'e')).toBe(false)
+  })
+  it('the header shows all, some (the dash) or none', () => {
+    expect(headerState(emptySelection('r1'), LOADED)).toBe('none')
+    expect(headerState(toggle(emptySelection('r1'), 'c'), LOADED)).toBe('some')
+    expect(headerState(toggle(emptySelection('r1'), 'f'), LOADED)).toBe('some') // selected, but not loaded
+    expect(headerState(selectLoaded(emptySelection('r1'), LOADED), LOADED)).toBe('all')
+    expect(headerState(selectAllMatching('r1'), LOADED)).toBe('all')
+    expect(headerState(emptySelection('r1'), [])).toBe('none')
+  })
+  it('a press selects every loaded block, or clears the selection when every one already is', () => {
+    let s = headerPress(toggle(emptySelection('r1'), 'c'), LOADED)
+    expect(chosen(s)).toEqual(['b', 'c', 'd'])
+    s = headerPress(s, LOADED)
+    expect(chosen(s)).toEqual([])
+    expect(headerPress(selectAllMatching('r1'), LOADED).all).toBe(false)
+  })
+})
+
+describe('must not pass (S0233): the header checkbox', () => {
+  it('a press with every loaded block selected keeps them selected', () => {
+    const s = selectLoaded(emptySelection('r1'), ['a', 'b'])
+    expect(isEmpty(headerPress(s, ['a', 'b']), 6)).toBe(true)
+  })
+  it('an empty table never shows all, even under "all matching"', () => {
+    expect(headerState(selectAllMatching('r1'), [])).toBe('none')
   })
 })

@@ -60,8 +60,10 @@ export function copyPlan<B, L>(
 ): CopyPlan<B, L> | null {
   const selected = loaded.filter((b) => isSelected(selection, b.id))
   if (selected.length > 0) {
+    // Selected blocks that are not loaded (pages the cache let go, or "all matching") are named, never claimed (T3;
+    // S0233, the S0223 verifier's Q1: ids that leave the loaded rows under the same read stay selected).
     const all = selectedCount(selection, total)
-    if (selection.all && all !== null && all > selected.length)
+    if (all !== null && all > selected.length)
       return {
         blocks: selected,
         copied: `Copied ${formatCount(selected.length)} of ${counted(all, { one: `selected ${noun.one}`, other: `selected ${noun.other}` })} (only the loaded rows).`,

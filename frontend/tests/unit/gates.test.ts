@@ -912,6 +912,7 @@ describe('[EP-22] the attributes the type gate accepts on every component (ADR-0
         '    dataSlot?: string',
         '    dataVariant?: unknown',
         '    dataSize?: unknown',
+        '    dataInset?: unknown',
         '    id?: unknown',
         '    type?: unknown',
         '    disabled?: unknown',

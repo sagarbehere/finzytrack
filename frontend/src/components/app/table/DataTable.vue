@@ -22,19 +22,39 @@
 //   Text the user selected in the table is left for the browser to copy; text a spreadsheet would run as a formula is
 //   written as text (`copy.ts`).
 // - "Showing X of Y" (Y the read's total when known).
+// - **S0233:** the read's states inside the table (QueryState's table mode: skeleton rows under the kept header, the
+//   empty message, "Still working…", the bar while it reads again); the ⋯ menu (`RowMenu`: `.`, Shift+F10, a
+//   right-click or the ⋯ drawn over the active, focused or hovered row's right edge; focus back on the row's cell when
+//   it closes); the header checkbox and ⌘A (select or clear the loaded blocks; v0.3's 5.2); the page's keys, refused
+//   when one equals a table key or a shell chord (O4), and the `?` group "This table" while the table is mounted.
 import { useVirtualizer, type Range } from '@tanstack/vue-virtual'
 import { computed, nextTick, onBeforeUnmount, ref, shallowRef, toRaw, useId, useTemplateRef, watch } from 'vue'
 
 import { formatCount } from '../../../domain/format'
+import { chordText, matchesChord, pageKeyProblems, useKeyGroup, useKeyRegistry, type KeyChord } from '../keyGroups'
+import { STILL_WORKING } from '../timing'
 import { isTypingTarget } from '../typing'
 import { showToast } from '../useToasts'
 import { COPY_REFUSED, copyPlan, tsv, type Noun } from './copy'
 import DataTableBlock from './DataTableBlock.vue'
 import { gridKey, type RowEffect } from './gridKeys'
 import { SELECT_COLUMN } from './probe'
-import { clear, emptySelection, extend, isEmpty, isSelected, rebind, toggle, type Selection } from './selection'
+import RowMenu, { type RowMenuItem } from './RowMenu.vue'
+import {
+  clear,
+  emptySelection,
+  extend,
+  headerPress,
+  headerState,
+  isEmpty,
+  isSelected,
+  rebind,
+  selectLoaded,
+  toggle,
+  type Selection,
+} from './selection'
 import { useTablePort } from './tablePort'
-import type { TableBlock, TableColumn } from './types'
+import type { PageKey, TableBlock, TableColumn, TableState } from './types'
 import { useColumnModel } from './useColumnModel'
 
 const props = withDefaults(
@@ -47,8 +67,9 @@ const props = withDefaults(
     total?: number | null
     /** What a block is, for the copy toast: { one: 'transaction', other: 'transactions' }. */
     noun: Noun
-    /** The read the blocks come from (the op input: filters and sort); a selection is bound to it (T2). */
-    readKey?: string
+    /** The read the blocks come from (the op input: filters and sort); a selection is bound to it (T2). Required on
+     * every table (S0233, the S0223 verifier's Q2): a page with no filters passes its operation's name. */
+    readKey: string
     /** Blocks can be selected (a checkbox column, Space, Shift+↑/↓, Esc). */
     selectable?: boolean
     /** Grid lines: `rows` (horizontal hairlines) or `ledger` (the transaction grid's variant B, visual-language §7). */
@@ -57,9 +78,28 @@ const props = withDefaults(
     onOpen?: ((block: B) => void) | null
     /** `/` moves focus to the page's filter bar. */
     focusFilter?: (() => void) | null
+    /** The read's state (`useQueryState`): skeleton rows, the empty message, the bar. Without it: the data. */
+    state?: TableState | null
+    /** The row's ⋯ menu items; without it no ⋯ is drawn and `.`, Shift+F10 and a right-click are left alone. */
+    rowMenu?: ((block: B) => readonly RowMenuItem[]) | null
+    /** A row's name for its ⋯ and menu ("Market Hall, 2026-11-29"); "this row" without it. */
+    rowLabel?: ((block: B) => string) | null
+    /** The page's keys (B.1.5): run with the active block and the selection; listed under "This table". */
+    keys?: readonly PageKey<B>[]
   }>(),
-  { total: null, readKey: '', selectable: false, gridLines: 'rows', onOpen: null, focusFilter: null },
+  {
+    total: null,
+    selectable: false,
+    gridLines: 'rows',
+    onOpen: null,
+    focusFilter: null,
+    state: null,
+    rowMenu: null,
+    rowLabel: null,
+    keys: () => [],
+  },
 )
+defineSlots<{ toolbar(): unknown; empty(): unknown }>()
 const emit = defineEmits<{ selectionChange: [selection: Selection] }>()
 
 /** Estimated height of one line at the comfortable density: 14 px text at 1.5, 11 px padding above and below. */
@@ -67,6 +107,7 @@ const LINE_PX = 44
 const OVERSCAN = 6
 
 const port = useTablePort()
+const registry = useKeyRegistry()
 const scroller = useTemplateRef<HTMLElement>('scroller')
 const head = useTemplateRef<HTMLElement>('head')
 const tableEl = useTemplateRef<HTMLElement>('table')
@@ -85,6 +126,14 @@ const SELECT: TableColumn<B, L> = {
 const allColumns = computed(() => (props.selectable ? [SELECT, ...props.columns] : props.columns))
 const model = useColumnModel(() => allColumns.value)
 const copyColumns = computed(() => model.layout.value.map((c) => c.column).filter((c) => c.id !== SELECT_COLUMN))
+/** The ⋯ column (zero wide, after the others) is drawn when the page gives a row menu. */
+const hasMenu = computed(() => props.rowMenu !== null)
+const colCount = computed(() => model.layout.value.length + (hasMenu.value ? 1 : 0))
+
+// --- States (QueryState's table mode, S0233) ---------------------------------------------------------------------
+const kind = computed(() => props.state?.kind.value ?? 'data')
+const slow = computed(() => props.state?.slow.value ?? false)
+const updating = computed(() => props.state?.updating.value ?? false)
 
 // --- Blocks: the input contract (O3) ---------------------------------------------------------------------------
 /** Freezes a block's whole tree (its lines and every nested object), so a change made in place anywhere throws. */
@@ -103,6 +152,8 @@ if (import.meta.env.DEV)
     },
     { immediate: true },
   )
+/** The blocks drawn: none while the read loads or is empty (its skeleton or message is drawn instead). */
+const shown = computed(() => (kind.value === 'data' ? props.blocks : []))
 const indexById = computed(() => new Map(props.blocks.map((b, i) => [b.id, i])))
 const order = computed(() => props.blocks.map((b) => b.id))
 /** `aria-rowindex` of each block's first line: the header row is 1, then the loaded lines in order. */
@@ -163,7 +214,7 @@ onBeforeUnmount(() => headObserver?.disconnect())
 
 const virtualizer = useVirtualizer<HTMLElement, HTMLElement>(
   computed(() => {
-    const blocks = props.blocks
+    const blocks = shown.value
     // The block holding the Tab stop (the active one, else the first) is always drawn: scrolling never removes the
     // table's one Tab stop or the focused cell (1.19, P4).
     const pinned = tabStopId.value === null ? null : (indexById.value.get(tabStopId.value) ?? null)
@@ -196,7 +247,7 @@ const drawn = computed(() => {
   const out: { entry: TableBlock<B, L>; index: number; gap: number }[] = []
   let end = headHeight.value
   for (const item of virtualizer.value.getVirtualItems()) {
-    const entry = props.blocks[item.index]
+    const entry = shown.value[item.index]
     if (entry === undefined) continue
     out.push({ entry, index: item.index, gap: Math.max(0, item.start - end) })
     end = item.end
@@ -253,6 +304,120 @@ function pageSize(): number {
   return Math.max(1, Math.floor((el.clientHeight - headHeight.value) / average))
 }
 
+// --- The ⋯ menu (S0233) -----------------------------------------------------------------------------------------
+const menuOpen = ref(false)
+const menuFor = ref<string | null>(null)
+const menuAt = shallowRef<HTMLElement | null>(null)
+const labelOf = (block: B) => props.rowLabel?.(block) ?? 'this row'
+const menuEntry = computed(() => {
+  const i = menuFor.value === null ? undefined : indexById.value.get(menuFor.value)
+  return i === undefined ? undefined : props.blocks[i]
+})
+const menuItems = computed((): readonly RowMenuItem[] =>
+  menuEntry.value === undefined ? [] : (props.rowMenu?.(menuEntry.value.block) ?? []),
+)
+/** Opens the menu on block `id`, which becomes the active block, at its ⋯. */
+async function openMenu(id: string): Promise<void> {
+  if (props.rowMenu === null) return
+  activeId.value = id
+  const button = () => document.getElementById(domId(id))?.querySelector<HTMLElement>('.ft-row-actions button') ?? null
+  // The ⋯ of a drawn block is in the document already: the menu opens in this task, so a key pressed right after
+  // `.` or Shift+F10 reaches the menu, not the row. Else (not yet drawn) after the next render.
+  if (button() === null) await nextTick()
+  menuAt.value = button()
+  menuFor.value = id
+  menuOpen.value = true
+}
+/** A press on a block's ⋯ (a stable function: every block takes it as a prop, P3). */
+function pressMenu(id: string): void {
+  void openMenu(id)
+}
+/** The menu closed by Esc or a choice: focus goes back to the row's cell (B.1.5). */
+function menuClosed(): void {
+  const id = activeId.value
+  if (id !== null) focusCell(id)
+}
+watch(indexById, (ids) => {
+  // the menu's block left the data: the menu closes (focus restore after removal is S0224's)
+  if (menuFor.value !== null && !ids.has(menuFor.value)) menuOpen.value = false
+})
+
+// --- The header checkbox (v0.3's 5.2) and ⌘A ------------------------------------------------------------------
+const header = computed(() => headerState(selection.value, order.value))
+function onHeaderPress(): void {
+  setSelection(headerPress(selection.value, order.value))
+  const id = tabStopId.value
+  if (id !== null)
+    void nextTick(() => {
+      focusCell(id)
+    })
+}
+
+// --- The page's keys and the `?` group "This table" (O4) -------------------------------------------------------
+const mod = (key: string): KeyChord => ({ key, mod: true })
+/** Every key the table reads in row mode, whatever its options: a page key may take none of them (O4). */
+const TABLE_CHORDS: readonly KeyChord[] = [
+  { key: 'ArrowUp' },
+  { key: 'ArrowDown' },
+  { key: 'ArrowLeft' },
+  { key: 'ArrowRight' },
+  { key: 'Home' },
+  { key: 'End' },
+  mod('ArrowUp'),
+  mod('ArrowDown'),
+  { key: 'PageUp' },
+  { key: 'PageDown' },
+  { key: 'Enter' },
+  { key: ' ' },
+  { key: 'ArrowUp', shift: true },
+  { key: 'ArrowDown', shift: true },
+  mod('a'),
+  mod('c'),
+  { key: '/' },
+  { key: '.' },
+  { key: 'F10', shift: true },
+  { key: 'Escape' },
+  { key: 'Tab' },
+  { key: 'Tab', shift: true },
+]
+/** The page's keys this table accepts: in development and tests a key equal to a table key or a shell chord throws;
+ * a shipped build says so in the console and leaves that key out (the table's or the shell's meaning stays). */
+const pageKeys = computed((): readonly PageKey<B>[] => {
+  const shell = registry?.chords ?? []
+  const problems = pageKeyProblems(props.keys, TABLE_CHORDS, shell, port.apple)
+  if (problems.length === 0) return props.keys
+  const text = `DataTable: ${problems.join('; ')}`
+  if (import.meta.env.DEV) throw new Error(text)
+  console.error(text)
+  return props.keys.filter((_key, i) => pageKeyProblems(props.keys.slice(0, i + 1), TABLE_CHORDS, shell).length === 0)
+})
+// refused at mount, not at the first key press
+watch(pageKeys, () => undefined, { immediate: true })
+useKeyGroup(() => {
+  const t = (c: KeyChord) => chordText(c, port.apple)
+  const rows = [
+    { what: 'Previous or next row', keys: '↑ ↓' },
+    { what: 'First or last row', keys: `Home End ${t(mod('ArrowUp'))} ${t(mod('ArrowDown'))}` },
+    { what: 'One screen up or down', keys: 'PageUp PageDown' },
+  ]
+  if (props.onOpen !== null) rows.push({ what: 'Open the row', keys: 'Enter' })
+  if (props.selectable)
+    rows.push(
+      { what: 'Select or clear the row', keys: t({ key: ' ' }) },
+      {
+        what: 'Extend the selection',
+        keys: `${t({ key: 'ArrowUp', shift: true })} ${t({ key: 'ArrowDown', shift: true })}`,
+      },
+      { what: 'Select all loaded rows', keys: t(mod('a')) },
+      { what: 'Clear the selection', keys: 'Esc' },
+    )
+  rows.push({ what: 'Copy rows as text for a spreadsheet', keys: t(mod('c')) })
+  if (props.focusFilter !== null) rows.push({ what: 'Go to the filter bar', keys: '/' })
+  if (hasMenu.value) rows.push({ what: 'Open the row’s menu', keys: `. ${t({ key: 'F10', shift: true })}` })
+  for (const k of pageKeys.value) rows.push({ what: k.label, keys: t(k.key) })
+  return { name: 'This table', rows }
+})
+
 // --- Keys and pointer ------------------------------------------------------------------------------------------
 async function copy(): Promise<void> {
   const plan = copyPlan(props.blocks, selection.value, activeId.value, props.total, props.noun)
@@ -290,7 +455,18 @@ function run(effect: RowEffect): void {
     case 'filter':
       props.focusFilter?.()
       return
+    case 'menu':
+      if (activeEntry !== undefined) void openMenu(activeEntry.id)
+      return
+    case 'selectAll':
+      setSelection(selectLoaded(selection.value, order.value))
+      return
   }
+}
+/** A page key for this press, if one matches (never while typing or composing). */
+function pageKeyFor(e: KeyboardEvent): PageKey<B> | undefined {
+  if (e.isComposing || isTypingTarget(e.target)) return undefined
+  return pageKeys.value.find((k) => matchesChord(k.key, e, port.apple))
 }
 function onKeydown(e: KeyboardEvent): void {
   if (e.defaultPrevented) return
@@ -313,10 +489,18 @@ function onKeydown(e: KeyboardEvent): void {
       hasSelection: props.selectable && !isEmpty(selection.value, props.total),
       canFilter: props.focusFilter !== null,
       canOpen: props.onOpen !== null,
+      canMenu: hasMenu.value,
     },
     port.apple,
   )
-  if (effect === null) return
+  if (effect === null) {
+    const page = pageKeyFor(e)
+    if (page === undefined) return
+    e.preventDefault()
+    const i = activeIndex.value
+    page.run({ block: i === null ? null : (props.blocks[i]?.block ?? null), selection: selection.value })
+    return
+  }
   // ⌘C is left to the browser when the user selected text in the table (it copies that text), and when there is
   // nothing to copy.
   if (
@@ -343,6 +527,11 @@ function onPointerdown(): void {
 function onClick(e: MouseEvent): void {
   const id = blockOf(e.target)
   if (id === null) return
+  if (e.target instanceof Element && e.target.closest('.ft-row-actions') !== null) {
+    // the ⋯ opens the menu itself (`openMenu`, from the block)
+    activeAtPress = null
+    return
+  }
   if (props.selectable && e.target instanceof Element && e.target.closest('.ft-cell-select') !== null) {
     const from = activeAtPress ?? activeId.value
     if (e.shiftKey && from !== null) setSelection(extend(selection.value, order.value, from, id))
@@ -355,6 +544,13 @@ function onClick(e: MouseEvent): void {
   void nextTick(() => {
     focusCell(id)
   })
+}
+function onContextmenu(e: MouseEvent): void {
+  // A right-click on a row (or the keyboard's menu key on its cell) opens the row's menu instead of the browser's.
+  const id = blockOf(e.target)
+  if (id === null || props.rowMenu === null) return
+  e.preventDefault()
+  void openMenu(id)
 }
 function onFocusin(e: FocusEvent): void {
   // Focus that arrives on a block's cell by any way (Tab, a click, a screen reader's own move) makes it active.
@@ -372,6 +568,7 @@ const showing = computed(() => {
   return props.total === null ? `Showing ${x}` : `Showing ${x} of ${formatCount(props.total)}`
 })
 const selectedOf = (id: string) => props.selectable && isSelected(selection.value, id)
+const SKELETON_ROWS = 5
 
 defineExpose({ selection })
 </script>
@@ -381,81 +578,152 @@ defineExpose({ selection })
     <div class="flex flex-wrap items-center gap-x-3 gap-y-1 text-sm">
       <slot name="toolbar" />
       <p role="status" aria-live="polite" class="text-muted-foreground">{{ status }}</p>
-      <span class="text-muted-foreground ml-auto">{{ showing }}</span>
+      <p role="status" class="sr-only">{{ kind === 'loading' ? `Loading ${props.noun.other}…` : '' }}</p>
+      <span v-if="kind === 'data'" class="text-muted-foreground ml-auto">{{ showing }}</span>
     </div>
-    <div
-      ref="scroller"
-      role="region"
-      :aria-label="props.label"
-      class="bg-card shadow-card relative min-h-0 flex-1 overflow-auto rounded-xl"
-    >
-      <!-- eslint-disable-next-line vuejs-accessibility/interactive-supports-focus -- one Tab stop, roving: a cell holds it -->
-      <table
-        ref="table"
-        role="grid"
-        :aria-label="props.label"
-        aria-rowcount="-1"
-        :aria-colcount="model.layout.value.length"
-        :aria-multiselectable="props.selectable ? 'true' : undefined"
-        class="text-table table-fixed border-separate border-spacing-0"
-        :style="{ width: `${String(model.width.value)}px` }"
-        @keydown="onKeydown"
-        @pointerdown="onPointerdown"
-        @click="onClick"
-        @focusin="onFocusin"
-        @focusout="onFocusout"
+    <div class="relative flex min-h-0 flex-1 flex-col">
+      <!-- E3 "E3a plus a bar" (S0203): a thin bar across the card's top while the rows on screen are read again -->
+      <div
+        v-if="updating"
+        role="progressbar"
+        :aria-label="`Updating the ${props.noun.other}`"
+        class="bg-primary/15 absolute inset-x-0 top-0 z-[4] h-0.75 overflow-hidden rounded-t-xl"
       >
-        <colgroup>
-          <col v-for="c in model.layout.value" :key="c.column.id" :style="{ width: `${String(c.width)}px` }" />
-        </colgroup>
-        <thead ref="head">
-          <tr aria-rowindex="1">
-            <th
-              v-for="(c, ci) in model.layout.value"
-              :key="c.column.id"
-              scope="col"
-              :aria-colindex="ci + 1"
-              class="bg-table-header text-table-head text-muted-foreground border-b-card-outline sticky top-0 border-b px-2.5 py-2.25 text-left font-medium whitespace-nowrap first:pl-3.5 last:pr-3.5"
-              :class="[
-                c.left === null ? 'z-[2]' : 'z-[3]',
-                c.column.align === 'end' ? 'text-right' : '',
-                props.gridLines === 'ledger' && ci !== model.layout.value.length - 1
-                  ? 'border-r-grid-line border-r'
-                  : '',
-              ]"
-              :style="c.left === null ? undefined : { left: `${String(c.left)}px` }"
-            >
-              <span v-if="c.column.id === SELECT_COLUMN" class="sr-only">{{ c.column.header }}</span>
-              <template v-else>{{ c.column.header }}</template>
-            </th>
-          </tr>
-        </thead>
-        <template v-for="item in drawn" :key="item.entry.id">
-          <tbody v-if="item.gap > 0" role="presentation" aria-hidden="true">
-            <tr role="presentation">
-              <td :colspan="model.layout.value.length" class="p-0" :style="{ height: `${String(item.gap)}px` }" />
+        <div class="bg-primary motion-safe:animate-reread h-full w-1/3" />
+      </div>
+      <div
+        ref="scroller"
+        role="region"
+        :aria-label="props.label"
+        :aria-busy="kind === 'loading' ? 'true' : undefined"
+        class="bg-card shadow-card relative min-h-0 flex-1 overflow-auto rounded-xl"
+      >
+        <!-- eslint-disable-next-line vuejs-accessibility/interactive-supports-focus -- one Tab stop, roving: a cell holds it -->
+        <table
+          ref="table"
+          role="grid"
+          :aria-label="props.label"
+          aria-rowcount="-1"
+          :aria-colcount="colCount"
+          :aria-multiselectable="props.selectable ? 'true' : undefined"
+          class="text-table table-fixed border-separate border-spacing-0"
+          :style="{ width: `${String(model.width.value)}px` }"
+          @keydown="onKeydown"
+          @pointerdown="onPointerdown"
+          @click="onClick"
+          @focusin="onFocusin"
+          @focusout="onFocusout"
+          @contextmenu="onContextmenu"
+        >
+          <colgroup>
+            <col v-for="c in model.layout.value" :key="c.column.id" :style="{ width: `${String(c.width)}px` }" />
+            <col v-if="hasMenu" :style="{ width: '0px' }" />
+          </colgroup>
+          <thead ref="head">
+            <tr aria-rowindex="1">
+              <th
+                v-for="(c, ci) in model.layout.value"
+                :key="c.column.id"
+                scope="col"
+                :aria-colindex="ci + 1"
+                class="bg-table-header text-table-head text-muted-foreground border-b-card-outline sticky top-0 border-b px-2.5 py-2.25 text-left font-medium whitespace-nowrap first:pl-3.5 last:pr-3.5"
+                :class="[
+                  c.left === null ? 'z-[2]' : 'z-[3]',
+                  c.column.align === 'end' ? 'text-right' : '',
+                  props.gridLines === 'ledger' && ci !== model.layout.value.length - 1
+                    ? 'border-r-grid-line border-r'
+                    : '',
+                ]"
+                :style="c.left === null ? undefined : { left: `${String(c.left)}px` }"
+              >
+                <!-- The header checkbox (v0.3's 5.2; S0233): not a Tab stop, ⌘A is its key -->
+                <button
+                  v-if="c.column.id === SELECT_COLUMN"
+                  type="button"
+                  role="checkbox"
+                  tabindex="-1"
+                  :aria-checked="header === 'all' ? 'true' : header === 'some' ? 'mixed' : 'false'"
+                  :aria-label="`Select all loaded ${props.noun.other}`"
+                  class="border-input bg-card text-primary-foreground inline-flex size-3.75 cursor-pointer items-center justify-center rounded-sm border-[1.5px] align-[-3px] text-[11px] leading-none"
+                  :class="header === 'none' ? '' : 'bg-primary border-primary'"
+                  @click="onHeaderPress"
+                >
+                  <span aria-hidden="true">{{ header === 'all' ? '✓' : header === 'some' ? '–' : '' }}</span>
+                </button>
+                <template v-else>{{ c.column.header }}</template>
+              </th>
+              <th
+                v-if="hasMenu"
+                scope="col"
+                :aria-colindex="colCount"
+                class="bg-table-header border-b-card-outline sticky top-0 right-0 z-[3] w-0 border-b p-0"
+              >
+                <span class="sr-only">Actions</span>
+              </th>
+            </tr>
+          </thead>
+          <tbody v-if="kind === 'loading'" aria-hidden="true">
+            <tr v-for="r in SKELETON_ROWS" :key="r">
+              <td
+                v-for="(c, ci) in model.layout.value"
+                :key="c.column.id"
+                class="py-cell-y border-hairline border-t px-2.5 first:pl-3.5 last:pr-3.5"
+              >
+                <span
+                  class="bg-muted block h-3.5 rounded motion-safe:animate-pulse"
+                  :class="ci === 1 ? 'w-2/3' : 'w-1/2'"
+                />
+              </td>
+              <td v-if="hasMenu" class="p-0" />
             </tr>
           </tbody>
-          <DataTableBlock
-            :entry="item.entry"
-            :dom-id="domId(item.entry.id)"
-            :measure="measure"
-            :columns="model.layout.value"
-            :index="item.index"
-            :row-index="rowIndexes[item.index] ?? 2"
-            :selected="selectedOf(item.entry.id)"
-            :selectable="props.selectable"
-            :focusable="tabStopId === item.entry.id"
-            :focused="focusedId === item.entry.id"
-            :ledger="props.gridLines === 'ledger'"
-          />
-        </template>
-        <tbody v-if="bottomGap > 0" role="presentation" aria-hidden="true">
-          <tr role="presentation">
-            <td :colspan="model.layout.value.length" class="p-0" :style="{ height: `${String(bottomGap)}px` }" />
-          </tr>
-        </tbody>
-      </table>
+          <tbody v-else-if="kind === 'empty'">
+            <tr>
+              <td :colspan="colCount" class="border-hairline border-t"><slot name="empty" /></td>
+            </tr>
+          </tbody>
+          <template v-for="item in drawn" :key="item.entry.id">
+            <tbody v-if="item.gap > 0" role="presentation" aria-hidden="true">
+              <tr role="presentation">
+                <td :colspan="colCount" class="p-0" :style="{ height: `${String(item.gap)}px` }" />
+              </tr>
+            </tbody>
+            <DataTableBlock
+              :entry="item.entry"
+              :dom-id="domId(item.entry.id)"
+              :measure="measure"
+              :columns="model.layout.value"
+              :index="item.index"
+              :row-index="rowIndexes[item.index] ?? 2"
+              :selected="selectedOf(item.entry.id)"
+              :selectable="props.selectable"
+              :focusable="tabStopId === item.entry.id"
+              :focused="focusedId === item.entry.id"
+              :ledger="props.gridLines === 'ledger'"
+              :actions-label="hasMenu ? labelOf(item.entry.block) : null"
+              :actions-shown="activeId === item.entry.id || focusedId === item.entry.id"
+              :open-menu="pressMenu"
+            />
+          </template>
+          <tbody v-if="bottomGap > 0" role="presentation" aria-hidden="true">
+            <tr role="presentation">
+              <td :colspan="colCount" class="p-0" :style="{ height: `${String(bottomGap)}px` }" />
+            </tr>
+          </tbody>
+        </table>
+      </div>
+      <p v-if="kind === 'loading' && slow" role="status" class="text-muted-foreground px-3.5 py-2.5 text-sm">
+        {{ STILL_WORKING }}
+      </p>
     </div>
+    <RowMenu
+      v-if="hasMenu"
+      v-model:open="menuOpen"
+      :items="menuItems"
+      :reference="menuAt"
+      :label="menuEntry === undefined ? 'Actions' : `Actions for ${labelOf(menuEntry.block)}`"
+      :apple="port.apple"
+      @closed="menuClosed"
+    />
   </div>
 </template>

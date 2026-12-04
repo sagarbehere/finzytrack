@@ -5,7 +5,11 @@
 // The input contract (overflow O3): a page never changes a block in place; a changed row is a new block object (Vue
 // Query's structural sharing keeps an unchanged entry's object across a refetch). Development and test builds freeze
 // every block given to the table, so a mutation throws instead of leaving a stale row on screen.
-import type { Component } from 'vue'
+import type { Component, Ref } from 'vue'
+
+import type { KeyChord } from '../keyGroups'
+import type { QueryKind } from '../useQueryState'
+import type { Selection } from './selection'
 
 export interface TableBlock<B, L> {
   /** Stable for the same entry across reads: the active row and the selection follow it. */
@@ -37,4 +41,22 @@ export interface TableColumn<B, L> {
   readonly cell: Component
   /** The cell's plain text for ⌘C (amounts as plain decimals, `-`, no grouping). */
   copyText(block: B, line: L | undefined): string
+}
+
+/** A key the page declares (A-transactions.md B.1.5 "The page's keys"): run from the table with the active block and
+ * the selection, never while typing; listed in the `?` group "This table". One equal to a table key or a shell chord is
+ * refused (O4). */
+export interface PageKey<B> {
+  readonly key: KeyChord
+  readonly label: string
+  run(context: { readonly block: B | null; readonly selection: Selection }): void
+}
+
+/** What the table reads of its read's state (`useQueryState`'s view; QueryState's table mode, S0233). */
+export interface TableState {
+  readonly kind: Readonly<Ref<QueryKind>>
+  /** The first read is past the display delay ("Still working…"). */
+  readonly slow: Readonly<Ref<boolean>>
+  /** The rows on screen are being read again (the bar). */
+  readonly updating: Readonly<Ref<boolean>>
 }
