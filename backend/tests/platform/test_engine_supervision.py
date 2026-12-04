@@ -89,8 +89,8 @@ from app.platform.observability.events import (
 )
 
 POLICY = RestartPolicy()
-INFO = EngineInfo(protocol=3, engine_version="0.4.0.dev0", beancount_version="3.2.0")
-OTHER_PROTOCOL = EngineInfo(protocol=4, engine_version="9", beancount_version="3.2.0")
+INFO = EngineInfo(protocol=4, engine_version="0.4.0.dev0", beancount_version="3.2.0")
+OTHER_PROTOCOL = EngineInfo(protocol=5, engine_version="9", beancount_version="3.2.0")
 T = 1000.0
 PID = 4242
 
@@ -211,7 +211,7 @@ def samples(cls: type) -> list[SupervisionState]:
         Crashed: [Crashed((T - 1.0,), "crashed"), Crashed((T - 2.0, T - 1.0), "protocol_violation")],
         Restarting: [Restarting((T - 1.0,), "crashed"), Restarting((T - 1.0,), None)],
         Unavailable: [Unavailable(some[2], "crashed"), Unavailable(some[2], "crashed", -9)],
-        Incompatible: [Incompatible(EngineFailure("incompatible", "the engine speaks protocol 4"))],
+        Incompatible: [Incompatible(EngineFailure("incompatible", "the engine speaks protocol 5"))],
         Closed: [Closed()],
     }
     return list(out[cls])
@@ -223,7 +223,7 @@ def event_samples(cls: type) -> list[SupervisionEvent]:
         Spawned: [Spawned(PID), Spawned(PID, bytecode=True)],
         SpawnFailed: [SpawnFailed("no interpreter", T)],
         HandshakeOk: [HandshakeOk(INFO), HandshakeOk(OTHER_PROTOCOL)],
-        HandshakeForeign: [HandshakeForeign("the engine speaks protocol 4")],
+        HandshakeForeign: [HandshakeForeign("the engine speaks protocol 5")],
         HandshakeFailed: [HandshakeFailed("handshake: crashed", T)],
         BackoffElapsed: [BackoffElapsed()],
         Send: [Send()],
@@ -329,7 +329,7 @@ def test_a_handshake_in_our_protocol_makes_the_engine_ready_and_is_logged_with_i
     step = transition(POLICY, Handshaking((T - 1.0,), PID, True), HandshakeOk(INFO))
     assert step.state == Ready((T - 1.0,), PID, INFO)
     assert step.effects == (
-        Log(ENGINE_READY, {"pid": PID, "protocol": 3, "engine_version": "0.4.0.dev0", "beancount_version": "3.2.0"}),
+        Log(ENGINE_READY, {"pid": PID, "protocol": 4, "engine_version": "0.4.0.dev0", "beancount_version": "3.2.0"}),
     )
 
 
@@ -778,13 +778,13 @@ def test_a_stop_whose_exit_is_not_known_says_none() -> None:
 @pytest.mark.parametrize(
     ("event", "what"),
     [
-        (HandshakeForeign("the engine speaks protocol 4"), "the engine speaks protocol 4"),
-        (HandshakeOk(OTHER_PROTOCOL), "the engine speaks protocol 4"),
+        (HandshakeForeign("the engine speaks protocol 5"), "the engine speaks protocol 5"),
+        (HandshakeOk(OTHER_PROTOCOL), "the engine speaks protocol 5"),
     ],
 )
 def test_another_protocol_is_incompatible_ended_and_no_stop(event: SupervisionEvent, what: str) -> None:
     step = transition(POLICY, Handshaking((T - 1.0,), PID, True), event)
-    failure = EngineFailure("incompatible", f"{what}; this sidecar speaks 3")
+    failure = EngineFailure("incompatible", f"{what}; this sidecar speaks 4")
     assert step == Step(
         Incompatible(failure),
         (End(), Log(ENGINE_START_FAILED, {"kind": "incompatible", "detail": failure.detail}), Fail(failure)),
@@ -792,7 +792,7 @@ def test_another_protocol_is_incompatible_ended_and_no_stop(event: SupervisionEv
 
 
 def test_an_incompatible_engine_is_never_started_again_until_a_reset() -> None:
-    failure = EngineFailure("incompatible", "the engine speaks protocol 4; this sidecar speaks 3")
+    failure = EngineFailure("incompatible", "the engine speaks protocol 5; this sidecar speaks 4")
     state = Incompatible(failure)
     for now in (T, T + POLICY.window * 10):
         assert transition(POLICY, state, Request(now)) == Step(state, (Fail(failure),))
@@ -982,7 +982,7 @@ def test_random_walks_keep_the_supervision_invariants(policy: RestartPolicy, dat
                         [
                             HandshakeOk(INFO),
                             HandshakeOk(OTHER_PROTOCOL),
-                            HandshakeForeign("protocol 3"),
+                            HandshakeForeign("protocol 4"),
                             HandshakeFailed("handshake: crashed", world.now),
                             Interrupted("interrupted", world.now),
                             *ours,

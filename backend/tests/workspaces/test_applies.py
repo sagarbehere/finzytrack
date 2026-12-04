@@ -31,7 +31,7 @@ from app.platform.engine_jobs.queue import JobSpec
 from app.platform.engine_jobs.save import NotDone, Saved
 from app.platform.engine_jobs.scheduler import JobTicket, WorkResult
 from app.platform.errors import ChangeNotSavedDetails, EngineStoppedDetails, ErrorCode, WritesPausedDetails, error
-from app.platform.plans import Binding, PlanCaller, PlanId, PreviewHash
+from app.platform.plans import Binding, BrokenBalance, PlanCaller, PlanId, PreviewHash
 from app.platform.trail import (
     OutcomeRecord,
     PendingRecord,
@@ -41,7 +41,7 @@ from app.platform.trail import (
 )
 from app.workspaces.applies import Applied, ChangeMemory, ChangeStatus, WorkspaceApplies, no_mark, settled_of
 from app.workspaces.open_record import OpenedLedger
-from app.workspaces.writes import CopyMark, Previewed, submit_preview
+from app.workspaces.writes import CopyMark, Guard, Previewed, submit_preview
 from tests.platform.test_trail import pending
 from tests.workspaces.test_writes import (
     DEADLINE,
@@ -148,9 +148,11 @@ class ApplyRig(Rig):
         }
         return self.answer(**fields)
 
-    def propose(self, answer: dict[str, object] | None = None, binding: Binding = BINDING) -> Previewed:
+    def propose(
+        self, answer: dict[str, object] | None = None, binding: Binding = BINDING, guard: Guard | None = None
+    ) -> Previewed:
         self.engine.scripted["preview"].append(answer if answer is not None else self.answer_v3())
-        ticket = submit_preview(self.services, self.target, self.generation, MUTATOR, {"edits": []}, binding)
+        ticket = submit_preview(self.services, self.target, self.generation, MUTATOR, {"edits": []}, binding, guard)
         assert isinstance(ticket, JobTicket)
         out = ticket.wait(DEADLINE)
         assert out is not None
@@ -216,9 +218,25 @@ def test_an_apply_records_the_change_before_its_save_and_its_outcome_after(rig: 
     assert record.entries[0].postings[0] == PreviewPosting("Expenses:Food", "4.50", "USD")
     assert (record.plan_id, record.preview_hash) == (p.plan_id, p.preview_hash)
     sent = [params for _, op, params in rig.engine.params if op == "save"]
-    assert record.journal_tag == f"s1-{sent[0]['job']}"  # the save's own record name (BL-0406 settles by it)
+    assert record.journal_tag == f"s1-{sent[0]['job']}"  # the save's own record name (BL-0410 settles by it)
     assert rig.trail.outcomes[out.change_id] == OutcomeRecord(out.change_id, record.at, "applied", None)
     assert known(rig.applies, out.change_id).status == "applied"
+
+
+def test_the_reconciled_balances_the_plan_breaks_are_recorded(rig: ApplyRig) -> None:
+    """S0239 (shared-layer §3.1: "`breaks_reconciled`"; ADR-0073: "flagged in the trail"): the pending record holds
+    the plan's list, and a plan made with no guard records None ("not checked"), never an empty list."""
+    broken = BrokenBalance(KEY_A, "Assets:Cash", "2024-01-10", "USD", "-14.50", "-19.00", "-4.50")
+    p = rig.propose(rig.answer_v3(new_errors=(KEY_A,)), guard=lambda _errors: (broken,))
+    rig.script_saved()
+    out = rig.apply(p, applier=WINDOW, acks=frozenset({KEY_A}))
+    assert isinstance(out, Applied), out
+    assert rig.trail.pending[out.change_id].breaks_reconciled == (broken,)
+    q = rig.propose()
+    rig.script_saved()
+    unchecked = rig.apply(q, applier=WINDOW)
+    assert isinstance(unchecked, Applied), unchecked
+    assert rig.trail.pending[unchecked.change_id].breaks_reconciled is None
 
 
 def test_the_acknowledged_keys_are_recorded(rig: ApplyRig) -> None:

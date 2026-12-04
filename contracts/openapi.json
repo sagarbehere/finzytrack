@@ -1156,6 +1156,56 @@
         "title": "BootWorkspace",
         "type": "object"
       },
+      "BrokenBalanceItem": {
+        "additionalProperties": false,
+        "description": "A balance assertion that passed before the change and fails after it (§3.4): the key of its new error (to\nacknowledge), the assertion's account, date and commodity, `expected` (the assertion's amount: what the statement\nsaid, which the books matched), `actual` (the balance after the change, as Beancount computes it: the account and\nits sub-accounts at the start of that day) and `off_by` (`actual - expected`). Example: `{account:\nAssets:Checking, date: 2026-11-30, commodity: EUR, expected: 4210.00, actual: 4150.00, off_by: -60.00}`.",
+        "properties": {
+          "account": {
+            "title": "Account",
+            "type": "string",
+            "x-ft-type": "UntrustedText"
+          },
+          "actual": {
+            "title": "Actual",
+            "type": "string",
+            "x-ft-type": "Money"
+          },
+          "commodity": {
+            "title": "Commodity",
+            "type": "string"
+          },
+          "date": {
+            "title": "Date",
+            "type": "string",
+            "x-ft-type": "CivilDate"
+          },
+          "expected": {
+            "title": "Expected",
+            "type": "string",
+            "x-ft-type": "Money"
+          },
+          "key": {
+            "title": "Key",
+            "type": "string"
+          },
+          "off_by": {
+            "title": "Off By",
+            "type": "string",
+            "x-ft-type": "Money"
+          }
+        },
+        "required": [
+          "key",
+          "account",
+          "date",
+          "commodity",
+          "expected",
+          "actual",
+          "off_by"
+        ],
+        "title": "BrokenBalanceItem",
+        "type": "object"
+      },
       "BusyError": {
         "properties": {
           "class": {
@@ -1650,6 +1700,20 @@
             "title": "At",
             "type": "string"
           },
+          "breaks_reconciled": {
+            "anyOf": [
+              {
+                "items": {
+                  "$ref": "#/components/schemas/RecordedBreak"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Breaks Reconciled"
+          },
           "entries": {
             "anyOf": [
               {
@@ -1732,6 +1796,7 @@
           "accounts",
           "net_effect",
           "acknowledged_error_keys",
+          "breaks_reconciled",
           "plan_id",
           "preview_hash"
         ],
@@ -5473,6 +5538,13 @@
             "title": "Ack Required",
             "type": "boolean"
           },
+          "breaks_reconciled": {
+            "items": {
+              "$ref": "#/components/schemas/BrokenBalanceItem"
+            },
+            "title": "Breaks Reconciled",
+            "type": "array"
+          },
           "diff": {
             "items": {
               "$ref": "#/components/schemas/FileDiff"
@@ -5543,6 +5615,7 @@
           "diff",
           "new_errors",
           "ack_required",
+          "breaks_reconciled",
           "warnings",
           "expires_at"
         ],
@@ -5888,6 +5961,57 @@
           "making"
         ],
         "title": "QuitData",
+        "type": "object"
+      },
+      "RecordedBreak": {
+        "additionalProperties": false,
+        "description": "A reconciled balance the change breaks, as its record holds it (S0239; the `Proposal`'s `BrokenBalanceItem`, its\naccount and commodity untrusted: a record is a file another program could write).",
+        "properties": {
+          "account": {
+            "title": "Account",
+            "type": "string",
+            "x-ft-type": "UntrustedText"
+          },
+          "actual": {
+            "title": "Actual",
+            "type": "string",
+            "x-ft-type": "Money"
+          },
+          "commodity": {
+            "title": "Commodity",
+            "type": "string",
+            "x-ft-type": "UntrustedText"
+          },
+          "date": {
+            "title": "Date",
+            "type": "string",
+            "x-ft-type": "CivilDate"
+          },
+          "expected": {
+            "title": "Expected",
+            "type": "string",
+            "x-ft-type": "Money"
+          },
+          "key": {
+            "title": "Key",
+            "type": "string"
+          },
+          "off_by": {
+            "title": "Off By",
+            "type": "string",
+            "x-ft-type": "Money"
+          }
+        },
+        "required": [
+          "key",
+          "account",
+          "date",
+          "commodity",
+          "expected",
+          "actual",
+          "off_by"
+        ],
+        "title": "RecordedBreak",
         "type": "object"
       },
       "RecordedDelta": {

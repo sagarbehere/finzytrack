@@ -235,10 +235,19 @@ def test_a_plan_holds_texts_and_hashes_never_entries() -> None:
 
 def test_a_plans_binding_holds_only_texts_numbers_and_their_records() -> None:
     from app.platform.engine import PreviewDelta, PreviewEntry, PreviewPosting, PreviewSplice
-    from app.platform.plans import Binding, PlanCaller, SourceFile
+    from app.platform.plans import Binding, BrokenBalance, PlanCaller, SourceFile
 
     plain = {"str", "int", "str | None", "tuple[str, ...]"}
-    records = (Binding, PlanCaller, SourceFile, PreviewDelta, PreviewEntry, PreviewPosting, PreviewSplice)
+    records = (
+        Binding,
+        PlanCaller,
+        SourceFile,
+        PreviewDelta,
+        PreviewEntry,
+        PreviewPosting,
+        PreviewSplice,
+        BrokenBalance,
+    )
     for record in records:
         for f in dataclasses.fields(record):
             assert f.type in plain | {
@@ -248,6 +257,7 @@ def test_a_plans_binding_holds_only_texts_numbers_and_their_records() -> None:
                 "tuple[PreviewEntry, ...] | None",
                 "tuple[SourceFile, ...]",
                 "tuple[PreviewPosting, ...]",
+                "tuple[BrokenBalance, ...] | None",
             }, (record.__name__, f.name, f.type)
 
 
@@ -435,12 +445,13 @@ def test_a_file_is_large_when_its_bytes_now_or_its_new_text_pass_15_mb(pre_size:
 # -- S0238: the binding, the quotas per caller class, the claim ------------------------------------------------------
 
 from app.platform.engine import PreviewDelta, PreviewEntry, PreviewPosting, PreviewSplice  # noqa: E402
-from app.platform.plans import Binding, PlanCaller, SourceFile  # noqa: E402
+from app.platform.plans import Binding, BrokenBalance, PlanCaller, SourceFile  # noqa: E402
 
 SPLICE = PreviewSplice(5, 5, "", "x\n", 5)
 ENTRY = PreviewEntry(
     "k" * 64, "c" * 64, "2026-12-03", "*", "Bistro", "Dinner", (), (), (PreviewPosting("E:F", "1", "USD"),)
 )
+BROKE = BrokenBalance("b" * 64, "A:C", "2026-11-30", "EUR", "4210.00", "4150.00", "-60.00")
 BOUND = Binding(
     op="transactions.add@1",
     proposer=PlanCaller("agent", "Claude", "c1"),
@@ -449,6 +460,7 @@ BOUND = Binding(
     net_effect=(PreviewDelta("E:F", "USD", "1"),),
     entries=(ENTRY,),
     source_files=(SourceFile("/S/a.csv", "f" * 64),),
+    breaks_reconciled=(BROKE,),
 )
 
 
@@ -494,6 +506,21 @@ def bound(n: int = 1, workspace: str = "ws-1", **over: Any) -> WritePlan:
         ),
         pytest.param({"source_files": ()}, id="no source file"),
         pytest.param({"source_files": (SourceFile("/S/a.csv", "e" * 64),)}, id="a source file's hash"),
+        # S0239: the reconciled balances it breaks, None ("not checked") apart from none, and each field of a row
+        pytest.param({"breaks_reconciled": None}, id="not checked"),
+        pytest.param({"breaks_reconciled": ()}, id="breaks none"),
+        *(
+            pytest.param({"breaks_reconciled": (dataclasses.replace(BROKE, **{f: v}),)}, id=f"a break's {f}")
+            for f, v in (
+                ("key", "c" * 64),
+                ("account", "A:D"),
+                ("date", "2026-12-01"),
+                ("commodity", "USD"),
+                ("expected", "4210.0"),
+                ("actual", "4150.01"),
+                ("off_by", "-59.99"),
+            )
+        ),
     ],
 )
 def test_the_preview_hash_binds_everything_the_propose_showed(over: dict[str, Any]) -> None:

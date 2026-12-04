@@ -12,6 +12,7 @@ import pytest
 
 from app.domain.text import UntrustedText
 from app.mirror.files import OUT_OF_MEMORY, MirrorUnavailable
+from app.mirror.listing import Assertion
 from app.mirror.reader import LedgerError, LedgerErrors, MirrorInfo, Reader
 from tests.mirror.support import META, make_mirror, starve
 
@@ -199,3 +200,66 @@ def test_memory_used_up_is_unavailable_not_an_exception(
     starve(monkeypatch, at=at)
     result = reader.info() if read == "info" else reader.ledger_errors(10)
     assert result == MirrorUnavailable("out_of_memory", OUT_OF_MEMORY)
+
+
+# -- S0239: the assertions that passed in a generation (the reconciled-balance guard's baseline) ---------------------
+
+ASSERTIONS = [
+    # date, account, amount, currency, passed
+    ("2026-11-30", "Assets:Checking", "4210.00", "EUR", 1),
+    ("2026-11-30", "Assets:Savings", "100", "EUR", 0),
+    ("2026-10-31", "Assets:Checking", "3900.00", "EUR", 1),
+]
+
+
+def with_assertions(tmp_path: Path) -> Path:
+    path = make_mirror(tmp_path / "m.db")
+    con = sqlite3.connect(path)
+    try:
+        con.executemany(
+            "INSERT INTO m_balance_assertions (id, date, account, amount_number, amount_currency, passed)"
+            " VALUES (?, ?, ?, ?, ?, ?)",
+            [(i + 1, *row) for i, row in enumerate(ASSERTIONS)],
+        )
+        con.commit()
+    finally:
+        con.close()
+    return path
+
+
+def test_passed_assertions_answers_only_the_candidates_that_stand_and_passed(tmp_path: Path) -> None:
+    """Exactly: the amount's text as written (`4210.0` is not `4210.00`), the account and date to the character, one
+    that failed (`passed` 0) is not answered, and one not asked is not answered."""
+    reader = Reader(str(with_assertions(tmp_path)))
+    checking = Assertion("2026-11-30", "Assets:Checking", "4210.00", "EUR")
+    asked = [
+        checking,
+        Assertion("2026-11-30", "Assets:Checking", "4210.0", "EUR"),
+        Assertion("2026-11-30", "assets:checking", "4210.00", "EUR"),
+        Assertion("2026-11-30", "Assets:Checking", "4210.00", "USD"),
+        Assertion("2026-11-30", "Assets:Savings", "100", "EUR"),
+    ]
+    assert reader.passed_assertions(asked) == frozenset({checking})
+    assert reader.passed_assertions([]) == frozenset()
+
+
+@pytest.mark.parametrize(
+    "sql",
+    [
+        "UPDATE m_balance_assertions SET amount_number = x'00' WHERE id = 1",
+        "UPDATE m_balance_assertions SET amount_currency = NULL WHERE id = 1",
+        "UPDATE m_balance_assertions SET date = x'32' WHERE id = 1",
+        "DROP TABLE m_balance_assertions",
+    ],
+)
+def test_passed_assertions_refuse_a_mirror_of_another_shape(tmp_path: Path, sql: str) -> None:
+    """A value not of its column's kind, or no such table, is `not_a_mirror`, never an empty answer (INV-22)."""
+    path = with_assertions(tmp_path)
+    con = sqlite3.connect(path)
+    try:
+        con.executescript(sql)
+    finally:
+        con.close()
+    result = Reader(str(path)).passed_assertions([Assertion("2026-11-30", "Assets:Checking", "4210.00", "EUR")])
+    assert isinstance(result, MirrorUnavailable), result
+    assert result.reason == "not_a_mirror"

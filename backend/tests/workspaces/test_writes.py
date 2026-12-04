@@ -32,7 +32,7 @@ from typing import Any, cast
 import pytest
 
 from app.domain.errors import DomainError
-from app.platform.engine import PreviewDelta, PreviewSplice
+from app.platform.engine import PreviewDelta, PreviewError, PreviewSplice
 from app.platform.engine_jobs.preview import NotPrepared
 from app.platform.engine_jobs.queue import JobSpec
 from app.platform.engine_jobs.save import NotDone, Saved
@@ -42,13 +42,16 @@ from app.platform.errors import (
     ContractStepDetails,
     EncryptedFileDetails,
     ErrorCode,
+    MirrorUnavailableDetails,
     UnpromotedDetails,
+    error,
 )
-from app.platform.plans import PlannedFile, PlanPolicy, PlanStore, WritePlan
+from app.platform.plans import BrokenBalance, PlanId, PlannedFile, PlanPolicy, PlanStore, WritePlan
 from app.workspaces import writes
 from app.workspaces.open_record import OpenedLedger
 from app.workspaces.writes import (
     CopyMark,
+    Guard,
     Previewed,
     WorkspacePreviews,
     WriteServices,
@@ -187,6 +190,7 @@ class Rig:
                     "line": 2,
                     "account": None,
                     "date": None,
+                    "balance": None,
                 }
                 for k in new_errors
             ],
@@ -202,9 +206,13 @@ class Rig:
         }
         return {**out, **kw}
 
-    def preview(self, answer: dict[str, object] | None = None, target: WriteTarget | None = None) -> Previewed:
+    def preview(
+        self, answer: dict[str, object] | None = None, target: WriteTarget | None = None, guard: Guard | None = None
+    ) -> Previewed:
         self.engine.scripted["preview"].append(answer if answer is not None else self.answer())
-        ticket = submit_preview(self.services, target or self.target, self.generation, MUTATOR, {"edits": []})
+        ticket = submit_preview(
+            self.services, target or self.target, self.generation, MUTATOR, {"edits": []}, guard=guard
+        )
         assert isinstance(ticket, JobTicket), ticket
         out = ticket.wait(DEADLINE)
         assert isinstance(out, Done), out
@@ -1041,3 +1049,45 @@ def test_an_ai_preview_that_raises_frees_the_slot(rig: Rig) -> None:
     with pytest.raises(AttributeError):
         bad.preview(W1, ledger, 7, MUTATOR, {"edits": []}, ai=True)
     assert bad.ai_slot.acquire(blocking=False)
+
+
+# -- S0239: the reconciled-balance guard runs before the plan is kept --------------------------------------------------
+
+BREAK = BrokenBalance(KEY_A, "Assets:Cash", "2024-01-10", "USD", "-14.50", "-19.50", "-5.00")
+
+
+def test_the_guards_list_is_bound_in_the_kept_plan(rig: Rig) -> None:
+    """The guard is asked with the engine's new errors; its list is the plan's (`Binding.breaks_reconciled`, in the
+    preview hash) and `Previewed`'s."""
+    asked: list[tuple[PreviewError, ...]] = []
+
+    def guard(errors: tuple[PreviewError, ...]) -> tuple[BrokenBalance, ...]:
+        asked.append(errors)
+        return (BREAK,)
+
+    p = rig.preview(rig.answer(new_errors=(KEY_A,)), guard=guard)
+    assert [[e.key for e in a] for a in asked] == [[KEY_A]]
+    stored = rig.plans.find(W1, p.plan_id)
+    assert isinstance(stored, WritePlan)
+    assert stored.binding.breaks_reconciled == (BREAK,)
+    assert p.breaks_reconciled == (BREAK,)
+    unguarded = rig.preview(rig.answer(new_errors=(KEY_A,)), guard=lambda _e: ())
+    assert unguarded.preview_hash != p.preview_hash  # must pass: the list is bound
+
+
+def test_a_guard_that_cannot_tell_keeps_no_plan(rig: Rig) -> None:
+    """A baseline the guard cannot read refuses the preview with the guard's error; nothing is kept (INV-22)."""
+    refused = error(ErrorCode.MIRROR_UNAVAILABLE, MirrorUnavailableDetails("busy"))
+    rig.engine.scripted["preview"].append(rig.answer(new_errors=(KEY_A,)))
+    ticket = submit_preview(rig.services, rig.target, rig.generation, MUTATOR, {"edits": []}, guard=lambda _e: refused)
+    assert isinstance(ticket, JobTicket), ticket
+    out = ticket.wait(DEADLINE)
+    assert isinstance(out, Done), out
+    assert code_of(out.value) == "MIRROR_UNAVAILABLE"
+    assert not isinstance(rig.plans.find(W1, PlanId("plan-1")), WritePlan)
+
+
+def test_a_plan_made_with_no_guard_is_not_checked(rig: Rig) -> None:
+    """The S0117 confirm's tools plan with no guard: the list is None ("not checked"), never an empty "breaks none"."""
+    p = rig.preview(rig.answer(new_errors=(KEY_A,)))
+    assert p.breaks_reconciled is None

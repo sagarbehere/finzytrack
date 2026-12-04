@@ -3,7 +3,7 @@
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "title": "Finzytrack engine protocol",
   "description": "The plain-data protocol between the main sidecar and the ledger engine. JSON Lines: one request per line on the engine's stdin, one reply per line on its protocol channel (its original stdout; stray output inside the engine goes to stderr). UTF-8, at most x-max-line-bytes per line without the newline. Every message carries `v` (x-protocol-version), `id` and `op`; a reply adds `ok` and `result` or `error`, and may carry the engine's `decision`. `handshake` comes first. One request is answered before the next is read. Before its reply a request may send job messages with its `id` and `op`: progress (any number), `gate` (at most once; the engine then reads nothing but the sidecar's `proceed` for this request) and `committed` (only after `proceed`).",
-  "x-protocol-version": 3,
+  "x-protocol-version": 4,
   "x-max-line-bytes": 268435456,
   "x-ops": [
     "handshake",
@@ -45,12 +45,12 @@
           "event": "committed",
           "id": 1,
           "op": "save",
-          "v": 3
+          "v": 4
         }
       ],
       "properties": {
         "v": {
-          "const": 3,
+          "const": 4,
           "title": "V",
           "type": "integer"
         },
@@ -102,12 +102,12 @@
             ],
             "manifest": "absent"
           },
-          "v": 3
+          "v": 4
         }
       ],
       "properties": {
         "v": {
-          "const": 3,
+          "const": 4,
           "title": "V",
           "type": "integer"
         },
@@ -172,12 +172,12 @@
             "source": "/ledgers/Books/main.beancount",
             "target": "/ledgers/Books copy"
           },
-          "v": 3
+          "v": 4
         }
       ],
       "properties": {
         "v": {
-          "const": 3,
+          "const": 4,
           "title": "V",
           "type": "integer"
         },
@@ -278,12 +278,12 @@
             "path": "/ledgers/Books/main.beancount",
             "reason": "source_changed"
           },
-          "v": 3
+          "v": 4
         }
       ],
       "properties": {
         "v": {
-          "const": 3,
+          "const": 4,
           "title": "V",
           "type": "integer"
         },
@@ -348,12 +348,12 @@
             "source": "/ledgers/Books/main.beancount",
             "target": "/ledgers/Books copy"
           },
-          "v": 3
+          "v": 4
         }
       ],
       "properties": {
         "v": {
-          "const": 3,
+          "const": 4,
           "title": "V",
           "type": "integer"
         },
@@ -419,12 +419,12 @@
             ],
             "manifest": "absent"
           },
-          "v": 3
+          "v": 4
         }
       ],
       "properties": {
         "v": {
-          "const": 3,
+          "const": 4,
           "title": "V",
           "type": "integer"
         },
@@ -493,12 +493,12 @@
             "root": "main.beancount",
             "target": "/ledgers/Books"
           },
-          "v": 3
+          "v": 4
         }
       ],
       "properties": {
         "v": {
-          "const": 3,
+          "const": 4,
           "title": "V",
           "type": "integer"
         },
@@ -645,12 +645,12 @@
             "path": "/ledgers/Books/main.beancount",
             "reason": "taken"
           },
-          "v": 3
+          "v": 4
         }
       ],
       "properties": {
         "v": {
-          "const": 3,
+          "const": 4,
           "title": "V",
           "type": "integer"
         },
@@ -719,12 +719,12 @@
             "root": "main.beancount",
             "target": "/ledgers/Books"
           },
-          "v": 3
+          "v": 4
         }
       ],
       "properties": {
         "v": {
-          "const": 3,
+          "const": 4,
           "title": "V",
           "type": "integer"
         },
@@ -965,12 +965,12 @@
           "event": "gate",
           "id": 1,
           "op": "save",
-          "v": 3
+          "v": 4
         }
       ],
       "properties": {
         "v": {
-          "const": 3,
+          "const": 4,
           "title": "V",
           "type": "integer"
         },
@@ -1012,12 +1012,12 @@
             "engine_version": "0.4.0",
             "protocol": 3
           },
-          "v": 3
+          "v": 4
         }
       ],
       "properties": {
         "v": {
-          "const": 3,
+          "const": 4,
           "title": "V",
           "type": "integer"
         },
@@ -1070,12 +1070,12 @@
           "id": 1,
           "op": "handshake",
           "params": {},
-          "v": 3
+          "v": 4
         }
       ],
       "properties": {
         "v": {
-          "const": 3,
+          "const": 4,
           "title": "V",
           "type": "integer"
         },
@@ -1158,12 +1158,12 @@
             "canonical": "/ledgers/Books",
             "key": "/ledgers/books"
           },
-          "v": 3
+          "v": 4
         }
       ],
       "properties": {
         "v": {
-          "const": 3,
+          "const": 4,
           "title": "V",
           "type": "integer"
         },
@@ -1218,12 +1218,12 @@
           "params": {
             "path": "/ledgers/books"
           },
-          "v": 3
+          "v": 4
         }
       ],
       "properties": {
         "v": {
-          "const": 3,
+          "const": 4,
           "title": "V",
           "type": "integer"
         },
@@ -1596,12 +1596,12 @@
             "remove_failed": 0,
             "removed": 1
           },
-          "v": 3
+          "v": 4
         }
       ],
       "properties": {
         "v": {
-          "const": 3,
+          "const": 4,
           "title": "V",
           "type": "integer"
         },
@@ -1662,12 +1662,12 @@
             "today": "2026-11-08",
             "workspace_key": "k1"
           },
-          "v": 3
+          "v": 4
         }
       ],
       "properties": {
         "v": {
-          "const": 3,
+          "const": 4,
           "title": "V",
           "type": "integer"
         },
@@ -1847,12 +1847,12 @@
           "result": {
             "status": "ok"
           },
-          "v": 3
+          "v": 4
         }
       ],
       "properties": {
         "v": {
-          "const": 3,
+          "const": 4,
           "title": "V",
           "type": "integer"
         },
@@ -1905,12 +1905,12 @@
           "id": 1,
           "op": "ping",
           "params": {},
-          "v": 3
+          "v": 4
         }
       ],
       "properties": {
         "v": {
-          "const": 3,
+          "const": 4,
           "title": "V",
           "type": "integer"
         },
@@ -1952,6 +1952,34 @@
         "status"
       ],
       "title": "PingResult",
+      "type": "object"
+    },
+    "PreviewBalance": {
+      "additionalProperties": false,
+      "description": "A failed balance assertion's numbers (version 4, S0239; `ledger.contract.BalanceOff`): the assertion's own\namount, the balance Beancount computed for it (the account and its children at the start of its day) and their\ncommodity. Example: `{expected: \"-14.50\", actual: \"-19.50\", commodity: \"USD\"}`, off by -5.00 USD.",
+      "properties": {
+        "expected": {
+          "pattern": "^-?[0-9]+(\\.[0-9]+)?$",
+          "title": "Expected",
+          "type": "string"
+        },
+        "actual": {
+          "pattern": "^-?[0-9]+(\\.[0-9]+)?$",
+          "title": "Actual",
+          "type": "string"
+        },
+        "commodity": {
+          "minLength": 1,
+          "title": "Commodity",
+          "type": "string"
+        }
+      },
+      "required": [
+        "expected",
+        "actual",
+        "commodity"
+      ],
+      "title": "PreviewBalance",
       "type": "object"
     },
     "PreviewDelta": {
@@ -2078,7 +2106,7 @@
     },
     "PreviewError": {
       "additionalProperties": false,
-      "description": "A new error the change brings (ADR-0067: listed, never a refusal): its key's SHA-256 (type, entry and message\nwithout locations; `ledger.core.entry_keys`), Beancount's type name and message, where Beancount puts it, and\n(version 3) the account and date of the entry it names, each null when that entry has none (a transaction has\nno one account): what the reconciled-balance guard reads (shared-layer §3.4).",
+      "description": "A new error the change brings (ADR-0067: listed, never a refusal): its key's SHA-256 (type, entry and message\nwithout locations; `ledger.core.entry_keys`), Beancount's type name and message, where Beancount puts it, and\n(version 3) the account and date of the entry it names, each null when that entry has none (a transaction has\nno one account); (version 4) `balance`, the numbers of a failed balance assertion, else null: what the\nreconciled-balance guard reads (shared-layer §3.4).",
       "properties": {
         "key": {
           "pattern": "^[0-9a-f]{64}$",
@@ -2143,6 +2171,16 @@
             }
           ],
           "title": "Date"
+        },
+        "balance": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/PreviewBalance"
+            },
+            {
+              "type": "null"
+            }
+          ]
         }
       },
       "required": [
@@ -2152,7 +2190,8 @@
         "path",
         "line",
         "account",
-        "date"
+        "date",
+        "balance"
       ],
       "title": "PreviewError",
       "type": "object"
@@ -2379,6 +2418,11 @@
             "new_errors": [
               {
                 "account": "Assets:Cash",
+                "balance": {
+                  "actual": "0",
+                  "commodity": "USD",
+                  "expected": "5"
+                },
                 "date": "2026-01-04",
                 "key": "2222222222222222222222222222222222222222222222222222222222222222",
                 "line": 3,
@@ -2393,12 +2437,12 @@
             "stale": null,
             "step": null
           },
-          "v": 3
+          "v": 4
         }
       ],
       "properties": {
         "v": {
-          "const": 3,
+          "const": 4,
           "title": "V",
           "type": "integer"
         },
@@ -2478,12 +2522,12 @@
             "root": "/ledgers/L/main.bean",
             "workspace_key": "k1"
           },
-          "v": 3
+          "v": 4
         }
       ],
       "properties": {
         "v": {
-          "const": 3,
+          "const": 4,
           "title": "V",
           "type": "integer"
         },
@@ -2732,12 +2776,12 @@
           "control": "proceed",
           "id": 1,
           "op": "save",
-          "v": 3
+          "v": 4
         }
       ],
       "properties": {
         "v": {
-          "const": 3,
+          "const": 4,
           "title": "V",
           "type": "integer"
         },
@@ -2775,12 +2819,12 @@
           "id": 1,
           "op": "save",
           "phase": "reading",
-          "v": 3
+          "v": 4
         }
       ],
       "properties": {
         "v": {
-          "const": 3,
+          "const": 4,
           "title": "V",
           "type": "integer"
         },
@@ -2919,12 +2963,12 @@
             "remove_failed": 0,
             "removed": 1
           },
-          "v": 3
+          "v": 4
         }
       ],
       "properties": {
         "v": {
-          "const": 3,
+          "const": 4,
           "title": "V",
           "type": "integer"
         },
@@ -2986,12 +3030,12 @@
             "today": "2026-11-08",
             "workspace_key": "k1"
           },
-          "v": 3
+          "v": 4
         }
       ],
       "properties": {
         "v": {
-          "const": 3,
+          "const": 4,
           "title": "V",
           "type": "integer"
         },
@@ -3253,12 +3297,12 @@
             "path": null,
             "reason": null
           },
-          "v": 3
+          "v": 4
         }
       ],
       "properties": {
         "v": {
-          "const": 3,
+          "const": 4,
           "title": "V",
           "type": "integer"
         },
@@ -3316,12 +3360,12 @@
             "journal_dir": "/app-data/com.finzytrack.desktop/local/k1/journal",
             "name": "s1-j7"
           },
-          "v": 3
+          "v": 4
         }
       ],
       "properties": {
         "v": {
-          "const": 3,
+          "const": 4,
           "title": "V",
           "type": "integer"
         },
@@ -3471,12 +3515,12 @@
               }
             ]
           },
-          "v": 3
+          "v": 4
         }
       ],
       "properties": {
         "v": {
-          "const": 3,
+          "const": 4,
           "title": "V",
           "type": "integer"
         },
@@ -3531,12 +3575,12 @@
           "params": {
             "app_local_data": "/app-data/com.finzytrack.desktop"
           },
-          "v": 3
+          "v": 4
         }
       ],
       "properties": {
         "v": {
-          "const": 3,
+          "const": 4,
           "title": "V",
           "type": "integer"
         },
@@ -3666,12 +3710,12 @@
             "outcome": "stopped",
             "path": "/ledgers/L/main.bean"
           },
-          "v": 3
+          "v": 4
         }
       ],
       "properties": {
         "v": {
-          "const": 3,
+          "const": 4,
           "title": "V",
           "type": "integer"
         },
@@ -3728,12 +3772,12 @@
             "journal_dir": "/app-data/com.finzytrack.desktop/local/k1/journal",
             "name": "s1-j7"
           },
-          "v": 3
+          "v": 4
         }
       ],
       "properties": {
         "v": {
-          "const": 3,
+          "const": 4,
           "title": "V",
           "type": "integer"
         },
@@ -3872,7 +3916,7 @@
           "id": 1,
           "ok": false,
           "op": "ping",
-          "v": 3
+          "v": 4
         },
         {
           "error": {
@@ -3882,12 +3926,12 @@
           "id": null,
           "ok": false,
           "op": null,
-          "v": 3
+          "v": 4
         }
       ],
       "properties": {
         "v": {
-          "const": 3,
+          "const": 4,
           "title": "V",
           "type": "integer"
         },
@@ -4222,12 +4266,12 @@
             "record": "closed",
             "unchanged": null
           },
-          "v": 3
+          "v": 4
         }
       ],
       "properties": {
         "v": {
-          "const": 3,
+          "const": 4,
           "title": "V",
           "type": "integer"
         },
@@ -4291,12 +4335,12 @@
             ],
             "workspace_key": "k1"
           },
-          "v": 3
+          "v": 4
         }
       ],
       "properties": {
         "v": {
-          "const": 3,
+          "const": 4,
           "title": "V",
           "type": "integer"
         },
@@ -4474,12 +4518,12 @@
             "reason": null,
             "unchanged": false
           },
-          "v": 3
+          "v": 4
         }
       ],
       "properties": {
         "v": {
-          "const": 3,
+          "const": 4,
           "title": "V",
           "type": "integer"
         },
@@ -4553,12 +4597,12 @@
             "session": "s1",
             "workspace_key": "k1"
           },
-          "v": 3
+          "v": 4
         }
       ],
       "properties": {
         "v": {
-          "const": 3,
+          "const": 4,
           "title": "V",
           "type": "integer"
         },

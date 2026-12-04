@@ -65,7 +65,7 @@ from app.platform.plans import NO_BINDING, Binding, PlanCaller
 from app.workspaces.access import WorkspaceKey
 from app.workspaces.applies import Applied, ChangeStatus
 from app.workspaces.open_record import OpenedLedger
-from app.workspaces.writes import Previewed
+from app.workspaces.writes import Guard, Previewed
 
 MAX_FLOOR: Final = 999_999_999_999
 """The largest generation number (publish.md §3: `N` has at most 12 digits, the floor's bound too)."""
@@ -84,6 +84,7 @@ class Previews(Protocol):
         *,
         ai: bool = False,
         binding: Binding = NO_BINDING,
+        guard: Guard | None = None,
     ) -> Previewed | DomainError: ...
 
 
@@ -254,16 +255,20 @@ class WorkspaceContainer:
         *,
         ai: bool = False,
         binding: Binding = NO_BINDING,
+        guard: Guard | None = None,
     ) -> Previewed | DomainError:
         """Plan `mutator`'s `request` on the published generation `generation` of this open's ledger and keep the plan
         (S0236; `app.workspaces.writes.WorkspacePreviews`): the kept plan, or the refusal. Blocking: it waits for the
         engine's job; run it on a worker thread (EP-25). A container built without its ledger or its previews is a
         wiring bug (`NoOpenedLedger`, `INTERNAL`). `ai`: an agent's or the assistant's propose, which waits behind at
         most one other's and is otherwise answered `BUSY` (`WorkspacePreviews`). `binding`: what the propose shows,
-        bound into the plan's preview hash (S0238)."""
+        bound into the plan's preview hash (S0238); `guard`: the reconciled-balance guard on the pinned generation
+        (S0239)."""
         if self.ledger is None or self.previews is None:
             raise NoOpenedLedger(self.key)
-        return self.previews.preview(self.key, self.ledger, generation, mutator, request, ai=ai, binding=binding)
+        return self.previews.preview(
+            self.key, self.ledger, generation, mutator, request, ai=ai, binding=binding, guard=guard
+        )
 
     def apply(
         self, plan_id: str, preview_hash: str, acknowledged: frozenset[str], applier: PlanCaller

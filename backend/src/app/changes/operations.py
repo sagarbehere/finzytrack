@@ -14,7 +14,8 @@
   not issue here that this workspace's trail has no record of (S0238 round 1), the registry code that said "not
   applied", and the
   change's record when it can be read: who proposed and applied it, why, the summary, the files with their hashes, the
-  entries and accounts it touched (D3), the net effect, the acknowledged keys. Every text the record holds is
+  entries and accounts it touched (D3), the net effect, the acknowledged keys, the reconciled balances it breaks
+  (S0239; null when its plan was not checked). Every text the record holds is
   `UntrustedText` (the ledger's, the caller's, or a file another program could have written), so agents get it
   wrapped.
 
@@ -49,6 +50,7 @@ __all__ = [
     "ChangedFile",
     "GetChange",
     "Party",
+    "RecordedBreak",
     "RecordedDelta",
     "RecordedEntry",
     "RecordedPosting",
@@ -121,6 +123,19 @@ class RecordedDelta(BaseModel, frozen=True, extra="forbid"):
     delta: Money
 
 
+class RecordedBreak(BaseModel, frozen=True, extra="forbid"):
+    """A reconciled balance the change breaks, as its record holds it (S0239; the `Proposal`'s `BrokenBalanceItem`, its
+    account and commodity untrusted: a record is a file another program could write)."""
+
+    key: str
+    account: Untrusted
+    date: CivilDate
+    commodity: Untrusted
+    expected: Money
+    actual: Money
+    off_by: Money
+
+
 class ChangedFile(BaseModel, frozen=True, extra="forbid"):
     """A file the change writes, with the SHA-256 of its bytes before and after."""
 
@@ -144,6 +159,7 @@ class ChangeRecord(BaseModel, frozen=True, extra="forbid"):
     accounts: list[Untrusted]
     net_effect: list[RecordedDelta]
     acknowledged_error_keys: list[Untrusted]
+    breaks_reconciled: list[RecordedBreak] | None
     plan_id: Untrusted
     preview_hash: Untrusted
 
@@ -194,6 +210,20 @@ def record_of(r: PendingRecord) -> ChangeRecord:
         accounts=list(r.accounts),
         net_effect=[RecordedDelta(account=d.account, commodity=d.commodity, delta=d.delta) for d in r.net_effect],
         acknowledged_error_keys=list(r.acknowledged),
+        breaks_reconciled=None
+        if r.breaks_reconciled is None
+        else [
+            RecordedBreak(
+                key=b.key,
+                account=b.account,
+                date=b.date,
+                commodity=b.commodity,
+                expected=b.expected,
+                actual=b.actual,
+                off_by=b.off_by,
+            )
+            for b in r.breaks_reconciled
+        ],
         plan_id=r.plan_id,
         preview_hash=r.preview_hash,
     )

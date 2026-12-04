@@ -40,7 +40,7 @@ from app.platform.engine import (
 )
 from app.platform.engine_supervision import Closed, Idle, Incompatible, Ready, SupervisionState, Unavailable
 
-INFO = EngineInfo(protocol=3, engine_version="0.4.0.dev0", beancount_version="3.2.0")
+INFO = EngineInfo(protocol=4, engine_version="0.4.0.dev0", beancount_version="3.2.0")
 CRASH = "crash"
 CRASH_TO_BOUND = "crash_to_bound"  # the engine dies and that stop reaches the bound (the client is `Unavailable`)
 BLOCK = "block"
@@ -306,7 +306,7 @@ class FakeEngine:
 
     def incompatible(self) -> None:
         with self._cond:
-            failure = EngineFailure("incompatible", "the engine speaks protocol 4")
+            failure = EngineFailure("incompatible", "the engine speaks protocol 5")
             self.state_now = Incompatible(failure)
             self.start_failure = failure
 

@@ -115,7 +115,7 @@ OFF_MACOS = textwrap.dedent(
 
     engine = Engine()
     replies = [
-        json.loads(engine.handle(json.dumps({"v": 3, "id": i, "op": op, "params": {}}).encode() + b"\\n"))
+        json.loads(engine.handle(json.dumps({"v": 4, "id": i, "op": op, "params": {}}).encode() + b"\\n"))
         for i, op in ((1, "handshake"), (2, "ping"))
     ]
     try:
@@ -158,11 +158,11 @@ def test_BL0261_an_op_that_needs_the_port_is_refused_naming_the_platform_not_a_m
     from ledger_engine.protocol.server import Engine
 
     engine = Engine()
-    assert json.loads(engine.handle(b'{"v": 3, "id": 1, "op": "handshake", "params": {}}\n'))["ok"] is True
+    assert json.loads(engine.handle(b'{"v": 4, "id": 1, "op": "handshake", "params": {}}\n'))["ok"] is True
     nowhere = "C:\\nowhere" if sys.platform == "win32" else "/nowhere"  # this OS's absolute path (S0127)
     engine.took_engine_lock(f"{nowhere}/locks/engine.lock", (1, 2))
     monkeypatch.setattr(this_os.sys, "platform", "freebsd14")
-    request = {"v": 3, "id": 2, "op": "recover_list", "params": {"app_local_data": nowhere}}
+    request = {"v": 4, "id": 2, "op": "recover_list", "params": {"app_local_data": nowhere}}
     reply = json.loads(engine.handle(json.dumps(request).encode() + b"\n"))
     assert reply["ok"] is False, reply
     assert reply["error"]["key"] == "engine.unsupported_platform", reply

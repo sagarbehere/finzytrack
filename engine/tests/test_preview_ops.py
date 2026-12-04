@@ -202,6 +202,8 @@ def test_a_txn_add_preview_answers_what_the_plan_does(ws: tuple[Path, Path, dict
     assert len(e["key_digest"]) == len(e["content_hash"]) == 64
     [err] = result["new_errors"]
     assert (err["type"], err["account"], err["date"]) == ("BalanceError", "Assets:Pay", "2024-01-10")
+    # protocol v4 (S0239): the numbers: the buy's -10 USD and the top-up's -3 (the refused sale books nothing)
+    assert err["balance"] == {"expected": "5", "actual": "-13", "commodity": "USD"}
     inputs = reply["decision"]["inputs"]
     assert (inputs["net_effect"], inputs["entries"]) == (2, 1)
     assert "Assets" not in json.dumps(reply["decision"])

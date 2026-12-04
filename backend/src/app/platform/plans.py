@@ -102,11 +102,29 @@ class PlannedFile:
 
 
 @dataclass(frozen=True, slots=True)
+class BrokenBalance:
+    """A balance assertion the plan breaks that passed before it (shared-layer §3.4; S0239; `app.ops.guard`): the key
+    of its new error (to acknowledge, ADR-0067), its account and date, and in plain notation its commodity's amounts:
+    `expected` the assertion's (what the statement said, which the books matched), `actual` the balance after the
+    change, `off_by` = `actual - expected`. Example: `Assets:Checking` on 2026-11-30 was 4210.00 EUR as asserted; a
+    60.00 EUR payment dated before it gives `expected` 4210.00, `actual` 4150.00, `off_by` -60.00."""
+
+    key: str
+    account: str
+    date: str
+    commodity: str
+    expected: str
+    actual: str
+    off_by: str
+
+
+@dataclass(frozen=True, slots=True)
 class Binding:
     """What a propose showed beside the files, bound into the preview hash (S0238; shared-layer §2.4 item 2; ADR-0033:
     what was seen is what is bound): the operation and its version (`transactions.add@1`), who proposed it, the reason
     it gave (untrusted, or None), the summary in Finzytrack's words, how much each balance moves, the entries it adds
-    (None: the plan does more than add transactions, S0235), and the files outside the ledger it was made from."""
+    (None: the plan does more than add transactions, S0235), the files outside the ledger it was made from, and the
+    reconciled balances it breaks (S0239)."""
 
     op: str = ""
     proposer: PlanCaller = WINDOW
@@ -115,6 +133,9 @@ class Binding:
     net_effect: tuple[PreviewDelta, ...] = ()
     entries: tuple[PreviewEntry, ...] | None = None
     source_files: tuple[SourceFile, ...] = ()
+    breaks_reconciled: tuple[BrokenBalance, ...] | None = None
+    """The reconciled balances the plan breaks (S0239): None when the plan was made with no guard ("not checked": the
+    S0117 confirm's tools; never answered as a `Proposal`), else the guard's list, empty when it breaks none."""
 
 
 NO_BINDING: Final = Binding()
@@ -164,6 +185,9 @@ def _binding_value(b: Binding) -> dict[str, object]:
             for e in b.entries
         ],
         "source_files": [[f.path, f.sha256] for f in b.source_files],
+        "breaks_reconciled": None
+        if b.breaks_reconciled is None
+        else [[r.key, r.account, r.date, r.commodity, r.expected, r.actual, r.off_by] for r in b.breaks_reconciled],
     }
 
 

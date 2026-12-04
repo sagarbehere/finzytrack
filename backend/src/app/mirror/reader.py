@@ -41,7 +41,7 @@ from app.mirror.files import (
     open_mirror,
     require_table,
 )
-from app.mirror.listing import AccountRow, PostingAmount, Sort, Step, TxnFilter, TxnPage
+from app.mirror.listing import AccountRow, Assertion, PostingAmount, Sort, Step, TxnFilter, TxnPage
 
 __all__ = ["LedgerError", "LedgerErrors", "MirrorInfo", "Reader"]
 
@@ -132,6 +132,10 @@ class Reader:
     def known_accounts(self, names: Sequence[str]) -> frozenset[str] | MirrorUnavailable:
         """Which of `names` the ledger declares, compared exactly (`listing.known_accounts`; INV-15)."""
         return self._read(lambda m: listing.known_accounts(m.con, names))
+
+    def passed_assertions(self, candidates: Sequence[Assertion]) -> frozenset[Assertion] | MirrorUnavailable:
+        """Which of `candidates` stand in this generation and passed its load (`listing.passed_assertions`; S0239)."""
+        return self._read(lambda m: listing.passed_assertions(m.con, candidates))
 
     def _read[T](self, read: Callable[[OpenMirror], T]) -> T | MirrorUnavailable:
         mirror = open_mirror(self._path)

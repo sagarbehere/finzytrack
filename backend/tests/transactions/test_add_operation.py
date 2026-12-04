@@ -14,6 +14,8 @@ call that must pass (EP-29).
 
 from __future__ import annotations
 
+import dataclasses
+import sqlite3
 import unicodedata
 from collections.abc import Mapping
 from dataclasses import dataclass, field
@@ -24,14 +26,21 @@ from typing import Any
 import pytest
 
 from app.domain.errors import DomainError
-from app.platform.engine import PreviewDelta, PreviewEntry, PreviewError, PreviewPosting, PreviewSplice
+from app.platform.engine import (
+    PreviewBalance,
+    PreviewDelta,
+    PreviewEntry,
+    PreviewError,
+    PreviewPosting,
+    PreviewSplice,
+)
 from app.platform.errors import ContractStepDetails, ErrorCode, WorkspaceNotReadyDetails, error
 from app.platform.plans import NO_BINDING, Binding, PlanCaller, PlanId, PlannedFile, PreviewHash
 from app.workspaces.containers import WorkspaceContainer
 from app.workspaces.open_record import OpenedLedger
-from app.workspaces.writes import Previewed
+from app.workspaces.writes import Guard, Previewed
 from tests.api.support import body, client, create_app
-from tests.transactions.support import K, P, Rig, T, refusal
+from tests.transactions.support import GEN1, GEN2, K, P, Rig, T, refusal
 
 pytestmark = [pytest.mark.op("transactions.add"), pytest.mark.inv("INV-15"), pytest.mark.inv("INV-13")]
 
@@ -105,6 +114,8 @@ class FakePreviews:
     orders: list[tuple[str, OpenedLedger, int, str, dict[str, Any]]] = field(default_factory=lambda: [])
     ai: list[bool] = field(default_factory=lambda: [])
     bindings: list[Binding] = field(default_factory=lambda: [])
+    guards: list[Guard | None] = field(default_factory=lambda: [])
+    use_guard: bool = True
 
     def preview(
         self,
@@ -116,11 +127,20 @@ class FakePreviews:
         *,
         ai: bool = False,
         binding: Binding = NO_BINDING,
+        guard: Guard | None = None,
     ) -> Previewed | DomainError:
+        """As `submit_preview`'s keep (S0239): the guard runs on the engine's new errors, its refusal keeps no plan,
+        and its list is the kept plan's (`use_guard` False: a plan kept with no guard, `None`)."""
         self.orders.append((key, ledger, generation, mutator, dict(request)))
         self.ai.append(ai)
         self.bindings.append(binding)
-        return self.answer
+        self.guards.append(guard)
+        if isinstance(self.answer, DomainError) or guard is None or not self.use_guard:
+            return self.answer
+        breaks = guard(self.answer.new_errors)
+        if isinstance(breaks, DomainError):
+            return breaks
+        return dataclasses.replace(self.answer, breaks_reconciled=breaks)
 
 
 class AddRig(Rig):
@@ -313,7 +333,7 @@ def test_the_proposal_says_what_the_kept_plan_does(rig: AddRig) -> None:
     assert data["ack_required"] is False
     assert data["warnings"] == []
     assert data["expires_at"] == "2026-12-04T10:00:00Z"
-    assert "breaks_reconciled" not in data  # not computed before the guard (§3.4): never an unchecked "none"
+    assert data["breaks_reconciled"] == []  # the guard ran and found none (S0239)
 
 
 def test_a_new_error_is_listed_and_asks_for_an_acknowledgement(rig: AddRig) -> None:
@@ -330,6 +350,130 @@ def test_a_new_error_is_listed_and_asks_for_an_acknowledgement(rig: AddRig) -> N
         }
     ]
     assert data["ack_required"] is True
+    assert data["breaks_reconciled"] == []  # not a failed assertion
+
+
+# -- the reconciled-balance guard (S0239; shared-layer §3.4) ----------------------------------------------------------
+
+CASH_CHECK = PreviewError(
+    "f" * 64,
+    "BalanceError",
+    "Balance failed for 'Assets:Cash': expected -10.50 USD != accumulated -55.50 USD (45.00 too little)",
+    ROOT,
+    9,
+    "Assets:Cash",
+    "2024-02-10",
+    PreviewBalance("-10.50", "-55.50", "USD"),
+)
+"""The dinner paid in cash on 2024-02-03 makes the 2024-02-10 assertion of -10.50 USD fail at -55.50 USD."""
+
+
+def assertion(
+    rig: AddRig, generation: str, *, passed: bool, amount: str = "-10.50", account: str = "Assets:Cash"
+) -> None:
+    """A `balance` row in the mirror generation `generation`, as the engine's build writes it (`rows.balance_rows`)."""
+    con = sqlite3.connect(rig.folder / generation)
+    try:
+        con.execute(
+            "INSERT INTO m_balance_assertions (id, date, account, amount_number, amount_currency, tolerance, passed,"
+            " diff_number, diff_currency, metadata_json, pad_date, pad_source_account)"
+            " VALUES (1, '2024-02-10', ?, ?, 'USD', NULL, ?, ?, ?, '{}', NULL, NULL)",
+            (account, amount, 1 if passed else 0, None if passed else "-1.00", None if passed else "USD"),
+        )
+        con.commit()
+    finally:
+        con.close()
+
+
+def test_a_reconciled_balance_the_plan_breaks_is_listed_with_its_numbers(rig: AddRig) -> None:
+    """The assertion passed in the generation the propose read: the books matched the statement there. After the
+    dinner it is off by -45.00 USD; the row is the error's, which the apply must acknowledge (ADR-0067)."""
+    assertion(rig, GEN1, passed=True)
+    rig.previews.answer = kept(new_errors=(CASH_CHECK,))
+    data = proposal(
+        rig,
+        dinner(
+            postings=[{"account": "Expenses:Food", "amount": "45.00", "commodity": "USD"}, {"account": "Assets:Cash"}]
+        ),
+    )["data"]
+    assert data["breaks_reconciled"] == [
+        {
+            "key": "f" * 64,
+            "account": "Assets:Cash",
+            "date": "2024-02-10",
+            "commodity": "USD",
+            "expected": "-10.50",
+            "actual": "-55.50",
+            "off_by": "-45.00",
+        }
+    ]
+    assert [e["key"] for e in data["new_errors"]] == ["f" * 64]
+    assert data["ack_required"] is True
+
+
+@pytest.mark.parametrize(
+    "why",
+    ["failed_before", "not_in_the_baseline", "another_amount", "another_account", "only_in_another_generation"],
+)
+def test_an_assertion_that_was_not_reconciled_before_is_not_listed(rig: AddRig, why: str) -> None:
+    """Only an assertion that stood in the propose's own generation and passed there is "broken by" the change: one
+    that already failed, one the change adds, one written with another amount (`-10.5` is not `-10.50`) or on another
+    account, and one in a generation the call did not read are not (the error is still listed to acknowledge)."""
+    match why:
+        case "failed_before":
+            assertion(rig, GEN1, passed=False)
+        case "another_amount":
+            assertion(rig, GEN1, passed=True, amount="-10.5")
+        case "another_account":
+            assertion(rig, GEN1, passed=True, account="Expenses:Food")
+        case "only_in_another_generation":
+            assertion(rig, GEN2, passed=True)
+        case _:
+            pass
+    rig.previews.answer = kept(new_errors=(CASH_CHECK,))
+    data = proposal(rig, dinner())["data"]
+    assert data["breaks_reconciled"] == []
+    assert data["ack_required"] is True
+
+
+def test_a_baseline_that_cannot_be_read_refuses_the_propose_never_breaks_nothing(rig: AddRig) -> None:
+    """S0238's rule, a read error is its own outcome: with no assertions table the guard cannot tell, so the propose
+    answers `MIRROR_UNAVAILABLE` rather than an empty list."""
+    con = sqlite3.connect(rig.folder / GEN1)
+    try:
+        con.execute("DROP TABLE m_balance_assertions")
+        con.commit()
+    finally:
+        con.close()
+    rig.previews.answer = kept(new_errors=(CASH_CHECK,))
+    status, code, details = refusal(rig.post(dinner()))
+    assert (status, code, details) == (503, "MIRROR_UNAVAILABLE", {"reason": "gone"})
+
+
+def test_with_no_failed_assertion_the_baseline_is_not_read(rig: AddRig) -> None:
+    """The guard asks the baseline only for a failed assertion's numbers: an unbalanced dinner reads nothing."""
+    con = sqlite3.connect(rig.folder / GEN1)
+    try:
+        con.execute("DROP TABLE m_balance_assertions")
+        con.commit()
+    finally:
+        con.close()
+    unbalanced = PreviewError("e" * 64, "ValidationError", "Transaction does not balance: (45.00 USD)", ROOT, 5)
+    rig.previews.answer = kept(new_errors=(unbalanced,))
+    assert proposal(rig, dinner())["data"]["breaks_reconciled"] == []
+
+
+def test_the_operation_hands_the_preview_a_guard(rig: AddRig) -> None:
+    proposal(rig, dinner())
+    assert len(rig.previews.guards) == 1
+    assert rig.previews.guards[0] is not None
+
+
+def test_a_plan_kept_without_the_guard_is_never_shown_as_breaking_nothing(rig: AddRig) -> None:
+    """A plan whose list is None (made with no guard) is a bug here: `INTERNAL`, never `breaks_reconciled: []`."""
+    rig.previews.use_guard = False
+    status, code, _ = refusal(rig.post(dinner()))
+    assert (status, code) == (500, "INTERNAL")
 
 
 def test_a_large_file_carries_the_tip(rig: AddRig) -> None:

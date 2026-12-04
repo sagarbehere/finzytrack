@@ -84,13 +84,13 @@ def _readline(pipe: IO[bytes] | None) -> bytes:
 
 
 def call(proc: subprocess.Popen[bytes], op: str, rid: int, params: dict[str, Any] | None = None) -> dict[str, Any]:
-    send(proc, {"v": 3, "id": rid, "op": op, "params": params or {}})
+    send(proc, {"v": 4, "id": rid, "op": op, "params": params or {}})
     return receive(proc)
 
 
 def test_handshake_and_ping_over_pipes(engine: subprocess.Popen[bytes]) -> None:
-    assert call(engine, "handshake", 1)["result"]["protocol"] == 3
-    assert call(engine, "ping", 2) == {"v": 3, "id": 2, "op": "ping", "ok": True, "result": {"status": "ok"}}
+    assert call(engine, "handshake", 1)["result"]["protocol"] == 4
+    assert call(engine, "ping", 2) == {"v": 4, "id": 2, "op": "ping", "ok": True, "result": {"status": "ok"}}
 
 
 def test_stdout_noise_inside_the_engine_never_reaches_the_channel(engine: subprocess.Popen[bytes]) -> None:
@@ -126,13 +126,13 @@ def test_a_malformed_line_does_not_end_the_engine(engine: subprocess.Popen[bytes
 def test_an_over_long_line_is_refused_and_skipped(engine: subprocess.Popen[bytes]) -> None:
     call(engine, "handshake", 1)
     assert engine.stdin is not None
-    payload = b'{"v":3,"id":5,"op":"ping","params":{"pad":"' + b"x" * (MAX_LINE_BYTES + 10) + b'"}}\n'
+    payload = b'{"v":4,"id":5,"op":"ping","params":{"pad":"' + b"x" * (MAX_LINE_BYTES + 10) + b'"}}\n'
     writer = threading.Thread(target=lambda: (engine.stdin.write(payload), engine.stdin.flush()), daemon=True)  # type: ignore[union-attr]
     writer.start()
     assert receive(engine)["error"]["key"] == "protocol.malformed"
     writer.join(DEADLINE)
     # The rest of the long line is discarded, so the next request is read as a request of its own.
-    assert call(engine, "ping", 6) == {"v": 3, "id": 6, "op": "ping", "ok": True, "result": {"status": "ok"}}
+    assert call(engine, "ping", 6) == {"v": 4, "id": 6, "op": "ping", "ok": True, "result": {"status": "ok"}}
 
 
 def test_the_engine_exits_when_its_stdin_closes(engine: subprocess.Popen[bytes]) -> None:
@@ -169,7 +169,7 @@ elif mode == "group":
 else:
     proc = subprocess.Popen(engine_argv, stdin=subprocess.PIPE, stdout=subprocess.PIPE)
     for rid, op in ((1, "handshake"), (2, "test.stall")):
-        proc.stdin.write(json.dumps({"v": 3, "id": rid, "op": op, "params": {}}).encode() + b"\n")
+        proc.stdin.write(json.dumps({"v": 4, "id": rid, "op": op, "params": {}}).encode() + b"\n")
         proc.stdin.flush()
     proc.stdout.readline()  # the handshake reply; the stall never replies
 print(proc.pid, flush=True)
@@ -326,7 +326,7 @@ def test_the_parent_death_watchdog_ends_the_engines_whole_group(tmp_path: Path) 
     lock = tmp_path / "ledger.lock"
     read_end, write_end = os.pipe()
     for rid, op, params in ((1, "handshake", {}), (2, "test.child", {"lock": str(lock)})):
-        os.write(write_end, json.dumps({"v": 3, "id": rid, "op": op, "params": params}).encode() + b"\n")
+        os.write(write_end, json.dumps({"v": 4, "id": rid, "op": op, "params": params}).encode() + b"\n")
     middle, child = spawn_middle("group", str(read_end), pass_fds=(read_end,))
     os.close(read_end)
     try:

@@ -24,8 +24,10 @@ kept in the bounded `PlanStore`, and only `changes.apply` naming it may save it 
    `stale` (`WORKSPACE_NOT_READY`, try again), so the accounts checked are the accounts of the ledger planned on.
 4. **The answer** (`proposal_of`): the kept plan's id and hash, the summary in Finzytrack's own words (`describe`: no
    ledger text, so an agent reads nothing injected there), `net_effect`, the added entry, the diff hunks per file
-   (`app.workspaces.diff`), the new errors (`ack_required` exactly when there is one), the large-file tip, and
-   `expires_at`. The answer's `ledger_version` is the pinned generation's.
+   (`app.workspaces.diff`), the new errors (`ack_required` exactly when there is one), the reconciled balances it
+   breaks (S0239: `app.ops.guard`, run on the pinned generation, the preview's baseline, before the plan is kept, so
+   the plan's hash binds them), the large-file tip, and `expires_at`. The answer's `ledger_version` is the pinned
+   generation's.
 
 **Stated limits.** A caller that leaves before the answer does not stop the engine's job; its plan is kept unused until
 it expires (shared-layer §2.4). The store holds a few plans for every caller together (`PlanPolicy.max_plans`): an
@@ -44,8 +46,17 @@ from app.domain.errors import DomainError
 from app.mirror.files import MirrorUnavailable
 from app.ops.context import OpContext, unavailable
 from app.ops.fields import AmountInput, CivilDateInput
+from app.ops.guard import breaks_reconciled
 from app.ops.op import Op
-from app.ops.proposal import EntryPosting, FileDiff, NetEffect, NewLedgerError, Proposal, ProposalEntry
+from app.ops.proposal import (
+    BrokenBalanceItem,
+    EntryPosting,
+    FileDiff,
+    NetEffect,
+    NewLedgerError,
+    Proposal,
+    ProposalEntry,
+)
 from app.platform.engine_jobs.save_text import large_file_tip
 from app.platform.errors import AccountUnknownDetails, ErrorCode, error
 from app.platform.plans import Binding
@@ -142,6 +153,9 @@ def proposal_of(kept: Previewed, inp: AddTransaction) -> Proposal:
     if kept.expires_at is None:
         msg = "a kept plan has its expiry"
         raise ValueError(msg)
+    if kept.breaks_reconciled is None:  # a plan made with no guard is never shown as "breaks nothing" (S0239)
+        msg = "a proposed plan carries the reconciled-balance guard's list"
+        raise ValueError(msg)
     tip = large_file_tip(kept.large_files)
     return Proposal(
         plan_id=kept.plan_id,
@@ -175,6 +189,18 @@ def proposal_of(kept: Previewed, inp: AddTransaction) -> Proposal:
             for e in kept.new_errors
         ],
         ack_required=bool(kept.new_errors),
+        breaks_reconciled=[
+            BrokenBalanceItem(
+                key=b.key,
+                account=b.account,
+                date=b.date,
+                commodity=b.commodity,
+                expected=b.expected,
+                actual=b.actual,
+                off_by=b.off_by,
+            )
+            for b in kept.breaks_reconciled
+        ],
         warnings=[] if tip is None else [tip],
         expires_at=kept.expires_at,
     )
@@ -193,7 +219,15 @@ def add(ctx: OpContext, inp: AddTransaction) -> Proposal:
     if generation is None:  # `pinned` names only a generation (`WorkspaceContainer.pinned`)
         raise error(ErrorCode.INTERNAL)
     binding = Binding(op=f"{NAME}@{VERSION}", proposer=ctx.caller.as_plan(), reason=inp.reason, summary=describe(inp))
-    kept = ctx.ws.preview(generation, MUTATOR, engine_request(inp), ai=ctx.caller.kind != "window", binding=binding)
+    reader = pinned.reader
+    kept = ctx.ws.preview(
+        generation,
+        MUTATOR,
+        engine_request(inp),
+        ai=ctx.caller.kind != "window",
+        binding=binding,
+        guard=lambda errors: breaks_reconciled(errors, reader.passed_assertions),  # the pinned generation's (S0239)
+    )
     if isinstance(kept, DomainError):
         raise kept
     return proposal_of(kept, inp)
