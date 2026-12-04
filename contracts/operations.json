@@ -229,6 +229,7 @@
         "ACK_REQUIRED",
         "ACK_UNEXPECTED",
         "AGENT_APPLY_NOT_YET",
+        "CHANGE_NOT_FOUND",
         "CHANGE_NOT_SAVED",
         "CHANGE_OUTCOME_UNKNOWN",
         "ENCRYPTED_FILE_NOT_EDITABLE",
@@ -239,7 +240,6 @@
         "JOB_CANCELLED",
         "LEDGER_EXTERNALLY_CHANGED",
         "MIRROR_UNAVAILABLE",
-        "PLAN_ALREADY_CONFIRMED",
         "PLAN_EXPIRED",
         "PLAN_UNKNOWN",
         "PREVIEW_STALE",
@@ -776,6 +776,7 @@
         "type": "object"
       },
       "errors": [
+        "CHANGE_NOT_FOUND",
         "INTERNAL",
         "MIRROR_UNAVAILABLE",
         "VALIDATION_FAILED",

@@ -63,6 +63,12 @@ Written at base 3c43d255 before any edit (PROCESS.md §3 step 2), after `orient`
 - **The test-copy seam** (agent): `WorkspaceApplies.mark` (`no_mark` in the product) gives the target's mark; the real-engine test passes the copy's recorded mark through `functools.partial` on the composition root's class. No product path builds a mark (BL-0267).
 - **Both operations answer a `ledger_version`** (agent): each pins the mirror at its start (`ctx.read()`), as every `ledger` operation must (S0230, T10): for `changes.apply` it is the generation the apply was asked on (its save is checked against the plan's own generation in the job).
 - **`TRAIL_UNAVAILABLE`** (agent): class `unavailable`, not retryable (the plan was used), generic words (IMP-0078), "Your ledger" not claimed: "so it did not save it" (true: the save never ran), next step "Check that your disk has free space, then preview the change again."
+- **The record's size bound is 32 MiB, not the brief's 16 MiB** (agent; S0238 round 1, V6/F4): the brief named 16 MiB for the read; the built bound is 32 MiB for both write and read (`trail.MAX_RECORD_BYTES`), so a pending record the writer accepts is always one the reader reads (a 1000-entry import is about 1 MB with its splices; 32 MiB leaves room for a large file's splices). A larger record refuses the apply (`TRAIL_UNAVAILABLE`, nothing saved).
+- **"No record" is "not found" unless this session issued the id here** (orchestrator's ruling on F2, round 1): `CHANGE_NOT_FOUND` (new, `not_found`, not retryable, "This workspace has no record of that change.") replaces the brief's "no record otherwise: `not_applied`".
+- **A folder that cannot be opened is "cannot tell"** (round 1, V1/F1/SF1): only a missing folder or record file is "no record".
+- **A claimed plan is never let go for room** (round 1, SF3): a class holds at most its count plus its claimed plans (claims are at most the queue's jobs).
+- **`PLAN_ALREADY_CONFIRMED` left `changes.apply`'s declared codes** (round 1, V5): a used or claimed plan is answered from its change first, and the second look after the checks covers a take meanwhile (`test_an_apply_whose_plan_another_apply_took_meanwhile_answers_that_change`); only the S0117 confirm (no route) leaves a plan used without a change.
+- **The `apply()` factory is dropped** (round 1, V7): `changes.apply` is declared as an `Op` (the globals scan trusts `Op` records, not a factory's call).
 
 ## Hand-off (PROCESS.md §3 step 4; ADR-0057)
 - **Checks that accept, tag or refuse, each with its must-not-pass test:**
@@ -87,5 +93,36 @@ Written at base 3c43d255 before any edit (PROCESS.md §3 step 2), after `orient`
 - **Stated limits:** the first answer of a not-saved apply carries no change id (a repeat or `changes.list` finds it); a crash mid-write of a record leaves it torn (`unknown`); a binding's entries are not counted in the store's byte budget; the trail is POSIX only (BL-0407); a record with no outcome stays `unknown` until BL-0406's settling; "no record: not saved" holds only while no record is removed (BL-0406's trim must keep it).
 
 ## Verifier
+- Round 1, head 860f9823: verifier FAIL (V1 High a; V2 Medium c; V3-V7 Low); data-safety red team FAIL (F1 High a = V1; F1b Medium c; F2 Medium a; F3 Low c; F4 Low d); security red team FAIL (SF1 High = V1; SF2, SF3 Low). One fix round (the orchestrator's dispositions); a fresh round follows (Full row, product code changed). The tables summarise the orchestrator's relay.
+
+Verifier:
+
+| ID | Severity | Class | Disposition |
+|---|---|---|---|
+| V1 | High | a | `TrailFiles.read` took any error opening a trail folder for "no record", so a saved change read `not_applied` after a restart and a repeat apply said so too. Only a missing folder or record is "no record"; any other folder error, a link and the app folder replaced read `Unreadable` (`unknown`); tests `test_an_error_opening_a_folder_reads_unreadable`, `test_rt1*`, `test_rt1_a_saved_dinner_whose_folder_cannot_be_read_is_unknown` (real engine). |
+| V2 | Medium | c | The exception path after the pending record was untested: adopted `test_a_save_that_raises_after_the_pending_record_is_unknown`. |
+| V3 | Low | c | The hash test lacked the entry's fields: 9 cases added to `test_the_preview_hash_binds_everything_the_propose_showed`. |
+| V4 | Low | c | The second look after the checks was untested: `test_an_apply_whose_plan_another_apply_took_meanwhile_answers_that_change`. |
+| V5 | Low | d | `PLAN_ALREADY_CONFIRMED` dropped from `changes.apply`'s codes (Decisions); contracts regenerated. |
+| V6 | Low | d | 16 MiB in the brief, 32 MiB built: recorded in Decisions. |
+| V7 | Low | e | The unused `apply()` factory dropped. |
+
+Data-safety red team:
+
+| ID | Severity | Class | Disposition |
+|---|---|---|---|
+| F1 | High | a | = V1. |
+| F1b | Medium | c | Two tests asserted the bug (a link at a folder, the app folder replaced, read as "no record"): corrected to `Unreadable` for both records. |
+| F2 | Medium | a | "No record" told `not_applied` for any id; now only for an id this session issued here and ended with nothing saved, else `CHANGE_NOT_FOUND` (the orchestrator's ruling): `test_rt2_a_change_asked_from_another_workspace_is_not_found_never_not_applied`, `test_after_a_restart_an_id_with_no_record_is_not_found`; shared-layer §2.4 item 4, §3.2 and BL-0406's must-do corrected. |
+| F3 | Low | c | = V3. |
+| F4 | Low | d | = V6. |
+
+Security red team:
+
+| ID | Severity | Class | Disposition |
+|---|---|---|---|
+| SF1 | High | a | = V1. |
+| SF2 | Low | c | A record's flag, digests, date, amounts and commodities reached agents bare: the decoder now holds each to its shape (else `Unreadable`); 10 cases in `test_a_pending_record_of_another_shape_is_unreadable`, must pass `test_the_shapes_a_record_may_hold_read_back`. |
+| SF3 | Low | e | An agent's proposals could let a plan the window had claimed go: `add` lets only unclaimed plans go; `test_a_plan_an_apply_has_claimed_is_never_let_go_for_room`. |
 
 ## Retro

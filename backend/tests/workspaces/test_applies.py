@@ -13,6 +13,7 @@ file) and what the trail holds.
 from __future__ import annotations
 
 import dataclasses
+import errno
 import threading
 from collections.abc import Iterator
 from datetime import UTC, datetime
@@ -21,9 +22,10 @@ from typing import Any
 
 import pytest
 
+import app.workspaces.applies as applies_module
 from app.domain.errors import DomainError
 from app.platform.adapters.app_folder import AppFolder
-from app.platform.adapters.trail_files import TrailFiles
+from app.platform.adapters.trail_files import FileCalls, TrailFiles
 from app.platform.engine import PreviewDelta, PreviewPosting, PreviewSplice
 from app.platform.engine_jobs.queue import JobSpec
 from app.platform.engine_jobs.save import NotDone, Saved
@@ -37,7 +39,7 @@ from app.platform.trail import (
     TrailUnavailableError,
     Unreadable,
 )
-from app.workspaces.applies import Applied, ChangeMemory, WorkspaceApplies, no_mark, settled_of
+from app.workspaces.applies import Applied, ChangeMemory, ChangeStatus, WorkspaceApplies, no_mark, settled_of
 from app.workspaces.open_record import OpenedLedger
 from app.workspaces.writes import CopyMark, Previewed, submit_preview
 from tests.platform.test_trail import pending
@@ -174,6 +176,13 @@ def rig(tmp_path: Path) -> Iterator[ApplyRig]:
     r.jobs.close()
 
 
+def known(applies: WorkspaceApplies, change_id: str, workspace: str = W1) -> ChangeStatus:
+    """A change's status that must be known (`changes.get` answers it, not `CHANGE_NOT_FOUND`)."""
+    s = applies.status(workspace, change_id)
+    assert isinstance(s, ChangeStatus), s
+    return s
+
+
 def code(value: object) -> str:
     assert isinstance(value, DomainError), value
     return value.code
@@ -209,7 +218,7 @@ def test_an_apply_records_the_change_before_its_save_and_its_outcome_after(rig: 
     sent = [params for _, op, params in rig.engine.params if op == "save"]
     assert record.journal_tag == f"s1-{sent[0]['job']}"  # the save's own record name (BL-0406 settles by it)
     assert rig.trail.outcomes[out.change_id] == OutcomeRecord(out.change_id, record.at, "applied", None)
-    assert rig.applies.status(W1, out.change_id).status == "applied"
+    assert known(rig.applies, out.change_id).status == "applied"
 
 
 def test_the_acknowledged_keys_are_recorded(rig: ApplyRig) -> None:
@@ -234,7 +243,7 @@ def test_a_pending_record_that_cannot_be_written_saves_nothing(rig: ApplyRig, ho
     assert rig.trail.pending == {}
     assert rig.trail.outcomes == {}
     change_id, _ = rig.plans.change_of(W1, p.plan_id) or ("", "")
-    status = rig.applies.status(W1, change_id)
+    status = known(rig.applies, change_id)
     assert (status.status, status.code) == ("not_applied", ErrorCode.TRAIL_UNAVAILABLE)
     again = rig.apply(p)  # a repeat names the same change, never a second save (T1)
     assert again == Applied(change_id, "not_applied")
@@ -249,11 +258,11 @@ def test_an_outcome_that_cannot_be_written_is_still_told_from_memory(rig: ApplyR
     assert isinstance(out, Applied)
     assert out.status == "applied"
     assert rig.trail.outcomes == {}
-    assert rig.applies.status(W1, out.change_id).status == "applied"
+    assert known(rig.applies, out.change_id).status == "applied"
     assert rig.apply(p) == out
     # after a restart (no memory) the pending record alone cannot tell: unknown, never a guess (INV-22)
     fresh = dataclasses.replace(rig.applies, memory=ChangeMemory())
-    assert fresh.status(W1, out.change_id).status == "unknown"
+    assert known(fresh, out.change_id).status == "unknown"
 
 
 # -- what each save answer records ------------------------------------------------------------------------------------
@@ -349,7 +358,7 @@ def test_a_second_apply_while_the_first_is_queued_names_the_first(rig: ApplyRig)
     threading_wait(lambda: rig.plans.change_of(W1, p.plan_id) is not None)
     change_id, _ = rig.plans.change_of(W1, p.plan_id) or ("", "")
     assert rig.apply(p) == Applied(change_id, "queued")
-    assert rig.applies.status(W1, change_id).status == "queued"
+    assert known(rig.applies, change_id).status == "queued"
     rig.script_saved()
     rig.engine.release()
     first.join(DEADLINE)
@@ -366,7 +375,7 @@ def test_a_change_whose_save_runs_is_pending(rig: ApplyRig) -> None:
     worker.start()
     threading_wait(lambda: rig.plans.change_of(W1, p.plan_id) is not None and rig.plans.find(W1, p.plan_id) is None)
     change_id, _ = rig.plans.change_of(W1, p.plan_id) or ("", "")
-    assert rig.applies.status(W1, change_id).status == "queued"  # taken, the record not yet written
+    assert known(rig.applies, change_id).status == "queued"  # taken, the record not yet written
     rig.trail.hold.set()
     worker.join(DEADLINE)
     assert answers == [Applied(change_id, "applied")]
@@ -401,7 +410,7 @@ def test_a_plan_let_go_before_its_job_started_is_not_applied(rig: ApplyRig) -> N
     rig.engine.release()
     worker.join(DEADLINE)
     assert [code(a) for a in answers] == [ErrorCode.PLAN_EXPIRED]
-    status = rig.applies.status(W1, change_id)
+    status = known(rig.applies, change_id)
     assert (status.status, status.code) == ("not_applied", ErrorCode.PLAN_EXPIRED)
     assert rig.trail.pending == {}
     assert rig.saves() == 0
@@ -488,7 +497,7 @@ def status_of(rig: ApplyRig, phase: str | None, *, rec: object = None, out: obje
         def write_outcome(self, workspace: str, record: OutcomeRecord) -> None: ...
 
     s = dataclasses.replace(rig.applies, trail=Fixed(), memory=memory).status(W1, CID)
-    return s.status, s.code
+    return (s.code, None) if isinstance(s, DomainError) else (s.status, s.code)
 
 
 REC = pending(change_id=CID)
@@ -497,7 +506,8 @@ REC = pending(change_id=CID)
 @pytest.mark.parametrize(
     ("phase", "rec", "out", "expected"),
     [
-        pytest.param(None, None, None, ("not_applied", None), id="no record, not in memory: not saved"),
+        # S0238 round 1 (F2): "no record" proves "not saved" only for an id this session issued here
+        pytest.param(None, None, None, ("CHANGE_NOT_FOUND", None), id="no record, not issued here: not found"),
         pytest.param("queued", None, None, ("queued", None), id="queued"),
         pytest.param("started", None, None, ("queued", None), id="started, no record yet"),
         pytest.param("pending", None, None, ("pending", None), id="recorded in memory, the read missed it"),
@@ -523,7 +533,7 @@ def test_the_status_follows_the_rule(
 
 def test_an_unreadable_record_gives_no_contents(rig: ApplyRig) -> None:
     rig.trail.unreadable.add(CID)
-    s = rig.applies.status(W1, CID)
+    s = known(rig.applies, CID)
     assert (s.status, s.record) == ("unknown", None)
 
 
@@ -554,7 +564,7 @@ def test_an_apply_writes_both_records_in_the_app_folder(rig: ApplyRig, tmp_path:
     names = sorted(x.name for x in (app / "local" / W1 / "activity").iterdir())
     assert names == [f"{out.change_id}.outcome.json", f"{out.change_id}.pending.json"]
     fresh = dataclasses.replace(applies, memory=ChangeMemory())
-    s = fresh.status(W1, out.change_id)
+    s = known(fresh, out.change_id)
     assert s.status == "applied"
     assert isinstance(s.record, PendingRecord)
     assert s.record.plan_id == p.plan_id
@@ -570,7 +580,7 @@ def test_a_change_is_queued_in_memory_before_another_apply_can_find_its_claim(
     real = rig.plans.claim
 
     def claim(workspace: str, plan_id: str, change_id: str) -> str | None:
-        seen.append(rig.applies.status(workspace, change_id).status)
+        seen.append(known(rig.applies, change_id, workspace).status)
         return real(workspace, plan_id, change_id)
 
     monkeypatch.setattr(rig.plans, "claim", claim)
@@ -585,3 +595,119 @@ def test_an_apply_that_loses_the_claim_forgets_its_own_change(rig: ApplyRig) -> 
     assert rig.plans.claim(W1, p.plan_id, "c-first") == "c-first"
     assert rig.apply(p) == Applied("c-first", "queued")
     assert rig.memory.get(W1, "plan-2") is None  # the loser's own id (the rig's second id) is not kept
+
+
+# -- S0238 round 1 ------------------------------------------------------------------------------------------------
+
+
+def applied_on_disk(rig: ApplyRig, tmp_path: Path) -> tuple[WorkspaceApplies, Path, str]:
+    """A change applied with the real trail files, then asked after a restart (no memory, or past `MAX_ENDED`)."""
+    app = tmp_path / "app-local-data"
+    app.mkdir()
+    applies = dataclasses.replace(rig.applies, trail=TrailFiles(AppFolder.of(app)))
+    p = rig.propose()
+    rig.script_saved()
+    out = applies.apply(W1, rig.ledger, p.plan_id, p.preview_hash, frozenset(), WINDOW)
+    assert isinstance(out, Applied)
+    assert out.status == "applied"
+    assert rig.saves() == 1  # the ledger was saved
+    fresh = dataclasses.replace(applies, memory=ChangeMemory())
+    assert known(fresh, out.change_id).status == "applied"
+    return fresh, app, out.change_id
+
+
+def test_rt1_a_saved_change_whose_folder_cannot_be_read_is_unknown(rig: ApplyRig, tmp_path: Path) -> None:
+    """V1, F1, SF1 (High, a; INV-22): a folder that cannot be opened hides its records: `unknown`, never "not
+    applied" for a change that was saved."""
+    fresh, app, cid = applied_on_disk(rig, tmp_path)
+    act = app / "local" / W1 / "activity"
+    act.chmod(0o000)
+    try:
+        s = known(fresh, cid)
+    finally:
+        act.chmod(0o700)
+    assert s.status == "unknown"
+
+
+def test_rt1b_no_descriptor_left_is_unknown(rig: ApplyRig, tmp_path: Path) -> None:
+    fresh, _app, cid = applied_on_disk(rig, tmp_path)
+    trail = fresh.trail
+    assert isinstance(trail, TrailFiles)
+
+    def emfile(*_a: object, **_k: object) -> int:
+        raise OSError(errno.EMFILE, "Too many open files")
+
+    broken = dataclasses.replace(fresh, trail=dataclasses.replace(trail, calls=FileCalls(open=emfile)))
+    assert known(broken, cid).status == "unknown"
+
+
+def test_rt1c_an_app_folder_replaced_is_unknown(rig: ApplyRig, tmp_path: Path) -> None:
+    fresh, app, cid = applied_on_disk(rig, tmp_path)
+    app.rename(tmp_path / "moved")
+    app.mkdir()  # another folder at the path
+    assert known(fresh, cid).status == "unknown"
+
+
+def test_rt2_a_change_asked_from_another_workspace_is_not_found_never_not_applied(
+    rig: ApplyRig, tmp_path: Path
+) -> None:
+    """F2 (Medium, a): "no record" proves "not saved" only for an id this session issued here."""
+    fresh, _app, cid = applied_on_disk(rig, tmp_path)
+    s = fresh.status("0123456789abcdef", cid)
+    assert isinstance(s, DomainError)
+    assert s.code == ErrorCode.CHANGE_NOT_FOUND
+
+
+def test_after_a_restart_an_id_with_no_record_is_not_found(rig: ApplyRig, tmp_path: Path) -> None:
+    """An earlier run's id whose records are gone (or a folder moved to another machine: an empty trail) is "not
+    found"; the same id this session refused before its record stays `not_applied` with its code (must pass)."""
+    fresh, app, _cid = applied_on_disk(rig, tmp_path)
+    s = fresh.status(W1, "0193a8f0-1234-7abc-8def-0123456789ab")
+    assert isinstance(s, DomainError)
+    assert s.code == ErrorCode.CHANGE_NOT_FOUND
+    p = rig.propose()
+    rig.generation += 1  # refused in the job, before its pending record
+    assert code(fresh.apply(W1, rig.ledger, p.plan_id, p.preview_hash, frozenset(), WINDOW)) == ErrorCode.PREVIEW_STALE
+    (change_id, _) = rig.plans.change_of(W1, p.plan_id) or ("", "")
+    assert (known(fresh, change_id).status, known(fresh, change_id).code) == ("not_applied", ErrorCode.PREVIEW_STALE)
+    assert not (app / "local" / W1 / "activity" / f"{change_id}.pending.json").exists()
+
+
+def test_a_save_that_raises_after_the_pending_record_is_unknown(rig: ApplyRig, monkeypatch: pytest.MonkeyPatch) -> None:
+    """V2 (Medium, c): an exception after the pending write is `unknown`, never `not_applied` (the verifier's test)."""
+    p = rig.propose()
+
+    def raising(*_a: Any, **_k: Any) -> Any:
+        def work(_ctx: Any) -> Any:
+            msg = "the save broke after its gate"
+            raise RuntimeError(msg)
+
+        return work
+
+    monkeypatch.setattr(applies_module, "save_work", raising)
+    out = rig.apply(p)
+    assert code(out) == ErrorCode.INTERNAL
+    ((cid, outcome),) = rig.trail.outcomes.items()
+    assert (outcome.status, outcome.code) == ("unknown", None)
+    assert known(rig.applies, cid).status == "unknown"
+
+
+def test_an_apply_whose_plan_another_apply_took_meanwhile_answers_that_change(
+    rig: ApplyRig, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """V4 (Low, c): another apply claims and takes the plan between this apply's first look and the confirm's checks;
+    the checks then answer the plan used, and this apply answers the other's change, never a refusal."""
+    p = rig.propose()
+    real = applies_module.confirm_checks
+
+    def meanwhile(*args: Any, **kw: Any) -> Any:
+        rig.memory.queued(W1, "c-other")
+        assert rig.plans.claim(W1, p.plan_id, "c-other") == "c-other"
+        assert rig.memory.start(W1, "c-other")
+        assert rig.plans.take(W1, p.plan_id, "c-other") is not None
+        rig.memory.end(W1, "c-other", "applied", None)
+        return real(*args, **kw)
+
+    monkeypatch.setattr(applies_module, "confirm_checks", meanwhile)
+    assert rig.apply(p) == Applied("c-other", "applied")
+    assert rig.saves() == 0

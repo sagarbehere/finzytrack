@@ -159,6 +159,7 @@ def test_the_codes_of_architecture_6_1_this_slice_raises_have_their_classes() ->
         "AGENT_ACCESS_OFF": ErrorClass.FORBIDDEN,
         "AGENT_APPLY_NOT_YET": ErrorClass.FORBIDDEN,
         "TRAIL_UNAVAILABLE": ErrorClass.UNAVAILABLE,  # S0238: the trail's pending record could not be written
+        "CHANGE_NOT_FOUND": ErrorClass.NOT_FOUND,  # S0238 round 1 (F2): no record of an id not issued here
         "BUSY": ErrorClass.UNAVAILABLE,
         "INTERNAL": ErrorClass.INTERNAL,
     }

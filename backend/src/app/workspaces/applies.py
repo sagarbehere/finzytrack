@@ -29,9 +29,12 @@ its own rule: engine-jobs §11) is `not_applied` with its code.
 session's ended change's (an outcome record that could not be written); a pending record while the job is in this
 session's memory: `pending`; a pending record otherwise (an earlier run that ended without its outcome, or a record
 that cannot be read): `unknown` (INV-22; BL-0406 settles it from the save's journal); no record while queued: `queued`;
-no record otherwise: `not_applied` ("no record: not saved": the pending record is written before the save, so a change
-with none was never saved). **Stated limit until BL-0406's trim:** no record is ever removed, so "no record" is exact;
-the trim must keep it so (an id older than the oldest kept record is not "not applied").
+no record and this session ended it with nothing saved (refused before its pending record): `not_applied` with its
+code; no record and not issued here this session (another workspace's id, an earlier run's whose records are gone or
+were never written, a folder moved to another machine): `CHANGE_NOT_FOUND`, never "not applied" (S0238 round 1, F2:
+"no record" proves "not saved" only for an id this session issued here). A record that is there but cannot be read
+(or a folder that cannot be opened) is `unknown`, never "no record" (round 1, V1; `trail_files`). BL-0406's trim must
+keep this rule: a trimmed change is "not found", never "not applied".
 
 **Stated limits:** the window waits for the save (a caller that leaves does not stop it: the outcome is recorded and
 `changes.get` tells it). The memory holds the changes in flight and the last `MAX_ENDED` ended ones (ids, a status and
@@ -263,11 +266,14 @@ class WorkspaceApplies:
             case _:  # no outcome, or a value of another kind: a bug of ours (INV-22); the trail tells what happened
                 return error(ErrorCode.INTERNAL)
 
-    def status(self, key: str, change_id: str) -> ChangeStatus:
-        """`changes.get`: the change's status by the module's rule (memory first, then the trail)."""
+    def status(self, key: str, change_id: str) -> ChangeStatus | DomainError:
+        """`changes.get`: the change's status by the module's rule (memory first, then the trail), or
+        `CHANGE_NOT_FOUND` when this session did not issue the id here and this workspace's trail has no record of it
+        (S0238 round 1, F2: "no record" proves "not saved" only for an id this session issued here)."""
         seen = self.memory.get(key, change_id)
         read = self.trail.read(key, change_id)
-        return _status_of(change_id, seen, read)
+        known = _status_of(change_id, seen, read)
+        return error(ErrorCode.CHANGE_NOT_FOUND) if known is None else known
 
     def _never_started(self, key: str, plan_id: str, change_id: str) -> None:
         if self.memory.forget_if_queued(key, change_id):
@@ -282,8 +288,9 @@ class WorkspaceApplies:
             return error(ErrorCode.PREVIEW_STALE)
         return self._answer(key, change_id)
 
-    def _answer(self, key: str, change_id: str) -> Applied:
-        return Applied(change_id, self.status(key, change_id).status)
+    def _answer(self, key: str, change_id: str) -> Applied | DomainError:
+        known = self.status(key, change_id)
+        return known if isinstance(known, DomainError) else Applied(change_id, known.status)
 
     def _work(
         self,
@@ -386,7 +393,9 @@ def _settle(
         ctx.log(TRAIL_NOT_WRITTEN, record="outcome", errno=e.errno_name.lower())
 
 
-def _status_of(change_id: str, seen: tuple[Phase, Settled | None, str | None] | None, read: TrailRead) -> ChangeStatus:
+def _status_of(
+    change_id: str, seen: tuple[Phase, Settled | None, str | None] | None, read: TrailRead
+) -> ChangeStatus | None:
     record = read.pending if isinstance(read.pending, PendingRecord) else None
     if isinstance(read.outcome, OutcomeRecord):
         return ChangeStatus(change_id, read.outcome.status, read.outcome.code, record)
@@ -398,4 +407,4 @@ def _status_of(change_id: str, seen: tuple[Phase, Settled | None, str | None] | 
         return ChangeStatus(change_id, "pending" if seen is not None else "unknown", None, record)
     if seen is not None:
         return ChangeStatus(change_id, "queued", None, None)
-    return ChangeStatus(change_id, "not_applied", None, None)
+    return None  # neither issued here this session nor recorded: not found (never "not saved", S0238 round 1, F2)

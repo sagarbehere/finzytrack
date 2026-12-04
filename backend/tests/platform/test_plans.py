@@ -473,6 +473,25 @@ def bound(n: int = 1, workspace: str = "ws-1", **over: Any) -> WritePlan:
         pytest.param({"entries": ()}, id="no entries"),
         pytest.param({"entries": (dataclasses.replace(ENTRY, payee="Other"),)}, id="an entry's payee"),
         pytest.param({"entries": (dataclasses.replace(ENTRY, content_hash=None),)}, id="an entry's content hash"),
+        # S0238 round 1 (V3, F3): every field of an entry
+        pytest.param({"entries": (dataclasses.replace(ENTRY, key_digest="e" * 64),)}, id="an entry's key digest"),
+        pytest.param({"entries": (dataclasses.replace(ENTRY, date="2026-12-04"),)}, id="an entry's date"),
+        pytest.param({"entries": (dataclasses.replace(ENTRY, flag="!"),)}, id="an entry's flag"),
+        pytest.param({"entries": (dataclasses.replace(ENTRY, narration="Lunch"),)}, id="an entry's narration"),
+        pytest.param({"entries": (dataclasses.replace(ENTRY, tags=("trip",)),)}, id="an entry's tags"),
+        pytest.param({"entries": (dataclasses.replace(ENTRY, links=("bill-7",)),)}, id="an entry's links"),
+        pytest.param(
+            {"entries": (dataclasses.replace(ENTRY, postings=(PreviewPosting("E:F", "2", "USD"),)),)},
+            id="an entry's posting amount",
+        ),
+        pytest.param(
+            {"entries": (dataclasses.replace(ENTRY, postings=(PreviewPosting("E:G", "1", "USD"),)),)},
+            id="an entry's posting account",
+        ),
+        pytest.param(
+            {"entries": (dataclasses.replace(ENTRY, postings=(PreviewPosting("E:F", "1", "EUR"),)),)},
+            id="an entry's posting commodity",
+        ),
         pytest.param({"source_files": ()}, id="no source file"),
         pytest.param({"source_files": (SourceFile("/S/a.csv", "e" * 64),)}, id="a source file's hash"),
     ],
@@ -609,3 +628,25 @@ def test_a_taken_change_is_remembered_across_a_switch_and_bounded() -> None:
     s.workspace_opened("ws-2")
     assert s.change_of("ws-1", "p1") is None
     assert s.change_of("ws-1", "p3") is not None
+
+
+def test_a_plan_an_apply_has_claimed_is_never_let_go_for_room() -> None:
+    """S0238 round 1 (SF3): the window applies an agent's plan (claimed, its save job queued), then an agent proposes
+    more: the claimed plan stays, and the oldest unclaimed one goes instead."""
+    s = store()
+    agent = Binding(proposer=PlanCaller("agent", "a", None))
+    s.add(plan(1, binding=agent))
+    assert s.claim("ws-1", "p1", "change-1") == "change-1"
+    for n in range(2, 7):
+        s.add(plan(n, binding=agent))
+    assert s.take("ws-1", "p1", "change-1") is not None
+    assert [s.find("ws-1", f"p{n}") is not None for n in range(2, 7)] == [False, False, True, True, True]
+
+
+def test_claimed_plans_over_the_byte_budget_stay_and_the_newest_is_kept() -> None:
+    s = store(max_text_bytes=100)
+    s.add(sized(1, 90))
+    s.claim("ws-1", "p1", "c-1")
+    s.add(sized(2, 90))
+    assert s.find("ws-1", "p1") is not None
+    assert s.find("ws-1", "p2") is not None  # the newest is always kept; only claimed plans are older

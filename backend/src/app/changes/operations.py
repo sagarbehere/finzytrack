@@ -10,7 +10,9 @@
   S-U2), and no workspace is a test copy before M3, so every product apply is `UNPROMOTED_MUTATOR_ON_REAL_LEDGER`
   until S-W2's promotion (ADR-0014 as amended).
 - **`changes.get {change_id}`** (a query, offered to agents): the change's status (`queued`, `pending`, `applied`,
-  `not_applied`, `unknown`; the rule is `app.workspaces.applies`'), the registry code that said "not applied", and the
+  `not_applied`, `unknown`; the rule is `app.workspaces.applies`'), or `CHANGE_NOT_FOUND` for an id this session did
+  not issue here that this workspace's trail has no record of (S0238 round 1), the registry code that said "not
+  applied", and the
   change's record when it can be read: who proposed and applied it, why, the summary, the files with their hashes, the
   entries and accounts it touched (D3), the net effect, the acknowledged keys. Every text the record holds is
   `UntrustedText` (the ledger's, the caller's, or a file another program could have written), so agents get it
@@ -181,7 +183,10 @@ def _apply(ctx: OpContext, inp: ApplyInput) -> Applied:
 
 def _get(ctx: OpContext, inp: GetChange) -> ChangeAnswer:
     ctx.read()
-    return answer_of(ctx.ws.change(inp.change_id))
+    known = ctx.ws.change(inp.change_id)
+    if isinstance(known, DomainError):
+        raise known
+    return answer_of(known)
 
 
 APPLY: Final[Op[Any, Any]] = Op(
@@ -198,7 +203,6 @@ APPLY: Final[Op[Any, Any]] = Op(
     errors=(
         ErrorCode.PLAN_EXPIRED,
         ErrorCode.PLAN_UNKNOWN,
-        ErrorCode.PLAN_ALREADY_CONFIRMED,
         ErrorCode.PREVIEW_STALE,
         ErrorCode.ACK_REQUIRED,
         ErrorCode.ACK_UNEXPECTED,
@@ -216,6 +220,7 @@ APPLY: Final[Op[Any, Any]] = Op(
         ErrorCode.ENGINE_UNAVAILABLE,
         ErrorCode.JOB_CANCELLED,
         ErrorCode.TRAIL_UNAVAILABLE,
+        ErrorCode.CHANGE_NOT_FOUND,
     ),
     run=_apply,
 )
@@ -231,7 +236,7 @@ GET: Final[Op[Any, Any]] = Op(
     ),
     input=GetChange,
     output=ChangeAnswer,
-    errors=(),
+    errors=(ErrorCode.CHANGE_NOT_FOUND,),
     run=_get,
 )
 

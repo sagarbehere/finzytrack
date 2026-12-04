@@ -38,7 +38,7 @@ CID = "0193a8f0-1234-7abc-8def-0123456789ab"
 @dataclass
 class FakeApplies:
     answer: Applied | DomainError = field(default_factory=lambda: Applied(CID, "applied"))
-    state: ChangeStatus = field(default_factory=lambda: ChangeStatus(CID, "not_applied", None, None))
+    state: ChangeStatus | DomainError = field(default_factory=lambda: ChangeStatus(CID, "not_applied", None, None))
     applied: list[tuple[str, OpenedLedger, str, str, frozenset[str], PlanCaller]] = field(default_factory=lambda: [])
     asked: list[tuple[str, str]] = field(default_factory=lambda: [])
 
@@ -54,7 +54,7 @@ class FakeApplies:
         self.applied.append((key, ledger, plan_id, preview_hash, acknowledged, applier))
         return self.answer
 
-    def status(self, key: str, change_id: str) -> ChangeStatus:
+    def status(self, key: str, change_id: str) -> ChangeStatus | DomainError:
         self.asked.append((key, change_id))
         return self.state
 
@@ -189,3 +189,13 @@ def test_an_apply_whose_record_cannot_be_written_says_nothing_was_saved(rig: Cha
     err = body(r)["error"]
     assert (r.status_code, err["code"], err["data_safe"], err["retryable"]) == (503, "TRAIL_UNAVAILABLE", True, False)
     assert err["message"] == "Finzytrack could not record this change in its activity list, so it did not save it."
+
+
+@pytest.mark.error_code("CHANGE_NOT_FOUND")
+def test_get_of_a_change_this_workspace_has_no_record_of_is_not_found(rig: ChangesRig) -> None:
+    """S0238 round 1 (F2): never "not applied" for an id this session did not issue here."""
+    rig.applies.state = error(ErrorCode.CHANGE_NOT_FOUND)
+    r = rig.request("changes.get", change_id=CID)
+    err = body(r)["error"]
+    assert (r.status_code, err["code"], err["retryable"]) == (404, "CHANGE_NOT_FOUND", False)
+    assert err["message"] == "This workspace has no record of that change."

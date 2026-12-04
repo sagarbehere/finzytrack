@@ -154,3 +154,25 @@ def test_on_a_workspace_that_is_not_a_test_copy_nothing_is_written_and_nothing_r
         assert not (tmp_path / "local" / "local" / key / "activity").exists()
     finally:
         stopped(user)
+
+
+@pytest.mark.op("changes.get")
+def test_rt1_a_saved_dinner_whose_folder_cannot_be_read_is_unknown(copy: main.UserContainer, tmp_path: Path) -> None:
+    """S0238 round 1 (V1, F1, SF1; the data-safety red team's repro): the session's memory gone (a restart, or past
+    `MAX_ENDED`) and the activity folder unreadable: `unknown`, never "not applied" for the saved dinner."""
+    key = copy.current_workspace().key
+    assert key is not None
+    before = ledger_bytes(tmp_path / "Demo")
+    plan = call(copy, "transactions.add", key, dinner(copy, key)).envelope.data
+    args = {"plan_id": plan.plan_id, "preview_hash": plan.preview_hash}
+    applied = call(copy, "changes.apply", key, args).envelope.data
+    assert applied.status == "applied"
+    assert ledger_bytes(tmp_path / "Demo") != before
+    copy.changes._flights.clear()  # pyright: ignore[reportPrivateUsage] (the memory gone, as after a restart)
+    activity = tmp_path / "local" / "local" / key / "activity"
+    activity.chmod(0o000)
+    try:
+        got = call(copy, "changes.get", key, {"change_id": applied.change_id}).envelope.data
+    finally:
+        activity.chmod(0o700)
+    assert got.status == "unknown"

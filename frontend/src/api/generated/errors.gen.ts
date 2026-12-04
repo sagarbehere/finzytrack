@@ -11,6 +11,7 @@ export const serverErrorClasses = {
   APP_CONFIG_UNREADABLE: 'conflict',
   BUSY: 'unavailable',
   CALLER_NOT_ALLOWED: 'forbidden',
+  CHANGE_NOT_FOUND: 'not_found',
   CHANGE_NOT_SAVED: 'conflict',
   CHANGE_OUTCOME_UNKNOWN: 'unavailable',
   CONFIRMATION_CHANGED: 'conflict',

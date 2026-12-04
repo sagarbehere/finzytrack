@@ -101,7 +101,7 @@ class Applies(Protocol):
         applier: PlanCaller,
     ) -> Applied | DomainError: ...
 
-    def status(self, key: str, change_id: str) -> ChangeStatus: ...
+    def status(self, key: str, change_id: str) -> ChangeStatus | DomainError: ...
 
 
 class Registered(Protocol):
@@ -275,8 +275,9 @@ class WorkspaceContainer:
             raise NoOpenedLedger(self.key)
         return self.applies.apply(self.key, self.ledger, plan_id, preview_hash, acknowledged, applier)
 
-    def change(self, change_id: str) -> ChangeStatus:
-        """A change's status in this workspace's trail (S0238; blocking file reads: a worker thread)."""
+    def change(self, change_id: str) -> ChangeStatus | DomainError:
+        """A change's status in this workspace's trail, or `CHANGE_NOT_FOUND` (S0238; blocking file reads: a worker
+        thread)."""
         if self.applies is None:
             raise NoOpenedLedger(self.key)
         return self.applies.status(self.key, change_id)

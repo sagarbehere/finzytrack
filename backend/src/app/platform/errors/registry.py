@@ -69,6 +69,7 @@ class ErrorCode(StrEnum):
     PLAN_UNKNOWN = "PLAN_UNKNOWN"
     PREVIEW_STALE = "PREVIEW_STALE"
     TRAIL_UNAVAILABLE = "TRAIL_UNAVAILABLE"
+    CHANGE_NOT_FOUND = "CHANGE_NOT_FOUND"
     UNPROMOTED_MUTATOR_ON_REAL_LEDGER = "UNPROMOTED_MUTATOR_ON_REAL_LEDGER"
     LEDGER_UNAVAILABLE = "LEDGER_UNAVAILABLE"
     WS_CONFIG_INVALID = "WS_CONFIG_INVALID"
@@ -736,6 +737,18 @@ def specs() -> tuple[ErrorSpec, ...]:
             message="Finzytrack could not record this change in its activity list, so it did not save it.",
             data_safe=True,  # refused before the save: nothing was written
             next_step="Check that your disk has free space, then preview the change again.",
+            details=None,
+        ),
+        # S0238 round 1 (F2): a change id this session did not issue here and this workspace's trail has no record of
+        # (another workspace's, an earlier run's whose records are gone, a folder from another machine): "no record"
+        # proves "not saved" only for an id issued here, so it is told as not found, never "not applied"
+        ErrorSpec(
+            ErrorCode.CHANGE_NOT_FOUND,
+            ErrorClass.NOT_FOUND,
+            retryable=False,  # the same id is unknown the next time
+            message="This workspace has no record of that change.",
+            data_safe=True,  # a read: nothing was written
+            next_step="Check the change's id and the workspace it was made in.",
             details=None,
         ),
         ErrorSpec(

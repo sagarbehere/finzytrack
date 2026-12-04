@@ -15,9 +15,11 @@ durable (`AppFolder.open`, as `app_files`):
 3. a failure after the create removes the partial file (best effort; one left behind reads as `Unreadable`, so
    `unknown`, never a status it does not hold). Every failure raises `TrailUnavailableError` with the errno's name.
 
-**The reader** opens the same three folders `O_DIRECTORY | O_NOFOLLOW` (a link or a missing folder: no record) and
-each record `O_RDONLY | O_NOFOLLOW | O_NONBLOCK`: a link, a FIFO, a folder or a file over `MAX_RECORD_BYTES` is
-`Unreadable`; a missing one is None.
+**The reader** opens the same three folders `O_DIRECTORY | O_NOFOLLOW` and each record `O_RDONLY | O_NOFOLLOW |
+O_NONBLOCK`. Only a name that is not there means "no record": a missing folder, or a missing record file. Anything else
+that keeps a record from being read is `Unreadable` (S0238 round 1, V1; INV-22): at a folder (a link, a file, a
+permission taken away, no descriptor left, an I/O error, the app folder replaced) both records are; at a record (a
+link, a FIFO, a folder, a file over `MAX_RECORD_BYTES`, an error) that record is.
 
 **Names:** the key and the change id must pass `trail.valid_name` before any file call (else the write refuses and the
 read answers no record): no request's id names another path.
@@ -99,6 +101,11 @@ class FileCalls:
     unlink: Callable[..., None] = os.unlink
 
 
+class AppFolderGoneError(OSError):
+    """The app folder is not the start's any more (`AppFolderChangedError`): kept apart from `FileNotFoundError`, so a
+    read never takes it for "no record" (S0238 round 1)."""
+
+
 def _errno_name(e: OSError) -> str:
     return errno.errorcode.get(e.errno or 0, "EIO")
 
@@ -122,9 +129,12 @@ class TrailFiles:
         try:
             folder = self._activity(workspace, make=False)
         except OSError:
-            return TrailRead(None, None)  # no folder (or a link in the way): no record of ours there
+            # S0238 round 1 (V1, F1, SF1; INV-22): a folder that is there but cannot be opened (a link at its name,
+            # a file, a permission taken away, no descriptor left, an I/O error, the app folder replaced) hides
+            # records it may hold: both are "cannot tell", never "no record"
+            return TrailRead(Unreadable(), Unreadable())
         if folder is None:
-            return TrailRead(None, None)
+            return TrailRead(None, None)  # a folder of the three is missing: this trail holds no record
         try:
             pending = _read(folder, pending_name(change_id))
             outcome = _read(folder, outcome_name(change_id))
@@ -178,8 +188,8 @@ class TrailFiles:
         (`AppFolderChangedError` included) otherwise."""
         try:
             current = self.app.open()
-        except AppFolderChangedError as e:
-            raise OSError(e.errno or errno.ESTALE, "the app folder changed") from None
+        except AppFolderChangedError as e:  # never a missing folder of ours, whatever its errno (a `FileNotFoundError`)
+            raise AppFolderGoneError(e.errno or errno.ESTALE, "the app folder changed") from None
         c = self.calls
         held: int | None = current  # the descriptor this call must close if it does not hand it back
         try:

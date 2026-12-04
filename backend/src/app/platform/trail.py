@@ -68,6 +68,15 @@ type Settled = Literal["applied", "not_applied", "unknown"]
 SETTLED: Final[frozenset[str]] = frozenset({"applied", "not_applied", "unknown"})
 KINDS: Final[frozenset[str]] = frozenset({"window", "agent", "assistant"})
 
+# S0238 round 1 (SF2): the fields a record gives that reach an agent bare (not `UntrustedText`) must have our shapes,
+# so a record another program wrote cannot carry text there: Beancount's transaction flags, SHA-256 digests in
+# lower-case hex, a civil date, an amount in plain notation (`Money`) and Beancount's commodity syntax (v3: `/` too)
+FLAG: Final = re.compile(r"[*!&#?%PSTCURM]")
+HEX64: Final = re.compile(r"[0-9a-f]{64}")
+DATE: Final = re.compile(r"[0-9]{4}-[0-9]{2}-[0-9]{2}")
+AMOUNT: Final = re.compile(r"-?[0-9]{1,64}(\.[0-9]{1,64})?")
+COMMODITY: Final = re.compile(r"/?[A-Z0-9]([A-Z0-9'._-]{0,22}[A-Z0-9])?")
+
 
 def valid_name(name: str) -> bool:
     """A change id or workspace key that may name a trail file or folder (the module's docstring)."""
@@ -362,18 +371,28 @@ def _file_of(v: object) -> RecordedFile:
     )
 
 
+def _shaped(v: object, shape: re.Pattern[str]) -> str:
+    s = _str(v)
+    _check(shape.fullmatch(s) is not None)
+    return s
+
+
+def _opt_shaped(v: object, shape: re.Pattern[str]) -> str | None:
+    return None if v is None else _shaped(v, shape)
+
+
 def _posting_of(v: object) -> PreviewPosting:
     o = _obj(v, POSTING)
-    return PreviewPosting(_str(o["account"]), _opt_str(o["amount"]), _opt_str(o["commodity"]))
+    return PreviewPosting(_str(o["account"]), _opt_shaped(o["amount"], AMOUNT), _opt_shaped(o["commodity"], COMMODITY))
 
 
 def _entry_of(v: object) -> PreviewEntry:
     o = _obj(v, ENTRY)
     return PreviewEntry(
-        key_digest=_str(o["key_digest"]),
-        content_hash=_opt_str(o["content_hash"]),
-        date=_str(o["date"]),
-        flag=_str(o["flag"]),
+        key_digest=_shaped(o["key_digest"], HEX64),
+        content_hash=_opt_shaped(o["content_hash"], HEX64),
+        date=_shaped(o["date"], DATE),
+        flag=_shaped(o["flag"], FLAG),
         payee=_opt_str(o["payee"]),
         narration=_str(o["narration"]),
         tags=_strs(o["tags"]),
@@ -384,7 +403,7 @@ def _entry_of(v: object) -> PreviewEntry:
 
 def _delta_of(v: object) -> PreviewDelta:
     o = _obj(v, DELTA)
-    return PreviewDelta(_str(o["account"]), _str(o["commodity"]), _str(o["delta"]))
+    return PreviewDelta(_str(o["account"]), _shaped(o["commodity"], COMMODITY), _shaped(o["delta"], AMOUNT))
 
 
 def _source_of(v: object) -> SourceFile:

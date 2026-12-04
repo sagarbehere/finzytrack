@@ -125,7 +125,8 @@ def test_a_link_in_place_of_a_folder_is_never_written_or_read_through(app: AppFo
         (elsewhere / KEY / "activity" / pending_name(CID)).write_bytes(encode_pending(pending()))
         (elsewhere / "activity").mkdir(exist_ok=True)
         (elsewhere / "activity" / pending_name(CID)).write_bytes(encode_pending(pending()))
-    assert trail.read(KEY, CID) == TrailRead(None, None)
+    # S0238 round 1 (F1b): never read through it, and never "no record" either: what it hides cannot be told
+    assert trail.read(KEY, CID) == TrailRead(Unreadable(), Unreadable())
 
 
 def test_a_link_at_the_records_name_is_not_written_through_and_reads_unreadable(app: AppFolder, tmp_path: Path) -> None:
@@ -202,7 +203,7 @@ def test_the_app_folder_replaced_since_the_start_refuses(app: AppFolder, tmp_pat
     with pytest.raises(TrailUnavailableError):
         TrailFiles(app).write_pending(KEY, pending())
     assert snapshot(app.path) == {}
-    assert TrailFiles(app).read(KEY, CID) == TrailRead(None, None)
+    assert TrailFiles(app).read(KEY, CID) == TrailRead(Unreadable(), Unreadable())  # round 1 (F1b): never "none"
 
 
 class Recording:
@@ -306,3 +307,52 @@ def test_on_windows_the_writer_refuses_and_the_reader_finds_nothing(
     assert raised.value.errno_name == "ENOTSUP"
     assert TrailFiles(app).read(KEY, CID) == TrailRead(None, None)
     assert snapshot(app.path) == before
+
+
+# -- S0238 round 1 (V1, F1, SF1; INV-22): only a name that is not there is "no record" -------------------------------
+
+
+def test_a_missing_folder_of_the_three_is_no_record(app: AppFolder) -> None:
+    for made in ((), ("local",), ("local", KEY)):
+        if made:
+            (app.path.joinpath(*made)).mkdir(exist_ok=True)
+        assert TrailFiles(app).read(KEY, CID) == TrailRead(None, None), made  # must pass
+
+
+@pytest.mark.parametrize("at", ["local", "key", "activity"])
+def test_a_file_in_place_of_a_folder_reads_unreadable(app: AppFolder, at: str) -> None:
+    names = {"local": ("local",), "key": ("local", KEY), "activity": ("local", KEY, "activity")}[at]
+    app.path.joinpath(*names[:-1]).mkdir(parents=True, exist_ok=True)
+    app.path.joinpath(*names).write_bytes(b"x")
+    assert TrailFiles(app).read(KEY, CID) == TrailRead(Unreadable(), Unreadable())
+
+
+@pytest.mark.skipif(sys.platform == "win32", reason="POSIX permission bits")
+def test_a_folder_the_app_may_not_read_reads_unreadable(app: AppFolder) -> None:
+    TrailFiles(app).write_pending(KEY, pending())
+    activity(app).chmod(0o000)
+    try:
+        assert TrailFiles(app).read(KEY, CID) == TrailRead(Unreadable(), Unreadable())
+    finally:
+        activity(app).chmod(0o700)
+
+
+@pytest.mark.parametrize("err", [errno.EMFILE, errno.ENFILE, errno.EIO, errno.EACCES, errno.ESTALE])
+def test_an_error_opening_a_folder_reads_unreadable(app: AppFolder, err: int) -> None:
+    TrailFiles(app).write_pending(KEY, pending())
+    real = FileCalls()
+
+    def open_(name: str, flags: int, mode: int = 0o777, *, dir_fd: int) -> int:
+        if name == "activity":
+            raise OSError(err, os.strerror(err))
+        return real.open(name, flags, mode, dir_fd=dir_fd)
+
+    assert TrailFiles(app, FileCalls(open=open_)).read(KEY, CID) == TrailRead(Unreadable(), Unreadable())
+
+
+def test_an_app_folder_gone_with_enoent_is_not_no_record(app: AppFolder, tmp_path: Path) -> None:
+    """`AppFolder.open` answers a missing app folder with errno ENOENT: still not "no record" (the records may be in
+    the folder that moved)."""
+    TrailFiles(app).write_pending(KEY, pending())
+    os.rename(app.path, tmp_path / "moved")
+    assert TrailFiles(app).read(KEY, CID) == TrailRead(Unreadable(), Unreadable())

@@ -295,9 +295,11 @@ class PlanStore:
             return len(self._plans)
 
     def add(self, plan: WritePlan) -> None:
-        """Keep `plan`; the expired ones are let go, then the oldest of its own class (the window's, or the AI
-        callers') until its class has room by count and by bytes; `plan` itself is always kept (its class's newest).
-        An id is never used twice."""
+        """Keep `plan`; the expired ones are let go, then the oldest unclaimed plan of its own class (the window's, or
+        the AI callers') until its class has room by count and by bytes; `plan` itself is always kept (its class's
+        newest). A plan an apply has claimed is never let go for room (S0238 round 1, SF3: its save job is queued); so a
+        class holds at most its count plus its claimed plans, and the claims are at most the queue's jobs. An id is
+        never used twice."""
         size = text_bytes(plan)
         most, budget = self._policy.limits(plan.plan_class)
         with self._lock:
@@ -305,11 +307,14 @@ class PlanStore:
                 msg = f"a plan id is used once: {plan.plan_id}"
                 raise ValueError(msg)
             self._drop_expired()
-            mine = [k for k, p in self._plans.items() if p.plan_class == plan.plan_class]
-            while len(mine) >= most:
-                self._let_go(mine.pop(0))
-            while mine and sum(self._bytes[k] for k in mine) + size > budget:
-                self._let_go(mine.pop(0))
+            ours = [k for k, p in self._plans.items() if p.plan_class == plan.plan_class]
+            free = [k for k in ours if k not in self._claims]  # a claimed plan's apply waits: never let go for room
+            while free and len(ours) >= most:
+                ours.remove(k := free.pop(0))
+                self._let_go(k)
+            while free and sum(self._bytes[k] for k in ours) + size > budget:
+                ours.remove(k := free.pop(0))
+                self._let_go(k)
             self._plans[plan.plan_id] = plan
             self._bytes[plan.plan_id] = size
 

@@ -16,7 +16,7 @@ from pydantic import BaseModel, ConfigDict, Field
 
 from app.domain.errors import DomainError
 from app.main import REGISTRY
-from app.ops.op import WORKSPACE_ERRORS, NoInput, Op, apply, propose, query
+from app.ops.op import WORKSPACE_ERRORS, NoInput, Op, propose, query
 from app.ops.registry import Registry, RegistryError, registry_problems
 from app.platform.errors import ErrorCode
 
@@ -163,9 +163,7 @@ def test_an_apply_other_than_changes_apply_is_refused(name: str) -> None:
 
 
 def test_changes_apply_is_served_as_the_one_apply() -> None:
-    declared = apply(
-        name="changes.apply", version=1, scope="ledger", summary="s", input=NoInput, output=Out, errors=(), run=run
-    )
+    declared = Op("changes.apply", 1, "apply", "ledger", "s", NoInput, Out, (), run)
     assert registry_problems((declared,)) == []
     assert (declared.kind, declared.method, declared.writes, declared.idempotent) == ("apply", "POST", "ledger", True)
 
