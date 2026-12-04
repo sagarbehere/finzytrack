@@ -103,8 +103,8 @@ PLUGIN = "ft_hand_check_plugin"
 WITH_LAZY_TEST_PRODUCER = (
     f"import sys; sys.path.append({str(ENGINE)!r}); "
     "from ledger_engine.ledger import preview; "
-    f"preview.PRODUCERS[{MUTATOR!r}] = lambda s, r: "
-    "__import__('tests.ledger.producer', fromlist=['produce_json']).produce_json(s, r); " + ENGINE_RUN
+    f"preview.PRODUCERS[{MUTATOR!r}] = lambda s, r, root: "
+    "__import__('tests.ledger.producer', fromlist=['produce_json']).produce_json(s, r, root); " + ENGINE_RUN
 )
 
 MAIN = (

@@ -56,7 +56,7 @@ ARCHITECTURE.md §2.0, §5, §7; `design/specs/engine-jobs.md` §5.1-§5.5 since
 - **Requests** are serialized, one in flight. A writer thread owns the engine's stdin (S0042), so an engine that
   stops reading cannot hold the caller in a write: the caller only waits for the reply queue, and `end` ends that
   wait. A request is never resent.
-- **A job's messages** (protocol version 2). `call(..., on_event=...)` delivers the engine's progress, its `gate`,
+- **A job's messages** (since protocol version 2). `call(..., on_event=...)` delivers the engine's progress, its `gate`,
   `committed` and the reply's `decision`, in order, on the calling thread. `proceed()` answers a pending gate (from
   any thread); with no gate pending it sends nothing and returns False, since a stray `proceed` would be read as a
   request. A second gate, `committed` before `proceed`, or a reply while the gate waits, is a protocol violation.

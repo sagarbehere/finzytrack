@@ -51,6 +51,8 @@ Written at base 899c1669 before any edit (PROCESS.md §3 step 2), after `orient`
 - **Protocol version 3** (agent): the closed messages change, so `PROTOCOL_VERSION` is 3 on both sides (messages.py's rule). The tests' literal `"v": 2` became 3 and their "another version" literals 3 became 4; the fingerprint encoding's own `"v": 2` and the journal record's `v` are other formats and unchanged (three files reverted by hand after a too-wide replace, before any run).
 - **Cost at 54k** (agent; measured once, `$S/time_effect.py` on `gen_demo.py --size 54k`, 54,000 transactions, 108,240 postings): the candidate's sums 0.038 s, the baseline's rows summed 0.031 s, the difference under 0.001 s; the SQLite read of the 108,240 rows is not timed separately (the preview's whole time at 54k was not re-measured: stated for the verifier).
 
+- **The joiners in names** (orchestrator, 2026-12-04, correcting its earlier ruling: "ZWJ/ZWNJ are allowed in payee and narration only; account names must not admit invisible or look-alike code points."): the round-1 rule (`txn_add.safe_text`) still lets the zero-width joiner and non-joiner into accounts and commodities. No product code changes at this landing (the orchestrator's disposition: nothing here is reachable, since `PROMOTED` is empty and the operation is BL-0400, the next Full-weight slice on this producer); BL-0400 carries it as a must-do with its must-not-pass cases.
+
 ## Hand-off (PROCESS.md §3 step 4; ADR-0057)
 - **Checks that accept, tag or refuse, each with its must-not-pass test** (all in `engine/tests/ledger/test_txn_add.py` unless named):
   - The request's shape (`txn_add.request_of`, `_leg`, `_names`, `_text_ok`): `test_a_request_that_is_not_one_valid_transaction_is_refused_and_nothing_is_planned` (25 shapes: keys, dates, flags, controls and separators, lengths, tags, links, posting counts, elided legs, amount without commodity and the reverse, extra posting keys, names with spaces, a number given as JSON number, a comment in an account).
@@ -71,3 +73,55 @@ Written at base 899c1669 before any edit (PROCESS.md §3 step 2), after `orient`
 - **Population:** the D1 write corpus's 17 `load` cases, 2 additions each (34 runs: one dated after every entry with its second leg left out, one on the first `open`'s date with both amounts), each against Beancount's loader on a written copy: the new errors, every balance (realization) and the added entry's key digest, content hash and booked postings. Every caller of the changed signatures, by pyright on both packages: `contract.prepare` (the preview, the contract's tests, the faults, the properties, the sequence model), `Prepared` and `NewError` (new fields with defaults), `PreviewResult`/`PreviewFile`/`PreviewError` (the op, the schema examples), `BaselineStore` (the real store, the fake store), the sidecar's `PreviewAnswer`, `Prepared`, `Previewed` (fields with defaults).
 - **Dependencies added:** none.
 - **Doc impact done:** `design/specs/write-path/intent-table.toml` → `.md` (the `txn.add` row, `draft`), `design/specs/write-path/README.md`; `contracts/engine-protocol.schema.json`; shared-layer §1.1's preview row, §2.4 item 1 (as built), §2.7 (the ADR-0067 note), §8 row 6 (the split); roadmap §1 S6; ARCHITECTURE §2.3's tree line and §9.2 steps 2 and 3; INV-01's "Planned" line; `engine/CLAUDE.md`; `backend/scripts/measure_write.py`'s docstring; CAP-AI-LEDGER-WRITES' note; backlog BL-0399 (`in-progress`), BL-0400, BL-0401, BL-0402; `scripts/concept_counters.py` (two reviewed sites). No user docs (no screen, nothing promoted).
+
+## Verifier
+- Round 1, head d68f8579: verifier PASS WITH FINDINGS (V-F1 Medium; V-F2 to V-F8 Low); data-safety red team PASS WITH FINDINGS (DS-F1, DS-F2 Medium; DS-F3 to DS-F5 Low); finance red team PASS (no findings). No High. One fix round (the orchestrator's instruction); a fresh round (verifier, data-safety red team's second run) follows, since product code changed (Full row). Fix-round mutants on the changed lines (`s0235/r1.toml`, `r1b.toml`): 11 tried, 10 killed; the survivor `first-of-many-booked` (a copied transaction shown from its first booked copy) is killed since the copy test also asserts the parsed postings (`r1b.toml`: 1 tried, 1 killed).
+
+Verifier:
+
+| ID | Severity | Class | Disposition |
+|---|---|---|---|
+| V-F1 | Medium | e | A routed file without a final newline ending in a one-line directive made every `txn.add` refuse `fault`: the insert's leading line end closes the old last line, which `_inserted_lines` counted. A line now belongs to the splice only when it starts inside it; `test_a_root_without_a_final_newline_ending_in_a_one_line_directive_gets_the_transaction`. |
+| V-F2 | Low | c | No test of a plugin that drops or copies the new transaction. Adopted as `test_a_plugin_that_drops_the_new_transaction_leaves_no_hash_and_no_effect` and `test_a_plugin_that_copies_the_new_transaction_counts_both_and_names_no_hash`; the `if booked` mutants are seeded. |
+| V-F3 | Low | d | Stale "no producer" and "version 2" statements: ARCHITECTURE's "Built in the engine" line, engine-jobs' Orientation and its protocol line, failure-modes E3, BL-0310, `engine/CLAUDE.md`, the docstrings of `protocol/server.py`, `platform/engine.py`, `adapters/engine_client.py`; `test_protocol_version_is_three`. BL-0150 and roadmap history left as history. |
+| V-F4 | Low | c | `test_engine_client.py`'s `SECOND_REQUEST` replied `'v': 2`; now 3. |
+| V-F5 | Low | d | The orchestrator's ruling: the invisible-character rule (`txn_add.safe_text`) now allows the zero-width joiner and non-joiner and still refuses every other format character, controls, separators, surrogates, private-use and unassigned code points, in payee, narration, account and commodity; named in the docstring, the refusal texts and the intent row; tests for ZWJ/ZWNJ payees read back exactly and 11 refused characters in each of the 4 places. |
+| V-F6 | Low | d | Reworded in the docstring, the intent row and BL-0402: only an account under a renamed root (`bad_request`) or a default root the ledger renamed (`parse_error`) is refused; unrenamed roots plan normally (the test now asserts both). |
+| V-F7 | Low | d | Shared-layer §2.7's preconditions rewritten in place: an unknown account is refused (INV-15, BL-0400); an unbalanced transaction and an account not open on its date are listed, never refused (ADR-0067 decision 2). |
+| V-F8 | Low | e | Not merged (the engine and the sidecar share no code, and the sidecar's home has no check of this notation): each of the three checks' docstrings names the others (`txn_add.plain_number`, the schema's `Number`, `engine_protocol._plain_number`). |
+| Q | — | — | The verifier's two questions are stated limits in `effect.py`'s docstring: a plugin that depends on the date can show changes the plan did not cause; deltas keep each sum's own scale. |
+
+Data-safety red team:
+
+| ID | Severity | Class | Disposition |
+|---|---|---|---|
+| DS-F1 | Medium | b | The booked number was compared with Beancount's own 28-digit result, so a negative amount of 29 digits was booked rounded, and `--5`, `(5)`, `-(5)` were written as expressions. The booked number is now held to the exact written value, and an amount must be a plain number (`plain_number`); `test_an_amount_that_is_not_a_plain_number_booked_exactly_is_refused` (9 amounts), `test_matches_holds_the_booked_number_to_the_written_one`. |
+| DS-F2 | Medium | c | The digits-and-scale check was vacuous. Adopted the red team's cases (above); the mutants `booked-not-held-to-written` and `booked-held-to-used` are seeded. |
+| DS-F3 | Low | e | The root came from the snapshot's order. `preview.Producer` takes the root (`(snapshot, request, root)`, the stamp's), and the test producers follow; `test_the_root_is_the_one_named_whatever_the_snapshots_order`. |
+| DS-F4 | Low | e | A lone surrogate in a name raised `UnicodeEncodeError` (`fault`). Names now pass the invisible-character rule (V-F5) and are refused `bad_request`; covered by `test_an_invisible_format_character_is_refused_wherever_it_is`. |
+| DS-F5 | Low | d | = V-F6. |
+
+Finance red team: no findings.
+
+- **Caught by the suite in the fix round** (agent): the producer's new `root` argument broke the two tools that register the test producer lazily (`backend/scripts/measure_write.py`, `windows_hand_check.py`: a two-argument lambda), which 5 backend tests caught (`test_g1_runner.py`, `test_windows_hand_check.py`, `test_measure_scripts.py`); both pass the root on now.
+
+- Round 2, head 10b1319c: verifier PASS WITH FINDINGS (V2-F1 to V2-F3 Low); data-safety red team, second run, PASS WITH FINDINGS (DS-F6 Medium c). No High; every round-1 finding closed. The orchestrator's dispositions: docs and records only, then land, no further round (nothing below is reachable before BL-0400, which is Full weight on the same producer).
+
+Verifier, round 2:
+
+| ID | Severity | Class | Disposition |
+|---|---|---|---|
+| V2-F1 | Low | e | `plain_number` allows 200 characters, so `"9" * 200` reaches the sums and is refused `fault` (Inexact) instead of `bad_request`. BL-0400: cap the digits at the exact context's 64 in the shape check. |
+| V2-F2 | Low | e | `-0` and `-0.00` pass the plain-number rule and the wire's Money pattern, then are refused by the read-back with a text that does not say why. BL-0400: refuse a negative zero with its own text, or accept it as zero, cheapest first. |
+| V2-F3 | Low | d | Fixed: `engine/tests/ledger/producer.py`'s docstring (the old signature, "no real mutator exists yet") and `scripts/oracle/g1_refusals.py`'s ("registers no producer until M3/M4"). |
+| Q | — | — | The joiners in names: answered by the orchestrator's correction (Decisions), carried to BL-0400 with DS-F6. |
+
+Data-safety red team, second run:
+
+| ID | Severity | Class | Disposition |
+|---|---|---|---|
+| DS-F6 | Medium | c | Account and commodity names admit the zero-width joiner and non-joiner and other invisible or look-alike code points (U+034F, variation selectors, Hangul fillers, U+2800, NFD look-alikes), so a name can look like a known account and not be one. Per the orchestrator's correction, BL-0400 (must-do): refuse these in names, require NFC, compare with the known accounts without normalizing; its must-not-pass cases are listed on the row. |
+
+## Retro
+- Build about 300 min (the producer and its read-back, protocol v3 on both sides with the strict decoder, the D1 corpus against Beancount's loader and realization, the version bump through some 25 test files), fix about 90 min (round 1, plus the records of round 2), 2 verifier rounds with the data-safety and finance red teams, findings 0H/3M/13L (round 1: V-F1, DS-F1, DS-F2 Medium; V-F2 to V-F8, DS-F3 to DS-F5 Low; round 2: DS-F6 Medium; V2-F1 to V2-F3 Low). Cheaper gate: the brief's Neighbours named the request's text but not its numbers' path through Beancount's own negation (DS-F1) or a routed file without a final newline (V-F1); a Neighbours entry "every input Beancount reads by its own rules (numbers, Unicode, line ends) gets an adversarial case before the hand-off" would have caught both. Process checks: concept counters 2 catch / 0 false positive (two shapes, each a reviewed site with its reason); money-dates 1 catch / 0 false positive (an unmarked `create_decimal`); invariants, capabilities, generated, deferrals, push gate, gate timer 0 / 0.
+- For the owner's batch: the engine can now plan "add this transaction" and tell exactly what it would do (the text, every balance it moves, the entry as the books will show it), checked against Beancount on every corpus ledger; it is not promoted, so it writes only test copies until S-W2.

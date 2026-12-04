@@ -256,12 +256,9 @@ backend/src/app/
 
 **`transactions.add`** (propose)
 - **Input:** `{workspace, date: CivilDate, payee?, narration, postings: [{account, amount?: Money, commodity?}] (2+, at most one amount left out), tags?, links?, reason?}`.
-- **Preconditions:**
-  - every account is open on `date` (`ACCOUNT_NOT_OPEN`);
-  - the postings balance within tolerance (`TRANSACTION_UNBALANCED`; the check is done in `Decimal`);
-  - an unknown account is refused, never invented (INV-15).
-  - **Note (S0235):** ADR-0067 decides that accounting errors advise and never refuse, so a transaction that does not balance, or names an account not open on its date, is planned and Beancount's error is listed (`ack_required`), as `txn.edit`'s row says; only an account the ledger does not know is refused (INV-15). BL-0400 builds the operation that way.
-- **Mutator:** a new intent row **`txn.add`**: kind add, edits insert, "exactly one transaction built by the domain builders".
+- **Refused before planning:** an account the ledger does not know (INV-15: never invented; checked against the mirror's accounts, BL-0400).
+- **Listed, never refused** (ADR-0067 decision 2, as `txn.edit`'s row; corrected in S0235 round 1, V-F7): a transaction that does not balance within tolerance, and an account not open on `date`. Each is Beancount's `ValidationError`, a new error in the `Proposal` that the user (or the agent, §4.4) acknowledges to save anyway (`ack_required`).
+- **Mutator:** a new intent row **`txn.add`**: kind add, edits insert, "exactly one transaction built by the domain builders" (built in S0235: `ledger_engine.ledger.core.txn_add`).
 - **Output:** a `Proposal`, for example `net_effect: Expenses:Food +45.00 USD; Liabilities:Card −45.00 USD`.
 - **Bytes it protects:** the routed insert file only.
 

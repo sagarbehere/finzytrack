@@ -319,7 +319,6 @@ describe('[BL-0391] [INV-06] amounts are checked as Money at the edge', () => {
       'items.*.postings.*.amount',
       'items.*.postings.*.cost_amount',
       'items.*.postings.*.price_amount',
-      // S0234's unbalanced mark (BL-0389), branded once merged into the lane (S0224's merge)
       'items.*.unbalanced.*.residual',
       'items.*.unbalanced.*.tolerance',
     ])

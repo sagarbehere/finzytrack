@@ -120,7 +120,7 @@ def ours(net: tuple[effect.Delta, ...] | None) -> dict[tuple[str, str], Decimal]
 def prepare(
     root: str, current: Mapping[str, bytes], request: Mapping[str, Any]
 ) -> contract.Prepared | contract.Refused:
-    made = txn_add.produce(se.Snapshot(current), request)
+    made = txn_add.produce(se.Snapshot(current), request, root)
     if isinstance(made, se.Refusal):
         return contract.Refused("plan", str(made.reason), made.path, made.detail)
     return contract.prepare(current, made, root, baseline(root), DESKTOP, baseline_sums=beancount_sums(root))
@@ -225,6 +225,10 @@ BAD_REQUESTS: list[tuple[str, dict[str, Any]]] = [
     ("an amount given as a number", req(postings=[{**leg(), "amount": 1}, leg("Assets:Cash")])),
     ("postings not a list", req(postings={"a": 1})),
     ("a comment in the account", req(postings=[leg("Expenses:Food;x"), leg("Assets:Cash")])),
+    ("an amount with an exponent", req(postings=[leg(amount="1e2"), leg("Assets:Cash")])),
+    ("an amount that is an expression", req(postings=[leg(amount="(1+2)"), leg("Assets:Cash")])),
+    ("an amount that is two numbers", req(postings=[leg(amount="1-2"), leg("Assets:Cash")])),
+    ("an amount that is not a number", req(postings=[leg(amount="abc"), leg("Assets:Cash")])),
 ]
 """Each refused by the request's shape, before any text is made."""
 
@@ -232,10 +236,6 @@ UNREAD_REQUESTS: list[tuple[str, dict[str, Any]]] = [
     ("an account Beancount's grammar refuses", req(postings=[leg("Expenses:food"), leg("Assets:Cash")])),
     ("an account outside the default roots", req(postings=[leg("Spending:Food"), leg("Assets:Cash")])),
     ("a commodity Beancount's grammar refuses", req(postings=[leg(commodity="usd"), leg("Assets:Cash")])),
-    ("an amount with an exponent", req(postings=[leg(amount="1e2"), leg("Assets:Cash")])),
-    ("an amount that is an expression", req(postings=[leg(amount="(1+2)"), leg("Assets:Cash")])),
-    ("an amount that is two numbers", req(postings=[leg(amount="1-2"), leg("Assets:Cash")])),
-    ("an amount that is not a number", req(postings=[leg(amount="abc"), leg("Assets:Cash")])),
 ]
 """Each passes the shape and is refused because Beancount does not read the text back as the request (`matches`)."""
 
@@ -246,8 +246,8 @@ UNREAD_REQUESTS: list[tuple[str, dict[str, Any]]] = [
 def test_a_request_that_is_not_one_valid_transaction_is_refused_and_nothing_is_planned(
     why: str, asked: dict[str, Any], tmp_path: Path
 ) -> None:
-    _, current = write(tmp_path)
-    out = txn_add.produce(se.Snapshot(current), asked)
+    root, current = write(tmp_path)
+    out = txn_add.produce(se.Snapshot(current), asked, root)
     assert isinstance(out, se.Refusal), (why, out)
     assert out.reason == se.Reason.BAD_REQUEST, (why, out)
 
@@ -293,6 +293,168 @@ def test_matches_refuses_a_text_read_otherwise() -> None:
         assert not read(wrong), wrong
 
 
+@pytest.mark.parametrize(
+    "amount",
+    [
+        "-11111111111111111111111111111",  # 29 digits: Beancount negates it in 28 digits, booking ...110
+        "-12345678901.123456789012345678",  # 29 significant digits: one lost, and the scale with it
+        "--5",  # an expression: two signs
+        "(5)",  # brackets
+        "-(5)",
+        "+5",  # a sign Beancount drops
+        "1,000",  # grouping
+        "5.",  # no digit after the point
+        ".5",
+    ],
+)
+def test_an_amount_that_is_not_a_plain_number_booked_exactly_is_refused(amount: str, tmp_path: Path) -> None:
+    """S0235 round 1 (DS-F1, DS-F2): the number Beancount books must be the written number, digits and scale; an
+    amount that is not a plain number never reaches the text."""
+    root, current = write(tmp_path)
+    out = txn_add.produce(
+        se.Snapshot(current), req(postings=[leg(amount=amount), leg("Liabilities:Card", None, None)]), root
+    )
+    assert isinstance(out, se.Refusal), amount
+    assert out.reason == se.Reason.BAD_REQUEST
+
+
+def test_matches_holds_the_booked_number_to_the_written_one() -> None:
+    """`matches` alone (the shape check passed over): a negative number of 29 digits that Beancount rounds is refused,
+    and a positive one Beancount keeps exactly is accepted (INV-06: exact, never rounded)."""
+    for amount, read in (("-11111111111111111111111111111", False), ("11111111111111111111111111111", True)):
+        r = txn_add.Request(
+            datetime.date(2024, 2, 3),
+            "*",
+            None,
+            "x",
+            (),
+            (),
+            (txn_add.Leg("Expenses:Food", amount, "USD"), txn_add.Leg("Liabilities:Card", None, None)),
+        )
+        t = txn_add.text_of(r)
+        entries, errors, _ = parser.parse_string(t)
+        assert txn_add.matches(entries, errors, t, r) is read, amount
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        "Caf\u00e9 \U0001f468\u200d\U0001f469\u200d\U0001f467",  # an emoji family: zero-width joiners
+        "\u0645\u06cc\u200c\u062e\u0648\u0627\u0647\u0645",  # Persian with a zero-width non-joiner
+        "\u0915\u094d\u200d\u0937",  # Devanagari with a zero-width joiner
+    ],
+)
+def test_the_zero_width_joiners_are_written_and_read_back_exactly(text: str, tmp_path: Path) -> None:
+    root, current = write(tmp_path)
+    out = ok(prepare(root, current, req(payee=text, narration=text)))
+    assert out.entries is not None
+    assert (out.entries[0].payee, out.entries[0].narration) == (text, text)
+
+
+@pytest.mark.parametrize(
+    "char",
+    ["\u202e", "\u202a", "\u2066", "\u2069", "\u200e", "\u200f", "\ufeff", "\U000e0041", "\u00ad", "\u200b", "\ud800"],
+)
+@pytest.mark.parametrize("where", ["payee", "narration", "account", "commodity"])
+def test_an_invisible_format_character_is_refused_wherever_it_is(char: str, where: str, tmp_path: Path) -> None:
+    """S0235 round 1 (V-F5, DS-F4; the orchestrator's ruling): bidi controls, marks and isolates, the byte-order mark,
+    tag characters, the soft hyphen, other format characters and a lone surrogate are refused as `bad_request` in the
+    texts and in the names, never a `fault`."""
+    root, current = write(tmp_path)
+    p1 = leg("Expenses:Food", "1.00", "USD")
+    if where == "account":
+        p1["account"] = "Expenses:Fo" + char + "od"
+    if where == "commodity":
+        p1["commodity"] = "US" + char + "D"
+    asked = req(postings=[p1, leg("Liabilities:Card", None, None)])
+    if where in ("payee", "narration"):
+        asked[where] = "a" + char + "b"
+    out = txn_add.produce(se.Snapshot(current), asked, root)
+    assert isinstance(out, se.Refusal), (where, repr(char))
+    assert out.reason == se.Reason.BAD_REQUEST
+
+
+def test_the_root_is_the_one_named_whatever_the_snapshots_order(tmp_path: Path) -> None:
+    """S0235 round 1 (DS-F3): the caller names the root; a snapshot listing another file first does not move it."""
+    root, current = write(tmp_path, {"other.beancount": "2024-01-01 open Assets:Other\n"})
+    other = next(p for p in current if p != root)
+    reordered = {other: current[other], root: current[root]}
+    made = txn_add.produce(se.Snapshot(reordered), req(), root)
+    assert isinstance(made, sd.Produced), made
+    assert made.intent.inserts[0].path == root
+
+
+def test_a_root_without_a_final_newline_ending_in_a_one_line_directive_gets_the_transaction(tmp_path: Path) -> None:
+    """S0235 round 1 (V-F1): the insert first ends the old last line; the added entry is still found, exactly once."""
+    root, current = write(tmp_path)
+    body = MAIN + "2024-03-01 balance Assets:Cash  -10.50 USD"
+    Path(root).write_text(body)
+    current[root] = body.encode()
+    out = ok(prepare(root, current, req()))
+    assert out.files[0].text == body + "\n\n" + text().removesuffix("\n")
+    assert out.entries is not None
+    assert [e.narration for e in out.entries] == ["Dinner"]
+
+
+DROP = """from beancount.core import data
+__plugins__ = ["drop"]
+def drop(entries, options):
+    return [e for e in entries if not (isinstance(e, data.Transaction) and e.narration == "Dinner")], []
+"""
+COPY = """from beancount.core import data
+__plugins__ = ["copy"]
+def copy(entries, options):
+    out = []
+    for e in entries:
+        out.append(e)
+        if isinstance(e, data.Transaction) and e.narration == "Dinner":
+            out.append(e._replace(narration="Dinner copy"))
+    return out, []
+"""
+
+
+def with_plugin(tmp_path: Path, name: str, source: str) -> tuple[str, dict[str, bytes]]:
+    body = 'option "insert_pythonpath" "TRUE"\n' + f'plugin "{name}"\n' + MAIN
+    root, current = write(tmp_path, {f"{name}.py": source})
+    Path(root).write_text(body)
+    current = {p: b for p, b in current.items() if p.endswith(".beancount")}
+    current[root] = body.encode()
+    return root, current
+
+
+def test_a_plugin_that_drops_the_new_transaction_leaves_no_hash_and_no_effect(tmp_path: Path) -> None:
+    """S0235 round 1 (V-F2): no loaded transaction stands at the entry's place: no `content_hash`, the parsed postings
+    (the amount left out stays None), and nothing moves."""
+    root, current = with_plugin(tmp_path, "s0235drop", DROP)
+    try:
+        out = ok(prepare(root, current, req()))
+    finally:
+        forget_plugins(Path(root).parent)
+    assert out.entries is not None
+    (e,) = out.entries
+    assert e.content_hash is None
+    assert e.postings == (effect.Leg("Expenses:Food", "45.00", "USD"), effect.Leg("Liabilities:Card", None, None))
+    assert out.net_effect == ()
+
+
+def test_a_plugin_that_copies_the_new_transaction_counts_both_and_names_no_hash(tmp_path: Path) -> None:
+    """S0235 round 1 (V-F2): two loaded transactions stand at the place: no `content_hash` (neither can be named),
+    and the net effect counts both, as the books will."""
+    root, current = with_plugin(tmp_path, "s0235copy", COPY)
+    try:
+        out = ok(prepare(root, current, req()))
+    finally:
+        forget_plugins(Path(root).parent)
+    assert out.entries is not None
+    (e,) = out.entries
+    assert e.content_hash is None
+    assert e.postings == (effect.Leg("Expenses:Food", "45.00", "USD"), effect.Leg("Liabilities:Card", None, None))
+    assert ours(out.net_effect) == {
+        ("Expenses:Food", "USD"): Decimal("90.00"),
+        ("Liabilities:Card", "USD"): Decimal("-90.00"),
+    }
+
+
 # ---- plans through the contract ----------------------------------------------------------------------------------
 
 
@@ -327,9 +489,10 @@ def test_a_root_that_ends_in_a_pushtag_region_is_refused(tmp_path: Path) -> None
     refused(prepare(root, current, req()), "plan", "insert_in_push_region")
 
 
-def test_a_ledger_with_custom_root_names_is_refused(tmp_path: Path) -> None:
-    """Stated limit (BL-0402, refuse first): the text is read alone with Beancount's default root names, so an
-    account under a renamed root is refused, never written as text Beancount would read otherwise."""
+def test_in_a_ledger_that_renames_a_root_an_account_under_it_is_refused(tmp_path: Path) -> None:
+    """Stated limit (BL-0402, refuse first): the text is read alone with Beancount's default root names, so an account
+    under a renamed root is refused, never written as text Beancount would read otherwise; accounts under roots the
+    ledger did not rename plan normally (S0235 round 1, V-F6)."""
     root, current = write(tmp_path)
     body = 'option "name_assets" "Activos"\n2024-01-01 open Activos:Caja\n' + MAIN.replace(
         "Assets:Cash", "Activos:Caja"
@@ -338,6 +501,7 @@ def test_a_ledger_with_custom_root_names_is_refused(tmp_path: Path) -> None:
     current[root] = body.encode()
     out = prepare(root, current, req(postings=[leg("Expenses:Food", "1.00"), leg("Activos:Caja", None, None)]))
     refused(out, "plan", "bad_request")
+    ok(prepare(root, current, req()))  # Expenses and Liabilities keep their names
 
 
 def test_an_unbalanced_transaction_is_planned_and_beancounts_error_listed(tmp_path: Path) -> None:
@@ -461,7 +625,7 @@ def test_a_delete_has_a_negative_net_effect(tmp_path: Path) -> None:
 
 def test_without_baseline_sums_the_net_effect_is_absent(tmp_path: Path) -> None:
     root, current = write(tmp_path)
-    made = txn_add.produce(se.Snapshot(current), req())
+    made = txn_add.produce(se.Snapshot(current), req(), root)
     assert isinstance(made, sd.Produced)
     out = ok(contract.prepare(current, made, root, baseline(root), DESKTOP))
     assert out.net_effect is None
@@ -471,7 +635,7 @@ def test_without_baseline_sums_the_net_effect_is_absent(tmp_path: Path) -> None:
 def test_a_sum_that_would_round_refuses_the_step(tmp_path: Path) -> None:
     """INV-06: 64 digits in the exact context; one more refuses (`errors`, `fault`), never a rounded number."""
     root, current = write(tmp_path)
-    made = txn_add.produce(se.Snapshot(current), req())
+    made = txn_add.produce(se.Snapshot(current), req(), root)
     assert isinstance(made, sd.Produced)
     huge = {("Expenses:Food", "USD"): Decimal("1" + "0" * 63 + ".13")}  # 55.50 minus it needs 66 digits
     out = contract.prepare(current, made, root, baseline(root), DESKTOP, baseline_sums=huge)
@@ -560,7 +724,7 @@ def corpus_case(case: str, tmp_path: Path) -> int:
         forget_plugins(case_dir)
         before = beancount_sums(root)
         forget_plugins(case_dir)
-        made = txn_add.produce(se.Snapshot(current), request)
+        made = txn_add.produce(se.Snapshot(current), request, root)
         assert isinstance(made, sd.Produced), (case, name, made)
         out = contract.prepare(current, made, root, base, DESKTOP, baseline_sums=before)
         assert isinstance(out, contract.Prepared), (case, name, out)

@@ -796,7 +796,9 @@ def _digits(text: str) -> bool:
 
 
 def _plain_number(value: object, what: str, *, nullable: bool = False) -> str | None:
-    """The schema's `Number`: `-`, digits, then `.` and digits or nothing (the mirror's plain notation; protocol v3)."""
+    """The schema's `Number`: `-`, digits, then `.` and digits or nothing (the mirror's plain notation; protocol v3).
+    The same notation's other checks: the engine's schema pattern (`ledger_engine.protocol.messages.Number`) and
+    `txn_add.plain_number`; the sidecar's input form is `app.ops.fields` (S0235 round 1, V-F8)."""
     if value is None and nullable:
         return None
     body = value.removeprefix("-") if isinstance(value, str) else ""
