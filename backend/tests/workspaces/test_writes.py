@@ -23,7 +23,7 @@ import dataclasses
 import hashlib
 import json
 import os
-import time
+import threading
 from collections.abc import Iterator
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
@@ -997,16 +997,31 @@ def test_the_workspace_previews_refuse_an_open_without_a_lineage_and_queue_nothi
     assert "preview" not in [op for _, op in rig.engine.calls]
 
 
+class RecordingLock:
+    """A lock that records how each acquire asked (S0236 round 2, R2-2: the AI slot is taken without waiting)."""
+
+    def __init__(self) -> None:
+        self.lock = threading.Lock()
+        self.asked: list[dict[str, object]] = []
+
+    def acquire(self, blocking: bool = True, timeout: float = -1) -> bool:
+        self.asked.append({"blocking": blocking} if timeout == -1 else {"blocking": blocking, "timeout": timeout})
+        return self.lock.acquire(blocking, timeout)
+
+    def release(self) -> None:
+        self.lock.release()
+
+
 def test_an_ai_preview_while_another_runs_is_busy_at_once_and_the_window_still_previews(rig: Rig) -> None:
     """S0236 round 1 (SR-F1; shared-layer §4.2): at most one AI preview is queued or running, so the window's jobs wait
     behind at most one; another AI preview answers `BUSY` with nothing queued, the window's own preview is not limited,
     and the slot is free again once the AI preview ends."""
-    p = previews(rig)
+    slot = RecordingLock()
+    p = dataclasses.replace(previews(rig), ai_slot=cast("threading.Lock", slot))
     ledger = OpenedLedger(str(rig.main), "lin1")
     assert p.ai_slot.acquire(blocking=False)  # an AI preview is running
-    started = time.monotonic()
     busy = p.preview(W1, ledger, 7, MUTATOR, {"edits": []}, ai=True)
-    assert time.monotonic() - started < 0.25  # at once: the slot is never waited for
+    assert slot.asked[-1] == {"blocking": False}  # at once: the slot is never waited for (round 2, R2-2)
     assert isinstance(busy, DomainError)
     assert busy.code == ErrorCode.BUSY
     assert "preview" not in [op for _, op in rig.engine.calls]  # nothing queued

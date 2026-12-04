@@ -51,7 +51,12 @@ published and the stamp each carries; the journals recover-all left blocking.
 **Run sizes:** the bounded profile (`BOUNDED`, derandomized, no example database) runs at every push; the long
 profile (`FT_WRITE_MODEL=long`) is for T2 and the owner's long runs (random, Hypothesis's database in the ignored
 `.hypothesis/`). The bounded run asserts at its end that every rule fired, and that a crash during each job kind and a
-power loss happened (`test_the_sequence_model_holds_and_reaches_every_rule`).
+power loss happened (`test_the_sequence_model_holds_and_reaches_every_rule`). **Derandomized is not reproducible across
+processes** (S0236 round 2, verifier R2-3; BL-0404): Hypothesis harvests constants from every local module already in
+`sys.modules` (`hypothesis.internal.conjecture.providers._get_local_constants`) and draws from them, so the same seed
+gives another run when the process imported another set of local modules (another test order, another xdist
+worker). The reach of the rare crash rules therefore never rests on the draws: `crash_prepared_preview` and
+`crash_recover` land inside their job at every step they can draw.
 
 **What the bounded run does not catch** (seeded mutants, S0121 journal; each killed by the per-effect suites):
 - recovery skipping its flush of a file found at pre (`restore-skips-the-flush`): it needs an unsynced outside edit, a
@@ -158,9 +163,9 @@ PREPARED_PREVIEW_STEPS: Final = 7
 """The steps of a preview that prepares (measured: `test_each_job_s_steps_fit_its_crash_range`): a crash drawn below it
 always lands inside the preview (BL-0404)."""
 RECOVER_STEPS: Final = 7
+"""The steps of recover-all with one `.open` journal (measured, the same test); with no journal folder it takes none."""
 OPEN_JOURNAL_STEP: Final = 25
 """A save's step after its journal is `.open` (the tests' `_open_journal` cuts a save there)."""
-"""The steps of recover-all with one `.open` journal (measured, the same test); with none, only the listing's first."""
 
 INJECTED: Final = "injected by the model"
 KEEP: Final = 16

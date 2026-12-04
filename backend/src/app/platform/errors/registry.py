@@ -926,8 +926,9 @@ def specs() -> tuple[ErrorSpec, ...]:
         ErrorSpec(
             ErrorCode.BUSY,
             ErrorClass.UNAVAILABLE,
-            retryable=True,  # once one of the calls in flight has ended
-            message="Finzytrack is already answering several calls from AI agents.",
+            retryable=True,  # once one of the calls in flight, or the other AI preview, has ended
+            # S0236 round 2 (SR2-L1): true for both causes, the in-flight bound and the one AI preview slot
+            message="Finzytrack is busy with another AI agent's request.",
             data_safe=True,  # refused before anything started
             next_step="Wait a moment, then try again.",
             details=None,

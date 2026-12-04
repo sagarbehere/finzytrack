@@ -14,6 +14,9 @@ unchanged lines around them, regions whose context meets merged into one hunk, a
 a last line with no `\\n`. The tests hold it to `difflib.unified_diff` over the texts split at `\\n` only. A client
 reads a hunk's lines by splitting it at `\\n` only, for the same reason. It works on the touched lines only, so a 15 MB
 file with one insert costs one pass to count lines, never a line-by-line comparison.
+**Exact for line-aligned splices only** (S0236 round 2, verifier R2-1): a splice with one side empty at a line start and
+the other side not whole lines (`x` inserted before `a`) gives a wrong hunk; `txn.add` makes only line-aligned splices,
+and BL-0401 (changes, removals, undo) handles partial-line splices or refuses them.
 """
 
 from __future__ import annotations
