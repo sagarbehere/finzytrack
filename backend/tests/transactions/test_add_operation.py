@@ -411,6 +411,27 @@ def test_a_reconciled_balance_the_plan_breaks_is_listed_with_its_numbers(rig: Ad
     assert data["ack_required"] is True
 
 
+def test_numbers_beancount_may_have_rounded_are_null_and_the_assertion_still_listed(rig: AddRig) -> None:
+    """S0239 round 1 (finance red team F1): the engine withheld the balance (`actual` null); the row says which
+    assertion broke, with no numbers, never rounded ones, and the error still asks for an acknowledgement."""
+    assertion(rig, GEN1, passed=True)
+    withheld = dataclasses.replace(CASH_CHECK, balance=PreviewBalance("-10.50", None, "USD"))
+    rig.previews.answer = kept(new_errors=(withheld,))
+    data = proposal(rig, dinner())["data"]
+    assert data["breaks_reconciled"] == [
+        {
+            "key": "f" * 64,
+            "account": "Assets:Cash",
+            "date": "2024-02-10",
+            "commodity": "USD",
+            "expected": None,
+            "actual": None,
+            "off_by": None,
+        }
+    ]
+    assert data["ack_required"] is True
+
+
 @pytest.mark.parametrize(
     "why",
     ["failed_before", "not_in_the_baseline", "another_amount", "another_account", "only_in_another_generation"],

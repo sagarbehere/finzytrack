@@ -529,6 +529,11 @@ def test_the_preview_hash_binds_everything_the_propose_showed(over: dict[str, An
     assert bound(2).preview_hash == bound().preview_hash  # must pass: the id is not part of it
 
 
+def test_a_plan_not_checked_and_one_that_breaks_none_are_bound_apart() -> None:
+    """S0239 round 1 (verifier V2): None ("not checked") and () ("breaks none") are different bindings."""
+    assert bound(breaks_reconciled=None).preview_hash != bound(breaks_reconciled=()).preview_hash
+
+
 def test_the_preview_hash_binds_each_files_splices() -> None:
     with_splice = plan(files=(dataclasses.replace(FILE, splices=(SPLICE,)),))
     assert with_splice.preview_hash != plan().preview_hash

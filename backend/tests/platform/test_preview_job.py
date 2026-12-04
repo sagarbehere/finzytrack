@@ -27,7 +27,7 @@ from typing import Any, cast
 import pytest
 
 from app.platform.clock import FrozenClock
-from app.platform.engine import EngineRefusal, PreviewDelta, PreviewPosting, PreviewSplice
+from app.platform.engine import EngineRefusal, PreviewBalance, PreviewDelta, PreviewPosting, PreviewSplice
 from app.platform.engine_jobs.preview import (
     BAD_REQUEST_TEXT,
     MAX_TRIES,
@@ -83,6 +83,19 @@ BLANK: dict[str, object] = {
     "net_effect": [],
     "entries": None,
 }
+
+
+NUMBERED: dict[str, object] = {
+    "key": "c" * 64,
+    "type": "BalanceError",
+    "message": "Balance failed for 'Assets:Cash'",
+    "path": None,
+    "line": None,
+    "account": "Assets:Cash",
+    "date": "2026-11-30",
+    "balance": {"expected": "100.00", "actual": "95.00", "commodity": "USD"},
+}
+"""A failed assertion's new error with its numbers (protocol v4, S0239)."""
 
 
 def answer(**kw: object) -> dict[str, object]:
@@ -431,6 +444,14 @@ def test_a_ledger_that_keeps_moving_is_ledger_changing_after_three_tries(make: A
     assert [op for _, op in rig.engine.calls].count("preview") == MAX_TRIES == 3
 
 
+def test_a_failed_assertions_numbers_reach_the_kept_plan(make: Any) -> None:
+    """Must pass beside the refusals: a `BalanceError` naming its account and date may carry numbers (S0239)."""
+    rig = make({"preview": [answer(new_errors=[NUMBERED])]})
+    value = rig.preview()
+    assert isinstance(value, Prepared), value
+    assert value.new_errors[0].balance == PreviewBalance("100.00", "95.00", "USD")
+
+
 @pytest.mark.parametrize(
     "bad",
     [
@@ -461,6 +482,10 @@ def test_a_ledger_that_keeps_moving_is_ledger_changing_after_three_tries(make: A
         pytest.param(refused("load", "x") | {"net_effect": [DELTA]}, id="refused with a net effect"),
         pytest.param(MOVED | {"entries": list[object]()}, id="moved with an entry list"),
         pytest.param(stale("not_fresh", None) | {"entries": [ENTRY]}, id="stale with entries"),
+        # S0239 round 1 (verifier V1, INV-22): numbers only on a BalanceError that names its account and date
+        pytest.param(answer(new_errors=[NUMBERED | {"type": "ValidationError"}]), id="numbers on another error"),
+        pytest.param(answer(new_errors=[NUMBERED | {"account": None}]), id="numbers on an error with no account"),
+        pytest.param(answer(new_errors=[NUMBERED | {"date": None}]), id="numbers on an error with no date"),
     ],
 )
 def test_an_answer_that_does_not_hold_together_is_internal(make: Any, bad: dict[str, object]) -> None:

@@ -84,6 +84,13 @@ def _digits(number: Decimal) -> int:
     return len(number.as_tuple().digits) if number.is_finite() else 0
 
 
+def may_be_rounded(number: Decimal) -> bool:
+    """Whether `number` may be the result of Beancount's arithmetic rounding (S0239, finance red team F1): a result
+    its 28-digit context rounded has exactly 28 digits in its coefficient, so a number with 28 or more may have been
+    rounded and one with fewer was not (a number that is not finite counts as rounded)."""
+    return not number.is_finite() or _digits(number) >= DIGITS
+
+
 def _significant(number: Decimal) -> int:
     """Digits of the value, trailing zeros not counted (`1.000` has 1)."""
     return _digits(number.normalize(_NORMAL)) if number.is_finite() else 0

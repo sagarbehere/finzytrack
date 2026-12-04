@@ -131,9 +131,9 @@ class RecordedBreak(BaseModel, frozen=True, extra="forbid"):
     account: Untrusted
     date: CivilDate
     commodity: Untrusted
-    expected: Money
-    actual: Money
-    off_by: Money
+    expected: Money | None
+    actual: Money | None
+    off_by: Money | None
 
 
 class ChangedFile(BaseModel, frozen=True, extra="forbid"):

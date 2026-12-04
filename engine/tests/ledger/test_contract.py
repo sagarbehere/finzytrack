@@ -605,15 +605,99 @@ def test_copies_of_one_assertion_that_disagree_give_no_numbers(tmp_path: Path) -
     assert e.balance is None
 
 
-def test_numbers_that_cannot_be_exact_refuse_the_step(tmp_path: Path) -> None:
-    """An assertion written with 63 decimal places: Beancount's difference is rounded to its 28 digits, and the
-    balance it implies needs 65 digits, past the mirror's exact context: the step refuses (INV-06, INV-22), never a
-    rounded number."""
-    root, current = ledger(tmp_path)
-    tiny = "0." + "0" * 62 + "1"
-    refused(
-        prep(root, current, [pr.InsertReq(f"2024-01-20 balance Assets:Cash  {tiny} USD\n", root)]), "errors", "fault"
+BIG = "1234567890123456789012345678.99"  # 30 significant digits: past Beancount's 28
+
+
+@pytest.mark.parametrize(
+    ("text", "assertion", "expected"),
+    [
+        pytest.param(
+            "",
+            "2024-01-20 balance Assets:Cash  0." + "0" * 62 + "1 USD\n",
+            "0." + "0" * 62 + "1",
+            id="an amount of 63 decimal places: Beancount's difference is cut",
+        ),
+        pytest.param(
+            '2024-01-02 * "Fund"\n  Assets:Bank  ' + BIG + " USD\n  Expenses:Food  -" + BIG + " USD\n",
+            "2024-01-31 balance Assets:Bank  " + BIG + " USD\n",
+            BIG,
+            id="a 30-digit balance: Beancount's running sum is cut (finance F1)",
+        ),
+    ],
+)
+def test_numbers_beancount_may_have_rounded_are_withheld_never_shown_rounded(
+    tmp_path: Path, text: str, assertion: str, expected: str
+) -> None:
+    """S0239 round 1 (finance red team F1, INV-06): Beancount computes the balance and its difference in its 28-digit
+    context, so with 28 digits or more they may be rounded (a 60.00 payment would show "off by -59.99"). The error
+    keeps the assertion's amount, which names it for the guard, and carries no balance: never a rounded number."""
+    root, current = ledger(tmp_path, {"main.beancount": MAIN + text + assertion})
+    payment = '2024-01-10 * "Shop" "rent"\n  Expenses:Food  60.00 USD\n  Assets:Bank  -60.00 USD\n'
+    out = ok(prep(root, current, [pr.InsertReq(payment if text else SNACK, root)]))
+    [e] = [n for n in out.new_errors if n.balance is not None and n.balance.expected == expected]
+    assert e.balance == contract.BalanceOff(expected=expected, actual=None, commodity="USD")
+
+
+def test_28_digits_are_enough_to_withhold_the_numbers(tmp_path: Path) -> None:
+    """A balance of 28 significant digits: Beancount rounds the 60.01 payment's result (…507.79 becomes …507.8), so
+    28 digits, not only more, withhold the numbers (S0239 round 1)."""
+    big = "123456789012345678901234567.8"  # 28 significant digits
+    fund = '2024-01-02 * "Fund"\n  Assets:Bank  ' + big + " USD\n  Expenses:Food  -" + big + " USD\n"
+    root, current = ledger(
+        tmp_path, {"main.beancount": MAIN + fund + "2024-01-31 balance Assets:Bank  " + big + " USD\n"}
     )
+    rent = '2024-01-10 * "Shop" "rent"\n  Expenses:Food  60.01 USD\n  Assets:Bank  -60.01 USD\n'
+    out = ok(prep(root, current, [pr.InsertReq(rent, root)]))
+    [e] = [n for n in out.new_errors if n.account == "Assets:Bank"]
+    assert e.balance == contract.BalanceOff(expected=big, actual=None, commodity="USD")
+
+
+def with_difference(diff: str) -> Callable[[str, Mapping[str, bytes], Any], overlay.LoadResult]:
+    """The candidate's load with the failing assertion's difference replaced by `diff` (Beancount's field), to reach
+    each digit check on its own."""
+
+    def load(r: str, c: Mapping[str, bytes], policy: Any) -> overlay.LoadResult:
+        out = overlay.load(r, c, policy)
+        assert isinstance(out, overlay.Loaded), out
+        entries = [
+            e._replace(diff_amount=Amount(Decimal(diff), "USD"))
+            if isinstance(e, data.Balance) and e.diff_amount is not None
+            else e
+            for e in out.entries
+        ]
+        return dataclasses.replace(out, entries=entries)
+
+    return load
+
+
+@pytest.mark.parametrize(
+    ("diff", "why"),
+    [
+        pytest.param("14.49999999999999999999999999", "a 28-digit difference whose sum is short", id="the difference"),
+        pytest.param("1E+30", "a 1-digit difference whose sum has 31 digits", id="the balance"),
+    ],
+)
+def test_each_number_with_28_digits_withholds_them(tmp_path: Path, diff: str, why: str) -> None:
+    """The amount (-14.50), Beancount's difference and the balance are each asked: a difference that may be rounded
+    withholds the numbers even when the balance it gives is short, and a balance with 28 digits or more does too."""
+    root, current = ledger(tmp_path)
+    out = ok(prep(root, current, [pr.InsertReq(SNACK, root)], load=with_difference(diff)))
+    [e] = out.new_errors
+    assert e.balance == contract.BalanceOff(expected="-14.50", actual=None, commodity="USD"), why
+
+
+def test_an_assertion_in_a_currency_its_account_does_not_take_carries_its_numbers_on_both_errors(
+    tmp_path: Path,
+) -> None:
+    """S0239 round 1 (verifier V4): Beancount reports the currency and still checks the amount (0 EUR held against
+    5.00 EUR asserted), so both of the assertion's errors carry its numbers; the guard lists it once."""
+    root, current = ledger(tmp_path)
+    out = ok(prep(root, current, [pr.InsertReq("2024-01-20 balance Assets:Bank  5.00 EUR\n", root)]))
+    assert sorted(e.message.split(":")[0] for e in out.new_errors) == [
+        "Balance failed for 'Assets",
+        "Invalid currency 'EUR' for Balance directive",
+    ]
+    assert {e.balance for e in out.new_errors} == {contract.BalanceOff(expected="5.00", actual="0.00", commodity="EUR")}
 
 
 BROKER = "".join(

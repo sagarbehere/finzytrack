@@ -608,10 +608,11 @@ Number = Annotated[str, Field(pattern=r"^-?[0-9]+(\.[0-9]+)?$")]
 class PreviewBalance(Message):
     """A failed balance assertion's numbers (version 4, S0239; `ledger.contract.BalanceOff`): the assertion's own
     amount, the balance Beancount computed for it (the account and its children at the start of its day) and their
-    commodity. Example: `{expected: "-14.50", actual: "-19.50", commodity: "USD"}`, off by -5.00 USD."""
+    commodity. Example: `{expected: "-14.50", actual: "-19.50", commodity: "USD"}`, off by -5.00 USD. `actual` is
+    null when Beancount's 28 digits may have rounded the numbers (S0239 round 1): never a rounded balance."""
 
     expected: Number
-    actual: Number
+    actual: Number | None
     commodity: str = Field(min_length=1)
 
 

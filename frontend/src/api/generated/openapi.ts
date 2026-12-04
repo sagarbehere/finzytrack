@@ -802,7 +802,9 @@ export interface components {
          *     acknowledge), the assertion's account, date and commodity, `expected` (the assertion's amount: what the statement
          *     said, which the books matched), `actual` (the balance after the change, as Beancount computes it: the account and
          *     its sub-accounts at the start of that day) and `off_by` (`actual - expected`). Example: `{account:
-         *     Assets:Checking, date: 2026-11-30, commodity: EUR, expected: 4210.00, actual: 4150.00, off_by: -60.00}`.
+         *     Assets:Checking, date: 2026-11-30, commodity: EUR, expected: 4210.00, actual: 4150.00, off_by: -60.00}`. The three
+         *     amounts are null together when Beancount's 28 digits may have rounded them (S0239 round 1): the assertion is listed
+         *     with no numbers, never rounded ones. The account and commodity are the ledger's text (untrusted, INV-09).
          */
         BrokenBalanceItem: {
             /** Account */
@@ -810,25 +812,27 @@ export interface components {
                 readonly __ftBrand: 'UntrustedText';
             };
             /** Actual */
-            actual: string & {
+            actual: (string & {
                 readonly __ftBrand: 'Money';
-            };
+            }) | null;
             /** Commodity */
-            commodity: string;
+            commodity: string & {
+                readonly __ftBrand: 'UntrustedText';
+            };
             /** Date */
             date: string & {
                 readonly __ftBrand: 'CivilDate';
             };
             /** Expected */
-            expected: string & {
+            expected: (string & {
                 readonly __ftBrand: 'Money';
-            };
+            }) | null;
             /** Key */
             key: string;
             /** Off By */
-            off_by: string & {
+            off_by: (string & {
                 readonly __ftBrand: 'Money';
-            };
+            }) | null;
         };
         /** BusyError */
         BusyError: {
@@ -2651,9 +2655,9 @@ export interface components {
                 readonly __ftBrand: 'UntrustedText';
             };
             /** Actual */
-            actual: string & {
+            actual: (string & {
                 readonly __ftBrand: 'Money';
-            };
+            }) | null;
             /** Commodity */
             commodity: string & {
                 readonly __ftBrand: 'UntrustedText';
@@ -2663,15 +2667,15 @@ export interface components {
                 readonly __ftBrand: 'CivilDate';
             };
             /** Expected */
-            expected: string & {
+            expected: (string & {
                 readonly __ftBrand: 'Money';
-            };
+            }) | null;
             /** Key */
             key: string;
             /** Off By */
-            off_by: string & {
+            off_by: (string & {
                 readonly __ftBrand: 'Money';
-            };
+            }) | null;
         };
         /**
          * RecordedDelta
