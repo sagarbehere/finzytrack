@@ -652,6 +652,49 @@ def test_28_digits_are_enough_to_withhold_the_numbers(tmp_path: Path) -> None:
     assert e.balance == contract.BalanceOff(expected=big, actual=None, commodity="USD")
 
 
+def test_27_digits_are_shown_exactly(tmp_path: Path) -> None:
+    """S0239 round 2 (finance F-R2-2; must pass beside the 28-digit cases): a reconciled balance of 27 significant
+    digits and a 60.00 payment are below Beancount's 28, so the numbers are exact and shown."""
+    big = "1234567890123456789012345.67"  # 27 significant digits
+    fund = '2024-01-02 * "Fund"\n  Assets:Bank  ' + big + " USD\n  Expenses:Food  -" + big + " USD\n"
+    root, current = ledger(
+        tmp_path, {"main.beancount": MAIN + fund + "2024-01-31 balance Assets:Bank  " + big + " USD\n"}
+    )
+    rent = '2024-01-10 * "Shop" "rent"\n  Expenses:Food  60.00 USD\n  Assets:Bank  -60.00 USD\n'
+    out = ok(prep(root, current, [pr.InsertReq(rent, root)]))
+    [e] = [n for n in out.new_errors if n.account == "Assets:Bank"]
+    assert e.balance == contract.BalanceOff(expected=big, actual="1234567890123456789012285.67", commodity="USD")
+
+
+PEAK = "".join(
+    [
+        'option "operating_currency" "USD"\n',
+        "2024-01-01 open Assets:Cash\n",
+        "2024-01-01 open Expenses:Food\n",
+        "2024-01-01 open Equity:Open\n",
+        '2024-01-02 * "fund"\n  Assets:Cash  1234567890123456789012345678.99 USD\n',
+        "  Equity:Open  -1234567890123456789012345678.99 USD\n",
+        '2024-01-02 * "x"\n  Expenses:Food  0.01 USD\n  Assets:Cash  -0.01 USD\n',
+        '2024-01-03 * "x"\n  Expenses:Food  1234567890123456789012345600 USD\n',
+        "  Assets:Cash  -1234567890123456789012345600 USD\n",
+        "2024-01-31 balance Assets:Cash 78.98 ~ 0.05 USD\n",
+    ]
+)
+
+
+def test_a_running_sum_that_passed_28_digits_gives_beancounts_rounded_balance(tmp_path: Path) -> None:
+    """Stated limit, pinned (S0239 round 2, finance F-R2-1; the orchestrator's ruling: kept, BL-0408): the cash went
+    past 28 digits and came back to 78.98; Beancount's running sum lost the cent there, so the balance it reports
+    after a 10.00 payment is its rounded one, and the numbers are short enough to be shown. A fix (a running-sum check)
+    changes this expected output on purpose."""
+    root, current = ledger(tmp_path, {"main.beancount": PEAK})
+    pay = '2024-01-20 * "x"\n  Expenses:Food  10.00 USD\n  Assets:Cash  -10.00 USD\n'
+    out = ok(prep(root, current, [pr.InsertReq(pay, root)]))
+    [e] = [n for n in out.new_errors if n.account == "Assets:Cash"]
+    # the true balance is 68.98 (off by -10.00); Beancount's running sum rounded 1234…678.98 to 1234…679.0
+    assert e.balance == contract.BalanceOff(expected="78.98", actual="69.00", commodity="USD")
+
+
 def with_difference(diff: str) -> Callable[[str, Mapping[str, bytes], Any], overlay.LoadResult]:
     """The candidate's load with the failing assertion's difference replaced by `diff` (Beancount's field), to reach
     each digit check on its own."""
