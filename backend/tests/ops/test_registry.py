@@ -16,7 +16,7 @@ from pydantic import BaseModel, ConfigDict, Field
 
 from app.domain.errors import DomainError
 from app.main import REGISTRY
-from app.ops.op import WORKSPACE_ERRORS, NoInput, Op, propose, query
+from app.ops.op import WORKSPACE_ERRORS, NoInput, Op, apply, propose, query
 from app.ops.registry import Registry, RegistryError, registry_problems
 from app.platform.errors import ErrorCode
 
@@ -150,10 +150,30 @@ def test_a_version_below_one_is_refused(version: int) -> None:
     assert "a version is 1 or more" in problems(op(version=version))
 
 
-@pytest.mark.parametrize("kind", ["stage", "apply"])
-def test_a_stage_or_an_apply_is_refused_until_its_first_operation(kind: Any) -> None:
-    declared = Op("area.verb", 1, kind, "ledger", "s", NoInput, Out, (), run)
+def test_a_stage_is_refused_until_its_first_operation() -> None:
+    declared = Op("area.verb", 1, "stage", "ledger", "s", NoInput, Out, (), run)
     assert "not served before its first operation" in problems(declared)
+
+
+@pytest.mark.parametrize("name", ["area.verb", "changes.apply_v2", "changes.applyx", "change.apply", "changes.get"])
+def test_an_apply_other_than_changes_apply_is_refused(name: str) -> None:
+    """S0238 (shared-layer §2.1: "`apply`: only `changes.apply`"): the one way a ledger is written."""
+    declared = Op(name, 1, "apply", "ledger", "s", NoInput, Out, (), run)
+    assert "only changes.apply is an apply" in problems(declared)
+
+
+def test_changes_apply_is_served_as_the_one_apply() -> None:
+    declared = apply(
+        name="changes.apply", version=1, scope="ledger", summary="s", input=NoInput, output=Out, errors=(), run=run
+    )
+    assert registry_problems((declared,)) == []
+    assert (declared.kind, declared.method, declared.writes, declared.idempotent) == ("apply", "POST", "ledger", True)
+
+
+def test_the_products_registry_has_exactly_one_apply() -> None:
+    from app.main import REGISTRY
+
+    assert [o.name for o in REGISTRY.ops if o.kind == "apply"] == ["changes.apply"]
 
 
 def test_a_propose_is_served_since_s0236() -> None:
@@ -284,6 +304,8 @@ def test_every_problem_is_listed_at_once() -> None:
 def test_the_products_registry_holds_the_shared_layers_first_operations() -> None:
     assert sorted(o.name for o in REGISTRY.ops) == [
         "accounts.list",
+        "changes.apply",
+        "changes.get",
         "ledger.errors",
         "query.schema",
         "query.sql",

@@ -33,3 +33,7 @@ SHELL_STAND_IN: Final = "the stand-in engine is a shell script"
 RESOLVED_CASE: Final = (
     "Windows' `resolve` gives an existing folder its own spelling, so `BUILD/` there is the ignored `build/` itself"
 )
+TRAIL_POSIX: Final = (
+    "the activity trail's files are POSIX only (S0238): on Windows the writer refuses (`TRAIL_UNAVAILABLE`, nothing "
+    "saved) until BL-0407 builds it with ADR-0069's rules; the refusal is pinned on POSIX with the platform patched"
+)

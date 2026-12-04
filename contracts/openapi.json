@@ -400,6 +400,18 @@
             "title": "Postings",
             "type": "array"
           },
+          "reason": {
+            "anyOf": [
+              {
+                "maxLength": 1000,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Reason"
+          },
           "tags": {
             "items": {
               "type": "string"
@@ -926,6 +938,64 @@
         ],
         "type": "string"
       },
+      "Applied": {
+        "additionalProperties": false,
+        "description": "The apply's answer: the change's id (its address in the activity trail) and its status.",
+        "properties": {
+          "change_id": {
+            "title": "Change Id",
+            "type": "string"
+          },
+          "status": {
+            "enum": [
+              "queued",
+              "pending",
+              "applied",
+              "not_applied",
+              "unknown"
+            ],
+            "title": "Status",
+            "type": "string"
+          }
+        },
+        "required": [
+          "change_id",
+          "status"
+        ],
+        "title": "Applied",
+        "type": "object"
+      },
+      "ApplyInput": {
+        "additionalProperties": false,
+        "description": "Which kept plan to save: its id, the preview hash the caller was shown, and the keys of the new errors it accepts\n(exactly the plan's, or none when it has none: `ACK_REQUIRED`, `ACK_UNEXPECTED`).",
+        "properties": {
+          "acknowledged_error_keys": {
+            "items": {
+              "type": "string"
+            },
+            "maxItems": 1000,
+            "title": "Acknowledged Error Keys",
+            "type": "array"
+          },
+          "plan_id": {
+            "maxLength": 128,
+            "minLength": 1,
+            "title": "Plan Id",
+            "type": "string"
+          },
+          "preview_hash": {
+            "pattern": "^[0-9a-f]{64}$",
+            "title": "Preview Hash",
+            "type": "string"
+          }
+        },
+        "required": [
+          "plan_id",
+          "preview_hash"
+        ],
+        "title": "ApplyInput",
+        "type": "object"
+      },
       "BlockedFile": {
         "description": "A file the blocking journal names, as its try saw it (Show both, Show it): `created` the save was creating it,\n`reachable` its folder was looked into, `now` what stands there, `kept` the kept copies beside it.",
         "properties": {
@@ -1226,6 +1296,57 @@
         "title": "CallerNotAllowedError",
         "type": "object"
       },
+      "ChangeAnswer": {
+        "additionalProperties": false,
+        "description": "`changes.get`'s answer: the status, the code that said \"not applied\" (else null), and the record (null when there\nis none, or it cannot be read).",
+        "properties": {
+          "change": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ChangeRecord"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "change_id": {
+            "title": "Change Id",
+            "type": "string"
+          },
+          "code": {
+            "anyOf": [
+              {
+                "type": "string",
+                "x-ft-type": "UntrustedText"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Code"
+          },
+          "status": {
+            "enum": [
+              "queued",
+              "pending",
+              "applied",
+              "not_applied",
+              "unknown"
+            ],
+            "title": "Status",
+            "type": "string"
+          }
+        },
+        "required": [
+          "change_id",
+          "status",
+          "code",
+          "change"
+        ],
+        "title": "ChangeAnswer",
+        "type": "object"
+      },
       "ChangeNotSavedDetails": {
         "description": "A save that did not happen, and why (engine-jobs §6.1 step 8's refusals, §6.4, §6.6, §11; S0063). `path`: the\nfile it is about (an I/O error's file); `folder` and `acl_entry`: for `permission`, the folder and the ACL entry\n(in `chmod`'s words, no subject) that stop it, for `linked_folder` the link in place of the save's own folder, for\n`folder_appeared` the folder that appeared, for `app_folder_missing` the app's folder, for `outside_folder` the test\ncopy's folder the save is confined to (`path`: the file that led out of it, when known), for an `io_error` with no\n`path` the network share's folder whose sync refused it (S0148, BL-0306); `unchanged`: every file\nthe save would write was hashed again and equals its bytes before the save (only then may the user read \"Your\nledger is unchanged\"); `changed`: the first file that re-hash found not at those bytes (None when none was found,\nor when it could not read a file; S0100, BL-0163 (b)). The UI words each reason\n(`app.platform.engine_jobs.save_text.not_saved_text`).",
         "properties": {
@@ -1429,6 +1550,150 @@
           "correlation_id"
         ],
         "title": "ChangeOutcomeUnknownError",
+        "type": "object"
+      },
+      "ChangeRecord": {
+        "additionalProperties": false,
+        "description": "A change's record in the activity trail (shared-layer §3.1), as it was written before its save.",
+        "properties": {
+          "accounts": {
+            "items": {
+              "type": "string",
+              "x-ft-type": "UntrustedText"
+            },
+            "title": "Accounts",
+            "type": "array"
+          },
+          "acknowledged_error_keys": {
+            "items": {
+              "type": "string",
+              "x-ft-type": "UntrustedText"
+            },
+            "title": "Acknowledged Error Keys",
+            "type": "array"
+          },
+          "applier": {
+            "$ref": "#/components/schemas/Party"
+          },
+          "at": {
+            "format": "date-time",
+            "title": "At",
+            "type": "string"
+          },
+          "entries": {
+            "anyOf": [
+              {
+                "items": {
+                  "$ref": "#/components/schemas/ProposalEntry"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Entries"
+          },
+          "files": {
+            "items": {
+              "$ref": "#/components/schemas/ChangedFile"
+            },
+            "title": "Files",
+            "type": "array"
+          },
+          "mutator": {
+            "title": "Mutator",
+            "type": "string",
+            "x-ft-type": "UntrustedText"
+          },
+          "net_effect": {
+            "items": {
+              "$ref": "#/components/schemas/NetEffect"
+            },
+            "title": "Net Effect",
+            "type": "array"
+          },
+          "op": {
+            "title": "Op",
+            "type": "string",
+            "x-ft-type": "UntrustedText"
+          },
+          "plan_id": {
+            "title": "Plan Id",
+            "type": "string",
+            "x-ft-type": "UntrustedText"
+          },
+          "preview_hash": {
+            "title": "Preview Hash",
+            "type": "string",
+            "x-ft-type": "UntrustedText"
+          },
+          "proposer": {
+            "$ref": "#/components/schemas/Party"
+          },
+          "reason": {
+            "anyOf": [
+              {
+                "type": "string",
+                "x-ft-type": "UntrustedText"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Reason"
+          },
+          "summary": {
+            "title": "Summary",
+            "type": "string",
+            "x-ft-type": "UntrustedText"
+          }
+        },
+        "required": [
+          "at",
+          "proposer",
+          "applier",
+          "reason",
+          "summary",
+          "op",
+          "mutator",
+          "files",
+          "entries",
+          "accounts",
+          "net_effect",
+          "acknowledged_error_keys",
+          "plan_id",
+          "preview_hash"
+        ],
+        "title": "ChangeRecord",
+        "type": "object"
+      },
+      "ChangedFile": {
+        "additionalProperties": false,
+        "description": "A file the change writes, with the SHA-256 of its bytes before and after.",
+        "properties": {
+          "path": {
+            "title": "Path",
+            "type": "string",
+            "x-ft-type": "UntrustedText"
+          },
+          "post_sha": {
+            "title": "Post Sha",
+            "type": "string",
+            "x-ft-type": "UntrustedText"
+          },
+          "pre_sha": {
+            "title": "Pre Sha",
+            "type": "string",
+            "x-ft-type": "UntrustedText"
+          }
+        },
+        "required": [
+          "path",
+          "pre_sha",
+          "post_sha"
+        ],
+        "title": "ChangedFile",
         "type": "object"
       },
       "CommodityTotal": {
@@ -2384,6 +2649,22 @@
         "title": "EntryPosting",
         "type": "object"
       },
+      "Envelope_Applied_": {
+        "properties": {
+          "data": {
+            "$ref": "#/components/schemas/Applied"
+          },
+          "meta": {
+            "$ref": "#/components/schemas/Meta"
+          }
+        },
+        "required": [
+          "data",
+          "meta"
+        ],
+        "title": "Envelope[Applied]",
+        "type": "object"
+      },
       "Envelope_BootData_": {
         "properties": {
           "data": {
@@ -2398,6 +2679,22 @@
           "meta"
         ],
         "title": "Envelope[BootData]",
+        "type": "object"
+      },
+      "Envelope_ChangeAnswer_": {
+        "properties": {
+          "data": {
+            "$ref": "#/components/schemas/ChangeAnswer"
+          },
+          "meta": {
+            "$ref": "#/components/schemas/Meta"
+          }
+        },
+        "required": [
+          "data",
+          "meta"
+        ],
+        "title": "Envelope[ChangeAnswer]",
         "type": "object"
       },
       "Envelope_CurrentData_": {
@@ -2652,6 +2949,7 @@
                 "REQUEST_TOO_LARGE": "#/components/schemas/RequestTooLargeError",
                 "ROUTE_NOT_FOUND": "#/components/schemas/RouteNotFoundError",
                 "SWITCH_BROKEN": "#/components/schemas/SwitchBrokenError",
+                "TRAIL_UNAVAILABLE": "#/components/schemas/TrailUnavailableError",
                 "UNPROMOTED_MUTATOR_ON_REAL_LEDGER": "#/components/schemas/UnpromotedMutatorOnRealLedgerError",
                 "VALIDATION_FAILED": "#/components/schemas/ValidationFailedError",
                 "WORKSPACE_NOT_OPEN": "#/components/schemas/WorkspaceNotOpenError",
@@ -2746,6 +3044,9 @@
               },
               {
                 "$ref": "#/components/schemas/PreviewStaleError"
+              },
+              {
+                "$ref": "#/components/schemas/TrailUnavailableError"
               },
               {
                 "$ref": "#/components/schemas/UnpromotedMutatorOnRealLedgerError"
@@ -4573,6 +4874,52 @@
         "title": "Page[TransactionBlock]",
         "type": "object"
       },
+      "Party": {
+        "additionalProperties": false,
+        "description": "Who proposed or applied a change: the window, an outside agent or the assistant, with its name as it claimed it\nand its conversation, if any.",
+        "properties": {
+          "client": {
+            "anyOf": [
+              {
+                "type": "string",
+                "x-ft-type": "UntrustedText"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Client"
+          },
+          "conversation": {
+            "anyOf": [
+              {
+                "type": "string",
+                "x-ft-type": "UntrustedText"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Conversation"
+          },
+          "kind": {
+            "enum": [
+              "window",
+              "agent",
+              "assistant"
+            ],
+            "title": "Kind",
+            "type": "string"
+          }
+        },
+        "required": [
+          "kind",
+          "client",
+          "conversation"
+        ],
+        "title": "Party",
+        "type": "object"
+      },
       "PausedReason": {
         "enum": [
           "unfinished_save",
@@ -6350,6 +6697,76 @@
         "title": "SwitchWorkspace",
         "type": "object"
       },
+      "TrailUnavailableError": {
+        "properties": {
+          "class": {
+            "const": "unavailable",
+            "title": "Class",
+            "type": "string"
+          },
+          "code": {
+            "const": "TRAIL_UNAVAILABLE",
+            "title": "Code",
+            "type": "string"
+          },
+          "correlation_id": {
+            "title": "Correlation Id",
+            "type": "string"
+          },
+          "data_safe": {
+            "title": "Data Safe",
+            "type": "boolean"
+          },
+          "details": {
+            "title": "Details",
+            "type": "null"
+          },
+          "issues": {
+            "items": {
+              "$ref": "#/components/schemas/Issue"
+            },
+            "title": "Issues",
+            "type": "array"
+          },
+          "message": {
+            "title": "Message",
+            "type": "string"
+          },
+          "next_step": {
+            "title": "Next Step",
+            "type": "string"
+          },
+          "retry_after_ms": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Retry After Ms"
+          },
+          "retryable": {
+            "title": "Retryable",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "code",
+          "class",
+          "message",
+          "data_safe",
+          "next_step",
+          "issues",
+          "retryable",
+          "retry_after_ms",
+          "details",
+          "correlation_id"
+        ],
+        "title": "TrailUnavailableError",
+        "type": "object"
+      },
       "TransactionBlock": {
         "description": "One transaction and all its postings. `id` is the mirror's `transaction_id`: stable for an unchanged entry, but\ntwo transactions may share it (BL-0059) and an edit may change it. `key_digest` names the entry as written (the\ndigest a proposal's entries carry); `unbalanced` is null when the transaction balances, else the commodities it is\noff in (an empty list when Beancount reports it and no commodity is beyond its tolerance here).",
         "properties": {
@@ -8064,6 +8481,108 @@
         "x-ft-writes": "none"
       }
     },
+    "/api/w/{ws}/ops/changes.apply": {
+      "post": {
+        "operationId": "changes_apply",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "ws",
+            "required": true,
+            "schema": {
+              "title": "Ws",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ApplyInput"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Envelope_Applied_"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "An error, in the envelope (ARCHITECTURE.md §6)."
+          }
+        },
+        "summary": "Apply a plan a propose tool made, naming its plan_id and preview_hash, and the keys of its new ledger errors to save anyway. Every applied change is recorded with its reason in Finzytrack's activity list.",
+        "x-ft-scope": "ledger",
+        "x-ft-writes": "ledger"
+      }
+    },
+    "/api/w/{ws}/ops/changes.get": {
+      "get": {
+        "operationId": "changes_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "ws",
+            "required": true,
+            "schema": {
+              "title": "Ws",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "change_id",
+            "required": true,
+            "schema": {
+              "pattern": "^[0-9a-z][0-9a-z-]{0,63}$",
+              "title": "Change Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Envelope_ChangeAnswer_"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "An error, in the envelope (ARCHITECTURE.md §6)."
+          }
+        },
+        "summary": "What became of a change changes_apply answered: its status (queued, pending, applied, not_applied, unknown) and its record: who proposed and applied it, why, and what it changed.",
+        "x-ft-scope": "ledger",
+        "x-ft-writes": "none"
+      }
+    },
     "/api/w/{ws}/ops/ledger.errors": {
       "get": {
         "operationId": "ledger_errors",
@@ -8214,7 +8733,7 @@
             "description": "An error, in the envelope (ARCHITECTURE.md §6)."
           }
         },
-        "summary": "Propose adding one transaction. Nothing is written: the answer is a plan with its diff, net effect and any new ledger errors. Applying a plan is not offered yet.",
+        "summary": "Propose adding one transaction. Nothing is written: the answer is a plan with its diff, net effect and any new ledger errors. changes_apply applies it by naming plan_id and preview_hash.",
         "x-ft-scope": "ledger",
         "x-ft-writes": "none"
       }

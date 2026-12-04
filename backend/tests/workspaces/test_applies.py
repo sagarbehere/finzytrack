@@ -1,0 +1,587 @@
+"""Applying a kept plan with its record in the activity trail (`app.workspaces.applies`; S0238; shared-layer §2.4 item
+4, §3.1, §3.2; ADR-0073 decision 3; INV-13, INV-01, INV-22; BL-0013, BL-0268), over the fake engine with a real
+scheduler (`tests/workspaces/test_writes.py`'s rig) and an in-memory trail.
+
+Written from the spec: the confirm's checks run as they are; a change id is allocated and claimed; in the save job,
+after the plan is taken, the pending record is written **before** the save, and a failed pending write saves nothing
+(`TRAIL_UNAVAILABLE`); the outcome is recorded at the job's end; the answer is `{change_id, status}`; a repeat apply
+answers the same change's id and status, never a blind "succeeded" (T1); `changes.get`'s status follows the module's
+rule. Each must-not-pass case shows that no `save` reached the engine (the save is the only op that writes a ledger
+file) and what the trail holds.
+"""
+
+from __future__ import annotations
+
+import dataclasses
+import threading
+from collections.abc import Iterator
+from datetime import UTC, datetime
+from pathlib import Path
+from typing import Any
+
+import pytest
+
+from app.domain.errors import DomainError
+from app.platform.adapters.app_folder import AppFolder
+from app.platform.adapters.trail_files import TrailFiles
+from app.platform.engine import PreviewDelta, PreviewPosting, PreviewSplice
+from app.platform.engine_jobs.queue import JobSpec
+from app.platform.engine_jobs.save import NotDone, Saved
+from app.platform.engine_jobs.scheduler import JobTicket, WorkResult
+from app.platform.errors import ChangeNotSavedDetails, EngineStoppedDetails, ErrorCode, WritesPausedDetails, error
+from app.platform.plans import Binding, PlanCaller, PlanId, PreviewHash
+from app.platform.trail import (
+    OutcomeRecord,
+    PendingRecord,
+    TrailRead,
+    TrailUnavailableError,
+    Unreadable,
+)
+from app.workspaces.applies import Applied, ChangeMemory, WorkspaceApplies, no_mark, settled_of
+from app.workspaces.open_record import OpenedLedger
+from app.workspaces.writes import CopyMark, Previewed, submit_preview
+from tests.platform.test_trail import pending
+from tests.workspaces.test_writes import (
+    DEADLINE,
+    KEY_A,
+    MUTATOR,
+    SAVED,
+    W1,
+    Rig,
+    mark,
+    sha,
+    threading_wait,
+)
+
+pytestmark = [pytest.mark.inv("INV-13"), pytest.mark.inv("INV-01")]
+
+AGENT = PlanCaller("agent", "Claude Desktop", "conv-1")
+WINDOW = PlanCaller("window")
+BINDING = Binding(op="transactions.add@1", proposer=AGENT, reason="lunch on Tuesday", summary="Add 1 transaction.")
+SPLICE = PreviewSplice(28, 28, "", '2026-01-02 note Assets:Cash "s0117"\n', 28)
+NET = [{"account": "Assets:Cash", "commodity": "USD", "delta": "-4.50"}]
+ENTRY = {
+    "change": "added",
+    "key_digest": "d" * 64,
+    "content_hash": "c" * 64,
+    "date": "2026-01-02",
+    "flag": "*",
+    "payee": "Cafe",
+    "narration": "Lunch",
+    "tags": [],
+    "links": [],
+    "postings": [
+        {"account": "Expenses:Food", "amount": "4.50", "commodity": "USD"},
+        {"account": "Assets:Cash", "amount": "-4.50", "commodity": "USD"},
+    ],
+    "old": None,
+}
+
+
+class FakeTrail:
+    """The trail's port in memory; each write sees how many saves the engine had run then (the order's proof)."""
+
+    def __init__(self, rig: Rig) -> None:
+        self.rig = rig
+        self.pending: dict[str, PendingRecord] = {}
+        self.outcomes: dict[str, OutcomeRecord] = {}
+        self.saves_at: dict[str, int] = {}
+        self.fail: set[str] = set()
+        self.raise_: set[str] = set()
+        self.hold = threading.Event()
+        self.hold.set()
+        self.unreadable: set[str] = set()
+
+    def write_pending(self, workspace: str, record: PendingRecord) -> None:
+        assert workspace == W1
+        self.hold.wait(DEADLINE)
+        if "pending" in self.raise_:
+            raise RuntimeError  # a bug of ours in the writer
+        if "pending" in self.fail:
+            raise TrailUnavailableError("ENOSPC")
+        self.saves_at["pending"] = self.rig.saves()
+        self.pending[record.change_id] = record
+
+    def write_outcome(self, workspace: str, record: OutcomeRecord) -> None:
+        if "outcome" in self.fail:
+            raise TrailUnavailableError("ENOSPC")
+        self.saves_at["outcome"] = self.rig.saves()
+        self.outcomes[record.change_id] = record
+
+    def read(self, workspace: str, change_id: str) -> TrailRead:
+        if change_id in self.unreadable:
+            return TrailRead(Unreadable(), None)
+        return TrailRead(self.pending.get(change_id), self.outcomes.get(change_id))
+
+
+class ApplyRig(Rig):
+    def __init__(self, tmp: Path) -> None:
+        super().__init__(tmp)
+        self.trail = FakeTrail(self)
+        self.memory = ChangeMemory()
+        self.marked = mark(self.folder)
+        self.applies = WorkspaceApplies(
+            self.services, self.trail, self.memory, tmp / "app", tmp / "cache", mark=self.mark_of
+        )
+        self.ledger = OpenedLedger(str(self.main), "lin1")
+
+    def mark_of(self, _key: str) -> CopyMark | None:
+        return self.marked
+
+    def answer_v3(self, **kw: Any) -> dict[str, object]:
+        fields: dict[str, Any] = {
+            "files": [
+                {
+                    "path": str(self.main),
+                    "pre": sha(self.before),
+                    "post": sha(self.after),
+                    "text": self.after,
+                    "pre_size": len(self.before.encode()),
+                    "splices": [{"start": 28, "end": 28, "old": "", "new": SPLICE.new, "at": 28}],
+                }
+            ],
+            "net_effect": NET,
+            "entries": [ENTRY],
+            **kw,
+        }
+        return self.answer(**fields)
+
+    def propose(self, answer: dict[str, object] | None = None, binding: Binding = BINDING) -> Previewed:
+        self.engine.scripted["preview"].append(answer if answer is not None else self.answer_v3())
+        ticket = submit_preview(self.services, self.target, self.generation, MUTATOR, {"edits": []}, binding)
+        assert isinstance(ticket, JobTicket)
+        out = ticket.wait(DEADLINE)
+        assert out is not None
+        value = getattr(out, "value", None)
+        assert isinstance(value, Previewed), out
+        return value
+
+    def apply(
+        self,
+        p: Previewed,
+        *,
+        acks: frozenset[str] = frozenset(),
+        preview_hash: str | None = None,
+        applier: PlanCaller = WINDOW,
+    ) -> Applied | DomainError:
+        return self.applies.apply(W1, self.ledger, p.plan_id, preview_hash or p.preview_hash, acks, applier)
+
+
+@pytest.fixture
+def rig(tmp_path: Path) -> Iterator[ApplyRig]:
+    r = ApplyRig(tmp_path)
+    yield r
+    r.jobs.close()
+
+
+def code(value: object) -> str:
+    assert isinstance(value, DomainError), value
+    return value.code
+
+
+# -- an apply that saves ----------------------------------------------------------------------------------------------
+
+
+def test_an_apply_records_the_change_before_its_save_and_its_outcome_after(rig: ApplyRig) -> None:
+    p = rig.propose()
+    rig.script_saved()
+    out = rig.apply(p, applier=WINDOW)
+    assert isinstance(out, Applied)
+    assert out.status == "applied"
+    assert rig.saves() == 1
+    assert rig.trail.saves_at == {"pending": 0, "outcome": 1}  # pending before the save, outcome after it
+    record = rig.trail.pending[out.change_id]
+    plan_files = [(str(rig.main), sha(rig.before), sha(rig.after), (SPLICE,))]
+    assert [(f.path, f.pre_sha, f.post_sha, f.splices) for f in record.files] == plan_files
+    assert (record.proposer, record.applier, record.reason, record.summary) == (
+        AGENT,
+        WINDOW,
+        "lunch on Tuesday",
+        "Add 1 transaction.",
+    )
+    assert (record.op, record.mutator, record.workspace, record.lineage) == ("transactions.add@1", MUTATOR, W1, "lin1")
+    assert record.accounts == ("Assets:Cash", "Expenses:Food")
+    assert record.net_effect == (PreviewDelta("Assets:Cash", "USD", "-4.50"),)
+    assert record.entries is not None
+    assert record.entries[0].content_hash == "c" * 64
+    assert record.entries[0].postings[0] == PreviewPosting("Expenses:Food", "4.50", "USD")
+    assert (record.plan_id, record.preview_hash) == (p.plan_id, p.preview_hash)
+    sent = [params for _, op, params in rig.engine.params if op == "save"]
+    assert record.journal_tag == f"s1-{sent[0]['job']}"  # the save's own record name (BL-0406 settles by it)
+    assert rig.trail.outcomes[out.change_id] == OutcomeRecord(out.change_id, record.at, "applied", None)
+    assert rig.applies.status(W1, out.change_id).status == "applied"
+
+
+def test_the_acknowledged_keys_are_recorded(rig: ApplyRig) -> None:
+    p = rig.propose(rig.answer_v3(new_errors=(KEY_A,)))
+    rig.script_saved()
+    out = rig.apply(p, acks=frozenset({KEY_A}))
+    assert isinstance(out, Applied)
+    assert rig.trail.pending[out.change_id].acknowledged == (KEY_A,)
+
+
+# -- the pending record guards the save -------------------------------------------------------------------------------
+
+
+@pytest.mark.parametrize("how", ["fail", "raise"])
+def test_a_pending_record_that_cannot_be_written_saves_nothing(rig: ApplyRig, how: str) -> None:
+    p = rig.propose()
+    rig.script_saved()
+    (rig.trail.fail if how == "fail" else rig.trail.raise_).add("pending")
+    out = rig.apply(p)
+    assert code(out) == ErrorCode.TRAIL_UNAVAILABLE
+    assert rig.saves() == 0
+    assert rig.trail.pending == {}
+    assert rig.trail.outcomes == {}
+    change_id, _ = rig.plans.change_of(W1, p.plan_id) or ("", "")
+    status = rig.applies.status(W1, change_id)
+    assert (status.status, status.code) == ("not_applied", ErrorCode.TRAIL_UNAVAILABLE)
+    again = rig.apply(p)  # a repeat names the same change, never a second save (T1)
+    assert again == Applied(change_id, "not_applied")
+    assert rig.saves() == 0
+
+
+def test_an_outcome_that_cannot_be_written_is_still_told_from_memory(rig: ApplyRig) -> None:
+    p = rig.propose()
+    rig.script_saved()
+    rig.trail.fail.add("outcome")
+    out = rig.apply(p)
+    assert isinstance(out, Applied)
+    assert out.status == "applied"
+    assert rig.trail.outcomes == {}
+    assert rig.applies.status(W1, out.change_id).status == "applied"
+    assert rig.apply(p) == out
+    # after a restart (no memory) the pending record alone cannot tell: unknown, never a guess (INV-22)
+    fresh = dataclasses.replace(rig.applies, memory=ChangeMemory())
+    assert fresh.status(W1, out.change_id).status == "unknown"
+
+
+# -- what each save answer records ------------------------------------------------------------------------------------
+
+
+def test_a_save_the_disk_refused_is_recorded_not_applied_with_its_code(rig: ApplyRig) -> None:
+    p = rig.propose()
+    rig.engine.scripted["save"].append({**SAVED, "outcome": "refused", "reason": "ledger_changed", "unchanged": True})
+    out = rig.apply(p)
+    assert code(out) == ErrorCode.LEDGER_EXTERNALLY_CHANGED  # the save's own answer, as the confirm's
+    ((change_id, outcome),) = rig.trail.outcomes.items()
+    assert (outcome.status, outcome.code) == ("not_applied", ErrorCode.LEDGER_EXTERNALLY_CHANGED)
+    assert rig.apply(p) == Applied(change_id, "not_applied")  # BL-0268 L2-F4: never "check your ledger" for it
+    assert rig.saves() == 1
+
+
+def test_a_journal_left_open_is_recorded_unknown(rig: ApplyRig) -> None:
+    p = rig.propose()
+    rig.engine.scripted["save"].append({**SAVED, "outcome": "not_saved", "reason": "io_error", "open_journal": True})
+    out = rig.apply(p)
+    assert code(out) == ErrorCode.WRITES_PAUSED
+    ((_, outcome),) = rig.trail.outcomes.items()
+    assert (outcome.status, outcome.code) == ("unknown", None)
+
+
+@pytest.mark.parametrize(
+    ("value", "settled"),
+    [
+        pytest.param(Saved(published=False), ("applied", None), id="saved"),
+        pytest.param(NotDone(error(ErrorCode.CHANGE_OUTCOME_UNKNOWN)), ("unknown", None), id="outcome unknown"),
+        pytest.param(
+            NotDone(error(ErrorCode.WRITES_PAUSED, WritesPausedDetails("unfinished_save", None))),
+            ("unknown", None),
+            id="this save's journal left open",
+        ),
+        pytest.param(
+            NotDone(error(ErrorCode.WRITES_PAUSED, WritesPausedDetails("earlier_unfinished", None))),
+            ("not_applied", ErrorCode.WRITES_PAUSED),
+            id="an earlier save's journal refused it first",
+        ),
+        pytest.param(
+            NotDone(
+                error(ErrorCode.CHANGE_NOT_SAVED, ChangeNotSavedDetails("engine_stopped", None, None, None, True, None))
+            ),
+            ("not_applied", ErrorCode.CHANGE_NOT_SAVED),
+            id="not saved",
+        ),
+        pytest.param(
+            NotDone(error(ErrorCode.ENGINE_STOPPED, EngineStoppedDetails(reason="crashed"))),
+            ("not_applied", ErrorCode.ENGINE_STOPPED),
+            id="before the gate",
+        ),
+        pytest.param(NotDone(error(ErrorCode.INTERNAL)), ("not_applied", ErrorCode.INTERNAL), id="refused, a bug"),
+        pytest.param(None, ("unknown", None), id="no value (a cancel of ours)"),
+        pytest.param(object(), ("unknown", None), id="a value of another kind"),
+    ],
+)
+def test_each_save_answer_records_what_it_says(value: object, settled: tuple[str, str | None]) -> None:
+    assert settled_of(value) == settled
+
+
+# -- a repeat, a race, a job that never started -----------------------------------------------------------------------
+
+
+def test_a_repeat_apply_answers_the_same_change_and_never_saves_again(rig: ApplyRig) -> None:
+    p = rig.propose()
+    rig.script_saved()
+    first = rig.apply(p)
+    rig.script_saved()
+    assert rig.apply(p) == first
+    rig.plans.workspace_closed()  # a retry after a switch away and back
+    rig.plans.workspace_opened(W1)
+    assert rig.apply(p) == first
+    assert rig.saves() == 1
+
+
+def test_a_repeat_with_another_hash_is_preview_stale(rig: ApplyRig) -> None:
+    p = rig.propose()
+    rig.script_saved()
+    assert isinstance(rig.apply(p), Applied)
+    assert code(rig.apply(p, preview_hash="0" * 64)) == ErrorCode.PREVIEW_STALE
+
+
+def test_a_second_apply_while_the_first_is_queued_names_the_first(rig: ApplyRig) -> None:
+    p = rig.propose()
+    busy = JobSpec(kind="bql", workspace=W1, waited_for=True, confirmed=False, owner="user")
+    blocker = rig.jobs.submit(busy, lambda ctx: WorkResult(ctx.call("block", {})))
+    assert isinstance(blocker, JobTicket)
+    threading_wait(lambda: "block" in [op for _, op in rig.engine.calls])
+    answers: list[Applied | DomainError] = []
+    first = threading.Thread(target=lambda: answers.append(rig.apply(p)))
+    first.start()
+    threading_wait(lambda: rig.plans.change_of(W1, p.plan_id) is not None)
+    change_id, _ = rig.plans.change_of(W1, p.plan_id) or ("", "")
+    assert rig.apply(p) == Applied(change_id, "queued")
+    assert rig.applies.status(W1, change_id).status == "queued"
+    rig.script_saved()
+    rig.engine.release()
+    first.join(DEADLINE)
+    assert answers == [Applied(change_id, "applied")]
+    assert rig.saves() == 1
+
+
+def test_a_change_whose_save_runs_is_pending(rig: ApplyRig) -> None:
+    p = rig.propose()
+    rig.trail.hold.clear()
+    rig.script_saved()
+    answers: list[Applied | DomainError] = []
+    worker = threading.Thread(target=lambda: answers.append(rig.apply(p)))
+    worker.start()
+    threading_wait(lambda: rig.plans.change_of(W1, p.plan_id) is not None and rig.plans.find(W1, p.plan_id) is None)
+    change_id, _ = rig.plans.change_of(W1, p.plan_id) or ("", "")
+    assert rig.applies.status(W1, change_id).status == "queued"  # taken, the record not yet written
+    rig.trail.hold.set()
+    worker.join(DEADLINE)
+    assert answers == [Applied(change_id, "applied")]
+
+
+def test_a_job_the_queue_refuses_leaves_the_plan_free_and_records_nothing(rig: ApplyRig) -> None:
+    p = rig.propose()
+    rig.jobs.workspace_closed()
+    assert code(rig.apply(p)) == ErrorCode.WORKSPACE_NOT_OPEN
+    assert rig.plans.change_of(W1, p.plan_id) is None
+    assert rig.plans.find(W1, p.plan_id) is not None
+    assert rig.trail.pending == {}
+    rig.jobs.workspace_opened(W1)
+    rig.script_saved()
+    out = rig.apply(p)
+    assert isinstance(out, Applied)
+    assert out.status == "applied"
+
+
+def test_a_plan_let_go_before_its_job_started_is_not_applied(rig: ApplyRig) -> None:
+    p = rig.propose()
+    busy = JobSpec(kind="bql", workspace=W1, waited_for=True, confirmed=False, owner="user")
+    blocker = rig.jobs.submit(busy, lambda ctx: WorkResult(ctx.call("block", {})))
+    assert isinstance(blocker, JobTicket)
+    threading_wait(lambda: "block" in [op for _, op in rig.engine.calls])
+    answers: list[Applied | DomainError] = []
+    worker = threading.Thread(target=lambda: answers.append(rig.apply(p)))
+    worker.start()
+    threading_wait(lambda: rig.plans.change_of(W1, p.plan_id) is not None)
+    change_id, _ = rig.plans.change_of(W1, p.plan_id) or ("", "")
+    rig.plans.workspace_closed()  # the plan is dropped while its job waits
+    rig.engine.release()
+    worker.join(DEADLINE)
+    assert [code(a) for a in answers] == [ErrorCode.PLAN_EXPIRED]
+    status = rig.applies.status(W1, change_id)
+    assert (status.status, status.code) == ("not_applied", ErrorCode.PLAN_EXPIRED)
+    assert rig.trail.pending == {}
+    assert rig.saves() == 0
+
+
+def test_a_generation_moved_since_the_preview_is_stale_in_the_job_and_records_nothing(rig: ApplyRig) -> None:
+    p = rig.propose()
+    rig.generation += 1
+    out = rig.apply(p)
+    assert code(out) == ErrorCode.PREVIEW_STALE
+    assert rig.trail.pending == {}
+    assert rig.saves() == 0
+    (change_id, _) = rig.plans.change_of(W1, p.plan_id) or ("", "")
+    assert rig.apply(p) == Applied(change_id, "not_applied")
+
+
+# -- refused before any record (tamper, replay, stale, the guard) -----------------------------------------------------
+
+
+def test_tamper_and_a_missing_acknowledgement_are_refused_before_any_record(rig: ApplyRig) -> None:
+    p = rig.propose(rig.answer_v3(new_errors=(KEY_A,)))
+    assert code(rig.apply(p, preview_hash="0" * 64)) == ErrorCode.PREVIEW_STALE
+    assert code(rig.apply(p)) == ErrorCode.ACK_REQUIRED
+    assert code(rig.apply(p, acks=frozenset({KEY_A, "b" * 64}))) == ErrorCode.ACK_REQUIRED
+    assert rig.plans.change_of(W1, p.plan_id) is None
+    assert (rig.trail.pending, rig.saves()) == ({}, 0)
+    rig.script_saved()
+    assert isinstance(rig.apply(p, acks=frozenset({KEY_A})), Applied)  # must pass
+
+
+def test_a_plan_bound_to_another_reason_is_another_hash(rig: ApplyRig) -> None:
+    """The reason is bound (ADR-0033): a hash made without it never applies the plan made with it."""
+    p = rig.propose()
+    rig.services.plans.workspace_closed()
+    rig.services.plans.workspace_opened(W1)
+    q = rig.propose(binding=dataclasses.replace(BINDING, reason="another reason"))
+    assert q.preview_hash != p.preview_hash
+    assert code(rig.apply(q, preview_hash=p.preview_hash)) == ErrorCode.PREVIEW_STALE
+
+
+def test_an_unknown_plan_is_plan_unknown_and_records_nothing(rig: ApplyRig) -> None:
+    fake = Previewed(PlanId("plan-x"), PreviewHash("0" * 64), (), (), 0)
+    assert code(rig.apply(fake)) == ErrorCode.PLAN_UNKNOWN
+    assert rig.trail.pending == {}
+
+
+def test_a_real_workspace_is_refused_before_any_record(rig: ApplyRig) -> None:
+    p = rig.propose()
+    real = dataclasses.replace(rig.applies, mark=no_mark)
+    out = real.apply(W1, rig.ledger, p.plan_id, p.preview_hash, frozenset(), WINDOW)
+    assert code(out) == ErrorCode.UNPROMOTED_MUTATOR_ON_REAL_LEDGER
+    assert (rig.trail.pending, rig.saves(), rig.plans.change_of(W1, p.plan_id)) == ({}, 0, None)
+
+
+def test_an_open_without_a_lineage_applies_nothing(rig: ApplyRig) -> None:
+    p = rig.propose()
+    out = rig.applies.apply(W1, OpenedLedger(str(rig.main), None), p.plan_id, p.preview_hash, frozenset(), WINDOW)
+    assert code(out) == ErrorCode.INTERNAL
+    assert rig.plans.change_of(W1, p.plan_id) is None
+
+
+# -- the status rule (`changes.get`) ----------------------------------------------------------------------------------
+
+CID = "c-1"
+AT = datetime(2026, 12, 4, tzinfo=UTC)
+
+
+def status_of(rig: ApplyRig, phase: str | None, *, rec: object = None, out: object = None) -> tuple[str, str | None]:
+    memory = ChangeMemory()
+    if phase is not None:
+        memory.queued(W1, CID)
+        if phase in ("started", "pending", "ended"):
+            assert memory.start(W1, CID)
+        if phase in ("pending", "ended"):
+            memory.recorded(W1, CID)
+        if phase == "ended":
+            memory.end(W1, CID, "not_applied", "PREVIEW_STALE")
+
+    class Fixed:
+        def read(self, workspace: str, change_id: str) -> TrailRead:
+            return TrailRead(rec, out)  # pyright: ignore[reportArgumentType]
+
+        def write_pending(self, workspace: str, record: PendingRecord) -> None: ...
+        def write_outcome(self, workspace: str, record: OutcomeRecord) -> None: ...
+
+    s = dataclasses.replace(rig.applies, trail=Fixed(), memory=memory).status(W1, CID)
+    return s.status, s.code
+
+
+REC = pending(change_id=CID)
+
+
+@pytest.mark.parametrize(
+    ("phase", "rec", "out", "expected"),
+    [
+        pytest.param(None, None, None, ("not_applied", None), id="no record, not in memory: not saved"),
+        pytest.param("queued", None, None, ("queued", None), id="queued"),
+        pytest.param("started", None, None, ("queued", None), id="started, no record yet"),
+        pytest.param("pending", None, None, ("pending", None), id="recorded in memory, the read missed it"),
+        pytest.param("started", REC, None, ("pending", None), id="a record written meanwhile"),
+        pytest.param("pending", REC, None, ("pending", None), id="saving"),
+        pytest.param(None, REC, None, ("unknown", None), id="a record with no outcome after a restart"),
+        pytest.param(None, Unreadable(), None, ("unknown", None), id="a record that cannot be read"),
+        pytest.param("queued", Unreadable(), None, ("pending", None), id="a record read while it is written"),
+        pytest.param(None, None, Unreadable(), ("unknown", None), id="an outcome that cannot be read"),
+        pytest.param("ended", None, None, ("not_applied", "PREVIEW_STALE"), id="ended in memory"),
+        pytest.param("ended", REC, Unreadable(), ("not_applied", "PREVIEW_STALE"), id="memory over a torn outcome"),
+        pytest.param(None, REC, OutcomeRecord(CID, AT, "applied", None), ("applied", None), id="the outcome's"),
+        pytest.param(
+            "ended", REC, OutcomeRecord(CID, AT, "unknown", None), ("unknown", None), id="the outcome over memory"
+        ),
+    ],
+)
+def test_the_status_follows_the_rule(
+    rig: ApplyRig, phase: str | None, rec: object, out: object, expected: tuple[str, str | None]
+) -> None:
+    assert status_of(rig, phase, rec=rec, out=out) == expected
+
+
+def test_an_unreadable_record_gives_no_contents(rig: ApplyRig) -> None:
+    rig.trail.unreadable.add(CID)
+    s = rig.applies.status(W1, CID)
+    assert (s.status, s.record) == ("unknown", None)
+
+
+def test_the_memory_of_ended_changes_is_bounded() -> None:
+    memory = ChangeMemory(max_ended=2)
+    for n in range(3):
+        memory.queued(W1, f"c{n}")
+        assert memory.start(W1, f"c{n}")
+        memory.end(W1, f"c{n}", "applied", None)
+    assert memory.get(W1, "c0") is None
+    assert memory.get(W1, "c2") == ("ended", "applied", None)
+    memory.queued(W1, "q")
+    assert memory.forget_if_queued(W1, "q")
+    assert not memory.start(W1, "q")  # a job whose apply gave up never starts its change
+
+
+# -- the real files ---------------------------------------------------------------------------------------------------
+
+
+def test_an_apply_writes_both_records_in_the_app_folder(rig: ApplyRig, tmp_path: Path) -> None:
+    app = tmp_path / "app-local-data"
+    app.mkdir()
+    applies = dataclasses.replace(rig.applies, trail=TrailFiles(AppFolder.of(app)))
+    p = rig.propose()
+    rig.script_saved()
+    out = applies.apply(W1, rig.ledger, p.plan_id, p.preview_hash, frozenset(), WINDOW)
+    assert isinstance(out, Applied)
+    names = sorted(x.name for x in (app / "local" / W1 / "activity").iterdir())
+    assert names == [f"{out.change_id}.outcome.json", f"{out.change_id}.pending.json"]
+    fresh = dataclasses.replace(applies, memory=ChangeMemory())
+    s = fresh.status(W1, out.change_id)
+    assert s.status == "applied"
+    assert isinstance(s.record, PendingRecord)
+    assert s.record.plan_id == p.plan_id
+
+
+def test_a_change_is_queued_in_memory_before_another_apply_can_find_its_claim(
+    rig: ApplyRig, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A second apply that finds the claim reads its status: it must be `queued`, never "no record: not applied"
+    for a change about to be queued (the race between the claim and the memory)."""
+    p = rig.propose()
+    seen: list[object] = []
+    real = rig.plans.claim
+
+    def claim(workspace: str, plan_id: str, change_id: str) -> str | None:
+        seen.append(rig.applies.status(workspace, change_id).status)
+        return real(workspace, plan_id, change_id)
+
+    monkeypatch.setattr(rig.plans, "claim", claim)
+    rig.script_saved()
+    assert isinstance(rig.apply(p), Applied)
+    assert seen == ["queued"]
+
+
+def test_an_apply_that_loses_the_claim_forgets_its_own_change(rig: ApplyRig) -> None:
+    p = rig.propose()
+    rig.memory.queued(W1, "c-first")
+    assert rig.plans.claim(W1, p.plan_id, "c-first") == "c-first"
+    assert rig.apply(p) == Applied("c-first", "queued")
+    assert rig.memory.get(W1, "plan-2") is None  # the loser's own id (the rig's second id) is not kept

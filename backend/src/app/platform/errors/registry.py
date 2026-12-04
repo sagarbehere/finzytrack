@@ -68,6 +68,7 @@ class ErrorCode(StrEnum):
     PLAN_ALREADY_CONFIRMED = "PLAN_ALREADY_CONFIRMED"
     PLAN_UNKNOWN = "PLAN_UNKNOWN"
     PREVIEW_STALE = "PREVIEW_STALE"
+    TRAIL_UNAVAILABLE = "TRAIL_UNAVAILABLE"
     UNPROMOTED_MUTATOR_ON_REAL_LEDGER = "UNPROMOTED_MUTATOR_ON_REAL_LEDGER"
     LEDGER_UNAVAILABLE = "LEDGER_UNAVAILABLE"
     WS_CONFIG_INVALID = "WS_CONFIG_INVALID"
@@ -724,6 +725,17 @@ def specs() -> tuple[ErrorSpec, ...]:
             message="This preview is out of date, so Finzytrack did not save the change.",
             data_safe=True,  # nothing of this change was written
             next_step="Preview the change again.",
+            details=None,
+        ),
+        # S0238 (shared-layer §2.4 item 4, T7, T8): the activity trail's pending record is written before the save; when
+        # it cannot be, nothing is saved (every apply has its record, ADR-0073 decision 3)
+        ErrorSpec(
+            ErrorCode.TRAIL_UNAVAILABLE,
+            ErrorClass.UNAVAILABLE,
+            retryable=False,  # the plan was used: a new preview is needed
+            message="Finzytrack could not record this change in its activity list, so it did not save it.",
+            data_safe=True,  # refused before the save: nothing was written
+            next_step="Check that your disk has free space, then preview the change again.",
             details=None,
         ),
         ErrorSpec(

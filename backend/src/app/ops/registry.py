@@ -9,8 +9,9 @@ nowhere. It is an immutable tuple: nothing is registered at run time (INV-11).
 - a name outside `area.verb[_object]` (lower-case letters, digits and `_`, segments joined by `.`), longer than 64
   characters (MCP's limit for a tool's name), or whose MCP form (`.` as `_`) is another operation's, or a duplicate;
 - a version below 1;
-- a kind not served yet: `query` and, since S0236, `propose`; `stage` and `apply` come with their first operations
-  (`changes.apply`: S-W1b, BL-0013);
+- a kind not served yet: `query`, since S0236 `propose`, since S0238 `apply`; `stage` comes with its first operation;
+- an `apply` that is not `changes.apply` (§2.1: "`apply`: only `changes.apply`"; S0238): the one way a ledger is
+  written, so no slice declares a second;
 - a `transport` of `post` on a kind that is not a query (propose, stage and apply are always POST);
 - a GET query whose input is not flat (each field a scalar, an enum of scalars, or a list of those, optional or not):
   a structured input does not belong in a query string, and is declared `transport="post"`;
@@ -36,7 +37,8 @@ __all__ = ["NAME", "Registry", "RegistryError", "registry_problems"]
 
 NAME: Final = re.compile(r"[a-z][a-z0-9_]*(\.[a-z][a-z0-9_]*)+")
 MAX_NAME: Final = 64
-SERVED_KINDS: Final = frozenset({"query", "propose"})
+SERVED_KINDS: Final = frozenset({"query", "propose", "apply"})
+APPLY_NAME: Final = "changes.apply"
 SCALARS: Final = frozenset({"string", "integer", "number", "boolean", "null"})
 
 
@@ -88,7 +90,9 @@ def _problems(op: Op[Any, Any]) -> Iterator[str]:
     if op.version < 1:
         yield f"a version is 1 or more, not {op.version}"
     if op.kind not in SERVED_KINDS:
-        yield f"the kind {op.kind!r} is not served before its first operation (S-W1b, BL-0013)"
+        yield f"the kind {op.kind!r} is not served before its first operation"
+    if op.kind == "apply" and op.name != APPLY_NAME:
+        yield f"only {APPLY_NAME} is an apply (the one way a ledger is written, shared-layer §2.1)"
     if op.transport == "post" and op.kind != "query":
         yield "only a query declares its transport (propose, stage and apply are always POST)"
     if op.method == "GET" and not _flat(op.input.model_json_schema()):

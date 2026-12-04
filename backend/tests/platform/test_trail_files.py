@@ -1,0 +1,308 @@
+"""The activity trail's files (`app.platform.adapters.trail_files`; S0238; shared-layer §3.2, T8; INV-13, INV-22,
+INV-23).
+
+Written from the requirement: each change's records live in `local/<key>/activity/` of the app folder; each record is
+created once (an existing name refuses: a change id collision never overwrites a record), synced, its folder synced; a
+link at any folder or at the record's name is never written or read through; a change id from a request never names
+another path; a record that cannot be read is `Unreadable`, never a status. Every folder is the test's own (INV-24).
+"""
+
+from __future__ import annotations
+
+import errno
+import os
+import stat
+import sys
+from collections.abc import Callable
+from datetime import UTC, datetime
+from pathlib import Path
+from typing import Any
+
+import pytest
+
+from app.platform.adapters.app_folder import AppFolder
+from app.platform.adapters.trail_files import FileCalls, TrailFiles, outcome_name, pending_name
+from app.platform.trail import (
+    MAX_RECORD_BYTES,
+    OutcomeRecord,
+    TrailRead,
+    TrailUnavailableError,
+    Unreadable,
+    encode_pending,
+)
+from tests.platform.test_trail import CID, pending
+from tests.windows_pending import NO_FIFO, TRAIL_POSIX
+
+pytestmark = [pytest.mark.inv("INV-13"), pytest.mark.skipif(sys.platform == "win32", reason=TRAIL_POSIX)]
+
+KEY = "0123456789abcdef"
+AT = datetime(2026, 12, 4, 10, 0, tzinfo=UTC)
+
+
+@pytest.fixture
+def app(tmp_path: Path) -> AppFolder:
+    folder = tmp_path / "app-local-data"
+    folder.mkdir(mode=0o700)
+    return AppFolder.of(folder)
+
+
+def activity(app: AppFolder) -> Path:
+    return app.path / "local" / KEY / "activity"
+
+
+def snapshot(folder: Path) -> dict[str, bytes | str]:
+    out: dict[str, bytes | str] = {}
+    for p in sorted(folder.rglob("*")):
+        rel = str(p.relative_to(folder))
+        if p.is_symlink():
+            out[rel] = "link:" + os.readlink(p)
+        elif p.is_file():
+            out[rel] = p.read_bytes()
+        else:
+            out[rel] = "dir"
+    return out
+
+
+def test_a_record_is_written_in_the_keys_activity_folder_and_read_back(app: AppFolder) -> None:
+    trail = TrailFiles(app)
+    trail.write_pending(KEY, pending())
+    trail.write_outcome(KEY, OutcomeRecord(CID, AT, "applied", None))
+    assert sorted(os.listdir(activity(app))) == [outcome_name(CID), pending_name(CID)]
+    assert (activity(app) / pending_name(CID)).read_bytes() == encode_pending(pending())
+    assert trail.read(KEY, CID) == TrailRead(pending(), OutcomeRecord(CID, AT, "applied", None))
+
+
+def test_a_change_with_no_records_reads_as_none(app: AppFolder) -> None:
+    trail = TrailFiles(app)
+    assert trail.read(KEY, CID) == TrailRead(None, None)  # no folder yet: nothing made by a read
+    assert not (app.path / "local").exists()
+    trail.write_pending(KEY, pending())
+    assert trail.read(KEY, "other-id") == TrailRead(None, None)
+
+
+def test_a_record_and_its_folders_are_the_users_only(app: AppFolder) -> None:
+    TrailFiles(app).write_pending(KEY, pending())
+    assert stat.S_IMODE((activity(app) / pending_name(CID)).stat().st_mode) == 0o600
+    for folder in (app.path / "local", app.path / "local" / KEY, activity(app)):
+        assert stat.S_IMODE(folder.stat().st_mode) & 0o077 == 0
+
+
+def test_a_record_is_written_once_and_never_rewritten(app: AppFolder) -> None:
+    trail = TrailFiles(app)
+    trail.write_pending(KEY, pending())
+    before = snapshot(app.path)
+    with pytest.raises(TrailUnavailableError) as raised:
+        trail.write_pending(KEY, pending(reason="another"))
+    assert raised.value.errno_name == "EEXIST"
+    assert snapshot(app.path) == before
+    trail.write_outcome(KEY, OutcomeRecord(CID, AT, "applied", None))
+    with pytest.raises(TrailUnavailableError):
+        trail.write_outcome(KEY, OutcomeRecord(CID, AT, "not_applied", "PREVIEW_STALE"))
+    assert trail.read(KEY, CID).outcome == OutcomeRecord(CID, AT, "applied", None)
+
+
+@pytest.mark.parametrize("at", ["local", "key", "activity"])
+def test_a_link_in_place_of_a_folder_is_never_written_or_read_through(app: AppFolder, tmp_path: Path, at: str) -> None:
+    elsewhere = tmp_path / "elsewhere"
+    elsewhere.mkdir()
+    local = app.path / "local"
+    if at == "local":
+        local.symlink_to(elsewhere)
+    elif at == "key":
+        local.mkdir()
+        (local / KEY).symlink_to(elsewhere)
+    else:
+        (local / KEY).mkdir(parents=True)
+        (local / KEY / "activity").symlink_to(elsewhere)
+    trail = TrailFiles(app)
+    with pytest.raises(TrailUnavailableError):
+        trail.write_pending(KEY, pending())
+    assert os.listdir(elsewhere) == []
+    # a record planted behind the link is not read through it
+    (elsewhere / pending_name(CID)).write_bytes(encode_pending(pending()))
+    if at != "activity":
+        (elsewhere / KEY / "activity").mkdir(parents=True, exist_ok=True)
+        (elsewhere / KEY / "activity" / pending_name(CID)).write_bytes(encode_pending(pending()))
+        (elsewhere / "activity").mkdir(exist_ok=True)
+        (elsewhere / "activity" / pending_name(CID)).write_bytes(encode_pending(pending()))
+    assert trail.read(KEY, CID) == TrailRead(None, None)
+
+
+def test_a_link_at_the_records_name_is_not_written_through_and_reads_unreadable(app: AppFolder, tmp_path: Path) -> None:
+    target = tmp_path / "target.json"
+    target.write_bytes(encode_pending(pending()))
+    activity(app).mkdir(parents=True)
+    (activity(app) / pending_name(CID)).symlink_to(target)
+    trail = TrailFiles(app)
+    with pytest.raises(TrailUnavailableError):
+        trail.write_pending(KEY, pending())
+    assert target.read_bytes() == encode_pending(pending())
+    assert trail.read(KEY, CID).pending == Unreadable()
+
+
+@pytest.mark.parametrize("kind", ["fifo", "folder", "too large", "torn"])
+def test_a_name_that_holds_no_record_reads_unreadable(app: AppFolder, kind: str) -> None:
+    activity(app).mkdir(parents=True)
+    path = activity(app) / pending_name(CID)
+    if kind == "fifo":
+        if sys.platform == "win32":  # the module skips there; this narrows the type check
+            pytest.skip(NO_FIFO)
+        os.mkfifo(path)
+    elif kind == "folder":
+        path.mkdir()
+    elif kind == "too large":
+        with path.open("wb") as f:
+            f.truncate(MAX_RECORD_BYTES + 1)
+    else:
+        path.write_bytes(encode_pending(pending())[:-10])
+    assert TrailFiles(app).read(KEY, CID).pending == Unreadable()
+
+
+BAD_NAMES = ["..", "../x", "a/b", "A1", "", "a" * 65, ".x", "x.pending"]
+
+
+@pytest.mark.parametrize("bad", BAD_NAMES)
+def test_a_change_id_outside_the_name_rule_names_no_file(app: AppFolder, bad: str) -> None:
+    calls: list[str] = []
+    real = FileCalls()
+
+    def open_(*a: Any, **k: Any) -> int:
+        calls.append("open")
+        return real.open(*a, **k)
+
+    def mkdir(*a: Any, **k: Any) -> None:
+        calls.append("mkdir")
+        real.mkdir(*a, **k)
+
+    recorded = FileCalls(mkdir=mkdir, open=open_)
+    trail = TrailFiles(app, recorded)
+    with pytest.raises(TrailUnavailableError):
+        trail.write_pending(KEY, pending(change_id=bad))
+    with pytest.raises(TrailUnavailableError):
+        trail.write_outcome(KEY, OutcomeRecord(bad, AT, "applied", None))
+    with pytest.raises(TrailUnavailableError):
+        trail.write_pending(bad, pending())
+    assert trail.read(KEY, bad) == TrailRead(None, None)
+    assert trail.read(bad, CID) == TrailRead(None, None)
+    assert calls == []
+    assert snapshot(app.path) == {}
+
+
+def test_a_record_over_the_size_bound_is_refused_before_any_file(app: AppFolder) -> None:
+    huge = pending(reason="x" * (MAX_RECORD_BYTES + 1))
+    with pytest.raises(TrailUnavailableError) as raised:
+        TrailFiles(app).write_pending(KEY, huge)
+    assert raised.value.errno_name == "EFBIG"
+    assert snapshot(app.path) == {}
+
+
+def test_the_app_folder_replaced_since_the_start_refuses(app: AppFolder, tmp_path: Path) -> None:
+    os.rename(app.path, tmp_path / "moved")
+    app.path.mkdir()
+    with pytest.raises(TrailUnavailableError):
+        TrailFiles(app).write_pending(KEY, pending())
+    assert snapshot(app.path) == {}
+    assert TrailFiles(app).read(KEY, CID) == TrailRead(None, None)
+
+
+class Recording:
+    """The real calls, each logged with what it acts on, so the order of the writes and syncs can be read; `fail`
+    makes a call raise `ENOSPC` instead."""
+
+    def __init__(self, fail: Callable[[str], bool] = lambda _c: False) -> None:
+        self.log: list[str] = []
+        self.names: dict[int, str] = {}
+        real = FileCalls()
+
+        def mkdir(name: str, mode: int, *, dir_fd: int) -> None:
+            self._call(f"mkdir {name}", fail)
+            real.mkdir(name, mode, dir_fd=dir_fd)
+
+        def open_(name: str, flags: int, mode: int = 0o777, *, dir_fd: int) -> int:
+            self._call(f"open {name}", fail)
+            fd = real.open(name, flags, mode, dir_fd=dir_fd)
+            self.names[fd] = name
+            return fd
+
+        def write(fd: int, data: memoryview) -> int:
+            self._call(f"write {self.names.get(fd, '?')}", fail)
+            return real.write(fd, data)
+
+        def sync(fd: int) -> None:
+            self._call(f"sync {self.names.get(fd, 'app')}", fail)
+            real.sync(fd)
+
+        self.calls = FileCalls(mkdir=mkdir, open=open_, write=write, sync=sync)
+
+    def _call(self, what: str, fail: Callable[[str], bool]) -> None:
+        self.log.append(what)
+        if fail(what):
+            raise OSError(errno.ENOSPC, "no space")
+
+
+def test_each_folder_made_is_synced_in_its_parent_and_the_record_before_its_folder(app: AppFolder) -> None:
+    calls = Recording()
+    TrailFiles(app, calls.calls).write_pending(KEY, pending())
+    log = calls.log
+    name = pending_name(CID)
+    assert log == [
+        "mkdir local",
+        "open local",
+        "sync app",
+        f"mkdir {KEY}",
+        f"open {KEY}",
+        "sync local",
+        "mkdir activity",
+        "open activity",
+        f"sync {KEY}",
+        f"open {name}",
+        f"write {name}",
+        f"sync {name}",
+        "sync activity",
+    ]
+    calls.log.clear()
+    TrailFiles(app, calls.calls).write_outcome(KEY, OutcomeRecord(CID, AT, "applied", None))
+    assert not [c for c in calls.log if c.startswith("sync") and c != "sync activity" and "outcome" not in c]
+
+
+@pytest.mark.parametrize("step", ["write", "sync"])
+def test_a_record_that_fails_after_its_create_is_removed_and_refuses(app: AppFolder, step: str) -> None:
+    name = pending_name(CID)
+    calls = Recording(fail=lambda c: c == f"{step} {name}")
+    with pytest.raises(TrailUnavailableError) as raised:
+        TrailFiles(app, calls.calls).write_pending(KEY, pending())
+    assert raised.value.errno_name == "ENOSPC"
+    assert os.listdir(activity(app)) == []
+
+
+def test_a_folder_sync_that_fails_after_the_record_removes_it_and_refuses(app: AppFolder) -> None:
+    calls = Recording(fail=lambda c: c == "sync activity")
+    with pytest.raises(TrailUnavailableError):
+        TrailFiles(app, calls.calls).write_pending(KEY, pending())
+    assert os.listdir(activity(app)) == []
+
+
+@pytest.mark.skipif(sys.platform == "win32", reason="POSIX permission bits")
+def test_a_folder_the_app_may_not_write_refuses(app: AppFolder) -> None:
+    activity(app).mkdir(parents=True)
+    activity(app).chmod(0o500)
+    try:
+        with pytest.raises(TrailUnavailableError) as raised:
+            TrailFiles(app).write_pending(KEY, pending())
+        assert raised.value.errno_name in {"EACCES", "EPERM"}
+    finally:
+        activity(app).chmod(0o700)
+
+
+def test_on_windows_the_writer_refuses_and_the_reader_finds_nothing(
+    app: AppFolder, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Refuse first (IMP-0075; BL-0407): no trail on Windows yet, so an apply there saves nothing."""
+    TrailFiles(app).write_pending(KEY, pending())
+    monkeypatch.setattr(sys, "platform", "win32")
+    before = snapshot(app.path)
+    with pytest.raises(TrailUnavailableError) as raised:
+        TrailFiles(app).write_outcome(KEY, OutcomeRecord(CID, AT, "applied", None))
+    assert raised.value.errno_name == "ENOTSUP"
+    assert TrailFiles(app).read(KEY, CID) == TrailRead(None, None)
+    assert snapshot(app.path) == before

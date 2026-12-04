@@ -55,13 +55,25 @@ REGISTRY: tuple[StateEntry, ...] = (
         "app.platform.plans",
         "PlanStore",
         "UserContainer",  # ARCHITECTURE §2.5: keyed by workspace; S0117
-        "at most PlanPolicy.max_plans write plans (each its files' texts and hashes, never entries), their texts at "
-        "most PlanPolicy.max_text_bytes together plus the newest plan's (one engine answer, under the protocol's "
-        "256 MiB guard; S0120), each for at most PlanPolicy.ttl after the preview made it, and one lock",
+        "per class (the window's, the AI callers'; S0238) at most PlanPolicy.max_plans / ai_max_plans write plans "
+        "(each its files' texts, hashes and splices and its binding's texts, never entries), their texts at most "
+        "PlanPolicy.max_text_bytes / ai_max_text_bytes together plus each class's newest plan's (one engine answer, "
+        "under the protocol's 256 MiB guard; S0120), each for at most PlanPolicy.ttl after the preview made it; one "
+        "claim per held plan; at most PlanPolicy.max_used used and let-go ids (with a change id and a hash each); "
+        "one lock",
         "a plan expires after its ttl (checked at every use, by the injected clock) and is let go at the next use; "
-        "the oldest is let go when a new one needs room by count or by bytes, the new one always kept; a confirm "
-        "takes its plan; a switch drops the other workspaces' plans (workspace_opened) or all of them "
-        "(workspace_closed)",
+        "the oldest of its class is let go when a new one needs room by count or by bytes, the new one always kept; "
+        "an apply takes its plan; a switch drops the other workspaces' plans (workspace_opened) or all of them "
+        "(workspace_closed); a claim goes with its plan; the oldest remembered id goes past max_used",
+    ),
+    StateEntry(
+        "app.workspaces.applies",
+        "ChangeMemory",
+        "UserContainer",  # S0238: this session's changes in flight, kept across a switch like the used plan ids
+        "the changes whose apply is queued or saving (at most the queue's jobs) and the last MAX_ENDED (256) ended "
+        "ones, each a workspace key, a change id, a phase, a status and a code; one lock",
+        "an ended change past MAX_ENDED is forgotten, oldest first (its records on disk still answer it); a change "
+        "whose job did not start is forgotten at once",
     ),
     StateEntry(
         "app.boot.sequence",

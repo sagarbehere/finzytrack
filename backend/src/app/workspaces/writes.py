@@ -95,7 +95,17 @@ from app.platform.errors import (
     error,
 )
 from app.platform.ids import Ids
-from app.platform.plans import PlanId, PlannedFile, PlanStore, PreviewHash, WritePlan, is_large, new_plan
+from app.platform.plans import (
+    NO_BINDING,
+    Binding,
+    PlanId,
+    PlannedFile,
+    PlanStore,
+    PreviewHash,
+    WritePlan,
+    is_large,
+    new_plan,
+)
 from app.platform.windows_paths import ordinal_upper
 from app.workspaces.open_record import OpenedLedger
 
@@ -272,14 +282,21 @@ def promotion_refusal(plan: WritePlan, target: WriteTarget) -> DomainError | Non
 
 
 def submit_preview(
-    services: WriteServices, target: WriteTarget, generation: int, mutator: str, request: Mapping[str, object]
+    services: WriteServices,
+    target: WriteTarget,
+    generation: int,
+    mutator: str,
+    request: Mapping[str, object],
+    binding: Binding = NO_BINDING,
 ) -> JobTicket | Failed:
     """Queue the preview of `mutator`'s `request`, resolved on the published generation `generation`. Its value is
     `Previewed` (the plan kept in the store) or `NotPrepared(error)` (`app.platform.engine_jobs.preview`; an engine
-    plan that breaks rule 5 is `NotPrepared` too, and never kept)."""
+    plan that breaks rule 5 is `NotPrepared` too, and never kept). `binding`: what the propose shows beside the files
+    (its operation, proposer, reason and summary, S0238); the engine's net effect and entries join it here, so the
+    preview hash binds every one (shared-layer §2.4 item 2)."""
 
     def keep(prepared: Prepared) -> Previewed | NotPrepared:
-        files = tuple(PlannedFile(f.path, f.pre, f.post, f.text) for f in prepared.files)
+        files = tuple(PlannedFile(f.path, f.pre, f.post, f.text, f.splices) for f in prepared.files)
         plan = new_plan(
             plan_id=PlanId(services.ids.new_id()),
             workspace=target.workspace,
@@ -290,6 +307,15 @@ def submit_preview(
             files=files,
             new_error_keys=tuple(e.key for e in prepared.new_errors),
             made_at=services.clock.now(),
+            binding=Binding(
+                binding.op,
+                binding.proposer,
+                binding.reason,
+                binding.summary,
+                prepared.net_effect,  # the engine's: never the caller's
+                prepared.entries,
+                binding.source_files,
+            ),
         )
         problem = plan_problems(plan)
         if problem is not None:
@@ -342,26 +368,34 @@ class WorkspacePreviews:
         request: Mapping[str, object],
         *,
         ai: bool = False,
+        binding: Binding = NO_BINDING,
     ) -> Previewed | DomainError:
         """Queue the preview on `generation` and wait for it (blocking: a worker thread, EP-25): the kept plan, or the
         refusal (`NotPrepared`'s, the queue's, `BUSY` for an AI caller while another AI preview runs, or `INTERNAL` for
-        an answer that is neither)."""
+        an answer that is neither). `binding`: what the propose shows, bound into the plan's hash (S0238)."""
         if ledger.lineage is None:
             return error(ErrorCode.INTERNAL)  # an open without a lineage serves no write (a wiring bug, fail closed)
         if not ai:
-            return self._preview(key, ledger.root, ledger.lineage, generation, mutator, request)
+            return self._preview(key, ledger.root, ledger.lineage, generation, mutator, request, binding)
         if not self.ai_slot.acquire(blocking=False):
             return error(ErrorCode.BUSY)
         try:
-            return self._preview(key, ledger.root, ledger.lineage, generation, mutator, request)
+            return self._preview(key, ledger.root, ledger.lineage, generation, mutator, request, binding)
         finally:
             self.ai_slot.release()
 
     def _preview(
-        self, key: str, root: str, lineage: str, generation: int, mutator: str, request: Mapping[str, object]
+        self,
+        key: str,
+        root: str,
+        lineage: str,
+        generation: int,
+        mutator: str,
+        request: Mapping[str, object],
+        binding: Binding,
     ) -> Previewed | DomainError:
         target = WriteTarget(key, root, lineage, self.app_local_data, self.app_cache)
-        ticket = submit_preview(self.services, target, generation, mutator, request)
+        ticket = submit_preview(self.services, target, generation, mutator, request, binding)
         if isinstance(ticket, Failed):
             return ticket.error
         out = ticket.wait()
@@ -383,19 +417,20 @@ def _refused(code: ErrorCode, details: object | None = None) -> NotDone:
     return NotDone(error(code, details))
 
 
-def submit_confirm(
+def confirm_checks(
     services: WriteServices,
     target: WriteTarget,
     plan_id: str,
     preview_hash: str,
     *,
     acknowledged: frozenset[str],
-) -> JobTicket | Failed | NotDone:
-    """Confirm a kept plan (the module's docstring): `NotDone(error)` for a refusal before the queue, `Failed` when
-    the queue refuses the job, else the save job's ticket, whose value is the save's (`Saved` or `NotDone`)."""
+) -> WritePlan | NotDone:
+    """The confirm's checks before the queue (the module's docstring, in its order: the plan, its root, its hash, its
+    files, the guard, the acknowledgements): the plan when every one passes, else `NotDone(error)`. Nothing is queued
+    or changed (S0238: `changes.apply` runs them as they are)."""
     plan = services.plans.find(target.workspace, plan_id)
     if plan is None:
-        return _refused(_gone(services, target, plan_id))
+        return _refused(plan_gone(services, target, plan_id))
     if plan.root != target.root:
         return _refused(ErrorCode.PLAN_EXPIRED)
     if plan.preview_hash != preview_hash:
@@ -410,11 +445,27 @@ def submit_confirm(
         return _refused(ErrorCode.ACK_UNEXPECTED)
     if acknowledged != frozenset(listed):
         return _refused(ErrorCode.ACK_REQUIRED, AckRequiredDetails(error_keys=listed))
+    return plan
+
+
+def submit_confirm(
+    services: WriteServices,
+    target: WriteTarget,
+    plan_id: str,
+    preview_hash: str,
+    *,
+    acknowledged: frozenset[str],
+) -> JobTicket | Failed | NotDone:
+    """Confirm a kept plan (the module's docstring): `NotDone(error)` for a refusal before the queue, `Failed` when
+    the queue refuses the job, else the save job's ticket, whose value is the save's (`Saved` or `NotDone`)."""
+    plan = confirm_checks(services, target, plan_id, preview_hash, acknowledged=acknowledged)
+    if isinstance(plan, NotDone):
+        return plan
     confine = confinement(plan, target)
     return services.jobs.submit(save_spec(target.workspace), _confirm_work(services, target, plan, confine))
 
 
-def _gone(services: WriteServices, target: WriteTarget, plan_id: str) -> ErrorCode:
+def plan_gone(services: WriteServices, target: WriteTarget, plan_id: str) -> ErrorCode:
     """Rule 2 and the truth of "not saved" (S0117 rounds 1 to 3, red team RT-F2, RT2-F2, verifier V-R3-5): a plan this
     session saw confirmed is `PLAN_ALREADY_CONFIRMED`; one let go unconfirmed (expired, pushed out, dropped by a
     switch) or another workspace's is `PLAN_EXPIRED` (preview again); an id the store does not know (an earlier run of
@@ -443,8 +494,11 @@ def confinement(plan: WritePlan, target: WriteTarget) -> SaveConfine | None:
     return SaveConfine(m.path, m.volume, m.fs_type, m.born)
 
 
-def _confirm_work(services: WriteServices, target: WriteTarget, plan: WritePlan, confine: SaveConfine | None) -> Work:
-    request = SaveRequest(
+def save_request(
+    services: WriteServices, target: WriteTarget, plan: WritePlan, confine: SaveConfine | None
+) -> SaveRequest:
+    """The engine's save request for a confirmed plan: exactly its files and texts (rule 1)."""
+    return SaveRequest(
         session=services.session,
         workspace_key=target.workspace,
         lineage=target.lineage,
@@ -455,12 +509,16 @@ def _confirm_work(services: WriteServices, target: WriteTarget, plan: WritePlan,
         confine=confine,
     )
 
+
+def _confirm_work(services: WriteServices, target: WriteTarget, plan: WritePlan, confine: SaveConfine | None) -> Work:
+    request = save_request(services, target, plan, confine)
+
     # §6.1 step 10 (ADR-0068 D1) and the gate's `mirror_stale` (BL-0255), as `save.submit_save` queues it
     save = save_work(request, queue_rebuild=rebuild_submitter(services.jobs, target.workspace, services.clock))
 
     def work(ctx: JobContext) -> WorkResult:
         if services.plans.take(target.workspace, plan.plan_id) is not plan:  # used, expired, let go or dropped
-            return WorkResult(_refused(_gone(services, target, plan.plan_id)), ran_user_code=False)
+            return WorkResult(_refused(plan_gone(services, target, plan.plan_id)), ran_user_code=False)
         if services.published_generation(target) != plan.generation:
             return WorkResult(_refused(ErrorCode.PREVIEW_STALE), ran_user_code=False)
         return save(ctx)

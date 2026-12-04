@@ -76,6 +76,7 @@ describe('[S0046] the generated API types', () => {
       | 'WRITE_REFUSED_CHECK_FAILED'
       | 'ENCRYPTED_FILE_NOT_EDITABLE'
       | 'LEDGER_FILE_TOO_LARGE'
+      | 'TRAIL_UNAVAILABLE' // S0238: the activity trail's record could not be written, nothing saved
       | 'PLAN_EXPIRED'
       | 'PLAN_ALREADY_CONFIRMED'
       | 'PLAN_UNKNOWN'

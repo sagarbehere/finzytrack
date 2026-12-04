@@ -154,6 +154,637 @@
       "description": "List the ledger's declared accounts by name, a page at a time, with their type and open and close dates."
     },
     {
+      "name": "changes.apply",
+      "mcp_name": "changes_apply",
+      "version": 1,
+      "kind": "apply",
+      "scope": "ledger",
+      "method": "POST",
+      "path": "/api/w/{ws}/ops/changes.apply",
+      "agents": true,
+      "hints": {
+        "read_only": false,
+        "destructive": true,
+        "idempotent": true
+      },
+      "input": {
+        "additionalProperties": false,
+        "description": "Which kept plan to save: its id, the preview hash the caller was shown, and the keys of the new errors it accepts\n(exactly the plan's, or none when it has none: `ACK_REQUIRED`, `ACK_UNEXPECTED`).",
+        "properties": {
+          "plan_id": {
+            "maxLength": 128,
+            "minLength": 1,
+            "title": "Plan Id",
+            "type": "string"
+          },
+          "preview_hash": {
+            "pattern": "^[0-9a-f]{64}$",
+            "title": "Preview Hash",
+            "type": "string"
+          },
+          "acknowledged_error_keys": {
+            "items": {
+              "type": "string"
+            },
+            "maxItems": 1000,
+            "title": "Acknowledged Error Keys",
+            "type": "array"
+          }
+        },
+        "required": [
+          "plan_id",
+          "preview_hash"
+        ],
+        "title": "ApplyInput",
+        "type": "object"
+      },
+      "output": {
+        "additionalProperties": false,
+        "description": "The apply's answer: the change's id (its address in the activity trail) and its status.",
+        "properties": {
+          "change_id": {
+            "title": "Change Id",
+            "type": "string"
+          },
+          "status": {
+            "enum": [
+              "queued",
+              "pending",
+              "applied",
+              "not_applied",
+              "unknown"
+            ],
+            "title": "Status",
+            "type": "string"
+          }
+        },
+        "required": [
+          "change_id",
+          "status"
+        ],
+        "title": "Applied",
+        "type": "object"
+      },
+      "errors": [
+        "ACK_REQUIRED",
+        "ACK_UNEXPECTED",
+        "AGENT_APPLY_NOT_YET",
+        "CHANGE_NOT_SAVED",
+        "CHANGE_OUTCOME_UNKNOWN",
+        "ENCRYPTED_FILE_NOT_EDITABLE",
+        "ENGINE_QUEUE_FULL",
+        "ENGINE_STOPPED",
+        "ENGINE_UNAVAILABLE",
+        "INTERNAL",
+        "JOB_CANCELLED",
+        "LEDGER_EXTERNALLY_CHANGED",
+        "MIRROR_UNAVAILABLE",
+        "PLAN_ALREADY_CONFIRMED",
+        "PLAN_EXPIRED",
+        "PLAN_UNKNOWN",
+        "PREVIEW_STALE",
+        "TRAIL_UNAVAILABLE",
+        "UNPROMOTED_MUTATOR_ON_REAL_LEDGER",
+        "VALIDATION_FAILED",
+        "WORKSPACE_NOT_OPEN",
+        "WORKSPACE_NOT_READY",
+        "WORKSPACE_UNKNOWN",
+        "WRITES_PAUSED",
+        "WRITE_REFUSED_CHECK_FAILED"
+      ],
+      "description": "Apply a plan a propose tool made, naming its plan_id and preview_hash, and the keys of its new ledger errors to save anyway. Every applied change is recorded with its reason in Finzytrack's activity list."
+    },
+    {
+      "name": "changes.get",
+      "mcp_name": "changes_get",
+      "version": 1,
+      "kind": "query",
+      "scope": "ledger",
+      "method": "GET",
+      "path": "/api/w/{ws}/ops/changes.get",
+      "agents": true,
+      "hints": {
+        "read_only": true,
+        "destructive": false,
+        "idempotent": true
+      },
+      "input": {
+        "additionalProperties": false,
+        "description": "A change's id, as `changes.apply` answered it.",
+        "properties": {
+          "change_id": {
+            "pattern": "^[0-9a-z][0-9a-z-]{0,63}$",
+            "title": "Change Id",
+            "type": "string"
+          }
+        },
+        "required": [
+          "change_id"
+        ],
+        "title": "GetChange",
+        "type": "object"
+      },
+      "output": {
+        "$defs": {
+          "ChangeRecord": {
+            "additionalProperties": false,
+            "description": "A change's record in the activity trail (shared-layer §3.1), as it was written before its save.",
+            "properties": {
+              "at": {
+                "format": "date-time",
+                "title": "At",
+                "type": "string"
+              },
+              "proposer": {
+                "$ref": "#/$defs/Party"
+              },
+              "applier": {
+                "$ref": "#/$defs/Party"
+              },
+              "reason": {
+                "anyOf": [
+                  {
+                    "type": "string",
+                    "x-ft-type": "UntrustedText"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "title": "Reason"
+              },
+              "summary": {
+                "title": "Summary",
+                "type": "string",
+                "x-ft-type": "UntrustedText"
+              },
+              "op": {
+                "title": "Op",
+                "type": "string",
+                "x-ft-type": "UntrustedText"
+              },
+              "mutator": {
+                "title": "Mutator",
+                "type": "string",
+                "x-ft-type": "UntrustedText"
+              },
+              "files": {
+                "items": {
+                  "$ref": "#/$defs/ChangedFile"
+                },
+                "title": "Files",
+                "type": "array"
+              },
+              "entries": {
+                "anyOf": [
+                  {
+                    "items": {
+                      "$ref": "#/$defs/ProposalEntry"
+                    },
+                    "type": "array"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "title": "Entries"
+              },
+              "accounts": {
+                "items": {
+                  "type": "string",
+                  "x-ft-type": "UntrustedText"
+                },
+                "title": "Accounts",
+                "type": "array"
+              },
+              "net_effect": {
+                "items": {
+                  "$ref": "#/$defs/NetEffect"
+                },
+                "title": "Net Effect",
+                "type": "array"
+              },
+              "acknowledged_error_keys": {
+                "items": {
+                  "type": "string",
+                  "x-ft-type": "UntrustedText"
+                },
+                "title": "Acknowledged Error Keys",
+                "type": "array"
+              },
+              "plan_id": {
+                "title": "Plan Id",
+                "type": "string",
+                "x-ft-type": "UntrustedText"
+              },
+              "preview_hash": {
+                "title": "Preview Hash",
+                "type": "string",
+                "x-ft-type": "UntrustedText"
+              }
+            },
+            "required": [
+              "at",
+              "proposer",
+              "applier",
+              "reason",
+              "summary",
+              "op",
+              "mutator",
+              "files",
+              "entries",
+              "accounts",
+              "net_effect",
+              "acknowledged_error_keys",
+              "plan_id",
+              "preview_hash"
+            ],
+            "title": "ChangeRecord",
+            "type": "object"
+          },
+          "ChangedFile": {
+            "additionalProperties": false,
+            "description": "A file the change writes, with the SHA-256 of its bytes before and after.",
+            "properties": {
+              "path": {
+                "title": "Path",
+                "type": "string",
+                "x-ft-type": "UntrustedText"
+              },
+              "pre_sha": {
+                "title": "Pre Sha",
+                "type": "string",
+                "x-ft-type": "UntrustedText"
+              },
+              "post_sha": {
+                "title": "Post Sha",
+                "type": "string",
+                "x-ft-type": "UntrustedText"
+              }
+            },
+            "required": [
+              "path",
+              "pre_sha",
+              "post_sha"
+            ],
+            "title": "ChangedFile",
+            "type": "object"
+          },
+          "EntryOld": {
+            "additionalProperties": false,
+            "description": "A changed entry's earlier values: only the fields that changed are set; the others are null (every field is\nnamed: an answer's model carries no defaults, ADR-0038 amendment).",
+            "properties": {
+              "date": {
+                "anyOf": [
+                  {
+                    "type": "string",
+                    "x-ft-type": "CivilDate"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "title": "Date"
+              },
+              "flag": {
+                "anyOf": [
+                  {
+                    "type": "string"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "title": "Flag"
+              },
+              "payee": {
+                "anyOf": [
+                  {
+                    "type": "string",
+                    "x-ft-type": "UntrustedText"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "title": "Payee"
+              },
+              "narration": {
+                "anyOf": [
+                  {
+                    "type": "string",
+                    "x-ft-type": "UntrustedText"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "title": "Narration"
+              },
+              "postings": {
+                "anyOf": [
+                  {
+                    "items": {
+                      "$ref": "#/$defs/EntryPosting"
+                    },
+                    "type": "array"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "title": "Postings"
+              }
+            },
+            "required": [
+              "date",
+              "flag",
+              "payee",
+              "narration",
+              "postings"
+            ],
+            "title": "EntryOld",
+            "type": "object"
+          },
+          "EntryPosting": {
+            "additionalProperties": false,
+            "description": "One posting of an entry, as the review's table shows it: the units amount as the ledger's text (INV-06), as\nBeancount booked it (an amount left out shows the amount it filled in); both null when the posting has none.",
+            "properties": {
+              "account": {
+                "title": "Account",
+                "type": "string",
+                "x-ft-type": "UntrustedText"
+              },
+              "amount": {
+                "anyOf": [
+                  {
+                    "type": "string",
+                    "x-ft-type": "Money"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "title": "Amount"
+              },
+              "commodity": {
+                "anyOf": [
+                  {
+                    "type": "string"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "title": "Commodity"
+              }
+            },
+            "required": [
+              "account",
+              "amount",
+              "commodity"
+            ],
+            "title": "EntryPosting",
+            "type": "object"
+          },
+          "NetEffect": {
+            "additionalProperties": false,
+            "description": "How much one account's balance in one commodity changes if the plan is applied (computed in the engine with\n`Decimal`, §2.4 item 1). Example: a 45.00 USD dinner paid by card is `Expenses:Food +45.00 USD` and\n`Liabilities:Card -45.00 USD`.",
+            "properties": {
+              "account": {
+                "title": "Account",
+                "type": "string",
+                "x-ft-type": "UntrustedText"
+              },
+              "commodity": {
+                "title": "Commodity",
+                "type": "string"
+              },
+              "delta": {
+                "title": "Delta",
+                "type": "string",
+                "x-ft-type": "Money"
+              }
+            },
+            "required": [
+              "account",
+              "commodity",
+              "delta"
+            ],
+            "title": "NetEffect",
+            "type": "object"
+          },
+          "Party": {
+            "additionalProperties": false,
+            "description": "Who proposed or applied a change: the window, an outside agent or the assistant, with its name as it claimed it\nand its conversation, if any.",
+            "properties": {
+              "kind": {
+                "enum": [
+                  "window",
+                  "agent",
+                  "assistant"
+                ],
+                "title": "Kind",
+                "type": "string"
+              },
+              "client": {
+                "anyOf": [
+                  {
+                    "type": "string",
+                    "x-ft-type": "UntrustedText"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "title": "Client"
+              },
+              "conversation": {
+                "anyOf": [
+                  {
+                    "type": "string",
+                    "x-ft-type": "UntrustedText"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "title": "Conversation"
+              }
+            },
+            "required": [
+              "kind",
+              "client",
+              "conversation"
+            ],
+            "title": "Party",
+            "type": "object"
+          },
+          "ProposalEntry": {
+            "additionalProperties": false,
+            "description": "One entry the plan adds, changes or removes (the module's docstring). Example: adding a 45.00 USD dinner paid by\ncard is `{change: added, date: 2026-12-03, flag: *, payee: \"Corner Bistro\", narration: \"Dinner\", postings:\n[Expenses:Food 45.00 USD, Liabilities:Card -45.00 USD], old: null}`.",
+            "properties": {
+              "change": {
+                "enum": [
+                  "added",
+                  "changed",
+                  "removed"
+                ],
+                "title": "Change",
+                "type": "string"
+              },
+              "key_digest": {
+                "title": "Key Digest",
+                "type": "string"
+              },
+              "content_hash": {
+                "anyOf": [
+                  {
+                    "type": "string"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "title": "Content Hash"
+              },
+              "date": {
+                "title": "Date",
+                "type": "string",
+                "x-ft-type": "CivilDate"
+              },
+              "flag": {
+                "title": "Flag",
+                "type": "string"
+              },
+              "payee": {
+                "anyOf": [
+                  {
+                    "type": "string",
+                    "x-ft-type": "UntrustedText"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "title": "Payee"
+              },
+              "narration": {
+                "title": "Narration",
+                "type": "string",
+                "x-ft-type": "UntrustedText"
+              },
+              "tags": {
+                "items": {
+                  "type": "string",
+                  "x-ft-type": "UntrustedText"
+                },
+                "title": "Tags",
+                "type": "array"
+              },
+              "links": {
+                "items": {
+                  "type": "string",
+                  "x-ft-type": "UntrustedText"
+                },
+                "title": "Links",
+                "type": "array"
+              },
+              "postings": {
+                "items": {
+                  "$ref": "#/$defs/EntryPosting"
+                },
+                "title": "Postings",
+                "type": "array"
+              },
+              "old": {
+                "anyOf": [
+                  {
+                    "$ref": "#/$defs/EntryOld"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              }
+            },
+            "required": [
+              "change",
+              "key_digest",
+              "content_hash",
+              "date",
+              "flag",
+              "payee",
+              "narration",
+              "tags",
+              "links",
+              "postings",
+              "old"
+            ],
+            "title": "ProposalEntry",
+            "type": "object"
+          }
+        },
+        "additionalProperties": false,
+        "description": "`changes.get`'s answer: the status, the code that said \"not applied\" (else null), and the record (null when there\nis none, or it cannot be read).",
+        "properties": {
+          "change_id": {
+            "title": "Change Id",
+            "type": "string"
+          },
+          "status": {
+            "enum": [
+              "queued",
+              "pending",
+              "applied",
+              "not_applied",
+              "unknown"
+            ],
+            "title": "Status",
+            "type": "string"
+          },
+          "code": {
+            "anyOf": [
+              {
+                "type": "string",
+                "x-ft-type": "UntrustedText"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Code"
+          },
+          "change": {
+            "anyOf": [
+              {
+                "$ref": "#/$defs/ChangeRecord"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "required": [
+          "change_id",
+          "status",
+          "code",
+          "change"
+        ],
+        "title": "ChangeAnswer",
+        "type": "object"
+      },
+      "errors": [
+        "INTERNAL",
+        "MIRROR_UNAVAILABLE",
+        "VALIDATION_FAILED",
+        "WORKSPACE_NOT_OPEN",
+        "WORKSPACE_UNKNOWN"
+      ],
+      "description": "What became of a change changes_apply answered: its status (queued, pending, applied, not_applied, unknown) and its record: who proposed and applied it, why, and what it changed."
+    },
+    {
       "name": "ledger.errors",
       "mcp_name": "ledger_errors",
       "version": 1,
@@ -626,6 +1257,19 @@
             "minItems": 2,
             "title": "Postings",
             "type": "array"
+          },
+          "reason": {
+            "anyOf": [
+              {
+                "maxLength": 1000,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Reason"
           }
         },
         "required": [
@@ -1067,7 +1711,7 @@
         "WRITE_REFUSED_CHECK_FAILED",
         "WRITE_REFUSED_UNINTENDED_CHANGE"
       ],
-      "description": "Propose adding one transaction. Nothing is written: the answer is a plan with its diff, net effect and any new ledger errors. Applying a plan is not offered yet."
+      "description": "Propose adding one transaction. Nothing is written: the answer is a plan with its diff, net effect and any new ledger errors. changes_apply applies it by naming plan_id and preview_hash."
     },
     {
       "name": "transactions.list",

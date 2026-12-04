@@ -358,6 +358,18 @@ MIRROR_READ_UNAVAILABLE = Event(
 """A workspace route's mirror read was answered `MIRROR_UNAVAILABLE` (S0204, BL-0126): nothing was read, nothing is
 rebuilt for it (ADR-0015). The line carries the request's id as `correlation_id` and the workspace as `ws`."""
 
+# -- The activity trail (S0238; design/specs/shared-layer.md §3.2) ----------------------------------------------------
+
+TRAIL_NOT_WRITTEN = Event(
+    "trail.not_written",
+    "error",
+    "platform",
+    (
+        Field("record", Kind.ENUM, frozenset({"pending", "outcome"})),  # which record could not be written
+        Field("errno", Kind.NAME),  # the system's word, lower case (`enospc`): never a path or a change's text
+    ),
+)
+
 # -- The operations dispatcher (S0228; design/specs/shared-layer.md §2.1) ---------------------------------------------
 
 OP_UNDECLARED_ERROR = Event(
@@ -822,6 +834,7 @@ EVENTS = (
     MIRROR_READ_UNAVAILABLE,
     OP_UNDECLARED_ERROR,
     OP_NO_LEDGER_VERSION,
+    TRAIL_NOT_WRITTEN,
     JOB_INTERNAL_ERROR,
     REBUILD_LOADED,
     REBUILD_NOT_LOADED,

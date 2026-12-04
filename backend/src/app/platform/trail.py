@@ -1,0 +1,458 @@
+"""The activity trail's records and its port (S0238; `design/specs/shared-layer.md` §3.1, §3.2; ADR-0073 decision 3:
+every applied change set is recorded; ADR-0017: machine-local; INV-13, INV-22).
+
+**Two records per change**, each written once and never rewritten (the adapter,
+`app.platform.adapters.trail_files`, refuses an existing name):
+
+- **pending** (`PendingRecord`), written in the save job after the plan is taken and **before** the save: who
+  proposed and who applied the change, why (the proposer's bound reason, untrusted, and Finzytrack's summary), what
+  (the operation, the mutator, per file its path, SHA-256 before and after and its splices; the entries it adds and
+  the accounts it touched, D3; the net effect; the acknowledged error keys), from which outside files, the plan's id
+  and hash, and the save's journal tag `<session>-<job>` (how BL-0406 settles a record left without an outcome).
+  A failed pending write refuses the apply: nothing is saved without its record (§2.4 item 4);
+- **outcome** (`OutcomeRecord`), written at the job's end: `applied`, `not_applied` (with the code that said so) or
+  `unknown` (the save could not tell: never guessed, INV-22).
+
+**The codec** is strict both ways: `encode_*` writes one JSON object (`format` 1, keys sorted, ASCII); `decode_*`
+answers the record or `Unreadable` for anything else (not JSON, another format or kind, a missing or extra key, a value
+of another type, a change id outside `CHANGE_ID`), so a torn or foreign file is read as "cannot tell", never as a
+status. The record's texts (paths, accounts, payees, the reason, a caller's claimed name) are the ledger's or the
+caller's: the operations mark them untrusted on the wire.
+
+**Names.** A change id (and a workspace key) names a file and a folder: `CHANGE_ID` (`[0-9a-z][0-9a-z-]{0,63}`), so
+no id from a request can name another path (`..`, `/`, a dot file). `valid_name` is asked on every write and read.
+"""
+
+from __future__ import annotations
+
+import json
+import re
+from collections.abc import Mapping
+from dataclasses import dataclass
+from datetime import datetime
+from decimal import Decimal
+from typing import Final, Literal, Protocol, cast
+
+from app.platform.engine import PreviewDelta, PreviewEntry, PreviewPosting, PreviewSplice
+from app.platform.plans import CallerKind, PlanCaller, SourceFile
+
+__all__ = [
+    "CHANGE_ID",
+    "CHANGE_ID_PATTERN",
+    "FORMAT",
+    "MAX_RECORD_BYTES",
+    "OutcomeRecord",
+    "PendingRecord",
+    "RecordedFile",
+    "Settled",
+    "TrailRead",
+    "TrailStore",
+    "TrailUnavailableError",
+    "Unreadable",
+    "accounts_of",
+    "decode_outcome",
+    "decode_pending",
+    "encode_outcome",
+    "encode_pending",
+    "valid_name",
+]
+
+FORMAT: Final = 1
+CHANGE_ID_PATTERN: Final = r"^[0-9a-z][0-9a-z-]{0,63}$"
+CHANGE_ID: Final = re.compile(CHANGE_ID_PATTERN)
+MAX_RECORD_BYTES: Final = 32 * 1024 * 1024
+"""The largest record written or read (about 1 KB per entry, shared-layer §3.2: a 1000-entry import is about 1 MB). A
+larger pending record refuses the apply (`TRAIL_UNAVAILABLE`, nothing saved): a stated limit."""
+
+type Settled = Literal["applied", "not_applied", "unknown"]
+SETTLED: Final[frozenset[str]] = frozenset({"applied", "not_applied", "unknown"})
+KINDS: Final[frozenset[str]] = frozenset({"window", "agent", "assistant"})
+
+
+def valid_name(name: str) -> bool:
+    """A change id or workspace key that may name a trail file or folder (the module's docstring)."""
+    return CHANGE_ID.fullmatch(name) is not None
+
+
+class TrailUnavailableError(Exception):
+    """The trail could not write a record (a folder or file call failed, a link in the way, a name taken, the app
+    folder replaced, Windows: BL-0407). `errno_name`: the system's word, for the log (never a path, INV-23)."""
+
+    def __init__(self, errno_name: str) -> None:
+        super().__init__(errno_name)
+        self.errno_name = errno_name
+
+
+@dataclass(frozen=True, slots=True)
+class RecordedFile:
+    """One file a change writes: its path as the ledger names it, the SHA-256 of its bytes before and after the change,
+    and the splices made in it (code points of the decoded texts)."""
+
+    path: str
+    pre_sha: str
+    post_sha: str
+    splices: tuple[PreviewSplice, ...]
+
+
+@dataclass(frozen=True, slots=True)
+class PendingRecord:
+    """The record written before the save (the module's docstring; shared-layer §3.1)."""
+
+    change_id: str
+    at: datetime
+    workspace: str
+    lineage: str
+    proposer: PlanCaller
+    applier: PlanCaller
+    reason: str | None
+    summary: str
+    op: str
+    mutator: str
+    files: tuple[RecordedFile, ...]
+    entries: tuple[PreviewEntry, ...] | None
+    accounts: tuple[str, ...]
+    net_effect: tuple[PreviewDelta, ...]
+    acknowledged: tuple[str, ...]
+    source_files: tuple[SourceFile, ...]
+    plan_id: str
+    preview_hash: str
+    journal_tag: str
+    undo_of: str | None = None
+
+
+@dataclass(frozen=True, slots=True)
+class OutcomeRecord:
+    """The record written at the job's end: what the save did (`code`: the registry code that said "not saved", None
+    otherwise)."""
+
+    change_id: str
+    at: datetime
+    status: Settled
+    code: str | None
+
+
+@dataclass(frozen=True, slots=True)
+class Unreadable:
+    """A record file that is there but cannot be read as a record (torn, foreign, too large, not a regular file)."""
+
+
+type Read[T] = T | Unreadable | None
+
+
+@dataclass(frozen=True, slots=True)
+class TrailRead:
+    """What the trail holds for one change: each record, `Unreadable`, or None when there is none."""
+
+    pending: PendingRecord | Unreadable | None
+    outcome: OutcomeRecord | Unreadable | None
+
+
+class TrailStore(Protocol):
+    """The trail's port (shared-layer §2.2: `platform/trail.py`); the adapter is `trail_files.TrailFiles`."""
+
+    def write_pending(self, workspace: str, record: PendingRecord) -> None:
+        """Create the pending record durably, or raise `TrailUnavailableError` (nothing of it left readable)."""
+        ...
+
+    def write_outcome(self, workspace: str, record: OutcomeRecord) -> None:
+        """Create the outcome record durably, or raise `TrailUnavailableError`."""
+        ...
+
+    def read(self, workspace: str, change_id: str) -> TrailRead:
+        """The change's records as they are on disk now (never raises for a record: `Unreadable`)."""
+        ...
+
+
+def accounts_of(entries: tuple[PreviewEntry, ...] | None, net_effect: tuple[PreviewDelta, ...]) -> tuple[str, ...]:
+    """The accounts a change touched (D3): every account of its entries' postings and of its net effect, each once,
+    sorted by code point."""
+    names = {d.account for d in net_effect}
+    for e in entries or ():
+        names.update(p.account for p in e.postings)
+    return tuple(sorted(names))
+
+
+# -- the codec --------------------------------------------------------------------------------------------------------
+
+
+def _encode(value: Mapping[str, object]) -> bytes:
+    return json.dumps(value, sort_keys=True, separators=(",", ":"), ensure_ascii=True).encode("ascii")
+
+
+def _caller(c: PlanCaller) -> dict[str, object]:
+    return {"kind": c.kind, "client": c.client, "conversation": c.conversation}
+
+
+def _entry(e: PreviewEntry) -> dict[str, object]:
+    return {
+        "key_digest": e.key_digest,
+        "content_hash": e.content_hash,
+        "date": e.date,
+        "flag": e.flag,
+        "payee": e.payee,
+        "narration": e.narration,
+        "tags": list(e.tags),
+        "links": list(e.links),
+        "postings": [{"account": p.account, "amount": p.amount, "commodity": p.commodity} for p in e.postings],
+    }
+
+
+def encode_pending(r: PendingRecord) -> bytes:
+    return _encode(
+        {
+            "format": FORMAT,
+            "kind": "pending",
+            "change_id": r.change_id,
+            "at": r.at.isoformat(),
+            "workspace": r.workspace,
+            "lineage": r.lineage,
+            "proposer": _caller(r.proposer),
+            "applier": _caller(r.applier),
+            "reason": r.reason,
+            "summary": r.summary,
+            "op": r.op,
+            "mutator": r.mutator,
+            "target": "ledger",
+            "files": [
+                {
+                    "path": f.path,
+                    "pre_sha": f.pre_sha,
+                    "post_sha": f.post_sha,
+                    "splices": [
+                        {"start": s.start, "end": s.end, "old": s.old, "new": s.new, "at": s.at} for s in f.splices
+                    ],
+                }
+                for f in r.files
+            ],
+            "entries": None if r.entries is None else [_entry(e) for e in r.entries],
+            "accounts": list(r.accounts),
+            "net_effect": [{"account": d.account, "commodity": d.commodity, "delta": d.delta} for d in r.net_effect],
+            "acknowledged": list(r.acknowledged),
+            "source_files": [{"path": f.path, "sha256": f.sha256} for f in r.source_files],
+            "plan_id": r.plan_id,
+            "preview_hash": r.preview_hash,
+            "journal_tag": r.journal_tag,
+            "undo_of": r.undo_of,
+        }
+    )
+
+
+def encode_outcome(r: OutcomeRecord) -> bytes:
+    return _encode(
+        {
+            "format": FORMAT,
+            "kind": "outcome",
+            "change_id": r.change_id,
+            "at": r.at.isoformat(),
+            "status": r.status,
+            "code": r.code,
+        }
+    )
+
+
+class _Bad(Exception):
+    """A value that is not the record's shape (caught by `decode_*`: `Unreadable`)."""
+
+
+def _obj(v: object, keys: frozenset[str]) -> dict[str, object]:
+    if not isinstance(v, dict) or frozenset(cast("dict[str, object]", v)) != keys:
+        raise _Bad
+    return cast("dict[str, object]", v)
+
+
+def _str(v: object) -> str:
+    if not isinstance(v, str):
+        raise _Bad
+    return v
+
+
+def _opt_str(v: object) -> str | None:
+    return None if v is None else _str(v)
+
+
+def _int(v: object) -> int:
+    if not isinstance(v, int) or isinstance(v, bool):
+        raise _Bad
+    return v
+
+
+def _list(v: object) -> list[object]:
+    if not isinstance(v, list):
+        raise _Bad
+    return cast("list[object]", v)
+
+
+def _strs(v: object) -> tuple[str, ...]:
+    return tuple(_str(x) for x in _list(v))
+
+
+def _at(v: object) -> datetime:
+    try:
+        at = datetime.fromisoformat(_str(v))
+    except ValueError:
+        raise _Bad from None
+    if at.tzinfo is None:
+        raise _Bad
+    return at
+
+
+def _id(v: object) -> str:
+    s = _str(v)
+    if not valid_name(s):
+        raise _Bad
+    return s
+
+
+CALLER: Final = frozenset({"kind", "client", "conversation"})
+SPLICE: Final = frozenset({"start", "end", "old", "new", "at"})
+FILE: Final = frozenset({"path", "pre_sha", "post_sha", "splices"})
+POSTING: Final = frozenset({"account", "amount", "commodity"})
+ENTRY: Final = frozenset(
+    {"key_digest", "content_hash", "date", "flag", "payee", "narration", "tags", "links", "postings"}
+)
+DELTA: Final = frozenset({"account", "commodity", "delta"})
+SOURCE: Final = frozenset({"path", "sha256"})
+PENDING: Final = frozenset(
+    {
+        "format",
+        "kind",
+        "change_id",
+        "at",
+        "workspace",
+        "lineage",
+        "proposer",
+        "applier",
+        "reason",
+        "summary",
+        "op",
+        "mutator",
+        "target",
+        "files",
+        "entries",
+        "accounts",
+        "net_effect",
+        "acknowledged",
+        "source_files",
+        "plan_id",
+        "preview_hash",
+        "journal_tag",
+        "undo_of",
+    }
+)
+OUTCOME: Final = frozenset({"format", "kind", "change_id", "at", "status", "code"})
+
+
+def _caller_of(v: object) -> PlanCaller:
+    o = _obj(v, CALLER)
+    kind = _str(o["kind"])
+    if kind not in KINDS:
+        raise _Bad
+    return PlanCaller(cast("CallerKind", kind), _opt_str(o["client"]), _opt_str(o["conversation"]))
+
+
+def _splice_of(v: object) -> PreviewSplice:
+    o = _obj(v, SPLICE)
+    return PreviewSplice(_int(o["start"]), _int(o["end"]), _str(o["old"]), _str(o["new"]), _int(o["at"]))
+
+
+def _file_of(v: object) -> RecordedFile:
+    o = _obj(v, FILE)
+    return RecordedFile(
+        _str(o["path"]), _str(o["pre_sha"]), _str(o["post_sha"]), tuple(_splice_of(s) for s in _list(o["splices"]))
+    )
+
+
+def _posting_of(v: object) -> PreviewPosting:
+    o = _obj(v, POSTING)
+    return PreviewPosting(_str(o["account"]), _opt_str(o["amount"]), _opt_str(o["commodity"]))
+
+
+def _entry_of(v: object) -> PreviewEntry:
+    o = _obj(v, ENTRY)
+    return PreviewEntry(
+        key_digest=_str(o["key_digest"]),
+        content_hash=_opt_str(o["content_hash"]),
+        date=_str(o["date"]),
+        flag=_str(o["flag"]),
+        payee=_opt_str(o["payee"]),
+        narration=_str(o["narration"]),
+        tags=_strs(o["tags"]),
+        links=_strs(o["links"]),
+        postings=tuple(_posting_of(p) for p in _list(o["postings"])),
+    )
+
+
+def _delta_of(v: object) -> PreviewDelta:
+    o = _obj(v, DELTA)
+    return PreviewDelta(_str(o["account"]), _str(o["commodity"]), _str(o["delta"]))
+
+
+def _source_of(v: object) -> SourceFile:
+    o = _obj(v, SOURCE)
+    return SourceFile(_str(o["path"]), _str(o["sha256"]))
+
+
+def _loaded(data: bytes) -> object:
+    if len(data) > MAX_RECORD_BYTES:
+        raise _Bad
+    try:
+        return json.loads(data.decode("utf-8"), parse_float=Decimal)  # no float: a fraction is never an offset
+    except (UnicodeDecodeError, ValueError, RecursionError):
+        raise _Bad from None
+
+
+def _check(ok: bool) -> None:
+    if not ok:
+        raise _Bad
+
+
+def _pending_of(o: dict[str, object], change_id: str) -> PendingRecord:
+    _check(o["format"] == FORMAT and o["kind"] == "pending" and o["target"] == "ledger")
+    _check(o["change_id"] == change_id)
+    entries = o["entries"]
+    return PendingRecord(
+        change_id=_id(o["change_id"]),
+        at=_at(o["at"]),
+        workspace=_str(o["workspace"]),
+        lineage=_str(o["lineage"]),
+        proposer=_caller_of(o["proposer"]),
+        applier=_caller_of(o["applier"]),
+        reason=_opt_str(o["reason"]),
+        summary=_str(o["summary"]),
+        op=_str(o["op"]),
+        mutator=_str(o["mutator"]),
+        files=tuple(_file_of(f) for f in _list(o["files"])),
+        entries=None if entries is None else tuple(_entry_of(e) for e in _list(entries)),
+        accounts=_strs(o["accounts"]),
+        net_effect=tuple(_delta_of(d) for d in _list(o["net_effect"])),
+        acknowledged=_strs(o["acknowledged"]),
+        source_files=tuple(_source_of(f) for f in _list(o["source_files"])),
+        plan_id=_str(o["plan_id"]),
+        preview_hash=_str(o["preview_hash"]),
+        journal_tag=_str(o["journal_tag"]),
+        undo_of=None if o["undo_of"] is None else _id(o["undo_of"]),
+    )
+
+
+def _outcome_of(o: dict[str, object], change_id: str) -> OutcomeRecord:
+    status = _str(o["status"])
+    _check(o["format"] == FORMAT and o["kind"] == "outcome" and o["change_id"] == change_id and status in SETTLED)
+    code = _opt_str(o["code"])
+    _check((status == "not_applied") == (code is not None))  # a "not applied" names its code; the others none
+    return OutcomeRecord(_id(o["change_id"]), _at(o["at"]), cast("Settled", status), code)
+
+
+def decode_pending(data: bytes, change_id: str) -> PendingRecord | Unreadable:
+    """The pending record of `change_id` in `data`, or `Unreadable` (the module's docstring)."""
+    try:
+        return _pending_of(_obj(_loaded(data), PENDING), change_id)
+    except _Bad:
+        return Unreadable()
+
+
+def decode_outcome(data: bytes, change_id: str) -> OutcomeRecord | Unreadable:
+    """The outcome record of `change_id` in `data`, or `Unreadable` (the module's docstring)."""
+    try:
+        return _outcome_of(_obj(_loaded(data), OUTCOME), change_id)
+    except _Bad:
+        return Unreadable()

@@ -328,13 +328,35 @@ def test_an_operation_that_answers_a_wrong_open_is_refused_by_the_gate(rig: Rig)
     assert error_of(agent_of(rig).call("ledger_errors", {"workspace": K}))["code"] == "WORKSPACE_UNKNOWN"
 
 
-def test_ops_registry_holds_no_apply_yet() -> None:
-    """`AGENT_APPLY_NOT_YET` is tested on the dispatcher with an apply operation the registry would refuse
-    (`tests/ops/test_dispatcher.py`); the product's registry serves none yet (S-W1b): queries and, since S0236, one
-    propose, which writes nothing."""
-    assert all(op.kind in ("query", "propose") for op in REGISTRY.ops)
+def test_ops_registry_holds_one_apply_and_one_propose() -> None:
+    """Since S0238 the product's registry serves `changes.apply`, the one apply, beside queries and one propose."""
+    assert all(op.kind in ("query", "propose", "apply") for op in REGISTRY.ops)
     assert [op.name for op in REGISTRY.ops if op.kind == "propose"] == ["transactions.add"]
+    assert [op.name for op in REGISTRY.ops if op.kind == "apply"] == ["changes.apply"]
     assert ErrorCode.AGENT_APPLY_NOT_YET in set(ErrorCode)
+
+
+def test_changes_apply_is_listed_destructive_and_refuses_an_agent_before_anything_runs(rig: Rig) -> None:
+    """S0238 (T2; INV-13): `changes_apply` is a tool (`destructiveHint`), and an agent's call is `AGENT_APPLY_NOT_YET`
+    before any operation runs: nothing is claimed, queued or recorded (the dispatcher's step 1)."""
+    listed = tools(agent_of(rig))
+    assert listed["changes_apply"]["annotations"]["destructiveHint"] is True
+    assert listed["changes_apply"]["annotations"]["readOnlyHint"] is False
+    assert listed["changes_get"]["annotations"]["readOnlyHint"] is True
+    args = {"workspace": K, "plan_id": "plan-1", "preview_hash": "0" * 64}
+    answer = agent_of(rig).call("changes_apply", args)
+    assert error_of(answer)["code"] == "AGENT_APPLY_NOT_YET"
+
+
+def test_changes_get_wraps_every_text_of_the_record(rig: Rig) -> None:
+    """S0238: the record's texts (the reason, a caller's claimed name, paths, accounts, payees) reach an agent wrapped;
+    the status and the change id are ours."""
+    schema = tools(agent_of(rig))["changes_get"]["outputSchema"]
+    change = schema["$defs"]["ChangeRecord"]["properties"]
+    for name in ("reason", "summary", "accounts", "plan_id"):
+        assert wraps(change[name]) >= 1, name
+    assert wraps(schema["$defs"]["Party"]["properties"]["client"]) == 1
+    assert wraps(schema["properties"]["status"]) == 0
 
 
 def test_an_agents_query_answers_at_most_its_row_cap_and_says_so(rig: Rig) -> None:
@@ -404,6 +426,8 @@ def test_transactions_add_is_a_read_only_tool_that_proposes_with_every_ledger_te
     [(_, _, _, mutator, _)] = r.previews.orders
     assert mutator == "txn.add"
     assert r.previews.ai == [True]  # an agent's propose takes the one AI preview slot (S0236 round 1, SR-F1)
+    # S0238: the plan binds the agent as its proposer (its claimed name stays the caller's text)
+    assert r.previews.bindings[0].proposer.kind == "agent"
 
 
 @pytest.mark.op("transactions.add")
@@ -440,5 +464,5 @@ def test_an_agents_unknown_account_is_refused_with_the_names_wrapped_and_nothing
 
 
 def test_an_agent_cannot_reach_an_apply_and_the_propose_is_not_one(tmp_path: Path) -> None:
-    """INV-13: the only write-shaped tool is a propose; no tool writes (`x-ft-writes: ledger` is only an apply)."""
-    assert [op.name for op in REGISTRY.ops if op.writes == "ledger"] == []
+    """INV-13: the only tool that writes is `changes_apply` (`x-ft-writes: ledger`), which agents are refused (T2)."""
+    assert [op.name for op in REGISTRY.ops if op.writes == "ledger"] == ["changes.apply"]

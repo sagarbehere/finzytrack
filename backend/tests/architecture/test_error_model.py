@@ -34,6 +34,17 @@ CATCH_ALL: dict[tuple[str, str, str], tuple[int, str]] = {
         "the MCP edge (S0232; §6.3 as the API edge): a bug in a tool call is logged as `api.internal_error` and "
         "answered INTERNAL as a tool error (re-raised in the tests' strict apps)",
     ),
+    ("app.workspaces.applies", "WorkspaceApplies._work.work", "swallow"): (
+        1,
+        "the apply's pending record (S0238): a bug while building or writing it is logged `trail.not_written` and "
+        "the apply refused TRAIL_UNAVAILABLE before the save, so nothing is saved without its record and the change "
+        "never stays `queued`",
+    ),
+    ("app.workspaces.applies", "WorkspaceApplies._work.work", "reraise"): (
+        1,
+        "the apply's save (S0238): any exception after the pending record records the change `unknown` (never a "
+        "guess, INV-22), then is re-raised for the scheduler's own rule",
+    ),
     ("app.api.errors", "Edge.__call__", "swallow"): (
         1,
         "the API edge (§6.3): any exception logged with the request id and answered INTERNAL (re-raised when the "

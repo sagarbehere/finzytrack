@@ -1,0 +1,156 @@
+"""`changes.apply` end to end: the composition root's container, the real engine, a demo copy marked as a test copy
+(S0238; shared-layer §2.4 item 4, §3.1, §3.2; ADR-0014 as amended; INV-13, INV-01).
+
+The container is `app.main.build_user_container`'s, with one change: its apply service is given the test copy's mark
+(`recorded_mark`, as the copy job will record it, BL-0267), since no product workspace carries one before M3. Then:
+propose the dinner, apply it, and read the ledger file, the trail's two records and `changes.get`. On a workspace with
+no mark the same apply is `UNPROMOTED_MUTATOR_ON_REAL_LEDGER` and nothing is written, the trail included.
+"""
+
+from __future__ import annotations
+
+import functools
+import hashlib
+from collections.abc import Iterator
+from pathlib import Path
+from typing import Any
+
+import pytest
+
+from app import main
+from app.domain.errors import DomainError
+from app.platform.errors import ErrorCode
+from app.workspaces.applies import WorkspaceApplies
+from tests.ops.test_operations_real_engine import call, ledger_bytes, started, stopped
+from tests.workspaces.test_writes_end_to_end import recorded_mark
+
+pytestmark = [pytest.mark.needs_process_control, pytest.mark.inv("INV-13"), pytest.mark.inv("INV-01")]
+
+
+def marked(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> main.UserContainer:
+    books = tmp_path / "Demo"
+    marks: dict[str, Any] = {}
+
+    def mark(_key: str) -> Any:
+        if "mark" not in marks:
+            marks["mark"] = recorded_mark(books)
+        return marks["mark"]
+
+    monkeypatch.setattr(main, "WorkspaceApplies", functools.partial(WorkspaceApplies, mark=mark))
+    return started(tmp_path)
+
+
+@pytest.fixture
+def copy(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Iterator[main.UserContainer]:
+    container = marked(tmp_path, monkeypatch)
+    try:
+        yield container
+    finally:
+        stopped(container)
+
+
+def dinner(user: main.UserContainer, key: str, **over: Any) -> dict[str, Any]:
+    names = [a.name for a in call(user, "accounts.list", key, {"limit": 1000}).envelope.data.items]
+    spend = next(n for n in names if n.startswith("Expenses:"))
+    pay = next(n for n in names if n.startswith(("Assets:", "Liabilities:")))
+    return {
+        "date": "2026-11-20",
+        "payee": "Corner Bistro",
+        "narration": "Dinner",
+        "postings": [{"account": spend, "amount": "45.00", "commodity": "USD"}, {"account": pay}],
+        "reason": "the user asked to add last night's dinner",
+        **over,
+    }
+
+
+def sha(data: bytes) -> str:
+    return hashlib.sha256(data).hexdigest()
+
+
+@pytest.mark.op("changes.apply")
+@pytest.mark.op("changes.get")
+@pytest.mark.cap("CAP-AI-PROPOSALS")
+def test_an_applied_dinner_is_in_the_file_and_recorded_before_and_after(
+    copy: main.UserContainer, tmp_path: Path
+) -> None:
+    key = copy.current_workspace().key
+    assert key is not None
+    folder = tmp_path / "Demo"
+    before = ledger_bytes(folder)
+    plan = call(copy, "transactions.add", key, dinner(copy, key)).envelope.data
+    answer = call(copy, "changes.apply", key, {"plan_id": plan.plan_id, "preview_hash": plan.preview_hash})
+    assert answer.envelope.meta.ledger_version is not None
+    applied = answer.envelope.data
+    assert applied.status == "applied"
+    after = ledger_bytes(folder)
+    [changed] = [p for p in after if after[p] != before.get(p)]
+    assert set(after) == set(before)
+    text = after[changed].decode()
+    assert text.startswith(before[changed].decode())  # the dinner is added at the end, nothing else changed
+    assert '2026-11-20 * "Corner Bistro" "Dinner"\n' in text[len(before[changed].decode()) :]
+
+    activity = tmp_path / "local" / "local" / key / "activity"
+    names = sorted(p.name for p in activity.iterdir())
+    assert names == [f"{applied.change_id}.outcome.json", f"{applied.change_id}.pending.json"]
+    got = call(copy, "changes.get", key, {"change_id": applied.change_id}).envelope.data
+    assert (got.status, got.code) == ("applied", None)
+    record = got.change
+    assert record is not None
+    assert [(f.path, f.pre_sha, f.post_sha) for f in record.files] == [
+        (changed, sha(before[changed]), sha(after[changed]))
+    ]
+    assert record.reason == "the user asked to add last night's dinner"
+    assert (record.proposer.kind, record.applier.kind, record.op, record.mutator) == (
+        "window",
+        "window",
+        "transactions.add@1",
+        "txn.add",
+    )
+    assert record.entries is not None
+    assert plan.entries is not None
+    assert record.entries[0].content_hash == plan.entries[0].content_hash
+    spend, pay = (p["account"] for p in dinner(copy, key)["postings"])
+    assert set(record.accounts) == {spend, pay}
+
+    again = call(copy, "changes.apply", key, {"plan_id": plan.plan_id, "preview_hash": plan.preview_hash})
+    assert again.envelope.data == applied  # the same change, never a second save (T1)
+    assert ledger_bytes(folder) == after
+
+
+@pytest.mark.op("changes.apply")
+def test_a_file_changed_after_the_preview_is_not_applied_and_recorded_so(
+    copy: main.UserContainer, tmp_path: Path
+) -> None:
+    key = copy.current_workspace().key
+    assert key is not None
+    folder = tmp_path / "Demo"
+    plan = call(copy, "transactions.add", key, dinner(copy, key)).envelope.data
+    root = folder / "main.beancount"
+    root.write_bytes(root.read_bytes() + b"; an edit in another editor\n")
+    edited = ledger_bytes(folder)
+    with pytest.raises(DomainError) as e:
+        call(copy, "changes.apply", key, {"plan_id": plan.plan_id, "preview_hash": plan.preview_hash})
+    assert e.value.code in {ErrorCode.LEDGER_EXTERNALLY_CHANGED, ErrorCode.WORKSPACE_NOT_READY}
+    assert ledger_bytes(folder) == edited  # nothing written
+    change_id, _ = copy.plans.change_of(key, plan.plan_id) or ("", "")
+    got = call(copy, "changes.get", key, {"change_id": change_id}).envelope.data
+    assert (got.status, got.code) == ("not_applied", e.value.code)
+
+
+@pytest.mark.op("changes.apply")
+def test_on_a_workspace_that_is_not_a_test_copy_nothing_is_written_and_nothing_recorded(tmp_path: Path) -> None:
+    """ADR-0014 as amended: `txn.add` is not promoted, so the product refuses every apply until S-W2."""
+    user = started(tmp_path)
+    try:
+        key = user.current_workspace().key
+        assert key is not None
+        folder = tmp_path / "Demo"
+        before = ledger_bytes(folder)
+        plan = call(user, "transactions.add", key, dinner(user, key)).envelope.data
+        with pytest.raises(DomainError) as e:
+            call(user, "changes.apply", key, {"plan_id": plan.plan_id, "preview_hash": plan.preview_hash})
+        assert e.value.code == ErrorCode.UNPROMOTED_MUTATOR_ON_REAL_LEDGER
+        assert ledger_bytes(folder) == before
+        assert not (tmp_path / "local" / "local" / key / "activity").exists()
+    finally:
+        stopped(user)

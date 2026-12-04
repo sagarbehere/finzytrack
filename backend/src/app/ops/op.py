@@ -28,6 +28,7 @@ from typing import TYPE_CHECKING, Final, Literal
 from pydantic import BaseModel
 
 from app.platform.errors import ErrorCode
+from app.platform.plans import PlanCaller
 
 if TYPE_CHECKING:
     from app.ops.context import OpContext
@@ -42,6 +43,7 @@ __all__ = [
     "Op",
     "Scope",
     "Transport",
+    "apply",
     "implied_errors",
     "propose",
     "query",
@@ -81,6 +83,10 @@ class Caller:
     kind: CallerKind
     client: str | None = None
     conversation: str | None = None
+
+    def as_plan(self) -> PlanCaller:
+        """The caller as a plan and the activity trail keep it (S0238)."""
+        return PlanCaller(self.kind, self.client, self.conversation)
 
 
 class NoInput(BaseModel, frozen=True, extra="forbid"):
@@ -163,3 +169,20 @@ def propose[I: BaseModel, O: BaseModel](
     `x-ft-writes: none`, each call makes a new plan (not idempotent), and only `changes.apply` naming the plan may
     write (INV-13; S-W1b)."""
     return Op(name, version, "propose", scope, summary, input, output, errors, run, agents)
+
+
+def apply[I: BaseModel, O: BaseModel](
+    *,
+    name: str,
+    version: int,
+    scope: Scope,
+    summary: str,
+    input: type[I],
+    output: type[O],
+    errors: tuple[ErrorCode, ...],
+    run: Callable[[OpContext, I], O],
+) -> Op[I, O]:
+    """The `apply` operation, `changes.apply` only (§2.1; the registry refuses another name; S0238): served as `POST`
+    with `x-ft-writes: ledger`; a repeat answers the change's status (idempotent); any caller but the window is refused
+    `AGENT_APPLY_NOT_YET` by the dispatcher before it runs (T2)."""
+    return Op(name, version, "apply", scope, summary, input, output, errors, run)

@@ -48,12 +48,14 @@ from app.ops.op import Op
 from app.ops.proposal import EntryPosting, FileDiff, NetEffect, NewLedgerError, Proposal, ProposalEntry
 from app.platform.engine_jobs.save_text import large_file_tip
 from app.platform.errors import AccountUnknownDetails, ErrorCode, error
+from app.platform.plans import Binding
 from app.workspaces.diff import hunks
 from app.workspaces.writes import Previewed
 
 __all__ = ["ADD", "MAX_POSTINGS", "MAX_TEXT", "AddTransaction", "PostingInput", "describe", "proposal_of"]
 
 NAME: Final = "transactions.add"
+VERSION: Final = 1
 MUTATOR: Final = "txn.add"
 MAX_TEXT: Final = 1000
 """The longest payee or narration, as the engine's `txn_add.MAX_TEXT`."""
@@ -90,6 +92,9 @@ class AddTransaction(BaseModel, frozen=True, extra="forbid"):
     tags: list[str] = Field(default_factory=list[str], max_length=MAX_POSTINGS)
     links: list[str] = Field(default_factory=list[str], max_length=MAX_POSTINGS)
     postings: list[PostingInput] = Field(min_length=2, max_length=MAX_POSTINGS)
+    reason: str | None = Field(default=None, max_length=MAX_TEXT)
+    """Why the change is proposed, in the caller's words (an agent: the user's request; S0238). Untrusted text, never
+    sent to the engine: bound into the plan's preview hash and kept in the activity trail (shared-layer §2.4 item 2)."""
 
     @field_validator("tags", "links")
     @classmethod
@@ -187,7 +192,8 @@ def add(ctx: OpContext, inp: AddTransaction) -> Proposal:
     generation = pinned.number
     if generation is None:  # `pinned` names only a generation (`WorkspaceContainer.pinned`)
         raise error(ErrorCode.INTERNAL)
-    kept = ctx.ws.preview(generation, MUTATOR, engine_request(inp), ai=ctx.caller.kind != "window")
+    binding = Binding(op=f"{NAME}@{VERSION}", proposer=ctx.caller.as_plan(), reason=inp.reason, summary=describe(inp))
+    kept = ctx.ws.preview(generation, MUTATOR, engine_request(inp), ai=ctx.caller.kind != "window", binding=binding)
     if isinstance(kept, DomainError):
         raise kept
     return proposal_of(kept, inp)
@@ -195,12 +201,12 @@ def add(ctx: OpContext, inp: AddTransaction) -> Proposal:
 
 ADD = Op(
     name=NAME,
-    version=1,
+    version=VERSION,
     kind="propose",
     scope="ledger",
     summary=(
         "Propose adding one transaction. Nothing is written: the answer is a plan with its diff, net effect and any "
-        "new ledger errors. Applying a plan is not offered yet."
+        "new ledger errors. changes_apply applies it by naming plan_id and preview_hash."
     ),
     input=AddTransaction,
     output=Proposal,
