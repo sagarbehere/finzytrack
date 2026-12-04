@@ -61,5 +61,21 @@ Written on the lane at base `e0fb4fd8` (S0237's landing `e4eedf51` with `origin/
 - **Dependencies added:** none.
 
 ## Verifier
+- Round 1, head `02799d0a`: FAIL (Light row: one fix round, then land with no further review round). Repros V1, V2, V5 (unit) and V3 (e2e) adopted as the slice's tests.
+
+| ID | Severity | Class | Disposition |
+|---|---|---|---|
+| F1 | High | e | Held pages of two generations whose re-read failed were re-read in a tight loop (hundreds of reads in 0.5 s). Now once per such state; the failure is the stale strip's, with its Try again (`pages.test.ts` "verifier F1 (V2)"; mutant `reread-every-time` killed). |
+| F2 | Medium | a | A restarted page also dropped repeats within itself, hiding an identical twin (BL-0059) and making "Showing X" one short. Only keys of other pages are dropped; the old test inverted; the cross-page twin is a stated limit in `heldItems` and B.1.3 ("verifier F2 (V1)"). |
+| F3 | Medium | a | With `keepPreviousData` the old rows reported their generation, so a new filter's totals could show beside the old filter's rows. A placeholder reports no generation, so the footer says "computing" ("verifier F3 (V5)"). |
+| F4 | Low | e | Try again (end line and footer) left focus on the page's body when the button went. Focus goes to the table's active cell or the footer itself (e2e "verifier F4 (V3)" and "the footer's Try again", both browsers). |
+| F5 | Low | d | B.1.3 O6 named the list's `total` for the footer's count; the footer uses the totals' `transactions`. B.1.3 amended with the reason: the same number for the same filter and generation (SQ3), and the footer is drawn only then. |
+| F6 | Low | d | The paged page's header claimed Payee and Amount sort; the invented server now sorts by them (e2e "Payee sorts"). visual-language §13 now names `?totals=slow|fail` instead of buttons; a `-0.00` total case added (`totalsFooter.test.ts`). |
+
+- Mutants on the lines the fix changed (IMP-0096), command `vitest run` over `pages.test.ts` and `totalsFooter.test.ts`, started at load 4.3: 5 tried, 5 killed, 0 survived (the re-read guard, the placeholder generation, drops within a page, drops across restarted pages).
+- The landing's first full push gate (at the first landing commit, never pushed) refused seven exports nothing imports (knip); they are module-private now, a separate fix-round commit. Knip was not in the checks run before it: a frontend slice's own checks should include `pnpm knip`.
+- Not a finding, recorded: the verifier's V4 shows that the previous end's "Loading more…" line, drawn above the scroll region, pushes the region down by one line while it shows, so the rows move by about a line. It is a stated limit here (one line, only while a previous page loads); an overlay at the region's top would cover the sticky header. For lane A's grid, or BL-0413 if P7 measures it.
 
 ## Retro
+- Build about 6 h (two merges, a 13-minute Cargo date check in each push), fix about 1.5 h, 1 verifier round, findings 1H/2M/3L. Cheaper gate: the Neighbours list had "a next-page failure" and "pages of two generations" as separate entries but not their product, "the re-read of a mixed state fails"; and "the same key inside one page" was missing under "stale or racing". Process checks: tests-first 0 catch / 0 false positive; mutants 2 catch (survivors became tests) / 0 false positive.
+- Daily batch: the shared table now reads `transactions.list` a page at a time (both ways, at most 10 pages held, the view kept), with the server's exact totals in a footer that waits for the same ledger generation as the rows; filters and the drill link are BL-0412, the speed build BL-0413.
