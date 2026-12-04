@@ -14,7 +14,7 @@ import {
   MIN_WIDTH,
   widthAfterKey,
 } from '../../../../src/app/shell/sidebarWidth'
-import { isTypingTarget } from '../../../../src/app/shell/useShortcuts'
+import { isTypingTarget } from '../../../../src/components/app/typing'
 import type { Storage } from '../../../../src/platform/storage'
 
 const memory = (data: Record<string, unknown> = {}): Storage => ({

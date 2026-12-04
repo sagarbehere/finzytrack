@@ -46,6 +46,13 @@
   --hairline: #eef0f3;
   --card-outline: #e4e7ec;
   --link-underline: #a7adb8;
+  /* The DataTable (S0223; A-transactions.md B.1.4; the mock-up v13, boards Main, Bulk and 10): the header row's tone,
+     the ledger grid's lines (variant B: a hairline between columns, a stronger line above each transaction; between a
+     transaction's postings the `hairline`), and a selected row's tint (the Bulk board's; amounts keep 4.5:1 on it). */
+  --table-header: #fafbfc;
+  --grid-line: #eceef2;
+  --block-line: #d9dce3;
+  --row-selected: #f6f7ff;
 
   /* Account-type badges: one tone per Beancount account type, text at 5.9:1 or more. */
   --badge-assets: #e9f5ee;
@@ -108,6 +115,10 @@
   --hairline: #232838;
   --card-outline: #2a2f40;
   --link-underline: #596075;
+  --table-header: #1b1f2b;
+  --grid-line: #262b3b;
+  --block-line: #363c52;
+  --row-selected: #1e2240;
 
   --badge-assets: #14301f;
   --badge-assets-foreground: #94dcb2;
@@ -195,6 +206,10 @@
   --color-hairline: var(--hairline);
   --color-card-outline: var(--card-outline);
   --color-link-underline: var(--link-underline);
+  --color-table-header: var(--table-header);
+  --color-grid-line: var(--grid-line);
+  --color-block-line: var(--block-line);
+  --color-row-selected: var(--row-selected);
   --color-badge-assets: var(--badge-assets);
   --color-badge-assets-foreground: var(--badge-assets-foreground);
   --color-badge-liabilities: var(--badge-liabilities);

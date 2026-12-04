@@ -32,6 +32,7 @@ import { useRoute, useRouter, type RouteLocationRaw } from 'vue-router'
 
 import ConfirmHost from '../../components/app/ConfirmHost.vue'
 import { provideDiagnostics } from '../../components/app/diagnostics'
+import { provideTablePort } from '../../components/app/table/tablePort'
 import ErrorHost from '../../components/app/ErrorHost.vue'
 import { provideLedgerChecking } from '../../components/app/ledgerChecking'
 import { closeErrorDialog } from '../../components/app/useErrorDialog'
@@ -49,6 +50,7 @@ import { showErrors } from '../errors/present'
 import { useFocusCheck } from '../focusCheck'
 import { useNotices } from '../notices'
 import { createDriveNotices } from '../notices/driveNotices'
+import { copyText } from '../../platform/clipboard'
 import { browserStorage } from '../../platform/storage'
 import { bootHeading, useBoot, type ShellBoot } from '../boot/useBoot'
 import QuitScreen from '../quit/QuitScreen.vue'
@@ -313,6 +315,8 @@ provideDiagnostics(
     apple,
   ),
 )
+// The DataTable's port (S0223): the clipboard for ⌘C and the command key.
+provideTablePort({ copy: copyText, apple })
 const helpOpen = ref(false)
 const workspaceOpen = ref(false)
 /** The switcher list's refused press (S0196), shown in the list; cleared when it opens or closes and by a new press. */

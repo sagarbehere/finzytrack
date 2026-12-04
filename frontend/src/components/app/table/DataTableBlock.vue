@@ -1,0 +1,103 @@
+<script setup lang="ts" generic="B, L">
+// One block of the DataTable (A-transactions.md Part B, B.1.4 "Markup"; inventory 1.1-1.2): its own `<tbody>`, one
+// `<tr>` per line; a block column's cell sits on the first line and spans the block's lines (`rowspan`,
+// `aria-rowspan`), so virtualization never splits a transaction. A component of its own so that a key press redraws
+// no other block (1.21, D5, P3): Vue redraws it only when one of its props changes, and the table passes each block
+// the same objects until that block itself changes (the block object, its selected state, whether it holds the Tab
+// stop, the column layout). The cells' geometry goes through the CSSOM (`:style`), which the CSP allows.
+import { computed, inject, onBeforeUpdate, onMounted, watch, type ComponentPublicInstance } from 'vue'
+
+import { RENDER_PROBE, SELECT_COLUMN } from './probe'
+import type { TableBlock } from './types'
+import type { ColumnLayout } from './useColumnModel'
+
+const props = defineProps<{
+  entry: TableBlock<B, L>
+  /** The `<tbody>`'s element id (the table's prefix and the block's id). */
+  domId: string
+  /** Called with the `<tbody>` when it is drawn (null when it goes): the virtualizer measures it. */
+  measure: (el: HTMLElement | null) => void
+  columns: readonly ColumnLayout<B, L>[]
+  /** The block's index among the loaded blocks (the virtualizer measures by it). */
+  index: number
+  /** `aria-rowindex` of the block's first line (the header row is 1). */
+  rowIndex: number
+  selected: boolean
+  selectable: boolean
+  /** This block holds the table's one Tab stop (its first line's first cell). */
+  focusable: boolean
+  ledger: boolean
+}>()
+
+// The virtualizer finds a measured element's index in its `data-index` attribute, set here through the DOM (the
+// templates' strict typing knows no data attribute), before the element is measured.
+let body: HTMLElement | null = null
+function bind(el: Element | ComponentPublicInstance | null): void {
+  body = el instanceof HTMLElement ? el : null
+  body?.setAttribute('data-index', String(props.index))
+  props.measure(body)
+}
+watch(
+  () => props.index,
+  (index) => body?.setAttribute('data-index', String(index)),
+)
+
+const probe = inject(RENDER_PROBE, null)
+onMounted(() => probe?.(props.entry.id))
+onBeforeUpdate(() => probe?.(props.entry.id))
+
+/** A block draws at least one line (a block with no lines draws its block cells once). */
+const lineCount = computed(() => Math.max(1, props.entry.lines.length))
+const lineIndexes = computed(() => Array.from({ length: lineCount.value }, (_, i) => i))
+const last = computed(() => props.columns.length - 1)
+
+function cellClass(ci: number, li: number, layout: ColumnLayout<B, L>): string[] {
+  const out = ['py-cell-y align-top [overflow-wrap:anywhere]', ci === 0 ? 'pl-3.5 pr-2.5' : 'px-2.5']
+  if (ci === last.value) out.push('pr-3.5')
+  out.push(props.selected ? 'bg-row-selected' : 'bg-card')
+  out.push('border-t', li === 0 && props.ledger ? 'border-block-line' : 'border-hairline')
+  if (props.ledger && ci !== last.value) out.push('border-r border-r-grid-line')
+  if (layout.column.align === 'end') out.push('text-right')
+  if (layout.left !== null) out.push('sticky z-[1]')
+  return out
+}
+</script>
+
+<template>
+  <tbody :id="props.domId" :ref="bind">
+    <tr
+      v-for="li in lineIndexes"
+      :key="li"
+      :aria-rowindex="props.rowIndex + li"
+      :aria-selected="props.selectable ? (props.selected ? 'true' : 'false') : undefined"
+    >
+      <template v-for="(layout, ci) in props.columns" :key="layout.column.id">
+        <td
+          v-if="layout.column.scope === 'line' || li === 0"
+          role="gridcell"
+          :rowspan="layout.column.scope === 'block' && lineCount > 1 ? lineCount : undefined"
+          :aria-rowspan="layout.column.scope === 'block' && lineCount > 1 ? lineCount : undefined"
+          :aria-colindex="ci + 1"
+          :tabindex="ci === 0 && li === 0 ? (props.focusable ? 0 : -1) : undefined"
+          :class="[
+            cellClass(ci, li, layout),
+            ci === 0 && li === 0
+              ? 'ft-cell-focus focus:outline-none focus-visible:inset-ring-2 focus-visible:inset-ring-ring/55'
+              : '',
+            layout.column.id === SELECT_COLUMN ? 'ft-cell-select cursor-pointer' : '',
+          ]"
+          :style="layout.left === null ? undefined : { left: `${String(layout.left)}px` }"
+        >
+          <span
+            v-if="layout.column.id === SELECT_COLUMN"
+            aria-hidden="true"
+            class="border-input bg-card text-primary-foreground inline-flex size-3.75 items-center justify-center rounded-sm border-[1.5px] align-[-3px] text-[11px]"
+            :class="props.selected ? 'bg-primary border-primary' : ''"
+            >{{ props.selected ? '✓' : '' }}</span
+          >
+          <component :is="layout.column.cell" v-else :block="props.entry.block" :line="props.entry.lines[li]" />
+        </td>
+      </template>
+    </tr>
+  </tbody>
+</template>

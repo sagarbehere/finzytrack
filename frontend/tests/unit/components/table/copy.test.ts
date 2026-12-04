@@ -1,0 +1,116 @@
+// [L9-15] [INV-06] ⌘C in the DataTable (S0223; A-transactions.md Part B, B.1.4 "⌘C"), pure: the TSV a spreadsheet
+// reads (a header line, one line per posting with the transaction's own values repeated, amounts as plain decimals,
+// tabs and line breaks inside a value as spaces), which blocks are copied, and a toast that claims exactly what was
+// written (technical review T3).
+import { defineComponent } from 'vue'
+import { describe, expect, it } from 'vitest'
+
+import { copyPlan, tsv } from '../../../../src/components/app/table/copy'
+import { emptySelection, selectAllMatching, toggle } from '../../../../src/components/app/table/selection'
+import type { TableBlock, TableColumn } from '../../../../src/components/app/table/types'
+
+interface Txn {
+  date: string
+  payee: string
+}
+interface Posting {
+  account: string
+  amount: string
+  currency: string
+}
+const Cell = defineComponent({ render: () => null })
+const COLUMNS: TableColumn<Txn, Posting>[] = [
+  { id: 'date', header: 'Date', scope: 'block', width: { initial: 120, min: 90 }, cell: Cell, copyText: (b) => b.date },
+  {
+    id: 'payee',
+    header: 'Payee',
+    scope: 'block',
+    width: { initial: 150, min: 80 },
+    cell: Cell,
+    copyText: (b) => b.payee,
+  },
+  {
+    id: 'account',
+    header: 'Account',
+    scope: 'line',
+    width: { initial: 180, min: 100 },
+    cell: Cell,
+    copyText: (_b, l) => l?.account ?? '',
+  },
+  {
+    id: 'amount',
+    header: 'Amount',
+    scope: 'line',
+    width: { initial: 100, min: 80 },
+    align: 'end',
+    cell: Cell,
+    copyText: (_b, l) => l?.amount ?? '',
+  },
+]
+const block = (id: string, payee: string, amount: string): TableBlock<Txn, Posting> => ({
+  id,
+  block: { date: '2026-11-29', payee },
+  lines: [
+    { account: 'Expenses:Food', amount, currency: 'EUR' },
+    { account: 'Assets:Bank', amount: amount.startsWith('-') ? amount.slice(1) : `-${amount}`, currency: 'EUR' },
+  ],
+})
+const LOADED = [
+  block('t1', 'Market Hall', '84.30'),
+  block('t2', 'City\tPower\nLtd', '1234567.50'),
+  block('t3', 'X', '1'),
+]
+const NOUN = { one: 'transaction', other: 'transactions' }
+
+describe('the TSV', () => {
+  it('has a header line, then one line per posting with the transaction’s values repeated', () => {
+    expect(tsv(COLUMNS, LOADED.slice(0, 1))).toBe(
+      'Date\tPayee\tAccount\tAmount\n' +
+        '2026-11-29\tMarket Hall\tExpenses:Food\t84.30\n' +
+        '2026-11-29\tMarket Hall\tAssets:Bank\t-84.30\n',
+    )
+  })
+  it('writes amounts as the plain decimal (no grouping, the ASCII minus) and flattens tabs and line breaks', () => {
+    const text = tsv(COLUMNS, LOADED.slice(1, 2))
+    expect(text).toContain('\tCity Power Ltd\tExpenses:Food\t1234567.50\n')
+    expect(text).toContain('\t-1234567.50\n')
+    expect(text).not.toContain('−')
+    expect(text).not.toContain('1,234')
+  })
+})
+
+describe('what is copied, and what the toast says', () => {
+  it('the selected loaded blocks, in the table’s order', () => {
+    let s = toggle(emptySelection('r'), 't3')
+    s = toggle(s, 't1')
+    const plan = copyPlan(LOADED, s, 't2', 3, NOUN)
+    expect(plan?.blocks.map((b) => b.id)).toEqual(['t1', 't3'])
+    expect(plan?.copied).toBe('Copied 2 transactions.')
+  })
+  it('else the active block', () => {
+    const plan = copyPlan(LOADED, emptySelection('r'), 't2', 3, NOUN)
+    expect(plan?.blocks.map((b) => b.id)).toEqual(['t2'])
+    expect(plan?.copied).toBe('Copied 1 transaction.')
+  })
+  it('nothing when nothing is active or selected', () => {
+    expect(copyPlan(LOADED, emptySelection('r'), null, 3, NOUN)).toBeNull()
+    expect(copyPlan(LOADED, emptySelection('r'), 'gone', 3, NOUN)).toBeNull()
+  })
+  it('a selection with none of it loaded copies nothing, and never the active block instead', () => {
+    expect(copyPlan(LOADED, toggle(emptySelection('r'), 'far-away'), 't1', 3, NOUN)).toBeNull()
+  })
+  it('"all matching" with every selected block loaded says the plain count', () => {
+    const plan = copyPlan(LOADED, selectAllMatching('r'), null, 3, NOUN)
+    expect(plan?.copied).toBe('Copied 3 transactions.')
+  })
+})
+
+describe('must not pass (T3): a count that claims rows that were not loaded', () => {
+  it('"Copied 100 of 4,213 selected transactions (only the loaded rows)."', () => {
+    const loaded = Array.from({ length: 100 }, (_, i) => block(`t${String(i)}`, 'P', '1.00'))
+    const plan = copyPlan(loaded, selectAllMatching('r'), null, 4213, NOUN)
+    expect(plan?.blocks).toHaveLength(100)
+    expect(plan?.copied).toBe('Copied 100 of 4,213 selected transactions (only the loaded rows).')
+    expect(plan?.copied).not.toMatch(/^Copied 4,213/)
+  })
+})

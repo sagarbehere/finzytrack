@@ -1,0 +1,423 @@
+<script setup lang="ts" generic="B, L">
+// The one table component (D7; shared-layer §6 "DataTable"; A-transactions.md Part B, B.1.4-B.1.5; L9-15). Row mode
+// (S0223): read-only tables, and later the transaction grid's shared half. Markup only (INV-12): the key map, the
+// selection and the copy are pure modules (`gridKeys`, `selection`, `copy`), the column model is `useColumnModel`.
+//
+// - **Blocks** (inventory 1.1-1.2): each block is its own `<tbody>`; a block column spans the block's lines.
+// - **Virtualized by block, always** (1.17-1.19, D5; one path, EP-30): only the blocks near the view are drawn, with a
+//   spacer `<tbody>` (presentation, hidden from screen readers, O5) before, between and after them; heights are
+//   estimated per line, then measured; 6 blocks of overscan; **the active block is always drawn**, so scrolling never
+//   unmounts focus (1.19, P4).
+// - **Sticky** header and pinned left columns (1.8-1.9), on the card's background, in both themes.
+// - **One Tab stop, roving** (INV-33; B.1.5): the active block's first cell has `tabindex="0"` and real focus. The
+//   active position is a block id, never an index: new data with the same id keeps it (a refetch, a sort, a new page);
+//   when the id is gone the position is cleared and focus is not moved (the neighbour rule is S0224's).
+// - The table marks each key it uses handled (`preventDefault`), so the shell's window listener skips it and every
+//   other key (⌘1-⌘8, ⌘K, ⌘R, `?`, ⌥T) still reaches the shell; Esc is marked only when it cleared a selection.
+// - **Selection** by block, bound to the read it was made in (`readKey`; technical review T2): a new read key clears it
+//   and a polite status line says "Selection cleared: the filter changed."
+// - **⌘C** copies the selected blocks, else the active block, as TSV through the app's port; the toast says exactly
+//   what was written (T3); a refused copy says "The system did not allow copying." and claims nothing.
+// - "Showing X of Y" (Y the read's total when known).
+import { useVirtualizer, type Range } from '@tanstack/vue-virtual'
+import { computed, nextTick, onBeforeUnmount, ref, shallowRef, toRaw, useId, useTemplateRef, watch } from 'vue'
+
+import { formatCount } from '../../../domain/format'
+import { isTypingTarget } from '../typing'
+import { showToast } from '../useToasts'
+import { COPY_REFUSED, copyPlan, tsv, type Noun } from './copy'
+import DataTableBlock from './DataTableBlock.vue'
+import { gridKey, type RowEffect } from './gridKeys'
+import { SELECT_COLUMN } from './probe'
+import { clear, emptySelection, extend, isEmpty, isSelected, rebind, toggle, type Selection } from './selection'
+import { useTablePort } from './tablePort'
+import type { TableBlock, TableColumn } from './types'
+import { useColumnModel } from './useColumnModel'
+
+const props = withDefaults(
+  defineProps<{
+    /** The table's accessible name ("Transactions"). */
+    label: string
+    columns: readonly TableColumn<B, L>[]
+    blocks: readonly TableBlock<B, L>[]
+    /** How many blocks the read matches ("Showing X of Y"); null when unknown. */
+    total?: number | null
+    /** What a block is, for the copy toast: { one: 'transaction', other: 'transactions' }. */
+    noun: Noun
+    /** The read the blocks come from (the op input: filters and sort); a selection is bound to it (T2). */
+    readKey?: string
+    /** Blocks can be selected (a checkbox column, Space, Shift+↑/↓, Esc). */
+    selectable?: boolean
+    /** Grid lines: `rows` (horizontal hairlines) or `ledger` (the transaction grid's variant B, visual-language §7). */
+    gridLines?: 'rows' | 'ledger'
+    /** Enter opens the active row. */
+    onOpen?: ((block: B) => void) | null
+    /** `/` moves focus to the page's filter bar. */
+    focusFilter?: (() => void) | null
+  }>(),
+  { total: null, readKey: '', selectable: false, gridLines: 'rows', onOpen: null, focusFilter: null },
+)
+const emit = defineEmits<{ selectionChange: [selection: Selection] }>()
+
+/** Estimated height of one line at the comfortable density: 14 px text at 1.5, 11 px padding above and below. */
+const LINE_PX = 44
+const OVERSCAN = 6
+
+const port = useTablePort()
+const scroller = useTemplateRef<HTMLElement>('scroller')
+const head = useTemplateRef<HTMLElement>('head')
+
+// --- Columns ---------------------------------------------------------------------------------------------------
+const SELECT: TableColumn<B, L> = {
+  id: SELECT_COLUMN,
+  header: 'Selected',
+  scope: 'block',
+  width: { initial: 44, min: 44 },
+  pinned: true,
+  cell: { render: () => null },
+  copyText: () => '',
+}
+const allColumns = computed(() => (props.selectable ? [SELECT, ...props.columns] : props.columns))
+const model = useColumnModel(() => allColumns.value)
+const copyColumns = computed(() => model.layout.value.map((c) => c.column).filter((c) => c.id !== SELECT_COLUMN))
+
+// --- Blocks: the input contract (O3) ---------------------------------------------------------------------------
+if (import.meta.env.DEV)
+  watch(
+    () => props.blocks,
+    (blocks) => {
+      for (const b of blocks) {
+        const raw = toRaw(b)
+        Object.freeze(raw)
+        Object.freeze(toRaw(raw.lines))
+        if (typeof raw.block === 'object' && raw.block !== null) Object.freeze(toRaw(raw.block))
+      }
+    },
+    { immediate: true },
+  )
+const indexById = computed(() => new Map(props.blocks.map((b, i) => [b.id, i])))
+const order = computed(() => props.blocks.map((b) => b.id))
+/** `aria-rowindex` of each block's first line: the header row is 1, then the loaded lines in order. */
+const rowIndexes = computed(() => {
+  const out: number[] = []
+  let next = 2
+  for (const b of props.blocks) {
+    out.push(next)
+    next += Math.max(1, b.lines.length)
+  }
+  return out
+})
+
+// --- Active block (the one Tab stop) ---------------------------------------------------------------------------
+const activeId = ref<string | null>(null)
+const activeIndex = computed(() => (activeId.value === null ? null : (indexById.value.get(activeId.value) ?? null)))
+/** The block that holds the Tab stop: the active one, else the first. */
+const tabStopId = computed(() => (activeIndex.value === null ? (props.blocks[0]?.id ?? null) : activeId.value))
+watch(indexById, (ids) => {
+  // The active block's id is gone from the new data: the position is cleared and focus is not moved (S0224 brings
+  // the neighbour rule).
+  if (activeId.value !== null && !ids.has(activeId.value)) activeId.value = null
+})
+
+// --- Selection -------------------------------------------------------------------------------------------------
+const selection = shallowRef<Selection>(emptySelection(props.readKey))
+const status = ref('')
+function setSelection(next: Selection): void {
+  selection.value = next
+  status.value = ''
+  emit('selectionChange', next)
+}
+watch(
+  () => props.readKey,
+  (key) => {
+    const { selection: next, cleared } = rebind(selection.value, key)
+    if (next === selection.value) return
+    setSelection(next)
+    if (cleared) status.value = 'Selection cleared: the filter changed.'
+  },
+)
+
+// --- Virtualization --------------------------------------------------------------------------------------------
+const headHeight = ref(0)
+let headObserver: ResizeObserver | null = null
+watch(head, (el) => {
+  headObserver?.disconnect()
+  if (el === null || typeof ResizeObserver === 'undefined') return
+  headObserver = new ResizeObserver(() => {
+    headHeight.value = el.offsetHeight
+  })
+  headObserver.observe(el)
+  headHeight.value = el.offsetHeight
+})
+onBeforeUnmount(() => headObserver?.disconnect())
+
+const virtualizer = useVirtualizer<HTMLElement, HTMLElement>(
+  computed(() => {
+    const blocks = props.blocks
+    // The block holding the Tab stop (the active one, else the first) is always drawn: scrolling never removes the
+    // table's one Tab stop or the focused cell (1.19, P4).
+    const pinned = tabStopId.value === null ? null : (indexById.value.get(tabStopId.value) ?? null)
+    return {
+      count: blocks.length,
+      getScrollElement: () => scroller.value,
+      estimateSize: (i: number) => Math.max(1, blocks[i]?.lines.length ?? 1) * LINE_PX + 1,
+      getItemKey: (i: number) => blocks[i]?.id ?? i,
+      overscan: OVERSCAN,
+      // A measured height arrives in the next frame, not inside the ResizeObserver's own delivery: redrawing there
+      // resizes observed blocks again, which WebKit reports as "ResizeObserver loop completed with undelivered
+      // notifications" (seen at 10,000 blocks while scrolling).
+      useAnimationFrameWithResizeObserver: true,
+      paddingStart: headHeight.value,
+      scrollPaddingStart: headHeight.value,
+      rangeExtractor: (range: Range) => {
+        const out: number[] = []
+        const start = Math.max(0, range.startIndex - range.overscan)
+        const end = Math.min(range.count - 1, range.endIndex + range.overscan)
+        if (pinned !== null && pinned < start) out.push(pinned)
+        for (let i = start; i <= end; i++) out.push(i)
+        if (pinned !== null && pinned > end && pinned < range.count) out.push(pinned)
+        return out
+      },
+    }
+  }),
+)
+/** The drawn blocks in index order, each with the empty space to leave above it (the pinned block can sit far away). */
+const drawn = computed(() => {
+  const out: { entry: TableBlock<B, L>; index: number; gap: number }[] = []
+  let end = headHeight.value
+  for (const item of virtualizer.value.getVirtualItems()) {
+    const entry = props.blocks[item.index]
+    if (entry === undefined) continue
+    out.push({ entry, index: item.index, gap: Math.max(0, item.start - end) })
+    end = item.end
+  }
+  return out
+})
+const bottomGap = computed(() => {
+  const items = virtualizer.value.getVirtualItems()
+  const end = items.at(-1)?.end ?? headHeight.value
+  return Math.max(0, virtualizer.value.getTotalSize() - end)
+})
+// The virtualizer's instance never changes (the adapter triggers its ref on every change). A block's `<tbody>` calls
+// `measure` while it is drawn, inside that block's render, so reading the ref there would make every drawn block
+// redraw on every scroll or key (P3); the instance is read once.
+const instance = virtualizer.value
+function measure(el: HTMLElement | null): void {
+  instance.measureElement(el)
+}
+
+// --- Element ids: each block's `<tbody>` is `<prefix><encoded block id>`, unique when two tables share a page ------
+const prefix = `${useId()}-b-`
+const domId = (id: string) => `${prefix}${encodeURIComponent(id)}`
+/** The id of the block an event happened in, if it is one of this table's loaded blocks. */
+function blockOf(target: EventTarget | null): string | null {
+  const body = target instanceof Element ? target.closest('tbody') : null
+  if (body === null || !body.id.startsWith(prefix)) return null
+  const id = decodeURIComponent(body.id.slice(prefix.length))
+  return indexById.value.has(id) ? id : null
+}
+
+// --- Focus -----------------------------------------------------------------------------------------------------
+function focusCell(id: string): void {
+  const cell = document.getElementById(domId(id))?.querySelector<HTMLElement>('.ft-cell-focus')
+  cell?.focus({ preventScroll: true })
+}
+/** Makes block `index` active, scrolls it into view (it is drawn: the active block always is) and focuses it. */
+async function activate(index: number): Promise<void> {
+  const entry = props.blocks[index]
+  if (entry === undefined) return
+  activeId.value = entry.id
+  await nextTick()
+  virtualizer.value.scrollToIndex(index, { align: 'auto' })
+  await nextTick()
+  focusCell(entry.id)
+}
+/** Blocks per screen, for PageUp and PageDown. */
+function pageSize(): number {
+  const el = scroller.value
+  const count = props.blocks.length
+  if (el === null || count === 0) return 1
+  const average = Math.max(1, (virtualizer.value.getTotalSize() - headHeight.value) / count)
+  return Math.max(1, Math.floor((el.clientHeight - headHeight.value) / average))
+}
+
+// --- Keys and pointer ------------------------------------------------------------------------------------------
+async function copy(): Promise<void> {
+  const plan = copyPlan(props.blocks, selection.value, activeId.value, props.total, props.noun)
+  if (plan === null) return
+  const ok = await port.copy(tsv(copyColumns.value, plan.blocks))
+  if (ok) showToast({ tone: 'info', title: plan.copied })
+  else showToast({ tone: 'error', title: COPY_REFUSED })
+}
+function run(effect: RowEffect): void {
+  const active = activeIndex.value
+  const activeEntry = active === null ? undefined : props.blocks[active]
+  switch (effect.kind) {
+    case 'move':
+      void activate(effect.to)
+      return
+    case 'extend': {
+      const from = activeEntry ?? props.blocks[0]
+      const to = props.blocks[effect.to]
+      if (from !== undefined && to !== undefined) setSelection(extend(selection.value, order.value, from.id, to.id))
+      void activate(effect.to)
+      return
+    }
+    case 'toggle':
+      if (activeEntry !== undefined) setSelection(toggle(selection.value, activeEntry.id))
+      return
+    case 'clear':
+      setSelection(clear(selection.value))
+      return
+    case 'open':
+      if (activeEntry !== undefined) props.onOpen?.(activeEntry.block)
+      return
+    case 'copy':
+      void copy()
+      return
+    case 'filter':
+      props.focusFilter?.()
+      return
+  }
+}
+function onKeydown(e: KeyboardEvent): void {
+  if (e.defaultPrevented) return
+  const effect = gridKey(
+    {
+      key: e.key,
+      code: e.code,
+      metaKey: e.metaKey,
+      ctrlKey: e.ctrlKey,
+      altKey: e.altKey,
+      shiftKey: e.shiftKey,
+      isComposing: e.isComposing,
+      inField: isTypingTarget(e.target),
+    },
+    {
+      active: activeIndex.value,
+      count: props.blocks.length,
+      page: pageSize(),
+      selectable: props.selectable,
+      hasSelection: props.selectable && !isEmpty(selection.value, props.total),
+      canFilter: props.focusFilter !== null,
+      canOpen: props.onOpen !== null,
+    },
+    port.apple,
+  )
+  if (effect === null) return
+  // ⌘C with nothing to copy is left to the browser (a text selection the user made still copies).
+  if (
+    effect.kind === 'copy' &&
+    copyPlan(props.blocks, selection.value, activeId.value, props.total, props.noun) === null
+  )
+    return
+  e.preventDefault()
+  run(effect)
+}
+function onClick(e: MouseEvent): void {
+  const id = blockOf(e.target)
+  if (id === null) return
+  if (props.selectable && e.target instanceof Element && e.target.closest('.ft-cell-select') !== null) {
+    const from = activeId.value
+    if (e.shiftKey && from !== null) setSelection(extend(selection.value, order.value, from, id))
+    else setSelection(toggle(selection.value, id))
+  }
+  activeId.value = id
+  void nextTick(() => {
+    focusCell(id)
+  })
+}
+function onFocusin(e: FocusEvent): void {
+  // Focus that arrives on a block's cell by any way (Tab, a click, a screen reader's own move) makes it active.
+  const id = blockOf(e.target)
+  if (id !== null) activeId.value = id
+}
+
+const showing = computed(() => {
+  const x = formatCount(props.blocks.length)
+  return props.total === null ? `Showing ${x}` : `Showing ${x} of ${formatCount(props.total)}`
+})
+const selectedOf = (id: string) => props.selectable && isSelected(selection.value, id)
+
+defineExpose({ selection })
+</script>
+
+<template>
+  <div class="flex min-h-0 flex-col gap-2">
+    <div class="flex flex-wrap items-center gap-x-3 gap-y-1 text-sm">
+      <slot name="toolbar" />
+      <p role="status" aria-live="polite" class="text-muted-foreground">{{ status }}</p>
+      <span class="text-muted-foreground ml-auto">{{ showing }}</span>
+    </div>
+    <div
+      ref="scroller"
+      role="region"
+      :aria-label="props.label"
+      class="bg-card shadow-card relative min-h-0 flex-1 overflow-auto rounded-xl"
+    >
+      <!-- eslint-disable-next-line vuejs-accessibility/interactive-supports-focus -- one Tab stop, roving: a cell holds it -->
+      <table
+        role="grid"
+        :aria-label="props.label"
+        aria-rowcount="-1"
+        :aria-colcount="model.layout.value.length"
+        :aria-multiselectable="props.selectable ? 'true' : undefined"
+        class="text-table table-fixed border-separate border-spacing-0"
+        :style="{ width: `${String(model.width.value)}px` }"
+        @keydown="onKeydown"
+        @click="onClick"
+        @focusin="onFocusin"
+      >
+        <colgroup>
+          <col v-for="c in model.layout.value" :key="c.column.id" :style="{ width: `${String(c.width)}px` }" />
+        </colgroup>
+        <thead ref="head">
+          <tr aria-rowindex="1">
+            <th
+              v-for="(c, ci) in model.layout.value"
+              :key="c.column.id"
+              scope="col"
+              :aria-colindex="ci + 1"
+              class="bg-table-header text-table-head text-muted-foreground border-b-card-outline sticky top-0 border-b px-2.5 py-2.25 text-left font-medium whitespace-nowrap first:pl-3.5 last:pr-3.5"
+              :class="[
+                c.left === null ? 'z-[2]' : 'z-[3]',
+                c.column.align === 'end' ? 'text-right' : '',
+                props.gridLines === 'ledger' && ci !== model.layout.value.length - 1
+                  ? 'border-r-grid-line border-r'
+                  : '',
+              ]"
+              :style="c.left === null ? undefined : { left: `${String(c.left)}px` }"
+            >
+              <span v-if="c.column.id === SELECT_COLUMN" class="sr-only">{{ c.column.header }}</span>
+              <template v-else>{{ c.column.header }}</template>
+            </th>
+          </tr>
+        </thead>
+        <template v-for="item in drawn" :key="item.entry.id">
+          <tbody v-if="item.gap > 0" role="presentation" aria-hidden="true">
+            <tr role="presentation">
+              <td :colspan="model.layout.value.length" class="p-0" :style="{ height: `${String(item.gap)}px` }" />
+            </tr>
+          </tbody>
+          <DataTableBlock
+            :entry="item.entry"
+            :dom-id="domId(item.entry.id)"
+            :measure="measure"
+            :columns="model.layout.value"
+            :index="item.index"
+            :row-index="rowIndexes[item.index] ?? 2"
+            :selected="selectedOf(item.entry.id)"
+            :selectable="props.selectable"
+            :focusable="tabStopId === item.entry.id"
+            :ledger="props.gridLines === 'ledger'"
+          />
+        </template>
+        <tbody v-if="bottomGap > 0" role="presentation" aria-hidden="true">
+          <tr role="presentation">
+            <td :colspan="model.layout.value.length" class="p-0" :style="{ height: `${String(bottomGap)}px` }" />
+          </tr>
+        </tbody>
+      </table>
+    </div>
+  </div>
+</template>

@@ -1120,8 +1120,8 @@ The versions below are the newest stable releases published on or before **2026-
 | vue | 3.5.43 | ADR-0053; `<script setup>` single-file components |
 | vue-router | 5.4.0 (S0175) | SPA routes `/w/:ws/…`; no data loading in routes (ADR-0050 item 10) |
 | @tanstack/vue-query | 5.104.1 | ADR-0037 (S0166); its dependency vue-demi's install script is not run (`allowBuilds`), the shipped build already targets Vue 3 |
-| @tanstack/vue-table | pinned when first used (candidate 9.2.8) | ADR-0035 (v9 for the grid) |
-| @tanstack/vue-virtual | pinned when first used (candidate 3.13.40) | |
+| @tanstack/vue-table | 9.3.1 | ADR-0035 (v9 for the grid; S0223: the DataTable's column model only, `components/app/table/useColumnModel.ts`); brings `@tanstack/table-core` 9.3.1 and `@tanstack/store` 0.11.2 |
+| @tanstack/vue-virtual | 3.13.52 | S0223: the DataTable's virtualization by block; already in the lockfile through reka-ui |
 | @tanstack/vue-form | pinned when first used | forms with `useFieldErrors` (the `Field` primitive, ADR-0035) |
 | reka-ui | 2.11.0 | vendored shadcn-vue 2.9.0 (style new-york-v4; ADR-0035): the CLI's bytes except the recorded type-gate patches (S0169); the copies also need `cn` 0.5.2 (shadcn's class merging, which replaced clsx + tailwind-merge in the registry), `class-variance-authority` 0.7.1 (Apache-2.0, pending legal advice) and `@vueuse/core` 14.4.0 (the line reka-ui itself resolves, so one copy) |
 | tailwindcss + @tailwindcss/vite | 4.3.3 | dev dependencies (build time); the theme is `src/app/theme.css` (S0169), the one source of the look (S0170, ADR-0035 amendment) |

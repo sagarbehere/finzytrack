@@ -157,6 +157,11 @@ const TOKENS = [
   // The number family (S0222; A-transactions.md B.1.8): v0.3's amount colours (owner, "Keep v0.3 colours").
   'amount-positive',
   'amount-negative',
+  // The DataTable (S0223): the header's tone, the ledger grid's lines (decorative), a selected row's tint.
+  'table-header',
+  'grid-line',
+  'block-line',
+  'row-selected',
 ] as const
 type Token = (typeof TOKENS)[number]
 
@@ -235,17 +240,29 @@ const PAIRS: Pair[] = [
   { name: 'warning icon on a toast', fg: 'notice-warning-foreground', bg: 'card', min: 3 },
   // Amounts (S0222): text on the surfaces a table, its footer or a dialog draws them on. The sign is in the text too
   // (WCAG 1.4.1), so the colour is held to the text ratio and needs no ratio between the two. Not on `muted` or
-  // `accent` (#eff1f5): v0.3's green-700 is 4.44:1 there, so a hovered or selected row (S0223) takes a lighter tint or
-  // adds its own pair here.
+  // `accent` (#eff1f5): v0.3's green-700 is 4.44:1 there, so the DataTable's selected row (S0223) has its own lighter
+  // tint, `row-selected`, with its pairs below, and a hovered row draws no tint.
   ...(['amount-positive', 'amount-negative'] as const).flatMap((fg) =>
     (
       [
         ['the page', 'background'],
         ['a card', 'card'],
         ['a popover', 'popover'],
+        ['a selected table row', 'row-selected'],
       ] as const
     ).map(([where, bg]): Pair => ({ name: `${fg} on ${where}`, fg, bg, min: 4.5 })),
   ),
+  // The DataTable (S0223): text and helper text on a selected row and on the header row; the active cell's focus ring
+  // as drawn (`inset-ring-ring/55`, the mock-up's inset 2 px ring) on a card and on a selected row.
+  { name: 'text on a selected table row', fg: 'foreground', bg: 'row-selected', min: 4.5 },
+  { name: 'helper text on a selected table row', fg: 'muted-foreground', bg: 'row-selected', min: 4.5 },
+  { name: 'table header text', fg: 'muted-foreground', bg: 'table-header', min: 4.5 },
+  ...(['card', 'row-selected'] as const).map((bg): Pair => ({
+    name: `active cell's ring as drawn on ${bg}`,
+    fg: { token: 'ring', alpha: 0.55, over: bg },
+    bg,
+    min: 3,
+  })),
   // The tooltip (vendored: `bg-foreground text-background`), which shows each button's name and shortcut.
   { name: 'tooltip text', fg: 'background', bg: 'foreground', min: 4.5 },
   { name: 'field border on the page', fg: 'input', bg: 'background', min: 3 },

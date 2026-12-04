@@ -3,21 +3,8 @@
 // ⌘O). One listener, added while the shell is mounted (L8-29: no second listener per screen).
 import { onBeforeUnmount, onMounted } from 'vue'
 
+import { isTypingTarget } from '../../components/app/typing'
 import { shortcutFor, type ShortcutAction } from './keymap'
-
-const NOT_TYPED = new Set(['checkbox', 'radio', 'button', 'submit', 'reset', 'range', 'color', 'file', 'image'])
-
-/** Whether `target` is a field the user types in: a text-like input, a text area, a select, editable content, or an
- * element with a text role (a combobox, a text box). */
-export function isTypingTarget(target: EventTarget | null): boolean {
-  if (!(target instanceof Element)) return false
-  if (target instanceof HTMLInputElement) return !NOT_TYPED.has(target.type)
-  if (target instanceof HTMLTextAreaElement || target instanceof HTMLSelectElement) return true
-  if (target instanceof HTMLElement && (target.isContentEditable || target.getAttribute('contenteditable') === 'true'))
-    return true
-  const role = target.getAttribute('role')
-  return role === 'combobox' || role === 'textbox' || role === 'searchbox'
-}
 
 const LAYER = '[role="dialog"], [role="alertdialog"], [role="menu"]'
 

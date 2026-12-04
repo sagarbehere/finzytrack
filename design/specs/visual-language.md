@@ -63,7 +63,7 @@ Text reaches 4.5:1 on every surface it is drawn on, and the field edge and the f
 
 ## 7. Tables
 - A table sits in a **card defined by a faint outline**: `rounded-xl bg-card shadow-card` (a 1 px `card-outline` ring and a hint of lift), no heavy border. It scrolls sideways inside its card, never the page.
-- **The transaction grid draws vertical lines** (the owner's pick of 2026-12-03, "grid variant B"; https://claude.ai/artifact/FfacXVjYGpTHWnptRi85Ei board 10): a hairline between every column, and a slightly stronger line between transactions than between a transaction's postings; the other tables keep horizontal hairlines only (`design/specs/verticals/A-transactions.md`).
+- **The transaction grid draws vertical lines** (the owner's pick of 2026-12-03, "grid variant B"; https://claude.ai/artifact/FfacXVjYGpTHWnptRi85Ei board 10): a hairline between every column, and a slightly stronger line between transactions than between a transaction's postings; the other tables keep horizontal hairlines only (`design/specs/verticals/A-transactions.md`). **As built (S0223, `components/app/table/`):** the header row on `table-header`; the column lines `grid-line` and the line above each transaction `block-line` (the grid only); a transaction's postings separated by `hairline`; a selected row on `row-selected` (the Bulk board's tint), on which text, helper text, both amount colours and the focus ring keep their ratios; a hovered row draws no tint; the active cell carries the board's inset 2 px focus ring (`ring` at 55%).
 - **Headers in sentence case** ("Account", not "ACCOUNT"), `muted-foreground`, 12.5 px, medium weight.
 - Rows are separated by a **hairline** (`border-t border-hairline`); cells have 11 px vertical padding (comfortable), 22 px at the table's outer edges.
 - **Amounts** are right-aligned, tabular, and never wrap; a multi-currency balance shows **one line per currency**, each its own link.
@@ -115,6 +115,7 @@ The gallery (`pnpm --dir frontend dev`, then `http://localhost:5173/dev/gallery`
 | The "Add price" form, inline and in a dialog | `AddPriceForm.vue`, `FormSpecimens.vue` | its Date and Price are specimens of `DateField`/`MoneyInput` (BL-0360, M4) |
 | Tabs | `FormSpecimens.vue` | built (S0200, `components/app/PageTabs.vue`) |
 | Tooltips in a card that clips, a card that scrolls, a scrolling dialog | `FormSpecimens.vue` | built (S0200, the popup layer: `components/app/PopupLayer.vue`) |
+| The DataTable: row mode, blocks of posting lines, virtualization, the Tab stop, selection, ⌘C | `TablePage.vue` at `/dev/gallery/table` (`?blocks=N`), its data in `tableSpecimen.ts` | built in part (S0223, `components/app/table/`; the rest BL-0394, S0224, S0225) |
 | Loading, empty and error states; the error dialog | `StateSpecimens.vue`, `StatePage.vue` | built (S0203, `components/app/QueryState.vue`, `EmptyState.vue`, `ErrorState.vue`, `ErrorDialog.vue`) |
 | Toasts | `ToastSpecimens.vue` | built (S0198, `components/app/ToastHost.vue`, `useToasts.ts`) |
 | Unsaved changes: the question on a tab switch, a page leave, a switch and ⌘R; the lost-edits notice | `GuardSpecimens.vue`, `GuardedNote.vue` | built (S0202, `components/app/useUnsavedGuard.ts`, `app/shell/unsavedFlag.ts`) |
