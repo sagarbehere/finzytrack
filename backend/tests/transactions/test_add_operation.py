@@ -103,11 +103,20 @@ class FakePreviews:
 
     answer: Previewed | DomainError = field(default_factory=kept)
     orders: list[tuple[str, OpenedLedger, int, str, dict[str, Any]]] = field(default_factory=lambda: [])
+    ai: list[bool] = field(default_factory=lambda: [])
 
     def preview(
-        self, key: str, ledger: OpenedLedger, generation: int, mutator: str, request: Mapping[str, object]
+        self,
+        key: str,
+        ledger: OpenedLedger,
+        generation: int,
+        mutator: str,
+        request: Mapping[str, object],
+        *,
+        ai: bool = False,
     ) -> Previewed | DomainError:
         self.orders.append((key, ledger, generation, mutator, dict(request)))
+        self.ai.append(ai)
         return self.answer
 
 
@@ -155,6 +164,7 @@ def test_the_engine_is_asked_for_exactly_the_input_on_the_generation_read(rig: A
         ],
     }
     assert answer["meta"]["ledger_version"].startswith("1/")  # the generation the accounts were checked in
+    assert rig.previews.ai == [False]  # the window's propose never takes the AI slot (SR-F1)
 
 
 def test_the_defaults_are_a_cleared_flag_no_payee_and_no_tags_or_links(rig: AddRig) -> None:

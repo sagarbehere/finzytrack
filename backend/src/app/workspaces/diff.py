@@ -7,10 +7,13 @@ and the splices, never the old text, so `old_text` puts the old text back togeth
 splices hold together (in order, not overlapping, each `old` where its `start` says): a set that does not is a bug of
 ours and raises `ValueError` (fail closed, INV-22: no diff is shown that is not the plan's).
 
-`hunks` then writes each changed region as `diff -u` writes it (the format of `difflib.unified_diff`, which the tests
-compare it with): the lines a splice touches, `CONTEXT` unchanged lines around them, regions whose context meets
-merged into one hunk, and `\\ No newline at end of file` after a last line with no line end. It works on the touched
-lines only, so a 15 MB file with one insert costs one pass to count lines, never a line-by-line comparison.
+`hunks` then writes each changed region as `diff -u` writes it, with lines counted as Beancount, Fava's splices and
+`diff` count them: **a line ends at `\\n` only** (a form feed, a vertical tab, U+0085, U+2028, U+2029 or a lone CR is
+text inside a line, never a line end; S0236 round 1, F1/DS-1). Each change shows the lines it touches, `CONTEXT`
+unchanged lines around them, regions whose context meets merged into one hunk, and `\\ No newline at end of file` after
+a last line with no `\\n`. The tests hold it to `difflib.unified_diff` over the texts split at `\\n` only. A client
+reads a hunk's lines by splitting it at `\\n` only, for the same reason. It works on the touched lines only, so a 15 MB
+file with one insert costs one pass to count lines, never a line-by-line comparison.
 """
 
 from __future__ import annotations
@@ -88,7 +91,10 @@ def _span(starts: list[int], text: str, first: int, last: int) -> tuple[int, int
 
 
 def _lines(text: str) -> list[str]:
-    return text.splitlines(keepends=True) if text else []
+    """The text's lines, each ended by `\\n` (the last one may have none): never `str.splitlines`, which also breaks at
+    a form feed, a vertical tab, U+0085, U+2028, U+2029 and a lone CR (S0236 round 1, F1/DS-1)."""
+    parts = text.split("\n")
+    return [p + "\n" for p in parts[:-1]] + ([parts[-1]] if parts[-1] else [])
 
 
 def _range(start: int, stop: int) -> str:

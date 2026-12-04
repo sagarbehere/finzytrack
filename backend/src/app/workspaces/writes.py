@@ -69,8 +69,9 @@ import hashlib
 import os
 import posixpath
 import sys
+import threading
 from collections.abc import Callable, Mapping
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from datetime import datetime
 from pathlib import Path
 from typing import Final
@@ -319,20 +320,47 @@ class WorkspacePreviews:
     """How an operation's propose plans a change in the open workspace (S0236; shared-layer §2.4 item 1): the user
     container's write services and the app's folders, which the composition root gives each open workspace's container
     (`app.workspaces.containers.WorkspaceContainer.preview`). The target is built here from the sidecar's own state,
-    never from a request, with no test-copy mark (none exists before M3): a propose writes nothing either way."""
+    never from a request, with no test-copy mark (none exists before M3): a propose writes nothing either way.
+
+    **At most one AI preview at a time** (S0236 round 1, security red team SR-F1; shared-layer §4.2): the engine runs
+    one job at a time, so agents proposing in a loop would keep the window's jobs waiting behind theirs (four agents at
+    54k entries held the focus check about 18 s). An agent's or the assistant's preview takes `ai_slot` without waiting;
+    while another AI preview is queued or running it answers `BUSY` (retryable) at once, with nothing queued, so the
+    window waits behind at most one AI preview. The window's own previews never take the slot."""
 
     services: WriteServices
     app_local_data: Path
     app_cache: Path
+    ai_slot: threading.Lock = field(default_factory=threading.Lock, compare=False)
 
     def preview(
-        self, key: str, ledger: OpenedLedger, generation: int, mutator: str, request: Mapping[str, object]
+        self,
+        key: str,
+        ledger: OpenedLedger,
+        generation: int,
+        mutator: str,
+        request: Mapping[str, object],
+        *,
+        ai: bool = False,
     ) -> Previewed | DomainError:
         """Queue the preview on `generation` and wait for it (blocking: a worker thread, EP-25): the kept plan, or the
-        refusal (`NotPrepared`'s, the queue's, or `INTERNAL` for an answer that is neither)."""
+        refusal (`NotPrepared`'s, the queue's, `BUSY` for an AI caller while another AI preview runs, or `INTERNAL` for
+        an answer that is neither)."""
         if ledger.lineage is None:
             return error(ErrorCode.INTERNAL)  # an open without a lineage serves no write (a wiring bug, fail closed)
-        target = WriteTarget(key, ledger.root, ledger.lineage, self.app_local_data, self.app_cache)
+        if not ai:
+            return self._preview(key, ledger.root, ledger.lineage, generation, mutator, request)
+        if not self.ai_slot.acquire(blocking=False):
+            return error(ErrorCode.BUSY)
+        try:
+            return self._preview(key, ledger.root, ledger.lineage, generation, mutator, request)
+        finally:
+            self.ai_slot.release()
+
+    def _preview(
+        self, key: str, root: str, lineage: str, generation: int, mutator: str, request: Mapping[str, object]
+    ) -> Previewed | DomainError:
+        target = WriteTarget(key, root, lineage, self.app_local_data, self.app_cache)
         ticket = submit_preview(self.services, target, generation, mutator, request)
         if isinstance(ticket, Failed):
             return ticket.error

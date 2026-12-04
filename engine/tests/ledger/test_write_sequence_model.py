@@ -149,10 +149,18 @@ SPARE: Final = '2026-05-05 * "Cafe"\n  Expenses:Food  3.20 EUR\n  Assets:Cash\n'
 Job = Literal["preview", "confirm", "rebuild", "open", "recover"]
 JOBS: Final[tuple[Job, ...]] = ("preview", "confirm", "rebuild", "open", "recover")
 
-LENGTH: Final[Mapping[Job, int]] = {"preview": 8, "confirm": 36, "rebuild": 22, "open": 16, "recover": 12}
+LENGTH: Final[Mapping[Job, int]] = {"preview": 7, "confirm": 36, "rebuild": 22, "open": 16, "recover": 12}
 """At least as many steps as each job takes here, so a crash point drawn up to it can land on any of them (measured,
-and held by `test_each_job_s_steps_fit_its_crash_range`): a preview 7, a save 33, a rebuild that loads 21, an open 2
-with a fresh mirror and 15 when it loads, recover-all 0 with no journal folder and about 12 with an `.open` journal."""
+and held by `test_each_job_s_steps_fit_its_crash_range`): a preview 7 (S0236 round 1: was 8, one past its length), a
+save 33, a rebuild that loads 21, an open 2 with a fresh mirror and 15 when it loads, recover-all 0 with no journal
+folder and 7 with one `.open` journal."""
+PREPARED_PREVIEW_STEPS: Final = 7
+"""The steps of a preview that prepares (measured: `test_each_job_s_steps_fit_its_crash_range`): a crash drawn below it
+always lands inside the preview (BL-0404)."""
+RECOVER_STEPS: Final = 7
+OPEN_JOURNAL_STEP: Final = 25
+"""A save's step after its journal is `.open` (the tests' `_open_journal` cuts a save there)."""
+"""The steps of recover-all with one `.open` journal (measured, the same test); with none, only the listing's first."""
 
 INJECTED: Final = "injected by the model"
 KEEP: Final = 16
@@ -986,6 +994,36 @@ class WriteSequence(RuleBasedStateMachine):
         else:
             self.do_recover(fault)
 
+    def _preview_prepares(self) -> bool:
+        """A preview now would prepare: the published generation is fresh on the disk and no save is unfinished."""
+        cur = current_stamp(self.fs)
+        return cur is not None and fresh_now(self.fs, cur[1]) and not open_journals(self.fs)
+
+    @precondition(lambda self: self._ready() and self._preview_prepares())
+    @rule(at=st.floats(0, 1, exclude_max=True))
+    def crash_prepared_preview(self, at: float) -> None:
+        """The engine dies at a step drawn within a preparing preview's real length (`PREPARED_PREVIEW_STEPS`), so the
+        death always lands inside it (BL-0404, S0236 round 1: `crash_during` draws over every state, where most
+        previews are stale and short, so a run could miss `crash:preview` by the draws alone)."""
+        TALLY["rule:crash_prepared_preview"] += 1
+        self.do_preview("insert", 0, SPARE, (int(at * PREPARED_PREVIEW_STEPS), False))
+
+    @precondition(lambda self: bool(open_journals(self.fs)) or (self._ready() and self._preview_prepares()))
+    @rule(at=st.floats(0, 1, exclude_max=True))
+    def crash_recover(self, at: float) -> None:
+        """The engine dies during recover-all at a step drawn within its real length with an `.open` journal to try
+        (`RECOVER_STEPS`); when none is open, a save is first cut after its journal is `.open` (BL-0404, S0236 round 1:
+        recover-all with no journal folder takes no step, so a crash drawn there never lands)."""
+        if not open_journals(self.fs):
+            self.do_preview("insert", 0, SPARE, None)
+            if self.ref.plan is None:
+                return
+            self.do_confirm((OPEN_JOURNAL_STEP, False))
+            if not open_journals(self.fs):
+                return
+        TALLY["rule:crash_recover"] += 1
+        self.do_recover((int(at * RECOVER_STEPS), False))
+
     def _job_ready(self, job: Job) -> bool:
         if job == "recover":
             return True
@@ -1179,6 +1217,8 @@ REACHED: Final = (
     "confirm:Refused:mirror_stale",
     "rule:read_mirror",
     "keep:Done",
+    "rule:crash_prepared_preview",
+    "rule:crash_recover",
     "crash:preview",
     "crash:confirm",
     "crash:rebuild",
@@ -1352,9 +1392,13 @@ def _saved(m: WriteSequence) -> None:
     m.write(SPARE, False, TX)
 
 
+def _nothing(m: WriteSequence) -> None:
+    pass
+
+
 def _open_journal(m: WriteSequence) -> None:
     m.do_preview("insert", 0, SPARE, None)
-    m.do_confirm((25, False))  # cut after its journal is `.open`
+    m.do_confirm((OPEN_JOURNAL_STEP, False))  # cut after its journal is `.open`
     assert m.ref.pending is not None
 
 
@@ -1369,3 +1413,24 @@ def test_each_job_s_steps_fit_its_crash_range() -> None:
     }
     for job, n in jobs.items():
         assert n <= LENGTH[job], f"{job} takes {n} steps; LENGTH draws up to {LENGTH[job]}"
+    assert jobs["preview"] == PREPARED_PREVIEW_STEPS  # the targeted rule's range is the real length (BL-0404)
+    assert jobs["recover"] == RECOVER_STEPS
+
+
+def test_a_crash_drawn_by_the_targeted_rules_always_lands_inside_its_job() -> None:
+    """BL-0404 (S0236 round 1): every step the targeted rules can draw kills a preparing preview, and a recover-all with
+    an `.open` journal or none, so `crash:preview` and `crash:recover` never depend on which states the run reached."""
+    for k in range(PREPARED_PREVIEW_STEPS):
+        TALLY.clear()
+        m = booted()
+        assert m._preview_prepares()  # pyright: ignore[reportPrivateUsage]
+        m.crash_prepared_preview(k / PREPARED_PREVIEW_STEPS)
+        assert TALLY["crash:preview"] == 1, k
+    setups: tuple[Callable[[WriteSequence], None], ...] = (_open_journal, _nothing)
+    for setup in setups:  # a journal already open, or none: the rule cuts a save first
+        for k in range(RECOVER_STEPS):
+            TALLY.clear()
+            m = booted()
+            setup(m)
+            m.crash_recover(k / RECOVER_STEPS)
+            assert TALLY["crash:recover"] == 1, k
