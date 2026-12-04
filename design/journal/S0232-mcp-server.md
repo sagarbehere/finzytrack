@@ -114,4 +114,14 @@ Verifier (repros in the session scratchpad, `s0232/`):
 | V-F7 | Low | d | ARCHITECTURE's dispatcher bullet states the new order (`AGENT_ACCESS_OFF` before the lookup, `AGENT_APPLY_NOT_YET`) and names `app.mcp`. |
 | V-F8 | Low | d | CAP-MCP-AGENT-SWITCH `writes = "config"`; `capabilities.md` regenerated. |
 
+- Round 2, head a589062c (the fix range daf51d02..a589062c): verifier PASS WITH FINDINGS (F-R2-1, F-R2-2, Low d); security red team second run PASS WITH FINDINGS (R2-L1, Low e). Every round-1 finding holds. Docs and records only, so no further round (the orchestrator's ruling); the slice lands on the fix below.
+
+| ID | Severity | Class | Disposition |
+|---|---|---|---|
+| F-R2-1 | Low | d | `AGENT_MAX_BYTES`' docstring said "a small multiple": control characters (counted once in memory, written `\u0001`, escaped again in the text block) make about 13× per call (11.7 MB red team, 13.0 MB verifier). The docstring and §4.2 state the measured worst case (about 13 MB per call, 4 calls at once). |
+| F-R2-2 | Low | d | The Origin rule was missing from ARCHITECTURE's caller-gate bullet and ADR-0040's note of 2026-12-04: one line each. |
+| R2-L1 | Low | e | Four agents' huge sorts keep hitting SQLite's shared 256 MiB heap (`too_large`; the window saw `MIRROR_UNAVAILABLE {busy}` on 3 of 1554 reads): pre-existing (BL-0128's stated limit), now agent-triggerable. A stated limit in §4.2 and BL-0395 (a per-agent heap share or a rate limit; consumer headless, BL-0359, or the first report). |
+
 ## Retro
+- Build about 420 min, fix about 120 min, 2 verifier rounds (plus the security red team twice), findings 0H/4M/10L. Cheaper gate: a Neighbours entry for "what the agent's error answers carry" (the refusal's details as a second output of every tool) would have caught RT-F1 at the brief, and one for "a single item's size" (not only the item count) RT-F2. Process checks: privacy scan 0 catch / 1 false positive (a test token named like a secret); async-edge review list 2 catches (new loop calls flagged until moved or reviewed); globals scan 1 catch (mutable module-level schema dicts); money-dates check 1 catch (JSON decodes without `parse_float`); deptry 1 catch (`pydantic_core` imported as a transitive dependency).
+- For the owner's daily batch: outside AI agents can now talk to Finzytrack's server (off by default, everything they read from the ledger marked as untrusted, nothing they send can write); the Claude Desktop bridge and the Settings switch are the next slice (BL-0392).

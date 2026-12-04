@@ -157,7 +157,9 @@ BLOB = "A value is binary data (a blob), which cannot be sent. Select hex(value)
 AGENT_MAX_BYTES: Final = 1024 * 1024
 """The most memory an AI caller's rows may take as they arrive (the runner's count, `sys.getsizeof`; S0232 round 1,
 RT-F2, BL-0393): the window's 64 MiB let 4 rows of 64 cells of 250 KB become a 384 MB answer for an agent. An answer
-cut by it says `truncated: "bytes"`; its JSON is within a small multiple of it (each text's wrapper, the text block)."""
+cut by it says `truncated: "bytes"`. Its answer's bytes are not bounded by the same number: measured worst case
+about 13 times it per call (round 2, F-R2-1: control characters are counted once here, written `\u0001` in the JSON
+and escaped again in the text block, plus each text's wrapper), about 13 MB, with at most 4 agent calls at once."""
 AGENT_MAX_ROWS: Final = 1000
 """The most rows an AI caller's query answers (S0232): an agent reads its answer as text in its context, where 10,000
 rows of 29 cells (about 13 MB of JSON, its text block included) are of no use, and encoding them for four agents at
