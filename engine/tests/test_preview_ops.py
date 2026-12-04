@@ -430,7 +430,7 @@ def test_a_journal_that_appears_during_the_job_is_paused(
     main, ald, params = ws
     number = opened(ald, params)
 
-    def produce_then_journal(snapshot: Any, req: Any) -> Any:
+    def produce_then_journal(snapshot: Any, req: Any, _root: str) -> Any:
         journal = ald / "local" / "k1" / "journal"
         journal.mkdir(parents=True)
         (journal / "s1-j1.open").write_bytes(b"{}")
@@ -453,7 +453,7 @@ def test_a_file_the_plan_does_not_edit_changed_during_the_job_is_moved(
     main.write_bytes(MAIN + b'include "other.bean"\n')
     number = opened(ald, params)
 
-    def produce_then_edit(snapshot: Any, req: Any) -> Any:
+    def produce_then_edit(snapshot: Any, req: Any, _root: str) -> Any:
         out = producer.produce_json(snapshot, req)
         other.write_bytes(b"2024-01-01 open Assets:Other\n2024-01-01 open Assets:More\n")
         return out
@@ -471,7 +471,7 @@ def test_a_file_changed_during_the_job_is_moved(
     main, ald, params = ws
     number = opened(ald, params)
 
-    def produce_then_edit(snapshot: Any, req: Any) -> Any:
+    def produce_then_edit(snapshot: Any, req: Any, _root: str) -> Any:
         out = producer.produce_json(snapshot, req)
         main.write_bytes(MAIN + b"; edited meanwhile\n")
         return out
@@ -545,7 +545,7 @@ def test_a_producer_that_fails_refuses_at_the_plan(
     main, ald, params = ws
     number = opened(ald, params)
 
-    def broken(snapshot: Any, req: Any) -> Any:
+    def broken(snapshot: Any, req: Any, _root: str) -> Any:
         msg = "a producer's bug"
         raise RuntimeError(msg)
 

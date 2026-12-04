@@ -71,3 +71,32 @@ Written at base 899c1669 before any edit (PROCESS.md §3 step 2), after `orient`
 - **Population:** the D1 write corpus's 17 `load` cases, 2 additions each (34 runs: one dated after every entry with its second leg left out, one on the first `open`'s date with both amounts), each against Beancount's loader on a written copy: the new errors, every balance (realization) and the added entry's key digest, content hash and booked postings. Every caller of the changed signatures, by pyright on both packages: `contract.prepare` (the preview, the contract's tests, the faults, the properties, the sequence model), `Prepared` and `NewError` (new fields with defaults), `PreviewResult`/`PreviewFile`/`PreviewError` (the op, the schema examples), `BaselineStore` (the real store, the fake store), the sidecar's `PreviewAnswer`, `Prepared`, `Previewed` (fields with defaults).
 - **Dependencies added:** none.
 - **Doc impact done:** `design/specs/write-path/intent-table.toml` → `.md` (the `txn.add` row, `draft`), `design/specs/write-path/README.md`; `contracts/engine-protocol.schema.json`; shared-layer §1.1's preview row, §2.4 item 1 (as built), §2.7 (the ADR-0067 note), §8 row 6 (the split); roadmap §1 S6; ARCHITECTURE §2.3's tree line and §9.2 steps 2 and 3; INV-01's "Planned" line; `engine/CLAUDE.md`; `backend/scripts/measure_write.py`'s docstring; CAP-AI-LEDGER-WRITES' note; backlog BL-0399 (`in-progress`), BL-0400, BL-0401, BL-0402; `scripts/concept_counters.py` (two reviewed sites). No user docs (no screen, nothing promoted).
+
+## Verifier
+- Round 1, head d68f8579: verifier PASS WITH FINDINGS (V-F1 Medium; V-F2 to V-F8 Low); data-safety red team PASS WITH FINDINGS (DS-F1, DS-F2 Medium; DS-F3 to DS-F5 Low); finance red team PASS (no findings). No High. One fix round (the orchestrator's instruction); a fresh round (verifier, data-safety red team's second run) follows, since product code changed (Full row). Fix-round mutants on the changed lines (`s0235/r1.toml`, `r1b.toml`): 11 tried, 10 killed; the survivor `first-of-many-booked` (a copied transaction shown from its first booked copy) is killed since the copy test also asserts the parsed postings (`r1b.toml`: 1 tried, 1 killed).
+
+Verifier:
+
+| ID | Severity | Class | Disposition |
+|---|---|---|---|
+| V-F1 | Medium | e | A routed file without a final newline ending in a one-line directive made every `txn.add` refuse `fault`: the insert's leading line end closes the old last line, which `_inserted_lines` counted. A line now belongs to the splice only when it starts inside it; `test_a_root_without_a_final_newline_ending_in_a_one_line_directive_gets_the_transaction`. |
+| V-F2 | Low | c | No test of a plugin that drops or copies the new transaction. Adopted as `test_a_plugin_that_drops_the_new_transaction_leaves_no_hash_and_no_effect` and `test_a_plugin_that_copies_the_new_transaction_counts_both_and_names_no_hash`; the `if booked` mutants are seeded. |
+| V-F3 | Low | d | Stale "no producer" and "version 2" statements: ARCHITECTURE's "Built in the engine" line, engine-jobs' Orientation and its protocol line, failure-modes E3, BL-0310, `engine/CLAUDE.md`, the docstrings of `protocol/server.py`, `platform/engine.py`, `adapters/engine_client.py`; `test_protocol_version_is_three`. BL-0150 and roadmap history left as history. |
+| V-F4 | Low | c | `test_engine_client.py`'s `SECOND_REQUEST` replied `'v': 2`; now 3. |
+| V-F5 | Low | d | The orchestrator's ruling: the invisible-character rule (`txn_add.safe_text`) now allows the zero-width joiner and non-joiner and still refuses every other format character, controls, separators, surrogates, private-use and unassigned code points, in payee, narration, account and commodity; named in the docstring, the refusal texts and the intent row; tests for ZWJ/ZWNJ payees read back exactly and 11 refused characters in each of the 4 places. |
+| V-F6 | Low | d | Reworded in the docstring, the intent row and BL-0402: only an account under a renamed root (`bad_request`) or a default root the ledger renamed (`parse_error`) is refused; unrenamed roots plan normally (the test now asserts both). |
+| V-F7 | Low | d | Shared-layer §2.7's preconditions rewritten in place: an unknown account is refused (INV-15, BL-0400); an unbalanced transaction and an account not open on its date are listed, never refused (ADR-0067 decision 2). |
+| V-F8 | Low | e | Not merged (the engine and the sidecar share no code, and the sidecar's home has no check of this notation): each of the three checks' docstrings names the others (`txn_add.plain_number`, the schema's `Number`, `engine_protocol._plain_number`). |
+| Q | — | — | The verifier's two questions are stated limits in `effect.py`'s docstring: a plugin that depends on the date can show changes the plan did not cause; deltas keep each sum's own scale. |
+
+Data-safety red team:
+
+| ID | Severity | Class | Disposition |
+|---|---|---|---|
+| DS-F1 | Medium | b | The booked number was compared with Beancount's own 28-digit result, so a negative amount of 29 digits was booked rounded, and `--5`, `(5)`, `-(5)` were written as expressions. The booked number is now held to the exact written value, and an amount must be a plain number (`plain_number`); `test_an_amount_that_is_not_a_plain_number_booked_exactly_is_refused` (9 amounts), `test_matches_holds_the_booked_number_to_the_written_one`. |
+| DS-F2 | Medium | c | The digits-and-scale check was vacuous. Adopted the red team's cases (above); the mutants `booked-not-held-to-written` and `booked-held-to-used` are seeded. |
+| DS-F3 | Low | e | The root came from the snapshot's order. `preview.Producer` takes the root (`(snapshot, request, root)`, the stamp's), and the test producers follow; `test_the_root_is_the_one_named_whatever_the_snapshots_order`. |
+| DS-F4 | Low | e | A lone surrogate in a name raised `UnicodeEncodeError` (`fault`). Names now pass the invisible-character rule (V-F5) and are refused `bad_request`; covered by `test_an_invisible_format_character_is_refused_wherever_it_is`. |
+| DS-F5 | Low | d | = V-F6. |
+
+Finance red team: no findings.

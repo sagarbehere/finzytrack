@@ -152,5 +152,10 @@ def from_json(request: Mapping[str, object]) -> list[Request]:
     return out
 
 
-def produce_json(snapshot: se.Snapshot, request: Mapping[str, object]) -> sd.Produced | se.Refusal:
+def produce_json(
+    snapshot: se.Snapshot, request: Mapping[str, object], root: str | None = None
+) -> sd.Produced | se.Refusal:
+    """The `preview` op's producer for tests (`preview.Producer`): each insert names its own default file, so the
+    root is not read."""
+    del root
     return produce(snapshot, from_json(request))

@@ -50,8 +50,9 @@ def refusal(reply: dict[str, Any]) -> str:
     return reply["error"]["key"]
 
 
-def test_protocol_version_is_two() -> None:
-    """Version 2 (S0057; engine-jobs §5.5): progress, gate/proceed, committed and decision messages."""
+def test_protocol_version_is_three() -> None:
+    """Version 2 (S0057; engine-jobs §5.5): progress, gate/proceed, committed and decision messages; version 3
+    (S0235): the preview's effect (splices, the new errors' account and date, `net_effect`, `entries`)."""
     assert PROTOCOL_VERSION == 3
 
 

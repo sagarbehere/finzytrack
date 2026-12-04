@@ -20,6 +20,11 @@ shared-layer §2.4 item 1; S0235). Pure: it reads only what it is given.
   ones (an amount left out is None). **Exact or absent:** None when the plan does anything else than add
   transactions (a replace, a removal, a non-transaction entry), never a partial list (BL-0401 adds changed and
   removed entries).
+
+**Stated limits** (S0235 round 1, the verifier's questions): `net_effect` is the whole ledger's difference, so a plugin
+whose output depends on something other than the entries (the date it runs, as a forecast plugin's) can show changes
+the plan did not cause; and each delta keeps the scale its sum has, so two legs of one transaction can show different
+scales (`45.00` and `-45` when the other leg was written `-45`).
 """
 
 from __future__ import annotations
@@ -138,12 +143,17 @@ def _legs(t: port.Transaction) -> tuple[Leg, ...]:
 
 
 def _inserted_lines(text: str, splices: Sequence[se.Splice]) -> list[tuple[int, int]]:
-    """The 1-based lines of the new text each insert splice (an empty old span) put text on, first and last: the
-    lines of its first and of its last character (an insert's text ends with its line end)."""
+    """The 1-based lines of the new text that each insert splice (an empty old span) began, first and last: a line
+    belongs to the splice when it starts inside it. The first is the line of the splice's first character, or the next
+    one when the splice starts in the middle of an old line (an insert at the end of a file without a final newline
+    first ends that old last line: S0235 round 1, V-F1); the last is the line of its last character."""
     out: list[tuple[int, int]] = []
     for s in splices:
         if s.start == s.end and s.new:
-            out.append((text.count("\n", 0, s.at) + 1, text.count("\n", 0, s.at + len(s.new) - 1) + 1))
+            first = text.count("\n", 0, s.at) + 1
+            if s.at > 0 and text[s.at - 1] != "\n":
+                first += 1
+            out.append((first, text.count("\n", 0, s.at + len(s.new) - 1) + 1))
     return out
 
 

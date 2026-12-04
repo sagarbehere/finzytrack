@@ -60,8 +60,9 @@ PHASE: Final[Phase] = "checking_change"
 type Outcome = Literal["prepared", "refused", "moved", "paused", "stale"]
 type Stale = Literal["unpublished", "other_generation", "not_fresh"]
 
-type Producer = Callable[[se.Snapshot, Mapping[str, object]], sd.Produced | se.Refusal]
-"""An edit producer (ADR-0009): `(snapshot, request) -> EditPlan + IntendedChange`, or the primitives' refusal."""
+type Producer = Callable[[se.Snapshot, Mapping[str, object], str], sd.Produced | se.Refusal]
+"""An edit producer (ADR-0009): `(snapshot, request, root) -> EditPlan + IntendedChange`, or the primitives' refusal;
+`root` is the ledger's root file (the stamp's), the default file of an insert (S0235 round 1, DS-F3)."""
 
 PRODUCERS: Final[dict[str, Producer]] = {txn_add.MUTATOR: txn_add.produce}
 """The producer of each mutator, by its intent-table id (`design/specs/write-path/intent-table.toml`): each mutator's
@@ -153,9 +154,11 @@ def _snapshot(ports: Ports, stamp: Fingerprint) -> se.Snapshot | None:
     return se.Snapshot({p: files[p] for p in names})
 
 
-def _plan(producer: Producer, snapshot: se.Snapshot, request: Mapping[str, object]) -> sd.Produced | contract.Refused:
+def _plan(
+    producer: Producer, snapshot: se.Snapshot, request: Mapping[str, object], root: str
+) -> sd.Produced | contract.Refused:
     try:
-        made = producer(snapshot, request)
+        made = producer(snapshot, request, root)
     except Exception as e:  # noqa: BLE001 (INV-22: a producer that fails refuses the plan; nothing was written)
         return contract.Refused("plan", "fault", None, type(e).__name__)
     if isinstance(made, se.Refusal):
@@ -193,7 +196,7 @@ def run(
     producer = producers.get(mutator)  # step 3
     if producer is None:
         return Answer("refused", refused=contract.Refused("plan", "unknown_mutator", None, "no producer by that name"))
-    produced = _plan(producer, snapshot, request)
+    produced = _plan(producer, snapshot, request, stamp.root)
     if isinstance(produced, contract.Refused):
         return Answer("refused", refused=produced)
     job.progress(PHASE)

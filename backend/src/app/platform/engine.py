@@ -12,7 +12,7 @@ sees them, so they are no `EngineRefusal`.
 **No time limits** (S0057; `design/specs/engine-jobs.md` §5.4): a call waits until the engine answers or ends. The
 only way to stop waiting is ours: `end(reason)` (the user's Cancel, a retire after a job that ran user code, Quit
 anyway), from any thread, never waiting; the call in flight then fails `cancelled`, which is no stop. **A job's
-messages** (protocol version 2): a call's `on_event` receives the engine's progress, its `gate` (answered with
+messages** (since protocol version 2): a call's `on_event` receives the engine's progress, its `gate` (answered with
 `proceed()`), `committed` and the reply's `decision`, in order, on the calling thread.
 """
 

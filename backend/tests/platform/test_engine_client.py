@@ -2581,7 +2581,7 @@ def gated(c: EngineClient) -> Callable[[EngineEvent], None]:
 SECOND_REQUEST = SLOW_WRITE.replace(
     "sys.stdin.read()",
     "req = json.loads(sys.stdin.readline())\n"
-    "send({'v': 2, 'id': req['id'], 'op': req['op'], 'ok': True, 'result': {'second': 'ran'}})\n"
+    "send({'v': 3, 'id': req['id'], 'op': req['op'], 'ok': True, 'result': {'second': 'ran'}})\n"
     "sys.stdin.read()",
 )
 

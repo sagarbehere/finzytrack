@@ -11,7 +11,7 @@
   user's Beancount plugin, later) lands on stderr and can never corrupt a reply; nothing inside can read requests.
   The private copies are not inherited by child processes.
 - **Order.** Requests are handled one at a time, in order; each gets exactly one reply.
-- **A job's messages** (S0057; protocol version 2; engine-jobs §4, §5.4, §6.1 steps 7 and 9, §12): a handler gets a
+- **A job's messages** (S0057, protocol version 2 on; engine-jobs §4, §5.4, §6.1 steps 7 and 9, §12): a handler gets a
   `JobContext`: `progress(phase)` sends a progress message; `gate()` sends `gate` and reads the next line, which must
   be `proceed` for this request: on end of input it raises `InputEnded` (the read loop ends, and so the engine; it
   never proceeds), on any other line `GateRefused` (the request is refused `protocol.malformed`, nothing past the
