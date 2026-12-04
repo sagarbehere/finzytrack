@@ -12,12 +12,15 @@
 // - **One Tab stop, roving** (INV-33; B.1.5): the active block's first cell has `tabindex="0"` and real focus. The
 //   active position is a block id, never an index: new data with the same id keeps it (a refetch, a sort, a new page);
 //   when the id is gone the position is cleared and focus is not moved (the neighbour rule is S0224's).
+//   The focused row is marked across the whole row (owner, 2026-12-04: "Mark the whole row"; `DataTableBlock`).
 // - The table marks each key it uses handled (`preventDefault`), so the shell's window listener skips it and every
 //   other key (⌘1-⌘8, ⌘K, ⌘R, `?`, ⌥T) still reaches the shell; Esc is marked only when it cleared a selection.
 // - **Selection** by block, bound to the read it was made in (`readKey`; technical review T2): a new read key clears it
 //   and a polite status line says "Selection cleared: the filter changed."
 // - **⌘C** copies the selected blocks, else the active block, as TSV through the app's port; the toast says exactly
 //   what was written (T3); a refused copy says "The system did not allow copying." and claims nothing.
+//   Text the user selected in the table is left for the browser to copy; text a spreadsheet would run as a formula is
+//   written as text (`copy.ts`).
 // - "Showing X of Y" (Y the read's total when known).
 import { useVirtualizer, type Range } from '@tanstack/vue-virtual'
 import { computed, nextTick, onBeforeUnmount, ref, shallowRef, toRaw, useId, useTemplateRef, watch } from 'vue'
@@ -66,12 +69,14 @@ const OVERSCAN = 6
 const port = useTablePort()
 const scroller = useTemplateRef<HTMLElement>('scroller')
 const head = useTemplateRef<HTMLElement>('head')
+const tableEl = useTemplateRef<HTMLElement>('table')
 
 // --- Columns ---------------------------------------------------------------------------------------------------
 const SELECT: TableColumn<B, L> = {
   id: SELECT_COLUMN,
   header: 'Selected',
   scope: 'block',
+  kind: 'text',
   width: { initial: 44, min: 44 },
   pinned: true,
   cell: { render: () => null },
@@ -82,16 +87,19 @@ const model = useColumnModel(() => allColumns.value)
 const copyColumns = computed(() => model.layout.value.map((c) => c.column).filter((c) => c.id !== SELECT_COLUMN))
 
 // --- Blocks: the input contract (O3) ---------------------------------------------------------------------------
+/** Freezes a block's whole tree (its lines and every nested object), so a change made in place anywhere throws. */
+function deepFreeze(value: unknown): void {
+  if (typeof value !== 'object' || value === null) return
+  const raw: object = toRaw(value)
+  if (Object.isFrozen(raw)) return
+  Object.freeze(raw)
+  for (const child of Object.values(raw)) deepFreeze(child)
+}
 if (import.meta.env.DEV)
   watch(
     () => props.blocks,
     (blocks) => {
-      for (const b of blocks) {
-        const raw = toRaw(b)
-        Object.freeze(raw)
-        Object.freeze(toRaw(raw.lines))
-        if (typeof raw.block === 'object' && raw.block !== null) Object.freeze(toRaw(raw.block))
-      }
+      for (const b of blocks) deepFreeze(b)
     },
     { immediate: true },
   )
@@ -110,6 +118,8 @@ const rowIndexes = computed(() => {
 
 // --- Active block (the one Tab stop) ---------------------------------------------------------------------------
 const activeId = ref<string | null>(null)
+/** The block whose cell holds real focus: the whole row is marked (owner, 2026-12-04: "Mark the whole row"). */
+const focusedId = ref<string | null>(null)
 const activeIndex = computed(() => (activeId.value === null ? null : (indexById.value.get(activeId.value) ?? null)))
 /** The block that holds the Tab stop: the active one, else the first. */
 const tabStopId = computed(() => (activeIndex.value === null ? (props.blocks[0]?.id ?? null) : activeId.value))
@@ -221,6 +231,8 @@ function blockOf(target: EventTarget | null): string | null {
 function focusCell(id: string): void {
   const cell = document.getElementById(domId(id))?.querySelector<HTMLElement>('.ft-cell-focus')
   cell?.focus({ preventScroll: true })
+  // The mark follows real focus (focusin sets it too; this covers an engine that sends no focusin for a script's move).
+  if (cell != null && document.activeElement === cell) focusedId.value = id
 }
 /** Makes block `index` active, scrolls it into view (it is drawn: the active block always is) and focuses it. */
 async function activate(index: number): Promise<void> {
@@ -305,24 +317,41 @@ function onKeydown(e: KeyboardEvent): void {
     port.apple,
   )
   if (effect === null) return
-  // ⌘C with nothing to copy is left to the browser (a text selection the user made still copies).
+  // ⌘C is left to the browser when the user selected text in the table (it copies that text), and when there is
+  // nothing to copy.
   if (
     effect.kind === 'copy' &&
-    copyPlan(props.blocks, selection.value, activeId.value, props.total, props.noun) === null
+    (textSelected() || copyPlan(props.blocks, selection.value, activeId.value, props.total, props.noun) === null)
   )
     return
   e.preventDefault()
   run(effect)
 }
+/** The user has selected text inside this table (a drag or a double click). */
+function textSelected(): boolean {
+  const s = window.getSelection()
+  const table = tableEl.value
+  if (s === null || s.isCollapsed || s.toString() === '' || table === null) return false
+  return s.anchorNode !== null && table.contains(s.anchorNode)
+}
+/** The active block when a press began: focus moves on the press, before the click, so a Shift-click extends from the
+ * block that was active before it. */
+let activeAtPress: string | null = null
+function onPointerdown(): void {
+  activeAtPress = activeId.value
+}
 function onClick(e: MouseEvent): void {
   const id = blockOf(e.target)
   if (id === null) return
   if (props.selectable && e.target instanceof Element && e.target.closest('.ft-cell-select') !== null) {
-    const from = activeId.value
+    const from = activeAtPress ?? activeId.value
     if (e.shiftKey && from !== null) setSelection(extend(selection.value, order.value, from, id))
     else setSelection(toggle(selection.value, id))
   }
+  activeAtPress = null
   activeId.value = id
+  // A press that selected text keeps it: focus is not moved, so the selection stays for ⌘C.
+  if (textSelected()) return
   void nextTick(() => {
     focusCell(id)
   })
@@ -331,6 +360,11 @@ function onFocusin(e: FocusEvent): void {
   // Focus that arrives on a block's cell by any way (Tab, a click, a screen reader's own move) makes it active.
   const id = blockOf(e.target)
   if (id !== null) activeId.value = id
+  focusedId.value = id
+}
+function onFocusout(e: FocusEvent): void {
+  // Focus leaving for somewhere outside a block of this table unmarks the row.
+  if (blockOf(e.relatedTarget) === null) focusedId.value = null
 }
 
 const showing = computed(() => {
@@ -357,6 +391,7 @@ defineExpose({ selection })
     >
       <!-- eslint-disable-next-line vuejs-accessibility/interactive-supports-focus -- one Tab stop, roving: a cell holds it -->
       <table
+        ref="table"
         role="grid"
         :aria-label="props.label"
         aria-rowcount="-1"
@@ -365,8 +400,10 @@ defineExpose({ selection })
         class="text-table table-fixed border-separate border-spacing-0"
         :style="{ width: `${String(model.width.value)}px` }"
         @keydown="onKeydown"
+        @pointerdown="onPointerdown"
         @click="onClick"
         @focusin="onFocusin"
+        @focusout="onFocusout"
       >
         <colgroup>
           <col v-for="c in model.layout.value" :key="c.column.id" :style="{ width: `${String(c.width)}px` }" />
@@ -409,6 +446,7 @@ defineExpose({ selection })
             :selected="selectedOf(item.entry.id)"
             :selectable="props.selectable"
             :focusable="tabStopId === item.entry.id"
+            :focused="focusedId === item.entry.id"
             :ledger="props.gridLines === 'ledger'"
           />
         </template>

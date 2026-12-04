@@ -23,6 +23,33 @@ const focusedNumber = (page: Page) =>
     return cells[1]?.textContent.trim() ?? null
   })
 
+/** Whether the focused block's whole outer edge is marked (every cell that touches the edge draws its part, and no
+ * inner cell does), and how many cells of other blocks draw a mark. */
+const rowMarks = (page: Page) =>
+  page.evaluate(() => {
+    const focused = document.activeElement?.closest('tbody')
+    let others = 0
+    let all = focused !== null && focused !== undefined
+    const edge = focused?.getBoundingClientRect()
+    for (const b of document.querySelectorAll('table[role="grid"] tbody:not([aria-hidden])'))
+      for (const td of b.querySelectorAll('td')) {
+        const marked = getComputedStyle(td).boxShadow !== 'none'
+        if (b !== focused) {
+          if (marked) others += 1
+          continue
+        }
+        const r = td.getBoundingClientRect()
+        const touches =
+          edge !== undefined &&
+          (Math.abs(r.top - edge.top) < 1 ||
+            Math.abs(r.bottom - edge.bottom) < 1 ||
+            (td.previousElementSibling === null && Math.abs(r.left - edge.left) < 1) ||
+            (td.nextElementSibling === null && Math.abs(r.right - edge.right) < 1))
+        all &&= marked === touches
+      }
+    return { focused: all ? 'all' : 'not all', others }
+  })
+
 /** The drawn blocks: the `#` of each and its line count, in DOM order. */
 const drawnBlocks = (page: Page) =>
   page.evaluate(() =>
@@ -56,9 +83,16 @@ test.describe('[INV-33] keyboard only', () => {
     await page.getByRole('button', { name: 'Change the filter' }).focus()
     await page.keyboard.press('Tab')
     expect(await focusedNumber(page)).toBe('1')
-    // the active cell shows the focus ring (the mock-up's inset ring)
-    const ring = await page.evaluate(() => getComputedStyle(document.activeElement as Element).boxShadow)
-    expect(ring).not.toBe('none')
+    // the whole focused row is marked (owner, 2026-12-04: "Mark the whole row"): every cell of the focused block draws
+    // its part of the line, and no cell of another block does
+    await expect.poll(() => rowMarks(page)).toEqual({ focused: 'all', others: 0 })
+    await page.keyboard.press('ArrowDown')
+    await page.keyboard.press('ArrowDown')
+    await page.keyboard.press('ArrowDown')
+    expect(await focusedNumber(page)).toBe('4') // the block with three postings
+    await expect.poll(() => rowMarks(page)).toEqual({ focused: 'all', others: 0 })
+    await page.keyboard.press('Home')
+    await expect.poll(() => focusedNumber(page)).toBe('1')
 
     await page.keyboard.press('ArrowDown')
     await page.keyboard.press('ArrowDown')
@@ -119,6 +153,67 @@ test.describe('[INV-33] keyboard only', () => {
       'Selection cleared: the filter changed.',
     )
     await expect(page.locator('#selected')).toHaveText('0')
+  })
+})
+
+const rowOf = (page: Page, n: number) =>
+  page
+    .locator('table[role="grid"] tbody:not([aria-hidden])')
+    .filter({ has: page.locator(`td:nth-child(2):text-is("${String(n)}")`) })
+
+test.describe('[L9-15] the pointer (verifier V1, V4)', () => {
+  test('a Shift-click on a checkbox extends from the block the keyboard left active', async ({ page }) => {
+    await openTable(page)
+    await page.getByRole('button', { name: 'Change the filter' }).focus()
+    await page.keyboard.press('Tab')
+    await page.keyboard.press('ArrowDown')
+    await page.keyboard.press('ArrowDown')
+    expect(await focusedNumber(page)).toBe('3')
+    await rowOf(page, 6)
+      .locator('td')
+      .first()
+      .click({ modifiers: ['Shift'] })
+    await expect(page.locator('#selected')).toHaveText('4') // 3, 4, 5 and 6
+  })
+
+  test('with an anchor (Space first), a Shift-click extends from it', async ({ page }) => {
+    await openTable(page)
+    await page.getByRole('button', { name: 'Change the filter' }).focus()
+    await page.keyboard.press('Tab')
+    await page.keyboard.press('ArrowDown')
+    await page.keyboard.press('ArrowDown')
+    await page.keyboard.press(' ')
+    await rowOf(page, 6)
+      .locator('td')
+      .first()
+      .click({ modifiers: ['Shift'] })
+    await expect(page.locator('#selected')).toHaveText('4')
+  })
+
+  test('text selected with the mouse survives, and ⌘C copies that text, not the block', async ({ page }) => {
+    await openTable(page)
+    const keys = await shortcutKeys(page)
+    const cell = rowOf(page, 3).locator('td').nth(3) // Payee: "Corner Bakery"
+    const box = await cell.boundingBox()
+    if (!box) throw new Error('no box for the payee cell')
+    // the text sits at the top of the cell (it spans the block's two lines)
+    await page.mouse.move(box.x + 6, box.y + 20)
+    await page.mouse.down()
+    await page.mouse.move(box.x + box.width - 6, box.y + 20, { steps: 8 })
+    await page.mouse.up()
+    const selected = await page.evaluate(() => String(window.getSelection()))
+    expect(selected).toContain('Bakery')
+    // the press is left to the browser, which copies the selected text (the table marks it handled only when it copies)
+    await page.evaluate(() => {
+      const w = window as Window & { ftCopyTaken?: boolean }
+      window.addEventListener('keydown', (e) => {
+        if (e.key.toLowerCase() === 'c') w.ftCopyTaken = e.defaultPrevented
+      })
+    })
+    await page.keyboard.press(`${keys.mod}+c`)
+    expect(await page.evaluate(() => (window as Window & { ftCopyTaken?: boolean }).ftCopyTaken)).toBe(false)
+    expect(await page.evaluate(() => String(window.getSelection()))).toBe(selected)
+    await expect(page.locator('[data-sonner-toast]')).toHaveCount(0) // the table copied nothing and claims nothing
   })
 })
 

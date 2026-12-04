@@ -20,7 +20,7 @@ Written on the lane at base `f0fedbb0` (S0222's landing `fa8d66c6` with `origin/
   - **Grid lines** (variant B): a hairline between columns `#eceef2`, a stronger line `#d9dce3` above each block, a faint `#f1f2f5` between a block's lines; header on `#fafbfc`. New tokens `grid-line`, `block-line`, `table-head`, each with a dark value; `gridLines: 'rows'` (the other tables) draws only the horizontal lines.
   - **Row mode's ↑ on the first row** stays on it: the header row as a stop arrives with the sort headers (S0225). `/` is handled only when the page passes `focusFilter` (the filter bar is S0226's).
   - **`isTypingTarget`** moves from `app/shell/useShortcuts.ts` to `components/app/typing.ts` (B.1.5: "moved to components/app so both use one"); the shell imports it from there.
-  - **The clipboard port:** `components/app/clipboardPort.ts` (`provideClipboard`, `useClipboard`), provided by `AppShell` with `platform/clipboard.ts`'s `copyText`, and by the gallery page.
+  - **The clipboard port:** `components/app/clipboardPort.ts` (`provideClipboard`, `useClipboard`), provided by `AppShell` with `platform/clipboard.ts`'s `copyText`, and by the gallery page. *As built: `components/app/table/tablePort.ts` (`provideTablePort`), which carries the command key too (see Decisions).*
   - The table's own outcome texts: "Copied 1 transaction." / "Copied N transactions." (info toast), "The system did not allow copying." (error toast); under `{all: true}` "Copied N of M selected transactions (only the loaded rows)." (T3); "Selection cleared: the filter changed." (a polite status line, T2). The noun is the page's (`noun: {one, other}`), "transaction" in the specimen.
 - **Neighbours (IMP-0100; B.1.11's rows for this part):**
   - *Ways in:* every row-mode key of B.1.5 (↑ ↓ Home End ⌘↑ ⌘↓ PageUp PageDown Enter Space Shift+↑/↓ Esc ⌘C `/`), with Ctrl in place of ⌘ off Apple; Tab in and out (one stop); a click on a line (makes it active), on the checkbox (toggles, no focus theft beyond making that block active); a key with a modifier the table does not use (passed on); a key during IME composition (ignored); a key from a field inside a cell (ignored); a new `blocks` array with the same ids (focus kept), without the active id (the active position cleared, no focus move), a changed read key (selection cleared with the status line); scrolling 5,000 blocks away (the active block still drawn and focused); keyboard to an undrawn block (scrolled into view, then focused); a window resize (the virtualizer re-measures); 10,000 blocks; a block whose lines wrap (measured height); two tables on one page (each its own Tab stop and its own key handling).
@@ -41,7 +41,12 @@ Written on the lane at base `f0fedbb0` (S0222's landing `fa8d66c6` with `origin/
 - **`useAnimationFrameWithResizeObserver`** on the virtualizer (agent): WebKit reported "ResizeObserver loop completed with undelivered notifications" while scrolling 10,000 blocks; measured heights now arrive in the next frame (P2's spec, three repeats in both browsers, clean).
 - **Row mode's focus look** (agent, following B.1.5's wording literally): the ring is drawn on the focused cell, the active block's first cell, as the mock-up's cell-mode `.foc` ring. Whether a read-only table should mark the whole active row instead is a visual question the mock-up does not settle (it shows only cell mode's ring); it is CSS only, and is raised in the hand-off report for the owner rather than guessed.
 - **No `data-*` attributes in templates** (the strict template typing refuses them and the allowed list is pinned, `vendored-ui.d.ts`): a block's `<tbody>` carries an element id (the table's `useId` prefix and the encoded block id), the focus and checkbox cells carry marker classes, and the virtualizer's `data-index` is set through the DOM before each measure.
+- **The port is `table/tablePort.ts`** (`provideTablePort`: the clipboard and whether ⌘ or Ctrl is the command key), not the brief's `clipboardPort.ts`; the virtualizer leaves room for the sticky header with `paddingStart` and `scrollPaddingStart`, not `scrollMargin` (verifier V6; both recorded in B.1.4).
 - **Specimen data in `tableSpecimen.ts`** (functional cell components), shared by the gallery page and `dataTable.test.ts`.
+
+- **Round 1 fixes (verifier V1-V6; the owner's row mark):**
+  - **The focused row is marked across the whole row** (owner, 2026-12-04, asked by the orchestrator: "Mark the whole row"): a 2 px line in the focus ring's colour (`ring` at 55%) inside the block's outer edge, across all its posting lines, drawn by the cells that touch the edge (CSSOM `box-shadow`); the focused cell's own ring is gone. It is distinct from the selected tint and held to 3:1 on a card and on `row-selected` (`theme.test.ts`); text on a focused row keeps its surface, so its pairs are the card's and the selected tint's. B.1.5 and visual-language §7 carry the owner's words.
+  - **⌘C and text formulas** (orchestrator's ruling on V2 under INV-09): columns declare `kind: 'text' | 'number'`; a text value starting with `=`, `+`, `-`, `@`, a tab or a carriage return gets a leading apostrophe; number columns are unchanged, so a negative amount keeps its `-`. Recorded in B.1.4.
 
 ## Hand-off (PROCESS.md §3 step 4; ADR-0057)
 - **Checks that accept, tag or refuse, each with its must-not-pass test:**
@@ -54,3 +59,22 @@ Written on the lane at base `f0fedbb0` (S0222's landing `fa8d66c6` with `origin/
 - **Loosening mutants** (optional on a Light slice; run on the checks above): `scripts/mutants.py`, plan in the session scratchpad, command `vitest run tests/unit/components/table`: 8 tried, 8 killed, 0 survived (the read binding kept, the T3 count claiming unloaded rows, the active block copied instead of an unloaded selection, keys taken from fields, an unused modifier taken, Esc always taken, the freeze removed, a refused copy toasting "Copied").
 - **Population:** none claimed (no "every table" check).
 - **Gates and runs:** see the hand-off report (from the committed HEAD).
+
+## Verifier
+- Round 1, head `01e763dc`: PASS WITH FINDINGS, no High, no false outcome. Light row: fixed in this round, then lands (no further review round). The verifier's repros were adopted into the slice's own tests (`dataTable.test.ts`, `copy.test.ts`, `e2e/gallery/table.spec.ts`); its scratch files are not committed.
+
+| ID | Severity | Class | Disposition |
+|---|---|---|---|
+| V1 | Medium | e | A click moved focus and wiped a text selection the user had made, so ⌘C copied the block. A press that selected text now keeps it and ⌘C is left to the browser; e2e "text selected with the mouse survives, and ⌘C copies that text". |
+| V2 | Medium | e | ⌘C's TSV wrote ledger text a spreadsheet runs as a formula. Columns declare `kind`; text starting with `= + - @`, a tab or a CR gets a leading apostrophe; `copy.test.ts` "must not pass (V2, INV-09)". |
+| V3 | Low | c | O3's freeze was shallow. It is deep now; `dataTable.test.ts` "a posting mutated in place throws too". |
+| V4 | Low | e | A Shift-click with no anchor extended from the clicked block (focusin ran first). The active block is taken at the press; e2e "a Shift-click on a checkbox extends from the block the keyboard left active". |
+| V5 | Low | c | No test pinned the ARIA numbering. `dataTable.test.ts` "ARIA (verifier V5)"; the `next += 1` mutant is killed. |
+| V6 | Low | d | The port's file and the header's padding options were named wrong. Recorded in Decisions and B.1.4. |
+| Q1, Q2 | n/a | e | Selected ids that leave the data under the same read, and `readKey` required when selectable: added to BL-0394 (S0233). |
+
+- Mutants on the lines the fix changed (IMP-0096), command `vitest run tests/unit/components/table`: 5 tried, 5 killed, 0 survived (the row numbering, the formula guard removed, `-` dropped from it, number columns neutralised, the freeze made shallow again). V1 and V4 are pointer behaviour, pinned by the e2e only.
+
+## Retro
+- Build about 5 h (with the S0232 merge and the split), fix about 1.5 h, 1 verifier round, findings 0H/2M/4L. Cheaper gate: a copy test with a hostile payee (`=…`) in the brief's Neighbours ("what it shares": the user's spreadsheet) would have caught V2 before review. Process checks: axe 1 catch / 0 false positives (the lost Tab stop), the render probe (P3) 2 catches / 0, the cargo 14-day check 0 / 0 at 13 min per mid-slice push.
+- Daily batch: the shared DataTable's first part landed on the lane (row mode, 10,000-row virtualization, keyboard, selection, copy as TSV with spreadsheet formulas neutralised; the focused row marked across the whole row as the owner chose); part 2 is S0233.

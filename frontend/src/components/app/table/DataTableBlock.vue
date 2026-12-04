@@ -26,6 +26,8 @@ const props = defineProps<{
   selectable: boolean
   /** This block holds the table's one Tab stop (its first line's first cell). */
   focusable: boolean
+  /** Focus is on this block's cell: the whole row is marked (owner, 2026-12-04: "Mark the whole row"). */
+  focused: boolean
   ledger: boolean
 }>()
 
@@ -61,6 +63,25 @@ function cellClass(ci: number, li: number, layout: ColumnLayout<B, L>): string[]
   if (layout.left !== null) out.push('sticky z-[1]')
   return out
 }
+
+/** The focused row's mark: a 2 px line of the focus ring's colour (`ring` at 55%, the board's) drawn inside the
+ * block's outer edge, across all its lines. Each cell draws the sides of the edge it touches: the top on the first
+ * line; the bottom on the last line and on a block cell (it spans every line); the left on the first column and the
+ * right on the last. Through the CSSOM, as the CSP needs. */
+const EDGE = 'color-mix(in oklab, var(--ring) 55%, transparent)'
+function cellStyle(ci: number, li: number, layout: ColumnLayout<B, L>): Record<string, string> | undefined {
+  const style: Record<string, string> = {}
+  if (layout.left !== null) style['left'] = `${String(layout.left)}px`
+  if (props.focused) {
+    const sides: string[] = []
+    if (li === 0) sides.push(`inset 0 2px 0 0 ${EDGE}`)
+    if (layout.column.scope === 'block' || li === lineCount.value - 1) sides.push(`inset 0 -2px 0 0 ${EDGE}`)
+    if (ci === 0) sides.push(`inset 2px 0 0 0 ${EDGE}`)
+    if (ci === last.value) sides.push(`inset -2px 0 0 0 ${EDGE}`)
+    if (sides.length > 0) style['box-shadow'] = sides.join(', ')
+  }
+  return Object.keys(style).length > 0 ? style : undefined
+}
 </script>
 
 <template>
@@ -81,12 +102,10 @@ function cellClass(ci: number, li: number, layout: ColumnLayout<B, L>): string[]
           :tabindex="ci === 0 && li === 0 ? (props.focusable ? 0 : -1) : undefined"
           :class="[
             cellClass(ci, li, layout),
-            ci === 0 && li === 0
-              ? 'ft-cell-focus focus:outline-none focus-visible:inset-ring-2 focus-visible:inset-ring-ring/55'
-              : '',
+            ci === 0 && li === 0 ? 'ft-cell-focus focus:outline-none' : '',
             layout.column.id === SELECT_COLUMN ? 'ft-cell-select cursor-pointer' : '',
           ]"
-          :style="layout.left === null ? undefined : { left: `${String(layout.left)}px` }"
+          :style="cellStyle(ci, li, layout)"
         >
           <span
             v-if="layout.column.id === SELECT_COLUMN"

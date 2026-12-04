@@ -2,7 +2,8 @@
 // the toast says. The selected blocks, else the active block; only blocks that are loaded (the rows are never read for
 // a copy). A header line of the visible columns, then one line per block line with the block's own values repeated,
 // so a spreadsheet gets whole rows. Each column gives its plain text (`copyText`: amounts as the plain decimal the
-// server sent, `-` and no grouping, so a spreadsheet reads numbers); tabs and line breaks inside a value become spaces.
+// server sent, `-` and no grouping, so a spreadsheet reads numbers); tabs and line breaks inside a value become spaces,
+// and a text value that a spreadsheet would run as a formula is written as text (`cellText`).
 //
 // What the toast claims is exactly what was written (technical review T3): under "Select all N matching" only the
 // loaded selected blocks are copied, and the toast says "Copied 100 of 4,213 selected transactions (only the loaded
@@ -18,6 +19,15 @@ export interface Noun {
 
 const clean = (text: string) => text.replace(/[\t\r\n]+/g, ' ')
 
+/** A text value a spreadsheet would read as a formula (it starts with `=`, `+`, `-`, `@`, a tab or a carriage return)
+ * gets a leading apostrophe, so it pastes as text (the untrusted-text stance, INV-09; orchestrator's ruling on the
+ * S0223 verifier's V2). A payee such as `=HYPERLINK(…)` from an imported statement then never runs. Number columns
+ * are written unchanged, so a negative amount keeps its `-`. */
+const FORMULA_START = /^[=+\-@\t\r]/
+function cellText(kind: 'text' | 'number', value: string): string {
+  return clean(kind === 'text' && FORMULA_START.test(value) ? `'${value}` : value)
+}
+
 /** The TSV text of `blocks` under `columns` (the visible ones, in order). */
 export function tsv<B, L>(columns: readonly TableColumn<B, L>[], blocks: readonly TableBlock<B, L>[]): string {
   const lines = [columns.map((c) => clean(c.header)).join('\t')]
@@ -25,7 +35,7 @@ export function tsv<B, L>(columns: readonly TableColumn<B, L>[], blocks: readonl
     const count = Math.max(1, b.lines.length)
     for (let i = 0; i < count; i++) {
       const line = b.lines[i]
-      lines.push(columns.map((c) => clean(c.copyText(b.block, line))).join('\t'))
+      lines.push(columns.map((c) => cellText(c.kind, c.copyText(b.block, line))).join('\t'))
     }
   }
   return `${lines.join('\n')}\n`

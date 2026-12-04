@@ -73,6 +73,7 @@ export const COLUMNS: TableColumn<Txn, Posting>[] = [
   {
     id: 'n',
     header: '#',
+    kind: 'number',
     scope: 'block',
     pinned: true,
     width: { initial: 56, min: 48 },
@@ -82,6 +83,7 @@ export const COLUMNS: TableColumn<Txn, Posting>[] = [
   {
     id: 'date',
     header: 'Date',
+    kind: 'text',
     scope: 'block',
     width: { initial: 112, min: 96 },
     cell: text((p) => p.block.date),
@@ -90,6 +92,7 @@ export const COLUMNS: TableColumn<Txn, Posting>[] = [
   {
     id: 'payee',
     header: 'Payee',
+    kind: 'text',
     scope: 'block',
     width: { initial: 170, min: 80 },
     cell: text((p) => p.block.payee),
@@ -98,6 +101,7 @@ export const COLUMNS: TableColumn<Txn, Posting>[] = [
   {
     id: 'narration',
     header: 'Narration',
+    kind: 'text',
     scope: 'block',
     width: { initial: 220, min: 80 },
     cell: text((p) => p.block.narration),
@@ -106,6 +110,7 @@ export const COLUMNS: TableColumn<Txn, Posting>[] = [
   {
     id: 'account',
     header: 'Account',
+    kind: 'text',
     scope: 'line',
     width: { initial: 220, min: 100 },
     cell: text((p) => p.line?.account ?? ''),
@@ -114,6 +119,7 @@ export const COLUMNS: TableColumn<Txn, Posting>[] = [
   {
     id: 'amount',
     header: 'Amount',
+    kind: 'number',
     scope: 'line',
     align: 'end',
     width: { initial: 120, min: 80 },
@@ -123,6 +129,7 @@ export const COLUMNS: TableColumn<Txn, Posting>[] = [
   {
     id: 'currency',
     header: 'Currency',
+    kind: 'text',
     scope: 'line',
     width: { initial: 90, min: 70 },
     cell: text((p) => p.line?.currency ?? ''),

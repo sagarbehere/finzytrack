@@ -252,13 +252,16 @@ const PAIRS: Pair[] = [
       ] as const
     ).map(([where, bg]): Pair => ({ name: `${fg} on ${where}`, fg, bg, min: 4.5 })),
   ),
-  // The DataTable (S0223): text and helper text on a selected row and on the header row; the active cell's focus ring
-  // as drawn (`inset-ring-ring/55`, the mock-up's inset 2 px ring) on a card and on a selected row.
+  // The DataTable (S0223): text and helper text on a selected row and on the header row. The focused row (owner,
+  // 2026-12-04: "Mark the whole row") keeps its background (a card, or `row-selected` when it is also selected), so
+  // its text, helper text and both amount colours are the pairs on those two surfaces above and here; its mark is a
+  // 2 px line around the whole row in the focus ring's colour (`ring` at 55%), held to 3:1 against both surfaces, so a
+  // focused row stands out from a selected one too.
   { name: 'text on a selected table row', fg: 'foreground', bg: 'row-selected', min: 4.5 },
   { name: 'helper text on a selected table row', fg: 'muted-foreground', bg: 'row-selected', min: 4.5 },
   { name: 'table header text', fg: 'muted-foreground', bg: 'table-header', min: 4.5 },
   ...(['card', 'row-selected'] as const).map((bg): Pair => ({
-    name: `active cell's ring as drawn on ${bg}`,
+    name: `the focused row's mark as drawn on ${bg}`,
     fg: { token: 'ring', alpha: 0.55, over: bg },
     bg,
     min: 3,

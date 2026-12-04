@@ -5,15 +5,19 @@
 // a block mutated in place throws (O3); and P3: a key press redraws no other block.
 import { mount, type VueWrapper } from '@vue/test-utils'
 import { afterAll, afterEach, beforeAll, describe, expect, it } from 'vitest'
-import { defineComponent, h, nextTick } from 'vue'
+import { defineComponent, h, nextTick, type DefineComponent } from 'vue'
 
 import { COLUMNS, makeBlocks } from '../../../../src/app/gallery/tableSpecimen'
 import DataTable from '../../../../src/components/app/table/DataTable.vue'
+import DataTableBlock from '../../../../src/components/app/table/DataTableBlock.vue'
 import { RENDER_PROBE } from '../../../../src/components/app/table/probe'
 import { provideTablePort, type TablePort } from '../../../../src/components/app/table/tablePort'
 import { dismissAllToasts, toastEntries } from '../../../../src/components/app/useToasts'
 
 // The port's injection key is private to its module; a test provides it the way the app does, from a host component.
+// The block component is generic; the test reads two of its props.
+const Block = DataTableBlock as unknown as DefineComponent<{ focused: boolean; entry: { id: string } }>
+
 const NOUN = { one: 'transaction', other: 'transactions' }
 
 interface Mounted {
@@ -273,6 +277,73 @@ describe('the block input contract (O3)', () => {
     expect(() => {
       ;(first?.block as { payee: string }).payee = 'x'
     }).toThrow(TypeError)
+  })
+  it('a posting mutated in place throws too (the freeze is deep; verifier V3)', async () => {
+    const blocks = makeBlocks(3)
+    mountTable({ blocks })
+    await settle()
+    const line = blocks[0]?.lines[0] as { account: string }
+    expect(() => {
+      line.account = 'Expenses:Changed'
+    }).toThrow(TypeError)
+  })
+})
+
+describe('ARIA (verifier V5)', () => {
+  it('numbers rows over the loaded lines, columns over the visible ones, and spans a block cell', async () => {
+    const { wrapper } = mountTable()
+    await settle()
+    expect(wrapper.find('table').attributes('aria-multiselectable')).toBe('true')
+    expect(wrapper.find('thead tr').attributes('aria-rowindex')).toBe('1')
+    const drawn = bodies(wrapper)
+    // blocks 0-2 have two lines each, block 3 three: its rows are 8, 9, 10
+    expect(drawn[0]?.findAll('tr').map((r) => r.attributes('aria-rowindex'))).toEqual(['2', '3'])
+    expect(drawn[1]?.findAll('tr').map((r) => r.attributes('aria-rowindex'))).toEqual(['4', '5'])
+    expect(drawn[3]?.findAll('tr').map((r) => r.attributes('aria-rowindex'))).toEqual(['8', '9', '10'])
+    const first = drawn[3]?.findAll('tr')[0]?.findAll('td') ?? []
+    expect(first.map((c) => c.attributes('aria-colindex'))).toEqual(['1', '2', '3', '4', '5', '6', '7', '8'])
+    expect(first[2]?.attributes('aria-rowspan')).toBe('3')
+    expect(
+      drawn[3]
+        ?.findAll('tr')[1]
+        ?.findAll('td')
+        .map((c) => c.attributes('aria-colindex')),
+    ).toEqual(['6', '7', '8'])
+    expect(wrapper.findAll('th').map((c) => c.attributes('aria-colindex'))).toEqual([
+      '1',
+      '2',
+      '3',
+      '4',
+      '5',
+      '6',
+      '7',
+      '8',
+    ])
+  })
+})
+
+describe('the focused row is marked across the whole row (owner, 2026-12-04: "Mark the whole row")', () => {
+  // happy-dom drops the mark's `color-mix()` value, so here the block's `focused` state is checked; the drawn mark on
+  // every cell is checked in real browsers (e2e/gallery/table.spec.ts).
+  it('only the block holding focus is focused, and it is unmarked when focus leaves the table', async () => {
+    const { wrapper } = mountTable()
+    await settle()
+    const focusedBlocks = () =>
+      wrapper
+        .findAllComponents(Block)
+        .map((b) => b.props() as { focused: boolean; entry: { id: string } })
+        .filter((p) => p.focused)
+        .map((p) => p.entry.id)
+    const cell = tabStops(wrapper)[0]?.element as HTMLElement
+    cell.focus()
+    key(cell, { key: 'ArrowDown' })
+    await settle()
+    expect(focusedBlocks()).toEqual(['t1'])
+    const outside = document.createElement('button')
+    document.body.append(outside)
+    outside.focus()
+    await settle()
+    expect(focusedBlocks()).toEqual([])
   })
 })
 

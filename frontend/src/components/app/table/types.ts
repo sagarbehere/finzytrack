@@ -25,6 +25,9 @@ export interface TableColumn<B, L> {
   /** The header's text, also the column's name for screen readers and the TSV header. */
   readonly header: string
   readonly scope: 'block' | 'line'
+  /** What the cell's plain text is, for ⌘C: `number` (an amount, a count: written as the plain decimal, a leading
+   * `-` kept) or `text` (ledger text: a payee, an account; a spreadsheet must never read it as a formula). */
+  readonly kind: 'text' | 'number'
   /** Widths in CSS px: the starting width and the narrowest it may be (resize: S0225). */
   readonly width: { readonly initial: number; readonly min: number }
   readonly align?: 'start' | 'end'
