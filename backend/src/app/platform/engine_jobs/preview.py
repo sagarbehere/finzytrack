@@ -152,7 +152,9 @@ def _holds_together(a: PreviewAnswer) -> bool:
     """Only a prepared plan has files, and it has a fingerprint; besides it, only a `stale` answer with a reason in
     `HINTED` may carry one (its hint, S0118 round 1), with or without; only a refusal names its step and reason, and
     every refusal names both; only a stale answer says why it is stale; a refusal lists no new error; only a prepared
-    plan says what it does (protocol v3: `net_effect` empty and `entries` null otherwise)."""
+    plan says what it does (protocol v3: `net_effect` empty and `entries` null otherwise); a failed assertion's numbers
+    (protocol v4) come only on a `BalanceError` that names its account and date (S0239 round 1, verifier V1, INV-22:
+    the guard would otherwise drop them and say "breaks nothing" of an answer that broke the protocol)."""
     prepared, refused, stale = a.outcome == "prepared", a.outcome == "refused", a.outcome == "stale"
     may_hint = stale and a.stale in HINTED
     if prepared != bool(a.files) or (prepared and a.fingerprint is None):
@@ -164,6 +166,11 @@ def _holds_together(a: PreviewAnswer) -> bool:
     if stale != (a.stale is not None):
         return False
     if not prepared and (a.net_effect or a.entries is not None):
+        return False
+    if any(
+        e.balance is not None and (e.type != "BalanceError" or e.account is None or e.date is None)
+        for e in a.new_errors
+    ):
         return False
     return prepared or not a.new_errors
 

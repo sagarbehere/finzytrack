@@ -900,7 +900,7 @@ def _balance(value: object) -> PreviewBalance:
     o = _keys(value, frozenset({"expected", "actual", "commodity"}), "a balance")
     return PreviewBalance(
         expected=cast("str", _plain_number(o["expected"], "expected")),
-        actual=cast("str", _plain_number(o["actual"], "actual")),
+        actual=_plain_number(o["actual"], "actual", nullable=True),
         commodity=_name(o["commodity"], "commodity"),
     )
 
@@ -913,7 +913,7 @@ def _preview_error(value: object) -> PreviewError:
         raise _Bad(msg)
     account = None if o["account"] is None else _name(o["account"], "account")
     date = _iso_date(o["date"], "date", nullable=True)
-    balance = None if o["balance"] is None else _balance(o["balance"])  # what the guard reads (`app.ops.guard`)
+    balance = None if o["balance"] is None else _balance(o["balance"])  # with its error: `preview._holds_together`
     return PreviewError(
         key=_sha(o["key"], "key"),
         type=kind,

@@ -14,8 +14,11 @@ from datetime import UTC, datetime
 from typing import Any
 
 import pytest
+from hypothesis import given, settings
+from hypothesis import strategies as st
 
-from app.platform.engine import PreviewDelta, PreviewEntry, PreviewPosting, PreviewSplice
+from app.ops.guard import breaks_reconciled
+from app.platform.engine import PreviewBalance, PreviewDelta, PreviewEntry, PreviewError, PreviewPosting, PreviewSplice
 from app.platform.plans import BrokenBalance, PlanCaller, SourceFile
 from app.platform.trail import (
     MAX_RECORD_BYTES,
@@ -115,7 +118,12 @@ def test_a_pending_record_reads_back_exactly() -> None:
         assert decode_pending(encode_pending(r), r.change_id) == r
 
 
-@pytest.mark.parametrize("breaks", [None, (), (BROKE, dataclasses.replace(BROKE, commodity="/NQH21", off_by="0.5"))])
+WITHHELD = dataclasses.replace(BROKE, expected=None, actual=None, off_by=None)
+
+
+@pytest.mark.parametrize(
+    "breaks", [None, (), (BROKE, dataclasses.replace(BROKE, commodity="/NQH21", off_by="0.5")), (WITHHELD,)]
+)
 def test_the_reconciled_balances_a_change_breaks_read_back(breaks: object) -> None:
     """S0239: none checked (null), none broken, and rows (a `/` commodity, as round 2's rule reads it) read back."""
     r = pending(breaks_reconciled=breaks)
@@ -202,6 +210,8 @@ PENDING_BREAKS = [
     pytest.param(put("expected", 4210, "breaks_reconciled", 0), id="a break's expected a number"),
     pytest.param(put("actual", "1e3", "breaks_reconciled", 0), id="a break's actual with an exponent"),
     pytest.param(put("off_by", "-60 EUR", "breaks_reconciled", 0), id="a break's difference that is text"),
+    pytest.param(put("off_by", None, "breaks_reconciled", 0), id="a break with one amount withheld, not all three"),
+    pytest.param(put("expected", None, "breaks_reconciled", 0), id="a break with its expected alone withheld"),
 ]
 
 
@@ -277,3 +287,46 @@ def test_the_accounts_a_change_touched_are_its_entries_and_its_net_effect_once_e
     pad = PreviewDelta("Equity:Opening", "USD", "-5.00")
     assert accounts_of((ENTRY,), (*NET, pad)) == ("Equity:Opening", "Expenses:Food", "Liabilities:Card")
     assert accounts_of(None, NET) == ("Expenses:Food", "Liabilities:Card")
+
+
+# -- S0239 round 1 (data-safety red team DS-1): every row the guard makes reads back -------------------------------
+
+_DIGITS = st.text("0123456789", min_size=1, max_size=80)
+
+
+def _plain_text(negative: bool, whole: str, fraction: str | None) -> str:
+    return ("-" if negative else "") + whole + ("" if fraction is None else "." + fraction)
+
+
+_PLAIN = st.builds(_plain_text, st.booleans(), _DIGITS, st.one_of(st.none(), _DIGITS))
+_COMMODITY = st.from_regex(r"\A[A-Z][A-Z0-9'._\-/]{0,22}[A-Z0-9]\Z|\A/[A-Z0-9'._\-/]{0,22}[A-Z0-9]\Z|\A[A-Z]\Z")
+
+
+@st.composite
+def guard_rows(draw: st.DrawFn) -> tuple[BrokenBalance, ...]:
+    """Rows as the guard makes them, through `breaks_reconciled` from engine-shaped errors (numbers or withheld)."""
+    errors: list[PreviewError] = []
+    for _ in range(draw(st.integers(0, 6))):
+        expected, actual = draw(_PLAIN), draw(st.one_of(st.none(), _PLAIN))
+        errors.append(
+            PreviewError(
+                key=draw(st.text("0123456789abcdef", min_size=64, max_size=64)),
+                type="BalanceError",
+                message="m",
+                path=None,
+                line=None,
+                account=draw(st.text(min_size=1, max_size=60)),
+                date=draw(st.dates()).isoformat(),
+                balance=PreviewBalance(expected, actual, draw(_COMMODITY)),
+            )
+        )
+    out = breaks_reconciled(tuple(errors), lambda c: frozenset(c))
+    assert isinstance(out, tuple)
+    return out
+
+
+@settings(max_examples=500, deadline=None)
+@given(guard_rows())
+def test_every_guard_shape_round_trips(rows: tuple[BrokenBalance, ...]) -> None:
+    r = pending(breaks_reconciled=rows)
+    assert decode_pending(encode_pending(r), r.change_id) == r

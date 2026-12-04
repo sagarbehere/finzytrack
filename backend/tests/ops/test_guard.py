@@ -143,3 +143,22 @@ def test_off_by_is_actual_minus_expected_exactly(expected: str, actual: str, off
     assert not isinstance(out, DomainError)
     [row] = out
     assert (row.expected, row.actual, row.off_by) == (expected, actual, off_by)
+
+
+def test_off_by_below_a_millionth_stays_plain() -> None:
+    """S0239 round 1 (verifier V2): the wire's plain notation, never `-1E-7` (`str` of a small Decimal)."""
+    error = failed(balance=PreviewBalance("0.0000001", "0", "EUR"))
+    out = breaks_reconciled([error], Baseline(Assertion("2026-11-30", "Assets:Checking", "0.0000001", "EUR")))
+    assert not isinstance(out, DomainError)
+    [row] = out
+    assert row.off_by == "-0.0000001"
+
+
+def test_withheld_numbers_list_the_assertion_with_none() -> None:
+    """S0239 round 1 (finance red team F1): the engine withholds a balance Beancount's 28 digits may have rounded
+    (`actual` None); the assertion is still listed, its numbers all None, never rounded ones."""
+    big = "1234567890123456789012345678.99"
+    error = failed(balance=PreviewBalance(big, None, "USD"))
+    out = breaks_reconciled([error], Baseline(Assertion("2026-11-30", "Assets:Checking", big, "USD")))
+    assert out == (BrokenBalance(KEY, "Assets:Checking", "2026-11-30", "USD", None, None, None),)
+    assert breaks_reconciled([error], Baseline()) == ()  # must pass: not listed when it failed before

@@ -35,6 +35,7 @@ the new errors; and the count of Beancount's errors in the candidate. No entry o
 from __future__ import annotations
 
 import datetime
+import decimal
 import hashlib
 from collections import Counter
 from collections.abc import Callable, Mapping, Sequence
@@ -44,7 +45,7 @@ from typing import Final, Literal, cast, get_args
 
 from ledger_engine.fs.pathmodel import host
 from ledger_engine.ledger import beancount_port as port
-from ledger_engine.ledger import overlay
+from ledger_engine.ledger import overlay, precision
 from ledger_engine.ledger.core import effect, entry_keys, ledger_set
 from ledger_engine.ledger.core import semantic_diff as sd
 from ledger_engine.ledger.core import source_edit as se
@@ -93,10 +94,12 @@ class BalanceOff:
     """A failed balance assertion's numbers (protocol v4, S0239; shared-layer §3.4): the assertion's own amount
     (`expected`), the balance Beancount computed for it (`actual`: the account and its children, at the start of the
     assertion's day) and their commodity, in the mirror's notation (`rows.number`). Example: `2024-01-10 balance
-    Assets:Cash -14.50 USD` after a 5.00 USD cash payment on 2024-01-07 is `(-14.50, -19.50, USD)`."""
+    Assets:Cash -14.50 USD` after a 5.00 USD cash payment on 2024-01-07 is `(-14.50, -19.50, USD)`. `actual` is None
+    when Beancount's 28 digits may have rounded the numbers (`precision.may_be_rounded` of the amount, the difference
+    or the balance: S0239 round 1, finance F1): never a rounded number; `expected` still names the assertion."""
 
     expected: str
-    actual: str
+    actual: str | None
     commodity: str
 
 
@@ -282,11 +285,15 @@ def _assertions(entries: Sequence[port.Directive]) -> dict[tuple[str, int], list
 
 def _off(error: object, placed: Mapping[tuple[str, int], list[port.Balance]]) -> BalanceOff | None:
     """The numbers of the assertion a `BalanceError` names (`BalanceOff`): Beancount's error names the assertion as
-    written, and its failing copy in the load (same place, account, date and amount) carries the difference. None when
-    the error names no assertion, the assertion did not fail its amount (an unknown account or a currency the account
-    does not take: no copy has a difference), or its failing copies disagree (a plugin made several). `actual` is the
-    amount plus Beancount's difference in the mirror's exact context: a sum that would round raises, and the step
-    refuses (INV-06, INV-22). Stated limit: the difference is Beancount's, in its 28-digit context (BL-0408's class)."""
+    written, and its failing copy in the load (same place, account, date and amount) carries the difference. None
+    when the error names no assertion, the assertion did not fail its amount (no copy has a difference), or its
+    failing copies disagree (a plugin made several). Beancount checks the amount of an assertion in a currency its
+    account does not declare too, so that error and the amount's both carry the numbers when the amount fails (the
+    guard lists the assertion once). `actual` is the amount plus Beancount's difference, added exactly (INV-06), and
+    None when the amount, the difference or the balance has 28 digits or more (`precision.may_be_rounded`):
+    Beancount's running balance and its difference are computed in its 28-digit context, so they may be rounded
+    there (S0239 round 1, F1; BL-0408's class). Stated limit: a balance whose running sum passed 28 digits earlier
+    and came back below them is Beancount's rounded one."""
     entry = getattr(error, "entry", None)
     if not isinstance(entry, port.Balance):
         return None
@@ -306,5 +313,8 @@ def _off(error: object, placed: Mapping[tuple[str, int], list[port.Balance]]) ->
     expected = entry.amount.number
     if currency != entry.amount.currency or not isinstance(diff, Decimal) or not isinstance(expected, Decimal):
         return None
-    actual = rows.EXACT.add(expected, diff)
-    return BalanceOff(cast("str", rows.number(expected)), cast("str", rows.number(actual)), entry.amount.currency)
+    shown = cast("str", rows.number(expected))
+    if precision.may_be_rounded(expected) or precision.may_be_rounded(diff):
+        return BalanceOff(shown, None, entry.amount.currency)
+    actual = decimal.Context(prec=decimal.MAX_PREC).add(expected, diff)  # exact: two finite decimals' sum
+    return BalanceOff(shown, None if precision.may_be_rounded(actual) else rows.number(actual), entry.amount.currency)

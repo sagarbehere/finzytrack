@@ -84,8 +84,10 @@ def test_every_account_name_in_a_proposal_is_untrusted_text_and_money_is_money()
     defs = Proposal.model_json_schema()["$defs"]
     for model in ("NetEffect", "EntryPosting", "NewLedgerError", "BrokenBalanceItem"):
         assert "UntrustedText" in json.dumps(defs[model]["properties"]["account"]), model
-    for name in ("expected", "actual", "off_by"):  # S0239: the guard's numbers are money (INV-06)
-        assert defs["BrokenBalanceItem"]["properties"][name]["x-ft-type"] == "Money", name
+    for name in ("expected", "actual", "off_by"):  # S0239: the guard's numbers are money (INV-06), or withheld
+        assert "Money" in json.dumps(defs["BrokenBalanceItem"]["properties"][name]), name
+    # S0239 round 1 (the orchestrator's ruling, INV-09): the commodity is the ledger's text, as the record's is
+    assert "UntrustedText" in json.dumps(defs["BrokenBalanceItem"]["properties"]["commodity"])
     assert "AccountName" not in json.dumps(Proposal.model_json_schema())
     assert defs["NetEffect"]["properties"]["delta"]["x-ft-type"] == "Money"
     assert "Money" in json.dumps(defs["EntryPosting"]["properties"]["amount"])

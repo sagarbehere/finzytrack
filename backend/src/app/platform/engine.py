@@ -413,10 +413,11 @@ class PreviewBalance:
     """A failed balance assertion's numbers (protocol v4, S0239; shared-layer §3.4), in plain notation: the
     assertion's own amount, the balance Beancount computed for it (the account and its children, at the start of its
     day) and their commodity. Example: `2024-01-10 balance Assets:Cash -14.50 USD` after a 5.00 USD cash payment on
-    2024-01-07 is `(-14.50, -19.50, USD)`."""
+    2024-01-07 is `(-14.50, -19.50, USD)`. `actual` is None when Beancount's 28 digits may have rounded the numbers
+    (S0239 round 1): the engine never sends a rounded balance."""
 
     expected: str
-    actual: str
+    actual: str | None
     commodity: str
 
 

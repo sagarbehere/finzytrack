@@ -192,7 +192,7 @@ def test_get_marks_a_breaks_account_and_commodity_untrusted() -> None:
     assert "UntrustedText" in json.dumps(props["account"])
     assert "UntrustedText" in json.dumps(props["commodity"])
     for name in ("expected", "actual", "off_by"):
-        assert props[name]["x-ft-type"] == "Money", name
+        assert "Money" in json.dumps(props[name]), name
 
 
 def test_get_of_a_change_with_no_record_answers_no_contents(rig: ChangesRig) -> None:

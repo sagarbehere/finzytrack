@@ -107,15 +107,17 @@ class BrokenBalance:
     of its new error (to acknowledge, ADR-0067), its account and date, and in plain notation its commodity's amounts:
     `expected` the assertion's (what the statement said, which the books matched), `actual` the balance after the
     change, `off_by` = `actual - expected`. Example: `Assets:Checking` on 2026-11-30 was 4210.00 EUR as asserted; a
-    60.00 EUR payment dated before it gives `expected` 4210.00, `actual` 4150.00, `off_by` -60.00."""
+    60.00 EUR payment dated before it gives `expected` 4210.00, `actual` 4150.00, `off_by` -60.00. The three amounts
+    are None together when Beancount's 28 digits may have rounded them (S0239 round 1, finance F1): the assertion is
+    still listed, never with rounded numbers."""
 
     key: str
     account: str
     date: str
     commodity: str
-    expected: str
-    actual: str
-    off_by: str
+    expected: str | None
+    actual: str | None
+    off_by: str | None
 
 
 @dataclass(frozen=True, slots=True)

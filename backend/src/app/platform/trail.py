@@ -18,7 +18,9 @@ every applied change set is recorded; ADR-0017: machine-local; INV-13, INV-22).
 answers the record or `Unreadable` for anything else (not JSON, another format or kind, a missing or extra key, a value
 of another type, a change id outside `CHANGE_ID`), so a torn or foreign file is read as "cannot tell", never as a
 status. The record's texts (paths, accounts, payees, the reason, a caller's claimed name) are the ledger's or the
-caller's: the operations mark them untrusted on the wire.
+caller's: the operations mark them untrusted on the wire. Stated limit (S0239 round 1, V3): `breaks_reconciled` became a
+required key of format 1 in S0239, so a pending record written before it reads `Unreadable` (`unknown`); none exists
+outside tests (no workspace is a test copy before M3, nothing is promoted).
 
 **Names.** A change id (and a workspace key) names a file and a folder: `CHANGE_ID` (`[0-9a-z][0-9a-z-]{0,63}`), so
 no id from a request can name another path (`..`, `/`, a dot file). `valid_name` is asked on every write and read.
@@ -451,14 +453,16 @@ def _delta_of(v: object) -> PreviewDelta:
 def _broken_of(v: object) -> BrokenBalance:
     """A broken reconciled balance as the record holds it (S0239): the shapes of round 2, no Beancount grammar."""
     o = _obj(v, BROKEN)
+    amounts = (_opt_shaped(o["expected"], AMOUNT), _opt_shaped(o["actual"], AMOUNT), _opt_shaped(o["off_by"], AMOUNT))
+    _check(len({a is None for a in amounts}) == 1)  # all three, or none (withheld: S0239 round 1)
     return BrokenBalance(
         key=_shaped(o["key"], HEX64),
         account=_str(o["account"]),
         date=_date(o["date"]),
         commodity=_plain_text(o["commodity"]),
-        expected=_shaped(o["expected"], AMOUNT),
-        actual=_shaped(o["actual"], AMOUNT),
-        off_by=_shaped(o["off_by"], AMOUNT),
+        expected=amounts[0],
+        actual=amounts[1],
+        off_by=amounts[2],
     )
 
 

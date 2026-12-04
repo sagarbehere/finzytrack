@@ -20,9 +20,9 @@ agents; amounts are `Money` (INV-06), dates `CivilDate` (INV-07): the shared fie
 this module's own copies into them).
 
 `breaks_reconciled` (S0239; the reconciled-balance guard, §3.4, `app.ops.guard`): the balance assertions that passed
-before the change and fail after it, each with the numbers the review shows ("Checking on 2026-11-30: was 4,210.00 =
-statement; after this change 4,150.00, off by -60.00 EUR"). Each is also a new error, whose key the apply must
-acknowledge, so `ack_required` is true whenever the list is not empty.
+before the change and fail after it, each with the numbers the review shows ("Checking on 2026-11-30: statement 4,210.00
+(the ledger matched it); after this change 4,150.00, off by -60.00 EUR"; shared-layer §3.4). Each is also a new error,
+whose key the apply must acknowledge, so `ack_required` is true whenever the list is not empty.
 """
 
 from __future__ import annotations
@@ -119,15 +119,17 @@ class BrokenBalanceItem(BaseModel, frozen=True, extra="forbid"):
     acknowledge), the assertion's account, date and commodity, `expected` (the assertion's amount: what the statement
     said, which the books matched), `actual` (the balance after the change, as Beancount computes it: the account and
     its sub-accounts at the start of that day) and `off_by` (`actual - expected`). Example: `{account:
-    Assets:Checking, date: 2026-11-30, commodity: EUR, expected: 4210.00, actual: 4150.00, off_by: -60.00}`."""
+    Assets:Checking, date: 2026-11-30, commodity: EUR, expected: 4210.00, actual: 4150.00, off_by: -60.00}`. The three
+    amounts are null together when Beancount's 28 digits may have rounded them (S0239 round 1): the assertion is listed
+    with no numbers, never rounded ones. The account and commodity are the ledger's text (untrusted, INV-09)."""
 
     key: str
     account: Untrusted
     date: CivilDate
-    commodity: str
-    expected: Money
-    actual: Money
-    off_by: Money
+    commodity: Untrusted
+    expected: Money | None
+    actual: Money | None
+    off_by: Money | None
 
 
 class Proposal(BaseModel, frozen=True, extra="forbid"):

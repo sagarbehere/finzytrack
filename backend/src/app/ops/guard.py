@@ -2,10 +2,10 @@
 that breaks a reconciled balance (a statement's balance assertion) is flagged in the trail and the app").
 
 **What it means.** A `balance` assertion records what a statement said an account held on a day; while it passes, the
-books and the statement agree there ("reconciled"). A change that makes such an assertion fail breaks that agreement.
-Example: `2026-11-30 balance Assets:Checking 4210.00 EUR` passes; a 60.00 EUR payment from Checking dated 2026-11-20
-makes Checking hold 4150.00 EUR on 2026-11-30, so the proposal says "Checking on 2026-11-30: was 4,210.00 = statement;
-after this change 4,150.00, off by -60.00 EUR".
+books match the statement there, within the assertion's tolerance ("reconciled"). A change that makes such an
+assertion fail breaks that agreement. Example: `2026-11-30 balance Assets:Checking 4210.00 EUR` passes; a 60.00 EUR
+payment from Checking dated 2026-11-20 makes Checking hold 4150.00 EUR on 2026-11-30, so the review says "Checking on
+2026-11-30: statement 4,210.00 (the ledger matched it); after this change 4,150.00, off by -60.00 EUR".
 
 **The rule** (`breaks_reconciled`, pure but for the lookup it is given): a new error of the preview is a broken
 reconciled balance when it is a `BalanceError` carrying a failed assertion's numbers (the engine's, protocol v4:
@@ -16,7 +16,9 @@ pinned, and the engine refuses to plan on any other (`stale`). So an assertion t
 change adds, is never "broken by" it. Each row carries the error's key, which the apply must acknowledge as any new
 error's (ADR-0067: advice, never a block), the assertion's account, date and commodity, `expected` (its amount),
 `actual` (the balance after the change, Beancount's) and `off_by` = `actual - expected`, in `Decimal` with no rounding
-(INV-06). One row per assertion, in the new errors' order.
+(INV-06). One row per assertion, in the new errors' order. When the engine withholds the balance (Beancount's 28 digits
+may have rounded it: S0239 round 1, finance F1) the assertion is still listed, with no numbers; its new error still
+needs acknowledging.
 
 **Fails closed** (INV-22; S0238's rule: a read error is its own outcome, never "absent"): a baseline that cannot be read
 answers `MIRROR_UNAVAILABLE` (the propose is refused, try again), never an empty list, which would claim "breaks
@@ -26,7 +28,8 @@ nothing"; numbers that are not plain decimals raise (a bug of ours: the protocol
 passing and nothing is flagged (the changed pad shows in the diff and in `net_effect`); two assertions alike in date,
 account, amount and commodity that differ only in an explicit tolerance are one assertion here (it counts as passed
 before when either passed); an assertion that passed its amount but had another `BalanceError` of its own before (a
-currency its account does not declare) counts as reconciled.
+currency its account does not declare) counts as reconciled; a balance whose running sum passed Beancount's 28 digits
+earlier and came back below them is Beancount's rounded one (BL-0408's class).
 """
 
 from __future__ import annotations
@@ -77,6 +80,9 @@ def breaks_reconciled(
         if a not in passed or a in seen:
             continue
         seen.add(a)
+        if b.actual is None:  # Beancount's 28 digits may have rounded them: listed with no numbers (F1)
+            out.append(BrokenBalance(key, a.account, a.date, a.commodity, None, None, None))
+            continue
         actual = exact.create_decimal(b.actual)  # exact: the protocol's plain-notation text (`_plain_number`)
         expected = exact.create_decimal(b.expected)  # exact: the same
         off_by = exact.subtract(actual, expected)

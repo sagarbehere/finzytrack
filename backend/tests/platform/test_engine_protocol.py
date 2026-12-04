@@ -721,3 +721,7 @@ def test_a_failed_assertions_numbers_are_decoded_and_held_to_their_shape() -> No
         assert isinstance(decoded(broken, "preview"), Violation), bad
     missing = {k: v for k, v in error.items() if k != "balance"}
     assert isinstance(decoded({**ex, "result": {**result, "new_errors": [missing]}}, "preview"), Violation)
+    withheld = {**error, "balance": {**error["balance"], "actual": None}}  # S0239 round 1: Beancount may have rounded
+    held = decoded({**ex, "result": {**result, "new_errors": [withheld]}}, "preview")
+    assert isinstance(held, PreviewAnswer), held
+    assert held.new_errors[0].balance == PreviewBalance("5", None, "USD")
