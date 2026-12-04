@@ -162,6 +162,9 @@ const TOKENS = [
   'grid-line',
   'block-line',
   'row-selected',
+  // The filter bar (S0227): a filter chip, board 1's tint.
+  'chip',
+  'chip-foreground',
 ] as const
 type Token = (typeof TOKENS)[number]
 
@@ -194,6 +197,8 @@ const PAIRS: Pair[] = [
   { name: 'text on a muted surface', fg: 'foreground', bg: 'muted', min: 4.5 },
   { name: 'sidebar text', fg: 'sidebar-foreground', bg: 'sidebar', min: 4.5 },
   { name: 'active sidebar item', fg: 'sidebar-accent-foreground', bg: 'sidebar-accent', min: 4.5 },
+  { name: 'a filter chip’s text', fg: 'chip-foreground', bg: 'chip', min: 4.5 },
+  { name: 'the focus ring on a filter chip', fg: { token: 'ring', alpha: 0.5, over: 'chip' }, bg: 'chip', min: 3 },
   { name: 'hovered sidebar item', fg: 'sidebar-foreground', bg: 'accent', min: 4.5 },
   { name: 'primary button text', fg: 'primary-foreground', bg: 'primary', min: 4.5 },
   { name: 'link text on the page', fg: 'primary', bg: 'background', min: 4.5 },

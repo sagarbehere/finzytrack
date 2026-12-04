@@ -4,21 +4,34 @@
 // and opens Transactions; on Back the page focuses that figure once its figures are drawn (`useReturnFocus`), else its
 // heading. "Travel" is gone when you come back to it (the figure-gone case); `?slow=1` draws the figures after a
 // delay (the slow-source case). Dev only (main.ts; tests/unit/app/galleryBuild.test.ts). Invented data only (INV-23).
+// S0227: each figure is a `DrillLink` with its filters (the category's account and its sub-accounts, November 2026),
+// so the link opens Transactions with those filters and the "From: Spending · <label>" chip.
 import { computed, onBeforeUnmount, ref, useTemplateRef } from 'vue'
-import { useRoute, useRouter } from 'vue-router'
+import { useRoute } from 'vue-router'
 
-import { returnFocusOf, useRecordReturnFocus, useReturnFocus } from '../../components/app/returnFocus'
-import { HARNESS_WORKSPACE } from './tableSpecimen'
+import DrillLink from '../../components/app/filters/DrillLink.vue'
+import { returnFocusOf, useReturnFocus } from '../../components/app/returnFocus'
+import { parseCivilDate } from '../../domain/brands'
+import type { TxnFilters } from '../../domain/transactionFilters'
 
 const route = useRoute()
-const router = useRouter()
-const record = useRecordReturnFocus()
 
 const FIGURES = [
-  { key: 'groceries', label: 'Groceries', amount: '310.00 EUR' },
-  { key: 'rent', label: 'Rent', amount: '1,200.00 EUR' },
-  { key: 'travel', label: 'Travel', amount: '95.00 EUR', note: '(gone when you come back)' },
+  { key: 'groceries', label: 'Groceries', amount: '310.00 EUR', account: 'Expenses:Food:Groceries' },
+  { key: 'rent', label: 'Rent', amount: '1,200.00 EUR', account: 'Expenses:Home:Rent' },
+  {
+    key: 'travel',
+    label: 'Travel',
+    amount: '95.00 EUR',
+    account: 'Expenses:Travel',
+    note: '(gone when you come back)',
+  },
 ] as const
+const NOVEMBER = { from: parseCivilDate('2026-11-01'), to: parseCivilDate('2026-11-30') }
+const filtersOf = (account: string): Partial<TxnFilters> => ({
+  account: { name: account, match: 'subtree' },
+  period: { range: NOVEMBER },
+})
 const idOf = (key: string) => `drill-spending-${key}`
 // The figure this entry recorded is left out when it is Travel's: the figure is gone on return.
 const recorded = returnFocusOf(window.history.state)
@@ -31,16 +44,6 @@ onBeforeUnmount(() => {
 })
 const heading = useTemplateRef<HTMLElement>('heading')
 useReturnFocus({ ready: () => ready.value, heading: () => heading.value })
-
-const target = (label: string) => ({
-  path: `/w/${HARNESS_WORKSPACE}/transactions`,
-  query: { from: `Spending · ${label}` },
-})
-function drill(e: MouseEvent, key: string, label: string): void {
-  e.preventDefault()
-  record(idOf(key))
-  void router.push(target(label))
-}
 </script>
 
 <template>
@@ -54,13 +57,12 @@ function drill(e: MouseEvent, key: string, label: string): void {
       <ul v-else class="flex flex-col gap-1">
         <li v-for="f in figures" :key="f.key" class="flex justify-between gap-4">
           <span>{{ f.label }}</span>
-          <a
+          <DrillLink
             :id="idOf(f.key)"
-            :href="router.resolve(target(f.label)).href"
-            tabindex="0"
-            class="tabular-nums underline-offset-2 hover:underline focus-visible:outline-2"
-            @click="drill($event, f.key, f.label)"
-            >{{ f.label }} {{ f.amount }}<template v-if="'note' in f"> {{ f.note }}</template></a
+            :filters="filtersOf(f.account)"
+            :from="`Spending · ${f.label}`"
+            class="tabular-nums"
+            >{{ f.label }} {{ f.amount }}<template v-if="'note' in f"> {{ f.note }}</template></DrillLink
           >
         </li>
       </ul>

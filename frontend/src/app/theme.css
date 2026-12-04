@@ -53,6 +53,8 @@
   --grid-line: #eceef2;
   --block-line: #d9dce3;
   --row-selected: #f6f7ff;
+  --chip: #eef0ff; /* a filter chip (S0227; board 1's chips) */
+  --chip-foreground: #3730a3;
 
   /* Account-type badges: one tone per Beancount account type, text at 5.9:1 or more. */
   --badge-assets: #e9f5ee;
@@ -130,6 +132,8 @@
   --grid-line: #262b3b;
   --block-line: #363c52;
   --row-selected: #1e2240;
+  --chip: #232744;
+  --chip-foreground: #c7d0fe;
 
   --badge-assets: #14301f;
   --badge-assets-foreground: #94dcb2;
@@ -221,6 +225,8 @@
   --color-grid-line: var(--grid-line);
   --color-block-line: var(--block-line);
   --color-row-selected: var(--row-selected);
+  --color-chip: var(--chip);
+  --color-chip-foreground: var(--chip-foreground);
   --color-badge-assets: var(--badge-assets);
   --color-badge-assets-foreground: var(--badge-assets-foreground);
   --color-badge-liabilities: var(--badge-liabilities);

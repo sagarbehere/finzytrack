@@ -14,6 +14,7 @@ import { createLedgerVersions } from './ledgerVersions'
 import { createNotices, installNotices } from './notices'
 import { createAppQueryClient, DESKTOP_CACHE_BOUNDS, installQueryClient } from './queryClient'
 import { installReturnFocus } from './returnFocus'
+import { installToday } from './today'
 import { createAppRouter } from './router'
 import { installPlatform } from './shell/platform'
 import { createTheme, installTheme } from './shell/theme'
@@ -41,6 +42,8 @@ export function installFoundations(app: App, options: Foundations): { versions: 
   const notices = createNotices()
   installNotices(app, notices)
   installFocusCheck(app, createFocusCheck({ api, versions, errors, notices }))
+  // S0227: the civil "today" of the period presets (INV-07)
+  installToday(app)
   return { versions, errors }
 }
 

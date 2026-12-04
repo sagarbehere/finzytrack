@@ -52,6 +52,9 @@ export const INVENTED_TOTALS = {
   unbalanced: 1,
 } as const
 
+/** The account the paged page's "Account filter" button filters by (its totals are `INVENTED_TOTALS.account`). */
+export const FOOTER_ACCOUNT = 'Expenses'
+
 const DIGEST = 'a'.repeat(64)
 const version = (n: number) => `${String(n)}/sha256:${DIGEST}`
 const PAYEES = ['Market Hall', 'City Power', 'Corner Bakery', 'Metro Transit', 'Northwind Telecom', 'Hardware Store']

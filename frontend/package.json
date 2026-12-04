@@ -30,6 +30,7 @@
     "cn": "0.5.2",
     "openapi-fetch": "0.17.0",
     "reka-ui": "2.11.0",
+    "temporal-polyfill": "1.0.8",
     "vue": "3.5.43",
     "vue-router": "5.4.0",
     "vue-sonner": "2.0.9"

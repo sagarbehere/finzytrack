@@ -1142,7 +1142,7 @@ The versions below are the newest stable releases published on or before **2026-
 | @lucide/vue | 1.55.0 | ADR-0035; the one icon set (lint refuses `lucide-vue-next` and `@heroicons/*`, S0169) |
 | vue-sonner | 2.0.9 | toasts outside inert regions (ADR-0035; S0198, MIT, 2025-10-01); the vendored shadcn-vue toaster over it; vue-sonner never times a toast, and its ids are reused once its item has left the page (`useToasts.ts`) |
 | xstate / @xstate/vue / @xstate/graph | pinned when first used (candidates 5.33.2 / 5.0.1 / 3.0.4) | §7 |
-| temporal-polyfill | pinned when first used (candidate 1.0.5) | ADR-0023 |
+| temporal-polyfill | 1.0.8 (S0227; brings temporal-spec 1.0.1, temporal-utils 1.0.4) | ADR-0023 |
 | decimal.js | pinned when first used (candidate 10.6.0) | behind `Money` |
 | echarts | pinned when first used (candidate 6.1.0) | behind the own `useECharts` composable (ADR-0050 item 11); ADR-0053 also allows `vue-echarts` (candidate 8.3.2), not adopted |
 | markdown-it / dompurify | pinned when first used (candidates 14.3.2 / 3.4.16) | html off + sanitize |

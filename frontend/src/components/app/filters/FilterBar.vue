@@ -1,0 +1,131 @@
+<script setup lang="ts" generic="Vs extends BarValues">
+// The filter bar (S0227; A-transactions.md Part A "Filter bar", Part B B.1.6, B.1.7; board `Main` of the approved mock-up;
+// visual-language §8): one row, wrapping, in this order: the drill-down's "From: <label>" chip (B.1.7: before the
+// filters; × removes only it), the period control with its range, the text field ("Payee, narration, memo,
+// metadata…", `/` from the table focuses it, Enter moves on to the table through `submit`), the account field (a
+// slot: AccountCombobox, BL-0420), one chip per other filter with × ("Remove filter: Tag #household"), "+ Filter",
+// then the page's own items (the `end` slot: "Showing 100 of 4,213"). Every control is a Tab stop before the table
+// (INV-33). After a chip's ×, focus goes to the next chip's ×, else "+ Filter". It draws `useFilters`' values and asks
+// it for every change; the URL and the read follow after its pause. User text in a chip is drawn as text.
+import { Search, X } from '@lucide/vue'
+import { computed, nextTick, ref, useId } from 'vue'
+
+import type { Period } from '../../../domain/dates'
+import IconButton from '../IconButton.vue'
+import AddFilter from './AddFilter.vue'
+import type { BarValues, MenuEntry } from './types'
+import PeriodControl from './PeriodControl.vue'
+import type { UseFilters } from './useFilters'
+
+const props = defineProps<{ filters: UseFilters<Vs>; label?: string }>()
+const emit = defineEmits<{ submit: [] }>()
+
+const uid = useId()
+const textId = `${uid}-text`
+const addId = `${uid}-add`
+const chipButtonId = (id: string) => `${uid}-chip-${id}`
+
+const values = computed(() => props.filters.values.value)
+const fromChip = computed(() => props.filters.chips.value.find((c) => c.id === 'from') ?? null)
+const chips = computed(() => props.filters.chips.value.filter((c) => c.id !== 'from'))
+const entries = computed((): MenuEntry[] =>
+  props.filters.menu.value.flatMap((f) => (f.menu === undefined ? [] : [{ id: f.id, menu: f.menu }])),
+)
+const text = ref<HTMLInputElement | null>(null)
+
+/** Asks the filters for a change of the bar's own fields or a chip's. The cast is the generic's: vue-tsc needs it,
+ * while the lint, which reads this component's `Vs` as unconstrained, calls it unnecessary. */
+const set = (patch: Record<string, unknown>, options?: { typing?: boolean }) => {
+  // eslint-disable-next-line @typescript-eslint/no-unnecessary-type-assertion -- vue-tsc needs it (see above)
+  props.filters.set(patch as Partial<Vs>, options)
+}
+function onText(e: Event): void {
+  const v = (e.target as HTMLInputElement).value
+  set({ search: v === '' ? undefined : v }, { typing: true })
+}
+function onPeriod(period: Period): void {
+  set({ period })
+}
+function onAdd(id: string, value: unknown): void {
+  set({ [id]: value })
+}
+function remove(id: string): void {
+  const order = [fromChip.value, ...chips.value].flatMap((c) => (c === null ? [] : [c.id]))
+  const next = order[order.indexOf(id) + 1]
+  props.filters.remove(id)
+  void nextTick(() => {
+    const el = next === undefined ? null : document.getElementById(chipButtonId(next))
+    ;(el ?? document.getElementById(addId)?.querySelector('button') ?? null)?.focus()
+  })
+}
+
+/** Puts focus in the text field (the page's `/`). */
+function focusText(): void {
+  text.value?.focus()
+  text.value?.select()
+}
+defineExpose({ focusText })
+</script>
+
+<template>
+  <div role="search" :aria-label="props.label ?? 'Filters'" class="flex flex-wrap items-center gap-2">
+    <span
+      v-if="fromChip !== null"
+      class="bg-chip text-chip-foreground inline-flex items-center gap-1 rounded-full py-0.5 pr-0.5 pl-2.75 text-[13px] font-medium"
+    >
+      {{ fromChip.text }}
+      <IconButton
+        :id="chipButtonId(fromChip.id)"
+        size="icon-sm"
+        :label="`Remove ${fromChip.text}`"
+        class="text-chip-foreground size-6 rounded-full"
+        @click="remove(fromChip.id)"
+        ><X aria-hidden="true"
+      /></IconButton>
+    </span>
+    <PeriodControl :period="values.period" :today="props.filters.today()" @change="onPeriod" />
+    <div class="relative w-70 max-w-full">
+      <Search
+        aria-hidden="true"
+        class="text-muted-foreground pointer-events-none absolute top-1/2 left-2.5 size-4 -translate-y-1/2"
+      />
+      <input
+        :id="textId"
+        ref="text"
+        type="search"
+        aria-label="Search payee, narration, memo and metadata"
+        aria-keyshortcuts="/"
+        placeholder="Payee, narration, memo, metadata…"
+        autocomplete="off"
+        :value="values.search ?? ''"
+        class="border-input bg-card placeholder:text-muted-foreground h-8 w-full min-w-0 rounded-lg border pr-8 pl-8.5 text-sm outline-none focus-visible:border-ring focus-visible:ring-3 focus-visible:ring-ring/50"
+        @input="onText"
+        @blur="props.filters.endTyping()"
+        @keydown.enter.prevent="emit('submit')"
+      />
+      <kbd
+        aria-hidden="true"
+        class="text-muted-foreground bg-card pointer-events-none absolute top-1/2 right-2 -translate-y-1/2 rounded border px-1.5 text-[11px] leading-4 font-medium"
+        >/</kbd
+      >
+    </div>
+    <slot name="account" />
+    <span
+      v-for="c in chips"
+      :key="c.id"
+      class="bg-chip text-chip-foreground inline-flex items-center gap-1 rounded-full py-0.5 pr-0.5 pl-2.75 text-[13px] font-medium"
+    >
+      {{ c.text }}
+      <IconButton
+        :id="chipButtonId(c.id)"
+        size="icon-sm"
+        :label="`Remove filter: ${c.text}`"
+        class="text-chip-foreground size-6 rounded-full"
+        @click="remove(c.id)"
+        ><X aria-hidden="true"
+      /></IconButton>
+    </span>
+    <span :id="addId" class="contents"><AddFilter :entries="entries" @add="onAdd" /></span>
+    <slot name="end" />
+  </div>
+</template>
