@@ -1,13 +1,20 @@
 <script setup lang="ts">
 // The shortcut list `?` opens (INV-33; S0175; the board `Shortcuts.dc.html`). It takes focus when it opens and gives
 // it back when it closes (Reka's dialog); Esc or its Close button closes it. Drawn by the one dialog shell (S0197).
+// S0233: it lists the key registry's groups (`components/app/keyGroups.ts`): the shell's, then "This table" while a
+// DataTable is on the page; without a registry, the shell's groups.
+import { computed } from 'vue'
+
 import DialogShell from '../../components/app/DialogShell.vue'
+import { useKeyRegistry } from '../../components/app/keyGroups'
 import { Kbd } from '../../components/ui/kbd'
-import { SHORTCUT_GROUPS } from './keymap'
 import { usePlatform } from './platform'
+import { shellKeyRegistry } from './shellKeys'
 
 const open = defineModel<boolean>('open', { default: false })
 const { apple, hint } = usePlatform()
+const registry = useKeyRegistry() ?? shellKeyRegistry(apple)
+const groups = computed(() => registry.groups.value)
 </script>
 
 <template>
@@ -18,17 +25,17 @@ const { apple, hint } = usePlatform()
     wide
   >
     <div class="grid gap-x-9 gap-y-4 sm:grid-cols-2">
-      <section v-for="group in SHORTCUT_GROUPS" :key="group.name" :aria-label="group.name">
+      <section v-for="group in groups" :key="group.name" :aria-label="group.name">
         <h3 class="text-muted-foreground mb-1 text-sm font-semibold">{{ group.name }}</h3>
         <dl>
           <div
             v-for="row in group.rows"
-            :key="row.key"
+            :key="`${row.what} ${row.keys}`"
             class="border-hairline flex items-center justify-between gap-3 border-t py-1.5 text-sm"
           >
             <dt>{{ row.what }}</dt>
             <dd>
-              <Kbd>{{ hint(row.key) }}</Kbd>
+              <Kbd>{{ row.keys }}</Kbd>
             </dd>
           </div>
         </dl>

@@ -18,8 +18,8 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest'
 
 const root = fileURLToPath(new URL('../../..', import.meta.url))
 const out = mkdtempSync(join(tmpdir(), 'ft-gallery-build-'))
-// The gallery's own heading, which survives minification as a string.
-const MARKER = 'Design gallery'
+// The gallery's own heading, and the table page's button (S0223), which survive minification as strings.
+const MARKERS = ['Design gallery', 'Drop the first block']
 
 async function viteBuild(name: string, nodeEnv: string | undefined): Promise<string[]> {
   const env: NodeJS.ProcessEnv = { ...process.env }
@@ -80,7 +80,8 @@ function fontProblem(css: string, family: string, files: string[]): string | nul
 const containsGallery = (files: string[]) =>
   files.some(
     (f) =>
-      /gallery/i.test(f.slice(out.length)) || (/\.(js|css|html)$/.test(f) && readFileSync(f, 'utf8').includes(MARKER)),
+      /gallery/i.test(f.slice(out.length)) ||
+      (/\.(js|css|html)$/.test(f) && MARKERS.some((m) => readFileSync(f, 'utf8').includes(m))),
   )
 
 let production: string[] = []
@@ -104,6 +105,13 @@ describe('[S0170] the design gallery is left out of the production build', () =>
 
   it('does emit the gallery in a development build (the search can see it)', () => {
     expect(containsGallery(development)).toBe(true)
+  })
+
+  it('[S0223] the table page too: absent from the production build, present in a development build', () => {
+    const has = (files: string[]) =>
+      files.some((f) => /\.js$/.test(f) && readFileSync(f, 'utf8').includes('Drop the first block'))
+    expect(has(production)).toBe(false)
+    expect(has(development)).toBe(true)
   })
 })
 

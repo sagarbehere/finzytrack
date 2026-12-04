@@ -11,16 +11,23 @@ import { useQueryClient } from '@tanstack/vue-query'
 import { isNavigationFailure, NavigationFailureType, useRouter } from 'vue-router'
 
 import { useFocusCheck } from '../focusCheck'
+import { pagePath } from '../routes'
+import { useOpenWorkspace } from './openWorkspace'
 import { pageById, type PageId } from './pages'
 
-export function useShellActions() {
+/** `open`: the open workspace's key; by default the shell's (`useOpenWorkspace`), which the shell itself passes, since
+ * a component cannot read what it provides. */
+export function useShellActions(open?: () => string | null) {
+  const shellKey = useOpenWorkspace()
+  const openKey = open ?? (() => shellKey.value)
   const router = useRouter()
   const client = useQueryClient()
   const check = useFocusCheck()
   return {
     /** Open `page`; true once it is open, false when the move was refused (the user kept unsaved edits). */
     async goTo(page: PageId): Promise<boolean> {
-      const failure = await router.push(pageById(page).path)
+      const key = openKey()
+      const failure = await router.push(key === null ? pageById(page).path : pagePath(pageById(page), key))
       return !(
         isNavigationFailure(failure, NavigationFailureType.aborted) ||
         isNavigationFailure(failure, NavigationFailureType.cancelled)

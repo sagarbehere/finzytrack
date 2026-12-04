@@ -9,7 +9,6 @@ import {
   ArrowLeft,
   ArrowRight,
   Bell,
-  ChartColumn,
   ChevronDown,
   LayoutDashboard,
   List,
@@ -36,6 +35,7 @@ import DialogSpecimens from './DialogSpecimens.vue'
 import FormSpecimens from './FormSpecimens.vue'
 import GuardSpecimens from './GuardSpecimens.vue'
 import NoticeSpecimens from './NoticeSpecimens.vue'
+import NumberSpecimens from './NumberSpecimens.vue'
 import StateSpecimens from './StateSpecimens.vue'
 import ToastSpecimens from './ToastSpecimens.vue'
 import TypeBadge from './TypeBadge.vue'
@@ -50,7 +50,6 @@ const NAV = [
   { label: 'Accounts', icon: Wallet },
   { label: 'Budgets', icon: Target },
   { label: 'Investments', icon: TrendingUp },
-  { label: 'Query', icon: ChartColumn },
   { label: 'AI Assistant', icon: Sparkles },
 ]
 const CURRENT = 'Accounts'
@@ -315,6 +314,7 @@ const SELECT =
                 <GuardSpecimens />
                 <StateSpecimens />
                 <NoticeSpecimens />
+                <NumberSpecimens />
               </div>
             </section>
           </PopupLayer>

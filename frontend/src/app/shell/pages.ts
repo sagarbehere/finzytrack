@@ -1,10 +1,12 @@
-// The shell's pages (CAP-UI-NAV; S0175): v0.3's eight areas in its order and with its paths (route contracts such as
-// `/accounts?search=` keep working), then Settings, pinned at the bottom of the sidebar. Each has its shortcut key
+// The shell's pages (CAP-UI-NAV; S0175): v0.3's areas in its order and with its paths, then Settings, pinned at the
+// bottom of the sidebar. Each page lives at `/w/<workspace key><path>` (ADR-0018, S0220; `app/routes.ts`); a v0.3 path
+// such as `/accounts?search=` is rehomed to the open workspace. Query is gone (ADR-0072 cut its screen; visual-language
+// §5, S0220): ⌘7 is free until Activity takes it (S-U2). Each has its shortcut key
 // (⌘ or Ctrl with it; the board `ShellChosen.dc.html`). The pages' content is each vertical's later slice; here they
 // are empty page templates.
 
 export type PageId =
-  'dashboards' | 'import' | 'transactions' | 'accounts' | 'budgets' | 'investments' | 'query' | 'assistant' | 'settings'
+  'dashboards' | 'import' | 'transactions' | 'accounts' | 'budgets' | 'investments' | 'assistant' | 'settings'
 
 export interface Page {
   readonly id: PageId
@@ -56,13 +58,6 @@ export const PAGES: readonly Page[] = [
     description: 'Record buys, sales, dividends and other investment activity, and manage prices',
   },
   {
-    id: 'query',
-    label: 'Query',
-    path: '/analyze',
-    key: '7',
-    description: 'Run SQL or BQL queries against your financial data',
-  },
-  {
     id: 'assistant',
     label: 'AI Assistant',
     path: '/assistant',
@@ -79,7 +74,7 @@ export const SETTINGS: Page = {
   description: 'Application preferences and configuration',
 }
 
-/** Every page the shell routes to: the eight areas, then Settings. */
+/** Every page the shell routes to: the areas, then Settings. */
 export const ALL_PAGES: readonly Page[] = [...PAGES, SETTINGS]
 
 export function pageById(id: PageId): Page {

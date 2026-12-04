@@ -90,6 +90,8 @@ const deferredAssertions = [
 const roots = '/^(Assets|Liabilities|Equity|Income|Expenses):?$/'
 const ordering = '/^[<>]=?$/'
 const kernel = (concept) => `EP-23: a second implementation of ${concept}; it comes from the backend (ADR-0024, INV-02)`
+const numberFormat = 'EP-23: numbers are formatted by src/domain/format.ts only (ADR-0023, L3-08)'
+const platformFormatters = '/^(toLocaleString|toPrecision|toExponential)$/'
 const kernelConcepts = [
   // account grammar: a regex on account names, a name taken apart or joined by hand
   {
@@ -202,6 +204,16 @@ const kernelConcepts = [
   { selector: `Property[key.value=${roots}]`, message: kernel('account kinds') },
   { selector: `Property[value.value=${roots}]`, message: kernel('account kinds') },
   { selector: `TSEnumMember[initializer.value=${roots}]`, message: kernel('account kinds') },
+  // S0222 (BL-0250; ADR-0023): number formatting has one home in the frontend, src/domain/format.ts (`@concept
+  // number-format`); elsewhere a platform number formatter is refused, by name and through any object
+  // (`globalThis.Intl.NumberFormat`), and so are `toLocaleString`, `toPrecision` and `toExponential`, read by name or
+  // by a literal key, called or not (`Number.prototype.toLocaleString.call(n)` included; S0222 verifier F2). Stated
+  // limits (left to review): `const { NumberFormat } = Intl` and other destructuring, a key held in a variable,
+  // `Reflect.get`, `Intl.PluralRules`/`Intl.Segmenter` (not formatters of numbers), and `String(n)` of a number.
+  { selector: "MemberExpression[property.name='NumberFormat']", message: numberFormat },
+  { selector: "MemberExpression[property.value='NumberFormat']", message: numberFormat },
+  { selector: `MemberExpression[property.name=${platformFormatters}]`, message: numberFormat },
+  { selector: `MemberExpression[property.value=${platformFormatters}]`, message: numberFormat },
 ]
 // L2-06 (S0166): src/api is the only code that talks HTTP (ARCHITECTURE.md §3.1, §6.4): elsewhere in src the
 // network globals are refused, by name and through globalThis, window or self, and so is the HTTP client package.
@@ -621,6 +633,31 @@ export default tseslint.config(
         { property: 'Now', message: today },
         ...networkProperties,
         ...nativeDialogProperties,
+      ],
+    },
+  },
+  {
+    // S0222 (BL-0250): the two homes of the frontend's number concepts. src/domain/money.ts reads the wire's Money
+    // (`@concept number-parsing`) and src/domain/format.ts writes numbers for display (`@concept number-format`); each
+    // is let off its own concept's bans only (later config replaces options, so the src block's bans are repeated).
+    files: ['src/domain/money.ts'],
+    rules: {
+      'no-restricted-syntax': [
+        'error',
+        ...appSyntax.filter((s) => s.message !== kernel('number parsing')),
+        ...rawElementScript,
+        ...dialogSyntax,
+      ],
+    },
+  },
+  {
+    files: ['src/domain/format.ts'],
+    rules: {
+      'no-restricted-syntax': [
+        'error',
+        ...appSyntax.filter((s) => s.message !== numberFormat),
+        ...rawElementScript,
+        ...dialogSyntax,
       ],
     },
   },

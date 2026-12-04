@@ -64,8 +64,11 @@ typing_extensions 4.16.0  PSF-2.0
 @swc/helpers 0.5.24  Apache-2.0
 @tanstack/match-sorter-utils 9.2.6  MIT
 @tanstack/query-core 5.104.1  MIT
+@tanstack/store 0.11.2  MIT
+@tanstack/table-core 9.3.1  MIT
 @tanstack/virtual-core 3.19.11  MIT
 @tanstack/vue-query 5.104.1  MIT
+@tanstack/vue-table 9.3.1  MIT
 @tanstack/vue-virtual 3.13.52  MIT
 @types/estree 1.0.9  MIT
 @types/node 24.19.2  MIT

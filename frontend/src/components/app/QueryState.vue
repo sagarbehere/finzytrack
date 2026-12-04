@@ -10,6 +10,10 @@
 //   `#empty` slot (E4a, an EmptyState) or the data (the default slot); E3 "E3a plus a bar": a thin bar runs across
 //   the top of the card while the data on screen is read again (still under `prefers-reduced-motion`), and the page
 //   puts `UpdatingNote` beside its title.
+// - **Table mode** (`table`; S0233, A-transactions.md B.1.4 "States"): the DataTable is the content. QueryState keeps
+//   the stale strip and ErrorState and, in every other state, draws its `#table` slot instead of its own card; the
+//   DataTable takes the same view (`state`) and draws skeleton rows under its sticky header, the empty message, "Still
+//   working…" and the bar in its own card.
 // Keyboard (INV-33): nothing here takes focus by itself. Try again in the error moves focus to the page's heading
 // (`h1` of the enclosing `main`, `tabindex="-1"`) while it reads, and back to Try again if it fails again.
 import { TriangleAlert } from '@lucide/vue'
@@ -35,13 +39,16 @@ const props = withDefaults(
     rows?: number
     /** The heading Try again moves focus to; by default the enclosing `main`'s `h1[tabindex="-1"]`. */
     heading?: (() => HTMLElement | null) | null
+    /** The DataTable is the content (its `#table` slot): QueryState draws the stale strip and the error only. */
+    table?: boolean
   }>(),
-  { rows: 5, heading: null },
+  { rows: 5, heading: null, table: false },
 )
 defineSlots<{
   head(): unknown
   empty(): unknown
   default(props: { data: T }): unknown
+  table?(): unknown
 }>()
 
 const id = useId()
@@ -120,6 +127,7 @@ watch(
       :busy="props.state.fetching.value"
       @retry="retryFromError"
     />
+    <slot v-else-if="props.table" name="table" />
     <div
       v-else
       :aria-busy="props.state.kind.value === 'loading' ? 'true' : 'false'"

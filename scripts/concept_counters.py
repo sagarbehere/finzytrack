@@ -58,9 +58,11 @@ that home per side. The check fails when:
 
 Scope: the product's Python code (`engine/src`, `backend/src`) for shapes and markers; the frontend's `src/` for
 markers only (`//`, `/* */` or `<!-- -->` comments in every script and `.vue` suffix): its shapes are ESLint bans
-(`frontend/eslint.config.js`, `[EP-23]` in `tests/unit/gates.test.ts`). The frontend and the main sidecar have no
-home today (the frontend asks the backend, ADR-0024; the sidecar asks the engine, ADR-0054); a planned port (the
-frontend tolerance indicator, L3-09) adds its home here and its exemption there.
+(`frontend/eslint.config.js`, `[EP-23]` in `tests/unit/gates.test.ts`). The frontend's homes are the wire's Money
+grammar (`src/domain/money.ts`, `number-parsing`) and the display formatter (`src/domain/format.ts`, `number-format`;
+S0222), each let off its own concept's lint bans; for the other concepts the frontend asks the backend (ADR-0024)
+and the main sidecar asks the engine (ADR-0054); a planned port (the frontend tolerance indicator, L3-09) adds its
+home here and its exemption there.
 
 Other EP-23 concepts have their own checks: "today" (`scripts/check_money_dates.py`, the frontend's lint), the SQL
 runner (`backend/tests/architecture/test_one_query_runner.py`); `EP23_COVERAGE` maps each.
@@ -125,11 +127,16 @@ CONCEPTS: dict[str, Concept] = {
         "whether a transaction balances or a balance assertion holds", {"engine": "ledger_engine.ledger.grammar"}
     ),
     "number-parsing": Concept(
-        "reading a number from ledger text (Beancount's lexer)", {"engine": "ledger_engine.ledger.beancount_port"}
+        "reading a number from ledger text (Beancount's lexer); in the frontend, the wire's Money grammar",
+        {"engine": "ledger_engine.ledger.beancount_port", "frontend": "src/domain/money.ts"},
     ),
     "number-format": Concept(
-        "writing a number as text (the mirror's plain notation)",
-        {"engine": "ledger_engine.mirror.core.rows", "backend": "app.domain.money"},
+        "writing a number as text (the mirror's plain notation); in the frontend, every number shown (ADR-0023)",
+        {
+            "engine": "ledger_engine.mirror.core.rows",
+            "backend": "app.domain.money",
+            "frontend": "src/domain/format.ts",
+        },
     ),
 }
 
@@ -139,7 +146,8 @@ EP23_COVERAGE: dict[str, tuple[tuple[str, ...], str]] = {
         ("number-parsing", "number-format"),
         "the main sidecar writes amounts on the wire through its one home, `app.domain.money.plain` (S0231), and in "
         "the demo's ledger text (a reviewed site; BL-0063 moves it to `ledger.core`'s text builders); the sidecar's "
-        "amount parse and the frontend's display format are not built (BL-0250)",
+        "amount parse is not built (BL-0250); the frontend's parse and format are its homes above (S0222), with its "
+        "lint bans (`frontend/eslint.config.js`)",
     ),
     '"today"': ((), "scripts/check_money_dates.py and the frontend's lint (INV-07)"),
     "account roots/kinds": (("account-roots", "account-kinds"), ""),

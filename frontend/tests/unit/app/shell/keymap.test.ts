@@ -19,8 +19,8 @@ const mac = (key: string, extra: Partial<KeyFacts> = {}): KeyFacts => ({ ...none
 const pc = (key: string, extra: Partial<KeyFacts> = {}): KeyFacts => ({ ...none, key, ctrlKey: true, ...extra })
 
 describe('[INV-33] the shell keymap', () => {
-  it('maps ⌘1-⌘8 to the eight pages in sidebar order and ⌘, to Settings', () => {
-    const pages = ['1', '2', '3', '4', '5', '6', '7', '8'].map((k) => shortcutFor(mac(k), true))
+  it('maps ⌘1-⌘6 and ⌘8 to the pages in sidebar order and ⌘, to Settings; ⌘7 is free (Query left, S0220)', () => {
+    const pages = ['1', '2', '3', '4', '5', '6', '8'].map((k) => shortcutFor(mac(k), true))
     expect(pages).toEqual([
       { kind: 'page', page: 'dashboards' },
       { kind: 'page', page: 'import' },
@@ -28,11 +28,11 @@ describe('[INV-33] the shell keymap', () => {
       { kind: 'page', page: 'accounts' },
       { kind: 'page', page: 'budgets' },
       { kind: 'page', page: 'investments' },
-      { kind: 'page', page: 'query' },
       { kind: 'page', page: 'assistant' },
     ])
     expect(shortcutFor(mac(','), true)).toEqual({ kind: 'page', page: 'settings' })
     expect(shortcutFor(mac('9'), true)).toBeNull()
+    expect(shortcutFor(mac('7'), true)).toBeNull() // visual-language §5: Query dropped; Activity takes ⌘7 in S-U2
   })
 
   it('maps search, back, forward, refresh, the workspace and the shortcut list', () => {
@@ -137,7 +137,6 @@ describe('[INV-33] the shell keymap', () => {
       '4',
       '5',
       '6',
-      '7',
       '8',
       ',',
       'K',

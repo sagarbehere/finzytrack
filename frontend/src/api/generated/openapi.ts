@@ -800,7 +800,9 @@ export interface components {
             /** Commodity */
             commodity: string;
             /** Total */
-            total: string;
+            total: string & {
+                readonly __ftBrand: 'Money';
+            };
         };
         /** @enum {string} */
         ConfigInvalidReason: "not-utf8" | "not-json" | "duplicate-key" | "not-an-object" | "invalid" | "not-a-file" | "too-large";
@@ -1965,11 +1967,15 @@ export interface components {
             /** Account Kind */
             account_kind: string | null;
             /** Amount */
-            amount: string | null;
+            amount: (string & {
+                readonly __ftBrand: 'Money';
+            }) | null;
             /** Commodity */
             commodity: string | null;
             /** Cost Amount */
-            cost_amount: string | null;
+            cost_amount: (string & {
+                readonly __ftBrand: 'Money';
+            }) | null;
             /** Cost Commodity */
             cost_commodity: string | null;
             /** Cost Date */
@@ -1985,7 +1991,9 @@ export interface components {
                 readonly __ftBrand: 'UntrustedText';
             }) | null;
             /** Price Amount */
-            price_amount: string | null;
+            price_amount: (string & {
+                readonly __ftBrand: 'Money';
+            }) | null;
             /** Price Commodity */
             price_commodity: string | null;
         };
@@ -2243,7 +2251,9 @@ export interface components {
             /** Root */
             root: string;
             /** Total */
-            total: string;
+            total: string & {
+                readonly __ftBrand: 'Money';
+            };
         };
         /** RouteNotFoundError */
         RouteNotFoundError: {
@@ -2501,9 +2511,13 @@ export interface components {
             /** Commodity */
             commodity: string;
             /** Residual */
-            residual: string;
+            residual: string & {
+                readonly __ftBrand: 'Money';
+            };
             /** Tolerance */
-            tolerance: string;
+            tolerance: string & {
+                readonly __ftBrand: 'Money';
+            };
         };
         /**
          * UnpromotedDetails

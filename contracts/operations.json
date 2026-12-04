@@ -892,7 +892,8 @@
               "amount": {
                 "anyOf": [
                   {
-                    "type": "string"
+                    "type": "string",
+                    "x-ft-type": "Money"
                   },
                   {
                     "type": "null"
@@ -914,7 +915,8 @@
               "cost_amount": {
                 "anyOf": [
                   {
-                    "type": "string"
+                    "type": "string",
+                    "x-ft-type": "Money"
                   },
                   {
                     "type": "null"
@@ -960,7 +962,8 @@
               "price_amount": {
                 "anyOf": [
                   {
-                    "type": "string"
+                    "type": "string",
+                    "x-ft-type": "Money"
                   },
                   {
                     "type": "null"
@@ -1132,11 +1135,13 @@
               },
               "residual": {
                 "title": "Residual",
-                "type": "string"
+                "type": "string",
+                "x-ft-type": "Money"
               },
               "tolerance": {
                 "title": "Tolerance",
-                "type": "string"
+                "type": "string",
+                "x-ft-type": "Money"
               }
             },
             "required": [
@@ -1544,7 +1549,8 @@
               },
               "total": {
                 "title": "Total",
-                "type": "string"
+                "type": "string",
+                "x-ft-type": "Money"
               }
             },
             "required": [
@@ -1566,7 +1572,8 @@
               },
               "total": {
                 "title": "Total",
-                "type": "string"
+                "type": "string",
+                "x-ft-type": "Money"
               }
             },
             "required": [

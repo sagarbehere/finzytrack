@@ -47,7 +47,7 @@ describe('[CAP-WS-SWITCH] [INV-33] the switch screens in the shell', () => {
     key('Escape') // a second Esc while the first press is in flight sends nothing more
     await settle()
     expect(server.posts()).toEqual([{ method: 'POST', path: '/api/switch/stay', body: undefined }])
-    expect(document.querySelectorAll('nav[aria-label="Main"] a')).toHaveLength(9)
+    expect(document.querySelectorAll('nav[aria-label="Main"] a')).toHaveLength(8)
     expect(focused()?.getAttribute('aria-label')).toBe('Workspace: Personal (⌘O)')
   })
 
@@ -126,7 +126,7 @@ describe('[CAP-WS-SWITCH] [INV-33] the switch screens in the shell', () => {
     key('Escape')
     await settle()
     expect(server.posts()).toEqual([])
-    expect(document.querySelectorAll('nav[aria-label="Main"] a')).toHaveLength(9)
+    expect(document.querySelectorAll('nav[aria-label="Main"] a')).toHaveLength(8)
     expect(focused()?.getAttribute('aria-label')).toBe('Workspace: Personal (⌘O)')
   })
 
@@ -143,7 +143,7 @@ describe('[CAP-WS-SWITCH] [INV-33] the switch screens in the shell', () => {
   it("opened: the shell opens the target; the undone notice and an action's outcome go to the band, each once", async () => {
     const server = fakeServer(routes({ 'GET /api/switch': [S.OPENED_KEPT] }))
     await mountShell(server)
-    expect(document.querySelectorAll('nav[aria-label="Main"] a')).toHaveLength(9)
+    expect(document.querySelectorAll('nav[aria-label="Main"] a')).toHaveLength(8)
     expect(document.querySelector('nav[aria-label="Main"]')?.textContent).toContain('Business')
     const acted = S.OPENED_KEPT.end?.acted?.text ?? 'missing'
     expect(document.body.textContent).toContain(acted)
@@ -381,11 +381,11 @@ describe('[CAP-WS-SWITCH] a read in flight never overwrites the answer of a pres
     expect(server.gets('/api/switch')).toBe(2)
     key('Escape')
     await settle()
-    expect(links()).toBe(9)
+    expect(links()).toBe(8)
     poll.release(S.ASSESSING) // true when it was read, before the Stay
     await settle()
     expect(document.querySelector('main [role="status"]')).toBeNull()
-    expect(links()).toBe(9)
+    expect(links()).toBe(8)
     expect(focused()?.getAttribute('aria-label')).toBe('Workspace: Personal (⌘O)')
   })
 
@@ -476,7 +476,7 @@ describe('[CAP-WS-SWITCH] until the switch and the quit are known, the shell is 
     expect(again).not.toBeNull()
     again?.click()
     await settle()
-    expect(links()).toBe(9)
+    expect(links()).toBe(8)
   })
 
   it('after both first reads failed, one Try again reads the switch and the quit again (verifier round 2, R2-2)', async () => {
@@ -492,7 +492,7 @@ describe('[CAP-WS-SWITCH] until the switch and the quit are known, the shell is 
     expect(links()).toBe(0)
     button('Try again')?.click()
     await settle()
-    expect(links()).toBe(9)
+    expect(links()).toBe(8)
   })
 })
 
@@ -546,7 +546,7 @@ describe('[CAP-WS-SWITCH] [INV-33] focus (V3, V6) and presses that name nothing'
     await mountShell(server)
     await pass(650)
     await settle()
-    expect(links()).toBe(9)
+    expect(links()).toBe(8)
     const heading = document.querySelector('main h1')
     expect(heading?.textContent).toBe('Accounts')
     expect(focused()).toBe(heading)

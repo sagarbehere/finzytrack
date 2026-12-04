@@ -20,12 +20,16 @@ import { shellToken } from './platform/shellToken'
 // (S0194, `platform/shellToken.ts`).
 // S0170: the design gallery is a dev-server page (`pnpm dev`, then /dev/gallery). A production build makes
 // `import.meta.env.DEV` false, so this branch and the gallery's chunk are dropped (tests/unit/app/galleryBuild.test.ts).
-const gallery = import.meta.env.DEV && window.location.pathname === '/dev/gallery'
+// S0223: `/dev/gallery/table` is the gallery's DataTable page (its own page: it draws up to 20,000 blocks); since S0233
+// it runs inside the gallery's shell harness (`app/gallery/galleryHarness.ts`: a memory router, the shell's keys).
+const path = window.location.pathname
 const options = { api: { baseUrl: window.location.origin, token: shellToken() } }
-if (gallery) {
+if (import.meta.env.DEV && path === '/dev/gallery') {
   const app = createApp(defineAsyncComponent(() => import('./app/gallery/GalleryPage.vue')))
   installFoundations(app, options)
   app.mount('#app')
+} else if (import.meta.env.DEV && path === '/dev/gallery/table') {
+  void import('./app/gallery/galleryHarness').then((h) => h.mountHarness('#app', options, isApplePlatform()))
 } else {
   const app = createApp(App)
   installShellApp(app, { ...options, history: createWebHistory(), apple: isApplePlatform() })

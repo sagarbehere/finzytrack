@@ -1,0 +1,737 @@
+<script setup lang="ts" generic="B, L">
+// The one table component (D7; shared-layer §6 "DataTable"; A-transactions.md Part B, B.1.4-B.1.5; L9-15). Row mode
+// (S0223): read-only tables, and later the transaction grid's shared half. Markup only (INV-12): the key map, the
+// selection and the copy are pure modules (`gridKeys`, `selection`, `copy`), the column model is `useColumnModel`.
+//
+// - **Blocks** (inventory 1.1-1.2): each block is its own `<tbody>`; a block column spans the block's lines.
+// - **Virtualized by block, always** (1.17-1.19, D5; one path, EP-30): only the blocks near the view are drawn, with a
+//   spacer `<tbody>` (presentation, hidden from screen readers, O5) before, between and after them; heights are
+//   estimated per line, then measured; 6 blocks of overscan; **the active block is always drawn**, so scrolling never
+//   unmounts focus (1.19, P4).
+// - **Sticky** header and pinned left columns (1.8-1.9), on the card's background, in both themes.
+// - **One Tab stop, roving** (INV-33; B.1.5): the active block's first cell has `tabindex="0"` and real focus. The
+//   active position is a block id, never an index: new data with the same id keeps it (a refetch, a sort, a new page);
+//   when the id is gone the position is cleared and focus is not moved (the neighbour rule is S0224's).
+//   The focused row is marked across the whole row (owner, 2026-12-04: "Mark the whole row"; `DataTableBlock`).
+// - The table marks each key it uses handled (`preventDefault`), so the shell's window listener skips it and every
+//   other key (⌘1-⌘8, ⌘K, ⌘R, `?`, ⌥T) still reaches the shell; Esc is marked only when it cleared a selection.
+// - **Selection** by block, bound to the read it was made in (`readKey`; technical review T2): a new read key clears it
+//   and a polite status line says "Selection cleared: the filter changed."
+// - **⌘C** copies the selected blocks, else the active block, as TSV through the app's port; the toast says exactly
+//   what was written (T3); a refused copy says "The system did not allow copying." and claims nothing.
+//   Text the user selected in the table is left for the browser to copy; text a spreadsheet would run as a formula is
+//   written as text (`copy.ts`).
+// - "Showing X of Y" (Y the read's total when known).
+// - **S0233:** the read's states inside the table (QueryState's table mode: skeleton rows under the kept header, the
+//   empty message, "Still working…", the bar while it reads again); the ⋯ menu (`RowMenu`: `.`, Shift+F10, a
+//   right-click or the ⋯ drawn over the active, focused or hovered row's right edge; focus back on the row's cell when
+//   it closes); the header checkbox and ⌘A (select or clear the loaded blocks; v0.3's 5.2); the page's keys, refused
+//   when one equals a table key or a shell chord (O4), and the `?` group "This table" while the table is mounted.
+import { useVirtualizer, type Range } from '@tanstack/vue-virtual'
+import { computed, nextTick, onBeforeUnmount, ref, shallowRef, toRaw, useId, useTemplateRef, watch } from 'vue'
+
+import { formatCount } from '../../../domain/format'
+import {
+  chordText,
+  keepAccepted,
+  matchesChord,
+  pageKeyProblems,
+  useKeyGroup,
+  useKeyRegistry,
+  type KeyChord,
+} from '../keyGroups'
+import { STILL_WORKING } from '../timing'
+import { isTypingTarget } from '../typing'
+import { showToast } from '../useToasts'
+import { COPY_REFUSED, copyPlan, tsv, type Noun } from './copy'
+import DataTableBlock from './DataTableBlock.vue'
+import { gridKey, type RowEffect } from './gridKeys'
+import { SELECT_COLUMN } from './probe'
+import RowMenu, { type RowMenuItem } from './RowMenu.vue'
+import {
+  clear,
+  emptySelection,
+  extend,
+  headerPress,
+  headerState,
+  isEmpty,
+  isSelected,
+  rebind,
+  selectLoaded,
+  toggle,
+  type Selection,
+} from './selection'
+import { useTablePort } from './tablePort'
+import type { PageKey, TableBlock, TableColumn, TableState } from './types'
+import { useColumnModel } from './useColumnModel'
+
+const props = withDefaults(
+  defineProps<{
+    /** The table's accessible name ("Transactions"). */
+    label: string
+    columns: readonly TableColumn<B, L>[]
+    blocks: readonly TableBlock<B, L>[]
+    /** How many blocks the read matches ("Showing X of Y"); null when unknown. */
+    total?: number | null
+    /** What a block is, for the copy toast: { one: 'transaction', other: 'transactions' }. */
+    noun: Noun
+    /** The read the blocks come from (the op input: filters and sort); a selection is bound to it (T2). Required on
+     * every table (S0233, the S0223 verifier's Q2): a page with no filters passes its operation's name. */
+    readKey: string
+    /** Blocks can be selected (a checkbox column, Space, Shift+↑/↓, Esc). */
+    selectable?: boolean
+    /** Grid lines: `rows` (horizontal hairlines) or `ledger` (the transaction grid's variant B, visual-language §7). */
+    gridLines?: 'rows' | 'ledger'
+    /** Enter opens the active row. */
+    onOpen?: ((block: B) => void) | null
+    /** `/` moves focus to the page's filter bar. */
+    focusFilter?: (() => void) | null
+    /** The read's state (`useQueryState`): skeleton rows, the empty message, the bar. Without it: the data. */
+    state?: TableState | null
+    /** The row's ⋯ menu items; without it no ⋯ is drawn and `.`, Shift+F10 and a right-click are left alone. */
+    rowMenu?: ((block: B) => readonly RowMenuItem[]) | null
+    /** A row's name for its ⋯ and menu ("Market Hall, 2026-11-29"); "this row" without it. */
+    rowLabel?: ((block: B) => string) | null
+    /** The page's keys (B.1.5): run with the active block and the selection; listed under "This table". */
+    keys?: readonly PageKey<B>[]
+  }>(),
+  {
+    total: null,
+    selectable: false,
+    gridLines: 'rows',
+    onOpen: null,
+    focusFilter: null,
+    state: null,
+    rowMenu: null,
+    rowLabel: null,
+    keys: () => [],
+  },
+)
+defineSlots<{ toolbar(): unknown; empty(): unknown }>()
+const emit = defineEmits<{ selectionChange: [selection: Selection] }>()
+
+/** Estimated height of one line at the comfortable density: 14 px text at 1.5, 11 px padding above and below. */
+const LINE_PX = 44
+const OVERSCAN = 6
+
+const port = useTablePort()
+const registry = useKeyRegistry()
+const scroller = useTemplateRef<HTMLElement>('scroller')
+const head = useTemplateRef<HTMLElement>('head')
+const tableEl = useTemplateRef<HTMLElement>('table')
+
+// --- Columns ---------------------------------------------------------------------------------------------------
+const SELECT: TableColumn<B, L> = {
+  id: SELECT_COLUMN,
+  header: 'Selected',
+  scope: 'block',
+  kind: 'text',
+  width: { initial: 44, min: 44 },
+  pinned: true,
+  cell: { render: () => null },
+  copyText: () => '',
+}
+const allColumns = computed(() => (props.selectable ? [SELECT, ...props.columns] : props.columns))
+const model = useColumnModel(() => allColumns.value)
+const copyColumns = computed(() => model.layout.value.map((c) => c.column).filter((c) => c.id !== SELECT_COLUMN))
+/** The ⋯ column (zero wide, after the others) is drawn when the page gives a row menu. */
+const hasMenu = computed(() => props.rowMenu !== null)
+const colCount = computed(() => model.layout.value.length + (hasMenu.value ? 1 : 0))
+
+// --- States (QueryState's table mode, S0233) ---------------------------------------------------------------------
+const kind = computed(() => props.state?.kind.value ?? 'data')
+const slow = computed(() => props.state?.slow.value ?? false)
+const updating = computed(() => props.state?.updating.value ?? false)
+
+// --- Blocks: the input contract (O3) ---------------------------------------------------------------------------
+/** Freezes a block's whole tree (its lines and every nested object), so a change made in place anywhere throws. */
+function deepFreeze(value: unknown): void {
+  if (typeof value !== 'object' || value === null) return
+  const raw: object = toRaw(value)
+  if (Object.isFrozen(raw)) return
+  Object.freeze(raw)
+  for (const child of Object.values(raw)) deepFreeze(child)
+}
+if (import.meta.env.DEV)
+  watch(
+    () => props.blocks,
+    (blocks) => {
+      for (const b of blocks) deepFreeze(b)
+    },
+    { immediate: true },
+  )
+/** The blocks drawn: none while the read loads or is empty (its skeleton or message is drawn instead). */
+const shown = computed(() => (kind.value === 'data' ? props.blocks : []))
+const indexById = computed(() => new Map(props.blocks.map((b, i) => [b.id, i])))
+const order = computed(() => props.blocks.map((b) => b.id))
+/** `aria-rowindex` of each block's first line: the header row is 1, then the loaded lines in order. */
+const rowIndexes = computed(() => {
+  const out: number[] = []
+  let next = 2
+  for (const b of props.blocks) {
+    out.push(next)
+    next += Math.max(1, b.lines.length)
+  }
+  return out
+})
+
+// --- Active block (the one Tab stop) ---------------------------------------------------------------------------
+const activeId = ref<string | null>(null)
+/** The block whose cell holds real focus: the whole row is marked (owner, 2026-12-04: "Mark the whole row"). */
+const focusedId = ref<string | null>(null)
+const activeIndex = computed(() => (activeId.value === null ? null : (indexById.value.get(activeId.value) ?? null)))
+/** The block that holds the Tab stop: the active one, else the first. */
+const tabStopId = computed(() => (activeIndex.value === null ? (props.blocks[0]?.id ?? null) : activeId.value))
+watch(indexById, (ids) => {
+  // The active block's id is gone from the new data: the position is cleared and focus is not moved (S0224 brings
+  // the neighbour rule).
+  if (activeId.value !== null && !ids.has(activeId.value)) activeId.value = null
+})
+
+// --- Selection -------------------------------------------------------------------------------------------------
+const selection = shallowRef<Selection>(emptySelection(props.readKey))
+const status = ref('')
+function setSelection(next: Selection): void {
+  selection.value = next
+  status.value = ''
+  emit('selectionChange', next)
+}
+watch(
+  () => props.readKey,
+  (key) => {
+    const { selection: next, cleared } = rebind(selection.value, key)
+    if (next === selection.value) return
+    setSelection(next)
+    if (cleared) status.value = 'Selection cleared: the filter changed.'
+  },
+)
+
+// --- Virtualization --------------------------------------------------------------------------------------------
+const headHeight = ref(0)
+let headObserver: ResizeObserver | null = null
+watch(head, (el) => {
+  headObserver?.disconnect()
+  if (el === null || typeof ResizeObserver === 'undefined') return
+  headObserver = new ResizeObserver(() => {
+    headHeight.value = el.offsetHeight
+  })
+  headObserver.observe(el)
+  headHeight.value = el.offsetHeight
+})
+onBeforeUnmount(() => headObserver?.disconnect())
+
+const virtualizer = useVirtualizer<HTMLElement, HTMLElement>(
+  computed(() => {
+    const blocks = shown.value
+    // The block holding the Tab stop (the active one, else the first) is always drawn: scrolling never removes the
+    // table's one Tab stop or the focused cell (1.19, P4).
+    const pinned = tabStopId.value === null ? null : (indexById.value.get(tabStopId.value) ?? null)
+    return {
+      count: blocks.length,
+      getScrollElement: () => scroller.value,
+      estimateSize: (i: number) => Math.max(1, blocks[i]?.lines.length ?? 1) * LINE_PX + 1,
+      getItemKey: (i: number) => blocks[i]?.id ?? i,
+      overscan: OVERSCAN,
+      // A measured height arrives in the next frame, not inside the ResizeObserver's own delivery: redrawing there
+      // resizes observed blocks again, which WebKit reports as "ResizeObserver loop completed with undelivered
+      // notifications" (seen at 10,000 blocks while scrolling).
+      useAnimationFrameWithResizeObserver: true,
+      paddingStart: headHeight.value,
+      scrollPaddingStart: headHeight.value,
+      rangeExtractor: (range: Range) => {
+        const out: number[] = []
+        const start = Math.max(0, range.startIndex - range.overscan)
+        const end = Math.min(range.count - 1, range.endIndex + range.overscan)
+        if (pinned !== null && pinned < start) out.push(pinned)
+        for (let i = start; i <= end; i++) out.push(i)
+        if (pinned !== null && pinned > end && pinned < range.count) out.push(pinned)
+        return out
+      },
+    }
+  }),
+)
+/** The drawn blocks in index order, each with the empty space to leave above it (the pinned block can sit far away). */
+const drawn = computed(() => {
+  const out: { entry: TableBlock<B, L>; index: number; gap: number }[] = []
+  let end = headHeight.value
+  for (const item of virtualizer.value.getVirtualItems()) {
+    const entry = shown.value[item.index]
+    if (entry === undefined) continue
+    out.push({ entry, index: item.index, gap: Math.max(0, item.start - end) })
+    end = item.end
+  }
+  return out
+})
+const bottomGap = computed(() => {
+  const items = virtualizer.value.getVirtualItems()
+  const end = items.at(-1)?.end ?? headHeight.value
+  return Math.max(0, virtualizer.value.getTotalSize() - end)
+})
+// The virtualizer's instance never changes (the adapter triggers its ref on every change). A block's `<tbody>` calls
+// `measure` while it is drawn, inside that block's render, so reading the ref there would make every drawn block
+// redraw on every scroll or key (P3); the instance is read once.
+const instance = virtualizer.value
+function measure(el: HTMLElement | null): void {
+  instance.measureElement(el)
+}
+
+// --- Element ids: each block's `<tbody>` is `<prefix><encoded block id>`, unique when two tables share a page ------
+const prefix = `${useId()}-b-`
+const domId = (id: string) => `${prefix}${encodeURIComponent(id)}`
+/** The id of the block an event happened in, if it is one of this table's loaded blocks. */
+function blockOf(target: EventTarget | null): string | null {
+  const body = target instanceof Element ? target.closest('tbody') : null
+  if (body === null || !body.id.startsWith(prefix)) return null
+  const id = decodeURIComponent(body.id.slice(prefix.length))
+  return indexById.value.has(id) ? id : null
+}
+
+// --- Focus -----------------------------------------------------------------------------------------------------
+function focusCell(id: string): void {
+  const cell = document.getElementById(domId(id))?.querySelector<HTMLElement>('.ft-cell-focus')
+  cell?.focus({ preventScroll: true })
+  // The mark follows real focus (focusin sets it too; this covers an engine that sends no focusin for a script's move).
+  if (cell != null && document.activeElement === cell) focusedId.value = id
+}
+/** Makes block `index` active, scrolls it into view (it is drawn: the active block always is) and focuses it. */
+async function activate(index: number): Promise<void> {
+  const entry = props.blocks[index]
+  if (entry === undefined) return
+  activeId.value = entry.id
+  await nextTick()
+  virtualizer.value.scrollToIndex(index, { align: 'auto' })
+  await nextTick()
+  focusCell(entry.id)
+}
+/** Blocks per screen, for PageUp and PageDown. */
+function pageSize(): number {
+  const el = scroller.value
+  const count = props.blocks.length
+  if (el === null || count === 0) return 1
+  const average = Math.max(1, (virtualizer.value.getTotalSize() - headHeight.value) / count)
+  return Math.max(1, Math.floor((el.clientHeight - headHeight.value) / average))
+}
+
+// --- The ⋯ menu (S0233) -----------------------------------------------------------------------------------------
+const menuOpen = ref(false)
+const menuFor = ref<string | null>(null)
+const menuAt = shallowRef<HTMLElement | null>(null)
+const labelOf = (block: B) => props.rowLabel?.(block) ?? 'this row'
+const menuEntry = computed(() => {
+  const i = menuFor.value === null ? undefined : indexById.value.get(menuFor.value)
+  return i === undefined ? undefined : props.blocks[i]
+})
+const menuItems = computed((): readonly RowMenuItem[] =>
+  menuEntry.value === undefined ? [] : (props.rowMenu?.(menuEntry.value.block) ?? []),
+)
+/** Opens the menu on block `id`, which becomes the active block, at its ⋯. */
+async function openMenu(id: string): Promise<void> {
+  if (props.rowMenu === null) return
+  activeId.value = id
+  const button = () => document.getElementById(domId(id))?.querySelector<HTMLElement>('.ft-row-actions button') ?? null
+  // The ⋯ of a drawn block is in the document already: the menu opens in this task, so a key pressed right after
+  // `.` or Shift+F10 reaches the menu, not the row. Else (not yet drawn) after the next render.
+  if (button() === null) await nextTick()
+  menuAt.value = button()
+  menuFor.value = id
+  menuOpen.value = true
+}
+/** A press on a block's ⋯ (a stable function: every block takes it as a prop, P3). */
+function pressMenu(id: string): void {
+  void openMenu(id)
+}
+/** The menu closed by Esc or a choice: focus goes back to the row's cell (B.1.5). */
+function menuClosed(): void {
+  const id = activeId.value
+  if (id !== null) focusCell(id)
+}
+watch(indexById, (ids) => {
+  // the menu's block left the data: the menu closes (focus restore after removal is S0224's)
+  if (menuFor.value !== null && !ids.has(menuFor.value)) menuOpen.value = false
+})
+
+// --- The header checkbox (v0.3's 5.2) and ⌘A ------------------------------------------------------------------
+const header = computed(() => headerState(selection.value, order.value))
+function onHeaderPress(): void {
+  setSelection(headerPress(selection.value, order.value))
+  const id = tabStopId.value
+  if (id !== null)
+    void nextTick(() => {
+      focusCell(id)
+    })
+}
+
+// --- The page's keys and the `?` group "This table" (O4) -------------------------------------------------------
+const mod = (key: string): KeyChord => ({ key, mod: true })
+/** Every key the table reads in row mode, whatever its options: a page key may take none of them (O4). */
+const TABLE_CHORDS: readonly KeyChord[] = [
+  { key: 'ArrowUp' },
+  { key: 'ArrowDown' },
+  { key: 'ArrowLeft' },
+  { key: 'ArrowRight' },
+  { key: 'Home' },
+  { key: 'End' },
+  mod('ArrowUp'),
+  mod('ArrowDown'),
+  { key: 'PageUp' },
+  { key: 'PageDown' },
+  { key: 'Enter' },
+  { key: ' ' },
+  { key: 'ArrowUp', shift: true },
+  { key: 'ArrowDown', shift: true },
+  mod('a'),
+  mod('c'),
+  { key: '/' },
+  { key: '.' },
+  { key: 'F10', shift: true },
+  { key: 'Escape' },
+  { key: 'Tab' },
+  { key: 'Tab', shift: true },
+]
+/** The page's keys this table accepts: in development and tests a key equal to a table key or a shell chord throws;
+ * a shipped build says so in the console and leaves that key out (the table's or the shell's meaning stays). */
+const pageKeys = computed((): readonly PageKey<B>[] => {
+  const shell = registry?.chords ?? []
+  const problems = pageKeyProblems(props.keys, TABLE_CHORDS, shell, port.apple)
+  if (problems.length === 0) return props.keys
+  const text = `DataTable: ${problems.join('; ')}`
+  if (import.meta.env.DEV) throw new Error(text)
+  console.error(text)
+  return keepAccepted(props.keys, TABLE_CHORDS, shell)
+})
+// refused at mount, not at the first key press
+watch(pageKeys, () => undefined, { immediate: true })
+useKeyGroup(() => {
+  const t = (c: KeyChord) => chordText(c, port.apple)
+  const rows = [
+    { what: 'Previous or next row', keys: '↑ ↓' },
+    { what: 'First or last row', keys: `Home End ${t(mod('ArrowUp'))} ${t(mod('ArrowDown'))}` },
+    { what: 'One screen up or down', keys: 'PageUp PageDown' },
+  ]
+  if (props.onOpen !== null) rows.push({ what: 'Open the row', keys: 'Enter' })
+  if (props.selectable)
+    rows.push(
+      { what: 'Select or clear the row', keys: t({ key: ' ' }) },
+      {
+        what: 'Extend the selection',
+        keys: `${t({ key: 'ArrowUp', shift: true })} ${t({ key: 'ArrowDown', shift: true })}`,
+      },
+      { what: 'Select all loaded rows', keys: t(mod('a')) },
+      { what: 'Clear the selection', keys: 'Esc' },
+    )
+  rows.push({ what: 'Copy rows as text for a spreadsheet', keys: t(mod('c')) })
+  if (props.focusFilter !== null) rows.push({ what: 'Go to the filter bar', keys: '/' })
+  if (hasMenu.value) rows.push({ what: 'Open the row’s menu', keys: `. ${t({ key: 'F10', shift: true })}` })
+  for (const k of pageKeys.value) rows.push({ what: k.label, keys: t(k.key) })
+  return { name: 'This table', rows }
+})
+
+// --- Keys and pointer ------------------------------------------------------------------------------------------
+async function copy(): Promise<void> {
+  const plan = copyPlan(props.blocks, selection.value, activeId.value, props.total, props.noun)
+  if (plan === null) return
+  const ok = await port.copy(tsv(copyColumns.value, plan.blocks))
+  if (ok) showToast({ tone: 'info', title: plan.copied })
+  else showToast({ tone: 'error', title: COPY_REFUSED })
+}
+function run(effect: RowEffect): void {
+  const active = activeIndex.value
+  const activeEntry = active === null ? undefined : props.blocks[active]
+  switch (effect.kind) {
+    case 'move':
+      void activate(effect.to)
+      return
+    case 'extend': {
+      const from = activeEntry ?? props.blocks[0]
+      const to = props.blocks[effect.to]
+      if (from !== undefined && to !== undefined) setSelection(extend(selection.value, order.value, from.id, to.id))
+      void activate(effect.to)
+      return
+    }
+    case 'toggle':
+      if (activeEntry !== undefined) setSelection(toggle(selection.value, activeEntry.id))
+      return
+    case 'clear':
+      setSelection(clear(selection.value))
+      return
+    case 'open':
+      if (activeEntry !== undefined) props.onOpen?.(activeEntry.block)
+      return
+    case 'copy':
+      void copy()
+      return
+    case 'filter':
+      props.focusFilter?.()
+      return
+    case 'menu':
+      if (activeEntry !== undefined) void openMenu(activeEntry.id)
+      return
+    case 'selectAll':
+      setSelection(selectLoaded(selection.value, order.value))
+      return
+  }
+}
+/** A page key for this press, if one matches (never while typing or composing). */
+function pageKeyFor(e: KeyboardEvent): PageKey<B> | undefined {
+  if (e.isComposing || isTypingTarget(e.target)) return undefined
+  return pageKeys.value.find((k) => matchesChord(k.key, e, port.apple))
+}
+function onKeydown(e: KeyboardEvent): void {
+  if (e.defaultPrevented) return
+  const effect = gridKey(
+    {
+      key: e.key,
+      code: e.code,
+      metaKey: e.metaKey,
+      ctrlKey: e.ctrlKey,
+      altKey: e.altKey,
+      shiftKey: e.shiftKey,
+      isComposing: e.isComposing,
+      inField: isTypingTarget(e.target),
+    },
+    {
+      active: activeIndex.value,
+      count: props.blocks.length,
+      page: pageSize(),
+      selectable: props.selectable,
+      hasSelection: props.selectable && !isEmpty(selection.value, props.total),
+      canFilter: props.focusFilter !== null,
+      canOpen: props.onOpen !== null,
+      canMenu: hasMenu.value,
+    },
+    port.apple,
+  )
+  if (effect === null) {
+    const page = pageKeyFor(e)
+    if (page === undefined) return
+    e.preventDefault()
+    const i = activeIndex.value
+    page.run({ block: i === null ? null : (props.blocks[i]?.block ?? null), selection: selection.value })
+    return
+  }
+  // ⌘C is left to the browser when the user selected text in the table (it copies that text), and when there is
+  // nothing to copy.
+  if (
+    effect.kind === 'copy' &&
+    (textSelected() || copyPlan(props.blocks, selection.value, activeId.value, props.total, props.noun) === null)
+  )
+    return
+  e.preventDefault()
+  run(effect)
+}
+/** The user has selected text inside this table (a drag or a double click). */
+function textSelected(): boolean {
+  const s = window.getSelection()
+  const table = tableEl.value
+  if (s === null || s.isCollapsed || s.toString() === '' || table === null) return false
+  return s.anchorNode !== null && table.contains(s.anchorNode)
+}
+/** The active block when a press began: focus moves on the press, before the click, so a Shift-click extends from the
+ * block that was active before it. */
+let activeAtPress: string | null = null
+function onPointerdown(): void {
+  activeAtPress = activeId.value
+}
+function onClick(e: MouseEvent): void {
+  const id = blockOf(e.target)
+  if (id === null) return
+  if (e.target instanceof Element && e.target.closest('.ft-row-actions') !== null) {
+    // the ⋯ opens the menu itself (`openMenu`, from the block)
+    activeAtPress = null
+    return
+  }
+  if (props.selectable && e.target instanceof Element && e.target.closest('.ft-cell-select') !== null) {
+    const from = activeAtPress ?? activeId.value
+    if (e.shiftKey && from !== null) setSelection(extend(selection.value, order.value, from, id))
+    else setSelection(toggle(selection.value, id))
+  }
+  activeAtPress = null
+  activeId.value = id
+  // A press that selected text keeps it: focus is not moved, so the selection stays for ⌘C.
+  if (textSelected()) return
+  void nextTick(() => {
+    focusCell(id)
+  })
+}
+function onContextmenu(e: MouseEvent): void {
+  // A right-click on a row (or the keyboard's menu key on its cell) opens the row's menu instead of the browser's.
+  const id = blockOf(e.target)
+  if (id === null || props.rowMenu === null) return
+  e.preventDefault()
+  void openMenu(id)
+}
+function onFocusin(e: FocusEvent): void {
+  // Focus that arrives on a block's cell by any way (Tab, a click, a screen reader's own move) makes it active.
+  const id = blockOf(e.target)
+  if (id !== null) activeId.value = id
+  focusedId.value = id
+}
+function onFocusout(e: FocusEvent): void {
+  // Focus leaving for somewhere outside a block of this table unmarks the row.
+  if (blockOf(e.relatedTarget) === null) focusedId.value = null
+}
+
+const showing = computed(() => {
+  const x = formatCount(props.blocks.length)
+  return props.total === null ? `Showing ${x}` : `Showing ${x} of ${formatCount(props.total)}`
+})
+const selectedOf = (id: string) => props.selectable && isSelected(selection.value, id)
+const SKELETON_ROWS = 5
+
+defineExpose({ selection })
+</script>
+
+<template>
+  <div class="flex min-h-0 flex-col gap-2">
+    <div class="flex flex-wrap items-center gap-x-3 gap-y-1 text-sm">
+      <slot name="toolbar" />
+      <p role="status" aria-live="polite" class="text-muted-foreground">{{ status }}</p>
+      <p role="status" class="sr-only">{{ kind === 'loading' ? `Loading ${props.noun.other}…` : '' }}</p>
+      <span v-if="kind === 'data'" class="text-muted-foreground ml-auto">{{ showing }}</span>
+    </div>
+    <div class="relative flex min-h-0 flex-1 flex-col">
+      <!-- E3 "E3a plus a bar" (S0203): a thin bar across the card's top while the rows on screen are read again -->
+      <div
+        v-if="updating"
+        role="progressbar"
+        :aria-label="`Updating the ${props.noun.other}`"
+        class="bg-primary/15 absolute inset-x-0 top-0 z-[4] h-0.75 overflow-hidden rounded-t-xl"
+      >
+        <div class="bg-primary motion-safe:animate-reread h-full w-1/3" />
+      </div>
+      <div
+        ref="scroller"
+        role="region"
+        :aria-label="props.label"
+        :aria-busy="kind === 'loading' ? 'true' : undefined"
+        class="bg-card shadow-card relative min-h-0 flex-1 overflow-auto rounded-xl"
+      >
+        <!-- eslint-disable-next-line vuejs-accessibility/interactive-supports-focus -- one Tab stop, roving: a cell holds it -->
+        <table
+          ref="table"
+          role="grid"
+          :aria-label="props.label"
+          aria-rowcount="-1"
+          :aria-colcount="colCount"
+          :aria-multiselectable="props.selectable ? 'true' : undefined"
+          class="text-table table-fixed border-separate border-spacing-0"
+          :style="{ width: `${String(model.width.value)}px` }"
+          @keydown="onKeydown"
+          @pointerdown="onPointerdown"
+          @click="onClick"
+          @focusin="onFocusin"
+          @focusout="onFocusout"
+          @contextmenu="onContextmenu"
+        >
+          <colgroup>
+            <col v-for="c in model.layout.value" :key="c.column.id" :style="{ width: `${String(c.width)}px` }" />
+            <col v-if="hasMenu" :style="{ width: '0px' }" />
+          </colgroup>
+          <thead ref="head">
+            <tr aria-rowindex="1">
+              <th
+                v-for="(c, ci) in model.layout.value"
+                :key="c.column.id"
+                scope="col"
+                :aria-colindex="ci + 1"
+                class="bg-table-header text-table-head text-muted-foreground border-b-card-outline sticky top-0 border-b px-2.5 py-2.25 text-left font-medium whitespace-nowrap first:pl-3.5 last:pr-3.5"
+                :class="[
+                  c.left === null ? 'z-[2]' : 'z-[3]',
+                  c.column.align === 'end' ? 'text-right' : '',
+                  props.gridLines === 'ledger' && ci !== model.layout.value.length - 1
+                    ? 'border-r-grid-line border-r'
+                    : '',
+                ]"
+                :style="c.left === null ? undefined : { left: `${String(c.left)}px` }"
+              >
+                <!-- The header checkbox (v0.3's 5.2; S0233): not a Tab stop, ⌘A is its key -->
+                <button
+                  v-if="c.column.id === SELECT_COLUMN"
+                  type="button"
+                  role="checkbox"
+                  tabindex="-1"
+                  :aria-checked="header === 'all' ? 'true' : header === 'some' ? 'mixed' : 'false'"
+                  :aria-label="`Select all loaded ${props.noun.other}`"
+                  class="border-input bg-card text-primary-foreground inline-flex size-3.75 cursor-pointer items-center justify-center rounded-sm border-[1.5px] align-[-3px] text-[11px] leading-none"
+                  :class="header === 'none' ? '' : 'bg-primary border-primary'"
+                  @click="onHeaderPress"
+                >
+                  <span aria-hidden="true">{{ header === 'all' ? '✓' : header === 'some' ? '–' : '' }}</span>
+                </button>
+                <template v-else>{{ c.column.header }}</template>
+              </th>
+              <th
+                v-if="hasMenu"
+                scope="col"
+                :aria-colindex="colCount"
+                class="bg-table-header border-b-card-outline sticky top-0 right-0 z-[3] w-0 border-b p-0"
+              >
+                <span class="sr-only">Actions</span>
+              </th>
+            </tr>
+          </thead>
+          <tbody v-if="kind === 'loading'" aria-hidden="true">
+            <tr v-for="r in SKELETON_ROWS" :key="r">
+              <td
+                v-for="(c, ci) in model.layout.value"
+                :key="c.column.id"
+                class="py-cell-y border-hairline border-t px-2.5 first:pl-3.5 last:pr-3.5"
+              >
+                <span
+                  class="bg-muted block h-3.5 rounded motion-safe:animate-pulse"
+                  :class="ci === 1 ? 'w-2/3' : 'w-1/2'"
+                />
+              </td>
+              <td v-if="hasMenu" class="p-0" />
+            </tr>
+          </tbody>
+          <tbody v-else-if="kind === 'empty'">
+            <tr>
+              <td :colspan="colCount" class="border-hairline border-t"><slot name="empty" /></td>
+            </tr>
+          </tbody>
+          <template v-for="item in drawn" :key="item.entry.id">
+            <tbody v-if="item.gap > 0" role="presentation" aria-hidden="true">
+              <tr role="presentation">
+                <td :colspan="colCount" class="p-0" :style="{ height: `${String(item.gap)}px` }" />
+              </tr>
+            </tbody>
+            <DataTableBlock
+              :entry="item.entry"
+              :dom-id="domId(item.entry.id)"
+              :measure="measure"
+              :columns="model.layout.value"
+              :index="item.index"
+              :row-index="rowIndexes[item.index] ?? 2"
+              :selected="selectedOf(item.entry.id)"
+              :selectable="props.selectable"
+              :focusable="tabStopId === item.entry.id"
+              :focused="focusedId === item.entry.id"
+              :ledger="props.gridLines === 'ledger'"
+              :actions-label="hasMenu ? labelOf(item.entry.block) : null"
+              :actions-shown="activeId === item.entry.id || focusedId === item.entry.id"
+              :open-menu="pressMenu"
+            />
+          </template>
+          <tbody v-if="bottomGap > 0" role="presentation" aria-hidden="true">
+            <tr role="presentation">
+              <td :colspan="colCount" class="p-0" :style="{ height: `${String(bottomGap)}px` }" />
+            </tr>
+          </tbody>
+        </table>
+      </div>
+      <p v-if="kind === 'loading' && slow" role="status" class="text-muted-foreground px-3.5 py-2.5 text-sm">
+        {{ STILL_WORKING }}
+      </p>
+    </div>
+    <RowMenu
+      v-if="hasMenu"
+      v-model:open="menuOpen"
+      :items="menuItems"
+      :reference="menuAt"
+      :label="menuEntry === undefined ? 'Actions' : `Actions for ${labelOf(menuEntry.block)}`"
+      :apple="port.apple"
+      @closed="menuClosed"
+    />
+  </div>
+</template>

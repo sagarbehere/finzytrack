@@ -93,7 +93,7 @@ function errorsModule(doc) {
 }
 
 /** The brands of src/domain/brands.ts (`BRANDS`); gen-api-types.mjs checks the same list. */
-const BRANDS = new Set(['LedgerVersion', 'WorkspaceKey', 'UntrustedText', 'CivilDate'])
+const BRANDS = new Set(['LedgerVersion', 'WorkspaceKey', 'UntrustedText', 'Money', 'CivilDate'])
 
 function resolveRef(doc, ref) {
   const prefix = '#/components/schemas/'

@@ -9,7 +9,11 @@
 //   Versions are ordered by N (`generationOf`), never by their text.
 // - `WorkspaceKey`: the registry's key, 16 lower-case hex digits (`format.registry.KEY_PATTERN`).
 // - `UntrustedText`: ledger text (a message, a file name); any string, rendered as text and never as markup (INV-09).
-// - `CivilDate`: a calendar date `YYYY-MM-DD` with no time or zone (INV-07), a real day of its month (S0231).
+// - `Money` (S0222; `domain/money.ts`, its one home of `number-parsing`): an exact decimal in plain notation.
+// - `CivilDate`: a calendar date `YYYY-MM-DD` with no time or zone (INV-07), a real day of its month (S0231), year 1
+//   to 9999 as Python's `date.fromisoformat` (S0222).
+
+import { parseMoney } from './money'
 
 type Brand<Name extends string> = string & { readonly __ftBrand: Name }
 
@@ -23,6 +27,7 @@ export const BRANDS = {
   LedgerVersion: parseLedgerVersion,
   WorkspaceKey: parseWorkspaceKey,
   UntrustedText: parseUntrustedText,
+  Money: parseMoney,
   CivilDate: parseCivilDate,
 } as const
 export type BrandName = keyof typeof BRANDS
@@ -50,7 +55,7 @@ export function parseCivilDate(wire: string): CivilDate | null {
   const [year, month, day] = [Number(m[1]), Number(m[2]), Number(m[3])]
   const leap = (year % 4 === 0 && year % 100 !== 0) || year % 400 === 0
   const days = [31, leap ? 29 : 28, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31][month - 1]
-  return days !== undefined && day >= 1 && day <= days ? (wire as CivilDate) : null
+  return year >= 1 && days !== undefined && day >= 1 && day <= days ? (wire as CivilDate) : null
 }
 
 /** The generation number N of a version: what orders versions (publish.md §8). At most 12 digits, so exact. */

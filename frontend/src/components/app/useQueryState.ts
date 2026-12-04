@@ -28,7 +28,7 @@ export interface QueryLike<T> {
   refetch(options?: { cancelRefetch?: boolean }): Promise<unknown>
 }
 
-type QueryKind = 'idle' | 'loading' | 'error' | 'empty' | 'data'
+export type QueryKind = 'idle' | 'loading' | 'error' | 'empty' | 'data'
 
 export interface QueryStateView<T> {
   readonly kind: ComputedRef<QueryKind>

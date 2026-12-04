@@ -154,6 +154,14 @@ const TOKENS = [
   'count-foreground',
   // The toasts (S0198, D3a): a neutral card with a coloured icon; success is the one new tone.
   'success',
+  // The number family (S0222; A-transactions.md B.1.8): v0.3's amount colours (owner, "Keep v0.3 colours").
+  'amount-positive',
+  'amount-negative',
+  // The DataTable (S0223): the header's tone, the ledger grid's lines (decorative), a selected row's tint.
+  'table-header',
+  'grid-line',
+  'block-line',
+  'row-selected',
 ] as const
 type Token = (typeof TOKENS)[number]
 
@@ -230,6 +238,34 @@ const PAIRS: Pair[] = [
   { name: 'error icon on a toast', fg: 'destructive', bg: 'card', min: 3 },
   { name: 'info icon on a toast', fg: 'primary', bg: 'card', min: 3 },
   { name: 'warning icon on a toast', fg: 'notice-warning-foreground', bg: 'card', min: 3 },
+  // Amounts (S0222): text on the surfaces a table, its footer or a dialog draws them on. The sign is in the text too
+  // (WCAG 1.4.1), so the colour is held to the text ratio and needs no ratio between the two. Not on `muted` or
+  // `accent` (#eff1f5): v0.3's green-700 is 4.44:1 there, so the DataTable's selected row (S0223) has its own lighter
+  // tint, `row-selected`, with its pairs below, and a hovered row draws no tint.
+  ...(['amount-positive', 'amount-negative'] as const).flatMap((fg) =>
+    (
+      [
+        ['the page', 'background'],
+        ['a card', 'card'],
+        ['a popover', 'popover'],
+        ['a selected table row', 'row-selected'],
+      ] as const
+    ).map(([where, bg]): Pair => ({ name: `${fg} on ${where}`, fg, bg, min: 4.5 })),
+  ),
+  // The DataTable (S0223): text and helper text on a selected row and on the header row. The focused row (owner,
+  // 2026-12-04: "Mark the whole row") keeps its background (a card, or `row-selected` when it is also selected), so
+  // its text, helper text and both amount colours are the pairs on those two surfaces above and here; its mark is a
+  // 2 px line around the whole row in the focus ring's colour (`ring` at 55%), held to 3:1 against both surfaces, so a
+  // focused row stands out from a selected one too.
+  { name: 'text on a selected table row', fg: 'foreground', bg: 'row-selected', min: 4.5 },
+  { name: 'helper text on a selected table row', fg: 'muted-foreground', bg: 'row-selected', min: 4.5 },
+  { name: 'table header text', fg: 'muted-foreground', bg: 'table-header', min: 4.5 },
+  ...(['card', 'row-selected'] as const).map((bg): Pair => ({
+    name: `the focused row's mark as drawn on ${bg}`,
+    fg: { token: 'ring', alpha: 0.55, over: bg },
+    bg,
+    min: 3,
+  })),
   // The tooltip (vendored: `bg-foreground text-background`), which shows each button's name and shortcut.
   { name: 'tooltip text', fg: 'background', bg: 'foreground', min: 4.5 },
   { name: 'field border on the page', fg: 'input', bg: 'background', min: 3 },
@@ -291,6 +327,15 @@ function fieldsAreTouchSized(css: string): boolean {
 describe('[L9-11][INV-18] theme tokens', () => {
   it('defines every token in light and dark, each pair at its contrast', () => {
     expect(tokenProblems(themeCss)).toEqual([])
+  })
+
+  // S0222 verifier F1: the amount colours are v0.3's, by sign (owner, "Keep v0.3 colours"); a swap of the two (red for
+  // a gain) passes every contrast pair, so the values themselves are pinned.
+  it("draws a positive amount green and a negative one red, v0.3's values in both modes", () => {
+    const light = tokens(themeCss, 'light')
+    const dark = tokens(themeCss, 'dark')
+    expect([light.get('--amount-positive'), light.get('--amount-negative')]).toEqual(['#15803d', '#b91c1c'])
+    expect([dark.get('--amount-positive'), dark.get('--amount-negative')]).toEqual(['#4ade80', '#f87171'])
   })
 
   it('declares the colour scheme per mode, so native controls and scrollbars match', () => {

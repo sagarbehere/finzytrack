@@ -1,18 +1,20 @@
-// The shell's routes (CAP-UI-NAV, CAP-UI-ROUTER; S0175): the eight pages and Settings at v0.3's paths, each an empty
-// page template until its vertical builds it; `/` and any unknown path open Dashboards. The window title is set by the
-// shell (AppShell.vue: "<page> - Finzytrack", or the boot screen's heading). No data is loaded in routes (ADR-0050
-// item 10). The `/w/:ws/` prefix of ARCHITECTURE.md §3.1 arrives with workspace keys (BL-0102): nothing names a
-// workspace in a URL until a workspace can be switched. Leaving a page with unsaved edits asks first (S0202, L9.M-3):
-// the one router guard below, never a page's own `onBeforeRouteLeave` (every page shares one component, so a
-// per-component hook would stay on the first page). It asks when the page changes; a change of the query or hash on the
-// same page remounts nothing and asks nothing (a page whose content follows its query asks itself, as BL-0065's Apply
-// filter will).
+// The shell's routes (CAP-UI-NAV, CAP-UI-ROUTER; S0175, S0220): every page at `/w/<workspace key><its v0.3 path>`
+// (ADR-0018: the workspace a page reads comes from its route), each an empty page template until its vertical builds
+// it. Any other path (`/`, a v0.3 path such as `/accounts?search=`, an unknown page, a malformed key) is the `rehome`
+// route, which the shell replaces with the open workspace's page once one is open (`app/routes.ts`). The window
+// title is set by the shell (AppShell.vue: "<page> - Finzytrack", or the boot screen's heading). No data is loaded in
+// routes (ADR-0050 item 10). Leaving a page with unsaved edits asks first (S0202, L9.M-3): the one router guard below,
+// never a page's own `onBeforeRouteLeave` (every page shares one component, so a per-component hook would stay on the
+// first page). It asks when the page changes, or when only the workspace in the URL changes (S0220, the technical
+// review's T1: the same page in another workspace); a change of the query or hash on the same page remounts nothing
+// and asks nothing (a page whose content follows its query asks itself, as BL-0065's Apply filter will).
 import { createRouter, type Router, type RouterHistory } from 'vue-router'
 
 import { confirmLeaveAll } from '../components/app/useUnsavedGuard'
 
 import EmptyPage from './pages/EmptyPage.vue'
-import { ALL_PAGES, PAGES } from './shell/pages'
+import { leaveAsks, REHOME, WORKSPACE_KEY_PATTERN } from './routes'
+import { ALL_PAGES } from './shell/pages'
 
 declare module 'vue-router' {
   interface RouteMeta {
@@ -22,22 +24,24 @@ declare module 'vue-router' {
   }
 }
 
-const home = PAGES[0]?.path ?? '/'
+/** The rehome route's view: nothing (the shell replaces the route as soon as a workspace is open). */
+const Nothing = { name: 'RehomePlaceholder', render: () => null }
 
 export function createAppRouter(history: RouterHistory): Router {
   const router = createRouter({
     history,
+    // a workspace key is lower-case hex: `/w/<KEY IN UPPER CASE>/…` is no workspace (S0220 verifier V1)
+    sensitive: true,
     routes: [
-      { path: '/', redirect: home },
       ...ALL_PAGES.map((p) => ({
-        path: p.path,
+        path: `/w/:ws(${WORKSPACE_KEY_PATTERN})${p.path}`,
         name: p.id,
         component: EmptyPage,
         meta: { title: p.label, description: p.description, pageId: p.id },
       })),
-      { path: '/:rest(.*)*', redirect: home },
+      { path: '/:rest(.*)*', name: REHOME, component: Nothing },
     ],
   })
-  router.beforeEach((to, from) => (to.name === from.name ? true : confirmLeaveAll()))
+  router.beforeEach((to, from) => (leaveAsks(to, from) ? confirmLeaveAll() : true))
   return router
 }

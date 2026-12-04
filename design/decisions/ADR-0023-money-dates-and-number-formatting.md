@@ -40,6 +40,10 @@ Owner, 2026-12-01, in session, on `design/inbox/answered/20261201-number-groupin
 - **Unchanged:** grouping follows the currency, never the user's locale: lakh/crore grouping (and compact units) for INR, NPR, PKR, BDT and LKR, thousands/millions for all others; a non-currency commodity (a share count, fund units) follows its price currency, and the reporting currency when its price currency is not known; the written scale is kept; one `format.ts`.
 - **Added (the owner's F5c, 2026-12-01):** in a money field, no grouping before its currency is chosen. In a money field the text stays as typed while the user edits it and is grouped once the user leaves it; a pasted grouped number is accepted (ADR-0035 amendment of 2026-12-01, BL-0360).
 
+## Note (2026-12-03, S0219): the first frontend formatter leaves one case for later
+
+Agent, recording a gap found by the technical review of the shared table's design (`design/specs/verticals/A-transactions.md` Part B, B.1.8; finding T10); the decision text is unchanged. The frontend's `format.ts` wraps `Intl.NumberFormat` once (`en-IN` for lakh grouping, `en-US` for thousands, both over `BigInt` of the integer part, so no float is involved). It groups a non-currency commodity by its price currency only when the caller passes that currency, and it does not apply the reporting-currency fallback: no read gives the commodity → price-currency map or the reporting currency yet. Until one does, a fund unit priced in INR is grouped by thousands. BL-0382 tracks it.
+
 ## References
 
 review:11 §1–§3 (Q1, Q4, Q9, library decisions); review:F §2 item 11; ADR-0016, ADR-0024, ADR-0047; INV-06, INV-07; CAP-UI-MONEY-FORMAT, CAP-SET-NUMBER-FORMAT.
