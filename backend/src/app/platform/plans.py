@@ -44,6 +44,7 @@ from datetime import datetime, timedelta
 from typing import Final, Literal, NewType
 
 from app.platform.clock import Clock
+from app.platform.engine import PreviewDelta, PreviewEntry, PreviewSplice
 
 LARGE_FILE_BYTES: Final = 15_000_000
 """A file larger than this (its bytes now, or its new text in UTF-8) is written more slowly than ADR-0008's 5 s at 54k
@@ -59,6 +60,32 @@ PreviewHash = NewType("PreviewHash", str)
 type Fate = Literal["used", "gone", "unknown"]
 """What became of a plan the store no longer gives (`PlanStore.fate`; S0117 round 3)."""
 
+type CallerKind = Literal["window", "agent", "assistant"]
+type PlanClass = Literal["window", "ai"]
+
+
+@dataclass(frozen=True, slots=True)
+class PlanCaller:
+    """Who asked for a plan or its apply (shared-layer §2.1's `Caller`, as the platform keeps it): the window, an
+    outside agent, or the built-in assistant; `client` its own name as claimed (never verified), `conversation` its
+    thread, if any. Both texts are the caller's (untrusted)."""
+
+    kind: CallerKind
+    client: str | None = None
+    conversation: str | None = None
+
+
+WINDOW: Final = PlanCaller("window")
+
+
+@dataclass(frozen=True, slots=True)
+class SourceFile:
+    """A file outside the ledger a plan was made from (an imported statement, shared-layer §4.3): its path as given and
+    the SHA-256 of its bytes when it was read."""
+
+    path: str
+    sha256: str
+
 
 @dataclass(frozen=True, slots=True)
 class PlannedFile:
@@ -69,6 +96,28 @@ class PlannedFile:
     pre: str
     post: str
     text: str
+    splices: tuple[PreviewSplice, ...] = ()
+    """The changes made in the file (protocol v3: code points of the decoded texts), which the diff and the trail show
+    (S0238)."""
+
+
+@dataclass(frozen=True, slots=True)
+class Binding:
+    """What a propose showed beside the files, bound into the preview hash (S0238; shared-layer §2.4 item 2; ADR-0033:
+    what was seen is what is bound): the operation and its version (`transactions.add@1`), who proposed it, the reason
+    it gave (untrusted, or None), the summary in Finzytrack's words, how much each balance moves, the entries it adds
+    (None: the plan does more than add transactions, S0235), and the files outside the ledger it was made from."""
+
+    op: str = ""
+    proposer: PlanCaller = WINDOW
+    reason: str | None = None
+    summary: str = ""
+    net_effect: tuple[PreviewDelta, ...] = ()
+    entries: tuple[PreviewEntry, ...] | None = None
+    source_files: tuple[SourceFile, ...] = ()
+
+
+NO_BINDING: Final = Binding()
 
 
 @dataclass(frozen=True, slots=True)
@@ -83,6 +132,39 @@ class WritePlan:
     new_error_keys: tuple[str, ...]
     preview_hash: PreviewHash
     made_at: datetime
+    binding: Binding = NO_BINDING
+
+    @property
+    def plan_class(self) -> PlanClass:
+        """The store's class for its quotas: the window's plans, or an AI caller's (an agent's or the assistant's)."""
+        return "window" if self.binding.proposer.kind == "window" else "ai"
+
+
+def _binding_value(b: Binding) -> dict[str, object]:
+    return {
+        "op": b.op,
+        "proposer": [b.proposer.kind, b.proposer.client, b.proposer.conversation],
+        "reason": b.reason,
+        "summary": b.summary,
+        "net_effect": [[d.account, d.commodity, d.delta] for d in b.net_effect],
+        "entries": None
+        if b.entries is None
+        else [
+            [
+                e.key_digest,
+                e.content_hash,
+                e.date,
+                e.flag,
+                e.payee,
+                e.narration,
+                list(e.tags),
+                list(e.links),
+                [[p.account, p.amount, p.commodity] for p in e.postings],
+            ]
+            for e in b.entries
+        ],
+        "source_files": [[f.path, f.sha256] for f in b.source_files],
+    }
 
 
 def preview_hash(
@@ -93,6 +175,7 @@ def preview_hash(
     fingerprint: str,
     files: Iterable[PlannedFile],
     new_error_keys: Iterable[str],
+    binding: Binding = NO_BINDING,
 ) -> PreviewHash:
     value = {
         "workspace": workspace,
@@ -100,8 +183,9 @@ def preview_hash(
         "mutator": mutator,
         "generation": generation,
         "fingerprint": fingerprint,
-        "files": [[f.path, f.pre, f.post] for f in files],
+        "files": [[f.path, f.pre, f.post, [[s.start, s.end, s.old, s.new, s.at] for s in f.splices]] for f in files],
         "new_error_keys": list(new_error_keys),
+        "binding": _binding_value(binding),
     }
     encoded = json.dumps(value, sort_keys=True, separators=(",", ":"), ensure_ascii=True).encode("ascii")
     return PreviewHash(hashlib.sha256(encoded).hexdigest())
@@ -117,10 +201,13 @@ def new_plan(
     files: tuple[PlannedFile, ...],
     new_error_keys: tuple[str, ...],
     made_at: datetime,
+    binding: Binding = NO_BINDING,
 ) -> WritePlan:
     """A plan with its own preview hash."""
-    digest = preview_hash(workspace, root, mutator, generation, fingerprint, files, new_error_keys)
-    return WritePlan(plan_id, workspace, root, mutator, generation, fingerprint, files, new_error_keys, digest, made_at)
+    digest = preview_hash(workspace, root, mutator, generation, fingerprint, files, new_error_keys, binding)
+    return WritePlan(
+        plan_id, workspace, root, mutator, generation, fingerprint, files, new_error_keys, digest, made_at, binding
+    )
 
 
 def utf8_bytes(text: str) -> int:
@@ -142,7 +229,9 @@ def text_bytes(plan: WritePlan) -> int:
 class PlanPolicy:
     """The store's bounds (INV-10: a setting, with desktop defaults). `max_text_bytes` bounds the plans' texts
     together, the newest plan excepted (the module's docstring; S0120: the bound was `max_plans` x the line limit,
-    which a 256 MiB guard would make about 1 GB)."""
+    which a 256 MiB guard would make about 1 GB). **Per class** (S0238; shared-layer §2.4 item 2, T7): `max_plans` and
+    `max_text_bytes` bound the window's plans; `ai_max_plans` and `ai_max_text_bytes` the AI callers' (agents and the
+    assistant), each class letting its own oldest go, so an agent's proposals never push out the window's plans."""
 
     ttl_seconds: int = 15 * 60
     max_plans: int = 4
@@ -150,15 +239,40 @@ class PlanPolicy:
     max_used: int = 256
     """How many used plan ids, and how many plan ids let go unconfirmed, the store remembers (ids only, about 100 bytes
     each), so a confirm of either is told what became of it (S0117 rounds 1 and 3, red team RT-F2, verifier V-R3-5)."""
+    ai_max_plans: int = 4
+    ai_max_text_bytes: int = 64_000_000
 
     @property
     def ttl(self) -> timedelta:
         return timedelta(seconds=self.ttl_seconds)
 
+    def limits(self, plan_class: PlanClass) -> tuple[int, int]:
+        """The class's most plans and most bytes."""
+        if plan_class == "window":
+            return self.max_plans, self.max_text_bytes
+        return self.ai_max_plans, self.ai_max_text_bytes
+
     def __post_init__(self) -> None:
-        if self.ttl_seconds < 1 or self.max_plans < 1 or self.max_used < 1 or self.max_text_bytes < 1:
+        if (
+            self.ttl_seconds < 1
+            or self.max_plans < 1
+            or self.max_used < 1
+            or self.max_text_bytes < 1
+            or self.ai_max_plans < 1
+            or self.ai_max_text_bytes < 1
+        ):
             msg = "a plan store needs a positive ttl and room for one plan"
             raise ValueError(msg)
+
+
+@dataclass(frozen=True, slots=True)
+class Used:
+    """A plan taken by an apply: its workspace, the change it became (None: taken by the confirm of S0117, which names
+    no change), and its preview hash (a repeat apply must name the same)."""
+
+    workspace: str
+    change_id: str | None
+    preview_hash: str
 
 
 class PlanStore:
@@ -170,7 +284,8 @@ class PlanStore:
         self._lock = threading.Lock()
         self._plans: dict[PlanId, WritePlan] = {}  # in the order they were added: the oldest first
         self._bytes: dict[PlanId, int] = {}  # each held plan's `text_bytes`
-        self._used: dict[PlanId, str] = {}  # taken plan ids and their workspaces, the oldest first
+        self._claims: dict[PlanId, str] = {}  # held plans an apply has claimed: the change id it allocated (S0238)
+        self._used: dict[PlanId, Used] = {}  # taken plan ids, the oldest first
         self._gone: dict[
             PlanId, str
         ] = {}  # plan ids let go unconfirmed (expired, pushed out, dropped), the oldest first
@@ -180,18 +295,26 @@ class PlanStore:
             return len(self._plans)
 
     def add(self, plan: WritePlan) -> None:
-        """Keep `plan`; the expired ones are let go, then the oldest until there is room by count and by bytes; `plan`
-        itself is always kept (the newest). An id is never used twice."""
+        """Keep `plan`; the expired ones are let go, then the oldest unclaimed plan of its own class (the window's, or
+        the AI callers') until its class has room by count and by bytes; `plan` itself is always kept (its class's
+        newest). A plan an apply has claimed is never let go for room (S0238 round 1, SF3: its save job is queued); so a
+        class holds at most its count plus its claimed plans, and the claims are at most the queue's jobs. An id is
+        never used twice."""
         size = text_bytes(plan)
+        most, budget = self._policy.limits(plan.plan_class)
         with self._lock:
             if plan.plan_id in self._plans:
                 msg = f"a plan id is used once: {plan.plan_id}"
                 raise ValueError(msg)
             self._drop_expired()
-            while len(self._plans) >= self._policy.max_plans:
-                self._let_go(next(iter(self._plans)))
-            while self._plans and sum(self._bytes.values()) + size > self._policy.max_text_bytes:
-                self._let_go(next(iter(self._plans)))
+            ours = [k for k, p in self._plans.items() if p.plan_class == plan.plan_class]
+            free = [k for k in ours if k not in self._claims]  # a claimed plan's apply waits: never let go for room
+            while free and len(ours) >= most:
+                ours.remove(k := free.pop(0))
+                self._let_go(k)
+            while free and sum(self._bytes[k] for k in ours) + size > budget:
+                ours.remove(k := free.pop(0))
+                self._let_go(k)
             self._plans[plan.plan_id] = plan
             self._bytes[plan.plan_id] = size
 
@@ -207,23 +330,61 @@ class PlanStore:
             plan = self._plans.get(PlanId(plan_id))
             return plan if plan is not None and plan.workspace == workspace else None
 
-    def take(self, workspace: str, plan_id: str) -> WritePlan | None:
-        """As `find`, and the plan is no longer held: it is used once."""
+    def claim(self, workspace: str, plan_id: str, change_id: str) -> str | None:
+        """An apply claims a held plan of this workspace for the change `change_id` (S0238): the change id that holds
+        the claim now (`change_id` itself when this call claimed it, or the earlier apply's), or None when the plan is
+        not held here (expired, let go, taken, another workspace's)."""
+        with self._lock:
+            self._drop_expired()
+            pid = PlanId(plan_id)
+            plan = self._plans.get(pid)
+            if plan is None or plan.workspace != workspace:
+                return None
+            return self._claims.setdefault(pid, change_id)
+
+    def unclaim(self, workspace: str, plan_id: str, change_id: str) -> None:
+        """The claim of `change_id` ends with nothing done (its job never started): the plan may be applied again."""
+        with self._lock:
+            pid = PlanId(plan_id)
+            plan = self._plans.get(pid)
+            if plan is not None and plan.workspace == workspace and self._claims.get(pid) == change_id:
+                del self._claims[pid]
+
+    def take(self, workspace: str, plan_id: str, change_id: str | None = None) -> WritePlan | None:
+        """As `find`, and the plan is no longer held: it is used once. A claimed plan is taken only by its claim's
+        change (`change_id`); an unclaimed one only without one (the confirm of S0117)."""
         with self._lock:
             self._drop_expired()
             plan = self._plans.get(PlanId(plan_id))
-            if plan is None or plan.workspace != workspace:
+            if plan is None or plan.workspace != workspace or self._claims.get(plan.plan_id) != change_id:
                 return None
             del self._plans[plan.plan_id]
             del self._bytes[plan.plan_id]
-            self._remember(self._used, plan.plan_id, workspace)
+            self._claims.pop(plan.plan_id, None)
+            self._remember_used(plan.plan_id, Used(workspace, change_id, plan.preview_hash))
             return plan
 
     def used(self, workspace: str, plan_id: str) -> bool:
         """This workspace's plan of that id was taken (confirmed) in this session, as far as the store remembers
         (`PlanPolicy.max_used` ids; kept across a switch, since a retry may come after one)."""
         with self._lock:
-            return self._used.get(PlanId(plan_id)) == workspace
+            u = self._used.get(PlanId(plan_id))
+            return u is not None and u.workspace == workspace
+
+    def change_of(self, workspace: str, plan_id: str) -> tuple[str, str] | None:
+        """The change an apply made of this workspace's plan, and the plan's preview hash, while the store remembers it
+        (S0238; T1): a held plan's claim, or a taken plan's change; None otherwise."""
+        with self._lock:
+            self._drop_expired()
+            pid = PlanId(plan_id)
+            plan = self._plans.get(pid)
+            claimed = self._claims.get(pid)
+            if plan is not None and plan.workspace == workspace and claimed is not None:
+                return claimed, plan.preview_hash
+            u = self._used.get(pid)
+            if u is not None and u.workspace == workspace and u.change_id is not None:
+                return u.change_id, u.preview_hash
+            return None
 
     def fate(self, workspace: str, plan_id: str) -> Fate:
         """What became of a plan `find` did not give (S0117 rounds 1 and 3, red team RT-F2, verifier V-R3-5): `used`,
@@ -233,7 +394,8 @@ class PlanStore:
         it without this store knowing."""
         with self._lock:
             pid = PlanId(plan_id)
-            if self._used.get(pid) == workspace:
+            u = self._used.get(pid)
+            if u is not None and u.workspace == workspace:
                 return "used"
             if pid in self._plans or pid in self._gone or pid in self._used:
                 return "gone"
@@ -262,12 +424,15 @@ class PlanStore:
     def _let_go(self, plan_id: PlanId) -> None:
         plan = self._plans.pop(plan_id)
         del self._bytes[plan_id]
-        self._remember(self._gone, plan_id, plan.workspace)
+        self._claims.pop(plan_id, None)
+        while len(self._gone) >= self._policy.max_used:
+            del self._gone[next(iter(self._gone))]
+        self._gone[plan_id] = plan.workspace
 
-    def _remember(self, memory: dict[PlanId, str], plan_id: PlanId, workspace: str) -> None:
-        while len(memory) >= self._policy.max_used:
-            del memory[next(iter(memory))]
-        memory[plan_id] = workspace
+    def _remember_used(self, plan_id: PlanId, used: Used) -> None:
+        while len(self._used) >= self._policy.max_used:
+            del self._used[next(iter(self._used))]
+        self._used[plan_id] = used
 
     def _drop_expired(self) -> None:
         """A plan is held while its age is at least zero and under the TTL: a clock set back before the plan was made

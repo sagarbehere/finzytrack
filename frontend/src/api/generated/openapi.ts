@@ -154,6 +154,40 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/w/{ws}/ops/changes.apply": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Apply a plan a propose tool made, naming its plan_id and preview_hash, and the keys of its new ledger errors to save anyway. Every applied change is recorded with its reason in Finzytrack's activity list. */
+        post: operations["changes_apply"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/w/{ws}/ops/changes.get": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** What became of a change changes_apply answered: its status (queued, pending, applied, not_applied, unknown) and its record: who proposed and applied it, why, and what it changed. */
+        get: operations["changes_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/w/{ws}/ops/ledger.errors": {
         parameters: {
             query?: never;
@@ -197,7 +231,7 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** Propose adding one transaction. Nothing is written: the answer is a plan with its diff, net effect and any new ledger errors. Applying a plan is not offered yet. */
+        /** Propose adding one transaction. Nothing is written: the answer is a plan with its diff, net effect and any new ledger errors. changes_apply applies it by naming plan_id and preview_hash. */
         post: operations["transactions_add"];
         delete?: never;
         options?: never;
@@ -478,6 +512,8 @@ export interface components {
             payee?: string | null;
             /** Postings */
             postings: components["schemas"]["PostingInput"][];
+            /** Reason */
+            reason?: string | null;
             /** Tags */
             tags?: string[];
         };
@@ -673,6 +709,32 @@ export interface components {
         /** @enum {string} */
         AppPhase: "RECOVERING" | "APP_CONFIG_INVALID" | "NEWER_APP_STATE" | "APP_CONFIG_UNREADABLE" | "NO_WORKSPACE" | "APP_READY";
         /**
+         * Applied
+         * @description The apply's answer: the change's id (its address in the activity trail) and its status.
+         */
+        Applied: {
+            /** Change Id */
+            change_id: string;
+            /**
+             * Status
+             * @enum {string}
+             */
+            status: "queued" | "pending" | "applied" | "not_applied" | "unknown";
+        };
+        /**
+         * ApplyInput
+         * @description Which kept plan to save: its id, the preview hash the caller was shown, and the keys of the new errors it accepts
+         *     (exactly the plan's, or none when it has none: `ACK_REQUIRED`, `ACK_UNEXPECTED`).
+         */
+        ApplyInput: {
+            /** Acknowledged Error Keys */
+            acknowledged_error_keys?: string[];
+            /** Plan Id */
+            plan_id: string;
+            /** Preview Hash */
+            preview_hash: string;
+        };
+        /**
          * BlockedFile
          * @description A file the blocking journal names, as its try saw it (Show both, Show it): `created` the save was creating it,
          *     `reachable` its folder was looked into, `now` what stands there, `kept` the kept copies beside it.
@@ -793,6 +855,54 @@ export interface components {
             retryable: boolean;
         };
         /**
+         * ChangeAnswer
+         * @description `changes.get`'s answer: the status, the code that said "not applied" (else null), and the record (null when there
+         *     is none, or it cannot be read).
+         */
+        ChangeAnswer: {
+            change: components["schemas"]["ChangeRecord"] | null;
+            /** Change Id */
+            change_id: string;
+            /** Code */
+            code: (string & {
+                readonly __ftBrand: 'UntrustedText';
+            }) | null;
+            /**
+             * Status
+             * @enum {string}
+             */
+            status: "queued" | "pending" | "applied" | "not_applied" | "unknown";
+        };
+        /** ChangeNotFoundError */
+        ChangeNotFoundError: {
+            /**
+             * Class
+             * @constant
+             */
+            class: "not_found";
+            /**
+             * @description discriminator enum property added by openapi-typescript
+             * @enum {string}
+             */
+            code: "CHANGE_NOT_FOUND";
+            /** Correlation Id */
+            correlation_id: string;
+            /** Data Safe */
+            data_safe: boolean;
+            /** Details */
+            details: null;
+            /** Issues */
+            issues: components["schemas"]["Issue"][];
+            /** Message */
+            message: string;
+            /** Next Step */
+            next_step: string;
+            /** Retry After Ms */
+            retry_after_ms: number | null;
+            /** Retryable */
+            retryable: boolean;
+        };
+        /**
          * ChangeNotSavedDetails
          * @description A save that did not happen, and why (engine-jobs §6.1 step 8's refusals, §6.4, §6.6, §11; S0063). `path`: the
          *     file it is about (an I/O error's file); `folder` and `acl_entry`: for `permission`, the folder and the ACL entry
@@ -874,6 +984,75 @@ export interface components {
             retry_after_ms: number | null;
             /** Retryable */
             retryable: boolean;
+        };
+        /**
+         * ChangeRecord
+         * @description A change's record in the activity trail (shared-layer §3.1), as it was written before its save.
+         */
+        ChangeRecord: {
+            /** Accounts */
+            accounts: (string & {
+                readonly __ftBrand: 'UntrustedText';
+            })[];
+            /** Acknowledged Error Keys */
+            acknowledged_error_keys: (string & {
+                readonly __ftBrand: 'UntrustedText';
+            })[];
+            applier: components["schemas"]["Party"];
+            /**
+             * At
+             * Format: date-time
+             */
+            at: string;
+            /** Entries */
+            entries: components["schemas"]["ProposalEntry"][] | null;
+            /** Files */
+            files: components["schemas"]["ChangedFile"][];
+            /** Mutator */
+            mutator: string & {
+                readonly __ftBrand: 'UntrustedText';
+            };
+            /** Net Effect */
+            net_effect: components["schemas"]["NetEffect"][];
+            /** Op */
+            op: string & {
+                readonly __ftBrand: 'UntrustedText';
+            };
+            /** Plan Id */
+            plan_id: string & {
+                readonly __ftBrand: 'UntrustedText';
+            };
+            /** Preview Hash */
+            preview_hash: string & {
+                readonly __ftBrand: 'UntrustedText';
+            };
+            proposer: components["schemas"]["Party"];
+            /** Reason */
+            reason: (string & {
+                readonly __ftBrand: 'UntrustedText';
+            }) | null;
+            /** Summary */
+            summary: string & {
+                readonly __ftBrand: 'UntrustedText';
+            };
+        };
+        /**
+         * ChangedFile
+         * @description A file the change writes, with the SHA-256 of its bytes before and after.
+         */
+        ChangedFile: {
+            /** Path */
+            path: string & {
+                readonly __ftBrand: 'UntrustedText';
+            };
+            /** Post Sha */
+            post_sha: string & {
+                readonly __ftBrand: 'UntrustedText';
+            };
+            /** Pre Sha */
+            pre_sha: string & {
+                readonly __ftBrand: 'UntrustedText';
+            };
         };
         /** CommodityTotal */
         CommodityTotal: {
@@ -1266,9 +1445,19 @@ export interface components {
             /** Commodity */
             commodity: string | null;
         };
+        /** Envelope[Applied] */
+        Envelope_Applied_: {
+            data: components["schemas"]["Applied"];
+            meta: components["schemas"]["Meta"];
+        };
         /** Envelope[BootData] */
         Envelope_BootData_: {
             data: components["schemas"]["BootData"];
+            meta: components["schemas"]["Meta"];
+        };
+        /** Envelope[ChangeAnswer] */
+        Envelope_ChangeAnswer_: {
+            data: components["schemas"]["ChangeAnswer"];
             meta: components["schemas"]["Meta"];
         };
         /** Envelope[CurrentData] */
@@ -1339,7 +1528,7 @@ export interface components {
         /** ErrorEnvelope */
         ErrorEnvelope: {
             /** Error */
-            error: components["schemas"]["ValidationFailedError"] | components["schemas"]["RouteNotFoundError"] | components["schemas"]["WorkspaceUnknownError"] | components["schemas"]["WorkspaceNotOpenError"] | components["schemas"]["WorkspaceNotReadyError"] | components["schemas"]["MirrorUnavailableError"] | components["schemas"]["MirrorNotUpdatedError"] | components["schemas"]["EngineQueueFullError"] | components["schemas"]["JobCancelledError"] | components["schemas"]["EngineStoppedError"] | components["schemas"]["EngineUnavailableError"] | components["schemas"]["ChangeOutcomeUnknownError"] | components["schemas"]["LedgerExternallyChangedError"] | components["schemas"]["LedgerChangingError"] | components["schemas"]["WritesPausedError"] | components["schemas"]["ChangeNotSavedError"] | components["schemas"]["AckRequiredError"] | components["schemas"]["AccountUnknownError"] | components["schemas"]["AckUnexpectedError"] | components["schemas"]["WriteRefusedUnintendedChangeError"] | components["schemas"]["WriteRefusedCheckFailedError"] | components["schemas"]["EncryptedFileNotEditableError"] | components["schemas"]["LedgerFileTooLargeError"] | components["schemas"]["PlanExpiredError"] | components["schemas"]["PlanUnknownError"] | components["schemas"]["PlanAlreadyConfirmedError"] | components["schemas"]["PreviewStaleError"] | components["schemas"]["UnpromotedMutatorOnRealLedgerError"] | components["schemas"]["LedgerUnavailableError"] | components["schemas"]["WsConfigInvalidError"] | components["schemas"]["NewerWorkspaceError"] | components["schemas"]["RecoveryBlockedError"] | components["schemas"]["AppConfigInvalidError"] | components["schemas"]["NewerAppStateError"] | components["schemas"]["AppConfigUnreadableError"] | components["schemas"]["WorkspaceNotOpenedError"] | components["schemas"]["OpenUnderWayError"] | components["schemas"]["SwitchBrokenError"] | components["schemas"]["ConfirmationChangedError"] | components["schemas"]["CallerNotAllowedError"] | components["schemas"]["RequestTooLargeError"] | components["schemas"]["CursorStaleError"] | components["schemas"]["CursorMismatchError"] | components["schemas"]["QueryRefusedError"] | components["schemas"]["OperationUnknownError"] | components["schemas"]["AgentAccessOffError"] | components["schemas"]["AgentApplyNotYetError"] | components["schemas"]["BusyError"] | components["schemas"]["InternalError"];
+            error: components["schemas"]["ValidationFailedError"] | components["schemas"]["RouteNotFoundError"] | components["schemas"]["WorkspaceUnknownError"] | components["schemas"]["WorkspaceNotOpenError"] | components["schemas"]["WorkspaceNotReadyError"] | components["schemas"]["MirrorUnavailableError"] | components["schemas"]["MirrorNotUpdatedError"] | components["schemas"]["EngineQueueFullError"] | components["schemas"]["JobCancelledError"] | components["schemas"]["EngineStoppedError"] | components["schemas"]["EngineUnavailableError"] | components["schemas"]["ChangeOutcomeUnknownError"] | components["schemas"]["LedgerExternallyChangedError"] | components["schemas"]["LedgerChangingError"] | components["schemas"]["WritesPausedError"] | components["schemas"]["ChangeNotSavedError"] | components["schemas"]["AckRequiredError"] | components["schemas"]["AccountUnknownError"] | components["schemas"]["AckUnexpectedError"] | components["schemas"]["WriteRefusedUnintendedChangeError"] | components["schemas"]["WriteRefusedCheckFailedError"] | components["schemas"]["EncryptedFileNotEditableError"] | components["schemas"]["LedgerFileTooLargeError"] | components["schemas"]["PlanExpiredError"] | components["schemas"]["PlanUnknownError"] | components["schemas"]["PlanAlreadyConfirmedError"] | components["schemas"]["PreviewStaleError"] | components["schemas"]["TrailUnavailableError"] | components["schemas"]["ChangeNotFoundError"] | components["schemas"]["UnpromotedMutatorOnRealLedgerError"] | components["schemas"]["LedgerUnavailableError"] | components["schemas"]["WsConfigInvalidError"] | components["schemas"]["NewerWorkspaceError"] | components["schemas"]["RecoveryBlockedError"] | components["schemas"]["AppConfigInvalidError"] | components["schemas"]["NewerAppStateError"] | components["schemas"]["AppConfigUnreadableError"] | components["schemas"]["WorkspaceNotOpenedError"] | components["schemas"]["OpenUnderWayError"] | components["schemas"]["SwitchBrokenError"] | components["schemas"]["ConfirmationChangedError"] | components["schemas"]["CallerNotAllowedError"] | components["schemas"]["RequestTooLargeError"] | components["schemas"]["CursorStaleError"] | components["schemas"]["CursorMismatchError"] | components["schemas"]["QueryRefusedError"] | components["schemas"]["OperationUnknownError"] | components["schemas"]["AgentAccessOffError"] | components["schemas"]["AgentApplyNotYetError"] | components["schemas"]["BusyError"] | components["schemas"]["InternalError"];
             meta: components["schemas"]["Meta"];
         };
         /**
@@ -2048,6 +2237,26 @@ export interface components {
             /** Total */
             total: number | null;
         };
+        /**
+         * Party
+         * @description Who proposed or applied a change: the window, an outside agent or the assistant, with its name as it claimed it
+         *     and its conversation, if any.
+         */
+        Party: {
+            /** Client */
+            client: (string & {
+                readonly __ftBrand: 'UntrustedText';
+            }) | null;
+            /** Conversation */
+            conversation: (string & {
+                readonly __ftBrand: 'UntrustedText';
+            }) | null;
+            /**
+             * Kind
+             * @enum {string}
+             */
+            kind: "window" | "agent" | "assistant";
+        };
         /** @enum {string} */
         PausedReason: "unfinished_save" | "earlier_unfinished";
         /** PlanAlreadyConfirmedError */
@@ -2709,6 +2918,35 @@ export interface components {
             name: string;
             /** Path */
             path: string;
+        };
+        /** TrailUnavailableError */
+        TrailUnavailableError: {
+            /**
+             * Class
+             * @constant
+             */
+            class: "unavailable";
+            /**
+             * @description discriminator enum property added by openapi-typescript
+             * @enum {string}
+             */
+            code: "TRAIL_UNAVAILABLE";
+            /** Correlation Id */
+            correlation_id: string;
+            /** Data Safe */
+            data_safe: boolean;
+            /** Details */
+            details: null;
+            /** Issues */
+            issues: components["schemas"]["Issue"][];
+            /** Message */
+            message: string;
+            /** Next Step */
+            next_step: string;
+            /** Retry After Ms */
+            retry_after_ms: number | null;
+            /** Retryable */
+            retryable: boolean;
         };
         /**
          * TransactionBlock
@@ -3535,6 +3773,74 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["Envelope_Page_AccountItem__"];
+                };
+            };
+            /** @description An error, in the envelope (ARCHITECTURE.md §6). */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+        };
+    };
+    changes_apply: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                ws: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ApplyInput"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Envelope_Applied_"];
+                };
+            };
+            /** @description An error, in the envelope (ARCHITECTURE.md §6). */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+        };
+    };
+    changes_get: {
+        parameters: {
+            query: {
+                change_id: string;
+            };
+            header?: never;
+            path: {
+                ws: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Envelope_ChangeAnswer_"];
                 };
             };
             /** @description An error, in the envelope (ARCHITECTURE.md §6). */

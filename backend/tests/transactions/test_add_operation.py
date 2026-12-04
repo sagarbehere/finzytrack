@@ -26,7 +26,7 @@ import pytest
 from app.domain.errors import DomainError
 from app.platform.engine import PreviewDelta, PreviewEntry, PreviewError, PreviewPosting, PreviewSplice
 from app.platform.errors import ContractStepDetails, ErrorCode, WorkspaceNotReadyDetails, error
-from app.platform.plans import PlanId, PlannedFile, PreviewHash
+from app.platform.plans import NO_BINDING, Binding, PlanCaller, PlanId, PlannedFile, PreviewHash
 from app.workspaces.containers import WorkspaceContainer
 from app.workspaces.open_record import OpenedLedger
 from app.workspaces.writes import Previewed
@@ -104,6 +104,7 @@ class FakePreviews:
     answer: Previewed | DomainError = field(default_factory=kept)
     orders: list[tuple[str, OpenedLedger, int, str, dict[str, Any]]] = field(default_factory=lambda: [])
     ai: list[bool] = field(default_factory=lambda: [])
+    bindings: list[Binding] = field(default_factory=lambda: [])
 
     def preview(
         self,
@@ -114,9 +115,11 @@ class FakePreviews:
         request: Mapping[str, object],
         *,
         ai: bool = False,
+        binding: Binding = NO_BINDING,
     ) -> Previewed | DomainError:
         self.orders.append((key, ledger, generation, mutator, dict(request)))
         self.ai.append(ai)
+        self.bindings.append(binding)
         return self.answer
 
 
@@ -358,3 +361,31 @@ def test_a_preview_that_was_not_prepared_answers_its_refusal_and_nothing_else(
     got_status, code, _ = refusal(rig.post(dinner()))
     assert code == refused.code
     assert got_status == status
+
+
+# -- S0238: what the plan binds ----------------------------------------------------------------------------------------
+
+
+def test_the_plan_binds_the_operation_the_proposer_the_reason_and_the_summary(rig: AddRig) -> None:
+    """Shared-layer §2.4 item 2: the reason is bound with what was shown; it never reaches the engine."""
+    proposal(rig, dinner(reason="the user asked: add last night's dinner"))
+    [binding] = rig.previews.bindings
+    assert binding == Binding(
+        op="transactions.add@1",
+        proposer=PlanCaller("window"),
+        reason="the user asked: add last night's dinner",
+        summary="Add 1 transaction dated 2024-02-03 with 2 postings.",
+    )
+    assert "reason" not in rig.previews.orders[0][4]
+
+
+def test_no_reason_is_bound_as_none(rig: AddRig) -> None:
+    proposal(rig, dinner())
+    assert rig.previews.bindings[0].reason is None
+
+
+def test_a_reason_longer_than_the_text_bound_is_refused_and_nothing_is_planned(rig: AddRig) -> None:
+    status, code, _ = refusal(rig.post(dinner(reason="x" * 1001)))
+    assert (status, code) == (422, "VALIDATION_FAILED")
+    assert rig.previews.orders == []
+    proposal(rig, dinner(reason="x" * 1000))  # must pass

@@ -19,6 +19,7 @@ import pytest
 from app.ops.op import Caller, Op
 from app.ops.registry import Registry
 from app.platform.observability.events import Event, Field
+from app.platform.plans import Binding, PlanCaller
 from app.platform.state_registry import REGISTRY, StateEntry
 from app.query.surface import SurfaceColumn, SurfaceTable
 
@@ -32,7 +33,21 @@ CONTAINER_CALLS = frozenset({"frozenset", "tuple"})
 # registry's `Event` and `Field`, frozen dataclasses of strings, enums, frozensets and tuples of `Field`).
 # S0228: the operations kernel's records: an operation (`Op`), the caller, the registry (its own check runs when it is
 # made) and the generated mirror surface's tables and columns, each a frozen, slotted dataclass.
-RECORD_CALLS = frozenset({"StateEntry", "Event", "Field", "Op", "Caller", "Registry", "SurfaceTable", "SurfaceColumn"})
+# S0238: a plan's caller and binding (`app.platform.plans.PlanCaller`, `Binding`), frozen, slotted, of texts and tuples.
+RECORD_CALLS = frozenset(
+    {
+        "StateEntry",
+        "Event",
+        "Field",
+        "Op",
+        "Caller",
+        "Registry",
+        "SurfaceTable",
+        "SurfaceColumn",
+        "PlanCaller",
+        "Binding",
+    }
+)
 # In a class body, a per-instance default is not class state.
 CLASS_CALLS = frozenset({"field", "dataclasses.field"})
 # Memoizing decorators by their last name part, wherever imported from (functools, cachetools, ...).
@@ -371,6 +386,8 @@ def test_the_record_calls_are_frozen_slotted_dataclasses() -> None:
         "Registry": Registry,
         "SurfaceTable": SurfaceTable,
         "SurfaceColumn": SurfaceColumn,
+        "PlanCaller": PlanCaller,
+        "Binding": Binding,
     }
     assert set(records) == RECORD_CALLS
     for name, cls in records.items():

@@ -29,6 +29,12 @@ export const operations = {
   '/api/w/{ws}/ops/accounts.list': {
     get: { scope: 'ledger', writes: 'none' },
   },
+  '/api/w/{ws}/ops/changes.apply': {
+    post: { scope: 'ledger', writes: 'ledger' },
+  },
+  '/api/w/{ws}/ops/changes.get': {
+    get: { scope: 'ledger', writes: 'none' },
+  },
   '/api/w/{ws}/ops/ledger.errors': {
     get: { scope: 'ledger', writes: 'none' },
   },

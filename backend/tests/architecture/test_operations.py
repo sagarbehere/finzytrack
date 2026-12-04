@@ -105,6 +105,8 @@ def op_path(op: Op[Any, Any]) -> str:
 
 OPERATIONS = [
     "accounts.list",
+    "changes.apply",
+    "changes.get",
     "ledger.errors",
     "query.schema",
     "query.sql",
@@ -133,6 +135,8 @@ def test_the_lists_are_the_registrys() -> None:
     "name",
     [
         "accounts.list",
+        "changes.apply",
+        "changes.get",
         "ledger.errors",
         "query.schema",
         "query.sql",
@@ -167,6 +171,8 @@ def test_every_operation_has_its_http_route(name: str) -> None:
     "name",
     [
         "accounts.list",
+        "changes.apply",
+        "changes.get",
         "ledger.errors",
         "query.schema",
         "query.sql",
@@ -198,7 +204,10 @@ def test_every_operation_has_its_catalogue_entry_with_every_code_it_may_answer(n
             assert ref.startswith("#/$defs/"), ref
             assert ref.removeprefix("#/$defs/") in schema["$defs"], ref
     # queries (S0228) and, since S0236, a propose: read only (it writes nothing), not idempotent (a new plan each call)
-    assert entry["hints"] == {"read_only": True, "destructive": False, "idempotent": op.kind == "query"}
+    if op.kind == "apply":  # S0238: `changes.apply` writes the ledger; a repeat answers the same change
+        assert entry["hints"] == {"read_only": False, "destructive": True, "idempotent": True}
+    else:
+        assert entry["hints"] == {"read_only": True, "destructive": False, "idempotent": op.kind == "query"}
 
 
 def refs(node: Any) -> list[str]:

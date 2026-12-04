@@ -334,6 +334,7 @@ def _planted(rig: Rig, p: Previewed, extra: PlannedFile) -> Previewed:
     f = dataclasses.asdict(stored)
     f.pop("preview_hash")
     f["files"] = (*stored.files, extra)
+    f["binding"] = stored.binding  # S0238: kept as the record it is (`asdict` turned it into a dict)
     bad = new_plan(**f)
     rig.plans.add(bad)
     return dataclasses.replace(p, preview_hash=bad.preview_hash)

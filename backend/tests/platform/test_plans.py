@@ -10,6 +10,7 @@ from __future__ import annotations
 import dataclasses
 import threading
 from datetime import UTC, datetime, timedelta
+from typing import Any
 
 import pytest
 
@@ -214,7 +215,9 @@ def test_a_policy_with_no_room_is_refused(policy: dict[str, object]) -> None:
 
 def test_a_plan_holds_texts_and_hashes_never_entries() -> None:
     """INV-10 (ARCHITECTURE §2.5: "each plan holds texts and hashes, never entries"): every field of a plan and of its
-    files is a string, an int, an instant or a tuple of those."""
+    files is a string, an int, an instant or a tuple of those. Since S0238 a plan also holds its `Binding` (what the
+    propose showed) and each file its splices: plain records of the protocol's texts and numbers, never a loaded
+    ledger's entries (`test_a_plans_binding_holds_only_texts_numbers_and_their_records`)."""
     for f in dataclasses.fields(WritePlan):
         assert f.type in {
             "PlanId",
@@ -224,9 +227,28 @@ def test_a_plan_holds_texts_and_hashes_never_entries() -> None:
             "datetime",
             "tuple[PlannedFile, ...]",
             "tuple[str, ...]",
+            "Binding",
         }
     for f in dataclasses.fields(PlannedFile):
-        assert f.type == "str"
+        assert f.type in {"str", "tuple[PreviewSplice, ...]"}
+
+
+def test_a_plans_binding_holds_only_texts_numbers_and_their_records() -> None:
+    from app.platform.engine import PreviewDelta, PreviewEntry, PreviewPosting, PreviewSplice
+    from app.platform.plans import Binding, PlanCaller, SourceFile
+
+    plain = {"str", "int", "str | None", "tuple[str, ...]"}
+    records = (Binding, PlanCaller, SourceFile, PreviewDelta, PreviewEntry, PreviewPosting, PreviewSplice)
+    for record in records:
+        for f in dataclasses.fields(record):
+            assert f.type in plain | {
+                "PlanCaller",
+                "CallerKind",
+                "tuple[PreviewDelta, ...]",
+                "tuple[PreviewEntry, ...] | None",
+                "tuple[SourceFile, ...]",
+                "tuple[PreviewPosting, ...]",
+            }, (record.__name__, f.name, f.type)
 
 
 # -- S0117 round 1 -----------------------------------------------------------------------------------------------------
@@ -408,3 +430,223 @@ def test_a_file_is_large_when_its_bytes_now_or_its_new_text_pass_15_mb(pre_size:
     """S0120 (ADR-0008 amendment of 2026-11-15): larger than 15 MB (15,000,000 bytes), its bytes now or the
     candidate's in UTF-8; at the threshold it is not large."""
     assert is_large(pre_size, text) is large
+
+
+# -- S0238: the binding, the quotas per caller class, the claim ------------------------------------------------------
+
+from app.platform.engine import PreviewDelta, PreviewEntry, PreviewPosting, PreviewSplice  # noqa: E402
+from app.platform.plans import Binding, PlanCaller, SourceFile  # noqa: E402
+
+SPLICE = PreviewSplice(5, 5, "", "x\n", 5)
+ENTRY = PreviewEntry(
+    "k" * 64, "c" * 64, "2026-12-03", "*", "Bistro", "Dinner", (), (), (PreviewPosting("E:F", "1", "USD"),)
+)
+BOUND = Binding(
+    op="transactions.add@1",
+    proposer=PlanCaller("agent", "Claude", "c1"),
+    reason="lunch",
+    summary="Add 1 transaction.",
+    net_effect=(PreviewDelta("E:F", "USD", "1"),),
+    entries=(ENTRY,),
+    source_files=(SourceFile("/S/a.csv", "f" * 64),),
+)
+
+
+def bound(n: int = 1, workspace: str = "ws-1", **over: Any) -> WritePlan:
+    return plan(n, workspace, binding=dataclasses.replace(BOUND, **over))
+
+
+@pytest.mark.parametrize(
+    "over",
+    [
+        pytest.param({"op": "transactions.add@2"}, id="the operation"),
+        pytest.param({"proposer": PlanCaller("window")}, id="the proposer's kind"),
+        pytest.param({"proposer": PlanCaller("agent", "Other", "c1")}, id="the proposer's client"),
+        pytest.param({"proposer": PlanCaller("agent", "Claude", "c2")}, id="the proposer's conversation"),
+        pytest.param({"reason": "dinner"}, id="the reason"),
+        pytest.param({"reason": None}, id="no reason"),
+        pytest.param({"reason": ""}, id="an empty reason"),
+        pytest.param({"summary": "Add 2 transactions."}, id="the summary"),
+        pytest.param({"net_effect": (PreviewDelta("E:F", "USD", "2"),)}, id="the net effect"),
+        pytest.param({"net_effect": ()}, id="no net effect"),
+        pytest.param({"entries": None}, id="entries absent"),
+        pytest.param({"entries": ()}, id="no entries"),
+        pytest.param({"entries": (dataclasses.replace(ENTRY, payee="Other"),)}, id="an entry's payee"),
+        pytest.param({"entries": (dataclasses.replace(ENTRY, content_hash=None),)}, id="an entry's content hash"),
+        # S0238 round 1 (V3, F3): every field of an entry
+        pytest.param({"entries": (dataclasses.replace(ENTRY, key_digest="e" * 64),)}, id="an entry's key digest"),
+        pytest.param({"entries": (dataclasses.replace(ENTRY, date="2026-12-04"),)}, id="an entry's date"),
+        pytest.param({"entries": (dataclasses.replace(ENTRY, flag="!"),)}, id="an entry's flag"),
+        pytest.param({"entries": (dataclasses.replace(ENTRY, narration="Lunch"),)}, id="an entry's narration"),
+        pytest.param({"entries": (dataclasses.replace(ENTRY, tags=("trip",)),)}, id="an entry's tags"),
+        pytest.param({"entries": (dataclasses.replace(ENTRY, links=("bill-7",)),)}, id="an entry's links"),
+        pytest.param(
+            {"entries": (dataclasses.replace(ENTRY, postings=(PreviewPosting("E:F", "2", "USD"),)),)},
+            id="an entry's posting amount",
+        ),
+        pytest.param(
+            {"entries": (dataclasses.replace(ENTRY, postings=(PreviewPosting("E:G", "1", "USD"),)),)},
+            id="an entry's posting account",
+        ),
+        pytest.param(
+            {"entries": (dataclasses.replace(ENTRY, postings=(PreviewPosting("E:F", "1", "EUR"),)),)},
+            id="an entry's posting commodity",
+        ),
+        pytest.param({"source_files": ()}, id="no source file"),
+        pytest.param({"source_files": (SourceFile("/S/a.csv", "e" * 64),)}, id="a source file's hash"),
+    ],
+)
+def test_the_preview_hash_binds_everything_the_propose_showed(over: dict[str, Any]) -> None:
+    """Shared-layer §2.4 item 2; ADR-0033: what was seen is what is bound, the reason included."""
+    assert bound(**over).preview_hash != bound().preview_hash
+    assert bound(2).preview_hash == bound().preview_hash  # must pass: the id is not part of it
+
+
+def test_the_preview_hash_binds_each_files_splices() -> None:
+    with_splice = plan(files=(dataclasses.replace(FILE, splices=(SPLICE,)),))
+    assert with_splice.preview_hash != plan().preview_hash
+    moved = plan(files=(dataclasses.replace(FILE, splices=(dataclasses.replace(SPLICE, at=6),)),))
+    assert moved.preview_hash != with_splice.preview_hash
+
+
+def ai(n: int, workspace: str = "ws-1", **kw: Any) -> WritePlan:
+    return plan(n, workspace, binding=Binding(proposer=PlanCaller("agent")), **kw)
+
+
+def test_an_agents_plans_never_let_a_window_plan_go() -> None:
+    s = store(max_plans=4, ai_max_plans=4)
+    window = plan(100)
+    s.add(window)
+    for n in range(1, 10):
+        s.add(ai(n))
+    assert s.find("ws-1", "p100") is window
+    assert [s.find("ws-1", f"p{n}") is not None for n in range(1, 10)] == [False] * 5 + [True] * 4
+
+
+def test_the_windows_plans_never_let_an_agents_plan_go() -> None:
+    s = store(max_plans=2, ai_max_plans=2)
+    s.add(ai(100))
+    for n in range(1, 6):
+        s.add(plan(n))
+    assert s.find("ws-1", "p100") is not None
+    assert [s.find("ws-1", f"p{n}") is not None for n in range(1, 6)] == [False, False, False, True, True]
+
+
+def test_the_assistant_counts_with_the_agents() -> None:
+    s = store(ai_max_plans=1)
+    s.add(ai(1))
+    s.add(plan(2, binding=Binding(proposer=PlanCaller("assistant"))))
+    assert s.find("ws-1", "p1") is None
+    assert s.find("ws-1", "p2") is not None
+
+
+def test_each_class_has_its_own_byte_budget_and_keeps_its_newest() -> None:
+    s = store(max_text_bytes=100, ai_max_text_bytes=50)
+    s.add(sized(1, 90))
+    s.add(plan(2, files=(dataclasses.replace(FILE, path="/L/2.bean", text="y" * 40),), binding=BOUND))
+    s.add(plan(3, files=(dataclasses.replace(FILE, path="/L/3.bean", text="y" * 40),), binding=BOUND))
+    assert s.find("ws-1", "p1") is not None  # the window's 90 bytes stay: the agent's 80 are over its own 50
+    assert s.find("ws-1", "p2") is None
+    assert s.find("ws-1", "p3") is not None
+    s.add(plan(4, files=(dataclasses.replace(FILE, path="/L/4.bean", text="y" * 500),), binding=BOUND))
+    assert s.find("ws-1", "p4") is not None  # the newest is kept, alone over the budget
+    assert s.find("ws-1", "p3") is None
+    assert s.find("ws-1", "p1") is not None
+
+
+def test_the_default_ai_quota_is_four_plans_and_64_mb() -> None:
+    assert PlanPolicy().limits("ai") == (4, 64_000_000)
+    assert PlanPolicy().limits("window") == (4, 128_000_000)
+
+
+@pytest.mark.parametrize("policy", [{"ai_max_plans": 0}, {"ai_max_text_bytes": 0}])
+def test_an_ai_quota_with_no_room_is_refused(policy: dict[str, object]) -> None:
+    with pytest.raises(ValueError, match="room for one plan"):
+        PlanPolicy(**policy)  # pyright: ignore[reportArgumentType]
+
+
+def test_the_first_claim_wins_and_a_second_names_the_first() -> None:
+    s = store()
+    p = plan(1)
+    s.add(p)
+    assert s.claim("ws-1", "p1", "c-1") == "c-1"
+    assert s.claim("ws-1", "p1", "c-2") == "c-1"
+    assert s.change_of("ws-1", "p1") == ("c-1", p.preview_hash)
+    assert s.claim("ws-2", "p1", "c-3") is None  # another workspace's
+    assert s.claim("ws-1", "p9", "c-4") is None  # not held
+
+
+def test_a_claimed_plan_is_taken_only_by_its_claims_change() -> None:
+    s = store()
+    p = plan(1)
+    s.add(p)
+    s.claim("ws-1", "p1", "c-1")
+    assert s.take("ws-1", "p1") is None  # the confirm without a change
+    assert s.take("ws-1", "p1", "c-2") is None
+    assert s.take("ws-1", "p1", "c-1") is p
+    assert s.change_of("ws-1", "p1") == ("c-1", p.preview_hash)
+    assert s.change_of("ws-2", "p1") is None
+    assert s.fate("ws-1", "p1") == "used"
+
+
+def test_an_unclaimed_plan_is_not_taken_by_a_change() -> None:
+    s = store()
+    s.add(plan(1))
+    assert s.take("ws-1", "p1", "c-1") is None
+    assert s.take("ws-1", "p1") is not None
+    assert s.change_of("ws-1", "p1") is None  # the confirm of S0117 names no change
+
+
+def test_an_unclaim_frees_the_plan_for_a_new_apply() -> None:
+    s = store()
+    s.add(plan(1))
+    s.claim("ws-1", "p1", "c-1")
+    s.unclaim("ws-1", "p1", "c-other")  # another change's unclaim changes nothing
+    assert s.claim("ws-1", "p1", "c-2") == "c-1"
+    s.unclaim("ws-1", "p1", "c-1")
+    assert s.change_of("ws-1", "p1") is None
+    assert s.claim("ws-1", "p1", "c-2") == "c-2"
+
+
+def test_a_claimed_plan_let_go_loses_its_claim() -> None:
+    clock = MovingClock()
+    s = store(clock)
+    s.add(plan(1))
+    s.claim("ws-1", "p1", "c-1")
+    clock.at = T0 + timedelta(hours=1)
+    assert s.change_of("ws-1", "p1") is None
+    assert s.take("ws-1", "p1", "c-1") is None
+    assert s.fate("ws-1", "p1") == "gone"
+
+
+def test_a_taken_change_is_remembered_across_a_switch_and_bounded() -> None:
+    s = store(max_used=2)
+    for n in (1, 2, 3):
+        s.add(plan(n))
+        s.claim("ws-1", f"p{n}", f"c-{n}")
+        assert s.take("ws-1", f"p{n}", f"c-{n}") is not None
+    s.workspace_opened("ws-2")
+    assert s.change_of("ws-1", "p1") is None
+    assert s.change_of("ws-1", "p3") is not None
+
+
+def test_a_plan_an_apply_has_claimed_is_never_let_go_for_room() -> None:
+    """S0238 round 1 (SF3): the window applies an agent's plan (claimed, its save job queued), then an agent proposes
+    more: the claimed plan stays, and the oldest unclaimed one goes instead."""
+    s = store()
+    agent = Binding(proposer=PlanCaller("agent", "a", None))
+    s.add(plan(1, binding=agent))
+    assert s.claim("ws-1", "p1", "change-1") == "change-1"
+    for n in range(2, 7):
+        s.add(plan(n, binding=agent))
+    assert s.take("ws-1", "p1", "change-1") is not None
+    assert [s.find("ws-1", f"p{n}") is not None for n in range(2, 7)] == [False, False, True, True, True]
+
+
+def test_claimed_plans_over_the_byte_budget_stay_and_the_newest_is_kept() -> None:
+    s = store(max_text_bytes=100)
+    s.add(sized(1, 90))
+    s.claim("ws-1", "p1", "c-1")
+    s.add(sized(2, 90))
+    assert s.find("ws-1", "p1") is not None
+    assert s.find("ws-1", "p2") is not None  # the newest is always kept; only claimed plans are older

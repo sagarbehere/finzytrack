@@ -178,7 +178,10 @@ backend/src/app/
                  `WORKSPACE_NOT_READY {WARMING}` (engine-jobs §2, §7, §11, S0117)
     plans.py     write plans (texts and hashes, never entries), the preview hash and the bounded `PlanStore`
                  (TTL, count and bytes, the newest kept; a plan used once; a switch drops plans) (§2.5, S0117,
-                 S0120); `LARGE_FILE_BYTES`, the large-file tip's threshold
+                 S0120); `LARGE_FILE_BYTES`, the large-file tip's threshold; since S0238 the plan's `Binding` (what
+                 the propose showed, the reason included, all in the hash), quotas per caller class, an apply's claim
+    trail.py     the activity trail's port, its pending and outcome records and their strict codec (S0238;
+                 shared-layer §3)
     engine_jobs/create.py  the create job's work: one `create` op; after an engine death, a refusal or a bad
                  reply, the outcome read from disk by a fresh engine (`create_outcome`) and decided by the pure
                  `create_outcome` (engine-jobs §1, §8.2, S0080); create_text.py §11's texts for a create that did
@@ -199,7 +202,9 @@ backend/src/app/
                  app_files (the app-level files' bounded read, never through a link, and their whole-file
                  replace: a new temporary synced, renamed over, the folder synced, through the app folder's
                  checked descriptor; S0182; on Windows the same steps through the app folder held without
-                 delete sharing, the temporary renamed through its own handle, a share refused, S0185)
+                 delete sharing, the temporary renamed through its own handle, a share refused, S0185),
+                 trail_files (the activity trail's records in `local/<key>/activity/`: created once, never through
+                 a link, synced with their folders; POSIX only, S0238)
   mirror/        KERNEL, the read half (the build half is in the engine, below).
     files.py     the read-only open of a mirror file, checked to be one (header in rollback mode, no hot
                  journal, a well-formed `meta`; `mode=ro`, `query_only`; MirrorUnavailable) (S0052);
@@ -225,6 +230,9 @@ backend/src/app/
                  generation and hash, the acknowledgements, the plan's own checks and the promotion guard
                  (ADR-0014), then the save job (§9.2, S0117); `WorkspacePreviews`, a propose's preview for the open
                  workspace's container (S0236)
+    applies.py   `changes.apply`'s use case: the confirm's checks, a change id claimed for the plan, the trail's
+                 pending record before the save and its outcome after, a repeat answered from the trail; the
+                 change's status for `changes.get` (S0238)
     diff.py      a planned file's change as unified-diff hunks from protocol v3's splices (S0236)
     creation.py  a new workspace's `.finzytrack/` files for the create job: the manifest with a new lineage id
                  (engine-jobs §8.2, S0080); a copy's, with a new lineage id and the source root's name (S0081)
@@ -261,6 +269,8 @@ backend/src/app/
   transactions/  SLICE. Filter/list (exact account or subtree); add.py: `transactions.add`, the first propose
                  (S0236: the accounts checked against the mirror, INV-15; the `Proposal`); single-entry edit/delete (write stage 4,
                  @@, typed metadata merge), bulk edit, account statement with running balances, undo
+  changes/       SLICE (shared). `changes.apply`, the one apply, and `changes.get`, a change's status and record in
+                 the activity trail (S0238; shared-layer §2.4 item 4, §3); later `changes.list`, `propose_undo`
   importing/     SLICE. Import pipeline (ADR-0027): read -> adapt -> normalize -> resolve -> reconcile -> match ->
                  suggest; Draft sessions; matcher (bank and holdings reconciliation); categorizer;
                  RuleStore; commit via contract inserts. Adapter registry = importers + statement parsers
@@ -516,7 +526,7 @@ The core is stateless. **These are all the stateful parts of the backend, and no
 | Structured log (`EventLog`) | built by the composition root, one per launch, handed on as the `EventSink` (S0039) | one open file, no buffered lines; on disk `max_bytes × (backups + 1)` | kept until the process ends; registered in `platform/state_registry.py` |
 | Engine client (`EngineClient`) | `UserContainer` (one engine serves the user container, ADR-0054) | one engine process with three pipe threads (S0042) and a reaper thread (S0057), the previous engine until its group is drained, one request in flight, the last 200 stderr lines, one bytecode fill at a time, one supervision state holding at most 3 stop times (S0040) | `close()` with the container: it signals the engine's group and waits for the drain of the engines that are ending and for its own `engine.closed` line, at most the display delay (S0057, S0076, S0078); registered in `platform/state_registry.py` (S0035) |
 | Conversation store | `UserContainer`, keyed by (ws, thread) | TTL + LRU | ADR-0033 |
-| `PlanStore` (previews and AI proposals) | `UserContainer`, keyed by ws | TTL + count + bytes (the newest plan always kept); each plan holds texts and hashes, never entries | §4.2, §4.5; a switch drops the closed workspace's plans (ADR-0063). Built in S0117: `app.platform.plans.PlanStore` with `PlanPolicy` (15 minutes, 4 plans by default; since S0120 128 MB over the held plans' texts, the oldest let go first, the newest kept even alone over it), held by the composition root's `Wiring` and registered in `platform/state_registry.py`; the switch's calls are BL-0154 |
+| `PlanStore` (previews and AI proposals) | `UserContainer`, keyed by ws | TTL + count + bytes (the newest plan always kept); each plan holds texts and hashes, never entries | §4.2, §4.5; a switch drops the closed workspace's plans (ADR-0063). Built in S0117: `app.platform.plans.PlanStore` with `PlanPolicy` (15 minutes, 4 plans by default; since S0120 128 MB over the held plans' texts, the oldest let go first, the newest kept even alone over it), held by the composition root's `Wiring` and registered in `platform/state_registry.py`; the switch's calls are BL-0154. Since S0238 the window's plans and the AI callers' have their own count and byte budget (4 plans and 128 MB; 4 plans and 64 MB), an apply claims its plan, and a taken plan's change id is remembered; this session's changes in flight are `app.workspaces.applies.ChangeMemory` (256 ended ones kept) |
 | Open workspace (its registry key and a `switching` flag with the target) | `UserContainer` | one | ADR-0063; the gate behind `WORKSPACE_NOT_OPEN`; never a routing target (INV-28). Built in S0179: `app.workspaces.open_workspace.OpenWorkspace` over the table `app.workspaces.open_record` (the open or closing key and its mirror phase, or none open with this shut period's recover-all and the `switching` flag; the switch's target is held by the switch, BL-0154); registered in `platform/state_registry.py`. S0188: the switch's own holder `app.boot.switching.Switcher` (one switch at a time: its phase or how the latest ended, its recover-all ticket, one thread per switch), registered too |
 | Workspace registry (`workspaces.json`) | `UserContainer` | one registry read from the file, at most `MAX_REGISTRY_BYTES` (1 MiB; a change that would exceed it is refused) | ADR-0017, ADR-0019; the gate resolves `{ws}` in it (INV-28). Built in S0182: `app.workspaces.registry.WorkspaceRegistry` over the pure format `app.workspaces.format.registry`, written by `app.platform.adapters.app_files`; a newer or damaged file refuses every change (INV-17) and stops the boot in the app's own phase (S0183); registered in `platform/state_registry.py` |
 | The boot's state (`app.boot.sequence.Boot`, S0173) | `UserContainer` | one published state (`Recovering`, then one `Ended`) and one boot thread, which ends once the boot's recover-all has answered and the target is probed | replaced once at the boot's end; registered in `platform/state_registry.py` |

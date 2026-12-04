@@ -61,7 +61,9 @@ from app.platform.errors import (
     WritesPausedDetails,
     error,
 )
+from app.platform.plans import NO_BINDING, Binding, PlanCaller
 from app.workspaces.access import WorkspaceKey
+from app.workspaces.applies import Applied, ChangeStatus
 from app.workspaces.open_record import OpenedLedger
 from app.workspaces.writes import Previewed
 
@@ -81,7 +83,25 @@ class Previews(Protocol):
         request: Mapping[str, object],
         *,
         ai: bool = False,
+        binding: Binding = NO_BINDING,
     ) -> Previewed | DomainError: ...
+
+
+class Applies(Protocol):
+    """How the open workspace's apply saves a kept plan and tells a change's status (`app.workspaces.applies.
+    WorkspaceApplies`; a fake in tests)."""
+
+    def apply(
+        self,
+        key: str,
+        ledger: OpenedLedger,
+        plan_id: str,
+        preview_hash: str,
+        acknowledged: frozenset[str],
+        applier: PlanCaller,
+    ) -> Applied | DomainError: ...
+
+    def status(self, key: str, change_id: str) -> ChangeStatus | DomainError: ...
 
 
 class Registered(Protocol):
@@ -224,18 +244,43 @@ class WorkspaceContainer:
     checks: Checks | None = None
     joined: CheckJoin = field(default_factory=CheckJoin)
     previews: Previews | None = None
+    applies: Applies | None = None
 
     def preview(
-        self, generation: int, mutator: str, request: Mapping[str, object], *, ai: bool = False
+        self,
+        generation: int,
+        mutator: str,
+        request: Mapping[str, object],
+        *,
+        ai: bool = False,
+        binding: Binding = NO_BINDING,
     ) -> Previewed | DomainError:
         """Plan `mutator`'s `request` on the published generation `generation` of this open's ledger and keep the plan
         (S0236; `app.workspaces.writes.WorkspacePreviews`): the kept plan, or the refusal. Blocking: it waits for the
         engine's job; run it on a worker thread (EP-25). A container built without its ledger or its previews is a
         wiring bug (`NoOpenedLedger`, `INTERNAL`). `ai`: an agent's or the assistant's propose, which waits behind at
-        most one other's and is otherwise answered `BUSY` (`WorkspacePreviews`)."""
+        most one other's and is otherwise answered `BUSY` (`WorkspacePreviews`). `binding`: what the propose shows,
+        bound into the plan's preview hash (S0238)."""
         if self.ledger is None or self.previews is None:
             raise NoOpenedLedger(self.key)
-        return self.previews.preview(self.key, self.ledger, generation, mutator, request, ai=ai)
+        return self.previews.preview(self.key, self.ledger, generation, mutator, request, ai=ai, binding=binding)
+
+    def apply(
+        self, plan_id: str, preview_hash: str, acknowledged: frozenset[str], applier: PlanCaller
+    ) -> Applied | DomainError:
+        """Apply a kept plan of this open and wait for its save (S0238; `app.workspaces.applies.WorkspaceApplies`):
+        the change's id and status, or the refusal. Blocking: run it on a worker thread (EP-25). A container built
+        without its ledger or its applies is a wiring bug (`NoOpenedLedger`, `INTERNAL`)."""
+        if self.ledger is None or self.applies is None:
+            raise NoOpenedLedger(self.key)
+        return self.applies.apply(self.key, self.ledger, plan_id, preview_hash, acknowledged, applier)
+
+    def change(self, change_id: str) -> ChangeStatus | DomainError:
+        """A change's status in this workspace's trail, or `CHANGE_NOT_FOUND` (S0238; blocking file reads: a worker
+        thread)."""
+        if self.applies is None:
+            raise NoOpenedLedger(self.key)
+        return self.applies.status(self.key, change_id)
 
     def pinned(self) -> PinnedRead | MirrorUnavailable:
         """One read of the open workspace's mirror (S0230, the architecture read's T8): the generation `current.db`
@@ -314,7 +359,7 @@ class WorkspaceSlot:
     """The user container's one workspace container, kept in step with the open-workspace record as its listener
     (`app.workspaces.open_workspace.Listener`; the module's docstring)."""
 
-    __slots__ = ("_app_cache", "_checks", "_current", "_floors", "_lock", "_previews")
+    __slots__ = ("_app_cache", "_applies", "_checks", "_current", "_floors", "_lock", "_previews")
 
     def __init__(
         self,
@@ -322,13 +367,15 @@ class WorkspaceSlot:
         floors: GenerationFloors,
         checks: Checks | None = None,
         previews: Previews | None = None,
+        applies: Applies | None = None,
     ) -> None:
-        """`checks`: how a focus check runs (S0205); `previews`: how a propose plans (S0236). None (tests of the slot
-        alone): its containers refuse a check or a propose."""
+        """`checks`: how a focus check runs (S0205); `previews`: how a propose plans (S0236); `applies`: how an apply
+        saves and a change's status is read (S0238). None (tests of the slot alone): its containers refuse them."""
         self._app_cache = app_cache
         self._floors = floors
         self._checks = checks
         self._previews = previews
+        self._applies = applies
         self._current: WorkspaceContainer | None = None
         self._lock = threading.Lock()
 
@@ -343,7 +390,13 @@ class WorkspaceSlot:
                 raise SecondWorkspaceContainer(key)
             folder = mirror_dir(self._app_cache, key)
             self._current = WorkspaceContainer(
-                WorkspaceKey(key), folder, self._floors, ledger, self._checks, previews=self._previews
+                WorkspaceKey(key),
+                folder,
+                self._floors,
+                ledger,
+                self._checks,
+                previews=self._previews,
+                applies=self._applies,
             )
 
     def workspace_closing(self) -> None:

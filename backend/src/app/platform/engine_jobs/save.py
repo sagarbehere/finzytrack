@@ -259,12 +259,14 @@ def save_outcome(facts: OutcomeFacts, *, gated: bool) -> SaveValue:
             return _not_done(ErrorCode.ENGINE_STOPPED, EngineStoppedDetails(reason="crashed"))
 
 
-def save_work(request: SaveRequest, *, queue_rebuild: QueueRebuild | None = None) -> Work:
+def save_work(request: SaveRequest, *, queue_rebuild: QueueRebuild | None = None, job: str | None = None) -> Work:
     """The work of a save job; `queue_rebuild` is told what to rebuild after a save that landed, and after the gate
-    refused it `mirror_stale` (BL-0255)."""
+    refused it `mirror_stale` (BL-0255). `job`: this save's job part of its record name (`new_job_name()`, made by the
+    caller when it records the name first: the activity trail's journal tag, S0238); a new one when None. One work
+    runs one save, so a name is never given to two."""
 
     def work(ctx: JobContext) -> WorkResult:
-        return _Run(ctx, request, queue_rebuild).run()
+        return _Run(ctx, request, queue_rebuild, job).run()
 
     return work
 
@@ -279,11 +281,13 @@ def submit_save(jobs: EngineJobs, workspace: str, request: SaveRequest, *, clock
 
 
 class _Run:
-    def __init__(self, ctx: JobContext, request: SaveRequest, queue_rebuild: QueueRebuild | None = None) -> None:
+    def __init__(
+        self, ctx: JobContext, request: SaveRequest, queue_rebuild: QueueRebuild | None = None, job: str | None = None
+    ) -> None:
         self._ctx = ctx
         self._r = request
         self._queue_rebuild = queue_rebuild
-        self._job = new_job_name()  # this save's name: the save and its outcome read use it (§6.5, §6.6)
+        self._job = job or new_job_name()  # this save's name: the save and its outcome read use it (§6.5, §6.6)
         self.gated = False
         self.committed = False
 

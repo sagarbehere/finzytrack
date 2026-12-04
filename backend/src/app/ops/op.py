@@ -28,6 +28,7 @@ from typing import TYPE_CHECKING, Final, Literal
 from pydantic import BaseModel
 
 from app.platform.errors import ErrorCode
+from app.platform.plans import PlanCaller
 
 if TYPE_CHECKING:
     from app.ops.context import OpContext
@@ -81,6 +82,10 @@ class Caller:
     kind: CallerKind
     client: str | None = None
     conversation: str | None = None
+
+    def as_plan(self) -> PlanCaller:
+        """The caller as a plan and the activity trail keep it (S0238)."""
+        return PlanCaller(self.kind, self.client, self.conversation)
 
 
 class NoInput(BaseModel, frozen=True, extra="forbid"):

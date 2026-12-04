@@ -100,6 +100,7 @@ from app.boot.listing import WorkspaceLister
 from app.boot.opening import BootOpener, boot_target
 from app.boot.sequence import Boot, current_workspace
 from app.boot.switching import Switcher
+from app.changes import operations as changes
 from app.domain.text import UntrustedText
 from app.ops.registry import Registry
 from app.platform.adapters.app_files import ReplaceFailedError, remove_app_file, replace_app_file
@@ -117,6 +118,7 @@ from app.platform.adapters.engine_client import (
 from app.platform.adapters.engine_lock import engine_lock_path, wait_engine_lock
 from app.platform.adapters.ids import Uuid7Ids
 from app.platform.adapters.instance_lock import InstanceLock, take_instance_lock
+from app.platform.adapters.trail_files import TrailFiles
 from app.platform.agent_access import agents_allowed
 from app.platform.clock import Clock, FrozenClock
 from app.platform.engine import EngineEnd
@@ -141,6 +143,7 @@ from app.query import operations as query
 from app.status import operations as status
 from app.transactions import operations as transactions
 from app.workspaces.access import Current
+from app.workspaces.applies import ChangeMemory, WorkspaceApplies
 from app.workspaces.containers import Checks, GenerationFloors, WorkspaceContainer, WorkspaceSlot
 from app.workspaces.format.registry import REGISTRY_FILE
 from app.workspaces.open_record import Refused
@@ -180,6 +183,7 @@ class UserContainer:
     engine: EngineClient  # `/health`'s live engine status (BL-0094)
     jobs: EngineJobs
     plans: PlanStore
+    changes: ChangeMemory  # this session's applies in flight (S0238), held by the open's apply service too
     registry: WorkspaceRegistry
     workspaces: OpenWorkspace  # the open-workspace record, the API's workspace gate (S0179)
     floors: GenerationFloors  # the highest generation number seen per workspace this session (BL-0126)
@@ -202,7 +206,9 @@ class UserContainer:
         return current_workspace(self.boot, self.workspaces)
 
 
-REGISTRY = Registry(status.OPERATIONS + query.OPERATIONS + accounts.OPERATIONS + transactions.OPERATIONS)
+REGISTRY = Registry(
+    status.OPERATIONS + query.OPERATIONS + accounts.OPERATIONS + transactions.OPERATIONS + changes.OPERATIONS
+)
 """Every operation the product serves (S0228; shared-layer §2.2): one explicit tuple of each slice's declarations,
 checked once at import (`app.ops.registry`). A slice adds its `OPERATIONS` here."""
 
@@ -384,7 +390,13 @@ def build_user_container(args: Args, folder: AppFolder, log: EventSink, app_vers
     ids = Uuid7Ids()
     services = WriteServices(jobs, plans, clock, ids, args.session_id or new_session_id())
     previews = WorkspacePreviews(services, args.app_local_data.resolve(), args.app_cache.resolve())
-    slot = WorkspaceSlot(args.app_cache.resolve(), floors, checks, previews)  # the folder the engine publishes under
+    # S0238: each open's container applies a kept plan with its record in the activity trail (`app.workspaces.
+    # applies`); no workspace carries a test-copy mark before M3 (`no_mark`): nothing is saved before S-W2's promotion
+    changes = ChangeMemory()
+    applies = WorkspaceApplies(
+        services, TrailFiles(folder), changes, args.app_local_data.resolve(), args.app_cache.resolve()
+    )
+    slot = WorkspaceSlot(args.app_cache.resolve(), floors, checks, previews, applies)  # the engine publishes under it
     workspaces = OpenWorkspace(
         registry, (jobs, plans, slot), app_problem=app_problem is not None, guard=jobs.check_announcer
     )
@@ -435,6 +447,7 @@ def build_user_container(args: Args, folder: AppFolder, log: EventSink, app_vers
         engine=engine,
         jobs=jobs,
         plans=plans,
+        changes=changes,
         registry=registry,
         workspaces=workspaces,
         floors=floors,
