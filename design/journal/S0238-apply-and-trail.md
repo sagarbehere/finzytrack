@@ -68,6 +68,7 @@ Written at base 3c43d255 before any edit (PROCESS.md §3 step 2), after `orient`
 - **A folder that cannot be opened is "cannot tell"** (round 1, V1/F1/SF1): only a missing folder or record file is "no record".
 - **A claimed plan is never let go for room** (round 1, SF3): a class holds at most its count plus its claimed plans (claims are at most the queue's jobs).
 - **`PLAN_ALREADY_CONFIRMED` left `changes.apply`'s declared codes** (round 1, V5): a used or claimed plan is answered from its change first, and the second look after the checks covers a take meanwhile (`test_an_apply_whose_plan_another_apply_took_meanwhile_answers_that_change`); only the S0117 confirm (no route) leaves a plan used without a change.
+- **`trail.AMOUNT` is a reviewed site of the concept counter** (round 1; `scripts/concept_counters.REVIEWED`): the shape a record's amount must have to reach an agent bare as `Money`; no number is read from it (the meta-test caught the shape).
 - **The `apply()` factory is dropped** (round 1, V7): `changes.apply` is declared as an `Op` (the globals scan trusts `Op` records, not a factory's call).
 
 ## Hand-off (PROCESS.md §3 step 4; ADR-0057)
