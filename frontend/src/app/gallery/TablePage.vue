@@ -7,6 +7,9 @@
 // "Change the filter" changes the route's query (the read key), which asks nothing; "Make an unsaved edit" holds an
 // unsaved edit, so leaving the page asks first. The state buttons put the read in a state through QueryState's table
 // mode (S0233): loading, empty, reading again, a failed re-read.
+// S0224 (focus restore): the page's keys `x` (drop this row: the data read again without it), `l` (the same in a
+// moment, to open the ⋯ menu first) and `g` (the same rows read again, as a stale cursor's restart gives them), and
+// the ⋯ menu's "Delete…", which asks first and gives the dialog's focus back through the table's `activeCell()`.
 import { computed, ref, shallowRef, useTemplateRef } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 
@@ -16,6 +19,7 @@ import QueryState from '../../components/app/QueryState.vue'
 import DataTable from '../../components/app/table/DataTable.vue'
 import type { RowMenuItem } from '../../components/app/table/RowMenu.vue'
 import type { TableBlock } from '../../components/app/table/types'
+import { useConfirm } from '../../components/app/useConfirm'
 import { useQueryState, type QueryLike } from '../../components/app/useQueryState'
 import { useUnsavedGuard } from '../../components/app/useUnsavedGuard'
 import { Button } from '../../components/ui/button'
@@ -98,17 +102,67 @@ function focusFilter(): void {
   if (el instanceof HTMLElement) el.focus()
 }
 const rowLabel = (b: Txn) => `${b.payee}, ${b.date}`
+
+// S0224: rows that leave the data, by the page's keys and the menu's "Delete…".
+const table = useTemplateRef<{ activeCell(): HTMLElement | null }>('table')
+const reads = ref(0)
+function drop(b: Txn): void {
+  data.value = blocks.value.filter((x) => x.block.n !== b.n)
+}
+const confirm = useConfirm()
+async function askDelete(b: Txn): Promise<void> {
+  const yes = await confirm(
+    { title: 'Delete this transaction?', body: rowLabel(b), action: 'Delete', destructive: true },
+    { returnFocus: () => table.value?.activeCell() ?? null },
+  )
+  if (yes) drop(b)
+}
 const rowMenu = (b: Txn): readonly RowMenuItem[] => [
   { label: 'Show details', keys: { key: 'o' }, run: () => (opened.value = `details #${String(b.n)}`) },
   { label: 'Show in Activity', keys: { key: 'h' }, run: () => (opened.value = `activity #${String(b.n)}`) },
-  { label: 'Delete', disabled: true, run: () => undefined },
+  {
+    label: 'Delete…',
+    run: () => {
+      void askDelete(b)
+    },
+  },
 ]
 const keyFor = (what: string, key: string) => ({
   key: { key },
   label: what === 'details' ? 'Show details' : 'Show in Activity',
   run: ({ block }: { block: Txn | null }) => (opened.value = block === null ? 'none' : `${what} #${String(block.n)}`),
 })
-const keys = [keyFor('details', 'o'), keyFor('activity', 'h')]
+const keys = [
+  keyFor('details', 'o'),
+  keyFor('activity', 'h'),
+  {
+    key: { key: 'x' },
+    label: 'Drop this row',
+    run: ({ block }: { block: Txn | null }) => {
+      if (block !== null) drop(block)
+    },
+  },
+  {
+    key: { key: 'l' },
+    label: 'Drop this row in a moment',
+    run: ({ block }: { block: Txn | null }) => {
+      if (block !== null)
+        setTimeout(() => {
+          drop(block)
+        }, 1000)
+    },
+  },
+  {
+    key: { key: 'g' },
+    label: 'Read the same rows again',
+    run: () => {
+      // a new array holding the same block objects, as Vue Query's structural sharing gives a read that found the
+      // same rows (a stale cursor's restart, a refetch); "New data" makes every block a new object (BL-0403)
+      reads.value += 1
+      data.value = [...blocks.value]
+    },
+  },
+]
 </script>
 
 <template>
@@ -122,7 +176,8 @@ const keys = [keyFor('details', 'o'), keyFor('activity', 'h')]
       <Button variant="ghost" size="sm" @click="showData">Data</Button>
       <Button variant="outline" size="sm" :aria-pressed="dirty" @click="dirty = !dirty">Make an unsaved edit</Button>
       <span class="text-muted-foreground text-sm">
-        Opened: <output id="opened">{{ opened }}</output> · Selected: <output id="selected">{{ selected }}</output>
+        Opened: <output id="opened">{{ opened }}</output> · Selected: <output id="selected">{{ selected }}</output> ·
+        Read again: <output id="reads">{{ reads }}</output>
       </span>
     </div>
     <!-- the last controls before the table: Tab from "Change the filter" enters the table -->
@@ -135,6 +190,7 @@ const keys = [keyFor('details', 'o'), keyFor('activity', 'h')]
     <QueryState :state="state" noun="transactions" :columns="COLUMNS.length" table class="min-h-0 flex-1">
       <template #table>
         <DataTable
+          ref="table"
           class="min-h-0 flex-1"
           label="Transactions"
           :columns="COLUMNS"

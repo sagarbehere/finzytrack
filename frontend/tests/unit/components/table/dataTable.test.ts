@@ -1,8 +1,8 @@
 // [INV-33] [L9-15] The DataTable in row mode, mounted (S0223; A-transactions.md Part B, B.1.4-B.1.5, B.1.13): one
 // `<tbody>` per block with the block's cells spanning its lines; one Tab stop; the active row kept by id across new
-// data and cleared (with no focus move) when its id is gone; the keys it uses marked handled and the shell's left
-// alone; a selection cleared when the read changes (T2); ⌘C through the port, its toast exactly what was written (T3);
-// a block mutated in place throws (O3); and P3: a key press redraws no other block.
+// data and, when its id is gone, moved to the neighbour row (S0224, below); the keys it uses marked handled and the
+// shell's left alone; a selection cleared when the read changes (T2); ⌘C through the port, its toast exactly what was
+// written (T3); a block mutated in place throws (O3); and P3: a key press redraws no other block.
 import { mount, type VueWrapper } from '@vue/test-utils'
 import { afterAll, afterEach, beforeAll, describe, expect, it } from 'vitest'
 import { defineComponent, h, nextTick, ref, type DefineComponent } from 'vue'
@@ -35,6 +35,7 @@ function mountTable(
   port: Partial<TablePort> = {},
   registry: KeyRegistry | null = null,
   slots: Record<string, () => unknown> = {},
+  errors: unknown[] | null = null,
 ): Mounted {
   const copied: string[] = []
   const renders: string[] = []
@@ -69,7 +70,10 @@ function mountTable(
   const wrapper = mount(Host, {
     attachTo: document.body,
     props: { tableProps: base },
-    global: { provide: { [RENDER_PROBE as symbol]: (id: string) => renders.push(id) } },
+    global: {
+      provide: { [RENDER_PROBE as symbol]: (id: string) => renders.push(id) },
+      ...(errors === null ? {} : { config: { errorHandler: (e: unknown) => void errors.push(e) } }),
+    },
   })
   return { wrapper, base, copied, renders }
 }
@@ -171,7 +175,7 @@ describe('one Tab stop, kept by id', () => {
     expect(tabStops(wrapper)[0]?.element).toBe(focused)
   })
 
-  it('a gone id clears the position and moves no focus (the neighbour rule is S0224’s)', async () => {
+  it('a gone id moves the Tab stop to the neighbour and, with focus elsewhere, moves no focus (S0224)', async () => {
     const { wrapper, base } = mountTable()
     await settle()
     const outside = document.createElement('button')
@@ -187,7 +191,8 @@ describe('one Tab stop, kept by id', () => {
     await settle()
     expect(active()).toBe(outside)
     expect(tabStops(wrapper)).toHaveLength(1)
-    expect(tabStops(wrapper)[0]?.element.closest('tbody')?.textContent).toContain('2026-11-01')
+    // the block now at the old index (1): t2, dated 2026-11-03
+    expect(tabStops(wrapper)[0]?.element.closest('tbody')?.textContent).toContain('2026-11-03')
   })
 })
 
@@ -593,5 +598,190 @@ describe('S0233: the page’s keys and the `?` group "This table"', () => {
       const keys = [{ key: chord, label: 'Shadow', run: () => undefined }]
       expect(() => mountTable({ keys }, {}, shellRegistry()), JSON.stringify(chord)).toThrow(/DataTable: the page key/)
     }
+  })
+})
+
+describe('S0224: focus restore by row id (B.1.5; the neighbour rule, B.1.16 Q2)', () => {
+  const without = (...gone: string[]) => makeBlocks(20).filter((b) => !gone.includes(b.id))
+  const tbodyOf = (el: Element | null) => el?.closest('tbody') ?? null
+  const isBlock = (el: Element | null, id: string) => tbodyOf(el)?.id.endsWith(`-b-${encodeURIComponent(id)}`) === true
+  /** Focuses block `n` (0-based) by keys from the first. */
+  async function focusBlock(wrapper: VueWrapper, n: number): Promise<void> {
+    const first = tabStops(wrapper)[0]?.element as HTMLElement
+    first.focus()
+    for (let i = 0; i < n; i++) {
+      key(active() as HTMLElement, { key: 'ArrowDown' })
+      await settle()
+    }
+  }
+  const table = (w: VueWrapper) =>
+    (w.findComponent(DataTable as never) as VueWrapper).vm as unknown as { activeCell(): HTMLElement | null }
+
+  it('the focused row leaves the data: focus goes to the row now at its place', async () => {
+    const { wrapper, base } = mountTable()
+    await settle()
+    await focusBlock(wrapper, 2)
+    expect(isBlock(active(), 't2')).toBe(true)
+    await wrapper.setProps({ tableProps: { ...base, blocks: without('t2') } })
+    await settle()
+    expect(isBlock(active(), 't3')).toBe(true)
+    expect(active()?.getAttribute('tabindex')).toBe('0')
+    expect(tabStops(wrapper)).toHaveLength(1)
+  })
+  it('the focused last row leaves: focus goes to the new last row', async () => {
+    const blocks = makeBlocks(4)
+    const { wrapper, base } = mountTable({ blocks, total: 4 })
+    await settle()
+    await focusBlock(wrapper, 3)
+    await wrapper.setProps({ tableProps: { ...base, blocks: blocks.slice(0, 2) } })
+    await settle()
+    expect(isBlock(active(), 't1')).toBe(true)
+  })
+  it('two changes before a render restore from the first position (t1 then t2 gone: t3)', async () => {
+    const { wrapper, base } = mountTable()
+    await settle()
+    await focusBlock(wrapper, 1)
+    void wrapper.setProps({ tableProps: { ...base, blocks: without('t1') } })
+    await wrapper.setProps({ tableProps: { ...base, blocks: without('t1', 't2') } })
+    await settle()
+    expect(isBlock(active(), 't3')).toBe(true)
+  })
+  it('remapFocus: a save that rewrote the id keeps focus on the same transaction', async () => {
+    const moved = makeBlocks(20).map((b) => (b.id === 't1' ? { ...b, id: 'rewritten' } : b))
+    const seen: string[] = []
+    const remapFocus = (old: string) => {
+      seen.push(old)
+      return old === 't1' ? 'rewritten' : null
+    }
+    const { wrapper, base } = mountTable({ remapFocus })
+    await settle()
+    await focusBlock(wrapper, 1)
+    await wrapper.setProps({
+      tableProps: {
+        ...base,
+        remapFocus,
+        blocks: [...moved.slice(0, 1), ...moved.slice(2, 9), moved[1], ...moved.slice(9)],
+      },
+    })
+    await settle()
+    expect(seen).toEqual(['t1'])
+    expect(isBlock(active(), 'rewritten')).toBe(true)
+  })
+  it('remapFocus naming an id the data lacks, or null, falls back to the neighbour', async () => {
+    for (const answer of ['nowhere', null]) {
+      const remapFocus = () => answer
+      const { wrapper, base } = mountTable({ remapFocus })
+      await settle()
+      await focusBlock(wrapper, 1)
+      await wrapper.setProps({ tableProps: { ...base, remapFocus, blocks: without('t1') } })
+      await settle()
+      expect(isBlock(active(), 't2'), String(answer)).toBe(true)
+      wrapper.unmount()
+    }
+  })
+  it('a remapFocus that throws: the neighbour still gets focus and the error is not swallowed', async () => {
+    const errors: unknown[] = []
+    const remapFocus = () => {
+      throw new Error('page bug')
+    }
+    const { wrapper, base } = mountTable({ remapFocus }, {}, null, {}, errors)
+    await settle()
+    await focusBlock(wrapper, 1)
+    await wrapper.setProps({ tableProps: { ...base, remapFocus, blocks: without('t1') } })
+    await settle()
+    expect(isBlock(active(), 't2')).toBe(true)
+    expect(String(errors[0])).toContain('page bug')
+  })
+  it('no block left while focused: focus goes to the table’s region, which is no Tab stop', async () => {
+    const { wrapper, base } = mountTable()
+    await settle()
+    await focusBlock(wrapper, 1)
+    await wrapper.setProps({ tableProps: { ...base, blocks: [] } })
+    await settle()
+    expect(active()?.getAttribute('role')).toBe('region')
+    expect(active()?.getAttribute('tabindex')).toBe('-1')
+    expect(active()?.getAttribute('aria-label')).toBe('Transactions')
+  })
+  it('must not pass: no block left while focus is elsewhere moves no focus', async () => {
+    const { wrapper, base } = mountTable()
+    await settle()
+    await focusBlock(wrapper, 1)
+    const outside = document.createElement('button')
+    document.body.append(outside)
+    outside.focus()
+    await wrapper.setProps({ tableProps: { ...base, blocks: [] } })
+    await settle()
+    expect(active()).toBe(outside)
+  })
+  it('the ⋯ menu open on a row that leaves: the menu closes and focus goes to the neighbour', async () => {
+    const rowMenu = () => [{ label: 'Details', run: () => undefined }]
+    const { wrapper, base } = mountTable({ rowMenu })
+    await settle()
+    await focusBlock(wrapper, 1)
+    key(active() as HTMLElement, { key: '.' })
+    await settle()
+    expect(document.querySelector('[role="menu"]')).not.toBeNull()
+    expect(tbodyOf(active())).toBeNull()
+    await wrapper.setProps({ tableProps: { ...base, rowMenu, blocks: without('t1') } })
+    await settle()
+    expect(document.querySelector('[role="menu"]')).toBeNull()
+    expect(isBlock(active(), 't2')).toBe(true)
+  })
+  it('the ⋯ menu open on the last row left: the menu closes and focus goes to the region, not the page', async () => {
+    const rowMenu = () => [{ label: 'Details', run: () => undefined }]
+    const blocks = makeBlocks(1)
+    const { wrapper, base } = mountTable({ rowMenu, blocks, total: 1 })
+    await settle()
+    await focusBlock(wrapper, 0)
+    key(active() as HTMLElement, { key: '.' })
+    await settle()
+    expect(document.querySelector('[role="menu"]')).not.toBeNull()
+    await wrapper.setProps({ tableProps: { ...base, rowMenu, blocks: [] } })
+    await settle()
+    expect(document.querySelector('[role="menu"]')).toBeNull()
+    expect(active()?.getAttribute('role')).toBe('region')
+  })
+  it('activeCell(): a dialog’s return target, the neighbour once its row went (focus was in the dialog)', async () => {
+    const { wrapper, base } = mountTable()
+    await settle()
+    await focusBlock(wrapper, 1)
+    expect(table(wrapper).activeCell()).toBe(active())
+    const dialog = document.createElement('button')
+    document.body.append(dialog)
+    dialog.focus()
+    await wrapper.setProps({ tableProps: { ...base, blocks: without('t1') } })
+    await settle()
+    expect(active()).toBe(dialog)
+    const cell = table(wrapper).activeCell()
+    expect(isBlock(cell, 't2')).toBe(true)
+    expect(cell?.getAttribute('tabindex')).toBe('0')
+  })
+  it('P9 (the table’s half): new data with the same ids keeps the active row, its focus and the scroll offset', async () => {
+    const { wrapper, base } = mountTable({ blocks: makeBlocks(200), total: 200 })
+    await settle()
+    const region = wrapper.find('[role="region"]').element as HTMLElement
+    await focusBlock(wrapper, 3)
+    const focused = active()
+    region.scrollTop = 220
+    await settle()
+    await wrapper.setProps({ tableProps: { ...base, blocks: makeBlocks(200), total: 200 } })
+    await settle()
+    expect(active()).toBe(focused)
+    expect(region.scrollTop).toBe(220)
+    expect(wrapper.find('[role="alert"]').exists()).toBe(false)
+  })
+  it('a restore never scrolls: the neighbour is drawn where it is (pinned), the view stays', async () => {
+    const { wrapper, base } = mountTable({ blocks: makeBlocks(200), total: 200 })
+    await settle()
+    const region = wrapper.find('[role="region"]').element as HTMLElement
+    await focusBlock(wrapper, 1)
+    region.scrollTop = 4000
+    region.dispatchEvent(new Event('scroll'))
+    await settle()
+    const blocks = makeBlocks(200).filter((b) => b.id !== 't1')
+    await wrapper.setProps({ tableProps: { ...base, blocks, total: 199 } })
+    await settle()
+    expect(isBlock(active(), 't2')).toBe(true)
+    expect(region.scrollTop).toBe(4000)
   })
 })

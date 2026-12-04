@@ -11,6 +11,7 @@ import { createFocusCheck, installFocusCheck } from './focusCheck'
 import { createLedgerVersions } from './ledgerVersions'
 import { createNotices, installNotices } from './notices'
 import { createAppQueryClient, DESKTOP_CACHE_BOUNDS, installQueryClient } from './queryClient'
+import { installReturnFocus } from './returnFocus'
 import { createAppRouter } from './router'
 import { installPlatform } from './shell/platform'
 import { createTheme, installTheme } from './shell/theme'
@@ -44,7 +45,10 @@ export interface ShellOptions extends Foundations {
 
 export function installShellApp(app: App, options: ShellOptions): void {
   installFoundations(app, options)
-  app.use(createAppRouter(options.history))
+  const router = createAppRouter(options.history)
+  app.use(router)
+  // S0224: Back from a drill-down returns focus to the figure (`components/app/returnFocus.ts`)
+  installReturnFocus(app, router)
   installTheme(
     app,
     createTheme({

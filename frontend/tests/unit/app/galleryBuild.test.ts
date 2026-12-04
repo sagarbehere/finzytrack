@@ -18,8 +18,10 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest'
 
 const root = fileURLToPath(new URL('../../..', import.meta.url))
 const out = mkdtempSync(join(tmpdir(), 'ft-gallery-build-'))
-// The gallery's own heading, and the table page's button (S0223), which survive minification as strings.
-const MARKERS = ['Design gallery', 'Drop the first block']
+// The gallery's own heading, the table page's button (S0223) and the return page's figure (S0224), which survive
+// minification as strings.
+const RETURN_MARKER = 'gone when you come back'
+const MARKERS = ['Design gallery', 'Drop the first block', RETURN_MARKER]
 
 async function viteBuild(name: string, nodeEnv: string | undefined): Promise<string[]> {
   const env: NodeJS.ProcessEnv = { ...process.env }
@@ -110,6 +112,13 @@ describe('[S0170] the design gallery is left out of the production build', () =>
   it('[S0223] the table page too: absent from the production build, present in a development build', () => {
     const has = (files: string[]) =>
       files.some((f) => /\.js$/.test(f) && readFileSync(f, 'utf8').includes('Drop the first block'))
+    expect(has(production)).toBe(false)
+    expect(has(development)).toBe(true)
+  })
+
+  it('[S0224] the return page too: absent from the production build, present in a development build', () => {
+    const has = (files: string[]) =>
+      files.some((f) => /\.js$/.test(f) && readFileSync(f, 'utf8').includes(RETURN_MARKER))
     expect(has(production)).toBe(false)
     expect(has(development)).toBe(true)
   })

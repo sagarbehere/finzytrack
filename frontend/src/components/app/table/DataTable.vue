@@ -10,8 +10,13 @@
 //   unmounts focus (1.19, P4).
 // - **Sticky** header and pinned left columns (1.8-1.9), on the card's background, in both themes.
 // - **One Tab stop, roving** (INV-33; B.1.5): the active block's first cell has `tabindex="0"` and real focus. The
-//   active position is a block id, never an index: new data with the same id keeps it (a refetch, a sort, a new page);
-//   when the id is gone the position is cleared and focus is not moved (the neighbour rule is S0224's).
+//   active position is a block id, never an index: new data with the same id keeps it (a refetch, a sort, a new page).
+// - **Focus restore** (S0224; B.1.5, B.1.16 Q2): when the active id leaves the data, the position goes to the page's
+//   `remapFocus(oldId)` if the data has it, else to the block now at the old index, else the last (`focusRestore.ts`);
+//   focus follows only when it was in the table or its ⋯ menu, never scrolling (the new active block is the pinned
+//   one, so it is drawn where it is). Found from the data before the DOM changes, never from `focusout` (WebKit sends
+//   none for a removed element, S0198 F1). With no block left, focus goes to the table's region. `activeCell()` is a
+//   dialog's return target: a dialog opened from a row whose block left meanwhile returns focus to the neighbour.
 //   The focused row is marked across the whole row (owner, 2026-12-04: "Mark the whole row"; `DataTableBlock`).
 // - The table marks each key it uses handled (`preventDefault`), so the shell's window listener skips it and every
 //   other key (⌘1-⌘8, ⌘K, ⌘R, `?`, ⌥T) still reaches the shell; Esc is marked only when it cleared a selection.
@@ -45,6 +50,7 @@ import { isTypingTarget } from '../typing'
 import { showToast } from '../useToasts'
 import { COPY_REFUSED, copyPlan, tsv, type Noun } from './copy'
 import DataTableBlock from './DataTableBlock.vue'
+import { restoreTarget } from './focusRestore'
 import { gridKey, type RowEffect } from './gridKeys'
 import { SELECT_COLUMN } from './probe'
 import RowMenu, { type RowMenuItem } from './RowMenu.vue'
@@ -94,6 +100,8 @@ const props = withDefaults(
     rowLabel?: ((block: B) => string) | null
     /** The page's keys (B.1.5): run with the active block and the selection; listed under "This table". */
     keys?: readonly PageKey<B>[]
+    /** A save that rewrote ids (S0224): the active block's new id, or null for the neighbour rule. */
+    remapFocus?: ((oldId: string) => string | null) | null
   }>(),
   {
     total: null,
@@ -105,6 +113,7 @@ const props = withDefaults(
     rowMenu: null,
     rowLabel: null,
     keys: () => [],
+    remapFocus: null,
   },
 )
 defineSlots<{ toolbar(): unknown; empty(): unknown }>()
@@ -182,11 +191,6 @@ const focusedId = ref<string | null>(null)
 const activeIndex = computed(() => (activeId.value === null ? null : (indexById.value.get(activeId.value) ?? null)))
 /** The block that holds the Tab stop: the active one, else the first. */
 const tabStopId = computed(() => (activeIndex.value === null ? (props.blocks[0]?.id ?? null) : activeId.value))
-watch(indexById, (ids) => {
-  // The active block's id is gone from the new data: the position is cleared and focus is not moved (S0224 brings
-  // the neighbour rule).
-  if (activeId.value !== null && !ids.has(activeId.value)) activeId.value = null
-})
 
 // --- Selection -------------------------------------------------------------------------------------------------
 const selection = shallowRef<Selection>(emptySelection(props.readKey))
@@ -287,11 +291,15 @@ function blockOf(target: EventTarget | null): string | null {
 }
 
 // --- Focus -----------------------------------------------------------------------------------------------------
-function focusCell(id: string): void {
-  const cell = document.getElementById(domId(id))?.querySelector<HTMLElement>('.ft-cell-focus')
+const cellOf = (id: string) => document.getElementById(domId(id))?.querySelector<HTMLElement>('.ft-cell-focus') ?? null
+/** Focuses block `id`'s cell if it is drawn; whether focus is now there. */
+function focusCell(id: string): boolean {
+  const cell = cellOf(id)
   cell?.focus({ preventScroll: true })
   // The mark follows real focus (focusin sets it too; this covers an engine that sends no focusin for a script's move).
-  if (cell != null && document.activeElement === cell) focusedId.value = id
+  const done = cell !== null && document.activeElement === cell
+  if (done) focusedId.value = id
+  return done
 }
 /** Makes block `index` active, scrolls it into view (it is drawn: the active block always is) and focuses it. */
 async function activate(index: number): Promise<void> {
@@ -340,15 +348,74 @@ async function openMenu(id: string): Promise<void> {
 function pressMenu(id: string): void {
   void openMenu(id)
 }
-/** The menu closed by Esc or a choice: focus goes back to the row's cell (B.1.5). */
+/** The menu closed by Esc or a choice: focus goes back to the row's cell (B.1.5), the neighbour's when its block left
+ * the data while it was open (S0224). */
 function menuClosed(): void {
   const id = activeId.value
-  if (id !== null) focusCell(id)
+  if (id !== null) void focusSoon(id)
 }
-watch(indexById, (ids) => {
-  // the menu's block left the data: the menu closes (focus restore after removal is S0224's)
-  if (menuFor.value !== null && !ids.has(menuFor.value)) menuOpen.value = false
-})
+
+// --- Focus restore (S0224; B.1.5, B.1.16 Q2) -------------------------------------------------------------------
+/** The region takes focus from a script only, when no block is left to hold it; it is never a Tab stop. */
+const regionStop = ref(false)
+/** Focus is on a cell of this table or in its ⋯ menu (read before the DOM changes). */
+function focusInTable(): boolean {
+  const el = document.activeElement
+  return menuOpen.value || (el !== null && (tableEl.value?.contains(el) ?? false))
+}
+/** Focuses block `id`'s cell once it is drawn (the next render or two), or the region when `id` is null. */
+async function focusSoon(id: string | null): Promise<void> {
+  for (let i = 0; i < 3; i++) {
+    await nextTick()
+    if (id === null) {
+      regionStop.value = true
+      await nextTick()
+      scroller.value?.focus({ preventScroll: true })
+      return
+    }
+    if (focusCell(id)) return
+  }
+}
+// A `pre` watcher runs before this component's DOM is patched, so the removed block's cell is still in the document
+// and `focusInTable` sees where focus was, in every engine.
+watch(
+  shown,
+  (now, before) => {
+    const ids = new Set(now.map((b) => b.id))
+    // the menu's block left the data (or no block is drawn): the menu closes, and its close handler focuses the cell
+    const menuGone = menuFor.value !== null && !ids.has(menuFor.value)
+    const old = activeId.value
+    const gone = old !== null && !ids.has(old)
+    const wasIn = gone && focusInTable()
+    if (menuGone) menuOpen.value = false
+    if (!gone) return
+    let remapped: string | null = null
+    let failure: { error: unknown } | null = null
+    if (props.remapFocus !== null) {
+      try {
+        remapped = props.remapFocus(old)
+      } catch (error) {
+        failure = { error } // the restore still happens; the page's error is thrown on below
+      }
+    }
+    const target = restoreTarget(
+      before.map((b) => b.id),
+      now.map((b) => b.id),
+      old,
+      remapped,
+    )
+    activeId.value = target
+    if (wasIn) void focusSoon(target)
+    if (failure !== null) throw failure.error
+  },
+  { flush: 'pre' },
+)
+/** The cell that holds the table's Tab stop (the active block's, after a restore the neighbour's), for a dialog
+ * opened from a row to return focus to (`useConfirm`'s `returnFocus`). */
+function activeCell(): HTMLElement | null {
+  const id = tabStopId.value
+  return id === null ? null : cellOf(id)
+}
 
 // --- The header checkbox (v0.3's 5.2) and ⌘A ------------------------------------------------------------------
 const header = computed(() => headerState(selection.value, order.value))
@@ -578,7 +645,7 @@ const showing = computed(() => {
 const selectedOf = (id: string) => props.selectable && isSelected(selection.value, id)
 const SKELETON_ROWS = 5
 
-defineExpose({ selection })
+defineExpose({ selection, activeCell })
 </script>
 
 <template>
@@ -604,7 +671,9 @@ defineExpose({ selection })
         role="region"
         :aria-label="props.label"
         :aria-busy="kind === 'loading' ? 'true' : undefined"
-        class="bg-card shadow-card relative min-h-0 flex-1 overflow-auto rounded-xl"
+        :tabindex="regionStop ? -1 : undefined"
+        class="bg-card shadow-card relative min-h-0 flex-1 overflow-auto rounded-xl focus-visible:outline-2"
+        @blur="regionStop = false"
       >
         <!-- eslint-disable-next-line vuejs-accessibility/interactive-supports-focus -- one Tab stop, roving: a cell holds it -->
         <table

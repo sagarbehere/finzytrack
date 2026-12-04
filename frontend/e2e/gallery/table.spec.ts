@@ -492,3 +492,127 @@ test.describe('[L9-14] S0233: the read’s states inside the table', () => {
     await settled(page)
   })
 })
+
+test.describe('[INV-33] S0224: focus restore by row id (the neighbour rule)', () => {
+  /** The region's scroll offset. */
+  const scrollTop = (page: Page) =>
+    page.getByRole('region', { name: 'Transactions' }).evaluate((el) => Math.round(el.scrollTop))
+
+  test('the focused row leaves the data: focus goes to the row now at its place, then to the new last row', async ({
+    page,
+  }) => {
+    await openTable(page, 4)
+    await tabTo(page, 2)
+    await page.keyboard.press('x') // the page's key: the data read again without this row
+    await expect.poll(() => focusedNumber(page)).toBe('3')
+    await page.keyboard.press('End')
+    await expect.poll(() => focusedNumber(page)).toBe('4')
+    await page.keyboard.press('x')
+    await expect.poll(() => focusedNumber(page)).toBe('3')
+    await expect(page.locator(':focus')).toHaveAttribute('tabindex', '0')
+    await expect(page.locator('table[role="grid"] [tabindex="0"]')).toHaveCount(1)
+    await settled(page)
+  })
+
+  test('the last row left: focus goes to the table’s region, and Tab moves on from there', async ({ page }) => {
+    await openTable(page, 1)
+    await tabTo(page, 1)
+    await page.keyboard.press('x')
+    await expect(page.getByRole('region', { name: 'Transactions' })).toBeFocused()
+    await expect(page.getByRole('grid', { name: 'Transactions' })).toContainText('No transactions match these filters.')
+    await page.keyboard.press('Tab')
+    await expect(page.getByRole('button', { name: 'Show all' })).toBeFocused()
+  })
+
+  test('the ⋯ menu open on a row that leaves: the menu closes and focus goes to the row now at its place', async ({
+    page,
+  }) => {
+    await openTable(page, 20)
+    await tabTo(page, 3)
+    await page.keyboard.press('l') // the page's key: drop this row in a moment
+    await page.keyboard.press('.')
+    await expect(menu(page)).toBeVisible()
+    await expect(menu(page)).toHaveCount(0)
+    await expect.poll(() => focusedNumber(page)).toBe('4')
+    await settled(page)
+  })
+
+  test('delete through a dialog opened from the row: on Delete, focus goes to the row now at its place', async ({
+    page,
+  }) => {
+    await openTable(page, 20)
+    await tabTo(page, 5)
+    await page.keyboard.press('.')
+    await page.keyboard.press('End') // the menu's last item
+    await expect(page.getByRole('menuitem', { name: 'Delete…' })).toBeFocused()
+    await page.keyboard.press('Enter')
+    const dialog = page.getByRole('alertdialog', { name: 'Delete this transaction?' })
+    await expect(dialog).toBeVisible()
+    await expect(dialog.getByRole('button', { name: 'Cancel' })).toBeFocused()
+    await page.keyboard.press('Tab')
+    await expect(dialog.getByRole('button', { name: 'Delete' })).toBeFocused()
+    await page.keyboard.press('Enter')
+    await expect(dialog).toHaveCount(0)
+    await expect.poll(() => focusedNumber(page)).toBe('6')
+    // and Cancel gives focus back to the same row
+    await page.keyboard.press('.')
+    await page.keyboard.press('End')
+    await page.keyboard.press('Enter')
+    await expect(dialog).toBeVisible()
+    await page.keyboard.press('Escape')
+    await expect(dialog).toHaveCount(0)
+    await expect.poll(() => focusedNumber(page)).toBe('6')
+    await settled(page)
+  })
+
+  test('a restore never scrolls: the row far from the view leaves, its neighbour takes focus where it is', async ({
+    page,
+  }) => {
+    await openTable(page, 2000)
+    await tabTo(page, 2)
+    const region = page.getByRole('region', { name: 'Transactions' })
+    await region.evaluate((el) => {
+      el.scrollTop = 30000
+    })
+    await expect.poll(async () => (await drawnBlocks(page)).some((b) => b.n > 200)).toBe(true)
+    const before = await scrollTop(page)
+    await page.keyboard.press('x') // focus is still on row 2 (the pinned block)
+    await expect.poll(() => focusedNumber(page)).toBe('3')
+    // the view did not move to row 3: at most the removed row's height (WebKit anchors the content in view, so its
+    // offset drops by that height; Chromium keeps the offset)
+    expect(Math.abs((await scrollTop(page)) - before)).toBeLessThanOrEqual(2 * 44 + 1)
+    await expect(page.locator(':focus')).not.toBeInViewport()
+  })
+
+  test('P9 (the table’s half): new data with the same ids keeps the focused row and the scroll offset', async ({
+    page,
+  }) => {
+    await openTable(page, 200)
+    await tabTo(page, 8)
+    const region = page.getByRole('region', { name: 'Transactions' })
+    await region.evaluate((el) => {
+      el.scrollTop = 120
+    })
+    await expect.poll(() => scrollTop(page)).toBe(120)
+    await page.keyboard.press('g') // the page's key: the same rows read again (a stale cursor's restart gives the same)
+    await expect(page.locator('#reads')).toHaveText('1')
+    expect(await focusedNumber(page)).toBe('8')
+    expect(await scrollTop(page)).toBe(120)
+    await expect(page.getByRole('alert')).toHaveCount(0)
+  })
+
+  test('focus outside the table: a row that leaves moves the Tab stop to its neighbour, not focus', async ({
+    page,
+  }) => {
+    await openTable(page, 20)
+    await tabTo(page, 2)
+    await page.getByRole('button', { name: 'Drop the first block' }).focus()
+    await page.keyboard.press('Enter') // row 1 leaves; row 2 stays active
+    await expect(page.getByRole('button', { name: 'Drop the first block' })).toBeFocused()
+    await page.keyboard.press('Enter') // row 2, the active one, leaves
+    await expect(page.getByRole('button', { name: 'Drop the first block' })).toBeFocused()
+    await page.getByRole('button', { name: 'Change the filter' }).focus()
+    await page.keyboard.press('Tab')
+    expect(await focusedNumber(page)).toBe('3')
+  })
+})

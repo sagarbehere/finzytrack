@@ -22,6 +22,7 @@ import { shellToken } from './platform/shellToken'
 // `import.meta.env.DEV` false, so this branch and the gallery's chunk are dropped (tests/unit/app/galleryBuild.test.ts).
 // S0223: `/dev/gallery/table` is the gallery's DataTable page (its own page: it draws up to 20,000 blocks); since S0233
 // it runs inside the gallery's shell harness (`app/gallery/galleryHarness.ts`: a memory router, the shell's keys).
+// S0224: `/dev/gallery/return/…` is the same harness with a web history, for return focus (Back and Forward).
 const path = window.location.pathname
 const options = { api: { baseUrl: window.location.origin, token: shellToken() } }
 if (import.meta.env.DEV && path === '/dev/gallery') {
@@ -30,6 +31,8 @@ if (import.meta.env.DEV && path === '/dev/gallery') {
   app.mount('#app')
 } else if (import.meta.env.DEV && path === '/dev/gallery/table') {
   void import('./app/gallery/galleryHarness').then((h) => h.mountHarness('#app', options, isApplePlatform()))
+} else if (import.meta.env.DEV && path.startsWith('/dev/gallery/return/')) {
+  void import('./app/gallery/galleryHarness').then((h) => h.mountHarness('#app', options, isApplePlatform(), 'return'))
 } else {
   const app = createApp(App)
   installShellApp(app, { ...options, history: createWebHistory(), apple: isApplePlatform() })
