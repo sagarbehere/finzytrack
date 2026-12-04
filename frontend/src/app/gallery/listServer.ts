@@ -66,9 +66,12 @@ const CHECKING = { name: 'Assets:Bank:Checking', kind: 'Assets' }
 const RECEIVABLE = { name: 'Assets:Receivable', kind: 'Assets' }
 /* eslint-enable no-restricted-syntax */
 
+/** Transaction `i`'s amount in cents (the server's own sort key for `amount`; nothing is shown from it). */
+const centsOf = (i: number) => 100 + ((i * 7919) % 99000)
+
 /** Invented transaction `i` of the list (newest first by date). */
 function transaction(i: number) {
-  const cents = 100 + ((i * 7919) % 99000)
+  const cents = centsOf(i)
   const amount = `${String(Math.floor(cents / 100))}.${String(cents % 100).padStart(2, '0')}`
   const day = String(28 - (Math.floor(i / 40) % 28)).padStart(2, '0')
   const month = String(12 - (Math.floor(i / 1120) % 12)).padStart(2, '0')
@@ -149,10 +152,20 @@ export function createListServer(options: ListServerOptions) {
     config_version: null,
   })
 
-  /** The rows in the requested order: by index for `date desc` (the default), reversed for `asc`. */
+  /** The rows in the requested order (shared-layer §5 SQ5, with the row's index as the tie-break): `date` by index
+   * (index 0 is the newest), `payee` by the payee, `amount` by the largest amount (the first posting's, in cents);
+   * `desc` is the default, `asc` the reverse. */
   function order(query: Readonly<Record<string, string>>): number[] {
-    const all = Array.from({ length: options.count }, (_, i) => i)
-    return query['direction'] === 'asc' ? all.reverse() : all
+    const sort = query['sort'] ?? 'date'
+    const keyOf = (i: number): number | string =>
+      sort === 'payee' ? (PAYEES[i % PAYEES.length] ?? '').toLowerCase() : sort === 'amount' ? centsOf(i) : -i
+    const ascending = (a: number, b: number) => {
+      const ka = keyOf(a)
+      const kb = keyOf(b)
+      return ka === kb ? a - b : ka < kb ? -1 : 1
+    }
+    const all = Array.from({ length: options.count }, (_, i) => i).sort(ascending)
+    return query['direction'] === 'asc' ? all : all.reverse()
   }
 
   function listAnswer(query: Readonly<Record<string, string>>): Response {

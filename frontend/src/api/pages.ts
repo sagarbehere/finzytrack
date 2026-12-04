@@ -103,19 +103,24 @@ export function installListBounds(app: App, maxListPages: number): void {
 }
 
 // --- Pure parts ---------------------------------------------------------------------------------------------------
-/** The held pages' items in order; a restarted page's item whose key another held page has is left out. */
+/** The held pages' items in order; a restarted page's item whose key **another** held page has (a page not restarted,
+ * or a restarted one before it) is left out. Items within one page are never compared with each other: one answer
+ * never repeats a row, so two alike in one page are two transactions (BL-0059: identical entries share their fallback
+ * id and their content hash; S0226 verifier F2). Stated limit: an identical twin split across a page that was not
+ * restarted and a restarted one cannot be told from a row seen twice by this key, and is drawn once. */
 export function heldItems<T>(pages: readonly HeldPage<T>[], key: (item: T) => string): T[] {
-  const kept = new Set<string>()
-  for (const p of pages) if (!p.restarted) for (const item of p.items) kept.add(key(item))
+  const others = new Set<string>()
+  for (const p of pages) if (!p.restarted) for (const item of p.items) others.add(key(item))
   const out: T[] = []
-  const seen = new Set<string>()
   for (const p of pages) {
-    for (const item of p.items) {
-      const k = key(item)
-      if (p.restarted && (kept.has(k) || seen.has(k))) continue
-      if (p.restarted) seen.add(k)
-      out.push(item)
+    if (!p.restarted) {
+      out.push(...p.items)
+      continue
     }
+    const kept = p.items.filter((item) => !others.has(key(item)))
+    out.push(...kept)
+    // a later restarted page drops what this one holds (another page), never what it holds itself
+    for (const item of kept) others.add(key(item))
   }
   return out
 }
@@ -233,7 +238,11 @@ export function useCursorPages<P extends PagedPath>(
     return data?.pages
   })
   const items = computed(() => (pages.value === undefined ? undefined : heldItems(pages.value, options.key)))
-  const ledgerVersion = computed(() => (pages.value === undefined ? null : heldGeneration(pages.value)))
+  // The rows of a previous input shown while a new input's first page reads (`placeholderData`) have no generation for
+  // this input: none is reported, so the new input's totals are never drawn beside the old input's rows (verifier F3)
+  const ledgerVersion = computed(() =>
+    pages.value === undefined || result.isPlaceholderData.value ? null : heldGeneration(pages.value),
+  )
   const total = computed(() => {
     const held = pages.value ?? []
     // one generation: every page says the same; else the newest page's count
@@ -243,11 +252,17 @@ export function useCursorPages<P extends PagedPath>(
     return best?.total ?? null
   })
 
-  // Pages of two generations: read the held pages again once nothing is reading (one invalidation, P14).
+  // Pages of two generations: read the held pages again once nothing is reading (one invalidation, P14), **once per
+  // such state**: a re-read that fails keeps the same data, which is not read again by itself; the failure is the
+  // read's (QueryState's stale strip with its Try again; nothing retries by itself, ADR-0037; S0226 verifier F1).
+  let rereadFor: unknown = null
   watch(
     () => pages.value !== undefined && mixed(pages.value) && !result.isFetching.value,
     (again) => {
-      if (again) void result.refetch()
+      const data = result.data.value
+      if (!again || data === rereadFor) return
+      rereadFor = data
+      void result.refetch()
     },
   )
 

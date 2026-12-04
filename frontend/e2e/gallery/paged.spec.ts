@@ -91,6 +91,28 @@ test.describe('[BL-0396] paging, keyboard only', () => {
     await expect(page.getByRole('status').filter({ hasText: 'Could not load more.' })).toHaveCount(0)
   })
 
+  test("verifier F4 (V3): Try again by keyboard leaves focus on the table's row, never on the page's body", async ({
+    page,
+  }) => {
+    await openPaged(page)
+    await page.getByRole('button', { name: 'Fail the next page' }).click()
+    await enterGrid(page)
+    await page.keyboard.press('End')
+    await expect(page.getByRole('status').filter({ hasText: 'Could not load more.' })).toBeVisible()
+    await page.keyboard.press('Tab')
+    await expect(page.getByRole('button', { name: 'Try again' })).toBeFocused()
+    await page.keyboard.press('Enter')
+    await expect(page.getByText('Showing 200 of 1,000')).toBeVisible()
+    await expect.poll(() => focusedNumber(page)).toBe('100') // the active row, where the user was
+  })
+
+  test('verifier F6: Payee sorts on the invented server (a press on its header)', async ({ page }) => {
+    await openPaged(page)
+    await page.getByRole('columnheader', { name: 'Payee' }).click()
+    await expect(page.getByRole('columnheader', { name: /Payee/ })).toHaveAttribute('aria-sort', 'ascending')
+    await expect(page.locator('table[role="grid"] tbody:not([aria-hidden]) tr td').nth(2)).toHaveText('City Power')
+  })
+
   test('the ledger changed: the next page restarts with nothing shown; the footer follows the new generation', async ({
     page,
   }) => {
@@ -145,6 +167,15 @@ test.describe('[BL-0396] the totals footer', () => {
       .getByRole('button', { name: 'Try again' })
       .click()
     await expect(page.locator('.ft-totals-root').first()).toBeVisible()
+  })
+
+  test("verifier F4: the footer's Try again by keyboard leaves focus on the footer", async ({ page }) => {
+    await openPaged(page, { totals: 'fail' })
+    const footer = page.getByRole('group', { name: 'Totals for the whole filter' })
+    await footer.getByRole('button', { name: 'Try again' }).focus()
+    await page.keyboard.press('Enter')
+    await expect(page.locator('.ft-totals-root').first()).toBeVisible()
+    await expect(footer).toBeFocused()
   })
 
   for (const theme of ['light', 'dark'] as const)

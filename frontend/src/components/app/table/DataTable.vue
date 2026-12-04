@@ -518,10 +518,26 @@ const endState = (end: 'next' | 'previous') => {
   const p = props.paging
   return p === null || kind.value !== 'data' ? 'idle' : end === 'next' ? p.next : p.previous
 }
-function retryEnd(end: 'next' | 'previous'): void {
+/** Try again at an end. The button goes while the page is read ("Loading more…"), so focus, if it was on it, goes to
+ * the table's active cell once it has gone: a keyboard user goes on from the rows, never from the page's body (INV-33;
+ * verifier F4). */
+const refocusAfter = ref<'next' | 'previous' | null>(null)
+function retryEnd(end: 'next' | 'previous', e?: Event): void {
+  const button = e?.currentTarget
+  refocusAfter.value = button instanceof HTMLElement && document.activeElement === button ? end : null
   if (end === 'next') props.paging?.loadNext()
   else props.paging?.loadPrevious()
 }
+watch(
+  () => (refocusAfter.value === null ? null : endState(refocusAfter.value)),
+  (state) => {
+    if (state === null || state === 'failed') return
+    refocusAfter.value = null
+    if (document.activeElement === null || document.activeElement === document.body)
+      activeCell()?.focus({ preventScroll: true })
+  },
+  { flush: 'post' },
+)
 
 // The virtualizer's instance never changes (the adapter triggers its ref on every change). A block's `<tbody>` calls
 // `measure` while it is drawn, inside that block's render, so reading the ref there would make every drawn block
@@ -1179,7 +1195,12 @@ defineExpose({ selection, activeCell })
     <!-- S0226: the first loaded block's end, outside the scroll region (drawing it inside would move the rows) -->
     <div v-if="endState('previous') !== 'idle'" class="text-muted-foreground flex items-center gap-3 px-3.5 text-sm">
       <p role="status">{{ endState('previous') === 'loading' ? 'Loading more…' : 'Could not load more.' }}</p>
-      <Button v-if="endState('previous') === 'failed'" variant="outline" size="sm" @click="retryEnd('previous')">
+      <Button
+        v-if="endState('previous') === 'failed'"
+        variant="outline"
+        size="sm"
+        @click="retryEnd('previous', $event)"
+      >
         Try again
       </Button>
     </div>
@@ -1359,7 +1380,7 @@ defineExpose({ selection, activeCell })
     <!-- S0226: the last loaded block's end: "Loading more…", or "Could not load more." with Try again -->
     <div v-if="endState('next') !== 'idle'" class="text-muted-foreground flex items-center gap-3 px-3.5 text-sm">
       <p role="status">{{ endState('next') === 'loading' ? 'Loading more…' : 'Could not load more.' }}</p>
-      <Button v-if="endState('next') === 'failed'" variant="outline" size="sm" @click="retryEnd('next')">
+      <Button v-if="endState('next') === 'failed'" variant="outline" size="sm" @click="retryEnd('next', $event)">
         Try again
       </Button>
     </div>

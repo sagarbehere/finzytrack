@@ -7,7 +7,7 @@
 // "Totals · computing…" while the totals load or are of another generation than the rows (`totals.ts`); "Could not read
 // the totals." with Try again when the read failed; the rows stay either way. Every number is the server's string,
 // drawn by `MoneyText` (the one formatter): no arithmetic here (INV-06, EP-23).
-import { computed } from 'vue'
+import { computed, ref, useTemplateRef, watch } from 'vue'
 
 import { formatCount } from '../../../domain/format'
 import { Button } from '../../ui/button'
@@ -18,6 +18,24 @@ const props = defineProps<FooterInput & { retrying?: boolean }>()
 const emit = defineEmits<{ retry: [] }>()
 
 const view = computed(() => footerView(props))
+
+// Try again goes when the read starts again or answers; focus, if it was on it, goes to the footer itself, never to the
+// page's body (INV-33; S0226 verifier F4)
+const root = useTemplateRef<HTMLElement>('root')
+const refocus = ref(false)
+function retry(e?: Event): void {
+  refocus.value = e !== undefined && document.activeElement === e.currentTarget
+  emit('retry')
+}
+watch(
+  () => (refocus.value ? view.value.kind : null),
+  (kind) => {
+    if (kind === null || kind === 'failed') return
+    refocus.value = false
+    if (document.activeElement === null || document.activeElement === document.body) root.value?.focus()
+  },
+  { flush: 'post' },
+)
 const countLabel = (n: number) =>
   n === 0
     ? 'No matching transactions.'
@@ -28,14 +46,16 @@ const countLabel = (n: number) =>
 
 <template>
   <div
+    ref="root"
     role="group"
+    tabindex="-1"
     aria-label="Totals for the whole filter"
-    class="bg-table-header shadow-card flex flex-wrap items-baseline gap-x-5.5 gap-y-1.5 rounded-xl px-4 py-2.5 text-[13.5px]"
+    class="bg-table-header shadow-card flex flex-wrap items-baseline gap-x-5.5 gap-y-1.5 rounded-xl px-4 py-2.5 text-[13.5px] focus-visible:outline-2"
   >
     <span v-if="view.kind === 'computing'" class="text-muted-foreground">Totals · computing…</span>
     <template v-else-if="view.kind === 'failed'">
       <span class="text-muted-foreground">Could not read the totals.</span>
-      <Button variant="outline" size="sm" :disabled="props.retrying === true" @click="emit('retry')">Try again</Button>
+      <Button variant="outline" size="sm" :disabled="props.retrying === true" @click="retry">Try again</Button>
     </template>
     <template v-else>
       <span v-if="view.headline !== null" class="ft-totals-account">

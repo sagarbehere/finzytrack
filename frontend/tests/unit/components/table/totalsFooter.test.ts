@@ -56,6 +56,19 @@ describe("[BL-0396] the footer draws the server's totals exactly", () => {
     expect(w.find('.ft-totals-account').exists()).toBe(false)
   })
 
+  it('verifier F6: a total of -0.00 is drawn as written without a sign or a colour (never "−0.00")', () => {
+    const data = {
+      by_root: [{ root: 'Equity', commodity: 'EUR', total: '-0.00' }],
+      account: null,
+      transactions: 2,
+      unbalanced: 0,
+    }
+    const w = footer({ totals: { data, ledgerVersion: v(3) }, failed: false, rowsVersion: v(3), account: null })
+    const root = w.get('.ft-totals-root')
+    expect(root.text().replace(/\s+/g, ' ')).toBe('Equity 0.00 EUR')
+    expect(root.html()).not.toMatch(/amount-(positive|negative)/)
+  })
+
   it('with an account filter: its headline first, from `account` (subtree and exact)', () => {
     const subtree = footer({
       totals: { data: TOTALS, ledgerVersion: v(3) },

@@ -282,6 +282,54 @@ describe('[BL-0396] the paging adapter reads a list a page at a time', () => {
     expect(s.pages.queryKey.value.at(-1)).toBe('pages')
   })
 
+  it('verifier F1 (V2): pages of two generations whose re-read fails are read again once, not in a loop', async () => {
+    const s = setup({ delay: 30 })
+    await settle(s)
+    await next(s)
+    s.server.changeLedger()
+    // the restarted page answers; then every cursor read fails (the engine stopped)
+    const before = s.server.reads.length
+    s.pages.paging.value.loadNext()
+    s.server.failPages(0)
+    await vi.waitFor(
+      () => {
+        expect(ids(s)).toHaveLength(30) // the restarted page is held: two generations
+      },
+      { interval: 1 },
+    )
+    s.server.failPages(1_000_000)
+    await new Promise((r) => setTimeout(r, 500))
+    await settle(s)
+    // the stale read and its restart, then one re-read of the held pages (the first page, then a failed second)
+    expect(s.server.reads.length - before).toBeLessThanOrEqual(6)
+    expect(s.state.stale.value).not.toBeNull() // the failure is the read's: the stale strip with its Try again
+    expect(s.presented.value).toEqual([])
+    // Try again reads once more, and only once
+    s.server.failPages(0)
+    const again = s.server.reads.length
+    s.state.retry()
+    await settle(s)
+    expect(s.server.reads.length - again).toBeLessThanOrEqual(4)
+    expect(s.pages.ledgerVersion.value).toBe(`2/sha256:${'a'.repeat(64)}`)
+  })
+
+  it("verifier F3 (V5): while a new input's first page reads, the old rows report no generation", async () => {
+    const s = setup({ delay: 150 })
+    await settle(s)
+    expect(s.pages.ledgerVersion.value).not.toBeNull()
+    s.params.value = { path: { ws: HARNESS_WORKSPACE }, query: { direction: 'asc' } }
+    await vi.waitFor(
+      () => {
+        expect(s.server.reads.length).toBe(2)
+      },
+      { interval: 5 },
+    )
+    expect(ids(s)[0]).toBe('t0') // the old input's rows, shown meanwhile
+    expect(s.pages.ledgerVersion.value).toBeNull() // so the footer says "computing", never the new totals beside them
+    await settle(s)
+    expect(s.pages.ledgerVersion.value).toBe(`1/sha256:${'a'.repeat(64)}`)
+  })
+
   it('an empty list: no rows, a total of 0, no ends', async () => {
     const s = setup({ count: 0 })
     await settle(s)
@@ -317,9 +365,17 @@ describe("[BL-0396] the adapter's pure parts", () => {
     expect(heldItems([page([it2('a', 'h1')]), page([it2('a', 'h2')], { restarted: true })], key)).toHaveLength(2)
   })
 
-  it('a restarted page holds a row once even when it repeats it', () => {
-    const pages = [page([it2('a')]), page([it2('b'), it2('b')], { restarted: true })]
-    expect(heldItems(pages, key).map((b) => b.id)).toEqual(['a', 'b'])
+  it('verifier F2 (V1): two identical entries inside one restarted page are both drawn (one answer never repeats a row; BL-0059)', () => {
+    const pages = [page([it2('a')]), page([it2('c', 'hc'), it2('c', 'hc'), it2('d')], { restarted: true })]
+    expect(heldItems(pages, key).map((b) => b.id)).toEqual(['a', 'c', 'c', 'd'])
+  })
+
+  it('a later restarted page drops what an earlier restarted page holds; never its own twins', () => {
+    const pages = [
+      page([it2('a'), it2('b')], { restarted: true }),
+      page([it2('b'), it2('x'), it2('x')], { restarted: true }),
+    ]
+    expect(heldItems(pages, key).map((b) => b.id)).toEqual(['a', 'b', 'x', 'x'])
   })
 
   it('one generation, or none', () => {
