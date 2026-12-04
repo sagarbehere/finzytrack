@@ -9,8 +9,8 @@
 //   next change pushes again. A change that leaves the URL as it is navigates nowhere.
 // - **Arrivals**: a query the bar did not write (Back, Forward, a link, the global search on the same page) resets the
 //   values from the URL and drops a pending change; when the schema left a value out, one info toast names it, once per
-//   arrival. Parameters the schema does not know are kept. Changes of another page's route are not ours (the page is
-//   leaving) and are ignored.
+//   arrival (a navigation that leaves the query as it was is none). Parameters the schema does not know are kept.
+//   Changes of another page's route are not ours (the page is leaving) and are ignored.
 import { computed, onScopeDispose, shallowRef, watch, type ComputedRef, type Ref, type ShallowRef } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 
@@ -81,10 +81,12 @@ export function useFilters<Vs>(schema: FilterSchema<Vs>): UseFilters<Vs> {
   }
   onScopeDispose(cancel)
 
+  // the query's identity while this page is shown, else null: a navigation that leaves it as it was (a forced push of
+  // the same URL, a popstate to the same entry) is no arrival
   watch(
-    () => [route.name, queryKey(route.query as Query)] as const,
-    ([name, key]) => {
-      if (name !== page) return
+    () => (route.name === page ? queryKey(route.query as Query) : null),
+    (key) => {
+      if (key === null) return
       if (key === written) {
         written = null
         return

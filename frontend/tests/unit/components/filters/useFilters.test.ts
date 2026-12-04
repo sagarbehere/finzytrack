@@ -247,6 +247,18 @@ describe('arrivals', () => {
     await flushPromises()
     expect(titles()).toHaveLength(1)
   })
+  it('must not pass: a navigation that leaves the query as it was is a new arrival (a second toast, a pending change dropped)', async () => {
+    const router = await setup(`/w/${WS}/transactions?dateFrom=2026-02-30&period=all`)
+    expect(titles()).toHaveLength(1)
+    dismissAllToasts()
+    vi.useFakeTimers()
+    f().set({ currency: 'EUR' })
+    await router.push({ path: `/w/${WS}/transactions`, query: { dateFrom: '2026-02-30', period: 'all' }, force: true })
+    await flushPromises()
+    expect(titles()).toEqual([])
+    await settle()
+    expect(router.currentRoute.value.query['currency']).toBe('EUR')
+  })
   it('must not pass: the route of the page being left is read as filters', async () => {
     const router = await setup(`/w/${WS}/transactions?period=all&currency=EUR`)
     const page = f()

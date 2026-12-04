@@ -144,6 +144,21 @@ test.describe('[INV-33] the filter bar, keyboard only', () => {
         sort: 'date',
         tag: 'household',
       })
+    // the toast's entrance has ended before the harness's axe check. The text above is found first in the toasts'
+    // live region; the toast itself is drawn about a second later, and WebKit's axe measured its card mid-fade, so
+    // wait for the card to be drawn fully opaque (its own and its ancestors' opacity)
+    const card = page.locator('[data-sonner-toast] .bg-card')
+    await expect(card).toHaveCount(1)
+    await expect
+      .poll(() =>
+        card.evaluate((el) => {
+          let o = 1
+          for (let e: Element | null = el; e !== null; e = e.parentElement) o *= Number(getComputedStyle(e).opacity)
+          return o
+        }),
+      )
+      .toBe(1)
+    await settled(page)
   })
 })
 
