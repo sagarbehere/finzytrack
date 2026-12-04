@@ -749,6 +749,49 @@ test.describe('[INV-33] S0225: the column menu, resize and density', () => {
     expect(await headerWidth(page, 'Narration')).toBe(80)
   })
 
+  test('a drag by touch (Chromium) or mouse (WebKit) keeps the grip off its edge (capture) and stores once (verifier V2)', async ({
+    page,
+    browserName,
+  }) => {
+    await openTable(page, 50)
+    // count the table-settings writes the page makes
+    await page.evaluate(() => {
+      const w = window as unknown as { tableWrites: number }
+      w.tableWrites = 0
+      // the prototype's method, wrapped (an own `setItem` on localStorage would be stored as a key)
+      // eslint-disable-next-line @typescript-eslint/unbound-method -- called with its own `this` below
+      const setItem = Storage.prototype.setItem
+      Storage.prototype.setItem = function (this: Storage, k: string, v: string) {
+        if (k.includes('/table/')) w.tableWrites += 1
+        setItem.call(this, k, v)
+      }
+    })
+    const writes = () => page.evaluate(() => (window as unknown as { tableWrites: number }).tableWrites)
+    const box = await page.locator('thead th', { hasText: 'Narration' }).locator('.ft-grip').boundingBox()
+    if (box === null) throw new Error('no grip')
+    const x = box.x + box.width / 2
+    const y = box.y + box.height / 2
+    const before = (await headerWidth(page, 'Narration')) ?? 0
+    if (browserName === 'chromium') {
+      const cdp = await page.context().newCDPSession(page)
+      const touch = (type: 'touchStart' | 'touchMove' | 'touchEnd', px: number) =>
+        cdp.send('Input.dispatchTouchEvent', { type, touchPoints: type === 'touchEnd' ? [] : [{ x: px, y }] })
+      await touch('touchStart', x)
+      for (let i = 1; i <= 5; i++) await touch('touchMove', x + i * 12)
+      await touch('touchMove', x + 140) // far off the grip: capture keeps it
+      expect(await writes()).toBe(0)
+      await touch('touchEnd', x + 140)
+    } else {
+      await page.mouse.move(x, y)
+      await page.mouse.down()
+      await page.mouse.move(x + 140, y + 200, { steps: 6 }) // far off the grip and the header: capture keeps it
+      expect(await writes()).toBe(0)
+      await page.mouse.up()
+    }
+    await expect.poll(() => headerWidth(page, 'Narration')).toBe(before + 140)
+    expect(await writes()).toBe(1)
+  })
+
   for (const theme of ['light', 'dark'] as const)
     test(`axe passes with the column menu open (${theme}; INV-18)`, async ({ page }) => {
       await openTable(page, 50, theme)

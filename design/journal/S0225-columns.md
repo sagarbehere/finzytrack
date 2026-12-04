@@ -51,3 +51,20 @@ Written on the lane at base `aba6ddf9` (S0224's landing; `origin/next` at `d0bc4
   - `workspaceStorage` (which key) → `storage.test.ts` "one workspace never reads another's key", "removes only its own key; the app's keys are untouched", refused storage.
 - **Loosening mutants** (optional on a Light slice; plan in the session scratchpad), command `vitest run tests/unit/components/table`: 9 tried, 9 killed, 0 survived (the version check dropped, the minimum dropped, an unknown id kept, duplicates kept, the last visible column hidden, a pinned column moved, unchanged values written, Reset keeping the key, a drag writing on every move).
 - **Population:** none claimed.
+
+## Verifier
+- Round 1, head `3b5064cb`: PASS WITH FINDINGS; V1 is a false outcome (class a), so this round fixes it; Light row, so the slice then lands with no further round. The verifier's repros were adopted into `dataTable.test.ts` and `e2e/gallery/table.spec.ts`; its scratch files are not committed. Before the fix, `origin/next` (S0236's hand-off, `01489bf5`) was merged: one conflict, `design/backlog.md` (BL-0404 from `next` beside this lane's BL-0403 and BL-0405), resolved as text; no generated file conflicted.
+
+| ID | Severity | Class | Disposition |
+|---|---|---|---|
+| V1 | Medium | a | Undo on a Reset toast that outlived its table (page left, workspace switched) restored settings no table showed, and the next table's change overwrote them. The toast is dismissed when its table unmounts and Undo runs once (B.1.4); `dataTable.test.ts` "V1", "V1b". |
+| V2 | Low | c | `pointercancel`, unmount mid-drag, refused storage at the table, two tables on one page and a touch drag were untested. Adopted: "V2" (both), "refused storage (the real workspace store)", "two tables with different ids", e2e "a drag by touch (Chromium) or mouse (WebKit)". |
+| V3 | Low | e | A second pointer on the grip mid-drag took over the drag. A pointer pressed during a drag is ignored; "V3". |
+| Q1 | n/a | e | Two tables reset together merged into one toast with only the latest Undo. Each toast names its table ("The Import table shows its default columns again.") under its own key; "Q1". |
+| Q2 | n/a | e | A refused ⌥ press was silent (the orchestrator's ruling, INV-33). It is read out ("# cannot be resized.", "# cannot be moved.", "Date is already first."); "Q2"; B.1.4 updated. |
+
+- Mutants on the lines the fix changed (IMP-0096), command `vitest run tests/unit/components/table`: 7 tried, 7 killed, 0 survived (the toast outliving its table, Undo twice, a toast naming no table, a second pointer taking the drag, no commit at unmount, no `pointercancel`, a silent refused resize).
+
+## Retro
+- Build about 5 h (with the split and the screenshot check), fix about 1 h, 1 verifier round, findings 0H/1M/2L (+2 questions). Cheaper gate: the Neighbours list had "Undo after a further change" but not "Undo after the table is gone"; a ways-in entry "the caller that leaves while its toast stays" (PROCESS.md §3's "a caller that leaves") would have caught V1. Process checks: gallery e2e 0 catches / 0 false positives, mutants 0 / 0, axe 0 / 0, knip 1 / 0 (three exports nobody used), pre-commit lint 1 / 0 (a `void` read).
+- Daily batch: the shared table now has a Columns menu (show, hide, reorder, widths by keyboard), drag-to-resize headers and a compact density, kept per table and per workspace with Reset and Undo; sort headers and cell editing are next (S0237).

@@ -159,7 +159,7 @@ const SELECT: TableColumn<B, L> = {
 const allColumns = computed(() => (props.selectable ? [SELECT, ...props.columns] : props.columns))
 
 // --- Column settings (S0225) -----------------------------------------------------------------------------------
-const live = useTableSettings(props.tableId, () => props.columns, port.settings?.() ?? null)
+const live = useTableSettings(props.tableId, props.label, () => props.columns, port.settings?.() ?? null)
 const model = useColumnModel(
   () => allColumns.value,
   () => live.settings.value,
@@ -188,13 +188,22 @@ function onToggleColumn(id: string): void {
 }
 function onMoveColumn(id: string, delta: -1 | 1): void {
   const next = moveColumn(live.settings.value, props.columns, id, delta)
-  if (next === null) return
+  if (next === null) {
+    // refused: said, never silent (INV-33; the orchestrator's ruling on the S0225 verifier's Q2)
+    const pinned = props.columns.find((c) => c.id === id)?.pinned === true
+    say(pinned ? `${headerOf(id)} cannot be moved.` : `${headerOf(id)} is already ${delta < 0 ? 'first' : 'last'}.`)
+    return
+  }
   live.apply(next)
   say(`${headerOf(id)} moved to place ${String(next.order.indexOf(id) + 1)} of ${String(next.order.length)}.`)
 }
 function onResizeColumn(id: string, delta: -1 | 1): void {
   const column = props.columns.find((c) => c.id === id)
-  if (column === undefined || column.resizable === false) return
+  if (column === undefined) return
+  if (column.resizable === false) {
+    say(`${column.header} cannot be resized.`)
+    return
+  }
   live.apply(
     resizeColumn(live.settings.value, props.columns, id, widthOf(live.settings.value, column) + delta * WIDTH_STEP),
   )
@@ -211,7 +220,8 @@ const dragging = ref<string | null>(null)
 let drag: { id: string; pointer: number; x: number; start: number } | null = null
 function onGripDown(e: PointerEvent, id: string): void {
   const column = props.columns.find((c) => c.id === id)
-  if (column === undefined || e.button !== 0 || !(e.currentTarget instanceof HTMLElement)) return
+  // a second pointer (another finger) while a drag is under way is ignored (S0225 verifier V3)
+  if (drag !== null || column === undefined || e.button !== 0 || !(e.currentTarget instanceof HTMLElement)) return
   e.preventDefault() // no text selection, no focus move
   e.currentTarget.setPointerCapture(e.pointerId)
   drag = { id, pointer: e.pointerId, x: e.clientX, start: widthOf(live.settings.value, column) }

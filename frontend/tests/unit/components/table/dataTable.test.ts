@@ -4,10 +4,11 @@
 // shell's left alone; a selection cleared when the read changes (T2); ⌘C through the port, its toast exactly what was
 // written (T3); a block mutated in place throws (O3); and P3: a key press redraws no other block.
 import { mount, type VueWrapper } from '@vue/test-utils'
-import { afterAll, afterEach, beforeAll, describe, expect, it } from 'vitest'
+import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from 'vitest'
 import { defineComponent, h, nextTick, ref, type DefineComponent } from 'vue'
 
 import { COLUMNS, makeBlocks } from '../../../../src/app/gallery/tableSpecimen'
+import { tableSettingsStore } from '../../../../src/app/shell/tableSettings'
 import DataTable from '../../../../src/components/app/table/DataTable.vue'
 import DataTableBlock from '../../../../src/components/app/table/DataTableBlock.vue'
 import { createKeyRegistry, provideKeyGroups, type KeyRegistry } from '../../../../src/components/app/keyGroups'
@@ -15,6 +16,8 @@ import { RENDER_PROBE } from '../../../../src/components/app/table/probe'
 import { provideTablePort, type TablePort } from '../../../../src/components/app/table/tablePort'
 import { dismissAllToasts, toastEntries } from '../../../../src/components/app/useToasts'
 import { TooltipProvider } from '../../../../src/components/ui/tooltip'
+import { parseWorkspaceKey } from '../../../../src/domain/brands'
+import { workspaceStorage } from '../../../../src/platform/storage'
 
 // The port's injection key is private to its module; a test provides it the way the app does, from a host component.
 // The block component is generic; the test reads two of its props.
@@ -1080,5 +1083,179 @@ describe('S0225: per-table settings, the column menu, resize and density (B.1.4;
     grip.dispatchEvent(new PointerEvent('pointerup', { bubbles: true, clientX: 10, pointerId: 1, button: 0 }))
     await settle()
     expect(s.writes).toEqual([])
+  })
+
+  // --- the verifier's round (S0225 V1-V3, Q1, Q2; repros adopted) ---------------------------------------------------
+  const gripOf = (w: VueWrapper, header: string) =>
+    w
+      .findAll('thead th')
+      .find((x) => x.text() === header)
+      ?.find('.ft-grip').element as HTMLElement
+  const pointerOn =
+    (grip: HTMLElement) =>
+    (type: string, clientX: number, pointerId = 7) =>
+      grip.dispatchEvent(new PointerEvent(type, { bubbles: true, cancelable: true, clientX, pointerId, button: 0 }))
+
+  it('V1: the Reset toast leaves with its table, so no Undo can restore settings the next table does not show', async () => {
+    const before = { v: 1, order: [], hidden: [], widths: { payee: 300 }, density: 'comfortable' }
+    const s = store({ transactions: before })
+    const first = mountTable({ tableId: 'transactions' }, { settings: () => s.settings })
+    await settle()
+    await openMenu(first.wrapper)
+    item('Reset this table')?.click()
+    await settle()
+    expect(toastEntries.value.map((t) => t.title)).toEqual(['Table settings reset.'])
+    first.wrapper.unmount() // the page left, or the workspace switched (the RouterView is keyed by it)
+    await settle()
+    expect(toastEntries.value).toEqual([])
+    const second = mountTable({ tableId: 'transactions' }, { settings: () => s.settings })
+    await settle()
+    expect(colWidth(second.wrapper, 'Payee')).toBe('170px')
+    expect(s.data['transactions']).toBeUndefined()
+  })
+
+  it('V1b: Undo runs once; a second press writes nothing', async () => {
+    const s = store({ transactions: { v: 1, order: [], hidden: [], widths: { payee: 300 }, density: 'comfortable' } })
+    const { wrapper } = mountTable({ tableId: 'transactions' }, { settings: () => s.settings })
+    await settle()
+    await openMenu(wrapper)
+    item('Reset this table')?.click()
+    await settle()
+    const undo = toastEntries.value[0]?.action
+    undo?.run()
+    undo?.run()
+    await settle()
+    expect(s.writes).toHaveLength(1)
+    expect(colWidth(wrapper, 'Payee')).toBe('300px')
+  })
+
+  it('Q1: two tables reset at once keep two toasts, each naming its table, each Undo its own', async () => {
+    const s = store({
+      transactions: { v: 1, order: [], hidden: [], widths: { payee: 300 }, density: 'comfortable' },
+      import: { v: 1, order: [], hidden: [], widths: { payee: 250 }, density: 'comfortable' },
+    })
+    const a = mountTable({ tableId: 'transactions', label: 'Transactions' }, { settings: () => s.settings })
+    const b = mountTable({ tableId: 'import', label: 'Import' }, { settings: () => s.settings })
+    await settle()
+    await openMenu(a.wrapper)
+    item('Reset this table')?.click()
+    await settle()
+    await openMenu(b.wrapper)
+    item('Reset this table')?.click()
+    await settle()
+    expect(s.removes.sort()).toEqual(['import', 'transactions'])
+    const toasts = toastEntries.value
+    expect(toasts).toHaveLength(2)
+    expect(toasts.map((t) => t.body).sort()).toEqual([
+      'The Import table shows its default columns again.',
+      'The Transactions table shows its default columns again.',
+    ])
+    toasts.find((t) => t.body?.includes('Transactions'))?.action?.run()
+    await settle()
+    expect(s.writes.map((w) => w[0])).toEqual(['transactions'])
+    expect(colWidth(a.wrapper, 'Payee')).toBe('300px')
+    expect(colWidth(b.wrapper, 'Payee')).toBe('170px')
+  })
+
+  it('two tables with different ids on one page read and write only their own key', async () => {
+    const s = store({ import: { v: 1, order: [], hidden: [], widths: { payee: 250 }, density: 'comfortable' } })
+    const a = mountTable({ tableId: 'transactions' }, { settings: () => s.settings })
+    const b = mountTable({ tableId: 'import' }, { settings: () => s.settings })
+    await settle()
+    expect(colWidth(a.wrapper, 'Payee')).toBe('170px')
+    expect(colWidth(b.wrapper, 'Payee')).toBe('250px')
+    await openMenu(a.wrapper)
+    item('Flag')?.click()
+    await settle()
+    expect(s.writes.map((w) => w[0])).toEqual(['transactions'])
+    expect(b.wrapper.findAll('thead th').some((th) => th.text() === 'Flag')).toBe(false)
+  })
+
+  it('refused storage (the real workspace store): the defaults, the menu still works, nothing shown', async () => {
+    const refuse = () => {
+      throw new DOMException('refused', 'SecurityError')
+    }
+    const spies = [
+      vi.spyOn(Storage.prototype, 'getItem').mockImplementation(refuse),
+      vi.spyOn(Storage.prototype, 'setItem').mockImplementation(refuse),
+      vi.spyOn(Storage.prototype, 'removeItem').mockImplementation(refuse),
+    ]
+    try {
+      const key = parseWorkspaceKey('0123456789abcdef')
+      if (key === null) throw new Error('key')
+      const real = tableSettingsStore(workspaceStorage(key))
+      const { wrapper } = mountTable({ tableId: 'transactions' }, { settings: () => real })
+      await settle()
+      expect(headers(wrapper)).toEqual(DEFAULT)
+      await openMenu(wrapper)
+      item('Flag')?.click()
+      await settle()
+      expect(headers(wrapper)).toContain('Flag')
+      expect(toastEntries.value).toEqual([])
+    } finally {
+      for (const spy of spies) spy.mockRestore()
+    }
+  })
+
+  it('V2: pointercancel stores the width reached, once', async () => {
+    const s = store()
+    const { wrapper } = mountTable({ tableId: 'transactions' }, { settings: () => s.settings })
+    await settle()
+    const p = pointerOn(gripOf(wrapper, 'Payee'))
+    p('pointerdown', 500)
+    p('pointermove', 540)
+    p('pointercancel', 540)
+    await settle()
+    expect(s.writes).toHaveLength(1)
+    expect((s.writes[0]?.[1] as { widths: Record<string, number> }).widths).toEqual({ payee: 210 })
+  })
+
+  it('V2: a table unmounted mid-drag stores the width reached, once', async () => {
+    const s = store()
+    const { wrapper } = mountTable({ tableId: 'transactions' }, { settings: () => s.settings })
+    await settle()
+    const p = pointerOn(gripOf(wrapper, 'Payee'))
+    p('pointerdown', 500)
+    p('pointermove', 520)
+    await settle()
+    wrapper.unmount()
+    expect(s.writes).toHaveLength(1)
+    expect((s.writes[0]?.[1] as { widths: Record<string, number> }).widths).toEqual({ payee: 190 })
+  })
+
+  it('V3: a second pointer on the grip during a drag is ignored', async () => {
+    const s = store()
+    const { wrapper } = mountTable({ tableId: 'transactions' }, { settings: () => s.settings })
+    await settle()
+    const p = pointerOn(gripOf(wrapper, 'Payee'))
+    p('pointerdown', 500, 1)
+    p('pointerdown', 900, 2)
+    p('pointermove', 520, 1)
+    await settle()
+    expect(colWidth(wrapper, 'Payee')).toBe('190px')
+    p('pointerup', 520, 2) // the ignored pointer ends nothing
+    expect(s.writes).toEqual([])
+    p('pointerup', 520, 1)
+    expect(s.writes).toHaveLength(1)
+  })
+
+  it('Q2: a refused ⌥ press is read out, never silent', async () => {
+    const { wrapper } = mountTable({ tableId: 'transactions' }, { settings: () => store().settings })
+    await settle()
+    await openMenu(wrapper)
+    const press = async (name: string, k: string) => {
+      const el = item(name) as HTMLElement
+      el.focus()
+      expect(key(el, { key: k, altKey: true }).defaultPrevented).toBe(true)
+      await settle()
+    }
+    await press('#', 'ArrowRight')
+    expect(wrapper.text()).toContain('# cannot be resized.')
+    await press('#', 'ArrowDown')
+    expect(wrapper.text()).toContain('# cannot be moved.')
+    await press('Date', 'ArrowUp')
+    expect(wrapper.text()).toContain('Date is already first.')
+    await press('Currency', 'ArrowDown')
+    expect(wrapper.text()).toContain('Currency is already last.')
   })
 })

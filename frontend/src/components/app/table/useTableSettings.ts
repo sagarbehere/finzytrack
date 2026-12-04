@@ -5,9 +5,12 @@
 // this table" removes the key and says "Table settings reset." with Undo, which puts back and writes the settings in
 // force before the reset (overflow O8). The bytes it protects (O2): only that one key. Missing or refused storage leaves
 // the defaults and says nothing (the store never throws); without a store the settings last for this visit.
-import { shallowRef, watch, type ShallowRef } from 'vue'
+// The Reset toast names its table (two tables reset at once keep two toasts, each with its own Undo) and is dismissed
+// when its table unmounts (a page left, a workspace switched): an Undo pressed after that would restore settings no
+// table on screen shows, and the next table's first change would overwrite them (S0225 verifier V1). Undo runs once.
+import { onScopeDispose, shallowRef, watch, type ShallowRef } from 'vue'
 
-import { showToast } from '../useToasts'
+import { dismissToast, showToast } from '../useToasts'
 import {
   defaultSettings,
   parseSettings,
@@ -34,6 +37,8 @@ export interface LiveTableSettings {
 
 export function useTableSettings(
   tableId: string | null,
+  /** The table's name, for the Reset toast ("Transactions"). */
+  label: string,
   columns: () => readonly SettingsColumn[],
   store: TableSettingsStore | null,
 ): LiveTableSettings {
@@ -64,6 +69,12 @@ export function useTableSettings(
     },
   )
 
+  /** The Reset toast on screen, dismissed when this table goes. */
+  let resetToast: string | null = null
+  onScopeDispose(() => {
+    if (resetToast !== null) dismissToast(resetToast)
+  })
+
   return {
     settings,
     apply(next) {
@@ -76,17 +87,24 @@ export function useTableSettings(
     },
     commit,
     reset() {
+      if (resetToast !== null) dismissToast(resetToast)
       const before = settings.value
       const defaults = defaultSettings(columns())
       settings.value = defaults
       stored = defaults
       if (kept !== null && tableId !== null) kept.remove(tableId)
-      showToast({
+      let undone = false
+      resetToast = showToast({
         tone: 'info',
         title: RESET_TEXT,
+        body: `The ${label} table shows its default columns again.`,
+        key: `table-reset:${tableId ?? label}`,
         action: {
           label: 'Undo',
           run: () => {
+            if (undone) return
+            undone = true
+            resetToast = null
             settings.value = before
             write(before)
           },
