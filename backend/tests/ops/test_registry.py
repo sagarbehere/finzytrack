@@ -304,6 +304,7 @@ def test_the_products_registry_holds_the_shared_layers_first_operations() -> Non
         "accounts.list",
         "changes.apply",
         "changes.get",
+        "changes.list",
         "ledger.errors",
         "query.schema",
         "query.sql",
