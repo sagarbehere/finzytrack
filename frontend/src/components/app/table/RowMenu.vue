@@ -3,7 +3,8 @@
 // per table, on the vendored dropdown menu (components/ui/dropdown-menu), opened by the table on its active block (`.`,
 // Shift+F10, a right-click, or a press on the block's ⋯) and placed at that block's ⋯ (Reka's `reference`). Its items
 // are the page's, each with its key when it has one. It is drawn in the popup layer of its landmark or dialog
-// (`popupLayer.ts`, L9.M-6), in place when there is none. Opened from a key, its first item takes focus (Reka's
+// (`popupLayer.ts`, L9.M-6), in place when there is none. It is not modal: a press outside closes it and still reaches
+// what it pressed (a row, a button), so focus never ends on the page's body. Opened from a key, its first item takes focus (Reka's
 // keyboard entry); from a pointer, the menu itself, and ↓ reaches the first item. Esc or a choice closes it,
 // and the table puts focus back on the row's cell (`closed`), never on the ⋯, which is not a Tab stop.
 import { DropdownMenuContent, DropdownMenuPortal } from 'reka-ui'
@@ -47,7 +48,9 @@ function onCloseFocus(e: Event): void {
 </script>
 
 <template>
-  <DropdownMenu v-model:open="open">
+  <!-- Not modal (S0233 verifier F1, F2): a press on another row reaches that row while the menu closes, and the page
+       is never hidden from the accessibility tree around a focusable control -->
+  <DropdownMenu v-model:open="open" :modal="false">
     <DropdownMenuPortal v-bind="target === null ? { disabled: true } : { to: target }">
       <!-- Only with its anchor: Reka forwards the props present at the content's first render, so `reference` must be
            there from the start (a later one would never reach the popper). -->

@@ -468,6 +468,29 @@ describe('S0233: the ⋯ menu', () => {
     await settle()
     expect(runs).toEqual(['delete 3'])
   })
+  it('closes when its row leaves the data (verifier F4)', async () => {
+    const { wrapper, base } = mountTable({ rowMenu: items([]) })
+    await settle()
+    const cell = tabStops(wrapper)[0]?.element as HTMLElement
+    cell.focus()
+    key(cell, { key: '.' })
+    await settle()
+    expect(menu()).not.toBeNull()
+    await wrapper.setProps({ tableProps: { ...base, rowMenu: items([]), blocks: makeBlocks(20).slice(1) } })
+    await settle()
+    expect(menu()).toBeNull()
+  })
+  it('stays open when the data is read again with its row (verifier F4)', async () => {
+    const { wrapper, base } = mountTable({ rowMenu: items([]) })
+    await settle()
+    const cell = tabStops(wrapper)[0]?.element as HTMLElement
+    cell.focus()
+    key(cell, { key: '.' })
+    await settle()
+    await wrapper.setProps({ tableProps: { ...base, rowMenu: items([]), blocks: makeBlocks(20) } })
+    await settle()
+    expect(menu()).not.toBeNull()
+  })
   it('must not pass: a table with no row menu takes neither `.` nor a right-click, and draws no ⋯', async () => {
     const { wrapper } = mountTable()
     await settle()

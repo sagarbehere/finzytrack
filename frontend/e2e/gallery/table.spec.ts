@@ -9,7 +9,7 @@
 // filter change asks nothing), and the read's states inside the table.
 import type { Page } from '@playwright/test'
 
-import { expect, test } from '../harness/fixtures'
+import { checkA11y, expect, test } from '../harness/fixtures'
 import { settled, shortcutKeys } from '../keys'
 
 async function openTable(page: Page, blocks = 200, theme: 'light' | 'dark' = 'light'): Promise<void> {
@@ -359,6 +359,37 @@ test.describe('[INV-33] S0233: the ⋯ menu', () => {
     await page.getByRole('menuitem', { name: /Show details/ }).click()
     await expect(page.locator('#opened')).toHaveText('details #2')
   })
+
+  test('with the menu open, a press on another row reaches that row; focus never ends on the page (verifier F1)', async ({
+    page,
+  }) => {
+    await openTable(page)
+    await tabTo(page, 3)
+    await page.keyboard.press('.')
+    await expect(menu(page)).toBeVisible()
+    await rowOf(page, 6).locator('td').nth(3).click({ button: 'right' })
+    await expect(page.getByRole('menu', { name: /^Actions for Hardware Store/ })).toBeVisible() // row 6's menu
+    expect(await page.evaluate(() => document.activeElement?.closest('[role="menu"]') !== null)).toBe(true)
+    await page.keyboard.press('Escape')
+    expect(await focusedNumber(page)).toBe('6')
+    await page.keyboard.press('.')
+    await expect(menu(page)).toBeVisible()
+    await rowOf(page, 8).locator('td').nth(3).click()
+    await expect(menu(page)).toHaveCount(0)
+    await expect.poll(() => focusedNumber(page)).toBe('8')
+    await page.keyboard.press('.')
+    await expect(menu(page)).toBeVisible()
+  })
+
+  for (const theme of ['light', 'dark'] as const)
+    test(`axe passes with the menu open (${theme}; verifier F2, INV-18)`, async ({ page }) => {
+      await openTable(page, 200, theme)
+      await tabTo(page, 3)
+      await page.keyboard.press('.')
+      await expect(menu(page)).toBeVisible()
+      await settled(page)
+      await checkA11y(page)
+    })
 
   test('the page’s key runs from the table with the active row', async ({ page }) => {
     await openTable(page)

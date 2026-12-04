@@ -105,6 +105,18 @@ export function pageKeyProblems(
   return out
 }
 
+/** The page keys a shipped build keeps (O4): each one on its own against the table's keys, the shell's chords and the
+ * keys kept before it, so one refused key never drops the keys after it (S0233 verifier F3). */
+export function keepAccepted<K extends { readonly key: KeyChord }>(
+  page: readonly K[],
+  table: readonly KeyChord[],
+  shell: readonly KeyChord[],
+): K[] {
+  const kept: K[] = []
+  for (const k of page) if (pageKeyProblems([...kept, k], table, shell).length === 0) kept.push(k)
+  return kept
+}
+
 export interface KeyRegistry {
   /** The `?` list's groups: the shell's, then each mounted component's; groups of one name are merged, a row shown
    * once. */

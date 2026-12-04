@@ -9,6 +9,7 @@ import {
   chordId,
   chordText,
   createKeyRegistry,
+  keepAccepted,
   matchesChord,
   pageKeyProblems,
   provideKeyGroups,
@@ -147,5 +148,18 @@ describe('the registry', () => {
     const registry = createKeyRegistry([SHELL], RESERVED)
     expect(registry.reserved.has(chordId({ key: 'k', mod: true }))).toBe(true)
     expect(registry.reserved.has(chordId({ key: 'o' }))).toBe(false)
+  })
+})
+
+describe('S0233 verifier F3: a shipped build drops only the refused page key', () => {
+  it('keeps every valid key after a refused one, and the first of two equal keys', () => {
+    const keys = [
+      { key: { key: 'k', mod: true }, label: 'Shadow' },
+      { key: { key: 'o' }, label: 'Show details' },
+      { key: { key: 'h' }, label: 'Show in Activity' },
+      { key: { key: 'o' }, label: 'Twice' },
+      { key: { key: ' ' }, label: 'Space' },
+    ]
+    expect(keepAccepted(keys, TABLE, RESERVED).map((k) => k.label)).toEqual(['Show details', 'Show in Activity'])
   })
 })

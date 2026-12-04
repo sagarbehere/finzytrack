@@ -54,3 +54,20 @@ Written on the lane at base `19f3e760` (S0223's landing `cbb30cfc` with `origin/
   - `readKey` required (Q2) → `tests/unit/components/fixtures/TableReadKey.vue` (`@vue-expect-error` on a table without it; `vue-tsc` fails if it is ever accepted).
 - **Loosening mutants** (optional on a Light slice; plan in the session scratchpad), command `vitest run tests/unit/components/table tests/unit/components/keyGroups.test.ts`: 10 tried, 10 killed, 0 survived (O4's shell chords ignored, its table keys ignored, a capital ⌘K read as another key, the throw removed; the header press never clearing, an empty table shown as all; Q1's count claiming `{ids}` not loaded; `.` without a row menu; ⌘A in a table that selects nothing; a page key from a field).
 - **Population:** none claimed.
+
+## Verifier
+- Round 1, head `f403e410` (the hand-off's last commit; the landed commit is its child): PASS WITH FINDINGS, no High, no false outcome. Light row: fixed in this round, then lands (no further review round). The verifier's repros were adopted into the slice's own tests (`e2e/gallery/table.spec.ts`, `keyGroups.test.ts`); its scratch files are not committed.
+
+| ID | Severity | Class | Disposition |
+|---|---|---|---|
+| F1 | Medium | e | With the menu open, a press on another row only closed it (Reka's modal blocked pointer events) and focus fell to the body. The menu is not modal now; e2e "with the menu open, a press on another row reaches that row; focus never ends on the page". |
+| F2 | Medium | c | axe found `aria-hidden-focus` with the menu open (the modal hid the page around it). Same fix; e2e "axe passes with the menu open" in light and dark. |
+| F3 | Low | e | A shipped build dropped every valid page key after one refused key (a growing slice). `keepAccepted` checks each key on its own against the table, the shell and the keys kept; `keyGroups.test.ts` "a shipped build drops only the refused page key". |
+| F4 | Low | c | The menu closing when its row leaves the data was untested. `dataTable.test.ts` "closes when its row leaves the data" and "stays open when the data is read again with its row". |
+| Q | n/a | e | A clearing header press also clears selected ids not loaded, silently; Caps Lock turns a page letter into its capital: notes on BL-0396 for that slice or lane A, no change now. |
+
+- Mutants on the lines the fix changed (IMP-0096), same command: 3 tried, 3 killed, 0 survived (`keepAccepted` ignoring the kept keys, the old growing slice, the menu kept open when its row leaves). F1 and F2 are pointer and axe behaviour, pinned by the e2e only.
+
+## Retro
+- Build about 9 h (with the merge, the split, and the Reka and frozen-clock spikes), fix about 1 h, 1 verifier round, findings 0H/2M/2L. Cheaper gate: an axe run with the menu open in the brief's Neighbours ("what it shares": the page around a popup) would have caught F1 and F2 before review. Process checks: gallery e2e 3 catches / 0 false positives (the menu off screen, the IconButton Tab stops, the frozen clock), axe 2 / 0, mutants 0 / 0.
+- Daily batch: the shared table's part 2a landed on the lane: loading, empty and stale states inside the table, a ⋯ menu per row (`.`, Shift+F10, right-click), a select-all checkbox with ⌘A, and "This table" in the `?` list; paging and the speed build are BL-0396; the e2e harness's frozen clock hides nested Vue listeners (BL-0398).

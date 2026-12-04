@@ -31,7 +31,15 @@ import { useVirtualizer, type Range } from '@tanstack/vue-virtual'
 import { computed, nextTick, onBeforeUnmount, ref, shallowRef, toRaw, useId, useTemplateRef, watch } from 'vue'
 
 import { formatCount } from '../../../domain/format'
-import { chordText, matchesChord, pageKeyProblems, useKeyGroup, useKeyRegistry, type KeyChord } from '../keyGroups'
+import {
+  chordText,
+  keepAccepted,
+  matchesChord,
+  pageKeyProblems,
+  useKeyGroup,
+  useKeyRegistry,
+  type KeyChord,
+} from '../keyGroups'
 import { STILL_WORKING } from '../timing'
 import { isTypingTarget } from '../typing'
 import { showToast } from '../useToasts'
@@ -389,7 +397,7 @@ const pageKeys = computed((): readonly PageKey<B>[] => {
   const text = `DataTable: ${problems.join('; ')}`
   if (import.meta.env.DEV) throw new Error(text)
   console.error(text)
-  return props.keys.filter((_key, i) => pageKeyProblems(props.keys.slice(0, i + 1), TABLE_CHORDS, shell).length === 0)
+  return keepAccepted(props.keys, TABLE_CHORDS, shell)
 })
 // refused at mount, not at the first key press
 watch(pageKeys, () => undefined, { immediate: true })
