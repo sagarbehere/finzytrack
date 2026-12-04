@@ -468,6 +468,19 @@ describe('[S0170] type, density, radius and shadow tokens (design/specs/visual-l
     })
   })
 
+  it('[S0225] holds density compact (visual-language §10), redefining only the --density-* tokens, on a table root', () => {
+    const compact = topLevelBlocks(themeCss).find((b) => b.prelude === '.density-compact')
+    expect(compact).toBeDefined()
+    expect(Object.fromEntries(declarations(compact?.body ?? ''))).toEqual({
+      '--density-text': '14px',
+      '--density-table-text': '13.5px',
+      '--density-page-x': '28px',
+      '--density-page-y': '20px',
+      '--density-gap': '16px',
+      '--density-cell-y': '6px',
+    })
+  })
+
   it('maps every colour token and the type, density, radius and shadow tokens into Tailwind', () => {
     const names = [
       '--spacing-page-x',

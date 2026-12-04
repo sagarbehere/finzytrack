@@ -90,7 +90,7 @@ test.describe('[INV-33] keyboard only', () => {
   test('one Tab stop; every row-mode key; the shell’s chords still reach the shell', async ({ page }) => {
     await openTable(page)
     const keys = await shortcutKeys(page)
-    await page.getByRole('button', { name: 'Change the filter' }).focus()
+    await page.getByRole('button', { name: 'Columns', exact: true }).focus()
     await page.keyboard.press('Tab')
     expect(await focusedNumber(page)).toBe('1')
     // the whole focused row is marked (owner, 2026-12-04: "Mark the whole row"): every cell of the focused block draws
@@ -135,7 +135,7 @@ test.describe('[INV-33] keyboard only', () => {
     // `/` goes to the filter bar; Shift+Tab from the table leaves it in one step, Tab returns to the same row
     await page.keyboard.press('/')
     await expect(page.getByRole('searchbox', { name: 'Filter' })).toBeFocused()
-    await page.getByRole('button', { name: 'Change the filter' }).focus()
+    await page.getByRole('button', { name: 'Columns', exact: true }).focus()
     await page.keyboard.press('Tab')
     expect(await focusedNumber(page)).toBe('2')
     await page.keyboard.press('Tab')
@@ -144,13 +144,13 @@ test.describe('[INV-33] keyboard only', () => {
 
   test('a new read clears the selection and says so; new data with the same ids keeps the row', async ({ page }) => {
     await openTable(page)
-    await page.getByRole('button', { name: 'Change the filter' }).focus()
+    await page.getByRole('button', { name: 'Columns', exact: true }).focus()
     await page.keyboard.press('Tab')
     await page.keyboard.press('ArrowDown')
     await page.keyboard.press(' ')
     await expect(page.locator('#selected')).toHaveText('1')
     await page.getByRole('button', { name: 'New data' }).click()
-    await page.getByRole('button', { name: 'Change the filter' }).focus()
+    await page.getByRole('button', { name: 'Columns', exact: true }).focus()
     await page.keyboard.press('Tab')
     expect(await focusedNumber(page)).toBe('2') // the same id kept the Tab stop across new data
     await page.getByRole('button', { name: 'Change the filter' }).click()
@@ -169,7 +169,7 @@ const rowOf = (page: Page, n: number) =>
 test.describe('[L9-15] the pointer (verifier V1, V4)', () => {
   test('a Shift-click on a checkbox extends from the block the keyboard left active', async ({ page }) => {
     await openTable(page)
-    await page.getByRole('button', { name: 'Change the filter' }).focus()
+    await page.getByRole('button', { name: 'Columns', exact: true }).focus()
     await page.keyboard.press('Tab')
     await page.keyboard.press('ArrowDown')
     await page.keyboard.press('ArrowDown')
@@ -183,7 +183,7 @@ test.describe('[L9-15] the pointer (verifier V1, V4)', () => {
 
   test('with an anchor (Space first), a Shift-click extends from it', async ({ page }) => {
     await openTable(page)
-    await page.getByRole('button', { name: 'Change the filter' }).focus()
+    await page.getByRole('button', { name: 'Columns', exact: true }).focus()
     await page.keyboard.press('Tab')
     await page.keyboard.press('ArrowDown')
     await page.keyboard.press('ArrowDown')
@@ -227,7 +227,7 @@ test.describe('[L9-15] ⌘C', () => {
     if (browserName === 'chromium') await context.grantPermissions(['clipboard-read', 'clipboard-write'])
     await openTable(page)
     const keys = await shortcutKeys(page)
-    await page.getByRole('button', { name: 'Change the filter' }).focus()
+    await page.getByRole('button', { name: 'Columns', exact: true }).focus()
     await page.keyboard.press('Tab')
     await page.keyboard.press(' ')
     await page.keyboard.press('Shift+ArrowDown')
@@ -278,7 +278,7 @@ test.describe('[L9-15] virtualization (P1, P2, P4)', () => {
 
   test('P4: the active block stays drawn, with focus on its cell, 5,000 blocks away', async ({ page }) => {
     await openTable(page, 10000)
-    await page.getByRole('button', { name: 'Change the filter' }).focus()
+    await page.getByRole('button', { name: 'Columns', exact: true }).focus()
     await page.keyboard.press('Tab')
     await page.keyboard.press('ArrowDown')
     expect(await focusedNumber(page)).toBe('2')
@@ -298,7 +298,7 @@ test.describe('[L9-15] virtualization (P1, P2, P4)', () => {
 
 test('[INV-18] the table in dark mode passes axe with a selected row', async ({ page }) => {
   await openTable(page, 50, 'dark')
-  await page.getByRole('button', { name: 'Change the filter' }).focus()
+  await page.getByRole('button', { name: 'Columns', exact: true }).focus()
   await page.keyboard.press('Tab')
   await page.keyboard.press(' ')
   await expect(page.locator('tbody tr[aria-selected="true"]').first()).toBeVisible()
@@ -308,7 +308,7 @@ test('[INV-18] the table in dark mode passes axe with a selected row', async ({ 
 const menu = (page: Page) => page.getByRole('menu')
 /** Tabs into the table from the button before it, and moves to block `n`. */
 async function tabTo(page: Page, n: number): Promise<void> {
-  await page.getByRole('button', { name: 'Change the filter' }).focus()
+  await page.getByRole('button', { name: 'Columns', exact: true }).focus()
   await page.keyboard.press('Tab')
   for (let i = 1; i < n; i++) await page.keyboard.press('ArrowDown')
   expect(await focusedNumber(page)).toBe(String(n))
@@ -463,7 +463,7 @@ test.describe('[INV-33] S0233: inside the shell (T6)', () => {
     await expect(ask).toHaveCount(0)
     await expect(page.getByRole('heading', { name: 'Transactions' })).toBeVisible()
     await page.getByRole('button', { name: 'Make an unsaved edit' }).click()
-    await page.getByRole('button', { name: 'Change the filter' }).focus()
+    await page.getByRole('button', { name: 'Columns', exact: true }).focus()
     await page.keyboard.press('Tab')
     expect(await focusedNumber(page)).toBe('2') // the Tab stop stayed on the row
     await page.keyboard.press(`${keys.mod}+1`)
@@ -629,8 +629,132 @@ test.describe('[INV-33] S0224: focus restore by row id (the neighbour rule)', ()
     await expect(page.getByRole('button', { name: 'Drop the first block' })).toBeFocused()
     await page.keyboard.press('Enter') // row 2, the active one, leaves
     await expect(page.getByRole('button', { name: 'Drop the first block' })).toBeFocused()
-    await page.getByRole('button', { name: 'Change the filter' }).focus()
+    await page.getByRole('button', { name: 'Columns', exact: true }).focus()
     await page.keyboard.press('Tab')
     expect(await focusedNumber(page)).toBe('3')
   })
+})
+
+// --- S0225: per-table settings, the column menu, resize and density (A-transactions.md B.1.4; board 2; fixes S.6) ---
+
+/** The visible headers' texts, in order (the checkbox and ⋯ columns left out). */
+const headerTexts = (page: Page) =>
+  page.evaluate(() =>
+    [...document.querySelectorAll('table[role="grid"] thead th')]
+      .map((th) => th.textContent.trim())
+      .filter((t) => t !== '' && t !== 'Actions'),
+  )
+/** A column's drawn width in CSS px, read from its header. */
+const headerWidth = (page: Page, header: string) =>
+  page.evaluate((name) => {
+    const th = [...document.querySelectorAll('table[role="grid"] thead th')].find((x) => x.textContent.trim() === name)
+    return th === undefined ? null : Math.round(th.getBoundingClientRect().width)
+  }, header)
+const columnMenu = (page: Page) => page.getByRole('menu', { name: 'Columns' })
+const DEFAULT_HEADERS = ['#', 'Date', 'Payee', 'Narration', 'Account', 'Amount', 'Currency']
+
+test.describe('[INV-33] S0225: the column menu, resize and density', () => {
+  test('keyboard only: show a column, reorder, widen, compact, close; Reset says so', async ({ page }) => {
+    await openTable(page, 50)
+    expect(await headerTexts(page)).toEqual(DEFAULT_HEADERS)
+    await page.getByRole('button', { name: 'Drop the first block' }).focus()
+    await page.keyboard.press('Tab')
+    await page.keyboard.press('Tab')
+    const button = page.getByRole('button', { name: 'Columns', exact: true })
+    await expect(button).toBeFocused()
+    await page.keyboard.press('Enter')
+    await expect(columnMenu(page)).toBeVisible()
+    // show Flag (hidden by default): Space; the menu stays open
+    await page.getByRole('menuitemcheckbox', { name: 'Flag' }).focus()
+    await page.keyboard.press(' ')
+    await expect
+      .poll(() => headerTexts(page))
+      .toEqual(['#', 'Date', 'Flag', 'Payee', 'Narration', 'Account', 'Amount', 'Currency'])
+    await expect(columnMenu(page)).toBeVisible()
+    await expect(page.getByRole('menuitemcheckbox', { name: 'Flag' })).toHaveAttribute('aria-checked', 'true')
+    // ↓ to Payee, ⌥↓ moves it after Narration; focus stays on it
+    await page.keyboard.press('ArrowDown')
+    await expect(page.getByRole('menuitemcheckbox', { name: 'Payee' })).toBeFocused()
+    await page.keyboard.press('Alt+ArrowDown')
+    await expect
+      .poll(() => headerTexts(page))
+      .toEqual(['#', 'Date', 'Flag', 'Narration', 'Payee', 'Account', 'Amount', 'Currency'])
+    await expect(page.getByRole('menuitemcheckbox', { name: 'Payee' })).toBeFocused()
+    await expect(page.getByRole('status').filter({ hasText: 'Payee moved' })).toHaveText('Payee moved to place 5 of 9.')
+    // ⌥→ widens it by 16 px and reads the width out
+    const before = (await headerWidth(page, 'Payee')) ?? 0
+    await page.keyboard.press('Alt+ArrowRight')
+    await expect.poll(() => headerWidth(page, 'Payee')).toBe(before + 16)
+    await expect(page.getByRole('status').filter({ hasText: 'pixels' })).toHaveText(
+      `Payee, ${String(before + 16)} pixels`,
+    )
+    // Compact density (the transaction grid only)
+    await page.getByRole('menuitemradio', { name: 'Compact' }).focus()
+    await page.keyboard.press(' ')
+    await expect(page.locator('.density-compact')).toHaveCount(1)
+    // Esc closes it, focus back on the button
+    await page.keyboard.press('Escape')
+    await expect(columnMenu(page)).toHaveCount(0)
+    await expect(button).toBeFocused()
+    // Reset this table: the last item; the defaults, and a toast with Undo
+    await page.keyboard.press('Enter')
+    await expect(columnMenu(page)).toBeVisible()
+    await page.keyboard.press('End')
+    await expect(page.getByRole('menuitem', { name: 'Reset this table' })).toBeFocused()
+    await page.keyboard.press('Enter')
+    await expect(columnMenu(page)).toHaveCount(0)
+    await expect.poll(() => headerTexts(page)).toEqual(DEFAULT_HEADERS)
+    await expect(page.locator('.density-compact')).toHaveCount(0)
+    await expect(page.getByText('Table settings reset.')).toBeVisible()
+    await settled(page)
+  })
+
+  test('Undo after Reset brings the settings back; they are kept across a reload (per table and workspace)', async ({
+    page,
+  }) => {
+    await openTable(page, 50)
+    const button = page.getByRole('button', { name: 'Columns', exact: true })
+    await button.click()
+    await page.getByRole('menuitemcheckbox', { name: 'Narration' }).click()
+    await expect.poll(() => headerTexts(page)).toEqual(['#', 'Date', 'Payee', 'Account', 'Amount', 'Currency'])
+    await page.keyboard.press('Escape')
+    await page.reload()
+    await expect(page.getByRole('grid', { name: 'Transactions' })).toBeVisible()
+    expect(await headerTexts(page)).toEqual(['#', 'Date', 'Payee', 'Account', 'Amount', 'Currency'])
+    await button.click()
+    await page.getByRole('menuitem', { name: 'Reset this table' }).click()
+    await expect.poll(() => headerTexts(page)).toEqual(DEFAULT_HEADERS)
+    await page.getByRole('button', { name: 'Undo' }).click()
+    await expect.poll(() => headerTexts(page)).toEqual(['#', 'Date', 'Payee', 'Account', 'Amount', 'Currency'])
+    await page.reload()
+    await expect(page.getByRole('grid', { name: 'Transactions' })).toBeVisible()
+    expect(await headerTexts(page)).toEqual(['#', 'Date', 'Payee', 'Account', 'Amount', 'Currency'])
+  })
+
+  test('a drag on a header’s right edge resizes live, never below the minimum, and is kept', async ({ page }) => {
+    await openTable(page, 50)
+    const grip = page.locator('thead th', { hasText: 'Narration' }).locator('.ft-grip')
+    const box = await grip.boundingBox()
+    if (box === null) throw new Error('no grip')
+    const y = box.y + box.height / 2
+    await page.mouse.move(box.x + box.width / 2, y)
+    await page.mouse.down()
+    await page.mouse.move(box.x + 60, y, { steps: 4 })
+    await expect.poll(() => headerWidth(page, 'Narration')).toBeGreaterThan(260)
+    await page.mouse.move(box.x - 600, y, { steps: 4 }) // far past the minimum
+    await expect.poll(() => headerWidth(page, 'Narration')).toBe(80)
+    await page.mouse.up()
+    await page.reload()
+    await expect(page.getByRole('grid', { name: 'Transactions' })).toBeVisible()
+    expect(await headerWidth(page, 'Narration')).toBe(80)
+  })
+
+  for (const theme of ['light', 'dark'] as const)
+    test(`axe passes with the column menu open (${theme}; INV-18)`, async ({ page }) => {
+      await openTable(page, 50, theme)
+      await page.getByRole('button', { name: 'Columns', exact: true }).click()
+      await expect(columnMenu(page)).toBeVisible()
+      await settled(page)
+      await checkA11y(page)
+    })
 })

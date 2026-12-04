@@ -32,11 +32,18 @@ export interface TableColumn<B, L> {
   /** What the cell's plain text is, for ⌘C: `number` (an amount, a count: written as the plain decimal, a leading
    * `-` kept) or `text` (ledger text: a payee, an account; a spreadsheet must never read it as a formula). */
   readonly kind: 'text' | 'number'
-  /** Widths in CSS px: the starting width and the narrowest it may be (resize: S0225). */
+  /** Widths in CSS px: the starting width and the narrowest it may be (a drag or ⌥← never goes below it; S0225). */
   readonly width: { readonly initial: number; readonly min: number }
   readonly align?: 'start' | 'end'
-  /** Stays at the left edge when the table scrolls sideways (`position: sticky`). Pinned columns come first. */
+  /** Stays at the left edge when the table scrolls sideways (`position: sticky`). Pinned columns come first and keep
+   * their place (the column menu reorders only the others). */
   readonly pinned?: boolean
+  /** False: always shown, marked "always" in the column menu (S0225). Default true. */
+  readonly hideable?: boolean
+  /** Hidden until the user shows it in the column menu (v0.3's Flag, Memo; S0225). Default false. */
+  readonly hidden?: boolean
+  /** False: no grip on its header and no width keys (S0225). Default true. */
+  readonly resizable?: boolean
   /** Draws the cell: gets `CellProps`. */
   readonly cell: Component
   /** The cell's plain text for ⌘C (amounts as plain decimals, `-`, no grouping). */

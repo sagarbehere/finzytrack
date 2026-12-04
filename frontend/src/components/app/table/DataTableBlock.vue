@@ -11,7 +11,7 @@ import { computed, inject, onBeforeUpdate, onMounted, watch, type ComponentPubli
 import IconButton from '../IconButton.vue'
 import { RENDER_PROBE, SELECT_COLUMN } from './probe'
 import type { TableBlock } from './types'
-import type { ColumnLayout } from './useColumnModel'
+import type { CellLayout } from './useColumnModel'
 
 const props = defineProps<{
   entry: TableBlock<B, L>
@@ -19,7 +19,8 @@ const props = defineProps<{
   domId: string
   /** Called with the `<tbody>` when it is drawn (null when it goes): the virtualizer measures it. */
   measure: (el: HTMLElement | null) => void
-  columns: readonly ColumnLayout<B, L>[]
+  /** The visible columns, without widths: a resize redraws no block (P3; the `<colgroup>` holds the widths). */
+  columns: readonly CellLayout<B, L>[]
   /** The block's index among the loaded blocks (the virtualizer measures by it). */
   index: number
   /** `aria-rowindex` of the block's first line (the header row is 1). */
@@ -61,7 +62,7 @@ const lineCount = computed(() => Math.max(1, props.entry.lines.length))
 const lineIndexes = computed(() => Array.from({ length: lineCount.value }, (_, i) => i))
 const last = computed(() => props.columns.length - 1)
 
-function cellClass(ci: number, li: number, layout: ColumnLayout<B, L>): string[] {
+function cellClass(ci: number, li: number, layout: CellLayout<B, L>): string[] {
   const out = ['py-cell-y align-top [overflow-wrap:anywhere]', ci === 0 ? 'pl-3.5 pr-2.5' : 'px-2.5']
   if (ci === last.value) out.push('pr-3.5')
   out.push(props.selected ? 'bg-row-selected' : 'bg-card')
@@ -77,7 +78,7 @@ function cellClass(ci: number, li: number, layout: ColumnLayout<B, L>): string[]
  * line; the bottom on the last line and on a block cell (it spans every line); the left on the first column and the
  * right on the last. Through the CSSOM, as the CSP needs. */
 const EDGE = 'color-mix(in oklab, var(--ring) 55%, transparent)'
-function cellStyle(ci: number, li: number, layout: ColumnLayout<B, L>): Record<string, string> | undefined {
+function cellStyle(ci: number, li: number, layout: CellLayout<B, L>): Record<string, string> | undefined {
   const style: Record<string, string> = {}
   if (layout.left !== null) style['left'] = `${String(layout.left)}px`
   if (props.focused) {

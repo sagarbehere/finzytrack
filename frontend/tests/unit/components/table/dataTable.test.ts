@@ -21,6 +21,8 @@ import { TooltipProvider } from '../../../../src/components/ui/tooltip'
 const Block = DataTableBlock as unknown as DefineComponent<{ focused: boolean; entry: { id: string } }>
 
 const NOUN = { one: 'transaction', other: 'transactions' }
+/** The specimen's columns shown by default (S0225: Flag and Memo are hidden until shown in the column menu). */
+const SHOWN = COLUMNS.filter((c) => c.hidden !== true).length
 
 interface Mounted {
   wrapper: VueWrapper
@@ -410,7 +412,7 @@ describe('S0233: the states inside the table (QueryState’s table mode)', () =>
     })
     await settle()
     const cell = wrapper.find('tbody td[colspan]')
-    expect(cell.attributes('colspan')).toBe(String(COLUMNS.length))
+    expect(cell.attributes('colspan')).toBe(String(SHOWN))
     expect(cell.text()).toBe('No transactions match these filters.')
     expect(wrapper.text()).not.toContain('Showing')
   })
@@ -437,7 +439,7 @@ describe('S0233: the ⋯ menu', () => {
     expect(buttons[0]?.attributes('aria-label')).toBe('Actions for Market Hall (.)')
     expect(buttons[0]?.attributes('tabindex')).toBe('-1')
     expect(wrapper.findAll('th').at(-1)?.text()).toBe('Actions')
-    expect(wrapper.find('table').attributes('aria-colcount')).toBe(String(COLUMNS.length + 2))
+    expect(wrapper.find('table').attributes('aria-colcount')).toBe(String(SHOWN + 2))
     expect(tabStops(wrapper)).toHaveLength(1)
   })
   it('`.` opens the active row’s menu with the page’s items and their keys; a choice runs and closes it', async () => {
@@ -794,5 +796,289 @@ describe('S0224: focus restore by row id (B.1.5; the neighbour rule, B.1.16 Q2)'
     await settle()
     expect(isBlock(active(), 't2')).toBe(true)
     expect(region.scrollTop).toBe(4000)
+  })
+})
+
+// --- S0225 -----------------------------------------------------------------------------------------------------
+
+describe('S0225: per-table settings, the column menu, resize and density (B.1.4; fixes S.6)', () => {
+  /** A settings store as the app's port gives it (one workspace's keys), recording its writes. */
+  function store(data: Record<string, unknown> = {}) {
+    const writes: [string, unknown][] = []
+    const removes: string[] = []
+    return {
+      data,
+      writes,
+      removes,
+      settings: {
+        read: (id: string) => data[id],
+        write: (id: string, value: unknown) => {
+          writes.push([id, JSON.parse(JSON.stringify(value)) as unknown])
+          data[id] = JSON.parse(JSON.stringify(value)) as unknown
+        },
+        remove: (id: string) => {
+          removes.push(id)
+          Reflect.deleteProperty(data, id)
+        },
+      },
+    }
+  }
+  const headers = (w: VueWrapper) =>
+    w
+      .findAll('thead th')
+      .map((th) => th.text())
+      .filter((t) => t !== '' && t !== 'Actions')
+  const colWidth = (w: VueWrapper, header: string) => {
+    const i = w.findAll('thead th').findIndex((th) => th.text() === header)
+    return (w.findAll('colgroup col')[i]?.element as HTMLElement | undefined)?.style.width
+  }
+  const columnsButton = (w: VueWrapper) => w.findAll('button').find((b) => b.text().startsWith('Columns'))
+  const items = () => [...document.querySelectorAll<HTMLElement>('[role="menu"] [role^="menuitem"]')]
+  const item = (text: string) => items().find((e) => e.textContent.trim().startsWith(text))
+  async function openMenu(w: VueWrapper): Promise<void> {
+    const button = columnsButton(w)?.element as HTMLElement
+    button.focus()
+    key(button, { key: 'Enter' })
+    await settle()
+  }
+  const DEFAULT = ['#', 'Date', 'Payee', 'Narration', 'Account', 'Amount', 'Currency']
+
+  it('no tableId: no Columns button, and the page’s defaults (Flag and Memo hidden by default)', async () => {
+    const { wrapper } = mountTable({}, { settings: () => store().settings })
+    await settle()
+    expect(columnsButton(wrapper)).toBeUndefined()
+    expect(headers(wrapper)).toEqual(DEFAULT)
+  })
+
+  it('reads its settings through the port by its id, at mount: order, hidden, widths, density', async () => {
+    const s = store({
+      transactions: {
+        v: 1,
+        order: ['n', 'date', 'flag', 'narration', 'payee', 'memo', 'account', 'amount', 'currency'],
+        hidden: ['currency', 'memo', 'flag'],
+        widths: { payee: 300 },
+        density: 'compact',
+      },
+    })
+    const { wrapper } = mountTable({ tableId: 'transactions', densityToggle: true }, { settings: () => s.settings })
+    await settle()
+    expect(headers(wrapper)).toEqual(['#', 'Date', 'Narration', 'Payee', 'Account', 'Amount'])
+    expect(colWidth(wrapper, 'Payee')).toBe('300px')
+    expect(wrapper.find('.density-compact').exists()).toBe(true)
+    expect(s.writes).toEqual([]) // reading writes nothing
+  })
+
+  it('a stored value it cannot read gives the defaults and says nothing', async () => {
+    const s = store({ transactions: { v: 2, order: ['currency'], hidden: ['payee'], widths: {}, density: 'compact' } })
+    const { wrapper } = mountTable({ tableId: 'transactions' }, { settings: () => s.settings })
+    await settle()
+    expect(headers(wrapper)).toEqual(DEFAULT)
+    expect(wrapper.find('.density-compact').exists()).toBe(false)
+    expect(toastEntries.value).toEqual([])
+    expect(s.writes).toEqual([])
+  })
+
+  it('the menu: a check per column the user may hide, "always" on the others, never the checkbox or ⋯', async () => {
+    const { wrapper } = mountTable({ tableId: 'transactions' }, { settings: () => store().settings })
+    await settle()
+    await openMenu(wrapper)
+    const checks = items().filter((e) => !e.textContent.includes('always') && !e.textContent.includes('Reset'))
+    expect(checks.map((e) => [e.textContent.trim().split(/\s/)[0], e.getAttribute('aria-checked')])).toEqual([
+      ['#', 'true'],
+      ['Flag', 'false'],
+      ['Payee', 'true'],
+      ['Narration', 'true'],
+      ['Memo', 'false'],
+      ['Currency', 'true'],
+    ])
+    // always shown: a checked item whose name says "always", still reachable by ↑/↓ (not disabled, so not skipped);
+    // Space on it changes nothing (below)
+    for (const name of ['Date', 'Account', 'Amount']) {
+      expect(item(name)?.getAttribute('aria-checked'), name).toBe('true')
+      expect(item(name)?.hasAttribute('data-disabled'), name).toBe(false)
+      expect(item(name)?.textContent, name).toContain('always')
+    }
+    expect(items().every((e) => e.getAttribute('role') === 'menuitemcheckbox' || e.textContent.includes('Reset'))).toBe(
+      true,
+    )
+    expect(items().some((e) => e.textContent.includes('Selected'))).toBe(false)
+    expect(item('Comfortable')).toBeUndefined() // no density without densityToggle
+  })
+
+  it('Space on a column shows it; the menu stays open; one write, under the table’s id', async () => {
+    const s = store()
+    const { wrapper } = mountTable({ tableId: 'transactions' }, { settings: () => s.settings })
+    await settle()
+    await openMenu(wrapper)
+    item('Flag')?.click()
+    await settle()
+    expect(headers(wrapper)).toContain('Flag')
+    expect(document.querySelector('[role="menu"]')).not.toBeNull()
+    expect(s.writes).toHaveLength(1)
+    expect(s.writes[0]?.[0]).toBe('transactions')
+    expect((s.writes[0]?.[1] as { hidden: string[] }).hidden).toEqual(['memo'])
+  })
+
+  it('a column that is always shown: Space changes nothing and writes nothing', async () => {
+    const s = store()
+    const { wrapper } = mountTable({ tableId: 'transactions' }, { settings: () => s.settings })
+    await settle()
+    await openMenu(wrapper)
+    item('Date')?.click()
+    await settle()
+    expect(headers(wrapper)).toEqual(DEFAULT)
+    expect(s.writes).toEqual([])
+  })
+
+  it('⌥↓ moves the focused column one place, keeps focus on it, and says where', async () => {
+    const s = store()
+    const { wrapper } = mountTable({ tableId: 'transactions' }, { settings: () => s.settings })
+    await settle()
+    await openMenu(wrapper)
+    const payee = item('Payee') as HTMLElement
+    payee.focus()
+    expect(key(payee, { key: 'ArrowDown', altKey: true }).defaultPrevented).toBe(true)
+    await settle()
+    expect(headers(wrapper)).toEqual(['#', 'Date', 'Narration', 'Payee', 'Account', 'Amount', 'Currency'])
+    expect(active()?.textContent.trim().startsWith('Payee')).toBe(true)
+    expect(wrapper.text()).toContain('Payee moved to place 5 of 9.')
+    expect((s.writes.at(-1)?.[1] as { order: string[] }).order.indexOf('payee')).toBe(4)
+  })
+
+  it('⌥→ widens the focused column by 16 px and reads the width out; ⌥← narrows it, never below its minimum', async () => {
+    const s = store()
+    const { wrapper } = mountTable({ tableId: 'transactions' }, { settings: () => s.settings })
+    await settle()
+    await openMenu(wrapper)
+    const payee = item('Payee') as HTMLElement
+    payee.focus()
+    expect(key(payee, { key: 'ArrowRight', altKey: true }).defaultPrevented).toBe(true)
+    await settle()
+    expect(colWidth(wrapper, 'Payee')).toBe('186px')
+    expect(wrapper.text()).toContain('Payee, 186 pixels')
+    for (let i = 0; i < 12; i++) key(active() as HTMLElement, { key: 'ArrowLeft', altKey: true })
+    await settle()
+    expect(colWidth(wrapper, 'Payee')).toBe('80px')
+    expect(wrapper.text()).toContain('Payee, 80 pixels')
+  })
+
+  it('density: Compact sets the compact tokens on the table and is stored; only with densityToggle', async () => {
+    const s = store()
+    const { wrapper } = mountTable({ tableId: 'transactions', densityToggle: true }, { settings: () => s.settings })
+    await settle()
+    await openMenu(wrapper)
+    expect(item('Comfortable')?.getAttribute('aria-checked')).toBe('true')
+    item('Compact')?.click()
+    await settle()
+    expect(wrapper.find('.density-compact').exists()).toBe(true)
+    expect((s.writes.at(-1)?.[1] as { density: string }).density).toBe('compact')
+  })
+
+  it('"Reset this table" removes the key and says so with Undo, which writes the earlier value back (O8)', async () => {
+    const before = {
+      v: 1,
+      order: ['n', 'date', 'flag', 'narration', 'payee', 'memo', 'account', 'amount', 'currency'],
+      hidden: ['flag', 'memo'],
+      widths: { payee: 300 },
+      density: 'comfortable',
+    }
+    const s = store({ transactions: before })
+    const { wrapper } = mountTable({ tableId: 'transactions' }, { settings: () => s.settings })
+    await settle()
+    await openMenu(wrapper)
+    item('Reset this table')?.click()
+    await settle()
+    expect(s.removes).toEqual(['transactions'])
+    expect(headers(wrapper)).toEqual(DEFAULT)
+    expect(colWidth(wrapper, 'Payee')).toBe('170px')
+    expect(document.querySelector('[role="menu"]')).toBeNull()
+    const toast = toastEntries.value[0]
+    expect(toast?.title).toBe('Table settings reset.')
+    expect(toast?.action?.label).toBe('Undo')
+    toast?.action?.run()
+    await settle()
+    expect(s.writes).toEqual([['transactions', before]])
+    expect(headers(wrapper)).toEqual(['#', 'Date', 'Narration', 'Payee', 'Account', 'Amount', 'Currency'])
+    expect(colWidth(wrapper, 'Payee')).toBe('300px')
+  })
+
+  it('Undo after the workspace changed writes to the table’s own workspace, never to the one open now', async () => {
+    const a = store({ transactions: { v: 1, order: [], hidden: [], widths: { payee: 300 }, density: 'comfortable' } })
+    const b = store()
+    let open = a.settings
+    const { wrapper } = mountTable({ tableId: 'transactions' }, { settings: () => open })
+    await settle()
+    await openMenu(wrapper)
+    item('Reset this table')?.click()
+    await settle()
+    open = b.settings
+    toastEntries.value[0]?.action?.run()
+    await settle()
+    expect(a.writes).toHaveLength(1)
+    expect(b.writes).toEqual([])
+  })
+
+  it('without a settings port the menu still works, for this visit only', async () => {
+    const { wrapper } = mountTable({ tableId: 'transactions' })
+    await settle()
+    await openMenu(wrapper)
+    item('Flag')?.click()
+    await settle()
+    expect(headers(wrapper)).toContain('Flag')
+  })
+
+  it('a drag on a header’s grip: the width follows live, never below the minimum, written once at its end; no block redrawn (P3)', async () => {
+    const s = store()
+    const { wrapper, renders } = mountTable({ tableId: 'transactions' }, { settings: () => s.settings })
+    await settle()
+    const th = wrapper.findAll('thead th').find((x) => x.text() === 'Payee')
+    const grip = th?.find('.ft-grip').element as HTMLElement
+    expect(grip.getAttribute('aria-hidden')).toBe('true')
+    renders.length = 0
+    const pointer = (type: string, clientX: number) =>
+      grip.dispatchEvent(new PointerEvent(type, { bubbles: true, cancelable: true, clientX, pointerId: 1, button: 0 }))
+    pointer('pointerdown', 500)
+    pointer('pointermove', 530)
+    await settle()
+    expect(colWidth(wrapper, 'Payee')).toBe('200px')
+    pointer('pointermove', 100)
+    await settle()
+    expect(colWidth(wrapper, 'Payee')).toBe('80px')
+    expect(s.writes).toEqual([])
+    pointer('pointerup', 100)
+    await settle()
+    expect(s.writes).toHaveLength(1)
+    expect((s.writes[0]?.[1] as { widths: Record<string, number> }).widths).toEqual({ payee: 80 })
+    expect(renders).toEqual([])
+  })
+
+  it('no grip on a column that is not resizable (#), nor on the checkbox column', async () => {
+    const { wrapper } = mountTable({ tableId: 'transactions' }, { settings: () => store().settings })
+    await settle()
+    const ths = wrapper.findAll('thead th')
+    expect(ths[0]?.find('.ft-grip').exists()).toBe(false)
+    expect(
+      ths
+        .find((x) => x.text() === '#')
+        ?.find('.ft-grip')
+        .exists(),
+    ).toBe(false)
+    expect(
+      ths
+        .find((x) => x.text() === 'Date')
+        ?.find('.ft-grip')
+        .exists(),
+    ).toBe(true)
+  })
+
+  it('a press on a grip with no move writes nothing', async () => {
+    const s = store()
+    const { wrapper } = mountTable({ tableId: 'transactions' }, { settings: () => s.settings })
+    await settle()
+    const grip = wrapper.find('thead .ft-grip').element as HTMLElement
+    grip.dispatchEvent(new PointerEvent('pointerdown', { bubbles: true, clientX: 10, pointerId: 1, button: 0 }))
+    grip.dispatchEvent(new PointerEvent('pointerup', { bubbles: true, clientX: 10, pointerId: 1, button: 0 }))
+    await settle()
+    expect(s.writes).toEqual([])
   })
 })

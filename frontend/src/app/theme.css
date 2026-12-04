@@ -85,6 +85,17 @@
   --density-cell-y: 11px;
 }
 
+/* Density: compact (visual-language §10; S0225), on the transaction grid's root only (its column menu's toggle,
+   remembered per table): it redefines only the --density-* tokens, so no component changes. */
+.density-compact {
+  --density-text: 14px;
+  --density-table-text: 13.5px;
+  --density-page-x: 28px;
+  --density-page-y: 20px;
+  --density-gap: 16px;
+  --density-cell-y: 6px;
+}
+
 .dark {
   color-scheme: dark;
   --background: #0f1117;

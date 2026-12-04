@@ -50,8 +50,9 @@ import { showErrors } from '../errors/present'
 import { useFocusCheck } from '../focusCheck'
 import { useNotices } from '../notices'
 import { createDriveNotices } from '../notices/driveNotices'
+import { parseWorkspaceKey } from '../../domain/brands'
 import { copyText } from '../../platform/clipboard'
-import { browserStorage } from '../../platform/storage'
+import { browserStorage, workspaceStorage } from '../../platform/storage'
 import { bootHeading, useBoot, type ShellBoot } from '../boot/useBoot'
 import QuitScreen from '../quit/QuitScreen.vue'
 import { useQuit } from '../quit/useQuit'
@@ -67,6 +68,7 @@ import { ALL_PAGES, type PageId } from './pages'
 import { usePlatform } from './platform'
 import { provideShellKeys } from './shellKeys'
 import ShortcutsDialog from './ShortcutsDialog.vue'
+import { tableSettingsStore } from './tableSettings'
 import TopBar from './TopBar.vue'
 import { useUnsavedFlag } from './unsavedFlag'
 import { useShellActions } from './useShellActions'
@@ -316,8 +318,16 @@ provideDiagnostics(
     apple,
   ),
 )
-// The DataTable's port (S0223): the clipboard for ⌘C and the command key.
-provideTablePort({ copy: copyText, apple })
+// The DataTable's port (S0223): the clipboard for ⌘C and the command key; and (S0225) the open workspace's column
+// settings, taken by each table when it mounts (the RouterView is keyed by the open workspace, so it never outlives it).
+provideTablePort({
+  copy: copyText,
+  apple,
+  settings: () => {
+    const key = parseWorkspaceKey(ready.value?.key ?? '')
+    return key === null ? null : tableSettingsStore(workspaceStorage(key))
+  },
+})
 // The key registry (S0233): the `?` list's groups and the shell's chords; a DataTable adds "This table".
 provideShellKeys(apple)
 const helpOpen = ref(false)

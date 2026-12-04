@@ -32,6 +32,11 @@
 //   right-click or the ⋯ drawn over the active, focused or hovered row's right edge; focus back on the row's cell when
 //   it closes); the header checkbox and ⌘A (select or clear the loaded blocks; v0.3's 5.2); the page's keys, refused
 //   when one equals a table key or a shell chord (O4), and the `?` group "This table" while the table is mounted.
+// - **S0225, the columns:** with a `tableId`, a "Columns" button beside "Showing" opens the column menu (`ColumnMenu`:
+//   show or hide, ⌥↑/⌥↓ reorder, ⌥←/⌥→ width, the density with `densityToggle`, "Reset this table" with Undo); a grip
+//   on each resizable header's right edge resizes by pointer (capture: mouse, pen, touch), live, never below the
+//   column's minimum, stored when the drag ends; the settings are kept per table and per workspace through the app's
+//   port (`useTableSettings`, `tableSettings.ts`). A drag redraws no block (the blocks take a layout without widths).
 import { useVirtualizer, type Range } from '@tanstack/vue-virtual'
 import { computed, nextTick, onBeforeUnmount, ref, shallowRef, toRaw, useId, useTemplateRef, watch } from 'vue'
 
@@ -52,6 +57,7 @@ import { COPY_REFUSED, copyPlan, tsv, type Noun } from './copy'
 import DataTableBlock from './DataTableBlock.vue'
 import { restoreTarget } from './focusRestore'
 import { gridKey, type RowEffect } from './gridKeys'
+import ColumnMenu, { type ColumnEntry } from './ColumnMenu.vue'
 import { SELECT_COLUMN } from './probe'
 import RowMenu, { type RowMenuItem } from './RowMenu.vue'
 import {
@@ -68,8 +74,10 @@ import {
   type Selection,
 } from './selection'
 import { useTablePort } from './tablePort'
+import { moveColumn, resizeColumn, setDensity, toggleColumn, WIDTH_STEP, widthOf, type Density } from './tableSettings'
 import type { PageKey, TableBlock, TableColumn, TableState } from './types'
 import { useColumnModel } from './useColumnModel'
+import { useTableSettings } from './useTableSettings'
 
 const props = withDefaults(
   defineProps<{
@@ -102,6 +110,11 @@ const props = withDefaults(
     keys?: readonly PageKey<B>[]
     /** A save that rewrote ids (S0224): the active block's new id, or null for the neighbour rule. */
     remapFocus?: ((oldId: string) => string | null) | null
+    /** The table's name for its stored column settings, unique in the app ("transactions"); with it the table shows
+     * the Columns button and keeps its settings per workspace (S0225). Read once, at mount. */
+    tableId?: string | null
+    /** The column menu offers Comfortable or Compact (the transaction grid only; visual-language §10, Q8). */
+    densityToggle?: boolean
   }>(),
   {
     total: null,
@@ -114,13 +127,16 @@ const props = withDefaults(
     rowLabel: null,
     keys: () => [],
     remapFocus: null,
+    tableId: null,
+    densityToggle: false,
   },
 )
 defineSlots<{ toolbar(): unknown; empty(): unknown }>()
 const emit = defineEmits<{ selectionChange: [selection: Selection] }>()
 
-/** Estimated height of one line at the comfortable density: 14 px text at 1.5, 11 px padding above and below. */
-const LINE_PX = 44
+/** Estimated height of one line: 14 px text at 1.5 with 11 px padding above and below (comfortable), 13.5 px with
+ * 6 px (compact, visual-language §10); the virtualizer measures every drawn block anyway. */
+const LINE_PX: Record<Density, number> = { comfortable: 44, compact: 33 }
 const OVERSCAN = 6
 
 const port = useTablePort()
@@ -141,7 +157,82 @@ const SELECT: TableColumn<B, L> = {
   copyText: () => '',
 }
 const allColumns = computed(() => (props.selectable ? [SELECT, ...props.columns] : props.columns))
-const model = useColumnModel(() => allColumns.value)
+
+// --- Column settings (S0225) -----------------------------------------------------------------------------------
+const live = useTableSettings(props.tableId, () => props.columns, port.settings?.() ?? null)
+const model = useColumnModel(
+  () => allColumns.value,
+  () => live.settings.value,
+)
+const density = computed((): Density => (props.densityToggle ? live.settings.value.density : 'comfortable'))
+/** The column menu's rows: every page column in the table's order. */
+const columnEntries = computed((): ColumnEntry[] => {
+  const s = live.settings.value
+  const hidden = new Set(s.hidden)
+  const byId = new Map(props.columns.map((c) => [c.id, c]))
+  return s.order.flatMap((id) => {
+    const c = byId.get(id)
+    return c === undefined ? [] : [{ id, header: c.header, hideable: c.hideable !== false, shown: !hidden.has(id) }]
+  })
+})
+/** What a column act did, read out politely ("Payee, 150 pixels"; "Payee moved to place 3 of 7."). */
+const columnStatus = ref('')
+function say(text: string): void {
+  // the same words twice are read twice: the line is emptied first
+  columnStatus.value = ''
+  void nextTick(() => (columnStatus.value = text))
+}
+const headerOf = (id: string) => props.columns.find((c) => c.id === id)?.header ?? id
+function onToggleColumn(id: string): void {
+  live.apply(toggleColumn(live.settings.value, props.columns, id))
+}
+function onMoveColumn(id: string, delta: -1 | 1): void {
+  const next = moveColumn(live.settings.value, props.columns, id, delta)
+  if (next === null) return
+  live.apply(next)
+  say(`${headerOf(id)} moved to place ${String(next.order.indexOf(id) + 1)} of ${String(next.order.length)}.`)
+}
+function onResizeColumn(id: string, delta: -1 | 1): void {
+  const column = props.columns.find((c) => c.id === id)
+  if (column === undefined || column.resizable === false) return
+  live.apply(
+    resizeColumn(live.settings.value, props.columns, id, widthOf(live.settings.value, column) + delta * WIDTH_STEP),
+  )
+  say(`${column.header}, ${String(widthOf(live.settings.value, column))} pixels`)
+}
+function onDensity(d: Density): void {
+  live.apply(setDensity(live.settings.value, d))
+}
+const resizable = (c: TableColumn<B, L>) => c.id !== SELECT_COLUMN && c.resizable !== false
+
+// Resize by pointer (1.11-1.13): the grip follows the pointer with capture (mouse, pen, touch), the width shown live and
+// stored once, when the drag ends (or is cancelled, or the table goes, with the width reached).
+const dragging = ref<string | null>(null)
+let drag: { id: string; pointer: number; x: number; start: number } | null = null
+function onGripDown(e: PointerEvent, id: string): void {
+  const column = props.columns.find((c) => c.id === id)
+  if (column === undefined || e.button !== 0 || !(e.currentTarget instanceof HTMLElement)) return
+  e.preventDefault() // no text selection, no focus move
+  e.currentTarget.setPointerCapture(e.pointerId)
+  drag = { id, pointer: e.pointerId, x: e.clientX, start: widthOf(live.settings.value, column) }
+  dragging.value = id
+}
+function onGripMove(e: PointerEvent): void {
+  if (drag === null || e.pointerId !== drag.pointer) return
+  live.preview(resizeColumn(live.settings.value, props.columns, drag.id, drag.start + e.clientX - drag.x))
+}
+function onGripEnd(e: PointerEvent): void {
+  if (drag === null || e.pointerId !== drag.pointer) return
+  endDrag()
+}
+function endDrag(): void {
+  drag = null
+  dragging.value = null
+  live.commit()
+}
+onBeforeUnmount(() => {
+  if (drag !== null) endDrag()
+})
 const copyColumns = computed(() => model.layout.value.map((c) => c.column).filter((c) => c.id !== SELECT_COLUMN))
 /** The ⋯ column (zero wide, after the others) is drawn when the page gives a row menu. */
 const hasMenu = computed(() => props.rowMenu !== null)
@@ -243,13 +334,14 @@ onBeforeUnmount(() => {
 const virtualizer = useVirtualizer<HTMLElement, HTMLElement>(
   computed(() => {
     const blocks = shown.value
+    const line = LINE_PX[density.value]
     // The block holding the Tab stop (the active one, else the first) is always drawn: scrolling never removes the
     // table's one Tab stop or the focused cell (1.19, P4).
     const pinned = tabStopId.value === null ? null : (indexById.value.get(tabStopId.value) ?? null)
     return {
       count: blocks.length,
       getScrollElement: () => scroller.value,
-      estimateSize: (i: number) => Math.max(1, blocks[i]?.lines.length ?? 1) * LINE_PX + 1,
+      estimateSize: (i: number) => Math.max(1, blocks[i]?.lines.length ?? 1) * line + 1,
       getItemKey: (i: number) => blocks[i]?.id ?? i,
       overscan: OVERSCAN,
       // A measured height arrives in the next frame, not inside the ResizeObserver's own delivery: redrawing there
@@ -294,6 +386,12 @@ const instance = virtualizer.value
 function measure(el: HTMLElement | null): void {
   instance.measureElement(el)
 }
+// A new density changes every block's height: the sizes kept for blocks not drawn are estimated again.
+watch(density, () => {
+  void nextTick(() => {
+    instance.measure()
+  })
+})
 
 // --- Element ids: each block's `<tbody>` is `<prefix><encoded block id>`, unique when two tables share a page ------
 const prefix = `${useId()}-b-`
@@ -673,12 +771,27 @@ defineExpose({ selection, activeCell })
 </script>
 
 <template>
-  <div class="flex min-h-0 flex-col gap-2">
+  <div class="flex min-h-0 flex-col gap-2" :class="density === 'compact' ? 'density-compact' : ''">
     <div class="flex flex-wrap items-center gap-x-3 gap-y-1 text-sm">
       <slot name="toolbar" />
       <p role="status" aria-live="polite" class="text-muted-foreground">{{ status }}</p>
       <p role="status" class="sr-only">{{ kind === 'loading' ? `Loading ${props.noun.other}…` : '' }}</p>
-      <span v-if="kind === 'data'" class="text-muted-foreground ml-auto">{{ showing }}</span>
+      <p role="status" aria-live="polite" class="sr-only">{{ columnStatus }}</p>
+      <div class="ml-auto flex items-center gap-3">
+        <span v-if="kind === 'data'" class="text-muted-foreground">{{ showing }}</span>
+        <!-- The column menu (S0225, board 2): beside "Showing", the table's one Tab stop after it -->
+        <ColumnMenu
+          v-if="props.tableId !== null"
+          :entries="columnEntries"
+          :density="props.densityToggle ? density : null"
+          :apple="port.apple"
+          @toggle="onToggleColumn"
+          @move="onMoveColumn"
+          @resize="onResizeColumn"
+          @density="onDensity"
+          @reset="live.reset()"
+        />
+      </div>
     </div>
     <div class="relative flex min-h-0 flex-1 flex-col">
       <!-- E3 "E3a plus a bar" (S0203): a thin bar across the card's top while the rows on screen are read again -->
@@ -727,7 +840,7 @@ defineExpose({ selection, activeCell })
                 :key="c.column.id"
                 scope="col"
                 :aria-colindex="ci + 1"
-                class="bg-table-header text-table-head text-muted-foreground border-b-card-outline sticky top-0 border-b px-2.5 py-2.25 text-left font-medium whitespace-nowrap first:pl-3.5 last:pr-3.5"
+                class="bg-table-header text-table-head text-muted-foreground border-b-card-outline sticky top-0 overflow-hidden border-b px-2.5 py-2.25 text-left font-medium text-ellipsis whitespace-nowrap first:pl-3.5 last:pr-3.5"
                 :class="[
                   c.left === null ? 'z-[2]' : 'z-[3]',
                   c.column.align === 'end' ? 'text-right' : '',
@@ -752,6 +865,22 @@ defineExpose({ selection, activeCell })
                   <span aria-hidden="true">{{ header === 'all' ? '✓' : header === 'some' ? '–' : '' }}</span>
                 </button>
                 <template v-else>{{ c.column.header }}</template>
+                <!-- The grip (1.11; S0225): drag to resize; not a Tab stop, the column menu's ⌥←/⌥→ is its keyboard
+                     path (B.1.4 "Resize") -->
+                <span
+                  v-if="resizable(c.column)"
+                  aria-hidden="true"
+                  class="ft-grip absolute inset-y-1.5 right-0 z-[1] flex w-2 cursor-col-resize touch-none justify-end"
+                  @pointerdown="onGripDown($event, c.column.id)"
+                  @pointermove="onGripMove"
+                  @pointerup="onGripEnd"
+                  @pointercancel="onGripEnd"
+                >
+                  <span
+                    class="w-0.75 rounded-full"
+                    :class="dragging === c.column.id ? 'bg-primary' : 'bg-block-line'"
+                  />
+                </span>
               </th>
               <th
                 v-if="hasMenu"
@@ -793,7 +922,7 @@ defineExpose({ selection, activeCell })
               :entry="item.entry"
               :dom-id="domId(item.entry.id)"
               :measure="measure"
-              :columns="model.layout.value"
+              :columns="model.cells.value"
               :index="item.index"
               :row-index="rowIndexes[item.index] ?? 2"
               :selected="selectedOf(item.entry.id)"

@@ -10,6 +10,9 @@
 // S0224 (focus restore): the page's keys `x` (drop this row: the data read again without it), `l` (the same in a
 // moment, to open the ⋯ menu first) and `g` (the same rows read again, as a stale cursor's restart gives them), and
 // the ⋯ menu's "Delete…", which asks first and gives the dialog's focus back through the table's `activeCell()`.
+// S0225: the table's id "transactions" gives it the Columns button (its settings kept under the harness's invented
+// workspace key) and the density toggle; Flag and Memo are hidden until shown. Tab from "Change the filter" reaches
+// the Columns button, and the table after it.
 import { computed, ref, shallowRef, useTemplateRef } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 
@@ -180,7 +183,7 @@ const keys = [
         Read again: <output id="reads">{{ reads }}</output>
       </span>
     </div>
-    <!-- the last controls before the table: Tab from "Change the filter" enters the table -->
+    <!-- the last controls before the table's own toolbar: Tab from "Change the filter" reaches Columns, then the table -->
     <div class="flex flex-wrap items-center gap-2">
       <Input ref="filter" type="search" aria-label="Filter" class="w-60" placeholder="Payee, narration…" />
       <Button variant="outline" size="sm" @click="refetch">New data</Button>
@@ -198,6 +201,8 @@ const keys = [
           :total="total"
           :noun="{ one: 'transaction', other: 'transactions' }"
           :read-key="readKey"
+          table-id="transactions"
+          density-toggle
           :state="state"
           selectable
           grid-lines="ledger"

@@ -100,15 +100,22 @@ draws a native `<label>` instead.
 ## dropdown-menu (S0233)
 
 The registry item `dropdown-menu` (shadcn-vue 2.9.0, `new-york-v4`). Only the parts the DataTable's ⋯ menu uses are
-copied: `DropdownMenu.vue`, `DropdownMenuItem.vue` and `DropdownMenuShortcut.vue`, with `index.ts` exporting those
-three (the item's other files arrive unchanged when a later part first needs them: the column menu, S0225). The menu's
-content is drawn by `components/app/table/RowMenu.vue` with Reka's own `DropdownMenuContent` and `DropdownMenuPortal`,
-as IconButton draws its tooltip, so it can be sent to the popup layer (`popupLayer.ts`); its classes are the copy's.
+copied: `DropdownMenu.vue`, `DropdownMenuItem.vue` and `DropdownMenuShortcut.vue`, and for the DataTable's column menu
+(S0225) `DropdownMenuCheckboxItem.vue`, `DropdownMenuRadioGroup.vue`, `DropdownMenuRadioItem.vue`,
+`DropdownMenuLabel.vue`, `DropdownMenuSeparator.vue` and `DropdownMenuTrigger.vue`, with `index.ts` holding the
+registry's export lines for those nine (the item's other files arrive unchanged when a later part first needs them).
+The ⋯ menu's content is drawn by `components/app/table/RowMenu.vue`, and the column menu's by `ColumnMenu.vue`, with
+Reka's own `DropdownMenuContent` and `DropdownMenuPortal`, as IconButton draws its tooltip, so it can be sent to the
+popup layer (`popupLayer.ts`); its classes are the copy's.
 The item's `data-inset` attribute is in the type gate's list (`dataInset`, `app/vendored-ui.d.ts`).
 
 | File | Line as written by the CLI | Patched |
 |---|---|---|
 | `dropdown-menu/DropdownMenu.vue` | `v-bind="forwarded"` | `v-bind="forwarded as DropdownMenuRootProps"` |
 | `dropdown-menu/DropdownMenuItem.vue` | `v-bind="forwardedProps"` | `v-bind="forwardedProps as DropdownMenuItemProps"` |
+| `dropdown-menu/DropdownMenuCheckboxItem.vue` (S0225) | `v-bind="forwarded"` | `v-bind="forwarded as DropdownMenuCheckboxItemProps"` |
+| `dropdown-menu/DropdownMenuRadioGroup.vue`, `DropdownMenuRadioItem.vue` (S0225) | `v-bind="forwarded"` | `… as DropdownMenuRadioGroupProps`, `… as DropdownMenuRadioItemProps` |
+| `dropdown-menu/DropdownMenuLabel.vue`, `DropdownMenuTrigger.vue` (S0225) | `v-bind="forwardedProps"` | `… as DropdownMenuLabelProps`, `… as DropdownMenuTriggerProps` |
+| `dropdown-menu/DropdownMenuSeparator.vue` (S0225) | `v-bind="delegatedProps"` | `v-bind="delegatedProps as DropdownMenuSeparatorProps"` |
 
 `DropdownMenuShortcut.vue` is unpatched.
