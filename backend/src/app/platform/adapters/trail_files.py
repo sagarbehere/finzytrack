@@ -101,11 +101,6 @@ class FileCalls:
     unlink: Callable[..., None] = os.unlink
 
 
-class AppFolderGoneError(OSError):
-    """The app folder is not the start's any more (`AppFolderChangedError`): kept apart from `FileNotFoundError`, so a
-    read never takes it for "no record" (S0238 round 1)."""
-
-
 def _errno_name(e: OSError) -> str:
     return errno.errorcode.get(e.errno or 0, "EIO")
 
@@ -188,8 +183,8 @@ class TrailFiles:
         (`AppFolderChangedError` included) otherwise."""
         try:
             current = self.app.open()
-        except AppFolderChangedError as e:  # never a missing folder of ours, whatever its errno (a `FileNotFoundError`)
-            raise AppFolderGoneError(e.errno or errno.ESTALE, "the app folder changed") from None
+        except AppFolderChangedError as e:  # raised before any folder of ours is looked for: a read reads Unreadable
+            raise OSError(e.errno or errno.ESTALE, "the app folder changed") from None
         c = self.calls
         held: int | None = current  # the descriptor this call must close if it does not hand it back
         try:

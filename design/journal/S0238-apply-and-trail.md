@@ -125,4 +125,6 @@ Security red team:
 | SF2 | Low | c | A record's flag, digests, date, amounts and commodities reached agents bare: the decoder now holds each to its shape (else `Unreadable`); 10 cases in `test_a_pending_record_of_another_shape_is_unreadable`, must pass `test_the_shapes_a_record_may_hold_read_back`. |
 | SF3 | Low | e | An agent's proposals could let a plan the window had claimed go: `add` lets only unclaimed plans go; `test_a_plan_an_apply_has_claimed_is_never_let_go_for_room`. |
 
+- Fix-round mutants on the changed lines (`s0238/r1.toml`, run on the committed fix 5c3e9f8b): 18 tried, 17 killed. The survivor `app-folder-gone-as-plain-oserror` was equivalent (the app folder's error is raised before any trail folder is looked up, where only a missing folder means "no record", so its errno never mattered); the class it mutated was removed as needless. Killed: the folder error read as "no record", "not found" read as `not_applied` or `unknown`, a claimed plan let go, each shape check dropped, the entry fields dropped from the hash, the exception path recorded `not_applied`, the second look after the checks dropped, `CHANGE_NOT_FOUND` swallowed by `changes.get`.
+
 ## Retro
