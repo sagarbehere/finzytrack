@@ -27,7 +27,7 @@ const attach = (render: () => VNodeChild): VueWrapper => {
   return wrapper
 }
 
-const iconButton = (props: { label: string; size?: 'icon' | 'icon-sm'; class?: string }) =>
+const iconButton = (props: { label: string; size?: 'icon' | 'icon-sm'; class?: string; outOfTabOrder?: boolean }) =>
   h(IconButton, props, () => h('svg', { 'aria-hidden': 'true' }))
 const button = (name: string): HTMLElement => {
   const found = document.querySelector<HTMLElement>(`button[aria-label="${name}"]`)
@@ -137,5 +137,19 @@ describe('[L9.M-6] the tooltip is drawn in its region popup layer', () => {
     expect(dialog?.contains(tip)).toBe(true)
     expect(tip.closest('[data-slot="ft-popups"]')).not.toBeNull()
     expect(tip.closest('[data-slot="ft-dialog-body"]')).toBeNull()
+  })
+})
+
+describe('[INV-33] S0233: a Tab stop unless told otherwise', () => {
+  it('is a Tab stop by default, and not one out of the Tab order (the DataTable’s ⋯)', () => {
+    attach(() =>
+      h(TooltipProvider, null, () => [
+        iconButton({ label: 'Go back' }),
+        iconButton({ label: 'Actions for this row', outOfTabOrder: true }),
+      ]),
+    )
+    // must not pass: an absent boolean prop reads false in Vue, which once took every IconButton out of the Tab order
+    expect(button('Go back').hasAttribute('tabindex')).toBe(false)
+    expect(button('Actions for this row').getAttribute('tabindex')).toBe('-1')
   })
 })

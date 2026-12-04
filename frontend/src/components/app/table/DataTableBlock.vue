@@ -143,7 +143,7 @@ function cellStyle(ci: number, li: number, layout: ColumnLayout<B, L>): Record<s
             size="icon-sm"
             :label="`Actions for ${props.actionsLabel}`"
             shortcut="."
-            :tab-stop="false"
+            out-of-tab-order
             aria-haspopup="menu"
             class="shadow-card"
             :class="props.selected ? 'bg-row-selected' : 'bg-card'"

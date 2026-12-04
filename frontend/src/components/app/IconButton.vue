@@ -22,8 +22,9 @@ const props = defineProps<{
   shortcut?: string
   disabled?: boolean
   size?: 'icon' | 'icon-sm'
-  /** False: not a Tab stop (`tabindex="-1"`), for a button inside a component that is one stop (the DataTable's ⋯). */
-  tabStop?: boolean
+  /** Not a Tab stop (`tabindex="-1"`): a button inside a component that is one stop (the DataTable's ⋯). Named for the
+   * exception, since an absent boolean prop reads false. */
+  outOfTabOrder?: boolean
 }>()
 const emit = defineEmits<{ click: [] }>()
 
@@ -48,7 +49,7 @@ const target = computed(() => layer?.value ?? null)
         variant="ghost"
         :size="props.size ?? 'icon'"
         class="text-muted-foreground"
-        v-bind="{ ...$attrs, ...(props.tabStop === false ? { tabindex: -1 } : {}) }"
+        v-bind="{ ...$attrs, ...(props.outOfTabOrder ? { tabindex: -1 } : {}) }"
         :aria-label="name"
         :disabled="props.disabled"
         @click="emit('click')"
