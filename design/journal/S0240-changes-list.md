@@ -111,6 +111,7 @@ Security red team:
 | RT-3 | Low | c | A planted file name reached an agent as a change id: ids take a uuid7's shape on write, read and scan: `test_names_that_are_not_ours_are_not_changes` (+3 planted), `test_a_change_id_not_of_the_apps_shape_is_never_written`. |
 | RT-4 | Low | d | `changes_get`'s 1 MiB is the JSON counted, not the bytes sent (about 2.2 times for control-character text): stated in §4.2. |
 
+- Fix-round mutants on the changed lines (`s0240/r1.toml`, run on the committed fix 5ab22c7f): 19 tried, 18 killed; the survivor `untold-names-itself-last` (no test had a break after a change that cannot be told whose `pre_sha` was reachable) got `test_a_break_after_a_change_that_cannot_be_told_names_the_last_applied_change` and is killed (`s0240/r1-survivor.toml`). Killed: a proof that does not reset the chain; an untold change's post from any pre; no change without a place blinding the rows; the order or the display by the clock; changes with no place listed below; an edge time raising in the order, taken by the codec, as a file time or as an input; a seq of 0; the scan listing any name; the writer taking any id; the seq ignoring the trail or taken from an unreadable one; the entry matched by key digest only or not passed; an outside cursor with no place.
 - The reviewers' pure repros (`s0240v/test_v_attacks.py`, `s0240rt/.../test_rt_activity.py`) pass on the fix (10 of 10). The bound re-measured on the fix: 250 records of 1000 entries (103 MB), 1.29 s, peak about 35.7 MB (one record decoded), 0.8 MB held after the scan.
 
 ## Retro

@@ -512,3 +512,19 @@ def test_a_record_that_cannot_be_read_and_has_no_time_makes_every_outside_change
     assert len(rows) == 1
     assert rows[0].outside is not None
     assert rows[0].outside.uncertain is True
+
+
+def test_a_break_after_a_change_that_cannot_be_told_names_the_last_applied_change() -> None:
+    """S0240 round 1 (V5; the fix round's survivor `untold-names-itself-last`): only an applied change is named as the
+    one that last left the file, even when a change that cannot be told followed it from a reachable sha."""
+    lines = timeline(
+        [
+            change(1, files=((MAIN, 0, 1),)),
+            change(2, status="unknown", files=((MAIN, 1, 2),)),
+            change(3, files=((MAIN, 9, 10),)),
+        ]
+    )
+    rows = outside(lines)
+    assert len(rows) == 1
+    assert rows[0].outside is not None
+    assert [f.last_change for f in rows[0].outside.files] == [cid(1)]
