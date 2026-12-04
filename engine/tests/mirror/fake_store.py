@@ -26,6 +26,7 @@ from ledger_engine.ledger.core.ledger_set import Fingerprint, digest, encode
 from ledger_engine.mirror import publish as pb
 from ledger_engine.mirror.build import BuildFailed, Built, Stamp
 from ledger_engine.mirror.core import schema
+from ledger_engine.mirror.core.rows import ParseKeys
 from tests.fakes.memfs import MemDir, MemFS
 
 MAGIC = b"FAKE MIRROR v1\n"
@@ -42,9 +43,9 @@ class FakeStore:
         self.complete = complete
 
     def build(
-        self, d: DirHandle, name: str, result: ParseResult, today: date, stamp: Stamp
+        self, d: DirHandle, name: str, result: ParseResult, today: date, stamp: Stamp, *, keys: ParseKeys
     ) -> Built | BuildFailed | pb.Replaced:
-        del result
+        del result, keys
         assert isinstance(d, MemDir)
         facts = {
             "surface_version": str(schema.SURFACE_VERSION),

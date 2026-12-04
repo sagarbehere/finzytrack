@@ -109,7 +109,7 @@ def hint_of(root: Path) -> Fingerprint:
 def with_load(around: Callable[[], object]) -> rebuild.Ports:
     """The real load, with an outside program's act right after it."""
 
-    def load(r: str, parsed: list[str]) -> port.ParseResult:
+    def load(r: str, parsed: list[str], keys: object) -> port.ParseResult:
         out = port.real_load(r, parsed)
         around()
         return out
@@ -220,7 +220,7 @@ def test_a_dated_file_under_a_documents_root_in_the_set_is_loaded_on_the_first_t
     root.write_bytes(MAIN + b'option "documents" "docs"\n')
     loads: list[str] = []
 
-    def load(r: str, parsed: list[str]) -> port.ParseResult:
+    def load(r: str, parsed: list[str], keys: object) -> port.ParseResult:
         loads.append(r)
         return port.real_load(r, parsed)
 
@@ -257,7 +257,7 @@ def test_a_rebuild_that_finds_the_published_generation_fresh_builds_nothing(root
     assert isinstance(first.published, pb.Published)
     loads: list[str] = []
 
-    def load(r: str, parsed: list[str]) -> port.ParseResult:
+    def load(r: str, parsed: list[str], keys: object) -> port.ParseResult:
         loads.append(r)
         return port.real_load(r, parsed)
 
@@ -652,7 +652,7 @@ def test_a_ledger_fixed_while_beancount_failed_on_it_is_moved_not_refused(root: 
     inc.write_bytes(INC + b'2026-01-03 * "Coins"\n  Assets:Cash  12345678901.123456789012345678 ETH\n  Expenses:Food\n')
     hint = observe(LedgerSet(str(root), (str(root), str(inc)), (), (), ()))
 
-    def load(r: str, parsed: list[str]) -> port.ParseResult:
+    def load(r: str, parsed: list[str], keys: object) -> port.ParseResult:
         try:
             return port.real_load(r, parsed)
         finally:
@@ -682,7 +682,7 @@ def test_a_file_gone_or_unreadable_right_after_the_load_is_a_moved_disk(root: Pa
 
 
 def test_a_disk_error_in_the_rebuilds_load_is_raised_as_before(root: Path) -> None:
-    def load(r: str, parsed: list[str]) -> port.ParseResult:
+    def load(r: str, parsed: list[str], keys: object) -> port.ParseResult:
         del parsed
         raise PermissionError(13, "denied", r)
 
@@ -769,7 +769,7 @@ def test_a_new_included_file_fixed_while_beancount_failed_on_it_is_moved_not_ref
     inc = root.parent / "inc.bean"
     inc.write_bytes(INC + b'include "new.bean"\n')
 
-    def load(r: str, parsed: list[str]) -> port.ParseResult:
+    def load(r: str, parsed: list[str], keys: object) -> port.ParseResult:
         try:
             return port.real_load(r, parsed)
         finally:
@@ -1041,7 +1041,7 @@ def test_plugin_code_changed_and_changed_back_around_the_load_is_moved(root: Pat
         hint = hint_of(root)
         sys.modules.pop(name, None)
 
-        def load(r: str, parsed: list[str]) -> port.ParseResult:
+        def load(r: str, parsed: list[str], keys: object) -> port.ParseResult:
             src.write_text(PLUGIN + "# other code\n")
             try:
                 return port.real_load(r, parsed)
@@ -1064,7 +1064,7 @@ def test_a_refusal_by_plugin_code_changed_and_changed_back_around_the_load_is_mo
         hint = hint_of(root)
         sys.modules.pop(name, None)
 
-        def load(r: str, parsed: list[str]) -> port.ParseResult:
+        def load(r: str, parsed: list[str], keys: object) -> port.ParseResult:
             src.write_text("raise RuntimeError('broken')\n")
             try:
                 return port.real_load(r, parsed)
@@ -1088,7 +1088,7 @@ def hint_of_refused(root: Path) -> Fingerprint:
 def with_load_failing(after: Callable[[], object]) -> rebuild.Ports:
     """The real load, which raises; an outside program's act right after it."""
 
-    def load(r: str, parsed: list[str]) -> port.ParseResult:
+    def load(r: str, parsed: list[str], keys: object) -> port.ParseResult:
         try:
             return port.real_load(r, parsed)
         finally:

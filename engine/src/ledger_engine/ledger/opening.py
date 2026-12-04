@@ -181,6 +181,7 @@ def run(ports: Ports, root: str, job: Job, target: Target) -> Answer:
             ports.store,
             (loaded.entries, loaded.reported, loaded.options),
             stamp,
+            keys=loaded.keys,
             floor=target.floor,
             today=target.today,
             built_at=target.built_at,

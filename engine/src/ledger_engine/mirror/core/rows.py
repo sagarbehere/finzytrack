@@ -133,6 +133,27 @@ def kinds(options: port.OptionsMap) -> dict[str, str]:
     return dict(zip(names, KINDS, strict=True))
 
 
+type Place = tuple[object, object]
+"""Where an entry stands, as its metadata says: its `filename` and `lineno` values as Beancount (or a user's own
+metadata line) set them."""
+type ParseKeys = Mapping[Place, str | None]
+"""Each place a parsed transaction stands at -> the digest of its key as parsed (`entry_keys.parse_keys`); None when
+two parsed transactions claim the place."""
+
+
+def place(meta: Mapping[str, Any] | None) -> Place | None:
+    """The entry's place, or None when its metadata lacks one or holds a value that cannot name it (unhashable: only a
+    plugin can put one there)."""
+    if not meta or "filename" not in meta or "lineno" not in meta:
+        return None
+    at: Place = (meta["filename"], meta["lineno"])
+    try:
+        hash(at)
+    except TypeError:
+        return None
+    return at
+
+
 def location(meta: Mapping[str, Any] | None) -> tuple[str, int] | None:
     if not meta or meta.get("filename") is None:
         return None
@@ -209,11 +230,47 @@ def source_account(txn: port.Transaction, posting: port.Posting) -> str | None:
 # ---- tables -------------------------------------------------------------------------------------------------------
 
 
-def posting_rows(txns: Sequence[port.Transaction], kind_of: Mapping[str, str]) -> list[Row]:
+def key_digest(txn: port.Transaction, keys: ParseKeys) -> str | None:
+    """README "Transaction columns": the digest of the key of the parsed transaction at this transaction's place;
+    None when no parsed transaction, or more than one, stands there (a `pad`'s padding transaction, a plugin's)."""
+    at = place(txn.meta)
+    return None if at is None else keys.get(at)
+
+
+def unbalanced_marks(
+    txns: Sequence[port.Transaction], errors: Sequence[port.BeancountError], options: port.OptionsMap
+) -> list[str | None]:
+    """README "Transaction columns": for each transaction, in order, the JSON list of the commodities it is off in,
+    `[{commodity, residual, tolerance}]`, when Beancount reported it as not balancing (`port.unbalanced_entry`: its
+    balance error names this very entry), else None. The numbers are Beancount's own check
+    (`grammar.transaction_balance`), run in Beancount's decimal context; only the commodities beyond their tolerance
+    are listed, so a mark can be an empty list when the check run here finds none (a plugin changed the context)."""
+    reported = {id(entry) for error in errors if (entry := port.unbalanced_entry(error)) is not None}
+    out: list[str | None] = []
+    for txn in txns:
+        if id(txn) not in reported:
+            out.append(None)
+            continue
+        with port.beancount_context():
+            check = grammar.transaction_balance(txn, options)
+        off = [
+            {"commodity": commodity, "residual": number(residual), "tolerance": number(tolerance)}
+            for commodity, residual, tolerance in check.beyond
+        ]
+        out.append(json.dumps(off))
+    return out
+
+
+def posting_rows(
+    txns: Sequence[port.Transaction], kind_of: Mapping[str, str], keys: ParseKeys, marks: Sequence[str | None]
+) -> list[Row]:
+    """`keys`: the load's parse keys; `marks`: `unbalanced_marks` of `txns`. The ordinal is the transaction's position
+    in `txns` (the load's order), counting from 1."""
     hashes = [content_hash(t) for t in txns]
     ids = transaction_ids(txns, hashes)
     out: list[Row] = []
-    for txn, tid, digest in zip(txns, ids, hashes, strict=True):
+    for ordinal, (txn, tid, digest, mark) in enumerate(zip(txns, ids, hashes, marks, strict=True), start=1):
+        key = key_digest(txn, keys)
         meta = txn.meta or {}
         shared = (
             tid,
@@ -256,6 +313,9 @@ def posting_rows(txns: Sequence[port.Transaction], kind_of: Mapping[str, str]) -
                     f"{year}-{month:02d}",
                     kind_of.get(grammar.account_root(posting.account)),
                     None if cost is None else cost.label,
+                    ordinal,
+                    key,
+                    mark,
                 )
             )
     return out
@@ -606,13 +666,15 @@ def table_rows(
     options: port.OptionsMap,
     today: date,
     stamp: Stamp,
+    keys: ParseKeys,
 ) -> dict[str, list[Row]]:
-    """Every table's rows, keyed by the table's public name. Raises `InexactError` when an aggregate would round."""
+    """Every table's rows, keyed by the table's public name. Raises `InexactError` when an aggregate would round.
+    `keys` are the load's parse keys (`overlay.Loaded.keys`)."""
     kind_of = kinds(options)
     txns = [e for e in entries if isinstance(e, port.Transaction)]
     up_to_today = [t for t in txns if t.date <= today]
     tables: dict[str, list[Row]] = {
-        "postings": posting_rows(txns, kind_of),
+        "postings": posting_rows(txns, kind_of, keys, unbalanced_marks(txns, errors, options)),
         "accounts": account_rows(entries, kind_of),
         "commodities": commodity_rows(entries, options),
         "balance_assertions": balance_rows(entries),

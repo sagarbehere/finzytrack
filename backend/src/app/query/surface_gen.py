@@ -208,6 +208,31 @@ TABLES: tuple[SurfaceTable, ...] = (
                 "Label of the lot the posting adds to or reduces; NULL without cost or label.",
                 None,
             ),
+            SurfaceColumn(
+                "transaction_ordinal",
+                "INTEGER",
+                "ordinal",
+                (
+                    "Position of the transaction in the load, counting from 1, the same for every posting of "
+                    "the entry: one value per transaction, so `GROUP BY transaction_ordinal` gives one group "
+                    "per transaction even when two share a `transaction_id`. Not a stable identity: it changes "
+                    "when entries are added or removed earlier in the ledger."
+                ),
+                None,
+            ),
+            SurfaceColumn(
+                "transaction_unbalanced_json",
+                "TEXT",
+                "json-value",
+                (
+                    "NULL when the transaction balances; when Beancount reports it as not balancing, a JSON "
+                    'array of the commodities it is off in, each `{"commodity", "residual", "tolerance"}` with '
+                    'the numbers as decimal text: `[{"commodity": "INR", "residual": "0.10", "tolerance": '
+                    '"0.005"}]` is off by 0.10 INR where 0.005 is allowed. The residual is the sum of the '
+                    "postings' weights (positive: the debits are larger)."
+                ),
+                None,
+            ),
         ),
     ),
     SurfaceTable(

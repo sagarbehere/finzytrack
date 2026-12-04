@@ -49,11 +49,11 @@ GENERATORS: dict[str, tuple[list[str], list[str]]] = {
             "engine/uv.lock",
         ],
     ),
-    # The mirror's DDL snapshot, printed by the build's own table list (BL-0057, S0050); the build is checked against
-    # design/specs/mirror/surface.toml by engine/tests/mirror/test_surface.py.
+    # The mirror's DDL snapshot, from the build's own table list (BL-0057, S0050; written by its script since S0234);
+    # the build is checked against design/specs/mirror/surface.toml by engine/tests/mirror/test_surface.py.
     "contracts/mirror-ddl.sql": (
-        [str(ENGINE_PYTHON), "-I", "-m", "ledger_engine.mirror.core.schema"],
-        ["engine/src/ledger_engine/mirror/core/schema.py"],
+        [str(ENGINE_PYTHON), "-I", "engine/scripts/gen_mirror_ddl.py", "--stdout"],
+        ["engine/src/ledger_engine/mirror/core/schema.py", "engine/scripts/gen_mirror_ddl.py"],
     ),
     # The mirror's per-table checksums over the corpus ledgers (BL-0057, S0096): a change detector. Any module of the
     # engine, its lockfile (a Beancount upgrade), the corpus or its helpers can change a row.

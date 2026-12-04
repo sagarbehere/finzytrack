@@ -2,12 +2,14 @@
 §5: "checked against Beancount's own sum (INV-02) through a BQL `SUM` over the same filter on the corpus").
 
 The corpus is `corpora/vectors/totals/`: synthetic ledgers (interpolated amounts, costs, prices, padding, many digits,
-an unbalanced transaction, a shared legacy id, custom root names) and `cases.toml`, each case a `transactions.totals`
-input and the same selection written by hand in BQL. `scripts/oracle/gen_totals_vectors.py` ran bean-query on them
-(`totals.json`, checked by `scripts/check_generated.py`). Here the product's own engine opens each ledger as a
-workspace and publishes its mirror (`app.main.build_user_container`, as `tests/ops/test_operations_real_engine.py`),
-and every case is asked through the dispatcher: the sums, per root and commodity and for the account, and the count,
-must equal Beancount's, and the list's `total` must equal the count.
+an unbalanced transaction, a shared legacy id, custom root names; since S0234 a plugin's transactions alike in id,
+content hash and metadata, and transactions off in one and in two commodities) and `cases.toml`, each case a
+`transactions.totals` input and the same selection written by hand in BQL. `scripts/oracle/gen_totals_vectors.py`
+ran bean-query on them (`totals.json`, checked by `scripts/check_generated.py`). Here the product's own engine opens
+each ledger as a workspace and publishes its mirror (`app.main.build_user_container`, as
+`tests/ops/test_operations_real_engine.py`), and every case is asked through the dispatcher: the sums, per root and
+commodity and for the account, the count and the unbalanced count (Beancount's "Transaction does not balance" errors
+among the selected transactions) must equal Beancount's, and the list's `total` must equal the count.
 """
 
 from __future__ import annotations
@@ -50,6 +52,8 @@ def workspace(root: Path, ledger: str) -> Path:
         f'{{"format": 1, "min_reader": 1, "lineage_id": "{LINEAGE}", "ledger": {{"root": "main.beancount"}}}}'
     )
     shutil.copyfile(CORPUS / ledger, folder / "main.beancount")
+    for plugin in CORPUS.glob("*.py"):  # a ledger's local plugin (`insert_pythonpath`), beside it as in the corpus
+        shutil.copyfile(plugin, folder / plugin.name)
     return folder
 
 
@@ -96,6 +100,7 @@ def test_every_case_equals_beancounts_own_sums(opened: tuple[str, main.UserConta
         got_account = None if data.account is None else sorted([a.commodity, a.total] for a in data.account)
         assert got_account == vector["account"], name
         assert data.transactions == vector["transactions"], name
+        assert data.unbalanced == vector["unbalanced"], name
         listed = call(user, "transactions.list", {**vector["input"], "limit": 1})
         assert listed.data.total == vector["transactions"], name
         assert listed.meta.ledger_version == answer.meta.ledger_version

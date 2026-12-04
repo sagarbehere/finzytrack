@@ -90,6 +90,7 @@ from beancount.loader import aggregate_options_map as _aggregate_options_map
 from beancount.loader import compute_input_hash as _compute_input_hash
 from beancount.loader import run_transformations as _run_transformations
 from beancount.ops.balance import get_balance_tolerance as _get_balance_tolerance
+from beancount.ops.validation import ValidationError as _ValidationError
 from beancount.ops.validation import validate as _validate
 from beancount.parser.booking import book as _book
 from beancount.parser.lexer import lex_iter as _lex_iter
@@ -158,6 +159,7 @@ __all__ = [
     "run_transformations",
     "sort_entries",
     "sort_order",
+    "unbalanced_entry",
     "validate",
     "with_units_number",
     "written_numbers",
@@ -222,6 +224,7 @@ WRAPPERS: Final = frozenset(
         "with_units_number",
         "recording_imports",
         "find_modules",
+        "unbalanced_entry",
     }
 )
 
@@ -516,7 +519,7 @@ def _never_decrypt() -> Generator[None]:
 
 
 @contextmanager
-def _recording(parsed: list[str] | None) -> Generator[None]:
+def _recording(parsed: list[str] | None, on_parse: Callable[[list[Directive]], None] | None = None) -> Generator[None]:
     """While the real load runs, each file Beancount's loader parses is appended to `parsed` (its `parse_file`, the one
     call `loader._parse_recursive` reads a ledger file with), also a file a plugin's own `loader.load_file` parses.
     When the load returns, `parsed` is cut to the ledger's include closure: the files in the include list of the
@@ -525,21 +528,25 @@ def _recording(parsed: list[str] | None) -> Generator[None]:
     path a plugin adds to `options["include"]` (S0098 round 2, verifier F1) nor a ledger a plugin loads by itself is
     read as ledger text. When the load raises, `parsed` keeps every file parsed, the plugin's own too: the rebuild's
     cloud cause and second look read it (S0149, S0098 round 2). The same swaps as `_never_decrypt`, restored after
-    either; the engine runs one job at a time, so no other load sees them."""
-    if parsed is None:
+    either; the engine runs one job at a time, so no other load sees them. `on_parse`, when given, is called once with
+    the entries of that first `_parse_recursive`, the ledger's own parse before booking (S0234: the entries' keys)."""
+    if parsed is None and on_parse is None:
         yield
         return
+    files: list[str] = [] if parsed is None else parsed
     real_parse, real_recursive = _parser_module.parse_file, _loader_module._parse_recursive  # pyright: ignore[reportPrivateUsage]
     closure: list[frozenset[str]] = []
 
     def record(filename: str, *args: Any, **kwargs: Any) -> Any:
-        parsed.append(filename)
+        files.append(filename)
         return real_parse(filename, *args, **kwargs)
 
     def outer(*args: Any, **kwargs: Any) -> Any:
         out = real_recursive(*args, **kwargs)
         if not closure:  # the ledger's own parse; a plugin's `load_file` comes after it
             closure.append(frozenset(out[2]["include"]))
+            if on_parse is not None:
+                on_parse(list(out[0]))
         return out
 
     setattr(_parser_module, "parse_file", record)  # noqa: B010 (the module's attribute, for this call only)
@@ -550,18 +557,21 @@ def _recording(parsed: list[str] | None) -> Generator[None]:
         setattr(_parser_module, "parse_file", real_parse)  # noqa: B010
         setattr(_loader_module, "_parse_recursive", real_recursive)  # noqa: B010
     if closure:  # reached only when the load returned
-        parsed[:] = [name for name in dict.fromkeys(parsed) if name in closure[0]]
+        files[:] = [name for name in dict.fromkeys(files) if name in closure[0]]
 
 
-def real_load(root: str, parsed: list[str] | None = None) -> ParseResult:
+def real_load(
+    root: str, parsed: list[str] | None = None, on_parse: Callable[[list[Directive]], None] | None = None
+) -> ParseResult:
     """Beancount's own full load of the ledger rooted at `root` (an absolute path), as `loader.load_file` runs it but
     without its pickle cache (`loader._load`): parse, sort, booking, plugins with the `pythonpath` first on `sys.path`,
     validation, `input_hash`. No `LoadPolicy` is asked (the rebuild loads only a ledger set the preview's overlay load
     accepted, and its fingerprint checks before and after tell whether the disk is still that set); an encrypted file
     met is not decrypted: `EncryptedFileMet` (the overlay's own refusal, which a file added during the load would
     escape). `parsed`, when given, receives the files of the ledger's include closure the loader parsed, in its
-    order; when the load raises, every file it parsed, a plugin's own load's too (`_recording`)."""
-    with beancount_context(), _never_decrypt(), _recording(parsed):
+    order; when the load raises, every file it parsed, a plugin's own load's too (`_recording`). `on_parse`, when
+    given, receives the entries of the ledger's own parse, before booking (`_recording`)."""
+    with beancount_context(), _never_decrypt(), _recording(parsed, on_parse):
         entries, errors, options = _loader_load([(root, True)], None, None, None)
     return list(entries), list(errors), dict(options)
 
@@ -631,6 +641,9 @@ class TransactionCheck:
     default: Decimal
     residual: dict[str, Decimal]
     balanced: bool
+    beyond: tuple[tuple[str, Decimal, Decimal], ...] = ()
+    """`(commodity, residual, tolerance)` for each commodity whose residual is beyond its tolerance, by commodity: the
+    ones that make `balanced` False (`Inventory.is_small`: a commodity's tolerance, else the default; S0234)."""
 
 
 # @concept tolerance
@@ -639,12 +652,32 @@ def check_transaction(postings: Sequence[Posting], options: OptionsMap) -> Trans
     tolerances = _infer_tolerances(list(postings), options)
     residual = _compute_residual(list(postings))
     amounts = {p.units.currency: p.units.number for p in residual if p.units.number is not None}
+    # Beancount's mapping answers its default for a commodity it holds no tolerance for (`ImmutableDictWithDefault`)
+    beyond = tuple(
+        (currency, number, tolerances[currency])
+        for currency, number in sorted(amounts.items())
+        if abs(number) > tolerances[currency]
+    )
     return TransactionCheck(
         tolerances=dict(tolerances),
         default=tolerances.default,
         residual=dict(sorted(amounts.items())),
         balanced=residual.is_small(tolerances),
+        beyond=beyond,
     )
+
+
+_BALANCE_ERROR: Final = "Transaction does not balance"
+"""The start of the message of Beancount's balance check (`validate_check_transaction_balances`)."""
+
+
+def unbalanced_entry(error: BeancountError) -> Transaction | None:
+    """The transaction Beancount's balance check reported as not balancing in `error` (its `ValidationError` whose
+    message starts "Transaction does not balance"), else None (S0234, BL-0389)."""
+    if not isinstance(error, _ValidationError) or not str(error.message).startswith(_BALANCE_ERROR):
+        return None
+    entry: object = error.entry
+    return entry if isinstance(entry, Transaction) else None
 
 
 def fill_weight(others: Sequence[Posting], currency: str) -> Decimal:

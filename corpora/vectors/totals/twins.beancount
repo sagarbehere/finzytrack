@@ -1,0 +1,40 @@
+; Totals oracle corpus (S0234, synthetic): a plugin (s0234_twins.py beside this file) makes transactions alike in id,
+; content hash and metadata that differ in one leg; and transactions that do not balance, in one and two commodities.
+option "title" "Twins"
+option "operating_currency" "EUR"
+option "insert_pythonpath" "TRUE"
+plugin "s0234_twins"
+
+2025-01-01 open Assets:Bank
+2025-01-01 open Assets:Card
+2025-01-01 open Expenses:Food
+2025-01-01 open Expenses:Fees
+2025-01-01 open Expenses:Travel
+2025-01-01 open Income:Salary
+
+2025-01-03 * "Employer" "salary"
+  Assets:Bank  2000.00 EUR
+  Income:Salary  -2000.00 EUR
+
+2025-01-05 * "Cafe" "lunch" #twin
+  id: "twin-1"
+  Expenses:Food  12.50 EUR
+  Assets:Bank  -12.50 EUR
+
+2025-01-07 * "Market" "groceries"
+  Expenses:Food  40.00 EUR
+  Assets:Card  -40.00 EUR
+
+2025-01-09 * "Typo" "off by ten cents"
+  Expenses:Food  10.10 EUR
+  Assets:Bank  -10.00 EUR
+
+2025-01-11 * "Trip" "off in two currencies"
+  Expenses:Travel  20.00 EUR
+  Assets:Bank  -19.00 EUR
+  Expenses:Travel  5.000 USD
+  Assets:Card  -4.990 USD
+
+2025-01-13 * "Kiosk" "within its tolerance"
+  Expenses:Food  3.004 EUR
+  Assets:Bank  -3.00 EUR

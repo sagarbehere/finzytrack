@@ -36,6 +36,7 @@ from decimal import Decimal
 from typing import Any, Final, cast
 
 from ledger_engine.ledger import beancount_port as port
+from ledger_engine.mirror.core import rows
 from ledger_engine.mirror.core.rows import Row
 
 LOCATION: Final = frozenset({"filename", "lineno"})
@@ -57,6 +58,22 @@ def entry_key(entry: port.Directive) -> str:
         if isinstance(value, frozenset | set):
             fields[name] = tuple(sorted(cast("Iterable[str]", value)))
     return repr(cast("Any", entry)._replace(**fields))
+
+
+def parse_keys(entries: Iterable[port.Directive]) -> dict[rows.Place, str | None]:
+    """Each place (`rows.place`) a transaction of the parse `entries` stands at -> the digest of its key: what the
+    mirror stores as `transaction_key_digest` for the loaded transaction at that place (S0234, BL-0388; protocol v3's
+    `entries` carry the same digest). A place two parsed transactions claim (a user's own `lineno:` metadata) maps to
+    None: neither can be named by it."""
+    out: dict[rows.Place, str | None] = {}
+    for entry in entries:
+        if not isinstance(entry, port.Transaction):
+            continue
+        at = rows.place(entry.meta)
+        if at is None:
+            continue
+        out[at] = None if at in out else digest(entry_key(entry))
+    return out
 
 
 def key_of_text(text: str, path: str) -> str | None:

@@ -55,7 +55,7 @@ from ledger_engine.ledger.core import paths as core_paths
 from ledger_engine.ledger.core.ledger_set import Fingerprint, UndecodableError, decode, digest, encode
 from ledger_engine.mirror.build import BuildFailed, Built, Stamp
 from ledger_engine.mirror.core import schema
-from ledger_engine.mirror.core.rows import Row
+from ledger_engine.mirror.core.rows import ParseKeys, Row
 from ledger_engine.tla import tla_action
 
 CURRENT: Final = "current.db"
@@ -171,11 +171,11 @@ class Store(Protocol):
     `ledger_engine.mirror.store.SqliteStore`; over the in-memory fake: `tests/mirror/fake_store.py`)."""
 
     def build(
-        self, d: DirHandle, name: str, result: ParseResult, today: date, stamp: Stamp
+        self, d: DirHandle, name: str, result: ParseResult, today: date, stamp: Stamp, *, keys: ParseKeys
     ) -> Built | BuildFailed | Replaced:
         """Create `name` exclusively through `d`, write the whole mirror into it in one transaction (its journal
         removed at the commit), and check that the entry is still the file the create made. A build that fails removes
-        what it made, through `d`, and raises."""
+        what it made, through `d`, and raises. `keys` are the load's parse keys (`overlay.Loaded.keys`)."""
         ...
 
     def meta(self, d: DirHandle, name: str) -> Meta | None:
@@ -469,6 +469,7 @@ def publish(
     engine_build: str,
     recheck: Callable[[], Recheck],
     by: PublishedBy,
+    keys: ParseKeys,
     tag: str | None = None,
 ) -> Published | NotPublished:
     """§4 steps 2 to 8, after the load (`result`, stamped with `fingerprint`: the observation before it, equal to the
@@ -477,7 +478,7 @@ def publish(
     gen = new_name(cleaned.top, floor, tag or new_tag())
     version = f"{gen.number}/{digest(fingerprint)}"
     stamp = Stamp(version, encode(fingerprint).decode("ascii"), built_at, engine_build, by)
-    built = store.build(d, gen.name, result, today, stamp)  # step 3
+    built = store.build(d, gen.name, result, today, stamp, keys=keys)  # step 3
     if isinstance(built, BuildFailed):
         return NotPublished("inexact")
     if isinstance(built, Replaced):

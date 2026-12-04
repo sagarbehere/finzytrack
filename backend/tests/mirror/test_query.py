@@ -410,11 +410,12 @@ def test_the_result_size_cap_truncates_and_says_so(mirror: Path) -> None:
 
 
 def test_a_row_wider_than_the_column_limit_is_invalid(mirror: Path) -> None:
-    limits = QueryLimits(max_columns=30)
-    result = refused(run(mirror, "SELECT " + ", ".join(["1"] * 31), limits), "invalid")
+    limits = QueryLimits(max_columns=31)
+    result = refused(run(mirror, "SELECT " + ", ".join(["1"] * 32), limits), "invalid")
     assert "too many columns" in result.message
-    assert len(answered(run(mirror, "SELECT " + ", ".join(["1"] * 30), limits)).columns) == 30
-    answered(run(mirror, "SELECT * FROM r_postings", limits))  # the widest view (29 columns) still reads
+    assert len(answered(run(mirror, "SELECT " + ", ".join(["1"] * 31), limits)).columns) == 31
+    widest = answered(run(mirror, "SELECT * FROM r_postings", limits))  # the widest view still reads
+    assert len(widest.columns) == 31  # 29 until S0234 added `transaction_ordinal`, `transaction_unbalanced_json`
 
 
 def test_a_query_text_past_its_limit_is_too_large(mirror: Path) -> None:

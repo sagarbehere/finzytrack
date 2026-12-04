@@ -26,7 +26,7 @@ from ledger_engine.mirror import build as _build
 from ledger_engine.mirror import publish as pb
 from ledger_engine.mirror.build import FILE_MODE, BuildFailed, Built, Stamp
 from ledger_engine.mirror.core import rows, schema
-from ledger_engine.mirror.core.rows import Row
+from ledger_engine.mirror.core.rows import ParseKeys, Row
 from ledger_engine.tla import tla_action
 
 HEADER: Final = b"SQLite format 3\x00"
@@ -42,10 +42,10 @@ def _uri(d: DirHandle, name: str, mode: str) -> str:
 class SqliteStore:
     @tla_action("P_Create", "P_Commit", model="mirror-publish")
     def build(
-        self, d: DirHandle, name: str, result: ParseResult, today: date, stamp: Stamp
+        self, d: DirHandle, name: str, result: ParseResult, today: date, stamp: Stamp, *, keys: ParseKeys
     ) -> Built | BuildFailed | pb.Replaced:
         entries, errors, options = result
-        made = _build.tables(entries, errors, options, today, stamp)
+        made = _build.tables(entries, errors, options, today, stamp, keys)
         if isinstance(made, BuildFailed):
             return made  # before any file exists
         identity = d.create(name, b"", FILE_MODE)

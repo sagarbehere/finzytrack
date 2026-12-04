@@ -7,7 +7,12 @@
 - **`transactions.totals`** (ledger, query; Full weight: money): exact sums for the **whole** filter, never a page:
   `by_root` (every posting of the selected transactions, per top-level account kind and commodity), `account` (only
   when an `account` filter is set: the postings in that account, or below it with `account_match: subtree`), and
-  `transactions`, the same count as the list's `total` (`app.transactions.totals`).
+  `transactions`, the same count as the list's `total`, and `unbalanced`, how many of them Beancount reports as not
+  balancing (`app.transactions.totals`).
+- **The block** carries the transaction's `key_digest` (the digest of the entry's key as parsed, protocol v3's; null
+  where no parsed entry stands, such as a padding transaction) and `unbalanced`, the commodities it is off in, each
+  with Beancount's residual and tolerance (null when it balances): the mirror's columns, never recomputed here
+  (S0234; BL-0388, BL-0389).
 
 What each filter selects, the sort keys and the stated limits are `app.mirror.listing`'s docstring. Ledger text is
 `UntrustedText` (INV-09); amounts are `Money` in plain notation (O1; ADR-0038 S7), never a float (INV-06); dates are
@@ -24,7 +29,7 @@ from pydantic import BaseModel, Field, model_validator
 
 from app.domain.money import plain
 from app.mirror.files import MirrorUnavailable
-from app.mirror.listing import PostingRow, Step, TransactionRow, TxnFilter
+from app.mirror.listing import Off, PostingRow, Step, TransactionRow, TxnFilter
 from app.ops.context import OpContext, unavailable
 from app.ops.fields import AbsoluteAmount, CivilDate, CivilDateInput, Money, Untrusted
 from app.ops.op import Op
@@ -43,6 +48,7 @@ __all__ = [
     "TransactionBlock",
     "TransactionFilters",
     "TransactionTotals",
+    "Unbalanced",
 ]
 
 TEXT_MAX: Final = 500
@@ -73,9 +79,15 @@ class TransactionFilters(BaseModel, frozen=True, extra="forbid"):
     docs_count: int | None = Field(default=None, ge=0, le=1_000_000)
     meta_key: str | None = Field(default=None, min_length=1, max_length=TEXT_MAX)
     meta_value: str | None = Field(default=None, min_length=1, max_length=TEXT_MAX)
+    unbalanced: bool | None = Field(
+        default=None, description="true: only the transactions Beancount reports as not balancing (true only)."
+    )
 
     @model_validator(mode="after")
     def _pairs(self) -> Self:
+        if self.unbalanced is False:
+            msg = "unbalanced takes true only"
+            raise ValueError(msg)
         if (self.docs in ("at_least", "at_most")) != (self.docs_count is not None):
             msg = "docs_count goes with docs at_least or at_most, and only with them"
             raise ValueError(msg)
@@ -107,6 +119,7 @@ class TransactionFilters(BaseModel, frozen=True, extra="forbid"):
             docs_count=self.docs_count,
             meta_key=self.meta_key,
             meta_value=self.meta_value,
+            unbalanced=self.unbalanced is True,
         )
 
 
@@ -133,9 +146,21 @@ class PostingItem(BaseModel, frozen=True):
     memo: Untrusted | None
 
 
+class Unbalanced(BaseModel, frozen=True):
+    """One commodity a transaction is off in: Beancount's residual (the postings' sum: positive when the debits are
+    larger) and the tolerance it allows. Example: `10.10 INR` against `-10.00 INR` is `{INR, 0.10, 0.005}`, "off by
+    0.10 INR (tolerance 0.005)"."""
+
+    commodity: str
+    residual: Money
+    tolerance: Money
+
+
 class TransactionBlock(BaseModel, frozen=True):
     """One transaction and all its postings. `id` is the mirror's `transaction_id`: stable for an unchanged entry, but
-    two transactions may share it (BL-0059) and an edit may change it."""
+    two transactions may share it (BL-0059) and an edit may change it. `key_digest` names the entry as written (the
+    digest a proposal's entries carry); `unbalanced` is null when the transaction balances, else the commodities it is
+    off in (an empty list when Beancount reports it and no commodity is beyond its tolerance here)."""
 
     id: Untrusted
     content_hash: str
@@ -146,6 +171,8 @@ class TransactionBlock(BaseModel, frozen=True):
     tags: list[Untrusted]
     links: list[Untrusted]
     document_count: int
+    key_digest: str | None
+    unbalanced: list[Unbalanced] | None
     postings: list[PostingItem]
 
 
@@ -161,11 +188,13 @@ class CommodityTotal(BaseModel, frozen=True):
 
 
 class TransactionTotals(BaseModel, frozen=True):
-    """Exact sums for the whole filter (`app.transactions.totals`), and how many transactions it selects."""
+    """Exact sums for the whole filter (`app.transactions.totals`), how many transactions it selects, and how many of
+    them Beancount reports as not balancing (`unbalanced`)."""
 
     by_root: list[RootTotal]
     account: list[CommodityTotal] | None
     transactions: int
+    unbalanced: int
 
 
 # -- transactions.list -------------------------------------------------------------------------------------------------
@@ -220,8 +249,16 @@ def block(row: TransactionRow) -> TransactionBlock:
         tags=_texts(row.tags_json.text),
         links=_texts(row.links_json.text),
         document_count=row.document_count,
+        key_digest=row.key_digest,
+        unbalanced=_unbalanced(row.unbalanced),
         postings=[_posting(p) for p in row.postings],
     )
+
+
+def _unbalanced(mark: tuple[Off, ...] | None) -> list[Unbalanced] | None:
+    if mark is None:
+        return None
+    return [Unbalanced(commodity=o.commodity, residual=o.residual, tolerance=o.tolerance) for o in mark]
 
 
 def _step(text: str, *, digest: str, generation: str) -> Step:
@@ -283,13 +320,14 @@ def totals_of(ctx: OpContext, inp: TransactionFilters) -> TransactionTotals:
     read = ctx.read().reader.posting_amounts(inp.selection(), inp.account, inp.account_match == "subtree")
     if isinstance(read, MirrorUnavailable):
         raise unavailable(read)
-    every, in_account, count = read
+    every, in_account, count, unbalanced = read
     return TransactionTotals(
         by_root=[RootTotal(root=r, commodity=c, total=plain(t)) for r, c, t in totals.by_root(every)],
         account=None
         if in_account is None
         else [CommodityTotal(commodity=c, total=plain(t)) for c, t in totals.per_commodity(in_account)],
         transactions=count,
+        unbalanced=unbalanced,
     )
 
 

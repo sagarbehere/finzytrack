@@ -71,6 +71,7 @@ from ledger_engine.ledger.writer import sha256
 from ledger_engine.mirror import publish as pb
 from ledger_engine.mirror.build import BuildFailed, Built, Stamp
 from ledger_engine.mirror.core import schema
+from ledger_engine.mirror.core.rows import ParseKeys
 from tests.fakes.memfs import Crash, MemDir, MemFS
 from tests.mirror.fake_store import MAGIC, FakeStore
 
@@ -147,8 +148,9 @@ class ReplayStore(FakeStore):
 
     @override
     def build(
-        self, d: DirHandle, name: str, result: ParseResult, today: date, stamp: Stamp
+        self, d: DirHandle, name: str, result: ParseResult, today: date, stamp: Stamp, *, keys: ParseKeys
     ) -> Built | BuildFailed | pb.Replaced:
+        del keys
         assert isinstance(d, MemDir)
         facts = {
             "surface_version": str(schema.SURFACE_VERSION),
@@ -675,7 +677,7 @@ class Replay:
             return raw_observe(self.fs, ledger_set)
 
         # The driver's load names files of the fake disk; the rounding warnings (S0098) read no file of it.
-        ports = rb.Ports(load=lambda root, parsed: driver.load(), warnings=lambda entries, options, parsed: [],
+        ports = rb.Ports(load=lambda root, parsed, keys: driver.load(), warnings=lambda entries, options, parsed: [],
                          observe=observe,
                          fs=self.fs, store=self.store, tag=lambda: tag_of(g))  # fmt: skip
         # S0100 (BL-0225 F2): every second job is the open's (`opening.run`; the first in odd traces, the second in
@@ -890,8 +892,8 @@ def test_an_incomplete_build_published_is_caught(monkeypatch: pytest.MonkeyPatch
     """§4 step 4 (the model's `publish_incomplete`)."""
     build = ReplayStore.build
 
-    def says_complete(self: ReplayStore, *args: Any) -> Any:
-        out = build(self, *args)
+    def says_complete(self: ReplayStore, *args: Any, **kw: Any) -> Any:
+        out = build(self, *args, **kw)
         return Built(out.path, {}, True) if isinstance(out, Built) else out
 
     monkeypatch.setattr(ReplayStore, "build", says_complete)

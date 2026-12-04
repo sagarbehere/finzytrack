@@ -68,8 +68,10 @@ from typing import Literal, cast
 from ledger_engine.ledger import beancount_port as port
 from ledger_engine.ledger import fingerprint as fp
 from ledger_engine.ledger import imports, load_failure, precision
+from ledger_engine.ledger.core import entry_keys
 from ledger_engine.ledger.core.ledger_set import Absent, FileState, Fingerprint, Module, ModuleKey
 from ledger_engine.ledger.policy import LoadPolicy
+from ledger_engine.mirror.core.rows import ParseKeys, Place
 
 type RefusalReason = Literal[
     "encrypted",
@@ -98,6 +100,9 @@ class Loaded:
     options: port.OptionsMap
     fingerprint: Fingerprint
     warnings: list[port.BeancountError] = field(default_factory=list[port.BeancountError])
+    keys: ParseKeys = field(default_factory=dict[Place, str | None])
+    """The key digest of each transaction of the parse, by its place (`entry_keys.parse_keys`), computed before
+    booking: what the mirror's `transaction_key_digest` reads (S0234, BL-0388)."""
 
     @property
     def reported(self) -> list[port.BeancountError]:
@@ -152,6 +157,7 @@ def _load(root: str, overlay: Mapping[str, bytes], policy: LoadPolicy, seen: _Se
     if isinstance(parsed, LoadRefused):
         return parsed
     entries, parse_errors, options = parsed
+    keys = entry_keys.parse_keys(entries)  # the parse's, before booking changes any entry
     unreached = sorted(set(candidates) - set(options["include"]))
     if unreached:
         return LoadRefused("not-reached", unreached[0])
@@ -196,7 +202,7 @@ def _load(root: str, overlay: Mapping[str, bytes], policy: LoadPolicy, seen: _Se
     options["input_hash"] = port.input_hash(options["include"])
     fingerprint = Fingerprint.of(path.normpath(root), seen.files, seen.globs, documents, document_files, seen.modules)
     warnings: list[port.BeancountError] = [*precision.warnings(seen.data, entries, options)]
-    return Loaded(entries, errors, options, fingerprint, warnings)
+    return Loaded(entries, errors, options, fingerprint, warnings, keys)
 
 
 def _failed(

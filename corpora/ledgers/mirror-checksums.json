@@ -3,7 +3,7 @@
   "as_of": "2026-11-10",
   "cases": {
     "installs/v022-fresh/data/ledgers/fake-multi/main.beancount": {
-      "postings": {"rows": 46, "sha256": "c78c13d6edcce267ca6e1e154bf457efc8172abd270c703765f59c0f62d7243c"},
+      "postings": {"rows": 46, "sha256": "9c710683daa2ffd4604bc08c48780ac1677855a21e6c318014ffa6abed2caa63"},
       "accounts": {"rows": 10, "sha256": "01f2fd38878ae48b2983fd91d168954cff44427e9a5579f4167e3a606354c6e8"},
       "commodities": {"rows": 1, "sha256": "9cb391ba4f29a2768530ddc81ce3db6c40fcb138379ce61042f7e9737e9a9d53"},
       "balance_assertions": {"rows": 2, "sha256": "7556d92c1e9ad2640d4d2832f27042def1ac8d971b350a1ad41824e4dba7717d"},
@@ -20,7 +20,7 @@
       "commodity_usage": {"rows": 1, "sha256": "2e0b0aa8111c71c60ea1c5f534a07e4a0e2e40ca7519d5c65fb0af2f0bf9a0ae"},
       "ledger_errors": {"rows": 0, "sha256": "4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945"},
       "training_data": {"rows": 20, "sha256": "d829523b9c12351cebe8508bfc7763a696ca28f7f14f63ae93b7de1555cbb16c"},
-      "meta": {"rows": 9, "sha256": "cbc328cceccda89e3bf8d6d4d1d8a47f5abd6ad6c628f451c2bfc9b9656361f4"}
+      "meta": {"rows": 9, "sha256": "6ba0281de46ad308d52aab12732a2dc462a8991d35dbd9262c5ae64586f3eb7e"}
     },
     "installs/v022-fresh/data/ledgers/one.beancount": {
       "postings": {"rows": 0, "sha256": "4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945"},
@@ -40,10 +40,10 @@
       "commodity_usage": {"rows": 0, "sha256": "4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945"},
       "ledger_errors": {"rows": 0, "sha256": "4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945"},
       "training_data": {"rows": 0, "sha256": "4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945"},
-      "meta": {"rows": 9, "sha256": "cbc328cceccda89e3bf8d6d4d1d8a47f5abd6ad6c628f451c2bfc9b9656361f4"}
+      "meta": {"rows": 9, "sha256": "6ba0281de46ad308d52aab12732a2dc462a8991d35dbd9262c5ae64586f3eb7e"}
     },
     "inv21/custom-roots": {
-      "postings": {"rows": 8, "sha256": "b18a9f01956ef9181d3f59578ebb8b810a0a372e86740246beded2411a44023e"},
+      "postings": {"rows": 8, "sha256": "60bfda6cde0079e76b4d14669fec0c79c4ecc62496c67988c94366466c2e49fa"},
       "accounts": {"rows": 4, "sha256": "034067db0df0a1ee4bd5c82832b969962d571ae49b3b185d284379aff2e8233c"},
       "commodities": {"rows": 1, "sha256": "b526d4978c8bffdb79e049203a5dcdcdff5ca4fa81908155819074d9ccd56a3a"},
       "balance_assertions": {"rows": 0, "sha256": "4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945"},
@@ -60,10 +60,10 @@
       "commodity_usage": {"rows": 1, "sha256": "f291621733d17650ff5dc5991e6d672f22a7def8c06b4a165858ce5a8045680b"},
       "ledger_errors": {"rows": 0, "sha256": "4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945"},
       "training_data": {"rows": 4, "sha256": "13c440d2fb00f6258ea4009b67b50b98646e52b235e9b2fe1783f951192e79ba"},
-      "meta": {"rows": 9, "sha256": "cbc328cceccda89e3bf8d6d4d1d8a47f5abd6ad6c628f451c2bfc9b9656361f4"}
+      "meta": {"rows": 9, "sha256": "6ba0281de46ad308d52aab12732a2dc462a8991d35dbd9262c5ae64586f3eb7e"}
     },
     "inv21/fallback-twins": {
-      "postings": {"rows": 22, "sha256": "fd6991fcbb8b7f8300b26c9745e4a286c573b4c256028f4b1efb119dc516fc0f"},
+      "postings": {"rows": 22, "sha256": "88225f2121f5bc7962383ca6f367a26b86d6901ae914655a3ca1d88931542699"},
       "accounts": {"rows": 5, "sha256": "4160f140b518fcf1aee8739de8887e96c5073f7e37bb2a6ed2881c6a2523c06d"},
       "commodities": {"rows": 1, "sha256": "158edd1aa66fe0780ed66f9bd082f1626ce97fa21c8dcfd3612490151529ef08"},
       "balance_assertions": {"rows": 1, "sha256": "ee07c3fe83b983684f3e1c971cf0dea528fcbdb4db2ed85641935430425c4f09"},
@@ -80,10 +80,10 @@
       "commodity_usage": {"rows": 1, "sha256": "7f0b925b3baee6cfc1c84f78c7f841a99967b63ba2721000caee2894e529324e"},
       "ledger_errors": {"rows": 0, "sha256": "4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945"},
       "training_data": {"rows": 9, "sha256": "323b9042250e54752e599e3299c4dfedfe9b8b319d0dcbbf79353f489bb37a47"},
-      "meta": {"rows": 9, "sha256": "cbc328cceccda89e3bf8d6d4d1d8a47f5abd6ad6c628f451c2bfc9b9656361f4"}
+      "meta": {"rows": 9, "sha256": "6ba0281de46ad308d52aab12732a2dc462a8991d35dbd9262c5ae64586f3eb7e"}
     },
     "inv21/ids-legacy": {
-      "postings": {"rows": 26, "sha256": "aa111b40a130cab957de0260c0066c15b03868d9aaf310735170ffa9d9ab0fdb"},
+      "postings": {"rows": 26, "sha256": "5db758215bf242db3d7d4ff3c20627472350c34899bcaf157107728b23cf91fc"},
       "accounts": {"rows": 3, "sha256": "768fd22c2359d86004b17097afa22d125ab8ed4075de83445dc6731ff3013293"},
       "commodities": {"rows": 1, "sha256": "158edd1aa66fe0780ed66f9bd082f1626ce97fa21c8dcfd3612490151529ef08"},
       "balance_assertions": {"rows": 0, "sha256": "4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945"},
@@ -100,10 +100,10 @@
       "commodity_usage": {"rows": 1, "sha256": "815ab3846525bd04226a8dbcfc2b6b2c0be65086c26f043dc463d396d5229679"},
       "ledger_errors": {"rows": 0, "sha256": "4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945"},
       "training_data": {"rows": 13, "sha256": "ed08c0905a01404031f604a48ae1131733533af84cde42155d3fcb7d53bc195e"},
-      "meta": {"rows": 9, "sha256": "cbc328cceccda89e3bf8d6d4d1d8a47f5abd6ad6c628f451c2bfc9b9656361f4"}
+      "meta": {"rows": 9, "sha256": "6ba0281de46ad308d52aab12732a2dc462a8991d35dbd9262c5ae64586f3eb7e"}
     },
     "inv21/import-key": {
-      "postings": {"rows": 18, "sha256": "328a0d58ff73378216428f99916ae1c915f4c89189df09ccef3ca66813fe7640"},
+      "postings": {"rows": 18, "sha256": "ec5b95cd86aff5bb58bfd82c419f104c48ac3ffffe1fd1c1253d5f2924d7773a"},
       "accounts": {"rows": 3, "sha256": "3829137480b9ffbc239129fa01799b6ebdbf4e0b5a50b365d67ec55a0c94e134"},
       "commodities": {"rows": 1, "sha256": "158edd1aa66fe0780ed66f9bd082f1626ce97fa21c8dcfd3612490151529ef08"},
       "balance_assertions": {"rows": 0, "sha256": "4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945"},
@@ -120,10 +120,10 @@
       "commodity_usage": {"rows": 1, "sha256": "7c8e9d8dc4542ee78d8275e36557cefa42bd320bd8c31e6bfa50ffb0821b2516"},
       "ledger_errors": {"rows": 0, "sha256": "4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945"},
       "training_data": {"rows": 8, "sha256": "89e045a02f4ec908da931049bdfff721b2848dd6c6ef8050c82c1c3bac0affc4"},
-      "meta": {"rows": 9, "sha256": "cbc328cceccda89e3bf8d6d4d1d8a47f5abd6ad6c628f451c2bfc9b9656361f4"}
+      "meta": {"rows": 9, "sha256": "6ba0281de46ad308d52aab12732a2dc462a8991d35dbd9262c5ae64586f3eb7e"}
     },
     "inv21/metadata-keys": {
-      "postings": {"rows": 8, "sha256": "f169c7f9b97f02cdb369507e0b0a247a3e7098903b42e5bd639e0daf1d32e8e8"},
+      "postings": {"rows": 8, "sha256": "f4596e29ad6685e09eec14000aff92cae9ea73e43194e0e9f8b2cdbb97f0fb95"},
       "accounts": {"rows": 4, "sha256": "361b9c1f62afe3765f19aa7d8d5b9dcbb0c3c8c4aa4496d29613c6cb0f90acd8"},
       "commodities": {"rows": 2, "sha256": "623c0b731c2a9a044d23f31218fcd6f4ad0ae3f4b44f3bb9304fbafa6564273f"},
       "balance_assertions": {"rows": 0, "sha256": "4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945"},
@@ -140,10 +140,10 @@
       "commodity_usage": {"rows": 2, "sha256": "28ebdf68adf11a36f52281663bdfcb1a237eedc8d734a8045d556d6e8e912e6a"},
       "ledger_errors": {"rows": 0, "sha256": "4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945"},
       "training_data": {"rows": 3, "sha256": "f816b19308c2997ba5441af8b4559ed24f4ca08aac32bf5491d4fc027ac4c489"},
-      "meta": {"rows": 9, "sha256": "cbc328cceccda89e3bf8d6d4d1d8a47f5abd6ad6c628f451c2bfc9b9656361f4"}
+      "meta": {"rows": 9, "sha256": "6ba0281de46ad308d52aab12732a2dc462a8991d35dbd9262c5ae64586f3eb7e"}
     },
     "inv21/move-files-a": {
-      "postings": {"rows": 6, "sha256": "a595055fdd6d6cc82bdaa6aaaa7265d3dd77ffa76aa2924dbc40373058576bc1"},
+      "postings": {"rows": 6, "sha256": "2ad156291e0cb1ff931c4245a61074476fb363467ff77be368c36062dfbdcccf"},
       "accounts": {"rows": 4, "sha256": "1e02219432c7d2909a8cf75f09eb403186ac1e5539c793aa67898e1d595b1025"},
       "commodities": {"rows": 1, "sha256": "158edd1aa66fe0780ed66f9bd082f1626ce97fa21c8dcfd3612490151529ef08"},
       "balance_assertions": {"rows": 0, "sha256": "4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945"},
@@ -160,10 +160,10 @@
       "commodity_usage": {"rows": 1, "sha256": "52b28d439378268a50162c9a8a7f48ed5b143cf2a63763860ed112bdb8acd6d9"},
       "ledger_errors": {"rows": 0, "sha256": "4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945"},
       "training_data": {"rows": 3, "sha256": "1e2eccf05659c0f6c88f27e29e6a3340758da9d0b051a6cc297d4853429c3763"},
-      "meta": {"rows": 9, "sha256": "cbc328cceccda89e3bf8d6d4d1d8a47f5abd6ad6c628f451c2bfc9b9656361f4"}
+      "meta": {"rows": 9, "sha256": "6ba0281de46ad308d52aab12732a2dc462a8991d35dbd9262c5ae64586f3eb7e"}
     },
     "inv21/move-files-b": {
-      "postings": {"rows": 6, "sha256": "b4997ad4a241dbadc8f05f3f86b3a7167803e0cbe9294114f93810be6bae4451"},
+      "postings": {"rows": 6, "sha256": "313098ebfc67b6ad52ecbe7f6f8f43bfac9620e5235e5b0ace32fb88bb812f93"},
       "accounts": {"rows": 4, "sha256": "1e02219432c7d2909a8cf75f09eb403186ac1e5539c793aa67898e1d595b1025"},
       "commodities": {"rows": 1, "sha256": "158edd1aa66fe0780ed66f9bd082f1626ce97fa21c8dcfd3612490151529ef08"},
       "balance_assertions": {"rows": 0, "sha256": "4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945"},
@@ -180,10 +180,10 @@
       "commodity_usage": {"rows": 1, "sha256": "52b28d439378268a50162c9a8a7f48ed5b143cf2a63763860ed112bdb8acd6d9"},
       "ledger_errors": {"rows": 0, "sha256": "4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945"},
       "training_data": {"rows": 3, "sha256": "ef535bda1e591c8ce7647482d0dc0a452305b602f0db0f14e4c7a5fd9bead8fb"},
-      "meta": {"rows": 9, "sha256": "cbc328cceccda89e3bf8d6d4d1d8a47f5abd6ad6c628f451c2bfc9b9656361f4"}
+      "meta": {"rows": 9, "sha256": "6ba0281de46ad308d52aab12732a2dc462a8991d35dbd9262c5ae64586f3eb7e"}
     },
     "inv21/source-account": {
-      "postings": {"rows": 31, "sha256": "c009f994526af1ce130bd9fea0960dd36a7bf770ac0a217bf9e209b45b6e57cb"},
+      "postings": {"rows": 31, "sha256": "7ab31b639d136e5be6d420ea722f84d6f50ca49bc730bcc705f1336e270ad042"},
       "accounts": {"rows": 8, "sha256": "a5ddfcda721ac1b18a213bf0d45cd5b4ea962debb2a0287fe9389cdc008f837b"},
       "commodities": {"rows": 3, "sha256": "7fb44ae33552e9098d8adc2fd239d6baf855188ce636b17e4dc4915ce239d1f8"},
       "balance_assertions": {"rows": 0, "sha256": "4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945"},
@@ -200,10 +200,10 @@
       "commodity_usage": {"rows": 3, "sha256": "15b43280d8627e2fea9434ff6819abb3ff5d983100eede30f693f1591ded6ae4"},
       "ledger_errors": {"rows": 0, "sha256": "4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945"},
       "training_data": {"rows": 13, "sha256": "43cfdd923f3c140ddd815d12b1c27020929cac09d0512c9ef6cf691640b88200"},
-      "meta": {"rows": 9, "sha256": "cbc328cceccda89e3bf8d6d4d1d8a47f5abd6ad6c628f451c2bfc9b9656361f4"}
+      "meta": {"rows": 9, "sha256": "6ba0281de46ad308d52aab12732a2dc462a8991d35dbd9262c5ae64586f3eb7e"}
     },
     "inv21/source-account-amount": {
-      "postings": {"rows": 2, "sha256": "68d3adcc745ba42e070de1eab57f8c232b5937c7133d4dab3aa03c18bbf78ed8"},
+      "postings": {"rows": 2, "sha256": "dea51f0d6a9a6164ba884914210ac50ac00492b61ec4fb6c3eab11933bbe6233"},
       "accounts": {"rows": 2, "sha256": "be3c87188415c3d48b3b9b49342d4c4a5a0cb66ac9ece111795921fe41d4229d"},
       "commodities": {"rows": 1, "sha256": "158edd1aa66fe0780ed66f9bd082f1626ce97fa21c8dcfd3612490151529ef08"},
       "balance_assertions": {"rows": 0, "sha256": "4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945"},
@@ -220,10 +220,10 @@
       "commodity_usage": {"rows": 1, "sha256": "c9ed16ff2552a5a1d2e1d8ed93e82d7520820e3eec8433d43d0006602644eb88"},
       "ledger_errors": {"rows": 0, "sha256": "4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945"},
       "training_data": {"rows": 1, "sha256": "1984ba95605b74a9a2ced7156d11d68062af465575b738b08f4a702d4967c569"},
-      "meta": {"rows": 9, "sha256": "cbc328cceccda89e3bf8d6d4d1d8a47f5abd6ad6c628f451c2bfc9b9656361f4"}
+      "meta": {"rows": 9, "sha256": "6ba0281de46ad308d52aab12732a2dc462a8991d35dbd9262c5ae64586f3eb7e"}
     },
     "inv21/text-whitespace": {
-      "postings": {"rows": 20, "sha256": "57a4e18c9090939772f212ef1824a68ef69b0c9946f4395e8fe699573b1226a0"},
+      "postings": {"rows": 20, "sha256": "d334222c7b61f3af242b4f07da4686531fcededd3b86c28d27cc66964469c792"},
       "accounts": {"rows": 2, "sha256": "10bd1f9f8bd9db6bc335865d81ea4c0a440dfb52f3a0143da569b80056521269"},
       "commodities": {"rows": 1, "sha256": "158edd1aa66fe0780ed66f9bd082f1626ce97fa21c8dcfd3612490151529ef08"},
       "balance_assertions": {"rows": 0, "sha256": "4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945"},
@@ -240,10 +240,10 @@
       "commodity_usage": {"rows": 1, "sha256": "bd05c6a7de39fd184b36cb65d91d7ed102e41c23dd3b50fffe62b1b58d4a8f2b"},
       "ledger_errors": {"rows": 0, "sha256": "4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945"},
       "training_data": {"rows": 8, "sha256": "402b46f3226bd1af3e1fa7298c3cce60e97e4ec20495d2508b3c7058f6fc2aa8"},
-      "meta": {"rows": 9, "sha256": "cbc328cceccda89e3bf8d6d4d1d8a47f5abd6ad6c628f451c2bfc9b9656361f4"}
+      "meta": {"rows": 9, "sha256": "6ba0281de46ad308d52aab12732a2dc462a8991d35dbd9262c5ae64586f3eb7e"}
     },
     "inv21/twins-reorder-a": {
-      "postings": {"rows": 4, "sha256": "4d9e6fa86da82ca2659965c29d9abc2cbd5d6c09eb2998e9387db03a298100b0"},
+      "postings": {"rows": 4, "sha256": "8fbb8f4749e38e77f5a9bec89c3d4d95e158c18cbb0eba3a7eaf96903f7bd1af"},
       "accounts": {"rows": 3, "sha256": "1d48e2e058a4f3a925432ad680cf178c83529a7e669b55b81e853ffeabbd12fa"},
       "commodities": {"rows": 1, "sha256": "158edd1aa66fe0780ed66f9bd082f1626ce97fa21c8dcfd3612490151529ef08"},
       "balance_assertions": {"rows": 0, "sha256": "4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945"},
@@ -260,10 +260,10 @@
       "commodity_usage": {"rows": 1, "sha256": "b5b268ad9760aa1f238516732e4c2709fe3f32cdb475580756beecbfc93ead26"},
       "ledger_errors": {"rows": 0, "sha256": "4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945"},
       "training_data": {"rows": 2, "sha256": "817f4fd201f8033655def2511c056f9b95e83999fcc149cb450f5b84d1263079"},
-      "meta": {"rows": 9, "sha256": "cbc328cceccda89e3bf8d6d4d1d8a47f5abd6ad6c628f451c2bfc9b9656361f4"}
+      "meta": {"rows": 9, "sha256": "6ba0281de46ad308d52aab12732a2dc462a8991d35dbd9262c5ae64586f3eb7e"}
     },
     "inv21/twins-reorder-b": {
-      "postings": {"rows": 4, "sha256": "21d616521a87a2e8e4286101d6c2d31daf0ff0fd0400598263b608009a61f32e"},
+      "postings": {"rows": 4, "sha256": "02a421feed0e1699654d5f7ab34bd3b467587e11ffe6801076a91afbabec7da1"},
       "accounts": {"rows": 3, "sha256": "1d48e2e058a4f3a925432ad680cf178c83529a7e669b55b81e853ffeabbd12fa"},
       "commodities": {"rows": 1, "sha256": "158edd1aa66fe0780ed66f9bd082f1626ce97fa21c8dcfd3612490151529ef08"},
       "balance_assertions": {"rows": 0, "sha256": "4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945"},
@@ -280,10 +280,10 @@
       "commodity_usage": {"rows": 1, "sha256": "b5b268ad9760aa1f238516732e4c2709fe3f32cdb475580756beecbfc93ead26"},
       "ledger_errors": {"rows": 0, "sha256": "4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945"},
       "training_data": {"rows": 2, "sha256": "cd996324d0303d0a4b78a5d47d298346a89302b2fc54ca8e14e204949b128167"},
-      "meta": {"rows": 9, "sha256": "cbc328cceccda89e3bf8d6d4d1d8a47f5abd6ad6c628f451c2bfc9b9656361f4"}
+      "meta": {"rows": 9, "sha256": "6ba0281de46ad308d52aab12732a2dc462a8991d35dbd9262c5ae64586f3eb7e"}
     },
     "oracle/nasty": {
-      "postings": {"rows": 18, "sha256": "f366ee2dfb7c06a10f83a1b2eb2b57d46cb8c833d8cc9c35d898c572b4ae38b6"},
+      "postings": {"rows": 18, "sha256": "f4b40c5e9fba590936f2d19616d83e5507655d7fc16fac8b7bfdab842a8667d8"},
       "accounts": {"rows": 9, "sha256": "5b563ae514c4c469cbc8decab4680e90b6c2bee08191bbccff95bc04c6d22c33"},
       "commodities": {"rows": 4, "sha256": "ac78f716dd4836e64288f589989235d15846a57714e85edc486cd842f85767ae"},
       "balance_assertions": {"rows": 1, "sha256": "d20b18838b9b3e820de56c96dc161e96a9fa8123f43fa940039fbe389974bf82"},
@@ -300,7 +300,7 @@
       "commodity_usage": {"rows": 4, "sha256": "70ff6643121c9f748aa1706afb31eeae493e9ab53df9b79050c966826672970c"},
       "ledger_errors": {"rows": 0, "sha256": "4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945"},
       "training_data": {"rows": 5, "sha256": "0ac9d9bebcfa24d26fcb08412c20cff963902502e197134c14c7c161ae1ff38c"},
-      "meta": {"rows": 9, "sha256": "cbc328cceccda89e3bf8d6d4d1d8a47f5abd6ad6c628f451c2bfc9b9656361f4"}
+      "meta": {"rows": 9, "sha256": "6ba0281de46ad308d52aab12732a2dc462a8991d35dbd9262c5ae64586f3eb7e"}
     },
     "parity/absolute-paths": {
       "postings": {"rows": 0, "sha256": "4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945"},
@@ -320,10 +320,10 @@
       "commodity_usage": {"rows": 0, "sha256": "4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945"},
       "ledger_errors": {"rows": 0, "sha256": "4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945"},
       "training_data": {"rows": 0, "sha256": "4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945"},
-      "meta": {"rows": 9, "sha256": "cbc328cceccda89e3bf8d6d4d1d8a47f5abd6ad6c628f451c2bfc9b9656361f4"}
+      "meta": {"rows": 9, "sha256": "6ba0281de46ad308d52aab12732a2dc462a8991d35dbd9262c5ae64586f3eb7e"}
     },
     "parity/custom-roots": {
-      "postings": {"rows": 8, "sha256": "f015b89a2ae485e7bf8a6db2b9622e1316824d387a1b5af746fd0f64c42ef940"},
+      "postings": {"rows": 8, "sha256": "56d8986f0a7a92b95afe15a3a280992235d9508c5d0f0983e90aa98b6fbfd011"},
       "accounts": {"rows": 8, "sha256": "7591c29a68fe4e9dbf8d3b78968cd3d2f64f0213b529d9a8a0cee5de7eef7580"},
       "commodities": {"rows": 2, "sha256": "4a2f58cc37c1a6a7f506bbe56ad6771eb0fdf97a7ed0bf79d8605cabf99eba9e"},
       "balance_assertions": {"rows": 1, "sha256": "d5f2fd844b6da6a5041c62c835fc52fff7efc75064e3d7cd727b2ed3e0c2a8b4"},
@@ -340,7 +340,7 @@
       "commodity_usage": {"rows": 2, "sha256": "ce6b81a150fc70cf5bd9a021759e7e7d8d2890a5797e609614bd05034ee5e4a9"},
       "ledger_errors": {"rows": 1, "sha256": "ee86d84529d838ad74da63780bec34f25bf20a3bc409015926fd77cfff6587a3"},
       "training_data": {"rows": 2, "sha256": "7e895320f6e6c2350cebcbb5f74f01318921119bcd9179f187e233f02574753b"},
-      "meta": {"rows": 9, "sha256": "cbc328cceccda89e3bf8d6d4d1d8a47f5abd6ad6c628f451c2bfc9b9656361f4"}
+      "meta": {"rows": 9, "sha256": "6ba0281de46ad308d52aab12732a2dc462a8991d35dbd9262c5ae64586f3eb7e"}
     },
     "parity/documents": {
       "postings": {"rows": 0, "sha256": "4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945"},
@@ -360,14 +360,14 @@
       "commodity_usage": {"rows": 0, "sha256": "4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945"},
       "ledger_errors": {"rows": 1, "sha256": "998545596bf7fa870caa60ef0c281dcedfb586424f062c85f453d50c945e2dfd"},
       "training_data": {"rows": 0, "sha256": "4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945"},
-      "meta": {"rows": 9, "sha256": "cbc328cceccda89e3bf8d6d4d1d8a47f5abd6ad6c628f451c2bfc9b9656361f4"}
+      "meta": {"rows": 9, "sha256": "6ba0281de46ad308d52aab12732a2dc462a8991d35dbd9262c5ae64586f3eb7e"}
     },
     "parity/encrypted-glob": {"refused": "encrypted", "file": "private/secret.beancount.gpg"},
     "parity/encrypted-nested": {"refused": "encrypted", "file": "years/secret.beancount.asc"},
     "parity/encrypted-root-asc": {"refused": "encrypted", "file": "main.beancount.asc"},
     "parity/encrypted-root-gpg": {"refused": "encrypted", "file": "main.beancount.gpg"},
     "parity/example": {
-      "postings": {"rows": 2414, "sha256": "505d3a3fe7b3863479ea05a91823855efadc22dbe61b0e5fefab6a90389f5852"},
+      "postings": {"rows": 2414, "sha256": "630fdb5ac1d82eb056731712e13ad6d03da9f93a914537f2382a81e3c11c0f0a"},
       "accounts": {"rows": 56, "sha256": "97d09723ac12621dda9d20ea1c9c6ec6e309e3bba00f36dd47a8654b9dde327a"},
       "commodities": {"rows": 10, "sha256": "f4a91bd4d9893028c8051250ad37535964152e666a1b17855cecfa68dc3b451e"},
       "balance_assertions": {"rows": 62, "sha256": "0834cef9ca8a15b421f492e03c21a80fe7256112dfe717d46a95614a2296b06f"},
@@ -384,10 +384,10 @@
       "commodity_usage": {"rows": 9, "sha256": "e68528dc104824d4edd7d3493bb2531efadac01890e6f29ebee264f5f9b0832f"},
       "ledger_errors": {"rows": 0, "sha256": "4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945"},
       "training_data": {"rows": 553, "sha256": "e8f3bdc7ce4d10042de3411df18f0c0a2ac6fa3ecf6fd9b06cb346d9d5c8daef"},
-      "meta": {"rows": 9, "sha256": "cbc328cceccda89e3bf8d6d4d1d8a47f5abd6ad6c628f451c2bfc9b9656361f4"}
+      "meta": {"rows": 9, "sha256": "6ba0281de46ad308d52aab12732a2dc462a8991d35dbd9262c5ae64586f3eb7e"}
     },
     "parity/example-custom-roots": {
-      "postings": {"rows": 2414, "sha256": "a0dab605006545cb8ef4393dcf8b4ab303fab8811b7741808f3c9d970b60bcbb"},
+      "postings": {"rows": 2414, "sha256": "d1afd53d00659c84ce1c38fe072c1f8ea07025c8221ae375e7ce49eb8eb8844f"},
       "accounts": {"rows": 56, "sha256": "cbfa2619a2b08d4d9419074ee6f69b7ce73a559d3b8b23a753876007bd747a45"},
       "commodities": {"rows": 10, "sha256": "09a4517b2390b94d6b310ac9313a5d45c8a800827b47fa5f62e18ea944a99648"},
       "balance_assertions": {"rows": 62, "sha256": "887fe5f423e4ec9c5b1e811a9956c19da9e6523d6b268ca7ed281988cccb1450"},
@@ -404,10 +404,10 @@
       "commodity_usage": {"rows": 9, "sha256": "e68528dc104824d4edd7d3493bb2531efadac01890e6f29ebee264f5f9b0832f"},
       "ledger_errors": {"rows": 0, "sha256": "4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945"},
       "training_data": {"rows": 553, "sha256": "188b945540da0aba554153302f24dac9282d57dead43c1bdfedd7d89db536dac"},
-      "meta": {"rows": 9, "sha256": "cbc328cceccda89e3bf8d6d4d1d8a47f5abd6ad6c628f451c2bfc9b9656361f4"}
+      "meta": {"rows": 9, "sha256": "6ba0281de46ad308d52aab12732a2dc462a8991d35dbd9262c5ae64586f3eb7e"}
     },
     "parity/example-split": {
-      "postings": {"rows": 2414, "sha256": "e0ce1454bb1bc3baa51eab42402c24c050b86f5a0b6661889547277163d8a9ad"},
+      "postings": {"rows": 2414, "sha256": "efe9f49b5eb6b2ced9b3e9576222774f34d7f6f2f9ce1cddc3ffc58a69b18f8c"},
       "accounts": {"rows": 56, "sha256": "af318e64442bc15486fcc96fc6d0d3d9d6cac89cea5e36401cb00c3f9ae5b8e5"},
       "commodities": {"rows": 10, "sha256": "40803143f01e755ae19e289cc018df94c69e99ef16bb072fab655c83286c5ad7"},
       "balance_assertions": {"rows": 62, "sha256": "70e4ef218bac68c29c8aeed17a0bfd166300c22e057e5e417a7ececfe1581c44"},
@@ -424,10 +424,10 @@
       "commodity_usage": {"rows": 9, "sha256": "e68528dc104824d4edd7d3493bb2531efadac01890e6f29ebee264f5f9b0832f"},
       "ledger_errors": {"rows": 0, "sha256": "4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945"},
       "training_data": {"rows": 553, "sha256": "a4563989741a6864ad5f4908f9752b691015c762a44217e71257da24ccc1bd01"},
-      "meta": {"rows": 9, "sha256": "cbc328cceccda89e3bf8d6d4d1d8a47f5abd6ad6c628f451c2bfc9b9656361f4"}
+      "meta": {"rows": 9, "sha256": "6ba0281de46ad308d52aab12732a2dc462a8991d35dbd9262c5ae64586f3eb7e"}
     },
     "parity/fava-features": {
-      "postings": {"rows": 6, "sha256": "35bee9b3916d3bbdd420193aa1942a0325708ea4ad05fcdc2fdc8ab5d081f969"},
+      "postings": {"rows": 6, "sha256": "727c05cae370bc8db23a18113f36e9f241091588ed1d906d3874a0c70a69d82b"},
       "accounts": {"rows": 4, "sha256": "78349279654a8788cafb393fd1b09bab3aecbd132c6e08c57bd82a812176b381"},
       "commodities": {"rows": 2, "sha256": "c5c65f18910dc247ddc286ddce6c7aae8b4bce754c19bc881e842bbbcbff5a54"},
       "balance_assertions": {"rows": 1, "sha256": "14ea8ed58eac443d89af2b7aa1a748a613b72552323b7fb83437a44b6dfdba52"},
@@ -444,10 +444,10 @@
       "commodity_usage": {"rows": 1, "sha256": "4c1d3f570ff75622c1d0e5c54a75e19de81a1a603f89bd7ec8c5304b960c48a9"},
       "ledger_errors": {"rows": 0, "sha256": "4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945"},
       "training_data": {"rows": 1, "sha256": "b83c498a9b75f11d15c8e257fae93ecfbb96fa0fe8b7aeff8bba15ef519dcc2f"},
-      "meta": {"rows": 9, "sha256": "cbc328cceccda89e3bf8d6d4d1d8a47f5abd6ad6c628f451c2bfc9b9656361f4"}
+      "meta": {"rows": 9, "sha256": "6ba0281de46ad308d52aab12732a2dc462a8991d35dbd9262c5ae64586f3eb7e"}
     },
     "parity/includes": {
-      "postings": {"rows": 10, "sha256": "14c487400772462c96bc5f47471ef19e6be89c897b1badfab50e7086f4ea73a9"},
+      "postings": {"rows": 10, "sha256": "60902cd373ca900f6e5b633d1d3098c70d8b1005ba249d305ffa305ecebc58d4"},
       "accounts": {"rows": 5, "sha256": "a99ce2952bb9f57ddd48e42101a2e97f9399879da1d4bdd100dda5863fd52d68"},
       "commodities": {"rows": 2, "sha256": "30fa46b12a5f49507c6d11c7c2600edfece3a25729b2233a6a0e15acea947db6"},
       "balance_assertions": {"rows": 1, "sha256": "385a841a52b8b35c95ea5abd12de4c0ffd76999377ead27552fc3c0f382e4a2b"},
@@ -464,7 +464,7 @@
       "commodity_usage": {"rows": 2, "sha256": "2f99f3c9935bec9ce18796ef0e86daa2a5e1410b0b75a32800e86685dc779338"},
       "ledger_errors": {"rows": 6, "sha256": "f67a2bbe4ef0a1bcc384b5925ee8636672f5c173e401fc0a55863e189cf6d9ad"},
       "training_data": {"rows": 4, "sha256": "eeefb3cf7fcd3e4c80a9d7885617886ee6dde40932827e4e054bcbb3ebd36845"},
-      "meta": {"rows": 9, "sha256": "cbc328cceccda89e3bf8d6d4d1d8a47f5abd6ad6c628f451c2bfc9b9656361f4"}
+      "meta": {"rows": 9, "sha256": "6ba0281de46ad308d52aab12732a2dc462a8991d35dbd9262c5ae64586f3eb7e"}
     },
     "parity/not-utf8": {
       "postings": {"rows": 0, "sha256": "4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945"},
@@ -484,10 +484,10 @@
       "commodity_usage": {"rows": 0, "sha256": "4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945"},
       "ledger_errors": {"rows": 2, "sha256": "7c20bc070a30830febf58b94294d0a3f8ba8345acb7a7d73fba34c02d8de5b49"},
       "training_data": {"rows": 0, "sha256": "4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945"},
-      "meta": {"rows": 9, "sha256": "cbc328cceccda89e3bf8d6d4d1d8a47f5abd6ad6c628f451c2bfc9b9656361f4"}
+      "meta": {"rows": 9, "sha256": "6ba0281de46ad308d52aab12732a2dc462a8991d35dbd9262c5ae64586f3eb7e"}
     },
     "parity/options": {
-      "postings": {"rows": 15, "sha256": "2095efa7ce74b0621cebd55e00d2ff1089be3a1d7822ed5025649ae9c904d509"},
+      "postings": {"rows": 15, "sha256": "68cde19f6e4c7e3494d56ec69a7b97357b284ece1093d5efbf20a1df6c28bed4"},
       "accounts": {"rows": 6, "sha256": "28d29a8c68744e8287518fc08abe7834ac6e690a60c1c9fa8f73469644b56fdf"},
       "commodities": {"rows": 2, "sha256": "6a1cf7a7d36adfd849105a55e3c3e21aa375165476186cea628042fd5d81cd6b"},
       "balance_assertions": {"rows": 0, "sha256": "4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945"},
@@ -504,10 +504,10 @@
       "commodity_usage": {"rows": 2, "sha256": "37ddccfba3b8b3a7452b9b72c8606a26231025a3c6ace18c9b07eb011b9b986a"},
       "ledger_errors": {"rows": 8, "sha256": "71e73816e26d9e7345adb479624fb2b2047acb7af7a4c054cc01a0e782a19037"},
       "training_data": {"rows": 4, "sha256": "5733f47cf53f3b22e7cf3d351468b920679073a2daf0fd8d645d1fd56777ff10"},
-      "meta": {"rows": 9, "sha256": "cbc328cceccda89e3bf8d6d4d1d8a47f5abd6ad6c628f451c2bfc9b9656361f4"}
+      "meta": {"rows": 9, "sha256": "6ba0281de46ad308d52aab12732a2dc462a8991d35dbd9262c5ae64586f3eb7e"}
     },
     "parity/plugins-builtin": {
-      "postings": {"rows": 23, "sha256": "55728a625111423edbd076e28a9092256f6036a56f534fb044aa72c4c552f6ca"},
+      "postings": {"rows": 23, "sha256": "410ad7bb3275fb0ef69bb021abe21a9e3322232770a82b25af7993128314c309"},
       "accounts": {"rows": 12, "sha256": "6ff59452623605e84bf62056a7465f05044baf3a01ce6c368c2a1f6ff7f8c783"},
       "commodities": {"rows": 4, "sha256": "9e660d2d4c6da67e8079031440d4dcda5eaeff644d8ba6784c1946a5aa503036"},
       "balance_assertions": {"rows": 5, "sha256": "c3dc34591e355833ada873338aef90fb51bee3fc8868391e9bbfcbef737eb61b"},
@@ -524,10 +524,10 @@
       "commodity_usage": {"rows": 4, "sha256": "560de823039b222ea4e24032a2200583b49885bd28349677631a99f3bd69fe67"},
       "ledger_errors": {"rows": 23, "sha256": "c7c76aadec068f6d650bb6a5c6fbd2829619f3f57872b47a2d74b3ee1c185ab3"},
       "training_data": {"rows": 4, "sha256": "5fa4de6973e854397cb474746725a0d4ab937b2fe2b5400a53c7a43ac2ef1dd6"},
-      "meta": {"rows": 9, "sha256": "cbc328cceccda89e3bf8d6d4d1d8a47f5abd6ad6c628f451c2bfc9b9656361f4"}
+      "meta": {"rows": 9, "sha256": "6ba0281de46ad308d52aab12732a2dc462a8991d35dbd9262c5ae64586f3eb7e"}
     },
     "parity/plugins-local": {
-      "postings": {"rows": 4, "sha256": "6054fee73dda563486de0dc7c75cec9c5c4c12c6f077ffece4a396998c3357a2"},
+      "postings": {"rows": 4, "sha256": "57db828e93eac26e7ff5ab215aa8660408afd776fc603864c3c960dae11961c3"},
       "accounts": {"rows": 2, "sha256": "4620d892c979c2509ccba15286bc27b9528134f77ad999410b1981ef290eeb4a"},
       "commodities": {"rows": 1, "sha256": "158edd1aa66fe0780ed66f9bd082f1626ce97fa21c8dcfd3612490151529ef08"},
       "balance_assertions": {"rows": 0, "sha256": "4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945"},
@@ -544,10 +544,10 @@
       "commodity_usage": {"rows": 1, "sha256": "26c06fc5a7147d5a44a41310a4f943724d4922439fb35b1bd5093374df081654"},
       "ledger_errors": {"rows": 3, "sha256": "d4593d680b706070b9b3411f53f8a55f03af095115a7db4f7b78c6f53504cc43"},
       "training_data": {"rows": 2, "sha256": "a9ec8fa96afb120748b251cc386944314a5eac567b0c3d8ccc4da64ba69b5821"},
-      "meta": {"rows": 9, "sha256": "cbc328cceccda89e3bf8d6d4d1d8a47f5abd6ad6c628f451c2bfc9b9656361f4"}
+      "meta": {"rows": 9, "sha256": "6ba0281de46ad308d52aab12732a2dc462a8991d35dbd9262c5ae64586f3eb7e"}
     },
     "parity/plugins-raw": {
-      "postings": {"rows": 4, "sha256": "2a7f2035753bb5eff6a9a739a6ed9ea986140a5bb865235a04b786bd1d1d6194"},
+      "postings": {"rows": 4, "sha256": "72fff01a870b4d313814c6e8cdd87c43eec4dc8db43f7414852014a6780f8e50"},
       "accounts": {"rows": 3, "sha256": "e3279907d1d38c8fd6e8799240434398a8bd4d43a015f4c2f3c68d80fc5a5b08"},
       "commodities": {"rows": 2, "sha256": "6a1cf7a7d36adfd849105a55e3c3e21aa375165476186cea628042fd5d81cd6b"},
       "balance_assertions": {"rows": 2, "sha256": "80d72ab80bf9115cc1c952908a5db4722a94fc55982260beb56f739930d45d82"},
@@ -564,7 +564,7 @@
       "commodity_usage": {"rows": 2, "sha256": "dd52666a9c312a3c463d2610294881594c23de63ba597a3c64d2bfc425488256"},
       "ledger_errors": {"rows": 0, "sha256": "4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945"},
       "training_data": {"rows": 0, "sha256": "4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945"},
-      "meta": {"rows": 9, "sha256": "cbc328cceccda89e3bf8d6d4d1d8a47f5abd6ad6c628f451c2bfc9b9656361f4"}
+      "meta": {"rows": 9, "sha256": "6ba0281de46ad308d52aab12732a2dc462a8991d35dbd9262c5ae64586f3eb7e"}
     },
     "parity/root-missing": {
       "postings": {"rows": 0, "sha256": "4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945"},
@@ -584,10 +584,10 @@
       "commodity_usage": {"rows": 0, "sha256": "4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945"},
       "ledger_errors": {"rows": 1, "sha256": "082559f58861cf04bc172e8839bc24b1bd90000bdca1d089adc208799cd3392e"},
       "training_data": {"rows": 0, "sha256": "4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945"},
-      "meta": {"rows": 9, "sha256": "cbc328cceccda89e3bf8d6d4d1d8a47f5abd6ad6c628f451c2bfc9b9656361f4"}
+      "meta": {"rows": 9, "sha256": "6ba0281de46ad308d52aab12732a2dc462a8991d35dbd9262c5ae64586f3eb7e"}
     },
     "write/asc-plain": {
-      "postings": {"rows": 2, "sha256": "cd1577c0c171377000939ec0332371a92a8fed9cf3c105c44efb2d242c394f39"},
+      "postings": {"rows": 2, "sha256": "fb34a3076aa391456291eff097170be4f823ea02b1f731106ee6e550f8e42e3e"},
       "accounts": {"rows": 6, "sha256": "0441d9050793298c04c9877fbd5d4ce4e8ea7307788f9f5ac632b67bd09a9dba"},
       "commodities": {"rows": 1, "sha256": "158edd1aa66fe0780ed66f9bd082f1626ce97fa21c8dcfd3612490151529ef08"},
       "balance_assertions": {"rows": 0, "sha256": "4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945"},
@@ -604,10 +604,10 @@
       "commodity_usage": {"rows": 1, "sha256": "f0e9bde6fb922a748ffa6eb789245f2c1f8c9dd7bf22dc58477f8ccc5423d95d"},
       "ledger_errors": {"rows": 0, "sha256": "4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945"},
       "training_data": {"rows": 1, "sha256": "022199c3721f78318af08807b297853c5092731552275209499f644740f841b8"},
-      "meta": {"rows": 9, "sha256": "cbc328cceccda89e3bf8d6d4d1d8a47f5abd6ad6c628f451c2bfc9b9656361f4"}
+      "meta": {"rows": 9, "sha256": "6ba0281de46ad308d52aab12732a2dc462a8991d35dbd9262c5ae64586f3eb7e"}
     },
     "write/comments": {
-      "postings": {"rows": 2, "sha256": "36acb725405e4b6bf32dd903067b591a771cb189fed1e1e7d8c9f3c3457a0672"},
+      "postings": {"rows": 2, "sha256": "ea0c750e197a70f892b0094ece2438b113beb4a42e1e1a7af00f310a2927cd8b"},
       "accounts": {"rows": 6, "sha256": "0441d9050793298c04c9877fbd5d4ce4e8ea7307788f9f5ac632b67bd09a9dba"},
       "commodities": {"rows": 1, "sha256": "158edd1aa66fe0780ed66f9bd082f1626ce97fa21c8dcfd3612490151529ef08"},
       "balance_assertions": {"rows": 0, "sha256": "4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945"},
@@ -624,10 +624,10 @@
       "commodity_usage": {"rows": 1, "sha256": "f0e9bde6fb922a748ffa6eb789245f2c1f8c9dd7bf22dc58477f8ccc5423d95d"},
       "ledger_errors": {"rows": 0, "sha256": "4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945"},
       "training_data": {"rows": 1, "sha256": "022199c3721f78318af08807b297853c5092731552275209499f644740f841b8"},
-      "meta": {"rows": 9, "sha256": "cbc328cceccda89e3bf8d6d4d1d8a47f5abd6ad6c628f451c2bfc9b9656361f4"}
+      "meta": {"rows": 9, "sha256": "6ba0281de46ad308d52aab12732a2dc462a8991d35dbd9262c5ae64586f3eb7e"}
     },
     "write/crlf": {
-      "postings": {"rows": 2, "sha256": "0662d54da63c9620f41dd086c48c997f85ef9ec99b9d6014ad2ceafb7f79d0f3"},
+      "postings": {"rows": 2, "sha256": "26296af631f1864227956614903ffae4a0b32103e4857bafd74d67772799a1e5"},
       "accounts": {"rows": 6, "sha256": "0441d9050793298c04c9877fbd5d4ce4e8ea7307788f9f5ac632b67bd09a9dba"},
       "commodities": {"rows": 1, "sha256": "158edd1aa66fe0780ed66f9bd082f1626ce97fa21c8dcfd3612490151529ef08"},
       "balance_assertions": {"rows": 0, "sha256": "4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945"},
@@ -644,7 +644,7 @@
       "commodity_usage": {"rows": 1, "sha256": "f0e9bde6fb922a748ffa6eb789245f2c1f8c9dd7bf22dc58477f8ccc5423d95d"},
       "ledger_errors": {"rows": 0, "sha256": "4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945"},
       "training_data": {"rows": 1, "sha256": "022199c3721f78318af08807b297853c5092731552275209499f644740f841b8"},
-      "meta": {"rows": 9, "sha256": "cbc328cceccda89e3bf8d6d4d1d8a47f5abd6ad6c628f451c2bfc9b9656361f4"}
+      "meta": {"rows": 9, "sha256": "6ba0281de46ad308d52aab12732a2dc462a8991d35dbd9262c5ae64586f3eb7e"}
     },
     "write/documents": {
       "postings": {"rows": 0, "sha256": "4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945"},
@@ -664,7 +664,7 @@
       "commodity_usage": {"rows": 0, "sha256": "4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945"},
       "ledger_errors": {"rows": 0, "sha256": "4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945"},
       "training_data": {"rows": 0, "sha256": "4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945"},
-      "meta": {"rows": 9, "sha256": "cbc328cceccda89e3bf8d6d4d1d8a47f5abd6ad6c628f451c2bfc9b9656361f4"}
+      "meta": {"rows": 9, "sha256": "6ba0281de46ad308d52aab12732a2dc462a8991d35dbd9262c5ae64586f3eb7e"}
     },
     "write/duplicate-include": {
       "postings": {"rows": 0, "sha256": "4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945"},
@@ -684,10 +684,10 @@
       "commodity_usage": {"rows": 0, "sha256": "4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945"},
       "ledger_errors": {"rows": 1, "sha256": "56db432e4239bdcae3afe22b4ba74c28633af556157c4210fe1745009c89774a"},
       "training_data": {"rows": 0, "sha256": "4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945"},
-      "meta": {"rows": 9, "sha256": "cbc328cceccda89e3bf8d6d4d1d8a47f5abd6ad6c628f451c2bfc9b9656361f4"}
+      "meta": {"rows": 9, "sha256": "6ba0281de46ad308d52aab12732a2dc462a8991d35dbd9262c5ae64586f3eb7e"}
     },
     "write/elided-and-reductions": {
-      "postings": {"rows": 7, "sha256": "19128fe9b597d14b5d8f32ef52b8ebb607daf1f2a956a58b42d1bf806305e079"},
+      "postings": {"rows": 7, "sha256": "ae582e744e5c9b7fe09a2a145489b11c9c3f3bf69bd4e7b6e0f7ffa0b5c4c702"},
       "accounts": {"rows": 8, "sha256": "20706f73810b93113e64bfe88bbf68368c880f261e4570245d7460ba0f71ed96"},
       "commodities": {"rows": 2, "sha256": "23a0757932e205ee587354f8b0a88f36d5b16d53b3d074fc6917cab50afc67b4"},
       "balance_assertions": {"rows": 0, "sha256": "4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945"},
@@ -704,12 +704,12 @@
       "commodity_usage": {"rows": 2, "sha256": "db917147b09abf1fd86716a98c84879d58df557b0008bf1f847a63891697ea8e"},
       "ledger_errors": {"rows": 0, "sha256": "4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945"},
       "training_data": {"rows": 2, "sha256": "99204cedeacf8ff3ef7cf8d5b2f53cf72cb57e374fef602d09779a32d9646f4b"},
-      "meta": {"rows": 9, "sha256": "cbc328cceccda89e3bf8d6d4d1d8a47f5abd6ad6c628f451c2bfc9b9656361f4"}
+      "meta": {"rows": 9, "sha256": "6ba0281de46ad308d52aab12732a2dc462a8991d35dbd9262c5ae64586f3eb7e"}
     },
     "write/encrypted-asc": {"refused": "encrypted", "file": "secret.beancount.asc"},
     "write/encrypted-gpg": {"refused": "encrypted", "file": "secret.beancount.gpg"},
     "write/implicit-prices": {
-      "postings": {"rows": 4, "sha256": "036dca577099f9dd3a0d6a515bb46e3e7136916297eced142a29ba417bda209c"},
+      "postings": {"rows": 4, "sha256": "048614b2c4b4df57a276afaf543957da10c585fc5d6446d558497a7605725c3d"},
       "accounts": {"rows": 8, "sha256": "5d4089d62186c659386e2a2fa4b395bc212ae96bc12d57b377610ce1f374c14b"},
       "commodities": {"rows": 3, "sha256": "75b1e2d7308d62e988fe96cefb6cb9d745921eaa294dad60198450b9e1bb9d0e"},
       "balance_assertions": {"rows": 0, "sha256": "4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945"},
@@ -726,10 +726,10 @@
       "commodity_usage": {"rows": 3, "sha256": "6c32d25568ed0f02c4fcd4b1fd5a877050ba4ba3b60c8ee0c6d60b6760750e83"},
       "ledger_errors": {"rows": 0, "sha256": "4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945"},
       "training_data": {"rows": 0, "sha256": "4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945"},
-      "meta": {"rows": 9, "sha256": "cbc328cceccda89e3bf8d6d4d1d8a47f5abd6ad6c628f451c2bfc9b9656361f4"}
+      "meta": {"rows": 9, "sha256": "6ba0281de46ad308d52aab12732a2dc462a8991d35dbd9262c5ae64586f3eb7e"}
     },
     "write/includes": {
-      "postings": {"rows": 6, "sha256": "040d8a4508c39a22bc668876985b85b6ea4f9652f0f7df81b6300b84edc4a3af"},
+      "postings": {"rows": 6, "sha256": "125c46a2c6d71148f1da007a4f55d9ab36792ba5bb5cd8472bfae47cff26fb73"},
       "accounts": {"rows": 6, "sha256": "5cafb8a11360e1aaf2302c4082116249ed112fb040771b14c162618e9026629b"},
       "commodities": {"rows": 1, "sha256": "158edd1aa66fe0780ed66f9bd082f1626ce97fa21c8dcfd3612490151529ef08"},
       "balance_assertions": {"rows": 0, "sha256": "4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945"},
@@ -746,10 +746,10 @@
       "commodity_usage": {"rows": 1, "sha256": "3beb972a6cd66e90183727f26316048f6b5812d48abbd793b2cae0dc4296994c"},
       "ledger_errors": {"rows": 0, "sha256": "4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945"},
       "training_data": {"rows": 3, "sha256": "39873865e294e85e09b3587af8370524edc381db1710917b84acd3b4d9c43db4"},
-      "meta": {"rows": 9, "sha256": "cbc328cceccda89e3bf8d6d4d1d8a47f5abd6ad6c628f451c2bfc9b9656361f4"}
+      "meta": {"rows": 9, "sha256": "6ba0281de46ad308d52aab12732a2dc462a8991d35dbd9262c5ae64586f3eb7e"}
     },
     "write/insert-entry": {
-      "postings": {"rows": 4, "sha256": "c2858fa537f27d71d93d19b1c8b9588f602551883ef58b23928902bfc01c86cb"},
+      "postings": {"rows": 4, "sha256": "e65405237a68a8a50350ff430087f7720d9f97d5a54501103996b0ff217fea36"},
       "accounts": {"rows": 6, "sha256": "0c827424d76408509be49caf140bbd0e033753053d61c2afa4d3866ddb4d1301"},
       "commodities": {"rows": 1, "sha256": "158edd1aa66fe0780ed66f9bd082f1626ce97fa21c8dcfd3612490151529ef08"},
       "balance_assertions": {"rows": 0, "sha256": "4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945"},
@@ -766,10 +766,10 @@
       "commodity_usage": {"rows": 1, "sha256": "369302c7cf113f8ff6f1bbb83e46e9322e7ccee13915283a3facdda350ca70e1"},
       "ledger_errors": {"rows": 0, "sha256": "4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945"},
       "training_data": {"rows": 2, "sha256": "ca9ce48f66f4616bdcecd5e4a8bbb21d81c5c4cb0a39b53e1fa163e36405ca60"},
-      "meta": {"rows": 9, "sha256": "cbc328cceccda89e3bf8d6d4d1d8a47f5abd6ad6c628f451c2bfc9b9656361f4"}
+      "meta": {"rows": 9, "sha256": "6ba0281de46ad308d52aab12732a2dc462a8991d35dbd9262c5ae64586f3eb7e"}
     },
     "write/no-final-newline": {
-      "postings": {"rows": 2, "sha256": "0662d54da63c9620f41dd086c48c997f85ef9ec99b9d6014ad2ceafb7f79d0f3"},
+      "postings": {"rows": 2, "sha256": "26296af631f1864227956614903ffae4a0b32103e4857bafd74d67772799a1e5"},
       "accounts": {"rows": 6, "sha256": "0441d9050793298c04c9877fbd5d4ce4e8ea7307788f9f5ac632b67bd09a9dba"},
       "commodities": {"rows": 1, "sha256": "158edd1aa66fe0780ed66f9bd082f1626ce97fa21c8dcfd3612490151529ef08"},
       "balance_assertions": {"rows": 0, "sha256": "4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945"},
@@ -786,10 +786,10 @@
       "commodity_usage": {"rows": 1, "sha256": "f0e9bde6fb922a748ffa6eb789245f2c1f8c9dd7bf22dc58477f8ccc5423d95d"},
       "ledger_errors": {"rows": 0, "sha256": "4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945"},
       "training_data": {"rows": 1, "sha256": "022199c3721f78318af08807b297853c5092731552275209499f644740f841b8"},
-      "meta": {"rows": 9, "sha256": "cbc328cceccda89e3bf8d6d4d1d8a47f5abd6ad6c628f451c2bfc9b9656361f4"}
+      "meta": {"rows": 9, "sha256": "6ba0281de46ad308d52aab12732a2dc462a8991d35dbd9262c5ae64586f3eb7e"}
     },
     "write/org-headings": {
-      "postings": {"rows": 4, "sha256": "2ca35bc50f52139d033878b3d1b29bc69daec22dfba48a41ccb7d7835f42f10f"},
+      "postings": {"rows": 4, "sha256": "c90ae3854bf307508fb40ff91e99660be5bfc58276e2ebae2cf36227c9c65640"},
       "accounts": {"rows": 6, "sha256": "2f7a854610f1b8b6f7de74c53a8d99952f38fea4ac90ca9f585faee4511af74b"},
       "commodities": {"rows": 1, "sha256": "158edd1aa66fe0780ed66f9bd082f1626ce97fa21c8dcfd3612490151529ef08"},
       "balance_assertions": {"rows": 0, "sha256": "4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945"},
@@ -806,10 +806,10 @@
       "commodity_usage": {"rows": 1, "sha256": "cf186e7129a1302ecbfdf66c259a8bf667b8c23f91eef5bb996dee8ae678aa73"},
       "ledger_errors": {"rows": 0, "sha256": "4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945"},
       "training_data": {"rows": 2, "sha256": "820dbd8ac487b6a197f15aa8ebb553f310b55b0aade4b5706550faab6080d480"},
-      "meta": {"rows": 9, "sha256": "cbc328cceccda89e3bf8d6d4d1d8a47f5abd6ad6c628f451c2bfc9b9656361f4"}
+      "meta": {"rows": 9, "sha256": "6ba0281de46ad308d52aab12732a2dc462a8991d35dbd9262c5ae64586f3eb7e"}
     },
     "write/posting-metadata": {
-      "postings": {"rows": 2, "sha256": "d4f439cfad9f2bdc39e756803006cc8b6c2878cbd47e0b0a5c5ed5dd15565754"},
+      "postings": {"rows": 2, "sha256": "141c858bb775e0b1215502a3b5920109a78389319770673b7ae6c8c9bac7944e"},
       "accounts": {"rows": 6, "sha256": "0441d9050793298c04c9877fbd5d4ce4e8ea7307788f9f5ac632b67bd09a9dba"},
       "commodities": {"rows": 1, "sha256": "158edd1aa66fe0780ed66f9bd082f1626ce97fa21c8dcfd3612490151529ef08"},
       "balance_assertions": {"rows": 0, "sha256": "4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945"},
@@ -826,10 +826,10 @@
       "commodity_usage": {"rows": 1, "sha256": "f0e9bde6fb922a748ffa6eb789245f2c1f8c9dd7bf22dc58477f8ccc5423d95d"},
       "ledger_errors": {"rows": 0, "sha256": "4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945"},
       "training_data": {"rows": 1, "sha256": "022199c3721f78318af08807b297853c5092731552275209499f644740f841b8"},
-      "meta": {"rows": 9, "sha256": "cbc328cceccda89e3bf8d6d4d1d8a47f5abd6ad6c628f451c2bfc9b9656361f4"}
+      "meta": {"rows": 9, "sha256": "6ba0281de46ad308d52aab12732a2dc462a8991d35dbd9262c5ae64586f3eb7e"}
     },
     "write/push-blocks": {
-      "postings": {"rows": 6, "sha256": "82b30614e848065e750024c2ff45aace5ebee372abeea3104d44cbc8d197c098"},
+      "postings": {"rows": 6, "sha256": "7f421361429404f4514c811a0ffd0150294e0c331f19bcebfac28f27dd9d9cd1"},
       "accounts": {"rows": 6, "sha256": "0441d9050793298c04c9877fbd5d4ce4e8ea7307788f9f5ac632b67bd09a9dba"},
       "commodities": {"rows": 1, "sha256": "158edd1aa66fe0780ed66f9bd082f1626ce97fa21c8dcfd3612490151529ef08"},
       "balance_assertions": {"rows": 0, "sha256": "4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945"},
@@ -846,10 +846,10 @@
       "commodity_usage": {"rows": 1, "sha256": "674123bc8ed611cdd1b18d2b46fe0e668aa63c2abbfa558e1dd8302e95193216"},
       "ledger_errors": {"rows": 0, "sha256": "4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945"},
       "training_data": {"rows": 3, "sha256": "2fb11803b67ce9cfb0ee9c6cfacaba74aac5a5ffa53b82974e9c03b211efc61e"},
-      "meta": {"rows": 9, "sha256": "cbc328cceccda89e3bf8d6d4d1d8a47f5abd6ad6c628f451c2bfc9b9656361f4"}
+      "meta": {"rows": 9, "sha256": "6ba0281de46ad308d52aab12732a2dc462a8991d35dbd9262c5ae64586f3eb7e"}
     },
     "write/pythonpath-plugin": {
-      "postings": {"rows": 2, "sha256": "7b312ea2bcbcddd6ab85f58595a0ef85108b1d14a6f5baf5f1dac4c8be16c422"},
+      "postings": {"rows": 2, "sha256": "0fa9b6550b63c6b92ddab1e21131eb907f010698c901dec25c8504354b7a21dd"},
       "accounts": {"rows": 6, "sha256": "2f7a854610f1b8b6f7de74c53a8d99952f38fea4ac90ca9f585faee4511af74b"},
       "commodities": {"rows": 1, "sha256": "158edd1aa66fe0780ed66f9bd082f1626ce97fa21c8dcfd3612490151529ef08"},
       "balance_assertions": {"rows": 0, "sha256": "4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945"},
@@ -866,10 +866,10 @@
       "commodity_usage": {"rows": 1, "sha256": "f0e9bde6fb922a748ffa6eb789245f2c1f8c9dd7bf22dc58477f8ccc5423d95d"},
       "ledger_errors": {"rows": 0, "sha256": "4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945"},
       "training_data": {"rows": 1, "sha256": "022199c3721f78318af08807b297853c5092731552275209499f644740f841b8"},
-      "meta": {"rows": 9, "sha256": "cbc328cceccda89e3bf8d6d4d1d8a47f5abd6ad6c628f451c2bfc9b9656361f4"}
+      "meta": {"rows": 9, "sha256": "6ba0281de46ad308d52aab12732a2dc462a8991d35dbd9262c5ae64586f3eb7e"}
     },
     "write/tabs": {
-      "postings": {"rows": 2, "sha256": "0662d54da63c9620f41dd086c48c997f85ef9ec99b9d6014ad2ceafb7f79d0f3"},
+      "postings": {"rows": 2, "sha256": "26296af631f1864227956614903ffae4a0b32103e4857bafd74d67772799a1e5"},
       "accounts": {"rows": 6, "sha256": "0441d9050793298c04c9877fbd5d4ce4e8ea7307788f9f5ac632b67bd09a9dba"},
       "commodities": {"rows": 1, "sha256": "158edd1aa66fe0780ed66f9bd082f1626ce97fa21c8dcfd3612490151529ef08"},
       "balance_assertions": {"rows": 0, "sha256": "4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945"},
@@ -886,10 +886,10 @@
       "commodity_usage": {"rows": 1, "sha256": "f0e9bde6fb922a748ffa6eb789245f2c1f8c9dd7bf22dc58477f8ccc5423d95d"},
       "ledger_errors": {"rows": 0, "sha256": "4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945"},
       "training_data": {"rows": 1, "sha256": "022199c3721f78318af08807b297853c5092731552275209499f644740f841b8"},
-      "meta": {"rows": 9, "sha256": "cbc328cceccda89e3bf8d6d4d1d8a47f5abd6ad6c628f451c2bfc9b9656361f4"}
+      "meta": {"rows": 9, "sha256": "6ba0281de46ad308d52aab12732a2dc462a8991d35dbd9262c5ae64586f3eb7e"}
     },
     "write/total-price": {
-      "postings": {"rows": 2, "sha256": "8d7081353869d448a393202c5a6f9dcf16eddf8407c8eae358ae51718b08fcac"},
+      "postings": {"rows": 2, "sha256": "c9aca17a8227112c36013222646662c47fd6e52325cf57241607b084d0b75629"},
       "accounts": {"rows": 7, "sha256": "63fb12347079c6488e610606c665f2c8a9941168d019b5e4cf80462f69d7bf75"},
       "commodities": {"rows": 2, "sha256": "8fb225c5ff39ab7774cb246b5b761204ec945d526c1efd91965557b0b94b0556"},
       "balance_assertions": {"rows": 0, "sha256": "4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945"},
@@ -906,10 +906,10 @@
       "commodity_usage": {"rows": 2, "sha256": "373d9be8e03accbd01c3c26da326b843c2e6c3450fcc211d754b23b5159ad827"},
       "ledger_errors": {"rows": 0, "sha256": "4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945"},
       "training_data": {"rows": 0, "sha256": "4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945"},
-      "meta": {"rows": 9, "sha256": "cbc328cceccda89e3bf8d6d4d1d8a47f5abd6ad6c628f451c2bfc9b9656361f4"}
+      "meta": {"rows": 9, "sha256": "6ba0281de46ad308d52aab12732a2dc462a8991d35dbd9262c5ae64586f3eb7e"}
     },
     "write/unicode": {
-      "postings": {"rows": 4, "sha256": "ea5c53077f5842ce4e0b089deabd29afabe854b4ba0d1d11980da6d6ad296b2c"},
+      "postings": {"rows": 4, "sha256": "21b15de6e6d1c5aec4a33040888fda6672901582421ab985c7f121a10cf5e524"},
       "accounts": {"rows": 6, "sha256": "0441d9050793298c04c9877fbd5d4ce4e8ea7307788f9f5ac632b67bd09a9dba"},
       "commodities": {"rows": 1, "sha256": "158edd1aa66fe0780ed66f9bd082f1626ce97fa21c8dcfd3612490151529ef08"},
       "balance_assertions": {"rows": 0, "sha256": "4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945"},
@@ -926,7 +926,7 @@
       "commodity_usage": {"rows": 1, "sha256": "44d83802b80669d16f09fe99178b5d9791ad86d886030c554040aef266ebbb9c"},
       "ledger_errors": {"rows": 0, "sha256": "4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945"},
       "training_data": {"rows": 2, "sha256": "f559e1d779bce3fde5aa0a8e70573a6bd15ea5f3baca3fcc3c1f181c346d7383"},
-      "meta": {"rows": 9, "sha256": "cbc328cceccda89e3bf8d6d4d1d8a47f5abd6ad6c628f451c2bfc9b9656361f4"}
+      "meta": {"rows": 9, "sha256": "6ba0281de46ad308d52aab12732a2dc462a8991d35dbd9262c5ae64586f3eb7e"}
     }
   }
 }

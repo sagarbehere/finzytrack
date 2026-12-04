@@ -20,7 +20,7 @@ import pytest
 
 from app.ops.paging import MAX_CURSOR_CHARS
 from app.platform.errors import ErrorCode
-from tests.transactions.support import GEN2, V1, V2, P, Rig, T, refusal
+from tests.transactions.support import GEN2, V1, V2, P, Rig, T, key_digest, refusal
 
 pytestmark = [pytest.mark.op("transactions.list"), pytest.mark.cap("CAP-TXN-QUERY")]
 
@@ -581,3 +581,97 @@ def test_internal_automatic_flag_is_never_text_true(tmp_path: Path) -> None:
     rig = Rig(tmp_path, [txn])
     assert names(rig, text="true") == []
     assert names(rig, meta_key="__automatic__") == []
+
+
+# -- S0234: the mirror's transaction ordinal, the key digest and the unbalanced mark -----------------------------------
+
+
+def alike_twins() -> list[T]:
+    """Two transactions alike in id, content hash and metadata (one place, one `id:`), differing in a leg: what a plugin
+    can make (S0231's stated limit). Only the mirror's transaction ordinal tells them apart."""
+    common: dict[str, Any] = {"id": "twin", "lineno": 7, "content": "2026-01-01|Cafe|lunch|-10 EUR|Assets:Bank"}
+    return [
+        T("2026-01-01", "Cafe", "lunch", (P("Expenses:Food", "10"), P("Assets:Bank", "-10")), **common),
+        T("2026-01-01", "Cafe", "lunch", (P("Expenses:Fees", "10"), P("Assets:Bank", "-10")), **common),
+    ]
+
+
+def test_two_transactions_alike_in_id_hash_and_metadata_stay_two(tmp_path: Path) -> None:
+    """S0234 (BL-0388): S0231 grouped by id, content hash and metadata, so these two were one transaction with four
+    postings, and a filter on one leg selected both."""
+    rig = Rig(tmp_path, alike_twins())
+    page = rig.get("transactions.list")["data"]
+    assert page["total"] == 2
+    assert [[p["account"] for p in b["postings"]] for b in page["items"]] == [
+        ["Expenses:Fees", "Assets:Bank"],
+        ["Expenses:Food", "Assets:Bank"],
+    ]
+    fees = rig.get("transactions.list", account="Expenses:Fees")["data"]
+    assert [[p["account"] for p in b["postings"]] for b in fees["items"]] == [["Expenses:Fees", "Assets:Bank"]]
+    assert fees["total"] == 1
+    for sort in ("date", "amount", "payee"):
+        for limit in (1, 2):
+            walked: list[str] = []
+            params: dict[str, Any] = {"limit": limit, "sort": sort}
+            while True:
+                data = rig.get("transactions.list", **params)["data"]
+                walked += [b["postings"][0]["account"] for b in data["items"]]
+                if data["next_cursor"] is None:
+                    break
+                params = {"limit": limit, "sort": sort, "cursor": data["next_cursor"]}
+            assert sorted(walked) == ["Expenses:Fees", "Expenses:Food"], (sort, limit)
+
+
+def test_text_and_meta_in_one_alike_twin_select_that_twin_only(tmp_path: Path) -> None:
+    twins = alike_twins()
+    first = twins[0]
+    marked = T(first.date, first.payee, first.narration, (P("Expenses:Food", "10", meta={"memo": "needle"}),
+               P("Assets:Bank", "-10")), id="twin", lineno=7, content=first.content)  # fmt: skip
+    rig = Rig(tmp_path, [marked, twins[1]])
+    for params in ({"text": "needle"}, {"meta_key": "memo"}, {"meta_key": "memo", "meta_value": "needle"}):
+        data = rig.get("transactions.list", **params)["data"]
+        assert [[p["account"] for p in b["postings"]] for b in data["items"]] == [["Expenses:Food", "Assets:Bank"]]
+        assert rig.get("transactions.totals", **params)["data"]["transactions"] == 1, params
+
+
+OFF = [{"commodity": "EUR", "residual": "0.10", "tolerance": "0.005"}]
+
+
+def test_each_block_carries_its_key_digest_and_unbalanced_mark(tmp_path: Path) -> None:
+    """SQ2 (T8): the block's `key_digest` is the mirror's `transaction_key_digest` (null where no parsed entry stands);
+    D17: `unbalanced` lists the commodities it is off in, null when it balances."""
+    ledger = [
+        T("2026-01-01", "A", "fine", (P("Expenses:Food", "1"), P("Assets:Bank", "-1"))),
+        T("2026-01-02", "B", "off", (P("Expenses:Food", "1.10"), P("Assets:Bank", "-1.00")), unbalanced=OFF),
+        T("2026-01-03", None, "pad", (P("Assets:Bank", "5"), P("Equity:Opening", "-5")), flag="P", key=None),
+    ]
+    rig = Rig(tmp_path, ledger)
+    items = rig.get("transactions.list", sort="date", direction="asc")["data"]["items"]
+    assert [(b["narration"], b["key_digest"], b["unbalanced"]) for b in items] == [
+        ("fine", key_digest(ledger[0], 1), None),
+        ("off", key_digest(ledger[1], 2), OFF),
+        ("pad", None, None),
+    ]
+    assert all(len(b["key_digest"]) == 64 for b in items[:2])
+
+
+def test_the_unbalanced_filter_selects_the_marked_transactions_only(tmp_path: Path) -> None:
+    ledger = [
+        T("2026-01-01", "A", "fine", (P("Expenses:Food", "1"), P("Assets:Bank", "-1"))),
+        T("2026-01-02", "B", "off", (P("Expenses:Food", "1.10"), P("Assets:Bank", "-1.00")), unbalanced=OFF),
+        T("2026-01-03", "C", "empty mark", (P("Expenses:Food", "1"), P("Assets:Bank", "-1")), unbalanced=[]),
+        T("2026-01-04", "D", "off too", (P("Expenses:Fees", "2.10"), P("Assets:Bank", "-2.00")), unbalanced=OFF),
+    ]
+    rig = Rig(tmp_path, ledger)
+    assert listed(rig, unbalanced="true") == ["off too", "empty mark", "off"]
+    assert listed(rig, unbalanced="true", account="Expenses:Fees") == ["off too"]
+    assert rig.get("transactions.list", unbalanced="true")["data"]["total"] == 3
+
+
+@pytest.mark.parametrize("value", ["false", "0", "maybe"])
+def test_the_unbalanced_filter_takes_true_only(tmp_path: Path, value: str) -> None:
+    """@regression-guard: passes on 94b2e8ec, where `unbalanced` is an unknown field and refused alike; it pins that
+    `false` is no filter value now that `true` is one."""
+    rig = Rig(tmp_path, LEDGER)
+    status, code, _ = refusal(rig.request("transactions.list", unbalanced=value))
+    assert (status, code) == (422, ErrorCode.VALIDATION_FAILED)
