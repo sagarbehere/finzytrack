@@ -1916,3 +1916,125 @@ describe('S0237 verifier round 1 (V1-V5), adopted', () => {
     ])
   })
 })
+
+describe('[BL-0396] S0226: paging (the table asks for more near an end, and shows each end)', () => {
+  function paging(over: Record<string, unknown> = {}) {
+    const loadNext = vi.fn()
+    const loadPrevious = vi.fn()
+    return {
+      value: {
+        hasNext: true,
+        hasPrevious: false,
+        busy: false,
+        next: 'idle',
+        previous: 'idle',
+        loadNext,
+        loadPrevious,
+        ...over,
+      },
+      loadNext,
+      loadPrevious,
+    }
+  }
+  const region = (w: VueWrapper) => w.get('[role="region"]').element
+  /** The table acts on a wish in the next frame (after the virtualizer's anchoring): a few frames pass. */
+  const frames = () => new Promise((r) => setTimeout(r, 80))
+
+  it('asks for the next page once when the rows in view come within the overscan of the last loaded block', async () => {
+    const p = paging()
+    mountTable({ blocks: makeBlocks(10), paging: p.value })
+    await settle()
+    await frames()
+    expect(p.loadNext).toHaveBeenCalledTimes(1)
+    expect(p.loadPrevious).not.toHaveBeenCalled()
+  })
+
+  it.each([
+    ['far from the end', {}, 200],
+    ['while the read is under way', { busy: true }, 10],
+    ['when the end failed (it waits for Try again)', { next: 'failed' }, 10],
+    ['while that end loads', { next: 'loading' }, 10],
+    ['when there is no next page', { hasNext: false }, 10],
+  ])('must not pass: asks for the next page %s', async (_label, over, count) => {
+    const p = paging(over)
+    mountTable({ blocks: makeBlocks(count), paging: p.value })
+    await settle()
+    await frames()
+    expect(p.loadNext).not.toHaveBeenCalled()
+  })
+
+  it('a wish gone by the next frame is not acted on (the view moved back after pages left above it)', async () => {
+    const p = paging()
+    const { wrapper, base } = mountTable({ blocks: makeBlocks(10), paging: p.value })
+    await settle()
+    await wrapper.setProps({ tableProps: { ...base, paging: { ...p.value, busy: true } } })
+    await frames()
+    expect(p.loadNext).not.toHaveBeenCalled()
+  })
+
+  it('asks for the previous page when the view is near the first loaded block and pages left at the top', async () => {
+    const p = paging({ hasPrevious: true })
+    mountTable({ blocks: makeBlocks(200), paging: p.value })
+    await settle()
+    await frames()
+    expect(p.loadPrevious).toHaveBeenCalledTimes(1)
+    expect(p.loadNext).not.toHaveBeenCalled()
+  })
+
+  it('an end being read: "Loading more…" at that end, outside the scroll region', async () => {
+    const { wrapper } = mountTable({ blocks: makeBlocks(200), paging: paging({ next: 'loading' }).value })
+    await settle()
+    const line = wrapper.findAll('[role="status"]').find((s) => s.text() === 'Loading more…')
+    expect(line).toBeDefined()
+    expect(region(wrapper).contains(line?.element ?? null)).toBe(false)
+    // after the region in the document: the last block's end
+    expect(
+      region(wrapper).compareDocumentPosition(line?.element as Node) & Node.DOCUMENT_POSITION_FOLLOWING,
+    ).toBeTruthy()
+  })
+
+  it('a failed next page: "Could not load more." with Try again after the table, which asks again; the rows stay; no toast', async () => {
+    const p = paging({ next: 'failed' })
+    const { wrapper } = mountTable({ blocks: makeBlocks(200), paging: p.value })
+    await settle()
+    const line = wrapper.findAll('[role="status"]').find((s) => s.text() === 'Could not load more.')
+    expect(line).toBeDefined()
+    const button = wrapper.findAll('button').find((b) => b.text() === 'Try again')
+    expect(button).toBeDefined()
+    expect(
+      region(wrapper).compareDocumentPosition(button?.element as Node) & Node.DOCUMENT_POSITION_FOLLOWING,
+    ).toBeTruthy()
+    await button?.trigger('click')
+    expect(p.loadNext).toHaveBeenCalledTimes(1)
+    expect(bodies(wrapper).length).toBeGreaterThan(0)
+    expect(toastEntries.value).toEqual([])
+  })
+
+  it('a failed previous page: its line and Try again before the table', async () => {
+    const p = paging({ hasPrevious: true, previous: 'failed' })
+    const { wrapper } = mountTable({ blocks: makeBlocks(200), paging: p.value })
+    await settle()
+    const button = wrapper.findAll('button').find((b) => b.text() === 'Try again')
+    expect(
+      region(wrapper).compareDocumentPosition(button?.element as Node) & Node.DOCUMENT_POSITION_PRECEDING,
+    ).toBeTruthy()
+    await button?.trigger('click')
+    expect(p.loadPrevious).toHaveBeenCalledTimes(1)
+  })
+
+  it('no paging, or the read not showing data: no end lines and nothing asked', async () => {
+    const plain = mountTable({ blocks: makeBlocks(10) })
+    await settle()
+    expect(plain.wrapper.text()).not.toMatch(/Loading more|Could not load more/)
+    const p = paging({ next: 'failed' })
+    const loading = mountTable({
+      blocks: makeBlocks(10),
+      paging: p.value,
+      state: { kind: ref('loading'), slow: ref(false), updating: ref(false) },
+    })
+    await settle()
+    await frames()
+    expect(loading.wrapper.text()).not.toMatch(/Could not load more/)
+    expect(p.loadNext).not.toHaveBeenCalled()
+  })
+})

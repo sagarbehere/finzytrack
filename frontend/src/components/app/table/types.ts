@@ -91,3 +91,19 @@ export interface TableState {
   /** The rows on screen are being read again (the bar). */
   readonly updating: Readonly<Ref<boolean>>
 }
+
+/** One end of the loaded pages (S0226): nothing under way, a page being read, or the last read of it failed. */
+export type PagingEnd = 'idle' | 'loading' | 'failed'
+
+/** A paged read's two ends (S0226; `api/pages.ts`' `useCursorPages` gives it): the table asks for the next or the
+ * previous page when the drawn rows near that end, and draws that end's state. */
+export interface TablePaging {
+  readonly hasNext: boolean
+  readonly hasPrevious: boolean
+  /** The read is under way (a first read, a re-read or an end): no end is asked for meanwhile. */
+  readonly busy: boolean
+  readonly next: PagingEnd
+  readonly previous: PagingEnd
+  loadNext(): void
+  loadPrevious(): void
+}

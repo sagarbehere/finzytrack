@@ -23,6 +23,7 @@ import { shellToken } from './platform/shellToken'
 // S0223: `/dev/gallery/table` is the gallery's DataTable page (its own page: it draws up to 20,000 blocks); since S0233
 // it runs inside the gallery's shell harness (`app/gallery/galleryHarness.ts`: a memory router, the shell's keys).
 // S0224: `/dev/gallery/return/…` is the same harness with a web history, for return focus (Back and Forward).
+// S0226: `/dev/gallery/paged` is the same harness with the paged table over an invented list server.
 const path = window.location.pathname
 const options = { api: { baseUrl: window.location.origin, token: shellToken() } }
 if (import.meta.env.DEV && path === '/dev/gallery') {
@@ -31,6 +32,8 @@ if (import.meta.env.DEV && path === '/dev/gallery') {
   app.mount('#app')
 } else if (import.meta.env.DEV && path === '/dev/gallery/table') {
   void import('./app/gallery/galleryHarness').then((h) => h.mountHarness('#app', options, isApplePlatform()))
+} else if (import.meta.env.DEV && path === '/dev/gallery/paged') {
+  void import('./app/gallery/galleryHarness').then((h) => h.mountHarness('#app', options, isApplePlatform(), 'paged'))
 } else if (import.meta.env.DEV && path.startsWith('/dev/gallery/return/')) {
   void import('./app/gallery/galleryHarness').then((h) => h.mountHarness('#app', options, isApplePlatform(), 'return'))
 } else {

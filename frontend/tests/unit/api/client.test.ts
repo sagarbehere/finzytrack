@@ -6,7 +6,7 @@
 import { describe, expect, it } from 'vitest'
 import { createApp } from 'vue'
 
-import { createApi, installApi, readQuery, useApi } from '../../../src/api/client'
+import { createApi, installApi, readAnswerQuery, readQuery, useApi } from '../../../src/api/client'
 import { AppError } from '../../../src/api/errors'
 import { queryKey } from '../../../src/api/keys'
 
@@ -215,6 +215,20 @@ describe('[L2-03] a read query', () => {
     expect(await q.queryFn({ signal: controller.signal })).toEqual({ status: 'ok', version: '0.4.0' })
     // S0166 verifier F3: the request follows the query's own signal (Vue Query aborts it on a switch)
     expect(s.seen[0]?.signal.aborted).toBe(false)
+    controller.abort()
+    expect(s.seen[0]?.signal.aborted).toBe(true)
+  })
+
+  it('S0226: readAnswerQuery keeps the meta (the generation) with the data, under its own key', async () => {
+    const m = { ...meta(null), ledger_version: `7/sha256:${'c'.repeat(64)}` }
+    const s = stub(() => json(200, { data: { status: 'ok', version: '0.4.0' }, meta: m }))
+    const q = readAnswerQuery(createApi({ baseUrl: base, token: null, fetch: s.fetch }), '/health', {})
+    expect(q.queryKey).toEqual([...queryKey('/health', {}), 'answer']) // never readQuery's entry
+    const controller = new AbortController()
+    expect(await q.queryFn({ signal: controller.signal })).toEqual({
+      data: { status: 'ok', version: '0.4.0' },
+      meta: m,
+    })
     controller.abort()
     expect(s.seen[0]?.signal.aborted).toBe(true)
   })

@@ -51,6 +51,13 @@
 //   unchanged one, or one whose block left the data or came back with other lines or another value there, sends
 //   nothing. The edited block is always drawn (it is the active
 //   one, and pinned again by name), and an edit redraws only its block (P3).
+// - **S0226, paging** (`paging`, from `api/pages.ts`' `useCursorPages`): when the rows in view come within the overscan
+//   of the last loaded block, the table asks for the next page (the first: the previous page), once that end is idle
+//   and nothing is being read. An end being read shows "Loading more…" at that end, outside the scroll region; a
+//   failed end shows "Could not load more." with Try again there, and the rows stay (no toast, no stale strip: that is
+//   the read's, B.1.3). **The view does not jump** when pages leave or come back above it: the virtualizer keeps the
+//   block at the top of the view where it was when the first or last block changes (`anchorTo: 'end'`, by block id),
+//   and a block that comes back keeps its measured height.
 import { useVirtualizer, type Range } from '@tanstack/vue-virtual'
 import { computed, nextTick, onBeforeUnmount, ref, shallowRef, toRaw, useId, useTemplateRef, watch } from 'vue'
 
@@ -87,9 +94,10 @@ import {
   toggle,
   type Selection,
 } from './selection'
+import { Button } from '../../ui/button'
 import { useTablePort } from './tablePort'
 import { moveColumn, resizeColumn, setDensity, toggleColumn, WIDTH_STEP, widthOf, type Density } from './tableSettings'
-import type { CellEdit, PageKey, TableBlock, TableColumn, TableSort, TableState } from './types'
+import type { CellEdit, PageKey, TableBlock, TableColumn, TablePaging, TableSort, TableState } from './types'
 import { useColumnModel } from './useColumnModel'
 import { useTableSettings } from './useTableSettings'
 
@@ -137,6 +145,8 @@ const props = withDefaults(
     onSort?: ((sort: TableSort) => void) | null
     /** A kept, changed edit of a cell (cell mode; S0237). */
     onCommit?: ((edit: CellEdit) => void) | null
+    /** A paged read's two ends (S0226): the table asks for more as the view nears an end, and shows each end's state. */
+    paging?: TablePaging | null
   }>(),
   {
     total: null,
@@ -155,6 +165,7 @@ const props = withDefaults(
     sort: null,
     onSort: null,
     onCommit: null,
+    paging: null,
   },
 )
 defineSlots<{ toolbar(): unknown; empty(): unknown }>()
@@ -440,6 +451,9 @@ const virtualizer = useVirtualizer<HTMLElement, HTMLElement>(
       useAnimationFrameWithResizeObserver: true,
       paddingStart: headHeight.value,
       scrollPaddingStart: headHeight.value,
+      // S0226: when the first or last block changes (pages leaving or coming back at either end), the block at the top
+      // of the view keeps its place, found again by its id (B.1.15 "Pages leaving at the top"); no follow on append
+      anchorTo: 'end' as const,
       rangeExtractor: (range: Range) => {
         const start = Math.max(0, range.startIndex - range.overscan)
         const end = Math.min(range.count - 1, range.endIndex + range.overscan)
@@ -468,6 +482,46 @@ const bottomGap = computed(() => {
   const end = items.at(-1)?.end ?? headHeight.value
   return Math.max(0, virtualizer.value.getTotalSize() - end)
 })
+// --- Paging (S0226) ----------------------------------------------------------------------------------------------
+// Ask for the next (previous) page when the rows in view come within the overscan of the last (first) loaded block,
+// once that end is idle and nothing is read; a failed end waits for its Try again. The wish is checked again in the
+// next frame before it is acted on: when pages leave above the view, the virtualizer moves the view back to its block
+// (anchoring) as it lays out the new blocks, and a range read in between still describes the old place.
+function wantedEnd(): 'next' | 'previous' | null {
+  const p = props.paging
+  const range = virtualizer.value.range
+  const count = shown.value.length
+  if (p === null || range === null || count === 0 || p.busy) return null
+  if (p.hasNext && p.next === 'idle' && range.endIndex >= count - 1 - OVERSCAN) return 'next'
+  if (p.hasPrevious && p.previous === 'idle' && range.startIndex <= OVERSCAN) return 'previous'
+  return null
+}
+let endFrame: number | null = null
+watch(
+  wantedEnd,
+  (end) => {
+    if (end === null || endFrame !== null) return
+    endFrame = requestAnimationFrame(() => {
+      endFrame = null
+      const now = wantedEnd()
+      if (now === 'next') props.paging?.loadNext()
+      else if (now === 'previous') props.paging?.loadPrevious()
+    })
+  },
+  { immediate: true },
+)
+onBeforeUnmount(() => {
+  if (endFrame !== null) cancelAnimationFrame(endFrame)
+})
+const endState = (end: 'next' | 'previous') => {
+  const p = props.paging
+  return p === null || kind.value !== 'data' ? 'idle' : end === 'next' ? p.next : p.previous
+}
+function retryEnd(end: 'next' | 'previous'): void {
+  if (end === 'next') props.paging?.loadNext()
+  else props.paging?.loadPrevious()
+}
+
 // The virtualizer's instance never changes (the adapter triggers its ref on every change). A block's `<tbody>` calls
 // `measure` while it is drawn, inside that block's render, so reading the ref there would make every drawn block
 // redraw on every scroll or key (P3); the instance is read once.
@@ -1121,6 +1175,13 @@ defineExpose({ selection, activeCell })
         />
       </div>
     </div>
+    <!-- S0226: the first loaded block's end, outside the scroll region (drawing it inside would move the rows) -->
+    <div v-if="endState('previous') !== 'idle'" class="text-muted-foreground flex items-center gap-3 px-3.5 text-sm">
+      <p role="status">{{ endState('previous') === 'loading' ? 'Loading more…' : 'Could not load more.' }}</p>
+      <Button v-if="endState('previous') === 'failed'" variant="outline" size="sm" @click="retryEnd('previous')">
+        Try again
+      </Button>
+    </div>
     <div class="relative flex min-h-0 flex-1 flex-col">
       <!-- E3 "E3a plus a bar" (S0203): a thin bar across the card's top while the rows on screen are read again -->
       <div
@@ -1293,6 +1354,13 @@ defineExpose({ selection, activeCell })
       <p v-if="kind === 'loading' && slow" role="status" class="text-muted-foreground px-3.5 py-2.5 text-sm">
         {{ STILL_WORKING }}
       </p>
+    </div>
+    <!-- S0226: the last loaded block's end: "Loading more…", or "Could not load more." with Try again -->
+    <div v-if="endState('next') !== 'idle'" class="text-muted-foreground flex items-center gap-3 px-3.5 text-sm">
+      <p role="status">{{ endState('next') === 'loading' ? 'Loading more…' : 'Could not load more.' }}</p>
+      <Button v-if="endState('next') === 'failed'" variant="outline" size="sm" @click="retryEnd('next')">
+        Try again
+      </Button>
     </div>
     <RowMenu
       v-if="hasMenu"

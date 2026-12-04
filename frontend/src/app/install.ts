@@ -5,8 +5,10 @@ import type { App } from 'vue'
 import type { RouterHistory } from 'vue-router'
 
 import { createApi, installApi, type ApiOptions } from '../api/client'
+import { installListBounds } from '../api/pages'
+import type { VersionTracker } from '../api/versions'
 import { browserStorage } from '../platform/storage'
-import { createErrorSink, installErrors } from './errors'
+import { createErrorSink, installErrors, type ErrorSink } from './errors'
 import { createFocusCheck, installFocusCheck } from './focusCheck'
 import { createLedgerVersions } from './ledgerVersions'
 import { createNotices, installNotices } from './notices'
@@ -21,7 +23,9 @@ export interface Foundations {
   api: ApiOptions
 }
 
-export function installFoundations(app: App, options: Foundations): void {
+/** Installs the foundations; gives back the ledger version tracker and the error sink (the shell tells them which
+ * workspace is open; the gallery's paged harness opens its invented one, S0226). */
+export function installFoundations(app: App, options: Foundations): { versions: VersionTracker; errors: ErrorSink } {
   const errors = createErrorSink()
   installErrors(app, errors)
   const client = createAppQueryClient(DESKTOP_CACHE_BOUNDS, errors)
@@ -31,10 +35,13 @@ export function installFoundations(app: App, options: Foundations): void {
   const api = createApi({ ...options.api, versions })
   installApi(app, api)
   installQueryClient(app, client)
+  // S0226: the bound on the pages one paged list holds (INV-10), beside the cache's own
+  installListBounds(app, DESKTOP_CACHE_BOUNDS.maxListPages)
   // S0207: the notices are the app's (the focus check shows a failed check in the band)
   const notices = createNotices()
   installNotices(app, notices)
   installFocusCheck(app, createFocusCheck({ api, versions, errors, notices }))
+  return { versions, errors }
 }
 
 export interface ShellOptions extends Foundations {

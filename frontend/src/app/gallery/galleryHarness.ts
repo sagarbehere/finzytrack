@@ -6,6 +6,8 @@
 // S0224: the `return` mode (`/dev/gallery/return/…`) has a web history under that base, so Back and Forward are the
 // browser's, and Dashboards draws figures that drill into Transactions (`ReturnSource.vue`), for return focus. Both
 // modes install the app's return-focus port (`installReturnFocus`), as the shell app does.
+// S0226: the `paged` mode (`/dev/gallery/paged`) is the table mode with Transactions drawing the paged page
+// (`PagedPage.vue`) and the invented list server (`listServer.ts`) as the API layer's fetch.
 import { createApp, defineComponent, h } from 'vue'
 import { createMemoryHistory, createRouter, createWebHistory, type Router } from 'vue-router'
 
@@ -16,6 +18,8 @@ import { installReturnFocus } from '../returnFocus'
 import { ALL_PAGES } from '../shell/pages'
 import { installPlatform } from '../shell/platform'
 import GalleryShell from './GalleryShell.vue'
+import { createListServer, PAGED_SERVER } from './listServer'
+import PagedPage from './PagedPage.vue'
 import ReturnSource from './ReturnSource.vue'
 import TablePage from './TablePage.vue'
 import { HARNESS_WORKSPACE } from './tableSpecimen'
@@ -28,7 +32,7 @@ const Heading = defineComponent({
 
 /** `table`: a memory router (the address bar stays `/dev/gallery/table`); `return`: a web history under
  * `/dev/gallery/return/`, with figures on Dashboards. */
-export type HarnessMode = 'table' | 'return'
+export type HarnessMode = 'table' | 'return' | 'paged'
 export const RETURN_BASE = '/dev/gallery/return/'
 
 export function harnessRouter(mode: HarnessMode = 'table'): Router {
@@ -39,7 +43,8 @@ export function harnessRouter(mode: HarnessMode = 'table'): Router {
       ...ALL_PAGES.map((p) => ({
         path: `/w/:ws${p.path}`,
         name: p.id,
-        component: p.id === 'transactions' ? TablePage : own(p.id) ? ReturnSource : Heading,
+        component:
+          p.id === 'transactions' ? (mode === 'paged' ? PagedPage : TablePage) : own(p.id) ? ReturnSource : Heading,
         props: own(p.id) ? false : { title: p.label },
       })),
       { path: '/:rest(.*)*', redirect: `/w/${HARNESS_WORKSPACE}/transactions` },
@@ -56,13 +61,32 @@ export async function mountHarness(
   mode: HarnessMode = 'table',
 ): Promise<void> {
   const app = createApp(GalleryShell)
-  installFoundations(app, options)
+  if (mode === 'paged') {
+    // the invented server answers the list reads through the real API layer (`?blocks=N`, default 10,000)
+    const blocks = Number.parseInt(new URLSearchParams(window.location.search).get('blocks') ?? '10000', 10)
+    const delay = Number.parseInt(new URLSearchParams(window.location.search).get('delay') ?? '120', 10)
+    const server = createListServer({
+      count: Math.max(0, Math.min(50_000, blocks || 0)),
+      delay: Math.max(0, Math.min(10_000, delay || 0)),
+    })
+    // `?totals=slow`: the first totals read takes 4 s (P10: the rows are drawn meanwhile); `?totals=fail`: it fails
+    const totals = new URLSearchParams(window.location.search).get('totals')
+    if (totals === 'slow') server.totalsTake(4000)
+    if (totals === 'fail') server.failTotals(1)
+    app.provide(PAGED_SERVER, server)
+    const { versions, errors } = installFoundations(app, { ...options, api: { ...options.api, fetch: server.respond } })
+    // the invented workspace is open, as the shell's boot makes the real one: a newer ledger version seen by one read
+    // invalidates the others (the totals after the list restarted), as in the app (BL-0323), and an error of this
+    // workspace would be shown as a toast (so "no toast" is a real check)
+    versions.setOpen(HARNESS_WORKSPACE)
+    errors.setOpenWorkspace(HARNESS_WORKSPACE)
+  } else installFoundations(app, options)
   installPlatform(app, { apple })
   const router = harnessRouter(mode)
   app.use(router)
   installReturnFocus(app, router)
   // the memory router starts on Transactions; the web history on the address bar's own page
-  if (mode === 'table') await router.push(`/w/${HARNESS_WORKSPACE}/transactions`)
+  if (mode !== 'return') await router.push(`/w/${HARNESS_WORKSPACE}/transactions`)
   else await router.isReady()
   app.mount(el)
 }

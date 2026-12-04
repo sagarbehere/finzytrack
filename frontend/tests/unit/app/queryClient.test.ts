@@ -9,7 +9,7 @@ import { clientError } from '../../../src/api/errors'
 import { createErrorSink } from '../../../src/app/errors'
 import { createAppQueryClient, DESKTOP_CACHE_BOUNDS } from '../../../src/app/queryClient'
 
-const bounds = { gcTimeMs: 60_000, maxQueries: 3 }
+const bounds = { gcTimeMs: 60_000, maxQueries: 3, maxListPages: 10 }
 
 describe('[L2-03][INV-10] the QueryClient declares its bound', () => {
   it('has a finite gcTime, staleTime Infinity and no automatic retry', () => {
@@ -25,15 +25,19 @@ describe('[L2-03][INV-10] the QueryClient declares its bound', () => {
     expect(Number.isSafeInteger(DESKTOP_CACHE_BOUNDS.gcTimeMs)).toBe(true)
     expect(Number.isSafeInteger(DESKTOP_CACHE_BOUNDS.maxQueries)).toBe(true)
     expect(DESKTOP_CACHE_BOUNDS.maxQueries).toBeGreaterThan(0)
+    expect(DESKTOP_CACHE_BOUNDS.maxListPages).toBe(10) // 1,000 transactions at 100 a page (B.1.3)
   })
 
   // must-not-pass: a client without a bound is refused
   it.each([
-    ['an infinite gcTime', { gcTimeMs: Infinity, maxQueries: 3 }],
-    ['no cap', { gcTimeMs: 60_000, maxQueries: Infinity }],
-    ['a zero cap', { gcTimeMs: 60_000, maxQueries: 0 }],
-    ['a negative gcTime', { gcTimeMs: -1, maxQueries: 3 }],
-    ['a fractional cap', { gcTimeMs: 60_000, maxQueries: 2.5 }],
+    ['an infinite gcTime', { gcTimeMs: Infinity, maxQueries: 3, maxListPages: 10 }],
+    ['no cap', { gcTimeMs: 60_000, maxQueries: Infinity, maxListPages: 10 }],
+    ['a zero cap', { gcTimeMs: 60_000, maxQueries: 0, maxListPages: 10 }],
+    ['a negative gcTime', { gcTimeMs: -1, maxQueries: 3, maxListPages: 10 }],
+    ['a fractional cap', { gcTimeMs: 60_000, maxQueries: 2.5, maxListPages: 10 }],
+    // S0226: the pages one paged list holds are bounded too (INV-10)
+    ['no page bound', { gcTimeMs: 60_000, maxQueries: 3, maxListPages: Infinity }],
+    ['a zero page bound', { gcTimeMs: 60_000, maxQueries: 3, maxListPages: 0 }],
   ])('refuses %s', (_label, b) => {
     expect(() => createAppQueryClient(b, createErrorSink())).toThrow()
   })

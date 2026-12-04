@@ -1,0 +1,160 @@
+// [BL-0396] [INV-33] [INV-10] The DataTable wired to the list reads in real Chromium and WebKit (S0226; A-transactions.md
+// Part B, B.1.3, B.1.4 "Paging", B.1.8, B.1.15 "Pages leaving at the top"), on the gallery's paged page
+// (`/dev/gallery/paged`: the real API layer and QueryClient over an invented server; pages of 100, at most 3 held).
+// Keyboard only: End reaches the last loaded row and the next page loads; pages leave at the top and come back, and
+// the focused row stays where it is on screen within one row height; a failed next page shows "Could not load more."
+// with Try again, reached by Tab; a stale cursor restarts with nothing shown; the footer draws the server's totals digit
+// for digit, waits ("Totals · computing…") while they read and never holds the rows back (P10). Must not pass: an
+// error recorded for the app's toasts (`#recorded`), the stale strip for a failed next page, a jump of the view.
+import type { Page } from '@playwright/test'
+
+import { checkA11y, expect, test } from '../harness/fixtures'
+
+async function openPaged(
+  page: Page,
+  o: { blocks?: number; delay?: number; theme?: 'light' | 'dark'; totals?: 'slow' | 'fail' } = {},
+) {
+  await page.clock.setSystemTime(Date.parse('2026-12-04T10:00:00Z')) // the clock runs (BL-0398, as table.spec.ts)
+  await page.routeWebSocket(/^ws:\/\/localhost:5299\//, () => undefined)
+  const q = `blocks=${String(o.blocks ?? 1000)}&delay=${String(o.delay ?? 150)}&theme=${o.theme ?? 'light'}`
+  await page.goto(`/dev/gallery/paged?${q}${o.totals === undefined ? '' : `&totals=${o.totals}`}`)
+  await expect(page.getByRole('grid', { name: 'Transactions' })).toBeVisible()
+  await expect(page.getByText('Showing 100 of 1,000')).toBeVisible()
+}
+
+/** Tab from the last control before the table into the grid's one Tab stop. */
+async function enterGrid(page: Page): Promise<void> {
+  await page.getByRole('button', { name: 'Account filter' }).focus()
+  await page.keyboard.press('Tab')
+}
+
+/** The `#` of the block holding focus (the first cell: this table has no checkbox column), or null. */
+const focusedNumber = (page: Page) =>
+  page.evaluate(() => {
+    const body = document.activeElement?.closest('tbody')
+    return body?.querySelector('tr td')?.textContent.trim() ?? null
+  })
+/** The focused block's top, in px from the top of the window. */
+const focusedTop = (page: Page) =>
+  page.evaluate(() => document.activeElement?.closest('tbody')?.getBoundingClientRect().top ?? Number.NaN)
+const recorded = (page: Page) => page.locator('#recorded')
+
+test.describe('[BL-0396] paging, keyboard only', () => {
+  test('End loads the next page; pages leave at the top and come back; the focused row does not jump', async ({
+    page,
+  }) => {
+    await openPaged(page, { delay: 1200 })
+    await enterGrid(page)
+    expect(await focusedNumber(page)).toBe('1')
+    // End: the last loaded row; the next page loads (pages 1-2, then 1-3)
+    for (const shown of ['200', '300']) {
+      await page.keyboard.press('End')
+      await expect(page.getByText(`Showing ${shown} of 1,000`)).toBeVisible()
+    }
+    // End again: row 300 is the last loaded; page 4 loads and page 1 leaves at the top (at most 3 pages held)
+    await page.keyboard.press('End')
+    await expect.poll(() => focusedNumber(page)).toBe('300')
+    await expect(page.getByRole('status').filter({ hasText: 'Loading more…' })).toBeVisible()
+    const before = await focusedTop(page)
+    await expect(page.getByRole('status').filter({ hasText: 'Loading more…' })).toBeHidden()
+    await expect(page.getByText('Showing 300 of 1,000')).toBeVisible()
+    expect(Math.abs((await focusedTop(page)) - before)).toBeLessThanOrEqual(44)
+    expect(await focusedNumber(page)).toBe('300')
+    // Home: the first loaded row is 101 now; page 1 comes back and page 4 leaves; the row stays where it is
+    await page.keyboard.press('Home')
+    await expect.poll(() => focusedNumber(page)).toBe('101')
+    await expect(page.getByRole('status').filter({ hasText: 'Loading more…' })).toBeVisible()
+    const top = await focusedTop(page)
+    await expect(page.getByRole('status').filter({ hasText: 'Loading more…' })).toBeHidden()
+    expect(Math.abs((await focusedTop(page)) - top)).toBeLessThanOrEqual(44)
+    expect(await focusedNumber(page)).toBe('101')
+    await page.keyboard.press('Home')
+    await expect.poll(() => focusedNumber(page)).toBe('1')
+    await expect(recorded(page)).toHaveText('0')
+  })
+
+  test('a failed next page: "Could not load more." with Try again, reached by Tab; no toast, no stale strip', async ({
+    page,
+  }) => {
+    await openPaged(page)
+    await page.getByRole('button', { name: 'Fail the next page' }).click()
+    await enterGrid(page)
+    await page.keyboard.press('End')
+    await expect(page.getByRole('status').filter({ hasText: 'Could not load more.' })).toBeVisible()
+    await expect(page.getByText('Showing 100 of 1,000')).toBeVisible() // the loaded rows stay
+    await expect(page.getByText(/Could not update/)).toHaveCount(0)
+    await expect(recorded(page)).toHaveText('0')
+    await page.keyboard.press('Tab')
+    await expect(page.getByRole('button', { name: 'Try again' })).toBeFocused()
+    await page.keyboard.press('Enter')
+    await expect(page.getByText('Showing 200 of 1,000')).toBeVisible()
+    await expect(page.getByRole('status').filter({ hasText: 'Could not load more.' })).toHaveCount(0)
+  })
+
+  test('the ledger changed: the next page restarts with nothing shown; the footer follows the new generation', async ({
+    page,
+  }) => {
+    await openPaged(page)
+    await expect(page.locator('.ft-totals-root').first()).toBeVisible()
+    await page.getByRole('button', { name: 'Change the ledger' }).click()
+    await enterGrid(page)
+    await page.keyboard.press('End')
+    await expect(page.getByText('Showing 200 of 1,000')).toBeVisible()
+    await expect(page.getByText(/Could not/)).toHaveCount(0)
+    await expect(recorded(page)).toHaveText('0')
+    // the rows were read again in one generation and the totals with them: the footer shows its numbers again
+    await expect(page.locator('.ft-totals-root').first()).toBeVisible()
+    expect(await focusedNumber(page)).toBe('100')
+  })
+})
+
+test.describe('[BL-0396] the totals footer', () => {
+  test('P10: the rows are drawn while the totals still read ("Totals · computing…")', async ({ page }) => {
+    await openPaged(page, { totals: 'slow' })
+    await expect(page.getByText('Totals · computing…')).toBeVisible()
+    await expect(page.locator('.ft-totals-root')).toHaveCount(0)
+    await expect(page.locator('.ft-totals-root').first()).toBeVisible({ timeout: 10_000 })
+  })
+
+  test("the server's totals, digit for digit; an account filter's headline", async ({ page }) => {
+    await openPaged(page)
+    const roots = page.locator('.ft-totals-root')
+    await expect(roots).toHaveText([
+      /^Assets\s+−8,214\.20 EUR\s+\+12\.50000000 VTI$/,
+      /^Liabilities\s+−1,050\.40 EUR\s+−12\.00 USD$/,
+      /^Expenses\s+\+9,264\.60 EUR\s+\+1,23,45,67,89,01,23,45,67,89,01,234\.567891 INR\s+\+12\.00 USD$/,
+      /^Income\s+0\.00 EUR$/,
+    ])
+    await expect(page.locator('.ft-totals-count')).toHaveText('Totals for all 1,000 matching transactions, exact:')
+    await expect(page.locator('.ft-totals-unbalanced')).toHaveText('1 unbalanced')
+    // an account filter: its headline first
+    await page.getByRole('button', { name: 'Account filter' }).click()
+    await expect(page.locator('.ft-totals-account')).toHaveText(
+      /^Expenses and sub-accounts, matching postings, whole filter:\s+\+38,912\.45 EUR\s+\+1,204\.10 USD$/,
+      { timeout: 10_000 },
+    )
+  })
+
+  test('a failed totals read: "Could not read the totals." with Try again; the rows stay', async ({ page }) => {
+    await openPaged(page, { totals: 'fail' })
+    await expect(page.getByText('Could not read the totals.')).toBeVisible()
+    await expect(page.getByText('Showing 100 of 1,000')).toBeVisible()
+    await expect(recorded(page)).toHaveText('0')
+    await page
+      .getByRole('group', { name: 'Totals for the whole filter' })
+      .getByRole('button', { name: 'Try again' })
+      .click()
+    await expect(page.locator('.ft-totals-root').first()).toBeVisible()
+  })
+
+  for (const theme of ['light', 'dark'] as const)
+    test(`axe: the end line and the footer, ${theme}`, async ({ page }) => {
+      await openPaged(page, { theme })
+      await page.getByRole('button', { name: 'Fail the next page' }).click()
+      await enterGrid(page)
+      await page.keyboard.press('End')
+      await expect(page.getByRole('status').filter({ hasText: 'Could not load more.' })).toBeVisible()
+      await expect(page.locator('.ft-totals-root').first()).toBeVisible()
+      await checkA11y(page)
+    })
+})
