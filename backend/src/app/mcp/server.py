@@ -45,6 +45,7 @@ bug in a call is logged as the edge logs one (`api.internal_error`) and answered
 
 from __future__ import annotations
 
+import asyncio
 import json
 import threading
 import traceback
@@ -185,10 +186,17 @@ class McpServer:
         if self.in_flight >= self.limit:
             return prepared.head + self.busy + b"}"
         self.in_flight += 1
-        try:
-            return await self._run(prepared, caller, dispatcher)
-        finally:
-            self.in_flight -= 1
+        # S0232 round 1 (V-F3): the run is a task of its own, shielded from the request's cancellation (a client that
+        # leaves), and only its end frees the slot, so the bound counts work, never connections
+        work = asyncio.ensure_future(self._run(prepared, caller, dispatcher))
+        work.add_done_callback(self._release)
+        return await asyncio.shield(work)
+
+    def _release(self, work: asyncio.Future[bytes]) -> None:
+        """A run's end: its slot freed; its outcome read, so one nobody awaits any more is never reported unread."""
+        self.in_flight -= 1
+        if not work.cancelled():
+            work.exception()
 
     def _prepare(self, body: bytes, caller: Caller, dispatcher: Dispatcher, version: str) -> _Prepared:
         """On a worker thread: the whole answer, or the call to run."""
@@ -303,8 +311,10 @@ def _parsed(body: bytes) -> dict[str, Any]:
     """One JSON-RPC request or notification object, else a protocol fault."""
     try:
         parsed: object = json.loads(body.decode("utf-8"), parse_float=Decimal)
-    except (UnicodeDecodeError, ValueError):
+    except (UnicodeDecodeError, ValueError, RecursionError):  # S0232 round 1, RT-F3: nested past Python's depth
         raise _ProtocolFault(PARSE_ERROR, "Parse error") from None
+    if not _encodable(parsed):  # a lone surrogate (`"\ud800"`): no JSON answer could carry it back (RT-F3)
+        raise _ProtocolFault(INVALID_REQUEST, "Invalid Request")
     message = _object(parsed)
     if message is None or message.get("jsonrpc") != "2.0" or not isinstance(message.get("method"), str):
         raise _ProtocolFault(INVALID_REQUEST, "Invalid Request")
@@ -313,6 +323,25 @@ def _parsed(body: bytes) -> dict[str, Any]:
         if isinstance(an_id, bool) or not isinstance(an_id, (int, str)):
             raise _ProtocolFault(INVALID_REQUEST, "Invalid Request")
     return message
+
+
+def _encodable(parsed: object) -> bool:
+    """Every text of the message (keys included) is UTF-8 text: JSON's escapes can make a lone surrogate, which no
+    answer could write back. Walked without recursion (a message may be nested as deep as the parser allowed)."""
+    stack: list[object] = [parsed]
+    while stack:
+        node = stack.pop()
+        if isinstance(node, str):
+            try:
+                node.encode("utf-8")
+            except UnicodeEncodeError:
+                return False
+        elif isinstance(node, dict):
+            for key, value in cast("dict[str, object]", node).items():
+                stack.extend((key, value))
+        elif isinstance(node, list):
+            stack.extend(cast("list[object]", node))
+    return True
 
 
 def _object(value: object) -> dict[str, Any] | None:

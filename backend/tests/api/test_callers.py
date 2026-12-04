@@ -439,3 +439,22 @@ def test_S0232_the_agent_token_is_never_shown_by_the_settings() -> None:
     callers = Callers.loopback(PORT, TOKEN, AGENT)
     assert AGENT not in repr(callers)
     assert TOKEN not in repr(callers)
+
+
+@pytest.mark.parametrize("origin", [b"https://evil.example", b"null", b"", f"http://{HOST}".encode()])
+def test_S0232_an_agent_request_that_carries_an_origin_is_refused(origin: bytes) -> None:
+    """MCP's HTTP transport: a server must check `Origin`; our bridge sends none, a web page always does (round 1)."""
+    factory = Counting()
+    ping = json.dumps({"jsonrpc": "2.0", "id": 1, "method": "ping"}).encode()
+    answer = send(product(factory), "POST", "/mcp", tokens=(AGENT,), chunks=(ping,), headers=((b"origin", origin),))
+    assert answer.body["error"]["code"] == "CALLER_NOT_ALLOWED"
+    assert factory.calls == 0
+    assert answer.received == 0
+
+
+def test_S0232_the_windows_own_request_with_an_origin_is_served() -> None:
+    """A browser puts `Origin` on the window's own POSTs: only the agents' route refuses it."""
+    factory = Counting()
+    answer = send(product(factory), "POST", "/api/switch/stay", headers=((b"origin", f"http://{HOST}".encode()),))
+    assert answer.body.get("error", {}).get("code") != "CALLER_NOT_ALLOWED"
+    assert factory.calls == 1

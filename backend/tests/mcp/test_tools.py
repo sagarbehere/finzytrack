@@ -234,9 +234,10 @@ def test_a_tool_error_carries_the_registrys_words_and_the_same_fields_as_the_win
     window = http_error(rig, "POST", f"/api/w/{K}/ops/query.sql", json={"sql": sql})
     assert tool["code"] == window["code"] == "QUERY_REFUSED"
     assert (tool["message"], tool["next_step"], tool["retryable"]) == registry_words("QUERY_REFUSED")
-    for key in ("message", "next_step", "retryable", "details", "issues", "data_safe"):
+    for key in ("message", "next_step", "retryable", "issues", "data_safe"):
         assert tool[key] == window[key], key
-    assert tool["details"]["reason"] == "not_allowed"
+    assert tool["details"]["reason"] == window["details"]["reason"] == "not_allowed"  # our closed word: plain
+    assert tool["details"]["message"] == {"untrusted": window["details"]["message"]}  # SQLite's text: wrapped
 
 
 @pytest.mark.parametrize(
@@ -348,3 +349,18 @@ def test_an_agents_query_answers_at_most_its_row_cap_and_says_so(rig: Rig) -> No
     )
     assert len(body(r)["data"]["rows"]) == AGENT_MAX_ROWS + 5
     assert body(r)["data"]["truncated"] is None
+
+
+@pytest.mark.parametrize(("most", "truncated"), [(1000, None), (1001, "rows")])
+def test_an_agents_query_at_its_row_cap_is_whole_and_one_more_is_cut(
+    rig: Rig, most: int, truncated: str | None
+) -> None:
+    """Adopted from the verifier's round-1 `test_cap_edge.py` (V-F1)."""
+    from app.query.operations import AGENT_MAX_ROWS
+
+    assert most - AGENT_MAX_ROWS in (0, 1)
+    sql = "WITH RECURSIVE n(i) AS (SELECT 1 UNION ALL SELECT i + 1 FROM n WHERE i < :most) SELECT i, 'p' || i FROM n"
+    data = data_of(agent_of(rig).call("query_sql", {"workspace": K, "sql": sql, "params": {"most": most}}))
+    assert len(data["rows"]) == AGENT_MAX_ROWS
+    assert data["truncated"] == truncated
+    assert data["rows"][-1] == [AGENT_MAX_ROWS, {"untrusted": f"p{AGENT_MAX_ROWS}"}]

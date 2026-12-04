@@ -30,7 +30,9 @@ settings' `repr` hides it (INV-23).
 the sidecar through the MCP bridge, which holds a second token, made fresh by the sidecar at each start and handed
 over only in the run file (`app.main`, `mcp.json`, mode 0600). The gate admits it **only on `POST /mcp`**
 (`AGENT_PATH`), and admits only it there: the agent token on any other method or path, the shell token on
-`POST /mcp`, or both tokens, are `CALLER_NOT_ALLOWED`, refused like every other caller (same text, nothing read). An
+`POST /mcp`, or both tokens, are `CALLER_NOT_ALLOWED`, refused like every other caller (same text, nothing read).
+A `POST /mcp` that carries an `Origin` header, whatever its value, is refused the same way (MCP's HTTP transport: a
+server must validate `Origin`; our bridge sends none, and only a browser adds one, S0232 round 1). An
 app built without an agent token admits no agent. The caller the gate admitted is put in the request's ASGI scope
 (`CALLER_KEY`: `window` or `agent`), so the MCP route can check it again. The `Host` check is the same for both.
 Whether agents are allowed at all is not the gate's business: an admitted agent whose access is off is told so by the
@@ -76,6 +78,7 @@ _TOKEN = re.compile(r"[A-Za-z0-9_-]{32,128}")
 _HOST = b"host"
 _TOKEN_KEY = b"x-ft-token"  # TOKEN_HEADER as ASGI spells a header name (a test holds them equal)
 _LENGTH = b"content-length"
+_ORIGIN = b"origin"
 
 
 def valid_token(text: str) -> bool:
@@ -118,6 +121,8 @@ class Callers:
         if len(hosts) != 1 or hosts[0] not in self.hosts or len(tokens) != 1:
             return None
         if method == "POST" and path == AGENT_PATH:
+            if any(k == _ORIGIN for k, _ in headers):  # an agent's client is no web page (S0232 round 1)
+                return None
             expected, who = self.agent_token, "agent"
         else:
             expected, who = self.token, "window"

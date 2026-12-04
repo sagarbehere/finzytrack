@@ -90,5 +90,28 @@ Written at base d9ce2774 before any edit (PROCESS.md §3 step 2), after `orient`
 - **Stated limits:** the 2026-07-28 MCP revision is not spoken (`server/discover` is "method not found"); the switch is read once at the start; a GET's validation message may differ from an agent's for a strict field; commodity codes and unmapped root names are not marked untrusted; a same-user program can read the run file (ADR-0040 "Not covered"); no byte bound per agent answer (BL-0393).
 
 ## Verifier
+- Round 1, head daf51d02: security red team PASS WITH FINDINGS (F1, F2 Medium; F3 Low); verifier PASS WITH FINDINGS (V-F1, V-F2 Medium; V-F3 to V-F8 Low). No High. Fix round 1 in the main checkout (Security row: a fresh round, the verifier and the red team's second run, follows before landing), with the orchestrator's addition (an `Origin` on `POST /mcp` refused). Fix-round self-mutation (IMP-0096, the changed lines; `s0232/r1.toml`): 10 tried, 10 killed (every detail trusted, a free-text type counted closed, composed words despite a wrapped detail, an `Origin` admitted, a deep body uncaught, a lone surrogate admitted, the slot not shielded, the agents' byte cap off, the runner's cap raised, slices by count). The reviewers' repros (`rt/`, `s0232/test_left.py`, `test_conform.py`) were rerun on the fix: each passes, except the red team's own `test_RT1` assertion that the narration appear nowhere (by design it appears inside its wrapper) and `test_RT7`, which fails in httpx's own header encoding before any request.
+
+Security red team (repros in the session scratchpad, `rt/`):
+
+| ID | Severity | Class | Disposition |
+|---|---|---|---|
+| RT-F1 | Medium | a | Tool errors carried SQLite's text (quoting ledger values) and ledger paths unwrapped. `error_fields` now wraps every detail that is not a closed word, a number or a value of ours the agent passes back (`TRUSTED_DETAILS`), and then gives the registry's own message; `test_RT1_every_detail_that_is_not_ours_reaches_an_agent_wrapped` (every code with details: 22 free-text fields over 16 codes, 4 of them values of ours), `test_RT1_sqlites_message_quoting_ledger_text_reaches_an_agent_wrapped`, `…_a_composed_message_that_quotes_a_path…`; §4.4 and the docstring say so. |
+| RT-F2 | Medium | e | Agent answers were bounded by rows only (a 384 MB answer). An AI caller's `query.sql` is now capped at 1 MiB (`AGENT_MAX_BYTES`, the runner's `max_result_bytes`, lowered only), and lists are written in slices sized by the bytes written (`json_slices`, about 256 KiB); `test_RT2_wide_cells_are_cut_by_the_agents_byte_cap`, `test_BL0384_a_large_list_is_written_in_slices_of_bounded_bytes`. BL-0393 built here (in-progress until the landing). |
+| RT-F3 | Low | e | A body nested past Python's depth and a lone surrogate answered 500 with a logged traceback. Now -32700 and -32600, nothing logged, also while access is off: `test_RT3_a_body_no_answer_could_carry_is_a_protocol_error_and_nothing_is_logged` (8 cases). |
+| (orchestrator) | | | A `POST /mcp` with an `Origin` header is refused (`CALLER_NOT_ALLOWED`, the gate's one text): `test_S0232_an_agent_request_that_carries_an_origin_is_refused` (4 values), beside `…_the_windows_own_request_with_an_origin_is_served`. |
+
+Verifier (repros in the session scratchpad, `s0232/`):
+
+| ID | Severity | Class | Disposition |
+|---|---|---|---|
+| V-F1 | Medium | c | The many-slice branch of `wrapped_json` was untested. Adopted `test_an_agents_capped_answer_over_one_piece_keeps_every_text_wrapped` and the cap edge (`test_an_agents_query_at_its_row_cap_is_whole_and_one_more_is_cut`). |
+| V-F2 | Medium | c | `json_pieces`' long-text branch was untested. Adopted `test_a_text_block_over_one_text_piece_holds_the_same_json` and the mcp-types model tests (`test_initialize_and_tools_list_are_mcp_models`, `test_tool_results_are_mcp_models`). |
+| V-F3 | Low | c | A cancelled request freed its slot while its run went on. The run is now a task of its own, shielded, and its end frees the slot; `test_a_call_whose_client_left_keeps_its_slot_until_its_run_ends` fails without the shield (mutant `slot-not-shielded`). |
+| V-F4 | Low | e | As RT-F3. |
+| V-F5 | Low | c | The encoding lock was untested: `test_an_answer_is_encoded_while_the_servers_encoding_lock_is_held`. A `/health` latency test would need a time budget (owner's rule): stated limit, the guard is `measure_health.py --route-op mcp-sql`. |
+| V-F6 | Low | c | Tests for `write_run_file`'s and `remove_run_file`'s failures (logged by errno, never the token) and `remove_app_file` (the file, nothing there, a link, a folder, a replaced app folder). |
+| V-F7 | Low | d | ARCHITECTURE's dispatcher bullet states the new order (`AGENT_ACCESS_OFF` before the lookup, `AGENT_APPLY_NOT_YET`) and names `app.mcp`. |
+| V-F8 | Low | d | CAP-MCP-AGENT-SWITCH `writes = "config"`; `capabilities.md` regenerated. |
 
 ## Retro

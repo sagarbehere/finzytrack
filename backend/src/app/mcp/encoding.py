@@ -27,7 +27,14 @@ and one text block holds the same JSON, for clients that read only text. Both ar
 `app.ops.encoding.plain` for the data, `json_pieces` for the JSON), so no one call holds the GIL for long. A refusal is
 `tool_error`: `isError: true` and a text block with `{code, message, data_safe, next_step, retryable, details,
 issues}`, the words the window's error envelope carries (ARCHITECTURE.md §6), and no `structuredContent` (it would
-not conform to the success schema).
+not conform to the success schema). **A refusal's details are marked too** (S0232 round 1, RT-F1; `error_fields`): a
+detail that is not one of our closed words, a number or a value of ours the agent passes back (`TRUSTED_DETAILS`) is
+wrapped (SQLite's message, which can quote ledger text; a ledger file's path), and then the message and next step
+are the registry's own rather than the words the window composes from the same details.
+
+**Slices by bytes** (round 1, RT-F2): a long list is written in slices sized from the bytes the previous one wrote
+(`app.ops.encoding.json_slices`, about `PIECE_BYTES`), so one call writes a bounded amount unless one item alone is
+larger; an AI caller's `query.sql` answer is bounded in memory too (`AGENT_MAX_BYTES`), so no agent item is large.
 """
 
 from __future__ import annotations
@@ -35,13 +42,14 @@ from __future__ import annotations
 import dataclasses
 from collections.abc import Mapping
 from dataclasses import dataclass
-from typing import Any, Final, cast
+from types import UnionType
+from typing import Any, Final, Literal, TypeAliasType, Union, cast, get_args, get_origin, get_type_hints
 
 from pydantic import BaseModel
 from pydantic_core import to_json
 
 from app.domain.errors import DomainError
-from app.ops.encoding import CHUNK, plain
+from app.ops.encoding import CHUNK, json_slices, plain
 from app.ops.envelope import Envelope
 from app.platform.engine_jobs.text import Words, envelope_words
 from app.platform.errors import ErrorCode, ErrorSpec, details_fit, error, spec_for
@@ -240,9 +248,7 @@ class Wrapping:
 def json_pieces(value: Any) -> bytes:
     """`value`'s compact JSON (as pydantic writes it), a long list or a long text written in pieces (BL-0384)."""
     if isinstance(value, list) and len(cast("list[Any]", value)) > CHUNK:
-        items = cast("list[Any]", value)
-        parts = [to_json(items[i : i + CHUNK])[1:-1] for i in range(0, len(items), CHUNK)]
-        return b"[" + b",".join(parts) + b"]"
+        return json_slices(cast("list[Any]", value), to_json)
     if isinstance(value, dict):
         written = [to_json(k) + b":" + json_pieces(v) for k, v in cast("dict[str, Any]", value).items()]
         return b"{" + b",".join(written) + b"}"
@@ -253,11 +259,9 @@ def json_pieces(value: Any) -> bytes:
 
 
 def wrapped_json(value: Any) -> bytes:
-    """`_deep(value)`'s JSON, a long list wrapped and written `CHUNK` items at a time (BL-0384)."""
+    """`_deep(value)`'s JSON, a long list wrapped and written a slice at a time (BL-0384, `json_slices`)."""
     if isinstance(value, list) and len(cast("list[Any]", value)) > CHUNK:
-        items = cast("list[Any]", value)
-        parts = [to_json(_deep(items[i : i + CHUNK]))[1:-1] for i in range(0, len(items), CHUNK)]
-        return b"[" + b",".join(p for p in parts if p) + b"]"
+        return json_slices(cast("list[Any]", value), lambda piece: to_json(_deep(piece)))
     return json_pieces(_deep(value))
 
 
@@ -289,23 +293,78 @@ def tool_result(envelope: Envelope[Any], wrapping: Wrapping) -> bytes:
     return b'{"content":[{"type":"text","text":' + escaped + b'}],"structuredContent":' + text + b',"isError":false}'
 
 
+TRUSTED_DETAILS: Final = frozenset(
+    {
+        ("WORKSPACE_NOT_OPEN", "open_workspace"),  # a workspace key, which the agent names in its next call
+        ("CURSOR_STALE", "restart_cursor"),  # our opaque cursor, which it sends back
+        ("ACK_REQUIRED", "error_keys"),  # SHA-256 digests, which it acknowledges in `changes.apply`
+        ("UNPROMOTED_MUTATOR_ON_REAL_LEDGER", "mutator"),  # one of our mutators' names (`app.workspaces.writes`)
+    }
+)
+"""The free-text details an agent gets as they are: values of ours, most of which it passes back."""
+
+
 def error_fields(err: DomainError) -> dict[str, Any]:
-    """The refusal's words, as the window's error envelope has them (`app.api.errors.error_body`)."""
+    """The refusal's words for an agent (S0232 round 1, RT-F1): the window's error envelope's fields
+    (`app.api.errors.error_body`), with every text of the details that is not ours wrapped `{"untrusted": …}`: a
+    detail is plain only when its type is a closed set of our words (a `Literal`), a number, a boolean, or a value of
+    ours the agent passes back (`TRUSTED_DETAILS`); anything else (SQLite's message, which can quote ledger text; a
+    ledger file's path) is wrapped. When a detail was wrapped, the message and next step are the registry's own, not
+    the words composed from the details for the window (`envelope_words`, which can quote the same path)."""
     spec = spec_for(err.code)
     if spec is None or err.error_class is not spec.error_class or not details_fit(spec, err.details):
         spec = _internal()  # a malformed refusal is ours: answered as the edge answers one (`app.api.errors`)
         err = error(ErrorCode.INTERNAL)
-    details = err.details
-    words = envelope_words(details) or Words(spec.message, spec.next_step, spec.retryable)
+    details, wrapped = _agent_details(str(spec.code), err.details)
+    words = Words(spec.message, spec.next_step, spec.retryable)
+    if not wrapped:
+        words = envelope_words(err.details) or words
     return {
         "code": str(spec.code),
         "message": words.message,
         "data_safe": spec.data_safe,
         "next_step": words.next_step,
         "retryable": words.retryable,
-        "details": dataclasses.asdict(details) if details is not None else None,  # pyright: ignore[reportArgumentType] (a registry dataclass, checked by details_fit)
+        "details": details,
         "issues": [dataclasses.asdict(i) for i in err.issues],
     }
+
+
+def _agent_details(code: str, details: object) -> tuple[dict[str, Any] | None, bool]:
+    """The details as the agent receives them, and whether any text in them was wrapped."""
+    if details is None or not dataclasses.is_dataclass(details) or isinstance(details, type):
+        return None, False
+    hints = get_type_hints(type(details))
+    out: dict[str, Any] = {}
+    wrapped = False
+    for f in dataclasses.fields(details):
+        value: object = getattr(details, f.name)
+        if (code, f.name) in TRUSTED_DETAILS or _closed(hints.get(f.name)):
+            out[f.name] = _plain(value)
+            continue
+        out[f.name] = _deep(_plain(value))
+        wrapped = wrapped or out[f.name] != _plain(value)
+    return out, wrapped
+
+
+def _plain(value: object) -> Any:
+    """A detail's value as JSON data (a nested dataclass as its fields)."""
+    if dataclasses.is_dataclass(value) and not isinstance(value, type):
+        return dataclasses.asdict(value)
+    if isinstance(value, (list, tuple)):
+        return [_plain(v) for v in cast("list[object]", value)]
+    return value
+
+
+def _closed(hint: object) -> bool:
+    """A type whose texts are all ours: a `Literal` (through a `type` alias), or a union of those and None."""
+    if isinstance(hint, TypeAliasType):
+        return _closed(hint.__value__)
+    if get_origin(hint) is Literal:
+        return True
+    if get_origin(hint) in (Union, UnionType):
+        return all(a is type(None) or _closed(a) for a in get_args(hint))
+    return any(hint is kind for kind in (int, bool, type(None)))
 
 
 def _internal() -> ErrorSpec:

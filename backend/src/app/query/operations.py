@@ -9,10 +9,10 @@ item 2).
   hardened runner (`app.mirror.query.QueryRunner`: an authorizer allowlist, no `ATTACH`, read-only, a time limit, row
   and byte caps) on the generation `current.db` names, pinned once for the call (`OpContext.read()`, S0230).
   The answer is `{columns, rows, truncated}`: `truncated` is `rows` or `bytes` when a cap ended the rows early, else
-  null (an AI caller's row cap is `AGENT_MAX_ROWS`, 1000, S0232); its `meta.ledger_version` is the pinned
-  generation's, and serving it raises the floor. A refused query is `QUERY_REFUSED {reason, message}`:
-  `not_allowed`, `timed_out`, `too_large` or `invalid`. A parameter is an integer, a text or null (money is text,
-  INV-06: a float is `VALIDATION_FAILED`).
+  null (an AI caller's caps are `AGENT_MAX_ROWS`, 1000, and `AGENT_MAX_BYTES`, 1 MiB, S0232); its
+  `meta.ledger_version` is the pinned generation's, and serving it raises the floor. A refused query is
+  `QUERY_REFUSED {reason, message}`: `not_allowed`, `timed_out`, `too_large` or `invalid`. A parameter is an
+  integer, a text or null (money is text, INV-06: a float is `VALIDATION_FAILED`).
   - A cell is an integer, a real, a text or null, as SQLite returns it. A **blob** cell (only a query can make one;
     the mirror stores none) is refused, `QUERY_REFUSED {invalid}`, with a hint to use `hex()`.
   - Stated limits: a REAL that is infinite (`SELECT 1e999`) is sent as null (JSON has no infinity); every text cell
@@ -36,7 +36,18 @@ from app.ops.op import NoInput, Op
 from app.platform.errors import ErrorCode, QueryRefusedDetails, error
 from app.query.surface_gen import SURFACE_VERSION, TABLES
 
-__all__ = ["AGENT_MAX_ROWS", "NOTES", "OPERATIONS", "SCHEMA", "SQL", "QuerySchema", "SqlInput", "SqlRows", "sql_rows"]
+__all__ = [
+    "AGENT_MAX_BYTES",
+    "AGENT_MAX_ROWS",
+    "NOTES",
+    "OPERATIONS",
+    "SCHEMA",
+    "SQL",
+    "QuerySchema",
+    "SqlInput",
+    "SqlRows",
+    "sql_rows",
+]
 
 NOTES: Final = (
     "Read the r_<name> views listed here; the v0.2.2 table names also work, with v0.2.2's columns.",
@@ -143,6 +154,10 @@ def sql_rows(columns: list[str], rows: list[list[Cell]], truncated: Literal["row
 BLOB = "A value is binary data (a blob), which cannot be sent. Select hex(value) instead."
 
 
+AGENT_MAX_BYTES: Final = 1024 * 1024
+"""The most memory an AI caller's rows may take as they arrive (the runner's count, `sys.getsizeof`; S0232 round 1,
+RT-F2, BL-0393): the window's 64 MiB let 4 rows of 64 cells of 250 KB become a 384 MB answer for an agent. An answer
+cut by it says `truncated: "bytes"`; its JSON is within a small multiple of it (each text's wrapper, the text block)."""
 AGENT_MAX_ROWS: Final = 1000
 """The most rows an AI caller's query answers (S0232): an agent reads its answer as text in its context, where 10,000
 rows of 29 cells (about 13 MB of JSON, its text block included) are of no use, and encoding them for four agents at
@@ -150,8 +165,13 @@ once held the event loop up to 160 ms (BL-0384). `truncated: "rows"` tells it to
 
 
 def sql(ctx: OpContext, inp: SqlInput) -> SqlRows:
-    cap = None if ctx.caller.kind == "window" else AGENT_MAX_ROWS
-    read = ctx.read().runner.run_user_sql(UserSql(inp.sql), inp.params, max_rows=cap)
+    window = ctx.caller.kind == "window"
+    read = ctx.read().runner.run_user_sql(
+        UserSql(inp.sql),
+        inp.params,
+        max_rows=None if window else AGENT_MAX_ROWS,
+        max_result_bytes=None if window else AGENT_MAX_BYTES,
+    )
     if isinstance(read, MirrorUnavailable):
         raise unavailable(read)
     if isinstance(read, QueryRefused):

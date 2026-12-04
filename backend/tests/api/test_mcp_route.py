@@ -117,23 +117,28 @@ def test_the_bound_is_four() -> None:
     assert AGENT_CALLS == 4
 
 
-def test_a_call_whose_client_left_frees_its_slot_once_its_run_ends() -> None:
+def test_a_call_whose_client_left_keeps_its_slot_until_its_run_ends() -> None:
+    """§4.2: the bound counts work, not connections (S0232 round 1, V-F3: a cancelled request freed its slot while its
+    run went on)."""
     ops, _, app = setup()
 
     async def go() -> None:
         held = [asyncio.create_task(post(app, "/mcp", call_body("test_wait", i), AGENT_TOKEN)) for i in range(4)]
         assert await to_thread.run_sync(ops.all_started.wait, 30)
-        held[0].cancel()  # the client left
+        held[0].cancel()  # the client left; its run is still blocked on its worker thread
+        await asyncio.gather(held[0], return_exceptions=True)
+        fifth = error_of(result_of(await post(app, "/mcp", call_body("test_quick", 9), AGENT_TOKEN)))
+        assert fifth["code"] == "BUSY"  # the left call still holds its slot
+        assert ops.callers == []
         ops.release.set()
-        await asyncio.gather(*held, return_exceptions=True)
-        ops.release.clear()
-        ops.started = 0
-        ops.all_started.clear()
-        again = [asyncio.create_task(post(app, "/mcp", call_body("test_wait", 20 + i), AGENT_TOKEN)) for i in range(4)]
-        assert await to_thread.run_sync(ops.all_started.wait, 30)  # four run again: no slot was kept
-        ops.release.set()
-        for r in await asyncio.gather(*again):
-            assert data_of(result_of(r)) == {"n": 1}
+        await asyncio.gather(*held[1:])
+        answer: dict[str, Any] = {}
+        for _ in range(1000):  # the left run's end frees its slot on the loop's next turns (a hang bound, not a budget)
+            answer = result_of(await post(app, "/mcp", call_body("test_quick", 10), AGENT_TOKEN))
+            if not answer["isError"]:
+                break
+            await asyncio.sleep(0)
+        assert data_of(answer) == {"n": 2}
 
     asyncio.run(go())
 
@@ -240,3 +245,31 @@ def test_the_route_refuses_a_request_the_gate_admitted_as_the_window(monkeypatch
     assert r.status_code == 403
     assert json.loads(r.content)["error"]["code"] == "CALLER_NOT_ALLOWED"
     assert ops.callers == []
+
+
+def test_an_answer_is_encoded_while_the_servers_encoding_lock_is_held(monkeypatch: pytest.MonkeyPatch) -> None:
+    """BL-0384 (S0232 round 1, V-F5): one answer encoded at a time. The guard on `/health` itself is the measurement
+    (`measure_health.py --route-op mcp-sql`), not a test: a latency test needs a time budget (stated limit)."""
+    from app.api import mcp_route
+    from app.mcp import server as server_module
+    from app.mcp.server import McpServer
+
+    servers: list[McpServer] = []
+
+    def keep(*a: Any, **kw: Any) -> McpServer:
+        made = McpServer(*a, **kw)
+        servers.append(made)
+        return made
+
+    held: list[bool] = []
+    real = server_module.tool_result
+
+    def encode(envelope: Any, wrapping: Any) -> bytes:
+        held.append(servers[0].encoding.locked())
+        return real(envelope, wrapping)
+
+    monkeypatch.setattr(mcp_route, "McpServer", keep)
+    monkeypatch.setattr(server_module, "tool_result", encode)
+    _, _, app = setup()
+    assert data_of(Agent(app).call("test_quick")) == {"n": 2}
+    assert held == [True]

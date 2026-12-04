@@ -25,6 +25,7 @@ from tests.architecture.loop_calls import Walk, index, unindexed_async_defs, wal
 pytestmark = pytest.mark.inv("INV-20")
 
 ROOTS: dict[str, str] = {
+    "app.mcp.server:McpServer._release": "a tool run's done callback (S0232): the loop runs it as the run ends",
     "app.main:StopRequest.__call__": (
         "the stop signals' handler: Python runs it on the main thread, which runs the event loop while uvicorn serves"
     ),
@@ -80,6 +81,10 @@ REVIEWED: dict[tuple[str, str], str] = {
     ("app.api.mcp_route:mcp_router.mcp", "request.headers.getlist"): "the request's headers, in memory",
     ("app.api.mcp_route:mcp_router.mcp", "Response"): "wraps bytes encoded on a worker thread (no encoding here)",
     ("app.mcp.server:McpServer.handle", "partial"): MEMORY,
+    ("app.mcp.server:McpServer.handle", "asyncio.ensure_future"): "schedules the run's coroutine as a task (no wait)",
+    ("app.mcp.server:McpServer.handle", "work.add_done_callback"): MEMORY,
+    ("app.mcp.server:McpServer._release", "work.cancelled"): "a finished task's state, in memory",
+    ("app.mcp.server:McpServer._release", "work.exception"): "a finished task's outcome, in memory (never waits)",
     ("app.mcp.server:McpServer._run", "partial"): MEMORY,
     ("app.mcp.server:McpServer._run", "traceback.format_exc"): (
         "formats the exception in hand, in memory (as the API edge's `_internal` does), on a bug's path only"
