@@ -57,7 +57,8 @@
 //   failed end shows "Could not load more." with Try again there, and the rows stay (no toast, no stale strip: that is
 //   the read's, B.1.3). **The view does not jump** when pages leave or come back above it: the virtualizer keeps the
 //   block at the top of the view where it was when the first or last block changes (`anchorTo: 'end'`, by block id),
-//   and a block that comes back keeps its measured height.
+//   and a block that comes back keeps its measured height. The browser's own scroll anchoring is off on the region
+//   (`overflow-anchor: none`): WebKit's moved the view a second time by the same height.
 import { useVirtualizer, type Range } from '@tanstack/vue-virtual'
 import { computed, nextTick, onBeforeUnmount, ref, shallowRef, toRaw, useId, useTemplateRef, watch } from 'vue'
 
@@ -1198,7 +1199,7 @@ defineExpose({ selection, activeCell })
         :aria-label="props.label"
         :aria-busy="kind === 'loading' ? 'true' : undefined"
         :tabindex="regionStop ? -1 : undefined"
-        class="bg-card shadow-card relative min-h-0 flex-1 overflow-auto rounded-xl focus-visible:outline-2"
+        class="bg-card shadow-card relative min-h-0 flex-1 overflow-auto rounded-xl [overflow-anchor:none] focus-visible:outline-2"
         @blur="regionStop = false"
       >
         <!-- eslint-disable-next-line vuejs-accessibility/interactive-supports-focus -- one Tab stop, roving: a cell holds it -->

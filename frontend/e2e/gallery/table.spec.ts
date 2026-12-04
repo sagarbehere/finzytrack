@@ -603,8 +603,8 @@ test.describe('[INV-33] S0224: focus restore by row id (the neighbour rule)', ()
     const before = await scrollTop(page)
     await page.keyboard.press('Alt+KeyX') // focus is still on row 2 (the pinned block)
     await expect.poll(() => focusedNumber(page)).toBe('3')
-    // the view did not move to row 3: at most the removed row's height (WebKit anchors the content in view, so its
-    // offset drops by that height; Chromium keeps the offset)
+    // the view did not move to row 3: at most the removed row's height (since S0226 the virtualizer keeps the block in
+    // view where it was, so the offset drops by that height in both browsers; the browser's own anchoring is off)
     expect(Math.abs((await scrollTop(page)) - before)).toBeLessThanOrEqual(2 * 44 + 1)
     await expect(page.locator(':focus')).not.toBeInViewport()
   })
