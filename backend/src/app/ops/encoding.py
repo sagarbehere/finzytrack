@@ -19,15 +19,36 @@ nested inside a list's item is written with its item, so only lists that are a m
 
 from __future__ import annotations
 
+from collections.abc import Callable
+from functools import partial
 from typing import Any, Final, cast
 
 from pydantic import BaseModel
 from pydantic_core import to_json, to_jsonable_python
 
-__all__ = ["CHUNK", "chunked_json", "plain", "serialize_items", "serialize_part"]
+__all__ = ["CHUNK", "PIECE_BYTES", "chunked_json", "json_slices", "plain", "serialize_items", "serialize_part"]
 
 CHUNK: Final = 500
-"""Items per piece: about 1 ms of the GIL for `query.sql`'s widest rows (BL-0384's 21 ms for 10,000 rows)."""
+"""A list longer than this is written in slices (BL-0384's 21 ms for 10,000 rows in one call)."""
+FIRST_SLICE: Final = 32
+"""The first slice's items; each next slice is sized from the bytes the last one wrote (`json_slices`)."""
+PIECE_BYTES: Final = 256 * 1024
+"""About how much JSON one slice writes: well under a millisecond of the GIL, whatever the items' size (S0232 round
+1, RT-F2: a slice counted in items could be hundreds of megabytes when each item is large)."""
+
+
+def json_slices(items: list[Any], write: Callable[[list[Any]], bytes]) -> bytes:
+    """`[...]` of `items`, each slice's JSON written by `write` (one call, its brackets dropped). The slices start at
+    `FIRST_SLICE` items and are then sized to about `PIECE_BYTES` from what the previous one wrote, so one call writes
+    a bounded amount unless a single item is larger (one item is never cut)."""
+    parts: list[bytes] = []
+    start, step = 0, FIRST_SLICE
+    while start < len(items):
+        written = write(items[start : start + step])
+        parts.append(written[1:-1])
+        start += step
+        step = max(1, min(step * 4, step * PIECE_BYTES // max(1, len(written))))
+    return b"[" + b",".join(p for p in parts if p) + b"]"
 
 
 def serialize_part(model: BaseModel, include: Any, *, json: bool) -> Any:
@@ -61,8 +82,7 @@ def chunked_json(model: BaseModel) -> bytes:
             parts.append(key + b":" + chunked_json(value))
         elif isinstance(value, list) and len(cast("list[Any]", value)) > CHUNK:
             items = cast("list[Any]", value)
-            pieces = [serialize_items(items[i : i + CHUNK], json=True)[1:-1] for i in range(0, len(items), CHUNK)]
-            parts.append(key + b":[" + b",".join(p for p in pieces if p) + b"]")
+            parts.append(key + b":" + json_slices(items, partial(serialize_items, json=True)))
         else:
             written: bytes = serialize_part(model, {name}, json=True)  # b'{"name":<value>}'
             parts.append(written[1:-1])

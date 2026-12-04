@@ -317,13 +317,20 @@ class QueryRunner:
         self._monotonic = monotonic
 
     def run_user_sql(
-        self, sql: UserSql, params: Mapping[str, SqlParam] | None = None, *, max_rows: int | None = None
+        self,
+        sql: UserSql,
+        params: Mapping[str, SqlParam] | None = None,
+        *,
+        max_rows: int | None = None,
+        max_result_bytes: int | None = None,
     ) -> QueryRows | QueryRefused | MirrorUnavailable:
-        """Run one SELECT with named parameters (`:name`). `max_rows` may lower the configured cap, never raise it.
-        A parameter that is not an int, a str or None (a float above all, INV-06) is a caller error (`TypeError`)."""
-        if max_rows is not None and max_rows <= 0:
-            msg = f"max_rows must be positive, not {max_rows}"
-            raise ValueError(msg)
+        """Run one SELECT with named parameters (`:name`). `max_rows` and `max_result_bytes` may lower the configured
+        caps, never raise them (S0232: an AI caller's smaller answer). A parameter that is not an int, a str or None
+        (a float above all, INV-06) is a caller error (`TypeError`)."""
+        for name, value in (("max_rows", max_rows), ("max_result_bytes", max_result_bytes)):
+            if value is not None and value <= 0:
+                msg = f"{name} must be positive, not {value}"
+                raise ValueError(msg)
         limits = self._limits
         bound = dict(params or {})
         if (bad := _check_input(sql, bound, limits)) is not None:
@@ -347,7 +354,12 @@ class QueryRunner:
                 if cursor.description is None:  # it ran and returns no rows: no statement, or a no-op such as REINDEX
                     return QueryRefused("not_allowed", ONLY_SELECT)
                 columns = tuple(str(d[0]) for d in cursor.description)
-                return _fetch(cursor, columns, cap, limits.max_result_bytes)
+                most = (
+                    limits.max_result_bytes
+                    if max_result_bytes is None
+                    else min(max_result_bytes, limits.max_result_bytes)
+                )
+                return _fetch(cursor, columns, cap, most)
             except sqlite3.Error as e:
                 if resolver.out_of_memory:  # the guard refused a read because it could not ask SQLite
                     return QueryRefused("too_large", NO_MEMORY)

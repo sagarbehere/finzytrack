@@ -90,5 +90,38 @@ Written at base d9ce2774 before any edit (PROCESS.md §3 step 2), after `orient`
 - **Stated limits:** the 2026-07-28 MCP revision is not spoken (`server/discover` is "method not found"); the switch is read once at the start; a GET's validation message may differ from an agent's for a strict field; commodity codes and unmapped root names are not marked untrusted; a same-user program can read the run file (ADR-0040 "Not covered"); no byte bound per agent answer (BL-0393).
 
 ## Verifier
+- Round 1, head daf51d02: security red team PASS WITH FINDINGS (F1, F2 Medium; F3 Low); verifier PASS WITH FINDINGS (V-F1, V-F2 Medium; V-F3 to V-F8 Low). No High. Fix round 1 in the main checkout (Security row: a fresh round, the verifier and the red team's second run, follows before landing), with the orchestrator's addition (an `Origin` on `POST /mcp` refused). Fix-round self-mutation (IMP-0096, the changed lines; `s0232/r1.toml`): 10 tried, 10 killed (every detail trusted, a free-text type counted closed, composed words despite a wrapped detail, an `Origin` admitted, a deep body uncaught, a lone surrogate admitted, the slot not shielded, the agents' byte cap off, the runner's cap raised, slices by count). The reviewers' repros (`rt/`, `s0232/test_left.py`, `test_conform.py`) were rerun on the fix: each passes, except the red team's own `test_RT1` assertion that the narration appear nowhere (by design it appears inside its wrapper) and `test_RT7`, which fails in httpx's own header encoding before any request.
+
+Security red team (repros in the session scratchpad, `rt/`):
+
+| ID | Severity | Class | Disposition |
+|---|---|---|---|
+| RT-F1 | Medium | a | Tool errors carried SQLite's text (quoting ledger values) and ledger paths unwrapped. `error_fields` now wraps every detail that is not a closed word, a number or a value of ours the agent passes back (`TRUSTED_DETAILS`), and then gives the registry's own message; `test_RT1_every_detail_that_is_not_ours_reaches_an_agent_wrapped` (every code with details: 22 free-text fields over 16 codes, 4 of them values of ours), `test_RT1_sqlites_message_quoting_ledger_text_reaches_an_agent_wrapped`, `…_a_composed_message_that_quotes_a_path…`; §4.4 and the docstring say so. |
+| RT-F2 | Medium | e | Agent answers were bounded by rows only (a 384 MB answer). An AI caller's `query.sql` is now capped at 1 MiB (`AGENT_MAX_BYTES`, the runner's `max_result_bytes`, lowered only), and lists are written in slices sized by the bytes written (`json_slices`, about 256 KiB); `test_RT2_wide_cells_are_cut_by_the_agents_byte_cap`, `test_BL0384_a_large_list_is_written_in_slices_of_bounded_bytes`. BL-0393 built here (in-progress until the landing). |
+| RT-F3 | Low | e | A body nested past Python's depth and a lone surrogate answered 500 with a logged traceback. Now -32700 and -32600, nothing logged, also while access is off: `test_RT3_a_body_no_answer_could_carry_is_a_protocol_error_and_nothing_is_logged` (8 cases). |
+| (orchestrator) | | | A `POST /mcp` with an `Origin` header is refused (`CALLER_NOT_ALLOWED`, the gate's one text): `test_S0232_an_agent_request_that_carries_an_origin_is_refused` (4 values), beside `…_the_windows_own_request_with_an_origin_is_served`. |
+
+Verifier (repros in the session scratchpad, `s0232/`):
+
+| ID | Severity | Class | Disposition |
+|---|---|---|---|
+| V-F1 | Medium | c | The many-slice branch of `wrapped_json` was untested. Adopted `test_an_agents_capped_answer_over_one_piece_keeps_every_text_wrapped` and the cap edge (`test_an_agents_query_at_its_row_cap_is_whole_and_one_more_is_cut`). |
+| V-F2 | Medium | c | `json_pieces`' long-text branch was untested. Adopted `test_a_text_block_over_one_text_piece_holds_the_same_json` and the mcp-types model tests (`test_initialize_and_tools_list_are_mcp_models`, `test_tool_results_are_mcp_models`). |
+| V-F3 | Low | c | A cancelled request freed its slot while its run went on. The run is now a task of its own, shielded, and its end frees the slot; `test_a_call_whose_client_left_keeps_its_slot_until_its_run_ends` fails without the shield (mutant `slot-not-shielded`). |
+| V-F4 | Low | e | As RT-F3. |
+| V-F5 | Low | c | The encoding lock was untested: `test_an_answer_is_encoded_while_the_servers_encoding_lock_is_held`. A `/health` latency test would need a time budget (owner's rule): stated limit, the guard is `measure_health.py --route-op mcp-sql`. |
+| V-F6 | Low | c | Tests for `write_run_file`'s and `remove_run_file`'s failures (logged by errno, never the token) and `remove_app_file` (the file, nothing there, a link, a folder, a replaced app folder). |
+| V-F7 | Low | d | ARCHITECTURE's dispatcher bullet states the new order (`AGENT_ACCESS_OFF` before the lookup, `AGENT_APPLY_NOT_YET`) and names `app.mcp`. |
+| V-F8 | Low | d | CAP-MCP-AGENT-SWITCH `writes = "config"`; `capabilities.md` regenerated. |
+
+- Round 2, head a589062c (the fix range daf51d02..a589062c): verifier PASS WITH FINDINGS (F-R2-1, F-R2-2, Low d); security red team second run PASS WITH FINDINGS (R2-L1, Low e). Every round-1 finding holds. Docs and records only, so no further round (the orchestrator's ruling); the slice lands on the fix below.
+
+| ID | Severity | Class | Disposition |
+|---|---|---|---|
+| F-R2-1 | Low | d | `AGENT_MAX_BYTES`' docstring said "a small multiple": control characters (counted once in memory, written `\u0001`, escaped again in the text block) make about 13× per call (11.7 MB red team, 13.0 MB verifier). The docstring and §4.2 state the measured worst case (about 13 MB per call, 4 calls at once). |
+| F-R2-2 | Low | d | The Origin rule was missing from ARCHITECTURE's caller-gate bullet and ADR-0040's note of 2026-12-04: one line each. |
+| R2-L1 | Low | e | Four agents' huge sorts keep hitting SQLite's shared 256 MiB heap (`too_large`; the window saw `MIRROR_UNAVAILABLE {busy}` on 3 of 1554 reads): pre-existing (BL-0128's stated limit), now agent-triggerable. A stated limit in §4.2 and BL-0395 (a per-agent heap share or a rate limit; consumer headless, BL-0359, or the first report). |
 
 ## Retro
+- Build about 420 min, fix about 120 min, 2 verifier rounds (plus the security red team twice), findings 0H/4M/10L. Cheaper gate: a Neighbours entry for "what the agent's error answers carry" (the refusal's details as a second output of every tool) would have caught RT-F1 at the brief, and one for "a single item's size" (not only the item count) RT-F2. Process checks: privacy scan 0 catch / 1 false positive (a test token named like a secret); async-edge review list 2 catches (new loop calls flagged until moved or reviewed); globals scan 1 catch (mutable module-level schema dicts); money-dates check 1 catch (JSON decodes without `parse_float`); deptry 1 catch (`pydantic_core` imported as a transitive dependency).
+- For the owner's daily batch: outside AI agents can now talk to Finzytrack's server (off by default, everything they read from the ledger marked as untrusted, nothing they send can write); the Claude Desktop bridge and the Settings switch are the next slice (BL-0392).

@@ -37,10 +37,12 @@ from app.platform.adapters.app_files import (
     ReplaceFailedError,
     read_app_file,
     real_calls,
+    remove_app_file,
     replace_app_file,
     temp_name,
 )
 from app.platform.adapters.app_folder import AppFolder
+from app.platform.engine import AppFolderChangedError
 from tests.windows_pending import NO_FIFO, WINDOWS_ONLY
 
 pytestmark = [pytest.mark.cap("CAP-WS-REGISTRY")]
@@ -415,3 +417,44 @@ def test_on_windows_an_app_folder_on_a_network_share_is_refused_before_any_effec
     assert not caught.value.replaced
     assert sorted(p.name for p in local.iterdir()) == [NAME]
     assert (local / NAME).read_bytes() == OLD
+
+
+# -- remove_app_file (S0232: the MCP run file; round 1, V-F6) ----------------------------------------------------------
+
+
+def test_remove_takes_the_file_away_and_nothing_there_is_no_error(app: AppFolder) -> None:
+    (app.path / "mcp.json").write_bytes(b"{}")
+    remove_app_file(app, "mcp.json")
+    assert not (app.path / "mcp.json").exists()
+    remove_app_file(app, "mcp.json")  # nothing there: no error
+
+
+@pytest.mark.skipif(
+    sys.platform == "win32", reason="a symbolic link needs a privilege there (tests/windows_pending.py)"
+)
+def test_remove_takes_a_link_away_never_its_target(app: AppFolder, tmp_path: Path) -> None:
+    target = tmp_path / "elsewhere.json"
+    target.write_bytes(b"kept")
+    (app.path / "mcp.json").symlink_to(target)
+    remove_app_file(app, "mcp.json")
+    assert not (app.path / "mcp.json").is_symlink()
+    assert target.read_bytes() == b"kept"
+
+
+def test_remove_refuses_a_folder_at_the_name(app: AppFolder) -> None:
+    (app.path / "mcp.json").mkdir()
+    with pytest.raises(OSError):  # noqa: PT011 (the system's own errno: EISDIR, EPERM or EACCES)
+        remove_app_file(app, "mcp.json")
+    assert (app.path / "mcp.json").is_dir()
+
+
+def test_remove_in_an_app_folder_replaced_since_the_start_touches_nothing(app: AppFolder) -> None:
+    (app.path / "mcp.json").write_bytes(b"{}")
+    moved = app.path.with_name("moved")
+    app.path.rename(moved)
+    app.path.mkdir()
+    (app.path / "mcp.json").write_bytes(b"other")
+    with pytest.raises(AppFolderChangedError):
+        remove_app_file(app, "mcp.json")
+    assert (app.path / "mcp.json").read_bytes() == b"other"
+    assert (moved / "mcp.json").exists()

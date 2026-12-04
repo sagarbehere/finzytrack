@@ -2259,3 +2259,39 @@ def test_S0232_an_agent_reads_the_ledger_through_the_real_sidecar_once_access_is
         assert json.loads(block["text"]) == data
     finally:
         assert sidecar.stop() == 0 or not GRACEFUL_STOP
+
+
+def test_S0232_a_run_file_that_cannot_be_written_is_logged_by_errno_only(tmp_path: Path) -> None:
+    """Round 1, V-F6: the start goes on (the window works); the line names the errno, never the token."""
+    folder = tmp_path / "local"
+    folder.mkdir()
+    app = AppFolder.of(folder)
+    folder.rmdir()  # the app folder gone since the start: the replace refuses
+    lines: list[tuple[Event, dict[str, object]]] = []
+    planted = "test-agent-" + "z" * 32
+    main.write_run_file(
+        app, main.RunFile(1234, planted, 99, "2026-12-04T00:00:00+00:00"), lambda e, **f: lines.append((e, f))
+    )
+    assert [(e.name, set(f)) for e, f in lines] == [("mcp.run_file_not_written", {"error"})]
+    assert planted not in repr(lines)
+
+
+def test_S0232_a_run_file_that_cannot_be_removed_is_logged_by_errno_only(tmp_path: Path) -> None:
+    folder = tmp_path / "local"
+    folder.mkdir()
+    app = AppFolder.of(folder)
+    (folder / main.RUN_FILE).mkdir()  # a folder at the name: the removal refuses
+    lines: list[tuple[Event, dict[str, object]]] = []
+    main.remove_run_file(app, lambda e, **f: lines.append((e, f)))
+    assert [e.name for e, _ in lines] == ["mcp.run_file_not_removed"]
+    assert isinstance(lines[0][1]["error"], str)
+
+
+def test_S0232_the_run_file_holds_its_record_and_its_repr_hides_the_token(tmp_path: Path) -> None:
+    folder = tmp_path / "local"
+    folder.mkdir()
+    run = main.RunFile(1234, "test-agent-" + "y" * 32, 99, "2026-12-04T00:00:00+00:00")
+    main.write_run_file(AppFolder.of(folder), run, no_log)
+    written = json.loads((folder / main.RUN_FILE).read_text(encoding="utf-8"))
+    assert written == {"format": 1, "port": 1234, "token": run.token, "pid": 99, "started_at": run.started_at}
+    assert run.token not in repr(run)

@@ -143,3 +143,38 @@ def test_a_tool_call_without_a_name_and_an_argument_object_is_invalid_params(par
 def test_a_tool_call_with_its_name_and_no_arguments_runs() -> None:
     result = agent().call("query_schema")
     assert result["isError"] is False
+
+
+# -- S0232 round 1 (RT-F3, V-F4): bodies past what the parser or an answer can hold are protocol faults, unlogged ---
+
+
+@pytest.mark.parametrize("agents", [True, False])
+@pytest.mark.parametrize(
+    ("body", "code"),
+    [
+        pytest.param(b"[" * 200_000 + b"]" * 200_000, -32700, id="nested past Python's depth"),
+        pytest.param(b'{"jsonrpc": "2.0", "id": "\\ud800MARK", "method": "ping"}', -32600, id="a lone surrogate id"),
+        pytest.param(
+            b'{"jsonrpc": "2.0", "id": 1, "method": "tools/call",'
+            b' "params": {"name": "x", "arguments": {"a": "MARK\\udfff"}}}',
+            -32600,
+            id="a lone surrogate argument",
+        ),
+        pytest.param(b'{"jsonrpc": "2.0", "id": 1, "method": "ping", "\\ud800": 1}', -32600, id="a lone surrogate key"),
+    ],
+)
+def test_RT3_a_body_no_answer_could_carry_is_a_protocol_error_and_nothing_is_logged(
+    body: bytes, code: int, agents: bool
+) -> None:
+    container = FakeContainer(FixedAccess(Unknown()), agents=agents)
+    r = Agent(create_app(lambda: container, routers=())).post(body)
+    assert r.status_code == 200
+    answer = json.loads(r.content)
+    assert answer["id"] is None
+    assert answer["error"]["code"] == code
+    assert container.log.lines == []
+
+
+def test_a_surrogate_pair_is_text_and_passes() -> None:
+    answer = answer_to(b'{"jsonrpc": "2.0", "id": "\\ud83d\\ude00", "method": "ping"}')
+    assert answer == {"jsonrpc": "2.0", "id": "\U0001f600", "result": {}}
