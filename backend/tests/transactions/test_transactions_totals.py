@@ -289,3 +289,52 @@ def test_F1_two_padding_transactions_of_one_pad_with_an_id_are_two(tmp_path: Pat
     page = rig.get("transactions.list")["data"]
     assert page["total"] == 2
     assert [len(b["postings"]) for b in page["items"]] == [2, 2]
+
+
+# -- S0234: the transaction ordinal and the unbalanced count ---------------------------------------------------------
+
+
+def test_two_transactions_alike_in_id_hash_and_metadata_are_summed_as_two(tmp_path: Path) -> None:
+    """S0234 (BL-0388): alike in id, content hash and metadata (a plugin's twins), differing in one leg. S0231's
+    identity merged them, so a filter on the Fees leg summed both: Assets -20.00, Expenses +20.00 (Food and Fees)."""
+    common: dict[str, Any] = {"id": "twin", "lineno": 7, "content": "2026-01-01|Cafe|lunch|-10.00 EUR|Assets:Bank"}
+    rig = Rig(
+        tmp_path,
+        [
+            T("2026-01-01", "Cafe", "lunch", (P("Expenses:Food", "10.00"), P("Assets:Bank", "-10.00")), **common),
+            T("2026-01-01", "Cafe", "lunch", (P("Expenses:Fees", "10.00"), P("Assets:Bank", "-10.00")), **common),
+        ],
+    )
+    data = totals(rig, account="Expenses:Fees")
+    assert roots(data) == [("Assets", "EUR", "-10.00"), ("Expenses", "EUR", "10.00")]
+    assert data["account"] == [{"commodity": "EUR", "total": "10.00"}]
+    assert data["transactions"] == 1
+    every = totals(rig)
+    assert roots(every) == [("Assets", "EUR", "-20.00"), ("Expenses", "EUR", "20.00")]
+    assert every["transactions"] == 2
+
+
+OFF = [{"commodity": "EUR", "residual": "0.10", "tolerance": "0.005"}]
+
+
+def test_the_unbalanced_count_is_of_the_selected_transactions(tmp_path: Path) -> None:
+    """SQ3: the totals' `unbalanced` counts the selected transactions the mirror marks (Beancount's verdict); with the
+    `unbalanced` filter it equals `transactions`."""
+    rig = Rig(
+        tmp_path,
+        [
+            T("2026-01-01", "A", "fine", (P("Expenses:Food", "1.00"), P("Assets:Bank", "-1.00"))),
+            T("2026-01-02", "B", "off", (P("Expenses:Food", "1.10"), P("Assets:Bank", "-1.00")), unbalanced=OFF),
+            T("2026-02-02", "C", "off", (P("Expenses:Fees", "2.10"), P("Assets:Bank", "-2.00")), unbalanced=OFF),
+        ],
+    )
+    assert (totals(rig)["transactions"], totals(rig)["unbalanced"]) == (3, 2)
+    assert (
+        totals(rig, account="Expenses:Food")["transactions"],
+        totals(rig, account="Expenses:Food")["unbalanced"],
+    ) == (2, 1)
+    assert totals(rig, date_from="2026-02-01")["unbalanced"] == 1
+    assert totals(rig, payee_contains="A")["unbalanced"] == 0
+    only = totals(rig, unbalanced="true")
+    assert (only["transactions"], only["unbalanced"]) == (2, 2)
+    assert roots(only) == [("Assets", "EUR", "-3.00"), ("Expenses", "EUR", "3.20")]

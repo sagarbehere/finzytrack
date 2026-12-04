@@ -27,7 +27,7 @@ from typing import Literal
 from ledger_engine.ledger import beancount_port as port
 from ledger_engine.ledger.overlay import Loaded
 from ledger_engine.mirror.core import rows, schema
-from ledger_engine.mirror.core.rows import Row, Stamp
+from ledger_engine.mirror.core.rows import ParseKeys, Row, Stamp
 
 __all__ = ["BuildFailed", "Built", "Stamp", "Tables", "build", "tables", "write"]
 
@@ -60,10 +60,12 @@ def tables(
     options: port.OptionsMap,
     today: date,
     stamp: Stamp,
+    keys: ParseKeys,
 ) -> Tables | BuildFailed:
-    """Every row of every table (pure); a rounding refusal is `BuildFailed`, found before any file exists."""
+    """Every row of every table (pure); a rounding refusal is `BuildFailed`, found before any file exists. `keys` are
+    the load's parse keys (`overlay.Loaded.keys`)."""
     try:
-        return rows.table_rows(entries, errors, options, today, stamp)
+        return rows.table_rows(entries, errors, options, today, stamp, keys)
     except rows.InexactError as e:
         return BuildFailed("inexact", f"{e.table}.{e.column}")
 
@@ -74,7 +76,7 @@ def counts(made: Tables) -> dict[str, int]:
 
 def build(loaded: Loaded, path: str, today: date, stamp: Stamp) -> Built | BuildFailed:
     """Raises `FileExistsError` when `path` exists: a build never writes over a file."""
-    made = tables(loaded.entries, loaded.reported, loaded.options, today, stamp)
+    made = tables(loaded.entries, loaded.reported, loaded.options, today, stamp, loaded.keys)
     if isinstance(made, BuildFailed):
         return made
     os.close(os.open(path, os.O_CREAT | os.O_EXCL | os.O_WRONLY, FILE_MODE))

@@ -3,7 +3,7 @@
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "title": "Finzytrack engine protocol",
   "description": "The plain-data protocol between the main sidecar and the ledger engine. JSON Lines: one request per line on the engine's stdin, one reply per line on its protocol channel (its original stdout; stray output inside the engine goes to stderr). UTF-8, at most x-max-line-bytes per line without the newline. Every message carries `v` (x-protocol-version), `id` and `op`; a reply adds `ok` and `result` or `error`, and may carry the engine's `decision`. `handshake` comes first. One request is answered before the next is read. Before its reply a request may send job messages with its `id` and `op`: progress (any number), `gate` (at most once; the engine then reads nothing but the sidecar's `proceed` for this request) and `committed` (only after `proceed`).",
-  "x-protocol-version": 2,
+  "x-protocol-version": 3,
   "x-max-line-bytes": 268435456,
   "x-ops": [
     "handshake",
@@ -45,12 +45,12 @@
           "event": "committed",
           "id": 1,
           "op": "save",
-          "v": 2
+          "v": 3
         }
       ],
       "properties": {
         "v": {
-          "const": 2,
+          "const": 3,
           "title": "V",
           "type": "integer"
         },
@@ -102,12 +102,12 @@
             ],
             "manifest": "absent"
           },
-          "v": 2
+          "v": 3
         }
       ],
       "properties": {
         "v": {
-          "const": 2,
+          "const": 3,
           "title": "V",
           "type": "integer"
         },
@@ -172,12 +172,12 @@
             "source": "/ledgers/Books/main.beancount",
             "target": "/ledgers/Books copy"
           },
-          "v": 2
+          "v": 3
         }
       ],
       "properties": {
         "v": {
-          "const": 2,
+          "const": 3,
           "title": "V",
           "type": "integer"
         },
@@ -278,12 +278,12 @@
             "path": "/ledgers/Books/main.beancount",
             "reason": "source_changed"
           },
-          "v": 2
+          "v": 3
         }
       ],
       "properties": {
         "v": {
-          "const": 2,
+          "const": 3,
           "title": "V",
           "type": "integer"
         },
@@ -348,12 +348,12 @@
             "source": "/ledgers/Books/main.beancount",
             "target": "/ledgers/Books copy"
           },
-          "v": 2
+          "v": 3
         }
       ],
       "properties": {
         "v": {
-          "const": 2,
+          "const": 3,
           "title": "V",
           "type": "integer"
         },
@@ -419,12 +419,12 @@
             ],
             "manifest": "absent"
           },
-          "v": 2
+          "v": 3
         }
       ],
       "properties": {
         "v": {
-          "const": 2,
+          "const": 3,
           "title": "V",
           "type": "integer"
         },
@@ -493,12 +493,12 @@
             "root": "main.beancount",
             "target": "/ledgers/Books"
           },
-          "v": 2
+          "v": 3
         }
       ],
       "properties": {
         "v": {
-          "const": 2,
+          "const": 3,
           "title": "V",
           "type": "integer"
         },
@@ -645,12 +645,12 @@
             "path": "/ledgers/Books/main.beancount",
             "reason": "taken"
           },
-          "v": 2
+          "v": 3
         }
       ],
       "properties": {
         "v": {
-          "const": 2,
+          "const": 3,
           "title": "V",
           "type": "integer"
         },
@@ -719,12 +719,12 @@
             "root": "main.beancount",
             "target": "/ledgers/Books"
           },
-          "v": 2
+          "v": 3
         }
       ],
       "properties": {
         "v": {
-          "const": 2,
+          "const": 3,
           "title": "V",
           "type": "integer"
         },
@@ -965,12 +965,12 @@
           "event": "gate",
           "id": 1,
           "op": "save",
-          "v": 2
+          "v": 3
         }
       ],
       "properties": {
         "v": {
-          "const": 2,
+          "const": 3,
           "title": "V",
           "type": "integer"
         },
@@ -1010,14 +1010,14 @@
           "result": {
             "beancount_version": "3.2.3",
             "engine_version": "0.4.0",
-            "protocol": 2
+            "protocol": 3
           },
-          "v": 2
+          "v": 3
         }
       ],
       "properties": {
         "v": {
-          "const": 2,
+          "const": 3,
           "title": "V",
           "type": "integer"
         },
@@ -1070,12 +1070,12 @@
           "id": 1,
           "op": "handshake",
           "params": {},
-          "v": 2
+          "v": 3
         }
       ],
       "properties": {
         "v": {
-          "const": 2,
+          "const": 3,
           "title": "V",
           "type": "integer"
         },
@@ -1158,12 +1158,12 @@
             "canonical": "/ledgers/Books",
             "key": "/ledgers/books"
           },
-          "v": 2
+          "v": 3
         }
       ],
       "properties": {
         "v": {
-          "const": 2,
+          "const": 3,
           "title": "V",
           "type": "integer"
         },
@@ -1218,12 +1218,12 @@
           "params": {
             "path": "/ledgers/books"
           },
-          "v": 2
+          "v": 3
         }
       ],
       "properties": {
         "v": {
-          "const": 2,
+          "const": 3,
           "title": "V",
           "type": "integer"
         },
@@ -1596,12 +1596,12 @@
             "remove_failed": 0,
             "removed": 1
           },
-          "v": 2
+          "v": 3
         }
       ],
       "properties": {
         "v": {
-          "const": 2,
+          "const": 3,
           "title": "V",
           "type": "integer"
         },
@@ -1662,12 +1662,12 @@
             "today": "2026-11-08",
             "workspace_key": "k1"
           },
-          "v": 2
+          "v": 3
         }
       ],
       "properties": {
         "v": {
-          "const": 2,
+          "const": 3,
           "title": "V",
           "type": "integer"
         },
@@ -1847,12 +1847,12 @@
           "result": {
             "status": "ok"
           },
-          "v": 2
+          "v": 3
         }
       ],
       "properties": {
         "v": {
-          "const": 2,
+          "const": 3,
           "title": "V",
           "type": "integer"
         },
@@ -1905,12 +1905,12 @@
           "id": 1,
           "op": "ping",
           "params": {},
-          "v": 2
+          "v": 3
         }
       ],
       "properties": {
         "v": {
-          "const": 2,
+          "const": 3,
           "title": "V",
           "type": "integer"
         },
@@ -1954,9 +1954,131 @@
       "title": "PingResult",
       "type": "object"
     },
+    "PreviewDelta": {
+      "additionalProperties": false,
+      "description": "How much one account's balance in one commodity changes if the plan is saved (version 3; `core.effect`):\n`delta` is never zero.",
+      "properties": {
+        "account": {
+          "minLength": 1,
+          "title": "Account",
+          "type": "string"
+        },
+        "commodity": {
+          "minLength": 1,
+          "title": "Commodity",
+          "type": "string"
+        },
+        "delta": {
+          "pattern": "^-?[0-9]+(\\.[0-9]+)?$",
+          "title": "Delta",
+          "type": "string"
+        }
+      },
+      "required": [
+        "account",
+        "commodity",
+        "delta"
+      ],
+      "title": "PreviewDelta",
+      "type": "object"
+    },
+    "PreviewEntry": {
+      "additionalProperties": false,
+      "description": "A transaction the plan adds (version 3; `core.effect.added`): `key_digest` the digest of its parsed key (the\nmirror's `transaction_key_digest`), `content_hash` the mirror's content hash (null when no one loaded transaction\nstands at its place: a plugin removed or copied it), and its fields as the mirror shows them. `change` is\n`added`; `old` is null (changed and removed entries are BL-0401's).",
+      "properties": {
+        "change": {
+          "const": "added",
+          "title": "Change",
+          "type": "string"
+        },
+        "key_digest": {
+          "pattern": "^[0-9a-f]{64}$",
+          "title": "Key Digest",
+          "type": "string"
+        },
+        "content_hash": {
+          "anyOf": [
+            {
+              "pattern": "^[0-9a-f]{64}$",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Content Hash"
+        },
+        "date": {
+          "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}$",
+          "title": "Date",
+          "type": "string"
+        },
+        "flag": {
+          "maxLength": 1,
+          "minLength": 1,
+          "title": "Flag",
+          "type": "string"
+        },
+        "payee": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Payee"
+        },
+        "narration": {
+          "title": "Narration",
+          "type": "string"
+        },
+        "tags": {
+          "items": {
+            "type": "string"
+          },
+          "title": "Tags",
+          "type": "array"
+        },
+        "links": {
+          "items": {
+            "type": "string"
+          },
+          "title": "Links",
+          "type": "array"
+        },
+        "postings": {
+          "items": {
+            "$ref": "#/$defs/PreviewPosting"
+          },
+          "title": "Postings",
+          "type": "array"
+        },
+        "old": {
+          "title": "Old",
+          "type": "null"
+        }
+      },
+      "required": [
+        "change",
+        "key_digest",
+        "content_hash",
+        "date",
+        "flag",
+        "payee",
+        "narration",
+        "tags",
+        "links",
+        "postings",
+        "old"
+      ],
+      "title": "PreviewEntry",
+      "type": "object"
+    },
     "PreviewError": {
       "additionalProperties": false,
-      "description": "A new error the change brings (ADR-0067: listed, never a refusal): its key's SHA-256 (type, entry and message\nwithout locations; `ledger.core.entry_keys`), Beancount's type name and message, and where Beancount puts it.",
+      "description": "A new error the change brings (ADR-0067: listed, never a refusal): its key's SHA-256 (type, entry and message\nwithout locations; `ledger.core.entry_keys`), Beancount's type name and message, where Beancount puts it, and\n(version 3) the account and date of the entry it names, each null when that entry has none (a transaction has\nno one account): what the reconciled-balance guard reads (shared-layer §3.4).",
       "properties": {
         "key": {
           "pattern": "^[0-9a-f]{64}$",
@@ -1997,6 +2119,30 @@
             }
           ],
           "title": "Line"
+        },
+        "account": {
+          "anyOf": [
+            {
+              "minLength": 1,
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Account"
+        },
+        "date": {
+          "anyOf": [
+            {
+              "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}$",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Date"
         }
       },
       "required": [
@@ -2004,14 +2150,16 @@
         "type",
         "message",
         "path",
-        "line"
+        "line",
+        "account",
+        "date"
       ],
       "title": "PreviewError",
       "type": "object"
     },
     "PreviewFile": {
       "additionalProperties": false,
-      "description": "A file the plan writes: its path, the SHA-256 of its bytes now (`pre`) and of its new text (`post`), the new\ntext (UTF-8, as `save`'s `post`), and the size of its bytes now (`pre_size`; S0120: the sidecar's large-file tip\nreads it with the new text's size).",
+      "description": "A file the plan writes: its path, the SHA-256 of its bytes now (`pre`) and of its new text (`post`), the new\ntext (UTF-8, as `save`'s `post`), the size of its bytes now (`pre_size`; S0120: the sidecar's large-file tip\nreads it with the new text's size), and the splices made in it, in their order in the file (version 3).",
       "properties": {
         "path": {
           "minLength": 1,
@@ -2037,6 +2185,13 @@
           "minimum": 0,
           "title": "Pre Size",
           "type": "integer"
+        },
+        "splices": {
+          "items": {
+            "$ref": "#/$defs/PreviewSplice"
+          },
+          "title": "Splices",
+          "type": "array"
         }
       },
       "required": [
@@ -2044,14 +2199,15 @@
         "pre",
         "post",
         "text",
-        "pre_size"
+        "pre_size",
+        "splices"
       ],
       "title": "PreviewFile",
       "type": "object"
     },
     "PreviewParams": {
       "additionalProperties": false,
-      "description": "`preview` (S0116): plan the change `request` asks of the mutator `mutator` on the published mirror generation\nnumbered `generation` (the one the plan was made on) of the ledger rooted at `root`, and check it with the\nwrite-safety contract's steps before any write (`ledger.contract.prepare`). The mirror is read from the cache\nfolder the engine was started with (`--app-cache`; no request names it), under `workspace_key`; `app_local_data`\nand `lineage` name the `.open` journals looked for. `request` is the mutator's own (its producer reads it); the\nengine registers no producer yet, so every mutator is refused `unknown_mutator` until its slice adds one.",
+      "description": "`preview` (S0116): plan the change `request` asks of the mutator `mutator` on the published mirror generation\nnumbered `generation` (the one the plan was made on) of the ledger rooted at `root`, and check it with the\nwrite-safety contract's steps before any write (`ledger.contract.prepare`). The mirror is read from the cache\nfolder the engine was started with (`--app-cache`; no request names it), under `workspace_key`; `app_local_data`\nand `lineage` name the `.open` journals looked for. `request` is the mutator's own (its producer reads it); a\nmutator with no producer is refused `unknown_mutator` (S0235: `txn.add` is the first registered).",
       "properties": {
         "root": {
           "minLength": 1,
@@ -2109,6 +2265,48 @@
       "title": "PreviewParams",
       "type": "object"
     },
+    "PreviewPosting": {
+      "additionalProperties": false,
+      "description": "A posting of a transaction the plan adds, as the load booked it: `amount` and `commodity` its units', both\nnull when it has none (version 3).",
+      "properties": {
+        "account": {
+          "minLength": 1,
+          "title": "Account",
+          "type": "string"
+        },
+        "amount": {
+          "anyOf": [
+            {
+              "pattern": "^-?[0-9]+(\\.[0-9]+)?$",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Amount"
+        },
+        "commodity": {
+          "anyOf": [
+            {
+              "minLength": 1,
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Commodity"
+        }
+      },
+      "required": [
+        "account",
+        "amount",
+        "commodity"
+      ],
+      "title": "PreviewPosting",
+      "type": "object"
+    },
     "PreviewReply": {
       "additionalProperties": false,
       "description": "The accepted reply to `preview`.",
@@ -2119,6 +2317,32 @@
           "op": "preview",
           "result": {
             "detail": null,
+            "entries": [
+              {
+                "change": "added",
+                "content_hash": "4444444444444444444444444444444444444444444444444444444444444444",
+                "date": "2026-01-03",
+                "flag": "*",
+                "key_digest": "3333333333333333333333333333333333333333333333333333333333333333",
+                "links": [],
+                "narration": "Dinner",
+                "old": null,
+                "payee": null,
+                "postings": [
+                  {
+                    "account": "Expenses:Food",
+                    "amount": "4.50",
+                    "commodity": "USD"
+                  },
+                  {
+                    "account": "Assets:Cash",
+                    "amount": "-4.50",
+                    "commodity": "USD"
+                  }
+                ],
+                "tags": []
+              }
+            ],
             "errors": 1,
             "files": [
               {
@@ -2126,13 +2350,36 @@
                 "post": "1111111111111111111111111111111111111111111111111111111111111111",
                 "pre": "0000000000000000000000000000000000000000000000000000000000000000",
                 "pre_size": 28,
-                "text": "2026-01-01 open Assets:Cash\n2026-01-02 open Expenses:Food\n"
+                "splices": [
+                  {
+                    "at": 28,
+                    "end": 28,
+                    "new": "\n2026-01-03 * \"Dinner\"\n  Expenses:Food  4.50 USD\n  Assets:Cash\n",
+                    "old": "",
+                    "start": 28
+                  }
+                ],
+                "text": "2026-01-01 open Assets:Cash\n\n2026-01-03 * \"Dinner\"\n  Expenses:Food  4.50 USD\n  Assets:Cash\n"
               }
             ],
             "fingerprint": "{\"document_files\":[],\"documents\":[],\"files\":[],\"globs\":[],\"modules\":[],\"root\":\"/ledgers/L/main.bean\",\"v\":2}",
             "line": null,
+            "net_effect": [
+              {
+                "account": "Assets:Cash",
+                "commodity": "USD",
+                "delta": "-4.50"
+              },
+              {
+                "account": "Expenses:Food",
+                "commodity": "USD",
+                "delta": "4.50"
+              }
+            ],
             "new_errors": [
               {
+                "account": "Assets:Cash",
+                "date": "2026-01-04",
                 "key": "2222222222222222222222222222222222222222222222222222222222222222",
                 "line": 3,
                 "message": "Balance failed for 'Assets:Cash': expected 5 USD != accumulated 0 USD (5 too little)",
@@ -2146,12 +2393,12 @@
             "stale": null,
             "step": null
           },
-          "v": 2
+          "v": 3
         }
       ],
       "properties": {
         "v": {
-          "const": 2,
+          "const": 3,
           "title": "V",
           "type": "integer"
         },
@@ -2207,20 +2454,36 @@
             "app_local_data": "/app-data/com.finzytrack.desktop",
             "generation": 2,
             "lineage": "lin1",
-            "mutator": "account.create",
+            "mutator": "txn.add",
             "request": {
-              "account": "Expenses:Food",
-              "date": "2026-01-02"
+              "date": "2026-01-03",
+              "flag": "*",
+              "links": [],
+              "narration": "Dinner",
+              "payee": null,
+              "postings": [
+                {
+                  "account": "Expenses:Food",
+                  "amount": "4.50",
+                  "commodity": "USD"
+                },
+                {
+                  "account": "Assets:Cash",
+                  "amount": null,
+                  "commodity": null
+                }
+              ],
+              "tags": []
             },
             "root": "/ledgers/L/main.bean",
             "workspace_key": "k1"
           },
-          "v": 2
+          "v": 3
         }
       ],
       "properties": {
         "v": {
-          "const": 2,
+          "const": 3,
           "title": "V",
           "type": "integer"
         },
@@ -2250,7 +2513,7 @@
     },
     "PreviewResult": {
       "additionalProperties": false,
-      "description": "`preview`'s answer. `prepared`: `files` (the write plan's texts and hashes), `fingerprint` (the plan's,\n`ledger_set.encode`'s text, which the save's gate checks), `new_errors` (empty when the change brings none) and\n`errors` (Beancount's errors in the candidate, as bean-check counts them). `refused`: `step` and `reason` say\nwhere and why (`fault`: the step raised; `undecidable`: no result it could read), `path` the file when there is\none, `detail` more, without ledger content (led by what the load refused when it is no path: a plugin's name),\n`line` the line when known (a load Beancount failed on). `moved`: the disk changed during the job (run it again\nin a fresh engine). `paused`: an unfinished save's `.open` journal. `stale`: the published generation cannot be\nthe plan's baseline (`unpublished`: none, or not complete; `other_generation`: not the plan's; `not_fresh`: not\nthis ledger's, another engine build's, or the disk changed since it was built); with `not_fresh` and a stamp of\nthis ledger, `fingerprint` is that stamp, the hint for the rebuild the sidecar queues (S0118, BL-0255), and it is\nnull otherwise. It runs the ledger's plugins, so the engine is retired after it; it writes nothing. A new error's\n`line` is null when Beancount gives none (it puts some at line 0 or -1).",
+      "description": "`preview`'s answer. `prepared`: `files` (the write plan's texts and hashes), `fingerprint` (the plan's,\n`ledger_set.encode`'s text, which the save's gate checks), `new_errors` (empty when the change brings none) and\n`errors` (Beancount's errors in the candidate, as bean-check counts them). `refused`: `step` and `reason` say\nwhere and why (`fault`: the step raised; `undecidable`: no result it could read), `path` the file when there is\none, `detail` more, without ledger content (led by what the load refused when it is no path: a plugin's name),\n`line` the line when known (a load Beancount failed on). `moved`: the disk changed during the job (run it again\nin a fresh engine). `paused`: an unfinished save's `.open` journal. `stale`: the published generation cannot be\nthe plan's baseline (`unpublished`: none, or not complete; `other_generation`: not the plan's; `not_fresh`: not\nthis ledger's, another engine build's, or the disk changed since it was built); with `not_fresh` and a stamp of\nthis ledger, `fingerprint` is that stamp, the hint for the rebuild the sidecar queues (S0118, BL-0255), and it is\nnull otherwise. It runs the ledger's plugins, so the engine is retired after it; it writes nothing. A new error's\n`line` is null when Beancount gives none (it puts some at line 0 or -1). Version 3, `prepared` only (empty and\nnull otherwise): `net_effect`, the change of every balance the plan moves (`core.effect.net_effect`), and\n`entries`, the transactions it adds, or null when it does anything else (exact or absent).",
       "properties": {
         "outcome": {
           "enum": [
@@ -2362,6 +2625,27 @@
               "type": "null"
             }
           ]
+        },
+        "net_effect": {
+          "items": {
+            "$ref": "#/$defs/PreviewDelta"
+          },
+          "title": "Net Effect",
+          "type": "array"
+        },
+        "entries": {
+          "anyOf": [
+            {
+              "items": {
+                "$ref": "#/$defs/PreviewEntry"
+              },
+              "type": "array"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Entries"
         }
       },
       "required": [
@@ -2375,9 +2659,49 @@
         "path",
         "detail",
         "line",
-        "stale"
+        "stale",
+        "net_effect",
+        "entries"
       ],
       "title": "PreviewResult",
+      "type": "object"
+    },
+    "PreviewSplice": {
+      "additionalProperties": false,
+      "description": "One change made to a file (version 3; `source_edit.Splice`): characters `start` to `end` of the old text held\n`old`; the new text holds `new` from character `at`. Characters are code points of the decoded UTF-8 text.",
+      "properties": {
+        "start": {
+          "minimum": 0,
+          "title": "Start",
+          "type": "integer"
+        },
+        "end": {
+          "minimum": 0,
+          "title": "End",
+          "type": "integer"
+        },
+        "old": {
+          "title": "Old",
+          "type": "string"
+        },
+        "new": {
+          "title": "New",
+          "type": "string"
+        },
+        "at": {
+          "minimum": 0,
+          "title": "At",
+          "type": "integer"
+        }
+      },
+      "required": [
+        "start",
+        "end",
+        "old",
+        "new",
+        "at"
+      ],
+      "title": "PreviewSplice",
       "type": "object"
     },
     "PreviewStale": {
@@ -2408,12 +2732,12 @@
           "control": "proceed",
           "id": 1,
           "op": "save",
-          "v": 2
+          "v": 3
         }
       ],
       "properties": {
         "v": {
-          "const": 2,
+          "const": 3,
           "title": "V",
           "type": "integer"
         },
@@ -2451,12 +2775,12 @@
           "id": 1,
           "op": "save",
           "phase": "reading",
-          "v": 2
+          "v": 3
         }
       ],
       "properties": {
         "v": {
-          "const": 2,
+          "const": 3,
           "title": "V",
           "type": "integer"
         },
@@ -2595,12 +2919,12 @@
             "remove_failed": 0,
             "removed": 1
           },
-          "v": 2
+          "v": 3
         }
       ],
       "properties": {
         "v": {
-          "const": 2,
+          "const": 3,
           "title": "V",
           "type": "integer"
         },
@@ -2662,12 +2986,12 @@
             "today": "2026-11-08",
             "workspace_key": "k1"
           },
-          "v": 2
+          "v": 3
         }
       ],
       "properties": {
         "v": {
-          "const": 2,
+          "const": 3,
           "title": "V",
           "type": "integer"
         },
@@ -2929,12 +3253,12 @@
             "path": null,
             "reason": null
           },
-          "v": 2
+          "v": 3
         }
       ],
       "properties": {
         "v": {
-          "const": 2,
+          "const": 3,
           "title": "V",
           "type": "integer"
         },
@@ -2992,12 +3316,12 @@
             "journal_dir": "/app-data/com.finzytrack.desktop/local/k1/journal",
             "name": "s1-j7"
           },
-          "v": 2
+          "v": 3
         }
       ],
       "properties": {
         "v": {
-          "const": 2,
+          "const": 3,
           "title": "V",
           "type": "integer"
         },
@@ -3147,12 +3471,12 @@
               }
             ]
           },
-          "v": 2
+          "v": 3
         }
       ],
       "properties": {
         "v": {
-          "const": 2,
+          "const": 3,
           "title": "V",
           "type": "integer"
         },
@@ -3207,12 +3531,12 @@
           "params": {
             "app_local_data": "/app-data/com.finzytrack.desktop"
           },
-          "v": 2
+          "v": 3
         }
       ],
       "properties": {
         "v": {
-          "const": 2,
+          "const": 3,
           "title": "V",
           "type": "integer"
         },
@@ -3342,12 +3666,12 @@
             "outcome": "stopped",
             "path": "/ledgers/L/main.bean"
           },
-          "v": 2
+          "v": 3
         }
       ],
       "properties": {
         "v": {
-          "const": 2,
+          "const": 3,
           "title": "V",
           "type": "integer"
         },
@@ -3404,12 +3728,12 @@
             "journal_dir": "/app-data/com.finzytrack.desktop/local/k1/journal",
             "name": "s1-j7"
           },
-          "v": 2
+          "v": 3
         }
       ],
       "properties": {
         "v": {
-          "const": 2,
+          "const": 3,
           "title": "V",
           "type": "integer"
         },
@@ -3548,7 +3872,7 @@
           "id": 1,
           "ok": false,
           "op": "ping",
-          "v": 2
+          "v": 3
         },
         {
           "error": {
@@ -3558,12 +3882,12 @@
           "id": null,
           "ok": false,
           "op": null,
-          "v": 2
+          "v": 3
         }
       ],
       "properties": {
         "v": {
-          "const": 2,
+          "const": 3,
           "title": "V",
           "type": "integer"
         },
@@ -3898,12 +4222,12 @@
             "record": "closed",
             "unchanged": null
           },
-          "v": 2
+          "v": 3
         }
       ],
       "properties": {
         "v": {
-          "const": 2,
+          "const": 3,
           "title": "V",
           "type": "integer"
         },
@@ -3967,12 +4291,12 @@
             ],
             "workspace_key": "k1"
           },
-          "v": 2
+          "v": 3
         }
       ],
       "properties": {
         "v": {
-          "const": 2,
+          "const": 3,
           "title": "V",
           "type": "integer"
         },
@@ -4150,12 +4474,12 @@
             "reason": null,
             "unchanged": false
           },
-          "v": 2
+          "v": 3
         }
       ],
       "properties": {
         "v": {
-          "const": 2,
+          "const": 3,
           "title": "V",
           "type": "integer"
         },
@@ -4229,12 +4553,12 @@
             "session": "s1",
             "workspace_key": "k1"
           },
-          "v": 2
+          "v": 3
         }
       ],
       "properties": {
         "v": {
-          "const": 2,
+          "const": 3,
           "title": "V",
           "type": "integer"
         },

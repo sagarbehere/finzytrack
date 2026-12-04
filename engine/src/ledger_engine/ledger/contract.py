@@ -15,9 +15,14 @@ and intended change (`Produced`), the ledger's root, the baseline's error keys (
   ADR-0010). A load that cannot run (`LoadRefused`: an encrypted file, the policy, Beancount's own load raising)
   refuses with the load's reason;
 - `errors` (step 3): the candidate's errors keyed as the baseline is (`rows.error_rows` of `Loaded.reported`), and the
-  ones the baseline lacks (as a multiset: a second copy of an old error is new) are the preview's list. **They never
-  refuse** (ADR-0067 decision 2: integrity blocks, accounting advises): a failing balance assertion, a booking error,
-  a plugin's error are listed, and the user may save anyway.
+  ones the baseline lacks (as a multiset: a second copy of an old error is new) are the preview's list, each with the
+  account and date of the entry Beancount names in it, when that entry has them (a `balance` assertion's, for the
+  guard of shared-layer §3.4; a transaction has no one account). **They never refuse** (ADR-0067 decision 2:
+  integrity blocks, accounting advises): a failing balance assertion, a booking error, a plugin's error are listed,
+  and the user may save anyway. In the same step, from the same load (protocol v3, S0235; `core.effect`): the plan's
+  effect on every balance (`net_effect`, against `baseline_sums`, the baseline generation's postings summed; None when
+  no sums are given, as in the contract's own tests) and the transactions it adds (`entries`: exact or None). A sum
+  that would round, or added entries that are not the intended ones, refuse the step (INV-06, INV-22).
 
 **Every step fails closed** (INV-22): an exception in a step, or a load result that is neither `Loaded` nor
 `LoadRefused`, is `Refused` naming the step (`fault`, `undecidable`); nothing here writes, so a refusal leaves the disk
@@ -29,6 +34,7 @@ the new errors; and the count of Beancount's errors in the candidate. No entry o
 
 from __future__ import annotations
 
+import datetime
 import hashlib
 from collections import Counter
 from collections.abc import Callable, Mapping
@@ -37,7 +43,7 @@ from typing import Final, Literal, get_args
 
 from ledger_engine.fs.pathmodel import host
 from ledger_engine.ledger import overlay
-from ledger_engine.ledger.core import entry_keys, ledger_set
+from ledger_engine.ledger.core import effect, entry_keys, ledger_set
 from ledger_engine.ledger.core import semantic_diff as sd
 from ledger_engine.ledger.core import source_edit as se
 from ledger_engine.ledger.core.ledger_set import Fingerprint
@@ -68,26 +74,31 @@ class Refused:
 
 @dataclass(frozen=True, slots=True)
 class PlannedFile:
-    """A file the plan writes: its path, the SHA-256 of its bytes now and of its new text, the text, and the size of
-    its bytes now (S0120: the large-file tip)."""
+    """A file the plan writes: its path, the SHA-256 of its bytes now and of its new text, the text, the size of its
+    bytes now (S0120: the large-file tip), and the splices made in it (`Applied.splices`: code points of the decoded
+    texts; protocol v3, S0235)."""
 
     path: str
     pre: str
     post: str
     text: str
     pre_size: int
+    splices: tuple[se.Splice, ...] = ()
 
 
 @dataclass(frozen=True, slots=True)
 class NewError:
     """An error the candidate has and the baseline lacks: its key's digest (`entry_keys.digest`), Beancount's type
-    name and message, and where Beancount puts it."""
+    name and message, where Beancount puts it, and the account and date of the entry it names, when that entry has
+    them (protocol v3, S0235)."""
 
     key: str
     type: str
     message: str
     path: str | None
     line: int | None
+    account: str | None = None
+    date: datetime.date | None = None
 
 
 @dataclass(frozen=True, slots=True)
@@ -96,6 +107,8 @@ class Prepared:
     fingerprint: Fingerprint
     new_errors: tuple[NewError, ...]
     errors: int
+    net_effect: tuple[effect.Delta, ...] | None = None
+    entries: tuple[effect.Added, ...] | None = None
 
 
 class _Stop(Exception):
@@ -126,11 +139,12 @@ def prepare(
     policy: LoadPolicy,
     *,
     load: Load = overlay.load,
+    baseline_sums: effect.Sums | None = None,
 ) -> Prepared | Refused:
     """The module's docstring: steps `apply` to `errors`, each failing closed."""
     try:
         snapshot = current if isinstance(current, se.Snapshot) else se.Snapshot(current)
-        return _prepare(snapshot, produced, root, baseline, policy, load)
+        return _prepare(snapshot, produced, root, baseline, policy, load, baseline_sums)
     except _Stop as stop:
         return stop.refused
 
@@ -159,6 +173,7 @@ def _prepare(
     baseline: Counter[str],
     policy: LoadPolicy,
     load: Load,
+    baseline_sums: effect.Sums | None,
 ) -> Prepared:
     plan, intent = produced.plan, produced.intent
     applied = _step("apply", lambda: _apply(current, plan))
@@ -182,6 +197,8 @@ def _prepare(
         raise _Stop(Refused("load", "undecidable", None, type(loaded).__name__))
     found = loaded
 
+    reported = found.reported
+
     def errors() -> tuple[tuple[NewError, ...], Fingerprint, int]:
         new = tuple(
             NewError(
@@ -190,15 +207,22 @@ def _prepare(
                 str(message),
                 None if path is None else str(path),
                 line if isinstance(line, int) else None,
+                *_about(reported[int(str(n)) - 1]),
             )
-            for key, (_, path, line, message, _, kind) in entry_keys.new_errors(
-                rows.error_rows(found.reported), baseline
-            )
+            for key, (n, path, line, message, _, kind) in entry_keys.new_errors(rows.error_rows(reported), baseline)
         )
         pre = {p: current.hashes[p] for p in applied.files}
         return new, ledger_set.as_before(found.fingerprint, pre), len(found.errors)
 
+    def plan_effect() -> tuple[tuple[effect.Delta, ...] | None, tuple[effect.Added, ...] | None]:
+        net = None
+        if baseline_sums is not None:
+            net = effect.net_effect(baseline_sums, effect.sums_of_entries(found.entries))
+        new_entries = {p: f.entries for p, f in parses.new.items()}
+        return net, effect.added(intent, applied.files, applied.splices, new_entries, found.entries)
+
     new_errors, fingerprint, count = _step("errors", errors)
+    net_effect, entries = _step("errors", plan_effect)
     files = tuple(
         PlannedFile(
             p,
@@ -206,7 +230,20 @@ def _prepare(
             hashlib.sha256(applied.files[p]).hexdigest(),
             applied.files[p].decode("utf-8"),
             len(current.files[p]),
+            tuple(applied.splices.get(p, ())),
         )
         for p in sorted(applied.files)
     )
-    return Prepared(files, fingerprint, new_errors, count)
+    return Prepared(files, fingerprint, new_errors, count, net_effect, entries)
+
+
+def _about(error: object) -> tuple[str | None, datetime.date | None]:
+    """The account and date of the entry a Beancount error names, when it names one that has them (a `balance`,
+    `open`, `close`, `pad`, `note` or `document` entry has an account; a transaction has none)."""
+    entry = getattr(error, "entry", None)
+    account = getattr(entry, "account", None)
+    date = getattr(entry, "date", None)
+    return (
+        account if isinstance(account, str) else None,
+        date if isinstance(date, datetime.date) and not isinstance(date, datetime.datetime) else None,
+    )

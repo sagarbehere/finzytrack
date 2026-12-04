@@ -460,8 +460,8 @@ def test_the_rebuild_tells_a_cloud_only_file_at_its_warnings_read(led: Ledger, m
     led.main.write_bytes(led.main.read_bytes() + b"; changed\n")
     real = beancount_port.real_load
 
-    def load(root: str, parsed: list[str]) -> Any:
-        out = real(root, parsed)
+    def load(root: str, parsed: list[str], **kw: Any) -> Any:
+        out = real(root, parsed, **kw)
         offline(monkeypatch, str(led.main))
         return out
 

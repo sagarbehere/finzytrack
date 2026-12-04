@@ -639,7 +639,7 @@ else:
     modules = {}
     with imports.recording(modules):
         real_load = next(f.default for f in dataclasses.fields(rebuild.Ports) if f.name == "load")
-        real_load(root, [])
+        real_load(root, [], {})
 print(encode(Fingerprint.of(root, {}, {}, {}, {}, modules)).decode())
 """
 

@@ -116,7 +116,7 @@ class QueryLimits:
       fill the disk;
     - one value: `max_value_bytes` (`SQLITE_LIMIT_LENGTH`), also for a value read from the file and inside the query;
     - one row: `max_columns` (`SQLITE_LIMIT_COLUMN`, also the widest view or join a query may use; the mirror's
-      widest view has 29) times `max_value_bytes`; `row_bound` of the two must fit in `max_result_bytes`;
+      widest view, `r_postings`, has 31) times `max_value_bytes`; `row_bound` of the two must fit in `max_result_bytes`;
     - the rows handed back: `max_rows`, and `max_result_bytes`, their memory in Python (`sys.getsizeof` of each row,
       value and column name), counted as each row arrives. The row that passes the cap is dropped, so the rows
       kept stay under it and Python holds at most `max_result_bytes` plus one row (both under `max_result_bytes`);

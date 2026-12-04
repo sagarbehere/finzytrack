@@ -5,8 +5,9 @@ The work of a `preview` job: the engine's `preview` op (S0116, `ledger_engine.le
 a mutator's request asks for on the published mirror generation the request was resolved on, checks it with the
 write-safety contract's steps 1-3 and writes nothing. Its answer becomes the job's value:
 
-- **`Prepared`**: the write plan (its files with their texts and hashes, its fingerprint, the new errors, Beancount's
-  error count of the candidate) and the tries it took. The use case (`app.workspaces.writes`) checks it and keeps it
+- **`Prepared`**: the write plan (its files with their texts, hashes and splices, its fingerprint, the new errors,
+  Beancount's error count of the candidate), what it does (protocol v3, S0235: `net_effect`, `entries`) and the tries
+  it took. The use case (`app.workspaces.writes`) checks it and keeps it
   in the `PlanStore`.
 - **`NotPrepared(error)`**, a registry error:
   - the contract refused (ARCHITECTURE §6.1's `ContractRefused`, all at 422): an encrypted file (`apply`'s
@@ -43,7 +44,15 @@ from typing import Final
 
 from app.domain.errors import DomainError
 from app.platform.clock import Clock
-from app.platform.engine import EngineFailure, EngineRefusal, PreviewAnswer, PreviewError, PreviewFile
+from app.platform.engine import (
+    EngineFailure,
+    EngineRefusal,
+    PreviewAnswer,
+    PreviewDelta,
+    PreviewEntry,
+    PreviewError,
+    PreviewFile,
+)
 from app.platform.engine_jobs.queue import JobSpec
 from app.platform.engine_jobs.rebuild import QueueRebuild, RebuildTarget, rebuild_submitter
 from app.platform.engine_jobs.scheduler import EngineJobs, Failed, JobContext, JobTicket, Work, WorkResult
@@ -92,11 +101,17 @@ class PreviewOrder:
 
 @dataclass(frozen=True, slots=True)
 class Prepared:
+    """The engine's write plan (its files, with their splices), its fingerprint, the new errors, Beancount's error
+    count of the candidate, the tries it took, and what it does (protocol v3, S0235): every balance it moves and the
+    transactions it adds (None: it does anything else)."""
+
     files: tuple[PreviewFile, ...]
     fingerprint: str
     new_errors: tuple[PreviewError, ...]
     errors: int
     tries: int
+    net_effect: tuple[PreviewDelta, ...] = ()
+    entries: tuple[PreviewEntry, ...] | None = None
 
 
 @dataclass(frozen=True, slots=True)
@@ -127,7 +142,8 @@ def params_of(target: PreviewTarget, order: PreviewOrder) -> dict[str, object]:
 def _holds_together(a: PreviewAnswer) -> bool:
     """Only a prepared plan has files, and it has a fingerprint; besides it, only a `stale` answer with a reason in
     `HINTED` may carry one (its hint, S0118 round 1), with or without; only a refusal names its step and reason, and
-    every refusal names both; only a stale answer says why it is stale; a refusal lists no new error."""
+    every refusal names both; only a stale answer says why it is stale; a refusal lists no new error; only a prepared
+    plan says what it does (protocol v3: `net_effect` empty and `entries` null otherwise)."""
     prepared, refused, stale = a.outcome == "prepared", a.outcome == "refused", a.outcome == "stale"
     may_hint = stale and a.stale in HINTED
     if prepared != bool(a.files) or (prepared and a.fingerprint is None):
@@ -137,6 +153,8 @@ def _holds_together(a: PreviewAnswer) -> bool:
     if refused != (a.step is not None) or refused != (a.reason is not None):
         return False
     if stale != (a.stale is not None):
+        return False
+    if not prepared and (a.net_effect or a.entries is not None):
         return False
     return prepared or not a.new_errors
 
@@ -176,7 +194,7 @@ def run_preview(
         match a.outcome:
             case "prepared":
                 assert a.fingerprint is not None  # noqa: S101 (`_holds_together`)
-                return Prepared(a.files, a.fingerprint, a.new_errors, a.errors, tries)
+                return Prepared(a.files, a.fingerprint, a.new_errors, a.errors, tries, a.net_effect, a.entries)
             case "refused":
                 return refusal_of(a)
             case "stale":

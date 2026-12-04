@@ -30,8 +30,9 @@ gives it: a fresh one after any job that ran the ledger's plugins (engine-jobs Â
 The bytecode fill is awaited before the first open (the state of every launch after the first); on Windows the product
 has no fill (BL-0288), so none is awaited and each engine compiles the engine's code as it imports it, as there.
 
-**The producer.** No mutator exists yet and the shipped engine registers none (`preview.PRODUCERS` is empty,
-`tests/workspaces/test_writes_end_to_end.py::test_the_shipped_engine_has_no_producer`). This script's engine command
+**The producer.** The shipped engine registers only the built mutators (S0235: `txn.add`;
+`tests/workspaces/test_writes_end_to_end.py::test_the_shipped_engine_has_no_producer`), and this script measures the
+test producer's edits. This script's engine command
 is the product's with one change, its startup code: after the path setup it appends `engine/` to the path and
 registers the engine's test producer (`engine/tests/ledger/producer.py`, the end-to-end test's) under "test.edits",
 imported on its first call, so only the preview's engine imports it and the other jobs' engines start as the

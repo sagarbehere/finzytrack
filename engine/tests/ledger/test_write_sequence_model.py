@@ -457,7 +457,7 @@ class WriteSequence(RuleBasedStateMachine):
         return memledger.observe(self.fs, ls)
 
     def _rebuild_ports(self) -> rb.Ports:
-        def load(root: str, parsed_: list[str]) -> Any:
+        def load(root: str, parsed_: list[str], keys: object) -> Any:
             self._hook("load")
             return memledger.real_load(self.fs, root, parsed_)
 

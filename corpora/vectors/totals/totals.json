@@ -48,7 +48,8 @@
      "-365.10"
     ]
    ],
-   "account": null
+   "account": null,
+   "unbalanced": 1
   },
   "split-card-payment-on-groceries": {
    "ledger": "default.beancount",
@@ -78,7 +79,8 @@
      "EUR",
      "127.10"
     ]
-   ]
+   ],
+   "unbalanced": 1
   },
   "food-subtree": {
    "ledger": "default.beancount",
@@ -104,7 +106,8 @@
      "EUR",
      "5.35"
     ]
-   ]
+   ],
+   "unbalanced": 0
   },
   "food-exact": {
    "ledger": "default.beancount",
@@ -129,7 +132,8 @@
      "EUR",
      "4.20"
     ]
-   ]
+   ],
+   "unbalanced": 0
   },
   "dates-february": {
    "ledger": "default.beancount",
@@ -165,7 +169,8 @@
      "-3210.673456789012345677"
     ]
    ],
-   "account": null
+   "account": null,
+   "unbalanced": 0
   },
   "currency-usd": {
    "ledger": "default.beancount",
@@ -200,7 +205,8 @@
      "-230.00"
     ]
    ],
-   "account": null
+   "account": null,
+   "unbalanced": 0
   },
   "kind-expenses-above-50": {
    "ledger": "default.beancount",
@@ -226,7 +232,8 @@
      "-330.00"
     ]
    ],
-   "account": null
+   "account": null,
+   "unbalanced": 0
   },
   "amount-range": {
    "ledger": "default.beancount",
@@ -252,7 +259,8 @@
      "-365.10"
     ]
    ],
-   "account": null
+   "account": null,
+   "unbalanced": 0
   },
   "card-in-a-range-on-one-posting": {
    "ledger": "default.beancount",
@@ -279,7 +287,8 @@
      "EUR",
      "-100.00"
     ]
-   ]
+   ],
+   "unbalanced": 0
   },
   "payee-market": {
    "ledger": "default.beancount",
@@ -299,7 +308,8 @@
      "-135.10"
     ]
    ],
-   "account": null
+   "account": null,
+   "unbalanced": 0
   },
   "narration-percent-literal": {
    "ledger": "default.beancount",
@@ -319,7 +329,8 @@
      "-35.10"
     ]
    ],
-   "account": null
+   "account": null,
+   "unbalanced": 0
   },
   "tag-work": {
    "ledger": "default.beancount",
@@ -339,7 +350,8 @@
      "-3210.55"
     ]
    ],
-   "account": null
+   "account": null,
+   "unbalanced": 0
   },
   "link-bill": {
    "ledger": "default.beancount",
@@ -359,7 +371,8 @@
      "-100.00"
     ]
    ],
-   "account": null
+   "account": null,
+   "unbalanced": 0
   },
   "flag-bang": {
    "ledger": "default.beancount",
@@ -379,7 +392,8 @@
      "-0.123456789012345678"
     ]
    ],
-   "account": null
+   "account": null,
+   "unbalanced": 0
   },
   "padding-flag": {
    "ledger": "default.beancount",
@@ -399,7 +413,8 @@
      "-800.00"
     ]
    ],
-   "account": null
+   "account": null,
+   "unbalanced": 0
   },
   "text-in-a-posting-memo": {
    "ledger": "default.beancount",
@@ -419,7 +434,8 @@
      "7.40"
     ]
    ],
-   "account": null
+   "account": null,
+   "unbalanced": 0
   },
   "text-in-a-document-name": {
    "ledger": "default.beancount",
@@ -439,7 +455,8 @@
      "-3210.55"
     ]
    ],
-   "account": null
+   "account": null,
+   "unbalanced": 0
   },
   "documents-at-least-two": {
    "ledger": "default.beancount",
@@ -460,7 +477,8 @@
      "-230.00"
     ]
    ],
-   "account": null
+   "account": null,
+   "unbalanced": 0
   },
   "shared-id-second-only": {
    "ledger": "default.beancount",
@@ -486,7 +504,8 @@
      "EUR",
      "3.00"
     ]
-   ]
+   ],
+   "unbalanced": 0
   },
   "does-not-balance": {
    "ledger": "default.beancount",
@@ -506,7 +525,8 @@
      "10.00"
     ]
    ],
-   "account": null
+   "account": null,
+   "unbalanced": 1
   },
   "many-digits": {
    "ledger": "default.beancount",
@@ -536,7 +556,8 @@
      "EUR",
      "800.123456789012345677"
     ]
-   ]
+   ],
+   "unbalanced": 0
   },
   "nothing-selected": {
    "ledger": "default.beancount",
@@ -545,7 +566,8 @@
    },
    "transactions": 0,
    "by_root": [],
-   "account": null
+   "account": null,
+   "unbalanced": 0
   },
   "custom-roots-everything": {
    "ledger": "custom-roots.beancount",
@@ -578,7 +600,8 @@
      "-42.50"
     ]
    ],
-   "account": null
+   "account": null,
+   "unbalanced": 0
   },
   "custom-roots-expenses": {
    "ledger": "custom-roots.beancount",
@@ -598,7 +621,8 @@
      "-42.50"
     ]
    ],
-   "account": null
+   "account": null,
+   "unbalanced": 0
   },
   "account-contains-broker": {
    "ledger": "default.beancount",
@@ -628,7 +652,8 @@
      "1.50"
     ]
    ],
-   "account": null
+   "account": null,
+   "unbalanced": 0
   },
   "tags-contain-trav": {
    "ledger": "default.beancount",
@@ -648,7 +673,8 @@
      "-230.00"
     ]
    ],
-   "account": null
+   "account": null,
+   "unbalanced": 0
   },
   "links-contain-pay": {
    "ledger": "default.beancount",
@@ -668,7 +694,8 @@
      "-3210.55"
     ]
    ],
-   "account": null
+   "account": null,
+   "unbalanced": 0
   },
   "meta-memo-weekend": {
    "ledger": "default.beancount",
@@ -689,7 +716,8 @@
      "7.40"
     ]
    ],
-   "account": null
+   "account": null,
+   "unbalanced": 0
   },
   "documents-with": {
    "ledger": "default.beancount",
@@ -719,7 +747,8 @@
      "-230.00"
     ]
    ],
-   "account": null
+   "account": null,
+   "unbalanced": 0
   },
   "pad-with-id-everything": {
    "ledger": "pad-with-id.beancount",
@@ -767,7 +796,8 @@
      "-25.00"
     ]
    ],
-   "account": null
+   "account": null,
+   "unbalanced": 0
   },
   "pad-with-id-usd": {
    "ledger": "pad-with-id.beancount",
@@ -797,7 +827,8 @@
      "-25.00"
     ]
    ],
-   "account": null
+   "account": null,
+   "unbalanced": 0
   },
   "pad-with-id-eur-padding": {
    "ledger": "pad-with-id.beancount",
@@ -818,7 +849,8 @@
      "-100.00"
     ]
    ],
-   "account": null
+   "account": null,
+   "unbalanced": 0
   },
   "pad-with-id-bank": {
    "ledger": "pad-with-id.beancount",
@@ -844,7 +876,8 @@
      "USD",
      "50.00"
     ]
-   ]
+   ],
+   "unbalanced": 0
   },
   "meta-amount-key": {
    "ledger": "pad-with-id.beancount",
@@ -864,7 +897,8 @@
      "-25.00"
     ]
    ],
-   "account": null
+   "account": null,
+   "unbalanced": 0
   },
   "meta-amount-value": {
    "ledger": "pad-with-id.beancount",
@@ -885,7 +919,8 @@
      "-25.00"
     ]
    ],
-   "account": null
+   "account": null,
+   "unbalanced": 0
   },
   "meta-boolean-value": {
    "ledger": "pad-with-id.beancount",
@@ -906,7 +941,8 @@
      "-4.00"
     ]
    ],
-   "account": null
+   "account": null,
+   "unbalanced": 0
   },
   "text-boolean": {
    "ledger": "pad-with-id.beancount",
@@ -926,7 +962,191 @@
      "-25.00"
     ]
    ],
-   "account": null
+   "account": null,
+   "unbalanced": 0
+  },
+  "twins-everything": {
+   "ledger": "twins.beancount",
+   "input": {},
+   "transactions": 7,
+   "by_root": [
+    [
+     "Assets",
+     "EUR",
+     "1903.00"
+    ],
+    [
+     "Assets",
+     "USD",
+     "-4.990"
+    ],
+    [
+     "Expenses",
+     "EUR",
+     "98.104"
+    ],
+    [
+     "Expenses",
+     "USD",
+     "5.000"
+    ],
+    [
+     "Income",
+     "EUR",
+     "-2000.00"
+    ]
+   ],
+   "account": null,
+   "unbalanced": 2
+  },
+  "twins-copy-leg": {
+   "ledger": "twins.beancount",
+   "input": {
+    "account": "Expenses:Fees"
+   },
+   "transactions": 1,
+   "by_root": [
+    [
+     "Assets",
+     "EUR",
+     "-12.50"
+    ],
+    [
+     "Expenses",
+     "EUR",
+     "12.50"
+    ]
+   ],
+   "account": [
+    [
+     "EUR",
+     "12.50"
+    ]
+   ],
+   "unbalanced": 0
+  },
+  "twins-original-leg": {
+   "ledger": "twins.beancount",
+   "input": {
+    "account": "Expenses:Food",
+    "amount_min": "12",
+    "amount_max": "13"
+   },
+   "transactions": 1,
+   "by_root": [
+    [
+     "Assets",
+     "EUR",
+     "-12.50"
+    ],
+    [
+     "Expenses",
+     "EUR",
+     "12.50"
+    ]
+   ],
+   "account": [
+    [
+     "EUR",
+     "12.50"
+    ]
+   ],
+   "unbalanced": 0
+  },
+  "unbalanced-only": {
+   "ledger": "twins.beancount",
+   "input": {
+    "unbalanced": true
+   },
+   "transactions": 2,
+   "by_root": [
+    [
+     "Assets",
+     "EUR",
+     "-29.00"
+    ],
+    [
+     "Assets",
+     "USD",
+     "-4.990"
+    ],
+    [
+     "Expenses",
+     "EUR",
+     "30.10"
+    ],
+    [
+     "Expenses",
+     "USD",
+     "5.000"
+    ]
+   ],
+   "account": null,
+   "unbalanced": 2
+  },
+  "unbalanced-and-usd": {
+   "ledger": "twins.beancount",
+   "input": {
+    "unbalanced": true,
+    "currency": "USD"
+   },
+   "transactions": 1,
+   "by_root": [
+    [
+     "Assets",
+     "EUR",
+     "-19.00"
+    ],
+    [
+     "Assets",
+     "USD",
+     "-4.990"
+    ],
+    [
+     "Expenses",
+     "EUR",
+     "20.00"
+    ],
+    [
+     "Expenses",
+     "USD",
+     "5.000"
+    ]
+   ],
+   "account": null,
+   "unbalanced": 1
+  },
+  "unbalanced-default-ledger": {
+   "ledger": "default.beancount",
+   "input": {
+    "unbalanced": true
+   },
+   "transactions": 1,
+   "by_root": [
+    [
+     "Assets",
+     "EUR",
+     "-9.90"
+    ],
+    [
+     "Expenses",
+     "EUR",
+     "10.00"
+    ]
+   ],
+   "account": null,
+   "unbalanced": 1
+  },
+  "unbalanced-none-selected": {
+   "ledger": "twins.beancount",
+   "input": {
+    "unbalanced": true,
+    "account": "Income:Salary"
+   },
+   "transactions": 0,
+   "by_root": [],
+   "account": [],
+   "unbalanced": 0
   }
  }
 }

@@ -100,10 +100,10 @@ def test_a_kept_load_result_is_seen(tmp_path: Path, monkeypatch: pytest.MonkeyPa
     """Must not pass: a load result kept after its job (as a memo or a cache would keep it) is a resident ledger."""
     setup = save_setup(tmp_path)  # before any plant, as the fixture was
     kept: list[object] = []
-    real: Callable[[str, list[str] | None], beancount_port.ParseResult] = beancount_port.real_load
+    real = beancount_port.real_load
 
-    def keeping(root: str, parsed: list[str] | None = None) -> beancount_port.ParseResult:
-        result = real(root, parsed)
+    def keeping(root: str, parsed: list[str] | None = None, **kw: Any) -> beancount_port.ParseResult:
+        result = real(root, parsed, **kw)
         kept.append(result)
         return result
 

@@ -832,6 +832,19 @@
             "default": null,
             "title": "Meta Value"
           },
+          "unbalanced": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "description": "true: only the transactions Beancount reports as not balancing (true only).",
+            "title": "Unbalanced"
+          },
           "sort": {
             "default": "date",
             "enum": [
@@ -999,7 +1012,7 @@
             "type": "object"
           },
           "TransactionBlock": {
-            "description": "One transaction and all its postings. `id` is the mirror's `transaction_id`: stable for an unchanged entry, but\ntwo transactions may share it (BL-0059) and an edit may change it.",
+            "description": "One transaction and all its postings. `id` is the mirror's `transaction_id`: stable for an unchanged entry, but\ntwo transactions may share it (BL-0059) and an edit may change it. `key_digest` names the entry as written (the\ndigest a proposal's entries carry); `unbalanced` is null when the transaction balances, else the commodities it is\noff in (an empty list when Beancount reports it and no commodity is beyond its tolerance here).",
             "properties": {
               "id": {
                 "title": "Id",
@@ -1063,6 +1076,31 @@
                 "title": "Document Count",
                 "type": "integer"
               },
+              "key_digest": {
+                "anyOf": [
+                  {
+                    "type": "string"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "title": "Key Digest"
+              },
+              "unbalanced": {
+                "anyOf": [
+                  {
+                    "items": {
+                      "$ref": "#/$defs/Unbalanced"
+                    },
+                    "type": "array"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "title": "Unbalanced"
+              },
               "postings": {
                 "items": {
                   "$ref": "#/$defs/PostingItem"
@@ -1081,9 +1119,37 @@
               "tags",
               "links",
               "document_count",
+              "key_digest",
+              "unbalanced",
               "postings"
             ],
             "title": "TransactionBlock",
+            "type": "object"
+          },
+          "Unbalanced": {
+            "description": "One commodity a transaction is off in: Beancount's residual (the postings' sum: positive when the debits are\nlarger) and the tolerance it allows. Example: `10.10 INR` against `-10.00 INR` is `{INR, 0.10, 0.005}`, \"off by\n0.10 INR (tolerance 0.005)\".",
+            "properties": {
+              "commodity": {
+                "title": "Commodity",
+                "type": "string"
+              },
+              "residual": {
+                "title": "Residual",
+                "type": "string",
+                "x-ft-type": "Money"
+              },
+              "tolerance": {
+                "title": "Tolerance",
+                "type": "string",
+                "x-ft-type": "Money"
+              }
+            },
+            "required": [
+              "commodity",
+              "residual",
+              "tolerance"
+            ],
+            "title": "Unbalanced",
             "type": "object"
           }
         },
@@ -1455,6 +1521,19 @@
             ],
             "default": null,
             "title": "Meta Value"
+          },
+          "unbalanced": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "description": "true: only the transactions Beancount reports as not balancing (true only).",
+            "title": "Unbalanced"
           }
         },
         "title": "TransactionFilters",
@@ -1506,7 +1585,7 @@
             "type": "object"
           }
         },
-        "description": "Exact sums for the whole filter (`app.transactions.totals`), and how many transactions it selects.",
+        "description": "Exact sums for the whole filter (`app.transactions.totals`), how many transactions it selects, and how many of\nthem Beancount reports as not balancing (`unbalanced`).",
         "properties": {
           "by_root": {
             "items": {
@@ -1532,12 +1611,17 @@
           "transactions": {
             "title": "Transactions",
             "type": "integer"
+          },
+          "unbalanced": {
+            "title": "Unbalanced",
+            "type": "integer"
           }
         },
         "required": [
           "by_root",
           "account",
-          "transactions"
+          "transactions",
+          "unbalanced"
         ],
         "title": "TransactionTotals",
         "type": "object"

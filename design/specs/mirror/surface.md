@@ -4,7 +4,7 @@
 
 Every table and column of the v0.4 mirror at M1a, the `r_*` views and the v0.2.2 compatibility names. Conventions and rules: [README.md](README.md). Edit `surface.toml`, then run `python3 scripts/gen_mirror_surface.py`.
 
-Surface version 1. 18 tables, 126 columns: 121 from v0.2.2, 1 from v0.3.0, 4 from v0.4; 22 changed, 4 new, 100 same; 120 decided, 6 draft.
+Surface version 1. 18 tables, 129 columns: 121 from v0.2.2, 1 from v0.3.0, 7 from v0.4; 22 changed, 7 new, 100 same; 123 decided, 6 draft.
 
 ## Tables
 
@@ -67,6 +67,9 @@ Surface version 1. 18 tables, 126 columns: 121 from v0.2.2, 1 from v0.3.0, 4 fro
 | `year_month` | TEXT / text | `YYYY-MM` of `transaction_date`. | From the entry date. | n/a | v0.2.2 | same | yes | decided |
 | `account_kind` | TEXT / text | The account's canonical kind: `Assets`, `Liabilities`, `Equity`, `Income` or `Expenses`, also when the ledger renames its roots. | The account's root mapped through the ledger's `name_*` options (Ledger Profile). | n/a | v0.4 | new | yes | decided |
 | `cost_label` | TEXT / text | Label of the lot the posting adds to or reduces; NULL without cost or label. | Posting cost label after booking. | n/a | v0.4 | new | yes | decided |
+| `transaction_ordinal` | INTEGER / ordinal | Position of the transaction in the load, counting from 1, the same for every posting of the entry: one value per transaction, so `GROUP BY transaction_ordinal` gives one group per transaction even when two share a `transaction_id`. Not a stable identity: it changes when entries are added or removed earlier in the ledger. | Build counter over transactions in Beancount's entry order (README "Transaction columns"). | n/a | v0.4 | new | yes | decided |
+| `transaction_key_digest` | TEXT / hash | SHA-256 (lowercase hex) of the canonical key of the entry as parsed, before booking (the write contract's entry key, ADR-0008); NULL for a transaction no parsed transaction stands at (a padding transaction, one a plugin made at another directive's place) and for two parsed transactions at one place. | `entry_keys.parse_keys` over the load's parse, matched by the entry's `filename` and `lineno` (README "Transaction columns"). | n/a | v0.4 | new | no | decided |
+| `transaction_unbalanced_json` | TEXT / json-value | NULL when the transaction balances; when Beancount reports it as not balancing, a JSON array of the commodities it is off in, each `{"commodity", "residual", "tolerance"}` with the numbers as decimal text: `[{"commodity": "INR", "residual": "0.10", "tolerance": "0.005"}]` is off by 0.10 INR where 0.005 is allowed. The residual is the sum of the postings' weights (positive: the debits are larger). | Beancount's "Transaction does not balance" error for this entry; the numbers from Beancount's own check (README "Transaction columns"). | n/a | v0.4 | new | yes | decided |
 
 ## `accounts`
 

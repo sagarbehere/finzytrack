@@ -425,6 +425,48 @@ why = "Lots are label-aware; with `cost_date` it lets SQL rebuild a lot's histor
 user_sql = true
 status = "decided"
 
+[[table.column]]
+name = "transaction_ordinal"
+type = "INTEGER"
+format = "ordinal"
+meaning = "Position of the transaction in the load, counting from 1, the same for every posting of the entry: one value per transaction, so `GROUP BY transaction_ordinal` gives one group per transaction even when two share a `transaction_id`. Not a stable identity: it changes when entries are added or removed earlier in the ledger."
+source = "Build counter over transactions in Beancount's entry order (README \"Transaction columns\")."
+sign = "n/a"
+origin = "v0.4"
+change = "new"
+cites = ["BL-0388"]
+why = "The TransactionId is not unique (BL-0059); lists and totals tell transactions apart by this ordinal (S0234)."
+user_sql = true
+status = "decided"
+
+[[table.column]]
+name = "transaction_key_digest"
+type = "TEXT"
+format = "hash"
+meaning = "SHA-256 (lowercase hex) of the canonical key of the entry as parsed, before booking (the write contract's entry key, ADR-0008); NULL for a transaction no parsed transaction stands at (a padding transaction, one a plugin made at another directive's place) and for two parsed transactions at one place."
+source = "`entry_keys.parse_keys` over the load's parse, matched by the entry's `filename` and `lineno` (README \"Transaction columns\")."
+sign = "n/a"
+origin = "v0.4"
+change = "new"
+cites = ["ADR-0008", "BL-0388"]
+why = "A list row is matched to a plan's changed and removed entries by it (shared-layer §5, SQ2)."
+user_sql = false
+status = "decided"
+
+[[table.column]]
+name = "transaction_unbalanced_json"
+type = "TEXT"
+format = "json-value"
+meaning = "NULL when the transaction balances; when Beancount reports it as not balancing, a JSON array of the commodities it is off in, each `{\"commodity\", \"residual\", \"tolerance\"}` with the numbers as decimal text: `[{\"commodity\": \"INR\", \"residual\": \"0.10\", \"tolerance\": \"0.005\"}]` is off by 0.10 INR where 0.005 is allowed. The residual is the sum of the postings' weights (positive: the debits are larger)."
+source = "Beancount's \"Transaction does not balance\" error for this entry; the numbers from Beancount's own check (README \"Transaction columns\")."
+sign = "n/a"
+origin = "v0.4"
+change = "new"
+cites = ["BL-0389", "ADR-0024"]
+why = "Lists filter and count unbalanced transactions and say by how much (D17), without recomputing Beancount's check."
+user_sql = true
+status = "decided"
+
 # ─────────────────────────────────────────────────────────────────────────────────────────────── accounts
 [[table]]
 name = "accounts"

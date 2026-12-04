@@ -15,18 +15,21 @@ zeroed) is a finished transaction's, and the file is read (probed with SQLite 3.
 from __future__ import annotations
 
 import contextlib
+import decimal
 import sqlite3
 from datetime import date
+from decimal import Decimal
 from pathlib import Path
 from typing import Final
 
 from ledger_engine.fs.port import DirHandle
 from ledger_engine.ledger.beancount_port import ParseResult
+from ledger_engine.ledger.core import effect
 from ledger_engine.mirror import build as _build
 from ledger_engine.mirror import publish as pb
 from ledger_engine.mirror.build import FILE_MODE, BuildFailed, Built, Stamp
 from ledger_engine.mirror.core import rows, schema
-from ledger_engine.mirror.core.rows import Row
+from ledger_engine.mirror.core.rows import ParseKeys, Row
 from ledger_engine.tla import tla_action
 
 HEADER: Final = b"SQLite format 3\x00"
@@ -42,10 +45,10 @@ def _uri(d: DirHandle, name: str, mode: str) -> str:
 class SqliteStore:
     @tla_action("P_Create", "P_Commit", model="mirror-publish")
     def build(
-        self, d: DirHandle, name: str, result: ParseResult, today: date, stamp: Stamp
+        self, d: DirHandle, name: str, result: ParseResult, today: date, stamp: Stamp, *, keys: ParseKeys
     ) -> Built | BuildFailed | pb.Replaced:
         entries, errors, options = result
-        made = _build.tables(entries, errors, options, today, stamp)
+        made = _build.tables(entries, errors, options, today, stamp, keys)
         if isinstance(made, BuildFailed):
             return made  # before any file exists
         identity = d.create(name, b"", FILE_MODE)
@@ -105,3 +108,21 @@ class SqliteStore:
         except sqlite3.Error:
             return None
         return [tuple(r) for r in found]
+
+    def sums(self, d: DirHandle, name: str) -> dict[tuple[str, str], Decimal] | None:
+        """The generation's balance per account and commodity, summed over its `postings` rows' amounts in the exact
+        context (`pb.BaselineStore`, the preview's `net_effect`, S0235; `ledger.core.effect.sums_of_rows`), opened
+        read-only as `meta` is; None when it cannot be read or a sum would round."""
+        if self.meta(d, name) is None:
+            return None
+        table = next(t for t in schema.TABLES if t.name == "postings")
+        try:
+            con = sqlite3.connect(_uri(d, name, "ro"), uri=True)
+            try:
+                con.execute("PRAGMA query_only = 1")
+                cursor = con.execute(f"SELECT account, currency, amount FROM {table.base}")  # noqa: S608
+                return effect.sums_of_rows(cursor)
+            finally:
+                con.close()
+        except (sqlite3.Error, TypeError, decimal.DecimalException):
+            return None

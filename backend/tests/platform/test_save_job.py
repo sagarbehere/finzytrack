@@ -487,7 +487,7 @@ def test_session_ids_never_differ_only_in_case() -> None:
 
 def test_the_request_is_what_the_engine_protocol_takes() -> None:
     schema = json.loads((REPO / "contracts" / "engine-protocol.schema.json").read_text(encoding="utf-8"))
-    request: Any = {"v": 2, "id": 1, "op": "save", "params": params_of(REQUEST, "j3")}
+    request: Any = {"v": 3, "id": 1, "op": "save", "params": params_of(REQUEST, "j3")}
     validator = Draft202012Validator({"$ref": "#/$defs/SaveRequest", "$defs": schema["$defs"]})
     assert list(validator.iter_errors(request)) == []  # pyright: ignore[reportUnknownMemberType]
     upper: Any = {**request, "params": {**params_of(REQUEST, "j3"), "session": "A1B2"}}

@@ -3,11 +3,12 @@
 §2, §6.1, §6.7; BL-0106).
 
 **The producer** (the brief's constraint: no test-only producer reachable in the shipped engine). The engine's
-`preview.PRODUCERS` stays empty in the product; here the engine is started by a test-only entry, the sidecar's own
-bootstrap (`bootstrap_argv`, the venv's site) running a few lines that put `engine/` on the path, register the test
-producer of `engine/tests/ledger/producer.py` (S0116) and then run the engine as `ENGINE_RUN` does. `engine/tests` is
-not part of the built package (`[tool.uv.build-backend] module-name = "ledger_engine"`) and is not on the engine's
-path under the product's bootstrap; `test_the_shipped_engine_has_no_producer` holds both.
+`preview.PRODUCERS` holds only the built mutators in the product (S0235: `txn.add`); here the engine is started by a
+test-only entry, the sidecar's own bootstrap (`bootstrap_argv`, the venv's site) running a few lines that put
+`engine/` on the path, register the test producer of `engine/tests/ledger/producer.py` (S0116) beside them and then
+run the engine as `ENGINE_RUN` does. `engine/tests` is not part of the built package (`[tool.uv.build-backend]
+module-name = "ledger_engine"`) and is not on the engine's path under the product's bootstrap;
+`test_the_shipped_engine_has_no_producer` holds both.
 
 Each must-not-pass case compares the ledger folder's bytes before and after (the brief: "each with the disk
 byte-identical afterwards").
@@ -44,6 +45,7 @@ from app.platform.adapters.engine_client import (
 )
 from app.platform.adapters.engine_lock import engine_lock_path, wait_engine_lock
 from app.platform.clock import FrozenClock
+from app.platform.engine import PreviewDelta, PreviewPosting, PreviewSplice
 from app.platform.engine_jobs.opening import Opened, submit_open
 from app.platform.engine_jobs.opening import OpenTarget as OpenJobTarget
 from app.platform.engine_jobs.preview import NotPrepared, preview_spec
@@ -239,6 +241,74 @@ def test_a_preview_confirmed_on_a_test_copy_is_saved_byte_for_byte_and_rebuilt(r
     assert rig.confirm(p) == Saved(published=False)
     assert rig.main.read_bytes() == planned.text.encode()  # exactly the plan's text
     assert wait_for(lambda: rig.generation() == 2)  # the background rebuild ran and published (§6.7)
+
+
+TXN_ADD = {
+    "date": "2026-01-03",
+    "flag": "*",
+    "payee": "Corner Bistro",
+    "narration": "Dinner",
+    "tags": [],
+    "links": [],
+    "postings": [
+        {"account": "Expenses:Food", "amount": "45.00", "commodity": "USD"},
+        {"account": "Assets:Cash", "amount": None, "commodity": None},
+    ],
+}
+TXN_TEXT = '2026-01-03 * "Corner Bistro" "Dinner"\n  Expenses:Food  45.00 USD\n  Assets:Cash\n'
+
+
+def preview_txn(rig: Rig, target: WriteTarget | None = None) -> Previewed:
+    generation = rig.generation()
+    assert generation is not None
+    ticket = writes.submit_preview(rig.services, target or rig.target, generation, "txn.add", TXN_ADD)
+    assert isinstance(ticket, JobTicket), ticket
+    out = ticket.wait(DEADLINE)
+    assert isinstance(out, Done), out
+    assert isinstance(out.value, Previewed), out.value
+    return out.value
+
+
+def test_a_txn_add_proposal_on_a_test_copy_says_what_it_does_and_saves_byte_for_byte(rig: Rig) -> None:
+    """S0235 (S-W1a's first part): the shipped `txn.add` producer through the sidecar's preview and confirm on a test
+    copy. The plan adds exactly the transaction's text at the root's end; protocol v3 tells its splice, its net effect
+    and the entry (Beancount filled the cash leg); `Expenses:Food` is not opened, so Beancount's error is listed and
+    must be acknowledged (ADR-0067); the save writes exactly the plan's text."""
+    p = preview_txn(rig)
+    (planned,) = p.files
+    assert planned.text == BEFORE.decode() + "\n" + TXN_TEXT
+    assert p.splices == ((PreviewSplice(len(BEFORE), len(BEFORE), "", "\n" + TXN_TEXT, len(BEFORE)),),)
+    assert p.net_effect == (
+        PreviewDelta("Assets:Cash", "USD", "-45.00"),
+        PreviewDelta("Expenses:Food", "USD", "45.00"),
+    )
+    assert p.entries is not None
+    (e,) = p.entries
+    assert (e.date, e.payee, e.narration) == ("2026-01-03", "Corner Bistro", "Dinner")
+    assert e.postings == (
+        PreviewPosting("Expenses:Food", "45.00", "USD"),
+        PreviewPosting("Assets:Cash", "-45.00", "USD"),
+    )
+    assert [(x.type, x.account, x.date) for x in p.new_errors] == [("ValidationError", None, "2026-01-03")]
+    assert rig.main.read_bytes() == BEFORE  # the preview wrote nothing
+    assert code_of(rig.confirm(p)) == ErrorCode.ACK_REQUIRED
+    out = writes.submit_confirm(
+        rig.services, rig.target, p.plan_id, p.preview_hash, acknowledged=frozenset(e.key for e in p.new_errors)
+    )
+    assert isinstance(out, JobTicket), out
+    done = out.wait(DEADLINE)
+    assert isinstance(done, Done), done
+    assert done.value == Saved(published=False)
+    assert rig.main.read_bytes() == planned.text.encode()
+
+
+def test_a_txn_add_plan_on_a_real_workspace_is_refused_until_it_is_promoted(rig: Rig) -> None:
+    """ADR-0014 as amended in S0215: `txn.add` is promoted in S-W2; until then a real ledger refuses its plan."""
+    real = dataclasses.replace(rig.target, copy=None)
+    p = preview_txn(rig, real)
+    before = snapshot(rig.folder)
+    assert code_of(rig.confirm(p, real)) == ErrorCode.UNPROMOTED_MUTATOR_ON_REAL_LEDGER
+    assert snapshot(rig.folder) == before
 
 
 def test_a_file_changed_after_the_preview_is_ledger_externally_changed_and_kept(rig: Rig) -> None:
@@ -523,7 +593,7 @@ def test_after_the_os_removed_the_mirror_previews_stay_warming_until_a_reopen(ri
 
 PRODUCER_HOME = "src/ledger_engine/ledger/preview.py"
 PRODUCER_HOME_LINES = (
-    "PRODUCERS: Final[dict[str, Producer]] = {}",
+    "PRODUCERS: Final[dict[str, Producer]] = {txn_add.MUTATOR: txn_add.produce}",
     "    producers: Mapping[str, Producer] = PRODUCERS,",
 )
 
@@ -560,11 +630,12 @@ def test_the_producer_scan_finds_every_spelling_of_a_write(line: str) -> None:
 
 def test_the_shipped_engine_has_no_producer(tmp_path: Path) -> None:
     """Under the product's bootstrap (`EngineCommand.for_venv` / `for_packaged`: `ENGINE_RUN` after the path setup
-    with the engine's site only), `preview.PRODUCERS` is empty and the engine's tests cannot be imported; no module
-    of the engine's source registers a producer."""
+    with the engine's site only), `preview.PRODUCERS` holds exactly the built mutators (S0235: `txn.add`), never the
+    test producer, and the engine's tests cannot be imported; no module of the engine's source registers a producer
+    outside its definition."""
     code = (
         "import importlib.util as u; from ledger_engine.ledger import preview; "
-        "print(len(preview.PRODUCERS), u.find_spec('tests') is None)"
+        "print(','.join(sorted(preview.PRODUCERS)), u.find_spec('tests') is None)"
     )
     out = subprocess.run(  # noqa: S603 (fixed argv: the engine's interpreter under the sidecar's bootstrap)
         bootstrap_argv(python(), venv_site(ENGINE_VENV), code),
@@ -575,7 +646,7 @@ def test_the_shipped_engine_has_no_producer(tmp_path: Path) -> None:
         cwd=tmp_path,
         env=engine_env(os.environ),
     )
-    assert out.stdout.split() == ["0", "True"], out
+    assert out.stdout.split() == ["txn.add", "True"], out
     product = EngineCommand.for_venv(ENGINE_VENV).argv
     assert "producer" not in " ".join(product)
     sources = {
@@ -593,7 +664,7 @@ def test_the_shipped_engine_has_no_producer(tmp_path: Path) -> None:
         "- {'ledger_engine.fs.' + own} | ({'ledger_engine.fs.posix'} if own == 'windows' else set()); "
         "[importlib.import_module(m.name) for m in pkgutil.walk_packages(ledger_engine.__path__, 'ledger_engine.') "
         "if m.name != 'ledger_engine.__main__' and m.name not in other]; "
-        "from ledger_engine.ledger import preview; print(len(preview.PRODUCERS))"
+        "from ledger_engine.ledger import preview; print(','.join(sorted(preview.PRODUCERS)))"
     )
     out = subprocess.run(  # noqa: S603 (fixed argv: the engine's interpreter under the sidecar's bootstrap)
         bootstrap_argv(python(), venv_site(ENGINE_VENV), every_module),
@@ -604,7 +675,7 @@ def test_the_shipped_engine_has_no_producer(tmp_path: Path) -> None:
         cwd=tmp_path,
         env=engine_env(os.environ),
     )
-    assert (out.returncode, out.stdout.split()) == (0, ["0"]), out.stderr[-2000:]
+    assert (out.returncode, out.stdout.split()) == (0, ["txn.add"]), out.stderr[-2000:]
 
 
 # -- S0120: no size limit on a ledger file (ADR-0008 amendment of 2026-11-15) ------------------------------------------

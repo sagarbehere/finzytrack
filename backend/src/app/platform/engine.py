@@ -384,27 +384,80 @@ type PreviewStale = Literal["unpublished", "other_generation", "not_fresh"]
 
 
 @dataclass(frozen=True, slots=True)
+class PreviewSplice:
+    """One change a prepared plan makes to a file (protocol v3, S0235): characters `start` to `end` of the old text
+    held `old`; the new text holds `new` from character `at` (code points of the decoded texts)."""
+
+    start: int
+    end: int
+    old: str
+    new: str
+    at: int
+
+
+@dataclass(frozen=True, slots=True)
 class PreviewFile:
-    """A file a prepared plan writes: its path, the SHA-256 of its bytes now and of its new text, the text, and the size
-    of its bytes now (S0120: the large-file tip)."""
+    """A file a prepared plan writes: its path, the SHA-256 of its bytes now and of its new text, the text, the size
+    of its bytes now (S0120: the large-file tip) and the splices made in it (protocol v3)."""
 
     path: str
     pre: str
     post: str
     text: str
     pre_size: int
+    splices: tuple[PreviewSplice, ...] = ()
 
 
 @dataclass(frozen=True, slots=True)
 class PreviewError:
     """A new error the change brings (ADR-0067: listed, never a refusal): its key's SHA-256, Beancount's type name
-    and message, and where Beancount puts it."""
+    and message, where Beancount puts it, and the account and date (`YYYY-MM-DD`) of the entry it names, when that
+    entry has them (protocol v3: what the reconciled-balance guard reads, shared-layer §3.4)."""
 
     key: str
     type: str
     message: str
     path: str | None
     line: int | None
+    account: str | None = None
+    date: str | None = None
+
+
+@dataclass(frozen=True, slots=True)
+class PreviewDelta:
+    """How much one account's balance in one commodity changes if the plan is saved (protocol v3): `delta` in plain
+    notation, never zero."""
+
+    account: str
+    commodity: str
+    delta: str
+
+
+@dataclass(frozen=True, slots=True)
+class PreviewPosting:
+    """A posting of a transaction the plan adds, as Beancount booked it: its units' amount and commodity, both None
+    when it has none."""
+
+    account: str
+    amount: str | None
+    commodity: str | None
+
+
+@dataclass(frozen=True, slots=True)
+class PreviewEntry:
+    """A transaction the plan adds (protocol v3): `key_digest` (the mirror's `transaction_key_digest`), `content_hash`
+    (the mirror's; None when no one loaded transaction stands at its place), and its fields as the mirror shows
+    them."""
+
+    key_digest: str
+    content_hash: str | None
+    date: str
+    flag: str
+    payee: str | None
+    narration: str
+    tags: tuple[str, ...]
+    links: tuple[str, ...]
+    postings: tuple[PreviewPosting, ...]
 
 
 @dataclass(frozen=True, slots=True)
@@ -426,6 +479,11 @@ class PreviewAnswer:
     detail: str | None
     line: int | None
     stale: PreviewStale | None
+    net_effect: tuple[PreviewDelta, ...] = ()
+    """Protocol v3, a prepared plan's: the change of every balance it moves (empty otherwise)."""
+    entries: tuple[PreviewEntry, ...] | None = None
+    """Protocol v3, a prepared plan's: the transactions it adds, or None when it does anything else (exact or
+    absent)."""
 
 
 type CreateOutcomeKind = Literal["created", "not_created"]

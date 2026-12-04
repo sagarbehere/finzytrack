@@ -70,6 +70,7 @@ def job(fs: MemFS, recheck: pb.Recheck = "same") -> pb.Published | pb.NotPublish
             engine_build=ENGINE_BUILD,
             recheck=lambda: recheck,
             by="rebuild",
+            keys={},
         )
 
 
@@ -667,6 +668,7 @@ def test_a_read_only_temporary_pointer_at_the_swaps_own_name_is_cleared_and_repl
             engine_build=ENGINE_BUILD,
             recheck=lambda: "same",
             by="rebuild",
+            keys={},
             tag=tag,
         )
     assert isinstance(out, pb.Published), out

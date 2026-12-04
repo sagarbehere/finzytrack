@@ -167,7 +167,7 @@ def test_the_mirror_rows_build_from_every_load_case(tmp_path: Path) -> None:
     for case in load_cases(tmp_path):
         loaded = overlay(case, {})
         assert isinstance(loaded, Loaded), case.name
-        made = build.tables(loaded.entries, loaded.errors, loaded.options, date(2026, 11, 10), STAMP)
+        made = build.tables(loaded.entries, loaded.errors, loaded.options, date(2026, 11, 10), STAMP, loaded.keys)
         if isinstance(made, build.BuildFailed):
             failures.append(f"{case.name}: {made}")
         elif not made["postings"] and case.name not in NO_TRANSACTIONS:

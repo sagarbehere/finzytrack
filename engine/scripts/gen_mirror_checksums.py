@@ -1,8 +1,12 @@
-"""Print the mirror's per-table checksums over the corpus ledgers (BL-0057, S0096).
+"""Write the mirror's per-table checksums over the corpus ledgers (BL-0057, S0096).
 
 usage (cwd = the repository root, as `scripts/check_generated.py` runs it):
-  engine/.venv/bin/python -I engine/scripts/gen_mirror_checksums.py --stdout > corpora/ledgers/mirror-checksums.json
+  engine/.venv/bin/python -I engine/scripts/gen_mirror_checksums.py                     # write the snapshot
+  engine/.venv/bin/python -I engine/scripts/gen_mirror_checksums.py --stdout            # print it (check_generated.py)
   engine/.venv/bin/python -I engine/scripts/gen_mirror_checksums.py --rows CASE TABLE   # review one table's rows
+
+The snapshot's file is `corpora/ledgers/mirror-checksums.json` (`checksums.SNAPSHOT`); it is never written by a shell
+redirect or by hand (INV-19): the write mode is the owner's (2026-12-04: "Add write mode (Recommended)"; S0234).
 
 The snapshot is a change detector: per corpus root and table, the row count and the SHA-256 of the normalized rows
 (`engine/tests/mirror/checksums.py` has the corpus roots, the normalization and the rules). When a change to the
@@ -53,8 +57,8 @@ HEADER = (
 
 def main() -> int:
     ap = argparse.ArgumentParser()
-    group = ap.add_mutually_exclusive_group(required=True)
-    group.add_argument("--stdout", action="store_true", help="print the snapshot")
+    group = ap.add_mutually_exclusive_group()
+    group.add_argument("--stdout", action="store_true", help="print the snapshot instead of writing it")
     group.add_argument("--rows", nargs=2, metavar=("CASE", "TABLE"), help="print one table's normalized rows")
     args = ap.parse_args()
     with tempfile.TemporaryDirectory() as tmp:
@@ -68,7 +72,11 @@ def main() -> int:
             sys.stderr.write(f"{case} has no table {table}\n")
             return 1
         built = checksums.build_all(Path(tmp).resolve())
-    sys.stdout.write(checksums.render(HEADER, checksums.snapshot(built)))
+    text = checksums.render(HEADER, checksums.snapshot(built))
+    if args.stdout:
+        sys.stdout.write(text)
+    else:
+        checksums.SNAPSHOT.write_text(text, encoding="utf-8")
     return 0
 
 

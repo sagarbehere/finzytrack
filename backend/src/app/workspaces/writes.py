@@ -78,7 +78,7 @@ from app.domain.errors import DomainError
 from app.mirror.files import generation_number, pin
 from app.platform import windows_paths
 from app.platform.clock import Clock
-from app.platform.engine import PreviewError
+from app.platform.engine import PreviewDelta, PreviewEntry, PreviewError, PreviewSplice
 from app.platform.engine_jobs.preview import NotPrepared, Prepared, PreviewOrder, PreviewTarget
 from app.platform.engine_jobs.preview import submit_preview as submit_preview_job
 from app.platform.engine_jobs.rebuild import rebuild_submitter
@@ -165,6 +165,12 @@ class Previewed:
     large_files: tuple[str, ...] = ()
     """The files the plan writes that are larger than `plans.LARGE_FILE_BYTES` now or after the change (S0120): the
     preview shows the tip to split them (`save_text.large_file_tip`). Paths only: never logged (INV-23)."""
+    splices: tuple[tuple[PreviewSplice, ...], ...] = ()
+    """Protocol v3 (S0235): the splices made in each file, in the order of `files` (the diff's source, BL-0400)."""
+    net_effect: tuple[PreviewDelta, ...] = ()
+    """Protocol v3: how much each balance the plan moves changes (`app.platform.engine.PreviewDelta`)."""
+    entries: tuple[PreviewEntry, ...] | None = None
+    """Protocol v3: the transactions the plan adds, or None when it does anything else (exact or absent)."""
 
 
 # -- rule 5: the plan's own files -------------------------------------------------------------------------------------
@@ -285,7 +291,17 @@ def submit_preview(
             return NotPrepared(problem)
         services.plans.add(plan)
         large = tuple(f.path for f in prepared.files if is_large(f.pre_size, f.text))
-        return Previewed(plan.plan_id, plan.preview_hash, files, prepared.new_errors, prepared.errors, large)
+        return Previewed(
+            plan.plan_id,
+            plan.preview_hash,
+            files,
+            prepared.new_errors,
+            prepared.errors,
+            large,
+            tuple(f.splices for f in prepared.files),
+            prepared.net_effect,
+            prepared.entries,
+        )
 
     where = PreviewTarget(target.workspace, target.root, target.lineage, target.app_local_data)
     return submit_preview_job(

@@ -339,6 +339,22 @@ adrs = ["ADR-0009", "ADR-0017"]
 # ---------------------------------------------------------------- transactions (M5)
 
 [[mutator]]
+id = "txn.add"
+caps = ["CAP-AI-LEDGER-WRITES"]
+kind = "add"
+old = "n/a"
+edits = ["insert"]
+files = "the routed insert file (Fava `insert-entry` options, else the root's end)"
+intent = "exactly one transaction added, built from the request (`ledger_engine.ledger.core.txn_add`): its date, flag, payee if given, narration, tags, links and postings (account, and the amount as written with its commodity, or neither for the one leg Beancount fills in); Beancount's parse of the text is exactly the request; no metadata, cost or price"
+meta = []
+ack = ["ValidationError on the new transaction (it does not balance, or names an account not open on its date)", "BalanceError on a `balance` assertion of an account it posts to, or of a `pad` it changes"]
+refuses = ["grammar: an account, commodity, amount, tag or link Beancount does not read back as the request", "policy: a control character, line end or separator in the payee or narration; more than one leg without an amount; an amount without its commodity", "policy: a ledger whose root names are not Beancount's defaults (BL-0402)", "user-choice: an account the ledger does not know (INV-15; the operation's check against the mirror, BL-0400)"]
+oracle = ["none: no old endpoint (v0.3 had no single-transaction add)"]
+status = "draft"
+milestone = "M2"
+adrs = ["ADR-0009", "ADR-0067", "ADR-0073"]
+
+[[mutator]]
 id = "txn.edit"
 caps = ["CAP-TXN-INLINE-EDIT", "CAP-TXN-SAVE", "CAP-TXN-METADATA", "CAP-AI-LEDGER-WRITES"]
 kind = "change-one"

@@ -243,3 +243,52 @@ ledger = "pad-with-id.beancount"
 input = { text = "true" }
 # BQL cannot walk every metadata key, so the ledger's user keys are named; its postings carry none
 where = "payee ~ 'true' OR narration ~ 'true' OR str(entry_meta('reviewed')) ~ 'true' OR str(entry_meta('refund')) ~ 'true'"
+
+# S0234 (BL-0388): transactions alike in id, content hash and metadata (the twins plugin), which S0231's identity
+# merged: a filter on the copy's leg selects the copy alone.
+[[case]]
+id = "twins-everything"
+ledger = "twins.beancount"
+input = {}
+where = "TRUE"
+
+[[case]]
+id = "twins-copy-leg"
+ledger = "twins.beancount"
+input = { account = "Expenses:Fees" }
+where = "account = 'Expenses:Fees'"
+account = "account = 'Expenses:Fees'"
+
+[[case]]
+id = "twins-original-leg"
+ledger = "twins.beancount"
+input = { account = "Expenses:Food", amount_min = "12", amount_max = "13" }
+where = "account = 'Expenses:Food' AND abs(number) > 12 AND abs(number) < 13"
+account = "account = 'Expenses:Food'"
+
+# S0234 (BL-0389): Beancount's unbalanced transactions: the count on every case (the generator), the filter alone and
+# with another filter; the selection is Beancount's own errors (the generator adds it).
+[[case]]
+id = "unbalanced-only"
+ledger = "twins.beancount"
+input = { unbalanced = true }
+where = "TRUE"
+
+[[case]]
+id = "unbalanced-and-usd"
+ledger = "twins.beancount"
+input = { unbalanced = true, currency = "USD" }
+where = "currency = 'USD'"
+
+[[case]]
+id = "unbalanced-default-ledger"
+ledger = "default.beancount"
+input = { unbalanced = true }
+where = "TRUE"
+
+[[case]]
+id = "unbalanced-none-selected"
+ledger = "twins.beancount"
+input = { unbalanced = true, account = "Income:Salary" }
+where = "account = 'Income:Salary'"
+account = "account = 'Income:Salary'"

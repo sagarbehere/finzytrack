@@ -46,6 +46,7 @@ import secrets
 from collections.abc import Callable, Mapping
 from dataclasses import dataclass
 from datetime import date
+from decimal import Decimal
 from typing import Final, Literal, Protocol
 
 from ledger_engine.fs.pathmodel import host
@@ -55,7 +56,7 @@ from ledger_engine.ledger.core import paths as core_paths
 from ledger_engine.ledger.core.ledger_set import Fingerprint, UndecodableError, decode, digest, encode
 from ledger_engine.mirror.build import BuildFailed, Built, Stamp
 from ledger_engine.mirror.core import schema
-from ledger_engine.mirror.core.rows import Row
+from ledger_engine.mirror.core.rows import ParseKeys, Row
 from ledger_engine.tla import tla_action
 
 CURRENT: Final = "current.db"
@@ -171,11 +172,11 @@ class Store(Protocol):
     `ledger_engine.mirror.store.SqliteStore`; over the in-memory fake: `tests/mirror/fake_store.py`)."""
 
     def build(
-        self, d: DirHandle, name: str, result: ParseResult, today: date, stamp: Stamp
+        self, d: DirHandle, name: str, result: ParseResult, today: date, stamp: Stamp, *, keys: ParseKeys
     ) -> Built | BuildFailed | Replaced:
         """Create `name` exclusively through `d`, write the whole mirror into it in one transaction (its journal
         removed at the commit), and check that the entry is still the file the create made. A build that fails removes
-        what it made, through `d`, and raises."""
+        what it made, through `d`, and raises. `keys` are the load's parse keys (`overlay.Loaded.keys`)."""
         ...
 
     def meta(self, d: DirHandle, name: str) -> Meta | None:
@@ -469,6 +470,7 @@ def publish(
     engine_build: str,
     recheck: Callable[[], Recheck],
     by: PublishedBy,
+    keys: ParseKeys,
     tag: str | None = None,
 ) -> Published | NotPublished:
     """§4 steps 2 to 8, after the load (`result`, stamped with `fingerprint`: the observation before it, equal to the
@@ -477,7 +479,7 @@ def publish(
     gen = new_name(cleaned.top, floor, tag or new_tag())
     version = f"{gen.number}/{digest(fingerprint)}"
     stamp = Stamp(version, encode(fingerprint).decode("ascii"), built_at, engine_build, by)
-    built = store.build(d, gen.name, result, today, stamp)  # step 3
+    built = store.build(d, gen.name, result, today, stamp, keys=keys)  # step 3
     if isinstance(built, BuildFailed):
         return NotPublished("inexact")
     if isinstance(built, Replaced):
@@ -570,30 +572,37 @@ class BaselineStore(Protocol):
         """The generation's `ledger_errors` rows, read only, in their order; None when it cannot be read."""
         ...
 
+    def sums(self, d: DirHandle, name: str) -> dict[tuple[str, str], Decimal] | None:
+        """The generation's balance per account and commodity over its `postings` rows (S0235: the preview's
+        `net_effect`); None when it cannot be read."""
+        ...
+
 
 @dataclass(frozen=True, slots=True)
 class Baseline:
-    """The published generation the preview compares with (ADR-0008 step 3): its name and `meta`, and its
-    `ledger_errors` rows."""
+    """The published generation the preview compares with (ADR-0008 step 3): its name and `meta`, its
+    `ledger_errors` rows, and its balances per account and commodity (S0235: what `net_effect` subtracts)."""
 
     current: Current
     errors: list[Row]
+    sums: dict[tuple[str, str], Decimal]
 
 
 def read_baseline(fs: FileSystem, app_cache: str, key: str, store: BaselineStore) -> Baseline | None:
-    """The preview's read (S0116): as `read_published`, and that same generation's `ledger_errors`, through the one
-    handle on `mirror/`. It makes, cleans and writes nothing. None when there is no complete published generation or
-    either read fails."""
+    """The preview's read (S0116): as `read_published`, and that same generation's `ledger_errors` and balances
+    (S0235), through the one handle on `mirror/`. It makes, cleans and writes nothing. None when there is no complete
+    published generation or a read fails."""
     try:
         with fs.open_dir(_parent_path(app_cache, key)) as parent, parent.open_child(FOLDER) as d:
             gen = current(d)
             facts = None if gen is None else store.meta(d, gen.name)
             errors = None if gen is None or facts is None else store.errors(d, gen.name)
+            sums = None if gen is None or errors is None else store.sums(d, gen.name)
     except OSError:
         return None
-    if gen is None or facts is None or not facts.build_complete or errors is None:
+    if gen is None or facts is None or not facts.build_complete or errors is None or sums is None:
         return None
-    return Baseline(Current(gen, facts), errors)
+    return Baseline(Current(gen, facts), errors, sums)
 
 
 def same_ledger(fs: FileSystem, a: str, b: str) -> bool:

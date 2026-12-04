@@ -1,8 +1,9 @@
 """A synthetic mirror of transactions for the list and totals tests (S0231), from the build's own DDL snapshot
 (`contracts/mirror-ddl.sql`), with rows written as the engine's build writes them (`ledger_engine.mirror.core.rows
-.posting_rows`): the transaction's columns repeated on each posting, its metadata with the entry's `filename` and
-`lineno` (Beancount's location keys), tags and links as sorted JSON arrays, amounts as plain decimal text. The ledgers
-are synthetic (INV-23). The real build is checked by `test_totals_oracle.py`, through the real engine.
+.posting_rows`): the transaction's columns repeated on each posting (its ordinal is its position in the list), its
+metadata with the entry's `filename` and `lineno` (Beancount's location keys), tags and links as sorted JSON arrays,
+amounts as plain decimal text. The ledgers are synthetic (INV-23). The real build is checked by
+`test_totals_oracle.py`, through the real engine.
 """
 
 from __future__ import annotations
@@ -55,13 +56,22 @@ class T:
     meta: dict[str, Any] = field(default_factory=dict[str, Any])
     id: str | None = None
     lineno: int | None = None  # the entry's line in its metadata (default: its own); a pad's transactions share one
+    content: str | None = None  # the content hash's input (default: one of its own); alike twins share one
+    key: str | None = "own"  # the parse's key digest: "own" = one of its own; None: no parsed entry stands there
+    unbalanced: list[dict[str, str]] | None = None  # the mirror's mark: the commodities it is off in
+
+
+def key_digest(t: T, line: int) -> str | None:
+    """The key digest the mirror holds for `t`, the `line`-th transaction (`T.key`)."""
+    return hashlib.sha256(f"key|{line}".encode()).hexdigest() if t.key == "own" else t.key
 
 
 def rows_of(txns: list[T]) -> list[tuple[Any, ...]]:
     out: list[tuple[Any, ...]] = []
     for line, t in enumerate(txns, start=1):
         meta = {"filename": "/books/main.beancount", "lineno": t.lineno or line * 10, **t.meta}
-        digest = hashlib.sha256(f"{t.date}|{t.payee}|{t.narration}|{line}".encode()).hexdigest()
+        digest = hashlib.sha256((t.content or f"{t.date}|{t.payee}|{t.narration}|{line}").encode()).hexdigest()
+        unbalanced = None if t.unbalanced is None else json.dumps(t.unbalanced)
         docs = sum(1 for k in t.meta if k.startswith("document"))
         for p in t.postings:
             root = p.account.split(":")[0]
@@ -91,6 +101,9 @@ def rows_of(txns: list[T]) -> list[tuple[Any, ...]]:
                     json.dumps(pmeta),
                     docs,
                     kind,
+                    line,
+                    key_digest(t, line),
+                    unbalanced,
                 )
             )
     return out
@@ -100,7 +113,8 @@ COLUMNS = (
     "posting_id, transaction_id, transaction_content_hash, transaction_date, transaction_flag, transaction_payee,"
     " transaction_narration, transaction_tags, transaction_links, account, account_type, amount, currency,"
     " cost_amount, cost_currency, cost_date, price_amount, price_currency, transaction_metadata_json,"
-    " posting_metadata_json, document_count, account_kind"
+    " posting_metadata_json, document_count, account_kind, transaction_ordinal, transaction_key_digest,"
+    " transaction_unbalanced_json"
 )
 
 

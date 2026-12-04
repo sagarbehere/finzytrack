@@ -220,7 +220,7 @@ def test_the_rows_do_no_arithmetic_in_the_default_context(tmp_path: Path) -> Non
     with decimal.localcontext(
         decimal.Context(prec=1, traps=[decimal.Rounded, decimal.Inexact, decimal.InvalidOperation])
     ):
-        tables = row_builders.table_rows(loaded.entries, loaded.errors, loaded.options, TODAY, STAMP)
+        tables = row_builders.table_rows(loaded.entries, loaded.errors, loaded.options, TODAY, STAMP, loaded.keys)
     assert tables["lots"] == [(1, "Assets:Broker", "20", "VTI", "1.25", "USD", "2021-01-01", None, "25.00")]
     assert tables["commodity_usage"] == [
         ("USD", 5, "62.18", "2021-01-01", "2021-03-01"),

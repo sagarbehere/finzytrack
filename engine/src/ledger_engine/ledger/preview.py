@@ -22,14 +22,16 @@ fingerprint it returns. `run(ports, root, generation, mutator, request, where, j
    first (the order `route_insert` breaks ties of Fava's `insert-entry` options in);
 3. **the plan**: the producer registered for `mutator` (`PRODUCERS`; ADR-0009: every mutator is an edit producer)
    turns `request` into an edit plan and its intended change; an unknown mutator, a producer's refusal or a fault
-   in it refuses at step `plan`. No producer is registered yet: each mutator's slice adds its own (the contract's
-   tests register a test-only one);
-4. **prepare** (`contract.prepare`, with the desktop `LoadPolicy`): `Prepared` or `Refused` naming the step;
+   in it refuses at step `plan`. Each mutator's slice adds its own (S0235: `txn.add`; the contract's tests register
+   a test-only one);
+4. **prepare** (`contract.prepare`, with the desktop `LoadPolicy` and the generation's balances, which `net_effect`
+   subtracts: protocol v3, S0235): `Prepared` or `Refused` naming the step;
 5. **the re-check** (§7), before answering: the generation still fresh on disk, the plan's fingerprint observed again
    (a change: `moved`; the sidecar runs the job again in a fresh engine), and the `.open` journal again (`paused`).
 
 The load runs the ledger's plugins (one load with plugins per engine process): the sidecar retires the engine after
-the job. The answer holds no entry (INV-10): texts, hashes, the fingerprint, the new errors.
+the job. The answer holds no entry object (INV-10): texts, hashes, the fingerprint, the splices, the new errors, and
+the plan's effect as plain values (`core.effect`).
 """
 
 from __future__ import annotations
@@ -44,7 +46,7 @@ from ledger_engine.fs.port import FileSystem
 from ledger_engine.fs.this_os import for_this_os
 from ledger_engine.ledger import contract, overlay, publishing
 from ledger_engine.ledger import fingerprint as _fingerprint
-from ledger_engine.ledger.core import entry_keys
+from ledger_engine.ledger.core import entry_keys, txn_add
 from ledger_engine.ledger.core import semantic_diff as sd
 from ledger_engine.ledger.core import source_edit as se
 from ledger_engine.ledger.core.ledger_set import Content, Fingerprint, LedgerSet, UndecodableError, decode
@@ -61,9 +63,9 @@ type Stale = Literal["unpublished", "other_generation", "not_fresh"]
 type Producer = Callable[[se.Snapshot, Mapping[str, object]], sd.Produced | se.Refusal]
 """An edit producer (ADR-0009): `(snapshot, request) -> EditPlan + IntendedChange`, or the primitives' refusal."""
 
-PRODUCERS: Final[dict[str, Producer]] = {}
-"""The producer of each mutator, by its intent-table id (`design/specs/write-path/intent-table.toml`). Empty until
-the first mutator's slice (WS-WRITE stage 3) registers one."""
+PRODUCERS: Final[dict[str, Producer]] = {txn_add.MUTATOR: txn_add.produce}
+"""The producer of each mutator, by its intent-table id (`design/specs/write-path/intent-table.toml`): each mutator's
+slice adds its own (S0235: `txn.add`, the first)."""
 
 
 class Job(Protocol):
@@ -196,7 +198,9 @@ def run(
         return Answer("refused", refused=produced)
     job.progress(PHASE)
     baseline = entry_keys.error_keys(base.errors)
-    result = contract.prepare(snapshot, produced, stamp.root, baseline, DESKTOP, load=ports.load)  # step 4
+    result = contract.prepare(  # step 4
+        snapshot, produced, stamp.root, baseline, DESKTOP, load=ports.load, baseline_sums=base.sums
+    )
     if not _baseline_fresh(ports, base, root, where):  # step 5
         return Answer("moved")
     if isinstance(result, contract.Prepared) and ports.observe(result.fingerprint.ledger_set) != result.fingerprint:

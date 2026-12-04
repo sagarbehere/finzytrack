@@ -131,7 +131,9 @@ def main(argv: list[str] | None = None) -> int:
     loaded = load(os.path.abspath(a.root), {}, DESKTOP)
     if not isinstance(loaded, Loaded):
         sys.exit(f"the load was refused: {loaded}")
-    postings = rows.table_rows(loaded.entries, loaded.errors, loaded.options, date(2026, 10, 28), STAMP)["postings"]
+    postings = rows.table_rows(loaded.entries, loaded.errors, loaded.options, date(2026, 10, 28), STAMP, loaded.keys)[
+        "postings"
+    ]
     names = [c.name for c in schema.BY_NAME["postings"].columns]
     say(f"entries {len(loaded.entries)} postings {len(postings)}")
     measure("wide", names, [tuple(r) for r in postings], a.runs)

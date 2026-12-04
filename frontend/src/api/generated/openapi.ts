@@ -2444,7 +2444,9 @@ export interface components {
         /**
          * TransactionBlock
          * @description One transaction and all its postings. `id` is the mirror's `transaction_id`: stable for an unchanged entry, but
-         *     two transactions may share it (BL-0059) and an edit may change it.
+         *     two transactions may share it (BL-0059) and an edit may change it. `key_digest` names the entry as written (the
+         *     digest a proposal's entries carry); `unbalanced` is null when the transaction balances, else the commodities it is
+         *     off in (an empty list when Beancount reports it and no commodity is beyond its tolerance here).
          */
         TransactionBlock: {
             /** Content Hash */
@@ -2461,6 +2463,8 @@ export interface components {
             id: string & {
                 readonly __ftBrand: 'UntrustedText';
             };
+            /** Key Digest */
+            key_digest: string | null;
             /** Links */
             links: (string & {
                 readonly __ftBrand: 'UntrustedText';
@@ -2479,10 +2483,13 @@ export interface components {
             tags: (string & {
                 readonly __ftBrand: 'UntrustedText';
             })[];
+            /** Unbalanced */
+            unbalanced: components["schemas"]["Unbalanced"][] | null;
         };
         /**
          * TransactionTotals
-         * @description Exact sums for the whole filter (`app.transactions.totals`), and how many transactions it selects.
+         * @description Exact sums for the whole filter (`app.transactions.totals`), how many transactions it selects, and how many of
+         *     them Beancount reports as not balancing (`unbalanced`).
          */
         TransactionTotals: {
             /** Account */
@@ -2491,6 +2498,26 @@ export interface components {
             by_root: components["schemas"]["RootTotal"][];
             /** Transactions */
             transactions: number;
+            /** Unbalanced */
+            unbalanced: number;
+        };
+        /**
+         * Unbalanced
+         * @description One commodity a transaction is off in: Beancount's residual (the postings' sum: positive when the debits are
+         *     larger) and the tolerance it allows. Example: `10.10 INR` against `-10.00 INR` is `{INR, 0.10, 0.005}`, "off by
+         *     0.10 INR (tolerance 0.005)".
+         */
+        Unbalanced: {
+            /** Commodity */
+            commodity: string;
+            /** Residual */
+            residual: string & {
+                readonly __ftBrand: 'Money';
+            };
+            /** Tolerance */
+            tolerance: string & {
+                readonly __ftBrand: 'Money';
+            };
         };
         /**
          * UnpromotedDetails
@@ -3346,6 +3373,8 @@ export interface operations {
                 docs_count?: number | null;
                 meta_key?: string | null;
                 meta_value?: string | null;
+                /** @description true: only the transactions Beancount reports as not balancing (true only). */
+                unbalanced?: boolean | null;
                 sort?: "date" | "amount" | "payee";
                 direction?: "asc" | "desc";
             };
@@ -3401,6 +3430,8 @@ export interface operations {
                 docs_count?: number | null;
                 meta_key?: string | null;
                 meta_value?: string | null;
+                /** @description true: only the transactions Beancount reports as not balancing (true only). */
+                unbalanced?: boolean | null;
             };
             header?: never;
             path: {

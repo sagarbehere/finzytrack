@@ -33,7 +33,7 @@ from app.platform.engine_supervision import (
 from app.workspaces.access import Unknown
 from tests.api.support import VERSION, FakeContainer, FixedAccess, FixedEngine, body, client, create_app
 
-INFO = EngineInfo(protocol=2, engine_version="0.4.0", beancount_version="3.2.0")
+INFO = EngineInfo(protocol=3, engine_version="0.4.0", beancount_version="3.2.0")
 T = 1000.0
 
 

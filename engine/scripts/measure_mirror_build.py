@@ -43,7 +43,9 @@ def main() -> int:
         if not isinstance(loaded, Loaded):
             sys.exit(f"the load was refused: {loaded}")
         t1 = time.perf_counter()
-        postings = len(rows.table_rows(loaded.entries, loaded.errors, loaded.options, today, STAMP)["postings"])
+        postings = len(
+            rows.table_rows(loaded.entries, loaded.errors, loaded.options, today, STAMP, loaded.keys)["postings"]
+        )
         t2 = time.perf_counter()
         out = Path(args.out) / f"mirror-{run}.db"
         result = build(loaded, str(out), today, STAMP)

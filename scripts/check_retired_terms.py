@@ -331,8 +331,6 @@ class Allow:
 
 # One entry per allowed line: the line must contain `fragment`, and only `term` is allowed there.
 ALLOW: tuple[Allow, ...] = (
-    Allow("engine/CLAUDE.md", "-I -m ledger_engine", "ledger_engine.mirror.core.schema > ../contracts/mirror-ddl.sql",
-          "a generator run under -I, not the engine process (S0057: the engine itself never runs under -I)"),
     Allow("engine/CLAUDE.md", "-I -m ledger_engine", "ledger_engine.protocol.schema > ../contracts/engine-protocol",
           "a generator run under -I, not the engine process (S0057: the engine itself never runs under -I)"),
     Allow("design/INVARIANTS.md", "unless acknowledged", "*(Reworded with the owner's approval, 2026-10-31, ADR-0067",

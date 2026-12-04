@@ -22,17 +22,29 @@ from typing import Final, Protocol
 from ledger_engine.fs.pathmodel import host
 from ledger_engine.fs.this_os import for_this_os
 from ledger_engine.ledger import contract, preview
+from ledger_engine.ledger.core import effect
 from ledger_engine.ledger.core.ledger_set import encode
-from ledger_engine.protocol.messages import Message, PreviewError, PreviewFile, PreviewParams, PreviewResult
+from ledger_engine.protocol.messages import (
+    Message,
+    PreviewDelta,
+    PreviewEntry,
+    PreviewError,
+    PreviewFile,
+    PreviewParams,
+    PreviewPosting,
+    PreviewResult,
+    PreviewSplice,
+)
 from ledger_engine.protocol.rebuild import Publisher
 from ledger_engine.protocol.recovery import BadParamsError, app_local_data_of
 from ledger_engine.protocol.save import app_cache_of, engine_build
 
 TABLE: Final = "engine.preview"
 TYPE_CHARS: Final = 128  # `PreviewError.type`
-TABLE_VERSION: Final = 3  # 1 (S0116): the baseline, the producer, the contract's prepare, the re-check; 2 (S0118):
+TABLE_VERSION: Final = 4  # 1 (S0116): the baseline, the producer, the contract's prepare, the re-check; 2 (S0118):
 # a `not_fresh` answer carries the generation's stamp of this ledger as the rebuild's hint; 3 (S0192 round 1, F1): a
-# load's `reason` by its protocol name (`LOAD_REASONS`), in the answer and the decision alike
+# load's `reason` by its protocol name (`LOAD_REASONS`), in the answer and the decision alike; 4 (S0235): the plan's
+# effect (protocol v3), its counts in the decision (`net_effect`, `entries`: how many, never what)
 LOAD_REASONS: Final[dict[str, str]] = {
     "encrypted": "encrypted",
     "not-reached": "not_reached",
@@ -69,20 +81,58 @@ def _detail(r: contract.Refused) -> str:
     return r.detail
 
 
+def _file(f: contract.PlannedFile) -> PreviewFile:
+    splices = [PreviewSplice(start=s.start, end=s.end, old=s.old, new=s.new, at=s.at) for s in f.splices]
+    return PreviewFile(path=f.path, pre=f.pre, post=f.post, text=f.text, pre_size=f.pre_size, splices=splices)
+
+
+def _entry(e: effect.Added) -> PreviewEntry:
+    return PreviewEntry(
+        change="added",
+        key_digest=e.key_digest,
+        content_hash=e.content_hash,
+        date=e.date.isoformat(),
+        flag=e.flag,
+        payee=e.payee,
+        narration=e.narration,
+        tags=list(e.tags),
+        links=list(e.links),
+        postings=[PreviewPosting(account=p.account, amount=p.amount, commodity=p.commodity) for p in e.postings],
+        old=None,
+    )
+
+
+def _effect(p: contract.Prepared) -> tuple[list[PreviewDelta], list[PreviewEntry] | None]:
+    """A prepared plan's effect (version 3). The preview always gives prepare the generation's balances, so a plan
+    without its `net_effect` is a fault of ours, never answered as "no change" (INV-22)."""
+    if p.net_effect is None:
+        msg = "a prepared plan without its net effect"
+        raise ValueError(msg)
+    net = [PreviewDelta(account=d.account, commodity=d.commodity, delta=d.delta) for d in p.net_effect]
+    return net, None if p.entries is None else [_entry(e) for e in p.entries]
+
+
 def result_of(a: preview.Answer) -> PreviewResult:
     p, r = a.prepared, a.refused
+    net, entries = ([], None) if p is None else _effect(p)
     return PreviewResult(
         outcome=a.outcome,
-        files=[]
-        if p is None
-        else [PreviewFile(path=f.path, pre=f.pre, post=f.post, text=f.text, pre_size=f.pre_size) for f in p.files],
+        files=[] if p is None else [_file(f) for f in p.files],
         fingerprint=encode(p.fingerprint).decode("ascii")
         if p is not None
         else (None if a.hint is None else encode(a.hint).decode("ascii")),
         new_errors=[]
         if p is None
         else [
-            PreviewError(key=e.key, type=e.type[:TYPE_CHARS], message=e.message, path=_abs(e.path), line=_line(e.line))
+            PreviewError(
+                key=e.key,
+                type=e.type[:TYPE_CHARS],
+                message=e.message,
+                path=_abs(e.path),
+                line=_line(e.line),
+                account=e.account or None,
+                date=None if e.date is None else e.date.isoformat(),
+            )
             for e in p.new_errors
         ],
         errors=0 if p is None else p.errors,
@@ -92,6 +142,8 @@ def result_of(a: preview.Answer) -> PreviewResult:
         detail=None if r is None else _detail(r),
         line=None if r is None else _line(r.line),
         stale=a.stale,
+        net_effect=net,
+        entries=entries,
     )
 
 
@@ -117,6 +169,8 @@ def run(params: Message, ctx: PreviewJob) -> Message:
         "step": out.step,
         "reason": out.reason,
         "stale": out.stale,
+        "net_effect": len(out.net_effect),
+        "entries": None if out.entries is None else len(out.entries),
     }
     ctx.decide(TABLE, TABLE_VERSION, inputs, a.outcome)
     return out

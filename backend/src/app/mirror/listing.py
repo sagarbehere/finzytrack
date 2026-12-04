@@ -8,16 +8,17 @@ every **transaction filter** (dates, flag, payee, narration, tags, links, docume
 shared-layer §5 "Every filter selects transactions", v0.3's `transaction_id IN (SELECT … FROM postings WHERE <all
 posting filters>)`. A selected transaction keeps all its postings.
 
-**A transaction is told apart** by its `transaction_id`, its content hash (`transaction_content_hash`) **and** its
-metadata (`transaction_metadata_json`, which holds the entry's file and line), never by the id alone: two
-transactions may share an id (BL-0059: a repeated legacy `id` or import key), and grouping by the id would merge them
-and sum one the filter did not select. The metadata alone is not enough either: a `pad` with an `id:` that pads two
-currencies makes one padding transaction per currency with the same id and the same metadata, told apart by their
-content (S0231 fix round 1, F1). Stated limit: two transactions alike in all three (the same id, metadata and content:
-date, payee, narration, and the amount and account the content hash reads) are one here; the mirror's own
-transaction ordinal is BL-0388. A page's row is named by one of its postings' `posting_id`
-(the first that matched, or, sorting by amount, the one with the largest amount): unique, and the same for the same
-filter and sort in one generation.
+**A transaction is told apart** by the mirror's `transaction_ordinal` (its position in the load, the same on each of
+its postings; S0234, BL-0388), never by its `transaction_id`: two transactions may share an id (BL-0059: a repeated
+legacy `id` or import key), and grouping by the id would merge them and sum one the filter did not select. Neither the
+content hash nor the metadata settles it: a `pad` with an `id:` padding two currencies makes two transactions with one
+id and one metadata (S0231 F1), and a plugin can make two alike in id, content hash and metadata that differ in a leg
+(S0231's stated limit, removed by the ordinal). A page's row is named by one of its postings' `posting_id` (the first
+that matched, or, sorting by amount, the one with the largest amount): unique, and the same for the same filter and
+sort in one generation.
+
+**Unbalanced** (S0234, BL-0389): the `unbalanced` filter selects the transactions the mirror marks
+(`transaction_unbalanced_json`, set from Beancount's own balance error), never a verdict of ours.
 
 **Text** matches anywhere, ignoring the case of ASCII letters (SQLite's `LIKE`; stated limit: `É` and `é` differ),
 with `%` and `_` taken literally (`LIKE … ESCAPE '\\'`, every value bound). `text` searches the payee, the narration
@@ -42,10 +43,12 @@ significant digits a bound may compare inexactly); a total is summed by the call
 
 from __future__ import annotations
 
+import json
 import sqlite3
 from collections.abc import Sequence
-from dataclasses import dataclass
-from typing import Final, Literal
+from dataclasses import dataclass, replace
+from decimal import Decimal
+from typing import Final, Literal, cast
 
 from app.domain.text import UntrustedText
 from app.mirror.files import NotAMirrorError, require_table
@@ -56,6 +59,7 @@ __all__ = [
     "PAYEE_KEY_CHARS",
     "AccountRow",
     "Docs",
+    "Off",
     "PostingAmount",
     "PostingRow",
     "Sort",
@@ -67,6 +71,7 @@ __all__ = [
     "posting_amounts",
     "transaction_count",
     "transactions_page",
+    "unbalanced_count",
 ]
 
 PAYEE_KEY_CHARS: Final = 200
@@ -111,6 +116,7 @@ class TxnFilter:
     docs_count: int | None = None
     meta_key: str | None = None
     meta_value: str | None = None
+    unbalanced: bool = False
 
 
 @dataclass(frozen=True, slots=True)
@@ -139,6 +145,16 @@ class PostingRow:
 
 
 @dataclass(frozen=True, slots=True)
+class Off:
+    """One commodity an unbalanced transaction is off in, as the mirror holds it: Beancount's residual and tolerance as
+    decimal text."""
+
+    commodity: str
+    residual: str
+    tolerance: str
+
+
+@dataclass(frozen=True, slots=True)
 class TransactionRow:
     row_id: int
     key: Key
@@ -151,6 +167,8 @@ class TransactionRow:
     tags_json: UntrustedText
     links_json: UntrustedText
     document_count: int
+    key_digest: str | None
+    unbalanced: tuple[Off, ...] | None
     postings: tuple[PostingRow, ...]
 
 
@@ -206,10 +224,8 @@ _WRITTEN: Final = (
 )
 """A metadata value as the ledger writes it: an Amount (the mirror's `["10.50", "USD"]`) is `10.50 USD`, a boolean
 `TRUE` or `FALSE`, a number, date or text its own text (S0231 fix round 1, V1, V2)."""
-_IDENTITY_P: Final = "(p.transaction_id, p.transaction_content_hash, COALESCE(p.transaction_metadata_json, ''))"
-_IDENTITY_Q: Final = (
-    "SELECT q.transaction_id, q.transaction_content_hash, COALESCE(q.transaction_metadata_json, '') FROM m_postings q"
-)
+_IN_POSTING_META: Final = "p.transaction_ordinal IN (SELECT q.transaction_ordinal FROM m_postings q,"
+"""The start of "a posting of the same transaction has metadata that…" (the module's docstring: the ordinal)."""
 
 
 def _selection(f: TxnFilter, params: list[object]) -> str:
@@ -246,6 +262,8 @@ def _selection(f: TxnFilter, params: list[object]) -> str:
         bind("EXISTS (SELECT 1 FROM json_each(p.transaction_tags) j WHERE j.value = ?)", f.tag)
     if f.link is not None:
         bind("EXISTS (SELECT 1 FROM json_each(p.transaction_links) j WHERE j.value = ?)", f.link)
+    if f.unbalanced:
+        bind("p.transaction_unbalanced_json IS NOT NULL")
     if f.docs is not None:
         match f.docs:
             case "with":
@@ -262,7 +280,7 @@ def _selection(f: TxnFilter, params: list[object]) -> str:
             "(p.transaction_payee LIKE ? ESCAPE '\\' OR p.transaction_narration LIKE ? ESCAPE '\\'"  # noqa: S608 (fixed fragments, every value bound)
             " OR EXISTS (SELECT 1 FROM json_each(p.transaction_metadata_json) j"
             f" WHERE {_NOT_LOCATION} AND {_WRITTEN} LIKE ? ESCAPE '\\')"
-            f" OR {_IDENTITY_P} IN ({_IDENTITY_Q},"
+            f" OR {_IN_POSTING_META}"
             f" json_each(q.posting_metadata_json) j WHERE {_NOT_LOCATION} AND {_WRITTEN} LIKE ? ESCAPE '\\'))",
             pattern,
             pattern,
@@ -274,7 +292,7 @@ def _selection(f: TxnFilter, params: list[object]) -> str:
         values: tuple[object, ...] = (f.meta_key,) if f.meta_value is None else (f.meta_key, f.meta_value)
         bind(
             f"(EXISTS (SELECT 1 FROM json_each(p.transaction_metadata_json) j WHERE {_NOT_LOCATION} AND {match_sql})"  # noqa: S608 (fixed fragments, every value bound)
-            f" OR {_IDENTITY_P} IN ({_IDENTITY_Q},"
+            f" OR {_IN_POSTING_META}"
             f" json_each(q.posting_metadata_json) j WHERE {_NOT_LOCATION} AND {match_sql}))",
             *values,
             *values,
@@ -299,9 +317,9 @@ def _selection(f: TxnFilter, params: list[object]) -> str:
 
 
 def _selected(f: TxnFilter, sort: Sort, params: list[object]) -> str:
-    """A `WITH sel(ord, k, t, tid, chash, meta)` clause: each selected transaction's row (a posting id, the module's
-    docstring), its sort key as SQL compares it, the key's text a cursor carries, and the transaction's id, content
-    hash and metadata, which tell it apart."""
+    """A `WITH sel(ord, k, t, txn)` clause: each selected transaction's row (a posting id, the module's docstring), its
+    sort key as SQL compares it, the key's text a cursor carries, and the transaction's ordinal, which tells it
+    apart."""
     where = _selection(f, params)
     match sort:
         case "date":
@@ -316,10 +334,9 @@ def _selected(f: TxnFilter, sort: Sort, params: list[object]) -> str:
             inner = "p.posting_id AS ord, MAX(ABS(CAST(p.amount AS REAL))) AS k, p.amount AS t"
             outer = "COALESCE(k, 0.0) AS k, CASE WHEN k IS NULL THEN '0' ELSE t END AS t"
     return (
-        f"WITH g AS (SELECT {inner}, p.transaction_id AS tid, p.transaction_content_hash AS chash,"  # noqa: S608 (fixed fragments, every value bound)
-        f" p.transaction_metadata_json AS meta FROM m_postings p WHERE {where}"
-        " GROUP BY p.transaction_id, p.transaction_content_hash, p.transaction_metadata_json),"
-        f" sel AS (SELECT ord, {outer}, tid, chash, meta FROM g)"
+        f"WITH g AS (SELECT {inner}, p.transaction_ordinal AS txn FROM m_postings p WHERE {where}"  # noqa: S608 (fixed fragments, every value bound)
+        " GROUP BY p.transaction_ordinal),"
+        f" sel AS (SELECT ord, {outer}, txn FROM g)"
     )
 
 
@@ -341,6 +358,11 @@ def transaction_count(con: sqlite3.Connection, f: TxnFilter) -> int:
     sql = _selected(f, "date", params) + " SELECT COUNT(*) FROM sel"  # noqa: S608 (fixed fragments, every value bound)
     ((count,),) = _run(con, sql, params)
     return _int(count)
+
+
+def unbalanced_count(con: sqlite3.Connection, f: TxnFilter) -> int:
+    """How many of the transactions the filter selects the mirror marks unbalanced."""
+    return transaction_count(con, replace(f, unbalanced=True))
 
 
 def transactions_page(
@@ -414,34 +436,32 @@ POSTING_COLUMNS: Final = (
     "posting_id, transaction_id, transaction_content_hash, transaction_date, transaction_flag,"
     " transaction_payee, transaction_narration, transaction_tags, transaction_links, document_count, account,"
     " account_kind, amount, currency, cost_amount, cost_currency, cost_date, cost_label, price_amount,"
-    " price_currency, posting_metadata_json, transaction_metadata_json"
+    " price_currency, posting_metadata_json, transaction_ordinal, transaction_key_digest, transaction_unbalanced_json"
 )
 
 
 def _blocks(con: sqlite3.Connection, keys: Sequence[tuple[int, Key]]) -> tuple[TransactionRow, ...]:
     """The transactions of `keys` (a posting id of each, its sort key), in that order, each with all its postings in
-    written order: the postings with the named posting's transaction id, content hash and metadata (two scans)."""
+    written order: the postings with the named posting's transaction ordinal (two scans)."""
     if not keys:
         return ()
     marks = ", ".join("?" for _ in keys)
-    named: dict[int, tuple[str, str, str | None]] = {}
-    sql = (
-        "SELECT posting_id, transaction_id, transaction_content_hash, transaction_metadata_json"  # noqa: S608 (fixed fragments, every value bound)
-        f" FROM m_postings WHERE posting_id IN ({marks})"
-    )
-    for posting_id, tid, chash, meta in _run(con, sql, [o for o, _ in keys]):
-        named[_int(posting_id)] = (_text(tid), _text(chash), _opt_text(meta))
-    ids = sorted({tid for tid, _, _ in named.values()})
-    found: dict[tuple[str, str, str | None], list[tuple[object, ...]]] = {}
-    sql = f"SELECT {POSTING_COLUMNS} FROM m_postings WHERE transaction_id IN ({', '.join('?' for _ in ids)})"  # noqa: S608 (fixed fragments, every value bound)
-    for row in _run(con, sql + " ORDER BY posting_id", ids):
-        found.setdefault((_text(row[1]), _text(row[2]), _opt_text(row[21])), []).append(row)
+    named: dict[int, int] = {}
+    sql = f"SELECT posting_id, transaction_ordinal FROM m_postings WHERE posting_id IN ({marks})"  # noqa: S608 (fixed fragments, every value bound)
+    for posting_id, ordinal in _run(con, sql, [o for o, _ in keys]):
+        named[_int(posting_id)] = _int(ordinal)
+    ordinals = sorted(set(named.values()))
+    found: dict[int, list[tuple[object, ...]]] = {}
+    sql = f"SELECT {POSTING_COLUMNS} FROM m_postings WHERE transaction_ordinal IN ({', '.join('?' for _ in ordinals)})"  # noqa: S608 (fixed fragments, every value bound)
+    for row in _run(con, sql + " ORDER BY posting_id", ordinals):
+        found.setdefault(_int(row[21]), []).append(row)
     return tuple(_block(o, k, found[named[o]]) for o, k in keys if o in named and named[o] in found)
 
 
 def _block(row_id: int, key: Key, rows: list[tuple[object, ...]]) -> TransactionRow:
     first = rows[0]
     _, tid, chash, date, flag, payee, narration, tags, links, docs = first[:10]
+    key_digest, unbalanced = first[22:24]
     return TransactionRow(
         row_id=row_id,
         key=key,
@@ -454,6 +474,8 @@ def _block(row_id: int, key: Key, rows: list[tuple[object, ...]]) -> Transaction
         tags_json=UntrustedText(_text(tags)),
         links_json=UntrustedText(_text(links)),
         document_count=_int(docs),
+        key_digest=_opt_text(key_digest),
+        unbalanced=_mark(unbalanced),
         postings=tuple(
             PostingRow(
                 account=UntrustedText(_text(r[10])),
@@ -483,8 +505,7 @@ def posting_amounts(
     sql = _selected(f, "date", params)
     sql += (
         " SELECT COALESCE(p.account_kind, p.account_type), p.currency, p.amount FROM m_postings p JOIN sel"
-        " ON p.transaction_id = sel.tid AND p.transaction_content_hash = sel.chash"
-        " AND p.transaction_metadata_json IS sel.meta WHERE p.amount IS NOT NULL"
+        " ON p.transaction_ordinal = sel.txn WHERE p.amount IS NOT NULL"
     )
     if account is not None:
         if subtree:
@@ -560,6 +581,25 @@ def _int(value: object) -> int:
     if not isinstance(value, int) or isinstance(value, bool):
         raise _bad(value)
     return value
+
+
+def _mark(value: object) -> tuple[Off, ...] | None:
+    """The mirror's unbalanced mark (`[{commodity, residual, tolerance}]`, the engine's `rows.unbalanced_marks`)."""
+    if value is None:
+        return None
+    try:
+        items: object = json.loads(_text(value), parse_float=Decimal)
+    except ValueError as e:
+        raise _bad(value) from e
+    if not isinstance(items, list):
+        raise _bad(items)
+    out: list[Off] = []
+    for item in cast("list[object]", items):
+        if not isinstance(item, dict):
+            raise _bad(item)
+        fields = cast("dict[str, object]", item)
+        out.append(Off(_text(fields.get("commodity")), _text(fields.get("residual")), _text(fields.get("tolerance"))))
+    return tuple(out)
 
 
 def _key(value: object, sort: Sort) -> Key:

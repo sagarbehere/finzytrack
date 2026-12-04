@@ -135,14 +135,19 @@ def test_every_operation_through_the_dispatcher_on_a_demo_copy_with_the_real_eng
 @pytest.mark.cap("CAP-TXN-QUERY")
 def test_the_list_reads_agree_with_the_published_mirror(user: main.UserContainer) -> None:
     """S0231: on the demo copy, `accounts.list` gives every declared account, `transactions.list` pages through every
-    transaction once (its `total` the mirror's count of transactions) and `transactions.totals` counts the same."""
+    transaction once (its `total` the mirror's count of transactions) and `transactions.totals` counts the same.
+    S0234: every block a hand-written entry makes carries its key digest (the demo has no `pad` and no plugin), the
+    transactions are counted by the mirror's ordinal, and the demo has no unbalanced transaction."""
     key = user.current_workspace().key
     assert key is not None
     [[declared, transactions]] = call(
         user,
         "query.sql",
         key,
-        {"sql": "SELECT (SELECT COUNT(*) FROM r_accounts), (SELECT COUNT(DISTINCT transaction_id) FROM r_postings)"},
+        {
+            "sql": "SELECT (SELECT COUNT(*) FROM r_accounts),"
+            " (SELECT COUNT(DISTINCT transaction_ordinal) FROM r_postings)"
+        },
     ).envelope.data.rows
     accounts: list[str] = []
     payload: dict[str, Any] = {"limit": 1000}
@@ -155,13 +160,20 @@ def test_the_list_reads_agree_with_the_published_mirror(user: main.UserContainer
     assert len(accounts) == declared
     assert accounts == sorted(accounts)
     seen = 0
+    digests: set[str | None] = set()
     payload = {"limit": 1000}
     while True:
         answer = call(user, "transactions.list", key, payload).envelope
         seen += len(answer.data.items)
-        assert answer.data.total == transactions  # the demo has no shared id
+        digests |= {b.key_digest for b in answer.data.items}
+        assert all(b.unbalanced is None for b in answer.data.items)
+        assert answer.data.total == transactions
         if answer.data.next_cursor is None:
             break
         payload = {"limit": 1000, "cursor": answer.data.next_cursor}
     assert seen == transactions
-    assert call(user, "transactions.totals", key, {}).envelope.data.transactions == transactions
+    # none missing; two entries written alike share one (the key leaves the place out, `entry_keys`)
+    assert all(d is not None and len(d) == 64 for d in digests)
+    assert len(digests) > transactions * 0.99
+    totals = call(user, "transactions.totals", key, {}).envelope.data
+    assert (totals.transactions, totals.unbalanced) == (transactions, 0)

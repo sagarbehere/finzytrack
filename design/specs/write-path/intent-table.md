@@ -4,7 +4,7 @@
 
 What each ledger-writing mutator may change. Column meanings and rules: [README.md](README.md). Edit `intent-table.toml`, then run `python3 scripts/gen_intent_table.py`.
 
-50 mutators: 28 decided, 22 draft; kinds 12 add, 15 change-one, 23 many; 15 with no old-app counterpart.
+51 mutators: 28 decided, 23 draft; kinds 13 add, 15 change-one, 23 many; 16 with no old-app counterpart.
 
 ## Summary
 
@@ -26,6 +26,7 @@ What each ledger-writing mutator may change. Column meanings and rules: [README.
 | `doc.account-attach` | add | POST /api/documents/account | insert | decided | M4 |
 | `doc.account-detach` | change-one | DELETE /api/documents/account | delete | decided | M4 |
 | `doc.documents-option` | add | internal (ensure_documents_option, before the first document write) | option_line | decided | M3 |
+| `txn.add` | add | n/a | insert | draft | M2 |
 | `txn.edit` | change-one | PUT /api/ledger/transactions (one transaction) | replace | decided | M5 |
 | `txn.bulk-edit` | many | PUT /api/ledger/transactions (several transactions) | replace; replace_token | decided | M5 |
 | `txn.delete` | change-one | DELETE /api/ledger/transactions | delete | decided | M5 |
@@ -318,6 +319,22 @@ What each ledger-writing mutator may change. Column meanings and rules: [README.
 - **Status:** decided
 - **Milestone:** M3
 - **ADRs:** ADR-0009; ADR-0017
+
+### `txn.add`
+
+- **Capabilities:** CAP-AI-LEDGER-WRITES
+- **Kind of edit:** add
+- **Old endpoint:** n/a
+- **Edits:** insert
+- **Files:** the routed insert file (Fava `insert-entry` options, else the root's end)
+- **Intended change:** exactly one transaction added, built from the request (`ledger_engine.ledger.core.txn_add`): its date, flag, payee if given, narration, tags, links and postings (account, and the amount as written with its commodity, or neither for the one leg Beancount fills in); Beancount's parse of the text is exactly the request; no metadata, cost or price
+- **Metadata written:** —
+- **The preview may list (never a refusal, ADR-0067):** ValidationError on the new transaction (it does not balance, or names an account not open on its date); BalanceError on a `balance` assertion of an account it posts to, or of a `pad` it changes
+- **Refused when:** grammar: an account, commodity, amount, tag or link Beancount does not read back as the request; policy: a control character, line end or separator in the payee or narration; more than one leg without an amount; an amount without its commodity; policy: a ledger whose root names are not Beancount's defaults (BL-0402); user-choice: an account the ledger does not know (INV-15; the operation's check against the mirror, BL-0400)
+- **v0.3 oracle expectation:** none: no old endpoint (v0.3 had no single-transaction add)
+- **Status:** draft
+- **Milestone:** M2
+- **ADRs:** ADR-0009; ADR-0067; ADR-0073
 
 ### `txn.edit`
 

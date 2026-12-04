@@ -110,14 +110,16 @@ class Reader:
 
     def posting_amounts(
         self, f: TxnFilter, account: str | None, subtree: bool
-    ) -> tuple[tuple[PostingAmount, ...], tuple[PostingAmount, ...] | None, int] | MirrorUnavailable:
+    ) -> tuple[tuple[PostingAmount, ...], tuple[PostingAmount, ...] | None, int, int] | MirrorUnavailable:
         """What `transactions.totals` sums (`listing.posting_amounts`): every posting of the selected transactions,
-        those in `account` when one is given (else None), and how many transactions are selected."""
+        those in `account` when one is given (else None), how many transactions are selected, and how many of them
+        the mirror marks unbalanced."""
         return self._read(
             lambda m: (
                 listing.posting_amounts(m.con, f, None, subtree=False),
                 None if account is None else listing.posting_amounts(m.con, f, account, subtree=subtree),
                 listing.transaction_count(m.con, f),
+                listing.unbalanced_count(m.con, f),
             )
         )
 
