@@ -9383,7 +9383,7 @@
             "name": "change_id",
             "required": true,
             "schema": {
-              "pattern": "^[0-9a-z][0-9a-z-]{0,63}$",
+              "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-7[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$",
               "title": "Change Id",
               "type": "string"
             }

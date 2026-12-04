@@ -50,9 +50,16 @@ Written at base 23cde439 before any edit (PROCESS.md §3 step 2), after `orient`
 - **`changes.get`'s caps for agents only** (agent; SR3-1): 100 entries and 1 MiB of entries' JSON a part, from `entry_offset`; the window keeps every entry (ChangeView's table needs them). An entry over 1 MiB by itself is passed with nothing answered (`entries_truncated: "bytes"`, `entries_next` past it), as `query.sql` answers no row it cannot fit; the rest of the record is bounded by the ledger's texts (BL-0393's class).
 - **`TRAIL_UNREADABLE`** (agent; new code): class `unavailable`, retryable (a descriptor or an I/O error just now may pass), generic words (IMP-0078): "Finzytrack could not read its activity list." / "Try again in a moment. If it keeps happening, restart Finzytrack."
 - **Outside rows only from proven evidence** (agent): a break is looked for only at an applied record (the save's gate proved its `pre_sha`); an `unknown`/`pending` change leaves its file at either sha; `uncertain` when a record that cannot be read lies between or has no time at all.
-- **`account` exactly, no subtree** (agent; the meta-tests' concept counter at the first hand-off commit): §3.2 names `account` only; a subtree match tested account names with `startswith`, a second home of the account grammar (EP-23). Dropped; a subtree filter, if S-U2 wants one, goes through the engine's grammar or the mirror's SQL.
+- **`account` exactly, no subtree** (agent; the meta-tests' concept counter at the first hand-off commit): §3.2 names `account` only; my subtree match tested account names with `startswith`, a second home of the account grammar (EP-23). Corrected reason (round 1, L1): the mirror already matches subtrees (`transactions.list`'s `account_match: subtree` SQL), so a subtree filter resolves the subtree's names there and exact-matches the record's accounts: **BL-0414**, consumer S-U2's Activity filter.
 - **No index** (agent; §3.2 "an index only if the scan measures slow"): measured on this Mac with the real `TrailFiles` (scratchpad `s0240/measure_scan.py`): 100 changes 11 ms, 1000 one-entry changes 60 ms, 1000 forty-entry changes 245 ms, scan, timeline and one page together.
 - **`changes.list` rows hold counts, not lists** (agent): the guard flag is `breaks_reconciled` as a count (null: not checked), the entries a count, the net effect its first 20 lines (`MAX_ROW_DELTAS`) and `net_effect_more`; the details are `changes.get`'s.
+
+- **Round 1: the outside-change rule rewritten as one rule set** (the orchestrator, EP-30: "a rethink, not patches"): an applied record is a proof (`{post_sha}`); a change that cannot be told adds its `post_sha` only from a reachable `pre_sha`; a not-applied change changes nothing; a break is an applied record whose `pre_sha` is none of the reachable shas, named after the last applied change; any change with no place (its record cannot be read) makes every outside row `uncertain`; before a file's first proof nothing is excluded. Two of my own round-0 tests changed with the rule: `test_a_first_change_that_cannot_be_told_starts_the_chain_at_either_sha` became `test_before_a_files_first_proof_nothing_is_excluded`, and `test_a_record_that_cannot_be_read_outside_the_gap_leaves_it_certain` became `test_a_record_that_cannot_be_read_anywhere_makes_every_outside_change_uncertain` (an unreadable record has no place, so "outside the gap" cannot be known).
+- **Round 1: the order is the trail's `seq`** (the orchestrator's ruling on V2): the save job gives `seq` = one more than the highest readable pending record's (read once per workspace per session with the trail's scan, then remembered in `ChangeMemory`, at most 64 workspaces); a trail that cannot be read to number a change refuses the apply (`TRAIL_UNAVAILABLE`, nothing saved). The list orders by `seq`; changes with no place are listed above, by their record file's time. Time is for display and `since`/`until`. A record without `seq` reads `Unreadable` (format 1 kept, as S0239 did; none exists outside tests).
+- **Round 1: change ids take a uuid7's shape on write, read and scan** (RT-3): the scan lists no other name, and the writer refuses any other id so that no record is written the list would not find; the workspace key keeps the old name rule (`valid_name`). The applies tests' rig makes uuid7-shaped ids (`UuidIds`).
+- **Round 1: an entry's digests are matched while each record is read, only when `entry` is asked** (V3): `Summary.names_entry`; no row holds an entry's digests.
+- **Round 1: times at the calendar's edge** (DS V-4, RT-1): the codec refuses a record's time with no instant in UTC; a file time outside the calendar reads as none; `since`/`until` must be instants in UTC (else `VALIDATION_FAILED`); `_time_text` answers "" for one it cannot convert.
+- **Note for S-U2** (round 1, the orchestrator): "Mark all reviewed" on a filtered set includes the unreadable rows every filter lists; S-U2 must leave them out of the batch, or say so.
 
 ## Hand-off (PROCESS.md §3 step 4; ADR-0057)
 - **Checks that accept, tag or refuse, each with its must-not-pass test:**
@@ -72,5 +79,38 @@ Written at base 23cde439 before any edit (PROCESS.md §3 step 2), after `orient`
 - **Stated limits:** names of another shape in the activity folder are not changes; a file named by two spellings of its path is two chains; an outside edit after the last change shows once the next change exists; find by entry finds only entries a record lists; a change still queued (no record yet) appears once its job writes its record (`changes.get` tells it meanwhile); the scan reads every record on each call, bounded by BL-0410's bound (not built: records accumulate only on test copies until S-W2); an entry over 1 MiB is not answered to an agent; the rest of an agent's record answer is bounded by the ledger's texts (BL-0393).
 
 ## Verifier
+- Round 1, head baeb8bf3: verifier FAIL (V1 High; V2, V3 Medium; V5, L1-L3 Low); data-safety red team FAIL (DS V-1 High = V1; DS V-2 High; DS V-3 Medium = V2; DS V-4 Low); security red team PASS WITH FINDINGS (RT-1 Medium = DS V-4; RT-2, RT-3, RT-4 Low). One fix round (the orchestrator's dispositions); a fresh round follows. The tables summarise the orchestrator's relay.
+
+Verifier:
+
+| ID | Severity | Class | Disposition |
+|---|---|---|---|
+| V1 | High | a | An unreadable record before an unknown or pending change in the same gap was lost (the chain's index reset by the unknown change), so the outside row was certain. The rule set rewritten (Decisions); every outside row is uncertain while a change has no place: `test_v1_a_record_that_cannot_be_read_before_one_that_cannot_be_told_keeps_the_break_uncertain` (unknown, pending). |
+| V2 | Medium | a | Ordering by the clock: a clock stepped back between two saves made a false certain outside row. Ordered by `seq` (Decisions): `test_the_order_is_the_trails_never_the_clock`, `test_each_apply_takes_the_next_place_in_the_trail`, `test_after_a_restart_the_next_place_follows_the_trails_highest`, `test_a_trail_that_cannot_be_read_to_number_the_change_saves_nothing`, `test_the_place_is_given_in_the_save_job_one_at_a_time`. |
+| V3 | Medium | c | Every row held its entries' digests (about 35 MB at 250×1000 entries). Matched while each record is read, only when asked: `test_whether_a_change_names_the_entry_asked_for_is_told_while_it_is_read`, `test_the_entry_asked_reaches_the_trails_read`; the measurements in §3.2 and BL-0410. |
+| V5 | Low | a | With an unknown change whose `pre_sha` shows the edit, the row named it as `last_change`; now the last applied change: `test_v5_an_edit_seen_by_a_change_that_cannot_be_told_names_the_last_applied_change`. |
+| L1 | Low | d | The journal's reason for dropping subtree was wrong (the mirror matches subtrees): corrected; **BL-0414**. |
+| L2 | Low | c | No test held the assistant to the agents' cap (mutant M13 lived): `test_the_assistant_gets_the_entry_cap_like_an_agent`. |
+| L3 | Low | d | §3.2's "Finding changes" line and BL-0409's row named `date_from`/`date_to`: now `since`/`until`. |
+
+Data-safety red team:
+
+| ID | Severity | Class | Disposition |
+|---|---|---|---|
+| DS V-1 | High | a | = V1 (rt1). |
+| DS V-2 | High | a | An unknown or pending change's `post_sha` was added whatever its `pre_sha`, hiding a real editor's edit (rt5: apply, edit, apply and a crash before the outcome, apply: no outside row). Its `post_sha` joins only from a reachable `pre_sha`: `test_ds_v2_a_change_that_cannot_be_told_adds_its_post_only_from_a_reachable_pre`, `test_rt2_a_change_that_cannot_be_told_whose_pre_breaks_the_chain_still_shows_the_outside_change`, real engine `test_rt5_an_editors_edit_before_a_change_that_cannot_be_told_is_still_shown`. |
+| DS V-3 | Medium | a | = V2 (rt3). |
+| DS V-4 | Low | e | A time at the calendar's edge in one record made the whole list `INTERNAL` (rt4). The codec refuses such times, a file time outside the calendar reads as none, the inputs must be instants: `test_a_pending_record_of_another_shape_is_unreadable` (+2), `test_a_time_at_the_calendars_edge_is_that_changes_own_row`, `test_a_modification_time_outside_the_calendar_is_no_time_never_a_failure` (2), `test_an_input_outside_the_contract_is_refused_before_the_trail_is_read` (+2). |
+
+Security red team:
+
+| ID | Severity | Class | Disposition |
+|---|---|---|---|
+| RT-1 | Medium | e | = DS V-4. |
+| RT-2 | Low | c | The scan's cost at the stated bound: measured and recorded (§3.2, BL-0410's must-do); the digests no longer held (V3). |
+| RT-3 | Low | c | A planted file name reached an agent as a change id: ids take a uuid7's shape on write, read and scan: `test_names_that_are_not_ours_are_not_changes` (+3 planted), `test_a_change_id_not_of_the_apps_shape_is_never_written`. |
+| RT-4 | Low | d | `changes_get`'s 1 MiB is the JSON counted, not the bytes sent (about 2.2 times for control-character text): stated in §4.2. |
+
+- The reviewers' pure repros (`s0240v/test_v_attacks.py`, `s0240rt/.../test_rt_activity.py`) pass on the fix (10 of 10). The bound re-measured on the fix: 250 records of 1000 entries (103 MB), 1.29 s, peak about 35.7 MB (one record decoded), 0.8 MB held after the scan.
 
 ## Retro

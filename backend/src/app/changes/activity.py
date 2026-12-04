@@ -4,10 +4,14 @@ in the timeline", §5 paging, §6 Activity; ADR-0073 decision 3; INV-13, INV-22;
 `timeline` puts the trail's changes (`app.workspaces.applies.Listed`) newest first and derives the outside rows;
 `select` applies the filters; `page` cuts one page by its keyset. Nothing here reads a file or the clock.
 
-**The order:** a change's time (its pending record's, else its outcome's, else its record file's modification time for
-a record that cannot be read; none sorts oldest), then its change id. Each line's key is `(time, change id, slot)`, the
-time as fixed-width UTC text, slot 1 for a change and 0 for the outside row just below it, so every key is unique and
-bounded (a change id is at most 64 characters): the cursor stays within the decoder's cap.
+**The order** (S0240 round 1, the orchestrator's ruling on V2: never the clock, which can step back): the changes
+whose pending record reads, by their place in the trail (`seq`, given by the save jobs, which run one at a time), then
+the changes with no place (a pending record that cannot be read, or none), newest first by their record file's time and
+listed above the others, since they could stand anywhere. Each line's key is `(group, order, change id, slot)`: group 0
+for a placed change and its order its `seq` as fixed-width digits, group 1 for one with no place and its order the
+file's time as fixed-width UTC text; slot 1 for a change and 0 for the outside row just below it. Every key is
+unique and bounded (a change id is a uuid7's 36 characters), so the cursor stays within the decoder's cap. The time
+(`at`) is for display and for `since`/`until` only.
 
 **The filters** combine with AND: `account` (one of the record's accounts, exactly: a parent is not its children; a
 subtree match would test account names by hand, which the concept counter gives to the engine's grammar alone),
@@ -18,15 +22,23 @@ two entries written alike share both, so a client is never told "the" change whe
 pending record cannot be read, or is missing, is listed under every filter** (it might match: INV-22, S0238's rule
 "every read error is its own outcome, never 'absent'").
 
-**Outside changes** (derived, never written): per file path, in time order, the SHA-256 the file may have after the
-records so far: after an `applied` change its `post_sha`; after a change that cannot be told (`unknown`, `pending`)
-its `pre_sha` or its `post_sha`, added to what it may have had; after a `not_applied` one what it had. Only an
-`applied` record's `pre_sha` is proven (the save's gate checked the file was at it), so only there is a break looked
-for: a `pre_sha` the file could not have had is an "Outside change, no Undo" row just below that change, naming each
-such file and the change that last left it. The row is `uncertain` when a change whose record cannot be read lies
-between (its change may be the difference), or has no time at all (it could stand anywhere). Outside rows are listed
-when no filter but `since`/`until` is set, by their later change's time. Stated limits: a file named by two spellings of
-its path is two chains; an edit made after the last change shows once the next change exists (§3.2).
+**Outside changes** (derived, never written), one rule set over each file's sha chain, in `seq` order:
+- **a proof:** an `applied` record proves its file was at its `pre_sha` before the save (the save's gate checked it)
+  and at its `post_sha` after; it starts the chain again: the shas the file may have are `{post_sha}`;
+- **a change that cannot be told** (`unknown`, `pending`): it may have saved, so its `post_sha` joins the shas the file
+  may have, but only when its `pre_sha` is one of them (it could not have saved from any other: its gate would have
+  refused); its `pre_sha` alone proves nothing (S0240 round 1, DS V-2: adding its `post_sha` whatever its `pre_sha`
+  hid a real editor's edit);
+- **a change not applied** leaves the file as it was;
+- **a break:** an applied record whose `pre_sha` is none of the shas the file may have since the last proof: every way
+  the recorded changes could have gone is excluded, so the file was changed outside Finzytrack. The row sits just below
+  that change and names each such file with the last applied change before it (S0240 round 1, V5);
+- **certain or not:** a change whose pending record cannot be read (or is missing) has no place and no files: it could
+  stand anywhere and have changed any file, so while the trail holds one, every outside row is `uncertain` (S0240
+  round 1, V1, DS V-1). Before a file's first proof nothing is excluded, so no row is derived.
+Outside rows are listed when no filter but `since`/`until` is set, by their later change's time. Stated limits: a file
+named by two spellings of its path is two chains; an edit made after the last change shows once the next change exists
+(§3.2).
 """
 
 from __future__ import annotations
@@ -50,9 +62,11 @@ __all__ = [
     "timeline",
 ]
 
-type Key = tuple[str, str, int]
+type Key = tuple[int, str, str, int]
 CHANGE: int = 1
 OUTSIDE: int = 0
+PLACED: int = 0
+UNPLACED: int = 1
 
 
 @dataclass(frozen=True, slots=True)
@@ -107,47 +121,47 @@ def outside_id(change_id: str) -> str:
 def _time_text(t: datetime | None) -> str:
     if t is None:
         return ""  # sorts before every time: oldest
-    u = t.astimezone(UTC)
+    try:
+        u = t.astimezone(UTC)
+    except (OverflowError, ValueError):  # a time at the calendar's edge (S0240 round 1, DS V-4): its own row, oldest
+        return ""
     return f"{u.year:04d}-{u.month:02d}-{u.day:02d}T{u.hour:02d}:{u.minute:02d}:{u.second:02d}.{u.microsecond:06d}"
 
 
 @dataclass(slots=True)
 class _Chain:
-    shas: frozenset[str]
+    shas: set[str]
     last: str
-    at: int
 
 
 def timeline(listed: Iterable[Listed]) -> list[Line]:
     """Every change, newest first, with the outside rows derived from the sha chains (the module's docstring)."""
-    ascending = sorted(listed, key=lambda c: (_time_text(c.order), c.change_id))
+    changes = list(listed)
+    placed = sorted(
+        (c for c in changes if c.seq is not None and c.summary is not None), key=lambda c: (c.seq, c.change_id)
+    )
+    unplaced = [c for c in changes if c.seq is None or c.summary is None]
+    blind = bool(unplaced)  # a change with no place could stand anywhere: no break is certain
+    lines = [Line((UNPLACED, _time_text(c.order), c.change_id, CHANGE), c.change_id, c.at, change=c) for c in unplaced]
     chains: dict[str, _Chain] = {}
-    unclear: list[int] = []
-    # a record that cannot be read and has no time could stand anywhere: every break may be its change
-    unplaced = any(c.order is None and c.summary is None for c in ascending)
-    lines: list[Line] = []
-    for i, c in enumerate(ascending):
-        text = _time_text(c.order)
-        lines.append(Line((text, c.change_id, CHANGE), c.change_id, c.at, change=c))
+    for c in placed:
+        order = f"{c.seq:020d}"
+        lines.append(Line((PLACED, order, c.change_id, CHANGE), c.change_id, c.at, change=c))
         s = c.summary
-        if s is None:
-            unclear.append(i)  # its files cannot be known
+        if s is None:  # pragma: no cover (placed changes have a summary)
             continue
         broken: list[OutsideFile] = []
-        uncertain = False
         for f in s.files:
             chain = chains.get(f.path)
-            if c.status == "applied" and chain is not None and f.pre_sha not in chain.shas:
-                broken.append(OutsideFile(f.path, chain.last))
-                uncertain = uncertain or unplaced or any(chain.at < u < i for u in unclear)
             if c.status == "applied":
-                chains[f.path] = _Chain(frozenset({f.post_sha}), c.change_id, i)
-            elif c.status in ("unknown", "pending"):
-                before = chain.shas if chain is not None else frozenset({f.pre_sha})
-                chains[f.path] = _Chain(before | {f.post_sha}, c.change_id, i)
+                if chain is not None and f.pre_sha not in chain.shas:
+                    broken.append(OutsideFile(f.path, chain.last))
+                chains[f.path] = _Chain({f.post_sha}, c.change_id)
+            elif c.status in ("unknown", "pending") and chain is not None and f.pre_sha in chain.shas:
+                chain.shas.add(f.post_sha)
         if broken:
-            out = Outside(tuple(broken), c.change_id, uncertain)
-            lines.append(Line((text, c.change_id, OUTSIDE), outside_id(c.change_id), c.at, outside=out))
+            out = Outside(tuple(broken), c.change_id, blind)
+            lines.append(Line((PLACED, order, c.change_id, OUTSIDE), outside_id(c.change_id), c.at, outside=out))
     lines.sort(key=lambda line: line.key, reverse=True)
     return lines
 
@@ -189,7 +203,7 @@ def _selects(line: Line, f: Filters) -> bool:
         and _account(s.accounts, f)
         and (f.client is None or f.client in (s.proposer.client, s.applier.client))
         and (f.reviewed is None or (reviewed is True) == f.reviewed)
-        and (f.entry is None or f.entry in s.digests)
+        and (f.entry is None or s.names_entry is True)
     )
 
 

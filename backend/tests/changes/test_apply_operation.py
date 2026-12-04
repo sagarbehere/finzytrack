@@ -10,6 +10,7 @@ caller's input refused, before any file is read.
 
 from __future__ import annotations
 
+import asyncio
 import dataclasses
 import json
 from dataclasses import dataclass, field
@@ -18,9 +19,13 @@ from pathlib import Path
 from typing import Any
 
 import pytest
+from anyio import to_thread
 
 from app.changes.operations import AGENT_MAX_ENTRIES, AGENT_MAX_ENTRY_BYTES, ChangeAnswer
 from app.domain.errors import DomainError
+from app.main import REGISTRY
+from app.ops.dispatcher import Dispatcher
+from app.ops.op import Caller
 from app.platform.engine import PreviewEntry
 from app.platform.errors import ErrorCode, error
 from app.platform.plans import PlanCaller
@@ -62,7 +67,9 @@ class FakeApplies:
         self.asked.append((key, change_id))
         return self.state
 
-    def listed(self, key: str) -> tuple[Listed, ...] | DomainError:  # pragma: no cover (`test_list_operation.py`)
+    def listed(  # pragma: no cover (`test_list_operation.py`)
+        self, key: str, entry: str | None = None
+    ) -> tuple[Listed, ...] | DomainError:
         raise AssertionError
 
 
@@ -310,3 +317,14 @@ def test_an_entry_offset_outside_the_contract_is_refused_before_any_read(rig: Ch
     status, code, _ = refusal(rig.request("changes.get", change_id=CID, entry_offset=bad))
     assert (status, code) == (422, "VALIDATION_FAILED")
     assert rig.applies.asked == []
+
+
+def test_the_assistant_gets_the_entry_cap_like_an_agent(rig: ChangesRig) -> None:
+    """S0240 round 1 (L2): every AI caller is capped, the built-in assistant too; only the window gets every entry."""
+    rig.applies.state = ChangeStatus(CID, "applied", None, pending(entries=entries(AGENT_MAX_ENTRIES + 1)))
+    dispatcher = Dispatcher(REGISTRY, rig.container, to_thread.run_sync, strict=True)
+    answer = asyncio.run(dispatcher.call("changes.get", K, {"change_id": CID}, Caller("assistant")))
+    change = answer.envelope.data.change
+    assert change is not None
+    assert change.entries is not None
+    assert (len(change.entries), change.entries_truncated) == (AGENT_MAX_ENTRIES, "entries")

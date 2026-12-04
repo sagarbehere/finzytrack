@@ -136,9 +136,24 @@ class FakeTrail:
         return read.pending, read.outcome
 
 
+def uuid_like(n: int) -> str:
+    """The rig's `n`th id in a uuid7's shape (the trail's change ids must have it: S0240 round 1, RT-3)."""
+    return f"0193a8f0-0000-7abc-8def-{n:012d}"
+
+
+class UuidIds:
+    def __init__(self) -> None:
+        self.n = 0
+
+    def new_id(self) -> str:
+        self.n += 1
+        return uuid_like(self.n)
+
+
 class ApplyRig(Rig):
     def __init__(self, tmp: Path) -> None:
         super().__init__(tmp)
+        self.services = dataclasses.replace(self.services, ids=UuidIds())
         self.trail = FakeTrail(self)
         self.memory = ChangeMemory()
         self.marked = mark(self.folder)
@@ -634,7 +649,7 @@ def test_an_apply_that_loses_the_claim_forgets_its_own_change(rig: ApplyRig) -> 
     rig.memory.queued(W1, "c-first")
     assert rig.plans.claim(W1, p.plan_id, "c-first") == "c-first"
     assert rig.apply(p) == Applied("c-first", "queued")
-    assert rig.memory.get(W1, "plan-2") is None  # the loser's own id (the rig's second id) is not kept
+    assert rig.memory.get(W1, uuid_like(2)) is None  # the loser's own id (the rig's second id) is not kept
 
 
 # -- S0238 round 1 ------------------------------------------------------------------------------------------------
@@ -850,14 +865,14 @@ def test_a_listed_change_keeps_what_activity_shows_and_finds_it_by() -> None:
     assert s.net_effect == REC.net_effect
     assert s.breaks == 1
     assert s.entries == 1
-    assert s.digests == frozenset({"d" * 64, "c" * 64})  # an entry's key digest and content hash
+    assert s.names_entry is None  # no entry asked for: none of its digests is held (S0240 round 1, V3)
     assert s.files == (FileChange("/L/main.bean", "a" * 64, "b" * 64),)
     unchecked = listed_of(
         ScannedChange(CID, pending(change_id=CID, breaks_reconciled=None, entries=None), None, False, AT), None
     )
     assert unchecked is not None
     assert unchecked.summary is not None
-    assert (unchecked.summary.breaks, unchecked.summary.entries, unchecked.summary.digests) == (None, None, frozenset())
+    assert (unchecked.summary.breaks, unchecked.summary.entries, unchecked.summary.names_entry) == (None, None, None)
 
 
 def test_the_time_of_a_change_is_its_records_else_its_outcomes_else_its_files() -> None:
@@ -896,3 +911,74 @@ def test_a_folder_that_cannot_be_read_never_lists_as_empty(rig: ApplyRig, tmp_pa
 
 def test_an_empty_trail_lists_nothing(rig: ApplyRig) -> None:
     assert rig.applies.listed(W1) == ()
+
+
+@pytest.mark.parametrize(
+    ("entry", "names"),
+    [("d" * 64, True), ("c" * 64, True), ("e" * 64, False)],
+    ids=["by key digest", "by content hash", "an entry it does not name"],
+)
+def test_whether_a_change_names_the_entry_asked_for_is_told_while_it_is_read(entry: str, names: bool) -> None:
+    row = listed_of(ScannedChange(CID, REC, None, False, AT), None, entry)
+    assert row is not None
+    assert row.summary is not None
+    assert row.summary.names_entry is names
+    unlisted = listed_of(ScannedChange(CID, pending(change_id=CID, entries=None), None, False, AT), None, entry)
+    assert unlisted is not None
+    assert unlisted.summary is not None
+    assert unlisted.summary.names_entry is False  # a record that lists no entry names none
+
+
+# -- S0240 round 1 (V2, the orchestrator's ruling): each change's place in the trail, given by its save job ---------
+
+
+def test_each_apply_takes_the_next_place_in_the_trail(rig: ApplyRig) -> None:
+    for expected in (1, 2):
+        p = rig.propose()
+        rig.script_saved()
+        out = rig.apply(p)
+        assert isinstance(out, Applied)
+        assert rig.trail.pending[out.change_id].seq == expected
+
+
+def test_after_a_restart_the_next_place_follows_the_trails_highest(rig: ApplyRig) -> None:
+    rig.trail.pending[uuid_like(90)] = pending(change_id=uuid_like(90), seq=41)
+    rig.trail.pending[uuid_like(91)] = pending(change_id=uuid_like(91), seq=7)
+    p = rig.propose()
+    rig.script_saved()
+    out = rig.apply(p)
+    assert isinstance(out, Applied)
+    assert rig.trail.pending[out.change_id].seq == 42
+
+
+def test_a_trail_that_cannot_be_read_to_number_the_change_saves_nothing(rig: ApplyRig) -> None:
+    class Blind(FakeTrail):
+        @override
+        def scan[T](self, workspace: str, keep: Callable[[ScannedChange], T]) -> tuple[T, ...] | Unreadable:
+            return Unreadable()
+
+    applies = dataclasses.replace(rig.applies, trail=Blind(rig))
+    p = rig.propose()
+    rig.script_saved()
+    out = applies.apply(W1, rig.ledger, p.plan_id, p.preview_hash, frozenset(), WINDOW)
+    assert code(out) == ErrorCode.TRAIL_UNAVAILABLE
+    assert rig.saves() == 0
+
+
+def test_the_place_is_given_in_the_save_job_one_at_a_time(rig: ApplyRig, tmp_path: Path) -> None:
+    """With the real trail files: two applies, then a new session's memory: the third continues the trail's places."""
+    app = tmp_path / "app-local-data"
+    app.mkdir()
+    applies = dataclasses.replace(rig.applies, trail=TrailFiles(AppFolder.of(app)))
+    places: list[int] = []
+    for n in range(3):
+        if n == 2:
+            applies = dataclasses.replace(applies, memory=ChangeMemory())
+        p = rig.propose()
+        rig.script_saved()
+        out = applies.apply(W1, rig.ledger, p.plan_id, p.preview_hash, frozenset(), WINDOW)
+        assert isinstance(out, Applied)
+        rows = applies.listed(W1)
+        assert isinstance(rows, tuple)
+        places = sorted(r.seq or 0 for r in rows)
+    assert places == [1, 2, 3]

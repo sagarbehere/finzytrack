@@ -273,7 +273,7 @@
         "description": "A change's id, as `changes.apply` answered it, and the first of its entries to answer (S0240: an agent reads a\nlarge change's entries a part at a time, from `entries_next`).",
         "properties": {
           "change_id": {
-            "pattern": "^[0-9a-z][0-9a-z-]{0,63}$",
+            "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-7[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$",
             "title": "Change Id",
             "type": "string"
           },

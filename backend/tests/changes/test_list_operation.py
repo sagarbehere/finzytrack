@@ -72,16 +72,17 @@ def listed(
         net_effect=tuple(PreviewDelta(f"Expenses:A{i:03d}", "USD", "1.00") for i in range(deltas)),
         breaks=breaks,
         entries=1,
-        digests=frozenset({"d" * 64}),
+        names_entry=None,
         files=(FileChange("/L/main.bean", sha(pre), sha(post)),),
     )
-    return Listed(cid(n), status, None, "readable", at, at, False, summary)  # pyright: ignore[reportArgumentType]
+    return Listed(cid(n), status, None, "readable", at, at, False, summary, n)  # pyright: ignore[reportArgumentType]
 
 
 @dataclass
 class FakeApplies:
     rows: tuple[Listed, ...] | DomainError = ()
     asked: list[str] = field(default_factory=lambda: [])
+    entries: list[str | None] = field(default_factory=lambda: [])
 
     def apply(  # pragma: no cover (not asked here)
         self,
@@ -97,8 +98,9 @@ class FakeApplies:
     def status(self, key: str, change_id: str) -> ChangeStatus | DomainError:  # pragma: no cover
         raise AssertionError
 
-    def listed(self, key: str) -> tuple[Listed, ...] | DomainError:
+    def listed(self, key: str, entry: str | None = None) -> tuple[Listed, ...] | DomainError:
         self.asked.append(key)
+        self.entries.append(entry)
         return self.rows
 
 
@@ -207,6 +209,8 @@ def test_the_filters_reach_the_list(rig: ListRig) -> None:
         pytest.param({"entry": "D" * 64}, id="an entry in upper case"),
         pytest.param({"entry": "d" * 63}, id="a short entry"),
         pytest.param({"since": "2026-12-04T10:00:00"}, id="a time with no zone"),
+        pytest.param({"since": "0001-01-01T00:00:00+05:00"}, id="a time before the calendar in UTC"),
+        pytest.param({"until": "9999-12-31T23:00:00-05:00"}, id="a time after the calendar in UTC"),
         pytest.param({"account_match": "subtree"}, id="a match it does not take"),
         pytest.param({"account": ""}, id="an empty account"),
         pytest.param({"client": ""}, id="an empty client"),
@@ -254,17 +258,26 @@ def test_a_cursor_of_other_filters_is_a_mismatch(rig: ListRig) -> None:
 
 
 def test_the_longest_cursor_the_list_can_make_is_within_the_cap_and_reads_back(rig: ListRig) -> None:
-    """§5: every cursor a list hands out stays within the decoder's cap: the longest change id (64 characters), an
-    outside row's id after it, the latest time."""
+    """§5: every cursor a list hands out stays within the decoder's cap: a change id longer than the uuid7 the trail
+    holds (64 characters), an outside row's id after it, the largest place and a change with no place."""
     longest = "z" * 64
     at = datetime(9999, 12, 31, 23, 59, 59, 999999, tzinfo=UTC)
     base = listed(1, pre=0, post=1)
     assert base.summary is not None
-    late = Listed(longest, "applied", None, "readable", at, at, False, base.summary)
-    rig.applies.rows = (base, Listed(cid(2), "applied", None, "readable", T0, T0, False, base.summary), late)
+    late = Listed(longest, "applied", None, "readable", at, at, False, base.summary, 10**19)
+    nowhere = Listed("y" * 64, "unknown", None, "unreadable", None, at, None, None)
+    rig.applies.rows = (
+        base,
+        Listed(cid(2), "applied", None, "readable", T0, T0, False, base.summary, 2),
+        late,
+        nowhere,
+    )
     _ids, nxt, _p = page_ids(rig, limit=1)
     assert nxt is not None
     assert len(nxt) <= MAX_CURSOR_CHARS
+    got, nxt, prev = page_ids(rig, limit=1, cursor=nxt)
+    assert got == [longest]
+    assert nxt is not None
     got, nxt2, prev = page_ids(rig, limit=1, cursor=nxt)
     assert got == [f"outside-{longest}"]
     assert nxt2 is not None
@@ -311,10 +324,12 @@ def test_the_servers_instructions_name_the_list() -> None:
 @pytest.mark.parametrize(
     ("keys", "row_id"),
     [
-        pytest.param(["2026-12-04T10:01:00.000000", cid(1), 1], cid(2), id="a row id of another change"),
-        pytest.param(["2026-12-04T10:01:00.000000", cid(1), 0], cid(1), id="an outside slot named as a change"),
-        pytest.param(["2026-12-04T10:01:00.000000", cid(1), 2], cid(1), id="another slot"),
-        pytest.param(["2026-12-04T10:01:00.000000", cid(1)], cid(1), id="a key missing"),
+        pytest.param([0, "1".zfill(20), cid(1), 1], cid(2), id="a row id of another change"),
+        pytest.param([0, "1".zfill(20), cid(1), 0], cid(1), id="an outside slot named as a change"),
+        pytest.param([0, "1".zfill(20), cid(1), 2], cid(1), id="another slot"),
+        pytest.param([2, "1".zfill(20), cid(1), 1], cid(1), id="another group"),
+        pytest.param([1, "", cid(1), 0], f"outside-{cid(1)}", id="an outside row with no place"),
+        pytest.param(["1".zfill(20), cid(1), 1], cid(1), id="a key missing"),
     ],
 )
 def test_a_cursor_whose_keys_and_row_do_not_hold_together_is_a_mismatch(
@@ -328,3 +343,9 @@ def test_a_cursor_whose_keys_and_row_do_not_hold_together_is_a_mismatch(
     forged = base64.urlsafe_b64encode(json.dumps(raw, separators=(",", ":")).encode()).decode().rstrip("=")
     status, code, _ = refusal(rig.request("changes.list", limit=1, cursor=forged))
     assert (status, code) == (422, "CURSOR_MISMATCH")
+
+
+def test_the_entry_asked_reaches_the_trails_read(rig: ListRig) -> None:
+    rig.get("changes.list")
+    rig.get("changes.list", entry="d" * 64)
+    assert rig.applies.entries == [None, "d" * 64]

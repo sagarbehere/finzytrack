@@ -23,14 +23,14 @@ link, a FIFO, a folder, a file over `MAX_RECORD_BYTES`, an error) that record is
 
 **The scan** (S0240, `changes.list`): the activity folder opened as the reader does, its names listed once
 (`FileCalls.listdir`), then each change's records read one at a time and handed to the caller's `keep`, so only what it
-keeps is held. A change is a valid change id with `.pending.json` or `.outcome.json`; its marker `.reviewed` is told by
-`lstat` (a file: reviewed; another kind or an error: cannot tell). A missing folder is an empty trail; a folder that is
-there but cannot be opened or listed is `Unreadable` (V1's rule: never a shorter list). Names of other shapes are not
-changes (Finzytrack alone writes here, ADR-0062: a stated limit). A record file's modification time orders a record
-that cannot be read.
+keeps is held. A change is a change id of the app's shape (a uuid7: `trail.valid_change_id`) with `.pending.json` or
+`.outcome.json`; its marker `.reviewed` is told by `lstat` (a file: reviewed; another kind or an error: cannot tell). A
+missing folder is an empty trail; a folder that is there but cannot be opened or listed is `Unreadable` (V1's rule:
+never a shorter list). Names of other shapes are not changes (Finzytrack alone writes here, ADR-0062: a stated limit). A
+record file's modification time orders a record that cannot be read.
 
-**Names:** the key and the change id must pass `trail.valid_name` before any file call (else the write refuses and the
-read answers no record): no request's id names another path.
+**Names:** the key must pass `trail.valid_name` and the change id `trail.valid_change_id` (a uuid7's shape) before any
+file call (else the write refuses and the read answers no record): no request's id names another path.
 
 **Windows** (refuse first, IMP-0075): the writer refuses (`TrailUnavailableError("ENOTSUP")`) and the reader finds
 nothing, so an apply there is `TRAIL_UNAVAILABLE` and saves nothing; BL-0407 builds it with ADR-0069's rules. No apply
@@ -68,6 +68,7 @@ from app.platform.trail import (
     decode_pending,
     encode_outcome,
     encode_pending,
+    valid_change_id,
     valid_name,
 )
 
@@ -137,7 +138,7 @@ class TrailFiles:
         self._create(workspace, record.change_id, outcome_name(record.change_id), encode_outcome(record))
 
     def read(self, workspace: str, change_id: str) -> TrailRead:
-        if sys.platform == "win32" or not (valid_name(workspace) and valid_name(change_id)):
+        if sys.platform == "win32" or not (valid_name(workspace) and valid_change_id(change_id)):
             return TrailRead(None, None)
         try:
             folder = self._activity(workspace, make=False)
@@ -190,7 +191,7 @@ class TrailFiles:
     def _create(self, workspace: str, change_id: str, name: str, data: bytes) -> None:
         if sys.platform == "win32":
             raise TrailUnavailableError("ENOTSUP")  # BL-0407
-        if not (valid_name(workspace) and valid_name(change_id)):
+        if not (valid_name(workspace) and valid_change_id(change_id)):
             raise TrailUnavailableError("EINVAL")
         if len(data) > MAX_RECORD_BYTES:
             raise TrailUnavailableError("EFBIG")
@@ -269,7 +270,7 @@ def _changes(names: frozenset[str]) -> list[str]:
     ids: set[str] = set()
     for name in names:
         for suffix in (PENDING, OUTCOME):
-            if name.endswith(suffix) and valid_name(name[: -len(suffix)]):
+            if name.endswith(suffix) and valid_change_id(name[: -len(suffix)]):
                 ids.add(name[: -len(suffix)])
     return sorted(ids)
 
@@ -285,9 +286,14 @@ def _marker(folder: int, name: str) -> bool | None:
     return True if stat.S_ISREG(st.st_mode) else None
 
 
-def _modified(st: os.stat_result) -> datetime:
+def _modified(st: os.stat_result) -> datetime | None:
+    """The file's modification time, or None when it is outside the calendar (S0240 round 1, DS V-4, RT-1: a time
+    set before year 1 or after 9999 is that record's own state, never the whole list's failure)."""
     ns = st.st_mtime_ns
-    return datetime.fromtimestamp(ns // 1_000_000_000, UTC).replace(microsecond=(ns // 1000) % 1_000_000)
+    try:
+        return datetime.fromtimestamp(ns // 1_000_000_000, UTC).replace(microsecond=(ns // 1000) % 1_000_000)
+    except (OverflowError, OSError, ValueError):
+        return None
 
 
 def _read(folder: int, name: str) -> tuple[bytes | Unreadable | None, datetime | None]:

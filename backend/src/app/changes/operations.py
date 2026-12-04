@@ -43,10 +43,10 @@ the apply's save is checked against the plan's own generation inside its job.
 
 from __future__ import annotations
 
-from datetime import datetime
-from typing import Any, Final, Literal
+from datetime import UTC, datetime
+from typing import Annotated, Any, Final, Literal
 
-from pydantic import AwareDatetime, BaseModel, Field
+from pydantic import AfterValidator, AwareDatetime, BaseModel, Field
 
 from app.changes import activity
 from app.domain.errors import DomainError
@@ -328,12 +328,26 @@ def _get(ctx: OpContext, inp: GetChange) -> ChangeAnswer:
 # -- changes.list (S0240) ----------------------------------------------------------------------------------------------
 
 
+def _instant(t: datetime) -> datetime:
+    """A time that is an instant in UTC (S0240 round 1, DS V-4: one at the calendar's edge, such as year 1 with an
+    offset, has none, and comparing it would fail the whole list)."""
+    try:
+        t.astimezone(UTC)
+    except (OverflowError, ValueError) as e:
+        msg = "a time with no instant in UTC"
+        raise ValueError(msg) from e
+    return t
+
+
+Instant = Annotated[AwareDatetime, AfterValidator(_instant)]
+
+
 class ListChanges(PageInput, frozen=True, extra="forbid"):
     """The filters (the module's docstring) and the page."""
 
     account: str | None = Field(default=None, min_length=1, max_length=MAX_FILTER_TEXT)
-    since: AwareDatetime | None = None
-    until: AwareDatetime | None = None
+    since: Instant | None = None
+    until: Instant | None = None
     client: str | None = Field(default=None, min_length=1, max_length=MAX_FILTER_TEXT)
     reviewed: bool | None = None
     entry: str | None = Field(default=None, pattern=r"^[0-9a-f]{64}$")
@@ -437,10 +451,18 @@ def _cursor(line: activity.Line, *, digest: str, generation: str, forward: bool)
 
 def _at(cursor: Cursor) -> tuple[activity.Key, bool]:
     match cursor.keys:
-        case (str() as time, str() as change_id, int() as slot) if (
-            slot == activity.CHANGE and cursor.row_id == change_id
-        ) or (slot == activity.OUTSIDE and cursor.row_id == activity.outside_id(change_id)):
-            return (time, change_id, slot), cursor.direction == "next"
+        case (int() as group, str() as order, str() as change_id, int() as slot) if group in (
+            activity.PLACED,
+            activity.UNPLACED,
+        ) and (
+            (slot == activity.CHANGE and cursor.row_id == change_id)
+            or (
+                slot == activity.OUTSIDE
+                and group == activity.PLACED
+                and cursor.row_id == activity.outside_id(change_id)
+            )
+        ):
+            return (group, order, change_id, slot), cursor.direction == "next"
         case _:
             raise error(ErrorCode.CURSOR_MISMATCH)
 
@@ -451,7 +473,7 @@ def _list(ctx: OpContext, inp: ListChanges) -> Page[ActivityRow]:
     at = None
     if inp.cursor is not None:
         at = _at(decode_cursor(inp.cursor, op=LIST_NAME, filters=digest, generation=pinned.generation))
-    listed = ctx.ws.changes()
+    listed = ctx.ws.changes(inp.entry)
     if isinstance(listed, DomainError):
         raise listed
     filters = activity.Filters(
