@@ -15,6 +15,7 @@ import {
   returnFocusOf,
   useRecordReturnFocus,
   useReturnFocus,
+  withoutReturnFocus,
   withReturnFocus,
 } from '../../../src/components/app/returnFocus'
 
@@ -36,6 +37,14 @@ describe('the history entry’s state (pure)', () => {
   it('a state that is not an object becomes our key alone', () => {
     expect(withReturnFocus(null, 'a')).toEqual({ ftReturnFocus: 'a' })
     expect(withReturnFocus('text', 'a')).toEqual({ ftReturnFocus: 'a' })
+  })
+  it('clears only our key (to null, which overrides vue-router’s cached copy); a state without an id is left as it is', () => {
+    const state = { back: '/x', position: 2, [RETURN_FOCUS_KEY]: 'a' }
+    expect(withoutReturnFocus(state)).toEqual({ back: '/x', position: 2, [RETURN_FOCUS_KEY]: null })
+    expect(returnFocusOf(withoutReturnFocus(state))).toBeNull()
+    const plain = { back: '/x' }
+    expect(withoutReturnFocus(plain)).toBe(plain)
+    expect(withoutReturnFocus(null)).toBeNull()
   })
   it('reads only a non-empty string id', () => {
     expect(returnFocusOf({ ftReturnFocus: 'a' })).toBe('a')
@@ -155,21 +164,24 @@ describe('Back returns focus to the figure', () => {
     await back(router)
     expect(router.currentRoute.value.path).toBe('/a')
     expect(focusedId()).toBe('fig-1')
+    // the key was used, so it is cleared in the entry (verifier F5); vue-router's keys stay
     const state = window.history.state as Record<string, unknown>
-    expect(state[RETURN_FOCUS_KEY]).toBe('fig-1')
+    expect(state[RETURN_FOCUS_KEY]).toBeNull()
     for (const k of ['back', 'current', 'forward', 'position', 'replaced', 'scroll']) expect(state).toHaveProperty(k)
     expect(state['current']).toBe('/a')
     expect(state['forward']).toBe('/b')
   })
-  it('Forward then Back focuses it again', async () => {
+  it('the key is kept until a Back uses it: vue-router’s push keeps it in the entry it leaves', async () => {
     const router = await start('/start')
     await router.push('/a')
     await drill(router, 'fig-1')
-    await back(router)
-    expect(focusedId()).toBe('fig-1')
-    await forward(router)
-    expect(router.currentRoute.value.path).toBe('/b')
-    await back(router)
+    await router.push('/c') // a second step away
+    await settle()
+    const done = arrived(router)
+    router.go(-2)
+    await done
+    await settle()
+    expect(router.currentRoute.value.path).toBe('/a')
     expect(focusedId()).toBe('fig-1')
   })
   it('a slow source: focus moves once its data has arrived', async () => {
@@ -199,10 +211,27 @@ describe('must not pass: no focus taken', () => {
     const router = await start('/start')
     await router.push('/a')
     await drill(router, 'fig-1')
-    await back(router) // /a, focused
-    await back(router) // /start
+    const done = arrived(router)
+    router.go(-2) // past /a to /start: /a's key is unused
+    await done
+    await settle()
+    expect(router.currentRoute.value.path).toBe('/start')
+    await forward(router) // /a, by Forward
+    expect(router.currentRoute.value.path).toBe('/a')
+    expect(focusedId()).not.toBe('fig-1')
+  })
+  // "Forward, then Back" after the Back that used the key runs in the e2e only: happy-dom's `replaceState` drops the
+  // entries after the current one (a browser keeps them), so Forward has nowhere to go here.
+  it('again after the Back that used it: another page, then Back (verifier F5, V3)', async () => {
+    const router = await start('/start')
+    await router.push('/a')
+    await drill(router, 'fig-1')
+    await back(router)
+    expect(focusedId()).toBe('fig-1')
+    await router.push('/b') // a page change that is no drill
+    await settle()
     ;(document.activeElement as HTMLElement | null)?.blur()
-    await forward(router) // /a again, by Forward
+    await back(router)
     expect(router.currentRoute.value.path).toBe('/a')
     expect(focusedId()).not.toBe('fig-1')
   })
@@ -217,8 +246,8 @@ describe('must not pass: no focus taken', () => {
   it('on a reload: the entry has a recorded id, but the app starts on it with no Back', async () => {
     const first = await start('/start')
     await first.push('/a')
-    await drill(first, 'fig-1')
-    await back(first)
+    await settle()
+    record('fig-1')
     expect((window.history.state as Record<string, unknown>)[RETURN_FOCUS_KEY]).toBe('fig-1')
     wrapper?.unmount()
     wrapper = null

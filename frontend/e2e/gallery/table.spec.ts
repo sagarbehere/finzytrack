@@ -9,7 +9,6 @@
 // filter change asks nothing), and the read's states inside the table.
 import type { Page } from '@playwright/test'
 
-import { fixme } from '../fixme'
 import { checkA11y, expect, test } from '../harness/fixtures'
 import { settled, shortcutKeys } from '../keys'
 
@@ -566,6 +565,24 @@ test.describe('[INV-33] S0224: focus restore by row id (the neighbour rule)', ()
     await settled(page)
   })
 
+  test('the row leaves while a dialog opened from it is open: on Cancel, focus goes to the row now at its place', async ({
+    page,
+  }) => {
+    await openTable(page, 20)
+    await tabTo(page, 5)
+    await page.keyboard.press('l') // the page's key: drop this row in a moment
+    await page.keyboard.press('.')
+    await page.keyboard.press('End')
+    await page.keyboard.press('Enter') // Delete…
+    const dialog = page.getByRole('alertdialog', { name: 'Delete this transaction?' })
+    await expect(dialog).toBeVisible()
+    await expect(rowOf(page, 5)).toHaveCount(0) // gone while the dialog is open (verifier F3)
+    await page.keyboard.press('Escape')
+    await expect(dialog).toHaveCount(0)
+    await expect.poll(() => focusedNumber(page)).toBe('6')
+    await settled(page)
+  })
+
   test('a restore never scrolls: the row far from the view leaves, its neighbour takes focus where it is', async ({
     page,
   }) => {
@@ -585,26 +602,22 @@ test.describe('[INV-33] S0224: focus restore by row id (the neighbour rule)', ()
     await expect(page.locator(':focus')).not.toBeInViewport()
   })
 
-  // WebKit may report "ResizeObserver loop completed with undelivered notifications" on a refetch (S0223's
-  // virtualization, seen with the base table too); the unit P9 case pins the table's half meanwhile
-  test.fixme(
-    'P9 (the table’s half): new data with the same ids keeps the focused row and the scroll offset',
-    fixme({ id: 'BL-0403', due: 'M2', reason: 'WebKit reports a ResizeObserver loop on a refetch' }),
-    async ({ page }) => {
-      await openTable(page, 200)
-      await tabTo(page, 8)
-      const region = page.getByRole('region', { name: 'Transactions' })
-      await region.evaluate((el) => {
-        el.scrollTop = 120
-      })
-      await expect.poll(() => scrollTop(page)).toBe(120)
-      await page.keyboard.press('g') // the page's key: the same rows read again (a stale cursor's restart gives the same)
-      await expect(page.locator('#reads')).toHaveText('1')
-      expect(await focusedNumber(page)).toBe('8')
-      expect(await scrollTop(page)).toBe(120)
-      await expect(page.getByRole('alert')).toHaveCount(0)
-    },
-  )
+  test('P9 (the table’s half): new data with the same ids keeps the focused row and the scroll offset', async ({
+    page,
+  }) => {
+    await openTable(page, 200)
+    await tabTo(page, 8)
+    const region = page.getByRole('region', { name: 'Transactions' })
+    await region.evaluate((el) => {
+      el.scrollTop = 120
+    })
+    await expect.poll(() => scrollTop(page)).toBe(120)
+    await page.keyboard.press('g') // the page's key: the same rows read again (a stale cursor's restart gives the same)
+    await expect(page.locator('#reads')).toHaveText('1')
+    expect(await focusedNumber(page)).toBe('8')
+    expect(await scrollTop(page)).toBe(120)
+    await expect(page.getByRole('alert')).toHaveCount(0)
+  })
 
   test('focus outside the table: a row that leaves moves the Tab stop to its neighbour, not focus', async ({
     page,

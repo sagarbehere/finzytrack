@@ -213,16 +213,32 @@ watch(
 // --- Virtualization --------------------------------------------------------------------------------------------
 const headHeight = ref(0)
 let headObserver: ResizeObserver | null = null
+let headFrame: number | null = null
+// A new header height (the font arriving, a resize) reaches the table in the next frame, never inside the observer's
+// own delivery: it moves every drawn block (the virtualizer's padding), and redrawing observed blocks there is what
+// WebKit reports as "ResizeObserver loop completed with undelivered notifications" (S0224 verifier F1, BL-0403).
+function cancelHeadFrame(): void {
+  if (headFrame !== null) cancelAnimationFrame(headFrame)
+  headFrame = null
+}
 watch(head, (el) => {
   headObserver?.disconnect()
+  cancelHeadFrame()
   if (el === null || typeof ResizeObserver === 'undefined') return
   headObserver = new ResizeObserver(() => {
-    headHeight.value = el.offsetHeight
+    cancelHeadFrame()
+    headFrame = requestAnimationFrame(() => {
+      headFrame = null
+      headHeight.value = el.offsetHeight
+    })
   })
   headObserver.observe(el)
   headHeight.value = el.offsetHeight
 })
-onBeforeUnmount(() => headObserver?.disconnect())
+onBeforeUnmount(() => {
+  headObserver?.disconnect()
+  cancelHeadFrame()
+})
 
 const virtualizer = useVirtualizer<HTMLElement, HTMLElement>(
   computed(() => {
@@ -411,10 +427,18 @@ watch(
   { flush: 'pre' },
 )
 /** The cell that holds the table's Tab stop (the active block's, after a restore the neighbour's), for a dialog
- * opened from a row to return focus to (`useConfirm`'s `returnFocus`). */
+ * opened from a row to return focus to (`useConfirm`'s `returnFocus`); with no block drawn, the table's region, made
+ * focusable for that focus as the table's own restore does (S0224 verifier Q1). */
 function activeCell(): HTMLElement | null {
   const id = tabStopId.value
-  return id === null ? null : cellOf(id)
+  const cell = id === null ? null : cellOf(id)
+  if (cell !== null) return cell
+  const region = scroller.value
+  if (region === null) return null
+  // the dialog focuses it at once, before a render would add the attribute
+  regionStop.value = true
+  region.setAttribute('tabindex', '-1')
+  return region
 }
 
 // --- The header checkbox (v0.3's 5.2) and ⌘A ------------------------------------------------------------------

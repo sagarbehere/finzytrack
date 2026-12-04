@@ -31,7 +31,7 @@ async function drill(page: Page, name: RegExp): Promise<void> {
 }
 
 test.describe('[INV-33] Back returns focus to the figure', () => {
-  test('Back focuses the figure; Forward then Back focuses it again', async ({ page }) => {
+  test('Back focuses the figure, once: Forward then Back takes no focus (verifier F5)', async ({ page }) => {
     await open(page, 'dashboard')
     const keys = await shortcutKeys(page) // the page's own system, once it is loaded
     await drill(page, GROCERIES)
@@ -42,8 +42,9 @@ test.describe('[INV-33] Back returns focus to the figure', () => {
     await page.keyboard.press(`${keys.mod}+]`)
     await expect(page.getByRole('heading', { name: 'Transactions', level: 1 })).toBeVisible()
     await page.keyboard.press(`${keys.mod}+[`)
-    await expect(figure(page, GROCERIES)).toBeFocused()
+    await expect(page.getByRole('heading', { name: 'Dashboards', level: 1 })).toBeVisible()
     await settled(page)
+    await expect(figure(page, GROCERIES)).not.toBeFocused()
     await checkA11y(page)
   })
 
@@ -86,6 +87,21 @@ test.describe('[INV-33] must not pass: no focus taken', () => {
     await page.goBack() // Transactions
     await expect(page.getByRole('heading', { name: 'Transactions', level: 1 })).toBeVisible()
     await page.goForward() // Dashboards again, by Forward
+    await expect(page.getByRole('heading', { name: 'Dashboards', level: 1 })).toBeVisible()
+    await expect(figure(page, GROCERIES)).toBeVisible()
+    await settled(page)
+    await expect(figure(page, GROCERIES)).not.toBeFocused()
+  })
+
+  test('on a Back that is not from the drill: another page, then Back (verifier F5)', async ({ page }) => {
+    await open(page, 'dashboard')
+    const keys = await shortcutKeys(page)
+    await drill(page, GROCERIES)
+    await page.keyboard.press(`${keys.mod}+[`)
+    await expect(figure(page, GROCERIES)).toBeFocused()
+    await page.keyboard.press(`${keys.mod}+3`) // Transactions, by the sidebar's key: no drill
+    await expect(page.getByRole('heading', { name: 'Transactions', level: 1 })).toBeVisible()
+    await page.keyboard.press(`${keys.mod}+[`)
     await expect(page.getByRole('heading', { name: 'Dashboards', level: 1 })).toBeVisible()
     await expect(figure(page, GROCERIES)).toBeVisible()
     await settled(page)

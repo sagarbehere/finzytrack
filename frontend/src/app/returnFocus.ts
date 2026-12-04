@@ -9,6 +9,7 @@ import { isNavigationFailure, type Router } from 'vue-router'
 import {
   provideReturnFocusPort,
   returnFocusOf,
+  withoutReturnFocus,
   withReturnFocus,
   type Arrival,
   type ReturnFocusPort,
@@ -39,6 +40,9 @@ export function createReturnFocus(router: Router, history: HistoryLike): ReturnF
     arrival,
     record(id) {
       history.replaceState(withReturnFocus(history.state, id), '')
+    },
+    clear() {
+      if (returnFocusOf(history.state) !== null) history.replaceState(withoutReturnFocus(history.state), '')
     },
     take(n) {
       if (n <= taken) return false

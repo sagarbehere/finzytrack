@@ -756,6 +756,17 @@ describe('S0224: focus restore by row id (B.1.5; the neighbour rule, B.1.16 Q2)'
     expect(isBlock(cell, 't2')).toBe(true)
     expect(cell?.getAttribute('tabindex')).toBe('0')
   })
+  it('activeCell() with no block left: the table’s region, focusable for the dialog that asks (verifier Q1)', async () => {
+    const { wrapper, base } = mountTable()
+    await settle()
+    await wrapper.setProps({ tableProps: { ...base, blocks: [] } })
+    await settle()
+    const target = table(wrapper).activeCell()
+    expect(target?.getAttribute('role')).toBe('region')
+    target?.focus()
+    expect(active()).toBe(target)
+    expect(active()?.getAttribute('tabindex')).toBe('-1')
+  })
   it('P9 (the table’s half): new data with the same ids keeps the active row, its focus and the scroll offset', async () => {
     const { wrapper, base } = mountTable({ blocks: makeBlocks(200), total: 200 })
     await settle()
