@@ -13,6 +13,10 @@
 // S0225: the table's id "transactions" gives it the Columns button (its settings kept under the harness's invented
 // workspace key) and the density toggle; Flag and Memo are hidden until shown. Tab from "Change the filter" reaches
 // the Columns button, and the table after it.
+// S0237: Date, Payee and Amount sort from their headers; the page sorts its invented rows as the server would (a
+// stand-in for S-Q's `sort` and `direction`, shared-layer §5 SQ5, with a stable id as the tie-break; the read's own
+// order until a header is pressed). `?mode=cell` shows the same table in cell mode: Date, Payee, Narration, Account and Amount are edited
+// with the plain text editor, each kept edit makes a new block object (O3) and shows in "Last change".
 import { computed, ref, shallowRef, useTemplateRef } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 
@@ -21,18 +25,20 @@ import EmptyState from '../../components/app/EmptyState.vue'
 import QueryState from '../../components/app/QueryState.vue'
 import DataTable from '../../components/app/table/DataTable.vue'
 import type { RowMenuItem } from '../../components/app/table/RowMenu.vue'
-import type { TableBlock } from '../../components/app/table/types'
+import type { CellEdit, TableBlock, TableSort } from '../../components/app/table/types'
 import { useConfirm } from '../../components/app/useConfirm'
 import { useQueryState, type QueryLike } from '../../components/app/useQueryState'
 import { useUnsavedGuard } from '../../components/app/useUnsavedGuard'
 import { Button } from '../../components/ui/button'
 import { Input } from '../../components/ui/input'
-import { COLUMNS, makeBlocks, type Txn } from './tableSpecimen'
+import { parseMoney, splitMoney, type Money } from '../../domain/money'
+import { COLUMNS, makeBlocks, type Posting, type Txn } from './tableSpecimen'
 
-type Blocks = readonly TableBlock<Txn, unknown>[]
+type Blocks = readonly TableBlock<Txn, Posting>[]
 
 const params = new URLSearchParams(window.location.search)
 const COUNT = Math.max(0, Math.min(20000, Number.parseInt(params.get('blocks') ?? '200', 10) || 0))
+const MODE = params.get('mode') === 'cell' ? 'cell' : 'row'
 
 const route = useRoute()
 const router = useRouter()
@@ -54,7 +60,71 @@ const query: QueryLike<Blocks> = {
   },
 }
 const state = useQueryState(query, { isEmpty: (rows) => rows.length === 0 })
-const blocks = computed(() => data.value ?? [])
+
+// The sort, as the server would apply it (S0237); none at first: the rows keep the read's own order, which the earlier
+// gallery flows rely on.
+const sort = ref<TableSort | null>(null)
+/** The largest absolute amount of a block's postings, as its integer and fraction digits (no number parsing). */
+function largest(b: TableBlock<Txn, Posting>): { integer: string; fraction: string } {
+  let best = { integer: '0', fraction: '' }
+  for (const l of b.lines) {
+    const p = splitMoney(l.amount)
+    const integer = p.integer.replace(/^0+(?=.)/, '')
+    if (compareDigits({ integer, fraction: p.fraction }, best) > 0) best = { integer, fraction: p.fraction }
+  }
+  return best
+}
+function compareDigits(a: { integer: string; fraction: string }, b: { integer: string; fraction: string }): number {
+  if (a.integer.length !== b.integer.length) return a.integer.length - b.integer.length
+  if (a.integer !== b.integer) return a.integer < b.integer ? -1 : 1
+  const width = Math.max(a.fraction.length, b.fraction.length)
+  const fa = a.fraction.padEnd(width, '0')
+  const fb = b.fraction.padEnd(width, '0')
+  return fa === fb ? 0 : fa < fb ? -1 : 1
+}
+function compareBlocks(a: TableBlock<Txn, Posting>, b: TableBlock<Txn, Posting>): number {
+  switch (sort.value?.key) {
+    case 'amount':
+      return compareDigits(largest(a), largest(b))
+    case 'payee': {
+      const pa = a.block.payee.toLowerCase()
+      const pb = b.block.payee.toLowerCase()
+      return pa === pb ? 0 : pa < pb ? -1 : 1
+    }
+    default:
+      return a.block.date === b.block.date ? 0 : a.block.date < b.block.date ? -1 : 1
+  }
+}
+const blocks = computed((): Blocks => {
+  const rows = data.value ?? []
+  if (sort.value === null) return rows
+  const sign = sort.value.direction === 'asc' ? 1 : -1
+  return [...rows].sort((a, b) => sign * (compareBlocks(a, b) || a.block.n - b.block.n))
+})
+function onSort(next: TableSort): void {
+  sort.value = next
+}
+
+// Cell mode's kept edits (S0237): a new block object for the edited one, as the page's draft would give.
+const lastChange = ref('none')
+function onCommit(edit: CellEdit): void {
+  const rows = data.value ?? []
+  data.value = rows.map((b) => (b.id === edit.blockId ? edited(b, edit) : b))
+  lastChange.value = `${edit.columnId} of ${edit.blockId}${edit.line === null ? '' : ` line ${String(edit.line + 1)}`}: ${edit.value}`
+}
+function edited(b: TableBlock<Txn, Posting>, edit: CellEdit): TableBlock<Txn, Posting> {
+  if (edit.line === null) {
+    const field = edit.columnId as 'date' | 'payee' | 'narration'
+    return { ...b, block: { ...b.block, [field]: edit.value } }
+  }
+  const amount: Money | null = edit.columnId === 'amount' ? parseMoney(edit.value) : null
+  const lines = b.lines.map((l, i) => {
+    if (i !== edit.line) return l
+    if (edit.columnId === 'account') return { ...l, account: edit.value }
+    return amount === null ? l : { ...l, amount }
+  })
+  return { ...b, lines }
+}
 
 function refetch(): void {
   data.value = makeBlocks(COUNT)
@@ -180,7 +250,9 @@ const keys = [
       <Button variant="outline" size="sm" :aria-pressed="dirty" @click="dirty = !dirty">Make an unsaved edit</Button>
       <span class="text-muted-foreground text-sm">
         Opened: <output id="opened">{{ opened }}</output> · Selected: <output id="selected">{{ selected }}</output> ·
-        Read again: <output id="reads">{{ reads }}</output>
+        Read again: <output id="reads">{{ reads }}</output> · Sort:
+        <output id="sort">{{ sort === null ? 'none' : `${sort.key} ${sort.direction}` }}</output> · Last change:
+        <output id="change">{{ lastChange }}</output>
       </span>
     </div>
     <!-- the last controls before the table's own toolbar: Tab from "Change the filter" reaches Columns, then the table -->
@@ -209,7 +281,11 @@ const keys = [
           :row-menu="rowMenu"
           :row-label="rowLabel"
           :keys="keys"
-          :on-open="(b: Txn) => (opened = `#${String(b.n)} ${b.payee}`)"
+          :mode="MODE"
+          :sort="sort"
+          :on-sort="onSort"
+          :on-commit="onCommit"
+          :on-open="MODE === 'cell' ? null : (b: Txn) => (opened = `#${String(b.n)} ${b.payee}`)"
           :focus-filter="focusFilter"
           @selection-change="(s) => (selected = s.all ? -1 : s.ids.size)"
         >

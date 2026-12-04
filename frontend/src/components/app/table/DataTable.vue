@@ -37,6 +37,19 @@
 //   on each resizable header's right edge resizes by pointer (capture: mouse, pen, touch), live, never below the
 //   column's minimum, stored when the drag ends; the settings are kept per table and per workspace through the app's
 //   port (`useTableSettings`, `tableSettings.ts`). A drag redraws no block (the blocks take a layout without widths).
+// - **S0237, sort headers:** a column with a `sortKey` in a table with `onSort` sorts from its header: ↑ on the first row
+//   reaches the header row (the active column's header if it sorts, else the sorted one's, else the first sortable), ← →
+//   Home End move among the sortable headers, Enter or a press asks the page for the next sort (`nextSort`: a new key
+//   ascending, the same key reversed), ↓ returns to the first row. The server sorts (shared-layer §5 SQ5); the table
+//   never reorders its blocks. The sorted header shows ↑ or ↓ and carries `aria-sort`; a focused header takes the
+//   active cell's ring. A press on a grip never sorts.
+// - **S0237, cell mode** (`mode: 'cell'`): the active position is a cell (block id, line, column id); ← → move between
+//   visible columns, ↑ ↓ by line or by block (`gridKeys`), the focused cell is ringed (row mode keeps the whole-row
+//   mark). Enter, F2, a typed character (after the page's keys) or a double click edits an editable cell with the plain
+//   text editor (`CellEditor`); Enter keeps and moves down, Tab and Shift+Tab keep and move, Esc cancels with focus back
+//   on the cell, a press elsewhere keeps. A kept, changed edit goes to the page through `onCommit`; a cancelled or
+//   unchanged one, or one whose block left the data, sends nothing. The edited block is always drawn (it is the active
+//   one, and pinned again by name), and an edit redraws only its block (P3).
 import { useVirtualizer, type Range } from '@tanstack/vue-virtual'
 import { computed, nextTick, onBeforeUnmount, ref, shallowRef, toRaw, useId, useTemplateRef, watch } from 'vue'
 
@@ -56,7 +69,7 @@ import { showToast } from '../useToasts'
 import { COPY_REFUSED, copyPlan, tsv, type Noun } from './copy'
 import DataTableBlock from './DataTableBlock.vue'
 import { restoreTarget } from './focusRestore'
-import { gridKey, type RowEffect } from './gridKeys'
+import { gridKey, nextSort, type CellState, type EditorExit, type RowEffect, type RowState } from './gridKeys'
 import ColumnMenu, { type ColumnEntry } from './ColumnMenu.vue'
 import { SELECT_COLUMN } from './probe'
 import RowMenu, { type RowMenuItem } from './RowMenu.vue'
@@ -75,7 +88,7 @@ import {
 } from './selection'
 import { useTablePort } from './tablePort'
 import { moveColumn, resizeColumn, setDensity, toggleColumn, WIDTH_STEP, widthOf, type Density } from './tableSettings'
-import type { PageKey, TableBlock, TableColumn, TableState } from './types'
+import type { CellEdit, PageKey, TableBlock, TableColumn, TableSort, TableState } from './types'
 import { useColumnModel } from './useColumnModel'
 import { useTableSettings } from './useTableSettings'
 
@@ -115,6 +128,14 @@ const props = withDefaults(
     tableId?: string | null
     /** The column menu offers Comfortable or Compact (the transaction grid only; visual-language §10, Q8). */
     densityToggle?: boolean
+    /** `row` (read-only tables) or `cell` (the transaction grid: cell keys and editing; S0237). Read at mount. */
+    mode?: 'row' | 'cell'
+    /** The read's sort, as the server applied it (S0237); null when the page shows none. */
+    sort?: TableSort | null
+    /** A header asks for this sort (S0237); without it no header sorts. The page reads again with it. */
+    onSort?: ((sort: TableSort) => void) | null
+    /** A kept, changed edit of a cell (cell mode; S0237). */
+    onCommit?: ((edit: CellEdit) => void) | null
   }>(),
   {
     total: null,
@@ -129,6 +150,10 @@ const props = withDefaults(
     remapFocus: null,
     tableId: null,
     densityToggle: false,
+    mode: 'row',
+    sort: null,
+    onSort: null,
+    onCommit: null,
   },
 )
 defineSlots<{ toolbar(): unknown; empty(): unknown }>()
@@ -293,6 +318,56 @@ const activeIndex = computed(() => (activeId.value === null ? null : (indexById.
 /** The block that holds the Tab stop: the active one, else the first. */
 const tabStopId = computed(() => (activeIndex.value === null ? (props.blocks[0]?.id ?? null) : activeId.value))
 
+// --- Cell mode and the header row (S0237) ----------------------------------------------------------------------
+const cellMode = props.mode === 'cell'
+/** Cell mode's active line and column (with the active block, the active cell). */
+const activeLine = ref(0)
+const activeColumnId = ref<string | null>(null)
+/** The header that holds the Tab stop, while the header row is the active position; and the one with focus. */
+const activeHeader = ref<string | null>(null)
+const focusedHeader = ref<string | null>(null)
+/** The active column's place among the visible columns: the first when it is not shown (any more). */
+const activeColIndex = computed(() => {
+  const i = model.layout.value.findIndex((c) => c.column.id === activeColumnId.value)
+  return i < 0 ? 0 : i
+})
+const activeColumn = computed(() => model.layout.value[activeColIndex.value]?.column ?? null)
+/** The active line within block `id`: kept, but never past its last line; 0 in a block column. */
+function lineIn(id: string | null): number {
+  if (activeColumn.value?.scope !== 'line' || id === null) return 0
+  const i = indexById.value.get(id)
+  const lines = i === undefined ? 1 : Math.max(1, props.blocks[i]?.lines.length ?? 1)
+  return Math.min(activeLine.value, lines - 1)
+}
+const tabLine = computed(() => lineIn(tabStopId.value))
+/** The visible columns whose headers sort (indexes into the layout): none without `onSort`. */
+const sortable = computed(() =>
+  props.onSort === null ? [] : model.layout.value.flatMap((c, i) => (c.column.sortKey === undefined ? [] : [i])),
+)
+const isSortable = (index: number) => sortable.value.includes(index)
+const sortedPlace = computed(() => {
+  const key = props.sort?.key
+  if (key === undefined) return null
+  const i = sortable.value.findIndex((ci) => model.layout.value[ci]?.column.sortKey === key)
+  return i < 0 ? null : i
+})
+const sortOf = (column: TableColumn<B, L>) =>
+  props.onSort !== null && column.sortKey !== undefined && column.sortKey === props.sort?.key
+    ? props.sort.direction
+    : null
+
+/** The edit under way: the cell (its block is the active one), what the editor starts with, and the cell's text. */
+interface Editing {
+  readonly blockId: string
+  readonly line: number
+  readonly columnId: string
+  readonly start: string
+  readonly selectAll: boolean
+  readonly original: string
+  readonly scope: 'block' | 'line'
+}
+const editing = shallowRef<Editing | null>(null)
+
 // --- Selection -------------------------------------------------------------------------------------------------
 const selection = shallowRef<Selection>(emptySelection(props.readKey))
 const status = ref('')
@@ -348,6 +423,8 @@ const virtualizer = useVirtualizer<HTMLElement, HTMLElement>(
     // The block holding the Tab stop (the active one, else the first) is always drawn: scrolling never removes the
     // table's one Tab stop or the focused cell (1.19, P4).
     const pinned = tabStopId.value === null ? null : (indexById.value.get(tabStopId.value) ?? null)
+    // the block being edited is always drawn too (B.1.4): it is the active one, pinned here by name as well
+    const edited = editing.value === null ? null : (indexById.value.get(editing.value.blockId) ?? null)
     return {
       count: blocks.length,
       getScrollElement: () => scroller.value,
@@ -361,13 +438,12 @@ const virtualizer = useVirtualizer<HTMLElement, HTMLElement>(
       paddingStart: headHeight.value,
       scrollPaddingStart: headHeight.value,
       rangeExtractor: (range: Range) => {
-        const out: number[] = []
         const start = Math.max(0, range.startIndex - range.overscan)
         const end = Math.min(range.count - 1, range.endIndex + range.overscan)
-        if (pinned !== null && pinned < start) out.push(pinned)
-        for (let i = start; i <= end; i++) out.push(i)
-        if (pinned !== null && pinned > end && pinned < range.count) out.push(pinned)
-        return out
+        const out = new Set<number>()
+        for (let i = start; i <= end; i++) out.add(i)
+        for (const p of [pinned, edited]) if (p !== null && p < range.count) out.add(p)
+        return [...out].sort((a, b) => a - b)
       },
     }
   }),
@@ -415,7 +491,33 @@ function blockOf(target: EventTarget | null): string | null {
 }
 
 // --- Focus -----------------------------------------------------------------------------------------------------
-const cellOf = (id: string) => document.getElementById(domId(id))?.querySelector<HTMLElement>('.ft-cell-focus') ?? null
+/** Block `id`'s focus cell: its first cell in row mode; in cell mode the active cell (its line kept within the block). */
+function cellOf(id: string): HTMLElement | null {
+  const body = document.getElementById(domId(id))
+  if (body === null) return null
+  if (!cellMode) return body.querySelector<HTMLElement>('.ft-cell-focus')
+  const line = lineIn(id)
+  return body.querySelector<HTMLElement>(
+    `tr:nth-of-type(${String(line + 1)}) > td[aria-colindex="${String(activeColIndex.value + 1)}"]`,
+  )
+}
+const headerCellOf = (index: number) =>
+  tableEl.value?.querySelector<HTMLElement>(`thead th[aria-colindex="${String(index + 1)}"]`) ?? null
+/** Makes the sortable header at `place` the active position and focuses it. */
+async function activateHeader(place: number): Promise<void> {
+  const index = sortable.value[place]
+  const column = index === undefined ? undefined : model.layout.value[index]?.column
+  if (index === undefined || column === undefined) return
+  activeHeader.value = column.id
+  await nextTick()
+  headerCellOf(index)?.focus({ preventScroll: true })
+}
+/** Makes cell (`index`, `line`, `col`) active, scrolls its block into view and focuses it. */
+function activateCell(index: number, line: number, col: number): Promise<void> {
+  activeLine.value = line
+  activeColumnId.value = model.layout.value[col]?.column.id ?? activeColumnId.value
+  return activate(index)
+}
 /** Focuses block `id`'s cell if it is drawn; whether focus is now there. */
 function focusCell(id: string): boolean {
   const cell = cellOf(id)
@@ -430,6 +532,7 @@ async function activate(index: number): Promise<void> {
   const entry = props.blocks[index]
   if (entry === undefined) return
   activeId.value = entry.id
+  activeHeader.value = null
   await nextTick()
   virtualizer.value.scrollToIndex(index, { align: 'auto' })
   await nextTick()
@@ -510,8 +613,11 @@ watch(
     const menuGone = menuFor.value !== null && !ids.has(menuFor.value)
     const old = activeId.value
     const gone = old !== null && !ids.has(old)
-    const wasIn = gone && focusInTable()
+    // focus on a header stays there: only a cell's focus follows its block (S0237)
+    const wasIn = gone && focusInTable() && focusedHeader.value === null
     if (menuGone) menuOpen.value = false
+    // the block being edited left the data: the edit ends with nothing kept (S0237)
+    if (editing.value !== null && !ids.has(editing.value.blockId)) editing.value = null
     if (!gone) return
     let remapped: string | null = null
     let failure: { error: unknown } | null = null
@@ -548,6 +654,65 @@ function activeCell(): HTMLElement | null {
   region.setAttribute('tabindex', '-1')
   return region
 }
+
+// A hidden column cannot hold an edit: it ends with nothing kept.
+watch(
+  () => model.layout.value,
+  (layout) => {
+    const e = editing.value
+    if (e !== null && !layout.some((c) => c.column.id === e.columnId)) editing.value = null
+  },
+)
+
+// --- The edit (cell mode, S0237) -------------------------------------------------------------------------------
+/** Starts editing the active cell: with `text` (a typed character) in place of its text, or its text selected. */
+function startEdit(text: string | null): void {
+  const index = activeIndex.value
+  const entry = index === null ? undefined : props.blocks[index]
+  const column = activeColumn.value
+  if (entry === undefined || column?.editor === undefined) return
+  const line = lineIn(entry.id)
+  const original = column.editor.value(entry.block, column.scope === 'line' ? entry.lines[line] : undefined)
+  editing.value = {
+    blockId: entry.id,
+    line,
+    columnId: column.id,
+    start: text ?? original,
+    selectAll: text === null,
+    original,
+    scope: column.scope,
+  }
+}
+const EXIT_KEY: Record<'down' | 'right' | 'left', string> = {
+  down: 'ArrowDown',
+  right: 'ArrowRight',
+  left: 'ArrowLeft',
+}
+/** The editor ended (a stable function: every block takes it, P3). The move is made first, so a page whose
+ * `onCommit` throws still finds the table moved on; the error goes on to Vue's handler. */
+function editDone(how: EditorExit | 'blur', value: string): void {
+  const e = editing.value
+  if (e === null) return
+  editing.value = null
+  if (how === 'cancel') void focusSoon(e.blockId)
+  else if (how !== 'blur') {
+    const effect = gridKey(plainKey(EXIT_KEY[how]), keyState(null), port.apple)
+    if (effect?.kind === 'cell') void activateCell(effect.to, effect.line, effect.col)
+    else void focusSoon(e.blockId)
+  }
+  if (how !== 'cancel' && value !== e.original)
+    props.onCommit?.({ blockId: e.blockId, line: e.scope === 'line' ? e.line : null, columnId: e.columnId, value })
+}
+const plainKey = (key: string) => ({
+  key,
+  code: '',
+  metaKey: false,
+  ctrlKey: false,
+  altKey: false,
+  shiftKey: false,
+  isComposing: false,
+  inField: false,
+})
 
 // --- The header checkbox (v0.3's 5.2) and ⌘A ------------------------------------------------------------------
 const header = computed(() => headerState(selection.value, order.value))
@@ -586,6 +751,7 @@ const TABLE_CHORDS: readonly KeyChord[] = [
   { key: 'Escape' },
   { key: 'Tab' },
   { key: 'Tab', shift: true },
+  { key: 'F2' },
 ]
 /** The page's keys this table accepts: in development and tests a key equal to a table key or a shell chord throws;
  * a shipped build says so in the console and leaves that key out (the table's or the shell's meaning stays). */
@@ -602,12 +768,24 @@ const pageKeys = computed((): readonly PageKey<B>[] => {
 watch(pageKeys, () => undefined, { immediate: true })
 useKeyGroup(() => {
   const t = (c: KeyChord) => chordText(c, port.apple)
-  const rows = [
-    { what: 'Previous or next row', keys: '↑ ↓' },
-    { what: 'First or last row', keys: `Home End ${t(mod('ArrowUp'))} ${t(mod('ArrowDown'))}` },
-    { what: 'One screen up or down', keys: 'PageUp PageDown' },
-  ]
-  if (props.onOpen !== null) rows.push({ what: 'Open the row', keys: 'Enter' })
+  const rows = cellMode
+    ? [
+        { what: 'Move by line or row', keys: '↑ ↓' },
+        { what: 'Previous or next column', keys: '← →' },
+        { what: 'First or last column', keys: 'Home End' },
+        { what: 'First or last row', keys: `${t(mod('ArrowUp'))} ${t(mod('ArrowDown'))}` },
+        { what: 'One screen up or down', keys: 'PageUp PageDown' },
+        { what: 'Edit the cell', keys: 'Enter F2, or type' },
+        { what: 'In a cell: keep and move down, right or left; cancel', keys: 'Enter Tab ⇧Tab Esc' },
+      ]
+    : [
+        { what: 'Previous or next row', keys: '↑ ↓' },
+        { what: 'First or last row', keys: `Home End ${t(mod('ArrowUp'))} ${t(mod('ArrowDown'))}` },
+        { what: 'One screen up or down', keys: 'PageUp PageDown' },
+      ]
+  if (sortable.value.length > 0)
+    rows.push({ what: 'Sort by a column (↑ from the first row to the headers; again reverses)', keys: 'Enter' })
+  if (props.onOpen !== null && !cellMode) rows.push({ what: 'Open the row', keys: 'Enter' })
   if (props.selectable)
     rows.push(
       { what: 'Select or clear the row', keys: t({ key: ' ' }) },
@@ -638,9 +816,23 @@ function run(effect: RowEffect): void {
   const activeEntry = active === null ? undefined : props.blocks[active]
   switch (effect.kind) {
     case 'move':
+      activeLine.value = 0
       void activate(effect.to)
       return
+    case 'cell':
+      void activateCell(effect.to, effect.line, effect.col)
+      return
+    case 'header':
+      void activateHeader(effect.to)
+      return
+    case 'sort':
+      sortBy(activeHeader.value)
+      return
+    case 'edit':
+      startEdit(effect.text)
+      return
     case 'extend': {
+      activeLine.value = 0
       const from = activeEntry ?? props.blocks[0]
       const to = props.blocks[effect.to]
       if (from !== undefined && to !== undefined) setSelection(extend(selection.value, order.value, from.id, to.id))
@@ -670,6 +862,42 @@ function run(effect: RowEffect): void {
       return
   }
 }
+/** Asks the page for the next sort by column `id`'s key (the server sorts). */
+function sortBy(id: string | null): void {
+  const column = model.layout.value.find((c) => c.column.id === id)?.column
+  if (column?.sortKey === undefined || props.onSort === null) return
+  props.onSort(nextSort(props.sort, column.sortKey))
+}
+/** The table's position for the key map. */
+function keyState(e: KeyboardEvent | null): RowState {
+  const headerIndex =
+    activeHeader.value === null ? -1 : model.layout.value.findIndex((c) => c.column.id === activeHeader.value)
+  const place = sortable.value.indexOf(headerIndex)
+  const index = activeIndex.value
+  const cell: CellState | null =
+    cellMode && index !== null
+      ? {
+          line: lineIn(activeId.value),
+          col: activeColIndex.value,
+          columns: model.layout.value.map((c) => ({ scope: c.column.scope, editable: c.column.editor !== undefined })),
+          lines: (i) => Math.max(1, props.blocks[i]?.lines.length ?? 1),
+        }
+      : null
+  return {
+    active: index,
+    count: props.blocks.length,
+    page: e === null ? 1 : pageSize(),
+    selectable: props.selectable,
+    hasSelection: props.selectable && !isEmpty(selection.value, props.total),
+    canFilter: props.focusFilter !== null,
+    canOpen: props.onOpen !== null,
+    canMenu: hasMenu.value,
+    sortable: sortable.value,
+    sorted: sortedPlace.value,
+    header: place < 0 ? null : place,
+    cell,
+  }
+}
 /** A page key for this press, if one matches (never while typing or composing). */
 function pageKeyFor(e: KeyboardEvent): PageKey<B> | undefined {
   if (e.isComposing || isTypingTarget(e.target)) return undefined
@@ -677,6 +905,7 @@ function pageKeyFor(e: KeyboardEvent): PageKey<B> | undefined {
 }
 function onKeydown(e: KeyboardEvent): void {
   if (e.defaultPrevented) return
+  const page = pageKeyFor(e)
   const effect = gridKey(
     {
       key: e.key,
@@ -687,24 +916,15 @@ function onKeydown(e: KeyboardEvent): void {
       shiftKey: e.shiftKey,
       isComposing: e.isComposing,
       inField: isTypingTarget(e.target),
+      pageKey: page !== undefined,
     },
-    {
-      active: activeIndex.value,
-      count: props.blocks.length,
-      page: pageSize(),
-      selectable: props.selectable,
-      hasSelection: props.selectable && !isEmpty(selection.value, props.total),
-      canFilter: props.focusFilter !== null,
-      canOpen: props.onOpen !== null,
-      canMenu: hasMenu.value,
-    },
+    keyState(e),
     port.apple,
   )
   if (effect === null) {
-    const page = pageKeyFor(e)
     if (page === undefined) return
     e.preventDefault()
-    const i = activeIndex.value
+    const i = activeHeader.value === null ? activeIndex.value : null
     page.run({ block: i === null ? null : (props.blocks[i]?.block ?? null), selection: selection.value })
     return
   }
@@ -746,11 +966,46 @@ function onClick(e: MouseEvent): void {
   }
   activeAtPress = null
   activeId.value = id
+  activeHeader.value = null
+  if (cellMode) cellFrom(e.target)
   // A press that selected text keeps it: focus is not moved, so the selection stays for ⌘C.
   if (textSelected()) return
+  // a double click edits the cell (cell mode; `click` with its count, EP-31); the editor takes focus itself
+  if (cellMode && e.detail === 2 && activeColumn.value?.editor !== undefined) {
+    startEdit(null)
+    return
+  }
   void nextTick(() => {
-    focusCell(id)
+    // an edit started meanwhile (the second press of a double click) keeps its editor's focus
+    if (editing.value === null) focusCell(id)
   })
+}
+/** Cell mode: the cell an event happened in becomes the active cell (its line and column). */
+function cellFrom(target: EventTarget | null): void {
+  const td = target instanceof Element ? target.closest('td') : null
+  const tr = td === null ? null : td.closest('tr')
+  const body = tr === null ? null : tr.closest('tbody')
+  if (td === null || tr === null || body === null) return
+  const column = model.layout.value[Number(td.getAttribute('aria-colindex')) - 1]?.column
+  if (column === undefined) return // the ⋯ cell
+  activeColumnId.value = column.id
+  activeLine.value = column.scope === 'line' ? [...body.querySelectorAll(':scope > tr')].indexOf(tr) : 0
+}
+/** A press on a header: a sortable one becomes the active position and sorts; a press on its grip does not. */
+function onHeaderClick(e: MouseEvent, index: number): void {
+  if (!isSortable(index) || (e.target instanceof Element && e.target.closest('.ft-grip') !== null)) return
+  const id = model.layout.value[index]?.column.id ?? null
+  activeHeader.value = id
+  headerCellOf(index)?.focus({ preventScroll: true })
+  sortBy(id)
+}
+/** The header cell's ring when it holds focus (the active cell's look, board 1's `.foc`), with its sticky offset. */
+function headerStyle(id: string, left: number | null): Record<string, string> | undefined {
+  const style: Record<string, string> = {}
+  if (left !== null) style['left'] = `${String(left)}px`
+  if (focusedHeader.value === id)
+    style['box-shadow'] = 'inset 0 0 0 2px color-mix(in oklab, var(--ring) 55%, transparent)'
+  return Object.keys(style).length > 0 ? style : undefined
 }
 function onContextmenu(e: MouseEvent): void {
   // A right-click on a row (or the keyboard's menu key on its cell) opens the row's menu instead of the browser's.
@@ -760,14 +1015,34 @@ function onContextmenu(e: MouseEvent): void {
   void openMenu(id)
 }
 function onFocusin(e: FocusEvent): void {
-  // Focus that arrives on a block's cell by any way (Tab, a click, a screen reader's own move) makes it active.
+  // Focus that arrives on a block's cell by any way (Tab, a click, a screen reader's own move) makes it active; on a
+  // sortable header, that header (S0237).
+  const header = sortHeaderOf(e.target)
+  focusedHeader.value = header
+  if (header !== null) {
+    activeHeader.value = header
+    focusedId.value = null
+    return
+  }
   const id = blockOf(e.target)
-  if (id !== null) activeId.value = id
+  if (id !== null) {
+    activeId.value = id
+    activeHeader.value = null
+    if (cellMode) cellFrom(e.target)
+  }
   focusedId.value = id
 }
 function onFocusout(e: FocusEvent): void {
   // Focus leaving for somewhere outside a block of this table unmarks the row.
   if (blockOf(e.relatedTarget) === null) focusedId.value = null
+  if (sortHeaderOf(e.relatedTarget) === null) focusedHeader.value = null
+}
+/** The id of the sortable header an event happened on, if it is one of this table's. */
+function sortHeaderOf(target: EventTarget | null): string | null {
+  const th = target instanceof Element ? target.closest('th') : null
+  if (th === null || th.closest('table') !== tableEl.value) return null
+  const index = Number(th.getAttribute('aria-colindex')) - 1
+  return isSortable(index) ? (model.layout.value[index]?.column.id ?? null) : null
 }
 
 const showing = computed(() => {
@@ -845,20 +1120,30 @@ defineExpose({ selection, activeCell })
           </colgroup>
           <thead ref="head">
             <tr aria-rowindex="1">
+              <!-- A sortable header (S0237) is a focus stop by the keyboard's ↑ from the first row; the table's keydown
+                   handles its keys (Enter sorts), so its press needs no key listener of its own. -->
+              <!-- eslint-disable-next-line vuejs-accessibility/click-events-have-key-events -- the table's keydown -->
               <th
                 v-for="(c, ci) in model.layout.value"
                 :key="c.column.id"
                 scope="col"
                 :aria-colindex="ci + 1"
-                class="bg-table-header text-table-head text-muted-foreground border-b-card-outline sticky top-0 overflow-hidden border-b px-2.5 py-2.25 text-left font-medium text-ellipsis whitespace-nowrap first:pl-3.5 last:pr-3.5"
+                :aria-sort="
+                  sortOf(c.column) === null ? undefined : sortOf(c.column) === 'asc' ? 'ascending' : 'descending'
+                "
+                :tabindex="isSortable(ci) ? (activeHeader === c.column.id ? 0 : -1) : undefined"
+                class="bg-table-header text-table-head border-b-card-outline sticky top-0 overflow-hidden border-b px-2.5 py-2.25 text-left font-medium text-ellipsis whitespace-nowrap first:pl-3.5 last:pr-3.5"
                 :class="[
                   c.left === null ? 'z-[2]' : 'z-[3]',
                   c.column.align === 'end' ? 'text-right' : '',
                   props.gridLines === 'ledger' && ci !== model.layout.value.length - 1
                     ? 'border-r-grid-line border-r'
                     : '',
+                  sortOf(c.column) === null ? 'text-muted-foreground' : 'text-foreground',
+                  isSortable(ci) ? 'cursor-pointer focus:outline-none' : '',
                 ]"
-                :style="c.left === null ? undefined : { left: `${String(c.left)}px` }"
+                :style="headerStyle(c.column.id, c.left)"
+                @click="onHeaderClick($event, ci)"
               >
                 <!-- The header checkbox (v0.3's 5.2; S0233): not a Tab stop, ⌘A is its key -->
                 <button
@@ -874,7 +1159,12 @@ defineExpose({ selection, activeCell })
                 >
                   <span aria-hidden="true">{{ header === 'all' ? '✓' : header === 'some' ? '–' : '' }}</span>
                 </button>
-                <template v-else>{{ c.column.header }}</template>
+                <template v-else
+                  >{{ c.column.header
+                  }}<span v-if="sortOf(c.column) !== null" aria-hidden="true">
+                    {{ sortOf(c.column) === 'asc' ? '↑' : '↓' }}</span
+                  ></template
+                >
                 <!-- The grip (1.11; S0225): drag to resize; not a Tab stop, the column menu's ⌥←/⌥→ is its keyboard
                      path (B.1.4 "Resize") -->
                 <span
@@ -937,12 +1227,17 @@ defineExpose({ selection, activeCell })
               :row-index="rowIndexes[item.index] ?? 2"
               :selected="selectedOf(item.entry.id)"
               :selectable="props.selectable"
-              :focusable="tabStopId === item.entry.id"
+              :focusable="tabStopId === item.entry.id && activeHeader === null"
               :focused="focusedId === item.entry.id"
               :ledger="props.gridLines === 'ledger'"
               :actions-label="hasMenu ? labelOf(item.entry.block) : null"
               :actions-shown="activeId === item.entry.id || focusedId === item.entry.id"
               :open-menu="pressMenu"
+              :cell-mode="cellMode"
+              :active-line="cellMode && tabStopId === item.entry.id ? tabLine : -1"
+              :active-column="cellMode && tabStopId === item.entry.id ? (activeColumn?.id ?? null) : null"
+              :editing="editing !== null && editing.blockId === item.entry.id ? editing : null"
+              :edit-done="editDone"
             />
           </template>
           <tbody v-if="bottomGap > 0" role="presentation" aria-hidden="true">

@@ -1,7 +1,9 @@
 // The gallery table page's invented data (S0223; INV-23): transactions with the transaction grid's columns of the
 // approved mock-up (v13: #, Date, Payee, Narration, Account, Amount, Currency), each column with its cell and its
 // plain text for ⌘C (the amount as the plain decimal). S0225: Flag and Memo too, hidden until shown in the column menu
-// (v0.3's 2.4, 2.6); Date, Account and Amount always shown (board 2's "always"); # pinned with no grip.
+// (v0.3's 2.4, 2.6); Date, Account and Amount always shown (board 2's "always"); # pinned with no grip. S0237: Date,
+// Payee and Amount sort (the server's keys, shared-layer §5 SQ5); Date, Payee, Narration, Account and Amount are
+// edited with the plain text editor in cell mode.
 import { h, type FunctionalComponent } from 'vue'
 
 import MoneyText from '../../components/app/MoneyText.vue'
@@ -19,7 +21,7 @@ export interface Txn {
   narration: string
   memo: string
 }
-interface Posting {
+export interface Posting {
   account: string
   amount: Money
   currency: string
@@ -96,6 +98,8 @@ export const COLUMNS: TableColumn<Txn, Posting>[] = [
   },
   {
     id: 'date',
+    sortKey: 'date',
+    editor: { kind: 'text', value: (b) => b.date },
     header: 'Date',
     kind: 'text',
     scope: 'block',
@@ -116,6 +120,8 @@ export const COLUMNS: TableColumn<Txn, Posting>[] = [
   },
   {
     id: 'payee',
+    sortKey: 'payee',
+    editor: { kind: 'text', value: (b) => b.payee },
     header: 'Payee',
     kind: 'text',
     scope: 'block',
@@ -125,6 +131,7 @@ export const COLUMNS: TableColumn<Txn, Posting>[] = [
   },
   {
     id: 'narration',
+    editor: { kind: 'text', value: (b) => b.narration },
     header: 'Narration',
     kind: 'text',
     scope: 'block',
@@ -144,6 +151,7 @@ export const COLUMNS: TableColumn<Txn, Posting>[] = [
   },
   {
     id: 'account',
+    editor: { kind: 'text', value: (_b, l) => l?.account ?? '' },
     header: 'Account',
     kind: 'text',
     scope: 'line',
@@ -154,6 +162,8 @@ export const COLUMNS: TableColumn<Txn, Posting>[] = [
   },
   {
     id: 'amount',
+    sortKey: 'amount',
+    editor: { kind: 'text', value: (_b, l) => l?.amount ?? '' },
     header: 'Amount',
     kind: 'number',
     scope: 'line',

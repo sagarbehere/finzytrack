@@ -1259,3 +1259,470 @@ describe('S0225: per-table settings, the column menu, resize and density (B.1.4;
     expect(wrapper.text()).toContain('Currency is already last.')
   })
 })
+
+// --- S0237 -----------------------------------------------------------------------------------------------------
+
+/** Block `id`'s `<tbody>`. */
+const bodyOf = (w: VueWrapper, id: string) =>
+  w.findAll('tbody').find((b) => (b.attributes('id') ?? '').endsWith(`-b-${id}`))?.element as HTMLElement
+/** The cell of block `id` at `line` and visible column `col` (0-based; the checkbox column is 0). */
+const cellOf = (w: VueWrapper, id: string, line: number, col: number) =>
+  bodyOf(w, id).querySelector(
+    `tr:nth-of-type(${String(line + 1)}) > td[aria-colindex="${String(col + 1)}"]`,
+  ) as HTMLElement
+const headerCell = (w: VueWrapper, name: string) =>
+  w.findAll('thead th').find((x) => x.text().replace(/[↑↓]/g, '').trim() === name)?.element as HTMLElement
+/** Where focus is: the block, the line and the visible column (0-based) of the focused cell. */
+function where(): { id: string; line: number; col: number } | null {
+  const el = active()
+  if (!(el instanceof HTMLTableCellElement) || el.tagName !== 'TD') return null
+  const body = el.closest('tbody')
+  const tr = el.closest('tr')
+  if (body === null || tr === null) return null
+  return {
+    id: decodeURIComponent(body.id.replace(/^.*-b-/, '')),
+    line: [...body.querySelectorAll('tr')].indexOf(tr),
+    col: Number(el.getAttribute('aria-colindex')) - 1,
+  }
+}
+// The specimen's visible columns with the checkbox: 0 ✓, 1 #, 2 Date, 3 Payee, 4 Narration, 5 Account, 6 Amount,
+// 7 Currency. Date, Payee and Amount are sortable; Date, Payee, Narration, Account and Amount editable.
+const PAYEE = 3
+const ACCOUNT = 5
+const AMOUNT = 6
+
+describe('S0237: sort headers (B.1.4, B.1.5; SQ5: the server sorts)', () => {
+  function sorted(more: Record<string, unknown> = {}) {
+    const sorts: unknown[] = []
+    const m = mountTable({
+      sort: { key: 'date', direction: 'desc' },
+      onSort: (s: unknown) => sorts.push(s),
+      ...more,
+    })
+    return { ...m, sorts }
+  }
+  it('the sorted header shows its direction with aria-sort; the other headers carry none', async () => {
+    const { wrapper } = sorted()
+    await settle()
+    const date = headerCell(wrapper, 'Date')
+    expect(date.getAttribute('aria-sort')).toBe('descending')
+    expect(date.textContent).toContain('↓')
+    expect(wrapper.findAll('thead th[aria-sort]')).toHaveLength(1)
+    expect(headerCell(wrapper, 'Payee').textContent).not.toMatch(/[↑↓]/)
+  })
+  it('↑ on the first row reaches the sorted header; → the next sortable one; Enter asks for the next sort', async () => {
+    const { wrapper, sorts } = sorted()
+    await settle()
+    const first = tabStops(wrapper)[0]?.element as HTMLElement
+    first.focus()
+    expect(key(first, { key: 'ArrowUp' }).defaultPrevented).toBe(true)
+    await settle()
+    expect(active()).toBe(headerCell(wrapper, 'Date'))
+    expect(tabStops(wrapper).map((t) => t.element)).toEqual([headerCell(wrapper, 'Date')])
+    key(active() as HTMLElement, { key: 'ArrowRight' })
+    await settle()
+    expect(active()).toBe(headerCell(wrapper, 'Payee'))
+    key(active() as HTMLElement, { key: 'ArrowRight' })
+    await settle()
+    expect(active()).toBe(headerCell(wrapper, 'Amount')) // Narration and Account are not sortable
+    expect(key(active() as HTMLElement, { key: 'Enter' }).defaultPrevented).toBe(true)
+    expect(sorts).toEqual([{ key: 'amount', direction: 'asc' }])
+  })
+  it('Enter on the sorted header reverses it; the page’s new sort moves aria-sort; focus stays on the header', async () => {
+    const { wrapper, base, sorts } = sorted()
+    await settle()
+    const first = tabStops(wrapper)[0]?.element as HTMLElement
+    first.focus()
+    key(first, { key: 'ArrowUp' })
+    await settle()
+    key(active() as HTMLElement, { key: 'Enter' })
+    expect(sorts).toEqual([{ key: 'date', direction: 'asc' }])
+    await wrapper.setProps({ tableProps: { ...base, sort: { key: 'date', direction: 'asc' } } })
+    await settle()
+    expect(headerCell(wrapper, 'Date').getAttribute('aria-sort')).toBe('ascending')
+    expect(headerCell(wrapper, 'Date').textContent).toContain('↑')
+    expect(active()).toBe(headerCell(wrapper, 'Date'))
+  })
+  it('↓ from the header returns to the first row, which takes the Tab stop again', async () => {
+    const { wrapper } = sorted()
+    await settle()
+    const first = tabStops(wrapper)[0]?.element as HTMLElement
+    first.focus()
+    key(first, { key: 'ArrowUp' })
+    await settle()
+    key(active() as HTMLElement, { key: 'ArrowDown' })
+    await settle()
+    expect(active()).toBe(first)
+    expect(tabStops(wrapper).map((t) => t.element)).toEqual([first])
+  })
+  it('a press on a sortable header sorts it and focuses it; a press on its grip, or a header that is not sortable, does not', async () => {
+    const { wrapper, sorts } = sorted({ tableId: 'transactions' })
+    await settle()
+    headerCell(wrapper, 'Payee').click()
+    await settle()
+    expect(sorts).toEqual([{ key: 'payee', direction: 'asc' }])
+    expect(active()).toBe(headerCell(wrapper, 'Payee'))
+    ;(headerCell(wrapper, 'Amount').querySelector('.ft-grip') as HTMLElement).click()
+    headerCell(wrapper, 'Narration').click()
+    await settle()
+    expect(sorts).toHaveLength(1)
+  })
+  it('the header row lists its key in the `?` group', async () => {
+    const registry = createKeyRegistry([], [])
+    const { wrapper } = mountTable({ sort: null, onSort: () => undefined }, {}, registry)
+    await settle()
+    const rows = registry.groups.value.find((g) => g.name === 'This table')?.rows ?? []
+    expect(rows.map((r) => r.what)).toContain('Sort by a column (↑ from the first row to the headers; again reverses)')
+    wrapper.unmount()
+  })
+  it('must not pass: without onSort no header is a stop, none says it sorts, and ↑ on the first row stays', async () => {
+    const { wrapper } = mountTable({ sort: { key: 'date', direction: 'desc' } })
+    await settle()
+    expect(wrapper.findAll('thead th[tabindex]')).toHaveLength(0)
+    expect(wrapper.findAll('thead th[aria-sort]')).toHaveLength(0)
+    const first = tabStops(wrapper)[0]?.element as HTMLElement
+    first.focus()
+    key(first, { key: 'ArrowUp' })
+    await settle()
+    expect(active()).toBe(first)
+  })
+  it('must not pass: a refetch while the header has focus moves no focus to a row', async () => {
+    const { wrapper, base } = sorted()
+    await settle()
+    const first = tabStops(wrapper)[0]?.element as HTMLElement
+    first.focus()
+    key(first, { key: 'ArrowUp' })
+    await settle()
+    await wrapper.setProps({ tableProps: { ...base, blocks: makeBlocks(20).filter((b) => b.id !== 't0') } })
+    await settle()
+    expect(active()).toBe(headerCell(wrapper, 'Date'))
+  })
+})
+
+describe('S0237: cell mode moves (B.1.5; v0.3 inventory 8.2-8.6)', () => {
+  const cellTable = (more: Record<string, unknown> = {}) => mountTable({ mode: 'cell', ...more })
+  it('one Tab stop on a cell; ← → between columns, ↑ ↓ by line in a line column and by block in a block column', async () => {
+    const { wrapper } = cellTable()
+    await settle()
+    expect(tabStops(wrapper)).toHaveLength(1)
+    const start = tabStops(wrapper)[0]?.element as HTMLElement
+    start.focus()
+    expect(where()).toEqual({ id: 't0', line: 0, col: 0 })
+    for (let i = 0; i < ACCOUNT; i++) key(active() as HTMLElement, { key: 'ArrowRight' })
+    await settle()
+    expect(where()).toEqual({ id: 't0', line: 0, col: ACCOUNT })
+    key(active() as HTMLElement, { key: 'ArrowDown' })
+    await settle()
+    expect(where()).toEqual({ id: 't0', line: 1, col: ACCOUNT })
+    key(active() as HTMLElement, { key: 'ArrowDown' })
+    await settle()
+    expect(where()).toEqual({ id: 't1', line: 0, col: ACCOUNT })
+    key(active() as HTMLElement, { key: 'ArrowLeft' })
+    await settle()
+    expect(where()).toEqual({ id: 't1', line: 0, col: ACCOUNT - 1 })
+    key(active() as HTMLElement, { key: 'ArrowDown' })
+    await settle()
+    expect(where()).toEqual({ id: 't2', line: 0, col: ACCOUNT - 1 })
+    expect(tabStops(wrapper)).toHaveLength(1)
+    expect(tabStops(wrapper)[0]?.element).toBe(active())
+  })
+  it('the focused cell carries the ring (the block knows its active cell); row mode’s whole-row mark is not drawn', async () => {
+    const { wrapper } = cellTable()
+    await settle()
+    const start = tabStops(wrapper)[0]?.element as HTMLElement
+    start.focus()
+    key(start, { key: 'ArrowRight' })
+    await settle()
+    const props = wrapper
+      .findAllComponents(Block)
+      .map((b) => b.props() as unknown as { entry: { id: string }; activeColumn: string | null; activeLine: number })
+      .filter((p) => p.activeColumn !== null)
+    expect(props.map((p) => [p.entry.id, p.activeColumn, p.activeLine])).toEqual([['t0', 'n', 0]])
+  })
+  it('a press on a cell makes it the active cell', async () => {
+    const { wrapper } = cellTable()
+    await settle()
+    const target = cellOf(wrapper, 't2', 1, AMOUNT)
+    target.dispatchEvent(new PointerEvent('pointerdown', { bubbles: true }))
+    target.focus()
+    target.click()
+    await settle()
+    expect(where()).toEqual({ id: 't2', line: 1, col: AMOUNT })
+  })
+  it('a refetch that drops the active block keeps the column and clamps the line (S0224’s rule by id)', async () => {
+    const { wrapper, base } = cellTable()
+    await settle()
+    // t3 has three postings: its third line, Amount
+    cellOf(wrapper, 't3', 2, AMOUNT).focus()
+    await settle()
+    await wrapper.setProps({ tableProps: { ...base, blocks: makeBlocks(20).filter((b) => b.id !== 't3') } })
+    await settle()
+    expect(where()).toEqual({ id: 't4', line: 1, col: AMOUNT })
+  })
+  it('lists the cell-mode keys in the `?` group', async () => {
+    const registry = createKeyRegistry([], [])
+    const { wrapper } = mountTable({ mode: 'cell' }, {}, registry)
+    await settle()
+    const rows = Object.fromEntries(
+      (registry.groups.value.find((g) => g.name === 'This table')?.rows ?? []).map((r) => [r.what, r.keys]),
+    )
+    expect(rows['Previous or next column']).toBe('← →')
+    expect(rows['First or last column']).toBe('Home End')
+    expect(rows['Edit the cell']).toBe('Enter F2, or type')
+    expect(rows['In a cell: keep and move down, right or left; cancel']).toBe('Enter Tab ⇧Tab Esc')
+    expect(rows['Open the row']).toBeUndefined()
+    wrapper.unmount()
+  })
+})
+
+describe('S0237: the edit lifecycle with the plain text editor (B.1.5 "In an editor")', () => {
+  function editing(more: Record<string, unknown> = {}, errors: unknown[] | null = null) {
+    const commits: unknown[] = []
+    const m = mountTable({ mode: 'cell', onCommit: (c: unknown) => commits.push(c), ...more }, {}, null, {}, errors)
+    return { ...m, commits }
+  }
+  const editor = () => document.querySelector<HTMLInputElement>('table input')
+  async function onPayee(w: VueWrapper, id = 't0') {
+    cellOf(w, id, 0, PAYEE).focus()
+    await settle()
+  }
+  it('Enter edits with the text selected; Enter keeps it, says so once, and moves down', async () => {
+    const { wrapper, commits } = editing()
+    await settle()
+    await onPayee(wrapper)
+    expect(key(active() as HTMLElement, { key: 'Enter' }).defaultPrevented).toBe(true)
+    await settle()
+    const input = editor() as HTMLInputElement
+    expect(input).toBe(active())
+    expect(input.value).toBe('Market Hall')
+    expect(input.getAttribute('aria-label')).toBe('Payee')
+    expect([input.selectionStart, input.selectionEnd]).toEqual([0, 'Market Hall'.length])
+    input.value = 'Market Hall East'
+    expect(key(input, { key: 'Enter' }).defaultPrevented).toBe(true)
+    await settle()
+    expect(commits).toEqual([{ blockId: 't0', line: null, columnId: 'payee', value: 'Market Hall East' }])
+    expect(editor()).toBeNull()
+    expect(where()).toEqual({ id: 't1', line: 0, col: PAYEE })
+  })
+  it('F2 edits too; Tab keeps and moves right, Shift+Tab keeps and moves left (a line column keeps its line)', async () => {
+    const { wrapper, commits } = editing()
+    await settle()
+    cellOf(wrapper, 't0', 1, ACCOUNT).focus()
+    await settle()
+    key(active() as HTMLElement, { key: 'F2' })
+    await settle()
+    ;(editor() as HTMLInputElement).value = 'Assets:Cash'
+    expect(key(editor() as HTMLElement, { key: 'Tab' }).defaultPrevented).toBe(true)
+    await settle()
+    expect(commits).toEqual([{ blockId: 't0', line: 1, columnId: 'account', value: 'Assets:Cash' }])
+    expect(where()).toEqual({ id: 't0', line: 1, col: AMOUNT })
+    key(active() as HTMLElement, { key: 'Enter' })
+    await settle()
+    ;(editor() as HTMLInputElement).value = '-5.00'
+    key(editor() as HTMLElement, { key: 'Tab', shiftKey: true })
+    await settle()
+    expect(commits.at(-1)).toEqual({ blockId: 't0', line: 1, columnId: 'amount', value: '-5.00' })
+    expect(where()).toEqual({ id: 't0', line: 1, col: ACCOUNT })
+  })
+  it('a typed character starts an edit holding only that character, the caret after it', async () => {
+    const { wrapper } = editing()
+    await settle()
+    await onPayee(wrapper)
+    expect(key(active() as HTMLElement, { key: 'Z', shiftKey: true }).defaultPrevented).toBe(true)
+    await settle()
+    const input = editor() as HTMLInputElement
+    expect(input.value).toBe('Z')
+    expect([input.selectionStart, input.selectionEnd]).toEqual([1, 1])
+  })
+  it('Esc cancels with nothing committed and focus back on the cell; Esc again is the table’s (clears the selection)', async () => {
+    const { wrapper, commits } = editing()
+    await settle()
+    await onPayee(wrapper)
+    key(active() as HTMLElement, { key: ' ' }) // select t0
+    key(active() as HTMLElement, { key: 'Enter' })
+    await settle()
+    ;(editor() as HTMLInputElement).value = 'Changed'
+    expect(key(editor() as HTMLElement, { key: 'Escape' }).defaultPrevented).toBe(true)
+    await settle()
+    expect(commits).toEqual([])
+    expect(editor()).toBeNull()
+    expect(where()).toEqual({ id: 't0', line: 0, col: PAYEE })
+    expect(bodyOf(wrapper, 't0').querySelector('tr')?.getAttribute('aria-selected')).toBe('true')
+    expect(key(active() as HTMLElement, { key: 'Escape' }).defaultPrevented).toBe(true)
+    await settle()
+    expect(bodyOf(wrapper, 't0').querySelector('tr')?.getAttribute('aria-selected')).toBe('false')
+  })
+  it('a press elsewhere keeps the edit where it is; a switch to another window keeps editing', async () => {
+    const { wrapper, commits } = editing()
+    await settle()
+    await onPayee(wrapper)
+    key(active() as HTMLElement, { key: 'Enter' })
+    await settle()
+    const input = editor() as HTMLInputElement
+    input.value = 'Away'
+    const hasFocus = vi.spyOn(document, 'hasFocus').mockReturnValue(false)
+    input.dispatchEvent(new FocusEvent('blur'))
+    hasFocus.mockRestore()
+    await settle()
+    expect(commits).toEqual([])
+    expect(editor()).toBe(input)
+    const outside = document.createElement('button')
+    document.body.append(outside)
+    outside.focus()
+    await settle()
+    expect(commits).toEqual([{ blockId: 't0', line: null, columnId: 'payee', value: 'Away' }])
+    expect(editor()).toBeNull()
+    expect(active()).toBe(outside)
+  })
+  it('must not pass: an unchanged edit, a cancelled one, or one whose block left the data commits nothing', async () => {
+    const { wrapper, base, commits } = editing()
+    await settle()
+    await onPayee(wrapper)
+    key(active() as HTMLElement, { key: 'Enter' })
+    await settle()
+    key(editor() as HTMLElement, { key: 'Enter' })
+    await settle()
+    expect(commits).toEqual([])
+    expect(where()).toEqual({ id: 't1', line: 0, col: PAYEE })
+    key(active() as HTMLElement, { key: 'Enter' })
+    await settle()
+    ;(editor() as HTMLInputElement).value = 'Gone'
+    await wrapper.setProps({ tableProps: { ...base, blocks: makeBlocks(20).filter((b) => b.id !== 't1') } })
+    await settle()
+    expect(editor()).toBeNull()
+    expect(commits).toEqual([])
+    expect(where()).toEqual({ id: 't2', line: 0, col: PAYEE }) // the neighbour, S0224
+    // the block back again: the ended edit does not come back with it
+    await wrapper.setProps({ tableProps: { ...base, blocks: makeBlocks(20) } })
+    await settle()
+    expect(editor()).toBeNull()
+    expect(commits).toEqual([])
+  })
+  it('must not pass: a column hidden while it is edited ends the edit with nothing kept, and it does not come back', async () => {
+    const { wrapper, base, commits } = editing()
+    await settle()
+    await onPayee(wrapper)
+    key(active() as HTMLElement, { key: 'Enter' })
+    await settle()
+    ;(editor() as HTMLInputElement).value = 'Hidden'
+    await wrapper.setProps({ tableProps: { ...base, columns: COLUMNS.filter((c) => c.id !== 'payee') } })
+    await settle()
+    expect(editor()).toBeNull()
+    await wrapper.setProps({ tableProps: { ...base } })
+    await settle()
+    expect(editor()).toBeNull()
+    expect(commits).toEqual([])
+  })
+  it('a press inside the editor keeps editing', async () => {
+    const { wrapper, commits } = editing()
+    await settle()
+    await onPayee(wrapper)
+    key(active() as HTMLElement, { key: 'Enter' })
+    await settle()
+    const input = editor() as HTMLInputElement
+    input.value = 'Still here'
+    input.dispatchEvent(new PointerEvent('pointerdown', { bubbles: true }))
+    input.click()
+    await settle()
+    expect(editor()).toBe(input)
+    expect(active()).toBe(input)
+    expect(commits).toEqual([])
+  })
+  it('the same id read again keeps the editor and what was typed', async () => {
+    const { wrapper, base } = editing()
+    await settle()
+    await onPayee(wrapper)
+    key(active() as HTMLElement, { key: 'Enter' })
+    await settle()
+    const input = editor() as HTMLInputElement
+    input.value = 'Typed'
+    await wrapper.setProps({ tableProps: { ...base, blocks: makeBlocks(20) } })
+    await settle()
+    expect(editor()).toBe(input)
+    expect(input.value).toBe('Typed')
+  })
+  it('must not pass: the page’s letter runs the page’s key and edits nothing; letters typed in the editor stay there', async () => {
+    const seen: string[] = []
+    const keys = [{ key: { key: 'o' }, label: 'Open the details', run: () => seen.push('o') }]
+    const { wrapper } = editing({ keys })
+    await settle()
+    await onPayee(wrapper)
+    key(active() as HTMLElement, { key: 'o' })
+    await settle()
+    expect(seen).toEqual(['o'])
+    expect(editor()).toBeNull()
+    key(active() as HTMLElement, { key: 'F2' })
+    await settle()
+    expect(key(editor() as HTMLElement, { key: 'o' }).defaultPrevented).toBe(false)
+    expect(seen).toEqual(['o'])
+  })
+  it('a cell that is not editable: Enter, F2 and a character do nothing', async () => {
+    const { wrapper } = editing()
+    await settle()
+    cellOf(wrapper, 't0', 0, 7).focus() // Currency
+    await settle()
+    for (const init of [{ key: 'Enter' }, { key: 'F2' }, { key: 'E', shiftKey: true }])
+      expect(key(active() as HTMLElement, init).defaultPrevented, init.key).toBe(false)
+    await settle()
+    expect(editor()).toBeNull()
+  })
+  it('a double click edits the cell', async () => {
+    const { wrapper } = editing()
+    await settle()
+    const target = cellOf(wrapper, 't1', 0, PAYEE)
+    target.focus()
+    target.dispatchEvent(new MouseEvent('click', { bubbles: true, detail: 1 }))
+    target.dispatchEvent(new MouseEvent('click', { bubbles: true, detail: 2 }))
+    await settle()
+    expect((editor() as HTMLInputElement).value).toBe('City Power')
+  })
+  it('P3: starting an edit redraws only the edited block, and typing in it redraws none', async () => {
+    const { wrapper, renders } = editing()
+    await settle()
+    await onPayee(wrapper, 't1')
+    renders.length = 0
+    key(active() as HTMLElement, { key: 'Enter' })
+    await settle()
+    expect([...new Set(renders)]).toEqual(['t1'])
+    renders.length = 0
+    const input = editor() as HTMLInputElement
+    input.value = 'City Power Ltd'
+    input.dispatchEvent(new Event('input', { bubbles: true }))
+    await settle()
+    expect(renders).toEqual([])
+  })
+  it('an onCommit that throws: the editor is closed, the move is made, and the error is not swallowed', async () => {
+    const errors: unknown[] = []
+    const { wrapper } = editing(
+      {
+        onCommit: () => {
+          throw new Error('page failed')
+        },
+      },
+      errors,
+    )
+    await settle()
+    await onPayee(wrapper)
+    key(active() as HTMLElement, { key: 'Enter' })
+    await settle()
+    ;(editor() as HTMLInputElement).value = 'X'
+    key(editor() as HTMLElement, { key: 'Enter' })
+    await settle()
+    expect(editor()).toBeNull()
+    expect(where()).toEqual({ id: 't1', line: 0, col: PAYEE })
+    expect(errors.map((e) => (e as Error).message)).toEqual(['page failed'])
+  })
+  it('the edited block stays drawn while the view scrolls far away (B.1.4)', async () => {
+    const { wrapper } = editing({ blocks: makeBlocks(2000) })
+    await settle()
+    await onPayee(wrapper)
+    key(active() as HTMLElement, { key: 'Enter' })
+    await settle()
+    const region = wrapper.find('[role="region"]').element as HTMLElement
+    region.scrollTop = 40_000
+    region.dispatchEvent(new Event('scroll'))
+    await settle()
+    expect(editor()).not.toBeNull()
+    expect(bodyOf(wrapper, 't0')).toBeDefined()
+  })
+})

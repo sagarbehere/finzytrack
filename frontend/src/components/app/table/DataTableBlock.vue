@@ -5,10 +5,16 @@
 // no other block (1.21, D5, P3): Vue redraws it only when one of its props changes, and the table passes each block
 // the same objects until that block itself changes (the block object, its selected state, whether it holds the Tab
 // stop, the column layout). The cells' geometry goes through the CSSOM (`:style`), which the CSP allows.
+// S0237, cell mode: every cell is focusable by script (`tabindex="-1"`) and the active cell holds the Tab stop; the
+// focused cell carries the ring (board 1's `.foc`), not the whole-row mark, which is row mode's; the cell being edited
+// draws the plain text editor (`CellEditor`) in place of its content. Only the active block gets the active cell and
+// the edit (the others get the same `-1`, null and null), so a move within a block or an edit redraws only that block.
 import { Ellipsis } from '@lucide/vue'
 import { computed, inject, onBeforeUpdate, onMounted, watch, type ComponentPublicInstance } from 'vue'
 
 import IconButton from '../IconButton.vue'
+import CellEditor from './CellEditor.vue'
+import type { EditorExit } from './gridKeys'
 import { RENDER_PROBE, SELECT_COLUMN } from './probe'
 import type { TableBlock } from './types'
 import type { CellLayout } from './useColumnModel'
@@ -38,6 +44,16 @@ const props = defineProps<{
   actionsShown: boolean
   /** A press on the ⋯: the table opens this block's menu. */
   openMenu: (id: string) => void
+  /** Cell mode (S0237): cells are focusable one by one and the active cell is ringed when focused. */
+  cellMode: boolean
+  /** The active cell's line (cell mode), -1 when the block holds no active cell. */
+  activeLine: number
+  /** The active cell's column id (cell mode), null when the block holds no active cell. */
+  activeColumn: string | null
+  /** The cell being edited in this block, if any (cell mode). */
+  editing: { line: number; columnId: string; start: string; selectAll: boolean } | null
+  /** The editor's end: the table keeps or cancels the edit and moves. */
+  editDone: (how: EditorExit | 'blur', value: string) => void
 }>()
 
 // The virtualizer finds a measured element's index in its `data-index` attribute, set here through the DOM (the
@@ -78,10 +94,27 @@ function cellClass(ci: number, li: number, layout: CellLayout<B, L>): string[] {
  * line; the bottom on the last line and on a block cell (it spans every line); the left on the first column and the
  * right on the last. Through the CSSOM, as the CSP needs. */
 const EDGE = 'color-mix(in oklab, var(--ring) 55%, transparent)'
+/** In cell mode: this cell is the active one (a block column's cell is its first line's). */
+function isActive(li: number, layout: CellLayout<B, L>): boolean {
+  if (layout.column.id !== props.activeColumn) return false
+  return layout.column.scope === 'block' ? li === 0 : li === props.activeLine
+}
+function tabindexOf(ci: number, li: number, layout: CellLayout<B, L>): number | undefined {
+  if (props.cellMode) return isActive(li, layout) && props.focusable ? 0 : -1
+  return ci === 0 && li === 0 ? (props.focusable ? 0 : -1) : undefined
+}
+function editsHere(li: number, layout: CellLayout<B, L>): boolean {
+  const e = props.editing
+  if (e === null || e.columnId !== layout.column.id) return false
+  return layout.column.scope === 'block' || e.line === li
+}
 function cellStyle(ci: number, li: number, layout: CellLayout<B, L>): Record<string, string> | undefined {
   const style: Record<string, string> = {}
   if (layout.left !== null) style['left'] = `${String(layout.left)}px`
-  if (props.focused) {
+  if (props.cellMode) {
+    // the active cell's ring (board 1's `.foc`), while it holds focus
+    if (props.focused && isActive(li, layout) && !editsHere(li, layout)) style['box-shadow'] = `inset 0 0 0 2px ${EDGE}`
+  } else if (props.focused) {
     const sides: string[] = []
     if (li === 0) sides.push(`inset 0 2px 0 0 ${EDGE}`)
     if (layout.column.scope === 'block' || li === lineCount.value - 1) sides.push(`inset 0 -2px 0 0 ${EDGE}`)
@@ -108,10 +141,11 @@ function cellStyle(ci: number, li: number, layout: CellLayout<B, L>): Record<str
           :rowspan="layout.column.scope === 'block' && lineCount > 1 ? lineCount : undefined"
           :aria-rowspan="layout.column.scope === 'block' && lineCount > 1 ? lineCount : undefined"
           :aria-colindex="ci + 1"
-          :tabindex="ci === 0 && li === 0 ? (props.focusable ? 0 : -1) : undefined"
+          :tabindex="tabindexOf(ci, li, layout)"
           :class="[
             cellClass(ci, li, layout),
-            ci === 0 && li === 0 ? 'ft-cell-focus focus:outline-none' : '',
+            props.cellMode ? 'focus:outline-none' : '',
+            !props.cellMode && ci === 0 && li === 0 ? 'ft-cell-focus focus:outline-none' : '',
             layout.column.id === SELECT_COLUMN ? 'ft-cell-select cursor-pointer' : '',
           ]"
           :style="cellStyle(ci, li, layout)"
@@ -123,6 +157,13 @@ function cellStyle(ci: number, li: number, layout: CellLayout<B, L>): Record<str
             :class="props.selected ? 'bg-primary border-primary' : ''"
             >{{ props.selected ? '✓' : '' }}</span
           >
+          <CellEditor
+            v-else-if="props.editing !== null && editsHere(li, layout)"
+            :start="props.editing.start"
+            :select-all="props.editing.selectAll"
+            :label="layout.column.header"
+            :done="props.editDone"
+          />
           <component :is="layout.column.cell" v-else :block="props.entry.block" :line="props.entry.lines[li]" />
         </td>
       </template>

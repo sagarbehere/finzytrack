@@ -7,12 +7,19 @@
 // question; T6): the ⋯ menu (`.`, Shift+F10, a right-click, the ⋯ itself; Esc gives focus back to the row), the header
 // checkbox and ⌘A, `?` listing "This table", ⌘1 leaving the page (and asking first with an unsaved edit, while a
 // filter change asks nothing), and the read's states inside the table.
+// S0237: the sort headers (↑ from the first row, ← →, Enter twice, ↓; a press, never from a grip) and cell mode
+// (`?mode=cell`: the cell keys, the ring on the focused cell, the edit lifecycle by keyboard, a double click).
 import type { Page } from '@playwright/test'
 
 import { checkA11y, expect, test } from '../harness/fixtures'
 import { settled, shortcutKeys } from '../keys'
 
-async function openTable(page: Page, blocks = 200, theme: 'light' | 'dark' = 'light'): Promise<void> {
+async function openTable(
+  page: Page,
+  blocks = 200,
+  theme: 'light' | 'dark' = 'light',
+  mode: 'row' | 'cell' = 'row',
+): Promise<void> {
   // The harness freezes the page's clock (`setFixedTime`); Vue skips a second listener on an event's path when the
   // event is not newer than that listener (`_vts`, compared by `Date.now()`), so under a frozen clock only the first
   // Vue listener on a path runs (Reka's menu keys, a click inside a block). The table's tests let the clock run from
@@ -20,7 +27,7 @@ async function openTable(page: Page, blocks = 200, theme: 'light' | 'dark' = 'li
   await page.clock.setSystemTime(Date.parse('2026-12-04T10:00:00Z'))
   // The dev server's hot-reload socket is answered by one that reaches nothing (INV-24), as in the other gallery specs.
   await page.routeWebSocket(/^ws:\/\/localhost:5299\//, () => undefined)
-  await page.goto(`/dev/gallery/table?blocks=${String(blocks)}&theme=${theme}`)
+  await page.goto(`/dev/gallery/table?blocks=${String(blocks)}&theme=${theme}${mode === 'cell' ? '&mode=cell' : ''}`)
   await expect(page.getByRole('grid', { name: 'Transactions' })).toBeVisible()
 }
 
@@ -797,6 +804,186 @@ test.describe('[INV-33] S0225: the column menu, resize and density', () => {
       await openTable(page, 50, theme)
       await page.getByRole('button', { name: 'Columns', exact: true }).click()
       await expect(columnMenu(page)).toBeVisible()
+      await settled(page)
+      await checkA11y(page)
+    })
+})
+
+// --- S0237 -----------------------------------------------------------------------------------------------------
+
+/** What has focus: a header's name, or a cell's block number, line (0-based) and column (`aria-colindex`), with an
+ * editor's value when focus is in one, and whether the focused element draws a ring (box-shadow). */
+const focusAt = (page: Page) =>
+  page.evaluate(() => {
+    const el = document.activeElement
+    if (el === null) return null
+    const ringed = getComputedStyle(el).boxShadow !== 'none'
+    if (el.tagName === 'TH') return { header: el.textContent.replace(/[↑↓]/g, '').trim(), ringed }
+    const td = el.closest('td')
+    const body = el.closest('tbody')
+    const tr = el.closest('tr')
+    if (td === null || body === null || tr === null) return { tag: el.tagName }
+    const first: (Element | undefined)[] = [...(body.querySelector('tr')?.querySelectorAll('td') ?? [])]
+    return {
+      n: first[1]?.textContent.trim() ?? '',
+      line: [...body.querySelectorAll('tr')].indexOf(tr),
+      col: Number(td.getAttribute('aria-colindex')),
+      ...(el instanceof HTMLInputElement ? { editor: el.value } : { ringed }),
+    }
+  })
+/** How many cells other than the focused element draw a ring. */
+const otherRings = (page: Page) =>
+  page.evaluate(
+    () =>
+      [...document.querySelectorAll('table[role="grid"] td, table[role="grid"] th')].filter(
+        (c) =>
+          c !== document.activeElement && getComputedStyle(c).boxShadow !== 'none' && !c.closest('.ft-row-actions'),
+      ).length,
+  )
+const header = (page: Page, name: string) =>
+  page.locator('table[role="grid"] thead th').filter({ hasText: new RegExp(`^${name}\\s*[↑↓]?$`) })
+
+test.describe('[INV-33] S0237: sort headers (the server sorts; the gallery stands in for it)', () => {
+  test('keyboard only: ↑ from the first row reaches a header, → moves, Enter sorts and again reverses, ↓ returns', async ({
+    page,
+  }) => {
+    await openTable(page, 50)
+    await tabTo(page, 1)
+    await page.keyboard.press('ArrowUp')
+    await expect.poll(() => focusAt(page)).toEqual({ header: 'Date', ringed: true })
+    await page.keyboard.press('ArrowRight')
+    await expect.poll(() => focusAt(page)).toEqual({ header: 'Payee', ringed: true })
+    await page.keyboard.press('ArrowRight')
+    await expect.poll(() => focusAt(page)).toEqual({ header: 'Amount', ringed: true }) // Narration, Account do not sort
+    expect(await otherRings(page)).toBe(0)
+    await page.keyboard.press('Enter')
+    await expect(page.locator('#sort')).toHaveText('amount asc')
+    await expect(header(page, 'Amount')).toHaveAttribute('aria-sort', 'ascending')
+    await expect(header(page, 'Amount')).toContainText('↑')
+    await page.keyboard.press('Enter')
+    await expect(page.locator('#sort')).toHaveText('amount desc')
+    await expect(header(page, 'Amount')).toHaveAttribute('aria-sort', 'descending')
+    await expect(page.locator('thead th[aria-sort]')).toHaveCount(1)
+    await expect.poll(() => focusAt(page)).toEqual({ header: 'Amount', ringed: true })
+    // Tab leaves the table and Shift+Tab comes back to the header that holds the Tab stop
+    await page.keyboard.press('Tab')
+    await page.keyboard.press('Shift+Tab')
+    await expect.poll(() => focusAt(page)).toEqual({ header: 'Amount', ringed: true })
+    await page.keyboard.press('ArrowDown')
+    const first = await page.evaluate(
+      () =>
+        document.querySelector('table[role="grid"] tbody:not([aria-hidden]) tr')?.querySelectorAll('td')[1]
+          ?.textContent,
+    )
+    await expect.poll(() => focusedNumber(page)).toBe(first?.trim())
+  })
+
+  test('a press on a header sorts it; a press on its grip does not', async ({ page }) => {
+    await openTable(page, 50)
+    await header(page, 'Payee').click()
+    await expect(page.locator('#sort')).toHaveText('payee asc')
+    await expect.poll(() => focusAt(page)).toEqual({ header: 'Payee', ringed: true })
+    await header(page, 'Amount').locator('.ft-grip').click()
+    await header(page, 'Narration').click()
+    await expect(page.locator('#sort')).toHaveText('payee asc')
+  })
+
+  for (const theme of ['light', 'dark'] as const)
+    test(`axe passes with a sorted header focused (${theme}; INV-18)`, async ({ page }) => {
+      await openTable(page, 50, theme)
+      await tabTo(page, 1)
+      await page.keyboard.press('ArrowUp')
+      await page.keyboard.press('Enter')
+      await expect(page.locator('#sort')).toHaveText('date asc')
+      await settled(page)
+      await checkA11y(page)
+    })
+})
+
+test.describe('[INV-33] S0237: cell mode', () => {
+  test('keyboard only: the cell keys, the ring on the focused cell, and the edit lifecycle', async ({ page }) => {
+    await openTable(page, 50, 'light', 'cell')
+    await page.getByRole('button', { name: 'Columns', exact: true }).focus()
+    await page.keyboard.press('Tab')
+    await expect.poll(() => focusAt(page)).toEqual({ n: '1', line: 0, col: 1, ringed: true })
+    for (let i = 0; i < 3; i++) await page.keyboard.press('ArrowRight')
+    await expect.poll(() => focusAt(page)).toEqual({ n: '1', line: 0, col: 4, ringed: true }) // Payee
+    expect(await otherRings(page)).toBe(0)
+
+    // Enter edits with the text selected; typing replaces it; Enter keeps it and moves down
+    await page.keyboard.press('Enter')
+    await expect.poll(() => focusAt(page)).toEqual({ n: '1', line: 0, col: 4, editor: 'Market Hall' })
+    await page.keyboard.type('Market Hall East')
+    await page.keyboard.press('Enter')
+    await expect(page.locator('#change')).toHaveText('payee of t0: Market Hall East')
+    await expect.poll(() => focusAt(page)).toEqual({ n: '2', line: 0, col: 4, ringed: true })
+    await expect(page.locator('table[role="grid"]')).toContainText('Market Hall East')
+
+    // a typed capital starts an edit with it; Tab keeps and moves right
+    await page.keyboard.press('Shift+Z')
+    await page.keyboard.type('oo')
+    await expect.poll(() => focusAt(page)).toEqual({ n: '2', line: 0, col: 4, editor: 'Zoo' })
+    await page.keyboard.press('Tab')
+    await expect(page.locator('#change')).toHaveText('payee of t1: Zoo')
+    await expect.poll(() => focusAt(page)).toEqual({ n: '2', line: 0, col: 5, ringed: true }) // Narration
+
+    // F2 and Shift+Tab: nothing changed, so nothing is kept; focus one column left
+    await page.keyboard.press('F2')
+    await expect.poll(() => focusAt(page)).toEqual({ n: '2', line: 0, col: 5, editor: 'Electricity, November' })
+    await page.keyboard.press('Shift+Tab')
+    await expect.poll(() => focusAt(page)).toEqual({ n: '2', line: 0, col: 4, ringed: true })
+    await expect(page.locator('#change')).toHaveText('payee of t1: Zoo')
+
+    // Esc cancels with focus back on the cell; Esc again is the table's (clears the selection)
+    await page.keyboard.press(' ')
+    await expect(page.locator('#selected')).toHaveText('1')
+    await page.keyboard.press('Enter')
+    await page.keyboard.type('Nothing')
+    await page.keyboard.press('Escape')
+    await expect.poll(() => focusAt(page)).toEqual({ n: '2', line: 0, col: 4, ringed: true })
+    await expect(page.locator('#change')).toHaveText('payee of t1: Zoo')
+    await expect(page.locator('#selected')).toHaveText('1')
+    await page.keyboard.press('Escape')
+    await expect(page.locator('#selected')).toHaveText('0')
+
+    // a line column moves by line: Account of #2, its second posting, then the next transaction's first
+    await page.keyboard.press('ArrowRight')
+    await page.keyboard.press('ArrowRight')
+    await expect.poll(() => focusAt(page)).toEqual({ n: '2', line: 0, col: 6, ringed: true })
+    await page.keyboard.press('ArrowDown')
+    await expect.poll(() => focusAt(page)).toEqual({ n: '2', line: 1, col: 6, ringed: true })
+    await page.keyboard.press('ArrowDown')
+    await expect.poll(() => focusAt(page)).toEqual({ n: '3', line: 0, col: 6, ringed: true })
+    // the page's key comes before a typed character; ↑ on the first row reaches the header row
+    await page.keyboard.press('o')
+    await expect(page.locator('#opened')).toHaveText('details #3')
+    await page.keyboard.press(`${(await shortcutKeys(page)).mod}+ArrowUp`)
+    await page.keyboard.press('ArrowUp')
+    await expect.poll(() => focusAt(page)).toEqual({ header: 'Date', ringed: true })
+  })
+
+  test('a double click edits the cell; a press elsewhere keeps the edit', async ({ page }) => {
+    await openTable(page, 50, 'light', 'cell')
+    const cell = page.locator('table[role="grid"] tbody:not([aria-hidden])').nth(2).locator('td[aria-colindex="4"]')
+    await cell.dblclick()
+    await expect.poll(() => focusAt(page)).toEqual({ n: '3', line: 0, col: 4, editor: 'Corner Bakery' })
+    // → collapses the selected text to its end (End does not move the caret in a macOS text field, whose editing keys
+    // both engines follow on a Mac host)
+    await page.keyboard.press('ArrowRight')
+    await page.keyboard.type(' & Co')
+    await page.getByRole('button', { name: 'Columns', exact: true }).focus()
+    await expect(page.locator('#change')).toHaveText('payee of t2: Corner Bakery & Co')
+    await expect(page.locator('table[role="grid"] input')).toHaveCount(0)
+  })
+
+  for (const theme of ['light', 'dark'] as const)
+    test(`axe passes with an editor open (${theme}; INV-18)`, async ({ page }) => {
+      await openTable(page, 50, theme, 'cell')
+      await page.getByRole('button', { name: 'Columns', exact: true }).focus()
+      await page.keyboard.press('Tab')
+      for (let i = 0; i < 3; i++) await page.keyboard.press('ArrowRight')
+      await page.keyboard.press('Enter')
+      await expect(page.locator('table[role="grid"] input')).toBeFocused()
       await settled(page)
       await checkA11y(page)
     })
