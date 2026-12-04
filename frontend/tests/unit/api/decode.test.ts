@@ -319,6 +319,8 @@ describe('[BL-0391] [INV-06] amounts are checked as Money at the edge', () => {
       'items.*.postings.*.amount',
       'items.*.postings.*.cost_amount',
       'items.*.postings.*.price_amount',
+      'items.*.unbalanced.*.residual',
+      'items.*.unbalanced.*.tolerance',
     ])
     expectTypeOf<components['schemas']['RootTotal']['total']>().toEqualTypeOf<Money>()
   })
