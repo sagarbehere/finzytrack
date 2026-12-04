@@ -34,7 +34,7 @@ from __future__ import annotations
 
 import asyncio
 import threading
-from collections.abc import Awaitable, Callable
+from collections.abc import Awaitable, Callable, Mapping
 from dataclasses import dataclass, field
 from functools import partial
 from pathlib import Path
@@ -63,9 +63,18 @@ from app.platform.errors import (
 )
 from app.workspaces.access import WorkspaceKey
 from app.workspaces.open_record import OpenedLedger
+from app.workspaces.writes import Previewed
 
 MAX_FLOOR: Final = 999_999_999_999
 """The largest generation number (publish.md §3: `N` has at most 12 digits, the floor's bound too)."""
+
+
+class Previews(Protocol):
+    """How the open workspace's propose plans a change (`app.workspaces.writes.WorkspacePreviews`; a fake in tests)."""
+
+    def preview(
+        self, key: str, ledger: OpenedLedger, generation: int, mutator: str, request: Mapping[str, object]
+    ) -> Previewed | DomainError: ...
 
 
 class Registered(Protocol):
@@ -108,6 +117,11 @@ class PinnedRead:
     info: MirrorInfo
     reader: Reader
     runner: QueryRunner
+
+    @property
+    def number(self) -> int | None:
+        """The generation's number N (publish.md §3), which a preview is ordered on (S0236)."""
+        return generation_number(self.generation + ".db")
 
 
 @dataclass(frozen=True, slots=True)
@@ -202,6 +216,16 @@ class WorkspaceContainer:
     ledger: OpenedLedger | None = None
     checks: Checks | None = None
     joined: CheckJoin = field(default_factory=CheckJoin)
+    previews: Previews | None = None
+
+    def preview(self, generation: int, mutator: str, request: Mapping[str, object]) -> Previewed | DomainError:
+        """Plan `mutator`'s `request` on the published generation `generation` of this open's ledger and keep the plan
+        (S0236; `app.workspaces.writes.WorkspacePreviews`): the kept plan, or the refusal. Blocking: it waits for the
+        engine's job; run it on a worker thread (EP-25). A container built without its ledger or its previews is a
+        wiring bug (`NoOpenedLedger`, `INTERNAL`)."""
+        if self.ledger is None or self.previews is None:
+            raise NoOpenedLedger(self.key)
+        return self.previews.preview(self.key, self.ledger, generation, mutator, request)
 
     def pinned(self) -> PinnedRead | MirrorUnavailable:
         """One read of the open workspace's mirror (S0230, the architecture read's T8): the generation `current.db`
@@ -280,13 +304,21 @@ class WorkspaceSlot:
     """The user container's one workspace container, kept in step with the open-workspace record as its listener
     (`app.workspaces.open_workspace.Listener`; the module's docstring)."""
 
-    __slots__ = ("_app_cache", "_checks", "_current", "_floors", "_lock")
+    __slots__ = ("_app_cache", "_checks", "_current", "_floors", "_lock", "_previews")
 
-    def __init__(self, app_cache: Path, floors: GenerationFloors, checks: Checks | None = None) -> None:
-        """`checks`: how a focus check runs (S0205); None (tests of the slot alone): its containers refuse a check."""
+    def __init__(
+        self,
+        app_cache: Path,
+        floors: GenerationFloors,
+        checks: Checks | None = None,
+        previews: Previews | None = None,
+    ) -> None:
+        """`checks`: how a focus check runs (S0205); `previews`: how a propose plans (S0236). None (tests of the slot
+        alone): its containers refuse a check or a propose."""
         self._app_cache = app_cache
         self._floors = floors
         self._checks = checks
+        self._previews = previews
         self._current: WorkspaceContainer | None = None
         self._lock = threading.Lock()
 
@@ -300,7 +332,9 @@ class WorkspaceSlot:
             if self._current is not None:
                 raise SecondWorkspaceContainer(key)
             folder = mirror_dir(self._app_cache, key)
-            self._current = WorkspaceContainer(WorkspaceKey(key), folder, self._floors, ledger, self._checks)
+            self._current = WorkspaceContainer(
+                WorkspaceKey(key), folder, self._floors, ledger, self._checks, previews=self._previews
+            )
 
     def workspace_closing(self) -> None:
         pass  # the record stops serving first; the container stays until the close (Stay keeps it)

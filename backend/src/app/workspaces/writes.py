@@ -71,6 +71,7 @@ import posixpath
 import sys
 from collections.abc import Callable, Mapping
 from dataclasses import dataclass
+from datetime import datetime
 from pathlib import Path
 from typing import Final
 
@@ -83,7 +84,7 @@ from app.platform.engine_jobs.preview import NotPrepared, Prepared, PreviewOrder
 from app.platform.engine_jobs.preview import submit_preview as submit_preview_job
 from app.platform.engine_jobs.rebuild import rebuild_submitter
 from app.platform.engine_jobs.save import ChangeText, NotDone, SaveConfine, SaveRequest, save_spec, save_work
-from app.platform.engine_jobs.scheduler import EngineJobs, Failed, JobContext, JobTicket, Work, WorkResult
+from app.platform.engine_jobs.scheduler import Done, EngineJobs, Failed, JobContext, JobTicket, Work, WorkResult
 from app.platform.errors import (
     AckRequiredDetails,
     ContractStepDetails,
@@ -95,6 +96,7 @@ from app.platform.errors import (
 from app.platform.ids import Ids
 from app.platform.plans import PlanId, PlannedFile, PlanStore, PreviewHash, WritePlan, is_large, new_plan
 from app.platform.windows_paths import ordinal_upper
+from app.workspaces.open_record import OpenedLedger
 
 PROMOTED: Final[frozenset[str]] = frozenset()
 """The mutators promoted for real ledgers (ADR-0014), by intent-table id: none yet."""
@@ -171,6 +173,8 @@ class Previewed:
     """Protocol v3: how much each balance the plan moves changes (`app.platform.engine.PreviewDelta`)."""
     entries: tuple[PreviewEntry, ...] | None = None
     """Protocol v3: the transactions the plan adds, or None when it does anything else (exact or absent)."""
+    expires_at: datetime | None = None
+    """The latest the store keeps the plan (`PlanStore.expires_at`; S0236, the `Proposal`'s)."""
 
 
 # -- rule 5: the plan's own files -------------------------------------------------------------------------------------
@@ -301,12 +305,47 @@ def submit_preview(
             tuple(f.splices for f in prepared.files),
             prepared.net_effect,
             prepared.entries,
+            services.plans.expires_at(plan),
         )
 
     where = PreviewTarget(target.workspace, target.root, target.lineage, target.app_local_data)
     return submit_preview_job(
         services.jobs, where, PreviewOrder(generation, mutator, request), keep, clock=services.clock
     )
+
+
+@dataclass(frozen=True, slots=True)
+class WorkspacePreviews:
+    """How an operation's propose plans a change in the open workspace (S0236; shared-layer §2.4 item 1): the user
+    container's write services and the app's folders, which the composition root gives each open workspace's container
+    (`app.workspaces.containers.WorkspaceContainer.preview`). The target is built here from the sidecar's own state,
+    never from a request, with no test-copy mark (none exists before M3): a propose writes nothing either way."""
+
+    services: WriteServices
+    app_local_data: Path
+    app_cache: Path
+
+    def preview(
+        self, key: str, ledger: OpenedLedger, generation: int, mutator: str, request: Mapping[str, object]
+    ) -> Previewed | DomainError:
+        """Queue the preview on `generation` and wait for it (blocking: a worker thread, EP-25): the kept plan, or the
+        refusal (`NotPrepared`'s, the queue's, or `INTERNAL` for an answer that is neither)."""
+        if ledger.lineage is None:
+            return error(ErrorCode.INTERNAL)  # an open without a lineage serves no write (a wiring bug, fail closed)
+        target = WriteTarget(key, ledger.root, ledger.lineage, self.app_local_data, self.app_cache)
+        ticket = submit_preview(self.services, target, generation, mutator, request)
+        if isinstance(ticket, Failed):
+            return ticket.error
+        out = ticket.wait()
+        match out:
+            case Failed(error=refused):
+                return refused
+            case Done(value=Previewed() as kept):
+                return kept
+            case Done(value=NotPrepared(error=refused)):
+                return refused
+            case _:  # no outcome, or a value of another kind: a bug of ours (INV-22)
+                return error(ErrorCode.INTERNAL)
 
 
 # -- the confirm ------------------------------------------------------------------------------------------------------

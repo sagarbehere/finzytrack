@@ -10,6 +10,8 @@ write-safety contract's steps 1-3 and writes nothing. Its answer becomes the job
   it took. The use case (`app.workspaces.writes`) checks it and keeps it
   in the `PlanStore`.
 - **`NotPrepared(error)`**, a registry error:
+  - the producer refused the request (step `plan`, `bad_request`; S0236): `VALIDATION_FAILED` with one issue at the
+    request (`BAD_REQUEST_TEXT`, our words; the engine's detail is not passed on);
   - the contract refused (ARCHITECTURE §6.1's `ContractRefused`, all at 422): an encrypted file (`apply`'s
     `encrypted_file`, or an encrypted file the load met: ADR-0059) is `ENCRYPTED_FILE_NOT_EDITABLE {path}`; a text
     that is not the intended change (steps `apply`, `parse`, `diff`, `spans`) is
@@ -42,7 +44,7 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Final
 
-from app.domain.errors import DomainError
+from app.domain.errors import DomainError, Issue
 from app.platform.clock import Clock
 from app.platform.engine import (
     EngineFailure,
@@ -73,6 +75,13 @@ TEXT_STEPS: Final[frozenset[str]] = frozenset({"apply", "parse", "diff", "spans"
 NOT_RUN: Final[frozenset[str]] = frozenset({"fault", "undecidable"})
 """Reasons that say a step did not run to a decision (INV-22): a check failed, whatever the step."""
 ENCRYPTED: Final[frozenset[tuple[str, str]]] = frozenset({("apply", "encrypted_file"), ("load", "encrypted")})
+BAD_REQUEST: Final = ("plan", "bad_request")
+"""The producer refused the request itself (S0235: `txn_add`'s rules): the caller's input, never a check that could
+not run (S0236: `VALIDATION_FAILED`, whose words say so, not `WRITE_REFUSED_CHECK_FAILED`'s "report a problem")."""
+BAD_REQUEST_TEXT: Final = (
+    "Beancount would not read this as the change asked for. Check the account and commodity names (no invisible "
+    "characters), the amounts and the texts."
+)
 HINTED: Final[frozenset[str]] = frozenset({"not_fresh"})
 """The `stale` reasons that may carry a hint and queue the rebuild (BL-0255, S0118 round 1): a generation of this
 ledger that no longer describes the disk; it carries one only when its stamp is this ledger's and can be read."""
@@ -170,6 +179,8 @@ def refusal_of(a: PreviewAnswer) -> NotPrepared:
     assert reason is not None  # noqa: S101 (`_holds_together`)
     if (step, reason) in ENCRYPTED:
         return _not_prepared(ErrorCode.ENCRYPTED_FILE_NOT_EDITABLE, EncryptedFileDetails(a.path))
+    if (step, reason) == BAD_REQUEST:
+        return NotPrepared(error(ErrorCode.VALIDATION_FAILED, issues=(Issue(path="", message=BAD_REQUEST_TEXT),)))
     if step in TEXT_STEPS and reason not in NOT_RUN:
         return _not_prepared(ErrorCode.WRITE_REFUSED_UNINTENDED_CHANGE, ContractStepDetails(step))
     return _not_prepared(ErrorCode.WRITE_REFUSED_CHECK_FAILED, ContractStepDetails(step))

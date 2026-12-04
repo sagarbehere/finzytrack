@@ -550,6 +550,19 @@ def accounts_page(con: sqlite3.Connection, step: Step | None, limit: int) -> tup
     return (tuple(found), other, more) if forward else (tuple(found), more, other)
 
 
+def known_accounts(con: sqlite3.Connection, names: Sequence[str]) -> frozenset[str]:
+    """Which of `names` the ledger declares (an `open`, the mirror's `m_accounts`; S0236, INV-15), each compared
+    exactly as SQLite compares text with its BINARY collation: byte for byte, so no case folding and no Unicode
+    normalizing (an NFD look-alike of a declared NFC name is not it). `names` is at most a request's postings."""
+    require_table(con, "m_accounts")
+    wanted = sorted(set(names))
+    if not wanted:
+        return frozenset()
+    marks = ", ".join("?" for _ in wanted)
+    rows = _run(con, f"SELECT name FROM m_accounts WHERE name IN ({marks})", wanted)  # noqa: S608 (marks only)
+    return frozenset(_text(n) for (n,) in rows)
+
+
 def _account_beyond(con: sqlite3.Connection, row: AccountRow, *, ahead: bool) -> bool:
     key = f"substr(name, 1, {NAME_KEY_CHARS})"
     sql = f"SELECT 1 FROM m_accounts WHERE ({key}, rowid) {'>' if ahead else '<'} (?, ?) LIMIT 1"  # noqa: S608 (fixed fragments, every value bound)

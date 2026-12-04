@@ -30,6 +30,7 @@ from typing import Any, cast
 
 import pytest
 
+from app.domain.errors import DomainError
 from app.platform.engine import PreviewDelta, PreviewSplice
 from app.platform.engine_jobs.preview import NotPrepared
 from app.platform.engine_jobs.queue import JobSpec
@@ -44,9 +45,11 @@ from app.platform.errors import (
 )
 from app.platform.plans import PlannedFile, PlanPolicy, PlanStore, WritePlan
 from app.workspaces import writes
+from app.workspaces.open_record import OpenedLedger
 from app.workspaces.writes import (
     CopyMark,
     Previewed,
+    WorkspacePreviews,
     WriteServices,
     WriteTarget,
     plan_problems,
@@ -951,3 +954,43 @@ def test_inside_the_copy_is_judged_as_each_os_spells_paths(platform: str, folder
     Windows every file judged outside (the POSIX rule there, BL-0295's base), a prefix of a name taken as a folder, a
     name in another case folded into the folder's, or an incomplete root, a root or a malformed path taken as a copy."""
     assert writes.is_inside(folder, path, platform) is inside
+
+
+# -- S0236: a propose's preview for the open workspace's container (`WorkspacePreviews`) -------------------------------
+
+
+def previews(rig: Rig) -> WorkspacePreviews:
+    return WorkspacePreviews(rig.services, rig.target.app_local_data, rig.target.app_cache)
+
+
+def test_the_workspace_previews_plan_on_the_open_ledger_and_answer_the_kept_plan(rig: Rig) -> None:
+    rig.engine.scripted["preview"].append(rig.answer())
+    kept = previews(rig).preview(W1, OpenedLedger(str(rig.main), "lin1"), 7, MUTATOR, {"edits": []})
+    assert isinstance(kept, Previewed), kept
+    assert rig.plans.find(W1, kept.plan_id) is not None
+    [(_, op, params)] = [p for p in rig.engine.params if p[1] == "preview"]
+    assert (op, params["root"], params["lineage"], params["generation"], params["mutator"]) == (
+        "preview",
+        str(rig.main),
+        "lin1",
+        7,
+        MUTATOR,
+    )
+    assert kept.expires_at == rig.plans.expires_at(cast("WritePlan", rig.plans.find(W1, kept.plan_id)))
+
+
+def test_the_workspace_previews_answer_a_refusal_as_its_error(rig: Rig) -> None:
+    rig.engine.scripted["preview"].append(
+        rig.answer(outcome="stale", files=[], fingerprint=None, errors=0, stale="unpublished")
+    )
+    refused = previews(rig).preview(W1, OpenedLedger(str(rig.main), "lin1"), 7, MUTATOR, {"edits": []})
+    assert isinstance(refused, DomainError)
+    assert refused.code == ErrorCode.WORKSPACE_NOT_READY
+    assert len(rig.plans) == 0
+
+
+def test_the_workspace_previews_refuse_an_open_without_a_lineage_and_queue_nothing(rig: Rig) -> None:
+    refused = previews(rig).preview(W1, OpenedLedger(str(rig.main), None), 7, MUTATOR, {"edits": []})
+    assert isinstance(refused, DomainError)
+    assert refused.code == ErrorCode.INTERNAL
+    assert "preview" not in [op for _, op in rig.engine.calls]

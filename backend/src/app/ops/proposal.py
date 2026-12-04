@@ -1,53 +1,65 @@
-"""The answer of a `propose` operation, as a shape (`design/specs/shared-layer.md` §2.4 item 3; S0228).
+"""The answer of a `propose` operation (`design/specs/shared-layer.md` §2.4 item 3; S0228, S0230; answered since S0236
+by `transactions.add`).
 
-Shape only: no operation answers it yet and no route exports it. The propose path that fills it (protocol v3's
-splices, `net_effect` and `entries`; the plan store's new fields; the guard's `breaks_reconciled`) is S-W1 (BL-0013),
-which may change these fields before the first propose operation exports them.
+A `Proposal` says what a plan the server keeps would do, and nothing changes until `changes.apply` names `plan_id` and
+`preview_hash` (INV-13; `changes.apply` is S-W1b). Every field is the kept plan's, made by the engine (protocol v3,
+S0235): `net_effect` (each balance it moves), `entries` (the transactions it adds), `diff` (per-file hunks from its
+splices, `app.workspaces.diff`), `new_errors` (Beancount's errors the change adds: advice, never a block, ADR-0067,
+acknowledged to save anyway, so `ack_required` is true exactly when there is one).
 
-`entries` (S0230; §2.4 item 1): every entry the plan adds, changes or removes, made in the engine from the
-`IntendedChange`. It is the source of the review's entry table (D2) and of "find the change that wrote this row" (D3):
-`key_digest` is the entry's key digest (`entry_keys.digest`), `content_hash` the mirror's transaction hash
-(`surface.toml`), so a row on any screen finds its change. A changed entry carries in `old` only the fields that
-changed (the others null), which the table shows struck through over the new values.
+`entries` (S0230; §2.4 item 1): every entry the plan adds, changes or removes. It is the source of the review's entry
+table (D2) and of "find the change that wrote this row" (D3): `key_digest` is the entry's key digest
+(`entry_keys.digest`), `content_hash` the mirror's transaction hash (`surface.toml`; null when no one loaded
+transaction stands at the entry's place: a plugin dropped or copied it), so a row on any screen finds its change. A
+changed entry carries in `old` only the fields that changed (the others null). `entries` is null when the plan does
+more than add transactions: exact or absent, never partial (S0235; changed and removed entries are BL-0401).
+
+Every ledger text (an account name, a payee, a narration, a tag, a link, an error's message, a file's path or its
+hunks) is `UntrustedText` (INV-09), as in `accounts.list` and `transactions.list`, so the MCP adapter wraps it for
+agents; amounts are `Money` (INV-06), dates `CivilDate` (INV-07): the shared fields of `app.ops.fields` (S0236 folds
+this module's own copies into them). **Not here yet:** `breaks_reconciled` (the reconciled-balance guard, §3.4, S-W1b)
+joins with the guard: a list that was never computed would claim "breaks nothing" (an output field is additive, §2.1).
 """
 
 from __future__ import annotations
 
-from typing import Annotated, Literal
+from datetime import datetime
+from typing import Literal
 
 from pydantic import BaseModel
 
-from app.ops.envelope import ft_type
+from app.ops.fields import CivilDate, Money, Untrusted
 
 __all__ = ["EntryOld", "EntryPosting", "FileDiff", "NetEffect", "NewLedgerError", "Proposal", "ProposalEntry"]
 
 
-class NetEffect(BaseModel, frozen=True):
+class NetEffect(BaseModel, frozen=True, extra="forbid"):
     """How much one account's balance in one commodity changes if the plan is applied (computed in the engine with
     `Decimal`, §2.4 item 1). Example: a 45.00 USD dinner paid by card is `Expenses:Food +45.00 USD` and
     `Liabilities:Card -45.00 USD`."""
 
-    account: Annotated[str, ft_type("AccountName")]
+    account: Untrusted
     commodity: str
-    delta: Annotated[str, ft_type("Money")]
+    delta: Money
 
 
 class EntryPosting(BaseModel, frozen=True, extra="forbid"):
-    """One posting of an entry, as the review's table shows it: the units amount as the ledger's text (INV-06)."""
+    """One posting of an entry, as the review's table shows it: the units amount as the ledger's text (INV-06), as
+    Beancount booked it (an amount left out shows the amount it filled in); both null when the posting has none."""
 
-    account: Annotated[str, ft_type("AccountName")]
-    amount: Annotated[str, ft_type("Money")]
-    commodity: str
+    account: Untrusted
+    amount: Money | None
+    commodity: str | None
 
 
 class EntryOld(BaseModel, frozen=True, extra="forbid"):
     """A changed entry's earlier values: only the fields that changed are set; the others are null (every field is
     named: an answer's model carries no defaults, ADR-0038 amendment)."""
 
-    date: Annotated[str | None, ft_type("CivilDate")]
+    date: CivilDate | None
     flag: str | None
-    payee: Annotated[str | None, ft_type("UntrustedText")]
-    narration: Annotated[str | None, ft_type("UntrustedText")]
+    payee: Untrusted | None
+    narration: Untrusted | None
     postings: list[EntryPosting] | None
 
 
@@ -58,41 +70,49 @@ class ProposalEntry(BaseModel, frozen=True, extra="forbid"):
 
     change: Literal["added", "changed", "removed"]
     key_digest: str
-    content_hash: str
-    date: Annotated[str, ft_type("CivilDate")]
+    content_hash: str | None
+    date: CivilDate
     flag: str
-    payee: Annotated[str | None, ft_type("UntrustedText")]
-    narration: Annotated[str, ft_type("UntrustedText")]
+    payee: Untrusted | None
+    narration: Untrusted
+    tags: list[Untrusted]
+    links: list[Untrusted]
     postings: list[EntryPosting]
     old: EntryOld | None
 
 
-class FileDiff(BaseModel, frozen=True):
-    """One ledger file's change, as unified-diff hunks derived from the plan's splices."""
+class FileDiff(BaseModel, frozen=True, extra="forbid"):
+    """One ledger file's change: its path, and unified-diff hunks derived from the plan's splices (each hunk one
+    string, its `@@ -a,b +c,d @@` header line then its lines, as `diff -u` writes them)."""
 
-    path: Annotated[str, ft_type("UntrustedText")]
-    hunks: list[Annotated[str, ft_type("UntrustedText")]]
+    path: Untrusted
+    hunks: list[Untrusted]
 
 
-class NewLedgerError(BaseModel, frozen=True):
-    """A ledger error the plan would add (ADR-0067: advice, never a block), keyed for the acknowledgement."""
+class NewLedgerError(BaseModel, frozen=True, extra="forbid"):
+    """A ledger error the plan would add (ADR-0067: advice, never a block), keyed for the acknowledgement: Beancount's
+    type and message, and the account and date of the entry it names when that entry has them (a balance assertion
+    does; a transaction names no one account: null)."""
 
     key: str
-    message: Annotated[str, ft_type("UntrustedText")]
+    type: str
+    message: Untrusted
+    account: Untrusted | None
+    date: CivilDate | None
 
 
-class Proposal(BaseModel, frozen=True):
-    """A plan the server keeps (§2.4 item 3): nothing changes until `changes.apply` names `plan_id` and
-    `preview_hash`."""
+class Proposal(BaseModel, frozen=True, extra="forbid"):
+    """A plan the server keeps (the module's docstring): nothing changes until `changes.apply` names `plan_id` and
+    `preview_hash`. `summary` is Finzytrack's own words (no ledger text); a warning may name a ledger file (untrusted);
+    `expires_at` is the latest the plan is kept (the store's time to live; newer plans can let it go sooner, INV-10)."""
 
     plan_id: str
     preview_hash: str
     summary: str
     net_effect: list[NetEffect]
-    entries: list[ProposalEntry]
+    entries: list[ProposalEntry] | None
     diff: list[FileDiff]
     new_errors: list[NewLedgerError]
     ack_required: bool
-    warnings: list[str]
-    breaks_reconciled: list[str]
-    expires_at: str
+    warnings: list[Untrusted]
+    expires_at: datetime

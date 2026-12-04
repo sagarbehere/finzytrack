@@ -58,6 +58,7 @@ class ErrorCode(StrEnum):
     WRITES_PAUSED = "WRITES_PAUSED"
     CHANGE_NOT_SAVED = "CHANGE_NOT_SAVED"
     ACK_REQUIRED = "ACK_REQUIRED"
+    ACCOUNT_UNKNOWN = "ACCOUNT_UNKNOWN"
     ACK_UNEXPECTED = "ACK_UNEXPECTED"
     WRITE_REFUSED_UNINTENDED_CHANGE = "WRITE_REFUSED_UNINTENDED_CHANGE"
     WRITE_REFUSED_CHECK_FAILED = "WRITE_REFUSED_CHECK_FAILED"
@@ -284,6 +285,14 @@ class AckRequiredDetails:
     the user's Save anyway acknowledges exactly these (ADR-0067; S0117)."""
 
     error_keys: tuple[str, ...]
+
+
+@dataclass(frozen=True, slots=True)
+class AccountUnknownDetails:
+    """The accounts a change names that the ledger does not declare (INV-15; S0236, `transactions.add`), each once, in
+    the order the request gave them. Compared exactly as written: no case folding, no Unicode normalizing."""
+
+    accounts: tuple[str, ...]
 
 
 @dataclass(frozen=True, slots=True)
@@ -613,6 +622,17 @@ def specs() -> tuple[ErrorSpec, ...]:
             data_safe=True,  # nothing of this change was written
             next_step="Check the errors listed, then choose Save anyway or Cancel.",
             details=AckRequiredDetails,
+        ),
+        # S0236 (INV-15; shared-layer §2.7): a propose that names an account the ledger does not declare is refused
+        # before anything is planned; Finzytrack never creates an account the user has not approved
+        ErrorSpec(
+            ErrorCode.ACCOUNT_UNKNOWN,
+            ErrorClass.CONTRACT_REFUSED,
+            retryable=False,  # the same accounts are unknown the next time
+            message="This change names an account your ledger does not have, so Finzytrack did not prepare it.",
+            data_safe=True,  # refused before any plan was made: nothing was written
+            next_step="Use one of your ledger's accounts, or open the new account first.",
+            details=AccountUnknownDetails,
         ),
         ErrorSpec(
             ErrorCode.ACK_UNEXPECTED,

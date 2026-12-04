@@ -2,6 +2,7 @@
 // Every server error code with its class (ARCHITECTURE.md §6.1). The decoder (src/api/errors.ts) accepts only
 // these codes, each with its own class.
 export const serverErrorClasses = {
+  ACCOUNT_UNKNOWN: 'contract_refused',
   ACK_REQUIRED: 'contract_refused',
   ACK_UNEXPECTED: 'contract_refused',
   AGENT_ACCESS_OFF: 'forbidden',

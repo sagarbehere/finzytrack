@@ -147,6 +147,7 @@ from app.workspaces.open_record import Refused
 from app.workspaces.open_workspace import OpenWorkspace
 from app.workspaces.probe import probe_workspace
 from app.workspaces.registry import WorkspaceRegistry
+from app.workspaces.writes import WorkspacePreviews, WriteServices
 
 LOOPBACK = "127.0.0.1"
 DISTRIBUTION = "finzytrack-backend"
@@ -379,7 +380,11 @@ def build_user_container(args: Args, folder: AppFolder, log: EventSink, app_vers
     floors = GenerationFloors(registry)
     # S0205: each open's container runs the focus check through the queue (the operation `workspace.version`)
     checks = Checks(jobs, clock, args.app_local_data.resolve())
-    slot = WorkspaceSlot(args.app_cache.resolve(), floors, checks)  # the folder the engine publishes under
+    # S0236: each open's container plans a propose through the write contract's preview (`app.workspaces.writes`)
+    ids = Uuid7Ids()
+    services = WriteServices(jobs, plans, clock, ids, args.session_id or new_session_id())
+    previews = WorkspacePreviews(services, args.app_local_data.resolve(), args.app_cache.resolve())
+    slot = WorkspaceSlot(args.app_cache.resolve(), floors, checks, previews)  # the folder the engine publishes under
     workspaces = OpenWorkspace(
         registry, (jobs, plans, slot), app_problem=app_problem is not None, guard=jobs.check_announcer
     )
@@ -424,7 +429,7 @@ def build_user_container(args: Args, folder: AppFolder, log: EventSink, app_vers
     )
     return UserContainer(
         app_version=app_version,
-        ids=Uuid7Ids(),
+        ids=ids,
         log=log,
         clock=clock,
         engine=engine,
@@ -643,6 +648,8 @@ def server_config(app: FastAPI, sock: socket.socket) -> uvicorn.Config:
 
 def main(argv: list[str] | None = None) -> int:
     args = parse_args(argv)
+    # S0236: one session id for the log and the saves' records (`WriteServices.session`, engine-jobs §6.5)
+    args = replace(args, session_id=args.session_id or new_session_id())
     # S0194 (BL-0115): first, before anything is written: without the token every request would be refused
     token = take_shell_token(args.shell_token_env, os.environ)
     if token is None:

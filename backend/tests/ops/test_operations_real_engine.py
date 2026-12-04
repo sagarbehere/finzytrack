@@ -177,3 +177,91 @@ def test_the_list_reads_agree_with_the_published_mirror(user: main.UserContainer
     assert len(digests) > transactions * 0.99
     totals = call(user, "transactions.totals", key, {}).envelope.data
     assert (totals.transactions, totals.unbalanced) == (transactions, 0)
+
+
+def ledger_bytes(folder: Path) -> dict[str, bytes]:
+    return {str(p): p.read_bytes() for p in sorted(folder.rglob("*")) if p.is_file() and ".finzytrack" not in p.parts}
+
+
+@pytest.mark.op("transactions.add")
+@pytest.mark.inv("INV-13")
+@pytest.mark.inv("INV-15")
+@pytest.mark.cap("CAP-AI-LEDGER-WRITES")
+def test_transactions_add_proposes_on_the_demo_copy_and_writes_nothing(
+    user: main.UserContainer, tmp_path: Path
+) -> None:
+    """S0236: a proposal of the real engine says what its kept plan does (one hunk adding the transaction, the two
+    balances it moves, the entry as the mirror will show it) and no ledger byte changes; an unbalanced transaction and
+    an account not open on the date are proposed with Beancount's error to acknowledge (ADR-0067); an account the
+    ledger does not declare is refused before planning (INV-15)."""
+    key = user.current_workspace().key
+    assert key is not None
+    names = [a.name for a in call(user, "accounts.list", key, {"limit": 1000}).envelope.data.items]
+    spend = next(n for n in names if n.startswith("Expenses:"))
+    pay = next(n for n in names if n.startswith(("Assets:", "Liabilities:")))
+    folder = tmp_path / "Demo"
+    before = ledger_bytes(folder)
+    dinner: dict[str, Any] = {
+        "date": "2026-11-20",
+        "payee": "Corner Bistro",
+        "narration": "Dinner",
+        "postings": [{"account": spend, "amount": "45.00", "commodity": "USD"}, {"account": pay}],
+    }
+    answer = call(user, "transactions.add", key, dinner).envelope
+    data = answer.data
+    assert answer.meta.ledger_version is not None
+    assert ledger_bytes(folder) == before  # a propose writes nothing (INV-13)
+    assert user.plans.find(key, data.plan_id) is not None
+    assert user.plans.find(key, data.plan_id).preview_hash == data.preview_hash  # type: ignore[union-attr]
+    assert {(d.account, d.commodity, d.delta) for d in data.net_effect} == {
+        (spend, "USD", "45.00"),
+        (pay, "USD", "-45.00"),
+    }
+    assert data.entries is not None
+    [entry] = data.entries
+    assert (entry.change, entry.date, entry.payee, entry.narration) == (
+        "added",
+        "2026-11-20",
+        "Corner Bistro",
+        "Dinner",
+    )
+    assert [(p.account, p.amount, p.commodity) for p in entry.postings] == [
+        (spend, "45.00", "USD"),
+        (pay, "-45.00", "USD"),
+    ]
+    assert entry.content_hash is not None
+    assert len(entry.key_digest) == 64
+    [diff] = data.diff
+    [hunk] = diff.hunks
+    assert '+2026-11-20 * "Corner Bistro" "Dinner"\n' in hunk
+    assert f"+  {spend}  45.00 USD\n" in hunk
+    assert (data.new_errors, data.ack_required) == ([], False)
+
+    unbalanced = {
+        **dinner,
+        "postings": [
+            {"account": spend, "amount": "45.00", "commodity": "USD"},
+            {"account": pay, "amount": "-40.00", "commodity": "USD"},
+        ],
+    }
+    data = call(user, "transactions.add", key, unbalanced).envelope.data
+    assert data.ack_required is True
+    assert [e.type for e in data.new_errors] == ["ValidationError"]
+
+    too_early = {**dinner, "date": "1990-01-01"}
+    data = call(user, "transactions.add", key, too_early).envelope.data
+    assert data.ack_required is True
+    assert data.new_errors
+
+    with pytest.raises(DomainError) as e:
+        call(
+            user,
+            "transactions.add",
+            key,
+            {
+                **dinner,
+                "postings": [{"account": "Expenses:NotInTheDemo", "amount": "1", "commodity": "USD"}, {"account": pay}],
+            },
+        )
+    assert e.value.code == ErrorCode.ACCOUNT_UNKNOWN
+    assert ledger_bytes(folder) == before

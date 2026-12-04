@@ -13,6 +13,8 @@
   where no parsed entry stands, such as a padding transaction) and `unbalanced`, the commodities it is off in, each
   with Beancount's residual and tolerance (null when it balances): the mirror's columns, never recomputed here
   (S0234; BL-0388, BL-0389).
+- **`transactions.add`** (ledger, propose; S0236): plans adding one transaction and answers a `Proposal`, writing
+  nothing (`app.transactions.add`).
 
 What each filter selects, the sort keys and the stated limits are `app.mirror.listing`'s docstring. Ledger text is
 `UntrustedText` (INV-09); amounts are `Money` in plain notation (O1; ADR-0038 S7), never a float (INV-06); dates are
@@ -36,6 +38,7 @@ from app.ops.op import Op
 from app.ops.paging import MAX_CURSOR_CHARS, Cursor, Page, PageInput, decode_cursor, encode_cursor, filters_digest
 from app.platform.errors import ErrorCode, error
 from app.transactions import totals
+from app.transactions.add import ADD
 
 __all__ = [
     "LIST",
@@ -344,4 +347,4 @@ TOTALS = Op(
     run=totals_of,
 )
 
-OPERATIONS: Final[tuple[Op[Any, Any], ...]] = (LIST, TOTALS)
+OPERATIONS: Final[tuple[Op[Any, Any], ...]] = (LIST, TOTALS, ADD)
