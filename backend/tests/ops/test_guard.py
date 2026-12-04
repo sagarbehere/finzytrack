@@ -132,7 +132,7 @@ def test_two_errors_on_one_assertion_are_one_row_and_the_order_is_the_errors() -
         pytest.param("4210.00", "4150.00", "-60.00", id="less"),
         pytest.param("-14.50", "-19.50", "-5.00", id="a negative balance less"),
         pytest.param("0", "0.01", "0.01", id="more, at a finer scale"),
-        pytest.param("1" + "0" * 40 + ".5", "1" + "0" * 40 + ".25", "-0.25", id="past 28 digits, exact"),
+        pytest.param("1" + "0" * 30, "0.01", "-" + "9" * 30 + ".99", id="a difference of 32 digits, exact"),
         pytest.param("100", "100.000", "0.000", id="a zero difference keeps its scale"),
     ],
 )

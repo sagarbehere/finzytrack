@@ -77,6 +77,8 @@ def breaks_reconciled(
         if a not in passed or a in seen:
             continue
         seen.add(a)
-        off_by = exact.subtract(exact.create_decimal(b.actual), exact.create_decimal(b.expected))
+        actual = exact.create_decimal(b.actual)  # exact: the protocol's plain-notation text (`_plain_number`)
+        expected = exact.create_decimal(b.expected)  # exact: the same
+        off_by = exact.subtract(actual, expected)
         out.append(BrokenBalance(key, a.account, a.date, a.commodity, b.expected, b.actual, plain(off_by)))
     return tuple(out)
