@@ -43,6 +43,7 @@ __all__ = [
     "Scope",
     "Transport",
     "implied_errors",
+    "propose",
     "query",
 ]
 
@@ -144,3 +145,21 @@ def query[I: BaseModel, O: BaseModel](
 ) -> Op[I, O]:
     """A `query` operation: reads the mirror or config, no effect (§2.1)."""
     return Op(name, version, "query", scope, summary, input, output, errors, run, agents, transport, joined)
+
+
+def propose[I: BaseModel, O: BaseModel](
+    *,
+    name: str,
+    version: int,
+    scope: Scope,
+    summary: str,
+    input: type[I],
+    output: type[O],
+    errors: tuple[ErrorCode, ...],
+    run: Callable[[OpContext, I], O],
+    agents: bool = True,
+) -> Op[I, O]:
+    """A `propose` operation: makes a plan and writes nothing (§2.1; S0236). It is served as `POST` with
+    `x-ft-writes: none`, each call makes a new plan (not idempotent), and only `changes.apply` naming the plan may
+    write (INV-13; S-W1b)."""
+    return Op(name, version, "propose", scope, summary, input, output, errors, run, agents)

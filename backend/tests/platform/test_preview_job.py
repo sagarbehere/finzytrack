@@ -29,6 +29,7 @@ import pytest
 from app.platform.clock import FrozenClock
 from app.platform.engine import EngineRefusal, PreviewDelta, PreviewPosting, PreviewSplice
 from app.platform.engine_jobs.preview import (
+    BAD_REQUEST_TEXT,
     MAX_TRIES,
     NotPrepared,
     Prepared,
@@ -234,6 +235,18 @@ def test_a_check_that_could_not_run_is_refused_check_failed(make: Any, step: str
         ErrorCode.WRITE_REFUSED_CHECK_FAILED,
         ContractStepDetails(cast("ContractStep", step)),
     )
+
+
+@pytest.mark.parametrize(("step", "reason"), [("plan", "bad_request")])
+def test_a_request_the_producer_refuses_is_the_callers_input_refused(make: Any, step: str, reason: str) -> None:
+    """S0236: `txn_add`'s refusal of a request is `VALIDATION_FAILED` with one issue in our words (never the
+    engine's detail), not `WRITE_REFUSED_CHECK_FAILED`, whose "report a problem" is false for a bad request; a fault at
+    `plan` stays a check that could not run (above)."""
+    rig = make({"preview": [refused(step, reason)]})
+    value = rig.preview()
+    assert isinstance(value, NotPrepared), value
+    assert value.error.code == ErrorCode.VALIDATION_FAILED
+    assert [(i.path, i.message) for i in value.error.issues] == [("", BAD_REQUEST_TEXT)]
 
 
 @pytest.mark.parametrize(("step", "reason"), [("apply", "encrypted_file"), ("load", "encrypted")])

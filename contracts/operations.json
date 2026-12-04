@@ -506,6 +506,569 @@
       "description": "Run one read-only SELECT over the ledger's views (see query.schema) with named parameters."
     },
     {
+      "name": "transactions.add",
+      "mcp_name": "transactions_add",
+      "version": 1,
+      "kind": "propose",
+      "scope": "ledger",
+      "method": "POST",
+      "path": "/api/w/{ws}/ops/transactions.add",
+      "agents": true,
+      "hints": {
+        "read_only": true,
+        "destructive": false,
+        "idempotent": false
+      },
+      "input": {
+        "$defs": {
+          "PostingInput": {
+            "additionalProperties": false,
+            "description": "One posting: the account, and the amount with its commodity, or neither (Beancount fills in the amount).",
+            "properties": {
+              "account": {
+                "maxLength": 200,
+                "minLength": 1,
+                "title": "Account",
+                "type": "string"
+              },
+              "amount": {
+                "anyOf": [
+                  {
+                    "maxLength": 128,
+                    "pattern": "^-?[0-9]+(\\.[0-9]+)?$",
+                    "type": "string"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "default": null,
+                "title": "Amount"
+              },
+              "commodity": {
+                "anyOf": [
+                  {
+                    "maxLength": 200,
+                    "minLength": 1,
+                    "type": "string"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "default": null,
+                "title": "Commodity"
+              }
+            },
+            "required": [
+              "account"
+            ],
+            "title": "PostingInput",
+            "type": "object"
+          }
+        },
+        "additionalProperties": false,
+        "description": "One transaction to add (the module's docstring, step 1). Example: a 45.00 USD dinner paid by card,\n`{date: \"2026-12-03\", payee: \"Corner Bistro\", narration: \"Dinner\", postings: [{account: \"Expenses:Food\", amount:\n\"45.00\", commodity: \"USD\"}, {account: \"Liabilities:Card\"}]}`.",
+        "properties": {
+          "date": {
+            "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}$",
+            "title": "Date",
+            "type": "string"
+          },
+          "flag": {
+            "default": "*",
+            "enum": [
+              "*",
+              "!"
+            ],
+            "title": "Flag",
+            "type": "string"
+          },
+          "payee": {
+            "anyOf": [
+              {
+                "maxLength": 1000,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Payee"
+          },
+          "narration": {
+            "maxLength": 1000,
+            "title": "Narration",
+            "type": "string"
+          },
+          "tags": {
+            "items": {
+              "type": "string"
+            },
+            "maxItems": 100,
+            "title": "Tags",
+            "type": "array"
+          },
+          "links": {
+            "items": {
+              "type": "string"
+            },
+            "maxItems": 100,
+            "title": "Links",
+            "type": "array"
+          },
+          "postings": {
+            "items": {
+              "$ref": "#/$defs/PostingInput"
+            },
+            "maxItems": 100,
+            "minItems": 2,
+            "title": "Postings",
+            "type": "array"
+          }
+        },
+        "required": [
+          "date",
+          "narration",
+          "postings"
+        ],
+        "title": "AddTransaction",
+        "type": "object"
+      },
+      "output": {
+        "$defs": {
+          "EntryOld": {
+            "additionalProperties": false,
+            "description": "A changed entry's earlier values: only the fields that changed are set; the others are null (every field is\nnamed: an answer's model carries no defaults, ADR-0038 amendment).",
+            "properties": {
+              "date": {
+                "anyOf": [
+                  {
+                    "type": "string",
+                    "x-ft-type": "CivilDate"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "title": "Date"
+              },
+              "flag": {
+                "anyOf": [
+                  {
+                    "type": "string"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "title": "Flag"
+              },
+              "payee": {
+                "anyOf": [
+                  {
+                    "type": "string",
+                    "x-ft-type": "UntrustedText"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "title": "Payee"
+              },
+              "narration": {
+                "anyOf": [
+                  {
+                    "type": "string",
+                    "x-ft-type": "UntrustedText"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "title": "Narration"
+              },
+              "postings": {
+                "anyOf": [
+                  {
+                    "items": {
+                      "$ref": "#/$defs/EntryPosting"
+                    },
+                    "type": "array"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "title": "Postings"
+              }
+            },
+            "required": [
+              "date",
+              "flag",
+              "payee",
+              "narration",
+              "postings"
+            ],
+            "title": "EntryOld",
+            "type": "object"
+          },
+          "EntryPosting": {
+            "additionalProperties": false,
+            "description": "One posting of an entry, as the review's table shows it: the units amount as the ledger's text (INV-06), as\nBeancount booked it (an amount left out shows the amount it filled in); both null when the posting has none.",
+            "properties": {
+              "account": {
+                "title": "Account",
+                "type": "string",
+                "x-ft-type": "UntrustedText"
+              },
+              "amount": {
+                "anyOf": [
+                  {
+                    "type": "string",
+                    "x-ft-type": "Money"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "title": "Amount"
+              },
+              "commodity": {
+                "anyOf": [
+                  {
+                    "type": "string"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "title": "Commodity"
+              }
+            },
+            "required": [
+              "account",
+              "amount",
+              "commodity"
+            ],
+            "title": "EntryPosting",
+            "type": "object"
+          },
+          "FileDiff": {
+            "additionalProperties": false,
+            "description": "One ledger file's change: its path, and unified-diff hunks derived from the plan's splices (each hunk one\nstring, its `@@ -a,b +c,d @@` header line then its lines, as `diff -u` writes them).",
+            "properties": {
+              "path": {
+                "title": "Path",
+                "type": "string",
+                "x-ft-type": "UntrustedText"
+              },
+              "hunks": {
+                "items": {
+                  "type": "string",
+                  "x-ft-type": "UntrustedText"
+                },
+                "title": "Hunks",
+                "type": "array"
+              }
+            },
+            "required": [
+              "path",
+              "hunks"
+            ],
+            "title": "FileDiff",
+            "type": "object"
+          },
+          "NetEffect": {
+            "additionalProperties": false,
+            "description": "How much one account's balance in one commodity changes if the plan is applied (computed in the engine with\n`Decimal`, §2.4 item 1). Example: a 45.00 USD dinner paid by card is `Expenses:Food +45.00 USD` and\n`Liabilities:Card -45.00 USD`.",
+            "properties": {
+              "account": {
+                "title": "Account",
+                "type": "string",
+                "x-ft-type": "UntrustedText"
+              },
+              "commodity": {
+                "title": "Commodity",
+                "type": "string"
+              },
+              "delta": {
+                "title": "Delta",
+                "type": "string",
+                "x-ft-type": "Money"
+              }
+            },
+            "required": [
+              "account",
+              "commodity",
+              "delta"
+            ],
+            "title": "NetEffect",
+            "type": "object"
+          },
+          "NewLedgerError": {
+            "additionalProperties": false,
+            "description": "A ledger error the plan would add (ADR-0067: advice, never a block), keyed for the acknowledgement: Beancount's\ntype and message, and the account and date of the entry it names when that entry has them (a balance assertion\ndoes; a transaction names no one account: null).",
+            "properties": {
+              "key": {
+                "title": "Key",
+                "type": "string"
+              },
+              "type": {
+                "title": "Type",
+                "type": "string"
+              },
+              "message": {
+                "title": "Message",
+                "type": "string",
+                "x-ft-type": "UntrustedText"
+              },
+              "account": {
+                "anyOf": [
+                  {
+                    "type": "string",
+                    "x-ft-type": "UntrustedText"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "title": "Account"
+              },
+              "date": {
+                "anyOf": [
+                  {
+                    "type": "string",
+                    "x-ft-type": "CivilDate"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "title": "Date"
+              }
+            },
+            "required": [
+              "key",
+              "type",
+              "message",
+              "account",
+              "date"
+            ],
+            "title": "NewLedgerError",
+            "type": "object"
+          },
+          "ProposalEntry": {
+            "additionalProperties": false,
+            "description": "One entry the plan adds, changes or removes (the module's docstring). Example: adding a 45.00 USD dinner paid by\ncard is `{change: added, date: 2026-12-03, flag: *, payee: \"Corner Bistro\", narration: \"Dinner\", postings:\n[Expenses:Food 45.00 USD, Liabilities:Card -45.00 USD], old: null}`.",
+            "properties": {
+              "change": {
+                "enum": [
+                  "added",
+                  "changed",
+                  "removed"
+                ],
+                "title": "Change",
+                "type": "string"
+              },
+              "key_digest": {
+                "title": "Key Digest",
+                "type": "string"
+              },
+              "content_hash": {
+                "anyOf": [
+                  {
+                    "type": "string"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "title": "Content Hash"
+              },
+              "date": {
+                "title": "Date",
+                "type": "string",
+                "x-ft-type": "CivilDate"
+              },
+              "flag": {
+                "title": "Flag",
+                "type": "string"
+              },
+              "payee": {
+                "anyOf": [
+                  {
+                    "type": "string",
+                    "x-ft-type": "UntrustedText"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "title": "Payee"
+              },
+              "narration": {
+                "title": "Narration",
+                "type": "string",
+                "x-ft-type": "UntrustedText"
+              },
+              "tags": {
+                "items": {
+                  "type": "string",
+                  "x-ft-type": "UntrustedText"
+                },
+                "title": "Tags",
+                "type": "array"
+              },
+              "links": {
+                "items": {
+                  "type": "string",
+                  "x-ft-type": "UntrustedText"
+                },
+                "title": "Links",
+                "type": "array"
+              },
+              "postings": {
+                "items": {
+                  "$ref": "#/$defs/EntryPosting"
+                },
+                "title": "Postings",
+                "type": "array"
+              },
+              "old": {
+                "anyOf": [
+                  {
+                    "$ref": "#/$defs/EntryOld"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              }
+            },
+            "required": [
+              "change",
+              "key_digest",
+              "content_hash",
+              "date",
+              "flag",
+              "payee",
+              "narration",
+              "tags",
+              "links",
+              "postings",
+              "old"
+            ],
+            "title": "ProposalEntry",
+            "type": "object"
+          }
+        },
+        "additionalProperties": false,
+        "description": "A plan the server keeps (the module's docstring): nothing changes until `changes.apply` names `plan_id` and\n`preview_hash`. `summary` is Finzytrack's own words (no ledger text); a warning may name a ledger file (untrusted);\n`expires_at` is the latest the plan is kept (the store's time to live; newer plans can let it go sooner, INV-10).",
+        "properties": {
+          "plan_id": {
+            "title": "Plan Id",
+            "type": "string"
+          },
+          "preview_hash": {
+            "title": "Preview Hash",
+            "type": "string"
+          },
+          "summary": {
+            "title": "Summary",
+            "type": "string"
+          },
+          "net_effect": {
+            "items": {
+              "$ref": "#/$defs/NetEffect"
+            },
+            "title": "Net Effect",
+            "type": "array"
+          },
+          "entries": {
+            "anyOf": [
+              {
+                "items": {
+                  "$ref": "#/$defs/ProposalEntry"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Entries"
+          },
+          "diff": {
+            "items": {
+              "$ref": "#/$defs/FileDiff"
+            },
+            "title": "Diff",
+            "type": "array"
+          },
+          "new_errors": {
+            "items": {
+              "$ref": "#/$defs/NewLedgerError"
+            },
+            "title": "New Errors",
+            "type": "array"
+          },
+          "ack_required": {
+            "title": "Ack Required",
+            "type": "boolean"
+          },
+          "warnings": {
+            "items": {
+              "type": "string",
+              "x-ft-type": "UntrustedText"
+            },
+            "title": "Warnings",
+            "type": "array"
+          },
+          "expires_at": {
+            "format": "date-time",
+            "title": "Expires At",
+            "type": "string"
+          }
+        },
+        "required": [
+          "plan_id",
+          "preview_hash",
+          "summary",
+          "net_effect",
+          "entries",
+          "diff",
+          "new_errors",
+          "ack_required",
+          "warnings",
+          "expires_at"
+        ],
+        "title": "Proposal",
+        "type": "object"
+      },
+      "errors": [
+        "ACCOUNT_UNKNOWN",
+        "ENCRYPTED_FILE_NOT_EDITABLE",
+        "ENGINE_QUEUE_FULL",
+        "ENGINE_STOPPED",
+        "ENGINE_UNAVAILABLE",
+        "INTERNAL",
+        "JOB_CANCELLED",
+        "LEDGER_CHANGING",
+        "LEDGER_FILE_TOO_LARGE",
+        "MIRROR_UNAVAILABLE",
+        "VALIDATION_FAILED",
+        "WORKSPACE_NOT_OPEN",
+        "WORKSPACE_NOT_READY",
+        "WORKSPACE_UNKNOWN",
+        "WRITES_PAUSED",
+        "WRITE_REFUSED_CHECK_FAILED",
+        "WRITE_REFUSED_UNINTENDED_CHANGE"
+      ],
+      "description": "Propose adding one transaction. Nothing is written: the answer is a plan with its diff, net effect and any new ledger errors. Applying a plan is not offered yet."
+    },
+    {
       "name": "transactions.list",
       "mcp_name": "transactions_list",
       "version": 1,

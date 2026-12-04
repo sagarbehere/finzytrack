@@ -23,8 +23,20 @@ planned:
   character except the zero-width joiner and non-joiner (U+200D, U+200C), which emoji sequences and Persian and Indic
   scripts need: bidi embeddings, overrides, isolates and marks, the byte-order mark, tag characters and the soft
   hyphen are refused, since they change what a reader sees without changing what Beancount reads;
+- **names admit no invisible or look-alike code point** (`name_safe`; S0236, BL-0400, the orchestrator's correction of
+  2026-12-04 on S0235's DS-F6): an account or commodity is refused when it holds a character of the rule above, either
+  joiner, any of Unicode's default-ignorable code points (`IGNORABLE`: the combining grapheme joiner U+034F, the
+  variation selectors U+FE00-FE0F and U+E0100-E01EF, the Hangul fillers U+115F, U+1160, U+3164, U+FFA0, the Khmer and
+  Mongolian invisible vowels and selectors, …) or the Braille blank U+2800, or when it is not in NFC (an NFD
+  `Expenses:Café` looks the same as the NFC one a ledger opens, and is another account to Beancount). A name is never
+  normalized: the operation compares it with the ledger's accounts exactly. Combining marks with a glyph (the vowel
+  signs of Devanagari, say) are allowed;
 - **an amount is a plain number** (`plain_number`): an optional `-`, digits, then `.` and digits or nothing; no `+`,
-  grouping, exponent, bracket or second sign. It is written exactly as given and never re-formatted (INV-06); the
+  grouping, exponent, bracket or second sign; at most `MAX_DIGITS` (64) digits, the exact context's precision
+  (`rows.EXACT`, S0236: V2-F1, so a longer one is a refused request, never a `fault` in the sums); never a negative
+  zero (`-0`, `-0.00`: Beancount books it as zero without the sign, so the written amount could never be the booked
+  one; S0236, V2-F2: refused with its own words rather than written as other text than given). It is written
+  exactly as given and never re-formatted (INV-06); the
   operation sends the wire's plain notation (`app.ops.fields.Money`);
 - **Beancount reads the text back as exactly the request** (`matches`): one transaction, no parser error, the date,
   flag, payee (absent and empty told apart), narration, tags, links, and each posting's account, number and
@@ -73,7 +85,30 @@ _DATE: Final = re.compile(r"[0-9]{4}-[0-9]{2}-[0-9]{2}")
 _TAG: Final = re.compile(r"[A-Za-z0-9\-_/.]+")
 _NAME: Final = re.compile(r"[^\s\"\\;]{1,200}")  # an account or commodity before Beancount's grammar reads it
 _UNSAFE: Final = frozenset({"Cc", "Cf", "Zl", "Zp", "Cs", "Co", "Cn"})  # controls, format, separators, unassigned
-JOINERS: Final = frozenset({"\u200c", "\u200d"})  # the zero-width non-joiner and joiner: allowed (the rule above)
+JOINERS: Final = frozenset({"\u200c", "\u200d"})  # the zero-width non-joiner and joiner: allowed in texts only
+MAX_DIGITS: Final = 64  # an amount's digits: the exact context's precision (`rows.EXACT`)
+IGNORABLE: Final = (
+    (0x00AD, 0x00AD),
+    (0x034F, 0x034F),
+    (0x061C, 0x061C),
+    (0x115F, 0x1160),
+    (0x17B4, 0x17B5),
+    (0x180B, 0x180F),
+    (0x200B, 0x200F),
+    (0x202A, 0x202E),
+    (0x2060, 0x206F),
+    (0x3164, 0x3164),
+    (0xFE00, 0xFE0F),
+    (0xFEFF, 0xFEFF),
+    (0xFFA0, 0xFFA0),
+    (0xFFF0, 0xFFF8),
+    (0x1BCA0, 0x1BCA3),
+    (0x1D173, 0x1D17A),
+    (0xE0000, 0xE0FFF),
+)
+"""Unicode's Default_Ignorable_Code_Point ranges (DerivedCoreProperties.txt, unchanged from Unicode 15.1 to 16.0;
+`unicodedata` has no such property): characters a font shows as nothing."""
+LOOK_BLANK: Final = frozenset({"\u2800"})  # the Braille blank: a symbol with no ink, not default-ignorable
 LOCATION: Final = frozenset({"filename", "lineno"})
 
 
@@ -107,6 +142,19 @@ def safe_text(text: str) -> bool:
     return not any(unicodedata.category(c) in _UNSAFE and c not in JOINERS for c in text)
 
 
+def _invisible(c: str) -> bool:
+    code = ord(c)
+    return c in LOOK_BLANK or any(lo <= code <= hi for lo, hi in IGNORABLE)
+
+
+def name_safe(text: str) -> bool:
+    """The names' rule (the module's docstring): no character of an unsafe category (the joiners included), no
+    default-ignorable code point or blank symbol, and the text in NFC."""
+    if any(unicodedata.category(c) in _UNSAFE or _invisible(c) for c in text):
+        return False
+    return unicodedata.is_normalized("NFC", text)
+
+
 def _digits(text: str) -> bool:
     return text != "" and text.isascii() and text.isdigit()
 
@@ -123,7 +171,7 @@ def _text_ok(value: object) -> bool:
 
 
 def _name_ok(value: object) -> bool:
-    return isinstance(value, str) and _NAME.fullmatch(value) is not None and safe_text(value)
+    return isinstance(value, str) and _NAME.fullmatch(value) is not None and name_safe(value)
 
 
 def _names(value: object, what: str) -> tuple[str, ...] | se.Refusal:
@@ -135,6 +183,22 @@ def _names(value: object, what: str) -> tuple[str, ...] | se.Refusal:
     return tuple(sorted(cast("list[str]", items)))
 
 
+NAME_RULE: Final = "{what}, in NFC, without invisible characters (zero-width joiners and blank fillers included)"
+
+
+PLAIN: Final = "an amount must be a plain number: an optional minus sign, digits, and an optional decimal part"
+
+
+def _amount_refusal(amount: str) -> se.Refusal | None:
+    if not plain_number(amount):
+        return _bad(PLAIN)
+    if sum(c.isdigit() for c in amount) > MAX_DIGITS:
+        return _bad(f"an amount has at most {MAX_DIGITS} digits")
+    if amount.startswith("-") and not amount.strip("-0."):
+        return _bad("an amount of zero has no sign: write 0, not -0")
+    return None
+
+
 def _leg(value: object) -> Leg | se.Refusal:
     if not isinstance(value, dict):
         return _bad("a posting must be an object")
@@ -143,13 +207,17 @@ def _leg(value: object) -> Leg | se.Refusal:
         return _bad("a posting has exactly account, amount and commodity")
     account, amount, commodity = o["account"], o["amount"], o["commodity"]
     if not isinstance(account, str) or not _name_ok(account):
-        return _bad("a posting's account must be one account name, without invisible characters")
+        return _bad(NAME_RULE.format(what="a posting's account must be one account name"))
     if (amount is None) != (commodity is None):
         return _bad("a posting has an amount with its commodity, or neither")
-    if amount is not None and (not isinstance(amount, str) or len(amount) > 200 or not plain_number(amount)):
-        return _bad("an amount must be a plain number: an optional minus sign, digits, and an optional decimal part")
+    if amount is not None and not isinstance(amount, str):
+        return _bad(PLAIN)
+    if amount is not None:
+        refused = _amount_refusal(amount)
+        if refused is not None:
+            return refused
     if commodity is not None and (not isinstance(commodity, str) or not _name_ok(commodity)):
-        return _bad("a commodity must be one commodity code, without invisible characters")
+        return _bad(NAME_RULE.format(what="a commodity must be one commodity code"))
     return Leg(account, amount, commodity)
 
 

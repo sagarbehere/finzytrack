@@ -70,6 +70,7 @@ describe('[S0046] the generated API types', () => {
       | 'WRITES_PAUSED'
       | 'CHANGE_NOT_SAVED'
       | 'ACK_REQUIRED'
+      | 'ACCOUNT_UNKNOWN' // S0236 (INV-15): a propose naming an account the ledger does not declare
       | 'ACK_UNEXPECTED'
       | 'WRITE_REFUSED_UNINTENDED_CHANGE'
       | 'WRITE_REFUSED_CHECK_FAILED'

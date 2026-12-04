@@ -188,6 +188,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/w/{ws}/ops/transactions.add": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Propose adding one transaction. Nothing is written: the answer is a plan with its diff, net effect and any new ledger errors. Applying a plan is not offered yet. */
+        post: operations["transactions_add"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/w/{ws}/ops/transactions.list": {
         parameters: {
             query?: never;
@@ -312,6 +329,43 @@ export interface components {
             };
         };
         /**
+         * AccountUnknownDetails
+         * @description The accounts a change names that the ledger does not declare (INV-15; S0236, `transactions.add`), each once, in
+         *     the order the request gave them. Compared exactly as written: no case folding, no Unicode normalizing.
+         */
+        AccountUnknownDetails: {
+            /** Accounts */
+            accounts: string[];
+        };
+        /** AccountUnknownError */
+        AccountUnknownError: {
+            /**
+             * Class
+             * @constant
+             */
+            class: "contract_refused";
+            /**
+             * @description discriminator enum property added by openapi-typescript
+             * @enum {string}
+             */
+            code: "ACCOUNT_UNKNOWN";
+            /** Correlation Id */
+            correlation_id: string;
+            /** Data Safe */
+            data_safe: boolean;
+            details: components["schemas"]["AccountUnknownDetails"];
+            /** Issues */
+            issues: components["schemas"]["Issue"][];
+            /** Message */
+            message: string;
+            /** Next Step */
+            next_step: string;
+            /** Retry After Ms */
+            retry_after_ms: number | null;
+            /** Retryable */
+            retryable: boolean;
+        };
+        /**
          * AckRequiredDetails
          * @description The new errors the preview listed, by key (ADR-0008's error identity, as the engine's SHA-256 of it), each once:
          *     the user's Save anyway acknowledges exactly these (ADR-0067; S0117).
@@ -400,6 +454,32 @@ export interface components {
             removes: string | null;
             /** Text */
             text: string;
+        };
+        /**
+         * AddTransaction
+         * @description One transaction to add (the module's docstring, step 1). Example: a 45.00 USD dinner paid by card,
+         *     `{date: "2026-12-03", payee: "Corner Bistro", narration: "Dinner", postings: [{account: "Expenses:Food", amount:
+         *     "45.00", commodity: "USD"}, {account: "Liabilities:Card"}]}`.
+         */
+        AddTransaction: {
+            /** Date */
+            date: string;
+            /**
+             * Flag
+             * @default *
+             * @enum {string}
+             */
+            flag: "*" | "!";
+            /** Links */
+            links?: string[];
+            /** Narration */
+            narration: string;
+            /** Payee */
+            payee?: string | null;
+            /** Postings */
+            postings: components["schemas"]["PostingInput"][];
+            /** Tags */
+            tags?: string[];
         };
         /** AgentAccessOffError */
         AgentAccessOffError: {
@@ -1146,6 +1226,46 @@ export interface components {
         };
         /** @enum {string} */
         EngineUnavailableReason: "stopped_often" | "incompatible" | "cannot_start" | "closing" | "app_folder_missing";
+        /**
+         * EntryOld
+         * @description A changed entry's earlier values: only the fields that changed are set; the others are null (every field is
+         *     named: an answer's model carries no defaults, ADR-0038 amendment).
+         */
+        EntryOld: {
+            /** Date */
+            date: (string & {
+                readonly __ftBrand: 'CivilDate';
+            }) | null;
+            /** Flag */
+            flag: string | null;
+            /** Narration */
+            narration: (string & {
+                readonly __ftBrand: 'UntrustedText';
+            }) | null;
+            /** Payee */
+            payee: (string & {
+                readonly __ftBrand: 'UntrustedText';
+            }) | null;
+            /** Postings */
+            postings: components["schemas"]["EntryPosting"][] | null;
+        };
+        /**
+         * EntryPosting
+         * @description One posting of an entry, as the review's table shows it: the units amount as the ledger's text (INV-06), as
+         *     Beancount booked it (an amount left out shows the amount it filled in); both null when the posting has none.
+         */
+        EntryPosting: {
+            /** Account */
+            account: string & {
+                readonly __ftBrand: 'UntrustedText';
+            };
+            /** Amount */
+            amount: (string & {
+                readonly __ftBrand: 'Money';
+            }) | null;
+            /** Commodity */
+            commodity: string | null;
+        };
         /** Envelope[BootData] */
         Envelope_BootData_: {
             data: components["schemas"]["BootData"];
@@ -1174,6 +1294,11 @@ export interface components {
         /** Envelope[Page[TransactionBlock]] */
         Envelope_Page_TransactionBlock__: {
             data: components["schemas"]["Page_TransactionBlock_"];
+            meta: components["schemas"]["Meta"];
+        };
+        /** Envelope[Proposal] */
+        Envelope_Proposal_: {
+            data: components["schemas"]["Proposal"];
             meta: components["schemas"]["Meta"];
         };
         /** Envelope[QuerySchema] */
@@ -1214,8 +1339,23 @@ export interface components {
         /** ErrorEnvelope */
         ErrorEnvelope: {
             /** Error */
-            error: components["schemas"]["ValidationFailedError"] | components["schemas"]["RouteNotFoundError"] | components["schemas"]["WorkspaceUnknownError"] | components["schemas"]["WorkspaceNotOpenError"] | components["schemas"]["WorkspaceNotReadyError"] | components["schemas"]["MirrorUnavailableError"] | components["schemas"]["MirrorNotUpdatedError"] | components["schemas"]["EngineQueueFullError"] | components["schemas"]["JobCancelledError"] | components["schemas"]["EngineStoppedError"] | components["schemas"]["EngineUnavailableError"] | components["schemas"]["ChangeOutcomeUnknownError"] | components["schemas"]["LedgerExternallyChangedError"] | components["schemas"]["LedgerChangingError"] | components["schemas"]["WritesPausedError"] | components["schemas"]["ChangeNotSavedError"] | components["schemas"]["AckRequiredError"] | components["schemas"]["AckUnexpectedError"] | components["schemas"]["WriteRefusedUnintendedChangeError"] | components["schemas"]["WriteRefusedCheckFailedError"] | components["schemas"]["EncryptedFileNotEditableError"] | components["schemas"]["LedgerFileTooLargeError"] | components["schemas"]["PlanExpiredError"] | components["schemas"]["PlanUnknownError"] | components["schemas"]["PlanAlreadyConfirmedError"] | components["schemas"]["PreviewStaleError"] | components["schemas"]["UnpromotedMutatorOnRealLedgerError"] | components["schemas"]["LedgerUnavailableError"] | components["schemas"]["WsConfigInvalidError"] | components["schemas"]["NewerWorkspaceError"] | components["schemas"]["RecoveryBlockedError"] | components["schemas"]["AppConfigInvalidError"] | components["schemas"]["NewerAppStateError"] | components["schemas"]["AppConfigUnreadableError"] | components["schemas"]["WorkspaceNotOpenedError"] | components["schemas"]["OpenUnderWayError"] | components["schemas"]["SwitchBrokenError"] | components["schemas"]["ConfirmationChangedError"] | components["schemas"]["CallerNotAllowedError"] | components["schemas"]["RequestTooLargeError"] | components["schemas"]["CursorStaleError"] | components["schemas"]["CursorMismatchError"] | components["schemas"]["QueryRefusedError"] | components["schemas"]["OperationUnknownError"] | components["schemas"]["AgentAccessOffError"] | components["schemas"]["AgentApplyNotYetError"] | components["schemas"]["BusyError"] | components["schemas"]["InternalError"];
+            error: components["schemas"]["ValidationFailedError"] | components["schemas"]["RouteNotFoundError"] | components["schemas"]["WorkspaceUnknownError"] | components["schemas"]["WorkspaceNotOpenError"] | components["schemas"]["WorkspaceNotReadyError"] | components["schemas"]["MirrorUnavailableError"] | components["schemas"]["MirrorNotUpdatedError"] | components["schemas"]["EngineQueueFullError"] | components["schemas"]["JobCancelledError"] | components["schemas"]["EngineStoppedError"] | components["schemas"]["EngineUnavailableError"] | components["schemas"]["ChangeOutcomeUnknownError"] | components["schemas"]["LedgerExternallyChangedError"] | components["schemas"]["LedgerChangingError"] | components["schemas"]["WritesPausedError"] | components["schemas"]["ChangeNotSavedError"] | components["schemas"]["AckRequiredError"] | components["schemas"]["AccountUnknownError"] | components["schemas"]["AckUnexpectedError"] | components["schemas"]["WriteRefusedUnintendedChangeError"] | components["schemas"]["WriteRefusedCheckFailedError"] | components["schemas"]["EncryptedFileNotEditableError"] | components["schemas"]["LedgerFileTooLargeError"] | components["schemas"]["PlanExpiredError"] | components["schemas"]["PlanUnknownError"] | components["schemas"]["PlanAlreadyConfirmedError"] | components["schemas"]["PreviewStaleError"] | components["schemas"]["UnpromotedMutatorOnRealLedgerError"] | components["schemas"]["LedgerUnavailableError"] | components["schemas"]["WsConfigInvalidError"] | components["schemas"]["NewerWorkspaceError"] | components["schemas"]["RecoveryBlockedError"] | components["schemas"]["AppConfigInvalidError"] | components["schemas"]["NewerAppStateError"] | components["schemas"]["AppConfigUnreadableError"] | components["schemas"]["WorkspaceNotOpenedError"] | components["schemas"]["OpenUnderWayError"] | components["schemas"]["SwitchBrokenError"] | components["schemas"]["ConfirmationChangedError"] | components["schemas"]["CallerNotAllowedError"] | components["schemas"]["RequestTooLargeError"] | components["schemas"]["CursorStaleError"] | components["schemas"]["CursorMismatchError"] | components["schemas"]["QueryRefusedError"] | components["schemas"]["OperationUnknownError"] | components["schemas"]["AgentAccessOffError"] | components["schemas"]["AgentApplyNotYetError"] | components["schemas"]["BusyError"] | components["schemas"]["InternalError"];
             meta: components["schemas"]["Meta"];
+        };
+        /**
+         * FileDiff
+         * @description One ledger file's change: its path, and unified-diff hunks derived from the plan's splices (each hunk one
+         *     string, its `@@ -a,b +c,d @@` header line then its lines, as `diff -u` writes them).
+         */
+        FileDiff: {
+            /** Hunks */
+            hunks: (string & {
+                readonly __ftBrand: 'UntrustedText';
+            })[];
+            /** Path */
+            path: string & {
+                readonly __ftBrand: 'UntrustedText';
+            };
         };
         /** HealthData */
         HealthData: {
@@ -1651,6 +1791,48 @@ export interface components {
         /** @enum {string} */
         MirrorUnavailableReason: "busy" | "gone";
         /**
+         * NetEffect
+         * @description How much one account's balance in one commodity changes if the plan is applied (computed in the engine with
+         *     `Decimal`, §2.4 item 1). Example: a 45.00 USD dinner paid by card is `Expenses:Food +45.00 USD` and
+         *     `Liabilities:Card -45.00 USD`.
+         */
+        NetEffect: {
+            /** Account */
+            account: string & {
+                readonly __ftBrand: 'UntrustedText';
+            };
+            /** Commodity */
+            commodity: string;
+            /** Delta */
+            delta: string & {
+                readonly __ftBrand: 'Money';
+            };
+        };
+        /**
+         * NewLedgerError
+         * @description A ledger error the plan would add (ADR-0067: advice, never a block), keyed for the acknowledgement: Beancount's
+         *     type and message, and the account and date of the entry it names when that entry has them (a balance assertion
+         *     does; a transaction names no one account: null).
+         */
+        NewLedgerError: {
+            /** Account */
+            account: (string & {
+                readonly __ftBrand: 'UntrustedText';
+            }) | null;
+            /** Date */
+            date: (string & {
+                readonly __ftBrand: 'CivilDate';
+            }) | null;
+            /** Key */
+            key: string;
+            /** Message */
+            message: string & {
+                readonly __ftBrand: 'UntrustedText';
+            };
+            /** Type */
+            type: string;
+        };
+        /**
          * NewerAppStateDetails
          * @description The workspace registry was written by a newer app (ADR-0019 `NEWER_APP_STATE`, INV-17; S0183): its format, the
          *     oldest format a reader must understand, and the file.
@@ -1956,6 +2138,18 @@ export interface components {
             retryable: boolean;
         };
         /**
+         * PostingInput
+         * @description One posting: the account, and the amount with its commodity, or neither (Beancount fills in the amount).
+         */
+        PostingInput: {
+            /** Account */
+            account: string;
+            /** Amount */
+            amount?: string | null;
+            /** Commodity */
+            commodity?: string | null;
+        };
+        /**
          * PostingItem
          * @description One posting, as the ledger holds it after booking. `memo` is its `memo` metadata, else its `ofx_memo`.
          */
@@ -2025,6 +2219,81 @@ export interface components {
             retry_after_ms: number | null;
             /** Retryable */
             retryable: boolean;
+        };
+        /**
+         * Proposal
+         * @description A plan the server keeps (the module's docstring): nothing changes until `changes.apply` names `plan_id` and
+         *     `preview_hash`. `summary` is Finzytrack's own words (no ledger text); a warning may name a ledger file (untrusted);
+         *     `expires_at` is the latest the plan is kept (the store's time to live; newer plans can let it go sooner, INV-10).
+         */
+        Proposal: {
+            /** Ack Required */
+            ack_required: boolean;
+            /** Diff */
+            diff: components["schemas"]["FileDiff"][];
+            /** Entries */
+            entries: components["schemas"]["ProposalEntry"][] | null;
+            /**
+             * Expires At
+             * Format: date-time
+             */
+            expires_at: string;
+            /** Net Effect */
+            net_effect: components["schemas"]["NetEffect"][];
+            /** New Errors */
+            new_errors: components["schemas"]["NewLedgerError"][];
+            /** Plan Id */
+            plan_id: string;
+            /** Preview Hash */
+            preview_hash: string;
+            /** Summary */
+            summary: string;
+            /** Warnings */
+            warnings: (string & {
+                readonly __ftBrand: 'UntrustedText';
+            })[];
+        };
+        /**
+         * ProposalEntry
+         * @description One entry the plan adds, changes or removes (the module's docstring). Example: adding a 45.00 USD dinner paid by
+         *     card is `{change: added, date: 2026-12-03, flag: *, payee: "Corner Bistro", narration: "Dinner", postings:
+         *     [Expenses:Food 45.00 USD, Liabilities:Card -45.00 USD], old: null}`.
+         */
+        ProposalEntry: {
+            /**
+             * Change
+             * @enum {string}
+             */
+            change: "added" | "changed" | "removed";
+            /** Content Hash */
+            content_hash: string | null;
+            /** Date */
+            date: string & {
+                readonly __ftBrand: 'CivilDate';
+            };
+            /** Flag */
+            flag: string;
+            /** Key Digest */
+            key_digest: string;
+            /** Links */
+            links: (string & {
+                readonly __ftBrand: 'UntrustedText';
+            })[];
+            /** Narration */
+            narration: string & {
+                readonly __ftBrand: 'UntrustedText';
+            };
+            old: components["schemas"]["EntryOld"] | null;
+            /** Payee */
+            payee: (string & {
+                readonly __ftBrand: 'UntrustedText';
+            }) | null;
+            /** Postings */
+            postings: components["schemas"]["EntryPosting"][];
+            /** Tags */
+            tags: (string & {
+                readonly __ftBrand: 'UntrustedText';
+            })[];
         };
         /**
          * QueryRefusedDetails
@@ -3334,6 +3603,41 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["Envelope_SqlRows_"];
+                };
+            };
+            /** @description An error, in the envelope (ARCHITECTURE.md §6). */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+        };
+    };
+    transactions_add: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                ws: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["AddTransaction"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Envelope_Proposal_"];
                 };
             };
             /** @description An error, in the envelope (ARCHITECTURE.md §6). */

@@ -9,6 +9,8 @@ that must pass (EP-29).
 
 from __future__ import annotations
 
+import json
+from datetime import UTC, datetime
 from typing import Any
 
 import pytest
@@ -25,6 +27,8 @@ DINNER: dict[str, Any] = {
     "flag": "*",
     "payee": "Corner Bistro",
     "narration": "Dinner",
+    "tags": [],
+    "links": [],
     "postings": [
         {"account": "Expenses:Food", "amount": "45.00", "commodity": "USD"},
         CARD,
@@ -69,9 +73,20 @@ def test_an_entry_outside_the_shape_is_refused(bad: dict[str, Any]) -> None:
 def test_the_entrys_ledger_text_is_untrusted() -> None:
     schema = ProposalEntry.model_json_schema()
     props = schema["properties"]
-    for name in ("payee", "narration"):
-        branches = props[name].get("anyOf", [props[name]])
-        assert any(b.get("x-ft-type") == "UntrustedText" for b in [props[name], *branches]), name
+    for name in ("payee", "narration", "tags", "links"):
+        assert "UntrustedText" in json.dumps(props[name]), name
+    assert "UntrustedText" in json.dumps(schema["$defs"]["EntryPosting"]["properties"]["account"])
+
+
+def test_every_account_name_in_a_proposal_is_untrusted_text_and_money_is_money() -> None:
+    """S0236: account names are ledger text, marked as `accounts.list` and `transactions.list` mark them (so the MCP
+    adapter wraps them for agents; no `AccountName` brand); amounts are the shared `Money` field."""
+    defs = Proposal.model_json_schema()["$defs"]
+    for model in ("NetEffect", "EntryPosting", "NewLedgerError"):
+        assert "UntrustedText" in json.dumps(defs[model]["properties"]["account"]), model
+    assert "AccountName" not in json.dumps(Proposal.model_json_schema())
+    assert defs["NetEffect"]["properties"]["delta"]["x-ft-type"] == "Money"
+    assert "Money" in json.dumps(defs["EntryPosting"]["properties"]["amount"])
 
 
 def test_a_proposal_carries_its_entries() -> None:
@@ -85,7 +100,7 @@ def test_a_proposal_carries_its_entries() -> None:
         new_errors=[],
         ack_required=False,
         warnings=[],
-        breaks_reconciled=[],
-        expires_at="2026-12-03T12:00:00Z",
+        expires_at=datetime(2026, 12, 3, 12, tzinfo=UTC),
     )
+    assert proposal.entries is not None
     assert [e.change for e in proposal.entries] == ["added"]

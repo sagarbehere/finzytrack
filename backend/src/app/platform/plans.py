@@ -195,6 +195,11 @@ class PlanStore:
             self._plans[plan.plan_id] = plan
             self._bytes[plan.plan_id] = size
 
+    def expires_at(self, plan: WritePlan) -> datetime:
+        """The latest `plan` is kept: when it was made plus the time to live (newer plans can let it go sooner, by count
+        or bytes; S0236, the `Proposal`'s `expires_at`)."""
+        return plan.made_at + self._policy.ttl
+
     def find(self, workspace: str, plan_id: str) -> WritePlan | None:
         """The plan, if it is held, has not expired and is this workspace's; it stays held."""
         with self._lock:

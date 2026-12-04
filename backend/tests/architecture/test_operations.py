@@ -108,6 +108,7 @@ OPERATIONS = [
     "ledger.errors",
     "query.schema",
     "query.sql",
+    "transactions.add",
     "transactions.list",
     "transactions.totals",
     "workspace.version",
@@ -135,6 +136,7 @@ def test_the_lists_are_the_registrys() -> None:
         "ledger.errors",
         "query.schema",
         "query.sql",
+        "transactions.add",
         "transactions.list",
         "transactions.totals",
         "workspace.version",
@@ -168,6 +170,7 @@ def test_every_operation_has_its_http_route(name: str) -> None:
         "ledger.errors",
         "query.schema",
         "query.sql",
+        "transactions.add",
         "transactions.list",
         "transactions.totals",
         "workspace.version",
@@ -194,7 +197,8 @@ def test_every_operation_has_its_catalogue_entry_with_every_code_it_may_answer(n
         for ref in refs(schema):
             assert ref.startswith("#/$defs/"), ref
             assert ref.removeprefix("#/$defs/") in schema["$defs"], ref
-    assert entry["hints"] == {"read_only": True, "destructive": False, "idempotent": True}  # queries only (S0228)
+    # queries (S0228) and, since S0236, a propose: read only (it writes nothing), not idempotent (a new plan each call)
+    assert entry["hints"] == {"read_only": True, "destructive": False, "idempotent": op.kind == "query"}
 
 
 def refs(node: Any) -> list[str]:

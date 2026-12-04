@@ -223,7 +223,9 @@ backend/src/app/
                  (`probe_workspace`, S0173; INV-30)
     writes.py    the write contract's preview and confirm use cases: the plan kept, bound to its workspace, root,
                  generation and hash, the acknowledgements, the plan's own checks and the promotion guard
-                 (ADR-0014), then the save job (§9.2, S0117)
+                 (ADR-0014), then the save job (§9.2, S0117); `WorkspacePreviews`, a propose's preview for the open
+                 workspace's container (S0236)
+    diff.py      a planned file's change as unified-diff hunks from protocol v3's splices (S0236)
     creation.py  a new workspace's `.finzytrack/` files for the create job: the manifest with a new lineage id
                  (engine-jobs §8.2, S0080); a copy's, with a new lineage id and the source root's name (S0081)
     open_record.py  the open-workspace record's table: at most one open workspace, `switching` while a switch closes
@@ -256,7 +258,8 @@ backend/src/app/
 
   accounts/      SLICE. Ledger Profile, account catalog, period balances (ADR-0049, L3-06),
                  open/close/update, move_postings/rename/merge/delete (ADR-0049), booking-method field
-  transactions/  SLICE. Filter/list (exact account or subtree), single-entry edit/delete (write stage 4,
+  transactions/  SLICE. Filter/list (exact account or subtree); add.py: `transactions.add`, the first propose
+                 (S0236: the accounts checked against the mirror, INV-15; the `Proposal`); single-entry edit/delete (write stage 4,
                  @@, typed metadata merge), bulk edit, account statement with running balances, undo
   importing/     SLICE. Import pipeline (ADR-0027): read -> adapt -> normalize -> resolve -> reconcile -> match ->
                  suggest; Draft sessions; matcher (bank and holdings reconciliation); categorizer;
@@ -279,7 +282,7 @@ backend/src/app/
                  receives), registry.py (`Registry`, the one explicit tuple, checked), dispatcher.py (gate,
                  container, worker thread, run, the gate again, envelope, bytes), gate.py (the workspace gate's
                  rule), paging.py (`Page[T]`, the opaque cursor), envelope.py (the answer's models), proposal.py
-                 (a propose's answer, shape only until S-W1). No fastapi. The reconciled-balance guard (guard.py)
+                 (a propose's answer; answered since S0236). No fastapi. The reconciled-balance guard (guard.py)
                  joins with S-W1
   status/        SLICE (shared; S0228): operations.py: `workspaces.current`, `ledger.errors`, `workspace.version`
   query/         SLICE (shared; S0228): operations.py: `query.schema` (from surface_gen.py, generated from the
@@ -463,7 +466,7 @@ Each slice has the same internal layout, so an agent finds things by convention:
 | `content` | Shipped read-only content and the demo/corpus generator | `packs.load(id, version)`, `demo.generate(anchor_date, size, fragments)` (built S0027: `Fragment`, `Size` demo/5k/54k, `default_fragments()`) | `domain`, `ledger.core` (printer-free text builders) |
 | feature slices | One capability each (§2.2) | `<slice>.usecases` functions, `<slice>.operations` (its `OPERATIONS`, the declarations `app.main.REGISTRY` lists; S0228), `<slice>.registry` | kernel packages; other slices only through the declared edges (§2.4) |
 | `ai` | One assistant over the capabilities | `chat_stream(ws, conversation, message)`, `confirm(plan_id, preview_hash)` (shared with the UI) | kernel; the operations registry (read-only declarations; shared-layer §2.3) |
-| `ops` | The operations contract (S0228, S0230) | `Op`, `Caller`, `OpContext` (its `read()`: the call's one `PinnedRead`), `Registry`, `Dispatcher.call(name, ws, input, caller, *, request_id=None, encode=http_json) -> Answered`, `Page[T]` (`next_cursor`, `prev_cursor`), `encode_cursor`/`decode_cursor`, `Proposal` and `ProposalEntry` (shapes) | `workspaces`, `mirror`, `platform`, `domain`, pydantic; never fastapi |
+| `ops` | The operations contract (S0228, S0230) | `Op`, `Caller`, `OpContext` (its `read()`: the call's one `PinnedRead`), `Registry`, `Dispatcher.call(name, ws, input, caller, *, request_id=None, encode=http_json) -> Answered`, `Page[T]` (`next_cursor`, `prev_cursor`), `encode_cursor`/`decode_cursor`, `propose`, `Proposal` (answered by `transactions.add` since S0236) | `workspaces`, `mirror`, `platform`, `domain`, pydantic; never fastapi |
 | `api` | HTTP edge | `create_app(container_factory, routers=None, *, callers, ops) -> FastAPI` (the factory is asked once per request for the caller's `ApiContainer`; `routers` defaults to the product's; `ops` is the registry whose every operation gets its generated route, S0228), `export_openapi(ops) -> dict` (built S0046; served from `main` since S0048), `operations_catalogue(ops)` (`contracts/operations.json`, S0228; self-contained schemas since S0230) | everything above; it reads only the registry, never a slice; nothing imports `api` |
 | `main` | Composition root | `build_user_container(args, folder, log, app_version) -> UserContainer` (built S0204; settings join with BL-0229); the CLI | everything |
 

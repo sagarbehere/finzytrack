@@ -12,6 +12,7 @@ from __future__ import annotations
 import datetime
 import decimal
 import shutil
+import unicodedata
 from collections.abc import Mapping
 from decimal import Decimal
 from pathlib import Path
@@ -767,3 +768,91 @@ def test_the_d1_corpus_additions_match_beancounts_errors_balances_and_entry(
             failures.append(f"{case}: {e}")
     assert failures == []
     assert (len(LOAD_CASES), runs) == (17, 34)
+
+
+# -- S0236 (BL-0400's must-dos): names admit no invisible or look-alike code point; the amount's digits and sign ------
+
+INVISIBLE_IN_NAMES: list[tuple[str, str]] = [
+    ("a zero-width joiner suffix", "\u200d"),
+    ("a zero-width non-joiner suffix", "\u200c"),
+    ("the combining grapheme joiner U+034F", "\u034f"),
+    ("the variation selector U+FE0F", "\ufe0f"),
+    ("the variation selector U+E0100", "\U000e0100"),
+    ("the Hangul filler U+3164", "\u3164"),
+    ("the half-width Hangul filler U+FFA0", "\uffa0"),
+    ("the Hangul choseong filler U+115F", "\u115f"),
+    ("the Braille blank U+2800", "\u2800"),
+]
+"""DS-F6's must-not-pass code points (S0235 round 2; the orchestrator's correction of 2026-12-04): each is refused in
+an account and in a commodity, at the end of the name, by the shape check."""
+
+
+def _named(account: str = "Expenses:Food", commodity: str = "USD") -> dict[str, Any]:
+    return req(postings=[leg(account, "1.00", commodity), leg("Liabilities:Card", None, None)])
+
+
+@pytest.mark.parametrize(("why", "char"), INVISIBLE_IN_NAMES, ids=[w for w, _ in INVISIBLE_IN_NAMES])
+@pytest.mark.parametrize("where", ["account", "commodity"])
+def test_a_name_with_an_invisible_or_look_alike_code_point_is_refused_by_the_shape(
+    why: str, char: str, where: str
+) -> None:
+    asked = _named(account="Expenses:Food" + char) if where == "account" else _named(commodity="USD" + char)
+    out = txn_add.request_of(asked)
+    assert isinstance(out, se.Refusal), (why, where)
+    assert out.reason == se.Reason.BAD_REQUEST
+    assert "invisible" in out.detail, out.detail
+
+
+def test_a_name_not_in_nfc_is_refused_by_the_shape() -> None:
+    """An NFD spelling of `Expenses:Caf\u00e9` (e + U+0301) looks the same as the NFC one a ledger opens, and is another
+    name to Beancount: refused, never normalized."""
+    nfd = unicodedata.normalize("NFD", "Expenses:Caf\u00e9")
+    assert nfd != "Expenses:Caf\u00e9"
+    out = txn_add.request_of(_named(account=nfd))
+    assert isinstance(out, se.Refusal)
+    assert out.reason == se.Reason.BAD_REQUEST
+    assert "NFC" in out.detail, out.detail
+
+
+def test_an_nfc_name_with_letters_beyond_ascii_passes_the_shape() -> None:
+    """The rule refuses invisible code points and other spellings, not scripts: an NFC accented name and a Devanagari
+    one (whose vowel signs are combining marks with a glyph) pass."""
+    for account in (
+        "Expenses:Caf\u00e9",
+        "Expenses:\u0916\u093e\u0928\u093e",
+        "Expenses:\u0939\u093f\u0902\u0926\u0940",
+    ):
+        assert isinstance(txn_add.request_of(_named(account=account)), txn_add.Request), account
+
+
+@pytest.mark.parametrize(("why", "char"), INVISIBLE_IN_NAMES[:2], ids=["zwj", "zwnj"])
+def test_the_joiners_stay_allowed_in_payee_and_narration(why: str, char: str) -> None:
+    assert isinstance(txn_add.request_of(req(payee="Shop" + char, narration="a" + char + "b")), txn_add.Request), why
+
+
+def test_an_amount_of_more_than_the_exact_contexts_digits_is_refused_by_the_shape() -> None:
+    """S0235 round 2 (V2-F1): more than 64 digits never reaches the sums (a `fault` there); 64 pass the shape."""
+    for amount in ("9" * 65, "-" + "9" * 65, "1." + "0" * 64, "9" * 200):
+        out = txn_add.request_of(req(postings=[leg(amount=amount), leg("Liabilities:Card", None, None)]))
+        assert isinstance(out, se.Refusal), amount
+        assert out.reason == se.Reason.BAD_REQUEST
+        assert "64 digits" in out.detail, out.detail
+    for amount in ("9" * 64, "-" + "9" * 32 + "." + "9" * 32):
+        asked = req(postings=[leg(amount=amount), leg("Liabilities:Card", None, None)])
+        assert isinstance(txn_add.request_of(asked), txn_add.Request), amount
+
+
+@pytest.mark.parametrize("amount", ["-0", "-0.00", "-000", "-0.0"])
+def test_a_negative_zero_is_refused_by_the_shape_with_its_own_text(amount: str) -> None:
+    """S0235 round 2 (V2-F2): Beancount books `-0.00` as `0.00`, so the written amount could never be the booked one;
+    refused with words that say why (accepting it as zero would write other text than given)."""
+    out = txn_add.request_of(req(postings=[leg(amount=amount), leg("Liabilities:Card", None, None)]))
+    assert isinstance(out, se.Refusal), amount
+    assert out.reason == se.Reason.BAD_REQUEST
+    assert "zero" in out.detail, out.detail
+
+
+@pytest.mark.parametrize("amount", ["0", "0.00", "-0.01", "-10"])
+def test_a_zero_or_a_negative_amount_is_planned(amount: str, tmp_path: Path) -> None:
+    root, current = write(tmp_path)
+    ok(prepare(root, current, req(postings=[leg(amount=amount), leg("Liabilities:Card", None, None)])))

@@ -24,7 +24,7 @@ rebuild uses it since S0087, the open since S0088 (BL-0152), and the focus check
 from __future__ import annotations
 
 import sqlite3
-from collections.abc import Callable
+from collections.abc import Callable, Sequence
 from dataclasses import dataclass
 from typing import Final, LiteralString, TypeGuard
 
@@ -128,6 +128,10 @@ class Reader:
     ) -> tuple[tuple[AccountRow, ...], bool, bool] | MirrorUnavailable:
         """A page of the declared accounts (`listing.accounts_page`)."""
         return self._read(lambda m: listing.accounts_page(m.con, step, limit))
+
+    def known_accounts(self, names: Sequence[str]) -> frozenset[str] | MirrorUnavailable:
+        """Which of `names` the ledger declares, compared exactly (`listing.known_accounts`; INV-15)."""
+        return self._read(lambda m: listing.known_accounts(m.con, names))
 
     def _read[T](self, read: Callable[[OpenMirror], T]) -> T | MirrorUnavailable:
         mirror = open_mirror(self._path)

@@ -16,8 +16,8 @@ from pydantic import BaseModel, ConfigDict, Field
 
 from app.domain.errors import DomainError
 from app.main import REGISTRY
-from app.ops.op import WORKSPACE_ERRORS, NoInput, Op, query
-from app.ops.registry import Registry, RegistryError
+from app.ops.op import WORKSPACE_ERRORS, NoInput, Op, propose, query
+from app.ops.registry import Registry, RegistryError, registry_problems
 from app.platform.errors import ErrorCode
 
 
@@ -150,10 +150,20 @@ def test_a_version_below_one_is_refused(version: int) -> None:
     assert "a version is 1 or more" in problems(op(version=version))
 
 
-@pytest.mark.parametrize("kind", ["propose", "stage", "apply"])
-def test_a_kind_other_than_query_is_refused_until_s_w1(kind: Any) -> None:
+@pytest.mark.parametrize("kind", ["stage", "apply"])
+def test_a_stage_or_an_apply_is_refused_until_its_first_operation(kind: Any) -> None:
     declared = Op("area.verb", 1, kind, "ledger", "s", NoInput, Out, (), run)
-    assert "not served before the propose and apply path" in problems(declared)
+    assert "not served before its first operation" in problems(declared)
+
+
+def test_a_propose_is_served_since_s0236() -> None:
+    """S0236 (BL-0400): `transactions.add` is the first propose; its constructor declares no transport (always POST)."""
+    declared = propose(
+        name="area.verb", version=1, scope="ledger", summary="s", input=NoInput, output=Out, errors=(), run=run
+    )
+    assert declared.kind == "propose"
+    assert registry_problems((declared,)) == []
+    assert (declared.method, declared.writes, declared.idempotent) == ("POST", "none", False)
 
 
 def test_a_post_transport_is_for_queries_only() -> None:
@@ -277,6 +287,7 @@ def test_the_products_registry_holds_the_shared_layers_first_operations() -> Non
         "ledger.errors",
         "query.schema",
         "query.sql",
+        "transactions.add",
         "transactions.list",
         "transactions.totals",
         "workspace.version",

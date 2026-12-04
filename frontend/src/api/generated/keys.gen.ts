@@ -35,6 +35,9 @@ export const operations = {
   '/api/w/{ws}/ops/query.sql': {
     post: { scope: 'ledger', writes: 'none' },
   },
+  '/api/w/{ws}/ops/transactions.add': {
+    post: { scope: 'ledger', writes: 'none' },
+  },
   '/api/w/{ws}/ops/transactions.list': {
     get: { scope: 'ledger', writes: 'none' },
   },

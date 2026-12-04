@@ -8,6 +8,10 @@ brands; INV-06, INV-07, INV-09; S0231).
   form on every answer (`frontend/src/domain/money.ts`) and shows it through its one formatter. `AbsoluteAmount` is the
   input form of a bound on an absolute amount (no sign), with no `x-ft-type`, as `CivilDateInput` (a brand marks what
   the client decodes from an answer, never a parameter it sends).
+- `AmountInput` (S0236): the input form of a posting's amount, signed, in the same plain notation, with at most
+  `MAX_AMOUNT_DIGITS` digits (the engine's exact context: a longer one could not be summed exactly) and never a negative
+  zero (Beancount books `-0.00` as `0.00`, so the written amount would not be the booked one). The engine's
+  `txn_add` holds the same rules (it is the authority; this check gives the caller its refusal at the field).
 - `Untrusted`: ledger text (a payee, a narration, an account name, a metadata value): data, never markup (INV-09).
 """
 
@@ -20,13 +24,24 @@ from pydantic import AfterValidator, Field
 
 from app.ops.envelope import ft_type
 
-__all__ = ["AbsoluteAmount", "CivilDate", "CivilDateInput", "Money", "Untrusted"]
+__all__ = ["MAX_AMOUNT_DIGITS", "AbsoluteAmount", "AmountInput", "CivilDate", "CivilDateInput", "Money", "Untrusted"]
 
 DATE_PATTERN: Final = r"^[0-9]{4}-[0-9]{2}-[0-9]{2}$"
+MAX_AMOUNT_DIGITS: Final = 64
 
 
 def _real_date(text: str) -> str:
     dt.date.fromisoformat(text)  # raises ValueError for 2026-02-30: pydantic reports it at the field
+    return text
+
+
+def _exact_amount(text: str) -> str:
+    if sum(c.isdigit() for c in text) > MAX_AMOUNT_DIGITS:
+        msg = f"an amount has at most {MAX_AMOUNT_DIGITS} digits"
+        raise ValueError(msg)
+    if text.startswith("-") and not text.strip("-0."):
+        msg = "an amount of zero has no sign: write 0, not -0"
+        raise ValueError(msg)
     return text
 
 
@@ -35,3 +50,6 @@ CivilDate = Annotated[str, ft_type("CivilDate")]
 Money = Annotated[str, ft_type("Money")]
 CivilDateInput = Annotated[str, Field(pattern=DATE_PATTERN), AfterValidator(_real_date)]
 AbsoluteAmount = Annotated[str, Field(pattern=r"^[0-9]{1,30}(\.[0-9]{1,30})?$")]
+AmountInput = Annotated[
+    str, Field(pattern=r"^-?[0-9]+(\.[0-9]+)?$", max_length=2 * MAX_AMOUNT_DIGITS), AfterValidator(_exact_amount)
+]
