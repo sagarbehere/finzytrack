@@ -191,6 +191,17 @@ REVIEWED: dict[Site, str] = {
         "an account name put together by hand",
     ): "joins the app folder's `<device>:<inode>[:<birth>]` identity text for `--app-folder-id` (S0125), not an "
     "account name",
+    Site(
+        "ledger_engine.ledger.core.txn_add",
+        "text_of",
+        "number-format",
+        "an amount written into text by hand (f-string)",
+    ): "writes the amount text the request gives, exactly as given (INV-06: never formatted from a number); "
+    "Beancount's lexer reads it back in `matches` (S0235)",
+    Site("ledger_engine.protocol.messages", "<module>", "number-parsing", "a regex on written numbers"): (
+        "`Number` is the protocol schema's pattern of the mirror's plain notation (`rows.number`), which the engine "
+        "writes and the sidecar's decoder checks; no number is read from ledger text (S0235)"
+    ),
     Site("ledger_engine.ledger.precision", "<module>", "number-parsing", "a regex on written numbers"): (
         "`_LONG_RUN` only picks the lines worth lexing; the numbers on them are read by Beancount's own lexer "
         "(`beancount_port.written_numbers`)"

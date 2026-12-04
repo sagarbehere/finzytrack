@@ -184,7 +184,7 @@ class JobContext:
         self._channel.send(message.model_dump_json().encode() + b"\n")
 
     def progress(self, phase: Phase) -> None:
-        self._send(ProgressEvent(v=2, id=self._rid, op=self._op, event="progress", phase=phase))
+        self._send(ProgressEvent(v=PROTOCOL_VERSION, id=self._rid, op=self._op, event="progress", phase=phase))
 
     def gate(self) -> None:
         """Send `gate` and wait for `proceed` (§4: "The engine sends `gate` and waits"). Returns only on `proceed`
@@ -193,7 +193,7 @@ class JobContext:
             msg = "a second gate in one request"
             raise RuntimeError(msg)
         self._gated = True
-        self._send(GateEvent(v=2, id=self._rid, op=self._op, event="gate"))
+        self._send(GateEvent(v=PROTOCOL_VERSION, id=self._rid, op=self._op, event="gate"))
         line = self._channel.read_line()
         if not line:
             raise InputEnded
@@ -207,7 +207,7 @@ class JobContext:
         if not self._proceeded:
             msg = "committed before proceed"
             raise RuntimeError(msg)
-        self._send(CommittedEvent(v=2, id=self._rid, op=self._op, event="committed"))
+        self._send(CommittedEvent(v=PROTOCOL_VERSION, id=self._rid, op=self._op, event="committed"))
 
     def decide(self, table: str, version: int, inputs: dict[str, DecisionScalar], output: str) -> None:
         """The decision this request's reply carries (§12); one per reply."""

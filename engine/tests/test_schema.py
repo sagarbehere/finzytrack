@@ -90,13 +90,13 @@ def engine_replies() -> list[tuple[str, dict[str, Any]]]:
         return json.loads(engine.handle(raw))
 
     def req(op: str, params: object = None, rid: int = 1) -> bytes:
-        return json.dumps({"v": 2, "id": rid, "op": op, "params": {} if params is None else params}).encode()
+        return json.dumps({"v": 3, "id": rid, "op": op, "params": {} if params is None else params}).encode()
 
     out.append(("Refusal", send(req("ping"))))  # handshake_required
     out.append(("HandshakeReply", send(req("handshake"))))
     out.append(("PingReply", send(req("ping"))))
     out.append(("Refusal", send(b"{")))  # malformed
-    out.append(("Refusal", send(json.dumps({"v": 3, "id": 1, "op": "ping", "params": {}}).encode())))
+    out.append(("Refusal", send(json.dumps({"v": 4, "id": 1, "op": "ping", "params": {}}).encode())))
     out.append(("Refusal", send(req("nope"))))
     out.append(("Refusal", send(req("ping", {"x": 1}))))
     out.append(("Refusal", send(req("test.fail"))))
@@ -158,7 +158,7 @@ def test_a_mutated_example_is_refused_by_the_schema(definition: str) -> None:
         del broken[key]
         assert not valid(definition, broken), f"{definition} without {key} passed"
     assert not valid(definition, {**example, "unknown": 1})
-    assert not valid(definition, {**example, "v": 3})
+    assert not valid(definition, {**example, "v": 4})
 
 
 # -- Version 2 (S0057; engine-jobs §5.5 bullet 5): a job's messages and the sidecar's proceed ------------------------
@@ -191,7 +191,7 @@ def test_job_message_examples_validate_and_a_mutation_is_refused(definition: str
 
 
 def test_a_reply_may_carry_a_decision_of_flat_scalars_only() -> None:
-    reply = {"v": 2, "id": 1, "op": "ping", "ok": True, "result": {"status": "ok"}}
+    reply = {"v": 3, "id": 1, "op": "ping", "ok": True, "result": {"status": "ok"}}
     decision = {"table": "gate", "version": 1, "inputs": {"n": 2, "equal": True, "which": "post", "none": None}}
     assert valid("PingReply", {**reply, "decision": {**decision, "output": "pass"}})
     assert not valid("PingReply", {**reply, "decision": {**decision, "inputs": {"x": {"y": 1}}, "output": "pass"}})
@@ -203,9 +203,9 @@ def test_a_reply_may_carry_a_decision_of_flat_scalars_only() -> None:
 def test_the_engines_real_job_messages_validate(tmp_path: Path) -> None:
     out = io.BytesIO()
     lines = [
-        json.dumps({"v": 2, "id": 1, "op": "handshake", "params": {}}),
-        json.dumps({"v": 2, "id": 2, "op": "test.gate", "params": {"path": str(tmp_path / "x")}}),
-        json.dumps({"v": 2, "id": 2, "op": "test.gate", "control": "proceed"}),
+        json.dumps({"v": 3, "id": 1, "op": "handshake", "params": {}}),
+        json.dumps({"v": 3, "id": 2, "op": "test.gate", "params": {"path": str(tmp_path / "x")}}),
+        json.dumps({"v": 3, "id": 2, "op": "test.gate", "control": "proceed"}),
     ]
     serve(io.BytesIO("\n".join(lines).encode() + b"\n"), out, Engine(test_ops=True))
     msgs = [json.loads(x) for x in out.getvalue().splitlines()]

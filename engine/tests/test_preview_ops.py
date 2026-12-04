@@ -107,7 +107,7 @@ def test_a_preview_prepares_a_plan_that_the_save_then_lands(ws: tuple[Path, Path
     assert reply["events"] == ["checking_change"]
     assert (reply["decision"]["table"], reply["decision"]["version"], reply["decision"]["output"]) == (
         "engine.preview",
-        3,
+        4,
         "prepared",
     )
     assert reply["decision"]["inputs"] == {
@@ -117,7 +117,11 @@ def test_a_preview_prepares_a_plan_that_the_save_then_lands(ws: tuple[Path, Path
         "step": None,
         "reason": None,
         "stale": None,
+        "net_effect": 0,
+        "entries": None,
     }
+    assert (result["net_effect"], result["entries"]) == ([], None)  # a replace: no balance moves, no entry list
+    assert [(x["start"], x["old"][:18]) for x in f["splices"]] == [(MAIN.index(b"2024-01-02"), '2024-01-02 * "buy"')]
     assert tree(main.parent.parent) == before  # nothing written: not the ledger, the mirror or the journals
     assert decode(result["fingerprint"].encode()).root == str(main)
 
@@ -147,6 +151,78 @@ def test_a_new_error_is_listed_with_its_key(ws: tuple[Path, Path, dict[str, Any]
     assert result["outcome"] == "prepared"
     [e] = result["new_errors"]
     assert (e["type"], e["path"], e["line"], len(e["key"])) == ("BalanceError", str(main), 12, 64)
+
+
+TXN_ADD = {
+    "date": "2024-01-05",
+    "flag": "*",
+    "payee": None,
+    "narration": "top-up",
+    "tags": [],
+    "links": [],
+    "postings": [
+        {"account": "Assets:Pay", "amount": "-3", "commodity": "USD"},
+        {"account": "Assets:Broker", "amount": None, "commodity": None},
+    ],
+}
+
+
+def test_a_txn_add_preview_answers_what_the_plan_does(ws: tuple[Path, Path, dict[str, Any]]) -> None:
+    """Protocol v3 (S0235) through the op, with the shipped producer and the published mirror's balances: the
+    splice, the net effect (the mirror's sums subtracted), the added entry, and the new balance error with its account
+    and date (the old failing assertion's message changes, so its key is new). The decision holds counts only."""
+    main, ald, params = ws
+    number = opened(ald, params)
+    before = tree(main.parent.parent)
+    reply = call(ald, params, number, TXN_ADD, mutator="txn.add")
+    assert reply["ok"], reply
+    result = reply["result"]
+    assert result["outcome"] == "prepared", result
+    [f] = result["files"]
+    added = '\n2024-01-05 * "top-up"\n  Assets:Pay  -3 USD\n  Assets:Broker\n'
+    assert f["text"] == MAIN.decode() + added
+    assert f["splices"] == [{"start": len(MAIN), "end": len(MAIN), "old": "", "new": added, "at": len(MAIN)}]
+    assert result["net_effect"] == [
+        {"account": "Assets:Broker", "commodity": "USD", "delta": "3"},
+        {"account": "Assets:Pay", "commodity": "USD", "delta": "-3"},
+    ]
+    [e] = result["entries"]
+    assert (e["change"], e["date"], e["flag"], e["payee"], e["narration"], e["old"]) == (
+        "added",
+        "2024-01-05",
+        "*",
+        None,
+        "top-up",
+        None,
+    )
+    assert e["postings"] == [
+        {"account": "Assets:Pay", "amount": "-3", "commodity": "USD"},
+        {"account": "Assets:Broker", "amount": "3", "commodity": "USD"},
+    ]
+    assert len(e["key_digest"]) == len(e["content_hash"]) == 64
+    [err] = result["new_errors"]
+    assert (err["type"], err["account"], err["date"]) == ("BalanceError", "Assets:Pay", "2024-01-10")
+    inputs = reply["decision"]["inputs"]
+    assert (inputs["net_effect"], inputs["entries"]) == (2, 1)
+    assert "Assets" not in json.dumps(reply["decision"])
+    assert "top-up" not in json.dumps(reply["decision"])
+    assert tree(main.parent.parent) == before
+
+
+def test_a_txn_add_request_that_is_not_a_transaction_is_refused_at_the_plan(
+    ws: tuple[Path, Path, dict[str, Any]],
+) -> None:
+    _main, ald, params = ws
+    number = opened(ald, params)
+    bad = {**TXN_ADD, "narration": "two\nlines"}
+    result = call(ald, params, number, bad, mutator="txn.add")["result"]
+    assert (result["outcome"], result["step"], result["reason"], result["files"]) == (
+        "refused",
+        "plan",
+        "bad_request",
+        [],
+    )
+    assert (result["net_effect"], result["entries"]) == ([], None)
 
 
 def test_an_unknown_mutator_is_refused_at_the_plan(ws: tuple[Path, Path, dict[str, Any]]) -> None:

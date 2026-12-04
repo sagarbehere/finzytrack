@@ -19,6 +19,7 @@ from __future__ import annotations
 import contextlib
 import json
 from datetime import date
+from decimal import Decimal
 
 from ledger_engine.fs.port import DirHandle
 from ledger_engine.ledger.beancount_port import ParseResult
@@ -97,6 +98,11 @@ class FakeStore:
     def errors(self, d: DirHandle, name: str) -> list[pb.Row] | None:
         """No error rows in a fake mirror; None where `meta` refuses the file (S0118 round 1)."""
         return [] if self.meta(d, name) is not None else None
+
+    def sums(self, d: DirHandle, name: str) -> dict[tuple[str, str], Decimal] | None:
+        """No postings rows in a fake mirror (its body is never read): no balance; None where `meta` refuses the
+        file. A preview over the fake then counts every balance of the candidate as a change (S0235)."""
+        return {} if self.meta(d, name) is not None else None
 
 
 def outside_publish(fs: MemFS, fp: Fingerprint, key: str, cache: str = "/cache") -> None:

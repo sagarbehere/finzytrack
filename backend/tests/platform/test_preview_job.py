@@ -27,7 +27,7 @@ from typing import Any, cast
 import pytest
 
 from app.platform.clock import FrozenClock
-from app.platform.engine import EngineRefusal
+from app.platform.engine import EngineRefusal, PreviewDelta, PreviewPosting, PreviewSplice
 from app.platform.engine_jobs.preview import (
     MAX_TRIES,
     NotPrepared,
@@ -67,7 +67,9 @@ HINT = (
 CLOCK = FrozenClock(datetime(2026, 11, 14, 10, 0, tzinfo=UTC))
 BLANK: dict[str, object] = {
     "outcome": "prepared",
-    "files": [{"path": host("/L/main.bean"), "pre": SHA, "post": "b" * 64, "text": "x\n", "pre_size": 1}],
+    "files": [
+        {"path": host("/L/main.bean"), "pre": SHA, "post": "b" * 64, "text": "x\n", "pre_size": 1, "splices": []}
+    ],
     "fingerprint": FINGERPRINT,
     "new_errors": [],
     "errors": 0,
@@ -77,6 +79,8 @@ BLANK: dict[str, object] = {
     "detail": None,
     "line": None,
     "stale": None,
+    "net_effect": [],
+    "entries": None,
 }
 
 
@@ -183,7 +187,15 @@ def test_a_preview_is_waited_for_and_writes_nothing() -> None:
 
 
 def test_a_prepared_plan_is_its_files_fingerprint_and_new_errors_and_its_engine_is_retired(make: Any) -> None:
-    err = {"key": "c" * 64, "type": "ValidationError", "message": "m", "path": host("/L/main.bean"), "line": 4}
+    err = {
+        "key": "c" * 64,
+        "type": "ValidationError",
+        "message": "m",
+        "path": host("/L/main.bean"),
+        "line": 4,
+        "account": None,
+        "date": None,
+    }
     rig = make({"preview": [answer(new_errors=[err], errors=2)]})
     value = rig.preview()
     assert isinstance(value, Prepared), value
@@ -351,6 +363,54 @@ def test_a_moved_ledger_is_tried_again_in_a_fresh_engine(make: Any) -> None:
     assert len(set(serials)) == 2  # the first try ran the ledger's plugins: a fresh engine for the second
 
 
+DELTA: dict[str, object] = {"account": "Assets:Cash", "commodity": "USD", "delta": "-4.50"}
+ENTRY: dict[str, object] = {
+    "change": "added",
+    "key_digest": "d" * 64,
+    "content_hash": "e" * 64,
+    "date": "2026-01-03",
+    "flag": "*",
+    "payee": None,
+    "narration": "Dinner",
+    "tags": ["t"],
+    "links": [],
+    "postings": [
+        {"account": "Expenses:Food", "amount": "4.50", "commodity": "USD"},
+        {"account": "Assets:Cash", "amount": "-4.50", "commodity": "USD"},
+    ],
+    "old": None,
+}
+SPLICE: dict[str, object] = {"start": 0, "end": 0, "old": "", "new": "x\n", "at": 0}
+
+
+def test_a_prepared_plan_carries_what_it_does(make: Any) -> None:
+    """Protocol v3 (S0235): the splices, the net effect and the added entries reach the job's value as decoded."""
+    files = [{**cast("list[dict[str, object]]", BLANK["files"])[0], "splices": [SPLICE]}]
+    rig = make({"preview": [answer(files=files, net_effect=[DELTA], entries=[ENTRY])]})
+    value = rig.preview()
+    assert isinstance(value, Prepared), value
+    assert value.files[0].splices == (PreviewSplice(0, 0, "", "x\n", 0),)
+    assert value.net_effect == (PreviewDelta("Assets:Cash", "USD", "-4.50"),)
+    assert value.entries is not None
+    [e] = value.entries
+    assert (e.key_digest, e.content_hash, e.date, e.payee, e.narration, e.tags) == (
+        "d" * 64,
+        "e" * 64,
+        "2026-01-03",
+        None,
+        "Dinner",
+        ("t",),
+    )
+    assert e.postings[1] == PreviewPosting("Assets:Cash", "-4.50", "USD")
+
+
+def test_a_prepared_plan_that_adds_no_transaction_alone_has_no_entry_list(make: Any) -> None:
+    rig = make({"preview": [answer()]})
+    value = rig.preview()
+    assert isinstance(value, Prepared), value
+    assert (value.net_effect, value.entries) == ((), None)
+
+
 def test_a_ledger_that_keeps_moving_is_ledger_changing_after_three_tries(make: Any) -> None:
     rig = make({"preview": [MOVED] * MAX_TRIES})
     assert error_of(rig.preview()) == (ErrorCode.LEDGER_CHANGING, None)
@@ -369,7 +429,11 @@ def test_a_ledger_that_keeps_moving_is_ledger_changing_after_three_tries(make: A
         pytest.param(answer(outcome="stale", files=[], fingerprint=None), id="stale without a reason"),
         pytest.param(
             refused("load", "x")
-            | {"new_errors": [{"key": SHA, "type": "T", "message": "m", "path": None, "line": None}]},
+            | {
+                "new_errors": [
+                    {"key": SHA, "type": "T", "message": "m", "path": None, "line": None, "account": None, "date": None}
+                ]
+            },
             id="refused listing new errors",
         ),
         pytest.param(answer(outcome="moved"), id="moved with files"),
@@ -380,6 +444,9 @@ def test_a_ledger_that_keeps_moving_is_ledger_changing_after_three_tries(make: A
         pytest.param(stale("unpublished"), id="unpublished with a hint"),
         pytest.param(stale("not_fresh") | {"files": BLANK["files"]}, id="stale with files"),
         pytest.param({"outcome": "prepared"}, id="a reply of the wrong shape"),
+        pytest.param(refused("load", "x") | {"net_effect": [DELTA]}, id="refused with a net effect"),
+        pytest.param(MOVED | {"entries": list[object]()}, id="moved with an entry list"),
+        pytest.param(stale("not_fresh", None) | {"entries": [ENTRY]}, id="stale with entries"),
     ],
 )
 def test_an_answer_that_does_not_hold_together_is_internal(make: Any, bad: dict[str, object]) -> None:

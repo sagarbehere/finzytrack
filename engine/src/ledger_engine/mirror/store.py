@@ -15,13 +15,16 @@ zeroed) is a finished transaction's, and the file is read (probed with SQLite 3.
 from __future__ import annotations
 
 import contextlib
+import decimal
 import sqlite3
 from datetime import date
+from decimal import Decimal
 from pathlib import Path
 from typing import Final
 
 from ledger_engine.fs.port import DirHandle
 from ledger_engine.ledger.beancount_port import ParseResult
+from ledger_engine.ledger.core import effect
 from ledger_engine.mirror import build as _build
 from ledger_engine.mirror import publish as pb
 from ledger_engine.mirror.build import FILE_MODE, BuildFailed, Built, Stamp
@@ -105,3 +108,21 @@ class SqliteStore:
         except sqlite3.Error:
             return None
         return [tuple(r) for r in found]
+
+    def sums(self, d: DirHandle, name: str) -> dict[tuple[str, str], Decimal] | None:
+        """The generation's balance per account and commodity, summed over its `postings` rows' amounts in the exact
+        context (`pb.BaselineStore`, the preview's `net_effect`, S0235; `ledger.core.effect.sums_of_rows`), opened
+        read-only as `meta` is; None when it cannot be read or a sum would round."""
+        if self.meta(d, name) is None:
+            return None
+        table = next(t for t in schema.TABLES if t.name == "postings")
+        try:
+            con = sqlite3.connect(_uri(d, name, "ro"), uri=True)
+            try:
+                con.execute("PRAGMA query_only = 1")
+                cursor = con.execute(f"SELECT account, currency, amount FROM {table.base}")  # noqa: S608
+                return effect.sums_of_rows(cursor)
+            finally:
+                con.close()
+        except (sqlite3.Error, TypeError, decimal.DecimalException):
+            return None

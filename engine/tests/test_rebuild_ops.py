@@ -145,7 +145,7 @@ def test_an_engine_started_without_its_cache_folder_publishes_nothing(
     target = saved(ald, params)
     events = Channel(2, proceed=False)
     e = Engine(engine_lock_held=str(ald / "locks" / "engine.lock"))
-    assert json.loads(e.handle(b'{"v":2,"id":0,"op":"handshake","params":{}}'))["ok"]
+    assert json.loads(e.handle(b'{"v":3,"id":0,"op":"handshake","params":{}}'))["ok"]
     reply = json.loads(e.handle(request("rebuild", target, 2), events))
     assert reply["error"]["key"] == "protocol.invalid_params"
 

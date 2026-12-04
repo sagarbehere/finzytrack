@@ -16,6 +16,9 @@ the engine reached its commit point and reads nothing but `proceed` until it get
 after `proceed`: the save landed). The sidecar's `control: proceed` answers a gate; it is the only line the sidecar
 sends that is not a request, and it gets no reply.
 
+Version 3 (S0235; shared-layer §2.4 item 1): the `preview` answer says what the plan does: each file's `splices`,
+each new error's `account` and `date`, the plan's `net_effect` and the transactions it adds (`entries`).
+
 Only plain data crosses: no Beancount objects, pickles, callbacks or shared memory (ADR-0054 decision 2).
 Adding an op adds its params and result models to `OPS`; changing a message's meaning bumps `PROTOCOL_VERSION`.
 One thing no version may change: every message is a JSON object whose top-level `v` is its sender's protocol
@@ -31,7 +34,7 @@ from pydantic import BaseModel, ConfigDict, Field, JsonValue, WithJsonSchema
 
 from ledger_engine.fs.pathmodel import HOST, POSIX
 
-PROTOCOL_VERSION = 2
+PROTOCOL_VERSION = 3
 MAX_LINE_BYTES = 256 * 1024 * 1024
 MAX_ID = 2**31 - 1  # exact in every JSON reader; the client wraps its counter below it
 MAX_ECHO_CHARS = 128  # the longest `op` a refusal echoes (S0035 independent verifier F1)
@@ -118,7 +121,7 @@ def _job_example(event: dict[str, Any]) -> ConfigDict:
         strict=True,
         extra="forbid",
         frozen=True,
-        json_schema_extra={"examples": [{"v": 2, "id": 1, "op": "save", **event}]},
+        json_schema_extra={"examples": [{"v": PROTOCOL_VERSION, "id": 1, "op": "save", **event}]},
     )
 
 
@@ -126,7 +129,7 @@ class ProgressEvent(Message):
     """The job's phase changed (engine-jobs §5.4: shown, never judged)."""
 
     model_config = _job_example({"event": "progress", "phase": "reading"})
-    v: Literal[2]
+    v: Literal[3]
     id: RequestId
     op: str
     event: Literal["progress"]
@@ -137,7 +140,7 @@ class GateEvent(Message):
     """The job reached its commit point and waits for `proceed` (engine-jobs §4, §6.1 step 7)."""
 
     model_config = _job_example({"event": "gate"})
-    v: Literal[2]
+    v: Literal[3]
     id: RequestId
     op: str
     event: Literal["gate"]
@@ -147,7 +150,7 @@ class CommittedEvent(Message):
     """The save landed: its closed record is durable (engine-jobs §6.1 step 9)."""
 
     model_config = _job_example({"event": "committed"})
-    v: Literal[2]
+    v: Literal[3]
     id: RequestId
     op: str
     event: Literal["committed"]
@@ -157,7 +160,7 @@ class ProceedControl(Message):
     """The sidecar's answer to a gate: go past the commit point (engine-jobs §4)."""
 
     model_config = _job_example({"control": "proceed"})
-    v: Literal[2]
+    v: Literal[3]
     id: RequestId
     op: str
     control: Literal["proceed"]
@@ -559,8 +562,8 @@ class PreviewParams(Message):
     numbered `generation` (the one the plan was made on) of the ledger rooted at `root`, and check it with the
     write-safety contract's steps before any write (`ledger.contract.prepare`). The mirror is read from the cache
     folder the engine was started with (`--app-cache`; no request names it), under `workspace_key`; `app_local_data`
-    and `lineage` name the `.open` journals looked for. `request` is the mutator's own (its producer reads it); the
-    engine registers no producer yet, so every mutator is refused `unknown_mutator` until its slice adds one."""
+    and `lineage` name the `.open` journals looked for. `request` is the mutator's own (its producer reads it); a
+    mutator with no producer is refused `unknown_mutator` (S0235: `txn.add` is the first registered)."""
 
     root: AbsPath
     app_local_data: AbsPath
@@ -571,27 +574,84 @@ class PreviewParams(Message):
     request: dict[str, JsonValue]
 
 
+class PreviewSplice(Message):
+    """One change made to a file (version 3; `source_edit.Splice`): characters `start` to `end` of the old text held
+    `old`; the new text holds `new` from character `at`. Characters are code points of the decoded UTF-8 text."""
+
+    start: int = Field(ge=0)
+    end: int = Field(ge=0)
+    old: str
+    new: str
+    at: int = Field(ge=0)
+
+
 class PreviewFile(Message):
     """A file the plan writes: its path, the SHA-256 of its bytes now (`pre`) and of its new text (`post`), the new
-    text (UTF-8, as `save`'s `post`), and the size of its bytes now (`pre_size`; S0120: the sidecar's large-file tip
-    reads it with the new text's size)."""
+    text (UTF-8, as `save`'s `post`), the size of its bytes now (`pre_size`; S0120: the sidecar's large-file tip
+    reads it with the new text's size), and the splices made in it, in their order in the file (version 3)."""
 
     path: AbsPath
     pre: Sha256
     post: Sha256
     text: str
     pre_size: int = Field(ge=0)
+    splices: list[PreviewSplice]
 
 
 class PreviewError(Message):
     """A new error the change brings (ADR-0067: listed, never a refusal): its key's SHA-256 (type, entry and message
-    without locations; `ledger.core.entry_keys`), Beancount's type name and message, and where Beancount puts it."""
+    without locations; `ledger.core.entry_keys`), Beancount's type name and message, where Beancount puts it, and
+    (version 3) the account and date of the entry it names, each null when that entry has none (a transaction has
+    no one account): what the reconciled-balance guard reads (shared-layer §3.4)."""
 
     key: Sha256
     type: str = Field(min_length=1, max_length=128)
     message: str
     path: AbsPath | None
     line: int | None = Field(ge=1)
+    account: str | None = Field(min_length=1)
+    date: IsoDate | None
+
+
+Number = Annotated[str, Field(pattern=r"^-?[0-9]+(\.[0-9]+)?$")]
+"""A number in the mirror's plain notation (`rows.number`: no exponent, no grouping)."""
+
+
+class PreviewDelta(Message):
+    """How much one account's balance in one commodity changes if the plan is saved (version 3; `core.effect`):
+    `delta` is never zero."""
+
+    account: str = Field(min_length=1)
+    commodity: str = Field(min_length=1)
+    delta: Number
+
+
+class PreviewPosting(Message):
+    """A posting of a transaction the plan adds, as the load booked it: `amount` and `commodity` its units', both
+    null when it has none (version 3)."""
+
+    account: str = Field(min_length=1)
+    amount: Number | None
+    commodity: str | None = Field(min_length=1)
+
+
+class PreviewEntry(Message):
+    """A transaction the plan adds (version 3; `core.effect.added`): `key_digest` the digest of its parsed key (the
+    mirror's `transaction_key_digest`), `content_hash` the mirror's content hash (null when no one loaded transaction
+    stands at its place: a plugin removed or copied it), and its fields as the mirror shows them. `change` is
+    `added`; `old` is null (changed and removed entries are BL-0401's)."""
+
+    change: Literal["added"]
+    key_digest: Sha256
+    content_hash: Sha256 | None
+    date: IsoDate
+    flag: str = Field(min_length=1, max_length=1)
+    payee: str | None
+    narration: str
+    tags: list[str]
+    links: list[str]
+    postings: list[PreviewPosting]
+    old: None
 
 
 class PreviewResult(Message):
@@ -606,7 +666,9 @@ class PreviewResult(Message):
     this ledger's, another engine build's, or the disk changed since it was built); with `not_fresh` and a stamp of
     this ledger, `fingerprint` is that stamp, the hint for the rebuild the sidecar queues (S0118, BL-0255), and it is
     null otherwise. It runs the ledger's plugins, so the engine is retired after it; it writes nothing. A new error's
-    `line` is null when Beancount gives none (it puts some at line 0 or -1)."""
+    `line` is null when Beancount gives none (it puts some at line 0 or -1). Version 3, `prepared` only (empty and
+    null otherwise): `net_effect`, the change of every balance the plan moves (`core.effect.net_effect`), and
+    `entries`, the transactions it adds, or null when it does anything else (exact or absent)."""
 
     outcome: Literal["prepared", "refused", "moved", "paused", "stale"]
     files: list[PreviewFile]
@@ -619,6 +681,8 @@ class PreviewResult(Message):
     detail: str | None
     line: int | None = Field(ge=1)
     stale: PreviewStale | None
+    net_effect: list[PreviewDelta]
+    entries: list[PreviewEntry] | None
 
 
 # -- The create (S0080; engine-jobs §1, §4, §8.2) ---------------------------------------------------------------------
@@ -736,7 +800,7 @@ _COPY = {
 
 OPS: dict[str, OpSpec] = {
     "handshake": OpSpec(
-        NoParams, HandshakeResult, {"protocol": 2, "engine_version": "0.4.0", "beancount_version": "3.2.3"}
+        NoParams, HandshakeResult, {"protocol": 3, "engine_version": "0.4.0", "beancount_version": "3.2.3"}
     ),
     "ping": OpSpec(NoParams, PingResult, {"status": "ok"}),
     "recover_list": OpSpec(
@@ -924,8 +988,18 @@ OPS: dict[str, OpSpec] = {
                     "path": "/ledgers/L/main.bean",
                     "pre": "0" * 64,
                     "post": "1" * 64,
-                    "text": "2026-01-01 open Assets:Cash\n2026-01-02 open Expenses:Food\n",
+                    "text": '2026-01-01 open Assets:Cash\n\n2026-01-03 * "Dinner"\n  Expenses:Food  4.50 USD\n'
+                    "  Assets:Cash\n",
                     "pre_size": 28,
+                    "splices": [
+                        {
+                            "start": 28,
+                            "end": 28,
+                            "old": "",
+                            "new": '\n2026-01-03 * "Dinner"\n  Expenses:Food  4.50 USD\n  Assets:Cash\n',
+                            "at": 28,
+                        }
+                    ],
                 }
             ],
             "fingerprint": _FP,
@@ -936,6 +1010,8 @@ OPS: dict[str, OpSpec] = {
                     "message": "Balance failed for 'Assets:Cash': expected 5 USD != accumulated 0 USD (5 too little)",
                     "path": "/ledgers/L/main.bean",
                     "line": 3,
+                    "account": "Assets:Cash",
+                    "date": "2026-01-04",
                 }
             ],
             "errors": 1,
@@ -945,6 +1021,28 @@ OPS: dict[str, OpSpec] = {
             "detail": None,
             "line": None,
             "stale": None,
+            "net_effect": [
+                {"account": "Assets:Cash", "commodity": "USD", "delta": "-4.50"},
+                {"account": "Expenses:Food", "commodity": "USD", "delta": "4.50"},
+            ],
+            "entries": [
+                {
+                    "change": "added",
+                    "key_digest": "3" * 64,
+                    "content_hash": "4" * 64,
+                    "date": "2026-01-03",
+                    "flag": "*",
+                    "payee": None,
+                    "narration": "Dinner",
+                    "tags": [],
+                    "links": [],
+                    "postings": [
+                        {"account": "Expenses:Food", "amount": "4.50", "commodity": "USD"},
+                        {"account": "Assets:Cash", "amount": "-4.50", "commodity": "USD"},
+                    ],
+                    "old": None,
+                }
+            ],
         },
         {
             "root": "/ledgers/L/main.bean",
@@ -952,8 +1050,19 @@ OPS: dict[str, OpSpec] = {
             "workspace_key": "k1",
             "lineage": "lin1",
             "generation": 2,
-            "mutator": "account.create",
-            "request": {"account": "Expenses:Food", "date": "2026-01-02"},
+            "mutator": "txn.add",
+            "request": {
+                "date": "2026-01-03",
+                "flag": "*",
+                "payee": None,
+                "narration": "Dinner",
+                "tags": [],
+                "links": [],
+                "postings": [
+                    {"account": "Expenses:Food", "amount": "4.50", "commodity": "USD"},
+                    {"account": "Assets:Cash", "amount": None, "commodity": None},
+                ],
+            },
         },
         needs_engine_lock=True,
     ),
@@ -1024,7 +1133,7 @@ def model_stem(op: str) -> str:
 
 
 def _request_model(op: str, spec: OpSpec) -> type[Message]:
-    fields = {"v": Literal[2], "id": RequestId, "op": Literal[op], "params": spec.params}
+    fields = {"v": Literal[3], "id": RequestId, "op": Literal[op], "params": spec.params}
     params = spec.example_params or {}
     example: dict[str, Any] = {"v": PROTOCOL_VERSION, "id": 1, "op": op, "params": params}
     return _model(f"{model_stem(op)}Request", f"The `{op}` request.", fields, example)
@@ -1032,7 +1141,7 @@ def _request_model(op: str, spec: OpSpec) -> type[Message]:
 
 def _reply_model(op: str, spec: OpSpec) -> type[Message]:
     fields = {
-        "v": Literal[2],
+        "v": Literal[3],
         "id": RequestId,
         "op": Literal[op],
         "ok": Literal[True],
@@ -1055,14 +1164,14 @@ class Refusal(Message):
         json_schema_extra={
             "examples": [
                 {
-                    "v": 2,
+                    "v": PROTOCOL_VERSION,
                     "id": 1,
                     "op": "ping",
                     "ok": False,
                     "error": {"key": "protocol.handshake_required", "message": "Send handshake first."},
                 },
                 {
-                    "v": 2,
+                    "v": PROTOCOL_VERSION,
                     "id": None,
                     "op": None,
                     "ok": False,
@@ -1071,7 +1180,7 @@ class Refusal(Message):
             ]
         },
     )
-    v: Literal[2]
+    v: Literal[3]
     id: RequestId | None
     op: str | None
     ok: Literal[False]

@@ -46,6 +46,7 @@ import secrets
 from collections.abc import Callable, Mapping
 from dataclasses import dataclass
 from datetime import date
+from decimal import Decimal
 from typing import Final, Literal, Protocol
 
 from ledger_engine.fs.pathmodel import host
@@ -571,30 +572,37 @@ class BaselineStore(Protocol):
         """The generation's `ledger_errors` rows, read only, in their order; None when it cannot be read."""
         ...
 
+    def sums(self, d: DirHandle, name: str) -> dict[tuple[str, str], Decimal] | None:
+        """The generation's balance per account and commodity over its `postings` rows (S0235: the preview's
+        `net_effect`); None when it cannot be read."""
+        ...
+
 
 @dataclass(frozen=True, slots=True)
 class Baseline:
-    """The published generation the preview compares with (ADR-0008 step 3): its name and `meta`, and its
-    `ledger_errors` rows."""
+    """The published generation the preview compares with (ADR-0008 step 3): its name and `meta`, its
+    `ledger_errors` rows, and its balances per account and commodity (S0235: what `net_effect` subtracts)."""
 
     current: Current
     errors: list[Row]
+    sums: dict[tuple[str, str], Decimal]
 
 
 def read_baseline(fs: FileSystem, app_cache: str, key: str, store: BaselineStore) -> Baseline | None:
-    """The preview's read (S0116): as `read_published`, and that same generation's `ledger_errors`, through the one
-    handle on `mirror/`. It makes, cleans and writes nothing. None when there is no complete published generation or
-    either read fails."""
+    """The preview's read (S0116): as `read_published`, and that same generation's `ledger_errors` and balances
+    (S0235), through the one handle on `mirror/`. It makes, cleans and writes nothing. None when there is no complete
+    published generation or a read fails."""
     try:
         with fs.open_dir(_parent_path(app_cache, key)) as parent, parent.open_child(FOLDER) as d:
             gen = current(d)
             facts = None if gen is None else store.meta(d, gen.name)
             errors = None if gen is None or facts is None else store.errors(d, gen.name)
+            sums = None if gen is None or errors is None else store.sums(d, gen.name)
     except OSError:
         return None
-    if gen is None or facts is None or not facts.build_complete or errors is None:
+    if gen is None or facts is None or not facts.build_complete or errors is None or sums is None:
         return None
-    return Baseline(Current(gen, facts), errors)
+    return Baseline(Current(gen, facts), errors, sums)
 
 
 def same_ledger(fs: FileSystem, a: str, b: str) -> bool:

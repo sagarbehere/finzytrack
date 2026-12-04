@@ -136,8 +136,11 @@ def test_a_replace_is_prepared_with_its_texts_hashes_and_the_fingerprint_the_sav
     expected = MAIN.replace(
         '2024-01-05 * "Shop" "lunch"\n  Expenses:Food  10.50 USD\n  Assets:Cash  -10.50 USD\n', new
     ).encode()
+    old = '2024-01-05 * "Shop" "lunch"\n  Expenses:Food  10.50 USD\n  Assets:Cash  -10.50 USD\n'
+    at_ = MAIN.index(old)
+    splice = se.Splice(at_, at_ + len(old), old, new, at_)  # protocol v3 (S0235): the splice made, in code points
     assert out.files == (
-        contract.PlannedFile(root, sha(current[root]), sha(expected), expected.decode(), len(current[root])),
+        contract.PlannedFile(root, sha(current[root]), sha(expected), expected.decode(), len(current[root]), (splice,)),
     )
     assert out.new_errors == ()
     assert out.errors == 0

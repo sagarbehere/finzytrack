@@ -95,6 +95,7 @@ class Reason(StrEnum):
     PUSH_REGION = "insert_in_push_region"
     NOT_ROUTED = "insert_not_routed"  # an insert is not where route_insert puts it
     OVERLAP = "overlapping_edits"
+    BAD_REQUEST = "bad_request"  # a mutator's request that is not a change its producer makes (S0235: `txn_add`)
 
 
 @dataclass(frozen=True, slots=True)

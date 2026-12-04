@@ -26,10 +26,11 @@ import os
 from collections.abc import Iterator
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
-from typing import Any
+from typing import Any, cast
 
 import pytest
 
+from app.platform.engine import PreviewDelta, PreviewSplice
 from app.platform.engine_jobs.preview import NotPrepared
 from app.platform.engine_jobs.queue import JobSpec
 from app.platform.engine_jobs.save import NotDone, Saved
@@ -169,11 +170,21 @@ class Rig:
                     "post": sha(self.after),
                     "text": self.after,
                     "pre_size": len(self.before.encode()),
+                    "splices": [],
                 }
             ],
             "fingerprint": fingerprint(path, {path: sha(self.before)}),
             "new_errors": [
-                {"key": k, "type": "ValidationError", "message": "m", "path": path, "line": 2} for k in new_errors
+                {
+                    "key": k,
+                    "type": "ValidationError",
+                    "message": "m",
+                    "path": path,
+                    "line": 2,
+                    "account": None,
+                    "date": None,
+                }
+                for k in new_errors
             ],
             "errors": len(new_errors),
             "step": None,
@@ -182,6 +193,8 @@ class Rig:
             "detail": None,
             "line": None,
             "stale": None,
+            "net_effect": [],
+            "entries": None,
         }
         return {**out, **kw}
 
@@ -276,6 +289,33 @@ def test_the_preview_answers_its_plan_id_hash_files_and_new_errors(rig: Rig) -> 
     assert [e.key for e in p.new_errors] == [KEY_A]
     assert stored.generation == rig.generation
     assert stored.files == (PlannedFile(str(rig.main), sha(rig.before), sha(rig.after), rig.after),)
+
+
+def test_the_preview_answers_what_the_plan_does(rig: Rig) -> None:
+    """Protocol v3 (S0235): the splices of each file, the net effect and the added entries reach `Previewed` as the
+    engine answered them (BL-0400's `Proposal` reads them there)."""
+    answer = rig.answer()
+    files = cast("list[dict[str, object]]", answer["files"])
+    files[0]["splices"] = [{"start": 0, "end": 0, "old": "", "new": "x\n", "at": 0}]
+    delta = {"account": "Assets:Cash", "commodity": "USD", "delta": "-1"}
+    entry = {
+        "change": "added",
+        "key_digest": "d" * 64,
+        "content_hash": None,
+        "date": "2026-01-02",
+        "flag": "!",
+        "payee": "P",
+        "narration": "N",
+        "tags": [],
+        "links": ["l"],
+        "postings": [{"account": "Assets:Cash", "amount": None, "commodity": None}],
+        "old": None,
+    }
+    p = rig.preview({**answer, "files": files, "net_effect": [delta], "entries": [entry]})
+    assert p.splices == ((PreviewSplice(0, 0, "", "x\n", 0),),)
+    assert p.net_effect == (PreviewDelta("Assets:Cash", "USD", "-1"),)
+    assert p.entries is not None
+    assert [(e.flag, e.payee, e.links, e.content_hash) for e in p.entries] == [("!", "P", ("l",), None)]
 
 
 def test_new_errors_acknowledged_exactly_are_saved_anyway(rig: Rig) -> None:
@@ -681,6 +721,7 @@ def test_a_preview_whose_answer_breaks_rule_5_is_not_stored(rig: Rig) -> None:
             "post": sha(rig.after),
             "text": rig.after + "; not checked\n",
             "pre_size": len(rig.before),
+            "splices": list[object](),
         }
     ]
     rig.engine.scripted["preview"].append(rig.answer(files=files))
@@ -812,7 +853,14 @@ def test_a_plan_let_go_for_the_byte_budget_answers_plan_expired_and_writes_nothi
 
 def large_answer(rig: Rig, pre_size: int, text: str) -> dict[str, object]:
     path = str(rig.main)
-    f = {"path": path, "pre": sha(rig.before), "post": sha(text), "text": text, "pre_size": pre_size}
+    f = {
+        "path": path,
+        "pre": sha(rig.before),
+        "post": sha(text),
+        "text": text,
+        "pre_size": pre_size,
+        "splices": list[object](),
+    }
     return rig.answer(files=[f])
 
 

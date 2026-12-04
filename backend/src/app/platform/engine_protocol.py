@@ -53,9 +53,13 @@ from app.platform.engine import (
     Phase,
     Pong,
     PreviewAnswer,
+    PreviewDelta,
+    PreviewEntry,
     PreviewError,
     PreviewFile,
     PreviewOutcome,
+    PreviewPosting,
+    PreviewSplice,
     PreviewStale,
     PreviewStep,
     Progress,
@@ -72,7 +76,7 @@ from app.platform.engine import (
     UnlistedFolder,
 )
 
-PROTOCOL_VERSION = 2
+PROTOCOL_VERSION = 3
 MAX_LINE_BYTES = 256 * 1024 * 1024
 """The protocol's line guard (S0120, ADR-0008 amendment of 2026-11-15): against a broken engine, far above any ledger
 file. A request over it is not sent (`too_large`); a reply over it is cut and is a violation; the engine refuses an
@@ -758,7 +762,21 @@ def decode_identify(result: Mapping[str, object]) -> FolderIdentity | Violation:
 
 
 _PREVIEW = frozenset(
-    {"outcome", "files", "fingerprint", "new_errors", "errors", "step", "reason", "path", "detail", "line", "stale"}
+    {
+        "outcome",
+        "files",
+        "fingerprint",
+        "new_errors",
+        "errors",
+        "step",
+        "reason",
+        "path",
+        "detail",
+        "line",
+        "stale",
+        "net_effect",
+        "entries",
+    }
 )
 PREVIEW_OUTCOMES: frozenset[str] = frozenset({"prepared", "refused", "moved", "paused", "stale"})
 PREVIEW_STEPS: frozenset[str] = frozenset({"plan", "apply", "parse", "diff", "spans", "load", "errors"})
@@ -773,19 +791,110 @@ def _sha(value: object, what: str) -> str:
     return value
 
 
+def _digits(text: str) -> bool:
+    return text != "" and text.isascii() and text.isdigit()
+
+
+def _plain_number(value: object, what: str, *, nullable: bool = False) -> str | None:
+    """The schema's `Number`: `-`, digits, then `.` and digits or nothing (the mirror's plain notation; protocol v3)."""
+    if value is None and nullable:
+        return None
+    body = value.removeprefix("-") if isinstance(value, str) else ""
+    whole, point, fraction = body.partition(".")
+    if not (_digits(whole) and (not point or _digits(fraction))):
+        msg = f"{what} must be a number in plain notation"
+        raise _Bad(msg)
+    return cast("str", value)
+
+
+def _iso_date(value: object, what: str, *, nullable: bool = False) -> str | None:
+    """The schema's `IsoDate`: `NNNN-NN-NN`, digits only (its pattern; protocol v3)."""
+    if value is None and nullable:
+        return None
+    parts = value.split("-") if isinstance(value, str) else []
+    if [len(p) for p in parts] != [4, 2, 2] or not all(_digits(p) for p in parts):
+        msg = f"{what} must be YYYY-MM-DD"
+        raise _Bad(msg)
+    return cast("str", value)
+
+
+def _splice(value: object) -> PreviewSplice:
+    o = _keys(value, frozenset({"start", "end", "old", "new", "at"}), "a splice")
+    return PreviewSplice(
+        start=cast("int", _int(o["start"], "start", low=0)),
+        end=cast("int", _int(o["end"], "end", low=0)),
+        old=cast("str", _text(o["old"], "old")),
+        new=cast("str", _text(o["new"], "new")),
+        at=cast("int", _int(o["at"], "at", low=0)),
+    )
+
+
 def _preview_file(value: object) -> PreviewFile:
-    o = _keys(value, frozenset({"path", "pre", "post", "text", "pre_size"}), "a preview file")
+    o = _keys(value, frozenset({"path", "pre", "post", "text", "pre_size", "splices"}), "a preview file")
     return PreviewFile(
         path=cast("str", _path(o["path"], "path")),
         pre=_sha(o["pre"], "pre"),
         post=_sha(o["post"], "post"),
         text=cast("str", _text(o["text"], "text")),
         pre_size=cast("int", _int(o["pre_size"], "pre_size", low=0)),
+        splices=tuple(_splice(x) for x in _list(o["splices"], "splices")),
+    )
+
+
+def _delta(value: object) -> PreviewDelta:
+    o = _keys(value, frozenset({"account", "commodity", "delta"}), "a net effect")
+    return PreviewDelta(
+        account=_name(o["account"], "account"),
+        commodity=_name(o["commodity"], "commodity"),
+        delta=cast("str", _plain_number(o["delta"], "delta")),
+    )
+
+
+def _posting(value: object) -> PreviewPosting:
+    o = _keys(value, frozenset({"account", "amount", "commodity"}), "a posting")
+    commodity = o["commodity"]
+    return PreviewPosting(
+        account=_name(o["account"], "account"),
+        amount=_plain_number(o["amount"], "amount", nullable=True),
+        commodity=None if commodity is None else _name(commodity, "commodity"),
+    )
+
+
+_ENTRY = frozenset(
+    {"change", "key_digest", "content_hash", "date", "flag", "payee", "narration", "tags", "links", "postings", "old"}
+)
+
+
+def _texts(value: object, what: str) -> tuple[str, ...]:
+    return tuple(cast("str", _text(x, what)) for x in _list(value, what))
+
+
+def _entry(value: object) -> PreviewEntry:
+    o = _keys(value, _ENTRY, "an entry")
+    _choice(o["change"], frozenset({"added"}), "change")
+    if o["old"] is not None:
+        msg = "old must be null"
+        raise _Bad(msg)
+    flag = _name(o["flag"], "flag")
+    if len(flag) > 1:
+        msg = "flag must be one character"
+        raise _Bad(msg)
+    content_hash = o["content_hash"]
+    return PreviewEntry(
+        key_digest=_sha(o["key_digest"], "key_digest"),
+        content_hash=None if content_hash is None else _sha(content_hash, "content_hash"),
+        date=cast("str", _iso_date(o["date"], "date")),
+        flag=flag,
+        payee=_text(o["payee"], "payee", nullable=True),
+        narration=cast("str", _text(o["narration"], "narration")),
+        tags=_texts(o["tags"], "tags"),
+        links=_texts(o["links"], "links"),
+        postings=tuple(_posting(x) for x in _list(o["postings"], "postings")),
     )
 
 
 def _preview_error(value: object) -> PreviewError:
-    o = _keys(value, frozenset({"key", "type", "message", "path", "line"}), "a new error")
+    o = _keys(value, frozenset({"key", "type", "message", "path", "line", "account", "date"}), "a new error")
     kind = _name(o["type"], "type")
     if len(kind) > 128:
         msg = "type must be at most 128 characters"
@@ -796,6 +905,8 @@ def _preview_error(value: object) -> PreviewError:
         message=cast("str", _text(o["message"], "message")),
         path=_path(o["path"], "path", nullable=True),
         line=_int(o["line"], "line", nullable=True, low=1),
+        account=None if o["account"] is None else _name(o["account"], "account"),
+        date=_iso_date(o["date"], "date", nullable=True),
     )
 
 
@@ -824,6 +935,8 @@ def _preview(result: Mapping[str, object]) -> PreviewAnswer:
         detail=_text(o["detail"], "detail", nullable=True),
         line=_int(o["line"], "line", nullable=True, low=1),
         stale=None if stale is None else cast("PreviewStale", _choice(stale, PREVIEW_STALE, "stale")),
+        net_effect=tuple(_delta(x) for x in _list(o["net_effect"], "net_effect")),
+        entries=None if o["entries"] is None else tuple(_entry(x) for x in _list(o["entries"], "entries")),
     )
 
 
