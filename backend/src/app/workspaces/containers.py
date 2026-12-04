@@ -63,7 +63,7 @@ from app.platform.errors import (
 )
 from app.platform.plans import NO_BINDING, Binding, PlanCaller
 from app.workspaces.access import WorkspaceKey
-from app.workspaces.applies import Applied, ChangeStatus
+from app.workspaces.applies import Applied, ChangeStatus, Listed
 from app.workspaces.open_record import OpenedLedger
 from app.workspaces.writes import Guard, Previewed
 
@@ -103,6 +103,8 @@ class Applies(Protocol):
     ) -> Applied | DomainError: ...
 
     def status(self, key: str, change_id: str) -> ChangeStatus | DomainError: ...
+
+    def listed(self, key: str) -> tuple[Listed, ...] | DomainError: ...
 
 
 class Registered(Protocol):
@@ -286,6 +288,13 @@ class WorkspaceContainer:
         if self.applies is None:
             raise NoOpenedLedger(self.key)
         return self.applies.status(self.key, change_id)
+
+    def changes(self) -> tuple[Listed, ...] | DomainError:
+        """Every change of this workspace's trail with its status, or `TRAIL_UNREADABLE` (S0240, `changes.list`;
+        blocking file reads: a worker thread)."""
+        if self.applies is None:
+            raise NoOpenedLedger(self.key)
+        return self.applies.listed(self.key)
 
     def pinned(self) -> PinnedRead | MirrorUnavailable:
         """One read of the open workspace's mirror (S0230, the architecture read's T8): the generation `current.db`

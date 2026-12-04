@@ -188,6 +188,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/w/{ws}/ops/changes.list": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** List the changes applied to the ledger, newest first, a page at a time: each with its status, who proposed and applied it, why and its net effect, and rows for files changed outside Finzytrack. Filter by account, time, client, reviewed, or an entry's content_hash or key_digest (every change that names it). */
+        get: operations["changes_list"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/w/{ws}/ops/ledger.errors": {
         parameters: {
             query?: never;
@@ -488,6 +505,19 @@ export interface components {
             removes: string | null;
             /** Text */
             text: string;
+        };
+        /**
+         * ActivityRow
+         * @description One row of the list: its id (a change id, or `outside-<change id>`), its time (null: no record could be read),
+         *     and either the change or the outside row.
+         */
+        ActivityRow: {
+            /** At */
+            at: string | null;
+            change: components["schemas"]["ListedChange"] | null;
+            /** Id */
+            id: string;
+            outside: components["schemas"]["OutsideChange"] | null;
         };
         /**
          * AddTransaction
@@ -1046,6 +1076,12 @@ export interface components {
             breaks_reconciled: components["schemas"]["RecordedBreak"][] | null;
             /** Entries */
             entries: components["schemas"]["RecordedEntry"][] | null;
+            /** Entries Next */
+            entries_next: number | null;
+            /** Entries Total */
+            entries_total: number | null;
+            /** Entries Truncated */
+            entries_truncated: ("entries" | "bytes") | null;
             /** Files */
             files: components["schemas"]["ChangedFile"][];
             /** Mutator */
@@ -1520,6 +1556,11 @@ export interface components {
             data: components["schemas"]["Page_AccountItem_"];
             meta: components["schemas"]["Meta"];
         };
+        /** Envelope[Page[ActivityRow]] */
+        Envelope_Page_ActivityRow__: {
+            data: components["schemas"]["Page_ActivityRow_"];
+            meta: components["schemas"]["Meta"];
+        };
         /** Envelope[Page[TransactionBlock]] */
         Envelope_Page_TransactionBlock__: {
             data: components["schemas"]["Page_TransactionBlock_"];
@@ -1568,7 +1609,7 @@ export interface components {
         /** ErrorEnvelope */
         ErrorEnvelope: {
             /** Error */
-            error: components["schemas"]["ValidationFailedError"] | components["schemas"]["RouteNotFoundError"] | components["schemas"]["WorkspaceUnknownError"] | components["schemas"]["WorkspaceNotOpenError"] | components["schemas"]["WorkspaceNotReadyError"] | components["schemas"]["MirrorUnavailableError"] | components["schemas"]["MirrorNotUpdatedError"] | components["schemas"]["EngineQueueFullError"] | components["schemas"]["JobCancelledError"] | components["schemas"]["EngineStoppedError"] | components["schemas"]["EngineUnavailableError"] | components["schemas"]["ChangeOutcomeUnknownError"] | components["schemas"]["LedgerExternallyChangedError"] | components["schemas"]["LedgerChangingError"] | components["schemas"]["WritesPausedError"] | components["schemas"]["ChangeNotSavedError"] | components["schemas"]["AckRequiredError"] | components["schemas"]["AccountUnknownError"] | components["schemas"]["AckUnexpectedError"] | components["schemas"]["WriteRefusedUnintendedChangeError"] | components["schemas"]["WriteRefusedCheckFailedError"] | components["schemas"]["EncryptedFileNotEditableError"] | components["schemas"]["LedgerFileTooLargeError"] | components["schemas"]["PlanExpiredError"] | components["schemas"]["PlanUnknownError"] | components["schemas"]["PlanAlreadyConfirmedError"] | components["schemas"]["PreviewStaleError"] | components["schemas"]["TrailUnavailableError"] | components["schemas"]["ChangeNotFoundError"] | components["schemas"]["UnpromotedMutatorOnRealLedgerError"] | components["schemas"]["LedgerUnavailableError"] | components["schemas"]["WsConfigInvalidError"] | components["schemas"]["NewerWorkspaceError"] | components["schemas"]["RecoveryBlockedError"] | components["schemas"]["AppConfigInvalidError"] | components["schemas"]["NewerAppStateError"] | components["schemas"]["AppConfigUnreadableError"] | components["schemas"]["WorkspaceNotOpenedError"] | components["schemas"]["OpenUnderWayError"] | components["schemas"]["SwitchBrokenError"] | components["schemas"]["ConfirmationChangedError"] | components["schemas"]["CallerNotAllowedError"] | components["schemas"]["RequestTooLargeError"] | components["schemas"]["CursorStaleError"] | components["schemas"]["CursorMismatchError"] | components["schemas"]["QueryRefusedError"] | components["schemas"]["OperationUnknownError"] | components["schemas"]["AgentAccessOffError"] | components["schemas"]["AgentApplyNotYetError"] | components["schemas"]["BusyError"] | components["schemas"]["InternalError"];
+            error: components["schemas"]["ValidationFailedError"] | components["schemas"]["RouteNotFoundError"] | components["schemas"]["WorkspaceUnknownError"] | components["schemas"]["WorkspaceNotOpenError"] | components["schemas"]["WorkspaceNotReadyError"] | components["schemas"]["MirrorUnavailableError"] | components["schemas"]["MirrorNotUpdatedError"] | components["schemas"]["EngineQueueFullError"] | components["schemas"]["JobCancelledError"] | components["schemas"]["EngineStoppedError"] | components["schemas"]["EngineUnavailableError"] | components["schemas"]["ChangeOutcomeUnknownError"] | components["schemas"]["LedgerExternallyChangedError"] | components["schemas"]["LedgerChangingError"] | components["schemas"]["WritesPausedError"] | components["schemas"]["ChangeNotSavedError"] | components["schemas"]["AckRequiredError"] | components["schemas"]["AccountUnknownError"] | components["schemas"]["AckUnexpectedError"] | components["schemas"]["WriteRefusedUnintendedChangeError"] | components["schemas"]["WriteRefusedCheckFailedError"] | components["schemas"]["EncryptedFileNotEditableError"] | components["schemas"]["LedgerFileTooLargeError"] | components["schemas"]["PlanExpiredError"] | components["schemas"]["PlanUnknownError"] | components["schemas"]["PlanAlreadyConfirmedError"] | components["schemas"]["PreviewStaleError"] | components["schemas"]["TrailUnavailableError"] | components["schemas"]["ChangeNotFoundError"] | components["schemas"]["TrailUnreadableError"] | components["schemas"]["UnpromotedMutatorOnRealLedgerError"] | components["schemas"]["LedgerUnavailableError"] | components["schemas"]["WsConfigInvalidError"] | components["schemas"]["NewerWorkspaceError"] | components["schemas"]["RecoveryBlockedError"] | components["schemas"]["AppConfigInvalidError"] | components["schemas"]["NewerAppStateError"] | components["schemas"]["AppConfigUnreadableError"] | components["schemas"]["WorkspaceNotOpenedError"] | components["schemas"]["OpenUnderWayError"] | components["schemas"]["SwitchBrokenError"] | components["schemas"]["ConfirmationChangedError"] | components["schemas"]["CallerNotAllowedError"] | components["schemas"]["RequestTooLargeError"] | components["schemas"]["CursorStaleError"] | components["schemas"]["CursorMismatchError"] | components["schemas"]["QueryRefusedError"] | components["schemas"]["OperationUnknownError"] | components["schemas"]["AgentAccessOffError"] | components["schemas"]["AgentApplyNotYetError"] | components["schemas"]["BusyError"] | components["schemas"]["InternalError"];
             meta: components["schemas"]["Meta"];
         };
         /**
@@ -1919,6 +1960,52 @@ export interface components {
         };
         /** @enum {string} */
         LedgerUnavailableReason: "folder_missing" | "not_a_folder" | "not_a_workspace" | "ledger_missing" | "ledger_not_a_file" | "ledger_elsewhere" | "unreadable";
+        /**
+         * ListedChange
+         * @description A change as the Activity list shows it (the module's docstring): its status and the code that said "not
+         *     applied", the state of its record (`unreadable`, `missing`: then everything the record holds is null), who proposed
+         *     and applied it, why, the first lines of its net effect and how many more, how many reconciled balances it breaks
+         *     (null: its plan was not checked), how many entries it added (null: none listed), and whether a person reviewed it
+         *     (null: cannot be told).
+         */
+        ListedChange: {
+            applier: components["schemas"]["Party"] | null;
+            /** Breaks Reconciled */
+            breaks_reconciled: number | null;
+            /** Change Id */
+            change_id: string;
+            /** Code */
+            code: (string & {
+                readonly __ftBrand: 'UntrustedText';
+            }) | null;
+            /** Entries */
+            entries: number | null;
+            /** Net Effect */
+            net_effect: components["schemas"]["RecordedDelta"][];
+            /** Net Effect More */
+            net_effect_more: number;
+            proposer: components["schemas"]["Party"] | null;
+            /** Reason */
+            reason: (string & {
+                readonly __ftBrand: 'UntrustedText';
+            }) | null;
+            /**
+             * Record
+             * @enum {string}
+             */
+            record: "readable" | "unreadable" | "missing";
+            /** Reviewed */
+            reviewed: boolean | null;
+            /**
+             * Status
+             * @enum {string}
+             */
+            status: "queued" | "pending" | "applied" | "not_applied" | "unknown";
+            /** Summary */
+            summary: (string & {
+                readonly __ftBrand: 'UntrustedText';
+            }) | null;
+        };
         /** Meta */
         Meta: {
             /** Config Version */
@@ -2255,10 +2342,46 @@ export interface components {
             /** Retryable */
             retryable: boolean;
         };
+        /**
+         * OutsideChange
+         * @description An "Outside change, no Undo" row (derived from the sha chain, never written): the files, the change it was found
+         *     at, and whether a change whose record cannot be read lies between (then that change may be the difference).
+         */
+        OutsideChange: {
+            /** Files */
+            files: components["schemas"]["OutsideFile"][];
+            /** Next Change */
+            next_change: string;
+            /** Uncertain */
+            uncertain: boolean;
+        };
+        /**
+         * OutsideFile
+         * @description A file changed outside Finzytrack, and the change that last left it as expected.
+         */
+        OutsideFile: {
+            /** Last Change */
+            last_change: string;
+            /** Path */
+            path: string & {
+                readonly __ftBrand: 'UntrustedText';
+            };
+        };
         /** Page[AccountItem] */
         Page_AccountItem_: {
             /** Items */
             items: components["schemas"]["AccountItem"][];
+            /** Next Cursor */
+            next_cursor: string | null;
+            /** Prev Cursor */
+            prev_cursor: string | null;
+            /** Total */
+            total: number | null;
+        };
+        /** Page[ActivityRow] */
+        Page_ActivityRow_: {
+            /** Items */
+            items: components["schemas"]["ActivityRow"][];
             /** Next Cursor */
             next_cursor: string | null;
             /** Prev Cursor */
@@ -3084,6 +3207,35 @@ export interface components {
              * @enum {string}
              */
             code: "TRAIL_UNAVAILABLE";
+            /** Correlation Id */
+            correlation_id: string;
+            /** Data Safe */
+            data_safe: boolean;
+            /** Details */
+            details: null;
+            /** Issues */
+            issues: components["schemas"]["Issue"][];
+            /** Message */
+            message: string;
+            /** Next Step */
+            next_step: string;
+            /** Retry After Ms */
+            retry_after_ms: number | null;
+            /** Retryable */
+            retryable: boolean;
+        };
+        /** TrailUnreadableError */
+        TrailUnreadableError: {
+            /**
+             * Class
+             * @constant
+             */
+            class: "unavailable";
+            /**
+             * @description discriminator enum property added by openapi-typescript
+             * @enum {string}
+             */
+            code: "TRAIL_UNREADABLE";
             /** Correlation Id */
             correlation_id: string;
             /** Data Safe */
@@ -3978,6 +4130,7 @@ export interface operations {
         parameters: {
             query: {
                 change_id: string;
+                entry_offset?: number;
             };
             header?: never;
             path: {
@@ -3994,6 +4147,47 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["Envelope_ChangeAnswer_"];
+                };
+            };
+            /** @description An error, in the envelope (ARCHITECTURE.md §6). */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+        };
+    };
+    changes_list: {
+        parameters: {
+            query?: {
+                cursor?: string | null;
+                limit?: number;
+                account?: string | null;
+                account_match?: "exact" | "subtree";
+                since?: string | null;
+                until?: string | null;
+                client?: string | null;
+                reviewed?: boolean | null;
+                entry?: string | null;
+            };
+            header?: never;
+            path: {
+                ws: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Envelope_Page_ActivityRow__"];
                 };
             };
             /** @description An error, in the envelope (ARCHITECTURE.md §6). */

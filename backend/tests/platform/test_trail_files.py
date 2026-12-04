@@ -25,6 +25,7 @@ from app.platform.adapters.trail_files import FileCalls, TrailFiles, outcome_nam
 from app.platform.trail import (
     MAX_RECORD_BYTES,
     OutcomeRecord,
+    ScannedChange,
     TrailRead,
     TrailUnavailableError,
     Unreadable,
@@ -356,3 +357,185 @@ def test_an_app_folder_gone_with_enoent_is_not_no_record(app: AppFolder, tmp_pat
     TrailFiles(app).write_pending(KEY, pending())
     os.rename(app.path, tmp_path / "moved")
     assert TrailFiles(app).read(KEY, CID) == TrailRead(Unreadable(), Unreadable())
+
+
+# -- S0240 (BL-0409): the scan that `changes.list` reads; every read error its own state, never "absent" -------------
+
+CID2 = "0193a8f0-5678-7abc-8def-0123456789ab"
+CID3 = "0193a8f0-9abc-7abc-8def-0123456789ab"
+
+
+def scanned(trail: TrailFiles) -> dict[str, ScannedChange]:
+    out = trail.scan(KEY, lambda c: c)
+    assert not isinstance(out, Unreadable), out
+    return {c.change_id: c for c in out}
+
+
+def test_the_scan_finds_every_change_with_its_records_and_its_marker(app: AppFolder) -> None:
+    trail = TrailFiles(app)
+    trail.write_pending(KEY, pending())
+    trail.write_outcome(KEY, OutcomeRecord(CID, AT, "applied", None))
+    trail.write_pending(KEY, pending(change_id=CID2))
+    (activity(app) / f"{CID2}.reviewed").write_bytes(b"")
+    found = scanned(trail)
+    assert sorted(found) == [CID, CID2]
+    assert found[CID].pending == pending()
+    assert found[CID].outcome == OutcomeRecord(CID, AT, "applied", None)
+    assert found[CID].reviewed is False
+    assert found[CID2].pending == pending(change_id=CID2)
+    assert found[CID2].outcome is None
+    assert found[CID2].reviewed is True
+    for c in found.values():  # the record file's own time, for a record that cannot be read
+        assert c.modified is not None
+        assert c.modified.tzinfo is not None
+
+
+def test_the_scan_hands_each_change_to_keep_and_keeps_only_what_it_answers(app: AppFolder) -> None:
+    trail = TrailFiles(app)
+    trail.write_pending(KEY, pending())
+    trail.write_pending(KEY, pending(change_id=CID2))
+    assert sorted(trail.scan(KEY, lambda c: c.change_id)) == [CID, CID2]  # pyright: ignore[reportArgumentType]
+
+
+def test_a_missing_folder_is_an_empty_trail_and_the_scan_makes_nothing(app: AppFolder) -> None:
+    trail = TrailFiles(app)
+    assert trail.scan(KEY, lambda c: c) == ()  # must pass: no folder, no change
+    assert snapshot(app.path) == {}
+    for made in (("local",), ("local", KEY), ("local", KEY, "activity")):
+        app.path.joinpath(*made).mkdir(exist_ok=True)
+        assert trail.scan(KEY, lambda c: c) == (), made
+
+
+@pytest.mark.parametrize("at", ["local", "key", "activity"])
+@pytest.mark.parametrize("what", ["link", "file"])
+def test_a_folder_the_scan_cannot_open_is_unreadable_never_empty(
+    app: AppFolder, tmp_path: Path, at: str, what: str
+) -> None:
+    """V1's rule (S0238 round 1) for the list: a folder that is there but cannot be opened hides what it holds, so the
+    whole scan is "cannot tell", never "no change"."""
+    names = {"local": ("local",), "key": ("local", KEY), "activity": ("local", KEY, "activity")}[at]
+    app.path.joinpath(*names[:-1]).mkdir(parents=True, exist_ok=True)
+    elsewhere = tmp_path / "elsewhere"
+    (elsewhere / KEY / "activity").mkdir(parents=True)
+    (elsewhere / "activity").mkdir()
+    for folder in (elsewhere, elsewhere / KEY / "activity", elsewhere / "activity"):
+        (folder / pending_name(CID)).write_bytes(encode_pending(pending()))
+    if what == "link":
+        app.path.joinpath(*names).symlink_to(elsewhere)
+    else:
+        app.path.joinpath(*names).write_bytes(b"x")
+    assert TrailFiles(app).scan(KEY, lambda c: c) == Unreadable()
+
+
+@pytest.mark.skipif(sys.platform == "win32", reason="POSIX permission bits")
+def test_a_folder_the_scan_may_not_read_is_unreadable(app: AppFolder) -> None:
+    TrailFiles(app).write_pending(KEY, pending())
+    activity(app).chmod(0o300)  # may enter and write, may not list
+    try:
+        assert TrailFiles(app).scan(KEY, lambda c: c) == Unreadable()
+    finally:
+        activity(app).chmod(0o700)
+
+
+@pytest.mark.parametrize("err", [errno.EIO, errno.EMFILE, errno.EACCES])
+def test_an_error_while_listing_is_unreadable_never_a_shorter_list(app: AppFolder, err: int) -> None:
+    TrailFiles(app).write_pending(KEY, pending())
+
+    def listdir(_fd: int) -> list[str]:
+        raise OSError(err, os.strerror(err))
+
+    assert TrailFiles(app, FileCalls(listdir=listdir)).scan(KEY, lambda c: c) == Unreadable()
+
+
+@pytest.mark.parametrize("err", [errno.EMFILE, errno.EIO, errno.ESTALE])
+def test_an_error_opening_the_activity_folder_is_unreadable(app: AppFolder, err: int) -> None:
+    TrailFiles(app).write_pending(KEY, pending())
+    real = FileCalls()
+
+    def open_(name: str, flags: int, mode: int = 0o777, *, dir_fd: int) -> int:
+        if name == "activity":
+            raise OSError(err, os.strerror(err))
+        return real.open(name, flags, mode, dir_fd=dir_fd)
+
+    assert TrailFiles(app, FileCalls(open=open_)).scan(KEY, lambda c: c) == Unreadable()
+
+
+def test_the_app_folder_replaced_is_unreadable_for_the_scan(app: AppFolder, tmp_path: Path) -> None:
+    TrailFiles(app).write_pending(KEY, pending())
+    os.rename(app.path, tmp_path / "moved")
+    app.path.mkdir()
+    assert TrailFiles(app).scan(KEY, lambda c: c) == Unreadable()
+
+
+@pytest.mark.parametrize("kind", ["fifo", "folder", "too large", "torn", "link", "another change's"])
+def test_a_record_the_scan_cannot_read_is_that_changes_own_state_and_the_others_read(
+    app: AppFolder, tmp_path: Path, kind: str
+) -> None:
+    trail = TrailFiles(app)
+    trail.write_pending(KEY, pending())
+    path = activity(app) / pending_name(CID2)
+    if kind == "fifo":
+        if sys.platform == "win32":
+            pytest.skip(NO_FIFO)
+        os.mkfifo(path)
+    elif kind == "folder":
+        path.mkdir()
+    elif kind == "too large":
+        with path.open("wb") as f:
+            f.truncate(MAX_RECORD_BYTES + 1)
+    elif kind == "torn":
+        path.write_bytes(encode_pending(pending(change_id=CID2))[:-10])
+    elif kind == "link":
+        target = tmp_path / "target.json"
+        target.write_bytes(encode_pending(pending(change_id=CID2)))
+        path.symlink_to(target)
+    else:
+        path.write_bytes(encode_pending(pending()))  # CID's record under CID2's name
+    found = scanned(trail)
+    assert sorted(found) == [CID, CID2]
+    assert found[CID2].pending == Unreadable()
+    assert found[CID].pending == pending()
+
+
+def test_an_outcome_with_no_pending_record_is_listed(app: AppFolder) -> None:
+    trail = TrailFiles(app)
+    trail.write_outcome(KEY, OutcomeRecord(CID, AT, "applied", None))
+    found = scanned(trail)
+    assert found[CID].pending is None
+    assert found[CID].outcome == OutcomeRecord(CID, AT, "applied", None)
+
+
+def test_names_that_are_not_ours_are_not_changes(app: AppFolder) -> None:
+    """Finzytrack alone writes in its app folder (ADR-0062): a name not of our three shapes, or with a change id
+    outside the name rule, is not a change (stated limit); a marker alone is no change either."""
+    trail = TrailFiles(app)
+    trail.write_pending(KEY, pending())
+    for name in ("notes.txt", "A1.pending.json", "..pending.json", f"{CID}.pending.json.tmp", f"{CID3}.reviewed"):
+        (activity(app) / name).write_bytes(b"x")
+    assert sorted(scanned(trail)) == [CID]
+
+
+@pytest.mark.parametrize("kind", ["link", "folder"])
+def test_a_marker_that_is_not_a_file_cannot_be_told(app: AppFolder, tmp_path: Path, kind: str) -> None:
+    trail = TrailFiles(app)
+    trail.write_pending(KEY, pending())
+    marker = activity(app) / f"{CID}.reviewed"
+    if kind == "link":
+        (tmp_path / "t").write_bytes(b"")
+        marker.symlink_to(tmp_path / "t")
+    else:
+        marker.mkdir()
+    assert scanned(trail)[CID].reviewed is None
+
+
+def test_a_bad_workspace_key_scans_nothing_and_touches_no_file(app: AppFolder) -> None:
+    for bad in BAD_NAMES:
+        assert TrailFiles(app).scan(bad, lambda c: c) == ()
+    assert snapshot(app.path) == {}
+
+
+def test_on_windows_the_scan_finds_nothing(app: AppFolder, monkeypatch: pytest.MonkeyPatch) -> None:
+    """BL-0407: no trail on Windows, so no change is there to list (no apply can write one)."""
+    TrailFiles(app).write_pending(KEY, pending())
+    monkeypatch.setattr(sys, "platform", "win32")
+    assert TrailFiles(app).scan(KEY, lambda c: c) == ()

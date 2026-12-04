@@ -270,12 +270,19 @@
       },
       "input": {
         "additionalProperties": false,
-        "description": "A change's id, as `changes.apply` answered it.",
+        "description": "A change's id, as `changes.apply` answered it, and the first of its entries to answer (S0240: an agent reads a\nlarge change's entries a part at a time, from `entries_next`).",
         "properties": {
           "change_id": {
             "pattern": "^[0-9a-z][0-9a-z-]{0,63}$",
             "title": "Change Id",
             "type": "string"
+          },
+          "entry_offset": {
+            "default": 0,
+            "maximum": 1000000,
+            "minimum": 0,
+            "title": "Entry Offset",
+            "type": "integer"
           }
         },
         "required": [
@@ -349,6 +356,43 @@
                 ],
                 "title": "Entries"
               },
+              "entries_total": {
+                "anyOf": [
+                  {
+                    "type": "integer"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "title": "Entries Total"
+              },
+              "entries_next": {
+                "anyOf": [
+                  {
+                    "type": "integer"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "title": "Entries Next"
+              },
+              "entries_truncated": {
+                "anyOf": [
+                  {
+                    "enum": [
+                      "entries",
+                      "bytes"
+                    ],
+                    "type": "string"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "title": "Entries Truncated"
+              },
               "accounts": {
                 "items": {
                   "type": "string",
@@ -407,6 +451,9 @@
               "mutator",
               "files",
               "entries",
+              "entries_total",
+              "entries_next",
+              "entries_truncated",
               "accounts",
               "net_effect",
               "acknowledged_error_keys",
@@ -787,6 +834,522 @@
         "WORKSPACE_UNKNOWN"
       ],
       "description": "What became of a change changes_apply answered: its status (queued, pending, applied, not_applied, unknown) and its record: who proposed and applied it, why, and what it changed."
+    },
+    {
+      "name": "changes.list",
+      "mcp_name": "changes_list",
+      "version": 1,
+      "kind": "query",
+      "scope": "ledger",
+      "method": "GET",
+      "path": "/api/w/{ws}/ops/changes.list",
+      "agents": true,
+      "hints": {
+        "read_only": true,
+        "destructive": false,
+        "idempotent": true
+      },
+      "input": {
+        "additionalProperties": false,
+        "description": "The filters (the module's docstring) and the page.",
+        "properties": {
+          "cursor": {
+            "anyOf": [
+              {
+                "maxLength": 4096,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Cursor"
+          },
+          "limit": {
+            "default": 100,
+            "maximum": 1000,
+            "minimum": 1,
+            "title": "Limit",
+            "type": "integer"
+          },
+          "account": {
+            "anyOf": [
+              {
+                "maxLength": 1024,
+                "minLength": 1,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Account"
+          },
+          "account_match": {
+            "default": "exact",
+            "enum": [
+              "exact",
+              "subtree"
+            ],
+            "title": "Account Match",
+            "type": "string"
+          },
+          "since": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Since"
+          },
+          "until": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Until"
+          },
+          "client": {
+            "anyOf": [
+              {
+                "maxLength": 1024,
+                "minLength": 1,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Client"
+          },
+          "reviewed": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Reviewed"
+          },
+          "entry": {
+            "anyOf": [
+              {
+                "pattern": "^[0-9a-f]{64}$",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Entry"
+          }
+        },
+        "title": "ListChanges",
+        "type": "object"
+      },
+      "output": {
+        "$defs": {
+          "ActivityRow": {
+            "additionalProperties": false,
+            "description": "One row of the list: its id (a change id, or `outside-<change id>`), its time (null: no record could be read),\nand either the change or the outside row.",
+            "properties": {
+              "id": {
+                "title": "Id",
+                "type": "string"
+              },
+              "at": {
+                "anyOf": [
+                  {
+                    "format": "date-time",
+                    "type": "string"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "title": "At"
+              },
+              "change": {
+                "anyOf": [
+                  {
+                    "$ref": "#/$defs/ListedChange"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              },
+              "outside": {
+                "anyOf": [
+                  {
+                    "$ref": "#/$defs/OutsideChange"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              }
+            },
+            "required": [
+              "id",
+              "at",
+              "change",
+              "outside"
+            ],
+            "title": "ActivityRow",
+            "type": "object"
+          },
+          "ListedChange": {
+            "additionalProperties": false,
+            "description": "A change as the Activity list shows it (the module's docstring): its status and the code that said \"not\napplied\", the state of its record (`unreadable`, `missing`: then everything the record holds is null), who proposed\nand applied it, why, the first lines of its net effect and how many more, how many reconciled balances it breaks\n(null: its plan was not checked), how many entries it added (null: none listed), and whether a person reviewed it\n(null: cannot be told).",
+            "properties": {
+              "change_id": {
+                "title": "Change Id",
+                "type": "string"
+              },
+              "status": {
+                "enum": [
+                  "queued",
+                  "pending",
+                  "applied",
+                  "not_applied",
+                  "unknown"
+                ],
+                "title": "Status",
+                "type": "string"
+              },
+              "code": {
+                "anyOf": [
+                  {
+                    "type": "string",
+                    "x-ft-type": "UntrustedText"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "title": "Code"
+              },
+              "record": {
+                "enum": [
+                  "readable",
+                  "unreadable",
+                  "missing"
+                ],
+                "title": "Record",
+                "type": "string"
+              },
+              "proposer": {
+                "anyOf": [
+                  {
+                    "$ref": "#/$defs/Party"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              },
+              "applier": {
+                "anyOf": [
+                  {
+                    "$ref": "#/$defs/Party"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              },
+              "reason": {
+                "anyOf": [
+                  {
+                    "type": "string",
+                    "x-ft-type": "UntrustedText"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "title": "Reason"
+              },
+              "summary": {
+                "anyOf": [
+                  {
+                    "type": "string",
+                    "x-ft-type": "UntrustedText"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "title": "Summary"
+              },
+              "net_effect": {
+                "items": {
+                  "$ref": "#/$defs/RecordedDelta"
+                },
+                "title": "Net Effect",
+                "type": "array"
+              },
+              "net_effect_more": {
+                "title": "Net Effect More",
+                "type": "integer"
+              },
+              "breaks_reconciled": {
+                "anyOf": [
+                  {
+                    "type": "integer"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "title": "Breaks Reconciled"
+              },
+              "entries": {
+                "anyOf": [
+                  {
+                    "type": "integer"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "title": "Entries"
+              },
+              "reviewed": {
+                "anyOf": [
+                  {
+                    "type": "boolean"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "title": "Reviewed"
+              }
+            },
+            "required": [
+              "change_id",
+              "status",
+              "code",
+              "record",
+              "proposer",
+              "applier",
+              "reason",
+              "summary",
+              "net_effect",
+              "net_effect_more",
+              "breaks_reconciled",
+              "entries",
+              "reviewed"
+            ],
+            "title": "ListedChange",
+            "type": "object"
+          },
+          "OutsideChange": {
+            "additionalProperties": false,
+            "description": "An \"Outside change, no Undo\" row (derived from the sha chain, never written): the files, the change it was found\nat, and whether a change whose record cannot be read lies between (then that change may be the difference).",
+            "properties": {
+              "files": {
+                "items": {
+                  "$ref": "#/$defs/OutsideFile"
+                },
+                "title": "Files",
+                "type": "array"
+              },
+              "next_change": {
+                "title": "Next Change",
+                "type": "string"
+              },
+              "uncertain": {
+                "title": "Uncertain",
+                "type": "boolean"
+              }
+            },
+            "required": [
+              "files",
+              "next_change",
+              "uncertain"
+            ],
+            "title": "OutsideChange",
+            "type": "object"
+          },
+          "OutsideFile": {
+            "additionalProperties": false,
+            "description": "A file changed outside Finzytrack, and the change that last left it as expected.",
+            "properties": {
+              "path": {
+                "title": "Path",
+                "type": "string",
+                "x-ft-type": "UntrustedText"
+              },
+              "last_change": {
+                "title": "Last Change",
+                "type": "string"
+              }
+            },
+            "required": [
+              "path",
+              "last_change"
+            ],
+            "title": "OutsideFile",
+            "type": "object"
+          },
+          "Party": {
+            "additionalProperties": false,
+            "description": "Who proposed or applied a change: the window, an outside agent or the assistant, with its name as it claimed it\nand its conversation, if any.",
+            "properties": {
+              "kind": {
+                "enum": [
+                  "window",
+                  "agent",
+                  "assistant"
+                ],
+                "title": "Kind",
+                "type": "string"
+              },
+              "client": {
+                "anyOf": [
+                  {
+                    "type": "string",
+                    "x-ft-type": "UntrustedText"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "title": "Client"
+              },
+              "conversation": {
+                "anyOf": [
+                  {
+                    "type": "string",
+                    "x-ft-type": "UntrustedText"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "title": "Conversation"
+              }
+            },
+            "required": [
+              "kind",
+              "client",
+              "conversation"
+            ],
+            "title": "Party",
+            "type": "object"
+          },
+          "RecordedDelta": {
+            "additionalProperties": false,
+            "description": "How much one balance moved, as the record holds it (its commodity untrusted).",
+            "properties": {
+              "account": {
+                "title": "Account",
+                "type": "string",
+                "x-ft-type": "UntrustedText"
+              },
+              "commodity": {
+                "title": "Commodity",
+                "type": "string",
+                "x-ft-type": "UntrustedText"
+              },
+              "delta": {
+                "title": "Delta",
+                "type": "string",
+                "x-ft-type": "Money"
+              }
+            },
+            "required": [
+              "account",
+              "commodity",
+              "delta"
+            ],
+            "title": "RecordedDelta",
+            "type": "object"
+          }
+        },
+        "properties": {
+          "items": {
+            "items": {
+              "$ref": "#/$defs/ActivityRow"
+            },
+            "title": "Items",
+            "type": "array"
+          },
+          "next_cursor": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Next Cursor"
+          },
+          "prev_cursor": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Prev Cursor"
+          },
+          "total": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Total"
+          }
+        },
+        "required": [
+          "items",
+          "next_cursor",
+          "prev_cursor",
+          "total"
+        ],
+        "title": "Page[ActivityRow]",
+        "type": "object"
+      },
+      "errors": [
+        "CURSOR_MISMATCH",
+        "CURSOR_STALE",
+        "INTERNAL",
+        "MIRROR_UNAVAILABLE",
+        "TRAIL_UNREADABLE",
+        "VALIDATION_FAILED",
+        "WORKSPACE_NOT_OPEN",
+        "WORKSPACE_UNKNOWN"
+      ],
+      "description": "List the changes applied to the ledger, newest first, a page at a time: each with its status, who proposed and applied it, why and its net effect, and rows for files changed outside Finzytrack. Filter by account, time, client, reviewed, or an entry's content_hash or key_digest (every change that names it)."
     },
     {
       "name": "ledger.errors",

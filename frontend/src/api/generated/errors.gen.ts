@@ -43,6 +43,7 @@ export const serverErrorClasses = {
   ROUTE_NOT_FOUND: 'not_found',
   SWITCH_BROKEN: 'conflict',
   TRAIL_UNAVAILABLE: 'unavailable',
+  TRAIL_UNREADABLE: 'unavailable',
   UNPROMOTED_MUTATOR_ON_REAL_LEDGER: 'forbidden',
   VALIDATION_FAILED: 'invalid',
   WORKSPACE_NOT_OPEN: 'conflict',

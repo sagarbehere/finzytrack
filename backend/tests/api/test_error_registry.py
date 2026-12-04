@@ -160,6 +160,7 @@ def test_the_codes_of_architecture_6_1_this_slice_raises_have_their_classes() ->
         "AGENT_APPLY_NOT_YET": ErrorClass.FORBIDDEN,
         "TRAIL_UNAVAILABLE": ErrorClass.UNAVAILABLE,  # S0238: the trail's pending record could not be written
         "CHANGE_NOT_FOUND": ErrorClass.NOT_FOUND,  # S0238 round 1 (F2): no record of an id not issued here
+        "TRAIL_UNREADABLE": ErrorClass.UNAVAILABLE,  # S0240: the trail's folder could not be opened or listed
         "BUSY": ErrorClass.UNAVAILABLE,
         "INTERNAL": ErrorClass.INTERNAL,
     }
@@ -207,6 +208,7 @@ def test_not_ready_is_retryable_and_the_others_are_not() -> None:
         "MIRROR_UNAVAILABLE",  # S0204: a read that got nothing just now (BL-0126: "try again", never a rebuild)
         "CURSOR_STALE",  # S0228: read on from its `restart_cursor` (shared-layer §5; S0230, T2)
         "BUSY",  # S0232: once one of the agents' calls in flight has ended (shared-layer §4.2)
+        "TRAIL_UNREADABLE",  # S0240: a read of the activity folder that failed just now (a descriptor, an I/O error)
     }
     assert {s.code for s in specs() if s.retryable} == retryable
 

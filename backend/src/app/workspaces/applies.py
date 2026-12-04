@@ -36,6 +36,16 @@ were never written, a folder moved to another machine): `CHANGE_NOT_FOUND`, neve
 (or a folder that cannot be opened) is `unknown`, never "no record" (round 1, V1; `trail_files`). BL-0410's trim must
 keep this rule: a trimmed change is "not found", never "not applied".
 
+**The list** (`WorkspaceApplies.listed`, `changes.list`; S0240, BL-0409): every change the trail's scan finds, each
+read with this session's memory and given its status by the same rule (`_status_of`, so `changes.list` and
+`changes.get` never disagree), with what Activity shows and finds it by (`Summary`). The memory is read after the
+change's records here (the scan reads them first); that cannot move a status backwards: a record read before its job
+ended reads `pending` (the job is in memory) or, once the job has ended, the memory's status; only an outcome record
+on disk is preferred to it. Every change keeps its own state when its records cannot be read (`record`: `unreadable`
+for a pending record that cannot be read, `missing` for an outcome with no pending record); a trail whose folder cannot
+be read is `TRAIL_UNREADABLE`, never an empty list. A change whose files were both gone by the time they were read is
+no longer in the trail and is not listed.
+
 **Stated limits:** the window waits for the save (a caller that leaves does not stop it: the outcome is recorded and
 `changes.get` tells it). The memory holds the changes in flight and the last `MAX_ENDED` ended ones (ids, a status and
 a code each): an ended change forgotten is answered from its records.
@@ -46,10 +56,12 @@ from __future__ import annotations
 import threading
 from collections.abc import Callable
 from dataclasses import dataclass
+from datetime import datetime
 from pathlib import Path
 from typing import Final, Literal
 
 from app.domain.errors import DomainError
+from app.platform.engine import PreviewDelta
 from app.platform.engine_jobs.rebuild import rebuild_submitter
 from app.platform.engine_jobs.save import NotDone, Saved, new_job_name, save_spec, save_work
 from app.platform.engine_jobs.scheduler import Done, Failed, JobContext, WorkResult
@@ -60,10 +72,12 @@ from app.platform.trail import (
     OutcomeRecord,
     PendingRecord,
     RecordedFile,
+    ScannedChange,
     Settled,
     TrailRead,
     TrailStore,
     TrailUnavailableError,
+    Unreadable,
     accounts_of,
 )
 from app.workspaces.open_record import OpenedLedger
@@ -82,8 +96,13 @@ __all__ = [
     "Applied",
     "ChangeMemory",
     "ChangeStatus",
+    "FileChange",
+    "Listed",
+    "RecordState",
     "Status",
+    "Summary",
     "WorkspaceApplies",
+    "listed_of",
     "no_mark",
     "settled_of",
 ]
@@ -111,6 +130,98 @@ class ChangeStatus:
     status: Status
     code: str | None
     record: PendingRecord | None
+
+
+type RecordState = Literal["readable", "unreadable", "missing"]
+
+
+@dataclass(frozen=True, slots=True)
+class FileChange:
+    """A file a change wrote: its path as the record names it, the SHA-256 of its bytes before and after."""
+
+    path: str
+    pre_sha: str
+    post_sha: str
+
+
+@dataclass(frozen=True, slots=True)
+class Summary:
+    """What the Activity list shows of a readable pending record and finds it by (shared-layer §6, D3): its time, who
+    proposed and applied it, why, the accounts and the net effect, how many reconciled balances it breaks (None: its
+    plan was not checked), how many entries it added (None: its operation lists none), each entry's key digest and
+    content hash, and each file's hashes (the sha chain of the outside rows). No splice and no entry is kept."""
+
+    at: datetime
+    proposer: PlanCaller
+    applier: PlanCaller
+    reason: str | None
+    summary: str
+    accounts: tuple[str, ...]
+    net_effect: tuple[PreviewDelta, ...]
+    breaks: int | None
+    entries: int | None
+    digests: frozenset[str]
+    files: tuple[FileChange, ...]
+
+
+@dataclass(frozen=True, slots=True)
+class Listed:
+    """One change of the trail as `changes.list` reads it: its status by the module's rule (and the code that said
+    "not applied"), the state of its record, its time (the pending record's, else the outcome's; None when neither can
+    be read), the time it is ordered by (that, else its record file's), its review marker (`ScannedChange.reviewed`),
+    and its summary when the pending record reads."""
+
+    change_id: str
+    status: Status
+    code: str | None
+    record: RecordState
+    at: datetime | None
+    order: datetime | None
+    marker: bool | None
+    summary: Summary | None
+
+
+def _summary(r: PendingRecord) -> Summary:
+    digests: set[str] = set()
+    for e in r.entries or ():
+        digests.add(e.key_digest)
+        if e.content_hash is not None:
+            digests.add(e.content_hash)
+    return Summary(
+        at=r.at,
+        proposer=r.proposer,
+        applier=r.applier,
+        reason=r.reason,
+        summary=r.summary,
+        accounts=r.accounts,
+        net_effect=r.net_effect,
+        breaks=None if r.breaks_reconciled is None else len(r.breaks_reconciled),
+        entries=None if r.entries is None else len(r.entries),
+        digests=frozenset(digests),
+        files=tuple(FileChange(f.path, f.pre_sha, f.post_sha) for f in r.files),
+    )
+
+
+def listed_of(c: ScannedChange, seen: tuple[Phase, Settled | None, str | None] | None) -> Listed | None:
+    """The change `c` as the list shows it, with this session's memory of it (`seen`); None when neither of its
+    records was there any more (no longer in the trail)."""
+    known = _status_of(c.change_id, seen, TrailRead(c.pending, c.outcome))
+    if known is None or (c.pending is None and c.outcome is None):
+        return None
+    pending = c.pending if isinstance(c.pending, PendingRecord) else None
+    outcome = c.outcome if isinstance(c.outcome, OutcomeRecord) else None
+    record: RecordState = "readable" if pending is not None else "missing" if c.pending is None else "unreadable"
+    at = pending.at if pending is not None else outcome.at if outcome is not None else None
+    return Listed(
+        c.change_id,
+        known.status,
+        known.code,
+        record,
+        at,
+        at if at is not None else c.modified,
+        c.reviewed,
+        None if pending is None else _summary(pending),
+    )
 
 
 @dataclass(slots=True)
@@ -274,6 +385,19 @@ class WorkspaceApplies:
         read = self.trail.read(key, change_id)
         known = _status_of(change_id, seen, read)
         return error(ErrorCode.CHANGE_NOT_FOUND) if known is None else known
+
+    def listed(self, key: str) -> tuple[Listed, ...] | DomainError:
+        """`changes.list`: every change of the workspace's trail with its status (the module's docstring), in change
+        id order, or `TRAIL_UNREADABLE` when the trail's folder cannot be read. Blocking file reads: a worker thread."""
+        memory = self.memory
+
+        def keep(c: ScannedChange) -> Listed | None:
+            return listed_of(c, memory.get(key, c.change_id))
+
+        scanned = self.trail.scan(key, keep)
+        if isinstance(scanned, Unreadable):
+            return error(ErrorCode.TRAIL_UNREADABLE)
+        return tuple(row for row in scanned if row is not None)
 
     def _never_started(self, key: str, plan_id: str, change_id: str) -> None:
         if self.memory.forget_if_queued(key, change_id):

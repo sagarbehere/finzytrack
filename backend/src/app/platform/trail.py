@@ -31,7 +31,7 @@ from __future__ import annotations
 import datetime as dt
 import json
 import re
-from collections.abc import Mapping
+from collections.abc import Callable, Mapping
 from dataclasses import dataclass
 from datetime import datetime
 from decimal import Decimal
@@ -49,6 +49,7 @@ __all__ = [
     "OutcomeRecord",
     "PendingRecord",
     "RecordedFile",
+    "ScannedChange",
     "Settled",
     "TrailRead",
     "TrailStore",
@@ -163,6 +164,21 @@ class TrailRead:
     outcome: OutcomeRecord | Unreadable | None
 
 
+@dataclass(frozen=True, slots=True)
+class ScannedChange:
+    """One change the trail's scan found (S0240, `changes.list`): a change id with at least one record file, each
+    record as `TrailRead` holds it; `reviewed`, its review marker (`<change_id>.reviewed`, shared-layer §3.2): True
+    when it is there as a file, False when it is not there, None when the name holds something else or cannot be told;
+    `modified`, the modification time of its pending record's file (else its outcome's), the order of a record that
+    cannot be read (None when no time could be read)."""
+
+    change_id: str
+    pending: PendingRecord | Unreadable | None
+    outcome: OutcomeRecord | Unreadable | None
+    reviewed: bool | None
+    modified: datetime | None
+
+
 class TrailStore(Protocol):
     """The trail's port (shared-layer §2.2: `platform/trail.py`); the adapter is `trail_files.TrailFiles`."""
 
@@ -176,6 +192,12 @@ class TrailStore(Protocol):
 
     def read(self, workspace: str, change_id: str) -> TrailRead:
         """The change's records as they are on disk now (never raises for a record: `Unreadable`)."""
+        ...
+
+    def scan[T](self, workspace: str, keep: Callable[[ScannedChange], T]) -> tuple[T, ...] | Unreadable:
+        """Every change of the workspace's trail, each handed to `keep` as it is read (so only what `keep` answers is
+        held: one record's bytes at a time), in change id order; `()` when the trail has no folder; `Unreadable` when
+        a folder that is there cannot be opened or listed (S0240: never a shorter list, S0238 round 1's V1)."""
         ...
 
 

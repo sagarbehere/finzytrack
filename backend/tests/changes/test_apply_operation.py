@@ -10,6 +10,7 @@ caller's input refused, before any file is read.
 
 from __future__ import annotations
 
+import dataclasses
 import json
 from dataclasses import dataclass, field
 from datetime import UTC, datetime
@@ -18,15 +19,17 @@ from typing import Any
 
 import pytest
 
-from app.changes.operations import ChangeAnswer
+from app.changes.operations import AGENT_MAX_ENTRIES, AGENT_MAX_ENTRY_BYTES, ChangeAnswer
 from app.domain.errors import DomainError
+from app.platform.engine import PreviewEntry
 from app.platform.errors import ErrorCode, error
 from app.platform.plans import PlanCaller
-from app.workspaces.applies import Applied, ChangeStatus
+from app.workspaces.applies import Applied, ChangeStatus, Listed
 from app.workspaces.containers import WorkspaceContainer
 from app.workspaces.open_record import OpenedLedger
 from tests.api.support import body, client, create_app
-from tests.platform.test_trail import pending
+from tests.mcp.support import Agent, data_of
+from tests.platform.test_trail import ENTRY, pending
 from tests.transactions.support import K, Rig, refusal
 
 pytestmark = [pytest.mark.op("changes.apply"), pytest.mark.op("changes.get"), pytest.mark.inv("INV-13")]
@@ -58,6 +61,9 @@ class FakeApplies:
     def status(self, key: str, change_id: str) -> ChangeStatus | DomainError:
         self.asked.append((key, change_id))
         return self.state
+
+    def listed(self, key: str) -> tuple[Listed, ...] | DomainError:  # pragma: no cover (`test_list_operation.py`)
+        raise AssertionError
 
 
 class ChangesRig(Rig):
@@ -225,3 +231,82 @@ def test_get_of_a_change_this_workspace_has_no_record_of_is_not_found(rig: Chang
     err = body(r)["error"]
     assert (r.status_code, err["code"], err["retryable"]) == (404, "CHANGE_NOT_FOUND", False)
     assert err["message"] == "This workspace has no record of that change."
+
+
+# -- S0240 (SR3-1, BL-0409): a change's entries in an agent's answer are capped and paged -----------------------------
+
+
+def agent_get(rig: ChangesRig, **args: Any) -> Any:
+    rig.container.agents = True
+    return data_of(Agent(create_app(lambda: rig.container, routers=())).call("changes_get", {"workspace": K, **args}))
+
+
+def entries(n: int, narration: str = "Dinner") -> tuple[PreviewEntry, ...]:
+    return tuple(dataclasses.replace(ENTRY, narration=f"{narration} {i}") for i in range(n))
+
+
+def test_an_agent_gets_at_most_the_entry_cap_and_where_to_read_on(rig: ChangesRig) -> None:
+    rig.applies.state = ChangeStatus(CID, "applied", None, pending(entries=entries(AGENT_MAX_ENTRIES + 50)))
+    change = agent_get(rig, change_id=CID)["change"]
+    assert len(change["entries"]) == AGENT_MAX_ENTRIES
+    assert change["entries"][0]["narration"] == {"untrusted": "Dinner 0"}
+    assert (change["entries_total"], change["entries_next"], change["entries_truncated"]) == (
+        AGENT_MAX_ENTRIES + 50,
+        AGENT_MAX_ENTRIES,
+        "entries",
+    )
+    rest = agent_get(rig, change_id=CID, entry_offset=AGENT_MAX_ENTRIES)["change"]
+    assert [e["narration"]["untrusted"] for e in rest["entries"]] == [
+        f"Dinner {i}" for i in range(AGENT_MAX_ENTRIES, AGENT_MAX_ENTRIES + 50)
+    ]
+    assert (rest["entries_next"], rest["entries_truncated"]) == (None, None)
+
+
+def test_an_agent_gets_at_most_the_byte_cap_of_entries(rig: ChangesRig) -> None:
+    wide = "x" * (AGENT_MAX_ENTRY_BYTES // 4)
+    rig.applies.state = ChangeStatus(CID, "applied", None, pending(entries=entries(6, wide)))
+    change = agent_get(rig, change_id=CID)["change"]
+    assert 1 <= len(change["entries"]) < 4
+    assert change["entries_truncated"] == "bytes"
+    assert change["entries_next"] == len(change["entries"])
+    assert change["entries_total"] == 6
+
+
+def test_an_entry_over_the_byte_cap_alone_is_not_answered_to_an_agent_and_is_passed(rig: ChangesRig) -> None:
+    huge = "x" * (AGENT_MAX_ENTRY_BYTES + 1)
+    rig.applies.state = ChangeStatus(CID, "applied", None, pending(entries=(*entries(1, huge), *entries(1))))
+    change = agent_get(rig, change_id=CID)["change"]
+    assert change["entries"] == []
+    assert (change["entries_total"], change["entries_next"], change["entries_truncated"]) == (2, 1, "bytes")
+    after = agent_get(rig, change_id=CID, entry_offset=1)["change"]
+    assert len(after["entries"]) == 1
+    assert (after["entries_next"], after["entries_truncated"]) == (None, None)
+
+
+def test_the_window_gets_every_entry(rig: ChangesRig) -> None:
+    rig.applies.state = ChangeStatus(CID, "applied", None, pending(entries=entries(AGENT_MAX_ENTRIES + 50)))
+    change = rig.get("changes.get", change_id=CID)["data"]["change"]
+    assert len(change["entries"]) == AGENT_MAX_ENTRIES + 50
+    assert (change["entries_total"], change["entries_next"], change["entries_truncated"]) == (
+        AGENT_MAX_ENTRIES + 50,
+        None,
+        None,
+    )
+    tail = rig.get("changes.get", change_id=CID, entry_offset=AGENT_MAX_ENTRIES + 49)["data"]["change"]
+    assert len(tail["entries"]) == 1
+
+
+def test_an_offset_past_the_end_answers_no_entry_and_a_change_with_no_entry_list_says_null(rig: ChangesRig) -> None:
+    rig.applies.state = ChangeStatus(CID, "applied", None, pending())
+    change = rig.get("changes.get", change_id=CID, entry_offset=5)["data"]["change"]
+    assert (change["entries"], change["entries_total"], change["entries_next"]) == ([], 1, None)
+    rig.applies.state = ChangeStatus(CID, "applied", None, pending(entries=None))
+    change = agent_get(rig, change_id=CID)["change"]
+    assert (change["entries"], change["entries_total"], change["entries_next"]) == (None, None, None)
+
+
+@pytest.mark.parametrize("bad", [-1, "x", 10**9])
+def test_an_entry_offset_outside_the_contract_is_refused_before_any_read(rig: ChangesRig, bad: Any) -> None:
+    status, code, _ = refusal(rig.request("changes.get", change_id=CID, entry_offset=bad))
+    assert (status, code) == (422, "VALIDATION_FAILED")
+    assert rig.applies.asked == []

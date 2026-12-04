@@ -35,6 +35,9 @@ export const operations = {
   '/api/w/{ws}/ops/changes.get': {
     get: { scope: 'ledger', writes: 'none' },
   },
+  '/api/w/{ws}/ops/changes.list': {
+    get: { scope: 'ledger', writes: 'none' },
+  },
   '/api/w/{ws}/ops/ledger.errors': {
     get: { scope: 'ledger', writes: 'none' },
   },

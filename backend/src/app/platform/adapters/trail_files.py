@@ -21,6 +21,14 @@ that keeps a record from being read is `Unreadable` (S0238 round 1, V1; INV-22):
 permission taken away, no descriptor left, an I/O error, the app folder replaced) both records are; at a record (a
 link, a FIFO, a folder, a file over `MAX_RECORD_BYTES`, an error) that record is.
 
+**The scan** (S0240, `changes.list`): the activity folder opened as the reader does, its names listed once
+(`FileCalls.listdir`), then each change's records read one at a time and handed to the caller's `keep`, so only what it
+keeps is held. A change is a valid change id with `.pending.json` or `.outcome.json`; its marker `.reviewed` is told by
+`lstat` (a file: reviewed; another kind or an error: cannot tell). A missing folder is an empty trail; a folder that is
+there but cannot be opened or listed is `Unreadable` (V1's rule: never a shorter list). Names of other shapes are not
+changes (Finzytrack alone writes here, ADR-0062: a stated limit). A record file's modification time orders a record
+that cannot be read.
+
 **Names:** the key and the change id must pass `trail.valid_name` before any file call (else the write refuses and the
 read answers no record): no request's id names another path.
 
@@ -42,6 +50,7 @@ import stat
 import sys
 from collections.abc import Callable
 from dataclasses import dataclass, field
+from datetime import UTC, datetime
 from typing import Final
 
 from app.platform.adapters.app_folder import AppFolder, full_sync
@@ -51,6 +60,7 @@ from app.platform.trail import (
     MAX_RECORD_BYTES,
     OutcomeRecord,
     PendingRecord,
+    ScannedChange,
     TrailRead,
     TrailUnavailableError,
     Unreadable,
@@ -61,20 +71,27 @@ from app.platform.trail import (
     valid_name,
 )
 
-__all__ = ["ACTIVITY", "LOCAL", "FileCalls", "TrailFiles", "outcome_name", "pending_name"]
+__all__ = ["ACTIVITY", "LOCAL", "FileCalls", "TrailFiles", "marker_name", "outcome_name", "pending_name"]
 
 LOCAL: Final = "local"
 ACTIVITY: Final = "activity"
 FILE_MODE: Final = 0o600
 FOLDER_MODE: Final = 0o700
+PENDING: Final = ".pending.json"
+OUTCOME: Final = ".outcome.json"
+MARKER: Final = ".reviewed"
 
 
 def pending_name(change_id: str) -> str:
-    return f"{change_id}.pending.json"
+    return f"{change_id}{PENDING}"
 
 
 def outcome_name(change_id: str) -> str:
-    return f"{change_id}.outcome.json"
+    return f"{change_id}{OUTCOME}"
+
+
+def marker_name(change_id: str) -> str:
+    return f"{change_id}{MARKER}"
 
 
 def _decoded(change_id: str, pending: bytes | Unreadable | None, outcome: bytes | Unreadable | None) -> TrailRead:
@@ -99,6 +116,7 @@ class FileCalls:
     write: Callable[[int, memoryview], int] = os.write
     sync: Callable[[int], None] = full_sync
     unlink: Callable[..., None] = os.unlink
+    listdir: Callable[[int], list[str]] = os.listdir
 
 
 def _errno_name(e: OSError) -> str:
@@ -131,11 +149,41 @@ class TrailFiles:
         if folder is None:
             return TrailRead(None, None)  # a folder of the three is missing: this trail holds no record
         try:
-            pending = _read(folder, pending_name(change_id))
-            outcome = _read(folder, outcome_name(change_id))
+            pending, _ = _read(folder, pending_name(change_id))
+            outcome, _ = _read(folder, outcome_name(change_id))
         finally:
             os.close(folder)
         return _decoded(change_id, pending, outcome)
+
+    def scan[T](self, workspace: str, keep: Callable[[ScannedChange], T]) -> tuple[T, ...] | Unreadable:
+        """Every change of the trail, each handed to `keep` (the module's docstring)."""
+        if sys.platform == "win32" or not valid_name(workspace):
+            return ()  # BL-0407: no trail on Windows; a key outside the name rule names no folder
+        try:
+            folder = self._activity(workspace, make=False)
+        except OSError:
+            return Unreadable()  # a folder that is there but cannot be opened hides its changes (V1)
+        if folder is None:
+            return ()  # a folder of the three is missing: this trail holds no change
+        try:
+            try:
+                names = frozenset(self.calls.listdir(folder))
+            except OSError:
+                return Unreadable()  # never a shorter list
+            kept: list[T] = []
+            for change_id in _changes(names):
+                pending, at_p = (
+                    _read(folder, pending_name(change_id)) if pending_name(change_id) in names else (None, None)
+                )
+                outcome, at_o = (
+                    _read(folder, outcome_name(change_id)) if outcome_name(change_id) in names else (None, None)
+                )
+                reviewed = _marker(folder, marker_name(change_id)) if marker_name(change_id) in names else False
+                read = _decoded(change_id, pending, outcome)
+                kept.append(keep(ScannedChange(change_id, read.pending, read.outcome, reviewed, at_p or at_o)))
+            return tuple(kept)
+        finally:
+            os.close(folder)
 
     # -- the writer ---------------------------------------------------------------------------------------------------
 
@@ -216,19 +264,48 @@ class TrailFiles:
                     os.close(held)
 
 
-def _read(folder: int, name: str) -> bytes | Unreadable | None:
+def _changes(names: frozenset[str]) -> list[str]:
+    """The change ids of the listed names: a valid id with a pending or an outcome record (a marker alone is none)."""
+    ids: set[str] = set()
+    for name in names:
+        for suffix in (PENDING, OUTCOME):
+            if name.endswith(suffix) and valid_name(name[: -len(suffix)]):
+                ids.add(name[: -len(suffix)])
+    return sorted(ids)
+
+
+def _marker(folder: int, name: str) -> bool | None:
+    """A listed review marker: a regular file is "reviewed"; anything else at the name, or an error, cannot be told."""
+    try:
+        st = os.stat(name, dir_fd=folder, follow_symlinks=False)
+    except FileNotFoundError:
+        return False  # gone since the listing
+    except OSError:
+        return None
+    return True if stat.S_ISREG(st.st_mode) else None
+
+
+def _modified(st: os.stat_result) -> datetime:
+    ns = st.st_mtime_ns
+    return datetime.fromtimestamp(ns // 1_000_000_000, UTC).replace(microsecond=(ns // 1000) % 1_000_000)
+
+
+def _read(folder: int, name: str) -> tuple[bytes | Unreadable | None, datetime | None]:
+    """The bytes at `name` (None: not there; `Unreadable`: the module's docstring) and the file's modification time
+    when it could be read."""
     if sys.platform == "win32":  # pragma: no cover (POSIX only: `read` answers no record on Windows, BL-0407)
         raise NotOnWindowsError
     try:
         fd = os.open(name, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK | os.O_CLOEXEC, dir_fd=folder)
     except FileNotFoundError:
-        return None
+        return None, None
     except OSError:
-        return Unreadable()  # a link at the name (`ELOOP`), a folder we may not read: never followed
+        return Unreadable(), None  # a link at the name (`ELOOP`), a folder we may not read: never followed
     try:
         st = os.fstat(fd)
+        when = _modified(st)
         if not stat.S_ISREG(st.st_mode) or st.st_size > MAX_RECORD_BYTES:
-            return Unreadable()
+            return Unreadable(), when
         chunks: list[bytes] = []
         left = MAX_RECORD_BYTES + 1
         while left > 0:
@@ -238,8 +315,8 @@ def _read(folder: int, name: str) -> bytes | Unreadable | None:
             chunks.append(chunk)
             left -= len(chunk)
         data = b"".join(chunks)
-        return Unreadable() if len(data) > MAX_RECORD_BYTES else data
+        return (Unreadable() if len(data) > MAX_RECORD_BYTES else data), when
     except OSError:
-        return Unreadable()
+        return Unreadable(), None
     finally:
         os.close(fd)

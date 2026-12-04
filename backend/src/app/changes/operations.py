@@ -19,8 +19,26 @@
   `UntrustedText` (the ledger's, the caller's, or a file another program could have written), so agents get it
   wrapped.
 
-Both name the `ledger_version` of the generation the call pinned at its start (`OpContext.read()`); the apply's save is
-checked against the plan's own generation inside its job.
+- **`changes.get`'s entries for agents** (S0240, SR3-1, BL-0409): an AI caller's answer holds at most
+  `AGENT_MAX_ENTRIES` entries and at most `AGENT_MAX_ENTRY_BYTES` of them as JSON, from `entry_offset` (the window
+  gets every entry from it), and says `entries_total`, `entries_next` (the offset to ask next; null at the end) and
+  `entries_truncated` (`entries` or `bytes`). An entry larger than the byte cap by itself is not answered to an agent:
+  `bytes`, and `entries_next` passes it (the Activity page shows it). The status and the rest of the record are always
+  answered; they are bounded by the ledger's own texts (BL-0393's class).
+- **`changes.list`** (S0240, BL-0409; shared-layer §3.2 "Finding changes", §6 Activity): the trail's changes newest
+  first, a page at a time (`app.changes.activity`: the order, the filters, the derived outside rows, the keyset), each
+  with its status by `changes.get`'s rule, its time, proposer → applier, why, the first `MAX_ROW_DELTAS` of its net
+  effect with the count of the rest, the guard flag (how many reconciled balances it breaks; null when its plan was
+  not checked), its entries' count and `reviewed`; a change whose record cannot be read is its own row (`record`:
+  `unreadable` or `missing`, its status `unknown` unless an outcome says otherwise) under every filter; a trail that
+  cannot be read is `TRAIL_UNREADABLE`. Cursors are bound to the filters and the pinned generation as every list's
+  (`app.ops.paging`), and `total` counts the rows the filters select. Every ledger and caller text is `UntrustedText`.
+  Filters: `account` (`account_match` exact or subtree), `since`/`until` (aware times; the trail's time is an instant,
+  so a civil date would need a zone: the window turns the user's day into instants), `client`, `reviewed`, `entry` (a
+  `content_hash` or `key_digest`: every change that names it).
+
+Every operation here names the `ledger_version` of the generation the call pinned at its start (`OpContext.read()`);
+the apply's save is checked against the plan's own generation inside its job.
 """
 
 from __future__ import annotations
@@ -28,27 +46,39 @@ from __future__ import annotations
 from datetime import datetime
 from typing import Any, Final, Literal
 
-from pydantic import BaseModel, Field
+from pydantic import AwareDatetime, BaseModel, Field
 
+from app.changes import activity
 from app.domain.errors import DomainError
 from app.ops.context import OpContext
 from app.ops.fields import CivilDate, Money, Untrusted
 from app.ops.op import Op
-from app.platform.errors import ErrorCode
+from app.ops.paging import MAX_CURSOR_CHARS, Cursor, Page, PageInput, decode_cursor, encode_cursor, filters_digest
+from app.platform.engine import PreviewEntry
+from app.platform.errors import ErrorCode, error
 from app.platform.plans import PlanCaller
 from app.platform.trail import CHANGE_ID_PATTERN, PendingRecord
-from app.workspaces.applies import ChangeStatus
+from app.workspaces.applies import ChangeStatus, Listed
 
 __all__ = [
+    "AGENT_MAX_ENTRIES",
+    "AGENT_MAX_ENTRY_BYTES",
     "APPLY",
     "GET",
+    "LIST",
+    "MAX_ROW_DELTAS",
     "OPERATIONS",
+    "ActivityRow",
     "Applied",
     "ApplyInput",
     "ChangeAnswer",
     "ChangeRecord",
     "ChangedFile",
     "GetChange",
+    "ListChanges",
+    "ListedChange",
+    "OutsideChange",
+    "OutsideFile",
     "Party",
     "RecordedBreak",
     "RecordedDelta",
@@ -58,6 +88,15 @@ __all__ = [
 
 MAX_KEYS: Final = 1000
 STATUS = Literal["queued", "pending", "applied", "not_applied", "unknown"]
+LIST_NAME: Final = "changes.list"
+MAX_ROW_DELTAS: Final = 20
+"""The most net-effect lines a list row holds (D2's strip shows the largest few); `net_effect_more` counts the rest."""
+AGENT_MAX_ENTRIES: Final = 100
+"""The most entries of a change an AI caller's `changes.get` answers (S0240, SR3-1; `query.sql`'s caps, S0232)."""
+AGENT_MAX_ENTRY_BYTES: Final = 1024 * 1024
+"""The most bytes of entries, as JSON, an AI caller's `changes.get` answers (S0240, SR3-1)."""
+MAX_ENTRY_OFFSET: Final = 1_000_000
+MAX_FILTER_TEXT: Final = 1024
 
 
 class ApplyInput(BaseModel, frozen=True, extra="forbid"):
@@ -77,9 +116,11 @@ class Applied(BaseModel, frozen=True, extra="forbid"):
 
 
 class GetChange(BaseModel, frozen=True, extra="forbid"):
-    """A change's id, as `changes.apply` answered it."""
+    """A change's id, as `changes.apply` answered it, and the first of its entries to answer (S0240: an agent reads a
+    large change's entries a part at a time, from `entries_next`)."""
 
     change_id: str = Field(pattern=CHANGE_ID_PATTERN)
+    entry_offset: int = Field(default=0, ge=0, le=MAX_ENTRY_OFFSET)
 
 
 class Party(BaseModel, frozen=True, extra="forbid"):
@@ -156,6 +197,9 @@ class ChangeRecord(BaseModel, frozen=True, extra="forbid"):
     mutator: Untrusted
     files: list[ChangedFile]
     entries: list[RecordedEntry] | None
+    entries_total: int | None
+    entries_next: int | None
+    entries_truncated: Literal["entries", "bytes"] | None
     accounts: list[Untrusted]
     net_effect: list[RecordedDelta]
     acknowledged_error_keys: list[Untrusted]
@@ -178,7 +222,49 @@ def _party(c: PlanCaller) -> Party:
     return Party(kind=c.kind, client=c.client, conversation=c.conversation)
 
 
-def record_of(r: PendingRecord) -> ChangeRecord:
+def _entry(e: PreviewEntry) -> RecordedEntry:
+    return RecordedEntry(
+        change="added",
+        key_digest=e.key_digest,
+        content_hash=e.content_hash,
+        date=e.date,
+        flag=e.flag,
+        payee=e.payee,
+        narration=e.narration,
+        tags=list(e.tags),
+        links=list(e.links),
+        postings=[RecordedPosting(account=p.account, amount=p.amount, commodity=p.commodity) for p in e.postings],
+    )
+
+
+type Truncated = Literal["entries", "bytes"] | None
+
+
+def entries_of(
+    entries: tuple[PreviewEntry, ...], offset: int, *, capped: bool
+) -> tuple[list[RecordedEntry], int | None, Truncated]:
+    """The entries from `offset`, the offset to read on from (None at the end) and why the part ended early: every one
+    for the window; for an AI caller at most `AGENT_MAX_ENTRIES` and `AGENT_MAX_ENTRY_BYTES` of JSON, an entry over the
+    byte cap by itself passed with nothing answered (the module's docstring)."""
+    rest = entries[offset:]
+    if not capped:
+        return [_entry(e) for e in rest], None, None
+    out: list[RecordedEntry] = []
+    used = 0
+    for i, e in enumerate(rest):
+        if len(out) == AGENT_MAX_ENTRIES:
+            return out, offset + i, "entries"
+        entry = _entry(e)
+        size = len(entry.model_dump_json().encode())
+        if used + size > AGENT_MAX_ENTRY_BYTES:
+            return out, offset + i + (0 if out else 1), "bytes"  # one entry alone over the cap is passed
+        out.append(entry)
+        used += size
+    return out, None, None
+
+
+def record_of(r: PendingRecord, entry_offset: int = 0, *, capped: bool = False) -> ChangeRecord:
+    part = None if r.entries is None else entries_of(r.entries, entry_offset, capped=capped)
     return ChangeRecord(
         at=r.at,
         proposer=_party(r.proposer),
@@ -188,25 +274,10 @@ def record_of(r: PendingRecord) -> ChangeRecord:
         op=r.op,
         mutator=r.mutator,
         files=[ChangedFile(path=f.path, pre_sha=f.pre_sha, post_sha=f.post_sha) for f in r.files],
-        entries=None
-        if r.entries is None
-        else [
-            RecordedEntry(
-                change="added",
-                key_digest=e.key_digest,
-                content_hash=e.content_hash,
-                date=e.date,
-                flag=e.flag,
-                payee=e.payee,
-                narration=e.narration,
-                tags=list(e.tags),
-                links=list(e.links),
-                postings=[
-                    RecordedPosting(account=p.account, amount=p.amount, commodity=p.commodity) for p in e.postings
-                ],
-            )
-            for e in r.entries
-        ],
+        entries=None if part is None else part[0],
+        entries_total=None if r.entries is None else len(r.entries),
+        entries_next=None if part is None else part[1],
+        entries_truncated=None if part is None else part[2],
         accounts=list(r.accounts),
         net_effect=[RecordedDelta(account=d.account, commodity=d.commodity, delta=d.delta) for d in r.net_effect],
         acknowledged_error_keys=list(r.acknowledged),
@@ -229,12 +300,12 @@ def record_of(r: PendingRecord) -> ChangeRecord:
     )
 
 
-def answer_of(s: ChangeStatus) -> ChangeAnswer:
+def answer_of(s: ChangeStatus, entry_offset: int = 0, *, capped: bool = False) -> ChangeAnswer:
     return ChangeAnswer(
         change_id=s.change_id,
         status=s.status,
         code=s.code,
-        change=None if s.record is None else record_of(s.record),
+        change=None if s.record is None else record_of(s.record, entry_offset, capped=capped),
     )
 
 
@@ -251,7 +322,157 @@ def _get(ctx: OpContext, inp: GetChange) -> ChangeAnswer:
     known = ctx.ws.change(inp.change_id)
     if isinstance(known, DomainError):
         raise known
-    return answer_of(known)
+    return answer_of(known, inp.entry_offset, capped=ctx.caller.kind != "window")
+
+
+# -- changes.list (S0240) ----------------------------------------------------------------------------------------------
+
+
+class ListChanges(PageInput, frozen=True, extra="forbid"):
+    """The filters (the module's docstring) and the page."""
+
+    account: str | None = Field(default=None, min_length=1, max_length=MAX_FILTER_TEXT)
+    account_match: Literal["exact", "subtree"] = "exact"
+    since: AwareDatetime | None = None
+    until: AwareDatetime | None = None
+    client: str | None = Field(default=None, min_length=1, max_length=MAX_FILTER_TEXT)
+    reviewed: bool | None = None
+    entry: str | None = Field(default=None, pattern=r"^[0-9a-f]{64}$")
+
+
+class ListedChange(BaseModel, frozen=True, extra="forbid"):
+    """A change as the Activity list shows it (the module's docstring): its status and the code that said "not
+    applied", the state of its record (`unreadable`, `missing`: then everything the record holds is null), who proposed
+    and applied it, why, the first lines of its net effect and how many more, how many reconciled balances it breaks
+    (null: its plan was not checked), how many entries it added (null: none listed), and whether a person reviewed it
+    (null: cannot be told)."""
+
+    change_id: str
+    status: STATUS
+    code: Untrusted | None
+    record: Literal["readable", "unreadable", "missing"]
+    proposer: Party | None
+    applier: Party | None
+    reason: Untrusted | None
+    summary: Untrusted | None
+    net_effect: list[RecordedDelta]
+    net_effect_more: int
+    breaks_reconciled: int | None
+    entries: int | None
+    reviewed: bool | None
+
+
+class OutsideFile(BaseModel, frozen=True, extra="forbid"):
+    """A file changed outside Finzytrack, and the change that last left it as expected."""
+
+    path: Untrusted
+    last_change: str
+
+
+class OutsideChange(BaseModel, frozen=True, extra="forbid"):
+    """An "Outside change, no Undo" row (derived from the sha chain, never written): the files, the change it was found
+    at, and whether a change whose record cannot be read lies between (then that change may be the difference)."""
+
+    files: list[OutsideFile]
+    next_change: str
+    uncertain: bool
+
+
+class ActivityRow(BaseModel, frozen=True, extra="forbid"):
+    """One row of the list: its id (a change id, or `outside-<change id>`), its time (null: no record could be read),
+    and either the change or the outside row."""
+
+    id: str
+    at: datetime | None
+    change: ListedChange | None
+    outside: OutsideChange | None
+
+
+def _listed(c: Listed) -> ListedChange:
+    s = c.summary
+    return ListedChange(
+        change_id=c.change_id,
+        status=c.status,
+        code=c.code,
+        record=c.record,
+        proposer=None if s is None else _party(s.proposer),
+        applier=None if s is None else _party(s.applier),
+        reason=None if s is None else s.reason,
+        summary=None if s is None else s.summary,
+        net_effect=[]
+        if s is None
+        else [
+            RecordedDelta(account=d.account, commodity=d.commodity, delta=d.delta)
+            for d in s.net_effect[:MAX_ROW_DELTAS]
+        ],
+        net_effect_more=0 if s is None else max(0, len(s.net_effect) - MAX_ROW_DELTAS),
+        breaks_reconciled=None if s is None else s.breaks,
+        entries=None if s is None else s.entries,
+        reviewed=activity.reviewed_of(c),
+    )
+
+
+def _row(line: activity.Line) -> ActivityRow:
+    out = line.outside
+    return ActivityRow(
+        id=line.id,
+        at=line.at,
+        change=None if line.change is None else _listed(line.change),
+        outside=None
+        if out is None
+        else OutsideChange(
+            files=[OutsideFile(path=f.path, last_change=f.last_change) for f in out.files],
+            next_change=out.next_change,
+            uncertain=out.uncertain,
+        ),
+    )
+
+
+def _cursor(line: activity.Line, *, digest: str, generation: str, forward: bool) -> str:
+    text = encode_cursor(Cursor(LIST_NAME, digest, generation, "next" if forward else "prev", line.key, line.id))
+    if len(text) > MAX_CURSOR_CHARS:  # every key is bounded (`app.changes.activity`), so this is a bug of ours
+        msg = f"a cursor of {len(text)} characters is over the cap"
+        raise RuntimeError(msg)
+    return text
+
+
+def _at(cursor: Cursor) -> tuple[activity.Key, bool]:
+    match cursor.keys:
+        case (str() as time, str() as change_id, int() as slot) if (
+            slot == activity.CHANGE and cursor.row_id == change_id
+        ) or (slot == activity.OUTSIDE and cursor.row_id == activity.outside_id(change_id)):
+            return (time, change_id, slot), cursor.direction == "next"
+        case _:
+            raise error(ErrorCode.CURSOR_MISMATCH)
+
+
+def _list(ctx: OpContext, inp: ListChanges) -> Page[ActivityRow]:
+    pinned = ctx.read()
+    digest = filters_digest(inp.model_dump(mode="json", exclude={"cursor", "limit"}))
+    at = None
+    if inp.cursor is not None:
+        at = _at(decode_cursor(inp.cursor, op=LIST_NAME, filters=digest, generation=pinned.generation))
+    listed = ctx.ws.changes()
+    if isinstance(listed, DomainError):
+        raise listed
+    filters = activity.Filters(
+        account=inp.account,
+        account_match=inp.account_match,
+        since=inp.since,
+        until=inp.until,
+        client=inp.client,
+        reviewed=inp.reviewed,
+        entry=inp.entry,
+    )
+    lines = activity.select(activity.timeline(listed), filters)
+    rows, before, after = activity.page(lines, at, inp.limit)
+    g = pinned.generation
+    return Page[ActivityRow](
+        items=[_row(line) for line in rows],
+        next_cursor=_cursor(rows[-1], digest=digest, generation=g, forward=True) if rows and after else None,
+        prev_cursor=_cursor(rows[0], digest=digest, generation=g, forward=False) if rows and before else None,
+        total=len(lines),
+    )
 
 
 APPLY: Final[Op[Any, Any]] = Op(
@@ -305,4 +526,20 @@ GET: Final[Op[Any, Any]] = Op(
     run=_get,
 )
 
-OPERATIONS: Final[tuple[Op[Any, Any], ...]] = (APPLY, GET)
+LIST: Final[Op[Any, Any]] = Op(
+    name=LIST_NAME,
+    version=1,
+    kind="query",
+    scope="ledger",
+    summary=(
+        "List the changes applied to the ledger, newest first, a page at a time: each with its status, who proposed "
+        "and applied it, why and its net effect, and rows for files changed outside Finzytrack. Filter by account, "
+        "time, client, reviewed, or an entry's content_hash or key_digest (every change that names it)."
+    ),
+    input=ListChanges,
+    output=Page[ActivityRow],
+    errors=(ErrorCode.TRAIL_UNREADABLE, ErrorCode.CURSOR_STALE, ErrorCode.CURSOR_MISMATCH),
+    run=_list,
+)
+
+OPERATIONS: Final[tuple[Op[Any, Any], ...]] = (APPLY, GET, LIST)

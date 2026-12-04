@@ -270,7 +270,8 @@ backend/src/app/
                  (S0236: the accounts checked against the mirror, INV-15; the `Proposal`); single-entry edit/delete (write stage 4,
                  @@, typed metadata merge), bulk edit, account statement with running balances, undo
   changes/       SLICE (shared). `changes.apply`, the one apply, and `changes.get`, a change's status and record in
-                 the activity trail (S0238; shared-layer §2.4 item 4, §3); later `changes.list`, `propose_undo`
+                 the activity trail (S0238; shared-layer §2.4 item 4, §3); `changes.list` (S0240) with its pure rules in
+                 `activity.py` (order, filters, outside rows from the sha chains, keyset pages); later `propose_undo`
   importing/     SLICE. Import pipeline (ADR-0027): read -> adapt -> normalize -> resolve -> reconcile -> match ->
                  suggest; Draft sessions; matcher (bank and holdings reconciliation); categorizer;
                  RuleStore; commit via contract inserts. Adapter registry = importers + statement parsers
