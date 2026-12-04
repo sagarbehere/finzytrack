@@ -23,6 +23,7 @@ import dataclasses
 import hashlib
 import json
 import os
+import time
 from collections.abc import Iterator
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
@@ -994,3 +995,34 @@ def test_the_workspace_previews_refuse_an_open_without_a_lineage_and_queue_nothi
     assert isinstance(refused, DomainError)
     assert refused.code == ErrorCode.INTERNAL
     assert "preview" not in [op for _, op in rig.engine.calls]
+
+
+def test_an_ai_preview_while_another_runs_is_busy_at_once_and_the_window_still_previews(rig: Rig) -> None:
+    """S0236 round 1 (SR-F1; shared-layer §4.2): at most one AI preview is queued or running, so the window's jobs wait
+    behind at most one; another AI preview answers `BUSY` with nothing queued, the window's own preview is not limited,
+    and the slot is free again once the AI preview ends."""
+    p = previews(rig)
+    ledger = OpenedLedger(str(rig.main), "lin1")
+    assert p.ai_slot.acquire(blocking=False)  # an AI preview is running
+    started = time.monotonic()
+    busy = p.preview(W1, ledger, 7, MUTATOR, {"edits": []}, ai=True)
+    assert time.monotonic() - started < 0.25  # at once: the slot is never waited for
+    assert isinstance(busy, DomainError)
+    assert busy.code == ErrorCode.BUSY
+    assert "preview" not in [op for _, op in rig.engine.calls]  # nothing queued
+    rig.engine.scripted["preview"].append(rig.answer())
+    assert isinstance(p.preview(W1, ledger, 7, MUTATOR, {"edits": []}), Previewed)  # the window is not limited
+    p.ai_slot.release()
+    rig.engine.scripted["preview"].append(rig.answer())
+    assert isinstance(p.preview(W1, ledger, 7, MUTATOR, {"edits": []}, ai=True), Previewed)
+    assert p.ai_slot.acquire(blocking=False)  # released after the AI preview ended
+    p.ai_slot.release()
+
+
+def test_an_ai_preview_that_raises_frees_the_slot(rig: Rig) -> None:
+    p = previews(rig)
+    ledger = OpenedLedger(str(rig.main), "lin1")
+    bad = dataclasses.replace(p, services=dataclasses.replace(p.services, jobs=cast("EngineJobs", None)))
+    with pytest.raises(AttributeError):
+        bad.preview(W1, ledger, 7, MUTATOR, {"edits": []}, ai=True)
+    assert bad.ai_slot.acquire(blocking=False)

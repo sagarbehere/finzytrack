@@ -403,6 +403,22 @@ def test_transactions_add_is_a_read_only_tool_that_proposes_with_every_ledger_te
     assert set(data["diff"][0]["hunks"][0]) == {"untrusted"}
     [(_, _, _, mutator, _)] = r.previews.orders
     assert mutator == "txn.add"
+    assert r.previews.ai == [True]  # an agent's propose takes the one AI preview slot (S0236 round 1, SR-F1)
+
+
+@pytest.mark.op("transactions.add")
+@pytest.mark.error_code("BUSY")
+def test_an_agents_propose_while_another_ai_preview_runs_is_busy_at_once(tmp_path: Path) -> None:
+    """S0236 round 1 (SR-F1): the workspace's previews answer `BUSY` to an AI caller while another AI preview is queued
+    or running; the tool error says to try again."""
+    from app.platform.errors import error as make_error
+    from tests.transactions.test_add_operation import dinner
+
+    r = add_rig(tmp_path)
+    r.previews.answer = make_error(ErrorCode.BUSY)
+    agent = Agent(create_app(lambda: r.container, routers=()))
+    err = error_of(agent.call("transactions_add", {"workspace": K, **dinner()}))
+    assert (err["code"], err["retryable"]) == ("BUSY", True)
 
 
 @pytest.mark.op("transactions.add")

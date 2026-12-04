@@ -1,9 +1,10 @@
 """A planned file's diff from its splices (S0236; `design/specs/shared-layer.md` §2.4 item 3: "`diff` is per-file hunks
 derived from the splices"; `app.workspaces.diff`).
 
-The oracle is `difflib.unified_diff` over the old and the new text (the hunks, the format of `diff -u`), on changes
-whose alignment has one answer; and, for every case, applying the hunks to the old text gives the new text. Splices
-that do not hold together over the new text raise (fail closed, INV-22): a diff that is not the plan's is never shown.
+The oracle is `difflib.unified_diff` over the old and the new text split at `\\n` only (S0236 round 1; the hunks, the
+format of `diff -u`), on changes whose alignment has one answer; and, for every case, applying the hunks to the old text
+gives the new text. Splices that do not hold together over the new text raise (fail closed, INV-22): a diff that is not
+the plan's is never shown.
 """
 
 from __future__ import annotations
@@ -26,13 +27,20 @@ def splice(old: str, start: int, end: int, new: str, at: int) -> PreviewSplice:
     return PreviewSplice(start, end, old[start:end], new, at)
 
 
+def nl_lines(text: str) -> list[str]:
+    """`text`'s lines ended by `\\n` only (S0236 round 1, F1/DS-2: never `str.splitlines`, which also breaks at a form
+    feed, U+2028 and others): written independently of the module."""
+    parts = text.split("\n")
+    return [p + "\n" for p in parts[:-1]] + ([parts[-1]] if parts[-1] else [])
+
+
 def apply_hunks(old: str, out: list[str]) -> str:
     """The hunks applied to `old`, written independently of the module (each hunk's old lines checked)."""
-    lines = old.splitlines(keepends=True)
+    lines = nl_lines(old)
     result: list[str] = []
     at = 0
     for h in out:
-        header, *body = h.splitlines(keepends=True)
+        header, *body = nl_lines(h)
         m = re.match(r"@@ -(\d+)(?:,(\d+))? \+(\d+)(?:,(\d+))? @@\n", header)
         assert m is not None, header
         start, count = int(m[1]), int(m[2] or 1)
@@ -55,7 +63,7 @@ def apply_hunks(old: str, out: list[str]) -> str:
 def unified(old: str, new: str) -> list[str]:
     """`difflib`'s hunks, one string each, with `diff`'s marker after a last line with no line end."""
     out: list[str] = []
-    for line in list(difflib.unified_diff(old.splitlines(keepends=True), new.splitlines(keepends=True), n=3))[2:]:
+    for line in list(difflib.unified_diff(nl_lines(old), nl_lines(new), n=3))[2:]:
         text = line if line.endswith("\n") else line + "\n\\ No newline at end of file\n"
         if text.startswith("@@"):
             out.append(text)

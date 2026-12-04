@@ -73,7 +73,14 @@ class Previews(Protocol):
     """How the open workspace's propose plans a change (`app.workspaces.writes.WorkspacePreviews`; a fake in tests)."""
 
     def preview(
-        self, key: str, ledger: OpenedLedger, generation: int, mutator: str, request: Mapping[str, object]
+        self,
+        key: str,
+        ledger: OpenedLedger,
+        generation: int,
+        mutator: str,
+        request: Mapping[str, object],
+        *,
+        ai: bool = False,
     ) -> Previewed | DomainError: ...
 
 
@@ -218,14 +225,17 @@ class WorkspaceContainer:
     joined: CheckJoin = field(default_factory=CheckJoin)
     previews: Previews | None = None
 
-    def preview(self, generation: int, mutator: str, request: Mapping[str, object]) -> Previewed | DomainError:
+    def preview(
+        self, generation: int, mutator: str, request: Mapping[str, object], *, ai: bool = False
+    ) -> Previewed | DomainError:
         """Plan `mutator`'s `request` on the published generation `generation` of this open's ledger and keep the plan
         (S0236; `app.workspaces.writes.WorkspacePreviews`): the kept plan, or the refusal. Blocking: it waits for the
         engine's job; run it on a worker thread (EP-25). A container built without its ledger or its previews is a
-        wiring bug (`NoOpenedLedger`, `INTERNAL`)."""
+        wiring bug (`NoOpenedLedger`, `INTERNAL`). `ai`: an agent's or the assistant's propose, which waits behind at
+        most one other's and is otherwise answered `BUSY` (`WorkspacePreviews`)."""
         if self.ledger is None or self.previews is None:
             raise NoOpenedLedger(self.key)
-        return self.previews.preview(self.key, self.ledger, generation, mutator, request)
+        return self.previews.preview(self.key, self.ledger, generation, mutator, request, ai=ai)
 
     def pinned(self) -> PinnedRead | MirrorUnavailable:
         """One read of the open workspace's mirror (S0230, the architecture read's T8): the generation `current.db`

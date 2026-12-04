@@ -17,7 +17,9 @@ kept in the bounded `PlanStore`, and only `changes.apply` naming it may save it 
    `ACCOUNT_UNKNOWN {accounts}` and nothing is planned. Finzytrack never creates an account here. Whether an account is
    open on the date, and whether the transaction balances, is accounting: Beancount's error, listed in the answer's
    `new_errors` to acknowledge, never a refusal (ADR-0067).
-3. **The plan**: the engine's preview of `txn.add` on that same generation's number
+3. **The plan**: an agent's or the assistant's propose first takes the one AI preview slot, else `BUSY` at once
+   (S0236 round 1, SR-F1: the window's jobs wait behind at most one AI preview); then the engine's preview of `txn.add`
+   on that same generation's number
    (`WorkspaceContainer.preview`, `app.workspaces.writes.WorkspacePreviews`); a publish in between is the engine's
    `stale` (`WORKSPACE_NOT_READY`, try again), so the accounts checked are the accounts of the ledger planned on.
 4. **The answer** (`proposal_of`): the kept plan's id and hash, the summary in Finzytrack's own words (`describe`: no
@@ -185,7 +187,7 @@ def add(ctx: OpContext, inp: AddTransaction) -> Proposal:
     generation = pinned.number
     if generation is None:  # `pinned` names only a generation (`WorkspaceContainer.pinned`)
         raise error(ErrorCode.INTERNAL)
-    kept = ctx.ws.preview(generation, MUTATOR, engine_request(inp))
+    kept = ctx.ws.preview(generation, MUTATOR, engine_request(inp), ai=ctx.caller.kind != "window")
     if isinstance(kept, DomainError):
         raise kept
     return proposal_of(kept, inp)
@@ -215,6 +217,7 @@ ADD = Op(
         ErrorCode.ENGINE_STOPPED,
         ErrorCode.ENGINE_UNAVAILABLE,
         ErrorCode.JOB_CANCELLED,
+        ErrorCode.BUSY,
     ),
     run=add,
 )

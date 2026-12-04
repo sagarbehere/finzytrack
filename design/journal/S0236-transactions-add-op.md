@@ -78,5 +78,31 @@ Written at base d0bc4c90 before any edit (PROCESS.md §3 step 2), after `orient`
 - **Doc impact done:** shared-layer §2.4 item 3 (as built), §2.7 (the account check, the shape refusals), §8 row 6; roadmap §1 S6; ARCHITECTURE §2.2 tree (`writes.py`, `diff.py`, `transactions/add.py`, `ops/proposal.py`) and §2.4's `ops` row; engine-jobs' refusal table (`bad_request`); INV-15's "Enforced by" (built part); CAP-AI-PROPOSALS, CAP-AI-LEDGER-WRITES, CAP-MCP-SERVER notes; `contracts/openapi.json`, `contracts/operations.json`, the frontend's generated files; backlog BL-0400 (`in-progress`), BL-0404 (new). No user docs (no screen; nothing promoted).
 
 ## Verifier
+- Round 1, head 01489bf5: verifier FAIL (F1 High a; F3 Medium c; F2, F4 Low); data-safety red team FAIL (DS-1 High a, the same bug as F1; DS-2 Medium c); security red team PASS WITH FINDINGS (SR-F1 Medium e). One fix round (the orchestrator's instruction); a fresh round (verifier, the data-safety and security red teams' second runs) follows, since product code changed (Full row). The tables summarise the orchestrator's relay of the three reports.
+
+Verifier:
+
+| ID | Severity | Class | Disposition |
+|---|---|---|---|
+| F1 | High | a | The hunks counted lines at `\n` but printed them with `str.splitlines`, which also breaks at a form feed, a vertical tab, U+001C-001E, U+0085, U+2028, U+2029 and a lone CR, so one such character before the change showed an old line as added, dropped the new transaction's last posting and printed a false "No newline". `diff._lines` now splits at `\n` only, the docstring says so; adopted `test_diff_separators.py`, `test_diff_line_ends.py` (the red team's) and `test_a_page_break_before_the_change_leaves_the_diff_the_plans` (real engine). |
+| F2 | Low | c | `PlanStore.expires_at` was untested: adopted as `tests/platform/test_plan_expiry.py`. |
+| F3 | Medium | c | BL-0404: the sequence model's reach check passed or failed by test order in the process. Two targeted rules (`crash_prepared_preview`, `crash_recover`) reach `crash:preview` and `crash:recover` at a step drawn within each job's real length; `LENGTH["preview"]` 8 to 7; `test_a_crash_drawn_by_the_targeted_rules_always_lands_inside_its_job`. No assertion weakened. BL-0404 corrected (its suspected cause was wrong) and closed. |
+| F4 | Low | d | engine-jobs' preview-refused row now names `VALIDATION_FAILED` and its words (in prose: the reference has no `msg:code.VALIDATION_FAILED` key, which `test_engine_job_texts_spec.py` caught in the fix round's suite). |
+
+Data-safety red team:
+
+| ID | Severity | Class | Disposition |
+|---|---|---|---|
+| DS-1 | High | a | = F1. |
+| DS-2 | Medium | c | The diff tests' oracles split with `str.splitlines` like the code, so they could not see F1: `unified` and `apply_hunks` now split at `\n` only (`nl_lines`), written apart from the module; the real-engine op test compares the whole hunk list with `unified` of the file before and after (`assert_diff_is_the_plans`), not substrings. |
+
+Security red team:
+
+| ID | Severity | Class | Disposition |
+|---|---|---|---|
+| SR-F1 | Medium | e | Agents proposing in a loop starved the window's engine jobs (four agents at 54k: `workspace.version` 17.7 s median). At most one AI preview is queued or running (`WorkspacePreviews.ai_slot`, taken without waiting); another agent's propose answers `BUSY` (retryable) at once, so the window waits behind at most one AI preview. Shared-layer §4.2 has the line; `test_an_ai_preview_while_another_runs_is_busy_at_once_and_the_window_still_previews`, `test_an_ai_preview_that_raises_frees_the_slot`, `test_an_agents_propose_while_another_ai_preview_runs_is_busy_at_once`. |
+
+- Fix-round mutants on the changed lines (`s0236/r1.toml`, `r1b.toml`, `r1-engine.toml`): backend 7 tried, 6 killed; the survivor `ai-slot-waits` (the slot waited for briefly, then `BUSY`) is killed since the test holds `BUSY` to come at once (`r1b.toml`: 1 tried, 1 killed); engine model 2 tried, 2 killed. BL-0404's rule passes alone, after `test_preview_ops.py` and after `test_recover_ops.py` in one process, and in three gate-equivalent full engine runs (`pytest -q -x -n auto --dist loadgroup`: 12868 passed each). The new diff tests and the real-engine page-break test fail at 01489bf5 (the hunk shows an old posting as added).
+- **For the owner, carried to S-W1b's brief (no change now; the orchestrator's item 7):** a hunk's context lines can show an agent the ledger's raw text near the change, comments included (wrapped as untrusted). Policy question: should an agent's proposal carry context lines at all, or only the added and removed lines?
 
 ## Retro
