@@ -1,7 +1,7 @@
 """The Activity list's rules, pure (`app.changes.activity`; S0240; shared-layer §3.2 "Finding changes" and "Outside
 changes in the timeline", §5 paging, §6 Activity; ADR-0073 decision 3; INV-13, INV-22; BL-0409).
 
-Written from the spec: changes newest first; filters by account (exact or subtree), time (`since` inclusive, `until`
+Written from the spec: changes newest first; filters by account (exactly), time (`since` inclusive, `until`
 exclusive), client (the proposer's or the applier's claimed name), reviewed and entry (a `content_hash` or
 `key_digest`), combined with AND; **a change whose record cannot be read is listed under every filter** (it may match:
 never silently skipped); an "Outside change, no Undo" row is derived where a file's sha chain breaks between two
@@ -126,9 +126,7 @@ def test_no_filter_selects_everything() -> None:
     [
         pytest.param(Filters(account="Expenses:Food"), [2, 1], id="account exact"),
         pytest.param(Filters(account="Expenses"), [], id="a parent is not the account"),
-        pytest.param(Filters(account="Expenses", account_match="subtree"), [3, 2, 1], id="subtree"),
-        pytest.param(Filters(account="Expenses:Fo", account_match="subtree"), [], id="a subtree is whole names"),
-        pytest.param(Filters(account="Expenses:Food:Dining", account_match="subtree"), [3], id="subtree itself"),
+        pytest.param(Filters(account="Expenses:Food:Dining"), [3], id="a child is its own account"),
         pytest.param(Filters(client="Claude Desktop"), [3, 2], id="client as proposer or applier"),
         pytest.param(Filters(client="claude desktop"), [], id="client exactly"),
         pytest.param(Filters(since=T0 + timedelta(minutes=2)), [3, 2], id="since inclusive"),
@@ -164,7 +162,6 @@ def test_find_by_entry_lists_every_change_that_names_it_never_one() -> None:
     "filters",
     [
         Filters(account="Assets:Nowhere"),
-        Filters(account="Assets", account_match="subtree"),
         Filters(client="nobody"),
         Filters(since=T0 + timedelta(days=9)),
         Filters(until=T0 - timedelta(days=9)),

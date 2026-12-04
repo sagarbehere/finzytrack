@@ -887,15 +887,6 @@
             "default": null,
             "title": "Account"
           },
-          "account_match": {
-            "default": "exact",
-            "enum": [
-              "exact",
-              "subtree"
-            ],
-            "title": "Account Match",
-            "type": "string"
-          },
           "since": {
             "anyOf": [
               {

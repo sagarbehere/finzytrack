@@ -9,8 +9,9 @@ a record that cannot be read; none sorts oldest), then its change id. Each line'
 time as fixed-width UTC text, slot 1 for a change and 0 for the outside row just below it, so every key is unique and
 bounded (a change id is at most 64 characters): the cursor stays within the decoder's cap.
 
-**The filters** combine with AND: `account` (the record's accounts: exactly, or the account and every account below it
-for `subtree`), `since` (inclusive) and `until` (exclusive) on the change's time, `client` (the proposer's or the
+**The filters** combine with AND: `account` (one of the record's accounts, exactly: a parent is not its children; a
+subtree match would test account names by hand, which the concept counter gives to the engine's grammar alone),
+`since` (inclusive) and `until` (exclusive) on the change's time, `client` (the proposer's or the
 applier's claimed name, exactly), `reviewed` (`reviewed_of`; `False` takes the changes not known to be reviewed, so
 "Not reviewed" never hides one), `entry` (an entry's `key_digest` or `content_hash`: every change that names it, since
 two entries written alike share both, so a client is never told "the" change where there may be two). **A change whose
@@ -33,7 +34,6 @@ from __future__ import annotations
 from collections.abc import Iterable, Sequence
 from dataclasses import dataclass
 from datetime import UTC, datetime
-from typing import Literal
 
 from app.workspaces.applies import Listed
 
@@ -60,7 +60,6 @@ class Filters:
     """`changes.list`'s filters (the module's docstring); every field None selects everything."""
 
     account: str | None = None
-    account_match: Literal["exact", "subtree"] = "exact"
     since: datetime | None = None
     until: datetime | None = None
     client: str | None = None
@@ -174,9 +173,6 @@ def _in_time(at: datetime | None, f: Filters) -> bool:
 def _account(accounts: Sequence[str], f: Filters) -> bool:
     if f.account is None:
         return True
-    if f.account_match == "subtree":
-        below = f.account + ":"
-        return any(a == f.account or a.startswith(below) for a in accounts)
     return f.account in accounts
 
 

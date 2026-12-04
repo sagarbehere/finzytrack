@@ -207,7 +207,7 @@ def test_the_filters_reach_the_list(rig: ListRig) -> None:
         pytest.param({"entry": "D" * 64}, id="an entry in upper case"),
         pytest.param({"entry": "d" * 63}, id="a short entry"),
         pytest.param({"since": "2026-12-04T10:00:00"}, id="a time with no zone"),
-        pytest.param({"account_match": "prefix"}, id="another match"),
+        pytest.param({"account_match": "subtree"}, id="a match it does not take"),
         pytest.param({"account": ""}, id="an empty account"),
         pytest.param({"client": ""}, id="an empty client"),
         pytest.param({"limit": 0}, id="no rows"),

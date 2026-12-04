@@ -4166,7 +4166,6 @@ export interface operations {
                 cursor?: string | null;
                 limit?: number;
                 account?: string | null;
-                account_match?: "exact" | "subtree";
                 since?: string | null;
                 until?: string | null;
                 client?: string | null;

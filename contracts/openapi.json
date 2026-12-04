@@ -9490,20 +9490,6 @@
           },
           {
             "in": "query",
-            "name": "account_match",
-            "required": false,
-            "schema": {
-              "default": "exact",
-              "enum": [
-                "exact",
-                "subtree"
-              ],
-              "title": "Account Match",
-              "type": "string"
-            }
-          },
-          {
-            "in": "query",
             "name": "since",
             "required": false,
             "schema": {

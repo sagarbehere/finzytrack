@@ -33,9 +33,9 @@
   `unreadable` or `missing`, its status `unknown` unless an outcome says otherwise) under every filter; a trail that
   cannot be read is `TRAIL_UNREADABLE`. Cursors are bound to the filters and the pinned generation as every list's
   (`app.ops.paging`), and `total` counts the rows the filters select. Every ledger and caller text is `UntrustedText`.
-  Filters: `account` (`account_match` exact or subtree), `since`/`until` (aware times; the trail's time is an instant,
-  so a civil date would need a zone: the window turns the user's day into instants), `client`, `reviewed`, `entry` (a
-  `content_hash` or `key_digest`: every change that names it).
+  Filters: `account` (exactly; a parent is not its children), `since`/`until` (aware times; the trail's time is an
+  instant, so a civil date would need a zone: the window turns the user's day into instants), `client`, `reviewed`,
+  `entry` (a `content_hash` or `key_digest`: every change that names it).
 
 Every operation here names the `ledger_version` of the generation the call pinned at its start (`OpContext.read()`);
 the apply's save is checked against the plan's own generation inside its job.
@@ -332,7 +332,6 @@ class ListChanges(PageInput, frozen=True, extra="forbid"):
     """The filters (the module's docstring) and the page."""
 
     account: str | None = Field(default=None, min_length=1, max_length=MAX_FILTER_TEXT)
-    account_match: Literal["exact", "subtree"] = "exact"
     since: AwareDatetime | None = None
     until: AwareDatetime | None = None
     client: str | None = Field(default=None, min_length=1, max_length=MAX_FILTER_TEXT)
@@ -457,7 +456,6 @@ def _list(ctx: OpContext, inp: ListChanges) -> Page[ActivityRow]:
         raise listed
     filters = activity.Filters(
         account=inp.account,
-        account_match=inp.account_match,
         since=inp.since,
         until=inp.until,
         client=inp.client,
