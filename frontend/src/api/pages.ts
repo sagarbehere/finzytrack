@@ -39,7 +39,7 @@ import { queryKey, type QueryKey, type ReadParams, type ReadPath } from './keys'
 import type { paths } from './generated/openapi'
 
 /** One page of a list operation, as the server answers it. */
-export interface CursorPage<T> {
+interface CursorPage<T> {
   readonly items: readonly T[]
   readonly next_cursor: string | null
   readonly prev_cursor: string | null
@@ -71,11 +71,11 @@ type ItemOf<P extends PagedPath> = paths[P] extends {
   : never
 
 /** The state of one end of the loaded pages. */
-export type EndState = 'idle' | 'loading' | 'failed'
+type EndState = 'idle' | 'loading' | 'failed'
 
 /** What the DataTable reads of the paging (its `paging` prop; the same shape as `components/app/table/types.ts`'
  * `TablePaging`, declared on each side since `api` and `components/app` may not import each other). */
-export interface ListPaging {
+interface ListPaging {
   readonly hasNext: boolean
   readonly hasPrevious: boolean
   /** The list is being read (a first read, a re-read or an end): no end is asked for meanwhile. */
@@ -89,7 +89,7 @@ export interface ListPaging {
 // --- The bound --------------------------------------------------------------------------------------------------
 const boundKey: InjectionKey<number> = Symbol('ft-list-bounds')
 /** Pages held when the app provided no bound (tests of a component alone): the desktop default. */
-export const DEFAULT_MAX_LIST_PAGES = 10
+const DEFAULT_MAX_LIST_PAGES = 10
 
 function checked(maxListPages: number): number {
   if (!Number.isSafeInteger(maxListPages) || maxListPages < 1)

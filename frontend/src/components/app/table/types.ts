@@ -93,7 +93,7 @@ export interface TableState {
 }
 
 /** One end of the loaded pages (S0226): nothing under way, a page being read, or the last read of it failed. */
-export type PagingEnd = 'idle' | 'loading' | 'failed'
+type PagingEnd = 'idle' | 'loading' | 'failed'
 
 /** A paged read's two ends (S0226; `api/pages.ts`' `useCursorPages` gives it): the table asks for the next or the
  * previous page when the drawn rows near that end, and draws that end's state. */

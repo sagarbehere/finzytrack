@@ -11,7 +11,7 @@
 import { generationOf, type LedgerVersion } from '../../../domain/brands'
 import type { Money } from '../../../domain/money'
 
-export interface CommodityTotal {
+interface CommodityTotal {
   readonly commodity: string
   readonly total: Money
 }
@@ -27,7 +27,7 @@ export interface Totals {
 }
 
 /** The account filter, for the headline: its name and whether its sub-accounts are in. */
-export interface AccountFilter {
+interface AccountFilter {
   readonly name: string
   readonly match: 'exact' | 'subtree'
 }
