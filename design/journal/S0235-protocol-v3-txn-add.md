@@ -100,3 +100,5 @@ Data-safety red team:
 | DS-F5 | Low | d | = V-F6. |
 
 Finance red team: no findings.
+
+- **Caught by the suite in the fix round** (agent): the producer's new `root` argument broke the two tools that register the test producer lazily (`backend/scripts/measure_write.py`, `windows_hand_check.py`: a two-argument lambda), which 5 backend tests caught (`test_g1_runner.py`, `test_windows_hand_check.py`, `test_measure_scripts.py`); both pass the root on now.

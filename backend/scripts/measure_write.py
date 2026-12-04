@@ -121,8 +121,8 @@ PARTS = 12
 WITH_LAZY_TEST_PRODUCER = (
     f"import sys; sys.path.append({str(ENGINE)!r}); "
     "from ledger_engine.ledger import preview; "
-    f"preview.PRODUCERS[{MUTATOR!r}] = lambda s, r: "
-    "__import__('tests.ledger.producer', fromlist=['produce_json']).produce_json(s, r); " + ENGINE_RUN
+    f"preview.PRODUCERS[{MUTATOR!r}] = lambda s, r, root: "
+    "__import__('tests.ledger.producer', fromlist=['produce_json']).produce_json(s, r, root); " + ENGINE_RUN
 )
 
 DATED = re.compile(r"(\d{4})-(\d{2})-(\d{2})\s")
