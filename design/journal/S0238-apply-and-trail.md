@@ -144,4 +144,6 @@ Security red team:
 | F6 | Low | e | Claimed plans sit outside the byte budgets, bounded by the queue: stated limit in `state_registry`'s PlanStore row (at most 65). |
 | SR2-1 | Low | c | `DATE` took `2026-13-45` and `0000-00-00`: a record's date must be a real calendar date; two refusal cases. |
 
+- Fix-round-2 mutants on the changed lines (`s0238/r2.toml`, run on the committed fix c975e734): 10 tried, 10 killed: the flag/commodity text check dropped or taking an empty text, the real-date check dropped, the date unchecked, the old 64-digit cap, any amount, an exponent in `PLAIN_NOTATION`, a commodity or flag answered bare, the repeat of a forgotten change answering "not found".
+
 ## Retro
