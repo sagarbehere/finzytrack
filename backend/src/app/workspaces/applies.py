@@ -28,12 +28,12 @@ its own rule: engine-jobs §11) is `not_applied` with its code.
 **The status** (`WorkspaceApplies.status`, `changes.get`), memory read first, then the trail: the outcome record's; this
 session's ended change's (an outcome record that could not be written); a pending record while the job is in this
 session's memory: `pending`; a pending record otherwise (an earlier run that ended without its outcome, or a record
-that cannot be read): `unknown` (INV-22; BL-0406 settles it from the save's journal); no record while queued: `queued`;
+that cannot be read): `unknown` (INV-22; BL-0410 settles it from the save's journal); no record while queued: `queued`;
 no record and this session ended it with nothing saved (refused before its pending record): `not_applied` with its
 code; no record and not issued here this session (another workspace's id, an earlier run's whose records are gone or
 were never written, a folder moved to another machine): `CHANGE_NOT_FOUND`, never "not applied" (S0238 round 1, F2:
 "no record" proves "not saved" only for an id this session issued here). A record that is there but cannot be read
-(or a folder that cannot be opened) is `unknown`, never "no record" (round 1, V1; `trail_files`). BL-0406's trim must
+(or a folder that cannot be opened) is `unknown`, never "no record" (round 1, V1; `trail_files`). BL-0410's trim must
 keep this rule: a trimmed change is "not found", never "not applied".
 
 **Stated limits:** the window waits for the save (a caller that leaves does not stop it: the outcome is recorded and
@@ -377,6 +377,7 @@ def _pending(
         plan_id=plan.plan_id,
         preview_hash=plan.preview_hash,
         journal_tag=journal_tag,
+        breaks_reconciled=b.breaks_reconciled,
     )
 
 

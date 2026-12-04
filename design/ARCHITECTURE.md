@@ -292,8 +292,9 @@ backend/src/app/
                  receives), registry.py (`Registry`, the one explicit tuple, checked), dispatcher.py (gate,
                  container, worker thread, run, the gate again, envelope, bytes), gate.py (the workspace gate's
                  rule), paging.py (`Page[T]`, the opaque cursor), envelope.py (the answer's models), proposal.py
-                 (a propose's answer; answered since S0236). No fastapi. The reconciled-balance guard (guard.py)
-                 joins with S-W1
+                 (a propose's answer; answered since S0236), guard.py (the reconciled-balance guard, S0239: the
+                 balance assertions a plan breaks that passed in the baseline generation, handed to the preview
+                 by the operation, bound in the plan). No fastapi
   status/        SLICE (shared; S0228): operations.py: `workspaces.current`, `ledger.errors`, `workspace.version`
   query/         SLICE (shared; S0228): operations.py: `query.schema` (from surface_gen.py, generated from the
                  mirror surface spec) and `query.sql` (over the one QueryRunner)

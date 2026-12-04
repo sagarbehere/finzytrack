@@ -18,6 +18,7 @@ from typing import Any
 
 import pytest
 
+from app.changes.operations import ChangeAnswer
 from app.domain.errors import DomainError
 from app.platform.errors import ErrorCode, error
 from app.platform.plans import PlanCaller
@@ -165,8 +166,33 @@ def test_get_answers_the_status_and_the_record_with_every_text_marked(rig: Chang
     }
     assert change["net_effect"][0] == {"account": "Expenses:Food", "commodity": "USD", "delta": "45.00"}
     assert change["acknowledged_error_keys"] == ["e" * 64]
+    assert change["breaks_reconciled"] == [  # S0239: the plan's, as the record holds it
+        {
+            "key": "e" * 64,
+            "account": "Liabilities:Card",
+            "date": "2026-12-05",
+            "commodity": "USD",
+            "expected": "-100.00",
+            "actual": "-145.00",
+            "off_by": "-45.00",
+        }
+    ]
     assert datetime.fromisoformat(change["at"]) == datetime(2026, 12, 4, 10, 0, tzinfo=UTC)
     assert answer["meta"]["ledger_version"].startswith("1/")
+
+
+def test_get_of_a_change_whose_plan_was_not_checked_says_null_not_none(rig: ChangesRig) -> None:
+    """S0239: a record written from a plan made with no guard holds null, which `changes.get` keeps apart from []."""
+    rig.applies.state = ChangeStatus(CID, "applied", None, pending(breaks_reconciled=None))
+    assert rig.get("changes.get", change_id=CID)["data"]["change"]["breaks_reconciled"] is None
+
+
+def test_get_marks_a_breaks_account_and_commodity_untrusted() -> None:
+    props = ChangeAnswer.model_json_schema()["$defs"]["RecordedBreak"]["properties"]
+    assert "UntrustedText" in json.dumps(props["account"])
+    assert "UntrustedText" in json.dumps(props["commodity"])
+    for name in ("expected", "actual", "off_by"):
+        assert props[name]["x-ft-type"] == "Money", name
 
 
 def test_get_of_a_change_with_no_record_answers_no_contents(rig: ChangesRig) -> None:

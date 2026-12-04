@@ -372,6 +372,20 @@
                 "title": "Acknowledged Error Keys",
                 "type": "array"
               },
+              "breaks_reconciled": {
+                "anyOf": [
+                  {
+                    "items": {
+                      "$ref": "#/$defs/RecordedBreak"
+                    },
+                    "type": "array"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "title": "Breaks Reconciled"
+              },
               "plan_id": {
                 "title": "Plan Id",
                 "type": "string",
@@ -396,6 +410,7 @@
               "accounts",
               "net_effect",
               "acknowledged_error_keys",
+              "breaks_reconciled",
               "plan_id",
               "preview_hash"
             ],
@@ -474,6 +489,57 @@
               "conversation"
             ],
             "title": "Party",
+            "type": "object"
+          },
+          "RecordedBreak": {
+            "additionalProperties": false,
+            "description": "A reconciled balance the change breaks, as its record holds it (S0239; the `Proposal`'s `BrokenBalanceItem`, its\naccount and commodity untrusted: a record is a file another program could write).",
+            "properties": {
+              "key": {
+                "title": "Key",
+                "type": "string"
+              },
+              "account": {
+                "title": "Account",
+                "type": "string",
+                "x-ft-type": "UntrustedText"
+              },
+              "date": {
+                "title": "Date",
+                "type": "string",
+                "x-ft-type": "CivilDate"
+              },
+              "commodity": {
+                "title": "Commodity",
+                "type": "string",
+                "x-ft-type": "UntrustedText"
+              },
+              "expected": {
+                "title": "Expected",
+                "type": "string",
+                "x-ft-type": "Money"
+              },
+              "actual": {
+                "title": "Actual",
+                "type": "string",
+                "x-ft-type": "Money"
+              },
+              "off_by": {
+                "title": "Off By",
+                "type": "string",
+                "x-ft-type": "Money"
+              }
+            },
+            "required": [
+              "key",
+              "account",
+              "date",
+              "commodity",
+              "expected",
+              "actual",
+              "off_by"
+            ],
+            "title": "RecordedBreak",
             "type": "object"
           },
           "RecordedDelta": {
@@ -1199,6 +1265,56 @@
       },
       "output": {
         "$defs": {
+          "BrokenBalanceItem": {
+            "additionalProperties": false,
+            "description": "A balance assertion that passed before the change and fails after it (§3.4): the key of its new error (to\nacknowledge), the assertion's account, date and commodity, `expected` (the assertion's amount: what the statement\nsaid, which the books matched), `actual` (the balance after the change, as Beancount computes it: the account and\nits sub-accounts at the start of that day) and `off_by` (`actual - expected`). Example: `{account:\nAssets:Checking, date: 2026-11-30, commodity: EUR, expected: 4210.00, actual: 4150.00, off_by: -60.00}`.",
+            "properties": {
+              "key": {
+                "title": "Key",
+                "type": "string"
+              },
+              "account": {
+                "title": "Account",
+                "type": "string",
+                "x-ft-type": "UntrustedText"
+              },
+              "date": {
+                "title": "Date",
+                "type": "string",
+                "x-ft-type": "CivilDate"
+              },
+              "commodity": {
+                "title": "Commodity",
+                "type": "string"
+              },
+              "expected": {
+                "title": "Expected",
+                "type": "string",
+                "x-ft-type": "Money"
+              },
+              "actual": {
+                "title": "Actual",
+                "type": "string",
+                "x-ft-type": "Money"
+              },
+              "off_by": {
+                "title": "Off By",
+                "type": "string",
+                "x-ft-type": "Money"
+              }
+            },
+            "required": [
+              "key",
+              "account",
+              "date",
+              "commodity",
+              "expected",
+              "actual",
+              "off_by"
+            ],
+            "title": "BrokenBalanceItem",
+            "type": "object"
+          },
           "EntryOld": {
             "additionalProperties": false,
             "description": "A changed entry's earlier values: only the fields that changed are set; the others are null (every field is\nnamed: an answer's model carries no defaults, ADR-0038 amendment).",
@@ -1579,6 +1695,13 @@
             "title": "Ack Required",
             "type": "boolean"
           },
+          "breaks_reconciled": {
+            "items": {
+              "$ref": "#/$defs/BrokenBalanceItem"
+            },
+            "title": "Breaks Reconciled",
+            "type": "array"
+          },
           "warnings": {
             "items": {
               "type": "string",
@@ -1602,6 +1725,7 @@
           "diff",
           "new_errors",
           "ack_required",
+          "breaks_reconciled",
           "warnings",
           "expires_at"
         ],

@@ -26,6 +26,7 @@ from ledger_engine.ledger.core import effect
 from ledger_engine.ledger.core.ledger_set import encode
 from ledger_engine.protocol.messages import (
     Message,
+    PreviewBalance,
     PreviewDelta,
     PreviewEntry,
     PreviewError,
@@ -132,6 +133,11 @@ def result_of(a: preview.Answer) -> PreviewResult:
                 line=_line(e.line),
                 account=e.account or None,
                 date=None if e.date is None else e.date.isoformat(),
+                balance=None
+                if e.balance is None
+                else PreviewBalance(
+                    expected=e.balance.expected, actual=e.balance.actual, commodity=e.balance.commodity
+                ),
             )
             for e in p.new_errors
         ],

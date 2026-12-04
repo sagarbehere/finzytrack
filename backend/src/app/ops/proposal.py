@@ -17,8 +17,12 @@ more than add transactions: exact or absent, never partial (S0235; changed and r
 Every ledger text (an account name, a payee, a narration, a tag, a link, an error's message, a file's path or its
 hunks) is `UntrustedText` (INV-09), as in `accounts.list` and `transactions.list`, so the MCP adapter wraps it for
 agents; amounts are `Money` (INV-06), dates `CivilDate` (INV-07): the shared fields of `app.ops.fields` (S0236 folds
-this module's own copies into them). **Not here yet:** `breaks_reconciled` (the reconciled-balance guard, §3.4, S-W1b)
-joins with the guard: a list that was never computed would claim "breaks nothing" (an output field is additive, §2.1).
+this module's own copies into them).
+
+`breaks_reconciled` (S0239; the reconciled-balance guard, §3.4, `app.ops.guard`): the balance assertions that passed
+before the change and fail after it, each with the numbers the review shows ("Checking on 2026-11-30: was 4,210.00 =
+statement; after this change 4,150.00, off by -60.00 EUR"). Each is also a new error, whose key the apply must
+acknowledge, so `ack_required` is true whenever the list is not empty.
 """
 
 from __future__ import annotations
@@ -30,7 +34,16 @@ from pydantic import BaseModel
 
 from app.ops.fields import CivilDate, Money, Untrusted
 
-__all__ = ["EntryOld", "EntryPosting", "FileDiff", "NetEffect", "NewLedgerError", "Proposal", "ProposalEntry"]
+__all__ = [
+    "BrokenBalanceItem",
+    "EntryOld",
+    "EntryPosting",
+    "FileDiff",
+    "NetEffect",
+    "NewLedgerError",
+    "Proposal",
+    "ProposalEntry",
+]
 
 
 class NetEffect(BaseModel, frozen=True, extra="forbid"):
@@ -101,6 +114,22 @@ class NewLedgerError(BaseModel, frozen=True, extra="forbid"):
     date: CivilDate | None
 
 
+class BrokenBalanceItem(BaseModel, frozen=True, extra="forbid"):
+    """A balance assertion that passed before the change and fails after it (§3.4): the key of its new error (to
+    acknowledge), the assertion's account, date and commodity, `expected` (the assertion's amount: what the statement
+    said, which the books matched), `actual` (the balance after the change, as Beancount computes it: the account and
+    its sub-accounts at the start of that day) and `off_by` (`actual - expected`). Example: `{account:
+    Assets:Checking, date: 2026-11-30, commodity: EUR, expected: 4210.00, actual: 4150.00, off_by: -60.00}`."""
+
+    key: str
+    account: Untrusted
+    date: CivilDate
+    commodity: str
+    expected: Money
+    actual: Money
+    off_by: Money
+
+
 class Proposal(BaseModel, frozen=True, extra="forbid"):
     """A plan the server keeps (the module's docstring): nothing changes until `changes.apply` names `plan_id` and
     `preview_hash`. `summary` is Finzytrack's own words (no ledger text); a warning may name a ledger file (untrusted);
@@ -114,5 +143,6 @@ class Proposal(BaseModel, frozen=True, extra="forbid"):
     diff: list[FileDiff]
     new_errors: list[NewLedgerError]
     ack_required: bool
+    breaks_reconciled: list[BrokenBalanceItem]
     warnings: list[Untrusted]
     expires_at: datetime

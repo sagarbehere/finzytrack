@@ -37,11 +37,13 @@ from __future__ import annotations
 import datetime
 import hashlib
 from collections import Counter
-from collections.abc import Callable, Mapping
+from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass
-from typing import Final, Literal, get_args
+from decimal import Decimal
+from typing import Final, Literal, cast, get_args
 
 from ledger_engine.fs.pathmodel import host
+from ledger_engine.ledger import beancount_port as port
 from ledger_engine.ledger import overlay
 from ledger_engine.ledger.core import effect, entry_keys, ledger_set
 from ledger_engine.ledger.core import semantic_diff as sd
@@ -87,10 +89,23 @@ class PlannedFile:
 
 
 @dataclass(frozen=True, slots=True)
+class BalanceOff:
+    """A failed balance assertion's numbers (protocol v4, S0239; shared-layer §3.4): the assertion's own amount
+    (`expected`), the balance Beancount computed for it (`actual`: the account and its children, at the start of the
+    assertion's day) and their commodity, in the mirror's notation (`rows.number`). Example: `2024-01-10 balance
+    Assets:Cash -14.50 USD` after a 5.00 USD cash payment on 2024-01-07 is `(-14.50, -19.50, USD)`."""
+
+    expected: str
+    actual: str
+    commodity: str
+
+
+@dataclass(frozen=True, slots=True)
 class NewError:
     """An error the candidate has and the baseline lacks: its key's digest (`entry_keys.digest`), Beancount's type
     name and message, where Beancount puts it, and the account and date of the entry it names, when that entry has
-    them (protocol v3, S0235)."""
+    them (protocol v3, S0235); for a failed balance assertion, its numbers (`BalanceOff`, protocol v4, S0239), else
+    None."""
 
     key: str
     type: str
@@ -99,6 +114,7 @@ class NewError:
     line: int | None
     account: str | None = None
     date: datetime.date | None = None
+    balance: BalanceOff | None = None
 
 
 @dataclass(frozen=True, slots=True)
@@ -200,6 +216,7 @@ def _prepare(
     reported = found.reported
 
     def errors() -> tuple[tuple[NewError, ...], Fingerprint, int]:
+        placed = _assertions(found.entries)
         new = tuple(
             NewError(
                 entry_keys.digest(key),
@@ -208,6 +225,7 @@ def _prepare(
                 None if path is None else str(path),
                 line if isinstance(line, int) else None,
                 *_about(reported[int(str(n)) - 1]),
+                _off(reported[int(str(n)) - 1], placed) if kind == "BalanceError" else None,
             )
             for key, (n, path, line, message, _, kind) in entry_keys.new_errors(rows.error_rows(reported), baseline)
         )
@@ -247,3 +265,46 @@ def _about(error: object) -> tuple[str | None, datetime.date | None]:
         account if isinstance(account, str) else None,
         date if isinstance(date, datetime.date) and not isinstance(date, datetime.datetime) else None,
     )
+
+
+def _assertions(entries: Sequence[port.Directive]) -> dict[tuple[str, int], list[port.Balance]]:
+    """The candidate load's balance assertions by their place. Beancount's balance check replaces each failing
+    assertion by a copy with `diff_amount` set (its balance minus the assertion's amount; the field the mirror's
+    `balance_assertions.diff_number` reads), keeping its metadata; a passing one keeps `diff_amount` None."""
+    out: dict[tuple[str, int], list[port.Balance]] = {}
+    for entry in entries:
+        if isinstance(entry, port.Balance):
+            at = rows.location(entry.meta)
+            if at is not None:
+                out.setdefault(at, []).append(entry)
+    return out
+
+
+def _off(error: object, placed: Mapping[tuple[str, int], list[port.Balance]]) -> BalanceOff | None:
+    """The numbers of the assertion a `BalanceError` names (`BalanceOff`): Beancount's error names the assertion as
+    written, and its failing copy in the load (same place, account, date and amount) carries the difference. None when
+    the error names no assertion, the assertion did not fail its amount (an unknown account or a currency the account
+    does not take: no copy has a difference), or its failing copies disagree (a plugin made several). `actual` is the
+    amount plus Beancount's difference in the mirror's exact context: a sum that would round raises, and the step
+    refuses (INV-06, INV-22). Stated limit: the difference is Beancount's, in its 28-digit context (BL-0408's class)."""
+    entry = getattr(error, "entry", None)
+    if not isinstance(entry, port.Balance):
+        return None
+    at = rows.location(entry.meta)
+    if at is None:
+        return None
+    copies = [
+        e
+        for e in placed.get(at, ())
+        if (e.account, e.date, e.amount.number, e.amount.currency)
+        == (entry.account, entry.date, entry.amount.number, entry.amount.currency)
+    ]
+    diffs = {(d.number, d.currency) for e in copies if (d := e.diff_amount) is not None}
+    if len(diffs) != 1:
+        return None
+    [(diff, currency)] = diffs
+    expected = entry.amount.number
+    if currency != entry.amount.currency or not isinstance(diff, Decimal) or not isinstance(expected, Decimal):
+        return None
+    actual = rows.EXACT.add(expected, diff)
+    return BalanceOff(cast("str", rows.number(expected)), cast("str", rows.number(actual)), entry.amount.currency)

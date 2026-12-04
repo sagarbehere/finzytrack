@@ -90,7 +90,7 @@ else:
     nt.RtlSetProcessPlaceholderCompatibilityMode(2)  # another mode: expose
     pinned = False
 e = Engine()
-replies = [json.loads(e.handle(json.dumps({"v": 3, "id": i, "op": op, "params": {}}).encode() + b"\\n"))
+replies = [json.loads(e.handle(json.dumps({"v": 4, "id": i, "op": op, "params": {}}).encode() + b"\\n"))
            for i, op in ((1, "handshake"), (2, "ping"))]
 def ask():
     out = {"supported": this_os.supported()}
@@ -1014,7 +1014,7 @@ def _engine(*extra: str) -> subprocess.Popen[bytes]:
 def _ask(proc: subprocess.Popen[bytes], op: str, rid: int) -> dict[str, Any]:
     assert proc.stdin is not None
     assert proc.stdout is not None
-    proc.stdin.write(json.dumps({"v": 3, "id": rid, "op": op, "params": {}}).encode() + b"\n")
+    proc.stdin.write(json.dumps({"v": 4, "id": rid, "op": op, "params": {}}).encode() + b"\n")
     proc.stdin.flush()
     got: list[bytes] = []
     reader = threading.Thread(target=lambda: got.append(proc.stdout.readline()), daemon=True)  # type: ignore[union-attr]
@@ -1066,7 +1066,7 @@ def test_an_engine_waits_for_the_lock_an_earlier_engine_holds(
     assert _ask(second, "handshake", 1)["ok"], "the handshake is answered: the lock is taken after it"
     assert second.stdin is not None
     assert second.stdout is not None
-    second.stdin.write(json.dumps({"v": 3, "id": 2, "op": "ping", "params": {}}).encode() + b"\n")
+    second.stdin.write(json.dumps({"v": 4, "id": 2, "op": "ping", "params": {}}).encode() + b"\n")
     second.stdin.flush()
     got: list[bytes] = []
     reader = threading.Thread(target=lambda: got.append(second.stdout.readline()), daemon=True)  # type: ignore[union-attr]

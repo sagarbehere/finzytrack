@@ -58,6 +58,7 @@ __all__ = [
     "NAME_KEY_CHARS",
     "PAYEE_KEY_CHARS",
     "AccountRow",
+    "Assertion",
     "Docs",
     "Off",
     "PostingAmount",
@@ -68,6 +69,7 @@ __all__ = [
     "TxnFilter",
     "TxnPage",
     "accounts_page",
+    "passed_assertions",
     "posting_amounts",
     "transaction_count",
     "transactions_page",
@@ -561,6 +563,35 @@ def known_accounts(con: sqlite3.Connection, names: Sequence[str]) -> frozenset[s
     marks = ", ".join("?" for _ in wanted)
     rows = _run(con, f"SELECT name FROM m_accounts WHERE name IN ({marks})", wanted)  # noqa: S608 (marks only)
     return frozenset(_text(n) for (n,) in rows)
+
+
+@dataclass(frozen=True, slots=True)
+class Assertion:
+    """A balance assertion as written: its date (ISO), account, amount in the mirror's notation (`rows.number`: the
+    scale as written, so `10.0` is not `10.00`) and commodity."""
+
+    date: str
+    account: str
+    amount: str
+    commodity: str
+
+
+def passed_assertions(con: sqlite3.Connection, candidates: Sequence[Assertion]) -> frozenset[Assertion]:
+    """Which of `candidates` stand in this generation and passed in its load (`m_balance_assertions.passed`, Beancount's
+    own verdict: S0239, the reconciled-balance guard, `app.ops.guard`), each compared exactly (no case folding, the
+    amount's text as written). `candidates` is at most the new errors of one preview."""
+    require_table(con, "m_balance_assertions")
+    wanted = frozenset(candidates)
+    accounts = sorted({a.account for a in wanted})
+    if not accounts:
+        return frozenset()
+    marks = ", ".join("?" for _ in accounts)
+    sql = (
+        "SELECT date, account, amount_number, amount_currency FROM m_balance_assertions"  # noqa: S608 (marks only)
+        f" WHERE passed = 1 AND account IN ({marks})"
+    )
+    found = {Assertion(_text(d), _text(a), _text(n), _text(c)) for d, a, n, c in _run(con, sql, accounts)}
+    return wanted & found
 
 
 def _account_beyond(con: sqlite3.Connection, row: AccountRow, *, ahead: bool) -> bool:

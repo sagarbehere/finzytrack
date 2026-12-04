@@ -16,7 +16,7 @@ from typing import Any
 import pytest
 
 from app.platform.engine import PreviewDelta, PreviewEntry, PreviewPosting, PreviewSplice
-from app.platform.plans import PlanCaller, SourceFile
+from app.platform.plans import BrokenBalance, PlanCaller, SourceFile
 from app.platform.trail import (
     MAX_RECORD_BYTES,
     OutcomeRecord,
@@ -47,6 +47,7 @@ ENTRY = PreviewEntry(
     postings=(PreviewPosting("Expenses:Food", "45.00", "USD"), PreviewPosting("Liabilities:Card", "-45.00", "USD")),
 )
 NET = (PreviewDelta("Expenses:Food", "USD", "45.00"), PreviewDelta("Liabilities:Card", "USD", "-45.00"))
+BROKE = BrokenBalance("e" * 64, "Liabilities:Card", "2026-12-05", "USD", "-100.00", "-145.00", "-45.00")
 
 
 def pending(**over: object) -> PendingRecord:
@@ -71,6 +72,7 @@ def pending(**over: object) -> PendingRecord:
         "preview_hash": "h" * 64,
         "journal_tag": "s1-job1",
         "undo_of": None,
+        "breaks_reconciled": (BROKE,),
     }
     fields.update(over)
     return PendingRecord(**fields)  # pyright: ignore[reportArgumentType] (a test's fields)
@@ -111,6 +113,13 @@ def test_the_shapes_a_record_may_hold_read_back() -> None:
 def test_a_pending_record_reads_back_exactly() -> None:
     for r in (pending(), pending(entries=None, reason=None, source_files=(), acknowledged=(), undo_of="u-1")):
         assert decode_pending(encode_pending(r), r.change_id) == r
+
+
+@pytest.mark.parametrize("breaks", [None, (), (BROKE, dataclasses.replace(BROKE, commodity="/NQH21", off_by="0.5"))])
+def test_the_reconciled_balances_a_change_breaks_read_back(breaks: object) -> None:
+    """S0239: none checked (null), none broken, and rows (a `/` commodity, as round 2's rule reads it) read back."""
+    r = pending(breaks_reconciled=breaks)
+    assert decode_pending(encode_pending(r), r.change_id) == r
 
 
 @pytest.mark.parametrize(
@@ -181,6 +190,18 @@ PENDING_BREAKS = [
     pytest.param(put("amount", "45 dollars", "entries", 0, "postings", 0), id="an amount that is text"),
     pytest.param(put("delta", "1e5", "net_effect", 0), id="a delta with an exponent"),
     pytest.param(put("delta", "1,000", "net_effect", 0), id="a delta with grouping"),
+    # S0239: the reconciled balances it breaks hold the same shapes
+    pytest.param(drop("breaks_reconciled"), id="no list of broken balances"),
+    pytest.param(put("breaks_reconciled", {}), id="broken balances not a list"),
+    pytest.param(drop("off_by", "breaks_reconciled", 0), id="a break without its difference"),
+    pytest.param(put("extra", 1, "breaks_reconciled", 0), id="a break with a key added"),
+    pytest.param(put("key", "K" * 64, "breaks_reconciled", 0), id="a break's key not a digest"),
+    pytest.param(put("account", 7, "breaks_reconciled", 0), id="a break's account not text"),
+    pytest.param(put("date", "2026-02-30", "breaks_reconciled", 0), id="a break's date not a day"),
+    pytest.param(put("commodity", "", "breaks_reconciled", 0), id="a break's commodity empty"),
+    pytest.param(put("expected", 4210, "breaks_reconciled", 0), id="a break's expected a number"),
+    pytest.param(put("actual", "1e3", "breaks_reconciled", 0), id="a break's actual with an exponent"),
+    pytest.param(put("off_by", "-60 EUR", "breaks_reconciled", 0), id="a break's difference that is text"),
 ]
 
 

@@ -184,7 +184,7 @@ def test_the_open_sends_the_root_where_to_publish_and_the_civil_date(make: Any) 
 def test_the_request_is_what_the_engine_protocol_takes() -> None:
     schema = json.loads((REPO / "contracts" / "engine-protocol.schema.json").read_text(encoding="utf-8"))
     validator = Draft202012Validator({"$ref": "#/$defs/OpenRequest", "$defs": schema["$defs"]})
-    request: Any = {"v": 3, "id": 1, "op": "open", "params": PARAMS}
+    request: Any = {"v": 4, "id": 1, "op": "open", "params": PARAMS}
     assert list(validator.iter_errors(request)) == []  # pyright: ignore[reportUnknownMemberType]
     bad: Any = {**request, "params": {**PARAMS, "fingerprint": "{}"}}  # the open finds the ledger set itself
     assert list(validator.iter_errors(bad)) != []  # pyright: ignore[reportUnknownMemberType]
@@ -473,7 +473,7 @@ def test_an_engine_death_at_identify_ends_the_folder_open_engine_stopped(make: A
 def test_the_identify_request_is_what_the_engine_protocol_takes() -> None:
     schema = json.loads((REPO / "contracts" / "engine-protocol.schema.json").read_text(encoding="utf-8"))
     validator = Draft202012Validator({"$ref": "#/$defs/IdentifyRequest", "$defs": schema["$defs"]})
-    request: Any = {"v": 3, "id": 1, "op": "identify", "params": {"path": FOLDER}}
+    request: Any = {"v": 4, "id": 1, "op": "identify", "params": {"path": FOLDER}}
     assert validator.is_valid(request)  # pyright: ignore[reportUnknownMemberType]
 
 

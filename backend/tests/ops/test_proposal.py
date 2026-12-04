@@ -82,8 +82,10 @@ def test_every_account_name_in_a_proposal_is_untrusted_text_and_money_is_money()
     """S0236: account names are ledger text, marked as `accounts.list` and `transactions.list` mark them (so the MCP
     adapter wraps them for agents; no `AccountName` brand); amounts are the shared `Money` field."""
     defs = Proposal.model_json_schema()["$defs"]
-    for model in ("NetEffect", "EntryPosting", "NewLedgerError"):
+    for model in ("NetEffect", "EntryPosting", "NewLedgerError", "BrokenBalanceItem"):
         assert "UntrustedText" in json.dumps(defs[model]["properties"]["account"]), model
+    for name in ("expected", "actual", "off_by"):  # S0239: the guard's numbers are money (INV-06)
+        assert defs["BrokenBalanceItem"]["properties"][name]["x-ft-type"] == "Money", name
     assert "AccountName" not in json.dumps(Proposal.model_json_schema())
     assert defs["NetEffect"]["properties"]["delta"]["x-ft-type"] == "Money"
     assert "Money" in json.dumps(defs["EntryPosting"]["properties"]["amount"])
@@ -99,6 +101,7 @@ def test_a_proposal_carries_its_entries() -> None:
         diff=[],
         new_errors=[],
         ack_required=False,
+        breaks_reconciled=[],
         warnings=[],
         expires_at=datetime(2026, 12, 3, 12, tzinfo=UTC),
     )

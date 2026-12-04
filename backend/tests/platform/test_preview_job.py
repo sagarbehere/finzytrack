@@ -196,6 +196,7 @@ def test_a_prepared_plan_is_its_files_fingerprint_and_new_errors_and_its_engine_
         "line": 4,
         "account": None,
         "date": None,
+        "balance": None,
     }
     rig = make({"preview": [answer(new_errors=[err], errors=2)]})
     value = rig.preview()

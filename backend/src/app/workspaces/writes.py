@@ -98,6 +98,7 @@ from app.platform.ids import Ids
 from app.platform.plans import (
     NO_BINDING,
     Binding,
+    BrokenBalance,
     PlanId,
     PlannedFile,
     PlanStore,
@@ -184,6 +185,8 @@ class Previewed:
     """Protocol v3: how much each balance the plan moves changes (`app.platform.engine.PreviewDelta`)."""
     entries: tuple[PreviewEntry, ...] | None = None
     """Protocol v3: the transactions the plan adds, or None when it does anything else (exact or absent)."""
+    breaks_reconciled: tuple[BrokenBalance, ...] | None = None
+    """The reconciled balances the plan breaks (S0239; the guard's, bound in the plan), or None: made with no guard."""
     expires_at: datetime | None = None
     """The latest the store keeps the plan (`PlanStore.expires_at`; S0236, the `Proposal`'s)."""
 
@@ -280,6 +283,11 @@ def promotion_refusal(plan: WritePlan, target: WriteTarget) -> DomainError | Non
 
 # -- the preview ------------------------------------------------------------------------------------------------------
 
+type Guard = Callable[[tuple[PreviewError, ...]], tuple[BrokenBalance, ...] | DomainError]
+"""The reconciled-balance guard an operation hands the preview (S0239; `app.ops.guard.breaks_reconciled` bound to the
+reader of the generation it pinned, the preview's baseline): the balances the new errors break, or the refusal of a
+baseline that cannot be read. This layer never imports the rule (`app.ops` is above it)."""
+
 
 def submit_preview(
     services: WriteServices,
@@ -288,14 +296,20 @@ def submit_preview(
     mutator: str,
     request: Mapping[str, object],
     binding: Binding = NO_BINDING,
+    guard: Guard | None = None,
 ) -> JobTicket | Failed:
     """Queue the preview of `mutator`'s `request`, resolved on the published generation `generation`. Its value is
     `Previewed` (the plan kept in the store) or `NotPrepared(error)` (`app.platform.engine_jobs.preview`; an engine
     plan that breaks rule 5 is `NotPrepared` too, and never kept). `binding`: what the propose shows beside the files
     (its operation, proposer, reason and summary, S0238); the engine's net effect and entries join it here, so the
-    preview hash binds every one (shared-layer §2.4 item 2)."""
+    preview hash binds every one (shared-layer §2.4 item 2). `guard` (S0239): run on the engine's new errors before the
+    plan is kept, its list bound in the plan; its refusal keeps no plan; with none the plan's list is None ("not
+    checked", never answered as a `Proposal`)."""
 
     def keep(prepared: Prepared) -> Previewed | NotPrepared:
+        breaks = None if guard is None else guard(prepared.new_errors)
+        if isinstance(breaks, DomainError):
+            return NotPrepared(breaks)
         files = tuple(PlannedFile(f.path, f.pre, f.post, f.text, f.splices) for f in prepared.files)
         plan = new_plan(
             plan_id=PlanId(services.ids.new_id()),
@@ -315,6 +329,7 @@ def submit_preview(
                 prepared.net_effect,  # the engine's: never the caller's
                 prepared.entries,
                 binding.source_files,
+                breaks,
             ),
         )
         problem = plan_problems(plan)
@@ -332,6 +347,7 @@ def submit_preview(
             tuple(f.splices for f in prepared.files),
             prepared.net_effect,
             prepared.entries,
+            breaks,
             services.plans.expires_at(plan),
         )
 
@@ -369,18 +385,20 @@ class WorkspacePreviews:
         *,
         ai: bool = False,
         binding: Binding = NO_BINDING,
+        guard: Guard | None = None,
     ) -> Previewed | DomainError:
         """Queue the preview on `generation` and wait for it (blocking: a worker thread, EP-25): the kept plan, or the
         refusal (`NotPrepared`'s, the queue's, `BUSY` for an AI caller while another AI preview runs, or `INTERNAL` for
-        an answer that is neither). `binding`: what the propose shows, bound into the plan's hash (S0238)."""
+        an answer that is neither). `binding`: what the propose shows, bound into the plan's hash (S0238); `guard`: the
+        reconciled-balance guard (S0239, `submit_preview`)."""
         if ledger.lineage is None:
             return error(ErrorCode.INTERNAL)  # an open without a lineage serves no write (a wiring bug, fail closed)
         if not ai:
-            return self._preview(key, ledger.root, ledger.lineage, generation, mutator, request, binding)
+            return self._preview(key, ledger.root, ledger.lineage, generation, mutator, request, binding, guard)
         if not self.ai_slot.acquire(blocking=False):
             return error(ErrorCode.BUSY)
         try:
-            return self._preview(key, ledger.root, ledger.lineage, generation, mutator, request, binding)
+            return self._preview(key, ledger.root, ledger.lineage, generation, mutator, request, binding, guard)
         finally:
             self.ai_slot.release()
 
@@ -393,9 +411,10 @@ class WorkspacePreviews:
         mutator: str,
         request: Mapping[str, object],
         binding: Binding,
+        guard: Guard | None,
     ) -> Previewed | DomainError:
         target = WriteTarget(key, root, lineage, self.app_local_data, self.app_cache)
-        ticket = submit_preview(self.services, target, generation, mutator, request, binding)
+        ticket = submit_preview(self.services, target, generation, mutator, request, binding, guard)
         if isinstance(ticket, Failed):
             return ticket.error
         out = ticket.wait()

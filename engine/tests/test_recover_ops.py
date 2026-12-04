@@ -74,7 +74,7 @@ class Rig:
 
     def send(self, op: str, params: dict[str, Any]) -> dict[str, Any]:
         self.rid += 1
-        line = json.dumps({"v": 3, "id": self.rid, "op": op, "params": params}).encode()
+        line = json.dumps({"v": 4, "id": self.rid, "op": op, "params": params}).encode()
         return json.loads(self.engine.handle(line))
 
 
@@ -395,7 +395,7 @@ def test_the_listing_waits_for_an_earlier_sessions_engine_to_let_the_engine_lock
         replies = Replies(proc)
         assert proc.stdin is not None
         for rid, op, params in ((1, "handshake", {}), (2, "recover_list", {"app_local_data": str(ald)})):
-            proc.stdin.write(json.dumps({"v": 3, "id": rid, "op": op, "params": params}).encode() + b"\n")
+            proc.stdin.write(json.dumps({"v": 4, "id": rid, "op": op, "params": params}).encode() + b"\n")
         proc.stdin.flush()
         assert replies.wait(1), "the handshake was not answered"
         assert replies[0]["ok"]

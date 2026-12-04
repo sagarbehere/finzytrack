@@ -796,6 +796,40 @@ export interface components {
             phase: components["schemas"]["WorkspacePhase"];
             problem: components["schemas"]["WorkspaceProblem"] | null;
         };
+        /**
+         * BrokenBalanceItem
+         * @description A balance assertion that passed before the change and fails after it (§3.4): the key of its new error (to
+         *     acknowledge), the assertion's account, date and commodity, `expected` (the assertion's amount: what the statement
+         *     said, which the books matched), `actual` (the balance after the change, as Beancount computes it: the account and
+         *     its sub-accounts at the start of that day) and `off_by` (`actual - expected`). Example: `{account:
+         *     Assets:Checking, date: 2026-11-30, commodity: EUR, expected: 4210.00, actual: 4150.00, off_by: -60.00}`.
+         */
+        BrokenBalanceItem: {
+            /** Account */
+            account: string & {
+                readonly __ftBrand: 'UntrustedText';
+            };
+            /** Actual */
+            actual: string & {
+                readonly __ftBrand: 'Money';
+            };
+            /** Commodity */
+            commodity: string;
+            /** Date */
+            date: string & {
+                readonly __ftBrand: 'CivilDate';
+            };
+            /** Expected */
+            expected: string & {
+                readonly __ftBrand: 'Money';
+            };
+            /** Key */
+            key: string;
+            /** Off By */
+            off_by: string & {
+                readonly __ftBrand: 'Money';
+            };
+        };
         /** BusyError */
         BusyError: {
             /**
@@ -1004,6 +1038,8 @@ export interface components {
              * Format: date-time
              */
             at: string;
+            /** Breaks Reconciled */
+            breaks_reconciled: components["schemas"]["RecordedBreak"][] | null;
             /** Entries */
             entries: components["schemas"]["RecordedEntry"][] | null;
             /** Files */
@@ -2438,6 +2474,8 @@ export interface components {
         Proposal: {
             /** Ack Required */
             ack_required: boolean;
+            /** Breaks Reconciled */
+            breaks_reconciled: components["schemas"]["BrokenBalanceItem"][];
             /** Diff */
             diff: components["schemas"]["FileDiff"][];
             /** Entries */
@@ -2601,6 +2639,39 @@ export interface components {
             text: string | null;
             /** Waiting */
             waiting: number;
+        };
+        /**
+         * RecordedBreak
+         * @description A reconciled balance the change breaks, as its record holds it (S0239; the `Proposal`'s `BrokenBalanceItem`, its
+         *     account and commodity untrusted: a record is a file another program could write).
+         */
+        RecordedBreak: {
+            /** Account */
+            account: string & {
+                readonly __ftBrand: 'UntrustedText';
+            };
+            /** Actual */
+            actual: string & {
+                readonly __ftBrand: 'Money';
+            };
+            /** Commodity */
+            commodity: string & {
+                readonly __ftBrand: 'UntrustedText';
+            };
+            /** Date */
+            date: string & {
+                readonly __ftBrand: 'CivilDate';
+            };
+            /** Expected */
+            expected: string & {
+                readonly __ftBrand: 'Money';
+            };
+            /** Key */
+            key: string;
+            /** Off By */
+            off_by: string & {
+                readonly __ftBrand: 'Money';
+            };
         };
         /**
          * RecordedDelta

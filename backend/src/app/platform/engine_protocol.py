@@ -53,6 +53,7 @@ from app.platform.engine import (
     Phase,
     Pong,
     PreviewAnswer,
+    PreviewBalance,
     PreviewDelta,
     PreviewEntry,
     PreviewError,
@@ -76,7 +77,7 @@ from app.platform.engine import (
     UnlistedFolder,
 )
 
-PROTOCOL_VERSION = 3
+PROTOCOL_VERSION = 4
 MAX_LINE_BYTES = 256 * 1024 * 1024
 """The protocol's line guard (S0120, ADR-0008 amendment of 2026-11-15): against a broken engine, far above any ledger
 file. A request over it is not sent (`too_large`); a reply over it is cut and is a violation; the engine refuses an
@@ -895,20 +896,33 @@ def _entry(value: object) -> PreviewEntry:
     )
 
 
+def _balance(value: object) -> PreviewBalance:
+    o = _keys(value, frozenset({"expected", "actual", "commodity"}), "a balance")
+    return PreviewBalance(
+        expected=cast("str", _plain_number(o["expected"], "expected")),
+        actual=cast("str", _plain_number(o["actual"], "actual")),
+        commodity=_name(o["commodity"], "commodity"),
+    )
+
+
 def _preview_error(value: object) -> PreviewError:
-    o = _keys(value, frozenset({"key", "type", "message", "path", "line", "account", "date"}), "a new error")
+    o = _keys(value, frozenset({"key", "type", "message", "path", "line", "account", "date", "balance"}), "a new error")
     kind = _name(o["type"], "type")
     if len(kind) > 128:
         msg = "type must be at most 128 characters"
         raise _Bad(msg)
+    account = None if o["account"] is None else _name(o["account"], "account")
+    date = _iso_date(o["date"], "date", nullable=True)
+    balance = None if o["balance"] is None else _balance(o["balance"])  # what the guard reads (`app.ops.guard`)
     return PreviewError(
         key=_sha(o["key"], "key"),
         type=kind,
         message=cast("str", _text(o["message"], "message")),
         path=_path(o["path"], "path", nullable=True),
         line=_int(o["line"], "line", nullable=True, low=1),
-        account=None if o["account"] is None else _name(o["account"], "account"),
-        date=_iso_date(o["date"], "date", nullable=True),
+        account=account,
+        date=date,
+        balance=balance,
     )
 
 

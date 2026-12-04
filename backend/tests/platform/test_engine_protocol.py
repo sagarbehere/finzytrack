@@ -28,6 +28,7 @@ from app.platform.engine import (
     JournalListing,
     OpenAnswer,
     Pong,
+    PreviewBalance,
     Progress,
     RefusalKey,
     TryOutcome,
@@ -85,7 +86,7 @@ def examples(definition: str) -> list[dict[str, Any]]:
 
 def test_version_ops_keys_and_limit_agree_with_the_schema() -> None:
     s = schema()
-    assert s["x-protocol-version"] == PROTOCOL_VERSION == 3
+    assert s["x-protocol-version"] == PROTOCOL_VERSION == 4
     assert s["x-max-line-bytes"] == MAX_LINE_BYTES
     assert tuple(s["x-ops"]) == OPS
     assert s["$defs"]["PingRequest"]["properties"]["id"]["maximum"] == MAX_ID
@@ -107,7 +108,7 @@ def test_every_encoded_request_is_valid(op: str) -> None:
 
 
 def test_an_encoded_request_is_compact() -> None:
-    assert encode_request(3, "ping", {}) == b'{"v":3,"id":3,"op":"ping","params":{}}\n'
+    assert encode_request(3, "ping", {}) == b'{"v":4,"id":3,"op":"ping","params":{}}\n'
 
 
 def decoded(reply: dict[str, Any], op: str) -> object:
@@ -164,7 +165,7 @@ def mutations(example: dict[str, Any]) -> list[dict[str, Any]]:
         out.append(broken)
     out += [
         {**example, "unknown": 1},
-        {**example, "v": 4},
+        {**example, "v": 5},
         {**example, "v": "1"},
         {**example, "ok": not example["ok"]},
         {**example, "ok": 1},
@@ -248,7 +249,7 @@ def test_a_reply_to_another_request_is_a_violation() -> None:
 
 
 def test_a_refusal_of_an_unreadable_request_has_no_id_and_still_decodes() -> None:
-    raw = b'{"v":3,"id":null,"op":null,"ok":false,"error":{"key":"protocol.malformed","message":"not JSON"}}\n'
+    raw = b'{"v":4,"id":null,"op":null,"ok":false,"error":{"key":"protocol.malformed","message":"not JSON"}}\n'
     assert decode_reply(raw, 4, "ping") == EngineRefusal("protocol.malformed", "not JSON")
 
 
@@ -260,9 +261,9 @@ def test_a_refusal_of_an_unreadable_request_has_no_id_and_still_decodes() -> Non
         b"not json\n",
         b"\xff\n",
         b"[]\n",
-        b'{"v":3,"id":1,"op":"ping","ok":true,"result":{"status":"ok"}}',  # no newline: the line was cut
-        b'{"v":3,"id":1,"op":"ping","ok":true,"result":{"status":"ok"},"ok":true}\n',  # duplicate key
-        b'{"v":3,"id":1,"op":"ping","ok":true,"result":{"status":NaN}}\n',
+        b'{"v":4,"id":1,"op":"ping","ok":true,"result":{"status":"ok"}}',  # no newline: the line was cut
+        b'{"v":4,"id":1,"op":"ping","ok":true,"result":{"status":"ok"},"ok":true}\n',  # duplicate key
+        b'{"v":4,"id":1,"op":"ping","ok":true,"result":{"status":NaN}}\n',
     ],
 )
 def test_unreadable_replies_are_violations(raw: bytes) -> None:
@@ -272,7 +273,7 @@ def test_unreadable_replies_are_violations(raw: bytes) -> None:
 def test_a_deeply_nested_reply_is_a_violation_not_a_crash() -> None:
     """S0035 verifier F4(a): nesting that exhausts the parser is an invalid reply."""
     depth = 200_000
-    raw = b'{"v":3,"id":1,"op":"ping","ok":true,"result":{"x":' + b"[" * depth + b"]" * depth + b"}}\n"
+    raw = b'{"v":4,"id":1,"op":"ping","ok":true,"result":{"x":' + b"[" * depth + b"]" * depth + b"}}\n"
     assert isinstance(decode_reply(raw, 1, "ping"), Violation)
 
 
@@ -306,7 +307,7 @@ def test_an_answer_too_large_to_send_is_an_engine_refusal() -> None:
     """S0120: the engine's own refusal of an answer over the guard (`engine.result_too_large`) is a refusal the job
     reads, never a violation that stops the engine."""
     raw = (
-        b'{"v":3,"id":3,"op":"preview","ok":false,"error":{"key":"engine.result_too_large",'
+        b'{"v":4,"id":3,"op":"preview","ok":false,"error":{"key":"engine.result_too_large",'
         b'"message":"The answer is too long."}}\n'
     )
     out = decode_reply(raw, 3, "preview")
@@ -325,7 +326,7 @@ def test_the_phases_agree_with_the_schema() -> None:
 
 def test_an_encoded_proceed_is_valid_and_compact() -> None:
     raw = encode_proceed(7, "save")
-    assert raw == b'{"v":3,"id":7,"op":"save","control":"proceed"}\n'
+    assert raw == b'{"v":4,"id":7,"op":"save","control":"proceed"}\n'
     assert valid("ProceedControl", json.loads(raw))
 
 
@@ -672,7 +673,7 @@ def test_S0146_on_macos_and_linux_a_request_is_sent_as_given(platform: str) -> N
     takes only its own OS's paths and refuses it)."""
     params = {"root": "c:\\Books\\main.bean", "app_local_data": "/app/./x//", "workspace_key": "k1"}
     want = json.dumps(
-        {"v": 3, "id": 7, "op": "open", "params": params}, separators=(",", ":"), ensure_ascii=False
+        {"v": 4, "id": 7, "op": "open", "params": params}, separators=(",", ":"), ensure_ascii=False
     ).encode()
     assert encode_request(7, "open", params, platform=platform) == want + b"\n"
 
@@ -695,3 +696,28 @@ def test_S0212_the_open_answer_carries_each_kind_of_drive_once() -> None:
     missing = copy.deepcopy(ex)
     del missing["result"]["drives"]
     assert isinstance(decoded(missing, "open"), Violation)
+
+
+def test_a_failed_assertions_numbers_are_decoded_and_held_to_their_shape() -> None:
+    """Protocol v4 (S0239): a new error's `balance` reaches the guard as sent; a number not in plain notation, a
+    missing or an extra key is a violation, and null is no numbers."""
+    ex = examples("PreviewReply")[0]
+    result = ex["result"]
+    error = result["new_errors"][0]
+    answer = decoded(ex, "preview")
+    assert isinstance(answer, PreviewAnswer), answer
+    assert answer.new_errors[0].balance == PreviewBalance("5", "0", "USD")
+    none = decoded({**ex, "result": {**result, "new_errors": [{**error, "balance": None}]}}, "preview")
+    assert isinstance(none, PreviewAnswer), none
+    assert none.new_errors[0].balance is None
+    for bad in (
+        {"expected": "5", "actual": "1e3", "commodity": "USD"},
+        {"expected": 5, "actual": "0", "commodity": "USD"},
+        {"expected": "5", "actual": "0"},
+        {"expected": "5", "actual": "0", "commodity": "USD", "off_by": "-5"},
+        {"expected": "5", "actual": "0", "commodity": ""},
+    ):
+        broken = {**ex, "result": {**result, "new_errors": [{**error, "balance": bad}]}}
+        assert isinstance(decoded(broken, "preview"), Violation), bad
+    missing = {k: v for k, v in error.items() if k != "balance"}
+    assert isinstance(decoded({**ex, "result": {**result, "new_errors": [missing]}}, "preview"), Violation)

@@ -20,12 +20,14 @@ import sys
 import tomllib
 from collections import Counter
 from collections.abc import Callable, Mapping
+from decimal import Decimal
 from pathlib import Path
 from typing import Any
 
 import pytest
 from beancount import loader
 from beancount.core import data
+from beancount.core.amount import Amount
 from beancount.parser import parser
 
 from ledger_engine.ledger import contract, overlay
@@ -532,6 +534,88 @@ def test_a_failing_balance_assertion_is_listed_with_its_key_and_never_refuses(tm
     assert out.errors == 1
 
 
+SNACK = '2024-01-07 * "Shop" "snack"\n  Expenses:Food  5.00 USD\n  Assets:Cash  -5.00 USD\n'
+
+
+def test_a_payment_dated_before_a_passing_assertion_carries_beancounts_numbers(tmp_path: Path) -> None:
+    """S0239 (shared-layer §3.4; protocol v4): the assertion of -14.50 USD on 2024-01-10 passes; a 5.00 USD snack paid
+    in cash on 2024-01-07 makes the balance -19.50 USD there. The new error carries the assertion's own amount, the
+    balance Beancount computed and the commodity, in the mirror's notation."""
+    root, current = ledger(tmp_path)
+    out = ok(prep(root, current, [pr.InsertReq(SNACK, root)]))
+    [e] = out.new_errors
+    assert (e.type, e.account, e.date) == ("BalanceError", "Assets:Cash", D(2024, 1, 10))
+    assert e.balance == contract.BalanceOff(expected="-14.50", actual="-19.50", commodity="USD")
+
+
+def test_a_new_failing_assertion_carries_its_numbers_too(tmp_path: Path) -> None:
+    """The engine reports the numbers of every failed assertion; whether it was reconciled before is the guard's
+    (`app.ops.guard`, against the baseline)."""
+    root, current = ledger(tmp_path)
+    out = ok(prep(root, current, [pr.InsertReq("2024-01-20 balance Assets:Cash  0.00 USD\n", root)]))
+    [e] = out.new_errors
+    assert e.balance == contract.BalanceOff(expected="0.00", actual="-14.50", commodity="USD")
+
+
+def test_a_parent_accounts_assertion_carries_its_subtree_balance(tmp_path: Path) -> None:
+    """Beancount checks an assertion on `Assets:Cash` against the account and every child: 2.00 USD put in a
+    sub-account moves it from -14.50 to -12.50."""
+    text = MAIN + "2024-01-01 open Assets:Cash:Coins USD\n2024-01-12 balance Assets:Cash  -14.50 USD\n"
+    root, current = ledger(tmp_path, {"main.beancount": text})
+    coins = '2024-01-11 * "Bank" "coins"\n  Assets:Cash:Coins  2.00 USD\n  Assets:Bank  -2.00 USD\n'
+    out = ok(prep(root, current, [pr.InsertReq(coins, root)]))
+    [e] = out.new_errors
+    assert (e.account, e.date) == ("Assets:Cash", D(2024, 1, 12))
+    assert e.balance == contract.BalanceOff(expected="-14.50", actual="-12.50", commodity="USD")
+
+
+def test_only_the_same_assertions_failing_copy_gives_its_numbers(tmp_path: Path) -> None:
+    """A plugin may leave another failing assertion at the assertion's place (its metadata copied): only the copy that
+    is the same assertion (account, date, amount) gives the numbers, never a mix of two."""
+    root, current = ledger(tmp_path)
+
+    def load(r: str, c: Mapping[str, bytes], policy: Any) -> overlay.LoadResult:
+        out = overlay.load(r, c, policy)
+        assert isinstance(out, overlay.Loaded), out
+        [failing] = [e for e in out.entries if isinstance(e, data.Balance) and e.diff_amount is not None]
+        other = failing._replace(amount=Amount(Decimal("1.00"), "USD"), diff_amount=Amount(Decimal("-15.50"), "USD"))
+        return dataclasses.replace(out, entries=[*out.entries, other])
+
+    out = ok(prep(root, current, [pr.InsertReq(SNACK, root)], load=load))
+    [e] = out.new_errors
+    assert e.balance == contract.BalanceOff(expected="-14.50", actual="-19.50", commodity="USD")
+
+
+def test_copies_of_one_assertion_that_disagree_give_no_numbers(tmp_path: Path) -> None:
+    """Two failing copies of the same assertion at its place with different differences (a plugin's): which is the
+    balance cannot be told, so the error carries no numbers (the guard then lists nothing for it; it is still a new
+    error to acknowledge)."""
+    root, current = ledger(tmp_path)
+
+    def load(r: str, c: Mapping[str, bytes], policy: Any) -> overlay.LoadResult:
+        out = overlay.load(r, c, policy)
+        assert isinstance(out, overlay.Loaded), out
+        [failing] = [e for e in out.entries if isinstance(e, data.Balance) and e.diff_amount is not None]
+        return dataclasses.replace(
+            out, entries=[*out.entries, failing._replace(diff_amount=Amount(Decimal("-1"), "USD"))]
+        )
+
+    out = ok(prep(root, current, [pr.InsertReq(SNACK, root)], load=load))
+    [e] = out.new_errors
+    assert e.balance is None
+
+
+def test_numbers_that_cannot_be_exact_refuse_the_step(tmp_path: Path) -> None:
+    """An assertion written with 63 decimal places: Beancount's difference is rounded to its 28 digits, and the
+    balance it implies needs 65 digits, past the mirror's exact context: the step refuses (INV-06, INV-22), never a
+    rounded number."""
+    root, current = ledger(tmp_path)
+    tiny = "0." + "0" * 62 + "1"
+    refused(
+        prep(root, current, [pr.InsertReq(f"2024-01-20 balance Assets:Cash  {tiny} USD\n", root)]), "errors", "fault"
+    )
+
+
 BROKER = "".join(
     [
         "2024-01-01 open Assets:Broker\n",
@@ -548,6 +632,7 @@ def test_a_booking_error_is_listed_and_never_refuses(tmp_path: Path) -> None:
     root, current = ledger(tmp_path, {"main.beancount": BROKER})
     out = ok(prep(root, current, [pr.InsertReq(SELL, root)]))
     assert [e.type for e in out.new_errors] == ["ReductionError"]
+    assert out.new_errors[0].balance is None  # only a failed balance assertion carries numbers (S0239)
 
 
 def test_a_plugin_error_is_listed_and_never_refuses(tmp_path: Path) -> None:

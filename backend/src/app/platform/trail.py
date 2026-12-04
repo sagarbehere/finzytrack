@@ -7,8 +7,9 @@ every applied change set is recorded; ADR-0017: machine-local; INV-13, INV-22).
 - **pending** (`PendingRecord`), written in the save job after the plan is taken and **before** the save: who
   proposed and who applied the change, why (the proposer's bound reason, untrusted, and Finzytrack's summary), what
   (the operation, the mutator, per file its path, SHA-256 before and after and its splices; the entries it adds and
-  the accounts it touched, D3; the net effect; the acknowledged error keys), from which outside files, the plan's id
-  and hash, and the save's journal tag `<session>-<job>` (how BL-0406 settles a record left without an outcome).
+  the accounts it touched, D3; the net effect; the acknowledged error keys; the reconciled balances it breaks, S0239,
+  or null when its plan was made with no guard), from which outside files, the plan's id and hash, and the save's
+  journal tag `<session>-<job>` (how BL-0410 settles a record left without an outcome).
   A failed pending write refuses the apply: nothing is saved without its record (§2.4 item 4);
 - **outcome** (`OutcomeRecord`), written at the job's end: `applied`, `not_applied` (with the code that said so) or
   `unknown` (the save could not tell: never guessed, INV-22).
@@ -36,7 +37,7 @@ from typing import Final, Literal, Protocol, cast
 
 from app.domain.money import PLAIN_NOTATION
 from app.platform.engine import PreviewDelta, PreviewEntry, PreviewPosting, PreviewSplice
-from app.platform.plans import CallerKind, PlanCaller, SourceFile
+from app.platform.plans import BrokenBalance, CallerKind, PlanCaller, SourceFile
 
 __all__ = [
     "CHANGE_ID",
@@ -129,6 +130,8 @@ class PendingRecord:
     preview_hash: str
     journal_tag: str
     undo_of: str | None = None
+    breaks_reconciled: tuple[BrokenBalance, ...] | None = None
+    """The reconciled balances the change breaks (S0239; the plan's, `app.ops.guard`); None: its plan was unchecked."""
 
 
 @dataclass(frozen=True, slots=True)
@@ -244,6 +247,20 @@ def encode_pending(r: PendingRecord) -> bytes:
             "preview_hash": r.preview_hash,
             "journal_tag": r.journal_tag,
             "undo_of": r.undo_of,
+            "breaks_reconciled": None
+            if r.breaks_reconciled is None
+            else [
+                {
+                    "key": b.key,
+                    "account": b.account,
+                    "date": b.date,
+                    "commodity": b.commodity,
+                    "expected": b.expected,
+                    "actual": b.actual,
+                    "off_by": b.off_by,
+                }
+                for b in r.breaks_reconciled
+            ],
         }
     )
 
@@ -323,6 +340,7 @@ ENTRY: Final = frozenset(
 )
 DELTA: Final = frozenset({"account", "commodity", "delta"})
 SOURCE: Final = frozenset({"path", "sha256"})
+BROKEN: Final = frozenset({"key", "account", "date", "commodity", "expected", "actual", "off_by"})
 PENDING: Final = frozenset(
     {
         "format",
@@ -348,6 +366,7 @@ PENDING: Final = frozenset(
         "preview_hash",
         "journal_tag",
         "undo_of",
+        "breaks_reconciled",
     }
 )
 OUTCOME: Final = frozenset({"format", "kind", "change_id", "at", "status", "code"})
@@ -429,6 +448,20 @@ def _delta_of(v: object) -> PreviewDelta:
     return PreviewDelta(_str(o["account"]), _plain_text(o["commodity"]), _shaped(o["delta"], AMOUNT))
 
 
+def _broken_of(v: object) -> BrokenBalance:
+    """A broken reconciled balance as the record holds it (S0239): the shapes of round 2, no Beancount grammar."""
+    o = _obj(v, BROKEN)
+    return BrokenBalance(
+        key=_shaped(o["key"], HEX64),
+        account=_str(o["account"]),
+        date=_date(o["date"]),
+        commodity=_plain_text(o["commodity"]),
+        expected=_shaped(o["expected"], AMOUNT),
+        actual=_shaped(o["actual"], AMOUNT),
+        off_by=_shaped(o["off_by"], AMOUNT),
+    )
+
+
 def _source_of(v: object) -> SourceFile:
     o = _obj(v, SOURCE)
     return SourceFile(_str(o["path"]), _str(o["sha256"]))
@@ -451,7 +484,7 @@ def _check(ok: bool) -> None:
 def _pending_of(o: dict[str, object], change_id: str) -> PendingRecord:
     _check(o["format"] == FORMAT and o["kind"] == "pending" and o["target"] == "ledger")
     _check(o["change_id"] == change_id)
-    entries = o["entries"]
+    entries, broken = o["entries"], o["breaks_reconciled"]
     return PendingRecord(
         change_id=_id(o["change_id"]),
         at=_at(o["at"]),
@@ -473,6 +506,7 @@ def _pending_of(o: dict[str, object], change_id: str) -> PendingRecord:
         preview_hash=_str(o["preview_hash"]),
         journal_tag=_str(o["journal_tag"]),
         undo_of=None if o["undo_of"] is None else _id(o["undo_of"]),
+        breaks_reconciled=None if broken is None else tuple(_broken_of(b) for b in _list(broken)),
     )
 
 

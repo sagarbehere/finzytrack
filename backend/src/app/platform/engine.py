@@ -409,10 +409,23 @@ class PreviewFile:
 
 
 @dataclass(frozen=True, slots=True)
+class PreviewBalance:
+    """A failed balance assertion's numbers (protocol v4, S0239; shared-layer §3.4), in plain notation: the
+    assertion's own amount, the balance Beancount computed for it (the account and its children, at the start of its
+    day) and their commodity. Example: `2024-01-10 balance Assets:Cash -14.50 USD` after a 5.00 USD cash payment on
+    2024-01-07 is `(-14.50, -19.50, USD)`."""
+
+    expected: str
+    actual: str
+    commodity: str
+
+
+@dataclass(frozen=True, slots=True)
 class PreviewError:
     """A new error the change brings (ADR-0067: listed, never a refusal): its key's SHA-256, Beancount's type name
     and message, where Beancount puts it, and the account and date (`YYYY-MM-DD`) of the entry it names, when that
-    entry has them (protocol v3: what the reconciled-balance guard reads, shared-layer §3.4)."""
+    entry has them (protocol v3), and a failed balance assertion's numbers (protocol v4): what the reconciled-balance
+    guard reads (shared-layer §3.4, `app.ops.guard`)."""
 
     key: str
     type: str
@@ -421,6 +434,7 @@ class PreviewError:
     line: int | None
     account: str | None = None
     date: str | None = None
+    balance: PreviewBalance | None = None
 
 
 @dataclass(frozen=True, slots=True)

@@ -19,6 +19,9 @@ sends that is not a request, and it gets no reply.
 Version 3 (S0235; shared-layer §2.4 item 1): the `preview` answer says what the plan does: each file's `splices`,
 each new error's `account` and `date`, the plan's `net_effect` and the transactions it adds (`entries`).
 
+Version 4 (S0239; shared-layer §3.4): each new error of a failed balance assertion carries its numbers (`balance`:
+the assertion's amount, the balance Beancount computed and the commodity), for the reconciled-balance guard.
+
 Only plain data crosses: no Beancount objects, pickles, callbacks or shared memory (ADR-0054 decision 2).
 Adding an op adds its params and result models to `OPS`; changing a message's meaning bumps `PROTOCOL_VERSION`.
 One thing no version may change: every message is a JSON object whose top-level `v` is its sender's protocol
@@ -34,7 +37,7 @@ from pydantic import BaseModel, ConfigDict, Field, JsonValue, WithJsonSchema
 
 from ledger_engine.fs.pathmodel import HOST, POSIX
 
-PROTOCOL_VERSION = 3
+PROTOCOL_VERSION = 4
 MAX_LINE_BYTES = 256 * 1024 * 1024
 MAX_ID = 2**31 - 1  # exact in every JSON reader; the client wraps its counter below it
 MAX_ECHO_CHARS = 128  # the longest `op` a refusal echoes (S0035 independent verifier F1)
@@ -129,7 +132,7 @@ class ProgressEvent(Message):
     """The job's phase changed (engine-jobs §5.4: shown, never judged)."""
 
     model_config = _job_example({"event": "progress", "phase": "reading"})
-    v: Literal[3]
+    v: Literal[4]
     id: RequestId
     op: str
     event: Literal["progress"]
@@ -140,7 +143,7 @@ class GateEvent(Message):
     """The job reached its commit point and waits for `proceed` (engine-jobs §4, §6.1 step 7)."""
 
     model_config = _job_example({"event": "gate"})
-    v: Literal[3]
+    v: Literal[4]
     id: RequestId
     op: str
     event: Literal["gate"]
@@ -150,7 +153,7 @@ class CommittedEvent(Message):
     """The save landed: its closed record is durable (engine-jobs §6.1 step 9)."""
 
     model_config = _job_example({"event": "committed"})
-    v: Literal[3]
+    v: Literal[4]
     id: RequestId
     op: str
     event: Literal["committed"]
@@ -160,7 +163,7 @@ class ProceedControl(Message):
     """The sidecar's answer to a gate: go past the commit point (engine-jobs §4)."""
 
     model_config = _job_example({"control": "proceed"})
-    v: Literal[3]
+    v: Literal[4]
     id: RequestId
     op: str
     control: Literal["proceed"]
@@ -598,11 +601,26 @@ class PreviewFile(Message):
     splices: list[PreviewSplice]
 
 
+Number = Annotated[str, Field(pattern=r"^-?[0-9]+(\.[0-9]+)?$")]
+"""A number in the mirror's plain notation (`rows.number`: no exponent, no grouping)."""
+
+
+class PreviewBalance(Message):
+    """A failed balance assertion's numbers (version 4, S0239; `ledger.contract.BalanceOff`): the assertion's own
+    amount, the balance Beancount computed for it (the account and its children at the start of its day) and their
+    commodity. Example: `{expected: "-14.50", actual: "-19.50", commodity: "USD"}`, off by -5.00 USD."""
+
+    expected: Number
+    actual: Number
+    commodity: str = Field(min_length=1)
+
+
 class PreviewError(Message):
     """A new error the change brings (ADR-0067: listed, never a refusal): its key's SHA-256 (type, entry and message
     without locations; `ledger.core.entry_keys`), Beancount's type name and message, where Beancount puts it, and
     (version 3) the account and date of the entry it names, each null when that entry has none (a transaction has
-    no one account): what the reconciled-balance guard reads (shared-layer §3.4)."""
+    no one account); (version 4) `balance`, the numbers of a failed balance assertion, else null: what the
+    reconciled-balance guard reads (shared-layer §3.4)."""
 
     key: Sha256
     type: str = Field(min_length=1, max_length=128)
@@ -611,10 +629,7 @@ class PreviewError(Message):
     line: int | None = Field(ge=1)
     account: str | None = Field(min_length=1)
     date: IsoDate | None
-
-
-Number = Annotated[str, Field(pattern=r"^-?[0-9]+(\.[0-9]+)?$")]
-"""A number in the mirror's plain notation (`rows.number`: no exponent, no grouping)."""
+    balance: PreviewBalance | None
 
 
 class PreviewDelta(Message):
@@ -1012,6 +1027,7 @@ OPS: dict[str, OpSpec] = {
                     "line": 3,
                     "account": "Assets:Cash",
                     "date": "2026-01-04",
+                    "balance": {"expected": "5", "actual": "0", "commodity": "USD"},
                 }
             ],
             "errors": 1,
@@ -1133,7 +1149,7 @@ def model_stem(op: str) -> str:
 
 
 def _request_model(op: str, spec: OpSpec) -> type[Message]:
-    fields = {"v": Literal[3], "id": RequestId, "op": Literal[op], "params": spec.params}
+    fields = {"v": Literal[4], "id": RequestId, "op": Literal[op], "params": spec.params}
     params = spec.example_params or {}
     example: dict[str, Any] = {"v": PROTOCOL_VERSION, "id": 1, "op": op, "params": params}
     return _model(f"{model_stem(op)}Request", f"The `{op}` request.", fields, example)
@@ -1141,7 +1157,7 @@ def _request_model(op: str, spec: OpSpec) -> type[Message]:
 
 def _reply_model(op: str, spec: OpSpec) -> type[Message]:
     fields = {
-        "v": Literal[3],
+        "v": Literal[4],
         "id": RequestId,
         "op": Literal[op],
         "ok": Literal[True],
@@ -1180,7 +1196,7 @@ class Refusal(Message):
             ]
         },
     )
-    v: Literal[3]
+    v: Literal[4]
     id: RequestId | None
     op: str | None
     ok: Literal[False]
