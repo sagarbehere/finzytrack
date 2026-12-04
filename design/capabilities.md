@@ -4,7 +4,7 @@
 
 Every user-visible capability of Finzytrack, with its status: `planned`, `partial`, `built`, `cut` (absent on purpose) or `deferred` (not in v0.4.0), and what it writes: `ledger`, `config` (files that are not ledger files) or `none` (BL-0049). This page is the index; each row's full description, what changes in v0.4, where it lived in v0.3, its doc page, backlog items, ADRs, code and tests are in `design/capabilities.toml` (search for the ID). Edit the `.toml`, then run `python3 scripts/gen_capabilities.py`. Rules: `design/process/PROCESS.md` ("Project memory").
 
-**Totals:** built 7, cut 22, deferred 26, partial 15, planned 274; 344 rows; release-blocking 294; writes: config 64, ledger 94, none 186.
+**Totals:** built 7, cut 22, deferred 26, partial 16, planned 275; 346 rows; release-blocking 296; writes: config 64, ledger 94, none 188.
 
 ## Setup and workspaces
 
@@ -372,6 +372,8 @@ Every user-visible capability of Finzytrack, with its status: `planned`, `partia
 | CAP-AI-MODES | Two modes: attaching a file forces rule-setup mode (no ledger tools) | change | planned | M9 | yes | none |
 | CAP-AI-RULES | Create CSV, XLS or email import rules from an attached file: quick-fill fields (save as, account… | change | planned | M9 | yes | config |
 | CAP-AI-ANALYST | Financial questions answered with SQL and compute tools over the ledger | change | planned | M9 | yes | none |
+| CAP-MCP-SERVER | Outside AI agents (Claude Desktop, any MCP client on this machine) read the ledger through… | new | partial | M2 | yes | none |
+| CAP-MCP-AGENT-SWITCH | Settings: "Allow AI agents", off by default | new | planned | M2 | yes | none |
 | CAP-AI-VALIDATION | Response validation warnings after an answer: unknown account, date out of range, amount mismatch… | change | planned | M9 | yes | none |
 | CAP-AI-DASHBOARDS | Build dashboards and widgets: read the schema and examples, preview in the sidebar, save the recipe | change | planned | M9 | yes | config |
 | CAP-AI-FILE-PREVIEW | Sidebar preview of an attached CSV/XLS with row and column numbers and sheet tabs | change | planned | M9 | yes | none |

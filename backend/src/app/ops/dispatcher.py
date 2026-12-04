@@ -1,13 +1,17 @@
 """The one way an operation runs, for every client (`design/specs/shared-layer.md` §2.3; S0228; BL-0126).
 
 `Dispatcher.call(name, ws, input, caller)` is what the HTTP route of each operation calls (`app.api.ops_routes`), what
-the MCP adapter will call in process (S-M), and what the operations' tests call directly (§2.6). In order:
+the MCP adapter calls in process (`app.mcp`, S0232), and what the operations' tests call directly (§2.6). In order:
 
-1. **the operation** by name (`OPERATION_UNKNOWN`), and **the caller's policy**: an operation declared `agents=False`
-   is unknown to every caller but the window (S0230, the architecture read's T7; S-M's and S-W1's caller refusals join
-   here); then **the address** (an app operation takes no workspace, a workspace operation needs one: else
-   `VALIDATION_FAILED` at `/workspace`) and the **input** validated against its model (`VALIDATION_FAILED` with located
-   issues). Nothing of the operation has run, and no gate was asked;
+1. **the caller's policy** (`check_caller`, then `_offered`; S0230 and S0232, the architecture read's T7): an outside
+   agent while the user has not allowed agents is `AGENT_ACCESS_OFF`, before its operation is even looked up, so a
+   refused agent learns nothing (shared-layer §4.2; the switch is `app.platform.agent_access`, asked through the
+   host); then **the operation** by name (`OPERATION_UNKNOWN`); an operation declared `agents=False` is unknown to every
+   caller but the window; an `apply` asked by any caller but the window is `AGENT_APPLY_NOT_YET` (T2, INV-13: until
+   S-W2 and S-U2 land; S-W1b narrows it to real ledgers); then **the address** (an app operation takes no
+   workspace, a workspace operation needs one: else `VALIDATION_FAILED` at `/workspace`) and the **input** validated
+   against its model (`VALIDATION_FAILED` with located issues). Nothing of the operation has run, and no gate was
+   asked;
 2. for a workspace operation, **the gate** (`app.ops.gate.served`: `WORKSPACE_UNKNOWN`, `WORKSPACE_NOT_OPEN`) and **the
    open workspace's container** (`OpsHost.workspace`); a container missing for a key the gate serves is asked of the
    gate again (a switch's close since: the gate's refusal) and is otherwise a wiring bug (`INTERNAL`);
@@ -51,6 +55,7 @@ from pydantic import BaseModel, ValidationError
 
 from app.domain.errors import DomainError, Issue
 from app.ops.context import OpContext, ReadUnavailable
+from app.ops.encoding import chunked_json
 from app.ops.envelope import Envelope, Meta
 from app.ops.gate import served
 from app.ops.op import Caller, Op
@@ -84,8 +89,9 @@ type Encoder = Callable[[Envelope[Any]], bytes]
 
 
 def http_json(envelope: Envelope[Any]) -> bytes:
-    """The HTTP edge's encoder: the envelope's JSON, as its model declares it."""
-    return envelope.model_dump_json().encode()
+    """The HTTP edge's encoder: the envelope's JSON, as its model declares it, written in pieces so a large answer
+    never holds the GIL in one call (BL-0384, `app.ops.encoding`)."""
+    return chunked_json(envelope)
 
 
 class OpsHost(Protocol):
@@ -103,6 +109,10 @@ class OpsHost(Protocol):
     def workspace(self, key: str, /) -> WorkspaceContainer | None: ...
 
     def current_workspace(self) -> Current: ...
+
+    def agents_allowed(self) -> bool:
+        """Whether the user allows outside agents (S0232); in memory, no wait (it is asked on the event loop)."""
+        ...
 
 
 GATED_AFTER_RUN: Final = frozenset({"query", "propose"})
@@ -174,9 +184,9 @@ class Dispatcher:
         request_id: str | None = None,
         encode: Encoder = http_json,
     ) -> Answered:
+        self.check_caller(caller)
         op = self.registry.get(name)
-        if not op.agents and caller.kind != "window":
-            raise error(ErrorCode.OPERATION_UNKNOWN)  # T7: not offered to this caller, so not there for it
+        _offered(op, caller)
         _addressed(op, ws)
         inp = _validated(op, payload)
         rid = request_id if request_id is not None else self.host.ids.new_id()
@@ -186,6 +196,12 @@ class Dispatcher:
             outcome: _Outcome = await admitted.joined.check(partial(_run_joined, op, ctx, inp), self.offload)
             return await self.offload(partial(self._finish, op, admitted, outcome, rid, encode))
         return await self.offload(partial(self._run_and_finish, op, admitted, ctx, inp, rid, encode))
+
+    def check_caller(self, caller: Caller) -> None:
+        """Step 1's first rule: an outside agent is served only while the user allows agents (`AGENT_ACCESS_OFF`).
+        The MCP adapter asks it too for a tool name no operation has, so a refused agent learns nothing of the names."""
+        if caller.kind == "agent" and not self.host.agents_allowed():
+            raise error(ErrorCode.AGENT_ACCESS_OFF)
 
     def _admitted(self, op: Op[Any, Any], ws: str | None) -> WorkspaceContainer | None:
         """Step 2, on the caller's thread (the event loop for the edge): in memory, no wait."""
@@ -262,6 +278,17 @@ class Dispatcher:
             raise UndeclaredErrorCode(op.name, e.code) from e
         self.host.log(OP_UNDECLARED_ERROR, op=op.name, code=e.code)
         return error(ErrorCode.INTERNAL)
+
+
+def _offered(op: Op[Any, Any], caller: Caller) -> None:
+    """Step 1's rules on the operation (the module's docstring): not offered to this caller, so not there for it (T7);
+    no AI caller reaches an apply (T2)."""
+    if caller.kind == "window":
+        return
+    if not op.agents:
+        raise error(ErrorCode.OPERATION_UNKNOWN)
+    if op.kind == "apply":
+        raise error(ErrorCode.AGENT_APPLY_NOT_YET)
 
 
 def _addressed(op: Op[Any, Any], ws: str | None) -> None:

@@ -153,6 +153,11 @@ def test_the_codes_of_architecture_6_1_this_slice_raises_have_their_classes() ->
         # S0194 (BL-0115): the caller gate's refusals, before any route (ARCHITECTURE §6.1's Forbidden and Invalid rows)
         "CALLER_NOT_ALLOWED": ErrorClass.FORBIDDEN,
         "REQUEST_TOO_LARGE": ErrorClass.INVALID,
+        # S0232 (shared-layer §2.4, §4.2; ARCHITECTURE §6.1): the agents' caller policy is permission (Forbidden); the
+        # in-flight bound is a dependency busy (Unavailable: try again)
+        "AGENT_ACCESS_OFF": ErrorClass.FORBIDDEN,
+        "AGENT_APPLY_NOT_YET": ErrorClass.FORBIDDEN,
+        "BUSY": ErrorClass.UNAVAILABLE,
         "INTERNAL": ErrorClass.INTERNAL,
     }
     assert {s.code: s.error_class for s in specs()} == expected
@@ -168,6 +173,9 @@ def test_a_refusal_that_happens_before_any_handler_says_the_data_is_safe() -> No
         "WORKSPACE_NOT_READY",
         "CALLER_NOT_ALLOWED",  # S0194: the caller gate runs before the container or the body is touched
         "REQUEST_TOO_LARGE",
+        "AGENT_ACCESS_OFF",  # S0232: refused before the operation is looked up
+        "AGENT_APPLY_NOT_YET",  # S0232: refused before the operation runs
+        "BUSY",  # S0232: refused before anything starts
     ):
         spec = spec_for(code)
         assert spec is not None
@@ -195,6 +203,7 @@ def test_not_ready_is_retryable_and_the_others_are_not() -> None:
         "OPEN_UNDER_WAY",  # S0188: once the start or the switch under way has ended
         "MIRROR_UNAVAILABLE",  # S0204: a read that got nothing just now (BL-0126: "try again", never a rebuild)
         "CURSOR_STALE",  # S0228: read on from its `restart_cursor` (shared-layer §5; S0230, T2)
+        "BUSY",  # S0232: once one of the agents' calls in flight has ended (shared-layer §4.2)
     }
     assert {s.code for s in specs() if s.retryable} == retryable
 

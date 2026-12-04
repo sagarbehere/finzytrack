@@ -188,3 +188,58 @@ id = "documents-with"
 ledger = "default.beancount"
 input = { docs = "with" }
 where = "entry_meta('document') IS NOT NULL"
+
+# S0231 fix round 1 (red team F1, F3): one pad with an `id:` pads two currencies; the two padding transactions share
+# the id and the metadata, and only their content tells them apart.
+[[case]]
+id = "pad-with-id-everything"
+ledger = "pad-with-id.beancount"
+input = {}
+where = "TRUE"
+
+[[case]]
+id = "pad-with-id-usd"
+ledger = "pad-with-id.beancount"
+input = { currency = "USD" }
+where = "currency = 'USD'"
+
+[[case]]
+id = "pad-with-id-eur-padding"
+ledger = "pad-with-id.beancount"
+input = { currency = "EUR", flag = "P" }
+where = "currency = 'EUR' AND flag = 'P'"
+
+[[case]]
+id = "pad-with-id-bank"
+ledger = "pad-with-id.beancount"
+input = { account = "Assets:Bank", currency = "USD" }
+where = "account = 'Assets:Bank' AND currency = 'USD'"
+account = "account = 'Assets:Bank'"
+
+# S0231 fix round 1 (verifier V1, V2): metadata values as the ledger writes them, an Amount and a boolean.
+[[case]]
+id = "meta-amount-key"
+ledger = "pad-with-id.beancount"
+input = { meta_key = "refund" }
+where = "entry_meta('refund') IS NOT NULL"
+
+[[case]]
+id = "meta-amount-value"
+ledger = "pad-with-id.beancount"
+input = { meta_key = "refund", meta_value = "10.50 USD" }
+where = "str(entry_meta('refund')) = '10.50 USD'"
+
+[[case]]
+id = "meta-boolean-value"
+ledger = "pad-with-id.beancount"
+input = { meta_key = "reviewed", meta_value = "FALSE" }
+# beanquery 0.2.0 cannot compare two booleans (`entry_meta('reviewed') = FALSE` does not compile); its `str` of a
+# boolean is Beancount's written TRUE or FALSE
+where = "str(entry_meta('reviewed')) = 'FALSE'"
+
+[[case]]
+id = "text-boolean"
+ledger = "pad-with-id.beancount"
+input = { text = "true" }
+# BQL cannot walk every metadata key, so the ledger's user keys are named; its postings carry none
+where = "payee ~ 'true' OR narration ~ 'true' OR str(entry_meta('reviewed')) ~ 'true' OR str(entry_meta('refund')) ~ 'true'"

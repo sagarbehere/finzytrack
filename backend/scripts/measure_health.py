@@ -29,6 +29,9 @@ route's reads, no load), the route's own latencies (`route_ms_route_only`, `rout
 calls each phase made (`route_calls`). `--route-op sql` (S0228, BL-0365) makes the threads call `query.sql` instead
 (`POST /api/w/{key}/ops/query.sql`, `SELECT * FROM postings`: the capped 10,000-row answer whose JSON held `/health`
 for about 94 ms when it was encoded on the event loop, S0106 verifier attack 10); the report names it (`route_op`).
+`--route-op mcp-sql` (S0232, BL-0384) makes them call the same query as an outside agent would: the sidecar starts
+with agents allowed (`agents.json` in its own temp app folder), and the threads read the agent token from its run file
+(`mcp.json`) and call the `query_sql` tool over `POST /mcp`, whose answer wraps every text cell (`app.mcp.encoding`).
 """
 
 from __future__ import annotations
@@ -201,10 +204,18 @@ SQL_BODY = json.dumps({"sql": "SELECT * FROM postings"})
 """`query.sql`'s measured query: every posting, capped at the runner's 10,000 rows (BL-0365, BL-0126's 94 ms case)."""
 
 
+def mcp_body(key: str) -> str:
+    """The same query as the `query_sql` tool's call (S0232)."""
+    arguments = {"workspace": key, "sql": "SELECT * FROM postings"}
+    params = {"name": "query_sql", "arguments": arguments}
+    message = {"jsonrpc": "2.0", "id": 1, "method": "tools/call", "params": params}
+    return json.dumps(message)
+
+
 @contextmanager
 def route_reads(port: int, token: str, key: str, threads: int, op: str = "errors") -> Generator[list[float]]:
-    """`threads` threads calling the route (`op`: `ledger.errors`, or `query.sql`) back to back while the block runs;
-    yields their latencies (ms)."""
+    """`threads` threads calling the route (`op`: `ledger.errors`, `query.sql`, or `query_sql` over `/mcp` with the
+    agent token as `token`) back to back while the block runs; yields their latencies (ms)."""
     stop = threading.Event()
     latencies: list[float] = []
     failures: list[int] = []
@@ -217,12 +228,16 @@ def route_reads(port: int, token: str, key: str, threads: int, op: str = "errors
                 if op == "sql":
                     headers = {TOKEN_HEADER: token, "Content-Type": "application/json"}
                     conn.request("POST", f"/api/w/{key}/ops/query.sql", body=SQL_BODY, headers=headers)
+                elif op == "mcp-sql":
+                    headers = {TOKEN_HEADER: token, "Content-Type": "application/json"}
+                    conn.request("POST", "/mcp", body=mcp_body(key), headers=headers)
                 else:
                     conn.request("GET", f"/api/w/{key}/ops/ledger.errors?limit=100", headers={TOKEN_HEADER: token})
                 response = conn.getresponse()
-                response.read()
+                answer = response.read()
                 latencies.append((time.perf_counter() - began) * 1000)
-                if response.status != 200:
+                refused = op == "mcp-sql" and not answer.endswith(b',"isError":false}}')  # a tool error is a 200 too
+                if response.status != 200 or refused:
                     failures.append(response.status)
                     return
         finally:
@@ -271,7 +286,9 @@ def main(argv: list[str] | None = None) -> int:
     ap.add_argument("--reads-mirror", type=Path, help="a mirror file the sidecar reads during the measurement")
     ap.add_argument("--reads-route", action="store_true", help="threads call the first workspace route during it")
     ap.add_argument("--read-threads", type=int, default=4)
-    ap.add_argument("--route-op", choices=["errors", "sql"], default="errors", help="the route --reads-route calls")
+    ap.add_argument(
+        "--route-op", choices=["errors", "sql", "mcp-sql"], default="errors", help="the route --reads-route calls"
+    )
     args = ap.parse_args(argv)
     if args.reads_route and args.reads_mirror is not None:
         ap.error("--reads-route and --reads-mirror measure different things: choose one")
@@ -291,6 +308,8 @@ def main(argv: list[str] | None = None) -> int:
         if args.reads_route:
             as_workspace(ledger)
             sidecar_args += ["--workspace", str(ledger)]
+        if args.route_op == "mcp-sql":
+            (local / "agents.json").write_text('{"format": 1, "allowed": true}')  # S0232: this run's own app folder
         token = secrets.token_urlsafe(32)  # this run's shell token, in the sidecar's environment only (S0194)
         control: Path | None = None
         if args.reads_mirror is None:
@@ -328,10 +347,13 @@ def main(argv: list[str] | None = None) -> int:
         route: contextlib.AbstractContextManager[list[float] | None] = contextlib.nullcontext()
         if key is not None:
             report["route_op"] = args.route_op
-            with route_reads(port, token, key, args.read_threads, args.route_op) as route_only:
+            caller = token
+            if args.route_op == "mcp-sql":
+                caller = str(json.loads((local / "mcp.json").read_text(encoding="utf-8"))["token"])
+            with route_reads(port, caller, key, args.read_threads, args.route_op) as route_only:
                 report["health_ms_route_only"] = summary(probe_for(args.idle))
             report["route_ms_route_only"] = summary(route_only)
-            route = route_reads(port, token, key, args.read_threads, args.route_op)
+            route = route_reads(port, caller, key, args.read_threads, args.route_op)
         reads_done: dict[str, int | None] = {}
         if control is not None:
             reads_phase(control, on=True, phase=1)

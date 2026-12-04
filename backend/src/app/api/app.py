@@ -21,6 +21,7 @@ from starlette.exceptions import HTTPException
 from app.api.callers import CallerGate, Callers
 from app.api.container import ContainerFactory
 from app.api.errors import Edge, error_envelope_model, on_domain_error, on_http_error, on_validation_error
+from app.api.mcp_route import mcp_router
 from app.api.ops_routes import ops_routers
 from app.api.routes import RouteScopeError, product_routers, route_scope_problems
 from app.domain.errors import DomainError
@@ -61,7 +62,11 @@ def create_app(
     )
     error_envelope = error_envelope_model()
     default = {"model": error_envelope, "description": "An error, in the envelope (ARCHITECTURE.md §6)."}
-    chosen = (*(product_routers() if routers is None else routers), *ops_routers(ops, strict=strict_ops))
+    chosen = (
+        *(product_routers() if routers is None else routers),
+        *ops_routers(ops, strict=strict_ops),
+        mcp_router(ops, strict=strict_ops),  # S0232: `POST /mcp`, the agents' route (the agent token only)
+    )
     for router in chosen:
         app.include_router(router, responses={"default": default})
     app.add_exception_handler(DomainError, on_domain_error)

@@ -73,19 +73,21 @@ from __future__ import annotations
 import argparse
 import asyncio
 import contextlib
+import errno
 import json
 import os
+import secrets
 import signal
 import socket
 import sys
 from collections.abc import Generator, MutableMapping
-from dataclasses import dataclass, replace
+from dataclasses import dataclass, field, replace
 from datetime import datetime
 from functools import partial
 from importlib.metadata import version
 from pathlib import Path
 from types import FrameType
-from typing import Protocol, override
+from typing import Final, Protocol, override
 
 import uvicorn
 from fastapi import FastAPI
@@ -100,6 +102,7 @@ from app.boot.sequence import Boot, current_workspace
 from app.boot.switching import Switcher
 from app.domain.text import UntrustedText
 from app.ops.registry import Registry
+from app.platform.adapters.app_files import ReplaceFailedError, remove_app_file, replace_app_file
 from app.platform.adapters.app_folder import AppFolder, AppFolderRefusal
 from app.platform.adapters.app_folder import prepare as prepare_app_folder
 from app.platform.adapters.clock import SystemClock
@@ -114,6 +117,7 @@ from app.platform.adapters.engine_client import (
 from app.platform.adapters.engine_lock import engine_lock_path, wait_engine_lock
 from app.platform.adapters.ids import Uuid7Ids
 from app.platform.adapters.instance_lock import InstanceLock, take_instance_lock
+from app.platform.agent_access import agents_allowed
 from app.platform.clock import Clock, FrozenClock
 from app.platform.engine import EngineEnd
 from app.platform.engine_jobs.quit import Quit
@@ -131,7 +135,7 @@ from app.platform.observability import (
     new_session_id,
     valid_session_id,
 )
-from app.platform.observability.events import ENGINE_STDERR
+from app.platform.observability.events import ENGINE_STDERR, MCP_RUN_FILE_NOT_REMOVED, MCP_RUN_FILE_NOT_WRITTEN
 from app.platform.plans import PlanStore
 from app.query import operations as query
 from app.status import operations as status
@@ -183,6 +187,11 @@ class UserContainer:
     switch: Switcher  # the switch's shell (S0188)
     quit: Quit  # the quit's actions over the scheduler (S0189)
     listing: WorkspaceLister  # the switcher's list (S0196)
+    agents: bool = False  # "Allow AI agents", read once at the start (S0232; `app.platform.agent_access`)
+
+    def agents_allowed(self) -> bool:
+        """Whether the user allows outside agents (S0232; the dispatcher's caller policy)."""
+        return self.agents
 
     def workspace(self, key: str, /) -> WorkspaceContainer | None:
         return self.slot.workspace(key)
@@ -429,6 +438,7 @@ def build_user_container(args: Args, folder: AppFolder, log: EventSink, app_vers
         switch=switch,
         quit=Quit(jobs),
         listing=WorkspaceLister(registry, workspaces, app_problem),
+        agents=agents_allowed(folder),
     )
 
 
@@ -442,6 +452,53 @@ def take_shell_token(name: str | None, environ: MutableMapping[str, str]) -> str
         return None
     token = environ.pop(name, None)
     return token if token is not None and valid_token(token) else None
+
+
+# -- the MCP run file (S0232; shared-layer §4.2) ---------------------------------------------------------------------
+
+RUN_FILE: Final = "mcp.json"
+"""How the MCP bridge finds the running app: `{"format": 1, "port", "token", "pid", "started_at"}` in the app folder,
+mode 0600 (`replace_app_file`), written once the port is bound and before the handshake, removed at the stop. A run
+that ended hard leaves it; the next start replaces it, and the bridge checks `pid` (BL-0392). The token in it is the
+agent token, admitted only on `POST /mcp` (`app.api.callers`); it is never logged and never in argv (INV-23). Only
+this process writes it (one Finzytrack per app folder, ADR-0062)."""
+
+
+@dataclass(frozen=True, slots=True)
+class RunFile:
+    port: int
+    token: str = field(repr=False)
+    pid: int
+    started_at: str
+
+    def data(self) -> bytes:
+        record = {"format": 1, "port": self.port, "token": self.token, "pid": self.pid, "started_at": self.started_at}
+        return json.dumps(record).encode()
+
+
+def new_agent_token() -> str:
+    """32 random bytes in base64url (43 characters), as the shell's token (`app.api.callers.valid_token`)."""
+    return secrets.token_urlsafe(32)
+
+
+def write_run_file(folder: AppFolder, run: RunFile, log: EventSink) -> None:
+    """The run file, replaced whole; a failure is logged by its errno only and the start goes on (the window works,
+    agents cannot find this run)."""
+    try:
+        replace_app_file(folder, RUN_FILE, run.data())
+    except ReplaceFailedError as e:
+        log(MCP_RUN_FILE_NOT_WRITTEN, error=_errno_name(e.errno))
+
+
+def remove_run_file(folder: AppFolder, log: EventSink) -> None:
+    try:
+        remove_app_file(folder, RUN_FILE)
+    except OSError as e:
+        log(MCP_RUN_FILE_NOT_REMOVED, error=_errno_name(e.errno))
+
+
+def _errno_name(number: int | None) -> str:
+    return errno.errorcode.get(number, "unknown") if number is not None else "unknown"
 
 
 def handshake_line(port: int, ver: str) -> str:
@@ -623,14 +680,20 @@ def main(argv: list[str] | None = None) -> int:
         # thread then assesses the workspace asked for, on the recovered files (S0173; app.boot.sequence)
         user.boot.start(user.jobs.start(hold_window=True))  # the boot ends its window (S0184)
         with bind(args.port) as sock:
-            callers = Callers.loopback(bound_address(sock)[1], token)  # this port's two names and the token
+            port = bound_address(sock)[1]
+            agent_token = new_agent_token()  # S0232: the MCP bridge's, fresh at each start, separate from the shell's
+            callers = Callers.loopback(port, token, agent_token)  # this port's two names and the two tokens
             config = server_config(create_app(lambda: user, callers=callers, ops=REGISTRY), sock)
             config.load()  # a configuration uvicorn refuses fails here, before the handshake
             server = ApiServer(config)
             stop.attach(server)
-            sys.stdout.write(handshake_line(bound_address(sock)[1], app_version) + "\n")
-            sys.stdout.flush()
-            server.run(sockets=[sock])
+            write_run_file(folder, RunFile(port, agent_token, os.getpid(), user.clock.now().isoformat()), log)
+            try:
+                sys.stdout.write(handshake_line(port, app_version) + "\n")
+                sys.stdout.flush()
+                server.run(sockets=[sock])
+            finally:
+                remove_run_file(folder, log)
     finally:
         # Signals the engine's group once without waiting for a call in flight, then waits for its drain and its logged
         # close at most the display delay (engine-jobs §5.5, §9.3 step 4; S0057, S0076, S0078). The quiesce of §9.3

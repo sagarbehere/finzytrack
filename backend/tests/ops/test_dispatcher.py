@@ -77,6 +77,7 @@ class Rig:
     def __init__(self, tmp: Path) -> None:
         self.gate = Gate(Open(K))
         self.host = FakeContainer(self.gate)  # pyright: ignore[reportArgumentType] (the gate's port)
+        self.host.agents = True  # agents allowed: the caller-policy tests turn it off (S0232)
         self.floors = GenerationFloors(Everyone())
         self.folder = str(tmp)
         self.host.containers[K] = WorkspaceContainer(K, self.folder, self.floors)
@@ -461,6 +462,76 @@ def test_T7_the_window_is_served_an_operation_not_offered_to_agents(rig: Rig) ->
 @pytest.mark.parametrize("kind", ["agent", "assistant"])
 def test_T7_an_operation_offered_to_agents_is_served_to_them(rig: Rig, kind: Any) -> None:
     assert rig.call({"limit": 2}, caller=Caller(kind)).envelope.data == Out(n=2)
+
+
+# -- agent access and agent applies (S0232; shared-layer §2.4, §4.2; the architecture read's T7; T2) -------------------
+
+
+@pytest.mark.parametrize("payload", [{"limit": 2}, {"limit": 99}, {"nope": 1}])
+@pytest.mark.parametrize("name", ["test.read", "test.nothing"])
+def test_S0232_an_agent_is_refused_while_access_is_off_before_anything_else(
+    rig: Rig, payload: dict[str, Any], name: str
+) -> None:
+    """Before the name, the address, the input and the gate: an agent learns nothing while access is off."""
+    rig.host.agents = False
+    with pytest.raises(DomainError) as e:
+        rig.call(payload, caller=Caller("agent", client="c"), name=name, ws=None)
+    assert e.value.code == ErrorCode.AGENT_ACCESS_OFF
+    assert rig.ran == []
+    assert rig.gate.asked == []
+
+
+def test_S0232_the_window_and_the_assistant_are_served_while_agent_access_is_off(rig: Rig) -> None:
+    """The switch is about outside agents (§4.2); the built-in assistant has its own switch (ADR-0021, waits)."""
+    rig.host.agents = False
+    assert rig.call({"limit": 2}).envelope.data == Out(n=2)
+    assert rig.call({"limit": 3}, caller=Caller("assistant")).envelope.data == Out(n=3)
+
+
+def test_S0232_an_agent_is_served_once_access_is_on(rig: Rig) -> None:
+    rig.host.agents = True
+    assert rig.call({"limit": 4}, caller=Caller("agent")).envelope.data == Out(n=4)
+
+
+def apply_registry(rig: Rig) -> Registry:
+    """A registry holding an `apply` operation, which the product's registry refuses until S-W1 (built around its
+    check, as the dispatcher sees any registry: the policy must hold whatever the registry lets through)."""
+    op = Op(
+        name="test.apply",
+        version=1,
+        kind="apply",
+        scope="ledger",
+        summary="s",
+        input=Limit,
+        output=Out,
+        errors=(),
+        run=rig.run,
+    )
+    registry = object.__new__(Registry)
+    object.__setattr__(registry, "ops", (op,))
+    return registry
+
+
+@pytest.mark.parametrize("kind", ["agent", "assistant"])
+def test_S0232_an_ai_caller_never_reaches_an_apply_and_nothing_runs(rig: Rig, kind: Any) -> None:
+    """INV-13 and T2: no agent apply until S-W2 and S-U2 have landed (S-W1b narrows it to real ledgers)."""
+    with pytest.raises(DomainError) as e:
+        rig.call({"limit": 2}, caller=Caller(kind), registry=apply_registry(rig), name="test.apply")
+    assert e.value.code == ErrorCode.AGENT_APPLY_NOT_YET
+    assert rig.ran == []
+    assert rig.gate.asked == []
+
+
+def test_S0232_the_window_reaches_an_apply(rig: Rig) -> None:
+    answered = rig.call({"limit": 2}, registry=apply_registry(rig), name="test.apply")
+    assert answered.envelope.data == Out(n=2)
+
+
+def test_S0232_an_agent_whose_access_is_off_is_told_so_before_the_apply_rule(rig: Rig) -> None:
+    rig.host.agents = False
+    with pytest.raises(DomainError) as e:
+        rig.call({"limit": 2}, caller=Caller("agent"), registry=apply_registry(rig), name="test.apply")
+    assert e.value.code == ErrorCode.AGENT_ACCESS_OFF
 
 
 # -- a ledger answer without its version (S0230; the architecture read's T10) ------------------------------------------

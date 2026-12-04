@@ -41,8 +41,10 @@ VERSION = "9.9.9-test"
 
 PORT = 47_001
 TOKEN = "test-shell-token-" + "0" * 24
-CALLERS = Callers.loopback(PORT, TOKEN)
-"""The callers the tests' apps admit (S0194): `Client` sends this Host and token on every request."""
+AGENT_TOKEN = "test-agent-token-" + "1" * 24
+CALLERS = Callers.loopback(PORT, TOKEN, AGENT_TOKEN)
+"""The callers the tests' apps admit (S0194): `Client` sends this Host and token on every request; an agent's client
+(`tests.mcp.support.Agent`) sends the agent token to `POST /mcp` (S0232)."""
 
 
 def create_app(
@@ -158,6 +160,11 @@ class FakeContainer:
     quit: IdleQuit = field(default_factory=IdleQuit)
     listing: Any = field(default_factory=EmptyListing)
     containers: dict[str, Any] = field(default_factory=lambda: {})
+    agents: bool = False  # the user's "Allow AI agents" (S0232): off, as the product's default
+
+    def agents_allowed(self) -> bool:
+        """Whether outside agents may call (S0232, `app.ops.dispatcher`'s caller policy)."""
+        return self.agents
 
     def workspace(self, key: str, /) -> Any:
         """The open workspace's container (S0204): the one a test put in `containers` for `key`, else none."""

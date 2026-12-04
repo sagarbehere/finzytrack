@@ -1,0 +1,242 @@
+"""`POST /mcp`: the agents' route (S0232; `design/specs/shared-layer.md` §4.1, §4.2).
+
+Spec: §4.1 (the route hands the body to `app.mcp`; plain JSON answers), §4.2 ("Bounded in flight (T7): at most 4 agent
+calls run at once (a setting). More answer `BUSY` (retryable), with nothing started"; the client's name "as claimed",
+T6), the architecture read's overflow ("MCP offload must use the edge's anyio pool, never asyncio's default executor":
+a stop never waits for that pool, S0205 R2-1), §2.4 and T2 (`AGENT_APPLY_NOT_YET`), INV-23 (nothing an agent sends,
+and no token, is logged). Each refusal sits beside the call that must pass (EP-29).
+"""
+
+from __future__ import annotations
+
+import asyncio
+import json
+import threading
+from collections.abc import Callable
+from typing import Any
+
+import httpx
+import pytest
+from anyio import to_thread
+from fastapi import FastAPI
+from pydantic import BaseModel
+
+from app.api.callers import CLIENT_HEADER, TOKEN_HEADER
+from app.mcp.server import AGENT_CALLS
+from app.ops.op import NoInput, Op, query
+from app.ops.registry import Registry
+from app.workspaces.access import Unknown
+from tests.api.support import AGENT_TOKEN, PORT, TOKEN, FakeContainer, FixedAccess, create_app
+from tests.mcp.support import Agent, data_of, error_of
+
+
+class Out(BaseModel, frozen=True):
+    n: int
+
+
+class Blocking:
+    """App operations: `test.wait` holds its worker thread until released; `test.quick` answers at once."""
+
+    def __init__(self) -> None:
+        self.release = threading.Event()
+        self.started = 0
+        self.all_started = threading.Event()
+        self.lock = threading.Lock()
+        self.threads: list[str] = []
+        self.callers: list[Any] = []
+
+    def wait(self, ctx: Any, inp: NoInput) -> Out:
+        with self.lock:
+            self.started += 1
+            self.threads.append(threading.current_thread().name)
+            if self.started >= AGENT_CALLS:
+                self.all_started.set()
+        assert self.release.wait(30)
+        return Out(n=1)
+
+    def quick(self, ctx: Any, inp: NoInput) -> Out:
+        self.callers.append(ctx.caller)
+        return Out(n=2)
+
+    def registry(self) -> Registry:
+        def op(name: str, run: Callable[[Any, NoInput], Out]) -> Op[NoInput, Out]:
+            return query(name=name, version=1, scope="app", summary="s", input=NoInput, output=Out, errors=(), run=run)
+
+        return Registry((op("test.wait", self.wait), op("test.quick", self.quick)))
+
+
+def call_body(tool: str, an_id: int) -> bytes:
+    return json.dumps({"jsonrpc": "2.0", "id": an_id, "method": "tools/call", "params": {"name": tool}}).encode()
+
+
+async def post(app: FastAPI, path: str, body: bytes, token: str, method: str = "POST") -> httpx.Response:
+    transport = httpx.ASGITransport(app=app)
+    async with httpx.AsyncClient(transport=transport, base_url=f"http://127.0.0.1:{PORT}") as c:
+        return await c.request(method, path, content=body, headers={TOKEN_HEADER: token})
+
+
+def result_of(r: httpx.Response) -> dict[str, Any]:
+    answer: dict[str, Any] = json.loads(r.content)
+    return answer["result"]
+
+
+def setup() -> tuple[Blocking, FakeContainer, FastAPI]:
+    ops = Blocking()
+    container = FakeContainer(FixedAccess(Unknown()), agents=True)
+    return ops, container, create_app(lambda: container, routers=(), ops=ops.registry())
+
+
+@pytest.mark.error_code("BUSY")
+def test_a_fifth_agent_call_is_busy_with_nothing_started_and_the_window_is_still_served() -> None:
+    ops, _, app = setup()
+
+    async def go() -> None:
+        held = [asyncio.create_task(post(app, "/mcp", call_body("test_wait", i), AGENT_TOKEN)) for i in range(4)]
+        assert await to_thread.run_sync(ops.all_started.wait, 30)
+        fifth = result_of(await post(app, "/mcp", call_body("test_wait", 9), AGENT_TOKEN))
+        error = error_of(fifth)
+        assert error["code"] == "BUSY"
+        assert error["retryable"] is True
+        assert ops.started == AGENT_CALLS  # nothing started for it
+        window = await post(app, "/api/ops/test.quick", b"", TOKEN, "GET")
+        assert window.status_code == 200, window.text  # the window keeps the rest of the pool
+        listed = await post(
+            app, "/mcp", json.dumps({"jsonrpc": "2.0", "id": 5, "method": "tools/list"}).encode(), AGENT_TOKEN
+        )
+        assert "tools" in result_of(listed)  # a listing is not a call: never busy
+        ops.release.set()
+        for r in await asyncio.gather(*held):
+            assert data_of(result_of(r)) == {"n": 1}
+        again = result_of(await post(app, "/mcp", call_body("test_quick", 10), AGENT_TOKEN))
+        assert data_of(again) == {"n": 2}  # the slots are free again
+
+    asyncio.run(go())
+
+
+def test_the_bound_is_four() -> None:
+    assert AGENT_CALLS == 4
+
+
+def test_a_call_whose_client_left_frees_its_slot_once_its_run_ends() -> None:
+    ops, _, app = setup()
+
+    async def go() -> None:
+        held = [asyncio.create_task(post(app, "/mcp", call_body("test_wait", i), AGENT_TOKEN)) for i in range(4)]
+        assert await to_thread.run_sync(ops.all_started.wait, 30)
+        held[0].cancel()  # the client left
+        ops.release.set()
+        await asyncio.gather(*held, return_exceptions=True)
+        ops.release.clear()
+        ops.started = 0
+        ops.all_started.clear()
+        again = [asyncio.create_task(post(app, "/mcp", call_body("test_wait", 20 + i), AGENT_TOKEN)) for i in range(4)]
+        assert await to_thread.run_sync(ops.all_started.wait, 30)  # four run again: no slot was kept
+        ops.release.set()
+        for r in await asyncio.gather(*again):
+            assert data_of(result_of(r)) == {"n": 1}
+
+    asyncio.run(go())
+
+
+def test_the_run_is_on_the_edges_anyio_pool() -> None:
+    ops, _, app = setup()
+    ops.release.set()
+    assert data_of(Agent(app).call("test_wait")) == {"n": 1}
+    assert ops.threads[0].startswith("AnyIO worker thread")
+
+
+@pytest.mark.parametrize(
+    ("claimed", "client"),
+    [
+        ("Claude Desktop", "Claude Desktop"),
+        ("x" * 100, "x" * 100),
+        ("x" * 101, None),
+        ("", None),
+        ("tab\there", None),
+        (None, None),
+    ],
+)
+def test_the_clients_claimed_name_is_the_callers_when_it_is_short_printable_text(
+    claimed: str | None, client: str | None
+) -> None:
+    ops, _, app = setup()
+    data_of(Agent(app, client=claimed).call("test_quick"))
+    (caller,) = ops.callers
+    assert caller.kind == "agent"
+    assert caller.client == client
+
+
+def test_two_claimed_names_are_none() -> None:
+    ops, _, app = setup()
+
+    async def go() -> httpx.Response:
+        transport = httpx.ASGITransport(app=app)
+        async with httpx.AsyncClient(transport=transport, base_url=f"http://127.0.0.1:{PORT}") as c:
+            headers = [(TOKEN_HEADER, AGENT_TOKEN), (CLIENT_HEADER, "a"), (CLIENT_HEADER, "b")]
+            return await c.post("/mcp", content=call_body("test_quick", 1), headers=headers)
+
+    assert data_of(result_of(asyncio.run(go()))) == {"n": 2}
+    assert ops.callers[0].client is None
+
+
+@pytest.mark.error_code("AGENT_APPLY_NOT_YET")
+def test_an_agents_apply_is_refused_through_the_route() -> None:
+    class Limit(BaseModel, frozen=True):
+        limit: int = 1
+
+    ran: list[int] = []
+
+    def run(ctx: Any, inp: Limit) -> Out:
+        ran.append(1)
+        return Out(n=1)
+
+    op = Op(
+        name="test.apply",
+        version=1,
+        kind="apply",
+        scope="ledger",
+        summary="s",
+        input=Limit,
+        output=Out,
+        errors=(),
+        run=run,
+    )
+    registry = object.__new__(Registry)  # the product's registry refuses an apply until S-W1: built around its check
+    object.__setattr__(registry, "ops", (op,))
+    container = FakeContainer(FixedAccess(Unknown()), agents=True)
+    agent = Agent(create_app(lambda: container, routers=(), ops=registry))
+    error = error_of(agent.call("test_apply"))
+    assert error["code"] == "AGENT_APPLY_NOT_YET"
+    assert ran == []
+    tool = next(t for t in agent.result("tools/list")["tools"] if t["name"] == "test_apply")
+    assert tool["annotations"]["destructiveHint"] is True
+
+
+def test_nothing_an_agent_sends_is_logged() -> None:
+    _, container, app = setup()
+    sent_sql = "SELECT 'a-sent-query-text'"
+    agent = Agent(app, client="a-claimed-client-name")
+    agent.result("initialize", {"protocolVersion": "2025-06-18", "clientInfo": {"name": "n", "version": "1"}})
+    agent.call("test_quick", {"x": sent_sql})
+    agent.call("no_such_tool", {"sql": sent_sql})
+    agent.rpc("nope", {"sql": sent_sql})
+    agent.post(b"{not json " + sent_sql.encode())
+    text = repr(container.log.lines)
+    for sent in (sent_sql, "a-sent-query-text", "a-claimed-client-name", AGENT_TOKEN, TOKEN):
+        assert sent not in text
+
+
+def test_the_route_refuses_a_request_the_gate_admitted_as_the_window(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Defence in depth: should a wiring change let a window's request reach `POST /mcp`, the route checks the gate's
+    word itself and refuses it, nothing run."""
+    from app.api.callers import Callers
+
+    def as_window(self: Callers, headers: list[tuple[bytes, bytes]], method: str = "GET", path: str = "") -> str:
+        return "window"
+
+    monkeypatch.setattr(Callers, "admits", as_window)
+    ops, _, app = setup()
+    r = Agent(app, token=TOKEN).post(call_body("test_quick", 1))
+    assert r.status_code == 403
+    assert json.loads(r.content)["error"]["code"] == "CALLER_NOT_ALLOWED"
+    assert ops.callers == []

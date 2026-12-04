@@ -14,6 +14,13 @@ One route per registered operation (`app.ops.registry.Registry`), and no other w
 - the handler hands the call to the `Dispatcher` (`app.ops.dispatcher`), which runs it on a worker thread and returns
   the envelope's bytes encoded there (BL-0126), so FastAPI encodes nothing on the event loop.
 
+**One validation text** (S0232, BL-0387): an op route's `VALIDATION_FAILED` issues point at the input's field
+(`/limit`, `/sql`), as the dispatcher's own validation does for the MCP tools, never at FastAPI's place of the value
+(`/query/limit`, `/body/sql`): the route's handler takes the place off each issue (`OpRoute`), and a POST without a
+body is validated as an empty object, so it names each required field as an agent's call without arguments does. The
+messages are pydantic's on both paths. Stated limit: a GET's values arrive as query-string text, so where a text and
+a JSON number are told apart (a strict field) the message can differ from an agent's for the same value.
+
 The edge reads only the registry (`.importlinter`: `app.api` imports no slice). The caller is always the window here
 (`Caller("window")`) and the encoder the dispatcher's default (`http_json`); the MCP adapter (S-M) calls the dispatcher
 in process with its own caller and encoder.
@@ -26,15 +33,18 @@ logged there, as the owner's app would answer it (S0230, the architecture read's
 from __future__ import annotations
 
 import inspect
-from collections.abc import Callable, Coroutine
-from typing import Annotated, Any
+from collections.abc import Callable, Coroutine, Sequence
+from typing import Annotated, Any, override
 
 from fastapi import APIRouter, Body, Depends, Query, Request, Response
 from fastapi.concurrency import run_in_threadpool
+from fastapi.exceptions import RequestValidationError
+from fastapi.routing import APIRoute
+from pydantic import ValidationError
 
 from app.api.envelope import Envelope, context_of
 from app.api.scope import declare
-from app.api.workspace import open_workspace, workspace_router
+from app.api.workspace import GatedRoute, open_workspace, workspace_router
 from app.ops.dispatcher import Dispatcher
 from app.ops.op import Caller, Op
 from app.ops.registry import Registry
@@ -63,6 +73,7 @@ def ops_routers(registry: Registry, *, strict: bool = False) -> tuple[APIRouter,
             methods=[op.method],
             name=op.name,
             operation_id=op.mcp_name,
+            route_class_override=_op_route(op, GatedRoute if op.scope != "app" else APIRoute),
             summary=op.summary,
             response_model=Envelope[op.output],
             openapi_extra=declare(op.scope, op.writes),
@@ -102,3 +113,42 @@ def _endpoint(registry: Registry, op: Op[Any, Any], *, strict: bool) -> Endpoint
     endpoint.__signature__ = inspect.Signature(parameters, return_annotation=Response)
     endpoint.__name__ = op.mcp_name
     return endpoint
+
+
+type Handler = Callable[[Request], Coroutine[Any, Any, Response]]
+
+
+def _op_route(op: Op[Any, Any], base: type[APIRoute]) -> type[APIRoute]:
+    """The route class of `op`: `base` (`GatedRoute` for a workspace operation: the gate still runs first) whose
+    validation issues point at the field (the module's docstring, BL-0387)."""
+
+    class OpRoute(base):  # a route class chosen per scope
+        @override
+        def get_route_handler(self) -> Handler:
+            handler = super().get_route_handler()
+
+            async def at_the_field(request: Request) -> Response:
+                try:
+                    return await handler(request)
+                except RequestValidationError as e:
+                    raise RequestValidationError(_at_the_field(op, e.errors())) from None
+
+            return at_the_field
+
+    return OpRoute
+
+
+def _at_the_field(op: Op[Any, Any], errors: Sequence[Any]) -> list[Any]:
+    out: list[Any] = []
+    for e in errors:
+        loc: tuple[Any, ...] = tuple(e.get("loc", ()))
+        if loc == ("body",) and e.get("type") == "missing":  # no body at all: as an empty object
+            try:
+                op.input.model_validate({})
+            except ValidationError as empty:
+                out.extend(empty.errors(include_url=False, include_input=False))
+            continue
+        if loc[:1] in (("query",), ("body",)):
+            loc = loc[1:]
+        out.append({**e, "loc": loc})
+    return out

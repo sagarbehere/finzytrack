@@ -27,7 +27,7 @@
 | S2 | S-O operations kernel (with the architecture read; **done**, S0228, 2026-12-03) | Light | (base for everything) |
 | S3 | S-Q list reads and exact totals (in two parts: S0231 the three operations; then `key_digest` and the unbalanced mark, BL-0388, BL-0389) | Light, Full for totals | (data for screens and agents) |
 | S4 | S-U1 UI foundations (one mock-up with S9); the shared table built to the transaction grid's design (`design/specs/verticals/A-transactions.md`); Query leaves the sidebar (owner's note, 2026-12-03) | Light | (table, filters, drill-down, number formats in the gallery) |
-| S5 | S-M MCP adapter, "Allow AI agents" off by default | Security | ask Claude Desktop anything about the ledger |
+| S5 | S-M MCP adapter, "Allow AI agents" off by default (in two parts: S0232 the server, `POST /mcp`, the agent token, the caller policy and the untrusted marks; then the bridge, the Settings switch and the agents' freshness check, BL-0392) | Security | ask Claude Desktop anything about the ledger (after the second part) |
 | S6 | S-W1a protocol v3 and `txn.add` | Full | (proposals on test copies) |
 | S7 | S-W1b plan store, apply, activity trail | Full | (agents propose and apply on test copies; every change recorded) |
 | S8 | S-W2 Undo, promotion (the owner's one line, ADR-0014 as amended in S0215) | Full | undo any change, or a run of them |

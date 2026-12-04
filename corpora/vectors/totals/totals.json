@@ -720,6 +720,213 @@
     ]
    ],
    "account": null
+  },
+  "pad-with-id-everything": {
+   "ledger": "pad-with-id.beancount",
+   "input": {},
+   "transactions": 4,
+   "by_root": [
+    [
+     "Assets",
+     "EUR",
+     "100.00"
+    ],
+    [
+     "Assets",
+     "USD",
+     "50.00"
+    ],
+    [
+     "Equity",
+     "EUR",
+     "-100.00"
+    ],
+    [
+     "Equity",
+     "USD",
+     "-50.00"
+    ],
+    [
+     "Expenses",
+     "EUR",
+     "4.00"
+    ],
+    [
+     "Expenses",
+     "USD",
+     "25.00"
+    ],
+    [
+     "Liabilities",
+     "EUR",
+     "-4.00"
+    ],
+    [
+     "Liabilities",
+     "USD",
+     "-25.00"
+    ]
+   ],
+   "account": null
+  },
+  "pad-with-id-usd": {
+   "ledger": "pad-with-id.beancount",
+   "input": {
+    "currency": "USD"
+   },
+   "transactions": 2,
+   "by_root": [
+    [
+     "Assets",
+     "USD",
+     "50.00"
+    ],
+    [
+     "Equity",
+     "USD",
+     "-50.00"
+    ],
+    [
+     "Expenses",
+     "USD",
+     "25.00"
+    ],
+    [
+     "Liabilities",
+     "USD",
+     "-25.00"
+    ]
+   ],
+   "account": null
+  },
+  "pad-with-id-eur-padding": {
+   "ledger": "pad-with-id.beancount",
+   "input": {
+    "currency": "EUR",
+    "flag": "P"
+   },
+   "transactions": 1,
+   "by_root": [
+    [
+     "Assets",
+     "EUR",
+     "100.00"
+    ],
+    [
+     "Equity",
+     "EUR",
+     "-100.00"
+    ]
+   ],
+   "account": null
+  },
+  "pad-with-id-bank": {
+   "ledger": "pad-with-id.beancount",
+   "input": {
+    "account": "Assets:Bank",
+    "currency": "USD"
+   },
+   "transactions": 1,
+   "by_root": [
+    [
+     "Assets",
+     "USD",
+     "50.00"
+    ],
+    [
+     "Equity",
+     "USD",
+     "-50.00"
+    ]
+   ],
+   "account": [
+    [
+     "USD",
+     "50.00"
+    ]
+   ]
+  },
+  "meta-amount-key": {
+   "ledger": "pad-with-id.beancount",
+   "input": {
+    "meta_key": "refund"
+   },
+   "transactions": 1,
+   "by_root": [
+    [
+     "Expenses",
+     "USD",
+     "25.00"
+    ],
+    [
+     "Liabilities",
+     "USD",
+     "-25.00"
+    ]
+   ],
+   "account": null
+  },
+  "meta-amount-value": {
+   "ledger": "pad-with-id.beancount",
+   "input": {
+    "meta_key": "refund",
+    "meta_value": "10.50 USD"
+   },
+   "transactions": 1,
+   "by_root": [
+    [
+     "Expenses",
+     "USD",
+     "25.00"
+    ],
+    [
+     "Liabilities",
+     "USD",
+     "-25.00"
+    ]
+   ],
+   "account": null
+  },
+  "meta-boolean-value": {
+   "ledger": "pad-with-id.beancount",
+   "input": {
+    "meta_key": "reviewed",
+    "meta_value": "FALSE"
+   },
+   "transactions": 1,
+   "by_root": [
+    [
+     "Expenses",
+     "EUR",
+     "4.00"
+    ],
+    [
+     "Liabilities",
+     "EUR",
+     "-4.00"
+    ]
+   ],
+   "account": null
+  },
+  "text-boolean": {
+   "ledger": "pad-with-id.beancount",
+   "input": {
+    "text": "true"
+   },
+   "transactions": 1,
+   "by_root": [
+    [
+     "Expenses",
+     "USD",
+     "25.00"
+    ],
+    [
+     "Liabilities",
+     "USD",
+     "-25.00"
+    ]
+   ],
+   "account": null
   }
  }
 }

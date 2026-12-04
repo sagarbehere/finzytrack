@@ -9,20 +9,23 @@ item 2).
   hardened runner (`app.mirror.query.QueryRunner`: an authorizer allowlist, no `ATTACH`, read-only, a time limit, row
   and byte caps) on the generation `current.db` names, pinned once for the call (`OpContext.read()`, S0230).
   The answer is `{columns, rows, truncated}`: `truncated` is `rows` or `bytes` when a cap ended the rows early, else
-  null; its `meta.ledger_version` is the pinned generation's, and serving it raises the floor. A refused query is
-  `QUERY_REFUSED {reason, message}`: `not_allowed`, `timed_out`, `too_large` or `invalid`. A parameter is an integer,
-  a text or null (money is text, INV-06: a float is `VALIDATION_FAILED`).
+  null (an AI caller's row cap is `AGENT_MAX_ROWS`, 1000, S0232); its `meta.ledger_version` is the pinned
+  generation's, and serving it raises the floor. A refused query is `QUERY_REFUSED {reason, message}`:
+  `not_allowed`, `timed_out`, `too_large` or `invalid`. A parameter is an integer, a text or null (money is text,
+  INV-06: a float is `VALIDATION_FAILED`).
   - A cell is an integer, a real, a text or null, as SQLite returns it. A **blob** cell (only a query can make one;
     the mirror stores none) is refused, `QUERY_REFUSED {invalid}`, with a hint to use `hex()`.
   - Stated limits: a REAL that is infinite (`SELECT 1e999`) is sent as null (JSON has no infinity); every text cell
-    may be ledger text and is untrusted (INV-09: a client shows it as text, never markup), but carries no `x-ft-type`,
-    since a row's cells are of mixed kinds; the query's text and parameters are never logged, while SQLite's message
+    may be ledger text and is untrusted (INV-09: a client shows it as text, never markup): a row's cells are of mixed
+    kinds, so they carry no `x-ft-type`, and `rows` is marked as a whole instead (`x-ft-untrusted-cells`, S0232,
+    BL-0386), which the agents' encoder reads; the query's text and parameters are never logged, while SQLite's message
     in a refusal may quote the query back to its caller.
 """
 
 from __future__ import annotations
 
-from typing import Any, Final, Literal
+from itertools import chain
+from typing import Annotated, Any, Final, Literal, cast
 
 from pydantic import BaseModel, Field, StrictInt, StrictStr
 
@@ -33,7 +36,7 @@ from app.ops.op import NoInput, Op
 from app.platform.errors import ErrorCode, QueryRefusedDetails, error
 from app.query.surface_gen import SURFACE_VERSION, TABLES
 
-__all__ = ["NOTES", "OPERATIONS", "SCHEMA", "SQL", "QuerySchema", "SqlInput", "SqlRows"]
+__all__ = ["AGENT_MAX_ROWS", "NOTES", "OPERATIONS", "SCHEMA", "SQL", "QuerySchema", "SqlInput", "SqlRows", "sql_rows"]
 
 NOTES: Final = (
     "Read the r_<name> views listed here; the v0.2.2 table names also work, with v0.2.2's columns.",
@@ -42,7 +45,8 @@ NOTES: Final = (
     "Amounts: positive is a debit, negative a credit. Buying groceries for 10.50 from a bank account gives"
     " Expenses:Food 10.50 and Assets:Bank -10.50; a salary of 1000 gives Income:Salary -1000.",
     "Dates are TEXT in ISO form (2026-12-03). Metadata columns are JSON: read a key with json_extract.",
-    "Only one SELECT runs, with named parameters (:name); at most 10000 rows come back.",
+    "Only one SELECT runs, with named parameters (:name); at most 10000 rows come back, 1000 to an AI agent:"
+    " aggregate in SQL (GROUP BY, SUM) rather than reading rows one by one.",
 )
 """What every query needs to know, from the surface spec's conventions (`design/specs/mirror/README.md`)."""
 
@@ -110,7 +114,8 @@ SCHEMA = Op(
 
 # -- query.sql ---------------------------------------------------------------------------------------------------------
 
-type Cell = StrictInt | float | StrictStr | None
+# A plain alias, so the schema writes it out in place, never as a `$defs` entry (S0232: the agents' untrusted mark).
+Cell = StrictInt | float | StrictStr | None  # not money: SQLite's REAL cell, as the query returns it
 
 
 class SqlInput(BaseModel, frozen=True, extra="forbid"):
@@ -119,31 +124,42 @@ class SqlInput(BaseModel, frozen=True, extra="forbid"):
 
 
 class SqlRows(BaseModel, frozen=True):
-    """A query's columns, its rows in SQLite's order, and which cap ended the rows early (`null`: every row is here)."""
+    """A query's columns, its rows in SQLite's order, and which cap ended the rows early (`null`: every row is here).
+    Every text cell may be ledger text: `rows` is marked so (`x-ft-untrusted-cells`, BL-0386), and an agent receives
+    each as `{"untrusted": …}` (`app.mcp.encoding`)."""
 
     columns: list[str]
-    rows: list[list[Cell]]
+    rows: Annotated[list[list[Cell]], Field(json_schema_extra={"x-ft-untrusted-cells": True})]
     truncated: Literal["rows", "bytes"] | None
+
+
+def sql_rows(columns: list[str], rows: list[list[Cell]], truncated: Literal["rows", "bytes"] | None) -> SqlRows:
+    """The answer built without validating its rows again (BL-0384): the cells are SQLite's own values (an integer, a
+    real, a text or null; a blob was refused before), which is what `Cell` admits, so validating 10,000 rows of 29
+    cells (about 11 ms holding the GIL in one call) would only copy them."""
+    return SqlRows.model_construct(columns=columns, rows=rows, truncated=truncated)
 
 
 BLOB = "A value is binary data (a blob), which cannot be sent. Select hex(value) instead."
 
 
+AGENT_MAX_ROWS: Final = 1000
+"""The most rows an AI caller's query answers (S0232): an agent reads its answer as text in its context, where 10,000
+rows of 29 cells (about 13 MB of JSON, its text block included) are of no use, and encoding them for four agents at
+once held the event loop up to 160 ms (BL-0384). `truncated: "rows"` tells it to narrow or aggregate."""
+
+
 def sql(ctx: OpContext, inp: SqlInput) -> SqlRows:
-    read = ctx.read().runner.run_user_sql(UserSql(inp.sql), inp.params)
+    cap = None if ctx.caller.kind == "window" else AGENT_MAX_ROWS
+    read = ctx.read().runner.run_user_sql(UserSql(inp.sql), inp.params, max_rows=cap)
     if isinstance(read, MirrorUnavailable):
         raise unavailable(read)
     if isinstance(read, QueryRefused):
         raise error(ErrorCode.QUERY_REFUSED, QueryRefusedDetails(read.reason, read.message))
-    rows: list[list[Cell]] = []
-    for row in read.rows:
-        cells: list[Cell] = []
-        for value in row:
-            if isinstance(value, bytes):
-                raise error(ErrorCode.QUERY_REFUSED, QueryRefusedDetails("invalid", BLOB))
-            cells.append(value)
-        rows.append(cells)
-    return SqlRows(columns=list(read.columns), rows=rows, truncated=read.truncated)
+    if bytes in set(map(type, chain.from_iterable(read.rows))):  # the cells' kinds, in C (BL-0384: no step per cell)
+        raise error(ErrorCode.QUERY_REFUSED, QueryRefusedDetails("invalid", BLOB))
+    rows = cast("list[list[Cell]]", [list(row) for row in read.rows])  # no blob among them: checked above
+    return sql_rows(list(read.columns), rows, read.truncated)
 
 
 SQL = Op(

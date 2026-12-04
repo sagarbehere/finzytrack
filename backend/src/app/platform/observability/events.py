@@ -322,6 +322,24 @@ API_INTERNAL_ERROR = Event(
 """A request ended in `INTERNAL`: an exception nothing expected, or a malformed `DomainError`. The line carries the
 request's id as `correlation_id`, which the error envelope shows to the user (§6.6)."""
 
+MCP_RUN_FILE_NOT_WRITTEN = Event(
+    "mcp.run_file_not_written",
+    "warning",
+    "mcp",
+    (Field("error", Kind.ID),),  # the system's errno name (`ENOSPC`), or `unknown`
+)
+"""The start could not write the MCP run file (`mcp.json`, S0232): agents cannot find the app this run; the window
+works. Never its content (the agent token)."""
+
+MCP_RUN_FILE_NOT_REMOVED = Event(
+    "mcp.run_file_not_removed",
+    "warning",
+    "mcp",
+    (Field("error", Kind.ID),),
+)
+"""The stop could not remove the MCP run file (S0232): the next start replaces it; a bridge meanwhile finds a dead
+port."""
+
 MIRROR_READ_UNAVAILABLE = Event(
     "mirror.read_unavailable",
     "warning",
@@ -799,6 +817,8 @@ EVENTS = (
     ENGINE_STDERR,
     ENGINE_CLOSED,
     API_INTERNAL_ERROR,
+    MCP_RUN_FILE_NOT_WRITTEN,
+    MCP_RUN_FILE_NOT_REMOVED,
     MIRROR_READ_UNAVAILABLE,
     OP_UNDECLARED_ERROR,
     OP_NO_LEDGER_VERSION,

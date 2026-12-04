@@ -36,6 +36,7 @@ from tests.api.support import Counted, FakeContainer, FixedAccess
 PORT = 47_123
 TOKEN = "t0k3n-" + "A" * 40  # 46 characters of the allowed alphabet
 OTHER = "t0k3n-" + "B" * 40
+AGENT = "ag3nt-" + "C" * 40  # the agent token (S0232): admitted on `POST /mcp` only
 HOST = f"127.0.0.1:{PORT}"
 CONFIRM = json.dumps({"confirm": "0" * 64}).encode()
 
@@ -129,7 +130,7 @@ def send(
 
 
 def product(factory: Counting) -> FastAPI:
-    return create_app(factory, callers=Callers.loopback(PORT, TOKEN), ops=REGISTRY)
+    return create_app(factory, callers=Callers.loopback(PORT, TOKEN, AGENT), ops=REGISTRY)
 
 
 def concrete(path: str) -> str:
@@ -205,7 +206,11 @@ def test_a_caller_without_our_host_and_token_is_refused_and_nothing_is_read_or_r
     assert answer.closes(), "a refused caller's connection stays open: the server would drain its body (SEC-F1)"
 
 
-@pytest.mark.parametrize(("method", "path"), ROUTES[:-3])
+AGENT_ROUTE = ("POST", "/mcp")
+WINDOW_ROUTES = [r for r in ROUTES[:-3] if r != AGENT_ROUTE]
+
+
+@pytest.mark.parametrize(("method", "path"), WINDOW_ROUTES)
 @pytest.mark.parametrize("host", [HOST, f"localhost:{PORT}"])
 def test_the_window_with_our_host_and_token_reaches_every_route(method: str, path: str, host: str) -> None:
     """The must-pass side: the gate lets the shell's own requests through on both names of the address."""
@@ -352,3 +357,85 @@ def test_a_token_is_32_to_128_url_safe_characters(text: str, valid: bool) -> Non
 def test_loopback_refuses_a_malformed_token() -> None:
     with pytest.raises(ValueError, match="token"):
         Callers.loopback(PORT, "short")
+
+
+# -- the agent token (S0232; shared-layer §4.2, T6: "The caller gate admits it only on `POST /mcp`. Any other path with
+# it is `CALLER_NOT_ALLOWED`") -----------------------------------------------------------------------------------------
+
+
+def test_S0232_the_agent_route_is_in_the_population() -> None:
+    assert AGENT_ROUTE in ROUTES
+    assert len(WINDOW_ROUTES) == len(ROUTES) - 4
+
+
+@pytest.mark.error_code("CALLER_NOT_ALLOWED")
+@pytest.mark.parametrize(("method", "path"), [*WINDOW_ROUTES, *ROUTES[-3:]])
+def test_S0232_the_agent_token_is_refused_on_every_other_route(method: str, path: str) -> None:
+    factory = Counting()
+    answer = send(product(factory), method, path, tokens=(AGENT,), chunks=(CONFIRM,))
+    assert answer.status == 403
+    assert answer.body["error"]["code"] == "CALLER_NOT_ALLOWED"
+    assert factory.calls == 0
+    assert answer.received == 0
+
+
+@pytest.mark.parametrize(
+    ("method", "path"),
+    [("GET", "/mcp"), ("PUT", "/mcp"), ("POST", "/mcp/"), ("POST", "/MCP"), ("POST", "/api/mcp"), ("POST", "/mcp/x")],
+)
+def test_S0232_the_agent_token_is_refused_beside_the_agent_route(method: str, path: str) -> None:
+    factory = Counting()
+    answer = send(product(factory), method, path, tokens=(AGENT,))
+    assert answer.body["error"]["code"] == "CALLER_NOT_ALLOWED"
+    assert factory.calls == 0
+
+
+def test_S0232_the_agent_token_on_the_agent_route_reaches_it() -> None:
+    factory = Counting()
+    ping = json.dumps({"jsonrpc": "2.0", "id": 1, "method": "ping"}).encode()
+    answer = send(product(factory), "POST", "/mcp", tokens=(AGENT,), chunks=(ping,))
+    assert answer.status == 200
+    assert answer.body == {"jsonrpc": "2.0", "id": 1, "result": {}}
+    assert factory.calls == 1
+
+
+@pytest.mark.parametrize(
+    "caller",
+    [
+        {"tokens": (TOKEN,)},  # the window's token is not an agent's
+        {"tokens": ()},
+        {"tokens": (AGENT, AGENT)},
+        {"tokens": (TOKEN, AGENT)},
+        {"tokens": (AGENT, TOKEN)},
+        {"tokens": (AGENT + "x",)},
+        {"tokens": (AGENT,), "host": f"evil.example:{PORT}"},
+        {"tokens": (AGENT,), "host": None},
+        {"tokens": (AGENT,), "headers": ((b"host", HOST.encode()),)},
+    ],
+)
+def test_S0232_only_the_agent_token_with_our_host_reaches_the_agent_route(caller: dict[str, Any]) -> None:
+    factory = Counting()
+    answer = send(product(factory), "POST", "/mcp", **caller)
+    assert answer.body["error"]["code"] == "CALLER_NOT_ALLOWED"
+    assert factory.calls == 0
+    assert answer.received == 0
+
+
+def test_S0232_an_app_without_an_agent_token_admits_no_agent() -> None:
+    factory = Counting()
+    app = create_app(factory, callers=Callers.loopback(PORT, TOKEN), ops=REGISTRY)
+    for tokens in ((TOKEN,), (AGENT,), ("",)):
+        assert send(app, "POST", "/mcp", tokens=tokens).body["error"]["code"] == "CALLER_NOT_ALLOWED"
+    assert factory.calls == 0
+
+
+@pytest.mark.parametrize("agent", ["short", TOKEN, "bad token with spaces " + "x" * 20])
+def test_S0232_an_agent_token_that_is_malformed_or_the_windows_is_refused(agent: str) -> None:
+    with pytest.raises(ValueError, match="agent token"):
+        Callers.loopback(PORT, TOKEN, agent)
+
+
+def test_S0232_the_agent_token_is_never_shown_by_the_settings() -> None:
+    callers = Callers.loopback(PORT, TOKEN, AGENT)
+    assert AGENT not in repr(callers)
+    assert TOKEN not in repr(callers)

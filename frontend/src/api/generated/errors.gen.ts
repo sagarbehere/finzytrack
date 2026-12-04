@@ -4,8 +4,11 @@
 export const serverErrorClasses = {
   ACK_REQUIRED: 'contract_refused',
   ACK_UNEXPECTED: 'contract_refused',
+  AGENT_ACCESS_OFF: 'forbidden',
+  AGENT_APPLY_NOT_YET: 'forbidden',
   APP_CONFIG_INVALID: 'conflict',
   APP_CONFIG_UNREADABLE: 'conflict',
+  BUSY: 'unavailable',
   CALLER_NOT_ALLOWED: 'forbidden',
   CHANGE_NOT_SAVED: 'conflict',
   CHANGE_OUTCOME_UNKNOWN: 'unavailable',
