@@ -98,7 +98,7 @@ def sums_of_rows(found: Iterable[tuple[object, object, object]]) -> Sums:
         if not isinstance(account, str) or not isinstance(currency, str) or not isinstance(amount, str):
             msg = "a postings row that is not text"
             raise TypeError(msg)
-        add_to(out, account, currency, rows.EXACT.create_decimal(amount))
+        add_to(out, account, currency, rows.EXACT.create_decimal(amount))  # exact: `amount` is text (checked above)
     return out
 
 
