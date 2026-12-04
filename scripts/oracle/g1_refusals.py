@@ -4,8 +4,8 @@
 For N generated intents per mutator (update_transaction, rename_account, import_append; the oracle's generators,
 `harness.py`, and its intended-change model, `model.py`), each case applies its change through the new write core as
 the product would: the engine's preview (the write contract's steps 1-3) and the confirm's save, in a fresh test copy
-of the ledger folder per case (`backend/scripts/g1_runner.py`, wired as `measure_write.py` is). **No real mutator
-exists yet** (the shipped engine registers no producer until M3/M4), so each intent is sent as the engine's test
+of the ledger folder per case (`backend/scripts/g1_runner.py`, wired as `measure_write.py` is). **These mutators are not
+built** (the shipped engine registers only `txn.add` since S0235), so each intent is sent as the engine's test
 producer's primitive edits (`engine/tests/ledger/producer.py`): an update replaces the transaction at its line, a rename
 is one account-token edit per line that names the account, an import is one insert into the root file. What is
 measured is the write core (the splice, the contract, the save) on those edits, not a mutator's own logic.

@@ -51,6 +51,8 @@ Written at base 899c1669 before any edit (PROCESS.md §3 step 2), after `orient`
 - **Protocol version 3** (agent): the closed messages change, so `PROTOCOL_VERSION` is 3 on both sides (messages.py's rule). The tests' literal `"v": 2` became 3 and their "another version" literals 3 became 4; the fingerprint encoding's own `"v": 2` and the journal record's `v` are other formats and unchanged (three files reverted by hand after a too-wide replace, before any run).
 - **Cost at 54k** (agent; measured once, `$S/time_effect.py` on `gen_demo.py --size 54k`, 54,000 transactions, 108,240 postings): the candidate's sums 0.038 s, the baseline's rows summed 0.031 s, the difference under 0.001 s; the SQLite read of the 108,240 rows is not timed separately (the preview's whole time at 54k was not re-measured: stated for the verifier).
 
+- **The joiners in names** (orchestrator, 2026-12-04, correcting its earlier ruling: "ZWJ/ZWNJ are allowed in payee and narration only; account names must not admit invisible or look-alike code points."): the round-1 rule (`txn_add.safe_text`) still lets the zero-width joiner and non-joiner into accounts and commodities. No product code changes at this landing (the orchestrator's disposition: nothing here is reachable, since `PROMOTED` is empty and the operation is BL-0400, the next Full-weight slice on this producer); BL-0400 carries it as a must-do with its must-not-pass cases.
+
 ## Hand-off (PROCESS.md §3 step 4; ADR-0057)
 - **Checks that accept, tag or refuse, each with its must-not-pass test** (all in `engine/tests/ledger/test_txn_add.py` unless named):
   - The request's shape (`txn_add.request_of`, `_leg`, `_names`, `_text_ok`): `test_a_request_that_is_not_one_valid_transaction_is_refused_and_nothing_is_planned` (25 shapes: keys, dates, flags, controls and separators, lengths, tags, links, posting counts, elided legs, amount without commodity and the reverse, extra posting keys, names with spaces, a number given as JSON number, a comment in an account).
@@ -102,3 +104,24 @@ Data-safety red team:
 Finance red team: no findings.
 
 - **Caught by the suite in the fix round** (agent): the producer's new `root` argument broke the two tools that register the test producer lazily (`backend/scripts/measure_write.py`, `windows_hand_check.py`: a two-argument lambda), which 5 backend tests caught (`test_g1_runner.py`, `test_windows_hand_check.py`, `test_measure_scripts.py`); both pass the root on now.
+
+- Round 2, head 10b1319c: verifier PASS WITH FINDINGS (V2-F1 to V2-F3 Low); data-safety red team, second run, PASS WITH FINDINGS (DS-F6 Medium c). No High; every round-1 finding closed. The orchestrator's dispositions: docs and records only, then land, no further round (nothing below is reachable before BL-0400, which is Full weight on the same producer).
+
+Verifier, round 2:
+
+| ID | Severity | Class | Disposition |
+|---|---|---|---|
+| V2-F1 | Low | e | `plain_number` allows 200 characters, so `"9" * 200` reaches the sums and is refused `fault` (Inexact) instead of `bad_request`. BL-0400: cap the digits at the exact context's 64 in the shape check. |
+| V2-F2 | Low | e | `-0` and `-0.00` pass the plain-number rule and the wire's Money pattern, then are refused by the read-back with a text that does not say why. BL-0400: refuse a negative zero with its own text, or accept it as zero, cheapest first. |
+| V2-F3 | Low | d | Fixed: `engine/tests/ledger/producer.py`'s docstring (the old signature, "no real mutator exists yet") and `scripts/oracle/g1_refusals.py`'s ("registers no producer until M3/M4"). |
+| Q | — | — | The joiners in names: answered by the orchestrator's correction (Decisions), carried to BL-0400 with DS-F6. |
+
+Data-safety red team, second run:
+
+| ID | Severity | Class | Disposition |
+|---|---|---|---|
+| DS-F6 | Medium | c | Account and commodity names admit the zero-width joiner and non-joiner and other invisible or look-alike code points (U+034F, variation selectors, Hangul fillers, U+2800, NFD look-alikes), so a name can look like a known account and not be one. Per the orchestrator's correction, BL-0400 (must-do): refuse these in names, require NFC, compare with the known accounts without normalizing; its must-not-pass cases are listed on the row. |
+
+## Retro
+- Build about 300 min (the producer and its read-back, protocol v3 on both sides with the strict decoder, the D1 corpus against Beancount's loader and realization, the version bump through some 25 test files), fix about 90 min (round 1, plus the records of round 2), 2 verifier rounds with the data-safety and finance red teams, findings 0H/3M/13L (round 1: V-F1, DS-F1, DS-F2 Medium; V-F2 to V-F8, DS-F3 to DS-F5 Low; round 2: DS-F6 Medium; V2-F1 to V2-F3 Low). Cheaper gate: the brief's Neighbours named the request's text but not its numbers' path through Beancount's own negation (DS-F1) or a routed file without a final newline (V-F1); a Neighbours entry "every input Beancount reads by its own rules (numbers, Unicode, line ends) gets an adversarial case before the hand-off" would have caught both. Process checks: concept counters 2 catch / 0 false positive (two shapes, each a reviewed site with its reason); money-dates 1 catch / 0 false positive (an unmarked `create_decimal`); invariants, capabilities, generated, deferrals, push gate, gate timer 0 / 0.
+- For the owner's batch: the engine can now plan "add this transaction" and tell exactly what it would do (the text, every balance it moves, the entry as the books will show it), checked against Beancount on every corpus ledger; it is not promoted, so it writes only test copies until S-W2.

@@ -1,6 +1,7 @@
-"""The test-only edit producer (S0116; ADR-0009: every mutator is an edit producer): `(snapshot, request) ->
-EditPlan + IntendedChange` for insert, replace, delete and token edits. No real mutator exists yet; the contract's
-tests drive `ledger.contract.prepare` and the `preview` op with it (and later the Hypothesis model).
+"""The test-only edit producer (S0116; ADR-0009: every mutator is an edit producer): `(snapshot, request, root) ->
+EditPlan + IntendedChange` for insert, replace, delete and token edits (each insert names its own default file, so the
+root is not read). The contract's tests, the `preview` op's tests and the Hypothesis model drive
+`ledger.contract.prepare` and the op with it; the first real producer is `ledger.core.txn_add` (S0235).
 
 The intent is worked out apart from the edits, as a mutator would from its request: the entry each target names is
 read from the parser's output of the current text (its canonical key is the `old` the contract checks at that line),
