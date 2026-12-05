@@ -200,3 +200,86 @@ def test_rt5_a_change_in_a_long_commodity_reads_back_with_its_record(copy: main.
     assert got.status == "applied"
     assert got.change is not None
     assert {d.commodity for d in got.change.net_effect} == {long}
+
+
+@pytest.mark.op("changes.list")
+@pytest.mark.cap("CAP-AI-PROPOSALS")
+def test_the_list_shows_both_changes_and_the_outside_edit_between_them(
+    copy: main.UserContainer, tmp_path: Path
+) -> None:
+    """S0240 (BL-0409; shared-layer §3.2): two dinners applied with an editor's edit of the same file between them:
+    the list answers the second, an "Outside change, no Undo" row naming the file, then the first; find by entry
+    answers the change that wrote that entry."""
+    key = copy.current_workspace().key
+    assert key is not None
+    folder = tmp_path / "Demo"
+
+    def apply(narration: str) -> tuple[str, str]:
+        plan = call(copy, "transactions.add", key, dinner(copy, key, narration=narration)).envelope.data
+        args = {"plan_id": plan.plan_id, "preview_hash": plan.preview_hash}
+        applied = call(copy, "changes.apply", key, args).envelope.data
+        assert applied.status == "applied"
+        assert plan.entries is not None
+        hashed = plan.entries[0].content_hash
+        assert hashed is not None
+        return applied.change_id, hashed
+
+    before = ledger_bytes(folder)
+    first, first_entry = apply("Dinner")
+    after = ledger_bytes(folder)
+    [changed] = [p for p in after if after[p] != before.get(p)]  # the file the dinners go to
+    path = Path(changed)
+    path.write_bytes(path.read_bytes() + b"; an edit in another editor\n")
+    call(copy, "workspace.version", key, {})  # the focus check sees it and rebuilds
+    second, _ = apply("Second dinner")
+
+    page = call(copy, "changes.list", key, {}).envelope.data
+    rows = page.items
+    assert [r.id for r in rows] == [second, f"outside-{second}", first]
+    out = rows[1].outside
+    assert out is not None
+    assert (out.next_change, out.uncertain) == (second, False)
+    assert [(f.path, f.last_change) for f in out.files] == [(changed, first)]
+    assert page.total == 3
+    found = call(copy, "changes.list", key, {"entry": first_entry}).envelope.data
+    assert [r.id for r in found.items] == [first]
+
+
+@pytest.mark.op("changes.list")
+def test_rt5_an_editors_edit_before_a_change_that_cannot_be_told_is_still_shown(
+    copy: main.UserContainer, tmp_path: Path
+) -> None:
+    """S0240 round 1 (DS V-2 High, the red team's rt5): apply, an editor's edit, apply then a crash before its outcome
+    (the record alone, the memory gone: `unknown`), apply. Whether the middle change saved or not, the file was changed
+    outside Finzytrack: the list shows a certain outside row, after the first change."""
+    key = copy.current_workspace().key
+    assert key is not None
+    folder = tmp_path / "Demo"
+
+    def apply(narration: str) -> str:
+        plan = call(copy, "transactions.add", key, dinner(copy, key, narration=narration)).envelope.data
+        applied = call(copy, "changes.apply", key, {"plan_id": plan.plan_id, "preview_hash": plan.preview_hash})
+        assert applied.envelope.data.status == "applied"
+        return applied.envelope.data.change_id
+
+    before = ledger_bytes(folder)
+    first = apply("Dinner")
+    after = ledger_bytes(folder)
+    [changed] = [p for p in after if after[p] != before.get(p)]
+    path = Path(changed)
+    path.write_bytes(path.read_bytes() + b"; an edit in another editor\n")
+    call(copy, "workspace.version", key, {})
+    second = apply("Second dinner")
+    (tmp_path / "local" / "local" / key / "activity" / f"{second}.outcome.json").unlink()  # a crash before it
+    copy.changes._flights.clear()  # pyright: ignore[reportPrivateUsage] (a new session's memory)
+    call(copy, "workspace.version", key, {})  # waits for the save's rebuild
+    third = apply("Third dinner")
+
+    rows = call(copy, "changes.list", key, {}).envelope.data.items
+    assert [r.id for r in rows] == [third, f"outside-{third}", second, first]
+    middle = rows[2].change
+    assert middle is not None
+    assert middle.status == "unknown"
+    out = rows[1].outside
+    assert out is not None
+    assert (out.uncertain, [(f.path, f.last_change) for f in out.files]) == (False, [(changed, first)])

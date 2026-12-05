@@ -74,6 +74,7 @@ def pending(**over: object) -> PendingRecord:
         "plan_id": "plan-1",
         "preview_hash": "h" * 64,
         "journal_tag": "s1-job1",
+        "seq": 1,
         "undo_of": None,
         "breaks_reconciled": (BROKE,),
     }
@@ -114,7 +115,12 @@ def test_the_shapes_a_record_may_hold_read_back() -> None:
 
 
 def test_a_pending_record_reads_back_exactly() -> None:
-    for r in (pending(), pending(entries=None, reason=None, source_files=(), acknowledged=(), undo_of="u-1")):
+    for r in (
+        pending(),
+        pending(
+            entries=None, reason=None, source_files=(), acknowledged=(), undo_of="0193a8f0-1234-7abc-8def-0123456789ac"
+        ),
+    ):
         assert decode_pending(encode_pending(r), r.change_id) == r
 
 
@@ -174,6 +180,14 @@ PENDING_BREAKS = [
     pytest.param(put("change_id", "other-id"), id="another change"),
     pytest.param(put("at", "2026-12-04T10:00:00"), id="a time with no zone"),
     pytest.param(put("at", "yesterday"), id="not a time"),
+    # S0240 round 1: the change's place in the trail (V2), and a time with no instant in UTC (DS V-4, RT-1)
+    pytest.param(drop("seq"), id="no seq (a record written before S0240 round 1)"),
+    pytest.param(put("seq", 0), id="a seq of 0"),
+    pytest.param(put("seq", -3), id="a negative seq"),
+    pytest.param(put("seq", "4"), id="a seq as text"),
+    pytest.param(put("seq", True), id="a seq a boolean"),
+    pytest.param(put("at", "0001-01-01T00:00:00+05:00"), id="a time before the calendar in UTC"),
+    pytest.param(put("at", "9999-12-31T23:00:00-05:00"), id="a time after the calendar in UTC"),
     pytest.param(put("files", {}), id="files not a list"),
     pytest.param(put("start", "10", "files", 0, "splices", 0), id="a splice's offset as text"),
     pytest.param(put("start", True, "files", 0, "splices", 0), id="a splice's offset a boolean"),

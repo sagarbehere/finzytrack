@@ -36,6 +36,16 @@ were never written, a folder moved to another machine): `CHANGE_NOT_FOUND`, neve
 (or a folder that cannot be opened) is `unknown`, never "no record" (round 1, V1; `trail_files`). BL-0410's trim must
 keep this rule: a trimmed change is "not found", never "not applied".
 
+**The list** (`WorkspaceApplies.listed`, `changes.list`; S0240, BL-0409): every change the trail's scan finds, each
+read with this session's memory and given its status by the same rule (`_status_of`, so `changes.list` and
+`changes.get` never disagree), with what Activity shows and finds it by (`Summary`). The memory is read after the
+change's records here (the scan reads them first); that cannot move a status backwards: a record read before its job
+ended reads `pending` (the job is in memory) or, once the job has ended, the memory's status; only an outcome record
+on disk is preferred to it. Every change keeps its own state when its records cannot be read (`record`: `unreadable`
+for a pending record that cannot be read, `missing` for an outcome with no pending record); a trail whose folder cannot
+be read is `TRAIL_UNREADABLE`, never an empty list. A change whose files were both gone by the time they were read is
+no longer in the trail and is not listed.
+
 **Stated limits:** the window waits for the save (a caller that leaves does not stop it: the outcome is recorded and
 `changes.get` tells it). The memory holds the changes in flight and the last `MAX_ENDED` ended ones (ids, a status and
 a code each): an ended change forgotten is answered from its records.
@@ -46,10 +56,12 @@ from __future__ import annotations
 import threading
 from collections.abc import Callable
 from dataclasses import dataclass
+from datetime import datetime
 from pathlib import Path
 from typing import Final, Literal
 
 from app.domain.errors import DomainError
+from app.platform.engine import PreviewDelta
 from app.platform.engine_jobs.rebuild import rebuild_submitter
 from app.platform.engine_jobs.save import NotDone, Saved, new_job_name, save_spec, save_work
 from app.platform.engine_jobs.scheduler import Done, Failed, JobContext, WorkResult
@@ -60,10 +72,12 @@ from app.platform.trail import (
     OutcomeRecord,
     PendingRecord,
     RecordedFile,
+    ScannedChange,
     Settled,
     TrailRead,
     TrailStore,
     TrailUnavailableError,
+    Unreadable,
     accounts_of,
 )
 from app.workspaces.open_record import OpenedLedger
@@ -82,13 +96,19 @@ __all__ = [
     "Applied",
     "ChangeMemory",
     "ChangeStatus",
+    "FileChange",
+    "Listed",
+    "RecordState",
     "Status",
+    "Summary",
     "WorkspaceApplies",
+    "listed_of",
     "no_mark",
     "settled_of",
 ]
 
 MAX_ENDED: Final = 256
+MAX_SEQS: Final = 64
 
 type Status = Literal["queued", "pending", "applied", "not_applied", "unknown"]
 type Phase = Literal["queued", "started", "pending", "ended"]
@@ -113,6 +133,101 @@ class ChangeStatus:
     record: PendingRecord | None
 
 
+type RecordState = Literal["readable", "unreadable", "missing"]
+
+
+@dataclass(frozen=True, slots=True)
+class FileChange:
+    """A file a change wrote: its path as the record names it, the SHA-256 of its bytes before and after."""
+
+    path: str
+    pre_sha: str
+    post_sha: str
+
+
+@dataclass(frozen=True, slots=True)
+class Summary:
+    """What the Activity list shows of a readable pending record and finds it by (shared-layer §6, D3): its time, who
+    proposed and applied it, why, the accounts and the net effect, how many reconciled balances it breaks (None: its
+    plan was not checked), how many entries it added (None: its operation lists none), whether one of its entries has
+    the key digest or content hash the list was asked for (`names_entry`; None when none was asked: S0240 round 1, V3,
+    no entry's digests are held otherwise), and each file's hashes (the sha chain of the outside rows). No splice and
+    no entry is kept."""
+
+    at: datetime
+    proposer: PlanCaller
+    applier: PlanCaller
+    reason: str | None
+    summary: str
+    accounts: tuple[str, ...]
+    net_effect: tuple[PreviewDelta, ...]
+    breaks: int | None
+    entries: int | None
+    names_entry: bool | None
+    files: tuple[FileChange, ...]
+
+
+@dataclass(frozen=True, slots=True)
+class Listed:
+    """One change of the trail as `changes.list` reads it: its status by the module's rule (and the code that said
+    "not applied"), the state of its record, its time (the pending record's, else the outcome's; None when neither can
+    be read), its place in the trail (`seq`, the pending record's; None when it cannot be read), the time a change
+    with no place is ordered by (its time, else its record file's), its review marker (`ScannedChange.reviewed`), and
+    its summary when the pending record reads."""
+
+    change_id: str
+    status: Status
+    code: str | None
+    record: RecordState
+    at: datetime | None
+    order: datetime | None
+    marker: bool | None
+    summary: Summary | None
+    seq: int | None = None
+
+
+def _summary(r: PendingRecord, entry: str | None) -> Summary:
+    names = None if entry is None else any(entry in (e.key_digest, e.content_hash) for e in r.entries or ())
+    return Summary(
+        at=r.at,
+        proposer=r.proposer,
+        applier=r.applier,
+        reason=r.reason,
+        summary=r.summary,
+        accounts=r.accounts,
+        net_effect=r.net_effect,
+        breaks=None if r.breaks_reconciled is None else len(r.breaks_reconciled),
+        entries=None if r.entries is None else len(r.entries),
+        names_entry=names,
+        files=tuple(FileChange(f.path, f.pre_sha, f.post_sha) for f in r.files),
+    )
+
+
+def listed_of(
+    c: ScannedChange, seen: tuple[Phase, Settled | None, str | None] | None, entry: str | None = None
+) -> Listed | None:
+    """The change `c` as the list shows it, with this session's memory of it (`seen`), and whether it names `entry`
+    when one is asked for; None when neither of its records was there any more (no longer in the trail)."""
+    known = _status_of(c.change_id, seen, TrailRead(c.pending, c.outcome))
+    if known is None or (c.pending is None and c.outcome is None):
+        return None
+    pending = c.pending if isinstance(c.pending, PendingRecord) else None
+    outcome = c.outcome if isinstance(c.outcome, OutcomeRecord) else None
+    record: RecordState = "readable" if pending is not None else "missing" if c.pending is None else "unreadable"
+    at = pending.at if pending is not None else outcome.at if outcome is not None else None
+    return Listed(
+        c.change_id,
+        known.status,
+        known.code,
+        record,
+        at,
+        at if at is not None else c.modified,
+        c.reviewed,
+        None if pending is None else _summary(pending, entry),
+        None if pending is None else pending.seq,
+    )
+
+
 @dataclass(slots=True)
 class _Flight:
     phase: Phase
@@ -129,6 +244,21 @@ class ChangeMemory:
         self._flights: dict[tuple[str, str], _Flight] = {}
         self._ended: list[tuple[str, str]] = []
         self._max_ended = max_ended
+        self._seqs: dict[str, int] = {}
+
+    def next_seq(self, workspace: str, highest: Callable[[], int]) -> int:
+        """The next change's place in the workspace's trail (S0240 round 1, V2): one more than the last this session
+        gave, else than the highest the trail holds (`highest`, read once per workspace, in the save job: jobs run one
+        at a time, so two changes never get one place). May raise what `highest` raises. At most `MAX_SEQS`
+        workspaces are remembered; one forgotten is read again."""
+        with self._lock:
+            known = self._seqs.pop(workspace, None)
+        n = (known if known is not None else highest()) + 1
+        with self._lock:
+            self._seqs[workspace] = n
+            while len(self._seqs) > MAX_SEQS:
+                self._seqs.pop(next(iter(self._seqs)))
+        return n
 
     def queued(self, workspace: str, change_id: str) -> None:
         with self._lock:
@@ -275,6 +405,20 @@ class WorkspaceApplies:
         known = _status_of(change_id, seen, read)
         return error(ErrorCode.CHANGE_NOT_FOUND) if known is None else known
 
+    def listed(self, key: str, entry: str | None = None) -> tuple[Listed, ...] | DomainError:
+        """`changes.list`: every change of the workspace's trail with its status (the module's docstring) and, when
+        `entry` is asked for, whether it names it, in change id order, or `TRAIL_UNREADABLE` when the trail's folder
+        cannot be read. Blocking file reads: a worker thread."""
+        memory = self.memory
+
+        def keep(c: ScannedChange) -> Listed | None:
+            return listed_of(c, memory.get(key, c.change_id), entry)
+
+        scanned = self.trail.scan(key, keep)
+        if isinstance(scanned, Unreadable):
+            return error(ErrorCode.TRAIL_UNREADABLE)
+        return tuple(row for row in scanned if row is not None)
+
     def _never_started(self, key: str, plan_id: str, change_id: str) -> None:
         if self.memory.forget_if_queued(key, change_id):
             self.services.plans.unclaim(key, plan_id, change_id)
@@ -326,7 +470,9 @@ class WorkspaceApplies:
             if services.published_generation(target) != plan.generation:
                 return refused(ErrorCode.PREVIEW_STALE)
             try:
-                record = _pending(change_id, target, plan, applier, acknowledged, services, f"{services.session}-{job}")
+                seq = memory.next_seq(key, lambda: _highest_seq(trail, key))
+                tag = f"{services.session}-{job}"
+                record = _pending(change_id, target, plan, applier, acknowledged, services, tag, seq)
                 trail.write_pending(key, record)
             except TrailUnavailableError as e:
                 ctx.log(TRAIL_NOT_WRITTEN, record="pending", errno=e.errno_name.lower())
@@ -355,6 +501,7 @@ def _pending(
     acknowledged: frozenset[str],
     services: WriteServices,
     journal_tag: str,
+    seq: int,
 ) -> PendingRecord:
     b = plan.binding
     return PendingRecord(
@@ -377,8 +524,22 @@ def _pending(
         plan_id=plan.plan_id,
         preview_hash=plan.preview_hash,
         journal_tag=journal_tag,
+        seq=seq,
         breaks_reconciled=b.breaks_reconciled,
     )
+
+
+def _highest_seq(trail: TrailStore, key: str) -> int:
+    """The highest place a readable pending record of the workspace's trail holds (0: none); a trail that cannot be read
+    refuses the apply (`TRAIL_UNAVAILABLE`: a change is never numbered from part of its trail)."""
+
+    def seq_of(c: ScannedChange) -> int:
+        return c.pending.seq if isinstance(c.pending, PendingRecord) else 0
+
+    seqs = trail.scan(key, seq_of)
+    if isinstance(seqs, Unreadable):
+        raise TrailUnavailableError("EIO")
+    return max(seqs, default=0)
 
 
 def _settle(

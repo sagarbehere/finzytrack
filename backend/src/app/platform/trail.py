@@ -19,11 +19,14 @@ answers the record or `Unreadable` for anything else (not JSON, another format o
 of another type, a change id outside `CHANGE_ID`), so a torn or foreign file is read as "cannot tell", never as a
 status. The record's texts (paths, accounts, payees, the reason, a caller's claimed name) are the ledger's or the
 caller's: the operations mark them untrusted on the wire. Stated limit (S0239 round 1, V3): `breaks_reconciled` became a
-required key of format 1 in S0239, so a pending record written before it reads `Unreadable` (`unknown`); none exists
-outside tests (no workspace is a test copy before M3, nothing is promoted).
+required key of format 1 in S0239, and `seq` in S0240 round 1, so a pending record written before them reads
+`Unreadable` (`unknown`); none exists outside tests (no workspace is a test copy before M3, nothing is promoted).
 
-**Names.** A change id (and a workspace key) names a file and a folder: `CHANGE_ID` (`[0-9a-z][0-9a-z-]{0,63}`), so
-no id from a request can name another path (`..`, `/`, a dot file). `valid_name` is asked on every write and read.
+**Names.** A workspace key names a folder: `NAME` (`[0-9a-z][0-9a-z-]{0,63}`, `valid_name`), so no key can name
+another path (`..`, `/`, a dot file). A change id names a file and has the shape of the ids the app makes, a uuid7 in
+lower-case hex (`CHANGE_ID`, `valid_change_id`; S0240 round 1, RT-3: a name planted in the folder never reaches an
+agent as a change id, and the writer refuses any other id, so no record is written that the list would not find).
+Both are asked on every write, read and scan.
 """
 
 from __future__ import annotations
@@ -31,7 +34,7 @@ from __future__ import annotations
 import datetime as dt
 import json
 import re
-from collections.abc import Mapping
+from collections.abc import Callable, Mapping
 from dataclasses import dataclass
 from datetime import datetime
 from decimal import Decimal
@@ -49,6 +52,7 @@ __all__ = [
     "OutcomeRecord",
     "PendingRecord",
     "RecordedFile",
+    "ScannedChange",
     "Settled",
     "TrailRead",
     "TrailStore",
@@ -59,11 +63,13 @@ __all__ = [
     "decode_pending",
     "encode_outcome",
     "encode_pending",
+    "valid_change_id",
     "valid_name",
 ]
 
 FORMAT: Final = 1
-CHANGE_ID_PATTERN: Final = r"^[0-9a-z][0-9a-z-]{0,63}$"
+NAME: Final = re.compile(r"[0-9a-z][0-9a-z-]{0,63}")
+CHANGE_ID_PATTERN: Final = r"^[0-9a-f]{8}-[0-9a-f]{4}-7[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$"
 CHANGE_ID: Final = re.compile(CHANGE_ID_PATTERN)
 MAX_RECORD_BYTES: Final = 32 * 1024 * 1024
 """The largest record written or read (about 1 KB per entry, shared-layer §3.2: a 1000-entry import is about 1 MB). A
@@ -84,8 +90,13 @@ AMOUNT: Final = re.compile(PLAIN_NOTATION)
 
 
 def valid_name(name: str) -> bool:
-    """A change id or workspace key that may name a trail file or folder (the module's docstring)."""
-    return CHANGE_ID.fullmatch(name) is not None
+    """A workspace key that may name a trail folder (the module's docstring)."""
+    return NAME.fullmatch(name) is not None
+
+
+def valid_change_id(change_id: str) -> bool:
+    """A change id that may name a trail file: a uuid7's shape (the module's docstring)."""
+    return CHANGE_ID.fullmatch(change_id) is not None
 
 
 class TrailUnavailableError(Exception):
@@ -131,6 +142,10 @@ class PendingRecord:
     plan_id: str
     preview_hash: str
     journal_tag: str
+    seq: int
+    """The change's place in the workspace's trail (S0240 round 1, the orchestrator's ruling on V2): one more than the
+    highest the trail held when its save job numbered it (the jobs run one at a time), so the list orders changes as
+    they were saved, never by the clock (which can step back). At least 1."""
     undo_of: str | None = None
     breaks_reconciled: tuple[BrokenBalance, ...] | None = None
     """The reconciled balances the change breaks (S0239; the plan's, `app.ops.guard`); None: its plan was unchecked."""
@@ -163,6 +178,21 @@ class TrailRead:
     outcome: OutcomeRecord | Unreadable | None
 
 
+@dataclass(frozen=True, slots=True)
+class ScannedChange:
+    """One change the trail's scan found (S0240, `changes.list`): a change id with at least one record file, each
+    record as `TrailRead` holds it; `reviewed`, its review marker (`<change_id>.reviewed`, shared-layer §3.2): True
+    when it is there as a file, False when it is not there, None when the name holds something else or cannot be told;
+    `modified`, the modification time of its pending record's file (else its outcome's), the order of a record that
+    cannot be read (None when no time could be read)."""
+
+    change_id: str
+    pending: PendingRecord | Unreadable | None
+    outcome: OutcomeRecord | Unreadable | None
+    reviewed: bool | None
+    modified: datetime | None
+
+
 class TrailStore(Protocol):
     """The trail's port (shared-layer §2.2: `platform/trail.py`); the adapter is `trail_files.TrailFiles`."""
 
@@ -176,6 +206,12 @@ class TrailStore(Protocol):
 
     def read(self, workspace: str, change_id: str) -> TrailRead:
         """The change's records as they are on disk now (never raises for a record: `Unreadable`)."""
+        ...
+
+    def scan[T](self, workspace: str, keep: Callable[[ScannedChange], T]) -> tuple[T, ...] | Unreadable:
+        """Every change of the workspace's trail, each handed to `keep` as it is read (so only what `keep` answers is
+        held: one record's bytes at a time), in change id order; `()` when the trail has no folder; `Unreadable` when
+        a folder that is there cannot be opened or listed (S0240: never a shorter list, S0238 round 1's V1)."""
         ...
 
 
@@ -248,6 +284,7 @@ def encode_pending(r: PendingRecord) -> bytes:
             "plan_id": r.plan_id,
             "preview_hash": r.preview_hash,
             "journal_tag": r.journal_tag,
+            "seq": r.seq,
             "undo_of": r.undo_of,
             "breaks_reconciled": None
             if r.breaks_reconciled is None
@@ -323,12 +360,22 @@ def _at(v: object) -> datetime:
         raise _Bad from None
     if at.tzinfo is None:
         raise _Bad
+    try:
+        at.astimezone(dt.UTC)  # S0240 round 1 (DS V-4, RT-1): a time at the calendar's edge has no instant in UTC
+    except (OverflowError, ValueError):
+        raise _Bad from None
     return at
+
+
+def _seq(v: object) -> int:
+    n = _int(v)
+    _check(n >= 1)
+    return n
 
 
 def _id(v: object) -> str:
     s = _str(v)
-    if not valid_name(s):
+    if not valid_change_id(s):
         raise _Bad
     return s
 
@@ -367,6 +414,7 @@ PENDING: Final = frozenset(
         "plan_id",
         "preview_hash",
         "journal_tag",
+        "seq",
         "undo_of",
         "breaks_reconciled",
     }
@@ -509,6 +557,7 @@ def _pending_of(o: dict[str, object], change_id: str) -> PendingRecord:
         plan_id=_str(o["plan_id"]),
         preview_hash=_str(o["preview_hash"]),
         journal_tag=_str(o["journal_tag"]),
+        seq=_seq(o["seq"]),
         undo_of=None if o["undo_of"] is None else _id(o["undo_of"]),
         breaks_reconciled=None if broken is None else tuple(_broken_of(b) for b in _list(broken)),
     )

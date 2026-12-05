@@ -87,6 +87,8 @@ Use these tools to answer the user's questions about their money from the ledger
 5. Writes are two steps: a propose tool (transactions_add) makes a plan and writes nothing; changes_apply applies it
    by naming the plan. AI agents may not apply yet (AGENT_APPLY_NOT_YET): show the user the proposal's summary, net
    effect and diff, and say that it was not saved. Use only accounts the ledger has (accounts_list); never invent one.
+   changes_list shows what was changed, when, by whom and why; changes_get gives one change (read a large change's
+   entries a part at a time, from entries_next).
 6. A tool error carries code, message and next_step: tell the user the message and the next step. If the code is
    AGENT_ACCESS_OFF, the user must turn on "Allow AI agents" in Finzytrack's Settings. BUSY means try again soon.
 """

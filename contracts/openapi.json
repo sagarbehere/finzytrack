@@ -348,6 +348,56 @@
         "title": "ActedData",
         "type": "object"
       },
+      "ActivityRow": {
+        "additionalProperties": false,
+        "description": "One row of the list: its id (a change id, or `outside-<change id>`), its time (null: no record could be read),\nand either the change or the outside row.",
+        "properties": {
+          "at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "At"
+          },
+          "change": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ListedChange"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "id": {
+            "title": "Id",
+            "type": "string"
+          },
+          "outside": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/OutsideChange"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "required": [
+          "id",
+          "at",
+          "change",
+          "outside"
+        ],
+        "title": "ActivityRow",
+        "type": "object"
+      },
       "AddTransaction": {
         "additionalProperties": false,
         "description": "One transaction to add (the module's docstring, step 1). Example: a 45.00 USD dinner paid by card,\n`{date: \"2026-12-03\", payee: \"Corner Bistro\", narration: \"Dinner\", postings: [{account: \"Expenses:Food\", amount:\n\"45.00\", commodity: \"USD\"}, {account: \"Liabilities:Card\"}]}`.",
@@ -1750,6 +1800,43 @@
             ],
             "title": "Entries"
           },
+          "entries_next": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Entries Next"
+          },
+          "entries_total": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Entries Total"
+          },
+          "entries_truncated": {
+            "anyOf": [
+              {
+                "enum": [
+                  "entries",
+                  "bytes"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Entries Truncated"
+          },
           "files": {
             "items": {
               "$ref": "#/components/schemas/ChangedFile"
@@ -1815,6 +1902,9 @@
           "mutator",
           "files",
           "entries",
+          "entries_total",
+          "entries_next",
+          "entries_truncated",
           "accounts",
           "net_effect",
           "acknowledged_error_keys",
@@ -2918,6 +3008,22 @@
         "title": "Envelope[Page[AccountItem]]",
         "type": "object"
       },
+      "Envelope_Page_ActivityRow__": {
+        "properties": {
+          "data": {
+            "$ref": "#/components/schemas/Page_ActivityRow_"
+          },
+          "meta": {
+            "$ref": "#/components/schemas/Meta"
+          }
+        },
+        "required": [
+          "data",
+          "meta"
+        ],
+        "title": "Envelope[Page[ActivityRow]]",
+        "type": "object"
+      },
       "Envelope_Page_TransactionBlock__": {
         "properties": {
           "data": {
@@ -3108,6 +3214,7 @@
                 "ROUTE_NOT_FOUND": "#/components/schemas/RouteNotFoundError",
                 "SWITCH_BROKEN": "#/components/schemas/SwitchBrokenError",
                 "TRAIL_UNAVAILABLE": "#/components/schemas/TrailUnavailableError",
+                "TRAIL_UNREADABLE": "#/components/schemas/TrailUnreadableError",
                 "UNPROMOTED_MUTATOR_ON_REAL_LEDGER": "#/components/schemas/UnpromotedMutatorOnRealLedgerError",
                 "VALIDATION_FAILED": "#/components/schemas/ValidationFailedError",
                 "WORKSPACE_NOT_OPEN": "#/components/schemas/WorkspaceNotOpenError",
@@ -3208,6 +3315,9 @@
               },
               {
                 "$ref": "#/components/schemas/ChangeNotFoundError"
+              },
+              {
+                "$ref": "#/components/schemas/TrailUnreadableError"
               },
               {
                 "$ref": "#/components/schemas/UnpromotedMutatorOnRealLedgerError"
@@ -4121,6 +4231,153 @@
         ],
         "type": "string"
       },
+      "ListedChange": {
+        "additionalProperties": false,
+        "description": "A change as the Activity list shows it (the module's docstring): its status and the code that said \"not\napplied\", the state of its record (`unreadable`, `missing`: then everything the record holds is null), who proposed\nand applied it, why, the first lines of its net effect and how many more, how many reconciled balances it breaks\n(null: its plan was not checked), how many entries it added (null: none listed), and whether a person reviewed it\n(null: cannot be told).",
+        "properties": {
+          "applier": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/Party"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "breaks_reconciled": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Breaks Reconciled"
+          },
+          "change_id": {
+            "title": "Change Id",
+            "type": "string"
+          },
+          "code": {
+            "anyOf": [
+              {
+                "type": "string",
+                "x-ft-type": "UntrustedText"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Code"
+          },
+          "entries": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Entries"
+          },
+          "net_effect": {
+            "items": {
+              "$ref": "#/components/schemas/RecordedDelta"
+            },
+            "title": "Net Effect",
+            "type": "array"
+          },
+          "net_effect_more": {
+            "title": "Net Effect More",
+            "type": "integer"
+          },
+          "proposer": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/Party"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "reason": {
+            "anyOf": [
+              {
+                "type": "string",
+                "x-ft-type": "UntrustedText"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Reason"
+          },
+          "record": {
+            "enum": [
+              "readable",
+              "unreadable",
+              "missing"
+            ],
+            "title": "Record",
+            "type": "string"
+          },
+          "reviewed": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Reviewed"
+          },
+          "status": {
+            "enum": [
+              "queued",
+              "pending",
+              "applied",
+              "not_applied",
+              "unknown"
+            ],
+            "title": "Status",
+            "type": "string"
+          },
+          "summary": {
+            "anyOf": [
+              {
+                "type": "string",
+                "x-ft-type": "UntrustedText"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Summary"
+          }
+        },
+        "required": [
+          "change_id",
+          "status",
+          "code",
+          "record",
+          "proposer",
+          "applier",
+          "reason",
+          "summary",
+          "net_effect",
+          "net_effect_more",
+          "breaks_reconciled",
+          "entries",
+          "reviewed"
+        ],
+        "title": "ListedChange",
+        "type": "object"
+      },
       "Meta": {
         "properties": {
           "config_version": {
@@ -4931,6 +5188,55 @@
         "title": "OperationUnknownError",
         "type": "object"
       },
+      "OutsideChange": {
+        "additionalProperties": false,
+        "description": "An \"Outside change, no Undo\" row (derived from the sha chain, never written): the files, the change it was found\nat, and whether a change whose record cannot be read lies between (then that change may be the difference).",
+        "properties": {
+          "files": {
+            "items": {
+              "$ref": "#/components/schemas/OutsideFile"
+            },
+            "title": "Files",
+            "type": "array"
+          },
+          "next_change": {
+            "title": "Next Change",
+            "type": "string"
+          },
+          "uncertain": {
+            "title": "Uncertain",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "files",
+          "next_change",
+          "uncertain"
+        ],
+        "title": "OutsideChange",
+        "type": "object"
+      },
+      "OutsideFile": {
+        "additionalProperties": false,
+        "description": "A file changed outside Finzytrack, and the change that last left it as expected.",
+        "properties": {
+          "last_change": {
+            "title": "Last Change",
+            "type": "string"
+          },
+          "path": {
+            "title": "Path",
+            "type": "string",
+            "x-ft-type": "UntrustedText"
+          }
+        },
+        "required": [
+          "path",
+          "last_change"
+        ],
+        "title": "OutsideFile",
+        "type": "object"
+      },
       "Page_AccountItem_": {
         "properties": {
           "items": {
@@ -4981,6 +5287,58 @@
           "total"
         ],
         "title": "Page[AccountItem]",
+        "type": "object"
+      },
+      "Page_ActivityRow_": {
+        "properties": {
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/ActivityRow"
+            },
+            "title": "Items",
+            "type": "array"
+          },
+          "next_cursor": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Next Cursor"
+          },
+          "prev_cursor": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Prev Cursor"
+          },
+          "total": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Total"
+          }
+        },
+        "required": [
+          "items",
+          "next_cursor",
+          "prev_cursor",
+          "total"
+        ],
+        "title": "Page[ActivityRow]",
         "type": "object"
       },
       "Page_TransactionBlock_": {
@@ -7172,6 +7530,76 @@
         "title": "TrailUnavailableError",
         "type": "object"
       },
+      "TrailUnreadableError": {
+        "properties": {
+          "class": {
+            "const": "unavailable",
+            "title": "Class",
+            "type": "string"
+          },
+          "code": {
+            "const": "TRAIL_UNREADABLE",
+            "title": "Code",
+            "type": "string"
+          },
+          "correlation_id": {
+            "title": "Correlation Id",
+            "type": "string"
+          },
+          "data_safe": {
+            "title": "Data Safe",
+            "type": "boolean"
+          },
+          "details": {
+            "title": "Details",
+            "type": "null"
+          },
+          "issues": {
+            "items": {
+              "$ref": "#/components/schemas/Issue"
+            },
+            "title": "Issues",
+            "type": "array"
+          },
+          "message": {
+            "title": "Message",
+            "type": "string"
+          },
+          "next_step": {
+            "title": "Next Step",
+            "type": "string"
+          },
+          "retry_after_ms": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Retry After Ms"
+          },
+          "retryable": {
+            "title": "Retryable",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "code",
+          "class",
+          "message",
+          "data_safe",
+          "next_step",
+          "issues",
+          "retryable",
+          "retry_after_ms",
+          "details",
+          "correlation_id"
+        ],
+        "title": "TrailUnreadableError",
+        "type": "object"
+      },
       "TransactionBlock": {
         "description": "One transaction and all its postings. `id` is the mirror's `transaction_id`: stable for an unchanged entry, but\ntwo transactions may share it (BL-0059) and an edit may change it. `key_digest` names the entry as written (the\ndigest a proposal's entries carry); `unbalanced` is null when the transaction balances, else the commodities it is\noff in (an empty list when Beancount reports it and no commodity is beyond its tolerance here).",
         "properties": {
@@ -8955,9 +9383,21 @@
             "name": "change_id",
             "required": true,
             "schema": {
-              "pattern": "^[0-9a-z][0-9a-z-]{0,63}$",
+              "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-7[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$",
               "title": "Change Id",
               "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "entry_offset",
+            "required": false,
+            "schema": {
+              "default": 0,
+              "maximum": 1000000,
+              "minimum": 0,
+              "title": "Entry Offset",
+              "type": "integer"
             }
           }
         ],
@@ -8984,6 +9424,179 @@
           }
         },
         "summary": "What became of a change changes_apply answered: its status (queued, pending, applied, not_applied, unknown) and its record: who proposed and applied it, why, and what it changed.",
+        "x-ft-scope": "ledger",
+        "x-ft-writes": "none"
+      }
+    },
+    "/api/w/{ws}/ops/changes.list": {
+      "get": {
+        "operationId": "changes_list",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "ws",
+            "required": true,
+            "schema": {
+              "title": "Ws",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "cursor",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "maxLength": 4096,
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Cursor"
+            }
+          },
+          {
+            "in": "query",
+            "name": "limit",
+            "required": false,
+            "schema": {
+              "default": 100,
+              "maximum": 1000,
+              "minimum": 1,
+              "title": "Limit",
+              "type": "integer"
+            }
+          },
+          {
+            "in": "query",
+            "name": "account",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "maxLength": 1024,
+                  "minLength": 1,
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Account"
+            }
+          },
+          {
+            "in": "query",
+            "name": "since",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "format": "date-time",
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Since"
+            }
+          },
+          {
+            "in": "query",
+            "name": "until",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "format": "date-time",
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Until"
+            }
+          },
+          {
+            "in": "query",
+            "name": "client",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "maxLength": 1024,
+                  "minLength": 1,
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Client"
+            }
+          },
+          {
+            "in": "query",
+            "name": "reviewed",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "boolean"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Reviewed"
+            }
+          },
+          {
+            "in": "query",
+            "name": "entry",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "pattern": "^[0-9a-f]{64}$",
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Entry"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Envelope_Page_ActivityRow__"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "An error, in the envelope (ARCHITECTURE.md §6)."
+          }
+        },
+        "summary": "List the changes applied to the ledger, newest first, a page at a time: each with its status, who proposed and applied it, why and its net effect, and rows for files changed outside Finzytrack. Filter by account, time, client, reviewed, or an entry's content_hash or key_digest (every change that names it).",
         "x-ft-scope": "ledger",
         "x-ft-writes": "none"
       }

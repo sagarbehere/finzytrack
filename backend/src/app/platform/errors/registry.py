@@ -70,6 +70,7 @@ class ErrorCode(StrEnum):
     PREVIEW_STALE = "PREVIEW_STALE"
     TRAIL_UNAVAILABLE = "TRAIL_UNAVAILABLE"
     CHANGE_NOT_FOUND = "CHANGE_NOT_FOUND"
+    TRAIL_UNREADABLE = "TRAIL_UNREADABLE"
     UNPROMOTED_MUTATOR_ON_REAL_LEDGER = "UNPROMOTED_MUTATOR_ON_REAL_LEDGER"
     LEDGER_UNAVAILABLE = "LEDGER_UNAVAILABLE"
     WS_CONFIG_INVALID = "WS_CONFIG_INVALID"
@@ -749,6 +750,17 @@ def specs() -> tuple[ErrorSpec, ...]:
             message="This workspace has no record of that change.",
             data_safe=True,  # a read: nothing was written
             next_step="Check the change's id and the workspace it was made in.",
+            details=None,
+        ),
+        # S0240 (BL-0409; S0238 round 1's V1 for the list): a trail folder that is there but cannot be opened or
+        # listed hides its changes, so the list is refused, never answered empty or shorter
+        ErrorSpec(
+            ErrorCode.TRAIL_UNREADABLE,
+            ErrorClass.UNAVAILABLE,
+            retryable=True,  # a descriptor or an I/O error just now may pass
+            message="Finzytrack could not read its activity list.",
+            data_safe=True,  # a read: nothing was written
+            next_step="Try again in a moment. If it keeps happening, restart Finzytrack.",
             details=None,
         ),
         ErrorSpec(
