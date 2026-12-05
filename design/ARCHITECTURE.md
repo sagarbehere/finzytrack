@@ -181,7 +181,7 @@ backend/src/app/
                  S0120); `LARGE_FILE_BYTES`, the large-file tip's threshold; since S0238 the plan's `Binding` (what
                  the propose showed, the reason included, all in the hash), quotas per caller class, an apply's claim
     trail.py     the activity trail's port, its pending and outcome records and their strict codec (S0238;
-                 shared-layer §3)
+                 shared-layer §3); its bound and the trim's pure choice (`TrailPolicy`, `trimmed`; S0244)
     engine_jobs/create.py  the create job's work: one `create` op; after an engine death, a refusal or a bad
                  reply, the outcome read from disk by a fresh engine (`create_outcome`) and decided by the pure
                  `create_outcome` (engine-jobs §1, §8.2, S0080); create_text.py §11's texts for a create that did
@@ -204,7 +204,8 @@ backend/src/app/
                  checked descriptor; S0182; on Windows the same steps through the app folder held without
                  delete sharing, the temporary renamed through its own handle, a share refused, S0185),
                  trail_files (the activity trail's records in `local/<key>/activity/`: created once, never through
-                 a link, synced with their folders; POSIX only, S0238)
+                 a link, synced with their folders; POSIX only, S0238; the trim's deletes, the outcome
+                 before its pending record with a sync between, and leftover `.part` files, S0244)
   mirror/        KERNEL, the read half (the build half is in the engine, below).
     files.py     the read-only open of a mirror file, checked to be one (header in rollback mode, no hot
                  journal, a well-formed `meta`; `mode=ro`, `query_only`; MirrorUnavailable) (S0052);

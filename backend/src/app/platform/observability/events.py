@@ -370,6 +370,28 @@ TRAIL_NOT_WRITTEN = Event(
     ),
 )
 
+TRAIL_TRIMMED = Event(
+    "trail.trimmed",
+    "info",
+    "platform",
+    (
+        Field("changes", Kind.COUNT),  # the changes whose records the trim deleted (S0244, BL-0410)
+        Field("parts", Kind.COUNT),  # the leftover temporary record files it removed
+    ),
+)
+"""The first save of a session in a workspace trimmed its activity trail to the bound (S0244; shared-layer §3.2)."""
+
+TRAIL_NOT_TRIMMED = Event(
+    "trail.not_trimmed",
+    "warning",
+    "platform",
+    (
+        Field("why", Kind.ENUM, frozenset({"not_whole", "failed"})),  # a record it cannot read, or a file call failed
+        Field("errno", Kind.NAME),  # the system's word when a call failed, lower case: never a path or a change's text
+    ),
+)
+"""The trim did not run to its end; the save goes on (the trim is housekeeping and never refuses a save; S0244)."""
+
 # -- The operations dispatcher (S0228; design/specs/shared-layer.md §2.1) ---------------------------------------------
 
 OP_UNDECLARED_ERROR = Event(
@@ -835,6 +857,8 @@ EVENTS = (
     OP_UNDECLARED_ERROR,
     OP_NO_LEDGER_VERSION,
     TRAIL_NOT_WRITTEN,
+    TRAIL_TRIMMED,
+    TRAIL_NOT_TRIMMED,
     JOB_INTERNAL_ERROR,
     REBUILD_LOADED,
     REBUILD_NOT_LOADED,

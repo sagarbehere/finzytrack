@@ -1,0 +1,341 @@
+"""The activity trail's bound and trim (S0244, BL-0410; shared-layer §3.2 "Bound"; INV-10, INV-13, INV-22).
+
+Spec (the owner, 2026-12-05: "1000 changes, 256 MB (Recommended)"; the orchestrator's W1 and P1): the trail keeps the
+newest `max_changes` changes and at most `max_bytes` of records, oldest first by the change's place (`seq`, never the
+clock), the newest always; a change of this session is never deleted (so a repeat apply never answers "not applied"
+for a saved change, S0238 round 2, R2-2); a trail that cannot be read whole is never trimmed (a record it cannot
+read, an outcome alone, a marker it cannot tell); the outcome and the marker go first, the folder is synced, then the
+pending record (a power loss never leaves an outcome alone, which is damaged); a record's leftover temporary file
+`<record>.part` goes too; nothing else in the folder, and nothing in `set-aside/`, is touched. Every folder is the
+test's own (INV-24).
+"""
+
+from __future__ import annotations
+
+import dataclasses
+import errno
+import os
+import sys
+from pathlib import Path
+from typing import Any
+
+import pytest
+
+from app.platform.adapters.app_folder import AppFolder
+from app.platform.adapters.trail_files import FileCalls, TrailFiles, marker_name, outcome_name, pending_name
+from app.platform.trail import (
+    OutcomeRecord,
+    ScannedChange,
+    TrailPolicy,
+    TrailUnavailableError,
+    TrimFacts,
+    Unreadable,
+    trim_facts,
+    trimmed,
+)
+from tests.platform.test_trail import AT, pending
+from tests.platform.test_trail_files import Recording
+from tests.windows_pending import TRAIL_POSIX
+
+pytestmark = pytest.mark.inv("INV-13")
+
+KEY = "0123456789abcdef"
+SESSION = "s1"
+
+
+def cid(n: int) -> str:
+    return f"0193a8f0-0000-7abc-8def-{n:012d}"
+
+
+def fact(n: int, *, seq: int | None = None, size: int = 10, tag: str = "s0-job", whole: bool = True) -> TrimFacts:
+    return TrimFacts(cid(n), n if seq is None else seq, size, whole, tag)
+
+
+def policy(changes: int = 1000, size: int = 10**9) -> TrailPolicy:
+    return TrailPolicy(max_changes=changes, max_bytes=size)
+
+
+# -- the choice (pure) ------------------------------------------------------------------------------------------------
+
+
+def test_the_defaults_are_the_owners_1000_changes_and_256_mb() -> None:
+    assert TrailPolicy() == TrailPolicy(max_changes=1000, max_bytes=256_000_000)
+
+
+@pytest.mark.parametrize("bad", [{"max_changes": 0}, {"max_changes": -1}, {"max_bytes": -1}])
+def test_a_bound_that_keeps_nothing_is_refused(bad: dict[str, int]) -> None:
+    with pytest.raises(ValueError, match="bound"):
+        TrailPolicy(**bad)
+
+
+def test_within_the_bound_nothing_is_deleted() -> None:
+    assert trimmed([fact(1), fact(2), fact(3)], policy(changes=3, size=30), SESSION) == ()
+    assert trimmed([], policy(changes=1), SESSION) == ()
+
+
+def test_the_newest_changes_by_place_are_kept_and_the_older_deleted_oldest_first() -> None:
+    """The change ids run against the places (the scan's order is the ids'): the place decides, never the id."""
+    facts = [fact(1, seq=5), fact(2, seq=4), fact(3, seq=3), fact(4, seq=2), fact(5, seq=1)]
+    assert trimmed(facts, policy(changes=3), SESSION) == (cid(5), cid(4))
+    assert trimmed(facts, policy(changes=4), SESSION) == (cid(5),)
+    assert trimmed(facts, policy(changes=1), SESSION) == (cid(5), cid(4), cid(3), cid(2))
+
+
+@pytest.mark.parametrize(("limit", "kept"), [(19, 1), (20, 2), (21, 2), (29, 2), (30, 3)])
+def test_the_bytes_kept_never_pass_the_bound(limit: int, kept: int) -> None:
+    facts = [fact(1), fact(2), fact(3)]  # 10 bytes each; the newest is place 3
+    gone = trimmed(facts, policy(size=limit), SESSION)
+    assert gone == tuple(cid(n) for n in range(1, 4 - kept))
+
+
+def test_the_newest_change_is_always_kept_whatever_its_size() -> None:
+    assert trimmed([fact(1), fact(2, size=500)], policy(changes=1, size=10), SESSION) == (cid(1),)
+    assert trimmed([fact(1, size=500)], policy(changes=1, size=0), SESSION) == ()
+
+
+def test_the_kept_changes_are_the_newest_run_never_an_older_one_past_a_gap() -> None:
+    """A small older change behind a large one is not kept: the trim deletes oldest first, so every kept change has
+    every later change of the trail beside it (S-W2's undo maps a change through the later ones)."""
+    facts = [fact(1, size=1), fact(2, size=100), fact(3, size=5)]
+    assert trimmed(facts, policy(size=50), SESSION) == (cid(1), cid(2))
+
+
+def test_a_change_of_this_session_is_never_deleted() -> None:
+    """R2-2 (S0238 round 2): a repeat apply of a plan this session issued answers `not_applied` when its change has
+    no record; so a change whose save's record name carries this session is never trimmed, whatever the bound."""
+    facts = [fact(1, tag="s1-a"), fact(2), fact(3, tag="s1-b"), fact(4, tag="s1-c")]
+    assert trimmed(facts, policy(changes=1), SESSION) == (cid(2),)
+
+
+def test_a_session_whose_name_only_starts_alike_is_another_session() -> None:
+    facts = [fact(1, tag="s10-a"), fact(2, tag="s1x-b"), fact(3, tag="s1-c")]
+    assert trimmed(facts, policy(changes=1), SESSION) == (cid(1), cid(2))
+
+
+def test_a_trail_not_read_whole_is_never_trimmed() -> None:
+    facts = [fact(1), fact(2, whole=False), fact(3), fact(4)]
+    assert trimmed(facts, policy(changes=1), SESSION) is None
+    assert trimmed([fact(1, whole=False)], policy(), SESSION) is None  # even within the bound: nothing at all
+
+
+def test_equal_places_are_ordered_by_change_id() -> None:
+    """Two changes can share a place only after a damaged pending record was set aside (S0240 round 4); the order
+    between them is fixed, never the scan's."""
+    facts = [fact(2, seq=7), fact(1, seq=7), fact(3, seq=8)]
+    assert trimmed(facts, policy(changes=2), SESSION) == (cid(1),)
+    assert trimmed(list(reversed(facts)), policy(changes=2), SESSION) == (cid(1),)
+
+
+GOOD = pending(change_id=cid(1), seq=4, journal_tag="s0-job")
+DONE = OutcomeRecord(cid(1), AT, "applied", None)
+
+
+@pytest.mark.parametrize(
+    ("change", "whole"),
+    [
+        pytest.param(ScannedChange(cid(1), GOOD, DONE, True, 123), True, id="pending, outcome, marker"),
+        pytest.param(ScannedChange(cid(1), GOOD, None, False, 123), True, id="pending alone"),
+        pytest.param(ScannedChange(cid(1), Unreadable(), DONE, False, 123), False, id="a damaged pending record"),
+        pytest.param(ScannedChange(cid(1), Unreadable(passing=True), None, False), False, id="a pending read failing"),
+        pytest.param(ScannedChange(cid(1), GOOD, Unreadable(), False, 123), False, id="a damaged outcome"),
+        pytest.param(ScannedChange(cid(1), GOOD, Unreadable(passing=True), False), False, id="an outcome read failing"),
+        pytest.param(ScannedChange(cid(1), None, DONE, False, 123), False, id="an outcome alone"),
+        pytest.param(ScannedChange(cid(1), GOOD, DONE, None, 123), False, id="a marker that cannot be told"),
+    ],
+)
+def test_what_the_trim_knows_of_a_change(change: ScannedChange, whole: bool) -> None:
+    f = trim_facts(change)
+    assert (f.change_id, f.size, f.whole) == (cid(1), change.size, whole)
+    if whole:
+        assert (f.seq, f.tag) == (4, "s0-job")
+
+
+# -- the files --------------------------------------------------------------------------------------------------------
+
+posix = pytest.mark.skipif(sys.platform == "win32", reason=TRAIL_POSIX)
+
+
+@pytest.fixture
+def app(tmp_path: Path) -> AppFolder:
+    folder = tmp_path / "app-local-data"
+    folder.mkdir(mode=0o700)
+    return AppFolder.of(folder)
+
+
+def activity(app: AppFolder) -> Path:
+    return app.path / "local" / KEY / "activity"
+
+
+def recorded(app: AppFolder, *ns: int, outcome: bool = True, marker: bool = False) -> TrailFiles:
+    trail = TrailFiles(app)
+    for n in ns:
+        trail.write_pending(KEY, pending(change_id=cid(n), seq=n))
+        if outcome:
+            trail.write_outcome(KEY, OutcomeRecord(cid(n), AT, "applied", None))
+        if marker:
+            (activity(app) / marker_name(cid(n))).write_bytes(b"")
+    return trail
+
+
+def names(app: AppFolder) -> set[str]:
+    return set(os.listdir(activity(app)))
+
+
+@posix
+def test_the_trim_deletes_every_file_of_the_named_changes_and_nothing_else(app: AppFolder) -> None:
+    trail = recorded(app, 1, 2, 3, marker=True)
+    (activity(app) / "notes.txt").write_bytes(b"mine")
+    aside = activity(app) / "set-aside" / cid(9)
+    aside.mkdir(parents=True)
+    (aside / pending_name(cid(9))).write_bytes(b"x")
+    assert trail.trim(KEY, (cid(1), cid(2))) == (2, 0)
+    assert names(app) == {pending_name(cid(3)), outcome_name(cid(3)), marker_name(cid(3)), "notes.txt", "set-aside"}
+    assert os.listdir(aside) == [pending_name(cid(9))]
+
+
+@posix
+def test_the_scan_tells_each_changes_size_in_bytes(app: AppFolder) -> None:
+    trail = recorded(app, 1)
+    recorded(app, 2, outcome=False)
+    got = trail.scan(KEY, lambda c: (c.change_id, c.size))
+    assert not isinstance(got, Unreadable)
+    sizes = dict(got)
+    folder = activity(app)
+    one = (folder / pending_name(cid(1))).stat().st_size + (folder / outcome_name(cid(1))).stat().st_size
+    assert sizes == {cid(1): one, cid(2): (folder / pending_name(cid(2))).stat().st_size}
+
+
+@posix
+def test_outcomes_and_markers_go_then_the_folder_is_synced_then_the_pending_records(app: AppFolder) -> None:
+    """F-B: two removals in one folder are ordered on disk only by a sync between them; without it a power loss
+    could keep an outcome whose pending record is gone (damaged: the list refuses)."""
+    recorded(app, 1, 2, marker=True)
+    calls = Recording()
+    TrailFiles(app, calls.calls).trim(KEY, (cid(1), cid(2)))
+    log = [c for c in calls.log if c.startswith(("unlink", "sync"))]
+    first = {f"unlink {outcome_name(cid(n))}" for n in (1, 2)} | {f"unlink {marker_name(cid(n))}" for n in (1, 2)}
+    assert set(log[:4]) == first
+    assert log[4] == "sync activity"
+    assert set(log[5:7]) == {f"unlink {pending_name(cid(1))}", f"unlink {pending_name(cid(2))}"}
+    assert log[7:] == ["sync activity"]
+
+
+@posix
+@pytest.mark.parametrize(
+    "fail",
+    [
+        pytest.param(f"unlink {outcome_name(cid(2))}", id="an outcome's removal"),
+        pytest.param(f"unlink {marker_name(cid(1))}", id="a marker's removal"),
+        pytest.param("sync activity", id="the sync between"),
+    ],
+)
+def test_a_failure_before_the_pending_records_go_deletes_no_pending_record(app: AppFolder, fail: str) -> None:
+    recorded(app, 1, 2, marker=True)
+    calls = Recording(fail=lambda c: c == fail)
+    with pytest.raises(TrailUnavailableError) as raised:
+        TrailFiles(app, calls.calls).trim(KEY, (cid(1), cid(2)))
+    assert raised.value.errno_name == "ENOSPC"
+    assert {pending_name(cid(1)), pending_name(cid(2))} <= names(app)
+    assert not {f"unlink {pending_name(cid(1))}", f"unlink {pending_name(cid(2))}"} & set(calls.log)
+
+
+class Crash(BaseException):
+    """A stop at a chosen call (a power loss's software side)."""
+
+
+@posix
+def test_a_stop_while_the_pending_records_go_leaves_pending_records_alone_never_an_outcome(app: AppFolder) -> None:
+    trail = recorded(app, 1, 2)
+    real = FileCalls()
+
+    def unlink(name: str, **kw: Any) -> None:
+        if name == pending_name(cid(2)):
+            raise Crash
+        real.unlink(name, **kw)
+
+    with pytest.raises(Crash):
+        TrailFiles(app, dataclasses.replace(real, unlink=unlink)).trim(KEY, (cid(1), cid(2)))
+    got = trail.scan(KEY, lambda c: c)
+    assert not isinstance(got, Unreadable)
+    seen = {c.change_id: (c.pending, c.outcome) for c in got}
+    assert set(seen) <= {cid(1), cid(2)}
+    for p, o in seen.values():
+        assert o is None  # never an outcome alone or beside a removed pending record
+        assert p is not None
+
+
+@posix
+def test_leftover_record_parts_go_and_nothing_else_named_part(app: AppFolder) -> None:
+    trail = recorded(app, 1)
+    folder = activity(app)
+    ours = [f"{pending_name(cid(5))}.part", f"{outcome_name(cid(6))}.part"]
+    theirs = [
+        "notes.part",
+        f"{marker_name(cid(5))}.part",
+        "0193A8F0-0000-7ABC-8DEF-000000000015.pending.json.part",  # no twin: the volume may fold case
+        "not-an-id.pending.json.part",
+        f"{pending_name(cid(5))}.part.part",
+    ]
+    for n in ours + theirs:
+        (folder / n).write_bytes(b"torn")
+    (folder / f"{pending_name(cid(7))}.part").mkdir()  # not a file: left, and no failure
+    aside = folder / "set-aside" / cid(8)
+    aside.mkdir(parents=True)
+    (aside / f"{pending_name(cid(8))}.part").write_bytes(b"x")
+    assert trail.trim(KEY, ()) == (0, 2)
+    left = names(app)
+    assert not set(ours) & left
+    assert set(theirs) | {f"{pending_name(cid(7))}.part", pending_name(cid(1)), outcome_name(cid(1))} <= left
+    assert os.listdir(aside) == [f"{pending_name(cid(8))}.part"]
+
+
+@posix
+def test_with_nothing_to_delete_the_trim_writes_nothing(app: AppFolder) -> None:
+    recorded(app, 1)
+    calls = Recording()
+    assert TrailFiles(app, calls.calls).trim(KEY, ()) == (0, 0)
+    assert not [c for c in calls.log if c.startswith(("unlink", "sync", "mkdir"))]
+
+
+@posix
+def test_a_missing_folder_trims_nothing_and_makes_nothing(app: AppFolder) -> None:
+    assert TrailFiles(app).trim(KEY, (cid(1),)) == (0, 0)
+    assert os.listdir(app.path) == []
+
+
+@posix
+def test_a_folder_that_cannot_be_opened_refuses(app: AppFolder, tmp_path: Path) -> None:
+    elsewhere = tmp_path / "elsewhere"
+    elsewhere.mkdir()
+    (app.path / "local" / KEY).mkdir(parents=True)
+    (app.path / "local" / KEY / "activity").symlink_to(elsewhere)
+    with pytest.raises(TrailUnavailableError):
+        TrailFiles(app).trim(KEY, (cid(1),))
+
+
+@posix
+def test_a_listing_that_fails_refuses_and_deletes_nothing(app: AppFolder) -> None:
+    recorded(app, 1)
+
+    def listdir(_fd: int) -> list[str]:
+        raise OSError(errno.EIO, "io")
+
+    with pytest.raises(TrailUnavailableError):
+        TrailFiles(app, dataclasses.replace(FileCalls(), listdir=listdir)).trim(KEY, (cid(1),))
+    assert names(app) == {pending_name(cid(1)), outcome_name(cid(1))}
+
+
+@posix
+@pytest.mark.parametrize("bad", ["x", "../x", "", "0193A8F0-0000-7ABC-8DEF-000000000001", "x" * 70])
+def test_a_name_that_is_not_a_change_id_is_never_deleted(app: AppFolder, bad: str) -> None:
+    recorded(app, 1)
+    (activity(app) / "x.pending.json").write_bytes(b"other")
+    assert TrailFiles(app).trim(KEY, (bad,)) == (0, 0)
+    assert names(app) == {pending_name(cid(1)), outcome_name(cid(1)), "x.pending.json"}
+
+
+@posix
+def test_a_change_gone_meanwhile_is_no_failure(app: AppFolder) -> None:
+    recorded(app, 1, 2)
+    assert TrailFiles(app).trim(KEY, (cid(1), cid(3))) == (1, 0)
+    assert names(app) == {pending_name(cid(2)), outcome_name(cid(2))}

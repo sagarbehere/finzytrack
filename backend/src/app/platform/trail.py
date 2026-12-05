@@ -9,7 +9,8 @@ every applied change set is recorded; ADR-0017: machine-local; INV-13, INV-22).
   (the operation, the mutator, per file its path, SHA-256 before and after and its splices; the entries it adds and
   the accounts it touched, D3; the net effect; the acknowledged error keys; the reconciled balances it breaks, S0239,
   or null when its plan was made with no guard), from which outside files, the plan's id and hash, and the save's
-  journal tag `<session>-<job>` (how BL-0410 settles a record left without an outcome).
+  journal tag `<session>-<job>` (how BL-0423 settles a record left without an outcome, and how the trim
+  tells a change of this session, S0244).
   A failed pending write refuses the apply: nothing is saved without its record (§2.4 item 4);
 - **outcome** (`OutcomeRecord`), written at the job's end: `applied`, `not_applied` (with the code that said so) or
   `unknown` (the save could not tell: never guessed, INV-22).
@@ -27,6 +28,16 @@ another path (`..`, `/`, a dot file). A change id names a file and has the shape
 lower-case hex (`CHANGE_ID`, `valid_change_id`; S0240 round 1, RT-3: a name planted in the folder never reaches an
 agent as a change id, and the writer refuses any other id, so no record is written that the list would not find).
 Both are asked on every write, read and scan.
+
+**The bound** (S0244, BL-0410; owner, 2026-12-05: "1000 changes, 256 MB (Recommended)"; shared-layer §3.2): the trail
+keeps its newest `TrailPolicy.max_changes` changes and at most `TrailPolicy.max_bytes` of records (both settings,
+INV-10). `trimmed` chooses, from what the scan read (`trim_facts`), which changes go: the newest run of changes by
+place (`seq`, never the clock) that fits both bounds is kept, the newest always, and every older change goes, oldest
+first, except a change of this session (its save's record name `<session>-<job>` carries this session's id), which
+is never deleted (S0238 round 2, R2-2: a repeat apply of a plan this session issued answers `not_applied` when its
+change has no record, so a trimmed change of this session would be a false "not saved"). A trail that is not read
+whole (a record that cannot be read, an outcome alone, a review marker that cannot be told) is never trimmed: those
+are the set-aside's (S0240). The adapter deletes in the order a power loss cannot undo (`TrailStore.trim`).
 """
 
 from __future__ import annotations
@@ -34,7 +45,7 @@ from __future__ import annotations
 import datetime as dt
 import json
 import re
-from collections.abc import Callable, Mapping
+from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass
 from datetime import datetime
 from decimal import Decimal
@@ -55,9 +66,11 @@ __all__ = [
     "RecordedFile",
     "ScannedChange",
     "Settled",
+    "TrailPolicy",
     "TrailRead",
     "TrailStore",
     "TrailUnavailableError",
+    "TrimFacts",
     "Unreadable",
     "accounts_of",
     "damaged",
@@ -68,6 +81,8 @@ __all__ = [
     "is_damaged",
     "is_passing",
     "set_aside_names",
+    "trim_facts",
+    "trimmed",
     "valid_change_id",
     "valid_name",
 ]
@@ -200,6 +215,8 @@ class ScannedChange:
     pending: PendingRecord | Unreadable | None
     outcome: OutcomeRecord | Unreadable | None
     reviewed: bool | None
+    size: int = 0
+    """The bytes of the change's records read (S0244: the trim's byte bound); a record not read counts nothing."""
 
 
 def is_damaged(r: object) -> bool:
@@ -234,6 +251,62 @@ def set_aside_names(c: ScannedChange) -> tuple[Literal["pending", "outcome", "ma
     if c.pending is None:
         return ("outcome", "marker")
     return ("outcome",)
+
+
+@dataclass(frozen=True, slots=True)
+class TrailPolicy:
+    """The trail's bound (S0244; owner, 2026-12-05: "1000 changes, 256 MB (Recommended)"): settings with desktop
+    defaults (INV-10). A bound that keeps no change is refused: the newest change is always kept."""
+
+    max_changes: int = 1000
+    max_bytes: int = 256_000_000
+
+    def __post_init__(self) -> None:
+        if self.max_changes < 1 or self.max_bytes < 0:
+            msg = "the trail's bound must keep at least one change and no negative size"
+            raise ValueError(msg)
+
+
+@dataclass(frozen=True, slots=True)
+class TrimFacts:
+    """What the trim needs of one scanned change, so a scan holds no record (`trim_facts`): its place and its save's
+    record name (None unless `whole`), its records' bytes, and whether every file of it was read."""
+
+    change_id: str
+    seq: int | None
+    size: int
+    whole: bool
+    tag: str | None
+
+
+def trim_facts(c: ScannedChange) -> TrimFacts:
+    """`c` as the trim sees it: whole when its pending record reads, its outcome reads or is not there, and its
+    review marker can be told (anything else is the set-aside's, never the trim's)."""
+    whole = (
+        isinstance(c.pending, PendingRecord)
+        and (c.outcome is None or isinstance(c.outcome, OutcomeRecord))
+        and c.reviewed is not None
+    )
+    if whole and isinstance(c.pending, PendingRecord):
+        return TrimFacts(c.change_id, c.pending.seq, c.size, True, c.pending.journal_tag)
+    return TrimFacts(c.change_id, None, c.size, False, None)
+
+
+def trimmed(facts: Sequence[TrimFacts], policy: TrailPolicy, session: str) -> tuple[str, ...] | None:
+    """The changes the trim deletes, oldest first (the module's docstring); None when a change is not read whole
+    (nothing is deleted then)."""
+    if not all(f.whole and f.seq is not None for f in facts):
+        return None
+    newest_first = sorted(facts, key=lambda f: (f.seq or 0, f.change_id), reverse=True)
+    kept, size = 0, 0
+    for f in newest_first:
+        if kept >= 1 and (kept >= policy.max_changes or size + f.size > policy.max_bytes):
+            break
+        kept += 1
+        size += f.size
+    ours = session + "-"
+    gone = [f for f in newest_first[kept:] if not (f.tag or "").startswith(ours)]
+    return tuple(f.change_id for f in reversed(gone))
 
 
 class TrailStore(Protocol):
@@ -271,6 +344,15 @@ class TrailStore(Protocol):
 
     def set_aside_holds(self, workspace: str, change_id: str) -> bool | None:
         """Whether the set-aside folder holds a record of the change (None: cannot be told; S0240 round 4)."""
+        ...
+
+    def trim(self, workspace: str, change_ids: tuple[str, ...]) -> tuple[int, int]:
+        """Delete every record of the named changes and the leftover temporary files `<record>.part` (S0244): the
+        outcomes and review markers first, the folder synced, then the pending records, the folder synced, so a stop
+        or a power loss leaves a pending record alone (`unknown`), never an outcome alone (damaged). Called only under
+        the trail's lock, so no record is being written. Answers how many changes and how many temporary files went;
+        raises `TrailUnavailableError` when the folder cannot be opened or listed, or a record cannot be deleted or
+        the folder synced before the pending records go (no pending record is deleted then)."""
         ...
 
 

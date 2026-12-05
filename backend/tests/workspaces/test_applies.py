@@ -39,6 +39,7 @@ from app.platform.trail import (
     PendingRecord,
     RecordedFile,
     ScannedChange,
+    TrailPolicy,
     TrailRead,
     TrailUnavailableError,
     Unreadable,
@@ -109,6 +110,9 @@ class FakeTrail:
         self.hold = threading.Event()
         self.hold.set()
         self.unreadable: set[str] = set()
+        self.trims: list[tuple[tuple[str, ...], bool]] = []  # S0244: each trim's ids, and whether the lock was held
+        self.trim_fails = False
+        self.unreadable_outcomes: set[str] = set()
 
     def write_pending(self, workspace: str, record: PendingRecord) -> None:
         assert workspace == W1
@@ -129,6 +133,8 @@ class FakeTrail:
     def read(self, workspace: str, change_id: str) -> TrailRead:
         if change_id in self.unreadable:
             return TrailRead(Unreadable(), None)
+        if change_id in self.unreadable_outcomes:
+            return TrailRead(self.pending.get(change_id), Unreadable())
         return TrailRead(self.pending.get(change_id), self.outcomes.get(change_id))
 
     def scan[T](self, workspace: str, keep: Callable[[ScannedChange], T]) -> tuple[T, ...] | Unreadable:
@@ -145,9 +151,18 @@ class FakeTrail:
     def set_aside_holds(self, workspace: str, change_id: str) -> bool | None:
         return change_id in getattr(self, "set_aside_asked", ())
 
-    def _read(self, change_id: str) -> tuple[PendingRecord | Unreadable | None, OutcomeRecord | None]:
+    def trim(self, workspace: str, change_ids: tuple[str, ...]) -> tuple[int, int]:
+        applies: WorkspaceApplies | None = getattr(self.rig, "applies", None)
+        self.trims.append((change_ids, applies is not None and applies.memory.records().locked()))
+        if self.trim_fails:
+            raise TrailUnavailableError("EIO")
+        for c in change_ids:
+            self.outcomes.pop(c, None)
+            self.pending.pop(c, None)
+        return len(change_ids), 0
+
+    def _read(self, change_id: str) -> tuple[PendingRecord | Unreadable | None, OutcomeRecord | Unreadable | None]:
         read = self.read(W1, change_id)
-        assert not isinstance(read.outcome, Unreadable)
         return read.pending, read.outcome
 
 
@@ -1439,3 +1454,143 @@ def test_a_set_aside_with_nothing_damaged_never_takes_the_lock(rig: ApplyRig) ->
         t.start()
         t.join(DEADLINE)
     assert done == [0]
+
+
+# -- S0244 (BL-0410): the trail's bound, trimmed at the first save of a session in a workspace ----------------------
+
+
+def earlier(rig: ApplyRig, *places: int) -> list[str]:
+    """Changes an earlier session recorded (its record names carry session `s0`), each applied, at `places`."""
+    ids: list[str] = []
+    for n in places:
+        c = uuid_like(500 + n)
+        rig.trail.pending[c] = pending(change_id=c, seq=n, journal_tag=f"s0-job{n}")
+        rig.trail.outcomes[c] = OutcomeRecord(c, AT, "applied", None)
+        ids.append(c)
+    return ids
+
+
+def bounded(rig: ApplyRig, changes: int) -> WorkspaceApplies:
+    rig.applies = dataclasses.replace(rig.applies, trail_policy=TrailPolicy(max_changes=changes))
+    return rig.applies
+
+
+def saved(rig: ApplyRig) -> Applied:
+    p = rig.propose()
+    rig.script_saved()
+    out = rig.apply(p)
+    assert isinstance(out, Applied), out
+    assert out.status == "applied"
+    return out
+
+
+def test_the_first_save_of_a_session_trims_the_earlier_sessions_changes_past_the_bound(rig: ApplyRig) -> None:
+    """The owner's "1000 changes, 256 MB (Recommended)" with the orchestrator's W1: the trim runs inside the first
+    numbering read of the session, under the trail's lock, before the change's own record."""
+    old = earlier(rig, 1, 2, 3)
+    bounded(rig, 2)
+    out = saved(rig)
+    assert rig.trail.trims == [((old[0],), True)]
+    assert set(rig.trail.pending) == {old[1], old[2], out.change_id}
+    assert rig.trail.pending[out.change_id].seq == 4
+
+
+def test_later_saves_of_the_session_do_not_trim_again(rig: ApplyRig) -> None:
+    """W1: within one session the trail may pass the bound by that session's own changes (stated)."""
+    earlier(rig, 1)
+    bounded(rig, 1)
+    saved(rig)
+    saved(rig)
+    saved(rig)
+    assert len(rig.trail.trims) == 1
+    assert len(rig.trail.pending) == 4
+
+
+def test_a_trimmed_change_is_not_found_never_not_applied(rig: ApplyRig) -> None:
+    old = earlier(rig, 1, 2)
+    bounded(rig, 1)
+    saved(rig)
+    s = rig.applies.status(W1, old[0])
+    assert isinstance(s, DomainError)
+    assert s.code == ErrorCode.CHANGE_NOT_FOUND
+    assert known(rig.applies, old[1]).status == "applied"
+
+
+def test_a_change_of_this_session_is_never_trimmed_even_when_the_place_is_read_again(rig: ApplyRig) -> None:
+    """F-A (S0238 round 2, R2-2): after the memory forgot the workspace's place and its ended changes (a new memory
+    stands for both: `MAX_SEQS` workspaces, `MAX_ENDED` changes), numbering reads the trail again and trims; the
+    session's own changes stay, so a repeat apply of a plan the store still remembers answers `applied`."""
+    old = earlier(rig, 1)
+    bounded(rig, 1)
+    first = rig.propose()
+    rig.script_saved()
+    done = rig.apply(first)
+    assert isinstance(done, Applied)
+    saved(rig)
+    rig.memory = ChangeMemory()
+    rig.applies = dataclasses.replace(rig.applies, memory=rig.memory)
+    saved(rig)
+    assert len(rig.trail.trims) == 2
+    assert old[0] not in rig.trail.pending
+    assert done.change_id in rig.trail.pending
+    again = rig.apply(first)
+    assert again == Applied(done.change_id, "applied")
+    assert rig.saves() == 3
+
+
+def test_a_trail_with_a_damaged_outcome_is_not_trimmed_and_the_save_goes_on(rig: ApplyRig) -> None:
+    old = earlier(rig, 1, 2, 3)
+    bounded(rig, 1)
+    rig.trail.unreadable_outcomes = {old[2]}
+    out = saved(rig)
+    assert rig.trail.trims == []
+    assert {old[0], old[1], old[2], out.change_id} <= set(rig.trail.pending)
+
+
+def test_a_trim_that_fails_never_stops_the_save(rig: ApplyRig) -> None:
+    earlier(rig, 1, 2)
+    bounded(rig, 1)
+    rig.trail.trim_fails = True
+    out = saved(rig)
+    assert len(rig.trail.trims) == 1
+    assert known(rig.applies, out.change_id).status == "applied"
+
+
+def test_numbering_refused_trims_nothing(rig: ApplyRig) -> None:
+    trail = scanning(rig, TORN, GOOD)
+    applies = dataclasses.replace(rig.applies, trail=trail, trail_policy=TrailPolicy(max_changes=1))
+    p = rig.propose()
+    rig.script_saved()
+    out = applies.apply(W1, rig.ledger, p.plan_id, p.preview_hash, frozenset(), WINDOW)
+    assert code(out) == ErrorCode.TRAIL_RECORD_UNREADABLE
+    assert trail.trims == []
+
+
+def test_the_bound_is_the_owners_by_default(rig: ApplyRig) -> None:
+    assert rig.applies.trail_policy == TrailPolicy(max_changes=1000, max_bytes=256_000_000)
+
+
+def test_the_trim_on_disk_keeps_the_list_whole_and_in_order(rig: ApplyRig, tmp_path: Path) -> None:
+    """The real files: an earlier session's changes past the bound are gone at the first save, the rest list in
+    their order with no damaged state, and a trimmed id is not found."""
+    app = tmp_path / "app-local-data"
+    app.mkdir()
+    files = TrailFiles(AppFolder.of(app))
+    old: list[str] = []
+    for n in (1, 2, 3):
+        c = uuid_like(600 + n)
+        files.write_pending(W1, pending(change_id=c, seq=n, journal_tag=f"s0-job{n}", workspace=W1))
+        files.write_outcome(W1, OutcomeRecord(c, AT, "applied", None))
+        old.append(c)
+    folder = app / "local" / W1 / "activity"
+    (folder / f"{old[0]}.pending.json.part").write_bytes(b"torn")
+    rig.applies = dataclasses.replace(rig.applies, trail=files, trail_policy=TrailPolicy(max_changes=2))
+    out = saved(rig)
+    rows = rig.applies.listed(W1)
+    assert isinstance(rows, tuple)
+    assert sorted((r.seq, r.change_id) for r in rows) == [(2, old[1]), (3, old[2]), (4, out.change_id)]
+    assert not (folder / f"{old[0]}.pending.json.part").exists()
+    fresh = dataclasses.replace(rig.applies, memory=ChangeMemory())
+    s = fresh.status(W1, old[0])
+    assert isinstance(s, DomainError)
+    assert s.code == ErrorCode.CHANGE_NOT_FOUND

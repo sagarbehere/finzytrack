@@ -43,6 +43,17 @@ an outcome alone, which is damaged and moved by the next call. Each folder is op
 `set-aside` refuses before any move) and synced after its moves. `set_aside_count` counts the changes with a record in
 `set-aside` (a folder of ours holding a record), `set_aside_holds` tells one.
 
+**The trim** (S0244, BL-0410; the owner's "1000 changes, 256 MB (Recommended)"; `trail.trimmed` chooses, the save
+job calls it under the trail's lock at the first save of a session in a workspace, so no record is being written or
+moved): the folder is listed once; for each named change whose pending record is listed, its outcome and review
+marker are deleted, then the folder is synced (two removals in one folder are ordered on disk only by a sync between
+them), then its pending record; so a stop or a power loss leaves a pending record alone (`unknown`), never an outcome
+alone (damaged: the list would refuse). A failure before the pending records go deletes none of them. Then each
+leftover temporary name `<change_id>.pending.json.part` or `<change_id>.outcome.json.part` (S0240 round 3: a crash
+mid-write) is removed (one that is not a file is left, no failure), and the folder is synced. Nothing else in the
+folder is touched, `set-aside/` never. The records are not read again before they go: the save job's scan read them
+whole a moment before, under the same lock, and nothing but Finzytrack writes in its app folder (ADR-0062).
+
 **Damaged or passing** (round 4, V4-1): a record is damaged when it is not a regular file, is a link (`ELOOP` and its
 kin at the open), is over `MAX_RECORD_BYTES` or does not decode; any other error opening or reading it is a passing one
 (`Unreadable(passing=True)`): the list is `TRAIL_UNREADABLE` (retryable), never "damaged", and it is never moved.
@@ -55,7 +66,12 @@ nothing, so an apply there is `TRAIL_UNAVAILABLE` and saves nothing; BL-0407 bui
 is reachable there before S-W2's promotion.
 
 **Stated limits:** a crash after the temporary file's create and before its removal leaves the temporary file (at
-most one record's bytes per crash; the scan ignores it; nothing removes it before BL-0410's trim); the trail needs a
+most one record's bytes per crash; the scan ignores it; the next session's first save removes it, S0244); the
+set-aside folder is never trimmed, and a set-aside that fails after making a change's folder leaves that folder empty,
+so after `MAX_SET_ASIDE_TRIES` such failures that change can no longer be set aside; a folder with no permissions put
+at a record's name fails its open with `EACCES` and is told passing, never set aside (S0240 round 5, DS5 F1 and V5 F2;
+owner, 2026-12-05: "Never trim, state both (Recommended)": both need a disk fault or another program in the app
+folder); the trail needs a
 file system with hard links (the app folder's own: APFS, ext4 and the like), else every write refuses
 (`TRAIL_UNAVAILABLE`, refuse first); a lasting error that is not damage (a record whose permission was taken away)
 is told as a passing one (retry, then report a problem), never set aside; nothing but Finzytrack writes in its app
@@ -227,7 +243,8 @@ class TrailFiles:
                 outcome = _read(folder, outcome_name(change_id)) if outcome_name(change_id) in names else None
                 reviewed = _marker(folder, marker_name(change_id)) if marker_name(change_id) in names else False
                 read = _decoded(change_id, pending, outcome)
-                kept.append(keep(ScannedChange(change_id, read.pending, read.outcome, reviewed)))
+                size = sum(len(b) for b in (pending, outcome) if isinstance(b, bytes))
+                kept.append(keep(ScannedChange(change_id, read.pending, read.outcome, reviewed, size)))
             return tuple(kept)
         finally:
             os.close(folder)
@@ -271,6 +288,43 @@ class TrailFiles:
                     os.close(aside)
             with contextlib.suppress(OSError):
                 os.close(folder)
+
+    def trim(self, workspace: str, change_ids: tuple[str, ...]) -> tuple[int, int]:
+        """Delete the named changes' records and the leftover temporary files (the module's docstring, "The trim")."""
+        if sys.platform == "win32" or not valid_name(workspace):
+            return 0, 0  # BL-0407: no trail on Windows; a key outside the name rule names no folder
+        try:
+            folder = self._activity(workspace, make=False)
+        except OSError as e:
+            raise TrailUnavailableError(_errno_name(e)) from None
+        if folder is None:
+            return 0, 0
+        c = self.calls
+        try:
+            names = frozenset(c.listdir(folder))
+            ids = [i for i in dict.fromkeys(change_ids) if valid_change_id(i) and pending_name(i) in names]
+            first = [n for i in ids for n in (outcome_name(i), marker_name(i)) if n in names]
+            for name in first:
+                _remove(c, folder, name)
+            if first:
+                c.sync(folder)  # F-B: the outcomes' removal is durable before any pending record goes
+            for i in ids:
+                _remove(c, folder, pending_name(i))
+            parts = 0
+            for name in sorted(n for n in names if _leftover(n)):
+                try:
+                    c.unlink(name, dir_fd=folder)
+                except OSError:
+                    continue  # not a file (a folder), or gone: a temporary name is no record, so no failure
+                parts += 1
+            if ids or parts:
+                c.sync(folder)
+        except OSError as e:
+            raise TrailUnavailableError(_errno_name(e)) from None
+        finally:
+            with contextlib.suppress(OSError):
+                os.close(folder)
+        return len(ids), parts
 
     def set_aside_count(self, workspace: str) -> int | None:
         ids = self._aside_ids(workspace)
@@ -450,6 +504,21 @@ def _changes(names: frozenset[str]) -> list[str]:
             if name.endswith(suffix) and valid_change_id(name[: -len(suffix)]):
                 ids.add(name[: -len(suffix)])
     return sorted(ids)
+
+
+def _remove(calls: FileCalls, folder: int, name: str) -> None:
+    """Delete one record file of a trimmed change; one gone meanwhile is no failure."""
+    with contextlib.suppress(FileNotFoundError):
+        calls.unlink(name, dir_fd=folder)
+
+
+def _leftover(name: str) -> bool:
+    """A record's leftover temporary name `<change_id>.pending.json.part` or `<change_id>.outcome.json.part` (S0240
+    round 3's atomic writer); no other name, a review marker's included."""
+    if not name.endswith(PART):
+        return False
+    record = name[: -len(PART)]
+    return any(record.endswith(sfx) and valid_change_id(record[: -len(sfx)]) for sfx in (PENDING, OUTCOME))
 
 
 def _held(calls: FileCalls, aside: int) -> frozenset[str] | None:

@@ -37,7 +37,7 @@ named by two spellings of its path is two chains; an edit made after the last ch
 did not touch (S0240 round 3, DS1; owner, 2026-12-05: "Stated limit (Recommended)"); and when a pending record is
 damaged by something outside Finzytrack and set aside although its change saved, the next applied change shows a
 certain outside row for Finzytrack's own edit (round 4, V4-2; the same family, the owner's stated-limit answer).
-BL-0410's settling at open shrinks both.
+BL-0423's settling at open shrinks both.
 """
 
 from __future__ import annotations

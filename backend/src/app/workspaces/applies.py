@@ -28,13 +28,13 @@ its own rule: engine-jobs §11) is `not_applied` with its code.
 **The status** (`WorkspaceApplies.status`, `changes.get`), memory read first, then the trail: the outcome record's; this
 session's ended change's (an outcome record that could not be written); a pending record while the job is in this
 session's memory: `pending`; a pending record otherwise (an earlier run that ended without its outcome, or a record
-that cannot be read): `unknown` (INV-22; BL-0410 settles it from the save's journal); no record while queued: `queued`;
+that cannot be read): `unknown` (INV-22; BL-0423 settles it at open, before S-W2); no record while queued: `queued`;
 no record and this session ended it with nothing saved (refused before its pending record): `not_applied` with its
 code; no record and not issued here this session (another workspace's id, an earlier run's whose records are gone or
 were never written, a folder moved to another machine): `CHANGE_NOT_FOUND`, never "not applied" (S0238 round 1, F2:
 "no record" proves "not saved" only for an id this session issued here). A record that is there but cannot be read
-(or a folder that cannot be opened) is `unknown`, never "no record" (round 1, V1; `trail_files`). BL-0410's trim must
-keep this rule: a trimmed change is "not found", never "not applied".
+(or a folder that cannot be opened) is `unknown`, never "no record" (round 1, V1; `trail_files`). The trim keeps
+this rule: a trimmed change is "not found", never "not applied" (below).
 
 **The list** (`WorkspaceApplies.listed`, `changes.list`; S0240, BL-0409): every change the trail's scan finds, each
 read with this session's memory and given its status by the same rule (`_status_of`, so `changes.list` and
@@ -53,6 +53,14 @@ cannot be read refuses the apply (`TRAIL_RECORD_UNREADABLE`: its place is unknow
 a folder that cannot be read too (`TRAIL_UNAVAILABLE`); an outcome holds no place, so one that cannot be read, or one
 alone, does not stop numbering (the list still refuses it). Stated limit: a damaged record found after the first
 numbering of a session is not seen by the next apply (no place is given twice: the session's places continue).
+
+**The bound** (S0244, BL-0410; owner, 2026-12-05: "1000 changes, 256 MB (Recommended)"): numbering's read of the
+trail, at the first save of a session in a workspace, hands what it read to the trim (`_trim`, under the trail's lock,
+before the change's own record): `trail.trimmed` chooses the changes past the bound (`WorkspaceApplies.trail_policy`),
+never one of this session (its save's record name carries `WriteServices.session`), so the repeat apply's
+`not_applied` (round 2, R2-2) is never said of a saved change; a trail not read whole is not trimmed. The trim is
+housekeeping: one that cannot run is logged (`trail.not_trimmed`) and the save goes on. A numbering read that
+refuses trims nothing. Stated: within one session the trail may pass the bound by that session's own changes.
 
 **The way out** (`WorkspaceApplies.set_aside`, `changes.set_aside_damaged`; S0240 round 3; round 4, the owner's
 "Move only damaged records (Recommended)"): the damaged records only, read again at the move, are moved out of the
@@ -73,7 +81,7 @@ from __future__ import annotations
 
 import threading
 from collections.abc import Callable
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from datetime import datetime
 from pathlib import Path
 from typing import Final, Literal
@@ -84,7 +92,7 @@ from app.platform.engine_jobs.rebuild import rebuild_submitter
 from app.platform.engine_jobs.save import NotDone, Saved, new_job_name, save_spec, save_work
 from app.platform.engine_jobs.scheduler import Done, Failed, JobContext, WorkResult
 from app.platform.errors import ErrorCode, WritesPausedDetails, error
-from app.platform.observability.events import TRAIL_NOT_WRITTEN
+from app.platform.observability.events import TRAIL_NOT_TRIMMED, TRAIL_NOT_WRITTEN, TRAIL_TRIMMED
 from app.platform.plans import PlanCaller, WritePlan
 from app.platform.trail import (
     MAX_SEQ,
@@ -93,14 +101,18 @@ from app.platform.trail import (
     RecordedFile,
     ScannedChange,
     Settled,
+    TrailPolicy,
     TrailRead,
     TrailStore,
     TrailUnavailableError,
+    TrimFacts,
     Unreadable,
     accounts_of,
     damaged,
     is_passing,
     set_aside_names,
+    trim_facts,
+    trimmed,
 )
 from app.workspaces.open_record import OpenedLedger
 from app.workspaces.writes import (
@@ -361,6 +373,8 @@ class WorkspaceApplies:
     app_local_data: Path
     app_cache: Path
     mark: Callable[[str], CopyMark | None] = no_mark
+    trail_policy: TrailPolicy = field(default_factory=TrailPolicy)
+    """The trail's bound (S0244: a setting with the owner's defaults, 1000 changes and 256 MB)."""
 
     def apply(
         self,
@@ -498,6 +512,7 @@ class WorkspaceApplies:
         acknowledged: frozenset[str],
     ) -> Callable[[JobContext], WorkResult]:
         services, memory, trail, key = self.services, self.memory, self.trail, target.workspace
+        policy = self.trail_policy
         job = new_job_name()
         confine = confinement(plan, target)
         save = save_work(
@@ -519,7 +534,7 @@ class WorkspaceApplies:
                 return refused(ErrorCode.PREVIEW_STALE)
             try:
                 with memory.records():
-                    seq = _number(memory, trail, key)
+                    seq = _number(memory, trail, key, lambda facts: _trim(ctx, trail, key, facts, policy, services))
                     tag = f"{services.session}-{job}"
                     record = _pending(change_id, target, plan, applier, acknowledged, services, tag, seq)
                     trail.write_pending(key, record)
@@ -581,10 +596,11 @@ def _pending(
     )
 
 
-def _number(memory: ChangeMemory, trail: TrailStore, key: str) -> int:
-    """The change's place in the trail (`ChangeMemory.next_seq` over `_highest_seq`); a place at `MAX_SEQ` or above (a
-    trail holding one that high) would make a record none reads, so it refuses (`TrailUnavailableError`)."""
-    seq = memory.next_seq(key, lambda: _highest_seq(trail, key))
+def _number(memory: ChangeMemory, trail: TrailStore, key: str, trim: Callable[[tuple[TrimFacts, ...]], None]) -> int:
+    """The change's place in the trail (`ChangeMemory.next_seq` over `_highest_seq`, which hands what it read to
+    `trim` when the trail is read: the first save of a session in the workspace, S0244); a place at `MAX_SEQ` or above
+    (a trail holding one that high) would make a record none reads, so it refuses (`TrailUnavailableError`)."""
+    seq = memory.next_seq(key, lambda: _highest_seq(trail, key, trim))
     if seq >= MAX_SEQ:
         raise TrailUnavailableError("ERANGE")
     return seq
@@ -594,7 +610,7 @@ class TrailRecordUnreadableError(Exception):
     """A record of the trail cannot be read while a change is numbered: the apply is refused (S0240 round 2)."""
 
 
-def _highest_seq(trail: TrailStore, key: str) -> int:
+def _highest_seq(trail: TrailStore, key: str, trim: Callable[[tuple[TrimFacts, ...]], None]) -> int:
     """The highest place a pending record of the workspace's trail holds (0: none). Every pending record must read: one
     that cannot raises `TrailRecordUnreadableError` (S0240 round 2, the owner's "Fail closed": a change is never
     numbered from part of its trail, which could give two changes one place), a folder that cannot be read
@@ -602,17 +618,46 @@ def _highest_seq(trail: TrailStore, key: str) -> int:
     outcome holds no place (round 3, the owner's "Atomic + way out now"): one that cannot
     be read, or one alone, is not looked at here."""
 
-    def seq_of(c: ScannedChange) -> int | Unreadable:
+    def seq_of(c: ScannedChange) -> tuple[int | Unreadable, TrimFacts]:
         if isinstance(c.pending, Unreadable):
-            return c.pending
-        return c.pending.seq if isinstance(c.pending, PendingRecord) else 0
+            return c.pending, trim_facts(c)
+        return (c.pending.seq if isinstance(c.pending, PendingRecord) else 0), trim_facts(c)
 
-    seqs = trail.scan(key, seq_of)
-    if isinstance(seqs, Unreadable) or any(is_passing(n) for n in seqs):
+    read = trail.scan(key, seq_of)
+    if isinstance(read, Unreadable):
+        raise TrailUnavailableError("unreadable_folder")
+    seqs = [n for n, _ in read]
+    if any(is_passing(n) for n in seqs):
         raise TrailUnavailableError("unreadable_folder")  # round 4 (V4-1): a passing error is no damaged record
     if any(isinstance(n, Unreadable) for n in seqs):
         raise TrailRecordUnreadableError
+    trim(tuple(f for _, f in read))  # S0244: only once numbering has read every pending record
     return max((n for n in seqs if isinstance(n, int)), default=0)
+
+
+def _trim(
+    ctx: JobContext,
+    trail: TrailStore,
+    key: str,
+    facts: tuple[TrimFacts, ...],
+    policy: TrailPolicy,
+    services: WriteServices,
+) -> None:
+    """The trail's bound (S0244, BL-0410; the owner's "1000 changes, 256 MB (Recommended)"; the orchestrator's W1):
+    at the first save of a session in a workspace, inside numbering's read and under the trail's lock, the changes
+    past the bound go (`trail.trimmed`: never one of this session, never from a trail not read whole), with the
+    leftover temporary record files. Housekeeping: a trim that cannot run is logged and the save goes on."""
+    gone = trimmed(facts, policy, services.session)
+    if gone is None:
+        ctx.log(TRAIL_NOT_TRIMMED, why="not_whole")
+        return
+    try:
+        changes, parts = trail.trim(key, gone)
+    except TrailUnavailableError as e:
+        ctx.log(TRAIL_NOT_TRIMMED, why="failed", errno=e.errno_name.lower())
+        return
+    if changes or parts:
+        ctx.log(TRAIL_TRIMMED, changes=changes, parts=parts)
 
 
 def _settle(
