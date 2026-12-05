@@ -203,11 +203,11 @@ describe('the URL follows the bar after a pause', () => {
   })
   it('a chip’s × removes only its filter; Clear removes every filter and the label, keeps the sort, and sets All', async () => {
     vi.useFakeTimers()
-    const router = await setup(`/w/${WS}/transactions?period=month&tag=a&currency=EUR&from=X&sort=amount`)
+    const router = await setup(`/w/${WS}/transactions?period=mtd&tag=a&currency=EUR&from=X&sort=amount`)
     f().remove('tag')
     await settle()
     expect(router.currentRoute.value.query).toEqual({
-      period: 'month',
+      period: 'mtd',
       currency: 'EUR',
       from: 'X',
       sort: 'amount',
@@ -266,6 +266,15 @@ describe('arrivals', () => {
     await flushPromises()
     expect(titles()).toEqual([])
     expect(page.values.value.currency).toBe('EUR')
+  })
+  it('V-leave: a change pending when the page is left is never written onto the next page (same instance)', async () => {
+    const router = await setup(`/w/${WS}/transactions?period=all`)
+    vi.useFakeTimers()
+    f().set({ currency: 'EUR' })
+    await router.push(`/w/${WS}/accounts`)
+    await flushPromises()
+    await settle()
+    expect(router.currentRoute.value.fullPath).toBe(`/w/${WS}/accounts`)
   })
   it('must not pass: another page drawn by the same component instance reads its query as these filters', async () => {
     const router = await setup(`/w/${WS}/transactions?period=all&currency=EUR`)

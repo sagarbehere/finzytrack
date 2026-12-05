@@ -20,13 +20,16 @@
 // | `sort` (date, amount, payee), `dir` (asc, desc)     | the list's order (view)       | `sort`, `direction` (list only) |
 // | `from`                                              | the drill-down's label (view) | none                         |
 //
-// **The period** (agent, S0227): `period` names a preset and is resolved against today when read, so "All" is not the
-// empty URL (which opens on the last 90 days, v0.3's 7.29) and a "Last 90 days" bookmark stays rolling. With no
-// `period`: `dateFrom` as given (none: no lower bound), `dateTo` as given or today when missing (v0.3's
-// `applyInitialFilters`, CAP-TXN-DEEPLINK), `year` (2000-2100, v0.3's 7.23) and `quarter` (1-4) met with the dates.
-// A `period` leaves out the dates, year and quarter beside it (named). `quarter` without `year` is left out: v0.3
-// matched that quarter of every year, which a date range cannot say. Writing is canonical: a preset writes `period`,
-// a range writes both dates (today filled in), `year` and `quarter` are never written.
+// **The period** (agent, S0227): `period` names a preset (`all`, `ytd`, `mtd`, `lastMonth`, `lastQuarter`,
+// `lastYear`, `last<N>`) and is resolved against today when read, so "All" is not the empty URL (which opens on the
+// last 90 days, v0.3's 7.29) and a "Last 90 days" bookmark stays rolling. With no `period`: `dateFrom` as given (none:
+// no lower bound), `dateTo` as given, `open` for no end, or today when missing (v0.3's `applyInitialFilters`,
+// CAP-TXN-DEEPLINK); `year` (2000-2100, v0.3's 7.23) and `quarter` (1-4) are met with those dates, so a link to the
+// current year ends today as in v0.3 (owner, 2026-12-05: "Up to today, as v0.3 (Recommended)"). A `period` leaves
+// out the dates, year and quarter beside it (named); year and quarter that miss the dates are both named. `quarter`
+// without `year` is left out: v0.3 matched that quarter of every year, which a date range cannot say. Writing is
+// canonical: a preset writes `period`, a range writes its dates (today filled in, `dateTo=open` for no end, `period=all`
+// for no bound at all), `year` and `quarter` are never written.
 // Words: v0.3's "* Cleared", "! Pending" (7.21; Part A: one wording for flags); the amount filter is strict (7.18), so
 // its chip says ">" and "<". User text (a label, a payee) stays text; the page draws it as text.
 import { parseCivilDate, type CivilDate } from './brands'
@@ -92,6 +95,8 @@ function wholeNumber(raw: string, min: number, max: number): number | null {
 }
 
 const PERIOD_NAMES = ['period', 'dateFrom', 'dateTo', 'year', 'quarter']
+/** `dateTo`'s word for a range with no end (S0227 fix round 1, verifier V1). */
+const OPEN_END = 'open'
 const period: Field<'period'> = {
   id: 'period',
   names: PERIOD_NAMES,
@@ -108,7 +113,10 @@ const period: Field<'period'> = {
     }
     const leftOut: string[] = []
     let from = date(raw('dateFrom'))
-    let to = date(raw('dateTo'))
+    // `dateTo=open`: no end (a drill link's figure summed with no upper bound); missing: today (v0.3)
+    const rawTo = raw('dateTo')
+    const open = rawTo === OPEN_END
+    let to = open ? undefined : date(rawTo)
     if (from === null) leftOut.push('dateFrom')
     if (to === null) leftOut.push('dateTo')
     if (from && to && compareDates(from, to) > 0) {
@@ -116,7 +124,7 @@ const period: Field<'period'> = {
       from = undefined
       to = undefined
     }
-    let range: DateRange = { from: from ?? null, to: to ?? ctx.today }
+    let range: DateRange = { from: from ?? null, to: open ? null : (to ?? ctx.today) }
     const y = raw('year')
     const q = raw('quarter')
     const year = y === undefined ? undefined : y === INVALID ? null : wholeNumber(y, 2000, 2100)
@@ -125,22 +133,25 @@ const period: Field<'period'> = {
     if (quarter === null || (quarter !== undefined && !year)) leftOut.push('quarter')
     if (year) {
       const yq = yearQuarterRange(year, quarter ? (quarter as 1 | 2 | 3 | 4) : null)
-      // the link's own dates (a missing dateTo is today) met with the year
-      const met = intersectRanges({ from: from ?? null, to: to ?? null }, yq)
-      if (met === null) leftOut.push('year')
+      // met with the link's own dates, a missing dateTo being today: so `year=2026` ends today, as in v0.3
+      // (owner, 2026-12-05: "Up to today, as v0.3 (Recommended)")
+      const met = intersectRanges(range, yq)
+      if (met === null) leftOut.push('year', ...(quarter ? ['quarter'] : []))
       else range = met
     }
     leftOut.sort((a, b) => PERIOD_NAMES.indexOf(a) - PERIOD_NAMES.indexOf(b))
     const names = [...new Set(leftOut)]
-    if (from === undefined && to === undefined && !year && given.length === 0) return absent
+    if (from === undefined && to === undefined && !open && !year && given.length === 0) return absent
     return { value: { range }, leftOut: names }
   },
   write: (v) => {
     if ('preset' in v) return { period: formatPreset(v.preset) }
-    const out: Record<string, string> = {}
-    if (v.range.from !== null) out['dateFrom'] = v.range.from
-    if (v.range.to !== null) out['dateTo'] = v.range.to
-    return out
+    // a range with no bound at all is All; an open end is written as such, so it never reads back as today
+    if (v.range.from === null && v.range.to === null) return { period: formatPreset('all') }
+    return {
+      ...(v.range.from === null ? {} : { dateFrom: v.range.from }),
+      dateTo: v.range.to ?? OPEN_END,
+    }
   },
   chip: () => null,
   input: (v, ctx) => {

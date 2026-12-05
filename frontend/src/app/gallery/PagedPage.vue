@@ -17,6 +17,7 @@ import { useQuery } from '@tanstack/vue-query'
 import { computed, inject, shallowRef, useTemplateRef, watch } from 'vue'
 
 import { readAnswerQuery, useApi } from '../../api/client'
+import { queryLimitsOf } from '../../api/limits'
 import type { ReadParams } from '../../api/keys'
 import { useCursorPages } from '../../api/pages'
 import EmptyState from '../../components/app/EmptyState.vue'
@@ -45,7 +46,8 @@ const recorded = useErrors().notices
 const api = useApi()
 
 // S0227: the filters, the sort and the drill-down's label come from the URL through the Transactions schema
-const filters = useFilters(TRANSACTION_FILTERS)
+// the totals' limits are the filter inputs' (the list takes the same, plus the sort)
+const filters = useFilters(TRANSACTION_FILTERS, { limits: queryLimitsOf(TOTALS) })
 const sort = computed((): TableSort => filters.applied.value.sort)
 const account = computed(() => filters.applied.value.account ?? null)
 const listParams = computed((): ReadParams<typeof LIST> => ({
@@ -158,11 +160,13 @@ function clearFilters(): void {
         Rows of: <output id="list-input">{{ listInput }}</output>
       </span>
     </div>
-    <QueryState :state="state" noun="transactions" :columns="COLUMNS.length" table class="min-h-0 flex-1">
+    <!-- at least 18rem for the table: on a phone the wrapped filter bar would otherwise squeeze it to nothing (no row,
+         no Tab stop; axe's scrollable-region-focusable at 360 px); the page scrolls instead -->
+    <QueryState :state="state" noun="transactions" :columns="COLUMNS.length" table class="min-h-72 flex-1">
       <template #table>
         <DataTable
           ref="table"
-          class="min-h-0 flex-1"
+          class="min-h-72 flex-1"
           label="Transactions"
           :columns="COLUMNS"
           :blocks="blocks"

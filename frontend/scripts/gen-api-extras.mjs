@@ -1,9 +1,9 @@
 #!/usr/bin/env node
 // Generate the API's runtime tables from the contract (ADR-0038; ARCHITECTURE.md §4.1, §6.2; S0166, BL-0107).
 //
-// usage (from anywhere): node frontend/scripts/gen-api-extras.mjs [--contract PATH] [--stdout keys|errors|decode]
+// usage (from anywhere): node frontend/scripts/gen-api-extras.mjs [--contract PATH] [--stdout keys|errors|decode|limits]
 //
-// Reads contracts/openapi.json (or PATH) and writes three files under frontend/src/api/generated/ (with --stdout,
+// Reads contracts/openapi.json (or PATH) and writes four files under frontend/src/api/generated/ (with --stdout,
 // prints one of them instead; scripts/check_generated.py runs that and fails when the committed file differs):
 //   keys.gen.ts    every operation's declared scope and writes (`x-ft-scope`, `x-ft-writes`), by path and method:
 //                  the query keys are built from it (`api/keys.ts`), never by hand (ADR-0037);
@@ -11,7 +11,11 @@
 //                  (`ErrorEnvelope.error`, one schema per code with `code` and `class` constants; S0046);
 //   decode.gen.ts  every `x-ft-type` field of the envelope's `meta` and of each operation's 2xx `data`, as a path
 //                  (property names, `*` for each item of a list) with the brand and the steps that may be null:
-//                  src/api/decode.ts checks them on every answer (ADR-0038, BL-0107, S0206).
+//                  src/api/decode.ts checks them on every answer (ADR-0038, BL-0107, S0206);
+//   limits.gen.ts  every GET operation's query parameters with the limits their schema declares (`maxLength`,
+//                  `minLength`, `pattern`, `minimum`, `maximum`; of the one non-null branch of an `anyOf`), so a page
+//                  leaves out a value the operation would refuse instead of sending it (S0227 fix round 1, V6);
+//                  a parameter whose schema the walk cannot read stops the generator.
 // Fails closed: an operation without both declarations, a scope that does not match its path (a ledger or config
 // operation outside /api/w/{ws}/, an app one inside it), or an error schema without its two constants, stops the
 // generator with a message instead of emitting a table that leaves it out. So does, for the decoders, a brand this
@@ -206,6 +210,45 @@ function decodeModule(doc) {
   )
 }
 
+const LIMIT_KEYS = ['maxLength', 'minLength', 'pattern', 'minimum', 'maximum']
+
+/** One parameter's limits: its schema's, or those of the one non-null branch of its `anyOf`. */
+function paramLimits(where, schema) {
+  let s = schema
+  if (s !== undefined && Array.isArray(s.anyOf)) {
+    const branches = s.anyOf.filter((b) => b.type !== 'null')
+    if (branches.length !== 1) fail(`${where}: an anyOf with ${String(branches.length)} non-null branches`)
+    s = branches[0]
+  }
+  if (s === undefined || typeof s !== 'object' || '$ref' in s) fail(`${where}: a schema the limits walk cannot read`)
+  const out = {}
+  for (const k of LIMIT_KEYS) if (s[k] !== undefined) out[k] = s[k]
+  return out
+}
+
+function limitsModule(doc) {
+  const lines = []
+  for (const path of Object.keys(doc.paths ?? {}).sort()) {
+    const op = doc.paths[path].get
+    if (op === undefined) continue
+    const params = (op.parameters ?? []).filter((p) => p.in === 'query')
+    if (params.length === 0) continue
+    lines.push(`  '${path}': {`)
+    for (const p of [...params].sort((a, b) => (a.name < b.name ? -1 : a.name > b.name ? 1 : 0))) {
+      lines.push(`    ${p.name}: ${JSON.stringify(paramLimits(`GET ${path} ?${p.name}`, p.schema))},`)
+    }
+    lines.push('  },')
+  }
+  return (
+    header("the query parameters' limits") +
+    "// Each GET operation's query parameters with their declared limits (src/api/limits.ts).\n" +
+    'export const queryLimits = {\n' +
+    lines.join('\n') +
+    (lines.length ? '\n' : '') +
+    '} as const\n'
+  )
+}
+
 const args = process.argv.slice(2)
 const at = args.indexOf('--contract')
 const contract = at >= 0 ? args[at + 1] : fileURLToPath(new URL('../../contracts/openapi.json', import.meta.url))
@@ -213,12 +256,17 @@ if (contract === undefined) fail('--contract needs a path')
 const doc = JSON.parse(readFileSync(contract, 'utf8'))
 // Each table is made only when asked for (with --stdout) or written (all three), so a contract a test builds for one
 // table needs only what that table reads.
-const outputs = { keys: () => keysModule(doc), errors: () => errorsModule(doc), decode: () => decodeModule(doc) }
+const outputs = {
+  keys: () => keysModule(doc),
+  errors: () => errorsModule(doc),
+  decode: () => decodeModule(doc),
+  limits: () => limitsModule(doc),
+}
 
 const which = args.indexOf('--stdout')
 if (which >= 0) {
   const name = args[which + 1]
-  if (!(name in outputs)) fail('--stdout needs keys, errors or decode')
+  if (!(name in outputs)) fail('--stdout needs keys, errors, decode or limits')
   process.stdout.write(outputs[name]())
 } else {
   const texts = Object.entries(outputs).map(([name, make]) => [name, make()]) // all made before any is written

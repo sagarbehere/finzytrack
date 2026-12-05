@@ -77,11 +77,11 @@ test.describe('[INV-33] the filter bar, keyboard only', () => {
   test('a preset by keys; More by ↓ and Enter; Back and Forward step through them', async ({ page }) => {
     await open(page, 'transactions')
     const keys = await shortcutKeys(page)
-    await page.getByRole('button', { name: 'This month' }).focus()
+    await page.getByRole('button', { name: 'Month to date' }).focus()
     await page.keyboard.press('Enter')
-    await expect.poll(() => url(page)['period']).toBe('month')
-    await expect(page.getByText('2026-12-01 – 2026-12-31')).toBeVisible()
-    await expect.poll(() => read(page)).toMatchObject({ date_from: '2026-12-01', date_to: '2026-12-31' })
+    await expect.poll(() => url(page)['period']).toBe('mtd')
+    await expect(page.getByText('2026-12-01 – 2026-12-04')).toBeVisible()
+    await expect.poll(() => read(page)).toMatchObject({ date_from: '2026-12-01', date_to: '2026-12-04' })
     await page.getByRole('button', { name: 'More periods' }).focus()
     await page.keyboard.press('Enter')
     await page.keyboard.press('ArrowDown') // Last quarter
@@ -94,9 +94,9 @@ test.describe('[INV-33] the filter bar, keyboard only', () => {
     await expect(page.getByRole('button', { name: 'Last quarter (more periods)' })).toBeFocused()
     await expect.poll(() => read(page)).toMatchObject({ date_from: '2026-07-01', date_to: '2026-09-30' })
     await page.keyboard.press(`${keys.mod}+[`)
-    await expect.poll(() => url(page)['period']).toBe('month')
-    await expect(page.getByRole('button', { name: 'This month' })).toHaveAttribute('aria-pressed', 'true')
-    await expect.poll(() => shown(page)).toMatchObject({ date_from: '2026-12-01', date_to: '2026-12-31' })
+    await expect.poll(() => url(page)['period']).toBe('mtd')
+    await expect(page.getByRole('button', { name: 'Month to date' })).toHaveAttribute('aria-pressed', 'true')
+    await expect.poll(() => shown(page)).toMatchObject({ date_from: '2026-12-01', date_to: '2026-12-04' })
     await page.keyboard.press(`${keys.mod}+]`)
     await expect.poll(() => url(page)['period']).toBe('lastQuarter')
   })
@@ -217,3 +217,23 @@ for (const theme of ['light', 'dark'] as const)
     await settled(page)
     await checkA11y(page)
   })
+
+test.describe('phone width (visual-language §16, EP-31; verifier V8)', () => {
+  test.use({ viewport: { width: 360, height: 760 } })
+  test('the bar wraps: nothing in it reaches past the window, and the page does not scroll sideways', async ({
+    page,
+  }) => {
+    await open(
+      page,
+      'transactions',
+      '?period=lastQuarter&tag=household&amountGreaterThan=50&amountLessThan=200&from=Spending%20%C2%B7%20Groceries%20November',
+    )
+    await settled(page)
+    const fit = await page.evaluate(() => {
+      const bar = document.querySelector('[role="search"]')
+      const rights = [...(bar?.querySelectorAll('*') ?? [])].map((e) => e.getBoundingClientRect().right)
+      return { right: Math.max(...rights), width: window.innerWidth }
+    })
+    expect(fit.right).toBeLessThanOrEqual(fit.width)
+  })
+})

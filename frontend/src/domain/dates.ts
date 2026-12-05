@@ -2,8 +2,9 @@
 // "Today" is the plain date of an instant in a time zone (`todayIn`), computed by Temporal; the instant comes from the
 // app's one clock (`platform/clock.ts`) and the zone from the system (`platform/timeZone.ts`), both handed in, so this
 // file reads no clock. Every preset is a pure function of that civil date:
-// - `year` and `month` are the whole calendar year and month (boards `Compact` and `Main` of the approved mock-up draw
-//   "Year" as 2026-01-01 – 2026-12-31 and "This month" as the whole month; v0.3's YTD and This Month ended today);
+// - `ytd` and `mtd` run from the first day of this year or month **to today**, as v0.3's YTD and This Month (owner,
+//   2026-12-05: "Up to today, as v0.3 (Recommended)"; inventory 7.13): entries dated after today show only under All
+//   or a custom range;
 // - `{ days: N }` is the N days ending today, today included (CAP-UI-DATE-PRESETS: "Last N Days covers N days"; v0.3
 //   gave today−N to today, N+1 days);
 // - `lastMonth`, `lastQuarter`, `lastYear` are the previous calendar month, quarter and year (v0.3's).
@@ -12,7 +13,7 @@ import { Temporal } from 'temporal-polyfill'
 import { parseCivilDate, type CivilDate } from './brands'
 
 /** A period preset: its name in the URL is `formatPreset`'s. */
-export type Preset = 'all' | 'year' | 'month' | 'lastMonth' | 'lastQuarter' | 'lastYear' | { readonly days: number }
+export type Preset = 'all' | 'ytd' | 'mtd' | 'lastMonth' | 'lastQuarter' | 'lastYear' | { readonly days: number }
 
 /** A range of civil dates, both ends included; null: no bound on that side. */
 export interface DateRange {
@@ -58,10 +59,10 @@ export function presetRange(preset: Preset, today: CivilDate): DateRange {
   switch (preset) {
     case 'all':
       return { from: null, to: null }
-    case 'year':
-      return range(t.with({ month: 1, day: 1 }), t.with({ month: 12, day: 31 }))
-    case 'month':
-      return range(monthStart(t), monthEnd(t))
+    case 'ytd':
+      return range(t.with({ month: 1, day: 1 }), t)
+    case 'mtd':
+      return range(monthStart(t), t)
     case 'lastMonth': {
       const m = monthStart(t).subtract({ months: 1 })
       return range(m, monthEnd(m))
@@ -75,9 +76,9 @@ export function presetRange(preset: Preset, today: CivilDate): DateRange {
   }
 }
 
-const NAMED = ['all', 'year', 'month', 'lastMonth', 'lastQuarter', 'lastYear'] as const
+const NAMED = ['all', 'ytd', 'mtd', 'lastMonth', 'lastQuarter', 'lastYear'] as const
 
-/** A preset's name in the URL: `all`, `year`, `month`, `lastMonth`, `lastQuarter`, `lastYear`, `last<N>`. */
+/** A preset's name in the URL: `all`, `ytd`, `mtd`, `lastMonth`, `lastQuarter`, `lastYear`, `last<N>`. */
 export function formatPreset(preset: Preset): string {
   return typeof preset === 'object' ? `last${String(preset.days)}` : preset
 }
@@ -96,7 +97,8 @@ export function samePreset(a: Preset, b: Preset): boolean {
   return formatPreset(a) === formatPreset(b)
 }
 
-/** v0.3's `year` (and `quarter`, 1-4) link: that year, or that quarter of it. */
+/** v0.3's `year` (and `quarter`, 1-4) link: that whole year, or that quarter of it (the link reader ends it today, as
+ * v0.3 did by meeting it with a `dateTo` of today). */
 export function yearQuarterRange(year: number, quarter: 1 | 2 | 3 | 4 | null): DateRange {
   const start = Temporal.PlainDate.from({ year, month: quarter === null ? 1 : (quarter - 1) * 3 + 1, day: 1 })
   const end = quarter === null ? start.with({ month: 12, day: 31 }) : monthEnd(start.add({ months: 2 }))

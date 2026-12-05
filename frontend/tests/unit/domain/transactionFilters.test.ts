@@ -7,6 +7,7 @@
 // a value read that the input then lacks, a chip without its input.
 import { describe, expect, it } from 'vitest'
 
+import { queryLimitsOf } from '../../../src/api/limits'
 import { parseCivilDate, type CivilDate } from '../../../src/domain/brands'
 import {
   chipsOf,
@@ -107,8 +108,9 @@ describe('reading a link (7.30, B.1.16)', () => {
     expect(input({ period: 'all', docs: 'without' })).toEqual({ docs: 'without' })
   })
   it('the period presets give their dates against today', () => {
-    expect(input({ period: 'month' })).toEqual({ date_from: '2026-12-01', date_to: '2026-12-31' })
-    expect(input({ period: 'year' })).toEqual({ date_from: '2026-01-01', date_to: '2026-12-31' })
+    // year and month to date end today, as v0.3 (owner, 2026-12-05: "Up to today, as v0.3 (Recommended)")
+    expect(input({ period: 'mtd' })).toEqual({ date_from: '2026-12-01', date_to: '2026-12-05' })
+    expect(input({ period: 'ytd' })).toEqual({ date_from: '2026-01-01', date_to: '2026-12-05' })
     expect(input({ period: 'last7' })).toEqual({ date_from: '2026-11-29', date_to: '2026-12-05' })
     expect(input({ period: 'all' })).toEqual({})
   })
@@ -116,6 +118,14 @@ describe('reading a link (7.30, B.1.16)', () => {
     expect(input({ year: '2024' })).toEqual({ date_from: '2024-01-01', date_to: '2024-12-31' })
     expect(input({ year: '2024', quarter: '2' })).toEqual({ date_from: '2024-04-01', date_to: '2024-06-30' })
     expect(input({ year: '2024', dateFrom: '2024-05-10' })).toEqual({ date_from: '2024-05-10', date_to: '2024-12-31' })
+  })
+  it('V-year: a link to the current year or quarter ends today, as v0.3 (a missing dateTo is today, then AND)', () => {
+    expect(input({ year: '2026' })).toEqual({ date_from: '2026-01-01', date_to: '2026-12-05' })
+    expect(input({ year: '2026', quarter: '4' })).toEqual({ date_from: '2026-10-01', date_to: '2026-12-05' })
+    // must not pass: the current year runs to 31 December
+    expect(input({ year: '2026' })).not.toHaveProperty('date_to', '2026-12-31')
+    // a link's own end still bounds it
+    expect(input({ year: '2026', dateTo: '2026-12-31' })).toEqual({ date_from: '2026-01-01', date_to: '2026-12-31' })
   })
   it('a view parameter is no filter: sort and from never reach the input', () => {
     expect(input({ period: 'all', sort: 'amount', dir: 'asc', from: 'Spending · Rent' })).toEqual({})
@@ -155,8 +165,10 @@ describe('a value that does not read is left out and named (D19, B.1.12)', () =>
     [{ year: '2024', quarter: '5' }, ['quarter']],
     [{ quarter: '2' }, ['quarter']], // v0.3: that quarter of every year, which a date range cannot say
     [{ year: '2024', dateFrom: '2025-01-01' }, ['year']],
-    [{ period: 'ytd' }, ['period']],
-    [{ period: 'month', dateFrom: '2026-01-01', year: '2024' }, ['dateFrom', 'year']],
+    // V-toast: a quarter that misses the dates with its year is named too
+    [{ year: '2024', quarter: '2', dateFrom: '2025-01-01' }, ['year', 'quarter']],
+    [{ period: 'year' }, ['period']],
+    [{ period: 'mtd', dateFrom: '2026-01-01', year: '2024' }, ['dateFrom', 'year']],
     [{ sort: 'narration' }, ['sort']],
     [{ dir: 'up' }, ['dir']],
     [{ tag: ['a', 'b'] }, ['tag']], // one tag at a time (shared-layer §5)
@@ -185,15 +197,19 @@ describe('a value that does not read is left out and named (D19, B.1.12)', () =>
   it('the left-out dates fall back to the rules above, never to a guess', () => {
     expect(input({ dateFrom: '2026-02-30', search: 'x' })).toEqual({ text: 'x', date_to: '2026-12-05' })
     // a period wins over dates, which are named
-    expect(input({ period: 'month', dateFrom: '2026-01-01' })).toEqual({
+    expect(input({ period: 'mtd', dateFrom: '2026-01-01' })).toEqual({
       date_from: '2026-12-01',
-      date_to: '2026-12-31',
+      date_to: '2026-12-05',
     })
   })
   it('an empty value is no filter and no complaint', () => {
     const r = read({ search: '', tag: '', currency: '', period: 'all' })
     expect(r.leftOut).toEqual([])
     expect(filterInput(S, r.values, ctx)).toEqual({})
+  })
+  it('V-empty: ?search= alone opens like the empty URL (the last 90 days), not "until today"', () => {
+    expect(input({ search: '' })).toEqual(input({}))
+    expect(read({ search: '', blocks: '9' }).values.period).toEqual({ preset: { days: 90 } })
   })
   it('must not pass: unbalanced=false is sent (BL-0397: true or nothing)', () => {
     expect(input({ unbalanced: 'false', period: 'all' })).toEqual({})
@@ -226,7 +242,8 @@ describe('writing the URL', () => {
       { period: 'lastQuarter', account: 'Expenses', accountMatch: 'exact', currency: 'USD' },
       { dateFrom: '2026-01-01', dateTo: '2026-02-01', amountGreaterThan: '0.5' },
       { period: 'all', meta: 'k=v', docs: 'at_most', docsCount: '0', unbalanced: 'true', sort: 'payee', dir: 'asc' },
-      { period: 'year', tag: 'trip', link: 'inv', from: 'Net worth · Assets', accountType: 'Assets' },
+      { period: 'ytd', tag: 'trip', link: 'inv', from: 'Net worth · Assets', accountType: 'Assets' },
+      { dateFrom: '2026-01-01', dateTo: 'open', currency: 'EUR' },
       { period: 'all', payeeContains: '50%_off', narrationContains: 'a', tagsContain: 'b', linksContain: 'c' },
     ]
     for (const q of links) {
@@ -239,8 +256,8 @@ describe('writing the URL', () => {
     }
   })
   it('a preset is written as its name, so a bookmark stays rolling', () => {
-    const v: TxnFilters = { ...read({}).values, period: { preset: 'month' } }
-    expect(writeFilters(S, v, {})).toEqual({ period: 'month' })
+    const v: TxnFilters = { ...read({}).values, period: { preset: 'mtd' } }
+    expect(writeFilters(S, v, {})).toEqual({ period: 'mtd' })
     expect(writeFilters(S, { ...v, period: { preset: { days: 90 } } }, {})).toEqual({ period: 'last90' })
   })
   it('the default sort is not written; another is', () => {
@@ -251,6 +268,18 @@ describe('writing the URL', () => {
       sort: 'amount',
       dir: 'asc',
     })
+  })
+  it('V-unknown: a repeated or valueless parameter the schema does not know is kept untouched', () => {
+    const q: Query = { period: 'all', pin: ['a', 'b'], bare: null }
+    expect(writeFilters(S, read(q).values, q)).toEqual({ period: 'all', pin: ['a', 'b'], bare: null })
+  })
+  it('V-drill: a range with an open end is written as one and reads back open; no bound at all is All', () => {
+    const open = { ...read({}).values, period: { range: { from: d('2026-01-01'), to: null } } }
+    const w = writeFilters(S, open, {})
+    expect(w).toEqual({ dateFrom: '2026-01-01', dateTo: 'open' })
+    expect(filterInput(S, read(w).values, ctx)).toEqual({ date_from: '2026-01-01' })
+    const none = { ...read({}).values, period: { range: { from: null, to: null } } }
+    expect(writeFilters(S, none, {})).toEqual({ period: 'all' })
   })
   it('the schema’s own names are always rewritten from the values, never kept from the old query', () => {
     expect(writeFilters(S, read({ period: 'all' }).values, { tag: 'old', year: '2020', search: 'x' })).toEqual({
@@ -287,52 +316,55 @@ describe('what the bar shows is what the read sends', () => {
     { period: 'all', unbalanced: 'true' },
     { period: 'all', from: 'Spending · Groceries' },
   ]
-  const words: Record<string, string> = {
-    'account:Expenses': 'Account: Expenses (and sub-accounts)',
-    'account:Assets:Bank': 'Account: Assets:Bank',
-    accountContains: 'Account contains “food”',
-    payeeContains: 'Payee contains “p”',
-    narrationContains: 'Narration contains “n”',
-    tagsContain: 'Tags contain “t”',
-    linksContain: 'Links contain “l”',
-    tag: 'Tag #household',
-    link: 'Link ^inv-12',
-    'flag:*': 'Flag * Cleared',
-    'flag:!': 'Flag ! Pending',
-    'flag:P': 'Flag P',
-    accountType: 'Account type: Assets',
-    currency: 'Currency EUR',
-    'amount:50.00:': 'Amount > 50.00 (either sign)',
-    'amount::200': 'Amount < 200 (either sign)',
-    'amount:50.00:200': 'Amount > 50.00 and < 200 (either sign)',
-    'docs:with': 'With documents',
-    'docs:without': 'Without documents',
-    'docs:at_least': 'At least 2 documents',
-    'docs:at_most': 'At most 1 document',
-    meta: 'Metadata store = north',
-    unbalanced: 'Unbalanced only',
-    from: 'From: Spending · Groceries',
-  }
-  it('each filter has one chip with its words, and the input carries exactly that filter', () => {
-    for (const q of links) {
-      const v = read(q).values
-      const chips = chipsOf(S, v)
-      const sent = filterInput(S, v, ctx)
-      if (q['search'] !== undefined) {
-        // the text is the bar's field, not a chip
-        expect(chips).toEqual([])
-        expect(sent).toEqual({ text: 'x' })
-        continue
-      }
-      if (q['from'] !== undefined) {
-        expect(chips.map((c) => c.text)).toEqual(['From: Spending · Groceries'])
-        expect(sent).toEqual({})
-        continue
-      }
-      expect(chips.length, JSON.stringify(q)).toBe(1)
-      expect(Object.values(words), JSON.stringify(q)).toContain(chips[0]?.text)
-      expect(Object.keys(sent).length, JSON.stringify(q)).toBeGreaterThan(0)
+  it('each filter has exactly its chip, and the input carries exactly that filter (verifier V9: pair by pair)', () => {
+    const pairs: [Query, string | null, Record<string, unknown>][] = [
+      [{ search: 'x' }, null, { text: 'x' }],
+      [
+        { account: 'Expenses' },
+        'Account: Expenses (and sub-accounts)',
+        { account: 'Expenses', account_match: 'subtree' },
+      ],
+      [
+        { account: 'Assets:Bank', accountMatch: 'exact' },
+        'Account: Assets:Bank',
+        { account: 'Assets:Bank', account_match: 'exact' },
+      ],
+      [{ accountContains: 'food' }, 'Account contains “food”', { account_contains: 'food' }],
+      [{ payeeContains: 'p' }, 'Payee contains “p”', { payee_contains: 'p' }],
+      [{ narrationContains: 'n' }, 'Narration contains “n”', { narration_contains: 'n' }],
+      [{ tagsContain: 't' }, 'Tags contain “t”', { tags_contain: 't' }],
+      [{ linksContain: 'l' }, 'Links contain “l”', { links_contain: 'l' }],
+      [{ tag: 'household' }, 'Tag #household', { tag: 'household' }],
+      [{ link: 'inv-12' }, 'Link ^inv-12', { link: 'inv-12' }],
+      [{ flag: '*' }, 'Flag * Cleared', { flag: '*' }],
+      [{ flag: '!' }, 'Flag ! Pending', { flag: '!' }],
+      [{ flag: 'P' }, 'Flag P', { flag: 'P' }],
+      [{ accountType: 'Assets' }, 'Account type: Assets', { account_kind: 'Assets' }],
+      [{ currency: 'EUR' }, 'Currency EUR', { currency: 'EUR' }],
+      [{ amountGreaterThan: '50.00' }, 'Amount > 50.00 (either sign)', { amount_min: '50.00' }],
+      [{ amountLessThan: '200' }, 'Amount < 200 (either sign)', { amount_max: '200' }],
+      [
+        { amountGreaterThan: '50.00', amountLessThan: '200' },
+        'Amount > 50.00 and < 200 (either sign)',
+        { amount_min: '50.00', amount_max: '200' },
+      ],
+      [{ docs: 'with' }, 'With documents', { docs: 'with' }],
+      [{ docs: 'without' }, 'Without documents', { docs: 'without' }],
+      [{ docs: 'at_least', docsCount: '2' }, 'At least 2 documents', { docs: 'at_least', docs_count: 2 }],
+      [{ docs: 'at_most', docsCount: '1' }, 'At most 1 document', { docs: 'at_most', docs_count: 1 }],
+      [{ meta: 'store=north' }, 'Metadata store = north', { meta_key: 'store', meta_value: 'north' }],
+      [{ unbalanced: 'true' }, 'Unbalanced only', { unbalanced: true }],
+      [{ from: 'Spending · Groceries' }, 'From: Spending · Groceries', {}],
+    ]
+    for (const [q, chip, sent] of pairs) {
+      const v = read({ period: 'all', ...q }).values
+      expect(
+        chipsOf(S, v).map((c) => c.text),
+        JSON.stringify(q),
+      ).toEqual(chip === null ? [] : [chip])
+      expect(filterInput(S, v, ctx), JSON.stringify(q)).toEqual(sent)
     }
+    expect(pairs.map(([q]) => ({ period: 'all', ...q }))).toEqual(links)
   })
   it('must not pass: with every chip removed, nothing is sent but the period', () => {
     for (const q of links) {
@@ -415,5 +447,26 @@ describe('"+ Filter": the forms (B.1.6)', () => {
     ]
     for (const [id, texts] of refused)
       expect(field(id).build(texts), `${id} ${JSON.stringify(texts)}`).toHaveProperty('error')
+  })
+})
+
+describe('V-limits: a value the operation refuses is left out and named (B.1.12), with the contract’s limits', () => {
+  const limited = (q: Query) =>
+    readFilters(S, q, { today, limits: queryLimitsOf('/api/w/{ws}/ops/transactions.totals') })
+  it('a 501-character search, a 1001-character account and a 31-digit amount are left out, not sent', () => {
+    expect(limited({ period: 'all', search: 'x'.repeat(501) }).leftOut).toEqual(['search'])
+    expect(limited({ period: 'all', account: 'A'.repeat(1001) }).leftOut).toEqual(['account'])
+    const r = limited({ period: 'all', amountGreaterThan: '1'.repeat(31) })
+    expect(r.leftOut).toEqual(['amountGreaterThan'])
+    expect(filterInput(S, r.values, ctx)).toEqual({})
+  })
+  it('the limits count characters as the server does: 500 emoji are within, 501 are not', () => {
+    expect(limited({ period: 'all', search: '😀'.repeat(500) }).leftOut).toEqual([])
+    expect(limited({ period: 'all', search: '😀'.repeat(501) }).leftOut).toEqual(['search'])
+  })
+  it('values within the limits are kept: 500 characters, 30 digits', () => {
+    const r = limited({ period: 'all', search: 'x'.repeat(500), amountLessThan: '9'.repeat(30) })
+    expect(r.leftOut).toEqual([])
+    expect(filterInput(S, r.values, ctx)).toEqual({ text: 'x'.repeat(500), amount_max: '9'.repeat(30) })
   })
 })

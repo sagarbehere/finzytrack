@@ -25,7 +25,9 @@ import {
   type Chip,
   type FilterField,
   type FilterSchema,
+  type InputLimits,
   type Query,
+  type ReadContext,
 } from '../../../domain/filters'
 import { showToast } from '../useToasts'
 import { historyStep, leftOutText, queryKey } from './history'
@@ -59,13 +61,22 @@ export interface UseFilters<Vs> {
   endTyping(): void
 }
 
-export function useFilters<Vs>(schema: FilterSchema<Vs>): UseFilters<Vs> {
+export interface FiltersOptions {
+  /** The operation's input limits (`api/limits.ts`): a value the operation would refuse is left out and named. */
+  readonly limits?: InputLimits
+}
+
+export function useFilters<Vs>(schema: FilterSchema<Vs>, options: FiltersOptions = {}): UseFilters<Vs> {
   const route = useRoute()
   const router = useRouter()
   const today = useToday()
   const page = route.name
 
-  const read = computed(() => readFilters(schema, route.query as Query, { today: today() }))
+  const ctx = (): ReadContext => ({
+    today: today(),
+    ...(options.limits === undefined ? {} : { limits: options.limits }),
+  })
+  const read = computed(() => readFilters(schema, route.query as Query, ctx()))
   // typed by hand: `shallowRef`'s conditional return type stays unresolved for a type parameter
   const values: ShallowRef<Vs> = shallowRef(read.value.values)
   let timer: ReturnType<typeof setTimeout> | null = null
@@ -86,7 +97,11 @@ export function useFilters<Vs>(schema: FilterSchema<Vs>): UseFilters<Vs> {
   watch(
     () => (route.name === page ? queryKey(route.query as Query) : null),
     (key) => {
-      if (key === null) return
+      // the page left (another page drawn by the same instance): a pending change is dropped, never written there
+      if (key === null) {
+        cancel()
+        return
+      }
       if (key === written) {
         written = null
         return
@@ -126,7 +141,7 @@ export function useFilters<Vs>(schema: FilterSchema<Vs>): UseFilters<Vs> {
     schema,
     values,
     applied: computed(() => read.value.values),
-    input: computed(() => filterInput(schema, read.value.values, { today: today() })),
+    input: computed(() => filterInput(schema, read.value.values, ctx())),
     view: computed(() => viewInput(schema, read.value.values)),
     chips: computed(() => chipsOf(schema, values.value)),
     // (the cast: Vue's unwrapping widens the fields' generic key; the value is the same array)

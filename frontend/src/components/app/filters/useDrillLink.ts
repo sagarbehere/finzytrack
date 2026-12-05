@@ -7,7 +7,7 @@
 // Ctrl, Shift or ⌥, or another button, is the browser's (a new tab or window: nothing recorded, nothing pushed here).
 import { useRoute, useRouter, type RouteLocationRaw } from 'vue-router'
 
-import { writeFilters } from '../../../domain/filters'
+import { writeFilters, type WrittenQuery } from '../../../domain/filters'
 import { DEFAULT_SORT, TRANSACTION_FILTERS, type TxnFilters } from '../../../domain/transactionFilters'
 import { useRecordReturnFocus } from '../returnFocus'
 
@@ -15,7 +15,7 @@ import { useRecordReturnFocus } from '../returnFocus'
 const TRANSACTIONS_ROUTE = 'transactions'
 
 /** The Transactions query for a figure's filters and its label. */
-export function drillQuery(filters: Partial<TxnFilters>, from: string): Record<string, string> {
+export function drillQuery(filters: Partial<TxnFilters>, from: string): WrittenQuery {
   const values: TxnFilters = { period: { preset: 'all' }, sort: DEFAULT_SORT, ...filters, from }
   return writeFilters(TRANSACTION_FILTERS, values, {})
 }

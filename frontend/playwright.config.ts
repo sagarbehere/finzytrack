@@ -27,12 +27,21 @@ export default defineConfig({
     {
       name: 'gallery-chromium',
       testDir: 'e2e/gallery',
+      testIgnore: '**/*.east.spec.ts',
       use: { ...devices['Desktop Chrome'], ...west, baseURL: GALLERY },
     },
     {
       name: 'gallery-webkit',
       testDir: 'e2e/gallery',
+      testIgnore: '**/*.east.spec.ts',
       use: { ...devices['Desktop Safari'], ...west, baseURL: GALLERY },
+    },
+    // S0227 fix round 1 (verifier V9): the gallery's date flows east of UTC, after midnight there (`*.east.spec.ts`)
+    {
+      name: 'gallery-kolkata',
+      testDir: 'e2e/gallery',
+      testMatch: '**/*.east.spec.ts',
+      use: { ...devices['Desktop Chrome'], timezoneId: 'Asia/Kolkata', locale: 'en-US', baseURL: GALLERY },
     },
   ],
   webServer: [

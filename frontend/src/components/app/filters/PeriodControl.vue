@@ -1,6 +1,8 @@
 <script setup lang="ts">
 // The period control of the filter bar (S0227; A-transactions.md Part B, B.1.6; visual-language §8; boards `Main`,
-// `Compact` and `Account` of the approved mock-up; inventory 7.13-7.15): segments All, Year, This month and Last 90 days
+// `Compact` and `Account` of the approved mock-up; inventory 7.13-7.15): segments All, Year to date, Month to date and
+// Last 90 days (both "to date" periods end today, as v0.3's YTD and This Month: owner, 2026-12-05, "Up to today, as
+// v0.3 (Recommended)")
 // (toggle buttons with `aria-pressed`, the chosen one on `card`), then More ▾, a popover with Last month, Last quarter,
 // Last year, Last 30 days and "Last [N] days" with Go (↑/↓ move between its items, Esc closes it and focus returns to
 // More). While one of More's periods is chosen, More shows its name (v0.3's `DatePresetSelector`). The range beside it
@@ -21,8 +23,8 @@ const emit = defineEmits<{ change: [period: Period] }>()
 
 const SEGMENTS: readonly { preset: Preset; label: string }[] = [
   { preset: 'all', label: 'All' },
-  { preset: 'year', label: 'Year' },
-  { preset: 'month', label: 'This month' },
+  { preset: 'ytd', label: 'Year to date' },
+  { preset: 'mtd', label: 'Month to date' },
   { preset: { days: 90 }, label: 'Last 90 days' },
 ]
 const MORE: readonly { preset: Preset; label: string }[] = [
@@ -81,7 +83,8 @@ const segment = (on: boolean) =>
 
 <template>
   <div class="flex flex-wrap items-center gap-2">
-    <div role="group" aria-label="Period" class="bg-muted flex rounded-lg p-0.75">
+    <!-- the segments wrap on a narrow window, so the page never scrolls sideways (visual-language §16, EP-31) -->
+    <div role="group" aria-label="Period" class="bg-muted flex max-w-full flex-wrap rounded-lg p-0.75">
       <Button
         v-for="s in SEGMENTS"
         :key="s.label"

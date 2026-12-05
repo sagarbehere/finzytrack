@@ -13,9 +13,37 @@ import type { CivilDate } from './brands'
 /** A route's query as vue-router gives it: a name's value is a string, null (`?a`) or an array (`?a=1&a=2`). */
 export type Query = Readonly<Record<string, string | null | readonly (string | null)[] | undefined>>
 
-/** What a field reads with. */
+/** One operation input's limits, as its contract declares them (`api/generated/limits.gen.ts`, through the page). */
+interface InputLimit {
+  readonly maxLength?: number
+  readonly minLength?: number
+  readonly pattern?: string
+  readonly minimum?: number
+  readonly maximum?: number
+}
+export type InputLimits = Readonly<Record<string, InputLimit>>
+
+/** What a field reads with: today, and the operation's input limits when the page gives them. */
 export interface ReadContext {
   readonly today: CivilDate
+  readonly limits?: InputLimits
+}
+
+/** Whether one input value keeps its limit: text by its length in characters (code points, as the server counts),
+ * text by its pattern, a number by its bounds. */
+function withinLimit(value: unknown, limit: InputLimit | undefined): boolean {
+  if (limit === undefined) return true
+  if (typeof value === 'string') {
+    const length = Array.from(value).length
+    if (limit.maxLength !== undefined && length > limit.maxLength) return false
+    if (limit.minLength !== undefined && length < limit.minLength) return false
+    if (limit.pattern !== undefined && !new RegExp(limit.pattern, 'u').test(value)) return false
+  }
+  if (typeof value === 'number') {
+    if (limit.maximum !== undefined && value > limit.maximum) return false
+    if (limit.minimum !== undefined && value < limit.minimum) return false
+  }
+  return true
 }
 
 /** A field's reading: its value (absent when the URL gives none) and the names it could not read. */
@@ -90,23 +118,40 @@ export function readFilters<Vs>(
   ctx: ReadContext,
 ): { values: Vs; leftOut: string[] } {
   const raw = rawOf(query)
-  const hasFilters = schema.fields.some((f) => f.group === 'filter' && f.names.some((n) => query[n] !== undefined))
+  // an empty value is no filter (`?search=` reads as nothing), so it is none here either
+  const hasFilters = schema.fields.some((f) => f.group === 'filter' && f.names.some((n) => raw(n) !== undefined))
   const values: Record<string, unknown> = {}
   const leftOut: string[] = []
   for (const f of schema.fields) {
     const r = f.read(raw, ctx)
     leftOut.push(...r.leftOut)
-    const v = r.value ?? f.fallback?.(hasFilters, ctx)
+    let value = r.value
+    // a value the operation would refuse (its contract's limits) is left out and named, never sent
+    if (value !== undefined && ctx.limits !== undefined) {
+      const limits = ctx.limits
+      const part = f.input(value, ctx)
+      if (Object.entries(part).some(([k, x]) => !withinLimit(x, limits[k]))) {
+        value = undefined
+        leftOut.push(...f.names.filter((n) => raw(n) !== undefined && !r.leftOut.includes(n)))
+      }
+    }
+    const v = value ?? f.fallback?.(hasFilters, ctx)
     if (v !== undefined) values[f.id] = v
   }
   return { values: values as Vs, leftOut }
 }
 
-/** The query for `values`: every name the schema does not know kept from `query`, then each field's own names. */
-export function writeFilters<Vs>(schema: FilterSchema<Vs>, values: Vs, query: Query): Record<string, string> {
+/** A written query: the schema's names as strings, every other name kept as it was (repeated or valueless too). */
+export type WrittenQuery = Record<string, string | null | (string | null)[]>
+
+/** The query for `values`: every name the schema does not know kept from `query` untouched, then each field's own. */
+export function writeFilters<Vs>(schema: FilterSchema<Vs>, values: Vs, query: Query): WrittenQuery {
   const own = new Set(schema.fields.flatMap((f) => f.names))
-  const out: Record<string, string> = {}
-  for (const [k, v] of Object.entries(query)) if (!own.has(k) && typeof v === 'string') out[k] = v
+  const out: WrittenQuery = {}
+  for (const [k, v] of Object.entries(query)) {
+    if (own.has(k) || v === undefined) continue
+    out[k] = typeof v === 'string' || v === null ? v : Array.from(v)
+  }
   for (const f of schema.fields) {
     const v = values[f.id]
     if (v !== undefined && v !== null) Object.assign(out, f.write(v))

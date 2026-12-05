@@ -1,6 +1,7 @@
 // [INV-07] [CAP-UI-DATE-PRESETS] Civil dates and the period presets (S0227; A-transactions.md Part B, B.1.6; ADR-0023):
 // "today" is the plain date of an instant in a time zone (Temporal), never UTC's; each preset is a pure function of
-// that civil date. Hand-checked at month, quarter and year ends and on a leap day. Must not pass: a UTC "today";
+// that civil date; the "to date" periods end today, as v0.3's (owner, 2026-12-05). Hand-checked at month, quarter and
+// year ends and on a leap day. Must not pass: a UTC "today"; a "to date" period past today;
 // "Last N days" covering N+1 days (v0.3's off-by-one, CAP-UI-DATE-PRESETS).
 import { describe, expect, it } from 'vitest'
 
@@ -44,10 +45,12 @@ describe('todayIn: the civil date of an instant in a zone (INV-07)', () => {
 describe('presetRange: each preset from a civil "today"', () => {
   const cases: [Preset, string, string | null, string | null][] = [
     ['all', '2026-12-05', null, null],
-    ['year', '2026-12-05', '2026-01-01', '2026-12-31'],
-    ['month', '2026-12-05', '2026-12-01', '2026-12-31'],
-    ['month', '2028-02-10', '2028-02-01', '2028-02-29'],
-    ['month', '2026-02-10', '2026-02-01', '2026-02-28'],
+    // year and month to date end today, as v0.3 (owner, 2026-12-05: "Up to today, as v0.3 (Recommended)")
+    ['ytd', '2026-12-05', '2026-01-01', '2026-12-05'],
+    ['ytd', '2026-01-01', '2026-01-01', '2026-01-01'],
+    ['mtd', '2026-12-05', '2026-12-01', '2026-12-05'],
+    ['mtd', '2028-02-29', '2028-02-01', '2028-02-29'],
+    ['mtd', '2026-02-10', '2026-02-01', '2026-02-10'],
     ['lastMonth', '2026-12-05', '2026-11-01', '2026-11-30'],
     ['lastMonth', '2027-01-31', '2026-12-01', '2026-12-31'],
     ['lastMonth', '2028-03-31', '2028-02-01', '2028-02-29'],
@@ -65,6 +68,10 @@ describe('presetRange: each preset from a civil "today"', () => {
     it(`${JSON.stringify(preset)} on ${today}: ${String(from)} to ${String(to)}`, () => {
       expect(presetRange(preset, d(today))).toEqual({ from, to })
     })
+  it('must not pass: a "to date" period that runs past today (entries dated later show only under All)', () => {
+    expect(presetRange('ytd', d('2026-12-05')).to).toBe('2026-12-05')
+    expect(presetRange('mtd', d('2026-12-05')).to).toBe('2026-12-05')
+  })
   it('must not pass: "Last N days" covering N+1 days (v0.3 gave today−N to today)', () => {
     const r = presetRange({ days: 90 }, d('2026-12-05'))
     expect(r.from).not.toBe('2026-09-06')
@@ -73,7 +80,7 @@ describe('presetRange: each preset from a civil "today"', () => {
 
 describe('the preset names in the URL', () => {
   it('round trip', () => {
-    for (const p of ['all', 'year', 'month', 'lastMonth', 'lastQuarter', 'lastYear'] as const)
+    for (const p of ['all', 'ytd', 'mtd', 'lastMonth', 'lastQuarter', 'lastYear'] as const)
       expect(parsePreset(formatPreset(p))).toEqual(p)
     expect(formatPreset({ days: 90 })).toBe('last90')
     expect(parsePreset('last90')).toEqual({ days: 90 })
@@ -81,7 +88,21 @@ describe('the preset names in the URL', () => {
     expect(parsePreset('last9999')).toEqual({ days: 9999 })
   })
   it('refuses what is not a preset', () => {
-    for (const s of ['', 'last0', 'last10000', 'last-3', 'last3.5', 'last 3', 'last03', 'Year', 'ytd', 'last', 'lastN'])
+    for (const s of [
+      '',
+      'last0',
+      'last10000',
+      'last-3',
+      'last3.5',
+      'last 3',
+      'last03',
+      'Year',
+      'year',
+      'month',
+      'YTD',
+      'last',
+      'lastN',
+    ])
       expect(parsePreset(s), s).toBeNull()
   })
 })

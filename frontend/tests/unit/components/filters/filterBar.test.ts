@@ -1,7 +1,8 @@
 // [CAP-TXN-QUERY] [CAP-UI-DATE-PRESETS] [INV-33] The filter bar (S0227; A-transactions.md Part A "Filter bar", Part B
 // B.1.6; board `Main` of the approved mock-up): the period segments and More, the range text, the text field, the
 // chips with ×, "+ Filter" and its forms, the "From:" chip; and the drill link (B.1.7): its href through the
-// Transactions URL contract, the figure's id recorded before the push, a ⌘-press left to the browser.
+// Transactions URL contract, the figure's id recorded before the push, a ⌘-press left to the browser (the drill link's
+// tests live here, beside the bar it opens on).
 // Must not pass: a segment pressed that the period is not; a chip drawn for a filter the URL lacks; a form that does not
 // read adds a filter; a ⌘-press recorded or pushed; the drill link inheriting the page's default 90 days.
 import { flushPromises, mount, type VueWrapper } from '@vue/test-utils'
@@ -17,6 +18,7 @@ import { SETTLE_MS, useFilters, type UseFilters } from '../../../../src/componen
 import { provideReturnFocusPort, type ReturnFocusPort } from '../../../../src/components/app/returnFocus'
 import { TooltipProvider } from '../../../../src/components/ui/tooltip'
 import { parseCivilDate, type CivilDate } from '../../../../src/domain/brands'
+import { filterInput, readFilters } from '../../../../src/domain/filters'
 import { TRANSACTION_FILTERS, type TxnFilters } from '../../../../src/domain/transactionFilters'
 
 const TODAY = parseCivilDate('2026-12-05') as CivilDate
@@ -122,12 +124,12 @@ describe('the period control', () => {
   it('a segment sets the period; the URL follows after the pause', async () => {
     vi.useFakeTimers()
     const { router, w } = await setup(`/w/${WS}/transactions`)
-    await button(w, 'This month').trigger('click')
-    expect(pressed(w)).toEqual(['This month'])
-    expect(w.text()).toContain('2026-12-01 – 2026-12-31')
+    await button(w, 'Month to date').trigger('click')
+    expect(pressed(w)).toEqual(['Month to date'])
+    expect(w.text()).toContain('2026-12-01 – 2026-12-05')
     vi.advanceTimersByTime(SETTLE_MS)
     await flushPromises()
-    expect(router.currentRoute.value.query).toEqual({ period: 'month' })
+    expect(router.currentRoute.value.query).toEqual({ period: 'mtd' })
   })
   it('a period of More’s shows its name on More, pressed; "All" says All dates', async () => {
     const a = await setup(`/w/${WS}/transactions?period=lastQuarter`)
@@ -216,6 +218,23 @@ describe('the drill link (B.1.7)', () => {
     expect(q).toEqual({ period: 'all', account: 'Expenses:Home:Rent', from: 'Spending · Rent' })
     // must not pass: the page's default 90 days applied to a drill-down
     expect(q).not.toHaveProperty('dateFrom')
+  })
+  it('V-drill: a figure range with an open end or no bound selects exactly that, never today or 90 days', () => {
+    const since = drillQuery(
+      {
+        account: { name: 'Assets:Bank', match: 'subtree' },
+        period: { range: { from: parseCivilDate('2026-01-01'), to: null } },
+      },
+      'Net worth · Bank',
+    )
+    const ctx = { today: TODAY }
+    expect(filterInput(TRANSACTION_FILTERS, readFilters(TRANSACTION_FILTERS, since, ctx).values, ctx)).toEqual({
+      date_from: '2026-01-01',
+      account: 'Assets:Bank',
+      account_match: 'subtree',
+    })
+    const unbounded = drillQuery({ period: { range: { from: null, to: null } } }, 'Net worth')
+    expect(readFilters(TRANSACTION_FILTERS, unbounded, ctx).values.period).toEqual({ preset: 'all' })
   })
   it('a press records the figure, then opens Transactions in the same workspace with the chip', async () => {
     const { router, w } = await setup(`/w/${WS}/dashboards`)
