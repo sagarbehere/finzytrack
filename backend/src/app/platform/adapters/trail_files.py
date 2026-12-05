@@ -94,9 +94,14 @@ which order and what is damaged are the same on both.
   semantics where the volume has them, else delete-on-close; a folder at a temporary name refuses and is left).
 **Stated limits on Windows:** FAT32 and exFAT keep no metadata log, so a power cut during a record's rename may keep
 the temporary name or the record's or, as FAT itself may, both (engine-jobs §6.8 "Limit (Windows durability)"); on
-them a removal is delete-on-close, so a removed outcome whose file another program holds open (an antivirus scan)
-keeps its name until that program closes it, and a power cut in that moment after its pending record went leaves an
-outcome alone (damaged: the list refuses and offers the set-aside); that the folder's flush makes a rename durable is
+FAT32, exFAT and ReFS (no `FILE_SUPPORTS_POSIX_UNLINK_RENAME`) a removal is delete-on-close, so a removed outcome that
+another handle holds open (an antivirus scan, or Finzytrack's own list reading it, which takes no lock) keeps its name
+until that handle closes, and a power cut in that moment after its pending record went leaves an outcome alone
+(damaged: the list refuses and offers the set-aside); a junction or a folder link at a trimmed change's record or
+marker name refuses its removal (`EISDIR`), so every trim fails until it is removed by hand, as a folder at a marker's
+name does on POSIX (only another program makes one, ADR-0062; S0246 data-safety red team F2); exFAT may answer the
+listing of an empty folder "not found" (it keeps no `.` and `..` entries), which the list tells as a folder it cannot
+read (`TRAIL_UNREADABLE`) until a record is there (not run); that the folder's flush makes a rename durable is
 relied on, not documented by Microsoft, and not power-cut tested (ADR-0069). The Windows calls themselves run only on
 the Windows runner (`tests/platform/test_trail_windows.py`, the manual CI run's `backend-windows` job, ADR-0060);
 `tests/platform/test_trail_windows_fake.py` runs this module's Windows form over a model of them on every OS.

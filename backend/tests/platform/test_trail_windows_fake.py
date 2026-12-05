@@ -182,9 +182,17 @@ class FakeWin:
 
     def remove(self, root: int, name: str) -> None:
         self._step("remove", name)
-        if any(made == (root, name) for made in self.made.values()):
-            raise PermissionError(errno.EACCES, "the file is open without delete sharing", name)
-        if stat.S_ISDIR(os.stat(name, dir_fd=root, follow_symlinks=False).st_mode):
+        if any(made == (root, name) for made in self.made.values()):  # STATUS_SHARING_VIOLATION, as the binding
+            raise OSError(errno.EBUSY, "the file is open without delete sharing", name)
+        st = os.stat(name, dir_fd=root, follow_symlinks=False)
+        if stat.S_ISLNK(st.st_mode):  # a junction or a folder link is a folder entry: `FILE_NON_DIRECTORY_FILE` refuses
+            try:
+                to_folder = stat.S_ISDIR(os.stat(name, dir_fd=root).st_mode)
+            except OSError:
+                to_folder = False
+            if to_folder:
+                raise IsADirectoryError(errno.EISDIR, "a link to a folder", name)
+        elif stat.S_ISDIR(st.st_mode):
             raise IsADirectoryError(errno.EISDIR, "a folder", name)
         os.unlink(name, dir_fd=root)
 
@@ -193,11 +201,13 @@ class FakeWin:
         return self.keep(os.open(".", os.O_RDONLY | os.O_DIRECTORY, dir_fd=h))
 
     def close(self, h: int) -> None:
-        self._step("close")
+        """As `CloseHandle`: the handle is gone even when the call then reports a failure."""
+        name = (self.made.get(h) or self.where.get(h) or (0, ""))[1]
         self.handles.discard(h)
         self.made.pop(h, None)
         self.where.pop(h, None)
         os.close(h)
+        self._step("close", name)
 
     def calls(self) -> WinCalls:
         return WinCalls(
@@ -277,7 +287,7 @@ def test_a_record_is_made_at_a_temporary_name_flushed_and_renamed_exclusively_th
     assert steps[-6:] == [
         "flush",
         f"rename {pending_name(CID)}.part -> {pending_name(CID)}",
-        "close",
+        f"close {pending_name(CID)}",
         "reopen_for_flush",
         "flush",
         "close",
@@ -327,15 +337,19 @@ def test_any_entry_at_the_records_name_refuses_the_rename_and_stays(
     assert target.read_bytes() == b"outside"
 
 
-@pytest.mark.parametrize("call", ["create_new", "write", "flush", "rename", "close"])
+def test_a_failed_close_of_the_records_handle_after_its_rename_leaves_the_record(app: AppFolder, win: FakeWin) -> None:
+    """The record is whole at its name and flushed; a close that reports a failure changes nothing on disk."""
+    activity(app).mkdir(parents=True)
+    win.fail("close", OSError(errno.EIO, "injected"), pending_name(CID))
+    trail(app, win).write_pending(KEY, pending())
+    assert f"close {pending_name(CID)}" in win.log
+    assert os.listdir(activity(app)) == [pending_name(CID)]
+    assert trail(app, win).read(KEY, CID).pending == pending()
+
+
+@pytest.mark.parametrize("call", ["create_new", "write", "flush", "rename"])
 def test_a_failure_before_the_rename_leaves_no_record_and_no_temporary(app: AppFolder, win: FakeWin, call: str) -> None:
     activity(app).mkdir(parents=True)
-    if call == "close":  # a failed close of the record's handle after its rename: the record stands
-        win.fail("close", OSError(errno.EIO, "injected"))
-        trail(app, win).write_pending(KEY, pending())
-        assert os.listdir(activity(app)) == [pending_name(CID)]
-        win.handles.clear()  # the injected close never closed its handle in the model
-        return
     win.fail(call, OSError(errno.EIO, "injected"))
     with pytest.raises(TrailUnavailableError) as raised:
         trail(app, win).write_pending(KEY, pending())
@@ -698,6 +712,31 @@ def test_a_name_gone_meanwhile_is_no_failure_of_the_trim(app: AppFolder, win: Fa
     t.write_outcome(KEY, OutcomeRecord(CID, AT, "applied", None))
     win.fail("remove", FileNotFoundError(errno.ENOENT, "gone"), outcome_name(CID))
     assert t.trim(KEY, (CID,)) == (1, 0)
+
+
+def test_a_link_to_a_folder_at_a_trimmed_changes_marker_stops_the_trim_stated(
+    app: AppFolder, win: FakeWin, tmp_path: Path
+) -> None:
+    """Stated limit (S0246 data-safety red team F2; S0244's "a folder at a marker's name" on POSIX): the removal opens
+    the entry with `FILE_NON_DIRECTORY_FILE`, so a junction or a folder link at a record or marker name refuses it
+    (`EISDIR`) and the trim fails, every session, until it is removed by hand. Only another program makes one
+    (ADR-0062). What went before stays as the trim's order leaves it: a pending record alone (`unknown`), never an
+    outcome alone, and the link's target is never touched."""
+    elsewhere = tmp_path / "elsewhere"
+    elsewhere.mkdir()
+    (elsewhere / "theirs").write_bytes(b"kept")
+    t = trail(app, win)
+    for n in (1, 2):
+        t.write_pending(KEY, pending(change_id=cid(n), seq=n))
+        t.write_outcome(KEY, OutcomeRecord(cid(n), AT, "applied", None))
+    (activity(app) / marker_name(cid(2))).symlink_to(elsewhere, target_is_directory=True)
+    with pytest.raises(TrailUnavailableError) as raised:
+        t.trim(KEY, (cid(1), cid(2)))
+    assert raised.value.errno_name == "EISDIR"
+    left = set(os.listdir(activity(app)))
+    assert {pending_name(cid(1)), pending_name(cid(2))} <= left  # no pending record went
+    assert outcome_name(cid(1)) not in left  # a pending record alone (`unknown`), never an outcome alone
+    assert os.listdir(elsewhere) == ["theirs"]
 
 
 def test_the_trim_never_enters_set_aside(app: AppFolder, win: FakeWin) -> None:

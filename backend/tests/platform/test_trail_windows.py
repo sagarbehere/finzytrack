@@ -168,10 +168,17 @@ def test_on_windows_while_a_record_is_written_its_folders_cannot_be_moved_and_a_
     record's handle shares reading, so a list that reads the record just after its rename reads it whole."""
     real = real_win_calls()
     tried: list[str] = []
+    part: list[int] = []
+
+    def create_and_note(root: int, name: str) -> int:
+        h = real.create_new(root, name)
+        if name == pending_name(CID) + ".part":
+            part.append(h)
+        return h
 
     def flush_then_move(h: int) -> None:
         real.flush(h)
-        if not tried:  # the temporary's flush, before its rename
+        if part and h == part[0] and not tried:  # the record's own flush, before its rename: every folder is held
             with pytest.raises(PermissionError):
                 activity(app).rename(tmp_path / "moved")
             with pytest.raises(PermissionError):
@@ -180,11 +187,11 @@ def test_on_windows_while_a_record_is_written_its_folders_cannot_be_moved_and_a_
 
     def rename_then_read(h: int, name: str, folder: int) -> None:
         real.rename(h, name, folder)
-        if name == pending_name(CID):
+        if name == pending_name(CID):  # the record's handle is still open: a read shares with it
             assert TrailFiles(app).read(KEY, CID).pending == pending()
             tried.append("read")
 
-    calls = dataclasses.replace(real, flush=flush_then_move, rename=rename_then_read)
+    calls = dataclasses.replace(real, create_new=create_and_note, flush=flush_then_move, rename=rename_then_read)
     TrailFiles(app, windows=calls).write_pending(KEY, pending())
     assert tried == ["moved", "read"]
     assert names(activity(app)) == [pending_name(CID)]

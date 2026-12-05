@@ -36,7 +36,7 @@ from tests.platform.test_app_files_windows_fake import (
 pytestmark = pytest.mark.inv("INV-13")
 
 FILE_SHARE_READ, FILE_SHARE_READ_WRITE = 0x1, 0x3
-FILE_LIST_DIRECTORY = 0x1
+FILE_LIST_DIRECTORY, FILE_ADD_FILE = 0x1, 0x2
 FULL_DIR, FULL_DIR_RESTART = 14, 15
 ERROR_NO_MORE_FILES, ERROR_ACCESS_DENIED = 18, 5
 NAME = "0193a8f0-0000-7abc-8def-000000000001.pending.json"
@@ -160,8 +160,10 @@ class FakeHold:
         self.folder = folder
         self.open_fails = open_fails
         self.closed: list[int] = []
+        self.shares: list[int] = []
 
-    def open(self, api: object, path: Path, *_: Any) -> int:
+    def open(self, api: object, path: Path, access: int, share: int, *_: Any) -> int:
+        self.shares.append(share)
         if self.open_fails:
             raise FileNotFoundError(errno.ENOENT, "gone", str(path))
         return FOLDER
@@ -202,6 +204,7 @@ def test_must_not_pass_the_held_handle_is_the_starts_folder_or_refused_and_close
     if want is None:
         assert wf.hold(hold, app) == FOLDER
         assert hold.closed == []  # the caller closes it
+        assert hold.shares == [FILE_SHARE_READ_WRITE]  # no deletion: nobody removes, renames or replaces it meanwhile
         return
     with pytest.raises(AppFolderChangedError) as caught:
         wf.hold(hold, app)
@@ -228,7 +231,10 @@ def test_the_trails_calls_bind_the_exclusive_rename_and_the_read_sharing_tempora
     calls.rename(h, NAME, FOLDER)
     calls.open_delete(FOLDER, NAME)
     calls.open_read(FOLDER, NAME)
-    (_, _, _, share, disposition, _), (_, _, delete, *_), (_, _, read, *_) = nt.created
+    calls.reopen_for_flush(FOLDER)
+    (_, _, _, share, disposition, _), (_, _, delete, *_), (_, _, read, *_), (root, _, add, *_) = nt.created
+    assert root == FOLDER
+    assert add & FILE_ADD_FILE  # a folder's flush needs a handle opened for adding a file (probed, S0126)
     assert (share, disposition) == (FILE_SHARE_READ, FILE_CREATE)
     assert struct.unpack_from("<I", nt.set[0][2], 0)[0] == 0  # never replaces
     assert delete & DELETE
