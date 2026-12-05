@@ -303,8 +303,52 @@ test.describe('[INV-33] the account field, keyboard only', () => {
     await expect(highlighted(page)).toHaveText('Vermoegen:Depot')
     await page.keyboard.press('ArrowUp')
     await expect(highlighted(page)).toHaveText('Vermoegen (and sub-accounts)')
+    // ↑ far enough that the list scrolls and redraws: End no longer holds the highlight (any key ends it)
+    await page.keyboard.press('End')
+    await expect(highlighted(page)).toHaveText('Vermoegen:Depot')
+    for (let i = 0; i < 25; i += 1) {
+      // each press waits for the one before to move the highlight (the list redraws as it scrolls)
+      const before = (await highlighted(page).textContent()) ?? ''
+      await page.keyboard.press('ArrowUp')
+      await expect(highlighted(page)).not.toHaveText(before)
+    }
+    await settled(page)
+    await expect(highlighted(page)).toHaveText(/^Expenses:Invented:Item 1/)
+    await expect(highlighted(page)).toBeInViewport()
+    await page.keyboard.press('End')
+    await expect(highlighted(page)).toHaveText('Vermoegen:Depot')
+    await page.keyboard.press('ArrowUp')
+    await expect(highlighted(page)).toHaveText('Vermoegen (and sub-accounts)')
     await page.keyboard.press('Enter')
     await expect.poll(() => url(page)['account']).toBe('Vermoegen')
+  })
+
+  test('End and Home pressed right as the popup opens, in a long list, still reach the ends (S0245 fix round 1, F1)', async ({
+    page,
+  }) => {
+    // the virtualizer may put the list back at its top as it starts, after the key: the end is still reached. The
+    // accounts are read once first (while they load, Home and End are not taken: there is no list to go through)
+    await open(page, '&accounts=1500')
+    await openField(page)
+    await expect(listbox(page).getByRole('option').first()).toBeVisible()
+    await page.keyboard.press('Escape')
+    await expect(field(page)).toBeFocused()
+    await page.keyboard.press('Enter')
+    await expect(searchBox(page)).toBeFocused()
+    await page.keyboard.press('End')
+    await expect(highlighted(page)).toHaveText('Vermoegen:Depot')
+    await settled(page)
+    await expect(highlighted(page)).toHaveText('Vermoegen:Depot')
+    await expect(highlighted(page)).toBeInViewport()
+    await page.keyboard.press('Escape')
+    await expect(field(page)).toBeFocused()
+    await page.keyboard.press('Enter')
+    await expect(searchBox(page)).toBeFocused()
+    await page.keyboard.press('Home')
+    await expect(highlighted(page)).toHaveText('Assets (and sub-accounts)')
+    await settled(page)
+    await expect(highlighted(page)).toHaveText('Assets (and sub-accounts)')
+    await expect(highlighted(page)).toBeInViewport()
   })
 
   test('the accounts read slow: the popup says it is loading', async ({ page }) => {

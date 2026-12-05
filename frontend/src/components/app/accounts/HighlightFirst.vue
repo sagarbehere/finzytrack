@@ -7,9 +7,16 @@
 // highlight whose option is gone (fix round 1: the comment said Reka never highlights on typing, which was wrong).
 // `toEnd('first' | 'last')` (S0245; Home and End, B.1.9): scrolls the list to that end and highlights that end's
 // option once the virtualizer has drawn it. Reka's own Home and End highlight the last option drawn one frame after
-// asking the virtualizer to scroll, which in a list longer than the drawn window is often a middle one.
+// asking the virtualizer to scroll, which in a list longer than the drawn window is often a middle one. It is keyed
+// to the list's state, never to a time or a frame count (fix round 1, F1): each change the list sees (a scroll, an
+// option drawn or removed, its height) looks again: while the end's option is not drawn, the list is scrolled to that
+// end again; once it is, it is highlighted again whenever something else moved the highlight. Both are needed: as the
+// popup opens, Reka scrolls the list back to its top, or highlights the first option drawn a frame later (and the list
+// changes as the virtualizer then measures), which undid an End pressed right after opening (WebKit and Chromium). The hold ends at the user's next act: any
+// key (`cancelEnd`, from the popup), what was typed or the options changing, a wheel or a pointer on the list, the list
+// leaving.
 import { injectListboxRootContext } from 'reka-ui'
-import { nextTick, watch } from 'vue'
+import { nextTick, onBeforeUnmount, watch } from 'vue'
 
 const props = defineProps<{ watchKey: string; count: number; scroller: HTMLElement | null }>()
 const listbox = injectListboxRootContext()
@@ -40,23 +47,47 @@ watch(
   { immediate: true },
 )
 
-/** How many frames `toEnd` waits for the virtualizer to draw the end's option. */
-const END_FRAMES = 10
+/** The `toEnd` in progress: ending it stops its watching. */
+let waiting: (() => void) | null = null
 
-function toEnd(which: 'first' | 'last'): void {
-  const list = props.scroller
-  if (list === null || props.count === 0) return
-  const index = which === 'first' ? 0 : props.count - 1
-  list.scrollTop = which === 'first' ? 0 : list.scrollHeight
-  let frames = 0
-  const look = () => {
-    const el = list.querySelector<HTMLElement>(`[role="option"][data-index="${String(index)}"]`)
-    if (el !== null) listbox.changeHighlight(el, true, false)
-    else if ((frames += 1) < END_FRAMES) requestAnimationFrame(look)
-  }
-  requestAnimationFrame(look)
+/** Ends a `toEnd` in progress (another key, or anything else of the user's that moves the list or its highlight). */
+function cancelEnd(): void {
+  const stop = waiting
+  waiting = null
+  stop?.()
 }
-defineExpose({ toEnd })
+
+/** Goes to that end of `list` (the caller's scroll element, as drawn when the key came) and holds the highlight there
+ * until the user's next act (see the module's comment). */
+function toEnd(which: 'first' | 'last', list: HTMLElement): void {
+  cancelEnd()
+  if (props.count === 0) return
+  const index = which === 'first' ? 0 : props.count - 1
+  const look = () => {
+    if (!list.isConnected) {
+      cancelEnd()
+      return
+    }
+    const el = list.querySelector<HTMLElement>(`[role="option"][data-index="${String(index)}"]`)
+    if (el === null) list.scrollTop = which === 'first' ? 0 : list.scrollHeight
+    else if (listbox.highlightedElement.value !== el) listbox.changeHighlight(el, true, false)
+  }
+  const drawn = new MutationObserver(look)
+  drawn.observe(list, { childList: true, subtree: true, attributes: true, attributeFilter: ['style', 'data-index'] })
+  const user = ['wheel', 'pointerdown', 'pointermove'] as const
+  list.addEventListener('scroll', look)
+  for (const type of user) list.addEventListener(type, cancelEnd, { passive: true })
+  waiting = () => {
+    drawn.disconnect()
+    list.removeEventListener('scroll', look)
+    for (const type of user) list.removeEventListener(type, cancelEnd)
+  }
+  look()
+}
+// what was typed or the options changing ends a wait (its option may be gone); so does the list leaving
+watch([() => props.watchKey, () => props.count], cancelEnd)
+onBeforeUnmount(cancelEnd)
+defineExpose({ toEnd, cancelEnd })
 </script>
 
 <template>

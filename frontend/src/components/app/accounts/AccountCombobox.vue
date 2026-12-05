@@ -123,13 +123,21 @@ function onContentKey(e: KeyboardEvent): void {
     ;(next ?? from)?.focus()
   })
 }
-/** Home and End go to the list's ends (`HighlightFirst.toEnd`), before Reka's own handling sees them (S0245). */
+/** Home and End go to the list's ends (`HighlightFirst.toEnd`), before Reka's own handling sees them (S0245). Any
+ * other key ends a Home or End still holding its end, so the later key is never undone by it (fix round 1). While the
+ * accounts load, or when nothing matches, the keys are not taken (there is no list to go through). */
 function onEndsKey(e: KeyboardEvent): void {
-  if ((e.key !== 'Home' && e.key !== 'End') || e.altKey || e.ctrlKey || e.metaKey || e.shiftKey) return
-  if (!(e.target instanceof HTMLInputElement) || !listShown.value || names.value.length === 0) return
+  const end = (e.key === 'Home' || e.key === 'End') && !e.altKey && !e.ctrlKey && !e.metaKey && !e.shiftKey
+  const shown = e.target instanceof HTMLInputElement && listShown.value && names.value.length > 0
+  const list = scroller.value
+  const highlighter = ends.value
+  if (!end || !shown || list === null || highlighter === null) {
+    ends.value?.cancelEnd()
+    return
+  }
   e.preventDefault()
   e.stopPropagation()
-  ends.value?.toEnd(e.key === 'Home' ? 'first' : 'last')
+  highlighter.toEnd(e.key === 'Home' ? 'first' : 'last', list)
 }
 function onTriggerRef(el: unknown): void {
   // the button the trigger renders (as-child): Vue gives the component; its root element is the button
