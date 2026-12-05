@@ -125,7 +125,8 @@ def valid_change_id(change_id: str) -> bool:
 
 class TrailUnavailableError(Exception):
     """The trail could not write a record (a folder or file call failed, a link in the way, a name taken, the app
-    folder replaced, Windows: BL-0407). `errno_name`: the system's word, for the log (never a path, INV-23)."""
+    folder replaced, an app folder on a network share on Windows: `ENOTSUP`, S0246). `errno_name`: the system's word,
+    for the log (never a path, INV-23)."""
 
     def __init__(self, errno_name: str) -> None:
         super().__init__(errno_name)

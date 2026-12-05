@@ -314,20 +314,6 @@ def test_a_folder_the_app_may_not_write_refuses(app: AppFolder) -> None:
         activity(app).chmod(0o700)
 
 
-def test_on_windows_the_writer_refuses_and_the_reader_finds_nothing(
-    app: AppFolder, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    """Refuse first (IMP-0075; BL-0407): no trail on Windows yet, so an apply there saves nothing."""
-    TrailFiles(app).write_pending(KEY, pending())
-    monkeypatch.setattr(sys, "platform", "win32")
-    before = snapshot(app.path)
-    with pytest.raises(TrailUnavailableError) as raised:
-        TrailFiles(app).write_outcome(KEY, OutcomeRecord(CID, AT, "applied", None))
-    assert raised.value.errno_name == "ENOTSUP"
-    assert TrailFiles(app).read(KEY, CID) == TrailRead(None, None)
-    assert snapshot(app.path) == before
-
-
 # -- S0238 round 1 (V1, F1, SF1; INV-22): only a name that is not there is "no record" -------------------------------
 
 
@@ -560,13 +546,6 @@ def test_a_bad_workspace_key_scans_nothing_and_touches_no_file(app: AppFolder) -
     for bad in BAD_NAMES:
         assert TrailFiles(app).scan(bad, lambda c: c) == ()
     assert snapshot(app.path) == {}
-
-
-def test_on_windows_the_scan_finds_nothing(app: AppFolder, monkeypatch: pytest.MonkeyPatch) -> None:
-    """BL-0407: no trail on Windows, so no change is there to list (no apply can write one)."""
-    TrailFiles(app).write_pending(KEY, pending())
-    monkeypatch.setattr(sys, "platform", "win32")
-    assert TrailFiles(app).scan(KEY, lambda c: c) == ()
 
 
 def test_a_change_id_not_of_the_apps_shape_is_never_written(app: AppFolder) -> None:

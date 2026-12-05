@@ -47,7 +47,7 @@ import errno
 import struct
 import sys
 from collections.abc import Callable, Generator
-from contextlib import ExitStack, contextmanager
+from contextlib import contextmanager
 from ctypes import wintypes
 from dataclasses import replace
 from pathlib import Path
@@ -68,6 +68,7 @@ FILE_LIST_DIRECTORY: Final = 0x0001
 FILE_ADD_FILE: Final = 0x0002
 FILE_TRAVERSE: Final = 0x0020
 FILE_READ_ATTRIBUTES: Final = 0x0080
+FILE_SHARE_READ: Final = 0x1
 FILE_SHARE_READ_WRITE: Final = 0x3
 FILE_SHARE_ALL: Final = 0x7
 OPEN_EXISTING: Final = 3
@@ -86,6 +87,13 @@ ERROR_FILE_NOT_FOUND: Final = 2
 ERROR_PATH_NOT_FOUND: Final = 3
 ERROR_NOT_SUPPORTED: Final = 50
 ERROR_INVALID_PARAMETER: Final = 87
+ERROR_NO_MORE_FILES: Final = 18
+FILE_FULL_DIRECTORY_INFO: Final = (
+    14  # GetFileInformationByHandleEx classes: a folder's entries, next and from the start
+)
+FILE_FULL_DIRECTORY_RESTART_INFO: Final = 15
+LIST_BUFFER: Final = 64 * 1024
+FOLDER_ACCESS: Final = FILE_LIST_DIRECTORY | FILE_TRAVERSE | FILE_READ_ATTRIBUTES
 DELETE: Final = 0x00010000
 FILE_ATTRIBUTE_NORMAL: Final = 0x80
 FILE_OPEN: Final = 1  # NtCreateFile dispositions and options
@@ -253,18 +261,37 @@ def open_folder(path: Path) -> Generator[tuple[Api, int]]:
 
 @contextmanager
 def held_app_folder(app: AppFolder) -> Generator[tuple[Api, int]]:
-    """The app folder held without delete sharing (`open_folder`), only while it is still the object of the start
-    (S0185; as `AppFolder.open` on POSIX): gone, not a folder, another object, or not ours to judge (fail closed,
-    S0102): `AppFolderChangedError`, nothing done."""
-    with ExitStack() as held:
-        try:
-            api, h = held.enter_context(open_folder(app.path))
-            dev, ino, born = identity(api, h)
-        except OSError as e:
-            raise AppFolderChangedError(e.errno, "the app folder is missing or cannot be read", str(app.path)) from None
-        if replace(app, dev=dev, ino=ino, born=born).identity != app.identity:
-            raise AppFolderChangedError(errno.ESTALE, "the app folder was replaced", str(app.path))
+    """The app folder held without delete sharing (`hold`) for the block; `AppFolderChangedError` as `hold`."""
+    api = _Api()
+    h = hold(api, app)
+    try:
         yield api, h
+    finally:
+        api.CloseHandle(h)
+
+
+def hold(api: _Api, app: AppFolder) -> int:
+    """A handle on the app folder held without delete sharing (as `open_folder`: while it is open no program can
+    remove, rename or replace the folder), only while it is still the object of the start (S0185; as `AppFolder.open`
+    on POSIX): gone, not a folder, another object, or not ours to judge (fail closed, S0102):
+    `AppFolderChangedError`, nothing held. The caller closes the handle (S0246: the trail's calls, `trail_files`)."""
+    try:
+        h = _open(api, app.path, FOLDER_ACCESS | SYNCHRONIZE, FILE_SHARE_READ_WRITE, FILE_FLAG_BACKUP_SEMANTICS)
+    except OSError as e:
+        raise AppFolderChangedError(e.errno, "the app folder is missing or cannot be read", str(app.path)) from None
+    try:
+        folder = bool(_attributes(api, h) & FILE_ATTRIBUTE_DIRECTORY)
+        dev, ino, born = identity(api, h)
+    except OSError as e:
+        api.CloseHandle(h)
+        raise AppFolderChangedError(e.errno, "the app folder is missing or cannot be read", str(app.path)) from None
+    if not folder:
+        api.CloseHandle(h)
+        raise AppFolderChangedError(errno.ENOTDIR, "the app folder is not a folder", str(app.path))
+    if replace(app, dev=dev, ino=ino, born=born).identity != app.identity:
+        api.CloseHandle(h)
+        raise AppFolderChangedError(errno.ESTALE, "the app folder was replaced", str(app.path))
+    return h
 
 
 def read_shared(path: Path, limit: int) -> bytes:
@@ -283,6 +310,11 @@ def _read_regular(api: _Api, h: int, limit: int, what: str) -> bytes:
     """At most `limit` bytes through `h`, only if it holds a regular file (`NotRegularError` for a folder or a link)."""
     if _attributes(api, h) & (FILE_ATTRIBUTE_DIRECTORY | FILE_ATTRIBUTE_REPARSE_POINT):
         raise NotRegularError(errno.EINVAL, "not a regular file", what)
+    return read_at_most(api, h, limit)
+
+
+def read_at_most(api: _Api, h: int, limit: int) -> bytes:
+    """At most `limit` bytes read through `h` from its start (fewer at the end of the file)."""
     out = b""
     while len(out) < limit:
         buf = ctypes.create_string_buffer(limit - len(out))
@@ -347,10 +379,12 @@ def read_in(api: _Api, root: int, name: str, limit: int) -> bytes:
         api.CloseHandle(h)
 
 
-def create_new(api: _Api, name: str, *, dir_fd: int) -> int:
+def create_new(api: _Api, name: str, *, dir_fd: int, share: int = NO_SHARING) -> int:
     """A new file `name` in the folder `dir_fd` (relative to its handle): `FILE_CREATE` with
     `FILE_OPEN_REPARSE_POINT`, so any entry at the name, a link included, refuses it (`FileExistsError`); opened for
-    writing and for its rename (`DELETE`), sharing nothing, written through. The handle; the caller closes it."""
+    writing and for its rename (`DELETE`), sharing nothing (or `share`: the trail's records share reading, so a list
+    reading the record just after its rename is not refused, S0246), written through. The handle; the caller closes
+    it."""
     return _nt_open(
         api,
         dir_fd,
@@ -358,7 +392,7 @@ def create_new(api: _Api, name: str, *, dir_fd: int) -> int:
         GENERIC_WRITE | DELETE,
         FILE_CREATE,
         FILE_NON_DIRECTORY_FILE | FILE_OPEN_REPARSE_POINT | FILE_WRITE_THROUGH,
-        NO_SHARING,
+        share,
     )
 
 
@@ -383,13 +417,15 @@ def close(api: _Api, h: int) -> None:
         raise _error("CloseHandle")
 
 
-def rename_open(api: _Api, h: int, name: str, *, dir_fd: int) -> None:
-    """The file `h` holds (opened with `DELETE`) renamed over `name` in the folder `dir_fd`:
-    `FileRenameInformation` with `ReplaceIfExists` and the folder's handle as the target's root (the engine's
-    `WindowsDir.rename`). An entry at `name` is replaced as itself (a link is never followed); a folder there, or a
-    file another program holds without sharing deletion, refuses it with nothing done."""
+def rename_open(api: _Api, h: int, name: str, *, dir_fd: int, replace: bool = True) -> None:
+    """The entry `h` holds (opened with `DELETE`) renamed to `name` in the folder `dir_fd`: `FileRenameInformation`
+    with the folder's handle as the target's root (the engine's `WindowsDir.rename`). With `replace`
+    (`ReplaceIfExists`), an entry at `name` is replaced as itself (a link is never followed); a folder there, or a file
+    another program holds without sharing deletion, refuses it with nothing done. Without it (S0246, the trail's
+    create-once records and set-aside moves; the engine's exclusive rename, probed on NTFS, ReFS, FAT32 and exFAT,
+    ADR-0069), any entry at `name` refuses it (`FileExistsError`), untouched."""
     raw = name.encode("utf-16-le")
-    info = struct.pack("<I4xQI", 1, dir_fd, len(raw)) + raw + b"\0\0"
+    info = struct.pack("<I4xQI", 1 if replace else 0, dir_fd, len(raw)) + raw + b"\0\0"
     status = _set_info(api, h, NT_FILE_RENAME_INFORMATION, info)
     if status != 0:
         raise _nt_error(status, "rename", name)
@@ -412,6 +448,60 @@ def remove_entry(api: _Api, name: str, *, dir_fd: int) -> None:
             raise _nt_error(status, "remove", name)
     finally:
         api.CloseHandle(h)
+
+
+def open_in(api: _Api, root: int, name: str, access: int) -> int:
+    """The entry `name` in the folder `root` opened as itself (`FILE_OPEN_REPARSE_POINT`: a link, a junction or any
+    reparse point is opened, never followed; a folder opens too) with `access`, sharing reading, writing and deleting.
+    `FileNotFoundError` when nothing is there. The caller closes it (S0246)."""
+    return _nt_open(api, root, name, access, FILE_OPEN, FILE_OPEN_REPARSE_POINT, FILE_SHARE_ALL)
+
+
+def open_dir(api: _Api, root: int, name: str) -> int:
+    """The folder `name` in the folder `root`, held without delete sharing (`FILE_DIRECTORY_FILE |
+    FILE_OPEN_REPARSE_POINT`: a file there refuses, `ENOTDIR`; a junction or a folder link is opened as itself, and
+    its caller refuses it by its attributes). The caller closes it (S0246)."""
+    return _nt_open(
+        api, root, name, FOLDER_ACCESS, FILE_OPEN, FILE_DIRECTORY_FILE | FILE_OPEN_REPARSE_POINT, FILE_SHARE_READ_WRITE
+    )
+
+
+def make_dir(api: _Api, root: int, name: str) -> None:
+    """A new folder `name` in the folder `root` (`FILE_CREATE`: any entry at the name refuses, `FileExistsError`; a
+    link is never followed). Its handle is closed at once (S0246)."""
+    h = _nt_open(
+        api, root, name, FILE_LIST_DIRECTORY, FILE_CREATE, FILE_DIRECTORY_FILE | FILE_OPEN_REPARSE_POINT, FILE_SHARE_ALL
+    )
+    api.CloseHandle(h)
+
+
+def list_names(api: _Api, h: int) -> list[str]:
+    """The names in the folder `h` holds (not `.` and `..`), listed through its handle
+    (`GetFileInformationByHandleEx` with the full-directory classes, from the start; S0246). Raises `OSError`."""
+    names: list[str] = []
+    cls = FILE_FULL_DIRECTORY_RESTART_INFO
+    while True:
+        buf = ctypes.create_string_buffer(LIST_BUFFER)
+        if not api.GetInfo(h, cls, buf, LIST_BUFFER):
+            code = ctypes.get_last_error()
+            if code == ERROR_NO_MORE_FILES:
+                return names
+            raise _error("list", None, code)
+        raw, at = buf.raw, 0
+        while True:  # FILE_FULL_DIR_INFO: NextEntryOffset at 0, FileNameLength at 60, FileName at 68
+            step, length = struct.unpack_from("<I", raw, at)[0], struct.unpack_from("<I", raw, at + 60)[0]
+            name = raw[at + 68 : at + 68 + length].decode("utf-16-le", "surrogatepass")
+            if name not in (".", ".."):
+                names.append(name)
+            if step == 0:
+                break
+            at += step
+        cls = FILE_FULL_DIRECTORY_INFO
+
+
+def attributes(api: _Api, h: int) -> int:
+    """The file attributes of the entry `h` holds (`FILE_BASIC_INFO`'s; S0246)."""
+    return _attributes(api, h)
 
 
 def reopen_folder(api: _Api, root: int, access: int) -> int:
@@ -543,13 +633,20 @@ def _lock_now(api: _Api, h: int, lock: Path) -> bool:
 __all__ = [
     "Api",
     "NotRegularError",
+    "attributes",
     "close",
     "create_new",
     "flush",
     "held_app_folder",
+    "hold",
     "identity",
     "identity_at",
+    "list_names",
+    "make_dir",
+    "open_dir",
     "open_folder",
+    "open_in",
+    "read_at_most",
     "read_in",
     "remote",
     "remove_entry",

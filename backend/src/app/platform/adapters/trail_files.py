@@ -61,9 +61,45 @@ kin at the open), is over `MAX_RECORD_BYTES` or does not decode; any other error
 **Names:** the key must pass `trail.valid_name` and the change id `trail.valid_change_id` (a uuid7's shape) before any
 file call (else the write refuses and the read answers no record): no request's id names another path.
 
-**Windows** (refuse first, IMP-0075): the writer refuses (`TrailUnavailableError("ENOTSUP")`) and the reader finds
-nothing, so an apply there is `TRAIL_UNAVAILABLE` and saves nothing; BL-0407 builds it with ADR-0069's rules. No apply
-is reachable there before S-W2's promotion.
+**One set of rules, two forms of the calls** (S0246, BL-0407): the writer, the reader, the scan, the set-aside and the
+trim above are written once over a folder port (`_Folders`): `_PosixFolders` makes today's descriptor calls through
+`FileCalls`, `_WindowsFolders` the handle-relative calls of `windows_files` through `WinCalls`, so which names, in
+which order and what is damaged are the same on both.
+
+**On Windows** (S0246; owner, 2026-12-05: "the trail on Windows is needed for parity"; ADR-0069's rules, as
+`app_files`' Windows path, S0185):
+- the app folder is held without delete sharing, its identity checked against the start's (`windows_files.hold`:
+  another object, gone, or not ours to judge: nothing done); an app folder on a network share is refused before any
+  effect for every write, set-aside and trim (`ENOTSUP`, `TRAIL_UNAVAILABLE`, as `app_files`; a share refuses a
+  folder's flush, S0136); reads and the scan write nothing and are not refused;
+- `local`, `<key>`, `activity` and `set-aside` are each made (`FILE_CREATE`, any entry at the name refuses) and opened
+  relative to their parent's handle with `FILE_DIRECTORY_FILE | FILE_OPEN_REPARSE_POINT`, held without delete
+  sharing (so neither it nor any folder above it can be renamed or removed while it is held, probed: ADR-0069); a
+  file there refuses (`ENOTDIR`), a junction, a folder link or any other reparse point is refused by its attributes
+  (`ELOOP`), never entered;
+- **atomic create-once:** `<record>.part` made new (`FILE_CREATE` with `FILE_OPEN_REPARSE_POINT`, sharing reading
+  only, written through), written whole, flushed (`FlushFileBuffers`), then **renamed to the record's name through the
+  handle that wrote it, without `ReplaceIfExists`** (the engine's exclusive rename: an existing name, of any kind,
+  refuses it untouched; probed on NTFS, ReFS, FAT32 and exFAT, ADR-0069), the handle closed and the folder flushed
+  (opened again for adding a file). No lookup by name stands between the flushed bytes and the rename, and no hard
+  link is needed, so the POSIX limit "a file system with hard links" does not apply there. A failure before the
+  rename removes the temporary (after its handle is closed); a failed flush of the folder after it removes the record
+  (best effort), as the POSIX writer does after its link;
+- the reader opens each record as the entry itself (`FILE_OPEN_REPARSE_POINT`, sharing everything): a folder, a link,
+  a junction or any reparse point at the name, or a file over `MAX_RECORD_BYTES`, is damaged; any other error opening
+  or reading it is a passing one; a marker is "reviewed" when its entry is neither a folder nor a reparse point;
+- the scan lists the folder through its handle (`windows_files.list_names`); the set-aside moves each record by
+  opening the entry itself with delete access and renaming it, without `ReplaceIfExists`, into its new folder (made
+  `FILE_CREATE`), never following a link; the trim removes each entry as itself (`windows_files.remove_entry`: POSIX
+  semantics where the volume has them, else delete-on-close; a folder at a temporary name refuses and is left).
+**Stated limits on Windows:** FAT32 and exFAT keep no metadata log, so a power cut during a record's rename may keep
+the temporary name or the record's or, as FAT itself may, both (engine-jobs §6.8 "Limit (Windows durability)"); on
+them a removal is delete-on-close, so a removed outcome whose file another program holds open (an antivirus scan)
+keeps its name until that program closes it, and a power cut in that moment after its pending record went leaves an
+outcome alone (damaged: the list refuses and offers the set-aside); that the folder's flush makes a rename durable is
+relied on, not documented by Microsoft, and not power-cut tested (ADR-0069). The Windows calls themselves run only on
+the Windows runner (`tests/platform/test_trail_windows.py`, the manual CI run's `backend-windows` job, ADR-0060);
+`tests/platform/test_trail_windows_fake.py` runs this module's Windows form over a model of them on every OS.
 
 **Stated limits:** a crash after the temporary file's create and before its removal leaves the temporary file (at
 most one record's bytes per crash; the scan ignores it; the next session's first save removes it, S0244); the
@@ -71,24 +107,24 @@ set-aside folder is never trimmed, and a set-aside that fails after making a cha
 so after `MAX_SET_ASIDE_TRIES` such failures that change can no longer be set aside; a folder with no permissions put
 at a record's name fails its open with `EACCES` and is told passing, never set aside (S0240 round 5, DS5 F1 and V5 F2;
 owner, 2026-12-05: "Never trim, state both (Recommended)": both need a disk fault or another program in the app
-folder); the trail needs a
-file system with hard links (the app folder's own: APFS, ext4 and the like), else every write refuses
-(`TRAIL_UNAVAILABLE`, refuse first); a lasting error that is not damage (a record whose permission was taken away)
-is told as a passing one (retry, then report a problem), never set aside; nothing but Finzytrack writes in its app
-folder (ADR-0062), so a folder swapped for another real folder between the `mkdir` and the `open` by another program
-is not looked for.
+folder); on POSIX the trail needs a file system with hard links (the app folder's own: APFS, ext4 and the like), else
+every write refuses (`TRAIL_UNAVAILABLE`, refuse first); a lasting error that is not damage (a record whose permission
+was taken away) is told as a passing one (retry, then report a problem), never set aside; nothing but Finzytrack
+writes in its app folder (ADR-0062), so a folder swapped for another real folder between the `mkdir` and the `open` by
+another program is not looked for.
 """
 
 from __future__ import annotations
 
 import contextlib
 import errno
+import functools
 import os
 import stat
 import sys
 from collections.abc import Callable
 from dataclasses import dataclass, field
-from typing import Final
+from typing import Final, Protocol
 
 from app.platform.adapters.app_folder import AppFolder, full_sync
 from app.platform.adapters.windows_pending import NotOnWindowsError
@@ -117,6 +153,7 @@ __all__ = [
     "SET_ASIDE",
     "FileCalls",
     "TrailFiles",
+    "WinCalls",
     "marker_name",
     "outcome_name",
     "pending_name",
@@ -134,9 +171,12 @@ PART: Final = ".part"
 SET_ASIDE: Final = "set-aside"
 """The folder in `activity/` that holds the changes set aside as damaged (S0240 round 3): never a change's name."""
 DAMAGE_AT_OPEN: Final = frozenset({errno.ELOOP, errno.EMLINK, errno.ENXIO, errno.EOPNOTSUPP})
-"""The errors opening a record that mean the name holds no record of ours (S0240 round 4, V4-1)."""
+"""The errors opening a record that mean the name holds no record of ours (S0240 round 4, V4-1; POSIX)."""
 MAX_SET_ASIDE_TRIES: Final = 100
 """The most names tried for one change's set-aside folder (`<change_id>`, then `<change_id>.2` ...)."""
+FILE_ATTRIBUTE_DIRECTORY: Final = 0x10
+FILE_ATTRIBUTE_REPARSE_POINT: Final = 0x400
+"""Windows' file attributes (`FILE_BASIC_INFO.FileAttributes`) the Windows form judges an entry by (S0246)."""
 
 
 def pending_name(change_id: str) -> str:
@@ -159,14 +199,14 @@ def _decoded(change_id: str, pending: bytes | Unreadable | None, outcome: bytes 
 
 
 def _folder_flags() -> int:
-    if sys.platform == "win32":  # pragma: no cover (POSIX only: the callers refuse first on Windows, BL-0407)
+    if sys.platform == "win32":  # pragma: no cover (POSIX only: Windows takes `_WindowsFolders`)
         raise NotOnWindowsError
     return os.O_RDONLY | getattr(os, "O_DIRECTORY", 0) | os.O_NOFOLLOW | os.O_CLOEXEC
 
 
 @dataclass(frozen=True, slots=True)
 class FileCalls:
-    """The system calls the writer makes, replaceable so a test can fail any of them (as `app_files.Calls`)."""
+    """The system calls the POSIX form makes, replaceable so a test can fail any of them (as `app_files.Calls`)."""
 
     mkdir: Callable[..., None] = os.mkdir
     open: Callable[..., int] = os.open
@@ -178,16 +218,311 @@ class FileCalls:
     rename: Callable[..., None] = os.rename
 
 
+@dataclass(frozen=True, slots=True)
+class WinCalls:
+    """The Windows calls the Windows form makes (S0246; `real_win_calls()`: `windows_files`' bindings), each relative to
+    a handle, one name at a time; replaceable so a test can run the Windows form over a model of them on any OS and fail
+    any of them. Every call raises `OSError` with an `errno` (`FileNotFoundError` when a name is not there,
+    `FileExistsError` when a create or an exclusive rename meets any entry)."""
+
+    hold_app: Callable[[AppFolder], int]
+    """The app folder held without delete sharing, its identity checked (`AppFolderChangedError` otherwise)."""
+    remote: Callable[[int], bool]
+    """Whether the folder's volume is a network share."""
+    make_dir: Callable[[int, str], None]
+    """A new folder at the name (`FILE_CREATE`), its handle closed."""
+    open_dir: Callable[[int, str], int]
+    """The folder at the name, held without delete sharing, opened as itself (a file refuses: `ENOTDIR`)."""
+    list_names: Callable[[int], list[str]]
+    """The folder's names (not `.` and `..`)."""
+    open_read: Callable[[int, str], int]
+    """The entry at the name opened as itself for reading, sharing everything."""
+    open_attributes: Callable[[int, str], int]
+    """The entry at the name opened as itself for its attributes, sharing everything."""
+    open_delete: Callable[[int, str], int]
+    """The entry at the name opened as itself with delete access (for its rename), sharing everything."""
+    attributes: Callable[[int], int]
+    """The entry's file attributes."""
+    read: Callable[[int, int], bytes]
+    """At most that many bytes from the entry's start."""
+    create_new: Callable[[int, str], int]
+    """A new file at the name (`FILE_CREATE`, opened as itself), for writing and its rename, sharing reading only."""
+    write: Callable[[int, bytes], int]
+    flush: Callable[[int], None]
+    """`FlushFileBuffers`."""
+    rename: Callable[[int, str, int], None]
+    """The entry the handle holds renamed to the name in the folder, without `ReplaceIfExists`."""
+    remove: Callable[[int, str], None]
+    """The entry at the name removed as itself; a folder refuses (`IsADirectoryError`)."""
+    reopen_for_flush: Callable[[int], int]
+    """The folder opened again relative to its own handle for adding a file (its flush needs it)."""
+    close: Callable[[int], None]
+
+
+def real_win_calls() -> WinCalls:
+    """`windows_files`' bindings (Windows only)."""
+    if sys.platform != "win32":  # pragma: no cover (Windows only; the statement lets pyright read the rest for it)
+        raise NotOnWindowsError
+    from app.platform.adapters import windows_files as w  # Windows only
+
+    api = w.Api()
+    p = functools.partial
+    return WinCalls(
+        hold_app=p(w.hold, api),
+        remote=p(w.remote, api),
+        make_dir=p(w.make_dir, api),
+        open_dir=p(w.open_dir, api),
+        list_names=p(w.list_names, api),
+        open_read=lambda root, name: w.open_in(api, root, name, w.GENERIC_READ),
+        open_attributes=lambda root, name: w.open_in(api, root, name, w.FILE_READ_ATTRIBUTES),
+        open_delete=lambda root, name: w.open_in(api, root, name, w.DELETE),
+        attributes=p(w.attributes, api),
+        read=p(w.read_at_most, api),
+        create_new=lambda root, name: w.create_new(api, name, dir_fd=root, share=w.FILE_SHARE_READ),
+        write=p(w.write, api),
+        flush=p(w.flush, api),
+        rename=lambda h, name, folder: w.rename_open(api, h, name, dir_fd=folder, replace=False),
+        remove=lambda root, name: w.remove_entry(api, name, dir_fd=root),
+        reopen_for_flush=lambda h: w.reopen_folder(api, h, w.FILE_ADD_FILE),
+        close=p(w.close, api),
+    )
+
+
 def _errno_name(e: OSError) -> str:
     return errno.errorcode.get(e.errno or 0, "EIO")
 
 
+class _Folders(Protocol):
+    """The trail's file operations, one form per OS (the module's docstring, "One set of rules"). A handle is an `int`
+    (a POSIX descriptor or a Windows handle); every name is one entry of the folder it is relative to."""
+
+    def app(self) -> int:
+        """The app folder, still the object the start made durable (`AppFolderChangedError` otherwise)."""
+        ...
+
+    def writable(self, app: int) -> None:
+        """Raise `OSError` when the trail may not be written there (Windows: a network share, refuse first)."""
+        ...
+
+    def mkdir(self, parent: int, name: str) -> None: ...
+    def open_dir(self, parent: int, name: str) -> int: ...
+    def listdir(self, folder: int) -> list[str]: ...
+    def read(self, folder: int, name: str) -> bytes | Unreadable | None: ...
+    def marker(self, folder: int, name: str) -> bool | None: ...
+    def create(self, folder: int, name: str, data: bytes) -> None:
+        """The record `name` created once and atomically with `data` (raises `OSError`, having cleaned up)."""
+        ...
+
+    def remove(self, folder: int, name: str) -> None: ...
+    def move(self, source: int, name: str, target: int) -> None: ...
+    def sync(self, folder: int) -> None: ...
+    def close(self, h: int) -> None: ...
+
+
+@dataclass(frozen=True, slots=True)
+class _PosixFolders:
+    """The POSIX form: descriptors, through `FileCalls` (S0238-S0244, unchanged call for call)."""
+
+    folder: AppFolder
+    calls: FileCalls
+
+    def app(self) -> int:
+        return self.folder.open()
+
+    def writable(self, app: int) -> None:
+        return None  # no refusal of its own on POSIX: a write that cannot be made fails at its call
+
+    def mkdir(self, parent: int, name: str) -> None:
+        self.calls.mkdir(name, FOLDER_MODE, dir_fd=parent)
+
+    def open_dir(self, parent: int, name: str) -> int:
+        return self.calls.open(name, _folder_flags(), dir_fd=parent)
+
+    def listdir(self, folder: int) -> list[str]:
+        return self.calls.listdir(folder)
+
+    def read(self, folder: int, name: str) -> bytes | Unreadable | None:
+        return _read(folder, name)
+
+    def marker(self, folder: int, name: str) -> bool | None:
+        return _marker(folder, name)
+
+    def create(self, folder: int, name: str, data: bytes) -> None:
+        if sys.platform == "win32":  # pragma: no cover (POSIX only: Windows takes `_WindowsFolders`)
+            raise NotOnWindowsError
+        c = self.calls
+        part = name + PART
+        fd = c.open(part, os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW | os.O_CLOEXEC, FILE_MODE, dir_fd=folder)
+        linked = False
+        try:
+            try:
+                view = memoryview(data)
+                while view:
+                    view = view[c.write(fd, view) :]
+                c.sync(fd)
+            finally:
+                os.close(fd)
+            # the whole record appears at its name at once; an existing name refuses (`EEXIST`), untouched
+            c.link(part, name, src_dir_fd=folder, dst_dir_fd=folder, follow_symlinks=False)
+            linked = True
+            with contextlib.suppress(OSError):
+                c.unlink(part, dir_fd=folder)
+            c.sync(folder)
+        except OSError:
+            with contextlib.suppress(OSError):
+                c.unlink(part, dir_fd=folder)
+            if linked:
+                with contextlib.suppress(OSError):
+                    c.unlink(name, dir_fd=folder)
+            raise
+
+    def remove(self, folder: int, name: str) -> None:
+        self.calls.unlink(name, dir_fd=folder)
+
+    def move(self, source: int, name: str, target: int) -> None:
+        # `renameat` moves the name and never follows a link; the target folder is new, so nothing there is replaced
+        self.calls.rename(name, name, src_dir_fd=source, dst_dir_fd=target)
+
+    def sync(self, folder: int) -> None:
+        self.calls.sync(folder)
+
+    def close(self, h: int) -> None:
+        os.close(h)
+
+
+@dataclass(frozen=True, slots=True)
+class _WindowsFolders:
+    """The Windows form: handles, through `WinCalls` (the module's docstring, "On Windows")."""
+
+    folder: AppFolder
+    calls: WinCalls
+
+    def app(self) -> int:
+        return self.calls.hold_app(self.folder)
+
+    def writable(self, app: int) -> None:
+        if self.calls.remote(app):  # refuse first (IMP-0075), as `app_files`: a share refuses a folder's flush
+            raise OSError(errno.ENOTSUP, "the app folder is on a network share")
+
+    def mkdir(self, parent: int, name: str) -> None:
+        self.calls.make_dir(parent, name)
+
+    def open_dir(self, parent: int, name: str) -> int:
+        c = self.calls
+        h = c.open_dir(parent, name)
+        try:
+            attributes = c.attributes(h)
+        except OSError:
+            _close(self, h)
+            raise
+        if attributes & FILE_ATTRIBUTE_REPARSE_POINT:  # a junction or a folder link: never entered
+            _close(self, h)
+            raise OSError(errno.ELOOP, "a link is at a folder's name")
+        return h
+
+    def listdir(self, folder: int) -> list[str]:
+        return self.calls.list_names(folder)
+
+    def read(self, folder: int, name: str) -> bytes | Unreadable | None:
+        c = self.calls
+        try:
+            h = c.open_read(folder, name)
+        except FileNotFoundError:
+            return None
+        except OSError:
+            return Unreadable(passing=True)  # opened as the entry itself, a link never fails the open: may pass
+        try:
+            if c.attributes(h) & (FILE_ATTRIBUTE_DIRECTORY | FILE_ATTRIBUTE_REPARSE_POINT):
+                return Unreadable()  # a folder, a link, a junction or any reparse point: no record of ours
+            data = c.read(h, MAX_RECORD_BYTES + 1)
+            return Unreadable() if len(data) > MAX_RECORD_BYTES else data
+        except OSError:
+            return Unreadable(passing=True)
+        finally:
+            _close(self, h)
+
+    def marker(self, folder: int, name: str) -> bool | None:
+        c = self.calls
+        try:
+            h = c.open_attributes(folder, name)
+        except FileNotFoundError:
+            return False  # gone since the listing
+        except OSError:
+            return None
+        try:
+            return None if c.attributes(h) & (FILE_ATTRIBUTE_DIRECTORY | FILE_ATTRIBUTE_REPARSE_POINT) else True
+        except OSError:
+            return None
+        finally:
+            _close(self, h)
+
+    def create(self, folder: int, name: str, data: bytes) -> None:
+        c = self.calls
+        part = name + PART
+        fh = c.create_new(folder, part)
+        placed = False
+        try:
+            try:
+                view = memoryview(data)
+                while view:
+                    view = view[c.write(fh, view.tobytes()) :]
+                c.flush(fh)
+                # through the handle that wrote it, so no lookup by name stands between the flushed bytes and the
+                # rename; without `ReplaceIfExists`, so an existing name refuses (`EEXIST`), untouched
+                c.rename(fh, name, folder)
+                placed = True
+            finally:  # before any removal: the handle shares no deletion
+                _close(self, fh)
+            self.sync(folder)
+        except OSError:
+            with contextlib.suppress(OSError):
+                c.remove(folder, name if placed else part)
+            raise
+
+    def remove(self, folder: int, name: str) -> None:
+        self.calls.remove(folder, name)
+
+    def move(self, source: int, name: str, target: int) -> None:
+        c = self.calls
+        h = c.open_delete(source, name)
+        try:
+            c.rename(h, name, target)  # the entry itself, never through a link; an existing name refuses
+        finally:
+            _close(self, h)
+
+    def sync(self, folder: int) -> None:
+        c = self.calls
+        h = c.reopen_for_flush(folder)
+        try:
+            c.flush(h)
+        finally:
+            _close(self, h)
+
+    def close(self, h: int) -> None:
+        self.calls.close(h)
+
+
+def _close(fs: _Folders, h: int) -> None:
+    """Close a handle; a failed close changes nothing on disk."""
+    with contextlib.suppress(OSError):
+        fs.close(h)
+
+
 @dataclass(frozen=True, slots=True)
 class TrailFiles:
-    """The trail's adapter over the app folder (the module's docstring). Holds nothing that changes (INV-10)."""
+    """The trail's adapter over the app folder (the module's docstring). Holds nothing that changes (INV-10).
+    `windows`: the Windows form over these calls on any OS (tests only; the product picks the form by its OS)."""
 
     app: AppFolder
     calls: FileCalls = field(default_factory=FileCalls)
+    windows: WinCalls | None = None
+
+    def _folders(self) -> _Folders:
+        if self.windows is not None:
+            return _WindowsFolders(self.app, self.windows)
+        if sys.platform == "win32":
+            return _WindowsFolders(self.app, real_win_calls())
+        return _PosixFolders(self.app, self.calls)
 
     def write_pending(self, workspace: str, record: PendingRecord) -> None:
         data = encode_pending(record)
@@ -204,10 +539,11 @@ class TrailFiles:
         self._create(workspace, record.change_id, outcome_name(record.change_id), data)
 
     def read(self, workspace: str, change_id: str) -> TrailRead:
-        if sys.platform == "win32" or not (valid_name(workspace) and valid_change_id(change_id)):
+        if not (valid_name(workspace) and valid_change_id(change_id)):
             return TrailRead(None, None)
+        fs = self._folders()
         try:
-            folder = self._activity(workspace, make=False)
+            folder = _activity(fs, workspace, make=False)
         except OSError:
             # S0238 round 1 (V1, F1, SF1; INV-22): a folder that is there but cannot be opened (a link at its name,
             # a file, a permission taken away, no descriptor left, an I/O error, the app folder replaced) hides
@@ -216,45 +552,47 @@ class TrailFiles:
         if folder is None:
             return TrailRead(None, None)  # a folder of the three is missing: this trail holds no record
         try:
-            pending = _read(folder, pending_name(change_id))
-            outcome = _read(folder, outcome_name(change_id))
+            pending = fs.read(folder, pending_name(change_id))
+            outcome = fs.read(folder, outcome_name(change_id))
         finally:
-            os.close(folder)
+            _close(fs, folder)
         return _decoded(change_id, pending, outcome)
 
     def scan[T](self, workspace: str, keep: Callable[[ScannedChange], T]) -> tuple[T, ...] | Unreadable:
         """Every change of the trail, each handed to `keep` (the module's docstring)."""
-        if sys.platform == "win32" or not valid_name(workspace):
-            return ()  # BL-0407: no trail on Windows; a key outside the name rule names no folder
+        if not valid_name(workspace):
+            return ()  # a key outside the name rule names no folder
+        fs = self._folders()
         try:
-            folder = self._activity(workspace, make=False)
+            folder = _activity(fs, workspace, make=False)
         except OSError:
             return Unreadable()  # a folder that is there but cannot be opened hides its changes (V1)
         if folder is None:
             return ()  # a folder of the three is missing: this trail holds no change
         try:
             try:
-                names = frozenset(self.calls.listdir(folder))
+                names = frozenset(fs.listdir(folder))
             except OSError:
                 return Unreadable()  # never a shorter list
             kept: list[T] = []
             for change_id in _changes(names):
-                pending = _read(folder, pending_name(change_id)) if pending_name(change_id) in names else None
-                outcome = _read(folder, outcome_name(change_id)) if outcome_name(change_id) in names else None
-                reviewed = _marker(folder, marker_name(change_id)) if marker_name(change_id) in names else False
+                pending = fs.read(folder, pending_name(change_id)) if pending_name(change_id) in names else None
+                outcome = fs.read(folder, outcome_name(change_id)) if outcome_name(change_id) in names else None
+                reviewed = fs.marker(folder, marker_name(change_id)) if marker_name(change_id) in names else False
                 read = _decoded(change_id, pending, outcome)
                 size = sum(len(b) for b in (pending, outcome) if isinstance(b, bytes))
                 kept.append(keep(ScannedChange(change_id, read.pending, read.outcome, reviewed, size)))
             return tuple(kept)
         finally:
-            os.close(folder)
+            _close(fs, folder)
 
     def set_aside(self, workspace: str, change_ids: tuple[str, ...]) -> int:
         """Move the damaged records of each named change, read again here, out of the trail (the module's docstring)."""
-        if sys.platform == "win32" or not valid_name(workspace):
-            return 0  # BL-0407: no trail on Windows; a key outside the name rule names no folder
+        if not valid_name(workspace):
+            return 0  # a key outside the name rule names no folder
+        fs = self._folders()
         try:
-            folder = self._activity(workspace, make=False)
+            folder = _activity(fs, workspace, make=False, write=True)
         except OSError as e:
             raise TrailUnavailableError(_errno_name(e)) from None
         if folder is None:
@@ -266,64 +604,61 @@ class TrailFiles:
                 if not valid_change_id(change_id):
                     continue
                 read = _decoded(
-                    change_id, _read(folder, pending_name(change_id)), _read(folder, outcome_name(change_id))
+                    change_id, fs.read(folder, pending_name(change_id)), fs.read(folder, outcome_name(change_id))
                 )
                 which = set_aside_names(ScannedChange(change_id, read.pending, read.outcome, None))
                 if not which:
                     continue  # it reads whole now, is gone, or failed for a passing reason: never moved
                 if aside is None:
-                    aside = self._folder(folder, SET_ASIDE)
-                self._move(folder, aside, change_id, which)
+                    aside = _folder(fs, folder, SET_ASIDE)
+                _move(fs, folder, aside, change_id, which)
                 moved += 1
             if aside is not None:
-                self.calls.sync(aside)
-                self.calls.sync(folder)
+                fs.sync(aside)
+                fs.sync(folder)
         except OSError as e:
             raise TrailUnavailableError(_errno_name(e)) from None
         else:
             return moved
         finally:
             if aside is not None:
-                with contextlib.suppress(OSError):
-                    os.close(aside)
-            with contextlib.suppress(OSError):
-                os.close(folder)
+                _close(fs, aside)
+            _close(fs, folder)
 
     def trim(self, workspace: str, change_ids: tuple[str, ...]) -> tuple[int, int]:
         """Delete the named changes' records and the leftover temporary files (the module's docstring, "The trim")."""
-        if sys.platform == "win32" or not valid_name(workspace):
-            return 0, 0  # BL-0407: no trail on Windows; a key outside the name rule names no folder
+        if not valid_name(workspace):
+            return 0, 0  # a key outside the name rule names no folder
+        fs = self._folders()
         try:
-            folder = self._activity(workspace, make=False)
+            folder = _activity(fs, workspace, make=False, write=True)
         except OSError as e:
             raise TrailUnavailableError(_errno_name(e)) from None
         if folder is None:
             return 0, 0
-        c = self.calls
         try:
-            names = frozenset(c.listdir(folder))
+            names = frozenset(fs.listdir(folder))
             ids = [i for i in dict.fromkeys(change_ids) if valid_change_id(i) and pending_name(i) in names]
             first = [n for i in ids for n in (outcome_name(i), marker_name(i)) if n in names]
             for name in first:
-                _remove(c, folder, name)
+                _remove(fs, folder, name)
             if first:
-                c.sync(folder)  # F-B: the outcomes' removal is durable before any pending record goes
+                fs.sync(folder)  # F-B: the outcomes' removal is durable before any pending record goes
             for i in ids:
-                _remove(c, folder, pending_name(i))
+                _remove(fs, folder, pending_name(i))
             parts = 0
             for name in sorted(n for n in names if _leftover(n)):
                 try:
-                    c.unlink(name, dir_fd=folder)
+                    fs.remove(folder, name)
                 except OSError:
                     continue  # not a file (a folder), or gone: a temporary name is no record, so no failure
                 parts += 1
             if ids or parts:
-                c.sync(folder)
+                fs.sync(folder)
         except OSError as e:
             raise TrailUnavailableError(_errno_name(e)) from None
         finally:
-            with contextlib.suppress(OSError):
-                os.close(folder)
+            _close(fs, folder)
         return len(ids), parts
 
     def set_aside_count(self, workspace: str) -> int | None:
@@ -338,162 +673,135 @@ class TrailFiles:
 
     def _aside_ids(self, workspace: str) -> frozenset[str] | None:
         """The change ids with a record in the set-aside folder (None: a folder of it cannot be opened or listed)."""
-        if sys.platform == "win32" or not valid_name(workspace):
+        if not valid_name(workspace):
             return frozenset()
+        fs = self._folders()
         try:
-            folder = self._activity(workspace, make=False)
+            folder = _activity(fs, workspace, make=False)
         except OSError:
             return None
         if folder is None:
             return frozenset()
         try:
             try:
-                aside = self.calls.open(SET_ASIDE, _folder_flags(), dir_fd=folder)
+                aside = fs.open_dir(folder, SET_ASIDE)
             except FileNotFoundError:
                 return frozenset()
             except OSError:
                 return None
             try:
-                return _held(self.calls, aside)
+                return _held(fs, aside)
             finally:
-                os.close(aside)
+                _close(fs, aside)
         finally:
-            os.close(folder)
-
-    def _folder(self, parent: int, name: str) -> int:
-        """A descriptor on the folder `name` in `parent`, made (mode 0700, synced in its parent) if missing; opened
-        `O_NOFOLLOW`, so a link or a file at the name raises `OSError`."""
-        c = self.calls
-        made = False
-        try:
-            c.mkdir(name, FOLDER_MODE, dir_fd=parent)
-            made = True
-        except FileExistsError:
-            pass
-        fd = c.open(name, _folder_flags(), dir_fd=parent)
-        if made:
-            try:
-                c.sync(parent)
-            except OSError:
-                os.close(fd)
-                raise
-        return fd
-
-    def _move(self, folder: int, aside: int, change_id: str, which: tuple[str, ...]) -> None:
-        """Move the change's files `which` names into a new folder of its own in `aside` (the module's docstring)."""
-        c = self.calls
-        for n in range(1, MAX_SET_ASIDE_TRIES + 1):
-            name = change_id if n == 1 else f"{change_id}.{n}"
-            try:
-                c.mkdir(name, FOLDER_MODE, dir_fd=aside)
-            except FileExistsError:
-                continue
-            break
-        else:
-            raise OSError(errno.EEXIST, "every set-aside name is taken")
-        target = c.open(name, _folder_flags(), dir_fd=aside)
-        try:
-            names = {
-                "pending": pending_name(change_id),
-                "outcome": outcome_name(change_id),
-                "marker": marker_name(change_id),
-            }
-            for record in (names[w] for w in which):
-                try:
-                    c.rename(record, record, src_dir_fd=folder, dst_dir_fd=target)
-                except FileNotFoundError:
-                    continue
-            c.sync(target)
-        finally:
-            os.close(target)
+            _close(fs, folder)
 
     # -- the writer ---------------------------------------------------------------------------------------------------
 
     def _create(self, workspace: str, change_id: str, name: str, data: bytes) -> None:
-        if sys.platform == "win32":
-            raise TrailUnavailableError("ENOTSUP")  # BL-0407
         if not (valid_name(workspace) and valid_change_id(change_id)):
             raise TrailUnavailableError("EINVAL")
         if len(data) > MAX_RECORD_BYTES:
             raise TrailUnavailableError("EFBIG")
+        fs = self._folders()
         try:
-            folder = self._activity(workspace, make=True)
+            folder = _activity(fs, workspace, make=True, write=True)
         except OSError as e:
             raise TrailUnavailableError(_errno_name(e)) from None
         if folder is None:  # pragma: no cover (`make=True` answers a folder or raises)
             raise TrailUnavailableError("ENOENT")
-        c = self.calls
-        part = name + PART
         try:
-            try:
-                fd = c.open(
-                    part, os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW | os.O_CLOEXEC, FILE_MODE, dir_fd=folder
-                )
-            except OSError as e:
-                raise TrailUnavailableError(_errno_name(e)) from None
-            linked = False
-            try:
-                try:
-                    view = memoryview(data)
-                    while view:
-                        view = view[c.write(fd, view) :]
-                    c.sync(fd)
-                finally:
-                    os.close(fd)
-                # the whole record appears at its name at once; an existing name refuses (`EEXIST`), untouched
-                c.link(part, name, src_dir_fd=folder, dst_dir_fd=folder, follow_symlinks=False)
-                linked = True
-                with contextlib.suppress(OSError):
-                    c.unlink(part, dir_fd=folder)
-                c.sync(folder)
-            except OSError as e:
-                with contextlib.suppress(OSError):
-                    c.unlink(part, dir_fd=folder)
-                if linked:
-                    with contextlib.suppress(OSError):
-                        c.unlink(name, dir_fd=folder)
-                raise TrailUnavailableError(_errno_name(e)) from None
+            fs.create(folder, name, data)
+        except OSError as e:
+            raise TrailUnavailableError(_errno_name(e)) from None
         finally:
-            with contextlib.suppress(OSError):
-                os.close(folder)
+            _close(fs, folder)
 
-    def _activity(self, workspace: str, *, make: bool) -> int | None:
-        """A descriptor on `local/<key>/activity/`, every name opened without following a link; made when `make`
-        (each folder made synced in its parent). None when a folder is missing and `make` is False. Raises `OSError`
-        (`AppFolderChangedError` included) otherwise."""
-        try:
-            current = self.app.open()
-        except AppFolderChangedError as e:  # raised before any folder of ours is looked for: a read reads Unreadable
-            raise OSError(e.errno or errno.ESTALE, "the app folder changed") from None
-        c = self.calls
-        held: int | None = current  # the descriptor this call must close if it does not hand it back
-        try:
-            for name in (LOCAL, workspace, ACTIVITY):
-                made = False
+
+def _activity(fs: _Folders, workspace: str, *, make: bool, write: bool = False) -> int | None:
+    """A handle on `local/<key>/activity/`, every name opened without following a link; made when `make` (each folder
+    made synced in its parent). None when a folder is missing and `make` is False. `write`: refused first where the
+    trail may not be written (`_Folders.writable`). Raises `OSError` (`AppFolderChangedError` included) otherwise."""
+    try:
+        current = fs.app()
+    except AppFolderChangedError as e:  # raised before any folder of ours is looked for: a read reads Unreadable
+        raise OSError(e.errno or errno.ESTALE, "the app folder changed") from None
+    held: int | None = current  # the handle this call must close if it does not hand it back
+    try:
+        if write:
+            fs.writable(current)
+        for name in (LOCAL, workspace, ACTIVITY):
+            made = False
+            if make:
+                try:
+                    fs.mkdir(current, name)
+                    made = True
+                except FileExistsError:
+                    pass
+            try:
+                nxt = fs.open_dir(current, name)
+            except FileNotFoundError:
                 if make:
-                    try:
-                        c.mkdir(name, FOLDER_MODE, dir_fd=current)
-                        made = True
-                    except FileExistsError:
-                        pass
-                try:
-                    nxt = c.open(name, _folder_flags(), dir_fd=current)
-                except FileNotFoundError:
-                    if make:
-                        raise
-                    return None
-                parent, current, held = current, nxt, nxt
-                try:
-                    if made:  # `O_DIRECTORY` opened only a folder; one this call made is synced in its parent
-                        c.sync(parent)
-                finally:
-                    os.close(parent)
-            held = None
-            return current
-        finally:
-            if held is not None:
-                with contextlib.suppress(OSError):
-                    os.close(held)
+                    raise
+                return None
+            parent, current, held = current, nxt, nxt
+            try:
+                if made:  # only a folder opened; one this call made is synced in its parent
+                    fs.sync(parent)
+            finally:
+                _close(fs, parent)
+        held = None
+        return current
+    finally:
+        if held is not None:
+            _close(fs, held)
+
+
+def _folder(fs: _Folders, parent: int, name: str) -> int:
+    """A handle on the folder `name` in `parent`, made (synced in its parent) if missing; a link or a file at the name
+    raises `OSError`."""
+    made = False
+    try:
+        fs.mkdir(parent, name)
+        made = True
+    except FileExistsError:
+        pass
+    h = fs.open_dir(parent, name)
+    if made:
+        try:
+            fs.sync(parent)
+        except OSError:
+            _close(fs, h)
+            raise
+    return h
+
+
+def _move(fs: _Folders, folder: int, aside: int, change_id: str, which: tuple[str, ...]) -> None:
+    """Move the change's files `which` names into a new folder of its own in `aside` (the module's docstring)."""
+    for n in range(1, MAX_SET_ASIDE_TRIES + 1):
+        name = change_id if n == 1 else f"{change_id}.{n}"
+        try:
+            fs.mkdir(aside, name)
+        except FileExistsError:
+            continue
+        break
+    else:
+        raise OSError(errno.EEXIST, "every set-aside name is taken")
+    target = fs.open_dir(aside, name)
+    try:
+        names = {
+            "pending": pending_name(change_id),
+            "outcome": outcome_name(change_id),
+            "marker": marker_name(change_id),
+        }
+        for record in (names[w] for w in which):
+            try:
+                fs.move(folder, record, target)
+            except FileNotFoundError:
+                continue
+        fs.sync(target)
+    finally:
+        _close(fs, target)
 
 
 def _changes(names: frozenset[str]) -> list[str]:
@@ -506,10 +814,10 @@ def _changes(names: frozenset[str]) -> list[str]:
     return sorted(ids)
 
 
-def _remove(calls: FileCalls, folder: int, name: str) -> None:
+def _remove(fs: _Folders, folder: int, name: str) -> None:
     """Delete one record file of a trimmed change; one gone meanwhile is no failure."""
     with contextlib.suppress(FileNotFoundError):
-        calls.unlink(name, dir_fd=folder)
+        fs.remove(folder, name)
 
 
 def _leftover(name: str) -> bool:
@@ -521,11 +829,11 @@ def _leftover(name: str) -> bool:
     return any(record.endswith(sfx) and valid_change_id(record[: -len(sfx)]) for sfx in (PENDING, OUTCOME))
 
 
-def _held(calls: FileCalls, aside: int) -> frozenset[str] | None:
-    """The change ids whose folder in `aside` (`<change_id>` or `<change_id>.<n>`, opened `O_NOFOLLOW`) holds one of the
+def _held(fs: _Folders, aside: int) -> frozenset[str] | None:
+    """The change ids whose folder in `aside` (`<change_id>` or `<change_id>.<n>`, opened as itself) holds one of the
     change's record names; other names, and a folder holding no record (a move that failed), count for nothing."""
     try:
-        names = calls.listdir(aside)
+        names = fs.listdir(aside)
     except OSError:
         return None
     held: set[str] = set()
@@ -534,17 +842,17 @@ def _held(calls: FileCalls, aside: int) -> frozenset[str] | None:
         if not valid_change_id(change_id) or (n and not n.isdecimal()):
             continue
         try:
-            sub = calls.open(name, _folder_flags(), dir_fd=aside)
+            sub = fs.open_dir(aside, name)
         except OSError as e:
             if e.errno in (errno.ENOTDIR, errno.ELOOP):
                 continue  # not a folder of ours
             return None
         try:
-            inside = calls.listdir(sub)
+            inside = fs.listdir(sub)
         except OSError:
             return None
         finally:
-            os.close(sub)
+            _close(fs, sub)
         if pending_name(change_id) in inside or outcome_name(change_id) in inside:
             held.add(change_id)
     return frozenset(held)
@@ -563,8 +871,8 @@ def _marker(folder: int, name: str) -> bool | None:
 
 def _read(folder: int, name: str) -> bytes | Unreadable | None:
     """The bytes at `name` (None: not there; `Unreadable`: damaged, or `passing` for an error that may pass; the
-    module's docstring)."""
-    if sys.platform == "win32":  # pragma: no cover (POSIX only: `read` answers no record on Windows, BL-0407)
+    module's docstring). POSIX."""
+    if sys.platform == "win32":  # pragma: no cover (POSIX only: Windows takes `_WindowsFolders.read`)
         raise NotOnWindowsError
     try:
         fd = os.open(name, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK | os.O_CLOEXEC, dir_fd=folder)

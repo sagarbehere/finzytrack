@@ -34,6 +34,10 @@ RESOLVED_CASE: Final = (
     "Windows' `resolve` gives an existing folder its own spelling, so `BUILD/` there is the ignored `build/` itself"
 )
 TRAIL_POSIX: Final = (
-    "the activity trail's files are POSIX only (S0238): on Windows the writer refuses (`TRAIL_UNAVAILABLE`, nothing "
-    "saved) until BL-0407 builds it with ADR-0069's rules; the refusal is pinned on POSIX with the platform patched"
+    "the activity trail's POSIX form (descriptors, `FileCalls`); its Windows form runs on the Windows runner in "
+    "tests/platform/test_trail_windows.py and over a model of its calls in test_trail_windows_fake.py (S0246)"
+)
+TRAIL_WINDOWS_MODEL: Final = (
+    "the model of the trail's Windows calls is built of POSIX calls; on Windows the real calls run in "
+    "tests/platform/test_trail_windows.py (S0246)"
 )
