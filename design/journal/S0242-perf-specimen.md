@@ -57,8 +57,10 @@ Written on `lane/shared-fe` at base `d9b16c43` (S0241 landed; `origin/next` is m
 - **Population:** none claimed.
 - **Stated limits:** Chromium only, headless (no WebKit `longtask` or Event Timing); Event Timing's durations come in 8 ms steps, so P6's 16 covers 12-20 ms; P5 watches block 1, so it measures the visible blocks of the first page (the table draws only those), not 100 drawn rows; the step cap (20,000 wheel steps each way) ends a run that never reaches an end, there is no time limit; the load is printed, not gated; the harness still starts one (unused) sidecar per worker, so `pnpm perf` needs the backend venv like `pnpm e2e`; the dev server also serves `/perf.html` (unbuilt, not a measurement).
 
+- (orchestrator, 2026-12-05, after the fix round) P6 fails at first measurement (p95 17.2-18.0 ms; max 20.1 ms); the limit is kept; the work is BL-0422's (lane A, the Transactions grid). The perf project is not a gate, so nothing turns red.
+
 ## Verifier
-- Round 1, head `0872b0c4`: FAIL. Repros in the session scratchpad (`s0242-verifier/`). One fix round (Light tooling row: stop rule (1) and (2) findings fixed).
+- Round 1, head `0872b0c4`: FAIL (F1 Medium (a), stop rule (2); F2 Low (c), stop rule (1); F3 Low (c), below the stop rule). Repros in the session scratchpad (`s0242-verifier/`). One fix round, range `0872b0c4..055c002b` (Light tooling row); it touched no guard of real data or privacy, so no fresh round (orchestrator).
 
 | ID | Severity | Class | Disposition |
 |---|---|---|---|
@@ -69,3 +71,5 @@ Written on `lane/shared-fe` at base `d9b16c43` (S0241 landed; `origin/next` is m
 Fix round: self-mutation not run (tooling, optional; the controls above are the must-not-pass cases of the changed P6 measurement).
 
 ## Retro
+- Build ~3 h, fix ~1 h, 1 verifier round, findings 0H/1M/2L. Cheaper gate: the brief's Neighbours never listed "every listener and frame step the press runs through" for P6's work measure, the entry that would have caught F1 before the verifier. Process checks: the timer check written for this slice 1 catch (the harness's fixed clock faked frames and timers); the docs-selection scan 1 catch / 0 false positive (a function named `walk`).
+- For the owner's batch: the first perf tool exists (`pnpm perf`); a ↓ press in the transaction table costs up to 20 ms when a new row scrolls in, over the 16 ms frame; lane A owns the fix (BL-0422).
