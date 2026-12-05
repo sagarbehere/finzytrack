@@ -30,15 +30,15 @@ import { useFilters } from '../../components/app/filters/useFilters'
 import QueryState from '../../components/app/QueryState.vue'
 import DataTable from '../../components/app/table/DataTable.vue'
 import TotalsFooter from '../../components/app/table/TotalsFooter.vue'
-import type { TableBlock, TableSort } from '../../components/app/table/types'
+import type { TableSort } from '../../components/app/table/types'
 import { useQueryState } from '../../components/app/useQueryState'
 import { Button } from '../../components/ui/button'
-import { parseMoney } from '../../domain/money'
 import { TRANSACTION_FILTERS } from '../../domain/transactionFilters'
 import { useErrors } from '../errors'
 import { listQuery, totalsQuery } from './filterQuery'
+import { listBlockMaker } from './listBlocks'
 import { FOOTER_ACCOUNT, PAGED_SERVER } from './listServer'
-import { COLUMNS, HARNESS_WORKSPACE, type Posting, type Txn } from './tableSpecimen'
+import { COLUMNS, HARNESS_WORKSPACE } from './tableSpecimen'
 
 const LIST = '/api/w/{ws}/ops/transactions.list' as const
 const TOTALS = '/api/w/{ws}/ops/transactions.totals' as const
@@ -69,7 +69,6 @@ const totalsParams = computed((): ReadParams<typeof TOTALS> => ({
 }))
 
 const pages = useCursorPages(api, LIST, listParams, { key: (b) => `${b.id}\u0000${b.content_hash}`, maxPages: 3 })
-type Item = NonNullable<typeof pages.items.value>[number]
 /** What the invented server last received for the list (the e2e compares it with the bar), the cursor left out. */
 const lastRead = shallowRef('none')
 // the server's record is not reactive: read it again whenever the list's rows or their read change
@@ -90,36 +89,8 @@ const totals = useQuery(
   computed(() => ({ ...readAnswerQuery(api, TOTALS, totalsParams.value), meta: { errors: 'state' as const } })),
 )
 
-const zero = parseMoney('0')
-if (zero === null) throw new TypeError('0 is not Money')
-/** A posting with no units (Beancount leaves one only on an error) is drawn as 0 in this specimen. */
-const ZERO = zero
-
-// One table block per item, made once per item object (structural sharing keeps an unchanged item's object across a
-// refetch, so its block, and its drawn row, are kept too: P3).
-const made = new WeakMap<Item, TableBlock<Txn, Posting>>()
-function blockOf(item: Item): TableBlock<Txn, Posting> {
-  const kept = made.get(item)
-  if (kept !== undefined) return kept
-  const block: TableBlock<Txn, Posting> = {
-    id: `${item.id}\u0000${item.content_hash}`,
-    block: {
-      n: Number(item.id.slice(1)) + 1,
-      date: item.date,
-      flag: item.flag ?? '',
-      payee: item.payee ?? '',
-      narration: item.narration,
-      memo: '',
-    },
-    lines: item.postings.map((p) => ({
-      account: p.account,
-      amount: p.amount ?? ZERO,
-      currency: p.commodity ?? '',
-    })),
-  }
-  made.set(item, block)
-  return block
-}
+// One table block per item object, made once per item (P3; `listBlocks.ts`, shared with the perf specimen, S0242).
+const blockOf = listBlockMaker()
 const blocks = computed(() => (pages.items.value ?? []).map(blockOf))
 const readKey = computed(() => JSON.stringify(listParams.value.query))
 

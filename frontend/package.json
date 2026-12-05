@@ -17,6 +17,7 @@
     "format:check": "prettier --check .",
     "test": "vitest run",
     "e2e": "playwright test",
+    "perf": "playwright test --config playwright.perf.config.ts",
     "knip": "knip"
   },
   "dependencies": {

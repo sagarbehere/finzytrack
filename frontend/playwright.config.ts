@@ -5,7 +5,8 @@ import { defineConfig, devices } from '@playwright/test'
 // east of UTC for the after-midnight case (review:27 §1(d); ENGINEERING.md EP-10). The gallery projects (S0198) run
 // e2e/gallery against the dev server's design gallery on its own port (the gallery is left out of the build); each
 // spec answers the dev client's WebSocket itself (the harness refuses every real one). They check what only a real
-// browser shows (toasts over a dialog).
+// browser shows (toasts over a dialog). The perf project (S0242) is not here: its own config, playwright.perf.config.ts
+// (`pnpm perf`), and the app projects ignore e2e/perf, so neither `pnpm e2e` nor a bare `playwright test` runs it.
 process.env['TZ'] = 'America/Los_Angeles'
 const west = { timezoneId: 'America/Los_Angeles', locale: 'en-US' }
 const GALLERY_PORT = 5299
@@ -17,11 +18,11 @@ export default defineConfig({
   retries: 0,
   use: { baseURL: 'http://localhost:4173' },
   projects: [
-    { name: 'chromium', testIgnore: 'gallery/**', use: { ...devices['Desktop Chrome'], ...west } },
-    { name: 'webkit', testIgnore: 'gallery/**', use: { ...devices['Desktop Safari'], ...west } },
+    { name: 'chromium', testIgnore: ['gallery/**', 'perf/**'], use: { ...devices['Desktop Chrome'], ...west } },
+    { name: 'webkit', testIgnore: ['gallery/**', 'perf/**'], use: { ...devices['Desktop Safari'], ...west } },
     {
       name: 'chromium-kolkata',
-      testIgnore: 'gallery/**',
+      testIgnore: ['gallery/**', 'perf/**'],
       use: { ...devices['Desktop Chrome'], timezoneId: 'Asia/Kolkata', locale: 'en-US' },
     },
     {
