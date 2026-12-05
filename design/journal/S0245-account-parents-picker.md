@@ -61,7 +61,7 @@ Written on `lane/shared-fe` at base `ee6f2768` (S0242 landed) after merging `nex
 
 
 ## Verifier
-- Round 1, head `58529f8d`: PASS WITH FINDINGS. The parents part held on every path (INV-15, the mutants, the merge's resolution). One fix round on the orchestrator's disposition, since F1 breaks INV-33 and the slice's own new e2e was flaky; no further review round (Light row).
+- Round 1, head `58529f8d` (the verifier's head; the fix range `58529f8d..62cce235` is one fix round, with no further review round on this Light row, on the orchestrator's disposition): PASS WITH FINDINGS. The parents part held on every path (INV-15, the mutants, the merge's resolution). One fix round on the orchestrator's disposition, since F1 breaks INV-33 and the slice's own new e2e was flaky; no further review round (Light row).
 (Severities and classes as the orchestrator relayed them; it relayed dispositions, not every rating.)
 
 | ID | Severity | Class | Disposition |
@@ -72,3 +72,7 @@ Written on `lane/shared-fe` at base `ee6f2768` (S0242 landed) after merging `nex
 
 ## Golden changes
 - `e2e/gallery/accounts.spec.ts` "Home and End…": Home now highlights `Assets (and sub-accounts)` (the list's first choice is the parent `Assets`); the old expectation was the first declared account.
+
+## Retro
+- Build about 4 h (a usage-limit stop in the middle), fix about 3 h, 1 verifier round, findings 3 (F1, D1, F2; ratings not relayed), all disposed. Cheaper gate: the Neighbours "keyboard only" entry named Home and End but not "a key pressed while Reka's open path still runs (its first-option highlight a frame later)", the entry that would have caught F1 before the verifier. Process checks: invariants 1 catch (a `\|` in a backlog cell refused by the push gate) / 0 false positive; push gate 1 catch / 0 false positive (the same); mutants 1 catch in the fix (`no-cancel-on-key`: test added) / 0 false positive; the full gallery run 1 catch (Home/End in a long list, S0241's, found at `ef6481d4`) / 0 false positive.
+- For the owner's batch: the transaction filter can now pick a parent such as "Expenses (and sub-accounts)"; a posting's account field can never offer one; End and Home in the account list now reach the real ends of a long list.
