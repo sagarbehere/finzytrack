@@ -25,12 +25,15 @@ from app.platform.trail import (
     OutcomeRecord,
     PendingRecord,
     RecordedFile,
+    ScannedChange,
     Unreadable,
     accounts_of,
+    damaged,
     decode_outcome,
     decode_pending,
     encode_outcome,
     encode_pending,
+    set_aside_names,
     valid_name,
 )
 
@@ -355,3 +358,32 @@ def test_the_largest_seq_the_codec_reads_is_below_its_bound() -> None:
     r = pending(seq=MAX_SEQ - 1)
     assert decode_pending(encode_pending(r), r.change_id) == r
     assert len(str(MAX_SEQ - 1)) == 18
+
+
+# -- S0240 round 4 (V4-1; owner, 2026-12-05: "Move only damaged records (Recommended)") -----------------------------
+
+OUT = OutcomeRecord(CID, AT, "applied", None)
+PASSING = Unreadable(passing=True)
+
+
+@pytest.mark.parametrize(
+    ("pending_record", "outcome", "is_damaged", "moved"),
+    [
+        pytest.param(pending(), OUT, False, (), id="whole"),
+        pytest.param(pending(), None, False, (), id="no outcome yet"),
+        pytest.param(Unreadable(), OUT, True, ("pending", "outcome", "marker"), id="a damaged pending record"),
+        pytest.param(Unreadable(), None, True, ("pending", "outcome", "marker"), id="a damaged pending record alone"),
+        pytest.param(pending(), Unreadable(), True, ("outcome",), id="a damaged outcome: the pending record stays"),
+        pytest.param(None, OUT, True, ("outcome", "marker"), id="an outcome alone"),
+        pytest.param(None, Unreadable(), True, ("outcome", "marker"), id="a damaged outcome alone"),
+        pytest.param(PASSING, OUT, False, (), id="a passing error at the pending record"),
+        pytest.param(pending(), PASSING, False, (), id="a passing error at the outcome"),
+        pytest.param(PASSING, Unreadable(), True, (), id="damage beside a passing error: never moved on a guess"),
+    ],
+)
+def test_what_is_damaged_and_what_the_set_aside_moves(
+    pending_record: object, outcome: object, is_damaged: bool, moved: tuple[str, ...]
+) -> None:
+    c = ScannedChange(CID, pending_record, outcome, False)  # pyright: ignore[reportArgumentType]
+    assert damaged(c) is is_damaged
+    assert set_aside_names(c) == moved
