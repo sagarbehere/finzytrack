@@ -8,7 +8,7 @@
 //   frame, as Chromium measures it);
 // - for each keydown, its timestamp to after the next frame (P6's finer in-page time);
 // - CSP violations (the specimen runs under the app's policy).
-// The controls (`burnData`, `burnKey`) make the page slow on purpose, so the perf project shows each measurement sees
+// The controls (`burnData`, `burnKey`, `burnScroll`, `burnLate`) make the page slow on purpose, so the perf project shows each measurement sees
 // a slow page.
 
 export interface PerfRecord {
@@ -17,8 +17,9 @@ export interface PerfRecord {
   readonly longTasks: { start: number; duration: number }[]
   readonly keyEvents: { start: number; duration: number }[]
   readonly keyFrames: number[]
-  /** For each keydown, the main thread's own work: its listeners (the first to the last, Vue's update included) plus
-   * the next frame from its `requestAnimationFrame` to after its paint; the wait for that frame left out. */
+  /** For each keydown, the main thread's own work: its task (the first listener to the closing one, Vue's update
+   * included) plus its next frame from the frame's start to after its paint (scroll handlers, animation-frame
+   * callbacks, style, layout, paint); the wait for that frame left out. */
   readonly keyWork: number[]
   readonly violations: string[]
 }
@@ -41,6 +42,16 @@ export function burn(ms: number): void {
   }
 }
 
+/** When the current press's task ended (its closing listener ran), or NaN. */
+let taskEnd = Number.NaN
+
+/** Adds the press task's closing listener; call it after the app has mounted (see `startRecord`). */
+export function closeKeyTask(): void {
+  window.addEventListener('keydown', () => {
+    taskEnd = performance.now()
+  })
+}
+
 /** Starts recording and exposes the record as `window.__ftPerf`. */
 export function startRecord(controls: { burnKey: number }): PerfRecord {
   const record: PerfRecord = {
@@ -60,33 +71,32 @@ export function startRecord(controls: { burnKey: number }): PerfRecord {
     for (const e of list.getEntries())
       if (e.name === 'keydown') record.keyEvents.push({ start: e.startTime, duration: e.duration })
   }).observe({ type: 'event', durationThreshold: 16, buffered: true } as PerformanceObserverInit)
-  // the first listener of a keydown (capture, on the window) and the last (bubble, on the window: after the table's,
-  // and after Vue's update, which runs in the microtasks after the table's listener)
-  let handled = 0
-  let listening = 0
+  // A press's work (P6): its task, from this first listener (capture, on the window, added before anything else) to
+  // the closing listener `closeKeyTask` adds after the app has mounted (bubble, on the window, so after every listener
+  // added at or before mount: the table's with Vue's update, the shell's `useShortcuts`); then its next frame, from the
+  // frame's own start (the `requestAnimationFrame` timestamp: before the frame's scroll steps, where the table's scroll
+  // handler and the new block's mount run, and before every animation-frame callback) to after its paint. A frame that
+  // started before the task ended counts from the task's end, so no time is counted twice.
   window.addEventListener(
     'keydown',
     (event) => {
-      listening = performance.now()
-      // NaN until the last listener runs: a press whose propagation stopped is recorded as NaN, never as another's time
-      handled = Number.NaN
+      const listening = performance.now()
+      // NaN until the closing listener runs: a press whose propagation stopped is recorded as NaN (refused by the
+      // perf project's arithmetic), never as another press's time
+      taskEnd = Number.NaN
       if (controls.burnKey > 0) burn(controls.burnKey)
       const pressed = event.timeStamp
-      requestAnimationFrame(() => {
-        const frame = performance.now()
-        const listeners = handled
+      requestAnimationFrame((frameStart) => {
+        const ended = taskEnd
         afterThisFrame(() => {
           const now = performance.now()
           record.keyFrames.push(now - pressed)
-          record.keyWork.push(listeners + (now - frame))
+          record.keyWork.push(ended - listening + (now - Math.max(frameStart, ended)))
         })
       })
     },
     { capture: true },
   )
-  window.addEventListener('keydown', () => {
-    handled = performance.now() - listening
-  })
   document.addEventListener('securitypolicyviolation', (event) => {
     record.violations.push(`${event.violatedDirective} ${event.blockedURI}`)
   })

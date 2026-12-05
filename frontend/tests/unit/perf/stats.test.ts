@@ -101,6 +101,9 @@ describe('[BL-0413] P5 and P7 pass rules', () => {
   it('P7: no long task, and only when pages both left and came back (must not pass: an unmeasured run)', () => {
     expect(p7Passes({ longTasks: [], forwardReads: 99, backwardReads: 90, heldBound: 10 })).toBe(true)
     expect(p7Passes({ longTasks: [51], forwardReads: 99, backwardReads: 90, heldBound: 10 })).toBe(false)
+    // the boundary: 10 pages read forwards after the first is 11 pages, one more than the bound holds
+    expect(p7Passes({ longTasks: [], forwardReads: 10, backwardReads: 1, heldBound: 10 })).toBe(true)
+    expect(() => p7Passes({ longTasks: [], forwardReads: 9, backwardReads: 1, heldBound: 10 })).toThrow(/not measured/)
     // pages never left (the run read fewer pages than the bound holds) or never came back
     expect(() => p7Passes({ longTasks: [], forwardReads: 5, backwardReads: 0, heldBound: 10 })).toThrow(/not measured/)
     expect(() => p7Passes({ longTasks: [], forwardReads: 99, backwardReads: 0, heldBound: 10 })).toThrow(/not measured/)

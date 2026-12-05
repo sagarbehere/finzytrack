@@ -46,7 +46,7 @@ Written on `lane/shared-fe` at base `d9b16c43` (S0241 landed; `origin/next` is m
 ## Hand-off (PROCESS.md §3 step 4; ADR-0057)
 - **Checks that accept, tag or refuse, each with its must-not-pass test:**
   - P5-P7's pass rules (`e2e/perf/stats.ts`: `p5Passes`, `p6Passes` over the presses' work, `p7Passes`; `reportedP95` for P6's Event Timing report) → `tests/unit/perf/stats.test.ts`: 11 heavy presses of 200 fail P6 (10 pass), a p95 of 16.1 ms fails (16 passes), a press with no recorded work (NaN) throws; a median of 101 ms fails P5 (100 passes); a long task over 50 ms fails P7; a run that read fewer than 10 pages forwards or none backwards throws "not measured"; no values, a NaN, a report under the threshold, more reports than presses all throw (a missing measurement is never zero).
-  - Each measurement sees a slow page → the three controls in `e2e/perf/transactions.spec.ts` (`burnData` 150 ms: P5 ≥ 150 and fails; `burnKey` 40 ms: every in-page time and every press's work ≥ 40, P6 fails, and the Event Timing report is over 16; `burnData` 80 ms: P7 sees a long task ≥ 80 ms). They ran green on the quiet runs above.
+  - Each measurement sees a slow page → the controls in `e2e/perf/transactions.spec.ts` (`burnData` 150 ms: P5 ≥ 150 and fails; `burnKey` 40 ms: every in-page time and every press's work ≥ 40, P6 fails, and the Event Timing report is over 16; fix round: `burnScroll` 40 ms in the frame's scroll steps and `burnLate` 40 ms in a window key listener added after the recorder's both fail P6; `burnData` 80 ms: P7 sees a long task ≥ 80 ms).
   - The browser's own clock → "measures with the browser's own timers" (perf project): `performance.now`, `requestAnimationFrame` and `MessageChannel` are native and 50 ms of `setTimeout` is ≥ 45 ms of `performance.now`. It failed on the first run (the fixed clock), which is how the harness problem was found.
   - The CSP → every `open()` asserts the response's `content-security-policy` equals `tauri.conf.json`'s, and `afterEach` asserts no `securitypolicyviolation` was recorded.
   - The baseline note → `stats.test.ts`: 121 against 100 is noted, 120 is not, no baseline value notes nothing; it never fails a run (only printed and annotated).
@@ -58,5 +58,14 @@ Written on `lane/shared-fe` at base `d9b16c43` (S0241 landed; `origin/next` is m
 - **Stated limits:** Chromium only, headless (no WebKit `longtask` or Event Timing); Event Timing's durations come in 8 ms steps, so P6's 16 covers 12-20 ms; P5 watches block 1, so it measures the visible blocks of the first page (the table draws only those), not 100 drawn rows; the step cap (20,000 wheel steps each way) ends a run that never reaches an end, there is no time limit; the load is printed, not gated; the harness still starts one (unused) sidecar per worker, so `pnpm perf` needs the backend venv like `pnpm e2e`; the dev server also serves `/perf.html` (unbuilt, not a measurement).
 
 ## Verifier
+- Round 1, head `0872b0c4`: FAIL. Repros in the session scratchpad (`s0242-verifier/`). One fix round (Light tooling row: stop rule (1) and (2) findings fixed).
+
+| ID | Severity | Class | Disposition |
+|---|---|---|---|
+| F1 | Medium | a | P6's work was blind to the shell's `useShortcuts` listener (added at mount, after the recorder's "last" listener) and to the next frame's scroll steps (the table's scroll handler and the new block's mount run before animation-frame callbacks); a 40 ms burn in either read ~1.5 ms. Fixed: the task closes at a listener added after mount and the frame counts from its `requestAnimationFrame` timestamp; new controls `burnScroll` and `burnLate` must fail P6 (they do). Measured correctly, P6 fails (p95 17.2-17.7 ms): reported, limit unchanged. |
+| F2 | Low | c | `test.use({ realClock: true })` in an app spec unfroze the clock while the text check passed. Fixed: the harness guard calls `checkRealClock(project, realClock)` first on every test and refuses it outside `perf` (`e2eHarness.test.ts`; `perfBuild.test.ts` holds the call). |
+| F3 | Low | c | P7's `forwardReads == heldBound` boundary untested. Fixed: `stats.test.ts` (10 passes, 9 throws). |
+
+Fix round: self-mutation not run (tooling, optional; the controls above are the must-not-pass cases of the changed P6 measurement).
 
 ## Retro

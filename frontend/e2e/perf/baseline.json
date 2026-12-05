@@ -2,7 +2,7 @@
   "about": "The perf project's baseline (S0242, BL-0413): the first values measured, by `pnpm perf` on a quiet machine. A later run prints each value beside the one here and notes one more than 20% worse; it never fails on them (P5-P7's own limits do). To move the baseline, copy a quiet run's printed values here and say why in the commit.",
   "recorded": "2026-12-05",
   "machine": "the owner's development Mac (arm64, Apple M4 Pro, 14 cores), Playwright 1.64.0 headless Chromium",
-  "load": "1-minute load 2.7 at the start of P5, 2.6 at the end of P6, 1.7 at the end of P7",
+  "load": "1-minute load 2.7 at the start of P5, 2.6 at the end of P6, 1.7 at the end of P7; the P6 work values from the S0242 fix round (the corrected measurement, verifier F1), load 3.9 to 3.3",
   "values": {
     "P5 median": 8.4,
     "P5 max": 19.5,
@@ -10,9 +10,9 @@
     "P6 in-page p50": 14.1,
     "P6 in-page p95": 21,
     "P6 in-page max": 24.9,
-    "P6 work p50": 2.1,
-    "P6 work p95": 15.7,
-    "P6 work max": 17.5,
+    "P6 work p50": 6,
+    "P6 work p95": 17.7,
+    "P6 work max": 19.3,
     "P7 longest task": 0,
     "P7 scroll ms": 86963.5
   }

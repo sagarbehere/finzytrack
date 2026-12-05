@@ -4,7 +4,9 @@
 // popup layer, toasts and key registry, as the app's shell gives a page) with one page, `PerfPage.vue`, and the
 // invented list server (`../gallery/listServer.ts`, INV-23) as the API layer's fetch, wrapped to note each list
 // answer's arrival (`record.ts`). Query: `blocks` (default 10,000), `delay` (ms per read, default 20), and the
-// controls `burnData` / `burnKey` (ms of busy wait after each list answer / in each keydown; default 0).
+// controls, ms of busy wait (default 0): `burnData` after each list answer, `burnKey` in each keydown's first
+// listener, `burnScroll` in each scroll event (the frame's scroll steps), `burnLate` in a window keydown listener added
+// after the recorder's, as the shell's own key listener is.
 import '@fontsource-variable/inter/wght.css'
 import '../theme.css'
 
@@ -20,7 +22,7 @@ import { installFoundations } from '../install'
 import { installReturnFocus } from '../returnFocus'
 import { installPlatform } from '../shell/platform'
 import PerfPage from './PerfPage.vue'
-import { burn, firstBlockDrawn, noteAnswer, startRecord } from './record'
+import { burn, closeKeyTask, firstBlockDrawn, noteAnswer, startRecord } from './record'
 
 const params = new URLSearchParams(window.location.search)
 /** A whole number from the query, within [0, max], else `fallback`. */
@@ -30,6 +32,20 @@ function knob(name: string, fallback: number, max: number): number {
 }
 const burnData = knob('burnData', 0, 1000)
 const record = startRecord({ burnKey: knob('burnKey', 0, 1000) })
+const burnScroll = knob('burnScroll', 0, 1000)
+if (burnScroll > 0)
+  document.addEventListener(
+    'scroll',
+    () => {
+      burn(burnScroll)
+    },
+    { capture: true },
+  )
+const burnLate = knob('burnLate', 0, 1000)
+if (burnLate > 0)
+  window.addEventListener('keydown', () => {
+    burn(burnLate)
+  })
 const server = createListServer({ count: knob('blocks', 10_000, 50_000), delay: knob('delay', 20, 10_000) })
 
 async function respond(input: Request): Promise<Response> {
@@ -60,4 +76,8 @@ const router = createRouter({
 })
 app.use(router)
 installReturnFocus(app, router)
-void router.push(transactions).then(() => app.mount('#app'))
+void router.push(transactions).then(() => {
+  app.mount('#app')
+  // after every listener the app adds at mount (the shell's `useShortcuts` among them)
+  closeKeyTask()
+})

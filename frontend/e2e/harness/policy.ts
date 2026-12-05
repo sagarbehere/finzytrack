@@ -99,3 +99,13 @@ export function apiForward(url: string, preview: string, backend: string): strin
   if (effectivePort(b) === OWNER_PORT) return null
   return `${b.origin}${u.pathname}${u.search}`
 }
+
+/** S0242: the only project that may keep the browser's own clock (`realClock`; playwright.perf.config.ts). */
+const REAL_CLOCK_PROJECT = 'perf'
+
+/** Refuses `realClock` in any project but the perf project, however it was set (a config's `use` or a spec's
+ * `test.use`): every other flow runs on the harness's frozen clock (EP-10). */
+export function checkRealClock(project: string, realClock: boolean): void {
+  if (realClock && project !== REAL_CLOCK_PROJECT)
+    throw new Error(`realClock is for the ${REAL_CLOCK_PROJECT} project only, not ${JSON.stringify(project)}`)
+}

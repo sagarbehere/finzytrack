@@ -332,6 +332,27 @@ test.describe('[BL-0413] the controls: a page made slow on purpose is measured a
     expect(reportedP95(reported, 20, EVENT_THRESHOLD_MS)).toBeGreaterThan(16)
   })
 
+  test("P6 sees a 40 ms wait in the frame's scroll steps (the table's scroll handler runs there)", async ({ page }) => {
+    await open(page, { blocks: 1000, delay: 0, burnScroll: 40 })
+    await expect(page.getByText('Showing 100 of 1,000')).toBeVisible()
+    await page.locator('[role="grid"] [tabindex="0"]').first().focus()
+    // 60 presses from block 1: the view scrolls on most of them once the active row reaches its bottom
+    const { work } = await pressDown(page, 60)
+    expect(nearestRank(work, 0.95)).toBeGreaterThanOrEqual(40)
+    expect(p6Passes(work)).toBe(false)
+  })
+
+  test('P6 sees a 40 ms wait in a window key listener added after the recorder (as the shell adds its own)', async ({
+    page,
+  }) => {
+    await open(page, { blocks: 1000, delay: 0, burnLate: 40 })
+    await expect(page.getByText('Showing 100 of 1,000')).toBeVisible()
+    await page.locator('[role="grid"] [tabindex="0"]').first().focus()
+    const { work } = await pressDown(page, 20)
+    expect(Math.min(...work)).toBeGreaterThanOrEqual(40)
+    expect(p6Passes(work)).toBe(false)
+  })
+
   test('P7 sees an 80 ms task after each list answer', async ({ page }) => {
     await open(page, { blocks: 1000, delay: 0, burnData: 80 })
     await expect(page.getByText('Showing 100 of 1,000')).toBeVisible()

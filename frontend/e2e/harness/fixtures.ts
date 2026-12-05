@@ -24,7 +24,7 @@ import { createInterface } from 'node:readline'
 import AxeBuilder from '@axe-core/playwright'
 import { test as base, expect, type Browser, type BrowserContext, type Page } from '@playwright/test'
 
-import { apiForward, parseReady, requestAllowed, type Run } from './policy'
+import { apiForward, checkRealClock, parseReady, requestAllowed, type Run } from './policy'
 
 export { expect }
 
@@ -227,7 +227,8 @@ export const test = base.extend<
   llm: async ({ run }, use) => use({ script: (rules) => setScript(run, rules), calls: () => llmCalls(run) }),
   problems: async ({}, use) => use([]),
   guard: [
-    async ({ context, browser, run, baseURL, problems, realClock }, use) => {
+    async ({ context, browser, run, baseURL, problems, realClock }, use, testInfo) => {
+      checkRealClock(testInfo.project.name, realClock)
       const ours = [baseURL ?? '', run.backend].filter(Boolean)
       const forward = { preview: baseURL ?? '', backend: run.backend }
       const armed = [context]

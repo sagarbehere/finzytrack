@@ -138,5 +138,10 @@ describe('[BL-0413] the perf project is kept out of pnpm e2e and a bare playwrig
       /realClock: \[false, \{ scope: 'worker', option: true \}\]/,
     )
     expect(readFileSync(join(root, 'playwright.config.ts'), 'utf8')).not.toMatch(/realClock/)
+    // and the harness refuses it in any other project, however it is set (a spec's `test.use` too; verifier F2): its
+    // guard, which runs on every test, checks it first (`checkRealClock`, tests/unit/e2eHarness.test.ts)
+    expect(readFileSync(join(root, 'e2e/harness/fixtures.ts'), 'utf8')).toMatch(
+      /use, testInfo\) => \{\n\s+checkRealClock\(testInfo\.project\.name, realClock\)/,
+    )
   })
 })
