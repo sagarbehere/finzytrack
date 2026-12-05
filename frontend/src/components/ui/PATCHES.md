@@ -119,3 +119,23 @@ The item's `data-inset` attribute is in the type gate's list (`dataInset`, `app/
 | `dropdown-menu/DropdownMenuSeparator.vue` (S0225) | `v-bind="delegatedProps"` | `v-bind="delegatedProps as DropdownMenuSeparatorProps"` |
 
 `DropdownMenuShortcut.vue` is unpatched.
+
+## combobox (S0241)
+
+The registry item `combobox` (shadcn-vue 2.9.0, `new-york-v4`). Only the parts AccountCombobox uses are copied:
+`Combobox.vue`, `ComboboxAnchor.vue`, `ComboboxEmpty.vue`, `ComboboxInput.vue`, `ComboboxItem.vue` and
+`ComboboxTrigger.vue`, with `index.ts` holding the registry's export lines for those six (the item's other files arrive
+unchanged when a later part first needs them). The popup is drawn by `components/app/accounts/AccountCombobox.vue` with
+Reka's own `ComboboxContent` and `ComboboxPortal`, so it can be sent to the popup layer (`popupLayer.ts`), as the
+dropdown menu's; its classes follow the copy's `ComboboxList`. The copy's `ComboboxViewport` is not used: Reka's
+viewport adds an inline `<style>` element, which the CSP refuses; the virtualizer's scroll element is a plain `div`.
+
+| File | Line as written by the CLI | Patched |
+|---|---|---|
+| `combobox/Combobox.vue` | `v-bind="forwarded"` | `v-bind="forwarded as ComboboxRootProps"` |
+| `combobox/ComboboxAnchor.vue`, `ComboboxItem.vue` | `v-bind="forwarded"` | `… as ComboboxAnchorProps`, `… as ComboboxItemProps` |
+| `combobox/ComboboxEmpty.vue` | `v-bind="delegatedProps"` | `v-bind="delegatedProps as ComboboxEmptyProps"` |
+| `combobox/ComboboxInput.vue` | `v-bind="{ ...$attrs, ...forwarded }"` | `v-bind="{ ...$attrs, ...(forwarded as ComboboxInputProps) }"` |
+| `combobox/ComboboxTrigger.vue` | `v-bind="forwarded"` and `tabindex="0"` | `v-bind="{ ...(forwarded as ComboboxTriggerProps), ...({ tabindex: 0 } as object) }"` (the type gate refuses `tabindex` on a Reka part; it still overrides Reka's `tabindex="-1"`, as the copy's attribute did) |
+
+`combobox/index.ts` is unpatched (the six export lines of the registry's file).

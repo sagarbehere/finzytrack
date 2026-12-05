@@ -10,6 +10,8 @@ import { afterEach, describe, expect, it, vi } from 'vitest'
 import { defineComponent, h, type VNodeChild } from 'vue'
 import { createMemoryHistory, createRouter, RouterView, type Router } from 'vue-router'
 
+import AccountCombobox from '../../../../src/components/app/accounts/AccountCombobox.vue'
+import AccountFilter from '../../../../src/components/app/filters/AccountFilter.vue'
 import DrillLink from '../../../../src/components/app/filters/DrillLink.vue'
 import FilterBar from '../../../../src/components/app/filters/FilterBar.vue'
 import { provideToday } from '../../../../src/components/app/filters/today'
@@ -35,6 +37,64 @@ const Page = component(() => {
   // (`as never`: `h` cannot infer a generic component's props)
   return () => h(FilterBar, { filters: f } as never)
 })
+/** The bar with the page's account slot (a stand-in that sets the account and asks for its chip's focus, as
+ * `AccountFilter` does) and the kinds for "Account type" (S0241). */
+const KINDS = [
+  { value: 'Kind B', label: 'Kind B' },
+  { value: 'Kind A', label: 'Kind A' },
+]
+const PageWithAccounts = component(() => {
+  filters = useFilters(TRANSACTION_FILTERS)
+  const f = filters
+  return () =>
+    h(FilterBar, { filters: f, choices: { accountType: KINDS } } as never, {
+      account: ({ focusChip }: { focusChip: (id: string) => void }) =>
+        h(
+          'button',
+          {
+            type: 'button',
+            'aria-label': 'Pick Expenses:Food',
+            onClick: () => {
+              f.set({ account: { name: 'Expenses:Food', match: 'subtree' } })
+              focusChip('account')
+            },
+          },
+          'pick',
+        ),
+    })
+})
+// AccountFilter's AccountCombobox is replaced by a stand-in with its props and event (its own tests mount it with the
+// accounts read; the bar's tests need no API)
+vi.mock('../../../../src/components/app/accounts/AccountCombobox.vue', async () => {
+  const { h } = await import('vue')
+  return {
+    // a plain options object (one `defineComponent` per file, the lint)
+    default: {
+      name: 'AccountCombobox',
+      props: {
+        ws: { type: String, required: true },
+        modelValue: { type: String, default: null },
+        label: { type: String, required: true },
+        placeholder: { type: String, default: undefined },
+        subtree: { type: Boolean, default: false },
+        openOn: { type: String, default: undefined },
+      },
+      emits: ['update:modelValue'],
+      setup: () => () => h('span', 'account field'),
+    },
+  }
+})
+
+/** The bar with the real account field (`AccountFilter`), over the stand-in combobox above. */
+const PageWithAccountField = component(() => {
+  filters = useFilters(TRANSACTION_FILTERS)
+  const f = filters
+  return () =>
+    h(FilterBar, { filters: f } as never, {
+      account: ({ focusChip }: { focusChip: (id: string) => void }) =>
+        h(AccountFilter, { filters: f, ws: WS, focusChip } as never),
+    })
+})
 const Source = component(
   () => () =>
     h(
@@ -53,6 +113,8 @@ async function setup(path: string): Promise<{ router: Router; w: VueWrapper }> {
     history: createMemoryHistory(),
     routes: [
       { path: '/w/:ws/transactions', name: 'transactions', component: Page },
+      { path: '/w/:ws/accounts-bar', name: 'accounts-bar', component: PageWithAccounts },
+      { path: '/w/:ws/account-field', name: 'account-field', component: PageWithAccountField },
       { path: '/w/:ws/dashboards', name: 'dashboards', component: Source },
     ],
   })
@@ -209,6 +271,81 @@ describe('"+ Filter"', () => {
     await flushPromises()
     expect(f().values.value.amount).toEqual({ min: '50', max: null })
     expect(w.findAll('.bg-chip').map((c) => c.text())).toContain('Amount > 50 (either sign)')
+  })
+})
+
+describe('the account slot and "Account type" (S0241)', () => {
+  it('the slot’s focusChip puts focus on the chip its pick made', async () => {
+    const { w } = await setup(`/w/${WS}/accounts-bar?period=all`)
+    await button(w, 'Pick Expenses:Food').trigger('click')
+    await flushPromises()
+    // (the focused ×'s tooltip adds its words to the chip's text)
+    const drawn = w.findAll('.bg-chip').map((c) => c.text())
+    expect(drawn).toHaveLength(1)
+    expect(drawn[0]?.startsWith('Account: Expenses:Food (and sub-accounts)')).toBe(true)
+    expect(document.activeElement?.getAttribute('aria-label')).toBe(
+      'Remove filter: Account: Expenses:Food (and sub-accounts)',
+    )
+  })
+
+  it('"+ Filter" offers "Account type" only with the page’s kinds; its form offers exactly those, and adds the chip', async () => {
+    const { w } = await setup(`/w/${WS}/accounts-bar?period=all`)
+    await button(w, 'Filter').trigger('click')
+    await flushPromises()
+    const items = [...document.querySelectorAll<HTMLButtonElement>('[role="dialog"] button')]
+    expect(items.map((b) => b.textContent.trim())).toEqual([
+      'Tag',
+      'Link',
+      'Flag',
+      'Account type',
+      'Currency',
+      'Amount',
+      'Documents',
+      'Metadata',
+      'Unbalanced only',
+    ])
+    items.find((b) => b.textContent.trim() === 'Account type')?.click()
+    await flushPromises()
+    const radios = [...document.querySelectorAll<HTMLInputElement>('[role="dialog"] input[type="radio"]')]
+    expect(radios.map((r) => r.value)).toEqual(['Kind B', 'Kind A'])
+    // nothing chosen: the form says what to do
+    document.querySelector<HTMLFormElement>('[role="dialog"] form')?.requestSubmit()
+    await flushPromises()
+    expect(document.querySelector('[role="dialog"] [role="alert"]')?.textContent).toContain('Choose an account type.')
+    radios[1]?.click()
+    document.querySelector<HTMLFormElement>('[role="dialog"] form')?.requestSubmit()
+    await flushPromises()
+    expect(f().values.value.accountType).toBe('Kind A')
+    expect(w.findAll('.bg-chip').map((c) => c.text())).toEqual(['Account type: Kind A'])
+    expect(filterInput(TRANSACTION_FILTERS, f().values.value, { today: TODAY })).toMatchObject({
+      account_kind: 'Kind A',
+    })
+  })
+
+  it('AccountFilter: "Any account" for the workspace while no account is set; a pick filters it with its sub-accounts, and the field gives way to the chip', async () => {
+    vi.useFakeTimers()
+    const { router, w } = await setup(`/w/${WS}/account-field?period=all`)
+    const field = w.findComponent(AccountCombobox)
+    expect(field.props()).toMatchObject({ ws: WS, modelValue: null, placeholder: 'Any account', subtree: true })
+    field.vm.$emit('update:modelValue', 'Expenses:Food')
+    await flushPromises()
+    expect(f().values.value.account).toEqual({ name: 'Expenses:Food', match: 'subtree' })
+    expect(w.findComponent(AccountCombobox).exists()).toBe(false)
+    vi.advanceTimersByTime(SETTLE_MS)
+    await flushPromises()
+    expect(router.currentRoute.value.query).toEqual({ period: 'all', account: 'Expenses:Food' })
+    // the chip's × brings the field back
+    await button(w, 'Remove filter: Account: Expenses:Food (and sub-accounts)').trigger('click')
+    await flushPromises()
+    expect(w.findComponent(AccountCombobox).exists()).toBe(true)
+  })
+
+  it('must not pass: "Account type" offered with no kinds (the plain bar gives none)', async () => {
+    const { w } = await setup(`/w/${WS}/transactions?period=all`)
+    await button(w, 'Filter').trigger('click')
+    await flushPromises()
+    const items = [...document.querySelectorAll('[role="dialog"] button')].map((b) => b.textContent.trim())
+    expect(items).not.toContain('Account type')
   })
 })
 

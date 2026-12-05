@@ -406,6 +406,20 @@ const unbalanced: Field<'unbalanced'> = {
   menu: { label: 'Unbalanced only', inputs: [], build: () => ({ value: true as const }) },
 }
 
+// "Account type" (S0241): v0.3's `accountType`, the kind as the server names it (ADR-0024); its form's choices are the
+// kinds the ledger's accounts have, which the page gives (`pageChoices`): the frontend lists no root name.
+const accountType: Field<'accountType'> = {
+  ...text('accountType', 'account_kind', (v) => `Account type: ${v}`),
+  menu: {
+    label: 'Account type',
+    inputs: [{ key: 'kind', label: 'Account type', kind: 'choice', pageChoices: true }],
+    build: (t) => {
+      const kind = t['kind'] ?? ''
+      return kind === '' ? { error: 'Choose an account type.' } : { value: kind }
+    },
+  },
+}
+
 const SORT_KEYS: readonly SortKey[] = ['date', 'amount', 'payee']
 const sort: Field<'sort'> = {
   id: 'sort',
@@ -462,7 +476,7 @@ export const TRANSACTION_FILTERS: FilterSchema<TxnFilters> = {
       error: 'Write a link.',
     }),
     flag,
-    text('accountType', 'account_kind', (v) => `Account type: ${v}`),
+    accountType,
     text(
       'currency',
       'currency',

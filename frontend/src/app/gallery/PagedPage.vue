@@ -13,6 +13,8 @@
 // `filters` mode the URL is the address bar's, `/dev/gallery/filters/w/<ws>/transactions?…`); "Last read:" shows the
 // list input the invented server last received (the cursor left out), which the e2e compares with the bar; `/` in the
 // table reaches the text field, Enter there the table; the empty state's "Clear filters" clears them.
+// S0241: the bar's account field (`AccountFilter`) and "+ Filter"'s "Account type" over the accounts catalog
+// (`catalog/accounts.ts`), which the invented server answers too (`?accounts=N` more accounts, `fail`, `slow`).
 import { useQuery } from '@tanstack/vue-query'
 import { computed, inject, shallowRef, useTemplateRef, watch } from 'vue'
 
@@ -20,7 +22,9 @@ import { readAnswerQuery, useApi } from '../../api/client'
 import { queryLimitsOf } from '../../api/limits'
 import type { ReadParams } from '../../api/keys'
 import { useCursorPages } from '../../api/pages'
+import { accountKinds, useAccounts } from '../../catalog/accounts'
 import EmptyState from '../../components/app/EmptyState.vue'
+import AccountFilter from '../../components/app/filters/AccountFilter.vue'
 import FilterBar from '../../components/app/filters/FilterBar.vue'
 import { useFilters } from '../../components/app/filters/useFilters'
 import QueryState from '../../components/app/QueryState.vue'
@@ -48,6 +52,11 @@ const api = useApi()
 // S0227: the filters, the sort and the drill-down's label come from the URL through the Transactions schema
 // the totals' limits are the filter inputs' (the list takes the same, plus the sort)
 const filters = useFilters(TRANSACTION_FILTERS, { limits: queryLimitsOf(TOTALS) })
+// "+ Filter"'s "Account type": the kinds the ledger's accounts have (ADR-0024: never a root list of ours)
+const accounts = useAccounts(HARNESS_WORKSPACE)
+const choices = computed(() => ({
+  accountType: accountKinds(accounts.data.value ?? []).map((k) => ({ value: k, label: k })),
+}))
 const sort = computed((): TableSort => filters.applied.value.sort)
 const account = computed(() => filters.applied.value.account ?? null)
 const listParams = computed((): ReadParams<typeof LIST> => ({
@@ -143,7 +152,11 @@ function clearFilters(): void {
 <template>
   <div class="flex min-h-0 flex-1 flex-col gap-3 px-8 py-6">
     <h1 tabindex="-1" class="text-page-title tracking-title font-bold">Transactions</h1>
-    <FilterBar ref="bar" :filters="filters" @submit="toTable" />
+    <FilterBar ref="bar" :filters="filters" :choices="choices" @submit="toTable">
+      <template #account="{ focusChip }">
+        <AccountFilter :filters="filters" :ws="HARNESS_WORKSPACE" :focus-chip="focusChip" />
+      </template>
+    </FilterBar>
     <div class="flex flex-wrap items-center gap-2" role="group" aria-label="The invented server">
       <Button variant="outline" size="sm" @click="changeLedger">Change the ledger</Button>
       <Button variant="outline" size="sm" @click="failNext">Fail the next page</Button>

@@ -3,7 +3,9 @@
 // visual-language §8): one row, wrapping, in this order: the drill-down's "From: <label>" chip (B.1.7: before the
 // filters; × removes only it), the period control with its range, the text field ("Payee, narration, memo,
 // metadata…", `/` from the table focuses it, Enter moves on to the table through `submit`), the account field (a
-// slot: AccountCombobox, BL-0420), one chip per other filter with × ("Remove filter: Tag #household"), "+ Filter",
+// slot: `AccountFilter`, S0241; it gets `focusChip(id)`, to put focus on a chip's × once a pick made it), one chip per
+// other filter with × ("Remove filter: Tag #household"), "+ Filter" (a form whose choices come from the ledger takes them
+// from `choices` by the field's id, and is left out while it has none: "Account type", S0241),
 // then the page's own items (the `end` slot: "Showing 100 of 4,213"). Every control is a Tab stop before the table
 // (INV-33). After a chip's ×, focus goes to the next chip's ×, else "+ Filter". It draws `useFilters`' values and asks
 // it for every change; the URL and the read follow after its pause. User text in a chip is drawn as text.
@@ -13,12 +15,23 @@ import { computed, nextTick, ref, useId } from 'vue'
 import type { Period } from '../../../domain/dates'
 import IconButton from '../IconButton.vue'
 import AddFilter from './AddFilter.vue'
+import type { MenuChoice } from '../../../domain/filters'
 import type { BarValues, MenuEntry } from './types'
 import PeriodControl from './PeriodControl.vue'
 import type { UseFilters } from './useFilters'
 
-const props = defineProps<{ filters: UseFilters<Vs>; label?: string }>()
+const props = defineProps<{
+  filters: UseFilters<Vs>
+  label?: string
+  /** The choices of the forms whose choices the page gives (`pageChoices`), by field id. */
+  choices?: Readonly<Record<string, readonly MenuChoice[]>>
+}>()
 const emit = defineEmits<{ submit: [] }>()
+defineSlots<{
+  /** The account field; `focusChip(id)` puts focus on that chip's × once it is drawn. */
+  account?: (scope: { focusChip: (id: string) => void }) => unknown
+  end?: () => unknown
+}>()
 
 const uid = useId()
 const textId = `${uid}-text`
@@ -29,7 +42,16 @@ const values = computed(() => props.filters.values.value)
 const fromChip = computed(() => props.filters.chips.value.find((c) => c.id === 'from') ?? null)
 const chips = computed(() => props.filters.chips.value.filter((c) => c.id !== 'from'))
 const entries = computed((): MenuEntry[] =>
-  props.filters.menu.value.flatMap((f) => (f.menu === undefined ? [] : [{ id: f.id, menu: f.menu }])),
+  props.filters.menu.value.flatMap((f) => {
+    const menu = f.menu
+    if (menu === undefined) return []
+    if (!menu.inputs.some((i) => i.pageChoices === true)) return [{ id: f.id, menu }]
+    const given = props.choices?.[f.id] ?? []
+    // a form whose choices the page gives is offered only while there are some (the ledger's kinds once read)
+    if (given.length === 0) return []
+    const inputs = menu.inputs.map((i) => (i.pageChoices === true ? { ...i, choices: given } : i))
+    return [{ id: f.id, menu: { ...menu, inputs } }]
+  }),
 )
 const text = ref<HTMLInputElement | null>(null)
 
@@ -56,6 +78,13 @@ function remove(id: string): void {
   void nextTick(() => {
     const el = next === undefined ? null : document.getElementById(chipButtonId(next))
     ;(el ?? document.getElementById(addId)?.querySelector('button') ?? null)?.focus()
+  })
+}
+
+/** Puts focus on the × of the chip of field `id` (after the account field's pick made it), once it is drawn. */
+function focusChip(id: string): void {
+  void nextTick(() => {
+    document.getElementById(chipButtonId(id))?.focus()
   })
 }
 
@@ -109,7 +138,7 @@ defineExpose({ focusText })
         >/</kbd
       >
     </div>
-    <slot name="account" />
+    <slot name="account" v-bind="{ focusChip }" />
     <span
       v-for="c in chips"
       :key="c.id"

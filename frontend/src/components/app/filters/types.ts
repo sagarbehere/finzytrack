@@ -14,3 +14,8 @@ export interface MenuEntry {
   readonly id: string
   readonly menu: MenuSpec<unknown>
 }
+
+/** The values the bar's account field reads and sets (S0241): an account and its match. */
+export interface AccountValues {
+  account?: { readonly name: string; readonly match: 'exact' | 'subtree' } | undefined
+}

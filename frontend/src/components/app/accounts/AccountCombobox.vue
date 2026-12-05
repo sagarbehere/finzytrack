@@ -1,0 +1,210 @@
+<script setup lang="ts">
+// The account field (S0241, BL-0420; A-transactions.md Part B, B.1.9; L9-08, L9-09, CAP-UI-PICKERS; INV-15): the
+// vendored shadcn-vue `combobox` (components/ui/combobox) on Reka's Combobox, over the accounts catalog
+// (`catalog/accounts.ts`). A button shows the account held (else the placeholder); it opens a popup with a search box
+// and the list, virtualized (Reka's `ComboboxVirtualizer`, TanStack Virtual) inside a plain scroll element: Reka's
+// `ComboboxViewport` adds an inline `<style>`, which the CSP refuses.
+// - **Existing accounts only** (INV-15): typing filters the declared accounts (`choices.ts`); the typed text is never
+//   the value, and a pick is accepted only when it is one of the options shown. With no match the list says "No account
+//   matches “xyz”." and Enter picks nothing. The first match is highlighted as one types, so Enter picks it.
+// - `openOn` (a posting's date): only the accounts open then, plus the value held, marked. Without it (a filter) every
+//   declared account, a closed one marked "closed". `subtree` (a filter): the popup says the pick includes sub-accounts.
+// - Keys (B.1.9, INV-33): Enter, Space, ↓ or Alt+↓ on the button opens it with focus in the search box; ↑/↓ move, Home
+//   and End go to the ends, Enter picks, Esc closes and focus returns to the button; Tab and Shift+Tab close it and move
+//   on from the button, as if it had never opened (the popup is drawn in the popup layer, elsewhere in the page).
+// - The catalog's read is the field's: "Loading accounts…", or "Could not read the accounts." with Try again (the
+//   query keeps its error as state, never a toast).
+// - Drawn in the popup layer of its landmark or dialog (`popupLayer.ts`, L9.M-6), in place when there is none.
+// Names are ledger text, drawn as text; a long one is cut short with the whole name as the option's title.
+import { ChevronDown } from '@lucide/vue'
+import { ComboboxContent, ComboboxPortal, ComboboxVirtualizer, type AcceptableValue } from 'reka-ui'
+import { computed, nextTick, ref, shallowRef, useId } from 'vue'
+
+import { useAccounts } from '../../../catalog/accounts'
+import type { CivilDate } from '../../../domain/brands'
+import { Button } from '../../ui/button'
+import {
+  Combobox,
+  ComboboxAnchor,
+  ComboboxEmpty,
+  ComboboxInput,
+  ComboboxItem,
+  ComboboxTrigger,
+} from '../../ui/combobox'
+import { usePopupLayer } from '../popupLayer'
+import { accountChoices, noMatchText, type ChoiceMark } from './choices'
+import { tabbableBeside } from './focusOrder'
+import HighlightFirst from './HighlightFirst.vue'
+
+const props = defineProps<{
+  /** The workspace whose accounts are offered (the route's `ws`). */
+  ws: string
+  modelValue: string | null
+  /** What the field is for, in the button's name: "Account". */
+  label: string
+  /** The button's text while no account is held. */
+  placeholder?: string
+  openOn?: CivilDate
+  /** A filter's field: the pick includes the account's sub-accounts. */
+  subtree?: boolean
+}>()
+const emit = defineEmits<{ 'update:modelValue': [name: string] }>()
+
+const accounts = useAccounts(() => props.ws)
+const open = ref(false)
+const search = ref('')
+const scroller = shallowRef<HTMLElement | null>(null)
+const trigger = shallowRef<HTMLElement | null>(null)
+const uid = useId()
+const layer = usePopupLayer()
+const target = computed(() => layer?.value ?? null)
+
+const choices = computed(() =>
+  accountChoices(accounts.data.value ?? [], {
+    search: search.value,
+    openOn: props.openOn,
+    held: props.modelValue,
+  }),
+)
+const names = computed(() => choices.value.map((c) => c.name))
+/** The list is drawn (the accounts are read): the search box controls it. */
+const listShown = computed(() => !accounts.isPending.value && !accounts.isError.value)
+const marks = computed(() => new Map<string, ChoiceMark | null>(choices.value.map((c) => [c.name, c.mark])))
+const text = computed(() => props.modelValue ?? props.placeholder ?? 'Choose an account')
+/** The popup is a dialog (it holds the search box and the list; the list inside is the listbox): Reka's listbox role
+ * and its listbox-only attributes are replaced (the content passes these on to the element it draws). */
+const AS_DIALOG = { role: 'dialog', 'aria-orientation': undefined, 'aria-multiselectable': undefined } as object
+
+function setOpen(next: boolean): void {
+  open.value = next
+  // each opening starts from an empty search
+  if (next) search.value = ''
+}
+function onPick(value: AcceptableValue): void {
+  // only an option shown is a value: never the typed text, never a name the list no longer has (INV-15)
+  if (typeof value !== 'string' || !names.value.includes(value)) return
+  emit('update:modelValue', value)
+}
+function onTriggerKey(e: KeyboardEvent): void {
+  if (e.key !== 'ArrowDown' || e.ctrlKey || e.metaKey || e.shiftKey) return
+  e.preventDefault()
+  setOpen(true)
+}
+/** Tab and Shift+Tab leave the popup as if it had never opened: focus moves on from the button. */
+function onContentKey(e: KeyboardEvent): void {
+  if (e.key !== 'Tab' || e.altKey || e.ctrlKey || e.metaKey) return
+  e.preventDefault()
+  const from = trigger.value
+  const next = from === null ? null : tabbableBeside(from, e.shiftKey ? 'before' : 'after')
+  setOpen(false)
+  void nextTick(() => {
+    ;(next ?? from)?.focus()
+  })
+}
+function onTriggerRef(el: unknown): void {
+  // the button the trigger renders (as-child): Vue gives the component; its root element is the button
+  const node = (el as { $el?: unknown } | null)?.$el ?? el
+  trigger.value = node instanceof HTMLElement ? node : null
+}
+</script>
+
+<template>
+  <Combobox
+    :model-value="props.modelValue"
+    :open="open"
+    ignore-filter
+    :reset-search-term-on-blur="false"
+    :reset-search-term-on-select="false"
+    @update:model-value="onPick"
+    @update:open="setOpen"
+  >
+    <!-- eslint-disable-next-line vuejs-accessibility/no-static-element-interactions -- delegated: ↓ on the button inside -->
+    <span class="contents" @keydown="onTriggerKey">
+      <ComboboxAnchor as-child class="w-auto">
+        <ComboboxTrigger as-child>
+          <Button
+            :ref="onTriggerRef"
+            variant="outline"
+            size="sm"
+            class="max-w-full justify-between font-normal"
+            :aria-label="`${props.label}: ${text}`"
+            aria-haspopup="dialog"
+          >
+            <span class="truncate">{{ text }}</span>
+            <ChevronDown aria-hidden="true" class="opacity-60" />
+          </Button>
+        </ComboboxTrigger>
+      </ComboboxAnchor>
+    </span>
+    <ComboboxPortal v-bind="target === null ? { disabled: true } : { to: target }">
+      <!-- A dialog that holds the search box and the list (role="listbox" on the list itself: a listbox may hold only
+           options, so Reka's role on the popup, with its listbox-only attributes, is replaced) -->
+      <ComboboxContent
+        position="popper"
+        align="start"
+        :side-offset="4"
+        :aria-label="`Choose an account (${props.label})`"
+        v-bind="AS_DIALOG"
+        class="bg-popover text-popover-foreground z-50 w-96 max-w-[calc(100vw-2rem)] overflow-hidden rounded-md border shadow-md outline-none"
+      >
+        <!-- eslint-disable-next-line vuejs-accessibility/no-static-element-interactions -- delegated: Tab from inside -->
+        <div class="contents" @keydown="onContentKey">
+          <ComboboxInput
+            v-model="search"
+            :aria-label="`Search accounts (${props.label})`"
+            :aria-controls="listShown ? `${uid}-list` : `${uid}-state`"
+            placeholder="Search accounts…"
+            :aria-describedby="props.subtree === true ? `${uid}-subtree` : undefined"
+          />
+          <p v-if="props.subtree === true" :id="`${uid}-subtree`" class="text-muted-foreground px-3 pt-2 text-xs">
+            Includes sub-accounts.
+          </p>
+          <p v-if="!listShown && !accounts.isError.value" :id="`${uid}-state`" role="status" class="px-3 py-4 text-sm">
+            Loading accounts…
+          </p>
+          <div
+            v-else-if="accounts.isError.value"
+            :id="`${uid}-state`"
+            role="alert"
+            class="flex flex-col items-start gap-2 px-3 py-3 text-sm"
+          >
+            Could not read the accounts.
+            <Button variant="outline" size="sm" @click="accounts.refetch()">Try again</Button>
+          </div>
+          <template v-else>
+            <ComboboxEmpty v-if="names.length === 0" class="px-3 py-4 text-left">
+              {{ search === '' ? 'There are no accounts to choose.' : noMatchText(search) }}
+            </ComboboxEmpty>
+            <div
+              :id="`${uid}-list`"
+              ref="scroller"
+              role="listbox"
+              aria-label="Accounts"
+              class="relative max-h-[300px] scroll-py-1 overflow-x-hidden overflow-y-auto p-1"
+            >
+              <HighlightFirst :watch-key="search" :count="names.length" :scroller="scroller">
+                <ComboboxVirtualizer
+                  v-slot="{ option }"
+                  :options="names"
+                  :estimate-size="32"
+                  :text-content="(name: AcceptableValue) => String(name).toLowerCase()"
+                >
+                  <ComboboxItem :value="option" class="w-full">
+                    <span class="min-w-0 flex-1 truncate" :title="String(option)">{{ option }}</span>
+                    <template v-if="marks.get(String(option))">
+                      <!-- read as "Assets:Old Savings, closed" -->
+                      <span class="sr-only">, </span>
+                      <span class="text-muted-foreground shrink-0 rounded border px-1 text-[11px] leading-4">{{
+                        marks.get(String(option))
+                      }}</span>
+                    </template>
+                  </ComboboxItem>
+                </ComboboxVirtualizer>
+              </HighlightFirst>
+            </div>
+          </template>
+        </div>
+      </ComboboxContent>
+    </ComboboxPortal>
+  </Combobox>
+</template>

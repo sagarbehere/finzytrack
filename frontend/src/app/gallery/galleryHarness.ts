@@ -10,7 +10,8 @@
 // (`PagedPage.vue`) and the invented list server (`listServer.ts`) as the API layer's fetch.
 // S0227: the `filters` mode (`/dev/gallery/filters/…`) is the paged mode with a web history under that base, so the
 // filter bar's URL is the address bar's and Back and Forward are the browser's, and with Dashboards' drill links
-// (`ReturnSource.vue`), for the filters and the drill-down.
+// (`ReturnSource.vue`), for the filters and the drill-down. S0241: the server answers `accounts.list` too
+// (`?accounts=N|fail|slow`).
 import { createApp, defineComponent, h } from 'vue'
 import { createMemoryHistory, createRouter, createWebHistory, type Router } from 'vue-router'
 
@@ -70,10 +71,17 @@ export async function mountHarness(
     // the invented server answers the list reads through the real API layer (`?blocks=N`, default 10,000)
     const blocks = Number.parseInt(new URLSearchParams(window.location.search).get('blocks') ?? '10000', 10)
     const delay = Number.parseInt(new URLSearchParams(window.location.search).get('delay') ?? '120', 10)
+    // S0241: `?accounts=N` adds N invented accounts (a long list); `fail`: the first accounts read fails; `slow`: it
+    // takes 4 s ("Loading accounts…")
+    const accountsParam = new URLSearchParams(window.location.search).get('accounts') ?? ''
+    const extra = Number.parseInt(accountsParam, 10)
     const server = createListServer({
       count: Math.max(0, Math.min(50_000, blocks || 0)),
       delay: Math.max(0, Math.min(10_000, delay || 0)),
+      accounts: Math.max(0, Math.min(20_000, extra || 0)),
     })
+    if (accountsParam === 'fail') server.failAccounts(1)
+    if (accountsParam === 'slow') server.accountsTake(4000)
     // `?totals=slow`: the first totals read takes 4 s (P10: the rows are drawn meanwhile); `?totals=fail`: it fails
     const totals = new URLSearchParams(window.location.search).get('totals')
     if (totals === 'slow') server.totalsTake(4000)

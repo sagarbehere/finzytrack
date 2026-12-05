@@ -1,0 +1,259 @@
+// [INV-33] [INV-15] [CAP-UI-PICKERS] [CAP-TXN-QUERY] The filter bar's account field and "Account type" in real Chromium
+// and WebKit (S0241, BL-0420; A-transactions.md Part A "Filter bar", Part B B.1.9, B.1.11 row "AccountCombobox"), on
+// the gallery's filters page (`/dev/gallery/filters/…`: the paged table and the FilterBar over the invented server,
+// which answers `accounts.list` too, with a web history). Keyboard only. "Last read:" is the list input the invented
+// server last received, so each flow checks that the read sends exactly what the bar shows. Invented data only
+// (INV-23): the invented server's accounts (`INVENTED_ACCOUNTS`), among them a closed one, one written with a combining
+// accent, CJK and right-to-left names and a very long one.
+import type { Page } from '@playwright/test'
+
+import { checkA11y, expect, test } from '../harness/fixtures'
+import { settled } from '../keys'
+
+const WS = '0123456789abcdef'
+const NOW = Date.parse('2026-12-05T03:00:00Z')
+
+async function open(page: Page, query = '', theme: 'light' | 'dark' = 'light') {
+  await page.clock.setSystemTime(NOW)
+  await page.routeWebSocket(/^ws:\/\/localhost:5299\//, () => undefined)
+  await page.goto(`/dev/gallery/filters/w/${WS}/transactions?period=all${query}&blocks=300&delay=40&theme=${theme}`)
+  await expect(page.getByRole('heading', { name: 'Transactions', level: 1 })).toBeVisible()
+}
+const read = async (page: Page): Promise<Record<string, unknown>> => {
+  const text = (await page.locator('#last-read').textContent()) ?? 'none'
+  return text === 'none' ? {} : (JSON.parse(text) as Record<string, unknown>)
+}
+const url = (page: Page) => Object.fromEntries(new URL(page.url()).searchParams)
+const chips = (page: Page) => page.getByRole('search', { name: 'Filters' }).locator('.bg-chip')
+const field = (page: Page) => page.getByRole('button', { name: 'Filter by account: Any account' })
+const searchBox = (page: Page) => page.getByRole('combobox', { name: 'Search accounts (Filter by account)' })
+const listbox = (page: Page) => page.getByRole('listbox')
+const highlighted = (page: Page) => listbox(page).locator('[role="option"][data-highlighted]')
+const textField = (page: Page) => page.getByRole('searchbox', { name: 'Search payee, narration, memo and metadata' })
+const addFilter = (page: Page) => page.getByRole('button', { name: 'Filter', exact: true })
+
+/** Tab from the text field to the account field, then Enter: the popup opens with focus in its search box. */
+async function openField(page: Page): Promise<void> {
+  await textField(page).focus()
+  await page.keyboard.press('Tab')
+  await expect(field(page)).toBeFocused()
+  await page.keyboard.press('Enter')
+  await expect(searchBox(page)).toBeFocused()
+}
+
+test.describe('[INV-33] the account field, keyboard only', () => {
+  test('Tab, Enter, type, Enter picks the first match; the chip takes the field’s place with focus on its ×', async ({
+    page,
+  }) => {
+    await open(page)
+    await openField(page)
+    await page.keyboard.type('groc')
+    await expect(highlighted(page)).toHaveText('Expenses:Food:Groceries')
+    await page.keyboard.press('Enter')
+    const remove = page.getByRole('button', {
+      name: 'Remove filter: Account: Expenses:Food:Groceries (and sub-accounts)',
+    })
+    await expect(remove).toBeFocused()
+    await expect(chips(page)).toHaveText(['Account: Expenses:Food:Groceries (and sub-accounts)'])
+    await expect(field(page)).toHaveCount(0)
+    await expect(listbox(page)).toHaveCount(0)
+    await expect.poll(() => url(page)['account']).toBe('Expenses:Food:Groceries')
+    await expect.poll(() => read(page)).toMatchObject({ account: 'Expenses:Food:Groceries', account_match: 'subtree' })
+    // × by Enter: the filter goes, the field comes back, and it opens again with an empty search
+    await page.keyboard.press('Enter')
+    await expect(chips(page)).toHaveCount(0)
+    await expect(addFilter(page)).toBeFocused()
+    await expect.poll(() => url(page)['account']).toBeUndefined()
+    await openField(page)
+    await expect(searchBox(page)).toHaveValue('')
+  })
+
+  test('↓ and Alt+↓ open it; ↑/↓ move; Esc closes with focus back on the field; nothing is picked', async ({
+    page,
+  }) => {
+    await open(page)
+    await field(page).focus()
+    await page.keyboard.press('ArrowDown')
+    await expect(searchBox(page)).toBeFocused()
+    await expect(listbox(page).getByRole('option').first()).toBeVisible()
+    // nothing typed, nothing highlighted: Enter on an untouched list picks nothing
+    await expect(highlighted(page)).toHaveCount(0)
+    await page.keyboard.press('ArrowDown')
+    await expect(highlighted(page)).toHaveCount(1)
+    const a = (await highlighted(page).textContent()) ?? ''
+    await page.keyboard.press('ArrowDown')
+    await expect(highlighted(page)).not.toHaveText(a)
+    const b = (await highlighted(page).textContent()) ?? ''
+    await page.keyboard.press('ArrowUp')
+    await expect(highlighted(page)).toHaveText(a)
+    await page.keyboard.press('ArrowDown')
+    await expect(highlighted(page)).toHaveText(b)
+    await page.keyboard.press('Escape')
+    await expect(listbox(page)).toHaveCount(0)
+    await expect(field(page)).toBeFocused()
+    await page.keyboard.press('Alt+ArrowDown')
+    await expect(searchBox(page)).toBeFocused()
+    await page.keyboard.press('Escape')
+    await expect(field(page)).toBeFocused()
+    await expect(chips(page)).toHaveCount(0)
+    expect(url(page)['account']).toBeUndefined()
+  })
+
+  test('Tab and Shift+Tab leave the open popup as if it had never opened', async ({ page }) => {
+    await open(page)
+    await openField(page)
+    await page.keyboard.type('trans')
+    await page.keyboard.press('Tab')
+    await expect(listbox(page)).toHaveCount(0)
+    await expect(addFilter(page)).toBeFocused()
+    await page.keyboard.press('Shift+Tab')
+    await expect(field(page)).toBeFocused()
+    await page.keyboard.press('Enter')
+    await expect(searchBox(page)).toBeFocused()
+    await page.keyboard.press('Shift+Tab')
+    await expect(listbox(page)).toHaveCount(0)
+    await expect(textField(page)).toBeFocused()
+    await expect(chips(page)).toHaveCount(0)
+  })
+
+  test('no match: the list says so and Enter picks nothing (INV-15)', async ({ page }) => {
+    await open(page)
+    await openField(page)
+    await page.keyboard.type('zzz')
+    await expect(page.getByText('No account matches “zzz”.')).toBeVisible()
+    await expect(listbox(page).getByRole('option')).toHaveCount(0)
+    await page.keyboard.press('Enter')
+    await expect(searchBox(page)).toBeFocused()
+    await expect(chips(page)).toHaveCount(0)
+    await page.waitForTimeout(300) // past the bar's pause: nothing was written
+    expect(url(page)['account']).toBeUndefined()
+  })
+
+  test('a closed account is listed and marked; a name with a combining accent is found from “caf\u00e9”', async ({
+    page,
+  }) => {
+    await open(page)
+    await openField(page)
+    await page.keyboard.type('savings')
+    await expect(listbox(page).getByRole('option')).toHaveText(['Assets:Old Savings, closed'])
+    for (let i = 0; i < 'savings'.length; i += 1) await page.keyboard.press('Backspace')
+    await page.keyboard.type('caf\u00e9')
+    await expect(highlighted(page)).toHaveText('Expenses:Cafe\u0301')
+    await page.keyboard.press('Enter')
+    await expect.poll(() => url(page)['account']).toBe('Expenses:Cafe\u0301')
+    await expect.poll(() => read(page)).toMatchObject({ account: 'Expenses:Cafe\u0301' })
+  })
+
+  test('a long list is virtualized: ↓ reaches far down with only a few options drawn', async ({ page }) => {
+    await open(page, '&accounts=1500')
+    await openField(page)
+    await expect(listbox(page).getByRole('option').first()).toBeVisible()
+    for (let i = 0; i < 40; i += 1) await page.keyboard.press('ArrowDown')
+    await expect(highlighted(page)).toBeInViewport()
+    expect(await listbox(page).getByRole('option').count()).toBeLessThan(80)
+    await page.keyboard.type('item 1499')
+    await expect(highlighted(page)).toHaveText('Expenses:Invented:Item 1499')
+    await page.keyboard.press('Enter')
+    await expect.poll(() => url(page)['account']).toBe('Expenses:Invented:Item 1499')
+  })
+
+  test('the accounts read failing: the popup says so with Try again, and nothing goes to the toasts', async ({
+    page,
+  }) => {
+    await open(page, '&accounts=fail')
+    await openField(page)
+    await expect(page.getByText('Could not read the accounts.')).toBeVisible()
+    await page.getByRole('button', { name: 'Try again' }).focus()
+    await page.keyboard.press('Enter')
+    await expect(listbox(page).getByRole('option').first()).toBeVisible()
+    await expect(page.locator('#recorded')).toHaveText('0')
+  })
+
+  test('the accounts read slow: the popup says it is loading', async ({ page }) => {
+    await open(page, '&accounts=slow')
+    await openField(page)
+    await expect(page.getByText('Loading accounts…')).toBeVisible()
+  })
+
+  test('"+ Filter" → "Account type" offers the ledger’s kinds; a kind by keys adds its chip and read', async ({
+    page,
+  }) => {
+    await open(page)
+    await addFilter(page).focus()
+    await page.keyboard.press('Enter')
+    const dialog = page.getByRole('dialog', { name: 'Filter' })
+    await dialog.getByRole('button', { name: 'Account type' }).focus()
+    await page.keyboard.press('Enter')
+    const radios = dialog.getByRole('radio')
+    // the kinds in the order the accounts first give them (by name): the invented server's five
+    await expect(radios).toHaveCount(5)
+    await expect(radios.first()).toBeFocused()
+    await page.keyboard.press('ArrowDown')
+    await page.keyboard.press('ArrowDown')
+    await page.keyboard.press('Enter')
+    await expect(chips(page)).toHaveText([/^Account type: /])
+    const kind = ((await chips(page).textContent()) ?? '').trim().replace('Account type: ', '')
+    await expect.poll(() => read(page)).toMatchObject({ account_kind: kind })
+    expect(url(page)['accountType']).toBe(kind)
+  })
+
+  test('a link naming an account the ledger does not have: the chip says what the link says, and it is sent', async ({
+    page,
+  }) => {
+    await open(page, '&account=Expenses%3AGone')
+    await expect(chips(page)).toHaveText(['Account: Expenses:Gone (and sub-accounts)'])
+    await expect(field(page)).toHaveCount(0)
+    await expect.poll(() => read(page)).toMatchObject({ account: 'Expenses:Gone', account_match: 'subtree' })
+  })
+
+  test('the field removed while its popup is open (Back to a link with an account): no error, the popup goes', async ({
+    page,
+  }) => {
+    await open(page, '&account=Expenses%3ATransport')
+    await page.getByRole('button', { name: 'Remove filter: Account: Expenses:Transport (and sub-accounts)' }).focus()
+    await page.keyboard.press('Enter')
+    await expect.poll(() => url(page)['account']).toBeUndefined()
+    await openField(page)
+    await page.goBack()
+    await expect(chips(page)).toHaveText(['Account: Expenses:Transport (and sub-accounts)'])
+    await expect(field(page)).toHaveCount(0)
+    await expect(listbox(page)).toHaveCount(0)
+    await expect(searchBox(page)).toHaveCount(0)
+  })
+})
+
+for (const theme of ['light', 'dark'] as const)
+  test(`axe: the account field open with a closed account listed, ${theme}`, async ({ page }) => {
+    await open(page, '', theme)
+    await openField(page)
+    await page.keyboard.type('a')
+    await expect(highlighted(page)).toHaveCount(1)
+    await settled(page)
+    await checkA11y(page)
+  })
+
+test.describe('phone width (visual-language §16, EP-31)', () => {
+  test.use({ viewport: { width: 360, height: 760 } })
+  test('keyboard only at 360 px: the popup fits the window, widens nothing, and a pick works', async ({ page }) => {
+    await open(page)
+    await expect(page.getByText(/^Showing 100 of/)).toBeVisible()
+    // the gallery page itself is wider than 360 px (its table's columns, before this slice); the popup adds nothing
+    const before = await page.evaluate(() => document.documentElement.scrollWidth)
+    await openField(page)
+    await page.keyboard.type('long-name')
+    await expect(highlighted(page)).toHaveCount(1)
+    const fit = await page.evaluate(() => {
+      const list = document.querySelector('[role="dialog"][aria-label^="Choose an account"]')
+      return {
+        right: list?.getBoundingClientRect().right ?? Infinity,
+        width: window.innerWidth,
+        scroll: document.documentElement.scrollWidth,
+      }
+    })
+    expect(fit.right).toBeLessThanOrEqual(fit.width)
+    expect(fit.scroll).toBeLessThanOrEqual(before)
+    await page.keyboard.press('Enter')
+    await expect(chips(page)).toHaveText([/^Account: Expenses:Projects:Long-Name-/])
+    await expect(page.getByRole('button', { name: /^Remove filter: Account: Expenses:Projects/ })).toBeFocused()
+  })
+})

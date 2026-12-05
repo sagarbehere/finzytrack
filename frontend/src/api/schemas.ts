@@ -23,3 +23,6 @@ export type QuitConfirmed = Schemas['QuitConfirmed']
 /** The answer of `GET /api/w/{ws}/ops/ledger.errors`: the first errors of the load and how many there are (S0204). */
 export type LedgerErrorsData = Schemas['LedgerErrorsData']
 export type LedgerErrorItem = Schemas['LedgerErrorItem']
+/** One declared account as `accounts.list` gives it (S0231, SQ1): its name (ledger text), canonical kind or null, open
+ * and close dates (S0241: the accounts catalog, `catalog/accounts.ts`). */
+export type AccountItem = Schemas['AccountItem']

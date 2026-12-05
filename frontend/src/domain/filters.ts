@@ -56,13 +56,22 @@ export interface FieldRead<V> {
 export type Raw = string | undefined | typeof INVALID
 export const INVALID: unique symbol = Symbol('invalid')
 
+/** One choice of a "+ Filter" form's `choice` input. */
+export interface MenuChoice {
+  readonly value: string
+  readonly label: string
+}
+
 /** One input of a "+ Filter" form. */
 export interface MenuInput {
   readonly key: string
   readonly label: string
   /** `choice`: one of `choices` (radio buttons); `text`: a text box. */
   readonly kind: 'text' | 'choice'
-  readonly choices?: readonly { readonly value: string; readonly label: string }[]
+  readonly choices?: readonly MenuChoice[]
+  /** The page gives the choices (they come from the ledger, such as the account kinds; S0241): the bar takes them
+   * from its `choices` by the field's id, and leaves the field out of "+ Filter" while there are none. */
+  readonly pageChoices?: boolean
   readonly placeholder?: string
   /** A decimal number is typed (the phone's keypad). */
   readonly decimal?: boolean

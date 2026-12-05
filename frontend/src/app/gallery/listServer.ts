@@ -1,17 +1,20 @@
 // An invented server for the list reads (S0226; INV-23: every transaction, account and figure here is made up): a
-// fetch function that answers `transactions.list` and `transactions.totals` as the sidecar does (shared-layer §5: the
+// fetch function that answers `transactions.list`, `transactions.totals` and (S0241) `accounts.list` as the sidecar does (shared-layer §5: the
 // envelope, `Page = {items, next_cursor, prev_cursor, total}` by transaction, both directions, `CURSOR_STALE` with its
 // `restart_cursor` when the ledger changed since a cursor was read, `CURSOR_MISMATCH` for a cursor that is not its own),
 // so the gallery's paged page and the unit tests drive the real API layer and the real adapter with no backend.
 // The cursor is `<generation>.<direction>.<sort>.<index>` (opaque to the client, as the sidecar's). The totals are fixed
 // strings: this server computes nothing (EP-23), it answers what a test expects to see drawn digit for digit.
 // Every read waits `delay` ms (0: the next task) and honours its request's abort signal, recording it.
+// S0241: `accounts.list` answers the invented accounts (`INVENTED_ACCOUNTS`: a closed one, a kind the mirror could not
+// map, names with a combining accent, CJK and right-to-left letters, an emoji and a very long name) plus `accounts`
+// generated ones, by name, `limit` at a time (or `accountsPageSize`), with the same cursor rules as the list.
 import type { InjectionKey } from 'vue'
 
 import { HARNESS_WORKSPACE } from './tableSpecimen'
 
 export interface ListRead {
-  readonly path: 'transactions.list' | 'transactions.totals'
+  readonly path: 'transactions.list' | 'transactions.totals' | 'accounts.list'
   readonly cursor: string | null
   readonly query: Readonly<Record<string, string>>
   /** Set when the read's signal aborted it before it answered. */
@@ -27,6 +30,10 @@ export interface ListServerOptions {
   delay?: number
   /** The workspace the answers name (`meta.workspace_id`). */
   workspace?: string
+  /** How many generated accounts follow the invented ones (`Expenses:Invented:Item 0001` …; S0241). */
+  accounts?: number
+  /** Accounts per page, whatever the read's `limit` asks (to test paging with few accounts). */
+  accountsPageSize?: number | undefined
 }
 
 // The answers below carry the backend's canonical root names (ADR-0024) as the sidecar sends them, so EP-23's lint on
@@ -67,6 +74,38 @@ const ACCOUNTS = [
 ]
 const CHECKING = { name: 'Assets:Bank:Checking', kind: 'Assets' }
 const RECEIVABLE = { name: 'Assets:Receivable', kind: 'Assets' }
+/** The invented declared accounts (`accounts.list`, S0241), as the mirror would give them: `kind` null for a root it
+ * could not map; `close` set for a closed one. Sorted by name when answered. */
+const INVENTED_ACCOUNTS: readonly {
+  readonly name: string
+  readonly kind: string | null
+  readonly open: string
+  readonly close: string | null
+}[] = [
+  { name: 'Assets:Bank:Checking', kind: 'Assets', open: '2020-01-01', close: null },
+  { name: 'Assets:Old Savings', kind: 'Assets', open: '2019-03-01', close: '2024-06-30' },
+  { name: 'Assets:Receivable', kind: 'Assets', open: '2020-01-01', close: null },
+  { name: 'Equity:Opening-Balances', kind: 'Equity', open: '2020-01-01', close: null },
+  { name: 'Expenses:Cafe\u0301', kind: 'Expenses', open: '2020-01-01', close: null },
+  { name: 'Expenses:Food:Bakery', kind: 'Expenses', open: '2020-01-01', close: null },
+  { name: 'Expenses:Food:Groceries', kind: 'Expenses', open: '2020-01-01', close: null },
+  { name: 'Expenses:Gifts:\u0647\u062f\u064a\u0629', kind: 'Expenses', open: '2020-01-01', close: null },
+  { name: 'Expenses:Transport', kind: 'Expenses', open: '2020-01-01', close: null },
+  { name: 'Expenses:Travel:\u6771\u4eac', kind: 'Expenses', open: '2020-01-01', close: null },
+  { name: 'Expenses:Travel:\u{1F334}Beach', kind: 'Expenses', open: '2020-01-01', close: null },
+  { name: 'Expenses:Utilities', kind: 'Expenses', open: '2020-01-01', close: null },
+  {
+    name: `Expenses:Projects:${'Long-Name-'.repeat(30)}End`,
+    kind: 'Expenses',
+    open: '2020-01-01',
+    close: null,
+  },
+  { name: 'Income:Salary', kind: 'Income', open: '2020-01-01', close: null },
+  { name: 'Liabilities:Card', kind: 'Liabilities', open: '2020-01-01', close: null },
+  { name: 'Vermoegen:Depot', kind: null, open: '2020-01-01', close: null },
+]
+/** The kind of the generated accounts (`accounts`), as the server would give it. */
+const GENERATED_KIND: string = 'Expenses'
 /* eslint-enable no-restricted-syntax */
 
 /** Transaction `i`'s amount in cents (the server's own sort key for `amount`; nothing is shown from it). */
@@ -115,7 +154,7 @@ function transaction(i: number) {
 const json = (status: number, body: unknown) =>
   new Response(JSON.stringify(body), { status, headers: { 'Content-Type': 'application/json' } })
 
-function failure(code: 'CURSOR_STALE' | 'CURSOR_MISMATCH' | 'ENGINE_STOPPED', details: object | null) {
+function failure(code: 'CURSOR_STALE' | 'CURSOR_MISMATCH' | 'ENGINE_STOPPED', details: object | null): Response {
   const status = code === 'ENGINE_STOPPED' ? 503 : 409
   return json(status, {
     error: {
@@ -146,7 +185,19 @@ export function createListServer(options: ListServerOptions) {
   let failTotals = 0
   let staleEveryRead = false
   let totalsDelay: number | null = null
+  let failAccounts = 0
+  let staleAccounts = 0
+  let accountsDelay: number | null = null
   const reads: ListRead[] = []
+  const accounts = [
+    ...INVENTED_ACCOUNTS,
+    ...Array.from({ length: Math.max(0, options.accounts ?? 0) }, (_, i) => ({
+      name: `Expenses:Invented:Item ${String(i + 1).padStart(4, '0')}`,
+      kind: GENERATED_KIND,
+      open: '2020-01-01',
+      close: null,
+    })),
+  ].sort((a, b) => (a.name < b.name ? -1 : a.name > b.name ? 1 : 0))
 
   const meta = () => ({
     request_id: 'invented-request',
@@ -206,6 +257,44 @@ export function createListServer(options: ListServerOptions) {
     })
   }
 
+  /** `accounts.list`: the accounts by name, a page of `limit` (or `accountsPageSize`) at a time, forward only (the
+   * catalog reads on from the first page); the cursor is `<generation>.accounts.<index of the page's last row>`. */
+  function accountsAnswer(query: Readonly<Record<string, string>>): Response {
+    const size = options.accountsPageSize ?? Math.max(1, Math.min(1000, Number(query['limit'] ?? '100') || 100))
+    const cursor = query['cursor'] ?? null
+    let start = 0
+    if (cursor !== null) {
+      const parts = cursor.split('.')
+      const [g, kind, at] = parts
+      const index = Number(at)
+      if (parts.length !== 3 || kind !== 'accounts' || !(index >= 0)) return failure('CURSOR_MISMATCH', null)
+      if (staleAccounts > 0) {
+        // the ledger changes between two page reads
+        staleAccounts -= 1
+        generation += 1
+      }
+      if (Number(g) !== generation || staleEveryRead)
+        return failure('CURSOR_STALE', { restart_cursor: `${String(generation)}.accounts.${at ?? ''}` })
+      start = index + 1
+    }
+    const end = Math.min(accounts.length, start + size)
+    const items = accounts.slice(start, end).map((a) => ({
+      name: a.name,
+      account_kind: a.kind,
+      open_date: a.open,
+      close_date: a.close,
+    }))
+    return json(200, {
+      data: {
+        items,
+        next_cursor: end < accounts.length ? `${String(generation)}.accounts.${String(end - 1)}` : null,
+        prev_cursor: null,
+        total: null,
+      },
+      meta: meta(),
+    })
+  }
+
   function totalsAnswer(query: Readonly<Record<string, string>>): Response {
     const account = query['account'] === undefined ? null : INVENTED_TOTALS.account
     return json(200, {
@@ -241,11 +330,27 @@ export function createListServer(options: ListServerOptions) {
   async function respond(input: Request): Promise<Response> {
     const url = new URL(input.url)
     const query = Object.fromEntries(url.searchParams.entries())
-    const op = url.pathname.endsWith('/transactions.totals') ? 'transactions.totals' : 'transactions.list'
+    const op = url.pathname.endsWith('/transactions.totals')
+      ? 'transactions.totals'
+      : url.pathname.endsWith('/accounts.list')
+        ? 'accounts.list'
+        : 'transactions.list'
     const read: ListRead = { path: op, cursor: query['cursor'] ?? null, query, aborted: false }
     reads.push(read)
-    const ms = op === 'transactions.totals' && totalsDelay !== null ? totalsDelay : (options.delay ?? 0)
+    const ms =
+      op === 'transactions.totals' && totalsDelay !== null
+        ? totalsDelay
+        : op === 'accounts.list' && accountsDelay !== null
+          ? accountsDelay
+          : (options.delay ?? 0)
     await wait(ms, input.signal, read)
+    if (op === 'accounts.list') {
+      if (failAccounts > 0) {
+        failAccounts -= 1
+        return failure('ENGINE_STOPPED', null)
+      }
+      return accountsAnswer(query)
+    }
     if (op === 'transactions.totals') {
       if (failTotals > 0) {
         failTotals -= 1
@@ -283,6 +388,22 @@ export function createListServer(options: ListServerOptions) {
     /** The totals take `ms` (null: the same as every read). */
     totalsTake(ms: number | null): void {
       totalsDelay = ms
+    },
+    /** The next `n` reads of `accounts.list` fail (`ENGINE_STOPPED`). */
+    failAccounts(n = 1): void {
+      failAccounts = n
+    },
+    /** The next `n` reads of a further accounts page find the ledger changed since the first (`CURSOR_STALE`). */
+    staleAccountPages(n = 1): void {
+      staleAccounts = n
+    },
+    /** Each accounts read takes `ms` (null: the same as every read). */
+    accountsTake(ms: number | null): void {
+      accountsDelay = ms
+    },
+    /** Every account's name, in the order the server answers them. */
+    accountNames(): string[] {
+      return accounts.map((a) => a.name)
     },
     get generation(): number {
       return generation

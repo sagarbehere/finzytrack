@@ -395,6 +395,7 @@ describe('"+ Filter": the forms (B.1.6)', () => {
     expect(menuFields(S, v).map((f) => f.id)).toEqual([
       'link',
       'flag',
+      'accountType',
       'currency',
       'amount',
       'docs',
@@ -414,6 +415,7 @@ describe('"+ Filter": the forms (B.1.6)', () => {
       ['docs', { mode: 'at_most', count: '3' }, 'At most 3 documents', { docs: 'at_most', docs_count: 3 }],
       ['meta', { key: 'store', value: 'north' }, 'Metadata store = north', { meta_key: 'store', meta_value: 'north' }],
       ['unbalanced', {}, 'Unbalanced only', { unbalanced: true }],
+      ['accountType', { kind: 'Kind X' }, 'Account type: Kind X', { account_kind: 'Kind X' }],
     ]
     for (const [id, texts, chip, sent] of built) {
       const r = field(id).build(texts)
@@ -427,6 +429,12 @@ describe('"+ Filter": the forms (B.1.6)', () => {
       // and the URL it writes reads back the same
       expect(read(writeFilters(S, v, {}) as Query).values, id).toEqual(v)
     }
+  })
+  it('"Account type" (S0241): one choice the page gives (the ledger’s kinds); the schema lists none (ADR-0024)', () => {
+    const menu = field('accountType')
+    expect(menu.label).toBe('Account type')
+    expect(menu.inputs).toEqual([{ key: 'kind', label: 'Account type', kind: 'choice', pageChoices: true }])
+    expect(menu.build({})).toEqual({ error: 'Choose an account type.' })
   })
   it('must not pass: a form that does not read gives a value', () => {
     const refused: [string, Record<string, string>][] = [
@@ -444,6 +452,8 @@ describe('"+ Filter": the forms (B.1.6)', () => {
       ['docs', { mode: 'at_least', count: '-1' }],
       ['meta', { key: 'store', value: '' }],
       ['meta', { key: 'a=b', value: 'c' }],
+      ['accountType', { kind: '' }],
+      ['accountType', {}],
     ]
     for (const [id, texts] of refused)
       expect(field(id).build(texts), `${id} ${JSON.stringify(texts)}`).toHaveProperty('error')
