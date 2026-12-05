@@ -26,8 +26,7 @@ link, a FIFO, a folder, a file over `MAX_RECORD_BYTES`, an error) that record is
 keeps is held. A change is a change id of the app's shape (a uuid7: `trail.valid_change_id`) with `.pending.json` or
 `.outcome.json`; its marker `.reviewed` is told by `lstat` (a file: reviewed; another kind or an error: cannot tell). A
 missing folder is an empty trail; a folder that is there but cannot be opened or listed is `Unreadable` (V1's rule:
-never a shorter list). Names of other shapes are not changes (Finzytrack alone writes here, ADR-0062: a stated limit). A
-record file's modification time orders a record that cannot be read.
+never a shorter list). Names of other shapes are not changes (Finzytrack alone writes here, ADR-0062: a stated limit).
 
 **Names:** the key must pass `trail.valid_name` and the change id `trail.valid_change_id` (a uuid7's shape) before any
 file call (else the write refuses and the read answers no record): no request's id names another path.
@@ -50,7 +49,6 @@ import stat
 import sys
 from collections.abc import Callable
 from dataclasses import dataclass, field
-from datetime import UTC, datetime
 from typing import Final
 
 from app.platform.adapters.app_folder import AppFolder, full_sync
@@ -150,8 +148,8 @@ class TrailFiles:
         if folder is None:
             return TrailRead(None, None)  # a folder of the three is missing: this trail holds no record
         try:
-            pending, _ = _read(folder, pending_name(change_id))
-            outcome, _ = _read(folder, outcome_name(change_id))
+            pending = _read(folder, pending_name(change_id))
+            outcome = _read(folder, outcome_name(change_id))
         finally:
             os.close(folder)
         return _decoded(change_id, pending, outcome)
@@ -173,15 +171,11 @@ class TrailFiles:
                 return Unreadable()  # never a shorter list
             kept: list[T] = []
             for change_id in _changes(names):
-                pending, at_p = (
-                    _read(folder, pending_name(change_id)) if pending_name(change_id) in names else (None, None)
-                )
-                outcome, at_o = (
-                    _read(folder, outcome_name(change_id)) if outcome_name(change_id) in names else (None, None)
-                )
+                pending = _read(folder, pending_name(change_id)) if pending_name(change_id) in names else None
+                outcome = _read(folder, outcome_name(change_id)) if outcome_name(change_id) in names else None
                 reviewed = _marker(folder, marker_name(change_id)) if marker_name(change_id) in names else False
                 read = _decoded(change_id, pending, outcome)
-                kept.append(keep(ScannedChange(change_id, read.pending, read.outcome, reviewed, at_p or at_o)))
+                kept.append(keep(ScannedChange(change_id, read.pending, read.outcome, reviewed)))
             return tuple(kept)
         finally:
             os.close(folder)
@@ -286,32 +280,20 @@ def _marker(folder: int, name: str) -> bool | None:
     return True if stat.S_ISREG(st.st_mode) else None
 
 
-def _modified(st: os.stat_result) -> datetime | None:
-    """The file's modification time, or None when it is outside the calendar (S0240 round 1, DS V-4, RT-1: a time
-    set before year 1 or after 9999 is that record's own state, never the whole list's failure)."""
-    ns = st.st_mtime_ns
-    try:
-        return datetime.fromtimestamp(ns // 1_000_000_000, UTC).replace(microsecond=(ns // 1000) % 1_000_000)
-    except (OverflowError, OSError, ValueError):
-        return None
-
-
-def _read(folder: int, name: str) -> tuple[bytes | Unreadable | None, datetime | None]:
-    """The bytes at `name` (None: not there; `Unreadable`: the module's docstring) and the file's modification time
-    when it could be read."""
+def _read(folder: int, name: str) -> bytes | Unreadable | None:
+    """The bytes at `name` (None: not there; `Unreadable`: the module's docstring)."""
     if sys.platform == "win32":  # pragma: no cover (POSIX only: `read` answers no record on Windows, BL-0407)
         raise NotOnWindowsError
     try:
         fd = os.open(name, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK | os.O_CLOEXEC, dir_fd=folder)
     except FileNotFoundError:
-        return None, None
+        return None
     except OSError:
-        return Unreadable(), None  # a link at the name (`ELOOP`), a folder we may not read: never followed
+        return Unreadable()  # a link at the name (`ELOOP`), a folder we may not read: never followed
     try:
         st = os.fstat(fd)
-        when = _modified(st)
         if not stat.S_ISREG(st.st_mode) or st.st_size > MAX_RECORD_BYTES:
-            return Unreadable(), when
+            return Unreadable()
         chunks: list[bytes] = []
         left = MAX_RECORD_BYTES + 1
         while left > 0:
@@ -321,8 +303,8 @@ def _read(folder: int, name: str) -> tuple[bytes | Unreadable | None, datetime |
             chunks.append(chunk)
             left -= len(chunk)
         data = b"".join(chunks)
-        return (Unreadable() if len(data) > MAX_RECORD_BYTES else data), when
+        return Unreadable() if len(data) > MAX_RECORD_BYTES else data
     except OSError:
-        return Unreadable(), None
+        return Unreadable()
     finally:
         os.close(fd)

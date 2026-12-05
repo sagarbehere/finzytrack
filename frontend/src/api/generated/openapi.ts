@@ -508,12 +508,15 @@ export interface components {
         };
         /**
          * ActivityRow
-         * @description One row of the list: its id (a change id, or `outside-<change id>`), its time (null: no record could be read),
-         *     and either the change or the outside row.
+         * @description One row of the list: its id (a change id, or `outside-<change id>`), its time, and either the change or the
+         *     outside row.
          */
         ActivityRow: {
-            /** At */
-            at: string | null;
+            /**
+             * At
+             * Format: date-time
+             */
+            at: string;
             change: components["schemas"]["ListedChange"] | null;
             /** Id */
             id: string;
@@ -1609,7 +1612,7 @@ export interface components {
         /** ErrorEnvelope */
         ErrorEnvelope: {
             /** Error */
-            error: components["schemas"]["ValidationFailedError"] | components["schemas"]["RouteNotFoundError"] | components["schemas"]["WorkspaceUnknownError"] | components["schemas"]["WorkspaceNotOpenError"] | components["schemas"]["WorkspaceNotReadyError"] | components["schemas"]["MirrorUnavailableError"] | components["schemas"]["MirrorNotUpdatedError"] | components["schemas"]["EngineQueueFullError"] | components["schemas"]["JobCancelledError"] | components["schemas"]["EngineStoppedError"] | components["schemas"]["EngineUnavailableError"] | components["schemas"]["ChangeOutcomeUnknownError"] | components["schemas"]["LedgerExternallyChangedError"] | components["schemas"]["LedgerChangingError"] | components["schemas"]["WritesPausedError"] | components["schemas"]["ChangeNotSavedError"] | components["schemas"]["AckRequiredError"] | components["schemas"]["AccountUnknownError"] | components["schemas"]["AckUnexpectedError"] | components["schemas"]["WriteRefusedUnintendedChangeError"] | components["schemas"]["WriteRefusedCheckFailedError"] | components["schemas"]["EncryptedFileNotEditableError"] | components["schemas"]["LedgerFileTooLargeError"] | components["schemas"]["PlanExpiredError"] | components["schemas"]["PlanUnknownError"] | components["schemas"]["PlanAlreadyConfirmedError"] | components["schemas"]["PreviewStaleError"] | components["schemas"]["TrailUnavailableError"] | components["schemas"]["ChangeNotFoundError"] | components["schemas"]["TrailUnreadableError"] | components["schemas"]["UnpromotedMutatorOnRealLedgerError"] | components["schemas"]["LedgerUnavailableError"] | components["schemas"]["WsConfigInvalidError"] | components["schemas"]["NewerWorkspaceError"] | components["schemas"]["RecoveryBlockedError"] | components["schemas"]["AppConfigInvalidError"] | components["schemas"]["NewerAppStateError"] | components["schemas"]["AppConfigUnreadableError"] | components["schemas"]["WorkspaceNotOpenedError"] | components["schemas"]["OpenUnderWayError"] | components["schemas"]["SwitchBrokenError"] | components["schemas"]["ConfirmationChangedError"] | components["schemas"]["CallerNotAllowedError"] | components["schemas"]["RequestTooLargeError"] | components["schemas"]["CursorStaleError"] | components["schemas"]["CursorMismatchError"] | components["schemas"]["QueryRefusedError"] | components["schemas"]["OperationUnknownError"] | components["schemas"]["AgentAccessOffError"] | components["schemas"]["AgentApplyNotYetError"] | components["schemas"]["BusyError"] | components["schemas"]["InternalError"];
+            error: components["schemas"]["ValidationFailedError"] | components["schemas"]["RouteNotFoundError"] | components["schemas"]["WorkspaceUnknownError"] | components["schemas"]["WorkspaceNotOpenError"] | components["schemas"]["WorkspaceNotReadyError"] | components["schemas"]["MirrorUnavailableError"] | components["schemas"]["MirrorNotUpdatedError"] | components["schemas"]["EngineQueueFullError"] | components["schemas"]["JobCancelledError"] | components["schemas"]["EngineStoppedError"] | components["schemas"]["EngineUnavailableError"] | components["schemas"]["ChangeOutcomeUnknownError"] | components["schemas"]["LedgerExternallyChangedError"] | components["schemas"]["LedgerChangingError"] | components["schemas"]["WritesPausedError"] | components["schemas"]["ChangeNotSavedError"] | components["schemas"]["AckRequiredError"] | components["schemas"]["AccountUnknownError"] | components["schemas"]["AckUnexpectedError"] | components["schemas"]["WriteRefusedUnintendedChangeError"] | components["schemas"]["WriteRefusedCheckFailedError"] | components["schemas"]["EncryptedFileNotEditableError"] | components["schemas"]["LedgerFileTooLargeError"] | components["schemas"]["PlanExpiredError"] | components["schemas"]["PlanUnknownError"] | components["schemas"]["PlanAlreadyConfirmedError"] | components["schemas"]["PreviewStaleError"] | components["schemas"]["TrailUnavailableError"] | components["schemas"]["ChangeNotFoundError"] | components["schemas"]["TrailUnreadableError"] | components["schemas"]["TrailRecordUnreadableError"] | components["schemas"]["UnpromotedMutatorOnRealLedgerError"] | components["schemas"]["LedgerUnavailableError"] | components["schemas"]["WsConfigInvalidError"] | components["schemas"]["NewerWorkspaceError"] | components["schemas"]["RecoveryBlockedError"] | components["schemas"]["AppConfigInvalidError"] | components["schemas"]["NewerAppStateError"] | components["schemas"]["AppConfigUnreadableError"] | components["schemas"]["WorkspaceNotOpenedError"] | components["schemas"]["OpenUnderWayError"] | components["schemas"]["SwitchBrokenError"] | components["schemas"]["ConfirmationChangedError"] | components["schemas"]["CallerNotAllowedError"] | components["schemas"]["RequestTooLargeError"] | components["schemas"]["CursorStaleError"] | components["schemas"]["CursorMismatchError"] | components["schemas"]["QueryRefusedError"] | components["schemas"]["OperationUnknownError"] | components["schemas"]["AgentAccessOffError"] | components["schemas"]["AgentApplyNotYetError"] | components["schemas"]["BusyError"] | components["schemas"]["InternalError"];
             meta: components["schemas"]["Meta"];
         };
         /**
@@ -1963,13 +1966,13 @@ export interface components {
         /**
          * ListedChange
          * @description A change as the Activity list shows it (the module's docstring): its status and the code that said "not
-         *     applied", the state of its record (`unreadable`, `missing`: then everything the record holds is null), who proposed
-         *     and applied it, why, the first lines of its net effect and how many more, how many reconciled balances it breaks
-         *     (null: its plan was not checked), how many entries it added (null: none listed), and whether a person reviewed it
-         *     (null: cannot be told).
+         *     applied", who proposed and applied it, why, the first lines of its net effect and how many more, how many
+         *     reconciled balances it breaks (null: its plan was not checked), how many entries it added (null: none listed), and
+         *     whether a person reviewed it (null: its marker cannot be told). Every record of it was read (S0240 round 2: a trail
+         *     with a record that cannot be read is `TRAIL_UNREADABLE`).
          */
         ListedChange: {
-            applier: components["schemas"]["Party"] | null;
+            applier: components["schemas"]["Party"];
             /** Breaks Reconciled */
             breaks_reconciled: number | null;
             /** Change Id */
@@ -1984,16 +1987,11 @@ export interface components {
             net_effect: components["schemas"]["RecordedDelta"][];
             /** Net Effect More */
             net_effect_more: number;
-            proposer: components["schemas"]["Party"] | null;
+            proposer: components["schemas"]["Party"];
             /** Reason */
             reason: (string & {
                 readonly __ftBrand: 'UntrustedText';
             }) | null;
-            /**
-             * Record
-             * @enum {string}
-             */
-            record: "readable" | "unreadable" | "missing";
             /** Reviewed */
             reviewed: boolean | null;
             /**
@@ -2002,9 +2000,9 @@ export interface components {
              */
             status: "queued" | "pending" | "applied" | "not_applied" | "unknown";
             /** Summary */
-            summary: (string & {
+            summary: string & {
                 readonly __ftBrand: 'UntrustedText';
-            }) | null;
+            };
         };
         /** Meta */
         Meta: {
@@ -2344,20 +2342,18 @@ export interface components {
         };
         /**
          * OutsideChange
-         * @description An "Outside change, no Undo" row (derived from the sha chain, never written): the files, the change it was found
-         *     at, and whether a change whose record cannot be read lies between (then that change may be the difference).
+         * @description An "Outside change, no Undo" row (derived from the sha chain, never written): the files, and the change it was
+         *     found at.
          */
         OutsideChange: {
             /** Files */
             files: components["schemas"]["OutsideFile"][];
             /** Next Change */
             next_change: string;
-            /** Uncertain */
-            uncertain: boolean;
         };
         /**
          * OutsideFile
-         * @description A file changed outside Finzytrack, and the change that last left it as expected.
+         * @description A file changed outside Finzytrack, and the applied change that last left it as expected.
          */
         OutsideFile: {
             /** Last Change */
@@ -3194,6 +3190,35 @@ export interface components {
             name: string;
             /** Path */
             path: string;
+        };
+        /** TrailRecordUnreadableError */
+        TrailRecordUnreadableError: {
+            /**
+             * Class
+             * @constant
+             */
+            class: "unavailable";
+            /**
+             * @description discriminator enum property added by openapi-typescript
+             * @enum {string}
+             */
+            code: "TRAIL_RECORD_UNREADABLE";
+            /** Correlation Id */
+            correlation_id: string;
+            /** Data Safe */
+            data_safe: boolean;
+            /** Details */
+            details: null;
+            /** Issues */
+            issues: components["schemas"]["Issue"][];
+            /** Message */
+            message: string;
+            /** Next Step */
+            next_step: string;
+            /** Retry After Ms */
+            retry_after_ms: number | null;
+            /** Retryable */
+            retryable: boolean;
         };
         /** TrailUnavailableError */
         TrailUnavailableError: {

@@ -71,6 +71,7 @@ class ErrorCode(StrEnum):
     TRAIL_UNAVAILABLE = "TRAIL_UNAVAILABLE"
     CHANGE_NOT_FOUND = "CHANGE_NOT_FOUND"
     TRAIL_UNREADABLE = "TRAIL_UNREADABLE"
+    TRAIL_RECORD_UNREADABLE = "TRAIL_RECORD_UNREADABLE"
     UNPROMOTED_MUTATOR_ON_REAL_LEDGER = "UNPROMOTED_MUTATOR_ON_REAL_LEDGER"
     LEDGER_UNAVAILABLE = "LEDGER_UNAVAILABLE"
     WS_CONFIG_INVALID = "WS_CONFIG_INVALID"
@@ -760,7 +761,20 @@ def specs() -> tuple[ErrorSpec, ...]:
             retryable=True,  # a descriptor or an I/O error just now may pass
             message="Finzytrack could not read its activity list.",
             data_safe=True,  # a read: nothing was written
-            next_step="Try again in a moment. If it keeps happening, restart Finzytrack.",
+            next_step="Try again in a moment. If it keeps happening, a change record in the activity folder of "
+            "Finzytrack's app data may be damaged.",
+            details=None,
+        ),
+        # S0240 round 2 (owner, 2026-12-05: "Fail closed (Recommended)"): a change is numbered from its whole trail;
+        # when a record of it cannot be read the save job refuses before the pending record, so nothing is saved
+        ErrorSpec(
+            ErrorCode.TRAIL_RECORD_UNREADABLE,
+            ErrorClass.UNAVAILABLE,
+            retryable=False,  # the plan was used: a new preview is needed
+            message="Finzytrack could not read a change record in its activity list, so it did not save this change.",
+            data_safe=True,  # refused before the pending record and the save: nothing was written
+            next_step="Preview the change again. If this keeps happening, a change record in the activity folder of "
+            "Finzytrack's app data may be damaged.",
             details=None,
         ),
         ErrorSpec(

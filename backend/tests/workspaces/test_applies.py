@@ -33,6 +33,7 @@ from app.platform.engine_jobs.scheduler import JobTicket, WorkResult
 from app.platform.errors import ChangeNotSavedDetails, EngineStoppedDetails, ErrorCode, WritesPausedDetails, error
 from app.platform.plans import Binding, BrokenBalance, PlanCaller, PlanId, PreviewHash
 from app.platform.trail import (
+    MAX_SEQ,
     OutcomeRecord,
     PendingRecord,
     ScannedChange,
@@ -128,7 +129,7 @@ class FakeTrail:
 
     def scan[T](self, workspace: str, keep: Callable[[ScannedChange], T]) -> tuple[T, ...] | Unreadable:
         ids = sorted(set(self.pending) | set(self.outcomes))
-        return tuple(keep(ScannedChange(c, *self._read(c), reviewed=False, modified=None)) for c in ids)
+        return tuple(keep(ScannedChange(c, *self._read(c), reviewed=False)) for c in ids)
 
     def _read(self, change_id: str) -> tuple[PendingRecord | Unreadable | None, OutcomeRecord | None]:
         read = self.read(W1, change_id)
@@ -549,7 +550,7 @@ def status_of(rig: ApplyRig, phase: str | None, *, rec: object = None, out: obje
         def write_pending(self, workspace: str, record: PendingRecord) -> None: ...
         def write_outcome(self, workspace: str, record: OutcomeRecord) -> None: ...
         def scan[T](self, workspace: str, keep: Callable[[ScannedChange], T]) -> tuple[T, ...] | Unreadable:
-            return (keep(ScannedChange(CID, rec, out, False, None)),)  # pyright: ignore[reportArgumentType]
+            return (keep(ScannedChange(CID, rec, out, False)),)  # pyright: ignore[reportArgumentType]
 
     s = dataclasses.replace(rig.applies, trail=Fixed(), memory=memory).status(W1, CID)
     return (s.code, None) if isinstance(s, DomainError) else (s.status, s.code)
@@ -791,9 +792,9 @@ def test_a_repeat_after_the_memory_forgot_says_not_applied_not_not_found(rig: Ap
 # -- S0240 (BL-0409): the trail's changes for `changes.list`, each with the same status rule as `changes.get` -------
 
 
-def listed_by(rig: ApplyRig, phase: str | None, *, rec: object = None, out: object = None) -> Listed:
-    """The one change of a trail holding `rec` and `out`, listed with this session's memory in `phase`; its status
-    must be `changes.get`'s for the same records (one rule, never two)."""
+def listed_by(rig: ApplyRig, phase: str | None, *, rec: object = None, out: object = None) -> tuple[Listed, ...] | str:
+    """A trail holding `rec` and `out` for one change, listed with this session's memory in `phase`: the rows, or the
+    refusal's code. A listed row's status must be `changes.get`'s for the same records (one rule, never two)."""
     memory = ChangeMemory()
     if phase is not None:
         memory.queued(W1, CID)
@@ -811,53 +812,73 @@ def listed_by(rig: ApplyRig, phase: str | None, *, rec: object = None, out: obje
         def write_pending(self, workspace: str, record: PendingRecord) -> None: ...
         def write_outcome(self, workspace: str, record: OutcomeRecord) -> None: ...
         def scan[T](self, workspace: str, keep: Callable[[ScannedChange], T]) -> tuple[T, ...] | Unreadable:
-            return (keep(ScannedChange(CID, rec, out, False, AT)),)  # pyright: ignore[reportArgumentType]
+            return (keep(ScannedChange(CID, rec, out, False)),)  # pyright: ignore[reportArgumentType]
 
     applies = dataclasses.replace(rig.applies, trail=Fixed(), memory=memory)
     rows = applies.listed(W1)
-    assert isinstance(rows, tuple), rows
-    assert len(rows) == 1
-    got = applies.status(W1, CID)
-    assert isinstance(got, ChangeStatus)
-    assert (rows[0].status, rows[0].code) == (got.status, got.code)
-    return rows[0]
+    if isinstance(rows, DomainError):
+        return rows.code
+    for row in rows:
+        got = applies.status(W1, CID)
+        assert isinstance(got, ChangeStatus)
+        assert (row.status, row.code) == (got.status, got.code)
+    return rows
 
 
 @pytest.mark.parametrize(
     ("phase", "rec", "out", "expected"),
     [
-        pytest.param("pending", REC, None, ("pending", "readable"), id="saving"),
-        pytest.param("started", REC, None, ("pending", "readable"), id="a record written meanwhile"),
-        pytest.param(None, REC, None, ("unknown", "readable"), id="a record with no outcome after a restart"),
-        pytest.param(None, Unreadable(), None, ("unknown", "unreadable"), id="a record that cannot be read"),
-        pytest.param("queued", Unreadable(), None, ("pending", "unreadable"), id="a record read while it is written"),
-        pytest.param(None, REC, Unreadable(), ("unknown", "readable"), id="an outcome that cannot be read"),
+        pytest.param("pending", REC, None, "pending", id="saving"),
+        pytest.param("started", REC, None, "pending", id="a record written meanwhile"),
+        pytest.param(None, REC, None, "unknown", id="a record with no outcome after a restart"),
+        pytest.param("ended", REC, None, "not_applied", id="ended in memory, its outcome not written"),
+        pytest.param(None, REC, OutcomeRecord(CID, AT, "applied", None), "applied", id="the outcome's"),
+        pytest.param("ended", REC, OutcomeRecord(CID, AT, "unknown", None), "unknown", id="the outcome over memory"),
+    ],
+)
+def test_each_listed_change_has_get_status(
+    rig: ApplyRig, phase: str | None, rec: object, out: object, expected: str
+) -> None:
+    rows = listed_by(rig, phase, rec=rec, out=out)
+    assert not isinstance(rows, str), rows
+    assert [r.status for r in rows] == [expected]
+
+
+@pytest.mark.parametrize(
+    ("phase", "rec", "out"),
+    [
+        pytest.param(None, Unreadable(), None, id="a pending record that cannot be read"),
+        pytest.param("pending", Unreadable(), None, id="one recorded this session that cannot be read"),
+        pytest.param(None, REC, Unreadable(), id="an outcome that cannot be read"),
+        pytest.param("ended", REC, Unreadable(), id="a torn outcome under memory"),
         pytest.param(
-            None, None, OutcomeRecord(CID, AT, "applied", None), ("applied", "missing"), id="an outcome alone"
+            None, None, OutcomeRecord(CID, AT, "applied", None), id="an outcome whose pending record is missing"
         ),
-        pytest.param("ended", REC, Unreadable(), ("not_applied", "readable"), id="memory over a torn outcome"),
-        pytest.param(None, REC, OutcomeRecord(CID, AT, "applied", None), ("applied", "readable"), id="the outcome's"),
+        pytest.param(None, None, Unreadable(), id="an outcome alone that cannot be read"),
         pytest.param(
-            None,
-            Unreadable(),
-            OutcomeRecord(CID, AT, "not_applied", "PREVIEW_STALE"),
-            ("not_applied", "unreadable"),
-            id="an outcome beside a pending record that cannot be read",
+            None, Unreadable(), OutcomeRecord(CID, AT, "not_applied", "PREVIEW_STALE"), id="beside a readable outcome"
         ),
     ],
 )
-def test_each_listed_change_has_get_status_and_its_records_state(
-    rig: ApplyRig, phase: str | None, rec: object, out: object, expected: tuple[str, str]
+def test_a_record_that_cannot_be_read_refuses_the_list_never_lists_around_it(
+    rig: ApplyRig, phase: str | None, rec: object, out: object
 ) -> None:
-    row = listed_by(rig, phase, rec=rec, out=out)
-    assert (row.status, row.record) == expected
-    assert (row.summary is None) == (expected[1] != "readable")
+    """S0240 round 2 (owner, 2026-12-05: "Fail closed (Recommended)"): replaces round 1's "an unreadable record is its
+    own row"; the list is refused, retryable."""
+    assert listed_by(rig, phase, rec=rec, out=out) == ErrorCode.TRAIL_UNREADABLE
+
+
+def test_a_pending_record_its_job_is_writing_now_is_not_listed_yet(rig: ApplyRig) -> None:
+    """Must pass beside the refusals: the job has started and not recorded it (the file may be half written); it is
+    listed once written, as a queued change is."""
+    assert listed_by(rig, "started", rec=Unreadable()) == ()
+    assert listed_by(rig, "queued", rec=Unreadable()) == ErrorCode.TRAIL_UNREADABLE  # not started: no write of ours
 
 
 def test_a_listed_change_keeps_what_activity_shows_and_finds_it_by() -> None:
-    row = listed_of(ScannedChange(CID, REC, OutcomeRecord(CID, AT, "applied", None), True, AT), None)
-    assert row is not None
-    assert (row.change_id, row.status, row.at, row.order, row.marker) == (CID, "applied", REC.at, REC.at, True)
+    row = listed_of(ScannedChange(CID, REC, OutcomeRecord(CID, AT, "applied", None), True), None)
+    assert isinstance(row, Listed)
+    assert (row.change_id, row.status, row.seq, row.marker, row.summary.at) == (CID, "applied", REC.seq, True, REC.at)
     s = row.summary
     assert s is not None
     assert (s.proposer, s.applier, s.reason, s.summary) == (REC.proposer, REC.applier, REC.reason, REC.summary)
@@ -868,22 +889,10 @@ def test_a_listed_change_keeps_what_activity_shows_and_finds_it_by() -> None:
     assert s.names_entry is None  # no entry asked for: none of its digests is held (S0240 round 1, V3)
     assert s.files == (FileChange("/L/main.bean", "a" * 64, "b" * 64),)
     unchecked = listed_of(
-        ScannedChange(CID, pending(change_id=CID, breaks_reconciled=None, entries=None), None, False, AT), None
+        ScannedChange(CID, pending(change_id=CID, breaks_reconciled=None, entries=None), None, False), None
     )
-    assert unchecked is not None
-    assert unchecked.summary is not None
+    assert isinstance(unchecked, Listed)
     assert (unchecked.summary.breaks, unchecked.summary.entries, unchecked.summary.names_entry) == (None, None, None)
-
-
-def test_the_time_of_a_change_is_its_records_else_its_outcomes_else_its_files() -> None:
-    later = datetime(2026, 12, 4, 11, 0, tzinfo=UTC)
-    outcome = OutcomeRecord(CID, later, "applied", None)
-    row = listed_of(ScannedChange(CID, Unreadable(), outcome, False, None), None)
-    assert row is not None
-    assert (row.at, row.order) == (later, later)
-    row = listed_of(ScannedChange(CID, Unreadable(), Unreadable(), False, later), None)
-    assert row is not None
-    assert (row.at, row.order) == (None, later)
 
 
 def test_a_trail_that_cannot_be_read_is_trail_unreadable(rig: ApplyRig) -> None:
@@ -919,13 +928,11 @@ def test_an_empty_trail_lists_nothing(rig: ApplyRig) -> None:
     ids=["by key digest", "by content hash", "an entry it does not name"],
 )
 def test_whether_a_change_names_the_entry_asked_for_is_told_while_it_is_read(entry: str, names: bool) -> None:
-    row = listed_of(ScannedChange(CID, REC, None, False, AT), None, entry)
-    assert row is not None
-    assert row.summary is not None
+    row = listed_of(ScannedChange(CID, REC, None, False), None, entry)
+    assert isinstance(row, Listed)
     assert row.summary.names_entry is names
-    unlisted = listed_of(ScannedChange(CID, pending(change_id=CID, entries=None), None, False, AT), None, entry)
-    assert unlisted is not None
-    assert unlisted.summary is not None
+    unlisted = listed_of(ScannedChange(CID, pending(change_id=CID, entries=None), None, False), None, entry)
+    assert isinstance(unlisted, Listed)
     assert unlisted.summary.names_entry is False  # a record that lists no entry names none
 
 
@@ -961,7 +968,7 @@ def test_a_trail_that_cannot_be_read_to_number_the_change_saves_nothing(rig: App
     p = rig.propose()
     rig.script_saved()
     out = applies.apply(W1, rig.ledger, p.plan_id, p.preview_hash, frozenset(), WINDOW)
-    assert code(out) == ErrorCode.TRAIL_UNAVAILABLE
+    assert code(out) == ErrorCode.TRAIL_RECORD_UNREADABLE
     assert rig.saves() == 0
 
 
@@ -980,5 +987,61 @@ def test_the_place_is_given_in_the_save_job_one_at_a_time(rig: ApplyRig, tmp_pat
         assert isinstance(out, Applied)
         rows = applies.listed(W1)
         assert isinstance(rows, tuple)
-        places = sorted(r.seq or 0 for r in rows)
+        places = sorted(r.seq for r in rows)
     assert places == [1, 2, 3]
+
+
+@pytest.mark.parametrize(
+    ("rec", "out"),
+    [
+        pytest.param(Unreadable(), None, id="a pending record that cannot be read"),
+        pytest.param(pending(change_id=uuid_like(90), seq=3), Unreadable(), id="an outcome that cannot be read"),
+        pytest.param(None, OutcomeRecord(uuid_like(90), AT, "applied", None), id="an outcome with no pending record"),
+    ],
+)
+def test_a_record_that_cannot_be_read_refuses_numbering_and_saves_nothing(
+    rig: ApplyRig, rec: object, out: object
+) -> None:
+    """S0240 round 2 (owner, 2026-12-05: "Fail closed (Recommended)"; R1, R2, V2-2): a change is never numbered from
+    part of its trail, which could give two changes one place: refused before its pending record, nothing saved."""
+
+    class Damaged(FakeTrail):
+        @override
+        def scan[T](self, workspace: str, keep: Callable[[ScannedChange], T]) -> tuple[T, ...] | Unreadable:
+            good = ScannedChange(uuid_like(91), pending(change_id=uuid_like(91), seq=1), None, False)
+            return (keep(good), keep(ScannedChange(uuid_like(90), rec, out, False)))  # pyright: ignore[reportArgumentType]
+
+    trail = Damaged(rig)
+    applies = dataclasses.replace(rig.applies, trail=trail)
+    p = rig.propose()
+    rig.script_saved()
+    assert code(applies.apply(W1, rig.ledger, p.plan_id, p.preview_hash, frozenset(), WINDOW)) == (
+        ErrorCode.TRAIL_RECORD_UNREADABLE
+    )
+    assert rig.saves() == 0
+    assert trail.pending == {}
+
+
+def test_r1_a_record_made_unreadable_on_disk_refuses_numbering_after_a_restart(rig: ApplyRig, tmp_path: Path) -> None:
+    """The verifier's R1 with the real trail files: a record the app may not read, a new session: refused, never
+    numbered from the rest (which would give its place again)."""
+    fresh, app, cid = applied_on_disk(rig, tmp_path)
+    record = app / "local" / W1 / "activity" / f"{cid}.pending.json"
+    record.chmod(0)
+    try:
+        p = rig.propose()
+        rig.script_saved()
+        out = fresh.apply(W1, rig.ledger, p.plan_id, p.preview_hash, frozenset(), WINDOW)
+    finally:
+        record.chmod(0o600)
+    assert code(out) == ErrorCode.TRAIL_RECORD_UNREADABLE
+    assert rig.saves() == 1  # only the first change's save
+
+
+def test_a_place_at_the_codecs_bound_refuses_the_apply(rig: ApplyRig) -> None:
+    """S0240 round 2 (RT2-1): the next place would be one the codec does not read: refused, nothing saved."""
+    rig.trail.pending[uuid_like(90)] = pending(change_id=uuid_like(90), seq=MAX_SEQ - 1)
+    p = rig.propose()
+    rig.script_saved()
+    assert code(rig.apply(p)) == ErrorCode.TRAIL_UNAVAILABLE
+    assert rig.saves() == 0

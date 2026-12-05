@@ -350,19 +350,12 @@
       },
       "ActivityRow": {
         "additionalProperties": false,
-        "description": "One row of the list: its id (a change id, or `outside-<change id>`), its time (null: no record could be read),\nand either the change or the outside row.",
+        "description": "One row of the list: its id (a change id, or `outside-<change id>`), its time, and either the change or the\noutside row.",
         "properties": {
           "at": {
-            "anyOf": [
-              {
-                "format": "date-time",
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "At"
+            "format": "date-time",
+            "title": "At",
+            "type": "string"
           },
           "change": {
             "anyOf": [
@@ -3213,6 +3206,7 @@
                 "REQUEST_TOO_LARGE": "#/components/schemas/RequestTooLargeError",
                 "ROUTE_NOT_FOUND": "#/components/schemas/RouteNotFoundError",
                 "SWITCH_BROKEN": "#/components/schemas/SwitchBrokenError",
+                "TRAIL_RECORD_UNREADABLE": "#/components/schemas/TrailRecordUnreadableError",
                 "TRAIL_UNAVAILABLE": "#/components/schemas/TrailUnavailableError",
                 "TRAIL_UNREADABLE": "#/components/schemas/TrailUnreadableError",
                 "UNPROMOTED_MUTATOR_ON_REAL_LEDGER": "#/components/schemas/UnpromotedMutatorOnRealLedgerError",
@@ -3318,6 +3312,9 @@
               },
               {
                 "$ref": "#/components/schemas/TrailUnreadableError"
+              },
+              {
+                "$ref": "#/components/schemas/TrailRecordUnreadableError"
               },
               {
                 "$ref": "#/components/schemas/UnpromotedMutatorOnRealLedgerError"
@@ -4233,17 +4230,10 @@
       },
       "ListedChange": {
         "additionalProperties": false,
-        "description": "A change as the Activity list shows it (the module's docstring): its status and the code that said \"not\napplied\", the state of its record (`unreadable`, `missing`: then everything the record holds is null), who proposed\nand applied it, why, the first lines of its net effect and how many more, how many reconciled balances it breaks\n(null: its plan was not checked), how many entries it added (null: none listed), and whether a person reviewed it\n(null: cannot be told).",
+        "description": "A change as the Activity list shows it (the module's docstring): its status and the code that said \"not\napplied\", who proposed and applied it, why, the first lines of its net effect and how many more, how many\nreconciled balances it breaks (null: its plan was not checked), how many entries it added (null: none listed), and\nwhether a person reviewed it (null: its marker cannot be told). Every record of it was read (S0240 round 2: a trail\nwith a record that cannot be read is `TRAIL_UNREADABLE`).",
         "properties": {
           "applier": {
-            "anyOf": [
-              {
-                "$ref": "#/components/schemas/Party"
-              },
-              {
-                "type": "null"
-              }
-            ]
+            "$ref": "#/components/schemas/Party"
           },
           "breaks_reconciled": {
             "anyOf": [
@@ -4295,14 +4285,7 @@
             "type": "integer"
           },
           "proposer": {
-            "anyOf": [
-              {
-                "$ref": "#/components/schemas/Party"
-              },
-              {
-                "type": "null"
-              }
-            ]
+            "$ref": "#/components/schemas/Party"
           },
           "reason": {
             "anyOf": [
@@ -4315,15 +4298,6 @@
               }
             ],
             "title": "Reason"
-          },
-          "record": {
-            "enum": [
-              "readable",
-              "unreadable",
-              "missing"
-            ],
-            "title": "Record",
-            "type": "string"
           },
           "reviewed": {
             "anyOf": [
@@ -4348,23 +4322,15 @@
             "type": "string"
           },
           "summary": {
-            "anyOf": [
-              {
-                "type": "string",
-                "x-ft-type": "UntrustedText"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Summary"
+            "title": "Summary",
+            "type": "string",
+            "x-ft-type": "UntrustedText"
           }
         },
         "required": [
           "change_id",
           "status",
           "code",
-          "record",
           "proposer",
           "applier",
           "reason",
@@ -5190,7 +5156,7 @@
       },
       "OutsideChange": {
         "additionalProperties": false,
-        "description": "An \"Outside change, no Undo\" row (derived from the sha chain, never written): the files, the change it was found\nat, and whether a change whose record cannot be read lies between (then that change may be the difference).",
+        "description": "An \"Outside change, no Undo\" row (derived from the sha chain, never written): the files, and the change it was\nfound at.",
         "properties": {
           "files": {
             "items": {
@@ -5202,23 +5168,18 @@
           "next_change": {
             "title": "Next Change",
             "type": "string"
-          },
-          "uncertain": {
-            "title": "Uncertain",
-            "type": "boolean"
           }
         },
         "required": [
           "files",
-          "next_change",
-          "uncertain"
+          "next_change"
         ],
         "title": "OutsideChange",
         "type": "object"
       },
       "OutsideFile": {
         "additionalProperties": false,
-        "description": "A file changed outside Finzytrack, and the change that last left it as expected.",
+        "description": "A file changed outside Finzytrack, and the applied change that last left it as expected.",
         "properties": {
           "last_change": {
             "title": "Last Change",
@@ -7458,6 +7419,76 @@
           "path"
         ],
         "title": "SwitchWorkspace",
+        "type": "object"
+      },
+      "TrailRecordUnreadableError": {
+        "properties": {
+          "class": {
+            "const": "unavailable",
+            "title": "Class",
+            "type": "string"
+          },
+          "code": {
+            "const": "TRAIL_RECORD_UNREADABLE",
+            "title": "Code",
+            "type": "string"
+          },
+          "correlation_id": {
+            "title": "Correlation Id",
+            "type": "string"
+          },
+          "data_safe": {
+            "title": "Data Safe",
+            "type": "boolean"
+          },
+          "details": {
+            "title": "Details",
+            "type": "null"
+          },
+          "issues": {
+            "items": {
+              "$ref": "#/components/schemas/Issue"
+            },
+            "title": "Issues",
+            "type": "array"
+          },
+          "message": {
+            "title": "Message",
+            "type": "string"
+          },
+          "next_step": {
+            "title": "Next Step",
+            "type": "string"
+          },
+          "retry_after_ms": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Retry After Ms"
+          },
+          "retryable": {
+            "title": "Retryable",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "code",
+          "class",
+          "message",
+          "data_safe",
+          "next_step",
+          "issues",
+          "retryable",
+          "retry_after_ms",
+          "details",
+          "correlation_id"
+        ],
+        "title": "TrailRecordUnreadableError",
         "type": "object"
       },
       "TrailUnavailableError": {

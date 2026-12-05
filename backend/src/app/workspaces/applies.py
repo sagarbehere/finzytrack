@@ -38,13 +38,14 @@ keep this rule: a trimmed change is "not found", never "not applied".
 
 **The list** (`WorkspaceApplies.listed`, `changes.list`; S0240, BL-0409): every change the trail's scan finds, each
 read with this session's memory and given its status by the same rule (`_status_of`, so `changes.list` and
-`changes.get` never disagree), with what Activity shows and finds it by (`Summary`). The memory is read after the
-change's records here (the scan reads them first); that cannot move a status backwards: a record read before its job
-ended reads `pending` (the job is in memory) or, once the job has ended, the memory's status; only an outcome record
-on disk is preferred to it. Every change keeps its own state when its records cannot be read (`record`: `unreadable`
-for a pending record that cannot be read, `missing` for an outcome with no pending record); a trail whose folder cannot
-be read is `TRAIL_UNREADABLE`, never an empty list. A change whose files were both gone by the time they were read is
-no longer in the trail and is not listed.
+`changes.get` never disagree), with what Activity shows and finds it by (`Summary`). **Fail closed** (S0240 round 2;
+owner, 2026-12-05: "Fail closed (Recommended)"): when a trail folder or any record cannot be read, or a pending record
+is missing beside its outcome, the list is `TRAIL_UNREADABLE` (retryable), never a list around it, and numbering a
+change (`seq`, read from the trail once per workspace per session in the save job) refuses the apply with
+`TRAIL_RECORD_UNREADABLE`, nothing saved. A pending record being written by its job right now is not listed yet.
+`changes.get` of a record that cannot be read stays `unknown` (INV-22). The memory is read after the change's records
+here; that cannot move a status backwards (a record read before its job ended reads `pending`, or the memory's status
+once it has ended; only an outcome record on disk is preferred to it).
 
 **Stated limits:** the window waits for the save (a caller that leaves does not stop it: the outcome is recorded and
 `changes.get` tells it). The memory holds the changes in flight and the last `MAX_ENDED` ended ones (ids, a status and
@@ -69,6 +70,7 @@ from app.platform.errors import ErrorCode, WritesPausedDetails, error
 from app.platform.observability.events import TRAIL_NOT_WRITTEN
 from app.platform.plans import PlanCaller, WritePlan
 from app.platform.trail import (
+    MAX_SEQ,
     OutcomeRecord,
     PendingRecord,
     RecordedFile,
@@ -98,7 +100,6 @@ __all__ = [
     "ChangeStatus",
     "FileChange",
     "Listed",
-    "RecordState",
     "Status",
     "Summary",
     "WorkspaceApplies",
@@ -131,9 +132,6 @@ class ChangeStatus:
     status: Status
     code: str | None
     record: PendingRecord | None
-
-
-type RecordState = Literal["readable", "unreadable", "missing"]
 
 
 @dataclass(frozen=True, slots=True)
@@ -169,21 +167,16 @@ class Summary:
 
 @dataclass(frozen=True, slots=True)
 class Listed:
-    """One change of the trail as `changes.list` reads it: its status by the module's rule (and the code that said
-    "not applied"), the state of its record, its time (the pending record's, else the outcome's; None when neither can
-    be read), its place in the trail (`seq`, the pending record's; None when it cannot be read), the time a change
-    with no place is ordered by (its time, else its record file's), its review marker (`ScannedChange.reviewed`), and
-    its summary when the pending record reads."""
+    """One change of the trail as `changes.list` reads it, every record of it read: its status by the module's rule
+    (and the code that said "not applied"), its place in the trail (`seq`), its review marker
+    (`ScannedChange.reviewed`) and its summary (its time is `summary.at`)."""
 
     change_id: str
     status: Status
     code: str | None
-    record: RecordState
-    at: datetime | None
-    order: datetime | None
+    seq: int
     marker: bool | None
-    summary: Summary | None
-    seq: int | None = None
+    summary: Summary
 
 
 def _summary(r: PendingRecord, entry: str | None) -> Summary:
@@ -205,27 +198,22 @@ def _summary(r: PendingRecord, entry: str | None) -> Summary:
 
 def listed_of(
     c: ScannedChange, seen: tuple[Phase, Settled | None, str | None] | None, entry: str | None = None
-) -> Listed | None:
+) -> Listed | Unreadable | None:
     """The change `c` as the list shows it, with this session's memory of it (`seen`), and whether it names `entry`
-    when one is asked for; None when neither of its records was there any more (no longer in the trail)."""
-    known = _status_of(c.change_id, seen, TrailRead(c.pending, c.outcome))
-    if known is None or (c.pending is None and c.outcome is None):
+    when one is asked for. `Unreadable` when a record of it cannot be read, or its pending record is missing beside
+    its outcome (S0240 round 2, the owner's "Fail closed": the list is refused, never answered around it). None when
+    neither record is there any more, or its pending record is being written now (its job started and has not
+    recorded it: it is listed once written, as a change still queued is)."""
+    if c.pending is None and c.outcome is None:
         return None
-    pending = c.pending if isinstance(c.pending, PendingRecord) else None
-    outcome = c.outcome if isinstance(c.outcome, OutcomeRecord) else None
-    record: RecordState = "readable" if pending is not None else "missing" if c.pending is None else "unreadable"
-    at = pending.at if pending is not None else outcome.at if outcome is not None else None
-    return Listed(
-        c.change_id,
-        known.status,
-        known.code,
-        record,
-        at,
-        at if at is not None else c.modified,
-        c.reviewed,
-        None if pending is None else _summary(pending, entry),
-        None if pending is None else pending.seq,
-    )
+    if isinstance(c.pending, Unreadable) and seen is not None and seen[0] == "started":
+        return None
+    if not isinstance(c.pending, PendingRecord) or isinstance(c.outcome, Unreadable):
+        return Unreadable()
+    known = _status_of(c.change_id, seen, TrailRead(c.pending, c.outcome))
+    if known is None:  # pragma: no cover (a pending record is there: `_status_of` always answers)
+        return Unreadable()
+    return Listed(c.change_id, known.status, known.code, c.pending.seq, c.reviewed, _summary(c.pending, entry))
 
 
 @dataclass(slots=True)
@@ -411,13 +399,13 @@ class WorkspaceApplies:
         cannot be read. Blocking file reads: a worker thread."""
         memory = self.memory
 
-        def keep(c: ScannedChange) -> Listed | None:
+        def keep(c: ScannedChange) -> Listed | Unreadable | None:
             return listed_of(c, memory.get(key, c.change_id), entry)
 
         scanned = self.trail.scan(key, keep)
-        if isinstance(scanned, Unreadable):
-            return error(ErrorCode.TRAIL_UNREADABLE)
-        return tuple(row for row in scanned if row is not None)
+        if isinstance(scanned, Unreadable) or any(isinstance(row, Unreadable) for row in scanned):
+            return error(ErrorCode.TRAIL_UNREADABLE)  # the owner's "Fail closed" (S0240 round 2)
+        return tuple(row for row in scanned if isinstance(row, Listed))
 
     def _never_started(self, key: str, plan_id: str, change_id: str) -> None:
         if self.memory.forget_if_queued(key, change_id):
@@ -470,10 +458,13 @@ class WorkspaceApplies:
             if services.published_generation(target) != plan.generation:
                 return refused(ErrorCode.PREVIEW_STALE)
             try:
-                seq = memory.next_seq(key, lambda: _highest_seq(trail, key))
+                seq = _number(memory, trail, key)
                 tag = f"{services.session}-{job}"
                 record = _pending(change_id, target, plan, applier, acknowledged, services, tag, seq)
                 trail.write_pending(key, record)
+            except TrailRecordUnreadableError:
+                ctx.log(TRAIL_NOT_WRITTEN, record="pending", errno="unreadable_record")
+                return refused(ErrorCode.TRAIL_RECORD_UNREADABLE)
             except TrailUnavailableError as e:
                 ctx.log(TRAIL_NOT_WRITTEN, record="pending", errno=e.errno_name.lower())
                 return refused(ErrorCode.TRAIL_UNAVAILABLE)
@@ -529,17 +520,34 @@ def _pending(
     )
 
 
-def _highest_seq(trail: TrailStore, key: str) -> int:
-    """The highest place a readable pending record of the workspace's trail holds (0: none); a trail that cannot be read
-    refuses the apply (`TRAIL_UNAVAILABLE`: a change is never numbered from part of its trail)."""
+def _number(memory: ChangeMemory, trail: TrailStore, key: str) -> int:
+    """The change's place in the trail (`ChangeMemory.next_seq` over `_highest_seq`); a place at `MAX_SEQ` or above (a
+    trail holding one that high) would make a record none reads, so it refuses (`TrailUnavailableError`)."""
+    seq = memory.next_seq(key, lambda: _highest_seq(trail, key))
+    if seq >= MAX_SEQ:
+        raise TrailUnavailableError("ERANGE")
+    return seq
 
-    def seq_of(c: ScannedChange) -> int:
-        return c.pending.seq if isinstance(c.pending, PendingRecord) else 0
+
+class TrailRecordUnreadableError(Exception):
+    """A record of the trail cannot be read while a change is numbered: the apply is refused (S0240 round 2)."""
+
+
+def _highest_seq(trail: TrailStore, key: str) -> int:
+    """The highest place a pending record of the workspace's trail holds (0: none). Every record must read: a folder
+    that cannot be read, a record that cannot, or an outcome whose pending record is missing raises
+    `TrailRecordUnreadableError` (S0240 round 2, the owner's "Fail closed": a change is never numbered from part of
+    its trail, which could give two changes one place)."""
+
+    def seq_of(c: ScannedChange) -> int | None:
+        if isinstance(c.outcome, Unreadable) or (c.outcome is not None and c.pending is None):
+            return None
+        return c.pending.seq if isinstance(c.pending, PendingRecord) else None if c.pending is not None else 0
 
     seqs = trail.scan(key, seq_of)
-    if isinstance(seqs, Unreadable):
-        raise TrailUnavailableError("EIO")
-    return max(seqs, default=0)
+    if isinstance(seqs, Unreadable) or any(n is None for n in seqs):
+        raise TrailRecordUnreadableError
+    return max((n for n in seqs if n is not None), default=0)
 
 
 def _settle(

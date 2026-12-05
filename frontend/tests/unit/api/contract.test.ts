@@ -79,6 +79,7 @@ describe('[S0046] the generated API types', () => {
       | 'TRAIL_UNAVAILABLE' // S0238: the activity trail's record could not be written, nothing saved
       | 'CHANGE_NOT_FOUND' // S0238 round 1: no record of a change this session did not issue here
       | 'TRAIL_UNREADABLE' // S0240: the activity trail's folder could not be opened or listed
+      | 'TRAIL_RECORD_UNREADABLE' // S0240 round 2: a change record could not be read, so nothing was saved
       | 'PLAN_EXPIRED'
       | 'PLAN_ALREADY_CONFIRMED'
       | 'PLAN_UNKNOWN'

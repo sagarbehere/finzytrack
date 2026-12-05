@@ -161,6 +161,7 @@ def test_the_codes_of_architecture_6_1_this_slice_raises_have_their_classes() ->
         "TRAIL_UNAVAILABLE": ErrorClass.UNAVAILABLE,  # S0238: the trail's pending record could not be written
         "CHANGE_NOT_FOUND": ErrorClass.NOT_FOUND,  # S0238 round 1 (F2): no record of an id not issued here
         "TRAIL_UNREADABLE": ErrorClass.UNAVAILABLE,  # S0240: the trail's folder could not be opened or listed
+        "TRAIL_RECORD_UNREADABLE": ErrorClass.UNAVAILABLE,  # S0240 round 2: a change record could not be read
         "BUSY": ErrorClass.UNAVAILABLE,
         "INTERNAL": ErrorClass.INTERNAL,
     }

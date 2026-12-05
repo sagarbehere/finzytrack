@@ -29,9 +29,9 @@
   first, a page at a time (`app.changes.activity`: the order, the filters, the derived outside rows, the keyset), each
   with its status by `changes.get`'s rule, its time, proposer → applier, why, the first `MAX_ROW_DELTAS` of its net
   effect with the count of the rest, the guard flag (how many reconciled balances it breaks; null when its plan was
-  not checked), its entries' count and `reviewed`; a change whose record cannot be read is its own row (`record`:
-  `unreadable` or `missing`, its status `unknown` unless an outcome says otherwise) under every filter; a trail that
-  cannot be read is `TRAIL_UNREADABLE`. Cursors are bound to the filters and the pinned generation as every list's
+  not checked), its entries' count and `reviewed`; a trail folder or any record that cannot be read is
+  `TRAIL_UNREADABLE` (retryable), never a list around it (S0240 round 2; owner, 2026-12-05: "Fail closed
+  (Recommended)"). Cursors are bound to the filters and the pinned generation as every list's
   (`app.ops.paging`), and `total` counts the rows the filters select. Every ledger and caller text is `UntrustedText`.
   Filters: `account` (exactly; a parent is not its children), `since`/`until` (aware times; the trail's time is an
   instant, so a civil date would need a zone: the window turns the user's day into instants), `client`, `reviewed`,
@@ -355,19 +355,18 @@ class ListChanges(PageInput, frozen=True, extra="forbid"):
 
 class ListedChange(BaseModel, frozen=True, extra="forbid"):
     """A change as the Activity list shows it (the module's docstring): its status and the code that said "not
-    applied", the state of its record (`unreadable`, `missing`: then everything the record holds is null), who proposed
-    and applied it, why, the first lines of its net effect and how many more, how many reconciled balances it breaks
-    (null: its plan was not checked), how many entries it added (null: none listed), and whether a person reviewed it
-    (null: cannot be told)."""
+    applied", who proposed and applied it, why, the first lines of its net effect and how many more, how many
+    reconciled balances it breaks (null: its plan was not checked), how many entries it added (null: none listed), and
+    whether a person reviewed it (null: its marker cannot be told). Every record of it was read (S0240 round 2: a trail
+    with a record that cannot be read is `TRAIL_UNREADABLE`)."""
 
     change_id: str
     status: STATUS
     code: Untrusted | None
-    record: Literal["readable", "unreadable", "missing"]
-    proposer: Party | None
-    applier: Party | None
+    proposer: Party
+    applier: Party
     reason: Untrusted | None
-    summary: Untrusted | None
+    summary: Untrusted
     net_effect: list[RecordedDelta]
     net_effect_more: int
     breaks_reconciled: int | None
@@ -376,27 +375,26 @@ class ListedChange(BaseModel, frozen=True, extra="forbid"):
 
 
 class OutsideFile(BaseModel, frozen=True, extra="forbid"):
-    """A file changed outside Finzytrack, and the change that last left it as expected."""
+    """A file changed outside Finzytrack, and the applied change that last left it as expected."""
 
     path: Untrusted
     last_change: str
 
 
 class OutsideChange(BaseModel, frozen=True, extra="forbid"):
-    """An "Outside change, no Undo" row (derived from the sha chain, never written): the files, the change it was found
-    at, and whether a change whose record cannot be read lies between (then that change may be the difference)."""
+    """An "Outside change, no Undo" row (derived from the sha chain, never written): the files, and the change it was
+    found at."""
 
     files: list[OutsideFile]
     next_change: str
-    uncertain: bool
 
 
 class ActivityRow(BaseModel, frozen=True, extra="forbid"):
-    """One row of the list: its id (a change id, or `outside-<change id>`), its time (null: no record could be read),
-    and either the change or the outside row."""
+    """One row of the list: its id (a change id, or `outside-<change id>`), its time, and either the change or the
+    outside row."""
 
     id: str
-    at: datetime | None
+    at: datetime
     change: ListedChange | None
     outside: OutsideChange | None
 
@@ -407,20 +405,17 @@ def _listed(c: Listed) -> ListedChange:
         change_id=c.change_id,
         status=c.status,
         code=c.code,
-        record=c.record,
-        proposer=None if s is None else _party(s.proposer),
-        applier=None if s is None else _party(s.applier),
-        reason=None if s is None else s.reason,
-        summary=None if s is None else s.summary,
-        net_effect=[]
-        if s is None
-        else [
+        proposer=_party(s.proposer),
+        applier=_party(s.applier),
+        reason=s.reason,
+        summary=s.summary,
+        net_effect=[
             RecordedDelta(account=d.account, commodity=d.commodity, delta=d.delta)
             for d in s.net_effect[:MAX_ROW_DELTAS]
         ],
-        net_effect_more=0 if s is None else max(0, len(s.net_effect) - MAX_ROW_DELTAS),
-        breaks_reconciled=None if s is None else s.breaks,
-        entries=None if s is None else s.entries,
+        net_effect_more=max(0, len(s.net_effect) - MAX_ROW_DELTAS),
+        breaks_reconciled=s.breaks,
+        entries=s.entries,
         reviewed=activity.reviewed_of(c),
     )
 
@@ -434,9 +429,7 @@ def _row(line: activity.Line) -> ActivityRow:
         outside=None
         if out is None
         else OutsideChange(
-            files=[OutsideFile(path=f.path, last_change=f.last_change) for f in out.files],
-            next_change=out.next_change,
-            uncertain=out.uncertain,
+            files=[OutsideFile(path=f.path, last_change=f.last_change) for f in out.files], next_change=out.next_change
         ),
     )
 
@@ -451,18 +444,10 @@ def _cursor(line: activity.Line, *, digest: str, generation: str, forward: bool)
 
 def _at(cursor: Cursor) -> tuple[activity.Key, bool]:
     match cursor.keys:
-        case (int() as group, str() as order, str() as change_id, int() as slot) if group in (
-            activity.PLACED,
-            activity.UNPLACED,
-        ) and (
-            (slot == activity.CHANGE and cursor.row_id == change_id)
-            or (
-                slot == activity.OUTSIDE
-                and group == activity.PLACED
-                and cursor.row_id == activity.outside_id(change_id)
-            )
-        ):
-            return (group, order, change_id, slot), cursor.direction == "next"
+        case (str() as order, str() as change_id, int() as slot) if (
+            slot == activity.CHANGE and cursor.row_id == change_id
+        ) or (slot == activity.OUTSIDE and cursor.row_id == activity.outside_id(change_id)):
+            return (order, change_id, slot), cursor.direction == "next"
         case _:
             raise error(ErrorCode.CURSOR_MISMATCH)
 
@@ -526,6 +511,7 @@ APPLY: Final[Op[Any, Any]] = Op(
         ErrorCode.ENGINE_UNAVAILABLE,
         ErrorCode.JOB_CANCELLED,
         ErrorCode.TRAIL_UNAVAILABLE,
+        ErrorCode.TRAIL_RECORD_UNREADABLE,
         ErrorCode.CHANGE_NOT_FOUND,
     ),
     run=_apply,

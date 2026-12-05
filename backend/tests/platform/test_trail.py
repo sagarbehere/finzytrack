@@ -181,6 +181,8 @@ PENDING_BREAKS = [
     pytest.param(put("at", "2026-12-04T10:00:00"), id="a time with no zone"),
     pytest.param(put("at", "yesterday"), id="not a time"),
     # S0240 round 1: the change's place in the trail (V2), and a time with no instant in UTC (DS V-4, RT-1)
+    pytest.param(put("seq", 10**18), id="a seq at the codec's bound (S0240 round 2, RT2-1)"),
+    pytest.param(put("seq", 10**4000), id="a seq of 4001 digits"),
     pytest.param(drop("seq"), id="no seq (a record written before S0240 round 1)"),
     pytest.param(put("seq", 0), id="a seq of 0"),
     pytest.param(put("seq", -3), id="a negative seq"),
@@ -344,3 +346,12 @@ def guard_rows(draw: st.DrawFn) -> tuple[BrokenBalance, ...]:
 def test_every_guard_shape_round_trips(rows: tuple[BrokenBalance, ...]) -> None:
     r = pending(breaks_reconciled=rows)
     assert decode_pending(encode_pending(r), r.change_id) == r
+
+
+def test_the_largest_seq_the_codec_reads_is_below_its_bound() -> None:
+    """S0240 round 2 (RT2-1, RT2-2; must pass beside the refusals): 18 digits, the list's fixed width."""
+    from app.platform.trail import MAX_SEQ
+
+    r = pending(seq=MAX_SEQ - 1)
+    assert decode_pending(encode_pending(r), r.change_id) == r
+    assert len(str(MAX_SEQ - 1)) == 18

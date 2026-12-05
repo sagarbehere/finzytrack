@@ -238,7 +238,7 @@ def test_the_list_shows_both_changes_and_the_outside_edit_between_them(
     assert [r.id for r in rows] == [second, f"outside-{second}", first]
     out = rows[1].outside
     assert out is not None
-    assert (out.next_change, out.uncertain) == (second, False)
+    assert out.next_change == second
     assert [(f.path, f.last_change) for f in out.files] == [(changed, first)]
     assert page.total == 3
     found = call(copy, "changes.list", key, {"entry": first_entry}).envelope.data
@@ -251,7 +251,7 @@ def test_rt5_an_editors_edit_before_a_change_that_cannot_be_told_is_still_shown(
 ) -> None:
     """S0240 round 1 (DS V-2 High, the red team's rt5): apply, an editor's edit, apply then a crash before its outcome
     (the record alone, the memory gone: `unknown`), apply. Whether the middle change saved or not, the file was changed
-    outside Finzytrack: the list shows a certain outside row, after the first change."""
+    outside Finzytrack: the list shows an outside row, after the first change."""
     key = copy.current_workspace().key
     assert key is not None
     folder = tmp_path / "Demo"
@@ -282,4 +282,32 @@ def test_rt5_an_editors_edit_before_a_change_that_cannot_be_told_is_still_shown(
     assert middle.status == "unknown"
     out = rows[1].outside
     assert out is not None
-    assert (out.uncertain, [(f.path, f.last_change) for f in out.files]) == (False, [(changed, first)])
+    assert [(f.path, f.last_change) for f in out.files] == [(changed, first)]
+
+
+@pytest.mark.op("changes.list")
+@pytest.mark.op("changes.apply")
+def test_a_record_that_cannot_be_read_refuses_the_list_and_the_next_save(
+    copy: main.UserContainer, tmp_path: Path
+) -> None:
+    """S0240 round 2 (owner, 2026-12-05: "Fail closed (Recommended)"): one change saved, its record made unreadable,
+    a new session: the list is `TRAIL_UNREADABLE` and the next apply `TRAIL_RECORD_UNREADABLE`, the ledger unchanged."""
+    key = copy.current_workspace().key
+    assert key is not None
+    folder = tmp_path / "Demo"
+    plan = call(copy, "transactions.add", key, dinner(copy, key)).envelope.data
+    first = call(copy, "changes.apply", key, {"plan_id": plan.plan_id, "preview_hash": plan.preview_hash}).envelope.data
+    record = tmp_path / "local" / "local" / key / "activity" / f"{first.change_id}.pending.json"
+    record.write_bytes(record.read_bytes()[:-5])  # torn
+    copy.changes._flights.clear()  # pyright: ignore[reportPrivateUsage] (a new session's memory)
+    copy.changes._seqs.clear()  # pyright: ignore[reportPrivateUsage] (its places too)
+    with pytest.raises(DomainError) as listed:
+        call(copy, "changes.list", key, {})
+    assert listed.value.code == ErrorCode.TRAIL_UNREADABLE
+    call(copy, "workspace.version", key, {})
+    before = ledger_bytes(folder)
+    plan = call(copy, "transactions.add", key, dinner(copy, key, narration="Again")).envelope.data
+    with pytest.raises(DomainError) as applied:
+        call(copy, "changes.apply", key, {"plan_id": plan.plan_id, "preview_hash": plan.preview_hash})
+    assert applied.value.code == ErrorCode.TRAIL_RECORD_UNREADABLE
+    assert ledger_bytes(folder) == before

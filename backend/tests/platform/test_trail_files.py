@@ -20,7 +20,6 @@ from typing import Any
 
 import pytest
 
-from app.platform.adapters import trail_files
 from app.platform.adapters.app_folder import AppFolder
 from app.platform.adapters.trail_files import FileCalls, TrailFiles, outcome_name, pending_name
 from app.platform.trail import (
@@ -386,9 +385,6 @@ def test_the_scan_finds_every_change_with_its_records_and_its_marker(app: AppFol
     assert found[CID2].pending == pending(change_id=CID2)
     assert found[CID2].outcome is None
     assert found[CID2].reviewed is True
-    for c in found.values():  # the record file's own time, for a record that cannot be read
-        assert c.modified is not None
-        assert c.modified.tzinfo is not None
 
 
 def test_the_scan_hands_each_change_to_keep_and_keeps_only_what_it_answers(app: AppFolder) -> None:
@@ -560,15 +556,3 @@ def test_a_change_id_not_of_the_apps_shape_is_never_written(app: AppFolder) -> N
     with pytest.raises(TrailUnavailableError):
         TrailFiles(app).write_pending(KEY, pending(change_id="plan-1"))
     assert snapshot(app.path) == {}
-
-
-@pytest.mark.parametrize("seconds", [-(70_000 * 365 * 24 * 3600), 10**15], ids=["before year 1", "after 9999"])
-def test_a_modification_time_outside_the_calendar_is_no_time_never_a_failure(seconds: int) -> None:
-    """S0240 round 1 (DS V-4, RT-1): a file's time outside the calendar (a file system may hold one; this one clamps,
-    so the stat is made by hand) gives no time for that record, never fails the scan."""
-
-    def stat(ns: int) -> os.stat_result:
-        return os.stat_result((0o100600, 0, 0, 1, 0, 0, 0, 0, 0, 0), {"st_mtime_ns": ns})
-
-    assert trail_files._modified(stat(seconds * 10**9)) is None  # pyright: ignore[reportPrivateUsage]
-    assert trail_files._modified(stat(1_700_000_000 * 10**9)) is not None  # pyright: ignore[reportPrivateUsage]

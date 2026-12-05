@@ -328,3 +328,20 @@ def test_the_assistant_gets_the_entry_cap_like_an_agent(rig: ChangesRig) -> None
     assert change is not None
     assert change.entries is not None
     assert (len(change.entries), change.entries_truncated) == (AGENT_MAX_ENTRIES, "entries")
+
+
+@pytest.mark.error_code("TRAIL_RECORD_UNREADABLE")
+def test_an_apply_whose_trail_has_a_record_that_cannot_be_read_says_nothing_was_saved(rig: ChangesRig) -> None:
+    """S0240 round 2 (owner, 2026-12-05: "Fail closed (Recommended)")."""
+    rig.applies.answer = error(ErrorCode.TRAIL_RECORD_UNREADABLE)
+    r = rig.post({"plan_id": "plan-1", "preview_hash": HASH})
+    err = body(r)["error"]
+    assert (r.status_code, err["code"], err["data_safe"], err["retryable"]) == (
+        503,
+        "TRAIL_RECORD_UNREADABLE",
+        True,
+        False,
+    )
+    assert err["message"] == (
+        "Finzytrack could not read a change record in its activity list, so it did not save this change."
+    )

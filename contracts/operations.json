@@ -243,6 +243,7 @@
         "PLAN_EXPIRED",
         "PLAN_UNKNOWN",
         "PREVIEW_STALE",
+        "TRAIL_RECORD_UNREADABLE",
         "TRAIL_UNAVAILABLE",
         "UNPROMOTED_MUTATOR_ON_REAL_LEDGER",
         "VALIDATION_FAILED",
@@ -960,23 +961,16 @@
         "$defs": {
           "ActivityRow": {
             "additionalProperties": false,
-            "description": "One row of the list: its id (a change id, or `outside-<change id>`), its time (null: no record could be read),\nand either the change or the outside row.",
+            "description": "One row of the list: its id (a change id, or `outside-<change id>`), its time, and either the change or the\noutside row.",
             "properties": {
               "id": {
                 "title": "Id",
                 "type": "string"
               },
               "at": {
-                "anyOf": [
-                  {
-                    "format": "date-time",
-                    "type": "string"
-                  },
-                  {
-                    "type": "null"
-                  }
-                ],
-                "title": "At"
+                "format": "date-time",
+                "title": "At",
+                "type": "string"
               },
               "change": {
                 "anyOf": [
@@ -1010,7 +1004,7 @@
           },
           "ListedChange": {
             "additionalProperties": false,
-            "description": "A change as the Activity list shows it (the module's docstring): its status and the code that said \"not\napplied\", the state of its record (`unreadable`, `missing`: then everything the record holds is null), who proposed\nand applied it, why, the first lines of its net effect and how many more, how many reconciled balances it breaks\n(null: its plan was not checked), how many entries it added (null: none listed), and whether a person reviewed it\n(null: cannot be told).",
+            "description": "A change as the Activity list shows it (the module's docstring): its status and the code that said \"not\napplied\", who proposed and applied it, why, the first lines of its net effect and how many more, how many\nreconciled balances it breaks (null: its plan was not checked), how many entries it added (null: none listed), and\nwhether a person reviewed it (null: its marker cannot be told). Every record of it was read (S0240 round 2: a trail\nwith a record that cannot be read is `TRAIL_UNREADABLE`).",
             "properties": {
               "change_id": {
                 "title": "Change Id",
@@ -1039,34 +1033,11 @@
                 ],
                 "title": "Code"
               },
-              "record": {
-                "enum": [
-                  "readable",
-                  "unreadable",
-                  "missing"
-                ],
-                "title": "Record",
-                "type": "string"
-              },
               "proposer": {
-                "anyOf": [
-                  {
-                    "$ref": "#/$defs/Party"
-                  },
-                  {
-                    "type": "null"
-                  }
-                ]
+                "$ref": "#/$defs/Party"
               },
               "applier": {
-                "anyOf": [
-                  {
-                    "$ref": "#/$defs/Party"
-                  },
-                  {
-                    "type": "null"
-                  }
-                ]
+                "$ref": "#/$defs/Party"
               },
               "reason": {
                 "anyOf": [
@@ -1081,16 +1052,9 @@
                 "title": "Reason"
               },
               "summary": {
-                "anyOf": [
-                  {
-                    "type": "string",
-                    "x-ft-type": "UntrustedText"
-                  },
-                  {
-                    "type": "null"
-                  }
-                ],
-                "title": "Summary"
+                "title": "Summary",
+                "type": "string",
+                "x-ft-type": "UntrustedText"
               },
               "net_effect": {
                 "items": {
@@ -1141,7 +1105,6 @@
               "change_id",
               "status",
               "code",
-              "record",
               "proposer",
               "applier",
               "reason",
@@ -1157,7 +1120,7 @@
           },
           "OutsideChange": {
             "additionalProperties": false,
-            "description": "An \"Outside change, no Undo\" row (derived from the sha chain, never written): the files, the change it was found\nat, and whether a change whose record cannot be read lies between (then that change may be the difference).",
+            "description": "An \"Outside change, no Undo\" row (derived from the sha chain, never written): the files, and the change it was\nfound at.",
             "properties": {
               "files": {
                 "items": {
@@ -1169,23 +1132,18 @@
               "next_change": {
                 "title": "Next Change",
                 "type": "string"
-              },
-              "uncertain": {
-                "title": "Uncertain",
-                "type": "boolean"
               }
             },
             "required": [
               "files",
-              "next_change",
-              "uncertain"
+              "next_change"
             ],
             "title": "OutsideChange",
             "type": "object"
           },
           "OutsideFile": {
             "additionalProperties": false,
-            "description": "A file changed outside Finzytrack, and the change that last left it as expected.",
+            "description": "A file changed outside Finzytrack, and the applied change that last left it as expected.",
             "properties": {
               "path": {
                 "title": "Path",

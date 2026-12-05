@@ -49,6 +49,7 @@ __all__ = [
     "CHANGE_ID_PATTERN",
     "FORMAT",
     "MAX_RECORD_BYTES",
+    "MAX_SEQ",
     "OutcomeRecord",
     "PendingRecord",
     "RecordedFile",
@@ -71,6 +72,8 @@ FORMAT: Final = 1
 NAME: Final = re.compile(r"[0-9a-z][0-9a-z-]{0,63}")
 CHANGE_ID_PATTERN: Final = r"^[0-9a-f]{8}-[0-9a-f]{4}-7[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$"
 CHANGE_ID: Final = re.compile(CHANGE_ID_PATTERN)
+MAX_SEQ: Final = 10**18
+"""A change's place (`seq`) is below this: written as 18 fixed-width digits in the list's keys (S0240 round 2)."""
 MAX_RECORD_BYTES: Final = 32 * 1024 * 1024
 """The largest record written or read (about 1 KB per entry, shared-layer §3.2: a 1000-entry import is about 1 MB). A
 larger pending record refuses the apply (`TRAIL_UNAVAILABLE`, nothing saved): a stated limit."""
@@ -182,15 +185,13 @@ class TrailRead:
 class ScannedChange:
     """One change the trail's scan found (S0240, `changes.list`): a change id with at least one record file, each
     record as `TrailRead` holds it; `reviewed`, its review marker (`<change_id>.reviewed`, shared-layer §3.2): True
-    when it is there as a file, False when it is not there, None when the name holds something else or cannot be told;
-    `modified`, the modification time of its pending record's file (else its outcome's), the order of a record that
-    cannot be read (None when no time could be read)."""
+    when it is there as a file, False when it is not there, None when the name holds something else or cannot be
+    told."""
 
     change_id: str
     pending: PendingRecord | Unreadable | None
     outcome: OutcomeRecord | Unreadable | None
     reviewed: bool | None
-    modified: datetime | None
 
 
 class TrailStore(Protocol):
@@ -369,7 +370,7 @@ def _at(v: object) -> datetime:
 
 def _seq(v: object) -> int:
     n = _int(v)
-    _check(n >= 1)
+    _check(1 <= n < MAX_SEQ)  # S0240 round 2 (RT2-1, RT2-2): fixed width in the list's keys, within the cursor's cap
     return n
 
 
