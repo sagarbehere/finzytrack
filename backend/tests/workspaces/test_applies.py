@@ -113,6 +113,7 @@ class FakeTrail:
         self.trims: list[tuple[tuple[str, ...], bool]] = []  # S0244: each trim's ids, and whether the lock was held
         self.trim_fails = False
         self.unreadable_outcomes: set[str] = set()
+        self.sizes: dict[str, int] = {}  # S0244: each change's record bytes, as the scan tells them
 
     def write_pending(self, workspace: str, record: PendingRecord) -> None:
         assert workspace == W1
@@ -139,7 +140,7 @@ class FakeTrail:
 
     def scan[T](self, workspace: str, keep: Callable[[ScannedChange], T]) -> tuple[T, ...] | Unreadable:
         ids = sorted(set(self.pending) | set(self.outcomes))
-        return tuple(keep(ScannedChange(c, *self._read(c), reviewed=False)) for c in ids)
+        return tuple(keep(ScannedChange(c, *self._read(c), reviewed=False, size=self.sizes.get(c, 0))) for c in ids)
 
     def set_aside(self, workspace: str, change_ids: tuple[str, ...]) -> int:
         self.set_aside_asked = (*getattr(self, "set_aside_asked", ()), *change_ids)
@@ -1594,3 +1595,13 @@ def test_the_trim_on_disk_keeps_the_list_whole_and_in_order(rig: ApplyRig, tmp_p
     s = fresh.status(W1, old[0])
     assert isinstance(s, DomainError)
     assert s.code == ErrorCode.CHANGE_NOT_FOUND
+
+
+def test_the_byte_bound_trims_at_the_first_save_too(rig: ApplyRig) -> None:
+    """S0244 (the verifier's V1): the size bound reaches the save's trim, not only the pure choice."""
+    old = earlier(rig, 1, 2, 3)
+    for c in old:
+        rig.trail.sizes[c] = 100
+    rig.applies = dataclasses.replace(rig.applies, trail_policy=TrailPolicy(max_bytes=250))
+    saved(rig)
+    assert rig.trail.trims == [((old[0],), True)]

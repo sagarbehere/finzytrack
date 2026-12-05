@@ -36,8 +36,10 @@ place (`seq`, never the clock) that fits both bounds is kept, the newest always,
 first, except a change of this session (its save's record name `<session>-<job>` carries this session's id), which
 is never deleted (S0238 round 2, R2-2: a repeat apply of a plan this session issued answers `not_applied` when its
 change has no record, so a trimmed change of this session would be a false "not saved"). A trail that is not read
-whole (a record that cannot be read, an outcome alone, a review marker that cannot be told) is never trimmed: those
-are the set-aside's (S0240). The adapter deletes in the order a power loss cannot undo (`TrailStore.trim`).
+whole (a record that cannot be read, an outcome alone, a review marker that cannot be told) is never trimmed: a
+damaged record until the set-aside moves it (S0240); a marker that cannot be told for good (the set-aside never moves
+a marker alone; only another program or a disk fault makes one, ADR-0062: stated). The adapter deletes in the
+order a power loss cannot undo (`TrailStore.trim`).
 """
 
 from __future__ import annotations
@@ -281,7 +283,7 @@ class TrimFacts:
 
 def trim_facts(c: ScannedChange) -> TrimFacts:
     """`c` as the trim sees it: whole when its pending record reads, its outcome reads or is not there, and its
-    review marker can be told (anything else is the set-aside's, never the trim's)."""
+    review marker can be told (anything else is never the trim's: the module's docstring)."""
     whole = (
         isinstance(c.pending, PendingRecord)
         and (c.outcome is None or isinstance(c.outcome, OutcomeRecord))

@@ -24,6 +24,7 @@ from hypothesis import strategies as st
 from app.changes.activity import Filters, Line, page, reviewed_of, select, timeline
 from app.platform.engine import PreviewDelta
 from app.platform.plans import PlanCaller
+from app.platform.trail import TrailPolicy, TrimFacts, trimmed
 from app.workspaces.applies import FileChange, Listed, Summary
 
 pytestmark = [pytest.mark.inv("INV-13"), pytest.mark.inv("INV-22"), pytest.mark.op("changes.list")]
@@ -466,3 +467,26 @@ def test_v3_2_place_10_is_newer_than_place_9() -> None:
     writing the place unpadded, which sorts "10" below "9", lived)."""
     lines = timeline([change(n) for n in (1, 9, 10, 11)])
     assert changes_of(lines) == [cid(11), cid(10), cid(9), cid(1)]
+
+
+def test_after_a_trim_the_outside_rule_holds_over_the_changes_kept() -> None:
+    """S0244 (the verifier's V1): the trim moves a file's first proof later and never makes a break. Changes 1-5
+    write one file, with an outside edit before change 2 and one before change 5; the bound keeps the newest 3: the
+    edit before change 5 is still shown, the one before change 2 left with the trimmed changes, and change 3, now the
+    file's first record, starts its chain (no false break)."""
+    listed = [
+        change(1, files=((MAIN, 0, 1),)),
+        change(2, files=((MAIN, 9, 2),)),
+        change(3, files=((MAIN, 2, 3),)),
+        change(4, files=((MAIN, 3, 4),)),
+        change(5, files=((MAIN, 8, 5),)),
+    ]
+    assert [line.id for line in outside(timeline(listed))] == ["outside-" + cid(5), "outside-" + cid(2)]
+    facts = [TrimFacts(c.change_id, c.seq, 10, True, "s0-job") for c in listed]
+    gone = trimmed(facts, TrailPolicy(max_changes=3), "s1")
+    assert gone == (cid(1), cid(2))
+    kept = [c for c in listed if c.change_id not in (gone or ())]
+    rows = outside(timeline(kept))
+    assert [line.id for line in rows] == ["outside-" + cid(5)]
+    assert rows[0].outside is not None
+    assert [(f.path, f.last_change) for f in rows[0].outside.files] == [(MAIN, cid(4))]

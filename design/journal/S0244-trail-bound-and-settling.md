@@ -148,3 +148,20 @@ Written at base 9ca18983 before any edit (PROCESS.md §3 step 2), after `orient`
 - **Dependencies added:** none.
 - **Doc impact done:** shared-layer §3.2 (Bound as decided and built, settling deferred to BL-0423 with its findings, the set-aside's stated limits, the `.part` limit), §8 row 7, §10's table; backlog BL-0410 (narrowed, `in-progress`), BL-0423 (new), BL-0013's pointer; INV-13's "Enforced by"; CAP-AI-PROPOSALS' note; ARCHITECTURE §2.2 tree; the docstrings of `trail`, `trail_files`, `applies`, `changes.activity`. No user docs (nothing promoted; Activity is S-U2's).
 - **Stated limits:** within one session the trail may pass the bound by that session's own changes; a list or `changes.get` reading a change while the trim deletes it may see its pending record alone (`unknown`) for that moment; a damaged record stops the trim until it is set aside; a damaged record's bytes do not count toward the size bound; a crashed change stays `unknown` until BL-0423; the set-aside folder is never trimmed, with S0240 round 5's two leftovers (owner's words).
+
+## Verifier
+- Round 1, head 7d72eb4a (range 303181f0..7d72eb4a): verifier PASS WITH FINDINGS (13 of its own mutants, all killed; the trim adds at most 0.1 s to a session's first save); data-safety red team PASS, no High or Medium. Every fix is tests or docs only, so no fresh round (PROCESS.md §3, review budget).
+
+| ID | Severity | Class | Disposition |
+|---|---|---|---|
+| V1 | Medium | c | No test held a read racing the trim to "pending alone or nothing, never an outcome alone" (the mutant "the scan reads the outcome first" lived). The verifier's test adopted, `test_a_scan_racing_the_trim_never_reads_an_outcome_alone`, plus `test_a_read_racing_the_trim_never_reads_an_outcome_alone` (`tests/platform/test_trim_race.py`), `test_after_a_trim_the_outside_rule_holds_over_the_changes_kept` and `test_the_byte_bound_trims_at_the_first_save_too`; mutants `scan-outcome-first`, `read-outcome-first`, `fake-byte-bound-ignored` killed (`s0244/r1.toml`). |
+| V2 | Low | d | §3.3 did not say what "undo everything since <time>" does past the bound: it undoes only the changes still kept (stated in §3.3). |
+| DS A8 | Low | d/e | A review marker that cannot be told stops every later trim, and the set-aside never moves a lone marker; §3.2 called such trails "the set-aside's". Corrected in §3.2 and `trail`'s docstring, and stated beside the set-aside limits (another program or a disk fault in the app folder, ADR-0062; the owner's "Never trim, state both" family). No product change. The line "a damaged record's bytes do not count toward the size bound" is kept (true, and harmless). |
+
+## Golden changes
+- none.
+
+## Retro
+- Build about 150 min (the trim, the adapter, the wiring, 2 test files, docs; the hand-off session's start is not in git), fix about 30 min (tests and docs), 1 verifier round with the data-safety red team, findings 0H/1M/2L. Cheaper gate: the brief's Neighbours named "a list racing a trim reads pending alone or nothing" but no test pinned the reader's order, which one line in the hand-off list ("each stated race has its test") would have caught. Process checks: mutants 1 catch (`ids-unchecked`, round 0) / 0 false positives, meta-tests 0 / 0, check_invariants 0 / 0, check_capabilities 0 / 0, generated 0 / 0, push gate 0 / 0.
+- For the owner's daily batch: S0244 landed in one review round. The activity list now keeps the newest 1000 changes and at most 256 MB, trimmed at the first save of each session; settling a crashed change is BL-0423, just before S-W2.
+
