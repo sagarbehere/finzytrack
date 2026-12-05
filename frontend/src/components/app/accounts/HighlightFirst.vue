@@ -3,7 +3,8 @@
 // text was typed while they loaded, the list scrolls back to its top and its first option is highlighted, so Enter
 // picks the first match (as v0.3's picker did) and ↓ moves on from it. With no option (nothing matches) the highlight is
 // cleared, so Enter picks nothing (INV-15) and the search box names no option that is gone. Reka highlights the first
-// option only when the list opens with text in it; its virtualized list never does it on typing.
+// option on each input itself, but not when the options arrive after the text was typed, and it never clears a
+// highlight whose option is gone (fix round 1: the comment said Reka never highlights on typing, which was wrong).
 import { injectListboxRootContext } from 'reka-ui'
 import { nextTick, watch } from 'vue'
 

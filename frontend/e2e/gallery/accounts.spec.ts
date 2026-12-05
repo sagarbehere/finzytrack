@@ -157,16 +157,82 @@ test.describe('[INV-33] the account field, keyboard only', () => {
     await expect.poll(() => url(page)['account']).toBe('Expenses:Invented:Item 1499')
   })
 
-  test('the accounts read failing: the popup says so with Try again, and nothing goes to the toasts', async ({
+  test('the accounts read failing: Tab reaches Try again, Enter reads again with focus back in the search box; no toast (fix round 1, F1, F2)', async ({
     page,
   }) => {
     await open(page, '&accounts=fail')
     await openField(page)
     await expect(page.getByText('Could not read the accounts.')).toBeVisible()
-    await page.getByRole('button', { name: 'Try again' }).focus()
+    const retry = page.getByRole('button', { name: 'Try again' })
+    await page.keyboard.press('Tab')
+    await expect(retry).toBeFocused()
+    // Shift+Tab goes back to the search box; Tab again to Try again; past it, the popup closes and Tab moves on
+    await page.keyboard.press('Shift+Tab')
+    await expect(searchBox(page)).toBeFocused()
+    await page.keyboard.press('Tab')
+    await expect(retry).toBeFocused()
     await page.keyboard.press('Enter')
     await expect(listbox(page).getByRole('option').first()).toBeVisible()
+    await expect(searchBox(page)).toBeFocused()
+    await page.keyboard.type('groc')
+    await page.keyboard.press('Enter')
+    await expect.poll(() => url(page)['account']).toBe('Expenses:Food:Groceries')
     await expect(page.locator('#recorded')).toHaveText('0')
+  })
+
+  test('Tab past Try again closes the popup and moves on from the field (fix round 1, F1)', async ({ page }) => {
+    await open(page, '&accounts=fail')
+    await openField(page)
+    await expect(page.getByText('Could not read the accounts.')).toBeVisible()
+    await page.keyboard.press('Tab')
+    await expect(page.getByRole('button', { name: 'Try again' })).toBeFocused()
+    await page.keyboard.press('Tab')
+    await expect(page.getByRole('dialog', { name: /^Choose an account/ })).toHaveCount(0)
+    await expect(addFilter(page)).toBeFocused()
+  })
+
+  test('the accounts read failing, then Esc and the field again: opening reads again (verifier V1b)', async ({
+    page,
+  }) => {
+    await open(page, '&accounts=fail')
+    await openField(page)
+    await expect(page.getByText('Could not read the accounts.')).toBeVisible()
+    await page.keyboard.press('Escape')
+    await expect(field(page)).toBeFocused()
+    await page.keyboard.press('Enter')
+    await expect(listbox(page).getByRole('option').first()).toBeVisible()
+    await expect(searchBox(page)).toBeFocused()
+  })
+
+  test('Space on the field opens it; typing then Enter at once picks the first match (verifier V2, V3)', async ({
+    page,
+  }) => {
+    await open(page)
+    await expect(listbox(page)).toHaveCount(0)
+    await field(page).focus()
+    await page.keyboard.press('Space')
+    await expect(searchBox(page)).toBeFocused()
+    await expect(listbox(page).getByRole('option').first()).toBeVisible()
+    await page.keyboard.type('groc', { delay: 0 })
+    await page.keyboard.press('Enter')
+    await expect.poll(() => url(page)['account']).toBe('Expenses:Food:Groceries')
+  })
+
+  test('Home and End go to the list’s ends; a right-to-left name is found by typing (verifier V8, V10)', async ({
+    page,
+  }) => {
+    await open(page)
+    await openField(page)
+    await expect(listbox(page).getByRole('option').first()).toBeVisible()
+    await page.keyboard.press('ArrowDown')
+    await page.keyboard.press('End')
+    await expect(highlighted(page)).toHaveText('Vermoegen:Depot')
+    await page.keyboard.press('Home')
+    await expect(highlighted(page)).toHaveText('Assets:Bank:Checking')
+    await page.keyboard.type('\u0647\u062f\u064a')
+    await expect(highlighted(page)).toHaveText('Expenses:Gifts:\u0647\u062f\u064a\u0629')
+    await page.keyboard.press('Enter')
+    await expect.poll(() => url(page)['account']).toBe('Expenses:Gifts:\u0647\u062f\u064a\u0629')
   })
 
   test('the accounts read slow: the popup says it is loading', async ({ page }) => {
@@ -222,7 +288,7 @@ test.describe('[INV-33] the account field, keyboard only', () => {
   })
 })
 
-for (const theme of ['light', 'dark'] as const)
+for (const theme of ['light', 'dark'] as const) {
   test(`axe: the account field open with a closed account listed, ${theme}`, async ({ page }) => {
     await open(page, '', theme)
     await openField(page)
@@ -231,6 +297,32 @@ for (const theme of ['light', 'dark'] as const)
     await settled(page)
     await checkA11y(page)
   })
+  // fix round 1, F4 (the verifier's V5-V7): each state of the popup
+  test(`axe: no match after a highlighted match, ${theme}`, async ({ page }) => {
+    await open(page, '', theme)
+    await openField(page)
+    await page.keyboard.type('food')
+    await expect(highlighted(page)).toHaveCount(1)
+    await page.keyboard.type('zzz')
+    await expect(page.getByText('No account matches “foodzzz”.')).toBeVisible()
+    await expect(searchBox(page)).not.toHaveAttribute('aria-activedescendant', /.+/)
+    await settled(page)
+    await checkA11y(page)
+  })
+  test(`axe: the read failed, ${theme}`, async ({ page }) => {
+    await open(page, '&accounts=fail', theme)
+    await openField(page)
+    await expect(page.getByText('Could not read the accounts.')).toBeVisible()
+    await settled(page)
+    await checkA11y(page)
+  })
+  test(`axe: the read loading, ${theme}`, async ({ page }) => {
+    await open(page, '&accounts=slow', theme)
+    await openField(page)
+    await expect(page.getByText('Loading accounts…')).toBeVisible()
+    await checkA11y(page)
+  })
+}
 
 test.describe('phone width (visual-language §16, EP-31)', () => {
   test.use({ viewport: { width: 360, height: 760 } })

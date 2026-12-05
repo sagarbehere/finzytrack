@@ -10,10 +10,11 @@
 // - `openOn` (a posting's date): only the accounts open then, plus the value held, marked. Without it (a filter) every
 //   declared account, a closed one marked "closed". `subtree` (a filter): the popup says the pick includes sub-accounts.
 // - Keys (B.1.9, INV-33): Enter, Space, ↓ or Alt+↓ on the button opens it with focus in the search box; ↑/↓ move, Home
-//   and End go to the ends, Enter picks, Esc closes and focus returns to the button; Tab and Shift+Tab close it and move
-//   on from the button, as if it had never opened (the popup is drawn in the popup layer, elsewhere in the page).
+//   and End go to the ends, Enter picks, Esc closes and focus returns to the button; Tab and Shift+Tab move between the
+//   popup's own controls (the search box, "Try again"), and past them close it and move on from the button, as if it
+//   had never opened (the popup is drawn in the popup layer, elsewhere in the page).
 // - The catalog's read is the field's: "Loading accounts…", or "Could not read the accounts." with Try again (the
-//   query keeps its error as state, never a toast).
+//   query keeps its error as state, never a toast); opening the field again after a failed read reads again.
 // - Drawn in the popup layer of its landmark or dialog (`popupLayer.ts`, L9.M-6), in place when there is none.
 // Names are ledger text, drawn as text; a long one is cut short with the whole name as the option's title.
 import { ChevronDown } from '@lucide/vue'
@@ -33,7 +34,7 @@ import {
 } from '../../ui/combobox'
 import { usePopupLayer } from '../popupLayer'
 import { accountChoices, noMatchText, type ChoiceMark } from './choices'
-import { tabbableBeside } from './focusOrder'
+import { tabbableBeside, tabbableWithin } from './focusOrder'
 import HighlightFirst from './HighlightFirst.vue'
 
 const props = defineProps<{
@@ -55,6 +56,7 @@ const open = ref(false)
 const search = ref('')
 const scroller = shallowRef<HTMLElement | null>(null)
 const trigger = shallowRef<HTMLElement | null>(null)
+const content = shallowRef<HTMLElement | null>(null)
 const uid = useId()
 const layer = usePopupLayer()
 const target = computed(() => layer?.value ?? null)
@@ -79,6 +81,8 @@ function setOpen(next: boolean): void {
   open.value = next
   // each opening starts from an empty search
   if (next) search.value = ''
+  // opening the field after a failed read reads again (fix round 1, F1): the user asks for the list, as Try again does
+  if (next && accounts.isError.value) void accounts.refetch()
 }
 function onPick(value: AcceptableValue): void {
   // only an option shown is a value: never the typed text, never a name the list no longer has (INV-15)
@@ -90,12 +94,23 @@ function onTriggerKey(e: KeyboardEvent): void {
   e.preventDefault()
   setOpen(true)
 }
-/** Tab and Shift+Tab leave the popup as if it had never opened: focus moves on from the button. */
+/** Try again: the read again, and focus back in the search box (the button leaves once the list is read). */
+function retry(): void {
+  void accounts.refetch()
+  content.value?.querySelector<HTMLElement>('input[role="combobox"]')?.focus()
+}
+/** Tab and Shift+Tab move between the popup's own controls (the search box, "Try again"); from its last (first)
+ * one they leave the popup as if it had never opened: focus moves on from the button (fix round 1, F1). */
 function onContentKey(e: KeyboardEvent): void {
   if (e.key !== 'Tab' || e.altKey || e.ctrlKey || e.metaKey) return
+  const side = e.shiftKey ? 'before' : 'after'
+  const at = e.target instanceof HTMLElement ? e.target : null
+  const box = content.value
+  // inside the popup: the browser's own Tab (the popup's controls are in its order)
+  if (box !== null && at !== null && tabbableWithin(box, at, side) !== null) return
   e.preventDefault()
   const from = trigger.value
-  const next = from === null ? null : tabbableBeside(from, e.shiftKey ? 'before' : 'after')
+  const next = from === null ? null : tabbableBeside(from, side)
   setOpen(false)
   void nextTick(() => {
     ;(next ?? from)?.focus()
@@ -148,7 +163,7 @@ function onTriggerRef(el: unknown): void {
         class="bg-popover text-popover-foreground z-50 w-96 max-w-[calc(100vw-2rem)] overflow-hidden rounded-md border shadow-md outline-none"
       >
         <!-- eslint-disable-next-line vuejs-accessibility/no-static-element-interactions -- delegated: Tab from inside -->
-        <div class="contents" @keydown="onContentKey">
+        <div ref="content" class="contents" @keydown="onContentKey">
           <ComboboxInput
             v-model="search"
             :aria-label="`Search accounts (${props.label})`"
@@ -169,7 +184,7 @@ function onTriggerRef(el: unknown): void {
             class="flex flex-col items-start gap-2 px-3 py-3 text-sm"
           >
             Could not read the accounts.
-            <Button variant="outline" size="sm" @click="accounts.refetch()">Try again</Button>
+            <Button variant="outline" size="sm" @click="retry">Try again</Button>
           </div>
           <template v-else>
             <ComboboxEmpty v-if="names.length === 0" class="px-3 py-4 text-left">

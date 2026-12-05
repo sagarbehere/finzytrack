@@ -175,6 +175,64 @@ describe('AccountCombobox', () => {
     expect(picked).toEqual(['Expenses:Food:Groceries'])
   })
 
+  it('typing again highlights the new first match; no match clears the highlight (fix round 1, F4: M9, M6)', async () => {
+    const server = createListServer({ count: 1 })
+    setup(server)
+    const box = await openWithClick()
+    await vi.waitUntil(() => options().length > 0)
+    expect(box.getAttribute('aria-activedescendant') ?? '').toBe('')
+    await typeIn(box, 'food:g')
+    await vi.waitUntil(() => box.getAttribute('aria-activedescendant') === options()[0]?.id)
+    expect(options()[0]?.textContent.trim()).toBe('Expenses:Food:Groceries')
+    await typeIn(box, 'transport')
+    await vi.waitUntil(() => options()[0]?.textContent.trim() === 'Expenses:Transport')
+    await vi.waitUntil(() => box.getAttribute('aria-activedescendant') === options()[0]?.id)
+    await typeIn(box, 'zzz')
+    expect(options()).toHaveLength(0)
+    // the search box names no option that is gone
+    await vi.waitUntil(() => (box.getAttribute('aria-activedescendant') ?? '') === '')
+  })
+
+  it('Try again reads again and puts focus back in the search box; opening after a failure reads again (fix round 1, F1)', async () => {
+    const server = createListServer({ count: 1 })
+    server.failAccounts(2)
+    setup(server)
+    const box = await openWithClick()
+    await vi.waitUntil(() => document.body.textContent.includes('Could not read the accounts.'))
+    const retry = () =>
+      [...document.querySelectorAll<HTMLButtonElement>('button')].find((b) => b.textContent.trim() === 'Try again')
+    // Tab from the search box is the browser's own (the popup's next control), never taken away from it
+    const tab = new KeyboardEvent('keydown', { key: 'Tab', bubbles: true, cancelable: true })
+    box.dispatchEvent(tab)
+    expect(tab.defaultPrevented).toBe(false)
+    retry()?.focus()
+    retry()?.click()
+    await flushPromises()
+    expect(document.activeElement).toBe(box)
+    await vi.waitUntil(
+      () => document.body.textContent.includes('Could not read the accounts.') && retry() !== undefined,
+    )
+    // the second read failed too: close, and opening again reads a third time
+    key(box, 'Escape')
+    await vi.waitUntil(() => input() === null)
+    const reads = server.reads.filter((r) => r.path === 'accounts.list').length
+    trigger().click()
+    await vi.waitUntil(() => options().length > 0)
+    expect(server.reads.filter((r) => r.path === 'accounts.list').length).toBe(reads + 1)
+  })
+
+  it('text typed while the accounts load: the first match is highlighted once they arrive (fix round 1, F4: M9)', async () => {
+    const server = createListServer({ count: 1 })
+    server.accountsTake(200)
+    setup(server)
+    const box = await openWithClick()
+    expect(document.body.textContent).toContain('Loading accounts…')
+    await typeIn(box, 'groc')
+    await vi.waitUntil(() => options().length > 0, { timeout: 2000 })
+    await vi.waitUntil(() => box.getAttribute('aria-activedescendant') === options()[0]?.id)
+    expect(options()[0]?.textContent.trim()).toBe('Expenses:Food:Groceries')
+  })
+
   it('marks a closed account in a filter’s list', async () => {
     const server = createListServer({ count: 1 })
     setup(server)

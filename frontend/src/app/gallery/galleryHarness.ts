@@ -71,7 +71,7 @@ export async function mountHarness(
     // the invented server answers the list reads through the real API layer (`?blocks=N`, default 10,000)
     const blocks = Number.parseInt(new URLSearchParams(window.location.search).get('blocks') ?? '10000', 10)
     const delay = Number.parseInt(new URLSearchParams(window.location.search).get('delay') ?? '120', 10)
-    // S0241: `?accounts=N` adds N invented accounts (a long list); `fail`: the first accounts read fails; `slow`: it
+    // S0241: `?accounts=N` adds N invented accounts (a long list); `fail`: the first two accounts reads fail; `slow`: it
     // takes 4 s ("Loading accounts…")
     const accountsParam = new URLSearchParams(window.location.search).get('accounts') ?? ''
     const extra = Number.parseInt(accountsParam, 10)
@@ -80,7 +80,9 @@ export async function mountHarness(
       delay: Math.max(0, Math.min(10_000, delay || 0)),
       accounts: Math.max(0, Math.min(20_000, extra || 0)),
     })
-    if (accountsParam === 'fail') server.failAccounts(1)
+    // `fail`: the page's own read and the one the field's first opening makes both fail (opening after a failure reads
+    // again, S0241 fix round 1), so the field shows the failure; the next read (Try again, or opening again) succeeds
+    if (accountsParam === 'fail') server.failAccounts(2)
     if (accountsParam === 'slow') server.accountsTake(4000)
     // `?totals=slow`: the first totals read takes 4 s (P10: the rows are drawn meanwhile); `?totals=fail`: it fails
     const totals = new URLSearchParams(window.location.search).get('totals')
