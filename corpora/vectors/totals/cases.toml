@@ -29,6 +29,22 @@ input = { account = "Expenses:Food", account_match = "subtree" }
 where = "account ~ '^Expenses:Food(:|$)'"
 account = "account ~ '^Expenses:Food(:|$)'"
 
+# S0243 (BL-0421): a parent nobody opened, as `accounts.list` now offers it to a filter: a root (Beancount refuses
+# `open Expenses`) and an intermediate parent (`Assets:Bank`: only its children are opened).
+[[case]]
+id = "root-subtree"
+ledger = "default.beancount"
+input = { account = "Expenses", account_match = "subtree" }
+where = "account ~ '^Expenses(:|$)'"
+account = "account ~ '^Expenses(:|$)'"
+
+[[case]]
+id = "undeclared-parent-subtree"
+ledger = "default.beancount"
+input = { account = "Assets:Bank", account_match = "subtree" }
+where = "account ~ '^Assets:Bank(:|$)'"
+account = "account ~ '^Assets:Bank(:|$)'"
+
 [[case]]
 id = "food-exact"
 ledger = "default.beancount"

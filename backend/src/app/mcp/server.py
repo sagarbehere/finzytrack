@@ -22,7 +22,8 @@ common denominator):
 **The tool** of an operation: `name` its MCP name (`area_verb`), `description` its summary, `inputSchema` its input
 plus a required `workspace` text for a workspace operation (the registry refuses an input field of that name),
 `outputSchema` its output with the untrusted texts wrapped (`Wrapping.schema`), and the hints of §4.4
-(`readOnlyHint` for a query or a propose, `destructiveHint` for an apply, `idempotentHint` from the kind,
+(`readOnlyHint` for a query or a propose, `destructiveHint` for an apply or a stage (S0240 round 4, SEC R7: the
+set-aside moves records out of the activity list), `idempotentHint` from the kind,
 `openWorldHint` false: only the user's own ledger is reached).
 
 **The bound** (§4.2, T7): at most `AGENT_CALLS` tool calls of agents run at once; another is `BUSY` (retryable) with
@@ -87,8 +88,13 @@ Use these tools to answer the user's questions about their money from the ledger
 5. Writes are two steps: a propose tool (transactions_add) makes a plan and writes nothing; changes_apply applies it
    by naming the plan. AI agents may not apply yet (AGENT_APPLY_NOT_YET): show the user the proposal's summary, net
    effect and diff, and say that it was not saved. Use only accounts the ledger has (accounts_list); never invent one.
+   accounts_list also lists parents such as Expenses, marked declared false: use them only as filters (with
+   account_match subtree), never as a posting's account.
    changes_list shows what was changed, when, by whom and why; changes_get gives one change (read a large change's
-   entries a part at a time, from entries_next).
+   entries a part at a time, from entries_next). If changes_list answers TRAIL_RECORDS_DAMAGED, tell the user and,
+   with their agreement, call changes_set_aside_damaged: it moves the damaged change records (and an outcome whose
+   own record is damaged) out of the list into a set-aside folder, deletes nothing, and changes_list then says how
+   many changes have records set aside.
 6. A tool error carries code, message and next_step: tell the user the message and the next step. If the code is
    AGENT_ACCESS_OFF, the user must turn on "Allow AI agents" in Finzytrack's Settings. BUSY means try again soon.
 """
@@ -129,7 +135,7 @@ def _tool(op: Op[Any, Any]) -> Tool:
         "outputSchema": wrapping.schema,
         "annotations": {
             "readOnlyHint": op.kind in ("query", "propose"),
-            "destructiveHint": op.kind == "apply",
+            "destructiveHint": op.kind in ("apply", "stage"),
             "idempotentHint": op.idempotent,
             "openWorldHint": False,
         },

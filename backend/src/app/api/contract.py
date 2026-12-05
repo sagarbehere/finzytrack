@@ -179,7 +179,7 @@ def operations_catalogue(ops: Registry) -> dict[str, Any]:
                 "agents": op.agents,
                 "hints": {
                     "read_only": op.kind in ("query", "propose"),
-                    "destructive": op.kind == "apply",
+                    "destructive": op.kind in ("apply", "stage"),  # a stage moves records out of a list (S0240 r4)
                     "idempotent": op.idempotent,
                 },
                 "input": op.input.model_json_schema(mode="validation"),

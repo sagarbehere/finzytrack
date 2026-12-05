@@ -441,6 +441,17 @@ def account_rows(entries: Sequence[port.Directive], kind_of: Mapping[str, str]) 
     return out
 
 
+def account_parent_rows(declared: Sequence[str], kind_of: Mapping[str, str]) -> list[Row]:
+    """Each parent of a declared account that is not declared itself, once, in the order first met, with its
+    canonical kind (S0243, BL-0421): every root (Beancount refuses `open Expenses`) and a parent only its children
+    open. The names are the account grammar's (`grammar.account_parents`, EP-23)."""
+    opened = set(declared)
+    out: dict[str, None] = {}
+    for name in declared:
+        out.update(dict.fromkeys(p for p in grammar.account_parents(name) if p not in opened))
+    return [(name, kind_of.get(grammar.account_root(name))) for name in out]
+
+
 def pad_pairing(entries: Sequence[port.Directive]) -> dict[tuple[str, int], port.Pad]:
     """README "Pad pairing": each padding transaction (flag `P`) carries its pad's location on the transaction and
     its assertion's location on its postings; assertion location -> pad."""
@@ -674,9 +685,11 @@ def table_rows(
     kind_of = kinds(options)
     txns = [e for e in entries if isinstance(e, port.Transaction)]
     up_to_today = [t for t in txns if t.date <= today]
+    accounts = account_rows(entries, kind_of)
     tables: dict[str, list[Row]] = {
         "postings": posting_rows(txns, kind_of, keys, unbalanced_marks(txns, errors, options)),
-        "accounts": account_rows(entries, kind_of),
+        "accounts": accounts,
+        "account_parents": account_parent_rows([cast("str", row[0]) for row in accounts], kind_of),
         "commodities": commodity_rows(entries, options),
         "balance_assertions": balance_rows(entries),
         **directive_rows(entries),

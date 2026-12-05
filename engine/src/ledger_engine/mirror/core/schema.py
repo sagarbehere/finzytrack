@@ -34,11 +34,12 @@ class Column:
 
 @dataclass(frozen=True, slots=True)
 class Table:
-    """`name` is the public name (the `r_` view's suffix and the compatibility view); `legacy` the v0.2.2 columns."""
+    """`name` is the public name (the `r_` view's suffix and the compatibility view); `legacy` the v0.2.2 columns, or
+    None for a table v0.2.2 did not have (no compatibility view; S0243)."""
 
     name: str
     columns: tuple[Column, ...]
-    legacy: tuple[str, ...]
+    legacy: tuple[str, ...] | None
 
     @property
     def base(self) -> str:
@@ -131,6 +132,14 @@ TABLES: Final[tuple[Table, ...]] = (
             Column("account_kind", TEXT),
         ),
         legacy=("name", "open_date", "close_date", "currencies_json", "booking", "metadata_json"),
+    ),
+    Table(
+        "account_parents",
+        (
+            Column("name", TEXT, public=False),
+            Column("account_kind", TEXT, public=False),
+        ),
+        legacy=None,
     ),
     Table(
         "commodities",
@@ -357,6 +366,7 @@ def statements() -> list[str]:
     out += [
         f"CREATE VIEW {t.name} AS SELECT {_names(t.legacy)} FROM {t.view if t.public else t.base}"  # noqa: S608
         for t in TABLES
+        if t.legacy is not None
     ]
     return out
 

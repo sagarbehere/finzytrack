@@ -72,6 +72,12 @@ class FakeApplies:
     ) -> tuple[Listed, ...] | DomainError:
         raise AssertionError
 
+    def set_aside(self, key: str) -> int | DomainError:  # pragma: no cover (`test_set_aside_operation.py`)
+        raise AssertionError
+
+    def set_aside_count(self, key: str) -> int | None:  # pragma: no cover (`test_set_aside_operation.py`)
+        raise AssertionError
+
 
 class ChangesRig(Rig):
     def __init__(self, tmp: Path) -> None:
@@ -228,6 +234,11 @@ def test_an_apply_whose_record_cannot_be_written_says_nothing_was_saved(rig: Cha
     err = body(r)["error"]
     assert (r.status_code, err["code"], err["data_safe"], err["retryable"]) == (503, "TRAIL_UNAVAILABLE", True, False)
     assert err["message"] == "Finzytrack could not record this change in its activity list, so it did not save it."
+    # S0240 round 3 (F3): generic, so true for every cause (a place past the trail's bound among them)
+    assert err["next_step"] == (
+        "Preview the change again. If it keeps happening, check that your disk has free space, or copy the "
+        "diagnostics and report a problem."
+    )
 
 
 @pytest.mark.error_code("CHANGE_NOT_FOUND")
@@ -328,3 +339,22 @@ def test_the_assistant_gets_the_entry_cap_like_an_agent(rig: ChangesRig) -> None
     assert change is not None
     assert change.entries is not None
     assert (len(change.entries), change.entries_truncated) == (AGENT_MAX_ENTRIES, "entries")
+
+
+@pytest.mark.error_code("TRAIL_RECORD_UNREADABLE")
+def test_an_apply_whose_trail_has_a_record_that_cannot_be_read_says_nothing_was_saved(rig: ChangesRig) -> None:
+    """S0240 round 2 (owner, 2026-12-05: "Fail closed (Recommended)")."""
+    rig.applies.answer = error(ErrorCode.TRAIL_RECORD_UNREADABLE)
+    r = rig.post({"plan_id": "plan-1", "preview_hash": HASH})
+    err = body(r)["error"]
+    assert (r.status_code, err["code"], err["data_safe"], err["retryable"]) == (
+        503,
+        "TRAIL_RECORD_UNREADABLE",
+        True,
+        False,
+    )
+    assert err["message"] == (
+        "Finzytrack could not read a change record in its activity list, so it did not save this change."
+    )
+    # S0240 round 3 (V3-1, DS2, F1): previewing again does not mend a damaged record; the way out is named
+    assert err["next_step"] == "Set aside the damaged change records, then preview the change again."

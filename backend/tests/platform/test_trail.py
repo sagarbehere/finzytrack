@@ -25,12 +25,15 @@ from app.platform.trail import (
     OutcomeRecord,
     PendingRecord,
     RecordedFile,
+    ScannedChange,
     Unreadable,
     accounts_of,
+    damaged,
     decode_outcome,
     decode_pending,
     encode_outcome,
     encode_pending,
+    set_aside_names,
     valid_name,
 )
 
@@ -181,6 +184,8 @@ PENDING_BREAKS = [
     pytest.param(put("at", "2026-12-04T10:00:00"), id="a time with no zone"),
     pytest.param(put("at", "yesterday"), id="not a time"),
     # S0240 round 1: the change's place in the trail (V2), and a time with no instant in UTC (DS V-4, RT-1)
+    pytest.param(put("seq", 10**18), id="a seq at the codec's bound (S0240 round 2, RT2-1)"),
+    pytest.param(put("seq", 10**4000), id="a seq of 4001 digits"),
     pytest.param(drop("seq"), id="no seq (a record written before S0240 round 1)"),
     pytest.param(put("seq", 0), id="a seq of 0"),
     pytest.param(put("seq", -3), id="a negative seq"),
@@ -344,3 +349,41 @@ def guard_rows(draw: st.DrawFn) -> tuple[BrokenBalance, ...]:
 def test_every_guard_shape_round_trips(rows: tuple[BrokenBalance, ...]) -> None:
     r = pending(breaks_reconciled=rows)
     assert decode_pending(encode_pending(r), r.change_id) == r
+
+
+def test_the_largest_seq_the_codec_reads_is_below_its_bound() -> None:
+    """S0240 round 2 (RT2-1, RT2-2; must pass beside the refusals): 18 digits, the list's fixed width."""
+    from app.platform.trail import MAX_SEQ
+
+    r = pending(seq=MAX_SEQ - 1)
+    assert decode_pending(encode_pending(r), r.change_id) == r
+    assert len(str(MAX_SEQ - 1)) == 18
+
+
+# -- S0240 round 4 (V4-1; owner, 2026-12-05: "Move only damaged records (Recommended)") -----------------------------
+
+OUT = OutcomeRecord(CID, AT, "applied", None)
+PASSING = Unreadable(passing=True)
+
+
+@pytest.mark.parametrize(
+    ("pending_record", "outcome", "is_damaged", "moved"),
+    [
+        pytest.param(pending(), OUT, False, (), id="whole"),
+        pytest.param(pending(), None, False, (), id="no outcome yet"),
+        pytest.param(Unreadable(), OUT, True, ("pending", "outcome", "marker"), id="a damaged pending record"),
+        pytest.param(Unreadable(), None, True, ("pending", "outcome", "marker"), id="a damaged pending record alone"),
+        pytest.param(pending(), Unreadable(), True, ("outcome",), id="a damaged outcome: the pending record stays"),
+        pytest.param(None, OUT, True, ("outcome", "marker"), id="an outcome alone"),
+        pytest.param(None, Unreadable(), True, ("outcome", "marker"), id="a damaged outcome alone"),
+        pytest.param(PASSING, OUT, False, (), id="a passing error at the pending record"),
+        pytest.param(pending(), PASSING, False, (), id="a passing error at the outcome"),
+        pytest.param(PASSING, Unreadable(), True, (), id="damage beside a passing error: never moved on a guess"),
+    ],
+)
+def test_what_is_damaged_and_what_the_set_aside_moves(
+    pending_record: object, outcome: object, is_damaged: bool, moved: tuple[str, ...]
+) -> None:
+    c = ScannedChange(CID, pending_record, outcome, False)  # pyright: ignore[reportArgumentType]
+    assert damaged(c) is is_damaged
+    assert set_aside_names(c) == moved

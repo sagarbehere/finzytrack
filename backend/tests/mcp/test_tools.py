@@ -329,8 +329,10 @@ def test_an_operation_that_answers_a_wrong_open_is_refused_by_the_gate(rig: Rig)
 
 
 def test_ops_registry_holds_one_apply_and_one_propose() -> None:
-    """Since S0238 the product's registry serves `changes.apply`, the one apply, beside queries and one propose."""
-    assert all(op.kind in ("query", "propose", "apply") for op in REGISTRY.ops)
+    """Since S0238 the product's registry serves `changes.apply`, the one apply, beside queries and one propose; since
+    S0240 round 3 one stage, `changes.set_aside_damaged`."""
+    assert all(op.kind in ("query", "propose", "stage", "apply") for op in REGISTRY.ops)
+    assert [op.name for op in REGISTRY.ops if op.kind == "stage"] == ["changes.set_aside_damaged"]
     assert [op.name for op in REGISTRY.ops if op.kind == "propose"] == ["transactions.add"]
     assert [op.name for op in REGISTRY.ops if op.kind == "apply"] == ["changes.apply"]
     assert ErrorCode.AGENT_APPLY_NOT_YET in set(ErrorCode)

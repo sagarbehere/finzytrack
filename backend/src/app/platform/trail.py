@@ -49,6 +49,7 @@ __all__ = [
     "CHANGE_ID_PATTERN",
     "FORMAT",
     "MAX_RECORD_BYTES",
+    "MAX_SEQ",
     "OutcomeRecord",
     "PendingRecord",
     "RecordedFile",
@@ -59,10 +60,14 @@ __all__ = [
     "TrailUnavailableError",
     "Unreadable",
     "accounts_of",
+    "damaged",
     "decode_outcome",
     "decode_pending",
     "encode_outcome",
     "encode_pending",
+    "is_damaged",
+    "is_passing",
+    "set_aside_names",
     "valid_change_id",
     "valid_name",
 ]
@@ -71,6 +76,8 @@ FORMAT: Final = 1
 NAME: Final = re.compile(r"[0-9a-z][0-9a-z-]{0,63}")
 CHANGE_ID_PATTERN: Final = r"^[0-9a-f]{8}-[0-9a-f]{4}-7[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$"
 CHANGE_ID: Final = re.compile(CHANGE_ID_PATTERN)
+MAX_SEQ: Final = 10**18
+"""A change's place (`seq`) is below this: written as 18 fixed-width digits in the list's keys (S0240 round 2)."""
 MAX_RECORD_BYTES: Final = 32 * 1024 * 1024
 """The largest record written or read (about 1 KB per entry, shared-layer §3.2: a 1000-entry import is about 1 MB). A
 larger pending record refuses the apply (`TRAIL_UNAVAILABLE`, nothing saved): a stated limit."""
@@ -164,7 +171,11 @@ class OutcomeRecord:
 
 @dataclass(frozen=True, slots=True)
 class Unreadable:
-    """A record file that is there but cannot be read as a record (torn, foreign, too large, not a regular file)."""
+    """A record file that is there but cannot be read as a record. `passing` False: it is **damaged** (torn or foreign
+    bytes, too large, not a regular file, a link); True: reading it failed for a reason that may pass (no descriptor
+    left, a permission, an I/O error), so it is never called damaged nor set aside (S0240 round 4, V4-1)."""
+
+    passing: bool = False
 
 
 type Read[T] = T | Unreadable | None
@@ -182,15 +193,47 @@ class TrailRead:
 class ScannedChange:
     """One change the trail's scan found (S0240, `changes.list`): a change id with at least one record file, each
     record as `TrailRead` holds it; `reviewed`, its review marker (`<change_id>.reviewed`, shared-layer §3.2): True
-    when it is there as a file, False when it is not there, None when the name holds something else or cannot be told;
-    `modified`, the modification time of its pending record's file (else its outcome's), the order of a record that
-    cannot be read (None when no time could be read)."""
+    when it is there as a file, False when it is not there, None when the name holds something else or cannot be
+    told."""
 
     change_id: str
     pending: PendingRecord | Unreadable | None
     outcome: OutcomeRecord | Unreadable | None
     reviewed: bool | None
-    modified: datetime | None
+
+
+def is_damaged(r: object) -> bool:
+    """A record read as damaged (`Unreadable` and not `passing`)."""
+    return isinstance(r, Unreadable) and not r.passing
+
+
+def is_passing(r: object) -> bool:
+    """A record whose read failed for a reason that may pass."""
+    return isinstance(r, Unreadable) and r.passing
+
+
+def damaged(c: ScannedChange) -> bool:
+    """Whether a change has a damaged record (S0240 round 3, the owner's "Atomic + way out now"; round 4, V4-1): its
+    pending or its outcome record is damaged, or its outcome is there with no pending record (the writer makes the
+    pending record first, so only damage leaves an outcome alone). A read that failed for a passing reason is not
+    damage. The list is refused while one is in the trail, and `changes.set_aside_damaged` moves the damaged records
+    (`set_aside_names`), checked again at the move (`TrailStore.set_aside`)."""
+    return is_damaged(c.pending) or is_damaged(c.outcome) or (c.pending is None and c.outcome is not None)
+
+
+def set_aside_names(c: ScannedChange) -> tuple[Literal["pending", "outcome", "marker"], ...]:
+    """Which files of a change the set-aside moves (S0240 round 4; owner, 2026-12-05: "Move only damaged records
+    (Recommended)"): a damaged pending record, with its outcome and review marker (both left without their pending
+    record); a damaged outcome beside a readable pending record alone (the pending record stays: its change reads
+    `unknown` and keeps its place); an outcome with no pending record, with its marker. Nothing when the change is not
+    `damaged` or a record of it failed to read for a passing reason (never moved on a guess)."""
+    if not damaged(c) or is_passing(c.pending) or is_passing(c.outcome):
+        return ()
+    if is_damaged(c.pending):
+        return ("pending", "outcome", "marker")
+    if c.pending is None:
+        return ("outcome", "marker")
+    return ("outcome",)
 
 
 class TrailStore(Protocol):
@@ -212,6 +255,22 @@ class TrailStore(Protocol):
         """Every change of the workspace's trail, each handed to `keep` as it is read (so only what `keep` answers is
         held: one record's bytes at a time), in change id order; `()` when the trail has no folder; `Unreadable` when
         a folder that is there cannot be opened or listed (S0240: never a shorter list, S0238 round 1's V1)."""
+        ...
+
+    def set_aside(self, workspace: str, change_ids: tuple[str, ...]) -> int:
+        """Read each named change again and move the files `set_aside_names` names out of the trail into its
+        set-aside folder; a change that reads whole now, or whose read failed for a passing reason, is left. Answers
+        how many changes it moved files of; raises `TrailUnavailableError` when a folder cannot be opened or a move
+        fails (each file moved before that stays moved; nothing is deleted). S0240 rounds 3 and 4."""
+        ...
+
+    def set_aside_count(self, workspace: str) -> int | None:
+        """How many changes have a record in the set-aside folder (0: none, or no folder); None when it cannot be
+        told (S0240 round 4: changes, not folders)."""
+        ...
+
+    def set_aside_holds(self, workspace: str, change_id: str) -> bool | None:
+        """Whether the set-aside folder holds a record of the change (None: cannot be told; S0240 round 4)."""
         ...
 
 
@@ -369,7 +428,7 @@ def _at(v: object) -> datetime:
 
 def _seq(v: object) -> int:
     n = _int(v)
-    _check(n >= 1)
+    _check(1 <= n < MAX_SEQ)  # S0240 round 2 (RT2-1, RT2-2): fixed width in the list's keys, within the cursor's cap
     return n
 
 

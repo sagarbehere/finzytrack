@@ -106,6 +106,10 @@ class Applies(Protocol):
 
     def listed(self, key: str, entry: str | None = None) -> tuple[Listed, ...] | DomainError: ...
 
+    def set_aside(self, key: str) -> int | DomainError: ...
+
+    def set_aside_count(self, key: str) -> int | None: ...
+
 
 class Registered(Protocol):
     def registered(self, key: str) -> bool: ...
@@ -295,6 +299,19 @@ class WorkspaceContainer:
         if self.applies is None:
             raise NoOpenedLedger(self.key)
         return self.applies.listed(self.key, entry)
+
+    def set_aside_damaged(self) -> int | DomainError:
+        """Move every damaged change out of this workspace's trail and answer how many (S0240 round 3,
+        `changes.set_aside_damaged`; blocking file calls: a worker thread)."""
+        if self.applies is None:
+            raise NoOpenedLedger(self.key)
+        return self.applies.set_aside(self.key)
+
+    def set_aside_count(self) -> int | None:
+        """How many changes are set aside in this workspace's trail (None: cannot be told; S0240 round 3)."""
+        if self.applies is None:
+            raise NoOpenedLedger(self.key)
+        return self.applies.set_aside_count(self.key)
 
     def pinned(self) -> PinnedRead | MirrorUnavailable:
         """One read of the open workspace's mirror (S0230, the architecture read's T8): the generation `current.db`

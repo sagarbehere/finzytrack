@@ -38,13 +38,31 @@ keep this rule: a trimmed change is "not found", never "not applied".
 
 **The list** (`WorkspaceApplies.listed`, `changes.list`; S0240, BL-0409): every change the trail's scan finds, each
 read with this session's memory and given its status by the same rule (`_status_of`, so `changes.list` and
-`changes.get` never disagree), with what Activity shows and finds it by (`Summary`). The memory is read after the
-change's records here (the scan reads them first); that cannot move a status backwards: a record read before its job
-ended reads `pending` (the job is in memory) or, once the job has ended, the memory's status; only an outcome record
-on disk is preferred to it. Every change keeps its own state when its records cannot be read (`record`: `unreadable`
-for a pending record that cannot be read, `missing` for an outcome with no pending record); a trail whose folder cannot
-be read is `TRAIL_UNREADABLE`, never an empty list. A change whose files were both gone by the time they were read is
-no longer in the trail and is not listed.
+`changes.get` never disagree), with what Activity shows and finds it by (`Summary`). **Fail closed** (S0240 round 2;
+owner, 2026-12-05: "Fail closed (Recommended)"): a trail folder, or a record, that cannot be read for a reason that
+may pass is `TRAIL_UNREADABLE` (retryable; round 4, V4-1); a change whose records are damaged (`trail.damaged`: a
+damaged record, or an outcome with no pending record) is `TRAIL_RECORDS_DAMAGED`, never a list around it. The
+trail's writes are atomic (round 3), so a record its job is writing is never seen torn. `changes.get` of a record
+that cannot be read stays `unknown` (INV-22). The memory is read after the change's records here; that cannot move a
+status backwards (a record read before its job ended reads `pending`, or the memory's status once it has ended; only
+an outcome record on disk is preferred).
+
+**Numbering** (`seq`, S0240 round 1; narrowed in round 3, the owner's "Atomic + way out now"): read from the trail
+once per workspace per session in the save job: the highest place a pending record holds. A pending record that
+cannot be read refuses the apply (`TRAIL_RECORD_UNREADABLE`: its place is unknown, so a place could be given twice),
+a folder that cannot be read too (`TRAIL_UNAVAILABLE`); an outcome holds no place, so one that cannot be read, or one
+alone, does not stop numbering (the list still refuses it). Stated limit: a damaged record found after the first
+numbering of a session is not seen by the next apply (no place is given twice: the session's places continue).
+
+**The way out** (`WorkspaceApplies.set_aside`, `changes.set_aside_damaged`; S0240 round 3; round 4, the owner's
+"Move only damaged records (Recommended)"): the damaged records only, read again at the move, are moved out of the
+trail into its set-aside folder (`TrailStore.set_aside`, `trail.set_aside_names`; nothing deleted): a readable
+pending record stays, so its change reads `unknown` and keeps its place. The list says how many changes have a record
+set aside (`set_aside_count`), and `changes.get` of a change whose records are all set aside is `unknown`, never "not
+found" (so a repeat apply never answers "not applied" for it). The moves hold the trail's lock
+(`ChangeMemory.records`), which a save job holds while it numbers its change and writes its records. Stated: a
+pending record damaged by something outside Finzytrack whose change had saved leaves the next applied change's
+`pre_sha` unexplained, so a certain outside row may show there (beside DS1's limit, `app.changes.activity`).
 
 **Stated limits:** the window waits for the save (a caller that leaves does not stop it: the outcome is recorded and
 `changes.get` tells it). The memory holds the changes in flight and the last `MAX_ENDED` ended ones (ids, a status and
@@ -69,6 +87,7 @@ from app.platform.errors import ErrorCode, WritesPausedDetails, error
 from app.platform.observability.events import TRAIL_NOT_WRITTEN
 from app.platform.plans import PlanCaller, WritePlan
 from app.platform.trail import (
+    MAX_SEQ,
     OutcomeRecord,
     PendingRecord,
     RecordedFile,
@@ -79,6 +98,9 @@ from app.platform.trail import (
     TrailUnavailableError,
     Unreadable,
     accounts_of,
+    damaged,
+    is_passing,
+    set_aside_names,
 )
 from app.workspaces.open_record import OpenedLedger
 from app.workspaces.writes import (
@@ -98,7 +120,6 @@ __all__ = [
     "ChangeStatus",
     "FileChange",
     "Listed",
-    "RecordState",
     "Status",
     "Summary",
     "WorkspaceApplies",
@@ -131,9 +152,6 @@ class ChangeStatus:
     status: Status
     code: str | None
     record: PendingRecord | None
-
-
-type RecordState = Literal["readable", "unreadable", "missing"]
 
 
 @dataclass(frozen=True, slots=True)
@@ -169,21 +187,16 @@ class Summary:
 
 @dataclass(frozen=True, slots=True)
 class Listed:
-    """One change of the trail as `changes.list` reads it: its status by the module's rule (and the code that said
-    "not applied"), the state of its record, its time (the pending record's, else the outcome's; None when neither can
-    be read), its place in the trail (`seq`, the pending record's; None when it cannot be read), the time a change
-    with no place is ordered by (its time, else its record file's), its review marker (`ScannedChange.reviewed`), and
-    its summary when the pending record reads."""
+    """One change of the trail as `changes.list` reads it, every record of it read: its status by the module's rule
+    (and the code that said "not applied"), its place in the trail (`seq`), its review marker
+    (`ScannedChange.reviewed`) and its summary (its time is `summary.at`)."""
 
     change_id: str
     status: Status
     code: str | None
-    record: RecordState
-    at: datetime | None
-    order: datetime | None
+    seq: int
     marker: bool | None
-    summary: Summary | None
-    seq: int | None = None
+    summary: Summary
 
 
 def _summary(r: PendingRecord, entry: str | None) -> Summary:
@@ -205,27 +218,22 @@ def _summary(r: PendingRecord, entry: str | None) -> Summary:
 
 def listed_of(
     c: ScannedChange, seen: tuple[Phase, Settled | None, str | None] | None, entry: str | None = None
-) -> Listed | None:
+) -> Listed | Unreadable | None:
     """The change `c` as the list shows it, with this session's memory of it (`seen`), and whether it names `entry`
-    when one is asked for; None when neither of its records was there any more (no longer in the trail)."""
-    known = _status_of(c.change_id, seen, TrailRead(c.pending, c.outcome))
-    if known is None or (c.pending is None and c.outcome is None):
+    when one is asked for. `Unreadable(passing=True)` when a record of it failed to read for a passing reason, else
+    `Unreadable()` when it is `damaged` (S0240 round 2, the owner's "Fail closed": the list is refused, never answered
+    around it; round 3: whatever its job's phase, since the writes are atomic; round 4, V4-1: a passing error is told
+    apart). None when neither record is there any more."""
+    if is_passing(c.pending) or is_passing(c.outcome):
+        return Unreadable(passing=True)
+    if damaged(c):
+        return Unreadable()
+    if not isinstance(c.pending, PendingRecord):
         return None
-    pending = c.pending if isinstance(c.pending, PendingRecord) else None
-    outcome = c.outcome if isinstance(c.outcome, OutcomeRecord) else None
-    record: RecordState = "readable" if pending is not None else "missing" if c.pending is None else "unreadable"
-    at = pending.at if pending is not None else outcome.at if outcome is not None else None
-    return Listed(
-        c.change_id,
-        known.status,
-        known.code,
-        record,
-        at,
-        at if at is not None else c.modified,
-        c.reviewed,
-        None if pending is None else _summary(pending, entry),
-        None if pending is None else pending.seq,
-    )
+    known = _status_of(c.change_id, seen, TrailRead(c.pending, c.outcome))
+    if known is None:  # pragma: no cover (a pending record is there: `_status_of` always answers)
+        return Unreadable()
+    return Listed(c.change_id, known.status, known.code, c.pending.seq, c.reviewed, _summary(c.pending, entry))
 
 
 @dataclass(slots=True)
@@ -245,20 +253,28 @@ class ChangeMemory:
         self._ended: list[tuple[str, str]] = []
         self._max_ended = max_ended
         self._seqs: dict[str, int] = {}
+        self._numbering = threading.Lock()
+        self._records = threading.Lock()
+
+    def records(self) -> threading.Lock:
+        """The trail's lock (S0240 round 3): a save job holds it while it numbers its change and writes a record, and
+        the set-aside while it reads and moves, so the two never run side by side."""
+        return self._records
 
     def next_seq(self, workspace: str, highest: Callable[[], int]) -> int:
         """The next change's place in the workspace's trail (S0240 round 1, V2): one more than the last this session
-        gave, else than the highest the trail holds (`highest`, read once per workspace, in the save job: jobs run one
-        at a time, so two changes never get one place). May raise what `highest` raises. At most `MAX_SEQS`
-        workspaces are remembered; one forgotten is read again."""
-        with self._lock:
-            known = self._seqs.pop(workspace, None)
-        n = (known if known is not None else highest()) + 1
-        with self._lock:
-            self._seqs[workspace] = n
-            while len(self._seqs) > MAX_SEQS:
-                self._seqs.pop(next(iter(self._seqs)))
-        return n
+        gave, else than the highest the trail holds (`highest`, read once per workspace). One caller at a time (round
+        3, DS4: two callers never get one place). May raise what `highest` raises. At most `MAX_SEQS` workspaces are
+        remembered; one forgotten is read again."""
+        with self._numbering:
+            with self._lock:
+                known = self._seqs.pop(workspace, None)
+            n = (known if known is not None else highest()) + 1
+            with self._lock:
+                self._seqs[workspace] = n
+                while len(self._seqs) > MAX_SEQS:
+                    self._seqs.pop(next(iter(self._seqs)))
+            return n
 
     def queued(self, workspace: str, change_id: str) -> None:
         with self._lock:
@@ -403,21 +419,53 @@ class WorkspaceApplies:
         seen = self.memory.get(key, change_id)
         read = self.trail.read(key, change_id)
         known = _status_of(change_id, seen, read)
-        return error(ErrorCode.CHANGE_NOT_FOUND) if known is None else known
+        if known is not None:
+            return known
+        if self.trail.set_aside_holds(key, change_id) is not False:
+            # S0240 round 4 (DS F1, SEC R5): a record of it was set aside as damaged (or that cannot be told): it may
+            # have saved, so never "not found", which a repeat apply would answer as "not applied"
+            return ChangeStatus(change_id, "unknown", None, None)
+        return error(ErrorCode.CHANGE_NOT_FOUND)
 
     def listed(self, key: str, entry: str | None = None) -> tuple[Listed, ...] | DomainError:
         """`changes.list`: every change of the workspace's trail with its status (the module's docstring) and, when
-        `entry` is asked for, whether it names it, in change id order, or `TRAIL_UNREADABLE` when the trail's folder
-        cannot be read. Blocking file reads: a worker thread."""
+        `entry` is asked for, whether it names it, in the scan's order (the list orders them, `app.changes.activity`);
+        `TRAIL_UNREADABLE` when the trail's folder or a record cannot be read for a reason that may pass,
+        `TRAIL_RECORDS_DAMAGED` when a change has a damaged record (S0240 rounds 2-4: never a list around one).
+        Blocking file reads: a worker thread."""
         memory = self.memory
 
-        def keep(c: ScannedChange) -> Listed | None:
+        def keep(c: ScannedChange) -> Listed | Unreadable | None:
             return listed_of(c, memory.get(key, c.change_id), entry)
 
         scanned = self.trail.scan(key, keep)
-        if isinstance(scanned, Unreadable):
+        if isinstance(scanned, Unreadable) or any(is_passing(row) for row in scanned):
+            return error(ErrorCode.TRAIL_UNREADABLE)  # never an empty or a shorter list; a retry may pass (round 4)
+        if any(isinstance(row, Unreadable) for row in scanned):
+            return error(ErrorCode.TRAIL_RECORDS_DAMAGED)  # the owner's "Fail closed" (S0240 round 2)
+        return tuple(row for row in scanned if isinstance(row, Listed))
+
+    def set_aside(self, key: str) -> int | DomainError:
+        """`changes.set_aside_damaged`: move the damaged records out of the trail (the module's docstring) and answer
+        how many changes had records moved; `TRAIL_UNREADABLE` when the trail's folder cannot be read,
+        `TRAIL_SET_ASIDE_FAILED` when a move failed (those moved before stay moved). The scan runs without the trail's
+        lock (S0240 round 4, SEC R4: a set-aside with nothing damaged never holds a save back); the lock is held while
+        each found change is read again and moved. Blocking file calls: a worker thread."""
+        found = self.trail.scan(key, lambda c: c.change_id if set_aside_names(c) else None)
+        if isinstance(found, Unreadable):
             return error(ErrorCode.TRAIL_UNREADABLE)
-        return tuple(row for row in scanned if row is not None)
+        ids = tuple(i for i in found if i is not None)
+        if not ids:
+            return 0
+        with self.memory.records():
+            try:
+                return self.trail.set_aside(key, ids)
+            except TrailUnavailableError:
+                return error(ErrorCode.TRAIL_SET_ASIDE_FAILED)
+
+    def set_aside_count(self, key: str) -> int | None:
+        """How many changes are set aside in the workspace's trail (None: cannot be told)."""
+        return self.trail.set_aside_count(key)
 
     def _never_started(self, key: str, plan_id: str, change_id: str) -> None:
         if self.memory.forget_if_queued(key, change_id):
@@ -470,10 +518,14 @@ class WorkspaceApplies:
             if services.published_generation(target) != plan.generation:
                 return refused(ErrorCode.PREVIEW_STALE)
             try:
-                seq = memory.next_seq(key, lambda: _highest_seq(trail, key))
-                tag = f"{services.session}-{job}"
-                record = _pending(change_id, target, plan, applier, acknowledged, services, tag, seq)
-                trail.write_pending(key, record)
+                with memory.records():
+                    seq = _number(memory, trail, key)
+                    tag = f"{services.session}-{job}"
+                    record = _pending(change_id, target, plan, applier, acknowledged, services, tag, seq)
+                    trail.write_pending(key, record)
+            except TrailRecordUnreadableError:
+                ctx.log(TRAIL_NOT_WRITTEN, record="pending", errno="unreadable_record")
+                return refused(ErrorCode.TRAIL_RECORD_UNREADABLE)
             except TrailUnavailableError as e:
                 ctx.log(TRAIL_NOT_WRITTEN, record="pending", errno=e.errno_name.lower())
                 return refused(ErrorCode.TRAIL_UNAVAILABLE)
@@ -529,17 +581,38 @@ def _pending(
     )
 
 
-def _highest_seq(trail: TrailStore, key: str) -> int:
-    """The highest place a readable pending record of the workspace's trail holds (0: none); a trail that cannot be read
-    refuses the apply (`TRAIL_UNAVAILABLE`: a change is never numbered from part of its trail)."""
+def _number(memory: ChangeMemory, trail: TrailStore, key: str) -> int:
+    """The change's place in the trail (`ChangeMemory.next_seq` over `_highest_seq`); a place at `MAX_SEQ` or above (a
+    trail holding one that high) would make a record none reads, so it refuses (`TrailUnavailableError`)."""
+    seq = memory.next_seq(key, lambda: _highest_seq(trail, key))
+    if seq >= MAX_SEQ:
+        raise TrailUnavailableError("ERANGE")
+    return seq
 
-    def seq_of(c: ScannedChange) -> int:
+
+class TrailRecordUnreadableError(Exception):
+    """A record of the trail cannot be read while a change is numbered: the apply is refused (S0240 round 2)."""
+
+
+def _highest_seq(trail: TrailStore, key: str) -> int:
+    """The highest place a pending record of the workspace's trail holds (0: none). Every pending record must read: one
+    that cannot raises `TrailRecordUnreadableError` (S0240 round 2, the owner's "Fail closed": a change is never
+    numbered from part of its trail, which could give two changes one place), a folder that cannot be read
+    `TrailUnavailableError`, as does a pending record whose read failed for a passing reason (round 4, V4-1). An
+    outcome holds no place (round 3, the owner's "Atomic + way out now"): one that cannot
+    be read, or one alone, is not looked at here."""
+
+    def seq_of(c: ScannedChange) -> int | Unreadable:
+        if isinstance(c.pending, Unreadable):
+            return c.pending
         return c.pending.seq if isinstance(c.pending, PendingRecord) else 0
 
     seqs = trail.scan(key, seq_of)
-    if isinstance(seqs, Unreadable):
-        raise TrailUnavailableError("EIO")
-    return max(seqs, default=0)
+    if isinstance(seqs, Unreadable) or any(is_passing(n) for n in seqs):
+        raise TrailUnavailableError("unreadable_folder")  # round 4 (V4-1): a passing error is no damaged record
+    if any(isinstance(n, Unreadable) for n in seqs):
+        raise TrailRecordUnreadableError
+    return max((n for n in seqs if isinstance(n, int)), default=0)
 
 
 def _settle(
@@ -552,10 +625,12 @@ def _settle(
     code: str | None,
     services: WriteServices,
 ) -> None:
-    """The outcome, in memory first (so `changes.get` tells it even when the record cannot be written), then on disk."""
+    """The outcome, in memory first (so `changes.get` tells it even when the record cannot be written), then on disk
+    (atomic: a list meanwhile reads no outcome and the memory's, S0240 round 3, F2)."""
     memory.end(key, change_id, status, code)
     try:
-        trail.write_outcome(key, OutcomeRecord(change_id, services.clock.now(), status, code))
+        with memory.records():
+            trail.write_outcome(key, OutcomeRecord(change_id, services.clock.now(), status, code))
     except TrailUnavailableError as e:
         ctx.log(TRAIL_NOT_WRITTEN, record="outcome", errno=e.errno_name.lower())
 

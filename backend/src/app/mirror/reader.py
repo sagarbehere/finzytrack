@@ -126,7 +126,8 @@ class Reader:
     def list_accounts(
         self, step: Step | None, limit: int
     ) -> tuple[tuple[AccountRow, ...], bool, bool] | MirrorUnavailable:
-        """A page of the declared accounts (`listing.accounts_page`)."""
+        """A page of the declared accounts and their undeclared parents, in one name order (`listing.accounts_page`;
+        S0243)."""
         return self._read(lambda m: listing.accounts_page(m.con, step, limit))
 
     def known_accounts(self, names: Sequence[str]) -> frozenset[str] | MirrorUnavailable:

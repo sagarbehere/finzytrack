@@ -1,21 +1,21 @@
 """The Activity list's rules, pure (`app.changes.activity`; S0240; shared-layer §3.2 "Finding changes" and "Outside
 changes in the timeline", §5 paging, §6 Activity; ADR-0073 decision 3; INV-13, INV-22; BL-0409).
 
-Written from the spec: changes newest first, by their place in the trail (`seq`, never the clock: S0240 round 1, V2),
-changes with no place listed above them; filters by account (exactly), time (`since` inclusive, `until` exclusive),
-client (the proposer's or the applier's claimed name), reviewed and entry (whether the change names a `content_hash` or
-`key_digest`, `Summary.names_entry`), combined with AND; **a change whose record cannot be read is listed under every
-filter** (it may match: never silently skipped); an "Outside change, no Undo" row is derived where an applied record's
-`pre_sha` is none of the shas the file may have since the last proof (S0240 round 1's rule set: an applied record
-proves; an `unknown` or `pending` change adds its `post_sha` only from a reachable `pre_sha`; a `not_applied` one
-changes nothing), and is `uncertain` while any change has no place (its record cannot be read); outside rows only when
-no filter but the time is set; pages hold every row exactly once, forward and back.
+Written from the spec: changes newest first, by their place in the trail (`seq`, never the clock: S0240 round 1, V2);
+filters by account (exactly), time (`since` inclusive, `until` exclusive), client (the proposer's or the applier's
+claimed name), reviewed and entry (whether the change names a `content_hash` or `key_digest`, `Summary.names_entry`),
+combined with AND; every change handed in has every record read (a trail with one that cannot be read is refused
+before: S0240 round 2, the owner's "Fail closed"); an "Outside change, no Undo" row is derived where an applied record's
+`pre_sha` is none of the shas the file may have since the last proof (an applied record proves; an `unknown` or
+`pending` change adds its `post_sha`s only when every one of its files' `pre_sha`s is reachable; a `not_applied` one
+changes nothing); outside rows only when no filter but the time is set; pages hold every row exactly once, forward and
+back.
 """
 
 from __future__ import annotations
 
 import dataclasses
-from datetime import UTC, datetime, timedelta, timezone
+from datetime import UTC, datetime, timedelta
 
 import pytest
 from hypothesis import given, settings
@@ -75,13 +75,7 @@ def change(
         files=tuple(FileChange(p, sha(a), sha(b)) for p, a, b in files),
     )
     place = seq if seq is not None else n
-    return Listed(cid(n), status, None, "readable", when, when, marker, summary, place)  # pyright: ignore[reportArgumentType]
-
-
-def unreadable(n: int, *, marker: bool | None = False, modified: datetime | None = None) -> Listed:
-    """Change `n`, whose pending record cannot be read (its file's time is T0 + n minutes)."""
-    when = modified if modified is not None else T0 + timedelta(minutes=n)
-    return Listed(cid(n), "unknown", None, "unreadable", None, when, marker, None)
+    return Listed(cid(n), status, None, place, marker, summary)  # pyright: ignore[reportArgumentType]
 
 
 def ids(lines: list[Line]) -> list[str]:
@@ -107,12 +101,6 @@ def test_changes_are_listed_newest_first_by_their_place_in_the_trail() -> None:
     assert outside(lines) == []
 
 
-def test_changes_with_no_place_are_listed_above_by_their_files_time_and_one_with_none_last_of_them() -> None:
-    nowhere = Listed(cid(9), "unknown", None, "unreadable", None, None, None, None)
-    lines = timeline([change(1), unreadable(2), nowhere, change(3, files=((MAIN, 0, 0),))])
-    assert changes_of(lines) == [cid(2), cid(9), cid(3), cid(1)]
-
-
 def test_the_order_is_the_trails_never_the_clock() -> None:
     """S0240 round 1 (V2, rt3; the orchestrator's ruling): the clock stepped back between two saves; the list keeps
     the order they were saved in, and the unbroken chain claims no outside change."""
@@ -123,18 +111,11 @@ def test_the_order_is_the_trails_never_the_clock() -> None:
     assert outside(lines) == []
 
 
-def test_a_time_at_the_calendars_edge_is_that_changes_own_row() -> None:
-    """S0240 round 1 (DS V-4, rt4): a time with no instant in UTC never fails the whole list."""
-    odd = datetime(1, 1, 1, 0, 0, tzinfo=timezone(timedelta(hours=5)))
-    lines = timeline([change(1), Listed(cid(2), "unknown", None, "unreadable", None, odd, None, None)])
-    assert changes_of(lines) == [cid(2), cid(1)]
-
-
 # -- the filters ------------------------------------------------------------------------------------------------------
 
 
 def test_no_filter_selects_everything() -> None:
-    lines = timeline([change(1), unreadable(2)])
+    lines = timeline([change(1), change(2, files=((MAIN, 0, 0),))])
     assert select(lines, Filters()) == lines
 
 
@@ -174,30 +155,6 @@ def test_find_by_entry_lists_every_change_that_names_it_never_one() -> None:
 
 
 @pytest.mark.parametrize(
-    "filters",
-    [
-        Filters(account="Assets:Nowhere"),
-        Filters(client="nobody"),
-        Filters(since=T0 + timedelta(days=9)),
-        Filters(until=T0 - timedelta(days=9)),
-        Filters(reviewed=True),
-        Filters(reviewed=False),
-        Filters(entry="e" * 64),
-    ],
-)
-def test_a_change_whose_record_cannot_be_read_is_listed_under_every_filter(filters: Filters) -> None:
-    """INV-22 (S0238's retro: "every read error is its own outcome, never 'absent'"): a record that cannot be read
-    might match, so a filter never hides it."""
-    lines = timeline([unreadable(1, marker=None), change(2, files=((MAIN, 5, 6),))])
-    assert cid(1) in changes_of(select(lines, filters))
-
-
-def test_an_outcome_with_no_pending_record_is_listed_under_every_filter() -> None:
-    missing = Listed(cid(1), "applied", None, "missing", T0, T0, False, None)
-    assert changes_of(select(timeline([missing]), Filters(client="nobody"))) == [cid(1)]
-
-
-@pytest.mark.parametrize(
     ("applier", "marker", "reviewed"),
     [
         pytest.param(WINDOW, False, True, id="the window applied it"),
@@ -211,12 +168,6 @@ def test_reviewed_is_the_windows_apply_or_the_marker(
     applier: PlanCaller, marker: bool | None, reviewed: bool | None
 ) -> None:
     assert reviewed_of(change(1, applier=applier, marker=marker)) is reviewed
-
-
-def test_reviewed_of_a_record_that_cannot_be_read_is_the_marker_when_set_else_cannot_tell() -> None:
-    assert reviewed_of(unreadable(1, marker=True)) is True
-    assert reviewed_of(unreadable(1, marker=False)) is None
-    assert reviewed_of(unreadable(1, marker=None)) is None
 
 
 def test_not_reviewed_lists_every_change_not_known_reviewed() -> None:
@@ -243,7 +194,6 @@ def test_a_broken_sha_chain_is_an_outside_change_between_the_two_records() -> No
     assert row.outside is not None
     assert [(f.path, f.last_change) for f in row.outside.files] == [(MAIN, cid(1))]
     assert row.outside.next_change == cid(2)
-    assert row.outside.uncertain is False
     assert lines[2].id == cid(1)
 
 
@@ -339,54 +289,6 @@ def test_two_files_broken_at_one_change_are_one_row_and_a_file_untouched_is_not_
     assert sorted((f.path, f.last_change) for f in rows[0].outside.files) == sorted([(MAIN, cid(1)), (OTHER, cid(2))])
 
 
-def test_a_record_that_cannot_be_read_between_makes_the_outside_change_uncertain() -> None:
-    lines = timeline([change(1, files=((MAIN, 0, 1),)), unreadable(2), change(3, files=((MAIN, 5, 6),))])
-    rows = outside(lines)
-    assert len(rows) == 1
-    assert rows[0].outside is not None
-    assert rows[0].outside.uncertain is True
-    missing = Listed(cid(2), "applied", None, "missing", T0, T0 + timedelta(minutes=2), False, None)
-    rows = outside(timeline([change(1, files=((MAIN, 0, 1),)), missing, change(3, files=((MAIN, 5, 6),))]))
-    assert rows[0].outside is not None
-    assert rows[0].outside.uncertain is True
-
-
-def test_a_record_that_cannot_be_read_anywhere_makes_every_outside_change_uncertain() -> None:
-    """A change whose record cannot be read has no place in the trail (no `seq`): it could stand in any gap."""
-    for listed in ([unreadable(1)], [unreadable(4)], []):
-        lines = timeline([*listed, change(2, files=((MAIN, 0, 1),)), change(3, files=((MAIN, 5, 6),))])
-        rows = outside(lines)
-        assert len(rows) == 1
-        assert rows[0].outside is not None
-        assert rows[0].outside.uncertain is bool(listed)  # must pass: certain with none
-
-
-@pytest.mark.parametrize("status", ["unknown", "pending"])
-def test_v1_a_record_that_cannot_be_read_before_one_that_cannot_be_told_keeps_the_break_uncertain(status: str) -> None:
-    """S0240 round 1 (V1, DS V-1 High, rt1): the change that cannot be told did not reset what the unreadable one may
-    have done."""
-    for pre in (7, 2):
-        lines = timeline(
-            [
-                change(1, files=((MAIN, 0, 1),)),
-                unreadable(2),
-                change(3, status=status, files=((MAIN, 1, 2),)),
-                change(4, files=((MAIN, pre, 8),)),
-            ]
-        )
-        rows = outside(lines)
-        assert all(r.outside is not None and r.outside.uncertain for r in rows), pre
-        assert rows != [] or pre == 2  # with pre 2 the unknown change explains it: no row
-
-
-def test_v4_a_missing_pending_record_between_makes_the_break_uncertain() -> None:
-    missing = Listed(cid(2), "applied", None, "missing", T0, T0 + timedelta(minutes=2), False, None)
-    rows = outside(timeline([change(1, files=((MAIN, 0, 1),)), missing, change(3, files=((MAIN, 7, 8),))]))
-    assert len(rows) == 1
-    assert rows[0].outside is not None
-    assert rows[0].outside.uncertain is True
-
-
 @pytest.mark.parametrize("status", ["unknown", "pending"])
 def test_ds_v2_a_change_that_cannot_be_told_adds_its_post_only_from_a_reachable_pre(status: str) -> None:
     """S0240 round 1 (DS V-2 High, rt5's shape): applied 0->1, an editor's edit 1->5, a change that cannot be told
@@ -403,7 +305,7 @@ def test_ds_v2_a_change_that_cannot_be_told_adds_its_post_only_from_a_reachable_
     assert len(rows) == 1
     out = rows[0].outside
     assert out is not None
-    assert (out.next_change, out.uncertain, [f.last_change for f in out.files]) == (cid(3), False, [cid(1)])
+    assert (out.next_change, [f.last_change for f in out.files]) == (cid(3), [cid(1)])
 
 
 def test_v5_an_edit_seen_by_a_change_that_cannot_be_told_names_the_last_applied_change() -> None:
@@ -469,15 +371,15 @@ def walk_back(lines: list[Line], limit: int) -> list[str]:
 
 @settings(max_examples=60, deadline=None)
 @given(
-    shape=st.lists(st.sampled_from(["applied", "broken", "unreadable", "same-time"]), max_size=25),
+    shape=st.lists(st.sampled_from(["applied", "broken", "unknown", "same-time"]), max_size=25),
     limit=st.integers(1, 7),
 )
 def test_every_row_is_on_exactly_one_page_forward_and_back(shape: list[str], limit: int) -> None:
     listed: list[Listed] = []
     sha_now = 0
     for n, kind in enumerate(shape, start=1):
-        if kind == "unreadable":
-            listed.append(unreadable(n))
+        if kind == "unknown":
+            listed.append(change(n, status="unknown", files=((MAIN, sha_now, sha_now + 1),)))
             continue
         pre = sha_now if kind != "broken" else sha_now + 1000
         listed.append(change(n, files=((MAIN, pre, pre + 1),), at=T0 if kind == "same-time" else None))
@@ -506,14 +408,6 @@ def test_a_page_after_a_row_that_is_gone_starts_at_the_next_older_one() -> None:
     assert ids(rows) == [cid(1)]
 
 
-def test_a_record_that_cannot_be_read_and_has_no_time_makes_every_outside_change_uncertain_too() -> None:
-    nowhere = Listed(cid(9), "unknown", None, "unreadable", None, None, None, None)
-    rows = outside(timeline([change(1, files=((MAIN, 0, 1),)), change(3, files=((MAIN, 5, 6),)), nowhere]))
-    assert len(rows) == 1
-    assert rows[0].outside is not None
-    assert rows[0].outside.uncertain is True
-
-
 def test_a_break_after_a_change_that_cannot_be_told_names_the_last_applied_change() -> None:
     """S0240 round 1 (V5; the fix round's survivor `untold-names-itself-last`): only an applied change is named as the
     one that last left the file, even when a change that cannot be told followed it from a reachable sha."""
@@ -528,3 +422,47 @@ def test_a_break_after_a_change_that_cannot_be_told_names_the_last_applied_chang
     assert len(rows) == 1
     assert rows[0].outside is not None
     assert [f.last_change for f in rows[0].outside.files] == [cid(1)]
+
+
+def test_r3_a_change_that_cannot_be_told_and_could_not_have_saved_one_file_saved_none() -> None:
+    """S0240 round 2 (R3, V2-1, rt6): a save is all or nothing over its files (one gate over every pre_sha). The middle
+    change's second file was not at its pre_sha, so it saved nothing, and its first file's post_sha is not one the file
+    may have: the next applied change from it shows an outside change."""
+    for second in ((OTHER, 7, 8), (OTHER, 12, 13)):
+        lines = timeline(
+            [
+                change(1, files=((MAIN, 0, 1), (OTHER, 10, 11))),
+                change(2, status="unknown", files=((MAIN, 1, 2), second)),
+                change(3, files=((MAIN, 2, 3),)),
+            ]
+        )
+        assert len(outside(lines)) == 1, second
+
+
+def test_r3_a_change_that_cannot_be_told_with_every_pre_reachable_may_have_saved_every_file() -> None:
+    lines = timeline(
+        [
+            change(1, files=((MAIN, 0, 1), (OTHER, 10, 11))),
+            change(2, status="unknown", files=((MAIN, 1, 2), (OTHER, 11, 12))),
+            change(3, files=((MAIN, 2, 3), (OTHER, 12, 13))),
+        ]
+    )
+    assert outside(lines) == []  # must pass
+
+
+def test_r3_a_file_before_its_first_proof_does_not_stop_a_change_that_cannot_be_told() -> None:
+    lines = timeline(
+        [
+            change(1, files=((MAIN, 0, 1),)),
+            change(2, status="unknown", files=((MAIN, 1, 2), (OTHER, 50, 51))),
+            change(3, files=((MAIN, 2, 3),)),
+        ]
+    )
+    assert outside(lines) == []
+
+
+def test_v3_2_place_10_is_newer_than_place_9() -> None:
+    """@regression-guard (S0240 round 3, the verifier's V3-2: the order key's fixed width had no test; a mutant
+    writing the place unpadded, which sorts "10" below "9", lived)."""
+    lines = timeline([change(n) for n in (1, 9, 10, 11)])
+    assert changes_of(lines) == [cid(11), cid(10), cid(9), cid(1)]

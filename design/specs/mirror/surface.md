@@ -4,7 +4,7 @@
 
 Every table and column of the v0.4 mirror at M1a, the `r_*` views and the v0.2.2 compatibility names. Conventions and rules: [README.md](README.md). Edit `surface.toml`, then run `python3 scripts/gen_mirror_surface.py`.
 
-Surface version 1. 18 tables, 129 columns: 121 from v0.2.2, 1 from v0.3.0, 7 from v0.4; 22 changed, 7 new, 100 same; 123 decided, 6 draft.
+Surface version 1. 19 tables, 131 columns: 121 from v0.2.2, 1 from v0.3.0, 9 from v0.4; 22 changed, 9 new, 100 same; 125 decided, 6 draft.
 
 ## Tables
 
@@ -12,6 +12,7 @@ Surface version 1. 18 tables, 129 columns: 121 from v0.2.2, 1 from v0.3.0, 7 fro
 |---|---|---|---|---|---|
 | `postings` | `m_postings` | `r_postings` | yes | entry | decided |
 | `accounts` | `m_accounts` | `r_accounts` | yes | entry | decided |
+| `account_parents` | `m_account_parents` | — (internal) | no | entry | decided |
 | `commodities` | `m_commodities` | `r_commodities` | yes | entry | decided |
 | `balance_assertions` | `m_balance_assertions` | `r_balance_assertions` | yes | entry | decided |
 | `pad_directives` | `m_pad_directives` | `r_pad_directives` | yes | entry | decided |
@@ -86,6 +87,18 @@ Surface version 1. 18 tables, 129 columns: 121 from v0.2.2, 1 from v0.3.0, 7 fro
 | `booking` | TEXT / text | Booking method the `open` names (`STRICT`, `STRICT_WITH_SIZE`, `FIFO`, `LIFO`, `HIFO`, `AVERAGE`, `NONE`); NULL when it names none (the `booking_method` option then applies). | Open booking, as its text value. | n/a | v0.2.2 | same | yes | decided |
 | `metadata_json` | TEXT / json-meta | JSON object of the `open` directive's metadata (for example `account_number`, `account-type`). | Open meta, converted by README 'Metadata JSON'. | n/a | v0.2.2 | same | yes | decided |
 | `account_kind` | TEXT / text | The account's canonical kind (`Assets`, `Liabilities`, `Equity`, `Income`, `Expenses`). | As `postings.account_kind`. | n/a | v0.4 | new | yes | decided |
+
+## `account_parents`
+
+- **One row is:** One parent of a declared account that has no `open` of its own: every root (Beancount refuses `open Expenses`) and, for example, `Expenses:Food` when only `Expenses:Food:Bakery` is opened. Each name once.
+- **As of:** entry
+- **Origin:** v0.4; **status:** decided; **cites:** ADR-0024
+- **Note:** Internal (no public or compatibility view): `accounts.list` reads it so a filter can name a parent (S0243, BL-0421). The names come from the engine's account grammar (`ledger.grammar.account_parents`, EP-23).
+
+| Column | Type / format | Meaning | Source | Sign | Origin | Change from legacy | User SQL | Status |
+|---|---|---|---|---|---|---|---|---|
+| `name` | TEXT / account | The parent's full name. | A prefix of a declared account's name, up to a `:`, that no `open` names. | n/a | v0.4 | new | no | decided |
+| `account_kind` | TEXT / text | The parent's canonical kind (`Assets`, `Liabilities`, `Equity`, `Income`, `Expenses`). | As `accounts.account_kind`, from the parent's root. | n/a | v0.4 | new | no | decided |
 
 ## `commodities`
 

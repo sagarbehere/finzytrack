@@ -109,6 +109,94 @@
    ],
    "unbalanced": 0
   },
+  "root-subtree": {
+   "ledger": "default.beancount",
+   "input": {
+    "account": "Expenses",
+    "account_match": "subtree"
+   },
+   "transactions": 8,
+   "by_root": [
+    [
+     "Assets",
+     "EUR",
+     "-32.30"
+    ],
+    [
+     "Assets",
+     "USD",
+     "-801.50"
+    ],
+    [
+     "Assets",
+     "VTI",
+     "4"
+    ],
+    [
+     "Expenses",
+     "EUR",
+     "167.50"
+    ],
+    [
+     "Expenses",
+     "USD",
+     "251.50"
+    ],
+    [
+     "Liabilities",
+     "EUR",
+     "-365.10"
+    ]
+   ],
+   "account": [
+    [
+     "EUR",
+     "167.50"
+    ],
+    [
+     "USD",
+     "251.50"
+    ]
+   ],
+   "unbalanced": 1
+  },
+  "undeclared-parent-subtree": {
+   "ledger": "default.beancount",
+   "input": {
+    "account": "Assets:Bank",
+    "account_match": "subtree"
+   },
+   "transactions": 6,
+   "by_root": [
+    [
+     "Assets",
+     "EUR",
+     "5590.673456789012345677"
+    ],
+    [
+     "Assets",
+     "USD",
+     "1000.00"
+    ],
+    [
+     "Equity",
+     "EUR",
+     "-3300.00"
+    ],
+    [
+     "Income",
+     "EUR",
+     "-3210.673456789012345677"
+    ]
+   ],
+   "account": [
+    [
+     "EUR",
+     "5590.673456789012345677"
+    ]
+   ],
+   "unbalanced": 0
+  },
   "food-exact": {
    "ledger": "default.beancount",
    "input": {

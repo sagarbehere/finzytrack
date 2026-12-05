@@ -113,3 +113,21 @@ def test_the_vectors_cover_every_filter_of_the_input() -> None:
 
     used = {k for v in VECTORS.values() for k in v["input"]}
     assert set(TransactionFilters.model_fields) <= used
+
+
+@pytest.mark.op("accounts.list")
+def test_the_real_build_lists_every_parent_once_not_declared_in_the_one_name_order(
+    opened: tuple[str, main.UserContainer],
+) -> None:
+    """S0243 (BL-0421): the engine's build derives the parents; the oracle here is the ledger's own `open` lines read
+    as text, each name's prefixes up to a `:` (a test may take a name apart; the product asks the engine)."""
+    ledger, user = opened
+    text = (CORPUS / ledger).read_text(encoding="utf-8")
+    opens = {line.split()[2] for line in text.splitlines() if line[:1].isdigit() and line.split()[1:2] == ["open"]}
+    parents = {name.rsplit(":", k)[0] for name in opens for k in range(1, name.count(":") + 1)} - opens
+    items = call(user, "accounts.list", {"limit": 1000}).data.items
+    assert {i.name for i in items if i.declared} == opens
+    assert sorted(i.name for i in items if not i.declared) == sorted(parents)
+    assert all(i.open_date is None and i.close_date is None for i in items if not i.declared)
+    assert all(i.account_kind is not None for i in items)
+    assert [i.name for i in items] == sorted(i.name for i in items)  # the names are ASCII: code point order

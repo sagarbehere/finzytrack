@@ -71,6 +71,9 @@ class ErrorCode(StrEnum):
     TRAIL_UNAVAILABLE = "TRAIL_UNAVAILABLE"
     CHANGE_NOT_FOUND = "CHANGE_NOT_FOUND"
     TRAIL_UNREADABLE = "TRAIL_UNREADABLE"
+    TRAIL_RECORD_UNREADABLE = "TRAIL_RECORD_UNREADABLE"
+    TRAIL_RECORDS_DAMAGED = "TRAIL_RECORDS_DAMAGED"
+    TRAIL_SET_ASIDE_FAILED = "TRAIL_SET_ASIDE_FAILED"
     UNPROMOTED_MUTATOR_ON_REAL_LEDGER = "UNPROMOTED_MUTATOR_ON_REAL_LEDGER"
     LEDGER_UNAVAILABLE = "LEDGER_UNAVAILABLE"
     WS_CONFIG_INVALID = "WS_CONFIG_INVALID"
@@ -737,7 +740,9 @@ def specs() -> tuple[ErrorSpec, ...]:
             retryable=False,  # the plan was used: a new preview is needed
             message="Finzytrack could not record this change in its activity list, so it did not save it.",
             data_safe=True,  # refused before the save: nothing was written
-            next_step="Check that your disk has free space, then preview the change again.",
+            # S0240 round 3 (F3): generic (IMP-0078); free space is one cause among others (a place past the bound)
+            next_step="Preview the change again. If it keeps happening, check that your disk has free space, or copy "
+            "the diagnostics and report a problem.",
             details=None,
         ),
         # S0238 round 1 (F2): a change id this session did not issue here and this workspace's trail has no record of
@@ -760,7 +765,42 @@ def specs() -> tuple[ErrorSpec, ...]:
             retryable=True,  # a descriptor or an I/O error just now may pass
             message="Finzytrack could not read its activity list.",
             data_safe=True,  # a read: nothing was written
-            next_step="Try again in a moment. If it keeps happening, restart Finzytrack.",
+            # S0240 round 4 (V4-6): generic; a lasting folder or permission problem is not mended by a restart
+            next_step="Try again in a moment. If it keeps happening, copy the diagnostics and report a problem.",
+            details=None,
+        ),
+        # S0240 round 3 (owner, 2026-12-05: "Atomic + way out now"): a change record in the trail is damaged; the list
+        # stays refused until it is set aside (`changes.set_aside_damaged`), so waiting does not help
+        ErrorSpec(
+            ErrorCode.TRAIL_RECORDS_DAMAGED,
+            ErrorClass.UNAVAILABLE,
+            retryable=False,  # the record stays damaged until it is set aside
+            message="Finzytrack cannot show its activity list: a change record in it is damaged.",
+            data_safe=True,  # a read: nothing was written
+            next_step="Set aside the damaged change records, then show the list again.",
+            details=None,
+        ),
+        # S0240 round 3: the set-aside could not move every damaged change (a folder or a move failed); each one moved
+        # stays moved and nothing is deleted
+        ErrorSpec(
+            ErrorCode.TRAIL_SET_ASIDE_FAILED,
+            ErrorClass.UNAVAILABLE,
+            retryable=True,  # an error just now may pass
+            message="Finzytrack could not set aside every damaged change record.",
+            data_safe=True,  # records are moved, never deleted
+            next_step="Try again. If it keeps happening, restart Finzytrack and try again.",
+            details=None,
+        ),
+        # S0240 round 2 (owner, 2026-12-05: "Fail closed (Recommended)"): a change is numbered from its whole trail;
+        # when a pending record of it cannot be read the save job refuses before the pending record, so nothing is
+        # saved (round 3: the way out is to set the damaged records aside)
+        ErrorSpec(
+            ErrorCode.TRAIL_RECORD_UNREADABLE,
+            ErrorClass.UNAVAILABLE,
+            retryable=False,  # the plan was used: a new preview is needed
+            message="Finzytrack could not read a change record in its activity list, so it did not save this change.",
+            data_safe=True,  # refused before the pending record and the save: nothing was written
+            next_step="Set aside the damaged change records, then preview the change again.",
             details=None,
         ),
         ErrorSpec(

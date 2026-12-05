@@ -150,9 +150,11 @@ def test_a_version_below_one_is_refused(version: int) -> None:
     assert "a version is 1 or more" in problems(op(version=version))
 
 
-def test_a_stage_is_refused_until_its_first_operation() -> None:
+def test_a_stage_is_served_as_a_post_that_writes_no_ledger() -> None:
+    """S0240 round 3: its first operation, `changes.set_aside_damaged` (shared-layer §2.1: machine-local state)."""
     declared = Op("area.verb", 1, "stage", "ledger", "s", NoInput, Out, (), run)
-    assert "not served before its first operation" in problems(declared)
+    assert registry_problems((declared,)) == []
+    assert (declared.method, declared.writes, declared.idempotent) == ("POST", "none", True)
 
 
 @pytest.mark.parametrize("name", ["area.verb", "changes.apply_v2", "changes.applyx", "change.apply", "changes.get"])
@@ -305,6 +307,7 @@ def test_the_products_registry_holds_the_shared_layers_first_operations() -> Non
         "changes.apply",
         "changes.get",
         "changes.list",
+        "changes.set_aside_damaged",
         "ledger.errors",
         "query.schema",
         "query.sql",

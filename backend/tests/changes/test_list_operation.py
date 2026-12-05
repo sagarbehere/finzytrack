@@ -27,6 +27,7 @@ from app.ops.paging import MAX_CURSOR_CHARS
 from app.platform.engine import PreviewDelta
 from app.platform.errors import ErrorCode, error
 from app.platform.plans import PlanCaller
+from app.platform.trail import MAX_SEQ
 from app.workspaces.applies import Applied, ChangeStatus, FileChange, Listed, Summary
 from app.workspaces.containers import WorkspaceContainer
 from app.workspaces.open_record import OpenedLedger
@@ -75,7 +76,7 @@ def listed(
         names_entry=None,
         files=(FileChange("/L/main.bean", sha(pre), sha(post)),),
     )
-    return Listed(cid(n), status, None, "readable", at, at, False, summary, n)  # pyright: ignore[reportArgumentType]
+    return Listed(cid(n), status, None, n, False, summary)  # pyright: ignore[reportArgumentType]
 
 
 @dataclass
@@ -83,6 +84,9 @@ class FakeApplies:
     rows: tuple[Listed, ...] | DomainError = ()
     asked: list[str] = field(default_factory=lambda: [])
     entries: list[str | None] = field(default_factory=lambda: [])
+    set_aside_answer: int | DomainError = 0
+    set_aside_asked: list[str] = field(default_factory=lambda: [])
+    count: int | None = 0
 
     def apply(  # pragma: no cover (not asked here)
         self,
@@ -102,6 +106,13 @@ class FakeApplies:
         self.asked.append(key)
         self.entries.append(entry)
         return self.rows
+
+    def set_aside(self, key: str) -> int | DomainError:
+        self.set_aside_asked.append(key)
+        return self.set_aside_answer
+
+    def set_aside_count(self, key: str) -> int | None:
+        return self.count
 
 
 class ListRig(Rig):
@@ -136,7 +147,7 @@ def test_a_page_lists_the_changes_newest_first_with_what_activity_shows(rig: Lis
     assert row["outside"] is None
     change = row["change"]
     assert change["change_id"] == cid(2)
-    assert (change["status"], change["code"], change["record"]) == ("applied", None, "readable")
+    assert (change["status"], change["code"]) == ("applied", None)
     assert change["proposer"] == {"kind": "agent", "client": "Claude Desktop", "conversation": "conv-1"}
     assert change["applier"]["kind"] == "agent"
     assert change["reason"] == "import my November statement"
@@ -162,15 +173,6 @@ def test_a_plan_not_checked_by_the_guard_is_null_never_zero(rig: ListRig) -> Non
     assert rig.get("changes.list")["data"]["items"][0]["change"]["breaks_reconciled"] is None
 
 
-def test_a_record_that_cannot_be_read_is_its_own_row_with_no_contents(rig: ListRig) -> None:
-    rig.applies.rows = (Listed(cid(1), "unknown", None, "unreadable", None, T0, None, None),)
-    row = rig.get("changes.list")["data"]["items"][0]
-    assert row["at"] is None
-    change = row["change"]
-    assert (change["status"], change["record"], change["reviewed"]) == ("unknown", "unreadable", None)
-    assert (change["proposer"], change["applier"], change["summary"], change["entries"]) == (None, None, None, None)
-
-
 def test_an_outside_change_is_its_own_row_between_the_two_changes(rig: ListRig) -> None:
     rig.applies.rows = (listed(1, pre=0, post=1), listed(2, pre=7, post=8))
     items = rig.get("changes.list")["data"]["items"]
@@ -180,19 +182,46 @@ def test_an_outside_change_is_its_own_row_between_the_two_changes(rig: ListRig) 
     assert row["outside"] == {
         "files": [{"path": "/L/main.bean", "last_change": cid(1)}],
         "next_change": cid(2),
-        "uncertain": False,
     }
     assert items[2]["id"] == cid(1)
 
 
 @pytest.mark.error_code("TRAIL_UNREADABLE")
 def test_a_trail_that_cannot_be_read_is_refused_never_an_empty_list(rig: ListRig) -> None:
-    """S0238's rule (V1) for the list: a folder that cannot be opened or listed is "cannot tell"."""
+    """S0238's rule (V1) for the list, and since S0240 round 2 (owner, 2026-12-05: "Fail closed (Recommended)") for
+    any record that cannot be read: refused, retryable, never a list around it."""
     rig.applies.rows = error(ErrorCode.TRAIL_UNREADABLE)
     r = rig.request("changes.list")
     err = body(r)["error"]
     assert (r.status_code, err["code"], err["data_safe"], err["retryable"]) == (503, "TRAIL_UNREADABLE", True, True)
     assert err["message"] == "Finzytrack could not read its activity list."
+    assert (
+        err["next_step"] == "Try again in a moment. If it keeps happening, copy the diagnostics and report a problem."
+    )
+
+
+@pytest.mark.error_code("TRAIL_RECORDS_DAMAGED")
+def test_a_damaged_change_record_refuses_the_list_and_names_the_way_out(rig: ListRig) -> None:
+    """S0240 round 3 (V3-1, DS2, F1; owner, 2026-12-05: "Atomic + way out now"): told apart from a folder error;
+    waiting does not mend a record, so not retryable, and the next step is the set-aside."""
+    rig.applies.rows = error(ErrorCode.TRAIL_RECORDS_DAMAGED)
+    r = rig.request("changes.list")
+    err = body(r)["error"]
+    assert (r.status_code, err["code"], err["data_safe"], err["retryable"]) == (
+        503,
+        "TRAIL_RECORDS_DAMAGED",
+        True,
+        False,
+    )
+    assert err["next_step"] == "Set aside the damaged change records, then show the list again."
+
+
+@pytest.mark.parametrize("count", [0, 2, None])
+def test_the_list_says_how_many_changes_are_set_aside(rig: ListRig, count: int | None) -> None:
+    """INV-22: a change moved out of the list never vanishes silently (null: cannot be told)."""
+    rig.applies.rows = (listed(1, pre=0, post=1),)
+    rig.applies.count = count
+    assert rig.get("changes.list")["data"]["set_aside"] == count
 
 
 def test_the_filters_reach_the_list(rig: ListRig) -> None:
@@ -259,31 +288,23 @@ def test_a_cursor_of_other_filters_is_a_mismatch(rig: ListRig) -> None:
 
 def test_the_longest_cursor_the_list_can_make_is_within_the_cap_and_reads_back(rig: ListRig) -> None:
     """§5: every cursor a list hands out stays within the decoder's cap: a change id longer than the uuid7 the trail
-    holds (64 characters), an outside row's id after it, the largest place and a change with no place."""
+    holds (64 characters), an outside row's id after it, the largest place the codec reads (`MAX_SEQ` - 1)."""
     longest = "z" * 64
-    at = datetime(9999, 12, 31, 23, 59, 59, 999999, tzinfo=UTC)
     base = listed(1, pre=0, post=1)
-    assert base.summary is not None
-    late = Listed(longest, "applied", None, "readable", at, at, False, base.summary, 10**19)
-    nowhere = Listed("y" * 64, "unknown", None, "unreadable", None, at, None, None)
-    rig.applies.rows = (
-        base,
-        Listed(cid(2), "applied", None, "readable", T0, T0, False, base.summary, 2),
-        late,
-        nowhere,
-    )
-    _ids, nxt, _p = page_ids(rig, limit=1)
-    assert nxt is not None
-    assert len(nxt) <= MAX_CURSOR_CHARS
-    got, nxt, prev = page_ids(rig, limit=1, cursor=nxt)
+    late = Listed(longest, "applied", None, MAX_SEQ - 1, False, base.summary)
+    rig.applies.rows = (base, Listed(cid(2), "applied", None, 2, False, base.summary), late)
+    got, nxt, _p = page_ids(rig, limit=1)
     assert got == [longest]
     assert nxt is not None
+    assert len(nxt) <= MAX_CURSOR_CHARS
     got, nxt2, prev = page_ids(rig, limit=1, cursor=nxt)
     assert got == [f"outside-{longest}"]
     assert nxt2 is not None
     assert prev is not None
     assert len(nxt2) <= MAX_CURSOR_CHARS
     assert len(prev) <= MAX_CURSOR_CHARS
+    rest, _n, _p = page_ids(rig, limit=10, cursor=nxt2)
+    assert rest == [cid(2), f"outside-{cid(2)}", cid(1)]  # the 18-digit order holds at the top place
 
 
 # -- agents -----------------------------------------------------------------------------------------------------------
@@ -319,17 +340,17 @@ def test_the_servers_instructions_name_the_list() -> None:
     from app.mcp.server import INSTRUCTIONS
 
     assert "changes_list" in INSTRUCTIONS
+    assert "changes_set_aside_damaged" in INSTRUCTIONS  # S0240 round 3
 
 
 @pytest.mark.parametrize(
     ("keys", "row_id"),
     [
-        pytest.param([0, "1".zfill(20), cid(1), 1], cid(2), id="a row id of another change"),
-        pytest.param([0, "1".zfill(20), cid(1), 0], cid(1), id="an outside slot named as a change"),
-        pytest.param([0, "1".zfill(20), cid(1), 2], cid(1), id="another slot"),
-        pytest.param([2, "1".zfill(20), cid(1), 1], cid(1), id="another group"),
-        pytest.param([1, "", cid(1), 0], f"outside-{cid(1)}", id="an outside row with no place"),
-        pytest.param(["1".zfill(20), cid(1), 1], cid(1), id="a key missing"),
+        pytest.param(["1".zfill(18), cid(1), 1], cid(2), id="a row id of another change"),
+        pytest.param(["1".zfill(18), cid(1), 0], cid(1), id="an outside slot named as a change"),
+        pytest.param(["1".zfill(18), cid(1), 2], cid(1), id="another slot"),
+        pytest.param([0, "1".zfill(18), cid(1), 1], cid(1), id="a key added"),
+        pytest.param(["1".zfill(18), cid(1)], cid(1), id="a key missing"),
     ],
 )
 def test_a_cursor_whose_keys_and_row_do_not_hold_together_is_a_mismatch(
