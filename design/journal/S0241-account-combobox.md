@@ -79,3 +79,8 @@ Written on `lane/shared-fe` at base `3753312c` (S0227's landing; the lane holds 
 | Adopted attacks | | | V2 (Space), V3 (type then Enter at once), V8 (right-to-left), V10 (Home/End) as e2e tests. |
 
 - Fix round 1 mutants (IMP-0096, the lines the fix changed, plus M6 and M9): 6 tried, 4 killed, 2 survived at first (`M9-no-highlight`, `within-ends-wrong`: the unit tests did not reach the late-arrival path or the popup's last control) → tests added, rerun 2 tried, 2 killed.
+- Landed after fix round 1 (Light row: one verifier round; the fix round covered the High, no further round, orchestrator 2026-12-05). Verifier's head: `41fd4eaa`; fix range `41fd4eaa..debe564f`.
+
+## Retro
+- Build about 330 min, fix about 90 min, 1 verifier round, findings 1H/2M/1L (F1-F4; F3 answered by the owner: parents in filters, BL-0421 and a lane follow-up). Cheaper gate: the Neighbours list had "the read failing" but not "Tab inside the popup when it holds a second control (Try again)". Process checks: tests-first 0 catch / 0 false positive; mutants 2 catch at the fix (M9 late arrival, the popup's last control: tests added) / 0 false positive; axe 3 catch in the build (listbox holding the search box, `aria-controls` with no list, a stale `aria-activedescendant`) / 0 false positive.
+- Daily batch: the Transactions filter bar has its account field ("Any account": existing accounts only, the account and its sub-accounts) and "Account type"; parent accounts join the list for filters next (the owner's pick).
