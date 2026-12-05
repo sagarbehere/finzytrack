@@ -47,7 +47,7 @@ import errno
 import struct
 import sys
 from collections.abc import Callable, Generator
-from contextlib import contextmanager
+from contextlib import ExitStack, contextmanager
 from ctypes import wintypes
 from dataclasses import replace
 from pathlib import Path
@@ -261,37 +261,51 @@ def open_folder(path: Path) -> Generator[tuple[Api, int]]:
 
 @contextmanager
 def held_app_folder(app: AppFolder) -> Generator[tuple[Api, int]]:
-    """The app folder held without delete sharing (`hold`) for the block; `AppFolderChangedError` as `hold`."""
-    api = _Api()
-    h = hold(api, app)
-    try:
+    """The app folder held without delete sharing (`open_folder`), only while it is still the object of the start
+    (S0185; as `AppFolder.open` on POSIX): gone, not a folder, another object, or not ours to judge (fail closed,
+    S0102): `AppFolderChangedError`, nothing done."""
+    with ExitStack() as held:
+        try:
+            api, h = held.enter_context(open_folder(app.path))
+            dev, ino, born = identity(api, h)
+        except OSError as e:
+            raise AppFolderChangedError(e.errno, "the app folder is missing or cannot be read", str(app.path)) from None
+        _check_start(app, dev, ino, born)
         yield api, h
-    finally:
-        api.CloseHandle(h)
 
 
 def hold(api: _Api, app: AppFolder) -> int:
-    """A handle on the app folder held without delete sharing (as `open_folder`: while it is open no program can
-    remove, rename or replace the folder), only while it is still the object of the start (S0185; as `AppFolder.open`
-    on POSIX): gone, not a folder, another object, or not ours to judge (fail closed, S0102):
-    `AppFolderChangedError`, nothing held. The caller closes the handle (S0246: the trail's calls, `trail_files`)."""
+    """`held_app_folder`'s handle for a caller that closes it itself (S0246: the trail's calls, `trail_files`): the
+    app folder held without delete sharing (as `open_folder`), only while it is still the object of the start;
+    otherwise `AppFolderChangedError`, nothing held."""
     try:
         h = _open(api, app.path, FOLDER_ACCESS | SYNCHRONIZE, FILE_SHARE_READ_WRITE, FILE_FLAG_BACKUP_SEMANTICS)
     except OSError as e:
         raise AppFolderChangedError(e.errno, "the app folder is missing or cannot be read", str(app.path)) from None
     try:
+        _check_held(api, h, app)
+    except AppFolderChangedError:
+        api.CloseHandle(h)
+        raise
+    return h
+
+
+def _check_held(api: _Api, h: int, app: AppFolder) -> None:
+    """`AppFolderChangedError` unless `h` holds a folder whose identity is the start's."""
+    try:
         folder = bool(_attributes(api, h) & FILE_ATTRIBUTE_DIRECTORY)
         dev, ino, born = identity(api, h)
     except OSError as e:
-        api.CloseHandle(h)
         raise AppFolderChangedError(e.errno, "the app folder is missing or cannot be read", str(app.path)) from None
     if not folder:
-        api.CloseHandle(h)
         raise AppFolderChangedError(errno.ENOTDIR, "the app folder is not a folder", str(app.path))
+    _check_start(app, dev, ino, born)
+
+
+def _check_start(app: AppFolder, dev: int, ino: int, born: int | None) -> None:
+    """`AppFolderChangedError` unless `(dev, ino, born)` is the identity the start recorded."""
     if replace(app, dev=dev, ino=ino, born=born).identity != app.identity:
-        api.CloseHandle(h)
         raise AppFolderChangedError(errno.ESTALE, "the app folder was replaced", str(app.path))
-    return h
 
 
 def read_shared(path: Path, limit: int) -> bytes:
