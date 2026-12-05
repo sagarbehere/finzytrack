@@ -94,12 +94,12 @@ async function listed(config: string | null): Promise<{ tests: Listed[]; project
   }
   expect(report.errors).toEqual([])
   const tests: Listed[] = []
-  const walk = (suite: Suite) => {
+  const collect = (suite: Suite) => {
     for (const spec of suite.specs)
       for (const t of spec.tests) tests.push({ file: join(report.config.rootDir, spec.file), project: t.projectName })
-    for (const s of suite.suites ?? []) walk(s)
+    for (const s of suite.suites ?? []) collect(s)
   }
-  report.suites.forEach(walk)
+  report.suites.forEach(collect)
   return { tests, projects: report.config.projects.map((p) => p.name) }
 }
 
