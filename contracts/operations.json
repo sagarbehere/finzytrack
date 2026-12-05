@@ -1237,6 +1237,7 @@
             "type": "object"
           }
         },
+        "description": "A page of the Activity list, and how many changes are set aside as damaged (S0240 round 3; null: cannot be\ntold), so a change moved out of the list never vanishes silently (INV-22).",
         "properties": {
           "items": {
             "items": {
@@ -1277,15 +1278,27 @@
               }
             ],
             "title": "Total"
+          },
+          "set_aside": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Set Aside"
           }
         },
         "required": [
           "items",
           "next_cursor",
           "prev_cursor",
-          "total"
+          "total",
+          "set_aside"
         ],
-        "title": "Page[ActivityRow]",
+        "title": "ActivityPage",
         "type": "object"
       },
       "errors": [
@@ -1293,12 +1306,60 @@
         "CURSOR_STALE",
         "INTERNAL",
         "MIRROR_UNAVAILABLE",
+        "TRAIL_RECORDS_DAMAGED",
         "TRAIL_UNREADABLE",
         "VALIDATION_FAILED",
         "WORKSPACE_NOT_OPEN",
         "WORKSPACE_UNKNOWN"
       ],
       "description": "List the changes applied to the ledger, newest first, a page at a time: each with its status, who proposed and applied it, why and its net effect, and rows for files changed outside Finzytrack. Filter by account, time, client, reviewed, or an entry's content_hash or key_digest (every change that names it)."
+    },
+    {
+      "name": "changes.set_aside_damaged",
+      "mcp_name": "changes_set_aside_damaged",
+      "version": 1,
+      "kind": "stage",
+      "scope": "ledger",
+      "method": "POST",
+      "path": "/api/w/{ws}/ops/changes.set_aside_damaged",
+      "agents": true,
+      "hints": {
+        "read_only": false,
+        "destructive": false,
+        "idempotent": true
+      },
+      "input": {
+        "additionalProperties": false,
+        "description": "The input of an operation that takes none (besides the workspace in its address).",
+        "properties": {},
+        "title": "NoInput",
+        "type": "object"
+      },
+      "output": {
+        "additionalProperties": false,
+        "description": "How many damaged changes the call moved out of the activity list (0: none was damaged).",
+        "properties": {
+          "moved": {
+            "title": "Moved",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "moved"
+        ],
+        "title": "SetAside",
+        "type": "object"
+      },
+      "errors": [
+        "INTERNAL",
+        "MIRROR_UNAVAILABLE",
+        "TRAIL_SET_ASIDE_FAILED",
+        "TRAIL_UNREADABLE",
+        "VALIDATION_FAILED",
+        "WORKSPACE_NOT_OPEN",
+        "WORKSPACE_UNKNOWN"
+      ],
+      "description": "Move every damaged change record out of Finzytrack's activity list into its set-aside folder (nothing is deleted), so the list and saving work again. Use it when changes_list answers TRAIL_RECORDS_DAMAGED or changes_apply TRAIL_RECORD_UNREADABLE. Answers how many changes it moved."
     },
     {
       "name": "ledger.errors",

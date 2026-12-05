@@ -29,13 +29,21 @@
   first, a page at a time (`app.changes.activity`: the order, the filters, the derived outside rows, the keyset), each
   with its status by `changes.get`'s rule, its time, proposer → applier, why, the first `MAX_ROW_DELTAS` of its net
   effect with the count of the rest, the guard flag (how many reconciled balances it breaks; null when its plan was
-  not checked), its entries' count and `reviewed`; a trail folder or any record that cannot be read is
-  `TRAIL_UNREADABLE` (retryable), never a list around it (S0240 round 2; owner, 2026-12-05: "Fail closed
-  (Recommended)"). Cursors are bound to the filters and the pinned generation as every list's
+  not checked), its entries' count and `reviewed`; a trail folder that cannot be read is `TRAIL_UNREADABLE`
+  (retryable), a damaged change record `TRAIL_RECORDS_DAMAGED`, never a list around it (S0240 round 2; owner,
+  2026-12-05: "Fail closed (Recommended)"); `set_aside` says how many changes are set aside (null: cannot be told).
+  Cursors are bound to the filters and the pinned generation as every list's
   (`app.ops.paging`), and `total` counts the rows the filters select. Every ledger and caller text is `UntrustedText`.
   Filters: `account` (exactly; a parent is not its children), `since`/`until` (aware times; the trail's time is an
   instant, so a civil date would need a zone: the window turns the user's day into instants), `client`, `reviewed`,
   `entry` (a `content_hash` or `key_digest`: every change that names it).
+- **`changes.set_aside_damaged`** (S0240 round 3; owner, 2026-12-05: "Atomic + way out now"; the first `stage`:
+  machine-local state, no ledger byte): moves every change whose record is damaged (a record that cannot be read, or
+  an outcome with no pending record), checked again at the move, with its other files, out of the activity list into
+  its set-aside folder, never deleting one, and answers how many it moved. Then the list and the numbering of the
+  next change work again. Offered to agents: it moves only records nobody can read, and no agent can make a record
+  unreadable (the writer refuses one that does not read back). It waits for a save job writing its records (the
+  trail's lock).
 
 Every operation here names the `ledger_version` of the generation the call pinned at its start (`OpContext.read()`);
 the apply's save is checked against the plan's own generation inside its job.
@@ -52,7 +60,7 @@ from app.changes import activity
 from app.domain.errors import DomainError
 from app.ops.context import OpContext
 from app.ops.fields import CivilDate, Money, Untrusted
-from app.ops.op import Op
+from app.ops.op import NoInput, Op
 from app.ops.paging import MAX_CURSOR_CHARS, Cursor, Page, PageInput, decode_cursor, encode_cursor, filters_digest
 from app.platform.engine import PreviewEntry
 from app.platform.errors import ErrorCode, error
@@ -68,6 +76,8 @@ __all__ = [
     "LIST",
     "MAX_ROW_DELTAS",
     "OPERATIONS",
+    "SET_ASIDE",
+    "ActivityPage",
     "ActivityRow",
     "Applied",
     "ApplyInput",
@@ -84,6 +94,7 @@ __all__ = [
     "RecordedDelta",
     "RecordedEntry",
     "RecordedPosting",
+    "SetAside",
 ]
 
 MAX_KEYS: Final = 1000
@@ -399,6 +410,19 @@ class ActivityRow(BaseModel, frozen=True, extra="forbid"):
     outside: OutsideChange | None
 
 
+class ActivityPage(Page[ActivityRow], frozen=True):
+    """A page of the Activity list, and how many changes are set aside as damaged (S0240 round 3; null: cannot be
+    told), so a change moved out of the list never vanishes silently (INV-22)."""
+
+    set_aside: int | None
+
+
+class SetAside(BaseModel, frozen=True, extra="forbid"):
+    """How many damaged changes the call moved out of the activity list (0: none was damaged)."""
+
+    moved: int
+
+
 def _listed(c: Listed) -> ListedChange:
     s = c.summary
     return ListedChange(
@@ -452,7 +476,7 @@ def _at(cursor: Cursor) -> tuple[activity.Key, bool]:
             raise error(ErrorCode.CURSOR_MISMATCH)
 
 
-def _list(ctx: OpContext, inp: ListChanges) -> Page[ActivityRow]:
+def _list(ctx: OpContext, inp: ListChanges) -> ActivityPage:
     pinned = ctx.read()
     digest = filters_digest(inp.model_dump(mode="json", exclude={"cursor", "limit"}))
     at = None
@@ -472,12 +496,21 @@ def _list(ctx: OpContext, inp: ListChanges) -> Page[ActivityRow]:
     lines = activity.select(activity.timeline(listed), filters)
     rows, before, after = activity.page(lines, at, inp.limit)
     g = pinned.generation
-    return Page[ActivityRow](
+    return ActivityPage(
         items=[_row(line) for line in rows],
         next_cursor=_cursor(rows[-1], digest=digest, generation=g, forward=True) if rows and after else None,
         prev_cursor=_cursor(rows[0], digest=digest, generation=g, forward=False) if rows and before else None,
         total=len(lines),
+        set_aside=ctx.ws.set_aside_count(),
     )
+
+
+def _set_aside(ctx: OpContext, _inp: NoInput) -> SetAside:
+    ctx.read()
+    moved = ctx.ws.set_aside_damaged()
+    if isinstance(moved, DomainError):
+        raise moved
+    return SetAside(moved=moved)
 
 
 APPLY: Final[Op[Any, Any]] = Op(
@@ -543,9 +576,30 @@ LIST: Final[Op[Any, Any]] = Op(
         "time, client, reviewed, or an entry's content_hash or key_digest (every change that names it)."
     ),
     input=ListChanges,
-    output=Page[ActivityRow],
-    errors=(ErrorCode.TRAIL_UNREADABLE, ErrorCode.CURSOR_STALE, ErrorCode.CURSOR_MISMATCH),
+    output=ActivityPage,
+    errors=(
+        ErrorCode.TRAIL_UNREADABLE,
+        ErrorCode.TRAIL_RECORDS_DAMAGED,
+        ErrorCode.CURSOR_STALE,
+        ErrorCode.CURSOR_MISMATCH,
+    ),
     run=_list,
 )
 
-OPERATIONS: Final[tuple[Op[Any, Any], ...]] = (APPLY, GET, LIST)
+SET_ASIDE: Final[Op[Any, Any]] = Op(
+    name="changes.set_aside_damaged",
+    version=1,
+    kind="stage",
+    scope="ledger",
+    summary=(
+        "Move every damaged change record out of Finzytrack's activity list into its set-aside folder (nothing is "
+        "deleted), so the list and saving work again. Use it when changes_list answers TRAIL_RECORDS_DAMAGED or "
+        "changes_apply TRAIL_RECORD_UNREADABLE. Answers how many changes it moved."
+    ),
+    input=NoInput,
+    output=SetAside,
+    errors=(ErrorCode.TRAIL_UNREADABLE, ErrorCode.TRAIL_SET_ASIDE_FAILED),
+    run=_set_aside,
+)
+
+OPERATIONS: Final[tuple[Op[Any, Any], ...]] = (APPLY, GET, LIST, SET_ASIDE)

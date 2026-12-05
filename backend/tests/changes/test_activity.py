@@ -459,3 +459,10 @@ def test_r3_a_file_before_its_first_proof_does_not_stop_a_change_that_cannot_be_
         ]
     )
     assert outside(lines) == []
+
+
+def test_v3_2_place_10_is_newer_than_place_9() -> None:
+    """@regression-guard (S0240 round 3, the verifier's V3-2: the order key's fixed width had no test; a mutant
+    writing the place unpadded, which sorts "10" below "9", lived)."""
+    lines = timeline([change(n) for n in (1, 9, 10, 11)])
+    assert changes_of(lines) == [cid(11), cid(10), cid(9), cid(1)]

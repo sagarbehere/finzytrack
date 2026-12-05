@@ -60,6 +60,7 @@ __all__ = [
     "TrailUnavailableError",
     "Unreadable",
     "accounts_of",
+    "damaged",
     "decode_outcome",
     "decode_pending",
     "encode_outcome",
@@ -194,6 +195,18 @@ class ScannedChange:
     reviewed: bool | None
 
 
+def damaged(c: ScannedChange) -> bool:
+    """Whether a change's records are damaged (S0240 round 3, the owner's "Atomic + way out now"): its pending or its
+    outcome record cannot be read, or its outcome is there with no pending record (the writer makes the pending record
+    first, so only damage leaves an outcome alone). The list is refused while one is in the trail, and
+    `changes.set_aside_damaged` moves exactly these, checked again at the move (`TrailStore.set_aside`)."""
+    return (
+        isinstance(c.pending, Unreadable)
+        or isinstance(c.outcome, Unreadable)
+        or (c.pending is None and c.outcome is not None)
+    )
+
+
 class TrailStore(Protocol):
     """The trail's port (shared-layer §2.2: `platform/trail.py`); the adapter is `trail_files.TrailFiles`."""
 
@@ -213,6 +226,17 @@ class TrailStore(Protocol):
         """Every change of the workspace's trail, each handed to `keep` as it is read (so only what `keep` answers is
         held: one record's bytes at a time), in change id order; `()` when the trail has no folder; `Unreadable` when
         a folder that is there cannot be opened or listed (S0240: never a shorter list, S0238 round 1's V1)."""
+        ...
+
+    def set_aside(self, workspace: str, change_ids: tuple[str, ...]) -> int:
+        """Move each named change whose records are `damaged` when read again here, with every file of it (pending,
+        outcome, review marker), out of the trail into its set-aside folder; a change that reads whole now is left.
+        Answers how many changes it moved; raises `TrailUnavailableError` when a folder cannot be opened or a move
+        fails (each change moved before that stays moved; nothing is deleted). S0240 round 3."""
+        ...
+
+    def set_aside_count(self, workspace: str) -> int | None:
+        """How many changes the set-aside folder holds (0: none, or no folder); None when it cannot be told."""
         ...
 
 

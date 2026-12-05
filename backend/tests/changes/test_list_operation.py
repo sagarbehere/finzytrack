@@ -84,6 +84,9 @@ class FakeApplies:
     rows: tuple[Listed, ...] | DomainError = ()
     asked: list[str] = field(default_factory=lambda: [])
     entries: list[str | None] = field(default_factory=lambda: [])
+    set_aside_answer: int | DomainError = 0
+    set_aside_asked: list[str] = field(default_factory=lambda: [])
+    count: int | None = 0
 
     def apply(  # pragma: no cover (not asked here)
         self,
@@ -103,6 +106,13 @@ class FakeApplies:
         self.asked.append(key)
         self.entries.append(entry)
         return self.rows
+
+    def set_aside(self, key: str) -> int | DomainError:
+        self.set_aside_asked.append(key)
+        return self.set_aside_answer
+
+    def set_aside_count(self, key: str) -> int | None:
+        return self.count
 
 
 class ListRig(Rig):
@@ -185,6 +195,31 @@ def test_a_trail_that_cannot_be_read_is_refused_never_an_empty_list(rig: ListRig
     err = body(r)["error"]
     assert (r.status_code, err["code"], err["data_safe"], err["retryable"]) == (503, "TRAIL_UNREADABLE", True, True)
     assert err["message"] == "Finzytrack could not read its activity list."
+    assert err["next_step"] == "Try again in a moment. If it keeps happening, restart Finzytrack."
+
+
+@pytest.mark.error_code("TRAIL_RECORDS_DAMAGED")
+def test_a_damaged_change_record_refuses_the_list_and_names_the_way_out(rig: ListRig) -> None:
+    """S0240 round 3 (V3-1, DS2, F1; owner, 2026-12-05: "Atomic + way out now"): told apart from a folder error;
+    waiting does not mend a record, so not retryable, and the next step is the set-aside."""
+    rig.applies.rows = error(ErrorCode.TRAIL_RECORDS_DAMAGED)
+    r = rig.request("changes.list")
+    err = body(r)["error"]
+    assert (r.status_code, err["code"], err["data_safe"], err["retryable"]) == (
+        503,
+        "TRAIL_RECORDS_DAMAGED",
+        True,
+        False,
+    )
+    assert err["next_step"] == "Set aside the damaged change records, then show the list again."
+
+
+@pytest.mark.parametrize("count", [0, 2, None])
+def test_the_list_says_how_many_changes_are_set_aside(rig: ListRig, count: int | None) -> None:
+    """INV-22: a change moved out of the list never vanishes silently (null: cannot be told)."""
+    rig.applies.rows = (listed(1, pre=0, post=1),)
+    rig.applies.count = count
+    assert rig.get("changes.list")["data"]["set_aside"] == count
 
 
 def test_the_filters_reach_the_list(rig: ListRig) -> None:
@@ -303,6 +338,7 @@ def test_the_servers_instructions_name_the_list() -> None:
     from app.mcp.server import INSTRUCTIONS
 
     assert "changes_list" in INSTRUCTIONS
+    assert "changes_set_aside_damaged" in INSTRUCTIONS  # S0240 round 3
 
 
 @pytest.mark.parametrize(

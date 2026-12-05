@@ -108,6 +108,7 @@ OPERATIONS = [
     "changes.apply",
     "changes.get",
     "changes.list",
+    "changes.set_aside_damaged",
     "ledger.errors",
     "query.schema",
     "query.sql",
@@ -139,6 +140,7 @@ def test_the_lists_are_the_registrys() -> None:
         "changes.apply",
         "changes.get",
         "changes.list",
+        "changes.set_aside_damaged",
         "ledger.errors",
         "query.schema",
         "query.sql",
@@ -176,6 +178,7 @@ def test_every_operation_has_its_http_route(name: str) -> None:
         "changes.apply",
         "changes.get",
         "changes.list",
+        "changes.set_aside_damaged",
         "ledger.errors",
         "query.schema",
         "query.sql",
@@ -209,6 +212,8 @@ def test_every_operation_has_its_catalogue_entry_with_every_code_it_may_answer(n
     # queries (S0228) and, since S0236, a propose: read only (it writes nothing), not idempotent (a new plan each call)
     if op.kind == "apply":  # S0238: `changes.apply` writes the ledger; a repeat answers the same change
         assert entry["hints"] == {"read_only": False, "destructive": True, "idempotent": True}
+    elif op.kind == "stage":  # S0240 round 3: machine-local state written, nothing deleted, a repeat moves nothing more
+        assert entry["hints"] == {"read_only": False, "destructive": False, "idempotent": True}
     else:
         assert entry["hints"] == {"read_only": True, "destructive": False, "idempotent": op.kind == "query"}
 

@@ -88,7 +88,9 @@ Use these tools to answer the user's questions about their money from the ledger
    by naming the plan. AI agents may not apply yet (AGENT_APPLY_NOT_YET): show the user the proposal's summary, net
    effect and diff, and say that it was not saved. Use only accounts the ledger has (accounts_list); never invent one.
    changes_list shows what was changed, when, by whom and why; changes_get gives one change (read a large change's
-   entries a part at a time, from entries_next).
+   entries a part at a time, from entries_next). If changes_list answers TRAIL_RECORDS_DAMAGED, tell the user and,
+   with their agreement, call changes_set_aside_damaged: it moves only records nobody can read, deletes nothing, and
+   changes_list then says how many are set aside.
 6. A tool error carries code, message and next_step: tell the user the message and the next step. If the code is
    AGENT_ACCESS_OFF, the user must turn on "Allow AI agents" in Finzytrack's Settings. BUSY means try again soon.
 """

@@ -348,6 +348,71 @@
         "title": "ActedData",
         "type": "object"
       },
+      "ActivityPage": {
+        "description": "A page of the Activity list, and how many changes are set aside as damaged (S0240 round 3; null: cannot be\ntold), so a change moved out of the list never vanishes silently (INV-22).",
+        "properties": {
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/ActivityRow"
+            },
+            "title": "Items",
+            "type": "array"
+          },
+          "next_cursor": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Next Cursor"
+          },
+          "prev_cursor": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Prev Cursor"
+          },
+          "set_aside": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Set Aside"
+          },
+          "total": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Total"
+          }
+        },
+        "required": [
+          "items",
+          "next_cursor",
+          "prev_cursor",
+          "total",
+          "set_aside"
+        ],
+        "title": "ActivityPage",
+        "type": "object"
+      },
       "ActivityRow": {
         "additionalProperties": false,
         "description": "One row of the list: its id (a change id, or `outside-<change id>`), its time, and either the change or the\noutside row.",
@@ -2889,6 +2954,22 @@
         "title": "EntryPosting",
         "type": "object"
       },
+      "Envelope_ActivityPage_": {
+        "properties": {
+          "data": {
+            "$ref": "#/components/schemas/ActivityPage"
+          },
+          "meta": {
+            "$ref": "#/components/schemas/Meta"
+          }
+        },
+        "required": [
+          "data",
+          "meta"
+        ],
+        "title": "Envelope[ActivityPage]",
+        "type": "object"
+      },
       "Envelope_Applied_": {
         "properties": {
           "data": {
@@ -3001,22 +3082,6 @@
         "title": "Envelope[Page[AccountItem]]",
         "type": "object"
       },
-      "Envelope_Page_ActivityRow__": {
-        "properties": {
-          "data": {
-            "$ref": "#/components/schemas/Page_ActivityRow_"
-          },
-          "meta": {
-            "$ref": "#/components/schemas/Meta"
-          }
-        },
-        "required": [
-          "data",
-          "meta"
-        ],
-        "title": "Envelope[Page[ActivityRow]]",
-        "type": "object"
-      },
       "Envelope_Page_TransactionBlock__": {
         "properties": {
           "data": {
@@ -3079,6 +3144,22 @@
           "meta"
         ],
         "title": "Envelope[QuitData]",
+        "type": "object"
+      },
+      "Envelope_SetAside_": {
+        "properties": {
+          "data": {
+            "$ref": "#/components/schemas/SetAside"
+          },
+          "meta": {
+            "$ref": "#/components/schemas/Meta"
+          }
+        },
+        "required": [
+          "data",
+          "meta"
+        ],
+        "title": "Envelope[SetAside]",
         "type": "object"
       },
       "Envelope_SqlRows_": {
@@ -3206,7 +3287,9 @@
                 "REQUEST_TOO_LARGE": "#/components/schemas/RequestTooLargeError",
                 "ROUTE_NOT_FOUND": "#/components/schemas/RouteNotFoundError",
                 "SWITCH_BROKEN": "#/components/schemas/SwitchBrokenError",
+                "TRAIL_RECORDS_DAMAGED": "#/components/schemas/TrailRecordsDamagedError",
                 "TRAIL_RECORD_UNREADABLE": "#/components/schemas/TrailRecordUnreadableError",
+                "TRAIL_SET_ASIDE_FAILED": "#/components/schemas/TrailSetAsideFailedError",
                 "TRAIL_UNAVAILABLE": "#/components/schemas/TrailUnavailableError",
                 "TRAIL_UNREADABLE": "#/components/schemas/TrailUnreadableError",
                 "UNPROMOTED_MUTATOR_ON_REAL_LEDGER": "#/components/schemas/UnpromotedMutatorOnRealLedgerError",
@@ -3312,6 +3395,12 @@
               },
               {
                 "$ref": "#/components/schemas/TrailUnreadableError"
+              },
+              {
+                "$ref": "#/components/schemas/TrailRecordsDamagedError"
+              },
+              {
+                "$ref": "#/components/schemas/TrailSetAsideFailedError"
               },
               {
                 "$ref": "#/components/schemas/TrailRecordUnreadableError"
@@ -5250,58 +5339,6 @@
         "title": "Page[AccountItem]",
         "type": "object"
       },
-      "Page_ActivityRow_": {
-        "properties": {
-          "items": {
-            "items": {
-              "$ref": "#/components/schemas/ActivityRow"
-            },
-            "title": "Items",
-            "type": "array"
-          },
-          "next_cursor": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Next Cursor"
-          },
-          "prev_cursor": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Prev Cursor"
-          },
-          "total": {
-            "anyOf": [
-              {
-                "type": "integer"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Total"
-          }
-        },
-        "required": [
-          "items",
-          "next_cursor",
-          "prev_cursor",
-          "total"
-        ],
-        "title": "Page[ActivityRow]",
-        "type": "object"
-      },
       "Page_TransactionBlock_": {
         "properties": {
           "items": {
@@ -7042,6 +7079,21 @@
         "title": "SeenEntry",
         "type": "object"
       },
+      "SetAside": {
+        "additionalProperties": false,
+        "description": "How many damaged changes the call moved out of the activity list (0: none was damaged).",
+        "properties": {
+          "moved": {
+            "title": "Moved",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "moved"
+        ],
+        "title": "SetAside",
+        "type": "object"
+      },
       "SqlInput": {
         "additionalProperties": false,
         "properties": {
@@ -7489,6 +7541,146 @@
           "correlation_id"
         ],
         "title": "TrailRecordUnreadableError",
+        "type": "object"
+      },
+      "TrailRecordsDamagedError": {
+        "properties": {
+          "class": {
+            "const": "unavailable",
+            "title": "Class",
+            "type": "string"
+          },
+          "code": {
+            "const": "TRAIL_RECORDS_DAMAGED",
+            "title": "Code",
+            "type": "string"
+          },
+          "correlation_id": {
+            "title": "Correlation Id",
+            "type": "string"
+          },
+          "data_safe": {
+            "title": "Data Safe",
+            "type": "boolean"
+          },
+          "details": {
+            "title": "Details",
+            "type": "null"
+          },
+          "issues": {
+            "items": {
+              "$ref": "#/components/schemas/Issue"
+            },
+            "title": "Issues",
+            "type": "array"
+          },
+          "message": {
+            "title": "Message",
+            "type": "string"
+          },
+          "next_step": {
+            "title": "Next Step",
+            "type": "string"
+          },
+          "retry_after_ms": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Retry After Ms"
+          },
+          "retryable": {
+            "title": "Retryable",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "code",
+          "class",
+          "message",
+          "data_safe",
+          "next_step",
+          "issues",
+          "retryable",
+          "retry_after_ms",
+          "details",
+          "correlation_id"
+        ],
+        "title": "TrailRecordsDamagedError",
+        "type": "object"
+      },
+      "TrailSetAsideFailedError": {
+        "properties": {
+          "class": {
+            "const": "unavailable",
+            "title": "Class",
+            "type": "string"
+          },
+          "code": {
+            "const": "TRAIL_SET_ASIDE_FAILED",
+            "title": "Code",
+            "type": "string"
+          },
+          "correlation_id": {
+            "title": "Correlation Id",
+            "type": "string"
+          },
+          "data_safe": {
+            "title": "Data Safe",
+            "type": "boolean"
+          },
+          "details": {
+            "title": "Details",
+            "type": "null"
+          },
+          "issues": {
+            "items": {
+              "$ref": "#/components/schemas/Issue"
+            },
+            "title": "Issues",
+            "type": "array"
+          },
+          "message": {
+            "title": "Message",
+            "type": "string"
+          },
+          "next_step": {
+            "title": "Next Step",
+            "type": "string"
+          },
+          "retry_after_ms": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Retry After Ms"
+          },
+          "retryable": {
+            "title": "Retryable",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "code",
+          "class",
+          "message",
+          "data_safe",
+          "next_step",
+          "issues",
+          "retryable",
+          "retry_after_ms",
+          "details",
+          "correlation_id"
+        ],
+        "title": "TrailSetAsideFailedError",
         "type": "object"
       },
       "TrailUnavailableError": {
@@ -9610,7 +9802,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/Envelope_Page_ActivityRow__"
+                  "$ref": "#/components/schemas/Envelope_ActivityPage_"
                 }
               }
             },
@@ -9628,6 +9820,47 @@
           }
         },
         "summary": "List the changes applied to the ledger, newest first, a page at a time: each with its status, who proposed and applied it, why and its net effect, and rows for files changed outside Finzytrack. Filter by account, time, client, reviewed, or an entry's content_hash or key_digest (every change that names it).",
+        "x-ft-scope": "ledger",
+        "x-ft-writes": "none"
+      }
+    },
+    "/api/w/{ws}/ops/changes.set_aside_damaged": {
+      "post": {
+        "operationId": "changes_set_aside_damaged",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "ws",
+            "required": true,
+            "schema": {
+              "title": "Ws",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Envelope_SetAside_"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "An error, in the envelope (ARCHITECTURE.md §6)."
+          }
+        },
+        "summary": "Move every damaged change record out of Finzytrack's activity list into its set-aside folder (nothing is deleted), so the list and saving work again. Use it when changes_list answers TRAIL_RECORDS_DAMAGED or changes_apply TRAIL_RECORD_UNREADABLE. Answers how many changes it moved.",
         "x-ft-scope": "ledger",
         "x-ft-writes": "none"
       }

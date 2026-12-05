@@ -287,11 +287,14 @@ def test_rt5_an_editors_edit_before_a_change_that_cannot_be_told_is_still_shown(
 
 @pytest.mark.op("changes.list")
 @pytest.mark.op("changes.apply")
-def test_a_record_that_cannot_be_read_refuses_the_list_and_the_next_save(
+@pytest.mark.op("changes.set_aside_damaged")
+def test_a_record_that_cannot_be_read_refuses_the_list_and_the_next_save_until_it_is_set_aside(
     copy: main.UserContainer, tmp_path: Path
 ) -> None:
     """S0240 round 2 (owner, 2026-12-05: "Fail closed (Recommended)"): one change saved, its record made unreadable,
-    a new session: the list is `TRAIL_UNREADABLE` and the next apply `TRAIL_RECORD_UNREADABLE`, the ledger unchanged."""
+    a new session: the list is `TRAIL_RECORDS_DAMAGED` (round 3) and the next apply `TRAIL_RECORD_UNREADABLE`, the
+    ledger unchanged. Round 3 (the owner's "Atomic + way out now"): the set-aside moves it, then the list says one
+    change is set aside and the next apply saves."""
     key = copy.current_workspace().key
     assert key is not None
     folder = tmp_path / "Demo"
@@ -303,7 +306,7 @@ def test_a_record_that_cannot_be_read_refuses_the_list_and_the_next_save(
     copy.changes._seqs.clear()  # pyright: ignore[reportPrivateUsage] (its places too)
     with pytest.raises(DomainError) as listed:
         call(copy, "changes.list", key, {})
-    assert listed.value.code == ErrorCode.TRAIL_UNREADABLE
+    assert listed.value.code == ErrorCode.TRAIL_RECORDS_DAMAGED
     call(copy, "workspace.version", key, {})
     before = ledger_bytes(folder)
     plan = call(copy, "transactions.add", key, dinner(copy, key, narration="Again")).envelope.data
@@ -311,3 +314,10 @@ def test_a_record_that_cannot_be_read_refuses_the_list_and_the_next_save(
         call(copy, "changes.apply", key, {"plan_id": plan.plan_id, "preview_hash": plan.preview_hash})
     assert applied.value.code == ErrorCode.TRAIL_RECORD_UNREADABLE
     assert ledger_bytes(folder) == before
+    assert call(copy, "changes.set_aside_damaged", key, {}).envelope.data.moved == 1
+    page = call(copy, "changes.list", key, {}).envelope.data
+    assert (page.items, page.set_aside) == ([], 1)
+    plan = call(copy, "transactions.add", key, dinner(copy, key, narration="Once more")).envelope.data
+    saved = call(copy, "changes.apply", key, {"plan_id": plan.plan_id, "preview_hash": plan.preview_hash})
+    assert saved.envelope.data.status == "applied"
+    assert ledger_bytes(folder) != before

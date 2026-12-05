@@ -9,11 +9,16 @@ durable (`AppFolder.open`, as `app_files`):
 1. `local`, `<key>` and `activity` are each made if missing (`mkdir` relative to its parent's descriptor, mode 0700)
    and then opened `O_DIRECTORY | O_NOFOLLOW` relative to it: a link at any of the three names refuses (`ELOOP`,
    `ENOTDIR`), so nothing is written through one; a folder this call made is made durable by syncing its parent;
-2. the record is created `O_CREAT | O_EXCL | O_NOFOLLOW | O_WRONLY`, mode 0600: any entry at the name (a record, a
-   link, a FIFO) refuses, so a record is written once and never rewritten (a `change_id` collision cannot overwrite
-   one); its bytes are written whole and synced (`full_sync`), the file closed, then the folder synced;
-3. a failure after the create removes the partial file (best effort; one left behind reads as `Unreadable`, so
-   `unknown`, never a status it does not hold). Every failure raises `TrailUnavailableError` with the errno's name.
+2. the record must read back: its bytes are decoded again before any file call, and a record the reader would refuse
+   (a flag or a commodity the engine's protocol took but the codec does not) is never written (S0240 round 3, F4);
+3. **atomic** (S0240 round 3; owner, 2026-12-05: "Atomic + way out now"): the bytes go to a temporary name beside
+   the record, `<record>.part` (not a change's name, so the scan never lists it), created `O_CREAT | O_EXCL |
+   O_NOFOLLOW | O_WRONLY`, mode 0600, written whole and synced (`full_sync`), closed; then **linked** to the record's
+   name (`linkat`, no link followed). A link refuses an existing name (a record, a link, a FIFO), so a record is
+   written once and never rewritten (a `change_id` collision cannot overwrite one). The temporary name is removed and
+   the folder synced. So a crash at any step leaves either no record or the whole record, never a torn one;
+4. a failure removes the temporary file, and the record when this call linked it (best effort). Every failure raises
+   `TrailUnavailableError` with the errno's name.
 
 **The reader** opens the same three folders `O_DIRECTORY | O_NOFOLLOW` and each record `O_RDONLY | O_NOFOLLOW |
 O_NONBLOCK`. Only a name that is not there means "no record": a missing folder, or a missing record file. Anything else
@@ -28,6 +33,13 @@ keeps is held. A change is a change id of the app's shape (a uuid7: `trail.valid
 missing folder is an empty trail; a folder that is there but cannot be opened or listed is `Unreadable` (V1's rule:
 never a shorter list). Names of other shapes are not changes (Finzytrack alone writes here, ADR-0062: a stated limit).
 
+**Set aside** (S0240 round 3, `changes.set_aside_damaged`): each named change is read again; when its records are
+`trail.damaged` it is moved, every file of it (pending, outcome, marker) by `renameat` (which moves the name and
+never follows a link), into `activity/set-aside/<change_id>/` (a new folder made for it, `<change_id>.<n>` when that
+name is taken), so nothing is overwritten and nothing deleted. The pending record moves first: a stop part way leaves
+an outcome alone, which is damaged and moved by the next call. Each folder is opened `O_NOFOLLOW` (a link at
+`set-aside` refuses before any move) and synced after its moves. `set_aside_count` counts the folders in `set-aside`.
+
 **Names:** the key must pass `trail.valid_name` and the change id `trail.valid_change_id` (a uuid7's shape) before any
 file call (else the write refuses and the read answers no record): no request's id names another path.
 
@@ -35,9 +47,13 @@ file call (else the write refuses and the read answers no record): no request's 
 nothing, so an apply there is `TRAIL_UNAVAILABLE` and saves nothing; BL-0407 builds it with ADR-0069's rules. No apply
 is reachable there before S-W2's promotion.
 
-**Stated limits:** a crash between the create and the end of the write leaves a torn record (`Unreadable`: the status
-is `unknown`); nothing but Finzytrack writes in its app folder (ADR-0062), so a folder swapped for another real folder
-between the `mkdir` and the `open` by another program is not looked for.
+**Stated limits:** a crash after the temporary file's create and before its removal leaves the temporary file (at
+most one record's bytes per crash; the scan ignores it; nothing removes it before BL-0410's trim); the trail needs a
+file system with hard links (the app folder's own: APFS, ext4 and the like), else every write refuses
+(`TRAIL_UNAVAILABLE`, refuse first); a record that cannot be read at the set-aside's moment for a passing reason (no
+descriptor left) is moved too, and stays readable in the set-aside folder; nothing but Finzytrack writes in its app
+folder (ADR-0062), so a folder swapped for another real folder between the `mkdir` and the `open` by another program
+is not looked for.
 """
 
 from __future__ import annotations
@@ -62,6 +78,7 @@ from app.platform.trail import (
     TrailRead,
     TrailUnavailableError,
     Unreadable,
+    damaged,
     decode_outcome,
     decode_pending,
     encode_outcome,
@@ -70,7 +87,17 @@ from app.platform.trail import (
     valid_name,
 )
 
-__all__ = ["ACTIVITY", "LOCAL", "FileCalls", "TrailFiles", "marker_name", "outcome_name", "pending_name"]
+__all__ = [
+    "ACTIVITY",
+    "LOCAL",
+    "PART",
+    "SET_ASIDE",
+    "FileCalls",
+    "TrailFiles",
+    "marker_name",
+    "outcome_name",
+    "pending_name",
+]
 
 LOCAL: Final = "local"
 ACTIVITY: Final = "activity"
@@ -79,6 +106,12 @@ FOLDER_MODE: Final = 0o700
 PENDING: Final = ".pending.json"
 OUTCOME: Final = ".outcome.json"
 MARKER: Final = ".reviewed"
+PART: Final = ".part"
+"""The suffix of a record's temporary name while it is written (S0240 round 3): never a change's name."""
+SET_ASIDE: Final = "set-aside"
+"""The folder in `activity/` that holds the changes set aside as damaged (S0240 round 3): never a change's name."""
+MAX_SET_ASIDE_TRIES: Final = 100
+"""The most names tried for one change's set-aside folder (`<change_id>`, then `<change_id>.2` ...)."""
 
 
 def pending_name(change_id: str) -> str:
@@ -116,6 +149,8 @@ class FileCalls:
     sync: Callable[[int], None] = full_sync
     unlink: Callable[..., None] = os.unlink
     listdir: Callable[[int], list[str]] = os.listdir
+    link: Callable[..., None] = os.link
+    rename: Callable[..., None] = os.rename
 
 
 def _errno_name(e: OSError) -> str:
@@ -130,10 +165,18 @@ class TrailFiles:
     calls: FileCalls = field(default_factory=FileCalls)
 
     def write_pending(self, workspace: str, record: PendingRecord) -> None:
-        self._create(workspace, record.change_id, pending_name(record.change_id), encode_pending(record))
+        data = encode_pending(record)
+        if len(data) > MAX_RECORD_BYTES:
+            raise TrailUnavailableError("EFBIG")
+        if decode_pending(data, record.change_id) != record:  # F4: never write a record the reader refuses
+            raise TrailUnavailableError("EINVAL")
+        self._create(workspace, record.change_id, pending_name(record.change_id), data)
 
     def write_outcome(self, workspace: str, record: OutcomeRecord) -> None:
-        self._create(workspace, record.change_id, outcome_name(record.change_id), encode_outcome(record))
+        data = encode_outcome(record)
+        if decode_outcome(data, record.change_id) != record:
+            raise TrailUnavailableError("EINVAL")
+        self._create(workspace, record.change_id, outcome_name(record.change_id), data)
 
     def read(self, workspace: str, change_id: str) -> TrailRead:
         if sys.platform == "win32" or not (valid_name(workspace) and valid_change_id(change_id)):
@@ -180,6 +223,113 @@ class TrailFiles:
         finally:
             os.close(folder)
 
+    def set_aside(self, workspace: str, change_ids: tuple[str, ...]) -> int:
+        """Move each named change that is `damaged` when read again here out of the trail (the module's docstring)."""
+        if sys.platform == "win32" or not valid_name(workspace):
+            return 0  # BL-0407: no trail on Windows; a key outside the name rule names no folder
+        try:
+            folder = self._activity(workspace, make=False)
+        except OSError as e:
+            raise TrailUnavailableError(_errno_name(e)) from None
+        if folder is None:
+            return 0
+        aside: int | None = None
+        moved = 0
+        try:
+            for change_id in change_ids:
+                if not valid_change_id(change_id):
+                    continue
+                read = _decoded(
+                    change_id, _read(folder, pending_name(change_id)), _read(folder, outcome_name(change_id))
+                )
+                if not damaged(ScannedChange(change_id, read.pending, read.outcome, None)):
+                    continue  # it reads whole now (or is gone): never moved
+                if aside is None:
+                    aside = self._folder(folder, SET_ASIDE)
+                self._move(folder, aside, change_id)
+                moved += 1
+            if aside is not None:
+                self.calls.sync(aside)
+                self.calls.sync(folder)
+        except OSError as e:
+            raise TrailUnavailableError(_errno_name(e)) from None
+        else:
+            return moved
+        finally:
+            if aside is not None:
+                with contextlib.suppress(OSError):
+                    os.close(aside)
+            with contextlib.suppress(OSError):
+                os.close(folder)
+
+    def set_aside_count(self, workspace: str) -> int | None:
+        if sys.platform == "win32" or not valid_name(workspace):
+            return 0
+        try:
+            folder = self._activity(workspace, make=False)
+        except OSError:
+            return None
+        if folder is None:
+            return 0
+        try:
+            try:
+                aside = self.calls.open(SET_ASIDE, _folder_flags(), dir_fd=folder)
+            except FileNotFoundError:
+                return 0
+            except OSError:
+                return None
+            try:
+                names = self.calls.listdir(aside)
+            except OSError:
+                return None
+            finally:
+                os.close(aside)
+            return sum(1 for name in names if valid_change_id(name.split(".", 1)[0]))
+        finally:
+            os.close(folder)
+
+    def _folder(self, parent: int, name: str) -> int:
+        """A descriptor on the folder `name` in `parent`, made (mode 0700, synced in its parent) if missing; opened
+        `O_NOFOLLOW`, so a link or a file at the name raises `OSError`."""
+        c = self.calls
+        made = False
+        try:
+            c.mkdir(name, FOLDER_MODE, dir_fd=parent)
+            made = True
+        except FileExistsError:
+            pass
+        fd = c.open(name, _folder_flags(), dir_fd=parent)
+        if made:
+            try:
+                c.sync(parent)
+            except OSError:
+                os.close(fd)
+                raise
+        return fd
+
+    def _move(self, folder: int, aside: int, change_id: str) -> None:
+        """Move every file of the change into a new folder of its own in `aside` (the module's docstring)."""
+        c = self.calls
+        for n in range(1, MAX_SET_ASIDE_TRIES + 1):
+            name = change_id if n == 1 else f"{change_id}.{n}"
+            try:
+                c.mkdir(name, FOLDER_MODE, dir_fd=aside)
+            except FileExistsError:
+                continue
+            break
+        else:
+            raise OSError(errno.EEXIST, "every set-aside name is taken")
+        target = c.open(name, _folder_flags(), dir_fd=aside)
+        try:
+            for record in (pending_name(change_id), outcome_name(change_id), marker_name(change_id)):
+                try:
+                    c.rename(record, record, src_dir_fd=folder, dst_dir_fd=target)
+                except FileNotFoundError:
+                    continue
+            c.sync(target)
+        finally:
+            os.close(target)
+
     # -- the writer ---------------------------------------------------------------------------------------------------
 
     def _create(self, workspace: str, change_id: str, name: str, data: bytes) -> None:
@@ -196,13 +346,15 @@ class TrailFiles:
         if folder is None:  # pragma: no cover (`make=True` answers a folder or raises)
             raise TrailUnavailableError("ENOENT")
         c = self.calls
+        part = name + PART
         try:
             try:
                 fd = c.open(
-                    name, os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW | os.O_CLOEXEC, FILE_MODE, dir_fd=folder
+                    part, os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW | os.O_CLOEXEC, FILE_MODE, dir_fd=folder
                 )
             except OSError as e:
                 raise TrailUnavailableError(_errno_name(e)) from None
+            linked = False
             try:
                 try:
                     view = memoryview(data)
@@ -211,10 +363,18 @@ class TrailFiles:
                     c.sync(fd)
                 finally:
                     os.close(fd)
+                # the whole record appears at its name at once; an existing name refuses (`EEXIST`), untouched
+                c.link(part, name, src_dir_fd=folder, dst_dir_fd=folder, follow_symlinks=False)
+                linked = True
+                with contextlib.suppress(OSError):
+                    c.unlink(part, dir_fd=folder)
                 c.sync(folder)
             except OSError as e:
                 with contextlib.suppress(OSError):
-                    c.unlink(name, dir_fd=folder)
+                    c.unlink(part, dir_fd=folder)
+                if linked:
+                    with contextlib.suppress(OSError):
+                        c.unlink(name, dir_fd=folder)
                 raise TrailUnavailableError(_errno_name(e)) from None
         finally:
             with contextlib.suppress(OSError):
