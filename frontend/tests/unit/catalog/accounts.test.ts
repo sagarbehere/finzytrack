@@ -3,6 +3,7 @@
 // key, read again when ledger data is invalidated; a stale page (the ledger changed between pages) restarts the read
 // from the first page, at most twice, so every account comes from one generation; the error is the query's state,
 // never a toast. Through the real API layer and QueryClient against the invented server (`app/gallery/listServer.ts`).
+// S0245: the parents `accounts.list` answers (`declared: false`, no dates) are kept as the server orders them.
 // Must not pass: pages of two generations returned as one; a key built by hand; a third stale page answered.
 import { mount, type VueWrapper } from '@vue/test-utils'
 import { afterEach, describe, expect, it, vi } from 'vitest'
@@ -38,6 +39,19 @@ describe('accountsQuery', () => {
     expect(r.length).toBe(Math.ceil(all.length / 10))
     expect(r[0]?.cursor).toBeNull()
     expect(r.slice(1).every((x) => x.cursor !== null)).toBe(true)
+  })
+
+  it('keeps the parents the server answers (declared false, no dates), decoded, in the server’s order (S0245)', async () => {
+    const server = createListServer({ count: 1 })
+    const api = createApi({ baseUrl: 'http://127.0.0.1:9', token: null, fetch: server.respond })
+    const items = await accountsQuery(api, HARNESS_WORKSPACE).queryFn({ signal: new AbortController().signal })
+    const food = items.find((a) => a.name === 'Expenses:Food')
+    expect(food).toMatchObject({ declared: false, open_date: null, close_date: null, account_kind: 'Expenses' })
+    expect(items.find((a) => a.name === 'Expenses:Food:Bakery')).toMatchObject({
+      declared: true,
+      open_date: '2020-01-01',
+    })
+    expect(items.filter((a) => !a.declared).map((a) => a.name)).toContain('Expenses')
   })
 
   it('uses the generated ledger-scoped key of the op, with the page size it asks for (never one built by hand)', () => {
@@ -151,6 +165,21 @@ describe('accountKinds', () => {
       item('C:r', 'Kind C'),
     ])
     expect(kinds).toEqual(['Kind B', 'Kind A', 'Kind C'])
+  })
+
+  it('a parent has its root’s kind, so parents among the accounts change neither the kinds nor their order (S0245)', () => {
+    const parent = (name: string, kind: string | null): AccountItem =>
+      ({ name, account_kind: kind, declared: false, open_date: null, close_date: null }) as unknown as AccountItem
+    const declared = [item('B:x', 'Kind B'), item('A:y', 'Kind A'), item('N:q', null)]
+    const mixed = [
+      parent('B', 'Kind B'),
+      declared[0],
+      parent('A', 'Kind A'),
+      declared[1],
+      parent('N', null),
+      declared[2],
+    ]
+    expect(accountKinds(mixed as AccountItem[])).toEqual(accountKinds(declared))
   })
 
   it('gives none for no accounts', () => {

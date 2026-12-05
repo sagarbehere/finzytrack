@@ -7,8 +7,10 @@
 // - **Existing accounts only** (INV-15): typing filters the declared accounts (`choices.ts`); the typed text is never
 //   the value, and a pick is accepted only when it is one of the options shown. With no match the list says "No account
 //   matches “xyz”." and Enter picks nothing. The first match is highlighted as one types, so Enter picks it.
-// - `openOn` (a posting's date): only the accounts open then, plus the value held, marked. Without it (a filter) every
-//   declared account, a closed one marked "closed". `subtree` (a filter): the popup says the pick includes sub-accounts.
+// - `use` (required, S0245): `filter` offers every declared account, a closed one marked "closed", and every parent
+//   `accounts.list` answers (`declared: false`), drawn "Expenses (and sub-accounts)"; the popup says a pick includes
+//   sub-accounts. `posting` never offers a parent (INV-15); its `openOn` (a posting's date) keeps only the accounts
+//   open then, plus the value held, marked. The owner's decision (2026-12-05): "Parents in the list (Recommended)".
 // - Keys (B.1.9, INV-33): Enter, Space, ↓ or Alt+↓ on the button opens it with focus in the search box; ↑/↓ move, Home
 //   and End go to the ends, Enter picks, Esc closes and focus returns to the button; Tab and Shift+Tab move between the
 //   popup's own controls (the search box, "Try again"), and past them close it and move on from the button, as if it
@@ -45,9 +47,10 @@ const props = defineProps<{
   label: string
   /** The button's text while no account is held. */
   placeholder?: string
+  /** What a pick sets: a filter (with sub-accounts; parents offered) or a posting's account (never a parent, INV-15). */
+  use: 'filter' | 'posting'
+  /** A posting's date: only the accounts open then (ignored by a filter's field). */
   openOn?: CivilDate
-  /** A filter's field: the pick includes the account's sub-accounts. */
-  subtree?: boolean
 }>()
 const emit = defineEmits<{ 'update:modelValue': [name: string] }>()
 
@@ -62,16 +65,18 @@ const layer = usePopupLayer()
 const target = computed(() => layer?.value ?? null)
 
 const choices = computed(() =>
-  accountChoices(accounts.data.value ?? [], {
-    search: search.value,
-    openOn: props.openOn,
-    held: props.modelValue,
-  }),
+  accountChoices(
+    accounts.data.value ?? [],
+    props.use === 'filter'
+      ? { use: 'filter', search: search.value }
+      : { use: 'posting', search: search.value, openOn: props.openOn, held: props.modelValue },
+  ),
 )
 const names = computed(() => choices.value.map((c) => c.name))
 /** The list is drawn (the accounts are read): the search box controls it. */
 const listShown = computed(() => !accounts.isPending.value && !accounts.isError.value)
 const marks = computed(() => new Map<string, ChoiceMark | null>(choices.value.map((c) => [c.name, c.mark])))
+const parents = computed(() => new Set(choices.value.filter((c) => c.parent).map((c) => c.name)))
 const text = computed(() => props.modelValue ?? props.placeholder ?? 'Choose an account')
 /** The popup is a dialog (it holds the search box and the list; the list inside is the listbox): Reka's listbox role
  * and its listbox-only attributes are replaced (the content passes these on to the element it draws). */
@@ -169,9 +174,9 @@ function onTriggerRef(el: unknown): void {
             :aria-label="`Search accounts (${props.label})`"
             :aria-controls="listShown ? `${uid}-list` : `${uid}-state`"
             placeholder="Search accounts…"
-            :aria-describedby="props.subtree === true ? `${uid}-subtree` : undefined"
+            :aria-describedby="props.use === 'filter' ? `${uid}-subtree` : undefined"
           />
-          <p v-if="props.subtree === true" :id="`${uid}-subtree`" class="text-muted-foreground px-3 pt-2 text-xs">
+          <p v-if="props.use === 'filter'" :id="`${uid}-subtree`" class="text-muted-foreground px-3 pt-2 text-xs">
             Includes sub-accounts.
           </p>
           <p v-if="!listShown && !accounts.isError.value" :id="`${uid}-state`" role="status" class="px-3 py-4 text-sm">
@@ -205,7 +210,18 @@ function onTriggerRef(el: unknown): void {
                   :text-content="(name: AcceptableValue) => String(name).toLowerCase()"
                 >
                   <ComboboxItem :value="option" class="w-full">
-                    <span class="min-w-0 flex-1 truncate" :title="String(option)">{{ option }}</span>
+                    <!-- a parent: its name cut short when long, the words kept whole ("Expenses (and sub-accounts)") -->
+                    <span
+                      class="min-w-0 truncate"
+                      :class="{ 'flex-1': !parents.has(String(option)) }"
+                      :title="String(option)"
+                      >{{ option }}</span
+                    >
+                    <span
+                      v-if="parents.has(String(option))"
+                      class="text-muted-foreground flex-1 shrink-0 whitespace-pre"
+                      >{{ ' (and sub-accounts)' }}</span
+                    >
                     <template v-if="marks.get(String(option))">
                       <!-- read as "Assets:Old Savings, closed" -->
                       <span class="sr-only">, </span>

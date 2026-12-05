@@ -3,7 +3,10 @@
 // its search box (Enter, ↓, Alt+↓); typing filters and highlights the first match; Enter picks it; Enter with no match
 // picks nothing; Esc closes and focus returns to the button; the read's loading and failed states, with Try again; a
 // long list draws only some of its options. The browsers' focus paths are `e2e/gallery/accounts.spec.ts`.
-// Must not pass: Enter with unmatched text emits a value; a pick that is not one of the options shown is emitted.
+// S0245: a filter's field (`use: 'filter'`) offers the parents `accounts.list` answers as "Expenses:Food (and
+// sub-accounts)"; a posting's field (`use: 'posting'`) never offers one (INV-15).
+// Must not pass: Enter with unmatched text emits a value; a pick that is not one of the options shown is emitted; a
+// parent offered, or emitted, in a posting's field.
 import { flushPromises, mount, type VueWrapper } from '@vue/test-utils'
 import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from 'vitest'
 import { defineComponent, h, ref } from 'vue'
@@ -58,6 +61,7 @@ function setup(server: ListServer, props: Record<string, unknown> = {}) {
           modelValue: held.value,
           label: 'Account',
           placeholder: 'Any account',
+          use: 'filter',
           'onUpdate:modelValue': (v: string) => picked.push(v),
           ...props,
         }),
@@ -138,7 +142,7 @@ describe('AccountCombobox', () => {
     const { picked } = setup(server)
     const box = await openWithClick()
     await vi.waitUntil(() => options().length > 0)
-    await typeIn(box, 'FOOD')
+    await typeIn(box, 'FOOD:')
     expect(options().map((o) => o.textContent.trim())).toEqual(['Expenses:Food:Bakery', 'Expenses:Food:Groceries'])
     await vi.waitUntil(() => options()[0]?.hasAttribute('data-highlighted') === true)
     key(box, 'Enter')
@@ -246,7 +250,7 @@ describe('AccountCombobox', () => {
 
   it('openOn lists only the accounts open then', async () => {
     const server = createListServer({ count: 1 })
-    setup(server, { openOn: '2025-01-01' })
+    setup(server, { use: 'posting', openOn: '2025-01-01' })
     const box = await openWithClick()
     await vi.waitUntil(() => options().length > 0)
     await typeIn(box, 'savings')
@@ -278,6 +282,41 @@ describe('AccountCombobox', () => {
     )
     retry?.click()
     await vi.waitUntil(() => options().length > 0)
+  })
+
+  it('a filter’s field offers a parent as “X (and sub-accounts)”; Enter on it picks the parent’s name (S0245)', async () => {
+    const server = createListServer({ count: 1 })
+    const { picked } = setup(server)
+    const box = await openWithClick()
+    await vi.waitUntil(() => options().length > 0)
+    await typeIn(box, 'FOOD')
+    expect(options().map((o) => o.textContent.replace(/\s+/g, ' ').trim())).toEqual([
+      'Expenses:Food (and sub-accounts)',
+      'Expenses:Food:Bakery',
+      'Expenses:Food:Groceries',
+    ])
+    expect(options()[0]?.textContent).not.toContain('closed')
+    await vi.waitUntil(() => options()[0]?.hasAttribute('data-highlighted') === true)
+    key(box, 'Enter')
+    await flushPromises()
+    expect(picked).toEqual(['Expenses:Food'])
+  })
+
+  it('must not pass: a posting’s field offers a parent, or emits one the list gives (INV-15; S0245)', async () => {
+    const server = createListServer({ count: 1 })
+    const { w, picked } = setup(server, { use: 'posting' })
+    const box = await openWithClick()
+    await vi.waitUntil(() => options().length > 0)
+    await typeIn(box, 'Expenses')
+    const drawn = options().map((o) => o.textContent.replace(/\s+/g, ' ').trim())
+    expect(drawn.length).toBeGreaterThan(0)
+    expect(drawn.some((t) => t.includes('sub-accounts') || t === 'Expenses' || t === 'Expenses:Food')).toBe(false)
+    expect(document.body.textContent).not.toContain('Includes sub-accounts.')
+    const root = w.findComponent(Combobox)
+    root.vm.$emit('update:modelValue', 'Expenses')
+    root.vm.$emit('update:modelValue', 'Expenses:Food')
+    await flushPromises()
+    expect(picked).toEqual([])
   })
 
   it('a long list draws only some of its options (virtualized)', async () => {

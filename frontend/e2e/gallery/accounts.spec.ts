@@ -4,7 +4,8 @@
 // which answers `accounts.list` too, with a web history). Keyboard only. "Last read:" is the list input the invented
 // server last received, so each flow checks that the read sends exactly what the bar shows. Invented data only
 // (INV-23): the invented server's accounts (`INVENTED_ACCOUNTS`), among them a closed one, one written with a combining
-// accent, CJK and right-to-left names and a very long one.
+// accent, CJK and right-to-left names and a very long one, and (S0245) the parents `accounts.list` answers
+// (`declared: false`), offered by the filter's field as "Expenses (and sub-accounts)".
 import type { Page } from '@playwright/test'
 
 import { checkA11y, expect, test } from '../harness/fixtures'
@@ -114,6 +115,52 @@ test.describe('[INV-33] the account field, keyboard only', () => {
     await expect(listbox(page)).toHaveCount(0)
     await expect(textField(page)).toBeFocused()
     await expect(chips(page)).toHaveCount(0)
+  })
+
+  test('a parent is offered as “Expenses (and sub-accounts)”: Enter sets its chip, the read and the footer’s headline (S0245)', async ({
+    page,
+  }) => {
+    await open(page)
+    await openField(page)
+    await page.keyboard.type('expenses')
+    // every keystroke highlights the first match a frame later; ↓ waits for the last one (as a person's would)
+    await expect(searchBox(page)).toHaveValue('expenses')
+    await settled(page)
+    await expect(highlighted(page)).toHaveText('Expenses (and sub-accounts)')
+    // ↓ moves from the parent to the next choice and ↑ back, as between any two accounts
+    await page.keyboard.press('ArrowDown')
+    await expect(highlighted(page)).not.toHaveText('Expenses (and sub-accounts)')
+    await page.keyboard.press('ArrowUp')
+    await expect(highlighted(page)).toHaveText('Expenses (and sub-accounts)')
+    await page.keyboard.press('Enter')
+    const remove = page.getByRole('button', { name: 'Remove filter: Account: Expenses (and sub-accounts)' })
+    await expect(remove).toBeFocused()
+    await expect(chips(page)).toHaveText(['Account: Expenses (and sub-accounts)'])
+    await expect.poll(() => url(page)['account']).toBe('Expenses')
+    await expect.poll(() => read(page)).toMatchObject({ account: 'Expenses', account_match: 'subtree' })
+    await expect(page.getByText('Expenses and sub-accounts, matching postings, whole filter:')).toBeVisible()
+  })
+
+  test('a deeper parent and its declared children: the parent first, unmarked; a pick by ↓ (S0245)', async ({
+    page,
+  }) => {
+    await open(page)
+    await openField(page)
+    await page.keyboard.type('food')
+    await expect(searchBox(page)).toHaveValue('food')
+    await settled(page)
+    await expect(listbox(page).getByRole('option')).toHaveText([
+      'Expenses:Food (and sub-accounts)',
+      'Expenses:Food:Bakery',
+      'Expenses:Food:Groceries',
+    ])
+    await page.keyboard.press('ArrowDown')
+    await expect(highlighted(page)).toHaveText('Expenses:Food:Bakery')
+    await page.keyboard.press('ArrowUp')
+    await expect(highlighted(page)).toHaveText('Expenses:Food (and sub-accounts)')
+    await page.keyboard.press('Enter')
+    await expect(chips(page)).toHaveText(['Account: Expenses:Food (and sub-accounts)'])
+    await expect.poll(() => read(page)).toMatchObject({ account: 'Expenses:Food', account_match: 'subtree' })
   })
 
   test('no match: the list says so and Enter picks nothing (INV-15)', async ({ page }) => {
@@ -228,7 +275,8 @@ test.describe('[INV-33] the account field, keyboard only', () => {
     await page.keyboard.press('End')
     await expect(highlighted(page)).toHaveText('Vermoegen:Depot')
     await page.keyboard.press('Home')
-    await expect(highlighted(page)).toHaveText('Assets:Bank:Checking')
+    // S0245: the list's first choice is now the parent `Assets`, a filter's choice
+    await expect(highlighted(page)).toHaveText('Assets (and sub-accounts)')
     await page.keyboard.type('\u0647\u062f\u064a')
     await expect(highlighted(page)).toHaveText('Expenses:Gifts:\u0647\u062f\u064a\u0629')
     await page.keyboard.press('Enter')
@@ -297,6 +345,14 @@ for (const theme of ['light', 'dark'] as const) {
     await settled(page)
     await checkA11y(page)
   })
+  test(`axe: parents listed among declared accounts, a parent highlighted (S0245), ${theme}`, async ({ page }) => {
+    await open(page, '', theme)
+    await openField(page)
+    await page.keyboard.type('food')
+    await expect(highlighted(page)).toHaveText('Expenses:Food (and sub-accounts)')
+    await settled(page)
+    await checkA11y(page)
+  })
   // fix round 1, F4 (the verifier's V5-V7): each state of the popup
   test(`axe: no match after a highlighted match, ${theme}`, async ({ page }) => {
     await open(page, '', theme)
@@ -347,5 +403,36 @@ test.describe('phone width (visual-language §16, EP-31)', () => {
     await page.keyboard.press('Enter')
     await expect(chips(page)).toHaveText([/^Account: Expenses:Projects:Long-Name-/])
     await expect(page.getByRole('button', { name: /^Remove filter: Account: Expenses:Projects/ })).toBeFocused()
+  })
+
+  test('keyboard only at 360 px: a parent with a long name keeps “(and sub-accounts)” in view, and a pick works (S0245)', async ({
+    page,
+  }) => {
+    await open(page)
+    await openField(page)
+    await page.keyboard.type('very-long-parent')
+    await expect(highlighted(page)).toHaveText(/^Expenses:Archive:Very-Long-Parent-.*End \(and sub-accounts\)$/)
+    // the name is cut short; the words that say what the pick is stay whole, inside the window
+    const words = highlighted(page).getByText('(and sub-accounts)')
+    await expect(words).toBeInViewport({ ratio: 1 })
+    const clip = await words.evaluate((el) => {
+      const option = el.closest('[role="option"]')?.getBoundingClientRect()
+      const own = el.getBoundingClientRect()
+      return {
+        whole: el.scrollWidth <= el.clientWidth + 1,
+        inside: option !== undefined && own.right <= option.right + 1,
+      }
+    })
+    expect(clip).toEqual({ whole: true, inside: true })
+    const fit = await page.evaluate(() => {
+      const list = document.querySelector('[role="dialog"][aria-label^="Choose an account"]')
+      return { right: list?.getBoundingClientRect().right ?? Infinity, width: window.innerWidth }
+    })
+    expect(fit.right).toBeLessThanOrEqual(fit.width)
+    await page.keyboard.press('Enter')
+    await expect(chips(page)).toHaveText([/^Account: Expenses:Archive:Very-Long-Parent-.*End \(and sub-accounts\)\s*$/])
+    await expect(
+      page.getByRole('button', { name: /^Remove filter: Account: Expenses:Archive:Very-Long/ }),
+    ).toBeFocused()
   })
 })

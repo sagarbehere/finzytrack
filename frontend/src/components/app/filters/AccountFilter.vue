@@ -1,6 +1,7 @@
 <script setup lang="ts" generic="Vs extends AccountValues">
 // The filter bar's account field (S0241, BL-0420; A-transactions.md Part A "Filter bar", Part B B.1.6, B.1.9; board
-// `Main`: "Any account ▾"): an AccountCombobox over the workspace's declared accounts. A pick sets the `account` filter
+// `Main`: "Any account ▾"): an AccountCombobox for a filter (`use="filter"`) over the workspace's declared accounts and,
+// since S0245, their parents ("Expenses (and sub-accounts)", board `Compact`). A pick sets the `account` filter
 // to that account and its sub-accounts (`{name, match: 'subtree'}`) through `useFilters`, so the URL and the read
 // follow after the bar's pause, and the chip "Account: Expenses (and sub-accounts)" (boards `Compact`, `Account`)
 // takes the field's place: the field is shown only while no account is filtered (one control per filter), and focus
@@ -40,7 +41,7 @@ function onPick(name: string): void {
     :model-value="null"
     label="Filter by account"
     placeholder="Any account"
-    subtree
+    use="filter"
     @update:model-value="onPick"
   />
 </template>

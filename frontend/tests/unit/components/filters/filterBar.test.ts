@@ -76,7 +76,7 @@ vi.mock('../../../../src/components/app/accounts/AccountCombobox.vue', async () 
         modelValue: { type: String, default: null },
         label: { type: String, required: true },
         placeholder: { type: String, default: undefined },
-        subtree: { type: Boolean, default: false },
+        use: { type: String, required: true },
         openOn: { type: String, default: undefined },
       },
       emits: ['update:modelValue'],
@@ -326,7 +326,7 @@ describe('the account slot and "Account type" (S0241)', () => {
     vi.useFakeTimers()
     const { router, w } = await setup(`/w/${WS}/account-field?period=all`)
     const field = w.findComponent(AccountCombobox)
-    expect(field.props()).toMatchObject({ ws: WS, modelValue: null, placeholder: 'Any account', subtree: true })
+    expect(field.props()).toMatchObject({ ws: WS, modelValue: null, placeholder: 'Any account', use: 'filter' }) // S0245: a filter's field, parents offered
     field.vm.$emit('update:modelValue', 'Expenses:Food')
     await flushPromises()
     expect(f().values.value.account).toEqual({ name: 'Expenses:Food', match: 'subtree' })

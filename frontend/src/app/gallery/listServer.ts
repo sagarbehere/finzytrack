@@ -9,6 +9,8 @@
 // S0241: `accounts.list` answers the invented accounts (`INVENTED_ACCOUNTS`: a closed one, a kind the mirror could not
 // map, names with a combining accent, CJK and right-to-left letters, an emoji and a very long name) plus `accounts`
 // generated ones, by name, `limit` at a time (or `accountsPageSize`), with the same cursor rules as the list.
+// S0245: each account carries `declared`, and the parents the mirror would answer (`INVENTED_PARENTS`, `declared:
+// false`, no dates, among them `Expenses`, `Expenses:Food` and one with a very long name) are listed among them.
 import type { InjectionKey } from 'vue'
 
 import { HARNESS_WORKSPACE } from './tableSpecimen'
@@ -103,7 +105,33 @@ const INVENTED_ACCOUNTS: readonly {
   { name: 'Income:Salary', kind: 'Income', open: '2020-01-01', close: null },
   { name: 'Liabilities:Card', kind: 'Liabilities', open: '2020-01-01', close: null },
   { name: 'Vermoegen:Depot', kind: null, open: '2020-01-01', close: null },
+  // S0245: a declared account under a parent with a very long name
+  {
+    name: `Expenses:Archive:Very-Long-Parent-${'Segment-'.repeat(24)}End:Item`,
+    kind: 'Expenses',
+    open: '2020-01-01',
+    close: null,
+  },
 ]
+/** The parents the mirror would answer for `INVENTED_ACCOUNTS` (S0245, BL-0421: each prefix of a declared account,
+ * up to a `:`, that no `open` names, with its root's kind and no dates), written out: the frontend never splits names
+ * (EP-23), and this stands in for the server. `Expenses:Invented` joins them when generated accounts are asked for. */
+const INVENTED_PARENTS: readonly { readonly name: string; readonly kind: string | null }[] = [
+  { name: 'Assets', kind: 'Assets' },
+  { name: 'Assets:Bank', kind: 'Assets' },
+  { name: 'Equity', kind: 'Equity' },
+  { name: 'Expenses', kind: 'Expenses' },
+  { name: 'Expenses:Archive', kind: 'Expenses' },
+  { name: `Expenses:Archive:Very-Long-Parent-${'Segment-'.repeat(24)}End`, kind: 'Expenses' },
+  { name: 'Expenses:Food', kind: 'Expenses' },
+  { name: 'Expenses:Gifts', kind: 'Expenses' },
+  { name: 'Expenses:Projects', kind: 'Expenses' },
+  { name: 'Expenses:Travel', kind: 'Expenses' },
+  { name: 'Income', kind: 'Income' },
+  { name: 'Liabilities', kind: 'Liabilities' },
+  { name: 'Vermoegen', kind: null },
+]
+const GENERATED_PARENT = 'Expenses:Invented'
 /** The kind of the generated accounts (`accounts`), as the server would give it. */
 const GENERATED_KIND: string = 'Expenses'
 /* eslint-enable no-restricted-syntax */
@@ -189,13 +217,24 @@ export function createListServer(options: ListServerOptions) {
   let staleAccounts = 0
   let accountsDelay: number | null = null
   const reads: ListRead[] = []
-  const accounts = [
-    ...INVENTED_ACCOUNTS,
-    ...Array.from({ length: Math.max(0, options.accounts ?? 0) }, (_, i) => ({
+  const generated = Math.max(0, options.accounts ?? 0)
+  const parent = (p: { name: string; kind: string | null }) => ({ ...p, open: null, close: null, declared: false })
+  const accounts: {
+    name: string
+    kind: string | null
+    open: string | null
+    close: string | null
+    declared: boolean
+  }[] = [
+    ...INVENTED_ACCOUNTS.map((a) => ({ ...a, declared: true })),
+    ...INVENTED_PARENTS.map(parent),
+    ...(generated > 0 ? [parent({ name: GENERATED_PARENT, kind: GENERATED_KIND })] : []),
+    ...Array.from({ length: generated }, (_, i) => ({
       name: `Expenses:Invented:Item ${String(i + 1).padStart(4, '0')}`,
       kind: GENERATED_KIND,
       open: '2020-01-01',
       close: null,
+      declared: true,
     })),
   ].sort((a, b) => (a.name < b.name ? -1 : a.name > b.name ? 1 : 0))
 
@@ -281,6 +320,7 @@ export function createListServer(options: ListServerOptions) {
     const items = accounts.slice(start, end).map((a) => ({
       name: a.name,
       account_kind: a.kind,
+      declared: a.declared,
       open_date: a.open,
       close_date: a.close,
     }))
