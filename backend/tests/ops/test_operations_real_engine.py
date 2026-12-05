@@ -164,14 +164,16 @@ def test_the_list_reads_agree_with_the_published_mirror(user: main.UserContainer
         },
     ).envelope.data.rows
     accounts: list[str] = []
+    opened: list[str] = []
     payload: dict[str, Any] = {"limit": 1000}
     while True:
         page = call(user, "accounts.list", key, payload).envelope.data
         accounts += [a.name for a in page.items]
+        opened += [a.name for a in page.items if a.declared]
         if page.next_cursor is None:
             break
         payload = {"limit": 1000, "cursor": page.next_cursor}
-    assert len(accounts) == declared
+    assert len(opened) == declared  # the parents no `open` names are listed too, not declared (S0243)
     assert accounts == sorted(accounts)
     seen = 0
     digests: set[str | None] = set()
@@ -210,7 +212,7 @@ def test_transactions_add_proposes_on_the_demo_copy_and_writes_nothing(
     ledger does not declare is refused before planning (INV-15)."""
     key = user.current_workspace().key
     assert key is not None
-    names = [a.name for a in call(user, "accounts.list", key, {"limit": 1000}).envelope.data.items]
+    names = [a.name for a in call(user, "accounts.list", key, {"limit": 1000}).envelope.data.items if a.declared]
     spend = next(n for n in names if n.startswith("Expenses:"))
     pay = next(n for n in names if n.startswith(("Assets:", "Liabilities:")))
     folder = tmp_path / "Demo"
@@ -301,7 +303,9 @@ def test_a_page_break_before_the_change_leaves_the_diff_the_plans(tmp_path: Path
     try:
         key = container.current_workspace().key
         assert key is not None
-        names = [a.name for a in call(container, "accounts.list", key, {"limit": 1000}).envelope.data.items]
+        names = [
+            a.name for a in call(container, "accounts.list", key, {"limit": 1000}).envelope.data.items if a.declared
+        ]
         spend = next(n for n in names if n.startswith("Expenses:"))
         pay = next(n for n in names if n.startswith(("Assets:", "Liabilities:")))
         before = ledger_bytes(tmp_path / "Demo")

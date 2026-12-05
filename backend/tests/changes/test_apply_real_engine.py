@@ -50,7 +50,7 @@ def copy(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Iterator[main.UserC
 
 
 def dinner(user: main.UserContainer, key: str, **over: Any) -> dict[str, Any]:
-    names = [a.name for a in call(user, "accounts.list", key, {"limit": 1000}).envelope.data.items]
+    names = [a.name for a in call(user, "accounts.list", key, {"limit": 1000}).envelope.data.items if a.declared]
     spend = next(n for n in names if n.startswith("Expenses:"))
     pay = next(n for n in names if n.startswith(("Assets:", "Liabilities:")))
     return {
