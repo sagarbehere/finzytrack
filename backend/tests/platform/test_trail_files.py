@@ -12,6 +12,7 @@ from __future__ import annotations
 import dataclasses
 import errno
 import os
+import socket
 import stat
 import sys
 from collections.abc import Callable
@@ -794,12 +795,32 @@ def test_an_error_while_reading_a_record_is_passing(app: AppFolder, monkeypatch:
     assert got == Unreadable(passing=True)
 
 
-@pytest.mark.parametrize("kind", ["fifo", "folder", "too large", "torn", "link"])
+@pytest.mark.parametrize("kind", ["fifo", "socket", "folder", "too large", "torn", "link"])
 def test_damage_is_a_file_of_another_kind_a_link_too_large_or_bytes_that_do_not_decode(
     app: AppFolder, tmp_path: Path, kind: str
 ) -> None:
+    """S0240 round 5 (the verifier's F1): the socket case holds `ENXIO` (Linux) and `EOPNOTSUPP` (macOS) at the open
+    to damage, and the set-aside moves it."""
     activity(app).mkdir(parents=True)
     path = activity(app) / pending_name(CID)
+    if kind == "socket":
+        if sys.platform == "win32":  # the module skips there; this narrows the type check
+            pytest.skip(NO_FIFO)
+        listener = socket.socket(socket.AF_UNIX)
+        cwd = Path.cwd()
+        os.chdir(path.parent)  # an AF_UNIX address is short: bind by the name alone
+        try:
+            listener.bind(path.name)
+        finally:
+            os.chdir(cwd)
+        try:
+            trail = TrailFiles(app)
+            assert trail.read(KEY, CID).pending == Unreadable(passing=False)
+            assert trail.set_aside(KEY, (CID,)) == 1
+            assert not path.exists()
+        finally:
+            listener.close()
+        return
     if kind == "fifo":
         if sys.platform == "win32":
             pytest.skip(NO_FIFO)
