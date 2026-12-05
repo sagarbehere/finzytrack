@@ -11,10 +11,11 @@
 //   `accounts.list` answers (`declared: false`), drawn "Expenses (and sub-accounts)"; the popup says a pick includes
 //   sub-accounts. `posting` never offers a parent (INV-15); its `openOn` (a posting's date) keeps only the accounts
 //   open then, plus the value held, marked. The owner's decision (2026-12-05): "Parents in the list (Recommended)".
-// - Keys (B.1.9, INV-33): Enter, Space, ↓ or Alt+↓ on the button opens it with focus in the search box; ↑/↓ move, Home
-//   and End go to the ends, Enter picks, Esc closes and focus returns to the button; Tab and Shift+Tab move between the
-//   popup's own controls (the search box, "Try again"), and past them close it and move on from the button, as if it
-//   had never opened (the popup is drawn in the popup layer, elsewhere in the page).
+// - Keys (B.1.9, INV-33): Enter, Space, ↓ or Alt+↓ on the button opens it with focus in the search box; ↑/↓ move; Home
+//   and End go to the list's ends (ours, S0245: Reka's stop at the last option drawn in a long list); Enter picks; Esc
+//   closes and focus returns to the button; Tab and Shift+Tab move between the popup's own controls (the search box,
+//   "Try again"), and past them close it and move on from the button, as if it had never opened (the popup is drawn in
+//   the popup layer, elsewhere in the page).
 // - The catalog's read is the field's: "Loading accounts…", or "Could not read the accounts." with Try again (the
 //   query keeps its error as state, never a toast); opening the field again after a failed read reads again.
 // - Drawn in the popup layer of its landmark or dialog (`popupLayer.ts`, L9.M-6), in place when there is none.
@@ -60,6 +61,7 @@ const search = ref('')
 const scroller = shallowRef<HTMLElement | null>(null)
 const trigger = shallowRef<HTMLElement | null>(null)
 const content = shallowRef<HTMLElement | null>(null)
+const ends = shallowRef<InstanceType<typeof HighlightFirst> | null>(null)
 const uid = useId()
 const layer = usePopupLayer()
 const target = computed(() => layer?.value ?? null)
@@ -121,6 +123,14 @@ function onContentKey(e: KeyboardEvent): void {
     ;(next ?? from)?.focus()
   })
 }
+/** Home and End go to the list's ends (`HighlightFirst.toEnd`), before Reka's own handling sees them (S0245). */
+function onEndsKey(e: KeyboardEvent): void {
+  if ((e.key !== 'Home' && e.key !== 'End') || e.altKey || e.ctrlKey || e.metaKey || e.shiftKey) return
+  if (!(e.target instanceof HTMLInputElement) || !listShown.value || names.value.length === 0) return
+  e.preventDefault()
+  e.stopPropagation()
+  ends.value?.toEnd(e.key === 'Home' ? 'first' : 'last')
+}
 function onTriggerRef(el: unknown): void {
   // the button the trigger renders (as-child): Vue gives the component; its root element is the button
   const node = (el as { $el?: unknown } | null)?.$el ?? el
@@ -168,7 +178,7 @@ function onTriggerRef(el: unknown): void {
         class="bg-popover text-popover-foreground z-50 w-96 max-w-[calc(100vw-2rem)] overflow-hidden rounded-md border shadow-md outline-none"
       >
         <!-- eslint-disable-next-line vuejs-accessibility/no-static-element-interactions -- delegated: Tab from inside -->
-        <div ref="content" class="contents" @keydown="onContentKey">
+        <div ref="content" class="contents" @keydown="onContentKey" @keydown.capture="onEndsKey">
           <ComboboxInput
             v-model="search"
             :aria-label="`Search accounts (${props.label})`"
@@ -202,7 +212,7 @@ function onTriggerRef(el: unknown): void {
               aria-label="Accounts"
               class="relative max-h-[300px] scroll-py-1 overflow-x-hidden overflow-y-auto p-1"
             >
-              <HighlightFirst :watch-key="search" :count="names.length" :scroller="scroller">
+              <HighlightFirst ref="ends" :watch-key="search" :count="names.length" :scroller="scroller">
                 <ComboboxVirtualizer
                   v-slot="{ option }"
                   :options="names"

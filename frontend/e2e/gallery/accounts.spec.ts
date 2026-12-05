@@ -283,6 +283,30 @@ test.describe('[INV-33] the account field, keyboard only', () => {
     await expect.poll(() => url(page)['account']).toBe('Expenses:Gifts:\u0647\u062f\u064a\u0629')
   })
 
+  test('End and Home in a long list reach its last and first choice, not the last one drawn (S0245)', async ({
+    page,
+  }) => {
+    // Reka's own End highlights the last option drawn one frame after it asks the virtualizer to scroll, which in a
+    // list longer than the drawn window is often a middle one (seen in WebKit once parents made the list 30 long)
+    await open(page, '&accounts=1500')
+    await openField(page)
+    await expect(listbox(page).getByRole('option').first()).toBeVisible()
+    for (let round = 0; round < 3; round += 1) {
+      await page.keyboard.press('End')
+      await expect(highlighted(page)).toHaveText('Vermoegen:Depot')
+      await expect(highlighted(page)).toBeInViewport()
+      await page.keyboard.press('Home')
+      await expect(highlighted(page)).toHaveText('Assets (and sub-accounts)')
+      await expect(highlighted(page)).toBeInViewport()
+    }
+    await page.keyboard.press('End')
+    await expect(highlighted(page)).toHaveText('Vermoegen:Depot')
+    await page.keyboard.press('ArrowUp')
+    await expect(highlighted(page)).toHaveText('Vermoegen (and sub-accounts)')
+    await page.keyboard.press('Enter')
+    await expect.poll(() => url(page)['account']).toBe('Vermoegen')
+  })
+
   test('the accounts read slow: the popup says it is loading', async ({ page }) => {
     await open(page, '&accounts=slow')
     await openField(page)
