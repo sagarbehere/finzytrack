@@ -21,6 +21,7 @@ from typing import Any
 
 import pytest
 
+from app.platform.adapters import trail_files
 from app.platform.adapters.app_folder import AppFolder
 from app.platform.adapters.trail_files import FileCalls, TrailFiles, outcome_name, pending_name
 from app.platform.engine import PreviewPosting
@@ -636,7 +637,10 @@ def aside(app: AppFolder) -> Path:
     return activity(app) / "set-aside"
 
 
-def test_set_aside_moves_each_damaged_change_with_every_file_and_leaves_the_rest(app: AppFolder) -> None:
+def test_set_aside_moves_only_the_damaged_records_and_leaves_the_rest(app: AppFolder) -> None:
+    """S0240 round 4 (owner, 2026-12-05: "Move only damaged records (Recommended)"; golden change of round 3's "every
+    file of a damaged change"): a damaged outcome moves alone, its readable pending record and marker stay; a damaged
+    pending record moves with its outcome and marker; an outcome alone moves."""
     trail = TrailFiles(app)
     trail.write_pending(KEY, pending())  # whole
     trail.write_pending(KEY, pending(change_id=CID2))  # whole, its outcome torn
@@ -645,10 +649,16 @@ def test_set_aside_moves_each_damaged_change_with_every_file_and_leaves_the_rest
     torn = encode_pending(pending(change_id=CID3))
     (activity(app) / pending_name(CID3)).write_bytes(torn[: len(torn) // 2])
     trail.write_outcome(KEY, OutcomeRecord(CID4, AT, "applied", None))  # an outcome alone
+    (activity(app) / f"{CID3}.reviewed").write_bytes(b"")
+    trail.write_outcome(KEY, OutcomeRecord(CID3, AT, "applied", None))  # readable, its pending record torn
     assert trail.set_aside(KEY, (CID, CID2, CID3, CID4)) == 3
-    assert sorted(scanned(trail)) == [CID]
+    found = scanned(trail)
+    assert sorted(found) == [CID, CID2]
+    assert (found[CID2].pending, found[CID2].outcome, found[CID2].reviewed) == (pending(change_id=CID2), None, True)
     assert sorted(os.listdir(aside(app))) == sorted([CID2, CID3, CID4])
-    assert sorted(os.listdir(aside(app) / CID2)) == sorted([pending_name(CID2), outcome_name(CID2), f"{CID2}.reviewed"])
+    assert os.listdir(aside(app) / CID2) == [outcome_name(CID2)]
+    assert sorted(os.listdir(aside(app) / CID3)) == sorted([pending_name(CID3), outcome_name(CID3), f"{CID3}.reviewed"])
+    assert os.listdir(aside(app) / CID4) == [outcome_name(CID4)]
     assert (aside(app) / CID3 / pending_name(CID3)).read_bytes() == torn[: len(torn) // 2]  # moved, never changed
     assert trail.set_aside_count(KEY) == 3
     assert stat.S_IMODE(aside(app).stat().st_mode) == 0o700
@@ -710,7 +720,7 @@ def test_a_change_set_aside_again_gets_a_folder_of_its_own(app: AppFolder) -> No
     assert sorted(os.listdir(aside(app))) == [CID2, f"{CID2}.2"]
     assert (aside(app) / CID2 / pending_name(CID2)).read_bytes() == b"torn"
     assert os.listdir(aside(app) / f"{CID2}.2") == [outcome_name(CID2)]
-    assert trail.set_aside_count(KEY) == 2
+    assert trail.set_aside_count(KEY) == 1  # round 4 (V4-4, DS F4): one change, in two folders (golden change: 2)
 
 
 def test_set_aside_syncs_each_folder_after_its_moves(app: AppFolder) -> None:
@@ -740,3 +750,112 @@ def test_the_set_aside_folder_and_a_temporary_name_are_not_changes(app: AppFolde
     trail.set_aside(KEY, (CID2,))
     (activity(app) / f"{pending_name(CID3)}.part").write_bytes(b"half")
     assert sorted(scanned(trail)) == [CID]
+
+
+# -- S0240 round 4 (V4-1; owner, 2026-12-05: "Move only damaged records (Recommended)") -----------------------------
+
+
+@pytest.mark.parametrize("err", [errno.EMFILE, errno.EIO, errno.EACCES])
+def test_a_record_whose_read_fails_for_a_passing_reason_is_never_damaged_nor_moved(
+    app: AppFolder, monkeypatch: pytest.MonkeyPatch, err: int
+) -> None:
+    """V4-1: only a link, a file of another kind, an oversized file or bytes that do not decode are damage; any other
+    error opening a record may pass: `Unreadable(passing=True)`, and the set-aside leaves the change."""
+    trail = TrailFiles(app)
+    trail.write_pending(KEY, pending())
+    trail.write_outcome(KEY, OutcomeRecord(CID, AT, "applied", None))
+    real = os.open
+
+    def failing(name: Any, flags: int, *a: Any, **kw: Any) -> int:
+        if isinstance(name, str) and name.endswith(".json"):
+            raise OSError(err, os.strerror(err))
+        return real(name, flags, *a, **kw)
+
+    before = snapshot(app.path)
+    monkeypatch.setattr(trail_files.os, "open", failing)
+    got = trail.scan(KEY, lambda c: (c.pending, c.outcome))
+    moved = trail.set_aside(KEY, (CID,))
+    monkeypatch.undo()
+    assert got == ((Unreadable(passing=True), Unreadable(passing=True)),)
+    assert moved == 0
+    assert snapshot(app.path) == before
+
+
+def test_an_error_while_reading_a_record_is_passing(app: AppFolder, monkeypatch: pytest.MonkeyPatch) -> None:
+    trail = TrailFiles(app)
+    trail.write_pending(KEY, pending())
+
+    def broken(fd: int, n: int) -> bytes:
+        raise OSError(errno.EIO, "I/O error")
+
+    monkeypatch.setattr(trail_files.os, "read", broken)
+    got = trail.read(KEY, CID).pending
+    monkeypatch.undo()
+    assert got == Unreadable(passing=True)
+
+
+@pytest.mark.parametrize("kind", ["fifo", "folder", "too large", "torn", "link"])
+def test_damage_is_a_file_of_another_kind_a_link_too_large_or_bytes_that_do_not_decode(
+    app: AppFolder, tmp_path: Path, kind: str
+) -> None:
+    activity(app).mkdir(parents=True)
+    path = activity(app) / pending_name(CID)
+    if kind == "fifo":
+        if sys.platform == "win32":
+            pytest.skip(NO_FIFO)
+        os.mkfifo(path)
+    elif kind == "folder":
+        path.mkdir()
+    elif kind == "too large":
+        with path.open("wb") as f:
+            f.truncate(MAX_RECORD_BYTES + 1)
+    elif kind == "torn":
+        path.write_bytes(encode_pending(pending())[:-10])
+    else:
+        target = tmp_path / "t.json"
+        target.write_bytes(encode_pending(pending()))
+        path.symlink_to(target)
+    assert TrailFiles(app).read(KEY, CID).pending == Unreadable(passing=False)
+
+
+def test_the_count_is_of_changes_with_a_record_set_aside(app: AppFolder) -> None:
+    """V4-3, V4-4, DS F4, SEC R3: a folder a failed move left empty, a foreign name, a file, a link, and one change
+    in two folders: one change counted."""
+    trail = TrailFiles(app)
+    activity(app).mkdir(parents=True)
+    (activity(app) / pending_name(CID2)).write_bytes(b"torn")
+    assert trail.set_aside(KEY, (CID2,)) == 1
+    trail.write_outcome(KEY, OutcomeRecord(CID2, AT, "unknown", None))
+    assert trail.set_aside(KEY, (CID2,)) == 1
+    (aside(app) / CID3).mkdir()  # a move that failed: no record in it
+    (aside(app) / "notes").mkdir()
+    (aside(app) / "notes" / pending_name(CID4)).write_bytes(b"x")
+    (aside(app) / f"{CID4}.x").mkdir()
+    (aside(app) / f"{CID4}.x" / pending_name(CID4)).write_bytes(b"x")
+    (aside(app) / CID).write_bytes(b"a file")
+    assert trail.set_aside_count(KEY) == 1
+    assert trail.set_aside_holds(KEY, CID2) is True
+    assert trail.set_aside_holds(KEY, CID3) is False
+    assert trail.set_aside_holds(KEY, "../x") is False
+
+
+def test_the_count_cannot_be_told_when_a_folder_cannot_be_read(app: AppFolder) -> None:
+    trail = TrailFiles(app)
+    activity(app).mkdir(parents=True)
+    (activity(app) / pending_name(CID2)).write_bytes(b"torn")
+    assert trail.set_aside(KEY, (CID2,)) == 1
+    for folder in (aside(app) / CID2, aside(app), activity(app)):
+        folder.chmod(0)
+        try:
+            assert trail.set_aside_count(KEY) is None, folder.name
+            assert trail.set_aside_holds(KEY, CID2) is None, folder.name
+        finally:
+            folder.chmod(0o700)
+    assert trail.set_aside_count(KEY) == 1
+
+
+def test_with_no_set_aside_folder_the_count_is_zero(app: AppFolder) -> None:
+    trail = TrailFiles(app)
+    assert trail.set_aside_count(KEY) == 0
+    trail.write_pending(KEY, pending())
+    assert (trail.set_aside_count(KEY), trail.set_aside_holds(KEY, CID)) == (0, False)

@@ -195,7 +195,9 @@ def test_a_trail_that_cannot_be_read_is_refused_never_an_empty_list(rig: ListRig
     err = body(r)["error"]
     assert (r.status_code, err["code"], err["data_safe"], err["retryable"]) == (503, "TRAIL_UNREADABLE", True, True)
     assert err["message"] == "Finzytrack could not read its activity list."
-    assert err["next_step"] == "Try again in a moment. If it keeps happening, restart Finzytrack."
+    assert (
+        err["next_step"] == "Try again in a moment. If it keeps happening, copy the diagnostics and report a problem."
+    )
 
 
 @pytest.mark.error_code("TRAIL_RECORDS_DAMAGED")

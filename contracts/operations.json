@@ -1237,7 +1237,7 @@
             "type": "object"
           }
         },
-        "description": "A page of the Activity list, and how many changes are set aside as damaged (S0240 round 3; null: cannot be\ntold), so a change moved out of the list never vanishes silently (INV-22).",
+        "description": "A page of the Activity list, and how many changes have a record set aside as damaged (S0240 rounds 3-4; null:\ncannot be told), so a record moved out of the list never vanishes silently (INV-22).",
         "properties": {
           "items": {
             "items": {
@@ -1325,7 +1325,7 @@
       "agents": true,
       "hints": {
         "read_only": false,
-        "destructive": false,
+        "destructive": true,
         "idempotent": true
       },
       "input": {
@@ -1337,7 +1337,7 @@
       },
       "output": {
         "additionalProperties": false,
-        "description": "How many damaged changes the call moved out of the activity list (0: none was damaged).",
+        "description": "How many changes the call moved damaged records of out of the activity list (0: none was damaged).",
         "properties": {
           "moved": {
             "title": "Moved",
@@ -1359,7 +1359,7 @@
         "WORKSPACE_NOT_OPEN",
         "WORKSPACE_UNKNOWN"
       ],
-      "description": "Move every damaged change record out of Finzytrack's activity list into its set-aside folder (nothing is deleted), so the list and saving work again. Use it when changes_list answers TRAIL_RECORDS_DAMAGED or changes_apply TRAIL_RECORD_UNREADABLE. Answers how many changes it moved."
+      "description": "Move the damaged change records out of Finzytrack's activity list into its set-aside folder (nothing is deleted), so the list and saving work again. Use it when changes_list answers TRAIL_RECORDS_DAMAGED or changes_apply TRAIL_RECORD_UNREADABLE. Answers how many changes had records moved."
     },
     {
       "name": "ledger.errors",

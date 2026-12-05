@@ -72,14 +72,15 @@ def test_a_folder_that_cannot_be_read_is_trail_unreadable(rig: ListRig) -> None:
     assert (r.status_code, body(r)["error"]["code"]) == (503, "TRAIL_UNREADABLE")
 
 
-def test_an_agent_may_set_aside_and_the_tool_says_it_writes_but_deletes_nothing(rig: ListRig) -> None:
-    """Offered to agents (it moves only records nobody can read; no agent can make one unreadable): a tool that is
-    not read-only, not destructive, idempotent."""
+def test_an_agent_may_set_aside_and_the_tool_says_it_moves_records_out_of_the_list(rig: ListRig) -> None:
+    """Offered to agents (it moves only damaged records, and an outcome whose own pending record is damaged; no agent
+    can damage one): not read-only, idempotent, and since round 4 (SEC R7) `destructiveHint`, since it moves records
+    out of the activity list, so a client asks its user first."""
     agent = agent_of(rig)
     tool = tools(agent)["changes_set_aside_damaged"]
     assert tool["annotations"] == {
         "readOnlyHint": False,
-        "destructiveHint": False,
+        "destructiveHint": True,
         "idempotentHint": True,
         "openWorldHint": False,
     }

@@ -37,6 +37,7 @@ from app.platform.trail import (
     MAX_SEQ,
     OutcomeRecord,
     PendingRecord,
+    RecordedFile,
     ScannedChange,
     TrailRead,
     TrailUnavailableError,
@@ -140,6 +141,9 @@ class FakeTrail:
 
     def set_aside_count(self, workspace: str) -> int | None:
         return 0
+
+    def set_aside_holds(self, workspace: str, change_id: str) -> bool | None:
+        return change_id in getattr(self, "set_aside_asked", ())
 
     def _read(self, change_id: str) -> tuple[PendingRecord | Unreadable | None, OutcomeRecord | None]:
         read = self.read(W1, change_id)
@@ -562,6 +566,15 @@ def status_of(rig: ApplyRig, phase: str | None, *, rec: object = None, out: obje
         def scan[T](self, workspace: str, keep: Callable[[ScannedChange], T]) -> tuple[T, ...] | Unreadable:
             return (keep(ScannedChange(CID, rec, out, False)),)  # pyright: ignore[reportArgumentType]
 
+        def set_aside(self, workspace: str, change_ids: tuple[str, ...]) -> int:  # pragma: no cover (not asked)
+            return 0
+
+        def set_aside_count(self, workspace: str) -> int | None:  # pragma: no cover (not asked)
+            return 0
+
+        def set_aside_holds(self, workspace: str, change_id: str) -> bool | None:
+            return False
+
     s = dataclasses.replace(rig.applies, trail=Fixed(), memory=memory).status(W1, CID)
     return (s.code, None) if isinstance(s, DomainError) else (s.status, s.code)
 
@@ -830,6 +843,9 @@ def listed_by(rig: ApplyRig, phase: str | None, *, rec: object = None, out: obje
         def set_aside_count(self, workspace: str) -> int | None:  # pragma: no cover (not asked)
             return 0
 
+        def set_aside_holds(self, workspace: str, change_id: str) -> bool | None:  # pragma: no cover (not asked)
+            return False
+
     applies = dataclasses.replace(rig.applies, trail=Fixed(), memory=memory)
     rows = applies.listed(W1)
     if isinstance(rows, DomainError):
@@ -1083,7 +1099,9 @@ def test_r1_a_record_made_unreadable_on_disk_refuses_numbering_after_a_restart(r
         out = fresh.apply(W1, rig.ledger, p.plan_id, p.preview_hash, frozenset(), WINDOW)
     finally:
         record.chmod(0o600)
-    assert code(out) == ErrorCode.TRAIL_RECORD_UNREADABLE
+    # S0240 round 4 (V4-1): a record the app may not read is a passing error, not damage (golden change: it was
+    # TRAIL_RECORD_UNREADABLE); the save is still refused and nothing saved
+    assert code(out) == ErrorCode.TRAIL_UNAVAILABLE
     assert rig.saves() == 1  # only the first change's save
 
 
@@ -1152,8 +1170,9 @@ def test_a_failed_move_is_trail_set_aside_failed(rig: ApplyRig) -> None:
 @pytest.mark.parametrize("torn", ["pending", "outcome", "outcome alone"])
 def test_after_the_set_aside_the_list_and_saving_work_again(rig: ApplyRig, tmp_path: Path, torn: str) -> None:
     """V3-1, DS2, F1 (the way out): a damaged record (left by another program or a disk fault: our own writes are
-    atomic) refuses the list and, when it is a pending record, saving; the set-aside moves it with its other files,
-    the list works again and says one change is set aside, and the next apply saves."""
+    atomic) refuses the list and, when it is a pending record, saving; the set-aside moves it (round 4: only the
+    damaged records, a readable pending record stays and its change reads `unknown`, keeping its place), the list
+    works again and says one change has records set aside, and the next apply saves."""
     fresh, app, cid = applied_on_disk(rig, tmp_path)
     act = app / "local" / W1 / "activity"
     bad = uuid_like(500)
@@ -1178,13 +1197,12 @@ def test_after_the_set_aside_the_list_and_saving_work_again(rig: ApplyRig, tmp_p
     assert fresh.set_aside(W1) == 0  # nothing left to move
     rows = fresh.listed(W1)
     assert isinstance(rows, tuple)
-    assert [r.change_id for r in rows] == [cid]
+    stays = torn == "outcome"
+    assert sorted((r.change_id, r.status) for r in rows) == sorted(
+        [(cid, "applied"), *([(bad, "unknown")] if stays else [])]
+    )
     assert fresh.set_aside_count(W1) == 1
-    kept = {
-        "pending": [".pending.json"],
-        "outcome": [".outcome.json", ".pending.json"],
-        "outcome alone": [".outcome.json"],
-    }
+    kept = {"pending": [".pending.json"], "outcome": [".outcome.json"], "outcome alone": [".outcome.json"]}
     assert sorted(os.listdir(act / "set-aside" / bad)) == [bad + suffix for suffix in kept[torn]]
     p = rig.propose()
     rig.script_saved()
@@ -1193,7 +1211,7 @@ def test_after_the_set_aside_the_list_and_saving_work_again(rig: ApplyRig, tmp_p
     assert out.status == "applied"
     after = fresh.listed(W1)
     assert isinstance(after, tuple)
-    assert sorted(r.seq for r in after) == [1, 2]
+    assert sorted(r.seq for r in after) == ([1, 2, 3] if stays else [1, 2])  # DS F5: a kept change keeps its place
 
 
 def test_f2_a_list_while_an_outcome_is_written_answers_the_memorys_status(rig: ApplyRig, tmp_path: Path) -> None:
@@ -1251,10 +1269,13 @@ def test_ds4_two_callers_never_get_one_place() -> None:
 
 
 def test_the_set_aside_waits_for_a_save_job_writing_its_record(rig: ApplyRig) -> None:
-    """The owner's (d): never beside the writer. The job holds the trail's lock while it numbers its change and
-    writes its pending record; a set-aside asked meanwhile runs after it."""
+    """@regression-guard in round 4 (the base held the lock longer, over the scan too). The owner's (d): never beside
+    the writer. The job holds the trail's lock while it numbers its change and
+    writes its pending record; a set-aside asked meanwhile moves after it (round 4, SEC R4: its scan runs without the
+    lock; the moves, read again, hold it)."""
     writing = threading.Event()
     beside: list[bool] = []
+    alone = ScannedChange(uuid_like(95), None, OutcomeRecord(uuid_like(95), AT, "applied", None), False)
 
     class Watched(FakeTrail):
         @override
@@ -1265,9 +1286,14 @@ def test_the_set_aside_waits_for_a_save_job_writing_its_record(rig: ApplyRig) ->
 
         @override
         def scan[T](self, workspace: str, keep: Callable[[ScannedChange], T]) -> tuple[T, ...] | Unreadable:
-            if threading.current_thread().name == "set-aside":
-                beside.append(writing.is_set())
-            return super().scan(workspace, keep)
+            found = super().scan(workspace, keep)
+            assert not isinstance(found, Unreadable)
+            return (*found, keep(alone))  # an outcome alone: damaged, and no place, so numbering goes on
+
+        @override
+        def set_aside(self, workspace: str, change_ids: tuple[str, ...]) -> int:
+            beside.append(writing.is_set())
+            return super().set_aside(workspace, change_ids)
 
     trail = Watched(rig)
     trail.hold.clear()  # the pending write waits until released
@@ -1288,3 +1314,128 @@ def test_the_set_aside_waits_for_a_save_job_writing_its_record(rig: ApplyRig) ->
     other.join(DEADLINE)
     assert beside == [False]
     assert isinstance(result[0], Applied)
+
+
+# -- S0240 round 4 (owner, 2026-12-05: "Move only damaged records (Recommended)") -----------------------------------
+
+
+@pytest.mark.parametrize("where", ["pending", "outcome"])
+def test_a_record_whose_read_failed_for_a_passing_reason_is_a_retry_never_damage(rig: ApplyRig, where: str) -> None:
+    """V4-1: the list is `TRAIL_UNREADABLE` (retryable), never `TRAIL_RECORDS_DAMAGED`; numbering refuses with
+    `TRAIL_UNAVAILABLE`, never `TRAIL_RECORD_UNREADABLE`; nothing is set aside."""
+    passing = Unreadable(passing=True)
+    rec, out = (passing, None) if where == "pending" else (REC, passing)
+    assert listed_by(rig, None, rec=rec, out=out) == ErrorCode.TRAIL_UNREADABLE
+    change = ScannedChange(uuid_like(90), rec, out, False)
+    trail = scanning(rig, GOOD, change, ScannedChange(uuid_like(92), Unreadable(), None, False))
+    applies = dataclasses.replace(rig.applies, trail=trail)
+    assert code(applies.listed(W1)) == ErrorCode.TRAIL_UNREADABLE  # a retry may pass: told before the damage
+    assert applies.set_aside(W1) == 1
+    assert trail.set_aside_asked == (uuid_like(92),)
+    if where == "pending":
+        p = rig.propose()
+        rig.script_saved()
+        assert code(applies.apply(W1, rig.ledger, p.plan_id, p.preview_hash, frozenset(), WINDOW)) == (
+            ErrorCode.TRAIL_UNAVAILABLE
+        )
+        assert rig.saves() == 0
+
+
+@pytest.mark.parametrize("damage", ["pending", "outcome"])
+def test_a_saved_change_with_a_record_set_aside_is_never_told_not_applied(
+    rig: ApplyRig, tmp_path: Path, damage: str
+) -> None:
+    """DS F1, SEC R5 (High): a saved change, a record of it damaged and set aside, the memory forgets it: a repeat
+    apply of its plan and `changes.get` answer `unknown`, never `not_applied` (it was saved) nor "not found"."""
+    app = tmp_path / "app-local-data"
+    app.mkdir()
+    memory = ChangeMemory(max_ended=1)
+    applies = dataclasses.replace(rig.applies, trail=TrailFiles(AppFolder.of(app)), memory=memory)
+    p = rig.propose()
+    rig.script_saved()
+    out = applies.apply(W1, rig.ledger, p.plan_id, p.preview_hash, frozenset(), WINDOW)
+    assert isinstance(out, Applied)
+    assert out.status == "applied"
+    act = app / "local" / W1 / "activity"
+    record = act / f"{out.change_id}.{damage}.json"
+    record.unlink()
+    record.write_bytes(b"{")
+    assert applies.set_aside(W1) == 1
+    memory.queued("ws-other", "x")
+    assert memory.start("ws-other", "x")
+    memory.end("ws-other", "x", "applied", None)  # the memory (bound 1) forgets the saved change
+    again = applies.apply(W1, rig.ledger, p.plan_id, p.preview_hash, frozenset(), WINDOW)
+    assert again == Applied(out.change_id, "unknown")
+    got = applies.status(W1, out.change_id)
+    assert isinstance(got, ChangeStatus)
+    assert got.status == "unknown"
+    assert rig.saves() == 1
+
+
+def test_an_id_with_nothing_set_aside_and_no_record_is_still_not_found(rig: ApplyRig) -> None:
+    assert code(rig.applies.status(W1, uuid_like(77))) == ErrorCode.CHANGE_NOT_FOUND
+
+
+def test_a_set_aside_that_cannot_be_told_makes_an_unrecorded_id_unknown_never_not_found(rig: ApplyRig) -> None:
+    class Blind(FakeTrail):
+        @override
+        def set_aside_holds(self, workspace: str, change_id: str) -> bool | None:
+            return None
+
+    got = dataclasses.replace(rig.applies, trail=Blind(rig)).status(W1, uuid_like(77))
+    assert isinstance(got, ChangeStatus)
+    assert got.status == "unknown"
+
+
+def test_v4_2_a_damaged_outcome_set_aside_leaves_no_certain_outside_row(rig: ApplyRig, tmp_path: Path) -> None:
+    """V4-2, DS F2: A, B, C chained on one file, B's outcome damaged and set aside: B's pending record stays, B reads
+    `unknown`, and the chain rule lets its post join, so no outside row is claimed for Finzytrack's own change."""
+    from app.changes import activity
+
+    app = tmp_path / "app-local-data"
+    app.mkdir()
+    trail = TrailFiles(AppFolder.of(app))
+    applies = dataclasses.replace(rig.applies, trail=trail)
+    for n in (1, 2, 3):
+        f = RecordedFile("/L/main.bean", f"{n:064x}", f"{n + 1:064x}", ())
+        trail.write_pending(W1, pending(change_id=uuid_like(100 + n), seq=n, files=(f,)))
+        trail.write_outcome(W1, OutcomeRecord(uuid_like(100 + n), AT, "applied", None))
+    (app / "local" / W1 / "activity" / f"{uuid_like(102)}.outcome.json").write_bytes(b"\x00garbage")
+    assert applies.set_aside(W1) == 1
+    rows = applies.listed(W1)
+    assert isinstance(rows, tuple)
+    assert {r.change_id: r.status for r in rows}[uuid_like(102)] == "unknown"
+    assert [line for line in activity.timeline(rows) if line.outside is not None] == []
+
+
+def test_the_outcome_is_written_under_the_trails_lock(rig: ApplyRig) -> None:
+    """@regression-guard (S0240 round 4, V4-5: the mutant MH, `_settle` without the lock, lived; the base holds it):
+    the save job holds the trail's lock while it writes each record."""
+    held: list[tuple[str, bool]] = []
+
+    class Watched(FakeTrail):
+        @override
+        def write_pending(self, workspace: str, record: PendingRecord) -> None:
+            held.append(("pending", rig.memory.records().locked()))
+            super().write_pending(workspace, record)
+
+        @override
+        def write_outcome(self, workspace: str, record: OutcomeRecord) -> None:
+            held.append(("outcome", rig.memory.records().locked()))
+            super().write_outcome(workspace, record)
+
+    applies = dataclasses.replace(rig.applies, trail=Watched(rig))
+    p = rig.propose()
+    rig.script_saved()
+    assert isinstance(applies.apply(W1, rig.ledger, p.plan_id, p.preview_hash, frozenset(), WINDOW), Applied)
+    assert held == [("pending", True), ("outcome", True)]
+
+
+def test_a_set_aside_with_nothing_damaged_never_takes_the_lock(rig: ApplyRig) -> None:
+    """SEC R4: the scan runs without the trail's lock, so a set-aside that finds nothing never holds a save back."""
+    done: list[object] = []
+    with rig.memory.records():
+        t = threading.Thread(target=lambda: done.append(rig.applies.set_aside(W1)))
+        t.start()
+        t.join(DEADLINE)
+    assert done == [0]

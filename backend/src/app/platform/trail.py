@@ -65,6 +65,9 @@ __all__ = [
     "decode_pending",
     "encode_outcome",
     "encode_pending",
+    "is_damaged",
+    "is_passing",
+    "set_aside_names",
     "valid_change_id",
     "valid_name",
 ]
@@ -168,7 +171,11 @@ class OutcomeRecord:
 
 @dataclass(frozen=True, slots=True)
 class Unreadable:
-    """A record file that is there but cannot be read as a record (torn, foreign, too large, not a regular file)."""
+    """A record file that is there but cannot be read as a record. `passing` False: it is **damaged** (torn or foreign
+    bytes, too large, not a regular file, a link); True: reading it failed for a reason that may pass (no descriptor
+    left, a permission, an I/O error), so it is never called damaged nor set aside (S0240 round 4, V4-1)."""
+
+    passing: bool = False
 
 
 type Read[T] = T | Unreadable | None
@@ -195,16 +202,38 @@ class ScannedChange:
     reviewed: bool | None
 
 
+def is_damaged(r: object) -> bool:
+    """A record read as damaged (`Unreadable` and not `passing`)."""
+    return isinstance(r, Unreadable) and not r.passing
+
+
+def is_passing(r: object) -> bool:
+    """A record whose read failed for a reason that may pass."""
+    return isinstance(r, Unreadable) and r.passing
+
+
 def damaged(c: ScannedChange) -> bool:
-    """Whether a change's records are damaged (S0240 round 3, the owner's "Atomic + way out now"): its pending or its
-    outcome record cannot be read, or its outcome is there with no pending record (the writer makes the pending record
-    first, so only damage leaves an outcome alone). The list is refused while one is in the trail, and
-    `changes.set_aside_damaged` moves exactly these, checked again at the move (`TrailStore.set_aside`)."""
-    return (
-        isinstance(c.pending, Unreadable)
-        or isinstance(c.outcome, Unreadable)
-        or (c.pending is None and c.outcome is not None)
-    )
+    """Whether a change has a damaged record (S0240 round 3, the owner's "Atomic + way out now"; round 4, V4-1): its
+    pending or its outcome record is damaged, or its outcome is there with no pending record (the writer makes the
+    pending record first, so only damage leaves an outcome alone). A read that failed for a passing reason is not
+    damage. The list is refused while one is in the trail, and `changes.set_aside_damaged` moves the damaged records
+    (`set_aside_names`), checked again at the move (`TrailStore.set_aside`)."""
+    return is_damaged(c.pending) or is_damaged(c.outcome) or (c.pending is None and c.outcome is not None)
+
+
+def set_aside_names(c: ScannedChange) -> tuple[Literal["pending", "outcome", "marker"], ...]:
+    """Which files of a change the set-aside moves (S0240 round 4; owner, 2026-12-05: "Move only damaged records
+    (Recommended)"): a damaged pending record, with its outcome and review marker (both left without their pending
+    record); a damaged outcome beside a readable pending record alone (the pending record stays: its change reads
+    `unknown` and keeps its place); an outcome with no pending record, with its marker. Nothing when the change is not
+    `damaged` or a record of it failed to read for a passing reason (never moved on a guess)."""
+    if not damaged(c) or is_passing(c.pending) or is_passing(c.outcome):
+        return ()
+    if is_damaged(c.pending):
+        return ("pending", "outcome", "marker")
+    if c.pending is None:
+        return ("outcome", "marker")
+    return ("outcome",)
 
 
 class TrailStore(Protocol):
@@ -229,14 +258,19 @@ class TrailStore(Protocol):
         ...
 
     def set_aside(self, workspace: str, change_ids: tuple[str, ...]) -> int:
-        """Move each named change whose records are `damaged` when read again here, with every file of it (pending,
-        outcome, review marker), out of the trail into its set-aside folder; a change that reads whole now is left.
-        Answers how many changes it moved; raises `TrailUnavailableError` when a folder cannot be opened or a move
-        fails (each change moved before that stays moved; nothing is deleted). S0240 round 3."""
+        """Read each named change again and move the files `set_aside_names` names out of the trail into its
+        set-aside folder; a change that reads whole now, or whose read failed for a passing reason, is left. Answers
+        how many changes it moved files of; raises `TrailUnavailableError` when a folder cannot be opened or a move
+        fails (each file moved before that stays moved; nothing is deleted). S0240 rounds 3 and 4."""
         ...
 
     def set_aside_count(self, workspace: str) -> int | None:
-        """How many changes the set-aside folder holds (0: none, or no folder); None when it cannot be told."""
+        """How many changes have a record in the set-aside folder (0: none, or no folder); None when it cannot be
+        told (S0240 round 4: changes, not folders)."""
+        ...
+
+    def set_aside_holds(self, workspace: str, change_id: str) -> bool | None:
+        """Whether the set-aside folder holds a record of the change (None: cannot be told; S0240 round 4)."""
         ...
 
 

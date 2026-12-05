@@ -210,10 +210,10 @@ def test_every_operation_has_its_catalogue_entry_with_every_code_it_may_answer(n
             assert ref.startswith("#/$defs/"), ref
             assert ref.removeprefix("#/$defs/") in schema["$defs"], ref
     # queries (S0228) and, since S0236, a propose: read only (it writes nothing), not idempotent (a new plan each call)
-    if op.kind == "apply":  # S0238: `changes.apply` writes the ledger; a repeat answers the same change
+    # S0238: `changes.apply` writes the ledger, a repeat answers the same change; S0240 round 3, a stage (round 4,
+    # SEC R7: destructive, it moves records out of the activity list; a repeat moves nothing more)
+    if op.kind in ("apply", "stage"):
         assert entry["hints"] == {"read_only": False, "destructive": True, "idempotent": True}
-    elif op.kind == "stage":  # S0240 round 3: machine-local state written, nothing deleted, a repeat moves nothing more
-        assert entry["hints"] == {"read_only": False, "destructive": False, "idempotent": True}
     else:
         assert entry["hints"] == {"read_only": True, "destructive": False, "idempotent": op.kind == "query"}
 

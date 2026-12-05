@@ -33,12 +33,19 @@ keeps is held. A change is a change id of the app's shape (a uuid7: `trail.valid
 missing folder is an empty trail; a folder that is there but cannot be opened or listed is `Unreadable` (V1's rule:
 never a shorter list). Names of other shapes are not changes (Finzytrack alone writes here, ADR-0062: a stated limit).
 
-**Set aside** (S0240 round 3, `changes.set_aside_damaged`): each named change is read again; when its records are
-`trail.damaged` it is moved, every file of it (pending, outcome, marker) by `renameat` (which moves the name and
-never follows a link), into `activity/set-aside/<change_id>/` (a new folder made for it, `<change_id>.<n>` when that
-name is taken), so nothing is overwritten and nothing deleted. The pending record moves first: a stop part way leaves
+**Set aside** (S0240 round 3, `changes.set_aside_damaged`; round 4, the owner's "Move only damaged records
+(Recommended)"): each named change is read again, and the files `trail.set_aside_names` names are moved by `renameat`
+(which moves the name and never follows a link) into `activity/set-aside/<change_id>/` (a new folder made for it,
+`<change_id>.<n>` when that name is taken), so nothing is overwritten and nothing deleted: a damaged pending record with
+its outcome and marker, a damaged outcome alone (its readable pending record stays), an outcome with no pending record.
+A change whose read failed for a passing reason is never moved. The pending record moves first: a stop part way leaves
 an outcome alone, which is damaged and moved by the next call. Each folder is opened `O_NOFOLLOW` (a link at
-`set-aside` refuses before any move) and synced after its moves. `set_aside_count` counts the folders in `set-aside`.
+`set-aside` refuses before any move) and synced after its moves. `set_aside_count` counts the changes with a record in
+`set-aside` (a folder of ours holding a record), `set_aside_holds` tells one.
+
+**Damaged or passing** (round 4, V4-1): a record is damaged when it is not a regular file, is a link (`ELOOP` and its
+kin at the open), is over `MAX_RECORD_BYTES` or does not decode; any other error opening or reading it is a passing one
+(`Unreadable(passing=True)`): the list is `TRAIL_UNREADABLE` (retryable), never "damaged", and it is never moved.
 
 **Names:** the key must pass `trail.valid_name` and the change id `trail.valid_change_id` (a uuid7's shape) before any
 file call (else the write refuses and the read answers no record): no request's id names another path.
@@ -50,8 +57,8 @@ is reachable there before S-W2's promotion.
 **Stated limits:** a crash after the temporary file's create and before its removal leaves the temporary file (at
 most one record's bytes per crash; the scan ignores it; nothing removes it before BL-0410's trim); the trail needs a
 file system with hard links (the app folder's own: APFS, ext4 and the like), else every write refuses
-(`TRAIL_UNAVAILABLE`, refuse first); a record that cannot be read at the set-aside's moment for a passing reason (no
-descriptor left) is moved too, and stays readable in the set-aside folder; nothing but Finzytrack writes in its app
+(`TRAIL_UNAVAILABLE`, refuse first); a lasting error that is not damage (a record whose permission was taken away)
+is told as a passing one (retry, then report a problem), never set aside; nothing but Finzytrack writes in its app
 folder (ADR-0062), so a folder swapped for another real folder between the `mkdir` and the `open` by another program
 is not looked for.
 """
@@ -78,11 +85,11 @@ from app.platform.trail import (
     TrailRead,
     TrailUnavailableError,
     Unreadable,
-    damaged,
     decode_outcome,
     decode_pending,
     encode_outcome,
     encode_pending,
+    set_aside_names,
     valid_change_id,
     valid_name,
 )
@@ -110,6 +117,8 @@ PART: Final = ".part"
 """The suffix of a record's temporary name while it is written (S0240 round 3): never a change's name."""
 SET_ASIDE: Final = "set-aside"
 """The folder in `activity/` that holds the changes set aside as damaged (S0240 round 3): never a change's name."""
+DAMAGE_AT_OPEN: Final = frozenset({errno.ELOOP, errno.EMLINK, errno.ENXIO, errno.EOPNOTSUPP})
+"""The errors opening a record that mean the name holds no record of ours (S0240 round 4, V4-1)."""
 MAX_SET_ASIDE_TRIES: Final = 100
 """The most names tried for one change's set-aside folder (`<change_id>`, then `<change_id>.2` ...)."""
 
@@ -224,7 +233,7 @@ class TrailFiles:
             os.close(folder)
 
     def set_aside(self, workspace: str, change_ids: tuple[str, ...]) -> int:
-        """Move each named change that is `damaged` when read again here out of the trail (the module's docstring)."""
+        """Move the damaged records of each named change, read again here, out of the trail (the module's docstring)."""
         if sys.platform == "win32" or not valid_name(workspace):
             return 0  # BL-0407: no trail on Windows; a key outside the name rule names no folder
         try:
@@ -242,11 +251,12 @@ class TrailFiles:
                 read = _decoded(
                     change_id, _read(folder, pending_name(change_id)), _read(folder, outcome_name(change_id))
                 )
-                if not damaged(ScannedChange(change_id, read.pending, read.outcome, None)):
-                    continue  # it reads whole now (or is gone): never moved
+                which = set_aside_names(ScannedChange(change_id, read.pending, read.outcome, None))
+                if not which:
+                    continue  # it reads whole now, is gone, or failed for a passing reason: never moved
                 if aside is None:
                     aside = self._folder(folder, SET_ASIDE)
-                self._move(folder, aside, change_id)
+                self._move(folder, aside, change_id, which)
                 moved += 1
             if aside is not None:
                 self.calls.sync(aside)
@@ -263,28 +273,36 @@ class TrailFiles:
                 os.close(folder)
 
     def set_aside_count(self, workspace: str) -> int | None:
+        ids = self._aside_ids(workspace)
+        return None if ids is None else len(ids)
+
+    def set_aside_holds(self, workspace: str, change_id: str) -> bool | None:
+        if not valid_change_id(change_id):
+            return False
+        ids = self._aside_ids(workspace)
+        return None if ids is None else change_id in ids
+
+    def _aside_ids(self, workspace: str) -> frozenset[str] | None:
+        """The change ids with a record in the set-aside folder (None: a folder of it cannot be opened or listed)."""
         if sys.platform == "win32" or not valid_name(workspace):
-            return 0
+            return frozenset()
         try:
             folder = self._activity(workspace, make=False)
         except OSError:
             return None
         if folder is None:
-            return 0
+            return frozenset()
         try:
             try:
                 aside = self.calls.open(SET_ASIDE, _folder_flags(), dir_fd=folder)
             except FileNotFoundError:
-                return 0
+                return frozenset()
             except OSError:
                 return None
             try:
-                names = self.calls.listdir(aside)
-            except OSError:
-                return None
+                return _held(self.calls, aside)
             finally:
                 os.close(aside)
-            return sum(1 for name in names if valid_change_id(name.split(".", 1)[0]))
         finally:
             os.close(folder)
 
@@ -307,8 +325,8 @@ class TrailFiles:
                 raise
         return fd
 
-    def _move(self, folder: int, aside: int, change_id: str) -> None:
-        """Move every file of the change into a new folder of its own in `aside` (the module's docstring)."""
+    def _move(self, folder: int, aside: int, change_id: str, which: tuple[str, ...]) -> None:
+        """Move the change's files `which` names into a new folder of its own in `aside` (the module's docstring)."""
         c = self.calls
         for n in range(1, MAX_SET_ASIDE_TRIES + 1):
             name = change_id if n == 1 else f"{change_id}.{n}"
@@ -321,7 +339,12 @@ class TrailFiles:
             raise OSError(errno.EEXIST, "every set-aside name is taken")
         target = c.open(name, _folder_flags(), dir_fd=aside)
         try:
-            for record in (pending_name(change_id), outcome_name(change_id), marker_name(change_id)):
+            names = {
+                "pending": pending_name(change_id),
+                "outcome": outcome_name(change_id),
+                "marker": marker_name(change_id),
+            }
+            for record in (names[w] for w in which):
                 try:
                     c.rename(record, record, src_dir_fd=folder, dst_dir_fd=target)
                 except FileNotFoundError:
@@ -429,6 +452,35 @@ def _changes(names: frozenset[str]) -> list[str]:
     return sorted(ids)
 
 
+def _held(calls: FileCalls, aside: int) -> frozenset[str] | None:
+    """The change ids whose folder in `aside` (`<change_id>` or `<change_id>.<n>`, opened `O_NOFOLLOW`) holds one of the
+    change's record names; other names, and a folder holding no record (a move that failed), count for nothing."""
+    try:
+        names = calls.listdir(aside)
+    except OSError:
+        return None
+    held: set[str] = set()
+    for name in names:
+        change_id, _, n = name.partition(".")
+        if not valid_change_id(change_id) or (n and not n.isdecimal()):
+            continue
+        try:
+            sub = calls.open(name, _folder_flags(), dir_fd=aside)
+        except OSError as e:
+            if e.errno in (errno.ENOTDIR, errno.ELOOP):
+                continue  # not a folder of ours
+            return None
+        try:
+            inside = calls.listdir(sub)
+        except OSError:
+            return None
+        finally:
+            os.close(sub)
+        if pending_name(change_id) in inside or outcome_name(change_id) in inside:
+            held.add(change_id)
+    return frozenset(held)
+
+
 def _marker(folder: int, name: str) -> bool | None:
     """A listed review marker: a regular file is "reviewed"; anything else at the name, or an error, cannot be told."""
     try:
@@ -441,15 +493,18 @@ def _marker(folder: int, name: str) -> bool | None:
 
 
 def _read(folder: int, name: str) -> bytes | Unreadable | None:
-    """The bytes at `name` (None: not there; `Unreadable`: the module's docstring)."""
+    """The bytes at `name` (None: not there; `Unreadable`: damaged, or `passing` for an error that may pass; the
+    module's docstring)."""
     if sys.platform == "win32":  # pragma: no cover (POSIX only: `read` answers no record on Windows, BL-0407)
         raise NotOnWindowsError
     try:
         fd = os.open(name, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK | os.O_CLOEXEC, dir_fd=folder)
     except FileNotFoundError:
         return None
-    except OSError:
-        return Unreadable()  # a link at the name (`ELOOP`), a folder we may not read: never followed
+    except OSError as e:
+        # a link at the name (`ELOOP`; `EMLINK` on the BSDs) or a socket (`ENXIO`, `EOPNOTSUPP`) is damage, never
+        # followed; any other error (no descriptor, a permission, I/O) may pass (S0240 round 4, V4-1)
+        return Unreadable(passing=e.errno not in DAMAGE_AT_OPEN)
     try:
         st = os.fstat(fd)
         if not stat.S_ISREG(st.st_mode) or st.st_size > MAX_RECORD_BYTES:
@@ -465,6 +520,6 @@ def _read(folder: int, name: str) -> bytes | Unreadable | None:
         data = b"".join(chunks)
         return Unreadable() if len(data) > MAX_RECORD_BYTES else data
     except OSError:
-        return Unreadable()
+        return Unreadable(passing=True)
     finally:
         os.close(fd)

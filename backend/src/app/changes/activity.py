@@ -32,7 +32,12 @@ share both, so a client is never told "the" change where there may be two).
   proof nothing is excluded, so no row is derived.
 Outside rows are listed when no filter but `since`/`until` is set, by their later change's time. Stated limits: a file
 named by two spellings of its path is two chains; an edit made after the last change shows once the next change exists
-(§3.2).
+(§3.2); when a change's outcome is lost (`unknown`) and another program edited one of its files just before it
+(unsupported while the workspace is open, ADR-0063 amendment of 2026-12-05), a row may name a file the outside edit
+did not touch (S0240 round 3, DS1; owner, 2026-12-05: "Stated limit (Recommended)"); and when a pending record is
+damaged by something outside Finzytrack and set aside although its change saved, the next applied change shows a
+certain outside row for Finzytrack's own edit (round 4, V4-2; the same family, the owner's stated-limit answer).
+BL-0410's settling at open shrinks both.
 """
 
 from __future__ import annotations

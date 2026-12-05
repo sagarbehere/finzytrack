@@ -765,7 +765,8 @@ def specs() -> tuple[ErrorSpec, ...]:
             retryable=True,  # a descriptor or an I/O error just now may pass
             message="Finzytrack could not read its activity list.",
             data_safe=True,  # a read: nothing was written
-            next_step="Try again in a moment. If it keeps happening, restart Finzytrack.",
+            # S0240 round 4 (V4-6): generic; a lasting folder or permission problem is not mended by a restart
+            next_step="Try again in a moment. If it keeps happening, copy the diagnostics and report a problem.",
             details=None,
         ),
         # S0240 round 3 (owner, 2026-12-05: "Atomic + way out now"): a change record in the trail is damaged; the list

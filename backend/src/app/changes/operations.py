@@ -37,13 +37,16 @@
   Filters: `account` (exactly; a parent is not its children), `since`/`until` (aware times; the trail's time is an
   instant, so a civil date would need a zone: the window turns the user's day into instants), `client`, `reviewed`,
   `entry` (a `content_hash` or `key_digest`: every change that names it).
-- **`changes.set_aside_damaged`** (S0240 round 3; owner, 2026-12-05: "Atomic + way out now"; the first `stage`:
-  machine-local state, no ledger byte): moves every change whose record is damaged (a record that cannot be read, or
-  an outcome with no pending record), checked again at the move, with its other files, out of the activity list into
-  its set-aside folder, never deleting one, and answers how many it moved. Then the list and the numbering of the
-  next change work again. Offered to agents: it moves only records nobody can read, and no agent can make a record
-  unreadable (the writer refuses one that does not read back). It waits for a save job writing its records (the
-  trail's lock).
+- **`changes.set_aside_damaged`** (S0240 round 3; owner, 2026-12-05: "Atomic + way out now"; round 4: "Move only
+  damaged records (Recommended)"; the first `stage`: machine-local state, no ledger byte, listed `destructiveHint`
+  since it moves records out of the activity list): moves the damaged records (not a regular file, a link, too
+  large, or bytes that do not decode), checked again at the move, out of the activity list into its set-aside
+  folder, never deleting one: a damaged pending record with its outcome and marker, a damaged outcome alone (a
+  readable pending record stays, its change `unknown`), an outcome with no pending record. It answers how many
+  changes had records moved. Then the list and the numbering of the next change work again. Offered to agents: it
+  moves only damaged records (and an outcome whose own pending record is damaged), and no agent can damage a record
+  (the writer refuses one that does not read back). Its moves wait for a save job writing its records (the trail's
+  lock).
 
 Every operation here names the `ledger_version` of the generation the call pinned at its start (`OpContext.read()`);
 the apply's save is checked against the plan's own generation inside its job.
@@ -411,14 +414,14 @@ class ActivityRow(BaseModel, frozen=True, extra="forbid"):
 
 
 class ActivityPage(Page[ActivityRow], frozen=True):
-    """A page of the Activity list, and how many changes are set aside as damaged (S0240 round 3; null: cannot be
-    told), so a change moved out of the list never vanishes silently (INV-22)."""
+    """A page of the Activity list, and how many changes have a record set aside as damaged (S0240 rounds 3-4; null:
+    cannot be told), so a record moved out of the list never vanishes silently (INV-22)."""
 
     set_aside: int | None
 
 
 class SetAside(BaseModel, frozen=True, extra="forbid"):
-    """How many damaged changes the call moved out of the activity list (0: none was damaged)."""
+    """How many changes the call moved damaged records of out of the activity list (0: none was damaged)."""
 
     moved: int
 
@@ -592,9 +595,9 @@ SET_ASIDE: Final[Op[Any, Any]] = Op(
     kind="stage",
     scope="ledger",
     summary=(
-        "Move every damaged change record out of Finzytrack's activity list into its set-aside folder (nothing is "
+        "Move the damaged change records out of Finzytrack's activity list into its set-aside folder (nothing is "
         "deleted), so the list and saving work again. Use it when changes_list answers TRAIL_RECORDS_DAMAGED or "
-        "changes_apply TRAIL_RECORD_UNREADABLE. Answers how many changes it moved."
+        "changes_apply TRAIL_RECORD_UNREADABLE. Answers how many changes had records moved."
     ),
     input=NoInput,
     output=SetAside,
