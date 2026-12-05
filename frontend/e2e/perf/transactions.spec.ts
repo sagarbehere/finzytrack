@@ -5,9 +5,10 @@
 // Run by the integrator only, on a quiet machine (`pnpm perf`; never in `pnpm e2e` or the push gate,
 // tests/unit/app/perfBuild.test.ts): one worker, Chromium.
 // - P5: from the first list answer's arrival to after the frame that draws block 1; the median of 5 loads ≤ 100 ms.
-// - P6: ↓ from block 1, 200 presses with 1,000 blocks held; Chromium's Event Timing (the press to the next presented
-//   frame, in 8 ms steps; only presses of 16 ms or more are reported); p95 ≤ 16 ms. The in-page keydown-to-after-frame
-//   times are printed beside it (finer, the press's handling and the frame).
+// - P6 (restated by the orchestrator, 2026-12-05): ↓ from block 1, 200 presses with 1,000 blocks held; the press's own
+//   main-thread work (its listeners, Vue's update and the next frame's render, without the wait for that frame)
+//   p95 ≤ 16 ms. Printed beside it, never failing: Chromium's Event Timing p95 (the press to the next presented frame,
+//   8 ms steps, only presses of 16 ms or more reported) and the in-page press-to-after-frame times.
 // - P7: wheel steps to block 10,000 and back to block 1, pages leaving at either end and returning; no `longtask`
 //   entry (each is over 50 ms) in that window, in a run that read past the bound and read backwards.
 // Each test prints its values, the baseline's (`baseline.json`; a value more than 20% worse is a note, never a
@@ -21,6 +22,7 @@ import type { Page, TestInfo } from '@playwright/test'
 import { expect, test } from '../harness/fixtures'
 import {
   baselineNote,
+  EVENT_THRESHOLD_MS,
   median,
   nearestRank,
   oneDecimal,
@@ -242,13 +244,14 @@ test.describe('[BL-0413] P5-P7 on the production build', () => {
     expect(p5Passes(loads), `P5: median ${oneDecimal(median(loads))} ms > ${String(P5_LIMIT_MS)} ms`).toBe(true)
   })
 
-  test('P6: ↓ to the next painted frame, p95 ≤ 16 ms over 200 presses with 1,000 blocks', async ({ page }, info) => {
+  test("P6: ↓, the press's own work p95 ≤ 16 ms over 200 presses with 1,000 blocks", async ({ page }, info) => {
     await open(page, { blocks: 1000, delay: 0 })
     await expect(page.getByText('Showing 100 of 1,000')).toBeVisible()
     await loadAll(page)
     const { reported, inPage, work } = await pressDown(page, 200)
     expect(await focusedNumber(page)).toBe('201')
-    const p95 = reportedP95(reported, 200, P6_LIMIT_MS)
+    // Event Timing's press-to-presented-frame p95: printed against the baseline, never a failure (B.1.13)
+    const p95 = reportedP95(reported, 200, EVENT_THRESHOLD_MS)
     await report(info, 'P6', {
       'P6 p95 (Event Timing)': p95 === null ? 'under 16' : p95,
       'P6 presses of 16 ms or more': reported.length,
@@ -259,7 +262,10 @@ test.describe('[BL-0413] P5-P7 on the production build', () => {
       'P6 work p95': nearestRank(work, 0.95),
       'P6 work max': Math.max(...work),
     })
-    expect(p6Passes(p95), `P6: p95 ${String(p95)} ms > ${String(P6_LIMIT_MS)} ms`).toBe(true)
+    expect(
+      p6Passes(work),
+      `P6: the presses' work p95 ${oneDecimal(nearestRank(work, 0.95))} ms > ${String(P6_LIMIT_MS)} ms`,
+    ).toBe(true)
   })
 
   test('P7: no long task scrolling 10,000 blocks, pages leaving and returning', async ({ page }, info) => {
@@ -318,9 +324,12 @@ test.describe('[BL-0413] the controls: a page made slow on purpose is measured a
     await open(page, { blocks: 1000, delay: 0, burnKey: 40 })
     await expect(page.getByText('Showing 100 of 1,000')).toBeVisible()
     await page.locator('[role="grid"] [tabindex="0"]').first().focus()
-    const { reported, inPage } = await pressDown(page, 20)
+    const { reported, inPage, work } = await pressDown(page, 20)
     expect(Math.min(...inPage)).toBeGreaterThanOrEqual(40)
-    expect(p6Passes(reportedP95(reported, 20, P6_LIMIT_MS))).toBe(false)
+    expect(Math.min(...work)).toBeGreaterThanOrEqual(40)
+    expect(p6Passes(work)).toBe(false)
+    // the report sees it too
+    expect(reportedP95(reported, 20, EVENT_THRESHOLD_MS)).toBeGreaterThan(16)
   })
 
   test('P7 sees an 80 ms task after each list answer', async ({ page }) => {

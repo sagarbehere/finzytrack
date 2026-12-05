@@ -41,7 +41,7 @@ describe('[BL-0413] nearest-rank percentiles', () => {
   })
 })
 
-describe('[BL-0413] P6: the 95th percentile when Chromium reports only presses of 16 ms or more', () => {
+describe("[BL-0413] P6's report: Event Timing's 95th percentile when Chromium reports only presses of 16 ms or more", () => {
   it('counts the presses it did not report as under the threshold', () => {
     // 200 presses, none reported: every press was under 16 ms
     expect(reportedP95([], 200, 16)).toBeNull()
@@ -67,44 +67,18 @@ describe('[BL-0413] P6: the 95th percentile when Chromium reports only presses o
     ).toBe(16)
   })
 
-  it('passes at 10 slow presses of 200 and fails at 11 (must not pass)', () => {
+  it("P6 checks the presses' own work: p95 ≤ 16 ms passes, over fails (must not pass)", () => {
     expect(P6_LIMIT_MS).toBe(16)
-    expect(
-      p6Passes(
-        reportedP95(
-          Array.from({ length: 10 }, () => 40),
-          200,
-          16,
-        ),
-      ),
-    ).toBe(true)
-    expect(
-      p6Passes(
-        reportedP95(
-          Array.from({ length: 11 }, () => 40),
-          200,
-          16,
-        ),
-      ),
-    ).toBe(false)
-    expect(
-      p6Passes(
-        reportedP95(
-          Array.from({ length: 30 }, () => 16),
-          200,
-          16,
-        ),
-      ),
-    ).toBe(true)
-    expect(
-      p6Passes(
-        reportedP95(
-          Array.from({ length: 30 }, () => 24),
-          200,
-          16,
-        ),
-      ),
-    ).toBe(false)
+    const quick = Array.from({ length: 190 }, () => 2)
+    // 10 heavy presses of 200: rank 190 is still a quick one
+    expect(p6Passes([...quick, ...Array.from({ length: 10 }, () => 40)])).toBe(true)
+    // 11: rank 190 is a heavy one
+    expect(p6Passes([...quick.slice(1), ...Array.from({ length: 11 }, () => 40)])).toBe(false)
+    expect(p6Passes(Array.from({ length: 200 }, () => 16))).toBe(true)
+    expect(p6Passes(Array.from({ length: 200 }, () => 16.1))).toBe(false)
+    // a press whose work was not recorded (NaN) or no presses at all is never a pass
+    expect(() => p6Passes([...quick, Number.NaN])).toThrow(/not a number/)
+    expect(() => p6Passes([])).toThrow(/no values/)
   })
 
   it('refuses more reports than presses, a report under the threshold and no presses', () => {

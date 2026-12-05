@@ -5,8 +5,12 @@
 
 /** P5: 100 blocks painted within this many ms of the data arriving (the median of the loads). */
 export const P5_LIMIT_MS = 100
-/** P6: ↓ to the next painted frame, the 95th percentile, at most this many ms. */
+/** P6 (restated by the orchestrator, 2026-12-05; A-transactions.md B.1.13): the press's own main-thread work (its
+ * listeners, Vue's update and the next frame's render, without the wait for that frame), the 95th percentile, at most
+ * this many ms. Event Timing's press-to-presented-frame p95 is printed beside it as a report only. */
 export const P6_LIMIT_MS = 16
+/** Event Timing's least `durationThreshold`: only presses of this many ms or more are reported. */
+export const EVENT_THRESHOLD_MS = 16
 /** P7: no long task over this many ms (a `longtask` entry is one by definition). */
 export const P7_LIMIT_MS = 50
 /** A 1-minute load at or over this marks a run "under load: rerun" (B.1.13: never reported). */
@@ -29,7 +33,7 @@ export function nearestRank(values: readonly number[], share: number): number {
 
 export const median = (values: readonly number[]): number => nearestRank(values, 0.5)
 
-/** P6's 95th percentile when Chromium reports only the presses at or over `threshold` ms (Event Timing's
+/** Event Timing's 95th percentile (P6's report, never its check) when Chromium reports only the presses at or over `threshold` ms (Event Timing's
  * `durationThreshold`): the `presses - reported.length` presses it did not report are under it. Null when rank 95% is
  * one of those (the percentile is under the threshold), else the reported value at that rank. */
 export function reportedP95(reported: readonly number[], presses: number, threshold: number): number | null {
@@ -45,7 +49,8 @@ export function reportedP95(reported: readonly number[], presses: number, thresh
 
 export const p5Passes = (loads: readonly number[]): boolean => median(loads) <= P5_LIMIT_MS
 
-export const p6Passes = (p95: number | null): boolean => p95 === null || p95 <= P6_LIMIT_MS
+/** P6: the 95th percentile (nearest rank) of the presses' own work at most P6_LIMIT_MS. */
+export const p6Passes = (work: readonly number[]): boolean => nearestRank(work, 0.95) <= P6_LIMIT_MS
 
 /** P7: no long task over the limit, in a run that read past the page bound (pages left) and read backwards (pages
  * came back); a run that did neither measured nothing of what P7 is about and is refused, not passed. */
