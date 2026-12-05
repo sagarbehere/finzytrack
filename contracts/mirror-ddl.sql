@@ -42,6 +42,10 @@ CREATE TABLE m_accounts (
   metadata_json TEXT,
   account_kind TEXT
 );
+CREATE TABLE m_account_parents (
+  name TEXT,
+  account_kind TEXT
+);
 CREATE TABLE m_commodities (
   code TEXT,
   declaration_date TEXT,

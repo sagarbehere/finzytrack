@@ -116,6 +116,13 @@ def account_root(account: str) -> str:
     return account.split(":", 1)[0]
 
 
+def account_parents(account: str) -> tuple[str, ...]:
+    """The names above an account, nearest first, its root last (Beancount's `account.parents(name)` without the name
+    itself; S0243): `Expenses:Food:Bakery` gives `Expenses:Food`, `Expenses`; a root gives none."""
+    parts = account.split(":")
+    return tuple(":".join(parts[:end]) for end in range(len(parts) - 1, 0, -1))
+
+
 # @concept currency-grammar
 def parse_currency(text: str) -> Currency | Invalid:
     as_commodity, commodity_errors, _ = port.parse_string(f"{PROBE_DATE} commodity {text}\n".encode())

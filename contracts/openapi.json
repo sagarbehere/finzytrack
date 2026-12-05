@@ -3,6 +3,7 @@
   "components": {
     "schemas": {
       "AccountItem": {
+        "description": "One account. `declared` false: a parent that no `open` names, with no dates; use it only in filters, never as a\nposting's account.",
         "properties": {
           "account_kind": {
             "anyOf": [
@@ -27,20 +28,32 @@
             ],
             "title": "Close Date"
           },
+          "declared": {
+            "title": "Declared",
+            "type": "boolean"
+          },
           "name": {
             "title": "Name",
             "type": "string",
             "x-ft-type": "UntrustedText"
           },
           "open_date": {
-            "title": "Open Date",
-            "type": "string",
-            "x-ft-type": "CivilDate"
+            "anyOf": [
+              {
+                "type": "string",
+                "x-ft-type": "CivilDate"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Open Date"
           }
         },
         "required": [
           "name",
           "account_kind",
+          "declared",
           "open_date",
           "close_date"
         ],
@@ -9532,7 +9545,7 @@
             "description": "An error, in the envelope (ARCHITECTURE.md §6)."
           }
         },
-        "summary": "List the ledger's declared accounts by name, a page at a time, with their type and open and close dates.",
+        "summary": "List the ledger's accounts by name, a page at a time, with their type and open and close dates; parents no open names are listed too, marked declared false, for filters only: never use one as a posting's account.",
         "x-ft-scope": "ledger",
         "x-ft-writes": "none"
       }

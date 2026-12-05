@@ -362,7 +362,7 @@ def test_BL0384_a_page_of_model_rows_encodes_as_one_call() -> None:
 
     accounts = Page[AccountItem](
         items=[
-            AccountItem(name=f"Assets:A{i}", account_kind=None, open_date="2026-01-01", close_date=None)
+            AccountItem(name=f"Assets:A{i}", account_kind=None, declared=True, open_date="2026-01-01", close_date=None)
             for i in range(1001)
         ],
         next_cursor="c",

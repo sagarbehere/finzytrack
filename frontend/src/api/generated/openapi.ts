@@ -144,7 +144,7 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** List the ledger's declared accounts by name, a page at a time, with their type and open and close dates. */
+        /** List the ledger's accounts by name, a page at a time, with their type and open and close dates; parents no open names are listed too, marked declared false, for filters only: never use one as a posting's account. */
         get: operations["accounts_list"];
         put?: never;
         post?: never;
@@ -379,7 +379,11 @@ export interface paths {
 export type webhooks = Record<string, never>;
 export interface components {
     schemas: {
-        /** AccountItem */
+        /**
+         * AccountItem
+         * @description One account. `declared` false: a parent that no `open` names, with no dates; use it only in filters, never as a
+         *     posting's account.
+         */
         AccountItem: {
             /** Account Kind */
             account_kind: string | null;
@@ -387,14 +391,16 @@ export interface components {
             close_date: (string & {
                 readonly __ftBrand: 'CivilDate';
             }) | null;
+            /** Declared */
+            declared: boolean;
             /** Name */
             name: string & {
                 readonly __ftBrand: 'UntrustedText';
             };
             /** Open Date */
-            open_date: string & {
+            open_date: (string & {
                 readonly __ftBrand: 'CivilDate';
-            };
+            }) | null;
         };
         /**
          * AccountUnknownDetails

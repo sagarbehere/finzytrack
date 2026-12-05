@@ -46,6 +46,7 @@
       "output": {
         "$defs": {
           "AccountItem": {
+            "description": "One account. `declared` false: a parent that no `open` names, with no dates; use it only in filters, never as a\nposting's account.",
             "properties": {
               "name": {
                 "title": "Name",
@@ -63,10 +64,21 @@
                 ],
                 "title": "Account Kind"
               },
+              "declared": {
+                "title": "Declared",
+                "type": "boolean"
+              },
               "open_date": {
-                "title": "Open Date",
-                "type": "string",
-                "x-ft-type": "CivilDate"
+                "anyOf": [
+                  {
+                    "type": "string",
+                    "x-ft-type": "CivilDate"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "title": "Open Date"
               },
               "close_date": {
                 "anyOf": [
@@ -84,6 +96,7 @@
             "required": [
               "name",
               "account_kind",
+              "declared",
               "open_date",
               "close_date"
             ],
@@ -151,7 +164,7 @@
         "WORKSPACE_NOT_OPEN",
         "WORKSPACE_UNKNOWN"
       ],
-      "description": "List the ledger's declared accounts by name, a page at a time, with their type and open and close dates."
+      "description": "List the ledger's accounts by name, a page at a time, with their type and open and close dates; parents no open names are listed too, marked declared false, for filters only: never use one as a posting's account."
     },
     {
       "name": "changes.apply",

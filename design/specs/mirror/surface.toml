@@ -576,6 +576,45 @@ why = "Custom root names work end to end."
 user_sql = true
 status = "decided"
 
+# ─────────────────────────────────────────────────────────────────────────────────────────────── account_parents
+[[table]]
+name = "account_parents"
+base = "m_account_parents"
+row = "One parent of a declared account that has no `open` of its own: every root (Beancount refuses `open Expenses`) and, for example, `Expenses:Food` when only `Expenses:Food:Bakery` is opened. Each name once."
+as_of = "entry"
+origin = "v0.4"
+status = "decided"
+cites = ["ADR-0024"]
+note = "Internal (no public or compatibility view): `accounts.list` reads it so a filter can name a parent (S0243, BL-0421). The names come from the engine's account grammar (`ledger.grammar.account_parents`, EP-23)."
+
+[[table.column]]
+name = "name"
+type = "TEXT"
+format = "account"
+meaning = "The parent's full name."
+source = "A prefix of a declared account's name, up to a `:`, that no `open` names."
+sign = "n/a"
+origin = "v0.4"
+change = "new"
+cites = []
+why = "A filter by a subtree can name a parent nobody can open (owner, 2026-12-05)."
+user_sql = false
+status = "decided"
+
+[[table.column]]
+name = "account_kind"
+type = "TEXT"
+format = "text"
+meaning = "The parent's canonical kind (`Assets`, `Liabilities`, `Equity`, `Income`, `Expenses`)."
+source = "As `accounts.account_kind`, from the parent's root."
+sign = "n/a"
+origin = "v0.4"
+change = "new"
+cites = ["ADR-0024"]
+why = "Custom root names work end to end."
+user_sql = false
+status = "decided"
+
 # ─────────────────────────────────────────────────────────────────────────────────────────────── commodities
 [[table]]
 name = "commodities"

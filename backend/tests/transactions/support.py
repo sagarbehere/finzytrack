@@ -124,7 +124,9 @@ def write_mirror(
     *,
     version: str = V1,
     accounts: Sequence[tuple[str, str | None, str, str | None]] | None = None,
+    parents: Sequence[tuple[str, str | None]] | None = None,
 ) -> None:
+    """`parents` are `m_account_parents` rows (name, kind), written as given: the build derives them (S0243)."""
     make_mirror(path, meta=[(k, version if k == "ledger_version" else v) for k, v in META])
     con = sqlite3.connect(path)
     try:
@@ -134,6 +136,7 @@ def write_mirror(
         con.executemany(
             "INSERT INTO m_accounts (name, account_kind, open_date, close_date) VALUES (?, ?, ?, ?)", accounts or []
         )
+        con.executemany("INSERT INTO m_account_parents (name, account_kind) VALUES (?, ?)", parents or [])
         con.commit()
     finally:
         con.close()
@@ -143,14 +146,18 @@ class Rig:
     """A workspace container over a mirror folder whose `current.db` names GEN1; `swap` names GEN2."""
 
     def __init__(
-        self, tmp: Path, txns: list[T], accounts: Sequence[tuple[str, str | None, str, str | None]] | None = None
+        self,
+        tmp: Path,
+        txns: list[T],
+        accounts: Sequence[tuple[str, str | None, str, str | None]] | None = None,
+        parents: Sequence[tuple[str, str | None]] | None = None,
     ):
         from app.mirror.files import mirror_dir
 
         self.folder = Path(mirror_dir(tmp / "cache", K))
         self.folder.mkdir(parents=True)
-        write_mirror(self.folder / GEN1, txns, accounts=accounts)
-        write_mirror(self.folder / GEN2, txns, version=V2, accounts=accounts)
+        write_mirror(self.folder / GEN1, txns, accounts=accounts, parents=parents)
+        write_mirror(self.folder / GEN2, txns, version=V2, accounts=accounts, parents=parents)
         (self.folder / "current.db").symlink_to(GEN1)
         self.floors = GenerationFloors(Everyone())
         self.container = FakeContainer(FixedAccess(Open(K)))

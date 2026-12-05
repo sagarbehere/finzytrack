@@ -91,7 +91,7 @@ def built_from(tmp_path: Path, ddl: str) -> sqlite3.Connection:
 def test_the_built_file_matches_the_spec(tmp_path: Path) -> None:
     con = build_text(tmp_path, "2020-01-01 open Assets:Bank\n")
     assert surface_problems(con, SPEC) == []
-    assert len(SPEC["table"]) == 18  # a silently shrunk spec would pass a vacuous check
+    assert len(SPEC["table"]) == 19  # a silently shrunk spec would pass a vacuous check
 
 
 def test_the_snapshot_ddl_is_what_the_build_writes(tmp_path: Path) -> None:

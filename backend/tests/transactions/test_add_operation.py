@@ -51,6 +51,9 @@ ACCOUNTS = [
     ("Expenses:Café", "Expenses", "2024-01-01", None),
     ("Liabilities:Card", "Liabilities", "2024-01-01", None),
 ]
+PARENTS = [("Assets", "Assets"), ("Expenses", "Expenses"), ("Liabilities", "Liabilities")]
+"""The parents the build derives for `ACCOUNTS` (S0243): listed by `accounts.list` as not declared, never a posting's
+account (INV-15)."""
 LEDGER = [T("2024-01-05", "Shop", "lunch", (P("Expenses:Food", "10.50", "USD"), P("Assets:Cash", "-10.50", "USD")))]
 OLD = '2024-01-05 * "Shop" "lunch"\n  Expenses:Food  10.50 USD\n  Assets:Cash  -10.50 USD\n'
 ADDED = '2024-02-03 * "Corner Bistro" "Dinner"\n  Expenses:Food  45.00 USD\n  Liabilities:Card\n'
@@ -145,7 +148,7 @@ class FakePreviews:
 
 class AddRig(Rig):
     def __init__(self, tmp: Path, previews: FakePreviews | None = None) -> None:
-        super().__init__(tmp, LEDGER, accounts=ACCOUNTS)
+        super().__init__(tmp, LEDGER, accounts=ACCOUNTS, parents=PARENTS)
         self.previews = previews or FakePreviews()
         self.container.containers[K] = WorkspaceContainer(
             K, str(self.folder), self.floors, OpenedLedger(ROOT, "lineage-1"), previews=self.previews
@@ -255,7 +258,8 @@ def test_64_digits_and_a_zero_amount_pass_the_shape(rig: AddRig) -> None:
 UNKNOWN_ACCOUNTS: list[tuple[str, str]] = [
     ("an account the ledger does not open", "Expenses:Travel"),
     ("a case twin", "Expenses:food"),
-    ("a parent of a declared account", "Expenses"),
+    ("a parent of a declared account, listed by accounts.list as not declared", "Expenses"),
+    ("a root, listed as not declared", "Liabilities"),
     ("an NFD look-alike of a declared account", unicodedata.normalize("NFD", "Expenses:Café")),
     ("a zero-width joiner suffix", "Expenses:Food‍"),
     ("a LIKE wildcard", "Expenses:F%"),
@@ -270,6 +274,17 @@ def test_an_account_the_ledger_does_not_declare_is_refused_before_planning(rig: 
     status, code, details = refusal(rig.post(payload))
     assert (status, code) == (422, ErrorCode.ACCOUNT_UNKNOWN), why
     assert details == {"accounts": [account]}
+    assert rig.previews.orders == []
+
+
+@pytest.mark.error_code("ACCOUNT_UNKNOWN")
+def test_a_parent_the_list_offers_is_still_refused_as_a_postings_account(rig: AddRig) -> None:
+    # S0243 (INV-15): `accounts.list` answers the parent, marked not declared; a posting may still not use it.
+    listed = {a["name"]: a["declared"] for a in rig.get("accounts.list")["data"]["items"]}
+    assert listed["Expenses"] is False
+    assert listed["Expenses:Food"] is True
+    payload = dinner(postings=[{**FOOD, "account": "Expenses"}, NO_AMOUNT])
+    assert refusal(rig.post(payload))[1:] == (ErrorCode.ACCOUNT_UNKNOWN, {"accounts": ["Expenses"]})
     assert rig.previews.orders == []
 
 

@@ -195,11 +195,15 @@ class PostingAmount:
 
 @dataclass(frozen=True, slots=True)
 class AccountRow:
+    """A declared account (`open_date` set) or a parent no `open` names (`declared` False, no dates; S0243). `row` is
+    unique across both tables: `2·rowid` for a declared account, `2·rowid + 1` for a parent."""
+
     row: int
     key: str
     name: UntrustedText
     account_kind: str | None
-    open_date: str
+    declared: bool
+    open_date: str | None
     close_date: str | None
 
 
@@ -525,23 +529,35 @@ def posting_amounts(
 # -- accounts ----------------------------------------------------------------------------------------------------------
 
 
+_NAMES: Final = (
+    "(SELECT 2 * rowid AS row, name, account_kind, 1 AS declared, open_date, close_date FROM m_accounts"
+    " UNION ALL SELECT 2 * rowid + 1, name, account_kind, 0, NULL, NULL FROM m_account_parents)"
+)
+"""Every name `accounts.list` answers: the declared accounts and the parents no `open` names (the mirror's build
+derives them with the engine's account grammar, S0243), each with a row unique across both."""
+
+
 def accounts_page(con: sqlite3.Connection, step: Step | None, limit: int) -> tuple[tuple[AccountRow, ...], bool, bool]:
-    """Up to `limit` declared accounts by name (its first `NAME_KEY_CHARS` characters, then the row), after or before
-    `step`; and whether accounts come before the first and after the last."""
+    """Up to `limit` names of `_NAMES` (declared accounts and their undeclared parents) by name (its first
+    `NAME_KEY_CHARS` characters, then the row), after or before `step`; and whether names come before the first and
+    after the last."""
     require_table(con, "m_accounts")
+    require_table(con, "m_account_parents")
     forward = step is None or step.forward
     op, order = (">", "ASC") if forward else ("<", "DESC")
     key = f"substr(name, 1, {NAME_KEY_CHARS})"
-    sql = f"SELECT rowid, {key}, name, account_kind, open_date, close_date FROM m_accounts"  # noqa: S608 (fixed fragments, every value bound)
+    sql = f"SELECT row, {key}, name, account_kind, declared, open_date, close_date FROM {_NAMES}"  # noqa: S608 (fixed fragments, every value bound)
     params: list[object] = []
     if step is not None:
-        sql += f" WHERE ({key}, rowid) {op} (?, ?)"
+        sql += f" WHERE ({key}, row) {op} (?, ?)"
         params.extend((step.key, step.row_id))
-    rows = _run(con, f"{sql} ORDER BY {key} {order}, rowid {order} LIMIT ?", [*params, limit + 1])
+    rows = _run(con, f"{sql} ORDER BY {key} {order}, row {order} LIMIT ?", [*params, limit + 1])
     more = len(rows) > limit
     found = [
-        AccountRow(_int(r), _text(k), UntrustedText(_text(n)), _opt_text(kind), _text(o), _opt_text(c))
-        for r, k, n, kind, o, c in rows[:limit]
+        AccountRow(
+            _int(r), _text(k), UntrustedText(_text(n)), _opt_text(kind), _int(d) == 1, _opt_text(o), _opt_text(c)
+        )
+        for r, k, n, kind, d, o, c in rows[:limit]
     ]
     if not forward:
         found.reverse()
@@ -555,7 +571,9 @@ def accounts_page(con: sqlite3.Connection, step: Step | None, limit: int) -> tup
 def known_accounts(con: sqlite3.Connection, names: Sequence[str]) -> frozenset[str]:
     """Which of `names` the ledger declares (an `open`, the mirror's `m_accounts`; S0236, INV-15), each compared
     exactly as SQLite compares text with its BINARY collation: byte for byte, so no case folding and no Unicode
-    normalizing (an NFD look-alike of a declared NFC name is not it). `names` is at most a request's postings."""
+    normalizing (an NFD look-alike of a declared NFC name is not it). A parent `accounts.list` answers as not declared
+    (`m_account_parents`, S0243) is not read here: it is no account a posting may use. `names` is at most a request's
+    postings."""
     require_table(con, "m_accounts")
     wanted = sorted(set(names))
     if not wanted:
@@ -596,7 +614,7 @@ def passed_assertions(con: sqlite3.Connection, candidates: Sequence[Assertion]) 
 
 def _account_beyond(con: sqlite3.Connection, row: AccountRow, *, ahead: bool) -> bool:
     key = f"substr(name, 1, {NAME_KEY_CHARS})"
-    sql = f"SELECT 1 FROM m_accounts WHERE ({key}, rowid) {'>' if ahead else '<'} (?, ?) LIMIT 1"  # noqa: S608 (fixed fragments, every value bound)
+    sql = f"SELECT 1 FROM {_NAMES} WHERE ({key}, row) {'>' if ahead else '<'} (?, ?) LIMIT 1"  # noqa: S608 (fixed fragments, every value bound)
     return bool(_run(con, sql, (row.key, row.row)))
 
 
