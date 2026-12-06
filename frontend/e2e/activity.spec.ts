@@ -3,12 +3,14 @@
 // workspace's trail holds no change, so it says "No changes yet."; Tab goes from the skip link through the filter bar
 // (the period's segments, More, the account field, Who, Reviewed, "+ Filter") in that order; a period chosen by Enter
 // writes the URL and reads the list again, now "No changes match these filters." with Clear filters, which leaves All
-// (the URL's query empty) and puts focus back in the bar. `/` from the page reaches the bar. axe on each state. The
-// filled list, the outside rows, the damaged card and the cards at 400 px are the gallery's (`e2e/gallery/activity`).
+// (the URL's query empty) and puts focus back in the bar. Every control is reached by Tab (`tabTo`), never by
+// `locator.focus()` (S0252 verifier F8). axe on each state. `/` from the table to the bar needs rows, so it is the gallery
+// flow's (`e2e/gallery/activity`), as are the filled list, the outside rows, the damaged card with Tab to its buttons,
+// and the cards at 400 px.
 import type { Page } from '@playwright/test'
 
 import { checkA11y, expect, test } from './harness/fixtures'
-import { shortcutKeys } from './keys'
+import { shortcutKeys, tabTo } from './keys'
 
 async function openActivity(page: Page): Promise<void> {
   await page.emulateMedia({ colorScheme: 'light' })
@@ -52,13 +54,14 @@ test.describe('[INV-33] [CAP-ACT-PAGE] Activity by the keyboard alone', () => {
     await expect(page.getByRole('searchbox')).toHaveCount(0)
 
     // a period by Enter: the URL and the read follow
-    await page.getByRole('button', { name: 'Month to date' }).focus()
+    await tabTo(page, 'Month to date')
     await page.keyboard.press('Enter')
     await expect(page).toHaveURL(/\/activity\?period=mtd$/)
     await expect(page.getByText('No changes match these filters.')).toBeVisible()
     await checkA11y(page)
     const clear = page.getByRole('button', { name: 'Clear filters' })
-    await clear.focus()
+    await tabTo(page, 'Clear filters')
+    await expect(clear).toBeFocused()
     await page.keyboard.press('Enter')
     await expect(page).toHaveURL(/\/activity$/)
     await expect(page.getByText('No changes yet.')).toBeVisible()
@@ -74,7 +77,8 @@ test.describe('[INV-33] [CAP-ACT-PAGE] Activity by the keyboard alone', () => {
     // table tests do)
     await page.clock.setSystemTime(new Date(run.frozenAt))
     await openActivity(page)
-    await page.getByRole('button', { name: 'Who: All' }).focus()
+    await page.getByRole('heading', { level: 1 }).focus()
+    await tabTo(page, 'Who: All')
     await page.keyboard.press('Enter')
     const who = page.getByRole('menu', { name: 'Who' })
     await expect(who).toBeVisible()
@@ -87,9 +91,11 @@ test.describe('[INV-33] [CAP-ACT-PAGE] Activity by the keyboard alone', () => {
     await expect(page).toHaveURL(/\/activity\?kind=window$/)
     await expect(page.getByRole('button', { name: 'Who: You' })).toBeFocused()
     await expect(page.getByText('Outside changes show only with no filter but the period.')).toBeVisible()
-    await page.getByRole('button', { name: 'Reviewed: All' }).focus()
+    await tabTo(page, 'Reviewed: All')
     await page.keyboard.press('Enter')
-    await page.getByRole('menuitemradio', { name: 'Not reviewed' }).focus()
+    await expect(page.getByRole('menuitemradio', { name: 'All' })).toBeFocused()
+    await page.keyboard.press('ArrowDown')
+    await expect(page.getByRole('menuitemradio', { name: 'Not reviewed' })).toBeFocused()
     await page.keyboard.press('Enter')
     await expect(page).toHaveURL(/kind=window/)
     await expect(page).toHaveURL(/reviewed=false/)

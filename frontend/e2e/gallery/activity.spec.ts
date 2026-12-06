@@ -7,7 +7,7 @@
 import type { Page } from '@playwright/test'
 
 import { checkA11y, expect, test } from '../harness/fixtures'
-import { settled } from '../keys'
+import { settled, tabTo } from '../keys'
 
 const WS = '0123456789abcdef' // the gallery harness's invented workspace (HARNESS_WORKSPACE)
 
@@ -59,6 +59,8 @@ test.describe('the filled list (board 1)', () => {
     page,
   }) => {
     await openActivity(page, 'count=12')
+    // the rows are drawn (the table's one Tab stop is a row)
+    await expect(page.getByRole('grid', { name: 'Changes' })).toContainText('Claude Desktop')
     await page.getByRole('heading', { name: 'Activity' }).focus()
     const stops: string[] = []
     for (let i = 0; i < 16; i++) {
@@ -92,7 +94,9 @@ test.describe('the filled list (board 1)', () => {
 
   test('Who by the keyboard: a name the trail holds narrows the list; the URL says it', async ({ page }) => {
     await openActivity(page, 'count=12')
-    await page.getByRole('button', { name: 'Who: All' }).focus()
+    await expect(page.getByRole('grid', { name: 'Changes' })).toContainText('Claude Desktop')
+    await page.getByRole('heading', { name: 'Activity' }).focus()
+    await tabTo(page, 'Who: All')
     await page.keyboard.press('Enter')
     const menu = page.getByRole('menu', { name: 'Who' })
     await expect(menu.getByRole('menuitemradio')).toHaveText([
@@ -103,7 +107,9 @@ test.describe('the filled list (board 1)', () => {
       'Budget Helper',
       'You (an agent)',
     ])
-    await menu.getByRole('menuitemradio', { name: 'Claude Desktop' }).focus()
+    await expect(menu.getByRole('menuitemradio', { name: 'All' })).toBeFocused()
+    for (let i = 0; i < 3; i++) await page.keyboard.press('ArrowDown')
+    await expect(menu.getByRole('menuitemradio', { name: 'Claude Desktop' })).toBeFocused()
     await page.keyboard.press('Enter')
     await expect(page).toHaveURL(/client=Claude\+Desktop/)
     await expect(page.getByRole('button', { name: 'Who: Claude Desktop' })).toBeFocused()
@@ -130,7 +136,9 @@ test.describe('the trail’s errors (board 8)', () => {
       page.getByText('Finzytrack cannot show its activity list: a change record in it is damaged.'),
     ).toBeVisible()
     const button = page.getByRole('button', { name: 'Set aside damaged records…' })
-    await button.focus()
+    await page.getByRole('heading', { name: 'Activity' }).focus()
+    await tabTo(page, 'Set aside damaged records…')
+    await expect(button).toBeFocused()
     await page.keyboard.press('Enter')
     const dialog = page.getByRole('alertdialog', { name: 'Set aside the damaged change records?' })
     await expect(dialog).toBeVisible()
@@ -146,7 +154,9 @@ test.describe('the trail’s errors (board 8)', () => {
 
   test('damaged: Esc in the confirm sends nothing', async ({ page }) => {
     await openActivity(page, 'count=3&trail=damaged')
-    await page.getByRole('button', { name: 'Set aside damaged records…' }).focus()
+    await expect(page.getByRole('button', { name: 'Set aside damaged records…' })).toBeVisible()
+    await page.getByRole('heading', { name: 'Activity' }).focus()
+    await tabTo(page, 'Set aside damaged records…')
     await page.keyboard.press('Enter')
     await expect(page.getByRole('alertdialog')).toBeVisible()
     await page.keyboard.press('Escape')
@@ -167,6 +177,8 @@ test.describe('the trail’s errors (board 8)', () => {
     await openActivity(page, 'count=3&trail=unreadable')
     await expect(page.getByText('Finzytrack could not read its activity list.')).toBeVisible()
     await expect(page.getByRole('button', { name: 'Try again' })).toBeVisible()
+    await page.getByRole('heading', { name: 'Activity' }).focus()
+    await tabTo(page, 'Try again')
     await checkA11y(page)
   })
 })

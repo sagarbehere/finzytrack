@@ -189,6 +189,38 @@ describe('[CAP-ACT-PAGE] a first-page list waits for the burst to end, then read
     expect(pagesOf(s, list.key)).toBe(1)
   })
 
+  // S0252 verifier F6: the list that brought the news is left out only when it brought every news of the pause
+  it('the list that brought the only news of the pause is not read again', async () => {
+    vi.useFakeTimers()
+    const s = setup()
+    const list = pagedList(s)
+    await vi.advanceTimersByTimeAsync(0)
+    list.reads.splice(0)
+    const ticket = s.versions.begin(A)
+    if (ticket === null) throw new Error('no ticket')
+    s.versions.observe(ticket, ver(1) as never, null)
+    s.versions.observe(ticket, ver(2) as never, list.key)
+    await vi.advanceTimersByTimeAsync(1000)
+    expect(list.reads).toEqual([])
+  })
+
+  it('the list is read when another query brought a later news of the same pause', async () => {
+    vi.useFakeTimers()
+    const s = setup()
+    const list = pagedList(s)
+    const other = readQuery(s.api, '/api/w/{ws}/ops/ledger.errors', { path: { ws: A }, query: { limit: 1 } })
+    await vi.advanceTimersByTimeAsync(0)
+    list.reads.splice(0)
+    const ticket = s.versions.begin(A)
+    if (ticket === null) throw new Error('no ticket')
+    s.versions.observe(ticket, ver(1) as never, null)
+    s.versions.observe(ticket, ver(2) as never, other.queryKey)
+    s.versions.observe(ticket, ver(3) as never, list.key)
+    await vi.advanceTimersByTimeAsync(1000)
+    await vi.advanceTimersByTimeAsync(0)
+    expect(list.reads).toEqual([null])
+  })
+
   it('a list not on screen is trimmed to its first page and read when shown again', async () => {
     vi.useFakeTimers()
     const s = setup()

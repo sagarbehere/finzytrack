@@ -159,5 +159,26 @@
   paging adapter (`answers`, `refresh`), the version tracker (the cause of an invalidation).
 
 ## Verifier
+- Round 1, head e4f0a1db6b4bf67d36e6d574775edc766e49e616: PASS WITH FINDINGS, no High, no false write outcome. Attacks:
+  the refresh rule under scrolling and failed re-reads (unit repros), Who spoofing by claimed names, copy counts with
+  outside rows, a trail damaged with rows on screen, day boundaries (Berlin DST both ways, Kolkata, Santiago: correct),
+  axe in the dark theme on every state (pass), ↓ in the Who and Reviewed menus with a running clock in Chromium and
+  WebKit (works; no keyboard defect), mutants on the refresh rule. Rulings: every Decision above accepted (outside rows
+  in the columns, no "each with Undo", "Filter by period first." dropped, "Not saved" alone, "(an agent)" in principle
+  with F3's bypass, `kind=agent`, Enter and ⋯ left to later slices, the entry chip, the set-aside outcome, the card's
+  "+N more", BL-0427). Light row: no fix round.
+
+| ID | Severity | Class | Disposition |
+|---|---|---|---|
+| F1 | Medium | e | A next page read during the pause brings the newer generation, the adapter's mixed-generation re-read then reads every held page at once and the list is skipped as the bringer: 4 reads after one change and a scroll where B.4 allows 2. BL-0440. |
+| F2 | Medium | b | `readFirstPages`' cut stamps the cut time as `dataUpdatedAt`, so a later stale strip names a read time later than the read. BL-0440 (fix: keep `updatedAt: query.state.dataUpdatedAt`). |
+| F3 | Medium | e | Claimed names are compared exactly while the browser collapses whitespace ("AI  Assistant"), and a name with ", saved by You" reads as a window save. BL-0441, due before U2-11. |
+| F4 | Low | b | ⌘C on an outside row toasts "Copied 1 change."; with outside rows selected the count includes them. BL-0442. |
+| F5 | Low | e | A trail damaged while rows are on screen shows the stale strip with the registry's message but no "Set aside damaged records…", and Try again fails each time. BL-0442. |
+| F6 | Low | c | No test pinned leaving out the query that brought the news (mutants "keep the latest bringer" and "never skip" survived). Fixed, tests only: `ledgerVersions.test.ts` "the list that brought the only news of the pause is not read again" and "the list is read when another query brought a later news of the same pause"; both mutants now killed. |
+| F7 | Low | d | "Showing N of M changes" counting changes (an owner-accepted overflow item) needs a server count beside `total`. BL-0442 (the backend half goes to `next`). |
+| F8 | Low | c/d | The e2e header claimed `/` was tested, and the flows reached controls with `locator.focus()`. Fixed, tests only: `tabTo` (`e2e/keys.ts`) reaches Month to date, Clear filters, Who, Reviewed, "Set aside damaged records…" and Try again by Tab; menu choices by ↓; the header now says `/` is the gallery flow's (it needs rows; `e2e/gallery/activity.spec.ts` presses it). |
+| F9 | Low | e | The "Review mark unreadable" help is screen-reader only, so sighted users never see it. BL-0442. |
 
 ## Retro
+- Build 300 min, fix 30 min, 1 verifier round, findings 0H/3M/6L. Cheaper gate: a Neighbours entry for "a next page read during the pause" under stale or racing would have found F1 before hand-off. Process checks: tests-fail-on-base 0 catch / 0 false positive; pre-push mid-slice 0 catch / 0 false positive.
