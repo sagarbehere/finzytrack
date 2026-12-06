@@ -24,6 +24,7 @@ import { createInterface } from 'node:readline'
 import AxeBuilder from '@axe-core/playwright'
 import { test as base, expect, type Browser, type BrowserContext, type Page } from '@playwright/test'
 
+import { settled } from '../keys'
 import { apiForward, checkRealClock, parseReady, requestAllowed, type Run } from './policy'
 
 export { expect }
@@ -119,8 +120,12 @@ export interface Demo {
   path: string
 }
 
-/** axe on the current page: no violations (INV-18). */
+/** axe on the current page: no violations (INV-18). It measures the colours the page settles on: a button that was
+ * just enabled fades in from `disabled:opacity-50` (`transition-all`), and axe caught one mid-fade at the guard's
+ * end-of-test check in WebKit (S0247: #9e98e4 is the primary at about 0.52 opacity, not the settled 0.5 of a disabled
+ * button, which axe skips). */
 export async function checkA11y(page: Page): Promise<void> {
+  await settled(page)
   const results = await new AxeBuilder({ page }).analyze()
   expect(results.violations, `axe on ${page.url()}`).toEqual([])
 }

@@ -41,7 +41,8 @@ Owner, 2026-11-21, in session: "I'm accepting the inbox note as written" (`desig
 ## Amendment (2026-12-06): T1 runs after each landing
 
 The first consequence above came true: no slice from S0228 to S0246 ran on Windows or Linux, and the run of 2026-12-06 on c8515a00 found 314 Windows failures a week after their causes (journal S0247). Owner, 2026-12-06: "Why can't you run it yourself? I've removed the sandbox so in theory you should be able to do it?"
-- The first decision ("No GitHub workflow runs on push or on a schedule") now adds: the orchestrator starts `ci.yml` by hand on the full SHA of each landed slice and of each integration merge; a red job is fixed, or its test quarantined with a backlog ID (never an INV-tagged test), before the next landing (PROCESS.md §3 step 7; IMP-0111). The workflows still never start on a push; implementers never start a run.
+- The first decision ("No GitHub workflow runs on push or on a schedule") now adds: the orchestrator starts `ci.yml` by hand on the full SHA of each landed slice and of each integration merge; a red job is fixed before the next landing; only a test that fails only on Linux or Windows, is not cheap to fix and is not a safety test may instead be marked `fixme` with a backlog row due the next milestone (ADR-0061 decision 4(b), as amended 2026-11-14), and INV-tagged, integrity-core, data-safety and write-path tests are never deferred or quarantined (PROCESS.md §9, ADR-0061) (PROCESS.md §3 step 7; IMP-0111). The workflows still never start on a push; implementers never start a run.
+- Owner, 2026-12-06, in session, answering "Accept it?" on this wording: "Accept as written (Recommended)".
 
 ## References
 

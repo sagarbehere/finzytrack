@@ -524,6 +524,7 @@ All of it is server-side SQL (L2-12, L8 B11). **A transaction is told apart** by
      - it is **Full** weight (money), checked against Beancount's own sum (INV-02) through a BQL `SUM` over the same filter on the corpus: `corpora/vectors/totals/` (synthetic ledgers, each case an input and its BQL `WHERE` written by hand), `scripts/oracle/gen_totals_vectors.py` (bean-query, `totals.json`), `backend/tests/transactions/test_totals_oracle.py` (the product's engine publishes the mirror; built in S0231).
    - Lane A: `accounts.balances`, `reconcile.status`.
 2. **`query.sql {sql, params}`** (POST) over the one `QueryRunner`, returning `{columns, rows, truncated}`, and **`query.schema`**, generated from `surface.toml`. Agents answer the owner's questions (daily task 3) from day one. `dsum` stays the user-SQL helper (ADR-0016).
+   - Stated limit (S0247): SQLite's `printf` returns NULL, silently and without an error, for a text past the 250,000-character value limit (`QueryLimits.max_value_bytes`); this is SQLite's own behaviour, while others that build a text past it (`hex`, `replace`, checked) are refused as `too_large`.
 3. **Freshness:** the screens' version tracker and focus check as built; the agents' per-call check (§4.5).
 
 ---

@@ -14,6 +14,7 @@ the spec's lines:
 
 from __future__ import annotations
 
+import importlib
 import os
 import shutil
 import sqlite3
@@ -807,6 +808,10 @@ def loading_another(root: Path, *, bad: bool = False) -> Path:
     long number too. Returns `other.bean`."""
     mod = "nested_" + root.parent.parent.name.replace("-", "_") + ("_bad" if bad else "")  # one module per code
     (root.parent / f"{mod}.py").write_text(NESTED.replace("{bad}", str(bad)))
+    # S0247: Python's import system caches a folder's listing until the folder's time changes; on Windows that time
+    # can stay the same within one clock tick (about 15 ms), so a second module written there right after a load had
+    # imported the first was not found and Beancount told the plugin as an import error instead of raising
+    importlib.invalidate_caches()
     other = root.parent / "other.bean"
     other.write_text(f"2026-01-01 price ETH {LONG} USD\n")
     (root.parent / "inc.bean").write_bytes(INC + f"2026-01-03 price ETH {LONG} USD\n".encode())

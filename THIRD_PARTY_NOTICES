@@ -138,6 +138,9 @@ remove-accents 0.5.0  MIT
 rolldown 1.2.13  MIT
 scule 1.3.0  MIT
 source-map-js 1.2.2  BSD-3-Clause
+temporal-polyfill 1.0.8  MIT
+temporal-spec 1.0.1  Apache-2.0
+temporal-utils 1.0.4  MIT
 tinyglobby 0.2.17  MIT
 tslib 2.8.1  0BSD
 typescript 6.0.3  Apache-2.0
