@@ -2206,7 +2206,8 @@ export interface components {
             since?: string | null;
             /**
              * Skip Flagged
-             * @default false
+             * @description With through: leave the changes that broke a reconciled balance (true unless false is sent).
+             * @default true
              */
             skip_flagged: boolean;
             /** Through */

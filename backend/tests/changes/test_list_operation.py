@@ -94,6 +94,7 @@ class FakeApplies:
     count: int | None = 0
     ui_origin: str | None = None
     marks_asked: list[tuple[str, ...]] = field(default_factory=lambda: [])
+    reviewed_asked: list[tuple[str, ...]] = field(default_factory=lambda: [])
     refuse_marks: frozenset[str] = frozenset()
 
     def apply(  # pragma: no cover (not asked here)
@@ -122,11 +123,13 @@ class FakeApplies:
     def set_aside_count(self, key: str) -> int | None:
         return self.count
 
-    def mark_reviewed(self, key: str, change_ids: tuple[str, ...]) -> ReviewMarks:
-        """S0254: every change asked is marked, except those in `refuse_marks` (told not marked)."""
+    def mark_reviewed(self, key: str, change_ids: tuple[str, ...], reviewed: tuple[str, ...] = ()) -> ReviewMarks:
+        """S0254: every change asked is marked, except those in `refuse_marks` (told not marked); the reviewed ones are
+        counted."""
         self.marks_asked.append(change_ids)
+        self.reviewed_asked.append(reviewed)
         refused = tuple(c for c in change_ids if c in self.refuse_marks)
-        return ReviewMarks(tuple(c for c in change_ids if c not in refused), refused)
+        return ReviewMarks((*reviewed, *(c for c in change_ids if c not in refused)), refused)
 
 
 class ListRig(Rig):

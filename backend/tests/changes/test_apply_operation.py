@@ -80,7 +80,9 @@ class FakeApplies:
     def set_aside_count(self, key: str) -> int | None:  # pragma: no cover (`test_set_aside_operation.py`)
         raise AssertionError
 
-    def mark_reviewed(self, key: str, change_ids: tuple[str, ...]) -> ReviewMarks:  # pragma: no cover (S0254's file)
+    def mark_reviewed(  # pragma: no cover (S0254's file)
+        self, key: str, change_ids: tuple[str, ...], reviewed: tuple[str, ...] = ()
+    ) -> ReviewMarks:
         raise AssertionError
 
 

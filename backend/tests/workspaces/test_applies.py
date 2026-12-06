@@ -121,6 +121,7 @@ class FakeTrail:
         self.sizes: dict[str, int] = {}  # S0244: each change's record bytes, as the scan tells them
         self.marks: list[tuple[tuple[str, ...], bool]] = []  # S0254: each batch of marks, and whether the lock was held
         self.marks_fail = False
+        self.counted: list[tuple[str, ...]] = []  # S0254 round 1: the changes reviewed already, counted under the lock
 
     def write_pending(self, workspace: str, record: PendingRecord) -> None:
         assert workspace == W1
@@ -169,12 +170,13 @@ class FakeTrail:
             self.pending.pop(c, None)
         return len(change_ids), 0
 
-    def mark_reviewed(self, workspace: str, change_ids: tuple[str, ...]) -> ReviewMarks:
+    def mark_reviewed(self, workspace: str, change_ids: tuple[str, ...], reviewed: tuple[str, ...] = ()) -> ReviewMarks:
         applies: WorkspaceApplies | None = getattr(self.rig, "applies", None)
         self.marks.append((change_ids, applies is not None and applies.memory.records().locked()))
+        self.counted.append(reviewed)
         if self.marks_fail:
             raise TrailUnavailableError("EACCES")
-        return ReviewMarks(change_ids, ())
+        return ReviewMarks((*reviewed, *change_ids), ())
 
     def _read(self, change_id: str) -> tuple[PendingRecord | Unreadable | None, OutcomeRecord | Unreadable | None]:
         read = self.read(W1, change_id)
@@ -2019,12 +2021,35 @@ def test_the_marks_wait_for_a_save_job_holding_the_trails_lock(rig: ApplyRig) ->
 
 
 @pytest.mark.cap("CAP-ACT-REVIEWED")
+@pytest.mark.cap("CAP-ACT-REVIEWED")
+def test_the_changes_reviewed_already_are_counted_under_the_lock_too(rig: ApplyRig) -> None:
+    """Round 1 (RT F2): a change reviewed already is counted by the locked step, so one the trim removed since the
+    scan is never counted "marked"."""
+    trail = FakeTrail(rig)
+    applies = dataclasses.replace(rig.applies, trail=trail)
+    got = applies.mark_reviewed(W1, (), (uuid_like(3),))
+    assert got == ReviewMarks((uuid_like(3),), ())
+    assert (trail.marks, trail.counted) == ([((), True)], [(uuid_like(3),)])
+
+
+@pytest.mark.cap("CAP-ACT-REVIEWED")
+def test_the_lists_scan_never_takes_the_trails_lock(rig: ApplyRig) -> None:
+    """Round 1 (verifier F3; T4): the selection of a mark is the list's scan, read without the lock, so a mark never
+    holds a save back while it reads the whole trail."""
+    done: list[object] = []
+    with rig.memory.records():
+        t = threading.Thread(target=lambda: done.append(rig.applies.listed(W1)))
+        t.start()
+        t.join(DEADLINE)
+    assert done == [()]
+
+
 def test_nothing_to_make_never_takes_the_lock_or_touches_the_trail(rig: ApplyRig) -> None:
     trail = FakeTrail(rig)
     applies = dataclasses.replace(rig.applies, trail=trail)
     done: list[object] = []
     with rig.memory.records():
-        t = threading.Thread(target=lambda: done.append(applies.mark_reviewed(W1, ())))
+        t = threading.Thread(target=lambda: done.append(applies.mark_reviewed(W1, (), ())))
         t.start()
         t.join(DEADLINE)
     assert done == [ReviewMarks((), ())]
@@ -2037,7 +2062,8 @@ def test_a_trail_that_cannot_be_written_answers_every_change_not_marked(rig: App
     trail = FakeTrail(rig)
     trail.marks_fail = True
     applies = dataclasses.replace(rig.applies, trail=trail)
-    assert applies.mark_reviewed(W1, (uuid_like(1), uuid_like(2))) == ReviewMarks((), (uuid_like(1), uuid_like(2)))
+    got = applies.mark_reviewed(W1, (uuid_like(1), uuid_like(2)), (uuid_like(3),))
+    assert got == ReviewMarks((uuid_like(3),), (uuid_like(1), uuid_like(2)))  # the reviewed one as the scan read it
     assert not rig.memory.records().locked()  # released after the failure
 
 
@@ -2051,3 +2077,28 @@ def test_a_mark_through_the_real_trail_is_read_back_by_the_list(rig: ApplyRig, t
     after = applies.listed(W1)
     assert not isinstance(after, DomainError)
     assert [(c.change_id, c.marker) for c in after] == [(change_id, True)]
+
+
+@pytest.mark.cap("CAP-ACT-REVIEWED")
+def test_four_marks_at_once_leave_every_record_as_it_was_and_mark_every_change(rig: ApplyRig, tmp_path: Path) -> None:
+    """Adopted from the round 1 red team (RT-4): four tabs marking the same changes at once take turns at the lock;
+    every answer is "marked" (an earlier tab's file is success), and no record byte or inode changes."""
+    app = tmp_path / "app-local-data"
+    app.mkdir()
+    files = TrailFiles(AppFolder.of(app))
+    ids = tuple(uuid_like(n) for n in range(1, 41))
+    for n, i in enumerate(ids, start=1):
+        files.write_pending(W1, pending(change_id=i, seq=n, workspace=W1))
+    applies = dataclasses.replace(rig.applies, trail=files)
+    folder = app / "local" / W1 / "activity"
+    before = {p.name: (p.read_bytes(), p.stat().st_ino) for p in folder.iterdir()}
+    out: list[ReviewMarks] = []
+    threads = [threading.Thread(target=lambda: out.append(applies.mark_reviewed(W1, ids))) for _ in range(4)]
+    for t in threads:
+        t.start()
+    for t in threads:
+        t.join(DEADLINE)
+    assert [(set(o.marked), o.not_marked) for o in out] == [(set(ids), ())] * 4
+    after = {p.name: (p.read_bytes(), p.stat().st_ino) for p in folder.iterdir()}
+    assert {n: after[n] for n in before} == before
+    assert set(after) - set(before) == {f"{i}.reviewed" for i in ids}

@@ -238,21 +238,95 @@ def test_a_marker_the_system_refuses_is_not_marked_and_the_rest_go_on(app: AppFo
     assert reviewed(trail) == {cid(1): True, cid(2): False, cid(3): True}
 
 
-def test_a_failed_folder_sync_removes_the_markers_this_call_made_and_tells_them_not_marked(app: AppFolder) -> None:
-    """A mark that may not survive a power loss is never told "marked" (the record writer's rule after its link)."""
-    trail = saved(app, 1, 2)
-    (activity(app) / marker_name(cid(1))).write_bytes(b"")  # an earlier mark: stays, and is reviewed
+def failing_sync(also: Any = None) -> FileCalls:
+    """The real calls, with every folder sync failing (`also` runs first, given the folder's descriptor)."""
     plain = FileCalls()
 
     def sync(fd: int) -> None:
         if stat.S_ISDIR(os.fstat(fd).st_mode):
+            if also is not None:
+                also(fd)
             raise OSError(errno.EIO, "injected")
         plain.sync(fd)  # pragma: no cover (no file is synced)
 
-    got = dataclasses.replace(trail, calls=dataclasses.replace(plain, sync=sync)).mark_reviewed(KEY, (cid(1), cid(2)))
-    assert got == ReviewMarks((cid(1),), (cid(2),))
-    assert (activity(app) / marker_name(cid(1))).exists()
-    assert not (activity(app) / marker_name(cid(2))).exists()
+    return dataclasses.replace(plain, sync=sync)
+
+
+def test_a_failed_folder_sync_answers_each_marker_made_as_it_reads_back(app: AppFolder) -> None:
+    """Round 1 (RT F1): the answer is what is on disk when it is given; no takeback (which could fail, or not be
+    durable, and leave a marker told "not marked"). A crash may still lose the marker: its change then reads "Not
+    reviewed" again, the safe direction."""
+    trail = saved(app, 1, 2)
+    (activity(app) / marker_name(cid(1))).write_bytes(b"")  # an earlier mark: stays, and is reviewed
+    got = dataclasses.replace(trail, calls=failing_sync()).mark_reviewed(KEY, (cid(1), cid(2)))
+    assert got == ReviewMarks((cid(1), cid(2)), ())
+    assert reviewed(trail) == {cid(1): True, cid(2): True}  # the answer and the list agree
+
+
+def test_a_marker_gone_when_the_failed_sync_reads_it_back_is_not_marked(app: AppFolder) -> None:
+    """Must-not-pass: "marked" for a marker that is not on disk when the answer is given."""
+    trail = saved(app, 1)
+
+    def lose_it(fd: int) -> None:
+        os.unlink(marker_name(cid(1)), dir_fd=fd)
+
+    got = dataclasses.replace(trail, calls=failing_sync(lose_it)).mark_reviewed(KEY, (cid(1),))
+    assert got == ReviewMarks((), (cid(1),))
+    assert reviewed(trail) == {cid(1): False}
+
+
+def test_a_marker_replaced_by_another_kind_when_the_failed_sync_reads_it_back_is_not_marked(app: AppFolder) -> None:
+    """Round 1 mutant survivor: only a regular file read back is "marked"; a name that now holds something else (which
+    the list tells "cannot tell") is not."""
+    trail = saved(app, 1)
+
+    def swap_it(fd: int) -> None:
+        os.unlink(marker_name(cid(1)), dir_fd=fd)
+        os.mkdir(marker_name(cid(1)), dir_fd=fd)
+
+    got = dataclasses.replace(trail, calls=failing_sync(swap_it)).mark_reviewed(KEY, (cid(1),))
+    assert got == ReviewMarks((), (cid(1),))
+    assert reviewed(trail) == {cid(1): None}
+
+
+def test_a_file_at_a_name_the_volume_folds_to_the_markers_is_not_marked(app: AppFolder) -> None:
+    """Round 1 (verifier F2): on a volume that ignores case, `<id>.REVIEWED` makes the create answer "exists", but the
+    scan matches names exactly and keeps the change "Not reviewed": the answer must agree (only a file listed under
+    the marker's exact name is "there"). Modelled here by a listing that shows the name in another case."""
+    trail = saved(app, 1)
+    exact = marker_name(cid(1))
+    (activity(app) / exact).write_bytes(b"")
+    plain = FileCalls()
+
+    def listdir(fd: int) -> list[str]:
+        return [cid(1) + ".REVIEWED" if n == exact else n for n in plain.listdir(fd)]
+
+    got = dataclasses.replace(trail, calls=dataclasses.replace(plain, listdir=listdir)).mark_reviewed(KEY, (cid(1),))
+    assert got == ReviewMarks((), (cid(1),))
+
+
+def test_a_hard_link_at_the_markers_name_is_never_opened_for_writing(app: AppFolder, tmp_path: Path) -> None:
+    """Adopted from the round 1 red team (RT-5): a regular file is "reviewed" whatever its link count; the user's
+    file it links to is never written."""
+    trail = saved(app, 1)
+    outside = tmp_path / "users-file.txt"
+    outside.write_bytes(b"user bytes")
+    os.link(outside, activity(app) / marker_name(cid(1)))
+    assert trail.mark_reviewed(KEY, (cid(1),)) == ReviewMarks((cid(1),), ())
+    assert outside.read_bytes() == b"user bytes"
+
+
+def test_changes_reviewed_already_are_counted_only_while_in_the_trail_and_never_made(app: AppFolder) -> None:
+    """Round 1 (RT F2): the changes the caller's scan read as reviewed (a marker, or the window's own save) are counted
+    under the same rule as the markers made: one the trim removed since is in neither answer."""
+    trail = saved(app, 1, 2, 3)
+    for n in (2, 3):
+        (activity(app) / pending_name(cid(n))).unlink()  # 2 and 3 left the trail since the scan
+    (activity(app) / outcome_name(cid(3))).unlink()
+    before = snapshot(app.path)
+    got = trail.mark_reviewed(KEY, (), (cid(1), cid(2), cid(3)))
+    assert got == ReviewMarks((cid(1),), ())
+    assert snapshot(app.path) == before  # nothing made for a change reviewed already
 
 
 def test_the_answer_keeps_the_order_asked_and_names_each_change_once(app: AppFolder) -> None:

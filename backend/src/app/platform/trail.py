@@ -265,9 +265,9 @@ def set_aside_names(c: ScannedChange) -> tuple[Literal["pending", "outcome", "ma
 
 @dataclass(frozen=True, slots=True)
 class ReviewMarks:
-    """What a batch of review marks did (S0254, `changes.mark_reviewed`): the changes whose marker is a regular file at
-    its name now (made by the batch, or there before), and those it could not mark (a name of another kind, or a
-    marker the system refused, or one whose folder sync failed). A change that has left the trail is in neither."""
+    """What a batch of review marks did (S0254, `changes.mark_reviewed`): the changes reviewed now (a marker made by the
+    batch, or one there before, or a change already reviewed by rule), and those it could not mark (a name of another
+    kind, a marker the system refused). A change that has left the trail is in neither."""
 
     marked: tuple[str, ...]
     not_marked: tuple[str, ...]
@@ -366,13 +366,15 @@ class TrailStore(Protocol):
         """Whether the set-aside folder holds a record of the change (None: cannot be told; S0240 round 4)."""
         ...
 
-    def mark_reviewed(self, workspace: str, change_ids: tuple[str, ...]) -> ReviewMarks:
-        """Make each named change's review marker `<change_id>.reviewed`, empty, created once without following a
-        link, and sync the folder once after the batch (S0254; S-U2 B.2 item 3, T4). Only a change whose pending
-        record is in the folder gets one. An existing regular file is already reviewed; a name of another kind, a
-        create the system refuses, or a marker whose folder sync failed (removed again) is not marked. Called only
-        under the trail's lock. Raises `TrailUnavailableError` when the folder cannot be opened for writing or listed
-        (nothing made); no record is ever opened, moved or removed."""
+    def mark_reviewed(self, workspace: str, change_ids: tuple[str, ...], reviewed: tuple[str, ...] = ()) -> ReviewMarks:
+        """Make each change of `change_ids` its review marker `<change_id>.reviewed`, empty, created once without
+        following a link, and sync the folder once after the batch (S0254; S-U2 B.2 item 3, T4); `reviewed` names
+        changes already reviewed (the caller's scan read them so), only counted. Only a change whose pending record is
+        in the folder now is counted or gets a marker (one that left the trail is in neither answer). An existing
+        entry is already reviewed only when it is a regular file listed under the marker's exact name; any other
+        entry, or a create the system refuses, is not marked. A marker made when the folder's sync then fails is
+        answered as read back. Called only under the trail's lock. Raises `TrailUnavailableError` when the folder
+        cannot be opened for writing or listed (nothing made); no record is ever opened, moved or removed."""
         ...
 
     def trim(self, workspace: str, change_ids: tuple[str, ...]) -> tuple[int, int]:

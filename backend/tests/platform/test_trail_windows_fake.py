@@ -801,13 +801,28 @@ def test_an_existing_entry_at_a_markers_name_is_success_only_when_it_is_a_file(
 
 
 @pytest.mark.cap("CAP-ACT-REVIEWED")
-def test_a_failed_flush_of_the_folder_removes_the_markers_made_and_tells_them_not_marked(
-    app: AppFolder, win: FakeWin
-) -> None:
+def test_a_failed_flush_of_the_folder_answers_the_markers_made_as_they_read_back(app: AppFolder, win: FakeWin) -> None:
+    """Round 1 (RT F1): no takeback; the answer is what is on disk when it is given."""
     saved(app, 1)
     win.fail("flush", OSError(errno.EIO, "injected"))
+    assert trail(app, win).mark_reviewed(KEY, (cid(1),)) == ReviewMarks((cid(1),), ())
+    assert (activity(app) / marker_name(cid(1))).read_bytes() == b""
+    assert not [line for line in win.log if line.startswith("remove")]
+
+
+@pytest.mark.cap("CAP-ACT-REVIEWED")
+def test_a_name_the_volume_folds_to_the_markers_is_not_marked_on_windows(app: AppFolder, win: FakeWin) -> None:
+    """Round 1 (verifier F2): NTFS ignores case; only a file listed under the marker's exact name is "there"."""
+    saved(app, 1)
+    exact = marker_name(cid(1))
+    (activity(app) / exact).write_bytes(b"")
+    listing = win.list_names
+
+    def folded(h: int) -> list[str]:
+        return [cid(1) + ".REVIEWED" if n == exact else n for n in listing(h)]
+
+    win.list_names = folded
     assert trail(app, win).mark_reviewed(KEY, (cid(1),)) == ReviewMarks((), (cid(1),))
-    assert not (activity(app) / marker_name(cid(1))).exists()
 
 
 @pytest.mark.cap("CAP-ACT-REVIEWED")

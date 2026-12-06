@@ -1593,7 +1593,8 @@
             "title": "Through"
           },
           "skip_flagged": {
-            "default": false,
+            "default": true,
+            "description": "With through: leave the changes that broke a reconciled balance (true unless false is sent).",
             "title": "Skip Flagged",
             "type": "boolean"
           }

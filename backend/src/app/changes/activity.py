@@ -32,9 +32,10 @@ status or the filters: the window offers these names in its Who filter.
 (an id not in the trail: None, nothing marked); `mark_through` takes the changes the list's filters select at or
 before `through`'s place (the key `(seq, change id)`, never the clock), so a change applied after the user pressed
 "Mark all" is never marked unseen; `through` is found in the whole trail, since the row the user saw may have left the
-filter since (another tab marked it); outside rows are never marked; with `skip_flagged` the changes that break a
-reconciled balance are left and counted (each needs a look of its own, D2). A change already reviewed (`reviewed_of`:
-the window applied it, or its marker is a file) is counted and never made again.
+filter since (another tab marked it); outside rows are never marked; with `skip_flagged` the changes not yet reviewed
+that break a reconciled balance are left and counted (each needs a look of its own, D2; round 1, verifier F1: one
+already reviewed is not "left"). A change already reviewed (`reviewed_of`: the window applied it, or its marker is a
+file) is never made again; it is handed on to be counted under the trail's lock (round 1, RT F2).
 
 **A row's net effect** (S0251; S-U2 T7, D9): `ordered_effect` puts the lines of accounts that have a broken reconciled
 balance first, then by the account's canonical kind (`KINDS`, ADR-0024; a line of no known kind after the five), then
@@ -280,23 +281,27 @@ def ordered_effect(lines: Iterable[EffectLine], broken: frozenset[str]) -> list[
 
 @dataclass(frozen=True, slots=True)
 class Marking:
-    """What a mark selected (the module's docstring, "What a mark selects"): the changes whose marker is to be made,
-    in the order chosen, how many chosen are already reviewed, and how many flagged ones `skip_flagged` left."""
+    """What a mark selected (the module's docstring, "What a mark selects"): the changes whose marker is to be made and
+    the changes chosen that are reviewed already, each in the order chosen, and how many flagged changes not yet
+    reviewed `skip_flagged` left."""
 
     create: tuple[str, ...]
-    reviewed: int
+    reviewed: tuple[str, ...]
     left_flagged: int
 
 
-def _marking(chosen: Iterable[Listed], left_flagged: int) -> Marking:
+def _marking(chosen: Iterable[Listed], *, skip_flagged: bool = False) -> Marking:
     create: list[str] = []
-    reviewed = 0
+    reviewed: list[str] = []
+    left = 0
     for c in chosen:
         if reviewed_of(c) is True:
-            reviewed += 1
+            reviewed.append(c.change_id)
+        elif skip_flagged and flagged_of(c):
+            left += 1  # round 1, verifier F1: only a change not yet reviewed is "left: review each one"
         else:
             create.append(c.change_id)
-    return Marking(tuple(create), reviewed, left_flagged)
+    return Marking(tuple(create), tuple(reviewed), left)
 
 
 def mark_named(listed: Iterable[Listed], ids: Sequence[str]) -> Marking | None:
@@ -305,12 +310,12 @@ def mark_named(listed: Iterable[Listed], ids: Sequence[str]) -> Marking | None:
     asked = list(dict.fromkeys(ids))
     if any(i not in by_id for i in asked):
         return None
-    return _marking((by_id[i] for i in asked), 0)
+    return _marking(by_id[i] for i in asked)
 
 
 def mark_through(listed: Iterable[Listed], through: str, f: Filters, *, skip_flagged: bool) -> Marking | None:
-    """The changes `f` selects at or before `through`'s place, newest first, the flagged ones left when
-    `skip_flagged`; None when `through` is not in the trail."""
+    """The changes `f` selects at or before `through`'s place, newest first, the flagged ones not yet reviewed left
+    when `skip_flagged`; None when `through` is not in the trail."""
     every = list(listed)
     last = next(((c.seq, c.change_id) for c in every if c.change_id == through), None)
     if last is None:
@@ -320,5 +325,4 @@ def mark_through(listed: Iterable[Listed], through: str, f: Filters, *, skip_fla
         for line in select(timeline(every), f)
         if line.change is not None and (line.change.seq, line.change.change_id) <= last
     ]
-    left = {c.change_id for c in chosen if skip_flagged and flagged_of(c)}
-    return _marking((c for c in chosen if c.change_id not in left), len(left))
+    return _marking(chosen, skip_flagged=skip_flagged)

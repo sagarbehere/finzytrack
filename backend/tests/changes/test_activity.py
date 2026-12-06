@@ -706,7 +706,7 @@ def agents(*ns: int, marker: bool | None = False, breaks: int | None = 0) -> lis
 @pytest.mark.cap("CAP-ACT-REVIEWED")
 def test_a_mark_by_ids_makes_a_marker_for_each_change_asked_once_and_never_another() -> None:
     listed = agents(1, 2, 3)
-    assert mark_named(listed, (cid(3), cid(1), cid(3))) == Marking((cid(3), cid(1)), 0, 0)
+    assert mark_named(listed, (cid(3), cid(1), cid(3))) == Marking((cid(3), cid(1)), (), 0)
 
 
 @pytest.mark.cap("CAP-ACT-REVIEWED")
@@ -718,13 +718,13 @@ def test_a_mark_by_ids_naming_a_change_not_in_the_trail_marks_nothing() -> None:
 def test_a_change_already_reviewed_is_counted_and_never_made_again() -> None:
     """The window applied it (the person pressed Save), or its marker is a file: reviewed by §3.2's rule."""
     listed = [*agents(1), *agents(2, marker=True), change(3, files=((MAIN, 2, 3),)), *agents(4, marker=None)]
-    assert mark_named(listed, (cid(1), cid(2), cid(3), cid(4))) == Marking((cid(1), cid(4)), 2, 0)
+    assert mark_named(listed, (cid(1), cid(2), cid(3), cid(4))) == Marking((cid(1), cid(4)), (cid(2), cid(3)), 0)
 
 
 @pytest.mark.cap("CAP-ACT-REVIEWED")
 def test_a_flagged_change_asked_by_id_is_marked() -> None:
     """⌥R is allowed on every change; only Mark all leaves the flagged ones (D2)."""
-    assert mark_named(agents(1, breaks=2), (cid(1),)) == Marking((cid(1),), 0, 0)
+    assert mark_named(agents(1, breaks=2), (cid(1),)) == Marking((cid(1),), (), 0)
 
 
 @pytest.mark.cap("CAP-ACT-REVIEWED")
@@ -732,14 +732,14 @@ def test_mark_all_takes_the_filters_changes_at_or_before_through_and_never_a_lat
     """Must-not-pass: a change applied after the user pressed (a later place) marked unseen."""
     listed = agents(1, 2, 3, 4, 5)
     got = mark_through(listed, cid(3), Filters(reviewed=False), skip_flagged=False)
-    assert got == Marking((cid(3), cid(2), cid(1)), 0, 0)
+    assert got == Marking((cid(3), cid(2), cid(1)), (), 0)
 
 
 @pytest.mark.cap("CAP-ACT-REVIEWED")
 def test_mark_all_goes_by_place_never_by_the_clock() -> None:
     late = flagged_change(1, 0, proposer=CLAUDE, applier=CLAUDE, at=T0 + timedelta(days=1))
     listed = [late, *agents(2, 3)]
-    assert mark_through(listed, cid(2), Filters(), skip_flagged=False) == Marking((cid(2), cid(1)), 0, 0)
+    assert mark_through(listed, cid(2), Filters(), skip_flagged=False) == Marking((cid(2), cid(1)), (), 0)
 
 
 @pytest.mark.cap("CAP-ACT-REVIEWED")
@@ -750,14 +750,14 @@ def test_mark_all_marks_only_what_the_filters_select() -> None:
         *agents(3),
     ]
     got = mark_through(listed, cid(3), Filters(client="Claude Desktop", reviewed=False), skip_flagged=False)
-    assert got == Marking((cid(3), cid(1)), 0, 0)
+    assert got == Marking((cid(3), cid(1)), (), 0)
 
 
 @pytest.mark.cap("CAP-ACT-REVIEWED")
 def test_through_is_found_in_the_whole_trail_even_when_the_filters_leave_it_out() -> None:
     """The newest row the user saw may have been marked by another tab since: its place still bounds the batch."""
     listed = [*agents(1, 2), *agents(3, marker=True), *agents(4)]
-    assert mark_through(listed, cid(3), Filters(reviewed=False), skip_flagged=False) == Marking((cid(2), cid(1)), 0, 0)
+    assert mark_through(listed, cid(3), Filters(reviewed=False), skip_flagged=False) == Marking((cid(2), cid(1)), (), 0)
     assert mark_through(listed, cid(9), Filters(reviewed=False), skip_flagged=False) is None
 
 
@@ -766,9 +766,9 @@ def test_skip_flagged_leaves_the_changes_that_broke_a_reconciled_balance_and_cou
     """D2: each of those needs a look of its own. Must-not-pass: a flagged change marked by Mark all."""
     listed = [*agents(1), *agents(2, breaks=1), *agents(3, breaks=None), *agents(4, breaks=3), *agents(5, breaks=1)]
     got = mark_through(listed, cid(4), Filters(reviewed=False), skip_flagged=True)
-    assert got == Marking((cid(3), cid(1)), 0, 2)  # a plan not checked is not flagged (S0251); 5 is after `through`
+    assert got == Marking((cid(3), cid(1)), (), 2)  # a plan not checked is not flagged (S0251); 5 is after `through`
     assert mark_through(listed, cid(4), Filters(reviewed=False), skip_flagged=False) == Marking(
-        (cid(4), cid(3), cid(2), cid(1)), 0, 0
+        (cid(4), cid(3), cid(2), cid(1)), (), 0
     )
 
 
@@ -780,4 +780,16 @@ def test_mark_all_never_marks_an_outside_row_and_counts_the_window_changes_as_re
         change(3, proposer=CLAUDE, applier=CLAUDE, files=((MAIN, 8, 9),)),
     ]
     assert outside(timeline(listed))
-    assert mark_through(listed, cid(3), Filters(), skip_flagged=False) == Marking((cid(3), cid(1)), 1, 0)
+    assert mark_through(listed, cid(3), Filters(), skip_flagged=False) == Marking((cid(3), cid(1)), (cid(2),), 0)
+
+
+@pytest.mark.cap("CAP-ACT-REVIEWED")
+def test_a_flagged_change_already_reviewed_is_never_told_left_for_review() -> None:
+    """Round 1, verifier F1: "2 that broke a reconciled balance were left: review each one." counts only changes not
+    yet reviewed; a flagged change the window saved, or one marked before, is reviewed now (handed on to be counted)."""
+    listed = [
+        flagged_change(1, 1),  # the window saved it ("Save anyway"): reviewed by rule
+        flagged_change(2, 1, proposer=CLAUDE, applier=CLAUDE, marker=True),  # an agent's, marked before
+        flagged_change(3, 1, proposer=CLAUDE, applier=CLAUDE),  # an agent's, not reviewed: the only one left
+    ]
+    assert mark_through(listed, cid(3), Filters(), skip_flagged=True) == Marking((), (cid(2), cid(1)), 1)

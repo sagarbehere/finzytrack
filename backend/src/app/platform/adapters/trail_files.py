@@ -55,16 +55,19 @@ folder is touched, `set-aside/` never. The records are not read again before the
 whole a moment before, under the same lock, and nothing but Finzytrack writes in its app folder (ADR-0062).
 
 **The review markers** (S0254, S-U2 U2-3, T4; `changes.mark_reviewed`, called under the trail's lock): the folder is
-opened as the writer opens it (no folder is made: no trail, no change to mark) and listed once; each named change
-whose pending record is listed (one the trim deleted since the caller's scan gets none: a marker alone would never be
-removed) gets `<change_id>.reviewed`, created `O_CREAT | O_EXCL | O_NOFOLLOW | O_WRONLY`, mode 0600, empty and closed,
-with no sync of its own (it holds no byte to tear); an existing entry refuses the create, a link included, never
-followed: a regular file there is already reviewed (success, untouched), anything else (a folder, a link, a FIFO) is
-"not marked", as is a create the system refuses (the batch goes on). The folder is synced once after the batch; when
-that sync fails, the markers this call made are removed again (best effort, as the writer's step 4) and told "not
-marked", so a mark a power loss may take back is never told "marked". A marker lost to a crash before the sync only
-shows its change "Not reviewed" again. No record is opened, moved or removed. A folder that cannot be opened for
-writing or listed raises `TrailUnavailableError`, nothing made.
+opened as the writer opens it (no folder is made: no trail, no change to mark) and listed once. Only a change whose
+pending record is listed then is answered at all (one the trim deleted since the caller's scan is in neither answer,
+and gets no marker: a marker alone would never be removed; round 1, RT F2: the changes the scan read as reviewed
+already are counted by the same rule, never made again). Each other named change gets `<change_id>.reviewed`, created
+`O_CREAT | O_EXCL | O_NOFOLLOW | O_WRONLY`, mode 0600, empty and closed, with no sync of its own (it holds no byte to
+tear); an existing entry refuses the create, a link included, never followed: a regular file listed under the
+marker's exact name is already reviewed (success, untouched); anything else (a folder, a link, a FIFO, or a name the
+volume folds to it, as `.REVIEWED` where case is ignored: round 1, verifier F2) is "not marked", as is a create the
+system refuses (the batch goes on). The folder is synced once after the batch; when that sync fails, each marker this
+call made is answered as it reads back (a regular file: marked), so the answer is what is on disk when it is given
+(round 1, RT F1: no takeback, which could itself fail or not be durable); a marker a crash then loses, as one lost
+before the sync, only shows its change "Not reviewed" again, the safe direction. No record is opened, moved or
+removed. A folder that cannot be opened for writing or listed raises `TrailUnavailableError`, nothing made.
 
 **Damaged or passing** (round 4, V4-1): a record is damaged when it is not a regular file, is a link (`ELOOP` and its
 kin at the open), is over `MAX_RECORD_BYTES` or does not decode; any other error opening or reading it is a passing one
@@ -665,7 +668,7 @@ class TrailFiles:
                 _close(fs, aside)
             _close(fs, folder)
 
-    def mark_reviewed(self, workspace: str, change_ids: tuple[str, ...]) -> ReviewMarks:
+    def mark_reviewed(self, workspace: str, change_ids: tuple[str, ...], reviewed: tuple[str, ...] = ()) -> ReviewMarks:
         """Make the named changes' review markers (the module's docstring, "The review markers")."""
         if not valid_name(workspace):
             raise TrailUnavailableError("EINVAL")
@@ -683,10 +686,14 @@ class TrailFiles:
                 raise TrailUnavailableError(_errno_name(e)) from None
             done: dict[str, bool] = {}
             made: list[str] = []
-            for change_id in change_ids:
+            for change_id, make in [*((c, False) for c in reviewed), *((c, True) for c in change_ids)]:
                 if change_id in done or not valid_change_id(change_id) or pending_name(change_id) not in names:
                     continue  # asked twice, not a change's name, or the change left the trail since its scan
-                outcome = _mark(fs, folder, marker_name(change_id))
+                if not make:
+                    done[change_id] = True  # reviewed before (its scan's word) and still in the trail
+                    continue
+                name = marker_name(change_id)
+                outcome = _mark(fs, folder, name, listed=name in names)
                 done[change_id] = outcome != "not"
                 if outcome == "made":
                     made.append(change_id)
@@ -694,11 +701,10 @@ class TrailFiles:
                 try:
                     fs.sync(folder)
                 except OSError:
-                    # never "marked" for a marker a power loss may take back: removed again, best effort
+                    # the answer is what is there now: a marker a power loss may still take back reads "Not
+                    # reviewed" again on the next list, the safe direction (round 1, RT F1: no takeback)
                     for change_id in made:
-                        with contextlib.suppress(OSError):
-                            fs.remove(folder, marker_name(change_id))
-                        done[change_id] = False
+                        done[change_id] = fs.marker(folder, marker_name(change_id)) is True
         finally:
             _close(fs, folder)
         return ReviewMarks(tuple(c for c, ok in done.items() if ok), tuple(c for c, ok in done.items() if not ok))
@@ -892,13 +898,15 @@ def _changes(names: frozenset[str]) -> list[str]:
     return sorted(ids)
 
 
-def _mark(fs: _Folders, folder: int, name: str) -> Literal["made", "there", "not"]:
-    """One review marker (the module's docstring, "The review markers"): made new; a regular file already at the name
-    is there (reviewed before); anything else at the name, or a create the system refused, is not marked."""
+def _mark(fs: _Folders, folder: int, name: str, *, listed: bool) -> Literal["made", "there", "not"]:
+    """One review marker (the module's docstring, "The review markers"): made new; a regular file already at the name,
+    listed under its exact name (`listed`), is there (reviewed before); anything else at the name (another kind, or a
+    name the volume folds to it, such as `.REVIEWED` on a volume that ignores case: round 1, verifier F2), or a create
+    the system refused, is not marked."""
     try:
         fs.create_empty(folder, name)
     except FileExistsError:
-        return "there" if fs.marker(folder, name) is True else "not"
+        return "there" if listed and fs.marker(folder, name) is True else "not"
     except OSError:
         return "not"
     return "made"

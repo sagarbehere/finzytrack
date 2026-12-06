@@ -17,8 +17,9 @@ from __future__ import annotations
 
 import asyncio
 import dataclasses
+from collections.abc import Callable
 from pathlib import Path
-from typing import Any, cast
+from typing import Any, cast, override
 
 import pytest
 from anyio import to_thread
@@ -31,7 +32,7 @@ from app.platform.adapters.app_folder import AppFolder
 from app.platform.adapters.trail_files import TrailFiles, marker_name
 from app.platform.errors import ErrorCode, error
 from app.platform.plans import PlanCaller
-from app.platform.trail import OutcomeRecord
+from app.platform.trail import OutcomeRecord, ReviewMarks
 from app.workspaces.applies import ChangeMemory, Listed, WorkspaceApplies
 from app.workspaces.containers import WorkspaceContainer
 from app.workspaces.open_record import OpenedLedger
@@ -111,6 +112,18 @@ def test_changes_already_reviewed_are_counted_and_never_asked_again(rig: ListRig
     rig.applies.rows = (agent_change(1, marker=True), agent_change(2))
     assert answer(rig, {"change_ids": [cid(1), cid(2)]}) == {"marked": 2, "not_marked": 0, "left_flagged": 0}
     assert rig.applies.marks_asked == [(cid(2),)]
+    assert rig.applies.reviewed_asked == [(cid(1),)]  # counted under the trail's lock (round 1, RT F2)
+
+
+def test_mark_all_leaves_the_flagged_changes_unless_told_otherwise(rig: ListRig) -> None:
+    """Round 1 (RT F3; B.5: "Mark all never marks a flagged change"): `skip_flagged` is true unless false is sent.
+    Must-not-pass: a Mark all without it that marks an agent change which broke a reconciled balance."""
+    rig.applies.rows = (agent_change(1), agent_change(2, breaks=1), agent_change(3))
+    assert answer(rig, {"through": cid(3), "reviewed": False}) == {"marked": 2, "not_marked": 0, "left_flagged": 1}
+    assert rig.applies.marks_asked == [(cid(3), cid(1))]
+    got = answer(rig, {"through": cid(3), "reviewed": False, "skip_flagged": False})
+    assert got == {"marked": 3, "not_marked": 0, "left_flagged": 0}
+    assert rig.applies.marks_asked[-1] == (cid(3), cid(2), cid(1))
 
 
 @pytest.mark.error_code("CHANGE_NOT_FOUND")
@@ -191,13 +204,73 @@ def test_the_declaration_is_a_stage_the_agents_are_not_offered() -> None:
 # -- end to end over the real trail files -----------------------------------------------------------------------------
 
 
+AGENT = PlanCaller("agent", "Claude Desktop", "conv-1")
+
+
+def real_trail(
+    rig: ListRig, tmp_path: Path, *ns: int, between: Callable[[WorkspaceApplies], None] | None = None
+) -> Path:
+    """Changes `ns` of an agent in real trail files, behind the real use case; `between` runs after the operation's
+    unlocked scan and before its locked marks (a save or a trim meanwhile). Answers the activity folder."""
+    (tmp_path / "app-local-data").mkdir()
+    app = AppFolder.of(tmp_path / "app-local-data")
+    files = TrailFiles(app)
+    for n in ns:
+        files.write_pending(K, pending(change_id=cid(n), seq=n, workspace=K, applier=AGENT, breaks_reconciled=()))
+        files.write_outcome(K, OutcomeRecord(cid(n), AT, "applied", None))
+    # the use case's list and marks need no write service (only `apply` does)
+    real = WorkspaceApplies(cast("WriteServices", None), files, ChangeMemory(), app.path, tmp_path / "cache")
+
+    class Hooked(WorkspaceApplies):
+        @override
+        def mark_reviewed(self, key: str, change_ids: tuple[str, ...], reviewed: tuple[str, ...] = ()) -> ReviewMarks:
+            if between is not None:
+                between(real)
+            return super().mark_reviewed(key, change_ids, reviewed)
+
+    applies = Hooked(real.services, files, real.memory, app.path, tmp_path / "cache")
+    rig.container.containers[K] = WorkspaceContainer(
+        K, str(rig.folder), rig.floors, OpenedLedger(ROOT, "lineage-1"), applies=applies
+    )
+    return app.path / "local" / K / "activity"
+
+
+def test_a_change_saved_between_the_scan_and_the_marks_is_never_marked(rig: ListRig, tmp_path: Path) -> None:
+    """Adopted from the round 1 red team (RT-3): the save job writes its record under the trail's lock; a Mark all
+    whose scan ran before it never marks it."""
+
+    def save(real: WorkspaceApplies) -> None:
+        with real.memory.records():
+            real.trail.write_pending(
+                K, pending(change_id=cid(3), seq=3, workspace=K, applier=AGENT, breaks_reconciled=())
+            )
+
+    folder = real_trail(rig, tmp_path, 1, 2, between=save)
+    assert answer(rig, {"through": cid(2), "reviewed": False}) == {"marked": 2, "not_marked": 0, "left_flagged": 0}
+    assert not (folder / marker_name(cid(3))).exists()
+
+
+def test_a_change_trimmed_between_the_scan_and_the_marks_is_counted_neither_way(rig: ListRig, tmp_path: Path) -> None:
+    """Round 1 (RT F2): a change the trim removed meanwhile, reviewed already or not, is in neither count, and gets no
+    marker. Must-not-pass: a change that left the trail counted "marked"."""
+
+    def trim(real: WorkspaceApplies) -> None:  # a save job's trim at a session's first save, under the lock
+        with real.memory.records():
+            real.trail.trim(K, (cid(1), cid(2)))
+
+    folder = real_trail(rig, tmp_path, 1, 2, 3, between=trim)
+    (folder / marker_name(cid(1))).write_bytes(b"")  # 1 is reviewed already
+    assert answer(rig, {"through": cid(3)}) == {"marked": 1, "not_marked": 0, "left_flagged": 0}
+    assert sorted(p.name for p in folder.iterdir() if p.name.startswith(cid(1)) or p.name.startswith(cid(2))) == []
+
+
 def test_an_agents_change_marked_by_the_window_is_reviewed_in_the_list(rig: ListRig, tmp_path: Path) -> None:
     (tmp_path / "app-local-data").mkdir()
     app = AppFolder.of(tmp_path / "app-local-data")
     files = TrailFiles(app)
     agent = PlanCaller("agent", "Claude Desktop", "conv-1")
     for n in (1, 2):
-        files.write_pending(K, pending(change_id=cid(n), seq=n, workspace=K, applier=agent))
+        files.write_pending(K, pending(change_id=cid(n), seq=n, workspace=K, applier=agent, breaks_reconciled=()))
         files.write_outcome(K, OutcomeRecord(cid(n), AT, "applied", None))
     # the use case's list and marks need no write service (only `apply` does)
     real = WorkspaceApplies(cast("WriteServices", None), files, ChangeMemory(), app.path, tmp_path / "cache")
