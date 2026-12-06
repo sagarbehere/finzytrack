@@ -1005,3 +1005,139 @@ test.describe('[INV-33] S0237: cell mode', () => {
       await checkA11y(page)
     })
 })
+
+// --- S0249: group header rows (`?groups=1`; S-U2 B.4, boards 2, 4, 5) ----------------------------------------------
+
+test.describe('[INV-33] [L9-15] group header rows (S0249)', () => {
+  async function openGrouped(page: Page, theme: 'light' | 'dark' = 'light'): Promise<void> {
+    await page.clock.setSystemTime(Date.parse('2026-12-04T10:00:00Z'))
+    await page.routeWebSocket(/^ws:\/\/localhost:5299\//, () => undefined)
+    await page.goto(`/dev/gallery/table?blocks=200&groups=1&theme=${theme}`)
+    await expect(page.getByRole('grid', { name: 'Transactions' })).toBeVisible()
+  }
+  /** The `#` of the block holding focus, read from its first line row (a group header row may come first). */
+  const focusedN = (page: Page) =>
+    page.evaluate(() => {
+      const row = document.activeElement?.closest('tbody')?.querySelector('tr.ft-line')
+      return row?.querySelectorAll('td')[1]?.textContent.trim() ?? null
+    })
+  /** Where the group header row `label` is against the region's view under the sticky column header. */
+  const headerInView = (page: Page, label: string) =>
+    page.evaluate((text) => {
+      const region = document.querySelector('[role="region"][aria-label="Transactions"]')
+      const th = [...document.querySelectorAll('tr.ft-group [role="rowheader"]')].find((e) =>
+        e.textContent.startsWith(text),
+      )
+      // the column header's cells are sticky, not its row group (whose box scrolls away): the view starts under them
+      const top = Math.max(
+        region?.getBoundingClientRect().top ?? 0,
+        region?.querySelector('thead th')?.getBoundingClientRect().bottom ?? 0,
+      )
+      const r = th?.getBoundingClientRect()
+      return r !== undefined && r.top >= top - 1 && r.bottom <= (region?.getBoundingClientRect().bottom ?? 0)
+    }, label)
+
+  test('keyboard only: ↓ ↑ skip the header rows, Home and End reach the ends with the first header in view', async ({
+    page,
+  }) => {
+    await openGrouped(page)
+    const heads = page.locator('tr.ft-group [role="rowheader"]')
+    await expect(heads.first()).toHaveText('Added · 3Added, 3 transactions')
+    await expect(heads.nth(1)).toHaveText('Changed · 195Changed, 195 transactions')
+    await page.getByRole('button', { name: 'Columns', exact: true }).focus()
+    await page.keyboard.press('Tab')
+    expect(await focusedN(page)).toBe('1')
+    for (let i = 0; i < 3; i++) await page.keyboard.press('ArrowDown')
+    // #3 → #4: across the "Changed" row, which never takes focus
+    await expect.poll(() => focusedN(page)).toBe('4')
+    expect(await page.evaluate(() => document.activeElement?.closest('tr')?.classList.contains('ft-group'))).toBe(false)
+    await page.keyboard.press('ArrowUp')
+    await expect.poll(() => focusedN(page)).toBe('3')
+    // ↑ into a group's first block from below: its header comes into view with it (verifier F3)
+    await page.keyboard.press('PageDown')
+    await page.keyboard.press('PageDown')
+    await expect.poll(() => headerInView(page, 'Changed')).toBe(false)
+    for (let i = 0; i < 100 && (await focusedN(page)) !== '4'; i++) await page.keyboard.press('ArrowUp')
+    expect(await focusedN(page)).toBe('4')
+    await expect.poll(() => headerInView(page, 'Changed')).toBe(true)
+    await page.keyboard.press('End')
+    await expect.poll(() => focusedN(page)).toBe('200')
+    await expect.poll(() => headerInView(page, 'Removed')).toBe(true)
+    await page.keyboard.press('Home')
+    await expect.poll(() => focusedN(page)).toBe('1')
+    // the first block's header is in view, under the sticky column header (it is measured with its block)
+    await expect.poll(() => headerInView(page, 'Added')).toBe(true)
+    // Space, then ⇧↓ across the group boundary: blocks only
+    for (let i = 0; i < 2; i++) await page.keyboard.press('ArrowDown')
+    await page.keyboard.press(' ')
+    await page.keyboard.press('Shift+ArrowDown')
+    await expect(page.locator('#selected')).toHaveText('2')
+    await expect(page.locator('tr.ft-group[aria-selected]')).toHaveCount(0)
+    // a press on a header row does nothing: the Tab stop stays on #4
+    await heads.nth(1).click()
+    await page.getByRole('button', { name: 'Columns', exact: true }).focus()
+    await page.keyboard.press('Tab')
+    expect(await focusedN(page)).toBe('4')
+  })
+
+  test('a group emptied by the data loses its header; the next block takes it', async ({ page }) => {
+    await openGrouped(page)
+    for (let i = 0; i < 3; i++) await page.getByRole('button', { name: 'Drop the first block' }).click()
+    const heads = page.locator('tr.ft-group [aria-hidden="true"]')
+    await expect(heads.first()).toHaveText('Changed · 195')
+    await expect(page.locator('tr.ft-group').filter({ hasText: 'Added' })).toHaveCount(0)
+    // the header row sits right above #4's first line, with no gap or overlap (its block measured with it)
+    const gap = await page.evaluate(() => {
+      const head = document.querySelector('tr.ft-group')
+      const line = head?.nextElementSibling
+      return (line?.getBoundingClientRect().top ?? 0) - (head?.getBoundingClientRect().bottom ?? 0)
+    })
+    expect(Math.abs(gap)).toBeLessThan(1)
+  })
+
+  test('virtualization with headers: P1 and P4 hold, and a header is never drawn without its block', async ({
+    page,
+  }) => {
+    await openGrouped(page)
+    await page.getByRole('button', { name: 'Columns', exact: true }).focus()
+    await page.keyboard.press('Tab')
+    await page.keyboard.press('End')
+    await expect.poll(() => focusedN(page)).toBe('200')
+    const drawn = await page.locator('table[role="grid"] tbody:not([aria-hidden])').count()
+    expect(drawn).toBeLessThan(60)
+    // every header row is inside a drawn block's rowgroup, before that block's first line
+    const orphans = await page.evaluate(
+      () =>
+        [...document.querySelectorAll('tr.ft-group')].filter(
+          (r) => r.parentElement?.querySelector(':scope > tr.ft-line') === null || r.previousElementSibling !== null,
+        ).length,
+    )
+    expect(orphans).toBe(0)
+  })
+
+  test('at 400 px the table scrolls inside its card and the header’s label stays in view when scrolled sideways', async ({
+    page,
+  }) => {
+    await page.setViewportSize({ width: 400, height: 800 })
+    await openGrouped(page)
+    const region = page.getByRole('region', { name: 'Transactions' })
+    await region.evaluate((el) => {
+      el.scrollLeft = 300
+    })
+    const label = page.locator('tr.ft-group [aria-hidden="true"]').first()
+    const [r, l] = await Promise.all([region.boundingBox(), label.boundingBox()])
+    expect(l).not.toBeNull()
+    expect(r).not.toBeNull()
+    if (l !== null && r !== null) {
+      expect(l.x).toBeGreaterThanOrEqual(r.x)
+      expect(l.x + l.width).toBeLessThanOrEqual(r.x + r.width)
+    }
+  })
+
+  for (const theme of ['light', 'dark'] as const)
+    test(`[INV-18] axe: the grouped table, ${theme}`, async ({ page }) => {
+      await openGrouped(page, theme)
+      await settled(page)
+      await checkA11y(page)
+    })
+})

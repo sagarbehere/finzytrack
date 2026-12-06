@@ -25,6 +25,7 @@ import { shellToken } from './platform/shellToken'
 // S0224: `/dev/gallery/return/…` is the same harness with a web history, for return focus (Back and Forward).
 // S0226: `/dev/gallery/paged` is the same harness with the paged table over an invented list server.
 // S0227: `/dev/gallery/filters/…` is the paged harness with a web history, for the filter bar and the drill links.
+// S0249: `/dev/gallery/cards` is the same harness with a list of invented changes, drawn as cards under 640 px.
 const path = window.location.pathname
 const options = { api: { baseUrl: window.location.origin, token: shellToken() } }
 if (import.meta.env.DEV && path === '/dev/gallery') {
@@ -33,6 +34,8 @@ if (import.meta.env.DEV && path === '/dev/gallery') {
   app.mount('#app')
 } else if (import.meta.env.DEV && path === '/dev/gallery/table') {
   void import('./app/gallery/galleryHarness').then((h) => h.mountHarness('#app', options, isApplePlatform()))
+} else if (import.meta.env.DEV && path === '/dev/gallery/cards') {
+  void import('./app/gallery/galleryHarness').then((h) => h.mountHarness('#app', options, isApplePlatform(), 'cards'))
 } else if (import.meta.env.DEV && path === '/dev/gallery/paged') {
   void import('./app/gallery/galleryHarness').then((h) => h.mountHarness('#app', options, isApplePlatform(), 'paged'))
 } else if (import.meta.env.DEV && path.startsWith('/dev/gallery/filters/')) {
