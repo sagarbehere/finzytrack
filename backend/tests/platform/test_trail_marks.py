@@ -21,17 +21,20 @@ from typing import Any
 
 import pytest
 
+from tests.windows_pending import NO_FIFO, TRAIL_POSIX
+
+if sys.platform == "win32":
+    raise pytest.skip.Exception(TRAIL_POSIX, allow_module_level=True)
+
 from app.platform.adapters.app_folder import AppFolder
 from app.platform.adapters.trail_files import FileCalls, TrailFiles, marker_name, outcome_name, pending_name
 from app.platform.trail import OutcomeRecord, ReviewMarks, ScannedChange, TrailUnavailableError, Unreadable
 from tests.platform.test_trail import AT, pending
-from tests.windows_pending import NO_FIFO, TRAIL_POSIX
 
 pytestmark = [
     pytest.mark.inv("INV-13"),
     pytest.mark.inv("INV-22"),
     pytest.mark.cap("CAP-ACT-REVIEWED"),
-    pytest.mark.skipif(sys.platform == "win32", reason=TRAIL_POSIX),
 ]
 
 KEY = "0123456789abcdef"
