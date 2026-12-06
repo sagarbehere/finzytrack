@@ -25,9 +25,9 @@ from __future__ import annotations
 
 import json
 from decimal import Decimal
-from typing import Any, Final, Literal, Self
+from typing import Annotated, Any, Final, Literal, Self
 
-from pydantic import BaseModel, Field, model_validator
+from pydantic import BaseModel, BeforeValidator, Field, model_validator
 
 from app.domain.money import plain
 from app.mirror.files import MirrorUnavailable
@@ -58,6 +58,17 @@ TEXT_MAX: Final = 500
 NAME_MAX: Final = 1000
 
 
+def _query_true(value: object) -> object:
+    """A query string's `true` is the JSON `true` (S0253, BL-0397: pydantic's `Literal[True]` takes no text); every
+    other value is left to the type, which refuses all but `true`."""
+    return True if value == "true" else value
+
+
+OnlyTrue = Annotated[Literal[True], BeforeValidator(_query_true)]
+"""A filter that is on or absent: the contract says `true` or null, so a generated client cannot send `false`
+(S0253, BL-0397; S0234 verifier F4)."""
+
+
 class TransactionFilters(BaseModel, frozen=True, extra="forbid"):
     """The filters of shared-layer §5; each selects whole transactions, and they combine with AND."""
 
@@ -82,15 +93,12 @@ class TransactionFilters(BaseModel, frozen=True, extra="forbid"):
     docs_count: int | None = Field(default=None, ge=0, le=1_000_000)
     meta_key: str | None = Field(default=None, min_length=1, max_length=TEXT_MAX)
     meta_value: str | None = Field(default=None, min_length=1, max_length=TEXT_MAX)
-    unbalanced: bool | None = Field(
+    unbalanced: OnlyTrue | None = Field(
         default=None, description="true: only the transactions Beancount reports as not balancing (true only)."
     )
 
     @model_validator(mode="after")
     def _pairs(self) -> Self:
-        if self.unbalanced is False:
-            msg = "unbalanced takes true only"
-            raise ValueError(msg)
         if (self.docs in ("at_least", "at_most")) != (self.docs_count is not None):
             msg = "docs_count goes with docs at_least or at_most, and only with them"
             raise ValueError(msg)

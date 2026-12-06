@@ -5,7 +5,11 @@
   a plan a propose kept, naming it and the hash of what was shown, with the new errors' keys acknowledged (ADR-0067),
   through the open workspace's apply (`app.workspaces.applies.WorkspaceApplies`): the confirm's checks, a change id,
   the pending record in the activity trail before the save, the save, the outcome record. It answers `{change_id,
-  status}`; a save that did not save answers its own refusal. A repeat answers the same change's id and status (T1).
+  status, link}`; a save that did not save answers its own refusal. A repeat answers the same change's id and status
+  (T1). `link` is the change's address in the window, `<ui origin>/w/<workspace key>/activity/<change id>` (S0253,
+  BL-0411; D9, ADR-0018), null when the sidecar was started without `--ui-origin`. An AI caller's apply waits at most
+  `MCP_WAIT` (25 s) for its save, then answers the status of that moment (`queued` or `pending`) and the save goes on
+  (`app.workspaces.applies`; reachable once U2-11 lifts the refusal below).
   An agent or the assistant is refused `AGENT_APPLY_NOT_YET` by the dispatcher before it runs (T2: until S-W2 and
   S-U2), and no workspace is a test copy before M3, so every product apply is `UNPROMOTED_MUTATOR_ON_REAL_LEDGER`
   until S-W2's promotion (ADR-0014 as amended).
@@ -136,10 +140,13 @@ class ApplyInput(BaseModel, frozen=True, extra="forbid"):
 
 
 class Applied(BaseModel, frozen=True, extra="forbid"):
-    """The apply's answer: the change's id (its address in the activity trail) and its status."""
+    """The apply's answer: the change's id (its address in the activity trail), its status, and its link in the window
+    (`<ui origin>/w/<workspace key>/activity/<change id>`; null when Finzytrack was started without the window's
+    origin)."""
 
     change_id: str
     status: STATUS
+    link: str | None
 
 
 class GetChange(BaseModel, frozen=True, extra="forbid"):
@@ -341,7 +348,7 @@ def _apply(ctx: OpContext, inp: ApplyInput) -> Applied:
     out = ctx.ws.apply(inp.plan_id, inp.preview_hash, frozenset(inp.acknowledged_error_keys), ctx.caller.as_plan())
     if isinstance(out, DomainError):
         raise out
-    return Applied(change_id=out.change_id, status=out.status)
+    return Applied(change_id=out.change_id, status=out.status, link=ctx.ws.change_link(out.change_id))
 
 
 def _get(ctx: OpContext, inp: GetChange) -> ChangeAnswer:
@@ -574,7 +581,9 @@ APPLY: Final[Op[Any, Any]] = Op(
     scope="ledger",
     summary=(
         "Apply a plan a propose tool made, naming its plan_id and preview_hash, and the keys of its new ledger errors "
-        "to save anyway. Every applied change is recorded with its reason in Finzytrack's activity list."
+        "to save anyway. Every applied change is recorded with its reason in Finzytrack's activity list. Answers the "
+        "change's id, its status and a link to it in Finzytrack; a status of queued or pending means the save is "
+        "still running: call changes_get until it settles."
     ),
     input=ApplyInput,
     output=Applied,

@@ -13,6 +13,7 @@ beside the case that must pass (EP-29). The mirror is synthetic (`tests/transact
 
 from __future__ import annotations
 
+import json
 from pathlib import Path
 from typing import Any
 
@@ -20,6 +21,7 @@ import pytest
 
 from app.ops.paging import MAX_CURSOR_CHARS
 from app.platform.errors import ErrorCode
+from app.transactions.operations import ListTransactions
 from tests.transactions.support import GEN2, V1, V2, P, Rig, T, key_digest, refusal
 
 pytestmark = [pytest.mark.op("transactions.list"), pytest.mark.cap("CAP-TXN-QUERY")]
@@ -675,3 +677,34 @@ def test_the_unbalanced_filter_takes_true_only(tmp_path: Path, value: str) -> No
     rig = Rig(tmp_path, LEDGER)
     status, code, _ = refusal(rig.request("transactions.list", unbalanced=value))
     assert (status, code) == (422, ErrorCode.VALIDATION_FAILED)
+
+
+# -- S0253 (BL-0397): the contract says `unbalanced` takes true only -------------------------------------------------
+
+
+def _contract(name: str) -> tuple[dict[str, Any], dict[str, Any]]:
+    root = Path(__file__).resolve().parents[3] / "contracts"
+    ops: dict[str, Any] = json.loads((root / "operations.json").read_text())
+    (op,) = [o for o in ops["operations"] if o["name"] == name]
+    api: dict[str, Any] = json.loads((root / "openapi.json").read_text())
+    params = api["paths"][f"/api/w/{{ws}}/ops/{name}"]["get"]["parameters"]
+    (param,) = [p for p in params if p["name"] == "unbalanced"]
+    return op["input"]["properties"]["unbalanced"], param["schema"]
+
+
+@pytest.mark.parametrize("name", ["transactions.list", "transactions.totals"])
+def test_the_contract_types_unbalanced_as_true_or_null(name: str) -> None:
+    """S0234 verifier F4: the contract said boolean, so a generated client could send `false` and meet a 422."""
+    for schema in _contract(name):
+        assert schema["anyOf"] == [{"const": True, "type": "boolean"}, {"type": "null"}], schema
+
+
+def test_the_filter_model_takes_true_and_the_query_strings_true_only() -> None:
+    assert ListTransactions.model_validate({"unbalanced": True}).unbalanced is True
+    assert ListTransactions.model_validate({"unbalanced": "true"}).unbalanced is True  # the query string's text
+    for bad in (False, "false", "True", "1", "yes", None):
+        if bad is None:
+            assert ListTransactions.model_validate({"unbalanced": None}).unbalanced is None
+            continue
+        with pytest.raises(ValueError, match="unbalanced"):
+            ListTransactions.model_validate({"unbalanced": bad})

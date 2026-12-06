@@ -27,7 +27,7 @@ from dataclasses import dataclass, replace
 from datetime import UTC, datetime, timedelta, timezone
 from importlib.metadata import version
 from pathlib import Path
-from typing import cast, override
+from typing import Any, cast, override
 
 import pytest
 from fastapi import APIRouter
@@ -148,6 +148,74 @@ def test_bad_args_are_refused(dirs: tuple[Path, Path], extra: tuple[str, str]) -
     with pytest.raises(SystemExit) as exc:
         main.parse_args(argv(*dirs, *extra))
     assert exc.value.code == 2
+
+
+@pytest.mark.parametrize(
+    ("given", "kept"),
+    [
+        ("http://127.0.0.1:51234", "http://127.0.0.1:51234"),
+        ("http://127.0.0.1:51234/", "http://127.0.0.1:51234"),
+        ("http://localhost:5173", "http://localhost:5173"),
+        ("https://[::1]:8443", "https://[::1]:8443"),
+        ("http://127.0.0.1", "http://127.0.0.1"),
+        ("http://127.0.0.1:65535", "http://127.0.0.1:65535"),
+    ],
+)
+def test_the_ui_origin_is_a_loopback_origin_kept_without_its_slash(
+    dirs: tuple[Path, Path], given: str, kept: str
+) -> None:
+    """S0253 (BL-0411; shared-layer §2.4 item 4): the origin the change links are made under, told at start."""
+    assert main.parse_args(argv(*dirs, "--ui-origin", given)).ui_origin == kept
+
+
+def test_without_a_ui_origin_there_is_none(dirs: tuple[Path, Path]) -> None:
+    assert main.parse_args(argv(*dirs)).ui_origin is None
+
+
+@pytest.mark.parametrize(
+    "bad",
+    [
+        "http://example.com:51234",  # not this machine
+        "http://127.0.0.2:51234",
+        "http://127.0.0.1.example.com",
+        "http://user@127.0.0.1:51234",  # user info
+        "http://127.0.0.1:51234/app",  # a path
+        "http://127.0.0.1:51234//",
+        "http://127.0.0.1:51234?x=1",  # a query
+        "http://127.0.0.1:51234#top",  # a fragment
+        "HTTP://127.0.0.1:51234",  # upper case
+        "http://LOCALHOST:51234",
+        "ftp://127.0.0.1:51234",
+        "javascript:alert(1)",
+        "http://127.0.0.1:0",
+        "http://127.0.0.1:65536",
+        "http://127.0.0.1:051234",
+        "http://127.0.0.1:",
+        "127.0.0.1:51234",
+        " http://127.0.0.1:51234",
+        "http://127.0.0.1:51234\n",
+        "",
+    ],
+)
+def test_a_ui_origin_that_is_not_a_loopback_origin_is_refused(dirs: tuple[Path, Path], bad: str) -> None:
+    """@regression-guard: passes on 1facfe4f, where `--ui-origin` is an unknown argument and refused alike; it pins the
+    shapes the origin's check refuses (S0253): a link an agent hands the user never leaves this machine."""
+    with pytest.raises(SystemExit) as exc:
+        main.parse_args(argv(*dirs, "--ui-origin", bad))
+    assert exc.value.code == 2
+
+
+def test_the_ui_origin_reaches_the_apply(dirs: tuple[Path, Path], monkeypatch: pytest.MonkeyPatch) -> None:
+    seen: list[object] = []
+    real = main.WorkspaceApplies
+
+    def applies(*a: Any, **kw: Any) -> Any:
+        seen.append(kw.get("ui_origin"))
+        return real(*a, **kw)
+
+    monkeypatch.setattr(main, "WorkspaceApplies", applies)
+    _wire(main.parse_args(argv(*dirs, "--ui-origin", "http://127.0.0.1:51234")), no_log, VERSION)
+    assert seen == ["http://127.0.0.1:51234"]
 
 
 def test_missing_or_non_folder_roots_are_refused(tmp_path: Path, dirs: tuple[Path, Path]) -> None:

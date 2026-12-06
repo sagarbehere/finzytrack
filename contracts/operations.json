@@ -213,7 +213,7 @@
       },
       "output": {
         "additionalProperties": false,
-        "description": "The apply's answer: the change's id (its address in the activity trail) and its status.",
+        "description": "The apply's answer: the change's id (its address in the activity trail), its status, and its link in the window\n(`<ui origin>/w/<workspace key>/activity/<change id>`; null when Finzytrack was started without the window's\norigin).",
         "properties": {
           "change_id": {
             "title": "Change Id",
@@ -229,11 +229,23 @@
             ],
             "title": "Status",
             "type": "string"
+          },
+          "link": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Link"
           }
         },
         "required": [
           "change_id",
-          "status"
+          "status",
+          "link"
         ],
         "title": "Applied",
         "type": "object"
@@ -266,7 +278,7 @@
         "WRITES_PAUSED",
         "WRITE_REFUSED_CHECK_FAILED"
       ],
-      "description": "Apply a plan a propose tool made, naming its plan_id and preview_hash, and the keys of its new ledger errors to save anyway. Every applied change is recorded with its reason in Finzytrack's activity list."
+      "description": "Apply a plan a propose tool made, naming its plan_id and preview_hash, and the keys of its new ledger errors to save anyway. Every applied change is recorded with its reason in Finzytrack's activity list. Answers the change's id, its status and a link to it in Finzytrack; a status of queued or pending means the save is still running: call changes_get until it settles."
     },
     {
       "name": "changes.get",
@@ -2800,6 +2812,7 @@
           "unbalanced": {
             "anyOf": [
               {
+                "const": true,
                 "type": "boolean"
               },
               {
@@ -3490,6 +3503,7 @@
           "unbalanced": {
             "anyOf": [
               {
+                "const": true,
                 "type": "boolean"
               },
               {

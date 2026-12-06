@@ -12,13 +12,19 @@
    apply of the same plan meanwhile gets the first's id. The change is `queued` in this session's memory
    (`ChangeMemory`).
 4. **The save job** (one job at a time): it starts (`ChangeMemory.start`; a job that never starts, cancelled or refused
-   by the queue, leaves the plan unclaimed and nothing recorded), takes the plan by its claim (`PlanStore.take`),
+   by the queue, ends its change `not_applied` with that code in memory, leaves the plan unclaimed and records
+   nothing; S0253), takes the plan by its claim (`PlanStore.take`),
    checks the published generation is the plan's, then **writes the pending record** (`TrailStore.write_pending`; a
    failure refuses the apply with `TRAIL_UNAVAILABLE` and saves nothing), runs the save unchanged
    (`save.save_work`, with the job name the record names), and writes the outcome record. Every refusal in the job
    ends the change `not_applied` in memory.
 5. **The answer** waits for the job: `Applied(change_id, "applied")` once the save said saved; otherwise the save's own
-   refusal (its registry text, as the confirm answered it), the trail holding `not_applied` or `unknown`.
+   refusal (its registry text, as the confirm answered it), the trail holding `not_applied` or `unknown`. **An AI
+   caller's apply** (an agent's or the assistant's; S0253, BL-0411, shared-layer §2.4 "MCP_WAIT") waits at most
+   `agent_wait` (`MCP_WAIT_S`, 25 s); then it answers `Applied(change_id, status)` with the change's status of that
+   moment by the status rule below (`queued` or `pending`, or the ended status when the job ended meanwhile), and the
+   save goes on, never cancelled by the answer; a daemon thread (`_finish_later`) waits for the job's end so that one
+   that never starts ends its change `not_applied` as above. The window waits for the save.
 
 **The outcome recorded** (`settled_of`; the outcome is exact, IMP-0078): `Saved` is `applied`; a save that cannot tell
 (`CHANGE_OUTCOME_UNKNOWN`), a journal left open (`WRITES_PAUSED {unfinished_save}`: recovery decides), an exception or a
@@ -73,8 +79,10 @@ pending record damaged by something outside Finzytrack whose change had saved le
 `pre_sha` unexplained, so a certain outside row may show there (beside DS1's limit, `app.changes.activity`).
 
 **Stated limits:** the window waits for the save (a caller that leaves does not stop it: the outcome is recorded and
-`changes.get` tells it). The memory holds the changes in flight and the last `MAX_ENDED` ended ones (ids, a status and
-a code each): an ended change forgotten is answered from its records.
+`changes.get` tells it). A job that fails after its work started but before it took its plan (a bug of ours, no
+known path) leaves its change `queued` in memory for the session, as before S0253; an AI caller polling it reads
+`queued` until the next start, then "not found". The memory holds the changes in flight and the last `MAX_ENDED`
+ended ones (ids, a status and a code each): an ended change forgotten is answered from its records.
 """
 
 from __future__ import annotations
@@ -90,7 +98,7 @@ from app.domain.errors import DomainError
 from app.platform.engine import PreviewDelta
 from app.platform.engine_jobs.rebuild import rebuild_submitter
 from app.platform.engine_jobs.save import NotDone, Saved, new_job_name, save_spec, save_work
-from app.platform.engine_jobs.scheduler import Done, Failed, JobContext, WorkResult
+from app.platform.engine_jobs.scheduler import Done, Failed, JobContext, JobTicket, WorkResult
 from app.platform.errors import ErrorCode, WritesPausedDetails, error
 from app.platform.observability.events import TRAIL_NOT_TRIMMED, TRAIL_NOT_WRITTEN, TRAIL_TRIMMED
 from app.platform.plans import PlanCaller, WritePlan
@@ -127,6 +135,7 @@ from app.workspaces.writes import (
 
 __all__ = [
     "MAX_ENDED",
+    "MCP_WAIT_S",
     "Applied",
     "ChangeMemory",
     "ChangeStatus",
@@ -135,6 +144,7 @@ __all__ = [
     "Status",
     "Summary",
     "WorkspaceApplies",
+    "change_link",
     "listed_of",
     "no_mark",
     "settled_of",
@@ -142,6 +152,16 @@ __all__ = [
 
 MAX_ENDED: Final = 256
 MAX_SEQS: Final = 64
+MCP_WAIT_S: Final = 25.0
+"""`MCP_WAIT` (shared-layer §2.4): how long an AI caller's apply waits for its save before it answers the change's
+status of that moment (a protocol constraint, under common MCP clients' 60 s tool-call limit; not a work budget)."""
+
+
+def change_link(ui_origin: str | None, key: str, change_id: str) -> str | None:
+    """The change's stable address in the window (D9, ADR-0018): `<ui origin>/w/<workspace key>/activity/<change id>`;
+    None when the sidecar was told no UI origin. Both parts are ours (a lower-case hex key, a uuid7)."""
+    return None if ui_origin is None else f"{ui_origin}/w/{key}/activity/{change_id}"
+
 
 type Status = Literal["queued", "pending", "applied", "not_applied", "unknown"]
 type Phase = Literal["queued", "started", "pending", "ended"]
@@ -316,10 +336,25 @@ class ChangeMemory:
             f = self._flights.get((workspace, change_id))
             if f is None or f.phase == "ended":
                 return
-            f.phase, f.status, f.code = "ended", status, code
-            self._ended.append((workspace, change_id))
-            while len(self._ended) > self._max_ended:
-                self._flights.pop(self._ended.pop(0), None)
+            self._end(workspace, change_id, f, status, code)
+
+    def _end(self, workspace: str, change_id: str, f: _Flight, status: Settled, code: str | None) -> None:
+        """Under the lock: the change ends with `status`; the oldest ended ones past `MAX_ENDED` are forgotten."""
+        f.phase, f.status, f.code = "ended", status, code
+        self._ended.append((workspace, change_id))
+        while len(self._ended) > self._max_ended:
+            self._flights.pop(self._ended.pop(0), None)
+
+    def end_if_queued(self, workspace: str, change_id: str, code: str) -> bool:
+        """The job never started (cancelled, or the queue refused it): the change ends `not_applied` with `code` (it
+        saved nothing: no record, no work ran) and True is answered; False when it has started (then its work records
+        what happened) or is not known (S0253: one rule whether or not its id was told)."""
+        with self._lock:
+            f = self._flights.get((workspace, change_id))
+            if f is None or f.phase != "queued":
+                return False
+            self._end(workspace, change_id, f, "not_applied", code)
+            return True
 
     def forget_if_queued(self, workspace: str, change_id: str) -> bool:
         """The job never started (cancelled, or the queue refused it): forget the change and answer True; False when
@@ -378,6 +413,10 @@ class WorkspaceApplies:
     mark: Callable[[str], CopyMark | None] = no_mark
     trail_policy: TrailPolicy = field(default_factory=TrailPolicy)
     """The trail's bound (S0244: a setting with the owner's defaults, 1000 changes and 256 MB)."""
+    ui_origin: str | None = None
+    """The window's origin the change links are made under (`--ui-origin`, checked by `app.main`; None: no link)."""
+    agent_wait: float = MCP_WAIT_S
+    """`MCP_WAIT` (S0253): how long an AI caller's apply waits for its save (the module's docstring)."""
 
     def apply(
         self,
@@ -415,16 +454,20 @@ class WorkspaceApplies:
         work = self._work(target, plan, change_id, applier, acknowledged)
         ticket = services.jobs.submit(save_spec(key), work)
         if isinstance(ticket, Failed):
-            self._never_started(key, plan_id, change_id)
+            self._never_started(key, plan_id, change_id, ticket.error.code)
             return ticket.error
-        out = ticket.wait()
+        out = ticket.wait(None if applier.kind == "window" else self.agent_wait)
+        if out is None and applier.kind != "window":
+            # `MCP_WAIT` passed (S0253): the save goes on; the answer is the change's status now, by the one rule
+            self._finish_later(key, plan_id, change_id, ticket)
+            return self._answer(key, change_id)
         match out:
             case Done(value=Saved()):
                 return Applied(change_id, "applied")
             case Done(value=NotDone(error=refused)):
                 return refused
             case Failed(error=refused):
-                self._never_started(key, plan_id, change_id)
+                self._never_started(key, plan_id, change_id, refused.code)
                 return refused
             case _:  # no outcome, or a value of another kind: a bug of ours (INV-22); the trail tells what happened
                 return error(ErrorCode.INTERNAL)
@@ -484,9 +527,25 @@ class WorkspaceApplies:
         """How many changes are set aside in the workspace's trail (None: cannot be told)."""
         return self.trail.set_aside_count(key)
 
-    def _never_started(self, key: str, plan_id: str, change_id: str) -> None:
-        if self.memory.forget_if_queued(key, change_id):
+    def _never_started(self, key: str, plan_id: str, change_id: str, code: str) -> None:
+        """The change's job never started: it ends `not_applied` with `code` and its plan may be applied again."""
+        if self.memory.end_if_queued(key, change_id, code):
             self.services.plans.unclaim(key, plan_id, change_id)
+
+    def _finish_later(self, key: str, plan_id: str, change_id: str, ticket: JobTicket) -> None:
+        """After an early answer (S0253): a daemon thread waits for the job's end, and a job that never started ends
+        its change as the window's path does (`_never_started`), so an agent polling `changes.get` never reads `queued`
+        for a change that will never run. A job that ran records its own end. The thread holds no lock while it waits,
+        and nothing waits for it: a queued job always gets an outcome (a cancel, a switch or the scheduler's close
+        answers it); a job the close leaves unanswered (past its commit point) keeps the thread until the process
+        ends."""
+
+        def finish() -> None:
+            out = ticket.wait()
+            if isinstance(out, Failed):
+                self._never_started(key, plan_id, change_id, out.error.code)
+
+        threading.Thread(target=finish, name="apply-finish", daemon=True).start()
 
     def _repeat(self, key: str, plan_id: str, preview_hash: str) -> Applied | DomainError | None:
         known = self.services.plans.change_of(key, plan_id)

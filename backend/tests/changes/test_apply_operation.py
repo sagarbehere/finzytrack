@@ -50,6 +50,7 @@ class FakeApplies:
     state: ChangeStatus | DomainError = field(default_factory=lambda: ChangeStatus(CID, "not_applied", None, None))
     applied: list[tuple[str, OpenedLedger, str, str, frozenset[str], PlanCaller]] = field(default_factory=lambda: [])
     asked: list[tuple[str, str]] = field(default_factory=lambda: [])
+    ui_origin: str | None = None
 
     def apply(
         self,
@@ -101,7 +102,7 @@ def test_an_apply_names_the_plan_its_hash_and_its_acknowledgements_and_answers_t
     r = rig.post({"plan_id": "plan-1", "preview_hash": HASH, "acknowledged_error_keys": ["k2", "k1"]})
     assert r.status_code == 200, r.text
     answer = body(r)
-    assert answer["data"] == {"change_id": CID, "status": "applied"}
+    assert answer["data"] == {"change_id": CID, "status": "applied", "link": None}
     assert answer["meta"]["ledger_version"].startswith("1/")
     assert rig.applies.applied == [
         (K, OpenedLedger(ROOT, "lineage-1"), "plan-1", HASH, frozenset({"k1", "k2"}), PlanCaller("window"))
@@ -358,3 +359,36 @@ def test_an_apply_whose_trail_has_a_record_that_cannot_be_read_says_nothing_was_
     )
     # S0240 round 3 (V3-1, DS2, F1): previewing again does not mend a damaged record; the way out is named
     assert err["next_step"] == "Set aside the damaged change records, then preview the change again."
+
+
+# -- S0253 (BL-0411): the change's link -----------------------------------------------------------------------------
+
+
+@pytest.mark.parametrize("status", ["applied", "queued", "pending", "not_applied", "unknown"])
+def test_every_answer_carries_the_changes_link_under_the_ui_origin(rig: ChangesRig, status: str) -> None:
+    """D9 (ADR-0018): `<ui origin>/w/<workspace key>/activity/<change id>`, whatever the status (a repeat's and an
+    early answer's too), so an agent can say "Review or undo: <link>"."""
+    rig.applies.ui_origin = "http://127.0.0.1:51234"
+    rig.applies.answer = Applied(CID, status)  # pyright: ignore[reportArgumentType]
+    r = rig.post({"plan_id": "plan-1", "preview_hash": HASH})
+    assert r.status_code == 200, r.text
+    assert body(r)["data"] == {
+        "change_id": CID,
+        "status": status,
+        "link": f"http://127.0.0.1:51234/w/{K}/activity/{CID}",
+    }
+
+
+def test_without_a_ui_origin_the_link_is_null(rig: ChangesRig) -> None:
+    r = rig.post({"plan_id": "plan-1", "preview_hash": HASH})
+    assert body(r)["data"]["link"] is None
+
+
+def test_the_contract_declares_the_link_as_text_or_null() -> None:
+    doc: dict[str, Any] = json.loads(
+        (Path(__file__).resolve().parents[3] / "contracts" / "operations.json").read_text()
+    )
+    (apply,) = [o for o in doc["operations"] if o["name"] == "changes.apply"]
+    out = apply["output"]
+    assert out["properties"]["link"]["anyOf"] == [{"type": "string"}, {"type": "null"}]
+    assert "link" in out["required"]

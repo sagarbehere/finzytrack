@@ -30,6 +30,9 @@ How it works: it starts the sidecar the way the acceptance harness does (`script
 fresh shell token passed only in the sidecar's environment), then Vite on 127.0.0.1 with the dev-only plugin
 `frontend/scripts/dev-launch.mjs`, which puts the token in the page as `window.__FT_SHELL__` and proxies `/api`,
 `/health` and `/mcp` to the sidecar. The token is never in a URL, a command line or a log line (INV-23, ADR-0040).
+Vite's port is picked by the system before the sidecar starts, so the sidecar is told the page's origin
+(`--ui-origin`, S0253: the link in each saved change's answer); if another program takes that port first, Vite
+does not start and the launcher stops (run it again).
 `--from-ledger` runs the product's `copy` job through `backend/scripts/copy_in.py` first. Each child runs in a process
 group of its own, so Ctrl-C reaches only the launcher, which stops Vite's group, then the sidecar (it closes its
 engine); a second Ctrl-C ends the sidecar at once (an unfinished save is undone at its next start, INV-32).
@@ -55,6 +58,7 @@ import queue
 import re
 import shutil
 import signal
+import socket
 import subprocess
 import sys
 import threading
@@ -80,6 +84,7 @@ DEFAULT_APP_DIR = "~/.finzytrack-dev"
 SIDECAR_TOKEN_VAR = harness.TOKEN_VAR  # the sidecar's (`--shell-token-env`), removed from its environment at start
 VITE_TOKEN_VAR = "FT_DEV_SHELL_TOKEN"  # frontend/scripts/dev-launch.mjs TOKEN_VAR (a test keeps them equal)
 VITE_PORT_VAR = "FT_DEV_SIDECAR_PORT"  # frontend/scripts/dev-launch.mjs PORT_VAR
+VITE_UI_PORT_VAR = "FT_DEV_VITE_PORT"  # frontend/scripts/dev-launch.mjs UI_PORT_VAR (S0253)
 VITE_READY = re.compile(r"FT_VITE_READY (\{[^\n]*\})\n?")
 START_TIMEOUT_S = 120.0  # a hang detector for a start that normally takes seconds (the harness's own margin)
 GRACE_S = 15.0  # Vite's group, after SIGTERM, before SIGKILL
@@ -164,12 +169,22 @@ def copy_in_argv(plan: Plan) -> list[str]:
             "--app-cache", str(plan.app_cache), "--engine-venv", str(harness.ENGINE_VENV)]
 
 
-def sidecar_argv(plan: Plan) -> list[str]:
-    """The harness's command (port 0, the token's variable by name) on the owner's folders, with the real clock."""
+def sidecar_argv(plan: Plan, page_port: int) -> list[str]:
+    """The harness's command (port 0, the token's variable by name) on the owner's folders, with the real clock, and
+    the page's origin, which the change links are made under (`--ui-origin`, S0253)."""
     return [str(harness.backend_python()), "-I", "-B", "-m", "app.main",
             "--app-local-data", str(plan.app_local_data), "--app-cache", str(plan.app_cache),
             "--workspace", str(plan.workspace), "--port", "0", "--engine-venv", str(harness.ENGINE_VENV),
-            "--shell-token-env", SIDECAR_TOKEN_VAR]
+            "--shell-token-env", SIDECAR_TOKEN_VAR, "--ui-origin", page_url(page_port).removesuffix("/")]
+
+
+def free_port() -> int:
+    """A loopback port the system picks for the page (S0253): Vite must listen on a port the sidecar is told at its
+    start. Stated limit: another program could take it between this close and Vite's listen; Vite then refuses to
+    start (`strictPort`) and the launcher stops, naming Vite."""
+    with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as s:
+        s.bind((harness.LOOPBACK, 0))
+        return harness.check_port(s.getsockname()[1])
 
 
 def sidecar_env(token: str) -> dict[str, str]:
@@ -183,8 +198,8 @@ def vite_argv() -> list[str]:
     return [node, str(VITE)]
 
 
-def vite_env(token: str, sidecar_port: int) -> dict[str, str]:
-    return {**_clean_env(), VITE_TOKEN_VAR: token, VITE_PORT_VAR: str(sidecar_port)}
+def vite_env(token: str, sidecar_port: int, page_port: int) -> dict[str, str]:
+    return {**_clean_env(), VITE_TOKEN_VAR: token, VITE_PORT_VAR: str(sidecar_port), VITE_UI_PORT_VAR: str(page_port)}
 
 
 def page_url(port: int) -> str:
@@ -391,19 +406,22 @@ def run(plan: Plan, out: TextIO = sys.stdout, open_browser: Any = webbrowser.ope
     plan.app_local_data.parent.mkdir(parents=True, exist_ok=True)  # the sidecar makes the folder itself (S0100)
     plan.app_cache.mkdir(parents=True, exist_ok=True)
     token = harness.new_token()
+    page_port = free_port()
     kids: dict[str, subprocess.Popen[str]] = {}
     note = PREFIX + "stopped\n"
     code = 0
     try:
         try:
-            sidecar = spawn_into(kids, "sidecar", sidecar_argv(plan), cwd=BACKEND, env=sidecar_env(token),
+            sidecar = spawn_into(kids, "sidecar", sidecar_argv(plan, page_port), cwd=BACKEND, env=sidecar_env(token),
                                               stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.PIPE)
             Pump(sidecar, sidecar.stderr, out)
             port, version = harness.read_handshake(sidecar, timeout=START_TIMEOUT_S)
             harness.probe(port, version, token)
-            vite = spawn_into(kids, "vite", vite_argv(), cwd=FRONTEND, env=vite_env(token, port), stdin=subprocess.DEVNULL,
-                                        stdout=subprocess.PIPE, stderr=subprocess.STDOUT)
+            vite = spawn_into(kids, "vite", vite_argv(), cwd=FRONTEND, env=vite_env(token, port, page_port),
+                              stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.STDOUT)
             vite_port = Pump(vite, vite.stdout, out, VITE_READY).port(START_TIMEOUT_S)
+            if vite_port != page_port:  # `strictPort` makes this a bug of ours: links would name another page
+                raise Refused(f"Vite listens on port {vite_port}, not on {page_port} as the backend was told")
             harness.probe(vite_port, version, token)  # the same answer through Vite's proxy
             url = page_url(vite_port)
             say(out, f"{PREFIX}Finzytrack v0.4 is running at {url} (backend on port {port}). Press Ctrl-C to stop.\n")

@@ -63,7 +63,7 @@ from app.platform.errors import (
 )
 from app.platform.plans import NO_BINDING, Binding, PlanCaller
 from app.workspaces.access import WorkspaceKey
-from app.workspaces.applies import Applied, ChangeStatus, Listed
+from app.workspaces.applies import Applied, ChangeStatus, Listed, change_link
 from app.workspaces.open_record import OpenedLedger
 from app.workspaces.writes import Guard, Previewed
 
@@ -109,6 +109,11 @@ class Applies(Protocol):
     def set_aside(self, key: str) -> int | DomainError: ...
 
     def set_aside_count(self, key: str) -> int | None: ...
+
+    @property
+    def ui_origin(self) -> str | None:
+        """The window's origin the change links are made under (S0253; None: no link)."""
+        ...
 
 
 class Registered(Protocol):
@@ -285,6 +290,13 @@ class WorkspaceContainer:
         if self.ledger is None or self.applies is None:
             raise NoOpenedLedger(self.key)
         return self.applies.apply(self.key, self.ledger, plan_id, preview_hash, acknowledged, applier)
+
+    def change_link(self, change_id: str) -> str | None:
+        """The change's address in the window (`app.workspaces.applies.change_link`; S0253, D9), or None when the
+        sidecar was told no UI origin."""
+        if self.applies is None:
+            raise NoOpenedLedger(self.key)
+        return change_link(self.applies.ui_origin, self.key, change_id)
 
     def change(self, change_id: str) -> ChangeStatus | DomainError:
         """A change's status in this workspace's trail, or `CHANGE_NOT_FOUND` (S0238; blocking file reads: a worker

@@ -92,6 +92,7 @@ class FakeApplies:
     set_aside_answer: int | DomainError = 0
     set_aside_asked: list[str] = field(default_factory=lambda: [])
     count: int | None = 0
+    ui_origin: str | None = None
 
     def apply(  # pragma: no cover (not asked here)
         self,

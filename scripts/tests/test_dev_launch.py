@@ -11,6 +11,7 @@ from __future__ import annotations
 import io
 import os
 import signal
+import socket
 import subprocess
 import sys
 import tempfile
@@ -239,20 +240,23 @@ class TokenTest(unittest.TestCase):
     def test_no_command_line_holds_the_token(self) -> None:
         token = "t" * 43
         plan = self.plan()
-        for argv in (dev_launch.sidecar_argv(plan), dev_launch.copy_in_argv(plan)):
+        for argv in (dev_launch.sidecar_argv(plan, 51234), dev_launch.copy_in_argv(plan)):
             self.assertNotIn(token, " ".join(argv))
-        self.assertIn("--port", dev_launch.sidecar_argv(plan))
-        self.assertEqual(dev_launch.sidecar_argv(plan)[dev_launch.sidecar_argv(plan).index("--port") + 1], "0")
+        side = dev_launch.sidecar_argv(plan, 51234)
+        self.assertIn("--port", side)
+        self.assertEqual(side[side.index("--port") + 1], "0")
 
     def test_each_environment_holds_only_its_own_variable_and_nothing_inherits_one(self) -> None:
         token = "t" * 43
         with mock.patch.dict(os.environ, {"FT_SHELL_TOKEN": "x" * 43, "FT_DEV_SHELL_TOKEN": "y" * 43,
                                           "FT_DEV_SIDECAR_PORT": "1"}):
-            side, vite, plain = dev_launch.sidecar_env(token), dev_launch.vite_env(token, 43123), dev_launch._clean_env()
+            side, vite, plain = (
+                dev_launch.sidecar_env(token), dev_launch.vite_env(token, 43123, 51234), dev_launch._clean_env())
         self.assertEqual([k for k, v in side.items() if token in v], ["FT_SHELL_TOKEN"])
         self.assertEqual([k for k, v in vite.items() if token in v], ["FT_DEV_SHELL_TOKEN"])
         self.assertEqual(vite["FT_DEV_SIDECAR_PORT"], "43123")
-        self.assertFalse({"FT_SHELL_TOKEN", "FT_DEV_SHELL_TOKEN", "FT_DEV_SIDECAR_PORT"} & set(plain))
+        self.assertEqual(vite["FT_DEV_VITE_PORT"], "51234")
+        self.assertFalse({"FT_SHELL_TOKEN", "FT_DEV_SHELL_TOKEN", "FT_DEV_SIDECAR_PORT", "FT_DEV_VITE_PORT"} & set(plain))
         self.assertNotIn("FT_DEV_SHELL_TOKEN", side)
         self.assertNotIn("FT_SHELL_TOKEN", vite)
 
@@ -260,7 +264,23 @@ class TokenTest(unittest.TestCase):
         plugin = (REPO / "frontend" / "scripts" / "dev-launch.mjs").read_text(encoding="utf-8")
         self.assertIn(f"export const TOKEN_VAR = '{dev_launch.VITE_TOKEN_VAR}'", plugin)
         self.assertIn(f"export const PORT_VAR = '{dev_launch.VITE_PORT_VAR}'", plugin)
+        self.assertIn(f"export const UI_PORT_VAR = '{dev_launch.VITE_UI_PORT_VAR}'", plugin)
         self.assertEqual(dev_launch.SIDECAR_TOKEN_VAR, "FT_SHELL_TOKEN")
+
+    def test_the_sidecar_is_told_the_pages_origin_s0253(self) -> None:
+        """BL-0411: the change links an apply answers are made under the page's origin, `--ui-origin`."""
+        side = dev_launch.sidecar_argv(self.plan(), 51234)
+        self.assertEqual(side[side.index("--ui-origin") + 1], "http://127.0.0.1:51234")
+        self.assertEqual(dev_launch.page_url(51234), side[side.index("--ui-origin") + 1] + "/")
+        with self.assertRaises(dev_launch.Refused):
+            dev_launch.sidecar_argv(self.plan(), 8001)
+
+    def test_the_pages_port_is_picked_by_the_system_on_loopback_and_free_s0253(self) -> None:
+        port = dev_launch.free_port()
+        self.assertGreater(port, 1024)
+        self.assertNotEqual(port, 8001)
+        with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as s:
+            s.bind(("127.0.0.1", port))  # nothing holds it: Vite can listen on it
 
     def test_the_page_address_is_loopback_with_no_token_and_never_the_owners_port(self) -> None:
         self.assertEqual(dev_launch.page_url(51234), "http://127.0.0.1:51234/")
@@ -344,11 +364,42 @@ class ProcessTest(unittest.TestCase):
                 mock.patch.object(dev_launch.harness, "read_handshake", return_value=(43123, "v")), \
                 mock.patch.object(dev_launch.harness, "probe"), \
                 mock.patch.object(dev_launch.Pump, "port", return_value=43124), \
+                mock.patch.object(dev_launch, "free_port", return_value=43124), \
                 mock.patch.object(dev_launch, "vite_argv", return_value=["node"]):
             plan = dev_launch.Plan(Path(tmp) / "ws", None, Path(tmp) / "a" / "d", Path(tmp) / "a" / "c", browser=False)
             threading.Timer(0.5, lambda: os.killpg(started[1].pid, signal.SIGKILL)).start()
             self.assertEqual(dev_launch.run(plan, out=out), 1)
         self.assertIn("Vite stopped by itself", out.getvalue())
+        self.assertTrue(all(p.poll() is not None for p in started))
+        for p in started:
+            assert p.stdout is not None
+            p.stdout.close()
+
+
+    def test_a_vite_on_another_port_than_the_sidecar_was_told_is_refused_and_both_stop_s0253(self) -> None:
+        """The links the sidecar makes must name the page: a Vite listening elsewhere is refused, never served."""
+        started: list[subprocess.Popen[str]] = []
+        real_spawn = dev_launch.spawn
+        told: list[list[str]] = []
+
+        def spawn(argv: list[str], **kwargs: object) -> subprocess.Popen[str]:
+            told.append(argv)
+            proc = real_spawn([sys.executable, "-c", "import time; time.sleep(600)"], stdout=subprocess.PIPE)
+            self.addCleanup(reap_group, proc)
+            started.append(proc)
+            return proc
+
+        with tempfile.TemporaryDirectory() as tmp, \
+                mock.patch.object(dev_launch, "spawn", spawn), \
+                mock.patch.object(dev_launch.harness, "read_handshake", return_value=(43123, "v")), \
+                mock.patch.object(dev_launch.harness, "probe"), \
+                mock.patch.object(dev_launch.Pump, "port", return_value=43125), \
+                mock.patch.object(dev_launch, "free_port", return_value=43124), \
+                mock.patch.object(dev_launch, "vite_argv", return_value=["node"]):
+            plan = dev_launch.Plan(Path(tmp) / "ws", None, Path(tmp) / "a" / "d", Path(tmp) / "a" / "c", browser=False)
+            with self.assertRaises(dev_launch.Refused):
+                dev_launch.run(plan, out=io.StringIO())
+        self.assertEqual(told[0][told[0].index("--ui-origin") + 1], "http://127.0.0.1:43124")
         self.assertTrue(all(p.poll() is not None for p in started))
         for p in started:
             assert p.stdout is not None
@@ -402,6 +453,7 @@ class SecondInterruptTest(unittest.TestCase):
                 mock.patch.object(dev_launch.harness, "read_handshake", return_value=(43123, "v")), \
                 mock.patch.object(dev_launch.harness, "probe"), \
                 mock.patch.object(dev_launch.Pump, "port", return_value=43124), \
+                mock.patch.object(dev_launch, "free_port", return_value=43124), \
                 mock.patch.object(dev_launch, "vite_argv", return_value=["node"]), \
                 mock.patch.object(dev_launch, "watch", side_effect=KeyboardInterrupt):
             plan = dev_launch.Plan(Path(tmp) / "ws", None, Path(tmp) / "a" / "d", Path(tmp) / "a" / "c", browser=False)

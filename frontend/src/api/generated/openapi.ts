@@ -181,7 +181,7 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** Apply a plan a propose tool made, naming its plan_id and preview_hash, and the keys of its new ledger errors to save anyway. Every applied change is recorded with its reason in Finzytrack's activity list. */
+        /** Apply a plan a propose tool made, naming its plan_id and preview_hash, and the keys of its new ledger errors to save anyway. Every applied change is recorded with its reason in Finzytrack's activity list. Answers the change's id, its status and a link to it in Finzytrack; a status of queued or pending means the save is still running: call changes_get until it settles. */
         post: operations["changes_apply"];
         delete?: never;
         options?: never;
@@ -858,11 +858,15 @@ export interface components {
         AppPhase: "RECOVERING" | "APP_CONFIG_INVALID" | "NEWER_APP_STATE" | "APP_CONFIG_UNREADABLE" | "NO_WORKSPACE" | "APP_READY";
         /**
          * Applied
-         * @description The apply's answer: the change's id (its address in the activity trail) and its status.
+         * @description The apply's answer: the change's id (its address in the activity trail), its status, and its link in the window
+         *     (`<ui origin>/w/<workspace key>/activity/<change id>`; null when Finzytrack was started without the window's
+         *     origin).
          */
         Applied: {
             /** Change Id */
             change_id: string;
+            /** Link */
+            link: string | null;
             /**
              * Status
              * @enum {string}
@@ -4652,7 +4656,7 @@ export interface operations {
                 meta_key?: string | null;
                 meta_value?: string | null;
                 /** @description true: only the transactions Beancount reports as not balancing (true only). */
-                unbalanced?: boolean | null;
+                unbalanced?: true | null;
                 sort?: "date" | "amount" | "payee";
                 direction?: "asc" | "desc";
             };
@@ -4709,7 +4713,7 @@ export interface operations {
                 meta_key?: string | null;
                 meta_value?: string | null;
                 /** @description true: only the transactions Beancount reports as not balancing (true only). */
-                unbalanced?: boolean | null;
+                unbalanced?: true | null;
             };
             header?: never;
             path: {

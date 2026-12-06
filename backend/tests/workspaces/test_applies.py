@@ -59,6 +59,8 @@ from app.workspaces.applies import (
 )
 from app.workspaces.open_record import OpenedLedger
 from app.workspaces.writes import CopyMark, Guard, Previewed, submit_preview
+from tests.platform.fake_job_engine import BLOCK, Gated
+from tests.platform.test_rebuild_job import loaded
 from tests.platform.test_trail import pending
 from tests.platform.trail_faults import trail_with, unreadable
 from tests.workspaces.test_writes import (
@@ -1594,3 +1596,206 @@ def test_the_byte_bound_trims_at_the_first_save_too(rig: ApplyRig) -> None:
     rig.applies = dataclasses.replace(rig.applies, trail_policy=TrailPolicy(max_bytes=250))
     saved(rig)
     assert rig.trail.trims == [((old[0],), True)]
+
+
+# -- S0253 (BL-0411): an AI caller's apply waits at most `MCP_WAIT`, then answers the change's status ------------------
+
+WAIT = 0.2  # a short `MCP_WAIT` for the tests (the product's is 25 s)
+
+
+def waiting(rig: ApplyRig, wait: float = WAIT) -> None:
+    rig.applies = dataclasses.replace(rig.applies, agent_wait=wait)
+
+
+def queue_blocked(rig: ApplyRig) -> None:
+    """A job ahead of the save holds the queue until `rig.engine.release()`."""
+    busy = JobSpec(kind="bql", workspace=W1, waited_for=True, confirmed=False, owner="user")
+    blocker = rig.jobs.submit(busy, lambda ctx: WorkResult(ctx.call("block", {})))
+    assert isinstance(blocker, JobTicket)
+    threading_wait(lambda: "block" in [op for _, op in rig.engine.calls])
+
+
+def test_the_wait_is_the_specs_25_seconds_by_default(rig: ApplyRig) -> None:
+    assert rig.applies.agent_wait == 25.0
+    assert applies_module.MCP_WAIT_S == 25.0
+
+
+def test_an_agents_apply_still_queued_after_the_wait_answers_queued_and_the_save_goes_on(rig: ApplyRig) -> None:
+    waiting(rig)
+    p = rig.propose()
+    queue_blocked(rig)
+    out = rig.apply(p, applier=AGENT)
+    assert isinstance(out, Applied), out
+    assert out.status == "queued"
+    assert rig.saves() == 0
+    assert known(rig.applies, out.change_id).status == "queued"
+    rig.script_saved()
+    rig.engine.release()
+    threading_wait(lambda: known(rig.applies, out.change_id).status == "applied")
+    assert rig.saves() == 1
+    assert rig.trail.outcomes[out.change_id].status == "applied"
+    assert rig.apply(p, applier=AGENT) == Applied(out.change_id, "applied")  # the repeat reads it (T1)
+
+
+def test_an_agents_apply_whose_save_runs_past_the_wait_answers_pending(rig: ApplyRig) -> None:
+    waiting(rig, 2.0)  # the job reaches its save in far less; the save is held, so the answer is the early one
+    p = rig.propose()
+    rig.engine.scripted["save"].extend([BLOCK, Gated(SAVED)])
+    rig.engine.scripted["rebuild"].append(loaded())
+    out = rig.apply(p, applier=AGENT)
+    assert isinstance(out, Applied), out
+    assert out.status == "pending"
+    assert out.change_id in rig.trail.pending  # the record is written before the save (unchanged)
+    rig.engine.release("save")
+    threading_wait(lambda: known(rig.applies, out.change_id).status == "applied")
+    assert rig.saves() == 1
+
+
+def test_an_agents_apply_that_ends_inside_the_wait_answers_its_outcome(rig: ApplyRig) -> None:
+    waiting(rig, DEADLINE)
+    p = rig.propose()
+    rig.script_saved()
+    out = rig.apply(p, applier=AGENT)
+    assert isinstance(out, Applied), out
+    assert out.status == "applied"
+
+
+def test_an_agents_apply_refused_inside_the_wait_answers_the_refusal(rig: ApplyRig) -> None:
+    waiting(rig, DEADLINE)
+    p = rig.propose()
+    rig.generation = 4  # the published generation moved since the preview: refused in the job
+    assert code(rig.apply(p, applier=AGENT)) == ErrorCode.PREVIEW_STALE
+
+
+def test_the_window_waits_for_the_save_whatever_the_agents_wait(rig: ApplyRig) -> None:
+    waiting(rig, 0.01)
+    p = rig.propose()
+    rig.engine.scripted["save"].extend([BLOCK, Gated(SAVED)])
+    rig.engine.scripted["rebuild"].append(loaded())
+    answers: list[Applied | DomainError] = []
+    worker = threading.Thread(target=lambda: answers.append(rig.apply(p, applier=WINDOW)))
+    worker.start()
+    threading_wait(lambda: "save" in [op for _, op in rig.engine.calls])
+    worker.join(WAIT * 3)
+    assert worker.is_alive()  # no early answer for the window
+    assert answers == []
+    rig.engine.release("save")
+    worker.join(DEADLINE)
+    assert len(answers) == 1
+    answer = answers[0]
+    assert isinstance(answer, Applied)
+    assert answer.status == "applied"
+
+
+def test_the_assistant_waits_as_an_agent_does(rig: ApplyRig) -> None:
+    waiting(rig)
+    p = rig.propose()
+    queue_blocked(rig)
+    out = rig.apply(p, applier=PlanCaller("assistant"))
+    assert isinstance(out, Applied), out
+    assert out.status == "queued"
+    rig.script_saved()
+    rig.engine.release()
+    threading_wait(lambda: known(rig.applies, out.change_id).status == "applied")
+
+
+def test_a_job_that_never_starts_after_the_answer_is_not_applied_and_frees_the_plan(
+    rig: ApplyRig, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Must-not-pass: the change told `queued` stays `queued` (or turns "not found") once its job is cancelled before
+    it starts; it saved nothing, so it is `not_applied` with the cancel's code, and the plan may be applied again."""
+    waiting(rig)
+    p = rig.propose()
+    queue_blocked(rig)
+    tickets: list[JobTicket] = []
+    real = rig.jobs.submit
+
+    def submit(spec: JobSpec, work: Any) -> Any:
+        t = real(spec, work)
+        if isinstance(t, JobTicket) and spec.kind == "save":
+            tickets.append(t)
+        return t
+
+    monkeypatch.setattr(rig.jobs, "submit", submit)
+    out = rig.apply(p, applier=AGENT)
+    assert isinstance(out, Applied), out
+    assert out.status == "queued"
+    assert rig.jobs.cancel(tickets[0].id) == "cancelled"
+    threading_wait(lambda: known(rig.applies, out.change_id).status != "queued")
+    s = known(rig.applies, out.change_id)
+    assert (s.status, s.code) == ("not_applied", ErrorCode.JOB_CANCELLED)
+    assert rig.plans.change_of(W1, p.plan_id) is None  # the claim is let go
+    assert rig.plans.find(W1, p.plan_id) is not None
+    assert rig.trail.pending == {}
+    rig.engine.release()
+    rig.script_saved()
+    again = rig.apply(p, applier=AGENT)
+    assert isinstance(again, Applied)
+    assert again.change_id != out.change_id
+    threading_wait(lambda: known(rig.applies, again.change_id).status == "applied")
+    assert rig.saves() == 1
+
+
+def test_a_job_the_window_saw_never_start_is_not_applied_too(rig: ApplyRig, monkeypatch: pytest.MonkeyPatch) -> None:
+    """One rule for both paths (S0253, Decisions): the change of a job that never started ends `not_applied` with its
+    code, and its plan is freed."""
+    p = rig.propose()
+    queue_blocked(rig)
+    tickets: list[JobTicket] = []
+    real = rig.jobs.submit
+
+    def submit(spec: JobSpec, work: Any) -> Any:
+        t = real(spec, work)
+        if isinstance(t, JobTicket) and spec.kind == "save":
+            tickets.append(t)
+        return t
+
+    monkeypatch.setattr(rig.jobs, "submit", submit)
+    answers: list[Applied | DomainError] = []
+    worker = threading.Thread(target=lambda: answers.append(rig.apply(p)))
+    worker.start()
+    threading_wait(lambda: bool(tickets))
+    change_id, _ = rig.plans.change_of(W1, p.plan_id) or ("", "")
+    assert rig.jobs.cancel(tickets[0].id) == "cancelled"
+    worker.join(DEADLINE)
+    assert [code(a) for a in answers] == [ErrorCode.JOB_CANCELLED]
+    s = known(rig.applies, change_id)
+    assert (s.status, s.code) == ("not_applied", ErrorCode.JOB_CANCELLED)
+    assert rig.plans.change_of(W1, p.plan_id) is None
+    rig.engine.release()
+
+
+@pytest.mark.parametrize(
+    ("origin", "link"),
+    [
+        (None, None),
+        ("http://127.0.0.1:51234", f"http://127.0.0.1:51234/w/{W1}/activity/{uuid_like(1)}"),
+    ],
+)
+def test_the_link_is_the_changes_address_under_the_ui_origin(
+    rig: ApplyRig, origin: str | None, link: str | None
+) -> None:
+    rig.applies = dataclasses.replace(rig.applies, ui_origin=origin)
+    assert applies_module.change_link(rig.applies.ui_origin, W1, uuid_like(1)) == link
+
+
+def test_only_a_change_whose_job_never_started_is_ended_not_applied() -> None:
+    """Must-not-pass (S0253, the self-mutation's survivor): a change whose work started, or whose pending record is
+    written, may have saved; `end_if_queued` never ends it `not_applied` (its work records what happened)."""
+    memory = ChangeMemory()
+    memory.queued(W1, "c-started")
+    assert memory.start(W1, "c-started")
+    assert not memory.end_if_queued(W1, "c-started", ErrorCode.JOB_CANCELLED)
+    assert memory.get(W1, "c-started") == ("started", None, None)
+    memory.recorded(W1, "c-started")
+    assert not memory.end_if_queued(W1, "c-started", ErrorCode.JOB_CANCELLED)
+    assert memory.get(W1, "c-started") == ("pending", None, None)
+    memory.end(W1, "c-started", "applied", None)
+    assert not memory.end_if_queued(W1, "c-started", ErrorCode.JOB_CANCELLED)
+    assert memory.get(W1, "c-started") == ("ended", "applied", None)
+    assert not memory.end_if_queued(W1, "c-unknown", ErrorCode.JOB_CANCELLED)
+    assert memory.get(W1, "c-unknown") is None
+    memory.queued(W1, "c-queued")
+    assert memory.end_if_queued(W1, "c-queued", ErrorCode.JOB_CANCELLED)
+    assert memory.get(W1, "c-queued") == ("ended", "not_applied", ErrorCode.JOB_CANCELLED)
+    assert not memory.start(W1, "c-queued")  # its job, were it to run after all, does nothing

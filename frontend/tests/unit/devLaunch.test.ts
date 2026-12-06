@@ -8,12 +8,12 @@ import { runInNewContext } from 'node:vm'
 
 import { describe, expect, it } from 'vitest'
 
-import { devLaunch, PORT_VAR, TOKEN_VAR } from '../../scripts/dev-launch.mjs'
+import { devLaunch, PORT_VAR, TOKEN_VAR, UI_PORT_VAR } from '../../scripts/dev-launch.mjs'
 
 const TOKEN = 'A'.repeat(20) + '_b-c'.repeat(6) // 44 characters of base64url, as secrets.token_urlsafe(32) gives
 
 function env(extra: Record<string, string> = {}): Record<string, string | undefined> {
-  return { [PORT_VAR]: '43123', [TOKEN_VAR]: TOKEN, ...extra }
+  return { [PORT_VAR]: '43123', [TOKEN_VAR]: TOKEN, [UI_PORT_VAR]: '51234', ...extra }
 }
 
 type Hook = (...args: unknown[]) => unknown
@@ -62,7 +62,7 @@ describe('[S0216] the dev launcher plugin', () => {
     }
     const server = config.server
     expect(server['host']).toBe('127.0.0.1')
-    expect(server['port']).toBe(0)
+    expect(server['port']).toBe(51234) // the launcher's choice, told to the sidecar as its UI origin (S0253)
     expect(server['strictPort']).toBe(true)
     expect(server['cors']).toBe(false)
     expect(server['open']).toBe(false)
@@ -111,6 +111,15 @@ describe('[S0216] the dev launcher plugin', () => {
     for (const bad of ['0', '8001', '1023', '65536', 'x', '43123 ', '-1']) {
       expect(() => devLaunch(env({ [PORT_VAR]: bad })), bad).toThrow(/not the sidecar's port/)
     }
+  })
+
+  it('[S0253] listens on the port the launcher chose, and refuses one that is not a port it chooses', () => {
+    for (const bad of ['0', '8001', '1023', '65536', 'x', '51234 ', '-1', '']) {
+      expect(() => devLaunch(env({ [UI_PORT_VAR]: bad })), bad).toThrow(/not the page's port/)
+    }
+    const e = env()
+    Reflect.deleteProperty(e, UI_PORT_VAR)
+    expect(() => devLaunch(e)).toThrow(/not the page's port/)
   })
 
   it('prints a ready line with its own port once it listens, and nothing else', () => {

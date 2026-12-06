@@ -1,12 +1,16 @@
 """The composition root and main sidecar entry (ARCHITECTURE.md §2.2 `main.py`, §5 the shell interface).
 
     python -m app.main --app-local-data DIR --app-cache DIR --shell-token-env NAME [--port N] [--workspace PATH]
-                       [--frozen-clock ISO] [--engine-venv DIR] [--session-id ID]
+                       [--frozen-clock ISO] [--engine-venv DIR] [--session-id ID] [--ui-origin ORIGIN]
 
 It binds a free loopback port (`--port 0`), listening, and prints one handshake line,
 `FT_READY {"port":…,"version":…}`, on stdout; a connection made right after it is queued until the server runs.
 `--frozen-clock` (an instant with its UTC offset) is test-only: the acceptance harness freezes the backend's clock
 through it (S0030; review:27 §1(d)), since the CLI is the one channel between a parent and the sidecar.
+`--ui-origin` (S0253, BL-0411; shared-layer §2.4 item 4) is the window's origin, which `changes.apply`'s `link` is made
+under: `http` or `https`, a loopback host (`127.0.0.1`, `localhost`, `[::1]`) and an optional port, nothing more
+(`_ui_origin`), so a link handed to an agent never names another machine; without it the link is null. The dev
+launcher passes it (`scripts/dev_launch.py`).
 
 **Who may call** (S0194, BL-0115; ADR-0040 amendment of 2026-11-30): `--shell-token-env NAME` names the environment
 variable that holds the shell's token. It is read first, before anything is written, and removed from this process's
@@ -76,6 +80,7 @@ import contextlib
 import errno
 import json
 import os
+import re
 import secrets
 import signal
 import socket
@@ -168,6 +173,7 @@ class Args:
     engine_venv: Path | None
     session_id: str | None
     shell_token_env: str | None = None  # the variable's name, never the token (S0194)
+    ui_origin: str | None = None  # the window's origin, without its slash (S0253; `_ui_origin`)
 
 
 @dataclass(frozen=True, slots=True)
@@ -281,6 +287,19 @@ def _instant(text: str) -> datetime:
     return at
 
 
+UI_ORIGIN: Final = re.compile(r"(https?)://(127\.0\.0\.1|localhost|\[::1\])(?::([1-9][0-9]{0,4}))?/?")
+
+
+def _ui_origin(text: str) -> str:
+    """The window's origin (S0253): exactly `http` or `https`, a loopback host, an optional port 1-65535 with no
+    leading zero and an optional `/`; lower case; no user info, path, query or fragment. Kept without the slash."""
+    m = UI_ORIGIN.fullmatch(text)
+    if m is None or (m.group(3) is not None and int(m.group(3)) > 65535):
+        msg = f"{text!r} is not the window's origin on this machine (http://127.0.0.1:<port>)"
+        raise argparse.ArgumentTypeError(msg)
+    return text.removesuffix("/")
+
+
 def _session_id(text: str) -> str:
     if not valid_session_id(text):
         msg = f"{text!r} is not a session id (8 to 64 letters, digits or hyphens)"
@@ -304,6 +323,9 @@ def parse_args(argv: list[str] | None) -> Args:
         metavar="NAME",
         help="the environment variable holding the shell's token (required to serve)",
     )
+    parser.add_argument(
+        "--ui-origin", type=_ui_origin, help="the window's origin, for the links to changes (http://127.0.0.1:<port>)"
+    )
     ns = parser.parse_args(argv)
     if ns.workspace is not None:
         for flag, folder in (("--app-local-data", ns.app_local_data), ("--app-cache", ns.app_cache)):
@@ -320,6 +342,7 @@ def parse_args(argv: list[str] | None) -> Args:
         ns.engine_venv,
         ns.session_id,
         ns.shell_token_env,
+        ns.ui_origin,
     )
 
 
@@ -397,7 +420,12 @@ def build_user_container(args: Args, folder: AppFolder, log: EventSink, app_vers
     # applies`); no workspace carries a test-copy mark before M3 (`no_mark`): nothing is saved before S-W2's promotion
     changes = ChangeMemory()
     applies = WorkspaceApplies(
-        services, TrailFiles(folder), changes, args.app_local_data.resolve(), args.app_cache.resolve()
+        services,
+        TrailFiles(folder),
+        changes,
+        args.app_local_data.resolve(),
+        args.app_cache.resolve(),
+        ui_origin=args.ui_origin,
     )
     slot = WorkspaceSlot(args.app_cache.resolve(), floors, checks, previews, applies)  # the engine publishes under it
     workspaces = OpenWorkspace(
