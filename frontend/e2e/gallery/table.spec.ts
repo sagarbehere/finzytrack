@@ -1028,7 +1028,11 @@ test.describe('[INV-33] [L9-15] group header rows (S0249)', () => {
       const th = [...document.querySelectorAll('tr.ft-group [role="rowheader"]')].find((e) =>
         e.textContent.startsWith(text),
       )
-      const top = region?.querySelector('thead')?.getBoundingClientRect().bottom ?? 0
+      // the column header's cells are sticky, not its row group (whose box scrolls away): the view starts under them
+      const top = Math.max(
+        region?.getBoundingClientRect().top ?? 0,
+        region?.querySelector('thead th')?.getBoundingClientRect().bottom ?? 0,
+      )
       const r = th?.getBoundingClientRect()
       return r !== undefined && r.top >= top - 1 && r.bottom <= (region?.getBoundingClientRect().bottom ?? 0)
     }, label)
@@ -1049,6 +1053,13 @@ test.describe('[INV-33] [L9-15] group header rows (S0249)', () => {
     expect(await page.evaluate(() => document.activeElement?.closest('tr')?.classList.contains('ft-group'))).toBe(false)
     await page.keyboard.press('ArrowUp')
     await expect.poll(() => focusedN(page)).toBe('3')
+    // ↑ into a group's first block from below: its header comes into view with it (verifier F3)
+    await page.keyboard.press('PageDown')
+    await page.keyboard.press('PageDown')
+    await expect.poll(() => headerInView(page, 'Changed')).toBe(false)
+    for (let i = 0; i < 100 && (await focusedN(page)) !== '4'; i++) await page.keyboard.press('ArrowUp')
+    expect(await focusedN(page)).toBe('4')
+    await expect.poll(() => headerInView(page, 'Changed')).toBe(true)
     await page.keyboard.press('End')
     await expect.poll(() => focusedN(page)).toBe('200')
     await expect.poll(() => headerInView(page, 'Removed')).toBe(true)

@@ -2269,6 +2269,19 @@ describe('S0249: the card layout under a width (D7, EP-31, board 3)', () => {
     expect(wrapper.find('thead').exists()).toBe(true)
   })
 
+  it('a region not laid out yet (width 0) stays a table, whatever the limit (verifier F3)', async () => {
+    const stub = Object.getOwnPropertyDescriptor(HTMLElement.prototype, 'offsetWidth')
+    Object.defineProperty(HTMLElement.prototype, 'offsetWidth', { configurable: true, get: () => 0 })
+    try {
+      const { wrapper } = mountTable({ cards: CARDS, blocks: makeBlocks(20) })
+      await settle()
+      expect(cards(wrapper)).toHaveLength(0)
+      expect(wrapper.find('thead').exists()).toBe(true)
+    } finally {
+      if (stub) Object.defineProperty(HTMLElement.prototype, 'offsetWidth', stub)
+    }
+  })
+
   it('the keys in card mode: ↓, Space selects, Enter opens, `.` opens the menu; ↑ on the first card reaches no header', async () => {
     const runs: string[] = []
     const opened: number[] = []

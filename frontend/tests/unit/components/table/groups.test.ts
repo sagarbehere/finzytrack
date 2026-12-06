@@ -83,6 +83,20 @@ describe('groupHeads', () => {
     )
     expect(problems).toEqual(['the group "added" has blocks in two runs (block 3); a group’s blocks must be together'])
   })
+
+  it('must not pass: a block with no group ends a run, so A, none, A is a group in two runs (verifier F3)', () => {
+    const { heads, problems } = groupHeads(
+      blocks([
+        { g: 'added', lines: 1 },
+        { g: null, lines: 1 },
+        { g: 'added', lines: 1 },
+      ]),
+      groupOf,
+      NOUN,
+    )
+    expect(problems).toEqual(['the group "added" has blocks in two runs (block 3); a group’s blocks must be together'])
+    expect(heads.map((h) => h?.text ?? null)).toEqual(['Added · 3', null, 'Added · 3'])
+  })
 })
 
 describe('firstRowIndexes', () => {
