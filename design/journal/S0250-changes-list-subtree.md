@@ -41,3 +41,14 @@
   - The cursor's filters digest now holds `account_match` → `test_a_cursor_of_another_account_or_match_is_a_mismatch[*]`.
 - Self-mutation (`scripts/mutants.py`, plans `s0250/plan.toml` and `plan2.toml` in the session scratchpad; the copy's `backend/src` first on `PYTHONPATH`; the list, activity, subtree, transactions list and totals tests): 9 tried / 8 killed. Survivor `subtree-case-folded` (the exact half of `_under` folding case): the comparison test checks both filters against each other, so a shared mutation passed; test added (`test_the_subtree_is_the_root_and_its_children_only`: the lower-case look-alike is another account). Rerun with a second case mutant on the child half: 2 tried / 2 killed. Final: 11 tried / 11 killed.
 - Population: none claimed.
+
+## Verifier (round 1, head 0ea5bc913e1b22beeef363d0f0abb196aca4f348)
+- PASS WITH FINDINGS: one Low (d); no High or Medium. Risk class Medium, not raised. Ten attacks (prefix look-alikes, `%`/`_`, case, NUL and non-BMP names; 200,000 names through `json_each` in 0.11 s; the lone surrogate fails closed as `INTERNAL`; mirror failure between pin and open is `MIRROR_UNAVAILABLE`; paging and the digest; the shared `_under` refactor, 870 passed in `tests/architecture`, `tests/mirror`, `tests/transactions`; a plain-prefix mutant of `_under` killed by 4 tests; tests fail on the base by construction; renames; generated files).
+- Ruling on the Decisions entry (record names, not the ledger's): **sound**; strictly better for INV-22, the same answer on names the ledger still has; the surrogate limit is accurate.
+
+| ID | Severity | Class | Disposition |
+|---|---|---|---|
+| L1 | Low | d | shared-layer §3.2 said a renamed account's changes are found "under its parent"; that holds only when the parent's name is unchanged (a change saved under `Expenses:Groceries` is not under `Expenses:Food` after a move to `Expenses:Food:Groceries`). Reworded in §3.2 and BL-0414's row: found under the parent its name had when the change was saved. Docs only; no further round. |
+
+## Retro
+- Verifier rounds 1, findings H0/M0/L1 (d), no fix round (Light). Cheaper gate: none; the wording came from the Decisions entry's own rename case stated one step too broadly. Checks fired: generated 0 catch / 0 false positive, invariants 0/0, capabilities 0/0, deferrals 0/0, push gate 0/0.
