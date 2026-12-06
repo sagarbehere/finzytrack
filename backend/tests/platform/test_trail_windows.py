@@ -108,7 +108,7 @@ def test_on_windows_a_junction_at_a_folders_name_is_never_written_or_read_throug
     t = TrailFiles(app)
     with pytest.raises(TrailUnavailableError) as raised:
         t.write_outcome(KEY, OutcomeRecord(CID, AT, "applied", None))
-    assert raised.value.errno_name == "ELOOP"
+    assert raised.value.errno_name == errno.errorcode[errno.ELOOP]  # "WSAELOOP" on Windows: its C runtime's name
     assert t.read(KEY, CID) == TrailRead(Unreadable(), Unreadable())
     assert t.scan(KEY, lambda c: c) == Unreadable()
     assert sorted(p.name for p in elsewhere.rglob("*")) == sorted(["activity", KEY, "activity", pending_name(CID)])
