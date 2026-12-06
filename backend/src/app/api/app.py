@@ -45,11 +45,14 @@ def create_app(
     callers: Callers,
     ops: Registry,
     strict_ops: bool = False,
+    fresh_agents: bool = True,
 ) -> FastAPI:
     """`callers` has no default: an app is never built without saying who may call it (S0194, `app.api.callers`).
     `ops` neither: every operation of the registry is served at its generated route (S0228, `app.api.ops_routes`), and
     an app is never built without saying which (an empty `Registry(())` serves none). `strict_ops` (tests): an
-    operation's undeclared error code raises instead of answering `INTERNAL`."""
+    operation's undeclared error code raises instead of answering `INTERNAL`. `fresh_agents` (S0248, shared-layer §4.5):
+    an agent's ledger read checks the ledger on disk first (`app.mcp.server`); only tests whose workspaces have no
+    engine turn it off."""
     app = FastAPI(
         title="Finzytrack",
         version=version(DISTRIBUTION),
@@ -65,7 +68,9 @@ def create_app(
     chosen = (
         *(product_routers() if routers is None else routers),
         *ops_routers(ops, strict=strict_ops),
-        mcp_router(ops, strict=strict_ops),  # S0232: `POST /mcp`, the agents' route (the agent token only)
+        mcp_router(
+            ops, strict=strict_ops, fresh=fresh_agents
+        ),  # S0232: `POST /mcp`, the agents' route (the agent token only)
     )
     for router in chosen:
         app.include_router(router, responses={"default": default})

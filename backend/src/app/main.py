@@ -102,6 +102,8 @@ from app.boot.sequence import Boot, current_workspace
 from app.boot.switching import Switcher
 from app.changes import operations as changes
 from app.domain.text import UntrustedText
+from app.mcp.bridge import RUN_FILE as BRIDGE_RUN_FILE
+from app.mcp.bridge import RUN_FORMAT, BridgeCommand
 from app.ops.registry import Registry
 from app.platform.adapters.app_files import ReplaceFailedError, remove_app_file, replace_app_file
 from app.platform.adapters.app_folder import AppFolder, AppFolderRefusal
@@ -119,7 +121,7 @@ from app.platform.adapters.engine_lock import engine_lock_path, wait_engine_lock
 from app.platform.adapters.ids import Uuid7Ids
 from app.platform.adapters.instance_lock import InstanceLock, take_instance_lock
 from app.platform.adapters.trail_files import TrailFiles
-from app.platform.agent_access import agents_allowed
+from app.platform.agent_access import AgentSwitch
 from app.platform.clock import Clock, FrozenClock
 from app.platform.engine import EngineEnd
 from app.platform.engine_jobs.quit import Quit
@@ -192,11 +194,12 @@ class UserContainer:
     switch: Switcher  # the switch's shell (S0188)
     quit: Quit  # the quit's actions over the scheduler (S0189)
     listing: WorkspaceLister  # the switcher's list (S0196)
-    agents: bool = False  # "Allow AI agents", read once at the start (S0232; `app.platform.agent_access`)
+    agent_switch: AgentSwitch  # "Allow AI agents": read at the start (S0232), turned by the window (S0248)
+    bridge: BridgeCommand  # how Claude Desktop starts the bridge for this install (S0248)
 
     def agents_allowed(self) -> bool:
-        """Whether the user allows outside agents (S0232; the dispatcher's caller policy)."""
-        return self.agents
+        """Whether the user allows outside agents now (S0232; the dispatcher's caller policy): in memory, no wait."""
+        return self.agent_switch.allowed()
 
     def workspace(self, key: str, /) -> WorkspaceContainer | None:
         return self.slot.workspace(key)
@@ -456,7 +459,8 @@ def build_user_container(args: Args, folder: AppFolder, log: EventSink, app_vers
         switch=switch,
         quit=Quit(jobs),
         listing=WorkspaceLister(registry, workspaces, app_problem),
-        agents=agents_allowed(folder),
+        agent_switch=AgentSwitch.load(folder),
+        bridge=BridgeCommand(sys.executable, os.path.abspath(folder.path)),
     )
 
 
@@ -474,10 +478,11 @@ def take_shell_token(name: str | None, environ: MutableMapping[str, str]) -> str
 
 # -- the MCP run file (S0232; shared-layer §4.2) ---------------------------------------------------------------------
 
-RUN_FILE: Final = "mcp.json"
+RUN_FILE: Final = BRIDGE_RUN_FILE
 """How the MCP bridge finds the running app: `{"format": 1, "port", "token", "pid", "started_at"}` in the app folder,
 mode 0600 (`replace_app_file`), written once the port is bound and before the handshake, removed at the stop. A run
-that ended hard leaves it; the next start replaces it, and the bridge checks `pid` (BL-0392). The token in it is the
+that ended hard leaves it; the next start replaces it, and the bridge checks `pid` and how the file is kept (S0248,
+`app.mcp.bridge.read_run`). The token in it is the
 agent token, admitted only on `POST /mcp` (`app.api.callers`); it is never logged and never in argv (INV-23). Only
 this process writes it (one Finzytrack per app folder, ADR-0062)."""
 
@@ -490,7 +495,13 @@ class RunFile:
     started_at: str
 
     def data(self) -> bytes:
-        record = {"format": 1, "port": self.port, "token": self.token, "pid": self.pid, "started_at": self.started_at}
+        record = {
+            "format": RUN_FORMAT,
+            "port": self.port,
+            "token": self.token,
+            "pid": self.pid,
+            "started_at": self.started_at,
+        }
         return json.dumps(record).encode()
 
 

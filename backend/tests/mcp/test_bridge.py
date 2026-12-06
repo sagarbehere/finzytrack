@@ -1,0 +1,707 @@
+"""The stdio bridge Claude Desktop starts: `python -m app.mcp.bridge --app-local-data DIR` (S0248, BL-0392;
+`design/specs/shared-layer.md` §4.1, §4.2).
+
+Spec: §4.1 ("It reads JSON-RPC lines from stdin and POSTs each one to `http://127.0.0.1:<port>/mcp`, concurrently, one
+thread per request. A slow apply never blocks a read, ids are preserved, and responses may arrive out of order"; "It
+remembers `clientInfo` from `initialize` and sends it on every request as `X-FT-Client`"), §4.2 ("`mcp.json = {format:
+1, port, token, pid, started_at}`, mode 0600"; "A stale `pid` or a refused connect gives the tool error 'Finzytrack is
+not running. Open it and try again.'"; "The bridge never starts the app (ADR-0062)"; the token "never logged",
+INV-23), ADR-0040 ("the token keeps out ... other users": a run file another user could plant or read is never
+trusted), INV-10 (a bounded line, bounded threads), the brief's mechanism question 1 (the run file read for every
+request; a token rotated between the read and the post is retried once). The app is a fake `/mcp` server on a loopback
+port of the test's own (INV-24: no real MCP client, no real app); each refusal sits beside the request that must pass
+(EP-29).
+"""
+
+from __future__ import annotations
+
+import ast
+import io
+import json
+import os
+import socket
+import subprocess
+import sys
+import threading
+from collections.abc import Callable, Iterator
+from dataclasses import dataclass, field
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from pathlib import Path
+from typing import Any, cast, override
+
+import pytest
+
+from app.mcp import bridge
+from app.mcp.bridge import MAX_LINE, NOT_RUNNING, RUN_FILE, Bridge, read_run
+
+TOKEN = "bridge-test-token-" + "a" * 30
+OTHER_TOKEN = "bridge-test-token-" + "b" * 30
+POSIX = os.name == "posix"
+WAIT = 30.0
+
+
+type Respond = Callable[[dict[str, Any], dict[str, str]], tuple[int, bytes]]
+
+
+def echo(message: dict[str, Any], headers: dict[str, str]) -> tuple[int, bytes]:
+    return 200, json.dumps({"jsonrpc": "2.0", "id": message["id"], "result": {"echo": message["method"]}}).encode()
+
+
+@dataclass
+class FakeApp:
+    """A fake Finzytrack: `POST /mcp` on a loopback port, recording every request (its headers and body)."""
+
+    respond: Respond = echo
+    seen: list[tuple[str, dict[str, str], dict[str, Any]]] = field(default_factory=lambda: [])
+    server: ThreadingHTTPServer | None = None
+
+    def start(self) -> int:
+        app = self
+
+        class Handler(BaseHTTPRequestHandler):
+            def do_POST(self) -> None:
+                length = int(self.headers.get("content-length", "0"))
+                message = cast("dict[str, Any]", json.loads(self.rfile.read(length)))
+                headers = {k.lower(): v for k, v in self.headers.items()}
+                app.seen.append((self.path, headers, message))
+                status, answer = app.respond(message, headers)
+                self.send_response(status)
+                self.send_header("content-length", str(len(answer)))
+                self.end_headers()
+                self.wfile.write(answer)
+
+            @override
+            def log_message(self, format: str, *args: Any) -> None:
+                pass
+
+        self.server = ThreadingHTTPServer(("127.0.0.1", 0), Handler)
+        self.server.daemon_threads = True
+        threading.Thread(target=self.server.serve_forever, daemon=True).start()
+        return int(self.server.server_address[1])
+
+    def stop(self) -> None:
+        if self.server is not None:
+            self.server.shutdown()
+            self.server.server_close()
+
+
+@pytest.fixture
+def app() -> Iterator[FakeApp]:
+    fake = FakeApp()
+    yield fake
+    fake.stop()
+
+
+@pytest.fixture
+def folder(tmp_path: Path) -> Path:
+    path = tmp_path / "app-local-data"
+    path.mkdir(mode=0o700)
+    if POSIX:
+        path.chmod(0o700)
+    return path
+
+
+def write_run(folder: Path, port: int, token: str = TOKEN, pid: int | None = None, **extra: Any) -> None:
+    record = {"format": 1, "port": port, "token": token, "pid": os.getpid() if pid is None else pid}
+    record |= {"started_at": "2026-12-06T00:00:00+00:00"} | extra
+    path = folder / RUN_FILE
+    path.write_text(json.dumps(record), encoding="utf-8")
+    if POSIX:
+        path.chmod(0o600)
+
+
+def a_dead_pid() -> int:
+    """A pid that names no process: one of this test's own children, ended and reaped."""
+    probe = subprocess.Popen([sys.executable, "-c", "pass"])
+    probe.wait()
+    return probe.pid
+
+
+class Out:
+    """The bridge's stdout: every line it wrote, in order."""
+
+    def __init__(self) -> None:
+        self.buffer = bytearray()
+        self.written = threading.Event()  # set by the first line written
+
+    def write(self, b: bytes, /) -> int:
+        self.buffer.extend(b)
+        self.written.set()
+        return len(b)
+
+    def flush(self) -> None:
+        pass
+
+    def lines(self) -> list[dict[str, Any]]:
+        text = bytes(self.buffer)
+        assert text == b"" or text.endswith(b"\n")
+        return [cast("dict[str, Any]", json.loads(line)) for line in text.splitlines()]
+
+
+def rpc(an_id: int | str, method: str, params: Any = None) -> bytes:
+    message: dict[str, Any] = {"jsonrpc": "2.0", "id": an_id, "method": method}
+    if params is not None:
+        message["params"] = params
+    return json.dumps(message).encode() + b"\n"
+
+
+def run_bridge(folder: Path, *lines: bytes) -> list[dict[str, Any]]:
+    out = Out()
+    assert Bridge(folder, out).serve(io.BytesIO(b"".join(lines))) == 0
+    return out.lines()
+
+
+def tool_text(answer: dict[str, Any]) -> str:
+    result = answer["result"]
+    assert result["isError"] is True
+    (block,) = result["content"]
+    assert block["type"] == "text"
+    return str(block["text"])
+
+
+# -- forwarding: ids, concurrency, the client's name, the token -------------------------------------------------------
+
+
+@pytest.mark.cap("CAP-MCP-SERVER")
+def test_a_request_is_posted_to_the_apps_mcp_route_with_the_agent_token_and_answered_with_its_id(
+    app: FakeApp, folder: Path
+) -> None:
+    port = app.start()
+    write_run(folder, port)
+    answers = run_bridge(folder, rpc(7, "tools/list"), rpc("seven", "ping"))
+    assert sorted((a["id"], a["result"]["echo"]) for a in answers if isinstance(a["id"], int)) == [(7, "tools/list")]
+    assert [a["result"] for a in answers if a["id"] == "seven"] == [{"echo": "ping"}]
+    paths = {p for p, _, _ in app.seen}
+    assert paths == {"/mcp"}
+    for _, headers, _ in app.seen:
+        assert headers["x-ft-token"] == TOKEN
+        assert headers["host"] == f"127.0.0.1:{port}"
+        assert "origin" not in headers  # the gate refuses any Origin on /mcp (S0232 round 1)
+        assert headers["content-type"] == "application/json"
+
+
+def test_a_slow_request_does_not_hold_a_fast_one_and_answers_come_as_they_end(app: FakeApp, folder: Path) -> None:
+    """The first request is answered by the app only once the second one's answer is on stdout."""
+    out = Out()
+
+    def respond(message: dict[str, Any], headers: dict[str, str]) -> tuple[int, bytes]:
+        if message["id"] == 1:
+            assert out.written.wait(WAIT), "the second answer was never written while the first request waited"
+        return echo(message, headers)
+
+    app.respond = respond
+    write_run(folder, app.start())
+    Bridge(folder, out).serve(io.BytesIO(rpc(1, "tools/call", {"name": "slow"}) + rpc(2, "ping")))
+    assert [a["id"] for a in out.lines()] == [2, 1]
+
+
+def test_the_clients_name_from_initialize_is_sent_on_every_later_request(app: FakeApp, folder: Path) -> None:
+    write_run(folder, app.start())
+    out = Out()
+    b = Bridge(folder, out)
+    assert b.serve(io.BytesIO(rpc(1, "initialize", {"clientInfo": {"name": "claude-ai", "version": "1"}}))) == 0
+    assert b.serve(io.BytesIO(rpc(2, "tools/list"))) == 0
+    assert [h.get("x-ft-client") for _, h, _ in app.seen] == ["claude-ai", "claude-ai"]
+
+
+@pytest.mark.parametrize(
+    "name",
+    [
+        pytest.param("", id="empty"),
+        pytest.param("a" * 101, id="too long"),
+        pytest.param("evil\r\nX-FT-Token: x", id="a header break"),
+        pytest.param("caf\u00e9", id="not ASCII"),
+        pytest.param(7, id="not a text"),
+    ],
+)
+def test_a_client_name_no_header_could_carry_is_not_sent(app: FakeApp, folder: Path, name: Any) -> None:
+    write_run(folder, app.start())
+    answers = run_bridge(folder, rpc(1, "initialize", {"clientInfo": {"name": name}}), rpc(2, "ping"))
+    assert {a["id"] for a in answers} == {1, 2}
+    assert all("error" not in a for a in answers)
+    assert all("x-ft-client" not in h for _, h, _ in app.seen)
+    assert all(h["x-ft-token"] == TOKEN for _, h, _ in app.seen)
+
+
+def test_the_run_file_is_read_for_every_request_so_a_restarts_new_port_and_token_are_used(
+    folder: Path,
+) -> None:
+    first, second = FakeApp(), FakeApp()
+    try:
+        write_run(folder, first.start())
+        out = Out()
+        b = Bridge(folder, out)
+        b.serve(io.BytesIO(rpc(1, "ping")))
+        write_run(folder, second.start(), token=OTHER_TOKEN)  # the app restarted: a new port and token
+        b.serve(io.BytesIO(rpc(2, "ping")))
+    finally:
+        first.stop()
+        second.stop()
+    assert [h["x-ft-token"] for _, h, _ in first.seen] == [TOKEN]
+    assert [h["x-ft-token"] for _, h, _ in second.seen] == [OTHER_TOKEN]
+    assert [a["id"] for a in out.lines()] == [1, 2]
+    assert all("result" in a for a in out.lines())
+
+
+def test_a_token_rotated_between_the_read_and_the_post_is_retried_once_with_the_new_file(
+    app: FakeApp, folder: Path
+) -> None:
+    """The app restarted on the same port after the bridge read the file: the gate refuses the old token; the bridge
+    reads the file again and, finding a new token, posts once more."""
+    port = app.start()
+    write_run(folder, port)
+
+    def respond(message: dict[str, Any], headers: dict[str, str]) -> tuple[int, bytes]:
+        if headers["x-ft-token"] == TOKEN:
+            write_run(folder, port, token=OTHER_TOKEN)
+            return 403, b'{"error": {"code": "CALLER_NOT_ALLOWED"}}'
+        return echo(message, headers)
+
+    app.respond = respond
+    (answer,) = run_bridge(folder, rpc(1, "ping"))
+    assert answer == {"jsonrpc": "2.0", "id": 1, "result": {"echo": "ping"}}
+    assert [h["x-ft-token"] for _, h, _ in app.seen] == [TOKEN, OTHER_TOKEN]
+
+
+def test_a_refusal_with_the_token_the_file_still_holds_is_not_retried(app: FakeApp, folder: Path) -> None:
+    app.respond = lambda m, h: (403, b'{"error": {"code": "CALLER_NOT_ALLOWED"}}')
+    write_run(folder, app.start())
+    (answer,) = run_bridge(folder, rpc(1, "tools/call", {"name": "x"}))
+    assert tool_text(answer) == NOT_RUNNING
+    assert len(app.seen) == 1
+
+
+def test_an_answer_with_another_id_is_never_passed_on(app: FakeApp, folder: Path) -> None:
+    app.respond = lambda m, h: (200, json.dumps({"jsonrpc": "2.0", "id": 99, "result": {}}).encode())
+    write_run(folder, app.start())
+    (answer,) = run_bridge(folder, rpc(1, "ping"))
+    assert answer["id"] == 1
+    assert "result" not in answer
+    assert answer["error"]["code"] == -32603
+
+
+@pytest.mark.parametrize(
+    "answered",
+    [
+        pytest.param(True, id="true for 1"),
+        pytest.param(1.0, id="1.0 for 1"),
+        pytest.param("1", id="the text 1 for 1"),
+    ],
+)
+def test_an_id_equal_only_in_python_is_another_id(app: FakeApp, folder: Path, answered: Any) -> None:
+    app.respond = lambda m, h: (200, json.dumps({"jsonrpc": "2.0", "id": answered, "result": {}}).encode())
+    write_run(folder, app.start())
+    (answer,) = run_bridge(folder, rpc(1, "ping"))
+    assert answer["id"] == 1
+    assert type(answer["id"]) is int
+    assert "error" in answer
+
+
+def test_an_answer_that_is_not_json_or_not_ok_is_an_error_with_the_requests_id(app: FakeApp, folder: Path) -> None:
+    replies = iter([(200, b"not json"), (500, b"{}"), (202, b""), (200, b"[1]")])
+    app.respond = lambda m, h: next(replies)
+    write_run(folder, app.start())
+    answers = run_bridge(folder, rpc(1, "ping"))
+    answers += run_bridge(folder, rpc(2, "ping"))
+    answers += run_bridge(folder, rpc(3, "ping"))
+    answers += run_bridge(folder, rpc(4, "ping"))
+    assert [(a["id"], a["error"]["code"]) for a in answers] == [(1, -32603), (2, -32603), (3, -32603), (4, -32603)]
+
+
+def test_a_json_answer_spread_over_lines_is_written_as_one_line(app: FakeApp, folder: Path) -> None:
+    app.respond = lambda m, h: (200, b'{\n  "jsonrpc": "2.0",\r\n  "id": 1,\n  "result": {"text": "a\\nb"}\n}')
+    write_run(folder, app.start())
+    out = Out()
+    Bridge(folder, out).serve(io.BytesIO(rpc(1, "ping")))
+    assert bytes(out.buffer).count(b"\n") == 1
+    assert out.lines() == [{"jsonrpc": "2.0", "id": 1, "result": {"text": "a\nb"}}]
+
+
+# -- what is answered without the app ---------------------------------------------------------------------------------
+
+
+def test_notifications_are_never_posted_and_never_answered(app: FakeApp, folder: Path) -> None:
+    write_run(folder, app.start())
+    notes = (
+        b'{"jsonrpc": "2.0", "method": "notifications/initialized"}\n'
+        b'{"jsonrpc": "2.0", "method": "notifications/cancelled", "params": {"requestId": 1}}\n'
+    )
+    assert run_bridge(folder, notes, rpc(1, "ping")) == [{"jsonrpc": "2.0", "id": 1, "result": {"echo": "ping"}}]
+    assert [m["method"] for _, _, m in app.seen] == ["ping"]
+
+
+def test_blank_lines_and_crlf_endings_are_read_as_lines(app: FakeApp, folder: Path) -> None:
+    write_run(folder, app.start())
+    answers = run_bridge(folder, b"\n", b"  \r\n", rpc(1, "ping").replace(b"\n", b"\r\n"))
+    assert [a["id"] for a in answers] == [1]
+
+
+@pytest.mark.parametrize(
+    "line",
+    [
+        pytest.param(b"{not json\n", id="not JSON"),
+        pytest.param(b"\xff\xfe{}\n", id="not UTF-8"),
+    ],
+)
+def test_a_line_that_is_not_json_is_a_parse_error_with_no_id_and_the_next_line_is_served(
+    app: FakeApp, folder: Path, line: bytes
+) -> None:
+    write_run(folder, app.start())
+    answers = run_bridge(folder, line, rpc(1, "ping"))
+    assert answers[0] == {"jsonrpc": "2.0", "id": None, "error": {"code": -32700, "message": "Parse error"}}
+    assert answers[1]["id"] == 1
+    assert len(app.seen) == 1
+
+
+@pytest.mark.parametrize(
+    "line",
+    [
+        pytest.param(b"[]\n", id="a batch"),
+        pytest.param(b'"text"\n', id="a text"),
+        pytest.param(b'{"jsonrpc": "2.0", "id": true, "method": "ping"}\n', id="a boolean id"),
+        pytest.param(b'{"jsonrpc": "2.0", "id": 1.5, "method": "ping"}\n', id="a real id"),
+        pytest.param(b'{"jsonrpc": "2.0", "id": null, "method": "ping"}\n', id="a null id"),
+        pytest.param(b'{"jsonrpc": "2.0", "id": [1], "method": "ping"}\n', id="a list id"),
+    ],
+)
+def test_a_message_that_is_no_request_is_invalid_with_no_id_and_never_posted(
+    app: FakeApp, folder: Path, line: bytes
+) -> None:
+    write_run(folder, app.start())
+    answers = run_bridge(folder, line)
+    assert answers == [{"jsonrpc": "2.0", "id": None, "error": {"code": -32600, "message": "Invalid Request"}}]
+    assert app.seen == []
+
+
+def test_a_line_over_the_limit_is_answered_once_without_being_read_whole_and_the_next_line_is_served(
+    app: FakeApp, folder: Path
+) -> None:
+    write_run(folder, app.start())
+    huge = b'{"jsonrpc": "2.0", "id": 1, "method": "ping", "params": {"x": "' + b"a" * MAX_LINE + b'"}}\n'
+    answers = run_bridge(folder, huge, rpc(2, "ping"))
+    assert answers[0] == {"jsonrpc": "2.0", "id": None, "error": {"code": -32600, "message": "Request too large"}}
+    assert answers[1]["id"] == 2
+    assert [m["id"] for _, _, m in app.seen] == [2]
+
+
+def test_a_line_at_the_limit_is_posted(app: FakeApp, folder: Path) -> None:
+    write_run(folder, app.start())
+    head = b'{"jsonrpc": "2.0", "id": 1, "method": "ping", "params": {"x": "'
+    tail = b'"}}'
+    line = head + b"a" * (MAX_LINE - len(head) - len(tail)) + tail
+    assert len(line) == MAX_LINE
+    (answer,) = run_bridge(folder, line + b"\n")
+    assert answer["id"] == 1
+    assert "result" in answer
+
+
+# -- "Finzytrack is not running" --------------------------------------------------------------------------------------
+
+
+def assert_not_running(folder: Path) -> None:
+    """A tool call gets the tool error, any other request the JSON-RPC error, each with its own id."""
+    answers = run_bridge(folder, rpc(1, "tools/call", {"name": "query_sql"}), rpc(2, "initialize"))
+    by_id = {a["id"]: a for a in answers}
+    assert set(by_id) == {1, 2}
+    assert tool_text(by_id[1]) == NOT_RUNNING
+    assert by_id[2]["error"] == {"code": -32000, "message": NOT_RUNNING}
+
+
+def test_the_not_running_text_is_the_specs() -> None:
+    assert NOT_RUNNING == "Finzytrack is not running. Open it and try again."
+
+
+@pytest.mark.cap("CAP-MCP-SERVER")
+def test_no_run_file_is_not_running(folder: Path) -> None:
+    assert read_run(folder) is None
+    assert_not_running(folder)
+
+
+def test_no_app_folder_is_not_running(tmp_path: Path) -> None:
+    assert_not_running(tmp_path / "missing")
+
+
+def test_a_refused_connect_is_not_running(folder: Path) -> None:
+    with socket.socket() as s:  # a port nobody listens on: bound, never listening
+        s.bind(("127.0.0.1", 0))
+        write_run(folder, int(s.getsockname()[1]))
+        assert read_run(folder) is not None
+        assert_not_running(folder)
+
+
+@pytest.mark.cap("CAP-MCP-SERVER")
+def test_a_stale_pid_is_not_running_and_nothing_is_posted(app: FakeApp, folder: Path) -> None:
+    write_run(folder, app.start(), pid=a_dead_pid())
+    assert read_run(folder) is None
+    assert_not_running(folder)
+    assert app.seen == []
+
+
+def test_a_live_pid_beside_the_stale_one_is_running(app: FakeApp, folder: Path) -> None:
+    write_run(folder, app.start())
+    run = read_run(folder)
+    assert run is not None
+    assert (run.port, run.pid) == (app.server.server_address[1] if app.server else 0, os.getpid())
+    assert TOKEN not in repr(run)
+
+
+@pytest.mark.parametrize(
+    "fields",
+    [
+        pytest.param({"format": 2}, id="a newer format"),
+        pytest.param({"format": True}, id="a boolean format"),
+        pytest.param({"format": "1"}, id="a text format"),
+        pytest.param({"port": 0}, id="port 0"),
+        pytest.param({"port": 65536}, id="port over 65535"),
+        pytest.param({"port": True}, id="a boolean port"),
+        pytest.param({"port": "1"}, id="a text port"),
+        pytest.param({"token": "short"}, id="a short token"),
+        pytest.param({"token": "a" * 31 + "/"}, id="a token with a slash"),
+        pytest.param({"token": 7}, id="a number token"),
+        pytest.param({"pid": 0}, id="pid 0"),
+        pytest.param({"pid": -1}, id="a negative pid"),
+        pytest.param({"pid": True}, id="a boolean pid"),
+        pytest.param({"pid": "1"}, id="a text pid"),
+    ],
+)
+def test_a_run_file_that_is_not_ours_is_not_running(folder: Path, fields: dict[str, Any]) -> None:
+    write_run(folder, 4000)
+    assert read_run(folder) is not None
+    record = json.loads((folder / RUN_FILE).read_text(encoding="utf-8")) | fields
+    (folder / RUN_FILE).write_text(json.dumps(record), encoding="utf-8")
+    assert read_run(folder) is None
+
+
+@pytest.mark.parametrize(
+    "content",
+    [
+        pytest.param(b"", id="empty"),
+        pytest.param(b"{not json", id="not JSON"),
+        pytest.param(b"[1]", id="a list"),
+        pytest.param(b"\xef\xbb\xbf{}", id="a byte order mark"),
+        pytest.param(b'{"format": 1, "port": 4000}', id="no token"),
+    ],
+)
+def test_a_damaged_run_file_is_not_running(folder: Path, content: bytes) -> None:
+    (folder / RUN_FILE).write_bytes(content)
+    if POSIX:
+        (folder / RUN_FILE).chmod(0o600)
+    assert read_run(folder) is None
+
+
+def test_a_run_file_over_the_limit_is_not_running(folder: Path) -> None:
+    write_run(folder, 4000, note="x" * 5000)
+    assert read_run(folder) is None
+
+
+def test_a_folder_at_the_run_files_name_is_not_running(folder: Path) -> None:
+    (folder / RUN_FILE).mkdir()
+    assert read_run(folder) is None
+
+
+@pytest.mark.skipif(not POSIX, reason="a symbolic link needs no privilege on POSIX")
+def test_a_link_at_the_run_files_name_is_not_running(folder: Path, tmp_path: Path) -> None:
+    elsewhere = tmp_path / "elsewhere.json"
+    elsewhere.write_text(json.dumps({"format": 1, "port": 4000, "token": TOKEN, "pid": os.getpid()}))
+    elsewhere.chmod(0o600)
+    (folder / RUN_FILE).symlink_to(elsewhere)
+    assert read_run(folder) is None
+
+
+@pytest.mark.skipif(not POSIX, reason="mode bits and owners are POSIX's (Windows: the profile's ACL, a stated limit)")
+@pytest.mark.parametrize("mode", [0o640, 0o604, 0o620, 0o602, 0o644, 0o610])
+def test_a_run_file_others_could_read_or_write_is_not_trusted(folder: Path, mode: int) -> None:
+    write_run(folder, 4000)
+    (folder / RUN_FILE).chmod(mode)
+    assert read_run(folder) is None
+
+
+@pytest.mark.skipif(not POSIX, reason="mode bits and owners are POSIX's")
+@pytest.mark.parametrize("mode", [0o720, 0o702, 0o777, 0o1777])
+def test_a_run_file_in_a_folder_others_could_write_is_not_trusted(folder: Path, mode: int) -> None:
+    write_run(folder, 4000)
+    folder.chmod(mode)
+    try:
+        assert read_run(folder) is None
+    finally:
+        folder.chmod(0o700)
+
+
+@pytest.mark.skipif(not POSIX, reason="mode bits and owners are POSIX's")
+@pytest.mark.parametrize("mode", [0o700, 0o750, 0o755])
+def test_a_folder_others_may_only_read_or_enter_is_trusted(folder: Path, mode: int) -> None:
+    write_run(folder, 4000)
+    folder.chmod(mode)
+    try:
+        assert read_run(folder) is not None
+    finally:
+        folder.chmod(0o700)
+
+
+@pytest.mark.skipif(not POSIX, reason="owners are POSIX's")
+def test_a_run_file_or_folder_another_user_owns_is_not_trusted(folder: Path) -> None:
+    """Another local user's run file names their app and their token: the bridge would post the user's requests (SQL,
+    ledger questions) to a program that user controls. Simulated by asking as another uid."""
+    write_run(folder, 4000)
+    assert read_run(folder, uid=os.getuid()) is not None
+    assert read_run(folder, uid=os.getuid() + 1) is None
+
+
+@pytest.mark.parametrize(
+    ("mode", "owner", "folder", "kept"),
+    [
+        pytest.param(0o600, 501, False, True, id="a file of mine, mine only"),
+        pytest.param(0o600, 502, False, False, id="a file another user owns"),
+        pytest.param(0o640, 501, False, False, id="a file group may read"),
+        pytest.param(0o700, 501, True, True, id="a folder of mine"),
+        pytest.param(0o755, 501, True, True, id="a folder others may read and enter"),
+        pytest.param(0o700, 502, True, False, id="a folder another user owns"),
+        pytest.param(0o770, 501, True, False, id="a folder group may write"),
+    ],
+)
+def test_kept_privately_asks_the_owner_and_the_bits_of_a_file_and_of_its_folder(
+    mode: int, owner: int, folder: bool, kept: bool
+) -> None:
+    """The owner check alone (a test cannot make a file of another user without root): the file's and the folder's."""
+    assert bridge.kept_privately(mode, owner, 501, folder=folder) is kept
+
+
+@pytest.mark.skipif(not POSIX, reason="signals are POSIX's")
+def test_the_pid_check_never_signals_a_process_group() -> None:
+    """`kill(0, 0)` and `kill(-n, 0)` would probe a whole group; pids under 1 are never alive."""
+    assert bridge.pid_alive(0) is False
+    assert bridge.pid_alive(-1) is False
+    assert bridge.pid_alive(os.getpid()) is True
+
+
+def test_the_pid_check_answers_a_finished_process_as_not_alive() -> None:
+    assert bridge.pid_alive(a_dead_pid()) is False
+    assert bridge.pid_alive(os.getpid()) is True
+
+
+@pytest.mark.needs_process_control
+@pytest.mark.skipif(sys.platform != "win32", reason="the Windows check")
+def test_the_windows_pid_check_never_ends_the_process_it_asks_about() -> None:
+    """On Windows `os.kill(pid, 0)` is TerminateProcess: the check must open the process, never signal it."""
+    child = subprocess.Popen([sys.executable, "-c", "import time; time.sleep(30)"])
+    try:
+        assert bridge.pid_alive(child.pid) is True
+        assert child.poll() is None
+    finally:
+        child.kill()
+        child.wait()
+
+
+# -- the end, and silence ---------------------------------------------------------------------------------------------
+
+
+def test_end_of_input_waits_for_the_requests_in_flight(app: FakeApp, folder: Path) -> None:
+    released = threading.Event()
+
+    def respond(message: dict[str, Any], headers: dict[str, str]) -> tuple[int, bytes]:
+        released.wait(0.5)  # still in flight when stdin ends
+        return echo(message, headers)
+
+    app.respond = respond
+    write_run(folder, app.start())
+    answers = run_bridge(folder, rpc(1, "ping"), rpc(2, "ping"), rpc(3, "ping"))
+    assert sorted(a["id"] for a in answers) == [1, 2, 3]
+
+
+def test_the_requests_in_flight_are_bounded(app: FakeApp, folder: Path) -> None:
+    """A flood of lines waits on stdin, never a thread per line (INV-10)."""
+    most = 0
+    now = 0
+    lock = threading.Lock()
+    gate = threading.Event()
+
+    def respond(message: dict[str, Any], headers: dict[str, str]) -> tuple[int, bytes]:
+        nonlocal most, now
+        with lock:
+            now += 1
+            most = max(most, now)
+        gate.wait(0.05)
+        with lock:
+            now -= 1
+        return echo(message, headers)
+
+    app.respond = respond
+    write_run(folder, app.start())
+    count = bridge.MAX_IN_FLIGHT * 3
+    answers = run_bridge(folder, *(rpc(i, "ping") for i in range(count)))
+    assert sorted(a["id"] for a in answers) == list(range(count))
+    assert most <= bridge.MAX_IN_FLIGHT
+
+
+def test_the_bridge_writes_nothing_to_stderr_of_what_it_carries(
+    app: FakeApp, folder: Path, capfd: pytest.CaptureFixture[str]
+) -> None:
+    asked_sql = "SELECT 'bridge-secret-sql'"
+    write_run(folder, app.start())
+    run_bridge(
+        folder,
+        rpc(1, "initialize", {"clientInfo": {"name": "bridge-secret-client"}}),
+        rpc(2, "tools/call", {"name": "query_sql", "arguments": {"sql": asked_sql}}),
+        b"{broken\n",
+    )
+    (folder / RUN_FILE).unlink()
+    run_bridge(folder, rpc(3, "tools/call", {"name": "query_sql", "arguments": {"sql": asked_sql}}))
+    captured = capfd.readouterr()
+    assert captured.err == ""
+
+
+def test_the_bridge_never_starts_a_process() -> None:
+    """ADR-0062: the bridge never starts the app; it imports nothing that could (it reads the run file and posts)."""
+    source = Path(bridge.__file__).read_text(encoding="utf-8")
+    imported: set[str] = set()
+    for node in ast.walk(ast.parse(source)):
+        if isinstance(node, ast.Import):
+            imported |= {a.name.split(".")[0] for a in node.names}
+        elif isinstance(node, ast.ImportFrom) and node.module is not None:
+            imported.add(node.module.split(".")[0])
+    assert imported.isdisjoint({"subprocess", "multiprocessing", "pty", "webbrowser"})
+    assert "os.system" not in source
+    assert "os.spawn" not in source
+    assert "os.exec" not in source
+    assert "startfile" not in source
+    assert imported <= {"__future__", "argparse", "contextlib", "ctypes", "http", "json", "os", "re", "stat", "sys",
+                        "threading", "typing", "collections", "dataclasses", "pathlib"}  # fmt: skip
+
+
+def test_the_module_runs_as_the_command_and_refuses_a_missing_argument(tmp_path: Path) -> None:
+    done = subprocess.run([sys.executable, "-I", "-m", "app.mcp.bridge"], input=b"", capture_output=True, check=False)
+    assert done.returncode == 2
+    assert b"--app-local-data" in done.stderr
+    done = subprocess.run(  # noqa: S603 (this interpreter, the module under test, a temp folder)
+        [sys.executable, "-I", "-m", "app.mcp.bridge", "--app-local-data", str(tmp_path)],
+        input=rpc(1, "ping"),
+        capture_output=True,
+        check=False,
+    )
+    assert done.returncode == 0
+    assert json.loads(done.stdout) == {"jsonrpc": "2.0", "id": 1, "error": {"code": -32000, "message": NOT_RUNNING}}
+    assert done.stdout.endswith(b"\n")
+    assert not done.stdout.endswith(b"\r\n")  # Windows too: the binary stream, never a text one
+    assert done.stderr == b""
+
+
+# -- the Claude Desktop config ----------------------------------------------------------------------------------------
+
+
+@pytest.mark.cap("CAP-MCP-AGENT-SWITCH")
+def test_the_desktop_config_names_this_interpreter_and_app_folder_as_json() -> None:
+    text = bridge.desktop_config("/opt/ft/bin/python3", "/opt/ft/app data")
+    assert json.loads(text) == {
+        "mcpServers": {
+            "finzytrack": {
+                "command": "/opt/ft/bin/python3",
+                "args": ["-I", "-m", "app.mcp.bridge", "--app-local-data", "/opt/ft/app data"],
+            }
+        }
+    }
+
+
+def test_the_desktop_config_escapes_a_windows_path() -> None:
+    text = bridge.desktop_config("C:\\FT\\python.exe", "C:\\FT\\Data")
+    assert "C:\\\\FT\\\\python.exe" in text
+    assert json.loads(text)["mcpServers"]["finzytrack"]["args"][-1] == "C:\\FT\\Data"

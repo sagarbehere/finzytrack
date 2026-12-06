@@ -28,6 +28,7 @@ from app.api.workspace import open_workspace, workspace_router
 from app.boot.core import BootState, Recovering
 from app.boot.switching import SwitchView
 from app.main import REGISTRY
+from app.mcp.bridge import BridgeCommand
 from app.ops.registry import Registry
 from app.platform.engine_jobs.queue import QueueState, QuitFacts
 from app.platform.engine_jobs.text import QuitView, quit_view
@@ -48,13 +49,24 @@ CALLERS = Callers.loopback(PORT, TOKEN, AGENT_TOKEN)
 
 
 def create_app(
-    container_factory: Any, routers: Sequence[APIRouter] | None = None, *, ops: Registry | None = None
+    container_factory: Any,
+    routers: Sequence[APIRouter] | None = None,
+    *,
+    ops: Registry | None = None,
+    fresh_agents: bool = False,
 ) -> FastAPI:
     """`app.api.create_app` admitting the tests' `Client` (S0194; `tests/api/test_callers.py` tests the gate), serving
     the product's operations (`app.main.REGISTRY`, S0228) unless `ops` names others, with a strict dispatcher: an
-    operation's undeclared error code fails the test (shared-layer §2.1)."""
+    operation's undeclared error code fails the test (shared-layer §2.1). `fresh_agents` (S0248): an agent's ledger
+    read checks the ledger on disk first, as the product does; off here, since these apps' workspaces have no engine
+    to ask (`tests/mcp/test_freshness.py` turns it on, `tests/test_main.py` runs the product's)."""
     return product_create_app(
-        container_factory, routers, callers=CALLERS, ops=REGISTRY if ops is None else ops, strict_ops=True
+        container_factory,
+        routers,
+        callers=CALLERS,
+        ops=REGISTRY if ops is None else ops,
+        strict_ops=True,
+        fresh_agents=fresh_agents,
     )
 
 
@@ -148,6 +160,23 @@ class EmptyListing:
         return ()
 
 
+class FakeSwitch:
+    """`app.api.container.AgentSwitchPort` over a `FakeContainer`'s `agents`: a failed write leaves agents off."""
+
+    def __init__(self, container: FakeContainer) -> None:
+        self.container = container
+
+    def allowed(self) -> bool:
+        return self.container.agents
+
+    def turn(self, *, on: bool) -> bool:
+        if self.container.switch_fails:
+            self.container.agents = False
+            return False
+        self.container.agents = on
+        return True
+
+
 @dataclass
 class FakeContainer:
     workspaces: FixedAccess
@@ -161,10 +190,17 @@ class FakeContainer:
     listing: Any = field(default_factory=EmptyListing)
     containers: dict[str, Any] = field(default_factory=lambda: {})
     agents: bool = False  # the user's "Allow AI agents" (S0232): off, as the product's default
+    switch_fails: bool = False  # S0248: the switch's write fails (agents then off, as `AgentSwitch.turn`)
+    bridge: BridgeCommand = field(default_factory=lambda: BridgeCommand("/opt/ft/bin/python3", "/opt/ft/app data"))
 
     def agents_allowed(self) -> bool:
         """Whether outside agents may call (S0232, `app.ops.dispatcher`'s caller policy)."""
         return self.agents
+
+    @property
+    def agent_switch(self) -> FakeSwitch:
+        """The switch's port over `agents` (S0248, `app.api.agents`)."""
+        return FakeSwitch(self)
 
     def workspace(self, key: str, /) -> Any:
         """The open workspace's container (S0204): the one a test put in `containers` for `key`, else none."""

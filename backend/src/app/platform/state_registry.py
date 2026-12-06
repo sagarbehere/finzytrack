@@ -138,6 +138,13 @@ REGISTRY: tuple[StateEntry, ...] = (
         "none needed beyond the bound: each switch replaces the previous one's state; a thread ends with its switch",
     ),
     StateEntry(
+        "app.platform.agent_access",
+        "AgentSwitch",
+        "UserContainer",  # S0248: "Allow AI agents", asked by the dispatcher for every agent call, turned by the window
+        "one boolean (the switch in force) and one lock",
+        "none needed beyond the bound: each turn replaces the boolean",
+    ),
+    StateEntry(
         "app.workspaces.registry",
         "WorkspaceRegistry",
         "UserContainer",  # S0182: the workspace registry (ARCHITECTURE §2.5), asked by the open-workspace gate

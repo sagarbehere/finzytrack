@@ -15,6 +15,7 @@ from typing import Protocol
 from app.boot.listing import Listing
 from app.boot.sequence import BootStatus
 from app.boot.switching import SwitchView
+from app.mcp.bridge import BridgeCommand
 from app.platform.engine_jobs.queue import QuitFacts
 from app.platform.engine_jobs.text import QuitView
 from app.platform.engine_supervision import SupervisionState
@@ -59,6 +60,14 @@ class ListingPort(Protocol):
     def listing(self) -> Listing: ...
 
 
+class AgentSwitchPort(Protocol):
+    """What the switch's routes need (`app.api.agents`; `app.platform.agent_access.AgentSwitch`, S0248)."""
+
+    def allowed(self) -> bool: ...
+
+    def turn(self, *, on: bool) -> bool: ...
+
+
 class ApiContainer(Protocol):
     @property
     def app_version(self) -> str: ...
@@ -86,6 +95,16 @@ class ApiContainer(Protocol):
 
     @property
     def listing(self) -> ListingPort: ...
+
+    @property
+    def agent_switch(self) -> AgentSwitchPort:
+        """ "Allow AI agents" (S0248): its `allowed()` is in memory, no wait; its `turn` writes (a worker thread)."""
+        ...
+
+    @property
+    def bridge(self) -> BridgeCommand:
+        """How Claude Desktop starts the bridge for this install (S0248, the setup the switch shows)."""
+        ...
 
     def workspace(self, key: str, /) -> WorkspaceContainer | None:
         """The open workspace's container when `key` names it (S0204; `app.workspaces.containers.WorkspaceSlot`);

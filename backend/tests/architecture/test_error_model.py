@@ -64,6 +64,11 @@ CATCH_ALL: dict[tuple[str, str, str], tuple[int, str]] = {
         "the boot's and a switch's probe of its target (§6.3, S0173, S0188): logged `boot.internal_error`, the target "
         "judged like a folder the system would not show, so neither stays waiting",
     ),
+    ("app.mcp.bridge", "Bridge._carry", "swallow"): (
+        1,
+        "the bridge's request thread (S0248): a bug of ours is answered -32603 with the request's id, nothing of the "
+        "request shown, and the thread's slot freed; the bridge writes nothing to stderr (INV-23)",
+    ),
     ("app.boot.switching", "Switcher._drive", "swallow"): (
         1,
         "the switch's thread (§6.3, S0188): the switch marked broken under its lock and logged "

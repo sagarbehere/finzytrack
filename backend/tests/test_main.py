@@ -12,6 +12,7 @@ import errno
 import http.client
 import json
 import os
+import queue
 import re
 import shutil
 import signal
@@ -747,11 +748,12 @@ def test_S0205_the_focus_check_answers_the_version_and_an_outside_edit_publishes
         assert sidecar.stop() == 0 or not GRACEFUL_STOP
 
 
-def post(port: int, path: str) -> tuple[int, dict[str, object]]:
-    """One POST with no body to the sidecar under test, with the shell token."""
+def post(port: int, path: str, payload: object = None) -> tuple[int, dict[str, object]]:
+    """One POST to the sidecar under test, with the shell token, its JSON body if one is given (else none)."""
     conn = http.client.HTTPConnection("127.0.0.1", port, timeout=10)
     try:
-        conn.request("POST", path, headers={TOKEN_HEADER: TOKEN})
+        body = None if payload is None else json.dumps(payload)
+        conn.request("POST", path, body=body, headers={TOKEN_HEADER: TOKEN, "content-type": "application/json"})
         response = conn.getresponse()
         return response.status, cast("dict[str, object]", json.loads(response.read()))
     finally:
@@ -2342,3 +2344,122 @@ def test_S0232_the_run_file_holds_its_record_and_its_repr_hides_the_token(tmp_pa
     written = json.loads((folder / main.RUN_FILE).read_text(encoding="utf-8"))
     assert written == {"format": 1, "port": 1234, "token": run.token, "pid": 99, "started_at": run.started_at}
     assert run.token not in repr(run)
+
+
+# -- the stdio bridge Claude Desktop starts (S0248, BL-0392; shared-layer §4.1, §4.2, §4.5) --------------------------
+
+
+class BridgeProcess:
+    """`python -I -m app.mcp.bridge --app-local-data DIR` as Claude Desktop starts it: JSON-RPC lines on its stdin,
+    its answers read from its stdout (the tests' own pipes; no real MCP client, INV-24)."""
+
+    def __init__(self, data_dir: Path) -> None:
+        self.proc = subprocess.Popen(  # noqa: S603 (fixed argv: this interpreter running the module under test)
+            [sys.executable, "-I", "-m", "app.mcp.bridge", "--app-local-data", str(data_dir)],
+            stdin=subprocess.PIPE,
+            stdout=subprocess.PIPE,
+            stderr=subprocess.PIPE,
+        )
+        _STARTED.append(cast("subprocess.Popen[str]", self.proc))
+        self.lines: queue.Queue[bytes] = queue.Queue()
+        threading.Thread(target=self._pump, daemon=True).start()
+        self.next_id = 0
+
+    def _pump(self) -> None:
+        assert self.proc.stdout is not None
+        for line in self.proc.stdout:
+            self.lines.put(line)
+
+    def ask(self, method: str, params: dict[str, object] | None = None) -> dict[str, object]:
+        assert self.proc.stdin is not None
+        self.next_id += 1
+        message: dict[str, object] = {"jsonrpc": "2.0", "id": self.next_id, "method": method}
+        if params is not None:
+            message["params"] = params
+        self.proc.stdin.write(json.dumps(message).encode() + b"\n")
+        self.proc.stdin.flush()
+        answer = cast("dict[str, object]", json.loads(self.lines.get(timeout=DEADLINE)))
+        assert answer["id"] == self.next_id
+        return answer
+
+    def tool(self, name: str, arguments: dict[str, object]) -> dict[str, object]:
+        return cast("dict[str, object]", self.ask("tools/call", {"name": name, "arguments": arguments})["result"])
+
+    def close(self) -> tuple[int, bytes]:
+        assert self.proc.stdin is not None
+        self.proc.stdin.close()
+        code = self.proc.wait(timeout=DEADLINE)
+        assert self.proc.stderr is not None
+        return code, self.proc.stderr.read()
+
+
+def rows_of(result: dict[str, object]) -> list[object]:
+    assert result["isError"] is False, result
+    return cast("list[object]", cast("dict[str, object]", result["structuredContent"])["rows"])
+
+
+@pytest.mark.cap("CAP-MCP-SERVER")
+@pytest.mark.cap("CAP-MCP-AGENT-SWITCH")
+@pytest.mark.inv("INV-09")
+def test_S0248_claude_desktops_bridge_reaches_the_running_app_sees_an_outside_edit_and_follows_a_restart(
+    tmp_path: Path, dirs: tuple[Path, Path]
+) -> None:
+    """The slice's outcome, end to end: the window turns "Allow AI agents" on (its route), the bridge finds the running
+    app through its run file and answers Claude Desktop's requests; an edit saved in another program is seen by the
+    next read (§4.5); the app stopped: "not running"; started again: served with its new token, the bridge not
+    restarted. Nothing it carries reaches its stderr or the app's log (INV-23)."""
+    data_dir = dirs[0]
+    books = a_workspace(tmp_path)
+    (books / "main.beancount").write_bytes(ERRORED)
+    sidecar = Sidecar(dirs, "--workspace", str(books), "--engine-venv", str(ENGINE_VENV))
+    bridge = BridgeProcess(data_dir)
+    tokens: list[str] = []
+    sql = "SELECT account, amount FROM r_postings ORDER BY 1, 2"
+    try:
+        port = sidecar.handshake()
+        assert cast("dict[str, object]", boot_settled(port, DEADLINE)["workspace"])["phase"] == "READY"
+        tokens.append(str(run_file(data_dir)["token"]))
+        init = bridge.ask("initialize", {"protocolVersion": "2025-06-18", "clientInfo": {"name": "claude-ai"}})
+        assert "workspaces_current" in str(cast("dict[str, object]", init["result"])["instructions"])
+        off = bridge.tool("workspaces_current", {})
+        assert tool_error_code(off) == "AGENT_ACCESS_OFF"  # off by default: the window has not turned it on
+        status, answer = post(port, "/api/app/agents", {"allowed": True})
+        assert status == 200, answer
+        tools = cast("list[dict[str, object]]", cast("dict[str, object]", bridge.ask("tools/list")["result"])["tools"])
+        assert "query_sql" in {t["name"] for t in tools}
+        key = str(cast("dict[str, object]", bridge.tool("workspaces_current", {})["structuredContent"])["workspace"])
+        assert rows_of(bridge.tool("query_sql", {"workspace": key, "sql": sql})) == [
+            [{"untrusted": "Assets:Cash"}, {"untrusted": "-5"}],
+            [{"untrusted": "Expenses:Food"}, {"untrusted": "5"}],
+        ]
+        # an edit saved by another program (an editor): the very next read sees it, no focus, no refresh
+        with (books / "main.beancount").open("ab") as f:
+            f.write(b'2026-01-03 * "Tea"\n  Assets:Cash  -2 USD\n  Expenses:Food  2 USD\n')
+        assert rows_of(bridge.tool("query_sql", {"workspace": key, "sql": sql})) == [
+            [{"untrusted": "Assets:Cash"}, {"untrusted": "-2"}],
+            [{"untrusted": "Assets:Cash"}, {"untrusted": "-5"}],
+            [{"untrusted": "Expenses:Food"}, {"untrusted": "2"}],
+            [{"untrusted": "Expenses:Food"}, {"untrusted": "5"}],
+        ]
+    finally:
+        sidecar.stop()
+    gone = bridge.tool("workspaces_current", {})
+    assert gone["isError"] is True
+    (text,) = cast("list[dict[str, str]]", gone["content"])
+    assert text["text"] == "Finzytrack is not running. Open it and try again."
+    again = Sidecar(dirs, "--workspace", str(books), "--engine-venv", str(ENGINE_VENV))
+    try:
+        port = again.handshake()
+        boot_settled(port, DEADLINE)
+        tokens.append(str(run_file(data_dir)["token"]))
+        current = bridge.tool("workspaces_current", {})  # agents.json kept the switch on across the restart
+        assert current["isError"] is False, current
+    finally:
+        assert again.stop() == 0 or not GRACEFUL_STOP
+    code, err = bridge.close()
+    assert code == 0
+    assert err == b""
+    assert tokens[0] != tokens[1]
+    log = sidecar.log_path.read_text(encoding="utf-8")
+    for secret in (*tokens, "claude-ai", "Tea"):
+        assert secret not in log

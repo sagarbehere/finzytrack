@@ -157,7 +157,16 @@ def write(tmp_path: Path) -> None:
             assert key in summary[name], summary
 
 
+def agent_freshness(tmp_path: Path) -> None:
+    """S0248 (shared-layer §4.5): the freshness check's cost on an agent's ledger read, against the check alone and an
+    agent's app read."""
+    report = run("measure_agent_freshness.py", "--size", "demo", "--calls", "2", tmp_path=tmp_path)
+    for key in ("check_alone_ms", "agent_ledger_read_ms", "agent_app_read_ms"):
+        assert cast("dict[str, int]", report[key])["count"] == 2, report
+
+
 CASES: dict[str, Callable[[Path], None]] = {
+    "measure_agent_freshness.py": agent_freshness,
     "measure_mirror_reads.py": mirror_reads,
     "measure_health.py": health,
     "measure_protocol.py": protocol,
@@ -167,6 +176,7 @@ CASES: dict[str, Callable[[Path], None]] = {
 
 NEEDS_ENGINE = pytest.mark.skipif(not ENGINE_VENV.is_dir(), reason="needs the engine's environment (engine/.venv)")
 MARKS: dict[str, tuple[pytest.MarkDecorator, ...]] = {
+    "measure_agent_freshness.py": (NEEDS_ENGINE,),
     "measure_health.py": (NEEDS_ENGINE,),
     "measure_protocol.py": (NEEDS_ENGINE,),
     "measure_write.py": (NEEDS_ENGINE,),

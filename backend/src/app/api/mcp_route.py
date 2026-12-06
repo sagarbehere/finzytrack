@@ -41,9 +41,10 @@ def claimed_client(values: list[str]) -> str | None:
     return name
 
 
-def mcp_router(ops: Registry, *, strict: bool = False) -> APIRouter:
-    """The agents' route over one `McpServer` for this app (its tools built once, its in-flight count kept)."""
-    server = McpServer(ops, strict=strict)
+def mcp_router(ops: Registry, *, strict: bool = False, fresh: bool = True) -> APIRouter:
+    """The agents' route over one `McpServer` for this app (its tools built once, its in-flight count kept); `fresh`:
+    an agent's ledger read checks the ledger on disk first (S0248)."""
+    server = McpServer(ops, strict=strict, fresh=fresh)
     router = APIRouter()
 
     @router.post(AGENT_PATH, openapi_extra=declare("app"), include_in_schema=False)

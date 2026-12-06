@@ -13,6 +13,7 @@ import { createRouter, type Router, type RouterHistory } from 'vue-router'
 import { confirmLeaveAll } from '../components/app/useUnsavedGuard'
 
 import EmptyPage from './pages/EmptyPage.vue'
+import SettingsPage from './pages/SettingsPage.vue'
 import { leaveAsks, REHOME, WORKSPACE_KEY_PATTERN } from './routes'
 import { ALL_PAGES } from './shell/pages'
 
@@ -36,7 +37,7 @@ export function createAppRouter(history: RouterHistory): Router {
       ...ALL_PAGES.map((p) => ({
         path: `/w/:ws(${WORKSPACE_KEY_PATTERN})${p.path}`,
         name: p.id,
-        component: EmptyPage,
+        component: p.id === 'settings' ? SettingsPage : EmptyPage, // S0248: Settings' first section
         meta: { title: p.label, description: p.description, pageId: p.id },
       })),
       { path: '/:rest(.*)*', name: REHOME, component: Nothing },

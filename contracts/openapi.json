@@ -690,6 +690,110 @@
         "title": "AgentApplyNotYetError",
         "type": "object"
       },
+      "AgentSwitchNotSavedError": {
+        "properties": {
+          "class": {
+            "const": "unavailable",
+            "title": "Class",
+            "type": "string"
+          },
+          "code": {
+            "const": "AGENT_SWITCH_NOT_SAVED",
+            "title": "Code",
+            "type": "string"
+          },
+          "correlation_id": {
+            "title": "Correlation Id",
+            "type": "string"
+          },
+          "data_safe": {
+            "title": "Data Safe",
+            "type": "boolean"
+          },
+          "details": {
+            "title": "Details",
+            "type": "null"
+          },
+          "issues": {
+            "items": {
+              "$ref": "#/components/schemas/Issue"
+            },
+            "title": "Issues",
+            "type": "array"
+          },
+          "message": {
+            "title": "Message",
+            "type": "string"
+          },
+          "next_step": {
+            "title": "Next Step",
+            "type": "string"
+          },
+          "retry_after_ms": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Retry After Ms"
+          },
+          "retryable": {
+            "title": "Retryable",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "code",
+          "class",
+          "message",
+          "data_safe",
+          "next_step",
+          "issues",
+          "retryable",
+          "retry_after_ms",
+          "details",
+          "correlation_id"
+        ],
+        "title": "AgentSwitchNotSavedError",
+        "type": "object"
+      },
+      "AgentsChoice": {
+        "additionalProperties": false,
+        "description": "The user's choice: allow outside AI agents, or not.",
+        "properties": {
+          "allowed": {
+            "title": "Allowed",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "allowed"
+        ],
+        "title": "AgentsChoice",
+        "type": "object"
+      },
+      "AgentsData": {
+        "description": "The switch in force, and Claude Desktop's config for this install (JSON text, to paste in its config file).",
+        "properties": {
+          "allowed": {
+            "title": "Allowed",
+            "type": "boolean"
+          },
+          "desktop_config": {
+            "title": "Desktop Config",
+            "type": "string"
+          }
+        },
+        "required": [
+          "allowed",
+          "desktop_config"
+        ],
+        "title": "AgentsData",
+        "type": "object"
+      },
       "AppBoot": {
         "description": "The app's phase (ADR-0019 `assess_app`), its version, and its own problem when the phase is one (S0183: a\nrefused workspace registry; no workspace is assessed then).",
         "properties": {
@@ -2983,6 +3087,22 @@
         "title": "Envelope[ActivityPage]",
         "type": "object"
       },
+      "Envelope_AgentsData_": {
+        "properties": {
+          "data": {
+            "$ref": "#/components/schemas/AgentsData"
+          },
+          "meta": {
+            "$ref": "#/components/schemas/Meta"
+          }
+        },
+        "required": [
+          "data",
+          "meta"
+        ],
+        "title": "Envelope[AgentsData]",
+        "type": "object"
+      },
       "Envelope_Applied_": {
         "properties": {
           "data": {
@@ -3265,6 +3385,7 @@
                 "ACK_UNEXPECTED": "#/components/schemas/AckUnexpectedError",
                 "AGENT_ACCESS_OFF": "#/components/schemas/AgentAccessOffError",
                 "AGENT_APPLY_NOT_YET": "#/components/schemas/AgentApplyNotYetError",
+                "AGENT_SWITCH_NOT_SAVED": "#/components/schemas/AgentSwitchNotSavedError",
                 "APP_CONFIG_INVALID": "#/components/schemas/AppConfigInvalidError",
                 "APP_CONFIG_UNREADABLE": "#/components/schemas/AppConfigUnreadableError",
                 "BUSY": "#/components/schemas/BusyError",
@@ -3477,6 +3598,9 @@
               },
               {
                 "$ref": "#/components/schemas/AgentApplyNotYetError"
+              },
+              {
+                "$ref": "#/components/schemas/AgentSwitchNotSavedError"
               },
               {
                 "$ref": "#/components/schemas/BusyError"
@@ -9202,6 +9326,74 @@
   },
   "openapi": "3.1.0",
   "paths": {
+    "/api/app/agents": {
+      "get": {
+        "operationId": "agents_api_app_agents_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Envelope_AgentsData_"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "An error, in the envelope (ARCHITECTURE.md §6)."
+          }
+        },
+        "summary": "Agents",
+        "x-ft-scope": "app",
+        "x-ft-writes": "none"
+      },
+      "post": {
+        "operationId": "turn_api_app_agents_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/AgentsChoice"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Envelope_AgentsData_"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "An error, in the envelope (ARCHITECTURE.md §6)."
+          }
+        },
+        "summary": "Turn",
+        "x-ft-scope": "app",
+        "x-ft-writes": "config"
+      }
+    },
     "/api/app/quiesce": {
       "get": {
         "operationId": "quit_state_api_app_quiesce_get",

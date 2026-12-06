@@ -90,7 +90,7 @@ REVIEWED: dict[tuple[str, str], str] = {
         "formats the exception in hand, in memory (as the API edge's `_internal` does), on a bug's path only"
     ),
     ("app.ops.dispatcher:Dispatcher.check_caller", "self.host.agents_allowed"): (
-        "the agent switch as read at the start (`UserContainer.agents`), in memory"
+        "the agent switch in memory (`UserContainer.agent_switch.allowed`: one boolean read, S0248)"
     ),
     # S0232 (BL-0387): an op route's validation issues located at the field, on the refusal's path only
     ("app.api.ops_routes:_op_route.OpRoute.get_route_handler.at_the_field", "RequestValidationError"): MEMORY,

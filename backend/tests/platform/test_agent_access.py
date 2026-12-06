@@ -3,20 +3,26 @@
 Spec: §4.2 ("Agent access is off by default (the owner's answer, §10 B)"; "It is an app-level file `app/agents.json`
 written with `replace_app_file`"; the owner: "Off until switched on (Recommended)"), INV-22 (a safety check fails
 closed: whatever cannot be read as the switch turned on is off), INV-17 (a newer format is never taken for ours), and
-`app_files.read_app_file` (never through a link, only a regular file). The writer is part 2's (BL-0392). Each "off"
+`app_files.read_app_file` (never through a link, only a regular file). The writer (S0248, BL-0392): a failed write
+leaves agents off (INV-22: the switch in force is never on unless the file says so). Each "off"
 sits beside the one file that is on (EP-29).
 """
 
 from __future__ import annotations
 
+import errno
+import json
 import os
 import sys
+import threading
+from collections.abc import Callable
 from pathlib import Path
 
 import pytest
 
+from app.platform.adapters.app_files import ReplaceFailedError, replace_app_file
 from app.platform.adapters.app_folder import AppFolder
-from app.platform.agent_access import AGENTS_FILE, MAX_BYTES, agents_allowed
+from app.platform.agent_access import AGENTS_FILE, MAX_BYTES, AgentSwitch, agents_allowed
 
 
 @pytest.fixture
@@ -113,3 +119,97 @@ def test_an_app_folder_removed_since_the_start_is_off(folder: Path) -> None:
     folder.mkdir()
     (folder / AGENTS_FILE).write_text('{"format": 1, "allowed": true}')  # another folder at the same path
     assert agents_allowed(app) is False
+
+
+# -- the switch's writer (S0248, BL-0392; shared-layer §4.2: "written with `replace_app_file`") -----------------------
+
+
+def replace_fails(replaced: bool) -> Callable[[AppFolder, str, bytes], None]:
+    def replace(app: AppFolder, name: str, data: bytes) -> None:
+        if replaced:
+            replace_app_file(app, name, data)
+        raise ReplaceFailedError(errno.EIO, replaced=replaced)
+
+    return replace
+
+
+@pytest.mark.cap("CAP-MCP-AGENT-SWITCH")
+def test_the_switch_is_off_by_default_and_turning_it_on_writes_the_file_then_reads_on(folder: Path) -> None:
+    switch = AgentSwitch.load(AppFolder.of(folder))
+    assert switch.allowed() is False
+    assert not (folder / AGENTS_FILE).exists()  # reading writes nothing
+    assert switch.turn(on=True) is True
+    assert switch.allowed() is True
+    assert json.loads((folder / AGENTS_FILE).read_bytes()) == {"format": 1, "allowed": True}
+    if sys.platform != "win32":
+        assert (folder / AGENTS_FILE).stat().st_mode & 0o777 == 0o600
+    assert allowed(folder) is True  # what the next start reads
+
+
+@pytest.mark.cap("CAP-MCP-AGENT-SWITCH")
+def test_turning_it_off_writes_off_and_reads_off(folder: Path) -> None:
+    (folder / AGENTS_FILE).write_text('{"format": 1, "allowed": true}')
+    switch = AgentSwitch.load(AppFolder.of(folder))
+    assert switch.allowed() is True
+    assert switch.turn(on=False) is True
+    assert switch.allowed() is False
+    assert json.loads((folder / AGENTS_FILE).read_bytes()) == {"format": 1, "allowed": False}
+    assert allowed(folder) is False
+
+
+@pytest.mark.parametrize("replaced", [False, True], ids=["nothing replaced", "replaced, not synced"])
+def test_a_failed_write_to_turn_it_on_leaves_it_off(folder: Path, replaced: bool) -> None:
+    switch = AgentSwitch.load(AppFolder.of(folder), replace=replace_fails(replaced))
+    assert switch.turn(on=True) is False
+    assert switch.allowed() is False
+
+
+@pytest.mark.parametrize("replaced", [False, True], ids=["nothing replaced", "replaced, not synced"])
+def test_a_failed_write_to_turn_it_off_turns_it_off_anyway(folder: Path, replaced: bool) -> None:
+    (folder / AGENTS_FILE).write_text('{"format": 1, "allowed": true}')
+    switch = AgentSwitch.load(AppFolder.of(folder), replace=replace_fails(replaced))
+    assert switch.allowed() is True
+    assert switch.turn(on=False) is False
+    assert switch.allowed() is False
+
+
+def test_turning_it_on_twice_writes_the_same_switch(folder: Path) -> None:
+    switch = AgentSwitch.load(AppFolder.of(folder))
+    assert switch.turn(on=True) is True
+    assert switch.turn(on=True) is True
+    assert switch.allowed() is True
+    assert allowed(folder) is True
+
+
+def test_presses_from_many_threads_end_with_the_file_and_the_memory_agreeing(folder: Path) -> None:
+    switch = AgentSwitch.load(AppFolder.of(folder))
+    threads = [threading.Thread(target=switch.turn, kwargs={"on": i % 2 == 0}) for i in range(20)]
+    for t in threads:
+        t.start()
+    for t in threads:
+        t.join()
+    assert allowed(folder) is switch.allowed()
+
+
+def test_a_failed_write_while_it_is_on_turns_it_off_too(folder: Path) -> None:
+    """Turning on again while on, and the write fails: off, as every failed write (the brief, INV-22)."""
+    (folder / AGENTS_FILE).write_text('{"format": 1, "allowed": true}')
+    switch = AgentSwitch.load(AppFolder.of(folder), replace=replace_fails(replaced=False))
+    assert switch.turn(on=True) is False
+    assert switch.allowed() is False
+
+
+def test_agents_are_not_on_while_the_file_is_still_being_written(folder: Path) -> None:
+    """On only once the file says so: an agent call during the write is refused."""
+    seen: list[bool] = []
+    switch: AgentSwitch | None = None
+
+    def replace(app: AppFolder, name: str, data: bytes) -> None:
+        assert switch is not None
+        seen.append(switch.allowed())
+        replace_app_file(app, name, data)
+
+    switch = AgentSwitch.load(AppFolder.of(folder), replace=replace)
+    assert switch.turn(on=True) is True
+    assert seen == [False]
+    assert switch.allowed() is True

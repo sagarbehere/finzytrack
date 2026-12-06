@@ -38,6 +38,12 @@ GIL for up to 160 ms between two of its steps (`measure_health.py --route-op mcp
 worker thread encode at a time, the others waiting off the GIL. The runs themselves (SQLite, which releases the GIL)
 stay concurrent.
 
+**Freshness** (S0248, §4.5): before an agent's ledger-scope query (`reads_ledger`), the server runs the focus check
+`workspace.version` through the same dispatcher (the caller policy, the gate, `CheckJoin`: a check in flight that has
+not started is joined), so the read sees every edit saved on disk before the call arrived; a refusal of the check is
+the call's answer, nothing read. Measured cost: shared-layer §4.5. `fresh=False` only in tests whose workspaces have
+no engine (`tests.api.support.create_app`).
+
 **Silence** (INV-23): nothing an agent sends (its arguments, its SQL, its client name) and no token is logged here; a
 bug in a call is logged as the edge logs one (`api.internal_error`) and answered `INTERNAL`.
 
@@ -68,7 +74,7 @@ from app.ops.registry import Registry
 from app.platform.errors import ErrorCode, error
 from app.platform.observability.events import API_INTERNAL_ERROR
 
-__all__ = ["AGENT_CALLS", "INSTRUCTIONS", "SERVER_NAME", "McpServer", "Tool"]
+__all__ = ["AGENT_CALLS", "FRESHNESS_CHECK", "INSTRUCTIONS", "SERVER_NAME", "McpServer", "Tool", "reads_ledger"]
 
 AGENT_CALLS: Final = 4
 """At most this many agent tool calls run at once (shared-layer §4.2, T7)."""
@@ -97,6 +103,8 @@ Use these tools to answer the user's questions about their money from the ledger
    many changes have records set aside.
 6. A tool error carries code, message and next_step: tell the user the message and the next step. If the code is
    AGENT_ACCESS_OFF, the user must turn on "Allow AI agents" in Finzytrack's Settings. BUSY means try again soon.
+7. Every read first checks the ledger files for changes saved in other programs, so answers are current. If it
+   answers LEDGER_CHANGING, a file is being saved right now: try again in a moment.
 """
 
 PARSE_ERROR: Final = -32700
@@ -172,6 +180,7 @@ class McpServer:
 
     registry: Registry
     strict: bool = False
+    fresh: bool = True
     limit: int = AGENT_CALLS
     in_flight: int = 0
     tools: Mapping[str, Tool] = field(init=False)
@@ -268,6 +277,9 @@ class McpServer:
                 return call.head + tool_result(envelope, call.tool.wrapping) + b"}"
 
         try:
+            if self.fresh and reads_ledger(call.tool.op):
+                # S0248 (§4.5): the ledger on disk checked first, joined with a check in flight that has not started
+                await dispatcher.call(FRESHNESS_CHECK, call.ws, {}, caller, encode=_nothing)
             answered = await dispatcher.call(call.tool.op.name, call.ws, call.arguments, caller, encode=encode)
         except DomainError as e:
             refused: bytes = await dispatcher.offload(partial(_answer_of, call.head, e))
@@ -280,6 +292,20 @@ class McpServer:
             )
             return internal
         return answered.body
+
+
+FRESHNESS_CHECK: Final = "workspace.version"
+"""The operation an agent's ledger read runs first (§4.5): the window's focus check (`app.status.operations`)."""
+
+
+def reads_ledger(op: Op[Any, Any]) -> bool:
+    """Whether an agent's call of `op` checks the ledger on disk first: a ledger-scope query, but the check itself (a
+    propose checks itself; an apply or a stage reads nothing the agent is shown first)."""
+    return op.kind == "query" and op.scope == "ledger" and op.name != FRESHNESS_CHECK
+
+
+def _nothing(envelope: Envelope[Any]) -> bytes:
+    return b""
 
 
 def _answer_of(head: bytes, refusal: DomainError) -> bytes:

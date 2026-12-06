@@ -164,6 +164,7 @@ def test_the_codes_of_architecture_6_1_this_slice_raises_have_their_classes() ->
         "TRAIL_RECORD_UNREADABLE": ErrorClass.UNAVAILABLE,  # S0240 round 2: a change record could not be read
         "TRAIL_RECORDS_DAMAGED": ErrorClass.UNAVAILABLE,  # S0240 round 3: a damaged change record refuses the list
         "TRAIL_SET_ASIDE_FAILED": ErrorClass.UNAVAILABLE,  # S0240 round 3: the set-aside could not move every record
+        "AGENT_SWITCH_NOT_SAVED": ErrorClass.UNAVAILABLE,  # S0248: the switch's file could not be written just now
         "BUSY": ErrorClass.UNAVAILABLE,
         "INTERNAL": ErrorClass.INTERNAL,
     }
@@ -213,6 +214,7 @@ def test_not_ready_is_retryable_and_the_others_are_not() -> None:
         "BUSY",  # S0232: once one of the agents' calls in flight has ended (shared-layer §4.2)
         "TRAIL_UNREADABLE",  # S0240: a read of the activity folder that failed just now (a descriptor, an I/O error)
         "TRAIL_SET_ASIDE_FAILED",  # S0240 round 3: a move that failed just now may pass
+        "AGENT_SWITCH_NOT_SAVED",  # S0248: a write of the switch that failed just now may pass
     }
     assert {s.code for s in specs() if s.retryable} == retryable
 
