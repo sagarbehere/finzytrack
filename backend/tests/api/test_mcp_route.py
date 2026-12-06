@@ -296,3 +296,61 @@ def test_an_answer_is_encoded_while_the_servers_encoding_lock_is_held(monkeypatc
     _, _, app = setup()
     assert data_of(Agent(app).call("test_quick")) == {"n": 2}
     assert held == [True]
+
+
+@pytest.mark.cap("CAP-MCP-SERVER")
+def test_the_real_route_beats_through_a_real_server_so_the_bridge_waits_past_its_silence(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """S0248 round 2 (the verifier's V2-2, its repro made a test): through uvicorn and h11 as the sidecar serves, the
+    route's keep-alive spaces reach the bridge while a call works three times as long as the bridge's silence (both
+    shortened here), so the bridge waits and gets the signed answer. Without the heartbeat it would give up."""
+    import socket
+    import time
+
+    import uvicorn
+
+    from app.api import create_app as product_create_app
+    from app.api import mcp_route
+    from app.api.callers import Callers
+    from app.mcp import bridge
+
+    monkeypatch.setattr(mcp_route, "HEARTBEAT", 0.3)
+    monkeypatch.setattr(bridge, "SILENCE", 1.0)
+    sock = socket.socket()
+    sock.bind(("127.0.0.1", 0))
+    port = int(sock.getsockname()[1])
+    ops = Blocking()
+    container = FakeContainer(FixedAccess(Unknown()), agents=True)
+    app = product_create_app(
+        lambda: container,
+        routers=(),
+        callers=Callers.loopback(port, TOKEN, AGENT_TOKEN),
+        ops=ops.registry(),
+        strict_ops=True,
+        fresh_agents=False,
+    )
+    config = uvicorn.Config(app, http="h11", loop="asyncio", lifespan="off", log_config=None, access_log=False)
+    server = uvicorn.Server(config)
+    serving = threading.Thread(target=server.run, kwargs={"sockets": [sock]}, daemon=True)
+    serving.start()
+    try:
+        tick = threading.Event()  # never set: its wait is the pause between two looks
+        for _ in range(600):  # a hang bound on the server's start, not a budget
+            if server.started:
+                break
+            tick.wait(0.05)
+        assert server.started
+        releaser = threading.Timer(3.0, ops.release.set)  # 3 s of work: three times the bridge's silence
+        releaser.start()
+        began = time.monotonic()
+        answer = bridge.post_signed(port, AGENT_TOKEN, call_body("test_wait", 1))
+        assert answer is not None, "the bridge gave up on a working app"
+        assert data_of(json.loads(answer)["result"]) == {"n": 1}
+        assert time.monotonic() - began >= 2.5
+        releaser.join()
+    finally:
+        ops.release.set()
+        server.should_exit = True
+        serving.join(30)
+        sock.close()

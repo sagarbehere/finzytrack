@@ -56,6 +56,18 @@ Written at base fa53d0d9 before any edit (PROCESS.md §3 step 2), after `orient`
 | V-3 | Low | c | `test_section_4_5s_rule_would_miss_an_edit` tested no product code. Removed; the worked case is in §4.5. |
 | CI | Low | c | axe measured the Copy button between the two themes in `chromium-kolkata`. The spec now waits for the dark class before measuring (as `shell.spec.ts` does); axe itself unchanged. |
 
+## Verifier and security red team, round 2 (head e655a049)
+- Verifier: PASS WITH FINDINGS (two Medium (c), two Low). Security red team, second run: PASS WITH FINDINGS (one Medium (e), two Low (e)); round 1's squat and CSRF repros now fail closed. Fresh-round rule (Security row): no product change in this round; tests, docs and one backlog row.
+
+| ID | Severity | Class | Disposition |
+|---|---|---|---|
+| V2-1 | Medium | c | No test held what each signature binds (the call without its challenge would let a replayed hello's fresh challenge replay a call). `tests/mcp/test_signing.py`: the verifier's replay test adopted, the answer, proof and call bindings, one label per step; mutants M1, M2, M4 killed. |
+| V2-2 | Medium | c | No test ran the heartbeat through a real server. `test_the_real_route_beats_through_a_real_server_so_the_bridge_waits_past_its_silence` (uvicorn, h11, shortened heartbeat and silence); mutant M3 (no heartbeat) killed. |
+| V2-3 = F2 (sec) | Low | e | The bridge's silence bounds each read, so a stranger that drips bytes holds the hello phase and so the 16 slots. BL-0425 (an overall deadline for the hello phase). |
+| V2-4 | Low | d | CAP-MCP-SERVER said a refused connect is "not running", `backend/CLAUDE.md` said the route admits the agent token, and §4.5's costs predated the signed exchange. Notes fixed; §4.5 measured again (an agent's app read 0.95 ms, from 0.6 ms; the freshness check still about 10 ms per read). |
+| F1 (sec) | Medium | e | INV-10: the gate reads a call's body (up to 1 MiB) before it checks the challenge, so tokenless connections can grow the app (300 took it from 79 to 401 MB). BL-0425 (check the challenge at header time first), due before agents may save (S-W2). |
+| F3 (sec) | Low | e | A stated limit in §4.2: a relay between the bridge and the app is not reachable (the run file names the app's own bound loopback port); a call the bridge gave up on may still run in the app. |
+
 ## Hand-off (PROCESS.md §3 step 4; ADR-0057)
 - Checks that accept, tag or refuse, each with its must-not-pass test:
   - the bridge's run-file trust (`app.mcp.bridge.read_run`, `_read_trusted`): `test_a_run_file_that_is_not_ours_is_not_running` (14 field shapes), `test_a_damaged_run_file_is_not_running`, `…_over_the_limit…`, `…_a_folder_at_the_run_files_name…`, `test_a_link_at_the_run_files_name_is_not_running`, `test_a_run_file_others_could_read_or_write_is_not_trusted` (6 modes), `test_a_run_file_in_a_folder_others_could_write_is_not_trusted` (4 modes), `test_a_run_file_or_folder_another_user_owns_is_not_trusted`, beside `test_a_folder_others_may_only_read_or_enter_is_trusted` and `test_a_live_pid_beside_the_stale_one_is_running`;
