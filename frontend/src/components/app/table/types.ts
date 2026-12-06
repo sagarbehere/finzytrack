@@ -18,6 +18,30 @@ export interface TableBlock<B, L> {
   readonly lines: readonly L[]
 }
 
+/** The group a block is in (S0249; S-U2 B.4, Part A "ChangeView" item 5: "Added · 3", "Changed · 410"): the table draws a
+ * header row before each run of a group's loaded blocks, only for groups with a loaded block. `count` is the page's
+ * (the whole read's, so a paged group says "Changed · 410" with 100 loaded); null when not known. A group's blocks must
+ * be together in the data: one `id` in two runs is refused (`groups.ts`). */
+export interface TableGroup {
+  readonly id: string
+  readonly label: string
+  readonly count: number | null
+}
+
+/** One line of a card (S0249): the page's column ids drawn on it, in order. `meta`: the small first line of board 3
+ * ("2026-12-02 14:32 · Claude Desktop"), its items separated by "·". */
+interface CardLine {
+  readonly columns: readonly string[]
+  readonly meta?: boolean
+}
+
+/** The card layout of a row-mode table (S0249; S-U2 D7, EP-31, board 3): while the table's own region is narrower than
+ * `below` CSS px, each block is drawn as a card of these lines, with its checkbox and ⋯ always shown. */
+export interface TableCards {
+  readonly below: number
+  readonly lines: readonly CardLine[]
+}
+
 /** The props a column's cell component receives. `line` is undefined in a block column. */
 export interface CellProps<B, L> {
   block: B

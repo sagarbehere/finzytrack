@@ -2038,3 +2038,328 @@ describe('[BL-0396] S0226: paging (the table asks for more near an end, and show
     expect(p.loadNext).not.toHaveBeenCalled()
   })
 })
+
+// --- S0249: group header rows and the card layout (S-U2 U2-4; B.4; D7, board 3) -------------------------------
+
+/** The specimen's blocks in three groups: #1-#3 Added (3), #4-#18 Changed (the page says 410), #19-#20 Removed (2). */
+const groupOfTxn = (b: { n: number }) =>
+  b.n <= 3
+    ? { id: 'added', label: 'Added', count: 3 }
+    : b.n <= 18
+      ? { id: 'changed', label: 'Changed', count: 410 }
+      : { id: 'removed', label: 'Removed', count: 2 }
+const groupRows = (w: VueWrapper) => w.findAll('tr.ft-group')
+const blockIdOf = (el: Element | null) => decodeURIComponent(el?.closest('tbody')?.id.replace(/^.*-b-/, '') ?? '')
+
+describe('S0249: group header rows', () => {
+  it('draws a header row at the start of each group’s run, inside its first block’s rowgroup, never a stop', async () => {
+    const { wrapper } = mountTable({ groupOf: groupOfTxn, blocks: makeBlocks(20), total: 415 })
+    await settle()
+    const heads = groupRows(wrapper)
+    // the view holds blocks from the first: Added's and Changed's headers are drawn (Removed's block is far below)
+    expect(heads.map((h) => h.find('[role="rowheader"]').text())).toEqual([
+      'Added · 3Added, 3 transactions',
+      'Changed · 410Changed, 410 transactions',
+    ])
+    const first = heads[0]
+    expect(first?.find('[aria-hidden="true"]').text()).toBe('Added · 3')
+    expect(first?.find('.sr-only').text()).toBe('Added, 3 transactions')
+    expect(first?.find('[role="rowheader"]').attributes('colspan')).toBe(String(SHOWN + 1))
+    // the header row sits in block t0's <tbody>, before its lines; it takes no tabindex and no selection state
+    expect(first?.element.parentElement?.id).toMatch(/-b-t0$/)
+    expect(first?.element.nextElementSibling?.classList.contains('ft-line')).toBe(true)
+    expect(first?.find('[tabindex]').exists()).toBe(false)
+    expect(first?.attributes('tabindex')).toBeUndefined()
+    expect(first?.attributes('aria-selected')).toBeUndefined()
+    expect(tabStops(wrapper)).toHaveLength(1)
+  })
+
+  it('numbers the rows with the headers counted, without a gap', async () => {
+    const { wrapper } = mountTable({ groupOf: groupOfTxn, blocks: makeBlocks(5) })
+    await settle()
+    // header 1; Added 2; #1 3-4; #2 5-6; #3 7-8; Changed 9; #4 10-12 (three postings); #5 13-14
+    const rows = wrapper.findAll('tbody:not([aria-hidden]) tr').map((r) => r.attributes('aria-rowindex'))
+    expect(rows).toEqual(['2', '3', '4', '5', '6', '7', '8', '9', '10', '11', '12', '13', '14'])
+  })
+
+  it('↓ and ↑ across a group boundary skip the header; Home and End reach the first and last block', async () => {
+    const { wrapper } = mountTable({ groupOf: groupOfTxn, blocks: makeBlocks(20) })
+    await settle()
+    expect(groupRows(wrapper).length).toBeGreaterThan(0)
+    ;(tabStops(wrapper)[0]?.element as HTMLElement).focus()
+    for (let i = 0; i < 3; i++) {
+      key(active() as HTMLElement, { key: 'ArrowDown' })
+      await settle()
+    }
+    // from #3 (Added's last) ↓ lands on #4, Changed's first, never on the "Changed" row
+    expect(blockIdOf(active())).toBe('t3')
+    expect(active()?.closest('tr')?.classList.contains('ft-group')).toBe(false)
+    key(active() as HTMLElement, { key: 'ArrowUp' })
+    await settle()
+    expect(blockIdOf(active())).toBe('t2')
+    key(active() as HTMLElement, { key: 'End' })
+    await settle()
+    expect(blockIdOf(active())).toBe('t19')
+    key(active() as HTMLElement, { key: 'Home' })
+    await settle()
+    expect(blockIdOf(active())).toBe('t0')
+    expect(tabStops(wrapper)).toHaveLength(1)
+  })
+
+  it('⇧↓ across groups selects both blocks; ⌘A selects every loaded block and no header; ⌘C copies blocks only', async () => {
+    const { wrapper, copied } = mountTable({ groupOf: groupOfTxn, blocks: makeBlocks(20) })
+    await settle()
+    expect(groupRows(wrapper).length).toBeGreaterThan(0)
+    ;(tabStops(wrapper)[0]?.element as HTMLElement).focus()
+    for (let i = 0; i < 2; i++) {
+      key(active() as HTMLElement, { key: 'ArrowDown' })
+      await settle()
+    }
+    key(active() as HTMLElement, { key: ' ' })
+    key(active() as HTMLElement, { key: 'ArrowDown', shiftKey: true })
+    await settle()
+    const selectedIds = () =>
+      [...new Set(wrapper.findAll('tr[aria-selected="true"]').map((r) => blockIdOf(r.element)))].sort()
+    expect(selectedIds()).toEqual(['t2', 't3'])
+    expect(groupRows(wrapper).some((r) => r.attributes('aria-selected') !== undefined)).toBe(false)
+    key(active() as HTMLElement, { key: 'a', metaKey: true })
+    await settle()
+    expect(groupRows(wrapper).some((r) => r.attributes('aria-selected') !== undefined)).toBe(false)
+    key(active() as HTMLElement, { key: 'c', metaKey: true })
+    await settle()
+    expect(copied[0]).not.toMatch(/Added|Changed|Removed/)
+  })
+
+  it('a press on a header row activates, selects and opens nothing', async () => {
+    const opened: number[] = []
+    const { wrapper } = mountTable({
+      groupOf: groupOfTxn,
+      blocks: makeBlocks(20),
+      onOpen: (b: { n: number }) => opened.push(b.n),
+    })
+    await settle()
+    ;(tabStops(wrapper)[0]?.element as HTMLElement).focus()
+    key(active() as HTMLElement, { key: 'ArrowDown' })
+    await settle()
+    const changed = groupRows(wrapper)[1]?.find('[role="rowheader"]').element as HTMLElement
+    changed.dispatchEvent(new MouseEvent('pointerdown', { bubbles: true }))
+    changed.dispatchEvent(new MouseEvent('click', { bubbles: true }))
+    changed.dispatchEvent(new FocusEvent('focusin', { bubbles: true }))
+    await settle()
+    expect(blockIdOf(tabStops(wrapper)[0]?.element ?? null)).toBe('t1')
+    expect(wrapper.find('tr[aria-selected="true"]').exists()).toBe(false)
+    expect(opened).toEqual([])
+  })
+
+  it('a group emptied by the data loses its header; the focused row’s focus goes to the neighbour (S0224)', async () => {
+    const { wrapper, base } = mountTable({ groupOf: groupOfTxn, blocks: makeBlocks(5) })
+    await settle()
+    ;(tabStops(wrapper)[0]?.element as HTMLElement).focus()
+    // the data read again with #1-#3 (all of Added) gone: the "Added" row goes, #4 (Changed) holds focus
+    await wrapper.setProps({ tableProps: { ...base, blocks: makeBlocks(5).filter((b) => b.block.n > 3) } })
+    await settle()
+    expect(groupRows(wrapper).map((h) => h.find('[aria-hidden="true"]').text())).toEqual(['Changed · 410'])
+    expect(blockIdOf(active())).toBe('t3')
+    expect(groupRows(wrapper)[0]?.element.parentElement?.id).toMatch(/-b-t3$/)
+  })
+
+  it('a block that becomes its group’s first (the one above left) gets the header, and the row numbers follow', async () => {
+    const { wrapper, base } = mountTable({ groupOf: groupOfTxn, blocks: makeBlocks(6) })
+    await settle()
+    await wrapper.setProps({ tableProps: { ...base, blocks: makeBlocks(6).filter((b) => b.id !== 't3') } })
+    await settle()
+    expect(groupRows(wrapper)[1]?.element.parentElement?.id).toMatch(/-b-t4$/)
+    const rows = wrapper.findAll('tbody:not([aria-hidden]) tr').map((r) => Number(r.attributes('aria-rowindex')))
+    expect(rows).toEqual(rows.map((_, i) => i + 2))
+  })
+
+  it('P3: with groups, ↓ redraws only the block it leaves and the block it reaches', async () => {
+    const { wrapper, renders } = mountTable({ groupOf: groupOfTxn, blocks: makeBlocks(20) })
+    await settle()
+    expect(groupRows(wrapper).length).toBeGreaterThan(0)
+    ;(tabStops(wrapper)[0]?.element as HTMLElement).focus()
+    for (let i = 0; i < 2; i++) {
+      key(active() as HTMLElement, { key: 'ArrowDown' })
+      await settle()
+    }
+    renders.length = 0
+    key(active() as HTMLElement, { key: 'ArrowDown' })
+    await settle()
+    expect([...new Set(renders)].sort()).toEqual(['t2', 't3'])
+  })
+
+  it('cell mode finds its cell by line with a header row above it', async () => {
+    const { wrapper } = mountTable({ groupOf: groupOfTxn, blocks: makeBlocks(5), mode: 'cell' })
+    await settle()
+    ;(tabStops(wrapper)[0]?.element as HTMLElement).focus()
+    // from the checkbox column → to Account (a line column), ↓ to the block's second line
+    for (const k of ['ArrowRight', 'ArrowRight', 'ArrowRight', 'ArrowRight', 'ArrowRight', 'ArrowDown']) {
+      key(active() as HTMLElement, { key: k })
+      await settle()
+    }
+    const row = active()?.closest('tr')
+    expect([...(row?.parentElement?.querySelectorAll(':scope > tr.ft-line') ?? [])].indexOf(row as Element)).toBe(1)
+    expect(blockIdOf(active())).toBe('t0')
+  })
+
+  it('must not pass: a group id in two runs throws in development and tests', () => {
+    const split = (b: { n: number }) =>
+      b.n === 2 ? { id: 'changed', label: 'Changed', count: 1 } : { id: 'added', label: 'Added', count: 4 }
+    expect(() => mountTable({ groupOf: split, blocks: makeBlocks(4) })).toThrow(/DataTable: the group "added"/)
+  })
+})
+
+describe('S0249: the card layout under a width (D7, EP-31, board 3)', () => {
+  // the table reads its region's width with the scrollbar (`offsetWidth`); happy-dom lays nothing out: 1000 px here
+  const savedWidth = Object.getOwnPropertyDescriptor(HTMLElement.prototype, 'offsetWidth')
+  beforeAll(() => {
+    Object.defineProperty(HTMLElement.prototype, 'offsetWidth', {
+      configurable: true,
+      get(this: HTMLElement) {
+        return this.getAttribute('role') === 'region' ? 1000 : 0
+      },
+    })
+  })
+  afterAll(() => {
+    if (savedWidth) Object.defineProperty(HTMLElement.prototype, 'offsetWidth', savedWidth)
+  })
+  const CARDS = {
+    below: 2000, // the test region is 1000 px wide: cards
+    lines: [{ columns: ['date', 'payee'], meta: true }, { columns: ['narration', 'account', 'amount'] }],
+  }
+  const items = (runs: string[]) => (b: { n: number }) => [
+    { label: 'Details', keys: { key: 'o', alt: true }, run: () => runs.push(`details ${String(b.n)}`) },
+  ]
+  const cards = (w: VueWrapper) => w.findAll('tbody:not([aria-hidden]) td.ft-card')
+
+  it('under the width: one card per block in one gridcell, with its checkbox and ⋯ always drawn; no header row', async () => {
+    const { wrapper } = mountTable({
+      cards: CARDS,
+      blocks: makeBlocks(20),
+      gridLines: 'rows',
+      rowMenu: items([]),
+      rowLabel: (b: { payee: string }) => b.payee,
+    })
+    await settle()
+    const drawn = cards(wrapper)
+    expect(drawn.length).toBe(bodies(wrapper).length)
+    expect(wrapper.find('thead').exists()).toBe(false)
+    expect(wrapper.find('table').attributes('aria-colcount')).toBe('1')
+    for (const card of drawn) {
+      expect(card.attributes('role')).toBe('gridcell')
+      expect(card.find('.ft-cell-select').exists()).toBe(true)
+      const dots = card.find('.ft-row-actions')
+      expect(dots.find('button[aria-haspopup="menu"]').exists()).toBe(true)
+      // always drawn: never left to a hover (EP-31)
+      expect(dots.classes().join(' ')).not.toMatch(/invisible/)
+    }
+    // the card's lines: the first is the meta line, in the page's order; then the body line
+    const first = drawn[0]
+    expect(first?.find('.ft-card-meta').text()).toContain('2026-11-01')
+    expect(first?.find('.ft-card-meta').text()).toContain('Market Hall')
+    expect(first?.text()).toContain('Expenses:Food:Groceries')
+    expect(tabStops(wrapper)).toHaveLength(1)
+    expect(tabStops(wrapper)[0]?.element.classList.contains('ft-card')).toBe(true)
+  })
+
+  it('over the width: the table as before, no card', async () => {
+    const { wrapper } = mountTable({ cards: { ...CARDS, below: 500 }, blocks: makeBlocks(20) })
+    await settle()
+    expect(cards(wrapper)).toHaveLength(0)
+    expect(wrapper.find('thead').exists()).toBe(true)
+  })
+
+  it('the keys in card mode: ↓, Space selects, Enter opens, `.` opens the menu; ↑ on the first card reaches no header', async () => {
+    const runs: string[] = []
+    const opened: number[] = []
+    const { wrapper } = mountTable({
+      cards: CARDS,
+      blocks: makeBlocks(20),
+      rowMenu: items(runs),
+      onOpen: (b: { n: number }) => opened.push(b.n),
+      sort: { key: 'date', direction: 'asc' },
+      onSort: () => undefined,
+    })
+    await settle()
+    ;(tabStops(wrapper)[0]?.element as HTMLElement).focus()
+    key(active() as HTMLElement, { key: 'ArrowUp' })
+    await settle()
+    expect(blockIdOf(active())).toBe('t0')
+    expect(active()?.classList.contains('ft-card')).toBe(true)
+    key(active() as HTMLElement, { key: 'ArrowDown' })
+    await settle()
+    expect(blockIdOf(active())).toBe('t1')
+    key(active() as HTMLElement, { key: ' ' })
+    await settle()
+    expect(blockIdOf(wrapper.find('tr[aria-selected="true"]').element)).toBe('t1')
+    key(active() as HTMLElement, { key: 'Enter' })
+    expect(opened).toEqual([2])
+    key(active() as HTMLElement, { key: '.' })
+    await settle()
+    expect(document.querySelector('[role="menu"]')?.textContent).toContain('Details')
+  })
+
+  it('a press on a card’s checkbox toggles its selection; a press on the card makes it active', async () => {
+    const { wrapper } = mountTable({ cards: CARDS, blocks: makeBlocks(20) })
+    await settle()
+    const second = cards(wrapper)[1]
+    await second?.find('.ft-cell-select').trigger('click')
+    await settle()
+    expect(blockIdOf(wrapper.find('tr[aria-selected="true"]').element)).toBe('t1')
+    await cards(wrapper)[2]?.trigger('click')
+    await settle()
+    expect(blockIdOf(tabStops(wrapper)[0]?.element ?? null)).toBe('t2')
+  })
+
+  it('group headers are drawn in card mode too, and never a stop', async () => {
+    const { wrapper } = mountTable({ cards: CARDS, groupOf: groupOfTxn, blocks: makeBlocks(20) })
+    await settle()
+    expect(groupRows(wrapper)[0]?.find('[role="rowheader"]').attributes('colspan')).toBe('1')
+    expect(groupRows(wrapper)[0]?.find('[tabindex]').exists()).toBe(false)
+  })
+
+  it('a column the column menu hides is left off the card', async () => {
+    const hidden = COLUMNS.map((c) => (c.id === 'payee' ? { ...c, hidden: true } : c))
+    const { wrapper } = mountTable({ cards: CARDS, columns: hidden, blocks: makeBlocks(3) })
+    await settle()
+    expect(cards(wrapper)[0]?.text()).not.toContain('Market Hall')
+  })
+
+  it('the loading skeleton has one cell per row in card mode', async () => {
+    const { wrapper } = mountTable({ cards: CARDS, state: stateOf('loading') })
+    await settle()
+    const row = wrapper.find('tbody[aria-hidden="true"] tr')
+    expect(row.findAll('td')).toHaveLength(1)
+  })
+
+  it('switching layouts keeps the active row and its focus, and closes an open ⋯ menu with focus back on the row', async () => {
+    const { wrapper, base } = mountTable({ cards: { ...CARDS, below: 500 }, rowMenu: items([]) })
+    await settle()
+    ;(tabStops(wrapper)[0]?.element as HTMLElement).focus()
+    for (let i = 0; i < 2; i++) {
+      key(active() as HTMLElement, { key: 'ArrowDown' })
+      await settle()
+    }
+    // the width the table measures is under the new limit (a window narrowed, a phone turned)
+    await wrapper.setProps({ tableProps: { ...base, cards: CARDS } })
+    await settle()
+    expect(active()?.classList.contains('ft-card')).toBe(true)
+    expect(blockIdOf(active())).toBe('t2')
+    key(active() as HTMLElement, { key: '.' })
+    await settle()
+    expect(document.querySelector('[role="menu"]')).not.toBeNull()
+    await wrapper.setProps({ tableProps: { ...base, cards: { ...CARDS, below: 500 } } })
+    await settle()
+    expect(document.querySelector('[role="menu"]')).toBeNull()
+    expect(active()?.classList.contains('ft-card')).toBe(false)
+    expect(blockIdOf(active())).toBe('t2')
+    expect(tabStops(wrapper)).toHaveLength(1)
+  })
+
+  it('must not pass: a card line naming an unknown column, or cards on a cell-mode table, throw in development', () => {
+    expect(() => mountTable({ cards: { below: 2000, lines: [{ columns: ['whom'] }] } })).toThrow(
+      /DataTable: a card line names the column "whom"/,
+    )
+    expect(() => mountTable({ cards: CARDS, mode: 'cell' })).toThrow(/DataTable: the card layout is for row mode only/)
+  })
+})

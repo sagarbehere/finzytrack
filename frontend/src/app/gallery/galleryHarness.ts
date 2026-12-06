@@ -12,6 +12,8 @@
 // filter bar's URL is the address bar's and Back and Forward are the browser's, and with Dashboards' drill links
 // (`ReturnSource.vue`), for the filters and the drill-down. S0241: the server answers `accounts.list` too
 // (`?accounts=N|fail|slow`).
+// S0249: the `cards` mode (`/dev/gallery/cards`) is the table mode with Transactions drawing the cards page
+// (`CardsPage.vue`: invented changes, cards under 640 px).
 import { createApp, defineComponent, h } from 'vue'
 import { createMemoryHistory, createRouter, createWebHistory, type Router } from 'vue-router'
 
@@ -22,6 +24,7 @@ import { installReturnFocus } from '../returnFocus'
 import { ALL_PAGES } from '../shell/pages'
 import { installPlatform } from '../shell/platform'
 import GalleryShell from './GalleryShell.vue'
+import CardsPage from './CardsPage.vue'
 import { createListServer, PAGED_SERVER } from './listServer'
 import PagedPage from './PagedPage.vue'
 import ReturnSource from './ReturnSource.vue'
@@ -36,7 +39,7 @@ const Heading = defineComponent({
 
 /** `table`: a memory router (the address bar stays `/dev/gallery/table`); `return`: a web history under
  * `/dev/gallery/return/`, with figures on Dashboards. */
-export type HarnessMode = 'table' | 'return' | 'paged' | 'filters'
+export type HarnessMode = 'table' | 'return' | 'paged' | 'filters' | 'cards'
 export const RETURN_BASE = '/dev/gallery/return/'
 export const FILTERS_BASE = '/dev/gallery/filters/'
 
@@ -50,7 +53,16 @@ export function harnessRouter(mode: HarnessMode = 'table'): Router {
       ...ALL_PAGES.map((p) => ({
         path: `/w/:ws${p.path}`,
         name: p.id,
-        component: p.id === 'transactions' ? (paged ? PagedPage : TablePage) : own(p.id) ? ReturnSource : Heading,
+        component:
+          p.id === 'transactions'
+            ? mode === 'cards'
+              ? CardsPage
+              : paged
+                ? PagedPage
+                : TablePage
+            : own(p.id)
+              ? ReturnSource
+              : Heading,
         props: own(p.id) ? false : { title: p.label },
       })),
       { path: '/:rest(.*)*', redirect: `/w/${HARNESS_WORKSPACE}/transactions` },
@@ -101,7 +113,8 @@ export async function mountHarness(
   app.use(router)
   installReturnFocus(app, router)
   // the memory router starts on Transactions; the web history on the address bar's own page
-  if (mode === 'table' || mode === 'paged') await router.push(`/w/${HARNESS_WORKSPACE}/transactions`)
+  if (mode === 'table' || mode === 'paged' || mode === 'cards')
+    await router.push(`/w/${HARNESS_WORKSPACE}/transactions`)
   else await router.isReady()
   app.mount(el)
 }

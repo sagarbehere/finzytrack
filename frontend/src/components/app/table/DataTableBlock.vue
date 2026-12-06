@@ -9,6 +9,11 @@
 // focused cell carries the ring (board 1's `.foc`), not the whole-row mark, which is row mode's; the cell being edited
 // draws the plain text editor (`CellEditor`) in place of its content. Only the active block gets the active cell and
 // the edit (the others get the same `-1`, null and null), so a move within a block or an edit redraws only that block.
+// S0249: a block that starts a run of its group draws the group's header as its rowgroup's first row (`tr.ft-group`, a
+// `rowheader` spanning the columns, its label sticky at the region's left edge): measured with the block, never a stop,
+// never selected (S-U2 B.4). The line rows carry `ft-line`, so a cell is found among the lines, never counting the header row. In card
+// mode (`cardLines`, D7, board 3) the block is one card in one gridcell: the checkbox (selectable) and the ⋯ (a row
+// menu) always drawn, then the page's columns line by line; the gridcell holds the Tab stop and the focus ring.
 import { Ellipsis } from '@lucide/vue'
 import { computed, inject, onBeforeUpdate, onMounted, watch, type ComponentPublicInstance } from 'vue'
 
@@ -18,6 +23,12 @@ import type { EditorExit } from './gridKeys'
 import { RENDER_PROBE, SELECT_COLUMN } from './probe'
 import type { TableBlock } from './types'
 import type { CellLayout } from './useColumnModel'
+
+/** One line of a card as the table gives it: the visible columns it draws (S0249). */
+export interface CardCells<B, L> {
+  readonly meta: boolean
+  readonly cells: readonly CellLayout<B, L>[]
+}
 
 const props = defineProps<{
   entry: TableBlock<B, L>
@@ -54,6 +65,14 @@ const props = defineProps<{
   editing: { line: number; columnId: string; start: string; selectAll: boolean } | null
   /** The editor's end: the table keeps or cancels the edit and moves. */
   editDone: (how: EditorExit | 'blur', value: string) => void
+  /** S0249: this block starts a run of its group: the header's shown text ("Added · 3"), else null. */
+  groupText: string | null
+  /** The header's text for a screen reader ("Added, 3 transactions"). */
+  groupSpoken: string | null
+  /** How many columns the header row spans (the table's `aria-colcount`). */
+  colCount: number
+  /** Card mode (S0249): the card's lines; null draws the table's row. */
+  cardLines: readonly CardCells<B, L>[] | null
 }>()
 
 // The virtualizer finds a measured element's index in its `data-index` attribute, set here through the DOM (the
@@ -76,6 +95,8 @@ onBeforeUpdate(() => probe?.(props.entry.id))
 /** A block draws at least one line (a block with no lines draws its block cells once). */
 const lineCount = computed(() => Math.max(1, props.entry.lines.length))
 const lineIndexes = computed(() => Array.from({ length: lineCount.value }, (_, i) => i))
+/** `aria-rowindex` of line `li` (the group header, when drawn, takes the row before the first line). */
+const lineRow = (li: number) => props.rowIndex + li
 const last = computed(() => props.columns.length - 1)
 
 function cellClass(ci: number, li: number, layout: CellLayout<B, L>): string[] {
@@ -94,6 +115,17 @@ function cellClass(ci: number, li: number, layout: CellLayout<B, L>): string[] {
  * line; the bottom on the last line and on a block cell (it spans every line); the left on the first column and the
  * right on the last. Through the CSSOM, as the CSP needs. */
 const EDGE = 'color-mix(in oklab, var(--ring) 55%, transparent)'
+/** The meta line's items are separated by "·" (board 3), drawn after each drawn item that a drawn item follows (so a
+ * wrapped line ends with the dot, never starts with it): an item whose cell draws nothing (a status with nothing to
+ * say) takes no separator. */
+// written out whole: Tailwind finds a class only as it is written in the source
+const SEPARATED = [
+  "[&>.ft-card-item:not(:empty):has(~.ft-card-item:not(:empty))]:after:content-['·']",
+  '[&>.ft-card-item:not(:empty):has(~.ft-card-item:not(:empty))]:after:ml-1.5',
+  '[&>.ft-card-item:not(:empty):has(~.ft-card-item:not(:empty))]:after:text-muted-foreground',
+].join(' ')
+/** A card's focus ring: the board's 2 px ring around the card while it holds focus. */
+const cardStyle = computed(() => (props.focused ? { 'box-shadow': `0 0 0 2px ${EDGE}` } : undefined))
 /** In cell mode: this cell is the active one (a block column's cell is its first line's). */
 function isActive(li: number, layout: CellLayout<B, L>): boolean {
   if (layout.column.id !== props.activeColumn) return false
@@ -128,10 +160,86 @@ function cellStyle(ci: number, li: number, layout: CellLayout<B, L>): Record<str
 
 <template>
   <tbody :id="props.domId" :ref="bind" class="group">
+    <!-- S0249: the group's header row (S-U2 B.4): a row of the grid, not a stop; the table ignores a press on it -->
+    <tr v-if="props.groupText !== null" class="ft-group" :aria-rowindex="props.rowIndex - 1">
+      <th
+        role="rowheader"
+        :colspan="props.colCount"
+        aria-colindex="1"
+        class="bg-muted text-foreground text-table-head border-block-line border-t p-0 text-left font-semibold"
+      >
+        <span class="sticky left-0 inline-block py-1.5 pr-2.5 pl-3.5 whitespace-nowrap">
+          <span aria-hidden="true">{{ props.groupText }}</span>
+          <span class="sr-only">{{ props.groupSpoken }}</span>
+        </span>
+      </th>
+    </tr>
+    <!-- S0249, card mode (D7, board 3): the block is one card in one gridcell -->
     <tr
-      v-for="li in lineIndexes"
+      v-if="props.cardLines !== null"
+      class="ft-line"
+      :aria-rowindex="lineRow(0)"
+      :aria-selected="props.selectable ? (props.selected ? 'true' : 'false') : undefined"
+    >
+      <td
+        role="gridcell"
+        aria-colindex="1"
+        :tabindex="props.focusable ? 0 : -1"
+        class="ft-cell-focus ft-card px-0.5 pt-0.5 pb-2 align-top focus:outline-none"
+      >
+        <div
+          class="shadow-card flex items-start gap-2.5 rounded-xl px-3 py-2.5"
+          :class="props.selected ? 'bg-row-selected' : 'bg-card'"
+          :style="cardStyle"
+        >
+          <span
+            v-if="props.selectable"
+            aria-hidden="true"
+            class="ft-cell-select flex size-6 shrink-0 cursor-pointer items-center justify-center"
+          >
+            <span
+              class="border-input bg-card text-primary-foreground inline-flex size-3.75 items-center justify-center rounded-sm border-[1.5px] text-[11px]"
+              :class="props.selected ? 'bg-primary border-primary' : ''"
+              >{{ props.selected ? '✓' : '' }}</span
+            >
+          </span>
+          <div class="min-w-0 flex-1 [overflow-wrap:anywhere]">
+            <div
+              v-for="(line, i) in props.cardLines"
+              :key="i"
+              class="flex flex-wrap items-baseline gap-x-1.5"
+              :class="[line.meta ? `ft-card-meta text-table-head ${SEPARATED}` : 'text-table', i > 0 ? 'mt-1' : '']"
+            >
+              <template v-for="layout in line.cells" :key="layout.column.id">
+                <span
+                  v-for="li in layout.column.scope === 'line' ? lineIndexes : [0]"
+                  :key="li"
+                  class="ft-card-item min-w-0"
+                  ><component :is="layout.column.cell" :block="props.entry.block" :line="props.entry.lines[li]"
+                /></span>
+              </template>
+            </div>
+          </div>
+          <div v-if="props.actionsLabel !== null" class="ft-row-actions shrink-0">
+            <IconButton
+              size="icon-sm"
+              :label="`Actions for ${props.actionsLabel}`"
+              shortcut="."
+              out-of-tab-order
+              aria-haspopup="menu"
+              @click="props.openMenu(props.entry.id)"
+            >
+              <Ellipsis aria-hidden="true" />
+            </IconButton>
+          </div>
+        </div>
+      </td>
+    </tr>
+    <tr
+      v-for="li in props.cardLines === null ? lineIndexes : []"
       :key="li"
-      :aria-rowindex="props.rowIndex + li"
+      class="ft-line"
+      :aria-rowindex="lineRow(li)"
       :aria-selected="props.selectable ? (props.selected ? 'true' : 'false') : undefined"
     >
       <template v-for="(layout, ci) in props.columns" :key="layout.column.id">
@@ -179,7 +287,7 @@ function cellStyle(ci: number, li: number, layout: CellLayout<B, L>): Record<str
       >
         <div
           class="absolute top-1.5 right-1.5"
-          :class="props.actionsShown ? 'visible' : 'invisible group-hover:visible'"
+          :class="props.actionsShown ? 'visible' : 'invisible group-has-[tr.ft-line:hover]:visible'"
         >
           <IconButton
             size="icon-sm"

@@ -59,6 +59,16 @@
 //   block at the top of the view where it was when the first or last block changes (`anchorTo: 'end'`, by block id),
 //   and a block that comes back keeps its measured height. The browser's own scroll anchoring is off on the region
 //   (`overflow-anchor: none`): WebKit's moved the view a second time by the same height.
+// - **S0249, group header rows** (`groupOf`; S-U2 B.4, shared-layer §6 "the group header is a row, not a stop of its
+//   own"): a header ("Added · 3", read "Added, 3 transactions") is the first row of each run's first block
+//   (`DataTableBlock`), so it is measured with that block and no block index changes: the keys, the selection, the
+//   copy, paging, pinning and focus restore see blocks only, and a press or focus on a header does nothing. A group id
+//   in two runs is refused like a page key (`groups.ts`).
+// - **S0249, the card layout** (`cards`; S-U2 D7, EP-31, board 3): while the region is narrower than `cards.below`
+//   (its own width, read at mount and by a ResizeObserver in the next frame), each block is one card in one gridcell,
+//   its checkbox and ⋯ always drawn; no header row (so no sort headers), no header checkbox (⌘A stays). The keys, the
+//   Tab stop, the selection, paging and virtualization are the table's own. A switch between layouts keeps the active
+//   row, and focus on it when focus was in the table; an open ⋯ menu closes (its anchor is redrawn). Row mode only.
 import { useVirtualizer, type Range } from '@tanstack/vue-virtual'
 import { computed, nextTick, onBeforeUnmount, ref, shallowRef, toRaw, useId, useTemplateRef, watch } from 'vue'
 
@@ -75,9 +85,11 @@ import {
 import { STILL_WORKING } from '../timing'
 import { imeKey, isTypingTarget } from '../typing'
 import { showToast } from '../useToasts'
+import { cardProblems } from './cards'
 import { COPY_REFUSED, copyPlan, tsv, type Noun } from './copy'
-import DataTableBlock from './DataTableBlock.vue'
+import DataTableBlock, { type CardCells } from './DataTableBlock.vue'
 import { restoreTarget } from './focusRestore'
+import { firstRowIndexes, groupHeads } from './groups'
 import { gridKey, nextSort, type CellState, type EditorExit, type RowEffect, type RowState } from './gridKeys'
 import ColumnMenu, { type ColumnEntry } from './ColumnMenu.vue'
 import { SELECT_COLUMN } from './probe'
@@ -98,7 +110,17 @@ import {
 import { Button } from '../../ui/button'
 import { useTablePort } from './tablePort'
 import { moveColumn, resizeColumn, setDensity, toggleColumn, WIDTH_STEP, widthOf, type Density } from './tableSettings'
-import type { CellEdit, PageKey, TableBlock, TableColumn, TablePaging, TableSort, TableState } from './types'
+import type {
+  CellEdit,
+  PageKey,
+  TableBlock,
+  TableCards,
+  TableColumn,
+  TableGroup,
+  TablePaging,
+  TableSort,
+  TableState,
+} from './types'
 import { useColumnModel } from './useColumnModel'
 import { useTableSettings } from './useTableSettings'
 
@@ -148,6 +170,10 @@ const props = withDefaults(
     onCommit?: ((edit: CellEdit) => void) | null
     /** A paged read's two ends (S0226): the table asks for more as the view nears an end, and shows each end's state. */
     paging?: TablePaging | null
+    /** The group of each block (S0249): a header row heads each run of a group's loaded blocks. */
+    groupOf?: ((block: B) => TableGroup | null) | null
+    /** The card layout under a width (S0249; row mode only). Read when it changes. */
+    cards?: TableCards | null
   }>(),
   {
     total: null,
@@ -167,6 +193,8 @@ const props = withDefaults(
     onSort: null,
     onCommit: null,
     paging: null,
+    groupOf: null,
+    cards: null,
   },
 )
 defineSlots<{ toolbar(): unknown; empty(): unknown }>()
@@ -175,6 +203,11 @@ const emit = defineEmits<{ selectionChange: [selection: Selection] }>()
 /** Estimated height of one line: 14 px text at 1.5 with 11 px padding above and below (comfortable), 13.5 px with
  * 6 px (compact, visual-language §10); the virtualizer measures every drawn block anyway. */
 const LINE_PX: Record<Density, number> = { comfortable: 44, compact: 33 }
+/** Estimated height of a group header row (12.5 px text at 1.5, 6 px padding above and below, a 1 px line) and of a
+ * card line (S0249); measured anyway. */
+const HEAD_PX = 33
+const CARD_LINE_PX = 24
+const CARD_PADDING_PX = 30
 const OVERSCAN = 6
 
 const port = useTablePort()
@@ -284,7 +317,8 @@ onBeforeUnmount(() => {
 const copyColumns = computed(() => model.layout.value.map((c) => c.column).filter((c) => c.id !== SELECT_COLUMN))
 /** The ⋯ column (zero wide, after the others) is drawn when the page gives a row menu. */
 const hasMenu = computed(() => props.rowMenu !== null)
-const colCount = computed(() => model.layout.value.length + (hasMenu.value ? 1 : 0))
+/** The grid's columns: one in card mode (the card holds its checkbox and ⋯). */
+const colCount = computed(() => (cardMode.value ? 1 : model.layout.value.length + (hasMenu.value ? 1 : 0)))
 
 // --- States (QueryState's table mode, S0233) ---------------------------------------------------------------------
 const kind = computed(() => props.state?.kind.value ?? 'data')
@@ -312,16 +346,35 @@ if (import.meta.env.DEV)
 const shown = computed(() => (kind.value === 'data' ? props.blocks : []))
 const indexById = computed(() => new Map(props.blocks.map((b, i) => [b.id, i])))
 const order = computed(() => props.blocks.map((b) => b.id))
-/** `aria-rowindex` of each block's first line: the header row is 1, then the loaded lines in order. */
-const rowIndexes = computed(() => {
-  const out: number[] = []
-  let next = 2
-  for (const b of props.blocks) {
-    out.push(next)
-    next += Math.max(1, b.lines.length)
-  }
-  return out
-})
+
+// --- Group header rows (S0249) -------------------------------------------------------------------------------
+/** The header of each block that starts a run of its group (null for the others), by block index. */
+const groups = computed(() => groupHeads(props.blocks, props.groupOf, props.noun))
+const heads = computed(() => groups.value.heads)
+/** A page's misuse, refused as a page key is: in development and tests it throws; a shipped build says so in the
+ * console and draws what it was given. */
+function refuse(problems: readonly string[]): void {
+  if (problems.length === 0) return
+  const text = `DataTable: ${problems.join('; ')}`
+  if (import.meta.env.DEV) throw new Error(text)
+  console.error(text)
+}
+watch(
+  () => groups.value.problems,
+  (problems) => {
+    refuse(problems)
+  },
+  { immediate: true },
+)
+watch(
+  () => props.cards,
+  (cards) => {
+    refuse(cardProblems(cards, props.columns, props.mode))
+  },
+  { immediate: true },
+)
+/** `aria-rowindex` of each block's first line: the header row is 1, then the group headers and loaded lines in order. */
+const rowIndexes = computed(() => firstRowIndexes(props.blocks, heads.value))
 
 // --- Active block (the one Tab stop) ---------------------------------------------------------------------------
 const activeId = ref<string | null>(null)
@@ -333,6 +386,55 @@ const tabStopId = computed(() => (activeIndex.value === null ? (props.blocks[0]?
 
 // --- Cell mode and the header row (S0237) ----------------------------------------------------------------------
 const cellMode = props.mode === 'cell'
+
+// --- The card layout (S0249) ---------------------------------------------------------------------------------
+/** The region's width, with its scrollbar (so a scrollbar that comes or goes never flips the layout); 0 until laid
+ * out. A new width reaches the table in the next frame, never inside the observer's delivery (BL-0403). */
+const regionWidth = ref(0)
+let widthObserver: ResizeObserver | null = null
+let widthFrame: number | null = null
+function cancelWidthFrame(): void {
+  if (widthFrame !== null) cancelAnimationFrame(widthFrame)
+  widthFrame = null
+}
+watch(scroller, (el) => {
+  widthObserver?.disconnect()
+  cancelWidthFrame()
+  if (el === null) return
+  regionWidth.value = el.offsetWidth
+  if (typeof ResizeObserver === 'undefined') return
+  widthObserver = new ResizeObserver(() => {
+    cancelWidthFrame()
+    widthFrame = requestAnimationFrame(() => {
+      widthFrame = null
+      regionWidth.value = el.offsetWidth
+    })
+  })
+  widthObserver.observe(el)
+})
+onBeforeUnmount(() => {
+  widthObserver?.disconnect()
+  cancelWidthFrame()
+})
+/** Cards are drawn: a row-mode table with a card layout whose region is laid out narrower than its limit. */
+const cardMode = computed(() => {
+  const cards = props.cards
+  return cards !== null && !cellMode && regionWidth.value > 0 && regionWidth.value < cards.below
+})
+/** The card's lines over the visible columns (a column the column menu hid is left out): the same array while the
+ * columns and the layout do not change, so no block redraws for nothing (P3). */
+const cardLines = computed((): readonly CardCells<B, L>[] | null => {
+  const cards = props.cards
+  if (!cardMode.value || cards === null) return null
+  const byId = new Map(model.cells.value.map((c) => [c.column.id, c]))
+  return cards.lines.map((line) => ({
+    meta: line.meta === true,
+    cells: line.columns.flatMap((id) => {
+      const cell = byId.get(id)
+      return cell === undefined ? [] : [cell]
+    }),
+  }))
+})
 /** Cell mode's active line and column (with the active block, the active cell). */
 const activeLine = ref(0)
 const activeColumnId = ref<string | null>(null)
@@ -355,7 +457,9 @@ function lineIn(id: string | null): number {
 const tabLine = computed(() => lineIn(tabStopId.value))
 /** The visible columns whose headers sort (indexes into the layout): none without `onSort`. */
 const sortable = computed(() =>
-  props.onSort === null ? [] : model.layout.value.flatMap((c, i) => (c.column.sortKey === undefined ? [] : [i])),
+  props.onSort === null || cardMode.value
+    ? []
+    : model.layout.value.flatMap((c, i) => (c.column.sortKey === undefined ? [] : [i])),
 )
 const isSortable = (index: number) => sortable.value.includes(index)
 const sortedPlace = computed(() => {
@@ -415,6 +519,8 @@ function cancelHeadFrame(): void {
 watch(head, (el) => {
   headObserver?.disconnect()
   cancelHeadFrame()
+  // S0249: card mode draws no header row
+  if (el === null) headHeight.value = 0
   if (el === null || typeof ResizeObserver === 'undefined') return
   headObserver = new ResizeObserver(() => {
     cancelHeadFrame()
@@ -435,6 +541,13 @@ const virtualizer = useVirtualizer<HTMLElement, HTMLElement>(
   computed(() => {
     const blocks = shown.value
     const line = LINE_PX[density.value]
+    const headAt = heads.value
+    const card = cardLines.value
+    const sizeOf = (i: number): number => {
+      const head = headAt[i] == null ? 0 : HEAD_PX
+      if (card !== null) return head + card.length * CARD_LINE_PX + CARD_PADDING_PX
+      return head + Math.max(1, blocks[i]?.lines.length ?? 1) * line + 1
+    }
     // The block holding the Tab stop (the active one, else the first) is always drawn: scrolling never removes the
     // table's one Tab stop or the focused cell (1.19, P4).
     const pinned = tabStopId.value === null ? null : (indexById.value.get(tabStopId.value) ?? null)
@@ -443,7 +556,7 @@ const virtualizer = useVirtualizer<HTMLElement, HTMLElement>(
     return {
       count: blocks.length,
       getScrollElement: () => scroller.value,
-      estimateSize: (i: number) => Math.max(1, blocks[i]?.lines.length ?? 1) * line + 1,
+      estimateSize: sizeOf,
       getItemKey: (i: number) => blocks[i]?.id ?? i,
       overscan: OVERSCAN,
       // A measured height arrives in the next frame, not inside the ResizeObserver's own delivery: redrawing there
@@ -552,12 +665,29 @@ watch(density, () => {
     instance.measure()
   })
 })
+// S0249: a switch between the table and the cards redraws every block: the sizes are estimated again, an open ⋯ menu
+// closes (its anchor is redrawn; its close handler gives focus back to the row), and focus that was in the table goes
+// to the active row's new cell. Read before the DOM changes (`pre`), as the focus restore does.
+watch(
+  cardMode,
+  () => {
+    const wasIn = focusInTable() && focusedHeader.value === null
+    if (menuOpen.value) menuOpen.value = false
+    if (wasIn) void focusSoon(tabStopId.value)
+    void nextTick(() => {
+      instance.measure()
+    })
+  },
+  { flush: 'pre' },
+)
 
 // --- Element ids: each block's `<tbody>` is `<prefix><encoded block id>`, unique when two tables share a page ------
 const prefix = `${useId()}-b-`
 const domId = (id: string) => `${prefix}${encodeURIComponent(id)}`
 /** The id of the block an event happened in, if it is one of this table's loaded blocks. */
 function blockOf(target: EventTarget | null): string | null {
+  // a group header row belongs to no block: a press, a right-click or focus there does nothing (S0249)
+  if (target instanceof Element && target.closest('tr.ft-group') !== null) return null
   const body = target instanceof Element ? target.closest('tbody') : null
   if (body === null || !body.id.startsWith(prefix)) return null
   const id = decodeURIComponent(body.id.slice(prefix.length))
@@ -571,9 +701,9 @@ function cellOf(id: string): HTMLElement | null {
   if (body === null) return null
   if (!cellMode) return body.querySelector<HTMLElement>('.ft-cell-focus')
   const line = lineIn(id)
-  return body.querySelector<HTMLElement>(
-    `tr:nth-of-type(${String(line + 1)}) > td[aria-colindex="${String(activeColIndex.value + 1)}"]`,
-  )
+  // the line rows only (a group header row may come first; S0249)
+  const row = body.querySelectorAll(':scope > tr.ft-line')[line]
+  return row?.querySelector<HTMLElement>(`:scope > td[aria-colindex="${String(activeColIndex.value + 1)}"]`) ?? null
 }
 const headerCellOf = (index: number) =>
   tableEl.value?.querySelector<HTMLElement>(`thead th[aria-colindex="${String(index + 1)}"]`) ?? null
@@ -1103,7 +1233,7 @@ function cellFrom(target: EventTarget | null): void {
   const column = model.layout.value[Number(td.getAttribute('aria-colindex')) - 1]?.column
   if (column === undefined) return // the ⋯ cell
   activeColumnId.value = column.id
-  activeLine.value = column.scope === 'line' ? [...body.querySelectorAll(':scope > tr')].indexOf(tr) : 0
+  activeLine.value = column.scope === 'line' ? [...body.querySelectorAll(':scope > tr.ft-line')].indexOf(tr) : 0
 }
 /** A press on a header: a sortable one becomes the active position and sorts; a press on its grip does not. */
 function onHeaderClick(e: MouseEvent, index: number): void {
@@ -1220,7 +1350,8 @@ defineExpose({ selection, activeCell })
         :aria-label="props.label"
         :aria-busy="kind === 'loading' ? 'true' : undefined"
         :tabindex="regionStop ? -1 : undefined"
-        class="bg-card shadow-card relative min-h-0 flex-1 overflow-auto rounded-xl [overflow-anchor:none] focus-visible:outline-2"
+        class="relative min-h-0 flex-1 overflow-auto rounded-xl [overflow-anchor:none] focus-visible:outline-2"
+        :class="cardMode ? '' : 'bg-card shadow-card'"
         @blur="regionStop = false"
       >
         <!-- eslint-disable-next-line vuejs-accessibility/interactive-supports-focus -- one Tab stop, roving: a cell holds it -->
@@ -1232,7 +1363,7 @@ defineExpose({ selection, activeCell })
           :aria-colcount="colCount"
           :aria-multiselectable="props.selectable ? 'true' : undefined"
           class="text-table table-fixed border-separate border-spacing-0"
-          :style="{ width: `${String(model.width.value)}px` }"
+          :style="{ width: cardMode ? '100%' : `${String(model.width.value)}px` }"
           @keydown="onKeydown"
           @pointerdown="onPointerdown"
           @click="onClick"
@@ -1240,11 +1371,14 @@ defineExpose({ selection, activeCell })
           @focusout="onFocusout"
           @contextmenu="onContextmenu"
         >
-          <colgroup>
+          <colgroup v-if="cardMode">
+            <col />
+          </colgroup>
+          <colgroup v-else>
             <col v-for="c in model.layout.value" :key="c.column.id" :style="{ width: `${String(c.width)}px` }" />
             <col v-if="hasMenu" :style="{ width: '0px' }" />
           </colgroup>
-          <thead ref="head">
+          <thead v-if="!cardMode" ref="head">
             <tr aria-rowindex="1">
               <!-- A sortable header (S0237) is a focus stop by the keyboard's ↑ from the first row; the table's keydown
                    handles its keys (Enter sorts), so its press needs no key listener of its own. -->
@@ -1318,7 +1452,14 @@ defineExpose({ selection, activeCell })
               </th>
             </tr>
           </thead>
-          <tbody v-if="kind === 'loading'" aria-hidden="true">
+          <tbody v-if="kind === 'loading' && cardMode" aria-hidden="true">
+            <tr v-for="r in SKELETON_ROWS" :key="r">
+              <td class="px-0.5 pt-0.5 pb-2">
+                <span class="bg-muted block h-14 rounded-xl motion-safe:animate-pulse" />
+              </td>
+            </tr>
+          </tbody>
+          <tbody v-else-if="kind === 'loading'" aria-hidden="true">
             <tr v-for="r in SKELETON_ROWS" :key="r">
               <td
                 v-for="(c, ci) in model.layout.value"
@@ -1364,6 +1505,10 @@ defineExpose({ selection, activeCell })
               :active-column="cellMode && tabStopId === item.entry.id ? (activeColumn?.id ?? null) : null"
               :editing="editing !== null && editing.blockId === item.entry.id ? editing : null"
               :edit-done="editDone"
+              :group-text="heads[item.index]?.text ?? null"
+              :group-spoken="heads[item.index]?.spoken ?? null"
+              :col-count="colCount"
+              :card-lines="cardLines"
             />
           </template>
           <tbody v-if="bottomGap > 0" role="presentation" aria-hidden="true">

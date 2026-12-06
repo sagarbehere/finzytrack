@@ -19,6 +19,9 @@
 // with the plain text editor, each kept edit makes a new block object (O3) and shows in "Last change". The page's
 // letter shortcuts are ⌥+letter in both modes (owner, 2026-12-04: "Typing always edits; the shortcuts move to
 // ⌥+letter everywhere on the grid").
+// S0249: `?groups=1` groups the rows as ChangeView will (S-U2 B.4; boards 2, 4, 5): #1-#3 "Added", the last two
+// "Removed", the rest "Changed", each header with the group's count of the rows the page holds (a page's count, as the
+// server's would be); "Drop the first block" empties Added in three presses.
 import { computed, ref, shallowRef, useTemplateRef } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 
@@ -27,7 +30,7 @@ import EmptyState from '../../components/app/EmptyState.vue'
 import QueryState from '../../components/app/QueryState.vue'
 import DataTable from '../../components/app/table/DataTable.vue'
 import type { RowMenuItem } from '../../components/app/table/RowMenu.vue'
-import type { CellEdit, TableBlock, TableSort } from '../../components/app/table/types'
+import type { CellEdit, TableBlock, TableGroup, TableSort } from '../../components/app/table/types'
 import { useConfirm } from '../../components/app/useConfirm'
 import { useQueryState, type QueryLike } from '../../components/app/useQueryState'
 import { useUnsavedGuard } from '../../components/app/useUnsavedGuard'
@@ -41,6 +44,7 @@ type Blocks = readonly TableBlock<Txn, Posting>[]
 const params = new URLSearchParams(window.location.search)
 const COUNT = Math.max(0, Math.min(20000, Number.parseInt(params.get('blocks') ?? '200', 10) || 0))
 const MODE = params.get('mode') === 'cell' ? 'cell' : 'row'
+const GROUPED = params.get('groups') === '1'
 
 const route = useRoute()
 const router = useRouter()
@@ -102,6 +106,19 @@ const blocks = computed((): Blocks => {
   if (sort.value === null) return rows
   const sign = sort.value.direction === 'asc' ? 1 : -1
   return [...rows].sort((a, b) => sign * (compareBlocks(a, b) || a.block.n - b.block.n))
+})
+// S0249: the groups, by the transaction's number (stable across a sort only by accident: the gallery sorts no groups)
+const groupIdOf = (t: Txn): 'added' | 'changed' | 'removed' =>
+  t.n <= 3 ? 'added' : t.n > COUNT - 2 ? 'removed' : 'changed'
+const LABELS = { added: 'Added', changed: 'Changed', removed: 'Removed' } as const
+const groupOf = computed(() => {
+  if (!GROUPED) return null
+  const counts = { added: 0, changed: 0, removed: 0 }
+  for (const b of blocks.value) counts[groupIdOf(b.block)] += 1
+  return (t: Txn): TableGroup => {
+    const id = groupIdOf(t)
+    return { id, label: LABELS[id], count: counts[id] }
+  }
 })
 function onSort(next: TableSort): void {
   sort.value = next
@@ -293,6 +310,7 @@ const keys = [
           :sort="sort"
           :on-sort="onSort"
           :on-commit="onCommit"
+          :group-of="groupOf"
           :on-open="MODE === 'cell' ? null : (b: Txn) => (opened = `#${String(b.n)} ${b.payee}`)"
           :focus-filter="focusFilter"
           @selection-change="(s) => (selected = s.all ? -1 : s.ids.size)"
