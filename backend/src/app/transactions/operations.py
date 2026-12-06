@@ -59,9 +59,12 @@ NAME_MAX: Final = 1000
 
 
 def _query_true(value: object) -> object:
-    """A query string's `true` is the JSON `true` (S0253, BL-0397: pydantic's `Literal[True]` takes no text); every
-    other value is left to the type, which refuses all but `true`."""
-    return True if value == "true" else value
+    """`true` only: the JSON `true`, or the query string's text `true` (S0253, BL-0397: pydantic's `Literal[True]` takes
+    no text, and in lax mode takes `1` and `1.0` too, wider than the contract's `const: true`; round 1, F1)."""
+    if value is True or value == "true":
+        return True
+    msg = "unbalanced takes true only"
+    raise ValueError(msg)
 
 
 OnlyTrue = Annotated[Literal[True], BeforeValidator(_query_true)]

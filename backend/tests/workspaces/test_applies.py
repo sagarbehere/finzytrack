@@ -15,11 +15,12 @@ from __future__ import annotations
 import dataclasses
 import errno
 import os
+import random
 import threading
 from collections.abc import Callable, Iterator
 from datetime import UTC, datetime
 from pathlib import Path
-from typing import Any, override
+from typing import Any, Final, override
 
 import pytest
 
@@ -30,7 +31,7 @@ from app.platform.adapters.trail_files import TrailFiles
 from app.platform.engine import PreviewDelta, PreviewPosting, PreviewSplice
 from app.platform.engine_jobs.queue import JobSpec
 from app.platform.engine_jobs.save import NotDone, Saved
-from app.platform.engine_jobs.scheduler import JobTicket, WorkResult
+from app.platform.engine_jobs.scheduler import Failed, JobTicket, WorkResult
 from app.platform.errors import ChangeNotSavedDetails, EngineStoppedDetails, ErrorCode, WritesPausedDetails, error
 from app.platform.plans import Binding, BrokenBalance, PlanCaller, PlanId, PreviewHash
 from app.platform.trail import (
@@ -1615,6 +1616,17 @@ def queue_blocked(rig: ApplyRig) -> None:
     threading_wait(lambda: "block" in [op for _, op in rig.engine.calls])
 
 
+def early(rig: ApplyRig, p: Previewed, applier: PlanCaller = AGENT) -> Applied | DomainError:
+    """The apply on a thread, joined far past the wait (round 1, F3): an apply that waits for the save while the queue
+    or the save is held fails here by assertion, never by hanging the run."""
+    answers: list[Applied | DomainError] = []
+    worker = threading.Thread(target=lambda: answers.append(rig.apply(p, applier=applier)), daemon=True)
+    worker.start()
+    worker.join(max(DEADLINE / 4, rig.applies.agent_wait * 5))
+    assert not worker.is_alive(), "no early answer: the apply waited for the save"
+    return answers[0]
+
+
 def test_the_wait_is_the_specs_25_seconds_by_default(rig: ApplyRig) -> None:
     assert rig.applies.agent_wait == 25.0
     assert applies_module.MCP_WAIT_S == 25.0
@@ -1624,7 +1636,7 @@ def test_an_agents_apply_still_queued_after_the_wait_answers_queued_and_the_save
     waiting(rig)
     p = rig.propose()
     queue_blocked(rig)
-    out = rig.apply(p, applier=AGENT)
+    out = early(rig, p)
     assert isinstance(out, Applied), out
     assert out.status == "queued"
     assert rig.saves() == 0
@@ -1642,7 +1654,7 @@ def test_an_agents_apply_whose_save_runs_past_the_wait_answers_pending(rig: Appl
     p = rig.propose()
     rig.engine.scripted["save"].extend([BLOCK, Gated(SAVED)])
     rig.engine.scripted["rebuild"].append(loaded())
-    out = rig.apply(p, applier=AGENT)
+    out = early(rig, p)
     assert isinstance(out, Applied), out
     assert out.status == "pending"
     assert out.change_id in rig.trail.pending  # the record is written before the save (unchanged)
@@ -1691,7 +1703,7 @@ def test_the_assistant_waits_as_an_agent_does(rig: ApplyRig) -> None:
     waiting(rig)
     p = rig.propose()
     queue_blocked(rig)
-    out = rig.apply(p, applier=PlanCaller("assistant"))
+    out = early(rig, p, PlanCaller("assistant"))
     assert isinstance(out, Applied), out
     assert out.status == "queued"
     rig.script_saved()
@@ -1717,7 +1729,7 @@ def test_a_job_that_never_starts_after_the_answer_is_not_applied_and_frees_the_p
         return t
 
     monkeypatch.setattr(rig.jobs, "submit", submit)
-    out = rig.apply(p, applier=AGENT)
+    out = early(rig, p)
     assert isinstance(out, Applied), out
     assert out.status == "queued"
     assert rig.jobs.cancel(tickets[0].id) == "cancelled"
@@ -1737,8 +1749,8 @@ def test_a_job_that_never_starts_after_the_answer_is_not_applied_and_frees_the_p
 
 
 def test_a_job_the_window_saw_never_start_is_not_applied_too(rig: ApplyRig, monkeypatch: pytest.MonkeyPatch) -> None:
-    """One rule for both paths (S0253, Decisions): the change of a job that never started ends `not_applied` with its
-    code, and its plan is freed."""
+    """A queued job cancelled before it starts, on the window's path too (S0253, Decisions; a repeat may have named
+    it): the change ends `not_applied` with its code, and its plan is freed."""
     p = rig.propose()
     queue_blocked(rig)
     tickets: list[JobTicket] = []
@@ -1799,3 +1811,170 @@ def test_only_a_change_whose_job_never_started_is_ended_not_applied() -> None:
     assert memory.end_if_queued(W1, "c-queued", ErrorCode.JOB_CANCELLED)
     assert memory.get(W1, "c-queued") == ("ended", "not_applied", ErrorCode.JOB_CANCELLED)
     assert not memory.start(W1, "c-queued")  # its job, were it to run after all, does nothing
+
+
+# -- S0253 round 1: the red team's and the verifier's cases ------------------------------------------------------------
+
+
+def save_tickets(rig: ApplyRig, monkeypatch: pytest.MonkeyPatch) -> list[JobTicket]:
+    tickets: list[JobTicket] = []
+    real = rig.jobs.submit
+
+    def submit(spec: JobSpec, work: Any) -> Any:
+        t = real(spec, work)
+        if isinstance(t, JobTicket) and spec.kind == "save":
+            tickets.append(t)
+        return t
+
+    monkeypatch.setattr(rig.jobs, "submit", submit)
+    return tickets
+
+
+def finishers() -> int:
+    return sum(1 for t in threading.enumerate() if t.name == "apply-finish")
+
+
+def settled(rig: ApplyRig, change_id: str) -> str:
+    threading_wait(lambda: known(rig.applies, change_id).status not in ("queued", "pending"))
+    return known(rig.applies, change_id).status
+
+
+def test_refusals_at_submit_never_push_a_saved_change_out_of_memory(
+    rig: ApplyRig, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """RT-1/F2 (the red team's A6): a change refused at its submit was never named to anyone, so it is forgotten, not
+    ended; `MAX_ENDED` + a few refusals then leave an applied change whose outcome record could not be written (only the
+    memory knows "applied") still `applied`, never `unknown`."""
+    p = rig.propose()
+    rig.script_saved()
+    rig.trail.fail.add("outcome")
+    out = rig.apply(p)
+    assert isinstance(out, Applied)
+    assert out.status == "applied"
+    rig.trail.fail.discard("outcome")
+    real = rig.jobs.submit
+    full = [False]
+
+    def submit(spec: JobSpec, work: Any) -> Any:
+        return Failed(error(ErrorCode.ENGINE_QUEUE_FULL)) if full[0] else real(spec, work)
+
+    monkeypatch.setattr(rig.jobs, "submit", submit)
+    for _ in range(applies_module.MAX_ENDED + 4):
+        q = rig.propose()
+        full[0] = True
+        assert code(rig.apply(q)) == ErrorCode.ENGINE_QUEUE_FULL
+        full[0] = False
+        assert rig.plans.change_of(W1, q.plan_id) is None  # the claim is let go
+        rig.plans.workspace_closed()  # keep the store under its plan bound
+    assert known(rig.applies, out.change_id).status == "applied"
+
+
+def test_a_close_after_the_early_answer_ends_the_change_not_applied_and_saves_nothing(rig: ApplyRig) -> None:
+    """@regression-guard: passes on b65e5eba; RT-2 (the red team's A1, the verifier's close case) pins that the app
+    quitting while the told change is queued ends it `not_applied` with nothing saved."""
+    waiting(rig)
+    p = rig.propose()
+    queue_blocked(rig)
+    out = early(rig, p)
+    assert isinstance(out, Applied)
+    assert out.status == "queued"
+    rig.jobs.close()
+    s = (settled(rig, out.change_id), known(rig.applies, out.change_id).code)
+    assert s == ("not_applied", ErrorCode.ENGINE_UNAVAILABLE)
+    assert rig.saves() == 0
+    assert rig.trail.pending == {}
+    assert rig.plans.change_of(W1, p.plan_id) is None
+    threading_wait(lambda: finishers() == 0)
+
+
+def test_a_switch_after_the_early_answer_keeps_the_confirmed_save(rig: ApplyRig) -> None:
+    """@regression-guard: passes on b65e5eba; RT-2 (the red team's A2) pins that a switch's quiesce waits for a
+    confirmed save, so the change told `queued` saves and reads `applied`."""
+    waiting(rig)
+    p = rig.propose()
+    queue_blocked(rig)
+    out = early(rig, p)
+    assert isinstance(out, Applied)
+    assert out.status == "queued"
+    rig.script_saved()
+    rig.jobs.workspace_closing()
+    rig.engine.release()
+    assert settled(rig, out.change_id) == "applied"
+    assert rig.saves() == 1
+    assert rig.trail.outcomes[out.change_id].status == "applied"
+
+
+SEEDS: Final = 25
+
+
+@pytest.mark.parametrize("seed", range(SEEDS))
+def test_the_deadline_racing_the_saves_end_never_misstates_it(rig: ApplyRig, seed: int) -> None:
+    """@regression-guard: passes on b65e5eba. RT-3 (the red team's A4b): the save is held and let go at a random moment
+    around the deadline. The early answer is never more than happened, the change always ends `applied`, and a repeat
+    reads it."""
+    rnd = random.Random(seed)  # noqa: S311 (timing jitter for a race test, not a secret)
+    waiting(rig, 0.01 + rnd.random() * 0.01)
+    p = rig.propose()
+    rig.engine.scripted["save"].extend([BLOCK, Gated(SAVED)])
+    rig.engine.scripted["rebuild"].append(loaded())
+    timer = threading.Timer(0.005 + rnd.random() * 0.02, lambda: rig.engine.release("save"))
+    timer.start()
+    out = early(rig, p)
+    timer.join()
+    assert isinstance(out, Applied), out
+    assert out.status in ("queued", "pending", "applied")
+    if out.status == "applied":
+        assert rig.trail.outcomes[out.change_id].status == "applied"
+    assert settled(rig, out.change_id) == "applied"
+    assert rig.saves() == 1
+    assert rig.apply(p, applier=AGENT) == Applied(out.change_id, "applied")
+
+
+@pytest.mark.parametrize("seed", range(SEEDS))
+def test_a_cancel_racing_the_jobs_start_never_misstates_it(
+    rig: ApplyRig, monkeypatch: pytest.MonkeyPatch, seed: int
+) -> None:
+    """@regression-guard: passes on b65e5eba. RT-3 (the red team's A3): the queue is let go and the told change's job
+    cancelled at random moments. Whatever wins: `not_applied` only with nothing saved, `applied` only with one save
+    and its outcome record, `unknown` only with its pending record written, the plan free only when nothing saved,
+    and a repeat apply never contradicts the status."""
+    rnd = random.Random(seed)  # noqa: S311 (timing jitter for a race test, not a secret)
+    waiting(rig, 0.05)
+    tickets = save_tickets(rig, monkeypatch)
+    p = rig.propose()
+    queue_blocked(rig)
+    out = early(rig, p)
+    assert isinstance(out, Applied)
+    assert out.status == "queued"
+    rig.script_saved()
+    go = threading.Barrier(2)
+
+    def release() -> None:
+        go.wait()
+        threading.Event().wait(rnd.random() * 0.003)
+        rig.engine.release()
+
+    t = threading.Thread(target=release)
+    t.start()
+    go.wait()
+    threading.Event().wait(rnd.random() * 0.003)
+    rig.jobs.cancel(tickets[0].id)
+    t.join()
+    status = settled(rig, out.change_id)
+    saved = rig.saves()
+    if status == "not_applied":
+        assert saved == 0
+        assert rig.plans.change_of(W1, p.plan_id) is None or out.change_id in rig.trail.pending
+    elif status == "applied":
+        assert (saved, rig.trail.outcomes[out.change_id].status) == (1, "applied")
+    else:
+        # a cancel that reached the running save before its commit point: "cannot tell" (S0238's rule, seen by the
+        # red team in about 3 of 200 runs; cautious, never a false "saved" or "not saved")
+        assert status == "unknown"
+        assert out.change_id in rig.trail.pending  # its record came first, so the trail names it
+    repeat = rig.apply(p, applier=AGENT)
+    if isinstance(repeat, Applied) and repeat.change_id == out.change_id:
+        assert repeat.status == status
+    elif isinstance(repeat, Applied):
+        assert (status, saved) == ("not_applied", 0)  # a new change only when the first saved nothing
+        settled(rig, repeat.change_id)

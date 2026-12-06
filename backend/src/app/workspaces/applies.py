@@ -12,8 +12,9 @@
    apply of the same plan meanwhile gets the first's id. The change is `queued` in this session's memory
    (`ChangeMemory`).
 4. **The save job** (one job at a time): it starts (`ChangeMemory.start`; a job that never starts, cancelled or refused
-   by the queue, ends its change `not_applied` with that code in memory, leaves the plan unclaimed and records
-   nothing; S0253), takes the plan by its claim (`PlanStore.take`),
+   by the queue, leaves the plan unclaimed and records nothing: a job the queue refused at its submit is forgotten
+   (no answer named it), one cancelled or refused once queued ends `not_applied` with that code in memory, since an
+   early answer or a repeat may have named it; S0253), takes the plan by its claim (`PlanStore.take`),
    checks the published generation is the plan's, then **writes the pending record** (`TrailStore.write_pending`; a
    failure refuses the apply with `TRAIL_UNAVAILABLE` and saves nothing), runs the save unchanged
    (`save.save_work`, with the job name the record names), and writes the outcome record. Every refusal in the job
@@ -81,7 +82,9 @@ pending record damaged by something outside Finzytrack whose change had saved le
 **Stated limits:** the window waits for the save (a caller that leaves does not stop it: the outcome is recorded and
 `changes.get` tells it). A job that fails after its work started but before it took its plan (a bug of ours, no
 known path) leaves its change `queued` in memory for the session, as before S0253; an AI caller polling it reads
-`queued` until the next start, then "not found". The memory holds the changes in flight and the last `MAX_ENDED`
+`queued` until the next start, then "not found". A repeat apply that found the claim in the moment between the
+claim and a refusal at submit was answered `queued`; the change is then forgotten, so that caller reads "not found"
+(never "saved"; as before S0253). The memory holds the changes in flight and the last `MAX_ENDED`
 ended ones (ids, a status and a code each): an ended change forgotten is answered from its records.
 """
 
@@ -346,9 +349,10 @@ class ChangeMemory:
             self._flights.pop(self._ended.pop(0), None)
 
     def end_if_queued(self, workspace: str, change_id: str, code: str) -> bool:
-        """The job never started (cancelled, or the queue refused it): the change ends `not_applied` with `code` (it
-        saved nothing: no record, no work ran) and True is answered; False when it has started (then its work records
-        what happened) or is not known (S0253: one rule whether or not its id was told)."""
+        """A queued job ended without starting (a cancel, a switch, the scheduler's close): the change ends
+        `not_applied` with `code` (it saved nothing: no record, no work ran) and True is answered, whether or not its id
+        was told; False when it has started (then its work records what happened) or is not known. A job refused at its
+        submit is forgotten instead (`forget_if_queued`; S0253 round 1, RT-1)."""
         with self._lock:
             f = self._flights.get((workspace, change_id))
             if f is None or f.phase != "queued":
@@ -454,7 +458,10 @@ class WorkspaceApplies:
         work = self._work(target, plan, change_id, applier, acknowledged)
         ticket = services.jobs.submit(save_spec(key), work)
         if isinstance(ticket, Failed):
-            self._never_started(key, plan_id, change_id, ticket.error.code)
+            # refused at submit: no answer has named the change, so it is forgotten, not ended (round 1, RT-1/F2: an
+            # ended entry takes one of the `MAX_ENDED` slots, and a flood of refusals would push real changes out)
+            if self.memory.forget_if_queued(key, change_id):
+                services.plans.unclaim(key, plan_id, change_id)
             return ticket.error
         out = ticket.wait(None if applier.kind == "window" else self.agent_wait)
         if out is None and applier.kind != "window":
@@ -528,7 +535,9 @@ class WorkspaceApplies:
         return self.trail.set_aside_count(key)
 
     def _never_started(self, key: str, plan_id: str, change_id: str, code: str) -> None:
-        """The change's job never started: it ends `not_applied` with `code` and its plan may be applied again."""
+        """The change's queued job ended without starting (a cancel, a switch, the scheduler's close): it ends
+        `not_applied` with `code`, since an early answer or a repeat may have named it, and its plan may be applied
+        again."""
         if self.memory.end_if_queued(key, change_id, code):
             self.services.plans.unclaim(key, plan_id, change_id)
 

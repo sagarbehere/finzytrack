@@ -702,7 +702,7 @@ def test_the_contract_types_unbalanced_as_true_or_null(name: str) -> None:
 def test_the_filter_model_takes_true_and_the_query_strings_true_only() -> None:
     assert ListTransactions.model_validate({"unbalanced": True}).unbalanced is True
     assert ListTransactions.model_validate({"unbalanced": "true"}).unbalanced is True  # the query string's text
-    for bad in (False, "false", "True", "1", "yes", None):
+    for bad in (False, "false", "True", "1", "yes", 1, 1.0, 0, None):  # 1 and 1.0: round 1, F1 (JSON is not `true`)
         if bad is None:
             assert ListTransactions.model_validate({"unbalanced": None}).unbalanced is None
             continue
