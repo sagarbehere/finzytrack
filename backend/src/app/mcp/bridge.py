@@ -179,34 +179,30 @@ def read_run(folder: Path, *, uid: int | None = None) -> Run | None:
 
 
 def _read_trusted(folder: Path, uid: int | None) -> bytes | None:
-    """The run file's bytes when it may be trusted by where and how it is kept, else None."""
+    """The run file's bytes when it may be trusted by where and how it is kept, else None. The name is looked at
+    without following a link (`lstat`), then opened for reading, and the file opened must be the one looked at (its
+    device and inode), so a link put there between the two is never read through."""
     path = folder / RUN_FILE
     try:
-        if sys.platform == "win32":  # pragma: no cover (Windows)
-            if stat.S_ISLNK(os.lstat(path).st_mode) or _reparse(path):
+        if sys.platform != "win32":
+            me = os.getuid() if uid is None else uid
+            held = os.stat(folder)
+            if not kept_privately(held.st_mode, held.st_uid, me, folder=True):
                 return None
-            with path.open("rb") as f:
-                info = os.fstat(f.fileno())
-                if not stat.S_ISREG(info.st_mode):
-                    return None
-                data = f.read(MAX_RUN_FILE + 1)
-                return None if len(data) > MAX_RUN_FILE else data
-        me = os.getuid() if uid is None else uid
-        held = os.stat(folder)
-        if not kept_privately(held.st_mode, held.st_uid, me, folder=True):
-            return None
-        fd = os.open(path, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK | os.O_CLOEXEC)
+        else:  # pragma: no cover (Windows)
+            me = 0
+        named = os.lstat(path)
+        if not stat.S_ISREG(named.st_mode) or (sys.platform == "win32" and _reparse(path)):
+            return None  # a link, a folder, a FIFO, a device, or (Windows) a reparse point
+        with path.open("rb") as f:
+            info = os.fstat(f.fileno())
+            if (info.st_dev, info.st_ino) != (named.st_dev, named.st_ino):
+                return None
+            if sys.platform != "win32" and not kept_privately(info.st_mode, info.st_uid, me, folder=False):
+                return None
+            data = f.read(MAX_RUN_FILE + 1)
     except OSError:
         return None
-    try:
-        info = os.fstat(fd)
-        if not stat.S_ISREG(info.st_mode) or not kept_privately(info.st_mode, info.st_uid, me, folder=False):
-            return None
-        data = os.read(fd, MAX_RUN_FILE + 1)
-    except OSError:
-        return None
-    finally:
-        os.close(fd)
     return None if len(data) > MAX_RUN_FILE else data
 
 

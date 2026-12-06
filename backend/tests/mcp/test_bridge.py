@@ -509,6 +509,33 @@ def test_a_link_at_the_run_files_name_is_not_running(folder: Path, tmp_path: Pat
     assert read_run(folder) is None
 
 
+@pytest.mark.skipif(not POSIX, reason="a FIFO is POSIX's")
+def test_a_fifo_at_the_run_files_name_is_not_running_and_never_waited_on(folder: Path) -> None:
+    """Opening a FIFO waits for a writer: the name is looked at first, and only a regular file is opened."""
+    if sys.platform == "win32":  # a raise, not a call, so pyright checks the rest for POSIX only (S0113)
+        raise pytest.skip.Exception(POSIX_OWNERS)
+    os.mkfifo(folder / RUN_FILE, 0o600)
+    answers: list[object] = []
+    looker = threading.Thread(target=lambda: answers.append(read_run(folder)), daemon=True)
+    looker.start()
+    looker.join(WAIT)
+    assert not looker.is_alive(), "the bridge waited on a FIFO"
+    assert answers == [None]
+
+
+def test_a_file_swapped_in_between_the_look_and_the_open_is_not_read(
+    folder: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The name is looked at without following a link, then opened: the file opened must be the one looked at."""
+    write_run(folder, 4000)
+    assert read_run(folder) is not None
+    other = tmp_path / "other.json"
+    other.write_text("{}")
+    real = os.lstat
+    monkeypatch.setattr(os, "lstat", lambda p: real(other) if Path(p).name == RUN_FILE else real(p))
+    assert read_run(folder) is None
+
+
 @pytest.mark.skipif(not POSIX, reason="mode bits and owners are POSIX's (Windows: the profile's ACL, a stated limit)")
 @pytest.mark.parametrize("mode", [0o640, 0o604, 0o620, 0o602, 0o644, 0o610])
 def test_a_run_file_others_could_read_or_write_is_not_trusted(folder: Path, mode: int) -> None:
