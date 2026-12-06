@@ -69,6 +69,7 @@ __all__ = [
     "TxnFilter",
     "TxnPage",
     "accounts_page",
+    "in_subtree",
     "passed_assertions",
     "posting_amounts",
     "transaction_count",
@@ -234,6 +235,13 @@ _IN_POSTING_META: Final = "p.transaction_ordinal IN (SELECT q.transaction_ordina
 """The start of "a posting of the same transaction has metadata that…" (the module's docstring: the ordinal)."""
 
 
+def _under(column: str) -> str:
+    """The one test of "an account or below it" (`account_match: subtree`; EP-23): `column` is the account, or starts
+    with it and then `:`. It takes the account three times, bound. `substr` compares the characters as they are, so
+    `%` and `_` are literal and no case is folded; a name that only starts alike (`Expenses:FoodX`) is not below it."""
+    return f"({column} = ? OR substr({column}, 1, length(?) + 1) = ? || ':')"
+
+
 def _selection(f: TxnFilter, params: list[object]) -> str:
     """The `WHERE` of the postings that select their transaction (the module's docstring), its values appended to
     `params` in order. Every part is fixed text; no value is ever written into the SQL."""
@@ -306,7 +314,7 @@ def _selection(f: TxnFilter, params: list[object]) -> str:
     # posting filters: one posting satisfies all of them together
     if f.account is not None:
         if f.account_subtree:
-            bind("(p.account = ? OR substr(p.account, 1, length(?) + 1) = ? || ':')", f.account, f.account, f.account)
+            bind(_under("p.account"), f.account, f.account, f.account)
         else:
             bind("p.account = ?", f.account)
     if f.account_contains is not None:
@@ -515,7 +523,7 @@ def posting_amounts(
     )
     if account is not None:
         if subtree:
-            sql += " AND (p.account = ? OR substr(p.account, 1, length(?) + 1) = ? || ':')"
+            sql += f" AND {_under('p.account')}"
             params.extend((account, account, account))
         else:
             sql += " AND p.account = ?"
@@ -580,6 +588,20 @@ def known_accounts(con: sqlite3.Connection, names: Sequence[str]) -> frozenset[s
         return frozenset()
     marks = ", ".join("?" for _ in wanted)
     rows = _run(con, f"SELECT name FROM m_accounts WHERE name IN ({marks})", wanted)  # noqa: S608 (marks only)
+    return frozenset(_text(n) for (n,) in rows)
+
+
+def in_subtree(con: sqlite3.Connection, account: str, names: Sequence[str]) -> frozenset[str]:
+    """Which of `names` are `account` or below it, by the subtree test the transaction filter uses (`_under`; S0250,
+    BL-0414): `changes.list` asks it of its records' accounts, so a change is found under a parent by the same rule a
+    transaction is, and its own names are then matched exactly. It reads no table: a name the ledger no longer has (a
+    record's account renamed since, ADR-0049) is told all the same. The names go in as one JSON array, so their number
+    is not bound by SQLite's parameters; each comes back as the text it went in as."""
+    wanted = sorted(set(names))
+    if not wanted:
+        return frozenset()
+    sql = f"SELECT n.value FROM json_each(?) n WHERE {_under('n.value')}"  # noqa: S608 (fixed fragments, every value bound)
+    rows = _run(con, sql, (json.dumps(wanted, ensure_ascii=False), account, account, account))
     return frozenset(_text(n) for (n,) in rows)
 
 

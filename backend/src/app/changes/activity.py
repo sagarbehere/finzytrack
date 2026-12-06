@@ -12,10 +12,11 @@ place in the trail (`seq`, given by the save jobs, which run one at a time), the
 change and 0 for the outside row just below it. Every key is unique and bounded (a change id is a uuid7's 36
 characters), so the cursor stays within the decoder's cap. The time (`at`) is for display and `since`/`until` only.
 
-**The filters** combine with AND: `account` (one of the record's accounts, exactly: a parent is not its children; a
-subtree filter is BL-0414, through the mirror), `since` (inclusive) and `until` (exclusive) on the change's time,
-`client` (the proposer's or the applier's claimed name, exactly), `reviewed` (`reviewed_of`; `False` takes the changes
-not known to be reviewed, so "Not reviewed" never hides one), `entry` (whether the change names an entry's
+**The filters** combine with AND: `accounts` (one of the record's accounts is one of these names, exactly; an empty set
+selects nothing: `changes.list` hands in the one account asked, or for a subtree the record names the mirror's subtree
+test answers, S0250, BL-0414, so no name is tested here), `since` (inclusive) and `until` (exclusive) on the change's
+time, `client` (the proposer's or the applier's claimed name, exactly), `reviewed` (`reviewed_of`; `False` takes the
+changes not known to be reviewed, so "Not reviewed" never hides one), `entry` (whether the change names an entry's
 `key_digest` or `content_hash`, `Summary.names_entry`: every change that names it, since two entries written alike
 share both, so a client is never told "the" change where there may be two).
 
@@ -70,7 +71,7 @@ OUTSIDE: int = 0
 class Filters:
     """`changes.list`'s filters (the module's docstring); every field None selects everything."""
 
-    account: str | None = None
+    accounts: frozenset[str] | None = None
     since: datetime | None = None
     until: datetime | None = None
     client: str | None = None
@@ -79,7 +80,7 @@ class Filters:
 
     def on_records(self) -> bool:
         """Whether a filter reads a change's record (outside rows have none, so they are left out)."""
-        return any(v is not None for v in (self.account, self.client, self.reviewed, self.entry))
+        return any(v is not None for v in (self.accounts, self.client, self.reviewed, self.entry))
 
 
 @dataclass(frozen=True, slots=True)
@@ -159,7 +160,7 @@ def _in_time(at: datetime, f: Filters) -> bool:
 
 
 def _account(accounts: Sequence[str], f: Filters) -> bool:
-    return f.account is None or f.account in accounts
+    return f.accounts is None or not f.accounts.isdisjoint(accounts)
 
 
 def _selects(line: Line, f: Filters) -> bool:

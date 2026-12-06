@@ -901,6 +901,15 @@
             "default": null,
             "title": "Account"
           },
+          "account_match": {
+            "default": "exact",
+            "enum": [
+              "exact",
+              "subtree"
+            ],
+            "title": "Account Match",
+            "type": "string"
+          },
           "since": {
             "anyOf": [
               {
@@ -1325,7 +1334,7 @@
         "WORKSPACE_NOT_OPEN",
         "WORKSPACE_UNKNOWN"
       ],
-      "description": "List the changes applied to the ledger, newest first, a page at a time: each with its status, who proposed and applied it, why and its net effect, and rows for files changed outside Finzytrack. Filter by account, time, client, reviewed, or an entry's content_hash or key_digest (every change that names it)."
+      "description": "List the changes applied to the ledger, newest first, a page at a time: each with its status, who proposed and applied it, why and its net effect, and rows for files changed outside Finzytrack. Filter by account (account_match subtree: the account and every account below it), time, client, reviewed, or an entry's content_hash or key_digest (every change that names it)."
     },
     {
       "name": "changes.set_aside_damaged",

@@ -213,7 +213,7 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** List the changes applied to the ledger, newest first, a page at a time: each with its status, who proposed and applied it, why and its net effect, and rows for files changed outside Finzytrack. Filter by account, time, client, reviewed, or an entry's content_hash or key_digest (every change that names it). */
+        /** List the changes applied to the ledger, newest first, a page at a time: each with its status, who proposed and applied it, why and its net effect, and rows for files changed outside Finzytrack. Filter by account (account_match subtree: the account and every account below it), time, client, reviewed, or an entry's content_hash or key_digest (every change that names it). */
         get: operations["changes_list"];
         put?: never;
         post?: never;
@@ -4423,6 +4423,7 @@ export interface operations {
                 cursor?: string | null;
                 limit?: number;
                 account?: string | null;
+                account_match?: "exact" | "subtree";
                 since?: string | null;
                 until?: string | null;
                 client?: string | null;

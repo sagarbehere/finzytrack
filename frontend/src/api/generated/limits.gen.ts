@@ -11,6 +11,7 @@ export const queryLimits = {
   },
   '/api/w/{ws}/ops/changes.list': {
     account: {"maxLength":1024,"minLength":1},
+    account_match: {},
     client: {"maxLength":1024,"minLength":1},
     cursor: {"maxLength":4096},
     entry: {"pattern":"^[0-9a-f]{64}$"},

@@ -134,6 +134,11 @@ class Reader:
         """Which of `names` the ledger declares, compared exactly (`listing.known_accounts`; INV-15)."""
         return self._read(lambda m: listing.known_accounts(m.con, names))
 
+    def in_subtree(self, account: str, names: Sequence[str]) -> frozenset[str] | MirrorUnavailable:
+        """Which of `names` are `account` or below it (`listing.in_subtree`, the transaction filter's subtree test;
+        S0250)."""
+        return self._read(lambda m: listing.in_subtree(m.con, account, names))
+
     def passed_assertions(self, candidates: Sequence[Assertion]) -> frozenset[Assertion] | MirrorUnavailable:
         """Which of `candidates` stand in this generation and passed its load (`listing.passed_assertions`; S0239)."""
         return self._read(lambda m: listing.passed_assertions(m.con, candidates))

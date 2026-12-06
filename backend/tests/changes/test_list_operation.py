@@ -14,6 +14,7 @@ from __future__ import annotations
 
 import base64
 import json
+from collections.abc import Sequence
 from dataclasses import dataclass, field
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
@@ -23,6 +24,8 @@ import pytest
 
 from app.changes.operations import MAX_ROW_DELTAS, ActivityRow
 from app.domain.errors import DomainError
+from app.mirror.files import MirrorUnavailable
+from app.mirror.reader import Reader
 from app.ops.paging import MAX_CURSOR_CHARS
 from app.platform.engine import PreviewDelta
 from app.platform.errors import ErrorCode, error
@@ -61,6 +64,7 @@ def listed(
     applier: PlanCaller = WINDOW,
     deltas: int = 1,
     breaks: int | None = 0,
+    accounts: tuple[str, ...] = ("Assets:Cash", "Expenses:Food"),
 ) -> Listed:
     at = T0 + timedelta(minutes=n)
     summary = Summary(
@@ -69,7 +73,7 @@ def listed(
         applier=applier,
         reason="import my November statement",
         summary="Add 1 transaction.",
-        accounts=("Assets:Cash", "Expenses:Food"),
+        accounts=accounts,
         net_effect=tuple(PreviewDelta(f"Expenses:A{i:03d}", "USD", "1.00") for i in range(deltas)),
         breaks=breaks,
         entries=1,
@@ -240,7 +244,8 @@ def test_the_filters_reach_the_list(rig: ListRig) -> None:
         pytest.param({"since": "2026-12-04T10:00:00"}, id="a time with no zone"),
         pytest.param({"since": "0001-01-01T00:00:00+05:00"}, id="a time before the calendar in UTC"),
         pytest.param({"until": "9999-12-31T23:00:00-05:00"}, id="a time after the calendar in UTC"),
-        pytest.param({"account_match": "subtree"}, id="a match it does not take"),
+        pytest.param({"account_match": "prefix"}, id="a match it does not take"),
+        pytest.param({"account_match": "Subtree"}, id="a match in another case"),
         pytest.param({"account": ""}, id="an empty account"),
         pytest.param({"client": ""}, id="an empty client"),
         pytest.param({"limit": 0}, id="no rows"),
@@ -370,3 +375,137 @@ def test_the_entry_asked_reaches_the_trails_read(rig: ListRig) -> None:
     rig.get("changes.list")
     rig.get("changes.list", entry="d" * 64)
     assert rig.applies.entries == [None, "d" * 64]
+
+
+# -- the account subtree (S0250, BL-0414) -----------------------------------------------------------------------------
+
+
+def subtree_rows() -> tuple[Listed, ...]:
+    """Changes in a line of one file (no outside rows), each naming its own accounts."""
+    names = (
+        ("Assets:Cash", "Expenses:Food"),
+        ("Assets:Cash", "Expenses:Food:Dining"),
+        ("Assets:Cash", "Expenses:FoodX"),
+        ("Assets:Bank", "Income:Salary"),
+        ("Assets:Cash", "Expenses:Food:Groceries-old"),  # renamed since (ADR-0049): the ledger no longer has it
+    )
+    return tuple(listed(n, pre=n - 1, post=n, accounts=a) for n, a in enumerate(names, start=1))
+
+
+def ids(data: Any) -> list[str]:
+    return [i["id"] for i in data["items"]]
+
+
+def test_a_subtree_lists_the_account_and_below_it_never_a_name_that_only_starts_alike(rig: ListRig) -> None:
+    rig.applies.rows = subtree_rows()
+    data = rig.get("changes.list", account="Expenses:Food", account_match="subtree")["data"]
+    assert ids(data) == [cid(5), cid(2), cid(1)]  # the renamed account's change too; never Expenses:FoodX
+    assert data["total"] == 3
+
+
+def test_a_parent_nobody_opened_lists_every_change_below_it(rig: ListRig) -> None:
+    """S0243: parents are filters (`accounts.list` offers them, declared false); the mirror holds no such account."""
+    rig.applies.rows = subtree_rows()
+    assert ids(rig.get("changes.list", account="Expenses", account_match="subtree")["data"]) == [
+        cid(5),
+        cid(3),
+        cid(2),
+        cid(1),
+    ]
+    assert ids(rig.get("changes.list", account="Assets", account_match="subtree")["data"]) == [
+        cid(n) for n in (5, 4, 3, 2, 1)
+    ]
+
+
+def test_exact_stays_exact_and_is_the_default(rig: ListRig) -> None:
+    rig.applies.rows = subtree_rows()
+    assert ids(rig.get("changes.list", account="Expenses:Food")["data"]) == [cid(1)]
+    assert ids(rig.get("changes.list", account="Expenses:Food", account_match="exact")["data"]) == [cid(1)]
+    assert ids(rig.get("changes.list", account="Expenses", account_match="exact")["data"]) == []
+
+
+def test_a_subtree_with_no_change_below_it_is_an_empty_list(rig: ListRig) -> None:
+    rig.applies.rows = subtree_rows()
+    data = rig.get("changes.list", account="Expenses:Travel", account_match="subtree")["data"]
+    assert (ids(data), data["total"]) == ([], 0)
+
+
+def test_a_match_with_no_account_selects_everything(rig: ListRig) -> None:
+    """As `transactions.list`: `account_match` says how `account` matches, and alone selects nothing out."""
+    rig.applies.rows = subtree_rows()
+    assert len(ids(rig.get("changes.list", account_match="subtree")["data"])) == 5
+
+
+def test_outside_rows_are_left_out_under_a_subtree_filter(rig: ListRig) -> None:
+    """§3.2: outside rows are listed only with no filter but since/until."""
+    rig.applies.rows = (listed(1, pre=0, post=1), listed(2, pre=7, post=8))
+    assert f"outside-{cid(2)}" in ids(rig.get("changes.list")["data"])
+    assert ids(rig.get("changes.list", account="Expenses", account_match="subtree")["data"]) == [cid(2), cid(1)]
+
+
+@pytest.mark.parametrize(
+    ("first", "then"),
+    [
+        pytest.param({"account": "Assets:Cash"}, {"account": "Assets:Cash", "account_match": "subtree"}, id="exact"),
+        pytest.param(
+            {"account": "Assets", "account_match": "subtree"},
+            {"account": "Assets:Cash", "account_match": "subtree"},
+            id="another subtree",
+        ),
+        pytest.param({"account": "Assets", "account_match": "subtree"}, {"account": "Assets"}, id="subtree to exact"),
+    ],
+)
+def test_a_cursor_of_another_account_or_match_is_a_mismatch(
+    rig: ListRig, first: dict[str, str], then: dict[str, str]
+) -> None:
+    rig.applies.rows = subtree_rows()
+    _ids, nxt, _p = page_ids(rig, limit=1, **first)
+    assert nxt is not None
+    status, code, _ = refusal(rig.request("changes.list", limit=1, cursor=nxt, **then))
+    assert (status, code) == (422, "CURSOR_MISMATCH")
+
+
+def test_a_subtree_pages_forward_with_its_own_cursor(rig: ListRig) -> None:
+    rig.applies.rows = subtree_rows()
+    got, nxt, _p = page_ids(rig, limit=2, account="Expenses:Food", account_match="subtree")
+    assert got == [cid(5), cid(2)]
+    assert nxt is not None
+    rest, last, _p = page_ids(rig, limit=2, account="Expenses:Food", account_match="subtree", cursor=nxt)
+    assert (rest, last) == ([cid(1)], None)
+
+
+def test_a_subtree_the_mirror_cannot_resolve_is_refused_never_a_short_list(
+    rig: ListRig, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """INV-22: the trail reads fine, the subtree's names cannot be told (the mirror's file gone or not a mirror when
+    the subtree is asked, after the call pinned it): refused, try again, never every change or none. The reader's own
+    answer is `tests/mirror/test_listing_subtree.py`."""
+    rig.applies.rows = subtree_rows()
+
+    def gone(_self: Reader, _account: str, _names: Sequence[str]) -> MirrorUnavailable:
+        return MirrorUnavailable("not_a_mirror", "the file has no table m_meta")
+
+    monkeypatch.setattr(Reader, "in_subtree", gone)
+    status, code, details = refusal(rig.request("changes.list", account="Expenses", account_match="subtree"))
+    assert (status, code, details) == (503, "MIRROR_UNAVAILABLE", {"reason": "gone"})
+    assert rig.applies.asked == [K]  # the trail was read first, and read fine
+
+
+def test_an_exact_account_never_asks_the_subtree(rig: ListRig, monkeypatch: pytest.MonkeyPatch) -> None:
+    rig.applies.rows = subtree_rows()
+
+    def asked(_self: Reader, _account: str, _names: Sequence[str]) -> frozenset[str]:
+        raise AssertionError
+
+    monkeypatch.setattr(Reader, "in_subtree", asked)
+    assert ids(rig.get("changes.list", account="Expenses:Food")["data"]) == [cid(1)]
+    assert len(ids(rig.get("changes.list", account_match="subtree")["data"])) == 5
+
+
+def test_the_tool_takes_the_match_and_an_agent_filters_by_a_subtree(rig: ListRig) -> None:
+    agent = agent_of(rig)
+    schema = tools(agent)["changes_list"]["inputSchema"]
+    assert json.dumps(schema).count('"subtree"') >= 1
+    rig.applies.rows = subtree_rows()
+    data = data_of(agent.call("changes_list", {"workspace": K, "account": "Expenses:Food", "account_match": "subtree"}))
+    assert [i["id"] for i in data["items"]] == [cid(5), cid(2), cid(1)]

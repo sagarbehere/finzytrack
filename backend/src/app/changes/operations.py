@@ -34,9 +34,11 @@
   2026-12-05: "Fail closed (Recommended)"); `set_aside` says how many changes are set aside (null: cannot be told).
   Cursors are bound to the filters and the pinned generation as every list's
   (`app.ops.paging`), and `total` counts the rows the filters select. Every ledger and caller text is `UntrustedText`.
-  Filters: `account` (exactly; a parent is not its children), `since`/`until` (aware times; the trail's time is an
-  instant, so a civil date would need a zone: the window turns the user's day into instants), `client`, `reviewed`,
-  `entry` (a `content_hash` or `key_digest`: every change that names it).
+  Filters: `account` (exactly, a parent is not its children; with `account_match: subtree` the account or below it,
+  S0250, BL-0414: the mirror's subtree test, the transaction filter's, tells which of the records' accounts are in
+  it, and a record is matched exactly against those; `MIRROR_UNAVAILABLE` when it cannot), `since`/`until` (aware
+  times; the trail's time is an instant, so a civil date would need a zone: the window turns the user's day into
+  instants), `client`, `reviewed`, `entry` (a `content_hash` or `key_digest`: every change that names it).
 - **`changes.set_aside_damaged`** (S0240 round 3; owner, 2026-12-05: "Atomic + way out now"; round 4: "Move only
   damaged records (Recommended)"; the first `stage`: machine-local state, no ledger byte, listed `destructiveHint`
   since it moves records out of the activity list): moves the damaged records (not a regular file, a link, too
@@ -61,7 +63,8 @@ from pydantic import AfterValidator, AwareDatetime, BaseModel, Field
 
 from app.changes import activity
 from app.domain.errors import DomainError
-from app.ops.context import OpContext
+from app.mirror.files import MirrorUnavailable
+from app.ops.context import OpContext, unavailable
 from app.ops.fields import CivilDate, Money, Untrusted
 from app.ops.op import NoInput, Op
 from app.ops.paging import MAX_CURSOR_CHARS, Cursor, Page, PageInput, decode_cursor, encode_cursor, filters_digest
@@ -360,6 +363,7 @@ class ListChanges(PageInput, frozen=True, extra="forbid"):
     """The filters (the module's docstring) and the page."""
 
     account: str | None = Field(default=None, min_length=1, max_length=MAX_FILTER_TEXT)
+    account_match: Literal["exact", "subtree"] = "exact"
     since: Instant | None = None
     until: Instant | None = None
     client: str | None = Field(default=None, min_length=1, max_length=MAX_FILTER_TEXT)
@@ -479,6 +483,21 @@ def _at(cursor: Cursor) -> tuple[activity.Key, bool]:
             raise error(ErrorCode.CURSOR_MISMATCH)
 
 
+def _accounts(ctx: OpContext, inp: ListChanges, listed: tuple[Listed, ...]) -> frozenset[str] | None:
+    """The names a change's record must hold one of (`activity.Filters.accounts`): the account asked; for a subtree,
+    those of the records' accounts the mirror's subtree test answers (S0250, BL-0414: one test of "below an account",
+    the transaction filter's; no name is tested here). A subtree the mirror cannot answer is `MIRROR_UNAVAILABLE`,
+    never a short list (INV-22)."""
+    if inp.account is None:
+        return None
+    if inp.account_match == "exact":
+        return frozenset((inp.account,))
+    names = ctx.read().reader.in_subtree(inp.account, [a for c in listed for a in c.summary.accounts])
+    if isinstance(names, MirrorUnavailable):
+        raise unavailable(names)
+    return names
+
+
 def _list(ctx: OpContext, inp: ListChanges) -> ActivityPage:
     pinned = ctx.read()
     digest = filters_digest(inp.model_dump(mode="json", exclude={"cursor", "limit"}))
@@ -489,7 +508,7 @@ def _list(ctx: OpContext, inp: ListChanges) -> ActivityPage:
     if isinstance(listed, DomainError):
         raise listed
     filters = activity.Filters(
-        account=inp.account,
+        accounts=_accounts(ctx, inp, listed),
         since=inp.since,
         until=inp.until,
         client=inp.client,
@@ -575,8 +594,9 @@ LIST: Final[Op[Any, Any]] = Op(
     scope="ledger",
     summary=(
         "List the changes applied to the ledger, newest first, a page at a time: each with its status, who proposed "
-        "and applied it, why and its net effect, and rows for files changed outside Finzytrack. Filter by account, "
-        "time, client, reviewed, or an entry's content_hash or key_digest (every change that names it)."
+        "and applied it, why and its net effect, and rows for files changed outside Finzytrack. Filter by account "
+        "(account_match subtree: the account and every account below it), time, client, reviewed, or an entry's "
+        "content_hash or key_digest (every change that names it)."
     ),
     input=ListChanges,
     output=ActivityPage,

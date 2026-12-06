@@ -2,7 +2,8 @@
 changes in the timeline", §5 paging, §6 Activity; ADR-0073 decision 3; INV-13, INV-22; BL-0409).
 
 Written from the spec: changes newest first, by their place in the trail (`seq`, never the clock: S0240 round 1, V2);
-filters by account (exactly), time (`since` inclusive, `until` exclusive), client (the proposer's or the applier's
+filters by account (one of the record's accounts is one of the names asked, exactly: S0250 hands in a subtree's
+names, BL-0414), time (`since` inclusive, `until` exclusive), client (the proposer's or the applier's
 claimed name), reviewed and entry (whether the change names a `content_hash` or `key_digest`, `Summary.names_entry`),
 combined with AND; every change handed in has every record read (a trail with one that cannot be read is refused
 before: S0240 round 2, the owner's "Fail closed"); an "Outside change, no Undo" row is derived where an applied record's
@@ -123,9 +124,13 @@ def test_no_filter_selects_everything() -> None:
 @pytest.mark.parametrize(
     ("filters", "expected"),
     [
-        pytest.param(Filters(account="Expenses:Food"), [2, 1], id="account exact"),
-        pytest.param(Filters(account="Expenses"), [], id="a parent is not the account"),
-        pytest.param(Filters(account="Expenses:Food:Dining"), [3], id="a child is its own account"),
+        pytest.param(Filters(accounts=frozenset({"Expenses:Food"})), [2, 1], id="account exact"),
+        pytest.param(Filters(accounts=frozenset({"Expenses"})), [], id="a parent is not the account"),
+        pytest.param(Filters(accounts=frozenset({"Expenses:Food:Dining"})), [3], id="a child is its own account"),
+        pytest.param(
+            Filters(accounts=frozenset({"Expenses:Food", "Expenses:Food:Dining"})), [3, 2, 1], id="any of the names"
+        ),
+        pytest.param(Filters(accounts=frozenset()), [], id="no names select nothing, never everything"),
         pytest.param(Filters(client="Claude Desktop"), [3, 2], id="client as proposer or applier"),
         pytest.param(Filters(client="claude desktop"), [], id="client exactly"),
         pytest.param(Filters(since=T0 + timedelta(minutes=2)), [3, 2], id="since inclusive"),
@@ -134,7 +139,9 @@ def test_no_filter_selects_everything() -> None:
             Filters(since=T0 + timedelta(minutes=2), until=T0 + timedelta(minutes=3)), [2], id="since and until"
         ),
         pytest.param(Filters(entry=D1), [2, 1], id="every change that names the entry"),
-        pytest.param(Filters(account="Expenses:Food", client="Claude Desktop"), [2], id="filters combine with and"),
+        pytest.param(
+            Filters(accounts=frozenset({"Expenses:Food"}), client="Claude Desktop"), [2], id="filters combine with and"
+        ),
     ],
 )
 def test_each_filter_selects_the_changes_it_names(filters: Filters, expected: list[int]) -> None:
@@ -339,7 +346,13 @@ def test_outside_rows_are_listed_with_no_filter_or_a_time_filter_only() -> None:
     assert len(outside(select(lines, Filters()))) == 1
     assert len(outside(select(lines, Filters(since=T0 + timedelta(minutes=2))))) == 1  # by its later change's time
     assert outside(select(lines, Filters(until=T0 + timedelta(minutes=2)))) == []
-    for filters in (Filters(account="Assets:Cash"), Filters(client="x"), Filters(reviewed=False), Filters(entry=D1)):
+    for filters in (
+        Filters(accounts=frozenset({"Assets:Cash"})),
+        Filters(accounts=frozenset()),
+        Filters(client="x"),
+        Filters(reviewed=False),
+        Filters(entry=D1),
+    ):
         assert outside(select(lines, filters)) == [], filters
 
 
