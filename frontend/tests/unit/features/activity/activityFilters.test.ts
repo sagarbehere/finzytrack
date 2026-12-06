@@ -138,6 +138,18 @@ describe('the Who field’s choices (S-U2 T10; the S0251 verifier’s note)', ()
     expect(whoOf(w.choices[3]?.value ?? '')).toEqual({ client: 'AI Assistant' })
     expect(whoOf(w.choices[2]?.value ?? '')).toEqual({ kind: 'assistant' })
   })
+  it('[BL-0441] W3: must not pass: a claimed name that reads as a fixed choice once white space folds, or by case', () => {
+    const shown = (s: string) => s.replace(/\s+/g, ' ').trim().toLowerCase()
+    const w = whoChoices(['AI  Assistant', 'you', 'Claude Desktop, saved by You', 'Y0u'], 0, undefined)
+    const labels = w.choices.map((c) => shown(c.label))
+    expect(new Set(labels).size).toBe(labels.length)
+    expect(w.choices.map((c) => c.label).slice(3)).toEqual([
+      'AI  Assistant (an agent)',
+      'you (an agent)',
+      'Claude Desktop, saved by You (an agent)',
+      'Y0u (an agent)',
+    ])
+  })
   it('the chosen name stays offered when the server’s list does not hold it; more names are said', () => {
     const w = whoChoices(['A'], 3, { client: 'Old Agent' })
     expect(w.choices.map((c) => c.label)).toEqual(['All', 'You', 'AI Assistant', 'Old Agent', 'A'])

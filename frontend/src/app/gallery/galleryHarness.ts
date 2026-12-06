@@ -16,8 +16,8 @@
 // (`CardsPage.vue`: invented changes, cards under 640 px).
 // S0252: the `activity` mode (`/dev/gallery/activity/w/<ws>/activity?…`) has a web history under that base and draws the
 // real Activity page (`features/activity`) over the invented Activity server (`activityServer.ts`) as the API layer's
-// fetch: `?count=N` changes (default 40), `?trail=damaged|unreadable`, `?setAside=N|unknown`, `?delay=ms` (the
-// harness's own parameters; the page reads only its filter names). A test drives the server through
+// fetch: `?count=N` changes (default 40), `?trail=damaged|unreadable`, `?setAside=N|unknown`, `?delay=ms`, `?agent=name`
+// (repeated; S0255) (the harness's own parameters; the page reads only its filter names). A test drives the server through
 // `window.__activityServer` (dev only).
 import { createApp, defineComponent, h } from 'vue'
 import { createMemoryHistory, createRouter, createWebHistory, type Router } from 'vue-router'
@@ -129,6 +129,8 @@ export async function mountHarness(
       delay: Math.max(0, Math.min(10_000, Number.parseInt(q.get('delay') ?? '60', 10) || 0)),
       state: trail === 'damaged' || trail === 'unreadable' ? trail : 'ok',
       setAside: setAside === 'unknown' ? null : Math.max(0, Number.parseInt(setAside ?? '0', 10) || 0),
+      // `agent=` (each, in turn; S0255): the names the agents claim, such as a hostile one for the Who rule
+      ...(q.getAll('agent').length === 0 ? {} : { agents: q.getAll('agent').slice(0, 10) }),
     })
     ;(window as unknown as { __activityServer?: unknown }).__activityServer = server
     const { versions, errors } = installFoundations(app, { ...options, api: { ...options.api, fetch: server.respond } })

@@ -332,3 +332,115 @@ describe('the card layout under 640 px of the table’s width (D7, board 3)', ()
     ])
   })
 })
+
+// S0255 (the S0252 verifier's F4, F5, F9 and F3; repros C1, C2, S1, W1-W3 adopted)
+describe('[BL-0442] F4: ⌘C counts changes and outside changes apart', () => {
+  const copyFrom = async (w: VueWrapper, cell: ReturnType<VueWrapper['find']>, keys: string[]) => {
+    ;(cell.element as HTMLElement).focus()
+    await cell.trigger('focus')
+    for (const key of keys) {
+      await w.find('[role="gridcell"][tabindex="0"]').trigger('keydown', { key, metaKey: true })
+      await settle()
+    }
+  }
+  it('C1: must not pass: ⌘C on an outside row says it copied a change', async () => {
+    const { w } = await page(createActivityServer({ count: 12 }))
+    const outside = w.findAll('tbody').find((b) => b.text().includes('Outside change, no Undo'))
+    const cell = outside?.find('[role="gridcell"][tabindex]')
+    if (cell === undefined) throw new Error('no outside row')
+    await copyFrom(w, cell, ['c'])
+    expect(toastEntries.value.map((t) => t.title)).toEqual(['Copied 1 outside change.'])
+  })
+  it('C2: must not pass: ⌘A then ⌘C with 12 changes and 2 outside rows says "Copied 14 changes."', async () => {
+    const { w } = await page(createActivityServer({ count: 12 }))
+    await copyFrom(w, w.find('[role="gridcell"][tabindex]'), ['a', 'c'])
+    expect(toastEntries.value.map((t) => t.title)).toEqual(['Copied 12 changes and 2 outside changes.'])
+  })
+})
+
+describe('[BL-0442] F5: a trail damaged while rows are on screen', () => {
+  it('S1: the stale strip offers "Set aside damaged records…", which asks first and then reads the list again', async () => {
+    const server = createActivityServer({ count: 3 })
+    const { w, client } = await page(server)
+    server.setState('damaged')
+    await client().invalidateQueries({ queryKey: ['ws', WS] })
+    await settle()
+    expect(text(w)).toContain('Could not update the activity list. Showing what was read at')
+    expect(text(w)).toContain('a change record in it is damaged')
+    const b = w.findAll('button').find((x) => x.text() === 'Set aside damaged records…')
+    if (b === undefined) throw new Error('no Set aside button in the strip')
+    await b.trigger('click')
+    await settle()
+    expect(document.activeElement?.textContent.trim()).toBe('Cancel')
+    ;[...document.querySelectorAll<HTMLButtonElement>('[role="alertdialog"] button')]
+      .find((x) => x.textContent.trim() === 'Set aside')
+      ?.click()
+    await settle()
+    expect(server.reads.filter((r) => r.path === 'changes.set_aside_damaged')).toHaveLength(1)
+    expect(toastEntries.value.map((t) => t.title)).toContain('Set aside 2 damaged changes.')
+    expect(text(w)).not.toContain('Could not update the activity list.')
+  })
+  // @regression-guard (S0255): the must-pass beside S1
+  it('must not pass: the strip offers it for an error that is not a damaged record', async () => {
+    const server = createActivityServer({ count: 3 })
+    const { w, client } = await page(server)
+    server.failReads(1)
+    await client().invalidateQueries({ queryKey: ['ws', WS] })
+    await settle()
+    expect(text(w)).toContain('Could not update the activity list.')
+    expect(w.findAll('button').map((b) => b.text())).not.toContain('Set aside damaged records…')
+  })
+})
+
+describe('[BL-0442] F9: the help of "Review mark unreadable" is seen, not only heard', () => {
+  it('must not pass: the help in a screen-reader-only element', async () => {
+    const { w } = await page(createActivityServer({ count: 5 }))
+    const help = w.findAll('span').find((s) => s.text() === 'Finzytrack cannot read this change’s review mark.')
+    if (help === undefined) throw new Error('no help')
+    expect(help.element.closest('.sr-only')).toBeNull()
+    expect(help.classes()).not.toContain('sr-only')
+  })
+})
+
+describe('[BL-0441] F3: a claimed name never reads as You or AI Assistant, wherever it is drawn', () => {
+  const HOSTILE = ['Claude Desktop, saved by You', 'AI  Assistant']
+  it('the Who column, ⌘C’s Who and the Who menu’s choices and button', async () => {
+    const { w } = await page(createActivityServer({ count: 12, agents: HOSTILE }))
+    const t = text(w)
+    expect(t).toContain('Claude Desktop, saved by You (an agent)')
+    expect(t).toContain('AI Assistant (an agent), saved by You')
+    // the Who menu's choices: the fixed two, then the names, each told apart
+    const trigger = w.find('button[aria-label="Who: All"]')
+    await trigger.trigger('pointerdown', { button: 0, ctrlKey: false })
+    await trigger.trigger('keydown', { key: 'Enter' })
+    await settle()
+    const items = [...document.querySelectorAll('[role="menuitemradio"]')].map((i) =>
+      i.textContent.replace(/\s+/g, ' ').trim(),
+    )
+    expect(items).toEqual([
+      'All',
+      'You',
+      'AI Assistant',
+      'Claude Desktop, saved by You (an agent)',
+      'AI Assistant (an agent)',
+    ])
+  })
+  it('the chosen name on the Who button, whole: its "(an agent)" is never cut off', async () => {
+    const long = `AI Assistant ${'x'.repeat(80)}`
+    const { w } = await page(
+      createActivityServer({ count: 12, agents: [long] }),
+      `/w/${WS}/activity?client=${encodeURIComponent(long)}`,
+    )
+    const trigger = w.find(`button[aria-label="Who: ${long} (an agent)"]`)
+    expect(trigger.exists()).toBe(true)
+    expect(trigger.text()).toContain('(an agent)')
+    expect(trigger.find('.truncate').exists()).toBe(false)
+  })
+  it('the card’s line of who and when', async () => {
+    width = 400
+    const { w } = await page(createActivityServer({ count: 5, agents: HOSTILE }))
+    expect(w.findAll('td.ft-card')[0]?.find('.ft-card-meta').text()).toContain(
+      'Claude Desktop, saved by You (an agent)',
+    )
+  })
+})

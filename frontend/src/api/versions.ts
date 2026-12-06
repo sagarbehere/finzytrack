@@ -38,8 +38,14 @@ export interface VersionTracker {
 }
 
 /** Reads a workspace's ledger queries again: `except` brought the news; `cause` says why (`open`: a new open of the
- * workspace, whose cached data is of an unknown version; `newer`: an answer named a newer version). */
-export type Invalidate = (ws: string, except: QueryKey | null, cause: 'open' | 'newer') => void
+ * workspace, whose cached data is of an unknown version; `newer`: an answer named a newer version, whose generation
+ * number is `generation`; null for `open`). */
+export type Invalidate = (
+  ws: string,
+  except: QueryKey | null,
+  cause: 'open' | 'newer',
+  generation: number | null,
+) => void
 
 export function createVersionTracker(invalidate: Invalidate): VersionTracker {
   let ws: string | null = null
@@ -53,7 +59,7 @@ export function createVersionTracker(invalidate: Invalidate): VersionTracker {
       highest = null
       // What the cache still holds of this workspace was read in an earlier open (A→B→A within the cache's gcTime):
       // its version is unknown here, so it is read again before it is shown as current.
-      if (next !== null) invalidate(next, null, 'open')
+      if (next !== null) invalidate(next, null, 'open', null)
     },
     begin(of) {
       return of === ws ? { ws: of, open } : null
@@ -68,7 +74,7 @@ export function createVersionTracker(invalidate: Invalidate): VersionTracker {
       if (n < highest) return 'older'
       if (n === highest) return 'same'
       highest = n
-      invalidate(ticket.ws, key, 'newer')
+      invalidate(ticket.ws, key, 'newer', n)
       return 'newer'
     },
   }

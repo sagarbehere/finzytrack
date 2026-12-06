@@ -75,10 +75,10 @@ const LINES = [
 const party = (kind: 'window' | 'agent' | 'assistant', client: string | null) => ({ kind, client, conversation: null })
 const two = (n: number) => String(n).padStart(2, '0')
 
-/** Change `i` (0 the newest) as `changes.list` answers it. */
-function changeRow(i: number) {
+/** Change `i` (0 the newest) as `changes.list` answers it; agents' changes cycle through `agents`. */
+function changeRow(i: number, agents: readonly string[] = AGENTS) {
   const k = i % 5
-  const agent = AGENTS[Math.floor(i / 5) % AGENTS.length] ?? 'Claude Desktop'
+  const agent = agents[Math.floor(i / 5) % agents.length] ?? 'Claude Desktop'
   const proposer = k === 0 ? party('agent', agent) : k === 4 ? party('assistant', null) : party('window', null)
   const applier = k === 0 && i % 10 === 5 ? party('window', null) : proposer
   const minute = 59 - (i % 60)
@@ -125,6 +125,9 @@ export interface ActivityServerOptions {
   /** How many changes have records set aside (null: cannot be told). */
   setAside?: number | null
   state?: TrailState
+  /** The names the agents claim, in turn (S0255: hostile names for the Who rule); the list's `clients` then names
+   * them all. */
+  agents?: readonly string[]
 }
 
 export function createActivityServer(options: ActivityServerOptions) {
@@ -146,7 +149,7 @@ export function createActivityServer(options: ActivityServerOptions) {
     const narrowed = ['kind', 'client', 'reviewed', 'flagged', 'account', 'entry'].some((n) => query[n] !== undefined)
     const out: Row[] = []
     for (let i = 0; i < options.count; i++) {
-      const r = changeRow(i)
+      const r = changeRow(i, options.agents)
       const c = r.change
       const kinds = [c.proposer.kind, c.applier.kind]
       const names = [c.proposer.client, c.applier.client]
@@ -175,7 +178,7 @@ export function createActivityServer(options: ActivityServerOptions) {
         prev_cursor: null,
         total: all.length,
         set_aside: setAside,
-        clients: first ? ['Claude Desktop', 'Budget Helper', 'You'].slice(0, options.count > 10 ? 3 : 1) : null,
+        clients: first ? (options.agents ?? AGENTS.slice(0, options.count > 10 ? 3 : 1)) : null,
         clients_more: first ? 0 : null,
       },
       meta: meta(),

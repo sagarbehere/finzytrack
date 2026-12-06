@@ -192,11 +192,18 @@ export const ACTIVITY_COLUMNS: readonly TableColumn<RowView, null>[] = [
       const c = changeOf(v)
       const mark = c === null ? null : reviewMark(c)
       if (mark === null) return null
-      return h(
+      const pill = h(
         'span',
         { class: 'bg-chip text-chip-foreground rounded-full px-2 py-0.5 text-[12px] font-semibold whitespace-nowrap' },
-        [mark.text, mark.help === null ? null : h('span', { class: 'sr-only' }, ` (${mark.help})`)],
+        mark.text,
       )
+      // the help is seen as well as heard (S0255, BL-0442 F9; EP-31: nothing hover-only, and no information element
+      // dropped): a line under the pill, in the card's line too
+      if (mark.help === null) return pill
+      return h('span', { class: 'inline-flex flex-col items-start gap-0.5' }, [
+        pill,
+        h('span', { class: 'text-muted-foreground text-[12px] leading-snug font-normal' }, mark.help),
+      ])
     },
     (v) => {
       const c = changeOf(v)

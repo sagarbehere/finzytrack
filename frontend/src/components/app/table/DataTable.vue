@@ -136,6 +136,9 @@ const props = withDefaults(
     total?: number | null
     /** What a block is, for the copy toast: { one: 'transaction', other: 'transactions' }. */
     noun: Noun
+    /** A block's own noun for the copy toast, when the blocks are of two kinds (S0255: the Activity list's changes and
+     * outside changes); without it every block is a `noun`. */
+    nounOf?: ((block: B) => Noun) | null
     /** The read the blocks come from (the op input: filters and sort); a selection is bound to it (T2). Required on
      * every table (S0233, the S0223 verifier's Q2): a page with no filters passes its operation's name. */
     readKey: string
@@ -179,6 +182,7 @@ const props = withDefaults(
   }>(),
   {
     total: null,
+    nounOf: null,
     selectable: false,
     gridLines: 'rows',
     onOpen: null,
@@ -1046,7 +1050,14 @@ useKeyGroup(() => {
 
 // --- Keys and pointer ------------------------------------------------------------------------------------------
 async function copy(): Promise<void> {
-  const plan = copyPlan(props.blocks, selection.value, activeId.value, props.total, props.noun)
+  const plan = copyPlan(
+    props.blocks,
+    selection.value,
+    activeId.value,
+    props.total,
+    props.noun,
+    props.nounOf ?? undefined,
+  )
   if (plan === null) return
   const ok = await port.copy(tsv(copyColumns.value, plan.blocks))
   if (ok) showToast({ tone: 'info', title: plan.copied })
@@ -1178,7 +1189,9 @@ function onKeydown(e: KeyboardEvent): void {
   // nothing to copy.
   if (
     effect.kind === 'copy' &&
-    (textSelected() || copyPlan(props.blocks, selection.value, activeId.value, props.total, props.noun) === null)
+    (textSelected() ||
+      copyPlan(props.blocks, selection.value, activeId.value, props.total, props.noun, props.nounOf ?? undefined) ===
+        null)
   )
     return
   e.preventDefault()

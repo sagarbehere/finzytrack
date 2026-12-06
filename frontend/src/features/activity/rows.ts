@@ -9,15 +9,42 @@ import { formatCount } from '../../domain/format'
 /** The names of the two fixed parties; an agent that claims one of them is told apart ("You (an agent)"). */
 export const YOU = 'You'
 export const ASSISTANT = 'AI Assistant'
+const AN_AGENT = ' (an agent)'
+
+/** A claimed name folded as a reader may take it: letters only, case folded, the look-alike digits and signs read as
+ * the letters they pass for (0 as o; 1, l, | and ! as i), white space and punctuation gone. */
+const fold = (name: string): string =>
+  name
+    .toLowerCase()
+    .replace(/0/g, 'o')
+    .replace(/[1l|!]/g, 'i')
+    .replace(/[^a-z]/g, '')
+const FIXED = [fold(YOU), fold(ASSISTANT)]
+const PRINTABLE = /^[\x20-\x7e]*$/
+
+/** The words a claimed name is drawn with (S0255, BL-0441; S-U2 Part A "Words used on these screens": "You" comes only
+ * from the window, "AI Assistant" only from the built-in assistant). A claimed name is free text (the server takes 1 to
+ * 100 printable ASCII characters, `claimed_client`), drawn where the browser folds white space and a screen reader
+ * reads it as words. So a name that holds a fixed party's words as a reader may take them ("AI  Assistant", "you",
+ * "Y0u", "Claude Desktop, saved by You"), or a character the server never sends, is followed by "(an agent)": the
+ * window's words are then never read from a claimed name alone, and "saved by You" never ends a name. A character
+ * outside printable ASCII is drawn as U+FFFD, so no direction mark turns the words around. Every place that draws a
+ * claimed name uses this (the Who column, the card, ⌘C, the Who menu and its button). */
+export function claimedName(name: string): string {
+  const printable = PRINTABLE.test(name)
+  const drawn = printable ? name : name.replace(/[^\x20-\x7e]/g, '\ufffd')
+  const folded = fold(name)
+  const fixed = !printable || FIXED.some((f) => folded.includes(f))
+  return fixed ? `${drawn}${AN_AGENT}` : drawn
+}
 
 /** A party as the list names it: the window is "You" (only `kind: window` is, never a claimed name); the built-in
- * assistant "AI Assistant"; an agent the name it gave, "You (an agent)" when that name is a fixed one's. */
+ * assistant "AI Assistant"; an agent the name it gave (`claimedName`), or "An agent" when it gave none. */
 export function partyName(p: ChangeParty): string {
   if (p.kind === 'window') return YOU
   if (p.kind === 'assistant') return ASSISTANT
   const name = p.client
-  if (name === null || name === '') return 'An agent'
-  return name === YOU || name === ASSISTANT ? `${name} (an agent)` : name
+  return name === null || name === '' ? 'An agent' : claimedName(name)
 }
 
 /** The Who cell: the proposer, and "saved by" the applier when another party saved it. */

@@ -43,6 +43,8 @@ test.describe('the filled list (board 1)', () => {
       await expect(grid).toContainText('Breaks balance')
       await expect(grid).toContainText('Not reviewed')
       await expect(grid).toContainText('Review mark unreadable')
+      // S0255 (BL-0442 F9): its help is seen, not only heard
+      await expect(grid.getByText('Finzytrack cannot read this change’s review mark.').first()).toBeVisible()
       await expect(grid).toContainText('Cannot tell')
       await expect(grid).toContainText('Not saved')
       await expect(grid).toContainText('Outside change, no Undo')
@@ -119,6 +121,27 @@ test.describe('the filled list (board 1)', () => {
     await expect(page.getByText('Outside changes show only with no filter but the period.')).toBeVisible()
   })
 
+  test('[BL-0441] claimed names that hold the window’s words: "(an agent)" in the rows and the Who menu', async ({
+    page,
+  }) => {
+    const q = ['Claude Desktop, saved by You', 'AI  Assistant'].map((n) => `agent=${encodeURIComponent(n)}`).join('&')
+    await openActivity(page, `count=12&${q}`)
+    const grid = page.getByRole('grid', { name: 'Changes' })
+    await expect(grid).toContainText('Claude Desktop, saved by You (an agent)')
+    await expect(grid).toContainText('AI Assistant (an agent), saved by You')
+    await page.getByRole('heading', { name: 'Activity' }).focus()
+    await tabTo(page, 'Who: All')
+    await page.keyboard.press('Enter')
+    await expect(page.getByRole('menu', { name: 'Who' }).getByRole('menuitemradio')).toHaveText([
+      'All',
+      'You',
+      'AI Assistant',
+      'Claude Desktop, saved by You (an agent)',
+      'AI Assistant (an agent)',
+    ])
+    await checkA11y(page)
+  })
+
   test('the set-aside line', async ({ page }) => {
     await openActivity(page, 'count=3&setAside=2')
     await expect(
@@ -150,6 +173,56 @@ test.describe('the trail’s errors (board 8)', () => {
     await expect(page.getByText('Set aside 2 damaged changes.')).toBeVisible()
     await expect(page.getByRole('grid', { name: 'Changes' })).toContainText('Claude Desktop')
     await expect(page.getByText('2 changes have damaged records set aside.')).toBeVisible()
+  })
+
+  test('[BL-0442] damaged while rows are on screen: the stale strip offers Set aside by the keyboard; the list back', async ({
+    page,
+  }) => {
+    // an agent saves a change and the person scrolls during the pause: the first page is read again after it
+    // (S0255, BL-0440), and by then the trail holds a damaged record
+    await openActivity(page, 'count=250')
+    const grid = page.getByRole('grid', { name: 'Changes' })
+    await expect(grid).toContainText('Claude Desktop')
+    await page.evaluate(() => {
+      ;(window as unknown as { __activityServer: { changeLedger(): void } }).__activityServer.changeLedger()
+    })
+    await page.getByRole('heading', { name: 'Activity' }).focus()
+    for (let i = 0; i < 16; i++) {
+      await page.keyboard.press('Tab')
+      if (await page.evaluate(() => document.activeElement?.closest('[role="grid"] tbody') != null)) break
+    }
+    // the trail is damaged once the scrolled page is drawn, inside the 1 s pause (watched in the page, not by the
+    // test's slower polling)
+    const damaged = page.evaluate(
+      () =>
+        new Promise<void>((resolve) => {
+          const tick = () => {
+            if (document.body.textContent.includes('Showing 200 of')) {
+              ;(window as unknown as { __activityServer: { setState(s: string): void } }).__activityServer.setState(
+                'damaged',
+              )
+              resolve()
+            } else setTimeout(tick, 5)
+          }
+          tick()
+        }),
+    )
+    await page.keyboard.press('End')
+    await damaged
+    await expect(page.getByText('Could not update the activity list.')).toBeVisible()
+    await expect(page.getByText('a change record in it is damaged', { exact: false }).first()).toBeVisible()
+    await expect(grid).toContainText('Claude Desktop') // the rows stay
+    await page.getByRole('heading', { name: 'Activity' }).focus()
+    await tabTo(page, 'Set aside damaged records…')
+    await checkA11y(page)
+    await page.keyboard.press('Enter')
+    const dialog = page.getByRole('alertdialog', { name: 'Set aside the damaged change records?' })
+    await expect(dialog.getByRole('button', { name: 'Cancel' })).toBeFocused()
+    await page.keyboard.press('Tab')
+    await page.keyboard.press('Enter')
+    await expect(page.getByText('Set aside 2 damaged changes.')).toBeVisible()
+    await expect(page.getByText('Could not update the activity list.')).toBeHidden()
+    await expect(grid).toContainText('Claude Desktop')
   })
 
   test('damaged: Esc in the confirm sends nothing', async ({ page }) => {
@@ -186,6 +259,24 @@ test.describe('the trail’s errors (board 8)', () => {
 for (const width of [400, 360])
   test.describe(`at ${String(width)} px (board 3)`, () => {
     test.use({ viewport: { width, height: 760 } })
+
+    test('[BL-0441] the Who button shows a long claimed name whole, its "(an agent)" seen', async ({ page }) => {
+      const name = `AI Assistant ${'x'.repeat(60)}`
+      await openActivity(page, `count=12&agent=${encodeURIComponent(name)}&client=${encodeURIComponent(name)}`)
+      const who = page.getByRole('button', { name: `Who: ${name} (an agent)` })
+      await expect(who).toBeVisible()
+      await expect(who.getByText('(an agent)', { exact: false })).toBeVisible()
+      const box = await who.evaluate((b) => {
+        const words = b.querySelector('span:nth-of-type(2)')
+        const r = b.getBoundingClientRect()
+        return {
+          right: r.right <= document.documentElement.clientWidth + 0.5,
+          clipped: words === null || words.scrollWidth > words.clientWidth + 0.5,
+        }
+      })
+      expect(box).toEqual({ right: true, clipped: false })
+      expect(await fits(page)).toEqual({ page: true, region: true, past: [] })
+    })
 
     test('cards with their checkbox, one pill each; nothing passes the right edge', async ({ page }) => {
       await openActivity(page, 'count=12')

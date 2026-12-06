@@ -403,3 +403,85 @@ describe('[L9-14] S0233: the table mode (the DataTable is the content)', () => {
     expect(text()).toContain('Try again')
   })
 })
+
+describe('[BL-0442] S0255: the page’s own next step in the stale strip (the S0252 verifier’s F5)', () => {
+  const damaged = () =>
+    decodeError(503, {
+      error: {
+        code: 'TRAIL_RECORDS_DAMAGED',
+        class: 'unavailable',
+        message: 'Finzytrack cannot show its activity list: a change record in it is damaged.',
+        data_safe: true,
+        next_step: 'Set aside the damaged change records, then show the list again.',
+        issues: [],
+        retryable: false,
+        retry_after_ms: null,
+        details: null,
+        correlation_id: 'r1',
+      },
+      meta: { request_id: 'r1', workspace_id: null, ledger_version: null, config_version: null },
+    })
+  function actionPage(q: ReturnType<typeof fakeQuery>, busy = false) {
+    const pressed: string[] = []
+    const wrapper = mount(
+      component(() => {
+        const view = useQueryState<Rows>(q, { isEmpty: (rows) => rows.length === 0 })
+        return () =>
+          h('main', [
+            h('h1', { tabindex: '-1' }, 'Activity'),
+            h(
+              QueryState<Rows>,
+              {
+                state: view,
+                noun: 'activity list',
+                columns: 6,
+                table: true,
+                errorAction: (f: { code: string }) =>
+                  f.code === 'TRAIL_RECORDS_DAMAGED' ? 'Set aside damaged records…' : null,
+                errorActionBusy: busy,
+                onErrorAction: (f: { code: string }) => pressed.push(f.code),
+              },
+              { head: () => null, empty: () => null, default: () => null, table: () => h('div', 'rows') },
+            ),
+          ])
+      }),
+      { attachTo: document.body },
+    )
+    mounted.push(wrapper)
+    return pressed
+  }
+  const button = (label: string) =>
+    [...document.querySelectorAll<HTMLButtonElement>('button')].find((b) => b.textContent.trim() === label)
+
+  it('a stale error with a next step of the page: the strip offers it, and a press says so', async () => {
+    const q = fakeQuery()
+    const pressed = actionPage(q)
+    await arrive(q, ['c1'])
+    q.isFetching.value = true
+    await fail(q, damaged())
+    expect(document.querySelector('[role="alert"]')?.textContent).toContain('a change record in it is damaged')
+    const b = button('Set aside damaged records…')
+    expect(b).toBeDefined()
+    b?.click()
+    await nextTick()
+    expect(pressed).toEqual(['TRAIL_RECORDS_DAMAGED'])
+  })
+  // @regression-guard (S0255): the must-pass beside the step above
+  it('must not pass: the step offered for a stale error the page has none for', async () => {
+    const q = fakeQuery()
+    actionPage(q)
+    await arrive(q, ['c1'])
+    q.isFetching.value = true
+    await fail(q)
+    expect(button('Set aside damaged records…')).toBeUndefined()
+    expect(button('Try again')).toBeDefined()
+  })
+  it('while the step runs, the button says it is busy', async () => {
+    const q = fakeQuery()
+    actionPage(q, true)
+    await arrive(q, ['c1'])
+    q.isFetching.value = true
+    await fail(q, damaged())
+    expect(button('Set aside damaged records…')?.getAttribute('aria-busy')).toBe('true')
+  })
+})

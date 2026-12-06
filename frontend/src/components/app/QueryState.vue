@@ -16,6 +16,7 @@
 //   working…" and the bar in its own card.
 // - S0252: `errorAction` gives a page's own next step for a first read's error (the Activity page's "Set aside damaged
 //   records…" for `TRAIL_RECORDS_DAMAGED`), drawn by ErrorState as its primary button; a press emits `errorAction`.
+//   S0255: the stale strip offers the same step for a failed re-read's error, before its own buttons.
 // Keyboard (INV-33): nothing here takes focus by itself. Try again in the error moves focus to the page's heading
 // (`h1` of the enclosing `main`, `tabindex="-1"`) while it reads, and back to Try again if it fails again.
 import { TriangleAlert } from '@lucide/vue'
@@ -63,6 +64,10 @@ const root = ref<HTMLElement | null>(null)
 /** The error of a re-read that failed while data is on screen (E6a), or null. */
 const staleError = computed(() => (props.state.stale.value === null ? null : props.state.error.value))
 const staleCopy = useCopyDiagnostics(() => staleError.value)
+/** The page's own next step for the stale error, as for a first read's (S0255, BL-0442 F5), or null. */
+const staleAction = computed(() =>
+  staleError.value === null ? null : (props.errorAction?.(staleError.value.facts) ?? null),
+)
 const errorState = ref<InstanceType<typeof ErrorState> | null>(null)
 let pressed = false
 
@@ -107,6 +112,14 @@ watch(
         <!-- S0203 V2-1: with Try again too, the safe sentence from the server's flag (the owner, 2026-12-01) -->
         <p v-else-if="staleError?.facts.dataSafe" class="mt-0.5">{{ DATA_SAFE }}</p>
       </div>
+      <Button
+        v-if="staleError && staleAction !== null"
+        variant="outline"
+        size="sm"
+        :aria-busy="props.errorActionBusy ? 'true' : 'false'"
+        @click="props.errorActionBusy ? undefined : emit('errorAction', staleError.facts)"
+        >{{ staleAction }}</Button
+      >
       <Button
         v-if="!staleError || staleError.facts.retryable"
         variant="outline"

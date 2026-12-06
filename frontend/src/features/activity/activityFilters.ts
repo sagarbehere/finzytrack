@@ -20,7 +20,7 @@
 // `kind=agent` is not a choice here (left out and named). Every value that does not read is left out and named.
 import { formatPreset, parsePreset, periodRange, rangeInstants, type Period } from '../../domain/dates'
 import { INVALID, type FieldRead, type FilterField, type FilterSchema, type MenuChoice } from '../../domain/filters'
-import { ASSISTANT, YOU } from './rows'
+import { ASSISTANT, claimedName, YOU } from './rows'
 
 /** Who made the change: the window ("You") or the assistant by kind, or a name an agent claimed. */
 export type Who = { readonly kind: 'window' | 'assistant' } | { readonly client: string }
@@ -174,9 +174,9 @@ const whoValue = (w: Who | undefined): string =>
   w === undefined ? WHO_ALL : 'client' in w ? `client:${w.client}` : `kind:${w.kind}`
 
 /** The Who field's choices (S-U2 Part A "Filter bar", T10): All, You, AI Assistant, then the names Activity holds,
- * newest first (`changes.list`'s first page: `clients`); a name equal to a fixed choice's words is told apart
- * ("You (an agent)", as the Who column says it), so no two choices read alike (the S0251 verifier's note); the chosen name stays offered when
- * the list does not hold it. `note` says when there are more names than the server lists. */
+ * newest first (`changes.list`'s first page: `clients`), each in the Who column's words (`claimedName`: a name that
+ * holds a fixed choice's words is followed by "(an agent)", so it never reads as that choice; the S0251 verifier's
+ * note, S0255); the chosen name stays offered when the list does not hold it. `note` says when there are more names than the server lists. */
 export function whoChoices(
   clients: readonly string[] | null,
   more: number | null,
@@ -184,14 +184,12 @@ export function whoChoices(
 ): { choices: MenuChoice[]; value: string; note: string | null } {
   const names = [...(clients ?? [])]
   if (chosen !== undefined && 'client' in chosen && !names.includes(chosen.client)) names.unshift(chosen.client)
-  // the Who column's words for an agent with such a name (`partyName`): "You (an agent)"
-  const label = (n: string) => (n === YOU || n === ASSISTANT ? `${n} (an agent)` : n)
   return {
     choices: [
       { value: WHO_ALL, label: 'All' },
       { value: 'kind:window', label: YOU },
       { value: 'kind:assistant', label: ASSISTANT },
-      ...names.map((n) => ({ value: `client:${n}`, label: label(n) })),
+      ...names.map((n) => ({ value: `client:${n}`, label: claimedName(n) })),
     ],
     value: whoValue(chosen),
     note: more !== null && more > 0 ? 'More names are not listed.' : null,

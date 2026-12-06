@@ -14,10 +14,12 @@
 //   was not restarted is never dropped.
 // - **One generation** (B.1.3, O6): each held page keeps its answer's `ledger_version`. Pages of two generations (a next
 //   page restarted after the ledger changed) are never shown as one: the adapter reads the held pages again once it
-//   is idle, and meanwhile reports no generation, so the footer waits ("Totals · computing…").
+//   is idle, and meanwhile reports no generation, so the footer waits ("Totals · computing…"). A `first-page` list
+//   (S0252, S0255) is not read here: the version tracker's pause cuts it to its first page and reads that.
 // - **Errors as state** (T9): the list's errors never also go to the toasts. The `query` view (for `useQueryState`)
 //   counts only the first read and a re-read of what is shown; a failed next or previous page is that end's state
-//   (`paging`), the line "Could not load more." with Try again, never the stale strip.
+//   (`paging`), the line "Could not load more." with Try again, never the stale strip. While the read of what is
+//   shown has failed, no end is asked for (S0255): Try again in the strip comes first.
 // - The read passes its signal: a newer input starts a new key and Vue Query aborts the older read (P8). The old pages
 //   stay on screen while the new input's first page loads (`placeholderData`: "Updating…" over the old rows).
 import { keepPreviousData, useInfiniteQuery, type InfiniteData } from '@tanstack/vue-query'
@@ -279,9 +281,12 @@ export function useCursorPages<P extends PagedPath>(
   // Pages of two generations: read the held pages again once nothing is reading (one invalidation, P14), **once per
   // such state**: a re-read that fails keeps the same data, which is not read again by itself; the failure is the
   // read's (QueryState's stale strip with its Try again; nothing retries by itself, ADR-0037; S0226 verifier F1).
+  // A `first-page` list is left to the version tracker's rule (`app/ledgerVersions.ts`; S0255, BL-0440): its pages of
+  // two generations come from a newer version, whose pause then cuts it to its first page and reads that alone;
+  // reading every held page here at once is what the rule exists to avoid.
   let rereadFor: unknown = null
   watch(
-    () => pages.value !== undefined && mixed(pages.value) && !result.isFetching.value,
+    () => options.refresh === undefined && pages.value !== undefined && mixed(pages.value) && !result.isFetching.value,
     (again) => {
       const data = result.data.value
       if (!again || data === rereadFor) return
@@ -291,6 +296,8 @@ export function useCursorPages<P extends PagedPath>(
   )
 
   const endFailed = computed(() => result.isFetchNextPageError.value || result.isFetchPreviousPageError.value)
+  /** The read of what is shown failed (not an end): the stale strip, or the first read's error. */
+  const readFailed = computed(() => result.error.value !== null && !endFailed.value)
   const query = {
     data: items,
     // a failed next or previous page is that end's, never the read's error (no stale strip)
@@ -312,11 +319,13 @@ export function useCursorPages<P extends PagedPath>(
       : result.isFetchPreviousPageError.value
         ? 'failed'
         : 'idle',
+    // no end is asked for while the shown pages' re-read has failed (the stale strip): their cursors are of what was
+    // read before, and an end's failure would put the end's line in place of the strip (S0255); Try again comes first
     loadNext() {
-      if (!result.isFetching.value) void result.fetchNextPage()
+      if (!result.isFetching.value && !readFailed.value) void result.fetchNextPage()
     },
     loadPrevious() {
-      if (!result.isFetching.value) void result.fetchPreviousPage()
+      if (!result.isFetching.value && !readFailed.value) void result.fetchPreviousPage()
     },
   }))
   const answers = computed(() => pages.value?.map((p) => p.answer as PageOf<P>))

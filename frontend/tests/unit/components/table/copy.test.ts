@@ -157,3 +157,35 @@ describe('must not pass (S0233, the S0223 verifier’s Q1): selected ids that ar
     expect(plan?.copied).not.toBe('Copied 2 transactions.')
   })
 })
+
+describe('[BL-0442] blocks of two kinds (S0255; the Activity list: changes and outside changes)', () => {
+  const OUTSIDE = { one: 'outside change', other: 'outside changes' }
+  const CHANGE = { one: 'change', other: 'changes' }
+  const nounOf = (b: Txn) => (b.payee === 'outside' ? OUTSIDE : CHANGE)
+  const rows = [
+    block('c1', 'P', '1'),
+    block('o1', 'outside', '0'),
+    block('c2', 'P', '1'),
+    block('c3', 'P', '1'),
+    block('o2', 'outside', '0'),
+  ]
+  it('must not pass: an outside row copied as a change', () => {
+    const plan = copyPlan(rows, emptySelection('r'), 'o1', 5, CHANGE, nounOf)
+    expect(plan?.copied).toBe('Copied 1 outside change.')
+  })
+  // @regression-guard (S0255): the controls of this group (one kind; no kinds given) held on the base
+  it('one kind alone says that kind', () => {
+    expect(copyPlan(rows, emptySelection('r'), 'c1', 5, CHANGE, nounOf)?.copied).toBe('Copied 1 change.')
+  })
+  it('must not pass: "Copied 5 changes." for 3 changes and 2 outside rows', () => {
+    const plan = copyPlan(rows, selectAllMatching('r'), null, 5, CHANGE, nounOf)
+    expect(plan?.copied).toBe('Copied 3 changes and 2 outside changes.')
+  })
+  it('a selection over rows not loaded names the rows, never a count of changes it cannot tell', () => {
+    const plan = copyPlan(rows, selectAllMatching('r'), null, 30, CHANGE, nounOf)
+    expect(plan?.copied).toBe('Copied 3 changes and 2 outside changes of 30 selected rows (only the loaded rows).')
+  })
+  it('without the kinds, the one noun as before', () => {
+    expect(copyPlan(rows, selectAllMatching('r'), null, 5, CHANGE)?.copied).toBe('Copied 5 changes.')
+  })
+})

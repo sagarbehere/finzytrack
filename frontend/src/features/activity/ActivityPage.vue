@@ -9,13 +9,13 @@
 // - **The table** (DataTable, row mode, selectable for ⌘C; two-line cards under 640 px of its width, D7): Status, When,
 //   Who, What, Net effect, Reviewed. Enter on an outside row shows its files and the changes on either side; on a
 //   change it opens nothing yet (the detail page is U2-6). "Showing X of Y" counts rows, outside rows included
-//   (S0252, Decisions).
+//   (S0252, Decisions); ⌘C's toast counts changes and outside changes apart (S0255).
 // - **The set-aside line** (board 8) from the list's `set_aside`.
 // - **States** (QueryState's table mode): loading, empty ("No changes yet."), filtered empty with Clear filters, stale,
 //   `TRAIL_UNREADABLE` (Try again, Copy diagnostics), `TRAIL_RECORDS_DAMAGED` with "Set aside damaged records…", which
 //   asks first (ConfirmDialog, focus on Cancel, INV-16), then calls `changes.set_aside_damaged` as built: "Set aside 2
 //   damaged changes." from its own count, or the registry's refusal through the app's error path; the list reads again
-//   either way.
+//   either way. A trail damaged while rows are on screen offers the same button in the stale strip (S0255).
 // - **Refresh** (T6): the list declares `refresh: 'first-page'`, so a new ledger version reads only its first page,
 //   after a 1 s trailing pause (`app/ledgerVersions.ts`).
 import { useMutation } from '@tanstack/vue-query'
@@ -111,6 +111,10 @@ function onOpen(v: RowView): void {
   else next.add(v.row.id)
   opened.value = next
 }
+/** ⌘C names each row by its kind: "Copied 12 changes and 2 outside changes." (S0255, BL-0442). */
+const CHANGE = { one: 'change', other: 'changes' }
+const OUTSIDE = { one: 'outside change', other: 'outside changes' }
+const nounOf = (v: RowView) => (v.row.change === null ? OUTSIDE : CHANGE)
 const rowLabel = (v: RowView) =>
   v.row.change === null ? `Outside change, ${v.when}` : `${v.row.change.summary}, ${v.when}`
 
@@ -204,7 +208,8 @@ function clearFilters(): void {
           :columns="ACTIVITY_COLUMNS"
           :blocks="blocks"
           :total="pages.total.value"
-          :noun="{ one: 'change', other: 'changes' }"
+          :noun="CHANGE"
+          :noun-of="nounOf"
           :read-key="readKey"
           :state="state"
           :paging="pages.paging.value"

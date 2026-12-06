@@ -3,7 +3,9 @@
 // with the field's name and the chosen choice's words, opening a menu of radio items (the vendored dropdown menu on
 // Reka: ↑/↓ move, Enter or Space chooses, Esc closes and focus returns to the button). An optional note under the
 // choices ("More names are not listed."). It only asks: the page sets the filter. Drawn in the popup layer of its
-// landmark (L9.M-6), as the period's More. Choices are drawn as text (a name an agent gave is untrusted text).
+// landmark (L9.M-6), as the period's More. Choices are drawn as text (a name an agent gave is untrusted text). The
+// chosen words are drawn whole, wrapping, never cut with an ellipsis: a claimed name's "(an agent)" comes last (S0255,
+// BL-0441), and an information element is never dropped.
 import { ChevronDown } from '@lucide/vue'
 import { DropdownMenuContent, DropdownMenuPortal } from 'reka-ui'
 import { computed } from 'vue'
@@ -40,9 +42,14 @@ function onPick(value: unknown): void {
 <template>
   <DropdownMenu :modal="false">
     <DropdownMenuTrigger as-child>
-      <Button variant="outline" size="sm" :aria-label="`${props.label}: ${chosen}`" class="max-w-full min-w-0">
+      <Button
+        variant="outline"
+        size="sm"
+        :aria-label="`${props.label}: ${chosen}`"
+        class="h-auto min-h-8 max-w-full min-w-0 py-1 whitespace-normal"
+      >
         <span class="text-muted-foreground">{{ props.label }}</span>
-        <span class="truncate">{{ chosen }}</span>
+        <span class="min-w-0 text-left [overflow-wrap:anywhere]">{{ chosen }}</span>
         <ChevronDown aria-hidden="true" class="size-3.5" />
       </Button>
     </DropdownMenuTrigger>

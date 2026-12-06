@@ -63,6 +63,68 @@ describe('who made a change', () => {
   })
 })
 
+// BL-0441 (S0255; the S0252 verifier's F3, repros W1, W2): a claimed name is free printable ASCII up to 100 characters
+// (`claimed_client`), drawn where the browser folds white space. "You" comes only from the window and "AI Assistant"
+// only from the built-in assistant (S-U2 Part A "Words used on these screens"): a claimed name that holds either, as the
+// eye or a screen reader may read it, is followed by "(an agent)".
+describe('[BL-0441] must not pass: a claimed name read as the window or the assistant', () => {
+  // what the eye reads: HTML folds each run of white space in a text node into one space (white-space: normal)
+  const shown = (s: string) => s.replace(/\s+/g, ' ').trim()
+  const HOSTILE = [
+    'You',
+    'you',
+    ' You ',
+    'Y o u',
+    'Y0u',
+    'YOU.',
+    'AI Assistant',
+    'AI  Assistant',
+    'ai assistant',
+    'Al Assistant',
+    'A1 Assistant',
+    'AI\tAssistant',
+    'AI-Assistant',
+    'Claude Desktop, saved by You',
+    'Claude Desktop, saved by AI Assistant',
+    'Claude Desktop, saved by Y0u',
+    'Claude Desktop saved by you',
+    'Y\u043eu', // a Cyrillic o (the server takes ASCII only; the window does not rely on it)
+    '\u202eYou',
+  ]
+  it('W1: an agent named "AI  Assistant" does not read as the built-in assistant', () => {
+    expect(shown(partyName(agent('AI  Assistant')))).toBe('AI Assistant (an agent)')
+  })
+  it('W2: an agent named "Claude Desktop, saved by You" does not read as saved by the window', () => {
+    const c = change({
+      proposer: agent('Claude Desktop, saved by You'),
+      applier: agent('Claude Desktop, saved by You'),
+    })
+    expect(whoText(c)).toBe('Claude Desktop, saved by You (an agent)')
+    expect(whoText(c)).not.toBe(whoText(change({ proposer: agent('Claude Desktop'), applier: you })))
+  })
+  it.each(HOSTILE)('%j alone, or saving for another agent, never reads as You or AI Assistant', (name) => {
+    for (const c of [
+      change({ proposer: agent(name), applier: agent(name) }),
+      change({ proposer: agent('Claude Desktop'), applier: agent(name) }),
+      change({ proposer: agent(name), applier: agent('Claude Desktop') }),
+    ]) {
+      const t = shown(whoText(c))
+      expect(t).not.toMatch(/^(You|AI Assistant)$/i)
+      expect(t).not.toMatch(/saved by (You|AI Assistant)$/i)
+      expect(t).toMatch(/\(an agent\)/)
+    }
+  })
+  it('characters a name cannot hold are not drawn as they are (a direction mark could turn the words around)', () => {
+    expect(partyName(agent('\u202eYou'))).not.toContain('\u202e')
+    expect(partyName(agent('Y\u043eu'))).toBe('Y\ufffdu (an agent)')
+  })
+  // @regression-guard (S0255): the control beside the hostile names (the rows "You" and "AI Assistant" of the table
+  // above held on the base too)
+  it('control: an ordinary name is drawn as it was given, with nothing added', () => {
+    for (const n of ['Claude Desktop', 'Budget Helper', 'Ledger Bot 2']) expect(partyName(agent(n))).toBe(n)
+  })
+})
+
 describe('the status markers, problems first', () => {
   it('nothing for a saved change', () => {
     expect(markers(change())).toEqual([])
