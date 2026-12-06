@@ -26,11 +26,25 @@ import pytest
 from fastapi import APIRouter, FastAPI, Request
 from fastapi.routing import APIRoute, iter_route_contexts
 
+from app.api import callers as callers_module
 from app.api import create_app
 from app.api.callers import MAX_BODY_BYTES, TOKEN_HEADER, Callers, valid_token
 from app.api.envelope import Envelope, ok
 from app.api.routes import declare
 from app.main import REGISTRY
+from app.mcp.signing import (
+    CHALLENGE_HEADER,
+    NONCE_HEADER,
+    PROOF_HEADER,
+    SIGNATURE_HEADER,
+    STEP_HEADER,
+    Challenges,
+    call_headers,
+    check_proof,
+    hello_headers,
+    new_nonce,
+    open_answer,
+)
 from tests.api.support import Counted, FakeContainer, FixedAccess
 
 PORT = 47_123
@@ -125,7 +139,10 @@ def send(
     asyncio.run(app(scope, receive, sink))
     start = next(m for m in messages if m["type"] == "http.response.start")
     raw = b"".join(m.get("body", b"") for m in messages if m["type"] == "http.response.body")
-    parsed: dict[str, Any] = json.loads(raw) if raw else {}
+    try:
+        parsed: dict[str, Any] = json.loads(raw) if raw else {}
+    except ValueError:  # a signed agent answer (S0248 round 1): `raw` holds it
+        parsed = {}
     return Exchange(start["status"], parsed, raw, received, [tuple(h) for h in start.get("headers", ())])
 
 
@@ -368,15 +385,60 @@ def test_S0232_the_agent_route_is_in_the_population() -> None:
     assert len(WINDOW_ROUTES) == len(ROUTES) - 4
 
 
+def hello(
+    app: FastAPI, nonce: str | None = None, *, key: str = AGENT, extra: Sequence[tuple[bytes, bytes]] = ()
+) -> tuple[Exchange, str]:
+    """A signed hello (`app.mcp.signing`) with no token: its exchange and the nonce it sent."""
+    nonce = nonce or new_nonce()
+    named = [(k.lower().encode(), v.encode()) for k, v in hello_headers(key.encode(), nonce).items()]
+    return send(app, "POST", "/mcp", tokens=(), headers=(*named, *extra)), nonce
+
+
+def challenge_of(answer: Exchange, nonce: str) -> str | None:
+    found = dict(answer.headers)
+    challenge = found.get(CHALLENGE_HEADER.lower().encode(), b"").decode() or None
+    proof = found.get(PROOF_HEADER.lower().encode(), b"").decode() or None
+    return check_proof(AGENT.encode(), nonce, challenge, proof)
+
+
+def call(
+    app: FastAPI,
+    nonce: str,
+    challenge: str,
+    body: bytes,
+    *,
+    key: str = AGENT,
+    signed_body: bytes | None = None,
+    extra: Sequence[tuple[bytes, bytes]] = (),
+    path: str = "/mcp",
+    method: str = "POST",
+    tokens: Sequence[str] = (),
+) -> Exchange:
+    """A signed call (no token): the body sent, signed as `signed_body` (default: the body itself)."""
+    named = call_headers(key.encode(), nonce, challenge, body if signed_body is None else signed_body)
+    headers = [(k.lower().encode(), v.encode()) for k, v in named.items()]
+    return send(app, method, path, tokens=tokens, chunks=(body,), headers=(*headers, *extra))
+
+
+PING = json.dumps({"jsonrpc": "2.0", "id": 1, "method": "ping"}).encode()
+
+
 @pytest.mark.error_code("CALLER_NOT_ALLOWED")
 @pytest.mark.parametrize(("method", "path"), [*WINDOW_ROUTES, *ROUTES[-3:]])
 def test_S0232_the_agent_token_is_refused_on_every_other_route(method: str, path: str) -> None:
     factory = Counting()
-    answer = send(product(factory), method, path, tokens=(AGENT,), chunks=(CONFIRM,))
+    app = product(factory)
+    answer = send(app, method, path, tokens=(AGENT,), chunks=(CONFIRM,))
     assert answer.status == 403
     assert answer.body["error"]["code"] == "CALLER_NOT_ALLOWED"
-    assert factory.calls == 0
     assert answer.received == 0
+    # S0248 round 1: nor a signed call, whose signatures are good on `POST /mcp` only
+    hi, nonce = hello(app)
+    challenge = challenge_of(hi, nonce)
+    assert challenge is not None
+    signed = call(app, nonce, challenge, CONFIRM, path=path, method=method)
+    assert signed.body["error"]["code"] == "CALLER_NOT_ALLOWED"
+    assert factory.calls == 0
 
 
 @pytest.mark.parametrize(
@@ -387,16 +449,123 @@ def test_S0232_the_agent_token_is_refused_beside_the_agent_route(method: str, pa
     factory = Counting()
     answer = send(product(factory), method, path, tokens=(AGENT,))
     assert answer.body["error"]["code"] == "CALLER_NOT_ALLOWED"
+    nonce = new_nonce()
+    named = [(k.lower().encode(), v.encode()) for k, v in hello_headers(AGENT.encode(), nonce).items()]
+    beside = send(product(factory), method, path, tokens=(), headers=named)
+    assert beside.body["error"]["code"] == "CALLER_NOT_ALLOWED"
     assert factory.calls == 0
 
 
-def test_S0232_the_agent_token_on_the_agent_route_reaches_it() -> None:
+@pytest.mark.cap("CAP-MCP-SERVER")
+def test_S0248_the_signed_exchange_reaches_the_agent_route_and_its_answer_is_signed() -> None:
     factory = Counting()
-    ping = json.dumps({"jsonrpc": "2.0", "id": 1, "method": "ping"}).encode()
-    answer = send(product(factory), "POST", "/mcp", tokens=(AGENT,), chunks=(ping,))
+    app = product(factory)
+    hi, nonce = hello(app)
+    assert hi.status == 200
+    assert hi.raw == b""
+    assert factory.calls == 0  # the hello is the gate's own
+    assert hi.received == 0
+    challenge = challenge_of(hi, nonce)
+    assert challenge is not None
+    answer = call(app, nonce, challenge, PING)
     assert answer.status == 200
-    assert answer.body == {"jsonrpc": "2.0", "id": 1, "result": {}}
+    assert open_answer(AGENT.encode(), nonce, challenge, answer.raw) == b'{"jsonrpc":"2.0","id":1,"result":{}}'
     assert factory.calls == 1
+
+
+@pytest.mark.error_code("CALLER_NOT_ALLOWED")
+def test_S0248_the_raw_agent_token_no_longer_reaches_the_agent_route() -> None:
+    """No raw-token fallback (the owner, 2026-12-06: "Signed exchange now (Recommended)")."""
+    factory = Counting()
+    answer = send(product(factory), "POST", "/mcp", tokens=(AGENT,), chunks=(PING,))
+    assert answer.status == 403
+    assert answer.received == 0
+    assert factory.calls == 0
+
+
+@pytest.mark.parametrize(
+    "extra",
+    [
+        pytest.param({"key": OTHER}, id="signed with another key"),
+        pytest.param({"extra": ((b"content-length", b"5"),)}, id="a hello with a body"),
+        pytest.param({"extra": ((b"transfer-encoding", b"chunked"),)}, id="a hello with a chunked body"),
+        pytest.param({"extra": ((b"x-ft-agent-challenge", new_nonce().encode()),)}, id="a hello with a challenge"),
+        pytest.param({"extra": ((b"x-ft-agent-nonce", new_nonce().encode()),)}, id="two nonces"),
+        pytest.param({"extra": ((b"x-ft-token", AGENT.encode()),)}, id="with the token too"),
+        pytest.param({"extra": ((b"origin", b"https://evil.example"),)}, id="with an Origin"),
+        pytest.param({"nonce": "short"}, id="a malformed nonce"),
+    ],
+)
+def test_S0248_a_hello_that_is_not_signed_as_ours_is_refused_and_issues_nothing(extra: dict[str, Any]) -> None:
+    factory = Counting()
+    callers = Callers.loopback(PORT, TOKEN, AGENT)
+    app = create_app(factory, callers=callers, ops=REGISTRY)
+    answer, _ = hello(app, extra.get("nonce"), key=extra.get("key", AGENT), extra=extra.get("extra", ()))
+    assert answer.status == 403
+    assert answer.body["error"]["code"] == "CALLER_NOT_ALLOWED"
+    assert answer.received == 0
+    assert len(callers.challenges) == 0
+    assert factory.calls == 0
+
+
+@pytest.mark.parametrize(
+    "case",
+    ["another key", "a challenge never issued", "another nonce", "a changed body", "with the token too", "an Origin"],
+)
+def test_S0248_a_call_that_is_not_signed_as_ours_is_refused_and_nothing_runs(case: str) -> None:
+    factory = Counting()
+    app = product(factory)
+    hi, nonce = hello(app)
+    challenge = challenge_of(hi, nonce)
+    assert challenge is not None
+    match case:
+        case "another key":
+            answer = call(app, nonce, challenge, PING, key=OTHER)
+        case "a challenge never issued":
+            answer = call(app, nonce, new_nonce(), PING)
+        case "another nonce":
+            answer = call(app, new_nonce(), challenge, PING)
+        case "a changed body":
+            answer = call(app, nonce, challenge, PING.replace(b"ping", b"tools/list"), signed_body=PING)
+        case "with the token too":
+            answer = call(app, nonce, challenge, PING, tokens=(AGENT,))
+        case _:
+            answer = call(app, nonce, challenge, PING, extra=((b"origin", b"null"),))
+    assert answer.status == 403
+    assert answer.body["error"]["code"] == "CALLER_NOT_ALLOWED"
+    assert factory.calls == 0
+    assert call(app, nonce, challenge, PING).status == 200  # the challenge was not used up by the refusal
+
+
+def test_S0248_a_call_is_never_replayed() -> None:
+    factory = Counting()
+    app = product(factory)
+    hi, nonce = hello(app)
+    challenge = challenge_of(hi, nonce)
+    assert challenge is not None
+    assert call(app, nonce, challenge, PING).status == 200
+    again = call(app, nonce, challenge, PING)
+    assert again.status == 403
+    assert factory.calls == 1
+
+
+def test_S0248_the_challenges_are_bounded_and_the_oldest_goes_first() -> None:
+    made = iter(f"{i:043d}" for i in range(Challenges.MOST + 1))
+    challenges = Challenges(lambda: next(made))
+    nonce = new_nonce()
+    first = challenges.issue(nonce)
+    for _ in range(Challenges.MOST):
+        challenges.issue(nonce)
+    assert len(challenges) == Challenges.MOST
+    assert challenges.use(first, nonce) is False
+    assert challenges.use(f"{1:043d}", nonce) is True
+    assert challenges.use(f"{1:043d}", nonce) is False
+
+
+def test_S0248_the_gates_exchange_headers_are_the_signings() -> None:
+    names = (STEP_HEADER, NONCE_HEADER, CHALLENGE_HEADER, SIGNATURE_HEADER)
+    exchange = callers_module.EXCHANGE_HEADERS
+    assert exchange == tuple((n.lower().encode(), n) for n in names)
 
 
 @pytest.mark.parametrize(
@@ -446,7 +615,11 @@ def test_S0232_an_agent_request_that_carries_an_origin_is_refused(origin: bytes)
     """MCP's HTTP transport: a server must check `Origin`; our bridge sends none, a web page always does (round 1)."""
     factory = Counting()
     ping = json.dumps({"jsonrpc": "2.0", "id": 1, "method": "ping"}).encode()
-    answer = send(product(factory), "POST", "/mcp", tokens=(AGENT,), chunks=(ping,), headers=((b"origin", origin),))
+    app = product(factory)
+    hi, nonce = hello(app)
+    challenge = challenge_of(hi, nonce)
+    assert challenge is not None
+    answer = call(app, nonce, challenge, ping, extra=((b"origin", origin),))
     assert answer.body["error"]["code"] == "CALLER_NOT_ALLOWED"
     assert factory.calls == 0
     assert answer.received == 0

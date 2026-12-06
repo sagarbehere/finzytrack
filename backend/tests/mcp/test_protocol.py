@@ -4,7 +4,8 @@ Spec: §4.1 ("`app.api.mcp_route` mounts `POST /mcp` and hands the JSON body to 
 never SSE"; "it speaks tools only, statelessly"), §4.4 (used: `initialize` with `instructions`, `tools/list`,
 `tools/call`; "JSON-RPC errors are for protocol faults only"; not used: resources, prompts, sampling, elicitation,
 roots, notifications, progress). JSON-RPC 2.0: a request has `jsonrpc: "2.0"`, a method and an id (MCP: a string or an
-integer, never null); a message without an id is a notification and gets no answer (MCP's HTTP transport: 202 and no
+integer, never null); a message without an id is a notification and gets no answer (an empty signed answer since
+S0248 round 1; MCP's HTTP transport said 202 and no
 body); a parse error is -32700, an invalid request -32600, an unknown method -32601, invalid params -32602. Batches
 were removed from MCP in its 2025-06-18 revision. The handshake revisions are the ones `mcp-types` 2.3.0 negotiates
 through `initialize`; the stateless 2026-07-28 revision (`server/discover`) is not served, so a client falls back to
@@ -32,7 +33,6 @@ def agent(*, agents: bool = True) -> Agent:
 def answer_to(body: bytes) -> dict[str, Any]:
     r = agent().post(body)
     assert r.status_code == 200, r.text
-    assert r.headers["content-type"] == "application/json"
     parsed: dict[str, Any] = json.loads(r.content)
     return parsed
 
@@ -80,7 +80,7 @@ def test_ping_answers_an_empty_result() -> None:
 @pytest.mark.parametrize("method", ["notifications/initialized", "notifications/cancelled", "anything/else"])
 def test_a_notification_gets_no_answer(method: str) -> None:
     r = agent().post(json.dumps({"jsonrpc": "2.0", "method": method}).encode())
-    assert r.status_code == 202
+    assert r.status_code == 200  # S0248 round 1: every signed call is answered 200, the answer signed; here empty
     assert r.content == b""
 
 
@@ -88,6 +88,11 @@ def test_a_notification_gets_no_answer(method: str) -> None:
     ("body", "code"),
     [
         pytest.param(b"{not json", -32700, id="not JSON"),
+        pytest.param(
+            b'{"jsonrpc": "2.0", "id": 1, "method": "ping", "params": {"x": 1e99999999999999999999999999999}}',
+            -32700,
+            id="a number no Decimal holds",
+        ),
         pytest.param(b"\xff\xfe", -32700, id="not UTF-8"),
         pytest.param(b"", -32700, id="empty"),
         pytest.param(b'[{"jsonrpc": "2.0", "id": 1, "method": "ping"}]', -32600, id="a batch"),

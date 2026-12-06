@@ -345,7 +345,7 @@ def _parsed(body: bytes) -> dict[str, Any]:
     """One JSON-RPC request or notification object, else a protocol fault."""
     try:
         parsed: object = json.loads(body.decode("utf-8"), parse_float=Decimal)
-    except (UnicodeDecodeError, ValueError, RecursionError):  # S0232 round 1, RT-F3: nested past Python's depth
+    except (UnicodeDecodeError, ValueError, ArithmeticError, RecursionError):  # too deep (RT-F3); 1e999… (S0248 F1)
         raise _ProtocolFault(PARSE_ERROR, "Parse error") from None
     if not _encodable(parsed):  # a lone surrogate (`"\ud800"`): no JSON answer could carry it back (RT-F3)
         raise _ProtocolFault(INVALID_REQUEST, "Invalid Request")

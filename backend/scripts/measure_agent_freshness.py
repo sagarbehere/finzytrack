@@ -10,7 +10,8 @@ generates the demo ledger at the given size, makes it a workspace, starts the si
 after another, `--calls` times each:
 - `workspace.version` as the window does (`GET /api/w/{key}/ops/workspace.version`): the check alone, nothing changed
   on disk (the engine's fresh shortcut);
-- `ledger_errors` as an agent (`POST /mcp`, the agent token from the run file): the check, then the read;
+- `ledger_errors` as an agent (`POST /mcp`, the signed exchange with the run file's token, S0248 round 1: a hello and
+  a call on one new connection): the check, then the read;
 - `workspaces_current` as an agent: an app read, no check (the MCP path's own cost).
 It prints a JSON report of each one's latencies in milliseconds (count, median, p95, max) and the load average, and
 removes the folder. The freshness check's cost per agent read is about `ledger_errors` less `workspaces_current`.
@@ -36,6 +37,7 @@ from pathlib import Path
 from typing import cast
 
 from app.api.callers import TOKEN_HEADER
+from app.mcp.bridge import post_signed
 
 BACKEND = Path(__file__).resolve().parents[1]
 ENGINE_VENV = BACKEND.parent / "engine" / ".venv"
@@ -52,6 +54,12 @@ def request(port: int, method: str, path: str, token: str, body: bytes | None = 
         return response.status, response.read()
     finally:
         conn.close()
+
+
+def signed(port: int, token: str, body: bytes) -> tuple[int, bytes]:
+    """An agent's call through the signed exchange (S0248 round 1): 200 and the answer, or 0 when it failed."""
+    answer = post_signed(port, token, body)
+    return (0, b"") if answer is None else (200, answer)
 
 
 def opened_key(port: int, token: str) -> str:
@@ -138,8 +146,8 @@ def main(argv: list[str] | None = None) -> int:
         report: dict[str, object] = {"size": args.size}
         for label, run in (
             ("check_alone_ms", lambda: request(port, "GET", version, token)),
-            ("agent_ledger_read_ms", lambda: request(port, "POST", "/mcp", agent, errors)),
-            ("agent_app_read_ms", lambda: request(port, "POST", "/mcp", agent, current)),
+            ("agent_ledger_read_ms", lambda: signed(port, agent, errors)),
+            ("agent_app_read_ms", lambda: signed(port, agent, current)),
         ):
             timed(3, run)  # warm-up
             report[label] = summary(timed(args.calls, run))

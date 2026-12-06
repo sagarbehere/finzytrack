@@ -86,6 +86,9 @@ test.describe('[INV-33] [CAP-MCP-AGENT-SWITCH] Allow AI agents by keyboard alone
     expect(await copied(page)).toEqual([shown])
     await checkA11y(page)
     await page.emulateMedia({ colorScheme: 'dark' })
+    // S0248 round 1 (CI, chromium-kolkata): axe measured the Copy button between the two themes; wait for the page to
+    // be in the dark theme (its class set) before measuring, so the fade that follows is the one axe waits out
+    await expect(page.locator('html')).toHaveClass(/(^|\s)dark(\s|$)/)
     await checkA11y(page)
     await page.keyboard.press('Shift+Tab')
     await page.keyboard.press('Shift+Tab')

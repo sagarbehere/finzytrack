@@ -40,6 +40,7 @@ from app.api.health import health_router
 from app.api.routes import declare
 from app.boot.core import AppConfigInvalid, app_phase
 from app.main import REGISTRY
+from app.mcp.bridge import post_signed
 from app.mirror.files import MirrorInfo, mirror_dir, pin
 from app.mirror.reader import Reader
 from app.platform.adapters.app_folder import AppFolder
@@ -2168,15 +2169,11 @@ def test_S0100_r1_another_full_sync_error_still_refuses_the_start(
 
 
 def mcp_post(port: int, token: str, message: dict[str, object]) -> dict[str, object]:
-    """One JSON-RPC message to `POST /mcp` with the agent token (the tests' own client, never a real MCP client)."""
-    conn = http.client.HTTPConnection("127.0.0.1", port, timeout=DEADLINE)
-    try:
-        conn.request("POST", "/mcp", body=json.dumps(message), headers={TOKEN_HEADER: token})
-        response = conn.getresponse()
-        assert response.status == 200
-        return cast("dict[str, object]", json.loads(response.read()))
-    finally:
-        conn.close()
+    """One JSON-RPC message to `POST /mcp` through the signed exchange (S0248 round 1, `app.mcp.signing`; the tests'
+    own client, never a real MCP client)."""
+    answer = post_signed(port, token, json.dumps(message).encode())
+    assert answer is not None, "the signed exchange failed"
+    return cast("dict[str, object]", json.loads(answer))
 
 
 def tool(port: int, token: str, name: str, arguments: dict[str, object]) -> dict[str, object]:
@@ -2264,6 +2261,14 @@ def test_S0232_the_sidecar_writes_its_run_file_and_refuses_agents_while_access_i
             assert (data_dir / "mcp.json").stat().st_mode & 0o777 == 0o600
         assert tool_error_code(tool(port, token, "workspaces_current", {})) == "AGENT_ACCESS_OFF"
         assert get(port, "/health", {TOKEN_HEADER: token})[0] == 403  # the agent token is for /mcp only
+        raw = http.client.HTTPConnection("127.0.0.1", port, timeout=10)  # S0248 round 1: never sent raw on /mcp
+        try:
+            raw.request(
+                "POST", "/mcp", body=b'{"jsonrpc": "2.0", "id": 1, "method": "ping"}', headers={TOKEN_HEADER: token}
+            )
+            assert raw.getresponse().status == 403
+        finally:
+            raw.close()
     finally:
         assert sidecar.stop() == 0 or not GRACEFUL_STOP
     if GRACEFUL_STOP:

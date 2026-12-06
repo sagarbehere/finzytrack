@@ -4,7 +4,7 @@ BL-0392; `design/specs/shared-layer.md` §4.5).
 Spec: §4.5 ("Before an agent's ledger-scope read, the MCP adapter runs `check_version` (joined, `CheckJoin`) ... This
 catches edits made in an editor. ... Propose re-checks freshness itself"), as built (the brief's mechanism question 2:
 before **every** agent ledger-scope query, since §4.5's "when the last check is older than the previous MCP call" lets
-an edit through depending on how many calls the previous turn made: `test_section_4_5s_rule_would_miss_an_edit`);
+an edit through depending on how many calls the previous turn made: the worked case is in §4.5 and the journal);
 §4.2 (the caller policy runs first: an agent while access is off learns nothing, and starts no check). The operations
 here are fakes in a registry of the test's own, so the order of the calls is seen; the real check through a real engine
 is `tests/test_main.py::test_S0248_*`. Each call that must not check sits beside one that must (EP-29).
@@ -112,22 +112,6 @@ def test_every_read_checks_again_however_many_calls_came_before() -> None:
     for _ in range(3):
         agent.call("test_read", {"workspace": K})
     assert seen.calls == ["workspace.version", "test.read"] * 3
-
-
-def test_section_4_5s_rule_would_miss_an_edit() -> None:
-    """The evidence for the deviation (the brief): §4.5's rule, "check when the last check is older than the previous
-    MCP call", on one turn of three calls and the next turn's first call, with an edit saved between the turns. The
-    rule skips that call's check, since a check (the third call's) began after the previous call began."""
-    previous_call: float | None = None
-    last_check: float | None = None
-    checked: list[bool] = []
-    for now in (1.0, 2.0, 3.0, 100.0):  # one turn (1-3), the user edits at 50, the next turn (100)
-        check = last_check is None or (previous_call is not None and last_check < previous_call)
-        if check:
-            last_check = now
-        previous_call = now
-        checked.append(check)
-    assert checked == [True, False, True, False]  # the call at 100 reads the ledger as it was before the edit at 50
 
 
 def test_the_check_runs_through_the_caller_policy_and_an_agent_refused_starts_none() -> None:

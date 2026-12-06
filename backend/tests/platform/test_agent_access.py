@@ -213,3 +213,20 @@ def test_agents_are_not_on_while_the_file_is_still_being_written(folder: Path) -
     assert switch.turn(on=True) is True
     assert seen == [False]
     assert switch.allowed() is True
+
+
+def test_turning_off_is_in_force_before_the_file_is_written(folder: Path) -> None:
+    """The verifier's V-2 (S0248 round 1): an agent call during the off write is refused already."""
+    (folder / AGENTS_FILE).write_text('{"format": 1, "allowed": true}')
+    seen: list[bool] = []
+    switch: AgentSwitch | None = None
+
+    def replace(app: AppFolder, name: str, data: bytes) -> None:
+        assert switch is not None
+        seen.append(switch.allowed())
+        replace_app_file(app, name, data)
+
+    switch = AgentSwitch.load(AppFolder.of(folder), replace=replace)
+    assert switch.allowed() is True
+    assert switch.turn(on=False) is True
+    assert seen == [False]

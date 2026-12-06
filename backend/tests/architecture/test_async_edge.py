@@ -79,7 +79,35 @@ REVIEWED: dict[tuple[str, str], str] = {
     # the answer's JSON run on the worker pool (`McpServer._prepare`, the dispatcher's encoder); the loop only awaits
     ("app.api.mcp_route:mcp_router.mcp", "request.scope.get"): "a dict read of the ASGI scope (the gate's word)",
     ("app.api.mcp_route:mcp_router.mcp", "request.headers.getlist"): "the request's headers, in memory",
-    ("app.api.mcp_route:mcp_router.mcp", "Response"): "wraps bytes encoded on a worker thread (no encoding here)",
+    # S0248 round 1: the signed exchange (`app.mcp.signing`). The gate checks a hello (an HMAC of a 43-character
+    # nonce) and a call (an HMAC over the SHA-256 of a body under the gate's 1 MiB cap: about half a millisecond) on
+    # the loop, before the app; the answer's signature (its SHA-256 can cover about 13 MB) runs on a worker thread
+    ("app.api.callers:CallerGate.__call__", "b''.join"): "joins the body's messages, under the 1 MiB cap (memory)",
+    ("app.api.callers:CallerGate.__call__", "m.get"): "a dict read of an ASGI message",
+    ("app.api.callers:CallerGate.__call__", "self.callers.hello"): (
+        "an HMAC of a 43-character nonce and one challenge issued under a lock held for a dict insert (microseconds)"
+    ),
+    ("app.api.callers:CallerGate.__call__", "self.callers.call"): (
+        "an HMAC over the SHA-256 of the body (at most 1 MiB, the gate's cap: about half a millisecond) and one "
+        "challenge used up under a lock held for a dict read and delete"
+    ),
+    ("app.api.callers:_proved", "CHALLENGE_HEADER.lower"): MEMORY,
+    ("app.api.callers:_proved", "CHALLENGE_HEADER.lower().encode"): MEMORY,
+    ("app.api.callers:_proved", "challenge.encode"): MEMORY,
+    ("app.api.callers:_proved", "PROOF_HEADER.lower"): MEMORY,
+    ("app.api.callers:_proved", "PROOF_HEADER.lower().encode"): MEMORY,
+    ("app.api.callers:_proved", "proof.encode"): MEMORY,
+    ("app.api.mcp_route:mcp_router.mcp", "cast"): "a typing no-op",
+    ("app.api.mcp_route:mcp_router.mcp", "asyncio.ensure_future"): "schedules the call's coroutine as a task (no wait)",
+    ("app.api.mcp_route:mcp_router.mcp", "server.handle"): (
+        "makes the coroutine the task runs (`McpServer.handle`: its parsing and its run are on the worker pool)"
+    ),
+    ("app.api.mcp_route:mcp_router.mcp", "work.add_done_callback"): MEMORY,
+    ("app.api.mcp_route:mcp_router.mcp", "StreamingResponse"): (
+        "wraps the stream (keep-alive spaces, the answer's bytes, its signature made on a worker thread)"
+    ),
+    ("app.api.mcp_route:mcp_router.mcp.streamed", "work.result"): "a finished task's outcome, in memory",
+    ("app.api.mcp_route:mcp_router.mcp.streamed", "signature.encode"): "64 hexadecimal characters to bytes",
     ("app.mcp.server:McpServer.handle", "partial"): MEMORY,
     ("app.mcp.server:McpServer.handle", "asyncio.ensure_future"): "schedules the run's coroutine as a task (no wait)",
     ("app.mcp.server:McpServer.handle", "work.add_done_callback"): MEMORY,

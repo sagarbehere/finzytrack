@@ -28,15 +28,23 @@ settings' `repr` hides it (INV-23).
 
 **The agent token** (S0232; `design/specs/shared-layer.md` §4.2, the technical review's T6): outside AI agents reach
 the sidecar through the MCP bridge, which holds a second token, made fresh by the sidecar at each start and handed
-over only in the run file (`app.main`, `mcp.json`, mode 0600). The gate admits it **only on `POST /mcp`**
-(`AGENT_PATH`), and admits only it there: the agent token on any other method or path, the shell token on
-`POST /mcp`, or both tokens, are `CALLER_NOT_ALLOWED`, refused like every other caller (same text, nothing read).
-A `POST /mcp` that carries an `Origin` header, whatever its value, is refused the same way (MCP's HTTP transport: a
-server must validate `Origin`; our bridge sends none, and only a browser adds one, S0232 round 1). An
-app built without an agent token admits no agent. The caller the gate admitted is put in the request's ASGI scope
-(`CALLER_KEY`: `window` or `agent`), so the MCP route can check it again. The `Host` check is the same for both.
-Whether agents are allowed at all is not the gate's business: an admitted agent whose access is off is told so by the
-dispatcher (`AGENT_ACCESS_OFF`), as a tool error the agent can show its user.
+over only in the run file (`app.main`, `mcp.json`, mode 0600). **Since S0248 round 1 the agent token is never sent**
+(the owner, 2026-12-06: "Signed exchange now (Recommended)"; `app.mcp.signing`): on `POST /mcp` (`AGENT_PATH`) only,
+the gate admits the signed exchange and nothing else: a request with `X-FT-Token` there (either token: no raw-token
+fallback), an `Origin` header (only a browser adds one, S0232 round 1), or no agent token in this app is
+`CALLER_NOT_ALLOWED`. The rest of its headers name the step:
+- **hello** (`X-FT-Agent-Step: hello`, one nonce, one signature, an empty body): when the signature holds, the gate
+  itself answers 200 at once with a fresh challenge and its proof (`Challenges.issue`, `proof_signature`); nothing
+  reaches the app;
+- **call** (`X-FT-Agent-Step: call`, the nonce, the challenge, the signature over the body): the body is read (within
+  `MAX_BODY_BYTES`), the signature checked in constant time, and the challenge used up (`Challenges.use`: issued for
+  this nonce and not used before, so a call is never replayed); then the request goes on as the agent, with its nonce
+  and challenge in the scope (`AGENT_EXCHANGE_KEY`), which the MCP route signs its answer with.
+Every failure is `CALLER_NOT_ALLOWED`, the same text. The agent token's signatures are good on `POST /mcp` only: any
+other method or path takes the window's shell token as before. The caller the gate admitted is put in the request's
+ASGI scope (`CALLER_KEY`: `window` or `agent`), so the MCP route can check it again. The `Host` check is the same for
+both. Whether agents are allowed at all is not the gate's business: an admitted agent whose access is off is told so
+by the dispatcher (`AGENT_ACCESS_OFF`), as a tool error the agent can show its user.
 """
 
 from __future__ import annotations
@@ -45,11 +53,24 @@ import hmac
 import re
 from collections.abc import Awaitable, Callable, MutableMapping
 from dataclasses import dataclass, field
-from typing import Any, Literal
+from typing import Any, Final, Literal
 
 from fastapi.responses import JSONResponse
 
 from app.api.errors import UNASSIGNED, error_body, status_for
+from app.mcp.signing import (
+    CHALLENGE_HEADER,
+    NONCE_HEADER,
+    PROOF_HEADER,
+    SIGNATURE_HEADER,
+    STEP_HEADER,
+    Challenges,
+    answer_signature,
+    call_signature,
+    hello_signature,
+    proof_signature,
+    valid_nonce,
+)
 from app.platform.errors import ErrorCode, spec_for
 
 type Scope = MutableMapping[str, Any]
@@ -70,6 +91,9 @@ AGENT_PATH = "/mcp"
 CALLER_KEY = "ft.caller"
 """The ASGI scope key where the gate leaves who it admitted: `window` or `agent`."""
 
+AGENT_EXCHANGE_KEY = "ft.agent_exchange"
+"""The ASGI scope key where the gate leaves an admitted call's `(nonce, challenge)`, which its answer is signed with."""
+
 MAX_BODY_BYTES = 1024 * 1024
 """The largest request body the edge reads (1 MiB). Today's largest body, Quit anyway's facts or a blocked screen's
 `{"confirm": …}`, is under 200 bytes; a route that takes a file (M5's import) raises it for its own path."""
@@ -79,6 +103,7 @@ _HOST = b"host"
 _TOKEN_KEY = b"x-ft-token"  # TOKEN_HEADER as ASGI spells a header name (a test holds them equal)
 _LENGTH = b"content-length"
 _ORIGIN = b"origin"
+_ENCODING = b"transfer-encoding"
 
 
 def valid_token(text: str) -> bool:
@@ -87,16 +112,18 @@ def valid_token(text: str) -> bool:
 
 
 type Admitted = Literal["window", "agent"]
+type Seen = Literal["window", "hello", "call"]
 
 
 @dataclass(frozen=True, slots=True)
 class Callers:
-    """The callers the gate admits: the `Host` values, the shell token and the agent token (empty: no agent). Its
-    `repr` never shows a token."""
+    """The callers the gate admits: the `Host` values, the shell token and the agent token (empty: no agent), and the
+    agent exchange's challenges. Its `repr` never shows a token."""
 
     hosts: frozenset[bytes]
     token: bytes = field(repr=False)
     agent_token: bytes = field(default=b"", repr=False)
+    challenges: Challenges = field(default_factory=Challenges, repr=False, compare=False)
 
     @classmethod
     def loopback(cls, port: int, token: str, agent_token: str | None = None) -> Callers:
@@ -114,21 +141,96 @@ class Callers:
         """Admits no request: for an app that is only exported, never served (`app.api.contract`)."""
         return cls(frozenset(), b"")
 
-    def admits(self, headers: list[tuple[bytes, bytes]], method: str = "GET", path: str = "") -> Admitted | None:
-        """Who this request is (the module's docstring), or None: refused."""
+    def admits(self, headers: list[tuple[bytes, bytes]], method: str = "GET", path: str = "") -> Seen | None:
+        """Who this request is by its headers (the module's docstring): the window, or a signed agent exchange whose
+        signature is checked with its body (`hello`, `call`); None: refused."""
         hosts = [v for k, v in headers if k == _HOST]
+        if len(hosts) != 1 or hosts[0] not in self.hosts:
+            return None
         tokens = [v for k, v in headers if k == _TOKEN_KEY]
-        if len(hosts) != 1 or hosts[0] not in self.hosts or len(tokens) != 1:
-            return None
         if method == "POST" and path == AGENT_PATH:
-            if any(k == _ORIGIN for k, _ in headers):  # an agent's client is no web page (S0232 round 1)
-                return None
-            expected, who = self.agent_token, "agent"
-        else:
-            expected, who = self.token, "window"
-        if not expected or not hmac.compare_digest(tokens[0], expected):
+            if tokens or any(k == _ORIGIN for k, _ in headers) or not self.agent_token:
+                return None  # no token on the agent route, ever (S0248 round 1); no web page (S0232 round 1)
+            return _step(headers)
+        if len(tokens) != 1 or not self.token or not hmac.compare_digest(tokens[0], self.token):
             return None
-        return who
+        return "window"
+
+    def hello(self, headers: list[tuple[bytes, bytes]]) -> tuple[str, str] | None:
+        """A signed hello's answer `(challenge, proof)`, or None: refused."""
+        named = _exchange_headers(headers)
+        if named is None or named.get(STEP_HEADER) != "hello" or frozenset(named) != _HELLO:
+            return None
+        nonce, signature = named[NONCE_HEADER], named[SIGNATURE_HEADER]
+        if not valid_nonce(nonce) or not _same(signature, hello_signature(self.agent_token, nonce)):
+            return None
+        challenge = self.challenges.issue(nonce)
+        return challenge, proof_signature(self.agent_token, nonce, challenge)
+
+    def call(self, headers: list[tuple[bytes, bytes]], body: bytes) -> tuple[str, str] | None:
+        """A signed call's `(nonce, challenge)` when its signature holds and its challenge is used up now; else None."""
+        named = _exchange_headers(headers)
+        if named is None or named.get(STEP_HEADER) != "call" or frozenset(named) != _CALL:
+            return None
+        nonce, challenge, signature = named[NONCE_HEADER], named[CHALLENGE_HEADER], named[SIGNATURE_HEADER]
+        if not valid_nonce(nonce) or not valid_nonce(challenge):
+            return None
+        if not _same(signature, call_signature(self.agent_token, nonce, challenge, body)):
+            return None
+        if not self.challenges.use(challenge, nonce):
+            return None
+        return nonce, challenge
+
+    def answer_signature(self, nonce: str, challenge: str, answer: bytes) -> str:
+        """The signature of an admitted call's answer (`app.api.mcp_route`)."""
+        return answer_signature(self.agent_token, nonce, challenge, answer)
+
+
+_HELLO = frozenset({STEP_HEADER, NONCE_HEADER, SIGNATURE_HEADER})
+_CALL = frozenset({STEP_HEADER, NONCE_HEADER, CHALLENGE_HEADER, SIGNATURE_HEADER})
+EXCHANGE_HEADERS: Final = (  # each header as ASGI spells it (lower case), and its name (a test holds them equal)
+    (b"x-ft-agent-step", STEP_HEADER),
+    (b"x-ft-agent-nonce", NONCE_HEADER),
+    (b"x-ft-agent-challenge", CHALLENGE_HEADER),
+    (b"x-ft-agent-signature", SIGNATURE_HEADER),
+)
+
+
+def _step(headers: list[tuple[bytes, bytes]]) -> Literal["hello", "call"] | None:
+    """The agent exchange's step its headers name, when they are its own and well formed (nothing read yet): a hello
+    with no body (no `Content-Length` but 0, no `Transfer-Encoding`), or a call with its four headers."""
+    named = _exchange_headers(headers)
+    if named is None:
+        return None
+    step = named.get(STEP_HEADER)
+    if step == "hello" and frozenset(named) == _HELLO and valid_nonce(named[NONCE_HEADER]):
+        lengths = [v for k, v in headers if k == _LENGTH]
+        if lengths not in ([], [b"0"]) or any(k == _ENCODING for k, _ in headers):
+            return None
+        return "hello"
+    if step == "call" and frozenset(named) == _CALL and valid_nonce(named[NONCE_HEADER]):
+        return "call" if valid_nonce(named[CHALLENGE_HEADER]) else None
+    return None
+
+
+def _exchange_headers(headers: list[tuple[bytes, bytes]]) -> dict[str, str] | None:
+    """The exchange's headers by name, each at most once and ASCII; None when one is doubled or not ASCII."""
+    named: dict[str, str] = {}
+    for key, value in headers:
+        name = next((n for k, n in EXCHANGE_HEADERS if k == key), None)
+        if name is None:
+            continue
+        if name in named:
+            return None
+        try:
+            named[name] = value.decode("ascii")
+        except UnicodeDecodeError:
+            return None
+    return named
+
+
+def _same(given: str, expected: str) -> bool:
+    return hmac.compare_digest(given.encode(), expected.encode())
 
 
 def _declared_length(headers: list[tuple[bytes, bytes]]) -> int | None:
@@ -192,11 +294,17 @@ class CallerGate:
             await send({"type": "websocket.close", "code": 1008})
             return
         headers: list[tuple[bytes, bytes]] = list(scope.get("headers", ()))
-        who = self.callers.admits(headers, str(scope.get("method", "")), str(scope.get("path", "")))
-        if who is None:
+        seen = self.callers.admits(headers, str(scope.get("method", "")), str(scope.get("path", "")))
+        if seen is None:
             await _refuse(ErrorCode.CALLER_NOT_ALLOWED, send)
             return
-        scope[CALLER_KEY] = who
+        if seen == "hello":  # no body (`_step`): answered here, nothing read, nothing reaches the app
+            answered = self.callers.hello(headers)
+            if answered is None:
+                await _refuse(ErrorCode.CALLER_NOT_ALLOWED, send)
+            else:
+                await _proved(answered, send)
+            return
         declared = _declared_length(headers)
         if declared is not None and declared > self.max_body_bytes:
             await _refuse(ErrorCode.REQUEST_TOO_LARGE, send)
@@ -206,6 +314,16 @@ class CallerGate:
         except _TooLarge:
             await _refuse(ErrorCode.REQUEST_TOO_LARGE, send)
             return
+        if seen == "call":
+            bytes_in = b"".join(m.get("body", b"") for m in body if m["type"] == "http.request")
+            exchange = self.callers.call(headers, bytes_in)
+            if exchange is None:
+                await _refuse(ErrorCode.CALLER_NOT_ALLOWED, send)
+                return
+            scope[CALLER_KEY] = "agent"
+            scope[AGENT_EXCHANGE_KEY] = exchange
+        else:
+            scope[CALLER_KEY] = "window"
 
         async def replay() -> Message:
             if body:
@@ -213,3 +331,15 @@ class CallerGate:
             return await receive()  # after the body: a disconnect, as the server sends it
 
         await self.app(scope, replay, send)
+
+
+async def _proved(answered: tuple[str, str], send: Send) -> None:
+    """The hello's answer: the challenge and its proof, no body (the connection stays open for the call)."""
+    challenge, proof = answered
+    headers = [
+        (CHALLENGE_HEADER.lower().encode(), challenge.encode()),
+        (PROOF_HEADER.lower().encode(), proof.encode()),
+        (b"content-length", b"0"),
+    ]
+    await send({"type": "http.response.start", "status": 200, "headers": headers})
+    await send({"type": "http.response.body", "body": b""})

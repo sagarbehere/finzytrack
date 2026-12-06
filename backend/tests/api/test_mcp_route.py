@@ -23,11 +23,20 @@ from pydantic import BaseModel
 
 from app.api.callers import CLIENT_HEADER, TOKEN_HEADER
 from app.mcp.server import AGENT_CALLS
+from app.mcp.signing import (
+    CHALLENGE_HEADER,
+    PROOF_HEADER,
+    call_headers,
+    check_proof,
+    hello_headers,
+    new_nonce,
+    open_answer,
+)
 from app.ops.op import NoInput, Op, query
 from app.ops.registry import Registry
 from app.workspaces.access import Unknown
 from tests.api.support import AGENT_TOKEN, PORT, TOKEN, FakeContainer, FixedAccess, create_app
-from tests.mcp.support import Agent, data_of, error_of
+from tests.mcp.support import Agent, SignedResponse, data_of, error_of, exchange
 
 
 class Out(BaseModel, frozen=True):
@@ -69,13 +78,18 @@ def call_body(tool: str, an_id: int) -> bytes:
     return json.dumps({"jsonrpc": "2.0", "id": an_id, "method": "tools/call", "params": {"name": tool}}).encode()
 
 
-async def post(app: FastAPI, path: str, body: bytes, token: str, method: str = "POST") -> httpx.Response:
+async def post(
+    app: FastAPI, path: str, body: bytes, token: str, method: str = "POST"
+) -> httpx.Response | SignedResponse:
+    """The window's request with its token, or (the agent token to `/mcp`) the agent's signed exchange (S0248)."""
     transport = httpx.ASGITransport(app=app)
     async with httpx.AsyncClient(transport=transport, base_url=f"http://127.0.0.1:{PORT}") as c:
+        if path == "/mcp" and token == AGENT_TOKEN:
+            return await exchange(c, token.encode(), body)
         return await c.request(method, path, content=body, headers={TOKEN_HEADER: token})
 
 
-def result_of(r: httpx.Response) -> dict[str, Any]:
+def result_of(r: httpx.Response | SignedResponse) -> dict[str, Any]:
     answer: dict[str, Any] = json.loads(r.content)
     return answer["result"]
 
@@ -174,13 +188,22 @@ def test_the_clients_claimed_name_is_the_callers_when_it_is_short_printable_text
 def test_two_claimed_names_are_none() -> None:
     ops, _, app = setup()
 
-    async def go() -> httpx.Response:
+    async def go() -> bytes | None:
         transport = httpx.ASGITransport(app=app)
         async with httpx.AsyncClient(transport=transport, base_url=f"http://127.0.0.1:{PORT}") as c:
-            headers = [(TOKEN_HEADER, AGENT_TOKEN), (CLIENT_HEADER, "a"), (CLIENT_HEADER, "b")]
-            return await c.post("/mcp", content=call_body("test_quick", 1), headers=headers)
+            token = AGENT_TOKEN.encode()
+            nonce = new_nonce()
+            hi = await c.post("/mcp", content=b"", headers=hello_headers(token, nonce))
+            challenge = check_proof(token, nonce, hi.headers.get(CHALLENGE_HEADER), hi.headers.get(PROOF_HEADER))
+            assert challenge is not None
+            body = call_body("test_quick", 1)
+            headers = [*call_headers(token, nonce, challenge, body).items(), (CLIENT_HEADER, "a"), (CLIENT_HEADER, "b")]
+            r = await c.post("/mcp", content=body, headers=headers)
+            return open_answer(token, nonce, challenge, r.content)
 
-    assert data_of(result_of(asyncio.run(go()))) == {"n": 2}
+    opened = asyncio.run(go())
+    assert opened is not None
+    assert data_of(json.loads(opened)["result"]) == {"n": 2}
     assert ops.callers[0].client is None
 
 

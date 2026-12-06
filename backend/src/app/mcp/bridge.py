@@ -3,7 +3,8 @@
 
 A desktop MCP client speaks JSON-RPC over the stdin and stdout of a program it starts. This module is that program: it
 carries each request line to the running Finzytrack's `POST /mcp` (`app.mcp.server`) and writes the answer back as one
-line. It is standard library only and imports nothing else of the app, so it starts fast and holds no ledger code.
+line. It is standard library only and imports nothing of the app but `app.mcp.signing` (standard library too), so it
+starts fast and holds no ledger code.
 
 **Each line of stdin** (UTF-8 JSON, ended by `\\n`; a `\\r` before it and blank lines are ignored):
 - a request (an object with an `id` that is a text or an integer) is posted on a thread of its own, at most
@@ -18,25 +19,38 @@ line. It is standard library only and imports nothing else of the app, so it sta
 **Finding the app** (§4.2): the run file `mcp.json` in the app folder is read **for every request**, so an app that
 quit is seen at once and a restart's new port and token are taken at the next request. It is trusted only when
 (`read_run`): it is a regular file reached without a link, at most `MAX_RUN_FILE` bytes of a JSON object of format 1
-with a `port` 1-65535, a `token` of the agent token's form and a `pid` over 0 that names a live process of this user
-(`pid_alive`); on POSIX the file is owned by this user with no bit for group or others, in a folder owned by this user
+with a `port` 1-65535, a `token` of the agent token's form and a `pid` over 0 that names a live process (`pid_alive`:
+on POSIX one this user may signal; on Windows any live process this user may query, whose owner is not compared: a
+reused pid is answered by the signed exchange below, not by this check); on POSIX the file is owned by this user
+with no bit for group or others, in a folder owned by this user
 that group and others cannot write (another local user could otherwise plant a run file naming their own program and
-receive the user's questions; ADR-0040 keeps other users out). Anything else, or a refused connect, answers
-`NOT_RUNNING`: a tool error for `tools/call`, a JSON-RPC error (-32000) for any other request. The bridge **never
-starts the app** (ADR-0062).
+receive the user's questions; ADR-0040 keeps other users out). Anything else answers `NOT_RUNNING`: a tool error for
+`tools/call`, a JSON-RPC error (-32000) for any other request. The bridge **never starts the app** (ADR-0062).
 
-**Posting**: `POST /mcp` on `127.0.0.1:<port>` with `X-FT-Token` (the agent token), `Host` as the gate expects it, no
-`Origin` (the gate refuses one), and `X-FT-Client`: the `clientInfo.name` the last `initialize` gave, when it is 1 to
-100 printable ASCII characters (as the server takes it, `app.api.mcp_route.claimed_client`; marked "as claimed", T6).
-A refusal by the gate (403) after which the run file holds another port or token (the app restarted between the read
-and the post) is posted once more with the new file. The answer is written only when it is a JSON object whose `id` is
-the request's own, of the same type (an `id` of 1.0 or `true` is not 1); any other answer, status or failure is
--32603 "Finzytrack did not answer this request. Try again." with the request's id. A raw line break in the answer is
-JSON whitespace (strict JSON has none inside a text) and is removed, so every answer is one line.
+**Posting: the signed exchange** (S0248 round 1; the owner, 2026-12-06: "Signed exchange now (Recommended)";
+`app.mcp.signing` holds the protocol): the token is never sent. On one connection to `POST /mcp` the bridge sends a
+signed hello with a fresh nonce and an empty body; only when the peer answers with a challenge and a proof that it
+holds the token does the bridge send the call: the request's bytes, signed with both nonces, and `X-FT-Client` (the
+`clientInfo.name` the last `initialize` gave, when it is 1 to 100 printable ASCII characters, as the server takes it,
+`app.api.mcp_route.claimed_client`; "as claimed", T6). No `Origin` (the gate refuses one). The answer is passed on only
+when its signature (over both nonces and its bytes) holds, and it is a JSON object whose `id` is the request's own, of
+the same type (an `id` of 1.0 or `true` is not 1). Outcomes:
+- a peer that gives no proof, a wrong one, a refusal, or nothing for `SILENCE` before the proof, and an answer whose
+  signature does not hold: `NOT_RUNNING` (the peer is not the app the run file names; nothing it sent reaches the
+  agent). When the run file names another port or token by then (the app restarted between the read and the hello),
+  the exchange is made once more with the new file;
+- a refused or reset connect (the pid lives, its port does not answer: an app starting or stopping), a proved app that
+  refuses the call, sends nothing for `SILENCE` (three missed heartbeats) or more than `MAX_ANSWER` bytes, and an answer
+  with another id: -32603 "Finzytrack did not answer this request. Try again." (a tool error for a tool call).
+What bounds a wait: the app answers the hello at once, without work, and streams a space every `HEARTBEAT` while it
+works, so `SILENCE` bounds a silent peer, never the app's work (an apply that waits, a 54k load). A peer that accepts
+and never answers holds a slot for `SILENCE` at most. A raw line break in the answer is JSON whitespace (strict JSON
+has none inside a text) and is removed, so every answer is one line.
 
 **Numbers** (INV-06): the bridge forwards each request line's bytes and each answer's bytes as they came (only line
 breaks, JSON whitespace, are removed from an answer); it parses them only to look at the id and the method, with
-every number with a fraction read as a `Decimal`, never a float.
+every number with a fraction read as a `Decimal`, never a float (a number no `Decimal` holds, such as
+`1e99999999999999999999999999999`, makes the line a parse error, -32700).
 
 **Silence** (INV-23): the bridge writes nothing to stderr (Claude Desktop keeps it in its logs): no token, no
 argument, no client name. A broken stdout (the client left) ends the bridge.
@@ -47,8 +61,9 @@ argument, no client name. A broken stdout (the client left) ends the bridge.
 `\\r\\n`). The pid check is `kill(pid, 0)` on POSIX (a pid under 1 is never asked: it would name a group) and
 `OpenProcess` with `GetExitCodeProcess` on Windows, where `os.kill` would end the process.
 
-**Stated limits**: on Windows the run file's owner and access are not checked (the app folder is in the user's own
-profile, whose ACL keeps other users out; a link at the name is refused); on POSIX the folders above the app folder are
+**Stated limits**: on Windows the run file's owner and access and the pid's owner are not checked (the app folder is in
+the user's own profile, whose ACL keeps other users out; a link at the name is refused; the signed exchange refuses a
+stranger on the port); on POSIX the folders above the app folder are
 not checked; when Finzytrack was not running as Claude Desktop started, `initialize` and `tools/list` answered
 `NOT_RUNNING`, and Claude Desktop lists no tools until it starts the bridge again.
 """
@@ -69,6 +84,17 @@ from decimal import Decimal
 from pathlib import Path
 from typing import Final, Protocol, cast
 
+from app.mcp.signing import (
+    CHALLENGE_HEADER,
+    PROOF_HEADER,
+    SILENCE,
+    call_headers,
+    check_proof,
+    hello_headers,
+    new_nonce,
+    open_answer,
+)
+
 __all__ = [
     "MAX_IN_FLIGHT",
     "MAX_LINE",
@@ -84,6 +110,7 @@ __all__ = [
     "kept_privately",
     "main",
     "pid_alive",
+    "post_signed",
     "read_run",
 ]
 
@@ -96,9 +123,11 @@ MAX_LINE: Final = 1024 * 1024
 MAX_IN_FLIGHT: Final = 16
 """At most this many requests are carried at once; the server runs at most 4 agent tool calls (`BUSY` beyond)."""
 MAX_CLIENT: Final = 100
-CONNECT_WAIT: Final = 10.0
-"""How long a connect to the loopback port may take (a hang guard: a refused connect answers at once); the answer
-itself has no limit (an apply waits, a 54k check loads)."""
+MAX_HELLO: Final = 4096
+"""The hello's answer has no body; more is not read."""
+MAX_ANSWER: Final = 256 * 1024 * 1024
+"""The most bytes an answer may stream (an agent's largest measured answer is about 13 MB, shared-layer §4.2)."""
+CLIENT_HEADER: Final = "X-FT-Client"
 
 NOT_RUNNING: Final = "Finzytrack is not running. Open it and try again."
 NO_ANSWER: Final = "Finzytrack did not answer this request. Try again."
@@ -121,7 +150,8 @@ class Run:
 
 
 def pid_alive(pid: int) -> bool:
-    """Whether `pid` names a live process this user may signal (the module's docstring)."""
+    """Whether `pid` names a live process: on POSIX one this user may signal; on Windows one this user may query, its
+    owner not compared (the module's docstring; the signed exchange answers a reused pid)."""
     if pid < 1:
         return False
     if sys.platform == "win32":
@@ -166,7 +196,7 @@ def read_run(folder: Path, *, uid: int | None = None) -> Run | None:
         return None
     try:
         record: object = json.loads(raw.decode("utf-8"), parse_float=Decimal)
-    except (UnicodeDecodeError, ValueError):
+    except (UnicodeDecodeError, ValueError, ArithmeticError, RecursionError):
         return None
     if not isinstance(record, dict):
         return None
@@ -293,7 +323,7 @@ class Bridge:
             return None
         try:
             message: object = json.loads(line.decode("utf-8"), parse_float=Decimal)
-        except (UnicodeDecodeError, ValueError, RecursionError):
+        except (UnicodeDecodeError, ValueError, ArithmeticError, RecursionError):  # ArithmeticError: 1e99999999999…
             self._write(_error(None, _PARSE, "Parse error"))
             return None
         if not isinstance(message, dict):
@@ -326,19 +356,20 @@ class Bridge:
         run = read_run(self.folder)
         if run is None:
             return self._failure(request, NOT_RUNNING, _SERVER_ERROR)
-        posted = _post(run, request.body, self.client)
-        if posted is not None and posted[0] == 403:
+        outcome = _exchange(run, request.body, self.client)
+        if isinstance(outcome, _Unproved):
             again = read_run(self.folder)
             if again is not None and (again.port, again.token) != (run.port, run.token):
-                posted = _post(again, request.body, self.client)
-            else:
+                outcome = _exchange(again, request.body, self.client)  # a restart between the read and the hello
+        match outcome:
+            case _Unproved() | _Forged():  # a peer without the token, or an answer it signed wrongly: never passed on
                 return self._failure(request, NOT_RUNNING, _SERVER_ERROR)
-        if posted is None:
-            return self._failure(request, NOT_RUNNING, _SERVER_ERROR)
-        status, answer = posted
-        if status != 200 or not _answers(answer, request.id):
-            return self._failure(request, NO_ANSWER, _INTERNAL)
-        return answer.replace(b"\r", b"").replace(b"\n", b"")
+            case _NoAnswer():
+                return self._failure(request, NO_ANSWER, _INTERNAL)
+            case bytes() as answer:
+                if not _answers(answer, request.id):
+                    return self._failure(request, NO_ANSWER, _INTERNAL)
+                return answer.replace(b"\r", b"").replace(b"\n", b"")
 
     @staticmethod
     def _failure(request: _Request, text: str, code: int) -> bytes:
@@ -363,7 +394,7 @@ def _answers(answer: bytes, an_id: int | str) -> bool:
     """Whether `answer` is a JSON object that answers the request `an_id` (the same id, of the same type)."""
     try:
         parsed: object = json.loads(answer.decode("utf-8"), parse_float=Decimal)
-    except (UnicodeDecodeError, ValueError, RecursionError):
+    except (UnicodeDecodeError, ValueError, ArithmeticError, RecursionError):
         return False
     if not isinstance(parsed, dict):
         return False
@@ -371,27 +402,84 @@ def _answers(answer: bytes, an_id: int | str) -> bool:
     return type(given) is type(an_id) and given == an_id
 
 
-def _post(run: Run, body: bytes, client: str | None) -> tuple[int, bytes] | None:
-    """The app's status and answer, or None when nothing listens at the port (refused or reset)."""
-    conn = http.client.HTTPConnection("127.0.0.1", run.port, timeout=CONNECT_WAIT)
+@dataclass(frozen=True, slots=True)
+class _Unproved:
+    """The peer did not prove it holds the token (no proof, a wrong one, a refusal, silence before the proof)."""
+
+
+@dataclass(frozen=True, slots=True)
+class _Forged:
+    """The peer proved itself, then sent an answer whose signature does not hold."""
+
+
+@dataclass(frozen=True, slots=True)
+class _NoAnswer:
+    """Nothing listens (refused or reset), or the proved app refused the call, went silent or sent too much."""
+
+
+type _Outcome = bytes | _Unproved | _Forged | _NoAnswer
+
+
+def _exchange(run: Run, body: bytes, client: str | None) -> _Outcome:
+    """One signed exchange with the app the run file names (`app.mcp.signing`): the hello, then, only to a peer that
+    proved it holds the token, the call; the answer's bytes when its signature holds. Every read waits at most
+    `SILENCE` for the next byte: the app answers the hello at once and sends a space every `HEARTBEAT` while it works,
+    so this bounds only a silent peer, never the work."""
+    token = run.token.encode()
+    nonce = new_nonce()
+    conn = http.client.HTTPConnection("127.0.0.1", run.port, timeout=SILENCE)
     try:
         try:
             conn.connect()
         except OSError:
-            return None
-        if conn.sock is not None:
-            conn.sock.settimeout(None)  # the answer has no limit (an apply waits, a check loads)
-        headers = {"X-FT-Token": run.token, "Content-Type": "application/json"}
+            return _NoAnswer()  # refused or reset: the pid lives, its port does not answer (V-1): try again
+        try:
+            conn.request("POST", AGENT_PATH, body=b"", headers=hello_headers(token, nonce))
+            hello = conn.getresponse()
+            hello.read(MAX_HELLO)
+            challenge = check_proof(token, nonce, hello.getheader(CHALLENGE_HEADER), hello.getheader(PROOF_HEADER))
+        except (OSError, http.client.HTTPException):
+            return _Unproved()
+        if hello.status != 200 or challenge is None:
+            return _Unproved()
+        headers = {**call_headers(token, nonce, challenge, body), "Content-Type": "application/json"}
         if client is not None:
-            headers["X-FT-Client"] = client
+            headers[CLIENT_HEADER] = client
         try:
             conn.request("POST", AGENT_PATH, body=body, headers=headers)
-            response = conn.getresponse()
-            return response.status, response.read()
-        except (ConnectionError, http.client.HTTPException):
-            return None
+            answer = conn.getresponse()
+            if answer.status != 200:
+                return _NoAnswer()
+            streamed = _read_bounded(answer)
+        except (OSError, http.client.HTTPException):
+            return _NoAnswer()  # the proved app went silent for three heartbeats, or the connection broke
+        if streamed is None:
+            return _NoAnswer()
+        opened = open_answer(token, nonce, challenge, streamed)
+        return _Forged() if opened is None else opened
     finally:
         conn.close()
+
+
+def post_signed(port: int, token: str, body: bytes, client: str | None = None) -> bytes | None:
+    """One signed exchange with the app on `port` (the measurement scripts' and the tests' client): its answer whose
+    signature held, or None."""
+    outcome = _exchange(Run(port, token, 0), body, client)
+    return outcome if isinstance(outcome, bytes) else None
+
+
+def _read_bounded(response: http.client.HTTPResponse) -> bytes | None:
+    """The whole streamed answer, at most `MAX_ANSWER` bytes; None past it."""
+    parts: list[bytes] = []
+    size = 0
+    while True:
+        part = response.read(65536)
+        if not part:
+            return b"".join(parts)
+        size += len(part)
+        if size > MAX_ANSWER:
+            return None
+        parts.append(part)
 
 
 def _error(an_id: int | str | None, code: int, message: str) -> bytes:

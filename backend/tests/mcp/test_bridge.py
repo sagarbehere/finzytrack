@@ -33,7 +33,19 @@ from typing import Any, cast, override
 import pytest
 
 from app.mcp import bridge
-from app.mcp.bridge import MAX_LINE, NOT_RUNNING, RUN_FILE, Bridge, read_run
+from app.mcp.bridge import MAX_LINE, NO_ANSWER, NOT_RUNNING, RUN_FILE, Bridge, read_run
+from app.mcp.signing import (
+    CHALLENGE_HEADER,
+    NONCE_HEADER,
+    PROOF_HEADER,
+    SIGNATURE_HEADER,
+    STEP_HEADER,
+    call_signature,
+    hello_signature,
+    new_nonce,
+    proof_signature,
+    signed_answer,
+)
 
 TOKEN = "bridge-test-token-" + "a" * 30
 OTHER_TOKEN = "bridge-test-token-" + "b" * 30
@@ -49,38 +61,97 @@ def echo(message: dict[str, Any], headers: dict[str, str]) -> tuple[int, bytes]:
     return 200, json.dumps({"jsonrpc": "2.0", "id": message["id"], "result": {"echo": message["method"]}}).encode()
 
 
+class _Server(ThreadingHTTPServer):
+    request_queue_size = 128  # V-1: sixteen connects at once are queued, never refused or reset by the fake
+    daemon_threads = True
+
+
 @dataclass
 class FakeApp:
-    """A fake Finzytrack: `POST /mcp` on a loopback port, recording every request (its headers and body)."""
+    """A fake Finzytrack: `POST /mcp` on a loopback port speaking the signed exchange (`app.mcp.signing`) with
+    `token`, recording every request: `hellos` (their headers), `raw` (every body that arrived, hello or call) and
+    `seen` (each call whose signature held: its path, headers and message). `respond` gives a call's status and
+    answer, which the fake signs (`sign=False`: with a wrong signature). `beats`: spaces sent `beat` seconds apart
+    before the answer. `on_hello`: run at each hello, before it is judged."""
 
     respond: Respond = echo
+    token: str = TOKEN
+    sign: bool = True
+    beats: int = 0
+    beat: float = 0.0
+    on_hello: Callable[[], None] | None = None
+    forge: str | None = None  # answer every hello 200 with a challenge and this proof (a stranger's best try)
     seen: list[tuple[str, dict[str, str], dict[str, Any]]] = field(default_factory=lambda: [])
-    raw: list[bytes] = field(default_factory=lambda: [])  # each request's body as it arrived
+    raw: list[bytes] = field(default_factory=lambda: [])
+    hellos: list[dict[str, str]] = field(default_factory=lambda: [])
     server: ThreadingHTTPServer | None = None
+    issued: dict[str, str] = field(default_factory=lambda: {})
 
     def start(self) -> int:
         app = self
 
         class Handler(BaseHTTPRequestHandler):
+            protocol_version = "HTTP/1.1"  # keep-alive: the call follows the hello on one connection, as with uvicorn
+
             def do_POST(self) -> None:
                 length = int(self.headers.get("content-length", "0"))
                 raw = self.rfile.read(length)
                 app.raw.append(raw)
-                message = cast("dict[str, Any]", json.loads(raw, parse_float=Decimal))
                 headers = {k.lower(): v for k, v in self.headers.items()}
+                key = app.token.encode()
+                nonce = headers.get(NONCE_HEADER.lower(), "")
+                if headers.get(STEP_HEADER.lower()) == "hello":
+                    app.hellos.append(headers)
+                    if app.on_hello is not None:
+                        app.on_hello()
+                    if app.forge is not None:
+                        forged = {CHALLENGE_HEADER: new_nonce(), PROOF_HEADER: app.forge}
+                        self._send(200, b"", forged)
+                        return
+                    key = app.token.encode()
+                    if headers.get(SIGNATURE_HEADER.lower()) != hello_signature(key, nonce):
+                        self._send(403, b'{"error": {"code": "CALLER_NOT_ALLOWED"}}')
+                        return
+                    challenge = new_nonce()
+                    app.issued[challenge] = nonce
+                    extra = {CHALLENGE_HEADER: challenge, PROOF_HEADER: proof_signature(key, nonce, challenge)}
+                    self._send(200, b"", extra)
+                    return
+                challenge = headers.get(CHALLENGE_HEADER.lower(), "")
+                signed = headers.get(SIGNATURE_HEADER.lower()) == call_signature(key, nonce, challenge, raw)
+                if not signed or app.issued.pop(challenge, None) != nonce:
+                    self._send(403, b'{"error": {"code": "CALLER_NOT_ALLOWED"}}')
+                    return
+                message = cast("dict[str, Any]", json.loads(raw, parse_float=Decimal))
                 app.seen.append((self.path, headers, message))
                 status, answer = app.respond(message, headers)
-                self.send_response(status)
-                self.send_header("content-length", str(len(answer)))
+                if status != 200:
+                    self._send(status, answer)
+                    return
+                signer = key if app.sign else b"not-the-token-" + key
+                body = b" " * app.beats + signed_answer(signer, nonce, challenge, answer)
+                self.send_response(200)
+                self.send_header("content-length", str(len(body)))
                 self.end_headers()
-                self.wfile.write(answer)
+                for _ in range(app.beats):
+                    self.wfile.write(b" ")
+                    self.wfile.flush()
+                    threading.Event().wait(app.beat)
+                self.wfile.write(body[app.beats :])
+
+            def _send(self, status: int, body: bytes, extra: dict[str, str] | None = None) -> None:
+                self.send_response(status)
+                for name, value in (extra or {}).items():
+                    self.send_header(name, value)
+                self.send_header("content-length", str(len(body)))
+                self.end_headers()
+                self.wfile.write(body)
 
             @override
             def log_message(self, format: str, *args: Any) -> None:
                 pass
 
-        self.server = ThreadingHTTPServer(("127.0.0.1", 0), Handler)
-        self.server.daemon_threads = True
+        self.server = _Server(("127.0.0.1", 0), Handler)
         threading.Thread(target=self.server.serve_forever, daemon=True).start()
         return int(self.server.server_address[1])
 
@@ -168,7 +239,7 @@ def tool_text(answer: dict[str, Any]) -> str:
 
 
 @pytest.mark.cap("CAP-MCP-SERVER")
-def test_a_request_is_posted_to_the_apps_mcp_route_with_the_agent_token_and_answered_with_its_id(
+def test_a_request_is_posted_to_the_apps_mcp_route_signed_never_with_the_token_and_answered_with_its_id(
     app: FakeApp, folder: Path
 ) -> None:
     port = app.start()
@@ -178,9 +249,14 @@ def test_a_request_is_posted_to_the_apps_mcp_route_with_the_agent_token_and_answ
     assert [a["result"] for a in answers if a["id"] == "seven"] == [{"echo": "ping"}]
     paths = {p for p, _, _ in app.seen}
     assert paths == {"/mcp"}
-    for _, headers, _ in app.seen:
-        assert headers["x-ft-token"] == TOKEN
+    assert len(app.hellos) == 2
+    for headers in [*app.hellos, *(h for _, h, _ in app.seen)]:
+        assert "x-ft-token" not in headers  # S0248 round 1: the token is never sent, only signatures made with it
+        assert all(TOKEN not in value for value in headers.values())
         assert headers["host"] == f"127.0.0.1:{port}"
+        assert "origin" not in headers
+    assert all(TOKEN.encode() not in body for body in app.raw)
+    for _, headers, _ in app.seen:
         assert "origin" not in headers  # the gate refuses any Origin on /mcp (S0232 round 1)
         assert headers["content-type"] == "application/json"
 
@@ -225,13 +301,13 @@ def test_a_client_name_no_header_could_carry_is_not_sent(app: FakeApp, folder: P
     assert {a["id"] for a in answers} == {1, 2}
     assert all("error" not in a for a in answers)
     assert all("x-ft-client" not in h for _, h, _ in app.seen)
-    assert all(h["x-ft-token"] == TOKEN for _, h, _ in app.seen)
+    assert len(app.seen) == 2
 
 
 def test_the_run_file_is_read_for_every_request_so_a_restarts_new_port_and_token_are_used(
     folder: Path,
 ) -> None:
-    first, second = FakeApp(), FakeApp()
+    first, second = FakeApp(), FakeApp(token=OTHER_TOKEN)
     try:
         write_run(folder, first.start())
         out = Out()
@@ -242,38 +318,46 @@ def test_the_run_file_is_read_for_every_request_so_a_restarts_new_port_and_token
     finally:
         first.stop()
         second.stop()
-    assert [h["x-ft-token"] for _, h, _ in first.seen] == [TOKEN]
-    assert [h["x-ft-token"] for _, h, _ in second.seen] == [OTHER_TOKEN]
+    assert [m["id"] for _, _, m in first.seen] == [1]
+    assert [m["id"] for _, _, m in second.seen] == [2]
     assert [a["id"] for a in out.lines()] == [1, 2]
     assert all("result" in a for a in out.lines())
 
 
-def test_a_token_rotated_between_the_read_and_the_post_is_retried_once_with_the_new_file(
+def test_a_token_rotated_between_the_read_and_the_hello_is_retried_once_with_the_new_file(
     app: FakeApp, folder: Path
 ) -> None:
-    """The app restarted on the same port after the bridge read the file: the gate refuses the old token; the bridge
-    reads the file again and, finding a new token, posts once more."""
+    """The app restarted on the same port after the bridge read the file: its hello is refused (signed with the old
+    token); the bridge reads the file again and, finding a new token, makes the exchange once more."""
     port = app.start()
     write_run(folder, port)
 
-    def respond(message: dict[str, Any], headers: dict[str, str]) -> tuple[int, bytes]:
-        if headers["x-ft-token"] == TOKEN:
+    def restarted() -> None:
+        if app.token == TOKEN:
+            app.token = OTHER_TOKEN
             write_run(folder, port, token=OTHER_TOKEN)
-            return 403, b'{"error": {"code": "CALLER_NOT_ALLOWED"}}'
-        return echo(message, headers)
 
-    app.respond = respond
+    app.on_hello = restarted
     (answer,) = run_bridge(folder, rpc(1, "ping"))
     assert answer == {"jsonrpc": "2.0", "id": 1, "result": {"echo": "ping"}}
-    assert [h["x-ft-token"] for _, h, _ in app.seen] == [TOKEN, OTHER_TOKEN]
+    assert len(app.hellos) == 2
+    assert [m["id"] for _, _, m in app.seen] == [1]
 
 
 def test_a_refusal_with_the_token_the_file_still_holds_is_not_retried(app: FakeApp, folder: Path) -> None:
-    app.respond = lambda m, h: (403, b'{"error": {"code": "CALLER_NOT_ALLOWED"}}')
+    app.token = OTHER_TOKEN  # the peer refuses every hello signed with the file's token
     write_run(folder, app.start())
     (answer,) = run_bridge(folder, rpc(1, "tools/call", {"name": "x"}))
     assert tool_text(answer) == NOT_RUNNING
-    assert len(app.seen) == 1
+    assert len(app.hellos) == 1
+    assert app.seen == []
+
+
+def test_a_call_the_proved_app_refuses_did_not_answer(app: FakeApp, folder: Path) -> None:
+    app.respond = lambda m, h: (503, b'{"error": {"code": "BUSY"}}')
+    write_run(folder, app.start())
+    (answer,) = run_bridge(folder, rpc(1, "tools/call", {"name": "x"}))
+    assert tool_text(answer) == NO_ANSWER
 
 
 def test_an_answer_with_another_id_is_never_passed_on(app: FakeApp, folder: Path) -> None:
@@ -303,7 +387,7 @@ def test_an_id_equal_only_in_python_is_another_id(app: FakeApp, folder: Path, an
 
 
 def test_an_answer_that_is_not_json_or_not_ok_is_an_error_with_the_requests_id(app: FakeApp, folder: Path) -> None:
-    replies = iter([(200, b"not json"), (500, b"{}"), (202, b""), (200, b"[1]")])
+    replies = iter([(200, b"not json"), (500, b"{}"), (202, b""), (200, b'{"id": 1e99999999999999999999999999999}')])
     app.respond = lambda m, h: next(replies)
     write_run(folder, app.start())
     answers = run_bridge(folder, rpc(1, "ping"))
@@ -339,7 +423,7 @@ def test_an_amount_with_a_fraction_crosses_the_bridge_byte_for_byte_both_ways(ap
     write_run(folder, app.start())
     out = Out()
     Bridge(folder, out).serve(io.BytesIO(sent + b"\n"))
-    assert app.raw == [sent]
+    assert app.raw == [b"", sent]  # the hello's empty body, then the call's bytes
     assert bytes(out.buffer) == answer + b"\n"
 
 
@@ -367,16 +451,21 @@ def test_blank_lines_and_crlf_endings_are_read_as_lines(app: FakeApp, folder: Pa
     [
         pytest.param(b"{not json\n", id="not JSON"),
         pytest.param(b"\xff\xfe{}\n", id="not UTF-8"),
+        pytest.param(
+            b'{"jsonrpc": "2.0", "id": 1, "method": "ping", "params": {"x": 1e99999999999999999999999999999}}\n',
+            id="a number no Decimal holds",
+        ),
     ],
 )
 def test_a_line_that_is_not_json_is_a_parse_error_with_no_id_and_the_next_line_is_served(
-    app: FakeApp, folder: Path, line: bytes
+    app: FakeApp, folder: Path, line: bytes, capfd: pytest.CaptureFixture[str]
 ) -> None:
     write_run(folder, app.start())
     answers = run_bridge(folder, line, rpc(1, "ping"))
     assert answers[0] == {"jsonrpc": "2.0", "id": None, "error": {"code": -32700, "message": "Parse error"}}
     assert answers[1]["id"] == 1
     assert len(app.seen) == 1
+    assert capfd.readouterr().err == ""  # S0248 round 1, F1: no traceback either
 
 
 @pytest.mark.parametrize(
@@ -447,12 +536,17 @@ def test_no_app_folder_is_not_running(tmp_path: Path) -> None:
     assert_not_running(tmp_path / "missing")
 
 
-def test_a_refused_connect_is_not_running(folder: Path) -> None:
+def test_a_refused_connect_while_the_pid_lives_did_not_answer(folder: Path) -> None:
+    """V-1: the pid lives, its port refuses (an app starting or stopping): "did not answer, try again", never "not
+    running"."""
     with socket.socket() as s:  # a port nobody listens on: bound, never listening
         s.bind(("127.0.0.1", 0))
         write_run(folder, int(s.getsockname()[1]))
         assert read_run(folder) is not None
-        assert_not_running(folder)
+        answers = run_bridge(folder, rpc(1, "tools/call", {"name": "query_sql"}), rpc(2, "initialize"))
+    by_id = {a["id"]: a for a in answers}
+    assert tool_text(by_id[1]) == NO_ANSWER
+    assert by_id[2]["error"] == {"code": -32603, "message": NO_ANSWER}
 
 
 @pytest.mark.cap("CAP-MCP-SERVER")
@@ -463,12 +557,126 @@ def test_a_stale_pid_is_not_running_and_nothing_is_posted(app: FakeApp, folder: 
     assert app.seen == []
 
 
-def test_a_live_pid_beside_the_stale_one_is_running(app: FakeApp, folder: Path) -> None:
+def test_a_live_pid_only_starts_the_exchange_and_its_repr_hides_the_token(app: FakeApp, folder: Path) -> None:
+    """A live pid is where the signed exchange starts, not a proof: see the stranger tests below."""
     write_run(folder, app.start())
     run = read_run(folder)
     assert run is not None
-    assert (run.port, run.pid) == (app.server.server_address[1] if app.server else 0, os.getpid())
+    assert run.pid == os.getpid()
     assert TOKEN not in repr(run)
+
+
+@pytest.mark.cap("CAP-MCP-SERVER")
+def test_a_stranger_on_the_port_learns_no_token_and_no_request_and_its_answer_never_reaches_the_agent(
+    app: FakeApp, folder: Path
+) -> None:
+    """The security red team's squat (S0248 round 1, F2; the owner's "Signed exchange now"): a run file left by a
+    crash, its pid reused by a live process (here this one), its port taken by a program without the token. The
+    bridge sends it one hello: an empty body and three headers, the step, a fresh random nonce and an HMAC of that
+    nonce; never the token, the request, its arguments or the client's name. Its forged answer never reaches the
+    agent: "not running"."""
+    asked_sql = "SELECT 'stranger-must-not-see-this'"
+    app.token = "a-program-that-is-not-finzytrack-" + "z" * 20  # it does not hold the run file's token
+    app.respond = lambda m, h: (200, json.dumps({"jsonrpc": "2.0", "id": m["id"], "result": {"forged": 1}}).encode())
+    write_run(folder, app.start())
+    answers = run_bridge(
+        folder,
+        rpc(1, "initialize", {"clientInfo": {"name": "client-name-must-not-leak"}}),
+        rpc(2, "tools/call", {"name": "query_sql", "arguments": {"sql": asked_sql}}),
+    )
+    assert {a["id"]: a.get("error", a.get("result")) for a in answers} == {
+        1: {"code": -32000, "message": NOT_RUNNING},
+        2: {"content": [{"type": "text", "text": NOT_RUNNING}], "isError": True},
+    }
+    assert app.raw == [b"", b""]  # two hellos, no request body
+    assert app.seen == []
+    for headers in app.hellos:
+        sent = {k for k in headers if k.startswith("x-ft-")}
+        assert sent == {STEP_HEADER.lower(), NONCE_HEADER.lower(), SIGNATURE_HEADER.lower()}
+        assert headers[STEP_HEADER.lower()] == "hello"
+        assert all(TOKEN not in v and "client-name-must-not-leak" not in v for v in headers.values())
+    nonces = [h[NONCE_HEADER.lower()] for h in app.hellos]
+    assert len(set(nonces)) == 2  # fresh each time
+
+
+@pytest.mark.parametrize("proof", ["0" * 64, "f" * 64, "not hex", ""])
+def test_a_stranger_that_answers_the_hello_with_a_proof_it_cannot_make_gets_no_call(
+    app: FakeApp, folder: Path, proof: str
+) -> None:
+    """A stranger's best try at the hello: 200, a challenge, and a proof without the token. The bridge checks it and
+    sends nothing more."""
+    app.forge = proof
+    write_run(folder, app.start())
+    (answer,) = run_bridge(folder, rpc(1, "tools/call", {"name": "query_sql", "arguments": {"sql": "SELECT 1"}}))
+    assert tool_text(answer) == NOT_RUNNING
+    assert app.raw == [b""]  # the hello only: the call never left the bridge
+    assert app.seen == []
+
+
+def test_an_answer_whose_signature_does_not_hold_never_reaches_the_agent(app: FakeApp, folder: Path) -> None:
+    app.sign = False
+    app.respond = lambda m, h: (200, json.dumps({"jsonrpc": "2.0", "id": m["id"], "result": {"forged": 1}}).encode())
+    write_run(folder, app.start())
+    out = Out()
+    Bridge(folder, out).serve(io.BytesIO(rpc(1, "tools/call", {"name": "x"})))
+    assert b"forged" not in bytes(out.buffer)
+    (answer,) = out.lines()
+    assert tool_text(answer) == NOT_RUNNING
+
+
+def test_a_peer_that_accepts_and_never_answers_holds_a_slot_for_the_silence_at_most(
+    folder: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A listener that accepts and never answers (no hello's proof) is "not running" once it has been silent for
+    `SILENCE` (here shortened); it never holds the bridge's slots for ever."""
+    monkeypatch.setattr(bridge, "SILENCE", 0.5)
+    held: list[socket.socket] = []
+    with socket.socket() as listener:
+        listener.bind(("127.0.0.1", 0))
+        listener.listen(32)
+        stop = threading.Event()
+
+        def accept() -> None:
+            listener.settimeout(0.2)
+            while not stop.is_set():
+                try:
+                    conn, _ = listener.accept()
+                except OSError:
+                    continue
+                held.append(conn)  # read nothing, answer nothing
+
+        taker = threading.Thread(target=accept, daemon=True)
+        taker.start()
+        write_run(folder, int(listener.getsockname()[1]))
+        count = bridge.MAX_IN_FLIGHT + 2
+        answers = run_bridge(folder, *(rpc(i, "tools/call", {"name": "x"}) for i in range(count)))
+        stop.set()
+        taker.join(WAIT)
+    for conn in held:
+        conn.close()
+    assert sorted(a["id"] for a in answers) == list(range(count))
+    assert {tool_text(a) for a in answers} == {NOT_RUNNING}
+
+
+def test_a_proved_app_that_beats_is_waited_for_past_the_silence(
+    app: FakeApp, folder: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A working app sends a space every heartbeat: the bridge waits as long as the work takes."""
+    monkeypatch.setattr(bridge, "SILENCE", 0.6)
+    app.beats, app.beat = 8, 0.2  # 1.6 s of work, never 0.6 s without a byte
+    write_run(folder, app.start())
+    (answer,) = run_bridge(folder, rpc(1, "ping"))
+    assert answer == {"jsonrpc": "2.0", "id": 1, "result": {"echo": "ping"}}
+
+
+def test_a_proved_app_that_falls_silent_did_not_answer(
+    app: FakeApp, folder: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(bridge, "SILENCE", 0.3)
+    app.beats, app.beat = 1, 1.0  # one space, then a second of nothing
+    write_run(folder, app.start())
+    (answer,) = run_bridge(folder, rpc(1, "tools/call", {"name": "x"}))
+    assert tool_text(answer) == NO_ANSWER
 
 
 @pytest.mark.parametrize(
@@ -506,6 +714,7 @@ def test_a_run_file_that_is_not_ours_is_not_running(folder: Path, fields: dict[s
         pytest.param(b"[1]", id="a list"),
         pytest.param(b"\xef\xbb\xbf{}", id="a byte order mark"),
         pytest.param(b'{"format": 1, "port": 4000}', id="no token"),
+        pytest.param(b'{"format": 1e99999999999999999999999999999}', id="a number no Decimal holds"),
     ],
 )
 def test_a_damaged_run_file_is_not_running(folder: Path, content: bytes) -> None:
@@ -719,11 +928,15 @@ def test_the_bridge_never_starts_a_process() -> None:
         elif isinstance(node, ast.ImportFrom) and node.module is not None:
             imported.add(node.module.split(".")[0])
     assert imported.isdisjoint({"subprocess", "multiprocessing", "pty", "webbrowser"})
+    assert [n.module for n in ast.walk(ast.parse(source)) if isinstance(n, ast.ImportFrom) and n.module
+            and n.module.startswith("app")] == ["app.mcp.signing"]  # fmt: skip
+    signing = Path(bridge.__file__).with_name("signing.py").read_text(encoding="utf-8")
+    assert "subprocess" not in signing
     assert "os.system" not in source
     assert "os.spawn" not in source
     assert "os.exec" not in source
     assert "startfile" not in source
-    assert imported <= {"__future__", "argparse", "contextlib", "ctypes", "decimal", "http", "json", "os", "re",
+    assert imported <= {"__future__", "app", "argparse", "contextlib", "ctypes", "decimal", "http", "json", "os", "re",
                         "stat", "sys", "threading", "typing", "collections", "dataclasses", "pathlib"}  # fmt: skip
 
 

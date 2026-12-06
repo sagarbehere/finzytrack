@@ -68,9 +68,8 @@ def create_app(
     chosen = (
         *(product_routers() if routers is None else routers),
         *ops_routers(ops, strict=strict_ops),
-        mcp_router(
-            ops, strict=strict_ops, fresh=fresh_agents
-        ),  # S0232: `POST /mcp`, the agents' route (the agent token only)
+        # S0232: `POST /mcp`, the agents' route; S0248: freshness first, the answers signed (`callers`)
+        mcp_router(ops, callers, strict=strict_ops, fresh=fresh_agents),
     )
     for router in chosen:
         app.include_router(router, responses={"default": default})

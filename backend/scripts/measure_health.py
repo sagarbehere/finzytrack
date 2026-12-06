@@ -31,7 +31,9 @@ calls each phase made (`route_calls`). `--route-op sql` (S0228, BL-0365) makes t
 for about 94 ms when it was encoded on the event loop, S0106 verifier attack 10); the report names it (`route_op`).
 `--route-op mcp-sql` (S0232, BL-0384) makes them call the same query as an outside agent would: the sidecar starts
 with agents allowed (`agents.json` in its own temp app folder), and the threads read the agent token from its run file
-(`mcp.json`) and call the `query_sql` tool over `POST /mcp`, whose answer wraps every text cell (`app.mcp.encoding`).
+(`mcp.json`) and call the `query_sql` tool over `POST /mcp` through the signed exchange (S0248 round 1,
+`app.mcp.bridge.post_signed`: each call a hello and a call on a new connection), whose answer wraps every text cell
+(`app.mcp.encoding`).
 """
 
 from __future__ import annotations
@@ -56,6 +58,7 @@ from typing import cast
 
 from app.api.callers import TOKEN_HEADER
 from app.main import main as sidecar_main
+from app.mcp.bridge import post_signed
 from app.mirror.query import QueryRunner, UserSql
 from app.mirror.reader import Reader
 
@@ -225,19 +228,22 @@ def route_reads(port: int, token: str, key: str, threads: int, op: str = "errors
         try:
             while not stop.is_set():
                 began = time.perf_counter()
+                if op == "mcp-sql":  # S0248 round 1: the agent's signed exchange (`app.mcp.bridge.post_signed`)
+                    signed = post_signed(port, token, mcp_body(key).encode())
+                    latencies.append((time.perf_counter() - began) * 1000)
+                    if signed is None or not signed.endswith(b',"isError":false}}'):
+                        failures.append(0)
+                        return
+                    continue
                 if op == "sql":
                     headers = {TOKEN_HEADER: token, "Content-Type": "application/json"}
                     conn.request("POST", f"/api/w/{key}/ops/query.sql", body=SQL_BODY, headers=headers)
-                elif op == "mcp-sql":
-                    headers = {TOKEN_HEADER: token, "Content-Type": "application/json"}
-                    conn.request("POST", "/mcp", body=mcp_body(key), headers=headers)
                 else:
                     conn.request("GET", f"/api/w/{key}/ops/ledger.errors?limit=100", headers={TOKEN_HEADER: token})
                 response = conn.getresponse()
                 answer = response.read()
                 latencies.append((time.perf_counter() - began) * 1000)
-                refused = op == "mcp-sql" and not answer.endswith(b',"isError":false}}')  # a tool error is a 200 too
-                if response.status != 200 or refused:
+                if response.status != 200 or not answer:
                     failures.append(response.status)
                     return
         finally:

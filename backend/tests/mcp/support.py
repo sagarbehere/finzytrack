@@ -1,5 +1,7 @@
-"""An outside agent's client for the tests (S0232): JSON-RPC over `POST /mcp` with the agent token, in process
-(httpx's ASGI transport; no server, no socket, no real MCP client configured anywhere, INV-24).
+"""An outside agent's client for the tests (S0232): JSON-RPC over `POST /mcp`, in process (httpx's ASGI transport; no
+server, no socket, no real MCP client configured anywhere, INV-24). Since S0248 round 1 it speaks the signed exchange
+the bridge speaks (`app.mcp.signing`): a signed hello, then the call signed with both nonces; the answer it hands a test
+is the one whose signature held (`SignedResponse.content`), or the refusal as it came.
 """
 
 from __future__ import annotations
@@ -7,19 +9,43 @@ from __future__ import annotations
 import asyncio
 import json
 from collections.abc import Mapping
+from dataclasses import dataclass
 from typing import Any
 
 import httpx
 from fastapi import FastAPI
 
-from app.api.callers import CLIENT_HEADER, TOKEN_HEADER
+from app.api.callers import CLIENT_HEADER
+from app.mcp.signing import (
+    CHALLENGE_HEADER,
+    PROOF_HEADER,
+    call_headers,
+    check_proof,
+    hello_headers,
+    new_nonce,
+    open_answer,
+)
 from tests.api.support import AGENT_TOKEN, PORT
 
 MCP = "/mcp"
 
 
+@dataclass(frozen=True)
+class SignedResponse:
+    """A call's outcome: `status_code` 200 and `content` the answer whose signature held, or the refusal's status and
+    body as the gate or the route sent it (unsigned)."""
+
+    status_code: int
+    content: bytes
+
+    @property
+    def text(self) -> str:
+        return self.content.decode("utf-8", "replace")
+
+
 class Agent:
-    """Posts JSON-RPC messages to `/mcp` as an agent: our Host, the agent token and a claimed client name."""
+    """Posts JSON-RPC messages to `/mcp` as an agent: our Host, the signed exchange with the agent token, and a claimed
+    client name."""
 
     def __init__(self, app: FastAPI, *, token: str = AGENT_TOKEN, client: str | None = "tests-agent") -> None:
         self.app = app
@@ -27,16 +53,13 @@ class Agent:
         self.client = client
         self.next_id = 0
 
-    def post(self, body: bytes, headers: Mapping[str, str] | None = None) -> httpx.Response:
-        sent = {TOKEN_HEADER: self.token, "content-type": "application/json"}
-        if self.client is not None:
-            sent[CLIENT_HEADER] = self.client
-        sent.update(headers or {})
+    def post(self, body: bytes, headers: Mapping[str, str] | None = None) -> SignedResponse:
+        token = self.token.encode()
 
-        async def go() -> httpx.Response:
+        async def go() -> SignedResponse:
             transport = httpx.ASGITransport(app=self.app, raise_app_exceptions=True)
             async with httpx.AsyncClient(transport=transport, base_url=f"http://127.0.0.1:{PORT}") as c:
-                return await c.post(MCP, content=body, headers=sent)
+                return await exchange(c, token, body, self.client, headers)
 
         return asyncio.run(go())
 
@@ -64,6 +87,31 @@ class Agent:
         if arguments is not None:
             params["arguments"] = dict(arguments)
         return self.result("tools/call", params)
+
+
+async def exchange(
+    c: httpx.AsyncClient,
+    token: bytes,
+    body: bytes,
+    client: str | None = "tests-agent",
+    headers: Mapping[str, str] | None = None,
+) -> SignedResponse:
+    """One signed exchange on `c` (`app.mcp.signing`): the hello, then the call; the answer opened, or the refusal."""
+    nonce = new_nonce()
+    hello = await c.post(MCP, content=b"", headers=hello_headers(token, nonce))
+    challenge = check_proof(token, nonce, hello.headers.get(CHALLENGE_HEADER), hello.headers.get(PROOF_HEADER))
+    if hello.status_code != 200 or challenge is None:
+        return SignedResponse(hello.status_code, hello.content)
+    sent = {**call_headers(token, nonce, challenge, body), "content-type": "application/json"}
+    if client is not None:
+        sent[CLIENT_HEADER] = client
+    sent.update(headers or {})
+    answer = await c.post(MCP, content=body, headers=sent)
+    if answer.status_code != 200:
+        return SignedResponse(answer.status_code, answer.content)
+    opened = open_answer(token, nonce, challenge, answer.content)
+    assert opened is not None, "the answer's signature does not hold"
+    return SignedResponse(200, opened)
 
 
 def data_of(result: Mapping[str, Any]) -> Any:
