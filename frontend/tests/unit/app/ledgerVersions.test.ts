@@ -137,10 +137,10 @@ describe('[BL-0323] [CAP-DATA-EXTERNAL-EDIT] a newer ledger version reads the wo
 // is still read at once. Must not pass: one read per change of a burst; the later pages read again.
 describe('[CAP-ACT-PAGE] a first-page list waits for the burst to end, then reads its first page only', () => {
   // Pages as the paging adapter holds them: each with the generation it was read in (`ledgerVersion`). `gen` is the
-  // ledger's generation now; `hold` keeps the next read open until released; `fail` makes the reads fail.
+  // ledger's generation now; `hold` keeps the next read open until released; `failing` makes the reads fail.
   function pagedList(s: ReturnType<typeof setup>, gen = 1) {
     const reads: (string | null)[] = []
-    const ctl = { gen, gate: null as Promise<void> | null, fail: false }
+    const ctl = { gen, gate: null as Promise<void> | null, failing: false }
     const key = ['ws', A, 'ledger', '/api/w/{ws}/ops/changes.list', {}, {}, 'pages']
     const o = new InfiniteQueryObserver(s.client, {
       queryKey: key,
@@ -148,7 +148,7 @@ describe('[CAP-ACT-PAGE] a first-page list waits for the burst to end, then read
         reads.push(pageParam)
         const gen = ctl.gen
         if (ctl.gate !== null) await ctl.gate
-        if (ctl.fail) throw new Error('the read failed')
+        if (ctl.failing) throw new Error('the read failed')
         const n = pageParam === null ? 0 : Number(pageParam)
         return { items: [n], next: n < 4 ? String(n + 1) : null, ledgerVersion: ver(gen) }
       },
@@ -346,7 +346,7 @@ describe('[CAP-ACT-PAGE] a first-page list waits for the burst to end, then read
     await vi.advanceTimersByTimeAsync(10 * 60 * 1000)
     const ticket = ticketOf(s)
     s.versions.observe(ticket, ver(1) as never, null)
-    list.ctl.fail = true
+    list.ctl.failing = true
     s.versions.observe(ticket, ver(2) as never, null)
     await vi.advanceTimersByTimeAsync(1000)
     await vi.advanceTimersByTimeAsync(0)
