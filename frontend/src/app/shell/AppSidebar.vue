@@ -4,6 +4,7 @@
 // and the edge that resizes it by pointer or keyboard. The pages are one Tab stop with ↑/↓ between them (INV-33).
 // While the boot has not ended READY the menu is inactive: names only, no links (the board `BootInShell.dc.html`).
 import {
+  History,
   LayoutDashboard,
   List,
   Settings,
@@ -46,6 +47,7 @@ const ICONS: Record<PageId, LucideIcon> = {
   accounts: Wallet,
   budgets: Target,
   investments: TrendingUp,
+  activity: History,
   assistant: Sparkles,
   settings: Settings,
 }

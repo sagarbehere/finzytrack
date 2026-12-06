@@ -27,7 +27,9 @@ import type { ErrorSink } from './errors'
 
 declare module '@tanstack/vue-query' {
   interface Register {
-    queryMeta: { errors?: 'state' }
+    /** `errors: 'state'`: the query's error is shown by its page, never as a toast. `refresh: 'first-page'` (S0252; S-U2
+     * T6): a paged list read again only after a pause, and only its first page (`app/ledgerVersions.ts`). */
+    queryMeta: { errors?: 'state'; refresh?: 'first-page' }
     mutationMeta: { errors?: 'state' }
   }
 }

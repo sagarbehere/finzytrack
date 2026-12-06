@@ -7,7 +7,7 @@
 import type { Locator, Page } from '@playwright/test'
 
 import { checkA11y, expect, test } from './harness/fixtures'
-import { settled, shortcutKeys, type Keys } from './keys'
+import { activityRead, settled, shortcutKeys, type Keys } from './keys'
 
 /** The accessible name of the focused element, or its text, so the focus order reads as the user hears it. */
 async function focusedName(page: Page): Promise<string> {
@@ -100,9 +100,7 @@ test.describe('[INV-33] [CAP-UI-NAV] [CAP-UI-HISTORY-BUTTONS] [CAP-UI-SIDEBAR-RE
     await expect(nav(page).getByRole('link', { name: /Dashboards/ })).toHaveAttribute('aria-current', 'page')
   })
 
-  test('⌘1-⌘6, ⌘8 and ⌘, open every page (⌘7 is free: Query left, S0220); ⌘[ and ⌘] go back and forward', async ({
-    page,
-  }) => {
+  test('⌘1-⌘8 and ⌘, open every page (⌘7 is Activity, S0252); ⌘[ and ⌘] go back and forward', async ({ page }) => {
     const { mod } = await openShell(page)
     const pages: [string, string, string][] = [
       ['1', '/dashboard', 'Dashboards'],
@@ -111,19 +109,23 @@ test.describe('[INV-33] [CAP-UI-NAV] [CAP-UI-HISTORY-BUTTONS] [CAP-UI-SIDEBAR-RE
       ['4', '/accounts', 'Accounts'],
       ['5', '/budgets', 'Budgets'],
       ['6', '/investments', 'Investments'],
+      ['7', '/activity', 'Activity'],
       ['8', '/assistant', 'AI Assistant'],
       [',', '/settings', 'Settings'],
     ]
     for (const [key, path, title] of pages) {
+      // S0252: Activity's first reads answer before the next page (leaving at once would abort them)
+      const read = path === '/activity' ? activityRead(page) : null
       await page.keyboard.press(`${mod}+${key}`)
       await expect(page).toHaveURL(new RegExp(`${path}$`))
       await expect(page.getByRole('heading', { level: 1 })).toHaveText(title)
       await expect(page).toHaveTitle(`${title} - Finzytrack`)
+      await read
     }
     await page.keyboard.press(`${mod}+[`)
     await expect(page).toHaveURL(/\/assistant$/)
     await page.keyboard.press(`${mod}+[`)
-    await expect(page).toHaveURL(/\/investments$/)
+    await expect(page).toHaveURL(/\/activity$/)
     await page.keyboard.press(`${mod}+]`)
     await expect(page).toHaveURL(/\/assistant$/)
   })

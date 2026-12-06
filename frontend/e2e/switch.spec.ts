@@ -104,7 +104,7 @@ test.describe('[CAP-WS-SWITCH] [INV-33] the switch screens, keyboard only', () =
     await expect(list).toHaveCount(0)
     await expect(focused(page)).toHaveText('Stay in Personal')
     await page.keyboard.press('Escape')
-    await expect(nav(page).getByRole('link')).toHaveCount(8)
+    await expect(nav(page).getByRole('link')).toHaveCount(9)
     await expect(focused(page)).toHaveAttribute('aria-label', /^Workspace: Personal/)
     expect(presses).toEqual([{ path: '/api/switch/stay', body: null }])
   })
@@ -155,7 +155,7 @@ test.describe('[CAP-WS-SWITCH] [INV-33] the switch screens, keyboard only', () =
     await page.keyboard.press('Tab')
     await expect(focused(page)).toHaveText('Stay in Personal')
     await page.keyboard.press('Escape')
-    await expect(nav(page).getByRole('link')).toHaveCount(8)
+    await expect(nav(page).getByRole('link')).toHaveCount(9)
     await expect(focused(page)).toHaveAttribute('aria-label', /^Workspace: Personal/)
     expect(presses).toEqual([])
   })
@@ -183,7 +183,7 @@ test.describe('[CAP-WS-SWITCH] [INV-33] the switch screens, keyboard only', () =
     const presses: Press[] = []
     await serve(page, 'GET', '**/api/switch', [S.OPENED_KEPT], presses)
     await page.goto('/accounts')
-    await expect(nav(page).getByRole('link')).toHaveCount(8)
+    await expect(nav(page).getByRole('link')).toHaveCount(9)
     await expect(nav(page)).toContainText('Business')
     await expect(page.getByRole('status').filter({ hasText: S.OPENED_KEPT.end?.acted?.text ?? 'missing' })).toHaveCount(
       1,
@@ -325,7 +325,7 @@ test.describe('[CAP-WS-SWITCH] a real switch through the sidecar', () => {
     run,
   }) => {
     await page.goto('/accounts')
-    await expect(nav(page).getByRole('link')).toHaveCount(8)
+    await expect(nav(page).getByRole('link')).toHaveCount(9)
     const boot = (await (await request.get(`${run.backend}/api/boot`)).json()) as { data: BootData }
     const key = boot.data.workspace?.key
     expect(key, 'the boot names the open workspace by its registry key (S0195)').toMatch(/^[0-9a-f]{16}$/)
@@ -366,7 +366,7 @@ test.describe('[CAP-WS-SWITCH] a real switch through the sidecar', () => {
       /^(ASSESSING|CLOSING|RECOVERING|OPENING)$/,
     )
     expect(seen.at(-1)?.target?.key).toBe(key)
-    await expect(nav(page).getByRole('link')).toHaveCount(8)
+    await expect(nav(page).getByRole('link')).toHaveCount(9)
     await expect(focused(page)).toHaveText('Accounts') // the page's heading (the Keyboard board; V6)
     await expect(page.getByRole('button', { name: /^Workspace: workspace/ })).toBeVisible()
     await checkA11y(page)

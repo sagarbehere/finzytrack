@@ -120,4 +120,24 @@ describe('firstRowIndexes', () => {
     ])
     expect(firstRowIndexes(rows, [null, null, null])).toEqual([2, 4, 5])
   })
+
+  // BL-0427 (S0249 verifier F1; S0252): card mode draws no column header row and one row per block, so a card is
+  // numbered by its block, from 1. Must not pass: the fifth card read as "row 11" (lines counted, header row counted).
+  it('[BL-0427] in card mode, one row per block from 1, a group header counted where it is drawn', () => {
+    const rows = blocks([
+      { g: null, lines: 2 },
+      { g: null, lines: 3 },
+      { g: null, lines: 1 },
+      { g: null, lines: 2 },
+      { g: null, lines: 2 },
+    ])
+    expect(firstRowIndexes(rows, [null, null, null, null, null], true)).toEqual([1, 2, 3, 4, 5])
+    const grouped = blocks([
+      { g: 'added', lines: 2 },
+      { g: 'added', lines: 1 },
+      { g: 'changed', lines: 3 },
+    ])
+    // "Added" row 1, cards 2 and 3, "Changed" row 4, card 5
+    expect(firstRowIndexes(grouped, groupHeads(grouped, groupOf, NOUN).heads, true)).toEqual([2, 3, 5])
+  })
 })

@@ -349,6 +349,7 @@ describe("[BL-0396] the adapter's pure parts", () => {
     total: null,
     ledgerVersion: v1,
     restarted: false,
+    answer: { items, next_cursor: null, prev_cursor: null, total: null },
     ...o,
   })
   const it2 = (id: string, hash = 'h') => ({ id, content_hash: hash })

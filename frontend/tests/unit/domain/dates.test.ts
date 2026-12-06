@@ -9,8 +9,10 @@ import { parseCivilDate, type CivilDate } from '../../../src/domain/brands'
 import {
   formatPreset,
   intersectRanges,
+  localMinute,
   parsePreset,
   presetRange,
+  rangeInstants,
   rangeText,
   todayIn,
   yearQuarterRange,
@@ -129,5 +131,52 @@ describe('the range text beside the period', () => {
     expect(rangeText({ from: d('2026-01-01'), to: null })).toBe('From 2026-01-01')
     expect(rangeText({ from: null, to: d('2026-03-31') })).toBe('Until 2026-03-31')
     expect(rangeText({ from: null, to: null })).toBe('All dates')
+  })
+})
+
+// S0252 (S-U2 Part A "Filter bar"): the Activity page turns the chosen days, in the computer's zone, into the trail's
+// instants; and shows a change's instant to the minute in that zone (ADR-0023).
+describe("rangeInstants: civil days to the trail's instants (S0252)", () => {
+  it("a day runs from its start in the zone to the next day's start, as UTC instants", () => {
+    const r = rangeInstants({ from: d('2026-12-01'), to: d('2026-12-31') }, 'Europe/Berlin')
+    expect(r).toEqual({ since: '2026-11-30T23:00:00Z', until: '2026-12-31T23:00:00Z' })
+  })
+  it('must not pass: a UTC day (the zone east of UTC starts its day hours earlier)', () => {
+    const r = rangeInstants({ from: d('2026-12-02'), to: d('2026-12-02') }, 'Asia/Kolkata')
+    expect(r).toEqual({ since: '2026-12-01T18:30:00Z', until: '2026-12-02T18:30:00Z' })
+    expect(r.since).not.toBe('2026-12-02T00:00:00Z')
+  })
+  it('a day across a DST change keeps its own hours (23 in spring, 25 in autumn)', () => {
+    // Berlin: 2026-03-29 is 23 hours long, 2026-10-25 is 25
+    expect(rangeInstants({ from: d('2026-03-29'), to: d('2026-03-29') }, 'Europe/Berlin')).toEqual({
+      since: '2026-03-28T23:00:00Z',
+      until: '2026-03-29T22:00:00Z',
+    })
+    expect(rangeInstants({ from: d('2026-10-25'), to: d('2026-10-25') }, 'Europe/Berlin')).toEqual({
+      since: '2026-10-24T22:00:00Z',
+      until: '2026-10-25T23:00:00Z',
+    })
+  })
+  it('a zone that skips midnight starts the day at its first time', () => {
+    // America/Santiago: 2026-09-06 begins at 01:00 (00:00 does not exist)
+    expect(rangeInstants({ from: d('2026-09-06'), to: null }, 'America/Santiago').since).toBe('2026-09-06T04:00:00Z')
+  })
+  it('an open side is null', () => {
+    expect(rangeInstants({ from: null, to: null }, 'UTC')).toEqual({ since: null, until: null })
+    expect(rangeInstants({ from: null, to: d('2026-12-31') }, 'UTC')).toEqual({
+      since: null,
+      until: '2027-01-01T00:00:00Z',
+    })
+  })
+})
+
+describe('localMinute: an instant as the app shows a time (S0252)', () => {
+  it("the zone's date and time to the minute", () => {
+    expect(localMinute('2026-12-02T13:32:59.999999Z', 'Europe/Berlin')).toBe('2026-12-02 14:32')
+    expect(localMinute('2026-12-31T23:30:00+00:00', 'Asia/Kolkata')).toBe('2027-01-01 05:00')
+  })
+  it('is null for a text that is no instant', () => {
+    expect(localMinute('2026-12-02T13:32', 'UTC')).toBeNull()
+    expect(localMinute('soon', 'UTC')).toBeNull()
   })
 })

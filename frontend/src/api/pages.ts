@@ -46,10 +46,13 @@ interface CursorPage<T> {
   readonly total: number | null
 }
 
-/** A page as the adapter holds it: the answer, its generation, and whether it was read through a restart. */
+/** A page as the adapter holds it: the answer, its generation, and whether it was read through a restart. `answer` is
+ * the whole page as the server sent it, with the fields an operation adds beside the four (S0252: `changes.list`'s
+ * `set_aside` and `clients`). */
 export interface HeldPage<T> extends CursorPage<T> {
   readonly ledgerVersion: LedgerVersion | null
   readonly restarted: boolean
+  readonly answer: CursorPage<T>
 }
 
 /** A path of the contract whose GET answers a page and takes a cursor. */
@@ -68,6 +71,13 @@ type ItemOf<P extends PagedPath> = paths[P] extends {
   get: { responses: { 200: { content: { 'application/json': { data: CursorPage<infer T> } } } } }
 }
   ? T
+  : never
+
+/** The whole page a list operation answers, with its own fields beside the four (S0252). */
+type PageOf<P extends PagedPath> = paths[P] extends {
+  get: { responses: { 200: { content: { 'application/json': { data: infer D } } } } }
+}
+  ? D
   : never
 
 /** The state of one end of the loaded pages. */
@@ -163,7 +173,15 @@ export async function readPage<T>(
     restarted = true
   }
   const { items, next_cursor, prev_cursor, total } = answer.data
-  return { items, next_cursor, prev_cursor, total, ledgerVersion: answer.meta.ledger_version, restarted }
+  return {
+    items,
+    next_cursor,
+    prev_cursor,
+    total,
+    ledgerVersion: answer.meta.ledger_version,
+    restarted,
+    answer: answer.data,
+  }
 }
 
 // --- The composable -----------------------------------------------------------------------------------------------
@@ -172,9 +190,15 @@ export interface CursorPagesOptions<T> {
   readonly key: (item: T) => string
   /** A smaller bound than the app's, for this list only (the gallery's paged page: pages leave within a short scroll). */
   readonly maxPages?: number
+  /** `first-page` (S0252; S-U2 T6): at a new ledger version only the first page is read again, after a pause
+   * (`app/ledgerVersions.ts`); by default every held page is read again at once. */
+  readonly refresh?: 'first-page'
 }
 
-export interface CursorPages<T> {
+export interface CursorPages<T, D = CursorPage<T>> {
+  /** The held pages as the server answered them, in order (S0252: a page's own fields, such as `changes.list`'s
+   * `set_aside`), or undefined before the first answer. */
+  readonly answers: ComputedRef<readonly D[] | undefined>
   /** The held pages' items, in order (a row seen twice after a restart drawn once). */
   readonly items: ComputedRef<readonly T[] | undefined>
   /** How many items the read matches (the list's `total`), or null. */
@@ -202,7 +226,7 @@ export function useCursorPages<P extends PagedPath>(
   path: P,
   params: MaybeRefOrGetter<ReadParams<P>>,
   options: CursorPagesOptions<ItemOf<P>>,
-): CursorPages<ItemOf<P>> {
+): CursorPages<ItemOf<P>, PageOf<P>> {
   type T = ItemOf<P>
   const app = inject(boundKey, DEFAULT_MAX_LIST_PAGES)
   const maxPages = options.maxPages === undefined ? app : Math.min(app, checked(options.maxPages))
@@ -228,7 +252,7 @@ export function useCursorPages<P extends PagedPath>(
         getPreviousPageParam: (first: HeldPage<T>) => first.prev_cursor ?? undefined,
         maxPages,
         placeholderData: keepPreviousData,
-        meta: { errors: 'state' as const },
+        meta: { errors: 'state' as const, ...(options.refresh === undefined ? {} : { refresh: options.refresh }) },
       }
     }),
   )
@@ -295,7 +319,8 @@ export function useCursorPages<P extends PagedPath>(
       if (!result.isFetching.value) void result.fetchPreviousPage()
     },
   }))
-  return { items, total, ledgerVersion, query, paging, queryKey: key }
+  const answers = computed(() => pages.value?.map((p) => p.answer as PageOf<P>))
+  return { answers, items, total, ledgerVersion, query, paging, queryKey: key }
 }
 
 function newer(a: LedgerVersion, b: LedgerVersion | null): boolean {

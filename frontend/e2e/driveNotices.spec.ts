@@ -81,7 +81,7 @@ async function oneLoadError(page: Page): Promise<void> {
 const bandLines = (page: Page) => page.locator('[role="status"]:not(main [role="status"])')
 
 const notice = (page: Page, title: string) => page.getByRole('status').filter({ hasText: title })
-const active = (page: Page) => expect(page.getByRole('navigation', { name: 'Main' }).getByRole('link')).toHaveCount(8)
+const active = (page: Page) => expect(page.getByRole('navigation', { name: 'Main' }).getByRole('link')).toHaveCount(9)
 
 async function switchToBusiness(page: Page): Promise<void> {
   const { mod } = await shortcutKeys(page)

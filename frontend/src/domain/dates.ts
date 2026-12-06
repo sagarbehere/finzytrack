@@ -128,3 +128,30 @@ export function rangeText(range: DateRange): string {
   if (range.to !== null) return `Until ${range.to}`
   return 'All dates'
 }
+
+/** The instants a range of civil days covers in `timeZone` (S0252; S-U2 Part A "Filter bar": "the window turns the chosen
+ * days, in the computer's time zone, into the trail's instants"): `since` the first day's start (inclusive), `until` the
+ * start of the day after the last (exclusive), each as a UTC instant (`…Z`); null on an open side. A day's start is
+ * Temporal's (a zone that skips midnight starts the day at the first time it has), so a day across a DST change keeps
+ * its 23 or 25 hours. Throws for a time zone Temporal does not know. */
+export function rangeInstants(range: DateRange, timeZone: string): { since: string | null; until: string | null } {
+  const start = (d: Temporal.PlainDate) => d.toZonedDateTime({ timeZone }).toInstant().toString()
+  return {
+    since: range.from === null ? null : start(plain(range.from)),
+    until: range.to === null ? null : start(plain(range.to).add({ days: 1 })),
+  }
+}
+
+/** An instant as the app shows a time (ADR-0023; S-U2 Part A "Dates and times"): `2026-12-02 14:32` in `timeZone`; null
+ * for a text that is not an instant with an offset. */
+export function localMinute(instant: string, timeZone: string): string | null {
+  let at: Temporal.Instant
+  try {
+    at = Temporal.Instant.from(instant)
+  } catch {
+    return null
+  }
+  const t = at.toZonedDateTimeISO(timeZone)
+  const two = (n: number) => String(n).padStart(2, '0')
+  return `${t.toPlainDate().toString()} ${two(t.hour)}:${two(t.minute)}`
+}

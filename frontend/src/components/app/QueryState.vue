@@ -14,6 +14,8 @@
 //   the stale strip and ErrorState and, in every other state, draws its `#table` slot instead of its own card; the
 //   DataTable takes the same view (`state`) and draws skeleton rows under its sticky header, the empty message, "Still
 //   working…" and the bar in its own card.
+// - S0252: `errorAction` gives a page's own next step for a first read's error (the Activity page's "Set aside damaged
+//   records…" for `TRAIL_RECORDS_DAMAGED`), drawn by ErrorState as its primary button; a press emits `errorAction`.
 // Keyboard (INV-33): nothing here takes focus by itself. Try again in the error moves focus to the page's heading
 // (`h1` of the enclosing `main`, `tabindex="-1"`) while it reads, and back to Try again if it fails again.
 import { TriangleAlert } from '@lucide/vue'
@@ -23,7 +25,7 @@ import { Button } from '../ui/button'
 import { clockTime } from './clockTime'
 import { useCopyDiagnostics } from './diagnostics'
 import DiagnosticsText from './DiagnosticsText.vue'
-import { afterMessage, DATA_SAFE } from './errorFacts'
+import { afterMessage, DATA_SAFE, type ErrorFacts } from './errorFacts'
 import ErrorState from './ErrorState.vue'
 import { STILL_WORKING } from './timing'
 import type { QueryStateView } from './useQueryState'
@@ -41,9 +43,14 @@ const props = withDefaults(
     heading?: (() => HTMLElement | null) | null
     /** The DataTable is the content (its `#table` slot): QueryState draws the stale strip and the error only. */
     table?: boolean
+    /** A page's own next step for a first read's error, or null (S0252). */
+    errorAction?: ((facts: ErrorFacts) => string | null) | null
+    /** That step is under way. */
+    errorActionBusy?: boolean
   }>(),
-  { rows: 5, heading: null, table: false },
+  { rows: 5, heading: null, table: false, errorAction: null, errorActionBusy: false },
 )
+const emit = defineEmits<{ errorAction: [facts: ErrorFacts] }>()
 defineSlots<{
   head(): unknown
   empty(): unknown
@@ -125,7 +132,10 @@ watch(
       :error="props.state.error.value.facts"
       :at="props.state.error.value.at"
       :busy="props.state.fetching.value"
+      :action="props.errorAction?.(props.state.error.value.facts) ?? null"
+      :action-busy="props.errorActionBusy"
       @retry="retryFromError"
+      @action="emit('errorAction', props.state.error.value.facts)"
     />
     <slot v-else-if="props.table" name="table" />
     <div

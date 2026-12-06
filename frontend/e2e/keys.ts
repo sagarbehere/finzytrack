@@ -48,3 +48,13 @@ export async function settled(page: Page): Promise<void> {
     }
   })
 }
+
+/** The Activity page's own first reads (S0252): its list and the account field's accounts. Call it before the key that
+ * opens the page and await it before leaving: a flow that leaves at once would abort them, which the harness counts as
+ * failed requests. */
+export function activityRead(page: Page): Promise<unknown> {
+  return Promise.all([
+    page.waitForResponse((r) => r.url().includes('/ops/changes.list')),
+    page.waitForResponse((r) => r.url().includes('/ops/accounts.list')),
+  ])
+}

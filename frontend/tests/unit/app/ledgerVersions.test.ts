@@ -2,8 +2,8 @@
 // an answer names a newer ledger version, every ledger query of that workspace is invalidated once: those on screen
 // are read again (joining a read already running, never cancelling it), the others are read when next shown; the
 // query that brought the news is not read again; app queries and another workspace's queries are left alone.
-import { QueryObserver } from '@tanstack/vue-query'
-import { afterEach, describe, expect, it } from 'vitest'
+import { InfiniteQueryObserver, QueryObserver } from '@tanstack/vue-query'
+import { afterEach, describe, expect, it, vi } from 'vitest'
 
 import { createApi, readQuery } from '../../../src/api/client'
 import { createErrorSink } from '../../../src/app/errors'
@@ -128,5 +128,98 @@ describe('[BL-0323] [CAP-DATA-EXTERNAL-EDIT] a newer ledger version reads the wo
     await settle()
     expect(s.counts.get('/api/w/aaaaaaaaaaaaaaaa/ops/ledger.errors?limit=1')).toBe(2) // the held read, not sent again
     expect(s.aborted).toEqual([])
+  })
+})
+
+// S0252 (S-U2 B.4, technical review T6): a list that declares `meta: { refresh: 'first-page' }` (the Activity list, whose
+// every read scans the whole trail) is not read at each new version: after a 1 s trailing pause with no further change,
+// only its first page is read again, and its later pages are dropped (read again on scroll). Every other ledger query
+// is still read at once. Must not pass: one read per change of a burst; the later pages read again.
+describe('[CAP-ACT-PAGE] a first-page list waits for the burst to end, then reads its first page only', () => {
+  function pagedList(s: ReturnType<typeof setup>) {
+    const reads: (string | null)[] = []
+    const key = ['ws', A, 'ledger', '/api/w/{ws}/ops/changes.list', {}, {}, 'pages']
+    const o = new InfiniteQueryObserver(s.client, {
+      queryKey: key,
+      queryFn: ({ pageParam }: { pageParam: string | null }) => {
+        reads.push(pageParam)
+        const n = pageParam === null ? 0 : Number(pageParam)
+        return Promise.resolve({ items: [n], next: n < 4 ? String(n + 1) : null })
+      },
+      initialPageParam: null as string | null,
+      getNextPageParam: (last: { next: string | null }) => last.next ?? undefined,
+      meta: { refresh: 'first-page' },
+    })
+    unsubscribe.push(o.subscribe(() => undefined))
+    return { o, reads, key }
+  }
+  const pagesOf = (s: ReturnType<typeof setup>, key: readonly unknown[]) =>
+    s.client.getQueryData<{ pages: unknown[] }>(key)?.pages.length
+
+  afterEach(() => {
+    vi.useRealTimers()
+  })
+
+  it('a burst of 20 new versions gives one read, of the first page, 1 s after the last', async () => {
+    vi.useFakeTimers()
+    const s = setup()
+    const list = pagedList(s)
+    const other = readQuery(s.api, '/api/w/{ws}/ops/ledger.errors', { path: { ws: A }, query: { limit: 1 } })
+    s.watch(other)
+    await vi.advanceTimersByTimeAsync(0)
+    await list.o.fetchNextPage()
+    await list.o.fetchNextPage()
+    expect(pagesOf(s, list.key)).toBe(3)
+    list.reads.splice(0)
+    const ticket = s.versions.begin(A)
+    if (ticket === null) throw new Error('no ticket')
+    s.versions.observe(ticket, ver(1) as never, null)
+    for (let n = 2; n <= 21; n += 1) {
+      await vi.advanceTimersByTimeAsync(300)
+      s.versions.observe(ticket, ver(n) as never, null)
+    }
+    // the other ledger query was read at each new version; the list not yet
+    expect(s.counts.get('/api/w/aaaaaaaaaaaaaaaa/ops/ledger.errors?limit=1')).toBeGreaterThan(1)
+    expect(list.reads).toEqual([])
+    await vi.advanceTimersByTimeAsync(999)
+    expect(list.reads).toEqual([])
+    await vi.advanceTimersByTimeAsync(1)
+    await vi.advanceTimersByTimeAsync(0)
+    expect(list.reads).toEqual([null])
+    expect(pagesOf(s, list.key)).toBe(1)
+  })
+
+  it('a list not on screen is trimmed to its first page and read when shown again', async () => {
+    vi.useFakeTimers()
+    const s = setup()
+    const list = pagedList(s)
+    await vi.advanceTimersByTimeAsync(0)
+    await list.o.fetchNextPage()
+    unsubscribe.splice(0).forEach((u) => {
+      u()
+    })
+    list.reads.splice(0)
+    const ticket = s.versions.begin(A)
+    if (ticket === null) throw new Error('no ticket')
+    s.versions.observe(ticket, ver(1) as never, null)
+    s.versions.observe(ticket, ver(2) as never, null)
+    await vi.advanceTimersByTimeAsync(1000)
+    expect(list.reads).toEqual([])
+    expect(pagesOf(s, list.key)).toBe(1)
+    expect(s.client.getQueryState(list.key)?.isInvalidated).toBe(true)
+  })
+
+  it('a new open of the workspace trims and reads it at once (nothing is shown from an earlier open)', async () => {
+    vi.useFakeTimers()
+    const s = setup()
+    const list = pagedList(s)
+    await vi.advanceTimersByTimeAsync(0)
+    await list.o.fetchNextPage()
+    list.reads.splice(0)
+    s.versions.setOpen(B)
+    s.versions.setOpen(A)
+    await vi.advanceTimersByTimeAsync(0)
+    expect(list.reads).toEqual([null])
+    expect(pagesOf(s, list.key)).toBe(1)
   })
 })

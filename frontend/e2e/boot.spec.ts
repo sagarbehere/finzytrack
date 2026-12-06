@@ -74,7 +74,7 @@ async function allDrawnIn(page: Page, selector: string, token: string): Promise<
 test.describe('[CAP-DATA-BOOT] boot states inside the shell', () => {
   test('the harness workspace boots READY through the real sidecar and the shell is active', async ({ page }) => {
     await page.goto('/accounts')
-    await expect(nav(page).getByRole('link')).toHaveCount(8)
+    await expect(nav(page).getByRole('link')).toHaveCount(9)
     const { hint } = await shortcutKeys(page)
     await expect(page.getByRole('button', { name: `Workspace: workspace (${hint('O')})` })).toBeVisible()
     await expect(page.getByRole('heading', { level: 1 })).toHaveText('Accounts')
@@ -99,7 +99,7 @@ test.describe('[CAP-DATA-BOOT] boot states inside the shell', () => {
     await expect(page).toHaveTitle(await alert.getByRole('heading', { level: 1 }).innerText())
     await checkA11y(page)
     await alert.getByRole('button', { name: 'Try again' }).press('Enter')
-    await expect(nav(page).getByRole('link')).toHaveCount(8)
+    await expect(nav(page).getByRole('link')).toHaveCount(9)
     // The deliberate 503 is the harness's recorded problem (its HTTP error and the console's failed load); no other.
     expect(problems.filter((p) => !p.includes('/api/boot') && !p.includes('503'))).toEqual([])
     problems.length = 0
@@ -112,7 +112,7 @@ test.describe('[CAP-DATA-BOOT] boot states inside the shell', () => {
     await expect(status.getByRole('heading', { level: 1 })).toHaveText('Checking for unfinished saves…')
     await expect(nav(page).getByRole('link')).toHaveCount(0)
     await checkA11y(page)
-    await expect(nav(page).getByRole('link')).toHaveCount(8)
+    await expect(nav(page).getByRole('link')).toHaveCount(9)
     await expect(page.getByRole('heading', { level: 1 })).toHaveText('Accounts')
     const after = served.count()
     expect(after).toBe(3)
@@ -129,7 +129,7 @@ test.describe('[CAP-DATA-BOOT] boot states inside the shell', () => {
     await expect(status.getByRole('heading', { level: 1 })).toHaveText('Opening Personal…')
     await expect(nav(page).getByRole('link')).toHaveCount(0)
     await checkA11y(page)
-    await expect(nav(page).getByRole('link')).toHaveCount(8)
+    await expect(nav(page).getByRole('link')).toHaveCount(9)
     expect(served.count()).toBe(3)
     const notice = page.getByRole('status').filter({ hasText: 'Finzytrack undid an interrupted save in Personal.' })
     await expect(notice).toHaveCount(1)
@@ -170,7 +170,7 @@ test.describe('[CAP-DATA-BOOT] boot states inside the shell', () => {
       await expect(nav(page).getByRole('link')).toHaveCount(0)
       // Every inactive item, Settings included, is drawn in muted-foreground (visual-language §5; S0175 verifier F1,
       // F2; S0196, BL-0334: light here, dark below), and the window title names the screen (F7).
-      await expect(nav(page).locator('[aria-disabled="true"]')).toHaveCount(8)
+      await expect(nav(page).locator('[aria-disabled="true"]')).toHaveCount(9)
       expect(await allDrawnIn(page, 'nav [aria-disabled="true"]', 'muted-foreground')).toBe(true)
       await expect(page).toHaveTitle(await page.getByRole('heading', { level: 1 }).innerText())
       await expect(page.getByRole('combobox', { name: `Search (${hint('K')})` })).toBeDisabled()

@@ -28,3 +28,8 @@ export type LedgerErrorItem = Schemas['LedgerErrorItem']
 export type AccountItem = Schemas['AccountItem']
 /** The answer of `GET /api/app/agents` and of its POST: "Allow AI agents" and Claude Desktop's config (S0248). */
 export type AgentsData = Schemas['AgentsData']
+/** A row of `GET /api/w/{ws}/ops/changes.list` (S0240, S0251; S0252: the Activity page): a change, or an outside row. */
+export type ActivityRow = Schemas['ActivityRow']
+export type ListedChange = Schemas['ListedChange']
+export type ChangeParty = Schemas['Party']
+export type OutsideChange = Schemas['OutsideChange']

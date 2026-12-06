@@ -1,13 +1,13 @@
 // [CAP-UI-ROUTER] [CAP-UI-NAV] [ADR-0018] [BL-0102] [INV-33] The workspace routes in the built app, keyboard only
 // (S0220; design/specs/verticals/A-transactions.md Part B, B.1.3): a v0.3 path is rehomed under the open workspace
-// with its query; Query has left the sidebar and ⌘7 does nothing; a page address naming another workspace never
+// with its query; Query has left the sidebar and ⌘7 opens Activity (S0252); a page address naming another workspace never
 // shows the open workspace's page, sends no request for that workspace, and Tab and Enter reach the open workspace's
 // page. Whether a move to another workspace's address asks about unsaved edits is tested in the real shell harness
 // (tests/unit/app/shell/workspaceRoutes.test.ts): no page of the built app holds edits yet.
 import type { Page } from '@playwright/test'
 
 import { checkA11y, expect, test } from './harness/fixtures'
-import { shortcutKeys } from './keys'
+import { activityRead, shortcutKeys } from './keys'
 
 const nav = (page: Page) => page.getByRole('navigation', { name: 'Main' })
 const KEY = /\/w\/([0-9a-f]{16})\//
@@ -26,15 +26,17 @@ test.describe('[ADR-0018] [CAP-UI-ROUTER] the workspace routes, keyboard only', 
     expect(new URL(page.url()).search).toBe('?search=rent')
   })
 
-  test('/analyze opens Dashboards; Query is not in the sidebar and ⌘7 does nothing', async ({ page }) => {
+  test('/analyze opens Dashboards; Query is not in the sidebar and ⌘7 opens Activity (S0252)', async ({ page }) => {
     await page.goto('/analyze')
     await expect(page.getByRole('heading', { level: 1 })).toHaveText('Dashboards')
     await expect(page).toHaveURL(/\/w\/[0-9a-f]{16}\/dashboard$/)
-    await expect(nav(page).getByRole('link')).toHaveCount(8)
+    await expect(nav(page).getByRole('link')).toHaveCount(9)
     await expect(nav(page).getByRole('link', { name: /Query/ })).toHaveCount(0)
     const { mod } = await shortcutKeys(page)
+    const read = activityRead(page)
     await page.keyboard.press(`${mod}+7`)
-    await expect(page).toHaveURL(/\/dashboard$/)
+    await expect(page).toHaveURL(/\/w\/[0-9a-f]{16}\/activity$/)
+    await read
     await page.keyboard.press(`${mod}+4`)
     await expect(page).toHaveURL(/\/w\/[0-9a-f]{16}\/accounts$/)
   })

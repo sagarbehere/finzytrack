@@ -1,12 +1,20 @@
 // The shell's pages (CAP-UI-NAV; S0175): v0.3's areas in its order and with its paths, then Settings, pinned at the
 // bottom of the sidebar. Each page lives at `/w/<workspace key><path>` (ADR-0018, S0220; `app/routes.ts`); a v0.3 path
 // such as `/accounts?search=` is rehomed to the open workspace. Query is gone (ADR-0072 cut its screen; visual-language
-// §5, S0220): ⌘7 is free until Activity takes it (S-U2). Each has its shortcut key
+// §5, S0220): Activity takes its ⌘7 (S0252; S-U2 Part A "The Activity page"). Each has its shortcut key
 // (⌘ or Ctrl with it; the board `ShellChosen.dc.html`). The pages' content is each vertical's later slice; here they
 // are empty page templates.
 
 export type PageId =
-  'dashboards' | 'import' | 'transactions' | 'accounts' | 'budgets' | 'investments' | 'assistant' | 'settings'
+  | 'dashboards'
+  | 'import'
+  | 'transactions'
+  | 'accounts'
+  | 'budgets'
+  | 'investments'
+  | 'activity'
+  | 'assistant'
+  | 'settings'
 
 export interface Page {
   readonly id: PageId
@@ -56,6 +64,14 @@ export const PAGES: readonly Page[] = [
     path: '/investments',
     key: '6',
     description: 'Record buys, sales, dividends and other investment activity, and manage prices',
+  },
+  {
+    // S0252: the design's helper line without "each with Undo" until Undo exists (U2-10; S0252, Decisions)
+    id: 'activity',
+    label: 'Activity',
+    path: '/activity',
+    key: '7',
+    description: 'Every change Finzytrack saved, newest first',
   },
   {
     id: 'assistant',
