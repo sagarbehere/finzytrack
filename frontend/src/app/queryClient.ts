@@ -37,16 +37,21 @@ export interface CacheBounds {
   gcTimeMs: number
   /** The most queries kept; above it the oldest unobserved ones are dropped. */
   maxQueries: number
+  /** The most pages one paged list holds (S0226; `api/pages.ts`): reading on drops the pages at the other end. */
+  maxListPages: number
 }
 
-export const DESKTOP_CACHE_BOUNDS: CacheBounds = { gcTimeMs: 5 * 60_000, maxQueries: 500 }
+/** 10 pages of 100 transactions: 1,000 transactions held per list (A-transactions.md B.1.3, T5). */
+export const DESKTOP_CACHE_BOUNDS: CacheBounds = { gcTimeMs: 5 * 60_000, maxQueries: 500, maxListPages: 10 }
 
 export function createAppQueryClient(bounds: CacheBounds, sink: ErrorSink): QueryClient {
-  const { gcTimeMs, maxQueries } = bounds
+  const { gcTimeMs, maxQueries, maxListPages } = bounds
   if (!Number.isSafeInteger(gcTimeMs) || gcTimeMs < 0)
     throw new Error(`gcTimeMs must be a finite time, not ${String(gcTimeMs)}`)
   if (!Number.isSafeInteger(maxQueries) || maxQueries < 1)
     throw new Error(`maxQueries must be a positive whole number, not ${String(maxQueries)}`)
+  if (!Number.isSafeInteger(maxListPages) || maxListPages < 1)
+    throw new Error(`maxListPages must be a positive whole number, not ${String(maxListPages)}`)
 
   const shown = (error: unknown, meta: { errors?: 'state' } | undefined) =>
     !(error instanceof CancelledError) && meta?.errors !== 'state'

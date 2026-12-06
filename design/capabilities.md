@@ -4,7 +4,7 @@
 
 Every user-visible capability of Finzytrack, with its status: `planned`, `partial`, `built`, `cut` (absent on purpose) or `deferred` (not in v0.4.0), and what it writes: `ledger`, `config` (files that are not ledger files) or `none` (BL-0049). This page is the index; each row's full description, what changes in v0.4, where it lived in v0.3, its doc page, backlog items, ADRs, code and tests are in `design/capabilities.toml` (search for the ID). Edit the `.toml`, then run `python3 scripts/gen_capabilities.py`. Rules: `design/process/PROCESS.md` ("Project memory").
 
-**Totals:** built 7, cut 22, deferred 26, partial 16, planned 275; 346 rows; release-blocking 296; writes: config 65, ledger 94, none 187.
+**Totals:** built 7, cut 22, deferred 26, partial 17, planned 274; 346 rows; release-blocking 296; writes: config 65, ledger 94, none 187.
 
 ## Setup and workspaces
 
@@ -472,7 +472,7 @@ Every user-visible capability of Finzytrack, with its status: `planned`, `partia
 | CAP-UI-INCLUDE-SCHEDULED | "Include scheduled" toggle: current balances and net worth exclude future-dated entries unless asked | new | planned | M4 | yes | none |
 | CAP-UI-CONFIRM | Confirmation dialogs | change | built | M2 | yes | none |
 | CAP-UI-UNSAVED-GUARD | Unsaved-change guards (five versions with different coverage) | change | built | M2 | yes | none |
-| CAP-UI-PICKERS | Account and commodity dropdowns (about 19 implementations, free text accepted) | change | planned | M4 | yes | none |
+| CAP-UI-PICKERS | Account and commodity dropdowns (about 19 implementations, free text accepted) | change | partial | M4 | yes | none |
 | CAP-UI-A11Y | Accessible names, linked labels and errors, tab semantics, keyboard alternatives to mouse-only… | change | partial | M2 | yes | none |
 | CAP-UI-ROUTER | Per-route scroll restoration of the main pane | keep | partial | M2 | yes | none |
 | CAP-APP-OFFLINE | Everything works offline except prices, AI, IMAP and the update check | new | planned | M10 | yes | none |

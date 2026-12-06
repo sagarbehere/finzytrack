@@ -139,6 +139,11 @@ GENERATORS: dict[str, tuple[list[str], list[str]]] = {
         ["node", "frontend/scripts/gen-api-extras.mjs", "--stdout", "decode"],
         ["contracts/openapi.json", "frontend/scripts/gen-api-extras.mjs"],
     ),
+    # Its query parameters' limits: what a page leaves out instead of sending (S0227 fix round 1, verifier V6).
+    "frontend/src/api/generated/limits.gen.ts": (
+        ["node", "frontend/scripts/gen-api-extras.mjs", "--stdout", "limits"],
+        ["contracts/openapi.json", "frontend/scripts/gen-api-extras.mjs"],
+    ),
 }
 MARK = "GENERATED"
 

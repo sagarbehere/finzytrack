@@ -32,16 +32,47 @@ export interface TableColumn<B, L> {
   /** What the cell's plain text is, for ⌘C: `number` (an amount, a count: written as the plain decimal, a leading
    * `-` kept) or `text` (ledger text: a payee, an account; a spreadsheet must never read it as a formula). */
   readonly kind: 'text' | 'number'
-  /** Widths in CSS px: the starting width and the narrowest it may be (resize: S0225). */
+  /** Widths in CSS px: the starting width and the narrowest it may be (a drag or ⌥← never goes below it; S0225). */
   readonly width: { readonly initial: number; readonly min: number }
   readonly align?: 'start' | 'end'
-  /** Stays at the left edge when the table scrolls sideways (`position: sticky`). Pinned columns come first. */
+  /** Stays at the left edge when the table scrolls sideways (`position: sticky`). Pinned columns come first and keep
+   * their place (the column menu reorders only the others). */
   readonly pinned?: boolean
+  /** False: always shown, marked "always" in the column menu (S0225). Default true. */
+  readonly hideable?: boolean
+  /** Hidden until the user shows it in the column menu (v0.3's Flag, Memo; S0225). Default false. */
+  readonly hidden?: boolean
+  /** False: no grip on its header and no width keys (S0225). Default true. */
+  readonly resizable?: boolean
+  /** The server's sort key for this column (`date`, `amount`, `payee`; shared-layer §5 SQ5): its header sorts the table
+   * when the table has `onSort` (S0237). The table never sorts its blocks itself. */
+  readonly sortKey?: string
+  /** Cell mode only (S0237): the cell can be edited. `text` is the plain text editor over the value it gives; lane A
+   * adds its own editors (DateField, MoneyInput, the posting editor) to this union. */
+  readonly editor?: TextEditor<B, L>
   /** Draws the cell: gets `CellProps`. */
   readonly cell: Component
   /** The cell's plain text for ⌘C (amounts as plain decimals, `-`, no grouping). */
   copyText(block: B, line: L | undefined): string
 }
+
+/** The plain text editor (S0237): the cell's text to edit, given back as text through `onCommit` (never parsed here). */
+interface TextEditor<B, L> {
+  readonly kind: 'text'
+  value(block: B, line: L | undefined): string
+}
+
+/** A kept edit (S0237; B.1.4 `onCommit`): the cell's block, its line (null in a block column) and column, and the text
+ * the user left in the editor. Sent only when the text changed. */
+export interface CellEdit {
+  readonly blockId: string
+  readonly line: number | null
+  readonly columnId: string
+  readonly value: string
+}
+
+/** The table's sort (S0237; the server's: shared-layer §5 SQ5). */
+export type { SortState as TableSort } from './gridKeys'
 
 /** A key the page declares (A-transactions.md B.1.5 "The page's keys"): run from the table with the active block and
  * the selection, never while typing; listed in the `?` group "This table". One equal to a table key or a shell chord is
@@ -59,4 +90,20 @@ export interface TableState {
   readonly slow: Readonly<Ref<boolean>>
   /** The rows on screen are being read again (the bar). */
   readonly updating: Readonly<Ref<boolean>>
+}
+
+/** One end of the loaded pages (S0226): nothing under way, a page being read, or the last read of it failed. */
+type PagingEnd = 'idle' | 'loading' | 'failed'
+
+/** A paged read's two ends (S0226; `api/pages.ts`' `useCursorPages` gives it): the table asks for the next or the
+ * previous page when the drawn rows near that end, and draws that end's state. */
+export interface TablePaging {
+  readonly hasNext: boolean
+  readonly hasPrevious: boolean
+  /** The read is under way (a first read, a re-read or an end): no end is asked for meanwhile. */
+  readonly busy: boolean
+  readonly next: PagingEnd
+  readonly previous: PagingEnd
+  loadNext(): void
+  loadPrevious(): void
 }

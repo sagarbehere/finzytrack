@@ -1,0 +1,506 @@
+// [INV-33] [INV-15] [CAP-UI-PICKERS] [CAP-TXN-QUERY] The filter bar's account field and "Account type" in real Chromium
+// and WebKit (S0241, BL-0420; A-transactions.md Part A "Filter bar", Part B B.1.9, B.1.11 row "AccountCombobox"), on
+// the gallery's filters page (`/dev/gallery/filters/…`: the paged table and the FilterBar over the invented server,
+// which answers `accounts.list` too, with a web history). Keyboard only. "Last read:" is the list input the invented
+// server last received, so each flow checks that the read sends exactly what the bar shows. Invented data only
+// (INV-23): the invented server's accounts (`INVENTED_ACCOUNTS`), among them a closed one, one written with a combining
+// accent, CJK and right-to-left names and a very long one, and (S0245) the parents `accounts.list` answers
+// (`declared: false`), offered by the filter's field as "Expenses (and sub-accounts)".
+import type { Page } from '@playwright/test'
+
+import { checkA11y, expect, test } from '../harness/fixtures'
+import { settled } from '../keys'
+
+const WS = '0123456789abcdef'
+const NOW = Date.parse('2026-12-05T03:00:00Z')
+
+async function open(page: Page, query = '', theme: 'light' | 'dark' = 'light') {
+  await page.clock.setSystemTime(NOW)
+  await page.routeWebSocket(/^ws:\/\/localhost:5299\//, () => undefined)
+  await page.goto(`/dev/gallery/filters/w/${WS}/transactions?period=all${query}&blocks=300&delay=40&theme=${theme}`)
+  await expect(page.getByRole('heading', { name: 'Transactions', level: 1 })).toBeVisible()
+}
+const read = async (page: Page): Promise<Record<string, unknown>> => {
+  const text = (await page.locator('#last-read').textContent()) ?? 'none'
+  return text === 'none' ? {} : (JSON.parse(text) as Record<string, unknown>)
+}
+const url = (page: Page) => Object.fromEntries(new URL(page.url()).searchParams)
+const chips = (page: Page) => page.getByRole('search', { name: 'Filters' }).locator('.bg-chip')
+const field = (page: Page) => page.getByRole('button', { name: 'Filter by account: Any account' })
+const searchBox = (page: Page) => page.getByRole('combobox', { name: 'Search accounts (Filter by account)' })
+const listbox = (page: Page) => page.getByRole('listbox')
+const highlighted = (page: Page) => listbox(page).locator('[role="option"][data-highlighted]')
+const textField = (page: Page) => page.getByRole('searchbox', { name: 'Search payee, narration, memo and metadata' })
+const addFilter = (page: Page) => page.getByRole('button', { name: 'Filter', exact: true })
+
+/** Tab from the text field to the account field, then Enter: the popup opens with focus in its search box. */
+async function openField(page: Page): Promise<void> {
+  await textField(page).focus()
+  await page.keyboard.press('Tab')
+  await expect(field(page)).toBeFocused()
+  await page.keyboard.press('Enter')
+  await expect(searchBox(page)).toBeFocused()
+}
+
+test.describe('[INV-33] the account field, keyboard only', () => {
+  test('Tab, Enter, type, Enter picks the first match; the chip takes the field’s place with focus on its ×', async ({
+    page,
+  }) => {
+    await open(page)
+    await openField(page)
+    await page.keyboard.type('groc')
+    await expect(highlighted(page)).toHaveText('Expenses:Food:Groceries')
+    await page.keyboard.press('Enter')
+    const remove = page.getByRole('button', {
+      name: 'Remove filter: Account: Expenses:Food:Groceries (and sub-accounts)',
+    })
+    await expect(remove).toBeFocused()
+    await expect(chips(page)).toHaveText(['Account: Expenses:Food:Groceries (and sub-accounts)'])
+    await expect(field(page)).toHaveCount(0)
+    await expect(listbox(page)).toHaveCount(0)
+    await expect.poll(() => url(page)['account']).toBe('Expenses:Food:Groceries')
+    await expect.poll(() => read(page)).toMatchObject({ account: 'Expenses:Food:Groceries', account_match: 'subtree' })
+    // × by Enter: the filter goes, the field comes back, and it opens again with an empty search
+    await page.keyboard.press('Enter')
+    await expect(chips(page)).toHaveCount(0)
+    await expect(addFilter(page)).toBeFocused()
+    await expect.poll(() => url(page)['account']).toBeUndefined()
+    await openField(page)
+    await expect(searchBox(page)).toHaveValue('')
+  })
+
+  test('↓ and Alt+↓ open it; ↑/↓ move; Esc closes with focus back on the field; nothing is picked', async ({
+    page,
+  }) => {
+    await open(page)
+    await field(page).focus()
+    await page.keyboard.press('ArrowDown')
+    await expect(searchBox(page)).toBeFocused()
+    await expect(listbox(page).getByRole('option').first()).toBeVisible()
+    // nothing typed, nothing highlighted: Enter on an untouched list picks nothing
+    await expect(highlighted(page)).toHaveCount(0)
+    await page.keyboard.press('ArrowDown')
+    await expect(highlighted(page)).toHaveCount(1)
+    const a = (await highlighted(page).textContent()) ?? ''
+    await page.keyboard.press('ArrowDown')
+    await expect(highlighted(page)).not.toHaveText(a)
+    const b = (await highlighted(page).textContent()) ?? ''
+    await page.keyboard.press('ArrowUp')
+    await expect(highlighted(page)).toHaveText(a)
+    await page.keyboard.press('ArrowDown')
+    await expect(highlighted(page)).toHaveText(b)
+    await page.keyboard.press('Escape')
+    await expect(listbox(page)).toHaveCount(0)
+    await expect(field(page)).toBeFocused()
+    await page.keyboard.press('Alt+ArrowDown')
+    await expect(searchBox(page)).toBeFocused()
+    await page.keyboard.press('Escape')
+    await expect(field(page)).toBeFocused()
+    await expect(chips(page)).toHaveCount(0)
+    expect(url(page)['account']).toBeUndefined()
+  })
+
+  test('Tab and Shift+Tab leave the open popup as if it had never opened', async ({ page }) => {
+    await open(page)
+    await openField(page)
+    await page.keyboard.type('trans')
+    await page.keyboard.press('Tab')
+    await expect(listbox(page)).toHaveCount(0)
+    await expect(addFilter(page)).toBeFocused()
+    await page.keyboard.press('Shift+Tab')
+    await expect(field(page)).toBeFocused()
+    await page.keyboard.press('Enter')
+    await expect(searchBox(page)).toBeFocused()
+    await page.keyboard.press('Shift+Tab')
+    await expect(listbox(page)).toHaveCount(0)
+    await expect(textField(page)).toBeFocused()
+    await expect(chips(page)).toHaveCount(0)
+  })
+
+  test('a parent is offered as “Expenses (and sub-accounts)”: Enter sets its chip, the read and the footer’s headline (S0245)', async ({
+    page,
+  }) => {
+    await open(page)
+    await openField(page)
+    await page.keyboard.type('expenses')
+    // every keystroke highlights the first match a frame later; ↓ waits for the last one (as a person's would)
+    await expect(searchBox(page)).toHaveValue('expenses')
+    await settled(page)
+    await expect(highlighted(page)).toHaveText('Expenses (and sub-accounts)')
+    // ↓ moves from the parent to the next choice and ↑ back, as between any two accounts
+    await page.keyboard.press('ArrowDown')
+    await expect(highlighted(page)).not.toHaveText('Expenses (and sub-accounts)')
+    await page.keyboard.press('ArrowUp')
+    await expect(highlighted(page)).toHaveText('Expenses (and sub-accounts)')
+    await page.keyboard.press('Enter')
+    const remove = page.getByRole('button', { name: 'Remove filter: Account: Expenses (and sub-accounts)' })
+    await expect(remove).toBeFocused()
+    await expect(chips(page)).toHaveText(['Account: Expenses (and sub-accounts)'])
+    await expect.poll(() => url(page)['account']).toBe('Expenses')
+    await expect.poll(() => read(page)).toMatchObject({ account: 'Expenses', account_match: 'subtree' })
+    await expect(page.getByText('Expenses and sub-accounts, matching postings, whole filter:')).toBeVisible()
+  })
+
+  test('a deeper parent and its declared children: the parent first, unmarked; a pick by ↓ (S0245)', async ({
+    page,
+  }) => {
+    await open(page)
+    await openField(page)
+    await page.keyboard.type('food')
+    await expect(searchBox(page)).toHaveValue('food')
+    await settled(page)
+    await expect(listbox(page).getByRole('option')).toHaveText([
+      'Expenses:Food (and sub-accounts)',
+      'Expenses:Food:Bakery',
+      'Expenses:Food:Groceries',
+    ])
+    await page.keyboard.press('ArrowDown')
+    await expect(highlighted(page)).toHaveText('Expenses:Food:Bakery')
+    await page.keyboard.press('ArrowUp')
+    await expect(highlighted(page)).toHaveText('Expenses:Food (and sub-accounts)')
+    await page.keyboard.press('Enter')
+    await expect(chips(page)).toHaveText(['Account: Expenses:Food (and sub-accounts)'])
+    await expect.poll(() => read(page)).toMatchObject({ account: 'Expenses:Food', account_match: 'subtree' })
+  })
+
+  test('no match: the list says so and Enter picks nothing (INV-15)', async ({ page }) => {
+    await open(page)
+    await openField(page)
+    await page.keyboard.type('zzz')
+    await expect(page.getByText('No account matches “zzz”.')).toBeVisible()
+    await expect(listbox(page).getByRole('option')).toHaveCount(0)
+    await page.keyboard.press('Enter')
+    await expect(searchBox(page)).toBeFocused()
+    await expect(chips(page)).toHaveCount(0)
+    await page.waitForTimeout(300) // past the bar's pause: nothing was written
+    expect(url(page)['account']).toBeUndefined()
+  })
+
+  test('a closed account is listed and marked; a name with a combining accent is found from “caf\u00e9”', async ({
+    page,
+  }) => {
+    await open(page)
+    await openField(page)
+    await page.keyboard.type('savings')
+    await expect(listbox(page).getByRole('option')).toHaveText(['Assets:Old Savings, closed'])
+    for (let i = 0; i < 'savings'.length; i += 1) await page.keyboard.press('Backspace')
+    await page.keyboard.type('caf\u00e9')
+    await expect(highlighted(page)).toHaveText('Expenses:Cafe\u0301')
+    await page.keyboard.press('Enter')
+    await expect.poll(() => url(page)['account']).toBe('Expenses:Cafe\u0301')
+    await expect.poll(() => read(page)).toMatchObject({ account: 'Expenses:Cafe\u0301' })
+  })
+
+  test('a long list is virtualized: ↓ reaches far down with only a few options drawn', async ({ page }) => {
+    await open(page, '&accounts=1500')
+    await openField(page)
+    await expect(listbox(page).getByRole('option').first()).toBeVisible()
+    for (let i = 0; i < 40; i += 1) await page.keyboard.press('ArrowDown')
+    await expect(highlighted(page)).toBeInViewport()
+    expect(await listbox(page).getByRole('option').count()).toBeLessThan(80)
+    await page.keyboard.type('item 1499')
+    await expect(highlighted(page)).toHaveText('Expenses:Invented:Item 1499')
+    await page.keyboard.press('Enter')
+    await expect.poll(() => url(page)['account']).toBe('Expenses:Invented:Item 1499')
+  })
+
+  test('the accounts read failing: Tab reaches Try again, Enter reads again with focus back in the search box; no toast (fix round 1, F1, F2)', async ({
+    page,
+  }) => {
+    await open(page, '&accounts=fail')
+    await openField(page)
+    await expect(page.getByText('Could not read the accounts.')).toBeVisible()
+    const retry = page.getByRole('button', { name: 'Try again' })
+    await page.keyboard.press('Tab')
+    await expect(retry).toBeFocused()
+    // Shift+Tab goes back to the search box; Tab again to Try again; past it, the popup closes and Tab moves on
+    await page.keyboard.press('Shift+Tab')
+    await expect(searchBox(page)).toBeFocused()
+    await page.keyboard.press('Tab')
+    await expect(retry).toBeFocused()
+    await page.keyboard.press('Enter')
+    await expect(listbox(page).getByRole('option').first()).toBeVisible()
+    await expect(searchBox(page)).toBeFocused()
+    await page.keyboard.type('groc')
+    await page.keyboard.press('Enter')
+    await expect.poll(() => url(page)['account']).toBe('Expenses:Food:Groceries')
+    await expect(page.locator('#recorded')).toHaveText('0')
+  })
+
+  test('Tab past Try again closes the popup and moves on from the field (fix round 1, F1)', async ({ page }) => {
+    await open(page, '&accounts=fail')
+    await openField(page)
+    await expect(page.getByText('Could not read the accounts.')).toBeVisible()
+    await page.keyboard.press('Tab')
+    await expect(page.getByRole('button', { name: 'Try again' })).toBeFocused()
+    await page.keyboard.press('Tab')
+    await expect(page.getByRole('dialog', { name: /^Choose an account/ })).toHaveCount(0)
+    await expect(addFilter(page)).toBeFocused()
+  })
+
+  test('the accounts read failing, then Esc and the field again: opening reads again (verifier V1b)', async ({
+    page,
+  }) => {
+    await open(page, '&accounts=fail')
+    await openField(page)
+    await expect(page.getByText('Could not read the accounts.')).toBeVisible()
+    await page.keyboard.press('Escape')
+    await expect(field(page)).toBeFocused()
+    await page.keyboard.press('Enter')
+    await expect(listbox(page).getByRole('option').first()).toBeVisible()
+    await expect(searchBox(page)).toBeFocused()
+  })
+
+  test('Space on the field opens it; typing then Enter at once picks the first match (verifier V2, V3)', async ({
+    page,
+  }) => {
+    await open(page)
+    await expect(listbox(page)).toHaveCount(0)
+    await field(page).focus()
+    await page.keyboard.press('Space')
+    await expect(searchBox(page)).toBeFocused()
+    await expect(listbox(page).getByRole('option').first()).toBeVisible()
+    await page.keyboard.type('groc', { delay: 0 })
+    await page.keyboard.press('Enter')
+    await expect.poll(() => url(page)['account']).toBe('Expenses:Food:Groceries')
+  })
+
+  test('Home and End go to the list’s ends; a right-to-left name is found by typing (verifier V8, V10)', async ({
+    page,
+  }) => {
+    await open(page)
+    await openField(page)
+    await expect(listbox(page).getByRole('option').first()).toBeVisible()
+    await page.keyboard.press('ArrowDown')
+    await page.keyboard.press('End')
+    await expect(highlighted(page)).toHaveText('Vermoegen:Depot')
+    await page.keyboard.press('Home')
+    // S0245: the list's first choice is now the parent `Assets`, a filter's choice
+    await expect(highlighted(page)).toHaveText('Assets (and sub-accounts)')
+    await page.keyboard.type('\u0647\u062f\u064a')
+    await expect(highlighted(page)).toHaveText('Expenses:Gifts:\u0647\u062f\u064a\u0629')
+    await page.keyboard.press('Enter')
+    await expect.poll(() => url(page)['account']).toBe('Expenses:Gifts:\u0647\u062f\u064a\u0629')
+  })
+
+  test('End and Home in a long list reach its last and first choice, not the last one drawn (S0245)', async ({
+    page,
+  }) => {
+    // Reka's own End highlights the last option drawn one frame after it asks the virtualizer to scroll, which in a
+    // list longer than the drawn window is often a middle one (seen in WebKit once parents made the list 30 long)
+    await open(page, '&accounts=1500')
+    await openField(page)
+    await expect(listbox(page).getByRole('option').first()).toBeVisible()
+    for (let round = 0; round < 3; round += 1) {
+      await page.keyboard.press('End')
+      await expect(highlighted(page)).toHaveText('Vermoegen:Depot')
+      await expect(highlighted(page)).toBeInViewport()
+      await page.keyboard.press('Home')
+      await expect(highlighted(page)).toHaveText('Assets (and sub-accounts)')
+      await expect(highlighted(page)).toBeInViewport()
+    }
+    await page.keyboard.press('End')
+    await expect(highlighted(page)).toHaveText('Vermoegen:Depot')
+    await page.keyboard.press('ArrowUp')
+    await expect(highlighted(page)).toHaveText('Vermoegen (and sub-accounts)')
+    // ↑ far enough that the list scrolls and redraws: End no longer holds the highlight (any key ends it)
+    await page.keyboard.press('End')
+    await expect(highlighted(page)).toHaveText('Vermoegen:Depot')
+    for (let i = 0; i < 25; i += 1) {
+      // each press waits for the one before to move the highlight (the list redraws as it scrolls)
+      const before = (await highlighted(page).textContent()) ?? ''
+      await page.keyboard.press('ArrowUp')
+      await expect(highlighted(page)).not.toHaveText(before)
+    }
+    await settled(page)
+    await expect(highlighted(page)).toHaveText(/^Expenses:Invented:Item 1/)
+    await expect(highlighted(page)).toBeInViewport()
+    await page.keyboard.press('End')
+    await expect(highlighted(page)).toHaveText('Vermoegen:Depot')
+    await page.keyboard.press('ArrowUp')
+    await expect(highlighted(page)).toHaveText('Vermoegen (and sub-accounts)')
+    await page.keyboard.press('Enter')
+    await expect.poll(() => url(page)['account']).toBe('Vermoegen')
+  })
+
+  test('End and Home pressed right as the popup opens, in a long list, still reach the ends (S0245 fix round 1, F1)', async ({
+    page,
+  }) => {
+    // the virtualizer may put the list back at its top as it starts, after the key: the end is still reached. The
+    // accounts are read once first (while they load, Home and End are not taken: there is no list to go through)
+    await open(page, '&accounts=1500')
+    await openField(page)
+    await expect(listbox(page).getByRole('option').first()).toBeVisible()
+    await page.keyboard.press('Escape')
+    await expect(field(page)).toBeFocused()
+    await page.keyboard.press('Enter')
+    await expect(searchBox(page)).toBeFocused()
+    await page.keyboard.press('End')
+    await expect(highlighted(page)).toHaveText('Vermoegen:Depot')
+    await settled(page)
+    await expect(highlighted(page)).toHaveText('Vermoegen:Depot')
+    await expect(highlighted(page)).toBeInViewport()
+    await page.keyboard.press('Escape')
+    await expect(field(page)).toBeFocused()
+    await page.keyboard.press('Enter')
+    await expect(searchBox(page)).toBeFocused()
+    await page.keyboard.press('Home')
+    await expect(highlighted(page)).toHaveText('Assets (and sub-accounts)')
+    await settled(page)
+    await expect(highlighted(page)).toHaveText('Assets (and sub-accounts)')
+    await expect(highlighted(page)).toBeInViewport()
+  })
+
+  test('the accounts read slow: the popup says it is loading', async ({ page }) => {
+    await open(page, '&accounts=slow')
+    await openField(page)
+    await expect(page.getByText('Loading accounts…')).toBeVisible()
+  })
+
+  test('"+ Filter" → "Account type" offers the ledger’s kinds; a kind by keys adds its chip and read', async ({
+    page,
+  }) => {
+    await open(page)
+    await addFilter(page).focus()
+    await page.keyboard.press('Enter')
+    const dialog = page.getByRole('dialog', { name: 'Filter' })
+    await dialog.getByRole('button', { name: 'Account type' }).focus()
+    await page.keyboard.press('Enter')
+    const radios = dialog.getByRole('radio')
+    // the kinds in the order the accounts first give them (by name): the invented server's five
+    await expect(radios).toHaveCount(5)
+    await expect(radios.first()).toBeFocused()
+    await page.keyboard.press('ArrowDown')
+    await page.keyboard.press('ArrowDown')
+    await page.keyboard.press('Enter')
+    await expect(chips(page)).toHaveText([/^Account type: /])
+    const kind = ((await chips(page).textContent()) ?? '').trim().replace('Account type: ', '')
+    await expect.poll(() => read(page)).toMatchObject({ account_kind: kind })
+    expect(url(page)['accountType']).toBe(kind)
+  })
+
+  test('a link naming an account the ledger does not have: the chip says what the link says, and it is sent', async ({
+    page,
+  }) => {
+    await open(page, '&account=Expenses%3AGone')
+    await expect(chips(page)).toHaveText(['Account: Expenses:Gone (and sub-accounts)'])
+    await expect(field(page)).toHaveCount(0)
+    await expect.poll(() => read(page)).toMatchObject({ account: 'Expenses:Gone', account_match: 'subtree' })
+  })
+
+  test('the field removed while its popup is open (Back to a link with an account): no error, the popup goes', async ({
+    page,
+  }) => {
+    await open(page, '&account=Expenses%3ATransport')
+    await page.getByRole('button', { name: 'Remove filter: Account: Expenses:Transport (and sub-accounts)' }).focus()
+    await page.keyboard.press('Enter')
+    await expect.poll(() => url(page)['account']).toBeUndefined()
+    await openField(page)
+    await page.goBack()
+    await expect(chips(page)).toHaveText(['Account: Expenses:Transport (and sub-accounts)'])
+    await expect(field(page)).toHaveCount(0)
+    await expect(listbox(page)).toHaveCount(0)
+    await expect(searchBox(page)).toHaveCount(0)
+  })
+})
+
+for (const theme of ['light', 'dark'] as const) {
+  test(`axe: the account field open with a closed account listed, ${theme}`, async ({ page }) => {
+    await open(page, '', theme)
+    await openField(page)
+    await page.keyboard.type('a')
+    await expect(highlighted(page)).toHaveCount(1)
+    await settled(page)
+    await checkA11y(page)
+  })
+  test(`axe: parents listed among declared accounts, a parent highlighted (S0245), ${theme}`, async ({ page }) => {
+    await open(page, '', theme)
+    await openField(page)
+    await page.keyboard.type('food')
+    await expect(highlighted(page)).toHaveText('Expenses:Food (and sub-accounts)')
+    await settled(page)
+    await checkA11y(page)
+  })
+  // fix round 1, F4 (the verifier's V5-V7): each state of the popup
+  test(`axe: no match after a highlighted match, ${theme}`, async ({ page }) => {
+    await open(page, '', theme)
+    await openField(page)
+    await page.keyboard.type('food')
+    await expect(highlighted(page)).toHaveCount(1)
+    await page.keyboard.type('zzz')
+    await expect(page.getByText('No account matches “foodzzz”.')).toBeVisible()
+    await expect(searchBox(page)).not.toHaveAttribute('aria-activedescendant', /.+/)
+    await settled(page)
+    await checkA11y(page)
+  })
+  test(`axe: the read failed, ${theme}`, async ({ page }) => {
+    await open(page, '&accounts=fail', theme)
+    await openField(page)
+    await expect(page.getByText('Could not read the accounts.')).toBeVisible()
+    await settled(page)
+    await checkA11y(page)
+  })
+  test(`axe: the read loading, ${theme}`, async ({ page }) => {
+    await open(page, '&accounts=slow', theme)
+    await openField(page)
+    await expect(page.getByText('Loading accounts…')).toBeVisible()
+    await checkA11y(page)
+  })
+}
+
+test.describe('phone width (visual-language §16, EP-31)', () => {
+  test.use({ viewport: { width: 360, height: 760 } })
+  test('keyboard only at 360 px: the popup fits the window, widens nothing, and a pick works', async ({ page }) => {
+    await open(page)
+    await expect(page.getByText(/^Showing 100 of/)).toBeVisible()
+    // the gallery page itself is wider than 360 px (its table's columns, before this slice); the popup adds nothing
+    const before = await page.evaluate(() => document.documentElement.scrollWidth)
+    await openField(page)
+    await page.keyboard.type('long-name')
+    await expect(highlighted(page)).toHaveCount(1)
+    const fit = await page.evaluate(() => {
+      const list = document.querySelector('[role="dialog"][aria-label^="Choose an account"]')
+      return {
+        right: list?.getBoundingClientRect().right ?? Infinity,
+        width: window.innerWidth,
+        scroll: document.documentElement.scrollWidth,
+      }
+    })
+    expect(fit.right).toBeLessThanOrEqual(fit.width)
+    expect(fit.scroll).toBeLessThanOrEqual(before)
+    await page.keyboard.press('Enter')
+    await expect(chips(page)).toHaveText([/^Account: Expenses:Projects:Long-Name-/])
+    await expect(page.getByRole('button', { name: /^Remove filter: Account: Expenses:Projects/ })).toBeFocused()
+  })
+
+  test('keyboard only at 360 px: a parent with a long name keeps “(and sub-accounts)” in view, and a pick works (S0245)', async ({
+    page,
+  }) => {
+    await open(page)
+    await openField(page)
+    await page.keyboard.type('very-long-parent')
+    await expect(highlighted(page)).toHaveText(/^Expenses:Archive:Very-Long-Parent-.*End \(and sub-accounts\)$/)
+    // the name is cut short; the words that say what the pick is stay whole, inside the window
+    const words = highlighted(page).getByText('(and sub-accounts)')
+    await expect(words).toBeInViewport({ ratio: 1 })
+    const clip = await words.evaluate((el) => {
+      const option = el.closest('[role="option"]')?.getBoundingClientRect()
+      const own = el.getBoundingClientRect()
+      return {
+        whole: el.scrollWidth <= el.clientWidth + 1,
+        inside: option !== undefined && own.right <= option.right + 1,
+      }
+    })
+    expect(clip).toEqual({ whole: true, inside: true })
+    const fit = await page.evaluate(() => {
+      const list = document.querySelector('[role="dialog"][aria-label^="Choose an account"]')
+      return { right: list?.getBoundingClientRect().right ?? Infinity, width: window.innerWidth }
+    })
+    expect(fit.right).toBeLessThanOrEqual(fit.width)
+    await page.keyboard.press('Enter')
+    await expect(chips(page)).toHaveText([/^Account: Expenses:Archive:Very-Long-Parent-.*End \(and sub-accounts\)\s*$/])
+    await expect(
+      page.getByRole('button', { name: /^Remove filter: Account: Expenses:Archive:Very-Long/ }),
+    ).toBeFocused()
+  })
+})

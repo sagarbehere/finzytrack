@@ -6,7 +6,10 @@
 // (2) S0174 (BL-0328): the app serves Inter itself. The built CSS declares an `@font-face` for the family the theme
 // names first in `--font-sans`, and every `src` of it is a file the build emitted beside the page: never a `data:` URI
 // (the CSP's `default-src 'self'` would refuse it) and never an outside URL (offline use; no font fetched at run time).
-// It reuses the gallery check's production build, so a test run makes no third build.
+// It reuses the gallery check's production build.
+// (3) S0242 (BL-0413): the perf specimen (`perf.html`, `src/app/perf/`) is in neither: the production build emits no
+// `perf.html` and none of the specimen's code, and a `vite build --mode perf` (the control) emits `perf.html` with
+// that code and no `index.html` (it is not the app). The third build runs beside the other two.
 import { execFile } from 'node:child_process'
 import { mkdtempSync, readdirSync, readFileSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
@@ -18,10 +21,14 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest'
 
 const root = fileURLToPath(new URL('../../..', import.meta.url))
 const out = mkdtempSync(join(tmpdir(), 'ft-gallery-build-'))
-// The gallery's own heading, and the table page's button (S0223), which survive minification as strings.
-const MARKERS = ['Design gallery', 'Drop the first block']
+// The gallery's own heading, the table page's button (S0223) and the return page's figure (S0224), which survive
+// minification as strings.
+const RETURN_MARKER = 'gone when you come back'
+const MARKERS = ['Design gallery', 'Drop the first block', RETURN_MARKER]
+// The perf specimen's heading (S0242)
+const PERF_MARKER = 'Performance specimen'
 
-async function viteBuild(name: string, nodeEnv: string | undefined): Promise<string[]> {
+async function viteBuild(name: string, nodeEnv: string | undefined, extra: string[] = []): Promise<string[]> {
   const env: NodeJS.ProcessEnv = { ...process.env }
   delete env['NODE_ENV']
   delete env['VITEST']
@@ -29,7 +36,7 @@ async function viteBuild(name: string, nodeEnv: string | undefined): Promise<str
   const dir = join(out, name)
   await promisify(execFile)(
     process.execPath,
-    [join(root, 'node_modules/vite/bin/vite.js'), 'build', '--outDir', dir, '--logLevel', 'silent'],
+    [join(root, 'node_modules/vite/bin/vite.js'), 'build', ...extra, '--outDir', dir, '--logLevel', 'silent'],
     {
       cwd: root,
       env,
@@ -86,11 +93,13 @@ const containsGallery = (files: string[]) =>
 
 let production: string[] = []
 let development: string[] = []
-// Two real builds run here, side by side, in a hook with no time limit of its own (S0181).
+let perf: string[] = []
+// Three real builds run here, side by side, in a hook with no time limit of its own (S0181).
 beforeAll(async () => {
-  ;[production, development] = await Promise.all([
+  ;[production, development, perf] = await Promise.all([
     viteBuild('production', undefined),
     viteBuild('development', 'development'),
+    viteBuild('perf', undefined, ['--mode', 'perf']),
   ])
 })
 afterAll(() => {
@@ -112,6 +121,31 @@ describe('[S0170] the design gallery is left out of the production build', () =>
       files.some((f) => /\.js$/.test(f) && readFileSync(f, 'utf8').includes('Drop the first block'))
     expect(has(production)).toBe(false)
     expect(has(development)).toBe(true)
+  })
+
+  it('[S0224] the return page too: absent from the production build, present in a development build', () => {
+    const has = (files: string[]) =>
+      files.some((f) => /\.js$/.test(f) && readFileSync(f, 'utf8').includes(RETURN_MARKER))
+    expect(has(production)).toBe(false)
+    expect(has(development)).toBe(true)
+  })
+})
+
+describe('[BL-0413] the perf specimen is left out of the production build', () => {
+  const named = (files: string[], name: string) => files.some((f) => f.split(/[\\/]/).at(-1) === name)
+  const hasSpecimen = (files: string[]) =>
+    files.some((f) => /\.(js|html)$/.test(f) && readFileSync(f, 'utf8').includes(PERF_MARKER))
+
+  it('the production build emits no perf.html and none of the specimen', () => {
+    expect(named(production, 'index.html')).toBe(true)
+    expect(named(production, 'perf.html')).toBe(false)
+    expect(hasSpecimen(production)).toBe(false)
+  })
+
+  it('the perf build (the control) emits perf.html and the specimen, and not the app page', () => {
+    expect(named(perf, 'perf.html')).toBe(true)
+    expect(hasSpecimen(perf)).toBe(true)
+    expect(named(perf, 'index.html')).toBe(false)
   })
 })
 

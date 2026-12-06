@@ -2,7 +2,7 @@
 // test may make, and which launcher handshakes the worker accepts. Each rule sits beside the cases that must not pass.
 import { describe, expect, it } from 'vitest'
 
-import { apiForward, OWNER_PORT, parseReady, requestAllowed } from '../../e2e/harness/policy'
+import { apiForward, checkRealClock, OWNER_PORT, parseReady, requestAllowed } from '../../e2e/harness/policy'
 
 const ours = ['http://localhost:4173', 'http://127.0.0.1:51234']
 
@@ -115,5 +115,24 @@ describe("the preview origin's /api is the run's sidecar (S0175)", () => {
     ])
       expect(apiForward(url, preview, backend), url).toBeNull()
     expect(apiForward(`${preview}/api/boot`, preview, `http://127.0.0.1:${String(OWNER_PORT)}`)).toBeNull()
+  })
+})
+
+describe('[BL-0413] the browser clock is for the perf project only (S0242 fix round, verifier F2)', () => {
+  it('lets the perf project keep the browser clock, and every project the frozen one', () => {
+    expect(() => {
+      checkRealClock('perf', true)
+    }).not.toThrow()
+    for (const project of ['perf', 'chromium', 'webkit', 'gallery-chromium'])
+      expect(() => {
+        checkRealClock(project, false)
+      }).not.toThrow()
+  })
+
+  it('refuses realClock in any other project, however it is set (must not pass: a spec that unfreezes the clock)', () => {
+    for (const project of ['chromium', 'webkit', 'chromium-kolkata', 'gallery-chromium', 'gallery-webkit', 'Perf', ''])
+      expect(() => {
+        checkRealClock(project, true)
+      }).toThrow(/perf project only/)
   })
 })

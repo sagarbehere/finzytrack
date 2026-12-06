@@ -64,6 +64,18 @@ describe('chords', () => {
     expect(matchesChord({ key: 'o' }, e('o', { metaKey: true }), true)).toBe(false)
     expect(matchesChord({ key: 'r' }, e('R', { shiftKey: true }), true)).toBe(false)
   })
+  it('S0237: ⌥+letter matches by the key’s place, whatever character the layout makes of it (ø, a dead key)', () => {
+    const e = (key: string, code: string, more: Partial<KeyboardEventInit> = {}) =>
+      ({ key, code, metaKey: false, ctrlKey: false, altKey: true, shiftKey: false, ...more }) as const
+    expect(matchesChord({ key: 'o', alt: true }, e('ø', 'KeyO'), true)).toBe(true) // a Mac's ⌥O
+    expect(matchesChord({ key: 'u', alt: true }, e('Dead', 'KeyU'), true)).toBe(true) // a Mac's ⌥U, a dead key
+    expect(matchesChord({ key: 'o', alt: true }, e('o', 'KeyO'), false)).toBe(true) // Alt+O elsewhere
+    expect(matchesChord({ key: 'R', alt: true }, e('®', 'KeyR', { shiftKey: true }), true)).toBe(true)
+    // must not pass: another place, no ⌥, or ⌥ with ⌘
+    expect(matchesChord({ key: 'o', alt: true }, e('o', 'KeyP'), true)).toBe(false)
+    expect(matchesChord({ key: 'o', alt: true }, e('o', 'KeyO', { altKey: false }), true)).toBe(false)
+    expect(matchesChord({ key: 'o', alt: true }, e('o', 'KeyO', { metaKey: true }), true)).toBe(false)
+  })
 })
 
 describe('must not pass (O4): a page key equal to a table key or a shell chord', () => {
@@ -83,10 +95,18 @@ describe('must not pass (O4): a page key equal to a table key or a shell chord',
     expect(pageKeyProblems([{ key: chord }], TABLE, RESERVED)).toHaveLength(1)
   })
   it('two page keys on one chord are refused', () => {
-    expect(pageKeyProblems([{ key: { key: 'o' } }, { key: { key: 'o' } }], TABLE, RESERVED)).toHaveLength(1)
+    expect(
+      pageKeyProblems([{ key: { key: 'o', alt: true } }, { key: { key: 'O', alt: true } }], TABLE, RESERVED),
+    ).toHaveLength(1)
   })
-  it('the page’s own letters and ⌘ chords the shell does not use are accepted', () => {
-    const keys = [{ key: 'o' }, { key: 'a' }, { key: 'R' }, { key: 's', mod: true }, { key: 'z', mod: true }]
+  it('the page’s own ⌥+letters and ⌘ chords the shell does not use are accepted', () => {
+    const keys = [
+      { key: 'o', alt: true },
+      { key: 'a', alt: true },
+      { key: 'R', alt: true },
+      { key: 's', mod: true },
+      { key: 'z', mod: true },
+    ]
     expect(
       pageKeyProblems(
         keys.map((key) => ({ key })),
@@ -94,6 +114,12 @@ describe('must not pass (O4): a page key equal to a table key or a shell chord',
         RESERVED,
       ),
     ).toEqual([])
+  })
+  it('must not pass (S0237, the owner’s rule): a printable page key with neither ⌘ nor ⌥', () => {
+    for (const key of ['o', 'a', 'R', 'n', '1', '#'])
+      expect(pageKeyProblems([{ key: { key } }], TABLE, RESERVED, true), key).toEqual([
+        `the page key ${key} needs ⌥: on a table every typed character edits (a letter shortcut is ⌥+letter)`,
+      ])
   })
   it('the problem names the key and whose it is', () => {
     expect(pageKeyProblems([{ key: { key: 'k', mod: true } }], TABLE, RESERVED, true)).toEqual([
@@ -155,9 +181,10 @@ describe('S0233 verifier F3: a shipped build drops only the refused page key', (
   it('keeps every valid key after a refused one, and the first of two equal keys', () => {
     const keys = [
       { key: { key: 'k', mod: true }, label: 'Shadow' },
-      { key: { key: 'o' }, label: 'Show details' },
-      { key: { key: 'h' }, label: 'Show in Activity' },
-      { key: { key: 'o' }, label: 'Twice' },
+      { key: { key: 'o', alt: true }, label: 'Show details' },
+      { key: { key: 'h', alt: true }, label: 'Show in Activity' },
+      { key: { key: 'o', alt: true }, label: 'Twice' },
+      { key: { key: 'x' }, label: 'Bare' },
       { key: { key: ' ' }, label: 'Space' },
     ]
     expect(keepAccepted(keys, TABLE, RESERVED).map((k) => k.label)).toEqual(['Show details', 'Show in Activity'])

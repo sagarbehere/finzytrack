@@ -3,7 +3,13 @@
 // IME composition, a modifier the map does not use, ← → in row mode) pass on untouched.
 import { describe, expect, it } from 'vitest'
 
-import { gridKey, type GridKeyFacts, type RowState } from '../../../../src/components/app/table/gridKeys'
+import {
+  editorKey,
+  gridKey,
+  nextSort,
+  type GridKeyFacts,
+  type RowState,
+} from '../../../../src/components/app/table/gridKeys'
 
 const press = (key: string, more: Partial<GridKeyFacts> = {}): GridKeyFacts => ({
   key,
@@ -153,5 +159,207 @@ describe('must not pass (S0233): the menu and select all where they are not the 
     expect(row(press('a', { ctrlKey: true }), at(2))).toBeNull()
     expect(row(press('a'), at(2))).toBeNull()
     expect(row(press('o', { metaKey: true, code: 'KeyA' }), at(2))).toBeNull()
+  })
+})
+
+// --- S0237: the header row as a stop, cell mode, the editor's keys, the next sort ------------------------------------
+
+/** The columns of a cell-mode table: the checkbox, Date and Payee (block), Account and Amount (line), Currency (line,
+ * not editable); Date, Payee and Amount are sortable. Block 1 (and 4, 7) has three lines, the others two. */
+const COLS = [
+  { scope: 'block', editable: false },
+  { scope: 'block', editable: true },
+  { scope: 'block', editable: true },
+  { scope: 'line', editable: true },
+  { scope: 'line', editable: true },
+  { scope: 'line', editable: false },
+] as const
+const SORTABLE = [1, 2, 4]
+const linesOf = (i: number) => (i % 3 === 1 ? 3 : 2)
+const cellAt = (active: number | null, line: number, col: number, more: Partial<RowState> = {}): RowState =>
+  at(active, { cell: { line, col, columns: COLS, lines: linesOf }, sortable: SORTABLE, ...more })
+const inHeader = (header: number, more: Partial<RowState> = {}): RowState =>
+  at(2, { sortable: SORTABLE, header, ...more })
+
+describe('S0237: ↑ on the first row reaches the header row (B.1.5)', () => {
+  it('row mode: ↑ on the first block goes to the sorted header, else the first sortable one', () => {
+    expect(row(press('ArrowUp'), at(0, { sortable: SORTABLE }))).toEqual({ kind: 'header', to: 0 })
+    expect(row(press('ArrowUp'), at(0, { sortable: SORTABLE, sorted: 2 }))).toEqual({ kind: 'header', to: 2 })
+    expect(row(press('ArrowUp'), at(3, { sortable: SORTABLE }))).toEqual({ kind: 'move', to: 2 })
+  })
+  it('cell mode: from the first line of the first block, the header of the active column when it is sortable', () => {
+    expect(row(press('ArrowUp'), cellAt(0, 0, 4))).toEqual({ kind: 'header', to: 2 })
+    expect(row(press('ArrowUp'), cellAt(0, 0, 2))).toEqual({ kind: 'header', to: 1 })
+    expect(row(press('ArrowUp'), cellAt(0, 0, 3, { sorted: 1 }))).toEqual({ kind: 'header', to: 1 })
+    expect(row(press('ArrowUp'), cellAt(0, 0, 5))).toEqual({ kind: 'header', to: 0 })
+    // a line below the first stays in the block
+    expect(row(press('ArrowUp'), cellAt(0, 1, 3))).toEqual({ kind: 'cell', to: 0, line: 0, col: 3 })
+  })
+  it('must not pass: a table with no sortable column has no header stop; ↑ on the first row stays', () => {
+    expect(row(press('ArrowUp'), at(0))).toEqual({ kind: 'move', to: 0 })
+    expect(row(press('ArrowUp'), at(0, { sortable: [] }))).toEqual({ kind: 'move', to: 0 })
+    expect(row(press('ArrowUp'), cellAt(0, 0, 3, { sortable: [] }))).toEqual({ kind: 'cell', to: 0, line: 0, col: 3 })
+  })
+})
+
+describe('S0237: in the header row', () => {
+  it('← → Home End move among the sortable headers, clamped', () => {
+    expect(row(press('ArrowRight'), inHeader(0))).toEqual({ kind: 'header', to: 1 })
+    expect(row(press('ArrowRight'), inHeader(2))).toEqual({ kind: 'header', to: 2 })
+    expect(row(press('ArrowLeft'), inHeader(1))).toEqual({ kind: 'header', to: 0 })
+    expect(row(press('ArrowLeft'), inHeader(0))).toEqual({ kind: 'header', to: 0 })
+    expect(row(press('Home'), inHeader(2))).toEqual({ kind: 'header', to: 0 })
+    expect(row(press('End'), inHeader(0))).toEqual({ kind: 'header', to: 2 })
+  })
+  it('Enter sorts; ↓ returns to the first row (cell mode: in that header’s column)', () => {
+    expect(row(press('Enter'), inHeader(1))).toEqual({ kind: 'sort' })
+    expect(row(press('ArrowDown'), inHeader(1))).toEqual({ kind: 'move', to: 0 })
+    expect(row(press('ArrowDown'), cellAt(2, 0, 3, { header: 2 }))).toEqual({ kind: 'cell', to: 0, line: 0, col: 4 })
+  })
+  it('⌘A, ⌘C, `/` and Esc keep their meaning; a header works with no block loaded', () => {
+    expect(row(press('a', { metaKey: true }), inHeader(0))).toEqual({ kind: 'selectAll' })
+    expect(row(press('c', { metaKey: true }), inHeader(0))).toEqual({ kind: 'copy' })
+    expect(row(press('/'), inHeader(0))).toEqual({ kind: 'filter' })
+    expect(row(press('Escape'), inHeader(0, { hasSelection: true }))).toEqual({ kind: 'clear' })
+    expect(row(press('Enter'), inHeader(0, { count: 0, active: null }))).toEqual({ kind: 'sort' })
+    expect(row(press('ArrowDown'), inHeader(0, { count: 0, active: null }))).toBeNull()
+  })
+  it('must not pass: ↑, Space, `.`, Shift+F10, Shift+↓, F2 and letters are not the header’s', () => {
+    for (const e of [
+      press('ArrowUp'),
+      press(' '),
+      press('.'),
+      press('F10', { shiftKey: true }),
+      press('ArrowDown', { shiftKey: true }),
+      press('F2'),
+      press('x'),
+      press('ArrowDown', { inField: true }),
+    ])
+      expect(row(e, inHeader(1)), e.key).toBeNull()
+  })
+})
+
+describe('S0237: cell mode moves (B.1.5; v0.3 inventory 8.2-8.6)', () => {
+  it('← → move between visible columns, clamped at the row’s ends', () => {
+    expect(row(press('ArrowRight'), cellAt(2, 0, 3))).toEqual({ kind: 'cell', to: 2, line: 0, col: 4 })
+    expect(row(press('ArrowLeft'), cellAt(2, 0, 0))).toEqual({ kind: 'cell', to: 2, line: 0, col: 0 })
+    expect(row(press('ArrowRight'), cellAt(2, 1, 5))).toEqual({ kind: 'cell', to: 2, line: 1, col: 5 })
+  })
+  it('between line columns the line is kept; into a line column from a block column, the first line (8.6)', () => {
+    expect(row(press('ArrowRight'), cellAt(1, 2, 3))).toEqual({ kind: 'cell', to: 1, line: 2, col: 4 })
+    expect(row(press('ArrowRight'), cellAt(1, 0, 2))).toEqual({ kind: 'cell', to: 1, line: 0, col: 3 })
+    expect(row(press('ArrowLeft'), cellAt(1, 2, 3))).toEqual({ kind: 'cell', to: 1, line: 0, col: 2 })
+  })
+  it('↑ ↓ in a line column move by line across blocks (8.3)', () => {
+    expect(row(press('ArrowDown'), cellAt(1, 0, 3))).toEqual({ kind: 'cell', to: 1, line: 1, col: 3 })
+    expect(row(press('ArrowDown'), cellAt(1, 2, 3))).toEqual({ kind: 'cell', to: 2, line: 0, col: 3 })
+    expect(row(press('ArrowUp'), cellAt(2, 0, 4))).toEqual({ kind: 'cell', to: 1, line: 2, col: 4 })
+    expect(row(press('ArrowDown'), cellAt(9, 1, 3))).toEqual({ kind: 'cell', to: 9, line: 1, col: 3 })
+  })
+  it('↑ ↓ in a block column move by block (8.2)', () => {
+    expect(row(press('ArrowDown'), cellAt(1, 0, 2))).toEqual({ kind: 'cell', to: 2, line: 0, col: 2 })
+    expect(row(press('ArrowUp'), cellAt(3, 0, 1))).toEqual({ kind: 'cell', to: 2, line: 0, col: 1 })
+    expect(row(press('ArrowDown'), cellAt(9, 0, 1))).toEqual({ kind: 'cell', to: 9, line: 0, col: 1 })
+  })
+  it('Home End go to the row’s first or last column; ⌘↑ ⌘↓ to the first or last row; PageUp PageDown by a screen', () => {
+    expect(row(press('Home'), cellAt(1, 2, 4))).toEqual({ kind: 'cell', to: 1, line: 0, col: 0 })
+    expect(row(press('End'), cellAt(1, 2, 4))).toEqual({ kind: 'cell', to: 1, line: 2, col: 5 })
+    expect(row(press('End'), cellAt(1, 0, 1))).toEqual({ kind: 'cell', to: 1, line: 0, col: 5 })
+    expect(row(press('ArrowUp', { metaKey: true }), cellAt(5, 1, 3))).toEqual({ kind: 'cell', to: 0, line: 0, col: 3 })
+    expect(row(press('ArrowDown', { metaKey: true }), cellAt(5, 0, 3))).toEqual({
+      kind: 'cell',
+      to: 9,
+      line: 1,
+      col: 3,
+    })
+    expect(row(press('ArrowDown', { metaKey: true }), cellAt(5, 0, 2))).toEqual({
+      kind: 'cell',
+      to: 9,
+      line: 0,
+      col: 2,
+    })
+    expect(row(press('PageDown'), cellAt(1, 2, 3))).toEqual({ kind: 'cell', to: 5, line: 0, col: 3 })
+    expect(row(press('PageUp'), cellAt(1, 1, 3))).toEqual({ kind: 'cell', to: 0, line: 0, col: 3 })
+  })
+  it('Space, Shift+↑/↓, ⌘A, ⌘C, `/`, `.` and Esc are the same as in row mode', () => {
+    expect(row(press(' '), cellAt(2, 0, 3))).toEqual({ kind: 'toggle' })
+    expect(row(press('ArrowDown', { shiftKey: true }), cellAt(2, 0, 3))).toEqual({ kind: 'extend', to: 3 })
+    expect(row(press('a', { metaKey: true }), cellAt(2, 0, 3))).toEqual({ kind: 'selectAll' })
+    expect(row(press('c', { metaKey: true }), cellAt(2, 0, 3))).toEqual({ kind: 'copy' })
+    expect(row(press('/'), cellAt(2, 0, 3))).toEqual({ kind: 'filter' })
+    expect(row(press('.'), cellAt(2, 0, 3))).toEqual({ kind: 'menu' })
+    expect(row(press('Escape'), cellAt(2, 0, 3, { hasSelection: true }))).toEqual({ kind: 'clear' })
+  })
+})
+
+describe('S0237: cell mode starts an edit (Enter, F2, a typed character)', () => {
+  it('Enter and F2 edit an editable cell, keeping its text', () => {
+    expect(row(press('Enter'), cellAt(2, 0, 3))).toEqual({ kind: 'edit', text: null })
+    expect(row(press('F2'), cellAt(2, 0, 2))).toEqual({ kind: 'edit', text: null })
+  })
+  it('a typed character edits, replacing the text: a capital, a digit, a minus, #, ^, *, !', () => {
+    for (const ch of ['E', 'M', '4', '-', '#', '^', '*', '!', 'é'])
+      expect(row(press(ch, { shiftKey: ch !== ch.toLowerCase() }), cellAt(2, 0, 3)), ch).toEqual({
+        kind: 'edit',
+        text: ch,
+      })
+    expect(row(press('q'), cellAt(2, 0, 3))).toEqual({ kind: 'edit', text: 'q' })
+  })
+  it('the owner’s rule (2026-12-04, "Typing always edits"): every lower-case letter edits too, the page’s letters included', () => {
+    for (const ch of ['o', 'a', 'n', 'u', 'h', 'k', 'r'])
+      expect(row(press(ch), cellAt(2, 0, 3)), ch).toEqual({ kind: 'edit', text: ch })
+  })
+  it('must not pass: an edit started on a cell that is not editable, or by Enter in cell mode opening the row', () => {
+    expect(row(press('Enter'), cellAt(2, 0, 5))).toBeNull()
+    expect(row(press('F2'), cellAt(2, 0, 0))).toBeNull()
+    expect(row(press('E'), cellAt(2, 0, 5))).toBeNull()
+    expect(row(press('Enter'), cellAt(2, 0, 3, { canOpen: true }))).toEqual({ kind: 'edit', text: null })
+  })
+  it('must not pass: the shell’s `?` (V1), Space, a key with ⌘, Ctrl or ⌥, a dead key, IME composition or a field', () => {
+    expect(row(press('?', { shiftKey: true, shellKey: true }), cellAt(2, 0, 3))).toBeNull()
+    expect(row(press('ø', { altKey: true, code: 'KeyO' }), cellAt(2, 0, 3))).toBeNull() // a Mac's ⌥O: the page's
+    expect(row(press('Dead', { altKey: true, code: 'KeyU' }), cellAt(2, 0, 3))).toBeNull() // a Mac's ⌥U
+    expect(row(press(' '), cellAt(2, 0, 3))).toEqual({ kind: 'toggle' })
+    expect(row(press('e', { metaKey: true }), cellAt(2, 0, 3))).toBeNull()
+    expect(row(press('e', { ctrlKey: true }), cellAt(2, 0, 3))).toBeNull()
+    expect(row(press('€', { altKey: true }), cellAt(2, 0, 3))).toBeNull()
+    expect(row(press('Dead'), cellAt(2, 0, 3))).toBeNull()
+    expect(row(press('E', { isComposing: true }), cellAt(2, 0, 3))).toBeNull()
+    expect(row(press('E', { inField: true }), cellAt(2, 0, 3))).toBeNull()
+  })
+  it('must not pass: F2 or a character in row mode', () => {
+    expect(row(press('F2'), at(2))).toBeNull()
+    expect(row(press('E', { shiftKey: true }), at(2))).toBeNull()
+  })
+})
+
+describe('S0237: the editor’s keys', () => {
+  it('Enter keeps and moves down, Tab right, Shift+Tab left, Esc cancels', () => {
+    expect(editorKey(press('Enter'))).toBe('down')
+    expect(editorKey(press('Tab'))).toBe('right')
+    expect(editorKey(press('Tab', { shiftKey: true }))).toBe('left')
+    expect(editorKey(press('Escape'))).toBe('cancel')
+  })
+  it('must not pass: a letter, an arrow, Enter during IME composition, or Enter with a modifier', () => {
+    for (const e of [
+      press('a'),
+      press('ArrowDown'),
+      press('Enter', { isComposing: true }),
+      press('Escape', { isComposing: true }),
+      press('Enter', { metaKey: true }),
+      press('Enter', { shiftKey: true }),
+      press('Tab', { altKey: true }),
+    ])
+      expect(editorKey(e), e.key).toBeNull()
+  })
+})
+
+describe('S0237: the next sort (B.1.4: the header raises a sort request; the server sorts)', () => {
+  it('a new key starts ascending; the same key again reverses', () => {
+    expect(nextSort(null, 'amount')).toEqual({ key: 'amount', direction: 'asc' })
+    expect(nextSort({ key: 'date', direction: 'desc' }, 'amount')).toEqual({ key: 'amount', direction: 'asc' })
+    expect(nextSort({ key: 'date', direction: 'asc' }, 'amount')).toEqual({ key: 'amount', direction: 'asc' })
+    expect(nextSort({ key: 'date', direction: 'desc' }, 'date')).toEqual({ key: 'date', direction: 'asc' })
+    expect(nextSort({ key: 'date', direction: 'asc' }, 'date')).toEqual({ key: 'date', direction: 'desc' })
   })
 })

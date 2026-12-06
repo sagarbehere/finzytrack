@@ -1,6 +1,9 @@
 // The gallery table page's invented data (S0223; INV-23): transactions with the transaction grid's columns of the
 // approved mock-up (v13: #, Date, Payee, Narration, Account, Amount, Currency), each column with its cell and its
-// plain text for ⌘C (the amount as the plain decimal).
+// plain text for ⌘C (the amount as the plain decimal). S0225: Flag and Memo too, hidden until shown in the column menu
+// (v0.3's 2.4, 2.6); Date, Account and Amount always shown (board 2's "always"); # pinned with no grip. S0237: Date,
+// Payee and Amount sort (the server's keys, shared-layer §5 SQ5); Date, Payee, Narration, Account and Amount are
+// edited with the plain text editor in cell mode.
 import { h, type FunctionalComponent } from 'vue'
 
 import MoneyText from '../../components/app/MoneyText.vue'
@@ -13,10 +16,12 @@ export const HARNESS_WORKSPACE = '0123456789abcdef'
 export interface Txn {
   n: number
   date: string
+  flag: string
   payee: string
   narration: string
+  memo: string
 }
-interface Posting {
+export interface Posting {
   account: string
   amount: Money
   currency: string
@@ -52,7 +57,14 @@ export function makeBlocks(count: number): TableBlock<Txn, Posting>[] {
     if (i % 7 === 3) lines.splice(1, 0, { account: 'Assets:Receivable', amount: money('0.00'), currency: 'EUR' })
     out.push({
       id: `t${String(i)}`,
-      block: { n: i + 1, date: `2026-11-${day}`, payee: PAYEES[i % PAYEES.length] ?? '', narration },
+      block: {
+        n: i + 1,
+        date: `2026-11-${day}`,
+        flag: i % 9 === 4 ? '!' : '*',
+        payee: PAYEES[i % PAYEES.length] ?? '',
+        narration,
+        memo: i % 5 === 2 ? 'Paid by card' : '',
+      },
       lines,
     })
   }
@@ -79,21 +91,37 @@ export const COLUMNS: TableColumn<Txn, Posting>[] = [
     kind: 'number',
     scope: 'block',
     pinned: true,
+    resizable: false,
     width: { initial: 56, min: 48 },
     cell: text((p) => String(p.block.n)),
     copyText: (b) => String(b.n),
   },
   {
     id: 'date',
+    sortKey: 'date',
+    editor: { kind: 'text', value: (b) => b.date },
     header: 'Date',
     kind: 'text',
     scope: 'block',
+    hideable: false,
     width: { initial: 112, min: 96 },
     cell: text((p) => p.block.date),
     copyText: (b) => b.date,
   },
   {
+    id: 'flag',
+    header: 'Flag',
+    kind: 'text',
+    scope: 'block',
+    hidden: true,
+    width: { initial: 60, min: 40 },
+    cell: text((p) => p.block.flag),
+    copyText: (b) => b.flag,
+  },
+  {
     id: 'payee',
+    sortKey: 'payee',
+    editor: { kind: 'text', value: (b) => b.payee },
     header: 'Payee',
     kind: 'text',
     scope: 'block',
@@ -103,6 +131,7 @@ export const COLUMNS: TableColumn<Txn, Posting>[] = [
   },
   {
     id: 'narration',
+    editor: { kind: 'text', value: (b) => b.narration },
     header: 'Narration',
     kind: 'text',
     scope: 'block',
@@ -111,20 +140,35 @@ export const COLUMNS: TableColumn<Txn, Posting>[] = [
     copyText: (b) => b.narration,
   },
   {
+    id: 'memo',
+    header: 'Memo',
+    kind: 'text',
+    scope: 'block',
+    hidden: true,
+    width: { initial: 150, min: 80 },
+    cell: text((p) => p.block.memo),
+    copyText: (b) => b.memo,
+  },
+  {
     id: 'account',
+    editor: { kind: 'text', value: (_b, l) => l?.account ?? '' },
     header: 'Account',
     kind: 'text',
     scope: 'line',
+    hideable: false,
     width: { initial: 220, min: 100 },
     cell: text((p) => p.line?.account ?? ''),
     copyText: (_b, l) => l?.account ?? '',
   },
   {
     id: 'amount',
+    sortKey: 'amount',
+    editor: { kind: 'text', value: (_b, l) => l?.amount ?? '' },
     header: 'Amount',
     kind: 'number',
     scope: 'line',
     align: 'end',
+    hideable: false,
     width: { initial: 120, min: 80 },
     cell: AmountCell,
     copyText: (_b, l) => l?.amount ?? '',

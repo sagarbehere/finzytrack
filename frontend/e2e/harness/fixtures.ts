@@ -5,7 +5,7 @@
 // and an OpenAI-compatible LLM stub. The zone is the project's `timezoneId` (west of UTC by default). In every test,
 // through the automatic `guard` fixture, on the test's browser context and on every context it opens with
 // `browser.newContext()` or `browser.newPage()` (all their pages and popups):
-//   - the clock is frozen at the run's instant (Playwright clock);
+//   - the clock is frozen at the run's instant (Playwright clock), except in the perf project (`realClock`, S0242);
 //   - a request to any origin other than the preview server and the run's sidecar is aborted and fails the test, and
 //     every WebSocket is refused (the app uses none);
 //   - console errors, uncaught page errors, failed requests and HTTP error responses fail the test;
@@ -24,7 +24,7 @@ import { createInterface } from 'node:readline'
 import AxeBuilder from '@axe-core/playwright'
 import { test as base, expect, type Browser, type BrowserContext, type Page } from '@playwright/test'
 
-import { apiForward, parseReady, requestAllowed, type Run } from './policy'
+import { apiForward, checkRealClock, parseReady, requestAllowed, type Run } from './policy'
 
 export { expect }
 
@@ -101,6 +101,12 @@ interface LlmRule {
   tool_calls?: unknown[]
 }
 
+/** The harness's options a config may set (`use`). */
+export interface HarnessOptions {
+  /** S0242: keep the browser's own clock (the perf project only). */
+  realClock: boolean
+}
+
 export interface Llm {
   /** Replace the stub's script; every call must match a rule (the first `match` found in the last user message). */
   script(rules: LlmRule[]): Promise<void>
@@ -125,8 +131,12 @@ async function arm(
   run: Run,
   problems: string[],
   forward: { preview: string; backend: string },
+  realClock: boolean,
 ): Promise<void> {
-  await context.clock.setFixedTime(new Date(run.frozenAt))
+  // S0242 (BL-0413): only the perf project (playwright.perf.config.ts) keeps the browser's own clock: Playwright's clock
+  // replaces `performance`, `requestAnimationFrame` and the timers with its own, so a frame or a time measured under it
+  // is not the browser's. Every other project freezes it (tests/unit/app/perfBuild.test.ts holds that).
+  if (!realClock) await context.clock.setFixedTime(new Date(run.frozenAt))
   // S0194: what the desktop window's initialization script does (BL-0095)
   await context.addInitScript((token: string) => {
     Object.defineProperty(window, '__FT_SHELL__', { value: Object.freeze({ token }) })
@@ -192,12 +202,14 @@ type NewContext = Browser['newContext']
 
 export const test = base.extend<
   { demo: Demo; llm: Llm; problems: string[]; guard: undefined },
-  { run: Run; launched: Launched; plantUnfinishedSave: boolean; secondWorkspace: boolean }
+  { run: Run; launched: Launched; plantUnfinishedSave: boolean; secondWorkspace: boolean; realClock: boolean }
 >({
   // S0184: a run whose demo holds an interrupted save the boot's recover-all undoes (scripts/acceptance/launcher.py)
   plantUnfinishedSave: [false, { scope: 'worker', option: true }],
   // S0196: a run whose registry holds a second workspace, `<root>/second` (a copy of the demo), for a real switch
   secondWorkspace: [false, { scope: 'worker', option: true }],
+  // S0242: the browser's own clock, for the perf project only (see `arm`)
+  realClock: [false, { scope: 'worker', option: true }],
   launched: [
     async ({ plantUnfinishedSave, secondWorkspace }, use, workerInfo) => {
       const tz = workerInfo.project.use.timezoneId ?? 'America/Los_Angeles'
@@ -215,16 +227,17 @@ export const test = base.extend<
   llm: async ({ run }, use) => use({ script: (rules) => setScript(run, rules), calls: () => llmCalls(run) }),
   problems: async ({}, use) => use([]),
   guard: [
-    async ({ context, browser, run, baseURL, problems }, use) => {
+    async ({ context, browser, run, baseURL, problems, realClock }, use, testInfo) => {
+      checkRealClock(testInfo.project.name, realClock)
       const ours = [baseURL ?? '', run.backend].filter(Boolean)
       const forward = { preview: baseURL ?? '', backend: run.backend }
       const armed = [context]
-      await arm(context, ours, run, problems, forward)
+      await arm(context, ours, run, problems, forward, realClock)
       // A context the test opens itself is armed too; `browser.newPage()` opens its context through this method.
       const original: NewContext = browser.newContext.bind(browser)
       const guarded: NewContext = async (options) => {
         const c = await original(options)
-        await arm(c, ours, run, problems, forward)
+        await arm(c, ours, run, problems, forward, realClock)
         armed.push(c)
         return c
       }

@@ -167,6 +167,21 @@ export function readQuery<P extends ReadPath>(
   }
 }
 
+/** A read as Vue Query options that keeps the answer's `meta` with its data (S0226): a page that compares generations
+ * (the totals footer against the rows, A-transactions.md B.1.3 "One generation, one count") reads `ledger_version`.
+ * Its key is the op's generated key marked `answer`, so it never shares an entry with `readQuery`'s data-only one. */
+export function readAnswerQuery<P extends ReadPath>(
+  api: Api,
+  path: P,
+  params: ReadParams<P>,
+): { queryKey: QueryKey; queryFn: (context: { signal: AbortSignal }) => Promise<Answer<ReadData<P>>> } {
+  const key = [...queryKey(path, params), 'answer']
+  return {
+    queryKey: key,
+    queryFn: ({ signal }) => api.get(path, params, signal, key),
+  }
+}
+
 const apiKey: InjectionKey<Api> = Symbol('ft-api')
 
 export function installApi(app: App, api: Api): void {

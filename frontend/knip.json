@@ -6,7 +6,8 @@
     "eslint.boundaries.js",
     "e2e/**/*.selftest.ts",
     "e2e/harness/selftest/playwright.config.ts",
-    "scripts/**/*.mjs"
+    "scripts/**/*.mjs",
+    "src/app/perf/main.ts"
   ],
   "project": ["src/**/*.{ts,vue}", "tests/**/*.ts", "e2e/**/*.ts", "scripts/**/*.mjs"],
   "ignoreIssues": { "src/components/ui/*/index.ts": ["exports"] },

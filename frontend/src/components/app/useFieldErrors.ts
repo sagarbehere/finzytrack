@@ -14,6 +14,8 @@
 // value is its text (DateField's and MoneyInput's too, BL-0360).
 import { computed, nextTick, onScopeDispose, shallowRef, useId, watch } from 'vue'
 
+import { imeKey } from './typing'
+
 /** A located problem of an invalid request, as the API sends it (`api/errors.ts`'s `Issue`). */
 interface Issue {
   readonly path: string
@@ -46,11 +48,6 @@ const hasContent = (value: unknown): boolean =>
   value !== null && value !== undefined && (typeof value !== 'string' || value.trim() !== '')
 
 /** The input types whose Enter submits a form (a one-line text field). */
-/** The key code a browser gives a key event that belongs to an IME composition. `keyCode` is deprecated, but WebKit
- * sends the Enter that ends a composition with `isComposing` false and only this code to tell it apart, so it is read
- * through a plain type (the one place it is read). */
-const COMPOSING = 229
-const imeKey = (event: KeyboardEvent): boolean => (event as { readonly keyCode?: number }).keyCode === COMPOSING
 const LINE_INPUTS = new Set(['text', 'search', 'email', 'tel', 'url', 'password', 'number', 'date'])
 
 export function useFieldErrors<N extends string, V extends Record<N, unknown>>(options: FieldErrorsOptions<N, V>) {

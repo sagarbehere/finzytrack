@@ -14,7 +14,7 @@ import { createErrorSink } from '../../../src/app/errors'
 import { createAppQueryClient, installQueryClient } from '../../../src/app/queryClient'
 import { recoveringAnswer } from '../fixtures/boot'
 
-const bounds = { gcTimeMs: 60_000, maxQueries: 50 }
+const bounds = { gcTimeMs: 60_000, maxQueries: 50, maxListPages: 10 }
 const meta = { request_id: 'r', workspace_id: null, ledger_version: null, config_version: null }
 
 /** Mounts one component whose setup runs `setup`, in an app that `install` prepares. */

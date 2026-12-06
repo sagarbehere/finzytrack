@@ -976,6 +976,7 @@ describe('[EP-22] the knip config', () => {
         'e2e/**/*.selftest.ts',
         'e2e/harness/selftest/playwright.config.ts',
         'scripts/**/*.mjs', // S0046: Node build tooling (the API type generator) and its dependencies
+        'src/app/perf/main.ts', // S0242: the perf specimen's entry, loaded by perf.html (the perf build only)
       ],
       project: ['src/**/*.{ts,vue}', 'tests/**/*.ts', 'e2e/**/*.ts', 'scripts/**/*.mjs'],
       // S0175 (owner, 2026-11-29: "Accept (Recommended)"): the vendored barrels are the CLI's bytes, so their unused
