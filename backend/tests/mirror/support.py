@@ -70,6 +70,31 @@ def make_mirror(
     return path
 
 
+def publish(folder: Path, name: str) -> None:
+    """Name the generation `name` of the mirror folder `folder` the current one, in this OS's form, as the engine's
+    publish does (`design/specs/mirror/publish.md` §4 step 8, §7): on macOS and Linux a link `current.db` made under a
+    temporary name and renamed over the old one; on Windows the pointer file `current.txt`, whose whole content is the
+    name, written under a temporary name and replaced over the old one (Windows' rename never replaces, so the
+    link form fails there with `WinError 183`, and `pin` reads only the pointer there; S0247)."""
+    if sys.platform == "win32":
+        part = folder / "current.txt.tmp"
+        part.write_bytes(name.encode("ascii"))
+    else:
+        part = folder / "current.db.t.tmp"
+        part.symlink_to(name)
+    part.replace(folder / current_entry())
+
+
+def current_entry() -> str:
+    """The name of the entry that names the current generation on this OS (`publish`)."""
+    return "current.txt" if sys.platform == "win32" else "current.db"
+
+
+def unpublish(folder: Path) -> None:
+    """No generation is current any more: the entry `publish` made is removed."""
+    (folder / current_entry()).unlink()
+
+
 def starve(monkeypatch: pytest.MonkeyPatch, *, at: str) -> None:
     """SQLite out of its heap at one step (Python's sqlite3 raises `MemoryError` for SQLITE_NOMEM), as when the
     queries running at the same moment have used up the process-wide hard heap limit (verifier S0052 R2-F1).

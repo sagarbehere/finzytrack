@@ -70,7 +70,7 @@ class Found:
 
 def log_state() -> frozenset[str]:
     """The private attributes `EventLog` sets on itself: written from outside, they reconfigure the log."""
-    tree = ast.parse((SRC / "app" / "platform" / "observability" / "log.py").read_text())
+    tree = ast.parse((SRC / "app" / "platform" / "observability" / "log.py").read_text(encoding="utf-8"))
     names: set[str] = set()
     for node in ast.walk(tree):
         if isinstance(node, ast.ClassDef) and node.name == "EventLog":
@@ -134,7 +134,7 @@ def scan(source: str, module: str) -> list[Found]:
 def tree_findings() -> list[Found]:
     out: list[Found] = []
     for path in sorted((SRC / "app").rglob("*.py")):
-        out.extend(scan(path.read_text(), module_name(path, SRC)))
+        out.extend(scan(path.read_text(encoding="utf-8"), module_name(path, SRC)))
     return out
 
 

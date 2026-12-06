@@ -40,7 +40,7 @@ from app.workspaces.open_record import OpenedLedger
 from tests.api.support import PORT, TOKEN, TOKEN_HEADER, FakeContainer, body, client, create_app
 from tests.api.test_ledger_errors_route import Everyone, Gate
 from tests.host_paths import host
-from tests.mirror.support import META, make_mirror
+from tests.mirror.support import META, make_mirror, publish, unpublish
 from tests.platform.fake_job_engine import BLOCK, CRASH, FakeEngine
 from tests.platform.test_rebuild_job import CLOCK
 
@@ -120,13 +120,13 @@ def new_container(rig: Rig, *, ledger: OpenedLedger | None = None, checks: Check
 
 @pytest.fixture
 def rig(tmp_path: Path) -> Iterator[Rig]:
-    """A published mirror of K (`current.db` on generation 1, stamped with this ledger), K open and served, and the
+    """A published mirror of K (generation 1 current, `publish`; stamped with this ledger), K open and served, and the
     engine's scheduler with K open."""
     folder = Path(mirror_dir(tmp_path / "cache", K))
     folder.mkdir(parents=True)
     meta = [(k, STAMP if k == "fingerprint" else V1 if k == "ledger_version" else v) for k, v in META]
     make_mirror(folder / GEN1, meta=meta)
-    (folder / "current.db").symlink_to(GEN1)
+    publish(folder, GEN1)
     engine = FakeEngine()
     jobs = EngineJobs(engine, wait_engine_lock=lambda: None)
     engine.spawned = jobs.engine_spawned
@@ -306,7 +306,7 @@ def test_a_death_of_the_checks_engine_is_engine_stopped(rig: Rig) -> None:
 
 @pytest.mark.error_code("MIRROR_UNAVAILABLE")
 def test_no_published_mirror_queues_nothing_and_is_gone(rig: Rig) -> None:
-    (rig.folder / "current.db").unlink()
+    unpublish(rig.folder)
     answer = body(rig.app_client().get(URL))
     assert answer["error"]["code"] == "MIRROR_UNAVAILABLE"
     assert answer["error"]["details"] == {"reason": "gone"}

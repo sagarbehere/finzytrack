@@ -26,7 +26,7 @@ import pytest
 import app.workspaces.applies as applies_module
 from app.domain.errors import DomainError
 from app.platform.adapters.app_folder import AppFolder
-from app.platform.adapters.trail_files import FileCalls, TrailFiles
+from app.platform.adapters.trail_files import TrailFiles
 from app.platform.engine import PreviewDelta, PreviewPosting, PreviewSplice
 from app.platform.engine_jobs.queue import JobSpec
 from app.platform.engine_jobs.save import NotDone, Saved
@@ -60,6 +60,7 @@ from app.workspaces.applies import (
 from app.workspaces.open_record import OpenedLedger
 from app.workspaces.writes import CopyMark, Guard, Previewed, submit_preview
 from tests.platform.test_trail import pending
+from tests.platform.trail_faults import trail_with, unreadable
 from tests.workspaces.test_writes import (
     DEADLINE,
     KEY_A,
@@ -715,24 +716,18 @@ def test_rt1_a_saved_change_whose_folder_cannot_be_read_is_unknown(rig: ApplyRig
     """V1, F1, SF1 (High, a; INV-22): a folder that cannot be opened hides its records: `unknown`, never "not
     applied" for a change that was saved."""
     fresh, app, cid = applied_on_disk(rig, tmp_path)
-    act = app / "local" / W1 / "activity"
-    act.chmod(0o000)
-    try:
+    with unreadable(app / "local" / W1 / "activity"):
         s = known(fresh, cid)
-    finally:
-        act.chmod(0o700)
     assert s.status == "unknown"
 
 
 def test_rt1b_no_descriptor_left_is_unknown(rig: ApplyRig, tmp_path: Path) -> None:
-    fresh, _app, cid = applied_on_disk(rig, tmp_path)
-    trail = fresh.trail
-    assert isinstance(trail, TrailFiles)
+    fresh, app, cid = applied_on_disk(rig, tmp_path)
 
-    def emfile(*_a: object, **_k: object) -> int:
+    def emfile(_name: str) -> None:
         raise OSError(errno.EMFILE, "Too many open files")
 
-    broken = dataclasses.replace(fresh, trail=dataclasses.replace(trail, calls=FileCalls(open=emfile)))
+    broken = dataclasses.replace(fresh, trail=trail_with(AppFolder.of(app), before_open=emfile))
     assert known(broken, cid).status == "unknown"
 
 
@@ -960,12 +955,8 @@ def test_a_folder_that_cannot_be_read_never_lists_as_empty(rig: ApplyRig, tmp_pa
     rows = fresh.listed(W1)
     assert isinstance(rows, tuple)
     assert [(r.change_id, r.status) for r in rows] == [(cid, "applied")]
-    act = app / "local" / W1 / "activity"
-    act.chmod(0o000)
-    try:
+    with unreadable(app / "local" / W1 / "activity"):
         assert code(fresh.listed(W1)) == ErrorCode.TRAIL_UNREADABLE
-    finally:
-        act.chmod(0o700)
 
 
 def test_an_empty_trail_lists_nothing(rig: ApplyRig) -> None:
@@ -1107,14 +1098,10 @@ def test_r1_a_record_made_unreadable_on_disk_refuses_numbering_after_a_restart(r
     """The verifier's R1 with the real trail files: a record the app may not read, a new session: refused, never
     numbered from the rest (which would give its place again)."""
     fresh, app, cid = applied_on_disk(rig, tmp_path)
-    record = app / "local" / W1 / "activity" / f"{cid}.pending.json"
-    record.chmod(0)
-    try:
+    with unreadable(app / "local" / W1 / "activity" / f"{cid}.pending.json"):
         p = rig.propose()
         rig.script_saved()
         out = fresh.apply(W1, rig.ledger, p.plan_id, p.preview_hash, frozenset(), WINDOW)
-    finally:
-        record.chmod(0o600)
     # S0240 round 4 (V4-1): a record the app may not read is a passing error, not damage (golden change: it was
     # TRAIL_RECORD_UNREADABLE); the save is still refused and nothing saved
     assert code(out) == ErrorCode.TRAIL_UNAVAILABLE
@@ -1239,16 +1226,16 @@ def test_f2_a_list_while_an_outcome_is_written_answers_the_memorys_status(rig: A
     holder: dict[str, WorkspaceApplies] = {}
     writes = {"n": 0}
 
-    def write(fd: int, view: memoryview) -> int:
+    def write(real: Callable[[int, Any], int], handle: int, data: Any) -> int:
         writes["n"] += 1
         if writes["n"] == 2:  # the outcome's bytes (the pending record's were the first write)
-            n = os.write(fd, view[: len(view) // 2])
+            n = real(handle, data[: len(data) // 2])
             rows = holder["a"].listed(W1)
             seen.append(rows.code if isinstance(rows, DomainError) else [r.status for r in rows])
             return n
-        return os.write(fd, view)
+        return real(handle, data)
 
-    applies = dataclasses.replace(rig.applies, trail=TrailFiles(AppFolder.of(app), FileCalls(write=write)))
+    applies = dataclasses.replace(rig.applies, trail=trail_with(AppFolder.of(app), write=write))
     holder["a"] = applies
     p = rig.propose()
     rig.script_saved()

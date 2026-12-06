@@ -215,8 +215,11 @@ test.describe('[INV-33] [CAP-UI-NAV] [CAP-UI-HISTORY-BUTTONS] [CAP-UI-SIDEBAR-RE
     expect(Math.round((await nav(page).boundingBox())?.width ?? 0)).toBe(Math.round(before) + 32)
     await page.reload()
     await expect(page.getByRole('separator', { name: 'Resize the sidebar' })).toHaveAttribute('aria-valuenow', '272')
-    await page.keyboard.press('Tab')
-    for (let i = 0; i < 4; i++) await page.keyboard.press('Tab')
+    // S0247: the shell is ready before the first Tab (the CI run on c8515a00 saw the Enter land elsewhere once)
+    await expect(nav(page).getByRole('link', { name: /Accounts/ })).toBeVisible()
+    await settled(page)
+    for (let i = 0; i < 5; i++) await page.keyboard.press('Tab')
+    await expect(edge).toBeFocused()
     await page.keyboard.press('Enter') // back to the default width
     await expect(edge).toHaveAttribute('aria-valuenow', '240')
   })

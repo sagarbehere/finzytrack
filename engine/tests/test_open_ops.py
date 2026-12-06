@@ -7,6 +7,7 @@ from __future__ import annotations
 
 import json
 import sqlite3
+import sys
 from pathlib import Path
 from typing import Any
 
@@ -217,11 +218,14 @@ def test_S0212_the_answer_tells_the_kinds_of_drive_of_the_ledgers_folders(
     ws: tuple[Path, Path, dict[str, Any]],
 ) -> None:
     """BL-0166: the open's answer carries `drives`, the kinds a save there writes best effort on (`best_effort`,
-    `network_share`), never a path; a regular disk (APFS here) carries none. Every answer has the field."""
+    `network_share`), never a path; a regular disk (APFS, ext4) carries none, and every Windows drive is best effort
+    (`handles.DriveKind`; S0247: this test had asserted the macOS answer on Windows too). Every answer has the field;
+    a refusal's is empty."""
     main, ald, params = ws
+    local = ["best_effort"] if sys.platform == "win32" else []
     result = call(ald, params)["result"]
-    assert result["drives"] == []
-    assert call(ald, params)["result"]["drives"] == []  # fresh
+    assert result["drives"] == local
+    assert call(ald, params)["result"]["drives"] == local  # fresh
     main.write_bytes(MAIN + b'include "secret.bean.gpg"\n')
     (main.parent / "secret.bean.gpg").write_bytes(b"\x85\x01not really")
     refused = call(ald, params)["result"]

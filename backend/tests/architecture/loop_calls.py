@@ -137,7 +137,7 @@ def index(root: Path = SRC, package: str = PACKAGE) -> dict[str, Module]:
     mods: dict[str, Module] = {}
     for path in sorted((root / package).rglob("*.py")):
         name = module_name(path, root)
-        tree = ast.parse(path.read_text(), filename=str(path))
+        tree = ast.parse(path.read_text(encoding="utf-8"), filename=str(path))
         is_package = path.name == "__init__.py"
         mod = Module(name, tree, imports=_imports(tree, name, is_package), is_package=is_package)
         _index_defs(mod, tree, "")

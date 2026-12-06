@@ -2197,6 +2197,52 @@ def tool_error_code(result: dict[str, object]) -> str:
     return str(json.loads(block["text"])["code"])
 
 
+def serving_pids(started: int) -> set[int]:
+    """The process that serves for the one the test started: that one; on Windows also its children, since a venv's
+    `python.exe` there is a launcher that runs the base interpreter as its child (S0247: the run file names the
+    process that serves, `os.getpid()` in it)."""
+    if sys.platform != "win32":
+        return {started}
+    import ctypes
+    from ctypes import wintypes
+
+    class Entry(ctypes.Structure):
+        _fields_ = [
+            ("dwSize", wintypes.DWORD),
+            ("cntUsage", wintypes.DWORD),
+            ("th32ProcessID", wintypes.DWORD),
+            ("th32DefaultHeapID", ctypes.c_size_t),
+            ("th32ModuleID", wintypes.DWORD),
+            ("cntThreads", wintypes.DWORD),
+            ("th32ParentProcessID", wintypes.DWORD),
+            ("pcPriClassBase", ctypes.c_long),
+            ("dwFlags", wintypes.DWORD),
+            ("szExeFile", ctypes.c_wchar * 260),
+        ]
+
+    k32 = ctypes.WinDLL("kernel32", use_last_error=True)
+    k32.CreateToolhelp32Snapshot.restype = wintypes.HANDLE
+    k32.CreateToolhelp32Snapshot.argtypes = [wintypes.DWORD, wintypes.DWORD]
+    k32.Process32FirstW.argtypes = [wintypes.HANDLE, ctypes.POINTER(Entry)]
+    k32.Process32NextW.argtypes = [wintypes.HANDLE, ctypes.POINTER(Entry)]
+    k32.CloseHandle.argtypes = [wintypes.HANDLE]
+    snap = k32.CreateToolhelp32Snapshot(0x2, 0)  # TH32CS_SNAPPROCESS
+    if snap in (None, wintypes.HANDLE(-1).value):
+        raise ctypes.WinError(ctypes.get_last_error())
+    out = {started}
+    try:
+        entry = Entry()
+        entry.dwSize = ctypes.sizeof(Entry)
+        more = k32.Process32FirstW(snap, ctypes.byref(entry))
+        while more:
+            if entry.th32ParentProcessID == started:
+                out.add(int(entry.th32ProcessID))
+            more = k32.Process32NextW(snap, ctypes.byref(entry))
+    finally:
+        k32.CloseHandle(snap)
+    return out
+
+
 @pytest.mark.cap("CAP-MCP-SERVER")
 def test_S0232_the_sidecar_writes_its_run_file_and_refuses_agents_while_access_is_off(dirs: tuple[Path, Path]) -> None:
     data_dir = dirs[0]
@@ -2206,7 +2252,8 @@ def test_S0232_the_sidecar_writes_its_run_file_and_refuses_agents_while_access_i
         port = sidecar.handshake()
         found = run_file(data_dir)
         assert set(found) == {"format", "port", "token", "pid", "started_at"}
-        assert (found["format"], found["port"], found["pid"]) == (1, port, sidecar.proc.pid)
+        assert (found["format"], found["port"]) == (1, port)
+        assert found["pid"] in serving_pids(sidecar.proc.pid)
         token = str(found["token"])
         assert re.fullmatch(r"[A-Za-z0-9_-]{43}", token)
         assert token != TOKEN

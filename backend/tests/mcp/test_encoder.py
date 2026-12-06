@@ -472,7 +472,9 @@ def test_RT2_wide_cells_are_cut_by_the_agents_byte_cap(rig: Rig) -> None:
     from app.query.operations import AGENT_MAX_BYTES
     from tests.api.support import create_app
 
-    cols = ", ".join(f"printf('%.*c', 250000, 'x') AS c{i}" for i in range(64))
+    # 249 000 characters, under the 250 000 value limit: SQLite's printf answers NULL, silently, for a text that does
+    # not fit the limit, and where exactly that edge falls is SQLite's own (S0247: the Linux runner saw small rows)
+    cols = ", ".join(f"printf('%.*c', 249000, 'x') AS c{i}" for i in range(64))
     sql = f"WITH RECURSIVE n(i) AS (SELECT 1 UNION ALL SELECT i + 1 FROM n WHERE i < 4) SELECT {cols} FROM n"  # noqa: S608
     agent = Agent(create_app(lambda: rig.container, routers=()))
     raw = agent.post(
@@ -483,7 +485,8 @@ def test_RT2_wide_cells_are_cut_by_the_agents_byte_cap(rig: Rig) -> None:
     )  # fmt: skip
     result = json.loads(raw.content)["result"]
     data = data_of(result)
-    assert data["truncated"] == "bytes"
+    widths = [len(c) if isinstance(c, str) else c for c in data["rows"][0]] if data["rows"] else []
+    assert data["truncated"] == "bytes", (len(data["rows"]), widths[:3])
     assert len(raw.content) <= 3 * AGENT_MAX_BYTES  # the data, its text block and the wrappers
 
 

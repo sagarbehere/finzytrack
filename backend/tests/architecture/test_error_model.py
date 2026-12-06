@@ -303,7 +303,7 @@ def scan(source: str, module: str) -> list[Found]:
 def tree_findings() -> list[Found]:
     out: list[Found] = []
     for path in sorted((SRC / "app").rglob("*.py")):
-        out.extend(scan(path.read_text(), module_name(path, SRC)))
+        out.extend(scan(path.read_text(encoding="utf-8"), module_name(path, SRC)))
     return out
 
 

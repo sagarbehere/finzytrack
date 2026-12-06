@@ -38,6 +38,11 @@ Owner, 2026-11-21, in session: "I'm accepting the inbox note as written" (`desig
 - Why: a slice pushes three or four times only so that a manual run can see its commit, and the whole gate takes 10 to 15 minutes. The checks a mid-slice push skips read the whole tree, so the next full push runs them on a tree that holds the skipped commit; finding a failure is delayed, not escaped.
 - Rejected: an environment variable (it is not per push, and the sandbox runs only a bare `git push origin next`), a rule from the branch state (its default would be the lighter gate), `git push -o` (the pre-push hook does not receive push options). Details: journal S0141.
 
+## Amendment (2026-12-06): T1 runs after each landing
+
+The first consequence above came true: no slice from S0228 to S0246 ran on Windows or Linux, and the run of 2026-12-06 on c8515a00 found 314 Windows failures a week after their causes (journal S0247). Owner, 2026-12-06: "Why can't you run it yourself? I've removed the sandbox so in theory you should be able to do it?"
+- The first decision ("No GitHub workflow runs on push or on a schedule") now adds: the orchestrator starts `ci.yml` by hand on the full SHA of each landed slice and of each integration merge; a red job is fixed, or its test quarantined with a backlog ID (never an INV-tagged test), before the next landing (PROCESS.md §3 step 7; IMP-0111). The workflows still never start on a push; implementers never start a run.
+
 ## References
 
 ADR-0007, ADR-0045, ADR-0046, ADR-0056; PROCESS.md §6; journal S0012, S0013.

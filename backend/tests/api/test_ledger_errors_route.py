@@ -31,7 +31,7 @@ from app.workspaces import containers as containers_module
 from app.workspaces.access import Access, NotOpen, Open, Unknown, WorkspaceKey
 from app.workspaces.containers import GenerationFloors, WorkspaceContainer
 from tests.api.support import FakeContainer, body, client, create_app
-from tests.mirror.support import ERRORS, META, make_mirror, starve
+from tests.mirror.support import ERRORS, META, make_mirror, publish, starve, unpublish
 
 pytestmark = [
     pytest.mark.cap("CAP-DATA-MIRROR"),
@@ -80,19 +80,18 @@ class Rig:
         return client(create_app(lambda: container), raise_app_exceptions=False)
 
     def swap(self, name: str) -> None:
-        """The engine's swap: a temporary link renamed over `current.db`."""
-        (self.folder / "current.db.t.tmp").symlink_to(name)
-        (self.folder / "current.db.t.tmp").rename(self.folder / "current.db")
+        """The engine's swap, in this OS's form (`publish`)."""
+        publish(self.folder, name)
 
 
 @pytest.fixture
 def rig(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Rig:
-    """A published mirror of K (two generations, `current.db` on the first), K open and served."""
+    """A published mirror of K (two generations, the first current: `publish`), K open and served."""
     folder = Path(mirror_dir(tmp_path / "cache", K))
     folder.mkdir(parents=True)
     for name, version, errors in ((GEN1, V1, ERRORS), (GEN2, V2, GEN2_ERRORS)):
         make_mirror(folder / name, meta=[(k, version if k == "ledger_version" else v) for k, v in META], errors=errors)
-    (folder / "current.db").symlink_to(GEN1)
+    publish(folder, GEN1)
     floors = GenerationFloors(Everyone())
     gate = Gate(Open(K))
     container = FakeContainer(gate)  # pyright: ignore[reportArgumentType] (the gate's port, as FixedAccess)
@@ -343,7 +342,7 @@ def logged_reasons(rig: Rig) -> list[object]:
 
 @pytest.mark.error_code("MIRROR_UNAVAILABLE")
 def test_no_published_mirror_is_gone(rig: Rig) -> None:
-    (rig.folder / "current.db").unlink()
+    unpublish(rig.folder)
     status, answer = unavailable(rig)
     assert status == 503
     error = answer["error"]

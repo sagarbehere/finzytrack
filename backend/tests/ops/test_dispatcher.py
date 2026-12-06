@@ -40,7 +40,7 @@ from app.platform.observability.events import MIRROR_READ_UNAVAILABLE, OP_NO_LED
 from app.workspaces.access import Access, NotOpen, Open, Unknown, WorkspaceKey
 from app.workspaces.containers import GenerationFloors, WorkspaceContainer
 from tests.api.support import FakeContainer
-from tests.mirror.support import META, make_mirror
+from tests.mirror.support import META, make_mirror, publish
 
 K = WorkspaceKey("000000000000000a")
 KB = WorkspaceKey("000000000000000b")
@@ -571,7 +571,7 @@ def published(rig: Rig) -> Path:
     folder.mkdir(parents=True)
     for name, version in ((GEN1, V1), (GEN2, V2)):
         make_mirror(folder / name, meta=[(k, version if k == "ledger_version" else v) for k, v in META])
-    (folder / "current.db").symlink_to(GEN1)
+    publish(folder, GEN1)
     rig.host.containers[K] = WorkspaceContainer(K, str(folder), rig.floors)
     return folder
 
@@ -583,8 +583,7 @@ def test_T8_every_read_of_one_call_is_of_the_one_generation_it_pinned_first(rig:
 
     def twice(ctx: OpContext, inp: Limit) -> Out:
         first = ctx.read()
-        (folder / "current.db.t.tmp").symlink_to(GEN2)
-        (folder / "current.db.t.tmp").rename(folder / "current.db")
+        publish(folder, GEN2)
         second = ctx.read()
         seen.extend([(first.generation, first.info.ledger_version), (second.generation, second.info.ledger_version)])
         return Out(n=1)

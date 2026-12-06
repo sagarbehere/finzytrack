@@ -226,7 +226,7 @@ def test_beancount_is_not_importable_in_this_environment() -> None:
 
 
 def test_lockfile_has_no_beancount() -> None:
-    names = lock_packages((BACKEND / "uv.lock").read_text())
+    names = lock_packages((BACKEND / "uv.lock").read_text(encoding="utf-8"))
     assert "finzytrack-backend" in names  # the lock was parsed, not empty
     assert not names & {"beancount", "beanquery"}
 

@@ -19,7 +19,7 @@ from typing import Any
 from app.workspaces.access import Open, WorkspaceKey
 from app.workspaces.containers import GenerationFloors, WorkspaceContainer
 from tests.api.support import FakeContainer, FixedAccess, body, client, create_app
-from tests.mirror.support import META, make_mirror
+from tests.mirror.support import META, make_mirror, publish
 from tests.ops.test_dispatcher import Everyone
 
 K = WorkspaceKey("000000000000000a")
@@ -143,7 +143,7 @@ def write_mirror(
 
 
 class Rig:
-    """A workspace container over a mirror folder whose `current.db` names GEN1; `swap` names GEN2."""
+    """A workspace container over a mirror folder whose current entry names GEN1; `swap` names GEN2."""
 
     def __init__(
         self,
@@ -158,7 +158,7 @@ class Rig:
         self.folder.mkdir(parents=True)
         write_mirror(self.folder / GEN1, txns, accounts=accounts, parents=parents)
         write_mirror(self.folder / GEN2, txns, version=V2, accounts=accounts, parents=parents)
-        (self.folder / "current.db").symlink_to(GEN1)
+        publish(self.folder, GEN1)
         self.floors = GenerationFloors(Everyone())
         self.container = FakeContainer(FixedAccess(Open(K)))
         self.container.containers[K] = WorkspaceContainer(K, str(self.folder), self.floors)
@@ -168,8 +168,7 @@ class Rig:
         write_mirror(self.folder / name, txns, version=version)
 
     def swap(self, name: str) -> None:
-        (self.folder / "current.db.t.tmp").symlink_to(name)
-        (self.folder / "current.db.t.tmp").rename(self.folder / "current.db")
+        publish(self.folder, name)
 
     def get(self, op: str, **params: Any) -> Any:
         """The answer's body (status 200 asserted); `params` go in the query string."""

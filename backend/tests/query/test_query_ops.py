@@ -25,7 +25,7 @@ from app.query.surface_gen import TABLES
 from app.workspaces.access import Open, WorkspaceKey
 from app.workspaces.containers import GenerationFloors, WorkspaceContainer
 from tests.api.support import FakeContainer, FixedAccess, body, client, create_app
-from tests.mirror.support import DDL, META, POSTINGS, make_mirror, starve
+from tests.mirror.support import DDL, META, POSTINGS, make_mirror, publish, starve, unpublish
 from tests.ops.test_dispatcher import Everyone
 
 K = WorkspaceKey("000000000000000a")
@@ -46,7 +46,7 @@ class Rig:
         self.folder.mkdir(parents=True)
         for name, version in ((GEN1, V1), (GEN2, V2)):
             make_mirror(self.folder / name, meta=[(k, version if k == "ledger_version" else v) for k, v in META])
-        (self.folder / "current.db").symlink_to(GEN1)
+        publish(self.folder, GEN1)
         self.floors = GenerationFloors(Everyone())
         self.container = FakeContainer(FixedAccess(Open(K)))
         self.container.containers[K] = WorkspaceContainer(K, str(self.folder), self.floors)
@@ -56,8 +56,7 @@ class Rig:
         return client(create_app(lambda: self.container), raise_app_exceptions=False).request("POST", URL, json=payload)
 
     def swap(self, name: str) -> None:
-        (self.folder / "current.db.t.tmp").symlink_to(name)
-        (self.folder / "current.db.t.tmp").rename(self.folder / "current.db")
+        publish(self.folder, name)
 
 
 @pytest.fixture
@@ -163,9 +162,9 @@ def test_int_text_and_null_parameters_are_bound(rig: Rig) -> None:
 def test_no_published_mirror_is_gone_and_sqlite_out_of_its_heap_is_busy(
     rig: Rig, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    (rig.folder / "current.db").unlink()
+    unpublish(rig.folder)
     assert refusal(rig.post("SELECT 1")) == (503, "MIRROR_UNAVAILABLE", {"reason": "gone"})
-    (rig.folder / "current.db").symlink_to(GEN1)
+    publish(rig.folder, GEN1)
     starve(monkeypatch, at="connect")
     assert refusal(rig.post("SELECT 1")) == (503, "MIRROR_UNAVAILABLE", {"reason": "busy"})
 

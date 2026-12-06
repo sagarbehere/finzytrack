@@ -21,7 +21,8 @@ from app import main
 from app.domain.errors import DomainError
 from app.platform.errors import ErrorCode
 from app.workspaces.applies import WorkspaceApplies
-from tests.ops.test_operations_real_engine import call, ledger_bytes, started, stopped
+from tests.ops.test_operations_real_engine import call, ledger_bytes, newline_of, started, stopped
+from tests.platform.trail_faults import unreadable
 from tests.workspaces.test_writes_end_to_end import recorded_mark
 
 pytestmark = [pytest.mark.needs_process_control, pytest.mark.inv("INV-13"), pytest.mark.inv("INV-01")]
@@ -87,7 +88,8 @@ def test_an_applied_dinner_is_in_the_file_and_recorded_before_and_after(
     assert set(after) == set(before)
     text = after[changed].decode()
     assert text.startswith(before[changed].decode())  # the dinner is added at the end, nothing else changed
-    assert '2026-11-20 * "Corner Bistro" "Dinner"\n' in text[len(before[changed].decode()) :]
+    nl = newline_of(before[changed])  # the file's own line ending is kept (CRLF in a Windows checkout; S0247)
+    assert f'2026-11-20 * "Corner Bistro" "Dinner"{nl}' in text[len(before[changed].decode()) :]
 
     activity = tmp_path / "local" / "local" / key / "activity"
     names = sorted(p.name for p in activity.iterdir())
@@ -169,12 +171,8 @@ def test_rt1_a_saved_dinner_whose_folder_cannot_be_read_is_unknown(copy: main.Us
     assert applied.status == "applied"
     assert ledger_bytes(tmp_path / "Demo") != before
     copy.changes._flights.clear()  # pyright: ignore[reportPrivateUsage] (the memory gone, as after a restart)
-    activity = tmp_path / "local" / "local" / key / "activity"
-    activity.chmod(0o000)
-    try:
+    with unreadable(tmp_path / "local" / "local" / key / "activity"):
         got = call(copy, "changes.get", key, {"change_id": applied.change_id}).envelope.data
-    finally:
-        activity.chmod(0o700)
     assert got.status == "unknown"
 
 

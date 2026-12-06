@@ -199,6 +199,12 @@ def ledger_bytes(folder: Path) -> dict[str, bytes]:
     return {str(p): p.read_bytes() for p in sorted(folder.rglob("*")) if p.is_file() and ".finzytrack" not in p.parts}
 
 
+def newline_of(data: bytes) -> str:
+    """The line ending a write keeps in a file (the engine's rule: its first line's; CRLF in a Windows checkout of the
+    demo ledger, which git converts; S0247)."""
+    return "\r\n" if data.split(b"\n", 1)[0].endswith(b"\r") else "\n"
+
+
 @pytest.mark.op("transactions.add")
 @pytest.mark.inv("INV-13")
 @pytest.mark.inv("INV-15")
@@ -249,8 +255,9 @@ def test_transactions_add_proposes_on_the_demo_copy_and_writes_nothing(
     assert len(entry.key_digest) == 64
     assert_diff_is_the_plans(user, key, data, before)
     [hunk] = data.diff[0].hunks
-    assert '+2026-11-20 * "Corner Bistro" "Dinner"\n' in hunk
-    assert f"+  {spend}  45.00 USD\n" in hunk
+    nl = newline_of(before[data.diff[0].path])
+    assert f'+2026-11-20 * "Corner Bistro" "Dinner"{nl}' in hunk
+    assert f"+  {spend}  45.00 USD{nl}" in hunk
     assert (data.new_errors, data.ack_required) == ([], False)
 
     unbalanced = {

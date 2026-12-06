@@ -61,10 +61,23 @@ REPO = Path(__file__).resolve().parents[3]
 W1 = "ws-1"
 MAIN = host("/L/main.bean")
 ALD = Path(host("/app"))
-FP = '{"document_files":[],"documents":[],"files":[],"globs":[],"modules":[],"root":"/L/main.bean","v":2}'
-FP2 = (
-    '{"document_files":[],"documents":[],"files":[["/L/main.bean",["absent"]]],"globs":[],"modules":[],'
-    '"root":"/L/main.bean","v":2}'
+# The stamps name this OS's path (S0247): the focus check compares the stamp's root with the open's (`MAIN`), and on
+# Windows a POSIX root in the stamp named another file, so every check asked the engine to identify both.
+FP = json.dumps(
+    {"document_files": [], "documents": [], "files": [], "globs": [], "modules": [], "root": MAIN, "v": 2},
+    separators=(",", ":"),
+)
+FP2 = json.dumps(
+    {
+        "document_files": [],
+        "documents": [],
+        "files": [[MAIN, ["absent"]]],
+        "globs": [],
+        "modules": [],
+        "root": MAIN,
+        "v": 2,
+    },
+    separators=(",", ":"),
 )
 LV = "1/sha256:" + "1" * 64
 CLOCK = FrozenClock(datetime(2026, 11, 9, 3, 30, tzinfo=UTC))
