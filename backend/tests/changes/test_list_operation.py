@@ -13,6 +13,7 @@ marked untrusted for agents; the tool is read-only.
 from __future__ import annotations
 
 import base64
+import dataclasses
 import json
 from collections.abc import Sequence
 from dataclasses import dataclass, field
@@ -156,7 +157,9 @@ def test_a_page_lists_the_changes_newest_first_with_what_activity_shows(rig: Lis
     assert change["applier"]["kind"] == "agent"
     assert change["reason"] == "import my November statement"
     assert change["summary"] == "Add 1 transaction."
-    assert change["net_effect"] == [{"account": "Expenses:A000", "commodity": "USD", "delta": "1.00"}]
+    assert change["net_effect"] == [
+        {"account": "Expenses:A000", "commodity": "USD", "delta": "1.00", "account_kind": None}
+    ]  # S0251: each line carries its kind (null: a format-1 record holds none)
     assert change["net_effect_more"] == 0
     assert change["breaks_reconciled"] == 1  # the guard flag (S0239's list, counted)
     assert change["entries"] == 1
@@ -326,7 +329,7 @@ def test_changes_list_is_a_read_only_tool_and_wraps_every_record_text(rig: ListR
     for name in ("reason", "summary", "code"):
         assert wraps(change[name]) >= 1, name
     assert wraps(defs["Party"]["properties"]["client"]) == 1
-    assert wraps(defs["RecordedDelta"]["properties"]["account"]) == 1
+    assert wraps(defs["ListedDelta"]["properties"]["account"]) == 1  # S0251: the list's line (with its kind)
     assert wraps(defs["OutsideFile"]["properties"]["path"]) == 1
     assert wraps(change["status"]) == 0
     assert "ActivityRow" in json.dumps(ActivityRow.model_json_schema())
@@ -509,3 +512,185 @@ def test_the_tool_takes_the_match_and_an_agent_filters_by_a_subtree(rig: ListRig
     rig.applies.rows = subtree_rows()
     data = data_of(agent.call("changes_list", {"workspace": K, "account": "Expenses:Food", "account_match": "subtree"}))
     assert [i["id"] for i in data["items"]] == [cid(5), cid(2), cid(1)]
+
+
+# -- who, the flag, the names, the order (S0251, BL-0428; S-U2 B.2 item 1, T7, T10, D2, D9) ---------------------------
+
+ASSISTANT = PlanCaller("assistant", "AI Assistant")
+
+
+def made(
+    n: int,
+    *,
+    proposer: PlanCaller = CLAUDE,
+    applier: PlanCaller = WINDOW,
+    breaks: int | None = 0,
+    broken: tuple[str, ...] = (),
+    net: tuple[PreviewDelta, ...] | None = None,
+) -> Listed:
+    """Change `n` in a line of one file (no outside rows), made by `proposer` and saved by `applier`."""
+    base = listed(n, pre=n - 1, post=n, applier=applier, breaks=breaks)
+    summary = dataclasses.replace(
+        base.summary, proposer=proposer, broken=broken, net_effect=base.summary.net_effect if net is None else net
+    )
+    return dataclasses.replace(base, summary=summary)
+
+
+def who_rows() -> tuple[Listed, ...]:
+    return (
+        made(1, proposer=WINDOW),
+        made(2, breaks=1, broken=("Liabilities:Card",)),
+        made(3, proposer=ASSISTANT, breaks=None),
+        made(4, applier=CLAUDE, breaks=2, broken=("Assets:Bank",)),
+    )
+
+
+@pytest.mark.parametrize(
+    ("params", "expected"),
+    [
+        pytest.param({"kind": "window"}, [3, 2, 1], id="window as either party"),
+        pytest.param({"kind": "agent"}, [4, 2], id="agent"),
+        pytest.param({"kind": "assistant"}, [3], id="assistant"),
+        pytest.param({"flagged": "true"}, [4, 2], id="flagged"),
+        pytest.param({"flagged": "false"}, [3, 1], id="not flagged, the unchecked one included"),
+        pytest.param({"kind": "agent", "flagged": "true", "reviewed": "false"}, [4], id="the band's filters"),
+    ],
+)
+def test_kind_and_flagged_reach_the_list(rig: ListRig, params: dict[str, str], expected: list[int]) -> None:
+    rig.applies.rows = who_rows()
+    data = rig.get("changes.list", **params)["data"]
+    assert ids(data) == [cid(n) for n in expected]
+    assert data["total"] == len(expected)
+
+
+def test_an_agent_filters_by_kind_and_flag(rig: ListRig) -> None:
+    rig.applies.rows = who_rows()
+    data = data_of(agent_of(rig).call("changes_list", {"workspace": K, "kind": "agent", "flagged": True}))
+    assert [i["id"] for i in data["items"]] == [cid(4), cid(2)]
+    schema = json.dumps(tools(agent_of(rig))["changes_list"]["inputSchema"])
+    assert '"assistant"' in schema
+    assert '"flagged"' in schema
+
+
+@pytest.mark.parametrize(
+    ("good", "bad"),
+    [
+        pytest.param({"kind": "agent"}, {"kind": "human"}, id="a kind it does not take"),
+        pytest.param({"kind": "agent"}, {"kind": "Agent"}, id="a kind in another case"),
+        pytest.param({"kind": "window"}, {"kind": ""}, id="an empty kind"),
+        pytest.param({"flagged": "false"}, {"flagged": "maybe"}, id="a flag that is not a boolean"),
+    ],
+)
+def test_a_kind_or_flag_outside_the_contract_is_refused_before_the_trail_is_read(
+    rig: ListRig, good: dict[str, str], bad: dict[str, str]
+) -> None:
+    status, code, _ = refusal(rig.request("changes.list", **bad))
+    assert (status, code) == (422, "VALIDATION_FAILED")
+    assert rig.applies.asked == []
+    assert rig.request("changes.list", **good).status_code == 200  # the field itself is taken
+
+
+@pytest.mark.parametrize(
+    ("first", "then"),
+    [
+        pytest.param({"kind": "agent"}, {"kind": "window"}, id="another kind"),
+        pytest.param({"kind": "agent"}, {}, id="kind dropped"),
+        pytest.param({"flagged": "true"}, {"flagged": "false"}, id="another flag"),
+        pytest.param({}, {"flagged": "false"}, id="flag added"),
+    ],
+)
+def test_a_cursor_of_another_kind_or_flag_is_a_mismatch(
+    rig: ListRig, first: dict[str, str], then: dict[str, str]
+) -> None:
+    rig.applies.rows = (*who_rows(), made(5), made(6, breaks=1, broken=("Assets:Bank",)), made(7, proposer=WINDOW))
+    _ids, nxt, _p = page_ids(rig, limit=1, **first)
+    assert nxt is not None
+    status, code, _ = refusal(rig.request("changes.list", limit=1, cursor=nxt, **then))
+    assert (status, code) == (422, "CURSOR_MISMATCH")
+
+
+# -- the names in the trail (T10) --------------------------------------------------------------------------------------
+
+
+def test_the_first_page_names_every_client_in_the_trail_newest_first_whatever_the_filters(rig: ListRig) -> None:
+    codex = PlanCaller("agent", "Codex")
+    rig.applies.rows = (made(1, proposer=codex), made(2), made(3, proposer=WINDOW), made(4, proposer=ASSISTANT))
+    every = ["AI Assistant", "Claude Desktop", "Codex"]
+    for params in ({}, {"kind": "window"}, {"client": "Codex"}, {"flagged": "true"}, {"account": "Nowhere"}):
+        data = rig.get("changes.list", **params)["data"]
+        assert (data["clients"], data["clients_more"]) == (every, 0), params
+
+
+def test_a_page_read_by_cursor_answers_no_names(rig: ListRig) -> None:
+    rig.applies.rows = tuple(made(n) for n in range(1, 4))
+    first = rig.get("changes.list", limit=1)["data"]
+    assert first["clients"] == ["Claude Desktop"]
+    second = rig.get("changes.list", limit=1, cursor=first["next_cursor"])["data"]
+    assert (second["clients"], second["clients_more"]) == (None, None)
+    back = rig.get("changes.list", limit=1, cursor=second["prev_cursor"])["data"]
+    assert [i["id"] for i in back["items"]] == [cid(3)]
+    assert (back["clients"], back["clients_more"]) == (None, None)  # a cursor read, even back at the top
+
+
+def test_more_names_than_the_list_holds_are_counted(rig: ListRig) -> None:
+    rig.applies.rows = tuple(made(n, proposer=PlanCaller("agent", f"agent {n:03d}")) for n in range(1, 53))
+    data = rig.get("changes.list", limit=1)["data"]
+    assert data["clients"] == [f"agent {n:03d}" for n in range(52, 2, -1)]
+    assert (len(data["clients"]), data["clients_more"]) == (50, 2)
+
+
+def test_an_empty_trail_names_nobody(rig: ListRig) -> None:
+    data = rig.get("changes.list")["data"]
+    assert (data["clients"], data["clients_more"]) == ([], 0)
+
+
+def test_the_tool_wraps_every_client_name(rig: ListRig) -> None:
+    agent = agent_of(rig)
+    page = tools(agent)["changes_list"]["outputSchema"]
+    assert wraps(page["properties"]["clients"]) == 1
+    rig.applies.rows = (made(1),)
+    data = data_of(agent.call("changes_list", {"workspace": K}))
+    assert data["clients"] == [{"untrusted": "Claude Desktop"}]
+
+
+# -- the net effect in the server's order (T7, D9) ---------------------------------------------------------------------
+
+
+def test_a_rows_net_effect_comes_in_the_servers_order_each_line_with_its_kind(rig: ListRig) -> None:
+    net = (
+        PreviewDelta("Expenses:Food:Groceries", "EUR", "96.15"),
+        PreviewDelta("Assets:Bank", "EUR", "-10.00"),
+        PreviewDelta("Expenses:Food:Coffee", "EUR", "4.20"),
+        PreviewDelta("Liabilities:Card", "EUR", "-90.35"),
+    )
+    rig.applies.rows = (made(1, breaks=1, broken=("Liabilities:Card",), net=net),)
+    change = rig.get("changes.list")["data"]["items"][0]["change"]
+    assert change["net_effect"] == [
+        {"account": "Liabilities:Card", "commodity": "EUR", "delta": "-90.35", "account_kind": None},
+        {"account": "Assets:Bank", "commodity": "EUR", "delta": "-10.00", "account_kind": None},
+        {"account": "Expenses:Food:Coffee", "commodity": "EUR", "delta": "4.20", "account_kind": None},
+        {"account": "Expenses:Food:Groceries", "commodity": "EUR", "delta": "96.15", "account_kind": None},
+    ]  # a format-1 record holds no kind (S0251, Decisions): broken first, then by name
+    assert change["net_effect_more"] == 0
+
+
+def test_the_order_comes_before_the_cut_so_a_broken_account_is_never_among_the_lines_not_answered(
+    rig: ListRig,
+) -> None:
+    net = (*(PreviewDelta(f"Expenses:A{i:03d}", "USD", "1.00") for i in range(MAX_ROW_DELTAS + 2)),)
+    net += (PreviewDelta("Liabilities:Card", "USD", "-22.00"),)
+    rig.applies.rows = (made(1, breaks=1, broken=("Liabilities:Card",), net=net),)
+    change = rig.get("changes.list")["data"]["items"][0]["change"]
+    assert change["net_effect"][0]["account"] == "Liabilities:Card"
+    assert [d["account"] for d in change["net_effect"][1:]] == [f"Expenses:A{i:03d}" for i in range(MAX_ROW_DELTAS - 1)]
+    assert change["net_effect_more"] == 3  # the lines not answered
+
+
+def test_an_agent_reads_the_lines_kind_as_a_plain_value(rig: ListRig) -> None:
+    agent = agent_of(rig)
+    defs = tools(agent)["changes_list"]["outputSchema"]["$defs"]
+    line = next(d for name, d in defs.items() if "account_kind" in d.get("properties", {}) and name != "ListedChange")
+    assert wraps(line["properties"]["account_kind"]) == 0
+    assert wraps(line["properties"]["account"]) == 1
+    kinds = json.dumps([line["properties"]["account_kind"], defs.get("AccountKind")])
+    assert all(k in kinds for k in ("Assets", "Liabilities", "Equity", "Income", "Expenses"))

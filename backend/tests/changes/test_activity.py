@@ -17,12 +17,24 @@ from __future__ import annotations
 
 import dataclasses
 from datetime import UTC, datetime, timedelta
+from typing import Any
 
 import pytest
 from hypothesis import given, settings
 from hypothesis import strategies as st
 
-from app.changes.activity import Filters, Line, page, reviewed_of, select, timeline
+from app.changes.activity import (
+    KINDS,
+    EffectLine,
+    Filters,
+    Line,
+    clients_of,
+    ordered_effect,
+    page,
+    reviewed_of,
+    select,
+    timeline,
+)
 from app.platform.engine import PreviewDelta
 from app.platform.plans import PlanCaller
 from app.platform.trail import TrailPolicy, TrimFacts, trimmed
@@ -503,3 +515,178 @@ def test_after_a_trim_the_outside_rule_holds_over_the_changes_kept() -> None:
     assert [line.id for line in rows] == ["outside-" + cid(5)]
     assert rows[0].outside is not None
     assert [(f.path, f.last_change) for f in rows[0].outside.files] == [(MAIN, cid(4))]
+
+
+# -- who and the flag (S0251, BL-0428; S-U2 B.2 item 1, D2) -----------------------------------------------------------
+
+ASSISTANT = PlanCaller("assistant", "AI Assistant")
+
+
+def flagged_change(n: int, breaks: int | None, **kw: Any) -> Listed:
+    c = change(n, files=((MAIN, n - 1, n),), **kw)
+    return dataclasses.replace(c, summary=dataclasses.replace(c.summary, breaks=breaks))
+
+
+def who_lines() -> list[Line]:
+    return timeline(
+        [
+            change(1, files=((MAIN, 0, 1),)),
+            change(2, proposer=CLAUDE, files=((MAIN, 1, 2),)),
+            change(3, proposer=CLAUDE, applier=CLAUDE, files=((MAIN, 2, 3),)),
+            change(4, proposer=ASSISTANT, files=((MAIN, 3, 4),)),
+        ]
+    )
+
+
+@pytest.mark.parametrize(
+    ("kind", "expected"),
+    [
+        pytest.param("window", [4, 2, 1], id="the window, as either party"),
+        pytest.param("agent", [3, 2], id="an agent proposed it, whoever applied it"),
+        pytest.param("assistant", [4], id="the assistant"),
+    ],
+)
+def test_kind_selects_the_changes_either_party_of_that_kind_made(kind: Any, expected: list[int]) -> None:
+    assert changes_of(select(who_lines(), Filters(kind=kind))) == [cid(n) for n in expected]
+
+
+def test_flagged_takes_the_changes_that_break_a_reconciled_balance_and_false_takes_every_other() -> None:
+    lines = timeline([flagged_change(1, 0), flagged_change(2, 1), flagged_change(3, None), flagged_change(4, 3)])
+    assert changes_of(select(lines, Filters(flagged=True))) == [cid(4), cid(2)]
+    assert changes_of(select(lines, Filters(flagged=False))) == [cid(3), cid(1)]  # not checked is not flagged
+    every = changes_of(select(lines, Filters(flagged=True))) + changes_of(select(lines, Filters(flagged=False)))
+    assert sorted(every) == sorted(changes_of(lines))
+
+
+def test_kind_and_flagged_combine_with_the_other_filters_and_hide_outside_rows() -> None:
+    lines = timeline(
+        [
+            flagged_change(1, 1, proposer=CLAUDE),
+            flagged_change(2, 1),
+            change(3, proposer=CLAUDE, files=((MAIN, 7, 8),)),  # an outside edit before it
+        ]
+    )
+    assert len(outside(select(lines, Filters()))) == 1
+    assert changes_of(select(lines, Filters(kind="agent", flagged=True))) == [cid(1)]
+    for filters in (Filters(kind="agent"), Filters(kind="window"), Filters(flagged=True), Filters(flagged=False)):
+        assert outside(select(lines, filters)) == [], filters
+
+
+# -- the net effect's order (S0251; T7, D9) ---------------------------------------------------------------------------
+
+
+def line(account: str, kind: Any, commodity: str = "EUR") -> EffectLine:
+    return EffectLine(account, commodity, "1", kind)
+
+
+def test_the_net_effect_puts_broken_accounts_first_then_the_kinds_then_names() -> None:
+    lines = [
+        line("Expenses:Food", "Expenses"),
+        line("Income:Salary", "Income"),
+        line("Assets:Bank", "Assets"),
+        line("Equity:Opening", "Equity"),
+        line("Liabilities:Card", "Liabilities"),
+        line("Assets:Broker", "Assets"),
+        line("Expenses:Coffee", "Expenses"),
+    ]
+    got = ordered_effect(lines, frozenset({"Expenses:Food", "Liabilities:Card"}))
+    assert [x.account for x in got] == [
+        "Liabilities:Card",  # broken, a liability
+        "Expenses:Food",  # broken, an expense
+        "Assets:Bank",
+        "Assets:Broker",
+        "Equity:Opening",
+        "Income:Salary",
+        "Expenses:Coffee",
+    ]
+
+
+def test_a_line_of_no_known_kind_comes_after_the_five_and_names_then_commodities_order_it() -> None:
+    """A format-1 record holds no kind (S0251, Decisions): the order is then broken first, then the name; the
+    commodity orders one account's two lines; text compares by code point, never by locale."""
+    lines = [
+        line("Expenses:Food", None),
+        line("Assets:Cash", None, "USD"),
+        line("Assets:Cash", None, "EUR"),
+        line("Zebra", "Expenses"),
+        line("assets:lower", None),
+    ]
+    got = ordered_effect(lines, frozenset())
+    assert [(x.account, x.commodity) for x in got] == [
+        ("Zebra", "EUR"),
+        ("Assets:Cash", "EUR"),
+        ("Assets:Cash", "USD"),
+        ("Expenses:Food", "EUR"),
+        ("assets:lower", "EUR"),
+    ]
+    broken = ordered_effect(lines, frozenset({"Expenses:Food"}))
+    assert broken[0].account == "Expenses:Food"  # a broken account first, its kind unknown or not
+
+
+def test_no_broken_account_and_no_lines() -> None:
+    assert ordered_effect([], frozenset({"Assets:Bank"})) == []
+    one = [line("Assets:Bank", "Assets")]
+    assert ordered_effect(one, frozenset()) == one
+
+
+@settings(max_examples=60, deadline=None)
+@given(
+    data=st.lists(
+        st.tuples(
+            st.sampled_from(["Assets:A", "Assets:B", "Liabilities:C", "Expenses:D", "Income:E", "Equity:F"]),
+            st.sampled_from(["EUR", "USD", "VTI"]),
+            st.sampled_from([*KINDS, None]),
+        ),
+        unique_by=lambda t: (t[0], t[1]),
+        max_size=12,
+    ),
+    broken=st.frozensets(st.sampled_from(["Assets:A", "Liabilities:C", "Expenses:D", "Nowhere"])),
+    rnd=st.randoms(use_true_random=False),
+)
+def test_the_order_is_one_total_order_whatever_order_the_lines_come_in(
+    data: list[tuple[str, str, Any]], broken: frozenset[str], rnd: Any
+) -> None:
+    lines = [line(a, k, c) for a, c, k in data]
+    shuffled = list(lines)
+    rnd.shuffle(shuffled)
+    got = ordered_effect(shuffled, broken)
+    assert got == ordered_effect(lines, broken)
+    assert sorted(got, key=id) == sorted(lines, key=id)  # every line, once
+    ranks = [
+        (x.account not in broken, KINDS.index(x.kind) if x.kind else len(KINDS), x.account, x.commodity) for x in got
+    ]
+    assert ranks == sorted(ranks)
+
+
+# -- the names in the trail (S0251; T10) ------------------------------------------------------------------------------
+
+
+def named(n: int, proposer: PlanCaller, applier: PlanCaller = WINDOW, **kw: Any) -> Listed:
+    return change(n, proposer=proposer, applier=applier, files=((MAIN, n - 1, n),), **kw)
+
+
+def test_the_names_are_newest_first_by_place_each_once_and_the_window_has_none() -> None:
+    codex = PlanCaller("agent", "Codex")
+    listed = [
+        named(1, CLAUDE),
+        named(2, codex, at=T0 - timedelta(days=1)),  # the clock stepped back: the place still says newer
+        named(3, WINDOW),
+        named(4, CLAUDE, ASSISTANT),
+        named(5, PlanCaller("agent", "Claude desktop")),  # another name: matched exactly, as the filter is
+    ]
+    assert clients_of(listed, 50) == (["Claude desktop", "Claude Desktop", "AI Assistant", "Codex"], 0)
+    assert clients_of(list(reversed(listed)), 50) == clients_of(listed, 50)  # the place, not the order handed in
+    late_clock = [named(1, codex, at=T0 + timedelta(days=1)), named(2, CLAUDE)]  # place 1 has the later time
+    assert clients_of(late_clock, 50) == (["Claude Desktop", "Codex"], 0)  # by place, never by the clock
+
+
+def test_the_names_are_cut_at_the_most_and_the_rest_counted() -> None:
+    listed = [named(n, PlanCaller("agent", f"agent {n:02d}")) for n in range(1, 8)]
+    assert clients_of(listed, 3) == (["agent 07", "agent 06", "agent 05"], 4)
+    assert clients_of(listed, 7) == ([f"agent {n:02d}" for n in range(7, 0, -1)], 0)
+    assert clients_of([], 3) == ([], 0)
+
+
+def test_the_names_of_one_change_are_the_proposers_then_the_appliers_and_any_status_counts() -> None:
+    listed = [named(1, ASSISTANT, CLAUDE, status="not_applied")]
+    assert clients_of(listed, 50) == (["AI Assistant", "Claude Desktop"], 0)

@@ -974,6 +974,35 @@
             ],
             "default": null,
             "title": "Entry"
+          },
+          "kind": {
+            "anyOf": [
+              {
+                "enum": [
+                  "window",
+                  "agent",
+                  "assistant"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Kind"
+          },
+          "flagged": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Flagged"
           }
         },
         "title": "ListChanges",
@@ -981,6 +1010,16 @@
       },
       "output": {
         "$defs": {
+          "AccountKind": {
+            "enum": [
+              "Assets",
+              "Liabilities",
+              "Equity",
+              "Income",
+              "Expenses"
+            ],
+            "type": "string"
+          },
           "ActivityRow": {
             "additionalProperties": false,
             "description": "One row of the list: its id (a change id, or `outside-<change id>`), its time, and either the change or the\noutside row.",
@@ -1026,7 +1065,7 @@
           },
           "ListedChange": {
             "additionalProperties": false,
-            "description": "A change as the Activity list shows it (the module's docstring): its status and the code that said \"not\napplied\", who proposed and applied it, why, the first lines of its net effect and how many more, how many\nreconciled balances it breaks (null: its plan was not checked), how many entries it added (null: none listed), and\nwhether a person reviewed it (null: its marker cannot be told). Every record of it was read (S0240 round 2: a trail\nwith a record that cannot be read is `TRAIL_UNREADABLE`).",
+            "description": "A change as the Activity list shows it (the module's docstring): its status and the code that said \"not\napplied\", who proposed and applied it, why, the first lines of its net effect in the server's order and how many\nmore, how many\nreconciled balances it breaks (null: its plan was not checked), how many entries it added (null: none listed), and\nwhether a person reviewed it (null: its marker cannot be told). Every record of it was read (S0240 round 2: a trail\nwith a record that cannot be read is `TRAIL_UNREADABLE`).",
             "properties": {
               "change_id": {
                 "title": "Change Id",
@@ -1080,7 +1119,7 @@
               },
               "net_effect": {
                 "items": {
-                  "$ref": "#/$defs/RecordedDelta"
+                  "$ref": "#/$defs/ListedDelta"
                 },
                 "title": "Net Effect",
                 "type": "array"
@@ -1138,6 +1177,45 @@
               "reviewed"
             ],
             "title": "ListedChange",
+            "type": "object"
+          },
+          "ListedDelta": {
+            "additionalProperties": false,
+            "description": "A line of a list row's net effect, with its account's canonical kind (ADR-0024; null: the change's record\nholds none, as a format-1 record; S0251, Decisions).",
+            "properties": {
+              "account": {
+                "title": "Account",
+                "type": "string",
+                "x-ft-type": "UntrustedText"
+              },
+              "commodity": {
+                "title": "Commodity",
+                "type": "string",
+                "x-ft-type": "UntrustedText"
+              },
+              "delta": {
+                "title": "Delta",
+                "type": "string",
+                "x-ft-type": "Money"
+              },
+              "account_kind": {
+                "anyOf": [
+                  {
+                    "$ref": "#/$defs/AccountKind"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              }
+            },
+            "required": [
+              "account",
+              "commodity",
+              "delta",
+              "account_kind"
+            ],
+            "title": "ListedDelta",
             "type": "object"
           },
           "OutsideChange": {
@@ -1229,37 +1307,9 @@
             ],
             "title": "Party",
             "type": "object"
-          },
-          "RecordedDelta": {
-            "additionalProperties": false,
-            "description": "How much one balance moved, as the record holds it (its commodity untrusted).",
-            "properties": {
-              "account": {
-                "title": "Account",
-                "type": "string",
-                "x-ft-type": "UntrustedText"
-              },
-              "commodity": {
-                "title": "Commodity",
-                "type": "string",
-                "x-ft-type": "UntrustedText"
-              },
-              "delta": {
-                "title": "Delta",
-                "type": "string",
-                "x-ft-type": "Money"
-              }
-            },
-            "required": [
-              "account",
-              "commodity",
-              "delta"
-            ],
-            "title": "RecordedDelta",
-            "type": "object"
           }
         },
-        "description": "A page of the Activity list, and how many changes have a record set aside as damaged (S0240 rounds 3-4; null:\ncannot be told), so a record moved out of the list never vanishes silently (INV-22).",
+        "description": "A page of the Activity list, and how many changes have a record set aside as damaged (S0240 rounds 3-4; null:\ncannot be told), so a record moved out of the list never vanishes silently (INV-22). The first page also names the\nclaimed names in the whole trail, newest first (`clients`, at most `MAX_CLIENTS`), and how many more\n(`clients_more`), whatever the filters; both null on a page read by cursor (S0251; S-U2 T10).",
         "properties": {
           "items": {
             "items": {
@@ -1311,6 +1361,32 @@
               }
             ],
             "title": "Set Aside"
+          },
+          "clients": {
+            "anyOf": [
+              {
+                "items": {
+                  "type": "string",
+                  "x-ft-type": "UntrustedText"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Clients"
+          },
+          "clients_more": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Clients More"
           }
         },
         "required": [
@@ -1318,7 +1394,9 @@
           "next_cursor",
           "prev_cursor",
           "total",
-          "set_aside"
+          "set_aside",
+          "clients",
+          "clients_more"
         ],
         "title": "ActivityPage",
         "type": "object"
@@ -1334,7 +1412,7 @@
         "WORKSPACE_NOT_OPEN",
         "WORKSPACE_UNKNOWN"
       ],
-      "description": "List the changes applied to the ledger, newest first, a page at a time: each with its status, who proposed and applied it, why and its net effect, and rows for files changed outside Finzytrack. Filter by account (account_match subtree: the account and every account below it), time, client, reviewed, or an entry's content_hash or key_digest (every change that names it)."
+      "description": "List the changes applied to the ledger, newest first, a page at a time: each with its status, who proposed and applied it, why and its net effect, and rows for files changed outside Finzytrack. Filter by account (account_match subtree: the account and every account below it), time, client, kind (window, agent or assistant, as either party), flagged (true: it breaks a reconciled balance), reviewed, or an entry's content_hash or key_digest (every change that names it). The first page also lists the client names in the whole trail (clients)."
     },
     {
       "name": "changes.set_aside_damaged",

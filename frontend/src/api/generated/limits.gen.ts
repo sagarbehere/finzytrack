@@ -15,6 +15,8 @@ export const queryLimits = {
     client: {"maxLength":1024,"minLength":1},
     cursor: {"maxLength":4096},
     entry: {"pattern":"^[0-9a-f]{64}$"},
+    flagged: {},
+    kind: {},
     limit: {"minimum":1,"maximum":1000},
     reviewed: {},
     since: {},

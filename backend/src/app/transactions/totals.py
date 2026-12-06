@@ -18,13 +18,15 @@ from collections.abc import Iterable
 from decimal import Decimal
 from typing import Final
 
+from app.domain.accounts import KINDS
 from app.domain.money import exact_sum
 from app.mirror.listing import PostingAmount
 
 __all__ = ["KIND_ORDER", "by_root", "per_commodity"]
 
-KIND_ORDER: Final = ("Assets", "Liabilities", "Equity", "Income", "Expenses")
-"""The order the totals list the mirror's canonical kinds in (a display order; the kind itself is the mirror's)."""
+KIND_ORDER: Final = KINDS
+"""The order the totals list the mirror's canonical kinds in (a display order; the kind itself is the mirror's; one
+home, `app.domain.accounts`, S0251)."""
 
 
 def _rank(root: str) -> tuple[int, str]:

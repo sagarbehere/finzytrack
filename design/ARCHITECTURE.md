@@ -136,7 +136,8 @@ backend/src/app/
   domain/        KERNEL, pure. Money/Amount, Commodity, AccountName and Tolerance as value types
                  (their only constructors live in ledger), dates.civil_date (today),
                  rounding policy, metadata vocabulary, PriceIndex,
-                 the DomainError taxonomy, the shared tagged-union Result types
+                 the DomainError taxonomy, the shared tagged-union Result types; accounts.KINDS,
+                 the five canonical account kinds' one display order (S0251)
   platform/      KERNEL, mostly ports. Port protocols (Clock, Ids, Rng, FileSystem, Http, Imap,
                  Llm, SecretResolver, Locks, ProcessInfo, EnginePort), the registry base
                  (self-describing catalogs), observability (log context, @timed), the PlanStore,
@@ -275,7 +276,8 @@ backend/src/app/
                  @@, typed metadata merge), bulk edit, account statement with running balances, undo
   changes/       SLICE (shared). `changes.apply`, the one apply, and `changes.get`, a change's status and record in
                  the activity trail (S0238; shared-layer §2.4 item 4, §3); `changes.list` (S0240) with its pure rules in
-                 `activity.py` (order, filters, outside rows from the sha chains, keyset pages); later `propose_undo`
+                 `activity.py` (order, filters, outside rows from the sha chains, keyset pages; S0251: the net
+                 effect's order and the trail's client names); later `propose_undo`
   importing/     SLICE. Import pipeline (ADR-0027): read -> adapt -> normalize -> resolve -> reconcile -> match ->
                  suggest; Draft sessions; matcher (bank and holdings reconciliation); categorizer;
                  RuleStore; commit via contract inserts. Adapter registry = importers + statement parsers

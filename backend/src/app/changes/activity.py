@@ -18,7 +18,20 @@ test answers, S0250, BL-0414, so no name is tested here), `since` (inclusive) an
 time, `client` (the proposer's or the applier's claimed name, exactly), `reviewed` (`reviewed_of`; `False` takes the
 changes not known to be reviewed, so "Not reviewed" never hides one), `entry` (whether the change names an entry's
 `key_digest` or `content_hash`, `Summary.names_entry`: every change that names it, since two entries written alike
-share both, so a client is never told "the" change where there may be two).
+share both, so a client is never told "the" change where there may be two), `kind` (the proposer's or the applier's
+kind: `window`, `agent` or `assistant`; S0251, BL-0428) and `flagged` (S0251: `True` takes the changes that break one or
+more reconciled balances, `False` every other change, one whose plan was not checked included, so the two halves
+partition the list).
+
+**The names in the trail** (S0251; S-U2 T10): `clients_of` answers the distinct claimed names of either party (a window
+party has none), newest first by the trail's place (never the clock), each name at its newest place, the proposer's
+before the applier's within one change, at most `most` of them, and how many more. Every change counts, whatever its
+status or the filters: the window offers these names in its Who filter.
+
+**A row's net effect** (S0251; S-U2 T7, D9): `ordered_effect` puts the lines of accounts that have a broken reconciled
+balance first, then by the account's canonical kind (`KINDS`, ADR-0024; a line of no known kind after the five), then
+by account name, then by commodity, names compared by code point. The kind is the record's: a format-1 record holds
+none, so its lines' kind is None (S0251, Decisions; the record's format 2, S-U2's U2-1, holds it).
 
 **Outside changes** (derived, never written): these rules, taken together, over each file's sha chain in `seq` order.
 - **A proof:** an `applied` record proves its file was at its `pre_sha` before the save (the save's gate checked it)
@@ -47,20 +60,29 @@ from collections.abc import Iterable, Sequence
 from dataclasses import dataclass
 from datetime import datetime
 
+from app.domain.accounts import KINDS, AccountKind
+from app.platform.plans import CallerKind
 from app.workspaces.applies import Listed
 
 __all__ = [
+    "KINDS",
+    "AccountKind",
+    "EffectLine",
     "Filters",
     "Key",
     "Line",
     "Outside",
     "OutsideFile",
+    "clients_of",
+    "flagged_of",
+    "ordered_effect",
     "outside_id",
     "page",
     "reviewed_of",
     "select",
     "timeline",
 ]
+
 
 type Key = tuple[str, str, int]
 CHANGE: int = 1
@@ -77,10 +99,14 @@ class Filters:
     client: str | None = None
     reviewed: bool | None = None
     entry: str | None = None
+    kind: CallerKind | None = None
+    flagged: bool | None = None
 
     def on_records(self) -> bool:
         """Whether a filter reads a change's record (outside rows have none, so they are left out)."""
-        return any(v is not None for v in (self.accounts, self.client, self.reviewed, self.entry))
+        return any(
+            v is not None for v in (self.accounts, self.client, self.reviewed, self.entry, self.kind, self.flagged)
+        )
 
 
 @dataclass(frozen=True, slots=True)
@@ -155,6 +181,11 @@ def reviewed_of(c: Listed) -> bool | None:
     return False if c.marker is False else None
 
 
+def flagged_of(c: Listed) -> bool:
+    """Whether the change breaks one or more reconciled balances (S0239's guard flag; a plan not checked is not)."""
+    return c.summary.breaks is not None and c.summary.breaks >= 1
+
+
 def _in_time(at: datetime, f: Filters) -> bool:
     return (f.since is None or at >= f.since) and (f.until is None or at < f.until)
 
@@ -177,6 +208,8 @@ def _selects(line: Line, f: Filters) -> bool:
         and (f.client is None or f.client in (s.proposer.client, s.applier.client))
         and (f.reviewed is None or (reviewed is True) == f.reviewed)
         and (f.entry is None or s.names_entry is True)
+        and (f.kind is None or f.kind in (s.proposer.kind, s.applier.kind))
+        and (f.flagged is None or flagged_of(c) == f.flagged)
     )
 
 
@@ -199,3 +232,36 @@ def page(lines: Sequence[Line], at: tuple[Key, bool] | None, limit: int) -> tupl
     end = next((i for i, line in enumerate(lines) if line.key <= key), len(lines))
     start = max(0, end - limit)
     return list(lines[start:end]), start > 0, end < len(lines)
+
+
+def clients_of(listed: Iterable[Listed], most: int) -> tuple[list[str], int]:
+    """The distinct claimed names in the trail, newest first, at most `most`, and how many more (the module's
+    docstring)."""
+    names: dict[str, None] = {}
+    for c in sorted(listed, key=lambda c: (c.seq, c.change_id), reverse=True):
+        for party in (c.summary.proposer, c.summary.applier):
+            if party.client:
+                names.setdefault(party.client)
+    every = list(names)
+    return every[:most], max(0, len(every) - most)
+
+
+@dataclass(frozen=True, slots=True)
+class EffectLine:
+    """A line of a change's net effect, with its account's canonical kind (None: the record holds none)."""
+
+    account: str
+    commodity: str
+    delta: str
+    kind: AccountKind | None
+
+
+def ordered_effect(lines: Iterable[EffectLine], broken: frozenset[str]) -> list[EffectLine]:
+    """The lines in the server's order (the module's docstring); `broken` names the accounts of the change's broken
+    reconciled balances."""
+
+    def rank(x: EffectLine) -> tuple[bool, int, str, str]:
+        kind = len(KINDS) if x.kind is None else KINDS.index(x.kind)
+        return (x.account not in broken, kind, x.account, x.commodity)
+
+    return sorted(lines, key=rank)

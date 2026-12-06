@@ -213,7 +213,7 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** List the changes applied to the ledger, newest first, a page at a time: each with its status, who proposed and applied it, why and its net effect, and rows for files changed outside Finzytrack. Filter by account (account_match subtree: the account and every account below it), time, client, reviewed, or an entry's content_hash or key_digest (every change that names it). */
+        /** List the changes applied to the ledger, newest first, a page at a time: each with its status, who proposed and applied it, why and its net effect, and rows for files changed outside Finzytrack. Filter by account (account_match subtree: the account and every account below it), time, client, kind (window, agent or assistant, as either party), flagged (true: it breaks a reconciled balance), reviewed, or an entry's content_hash or key_digest (every change that names it). The first page also lists the client names in the whole trail (clients). */
         get: operations["changes_list"];
         put?: never;
         post?: never;
@@ -420,6 +420,8 @@ export interface components {
                 readonly __ftBrand: 'CivilDate';
             }) | null;
         };
+        /** @enum {string} */
+        AccountKind: "Assets" | "Liabilities" | "Equity" | "Income" | "Expenses";
         /**
          * AccountUnknownDetails
          * @description The accounts a change names that the ledger does not declare (INV-15; S0236, `transactions.add`), each once, in
@@ -550,9 +552,17 @@ export interface components {
         /**
          * ActivityPage
          * @description A page of the Activity list, and how many changes have a record set aside as damaged (S0240 rounds 3-4; null:
-         *     cannot be told), so a record moved out of the list never vanishes silently (INV-22).
+         *     cannot be told), so a record moved out of the list never vanishes silently (INV-22). The first page also names the
+         *     claimed names in the whole trail, newest first (`clients`, at most `MAX_CLIENTS`), and how many more
+         *     (`clients_more`), whatever the filters; both null on a page read by cursor (S0251; S-U2 T10).
          */
         ActivityPage: {
+            /** Clients */
+            clients: (string & {
+                readonly __ftBrand: 'UntrustedText';
+            })[] | null;
+            /** Clients More */
+            clients_more: number | null;
             /** Items */
             items: components["schemas"]["ActivityRow"][];
             /** Next Cursor */
@@ -2081,7 +2091,8 @@ export interface components {
         /**
          * ListedChange
          * @description A change as the Activity list shows it (the module's docstring): its status and the code that said "not
-         *     applied", who proposed and applied it, why, the first lines of its net effect and how many more, how many
+         *     applied", who proposed and applied it, why, the first lines of its net effect in the server's order and how many
+         *     more, how many
          *     reconciled balances it breaks (null: its plan was not checked), how many entries it added (null: none listed), and
          *     whether a person reviewed it (null: its marker cannot be told). Every record of it was read (S0240 round 2: a trail
          *     with a record that cannot be read is `TRAIL_UNREADABLE`).
@@ -2099,7 +2110,7 @@ export interface components {
             /** Entries */
             entries: number | null;
             /** Net Effect */
-            net_effect: components["schemas"]["RecordedDelta"][];
+            net_effect: components["schemas"]["ListedDelta"][];
             /** Net Effect More */
             net_effect_more: number;
             proposer: components["schemas"]["Party"];
@@ -2117,6 +2128,26 @@ export interface components {
             /** Summary */
             summary: string & {
                 readonly __ftBrand: 'UntrustedText';
+            };
+        };
+        /**
+         * ListedDelta
+         * @description A line of a list row's net effect, with its account's canonical kind (ADR-0024; null: the change's record
+         *     holds none, as a format-1 record; S0251, Decisions).
+         */
+        ListedDelta: {
+            /** Account */
+            account: string & {
+                readonly __ftBrand: 'UntrustedText';
+            };
+            account_kind: components["schemas"]["AccountKind"] | null;
+            /** Commodity */
+            commodity: string & {
+                readonly __ftBrand: 'UntrustedText';
+            };
+            /** Delta */
+            delta: string & {
+                readonly __ftBrand: 'Money';
             };
         };
         /** Meta */
@@ -4429,6 +4460,8 @@ export interface operations {
                 client?: string | null;
                 reviewed?: boolean | null;
                 entry?: string | null;
+                kind?: ("window" | "agent" | "assistant") | null;
+                flagged?: boolean | null;
             };
             header?: never;
             path: {

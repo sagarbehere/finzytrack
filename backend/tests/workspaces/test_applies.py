@@ -930,6 +930,7 @@ def test_a_listed_change_keeps_what_activity_shows_and_finds_it_by() -> None:
     assert s.accounts == REC.accounts
     assert s.net_effect == REC.net_effect
     assert s.breaks == 1
+    assert s.broken == ("Liabilities:Card",)  # the accounts of its broken balances (S0251)
     assert s.entries == 1
     assert s.names_entry is None  # no entry asked for: none of its digests is held (S0240 round 1, V3)
     assert s.files == (FileChange("/L/main.bean", "a" * 64, "b" * 64),)
@@ -938,6 +939,7 @@ def test_a_listed_change_keeps_what_activity_shows_and_finds_it_by() -> None:
     )
     assert isinstance(unchecked, Listed)
     assert (unchecked.summary.breaks, unchecked.summary.entries, unchecked.summary.names_entry) == (None, None, None)
+    assert unchecked.summary.broken == ()
 
 
 def test_a_trail_that_cannot_be_read_is_trail_unreadable(rig: ApplyRig) -> None:

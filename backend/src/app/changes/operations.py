@@ -27,18 +27,23 @@
   answered; they are bounded by the ledger's own texts (BL-0393's class).
 - **`changes.list`** (S0240, BL-0409; shared-layer §3.2 "Finding changes", §6 Activity): the trail's changes newest
   first, a page at a time (`app.changes.activity`: the order, the filters, the derived outside rows, the keyset), each
-  with its status by `changes.get`'s rule, its time, proposer → applier, why, the first `MAX_ROW_DELTAS` of its net
-  effect with the count of the rest, the guard flag (how many reconciled balances it breaks; null when its plan was
-  not checked), its entries' count and `reviewed`; a trail folder that cannot be read is `TRAIL_UNREADABLE`
-  (retryable), a damaged change record `TRAIL_RECORDS_DAMAGED`, never a list around it (S0240 round 2; owner,
-  2026-12-05: "Fail closed (Recommended)"); `set_aside` says how many changes are set aside (null: cannot be told).
-  Cursors are bound to the filters and the pinned generation as every list's
-  (`app.ops.paging`), and `total` counts the rows the filters select. Every ledger and caller text is `UntrustedText`.
-  Filters: `account` (exactly, a parent is not its children; with `account_match: subtree` the account or below it,
-  S0250, BL-0414: the mirror's subtree test, the transaction filter's, tells which of the records' accounts are in
-  it, and a record is matched exactly against those; `MIRROR_UNAVAILABLE` when it cannot), `since`/`until` (aware
+  with its status by `changes.get`'s rule, its time, proposer → applier, why, the first `MAX_ROW_DELTAS` lines of its
+  net effect in the server's order (S0251, BL-0428; S-U2 T7, D9: the accounts of a broken reconciled balance first, then
+  by `account_kind`, then by name, `activity.ordered_effect`), each with its `account_kind` (null from a format-1
+  record, which holds none: S0251, Decisions), and `net_effect_more`, the count of lines not answered, the guard flag
+  (how many reconciled balances it breaks; null when its plan was not checked), its entries' count and `reviewed`; a
+  trail folder that cannot be read is `TRAIL_UNREADABLE` (retryable), a damaged change record `TRAIL_RECORDS_DAMAGED`,
+  never a list around it (S0240 round 2; owner, 2026-12-05: "Fail closed (Recommended)"); `set_aside` says how many
+  changes are set aside (null: cannot be told). Cursors are bound to the filters and the pinned generation as every
+  list's (`app.ops.paging`), and `total` counts the rows the filters select. Every ledger and caller text is
+  `UntrustedText`. Filters: `account` (exactly, a parent is not its children; with `account_match: subtree` the account
+  or below it, S0250, BL-0414: the mirror's subtree test, the transaction filter's, tells which of the records' accounts
+  are in it, and a record is matched exactly against those; `MIRROR_UNAVAILABLE` when it cannot), `since`/`until` (aware
   times; the trail's time is an instant, so a civil date would need a zone: the window turns the user's day into
-  instants), `client`, `reviewed`, `entry` (a `content_hash` or `key_digest`: every change that names it).
+  instants), `client`, `reviewed`, `entry` (a `content_hash` or `key_digest`: every change that names it), `kind`
+  (either party's) and `flagged` (S0251: true, breaks a reconciled balance; false, every other change). The first page
+  (no cursor) also answers `clients`, the claimed names in the whole trail, newest first, at most `MAX_CLIENTS`, and
+  `clients_more`; never narrowed by the filters (S-U2 T10); null on a page read by cursor.
 - **`changes.set_aside_damaged`** (S0240 round 3; owner, 2026-12-05: "Atomic + way out now"; round 4: "Move only
   damaged records (Recommended)"; the first `stage`: machine-local state, no ledger byte, listed `destructiveHint`
   since it moves records out of the activity list): moves the damaged records (not a regular file, a link, too
@@ -80,6 +85,7 @@ __all__ = [
     "APPLY",
     "GET",
     "LIST",
+    "MAX_CLIENTS",
     "MAX_ROW_DELTAS",
     "OPERATIONS",
     "SET_ASIDE",
@@ -93,6 +99,7 @@ __all__ = [
     "GetChange",
     "ListChanges",
     "ListedChange",
+    "ListedDelta",
     "OutsideChange",
     "OutsideFile",
     "Party",
@@ -107,7 +114,10 @@ MAX_KEYS: Final = 1000
 STATUS = Literal["queued", "pending", "applied", "not_applied", "unknown"]
 LIST_NAME: Final = "changes.list"
 MAX_ROW_DELTAS: Final = 20
-"""The most net-effect lines a list row holds (D2's strip shows the largest few); `net_effect_more` counts the rest."""
+"""The most net-effect lines a list row holds, the first in the server's order (S0251); `net_effect_more` counts the
+rest."""
+MAX_CLIENTS: Final = 50
+"""The most claimed names the list's first page answers (S-U2 T10); `clients_more` counts the rest."""
 AGENT_MAX_ENTRIES: Final = 100
 """The most entries of a change an AI caller's `changes.get` answers (S0240, SR3-1; `query.sql`'s caps, S0232)."""
 AGENT_MAX_ENTRY_BYTES: Final = 1024 * 1024
@@ -369,11 +379,21 @@ class ListChanges(PageInput, frozen=True, extra="forbid"):
     client: str | None = Field(default=None, min_length=1, max_length=MAX_FILTER_TEXT)
     reviewed: bool | None = None
     entry: str | None = Field(default=None, pattern=r"^[0-9a-f]{64}$")
+    kind: Literal["window", "agent", "assistant"] | None = None  # `CallerKind`, inline for the query string
+    flagged: bool | None = None
+
+
+class ListedDelta(RecordedDelta, frozen=True, extra="forbid"):
+    """A line of a list row's net effect, with its account's canonical kind (ADR-0024; null: the change's record
+    holds none, as a format-1 record; S0251, Decisions)."""
+
+    account_kind: activity.AccountKind | None
 
 
 class ListedChange(BaseModel, frozen=True, extra="forbid"):
     """A change as the Activity list shows it (the module's docstring): its status and the code that said "not
-    applied", who proposed and applied it, why, the first lines of its net effect and how many more, how many
+    applied", who proposed and applied it, why, the first lines of its net effect in the server's order and how many
+    more, how many
     reconciled balances it breaks (null: its plan was not checked), how many entries it added (null: none listed), and
     whether a person reviewed it (null: its marker cannot be told). Every record of it was read (S0240 round 2: a trail
     with a record that cannot be read is `TRAIL_UNREADABLE`)."""
@@ -385,7 +405,7 @@ class ListedChange(BaseModel, frozen=True, extra="forbid"):
     applier: Party
     reason: Untrusted | None
     summary: Untrusted
-    net_effect: list[RecordedDelta]
+    net_effect: list[ListedDelta]
     net_effect_more: int
     breaks_reconciled: int | None
     entries: int | None
@@ -419,9 +439,13 @@ class ActivityRow(BaseModel, frozen=True, extra="forbid"):
 
 class ActivityPage(Page[ActivityRow], frozen=True):
     """A page of the Activity list, and how many changes have a record set aside as damaged (S0240 rounds 3-4; null:
-    cannot be told), so a record moved out of the list never vanishes silently (INV-22)."""
+    cannot be told), so a record moved out of the list never vanishes silently (INV-22). The first page also names the
+    claimed names in the whole trail, newest first (`clients`, at most `MAX_CLIENTS`), and how many more
+    (`clients_more`), whatever the filters; both null on a page read by cursor (S0251; S-U2 T10)."""
 
     set_aside: int | None
+    clients: list[Untrusted] | None
+    clients_more: int | None
 
 
 class SetAside(BaseModel, frozen=True, extra="forbid"):
@@ -432,6 +456,9 @@ class SetAside(BaseModel, frozen=True, extra="forbid"):
 
 def _listed(c: Listed) -> ListedChange:
     s = c.summary
+    # A format-1 record holds no account kind (S0251, Decisions); the record's format 2 (S-U2's U2-1) brings it.
+    lines = (activity.EffectLine(d.account, d.commodity, d.delta, None) for d in s.net_effect)
+    ordered = activity.ordered_effect(lines, frozenset(s.broken))
     return ListedChange(
         change_id=c.change_id,
         status=c.status,
@@ -441,10 +468,10 @@ def _listed(c: Listed) -> ListedChange:
         reason=s.reason,
         summary=s.summary,
         net_effect=[
-            RecordedDelta(account=d.account, commodity=d.commodity, delta=d.delta)
-            for d in s.net_effect[:MAX_ROW_DELTAS]
+            ListedDelta(account=d.account, commodity=d.commodity, delta=d.delta, account_kind=d.kind)
+            for d in ordered[:MAX_ROW_DELTAS]
         ],
-        net_effect_more=max(0, len(s.net_effect) - MAX_ROW_DELTAS),
+        net_effect_more=max(0, len(ordered) - MAX_ROW_DELTAS),
         breaks_reconciled=s.breaks,
         entries=s.entries,
         reviewed=activity.reviewed_of(c),
@@ -514,7 +541,10 @@ def _list(ctx: OpContext, inp: ListChanges) -> ActivityPage:
         client=inp.client,
         reviewed=inp.reviewed,
         entry=inp.entry,
+        kind=inp.kind,
+        flagged=inp.flagged,
     )
+    clients = None if at is not None else activity.clients_of(listed, MAX_CLIENTS)
     lines = activity.select(activity.timeline(listed), filters)
     rows, before, after = activity.page(lines, at, inp.limit)
     g = pinned.generation
@@ -524,6 +554,8 @@ def _list(ctx: OpContext, inp: ListChanges) -> ActivityPage:
         prev_cursor=_cursor(rows[0], digest=digest, generation=g, forward=False) if rows and before else None,
         total=len(lines),
         set_aside=ctx.ws.set_aside_count(),
+        clients=None if clients is None else clients[0],
+        clients_more=None if clients is None else clients[1],
     )
 
 
@@ -595,8 +627,10 @@ LIST: Final[Op[Any, Any]] = Op(
     summary=(
         "List the changes applied to the ledger, newest first, a page at a time: each with its status, who proposed "
         "and applied it, why and its net effect, and rows for files changed outside Finzytrack. Filter by account "
-        "(account_match subtree: the account and every account below it), time, client, reviewed, or an entry's "
-        "content_hash or key_digest (every change that names it)."
+        "(account_match subtree: the account and every account below it), time, client, kind (window, agent or "
+        "assistant, as either party), flagged (true: it breaks a reconciled balance), reviewed, or an entry's "
+        "content_hash or key_digest (every change that names it). The first page also lists the client names in "
+        "the whole trail (clients)."
     ),
     input=ListChanges,
     output=ActivityPage,

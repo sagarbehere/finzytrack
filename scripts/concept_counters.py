@@ -250,9 +250,10 @@ REVIEWED: dict[Site, str] = {
         "`AMOUNT` compiles the wire's one plain-notation shape (`app.domain.money.PLAIN_NOTATION`) that a trail "
         "record's amount must have to reach an agent bare as `Money` (S0238 rounds 1-2): no number is read from it"
     ),
-    Site("app.transactions.totals", "<module>", "account-kinds", "a list of root names"): (
-        "`KIND_ORDER` is the order the totals list the mirror's canonical kinds in (S0231); the kind itself is the "
-        "mirror's `account_kind`, never derived from a root here"
+    Site("app.domain.accounts", "<module>", "account-kinds", "a list of root names"): (
+        "`KINDS` and `AccountKind` name the mirror's five canonical kinds and their one display order, shared by the "
+        "totals (S0231) and the Activity list's net effect (S0251); the kind itself is the mirror's `account_kind`, "
+        "never derived from a root here"
     ),
 }
 """(module, function, concept, shape) -> why the shape there is not a second implementation."""

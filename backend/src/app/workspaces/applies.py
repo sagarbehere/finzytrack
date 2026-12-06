@@ -195,6 +195,8 @@ class Summary:
     entries: int | None
     names_entry: bool | None
     files: tuple[FileChange, ...]
+    broken: tuple[str, ...] = ()
+    """The accounts of the reconciled balances it breaks, each once (S0251: the net effect's order puts them first)."""
 
 
 @dataclass(frozen=True, slots=True)
@@ -225,6 +227,7 @@ def _summary(r: PendingRecord, entry: str | None) -> Summary:
         entries=None if r.entries is None else len(r.entries),
         names_entry=names,
         files=tuple(FileChange(f.path, f.pre_sha, f.post_sha) for f in r.files),
+        broken=tuple(dict.fromkeys(b.account for b in r.breaks_reconciled or ())),
     )
 
 
