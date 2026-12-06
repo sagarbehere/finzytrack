@@ -48,3 +48,14 @@
 ## Golden changes
 - `tests/changes/test_list_operation.py::test_a_page_lists_the_changes_newest_first_with_what_activity_shows`: a list line now carries `account_kind` (null from a format-1 record); the old expectation had no such key.
 - `tests/changes/test_list_operation.py::test_changes_list_is_a_read_only_tool_and_wraps_every_record_text`: the list's line schema is `ListedDelta` (a `RecordedDelta` with `account_kind`), so the wrap check reads it there; `changes.get` keeps `RecordedDelta` unchanged.
+
+## Verifier (round 1, head b738ab2413ac21954316d0a8b4ee9796d3807767)
+- PASS WITH FINDINGS: one Low (d); no High or Medium. Risk class Medium, not raised: decision 5 changes no money result (`KIND_ORDER` is `('Assets','Liabilities','Equity','Income','Expenses')` on c0246d29 and at head, `totals._rank` unchanged; totals, changes, applies and encoder suites 531 passed). Nine attacks (base commit: 25 failed in the list tests, the activity tests do not import; 13 mutants, 11 killed, 2 equivalent: dict insertion order, and an empty claimed name that `claimed_client` refuses; query-string booleans; true and false split the list exactly over HTTP; the cut after the order, `net_effect_more` 3 of 23; one snapshot for names and rows; name lengths against the filter's bound; generated files, concept counters, pyright, import-linter).
+- Rulings: decisions 1-5 accepted. Noted for U2-5 (a question, not a finding): if the built-in assistant ever claims a name such as "AI Assistant", `clients` would show it beside the page's fixed "AI Assistant" choice; U2-5 removes the duplicate or leaves that name out.
+
+| ID | Severity | Class | Disposition |
+|---|---|---|---|
+| F1 | Low | d | The list sets every line's kind to None (`_listed`); the only record that U2-1 must make the list read the kind from a format-2 record was BL-0428's text (now done) and a code comment. Fixed: U2-1's row BL-0429 opened, naming `_listed` and D9's order. Docs only; no further round. |
+
+## Retro
+- Verifier rounds 1, findings H0/M0/L1 (d), no fix round (Light). Build about 1 h from brief to hand-off. Cheaper gate: none; a follow-up that lives only in a closing row's text is lost at close, so the next slice's row is opened when the gap is made. Checks fired: concept counters 1 catch / 0 false positive (a second list of root names, moved to `app.domain.accounts`), generated 0/0, invariants 0/0, capabilities 0/0, deferrals 0/0, push gate 0/0.
