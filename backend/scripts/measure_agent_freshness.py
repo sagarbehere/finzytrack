@@ -143,7 +143,7 @@ def main(argv: list[str] | None = None) -> int:
         ):
             timed(3, run)  # warm-up
             report[label] = summary(timed(args.calls, run))
-        report["load_average"] = [round(x, 2) for x in os.getloadavg()] if hasattr(os, "getloadavg") else None
+        report["load_average"] = None if sys.platform == "win32" else [round(x, 2) for x in os.getloadavg()]
         report["python"] = sys.version.split()[0]
         report["platform"] = sys.platform
         sys.stdout.write(json.dumps(report, indent=2) + "\n")

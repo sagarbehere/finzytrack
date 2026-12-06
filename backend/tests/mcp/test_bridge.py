@@ -38,6 +38,7 @@ TOKEN = "bridge-test-token-" + "a" * 30
 OTHER_TOKEN = "bridge-test-token-" + "b" * 30
 POSIX = os.name == "posix"
 WAIT = 30.0
+POSIX_OWNERS = "mode bits and owners are POSIX's (Windows: the profile's ACL, a stated limit)"
 
 
 type Respond = Callable[[dict[str, Any], dict[str, str]], tuple[int, bytes]]
@@ -542,6 +543,8 @@ def test_a_folder_others_may_only_read_or_enter_is_trusted(folder: Path, mode: i
 def test_a_run_file_or_folder_another_user_owns_is_not_trusted(folder: Path) -> None:
     """Another local user's run file names their app and their token: the bridge would post the user's requests (SQL,
     ledger questions) to a program that user controls. Simulated by asking as another uid."""
+    if sys.platform == "win32":  # a raise, not a call, so pyright checks the rest for POSIX only (S0113)
+        raise pytest.skip.Exception(POSIX_OWNERS)
     write_run(folder, 4000)
     assert read_run(folder, uid=os.getuid()) is not None
     assert read_run(folder, uid=os.getuid() + 1) is None
