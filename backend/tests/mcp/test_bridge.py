@@ -25,6 +25,7 @@ import sys
 import threading
 from collections.abc import Callable, Iterator
 from dataclasses import dataclass, field
+from decimal import Decimal
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from typing import Any, cast, override
@@ -54,6 +55,7 @@ class FakeApp:
 
     respond: Respond = echo
     seen: list[tuple[str, dict[str, str], dict[str, Any]]] = field(default_factory=lambda: [])
+    raw: list[bytes] = field(default_factory=lambda: [])  # each request's body as it arrived
     server: ThreadingHTTPServer | None = None
 
     def start(self) -> int:
@@ -62,7 +64,9 @@ class FakeApp:
         class Handler(BaseHTTPRequestHandler):
             def do_POST(self) -> None:
                 length = int(self.headers.get("content-length", "0"))
-                message = cast("dict[str, Any]", json.loads(self.rfile.read(length)))
+                raw = self.rfile.read(length)
+                app.raw.append(raw)
+                message = cast("dict[str, Any]", json.loads(raw, parse_float=Decimal))
                 headers = {k.lower(): v for k, v in self.headers.items()}
                 app.seen.append((self.path, headers, message))
                 status, answer = app.respond(message, headers)
@@ -326,25 +330,16 @@ def test_an_amount_with_a_fraction_crosses_the_bridge_byte_for_byte_both_ways(ap
         b'{"jsonrpc": "2.0", "id": 1, "method": "tools/call", "params": {"name": "transactions_add", "arguments": '
         b'{"amount": 1234567890.123456789012345, "fee": 0.30000000000000004}}}'
     )
-    raw: list[bytes] = []
     answer = b'{"jsonrpc":"2.0","id":1,"result":{"total":1234567890.123456789012345,"fee":0.1000000000000000055511}}'
 
     def respond(message: dict[str, Any], headers: dict[str, str]) -> tuple[int, bytes]:
         return 200, answer
 
     app.respond = respond
-    original = bridge._post
-
-    def recording(run: bridge.Run, body: bytes, client: str | None) -> tuple[int, bytes] | None:
-        raw.append(body)
-        return original(run, body, client)
-
     write_run(folder, app.start())
     out = Out()
-    with pytest.MonkeyPatch.context() as m:
-        m.setattr(bridge, "_post", recording)
-        Bridge(folder, out).serve(io.BytesIO(sent + b"\n"))
-    assert raw == [sent]
+    Bridge(folder, out).serve(io.BytesIO(sent + b"\n"))
+    assert app.raw == [sent]
     assert bytes(out.buffer) == answer + b"\n"
 
 
@@ -562,7 +557,11 @@ def test_a_file_swapped_in_between_the_look_and_the_open_is_not_read(
     other = tmp_path / "other.json"
     other.write_text("{}")
     real = os.lstat
-    monkeypatch.setattr(os, "lstat", lambda p: real(other) if Path(p).name == RUN_FILE else real(p))
+
+    def swapped(p: str | os.PathLike[str]) -> os.stat_result:
+        return real(other) if Path(p).name == RUN_FILE else real(p)
+
+    monkeypatch.setattr(os, "lstat", swapped)
     assert read_run(folder) is None
 
 
