@@ -69,6 +69,18 @@
 - Fix-round tests on b65e5eba: the submit-refusal test and the filter-model test fail there; the close, switch and two race tests pass there and are tagged `@regression-guard`.
 - Mutants on the changed lines (IMP-0096; `plan3.toml`, `plan4.toml`): 5 tried / 5 killed (the submit refusal ending the change, keeping the claim; `_query_true` taking `1`, taking `"True"`/`"1"`; the assistant treated as the window, killed by assertion).
 
+## Verifier, round 2 (fresh round on the fix range b65e5eba..13e1c070, head 13e1c070badcf86f1c410b7f161768775fd6c504)
+- PASS WITH FINDINGS: two Low; no High, nothing of class (a) or (b). Risk class High / full for MCP_WAIT, Medium / light for the link and `unbalanced`, not raised. Eight attacks (a repeat apply inside `jobs.submit` between the claim and the refusal; two concurrent first applies; the scheduler's `_ask` answering `closed` after the job was queued: a ghost job fails `memory.start` and never saves or takes the plan; a flood through cancelled or closed jobs: `max_queued` 64 below `MAX_ENDED` 256; the race tests under load: 4 loops of 8 runs with 6 CPU burners, load 8.4 to 11.6, 32/32 green, 1600 race seeds; the cancel race's `unknown` pinned to a written pending record, never a false outcome; strict `unbalanced` against the frontend's query text and the unchanged schema; the pre-fix submit mutant killed).
+- Fresh-round rule (Full row): only High and (a)/(b) are fixed; the rest become backlog rows, except Low (c)/(d), fixed or dropped with a reason.
+
+| ID | Severity | Class | Disposition |
+|---|---|---|---|
+| V2-1 | Low | e | Between the claim and a refusal at submit, a repeat apply is told `queued` and the change then reads not found (the stated limit, reproduced). No false saved or not-saved. BL-0431, due before agents may apply (U2-11), with the verifier's cheap exact fix. |
+| V2-2 | Low | c | `_query_true` takes the text `"true"` in a JSON or MCP body too, wider than `const: true`. Dropped: it means exactly what `true` means, and the query string needs the text. |
+
+## Retro
+- Rounds: verifier 2 + data-safety red team 1; findings H0/M0/L8 (round 1: F1-F3 c, RT-1 e, RT-2 and RT-3 c; round 2: V2-1 e, V2-2 c); one fix round (product: the submit refusal forgotten again, strict `unbalanced`; tests: close, switch, two seeded races, bounded waits). Cheaper gate: RT-1 was a Neighbours entry left out (a refusal at submit as "a second way into" the never-started rule); listing each way a job can fail to start, submit included, would have caught it in the brief. Checks fired: generated 0 catch / 0 false positive, invariants 0/0, capabilities 0/0, deferrals 0/0, push gate 0/0, gate timer 0/0.
+
 ## Golden changes
 - `tests/changes/test_apply_operation.py::test_an_apply_names_the_plan_its_hash_and_its_acknowledgements_and_answers_the_change`: the answer now holds `link` (null: the rig has no UI origin); the old expectation had two keys.
 - `tests/mcp/test_encoder.py::test_every_agents_answer_conforms_to_its_tools_output_schema`: `Applied` now needs `link`; the check also pins that the link reaches an agent bare (our text, never wrapped).
