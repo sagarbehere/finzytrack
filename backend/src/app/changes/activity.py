@@ -28,6 +28,14 @@ party has none), newest first by the trail's place (never the clock), each name 
 before the applier's within one change, at most `most` of them, and how many more. Every change counts, whatever its
 status or the filters: the window offers these names in its Who filter.
 
+**What a mark selects** (S0254, S-U2 U2-3: B.2 item 3, D1, D2): `mark_named` takes the changes asked by id, each once
+(an id not in the trail: None, nothing marked); `mark_through` takes the changes the list's filters select at or
+before `through`'s place (the key `(seq, change id)`, never the clock), so a change applied after the user pressed
+"Mark all" is never marked unseen; `through` is found in the whole trail, since the row the user saw may have left the
+filter since (another tab marked it); outside rows are never marked; with `skip_flagged` the changes that break a
+reconciled balance are left and counted (each needs a look of its own, D2). A change already reviewed (`reviewed_of`:
+the window applied it, or its marker is a file) is counted and never made again.
+
 **A row's net effect** (S0251; S-U2 T7, D9): `ordered_effect` puts the lines of accounts that have a broken reconciled
 balance first, then by the account's canonical kind (`KINDS`, ADR-0024; a line of no known kind after the five), then
 by account name, then by commodity, names compared by code point. The kind is the record's: a format-1 record holds
@@ -71,10 +79,13 @@ __all__ = [
     "Filters",
     "Key",
     "Line",
+    "Marking",
     "Outside",
     "OutsideFile",
     "clients_of",
     "flagged_of",
+    "mark_named",
+    "mark_through",
     "ordered_effect",
     "outside_id",
     "page",
@@ -265,3 +276,49 @@ def ordered_effect(lines: Iterable[EffectLine], broken: frozenset[str]) -> list[
         return (x.account not in broken, kind, x.account, x.commodity)
 
     return sorted(lines, key=rank)
+
+
+@dataclass(frozen=True, slots=True)
+class Marking:
+    """What a mark selected (the module's docstring, "What a mark selects"): the changes whose marker is to be made,
+    in the order chosen, how many chosen are already reviewed, and how many flagged ones `skip_flagged` left."""
+
+    create: tuple[str, ...]
+    reviewed: int
+    left_flagged: int
+
+
+def _marking(chosen: Iterable[Listed], left_flagged: int) -> Marking:
+    create: list[str] = []
+    reviewed = 0
+    for c in chosen:
+        if reviewed_of(c) is True:
+            reviewed += 1
+        else:
+            create.append(c.change_id)
+    return Marking(tuple(create), reviewed, left_flagged)
+
+
+def mark_named(listed: Iterable[Listed], ids: Sequence[str]) -> Marking | None:
+    """The changes asked by id, each once, in the order asked; None when one is not in the trail."""
+    by_id = {c.change_id: c for c in listed}
+    asked = list(dict.fromkeys(ids))
+    if any(i not in by_id for i in asked):
+        return None
+    return _marking((by_id[i] for i in asked), 0)
+
+
+def mark_through(listed: Iterable[Listed], through: str, f: Filters, *, skip_flagged: bool) -> Marking | None:
+    """The changes `f` selects at or before `through`'s place, newest first, the flagged ones left when
+    `skip_flagged`; None when `through` is not in the trail."""
+    every = list(listed)
+    last = next(((c.seq, c.change_id) for c in every if c.change_id == through), None)
+    if last is None:
+        return None
+    chosen = [
+        line.change
+        for line in select(timeline(every), f)
+        if line.change is not None and (line.change.seq, line.change.change_id) <= last
+    ]
+    left = {c.change_id for c in chosen if skip_flagged and flagged_of(c)}
+    return _marking((c for c in chosen if c.change_id not in left), len(left))

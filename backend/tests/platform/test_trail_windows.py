@@ -33,7 +33,14 @@ from app.platform.adapters.trail_files import (
     pending_name,
     real_win_calls,
 )
-from app.platform.trail import OutcomeRecord, TrailRead, TrailUnavailableError, Unreadable, encode_pending
+from app.platform.trail import (
+    OutcomeRecord,
+    ReviewMarks,
+    TrailRead,
+    TrailUnavailableError,
+    Unreadable,
+    encode_pending,
+)
 from tests.platform.test_trail import AT, CID, pending
 
 pytestmark = pytest.mark.inv("INV-13")
@@ -147,6 +154,24 @@ def test_on_windows_a_review_marker_is_a_file_or_cannot_be_told(app: AppFolder) 
     got = t.scan(KEY, lambda c: (c.change_id, c.reviewed))
     assert not isinstance(got, Unreadable)
     assert dict(got) == {cid(1): True, cid(2): None}
+
+
+@pytest.mark.cap("CAP-ACT-REVIEWED")
+def test_on_windows_marking_makes_an_empty_marker_and_never_enters_a_junction(app: AppFolder, tmp_path: Path) -> None:
+    """S0254 (S-U2 U2-3): a marker made new; an existing file is success; a junction at the name is not marked."""
+    target = tmp_path / "target"
+    target.mkdir()
+    t = TrailFiles(app)
+    for n in (1, 2, 3):
+        t.write_pending(KEY, pending(change_id=cid(n), seq=n))
+    (activity(app) / marker_name(cid(2))).write_bytes(b"")
+    junction(activity(app) / marker_name(cid(3)), target)
+    assert t.mark_reviewed(KEY, (cid(1), cid(2), cid(3))) == ReviewMarks((cid(1), cid(2)), (cid(3),))
+    assert (activity(app) / marker_name(cid(1))).read_bytes() == b""
+    assert names(target) == []
+    got = t.scan(KEY, lambda c: (c.change_id, c.reviewed))
+    assert not isinstance(got, Unreadable)
+    assert dict(got) == {cid(1): True, cid(2): True, cid(3): None}
 
 
 def test_on_windows_a_leftover_temporary_refuses_its_write_and_the_trim_removes_it(app: AppFolder) -> None:

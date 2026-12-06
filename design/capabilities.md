@@ -4,7 +4,7 @@
 
 Every user-visible capability of Finzytrack, with its status: `planned`, `partial`, `built`, `cut` (absent on purpose) or `deferred` (not in v0.4.0), and what it writes: `ledger`, `config` (files that are not ledger files) or `none` (BL-0049). This page is the index; each row's full description, what changes in v0.4, where it lived in v0.3, its doc page, backlog items, ADRs, code and tests are in `design/capabilities.toml` (search for the ID). Edit the `.toml`, then run `python3 scripts/gen_capabilities.py`. Rules: `design/process/PROCESS.md` ("Project memory").
 
-**Totals:** built 9, cut 22, deferred 26, partial 16, planned 273; 346 rows; release-blocking 296; writes: config 65, ledger 94, none 187.
+**Totals:** built 9, cut 22, deferred 26, partial 17, planned 273; 347 rows; release-blocking 297; writes: config 66, ledger 94, none 187.
 
 ## Setup and workspaces
 
@@ -382,6 +382,7 @@ Every user-visible capability of Finzytrack, with its status: `planned`, `partia
 | CAP-AI-DIAGNOSTICS | AI diagnostics log and endpoint | keep | planned | M9 | yes | config |
 | CAP-AI-DATA-SHARING | "What is shared with the AI" links on every AI surface, and the reference page | keep | planned | M6 | yes | none |
 | CAP-AI-PROPOSALS | One write model for everything the AI changes: propose → preview (diff) → confirm → commit → undo | new | planned | M9 | yes | ledger |
+| CAP-ACT-REVIEWED | Mark changes in the activity list as reviewed: one change with one key ("Looks right"), or the… | new | partial | M2 | yes | config |
 | CAP-AI-LEDGER-WRITES | AI ledger proposals: create/update an account, recategorize, reconcile | new | planned | M9 | yes | ledger |
 | CAP-AI-ATTACH-INTENT | Attach a statement and ask to reconcile it, import it once, or analyse it (one clarifying question… | new | planned | M9 | yes | ledger |
 

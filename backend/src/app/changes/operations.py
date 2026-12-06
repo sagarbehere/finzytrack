@@ -1,5 +1,5 @@
-"""`changes.apply` and `changes.get` (S0238; `design/specs/shared-layer.md` §2.4 item 4, §3.1, §3.2; ADR-0073 decision
-3; INV-13; BL-0013).
+"""`changes.apply`, `changes.get`, `changes.list`, `changes.set_aside_damaged` and `changes.mark_reviewed` (S0238;
+`design/specs/shared-layer.md` §2.4 item 4, §3.1, §3.2; ADR-0073 decision 3; INV-13; BL-0013).
 
 - **`changes.apply {plan_id, preview_hash, acknowledged_error_keys}`** (the one `apply`, `x-ft-writes: ledger`): saves
   a plan a propose kept, naming it and the hash of what was shown, with the new errors' keys acknowledged (ADR-0067),
@@ -59,6 +59,19 @@
   (the writer refuses one that does not read back). Its moves wait for a save job writing its records (the trail's
   lock).
 
+- **`changes.mark_reviewed`** (S0254, S-U2 U2-3: B.2 item 3, D1, D2, T4; a `stage`, **never offered to an AI
+  caller**, `agents=False`: an agent marking its own change reviewed would hide it from "Not reviewed", INV-13's
+  "findable"): `{change_ids}` (1 to `MAX_MARKS`: ⌥R, the menu, the detail's button) or `{<the list's filters>,
+  through, skip_flagged}` ("Mark all reviewed (N)": the changes the filters select at or before `through`'s place, so
+  a change applied after the press is never marked unseen; `skip_flagged` leaves those that broke a reconciled balance,
+  D2); never both. The changes are chosen from the list's own scan (`ChangeFilters`, `activity.mark_named`,
+  `activity.mark_through`), read without the trail's lock and failing closed as the list does (`TRAIL_UNREADABLE`,
+  `TRAIL_RECORDS_DAMAGED`); an id not in the trail is `CHANGE_NOT_FOUND`; nothing is marked then. Only the markers'
+  creates hold the lock (`WorkspaceApplies.mark_reviewed`). It answers `marked` (the changes chosen that are reviewed
+  now: marked by this call, or before it, the window's own applies included), `not_marked` (a review mark that
+  cannot be written or read: a name of another kind, the system's refusal, a folder that cannot be written; never an
+  error, since `TRAIL_UNAVAILABLE`'s text tells a save's outcome) and `left_flagged`. One-way (Q3 (a)).
+
 Every operation here names the `ledger_version` of the generation the call pinned at its start (`OpContext.read()`);
 the apply's save is checked against the plan's own generation inside its job.
 """
@@ -66,9 +79,9 @@ the apply's save is checked against the plan's own generation inside its job.
 from __future__ import annotations
 
 from datetime import UTC, datetime
-from typing import Annotated, Any, Final, Literal
+from typing import Annotated, Any, Final, Literal, Self
 
-from pydantic import AfterValidator, AwareDatetime, BaseModel, Field
+from pydantic import AfterValidator, AwareDatetime, BaseModel, Field, model_validator
 
 from app.changes import activity
 from app.domain.errors import DomainError
@@ -89,6 +102,7 @@ __all__ = [
     "APPLY",
     "GET",
     "LIST",
+    "MARK_REVIEWED",
     "MAX_CLIENTS",
     "MAX_ROW_DELTAS",
     "OPERATIONS",
@@ -98,12 +112,15 @@ __all__ = [
     "Applied",
     "ApplyInput",
     "ChangeAnswer",
+    "ChangeFilters",
     "ChangeRecord",
     "ChangedFile",
     "GetChange",
     "ListChanges",
     "ListedChange",
     "ListedDelta",
+    "MarkReviewed",
+    "MarkedReviewed",
     "OutsideChange",
     "OutsideFile",
     "Party",
@@ -115,6 +132,8 @@ __all__ = [
 ]
 
 MAX_KEYS: Final = 1000
+MAX_MARKS: Final = 1000
+"""The most changes one `changes.mark_reviewed` names (S-U2 B.2 item 3; the trail keeps 1000, `TrailPolicy`)."""
 STATUS = Literal["queued", "pending", "applied", "not_applied", "unknown"]
 LIST_NAME: Final = "changes.list"
 MAX_ROW_DELTAS: Final = 20
@@ -376,8 +395,9 @@ def _instant(t: datetime) -> datetime:
 Instant = Annotated[AwareDatetime, AfterValidator(_instant)]
 
 
-class ListChanges(PageInput, frozen=True, extra="forbid"):
-    """The filters (the module's docstring) and the page."""
+class ChangeFilters(BaseModel, frozen=True, extra="forbid"):
+    """The Activity list's filters (the module's docstring), shared by `changes.list` and `changes.mark_reviewed`'s
+    "Mark all", so a mark selects exactly what the list with the same filters shows."""
 
     account: str | None = Field(default=None, min_length=1, max_length=MAX_FILTER_TEXT)
     account_match: Literal["exact", "subtree"] = "exact"
@@ -388,6 +408,26 @@ class ListChanges(PageInput, frozen=True, extra="forbid"):
     entry: str | None = Field(default=None, pattern=r"^[0-9a-f]{64}$")
     kind: Literal["window", "agent", "assistant"] | None = None  # `CallerKind`, inline for the query string
     flagged: bool | None = None
+
+    def filtering(self) -> bool:
+        """Whether any filter is set (`account_match` is a filter's mode, set only beside `account`)."""
+        return self.account_match != "exact" or any(
+            v is not None
+            for v in (
+                self.account,
+                self.since,
+                self.until,
+                self.client,
+                self.reviewed,
+                self.entry,
+                self.kind,
+                self.flagged,
+            )
+        )
+
+
+class ListChanges(ChangeFilters, PageInput, frozen=True, extra="forbid"):
+    """The filters (the module's docstring) and the page."""
 
 
 class ListedDelta(RecordedDelta, frozen=True, extra="forbid"):
@@ -517,7 +557,7 @@ def _at(cursor: Cursor) -> tuple[activity.Key, bool]:
             raise error(ErrorCode.CURSOR_MISMATCH)
 
 
-def _accounts(ctx: OpContext, inp: ListChanges, listed: tuple[Listed, ...]) -> frozenset[str] | None:
+def _accounts(ctx: OpContext, inp: ChangeFilters, listed: tuple[Listed, ...]) -> frozenset[str] | None:
     """The names a change's record must hold one of (`activity.Filters.accounts`): the account asked; for a subtree,
     those of the records' accounts the mirror's subtree test answers (S0250, BL-0414: one test of "below an account",
     the transaction filter's; no name is tested here). A subtree the mirror cannot answer is `MIRROR_UNAVAILABLE`,
@@ -532,16 +572,8 @@ def _accounts(ctx: OpContext, inp: ListChanges, listed: tuple[Listed, ...]) -> f
     return names
 
 
-def _list(ctx: OpContext, inp: ListChanges) -> ActivityPage:
-    pinned = ctx.read()
-    digest = filters_digest(inp.model_dump(mode="json", exclude={"cursor", "limit"}))
-    at = None
-    if inp.cursor is not None:
-        at = _at(decode_cursor(inp.cursor, op=LIST_NAME, filters=digest, generation=pinned.generation))
-    listed = ctx.ws.changes(inp.entry)
-    if isinstance(listed, DomainError):
-        raise listed
-    filters = activity.Filters(
+def _filters(ctx: OpContext, inp: ChangeFilters, listed: tuple[Listed, ...]) -> activity.Filters:
+    return activity.Filters(
         accounts=_accounts(ctx, inp, listed),
         since=inp.since,
         until=inp.until,
@@ -551,6 +583,18 @@ def _list(ctx: OpContext, inp: ListChanges) -> ActivityPage:
         kind=inp.kind,
         flagged=inp.flagged,
     )
+
+
+def _list(ctx: OpContext, inp: ListChanges) -> ActivityPage:
+    pinned = ctx.read()
+    digest = filters_digest(inp.model_dump(mode="json", exclude={"cursor", "limit"}))
+    at = None
+    if inp.cursor is not None:
+        at = _at(decode_cursor(inp.cursor, op=LIST_NAME, filters=digest, generation=pinned.generation))
+    listed = ctx.ws.changes(inp.entry)
+    if isinstance(listed, DomainError):
+        raise listed
+    filters = _filters(ctx, inp, listed)
     clients = None if at is not None else activity.clients_of(listed, MAX_CLIENTS)
     lines = activity.select(activity.timeline(listed), filters)
     rows, before, after = activity.page(lines, at, inp.limit)
@@ -563,6 +607,60 @@ def _list(ctx: OpContext, inp: ListChanges) -> ActivityPage:
         set_aside=ctx.ws.set_aside_count(),
         clients=None if clients is None else clients[0],
         clients_more=None if clients is None else clients[1],
+    )
+
+
+# -- changes.mark_reviewed (S0254) ------------------------------------------------------------------------------------
+
+ChangeId = Annotated[str, Field(pattern=CHANGE_ID_PATTERN)]
+
+
+class MarkReviewed(ChangeFilters, frozen=True, extra="forbid"):
+    """Which changes to mark reviewed (the module's docstring): `change_ids` alone, or `through` with the list's
+    filters and `skip_flagged`."""
+
+    change_ids: list[ChangeId] | None = Field(default=None, min_length=1, max_length=MAX_MARKS)
+    through: ChangeId | None = None
+    skip_flagged: bool = False
+
+    @model_validator(mode="after")
+    def _one_shape(self) -> Self:
+        if (self.change_ids is None) == (self.through is None):
+            msg = "give change_ids, or through with the list's filters"
+            raise ValueError(msg)
+        if self.change_ids is not None and (self.filtering() or self.skip_flagged):
+            msg = "the filters and skip_flagged go with through, never with change_ids"
+            raise ValueError(msg)
+        return self
+
+
+class MarkedReviewed(BaseModel, frozen=True, extra="forbid"):
+    """How many of the changes chosen are reviewed now (marked by this call, or before it), how many could not be
+    marked (their review mark cannot be written or read), and how many that broke a reconciled balance were left
+    (`skip_flagged`)."""
+
+    marked: int
+    not_marked: int
+    left_flagged: int
+
+
+def _mark(ctx: OpContext, inp: MarkReviewed) -> MarkedReviewed:
+    ctx.read()  # the answer's ledger_version
+    listed = ctx.ws.changes(inp.entry)  # the list's scan, without the trail's lock (T4); fails closed as the list
+    if isinstance(listed, DomainError):
+        raise listed
+    if inp.change_ids is not None:
+        chosen = activity.mark_named(listed, inp.change_ids)
+    else:
+        through = inp.through
+        if through is None:  # pragma: no cover (the model's rule: one of the two)
+            raise error(ErrorCode.INTERNAL)
+        chosen = activity.mark_through(listed, through, _filters(ctx, inp, listed), skip_flagged=inp.skip_flagged)
+    if chosen is None:
+        raise error(ErrorCode.CHANGE_NOT_FOUND)
+    marks = ctx.ws.mark_reviewed(chosen.create)
+    return MarkedReviewed(
+        marked=chosen.reviewed + len(marks.marked), not_marked=len(marks.not_marked), left_flagged=chosen.left_flagged
     )
 
 
@@ -668,4 +766,21 @@ SET_ASIDE: Final[Op[Any, Any]] = Op(
     run=_set_aside,
 )
 
-OPERATIONS: Final[tuple[Op[Any, Any], ...]] = (APPLY, GET, LIST, SET_ASIDE)
+MARK_REVIEWED: Final[Op[Any, Any]] = Op(
+    name="changes.mark_reviewed",
+    version=1,
+    kind="stage",
+    scope="ledger",
+    summary=(
+        "Mark changes in Finzytrack's activity list as reviewed: the changes named, or those the list's filters "
+        "select at or before a change (through), leaving those that broke a reconciled balance when asked. The "
+        "window only: no AI caller may mark a change reviewed."
+    ),
+    input=MarkReviewed,
+    output=MarkedReviewed,
+    errors=(ErrorCode.CHANGE_NOT_FOUND, ErrorCode.TRAIL_UNREADABLE, ErrorCode.TRAIL_RECORDS_DAMAGED),
+    run=_mark,
+    agents=False,
+)
+
+OPERATIONS: Final[tuple[Op[Any, Any], ...]] = (APPLY, GET, LIST, SET_ASIDE, MARK_REVIEWED)

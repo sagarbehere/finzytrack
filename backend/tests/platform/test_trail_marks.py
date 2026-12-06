@@ -1,0 +1,311 @@
+"""The review markers' writer (`app.platform.adapters.trail_files.TrailFiles.mark_reviewed`; S0254, S-U2 U2-3;
+`design/specs/verticals/S-U2-changes-activity.md` B.2 item 3, T4; shared-layer §3.2; INV-13, INV-22). POSIX form;
+the Windows form is `test_trail_windows_fake.py` (a model) and `test_trail_windows.py` (the runner).
+
+Written from the spec: a change is reviewed when `<change_id>.reviewed` is a regular file in the activity folder. The
+writer creates each marker empty, `O_CREAT | O_EXCL | O_NOFOLLOW`, mode 0600, with no file sync, and syncs the folder
+once after the batch; an existing regular file is already reviewed (success); an existing name of another kind is "not
+marked" and is never written through; it never touches a record. A change whose pending record is no longer in the
+folder gets no marker (it left the trail). Every folder is the test's own (INV-24).
+"""
+
+from __future__ import annotations
+
+import dataclasses
+import errno
+import os
+import stat
+import sys
+from pathlib import Path
+from typing import Any
+
+import pytest
+
+from app.platform.adapters.app_folder import AppFolder
+from app.platform.adapters.trail_files import FileCalls, TrailFiles, marker_name, outcome_name, pending_name
+from app.platform.trail import OutcomeRecord, ReviewMarks, ScannedChange, TrailUnavailableError, Unreadable
+from tests.platform.test_trail import AT, pending
+from tests.windows_pending import NO_FIFO, TRAIL_POSIX
+
+pytestmark = [
+    pytest.mark.inv("INV-13"),
+    pytest.mark.inv("INV-22"),
+    pytest.mark.cap("CAP-ACT-REVIEWED"),
+    pytest.mark.skipif(sys.platform == "win32", reason=TRAIL_POSIX),
+]
+
+KEY = "0123456789abcdef"
+
+
+def cid(n: int) -> str:
+    return f"0193a8f0-0000-7abc-8def-{n:012d}"
+
+
+@pytest.fixture
+def app(tmp_path: Path) -> AppFolder:
+    folder = tmp_path / "app-local-data"
+    folder.mkdir(mode=0o700)
+    return AppFolder.of(folder)
+
+
+def activity(app: AppFolder) -> Path:
+    return app.path / "local" / KEY / "activity"
+
+
+def saved(app: AppFolder, *ns: int) -> TrailFiles:
+    """A trail holding changes `ns`, each with its pending and outcome records."""
+    trail = TrailFiles(app)
+    for n in ns:
+        trail.write_pending(KEY, pending(change_id=cid(n), seq=n))
+        trail.write_outcome(KEY, OutcomeRecord(cid(n), AT, "applied", None))
+    return trail
+
+
+def snapshot(folder: Path) -> dict[str, bytes | str]:
+    out: dict[str, bytes | str] = {}
+    for p in sorted(folder.rglob("*")):
+        rel = str(p.relative_to(folder))
+        if p.is_symlink():
+            out[rel] = "link:" + os.readlink(p)
+        elif stat.S_ISFIFO(p.lstat().st_mode):
+            out[rel] = "fifo"
+        elif p.is_file():
+            out[rel] = p.read_bytes()
+        else:
+            out[rel] = "dir"
+    return out
+
+
+def reviewed(trail: TrailFiles) -> dict[str, bool | None]:
+    got = trail.scan(KEY, lambda c: c)
+    assert not isinstance(got, Unreadable)
+    return {c.change_id: c.reviewed for c in got}
+
+
+def counting(log: list[str]) -> FileCalls:
+    """The real calls, each open by name and each sync logged."""
+    plain = FileCalls()
+
+    def open_(name: str, flags: int, mode: int = 0o777, *, dir_fd: int) -> int:
+        log.append(f"open {name}")
+        return plain.open(name, flags, mode, dir_fd=dir_fd)
+
+    def sync(fd: int) -> None:
+        log.append("sync " + ("folder" if stat.S_ISDIR(os.fstat(fd).st_mode) else "file"))
+        plain.sync(fd)
+
+    return dataclasses.replace(plain, open=open_, sync=sync)
+
+
+# -- the marker -------------------------------------------------------------------------------------------------------
+
+
+def test_each_marker_is_an_empty_file_of_the_users_only_and_the_scan_then_tells_it_reviewed(app: AppFolder) -> None:
+    trail = saved(app, 1, 2, 3)
+    assert trail.mark_reviewed(KEY, (cid(1), cid(3))) == ReviewMarks((cid(1), cid(3)), ())
+    for n in (1, 3):
+        at = activity(app) / marker_name(cid(n))
+        assert at.read_bytes() == b""
+        assert stat.S_IMODE(at.stat().st_mode) == 0o600
+    assert not (activity(app) / marker_name(cid(2))).exists()  # never one not asked
+    assert reviewed(trail) == {cid(1): True, cid(2): False, cid(3): True}
+
+
+def test_the_records_are_never_touched(app: AppFolder) -> None:
+    trail = saved(app, 1)
+    records = {n: (activity(app) / n).read_bytes() for n in (pending_name(cid(1)), outcome_name(cid(1)))}
+    trail.mark_reviewed(KEY, (cid(1),))
+    assert {n: (activity(app) / n).read_bytes() for n in records} == records
+
+
+def test_no_file_is_synced_and_the_folder_is_synced_once_after_the_batch(app: AppFolder) -> None:
+    saved(app, 1, 2, 3)
+    log: list[str] = []
+    TrailFiles(app, counting(log)).mark_reviewed(KEY, (cid(1), cid(2), cid(3)))
+    creates = [i for i, line in enumerate(log) if line.startswith("open ") and line.endswith(".reviewed")]
+    assert len(creates) == 3
+    assert [line for line in log if line.startswith("sync")] == ["sync folder"]
+    assert log.index("sync folder") > max(creates)
+
+
+def test_a_batch_with_nothing_to_make_syncs_nothing(app: AppFolder) -> None:
+    saved(app, 1)
+    (activity(app) / marker_name(cid(1))).write_bytes(b"")
+    log: list[str] = []
+    assert TrailFiles(app, counting(log)).mark_reviewed(KEY, (cid(1),)) == ReviewMarks((cid(1),), ())
+    assert [line for line in log if line.startswith("sync")] == []
+
+
+def test_the_marker_is_created_exclusively_without_following_a_link(app: AppFolder) -> None:
+    saved(app, 1)
+    flags: list[int] = []
+    plain = FileCalls()
+
+    def open_(name: str, f: int, mode: int = 0o777, *, dir_fd: int) -> int:
+        if name.endswith(".reviewed"):
+            flags.append(f)
+        return plain.open(name, f, mode, dir_fd=dir_fd)
+
+    TrailFiles(app, dataclasses.replace(plain, open=open_)).mark_reviewed(KEY, (cid(1),))
+    (f,) = flags
+    assert f & os.O_CREAT
+    assert f & os.O_EXCL
+    assert f & os.O_NOFOLLOW
+
+
+def test_an_existing_regular_file_is_already_reviewed_and_left_as_it_is(app: AppFolder) -> None:
+    """Another tab marked it first (the lock serializes them; the second meets the first's file)."""
+    trail = saved(app, 1)
+    (activity(app) / marker_name(cid(1))).write_bytes(b"left by an earlier mark")
+    before = snapshot(app.path)
+    assert trail.mark_reviewed(KEY, (cid(1),)) == ReviewMarks((cid(1),), ())
+    assert snapshot(app.path) == before
+
+
+def plant(at: Path, kind: str, elsewhere: Path) -> None:
+    if kind == "folder":
+        at.mkdir()
+    elif kind == "link to a file":
+        (elsewhere / "target").write_bytes(b"a file of another program")
+        at.symlink_to(elsewhere / "target")
+    elif kind == "link to nothing":
+        at.symlink_to(elsewhere / "not-there")
+    elif kind == "link to a folder":
+        (elsewhere / "folder").mkdir()
+        at.symlink_to(elsewhere / "folder", target_is_directory=True)
+    else:
+        os.mkfifo(at)
+
+
+@pytest.mark.parametrize("kind", ["folder", "link to a file", "link to nothing", "link to a folder", "fifo"])
+def test_a_name_of_another_kind_is_not_marked_and_never_written_through(
+    app: AppFolder, tmp_path: Path, kind: str
+) -> None:
+    """Must-not-pass: a link's target made or written (a create that follows it), or a name that is not a regular
+    file counted as reviewed (the list would hide the change from "Not reviewed")."""
+    if kind == "fifo" and not hasattr(os, "mkfifo"):  # pragma: no cover (POSIX has it)
+        pytest.skip(NO_FIFO)
+    trail = saved(app, 1, 2)
+    elsewhere = tmp_path / "elsewhere"
+    elsewhere.mkdir()
+    plant(activity(app) / marker_name(cid(1)), kind, elsewhere)
+    before, outside = snapshot(app.path), snapshot(elsewhere)
+    got = trail.mark_reviewed(KEY, (cid(1), cid(2)))
+    assert got == ReviewMarks((cid(2),), (cid(1),))
+    after = snapshot(app.path)
+    assert after.pop(f"local/{KEY}/activity/{marker_name(cid(2))}") == b""
+    assert after == before
+    assert snapshot(elsewhere) == outside
+    assert not (elsewhere / "not-there").exists()
+    assert reviewed(trail)[cid(1)] is None  # the list tells it "cannot tell", listed under "Not reviewed"
+
+
+def test_a_change_no_longer_in_the_folder_gets_no_marker(app: AppFolder) -> None:
+    """A change the trim deleted between the selection's scan and the lock: a marker alone would never be removed."""
+    trail = saved(app, 1, 2)
+    (activity(app) / pending_name(cid(2))).unlink()
+    (activity(app) / outcome_name(cid(2))).unlink()
+    assert trail.mark_reviewed(KEY, (cid(1), cid(2), cid(9))) == ReviewMarks((cid(1),), ())
+    assert sorted(os.listdir(activity(app))) == sorted(
+        [pending_name(cid(1)), outcome_name(cid(1)), marker_name(cid(1))]
+    )
+
+
+def test_an_outcome_alone_is_no_change_to_mark(app: AppFolder) -> None:
+    trail = saved(app, 1)
+    (activity(app) / pending_name(cid(1))).unlink()
+    assert trail.mark_reviewed(KEY, (cid(1),)) == ReviewMarks((), ())
+    assert not (activity(app) / marker_name(cid(1))).exists()
+
+
+@pytest.mark.parametrize("err", [errno.EACCES, errno.ENOSPC, errno.EIO])
+def test_a_marker_the_system_refuses_is_not_marked_and_the_rest_go_on(app: AppFolder, err: int) -> None:
+    trail = saved(app, 1, 2, 3)
+    plain = FileCalls()
+
+    def open_(name: str, f: int, mode: int = 0o777, *, dir_fd: int) -> int:
+        if name == marker_name(cid(2)):
+            raise OSError(err, "injected")
+        return plain.open(name, f, mode, dir_fd=dir_fd)
+
+    got = dataclasses.replace(trail, calls=dataclasses.replace(plain, open=open_)).mark_reviewed(
+        KEY, (cid(1), cid(2), cid(3))
+    )
+    assert got == ReviewMarks((cid(1), cid(3)), (cid(2),))
+    assert reviewed(trail) == {cid(1): True, cid(2): False, cid(3): True}
+
+
+def test_a_failed_folder_sync_removes_the_markers_this_call_made_and_tells_them_not_marked(app: AppFolder) -> None:
+    """A mark that may not survive a power loss is never told "marked" (the record writer's rule after its link)."""
+    trail = saved(app, 1, 2)
+    (activity(app) / marker_name(cid(1))).write_bytes(b"")  # an earlier mark: stays, and is reviewed
+    plain = FileCalls()
+
+    def sync(fd: int) -> None:
+        if stat.S_ISDIR(os.fstat(fd).st_mode):
+            raise OSError(errno.EIO, "injected")
+        plain.sync(fd)  # pragma: no cover (no file is synced)
+
+    got = dataclasses.replace(trail, calls=dataclasses.replace(plain, sync=sync)).mark_reviewed(KEY, (cid(1), cid(2)))
+    assert got == ReviewMarks((cid(1),), (cid(2),))
+    assert (activity(app) / marker_name(cid(1))).exists()
+    assert not (activity(app) / marker_name(cid(2))).exists()
+
+
+def test_the_answer_keeps_the_order_asked_and_names_each_change_once(app: AppFolder) -> None:
+    trail = saved(app, 1, 2, 3)
+    os.mkdir(activity(app) / marker_name(cid(2)))
+    got = trail.mark_reviewed(KEY, (cid(3), cid(2), cid(1), cid(3)))
+    assert got == ReviewMarks((cid(3), cid(1)), (cid(2),))
+
+
+# -- the folder -------------------------------------------------------------------------------------------------------
+
+
+def test_no_folder_yet_makes_nothing(app: AppFolder) -> None:
+    assert TrailFiles(app).mark_reviewed(KEY, (cid(1),)) == ReviewMarks((), ())
+    assert not (app.path / "local").exists()
+
+
+@pytest.mark.parametrize("at", ["local", "key", "activity"])
+def test_a_link_in_place_of_a_folder_refuses_before_any_marker(app: AppFolder, tmp_path: Path, at: str) -> None:
+    saved(app, 1)
+    elsewhere = tmp_path / "elsewhere"
+    path = {"local": app.path / "local", "key": app.path / "local" / KEY, "activity": activity(app)}[at]
+    path.rename(elsewhere)
+    path.symlink_to(elsewhere, target_is_directory=True)
+    before = snapshot(elsewhere)
+    with pytest.raises(TrailUnavailableError):
+        TrailFiles(app).mark_reviewed(KEY, (cid(1),))
+    assert snapshot(elsewhere) == before
+
+
+def test_a_folder_that_cannot_be_listed_refuses_before_any_marker(app: AppFolder) -> None:
+    saved(app, 1)
+
+    def listdir(fd: int) -> list[str]:
+        raise OSError(errno.EIO, "injected")
+
+    trail = TrailFiles(app, dataclasses.replace(FileCalls(), listdir=listdir))
+    with pytest.raises(TrailUnavailableError) as raised:
+        trail.mark_reviewed(KEY, (cid(1),))
+    assert raised.value.errno_name == "EIO"
+    assert not (activity(app) / marker_name(cid(1))).exists()
+
+
+def test_a_key_outside_the_name_rule_refuses_and_an_id_outside_it_names_nothing(app: AppFolder) -> None:
+    trail = saved(app, 1)
+    with pytest.raises(TrailUnavailableError):
+        trail.mark_reviewed("../" + KEY, (cid(1),))
+    before = snapshot(app.path)
+    assert trail.mark_reviewed(KEY, ("../" + cid(1), "notes", cid(1).upper())) == ReviewMarks((), ())
+    assert snapshot(app.path) == before
+
+
+def test_the_scan_reads_a_marker_made_here_as_a_file_of_the_change(app: AppFolder) -> None:
+    trail = saved(app, 1)
+    trail.mark_reviewed(KEY, (cid(1),))
+    got: Any = trail.scan(KEY, lambda c: c)
+    (one,) = got
+    assert isinstance(one, ScannedChange)
+    assert (one.change_id, one.reviewed) == (cid(1), True)

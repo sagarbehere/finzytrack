@@ -54,6 +54,18 @@ mid-write) is removed (one that is not a file is left, no failure), and the fold
 folder is touched, `set-aside/` never. The records are not read again before they go: the save job's scan read them
 whole a moment before, under the same lock, and nothing but Finzytrack writes in its app folder (ADR-0062).
 
+**The review markers** (S0254, S-U2 U2-3, T4; `changes.mark_reviewed`, called under the trail's lock): the folder is
+opened as the writer opens it (no folder is made: no trail, no change to mark) and listed once; each named change
+whose pending record is listed (one the trim deleted since the caller's scan gets none: a marker alone would never be
+removed) gets `<change_id>.reviewed`, created `O_CREAT | O_EXCL | O_NOFOLLOW | O_WRONLY`, mode 0600, empty and closed,
+with no sync of its own (it holds no byte to tear); an existing entry refuses the create, a link included, never
+followed: a regular file there is already reviewed (success, untouched), anything else (a folder, a link, a FIFO) is
+"not marked", as is a create the system refuses (the batch goes on). The folder is synced once after the batch; when
+that sync fails, the markers this call made are removed again (best effort, as the writer's step 4) and told "not
+marked", so a mark a power loss may take back is never told "marked". A marker lost to a crash before the sync only
+shows its change "Not reviewed" again. No record is opened, moved or removed. A folder that cannot be opened for
+writing or listed raises `TrailUnavailableError`, nothing made.
+
 **Damaged or passing** (round 4, V4-1): a record is damaged when it is not a regular file, is a link (`ELOOP` and its
 kin at the open), is over `MAX_RECORD_BYTES` or does not decode; any other error opening or reading it is a passing one
 (`Unreadable(passing=True)`): the list is `TRAIL_UNREADABLE` (retryable), never "damaged", and it is never moved.
@@ -61,10 +73,10 @@ kin at the open), is over `MAX_RECORD_BYTES` or does not decode; any other error
 **Names:** the key must pass `trail.valid_name` and the change id `trail.valid_change_id` (a uuid7's shape) before any
 file call (else the write refuses and the read answers no record): no request's id names another path.
 
-**One set of rules, two forms of the calls** (S0246, BL-0407): the writer, the reader, the scan, the set-aside and the
-trim above are written once over a folder port (`_Folders`): `_PosixFolders` makes today's descriptor calls through
-`FileCalls`, `_WindowsFolders` the handle-relative calls of `windows_files` through `WinCalls`, so which names, in
-which order and what is damaged are the same on both.
+**One set of rules, two forms of the calls** (S0246, BL-0407): the writer, the reader, the scan, the set-aside, the
+trim and the review markers above are written once over a folder port (`_Folders`): `_PosixFolders` makes today's
+descriptor calls through `FileCalls`, `_WindowsFolders` the handle-relative calls of `windows_files` through
+`WinCalls`, so which names, in which order and what is damaged are the same on both.
 
 **On Windows** (S0246; owner, 2026-12-05: "the trail on Windows is needed for parity"; ADR-0069's rules, as
 `app_files`' Windows path, S0185):
@@ -87,7 +99,10 @@ which order and what is damaged are the same on both.
   (best effort), as the POSIX writer does after its link;
 - the reader opens each record as the entry itself (`FILE_OPEN_REPARSE_POINT`, sharing everything): a folder, a link,
   a junction or any reparse point at the name, or a file over `MAX_RECORD_BYTES`, is damaged; any other error opening
-  or reading it is a passing one; a marker is "reviewed" when its entry is neither a folder nor a reparse point;
+  or reading it is a passing one; a marker is "reviewed" when its entry is neither a folder nor a reparse point; a
+  marker is made by `create_new` (`FILE_CREATE` with `FILE_OPEN_REPARSE_POINT`: any entry at the name refuses, a
+  reparse point included) and its handle closed, with no write and no flush of its own; the folder flushed once after
+  the batch (S0254);
 - the scan lists the folder through its handle (`windows_files.list_names`); the set-aside moves each record by
   opening the entry itself with delete access and renaming it, without `ReplaceIfExists`, into its new folder (made
   `FILE_CREATE`), never following a link; the trim removes each entry as itself (`windows_files.remove_entry`: POSIX
@@ -129,7 +144,7 @@ import stat
 import sys
 from collections.abc import Callable
 from dataclasses import dataclass, field
-from typing import Final, Protocol
+from typing import Final, Literal, Protocol
 
 from app.platform.adapters.app_folder import AppFolder, full_sync
 from app.platform.adapters.windows_pending import NotOnWindowsError
@@ -138,6 +153,7 @@ from app.platform.trail import (
     MAX_RECORD_BYTES,
     OutcomeRecord,
     PendingRecord,
+    ReviewMarks,
     ScannedChange,
     TrailRead,
     TrailUnavailableError,
@@ -318,6 +334,11 @@ class _Folders(Protocol):
         """The record `name` created once and atomically with `data` (raises `OSError`, having cleaned up)."""
         ...
 
+    def create_empty(self, folder: int, name: str) -> None:
+        """An empty file made new at `name` (any entry there refuses: `FileExistsError`), never through a link, with
+        no sync of its own (S0254: a review marker). Raises `OSError`."""
+        ...
+
     def remove(self, folder: int, name: str) -> None: ...
     def move(self, source: int, name: str, target: int) -> None: ...
     def sync(self, folder: int) -> None: ...
@@ -380,6 +401,16 @@ class _PosixFolders:
                 with contextlib.suppress(OSError):
                     c.unlink(name, dir_fd=folder)
             raise
+
+    def create_empty(self, folder: int, name: str) -> None:
+        if sys.platform == "win32":  # pragma: no cover (POSIX only: Windows takes `_WindowsFolders`)
+            raise NotOnWindowsError
+        # `O_EXCL` refuses any entry at the name, a link included, and never follows one (`EEXIST`)
+        fd = self.calls.open(
+            name, os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW | os.O_CLOEXEC, FILE_MODE, dir_fd=folder
+        )
+        with contextlib.suppress(OSError):
+            os.close(fd)  # the file is made: a failed close changes nothing on disk
 
     def remove(self, folder: int, name: str) -> None:
         self.calls.unlink(name, dir_fd=folder)
@@ -483,6 +514,10 @@ class _WindowsFolders:
             with contextlib.suppress(OSError):
                 c.remove(folder, name if placed else part)
             raise
+
+    def create_empty(self, folder: int, name: str) -> None:
+        # `FILE_CREATE`, opened as itself: any entry at the name refuses (`FileExistsError`), a reparse point included
+        _close(self, self.calls.create_new(folder, name))
 
     def remove(self, folder: int, name: str) -> None:
         self.calls.remove(folder, name)
@@ -629,6 +664,44 @@ class TrailFiles:
             if aside is not None:
                 _close(fs, aside)
             _close(fs, folder)
+
+    def mark_reviewed(self, workspace: str, change_ids: tuple[str, ...]) -> ReviewMarks:
+        """Make the named changes' review markers (the module's docstring, "The review markers")."""
+        if not valid_name(workspace):
+            raise TrailUnavailableError("EINVAL")
+        fs = self._folders()
+        try:
+            folder = _activity(fs, workspace, make=False, write=True)
+        except OSError as e:
+            raise TrailUnavailableError(_errno_name(e)) from None
+        if folder is None:
+            return ReviewMarks((), ())  # no trail: no change to mark
+        try:
+            try:
+                names = frozenset(fs.listdir(folder))
+            except OSError as e:
+                raise TrailUnavailableError(_errno_name(e)) from None
+            done: dict[str, bool] = {}
+            made: list[str] = []
+            for change_id in change_ids:
+                if change_id in done or not valid_change_id(change_id) or pending_name(change_id) not in names:
+                    continue  # asked twice, not a change's name, or the change left the trail since its scan
+                outcome = _mark(fs, folder, marker_name(change_id))
+                done[change_id] = outcome != "not"
+                if outcome == "made":
+                    made.append(change_id)
+            if made:
+                try:
+                    fs.sync(folder)
+                except OSError:
+                    # never "marked" for a marker a power loss may take back: removed again, best effort
+                    for change_id in made:
+                        with contextlib.suppress(OSError):
+                            fs.remove(folder, marker_name(change_id))
+                        done[change_id] = False
+        finally:
+            _close(fs, folder)
+        return ReviewMarks(tuple(c for c, ok in done.items() if ok), tuple(c for c, ok in done.items() if not ok))
 
     def trim(self, workspace: str, change_ids: tuple[str, ...]) -> tuple[int, int]:
         """Delete the named changes' records and the leftover temporary files (the module's docstring, "The trim")."""
@@ -817,6 +890,18 @@ def _changes(names: frozenset[str]) -> list[str]:
             if name.endswith(suffix) and valid_change_id(name[: -len(suffix)]):
                 ids.add(name[: -len(suffix)])
     return sorted(ids)
+
+
+def _mark(fs: _Folders, folder: int, name: str) -> Literal["made", "there", "not"]:
+    """One review marker (the module's docstring, "The review markers"): made new; a regular file already at the name
+    is there (reviewed before); anything else at the name, or a create the system refused, is not marked."""
+    try:
+        fs.create_empty(folder, name)
+    except FileExistsError:
+        return "there" if fs.marker(folder, name) is True else "not"
+    except OSError:
+        return "not"
+    return "made"
 
 
 def _remove(fs: _Folders, folder: int, name: str) -> None:

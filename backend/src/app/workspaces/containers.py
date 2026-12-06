@@ -62,6 +62,7 @@ from app.platform.errors import (
     error,
 )
 from app.platform.plans import NO_BINDING, Binding, PlanCaller
+from app.platform.trail import ReviewMarks
 from app.workspaces.access import WorkspaceKey
 from app.workspaces.applies import Applied, ChangeStatus, Listed, change_link
 from app.workspaces.open_record import OpenedLedger
@@ -109,6 +110,8 @@ class Applies(Protocol):
     def set_aside(self, key: str) -> int | DomainError: ...
 
     def set_aside_count(self, key: str) -> int | None: ...
+
+    def mark_reviewed(self, key: str, change_ids: tuple[str, ...]) -> ReviewMarks: ...
 
     @property
     def ui_origin(self) -> str | None:
@@ -324,6 +327,13 @@ class WorkspaceContainer:
         if self.applies is None:
             raise NoOpenedLedger(self.key)
         return self.applies.set_aside_count(self.key)
+
+    def mark_reviewed(self, change_ids: tuple[str, ...]) -> ReviewMarks:
+        """Mark the named changes of this workspace's trail reviewed (S0254, `changes.mark_reviewed`; blocking file
+        calls: a worker thread)."""
+        if self.applies is None:
+            raise NoOpenedLedger(self.key)
+        return self.applies.mark_reviewed(self.key, change_ids)
 
     def pinned(self) -> PinnedRead | MirrorUnavailable:
         """One read of the open workspace's mirror (S0230, the architecture read's T8): the generation `current.db`

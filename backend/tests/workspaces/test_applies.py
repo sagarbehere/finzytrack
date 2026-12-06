@@ -39,6 +39,7 @@ from app.platform.trail import (
     OutcomeRecord,
     PendingRecord,
     RecordedFile,
+    ReviewMarks,
     ScannedChange,
     TrailPolicy,
     TrailRead,
@@ -118,6 +119,8 @@ class FakeTrail:
         self.trim_fails = False
         self.unreadable_outcomes: set[str] = set()
         self.sizes: dict[str, int] = {}  # S0244: each change's record bytes, as the scan tells them
+        self.marks: list[tuple[tuple[str, ...], bool]] = []  # S0254: each batch of marks, and whether the lock was held
+        self.marks_fail = False
 
     def write_pending(self, workspace: str, record: PendingRecord) -> None:
         assert workspace == W1
@@ -165,6 +168,13 @@ class FakeTrail:
             self.outcomes.pop(c, None)
             self.pending.pop(c, None)
         return len(change_ids), 0
+
+    def mark_reviewed(self, workspace: str, change_ids: tuple[str, ...]) -> ReviewMarks:
+        applies: WorkspaceApplies | None = getattr(self.rig, "applies", None)
+        self.marks.append((change_ids, applies is not None and applies.memory.records().locked()))
+        if self.marks_fail:
+            raise TrailUnavailableError("EACCES")
+        return ReviewMarks(change_ids, ())
 
     def _read(self, change_id: str) -> tuple[PendingRecord | Unreadable | None, OutcomeRecord | Unreadable | None]:
         read = self.read(W1, change_id)
@@ -1978,3 +1988,66 @@ def test_a_cancel_racing_the_jobs_start_never_misstates_it(
     elif isinstance(repeat, Applied):
         assert (status, saved) == ("not_applied", 0)  # a new change only when the first saved nothing
         settled(rig, repeat.change_id)
+
+
+# -- S0254 (S-U2 U2-3): the review markers, made under the trail's lock --------------------------------------------
+
+
+@pytest.mark.cap("CAP-ACT-REVIEWED")
+def test_the_markers_are_made_under_the_trails_lock(rig: ApplyRig) -> None:
+    trail = FakeTrail(rig)
+    applies = dataclasses.replace(rig.applies, trail=trail)
+    assert applies.mark_reviewed(W1, (uuid_like(1), uuid_like(2))) == ReviewMarks((uuid_like(1), uuid_like(2)), ())
+    assert trail.marks == [((uuid_like(1), uuid_like(2)), True)]
+
+
+@pytest.mark.cap("CAP-ACT-REVIEWED")
+def test_the_marks_wait_for_a_save_job_holding_the_trails_lock(rig: ApplyRig) -> None:
+    """A save job holds the lock while it numbers its change and writes its records (and trims at a session's first
+    save); a mark asked meanwhile makes its markers after it, never beside it."""
+    trail = FakeTrail(rig)
+    applies = dataclasses.replace(rig.applies, trail=trail)
+    done: list[object] = []
+    with rig.memory.records():
+        t = threading.Thread(target=lambda: done.append(applies.mark_reviewed(W1, (uuid_like(1),))))
+        t.start()
+        t.join(0.3)
+        assert done == []
+        assert trail.marks == []
+    t.join(DEADLINE)
+    assert done == [ReviewMarks((uuid_like(1),), ())]
+
+
+@pytest.mark.cap("CAP-ACT-REVIEWED")
+def test_nothing_to_make_never_takes_the_lock_or_touches_the_trail(rig: ApplyRig) -> None:
+    trail = FakeTrail(rig)
+    applies = dataclasses.replace(rig.applies, trail=trail)
+    done: list[object] = []
+    with rig.memory.records():
+        t = threading.Thread(target=lambda: done.append(applies.mark_reviewed(W1, ())))
+        t.start()
+        t.join(DEADLINE)
+    assert done == [ReviewMarks((), ())]
+    assert trail.marks == []
+
+
+@pytest.mark.cap("CAP-ACT-REVIEWED")
+def test_a_trail_that_cannot_be_written_answers_every_change_not_marked(rig: ApplyRig) -> None:
+    """Never an error that claims a save's outcome (`TRAIL_UNAVAILABLE` says "did not save it"), never "marked"."""
+    trail = FakeTrail(rig)
+    trail.marks_fail = True
+    applies = dataclasses.replace(rig.applies, trail=trail)
+    assert applies.mark_reviewed(W1, (uuid_like(1), uuid_like(2))) == ReviewMarks((), (uuid_like(1), uuid_like(2)))
+    assert not rig.memory.records().locked()  # released after the failure
+
+
+@pytest.mark.cap("CAP-ACT-REVIEWED")
+def test_a_mark_through_the_real_trail_is_read_back_by_the_list(rig: ApplyRig, tmp_path: Path) -> None:
+    applies, _, change_id = applied_on_disk(rig, tmp_path)
+    before = applies.listed(W1)
+    assert not isinstance(before, DomainError)
+    assert [c.marker for c in before] == [False]
+    assert applies.mark_reviewed(W1, (change_id,)) == ReviewMarks((change_id,), ())
+    after = applies.listed(W1)
+    assert not isinstance(after, DomainError)
+    assert [(c.change_id, c.marker) for c in after] == [(change_id, True)]

@@ -29,6 +29,7 @@ from app.ops.op import Caller
 from app.platform.engine import PreviewEntry
 from app.platform.errors import ErrorCode, error
 from app.platform.plans import PlanCaller
+from app.platform.trail import ReviewMarks
 from app.workspaces.applies import Applied, ChangeStatus, Listed
 from app.workspaces.containers import WorkspaceContainer
 from app.workspaces.open_record import OpenedLedger
@@ -77,6 +78,9 @@ class FakeApplies:
         raise AssertionError
 
     def set_aside_count(self, key: str) -> int | None:  # pragma: no cover (`test_set_aside_operation.py`)
+        raise AssertionError
+
+    def mark_reviewed(self, key: str, change_ids: tuple[str, ...]) -> ReviewMarks:  # pragma: no cover (S0254's file)
         raise AssertionError
 
 

@@ -243,7 +243,7 @@ There is no faithful/re-imagined pair: v0.3 has no such screens (the owner's wor
 | `changes.propose_undo`, `data.undo`, the "undone" rule, promotion | S-W2, not built | B.2 item 7 (what S-W2 must answer) |
 | Trail record format 2 (versioned read) | not built | U2-1, on the backend track right before S-W2 (T1) |
 | Changed and removed `entries` | BL-0401 (with its must-do: partial-line splices in the diff) | inside format 2; Undo preview's Removed group and diff |
-| `changes.mark_reviewed` | planned in shared-layer §2.2, no row | built here (B.2 item 3) |
+| `changes.mark_reviewed` | planned in shared-layer §2.2, no row | built here (B.2 item 3); built in S0254 (CAP-ACT-REVIEWED; `TRAIL_UNAVAILABLE` not declared, every change "not marked" instead; `left_flagged` added: S0254 journal, Decisions) |
 | `link`, `--ui-origin`, `MCP_WAIT` | BL-0411 ("built with S-U2") | built here |
 | Account subtree filter | BL-0414 | built here |
 | DataTable row mode, ⋯ menu, paging, focus restore, return focus, FilterBar with PeriodControl, AccountCombobox `use: 'filter'`, DialogShell, ConfirmDialog, toasts, notice band, bell, QueryState | built (S0197-S0245) | reused unchanged |

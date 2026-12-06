@@ -223,6 +223,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/w/{ws}/ops/changes.mark_reviewed": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Mark changes in Finzytrack's activity list as reviewed: the changes named, or those the list's filters select at or before a change (through), leaving those that broke a reconciled balance when asked. The window only: no AI caller may mark a change reviewed. */
+        post: operations["changes_mark_reviewed"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/w/{ws}/ops/changes.set_aside_damaged": {
         parameters: {
             query?: never;
@@ -1683,6 +1700,11 @@ export interface components {
             data: components["schemas"]["LedgerErrorsData"];
             meta: components["schemas"]["Meta"];
         };
+        /** Envelope[MarkedReviewed] */
+        Envelope_MarkedReviewed_: {
+            data: components["schemas"]["MarkedReviewed"];
+            meta: components["schemas"]["Meta"];
+        };
         /** Envelope[Page[AccountItem]] */
         Envelope_Page_AccountItem__: {
             data: components["schemas"]["Page_AccountItem_"];
@@ -2153,6 +2175,58 @@ export interface components {
             delta: string & {
                 readonly __ftBrand: 'Money';
             };
+        };
+        /**
+         * MarkReviewed
+         * @description Which changes to mark reviewed (the module's docstring): `change_ids` alone, or `through` with the list's
+         *     filters and `skip_flagged`.
+         */
+        MarkReviewed: {
+            /** Account */
+            account?: string | null;
+            /**
+             * Account Match
+             * @default exact
+             * @enum {string}
+             */
+            account_match: "exact" | "subtree";
+            /** Change Ids */
+            change_ids?: string[] | null;
+            /** Client */
+            client?: string | null;
+            /** Entry */
+            entry?: string | null;
+            /** Flagged */
+            flagged?: boolean | null;
+            /** Kind */
+            kind?: ("window" | "agent" | "assistant") | null;
+            /** Reviewed */
+            reviewed?: boolean | null;
+            /** Since */
+            since?: string | null;
+            /**
+             * Skip Flagged
+             * @default false
+             */
+            skip_flagged: boolean;
+            /** Through */
+            through?: string | null;
+            /** Until */
+            until?: string | null;
+        };
+        /**
+         * MarkedReviewed
+         * @description How many of the changes chosen are reviewed now (marked by this call, or before it), how many could not be
+         *     marked (their review mark cannot be written or read), and how many that broke a reconciled balance were left
+         *     (`skip_flagged`).
+         */
+        MarkedReviewed: {
+            /** Left Flagged */
+            left_flagged: number;
+            /** Marked */
+            marked: number;
+            /** Not Marked */
+            not_marked: number;
         };
         /** Meta */
         Meta: {
@@ -4482,6 +4556,41 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["Envelope_ActivityPage_"];
+                };
+            };
+            /** @description An error, in the envelope (ARCHITECTURE.md §6). */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+        };
+    };
+    changes_mark_reviewed: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                ws: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["MarkReviewed"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Envelope_MarkedReviewed_"];
                 };
             };
             /** @description An error, in the envelope (ARCHITECTURE.md §6). */

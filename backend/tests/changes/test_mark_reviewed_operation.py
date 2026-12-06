@@ -1,0 +1,217 @@
+"""`changes.mark_reviewed`, the operation (`app.changes.operations`; S0254, S-U2 U2-3;
+`design/specs/verticals/S-U2-changes-activity.md` B.2 item 3, B.5 "Mark reviewed", D1, D2; shared-layer §3.2; INV-13,
+INV-22), over the HTTP edge and the dispatcher with a fake of the open workspace's trail list and marks, and end to end
+over real trail files (the selection's rules are `test_activity.py`, the use case `tests/workspaces/test_applies.py`,
+the files `tests/platform/test_trail_marks.py`).
+
+Spec: a `stage` the window calls (⌥R, the menu, the detail's button: `{change_ids}`; Mark all: `{filters…, through,
+skip_flagged}`), never offered to an agent or the assistant (an agent marking its own change reviewed would hide it
+from "Not reviewed": INV-13's "findable"); it marks the changes asked, or those the list's filters select at or before
+`through`'s place (never one applied after the press), leaving the flagged ones when `skip_flagged`; it answers how
+many are reviewed now (`marked`), how many could not be marked (`not_marked`) and how many flagged ones it left
+(`left_flagged`); an id not in the trail is `CHANGE_NOT_FOUND`, and a trail the list cannot read refuses as the list
+does, nothing marked.
+"""
+
+from __future__ import annotations
+
+import asyncio
+import dataclasses
+from pathlib import Path
+from typing import Any, cast
+
+import pytest
+from anyio import to_thread
+
+from app.domain.errors import DomainError
+from app.main import REGISTRY
+from app.ops.dispatcher import Dispatcher
+from app.ops.op import Caller
+from app.platform.adapters.app_folder import AppFolder
+from app.platform.adapters.trail_files import TrailFiles, marker_name
+from app.platform.errors import ErrorCode, error
+from app.platform.plans import PlanCaller
+from app.platform.trail import OutcomeRecord
+from app.workspaces.applies import ChangeMemory, Listed, WorkspaceApplies
+from app.workspaces.containers import WorkspaceContainer
+from app.workspaces.open_record import OpenedLedger
+from app.workspaces.writes import WriteServices
+from tests.api.support import body, client, create_app
+from tests.changes.test_list_operation import CLAUDE, ROOT, ListRig, agent_of, cid, listed
+from tests.mcp.support import error_of
+from tests.mcp.test_tools import tools
+from tests.platform.test_trail import AT, pending
+from tests.transactions.support import K
+
+pytestmark = [
+    pytest.mark.op("changes.mark_reviewed"),
+    pytest.mark.inv("INV-13"),
+    pytest.mark.inv("INV-22"),
+    pytest.mark.cap("CAP-ACT-REVIEWED"),
+]
+
+NAME = "changes.mark_reviewed"
+
+
+def agent_change(n: int, *, breaks: int | None = 0, marker: bool | None = False) -> Listed:
+    c = listed(n, pre=n - 1, post=n, applier=CLAUDE, breaks=breaks)
+    return dataclasses.replace(c, marker=marker)
+
+
+@pytest.fixture
+def rig(tmp_path: Path) -> ListRig:
+    r = ListRig(tmp_path)
+    r.applies.rows = tuple(agent_change(n) for n in range(1, 6))
+    return r
+
+
+def post(rig: ListRig, payload: Any) -> Any:
+    app = create_app(lambda: rig.container)
+    return client(app, raise_app_exceptions=False).request("POST", f"/api/w/{K}/ops/{NAME}", json=payload)
+
+
+def answer(rig: ListRig, payload: Any) -> dict[str, Any]:
+    r = post(rig, payload)
+    assert r.status_code == 200, r.text
+    return body(r)["data"]
+
+
+def refused(rig: ListRig, payload: Any) -> tuple[int, str]:
+    r = post(rig, payload)
+    return r.status_code, body(r)["error"]["code"]
+
+
+# -- the window --------------------------------------------------------------------------------------------------------
+
+
+def test_the_window_marks_the_changes_it_names(rig: ListRig) -> None:
+    assert answer(rig, {"change_ids": [cid(2), cid(4)]}) == {"marked": 2, "not_marked": 0, "left_flagged": 0}
+    assert rig.applies.marks_asked == [(cid(2), cid(4))]
+
+
+def test_the_answer_says_how_many_could_not_be_marked(rig: ListRig) -> None:
+    rig.applies.refuse_marks = frozenset({cid(4)})
+    assert answer(rig, {"change_ids": [cid(2), cid(4)]}) == {"marked": 1, "not_marked": 1, "left_flagged": 0}
+
+
+def test_mark_all_marks_the_filters_changes_up_to_through_and_leaves_the_flagged_ones(rig: ListRig) -> None:
+    rig.applies.rows = (*(agent_change(n) for n in (1, 2)), agent_change(3, breaks=1), agent_change(4), agent_change(5))
+    got = answer(rig, {"through": cid(4), "reviewed": False, "skip_flagged": True})
+    assert got == {"marked": 3, "not_marked": 0, "left_flagged": 1}
+    assert rig.applies.marks_asked == [(cid(4), cid(2), cid(1))]  # never 5, applied after the press; never 3
+
+
+def test_mark_all_reads_the_list_with_the_entry_asked(rig: ListRig) -> None:
+    """The `entry` filter is told while the trail is read (`Summary.names_entry`), as for the list."""
+    answer(rig, {"through": cid(5), "entry": "a" * 64})
+    assert rig.applies.entries == ["a" * 64]
+
+
+def test_changes_already_reviewed_are_counted_and_never_asked_again(rig: ListRig) -> None:
+    rig.applies.rows = (agent_change(1, marker=True), agent_change(2))
+    assert answer(rig, {"change_ids": [cid(1), cid(2)]}) == {"marked": 2, "not_marked": 0, "left_flagged": 0}
+    assert rig.applies.marks_asked == [(cid(2),)]
+
+
+@pytest.mark.error_code("CHANGE_NOT_FOUND")
+@pytest.mark.parametrize("payload", [{"change_ids": [cid(1), cid(9)]}, {"through": cid(9)}])
+def test_an_id_not_in_the_trail_is_not_found_and_nothing_is_marked(rig: ListRig, payload: Any) -> None:
+    assert refused(rig, payload) == (404, "CHANGE_NOT_FOUND")
+    assert rig.applies.marks_asked == []
+
+
+@pytest.mark.parametrize(
+    ("code", "status"), [(ErrorCode.TRAIL_UNREADABLE, 503), (ErrorCode.TRAIL_RECORDS_DAMAGED, 503)]
+)
+def test_a_trail_the_list_cannot_read_refuses_as_the_list_does(rig: ListRig, code: ErrorCode, status: int) -> None:
+    rig.applies.rows = error(code)
+    assert refused(rig, {"change_ids": [cid(1)]}) == (status, code)
+    assert rig.applies.marks_asked == []
+
+
+@pytest.mark.parametrize(
+    "payload",
+    [
+        pytest.param({}, id="neither"),
+        pytest.param({"change_ids": [cid(1)], "through": cid(1)}, id="both"),
+        pytest.param({"change_ids": [cid(1)], "reviewed": False}, id="a filter beside ids"),
+        pytest.param({"change_ids": [cid(1)], "account_match": "subtree"}, id="a match beside ids"),
+        pytest.param({"change_ids": [cid(1)], "skip_flagged": True}, id="skip_flagged beside ids"),
+        pytest.param({"skip_flagged": True}, id="skip_flagged alone"),
+        pytest.param({"change_ids": []}, id="no id"),
+        pytest.param({"change_ids": [cid(1)] * 1001}, id="over 1000"),
+        pytest.param({"change_ids": ["../" + cid(1)]}, id="not an id"),
+        pytest.param({"through": "outside-" + cid(1)}, id="an outside row"),
+        pytest.param({"change_ids": [cid(1)], "path": "/etc"}, id="an unknown field"),
+    ],
+)
+def test_the_shapes_outside_the_contract_are_refused_before_the_trail_is_read(rig: ListRig, payload: Any) -> None:
+    assert refused(rig, payload) == (422, "VALIDATION_FAILED")
+    assert rig.applies.asked == []
+    assert rig.applies.marks_asked == []
+
+
+def test_a_thousand_ids_are_taken(rig: ListRig) -> None:
+    rig.applies.rows = tuple(agent_change(n) for n in range(1, 1001))
+    assert answer(rig, {"change_ids": [cid(n) for n in range(1, 1001)]})["marked"] == 1000
+
+
+# -- never an AI caller (INV-13: a wrong change stays findable) -------------------------------------------------------
+
+
+def test_the_tool_is_not_listed_for_agents(rig: ListRig) -> None:
+    """Must-not-pass: an MCP `tools/list` that lists `changes_mark_reviewed`."""
+    listed_tools = tools(agent_of(rig))
+    assert "changes_mark_reviewed" not in listed_tools
+    assert "changes_list" in listed_tools  # the list is offered: the agent sees the same trail, and cannot mark it
+
+
+def test_an_agent_calling_it_is_told_it_does_not_exist_and_nothing_is_read(rig: ListRig) -> None:
+    got = error_of(agent_of(rig).call("changes_mark_reviewed", {"workspace": K, "change_ids": [cid(1)]}))
+    assert got["code"] == "OPERATION_UNKNOWN"
+    assert rig.applies.asked == []
+    assert rig.applies.marks_asked == []
+
+
+@pytest.mark.parametrize("kind", ["agent", "assistant"])
+def test_no_ai_caller_reaches_it_through_the_dispatcher(rig: ListRig, kind: str) -> None:
+    dispatcher = Dispatcher(REGISTRY, rig.container, to_thread.run_sync, strict=True)
+    caller = Caller(kind, "Claude Desktop")  # pyright: ignore[reportArgumentType]
+    with pytest.raises(DomainError) as e:
+        asyncio.run(dispatcher.call(NAME, K, {"change_ids": [cid(1)]}, caller))
+    assert e.value.code == ErrorCode.OPERATION_UNKNOWN
+    assert rig.applies.marks_asked == []
+
+
+def test_the_declaration_is_a_stage_the_agents_are_not_offered() -> None:
+    op = REGISTRY.get(NAME)
+    assert (op.kind, op.scope, op.agents, op.method, op.writes) == ("stage", "ledger", False, "POST", "none")
+
+
+# -- end to end over the real trail files -----------------------------------------------------------------------------
+
+
+def test_an_agents_change_marked_by_the_window_is_reviewed_in_the_list(rig: ListRig, tmp_path: Path) -> None:
+    (tmp_path / "app-local-data").mkdir()
+    app = AppFolder.of(tmp_path / "app-local-data")
+    files = TrailFiles(app)
+    agent = PlanCaller("agent", "Claude Desktop", "conv-1")
+    for n in (1, 2):
+        files.write_pending(K, pending(change_id=cid(n), seq=n, workspace=K, applier=agent))
+        files.write_outcome(K, OutcomeRecord(cid(n), AT, "applied", None))
+    # the use case's list and marks need no write service (only `apply` does)
+    real = WorkspaceApplies(cast("WriteServices", None), files, ChangeMemory(), app.path, tmp_path / "cache")
+    rig.container.containers[K] = WorkspaceContainer(
+        K, str(rig.folder), rig.floors, OpenedLedger(ROOT, "lineage-1"), applies=real
+    )
+
+    def reviewed() -> dict[str, Any]:
+        r = client(create_app(lambda: rig.container)).get(f"/api/w/{K}/ops/changes.list")
+        return {row["id"]: row["change"]["reviewed"] for row in body(r)["data"]["items"] if row["change"] is not None}
+
+    assert reviewed() == {cid(2): False, cid(1): False}
+    assert answer(rig, {"through": cid(1), "reviewed": False}) == {"marked": 1, "not_marked": 0, "left_flagged": 0}
+    assert reviewed() == {cid(2): False, cid(1): True}  # 2 is after `through`: never marked
+    (app.path / "local" / K / "activity" / marker_name(cid(2))).mkdir()  # another program's folder at the name
+    assert answer(rig, {"change_ids": [cid(1), cid(2)]}) == {"marked": 1, "not_marked": 1, "left_flagged": 0}
+    assert reviewed() == {cid(2): None, cid(1): True}

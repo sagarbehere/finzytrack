@@ -79,6 +79,12 @@ found" (so a repeat apply never answers "not applied" for it). The moves hold th
 pending record damaged by something outside Finzytrack whose change had saved leaves the next applied change's
 `pre_sha` unexplained, so a certain outside row may show there (beside DS1's limit, `app.changes.activity`).
 
+**The review marks** (`WorkspaceApplies.mark_reviewed`, `changes.mark_reviewed`; S0254, S-U2 U2-3, T4): the changes
+to mark are chosen from the list's scan, read without the trail's lock (`app.changes.operations`); only the batch of
+creates holds it (`TrailStore.mark_reviewed`), as the set-aside's moves do, so a save job never numbers, records or
+trims beside them, and a mark waits for a save's numbering (and its trim at a session's first save). A trail that
+cannot be written answers every change "not marked": `TRAIL_UNAVAILABLE`'s text tells a save's outcome, false here.
+
 **Stated limits:** the window waits for the save (a caller that leaves does not stop it: the outcome is recorded and
 `changes.get` tells it). A job that fails after its work started but before it took its plan (a bug of ours, no
 known path) leaves its change `queued` in memory for the session, as before S0253; an AI caller polling it reads
@@ -110,6 +116,7 @@ from app.platform.trail import (
     OutcomeRecord,
     PendingRecord,
     RecordedFile,
+    ReviewMarks,
     ScannedChange,
     Settled,
     TrailPolicy,
@@ -533,6 +540,18 @@ class WorkspaceApplies:
     def set_aside_count(self, key: str) -> int | None:
         """How many changes are set aside in the workspace's trail (None: cannot be told)."""
         return self.trail.set_aside_count(key)
+
+    def mark_reviewed(self, key: str, change_ids: tuple[str, ...]) -> ReviewMarks:
+        """`changes.mark_reviewed`'s write (S0254; the module's docstring, "The review marks"): make the named changes'
+        markers under the trail's lock, so no save job numbers, records or trims beside them; nothing to make takes no
+        lock. A trail that cannot be written answers every change not marked. Blocking file calls: a worker thread."""
+        if not change_ids:
+            return ReviewMarks((), ())
+        with self.memory.records():
+            try:
+                return self.trail.mark_reviewed(key, change_ids)
+            except TrailUnavailableError:
+                return ReviewMarks((), change_ids)
 
     def _never_started(self, key: str, plan_id: str, change_id: str, code: str) -> None:
         """The change's queued job ended without starting (a cancel, a switch, the scheduler's close): it ends

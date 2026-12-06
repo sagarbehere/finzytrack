@@ -1427,6 +1427,218 @@
       "description": "List the changes applied to the ledger, newest first, a page at a time: each with its status, who proposed and applied it, why and its net effect, and rows for files changed outside Finzytrack. Filter by account (account_match subtree: the account and every account below it), time, client, kind (window, agent or assistant, as either party), flagged (true: it breaks a reconciled balance), reviewed, or an entry's content_hash or key_digest (every change that names it). The first page also lists the client names in the whole trail (clients)."
     },
     {
+      "name": "changes.mark_reviewed",
+      "mcp_name": "changes_mark_reviewed",
+      "version": 1,
+      "kind": "stage",
+      "scope": "ledger",
+      "method": "POST",
+      "path": "/api/w/{ws}/ops/changes.mark_reviewed",
+      "agents": false,
+      "hints": {
+        "read_only": false,
+        "destructive": true,
+        "idempotent": true
+      },
+      "input": {
+        "additionalProperties": false,
+        "description": "Which changes to mark reviewed (the module's docstring): `change_ids` alone, or `through` with the list's\nfilters and `skip_flagged`.",
+        "properties": {
+          "account": {
+            "anyOf": [
+              {
+                "maxLength": 1024,
+                "minLength": 1,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Account"
+          },
+          "account_match": {
+            "default": "exact",
+            "enum": [
+              "exact",
+              "subtree"
+            ],
+            "title": "Account Match",
+            "type": "string"
+          },
+          "since": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Since"
+          },
+          "until": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Until"
+          },
+          "client": {
+            "anyOf": [
+              {
+                "maxLength": 1024,
+                "minLength": 1,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Client"
+          },
+          "reviewed": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Reviewed"
+          },
+          "entry": {
+            "anyOf": [
+              {
+                "pattern": "^[0-9a-f]{64}$",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Entry"
+          },
+          "kind": {
+            "anyOf": [
+              {
+                "enum": [
+                  "window",
+                  "agent",
+                  "assistant"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Kind"
+          },
+          "flagged": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Flagged"
+          },
+          "change_ids": {
+            "anyOf": [
+              {
+                "items": {
+                  "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-7[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$",
+                  "type": "string"
+                },
+                "maxItems": 1000,
+                "minItems": 1,
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Change Ids"
+          },
+          "through": {
+            "anyOf": [
+              {
+                "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-7[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Through"
+          },
+          "skip_flagged": {
+            "default": false,
+            "title": "Skip Flagged",
+            "type": "boolean"
+          }
+        },
+        "title": "MarkReviewed",
+        "type": "object"
+      },
+      "output": {
+        "additionalProperties": false,
+        "description": "How many of the changes chosen are reviewed now (marked by this call, or before it), how many could not be\nmarked (their review mark cannot be written or read), and how many that broke a reconciled balance were left\n(`skip_flagged`).",
+        "properties": {
+          "marked": {
+            "title": "Marked",
+            "type": "integer"
+          },
+          "not_marked": {
+            "title": "Not Marked",
+            "type": "integer"
+          },
+          "left_flagged": {
+            "title": "Left Flagged",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "marked",
+          "not_marked",
+          "left_flagged"
+        ],
+        "title": "MarkedReviewed",
+        "type": "object"
+      },
+      "errors": [
+        "CHANGE_NOT_FOUND",
+        "INTERNAL",
+        "MIRROR_UNAVAILABLE",
+        "TRAIL_RECORDS_DAMAGED",
+        "TRAIL_UNREADABLE",
+        "VALIDATION_FAILED",
+        "WORKSPACE_NOT_OPEN",
+        "WORKSPACE_UNKNOWN"
+      ],
+      "description": "Mark changes in Finzytrack's activity list as reviewed: the changes named, or those the list's filters select at or before a change (through), leaving those that broke a reconciled balance when asked. The window only: no AI caller may mark a change reviewed."
+    },
+    {
       "name": "changes.set_aside_damaged",
       "mcp_name": "changes_set_aside_damaged",
       "version": 1,

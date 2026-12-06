@@ -40,6 +40,12 @@ whole (a record that cannot be read, an outcome alone, a review marker that cann
 damaged record until the set-aside moves it (S0240); a marker that cannot be told for good (the set-aside never moves
 a marker alone; only another program or a disk fault makes one, ADR-0062: stated). The adapter deletes in the
 order a power loss cannot undo (`TrailStore.trim`).
+
+**The review mark** (S0254, S-U2 U2-3, D1): a third, empty file per change, `<change_id>.reviewed`, made only by
+`changes.mark_reviewed` from the window (`TrailStore.mark_reviewed`), never rewritten; the scan tells it `reviewed`
+(a regular file), and the list adds the changes the window applied (`app.changes.activity.reviewed_of`). It holds no
+byte, so it is never synced as a file: a marker a crash loses before its folder's sync only shows its change "Not
+reviewed" again, the safe direction.
 """
 
 from __future__ import annotations
@@ -66,6 +72,7 @@ __all__ = [
     "OutcomeRecord",
     "PendingRecord",
     "RecordedFile",
+    "ReviewMarks",
     "ScannedChange",
     "Settled",
     "TrailPolicy",
@@ -257,6 +264,16 @@ def set_aside_names(c: ScannedChange) -> tuple[Literal["pending", "outcome", "ma
 
 
 @dataclass(frozen=True, slots=True)
+class ReviewMarks:
+    """What a batch of review marks did (S0254, `changes.mark_reviewed`): the changes whose marker is a regular file at
+    its name now (made by the batch, or there before), and those it could not mark (a name of another kind, or a
+    marker the system refused, or one whose folder sync failed). A change that has left the trail is in neither."""
+
+    marked: tuple[str, ...]
+    not_marked: tuple[str, ...]
+
+
+@dataclass(frozen=True, slots=True)
 class TrailPolicy:
     """The trail's bound (S0244; owner, 2026-12-05: "1000 changes, 256 MB (Recommended)"): settings with desktop
     defaults (INV-10). A bound that keeps no change is refused: the newest change is always kept."""
@@ -347,6 +364,15 @@ class TrailStore(Protocol):
 
     def set_aside_holds(self, workspace: str, change_id: str) -> bool | None:
         """Whether the set-aside folder holds a record of the change (None: cannot be told; S0240 round 4)."""
+        ...
+
+    def mark_reviewed(self, workspace: str, change_ids: tuple[str, ...]) -> ReviewMarks:
+        """Make each named change's review marker `<change_id>.reviewed`, empty, created once without following a
+        link, and sync the folder once after the batch (S0254; S-U2 B.2 item 3, T4). Only a change whose pending
+        record is in the folder gets one. An existing regular file is already reviewed; a name of another kind, a
+        create the system refuses, or a marker whose folder sync failed (removed again) is not marked. Called only
+        under the trail's lock. Raises `TrailUnavailableError` when the folder cannot be opened for writing or listed
+        (nothing made); no record is ever opened, moved or removed."""
         ...
 
     def trim(self, workspace: str, change_ids: tuple[str, ...]) -> tuple[int, int]:

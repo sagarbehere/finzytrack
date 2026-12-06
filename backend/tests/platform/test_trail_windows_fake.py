@@ -40,6 +40,7 @@ from app.platform.engine import AppFolderChangedError
 from app.platform.trail import (
     MAX_RECORD_BYTES,
     OutcomeRecord,
+    ReviewMarks,
     ScannedChange,
     TrailRead,
     TrailUnavailableError,
@@ -747,6 +748,78 @@ def test_the_trim_never_enters_set_aside(app: AppFolder, win: FakeWin) -> None:
     (aside / pending_name(cid(9))).write_bytes(b"x")
     assert t.trim(KEY, (CID, cid(9))) == (1, 0)
     assert os.listdir(aside) == [pending_name(cid(9))]
+
+
+# -- the review markers (S0254, S-U2 U2-3) ----------------------------------------------------------------------------
+
+
+def saved(app: AppFolder, *ns: int) -> None:
+    t = trail(app, FakeWin())
+    for n in ns:
+        t.write_pending(KEY, pending(change_id=cid(n), seq=n))
+
+
+@pytest.mark.cap("CAP-ACT-REVIEWED")
+def test_a_marker_is_made_new_closed_with_no_write_or_flush_of_its_own_and_the_folder_flushed_once(
+    app: AppFolder, win: FakeWin
+) -> None:
+    saved(app, 1, 2)
+    assert trail(app, win).mark_reviewed(KEY, (cid(1), cid(2))) == ReviewMarks((cid(1), cid(2)), ())
+    for n in (1, 2):
+        assert (activity(app) / marker_name(cid(n))).read_bytes() == b""
+    calls = [s for s in win.log if s.split(" ")[0] in {"create_new", "write", "flush", "close", "reopen_for_flush"}]
+    made = [f"create_new {marker_name(cid(n))}" for n in (1, 2)]
+    assert [c for c in calls if c.startswith("create_new")] == made
+    assert "write" not in calls
+    assert calls.count("flush") == 1
+    folder = calls.index("reopen_for_flush")  # the folder, once, after both
+    assert calls[folder : folder + 3] == ["reopen_for_flush", "flush", "close"]
+    assert folder > calls.index(made[-1])
+    assert scanned(trail(app, win))[cid(1)].reviewed is True
+
+
+@pytest.mark.cap("CAP-ACT-REVIEWED")
+@pytest.mark.parametrize(("kind", "marked"), [("file", True), ("folder", False), ("link", False)])
+def test_an_existing_entry_at_a_markers_name_is_success_only_when_it_is_a_file(
+    app: AppFolder, win: FakeWin, tmp_path: Path, kind: str, marked: bool
+) -> None:
+    """A folder or a reparse point (a link stands for one) is "not marked", opened as itself, never written through."""
+    saved(app, 1)
+    at = activity(app) / marker_name(cid(1))
+    target = tmp_path / "target"
+    if kind == "file":
+        at.write_bytes(b"x")
+    elif kind == "folder":
+        at.mkdir()
+    else:
+        at.symlink_to(target)
+    before = snapshot(app.path)
+    got = trail(app, win).mark_reviewed(KEY, (cid(1),))
+    assert got == (ReviewMarks((cid(1),), ()) if marked else ReviewMarks((), (cid(1),)))
+    assert snapshot(app.path) == before
+    assert not target.exists()
+
+
+@pytest.mark.cap("CAP-ACT-REVIEWED")
+def test_a_failed_flush_of_the_folder_removes_the_markers_made_and_tells_them_not_marked(
+    app: AppFolder, win: FakeWin
+) -> None:
+    saved(app, 1)
+    win.fail("flush", OSError(errno.EIO, "injected"))
+    assert trail(app, win).mark_reviewed(KEY, (cid(1),)) == ReviewMarks((), (cid(1),))
+    assert not (activity(app) / marker_name(cid(1))).exists()
+
+
+@pytest.mark.cap("CAP-ACT-REVIEWED")
+def test_on_a_network_share_marking_is_refused_before_any_effect(app: AppFolder) -> None:
+    saved(app, 1)
+    before = snapshot(app.path)
+    share = FakeWin(share=True)
+    with pytest.raises(TrailUnavailableError) as raised:
+        trail(app, share).mark_reviewed(KEY, (cid(1),))
+    assert raised.value.errno_name == "ENOTSUP"
+    assert snapshot(app.path) == before
+    assert share.handles == set()
 
 
 # -- the product's choice of form ------------------------------------------------------------------------------------
