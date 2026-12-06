@@ -51,4 +51,8 @@
 | F2 | Low | d | The rule allowed quarantine of any untagged test: now points at PROCESS.md §9 and ADR-0061 4(b) (round 2). |
 | F3 | Low | d | The owner's confirmation of the wording quoted in ADR-0060, IMP-0111 and here (round 2). |
 
+- CI (run IDs left out: the privacy scan reads an 11-digit number as an account number): the run on c8515a00 red (backend-windows 314 failed, backend 1, engine-windows 1, frontend 1); the run on cc9d76d7 with 3 red jobs (repo-checks, frontend gallery-webkit, engine-windows), all from before the range; the run on ffecbc73 green in every job (frontend, oracle-unit, engine-windows, backend-windows, shell, repo-checks, engine, backend). Round 2 changed tests, docs and tooling only: no further verifier round (Light row).
+
 ## Retro
+- Build about 90 min, fix about 45 min, 1 verifier round (+1 CI-driven fix round, tests and docs only), findings 0H/0M/2L (+F1, a stale notices file). Cheaper gate: the escape itself, a week of slices (S0228..S0246) never run on Windows or Linux because CI ran only by hand; prevention IMP-0111, the orchestrator runs `ci` on every landing and integration merge (owner, 2026-12-06: "Why can't you run it yourself? I've removed the sandbox so in theory you should be able to do it?"; wording confirmed: "Accept as written (Recommended)"). Process checks: privacy scan 0 catch / 1 false positive (CI run IDs read as account numbers), others did not fire.
+- For the owner: CI now runs after every landing; the week-old Windows breakage was all in test rigs, none in the product.
