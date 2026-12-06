@@ -318,6 +318,36 @@ def test_a_json_answer_spread_over_lines_is_written_as_one_line(app: FakeApp, fo
     assert out.lines() == [{"jsonrpc": "2.0", "id": 1, "result": {"text": "a\nb"}}]
 
 
+@pytest.mark.inv("INV-06")
+def test_an_amount_with_a_fraction_crosses_the_bridge_byte_for_byte_both_ways(app: FakeApp, folder: Path) -> None:
+    """The request line reaches the app as it was sent, and the answer reaches the client as the app wrote it: a
+    fractional amount is never read into a float and written again (0.1 + 0.2, 25 significant digits)."""
+    sent = (
+        b'{"jsonrpc": "2.0", "id": 1, "method": "tools/call", "params": {"name": "transactions_add", "arguments": '
+        b'{"amount": 1234567890.123456789012345, "fee": 0.30000000000000004}}}'
+    )
+    raw: list[bytes] = []
+    answer = b'{"jsonrpc":"2.0","id":1,"result":{"total":1234567890.123456789012345,"fee":0.1000000000000000055511}}'
+
+    def respond(message: dict[str, Any], headers: dict[str, str]) -> tuple[int, bytes]:
+        return 200, answer
+
+    app.respond = respond
+    original = bridge._post
+
+    def recording(run: bridge.Run, body: bytes, client: str | None) -> tuple[int, bytes] | None:
+        raw.append(body)
+        return original(run, body, client)
+
+    write_run(folder, app.start())
+    out = Out()
+    with pytest.MonkeyPatch.context() as m:
+        m.setattr(bridge, "_post", recording)
+        Bridge(folder, out).serve(io.BytesIO(sent + b"\n"))
+    assert raw == [sent]
+    assert bytes(out.buffer) == answer + b"\n"
+
+
 # -- what is answered without the app ---------------------------------------------------------------------------------
 
 
@@ -694,8 +724,8 @@ def test_the_bridge_never_starts_a_process() -> None:
     assert "os.spawn" not in source
     assert "os.exec" not in source
     assert "startfile" not in source
-    assert imported <= {"__future__", "argparse", "contextlib", "ctypes", "http", "json", "os", "re", "stat", "sys",
-                        "threading", "typing", "collections", "dataclasses", "pathlib"}  # fmt: skip
+    assert imported <= {"__future__", "argparse", "contextlib", "ctypes", "decimal", "http", "json", "os", "re",
+                        "stat", "sys", "threading", "typing", "collections", "dataclasses", "pathlib"}  # fmt: skip
 
 
 def test_the_module_runs_as_the_command_and_refuses_a_missing_argument(tmp_path: Path) -> None:

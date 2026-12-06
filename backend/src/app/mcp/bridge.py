@@ -34,6 +34,10 @@ the request's own, of the same type (an `id` of 1.0 or `true` is not 1); any oth
 -32603 "Finzytrack did not answer this request. Try again." with the request's id. A raw line break in the answer is
 JSON whitespace (strict JSON has none inside a text) and is removed, so every answer is one line.
 
+**Numbers** (INV-06): the bridge forwards each request line's bytes and each answer's bytes as they came (only line
+breaks, JSON whitespace, are removed from an answer); it parses them only to look at the id and the method, with
+every number with a fraction read as a `Decimal`, never a float.
+
 **Silence** (INV-23): the bridge writes nothing to stderr (Claude Desktop keeps it in its logs): no token, no
 argument, no client name. A broken stdout (the client left) ends the bridge.
 
@@ -61,6 +65,7 @@ import stat
 import sys
 import threading
 from dataclasses import dataclass, field
+from decimal import Decimal
 from pathlib import Path
 from typing import Final, Protocol, cast
 
@@ -160,7 +165,7 @@ def read_run(folder: Path, *, uid: int | None = None) -> Run | None:
     if raw is None:
         return None
     try:
-        record: object = json.loads(raw.decode("utf-8"))
+        record: object = json.loads(raw.decode("utf-8"), parse_float=Decimal)
     except (UnicodeDecodeError, ValueError):
         return None
     if not isinstance(record, dict):
@@ -287,7 +292,7 @@ class Bridge:
         if not line.strip():
             return None
         try:
-            message: object = json.loads(line.decode("utf-8"))
+            message: object = json.loads(line.decode("utf-8"), parse_float=Decimal)
         except (UnicodeDecodeError, ValueError, RecursionError):
             self._write(_error(None, _PARSE, "Parse error"))
             return None
@@ -357,7 +362,7 @@ class Bridge:
 def _answers(answer: bytes, an_id: int | str) -> bool:
     """Whether `answer` is a JSON object that answers the request `an_id` (the same id, of the same type)."""
     try:
-        parsed: object = json.loads(answer.decode("utf-8"))
+        parsed: object = json.loads(answer.decode("utf-8"), parse_float=Decimal)
     except (UnicodeDecodeError, ValueError, RecursionError):
         return False
     if not isinstance(parsed, dict):
