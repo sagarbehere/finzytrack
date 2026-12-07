@@ -40,7 +40,7 @@ from app.changes.activity import (
 )
 from app.platform.engine import PreviewDelta
 from app.platform.plans import PlanCaller
-from app.platform.trail import TrailPolicy, TrimFacts, trimmed
+from app.platform.trail import Newer, TrailPolicy, TrimFacts, trimmed
 from app.workspaces.applies import FileChange, Listed, Summary
 
 pytestmark = [pytest.mark.inv("INV-13"), pytest.mark.inv("INV-22"), pytest.mark.op("changes.list")]
@@ -804,3 +804,59 @@ def test_a_flagged_change_whose_marker_cannot_be_told_is_left_for_review() -> No
     review: Mark all leaves the flagged change and counts it."""
     listed = [flagged_change(1, 1, proposer=CLAUDE, applier=CLAUDE, marker=None)]
     assert mark_through(listed, cid(1), Filters(), skip_flagged=True) == Marking((), (), 1)
+
+
+# -- S0256 (S-U2 U2-1, T1): a change recorded by a newer Finzytrack ----------------------------------------------------
+
+
+def newer(n: int, *, marker: bool | None = False, status: str = "unknown") -> Listed:
+    """Change `n` whose pending record a newer Finzytrack wrote: only its time and place are read."""
+    at = T0 + timedelta(minutes=n)
+    return Listed(cid(n), status, None, n, marker, Newer(3, at, n), True)  # pyright: ignore[reportArgumentType]
+
+
+def test_a_newer_change_is_listed_in_its_place_with_its_time() -> None:
+    lines = timeline([change(1), newer(2), change(3, files=((MAIN, 0, 0),))])
+    assert ids(lines) == [cid(3), cid(2), cid(1)]
+    assert lines[1].at == T0 + timedelta(minutes=2)
+
+
+def test_no_outside_row_follows_a_newer_change_whose_files_are_not_read() -> None:
+    """Must not pass: an "Outside change" row below change 3 for the file the newer change 2 wrote (its shas are not
+    read: after it nothing is excluded until the next proof)."""
+    lines = timeline([change(1, files=((MAIN, 0, 1),)), newer(2), change(3, files=((MAIN, 7, 8),))])
+    assert outside(lines) == []
+
+
+def test_a_newer_change_not_applied_keeps_the_chain() -> None:
+    lines = timeline(
+        [change(1, files=((MAIN, 0, 1),)), newer(2, status="not_applied"), change(3, files=((MAIN, 7, 8),))]
+    )
+    assert [line.id for line in outside(lines)] == [f"outside-{cid(3)}"]
+
+
+@pytest.mark.parametrize(
+    ("filters", "selected"),
+    [
+        pytest.param(Filters(), True, id="no filter"),
+        pytest.param(Filters(since=T0, until=T0 + timedelta(hours=1)), True, id="in the period"),
+        pytest.param(Filters(since=T0 + timedelta(minutes=3)), False, id="before the period"),
+        pytest.param(Filters(reviewed=False), True, id="not reviewed (no marker)"),
+        pytest.param(Filters(reviewed=True), False, id="reviewed"),
+        pytest.param(Filters(accounts=frozenset({"Assets:Cash"})), False, id="an account: cannot be told"),
+        pytest.param(Filters(client="Claude Desktop"), False, id="a client: cannot be told"),
+        pytest.param(Filters(kind="window"), False, id="a kind: cannot be told"),
+        pytest.param(Filters(flagged=False), False, id="not flagged: cannot be told"),
+        pytest.param(Filters(entry=D1), False, id="an entry: cannot be told"),
+    ],
+)
+def test_a_newer_change_is_selected_by_its_time_and_its_review_mark_only(filters: Filters, selected: bool) -> None:
+    assert changes_of(select(timeline([newer(2)]), filters)) == ([cid(2)] if selected else [])
+
+
+def test_a_newer_change_is_never_reviewed_by_rule_nor_flagged_and_names_no_client() -> None:
+    assert reviewed_of(newer(2)) is False
+    assert reviewed_of(newer(2, marker=True)) is True
+    assert clients_of([newer(2), change(1, proposer=CLAUDE)], 10) == (["Claude Desktop"], 0)
+    marking = mark_named([newer(2)], [cid(2)])
+    assert marking == Marking((cid(2),), (), 0)

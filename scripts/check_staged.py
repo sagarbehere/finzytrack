@@ -64,10 +64,15 @@ MANIFEST = "corpora/MANIFEST.tsv"
 # exemption (Recommended)": "Move the install goldens to their own file and add that one path to the guard's list of
 # synthetic assets, approved here with your words (a loosening of the guard, so it is yours to approve). The exemption
 # then covers exactly the reviewed content." (IMP-0058.)
+# The trail's format-2 golden record (S0256): invented, one JSON line whose entry, balance and error dates sit beside
+# amounts; a loosening approved by the owner, 2026-12-07, choosing "Exempt this one file": "Add this fixture's path to
+# the guard's named list of synthetic files (SYNTHETIC_ASSETS in scripts/check_staged.py). That is a loosening of the
+# guard, so it needs your words, as IMP-0058 did." (IMP-0112.)
 SYNTHETIC_ASSETS = (
     "corpora/ledgers/inv21/goldens.json",
     "corpora/ledgers/oracle/nasty-cases.json",
     "corpora/workspaces/legacy/goldens.json",
+    "corpora/trail/format-2/01938a5c-7e1b-7d2f-9a4e-6b3c8f1d2e5b.pending.json",
 )
 
 

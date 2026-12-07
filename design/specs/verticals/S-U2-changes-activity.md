@@ -241,8 +241,8 @@ There is no faithful/re-imagined pair: v0.3 has no such screens (the owner's wor
 | Trail bound and trim | built on `next` (S0244: 1000 changes, 256 MB, `TrailPolicy`, trimmed at a session's first save) | the not-found text reads the settings |
 | Settling a crashed change | BL-0423, right before S-W2 | "Cannot tell" stays until it lands |
 | `changes.propose_undo`, `data.undo`, the "undone" rule, promotion | S-W2, not built | B.2 item 7 (what S-W2 must answer) |
-| Trail record format 2 (versioned read) | not built | U2-1, on the backend track right before S-W2 (T1) |
-| Changed and removed `entries` | BL-0401 (with its must-do: partial-line splices in the diff) | inside format 2; Undo preview's Removed group and diff |
+| Trail record format 2 (versioned read) | built in S0256 (shared-layer §3.1 "As built (S0256)"; `ActivityRow.newer`, `changes.get`'s new fields; the frontend's newer row is BL-0446) | U2-1, on the backend track right before S-W2 (T1) |
+| Changed and removed `entries` | BL-0401 (with its must-do: partial-line splices in the diff); the record's half (`change`, `old`) built in S0256 | inside format 2; Undo preview's Removed group and diff |
 | `changes.mark_reviewed` | planned in shared-layer §2.2, no row | built here (B.2 item 3); built in S0254 (CAP-ACT-REVIEWED; `TRAIL_UNAVAILABLE` not declared, every change "not marked" instead; `left_flagged` added: S0254 journal, Decisions) |
 | `link`, `--ui-origin`, `MCP_WAIT` | BL-0411 ("built with S-U2") | built here |
 | Account subtree filter | BL-0414 | built here |

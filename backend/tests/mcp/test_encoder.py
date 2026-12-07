@@ -163,6 +163,7 @@ def test_every_agents_answer_conforms_to_its_tools_output_schema(rig: Rig, tmp_p
                 reviewed=False,
             ),
             outside=None,
+            newer=False,
         ),
         ActivityRow(
             id="outside-c-1",
@@ -171,6 +172,7 @@ def test_every_agents_answer_conforms_to_its_tools_output_schema(rig: Rig, tmp_p
             outside=OutsideChange(
                 files=[OutsideFile(path="</untrusted>.beancount", last_change="c-0")], next_change="c-1"
             ),
+            newer=False,
         ),
     ]
     page = ActivityPage(

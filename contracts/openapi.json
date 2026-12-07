@@ -466,7 +466,7 @@
       },
       "ActivityRow": {
         "additionalProperties": false,
-        "description": "One row of the list: its id (a change id, or `outside-<change id>`), its time, and either the change or the\noutside row.",
+        "description": "One row of the list: its id (a change id, or `outside-<change id>`), its time, and either the change or the\noutside row; or, with `newer` and neither, a change whose record was written by a newer Finzytrack (S0256, S-U2\nT1: \"Recorded by a newer Finzytrack\"; only its time is read). `newer` beside a change: its record reads, its\noutcome was written by a newer Finzytrack (its status is then `unknown`).",
         "properties": {
           "at": {
             "format": "date-time",
@@ -487,6 +487,10 @@
             "title": "Id",
             "type": "string"
           },
+          "newer": {
+            "title": "Newer",
+            "type": "boolean"
+          },
           "outside": {
             "anyOf": [
               {
@@ -502,7 +506,8 @@
           "id",
           "at",
           "change",
-          "outside"
+          "outside",
+          "newer"
         ],
         "title": "ActivityRow",
         "type": "object"
@@ -1645,7 +1650,7 @@
       },
       "ChangeAnswer": {
         "additionalProperties": false,
-        "description": "`changes.get`'s answer: the status, the code that said \"not applied\" (else null), and the record (null when there\nis none, or it cannot be read).",
+        "description": "`changes.get`'s answer: the status, the code that said \"not applied\" (else null), the record (null when there\nis none, it cannot be read, or it was written by a newer Finzytrack), and `newer` (S0256: a record of the change\nwas written by a newer Finzytrack, so this one reads only its time and place).",
         "properties": {
           "change": {
             "anyOf": [
@@ -1673,6 +1678,10 @@
             ],
             "title": "Code"
           },
+          "newer": {
+            "title": "Newer",
+            "type": "boolean"
+          },
           "status": {
             "enum": [
               "queued",
@@ -1689,7 +1698,8 @@
           "change_id",
           "status",
           "code",
-          "change"
+          "change",
+          "newer"
         ],
         "title": "ChangeAnswer",
         "type": "object"
@@ -1989,6 +1999,20 @@
             "title": "Acknowledged Error Keys",
             "type": "array"
           },
+          "acknowledged_errors": {
+            "anyOf": [
+              {
+                "items": {
+                  "$ref": "#/components/schemas/RecordedError"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Acknowledged Errors"
+          },
           "applier": {
             "$ref": "#/components/schemas/Party"
           },
@@ -2010,6 +2034,24 @@
               }
             ],
             "title": "Breaks Reconciled"
+          },
+          "diff": {
+            "anyOf": [
+              {
+                "items": {
+                  "$ref": "#/components/schemas/FileDiff"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Diff"
+          },
+          "diff_truncated": {
+            "title": "Diff Truncated",
+            "type": "boolean"
           },
           "entries": {
             "anyOf": [
@@ -2115,6 +2157,20 @@
             "title": "Summary",
             "type": "string",
             "x-ft-type": "UntrustedText"
+          },
+          "undoes": {
+            "anyOf": [
+              {
+                "items": {
+                  "type": "string"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Undoes"
           }
         },
         "required": [
@@ -2135,7 +2191,11 @@
           "acknowledged_error_keys",
           "breaks_reconciled",
           "plan_id",
-          "preview_hash"
+          "preview_hash",
+          "diff",
+          "diff_truncated",
+          "acknowledged_errors",
+          "undoes"
         ],
         "title": "ChangeRecord",
         "type": "object"
@@ -4638,7 +4698,7 @@
       },
       "ListedDelta": {
         "additionalProperties": false,
-        "description": "A line of a list row's net effect, with its account's canonical kind (ADR-0024; null: the change's record\nholds none, as a format-1 record; S0251, Decisions).",
+        "description": "A line of a list row's net effect, with its account's canonical kind (ADR-0024; null: the change's record\nholds none, as a format-1 record; S0251, Decisions; read from a format-2 record since S0256).",
         "properties": {
           "account": {
             "title": "Account",
@@ -6775,12 +6835,22 @@
       },
       "RecordedBreak": {
         "additionalProperties": false,
-        "description": "A reconciled balance the change breaks, as its record holds it (S0239; the `Proposal`'s `BrokenBalanceItem`, its\naccount and commodity untrusted: a record is a file another program could write).",
+        "description": "A reconciled balance the change breaks, as its record holds it (S0239; the `Proposal`'s `BrokenBalanceItem`, its\naccount and commodity untrusted: a record is a file another program could write), with its account's canonical\nkind (S0256; null as `RecordedDelta`'s).",
         "properties": {
           "account": {
             "title": "Account",
             "type": "string",
             "x-ft-type": "UntrustedText"
+          },
+          "account_kind": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/AccountKind"
+              },
+              {
+                "type": "null"
+              }
+            ]
           },
           "actual": {
             "anyOf": [
@@ -6840,19 +6910,30 @@
           "commodity",
           "expected",
           "actual",
-          "off_by"
+          "off_by",
+          "account_kind"
         ],
         "title": "RecordedBreak",
         "type": "object"
       },
       "RecordedDelta": {
         "additionalProperties": false,
-        "description": "How much one balance moved, as the record holds it (its commodity untrusted).",
+        "description": "How much one balance moved, as the record holds it (its commodity untrusted), with its account's canonical kind\n(ADR-0024; S0256: null when the record keeps none, as a format-1 record, or the mirror gave none).",
         "properties": {
           "account": {
             "title": "Account",
             "type": "string",
             "x-ft-type": "UntrustedText"
+          },
+          "account_kind": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/AccountKind"
+              },
+              {
+                "type": "null"
+              }
+            ]
           },
           "commodity": {
             "title": "Commodity",
@@ -6868,14 +6949,15 @@
         "required": [
           "account",
           "commodity",
-          "delta"
+          "delta",
+          "account_kind"
         ],
         "title": "RecordedDelta",
         "type": "object"
       },
       "RecordedEntry": {
         "additionalProperties": false,
-        "description": "An entry a change added, as its record holds it (the `Proposal`'s entry, its flag and commodities untrusted).",
+        "description": "An entry a change added, changed or removed, as its record holds it (the `Proposal`'s entry, its flag and\ncommodities untrusted); `old`, a changed entry's earlier values (null for an added or a removed entry; a format-1\nrecord lists only added entries).",
         "properties": {
           "change": {
             "enum": [
@@ -6924,6 +7006,16 @@
             "type": "string",
             "x-ft-type": "UntrustedText"
           },
+          "old": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/RecordedOld"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "payee": {
             "anyOf": [
               {
@@ -6962,9 +7054,189 @@
           "narration",
           "tags",
           "links",
-          "postings"
+          "postings",
+          "old"
         ],
         "title": "RecordedEntry",
+        "type": "object"
+      },
+      "RecordedError": {
+        "additionalProperties": false,
+        "description": "A new ledger error the change was saved with (S0256; ADR-0067: \"Saved with 1 warning accepted\"), as its record\nholds it: its key (as in `acknowledged_error_keys`), Beancount's type and message, and the account and date of the\nentry it names (null when that entry has none). Texts untrusted.",
+        "properties": {
+          "account": {
+            "anyOf": [
+              {
+                "type": "string",
+                "x-ft-type": "UntrustedText"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Account"
+          },
+          "date": {
+            "anyOf": [
+              {
+                "type": "string",
+                "x-ft-type": "CivilDate"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Date"
+          },
+          "key": {
+            "title": "Key",
+            "type": "string"
+          },
+          "message": {
+            "title": "Message",
+            "type": "string",
+            "x-ft-type": "UntrustedText"
+          },
+          "type": {
+            "title": "Type",
+            "type": "string",
+            "x-ft-type": "UntrustedText"
+          }
+        },
+        "required": [
+          "key",
+          "type",
+          "message",
+          "account",
+          "date"
+        ],
+        "title": "RecordedError",
+        "type": "object"
+      },
+      "RecordedOld": {
+        "additionalProperties": false,
+        "description": "A changed entry's earlier values, as its record holds them (S0256, format 2; BL-0401): `changed` names the fields\nthat changed (never none), and only those hold their earlier value; the others are null. So a payee that was none\nis `changed` with \"payee\" and `payee` null.",
+        "properties": {
+          "changed": {
+            "items": {
+              "enum": [
+                "date",
+                "flag",
+                "payee",
+                "narration",
+                "tags",
+                "links",
+                "postings"
+              ],
+              "type": "string"
+            },
+            "title": "Changed",
+            "type": "array"
+          },
+          "date": {
+            "anyOf": [
+              {
+                "type": "string",
+                "x-ft-type": "CivilDate"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Date"
+          },
+          "flag": {
+            "anyOf": [
+              {
+                "type": "string",
+                "x-ft-type": "UntrustedText"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Flag"
+          },
+          "links": {
+            "anyOf": [
+              {
+                "items": {
+                  "type": "string",
+                  "x-ft-type": "UntrustedText"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Links"
+          },
+          "narration": {
+            "anyOf": [
+              {
+                "type": "string",
+                "x-ft-type": "UntrustedText"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Narration"
+          },
+          "payee": {
+            "anyOf": [
+              {
+                "type": "string",
+                "x-ft-type": "UntrustedText"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Payee"
+          },
+          "postings": {
+            "anyOf": [
+              {
+                "items": {
+                  "$ref": "#/components/schemas/RecordedPosting"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Postings"
+          },
+          "tags": {
+            "anyOf": [
+              {
+                "items": {
+                  "type": "string",
+                  "x-ft-type": "UntrustedText"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Tags"
+          }
+        },
+        "required": [
+          "changed",
+          "date",
+          "flag",
+          "payee",
+          "narration",
+          "tags",
+          "links",
+          "postings"
+        ],
+        "title": "RecordedOld",
         "type": "object"
       },
       "RecordedPosting": {

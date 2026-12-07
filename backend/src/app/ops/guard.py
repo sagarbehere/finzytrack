@@ -36,6 +36,7 @@ from __future__ import annotations
 
 from collections.abc import Callable, Sequence
 
+from app.domain.accounts import KINDS, AccountKind
 from app.domain.errors import DomainError
 from app.domain.money import exact_context, plain
 from app.mirror.files import MirrorUnavailable
@@ -45,11 +46,15 @@ from app.platform.engine import PreviewBalance, PreviewError
 from app.platform.errors import ErrorCode, MirrorUnavailableDetails, error
 from app.platform.plans import BrokenBalance
 
-__all__ = ["PassedBefore", "breaks_reconciled"]
+__all__ = ["KindsOf", "PassedBefore", "account_kinds", "breaks_reconciled"]
 
 type PassedBefore = Callable[[Sequence[Assertion]], frozenset[Assertion] | MirrorUnavailable]
 """Which of the given assertions stood in the baseline generation and passed there (`app.mirror.reader.Reader.
 passed_assertions` of the operation's pinned read)."""
+
+type KindsOf = Callable[[Sequence[str]], dict[str, str] | MirrorUnavailable]
+"""The canonical kind of each named account the baseline generation has (`app.mirror.reader.Reader.account_kinds` of
+the operation's pinned read; S0256)."""
 
 BALANCE_ERROR = "BalanceError"
 
@@ -88,3 +93,14 @@ def breaks_reconciled(
         off_by = exact.subtract(actual, expected)
         out.append(BrokenBalance(key, a.account, a.date, a.commodity, b.expected, b.actual, plain(off_by)))
     return tuple(out)
+
+
+def account_kinds(names: Sequence[str], kinds_of: KindsOf) -> tuple[tuple[str, AccountKind], ...] | DomainError:
+    """The kinds a plan keeps for the trail's record (S0256; ADR-0024: the mirror's, never from a name): each of `names`
+    the baseline has with one of the five kinds, by name; `MIRROR_UNAVAILABLE` when the baseline cannot be read, as the
+    guard's (never an empty answer, which the record would keep as "no kind known")."""
+    found = kinds_of(names)
+    if isinstance(found, MirrorUnavailable):
+        return error(ErrorCode.MIRROR_UNAVAILABLE, MirrorUnavailableDetails(unavailable(found).answer))
+    kept: list[tuple[str, AccountKind]] = [(n, k) for n, k in found.items() if k in KINDS]
+    return tuple(sorted(kept))

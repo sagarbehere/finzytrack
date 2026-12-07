@@ -21,7 +21,11 @@
   entries and accounts it touched (D3), the net effect, the acknowledged keys, the reconciled balances it breaks
   (S0239; null when its plan was not checked). Every text the record holds is
   `UntrustedText` (the ledger's, the caller's, or a file another program could have written), so agents get it
-  wrapped.
+  wrapped. Since S0256 (the record's format 2, S-U2 B.2 item 2) it also answers `diff` (per file the hunks the
+  proposal showed; an AI caller's cut by whole files at `AGENT_MAX_ENTRY_BYTES`, `diff_truncated`),
+  `acknowledged_errors`, `undoes`, each entry's `old` and each net-effect line's and broken balance's `account_kind`
+  (each null from a format-1 record, which kept none), and `newer` (a record of the change was written by a newer
+  Finzytrack: a newer pending record answers no record).
 
 - **`changes.get`'s entries for agents** (S0240, SR3-1, BL-0409): an AI caller's answer holds at most
   `AGENT_MAX_ENTRIES` entries and at most `AGENT_MAX_ENTRY_BYTES` of them as JSON, from `entry_offset` (the window
@@ -48,6 +52,8 @@
   (either party's) and `flagged` (S0251: true, breaks a reconciled balance; false, every other change). The first page
   (no cursor) also answers `clients`, the claimed names in the whole trail, newest first, at most `MAX_CLIENTS`, and
   `clients_more`; never narrowed by the filters (S-U2 T10); null on a page read by cursor.
+  Each row says `newer` (S0256): a change whose pending record a newer Finzytrack wrote is a row with its time,
+  `newer: true` and neither change nor outside row; the net effect's kinds are a format-2 record's.
 - **`changes.set_aside_damaged`** (S0240 round 3; owner, 2026-12-05: "Atomic + way out now"; round 4: "Move only
   damaged records (Recommended)"; the first `stage`: machine-local state, no ledger byte, listed `destructiveHint`
   since it moves records out of the activity list): moves the damaged records (not a regular file, a link, too
@@ -83,7 +89,7 @@ the apply's save is checked against the plan's own generation inside its job.
 from __future__ import annotations
 
 from datetime import UTC, datetime
-from typing import Annotated, Any, Final, Literal, Self, override
+from typing import Annotated, Any, Final, Literal, Self, cast, override
 
 from pydantic import AfterValidator, AwareDatetime, BaseModel, Field, StrictBool, model_validator
 
@@ -94,11 +100,12 @@ from app.ops.context import OpContext, unavailable
 from app.ops.fields import CivilDate, Money, Untrusted
 from app.ops.op import NoInput, Op
 from app.ops.paging import MAX_CURSOR_CHARS, Cursor, Page, PageInput, decode_cursor, encode_cursor, filters_digest
-from app.platform.engine import PreviewEntry
+from app.ops.proposal import FileDiff
+from app.platform.engine import PreviewPosting
 from app.platform.errors import ErrorCode, error
 from app.platform.plans import PlanCaller
-from app.platform.trail import CHANGE_ID_PATTERN, PendingRecord
-from app.workspaces.applies import ChangeStatus, Listed
+from app.platform.trail import CHANGE_ID_PATTERN, OLD_FIELDS, OldValues, PendingRecord, RecordedDiff, TrailEntry
+from app.workspaces.applies import ChangeStatus, Listed, Summary
 
 __all__ = [
     "AGENT_MAX_ENTRIES",
@@ -131,6 +138,8 @@ __all__ = [
     "RecordedBreak",
     "RecordedDelta",
     "RecordedEntry",
+    "RecordedError",
+    "RecordedOld",
     "RecordedPosting",
     "SetAside",
 ]
@@ -198,8 +207,28 @@ class RecordedPosting(BaseModel, frozen=True, extra="forbid"):
     commodity: Untrusted | None
 
 
+OldField = Literal["date", "flag", "payee", "narration", "tags", "links", "postings"]
+
+
+class RecordedOld(BaseModel, frozen=True, extra="forbid"):
+    """A changed entry's earlier values, as its record holds them (S0256, format 2; BL-0401): `changed` names the fields
+    that changed (never none), and only those hold their earlier value; the others are null. So a payee that was none
+    is `changed` with "payee" and `payee` null."""
+
+    changed: list[OldField]
+    date: CivilDate | None
+    flag: Untrusted | None
+    payee: Untrusted | None
+    narration: Untrusted | None
+    tags: list[Untrusted] | None
+    links: list[Untrusted] | None
+    postings: list[RecordedPosting] | None
+
+
 class RecordedEntry(BaseModel, frozen=True, extra="forbid"):
-    """An entry a change added, as its record holds it (the `Proposal`'s entry, its flag and commodities untrusted)."""
+    """An entry a change added, changed or removed, as its record holds it (the `Proposal`'s entry, its flag and
+    commodities untrusted); `old`, a changed entry's earlier values (null for an added or a removed entry; a format-1
+    record lists only added entries)."""
 
     change: Literal["added", "changed", "removed"]
     key_digest: str
@@ -211,19 +240,23 @@ class RecordedEntry(BaseModel, frozen=True, extra="forbid"):
     tags: list[Untrusted]
     links: list[Untrusted]
     postings: list[RecordedPosting]
+    old: RecordedOld | None
 
 
 class RecordedDelta(BaseModel, frozen=True, extra="forbid"):
-    """How much one balance moved, as the record holds it (its commodity untrusted)."""
+    """How much one balance moved, as the record holds it (its commodity untrusted), with its account's canonical kind
+    (ADR-0024; S0256: null when the record keeps none, as a format-1 record, or the mirror gave none)."""
 
     account: Untrusted
     commodity: Untrusted
     delta: Money
+    account_kind: activity.AccountKind | None
 
 
 class RecordedBreak(BaseModel, frozen=True, extra="forbid"):
     """A reconciled balance the change breaks, as its record holds it (S0239; the `Proposal`'s `BrokenBalanceItem`, its
-    account and commodity untrusted: a record is a file another program could write)."""
+    account and commodity untrusted: a record is a file another program could write), with its account's canonical
+    kind (S0256; null as `RecordedDelta`'s)."""
 
     key: str
     account: Untrusted
@@ -232,6 +265,19 @@ class RecordedBreak(BaseModel, frozen=True, extra="forbid"):
     expected: Money | None
     actual: Money | None
     off_by: Money | None
+    account_kind: activity.AccountKind | None
+
+
+class RecordedError(BaseModel, frozen=True, extra="forbid"):
+    """A new ledger error the change was saved with (S0256; ADR-0067: "Saved with 1 warning accepted"), as its record
+    holds it: its key (as in `acknowledged_error_keys`), Beancount's type and message, and the account and date of the
+    entry it names (null when that entry has none). Texts untrusted."""
+
+    key: str
+    type: Untrusted
+    message: Untrusted
+    account: Untrusted | None
+    date: CivilDate | None
 
 
 class ChangedFile(BaseModel, frozen=True, extra="forbid"):
@@ -263,25 +309,49 @@ class ChangeRecord(BaseModel, frozen=True, extra="forbid"):
     breaks_reconciled: list[RecordedBreak] | None
     plan_id: Untrusted
     preview_hash: Untrusted
+    diff: list[FileDiff] | None
+    diff_truncated: bool
+    acknowledged_errors: list[RecordedError] | None
+    undoes: list[str] | None
 
 
 class ChangeAnswer(BaseModel, frozen=True, extra="forbid"):
-    """`changes.get`'s answer: the status, the code that said "not applied" (else null), and the record (null when there
-    is none, or it cannot be read)."""
+    """`changes.get`'s answer: the status, the code that said "not applied" (else null), the record (null when there
+    is none, it cannot be read, or it was written by a newer Finzytrack), and `newer` (S0256: a record of the change
+    was written by a newer Finzytrack, so this one reads only its time and place)."""
 
     change_id: str
     status: STATUS
     code: Untrusted | None
     change: ChangeRecord | None
+    newer: bool
 
 
 def _party(c: PlanCaller) -> Party:
     return Party(kind=c.kind, client=c.client, conversation=c.conversation)
 
 
-def _entry(e: PreviewEntry) -> RecordedEntry:
+def _posting(p: PreviewPosting) -> RecordedPosting:
+    return RecordedPosting(account=p.account, amount=p.amount, commodity=p.commodity)
+
+
+def _old(o: OldValues) -> RecordedOld:
+    named = set(o.fields)
+    return RecordedOld(
+        changed=[cast("OldField", f) for f in o.fields if f in OLD_FIELDS],
+        date=o.date if "date" in named else None,
+        flag=o.flag if "flag" in named else None,
+        payee=o.payee if "payee" in named else None,
+        narration=o.narration if "narration" in named else None,
+        tags=list(o.tags) if "tags" in named else None,
+        links=list(o.links) if "links" in named else None,
+        postings=[_posting(p) for p in o.postings] if "postings" in named else None,
+    )
+
+
+def _entry(e: TrailEntry) -> RecordedEntry:
     return RecordedEntry(
-        change="added",
+        change=e.change,
         key_digest=e.key_digest,
         content_hash=e.content_hash,
         date=e.date,
@@ -290,7 +360,8 @@ def _entry(e: PreviewEntry) -> RecordedEntry:
         narration=e.narration,
         tags=list(e.tags),
         links=list(e.links),
-        postings=[RecordedPosting(account=p.account, amount=p.amount, commodity=p.commodity) for p in e.postings],
+        postings=[_posting(p) for p in e.postings],
+        old=None if e.old is None else _old(e.old),
     )
 
 
@@ -298,7 +369,7 @@ type Truncated = Literal["entries", "bytes"] | None
 
 
 def entries_of(
-    entries: tuple[PreviewEntry, ...], offset: int, *, capped: bool
+    entries: tuple[TrailEntry, ...], offset: int, *, capped: bool
 ) -> tuple[list[RecordedEntry], int | None, Truncated]:
     """The entries from `offset`, the offset to read on from (None at the end) and why the part ended early: every one
     for the window; for an AI caller at most `AGENT_MAX_ENTRIES` and `AGENT_MAX_ENTRY_BYTES` of JSON, an entry over the
@@ -320,8 +391,25 @@ def entries_of(
     return out, None, None
 
 
+def diff_of(diff: tuple[RecordedDiff, ...], *, capped: bool) -> tuple[list[FileDiff], bool]:
+    """The record's diff, every file for the window; for an AI caller the files in order while their JSON stays within
+    `AGENT_MAX_ENTRY_BYTES` (S0256; S0240's SR3-1 class: an agent's answer is bounded), and whether a file was left
+    out."""
+    out: list[FileDiff] = []
+    used = 0
+    for d in diff:
+        one = FileDiff(path=d.path, hunks=list(d.hunks))
+        if capped:
+            used += len(one.model_dump_json().encode())
+            if used > AGENT_MAX_ENTRY_BYTES:
+                return out, True
+        out.append(one)
+    return out, False
+
+
 def record_of(r: PendingRecord, entry_offset: int = 0, *, capped: bool = False) -> ChangeRecord:
     part = None if r.entries is None else entries_of(r.entries, entry_offset, capped=capped)
+    diff = None if r.diff is None else diff_of(r.diff, capped=capped)
     return ChangeRecord(
         at=r.at,
         proposer=_party(r.proposer),
@@ -336,7 +424,10 @@ def record_of(r: PendingRecord, entry_offset: int = 0, *, capped: bool = False) 
         entries_next=None if part is None else part[1],
         entries_truncated=None if part is None else part[2],
         accounts=list(r.accounts),
-        net_effect=[RecordedDelta(account=d.account, commodity=d.commodity, delta=d.delta) for d in r.net_effect],
+        net_effect=[
+            RecordedDelta(account=d.account, commodity=d.commodity, delta=d.delta, account_kind=r.kind_of(d.account))
+            for d in r.net_effect
+        ],
         acknowledged_error_keys=list(r.acknowledged),
         breaks_reconciled=None
         if r.breaks_reconciled is None
@@ -349,11 +440,21 @@ def record_of(r: PendingRecord, entry_offset: int = 0, *, capped: bool = False) 
                 expected=b.expected,
                 actual=b.actual,
                 off_by=b.off_by,
+                account_kind=r.kind_of(b.account),
             )
             for b in r.breaks_reconciled
         ],
         plan_id=r.plan_id,
         preview_hash=r.preview_hash,
+        diff=None if diff is None else diff[0],
+        diff_truncated=diff is not None and diff[1],
+        acknowledged_errors=None
+        if r.acknowledged_errors is None
+        else [
+            RecordedError(key=e.key, type=e.type, message=e.message, account=e.account, date=e.date)
+            for e in r.acknowledged_errors
+        ],
+        undoes=None if r.undoes is None else list(r.undoes),
     )
 
 
@@ -363,6 +464,7 @@ def answer_of(s: ChangeStatus, entry_offset: int = 0, *, capped: bool = False) -
         status=s.status,
         code=s.code,
         change=None if s.record is None else record_of(s.record, entry_offset, capped=capped),
+        newer=s.newer,
     )
 
 
@@ -445,9 +547,7 @@ class ListChanges(ChangeFilters, PageInput, frozen=True, extra="forbid"):
 
 class ListedDelta(RecordedDelta, frozen=True, extra="forbid"):
     """A line of a list row's net effect, with its account's canonical kind (ADR-0024; null: the change's record
-    holds none, as a format-1 record; S0251, Decisions)."""
-
-    account_kind: activity.AccountKind | None
+    holds none, as a format-1 record; S0251, Decisions; read from a format-2 record since S0256)."""
 
 
 class ListedChange(BaseModel, frozen=True, extra="forbid"):
@@ -489,12 +589,15 @@ class OutsideChange(BaseModel, frozen=True, extra="forbid"):
 
 class ActivityRow(BaseModel, frozen=True, extra="forbid"):
     """One row of the list: its id (a change id, or `outside-<change id>`), its time, and either the change or the
-    outside row."""
+    outside row; or, with `newer` and neither, a change whose record was written by a newer Finzytrack (S0256, S-U2
+    T1: "Recorded by a newer Finzytrack"; only its time is read). `newer` beside a change: its record reads, its
+    outcome was written by a newer Finzytrack (its status is then `unknown`)."""
 
     id: str
     at: datetime
     change: ListedChange | None
     outside: OutsideChange | None
+    newer: bool
 
 
 class ActivityPage(Page[ActivityRow], frozen=True):
@@ -514,10 +617,13 @@ class SetAside(BaseModel, frozen=True, extra="forbid"):
     moved: int
 
 
-def _listed(c: Listed) -> ListedChange:
-    s = c.summary
-    # A format-1 record holds no account kind (S0251, Decisions); the record's format 2 (S-U2's U2-1) brings it.
-    lines = (activity.EffectLine(d.account, d.commodity, d.delta, None) for d in s.net_effect)
+def _kind(kinds: tuple[tuple[str, activity.AccountKind], ...] | None, account: str) -> activity.AccountKind | None:
+    return next((k for name, k in kinds or () if name == account), None)
+
+
+def _listed(c: Listed, s: Summary) -> ListedChange:
+    # the record's kinds (format 2, S0256); a format-1 record holds none, so its lines' kind is null (S0251)
+    lines = (activity.EffectLine(d.account, d.commodity, d.delta, _kind(s.kinds, d.account)) for d in s.net_effect)
     ordered = activity.ordered_effect(lines, frozenset(s.broken))
     return ListedChange(
         change_id=c.change_id,
@@ -539,11 +645,12 @@ def _listed(c: Listed) -> ListedChange:
 
 
 def _row(line: activity.Line) -> ActivityRow:
-    out = line.outside
+    out, c = line.outside, line.change
     return ActivityRow(
         id=line.id,
         at=line.at,
-        change=None if line.change is None else _listed(line.change),
+        change=_listed(c, c.summary) if c is not None and isinstance(c.summary, Summary) else None,
+        newer=c is not None and c.newer,
         outside=None
         if out is None
         else OutsideChange(
@@ -579,7 +686,9 @@ def _accounts(ctx: OpContext, inp: ChangeFilters, listed: tuple[Listed, ...]) ->
         return None
     if not inp.subtree():
         return frozenset((inp.account,))
-    names = ctx.read().reader.in_subtree(inp.account, [a for c in listed for a in c.summary.accounts])
+    names = ctx.read().reader.in_subtree(
+        inp.account, [a for c in listed if isinstance(c.summary, Summary) for a in c.summary.accounts]
+    )
     if isinstance(names, MirrorUnavailable):
         raise unavailable(names)
     return names

@@ -69,6 +69,17 @@ never one of this session (its save's record name carries `WriteServices.session
 housekeeping: one that cannot run is logged (`trail.not_trimmed`) and the save goes on. A numbering read that
 refuses trims nothing. Stated: within one session the trail may pass the bound by that session's own changes.
 
+**A record of a newer format** (S0256, S-U2 T1; `trail.Newer`): numbering counts the place its envelope holds, so
+no place is given twice after a downgrade; the list answers a newer pending record as a change by its time and place
+alone (`Listed.summary` is the `Newer`) and a newer outcome beside a readable pending record as that change, `unknown`
+(its status is not read), both `newer`; `changes.get` says `newer`; the trim reads it whole and never deletes it, and
+the set-aside never moves it (`trail.damaged`).
+
+**The record written** (S0256): format 2, with the plan's hunks per file (`diff.hunks`), the new errors saved anyway
+with their texts (`WritePlan.new_errors`), the accounts' kinds the propose read (`WritePlan.account_kinds`), the
+entries as added and no undo (S-W2 names them); a hunk that cannot be made raises before the record, so the apply is
+`TRAIL_UNAVAILABLE` and nothing is saved.
+
 **The way out** (`WorkspaceApplies.set_aside`, `changes.set_aside_damaged`; S0240 round 3; round 4, the owner's
 "Move only damaged records (Recommended)"): the damaged records only, read again at the move, are moved out of the
 trail into its set-aside folder (`TrailStore.set_aside`, `trail.set_aside_names`; nothing deleted): a readable
@@ -103,6 +114,7 @@ from datetime import datetime
 from pathlib import Path
 from typing import Final, Literal
 
+from app.domain.accounts import AccountKind
 from app.domain.errors import DomainError
 from app.platform.engine import PreviewDelta
 from app.platform.engine_jobs.rebuild import rebuild_submitter
@@ -113,12 +125,16 @@ from app.platform.observability.events import TRAIL_NOT_TRIMMED, TRAIL_NOT_WRITT
 from app.platform.plans import PlanCaller, WritePlan
 from app.platform.trail import (
     MAX_SEQ,
+    AckedError,
+    Newer,
     OutcomeRecord,
     PendingRecord,
+    RecordedDiff,
     RecordedFile,
     ReviewMarks,
     ScannedChange,
     Settled,
+    TrailEntry,
     TrailPolicy,
     TrailRead,
     TrailStore,
@@ -127,11 +143,13 @@ from app.platform.trail import (
     Unreadable,
     accounts_of,
     damaged,
+    is_newer,
     is_passing,
     set_aside_names,
     trim_facts,
     trimmed,
 )
+from app.workspaces.diff import hunks
 from app.workspaces.open_record import OpenedLedger
 from app.workspaces.writes import (
     CopyMark,
@@ -187,13 +205,15 @@ class Applied:
 
 @dataclass(frozen=True, slots=True)
 class ChangeStatus:
-    """`changes.get`'s answer: the status, the code that said "not applied" (else None), and the pending record when
-    there is one that can be read."""
+    """`changes.get`'s answer: the status, the code that said "not applied" (else None), the pending record when
+    there is one that can be read, and whether a record of it was written by a newer Finzytrack (S0256: its record is
+    then None when it is the pending one, and a newer outcome's status is not read)."""
 
     change_id: str
     status: Status
     code: str | None
     record: PendingRecord | None
+    newer: bool = False
 
 
 @dataclass(frozen=True, slots=True)
@@ -212,7 +232,7 @@ class Summary:
     plan was not checked), how many entries it added (None: its operation lists none), whether one of its entries has
     the key digest or content hash the list was asked for (`names_entry`; None when none was asked: S0240 round 1, V3,
     no entry's digests are held otherwise), and each file's hashes (the sha chain of the outside rows). No splice and
-    no entry is kept."""
+    no entry is kept. `kinds`: the accounts' kinds the record holds (S0256; None: a format-1 record keeps none)."""
 
     at: datetime
     proposer: PlanCaller
@@ -227,20 +247,24 @@ class Summary:
     files: tuple[FileChange, ...]
     broken: tuple[str, ...] = ()
     """The accounts of the reconciled balances it breaks, each once (S0251: the net effect's order puts them first)."""
+    kinds: tuple[tuple[str, AccountKind], ...] | None = None
 
 
 @dataclass(frozen=True, slots=True)
 class Listed:
     """One change of the trail as `changes.list` reads it, every record of it read: its status by the module's rule
     (and the code that said "not applied"), its place in the trail (`seq`), its review marker
-    (`ScannedChange.reviewed`) and its summary (its time is `summary.at`)."""
+    (`ScannedChange.reviewed`) and its summary (its time is `summary.at`); `Newer` in place of the summary when its
+    pending record was written by a newer Finzytrack (S0256: only its time and place are read). `newer`: a record of it
+    is newer (the pending one, or its outcome beside a pending record this build reads)."""
 
     change_id: str
     status: Status
     code: str | None
     seq: int
     marker: bool | None
-    summary: Summary
+    summary: Summary | Newer
+    newer: bool = False
 
 
 def _summary(r: PendingRecord, entry: str | None) -> Summary:
@@ -258,6 +282,7 @@ def _summary(r: PendingRecord, entry: str | None) -> Summary:
         names_entry=names,
         files=tuple(FileChange(f.path, f.pre_sha, f.post_sha) for f in r.files),
         broken=tuple(dict.fromkeys(b.account for b in r.breaks_reconciled or ())),
+        kinds=r.account_kinds,
     )
 
 
@@ -268,17 +293,19 @@ def listed_of(
     when one is asked for. `Unreadable(passing=True)` when a record of it failed to read for a passing reason, else
     `Unreadable()` when it is `damaged` (S0240 round 2, the owner's "Fail closed": the list is refused, never answered
     around it; round 3: whatever its job's phase, since the writes are atomic; round 4, V4-1: a passing error is told
-    apart). None when neither record is there any more."""
+    apart). A pending record of a newer format is listed by its time and place alone (S0256; `Listed`). None when
+    neither record is there any more."""
     if is_passing(c.pending) or is_passing(c.outcome):
         return Unreadable(passing=True)
     if damaged(c):
         return Unreadable()
-    if not isinstance(c.pending, PendingRecord):
+    if not isinstance(c.pending, PendingRecord | Newer):
         return None
     known = _status_of(c.change_id, seen, TrailRead(c.pending, c.outcome))
-    if known is None:  # pragma: no cover (a pending record is there: `_status_of` always answers)
+    if known is None or c.pending.seq is None:  # pragma: no cover (a pending record answers; a newer one has its seq)
         return Unreadable()
-    return Listed(c.change_id, known.status, known.code, c.pending.seq, c.reviewed, _summary(c.pending, entry))
+    summary = c.pending if isinstance(c.pending, Newer) else _summary(c.pending, entry)
+    return Listed(c.change_id, known.status, known.code, c.pending.seq, c.reviewed, summary, is_newer(c))
 
 
 @dataclass(slots=True)
@@ -665,6 +692,7 @@ def _pending(
     seq: int,
 ) -> PendingRecord:
     b = plan.binding
+    texts = {e.key: e for e in plan.new_errors}
     return PendingRecord(
         change_id=change_id,
         at=services.clock.now(),
@@ -677,7 +705,7 @@ def _pending(
         op=b.op,
         mutator=plan.mutator,
         files=tuple(RecordedFile(f.path, f.pre, f.post, f.splices) for f in plan.files),
-        entries=b.entries,
+        entries=None if b.entries is None else tuple(TrailEntry.added(e) for e in b.entries),
         accounts=accounts_of(b.entries, b.net_effect),
         net_effect=b.net_effect,
         acknowledged=tuple(sorted(acknowledged)),
@@ -687,6 +715,14 @@ def _pending(
         journal_tag=journal_tag,
         seq=seq,
         breaks_reconciled=b.breaks_reconciled,
+        undoes=(),  # S-W2's undo names the changes it undoes
+        diff=tuple(RecordedDiff(f.path, tuple(hunks(f.text, f.splices))) for f in plan.files),
+        acknowledged_errors=tuple(
+            AckedError(k, texts[k].type, texts[k].message, texts[k].account, texts[k].date)
+            for k in sorted(acknowledged)
+            if k in texts
+        ),
+        account_kinds=plan.account_kinds,
     )
 
 
@@ -715,6 +751,8 @@ def _highest_seq(trail: TrailStore, key: str, trim: Callable[[tuple[TrimFacts, .
     def seq_of(c: ScannedChange) -> tuple[int | Unreadable, TrimFacts]:
         if isinstance(c.pending, Unreadable):
             return c.pending, trim_facts(c)
+        if isinstance(c.pending, Newer):  # S0256: a newer record holds its place (its envelope's `seq`)
+            return (c.pending.seq or 0), trim_facts(c)
         return (c.pending.seq if isinstance(c.pending, PendingRecord) else 0), trim_facts(c)
 
     read = trail.scan(key, seq_of)
@@ -778,14 +816,15 @@ def _status_of(
     change_id: str, seen: tuple[Phase, Settled | None, str | None] | None, read: TrailRead
 ) -> ChangeStatus | None:
     record = read.pending if isinstance(read.pending, PendingRecord) else None
+    newer = is_newer(read)  # S0256: a newer outcome's status is not read, so it falls to "a record is there"
     if isinstance(read.outcome, OutcomeRecord):
-        return ChangeStatus(change_id, read.outcome.status, read.outcome.code, record)
+        return ChangeStatus(change_id, read.outcome.status, read.outcome.code, record, newer)
     if seen is not None and seen[0] == "ended" and seen[1] is not None:
-        return ChangeStatus(change_id, seen[1], seen[2], record)
+        return ChangeStatus(change_id, seen[1], seen[2], record, newer)
     if seen is not None and seen[0] == "pending":
-        return ChangeStatus(change_id, "pending", None, record)
+        return ChangeStatus(change_id, "pending", None, record, newer)
     if read.pending is not None or read.outcome is not None:  # a record (or one that cannot be read) is there
-        return ChangeStatus(change_id, "pending" if seen is not None else "unknown", None, record)
+        return ChangeStatus(change_id, "pending" if seen is not None else "unknown", None, record, newer)
     if seen is not None:
         return ChangeStatus(change_id, "queued", None, None)
     return None  # neither issued here this session nor recorded: not found (never "not saved", S0238 round 1, F2)

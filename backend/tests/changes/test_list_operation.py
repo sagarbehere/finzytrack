@@ -24,6 +24,7 @@ from typing import Any
 import pytest
 
 from app.changes.operations import MAX_ROW_DELTAS, ActivityRow
+from app.domain.accounts import AccountKind
 from app.domain.errors import DomainError
 from app.mirror.files import MirrorUnavailable
 from app.mirror.reader import Reader
@@ -31,7 +32,7 @@ from app.ops.paging import MAX_CURSOR_CHARS
 from app.platform.engine import PreviewDelta
 from app.platform.errors import ErrorCode, error
 from app.platform.plans import PlanCaller
-from app.platform.trail import MAX_SEQ, ReviewMarks
+from app.platform.trail import MAX_SEQ, Newer, ReviewMarks
 from app.workspaces.applies import Applied, ChangeStatus, FileChange, Listed, Summary
 from app.workspaces.containers import WorkspaceContainer
 from app.workspaces.open_record import OpenedLedger
@@ -539,11 +540,18 @@ def made(
     breaks: int | None = 0,
     broken: tuple[str, ...] = (),
     net: tuple[PreviewDelta, ...] | None = None,
+    kinds: tuple[tuple[str, AccountKind], ...] | None = None,
 ) -> Listed:
-    """Change `n` in a line of one file (no outside rows), made by `proposer` and saved by `applier`."""
+    """Change `n` in a line of one file (no outside rows), made by `proposer` and saved by `applier`; `kinds`, the
+    accounts' kinds its record holds (None: a format-1 record)."""
     base = listed(n, pre=n - 1, post=n, applier=applier, breaks=breaks)
+    assert isinstance(base.summary, Summary)
     summary = dataclasses.replace(
-        base.summary, proposer=proposer, broken=broken, net_effect=base.summary.net_effect if net is None else net
+        base.summary,
+        proposer=proposer,
+        broken=broken,
+        net_effect=base.summary.net_effect if net is None else net,
+        kinds=kinds,
     )
     return dataclasses.replace(base, summary=summary)
 
@@ -706,3 +714,56 @@ def test_an_agent_reads_the_lines_kind_as_a_plain_value(rig: ListRig) -> None:
     assert wraps(line["properties"]["account"]) == 1
     kinds = json.dumps([line["properties"]["account_kind"], defs.get("AccountKind")])
     assert all(k in kinds for k in ("Assets", "Liabilities", "Equity", "Income", "Expenses"))
+
+
+# -- S0256 (S-U2 U2-1): the kinds a format-2 record holds order the net effect; a newer record's row -----------------
+
+NET4 = (
+    PreviewDelta("Expenses:Food:Groceries", "EUR", "96.15"),
+    PreviewDelta("Assets:Bank", "EUR", "-10.00"),
+    PreviewDelta("Expenses:Food:Coffee", "EUR", "4.20"),
+    PreviewDelta("Liabilities:Card", "EUR", "-90.35"),
+)
+
+
+def test_a_format_2_records_kinds_order_the_net_effect_by_kind_then_name(rig: ListRig) -> None:
+    """D9's order takes effect (S0251 verifier F1): Assets, then Liabilities, then Expenses, each line with the kind
+    its record holds. Must not pass: the name order (Liabilities:Card last) or a null kind from a format-2 record."""
+    kinds: tuple[tuple[str, AccountKind], ...] = (
+        ("Assets:Bank", "Assets"),
+        ("Expenses:Food:Coffee", "Expenses"),
+        ("Expenses:Food:Groceries", "Expenses"),
+        ("Liabilities:Card", "Liabilities"),
+    )
+    rig.applies.rows = (made(1, net=NET4, kinds=kinds),)
+    change = rig.get("changes.list")["data"]["items"][0]["change"]
+    assert change["net_effect"] == [
+        {"account": "Assets:Bank", "commodity": "EUR", "delta": "-10.00", "account_kind": "Assets"},
+        {"account": "Liabilities:Card", "commodity": "EUR", "delta": "-90.35", "account_kind": "Liabilities"},
+        {"account": "Expenses:Food:Coffee", "commodity": "EUR", "delta": "4.20", "account_kind": "Expenses"},
+        {"account": "Expenses:Food:Groceries", "commodity": "EUR", "delta": "96.15", "account_kind": "Expenses"},
+    ]
+
+
+def test_a_broken_account_still_comes_first_and_an_account_of_no_kind_last(rig: ListRig) -> None:
+    kinds: tuple[tuple[str, AccountKind], ...] = (("Assets:Bank", "Assets"), ("Liabilities:Card", "Liabilities"))
+    rig.applies.rows = (made(1, breaks=1, broken=("Liabilities:Card",), net=NET4, kinds=kinds),)
+    lines = rig.get("changes.list")["data"]["items"][0]["change"]["net_effect"]
+    assert [(d["account"], d["account_kind"]) for d in lines] == [
+        ("Liabilities:Card", "Liabilities"),
+        ("Assets:Bank", "Assets"),
+        ("Expenses:Food:Coffee", None),
+        ("Expenses:Food:Groceries", None),
+    ]
+
+
+def test_a_newer_record_is_a_row_with_its_time_and_newer_and_nothing_else(rig: ListRig) -> None:
+    """S-U2 T1: "Recorded by a newer Finzytrack" (the row's words are the window's). Must not pass: the list refused,
+    or the row answered as a change or an outside row."""
+    at = T0 + timedelta(minutes=2)
+    newer = Listed(cid(2), "unknown", None, 2, False, Newer(3, at, 2), True)
+    rig.applies.rows = (listed(1, pre=0, post=1), newer)
+    items = rig.get("changes.list")["data"]["items"]
+    assert [(i["id"], i["change"], i["outside"], i["newer"]) for i in items[:1]] == [(cid(2), None, None, True)]
+    assert datetime.fromisoformat(items[0]["at"]) == at
+    assert (items[1]["newer"], items[1]["change"]["change_id"]) == (False, cid(1))
