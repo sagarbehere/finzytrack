@@ -92,11 +92,12 @@ describe('[CAP-UI-NAV] [INV-33] the shell', () => {
       ['Accounts', '⌘4'],
       ['Budgets', '⌘5'],
       ['Investments', '⌘6'],
+      ['Activity', '⌘7'],
       ['AI Assistant', '⌘8'],
       ['Settings', '⌘,'],
     ])
     expect(links.map((a) => a.attributes('aria-keyshortcuts'))).toEqual(
-      ['1', '2', '3', '4', '5', '6', '8', ','].map((k) => `Meta+${k}`),
+      ['1', '2', '3', '4', '5', '6', '7', '8', ','].map((k) => `Meta+${k}`),
     )
   })
 
@@ -152,7 +153,7 @@ describe('[CAP-DATA-BOOT] the boot states inside the shell', () => {
     expect(w.get('main [role="status"] h1').text()).toBe('Checking for unfinished saves…')
     const nav = w.get('nav[aria-label="Main"]')
     expect(nav.findAll('a')).toHaveLength(0)
-    expect(nav.findAll('[aria-disabled="true"]')).toHaveLength(8)
+    expect(nav.findAll('[aria-disabled="true"]')).toHaveLength(9)
     expect(w.get('header input').attributes('disabled')).toBeDefined()
   })
 
@@ -168,7 +169,7 @@ describe('[CAP-DATA-BOOT] the boot states inside the shell', () => {
     const band = () => w.findAll('[role="status"]').filter((e) => e.text().includes('interrupted save'))
     expect(band()).toHaveLength(1)
     expect(band()[0]?.text()).toContain('Finzytrack undid an interrupted save in Personal.')
-    expect(w.get('nav[aria-label="Main"]').findAll('a')).toHaveLength(8) // the shell opened beside the notice
+    expect(w.get('nav[aria-label="Main"]').findAll('a')).toHaveLength(9) // the shell opened beside the notice
     await band()[0]?.get('button[aria-label="Dismiss"]').trigger('click')
     expect(band()).toHaveLength(0)
   })
@@ -241,7 +242,7 @@ describe('[CAP-DATA-BOOT] before the boot answers', () => {
     expect(alert.get('h1').text()).toBe('Finzytrack could not get an answer from its server.')
     await alert.get('button').trigger('click')
     await flushPromises()
-    expect(w.get('nav[aria-label="Main"]').findAll('a')).toHaveLength(8)
+    expect(w.get('nav[aria-label="Main"]').findAll('a')).toHaveLength(9)
     expect(w.get('main h1').text()).toBe('Accounts')
   })
 })

@@ -49,7 +49,7 @@ interface Setup {
   state: ReturnType<typeof useQueryState<readonly Item[]>>
 }
 
-function setup(o: { count?: number; maxPages?: number; delay?: number } = {}): Setup {
+function setup(o: { count?: number; maxPages?: number; delay?: number; refresh?: 'first-page' } = {}): Setup {
   const server = createListServer({ count: o.count ?? 100, pageSize: 10, delay: o.delay ?? 0 })
   const sink = createErrorSink()
   sink.setOpenWorkspace(HARNESS_WORKSPACE) // an error of this workspace would be shown (not dropped as another's)
@@ -62,7 +62,10 @@ function setup(o: { count?: number; maxPages?: number; delay?: number } = {}): S
   const w = mount(
     defineComponent({
       setup() {
-        pages = useCursorPages(api, LIST, params, { key: (b) => `${b.id}\u0000${b.content_hash}` })
+        pages = useCursorPages(api, LIST, params, {
+          key: (b) => `${b.id}\u0000${b.content_hash}`,
+          ...(o.refresh === undefined ? {} : { refresh: o.refresh }),
+        })
         state = useQueryState(pages.query)
         return () => h('div')
       },
@@ -181,6 +184,20 @@ describe('[BL-0396] the paging adapter reads a list a page at a time', () => {
     expect(again.some((r) => r.cursor === null)).toBe(true)
   })
 
+  it("[BL-0440] a first-page list with pages of two generations is not read again here: the version tracker's pause reads its first page", async () => {
+    const s = setup({ refresh: 'first-page' })
+    await settle(s)
+    await next(s)
+    s.server.changeLedger()
+    await next(s)
+    const before = s.server.reads.length
+    await new Promise((r) => setTimeout(r, 20))
+    await settle(s)
+    expect(s.server.reads.length).toBe(before)
+    // two generations are still never reported as one
+    expect(s.pages.ledgerVersion.value).toBeNull()
+  })
+
   it('must not pass: a failed next page is an error state, the stale strip or a toast', async () => {
     const s = setup()
     await settle(s)
@@ -245,6 +262,43 @@ describe('[BL-0396] the paging adapter reads a list a page at a time', () => {
     expect(s.state.stale.value).not.toBeNull()
     expect(s.pages.paging.value.next).toBe('idle')
     expect(s.presented.value).toEqual([])
+  })
+
+  it("[BL-0442] must not pass: a next page asked while the shown pages' re-read has failed (its failure would hide the stale strip)", async () => {
+    const s = setup()
+    await settle(s)
+    await next(s)
+    s.server.failPages(1)
+    await s.pages.query.refetch()
+    await settle(s)
+    expect(s.state.stale.value).not.toBeNull()
+    const before = s.server.reads.length
+    s.pages.paging.value.loadNext() // the table's view is at the end
+    await settle(s)
+    expect(s.server.reads.length).toBe(before)
+    expect(s.state.stale.value).not.toBeNull()
+    // Try again in the strip reads the held pages; then the ends work again
+    await s.pages.query.refetch()
+    await settle(s)
+    expect(s.state.stale.value).toBeNull()
+    s.pages.paging.value.loadNext()
+    await settle(s)
+    expect(s.server.reads.length).toBeGreaterThan(before + 2)
+  })
+
+  it("[BL-0442] must not pass: a previous page asked while the shown pages' re-read has failed", async () => {
+    const s = setup()
+    await settle(s)
+    for (let i = 0; i < 3; i++) await next(s) // past the bound of 3 held pages: the first ones are dropped
+    expect(s.pages.paging.value.hasPrevious).toBe(true)
+    s.server.failPages(1)
+    await s.pages.query.refetch()
+    await settle(s)
+    expect(s.state.stale.value).not.toBeNull()
+    const before = s.server.reads.length
+    s.pages.paging.value.loadPrevious()
+    await settle(s)
+    expect(s.server.reads.length).toBe(before)
   })
 
   it("P8: a newer input aborts the older read, which never fills the new input's rows", async () => {
@@ -349,6 +403,7 @@ describe("[BL-0396] the adapter's pure parts", () => {
     total: null,
     ledgerVersion: v1,
     restarted: false,
+    answer: { items, next_cursor: null, prev_cursor: null, total: null },
     ...o,
   })
   const it2 = (id: string, hash = 'h') => ({ id, content_hash: hash })

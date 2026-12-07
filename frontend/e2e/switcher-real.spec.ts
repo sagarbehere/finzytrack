@@ -15,7 +15,7 @@ const nav = (page: Page) => page.getByRole('navigation', { name: 'Main' })
 
 test('[CAP-WS-SWITCH] [INV-33] ⌘O, ↓, Enter: the second workspace opens through the real sidecar', async ({ page }) => {
   await page.goto('/accounts')
-  await expect(nav(page).getByRole('link')).toHaveCount(8)
+  await expect(nav(page).getByRole('link')).toHaveCount(9)
   const { mod, hint } = await shortcutKeys(page)
   await page.keyboard.press(`${mod}+o`)
   const list = switcher(page)
@@ -30,7 +30,7 @@ test('[CAP-WS-SWITCH] [INV-33] ⌘O, ↓, Enter: the second workspace opens thro
   await expect(list).toHaveCount(0)
   // The switch's card while it runs, then the second workspace open (the real switch takes a few seconds).
   await expect(page.getByRole('button', { name: `Workspace: second (${hint('O')})` })).toBeVisible({ timeout: 30_000 })
-  await expect(nav(page).getByRole('link')).toHaveCount(8)
+  await expect(nav(page).getByRole('link')).toHaveCount(9)
   await expect(focused(page)).toHaveText('Accounts') // the page's heading (S0195, V6)
   await page.keyboard.press(`${mod}+o`)
   await expect(focused(page)).toContainText('second')

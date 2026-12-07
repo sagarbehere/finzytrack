@@ -2324,6 +2324,14 @@ describe('S0249: the card layout under a width (D7, EP-31, board 3)', () => {
     expect(blockIdOf(tabStops(wrapper)[0]?.element ?? null)).toBe('t2')
   })
 
+  // BL-0427 (S0249 verifier F1; S0252): one row per card, numbered from 1; the fifth card is row 5, never "row 11"
+  it('[BL-0427] the cards are rows 1, 2, 3… whatever each block’s line count', async () => {
+    const { wrapper } = mountTable({ cards: CARDS, blocks: makeBlocks(20) })
+    await settle()
+    const rows = cards(wrapper).map((c) => Number(c.element.closest('tr')?.getAttribute('aria-rowindex')))
+    expect(rows.slice(0, 5)).toEqual([1, 2, 3, 4, 5])
+  })
+
   it('group headers are drawn in card mode too, and never a stop', async () => {
     const { wrapper } = mountTable({ cards: CARDS, groupOf: groupOfTxn, blocks: makeBlocks(20) })
     await settle()

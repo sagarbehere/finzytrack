@@ -55,17 +55,19 @@ function headOf(group: TableGroup, noun: Noun): GroupHead {
 }
 
 /** `aria-rowindex` of each block's first line: the column header row is 1, then every group header and line in
- * order (a block draws at least one line). */
+ * order (a block draws at least one line). In card mode (BL-0427, S0252) there is no column header row and a block is
+ * one row (its card), so the rows are numbered from 1: each group header, then each card. */
 export function firstRowIndexes(
   blocks: readonly { readonly lines: readonly unknown[] }[],
   heads: readonly (GroupHead | null)[],
+  cards = false,
 ): number[] {
   const out: number[] = []
-  let next = 2
+  let next = cards ? 1 : 2
   blocks.forEach((b, i) => {
     if (heads[i] != null) next += 1
     out.push(next)
-    next += Math.max(1, b.lines.length)
+    next += cards ? 1 : Math.max(1, b.lines.length)
   })
   return out
 }

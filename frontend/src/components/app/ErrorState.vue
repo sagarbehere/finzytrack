@@ -3,7 +3,8 @@
 // pick E5a): in place of the table's card, the page's title and filters kept. The server's words: the message in bold
 // heading, "Your ledger files are safe." only when the server said so (`dataSafe`), then the next step; Try again when
 // the error is retryable (`busy` while a read runs: a press joins it), Copy diagnostics always (when the app gives the
-// port). An alert: read aloud when it appears; it never takes focus (INV-33).
+// port). An alert: read aloud when it appears; it never takes focus (INV-33). S0252: a page's own next step (`action`:
+// "Set aside damaged records…") is the primary button, before Copy diagnostics; a press emits `action`.
 import { CircleAlert } from '@lucide/vue'
 import { ref, useId } from 'vue'
 
@@ -17,8 +18,12 @@ const props = defineProps<{
   /** When it failed (ms since the epoch), for the diagnostics. */
   at: number | null
   busy?: boolean
+  /** The page's own next step for this error, as the primary button (S0252). */
+  action?: string | null
+  /** The page's step is under way: its button waits (a press does nothing). */
+  actionBusy?: boolean
 }>()
-const emit = defineEmits<{ retry: [] }>()
+const emit = defineEmits<{ retry: []; action: [] }>()
 
 const diagnostics = useCopyDiagnostics(() => ({ facts: props.error, at: props.at }))
 const retryButton = ref<InstanceType<typeof Button> | null>(null)
@@ -49,6 +54,12 @@ defineExpose({
           :aria-busy="props.busy ? 'true' : 'false'"
           @click="emit('retry')"
           >Try again</Button
+        >
+        <Button
+          v-if="props.action"
+          :aria-busy="props.actionBusy ? 'true' : 'false'"
+          @click="props.actionBusy ? undefined : emit('action')"
+          >{{ props.action }}</Button
         >
         <Button v-if="diagnostics.text.value !== null" variant="outline" @click="void diagnostics.copy()">
           Copy diagnostics

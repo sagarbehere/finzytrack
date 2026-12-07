@@ -89,14 +89,15 @@ describe('[ADR-0018] [CAP-UI-ROUTER] every page lives under its workspace', () =
     expect(path()).toBe(`/w/${A}/dashboard`)
   })
 
-  it('every sidebar link carries the open workspace; Query is not among them, and ⌘7 does nothing', async () => {
+  it('every sidebar link carries the open workspace; Query is not among them, and ⌘7 opens Activity (S0252)', async () => {
     const { path } = await shell()
     expect(navLinks().map((a) => a.textContent.trim().split(/\s/)[0])).not.toContain('Query')
-    expect(navLinks()).toHaveLength(8)
+    expect(navLinks().some((a) => a.textContent.trim().startsWith('Activity'))).toBe(true)
+    expect(navLinks()).toHaveLength(9)
     for (const a of navLinks()) expect(a.getAttribute('href')).toMatch(new RegExp(`^/w/${A}/`))
     key('7', { metaKey: true })
     await settle()
-    expect(path()).toBe(`/w/${A}/accounts`)
+    expect(path()).toBe(`/w/${A}/activity`)
     key('2', { metaKey: true })
     await settle()
     expect(path()).toBe(`/w/${A}/import`)

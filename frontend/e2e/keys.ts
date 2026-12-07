@@ -48,3 +48,28 @@ export async function settled(page: Page): Promise<void> {
     }
   })
 }
+
+/** The Activity page's own first reads (S0252): its list and the account field's accounts. Call it before the key that
+ * opens the page and await it before leaving: a flow that leaves at once would abort them, which the harness counts as
+ * failed requests. */
+export function activityRead(page: Page): Promise<unknown> {
+  return Promise.all([
+    page.waitForResponse((r) => r.url().includes('/ops/changes.list')),
+    page.waitForResponse((r) => r.url().includes('/ops/accounts.list')),
+  ])
+}
+
+/** Presses Tab until the focused element is named `name` (its `aria-label`, else its text), at most `most` times, and
+ * fails otherwise (S0252 verifier F8: a keyboard-only flow reaches each control by Tab, never by `locator.focus()`). */
+export async function tabTo(page: Page, name: string, most = 30): Promise<void> {
+  const focused = () =>
+    page.evaluate(() => {
+      const el = document.activeElement
+      return el === null ? '' : (el.getAttribute('aria-label') ?? el.textContent.trim())
+    })
+  for (let i = 0; i < most; i++) {
+    if ((await focused()) === name) return
+    await page.keyboard.press('Tab')
+  }
+  if ((await focused()) !== name) throw new Error(`Tab did not reach "${name}" within ${String(most)} presses`)
+}

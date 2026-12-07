@@ -14,6 +14,11 @@
 // (`?accounts=N|fail|slow`).
 // S0249: the `cards` mode (`/dev/gallery/cards`) is the table mode with Transactions drawing the cards page
 // (`CardsPage.vue`: invented changes, cards under 640 px).
+// S0252: the `activity` mode (`/dev/gallery/activity/w/<ws>/activity?…`) has a web history under that base and draws the
+// real Activity page (`features/activity`) over the invented Activity server (`activityServer.ts`) as the API layer's
+// fetch: `?count=N` changes (default 40), `?trail=damaged|unreadable`, `?setAside=N|unknown`, `?delay=ms`, `?agent=name`
+// (repeated; S0255) (the harness's own parameters; the page reads only its filter names). A test drives the server through
+// `window.__activityServer` (dev only).
 import { createApp, defineComponent, h } from 'vue'
 import { createMemoryHistory, createRouter, createWebHistory, type Router } from 'vue-router'
 
@@ -24,6 +29,8 @@ import { installReturnFocus } from '../returnFocus'
 import { ALL_PAGES } from '../shell/pages'
 import { installPlatform } from '../shell/platform'
 import GalleryShell from './GalleryShell.vue'
+import { ActivityPage } from '../../features/activity'
+import { createActivityServer } from './activityServer'
 import CardsPage from './CardsPage.vue'
 import { createListServer, PAGED_SERVER } from './listServer'
 import PagedPage from './PagedPage.vue'
@@ -39,31 +46,36 @@ const Heading = defineComponent({
 
 /** `table`: a memory router (the address bar stays `/dev/gallery/table`); `return`: a web history under
  * `/dev/gallery/return/`, with figures on Dashboards. */
-export type HarnessMode = 'table' | 'return' | 'paged' | 'filters' | 'cards'
+export type HarnessMode = 'table' | 'return' | 'paged' | 'filters' | 'cards' | 'activity'
 export const RETURN_BASE = '/dev/gallery/return/'
 export const FILTERS_BASE = '/dev/gallery/filters/'
+export const ACTIVITY_BASE = '/dev/gallery/activity/'
 
 export function harnessRouter(mode: HarnessMode = 'table'): Router {
-  const web = mode === 'return' || mode === 'filters'
-  const own = (id: string) => id === 'transactions' || (web && id === 'dashboards')
+  const web = mode === 'return' || mode === 'filters' || mode === 'activity'
+  const own = (id: string) => id === 'transactions' || (web && mode !== 'activity' && id === 'dashboards')
   const paged = mode === 'paged' || mode === 'filters'
+  const base = mode === 'return' ? RETURN_BASE : mode === 'activity' ? ACTIVITY_BASE : FILTERS_BASE
   const router = createRouter({
-    history: web ? createWebHistory(mode === 'return' ? RETURN_BASE : FILTERS_BASE) : createMemoryHistory(),
+    history: web ? createWebHistory(base) : createMemoryHistory(),
     routes: [
       ...ALL_PAGES.map((p) => ({
         path: `/w/:ws${p.path}`,
         name: p.id,
+        meta: { title: p.label, description: p.description, pageId: p.id },
         component:
-          p.id === 'transactions'
-            ? mode === 'cards'
-              ? CardsPage
-              : paged
-                ? PagedPage
-                : TablePage
-            : own(p.id)
-              ? ReturnSource
-              : Heading,
-        props: own(p.id) ? false : { title: p.label },
+          p.id === 'activity'
+            ? ActivityPage
+            : p.id === 'transactions'
+              ? mode === 'cards'
+                ? CardsPage
+                : paged
+                  ? PagedPage
+                  : TablePage
+              : own(p.id)
+                ? ReturnSource
+                : Heading,
+        props: own(p.id) || p.id === 'activity' ? false : { title: p.label },
       })),
       { path: '/:rest(.*)*', redirect: `/w/${HARNESS_WORKSPACE}/transactions` },
     ],
@@ -105,6 +117,23 @@ export async function mountHarness(
     // the invented workspace is open, as the shell's boot makes the real one: a newer ledger version seen by one read
     // invalidates the others (the totals after the list restarted), as in the app (BL-0323), and an error of this
     // workspace would be shown as a toast (so "no toast" is a real check)
+    versions.setOpen(HARNESS_WORKSPACE)
+    errors.setOpenWorkspace(HARNESS_WORKSPACE)
+  } else if (mode === 'activity') {
+    const q = new URLSearchParams(window.location.search)
+    const count = Number.parseInt(q.get('count') ?? '40', 10)
+    const trail = q.get('trail')
+    const setAside = q.get('setAside')
+    const server = createActivityServer({
+      count: Math.max(0, Math.min(5000, count || 0)),
+      delay: Math.max(0, Math.min(10_000, Number.parseInt(q.get('delay') ?? '60', 10) || 0)),
+      state: trail === 'damaged' || trail === 'unreadable' ? trail : 'ok',
+      setAside: setAside === 'unknown' ? null : Math.max(0, Number.parseInt(setAside ?? '0', 10) || 0),
+      // `agent=` (each, in turn; S0255): the names the agents claim, such as a hostile one for the Who rule
+      ...(q.getAll('agent').length === 0 ? {} : { agents: q.getAll('agent').slice(0, 10) }),
+    })
+    ;(window as unknown as { __activityServer?: unknown }).__activityServer = server
+    const { versions, errors } = installFoundations(app, { ...options, api: { ...options.api, fetch: server.respond } })
     versions.setOpen(HARNESS_WORKSPACE)
     errors.setOpenWorkspace(HARNESS_WORKSPACE)
   } else installFoundations(app, options)

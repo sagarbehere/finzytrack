@@ -14,10 +14,14 @@
 //   was not restarted is never dropped.
 // - **One generation** (B.1.3, O6): each held page keeps its answer's `ledger_version`. Pages of two generations (a next
 //   page restarted after the ledger changed) are never shown as one: the adapter reads the held pages again once it
-//   is idle, and meanwhile reports no generation, so the footer waits ("Totals · computing…").
+//   is idle, and meanwhile reports no generation, so the footer waits ("Totals · computing…"). A `first-page` list
+//   (S0252, S0255) is not read here: the version tracker's pause cuts it to its first page and reads that.
 // - **Errors as state** (T9): the list's errors never also go to the toasts. The `query` view (for `useQueryState`)
 //   counts only the first read and a re-read of what is shown; a failed next or previous page is that end's state
-//   (`paging`), the line "Could not load more." with Try again, never the stale strip.
+//   (`paging`), the line "Could not load more." with Try again, never the stale strip. While the read of what is
+//   shown has failed, no end is asked for (S0255): Try again in the strip comes first. Stated limit: a stale error
+//   Try again cannot mend, on a page that offers no step of its own, keeps the ends shut until a newer ledger
+//   version or another input reads the list again.
 // - The read passes its signal: a newer input starts a new key and Vue Query aborts the older read (P8). The old pages
 //   stay on screen while the new input's first page loads (`placeholderData`: "Updating…" over the old rows).
 import { keepPreviousData, useInfiniteQuery, type InfiniteData } from '@tanstack/vue-query'
@@ -46,10 +50,13 @@ interface CursorPage<T> {
   readonly total: number | null
 }
 
-/** A page as the adapter holds it: the answer, its generation, and whether it was read through a restart. */
+/** A page as the adapter holds it: the answer, its generation, and whether it was read through a restart. `answer` is
+ * the whole page as the server sent it, with the fields an operation adds beside the four (S0252: `changes.list`'s
+ * `set_aside` and `clients`). */
 export interface HeldPage<T> extends CursorPage<T> {
   readonly ledgerVersion: LedgerVersion | null
   readonly restarted: boolean
+  readonly answer: CursorPage<T>
 }
 
 /** A path of the contract whose GET answers a page and takes a cursor. */
@@ -68,6 +75,13 @@ type ItemOf<P extends PagedPath> = paths[P] extends {
   get: { responses: { 200: { content: { 'application/json': { data: CursorPage<infer T> } } } } }
 }
   ? T
+  : never
+
+/** The whole page a list operation answers, with its own fields beside the four (S0252). */
+type PageOf<P extends PagedPath> = paths[P] extends {
+  get: { responses: { 200: { content: { 'application/json': { data: infer D } } } } }
+}
+  ? D
   : never
 
 /** The state of one end of the loaded pages. */
@@ -163,7 +177,15 @@ export async function readPage<T>(
     restarted = true
   }
   const { items, next_cursor, prev_cursor, total } = answer.data
-  return { items, next_cursor, prev_cursor, total, ledgerVersion: answer.meta.ledger_version, restarted }
+  return {
+    items,
+    next_cursor,
+    prev_cursor,
+    total,
+    ledgerVersion: answer.meta.ledger_version,
+    restarted,
+    answer: answer.data,
+  }
 }
 
 // --- The composable -----------------------------------------------------------------------------------------------
@@ -172,9 +194,15 @@ export interface CursorPagesOptions<T> {
   readonly key: (item: T) => string
   /** A smaller bound than the app's, for this list only (the gallery's paged page: pages leave within a short scroll). */
   readonly maxPages?: number
+  /** `first-page` (S0252; S-U2 T6): at a new ledger version only the first page is read again, after a pause
+   * (`app/ledgerVersions.ts`); by default every held page is read again at once. */
+  readonly refresh?: 'first-page'
 }
 
-export interface CursorPages<T> {
+export interface CursorPages<T, D = CursorPage<T>> {
+  /** The held pages as the server answered them, in order (S0252: a page's own fields, such as `changes.list`'s
+   * `set_aside`), or undefined before the first answer. */
+  readonly answers: ComputedRef<readonly D[] | undefined>
   /** The held pages' items, in order (a row seen twice after a restart drawn once). */
   readonly items: ComputedRef<readonly T[] | undefined>
   /** How many items the read matches (the list's `total`), or null. */
@@ -202,7 +230,7 @@ export function useCursorPages<P extends PagedPath>(
   path: P,
   params: MaybeRefOrGetter<ReadParams<P>>,
   options: CursorPagesOptions<ItemOf<P>>,
-): CursorPages<ItemOf<P>> {
+): CursorPages<ItemOf<P>, PageOf<P>> {
   type T = ItemOf<P>
   const app = inject(boundKey, DEFAULT_MAX_LIST_PAGES)
   const maxPages = options.maxPages === undefined ? app : Math.min(app, checked(options.maxPages))
@@ -228,7 +256,7 @@ export function useCursorPages<P extends PagedPath>(
         getPreviousPageParam: (first: HeldPage<T>) => first.prev_cursor ?? undefined,
         maxPages,
         placeholderData: keepPreviousData,
-        meta: { errors: 'state' as const },
+        meta: { errors: 'state' as const, ...(options.refresh === undefined ? {} : { refresh: options.refresh }) },
       }
     }),
   )
@@ -255,9 +283,12 @@ export function useCursorPages<P extends PagedPath>(
   // Pages of two generations: read the held pages again once nothing is reading (one invalidation, P14), **once per
   // such state**: a re-read that fails keeps the same data, which is not read again by itself; the failure is the
   // read's (QueryState's stale strip with its Try again; nothing retries by itself, ADR-0037; S0226 verifier F1).
+  // A `first-page` list is left to the version tracker's rule (`app/ledgerVersions.ts`; S0255, BL-0440): its pages of
+  // two generations come from a newer version, whose pause then cuts it to its first page and reads that alone;
+  // reading every held page here at once is what the rule exists to avoid.
   let rereadFor: unknown = null
   watch(
-    () => pages.value !== undefined && mixed(pages.value) && !result.isFetching.value,
+    () => options.refresh === undefined && pages.value !== undefined && mixed(pages.value) && !result.isFetching.value,
     (again) => {
       const data = result.data.value
       if (!again || data === rereadFor) return
@@ -267,6 +298,8 @@ export function useCursorPages<P extends PagedPath>(
   )
 
   const endFailed = computed(() => result.isFetchNextPageError.value || result.isFetchPreviousPageError.value)
+  /** The read of what is shown failed (not an end): the stale strip, or the first read's error. */
+  const readFailed = computed(() => result.error.value !== null && !endFailed.value)
   const query = {
     data: items,
     // a failed next or previous page is that end's, never the read's error (no stale strip)
@@ -288,14 +321,17 @@ export function useCursorPages<P extends PagedPath>(
       : result.isFetchPreviousPageError.value
         ? 'failed'
         : 'idle',
+    // no end is asked for while the shown pages' re-read has failed (the stale strip): their cursors are of what was
+    // read before, and an end's failure would put the end's line in place of the strip (S0255); Try again comes first
     loadNext() {
-      if (!result.isFetching.value) void result.fetchNextPage()
+      if (!result.isFetching.value && !readFailed.value) void result.fetchNextPage()
     },
     loadPrevious() {
-      if (!result.isFetching.value) void result.fetchPreviousPage()
+      if (!result.isFetching.value && !readFailed.value) void result.fetchPreviousPage()
     },
   }))
-  return { items, total, ledgerVersion, query, paging, queryKey: key }
+  const answers = computed(() => pages.value?.map((p) => p.answer as PageOf<P>))
+  return { answers, items, total, ledgerVersion, query, paging, queryKey: key }
 }
 
 function newer(a: LedgerVersion, b: LedgerVersion | null): boolean {

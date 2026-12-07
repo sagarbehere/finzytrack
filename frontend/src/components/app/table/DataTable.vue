@@ -69,6 +69,8 @@
 //   its checkbox and ⋯ always drawn; no header row (so no sort headers), no header checkbox (⌘A stays). The keys, the
 //   Tab stop, the selection, paging and virtualization are the table's own. A switch between layouts keeps the active
 //   row, and focus on it when focus was in the table; an open ⋯ menu closes (its anchor is redrawn). Row mode only.
+// - **S0252:** while no rows are drawn (loading, empty) the table is as wide as its region, so the region never scrolls
+//   sideways with nothing in it to focus (axe's scrollable-region-focusable; the Activity page's empty state).
 import { useVirtualizer, type Range } from '@tanstack/vue-virtual'
 import { computed, nextTick, onBeforeUnmount, ref, shallowRef, toRaw, useId, useTemplateRef, watch } from 'vue'
 
@@ -134,6 +136,9 @@ const props = withDefaults(
     total?: number | null
     /** What a block is, for the copy toast: { one: 'transaction', other: 'transactions' }. */
     noun: Noun
+    /** A block's own noun for the copy toast, when the blocks are of two kinds (S0255: the Activity list's changes and
+     * outside changes); without it every block is a `noun`. */
+    nounOf?: ((block: B) => Noun) | null
     /** The read the blocks come from (the op input: filters and sort); a selection is bound to it (T2). Required on
      * every table (S0233, the S0223 verifier's Q2): a page with no filters passes its operation's name. */
     readKey: string
@@ -177,6 +182,7 @@ const props = withDefaults(
   }>(),
   {
     total: null,
+    nounOf: null,
     selectable: false,
     gridLines: 'rows',
     onOpen: null,
@@ -373,8 +379,6 @@ watch(
   },
   { immediate: true },
 )
-/** `aria-rowindex` of each block's first line: the header row is 1, then the group headers and loaded lines in order. */
-const rowIndexes = computed(() => firstRowIndexes(props.blocks, heads.value))
 
 // --- Active block (the one Tab stop) ---------------------------------------------------------------------------
 const activeId = ref<string | null>(null)
@@ -435,6 +439,9 @@ const cardLines = computed((): readonly CardCells<B, L>[] | null => {
     }),
   }))
 })
+/** `aria-rowindex` of each block's first line: the header row is 1, then the group headers and loaded lines in order;
+ * in card mode one row per card, from 1 (BL-0427). */
+const rowIndexes = computed(() => firstRowIndexes(props.blocks, heads.value, cardMode.value))
 /** Cell mode's active line and column (with the active block, the active cell). */
 const activeLine = ref(0)
 const activeColumnId = ref<string | null>(null)
@@ -1043,7 +1050,14 @@ useKeyGroup(() => {
 
 // --- Keys and pointer ------------------------------------------------------------------------------------------
 async function copy(): Promise<void> {
-  const plan = copyPlan(props.blocks, selection.value, activeId.value, props.total, props.noun)
+  const plan = copyPlan(
+    props.blocks,
+    selection.value,
+    activeId.value,
+    props.total,
+    props.noun,
+    props.nounOf ?? undefined,
+  )
   if (plan === null) return
   const ok = await port.copy(tsv(copyColumns.value, plan.blocks))
   if (ok) showToast({ tone: 'info', title: plan.copied })
@@ -1175,7 +1189,9 @@ function onKeydown(e: KeyboardEvent): void {
   // nothing to copy.
   if (
     effect.kind === 'copy' &&
-    (textSelected() || copyPlan(props.blocks, selection.value, activeId.value, props.total, props.noun) === null)
+    (textSelected() ||
+      copyPlan(props.blocks, selection.value, activeId.value, props.total, props.noun, props.nounOf ?? undefined) ===
+        null)
   )
     return
   e.preventDefault()
@@ -1363,7 +1379,7 @@ defineExpose({ selection, activeCell })
           :aria-colcount="colCount"
           :aria-multiselectable="props.selectable ? 'true' : undefined"
           class="text-table table-fixed border-separate border-spacing-0"
-          :style="{ width: cardMode ? '100%' : `${String(model.width.value)}px` }"
+          :style="{ width: cardMode || kind !== 'data' ? '100%' : `${String(model.width.value)}px` }"
           @keydown="onKeydown"
           @pointerdown="onPointerdown"
           @click="onClick"
@@ -1375,7 +1391,11 @@ defineExpose({ selection, activeCell })
             <col />
           </colgroup>
           <colgroup v-else>
-            <col v-for="c in model.layout.value" :key="c.column.id" :style="{ width: `${String(c.width)}px` }" />
+            <col
+              v-for="c in model.layout.value"
+              :key="c.column.id"
+              :style="kind === 'data' ? { width: `${String(c.width)}px` } : undefined"
+            />
             <col v-if="hasMenu" :style="{ width: '0px' }" />
           </colgroup>
           <thead v-if="!cardMode" ref="head">
@@ -1491,7 +1511,7 @@ defineExpose({ selection, activeCell })
               :measure="measure"
               :columns="model.cells.value"
               :index="item.index"
-              :row-index="rowIndexes[item.index] ?? 2"
+              :row-index="rowIndexes[item.index] ?? 1"
               :selected="selectedOf(item.entry.id)"
               :selectable="props.selectable"
               :focusable="tabStopId === item.entry.id && activeHeader === null"

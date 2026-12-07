@@ -10,7 +10,7 @@ test.use({ plantUnfinishedSave: true })
 test.describe('[CAP-WS-RECOVER-FIRST] the boot undoes an interrupted save, then opens', () => {
   test('the notice names the workspace and the shell is active', async ({ page }) => {
     await page.goto('/accounts')
-    await expect(page.getByRole('navigation', { name: 'Main' }).getByRole('link')).toHaveCount(8)
+    await expect(page.getByRole('navigation', { name: 'Main' }).getByRole('link')).toHaveCount(9)
     const notice = page.getByRole('status').filter({ hasText: 'Finzytrack undid an interrupted save in workspace.' })
     await expect(notice).toHaveCount(1)
     await checkA11y(page)

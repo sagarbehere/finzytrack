@@ -9,6 +9,9 @@
 // then the page's own items (the `end` slot: "Showing 100 of 4,213"). Every control is a Tab stop before the table
 // (INV-33). After a chip's ×, focus goes to the next chip's ×, else "+ Filter". It draws `useFilters`' values and asks
 // it for every change; the URL and the read follow after its pause. User text in a chip is drawn as text.
+// S0252 (the Activity page): `search: false` leaves the text field out (Activity has no free-text filter, S-U2 B.8), and
+// the `fields` slot, after the account field, holds a page's own choice fields (Who ▾, Reviewed ▾); `/` then focuses the
+// bar's first control.
 import { Search, X } from '@lucide/vue'
 import { computed, nextTick, ref, useId } from 'vue'
 
@@ -20,16 +23,23 @@ import type { BarValues, MenuEntry } from './types'
 import PeriodControl from './PeriodControl.vue'
 import type { UseFilters } from './useFilters'
 
-const props = defineProps<{
-  filters: UseFilters<Vs>
-  label?: string
-  /** The choices of the forms whose choices the page gives (`pageChoices`), by field id. */
-  choices?: Readonly<Record<string, readonly MenuChoice[]>>
-}>()
+const props = withDefaults(
+  defineProps<{
+    filters: UseFilters<Vs>
+    label?: string
+    /** The free-text field is drawn (S0252: Activity has none). */
+    search?: boolean
+    /** The choices of the forms whose choices the page gives (`pageChoices`), by field id. */
+    choices?: Readonly<Record<string, readonly MenuChoice[]>>
+  }>(),
+  { label: 'Filters', search: true, choices: () => ({}) },
+)
 const emit = defineEmits<{ submit: [] }>()
 defineSlots<{
   /** The account field; `focusChip(id)` puts focus on that chip's × once it is drawn. */
   account?: (scope: { focusChip: (id: string) => void }) => unknown
+  /** A page's own choice fields, after the account field (S0252). */
+  fields?: () => unknown
   end?: () => unknown
 }>()
 
@@ -46,7 +56,7 @@ const entries = computed((): MenuEntry[] =>
     const menu = f.menu
     if (menu === undefined) return []
     if (!menu.inputs.some((i) => i.pageChoices === true)) return [{ id: f.id, menu }]
-    const given = props.choices?.[f.id] ?? []
+    const given = props.choices[f.id] ?? []
     // a form whose choices the page gives is offered only while there are some (the ledger's kinds once read)
     if (given.length === 0) return []
     const inputs = menu.inputs.map((i) => (i.pageChoices === true ? { ...i, choices: given } : i))
@@ -54,6 +64,7 @@ const entries = computed((): MenuEntry[] =>
   }),
 )
 const text = ref<HTMLInputElement | null>(null)
+const bar = ref<HTMLElement | null>(null)
 
 /** Asks the filters for a change of the bar's own fields or a chip's. The cast is the generic's: vue-tsc needs it,
  * while the lint, which reads this component's `Vs` as unconstrained, calls it unnecessary. */
@@ -88,16 +99,20 @@ function focusChip(id: string): void {
   })
 }
 
-/** Puts focus in the text field (the page's `/`). */
+/** Puts focus in the text field (the page's `/`); without one, on the bar's first control (S0252). */
 function focusText(): void {
-  text.value?.focus()
-  text.value?.select()
+  if (text.value === null) {
+    bar.value?.querySelector<HTMLElement>('button:not([disabled]), input:not([disabled])')?.focus()
+    return
+  }
+  text.value.focus()
+  text.value.select()
 }
 defineExpose({ focusText })
 </script>
 
 <template>
-  <div role="search" :aria-label="props.label ?? 'Filters'" class="flex flex-wrap items-center gap-2">
+  <div ref="bar" role="search" :aria-label="props.label" class="flex flex-wrap items-center gap-2">
     <span
       v-if="fromChip !== null"
       class="bg-chip text-chip-foreground inline-flex items-center gap-1 rounded-full py-0.5 pr-0.5 pl-2.75 text-[13px] font-medium"
@@ -113,7 +128,7 @@ defineExpose({ focusText })
       /></IconButton>
     </span>
     <PeriodControl :period="values.period" :today="props.filters.today()" @change="onPeriod" />
-    <div class="relative w-70 max-w-full">
+    <div v-if="props.search" class="relative w-70 max-w-full">
       <Search
         aria-hidden="true"
         class="text-muted-foreground pointer-events-none absolute top-1/2 left-2.5 size-4 -translate-y-1/2"
@@ -139,6 +154,7 @@ defineExpose({ focusText })
       >
     </div>
     <slot name="account" v-bind="{ focusChip }" />
+    <slot name="fields" />
     <span
       v-for="c in chips"
       :key="c.id"

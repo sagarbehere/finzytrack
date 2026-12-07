@@ -4790,6 +4790,24 @@ code = ["backend/src/app/changes/operations.py", "backend/src/app/changes/activi
 tests = ["backend/tests/changes/test_mark_reviewed_operation.py", "backend/tests/platform/test_trail_marks.py"]
 
 [[capability]]
+id = "CAP-ACT-PAGE"
+area = "AI assistant"
+capability = "Activity: every change Finzytrack saved, newest first, found by period, account (or a branch), who made it, whether it was reviewed or broke a reconciled balance; outside changes between them; the way back when a change record is damaged"
+v04 = "new"
+v04_note = "S-U2 (design/specs/verticals/S-U2-changes-activity.md, Part A \"The Activity page\"; owner's picks 2026-12-06). **S0252 (U2-5):** the page at `/w/:ws/activity` (sidebar, ⌘7, page search) over `changes.list`: the shared period control (default All; days to the trail's instants in the computer's zone), account with sub-accounts, Who (You, AI Assistant, the names the trail holds), Reviewed, \"Breaks a reconciled balance\", a link's entry; outside-change rows with their files on Enter; the set-aside line; every state, with \"Set aside damaged records…\" asking first; two-line cards under 640 px; a new ledger version reads only the first page, after a 1 s pause. Looks right and the band (U2-7), a change's page (U2-6) and Undo (U2-10) follow."
+status = "partial"
+milestone = "M2"
+release_blocking = "yes"
+writes = "none"
+doc = "—"
+legacy_entry = "—"
+demo = "no"
+backlog = ["BL-0430", "BL-0440", "BL-0441", "BL-0442"]
+adrs = ["ADR-0073", "ADR-0018", "ADR-0035"]
+code = ["frontend/src/features/activity/ActivityPage.vue", "frontend/src/features/activity/activityFilters.ts", "frontend/src/app/ledgerVersions.ts"]
+tests = ["frontend/tests/unit/features/activity/activityPage.test.ts", "frontend/e2e/activity.spec.ts", "frontend/e2e/gallery/activity.spec.ts"]
+
+[[capability]]
 id = "CAP-AI-LEDGER-WRITES"
 area = "AI assistant"
 capability = "AI ledger proposals: create/update an account, recategorize, reconcile"
