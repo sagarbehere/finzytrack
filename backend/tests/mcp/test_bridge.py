@@ -23,6 +23,7 @@ import socket
 import subprocess
 import sys
 import threading
+import time
 from collections.abc import Callable, Iterator
 from dataclasses import dataclass, field
 from decimal import Decimal
@@ -679,6 +680,147 @@ def test_a_proved_app_that_falls_silent_did_not_answer(
     assert tool_text(answer) == NO_ANSWER
 
 
+# -- S0260 (BL-0425; S0248's fresh round, the verifier's V2-3 = the security red team's F2, `drip.py` and
+# `repro_trickle.py` rebuilt): the hello phase has one overall deadline ----------------------------------------------
+
+
+def test_the_hello_deadline_is_the_silence() -> None:
+    """The hello does no work, so a peer that drips its answer is held as long as a silent one, and no longer."""
+    from app.mcp.signing import SILENCE
+
+    assert bridge.HELLO_DEADLINE == SILENCE
+
+
+def test_a_peer_that_drips_the_hello_holds_no_slot_past_the_deadline(
+    folder: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A stranger on the port answers every hello one byte at a time, each byte well inside `SILENCE`, for far
+    longer than the deadline (both shortened here). Each request is "not running" once the hello's deadline has
+    passed, so the bridge's 16 slots are never held: sixteen requests and two more end within about two deadlines.
+    Before S0260 each read's silence was the only bound, so each slot was held for the whole drip."""
+    monkeypatch.setattr(bridge, "SILENCE", 0.5)
+    monkeypatch.setattr(bridge, "HELLO_DEADLINE", 1.0)
+    drip_for = 8.0  # the drip's own end, far past the deadline (a hang bound for the base's run, not a budget)
+    stop = threading.Event()
+    dripping: list[threading.Thread] = []
+
+    def drip(conn: socket.socket) -> None:
+        with conn:
+            conn.settimeout(drip_for)
+            seen = b""
+            while b"\r\n\r\n" not in seen:  # the hello's headers
+                part = conn.recv(4096)
+                if not part:
+                    return
+                seen += part
+            began = time.monotonic()
+            status = b"HTTP/1.1 200 OK\r\n" + b"X-Pad: " + b"z" * 1000
+            for byte in status:
+                if stop.is_set() or time.monotonic() - began > drip_for:
+                    return
+                try:
+                    conn.sendall(bytes([byte]))
+                except OSError:  # the bridge gave up and closed
+                    return
+                stop.wait(0.1)
+
+    with socket.socket() as listener:
+        listener.bind(("127.0.0.1", 0))
+        listener.listen(64)
+        listener.settimeout(0.2)
+
+        def accept() -> None:
+            while not stop.is_set():
+                try:
+                    conn, _ = listener.accept()
+                except OSError:
+                    continue
+                worker = threading.Thread(target=drip, args=(conn,), daemon=True)
+                worker.start()
+                dripping.append(worker)
+
+        taker = threading.Thread(target=accept, daemon=True)
+        taker.start()
+        write_run(folder, int(listener.getsockname()[1]))
+        count = bridge.MAX_IN_FLIGHT + 2
+        began = time.monotonic()
+        answers = run_bridge(folder, *(rpc(i, "tools/call", {"name": "x"}) for i in range(count)))
+        took = time.monotonic() - began
+        stop.set()
+        taker.join(WAIT)
+        for worker in dripping:
+            worker.join(WAIT)
+    assert sorted(a["id"] for a in answers) == list(range(count))
+    assert {tool_text(a) for a in answers} == {NOT_RUNNING}
+    assert took < drip_for * 0.75, f"the drip held the bridge {took:.1f} s; its deadline is 1 s (two rounds: ~2 s)"
+
+
+def deadline_pair(deadline: float | None, silence: float) -> tuple[socket.socket, socket.socket]:
+    """A connected pair whose first end is the bridge's deadline socket (`bridge.DeadlineSocket`)."""
+    ours, theirs = socket.socketpair()
+    held = bridge.DeadlineSocket(ours.family, ours.type, ours.proto, fileno=ours.detach())
+    held.silence = silence
+    held.deadline = None if deadline is None else time.monotonic() + deadline
+    return held, theirs
+
+
+def test_a_read_before_the_proof_waits_no_later_than_the_deadline_however_long_the_silence() -> None:
+    """Each read waits at most the time left to the deadline, not a whole `SILENCE`: a peer that sends a byte just
+    before each silence ends is still cut off at the deadline."""
+    held, theirs = deadline_pair(0.3, silence=30.0)
+    with held, theirs:
+        theirs.sendall(b"a")
+        assert held.recv(1) == b"a"  # a byte inside the deadline is read
+        began = time.monotonic()
+        with pytest.raises(TimeoutError):
+            held.recv(1)
+        assert time.monotonic() - began < 10.0  # the deadline (0.3 s), never the silence (30 s); slack for load
+        theirs.sendall(b"b")
+        with pytest.raises(TimeoutError):  # past it, a byte that is there is not read
+            held.recv(1)
+
+
+def test_after_the_proof_each_read_waits_the_silence_and_no_deadline() -> None:
+    held, theirs = deadline_pair(None, silence=0.3)
+    with held, theirs:
+        threading.Timer(0.2, lambda: theirs.sendall(b"a")).start()
+        assert held.recv(1) == b"a"
+        threading.Timer(0.2, lambda: theirs.sendall(b"b")).start()
+        assert held.recv(1) == b"b"  # 0.4 s in all, past no deadline
+        with pytest.raises(TimeoutError):
+            held.recv(1)
+
+
+def test_a_hello_answered_within_the_deadline_still_proves(
+    app: FakeApp, folder: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A slow honest app near the deadline (`@regression-guard`: passes on the base, which had no deadline): a hello
+    answered at 60 % of it proves, and the call goes on."""
+    monkeypatch.setattr(bridge, "SILENCE", 1.0)
+    monkeypatch.setattr(bridge, "HELLO_DEADLINE", 1.0)
+
+    def slow() -> None:
+        threading.Event().wait(0.6)
+
+    app.on_hello = slow
+    write_run(folder, app.start())
+    (answer,) = run_bridge(folder, rpc(1, "ping"))
+    assert answer == {"jsonrpc": "2.0", "id": 1, "result": {"echo": "ping"}}
+
+
+def test_a_proved_app_that_beats_past_the_hello_deadline_is_waited_for(
+    app: FakeApp, folder: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The deadline is the hello's only (`@regression-guard`: passes on the base): once the app has proved itself, its
+    work may run past it, beating, and the bridge waits."""
+    monkeypatch.setattr(bridge, "SILENCE", 0.6)
+    monkeypatch.setattr(bridge, "HELLO_DEADLINE", 0.5)
+    app.beats, app.beat = 8, 0.2  # 1.6 s of work: three deadlines
+    write_run(folder, app.start())
+    (answer,) = run_bridge(folder, rpc(1, "ping"))
+    assert answer == {"jsonrpc": "2.0", "id": 1, "result": {"echo": "ping"}}
+
+
 @pytest.mark.parametrize(
     "fields",
     [
@@ -937,7 +1079,8 @@ def test_the_bridge_never_starts_a_process() -> None:
     assert "os.exec" not in source
     assert "startfile" not in source
     assert imported <= {"__future__", "app", "argparse", "contextlib", "ctypes", "decimal", "http", "json", "os", "re",
-                        "stat", "sys", "threading", "typing", "collections", "dataclasses", "pathlib"}  # fmt: skip
+                        "stat", "sys", "threading", "typing", "collections", "dataclasses", "pathlib",
+                        "socket", "time"}  # fmt: skip
 
 
 def test_the_module_runs_as_the_command_and_refuses_a_missing_argument(tmp_path: Path) -> None:

@@ -18,8 +18,9 @@ signs with it (HMAC-SHA256), and nothing is sent to a peer until it has proved t
    challenge. No request body, no client name and no token reach it.
 2. **Call.** On the same connection the bridge sends `X-FT-Agent-Step: call`, `b`, `c`, the body, and
    `call_signature(token, b, c, body)`. The gate admits it only if `c` is a challenge it issued for `b` and has not
-   used yet (it is used up at once: **replay** of a call is refused, since its challenge exists once; no clock is
-   needed) and the signature matches. The app's answer is streamed: a space every `HEARTBEAT` seconds while the
+   used yet (it is used up at once, from the headers, before any byte of the body is read, S0260: **replay** of a
+   call is refused, since its challenge exists once; no clock is needed; a caller without the token makes the app
+   read no body) and the signature matches. The app's answer is streamed: a space every `HEARTBEAT` seconds while the
    work runs (JSON whitespace), then the answer's bytes, a line break and `answer_signature(token, b, c, answer)`.
    The bridge passes the answer to the agent only when that signature matches (`open_answer`); `b` and `c` are fresh
    for this call, so an old answer cannot be played back.
@@ -27,7 +28,8 @@ signs with it (HMAC-SHA256), and nothing is sent to a peer until it has proved t
 Every comparison is `hmac.compare_digest`. The token is in no header, no body and no log line (INV-23).
 
 **What bounds a wait** (the owner's rule: no fixed time budget on work): the hello is answered by the gate at once,
-without work, so the bridge waits for it at most `SILENCE`; after it, the bridge gives up only on a peer that has been
+without work, so the bridge waits for the whole hello phase at most `SILENCE` (one deadline, however a peer paces
+its bytes: `app.mcp.bridge.HELLO_DEADLINE`, S0260); after it, the bridge gives up only on a peer that has been
 silent for `SILENCE` (three heartbeats), however long the work itself takes. Both bound a silent or hung peer, never
 the app's work.
 

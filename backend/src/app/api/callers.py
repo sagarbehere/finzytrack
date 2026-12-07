@@ -11,8 +11,9 @@ method or path:
 
 1. exactly one `Host` header, byte for byte `127.0.0.1:<port>` or `localhost:<port>` for the port this sidecar bound;
 2. exactly one `X-FT-Token` header, equal to the launch's token (compared in constant time);
-3. the body: a declared `Content-Length` over `MAX_BODY_BYTES` is refused without reading; otherwise the body is read
-   up to the limit (one that grows past it is refused) and handed to the app as it came.
+3. the body (for an agent's call, after its challenge, below): a declared `Content-Length` over `MAX_BODY_BYTES` is
+   refused without reading; otherwise the body is read up to the limit (one that grows past it is refused) and
+   handed to the app as it came.
 
 A failed 1 or 2 answers `CALLER_NOT_ALLOWED` (one code, so the caller learns nothing it did not send), a failed 3
 `REQUEST_TOO_LARGE`; neither is logged (a hostile page could fill the log; the shell sees its own refusals) and both
@@ -36,10 +37,13 @@ fallback), an `Origin` header (only a browser adds one, S0232 round 1), or no ag
 - **hello** (`X-FT-Agent-Step: hello`, one nonce, one signature, an empty body): when the signature holds, the gate
   itself answers 200 at once with a fresh challenge and its proof (`Challenges.issue`, `proof_signature`); nothing
   reaches the app;
-- **call** (`X-FT-Agent-Step: call`, the nonce, the challenge, the signature over the body): the body is read (within
-  `MAX_BODY_BYTES`), the signature checked in constant time, and the challenge used up (`Challenges.use`: issued for
-  this nonce and not used before, so a call is never replayed); then the request goes on as the agent, with its nonce
-  and challenge in the scope (`AGENT_EXCHANGE_KEY`), which the MCP route signs its answer with.
+- **call** (`X-FT-Agent-Step: call`, the nonce, the challenge, the signature over the body): first, from the headers
+  alone, the challenge is used up (`Callers.claim`, `Challenges.use`: issued for this nonce and not used before, so a
+  call is never replayed); a call whose challenge is not live for its nonce is refused before any byte of its body is
+  read (S0260, BL-0425: only a caller that signed a hello with the token can make the app read a body, INV-10). Then
+  the body is read (within `MAX_BODY_BYTES`) and its signature checked in constant time (a wrong one has still used
+  the challenge up: the bridge makes a fresh hello for every request); then the request goes on as the agent, with
+  its nonce and challenge in the scope (`AGENT_EXCHANGE_KEY`), which the MCP route signs its answer with.
 Every failure is `CALLER_NOT_ALLOWED`, the same text. The agent token's signatures are good on `POST /mcp` only: any
 other method or path takes the window's shell token as before. The caller the gate admitted is put in the request's
 ASGI scope (`CALLER_KEY`: `window` or `agent`), so the MCP route can check it again. The `Host` check is the same for
@@ -116,6 +120,15 @@ type Seen = Literal["window", "hello", "call"]
 
 
 @dataclass(frozen=True, slots=True)
+class Claim:
+    """A call whose challenge the gate has used up for it (`Callers.claim`), its body not read yet."""
+
+    nonce: str
+    challenge: str
+    signature: str = field(repr=False)
+
+
+@dataclass(frozen=True, slots=True)
 class Callers:
     """The callers the gate admits: the `Host` values, the shell token and the agent token (empty: no agent), and the
     agent exchange's challenges. Its `repr` never shows a token."""
@@ -167,19 +180,21 @@ class Callers:
         challenge = self.challenges.issue(nonce)
         return challenge, proof_signature(self.agent_token, nonce, challenge)
 
-    def call(self, headers: list[tuple[bytes, bytes]], body: bytes) -> tuple[str, str] | None:
-        """A signed call's `(nonce, challenge)` when its signature holds and its challenge is used up now; else None."""
+    def claim(self, headers: list[tuple[bytes, bytes]]) -> Claim | None:
+        """A call's claim when its challenge was issued for its nonce and not used: used up now, from the headers
+        alone, before any byte of its body is read (S0260, BL-0425); else None. Using it here, not after the body,
+        makes the check and the use one step: two calls that name one challenge never both read a body."""
         named = _exchange_headers(headers)
         if named is None or named.get(STEP_HEADER) != "call" or frozenset(named) != _CALL:
             return None
-        nonce, challenge, signature = named[NONCE_HEADER], named[CHALLENGE_HEADER], named[SIGNATURE_HEADER]
-        if not valid_nonce(nonce) or not valid_nonce(challenge):
+        nonce, challenge = named[NONCE_HEADER], named[CHALLENGE_HEADER]
+        if not self.challenges.use(challenge, nonce):  # only a well-formed challenge for a well-formed nonce is issued
             return None
-        if not _same(signature, call_signature(self.agent_token, nonce, challenge, body)):
-            return None
-        if not self.challenges.use(challenge, nonce):
-            return None
-        return nonce, challenge
+        return Claim(nonce, challenge, named[SIGNATURE_HEADER])
+
+    def call(self, claim: Claim, body: bytes) -> bool:
+        """Whether a claimed call's signature over its body holds."""
+        return _same(claim.signature, call_signature(self.agent_token, claim.nonce, claim.challenge, body))
 
     def answer_signature(self, nonce: str, challenge: str, answer: bytes) -> str:
         """The signature of an admitted call's answer (`app.api.mcp_route`)."""
@@ -305,6 +320,12 @@ class CallerGate:
             else:
                 await _proved(answered, send)
             return
+        claimed: Claim | None = None
+        if seen == "call":  # its challenge, from the headers alone: no body is read for a caller without the token
+            claimed = self.callers.claim(headers)
+            if claimed is None:
+                await _refuse(ErrorCode.CALLER_NOT_ALLOWED, send)
+                return
         declared = _declared_length(headers)
         if declared is not None and declared > self.max_body_bytes:
             await _refuse(ErrorCode.REQUEST_TOO_LARGE, send)
@@ -314,14 +335,13 @@ class CallerGate:
         except _TooLarge:
             await _refuse(ErrorCode.REQUEST_TOO_LARGE, send)
             return
-        if seen == "call":
+        if claimed is not None:
             bytes_in = b"".join(m.get("body", b"") for m in body if m["type"] == "http.request")
-            exchange = self.callers.call(headers, bytes_in)
-            if exchange is None:
+            if not self.callers.call(claimed, bytes_in):
                 await _refuse(ErrorCode.CALLER_NOT_ALLOWED, send)
                 return
             scope[CALLER_KEY] = "agent"
-            scope[AGENT_EXCHANGE_KEY] = exchange
+            scope[AGENT_EXCHANGE_KEY] = (claimed.nonce, claimed.challenge)
         else:
             scope[CALLER_KEY] = "window"
 

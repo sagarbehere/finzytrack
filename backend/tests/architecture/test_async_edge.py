@@ -87,9 +87,11 @@ REVIEWED: dict[tuple[str, str], str] = {
     ("app.api.callers:CallerGate.__call__", "self.callers.hello"): (
         "an HMAC of a 43-character nonce and one challenge issued under a lock held for a dict insert (microseconds)"
     ),
+    ("app.api.callers:CallerGate.__call__", "self.callers.claim"): (
+        "S0260: one challenge used up under a lock held for a dict read and delete, from the headers (memory)"
+    ),
     ("app.api.callers:CallerGate.__call__", "self.callers.call"): (
-        "an HMAC over the SHA-256 of the body (at most 1 MiB, the gate's cap: about half a millisecond) and one "
-        "challenge used up under a lock held for a dict read and delete"
+        "an HMAC over the SHA-256 of the body (at most 1 MiB, the gate's cap: about half a millisecond)"
     ),
     ("app.api.callers:_proved", "CHALLENGE_HEADER.lower"): MEMORY,
     ("app.api.callers:_proved", "CHALLENGE_HEADER.lower().encode"): MEMORY,
