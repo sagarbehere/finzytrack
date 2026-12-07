@@ -715,10 +715,13 @@ def test_a_mark_by_ids_naming_a_change_not_in_the_trail_marks_nothing() -> None:
 
 
 @pytest.mark.cap("CAP-ACT-REVIEWED")
-def test_a_change_already_reviewed_is_counted_and_never_made_again() -> None:
-    """The window applied it (the person pressed Save), or its marker is a file: reviewed by §3.2's rule."""
+def test_only_a_change_reviewed_by_rule_is_counted_without_a_create() -> None:
+    """The window applied it (the person pressed Save): reviewed by §3.2's rule whatever its marker. A change whose
+    marker the scan saw is sent to the create, which finds the file there (never the scan's word: fix round 2)."""
     listed = [*agents(1), *agents(2, marker=True), change(3, files=((MAIN, 2, 3),)), *agents(4, marker=None)]
-    assert mark_named(listed, (cid(1), cid(2), cid(3), cid(4))) == Marking((cid(1), cid(4)), (cid(2), cid(3)), 0)
+    # fix round 2 (RT2-F1): a marker the scan saw goes to the create, which counts it from the disk; only the
+    # window's own save is counted by rule
+    assert mark_named(listed, (cid(1), cid(2), cid(3), cid(4))) == Marking((cid(1), cid(2), cid(4)), (cid(3),), 0)
 
 
 @pytest.mark.cap("CAP-ACT-REVIEWED")
@@ -786,10 +789,10 @@ def test_mark_all_never_marks_an_outside_row_and_counts_the_window_changes_as_re
 @pytest.mark.cap("CAP-ACT-REVIEWED")
 def test_a_flagged_change_already_reviewed_is_never_told_left_for_review() -> None:
     """Round 1, verifier F1: "2 that broke a reconciled balance were left: review each one." counts only changes not
-    yet reviewed; a flagged change the window saved, or one marked before, is reviewed now (handed on to be counted)."""
+    yet reviewed; a flagged change the window saved is counted by rule, one marked before goes to the create."""
     listed = [
         flagged_change(1, 1),  # the window saved it ("Save anyway"): reviewed by rule
         flagged_change(2, 1, proposer=CLAUDE, applier=CLAUDE, marker=True),  # an agent's, marked before
         flagged_change(3, 1, proposer=CLAUDE, applier=CLAUDE),  # an agent's, not reviewed: the only one left
     ]
-    assert mark_through(listed, cid(3), Filters(), skip_flagged=True) == Marking((), (cid(2), cid(1)), 1)
+    assert mark_through(listed, cid(3), Filters(), skip_flagged=True) == Marking((cid(2),), (cid(1),), 1)

@@ -4693,13 +4693,20 @@
             "title": "Account"
           },
           "account_match": {
-            "default": "exact",
-            "enum": [
-              "exact",
-              "subtree"
+            "anyOf": [
+              {
+                "enum": [
+                  "exact",
+                  "subtree"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
             ],
-            "title": "Account Match",
-            "type": "string"
+            "description": "With through and account: exact (null) or subtree, as the list's.",
+            "title": "Account Match"
           },
           "change_ids": {
             "anyOf": [
@@ -4794,10 +4801,16 @@
             "title": "Since"
           },
           "skip_flagged": {
-            "default": true,
-            "description": "With through: leave the changes that broke a reconciled balance (true unless false is sent).",
-            "title": "Skip Flagged",
-            "type": "boolean"
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "With through: leave the changes that broke a reconciled balance (null: true). JSON true or false.",
+            "title": "Skip Flagged"
           },
           "through": {
             "anyOf": [
@@ -10200,20 +10213,6 @@
           },
           {
             "in": "query",
-            "name": "account_match",
-            "required": false,
-            "schema": {
-              "default": "exact",
-              "enum": [
-                "exact",
-                "subtree"
-              ],
-              "title": "Account Match",
-              "type": "string"
-            }
-          },
-          {
-            "in": "query",
             "name": "since",
             "required": false,
             "schema": {
@@ -10332,6 +10331,20 @@
                 }
               ],
               "title": "Flagged"
+            }
+          },
+          {
+            "in": "query",
+            "name": "account_match",
+            "required": false,
+            "schema": {
+              "default": "exact",
+              "enum": [
+                "exact",
+                "subtree"
+              ],
+              "title": "Account Match",
+              "type": "string"
             }
           }
         ],

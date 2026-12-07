@@ -56,18 +56,19 @@ whole a moment before, under the same lock, and nothing but Finzytrack writes in
 
 **The review markers** (S0254, S-U2 U2-3, T4; `changes.mark_reviewed`, called under the trail's lock): the folder is
 opened as the writer opens it (no folder is made: no trail, no change to mark) and listed once. Only a change whose
-pending record is listed then is answered at all (one the trim deleted since the caller's scan is in neither answer,
-and gets no marker: a marker alone would never be removed; round 1, RT F2: the changes the scan read as reviewed
-already are counted by the same rule, never made again). Each other named change gets `<change_id>.reviewed`, created
-`O_CREAT | O_EXCL | O_NOFOLLOW | O_WRONLY`, mode 0600, empty and closed, with no sync of its own (it holds no byte to
-tear); an existing entry refuses the create, a link included, never followed: a regular file listed under the
-marker's exact name is already reviewed (success, untouched); anything else (a folder, a link, a FIFO, or a name the
-volume folds to it, as `.REVIEWED` where case is ignored: round 1, verifier F2) is "not marked", as is a create the
-system refuses (the batch goes on). The folder is synced once after the batch; when that sync fails, each marker this
-call made is answered as it reads back (a regular file: marked), so the answer is what is on disk when it is given
-(round 1, RT F1: no takeback, which could itself fail or not be durable); a marker a crash then loses, as one lost
-before the sync, only shows its change "Not reviewed" again, the safe direction. No record is opened, moved or
-removed. A folder that cannot be opened for writing or listed raises `TrailUnavailableError`, nothing made.
+pending record is listed then is answered at all (one the trim deleted since the caller's scan is in neither answer, and
+gets no marker: a marker alone would never be removed; round 1, RT F2: the changes reviewed by rule, the window's own
+saves, are counted by the same rule, never made; fix round 2, RT2-F1: a change the scan saw a marker of is sent to the
+create like any other, so it is counted from the marker on disk, never from the scan's word). Each other named change
+gets `<change_id>.reviewed`, created `O_CREAT | O_EXCL | O_NOFOLLOW | O_WRONLY`, mode 0600, empty and closed, with no
+sync of its own (it holds no byte to tear); an existing entry refuses the create, a link included, never followed: a
+regular file listed under the marker's exact name is already reviewed (success, untouched); anything else (a folder, a
+link, a FIFO, or a name the volume folds to it, as `.REVIEWED` where case is ignored: round 1, verifier F2) is "not
+marked", as is a create the system refuses (the batch goes on). The folder is synced once after the batch; when that
+sync fails, each marker this call made is answered as it reads back (a regular file: marked), so the answer is what is
+on disk when it is given (round 1, RT F1: no takeback, which could itself fail or not be durable); a marker a crash then
+loses, as one lost before the sync, only shows its change "Not reviewed" again, the safe direction. No record is opened,
+moved or removed. A folder that cannot be opened for writing or listed raises `TrailUnavailableError`, nothing made.
 
 **Damaged or passing** (round 4, V4-1): a record is damaged when it is not a regular file, is a link (`ELOOP` and its
 kin at the open), is over `MAX_RECORD_BYTES` or does not decode; any other error opening or reading it is a passing one
@@ -690,7 +691,7 @@ class TrailFiles:
                 if change_id in done or not valid_change_id(change_id) or pending_name(change_id) not in names:
                     continue  # asked twice, not a change's name, or the change left the trail since its scan
                 if not make:
-                    done[change_id] = True  # reviewed before (its scan's word) and still in the trail
+                    done[change_id] = True  # reviewed by rule (the window applied it) and still in the trail
                     continue
                 name = marker_name(change_id)
                 outcome = _mark(fs, folder, name, listed=name in names)

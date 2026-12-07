@@ -17,6 +17,9 @@ from __future__ import annotations
 
 import asyncio
 import dataclasses
+import errno
+import os
+import stat
 from collections.abc import Callable
 from pathlib import Path
 from typing import Any, cast, override
@@ -29,10 +32,10 @@ from app.main import REGISTRY
 from app.ops.dispatcher import Dispatcher
 from app.ops.op import Caller
 from app.platform.adapters.app_folder import AppFolder
-from app.platform.adapters.trail_files import TrailFiles, marker_name
+from app.platform.adapters.trail_files import FileCalls, TrailFiles, marker_name
 from app.platform.errors import ErrorCode, error
 from app.platform.plans import PlanCaller
-from app.platform.trail import OutcomeRecord, ReviewMarks
+from app.platform.trail import OutcomeRecord, ReviewMarks, TrailUnavailableError
 from app.workspaces.applies import ChangeMemory, Listed, WorkspaceApplies
 from app.workspaces.containers import WorkspaceContainer
 from app.workspaces.open_record import OpenedLedger
@@ -102,17 +105,36 @@ def test_mark_all_marks_the_filters_changes_up_to_through_and_leaves_the_flagged
     assert rig.applies.marks_asked == [(cid(4), cid(2), cid(1))]  # never 5, applied after the press; never 3
 
 
+def test_mark_all_matches_the_account_exactly_unless_subtree_is_sent(rig: ListRig) -> None:
+    """Fix round 2: `account_match` is null unless sent; null is exact, as the list's default."""
+    assert answer(rig, {"through": cid(5), "account": "Expenses"}) == {"marked": 0, "not_marked": 0, "left_flagged": 0}
+    got = answer(rig, {"through": cid(5), "account": "Expenses:Food"})
+    assert got == {"marked": 5, "not_marked": 0, "left_flagged": 0}
+
+
 def test_mark_all_reads_the_list_with_the_entry_asked(rig: ListRig) -> None:
     """The `entry` filter is told while the trail is read (`Summary.names_entry`), as for the list."""
     answer(rig, {"through": cid(5), "entry": "a" * 64})
     assert rig.applies.entries == ["a" * 64]
 
 
-def test_changes_already_reviewed_are_counted_and_never_asked_again(rig: ListRig) -> None:
-    rig.applies.rows = (agent_change(1, marker=True), agent_change(2))
-    assert answer(rig, {"change_ids": [cid(1), cid(2)]}) == {"marked": 2, "not_marked": 0, "left_flagged": 0}
-    assert rig.applies.marks_asked == [(cid(2),)]
-    assert rig.applies.reviewed_asked == [(cid(1),)]  # counted under the trail's lock (round 1, RT F2)
+def test_a_window_change_is_counted_by_rule_and_a_marked_one_goes_to_the_create(rig: ListRig) -> None:
+    """Round 1 (RT F2) and fix round 2 (RT2-F1): both are counted under the trail's lock, the window's own save by
+    rule, an agent change the scan saw a marker of from the marker on disk (the create finds it)."""
+    rig.applies.rows = (agent_change(1, marker=True), agent_change(2), listed(3, pre=2, post=3))
+    got = answer(rig, {"change_ids": [cid(1), cid(2), cid(3)]})
+    assert got == {"marked": 3, "not_marked": 0, "left_flagged": 0}
+    assert rig.applies.marks_asked == [(cid(1), cid(2))]
+    assert rig.applies.reviewed_asked == [(cid(3),)]
+
+
+def test_the_ids_body_needs_no_field_but_change_ids(rig: ListRig) -> None:
+    """Fix round 2 (V2-F1): the generated client's type makes a defaulted field required; every field but the shape's
+    own is null by default, so the window's ⌥R body is `{change_ids}` and nothing else."""
+    schema = REGISTRY.get(NAME).input.model_json_schema()
+    assert schema.get("required", []) == []
+    assert all(None is f.default for n, f in REGISTRY.get(NAME).input.model_fields.items())
+    assert answer(rig, {"change_ids": [cid(2)]}) == {"marked": 1, "not_marked": 0, "left_flagged": 0}
 
 
 def test_mark_all_leaves_the_flagged_changes_unless_told_otherwise(rig: ListRig) -> None:
@@ -150,6 +172,11 @@ def test_a_trail_the_list_cannot_read_refuses_as_the_list_does(rig: ListRig, cod
         pytest.param({"change_ids": [cid(1)], "reviewed": False}, id="a filter beside ids"),
         pytest.param({"change_ids": [cid(1)], "account_match": "subtree"}, id="a match beside ids"),
         pytest.param({"change_ids": [cid(1)], "skip_flagged": True}, id="skip_flagged beside ids"),
+        pytest.param({"change_ids": [cid(1)], "skip_flagged": False}, id="skip_flagged false beside ids"),
+        pytest.param({"change_ids": [cid(1)], "account_match": "exact"}, id="exact beside ids"),
+        pytest.param({"through": cid(1), "skip_flagged": "false"}, id="skip_flagged as text"),
+        pytest.param({"through": cid(1), "skip_flagged": 0}, id="skip_flagged as a number"),
+        pytest.param({"through": cid(1), "skip_flagged": "no"}, id="skip_flagged as a word"),
         pytest.param({"skip_flagged": True}, id="skip_flagged alone"),
         pytest.param({"change_ids": []}, id="no id"),
         pytest.param({"change_ids": [cid(1)] * 1001}, id="over 1000"),
@@ -248,6 +275,35 @@ def test_a_change_saved_between_the_scan_and_the_marks_is_never_marked(rig: List
     folder = real_trail(rig, tmp_path, 1, 2, between=save)
     assert answer(rig, {"through": cid(2), "reviewed": False}) == {"marked": 2, "not_marked": 0, "left_flagged": 0}
     assert not (folder / marker_name(cid(3))).exists()
+
+
+def test_a_trim_that_failed_part_way_never_leaves_a_change_told_marked_but_listed_not_reviewed(
+    rig: ListRig, tmp_path: Path
+) -> None:
+    """Fix round 2 (RT2-F1): the session's first save trims change 1 under the lock; its outcome and marker go, the
+    folder's sync fails, so its pending record stays and the trim stops (logged; the save goes on). The scan had seen
+    1's marker; the mark must not count it from that. Must-not-pass: `marked` for 1 while the list says "Not
+    reviewed"."""
+
+    def partial_trim(real: WorkspaceApplies) -> None:
+        plain = FileCalls()
+
+        def sync(fd: int) -> None:
+            if stat.S_ISDIR(os.fstat(fd).st_mode):
+                raise OSError(errno.EIO, "injected")
+            plain.sync(fd)  # pragma: no cover (no file is synced)
+
+        files = cast("TrailFiles", real.trail)
+        with real.memory.records(), pytest.raises(TrailUnavailableError):
+            dataclasses.replace(files, calls=dataclasses.replace(plain, sync=sync)).trim(K, (cid(1),))
+
+    folder = real_trail(rig, tmp_path, 1, 2, between=partial_trim)
+    (folder / marker_name(cid(1))).write_bytes(b"")
+    got = answer(rig, {"through": cid(2)})
+    r = client(create_app(lambda: rig.container)).get(f"/api/w/{K}/ops/changes.list")
+    now = {row["id"]: row["change"]["reviewed"] for row in body(r)["data"]["items"] if row["change"] is not None}
+    assert got == {"marked": 2, "not_marked": 0, "left_flagged": 0}  # 1's marker made again: the list agrees
+    assert now == {cid(2): True, cid(1): True}
 
 
 def test_a_change_trimmed_between_the_scan_and_the_marks_is_counted_neither_way(rig: ListRig, tmp_path: Path) -> None:

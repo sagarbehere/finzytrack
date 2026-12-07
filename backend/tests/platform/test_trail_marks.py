@@ -386,3 +386,16 @@ def test_the_scan_reads_a_marker_made_here_as_a_file_of_the_change(app: AppFolde
     (one,) = got
     assert isinstance(one, ScannedChange)
     assert (one.change_id, one.reviewed) == (cid(1), True)
+
+
+def test_a_change_whose_marker_a_failed_trim_took_is_marked_again_from_the_disk(app: AppFolder) -> None:
+    """Fix round 2 (RT2-F1): a trim that fails part way (outcome and marker gone, the folder's sync failed, the
+    pending record left) leaves a change whose marker the caller's scan had seen; it is sent to the create, which
+    makes the marker again, so the answer and the list agree."""
+    trail = saved(app, 1)
+    (activity(app) / marker_name(cid(1))).write_bytes(b"")
+    with pytest.raises(TrailUnavailableError):
+        dataclasses.replace(trail, calls=failing_sync()).trim(KEY, (cid(1),))
+    assert reviewed(trail) == {cid(1): False}
+    assert trail.mark_reviewed(KEY, (cid(1),)) == ReviewMarks((cid(1),), ())
+    assert reviewed(trail) == {cid(1): True}

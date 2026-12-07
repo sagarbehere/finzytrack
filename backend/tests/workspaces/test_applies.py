@@ -2021,10 +2021,9 @@ def test_the_marks_wait_for_a_save_job_holding_the_trails_lock(rig: ApplyRig) ->
 
 
 @pytest.mark.cap("CAP-ACT-REVIEWED")
-@pytest.mark.cap("CAP-ACT-REVIEWED")
 def test_the_changes_reviewed_already_are_counted_under_the_lock_too(rig: ApplyRig) -> None:
-    """Round 1 (RT F2): a change reviewed already is counted by the locked step, so one the trim removed since the
-    scan is never counted "marked"."""
+    """Round 1 (RT F2): a change reviewed by rule (the window's own save) is counted by the locked step, so one the
+    trim removed since the scan is never counted "marked"."""
     trail = FakeTrail(rig)
     applies = dataclasses.replace(rig.applies, trail=trail)
     got = applies.mark_reviewed(W1, (), (uuid_like(3),))
@@ -2044,6 +2043,7 @@ def test_the_lists_scan_never_takes_the_trails_lock(rig: ApplyRig) -> None:
     assert done == [()]
 
 
+@pytest.mark.cap("CAP-ACT-REVIEWED")
 def test_nothing_to_make_never_takes_the_lock_or_touches_the_trail(rig: ApplyRig) -> None:
     trail = FakeTrail(rig)
     applies = dataclasses.replace(rig.applies, trail=trail)
@@ -2063,7 +2063,8 @@ def test_a_trail_that_cannot_be_written_answers_every_change_not_marked(rig: App
     trail.marks_fail = True
     applies = dataclasses.replace(rig.applies, trail=trail)
     got = applies.mark_reviewed(W1, (uuid_like(1), uuid_like(2)), (uuid_like(3),))
-    assert got == ReviewMarks((uuid_like(3),), (uuid_like(1), uuid_like(2)))  # the reviewed one as the scan read it
+    # fix round 2 (RT2-F2): the one reviewed by rule cannot be checked, so it is in neither count, never "marked"
+    assert got == ReviewMarks((), (uuid_like(1), uuid_like(2)))
     assert not rig.memory.records().locked()  # released after the failure
 
 

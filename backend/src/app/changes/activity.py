@@ -29,13 +29,14 @@ before the applier's within one change, at most `most` of them, and how many mor
 status or the filters: the window offers these names in its Who filter.
 
 **What a mark selects** (S0254, S-U2 U2-3: B.2 item 3, D1, D2): `mark_named` takes the changes asked by id, each once
-(an id not in the trail: None, nothing marked); `mark_through` takes the changes the list's filters select at or
-before `through`'s place (the key `(seq, change id)`, never the clock), so a change applied after the user pressed
-"Mark all" is never marked unseen; `through` is found in the whole trail, since the row the user saw may have left the
-filter since (another tab marked it); outside rows are never marked; with `skip_flagged` the changes not yet reviewed
-that break a reconciled balance are left and counted (each needs a look of its own, D2; round 1, verifier F1: one
-already reviewed is not "left"). A change already reviewed (`reviewed_of`: the window applied it, or its marker is a
-file) is never made again; it is handed on to be counted under the trail's lock (round 1, RT F2).
+(an id not in the trail: None, nothing marked); `mark_through` takes the changes the list's filters select at or before
+`through`'s place (the key `(seq, change id)`, never the clock), so a change applied after the user pressed "Mark all"
+is never marked unseen; `through` is found in the whole trail, since the row the user saw may have left the filter since
+(another tab marked it); outside rows are never marked; with `skip_flagged` the changes not yet reviewed that break a
+reconciled balance are left and counted (each needs a look of its own, D2; round 1, verifier F1: one already reviewed is
+not "left"). A change the window applied is reviewed by rule (`reviewed_by_rule`) and only handed on to be counted under
+the trail's lock (round 1, RT F2); every other change goes to the create, where a marker already there is found and
+counted "there" from the disk, never from the scan's word (fix round 2, RT2-F1).
 
 **A row's net effect** (S0251; S-U2 T7, D9): `ordered_effect` puts the lines of accounts that have a broken reconciled
 balance first, then by the account's canonical kind (`KINDS`, ADR-0024; a line of no known kind after the five), then
@@ -90,6 +91,7 @@ __all__ = [
     "ordered_effect",
     "outside_id",
     "page",
+    "reviewed_by_rule",
     "reviewed_of",
     "select",
     "timeline",
@@ -188,9 +190,14 @@ def timeline(listed: Iterable[Listed]) -> list[Line]:
 def reviewed_of(c: Listed) -> bool | None:
     """Whether a person has reviewed the change (D1): the window applied it (the person pressed Save), or its review
     marker is there; False when neither; None when the marker cannot be told."""
-    if c.summary.applier.kind == "window" or c.marker is True:
+    if reviewed_by_rule(c) or c.marker is True:
         return True
     return False if c.marker is False else None
+
+
+def reviewed_by_rule(c: Listed) -> bool:
+    """Whether the change is reviewed whatever its marker: the window applied it (the person pressed Save; D1)."""
+    return c.summary.applier.kind == "window"
 
 
 def flagged_of(c: Listed) -> bool:
@@ -281,9 +288,9 @@ def ordered_effect(lines: Iterable[EffectLine], broken: frozenset[str]) -> list[
 
 @dataclass(frozen=True, slots=True)
 class Marking:
-    """What a mark selected (the module's docstring, "What a mark selects"): the changes whose marker is to be made and
-    the changes chosen that are reviewed already, each in the order chosen, and how many flagged changes not yet
-    reviewed `skip_flagged` left."""
+    """What a mark selected (the module's docstring, "What a mark selects"): the changes whose marker is to be made (a
+    marker already there is found by the create), the changes reviewed by rule (the window's own saves), each in the
+    order chosen, and how many flagged changes not yet reviewed `skip_flagged` left."""
 
     create: tuple[str, ...]
     reviewed: tuple[str, ...]
@@ -295,11 +302,13 @@ def _marking(chosen: Iterable[Listed], *, skip_flagged: bool = False) -> Marking
     reviewed: list[str] = []
     left = 0
     for c in chosen:
-        if reviewed_of(c) is True:
+        if reviewed_by_rule(c):
             reviewed.append(c.change_id)
-        elif skip_flagged and flagged_of(c):
+        elif skip_flagged and flagged_of(c) and c.marker is not True:
             left += 1  # round 1, verifier F1: only a change not yet reviewed is "left: review each one"
         else:
+            # fix round 2 (RT2-F1): a change whose marker the scan saw goes to the create too, so the locked step
+            # counts it from the marker on disk ("there"), never from the scan's word
             create.append(c.change_id)
     return Marking(tuple(create), tuple(reviewed), left)
 

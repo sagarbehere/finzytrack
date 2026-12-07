@@ -2186,10 +2186,9 @@ export interface components {
             account?: string | null;
             /**
              * Account Match
-             * @default exact
-             * @enum {string}
+             * @description With through and account: exact (null) or subtree, as the list's.
              */
-            account_match: "exact" | "subtree";
+            account_match?: ("exact" | "subtree") | null;
             /** Change Ids */
             change_ids?: string[] | null;
             /** Client */
@@ -2206,10 +2205,9 @@ export interface components {
             since?: string | null;
             /**
              * Skip Flagged
-             * @description With through: leave the changes that broke a reconciled balance (true unless false is sent).
-             * @default true
+             * @description With through: leave the changes that broke a reconciled balance (null: true). JSON true or false.
              */
-            skip_flagged: boolean;
+            skip_flagged?: boolean | null;
             /** Through */
             through?: string | null;
             /** Until */
@@ -4533,7 +4531,6 @@ export interface operations {
                 cursor?: string | null;
                 limit?: number;
                 account?: string | null;
-                account_match?: "exact" | "subtree";
                 since?: string | null;
                 until?: string | null;
                 client?: string | null;
@@ -4541,6 +4538,7 @@ export interface operations {
                 entry?: string | null;
                 kind?: ("window" | "agent" | "assistant") | null;
                 flagged?: boolean | null;
+                account_match?: "exact" | "subtree";
             };
             header?: never;
             path: {

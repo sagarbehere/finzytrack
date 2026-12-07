@@ -543,17 +543,19 @@ class WorkspaceApplies:
 
     def mark_reviewed(self, key: str, change_ids: tuple[str, ...], reviewed: tuple[str, ...] = ()) -> ReviewMarks:
         """`changes.mark_reviewed`'s write (S0254; the module's docstring, "The review marks"): make the markers of
-        `change_ids`, and count `reviewed` (changes the scan read as reviewed already), under the trail's lock, so no
-        save job numbers, records or trims beside them and a change the trim removed meanwhile is counted in neither
-        answer (round 1, RT F2); an empty call takes no lock. A trail that cannot be written answers every change to
-        make "not marked" and the reviewed ones as the scan read them. Blocking file calls: a worker thread."""
+        `change_ids` (a marker already there is counted from the disk), and count `reviewed` (the window's own saves,
+        reviewed by rule), under the trail's lock, so no save job numbers, records or trims beside them and a change
+        the trim removed meanwhile is counted in neither answer (round 1, RT F2); an empty call takes no lock. A trail
+        that cannot be written answers every change to make "not marked" and the reviewed ones in neither count: their
+        presence cannot be checked, and they need no mark (fix round 2, RT2-F2). Blocking file calls: a worker
+        thread."""
         if not change_ids and not reviewed:
             return ReviewMarks((), ())
         with self.memory.records():
             try:
                 return self.trail.mark_reviewed(key, change_ids, reviewed)
             except TrailUnavailableError:
-                return ReviewMarks(reviewed, change_ids)
+                return ReviewMarks((), change_ids)
 
     def _never_started(self, key: str, plan_id: str, change_id: str, code: str) -> None:
         """The change's queued job ended without starting (a cancel, a switch, the scheduler's close): it ends

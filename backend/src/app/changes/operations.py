@@ -59,21 +59,22 @@
   (the writer refuses one that does not read back). Its moves wait for a save job writing its records (the trail's
   lock).
 
-- **`changes.mark_reviewed`** (S0254, S-U2 U2-3: B.2 item 3, D1, D2, T4; a `stage`, **never offered to an AI
-  caller**, `agents=False`: an agent marking its own change reviewed would hide it from "Not reviewed", INV-13's
-  "findable"): `{change_ids}` (1 to `MAX_MARKS`: ⌥R, the menu, the detail's button) or `{<the list's filters>,
-  through, skip_flagged}` ("Mark all reviewed (N)": the changes the filters select at or before `through`'s place, so
-  a change applied after the press is never marked unseen; `skip_flagged`, true unless false is sent (round 1, RT F3:
-  Mark all never marks a flagged change by default), leaves those not yet reviewed that broke a reconciled balance,
+- **`changes.mark_reviewed`** (S0254, S-U2 U2-3: B.2 item 3, D1, D2, T4; a `stage`, **never offered to an AI caller**,
+  `agents=False`: an agent marking its own change reviewed would hide it from "Not reviewed", INV-13's "findable"):
+  `{change_ids}` (1 to `MAX_MARKS`: ⌥R, the menu, the detail's button) or `{<the list's filters>, through,
+  skip_flagged}` ("Mark all reviewed (N)": the changes the filters select at or before `through`'s place, so a change
+  applied after the press is never marked unseen; `skip_flagged`, JSON `true` or `false`, true unless false is sent
+  (round 1, RT F3: Mark all never marks a flagged change by default; fix round 2: null when not sent, so the generated
+  client's body for ids needs no field but `change_ids`), leaves those not yet reviewed that broke a reconciled balance,
   D2); never both. The changes are chosen from the list's own scan (`ChangeFilters`, `activity.mark_named`,
   `activity.mark_through`), read without the trail's lock and failing closed as the list does (`TRAIL_UNREADABLE`,
   `TRAIL_RECORDS_DAMAGED`); an id not in the trail is `CHANGE_NOT_FOUND`; nothing is marked then. Only the markers'
   creates hold the lock (`WorkspaceApplies.mark_reviewed`), where the changes reviewed already are counted too, so a
   change the trim removed meanwhile is in neither count (round 1, RT F2). It answers `marked` (the changes chosen that
-  are reviewed now: marked by this call, or before it, the window's own applies included), `not_marked` (a review
-  mark that cannot be written or read: a name of another kind, the system's refusal, a folder that cannot be written;
-  never an error, since `TRAIL_UNAVAILABLE`'s text tells a save's outcome) and `left_flagged` (the flagged changes not
-  yet reviewed that were left). One-way (Q3 (a)).
+  are reviewed now: marked by this call, or before it, the window's own applies included), `not_marked` (a review mark
+  that cannot be written or read: a name of another kind, the system's refusal, a folder that cannot be written; never
+  an error, since `TRAIL_UNAVAILABLE`'s text tells a save's outcome) and `left_flagged` (the flagged changes not yet
+  reviewed that were left). One-way (Q3 (a)).
 
 Every operation here names the `ledger_version` of the generation the call pinned at its start (`OpContext.read()`);
 the apply's save is checked against the plan's own generation inside its job.
@@ -82,9 +83,9 @@ the apply's save is checked against the plan's own generation inside its job.
 from __future__ import annotations
 
 from datetime import UTC, datetime
-from typing import Annotated, Any, Final, Literal, Self
+from typing import Annotated, Any, Final, Literal, Self, override
 
-from pydantic import AfterValidator, AwareDatetime, BaseModel, Field, model_validator
+from pydantic import AfterValidator, AwareDatetime, BaseModel, Field, StrictBool, model_validator
 
 from app.changes import activity
 from app.domain.errors import DomainError
@@ -403,7 +404,6 @@ class ChangeFilters(BaseModel, frozen=True, extra="forbid"):
     "Mark all", so a mark selects exactly what the list with the same filters shows."""
 
     account: str | None = Field(default=None, min_length=1, max_length=MAX_FILTER_TEXT)
-    account_match: Literal["exact", "subtree"] = "exact"
     since: Instant | None = None
     until: Instant | None = None
     client: str | None = Field(default=None, min_length=1, max_length=MAX_FILTER_TEXT)
@@ -413,8 +413,8 @@ class ChangeFilters(BaseModel, frozen=True, extra="forbid"):
     flagged: bool | None = None
 
     def filtering(self) -> bool:
-        """Whether any filter is set (`account_match` is a filter's mode, set only beside `account`)."""
-        return self.account_match != "exact" or any(
+        """Whether any filter is set (`account_match`, a filter's mode, is each model's own: fix round 2)."""
+        return any(
             v is not None
             for v in (
                 self.account,
@@ -428,9 +428,19 @@ class ChangeFilters(BaseModel, frozen=True, extra="forbid"):
             )
         )
 
+    def subtree(self) -> bool:
+        """Whether `account` matches the account and every account below it (each model's `account_match`)."""
+        return False
+
 
 class ListChanges(ChangeFilters, PageInput, frozen=True, extra="forbid"):
     """The filters (the module's docstring) and the page."""
+
+    account_match: Literal["exact", "subtree"] = "exact"
+
+    @override
+    def subtree(self) -> bool:
+        return self.account_match == "subtree"
 
 
 class ListedDelta(RecordedDelta, frozen=True, extra="forbid"):
@@ -567,7 +577,7 @@ def _accounts(ctx: OpContext, inp: ChangeFilters, listed: tuple[Listed, ...]) ->
     never a short list (INV-22)."""
     if inp.account is None:
         return None
-    if inp.account_match == "exact":
+    if not inp.subtree():
         return frozenset((inp.account,))
     names = ctx.read().reader.in_subtree(inp.account, [a for c in listed for a in c.summary.accounts])
     if isinstance(names, MirrorUnavailable):
@@ -624,18 +634,33 @@ class MarkReviewed(ChangeFilters, frozen=True, extra="forbid"):
 
     change_ids: list[ChangeId] | None = Field(default=None, min_length=1, max_length=MAX_MARKS)
     through: ChangeId | None = None
-    skip_flagged: bool = Field(
-        default=True,
-        description="With through: leave the changes that broke a reconciled balance (true unless false is sent).",
+    account_match: Literal["exact", "subtree"] | None = Field(
+        default=None, description="With through and account: exact (null) or subtree, as the list's."
     )
+    skip_flagged: StrictBool | None = Field(
+        default=None,
+        description="With through: leave the changes that broke a reconciled balance (null: true). JSON true or false.",
+    )
+
+    @override
+    def subtree(self) -> bool:
+        return self.account_match == "subtree"
+
+    def skips_flagged(self) -> bool:
+        """Mark all leaves the flagged changes unless false is sent (round 1, RT F3)."""
+        return self.skip_flagged is not False
 
     @model_validator(mode="after")
     def _one_shape(self) -> Self:
         if (self.change_ids is None) == (self.through is None):
             msg = "give change_ids, or through with the list's filters"
             raise ValueError(msg)
-        if self.change_ids is not None and (self.filtering() or "skip_flagged" in self.model_fields_set):
-            msg = "the filters and skip_flagged go with through, never with change_ids"
+        # fix round 2 (V2-F1): every field but the shape's own may be null, so a generated client's body for ids
+        # needs none of them; one sent non-null beside ids is refused
+        if self.change_ids is not None and (
+            self.filtering() or self.account_match is not None or self.skip_flagged is not None
+        ):
+            msg = "the filters, account_match and skip_flagged go with through, never with change_ids"
             raise ValueError(msg)
         return self
 
@@ -661,7 +686,7 @@ def _mark(ctx: OpContext, inp: MarkReviewed) -> MarkedReviewed:
         through = inp.through
         if through is None:  # pragma: no cover (the model's rule: one of the two)
             raise error(ErrorCode.INTERNAL)
-        chosen = activity.mark_through(listed, through, _filters(ctx, inp, listed), skip_flagged=inp.skip_flagged)
+        chosen = activity.mark_through(listed, through, _filters(ctx, inp, listed), skip_flagged=inp.skips_flagged())
     if chosen is None:
         raise error(ErrorCode.CHANGE_NOT_FOUND)
     marks = ctx.ws.mark_reviewed(chosen.create, chosen.reviewed)  # counted under the lock (round 1, RT F2)

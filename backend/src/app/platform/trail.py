@@ -369,12 +369,12 @@ class TrailStore(Protocol):
     def mark_reviewed(self, workspace: str, change_ids: tuple[str, ...], reviewed: tuple[str, ...] = ()) -> ReviewMarks:
         """Make each change of `change_ids` its review marker `<change_id>.reviewed`, empty, created once without
         following a link, and sync the folder once after the batch (S0254; S-U2 B.2 item 3, T4); `reviewed` names
-        changes already reviewed (the caller's scan read them so), only counted. Only a change whose pending record is
-        in the folder now is counted or gets a marker (one that left the trail is in neither answer). An existing
-        entry is already reviewed only when it is a regular file listed under the marker's exact name; any other
-        entry, or a create the system refuses, is not marked. A marker made when the folder's sync then fails is
-        answered as read back. Called only under the trail's lock. Raises `TrailUnavailableError` when the folder
-        cannot be opened for writing or listed (nothing made); no record is ever opened, moved or removed."""
+        changes reviewed by rule (the window applied them: no marker needed), only counted. Only a change whose pending
+        record is in the folder now is counted or gets a marker (one that left the trail is in neither answer). An
+        existing entry is already reviewed only when it is a regular file listed under the marker's exact name; any
+        other entry, or a create the system refuses, is not marked. A marker made when the folder's sync then fails is
+        answered as read back. Called only under the trail's lock. Raises `TrailUnavailableError` when the folder cannot
+        be opened for writing or listed (nothing made); no record is ever opened, moved or removed."""
         ...
 
     def trim(self, workspace: str, change_ids: tuple[str, ...]) -> tuple[int, int]:

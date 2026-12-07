@@ -913,15 +913,6 @@
             "default": null,
             "title": "Account"
           },
-          "account_match": {
-            "default": "exact",
-            "enum": [
-              "exact",
-              "subtree"
-            ],
-            "title": "Account Match",
-            "type": "string"
-          },
           "since": {
             "anyOf": [
               {
@@ -1015,6 +1006,15 @@
             ],
             "default": null,
             "title": "Flagged"
+          },
+          "account_match": {
+            "default": "exact",
+            "enum": [
+              "exact",
+              "subtree"
+            ],
+            "title": "Account Match",
+            "type": "string"
           }
         },
         "title": "ListChanges",
@@ -1458,15 +1458,6 @@
             "default": null,
             "title": "Account"
           },
-          "account_match": {
-            "default": "exact",
-            "enum": [
-              "exact",
-              "subtree"
-            ],
-            "title": "Account Match",
-            "type": "string"
-          },
           "since": {
             "anyOf": [
               {
@@ -1592,11 +1583,35 @@
             "default": null,
             "title": "Through"
           },
+          "account_match": {
+            "anyOf": [
+              {
+                "enum": [
+                  "exact",
+                  "subtree"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "description": "With through and account: exact (null) or subtree, as the list's.",
+            "title": "Account Match"
+          },
           "skip_flagged": {
-            "default": true,
-            "description": "With through: leave the changes that broke a reconciled balance (true unless false is sent).",
-            "title": "Skip Flagged",
-            "type": "boolean"
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "description": "With through: leave the changes that broke a reconciled balance (null: true). JSON true or false.",
+            "title": "Skip Flagged"
           }
         },
         "title": "MarkReviewed",
