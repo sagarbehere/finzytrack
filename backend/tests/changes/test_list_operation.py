@@ -789,13 +789,13 @@ def test_s0261_each_change_row_says_whether_it_is_undone_and_by_which_change(rig
         listed(5, pre=4, post=5),
     )
     items = {i["id"]: i["change"] for i in rig.get("changes.list")["data"]["items"]}
-    got = {n: (items[cid(n)]["undone"], items[cid(n)]["undone_by"], items[cid(n)]["undo_spent"]) for n in range(1, 6)}
+    got = {n: (items[cid(n)]["undone"], items[cid(n)]["undone_by"], items[cid(n)]["undo_refused"]) for n in range(1, 6)}
     assert got == {
-        1: (True, cid(2), True),
-        2: (False, None, False),
-        3: (None, cid(4), True),  # round 1: an undo that may have saved spends it (one undo per change)
-        4: (False, None, False),
-        5: (False, None, False),
+        1: (True, cid(2), "undone"),
+        2: (False, None, "an_undo"),  # the owner's scope: an undo cannot be undone
+        3: (None, cid(4), "cannot_tell"),
+        4: (False, None, "not_settled"),
+        5: (False, None, None),
     }
 
 
@@ -814,9 +814,7 @@ def test_s0261_the_tool_says_undone_for_agents_too(rig: ListRig) -> None:
     assert (change["undone"], change["undone_by"]) == (True, cid(2))
 
 
-def test_s0261_r1_a_redone_change_says_its_undo_is_spent(rig: ListRig) -> None:
-    """Round 1 (owner, 2026-12-07: one undo per change; RT-1): undone and redone, so not undone but spent."""
-    rig.applies.rows = (listed(1, pre=0, post=1), undoing(2, 1), undoing(3, 2))
-    items = {i["id"]: i["change"] for i in rig.get("changes.list")["data"]["items"]}
-    assert (items[cid(1)]["undone"], items[cid(1)]["undo_spent"]) == (False, True)
-    assert (items[cid(3)]["undone"], items[cid(3)]["undo_spent"]) == (False, False)
+def test_s0261_scope_a_change_not_applied_is_not_offered_undo(rig: ListRig) -> None:
+    rig.applies.rows = (listed(1, pre=0, post=1, status="not_applied"),)
+    change = rig.get("changes.list")["data"]["items"][0]["change"]
+    assert (change["undone"], change["undo_refused"]) == (False, "not_applied")

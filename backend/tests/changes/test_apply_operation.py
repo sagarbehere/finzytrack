@@ -241,7 +241,7 @@ def test_get_of_a_change_with_no_record_answers_no_contents(rig: ChangesRig) -> 
         "newer": False,
         "undone": False,  # S0261: no record of the trail names it
         "undone_by": None,
-        "undo_spent": False,
+        "undo_refused": "not_applied",
     }
 
 
@@ -529,7 +529,12 @@ def test_s0261_get_says_a_change_is_undone_and_by_which_change(rig: ChangesRig) 
     rig.applies.state = ChangeStatus(CID, "applied", None, pending())
     rig.applies.rows = trail_of((CID, 1, "applied", ()), (UNDO, 2, "applied", (CID,)))
     data = rig.get("changes.get", change_id=CID)["data"]
-    assert (data["status"], data["undone"], data["undone_by"], data["undo_spent"]) == ("applied", True, UNDO, True)
+    assert (data["status"], data["undone"], data["undone_by"], data["undo_refused"]) == (
+        "applied",
+        True,
+        UNDO,
+        "undone",
+    )
     assert rig.applies.scanned == [(K, None)]
 
 
@@ -550,14 +555,24 @@ def test_s0261_get_of_a_change_in_a_trail_that_cannot_be_scanned_cannot_tell_whe
     rig.applies.state = ChangeStatus(CID, "applied", None, pending())
     rig.applies.rows = error(code)
     data = rig.get("changes.get", change_id=CID)["data"]
-    assert (data["status"], data["undone"], data["undone_by"], data["undo_spent"]) == ("applied", None, None, None)
+    assert (data["status"], data["undone"], data["undone_by"], data["undo_refused"]) == (
+        "applied",
+        None,
+        None,
+        "cannot_tell",
+    )
 
 
 def test_s0261_get_of_a_queued_change_no_record_names_is_not_undone(rig: ChangesRig) -> None:
     rig.applies.state = ChangeStatus(CID, "queued", None, None)
     rig.applies.rows = trail_of((UNDO, 1, "applied", ()))
     data = rig.get("changes.get", change_id=CID)["data"]
-    assert (data["status"], data["undone"], data["undone_by"], data["undo_spent"]) == ("queued", False, None, False)
+    assert (data["status"], data["undone"], data["undone_by"], data["undo_refused"]) == (
+        "queued",
+        False,
+        None,
+        "not_settled",
+    )
 
 
 def test_s0261_r1_get_of_a_change_whose_own_records_were_set_aside_cannot_tell_whether_undone(rig: ChangesRig) -> None:
@@ -566,14 +581,34 @@ def test_s0261_r1_get_of_a_change_whose_own_records_were_set_aside_cannot_tell_w
     rig.applies.state = ChangeStatus(CID, "unknown", None, None)
     rig.applies.rows = trail_of((UNDO, 2, "applied", (CID,)))
     data = rig.get("changes.get", change_id=CID)["data"]
-    assert (data["status"], data["undone"], data["undone_by"], data["undo_spent"]) == ("unknown", None, None, None)
+    assert (data["status"], data["undone"], data["undone_by"], data["undo_refused"]) == (
+        "unknown",
+        None,
+        None,
+        "not_settled",
+    )
 
 
 def test_s0261_r1_get_of_a_change_not_applied_with_no_record_is_not_undone(rig: ChangesRig) -> None:
     rig.applies.state = ChangeStatus(CID, "not_applied", "PREVIEW_STALE", None)
     rig.applies.rows = trail_of((UNDO, 1, "applied", ()))
     data = rig.get("changes.get", change_id=CID)["data"]
-    assert (data["undone"], data["undo_spent"]) == (False, False)
+    assert (data["undone"], data["undo_refused"]) == (False, "not_applied")
+
+
+def test_s0261_scope_get_of_an_undo_says_it_cannot_be_undone(rig: ChangesRig) -> None:
+    """The owner's scope (2026-12-07): an undo itself is never undone. Must not pass: Undo offered for an undo."""
+    rig.applies.state = ChangeStatus(UNDO, "applied", None, pending(change_id=UNDO, seq=2, undoes=(CID,)))
+    rig.applies.rows = trail_of((CID, 1, "applied", ()), (UNDO, 2, "applied", (CID,)))
+    data = rig.get("changes.get", change_id=UNDO)["data"]
+    assert (data["undone"], data["undo_refused"]) == (False, "an_undo")
+
+
+def test_s0261_scope_get_of_an_undo_missing_from_the_scan_is_still_refused_as_an_undo(rig: ChangesRig) -> None:
+    rig.applies.state = ChangeStatus(UNDO, "applied", None, pending(change_id=UNDO, seq=2, undoes=(CID,)))
+    rig.applies.rows = error(ErrorCode.TRAIL_UNREADABLE)
+    data = rig.get("changes.get", change_id=UNDO)["data"]
+    assert (data["undone"], data["undo_refused"]) == (None, "an_undo")
 
 
 def test_s0261_the_get_tool_says_undone_for_agents_too(rig: ChangesRig) -> None:

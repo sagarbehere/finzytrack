@@ -1693,16 +1693,15 @@
             "title": "Status",
             "type": "string"
           },
-          "undo_spent": {
+          "undo_refused": {
             "anyOf": [
               {
-                "type": "boolean"
+                "$ref": "#/components/schemas/Refused"
               },
               {
                 "type": "null"
               }
-            ],
-            "title": "Undo Spent"
+            ]
           },
           "undone": {
             "anyOf": [
@@ -1735,7 +1734,7 @@
           "newer",
           "undone",
           "undone_by",
-          "undo_spent"
+          "undo_refused"
         ],
         "title": "ChangeAnswer",
         "type": "object"
@@ -4714,16 +4713,15 @@
             "type": "string",
             "x-ft-type": "UntrustedText"
           },
-          "undo_spent": {
+          "undo_refused": {
             "anyOf": [
               {
-                "type": "boolean"
+                "$ref": "#/components/schemas/Refused"
               },
               {
                 "type": "null"
               }
-            ],
-            "title": "Undo Spent"
+            ]
           },
           "undone": {
             "anyOf": [
@@ -4763,7 +4761,7 @@
           "reviewed",
           "undone",
           "undone_by",
-          "undo_spent"
+          "undo_refused"
         ],
         "title": "ListedChange",
         "type": "object"
@@ -7584,6 +7582,17 @@
         ],
         "title": "RecoveryOffer",
         "type": "object"
+      },
+      "Refused": {
+        "enum": [
+          "not_applied",
+          "not_settled",
+          "newer",
+          "an_undo",
+          "undone",
+          "cannot_tell"
+        ],
+        "type": "string"
       },
       "RequestTooLargeError": {
         "properties": {

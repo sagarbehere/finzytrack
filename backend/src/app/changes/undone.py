@@ -1,129 +1,110 @@
 """The one "undone" rule, pure (S0261, S-W2 part W2a, BL-0450; `design/specs/shared-layer.md` §3.1, §3.3;
 `design/specs/verticals/S-U2-changes-activity.md` B.2 item 7, the technical review's T2; INV-13, INV-22).
 
+**Scope** (owner, 2026-12-07, in session: "Undo once, no redo (Recommended)", offered as: "Cheapest and Cleanest. Each
+change can be undone once, one change at a time; an undo itself can't be undone (to get it back, re-apply or ask the
+agent again). 'Undo everything this agent did' becomes undoing them one by one, newest first. The 'undone' rule becomes
+trivial and most edge cases disappear; saves about 1-2 days plus likely fix rounds. Recommended because the extras are
+what's costly and they aren't needed for agent safety; redo and sets can return in a later version if you miss
+them."). Every undo names exactly one change, and no undo is ever undone.
+
 `undone_of` answers, for every change of a workspace's trail, whether it is **undone** (True), **not undone** (False)
-or **cannot tell** (None), which change makes it so (`by`), and whether its **one undo is spent** (`spent`).
-`changes.list` and `changes.get` answer it; W2c's `changes.propose_undo` refuses by it (one rule, never two). Nothing
-here reads a file or the clock.
+or **cannot tell** (None), the undo that makes it so (`by`), and why Undo may not be offered for it (`refused`, None:
+it may). `changes.list` and `changes.get` answer it; W2c's `changes.propose_undo` refuses by it (one rule, never two).
+Nothing here reads a file or the clock.
 
-**The rule**, in three values (yes, no, cannot tell), over the changes ordered by their place in the trail (`seq`,
-then the change id: the list's order, never the clock, which can step back). For a change X, each change U placed
-after X whose record names X in `undoes` votes `saved(U) ∧ ¬undone(U)`, where `saved` is yes for `applied`, no for
-`not_applied` and cannot tell for `unknown` and `pending` (a save cut off, or one under way). X is undone when any
-vote is yes, not undone when every vote is no (or there is none), else cannot tell. So a redo (an undo of the undo)
-makes X not undone again, a not-applied undo is ignored, and an undo whose outcome is not known leaves X "cannot tell"
-unless another applied, not-undone undo names it.
+**The rule**, over the changes in the trail's order (`seq`, then the change id; never the clock, which can step back).
+A change X is undone when an `applied` undo placed after it names it; else cannot tell when an `unknown` or `pending`
+undo names it (a save cut off, or one under way), or when a record by a newer Finzytrack lies after it (its `undoes`
+is not read: it may be an undo of X, or of X's undo); else not undone. A `not_applied` undo is ignored. An applied undo
+of X that a record may have undone (one names it, or a newer record follows it) also makes X "cannot tell".
 
-**One undo per change** (owner, 2026-12-07, in session: "Limit redo by policy", offered as: "Also forbid the chain:
-once a change has been undone and redone, its original can't be undone again; you undo the redo instead. The rule
-stays exact. Removes one way to undo, and costs a design amendment plus one more refusal text."). Without it the
-record chain can say "not undone" for a change whose effect is gone (S0261's data-safety red team, RT-1 to RT-3: add,
-undo, redo, then undo the add again; an Undo trusting the rule would remove a transaction twice or insert a duplicate).
-`spent` is True when a record names X and may have saved (`applied`, `unknown`, `pending`; a not-applied undo spends
-nothing), whatever happened to that undo since; None when no record names it so but a record by a newer Finzytrack
-after X may have saved (its `undoes` is not read); else False. W2c refuses to undo a spent change ("undo the redo
-instead") and one whose `spent` cannot be told. So every change has at most one undo that may have saved, the chains
-are linear (a change, its undo, the redo, the undo of the redo …), each change's state is a formula that reads each
-outcome once, and the three-valued pass is exact: it says "cannot tell" only when an unknown outcome would change the
-answer (the property tests check it against a model of every world and of the ledger's entries).
+**Records this build never writes** (none exists outside tests; Finzytrack is to refuse each, W2c): a record that names
+several changes, names an undo, or names X from a place not after X's says "cannot tell" for each change it names,
+unless it was not applied. A name of a change not in the trail is nothing to answer.
 
-**Records it cannot read the names of.** A record by a newer Finzytrack (S0256: only its time and place are read)
-placed after X may name X, so it votes `cannot tell ∧ saved ∧ ¬undone`: cannot tell, unless it was not applied or is
-itself undone. Its "cannot tell" has another cause than a cut-off undo (`by` names the newer record, whose list row
-says `newer`), and it lasts as long as X is kept. A record that names X from a place not after X's (or names itself)
-was not written by Finzytrack (an undo names changes that existed when it was proposed, which hold earlier places), so
-its vote is cannot tell, never a guess either way; it still spends X. A name of a change not in the trail is nothing
-to answer.
+**`by`**: the applied undo (the newest, if several) when X is undone; the newest record that makes it "cannot tell"
+otherwise (an undo whose outcome is not known, or a newer record, whose row says `newer`: its cause differs and it
+lasts as long as X is kept); else None.
 
-**`by`**: the newest change whose vote is yes when X is undone (the undo to link to), the newest whose vote is cannot
-tell when X cannot tell (the undo, or the newer record, to open), else None.
-
-Each undo is placed after what it undoes, so one pass judges the changes newest first, each once: linear in the trail
-and the names its records hold.
+**`refused`**, the first that holds: `not_applied` (nothing to undo), `not_settled` (its own outcome is `unknown`,
+`pending` or `queued`), `newer` (its record was written by a newer Finzytrack, which alone can read it), `an_undo` (an
+undo cannot be undone), `undone`, `cannot_tell` (whether it is undone); else None.
 
 Stated limits (records set aside as damaged: a disk fault or another program in the app folder, ADR-0062; S0240 round
-4's V4-2 and the owner's "Stated limit (Recommended)"), in both directions: a set-aside undo is not seen, so what it
-undid reads "not undone" and not spent though its effect is gone; a set-aside redo is not seen, so the change it
-redid reads "undone" though its effect is back, and the undo it undid reads "not undone" though its effect is gone.
-S-W2's undo must refuse an inverse whose removed text is already gone or whose inserted text is already there
-(W2b-W2c: BL-0451, BL-0452). An undo whose record is being written reads absent for that moment (S0240 round 3), so
-its change reads "not undone" until the record is there (W2d's memory answers `CHANGE_NOT_SETTLED` for an undo in
-flight, T9). The trim keeps the newest changes and never this session's (S0244), so it never removes an undo while
-keeping what it undid.
+4's V4-2 and the owner's "Stated limit (Recommended)"): a set-aside undo is not seen, so what it undid reads "not
+undone" though its effect is gone. S-W2's undo must refuse an inverse whose removed text is already gone or whose
+inserted text is already there (W2b-W2c: BL-0451, BL-0452). An undo whose record is being written reads absent for that
+moment (S0240 round 3), so its change reads "not undone" until the record is there (W2d's memory answers
+`CHANGE_NOT_SETTLED` for an undo in flight, T9). The trim keeps the newest changes and never this session's (S0244),
+so it never removes an undo while keeping what it undid.
 """
 
 from __future__ import annotations
 
 from collections.abc import Iterable
 from dataclasses import dataclass
+from typing import Literal
 
 from app.platform.trail import Newer
-from app.workspaces.applies import Listed
+from app.workspaces.applies import Listed, Status
 
-__all__ = ["Undone", "undone_of"]
+__all__ = ["Refused", "Undone", "refused_of", "undone_of"]
 
-type Tri = bool | None
-"""Three values: True yes, False no, None cannot tell."""
+type Refused = Literal["not_applied", "not_settled", "newer", "an_undo", "undone", "cannot_tell"]
 
 
 @dataclass(frozen=True, slots=True)
 class Undone:
-    """Whether a change is undone (None: cannot tell), the change that makes it so, and whether its one undo is spent
-    (None: cannot tell; the module's docstring)."""
+    """Whether a change is undone (None: cannot tell), the change that makes it so, and why Undo may not be offered
+    (None: it may; the module's docstring)."""
 
     state: bool | None
     by: str | None
-    spent: bool | None
+    refused: Refused | None
 
 
-def _and(a: Tri, b: Tri) -> Tri:
-    if a is False or b is False:
-        return False
-    return True if a is True and b is True else None
-
-
-def _not(a: Tri) -> Tri:
-    return None if a is None else not a
-
-
-def _saved(c: Listed) -> Tri:
-    match c.status:
-        case "applied":
-            return True
-        case "not_applied":
-            return False
-        case _:  # unknown, pending (and queued, which has no record)
-            return None
+def refused_of(status: Status, *, newer: bool, an_undo: bool, state: bool | None) -> Refused | None:
+    """Why Undo may not be offered for a change with this status, record and state (the module's docstring)."""
+    if status == "not_applied":
+        return "not_applied"
+    if status != "applied":
+        return "not_settled"
+    if newer:
+        return "newer"
+    if an_undo:
+        return "an_undo"
+    return "undone" if state is True else "cannot_tell" if state is None else None
 
 
 def undone_of(listed: Iterable[Listed]) -> dict[str, Undone]:
-    """Every change's answer by the rule (the module's docstring), by change id: one pass, newest first (each undo is
-    placed after what it undoes)."""
+    """Every change's answer by the rule (the module's docstring), by change id."""
     order = sorted(listed, key=lambda c: (c.seq, c.change_id))
     at = {c.change_id: i for i, c in enumerate(order)}
-    namers: dict[int, list[int]] = {}
+    named: dict[int, list[tuple[int, bool]]] = {}  # change -> (record naming it, regular?)
     for j, c in enumerate(order):
-        if not isinstance(c.summary, Newer):
-            for name in dict.fromkeys(c.summary.undoes):
-                if name in at:
-                    namers.setdefault(at[name], []).append(j)
-    saved = [_saved(c) for c in order]
-    states: list[Tri] = [False] * len(order)
+        if isinstance(c.summary, Newer) or c.status == "not_applied":
+            continue
+        names = [at[n] for n in dict.fromkeys(c.summary.undoes) if n in at]
+        for i in names:
+            target = order[i].summary
+            regular = len(c.summary.undoes) == 1 and i < j and not (isinstance(target, Newer) or target.undoes)
+            named.setdefault(i, []).append((j, regular))
+    newest = max(
+        (j for j, c in enumerate(order) if isinstance(c.summary, Newer) and c.status != "not_applied"), default=-1
+    )
     out: dict[str, Undone] = {}
-    newer_votes: int | None = None  # the newest newer-build record after the change judged whose vote is not no
-    newer_spends = False  # a newer-build record after the change judged that may have saved
-    for i in range(len(order) - 1, -1, -1):
-        named = namers.get(i, ())
-        votes = [(j, None if j <= i else _and(saved[j], _not(states[j]))) for j in named]
-        if newer_votes is not None:
-            votes.append((newer_votes, None))
-        yes = [j for j, v in votes if v is True]
-        maybe = [j for j, v in votes if v is None]
-        states[i], by = (True, max(yes)) if yes else (None, max(maybe)) if maybe else (False, None)
-        spent = True if any(saved[j] is not False for j in named) else None if newer_spends else False
-        out[order[i].change_id] = Undone(states[i], None if by is None else order[by].change_id, spent)
-        if isinstance(order[i].summary, Newer) and saved[i] is not False:
-            newer_spends = True
-            if newer_votes is None and _not(states[i]) is not False:
-                newer_votes = i
+    for i, c in enumerate(order):
+        # an applied undo is sure unless a record may undo it: one that names it, or a newer build's after it
+        sure = [
+            j
+            for j, regular in named.get(i, ())
+            if regular and order[j].status == "applied" and j > newest and j not in named
+        ]
+        maybe = [j for j, _ in named.get(i, ()) if j not in sure] + ([newest] if newest > i else [])
+        state, by = (True, max(sure)) if sure else (None, max(maybe)) if maybe else (False, None)
+        s = c.summary
+        unread = isinstance(s, Newer)
+        refused = refused_of(c.status, newer=unread, an_undo=not isinstance(s, Newer) and bool(s.undoes), state=state)
+        out[c.change_id] = Undone(state, None if by is None else order[by].change_id, refused)
     return out

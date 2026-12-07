@@ -40,7 +40,7 @@ function change(over: Partial<ListedChange> = {}): ListedChange {
     reviewed: true,
     undone: false,
     undone_by: null,
-    undo_spent: false,
+    undo_refused: null,
     ...over,
   }
 }

@@ -26,12 +26,12 @@
   `acknowledged_errors`, `undoes`, each entry's `old` and each net-effect line's and broken balance's `account_kind`
   (each null from a format-1 record, which kept none), and `newer` (a record of the change was written by a newer
   Finzytrack: a newer pending record answers no record). Since S0261 (S-W2 W2a, BL-0450; S-U2 B.2 item 2) it answers
-  `undone` (true, false, or null: cannot tell), `undone_by` and `undo_spent` (round 1, the owner's one undo per
-  change: an undo that may have saved has named it, so undo the redo instead) by the one rule (`app.changes.undone`),
-  from one scan of the trail (the list's); when that scan fails (a record that cannot be read or is damaged, a folder
-  that cannot be listed), or the change is not in it and its status is neither `queued` nor `not_applied` (its records
-  set aside: round 1, RT-6), all three are null and the status is still answered (never refused for it: agents poll
-  it).
+  `undone` (true, false, or null: cannot tell), `undone_by` and `undo_refused` (why Undo may not be offered; null: it
+  may; the owner's scope of 2026-12-07: each change undone once, an undo never undone) by the one rule
+  (`app.changes.undone`), from one scan of the trail (the list's); when that scan fails (a record that cannot be read
+  or is damaged, a folder that cannot be listed), or the change is not in it and its status is neither `queued` nor
+  `not_applied` (its records set aside: round 1, RT-6), `undone` is null and the status is still answered (never
+  refused for it: agents poll it).
 
 - **`changes.get`'s entries for agents** (S0240, SR3-1, BL-0409): an AI caller's answer holds at most
   `AGENT_MAX_ENTRIES` entries and at most `AGENT_MAX_ENTRY_BYTES` of them as JSON, from `entry_offset` (the window
@@ -60,7 +60,7 @@
   `clients_more`; never narrowed by the filters (S-U2 T10); null on a page read by cursor.
   Each row says `newer` (S0256): a change whose pending record a newer Finzytrack wrote is a row with its time,
   `newer: true` and neither change nor outside row; the net effect's kinds are a format-2 record's. Each change row
-  says `undone`, `undone_by` and `undo_spent` (S0261, S-U2 B.2 item 1), judged over the whole trail whatever the
+  says `undone`, `undone_by` and `undo_refused` (S0261, S-U2 B.2 item 1), judged over the whole trail whatever the
   filters.
 - **`changes.set_aside_damaged`** (S0240 round 3; owner, 2026-12-05: "Atomic + way out now"; round 4: "Move only
   damaged records (Recommended)"; the first `stage`: machine-local state, no ledger byte, listed `destructiveHint`
@@ -103,7 +103,7 @@ from typing import Annotated, Any, Final, Literal, Self, cast, override
 from pydantic import AfterValidator, AwareDatetime, BaseModel, Field, StrictBool, model_validator
 
 from app.changes import activity
-from app.changes.undone import Undone, undone_of
+from app.changes.undone import Refused, Undone, refused_of, undone_of
 from app.domain.errors import DomainError
 from app.mirror.files import MirrorUnavailable
 from app.ops.context import OpContext, unavailable
@@ -340,9 +340,9 @@ class ChangeAnswer(BaseModel, frozen=True, extra="forbid"):
     (an undo of it may have saved, or the trail could not be read whole)."""
     undone_by: str | None
     """The undo that makes it undone, or the one whose outcome is not known when it cannot tell; else null."""
-    undo_spent: bool | None
-    """S0261 round 1 (owner, 2026-12-07: one undo per change): an undo that may have saved has named it before, so it
-    cannot be undone again (undo the redo instead); null: cannot tell (a newer Finzytrack's record after it)."""
+    undo_refused: Refused | None
+    """Why Undo may not be offered for it (S0261; owner, 2026-12-07: "Undo once, no redo"): `not_applied`,
+    `not_settled`, `newer`, `an_undo` (an undo cannot be undone), `undone`, `cannot_tell`; null: it may."""
 
 
 def _party(c: PlanCaller) -> Party:
@@ -485,7 +485,7 @@ def answer_of(s: ChangeStatus, entry_offset: int = 0, *, capped: bool = False, u
         newer=s.newer,
         undone=undone.state,
         undone_by=undone.by,
-        undo_spent=undone.spent,
+        undo_refused=undone.refused,
     )
 
 
@@ -504,10 +504,13 @@ def _get(ctx: OpContext, inp: GetChange) -> ChangeAnswer:
         raise known
     listed = ctx.ws.changes()  # S0261: one scan of the trail for the "undone" rule
     undone = None if isinstance(listed, DomainError) else undone_of(listed).get(inp.change_id)
-    if undone is None and not isinstance(listed, DomainError) and known.status in ("queued", "not_applied"):
-        undone = Undone(False, None, False)  # no record of it yet, or none ever: no undo can name it
-    if undone is None:  # a record not read, or its own set aside (round 1, RT-6), may be an undo of it (INV-22)
-        undone = Undone(None, None, None)
+    if undone is None:
+        # not in the scan: no record of it yet or ever (queued, not applied: no undo can name it), else a record not
+        # read, or its own set aside (round 1, RT-6), may be an undo of it (INV-22): cannot tell
+        none_named = not isinstance(listed, DomainError) and known.status in ("queued", "not_applied")
+        state = False if none_named else None
+        an_undo = known.record is not None and bool(known.record.undoes)
+        undone = Undone(state, None, refused_of(known.status, newer=known.newer, an_undo=an_undo, state=state))
     return answer_of(known, inp.entry_offset, capped=ctx.caller.kind != "window", undone=undone)
 
 
@@ -602,9 +605,9 @@ class ListedChange(BaseModel, frozen=True, extra="forbid"):
     trail whatever the filters); null: cannot tell."""
     undone_by: str | None
     """The undo that makes it undone, or the one whose outcome is not known when it cannot tell; else null."""
-    undo_spent: bool | None
-    """S0261 round 1 (owner, 2026-12-07: one undo per change): an undo that may have saved has named it before, so it
-    cannot be undone again (undo the redo instead); null: cannot tell (a newer Finzytrack's record after it)."""
+    undo_refused: Refused | None
+    """Why Undo may not be offered for it (S0261; owner, 2026-12-07: "Undo once, no redo"): `not_applied`,
+    `not_settled`, `newer`, `an_undo` (an undo cannot be undone), `undone`, `cannot_tell`; null: it may."""
 
 
 class OutsideFile(BaseModel, frozen=True, extra="forbid"):
@@ -678,7 +681,7 @@ def _listed(c: Listed, s: Summary, undone: Undone) -> ListedChange:
         reviewed=activity.reviewed_of(c),
         undone=undone.state,
         undone_by=undone.by,
-        undo_spent=undone.spent,
+        undo_refused=undone.refused,
     )
 
 

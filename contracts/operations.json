@@ -1096,6 +1096,17 @@
             ],
             "title": "RecordedPosting",
             "type": "object"
+          },
+          "Refused": {
+            "enum": [
+              "not_applied",
+              "not_settled",
+              "newer",
+              "an_undo",
+              "undone",
+              "cannot_tell"
+            ],
+            "type": "string"
           }
         },
         "additionalProperties": false,
@@ -1164,16 +1175,15 @@
             ],
             "title": "Undone By"
           },
-          "undo_spent": {
+          "undo_refused": {
             "anyOf": [
               {
-                "type": "boolean"
+                "$ref": "#/$defs/Refused"
               },
               {
                 "type": "null"
               }
-            ],
-            "title": "Undo Spent"
+            ]
           }
         },
         "required": [
@@ -1184,7 +1194,7 @@
           "newer",
           "undone",
           "undone_by",
-          "undo_spent"
+          "undo_refused"
         ],
         "title": "ChangeAnswer",
         "type": "object"
@@ -1538,16 +1548,15 @@
                 ],
                 "title": "Undone By"
               },
-              "undo_spent": {
+              "undo_refused": {
                 "anyOf": [
                   {
-                    "type": "boolean"
+                    "$ref": "#/$defs/Refused"
                   },
                   {
                     "type": "null"
                   }
-                ],
-                "title": "Undo Spent"
+                ]
               }
             },
             "required": [
@@ -1565,7 +1574,7 @@
               "reviewed",
               "undone",
               "undone_by",
-              "undo_spent"
+              "undo_refused"
             ],
             "title": "ListedChange",
             "type": "object"
@@ -1698,6 +1707,17 @@
             ],
             "title": "Party",
             "type": "object"
+          },
+          "Refused": {
+            "enum": [
+              "not_applied",
+              "not_settled",
+              "newer",
+              "an_undo",
+              "undone",
+              "cannot_tell"
+            ],
+            "type": "string"
           }
         },
         "description": "A page of the Activity list, and how many changes have a record set aside as damaged (S0240 rounds 3-4; null:\ncannot be told), so a record moved out of the list never vanishes silently (INV-22). The first page also names the\nclaimed names in the whole trail, newest first (`clients`, at most `MAX_CLIENTS`), and how many more\n(`clients_more`), whatever the filters; both null on a page read by cursor (S0251; S-U2 T10).",

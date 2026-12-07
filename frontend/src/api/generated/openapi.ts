@@ -1086,8 +1086,7 @@ export interface components {
              * @enum {string}
              */
             status: "queued" | "pending" | "applied" | "not_applied" | "unknown";
-            /** Undo Spent */
-            undo_spent: boolean | null;
+            undo_refused: components["schemas"]["Refused"] | null;
             /** Undone */
             undone: boolean | null;
             /** Undone By */
@@ -2176,8 +2175,7 @@ export interface components {
             summary: string & {
                 readonly __ftBrand: 'UntrustedText';
             };
-            /** Undo Spent */
-            undo_spent: boolean | null;
+            undo_refused: components["schemas"]["Refused"] | null;
             /** Undone */
             undone: boolean | null;
             /** Undone By */
@@ -3273,6 +3271,8 @@ export interface components {
             /** Text */
             text: string;
         };
+        /** @enum {string} */
+        Refused: "not_applied" | "not_settled" | "newer" | "an_undo" | "undone" | "cannot_tell";
         /** RequestTooLargeError */
         RequestTooLargeError: {
             /**
