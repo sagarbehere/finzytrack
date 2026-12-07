@@ -2245,3 +2245,24 @@ def test_a_trail_with_a_newer_change_is_still_trimmed_around_it(rig: ApplyRig) -
     got = applies.apply(W1, rig.ledger, p.plan_id, p.preview_hash, frozenset(), WINDOW)
     assert isinstance(got, Applied), got
     assert [ids for ids, _ in trail.trims] == [(uuid_like(80),)]
+
+
+def test_the_kinds_are_asked_for_a_broken_balances_account_outside_the_net_effect_too(rig: ApplyRig) -> None:
+    """S0256 round 1 (verifier F1): a balance asserted on a parent (`Liabilities`) breaks while the net effect names
+    only its child: the kinds are asked for the parent too, and the record keeps its kind (the window's balance
+    sentence reads it). Must not pass: the kinds asked for the net effect's accounts alone."""
+    broken = BrokenBalance(KEY_A, "Liabilities", "2024-01-10", "USD", "-14.50", "-19.00", "-4.50")
+    seen: list[tuple[str, ...]] = []
+
+    def kinds(names: tuple[str, ...]) -> tuple[tuple[str, AccountKind], ...]:
+        seen.append(names)
+        return (("Assets:Cash", "Assets"), ("Liabilities", "Liabilities"))
+
+    p = rig.propose(rig.answer_v3(new_errors=(KEY_A,)), guard=lambda _errors: (broken,), kinds=kinds)
+    rig.script_saved()
+    out = rig.apply(p, applier=WINDOW, acks=frozenset({KEY_A}))
+    assert isinstance(out, Applied), out
+    assert seen == [("Assets:Cash", "Liabilities")]
+    record = rig.trail.pending[out.change_id]
+    assert record.kind_of("Liabilities") == "Liabilities"
+    assert record.breaks_reconciled == (broken,)

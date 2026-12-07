@@ -38,6 +38,7 @@
 
 ## Decisions
 - **Owner approval** (2026-12-07, in session, answering the orchestrator: "S0256 (trail record format 2) adds an invented test fixture, a JSON change record with made-up dates and amounts like 45.00. The staged-file guard reads it as a bank statement and refuses it, a false positive. ... How should it proceed?"): "Exempt this one file", offered as "Add this fixture's path to the guard's named list of synthetic files (SYNTHETIC_ASSETS in scripts/check_staged.py). That is a loosening of the guard, so it needs your words, as IMP-0058 did." Applied in IMP-0112; covers the hand-off commit.
+- **Stated limit:** format 2 needs a build from S0256 on: an older development build reads a format-2 record as damaged (S0256 verifier; no such build serves a real workspace, nothing is promoted).
 - **Stated limit:** an acknowledged key whose text the plan does not hold (a plan made outside `submit_preview`, tests only) is left out of `acknowledged_errors`, while `acknowledged` keeps every key.
 - **Privacy scan false positive** (rule frozen, PROCESS.md §8): the fixtures' first change ids (uuid7 shapes whose last group was a long run of zeros) read as account numbers; workaround: invented mixed-hex uuid7 ids (`01938a5c-7e1b-7d2f-9a4e-6b3c8f1d2e4a`, `…5b`, `…6c`) in the names and contents (orchestrator's instruction, 2026-12-07).
 - **Staged-file guard refuses the format-2 fixture** (`looks_like_statement`: one JSON line holding five date…amount matches: entry dates, a broken balance's date, an acknowledged error's date with amounts after a comma). The brief says STOP and report: reshaping the invented amounts to dodge the sniff was refused by the permission classifier as undermining the guard, and a named exemption in `SYNTHETIC_ASSETS` or a MANIFEST row is the owner's (a loosening, IMP-0058). Resolved by the owner's exemption below (IMP-0112).
@@ -69,6 +70,15 @@
 - Population: none claimed beyond "every reader of a record", built from the code (every caller of `decode_pending`/`decode_outcome` and every user of `ScannedChange`/`TrailRead`/`Listed.summary`): the scan, `read`, the set-aside's re-read, numbering, `listed_of`, `_status_of`, `trim_facts`, `damaged`/`set_aside_names`, the activity rules (timeline, select, reviewed, flagged, clients, marks) and the operations (`_row`, `_accounts`, `record_of`): 15 in, 15 handled; the marks' adapter decodes nothing (0 changes).
 
 ## Verifier
+- Round 1, head 30aa6037868bc744dc7c4bc11a5c73405613e9ae: PASS WITH FINDINGS (four Low, no (a)/(b): no red team, no fresh round). Attacks: 14, among them the base build's encoder writing format-1 records five ways (all read whole), every torn prefix `Unreadable`, the format field's strictness, a newer `seq`, a mixed-format trail through Activity, Windows bytes, IMP-0112's exact match; its mutants: 6 killed, 2 equivalent, 1 survivor (F1); backend suite 8587 passed; golden changes judged justified.
+
+| ID | Severity | Class | Disposition |
+|---|---|---|---|
+| F1 | Low | c | The kinds asked for a broken balance's account outside the net effect had no test (mutant `kinds_no_broken` lived). Test `test_applies.py::test_the_kinds_are_asked_for_a_broken_balances_account_outside_the_net_effect_too`; the mutant now killed. |
+| F2 | Low | d | shared-layer §3.1 still named `undo_of` and derived `undone_by` from it. Restated in terms of `undoes` (format 1's `undo_of` read as `undoes`). |
+| F3 | Low | d | IMP-0112 claimed a `.part` name is still sniffed; the guard sniffs only `SNIFF_EXTS`, so a `.part` file is never sniffed (unchanged behaviour, and a test asserting a refusal would be false). IMP text corrected; the near names tested stay (another id, the format-1 folder, `.json` added). |
+| F4 | Low | d | The brief's acceptance list named `test_writes.py`, `test_trail_trim.py` and `test_trail_files.py`: the plan's texts and kinds are tested through the apply in `test_applies.py` (`test_an_apply_records_format_2_…`, `test_a_kinds_lookup_that_refuses_keeps_no_plan`) and `test_add_operation.py`; the fixtures on disk (scan, set-aside, trim) in `test_trail_format.py`; `test_trail_files.py` changed only for the record's new entry type. |
+- Verifier's questions: format 2 needs a build from S0256 on (Decisions, stated limit); whether Mark all includes newer-format changes is on BL-0446.
 
 ## Golden changes
 - `backend/tests/changes/test_apply_operation.py::test_get_of_a_change_with_no_record_answers_no_contents`: the answer's exact dict gains `"newer": False` (an additive field, B.2 item 2), and `test_get_answers_the_status_and_the_record…` gains each line's and break's `account_kind` (the helper's record is format 2 now); verifier verdict: pending; finding: none (new fields, not a fix).
