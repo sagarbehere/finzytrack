@@ -830,7 +830,9 @@ def test_a_call_after_a_slow_hello_is_sent_with_the_whole_silence(monkeypatch: p
             conn.sendall(head[:-2])
             threading.Event().wait(1.2)  # the hello's answer ends 1.2 s into a 2 s deadline
             conn.sendall(head[-2:])
-            threading.Event().wait(2.0)  # the loop is busy: the call is read 2 s later (inside the 4 s silence)
+            # the loop is busy: the call is read 2.5 s later, inside the 4 s silence and past the about 2 s the hello's
+            # last read was given (a read's timeout is set as it starts, here near the hello's start; S0260 V2-F1)
+            threading.Event().wait(2.5)
             got = read_head(f)
             assert len(f.read(int(got["content-length"]))) == len(body)
             signed = signed_answer(TOKEN.encode(), nonce, challenge, answered)
