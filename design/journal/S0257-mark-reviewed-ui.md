@@ -123,7 +123,7 @@
   (`reviewedOf`; a read that started before the answer and ended after it does not count, so the pill never comes back
   from a read that did not see the mark). Only the server's `marked` puts a change there. Rejected: patching the query
   cache (a second writer of server data); invalidating the whole list (one full-trail scan per held page).
-- **After Mark all, the list on screen is cut to its first page and read again** (agent): the version tracker's cut,
+- **After Mark all, the list on screen is cut to its first page and read again** (agent; withdrawn in fix round 2: after Mark all every list on screen is read again in place, all its held pages, once running reads are cancelled; `readFirstPageAgain` stays the version tracker's only): the version tracker's cut,
   moved to the API layer as `readFirstPageAgain` so the feature can call it (features may not import `app/`); the
   tracker uses it unchanged.
 - **Mark all sits at the end of the filter bar, before the table in Tab order** (agent; deviation from the keyboard
@@ -329,6 +329,35 @@
   The verifier's V3-N repro shows the skip on e8abea69.
 - Tests first: on e8abea69, 5 fail (P, P2, F, Q1, "after ⌥R the list on screen is not read again (focus stays) …").
 
-## Verifier
+## Verifier, round 4 (head e83d297de698358042e599b9510710cb67009df9)
+- The owner's last round: PASS WITH FINDINGS, no High; R3-F1, R3-F2 and Q1 closed in behaviour. Per the owner's terms
+  ("anything further becomes a stated limit, no more rounds"), the findings below are stated limits, tests or docs.
+
+| ID | Severity | Class | Disposition |
+|---|---|---|---|
+| R4-F1 | Low | e | ⌥R answered while a scroll's next-page read runs cancels it and the list reads again in place; on "Not reviewed" the marked row leaves and focus moves. Stated limit (design B.4). |
+| R4-F2 | Low | c | The new ⌥R ⌥N e2e passed on e8abea69 too (the base's re-read had not answered when it checked). It now waits past the reads and asserts the marked row is still listed; with e8abea69's `useMarkReviewed.ts` it fails in both engines (file restored). |
+| R4-F3 | Low | c | Q1b adopted in `activityAlerts.test.ts`; with the band never read again (mutant, applied by hand, file restored) it fails. |
+| R4-F4 | Low | e | After ⌥R the list on screen is out of date, so a window refocus reads every held page again. Stated limit (design B.4) and BL-0460 (consumer U2-6). |
+| R4-F5 | Low | d | `useMarkReviewed.ts`'s header and the Decision on `readFirstPageAgain` after Mark all corrected. |
+
+- Full e2e at e83d297d (the verifier's run): one failure outside the slice, `gallery-webkit
+  e2e/gallery/returnFocus.spec.ts:111` ("request failed: …inter-latin-wght-normal.woff2 cancelled", a font request
+  on reload); rerun alone 7 of 7 passed. First sighting (PROCESS.md §9, IMP-0095), at the verifier's load (not
+  given in its report; the orchestrator's runs kept the load rule, 1-minute load below 12).
+- Landing runs: listed with the landing commit's gates in the report.
 
 ## Retro
+- Build about 6 h (the session crossed a machine reboot and long waits for the load rule), fix about 4 h, 4 verifier
+  rounds and 1 data-safety red team run; findings: round 1 verifier 0H/2M/3L and red team 0H/2M/3L; round 2 0H/2M/2L;
+  round 3 0H/2M/1L and a question; round 4 0H/0M/5L. Three fix rounds, the second and third on the owner's options
+  notes: "Small fix round (Recommended)" and "One last small fix (Recommended)" (both quoted above). Cheaper gate: a
+  Neighbours entry for every read the mark's answer could meet (a running read with no data, one with data, one off
+  screen, the band's first read) under "stale or racing" would have named the join (R3-F1) and the cache rules (V-F1,
+  R2-F1) before the first round, and the design's "focus stays" read as a test on the "Not reviewed" list (R3-F2).
+  Process checks: tests-fail-on-base 0 catch / 0 false positive; privacy scan 0 catch / 1 false positive (an invented
+  `Liabilities:Card` beside a date-time, worked around); pre-push mid-slice 0 catch / 0 false positive; check_invariants,
+  check_capabilities, check_generated 0 / 0; retired terms (in the landing push's meta-tests) 1 catch / 0 false positive (round
+  labels written "R4-F…" in the backlog and the design, where `R4` is a retired name; reworded).
+- For the owner: the Activity marks needed three fix rounds on one mechanism (cache and read rules around a mark); the
+  limits left are in the design's B.4 note, with BL-0460 for the refocus cost.

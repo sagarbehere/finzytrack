@@ -171,6 +171,29 @@ describe('the band (board 1)', () => {
     expect(bandText()).toEqual([])
   })
 
+  it('Q1b (verifier round 4): must not pass: a mark answered during the band’s first read leaves the band empty while flagged changes remain', async () => {
+    const server = createActivityServer({ count: 12, flaggedEvery: 2, markDelay: 0 })
+    const respond = server.respond as unknown as (input: Request) => Promise<Response>
+    let slow = true
+    const fetch = (async (input: Request) => {
+      const res = await respond(input)
+      if (slow && new URL(input.url).searchParams.get('kind') === 'agent') await new Promise((r) => setTimeout(r, 300))
+      return res
+    }) as unknown as typeof globalThis.fetch
+    const { w } = await shell({ ...server, respond: fetch }, `/w/${WS}/activity`)
+    expect(bandText()).toEqual([])
+    const cell = w.find('tbody[id$="-b-c0"] [role="gridcell"]')
+    ;(cell.element as HTMLElement).focus()
+    await cell.trigger('focus')
+    await w.find('[role="gridcell"][tabindex="0"]').trigger('keydown', { key: '®', code: 'KeyR', altKey: true })
+    await settle()
+    slow = false
+    expect(server.marked()).toEqual(['c0'])
+    await new Promise((r) => setTimeout(r, 400))
+    await settle()
+    expect(bandText()).toHaveLength(1)
+  })
+
   it('Q1 (fix round 3): ⌥R answered while the band’s first read runs: that read is not kept; the band leaves', async () => {
     const server = createActivityServer({ count: 3, markDelay: 0 })
     const respond = server.respond as unknown as (input: Request) => Promise<Response>

@@ -4,10 +4,12 @@
 // - **One at a time.** A press while a mark runs, or while the list Mark all changed is being read again, sends nothing
 //   (`busy`) and says so in the live line ("Still marking. Try again in a moment."; fix round 1, RT F1, F3): the rows
 //   on screen then still show what was read before the mark, so a second Mark all would mark from stale rows.
-// - **After any mark answer** (fix round 2; owner, 2026-12-07: "Small fix round (Recommended)"): every
-//   `changes.list` read of the workspace is marked out of date, the Activity lists and the band's alike; the ones on
-//   screen read again at once, cancelling an older read still running (so it can never put back what was read before
-//   the mark), the others read when next shown. This holds whether or not the page is still there.
+// - **After any mark answer** (fix rounds 2 and 3; owner, 2026-12-07: "Small fix round (Recommended)", then "One last
+//   small fix (Recommended)"), whether or not the page is still there: every `changes.list` read of the workspace
+//   still running is cancelled first (it may have seen the trail before the mark), then every one is out of date. A
+//   list cancelled while on screen, and the band's read, read again at once; after Mark all every list on screen does;
+//   after one change the paged list on screen does not (the pill goes, the row and focus stay); the rest read when
+//   next shown.
 // - **After one change is marked** (the server's `marked`), the page also shows it reviewed from the answer's time
 //   (`marks`: the pill goes at once, focus stays, ⌥N skips it) until a list read started after that time says so too.
 // - **An answer after the page left** (another page, or a workspace switch: S0198's rule, no toast outlives the place

@@ -382,6 +382,10 @@ test.describe('[CAP-ACT-REVIEWED] marks and the band (board 1)', () => {
         )
         .toContain(order[i])
       await expect(row(page, order[i] ?? '')).not.toContainText('Not reviewed')
+      // any list read the mark started has answered (the gallery's reads take 60 ms): the marked change is still
+      // listed and still has focus (verifier R4-F2: before fix round 3 the list was read again and the row left)
+      await page.waitForTimeout(300)
+      await expect(row(page, order[i] ?? '')).toBeAttached()
       expect(await activeRow(page)).toBe(order[i])
       await page.keyboard.press('Alt+KeyN')
       await expect.poll(() => activeRow(page)).toBe(order[i + 1])
