@@ -27,7 +27,7 @@
 //   on screen are another filter's (the new filter's first page reads). Its toast tells the server's counts. ⌥N moves
 //   to the next loaded change not reviewed (also in the ⋯ menu, so the key has a visible item, INV-33).
 import { useMutation } from '@tanstack/vue-query'
-import { computed, nextTick, onBeforeUnmount, shallowRef, useTemplateRef, watch } from 'vue'
+import { computed, nextTick, shallowRef, useTemplateRef, watch } from 'vue'
 import { useRoute } from 'vue-router'
 
 import { useApi } from '../../api/client'
@@ -111,7 +111,7 @@ const setAsideLine = computed(() => {
 })
 
 // --- Marks (S0257) -------------------------------------------------------------------------------------------------
-const mark = useMarkReviewed(ws, pages.queryKey)
+const mark = useMarkReviewed(ws)
 // When the read of the rows on screen started: a change this page marked after it shows reviewed (`shownReviewed`); a
 // read started after the mark's answer says what the server holds. A next page is not counted (its rows are new).
 // Rows another filter's cache gives back (fix round 1, verifier F1) were read before the last read started: their
@@ -132,16 +132,6 @@ watch(
     shownReadStart.value = stored < fetchStartedAt ? stored : fetchStartedAt
   },
 )
-// a list a mark here changed reads its first page again when next shown (another filter, or back to the page)
-watch(
-  () => pages.queryKey.value,
-  (_now, before) => {
-    mark.leave(before)
-  },
-)
-onBeforeUnmount(() => {
-  mark.leave(pages.queryKey.value)
-})
 const patched = new WeakMap<ActivityRow, ActivityRow>()
 /** The rows as the page shows them: a change marked here since the read, reviewed. */
 const rows = computed((): readonly ActivityRow[] =>

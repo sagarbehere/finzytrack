@@ -4,24 +4,21 @@
 // - **One at a time.** A press while a mark runs, or while the list Mark all changed is being read again, sends nothing
 //   (`busy`) and says so in the live line ("Still marking. Try again in a moment."; fix round 1, RT F1, F3): the rows
 //   on screen then still show what was read before the mark, so a second Mark all would mark from stale rows.
-// - **After one change is marked** (the server's `marked`), the page shows it reviewed from the answer's time
-//   (`marks`: the pill goes, focus stays, ⌥N skips it) until a list read started after that time says otherwise; the
-//   list on screen is not read again for it (a re-read would cut the person's scrolled pages). Every other
-//   `changes.list` read of the workspace (the band's, other filters') is invalidated: those on screen read at once. The
-//   list on screen reads its first page again when it is next shown after it leaves the screen (another filter, or
-//   leaving the page; `leave`; fix round 1, verifier F1), never while it is shown.
-// - **After Mark all**, the list on screen is cut to its first page and read again (`readFirstPageAgain`, the version
-//   tracker's rule: never every held page), and the other reads invalidated.
+// - **After any mark answer** (fix round 2; owner, 2026-12-07: "Small fix round (Recommended)"): every
+//   `changes.list` read of the workspace is marked out of date, the Activity lists and the band's alike; the ones on
+//   screen read again at once, cancelling an older read still running (so it can never put back what was read before
+//   the mark), the others read when next shown. This holds whether or not the page is still there.
+// - **After one change is marked** (the server's `marked`), the page also shows it reviewed from the answer's time
+//   (`marks`: the pill goes at once, focus stays, ⌥N skips it) until a list read started after that time says so too.
 // - **An answer after the page left** (another page, or a workspace switch: S0198's rule, no toast outlives the place
-//   it was about; fix round 1, RT F2) says nothing: the server's marks stand, and the list shows them when next read.
+//   it was about; fix round 1, RT F2) says nothing: no toast, no live line. Its reads are still marked out of date.
 // - **A refusal** (`CHANGE_NOT_FOUND`, `TRAIL_UNREADABLE`, `TRAIL_RECORDS_DAMAGED`) goes to the app's error path with
 //   the registry's words, and nothing is shown as marked. A mark is one-way and repeatable, so Try again is safe.
-import { hashKey, useMutation, useQueryClient } from '@tanstack/vue-query'
+import { useMutation, useQueryClient } from '@tanstack/vue-query'
 import { computed, onScopeDispose, shallowRef, type ComputedRef, type Ref } from 'vue'
 
 import { useApi } from '../../api/client'
-import { operationKeys, type QueryKey } from '../../api/keys'
-import { readFirstPageAgain } from '../../api/pages'
+import { operationKeys } from '../../api/keys'
 import type { MarkedReviewed } from '../../api/schemas'
 import { showToast } from '../../components/app/useToasts'
 import { nowMs } from '../../platform/clock'
@@ -43,15 +40,12 @@ export interface MarkReviewed {
   refusedBusy(): boolean
   markOne(changeId: string): void
   markAll(body: MarkAllBody): void
-  /** The list `key` leaves the screen (another filter, or the page's end): if a mark here changed it, it reads its
-   * first page again when next shown. */
-  leave(key: QueryKey): void
 }
 
 type Request = { kind: 'one'; changeId: string } | { kind: 'all'; body: MarkAllBody }
 
-/** The marks of workspace `ws`'s Activity page, whose list is the query `listKey`. */
-export function useMarkReviewed(ws: string, listKey: Readonly<Ref<QueryKey>>): MarkReviewed {
+/** The marks of workspace `ws`'s Activity page. */
+export function useMarkReviewed(ws: string): MarkReviewed {
   const api = useApi()
   const client = useQueryClient()
   const marks = shallowRef<ReadonlyMap<string, number>>(new Map())
@@ -62,17 +56,13 @@ export function useMarkReviewed(ws: string, listKey: Readonly<Ref<QueryKey>>): M
     alive = false
   })
 
+  /** Every `changes.list` read of the workspace out of date: those on screen read at once, cancelling an older read;
+   * the rest when next shown. After Mark all, `busy` lasts until the reads on screen have answered. */
   function readAgain(all: boolean): void {
-    const own = hashKey(listKey.value)
-    void client.invalidateQueries({
-      queryKey: [...operationKeys(LIST, ws)],
-      predicate: (q) => q.queryHash !== own,
-    })
+    const done = client.invalidateQueries({ queryKey: [...operationKeys(LIST, ws)] }, { cancelRefetch: true })
     if (!all) return
-    const query = client.getQueryCache().find({ queryKey: listKey.value, exact: true })
-    if (query === undefined) return
     rereading.value = true
-    void readFirstPageAgain(client, query).finally(() => {
+    void done.finally(() => {
       rereading.value = false
     })
   }
@@ -81,17 +71,16 @@ export function useMarkReviewed(ws: string, listKey: Readonly<Ref<QueryKey>>): M
     mutationFn: (r: Request) =>
       api.post(MARK, { path: { ws } }, r.kind === 'one' ? { change_ids: [r.changeId] } : { ...r.body }),
     onSuccess: (answer: { data: MarkedReviewed }, r: Request) => {
+      readAgain(r.kind === 'all')
       if (!alive) return
       if (r.kind === 'one') {
         const said = markOneOutcome(answer.data)
         if (answer.data.marked > 0) marks.value = new Map([...marks.value, [r.changeId, nowMs()]])
         live.value = said.live ?? ''
         if (said.toast !== null) showToast(said.toast)
-        readAgain(false)
         return
       }
       showToast(markAllOutcome(answer.data))
-      readAgain(true)
     },
   })
   const busy = computed(() => op.isPending.value || rereading.value)
@@ -117,11 +106,6 @@ export function useMarkReviewed(ws: string, listKey: Readonly<Ref<QueryKey>>): M
     },
     markAll(body) {
       start({ kind: 'all', body })
-    },
-    leave(key) {
-      if (marks.value.size === 0) return
-      const query = client.getQueryCache().find({ queryKey: key, exact: true })
-      if (query !== undefined) void readFirstPageAgain(client, query, { now: false })
     },
   }
 }

@@ -117,7 +117,7 @@
 - **A successful ⌥R shows no toast** (agent): the pill going is what the person sees (the design: "the pill goes; focus
   stays"); a polite live line says "Marked as reviewed." for screen readers. A toast per ⌥R in a ⌥N ⌥R run would stack.
   Failures and the "no longer in Activity" case do toast.
-- **After one change is marked, the list on screen is not read again** (agent): a re-read of a first-page list cuts it
+- **After one change is marked, the list on screen is not read again** (agent; withdrawn in fix round 2, below): a re-read of a first-page list cuts it
   to its first page (S0252's rule), which would drop the person's scrolled rows and move focus. The page instead shows
   the change reviewed from the mark's answer until a list read *started after* that answer says otherwise
   (`reviewedOf`; a read that started before the answer and ended after it does not count, so the pill never comes back
@@ -276,6 +276,32 @@
 - Tests first for the round: on 4f146b1d the new and changed tests in `activityPage.test.ts` fail (9); the ⌥R
   "reads nothing again while shown" test and the `entry`/`flagged` body test pass there and are tagged
   `@regression-guard`. The two e2e focus tests reproduce the verifier's V5 (focus on the page's body).
+
+## Verifier, round 2 (head f8fd1ac79b0c45cbcbfa392d92db0c8d1ce5da9e)
+- Fresh round: no High; F1 Medium (a), F2 Medium (a), F3 Low (a), F4 Low (c). The verifier accepted RT-F2's decision
+  (no toast after leaving) once F1 is fixed. A second fix round on one mechanism needed the owner's options note
+  (ADR-0068 D6). The owner's answer, 2026-12-07, in session: "Small fix round (Recommended)", offered as: "Simplify
+  rather than patch. After any mark, every Activity list of the workspace and the band are marked out of date: the
+  one on screen reads again at once, cancelling an older read; the others read when next shown. The after-leaving
+  guard only silences the toast. A third finding (marks made before you left can look unreviewed briefly while the
+  list re-reads) becomes a stated limit. Then one fresh verifier round. About 1-1.5 h."
+
+| ID | Severity | Class | Disposition |
+|---|---|---|---|
+| R2-F1 | Medium | a | The after-leaving guard skipped the reads too, and the leave-time cut ran with no marks, so nothing was read again until a ledger change. Now every `changes.list` read of the workspace is out of date after any mark answer, whether or not the page is there; only the toast and the live line are guarded. The leave-time cut and its watchers are gone. Tests R1, R1b, R1c. |
+| R2-F2 | Medium | a | Mark all's cut joined an older list read that then put back rows read before the mark. The reads on screen now restart (`cancelRefetch: true`). Test R2. |
+| R2-F3 | Low | a | After leaving and coming back, a change marked before can read "Not reviewed" while the list reads again, or under the stale strip if that read fails. Stated limit, as the owner accepted (design B.4). |
+| R2-F4 | Low | c | The stale press's toast text is now asserted ("must not pass: a press while the list is stale sends a mark"); the verifier's M1 is killed. |
+
+- ⌥R now reads the list on screen again at once (the owner's rule), so the round-1 decision "the list on screen is
+  not read again after ⌥R" is withdrawn: the person's scrolled rows are read again in place (every held page, no
+  cut), and the pill goes at once from the page's own record of the mark meanwhile.
+- Self-mutation on the changed lines (IMP-0096; load 7.8): 5 tried, 5 killed (`join-older-read`,
+  `nothing-read-after-leaving`, `shown-not-read-now`, `no-block-after-mark-all`, `M1-stale-press-silent`).
+- Fix round 2 runs (load 6.0 to 7.8): frontend unit 108 files, 2164 passed (6 expected fail); full e2e 609 passed,
+  21 skipped, 0 failed.
+- Tests first: on f8fd1ac7, 5 fail (R1, R1b, R1c, R2, "after ⌥R the list on screen reads again at once, once"); the
+  rewritten V1 and V2 tests and the F4 assertion pass there (`@regression-guard` on V1 and V2).
 
 ## Verifier
 

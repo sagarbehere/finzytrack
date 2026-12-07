@@ -600,6 +600,8 @@ describe('[CAP-ACT-REVIEWED] [INV-22] [INV-13] Mark all reviewed (N) (D2)', () =
     await button(w)?.trigger('click')
     await settle()
     expect(server.reads.filter((r) => r.path === 'changes.mark_reviewed')).toHaveLength(0)
+    // fix round 2 (verifier R2 F4): the press says why
+    expect(toastEntries.value.map((t) => t.title)).toEqual(['Try again first: the list may be out of date.'])
   })
 
   it('must not pass: a press while the rows on screen are another filter’s (the new filter’s first page reads)', async () => {
@@ -666,61 +668,130 @@ describe('[CAP-ACT-REVIEWED] [INV-22] fix round 1', () => {
     expect(rowOf(w, 'c0').text()).not.toContain('Not reviewed')
   })
 
-  it('V1, while the list shown again is being read: its cached rows keep the mark; the list left is not read at once', async () => {
+  it('V1, another filter’s cached list shown again while it reads: its rows keep the mark made after they were read @regression-guard', async () => {
     const server = createActivityServer({ count: 12, delay: 200 })
-    const { w, router } = await page(server)
+    const { w, router } = await page(server, `/w/${WS}/activity?reviewed=false`)
+    await sleep(300)
+    await settle()
+    await router.push(`/w/${WS}/activity`)
     await sleep(300)
     await settle()
     await focusRow(w, 'c0')
     await pressR(w)
     await sleep(300)
     await settle()
-    const unfiltered = () =>
-      server.reads.filter(
-        (r) => r.path === 'changes.list' && r.query['reviewed'] === undefined && r.query['kind'] === undefined,
-      ).length
-    const before = unfiltered()
-    await router.push(`/w/${WS}/activity?reviewed=true`)
-    await sleep(300)
-    await settle()
-    // the list left reads nothing until it is shown again
-    expect(unfiltered()).toBe(before)
-    await router.push(`/w/${WS}/activity`)
+    expect(server.marked()).toContain('c0')
+    // the "Not reviewed" list, read before the mark, is cached and out of date: it shows while it reads again
+    await router.push(`/w/${WS}/activity?reviewed=false`)
     await nextTick()
     await nextTick()
-    // its first page is read again (200 ms); meanwhile the cached rows show the mark made after they were read
     expect(rowOf(w, 'c0').exists()).toBe(true)
     expect(rowOf(w, 'c0').text()).not.toContain('Not reviewed')
     await sleep(300)
     await settle()
-    expect(unfiltered()).toBe(before + 1)
-    expect(rowOf(w, 'c0').text()).not.toContain('Not reviewed')
+    expect(rowOf(w, 'c0').exists()).toBe(false) // the server's word: it is reviewed now
   })
 
-  it('V2: must not pass: a change marked by ⌥R reads "Not reviewed" after leaving Activity and coming back', async () => {
+  it('V2: must not pass: a change marked by ⌥R reads "Not reviewed" after leaving Activity and coming back @regression-guard', async () => {
     const server = createActivityServer({ count: 12 })
     const { w, router } = await page(server)
     await focusRow(w, 'c0')
     await pressR(w)
-    const before = listReads(server).length
     await router.push(`/w/${WS}/other`)
     await settle()
     await router.push(`/w/${WS}/activity`)
     await settle()
-    // the list a mark changed reads its first page again when shown again
-    expect(listReads(server).length).toBeGreaterThan(before)
     expect(rowOf(w, 'c0').exists()).toBe(true)
     expect(rowOf(w, 'c0').text()).not.toContain('Not reviewed')
   })
 
-  it('⌥R reads nothing again while the list is shown (the person’s scrolled rows stay) @regression-guard', async () => {
+  it('fix round 2: after ⌥R the list on screen reads again at once, once', async () => {
     const server = createActivityServer({ count: 12 })
     const { w } = await page(server)
-    const before = server.reads.filter((r) => r.path === 'changes.list' && r.query['kind'] === undefined).length
+    const own = () => server.reads.filter((r) => r.path === 'changes.list' && r.query['kind'] === undefined).length
+    const before = own()
     await focusRow(w, 'c0')
     await pressR(w)
     await settle()
-    expect(server.reads.filter((r) => r.path === 'changes.list' && r.query['kind'] === undefined)).toHaveLength(before)
+    expect(own()).toBe(before + 1)
+    expect(rowOf(w, 'c0').text()).not.toContain('Not reviewed')
+  })
+
+  // the round 2 verifier's repros R1, R1b, R1c, R2, adopted
+  it('R1: must not pass: ⌥R answered after the page left, and back on Activity the change reads "Not reviewed"', async () => {
+    const server = createActivityServer({ count: 12, markDelay: 150 })
+    const { w, router } = await page(server)
+    await focusRow(w, 'c0')
+    await w.find('[role="gridcell"][tabindex="0"]').trigger('keydown', { key: '®', code: 'KeyR', altKey: true })
+    await nextTick()
+    await router.push(`/w/${WS}/other`) // leave before the answer
+    await sleep(300)
+    await settle()
+    expect(server.marked()).toContain('c0')
+    await router.push(`/w/${WS}/activity`)
+    await settle()
+    expect(rowOf(w, 'c0').exists()).toBe(true)
+    expect(rowOf(w, 'c0').text()).not.toContain('Not reviewed')
+  })
+
+  it('R1b: must not pass: ⌥R answered after the page left leaves a cached list of the workspace up to date', async () => {
+    const server = createActivityServer({ count: 12, markDelay: 150 })
+    const { w, router, client } = await page(server)
+    await router.push(`/w/${WS}/activity?reviewed=false`)
+    await settle()
+    await router.push(`/w/${WS}/activity`)
+    await settle()
+    await focusRow(w, 'c0')
+    await w.find('[role="gridcell"][tabindex="0"]').trigger('keydown', { key: '®', code: 'KeyR', altKey: true })
+    await nextTick()
+    await router.push(`/w/${WS}/other`)
+    await sleep(300)
+    await settle()
+    const lists = client()
+      .getQueryCache()
+      .findAll({ queryKey: ['ws', WS] })
+      .filter((q) => JSON.stringify(q.queryKey).includes('changes.list'))
+    expect(lists.length).toBeGreaterThan(0)
+    expect(lists.map((q) => q.state.isInvalidated)).not.toContain(false)
+  })
+
+  it('R1c: must not pass: Mark all answered after the page left, and back on Activity the list still offers them', async () => {
+    const server = createActivityServer({ count: 12, flaggedEvery: 2, markDelay: 150 })
+    const { w, router } = await page(server, `/w/${WS}/activity?reviewed=false`)
+    expect(button(w)?.text()).toBe('Mark all reviewed (5)')
+    await button(w)?.trigger('click')
+    await nextTick()
+    await router.push(`/w/${WS}/other`)
+    await sleep(300)
+    await settle()
+    expect(server.marked()).toHaveLength(3)
+    await router.push(`/w/${WS}/activity?reviewed=false`)
+    await settle()
+    expect(button(w)?.text()).toBe('Mark all reviewed (2)')
+  })
+
+  it('R2: must not pass: a list read that started before Mark all answers after it and puts the marked rows back', async () => {
+    const server = createActivityServer({ count: 12, flaggedEvery: 2, markDelay: 0 })
+    // a list read sees the trail when it starts, then takes time to answer
+    const respond = server.respond as unknown as (input: Request) => Promise<Response>
+    let slow = false
+    const fetch = (async (input: Request) => {
+      const res = await respond(input)
+      if (slow && new URL(input.url).pathname.endsWith('/changes.list')) await sleep(300)
+      return res
+    }) as unknown as typeof globalThis.fetch
+    const { w, client } = await page({ ...server, respond: fetch }, `/w/${WS}/activity?reviewed=false`)
+    expect(button(w)?.text()).toBe('Mark all reviewed (5)')
+    slow = true
+    void client().invalidateQueries({ queryKey: ['ws', WS, 'ledger'] })
+    await sleep(20)
+    await button(w)?.trigger('click')
+    await sleep(700)
+    await settle()
+    expect(toastEntries.value.map((t) => t.title)).toEqual(['Marked 3 changes as reviewed.'])
+    const marked = server.marked()
+    expect(marked).toHaveLength(3)
+    for (const id of marked) if (rowOf(w, id).exists()) expect(rowOf(w, id).text(), id).not.toContain('Not reviewed')
   })
 
   it('V3: after ⌥R on the "Not reviewed" list, Mark all counts one fewer', async () => {
