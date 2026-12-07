@@ -205,7 +205,7 @@ def test_the_client_is_an_engine_port(client: EngineClient) -> None:
 
 def test_start_handshakes(client: EngineClient) -> None:
     info = client.start()
-    assert info == EngineInfo(protocol=4, engine_version=engine_version(), beancount_version="3.2.3")
+    assert info == EngineInfo(protocol=5, engine_version=engine_version(), beancount_version="3.2.3")
     assert client.pid is not None
     assert alive(client.pid)
 
@@ -348,16 +348,16 @@ sys.stdout.write(json.dumps(reply) + "\n")
 sys.stdout.flush()
 sys.stdin.read()
 """
-MISMATCH = """{"v": 4, "id": req["id"], "op": "handshake", "ok": False,
+MISMATCH = """{"v": 5, "id": req["id"], "op": "handshake", "ok": False,
          "error": {"key": "protocol.version_mismatch", "message": "this engine speaks protocol 2"}}"""
-NEWER = """{"v": 4, "id": req["id"], "op": "handshake", "ok": True,
-         "result": {"protocol": 5, "engine_version": "9", "beancount_version": "3.2.0"}}"""
+NEWER = """{"v": 5, "id": req["id"], "op": "handshake", "ok": True,
+         "result": {"protocol": 6, "engine_version": "9", "beancount_version": "3.2.0"}}"""
 # S0035 verifier F2: a real protocol-2 engine stamps its own version on every reply, in a shape this side cannot
 # know; the client must still recognise it by `v` and call it incompatible.
-V2_REFUSAL = """{"v": 5, "id": req["id"], "op": "handshake", "ok": False,
+V2_REFUSAL = """{"v": 6, "id": req["id"], "op": "handshake", "ok": False,
          "error": {"key": "protocol.version_mismatch", "message": "this engine speaks protocol 2"}}"""
-V2_REPLY = """{"v": 5, "id": req["id"], "op": "handshake", "ok": True, "result": {"protocol": 4, "new": True}}"""
-V2_OTHER_SHAPE = """{"v": 5, "kind": "hello", "speaks": [4]}"""
+V2_REPLY = """{"v": 6, "id": req["id"], "op": "handshake", "ok": True, "result": {"protocol": 5, "new": True}}"""
+V2_OTHER_SHAPE = """{"v": 6, "kind": "hello", "speaks": [4]}"""
 
 
 @pytest.mark.parametrize("mode", [MISMATCH, NEWER, V2_REFUSAL, V2_REPLY, V2_OTHER_SHAPE])
@@ -382,8 +382,8 @@ def test_an_incompatible_engine_is_never_retried(tmp_path: Path, fake_time: Fake
 GARBAGE = r"""
 import json, sys
 req = json.loads(sys.stdin.readline())
-sys.stdout.write(json.dumps({"v": 4, "id": req["id"], "op": "handshake", "ok": True,
-    "result": {"protocol": 4, "engine_version": "0", "beancount_version": "3.2.0"}}) + "\n")
+sys.stdout.write(json.dumps({"v": 5, "id": req["id"], "op": "handshake", "ok": True,
+    "result": {"protocol": 5, "engine_version": "0", "beancount_version": "3.2.0"}}) + "\n")
 sys.stdout.flush()
 req = json.loads(sys.stdin.readline())
 sys.stdout.write(BAD + "\n")
@@ -391,7 +391,7 @@ sys.stdout.flush()
 sys.stdin.read()
 """
 NOT_A_REPLY = '"this is not a reply"'
-DEEP_REPLY = '\'{"v":4,"id":%d,"op":"ping","ok":true,"result":{"x":%s%s}}\' % (req["id"], "[" * 200000, "]" * 200000)'
+DEEP_REPLY = '\'{"v":5,"id":%d,"op":"ping","ok":true,"result":{"x":%s%s}}\' % (req["id"], "[" * 200000, "]" * 200000)'
 
 
 @pytest.mark.parametrize("bad", [NOT_A_REPLY, DEEP_REPLY])
@@ -416,7 +416,7 @@ def test_a_broken_handshake_in_our_own_protocol_is_a_failed_start_not_incompatib
 ) -> None:
     """Only another `v` makes an engine incompatible; a malformed protocol-1 reply is a failed start, retried."""
     starts = tmp_path / "starts"
-    broken = """{"v": 4, "id": req["id"], "ok": True}"""
+    broken = """{"v": 5, "id": req["id"], "ok": True}"""
     command = EngineCommand(
         argv=(sys.executable, "-I", "-c", COUNTING.replace("{MODE}", broken), str(starts)), env=None
     )
@@ -525,8 +525,8 @@ def test_the_stderr_of_an_engine_that_failed_to_start_is_kept(fake_time: FakeTim
 DIES_ON_PING = r"""
 import json, sys
 req = json.loads(sys.stdin.readline())
-sys.stdout.write(json.dumps({"v": 4, "id": req["id"], "op": "handshake", "ok": True,
-    "result": {"protocol": 4, "engine_version": "0", "beancount_version": "3.2.0"}}) + "\n")
+sys.stdout.write(json.dumps({"v": 5, "id": req["id"], "op": "handshake", "ok": True,
+    "result": {"protocol": 5, "engine_version": "0", "beancount_version": "3.2.0"}}) + "\n")
 sys.stdout.flush()
 sys.stdin.readline()
 sys.stderr.write("marker: died on ping\n")
@@ -666,7 +666,7 @@ def test_the_lifecycle_is_logged_on_every_start_and_stop(fake_time: FakeTime) ->
     assert events.seen[0][1]["pid"] == first
     assert events.seen[1][1]["kind"] == "crashed"
     assert events.seen[2][1]["pid"] == second
-    assert events.seen[2][1]["protocol"] == 4
+    assert events.seen[2][1]["protocol"] == 5
 
 
 def test_the_stop_that_reaches_the_bound_makes_the_client_unavailable_at_once(fake_time: FakeTime) -> None:
@@ -763,11 +763,11 @@ def test_an_exception_while_spawning_counts_as_a_failed_start_and_leaves_the_cli
 WRONG_PONG = r"""
 import json, sys
 req = json.loads(sys.stdin.readline())
-sys.stdout.write(json.dumps({"v": 4, "id": req["id"], "op": "handshake", "ok": True,
-    "result": {"protocol": 4, "engine_version": "0", "beancount_version": "3.2.0"}}) + "\n")
+sys.stdout.write(json.dumps({"v": 5, "id": req["id"], "op": "handshake", "ok": True,
+    "result": {"protocol": 5, "engine_version": "0", "beancount_version": "3.2.0"}}) + "\n")
 sys.stdout.flush()
 req = json.loads(sys.stdin.readline())
-sys.stdout.write(json.dumps({"v": 4, "id": req["id"], "op": "ping", "ok": True, "result": {"status": "no"}}) + "\n")
+sys.stdout.write(json.dumps({"v": 5, "id": req["id"], "op": "ping", "ok": True, "result": {"status": "no"}}) + "\n")
 sys.stdout.flush()
 sys.stdin.read()
 """
@@ -790,7 +790,7 @@ def test_a_ping_answered_with_the_wrong_result_is_a_violation_and_ends_the_engin
         c.close()
 
 
-WRONG_INFO = """{"v": 4, "id": req["id"], "op": "handshake", "ok": True, "result": {"protocol": "one"}}"""
+WRONG_INFO = """{"v": 5, "id": req["id"], "op": "handshake", "ok": True, "result": {"protocol": "one"}}"""
 
 
 def test_a_handshake_with_the_wrong_result_is_a_failed_start_and_is_retried(
@@ -815,8 +815,8 @@ def test_a_handshake_with_the_wrong_result_is_a_failed_start_and_is_retried(
 STALLS = r"""
 import json, sys
 req = json.loads(sys.stdin.readline())
-sys.stdout.write(json.dumps({"v": 4, "id": req["id"], "op": "handshake", "ok": True,
-    "result": {"protocol": 4, "engine_version": "0", "beancount_version": "3.2.0"}}) + "\n")
+sys.stdout.write(json.dumps({"v": 5, "id": req["id"], "op": "handshake", "ok": True,
+    "result": {"protocol": 5, "engine_version": "0", "beancount_version": "3.2.0"}}) + "\n")
 sys.stdout.flush()
 sys.stdin.readline()
 sys.stderr.write("marker: request read\n")
@@ -1005,8 +1005,8 @@ def frozen_until_released(pid: int, *threads: threading.Thread) -> list[threadin
 STOPS_READING = r"""
 import json, sys, threading
 req = json.loads(sys.stdin.readline())
-sys.stdout.write(json.dumps({"v": 4, "id": req["id"], "op": "handshake", "ok": True,
-    "result": {"protocol": 4, "engine_version": "0", "beancount_version": "3.2.0"}}) + "\n")
+sys.stdout.write(json.dumps({"v": 5, "id": req["id"], "op": "handshake", "ok": True,
+    "result": {"protocol": 5, "engine_version": "0", "beancount_version": "3.2.0"}}) + "\n")
 sys.stdout.flush()
 threading.Event().wait()
 """
@@ -1015,8 +1015,8 @@ threading.Event().wait()
 HOLDS_OUTPUT = r"""
 import json, subprocess, sys
 req = json.loads(sys.stdin.readline())
-sys.stdout.write(json.dumps({"v": 4, "id": req["id"], "op": "handshake", "ok": True,
-    "result": {"protocol": 4, "engine_version": "0", "beancount_version": "3.2.0"}}) + "\n")
+sys.stdout.write(json.dumps({"v": 5, "id": req["id"], "op": "handshake", "ok": True,
+    "result": {"protocol": 5, "engine_version": "0", "beancount_version": "3.2.0"}}) + "\n")
 sys.stdout.flush()
 child = subprocess.Popen([sys.executable, "-I", "-c", "import threading; threading.Event().wait()"],
                          stdin=subprocess.DEVNULL)  # inherits the engine's stdout and stderr
@@ -1040,8 +1040,8 @@ def test_a_large_request_to_a_reading_engine_is_answered(client: EngineClient) -
 CLOSES_ITS_INPUT = r"""
 import json, os, sys, threading
 req = json.loads(sys.stdin.readline())
-sys.stdout.write(json.dumps({"v": 4, "id": req["id"], "op": "handshake", "ok": True,
-    "result": {"protocol": 4, "engine_version": "0", "beancount_version": "3.2.0"}}) + "\n")
+sys.stdout.write(json.dumps({"v": 5, "id": req["id"], "op": "handshake", "ok": True,
+    "result": {"protocol": 5, "engine_version": "0", "beancount_version": "3.2.0"}}) + "\n")
 sys.stdout.flush()
 os.close(0)
 sys.stderr.write("marker: input closed\n")
@@ -1493,13 +1493,13 @@ sys.stdin.read()
 ANSWERS_WITH_PROGRESS = r"""
 import json, sys
 req = json.loads(sys.stdin.readline())
-sys.stdout.write(json.dumps({"v": 4, "id": req["id"], "op": "handshake", "ok": True,
-    "result": {"protocol": 4, "engine_version": "0", "beancount_version": "3.2.0"}}) + "\n")
+sys.stdout.write(json.dumps({"v": 5, "id": req["id"], "op": "handshake", "ok": True,
+    "result": {"protocol": 5, "engine_version": "0", "beancount_version": "3.2.0"}}) + "\n")
 sys.stdout.flush()
 req = json.loads(sys.stdin.readline())
 rid, op = req["id"], req["op"]
-sys.stdout.write(json.dumps({"v": 4, "id": rid, "op": op, "event": "progress", "phase": "reading"}) + "\n"
-    + json.dumps({"v": 4, "id": rid, "op": op, "ok": True, "result": {"done": True}}) + "\n")
+sys.stdout.write(json.dumps({"v": 5, "id": rid, "op": op, "event": "progress", "phase": "reading"}) + "\n"
+    + json.dumps({"v": 5, "id": rid, "op": op, "ok": True, "result": {"done": True}}) + "\n")
 sys.stdout.flush()
 sys.stdin.read()
 """
@@ -1623,10 +1623,10 @@ def send(o):
     sys.stdout.write(json.dumps(o) + "\n")
     sys.stdout.flush()
 req = json.loads(sys.stdin.readline())
-send({"v": 4, "id": req["id"], "op": "handshake", "ok": True,
-      "result": {"protocol": 4, "engine_version": "0", "beancount_version": "3.2.0"}})
+send({"v": 5, "id": req["id"], "op": "handshake", "ok": True,
+      "result": {"protocol": 5, "engine_version": "0", "beancount_version": "3.2.0"}})
 req = json.loads(sys.stdin.readline())
-send({"v": 4, "id": req["id"], "op": req["op"], "event": "gate"})
+send({"v": 5, "id": req["id"], "op": req["op"], "event": "gate"})
 assert json.loads(sys.stdin.readline())["control"] == "proceed"
 """
 
@@ -2011,21 +2011,21 @@ def send(obj):
     sys.stdout.write(json.dumps(obj) + "\n")
     sys.stdout.flush()
 req = json.loads(sys.stdin.readline())
-send({"v": 4, "id": req["id"], "op": "handshake", "ok": True,
-      "result": {"protocol": 4, "engine_version": "0", "beancount_version": "3.2.0"}})
+send({"v": 5, "id": req["id"], "op": "handshake", "ok": True,
+      "result": {"protocol": 5, "engine_version": "0", "beancount_version": "3.2.0"}})
 req = json.loads(sys.stdin.readline())
 rid, op = req["id"], req["op"]
 MODE
 """
-COMMITTED_FIRST = """send({"v": 4, "id": rid, "op": op, "event": "committed"})
+COMMITTED_FIRST = """send({"v": 5, "id": rid, "op": op, "event": "committed"})
 sys.stdin.read()"""
-GATE_TWICE_BEFORE_PROCEED = """send({"v": 4, "id": rid, "op": op, "event": "gate"})
-send({"v": 4, "id": rid, "op": op, "event": "gate"})
+GATE_TWICE_BEFORE_PROCEED = """send({"v": 5, "id": rid, "op": op, "event": "gate"})
+send({"v": 5, "id": rid, "op": op, "event": "gate"})
 sys.stdin.read()"""
 
 
-REPLY_WITHOUT_PROCEED = """send({"v": 4, "id": rid, "op": op, "event": "gate"})
-send({"v": 4, "id": rid, "op": op, "ok": True, "result": {}})
+REPLY_WITHOUT_PROCEED = """send({"v": 5, "id": rid, "op": op, "event": "gate"})
+send({"v": 5, "id": rid, "op": op, "ok": True, "result": {}})
 sys.stdin.read()"""
 
 
@@ -2053,7 +2053,7 @@ def test_a_job_message_out_of_order_before_the_commit_point_is_a_violation(fake_
         c.close()
 
 
-BREAKS_AFTER_PROCEED = r"""send({"v": 4, "id": rid, "op": op, "event": "gate"})
+BREAKS_AFTER_PROCEED = r"""send({"v": 5, "id": rid, "op": op, "event": "gate"})
 assert json.loads(sys.stdin.readline())["control"] == "proceed"
 sys.stdout.write(BAD + "\n")
 sys.stdout.flush()
@@ -2067,7 +2067,7 @@ open(sys.argv[1], "w").write("finished")
 
 @pytest.mark.parametrize(
     "bad",
-    ['"not a reply"', 'json.dumps({"v": 4, "id": rid, "op": op, "event": "gate"})'],
+    ['"not a reply"', 'json.dumps({"v": 5, "id": rid, "op": op, "event": "gate"})'],
     ids=["garbage", "a-second-gate"],
 )
 def test_a_violation_after_the_commit_point_closes_the_input_and_never_signals_the_engine(
@@ -2155,8 +2155,8 @@ def test_an_engine_that_fails_to_start_with_the_directory_gets_it_deleted_and_st
 ESCAPES_WITH_OUTPUT = r"""
 import json, subprocess, sys
 req = json.loads(sys.stdin.readline())
-sys.stdout.write(json.dumps({"v": 4, "id": req["id"], "op": "handshake", "ok": True,
-    "result": {"protocol": 4, "engine_version": "0", "beancount_version": "3.2.0"}}) + "\n")
+sys.stdout.write(json.dumps({"v": 5, "id": req["id"], "op": "handshake", "ok": True,
+    "result": {"protocol": 5, "engine_version": "0", "beancount_version": "3.2.0"}}) + "\n")
 sys.stdout.flush()
 sys.stdin.readline()
 child = subprocess.Popen([sys.executable, "-I", "-c", "import threading; threading.Event().wait()"],
@@ -2226,17 +2226,17 @@ def send(o):
     sys.stdout.write(json.dumps(o) + "\n")
     sys.stdout.flush()
 req = json.loads(sys.stdin.readline())
-send({"v": 4, "id": req["id"], "op": "handshake", "ok": True,
-      "result": {"protocol": 4, "engine_version": "0", "beancount_version": "3.2.0"}})
+send({"v": 5, "id": req["id"], "op": "handshake", "ok": True,
+      "result": {"protocol": 5, "engine_version": "0", "beancount_version": "3.2.0"}})
 req = json.loads(sys.stdin.readline())
 rid, op = req["id"], req["op"]
-send({"v": 4, "id": rid, "op": op, "event": "gate"})
+send({"v": 5, "id": rid, "op": op, "event": "gate"})
 assert json.loads(sys.stdin.readline())["control"] == "proceed"
 open(sys.argv[1] + ".half", "w").write("first file replaced")
 time.sleep(1)  # in the middle of the replace
 open(sys.argv[1], "w").write("second file replaced")
-send({"v": 4, "id": rid, "op": op, "event": "committed"})
-send({"v": 4, "id": rid, "op": op, "ok": True, "result": {}})
+send({"v": 5, "id": rid, "op": op, "event": "committed"})
+send({"v": 5, "id": rid, "op": op, "ok": True, "result": {}})
 sys.stdin.read()
 """
 
@@ -2298,8 +2298,8 @@ def test_quit_anyway_ends_a_job_past_its_commit_point(tmp_path: Path) -> None:
 CRASHES_WITH_ESCAPED_CHILD = r"""
 import json, os, subprocess, sys
 req = json.loads(sys.stdin.readline())
-sys.stdout.write(json.dumps({"v": 4, "id": req["id"], "op": "handshake", "ok": True,
-    "result": {"protocol": 4, "engine_version": "0", "beancount_version": "3.2.0"}}) + "\n")
+sys.stdout.write(json.dumps({"v": 5, "id": req["id"], "op": "handshake", "ok": True,
+    "result": {"protocol": 5, "engine_version": "0", "beancount_version": "3.2.0"}}) + "\n")
 sys.stdout.flush()
 req = json.loads(sys.stdin.readline())
 child = subprocess.Popen([sys.executable, "-I", "-c", "import threading; threading.Event().wait()"],
@@ -2309,7 +2309,7 @@ sys.stderr.flush()
 MODE
 """
 DIES = "os._exit(1)  # the engine ends by itself in the middle of the request"
-ANSWERS_THEN_DIES = """sys.stdout.write(json.dumps({"v": 4, "id": req["id"], "op": req["op"], "ok": True,
+ANSWERS_THEN_DIES = """sys.stdout.write(json.dumps({"v": 5, "id": req["id"], "op": req["op"], "ok": True,
     "result": {"answered": True}}) + "\\n")
 sys.stdout.flush()
 os._exit(0)"""
@@ -2364,8 +2364,8 @@ def test_a_reply_written_just_before_the_engine_ends_reaches_the_caller() -> Non
 GARBAGE_AFTER_HANDSHAKE = r"""
 import json, sys
 req = json.loads(sys.stdin.readline())
-sys.stdout.write(json.dumps({"v": 4, "id": req["id"], "op": "handshake", "ok": True,
-    "result": {"protocol": 4, "engine_version": "0", "beancount_version": "3.2.0"}}) + "\n")
+sys.stdout.write(json.dumps({"v": 5, "id": req["id"], "op": "handshake", "ok": True,
+    "result": {"protocol": 5, "engine_version": "0", "beancount_version": "3.2.0"}}) + "\n")
 sys.stdout.flush()
 req = json.loads(sys.stdin.readline())
 sys.stdout.write('"not a reply"\n')
@@ -2406,7 +2406,7 @@ def test_every_end_we_cause_is_reported_with_its_reason() -> None:
 
 BREAKS_AFTER_PROCEED_THEN_ENDS = MISBEHAVES_AT_THE_GATE.replace(
     "MODE",
-    """send({"v": 4, "id": rid, "op": op, "event": "gate"})
+    """send({"v": 5, "id": rid, "op": op, "event": "gate"})
 json.loads(sys.stdin.readline())
 sys.stdout.write("garbage\\n")
 sys.stdout.flush()
@@ -2511,7 +2511,7 @@ def test_once_reaped_the_reply_pump_hands_on_what_the_engine_left_before_it_ends
     pipe is still held open (by an escaped child, here by the test)."""
     out_read, out_write = os.pipe()
     wake_read, wake_write = os.pipe()
-    os.write(out_write, b'{"v":4,"id":1,"op":"x","ok":true,"result":{}}\n{"partial"')
+    os.write(out_write, b'{"v":5,"id":1,"op":"x","ok":true,"result":{}}\n{"partial"')
     os.write(wake_write, b"x")  # reaped before the pump ran: both are ready at once
     replies: queue.Queue[object] = queue.Queue()
     try:
@@ -2524,7 +2524,7 @@ def test_once_reaped_the_reply_pump_hands_on_what_the_engine_left_before_it_ends
         t.join(DEADLINE)
         assert not t.is_alive(), "the pump waited for an end of output that the held pipe never gives"
         got = [replies.get_nowait() for _ in range(replies.qsize())]
-        assert got == [b'{"v":4,"id":1,"op":"x","ok":true,"result":{}}\n', b'{"partial"', None]
+        assert got == [b'{"v":5,"id":1,"op":"x","ok":true,"result":{}}\n', b'{"partial"', None]
     finally:
         os.close(out_write)
         os.close(wake_write)
@@ -2710,8 +2710,8 @@ def test_the_reply_pump_reads_a_descriptor_above_fd_setsize() -> None:
             target=_pump_lines_until_reaped, args=(os.fdopen(high_out, "rb"), replies, high_wake), daemon=True
         )
         t.start()
-        os.write(out_write, b'{"v":4,"id":1,"op":"x","ok":true,"result":{}}\n')
-        assert replies.get(timeout=DEADLINE) == b'{"v":4,"id":1,"op":"x","ok":true,"result":{}}\n'
+        os.write(out_write, b'{"v":5,"id":1,"op":"x","ok":true,"result":{}}\n')
+        assert replies.get(timeout=DEADLINE) == b'{"v":5,"id":1,"op":"x","ok":true,"result":{}}\n'
         os.write(wake_write, b"x")
         t.join(DEADLINE)
         assert replies.get_nowait() is None
@@ -2882,8 +2882,8 @@ def test_S0100_r1_the_bytecode_fill_never_makes_the_app_folder(tmp_path: Path) -
 EXITS_ON_REQUEST = r"""
 import json, sys
 req = json.loads(sys.stdin.readline())
-sys.stdout.write(json.dumps({"v": 4, "id": req["id"], "op": "handshake", "ok": True,
-    "result": {"protocol": 4, "engine_version": "0", "beancount_version": "3.2.0"}}) + "\n")
+sys.stdout.write(json.dumps({"v": 5, "id": req["id"], "op": "handshake", "ok": True,
+    "result": {"protocol": 5, "engine_version": "0", "beancount_version": "3.2.0"}}) + "\n")
 sys.stdout.flush()
 sys.stdin.readline()
 sys.exit(3)

@@ -19,8 +19,8 @@ the edits; the checks below hold the edits' result to it.
      (`target_not_intended`): a plugin's entry, an entry of another file or a second entry with the same text is not
      the target;
    - the edits are the intent's: the entries the plan's replace and token edits own are exactly the intent's
-     replacements, and its deletes exactly the removals (`edits_not_intent`); where its inserts land is held by the
-     next point, file by file;
+     replacements, and its deletes, with the entries an undo's restores touch (`source_edit.Restore.targets`, S0262),
+     exactly the removals (`edits_not_intent`); where its inserts land is held by the next point, file by file;
    - the new text's entries are the old text's untargeted entries, in their order, with exactly the intended new
      entries (replacements and insertions) among them (`not_intended_change`): every other entry is identical, by key.
      Example: deleting the dinner of 6 January leaves the lunch of 5 January with the same text; if its amount
@@ -28,7 +28,8 @@ the edits; the checks below hold the edits' result to it.
    A file the intent names and the plan does not change, or the reverse, is refused the same way.
 3. **`outside_spans`** (step 2b): each new text is the old text with exactly the planned spans replaced by the
    plan's own text for each (`_planned`: worked out from the plan's edits and the old text, apart from
-   `apply_edits`: the replace's text, the new account, nothing for a delete, the inserts with rule 3's separators,
+   `apply_edits`: the replace's text, the new account, nothing for a delete, a restore's text as recorded, the inserts
+   with rule 3's separators,
    all in the file's line ending), byte for byte; the record (`Applied.splices` and the candidate's hash) must say
    the same (`outside_spans_changed`). This catches a changed comment, whitespace or line ending, outside a span or
    inside one, which step 2 cannot see (S0116 round 1, F2, F3).
@@ -106,10 +107,12 @@ class IntendedChange:
 
 @dataclass(frozen=True, slots=True)
 class Produced:
-    """What an edit producer returns (ADR-0009): the plan and the change it is meant to make."""
+    """What an edit producer returns (ADR-0009): the plan and the change it is meant to make; `exact`, for an undo
+    only (`core.undo`, S0262), whether every span was placed by position (None for every other mutator)."""
 
     plan: se.EditPlan
     intent: IntendedChange
+    exact: bool | None = None
 
 
 @dataclass(frozen=True, slots=True)
@@ -195,6 +198,7 @@ def _edits_are_intent(plan: se.EditPlan, intent: IntendedChange) -> Refusal | No
         (e.span.target.path, e.span.target.lineno) for e in plan.edits if isinstance(e, se.Replace | se.ReplaceToken)
     }
     deleted = {(e.span.target.path, e.span.target.lineno) for e in plan.edits if isinstance(e, se.Delete)}
+    deleted |= {(t.path, t.lineno) for e in plan.edits if isinstance(e, se.Restore) for t in e.targets}
     want_replaced = {(r.target.path, r.target.lineno) for r in intent.replaces}
     want_deleted = {(r.target.path, r.target.lineno) for r in intent.removes}
     if len(want_replaced) != len(intent.replaces) or len(want_deleted) != len(intent.removes):
@@ -264,6 +268,8 @@ def _planned(snapshot: se.Snapshot, path: str, edits: Sequence[se.Edit]) -> dict
             points.setdefault(size if e.line is None else text.offsets[e.line], []).append(e.text)
         elif isinstance(e, se.ReplaceToken):
             planned[(e.start, e.end)] = e.new
+        elif isinstance(e, se.Restore):
+            planned[(e.start, e.end)] = e.new  # as recorded (source_edit rule 6)
         elif isinstance(e, se.Delete):
             planned[(e.span.start, e.span.end)] = ""
         else:
@@ -290,7 +296,7 @@ def outside_spans(old: se.Snapshot, applied: se.Applied, plan: se.EditPlan) -> R
     record (the splices, the hash) says so."""
     by_file: dict[str, list[se.Edit]] = {}
     for e in plan.edits:
-        by_file.setdefault(e.path if isinstance(e, se.Insert) else e.span.target.path, []).append(e)
+        by_file.setdefault(se.edit_path(e), []).append(e)
     if set(applied.files) != set(by_file):
         path = sorted(set(applied.files) ^ set(by_file))[0]
         return Refusal(Reason.OUTSIDE_SPANS, path, "the candidate files are not the files the plan edits")

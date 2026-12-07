@@ -82,6 +82,8 @@ BLANK: dict[str, object] = {
     "stale": None,
     "net_effect": [],
     "entries": None,
+    "exact": None,
+    "later": [],
 }
 
 

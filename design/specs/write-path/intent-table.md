@@ -49,7 +49,7 @@ What each ledger-writing mutator may change. Column meanings and rules: [README.
 | `settings.operating-currencies` | change-one | PUT /api/commodities/operating-currencies | option_line | decided | M10 |
 | `meta.cleanup` | many | n/a | replace; replace_token | decided | M10 |
 | `txn.delete-many` | many | DELETE /api/ledger/transactions (several) | delete | decided | M5 |
-| `data.undo` | many | n/a | insert; replace; delete | draft | M5 |
+| `data.undo` | many | n/a | restore | draft | M2 |
 | `inv.buy` | add | POST /api/investments/assemble, then POST /api/import/commit | insert | draft | M8 |
 | `inv.reinvest` | add | POST /api/investments/assemble, then POST /api/import/commit | insert | draft | M8 |
 | `inv.dividend` | add | POST /api/investments/assemble, then POST /api/import/commit | insert | draft | M8 |
@@ -693,16 +693,16 @@ What each ledger-writing mutator may change. Column meanings and rules: [README.
 - **Capabilities:** CAP-DATA-UNDO; CAP-TXN-OPLOG
 - **Kind of edit:** many
 - **Old endpoint:** n/a
-- **Edits:** insert; replace; delete
-- **Files:** the files the undone write touched
-- **Intended change:** the inverse of one journaled write: each entry the write produced (found by its canonical text) removed, and each entry it removed or replaced restored at the file and position the undo journal recorded (the journal stores canonical text plus location; review:28 §4.1 identity condition 4); nothing else. Writes of option lines, meta lines and whole files (doc.documents-option, settings.*, import.link-element, ws.*) are not undoable this way and say so
+- **Edits:** restore
+- **Files:** the files the undone change touched (each must be in the ledger now)
+- **Intended change:** the inverse of one change the activity trail records as applied, never of an undo (owner, 2026-12-07: "Undo once, no redo"; shared-layer §3.3; `ledger_engine.ledger.core.undo`, S0262): per file, every span the change wrote gets back exactly the text it replaced, placed by position when the records' hashes chain to the file now (`exact`), else by its text (the fallback, `exact` false); the entries of the text now that the put-back ranges touch are removed and the entries of the new text they touch are inserted; every other entry and byte identical. Config targets (rules, dashboards) wait for the first config-writing lane
 - **Metadata written:** —
-- **The preview may list (never a refusal, ADR-0067):** as the undone write's row
-- **Refused when:** target: an entry the write produced is gone or changed since (located by canonical hash; never guessed); target: a later write touched the same entries (undo the later one first); target: the recorded position no longer exists (the file changed around it): the restore is offered as a routed insert with a preview instead
-- **v0.3 oracle expectation:** none: no old endpoint
+- **The preview may list (never a refusal, ADR-0067):** as the undone change's row: an undo can break an assertion or leave a transaction unbalanced too
+- **Refused when:** target: a file of an undone change not in the ledger now (`file_missing`); target: a later change touched a span the undo would put back (`touched_later`, naming every such change: undo them first, newest first); target: after an outside edit, a span whose text is not found standing for whole entries at line boundaries outside a push region, or whose text is empty or part of a line, so also an inverse whose removed text is already gone or whose put-back text is already there (`undo_not_found`: "this file changed since; the entry this change added or changed is no longer there"); integrity: a request that does not hold together, or records whose hashes chain while the file's text is not theirs (`bad_request`)
+- **v0.3 oracle expectation:** none: no old endpoint (v0.3 had no undo of a saved change); the oracle is the bytes before (the D1 corpus: every change saved then undone gives the case's bytes)
 - **Status:** draft
-- **Milestone:** M5
-- **ADRs:** ADR-0026; ADR-0008
+- **Milestone:** M2
+- **ADRs:** ADR-0008; ADR-0009; ADR-0067; ADR-0073
 
 ### `inv.buy`
 

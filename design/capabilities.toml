@@ -5738,10 +5738,10 @@ writes = "ledger"
 doc = "—"
 legacy_entry = "—"
 demo = "no"
-backlog = []
-adrs = []
-code = []
-tests = []
+backlog = ["BL-0450", "BL-0451", "BL-0452", "BL-0453", "BL-0454"]
+adrs = ["ADR-0009", "ADR-0073"]
+code = ["engine/src/ledger_engine/ledger/core/undo.py"]
+tests = ["engine/tests/ledger/test_undo.py"]
 
 [[capability]]
 id = "CAP-DATA-PLUGINS"

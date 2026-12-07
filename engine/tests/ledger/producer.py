@@ -121,7 +121,7 @@ def produce(
             renamed[r.target] = _renamed(renamed.get(r.target, entry), r.lineno, r.old, r.new)
     replaces = [sd.Replacement(t, old_keys[t], k) for t, k in replaced.items()]
     replaces += [sd.Replacement(t, old_keys[t], entry_keys.entry_key(e)) for t, e in renamed.items()]
-    paths = {e.path if isinstance(e, se.Insert) else e.span.target.path for e in edits}
+    paths = {se.edit_path(e) for e in edits}
     plan = se.EditPlan.of(snapshot, paths if files is None else files, edits)
     return sd.Produced(plan, sd.IntendedChange(tuple(inserts), tuple(replaces), tuple(removes)))
 

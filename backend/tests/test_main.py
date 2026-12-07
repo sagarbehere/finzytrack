@@ -1327,7 +1327,7 @@ def test_the_sidecar_starts_a_real_engine_and_closes_it_on_sigterm(dirs: tuple[P
         assert ready["level"] == "info"
         assert ready["source"] == "backend"
         assert ready["beancount_version"] == "3.2.3"
-        assert ready["protocol"] == 4
+        assert ready["protocol"] == 5
         pid = ready["pid"]
         assert isinstance(pid, int)
         assert pid_alive(pid)

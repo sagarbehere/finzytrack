@@ -77,7 +77,7 @@ from app.platform.engine import (
     UnlistedFolder,
 )
 
-PROTOCOL_VERSION = 4
+PROTOCOL_VERSION = 5
 MAX_LINE_BYTES = 256 * 1024 * 1024
 """The protocol's line guard (S0120, ADR-0008 amendment of 2026-11-15): against a broken engine, far above any ledger
 file. A request over it is not sent (`too_large`); a reply over it is cut and is a violation; the engine refuses an
@@ -777,8 +777,12 @@ _PREVIEW = frozenset(
         "stale",
         "net_effect",
         "entries",
+        "exact",
+        "later",
     }
 )
+CHANGE_ID = re.compile(r"[0-9a-z][0-9a-z-]{0,63}")
+"""A trail change id's shape, as the engine's schema writes `later` (protocol v5, S0262)."""
 PREVIEW_OUTCOMES: frozenset[str] = frozenset({"prepared", "refused", "moved", "paused", "stale"})
 PREVIEW_STEPS: frozenset[str] = frozenset({"plan", "apply", "parse", "diff", "spans", "load", "errors"})
 PREVIEW_STALE: frozenset[str] = frozenset({"unpublished", "other_generation", "not_fresh"})
@@ -953,7 +957,20 @@ def _preview(result: Mapping[str, object]) -> PreviewAnswer:
         stale=None if stale is None else cast("PreviewStale", _choice(stale, PREVIEW_STALE, "stale")),
         net_effect=tuple(_delta(x) for x in _list(o["net_effect"], "net_effect")),
         entries=None if o["entries"] is None else tuple(_entry(x) for x in _list(o["entries"], "entries")),
+        exact=None if o["exact"] is None else _bool(o["exact"], "exact"),
+        later=_later(o["later"]),
     )
+
+
+def _later(value: object) -> tuple[str, ...]:
+    """Protocol v5 (S0262): the later changes an undo's `touched_later` refusal names, each a trail change id."""
+    out: list[str] = []
+    for item in _list(value, "later"):
+        if not isinstance(item, str) or CHANGE_ID.fullmatch(item) is None:
+            msg = "later must hold change ids"
+            raise _Bad(msg)
+        out.append(item)
+    return tuple(out)
 
 
 def decode_preview(result: Mapping[str, object]) -> PreviewAnswer | Violation:

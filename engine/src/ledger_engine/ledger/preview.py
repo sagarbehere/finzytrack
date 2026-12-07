@@ -46,7 +46,7 @@ from ledger_engine.fs.port import FileSystem
 from ledger_engine.fs.this_os import for_this_os
 from ledger_engine.ledger import contract, overlay, publishing
 from ledger_engine.ledger import fingerprint as _fingerprint
-from ledger_engine.ledger.core import entry_keys, txn_add
+from ledger_engine.ledger.core import entry_keys, txn_add, undo
 from ledger_engine.ledger.core import semantic_diff as sd
 from ledger_engine.ledger.core import source_edit as se
 from ledger_engine.ledger.core.ledger_set import Content, Fingerprint, LedgerSet, UndecodableError, decode
@@ -64,9 +64,9 @@ type Producer = Callable[[se.Snapshot, Mapping[str, object], str], sd.Produced |
 """An edit producer (ADR-0009): `(snapshot, request, root) -> EditPlan + IntendedChange`, or the primitives' refusal;
 `root` is the ledger's root file (the stamp's), the default file of an insert (S0235 round 1, DS-F3)."""
 
-PRODUCERS: Final[dict[str, Producer]] = {txn_add.MUTATOR: txn_add.produce}
+PRODUCERS: Final[dict[str, Producer]] = {txn_add.MUTATOR: txn_add.produce, undo.MUTATOR: undo.produce}
 """The producer of each mutator, by its intent-table id (`design/specs/write-path/intent-table.toml`): each mutator's
-slice adds its own (S0235: `txn.add`, the first)."""
+slice adds its own (S0235: `txn.add`, the first; S0262: `data.undo`)."""
 
 
 class Job(Protocol):
@@ -162,7 +162,7 @@ def _plan(
     except Exception as e:  # noqa: BLE001 (INV-22: a producer that fails refuses the plan; nothing was written)
         return contract.Refused("plan", "fault", None, type(e).__name__)
     if isinstance(made, se.Refusal):
-        return contract.Refused("plan", str(made.reason), made.path, made.detail)
+        return contract.Refused("plan", str(made.reason), made.path, made.detail, later=made.later)
     return made
 
 

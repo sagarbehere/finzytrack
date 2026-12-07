@@ -559,7 +559,7 @@ def test_a_publish_answer_that_does_not_hold_together_is_a_violation(make: Any, 
 def test_the_rebuild_request_is_what_the_engine_protocol_takes() -> None:
     schema = json.loads((REPO / "contracts" / "engine-protocol.schema.json").read_text(encoding="utf-8"))
     validator = Draft202012Validator({"$ref": "#/$defs/RebuildRequest", "$defs": schema["$defs"]})
-    request: Any = {"v": 4, "id": 1, "op": "rebuild", "params": PARAMS}
+    request: Any = {"v": 5, "id": 1, "op": "rebuild", "params": PARAMS}
     assert list(validator.iter_errors(request)) == []  # pyright: ignore[reportUnknownMemberType]
     late: Any = {**request, "params": {**PARAMS, "floor": -1}}
     assert list(validator.iter_errors(late)) != []  # pyright: ignore[reportUnknownMemberType]

@@ -73,6 +73,8 @@ class Refused:
     path: str | None
     detail: str
     line: int | None = None
+    later: tuple[str, ...] = ()
+    """An undo's `touched_later` refusal at `plan` only: the later changes it names (`source_edit.Refusal.later`)."""
 
 
 @dataclass(frozen=True, slots=True)
@@ -128,6 +130,8 @@ class Prepared:
     errors: int
     net_effect: tuple[effect.Delta, ...] | None = None
     entries: tuple[effect.Added, ...] | None = None
+    exact: bool | None = None
+    """An undo's plan only (`Produced.exact`, S0262): every span placed by position; None for any other mutator."""
 
 
 class _Stop(Exception):
@@ -255,7 +259,7 @@ def _prepare(
         )
         for p in sorted(applied.files)
     )
-    return Prepared(files, fingerprint, new_errors, count, net_effect, entries)
+    return Prepared(files, fingerprint, new_errors, count, net_effect, entries, produced.exact)
 
 
 def _about(error: object) -> tuple[str | None, datetime.date | None]:

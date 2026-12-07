@@ -27,6 +27,11 @@ run on those bytes (through `beancount_port`; INV-03), never from a load's outpu
 5. All the edits of a plan are planned from one snapshot (their positions are the snapshot's), and applied as if
    bottom-up: no edit shifts another's position, so the input order does not matter. Inserts at one point are placed
    in date order, then Fava's order of kinds (`open`, `balance`, the rest, `document`, `close`), then by text.
+6. **An undo's edit** (`Restore`; `data.undo`, S0262, shared-layer §3.3): it owns characters `start` to `end` of the
+   current text only when they hold exactly its `old` text (text an earlier save of Finzytrack's wrote there, placed by
+   the undo producer, `core.undo`), and puts back its `new` text exactly as recorded (line endings included, never
+   converted); it names, as its `targets`, exactly the entries of the current text whose content it touches
+   (`touched`), which the contract's diff holds to the intended removals; its text holds no token of rule 3.
 
 Lines are split at `\\n` only, as Beancount's lexer counts them (a lone `\\r` is not a line end). A delete removes the
 span only: Fava's `delete_entry_slice` also removes the blank lines after it, which are outside the span. The caller
@@ -96,13 +101,19 @@ class Reason(StrEnum):
     NOT_ROUTED = "insert_not_routed"  # an insert is not where route_insert puts it
     OVERLAP = "overlapping_edits"
     BAD_REQUEST = "bad_request"  # a mutator's request that is not a change its producer makes (S0235: `txn_add`)
+    TOUCHED_LATER = "touched_later"  # data.undo: a later change not undone wrote where the undone change did (S0262)
+    UNDO_NOT_FOUND = "undo_not_found"  # data.undo: after an outside edit, the undone text is not found for certain
 
 
 @dataclass(frozen=True, slots=True)
 class Refusal:
+    """Why nothing is planned; `later` names, for `touched_later` only, the later changes (their trail ids, in the
+    trail's order) that touched what an undo would put back (S0262)."""
+
     reason: Reason
     path: str | None
     detail: str
+    later: tuple[str, ...] = ()
 
 
 type Keyword = Literal[
@@ -189,7 +200,21 @@ class ReplaceToken:
     end: int
 
 
-type Edit = Insert | Replace | Delete | ReplaceToken
+@dataclass(frozen=True, slots=True)
+class Restore:
+    """An undo's edit (rule 6): characters `start` to `end` of the decoded text of `path` (whose bytes hash to
+    `sha256`) hold `old` and get `new`; `targets` are the entries of that text whose content the range touches."""
+
+    path: str
+    sha256: str
+    start: int
+    end: int
+    old: str
+    new: str
+    targets: tuple[Target, ...]
+
+
+type Edit = Insert | Replace | Delete | ReplaceToken | Restore
 
 
 @dataclass(frozen=True, slots=True)
@@ -285,6 +310,7 @@ class Snapshot:
         self._parsed: dict[str, _Parsed] = {}
         self._options: list[_Option] | Refusal | None = None
         self._regions: dict[tuple[str, int | None], Refusal | None] = {}
+        self._contents: dict[str, tuple[tuple[Target, int, int], ...]] = {}
 
     def text(self, path: str) -> _Text | Refusal:
         if path not in self.files:
@@ -348,6 +374,48 @@ def locate(snapshot: Snapshot, target: Target) -> Span | Refusal:
     ):
         return Refusal(Reason.NOT_WHOLE, target.path, f"the lines from {target.lineno} are not the whole entry")
     return Span(target, snapshot.hashes[target.path], first, stop, text.offsets[first], text.offsets[stop])
+
+
+# ---- touched -------------------------------------------------------------------------------------------------------
+
+KEYWORDS: Final[dict[type, Keyword]] = {cls: keyword for keyword, cls in _CLASSES.items()}
+
+
+def entry_content(text: _Text, first: int) -> tuple[int, int]:
+    """The characters of the entry whose first line is `first` (0-based): Fava's span (`_entry_stop`) without its last
+    line's end (`\\n` or `\\r\\n`), what a change to the entry must touch (that line end is the separator before what
+    follows)."""
+    start, end = text.offsets[first], text.offsets[_entry_stop(text.lines, first)]
+    tail = text.text[start:end]
+    return start, end - (2 if tail.endswith("\r\n") else 1 if tail.endswith("\n") else 0)
+
+
+def touches(span: tuple[int, int], start: int, end: int) -> bool:
+    """An entry's content `span` is touched by the range `start` to `end`: they share a character, or, for an empty
+    range (a point), the point is strictly inside the content."""
+    a, b = span
+    return a < end and start < b if start < end else a < start < b
+
+
+def touched(snapshot: Snapshot, path: str, start: int, end: int) -> tuple[Target, ...] | Refusal:
+    """The entries of the snapshot's text of `path`, in the parser's order, whose content (Fava's span without its
+    last line end) the range touches (`touches`). Each entry's content is worked out once per snapshot."""
+    text = snapshot.text(path)
+    parsed = snapshot.parsed(path)
+    if isinstance(text, Refusal):
+        return text
+    if isinstance(parsed, Refusal):
+        return parsed
+    contents = snapshot._contents.get(path)  # pyright: ignore[reportPrivateUsage]
+    if contents is None:
+        found: list[tuple[Target, int, int]] = []
+        for entry in parsed.order:
+            first = int(entry.meta["lineno"]) - 1
+            if 0 <= first < len(text.lines):
+                a, b = entry_content(text, first)
+                found.append((Target(path, first + 1, entry.date, KEYWORDS[type(entry)]), a, b))
+        contents = snapshot._contents[path] = tuple(found)  # pyright: ignore[reportPrivateUsage]
+    return tuple(t for t, a, b in contents if touches((a, b), start, end))
 
 
 # ---- new text ------------------------------------------------------------------------------------------------------
@@ -438,6 +506,13 @@ def _push_region(snapshot: Snapshot, text: _Text, line: int | None) -> Refusal |
     return snapshot._regions[key]  # pyright: ignore[reportPrivateUsage]
 
 
+def pushed(snapshot: Snapshot, path: str, line: int) -> bool:
+    """An entry placed before line `line` (0-based) of `path` would get a pushed tag or pushed metadata, or cannot be
+    placed there, or the file cannot be read (rule 2's probe; the undo's fallback asks it, S0262)."""
+    text = snapshot.text(path)
+    return isinstance(text, Refusal) or _push_region(snapshot, text, line) is not None
+
+
 def _route(entry: port.Directive, options: Sequence[_Option]) -> _Option | None:
     """Fava's `find_insert_position`: the option the entry goes before, or None for the default file's end."""
     for account in _entry_accounts(entry):
@@ -509,17 +584,42 @@ def replace_token(
 # ---- apply_edits ---------------------------------------------------------------------------------------------------
 
 
-def _path(edit: Edit) -> str:
-    return edit.path if isinstance(edit, Insert) else edit.span.target.path
+def edit_path(edit: Edit) -> str:
+    return edit.path if isinstance(edit, Insert | Restore) else edit.span.target.path
 
 
 def _sha(edit: Edit) -> str:
-    return edit.sha256 if isinstance(edit, Insert) else edit.span.sha256
+    return edit.sha256 if isinstance(edit, Insert | Restore) else edit.span.sha256
+
+
+def _check_restore(snapshot: Snapshot, edit: Restore) -> Refusal | None:
+    """Rule 6: the range holds the edit's `old` text now, its `new` text is UTF-8 with no file-level token, and its
+    targets are exactly the entries it touches."""
+    text = snapshot.text(edit.path)
+    if isinstance(text, Refusal):
+        return text
+    if not 0 <= edit.start <= edit.end <= len(text.text) or text.text[edit.start : edit.end] != edit.old:
+        return Refusal(Reason.NOT_LOCATED, edit.path, "the range does not hold the text the undo replaces")
+    try:
+        edit.new.encode("utf-8")
+    except UnicodeEncodeError:
+        return Refusal(Reason.NOT_UTF8, edit.path, "the text put back cannot be written as UTF-8")
+    forbidden = sorted({t.kind.lower() for t in port.lex(edit.new.encode("utf-8")) if t.kind in _FORBIDDEN})
+    if forbidden:
+        return Refusal(Reason.FORBIDDEN_LINE, edit.path, f"the text put back holds {', '.join(forbidden)}")
+    found = touched(snapshot, edit.path, edit.start, edit.end)
+    if isinstance(found, Refusal):
+        return found
+    if found != edit.targets:
+        return Refusal(Reason.NOT_LOCATED, edit.path, "the undo's targets are not the entries its range touches")
+    return None
 
 
 def _check(snapshot: Snapshot, edit: Edit) -> Refusal | None:
     """The edit is exactly what the primitives give on the current text."""
-    path = _path(edit)
+    path = edit_path(edit)
+    if isinstance(edit, Restore):
+        return _check_restore(snapshot, edit)
     if isinstance(edit, Insert):
         placed = route_insert(snapshot, edit.text, edit.default_file)
         if isinstance(placed, Refusal):
@@ -568,6 +668,8 @@ def _pieces(text: _Text, edits: Sequence[Edit]) -> list[_Piece]:
     for edit in edits:
         if isinstance(edit, Insert):
             points.setdefault(edit.line, []).append(edit.text)
+        elif isinstance(edit, Restore):
+            pieces.append(_Piece(edit.start, edit.end, edit.new))  # as recorded: never converted (rule 6)
         elif isinstance(edit, Delete):
             pieces.append(_Piece(edit.span.start, edit.span.end, ""))
         elif isinstance(edit, Replace):
@@ -618,7 +720,7 @@ def apply_edits(current: Mapping[str, bytes] | Snapshot, plan: EditPlan) -> Appl
         snapshot = Snapshot({p: source[p] for p in plan.snapshot})
     by_file: dict[str, list[Edit]] = {}
     for edit in plan.edits:
-        path = _path(edit)
+        path = edit_path(edit)
         if path not in plan.snapshot or _sha(edit) != plan.snapshot[path]:
             return Refusal(Reason.STALE, path, "the edit was planned from another snapshot")
         if path not in plan.files:
