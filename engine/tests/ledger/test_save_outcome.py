@@ -93,6 +93,15 @@ def test_S0259_an_entry_of_this_saves_name_in_a_state_this_build_does_not_know_i
     assert facts(fs) == sv.OutcomeFacts("none", unchanged=True)
 
 
+def test_S0259_r2_a_known_state_beside_a_state_this_build_does_not_know_is_unknown() -> None:
+    """S0259 round 2 (V2-2): `.closed` with a newer app's state of the same save is never read as the
+    known one alone: which state is the save's last cannot be told."""
+    fs = world()
+    fs.outside_write(f"{JD}/s1-j7.closed", b"{}")
+    fs.outside_write(f"{JD}/s1-j7.finished", b"{}")
+    assert facts(fs) == sv.OutcomeFacts("unknown")
+
+
 def test_a_record_in_two_states_is_unknown() -> None:
     fs = world()
     fs.outside_write(f"{JD}/s1-j7.open", b"{}")

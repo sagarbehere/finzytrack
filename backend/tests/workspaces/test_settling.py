@@ -598,6 +598,40 @@ def test_round1_F1_an_engine_death_while_settling_never_keeps_the_workspace_from
     assert rig.memory.settles("another-workspace")
 
 
+def test_round2_F1_on_the_folder_open_the_boots_and_the_switchs_path(rig: Rig) -> None:
+    """The verifier's round 2 (V2-3): F1 through `submit_folder_open`, the product's one open path: the open whose
+    settling met a death is `ENGINE_STOPPED`, its Try again opens unsettled, and the death is sent uncounted."""
+    from app.platform.engine_jobs.opening import FolderOpen, submit_folder_open
+    from tests.platform.fake_job_engine import CRASH
+    from tests.platform.test_open_job import APP_IDS, FOLDER_TARGET, IDENTITY, loaded
+    from tests.platform.test_open_job import Rig as OpenRig
+
+    rig.trail.pending[cid(1)] = rec(1, 1)
+    scripted: dict[str, list[object]] = {
+        "identify": [IDENTITY, *APP_IDS, IDENTITY, *APP_IDS],
+        "save_outcome": [CRASH],
+        "open": [loaded()],
+    }
+    jobs = OpenRig(scripted)
+    try:
+        first = submit_folder_open(jobs.jobs, FOLDER_TARGET, lambda _k: KEY, clock=CLOCK, settle=rig.settler)
+        assert isinstance(first, JobTicket)
+        out = first.wait(20.0)
+        assert isinstance(out, Failed), out
+        assert out.error.code == ErrorCode.ENGINE_STOPPED
+        assert jobs.engine.uncounted == ["save_outcome"]
+        again = submit_folder_open(jobs.jobs, FOLDER_TARGET, lambda _k: KEY, clock=CLOCK, settle=rig.settler)
+        assert isinstance(again, JobTicket)
+        out = again.wait(20.0)
+        assert isinstance(out, Done), out
+        assert isinstance(out.value, FolderOpen)
+        assert isinstance(out.value.value, Opened)
+        assert jobs.ops().count("save_outcome") == 1
+        assert rig.outcome(1) is None
+    finally:
+        jobs.jobs.close()
+
+
 def test_round1_F1_the_workspaces_remembered_unsettled_are_bounded() -> None:
     memory = ChangeMemory()
     keys = [f"k{n:015d}" for n in range(70)]
@@ -609,25 +643,135 @@ def test_round1_F1_the_workspaces_remembered_unsettled_are_bounded() -> None:
 # -- the rule's premise: every save of a change has its trail record ---------------------------------------------------
 
 
-def test_every_save_job_the_product_queues_is_an_apply_with_its_trail_record() -> None:
-    """ "No later change" is judged from the trail (the verifier's residual assumption, round 1), so a save the
-    product runs outside `WorkspaceApplies` would be a later save the trail does not show. Pinned by source: the save
-    job's work (`save_work`) and its submits are reached only from `applies` (with its pending record) and from
-    `writes.submit_confirm`, which no product module calls. A new save path adds its trail record and its line here."""
+SAVE_MODULE = "app.platform.engine_jobs.save"
+SAVE_ENTRIES = frozenset({"save_work", "submit_save", "save_spec", "_Run", "SaveRequest"})
+"""The save module's ways to run a save: its work, its submit, its job spec, its run, its request."""
+CONFIRM_ENTRIES = frozenset({"submit_confirm", "_confirm_work"})
+
+
+def save_reach(sources: dict[str, str]) -> dict[str, set[str]]:
+    """Which modules can run a save job, by shape (round 2, V2-1): a name the save module offers for it, imported from
+    it or reached as an attribute of it (`save_entry:<name>`); the engine's `save` op asked by name (`.call("save",
+    ...)`, `engine_save`); a job spec of kind `save` (`JobSpec(kind="save")` or its first argument, `save_spec`
+    excluded: `job_spec`); `writes`' confirm path used (`confirm:<name>`)."""
     import ast
 
-    src = Path(__file__).resolve().parents[2] / "src" / "app"
-    calls: dict[str, set[str]] = {}
-    for f in src.rglob("*.py"):
-        mod = ".".join(f.relative_to(src.parent).with_suffix("").parts)
-        for node in ast.walk(ast.parse(f.read_text(encoding="utf-8"))):
+    reach: dict[str, set[str]] = {}
+
+    def add(what: str, mod: str) -> None:
+        reach.setdefault(what, set()).add(mod)
+
+    for mod, text in sources.items():
+        aliases: set[str] = {"save"} if mod != SAVE_MODULE else set()
+        specs: set[str] = {"JobSpec"}
+        for node in ast.walk(ast.parse(text)):
+            if isinstance(node, ast.ImportFrom) and node.module == SAVE_MODULE:
+                for a in node.names:
+                    if a.name in SAVE_ENTRIES:
+                        add(f"save_entry:{a.name}", mod)
+            elif isinstance(node, ast.ImportFrom) and node.module == "app.platform.engine_jobs":
+                aliases |= {a.asname or a.name for a in node.names if a.name == "save"}
+            elif isinstance(node, ast.ImportFrom) and node.module == "app.platform.engine_jobs.queue":
+                specs |= {a.asname or a.name for a in node.names if a.name == "JobSpec"}
+            elif isinstance(node, ast.Import):
+                aliases |= {a.asname for a in node.names if a.name == SAVE_MODULE and a.asname is not None}
+            elif isinstance(node, ast.Attribute) and node.attr in SAVE_ENTRIES:
+                base = node.value
+                dotted = ast.unparse(base)
+                if dotted == SAVE_MODULE or (isinstance(base, ast.Name) and base.id in aliases):
+                    add(f"save_entry:{node.attr}", mod)
+            elif isinstance(node, ast.Name) and node.id in SAVE_ENTRIES and mod == SAVE_MODULE:
+                add(f"save_entry:{node.id}", mod)
+            elif isinstance(node, ast.Name) and node.id in CONFIRM_ENTRIES:
+                add(f"confirm:{node.id}", mod)
             if isinstance(node, ast.Call):
                 fn = node.func
+                if isinstance(fn, ast.Attribute) and fn.attr == "call" and node.args:
+                    first = node.args[0]
+                    if isinstance(first, ast.Constant) and first.value == "save":
+                        add("engine_save", mod)
                 name = fn.id if isinstance(fn, ast.Name) else fn.attr if isinstance(fn, ast.Attribute) else None
-                if name in ("save_work", "submit_save", "submit_confirm", "_confirm_work", "save_spec"):
-                    calls.setdefault(name, set()).add(mod)
-    assert calls == {
-        "save_work": {"app.workspaces.applies", "app.workspaces.writes", "app.platform.engine_jobs.save"},
-        "save_spec": {"app.workspaces.applies", "app.workspaces.writes", "app.platform.engine_jobs.save"},
-        "_confirm_work": {"app.workspaces.writes"},
-    }, calls
+                kinds = [k.value for k in node.keywords if k.arg == "kind"]  # any call given `kind="save"`
+                if name in specs:
+                    kinds += node.args[:1]
+                if any(isinstance(k, ast.Constant) and k.value == "save" for k in kinds):
+                    add("job_spec", mod)
+            if isinstance(node, ast.FunctionDef) and node.name in CONFIRM_ENTRIES:
+                add(f"confirm:{node.name}", mod)
+    return reach
+
+
+def product_sources() -> dict[str, str]:
+    src = Path(__file__).resolve().parents[2] / "src" / "app"
+    return {
+        ".".join(f.relative_to(src.parent).with_suffix("").parts): f.read_text(encoding="utf-8")
+        for f in src.rglob("*.py")
+    }
+
+
+PRODUCT_SAVE_REACH: dict[str, set[str]] = {
+    "save_entry:save_work": {"app.workspaces.applies", "app.workspaces.writes", SAVE_MODULE},
+    "save_entry:save_spec": {"app.workspaces.applies", "app.workspaces.writes", SAVE_MODULE},
+    "save_entry:SaveRequest": {"app.workspaces.writes", SAVE_MODULE},
+    "save_entry:_Run": {SAVE_MODULE},
+    "engine_save": {SAVE_MODULE},
+    "job_spec": {SAVE_MODULE},
+    "confirm:submit_confirm": {"app.workspaces.writes"},
+    "confirm:_confirm_work": {"app.workspaces.writes"},
+}
+
+
+def test_every_save_job_the_product_queues_is_an_apply_with_its_trail_record() -> None:
+    """ "No later change" is judged from the trail (the verifier's residual assumption, round 1), so a save the
+    product runs outside `WorkspaceApplies` would be a later save the trail does not show. Pinned by source
+    (`save_reach`, widened in round 2, V2-1): the save module's entries are reached only from `applies` (with its
+    pending record) and `writes`, whose confirm path no other product module uses; the engine's `save` op and a job
+    spec of kind `save` only inside the save module. A new save path adds its trail record and its line here."""
+    assert save_reach(product_sources()) == PRODUCT_SAVE_REACH
+
+
+ROGUE = "app.somewhere.rogue"
+
+
+@pytest.mark.parametrize(
+    ("text", "what"),
+    [
+        ("def f(ctx, p):\n    return ctx.call('save', p)\n", "engine_save"),
+        ("from app.platform.engine_jobs.queue import JobSpec\nJobSpec(kind='save', workspace=None)\n", "job_spec"),
+        ("from app.platform.engine_jobs.queue import JobSpec\nJobSpec('save', None)\n", "job_spec"),
+        ("from app.platform.engine_jobs.queue import JobSpec as J\nJ('save', None)\n", "job_spec"),
+        ("from app.platform.engine_jobs import queue\nqueue.JobSpec(kind='save')\n", "job_spec"),
+        (
+            "from functools import partial\nfrom app.platform.engine_jobs.save import _Run\npartial(_Run, 1)\n",
+            "save_entry:_Run",
+        ),
+        ("from app.platform.engine_jobs import save\nsave._Run(1, 2)\n", "save_entry:_Run"),
+        ("from app.platform.engine_jobs import save as s\ns.save_work(1)\n", "save_entry:save_work"),
+        (
+            "import app.platform.engine_jobs.save\napp.platform.engine_jobs.save.submit_save(1)\n",
+            "save_entry:submit_save",
+        ),
+        ("import app.platform.engine_jobs.save as sv\nsv.save_spec('k')\n", "save_entry:save_spec"),
+        ("from app.platform.engine_jobs.save import submit_save\n", "save_entry:submit_save"),
+        ("from app.workspaces.writes import submit_confirm\nsubmit_confirm(1)\n", "confirm:submit_confirm"),
+    ],
+    ids=[
+        "engine-call",
+        "job-spec-kw",
+        "job-spec-positional",
+        "job-spec-alias",
+        "job-spec-module",
+        "partial-run",
+        "module-attr",
+        "module-alias",
+        "dotted-import",
+        "import-as",
+        "import-only",
+        "confirm",
+    ],
+)
+def test_a_rogue_save_path_breaks_the_pin(text: str, what: str) -> None:
+    """Round 2 (V2-1, must-not-pass): each shape a module could run a save by, outside the two paths, is seen."""
+    reach = save_reach({**product_sources(), ROGUE: text})
+    assert ROGUE in reach.get(what, set())
+    assert reach != PRODUCT_SAVE_REACH
