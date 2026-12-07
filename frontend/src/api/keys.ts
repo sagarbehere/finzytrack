@@ -43,3 +43,11 @@ export function keyFor(table: OperationTable, path: string, params: KeyParams): 
 export function queryKey<P extends ReadPath>(path: P, params: ReadParams<P>): QueryKey {
   return keyFor(operations, path, params as KeyParams)
 }
+
+/** The prefix every key of a ledger- or config-scoped GET of `path` in workspace `ws` shares, whatever its other
+ * parameters (S0257: a mark invalidates every `changes.list` read of the workspace, the page's and the band's). */
+export function operationKeys(path: ReadPath, ws: string): QueryKey {
+  const key = keyFor(operations, path, { path: { ws } })
+  if (key[0] !== 'ws') throw new Error(`GET ${path} is not workspace-scoped`)
+  return key.slice(0, 4)
+}

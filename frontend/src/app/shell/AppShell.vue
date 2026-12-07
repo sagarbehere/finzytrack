@@ -24,7 +24,8 @@
 // `useShellActions`); the check is told which workspace is open (a switch drops a running check), and the pages show
 // "Updating…" while it waits.
 // The notices (S0207, BL-0331; the owner's picks P1a-P5a): the load-errors notice of the open workspace with its Show
-// details dialog (`LoadErrorsNotice.vue`, one per open); the open's drive notices (S0212: saves there are best effort); the bell's entries are every toast (the
+// details dialog (`LoadErrorsNotice.vue`, one per open); the agent changes that broke a reconciled balance and are not
+// reviewed (`ActivityAlerts.vue`, one per open, S0257); the open's drive notices (S0212: saves there are best effort); the bell's entries are every toast (the
 // toasts' recorder, set here) and every error the error dialog shows (recorded read); a change of the open workspace
 // clears the bell as it closes the toasts; entries older than an hour are pruned every minute.
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, shallowRef, watch, watchEffect } from 'vue'
@@ -61,6 +62,7 @@ import { useSwitch } from '../switch/useSwitch'
 import type { ChoiceAction, ProblemScreen, Strip } from '../switch/view'
 import AppSidebar from './AppSidebar.vue'
 import type { ShortcutAction } from './keymap'
+import ActivityAlerts from './ActivityAlerts.vue'
 import LoadErrorsNotice from './LoadErrorsNotice.vue'
 import NoticeBand from './NoticeBand.vue'
 import { provideOpenWorkspace } from './openWorkspace'
@@ -560,6 +562,8 @@ useShortcuts(apple, run)
         :workspace="ready.workspace.name"
         :copy-key="apple ? '⌘C' : 'Ctrl+C'"
       />
+      <!-- The band's and the bell's agent changes that broke a reconciled balance (S0257), one per open. -->
+      <ActivityAlerts v-if="ready?.key" :key="ready.key" :ws="ready.key" />
     </div>
   </TooltipProvider>
 </template>

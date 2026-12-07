@@ -1,7 +1,7 @@
 <script setup lang="ts">
 // The narrow notice band under the top bar (CAP-NOTIFY-SERVER; S0175; the owner's pick from the re-imagined shell):
 // one line per standing notice, its title in bold, then what it means, its action (Show details) and a Dismiss icon
-// button (L9-05). It reads the notices store and shows nothing while the store has none.
+// button (L9-05; none on a notice that is not `dismissible`, S0257). It reads the notices store and shows nothing while the store has none.
 // S0207 (the owner's pick P3a, 2026-12-02; INV-10): at most BAND_CAP notices, then one line "N more notices" that
 // shows the rest in place and becomes "Show fewer" (focus stays on it). When a notice that held focus goes (its
 // Dismiss, or its source withdrew it: a later check succeeded, the error count fell to 0), focus goes to the notice
@@ -97,6 +97,7 @@ watch(all, (now, before) => {
         {{ notice.action.label }}
       </Button>
       <IconButton
+        v-if="notice.dismissible !== false"
         label="Dismiss"
         size="icon-sm"
         class="text-notice-warning-foreground hover:text-notice-warning-foreground hover:bg-transparent"

@@ -8,11 +8,20 @@
 // cannot be read), with an outside row below every fifth change. Filters it honours: `kind`, `client`, `reviewed`,
 // `flagged` (and any of them drops the outside rows, as the server does); `since`, `until`, `account` and `entry` are
 // recorded, not applied. It computes no amount (EP-23): each line's delta is a fixed string.
+// S0257: it also answers `changes.mark_reviewed` as the sidecar does (S0254: by ids, or by the list's filters at or
+// before `through` with `skip_flagged`, default true; a change the window applied counts as marked by rule; a change
+// made unmarkable by `refuseMarks` is "not marked"; an id not in the trail is `CHANGE_NOT_FOUND`), keeping the marks
+// so the list then says `reviewed: true`; and `changes.get` with each agent change's broken balance
+// (`Liabilities:Card`, off by −100.35 EUR), for the band. `flaggedEvery: n` flags only every n-th agent change, so a
+// "Not reviewed" list holds agent changes Mark all marks and ones it leaves.
 import { HARNESS_WORKSPACE } from './tableSpecimen'
 
 interface ActivityRead {
-  readonly path: 'changes.list' | 'changes.set_aside_damaged' | 'accounts.list'
+  readonly path:
+    'changes.list' | 'changes.set_aside_damaged' | 'accounts.list' | 'changes.mark_reviewed' | 'changes.get'
   readonly query: Readonly<Record<string, string>>
+  /** A POST's body (`changes.mark_reviewed`). */
+  readonly body?: unknown
 }
 
 export type TrailState = 'ok' | 'damaged' | 'unreadable'
@@ -37,11 +46,16 @@ const ERRORS = {
     next_step: 'Try again. If it keeps happening, restart Finzytrack and try again.',
     retryable: true,
   },
+  CHANGE_NOT_FOUND: {
+    message: 'This workspace has no record of that change.',
+    next_step: 'Open Activity to see the changes it keeps.',
+    retryable: false,
+  },
 } as const
 
 function failure(code: keyof typeof ERRORS): Response {
   const e = ERRORS[code]
-  return json(503, {
+  return json(code === 'CHANGE_NOT_FOUND' ? 404 : 503, {
     error: {
       code,
       class: 'unavailable',
@@ -75,8 +89,9 @@ const LINES = [
 const party = (kind: 'window' | 'agent' | 'assistant', client: string | null) => ({ kind, client, conversation: null })
 const two = (n: number) => String(n).padStart(2, '0')
 
-/** Change `i` (0 the newest) as `changes.list` answers it; agents' changes cycle through `agents`. */
-function changeRow(i: number, agents: readonly string[] = AGENTS) {
+/** Change `i` (0 the newest) as `changes.list` answers it; agents' changes cycle through `agents`; only every
+ * `flaggedEvery`-th agent change breaks a reconciled balance (S0257). */
+function changeRow(i: number, agents: readonly string[] = AGENTS, flaggedEvery = 1) {
   const k = i % 5
   const agent = agents[Math.floor(i / 5) % agents.length] ?? 'Claude Desktop'
   const proposer = k === 0 ? party('agent', agent) : k === 4 ? party('assistant', null) : party('window', null)
@@ -98,7 +113,7 @@ function changeRow(i: number, agents: readonly string[] = AGENTS) {
       summary: SUMMARIES[i % SUMMARIES.length] ?? '',
       net_effect: k === 3 ? [] : k === 0 ? LINES : LINES.slice(1, 3),
       net_effect_more: k === 0 ? 2 : 0,
-      breaks_reconciled: k === 0 ? 1 : 0,
+      breaks_reconciled: k === 0 && Math.floor(i / 5) % flaggedEvery === 0 ? 1 : 0,
       entries: 1,
       reviewed: k === 0 ? false : k === 4 ? null : true,
     },
@@ -128,6 +143,10 @@ export interface ActivityServerOptions {
   /** The names the agents claim, in turn (S0255: hostile names for the Who rule); the list's `clients` then names
    * them all. */
   agents?: readonly string[]
+  /** Only every n-th agent change breaks a reconciled balance (S0257; default 1: every one). */
+  flaggedEvery?: number
+  /** How long a mark takes, in ms (S0257; default `delay`). */
+  markDelay?: number
 }
 
 export function createActivityServer(options: ActivityServerOptions) {
@@ -138,6 +157,14 @@ export function createActivityServer(options: ActivityServerOptions) {
   let failReads = 0
   let failSetAside = 0
   const reads: ActivityRead[] = []
+  /** The changes marked reviewed (S0257), and those whose mark cannot be made. */
+  const marked = new Set<string>()
+  const refused = new Set<string>()
+  let markRefusedAll = false
+  const rowOf = (i: number) => {
+    const r = changeRow(i, options.agents, options.flaggedEvery)
+    return marked.has(r.change.change_id) ? { ...r, change: { ...r.change, reviewed: true } } : r
+  }
   const meta = () => ({
     request_id: 'invented-request',
     workspace_id: workspace,
@@ -149,7 +176,7 @@ export function createActivityServer(options: ActivityServerOptions) {
     const narrowed = ['kind', 'client', 'reviewed', 'flagged', 'account', 'entry'].some((n) => query[n] !== undefined)
     const out: Row[] = []
     for (let i = 0; i < options.count; i++) {
-      const r = changeRow(i, options.agents)
+      const r = rowOf(i)
       const c = r.change
       const kinds = [c.proposer.kind, c.applier.kind]
       const names = [c.proposer.client, c.applier.client]
@@ -205,6 +232,95 @@ export function createActivityServer(options: ActivityServerOptions) {
     })
   }
 
+  /** `changes.mark_reviewed` (S0254's rules, S0257). */
+  function markAnswer(body: Readonly<Record<string, unknown>>): Response {
+    const all = Array.from({ length: options.count }, (_, i) => rowOf(i))
+    const index = new Map(all.map((r, i) => [r.change.change_id, i]))
+    const ids = Array.isArray(body['change_ids']) ? (body['change_ids'] as string[]) : null
+    let chosen: (typeof all)[number][]
+    let left = 0
+    if (ids !== null) {
+      if (ids.some((id) => !index.has(id))) return failure('CHANGE_NOT_FOUND')
+      chosen = [...new Set(ids)].map((id) => all[index.get(id) ?? 0] as (typeof all)[number])
+    } else {
+      const through = index.get(String(body['through']))
+      if (through === undefined) return failure('CHANGE_NOT_FOUND')
+      const q: Record<string, string> = {}
+      for (const [k, v] of Object.entries(body))
+        if ((typeof v === 'string' || typeof v === 'boolean') && k !== 'through' && k !== 'skip_flagged')
+          q[k] = String(v)
+      const selected = new Set(rows(q).flatMap((r) => (r.change === null ? [] : [r.change.change_id])))
+      const skip = body['skip_flagged'] !== false
+      chosen = all.filter((r, i) => i >= through && selected.has(r.change.change_id))
+      chosen = chosen.filter((r) => {
+        const c = r.change
+        const left1 = skip && c.breaks_reconciled > 0 && c.reviewed !== true && c.applier.kind !== 'window'
+        if (left1) left += 1
+        return !left1
+      })
+    }
+    let done = 0
+    let not = 0
+    for (const r of chosen) {
+      const id = r.change.change_id
+      if (r.change.applier.kind !== 'window' && (markRefusedAll || refused.has(id))) not += 1
+      else {
+        marked.add(id)
+        done += 1
+      }
+    }
+    return json(200, { data: { marked: done, not_marked: not, left_flagged: left }, meta: meta() })
+  }
+
+  /** `changes.get` (S0257): the record of change `id`, with its broken balance when it is flagged. */
+  function getAnswer(id: string): Response {
+    const i = Array.from({ length: options.count }, (_, n) => n).find((n) => `c${String(n)}` === id)
+    if (i === undefined) return failure('CHANGE_NOT_FOUND')
+    const c = rowOf(i).change
+    const breaks =
+      c.breaks_reconciled > 0
+        ? [
+            {
+              key: 'balance-1',
+              account: 'Liabilities:Card',
+              date: '2026-12-01',
+              commodity: 'EUR',
+              expected: '-1240.00',
+              actual: '-1340.35',
+              off_by: '-100.35',
+            },
+          ]
+        : []
+    return json(200, {
+      data: {
+        change_id: id,
+        status: c.status,
+        code: c.code,
+        change: {
+          at: rowOf(i).at,
+          proposer: c.proposer,
+          applier: c.applier,
+          reason: c.reason,
+          summary: c.summary,
+          op: 'transactions.add',
+          mutator: 'txn.add',
+          files: [],
+          entries: null,
+          entries_total: null,
+          entries_next: null,
+          entries_truncated: null,
+          accounts: [],
+          net_effect: [],
+          acknowledged_error_keys: [],
+          breaks_reconciled: breaks,
+          plan_id: 'invented-plan',
+          preview_hash: 'invented-hash',
+        },
+      },
+      meta: meta(),
+    })
+  }
+
   async function respond(input: Request): Promise<Response> {
     const url = new URL(input.url)
     const query = Object.fromEntries(url.searchParams.entries())
@@ -212,9 +328,22 @@ export function createActivityServer(options: ActivityServerOptions) {
       ? 'changes.set_aside_damaged'
       : url.pathname.endsWith('/accounts.list')
         ? 'accounts.list'
-        : 'changes.list'
+        : url.pathname.endsWith('/changes.mark_reviewed')
+          ? 'changes.mark_reviewed'
+          : url.pathname.endsWith('/changes.get')
+            ? 'changes.get'
+            : 'changes.list'
+    if (path === 'changes.mark_reviewed') {
+      const body = (await input.json()) as Readonly<Record<string, unknown>>
+      reads.push({ path, query, body })
+      await wait(options.markDelay ?? options.delay ?? 0, input.signal)
+      if (state === 'damaged') return failure('TRAIL_RECORDS_DAMAGED')
+      if (state === 'unreadable') return failure('TRAIL_UNREADABLE')
+      return markAnswer(body)
+    }
     reads.push({ path, query })
     await wait(options.delay ?? 0, input.signal)
+    if (path === 'changes.get') return getAnswer(query['change_id'] ?? '')
     if (path === 'accounts.list')
       return json(200, {
         data: { items: [], next_cursor: null, prev_cursor: null, total: 0 },
@@ -261,6 +390,13 @@ export function createActivityServer(options: ActivityServerOptions) {
     failSetAside(n = 1): void {
       failSetAside = n
     },
+    /** The review marks of these changes (or of every change: 'all') cannot be made: "not marked" (S0257). */
+    refuseMarks(ids: readonly string[] | 'all'): void {
+      if (ids === 'all') markRefusedAll = true
+      else for (const id of ids) refused.add(id)
+    },
+    /** The changes marked reviewed so far (S0257). */
+    marked: (): readonly string[] => [...marked],
   }
 }
 

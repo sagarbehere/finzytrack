@@ -1,0 +1,231 @@
+// [CAP-ACT-REVIEWED] [CAP-NOTIFY-SERVER] [CAP-NOTIFY-PANEL] [INV-22] [INV-28] The band and the bell for agent changes
+// that broke a reconciled balance (S0257; S-U2 Part A "The band and the bell", board 1; B.5 row "Band and bell"): the
+// shell's `ActivityAlerts` over the invented Activity server, the real API layer, version tracker and notices store,
+// with the Activity page beside it so a mark there reaches the band. Must not pass: a band line from a failed read; a
+// Dismiss on it; the line staying after the change is marked; a second bell entry (or an entry marked unread again) for
+// the same change at each read; anything left after the workspace's alerts end.
+import { useQueryClient, type QueryClient } from '@tanstack/vue-query'
+import { flushPromises, mount, type VueWrapper } from '@vue/test-utils'
+import { afterAll, afterEach, beforeAll, describe, expect, it } from 'vitest'
+import { defineComponent, h, nextTick, ref, type App } from 'vue'
+import { createMemoryHistory, createRouter, RouterView, type Router } from 'vue-router'
+
+import { createActivityServer, type ActivityServer } from '../../../src/app/gallery/activityServer'
+import { HARNESS_WORKSPACE } from '../../../src/app/gallery/tableSpecimen'
+import { installFoundations } from '../../../src/app/install'
+import { useNotices, type Notices } from '../../../src/app/notices'
+import ActivityAlerts from '../../../src/app/shell/ActivityAlerts.vue'
+import NoticeBand from '../../../src/app/shell/NoticeBand.vue'
+import { installPlatform } from '../../../src/app/shell/platform'
+import { provideTablePort } from '../../../src/components/app/table/tablePort'
+import { dismissAllToasts } from '../../../src/components/app/useToasts'
+import { TooltipProvider } from '../../../src/components/ui/tooltip'
+import { ActivityPage } from '../../../src/features/activity'
+
+const WS = HARNESS_WORKSPACE
+
+// happy-dom lays nothing out: the table's region is 600 px high and 1000 px wide, each block 44 px per row (as in the
+// Activity page's own tests), so the virtualized table draws its rows
+const sizes = ['clientHeight', 'clientWidth', 'offsetHeight', 'offsetWidth'] as const
+const saved = sizes.map((p) => Object.getOwnPropertyDescriptor(HTMLElement.prototype, p))
+beforeAll(() => {
+  const region = (el: HTMLElement) => el.getAttribute('role') === 'region'
+  const def = (p: (typeof sizes)[number], get: (el: HTMLElement) => number) => {
+    Object.defineProperty(HTMLElement.prototype, p, {
+      configurable: true,
+      get(this: HTMLElement) {
+        return get(this)
+      },
+    })
+  }
+  def('clientHeight', (el) => (region(el) ? 600 : 0))
+  def('clientWidth', (el) => (region(el) ? 1000 : 0))
+  def('offsetWidth', (el) => (region(el) ? 1000 : 0))
+  def('offsetHeight', (el) =>
+    el.tagName === 'TBODY' ? el.querySelectorAll('tr').length * 44 : el.tagName === 'THEAD' ? 40 : 0,
+  )
+})
+afterAll(() => {
+  sizes.forEach((p, i) => {
+    const d = saved[i]
+    if (d) Object.defineProperty(HTMLElement.prototype, p, d)
+  })
+})
+
+const mounted: VueWrapper[] = []
+afterEach(() => {
+  for (const w of mounted.splice(0)) w.unmount()
+  dismissAllToasts()
+  document.body.innerHTML = ''
+})
+
+const settle = async () => {
+  for (let i = 0; i < 8; i += 1) {
+    await flushPromises()
+    await new Promise((r) => setTimeout(r, 0))
+  }
+  await nextTick()
+}
+
+interface Mounted {
+  w: VueWrapper
+  router: Router
+  notices: () => Notices
+  client: () => QueryClient
+  shown: { value: boolean }
+}
+
+async function shell(server: ActivityServer, path = `/w/${WS}/transactions`): Promise<Mounted> {
+  const router = createRouter({
+    history: createMemoryHistory(),
+    routes: [
+      { path: '/w/:ws/activity', name: 'activity', component: ActivityPage, meta: { description: 'Activity' } },
+      { path: '/w/:ws/transactions', name: 'transactions', component: { render: () => h('h1', 'Transactions') } },
+    ],
+  })
+  let store: Notices | null = null
+  let qc: QueryClient | null = null
+  const shown = ref(true)
+  const Root = defineComponent({
+    setup() {
+      store = useNotices()
+      qc = useQueryClient()
+      provideTablePort({ copy: () => Promise.resolve(true), apple: true })
+      return () =>
+        h(TooltipProvider, null, () => [
+          h(NoticeBand),
+          shown.value ? h(ActivityAlerts, { ws: WS }) : null,
+          h('main', { id: 'main' }, [h(RouterView)]),
+        ])
+    },
+  })
+  await router.push(path)
+  const w = mount(Root, {
+    attachTo: document.body,
+    global: {
+      plugins: [
+        {
+          install(app: App) {
+            const f = installFoundations(app, {
+              api: { baseUrl: 'http://127.0.0.1:9', token: null, fetch: server.respond },
+            })
+            f.versions.setOpen(WS)
+            f.errors.setOpenWorkspace(WS)
+            installPlatform(app, { apple: true })
+          },
+        },
+        router,
+      ],
+    },
+  })
+  mounted.push(w)
+  await settle()
+  const need = <T>(v: T | null): T => {
+    if (v === null) throw new Error('not mounted')
+    return v
+  }
+  return { w, router, notices: () => need(store), client: () => need(qc), shown }
+}
+
+const bandLines = () => [...document.querySelectorAll('[role="status"]')].filter((e) => e.querySelector('strong'))
+const bandText = () => bandLines().map((e) => e.textContent.replace(/\s+/g, ' ').trim())
+
+describe('the band (board 1)', () => {
+  it('one agent change that broke a balance: who, when, the account and off-by; Review and no Dismiss', async () => {
+    const server = createActivityServer({ count: 3 })
+    await shell(server)
+    expect(bandText()).toHaveLength(1)
+    expect(bandText()[0]).toContain('An agent’s change broke a reconciled balance.')
+    expect(bandText()[0]).toContain('Claude Desktop, ')
+    expect(bandText()[0]).toContain(': Liabilities:Card off by −100.35 EUR.')
+    const buttons = [...(bandLines()[0]?.querySelectorAll('button') ?? [])].map(
+      (b) => b.getAttribute('aria-label') ?? b.textContent.trim(),
+    )
+    expect(buttons).toEqual(['Review'])
+    // the band reads the list of flagged agent changes not reviewed, one bounded page
+    const read = server.reads.find((r) => r.path === 'changes.list')
+    expect(read?.query).toMatchObject({ kind: 'agent', flagged: 'true', reviewed: 'false', limit: '1000' })
+  })
+
+  it('two or more are counted; Review opens Activity filtered to them', async () => {
+    const server = createActivityServer({ count: 12, flaggedEvery: 2 })
+    const { router } = await shell(server)
+    expect(bandText()[0]).toContain('2 agent changes broke reconciled balances.')
+    ;(bandLines()[0]?.querySelector('button') as HTMLElement).click()
+    await settle()
+    expect(router.currentRoute.value.path).toBe(`/w/${WS}/activity`)
+    expect(router.currentRoute.value.query).toEqual({ flagged: 'true', reviewed: 'false' })
+  })
+
+  it('gone after the change is marked reviewed on the page Review opens (⌥R)', async () => {
+    const server = createActivityServer({ count: 3 })
+    const { w } = await shell(server)
+    ;(bandLines()[0]?.querySelector('button') as HTMLElement).click()
+    await settle()
+    const cell = w.find('tbody[id$="-b-c0"] [role="gridcell"]')
+    ;(cell.element as HTMLElement).focus()
+    await cell.trigger('focus')
+    await w.find('[role="gridcell"][tabindex="0"]').trigger('keydown', { key: '®', code: 'KeyR', altKey: true })
+    await settle()
+    expect(server.marked()).toEqual(['c0'])
+    expect(bandText()).toEqual([])
+  })
+
+  it('must not pass: a line from a failed read (the band leaves; nothing from the older read)', async () => {
+    const server = createActivityServer({ count: 3 })
+    const { client } = await shell(server)
+    expect(bandText()).toHaveLength(1)
+    server.failReads(3)
+    await client().invalidateQueries({ queryKey: ['ws', WS, 'ledger'] })
+    await settle()
+    expect(bandText()).toEqual([])
+  })
+
+  it('nothing for window or assistant changes, and nothing when no agent change broke a balance', async () => {
+    const server = createActivityServer({ count: 12, flaggedEvery: 1000 })
+    await shell(server)
+    // only c0 is flagged (every 1000th agent change): one line, never a count of other kinds
+    expect(bandText()).toHaveLength(1)
+    const none = createActivityServer({ count: 0 })
+    mounted.splice(0).forEach((m) => {
+      m.unmount()
+    })
+    document.body.innerHTML = ''
+    await shell(none)
+    expect(bandText()).toEqual([])
+  })
+
+  it('withdrawn when the workspace’s alerts end (a switch)', async () => {
+    const server = createActivityServer({ count: 3 })
+    const { shown } = await shell(server)
+    expect(bandText()).toHaveLength(1)
+    shown.value = false
+    await settle()
+    expect(bandText()).toEqual([])
+  })
+})
+
+describe('the bell', () => {
+  it('one entry per change, kept as read across reads (never notified again)', async () => {
+    const server = createActivityServer({ count: 12, flaggedEvery: 2 })
+    const { notices, client } = await shell(server)
+    const items = () => notices().items.value.filter((n) => n.title === 'An agent’s change broke a reconciled balance.')
+    expect(items()).toHaveLength(2)
+    expect(items().some((n) => n.body?.startsWith('Claude Desktop, ') === true)).toBe(true)
+    notices().markAllRead()
+    // another tab marks c10: the next read answers other data, so the view is drawn again (S0257 mutant
+    // bell-notify-again: a repeat of c0's entry would mark it unread)
+    await server.respond(
+      new Request(`http://127.0.0.1:9/api/w/${WS}/ops/changes.mark_reviewed`, {
+        method: 'POST',
+        body: JSON.stringify({ change_ids: ['c10'] }),
+      }),
+    )
+    server.changeLedger()
+    await client().invalidateQueries({ queryKey: ['ws', WS, 'ledger'] })
+    await settle()
+    expect(bandText()[0]).toContain('An agent’s change broke a reconciled balance.')
+    expect(items()).toHaveLength(2)
+    expect(items().every((n) => n.read)).toBe(true)
+  })
+})

@@ -33,3 +33,7 @@ export type ActivityRow = Schemas['ActivityRow']
 export type ListedChange = Schemas['ListedChange']
 export type ChangeParty = Schemas['Party']
 export type OutsideChange = Schemas['OutsideChange']
+/** A reconciled balance a change breaks, as its record holds it (`changes.get`; S0257: the band's line). */
+export type RecordedBreak = Schemas['RecordedBreak']
+/** The answer of `changes.mark_reviewed` (S0254; S0257: the mark's outcome). */
+export type MarkedReviewed = Schemas['MarkedReviewed']

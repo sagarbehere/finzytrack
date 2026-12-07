@@ -71,6 +71,8 @@
 //   row, and focus on it when focus was in the table; an open ⋯ menu closes (its anchor is redrawn). Row mode only.
 // - **S0252:** while no rows are drawn (loading, empty) the table is as wide as its region, so the region never scrolls
 //   sideways with nothing in it to focus (axe's scrollable-region-focusable; the Activity page's empty state).
+// - **S0257:** `activateBlock(id)` (exposed) makes a loaded block the active one and focuses it, as ↓ would (the
+//   Activity page's ⌥N); an id no loaded block has moves nothing.
 import { useVirtualizer, type Range } from '@tanstack/vue-virtual'
 import { computed, nextTick, onBeforeUnmount, ref, shallowRef, toRaw, useId, useTemplateRef, watch } from 'vue'
 
@@ -1312,7 +1314,16 @@ const showing = computed(() => {
 const selectedOf = (id: string) => props.selectable && isSelected(selection.value, id)
 const SKELETON_ROWS = 5
 
-defineExpose({ selection, activeCell })
+/** Makes the loaded block `id` the active one and focuses it (S0257: the Activity page's ⌥N); false when no loaded
+ * block has that id (nothing moves). */
+async function activateBlock(id: string): Promise<boolean> {
+  const index = indexById.value.get(id)
+  if (index === undefined) return false
+  activeLine.value = 0
+  await activate(index)
+  return true
+}
+defineExpose({ selection, activeCell, activateBlock })
 </script>
 
 <template>

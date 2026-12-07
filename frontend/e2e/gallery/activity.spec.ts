@@ -295,3 +295,72 @@ for (const width of [400, 360])
       await checkA11y(page)
     })
   })
+
+// S0257 (U2-7): Looks right, ⌥N, Mark all reviewed and the band, by the keyboard alone (INV-33), in Chromium and WebKit
+test.describe('[CAP-ACT-REVIEWED] marks and the band (board 1)', () => {
+  test.use({ viewport: { width: 1400, height: 900 } })
+  const activeRow = (page: Page) =>
+    page.evaluate(() => document.activeElement?.closest('tbody')?.id.replace(/^.*-b-/, '') ?? '')
+  const row = (page: Page, id: string) => page.locator(`tbody[id$="-b-${id}"]`)
+  /** Tab from the heading until focus is in the table (its one stop). */
+  async function tabToGrid(page: Page): Promise<void> {
+    await page.getByRole('heading', { name: 'Activity' }).focus()
+    for (let i = 0; i < 20; i++) {
+      await page.keyboard.press('Tab')
+      if (await page.evaluate(() => document.activeElement?.closest('[role="grid"] tbody') != null)) return
+    }
+    throw new Error('Tab did not reach the table')
+  }
+
+  test('keyboard only: ⌥N to the next change not reviewed, ⌥R marks it; the pill goes, focus stays', async ({
+    page,
+  }) => {
+    await openActivity(page, 'count=12')
+    await expect(row(page, 'c4')).toContainText('Review mark unreadable')
+    await tabToGrid(page)
+    await expect.poll(() => activeRow(page)).toBe('c0')
+    await page.keyboard.press('ArrowDown')
+    await page.keyboard.press('Alt+KeyN')
+    await expect.poll(() => activeRow(page)).toBe('c4')
+    await page.keyboard.press('Alt+KeyR')
+    await expect(row(page, 'c4')).not.toContainText('Review mark unreadable')
+    expect(await activeRow(page)).toBe('c4')
+    await expect(page.getByText('Marked as reviewed.')).toBeAttached()
+  })
+
+  for (const theme of ['light', 'dark'] as const)
+    test(`Mark all reviewed (N) by Tab and Enter, ${theme}: the server’s counts in the toast`, async ({ page }) => {
+      await openActivity(page, 'count=12&reviewed=false&flaggedEvery=2', theme)
+      await expect(page.getByRole('grid', { name: 'Changes' })).toContainText('Claude Desktop')
+      await page.getByRole('heading', { name: 'Activity' }).focus()
+      await tabTo(page, 'Mark all reviewed (5)')
+      await settled(page)
+      await checkA11y(page)
+      await page.keyboard.press('Enter')
+      await expect(page.getByText('Marked 3 changes as reviewed.')).toBeVisible()
+      await expect(page.getByText('2 that broke a reconciled balance were left: review each one.')).toBeVisible()
+      await expect(page.getByRole('button', { name: 'Mark all reviewed (2)' })).toBeVisible()
+    })
+
+  for (const theme of ['light', 'dark'] as const)
+    test(`the band, ${theme}: its line, Review by Tab, no Dismiss; gone after ⌥R on the change`, async ({ page }) => {
+      await openActivity(page, 'count=3', theme)
+      const band = page.getByRole('status').filter({ hasText: 'An agent’s change broke a reconciled balance.' })
+      await expect(band).toContainText('Liabilities:Card off by −100.35 EUR.')
+      await expect(band.getByRole('button')).toHaveText(['Review'])
+      await settled(page)
+      await checkA11y(page)
+      await page.evaluate(() => {
+        ;(document.activeElement as HTMLElement | null)?.blur()
+      })
+      await tabTo(page, 'Review')
+      await page.keyboard.press('Enter')
+      await expect(page).toHaveURL(/flagged=true/)
+      await expect(page).toHaveURL(/reviewed=false/)
+      await expect(page.getByRole('grid', { name: 'Changes' })).toContainText('Claude Desktop')
+      await tabToGrid(page)
+      await expect.poll(() => activeRow(page)).toBe('c0')
+      await page.keyboard.press('Alt+KeyR')
+      await expect(band).toHaveCount(0)
+    })
+})

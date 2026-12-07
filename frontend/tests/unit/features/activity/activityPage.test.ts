@@ -444,3 +444,191 @@ describe('[BL-0441] F3: a claimed name never reads as You or AI Assistant, where
     )
   })
 })
+
+// S0257 (U2-7): Looks right, Mark all reviewed, ⌥N (S-U2 Part A "The Activity page" Actions, States "Stale"; D1, D2;
+// B.5 row "Mark reviewed")
+describe('[CAP-ACT-REVIEWED] [INV-22] Looks right (⌥R, the menu) and ⌥N', () => {
+  const marks = (s: ActivityServer) => s.reads.filter((r) => r.path === 'changes.mark_reviewed')
+  const rowOf = (w: VueWrapper, id: string) => w.find(`tbody[id$="-b-${id}"]`)
+  const focusRow = async (w: VueWrapper, id: string) => {
+    const cell = rowOf(w, id).find('[role="gridcell"]')
+    ;(cell.element as HTMLElement).focus()
+    await cell.trigger('focus')
+    await settle()
+  }
+  const activeRowId = () => document.activeElement?.closest('tbody')?.id.replace(/^.*-b-/, '') ?? null
+  const press = async (w: VueWrapper, code: string, key: string) => {
+    await w.find('[role="gridcell"][tabindex="0"]').trigger('keydown', { key, code, altKey: true })
+    await settle()
+  }
+
+  it('⌥R marks the focused change by its id alone; the pill goes and focus stays on the row', async () => {
+    const server = createActivityServer({ count: 12 })
+    const { w } = await page(server)
+    expect(rowOf(w, 'c0').text()).toContain('Not reviewed')
+    await focusRow(w, 'c0')
+    await press(w, 'KeyR', '®')
+    expect(marks(server).map((r) => r.body)).toEqual([{ change_ids: ['c0'] }])
+    expect(rowOf(w, 'c0').text()).not.toContain('Not reviewed')
+    expect(activeRowId()).toBe('c0')
+    // no toast for a mark that worked; the live line says it
+    expect(toastEntries.value).toHaveLength(0)
+    expect(bodyText()).toContain('Marked as reviewed.')
+  })
+
+  it('a mark that could not be made says so, and the pill stays', async () => {
+    const server = createActivityServer({ count: 12 })
+    server.refuseMarks(['c0'])
+    const { w } = await page(server)
+    await focusRow(w, 'c0')
+    await press(w, 'KeyR', '®')
+    expect(toastEntries.value.map((t) => t.title)).toEqual(['Could not mark this change as reviewed.'])
+    expect(rowOf(w, 'c0').text()).toContain('Not reviewed')
+  })
+
+  it('must not pass: ⌥R from a stale list sends a mark', async () => {
+    const server = createActivityServer({ count: 12 })
+    const { w, client } = await page(server)
+    server.failReads(5)
+    await client().invalidateQueries({ queryKey: ['ws', WS, 'ledger'] })
+    await settle()
+    expect(text(w)).toContain('Could not update the activity list.')
+    await focusRow(w, 'c0')
+    await press(w, 'KeyR', '®')
+    expect(marks(server)).toHaveLength(0)
+    expect(toastEntries.value.map((t) => t.title)).toEqual(['Try again first: the list may be out of date.'])
+  })
+
+  it('must not pass: a second ⌥R while the first mark runs sends a second mark', async () => {
+    const server = createActivityServer({ count: 12, markDelay: 50 })
+    const { w } = await page(server)
+    await focusRow(w, 'c0')
+    const cell = w.find('[role="gridcell"][tabindex="0"]')
+    await cell.trigger('keydown', { key: '®', code: 'KeyR', altKey: true })
+    await cell.trigger('keydown', { key: '®', code: 'KeyR', altKey: true })
+    await new Promise((r) => setTimeout(r, 100))
+    await settle()
+    expect(marks(server)).toHaveLength(1)
+  })
+
+  it('⌥R on an outside row or a reviewed change sends nothing', async () => {
+    const server = createActivityServer({ count: 12 })
+    const { w } = await page(server)
+    await focusRow(w, 'outside-c1')
+    await press(w, 'KeyR', '®')
+    await focusRow(w, 'c1')
+    await press(w, 'KeyR', '®')
+    expect(marks(server)).toHaveLength(0)
+  })
+
+  it('the row’s ⋯ menu offers Looks right with its key; its press marks the change', async () => {
+    const server = createActivityServer({ count: 12 })
+    const { w } = await page(server)
+    await focusRow(w, 'c0')
+    await w.find('[role="gridcell"][tabindex="0"]').trigger('keydown', { key: '.' })
+    await settle()
+    const item = [...document.querySelectorAll('[role="menuitem"]')].find((e) => e.textContent.includes('Looks right'))
+    expect(item?.textContent).toContain('⌥R')
+    ;(item as HTMLElement).click()
+    await settle()
+    expect(marks(server).map((r) => r.body)).toEqual([{ change_ids: ['c0'] }])
+  })
+
+  it('⌥N moves focus to the next change not reviewed, skipping reviewed and outside rows, then wraps', async () => {
+    const server = createActivityServer({ count: 12 })
+    const { w } = await page(server)
+    await focusRow(w, 'c1')
+    await press(w, 'KeyN', '˜')
+    expect(activeRowId()).toBe('c4')
+    await press(w, 'KeyN', '˜')
+    expect(activeRowId()).toBe('c5')
+    await focusRow(w, 'c10')
+    await press(w, 'KeyN', '˜')
+    expect(activeRowId()).toBe('c0')
+    expect(server.reads.filter((r) => r.path === 'changes.mark_reviewed')).toHaveLength(0)
+  })
+
+  it('⌥N with no other change to review says so and moves nothing', async () => {
+    const server = createActivityServer({ count: 2 })
+    const { w } = await page(server)
+    await focusRow(w, 'c0')
+    await press(w, 'KeyN', '˜')
+    expect(activeRowId()).toBe('c0')
+    expect(toastEntries.value.map((t) => t.title)).toEqual(['No other loaded change needs a review.'])
+  })
+})
+
+describe('[CAP-ACT-REVIEWED] [INV-22] [INV-13] Mark all reviewed (N) (D2)', () => {
+  const button = (w: VueWrapper) => w.findAll('button').find((b) => b.text().startsWith('Mark all reviewed'))
+
+  it('shown only while Reviewed is "Not reviewed" (never with the broken-balance filter), with the list’s count', async () => {
+    const server = createActivityServer({ count: 12, flaggedEvery: 2 })
+    expect(button((await page(server)).w)).toBeUndefined()
+    const { w } = await page(server, `/w/${WS}/activity?reviewed=false`)
+    expect(button(w)?.text()).toBe('Mark all reviewed (5)')
+    expect(button((await page(server, `/w/${WS}/activity?reviewed=false&flagged=true`)).w)).toBeUndefined()
+  })
+
+  it('one press: the list’s filters, through the newest change on screen, skip_flagged; the exact toast; the list again', async () => {
+    const server = createActivityServer({ count: 12, flaggedEvery: 2 })
+    const { w } = await page(server, `/w/${WS}/activity?reviewed=false`)
+    const before = listReads(server).length
+    await button(w)?.trigger('click')
+    await settle()
+    const sent = server.reads.filter((r) => r.path === 'changes.mark_reviewed').map((r) => r.body)
+    expect(sent).toEqual([{ reviewed: false, through: 'c0', skip_flagged: true }])
+    expect(toastEntries.value.map((t) => [t.title, t.body])).toEqual([
+      ['Marked 3 changes as reviewed.', '2 that broke a reconciled balance were left: review each one.'],
+    ])
+    // the list is read again: only the two changes that broke a balance are left
+    expect(listReads(server).length).toBeGreaterThan(before)
+    const ids = w.findAll('tbody[id*="-b-"]').map((b) => b.attributes('id')?.replace(/^.*-b-/, ''))
+    expect(ids).toEqual(['c0', 'c10'])
+    expect(server.marked()).not.toContain('c0')
+    expect(server.marked()).not.toContain('c10')
+  })
+
+  it('must not pass: a press while the list is stale sends a mark', async () => {
+    const server = createActivityServer({ count: 12, flaggedEvery: 2 })
+    const { w, client } = await page(server, `/w/${WS}/activity?reviewed=false`)
+    server.failReads(5)
+    await client().invalidateQueries({ queryKey: ['ws', WS, 'ledger'] })
+    await settle()
+    expect(button(w)?.attributes('disabled')).toBeDefined()
+    await button(w)?.trigger('click')
+    await settle()
+    expect(server.reads.filter((r) => r.path === 'changes.mark_reviewed')).toHaveLength(0)
+  })
+
+  it('must not pass: a press while the rows on screen are another filter’s (the new filter’s first page reads)', async () => {
+    const server = createActivityServer({ count: 12, flaggedEvery: 2, delay: 300 })
+    const { w, router } = await page(server, `/w/${WS}/activity?reviewed=false`)
+    await new Promise((r) => setTimeout(r, 400))
+    await settle()
+    expect(button(w)?.attributes('disabled')).toBeUndefined()
+    await router.push(`/w/${WS}/activity?reviewed=false&kind=assistant`)
+    await new Promise((r) => setTimeout(r, 50)) // the new filter's first page is still being read
+    await nextTick()
+    expect(button(w)?.text()).toBe('Mark all reviewed (5)') // the old rows, still shown
+    expect(button(w)?.attributes('disabled')).toBeDefined()
+    await button(w)?.trigger('click')
+    await new Promise((r) => setTimeout(r, 400))
+    await settle()
+    expect(server.reads.filter((r) => r.path === 'changes.mark_reviewed')).toHaveLength(0)
+  })
+
+  it('changes that could not be marked are counted apart, with a generic cause', async () => {
+    const server = createActivityServer({ count: 12, flaggedEvery: 2 })
+    server.refuseMarks(['c4'])
+    const { w } = await page(server, `/w/${WS}/activity?reviewed=false`)
+    await button(w)?.trigger('click')
+    await settle()
+    expect(toastEntries.value.map((t) => [t.tone, t.title, t.body])).toEqual([
+      [
+        'warning',
+        'Marked 2 changes as reviewed.',
+        '2 that broke a reconciled balance were left: review each one. 1 could not be marked. Try again.',
+      ],
+    ])
+  })
+})

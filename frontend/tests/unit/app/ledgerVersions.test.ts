@@ -8,6 +8,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest'
 import { createApi, readQuery } from '../../../src/api/client'
 import { createErrorSink } from '../../../src/app/errors'
 import { createLedgerVersions } from '../../../src/app/ledgerVersions'
+import { nowMs } from '../../../src/platform/clock'
 import { createAppQueryClient, DESKTOP_CACHE_BOUNDS } from '../../../src/app/queryClient'
 
 const A = 'aaaaaaaaaaaaaaaa'
@@ -150,7 +151,8 @@ describe('[CAP-ACT-PAGE] a first-page list waits for the burst to end, then read
         if (ctl.gate !== null) await ctl.gate
         if (ctl.failing) throw new Error('the read failed')
         const n = pageParam === null ? 0 : Number(pageParam)
-        return { items: [n], next: n < 4 ? String(n + 1) : null, ledgerVersion: ver(gen) }
+        // each page keeps its own read time, as the paging adapter's `HeldPage.readAt` (S0257, BL-0443)
+        return { items: [n], next: n < 4 ? String(n + 1) : null, ledgerVersion: ver(gen), readAt: nowMs() }
       },
       initialPageParam: null as string | null,
       getNextPageParam: (last: { next: string | null }) => last.next ?? undefined,
@@ -354,6 +356,30 @@ describe('[CAP-ACT-PAGE] a first-page list waits for the burst to end, then read
     expect(state?.status).toBe('error')
     expect(pagesOf(s, list.key)).toBe(1)
     expect(state?.dataUpdatedAt).toBe(readAt)
+  })
+
+  it('[BL-0443] a cut list whose read fails names its first page’s read time, not its last page’s', async () => {
+    // the S0255 verifier's repro: the first page read at 10:00, the next at 10:10; the cut keeps the first page alone,
+    // so a failed re-read's stale strip must say 10:00
+    vi.useFakeTimers()
+    vi.setSystemTime(new Date('2026-12-07T10:00:00Z'))
+    const s = setup()
+    const list = pagedList(s)
+    await vi.advanceTimersByTimeAsync(0)
+    const firstReadAt = s.client.getQueryState(list.key)?.dataUpdatedAt
+    await vi.advanceTimersByTimeAsync(10 * 60 * 1000)
+    await list.o.fetchNextPage()
+    expect(s.client.getQueryState(list.key)?.dataUpdatedAt).not.toBe(firstReadAt)
+    const ticket = ticketOf(s)
+    s.versions.observe(ticket, ver(1) as never, null)
+    list.ctl.failing = true
+    s.versions.observe(ticket, ver(2) as never, null)
+    await vi.advanceTimersByTimeAsync(1000)
+    await vi.advanceTimersByTimeAsync(0)
+    const state = s.client.getQueryState(list.key)
+    expect(state?.status).toBe('error')
+    expect(pagesOf(s, list.key)).toBe(1)
+    expect(state?.dataUpdatedAt).toBe(firstReadAt)
   })
 
   it('a list not on screen is trimmed to its first page and read when shown again', async () => {
