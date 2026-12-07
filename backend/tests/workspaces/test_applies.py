@@ -394,13 +394,41 @@ def test_a_save_the_disk_refused_is_recorded_not_applied_with_its_code(rig: Appl
     assert rig.saves() == 1
 
 
-def test_a_journal_left_open_is_recorded_unknown(rig: ApplyRig) -> None:
+def test_a_journal_left_open_is_unknown_with_no_outcome_record(rig: ApplyRig) -> None:
+    """S0259 (BL-0423, S0244's F-C): an `unknown` ending writes no outcome record (a record is created once, so one
+    saying `unknown` could never be settled at the next open); the session's memory tells `unknown`, and on disk the
+    pending record alone reads `unknown` until the next open settles it."""
     p = rig.propose()
     rig.engine.scripted["save"].append({**SAVED, "outcome": "not_saved", "reason": "io_error", "open_journal": True})
     out = rig.apply(p)
     assert code(out) == ErrorCode.WRITES_PAUSED
-    ((_, outcome),) = rig.trail.outcomes.items()
-    assert (outcome.status, outcome.code) == ("unknown", None)
+    assert rig.trail.outcomes == {}
+    ((cid, _),) = rig.trail.pending.items()
+    assert known(rig.applies, cid).status == "unknown"
+    assert rig.apply(p) == Applied(cid, "unknown")  # a repeat answers it too, never "not applied"
+
+
+def test_an_outcome_the_save_could_not_tell_is_unknown_with_no_outcome_record(
+    rig: ApplyRig, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """S0259 (F-C): `CHANGE_OUTCOME_UNKNOWN` (the engine died past its gate and no engine read the disk) writes no
+    outcome record; after a restart the pending record alone reads `unknown`."""
+    p = rig.propose()
+
+    def cannot_tell(*_a: Any, **_k: Any) -> Any:
+        def work(_ctx: Any) -> WorkResult:
+            return WorkResult(NotDone(error(ErrorCode.CHANGE_OUTCOME_UNKNOWN)), ran_user_code=False)
+
+        return work
+
+    monkeypatch.setattr(applies_module, "save_work", cannot_tell)
+    out = rig.apply(p)
+    assert code(out) == ErrorCode.CHANGE_OUTCOME_UNKNOWN
+    assert rig.trail.outcomes == {}
+    ((cid, _),) = rig.trail.pending.items()
+    assert known(rig.applies, cid).status == "unknown"
+    restarted = WorkspaceApplies(rig.services, rig.trail, ChangeMemory(), tmp_path / "app", tmp_path / "cache")
+    assert known(restarted, cid).status == "unknown"
 
 
 @pytest.mark.parametrize(
@@ -807,8 +835,8 @@ def test_a_save_that_raises_after_the_pending_record_is_unknown(rig: ApplyRig, m
     monkeypatch.setattr(applies_module, "save_work", raising)
     out = rig.apply(p)
     assert code(out) == ErrorCode.INTERNAL
-    ((cid, outcome),) = rig.trail.outcomes.items()
-    assert (outcome.status, outcome.code) == ("unknown", None)
+    assert rig.trail.outcomes == {}  # S0259 (F-C): an `unknown` ending writes no outcome record
+    ((cid, _),) = rig.trail.pending.items()
     assert known(rig.applies, cid).status == "unknown"
 
 

@@ -238,6 +238,9 @@ backend/src/app/
     applies.py   `changes.apply`'s use case: the confirm's checks, a change id claimed for the plan, the trail's
                  pending record before the save and its outcome after, a repeat answered from the trail; the
                  change's status for `changes.get` (S0238)
+    settling.py  the open's settling of the trail (S0259, BL-0423): a change a crash left without an outcome
+                 gets the one its save's own journal entry proves (`save_outcome`, engine-jobs §6.6), before
+                 the engine's `open`, after recover-all
     diff.py      a planned file's change as unified-diff hunks from protocol v3's splices (S0236)
     creation.py  a new workspace's `.finzytrack/` files for the create job: the manifest with a new lineage id
                  (engine-jobs §8.2, S0080); a copy's, with a new lineage id and the source root's name (S0081)

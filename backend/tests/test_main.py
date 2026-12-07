@@ -902,6 +902,73 @@ def test_an_interrupted_save_is_undone_before_the_open_and_the_notice_names_the_
     assert not list(journal.glob("*.open")), "the journal is still open"
 
 
+PLANTED_ADDED = b"; a change Finzytrack did not finish saving\n"
+"""The line the engine's planting tool writes (`engine/tests/plant_unfinished_save.py`, its save named `s1-j7`)."""
+SETTLED_ID = "0193a8f0-0000-7abc-8def-000000000001"
+
+
+@pytest.mark.inv("INV-22")
+@pytest.mark.inv("INV-32")
+@pytest.mark.inv("INV-13")
+@pytest.mark.cap("CAP-AI-PROPOSALS")
+@pytest.mark.parametrize(
+    ("closed", "settled"),
+    [(False, ("not_applied", "CHANGE_NOT_SAVED")), (True, ("applied", None))],
+    ids=["undone-by-recovery", "finished-before-the-crash"],
+)
+def test_S0259_a_change_a_crash_left_unknown_is_settled_by_its_saves_journal_entry_at_the_next_open(
+    tmp_path: Path, dirs: tuple[Path, Path], closed: bool, settled: tuple[str, str | None]
+) -> None:
+    """BL-0423 (owner, 2026-12-07: "Journal entry (Recommended)"), through the real boot and the real engine: a change
+    whose pending record has no outcome (the process stopped during its save) is settled at the next start, after
+    recover-all, from its save's own journal entry: a save recovery undid is `not_applied`, one that had finished is
+    `applied`. Its outcome record is written beside the pending record; the ledger is what recovery left."""
+    from app.platform.trail import RecordedFile, decode_outcome, encode_pending
+    from tests.platform.test_trail import pending
+
+    books = a_workspace(tmp_path)
+    ledger = books / "main.beancount"
+    first = Sidecar(dirs, "--workspace", str(books), "--engine-venv", str(ENGINE_VENV))
+    try:
+        assert cast("dict[str, object]", boot_settled(first.handshake(), DEADLINE)["workspace"])["phase"] == "READY"
+    finally:
+        assert first.stop() == 0 or not GRACEFUL_STOP
+    (row,) = json.loads((dirs[0] / "workspaces.json").read_text(encoding="utf-8"))["workspaces"]
+    key = str(row["key"])
+    plant_unfinished_save(dirs[0], ledger, key)
+    if closed:  # the save had finished: its entry is `.closed` (only the outcome record was cut off)
+        journal = dirs[0] / "local" / key / "journal"
+        (journal / "s1-j7.open").rename(journal / "s1-j7.closed")
+    import hashlib
+
+    record = pending(
+        change_id=SETTLED_ID,
+        workspace=key,
+        lineage=LINEAGE,
+        journal_tag="s1-j7",
+        seq=1,
+        files=(
+            RecordedFile(
+                str(ledger), hashlib.sha256(MAIN).hexdigest(), hashlib.sha256(MAIN + PLANTED_ADDED).hexdigest(), ()
+            ),
+        ),
+    )
+    activity = dirs[0] / "local" / key / "activity"
+    activity.mkdir(parents=True)
+    (activity / f"{SETTLED_ID}.pending.json").write_bytes(encode_pending(record))
+    second = Sidecar(dirs, "--engine-venv", str(ENGINE_VENV))
+    try:
+        data = boot_settled(second.handshake(), DEADLINE)
+        assert cast("dict[str, object]", data["workspace"])["phase"] == "READY", data
+        line = second.event("trail.settled")
+    finally:
+        assert second.stop() == 0 or not GRACEFUL_STOP
+    out = decode_outcome((activity / f"{SETTLED_ID}.outcome.json").read_bytes(), SETTLED_ID)
+    assert (getattr(out, "status", None), getattr(out, "code", None)) == settled
+    assert (line["applied"], line["not_applied"], line["left"]) == (int(closed), int(not closed), 0)
+    assert ledger.read_bytes() == (MAIN + PLANTED_ADDED if closed else MAIN)
+
+
 def _case_insensitive(folder: Path) -> bool:
     return (folder.parent / folder.name.swapcase()).exists()
 

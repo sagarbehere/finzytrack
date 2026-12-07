@@ -392,6 +392,31 @@ TRAIL_NOT_TRIMMED = Event(
 )
 """The trim did not run to its end; the save goes on (the trim is housekeeping and never refuses a save; S0244)."""
 
+TRAIL_SETTLED = Event(
+    "trail.settled",
+    "info",
+    "platform",
+    (
+        Field("applied", Kind.COUNT),  # changes a crash left without an outcome, settled `applied` (S0259, BL-0423)
+        Field("not_applied", Kind.COUNT),  # settled `not_applied`
+        Field("left", Kind.COUNT),  # asked of their save's journal entry and left `unknown`
+    ),
+)
+"""The open settled the changes of its trail a crash left without an outcome, from each save's journal entry (S0259;
+shared-layer §3.2); logged only when there was one to ask."""
+
+TRAIL_NOT_SETTLED = Event(
+    "trail.not_settled",
+    "warning",
+    "platform",
+    (
+        # a record it cannot read, the folder unreadable, the engine gone, a write failed, a bug of ours
+        Field("why", Kind.ENUM, frozenset({"not_whole", "unreadable", "engine", "failed", "internal"})),
+        Field("errno", Kind.NAME),  # the system's word when a write failed, lower case: never a path or a change's text
+    ),
+)
+"""Settling at open stopped or skipped a change; what it did not settle stays `unknown` and the open goes on (S0259)."""
+
 # -- The operations dispatcher (S0228; design/specs/shared-layer.md §2.1) ---------------------------------------------
 
 OP_UNDECLARED_ERROR = Event(
@@ -859,6 +884,8 @@ EVENTS = (
     TRAIL_NOT_WRITTEN,
     TRAIL_TRIMMED,
     TRAIL_NOT_TRIMMED,
+    TRAIL_SETTLED,
+    TRAIL_NOT_SETTLED,
     JOB_INTERNAL_ERROR,
     REBUILD_LOADED,
     REBUILD_NOT_LOADED,

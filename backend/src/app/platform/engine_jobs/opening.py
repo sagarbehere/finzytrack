@@ -56,6 +56,13 @@ are identified too, and a folder that is one of them, is inside one or holds one
 caller's `vet` runs with the key (the boot's: a journal of that key or lineage that recover-all left blocking, which
 the boot could not match before it knew the key for another spelling, RT-F2), and a refusal is `Vetoed` (logged
 `blocked`). Neither runs the engine's `open`.
+
+**Settling the trail** (S0259, BL-0423; owner, 2026-12-07: "Journal entry (Recommended)"): once the open's key is
+known and passed `vet`, and before the engine's `open`, the caller's `settle` runs with the job's context and the key
+(`app.workspaces.settling.TrailSettler`: the changes a crash left without an outcome are asked of their save's
+journal entry, `save_outcome`, a call that runs no user code, so the open's first try still runs in a clean engine).
+The open job runs after recover-all (INV-32) and before any job of the workspace, so no save races it. `settle` never
+raises and never refuses the open; it runs once, before the first try.
 """
 
 from __future__ import annotations
@@ -184,6 +191,8 @@ class Vetoed:
 
 type Vet = Callable[[str], Blocking | NotRecovered | None]
 """The caller's check before the engine's `open`, with the registry key the open would run with."""
+type Settle = Callable[[JobContext, str], None]
+"""The caller's settling of the workspace's trail before the engine's `open` (the module's docstring), with the key."""
 type NotLoadedWhy = Literal[
     "changing",
     "paused",
@@ -317,8 +326,10 @@ def log_result(ctx: JobContext, target: OpenTarget, value: OpenValue, why: NotLo
         ctx.log(OPEN_NOT_LOADED, why=why, **where)
 
 
-def open_work(target: OpenTarget, clock: Clock) -> Work:
+def open_work(target: OpenTarget, clock: Clock, settle: Settle | None = None) -> Work:
     def work(ctx: JobContext) -> WorkResult:
+        if settle is not None:
+            settle(ctx, target.workspace_key)
         out = run_open(ctx, target, clock)
         if out is None:
             return WorkResult(None)
@@ -329,11 +340,13 @@ def open_work(target: OpenTarget, clock: Clock) -> Work:
     return work
 
 
-def submit_open(jobs: EngineJobs, workspace: str, target: OpenTarget, *, clock: Clock) -> JobTicket | Failed:
+def submit_open(
+    jobs: EngineJobs, workspace: str, target: OpenTarget, *, clock: Clock, settle: Settle | None = None
+) -> JobTicket | Failed:
     """Queue the open of `workspace`: the switch's, the boot's or a Reopen's own job, which may name a workspace that is
     not open yet and starts only inside their window (§3: `EngineJobs.exclusive_began`, which the switch and the boot
     open, BL-0154)."""
-    return jobs.submit(open_spec(workspace), open_work(target, clock))
+    return jobs.submit(open_spec(workspace), open_work(target, clock, settle))
 
 
 @dataclass(frozen=True, slots=True)
@@ -390,9 +403,10 @@ def run_folder_open(
     clock: Clock,
     vet: Vet | None = None,
     floor_for: FloorFor | None = None,
+    settle: Settle | None = None,
 ) -> FolderOpen | None:
-    """The module's "open of a folder": `identify`, the app's folders apart, the key, `vet`, then `run_open`. None when
-    an engine failed or the job was cancelled (the scheduler answers the job then)."""
+    """The module's "open of a folder": `identify`, the app's folders apart, the key, `vet`, `settle`, then
+    `run_open`. None when an engine failed or the job was cancelled (the scheduler answers the job then)."""
     identity = identify(ctx, target.folder)
     if isinstance(identity, EngineFailure):
         return None
@@ -414,6 +428,8 @@ def run_folder_open(
     if blocker is not None:
         ctx.log(OPEN_NOT_LOADED, why="blocked", job=ctx.job_id, workspace_key=key)
         return FolderOpen(Vetoed(blocker), identity, key)
+    if settle is not None:
+        settle(ctx, key)
     floor = 0 if floor_for is None else floor_for(key)
     root = _root_below(identity.canonical, target.root)
     open_target = OpenTarget(key, root, target.lineage, target.app_local_data, floor=floor)
@@ -426,10 +442,15 @@ def run_folder_open(
 
 
 def folder_open_work(
-    target: FolderTarget, key_for: KeyFor, clock: Clock, vet: Vet | None = None, floor_for: FloorFor | None = None
+    target: FolderTarget,
+    key_for: KeyFor,
+    clock: Clock,
+    vet: Vet | None = None,
+    floor_for: FloorFor | None = None,
+    settle: Settle | None = None,
 ) -> Work:
     def work(ctx: JobContext) -> WorkResult:
-        out = run_folder_open(ctx, target, key_for, clock, vet, floor_for)
+        out = run_folder_open(ctx, target, key_for, clock, vet, floor_for, settle)
         ran = out is not None and out.key is not None and not isinstance(out.value, Vetoed)  # the open itself ran
         return WorkResult(out, ran_user_code=ran)
 
@@ -444,8 +465,10 @@ def submit_folder_open(
     clock: Clock,
     vet: Vet | None = None,
     floor_for: FloorFor | None = None,
+    settle: Settle | None = None,
 ) -> JobTicket | Failed:
     """Queue the open of a folder: the boot's own job (owner `switch`, no workspace yet: its key is chosen inside the
-    job), which starts only inside the boot's window (§3). `floor_for` None sends the floor 0 (tests)."""
+    job), which starts only inside the boot's window (§3). `floor_for` None sends the floor 0 (tests); `settle` None
+    settles nothing (tests)."""
     spec = JobSpec(kind="open", workspace=None, waited_for=True, confirmed=False, owner="switch")
-    return jobs.submit(spec, folder_open_work(target, key_for, clock, vet, floor_for))
+    return jobs.submit(spec, folder_open_work(target, key_for, clock, vet, floor_for, settle))

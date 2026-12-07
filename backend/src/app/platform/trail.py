@@ -10,11 +10,13 @@ every applied change set is recorded; ADR-0017: machine-local; INV-13, INV-22).
   adds, changes or removes and the accounts it touched, D3; the net effect with the accounts' kinds; the acknowledged
   errors; the reconciled balances it breaks, S0239, or null when its plan was made with no guard; the changes it
   undoes), from which outside files, the plan's id and hash, and the save's
-  journal tag `<session>-<job>` (how BL-0423 settles a record left without an outcome, and how the trim
-  tells a change of this session, S0244).
+  journal tag `<session>-<job>` (how settling at open finds the save's journal entry, S0259,
+  `app.workspaces.settling`, and how the trim tells a change of this session, S0244).
   A failed pending write refuses the apply: nothing is saved without its record (§2.4 item 4);
-- **outcome** (`OutcomeRecord`), written at the job's end: `applied`, `not_applied` (with the code that said so) or
-  `unknown` (the save could not tell: never guessed, INV-22).
+- **outcome** (`OutcomeRecord`), written at the job's end, `applied` or `not_applied` (with the code that said so), or
+  at the next open by settling (S0259) when the save's journal entry proves one. An `unknown` ending (the save could
+  not tell: never guessed, INV-22) writes none since S0259, so it can be settled; the codec still reads an `unknown`
+  outcome, which an earlier build may have written.
 
 **The codec** is strict both ways: `encode_*` writes one JSON object (keys sorted, ASCII): a pending record in format 2
 (`PENDING_FORMAT`), an outcome in format 1 (`OUTCOME_FORMAT`), the only formats this build writes (INV-17);

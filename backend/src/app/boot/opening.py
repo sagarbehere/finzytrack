@@ -14,7 +14,9 @@ start until the boot ends). In order:
    again with that key and the lineage (the boot's own, before the job, knew the key only for a `--workspace`
    spelled as its row: round 1, RT-F2), refused as `Blocked`; then the open's tries with that key and its
    generation floor (the user container's `GenerationFloors`, S0204: the highest number seen for the key this
-   session), whose published or fresh number raises the floor.
+   session), whose published or fresh number raises the floor. Before the open's first try the trail of that key is
+   settled (S0259, BL-0423: a change a crash left without an outcome gets the one its save's journal entry proves,
+   `app.workspaces.settling`); settling never refuses the open.
    The open writes only the workspace's mirror folder in the app's cache, never a byte of the workspace folder
    (INV-30; the engine's own must-not-pass test, `engine/tests/ledger/test_open.py`). Any answer but `Opened`, and a
    job that failed, end the boot `OpenFailed` with nothing recorded (INV-29).
@@ -55,7 +57,7 @@ from app.boot.core import Blocked, NotRecorded, OpenFailed, WorkspaceOpened
 from app.domain.errors import DomainError
 from app.platform.clock import Clock
 from app.platform.engine import OpenDrive
-from app.platform.engine_jobs.opening import FolderOpen, FolderTarget, Opened, Vetoed, submit_folder_open
+from app.platform.engine_jobs.opening import FolderOpen, FolderTarget, Opened, Settle, Vetoed, submit_folder_open
 from app.platform.engine_jobs.recovery import Blocking, NotRecovered, Report, blocking_for
 from app.platform.engine_jobs.scheduler import Done, EngineJobs, Failed, JobTicket, Outcome
 from app.platform.errors import ErrorCode, error
@@ -95,7 +97,17 @@ def boot_target(asked: Path | None, registry: WorkspaceRegistry) -> tuple[Path |
 class BootOpener:
     """The boot's open (the module's docstring). Built by the composition root; used once, by the boot's thread."""
 
-    __slots__ = ("_app_cache", "_app_local_data", "_clock", "_floors", "_jobs", "_log", "_record", "_registry")
+    __slots__ = (
+        "_app_cache",
+        "_app_local_data",
+        "_clock",
+        "_floors",
+        "_jobs",
+        "_log",
+        "_record",
+        "_registry",
+        "_settle",
+    )
 
     def __init__(
         self,
@@ -108,9 +120,12 @@ class BootOpener:
         app_cache: Path,
         log: EventSink,
         floors: GenerationFloors | None = None,
+        settle: Settle | None = None,
     ) -> None:
         """`floors`: the user container's generation floors (S0204): the open sends the key's floor and its published
-        number raises it. None (tests) sends 0 and keeps nothing."""
+        number raises it. None (tests) sends 0 and keeps nothing. `settle`: the trail's settling inside the open job,
+        before the engine's `open` (S0259, `app.workspaces.settling.TrailSettler`); None (tests) settles nothing."""
+        self._settle = settle
         self._floors = floors
         self._jobs = jobs
         self._registry = registry
@@ -136,7 +151,13 @@ class BootOpener:
 
         floor_for = None if self._floors is None else self._floors.floor
         ticket = submit_folder_open(
-            self._jobs, target, self._registry.key_for, clock=self._clock, vet=vet, floor_for=floor_for
+            self._jobs,
+            target,
+            self._registry.key_for,
+            clock=self._clock,
+            vet=vet,
+            floor_for=floor_for,
+            settle=self._settle,
         )
         if on_queued is not None and isinstance(ticket, JobTicket):
             on_queued(ticket.id)

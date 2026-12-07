@@ -30,18 +30,21 @@
 **The outcome recorded** (`settled_of`; the outcome is exact, IMP-0078): `Saved` is `applied`; a save that cannot tell
 (`CHANGE_OUTCOME_UNKNOWN`), a journal left open (`WRITES_PAUSED {unfinished_save}`: recovery decides), an exception or a
 value of another kind after the pending record are `unknown`; every other `NotDone` (each of them said "not saved" by
-its own rule: engine-jobs §11) is `not_applied` with its code.
+its own rule: engine-jobs §11) is `not_applied` with its code. An `unknown` ending is told by this session's memory
+and **writes no outcome record** (S0259, BL-0423; S0244's F-C): the pending record alone reads `unknown`, and the next
+open of the workspace settles it from the save's own journal entry (`app.workspaces.settling`).
 
 **The status** (`WorkspaceApplies.status`, `changes.get`), memory read first, then the trail: the outcome record's; this
 session's ended change's (an outcome record that could not be written); a pending record while the job is in this
-session's memory: `pending`; a pending record otherwise (an earlier run that ended without its outcome, or a record
-that cannot be read): `unknown` (INV-22; BL-0423 settles it at open, before S-W2); no record while queued: `queued`;
-no record and this session ended it with nothing saved (refused before its pending record): `not_applied` with its
-code; no record and not issued here this session (another workspace's id, an earlier run's whose records are gone or
-were never written, a folder moved to another machine): `CHANGE_NOT_FOUND`, never "not applied" (S0238 round 1, F2:
-"no record" proves "not saved" only for an id this session issued here). A record that is there but cannot be read
-(or a folder that cannot be opened) is `unknown`, never "no record" (round 1, V1; `trail_files`). The trim keeps
-this rule: a trimmed change is "not found", never "not applied" (below).
+session's memory: `pending`; a pending record otherwise (an earlier run that ended without its outcome, or a record that
+cannot be read): `unknown` (INV-22; settled at the next open when the save's journal entry proves its outcome, S0259,
+`app.workspaces.settling`); no record while queued: `queued`; no record and this session ended it with nothing saved
+(refused before its pending record): `not_applied` with its code; no record and not issued here this session (another
+workspace's id, an earlier run's whose records are gone or were never written, a folder moved to another machine):
+`CHANGE_NOT_FOUND`, never "not applied" (S0238 round 1, F2: "no record" proves "not saved" only for an id this session
+issued here). A record that is there but cannot be read (or a folder that cannot be opened) is `unknown`, never "no
+record" (round 1, V1; `trail_files`). The trim keeps this rule: a trimmed change is "not found", never "not applied"
+(below).
 
 **The list** (`WorkspaceApplies.listed`, `changes.list`; S0240, BL-0409): every change the trail's scan finds, each
 read with this session's memory and given its status by the same rule (`_status_of`, so `changes.list` and
@@ -169,6 +172,7 @@ __all__ = [
     "ChangeStatus",
     "FileChange",
     "Listed",
+    "Phase",
     "Status",
     "Summary",
     "WorkspaceApplies",
@@ -803,8 +807,12 @@ def _settle(
     services: WriteServices,
 ) -> None:
     """The outcome, in memory first (so `changes.get` tells it even when the record cannot be written), then on disk
-    (atomic: a list meanwhile reads no outcome and the memory's, S0240 round 3, F2)."""
+    (atomic: a list meanwhile reads no outcome and the memory's, S0240 round 3, F2). An `unknown` ending writes no
+    record (S0259, BL-0423, S0244's F-C): a record is created once, so an `unknown` one could never be settled; the
+    pending record alone reads `unknown` until the next open settles it (`app.workspaces.settling`)."""
     memory.end(key, change_id, status, code)
+    if status == "unknown":
+        return
     try:
         with memory.records():
             trail.write_outcome(key, OutcomeRecord(change_id, services.clock.now(), status, code))
