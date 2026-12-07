@@ -96,8 +96,9 @@
   what the rule avoids. Rows of two generations can stay on screen up to the 1 s pause; the list's cursors are keyset
   and a stale one restarts with its rows deduplicated (S0226), so no row shows twice; the footer's generation is null
   meanwhile, as before.
-- **The cut keeps its read time** (BL-0440 F2): `setQueryData(…, { updatedAt: query.state.dataUpdatedAt })`, the
-  verifier's direction.
+- **The cut keeps the query's read time** (BL-0440 F2): `setQueryData(…, { updatedAt: query.state.dataUpdatedAt })`,
+  the S0252 verifier's direction. Only partly true (S0255 verifier F1): that is the time of the last page read, not
+  the kept first page's; BL-0443.
 - **Who: "(an agent)" after any claimed name that holds a fixed party's words** (agent; BL-0441): compared on a fold of
   what a reader may take (case, white space and punctuation gone, 0 as o, 1/l/|/! as i) and by "contains", not
   "equals", so "Claude Desktop, saved by You" and "AI  Assistant" are both followed by "(an agent)" and "saved by You"
@@ -166,6 +167,28 @@
   reads as two agents (names are as claimed; neither is the window); rows of two generations may show for up to the 1 s
   pause on a first-page list (no row twice: keyset cursors and the restart's dedup).
 
-## Verifier
+## Verifier (round 1, head 1d56832c927c2ac09b7e53607ea6db24b718137a)
+- Round 1, head 1d56832c927c2ac09b7e53607ea6db24b718137a: PASS WITH FINDINGS, no High. Attacks: the read time after a
+  cut, hostile claimed names (ASCII look-alikes and harmless names), the adapter's end guard on paged Transactions, the
+  strip's step busy and by keyboard, axe in the dark theme on the strip's step, mutants on the new guards. Its runs:
+  unit 2092 passed; Playwright 56 passed (gallery activity and paged, real-sidecar activity, both browsers). Rulings:
+  decisions 1-3, 5, 7-9 accepted (5: no regression on paged Transactions); 4 only partly true (F1); 6 see F2, F3.
+  Stated limit from its open question (no repro): a stale error Try again cannot mend, on a page with no step of its
+  own, keeps the ends shut until a newer version or another input (written in `api/pages.ts`). Light row: no fix
+  round; tests and docs only in the landing.
+
+| ID | Severity | Class | Disposition |
+|---|---|---|---|
+| F1 | Medium | b | After a cut, the stale strip names the last page's read time, not the kept first page's. Product change in BL-0443; the false sentence corrected in the design's B.4 as-built note and the `ledgerVersions.ts` header. |
+| F2 | Medium | e | The fold misses ASCII look-alikes ("AI Assis7ant", "Y()u", …). BL-0444, options for the owner (keep as a limit; mark every agent's name; another rule); BL-0441 done. |
+| F3 | Low | e | The fold marks harmless names ("Toy Outlet", "Bayou Books", …). In BL-0444 with F2. |
+| F4 | Low | c | Two surviving mutants (no guard on `loadPrevious`; the strip's press while busy). Tests added: `pages.test.ts` "[BL-0442] must not pass: a previous page asked while the shown pages' re-read has failed" and `queryState.test.ts` "…, and a press asks nothing more"; both mutants now killed. |
+| F5 | Low | c | axe on the strip's step in the light theme only. The gallery e2e now runs it in both themes. |
 
 ## Retro
+- Build 330 min, fix 25 min, 1 verifier round, findings 0H/2M/3L. Cheaper gate: a Neighbours entry for "the read time
+  of a list held in several pages" under stale or racing would have found F1, and a hostile-name list drawn from
+  look-alike tables rather than from the S0252 repros would have shown F2's limit before hand-off. Process checks:
+  tests-fail-on-base 0 catch / 0 false positive; check-invariants 0 catch / 1 false positive (a test's `.fail` switch
+  read as a fail marker); pre-push mid-slice 0 catch / 0 false positive.
+- For the owner: BL-0444 needs a pick: keep the Who fold as a stated limit, or mark every agent's name the same way.

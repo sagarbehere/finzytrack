@@ -10,10 +10,11 @@
 // read, after the last), each such list is judged by its own pages (S0255, BL-0440): one whose every held page was read
 // in the newest generation is current and left alone (it may be the very read that brought the news); any other is cut
 // to its first held page, so its later pages are dropped (read again on scroll), and that page is read again (or, off
-// screen, when next shown). The cut keeps the time the page was read, so a failed re-read's stale strip names it. A list
-// that is reading when the pause ends (the person scrolled) is judged once that read ends, unless a newer pause has
-// begun meanwhile (that pause judges it); its read is never joined, since a next page's answer would put the cut pages
-// back. The paging adapter leaves such a list's pages of two generations to this rule (`api/pages.ts`). A new open of
+// screen, when next shown). The cut keeps the query's read time, never the cut's own; that is the time of its last page
+// read, not always the kept first page's, so a failed re-read's stale strip can name a later time than that page's
+// (BL-0443: each held page to keep its own read time). A list that is reading when the pause ends (the person
+// scrolled) is judged once that read ends, unless a newer pause has begun meanwhile (that pause judges it); its read
+// is never joined, since a next page's answer would put the cut pages back. The paging adapter leaves such a list's pages of two generations to this rule (`api/pages.ts`). A new open of
 // the workspace cuts and reads it at once (nothing of an earlier open is shown as current). Stated limit: a list
 // scrolled past its bound of held pages keeps its first *held* page, which then reads from its cursor (restarted by
 // the adapter when stale), not the list's first page.
@@ -38,7 +39,7 @@ function isPaged(data: unknown): data is InfiniteData<unknown> {
 
 /** Whether every held page was read in generation `newest` (or later): the paging adapter's `HeldPage.ledgerVersion`.
  * A page that names no version, or data that is not pages, is not known to be current. */
-export function currentAt(data: unknown, newest: number): boolean {
+function currentAt(data: unknown, newest: number): boolean {
   if (!isPaged(data) || data.pages.length === 0) return false
   return data.pages.every((page) => {
     const version: unknown = (page as { ledgerVersion?: unknown } | null)?.ledgerVersion
@@ -56,7 +57,7 @@ export function createLedgerVersions(client: QueryClient): VersionTracker {
     return turnOf(ws)
   }
 
-  /** Cuts `query` to its first held page (keeping when it was read) and reads it again. */
+  /** Cuts `query` to its first held page (keeping the query's read time; BL-0443) and reads it again. */
   function cutAndRead(query: Query): void {
     const data = query.state.data
     if (isPaged(data) && data.pages.length > 1)

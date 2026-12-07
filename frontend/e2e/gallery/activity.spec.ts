@@ -175,55 +175,56 @@ test.describe('the trail’s errors (board 8)', () => {
     await expect(page.getByText('2 changes have damaged records set aside.')).toBeVisible()
   })
 
-  test('[BL-0442] damaged while rows are on screen: the stale strip offers Set aside by the keyboard; the list back', async ({
-    page,
-  }) => {
-    // an agent saves a change and the person scrolls during the pause: the first page is read again after it
-    // (S0255, BL-0440), and by then the trail holds a damaged record
-    await openActivity(page, 'count=250')
-    const grid = page.getByRole('grid', { name: 'Changes' })
-    await expect(grid).toContainText('Claude Desktop')
-    await page.evaluate(() => {
-      ;(window as unknown as { __activityServer: { changeLedger(): void } }).__activityServer.changeLedger()
-    })
-    await page.getByRole('heading', { name: 'Activity' }).focus()
-    for (let i = 0; i < 16; i++) {
+  for (const theme of ['light', 'dark'] as const)
+    test(`[BL-0442] damaged while rows are on screen, ${theme}: the stale strip offers Set aside by the keyboard; the list back`, async ({
+      page,
+    }) => {
+      // an agent saves a change and the person scrolls during the pause: the first page is read again after it
+      // (S0255, BL-0440), and by then the trail holds a damaged record
+      await openActivity(page, 'count=250', theme)
+      const grid = page.getByRole('grid', { name: 'Changes' })
+      await expect(grid).toContainText('Claude Desktop')
+      await page.evaluate(() => {
+        ;(window as unknown as { __activityServer: { changeLedger(): void } }).__activityServer.changeLedger()
+      })
+      await page.getByRole('heading', { name: 'Activity' }).focus()
+      for (let i = 0; i < 16; i++) {
+        await page.keyboard.press('Tab')
+        if (await page.evaluate(() => document.activeElement?.closest('[role="grid"] tbody') != null)) break
+      }
+      // the trail is damaged once the scrolled page is drawn, inside the 1 s pause (watched in the page, not by the
+      // test's slower polling)
+      const damaged = page.evaluate(
+        () =>
+          new Promise<void>((resolve) => {
+            const tick = () => {
+              if (document.body.textContent.includes('Showing 200 of')) {
+                ;(window as unknown as { __activityServer: { setState(s: string): void } }).__activityServer.setState(
+                  'damaged',
+                )
+                resolve()
+              } else setTimeout(tick, 5)
+            }
+            tick()
+          }),
+      )
+      await page.keyboard.press('End')
+      await damaged
+      await expect(page.getByText('Could not update the activity list.')).toBeVisible()
+      await expect(page.getByText('a change record in it is damaged', { exact: false }).first()).toBeVisible()
+      await expect(grid).toContainText('Claude Desktop') // the rows stay
+      await page.getByRole('heading', { name: 'Activity' }).focus()
+      await tabTo(page, 'Set aside damaged records…')
+      await checkA11y(page)
+      await page.keyboard.press('Enter')
+      const dialog = page.getByRole('alertdialog', { name: 'Set aside the damaged change records?' })
+      await expect(dialog.getByRole('button', { name: 'Cancel' })).toBeFocused()
       await page.keyboard.press('Tab')
-      if (await page.evaluate(() => document.activeElement?.closest('[role="grid"] tbody') != null)) break
-    }
-    // the trail is damaged once the scrolled page is drawn, inside the 1 s pause (watched in the page, not by the
-    // test's slower polling)
-    const damaged = page.evaluate(
-      () =>
-        new Promise<void>((resolve) => {
-          const tick = () => {
-            if (document.body.textContent.includes('Showing 200 of')) {
-              ;(window as unknown as { __activityServer: { setState(s: string): void } }).__activityServer.setState(
-                'damaged',
-              )
-              resolve()
-            } else setTimeout(tick, 5)
-          }
-          tick()
-        }),
-    )
-    await page.keyboard.press('End')
-    await damaged
-    await expect(page.getByText('Could not update the activity list.')).toBeVisible()
-    await expect(page.getByText('a change record in it is damaged', { exact: false }).first()).toBeVisible()
-    await expect(grid).toContainText('Claude Desktop') // the rows stay
-    await page.getByRole('heading', { name: 'Activity' }).focus()
-    await tabTo(page, 'Set aside damaged records…')
-    await checkA11y(page)
-    await page.keyboard.press('Enter')
-    const dialog = page.getByRole('alertdialog', { name: 'Set aside the damaged change records?' })
-    await expect(dialog.getByRole('button', { name: 'Cancel' })).toBeFocused()
-    await page.keyboard.press('Tab')
-    await page.keyboard.press('Enter')
-    await expect(page.getByText('Set aside 2 damaged changes.')).toBeVisible()
-    await expect(page.getByText('Could not update the activity list.')).toBeHidden()
-    await expect(grid).toContainText('Claude Desktop')
-  })
+      await page.keyboard.press('Enter')
+      await expect(page.getByText('Set aside 2 damaged changes.')).toBeVisible()
+      await expect(page.getByText('Could not update the activity list.')).toBeHidden()
+      await expect(grid).toContainText('Claude Desktop')
+    })
 
   test('damaged: Esc in the confirm sends nothing', async ({ page }) => {
     await openActivity(page, 'count=3&trail=damaged')

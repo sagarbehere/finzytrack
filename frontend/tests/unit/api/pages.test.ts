@@ -286,6 +286,21 @@ describe('[BL-0396] the paging adapter reads a list a page at a time', () => {
     expect(s.server.reads.length).toBeGreaterThan(before + 2)
   })
 
+  it("[BL-0442] must not pass: a previous page asked while the shown pages' re-read has failed", async () => {
+    const s = setup()
+    await settle(s)
+    for (let i = 0; i < 3; i++) await next(s) // past the bound of 3 held pages: the first ones are dropped
+    expect(s.pages.paging.value.hasPrevious).toBe(true)
+    s.server.failPages(1)
+    await s.pages.query.refetch()
+    await settle(s)
+    expect(s.state.stale.value).not.toBeNull()
+    const before = s.server.reads.length
+    s.pages.paging.value.loadPrevious()
+    await settle(s)
+    expect(s.server.reads.length).toBe(before)
+  })
+
   it("P8: a newer input aborts the older read, which never fills the new input's rows", async () => {
     const s = setup({ delay: 30 })
     await vi.waitFor(() => {

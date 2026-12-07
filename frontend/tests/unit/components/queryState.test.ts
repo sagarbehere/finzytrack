@@ -476,12 +476,15 @@ describe('[BL-0442] S0255: the page’s own next step in the stale strip (the S0
     expect(button('Set aside damaged records…')).toBeUndefined()
     expect(button('Try again')).toBeDefined()
   })
-  it('while the step runs, the button says it is busy', async () => {
+  it('while the step runs, the button says it is busy, and a press asks nothing more', async () => {
     const q = fakeQuery()
-    actionPage(q, true)
+    const pressed = actionPage(q, true)
     await arrive(q, ['c1'])
     q.isFetching.value = true
     await fail(q, damaged())
     expect(button('Set aside damaged records…')?.getAttribute('aria-busy')).toBe('true')
+    button('Set aside damaged records…')?.click()
+    await nextTick()
+    expect(pressed).toEqual([])
   })
 })

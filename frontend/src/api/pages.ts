@@ -19,7 +19,9 @@
 // - **Errors as state** (T9): the list's errors never also go to the toasts. The `query` view (for `useQueryState`)
 //   counts only the first read and a re-read of what is shown; a failed next or previous page is that end's state
 //   (`paging`), the line "Could not load more." with Try again, never the stale strip. While the read of what is
-//   shown has failed, no end is asked for (S0255): Try again in the strip comes first.
+//   shown has failed, no end is asked for (S0255): Try again in the strip comes first. Stated limit: a stale error
+//   Try again cannot mend, on a page that offers no step of its own, keeps the ends shut until a newer ledger
+//   version or another input reads the list again.
 // - The read passes its signal: a newer input starts a new key and Vue Query aborts the older read (P8). The old pages
 //   stay on screen while the new input's first page loads (`placeholderData`: "Updating…" over the old rows).
 import { keepPreviousData, useInfiniteQuery, type InfiniteData } from '@tanstack/vue-query'
