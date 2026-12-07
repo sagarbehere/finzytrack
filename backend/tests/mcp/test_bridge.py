@@ -791,6 +791,97 @@ def test_after_the_proof_each_read_waits_the_silence_and_no_deadline() -> None:
             held.recv(1)
 
 
+def read_head(f: Any) -> dict[str, str]:
+    """A request's headers from a raw connection's reader (its request line skipped)."""
+    f.readline()
+    found: dict[str, str] = {}
+    while (line := f.readline()) not in (b"\r\n", b""):
+        name, _, value = line.decode().partition(":")
+        found[name.strip().lower()] = value.strip()
+    return found
+
+
+def proof_head(nonce: str, challenge: str, *extra: str) -> bytes:
+    lines = [
+        "HTTP/1.1 200 OK",
+        f"{CHALLENGE_HEADER}: {challenge}",
+        f"{PROOF_HEADER}: {proof_signature(TOKEN.encode(), nonce, challenge)}",
+        "Content-Length: 0",
+        *extra,
+    ]
+    return ("\r\n".join(lines) + "\r\n\r\n").encode()
+
+
+def test_a_call_after_a_slow_hello_is_sent_with_the_whole_silence(monkeypatch: pytest.MonkeyPatch) -> None:
+    """S0260 round 1 (the verifier's V1 = the security red team's F1, `leftover.py` rebuilt): an honest app whose
+    hello's answer ends late inside the deadline, then reads a large call a moment late (its loop busy, well inside
+    `SILENCE`), still answers: once proved, the call's send waits `SILENCE`, not what the hello's last read had left."""
+    monkeypatch.setattr(bridge, "SILENCE", 4.0)
+    monkeypatch.setattr(bridge, "HELLO_DEADLINE", 2.0)
+    body = json.dumps({"jsonrpc": "2.0", "id": 1, "method": "ping", "params": {"pad": "x" * (4 * 1024 * 1024)}})
+    answered = json.dumps({"jsonrpc": "2.0", "id": 1, "result": {}}).encode()
+
+    def serve(listener: socket.socket) -> None:
+        conn, _ = listener.accept()
+        with conn, conn.makefile("rb") as f:
+            nonce = read_head(f)[NONCE_HEADER.lower()]
+            challenge = new_nonce()
+            head = proof_head(nonce, challenge)
+            conn.sendall(head[:-2])
+            threading.Event().wait(1.2)  # the hello's answer ends 1.2 s into a 2 s deadline
+            conn.sendall(head[-2:])
+            threading.Event().wait(2.0)  # the loop is busy: the call is read 2 s later (inside the 4 s silence)
+            got = read_head(f)
+            assert len(f.read(int(got["content-length"]))) == len(body)
+            signed = signed_answer(TOKEN.encode(), nonce, challenge, answered)
+            conn.sendall(b"HTTP/1.1 200 OK\r\nContent-Length: %d\r\n\r\n" % len(signed) + signed)
+
+    with socket.socket() as listener:
+        listener.bind(("127.0.0.1", 0))
+        listener.listen(1)
+        server = threading.Thread(target=serve, args=(listener,), daemon=True)
+        server.start()
+        answer = bridge.post_signed(int(listener.getsockname()[1]), TOKEN, body.encode())
+        server.join(WAIT)
+    assert answer == answered
+
+
+def test_a_peer_that_closes_after_its_proof_gets_no_call_on_a_new_connection(
+    folder: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """S0260 round 1 (the verifier's question): a peer that proves itself and closes the connection
+    (`Connection: close`) is never connected to again for the call, where the hello's deadline would start anew and
+    could cut long work; the call is "did not answer". The app keeps its connection open after the hello."""
+    monkeypatch.setattr(bridge, "SILENCE", 1.0)
+    accepted: list[int] = []
+    stop = threading.Event()
+
+    def serve(listener: socket.socket) -> None:
+        listener.settimeout(0.2)
+        while not stop.is_set():
+            try:
+                conn, _ = listener.accept()
+            except OSError:
+                continue
+            accepted.append(1)
+            with conn, conn.makefile("rb") as f:
+                head = read_head(f)
+                if head.get(STEP_HEADER.lower()) == "hello":
+                    conn.sendall(proof_head(head[NONCE_HEADER.lower()], new_nonce(), "Connection: close"))
+
+    with socket.socket() as listener:
+        listener.bind(("127.0.0.1", 0))
+        listener.listen(4)
+        server = threading.Thread(target=serve, args=(listener,), daemon=True)
+        server.start()
+        write_run(folder, int(listener.getsockname()[1]))
+        (answer,) = run_bridge(folder, rpc(1, "tools/call", {"name": "x"}))
+        stop.set()
+        server.join(WAIT)
+    assert tool_text(answer) == NO_ANSWER
+    assert len(accepted) == 1
+
+
 def test_a_hello_answered_within_the_deadline_still_proves(
     app: FakeApp, folder: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:

@@ -48,8 +48,9 @@ works, so `SILENCE` bounds a silent peer, never the app's work (an apply that wa
 has one overall deadline, `HELLO_DEADLINE` (= `SILENCE`; S0260, BL-0425), held by the reading thread (each read waits
 at most the time left), so a peer that accepts and never answers, or drips its answer a byte at a time, holds a slot
 for `SILENCE` at most (twice, when the run file changed in between and the exchange is made once more); after the
-proof only the per-read `SILENCE` stays. A raw line break in the answer is JSON whitespace (strict JSON
-has none inside a text) and is removed, so every answer is one line.
+proof only the per-read `SILENCE` stays (the call's send included), and the bridge never connects again for the call:
+a peer that closes after its proof is "did not answer" (S0260 round 1). A raw line break in the answer is JSON
+whitespace (strict JSON has none inside a text) and is removed, so every answer is one line.
 
 **Numbers** (INV-06): the bridge forwards each request line's bytes and each answer's bytes as they came (only line
 breaks, JSON whitespace, are removed from an answer); it parses them only to look at the id and the method, with
@@ -509,7 +510,11 @@ class DeadlineSocket(socket.socket):
 
 class _Connection(http.client.HTTPConnection):
     """`POST /mcp` on the loopback port; its socket is a `DeadlineSocket` held to the hello's deadline, which starts as
-    it connects, until `proved`."""
+    it connects, until `proved`. It never connects again by itself (`auto_open`): a peer that closes after the hello
+    gets no call on a fresh connection, whose deadline would be live again (S0260 round 1); the call is "did not
+    answer" (the app keeps the connection open after its hello)."""
+
+    auto_open = 0
 
     def __init__(self, port: int) -> None:
         super().__init__("127.0.0.1", port, timeout=SILENCE)
@@ -520,6 +525,7 @@ class _Connection(http.client.HTTPConnection):
         raw = socket.create_connection((self.host, self.port), min(SILENCE, HELLO_DEADLINE))
         sock = DeadlineSocket(raw.family, raw.type, raw.proto, fileno=raw.detach())
         sock.silence, sock.deadline = SILENCE, deadline
+        sock.settimeout(min(SILENCE, HELLO_DEADLINE))  # the hello's send too (a socket made from a handle has none)
         sock.setsockopt(socket.IPPROTO_TCP, socket.TCP_NODELAY, 1)  # as `HTTPConnection.connect` sets it
         self.sock = sock
 
@@ -527,6 +533,7 @@ class _Connection(http.client.HTTPConnection):
         """The peer proved it holds the token: the deadline is lifted, each read still waits `SILENCE` at most."""
         if isinstance(self.sock, DeadlineSocket):
             self.sock.deadline = None
+            self.sock.settimeout(SILENCE)  # the call's send waits `SILENCE`, not what the hello's last read had left
 
 
 def post_signed(port: int, token: str, body: bytes, client: str | None = None) -> bytes | None:
