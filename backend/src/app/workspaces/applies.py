@@ -180,6 +180,7 @@ __all__ = [
     "listed_of",
     "no_mark",
     "settled_of",
+    "summary_of",
 ]
 
 MAX_ENDED: Final = 256
@@ -252,6 +253,9 @@ class Summary:
     broken: tuple[str, ...] = ()
     """The accounts of the reconciled balances it breaks, each once (S0251: the net effect's order puts them first)."""
     kinds: tuple[tuple[str, AccountKind], ...] | None = None
+    undoes: tuple[str, ...] = ()
+    """The changes this change undoes (S0261: the "undone" rule's input, `app.changes.undone`; a format-1 record's
+    `undo_of` is that one change; none: empty)."""
 
 
 @dataclass(frozen=True, slots=True)
@@ -271,7 +275,8 @@ class Listed:
     newer: bool = False
 
 
-def _summary(r: PendingRecord, entry: str | None) -> Summary:
+def summary_of(r: PendingRecord, entry: str | None = None) -> Summary:
+    """What the list shows of the record `r` and finds it by (`Summary`), and whether it names `entry`."""
     names = None if entry is None else any(entry in (e.key_digest, e.content_hash) for e in r.entries or ())
     return Summary(
         at=r.at,
@@ -287,6 +292,7 @@ def _summary(r: PendingRecord, entry: str | None) -> Summary:
         files=tuple(FileChange(f.path, f.pre_sha, f.post_sha) for f in r.files),
         broken=tuple(dict.fromkeys(b.account for b in r.breaks_reconciled or ())),
         kinds=r.account_kinds,
+        undoes=r.undoes or (),
     )
 
 
@@ -308,7 +314,7 @@ def listed_of(
     known = _status_of(c.change_id, seen, TrailRead(c.pending, c.outcome))
     if known is None or c.pending.seq is None:  # pragma: no cover (a pending record answers; a newer one has its seq)
         return Unreadable()
-    summary = c.pending if isinstance(c.pending, Newer) else _summary(c.pending, entry)
+    summary = c.pending if isinstance(c.pending, Newer) else summary_of(c.pending, entry)
     return Listed(c.change_id, known.status, known.code, c.pending.seq, c.reviewed, summary, is_newer(c))
 
 

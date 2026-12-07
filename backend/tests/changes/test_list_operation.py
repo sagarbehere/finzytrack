@@ -767,3 +767,44 @@ def test_a_newer_record_is_a_row_with_its_time_and_newer_and_nothing_else(rig: L
     assert [(i["id"], i["change"], i["outside"], i["newer"]) for i in items[:1]] == [(cid(2), None, None, True)]
     assert datetime.fromisoformat(items[0]["at"]) == at
     assert (items[1]["newer"], items[1]["change"]["change_id"]) == (False, cid(1))
+
+
+# -- S0261 (S-W2 W2a, BL-0450): each change row says whether it is undone, by the one rule ---------------------------
+
+
+def undoing(n: int, *targets: int, status: str = "applied") -> Listed:
+    row = listed(n, pre=n - 1, post=n, status=status)
+    assert isinstance(row.summary, Summary)
+    return dataclasses.replace(row, summary=dataclasses.replace(row.summary, undoes=tuple(cid(t) for t in targets)))
+
+
+def test_s0261_each_change_row_says_whether_it_is_undone_and_by_which_change(rig: ListRig) -> None:
+    """S-U2 B.2 item 1: `undone` (null: cannot tell) and `undone_by` on each change row, by `app.changes.undone`.
+    Must not pass: an undone change told not undone, or one whose undo's outcome is not known told either way."""
+    rig.applies.rows = (
+        listed(1, pre=0, post=1),
+        undoing(2, 1),
+        listed(3, pre=2, post=3),
+        undoing(4, 3, status="unknown"),
+        listed(5, pre=4, post=5),
+    )
+    items = {i["id"]: i["change"] for i in rig.get("changes.list")["data"]["items"]}
+    assert (items[cid(1)]["undone"], items[cid(1)]["undone_by"]) == (True, cid(2))
+    assert (items[cid(2)]["undone"], items[cid(2)]["undone_by"]) == (False, None)
+    assert (items[cid(3)]["undone"], items[cid(3)]["undone_by"]) == (None, cid(4))
+    assert (items[cid(5)]["undone"], items[cid(5)]["undone_by"]) == (False, None)
+
+
+def test_s0261_a_filtered_page_still_judges_undone_over_the_whole_trail(rig: ListRig) -> None:
+    """The undo is not on the page (the filter leaves it out), yet the change it undid is told undone."""
+    rig.applies.rows = (listed(1, pre=0, post=1, accounts=("Assets:Bank",)), undoing(2, 1))
+    items = rig.get("changes.list", account="Assets:Bank")["data"]["items"]
+    assert [i["id"] for i in items] == [cid(1)]
+    assert (items[0]["change"]["undone"], items[0]["change"]["undone_by"]) == (True, cid(2))
+
+
+def test_s0261_the_tool_says_undone_for_agents_too(rig: ListRig) -> None:
+    rig.applies.rows = (listed(1, pre=0, post=1), undoing(2, 1))
+    data = data_of(agent_of(rig).call("changes_list", {"workspace": K}))
+    change = next(i["change"] for i in data["items"] if i["id"] == cid(1))
+    assert (change["undone"], change["undone_by"]) == (True, cid(2))

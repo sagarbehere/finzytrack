@@ -25,7 +25,10 @@
   proposal showed; an AI caller's cut by whole files at `AGENT_MAX_ENTRY_BYTES`, `diff_truncated`),
   `acknowledged_errors`, `undoes`, each entry's `old` and each net-effect line's and broken balance's `account_kind`
   (each null from a format-1 record, which kept none), and `newer` (a record of the change was written by a newer
-  Finzytrack: a newer pending record answers no record).
+  Finzytrack: a newer pending record answers no record). Since S0261 (S-W2 W2a, BL-0450; S-U2 B.2 item 2) it answers
+  `undone` (true, false, or null: cannot tell) and `undone_by` by the one rule (`app.changes.undone`), from one scan
+  of the trail (the list's); when that scan fails (a record that cannot be read or is damaged, a folder that cannot be
+  listed) both are null and the status is still answered (never refused for it: agents poll it).
 
 - **`changes.get`'s entries for agents** (S0240, SR3-1, BL-0409): an AI caller's answer holds at most
   `AGENT_MAX_ENTRIES` entries and at most `AGENT_MAX_ENTRY_BYTES` of them as JSON, from `entry_offset` (the window
@@ -53,7 +56,8 @@
   (no cursor) also answers `clients`, the claimed names in the whole trail, newest first, at most `MAX_CLIENTS`, and
   `clients_more`; never narrowed by the filters (S-U2 T10); null on a page read by cursor.
   Each row says `newer` (S0256): a change whose pending record a newer Finzytrack wrote is a row with its time,
-  `newer: true` and neither change nor outside row; the net effect's kinds are a format-2 record's.
+  `newer: true` and neither change nor outside row; the net effect's kinds are a format-2 record's. Each change row
+  says `undone` and `undone_by` (S0261, S-U2 B.2 item 1), judged over the whole trail whatever the filters.
 - **`changes.set_aside_damaged`** (S0240 round 3; owner, 2026-12-05: "Atomic + way out now"; round 4: "Move only
   damaged records (Recommended)"; the first `stage`: machine-local state, no ledger byte, listed `destructiveHint`
   since it moves records out of the activity list): moves the damaged records (not a regular file, a link, too
@@ -88,12 +92,14 @@ the apply's save is checked against the plan's own generation inside its job.
 
 from __future__ import annotations
 
+from collections.abc import Mapping
 from datetime import UTC, datetime
 from typing import Annotated, Any, Final, Literal, Self, cast, override
 
 from pydantic import AfterValidator, AwareDatetime, BaseModel, Field, StrictBool, model_validator
 
 from app.changes import activity
+from app.changes.undone import Undone, undone_of
 from app.domain.errors import DomainError
 from app.mirror.files import MirrorUnavailable
 from app.ops.context import OpContext, unavailable
@@ -325,6 +331,11 @@ class ChangeAnswer(BaseModel, frozen=True, extra="forbid"):
     code: Untrusted | None
     change: ChangeRecord | None
     newer: bool
+    undone: bool | None
+    """S0261: whether an applied undo, not itself undone, names the change (`app.changes.undone`); null: cannot tell
+    (an undo of it may have saved, or the trail could not be read whole)."""
+    undone_by: str | None
+    """The undo that makes it undone, or the one whose outcome is not known when it cannot tell; else null."""
 
 
 def _party(c: PlanCaller) -> Party:
@@ -458,13 +469,15 @@ def record_of(r: PendingRecord, entry_offset: int = 0, *, capped: bool = False) 
     )
 
 
-def answer_of(s: ChangeStatus, entry_offset: int = 0, *, capped: bool = False) -> ChangeAnswer:
+def answer_of(s: ChangeStatus, entry_offset: int = 0, *, capped: bool = False, undone: Undone) -> ChangeAnswer:
     return ChangeAnswer(
         change_id=s.change_id,
         status=s.status,
         code=s.code,
         change=None if s.record is None else record_of(s.record, entry_offset, capped=capped),
         newer=s.newer,
+        undone=undone.state,
+        undone_by=undone.by,
     )
 
 
@@ -481,7 +494,12 @@ def _get(ctx: OpContext, inp: GetChange) -> ChangeAnswer:
     known = ctx.ws.change(inp.change_id)
     if isinstance(known, DomainError):
         raise known
-    return answer_of(known, inp.entry_offset, capped=ctx.caller.kind != "window")
+    listed = ctx.ws.changes()  # S0261: one scan of the trail for the "undone" rule
+    if isinstance(listed, DomainError):
+        undone = Undone(None, None)  # a record not read may be an undo of it (INV-22): cannot tell
+    else:
+        undone = undone_of(listed).get(inp.change_id, Undone(False, None))  # no record yet (queued): none names it
+    return answer_of(known, inp.entry_offset, capped=ctx.caller.kind != "window", undone=undone)
 
 
 # -- changes.list (S0240) ----------------------------------------------------------------------------------------------
@@ -570,6 +588,11 @@ class ListedChange(BaseModel, frozen=True, extra="forbid"):
     breaks_reconciled: int | None
     entries: int | None
     reviewed: bool | None
+    undone: bool | None
+    """S0261: whether an applied undo, not itself undone, names the change (`app.changes.undone`, over the whole
+    trail whatever the filters); null: cannot tell."""
+    undone_by: str | None
+    """The undo that makes it undone, or the one whose outcome is not known when it cannot tell; else null."""
 
 
 class OutsideFile(BaseModel, frozen=True, extra="forbid"):
@@ -621,7 +644,7 @@ def _kind(kinds: tuple[tuple[str, activity.AccountKind], ...] | None, account: s
     return next((k for name, k in kinds or () if name == account), None)
 
 
-def _listed(c: Listed, s: Summary) -> ListedChange:
+def _listed(c: Listed, s: Summary, undone: Undone) -> ListedChange:
     # the record's kinds (format 2, S0256); a format-1 record holds none, so its lines' kind is null (S0251)
     lines = (activity.EffectLine(d.account, d.commodity, d.delta, _kind(s.kinds, d.account)) for d in s.net_effect)
     ordered = activity.ordered_effect(lines, frozenset(s.broken))
@@ -641,15 +664,17 @@ def _listed(c: Listed, s: Summary) -> ListedChange:
         breaks_reconciled=s.breaks,
         entries=s.entries,
         reviewed=activity.reviewed_of(c),
+        undone=undone.state,
+        undone_by=undone.by,
     )
 
 
-def _row(line: activity.Line) -> ActivityRow:
+def _row(line: activity.Line, undone: Mapping[str, Undone]) -> ActivityRow:
     out, c = line.outside, line.change
     return ActivityRow(
         id=line.id,
         at=line.at,
-        change=_listed(c, c.summary) if c is not None and isinstance(c.summary, Summary) else None,
+        change=_listed(c, c.summary, undone[c.change_id]) if c is not None and isinstance(c.summary, Summary) else None,
         newer=c is not None and c.newer,
         outside=None
         if out is None
@@ -719,10 +744,11 @@ def _list(ctx: OpContext, inp: ListChanges) -> ActivityPage:
     filters = _filters(ctx, inp, listed)
     clients = None if at is not None else activity.clients_of(listed, MAX_CLIENTS)
     lines = activity.select(activity.timeline(listed), filters)
+    undone = undone_of(listed)  # S0261: over the whole trail, whatever the filters
     rows, before, after = activity.page(lines, at, inp.limit)
     g = pinned.generation
     return ActivityPage(
-        items=[_row(line) for line in rows],
+        items=[_row(line, undone) for line in rows],
         next_cursor=_cursor(rows[-1], digest=digest, generation=g, forward=True) if rows and after else None,
         prev_cursor=_cursor(rows[0], digest=digest, generation=g, forward=False) if rows and before else None,
         total=len(lines),

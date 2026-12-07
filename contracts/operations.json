@@ -1141,6 +1141,28 @@
           "newer": {
             "title": "Newer",
             "type": "boolean"
+          },
+          "undone": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Undone"
+          },
+          "undone_by": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Undone By"
           }
         },
         "required": [
@@ -1148,7 +1170,9 @@
           "status",
           "code",
           "change",
-          "newer"
+          "newer",
+          "undone",
+          "undone_by"
         ],
         "title": "ChangeAnswer",
         "type": "object"
@@ -1479,6 +1503,28 @@
                   }
                 ],
                 "title": "Reviewed"
+              },
+              "undone": {
+                "anyOf": [
+                  {
+                    "type": "boolean"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "title": "Undone"
+              },
+              "undone_by": {
+                "anyOf": [
+                  {
+                    "type": "string"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "title": "Undone By"
               }
             },
             "required": [
@@ -1493,7 +1539,9 @@
               "net_effect_more",
               "breaks_reconciled",
               "entries",
-              "reviewed"
+              "reviewed",
+              "undone",
+              "undone_by"
             ],
             "title": "ListedChange",
             "type": "object"

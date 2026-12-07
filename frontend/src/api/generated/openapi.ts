@@ -1086,6 +1086,10 @@ export interface components {
              * @enum {string}
              */
             status: "queued" | "pending" | "applied" | "not_applied" | "unknown";
+            /** Undone */
+            undone: boolean | null;
+            /** Undone By */
+            undone_by: string | null;
         };
         /** ChangeNotFoundError */
         ChangeNotFoundError: {
@@ -2170,6 +2174,10 @@ export interface components {
             summary: string & {
                 readonly __ftBrand: 'UntrustedText';
             };
+            /** Undone */
+            undone: boolean | null;
+            /** Undone By */
+            undone_by: string | null;
         };
         /**
          * ListedDelta
