@@ -222,9 +222,20 @@
 - Gates at the hand-off commit 848d6afc: meta-tests 1155 OK; invariants, capabilities and generated green; frontend
   typecheck, lint, format, knip green; unit 108 files, 2150 passed (6 expected fail); full e2e 604 passed, 21 skipped,
   1 failed: `e2e/shell.spec.ts:103` in `chromium-kolkata` only (an `accounts.list` read of the Activity page aborted:
-  `net::ERR_ABORTED`), at load 5.3. First sighting (IMP-0095); rerun 12 times over chromium, webkit and
-  chromium-kolkata: 12 passed. Likely the test's own race: after ⌘[ back to Activity it presses ⌘] at once, and the
-  page's second visit's reads are not awaited (S0252's `activityRead` covers only the first visit).
+  `net::ERR_ABORTED`), at load 5.3.
+- **That flaky test: second sighting, fixed** (PROCESS.md §9, IMP-0095). First sighting: next's S0258 (CI chromium on
+  edc0be49, the same `accounts.list … net::ERR_ABORTED`); this run is the second, so it is a fault. Root cause: the
+  flow's `activityRead` (`e2e/keys.ts`, S0252) waited for each read's *response*, which Playwright gives when the
+  status and headers arrive; the flow then pressed ⌘8 while the body could still be streaming, and leaving the page
+  ends its account field's query, which aborts the fetch. A diagnostic run that logged every `/ops/` request by step
+  (30 runs, not committed) showed the Activity page's two reads only on the first visit (`changes.list`,
+  `accounts.list`), none on the back-and-forward visits, so the abort is that first visit's `accounts.list`. The product
+  is right to end a read whose page left (the next visit reads it again); the test now waits for each request to
+  **finish** (`requestfinished`), and its list match excludes the shell's Activity-alerts read (`kind=agent`), which
+  could otherwise satisfy it since this slice. Proof: 90 runs (30 each in chromium, chromium-kolkata and webkit, load
+  rising to 16 during the run): 90 passed; `shell` and `workspaceRoutes` specs: 36 passed. Stated limit: the race is
+  rare (30 runs on the old helper also passed), so the runs show the fix holds, not that the old one failed; the
+  cause rests on Playwright's documented `response` timing.
 - Stated limits: ⌥N searches the loaded rows only; "Mark all reviewed (N)" counts the changes the filter selects,
   the flagged ones it will leave included (the toast says how many were left); when the held pages no longer start at
   the list's top (scrolled past the bound of held pages), `through` is the newest *held* change, so newer ones the
