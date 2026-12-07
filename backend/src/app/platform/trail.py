@@ -735,7 +735,9 @@ POSTING: Final = frozenset({"account", "amount", "commodity"})
 ENTRY: Final = frozenset(
     {"key_digest", "content_hash", "date", "flag", "payee", "narration", "tags", "links", "postings"}
 )
-ENTRY_2: Final = ENTRY | {"change", "old"}
+ENTRY_2: Final = frozenset(
+    {"key_digest", "content_hash", "date", "flag", "payee", "narration", "tags", "links", "postings", "change", "old"}
+)
 CHANGES: Final[frozenset[str]] = frozenset({"added", "changed", "removed"})
 DELTA: Final = frozenset({"account", "commodity", "delta"})
 SOURCE: Final = frozenset({"path", "sha256"})
@@ -771,7 +773,38 @@ PENDING_1: Final = frozenset(
         "breaks_reconciled",
     }
 )
-PENDING_2: Final = (PENDING_1 - {"undo_of"}) | {"undoes", "diff", "acknowledged_errors", "account_kinds"}
+PENDING_2: Final = frozenset(
+    {
+        "format",
+        "kind",
+        "change_id",
+        "at",
+        "workspace",
+        "lineage",
+        "proposer",
+        "applier",
+        "reason",
+        "summary",
+        "op",
+        "mutator",
+        "target",
+        "files",
+        "entries",
+        "accounts",
+        "net_effect",
+        "acknowledged",
+        "source_files",
+        "plan_id",
+        "preview_hash",
+        "journal_tag",
+        "seq",
+        "breaks_reconciled",
+        "undoes",
+        "diff",
+        "acknowledged_errors",
+        "account_kinds",
+    }
+)
 OUTCOME: Final = frozenset({"format", "kind", "change_id", "at", "status", "code"})
 
 
