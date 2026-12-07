@@ -796,3 +796,11 @@ def test_a_flagged_change_already_reviewed_is_never_told_left_for_review() -> No
         flagged_change(3, 1, proposer=CLAUDE, applier=CLAUDE),  # an agent's, not reviewed: the only one left
     ]
     assert mark_through(listed, cid(3), Filters(), skip_flagged=True) == Marking((cid(2),), (cid(1),), 1)
+
+
+@pytest.mark.cap("CAP-ACT-REVIEWED")
+def test_a_flagged_change_whose_marker_cannot_be_told_is_left_for_review() -> None:
+    """Round 3 (verifier F1): a marker that cannot be told (`reviewed: null`, listed under "Not reviewed") is not a
+    review: Mark all leaves the flagged change and counts it."""
+    listed = [flagged_change(1, 1, proposer=CLAUDE, applier=CLAUDE, marker=None)]
+    assert mark_through(listed, cid(1), Filters(), skip_flagged=True) == Marking((), (), 1)
