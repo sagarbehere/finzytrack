@@ -354,3 +354,66 @@ def test_the_real_route_beats_through_a_real_server_so_the_bridge_waits_past_its
         server.should_exit = True
         serving.join(30)
         sock.close()
+
+
+@pytest.mark.error_code("CALLER_NOT_ALLOWED")
+def test_S0260_a_body_flood_without_the_token_is_answered_before_any_body_byte_through_a_real_server() -> None:
+    """S0260 (BL-0425; S0248's fresh round, the security red team's F1 and its `bodyflood.py`, rebuilt): through
+    uvicorn and h11 as the sidecar serves, a program without the token opens many connections, each sending a call's
+    headers that name a challenge the app never issued and declare a 1 MiB body, and sends no body byte. Each is
+    answered `403` at once and closed: the gate never waits for, reads or holds a body (INV-10). Before S0260 the gate
+    read the body first, so none of them was answered while its body was missing."""
+    import socket
+
+    import uvicorn
+
+    from app.api import create_app as product_create_app
+    from app.api.callers import MAX_BODY_BYTES, Callers
+
+    sock = socket.socket()
+    sock.bind(("127.0.0.1", 0))
+    port = int(sock.getsockname()[1])
+    ops = Blocking()
+    container = FakeContainer(FixedAccess(Unknown()), agents=True)
+    app = product_create_app(
+        lambda: container,
+        routers=(),
+        callers=Callers.loopback(port, TOKEN, AGENT_TOKEN),
+        ops=ops.registry(),
+        strict_ops=True,
+        fresh_agents=False,
+    )
+    config = uvicorn.Config(app, http="h11", loop="asyncio", lifespan="off", log_config=None, access_log=False)
+    server = uvicorn.Server(config)
+    serving = threading.Thread(target=server.run, kwargs={"sockets": [sock]}, daemon=True)
+    serving.start()
+    flood: list[socket.socket] = []
+    try:
+        tick = threading.Event()  # never set: its wait is the pause between two looks
+        for _ in range(600):  # a hang bound on the server's start, not a budget
+            if server.started:
+                break
+            tick.wait(0.05)
+        assert server.started
+        for _ in range(64):
+            headers = call_headers(b"not-the-agent-token-" + b"q" * 30, new_nonce(), new_nonce(), b"")
+            head = ["POST /mcp HTTP/1.1", f"Host: 127.0.0.1:{port}", f"Content-Length: {MAX_BODY_BYTES}"]
+            head += [f"{k}: {v}" for k, v in headers.items()]
+            conn = socket.create_connection(("127.0.0.1", port), timeout=30)  # a hang bound, not a budget
+            conn.sendall(("\r\n".join(head) + "\r\n\r\n").encode())
+            flood.append(conn)
+        for conn in flood:
+            answer = b""
+            while chunk := conn.recv(65536):  # to the server's close
+                answer += chunk
+            status, _, rest = answer.partition(b"\r\n")
+            assert status == b"HTTP/1.1 403 Forbidden"
+            assert b"connection: close" in rest.lower()
+            assert b"CALLER_NOT_ALLOWED" in rest
+        assert ops.started == 0
+    finally:
+        for conn in flood:
+            conn.close()
+        server.should_exit = True
+        serving.join(30)
+        sock.close()

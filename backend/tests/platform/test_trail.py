@@ -22,10 +22,16 @@ from app.platform.engine import PreviewBalance, PreviewDelta, PreviewEntry, Prev
 from app.platform.plans import BrokenBalance, PlanCaller, SourceFile
 from app.platform.trail import (
     MAX_RECORD_BYTES,
+    AckedError,
+    Newer,
     OutcomeRecord,
     PendingRecord,
+    RecordedDiff,
     RecordedFile,
     ScannedChange,
+    TrailEntry,
+    TrailPolicy,
+    TrimFacts,
     Unreadable,
     accounts_of,
     damaged,
@@ -34,6 +40,8 @@ from app.platform.trail import (
     encode_outcome,
     encode_pending,
     set_aside_names,
+    trim_facts,
+    trimmed,
     valid_name,
 )
 
@@ -69,7 +77,7 @@ def pending(**over: object) -> PendingRecord:
         "op": "transactions.add@1",
         "mutator": "txn.add",
         "files": (RecordedFile("/L/main.bean", "a" * 64, "b" * 64, (PreviewSplice(10, 10, "", "x\n", 10),)),),
-        "entries": (ENTRY,),
+        "entries": (TrailEntry.added(ENTRY),),
         "accounts": ("Expenses:Food", "Liabilities:Card"),
         "net_effect": NET,
         "acknowledged": ("e" * 64,),
@@ -78,8 +86,13 @@ def pending(**over: object) -> PendingRecord:
         "preview_hash": "h" * 64,
         "journal_tag": "s1-job1",
         "seq": 1,
-        "undo_of": None,
         "breaks_reconciled": (BROKE,),
+        "undoes": (),
+        "diff": (RecordedDiff("/L/main.bean", ("@@ -1,0 +2 @@\n+x\n",)),),
+        "acknowledged_errors": (
+            AckedError("e" * 64, "BalanceError", "Balance failed", "Liabilities:Card", "2026-12-05"),
+        ),
+        "account_kinds": (("Expenses:Food", "Expenses"), ("Liabilities:Card", "Liabilities")),
     }
     fields.update(over)
     return PendingRecord(**fields)  # pyright: ignore[reportArgumentType] (a test's fields)
@@ -94,7 +107,7 @@ def test_a_record_finzytrack_writes_from_a_valid_ledger_reads_back(commodity: st
     """S0238 round 2 (R2-1, F5; must pass): Beancount's own commodity examples (any length, a `/` prefix) and every
     flag its lexer takes read back; the sidecar judges no Beancount syntax in a record."""
     entry = dataclasses.replace(ENTRY, flag=flag, postings=(PreviewPosting("Assets:A", "1", commodity),))
-    r = pending(entries=(entry,), net_effect=(PreviewDelta("Assets:A", commodity, "1"),))
+    r = pending(entries=(TrailEntry.added(entry),), net_effect=(PreviewDelta("Assets:A", commodity, "1"),))
     assert decode_pending(encode_pending(r), r.change_id) == r
 
 
@@ -113,7 +126,7 @@ def test_the_shapes_a_record_may_hold_read_back() -> None:
         content_hash=None,
         postings=(PreviewPosting("Assets:Broker", "2", "/VTI.X_Y-1"), PreviewPosting("Assets:Cash", None, None)),
     )
-    r = pending(entries=(entry,), net_effect=(PreviewDelta("Assets:Cash", "A", "-0.5"),))
+    r = pending(entries=(TrailEntry.added(entry),), net_effect=(PreviewDelta("Assets:Cash", "A", "-0.5"),))
     assert decode_pending(encode_pending(r), r.change_id) == r
 
 
@@ -121,7 +134,12 @@ def test_a_pending_record_reads_back_exactly() -> None:
     for r in (
         pending(),
         pending(
-            entries=None, reason=None, source_files=(), acknowledged=(), undo_of="0193a8f0-1234-7abc-8def-0123456789ac"
+            entries=None,
+            reason=None,
+            source_files=(),
+            acknowledged=(),
+            undoes=("0193a8f0-1234-7abc-8def-0123456789ac",),
+            acknowledged_errors=(),
         ),
     ):
         assert decode_pending(encode_pending(r), r.change_id) == r
@@ -177,7 +195,7 @@ def put(key: str, value: object, *path: str | int) -> Edit:
 PENDING_BREAKS = [
     pytest.param(drop("journal_tag"), id="a key missing"),
     pytest.param(put("extra", 1), id="a key added"),
-    pytest.param(put("format", 2), id="another format"),
+    pytest.param(put("format", 1), id="another format (format 1, whose keys differ)"),
     pytest.param(put("kind", "outcome"), id="another kind"),
     pytest.param(put("target", "config"), id="another target"),
     pytest.param(put("change_id", "other-id"), id="another change"),
@@ -201,7 +219,7 @@ PENDING_BREAKS = [
     pytest.param(drop("postings", "entries", 0), id="an entry without postings"),
     pytest.param(put("accounts", "Expenses:Food"), id="accounts not a list"),
     pytest.param(put("reason", 7), id="a reason not text"),
-    pytest.param(put("undo_of", "../x"), id="an undo of a name outside the rule"),
+    pytest.param(put("undoes", ["../x"]), id="an undo of a name outside the rule"),
     # S0238 round 1 (SF2), simplified in round 2: the fields that reach an agent bare have our shapes; a flag and a
     # commodity are wrapped text with no control or separator character
     pytest.param(put("flag", "\n", "entries", 0), id="a flag that is a line end"),
@@ -304,7 +322,11 @@ def test_a_name_is_lower_case_letters_digits_and_hyphens(name: str, ok: bool) ->
 
 def test_the_accounts_a_change_touched_are_its_entries_and_its_net_effect_once_each() -> None:
     pad = PreviewDelta("Equity:Opening", "USD", "-5.00")
-    assert accounts_of((ENTRY,), (*NET, pad)) == ("Equity:Opening", "Expenses:Food", "Liabilities:Card")
+    assert accounts_of((TrailEntry.added(ENTRY),), (*NET, pad)) == (
+        "Equity:Opening",
+        "Expenses:Food",
+        "Liabilities:Card",
+    )
     assert accounts_of(None, NET) == ("Expenses:Food", "Liabilities:Card")
 
 
@@ -387,3 +409,54 @@ def test_what_is_damaged_and_what_the_set_aside_moves(
     c = ScannedChange(CID, pending_record, outcome, False)  # pyright: ignore[reportArgumentType]
     assert damaged(c) is is_damaged
     assert set_aside_names(c) == moved
+
+
+# -- S0256 (S-U2 U2-1, T1): a record of a newer format is never damaged, never moved, never trimmed --------------------
+
+NEWER = Newer(3, AT, 9)
+NEWER_OUT = Newer(2, AT, None)
+
+
+@pytest.mark.parametrize(
+    ("pending_record", "outcome", "is_damaged", "moved"),
+    [
+        pytest.param(NEWER, None, False, (), id="a newer pending record"),
+        pytest.param(NEWER, NEWER_OUT, False, (), id="a newer pending record and outcome"),
+        pytest.param(NEWER, OUT, False, (), id="a newer pending record and an outcome of this build"),
+        pytest.param(pending(), NEWER_OUT, False, (), id="a newer outcome beside a readable pending record"),
+        pytest.param(NEWER, Unreadable(), True, ("outcome",), id="a damaged outcome: the newer pending record stays"),
+        pytest.param(NEWER, PASSING, False, (), id="a passing error beside a newer record"),
+        # the pair's order is every format's: an outcome alone is damage, and moves with a damaged pending record
+        pytest.param(None, NEWER_OUT, True, ("outcome", "marker"), id="a newer outcome alone"),
+        pytest.param(Unreadable(), NEWER_OUT, True, ("pending", "outcome", "marker"), id="beside a damaged pending"),
+    ],
+)
+def test_a_newer_record_is_not_damage_and_is_not_moved(
+    pending_record: object, outcome: object, is_damaged: bool, moved: tuple[str, ...]
+) -> None:
+    """Must not pass: a newer record told damaged, or moved, beside records that read."""
+    c = ScannedChange(CID, pending_record, outcome, False)  # pyright: ignore[reportArgumentType]
+    assert damaged(c) is is_damaged
+    assert set_aside_names(c) == moved
+
+
+OTHER = "0193a8f0-1234-7abc-8def-0123456789ac"
+
+
+def test_a_newer_change_is_read_whole_by_the_trim_and_holds_its_place() -> None:
+    assert trim_facts(ScannedChange(CID, NEWER, None, False, 70)) == TrimFacts(CID, 9, 70, True, None, True)
+    assert trim_facts(ScannedChange(CID, NEWER, NEWER_OUT, True, 70)) == TrimFacts(CID, 9, 70, True, None, True)
+    mixed = trim_facts(ScannedChange(CID, pending(seq=4), NEWER_OUT, False, 70))
+    assert mixed == TrimFacts(CID, 4, 70, True, "s1-job1", True)
+    assert not trim_facts(ScannedChange(CID, NEWER, None, None, 70)).whole  # its marker cannot be told
+
+
+def test_the_trim_never_deletes_a_newer_change_and_is_not_stopped_by_one() -> None:
+    """Must not pass: a newer change in the trim's list, or a newer change stopping the trim of the others. Three
+    changes and a bound of one: the newest stays; of the two past it, the newer one stays and the other goes."""
+    old = TrimFacts(OTHER, 1, 10, True, "s0-job1")
+    newer = TrimFacts(CID, 2, 10, True, None, True)
+    newest = TrimFacts("0193a8f0-1234-7abc-8def-0123456789ad", 3, 10, True, "s0-job3")
+    assert trimmed((old, newer, newest), TrailPolicy(max_changes=1), "s9") == (OTHER,)
+    assert trimmed((old, newer, newest), TrailPolicy(max_changes=2), "s9") == (OTHER,)
+    assert trimmed((old, newer, newest), TrailPolicy(max_changes=3), "s9") == ()

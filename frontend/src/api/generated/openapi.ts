@@ -594,7 +594,9 @@ export interface components {
         /**
          * ActivityRow
          * @description One row of the list: its id (a change id, or `outside-<change id>`), its time, and either the change or the
-         *     outside row.
+         *     outside row; or, with `newer` and neither, a change whose record was written by a newer Finzytrack (S0256, S-U2
+         *     T1: "Recorded by a newer Finzytrack"; only its time is read). `newer` beside a change: its record reads, its
+         *     outcome was written by a newer Finzytrack (its status is then `unknown`).
          */
         ActivityRow: {
             /**
@@ -605,6 +607,8 @@ export interface components {
             change: components["schemas"]["ListedChange"] | null;
             /** Id */
             id: string;
+            /** Newer */
+            newer: boolean;
             outside: components["schemas"]["OutsideChange"] | null;
         };
         /**
@@ -1063,8 +1067,9 @@ export interface components {
         };
         /**
          * ChangeAnswer
-         * @description `changes.get`'s answer: the status, the code that said "not applied" (else null), and the record (null when there
-         *     is none, or it cannot be read).
+         * @description `changes.get`'s answer: the status, the code that said "not applied" (else null), the record (null when there
+         *     is none, it cannot be read, or it was written by a newer Finzytrack), and `newer` (S0256: a record of the change
+         *     was written by a newer Finzytrack, so this one reads only its time and place).
          */
         ChangeAnswer: {
             change: components["schemas"]["ChangeRecord"] | null;
@@ -1074,6 +1079,8 @@ export interface components {
             code: (string & {
                 readonly __ftBrand: 'UntrustedText';
             }) | null;
+            /** Newer */
+            newer: boolean;
             /**
              * Status
              * @enum {string}
@@ -1205,6 +1212,8 @@ export interface components {
             acknowledged_error_keys: (string & {
                 readonly __ftBrand: 'UntrustedText';
             })[];
+            /** Acknowledged Errors */
+            acknowledged_errors: components["schemas"]["RecordedError"][] | null;
             applier: components["schemas"]["Party"];
             /**
              * At
@@ -1213,6 +1222,10 @@ export interface components {
             at: string;
             /** Breaks Reconciled */
             breaks_reconciled: components["schemas"]["RecordedBreak"][] | null;
+            /** Diff */
+            diff: components["schemas"]["FileDiff"][] | null;
+            /** Diff Truncated */
+            diff_truncated: boolean;
             /** Entries */
             entries: components["schemas"]["RecordedEntry"][] | null;
             /** Entries Next */
@@ -1250,6 +1263,8 @@ export interface components {
             summary: string & {
                 readonly __ftBrand: 'UntrustedText';
             };
+            /** Undoes */
+            undoes: string[] | null;
         };
         /**
          * ChangedFile
@@ -2159,7 +2174,7 @@ export interface components {
         /**
          * ListedDelta
          * @description A line of a list row's net effect, with its account's canonical kind (ADR-0024; null: the change's record
-         *     holds none, as a format-1 record; S0251, Decisions).
+         *     holds none, as a format-1 record; S0251, Decisions; read from a format-2 record since S0256).
          */
         ListedDelta: {
             /** Account */
@@ -2978,13 +2993,15 @@ export interface components {
         /**
          * RecordedBreak
          * @description A reconciled balance the change breaks, as its record holds it (S0239; the `Proposal`'s `BrokenBalanceItem`, its
-         *     account and commodity untrusted: a record is a file another program could write).
+         *     account and commodity untrusted: a record is a file another program could write), with its account's canonical
+         *     kind (S0256; null as `RecordedDelta`'s).
          */
         RecordedBreak: {
             /** Account */
             account: string & {
                 readonly __ftBrand: 'UntrustedText';
             };
+            account_kind: components["schemas"]["AccountKind"] | null;
             /** Actual */
             actual: (string & {
                 readonly __ftBrand: 'Money';
@@ -3010,13 +3027,15 @@ export interface components {
         };
         /**
          * RecordedDelta
-         * @description How much one balance moved, as the record holds it (its commodity untrusted).
+         * @description How much one balance moved, as the record holds it (its commodity untrusted), with its account's canonical kind
+         *     (ADR-0024; S0256: null when the record keeps none, as a format-1 record, or the mirror gave none).
          */
         RecordedDelta: {
             /** Account */
             account: string & {
                 readonly __ftBrand: 'UntrustedText';
             };
+            account_kind: components["schemas"]["AccountKind"] | null;
             /** Commodity */
             commodity: string & {
                 readonly __ftBrand: 'UntrustedText';
@@ -3028,7 +3047,9 @@ export interface components {
         };
         /**
          * RecordedEntry
-         * @description An entry a change added, as its record holds it (the `Proposal`'s entry, its flag and commodities untrusted).
+         * @description An entry a change added, changed or removed, as its record holds it (the `Proposal`'s entry, its flag and
+         *     commodities untrusted); `old`, a changed entry's earlier values (null for an added or a removed entry; a format-1
+         *     record lists only added entries).
          */
         RecordedEntry: {
             /**
@@ -3056,6 +3077,7 @@ export interface components {
             narration: string & {
                 readonly __ftBrand: 'UntrustedText';
             };
+            old: components["schemas"]["RecordedOld"] | null;
             /** Payee */
             payee: (string & {
                 readonly __ftBrand: 'UntrustedText';
@@ -3066,6 +3088,68 @@ export interface components {
             tags: (string & {
                 readonly __ftBrand: 'UntrustedText';
             })[];
+        };
+        /**
+         * RecordedError
+         * @description A new ledger error the change was saved with (S0256; ADR-0067: "Saved with 1 warning accepted"), as its record
+         *     holds it: its key (as in `acknowledged_error_keys`), Beancount's type and message, and the account and date of the
+         *     entry it names (null when that entry has none). Texts untrusted.
+         */
+        RecordedError: {
+            /** Account */
+            account: (string & {
+                readonly __ftBrand: 'UntrustedText';
+            }) | null;
+            /** Date */
+            date: (string & {
+                readonly __ftBrand: 'CivilDate';
+            }) | null;
+            /** Key */
+            key: string;
+            /** Message */
+            message: string & {
+                readonly __ftBrand: 'UntrustedText';
+            };
+            /** Type */
+            type: string & {
+                readonly __ftBrand: 'UntrustedText';
+            };
+        };
+        /**
+         * RecordedOld
+         * @description A changed entry's earlier values, as its record holds them (S0256, format 2; BL-0401): `changed` names the fields
+         *     that changed (never none), and only those hold their earlier value; the others are null. So a payee that was none
+         *     is `changed` with "payee" and `payee` null.
+         */
+        RecordedOld: {
+            /** Changed */
+            changed: ("date" | "flag" | "payee" | "narration" | "tags" | "links" | "postings")[];
+            /** Date */
+            date: (string & {
+                readonly __ftBrand: 'CivilDate';
+            }) | null;
+            /** Flag */
+            flag: (string & {
+                readonly __ftBrand: 'UntrustedText';
+            }) | null;
+            /** Links */
+            links: (string & {
+                readonly __ftBrand: 'UntrustedText';
+            })[] | null;
+            /** Narration */
+            narration: (string & {
+                readonly __ftBrand: 'UntrustedText';
+            }) | null;
+            /** Payee */
+            payee: (string & {
+                readonly __ftBrand: 'UntrustedText';
+            }) | null;
+            /** Postings */
+            postings: components["schemas"]["RecordedPosting"][] | null;
+            /** Tags */
+            tags: (string & {
+                readonly __ftBrand: 'UntrustedText';
+            })[] | null;
         };
         /**
          * RecordedPosting

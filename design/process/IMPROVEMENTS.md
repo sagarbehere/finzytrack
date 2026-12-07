@@ -1022,3 +1022,20 @@ Format:
 - Expected effect: a Windows or Linux failure is found within one landing of its cause. Metric: landings between a failure's cause and its first red run (expected: at most 1), and red runs per landing.
 - Status: new.
 - Owner approval: not needed (a tightening that fixes a real escape, PROCESS.md §9 and IMP-0107); the owner's words above asked for the runs, and the owner confirmed the wording (2026-12-06, in session, answering "Accept it?"): "Accept as written (Recommended)".
+
+## IMP-0112: the staged-file guard names the trail's format-2 golden record as a synthetic asset (S0256, 2026-12-07)
+- Trigger: S0256 (S-U2 U2-1) adds `corpora/trail/format-2/…5b.pending.json`, an invented change record on one JSON line; the guard's statement sniff finds five date … amount matches in it (entry, balance and error dates beside amounts) and refuses it, a false positive. Owner, 2026-12-07, in session, answering the orchestrator ("S0256 (trail record format 2) adds an invented test fixture, a JSON change record with made-up dates and amounts like 45.00. The staged-file guard reads it as a bank statement and refuses it, a false positive. ... How should it proceed?"), choosing "Exempt this one file": "Add this fixture's path to the guard's named list of synthetic files (SYNTHETIC_ASSETS in scripts/check_staged.py). That is a loosening of the guard, so it needs your words, as IMP-0058 did."
+- What changed: gates (loosening, owner-approved). `scripts/check_staged.py` `SYNTHETIC_ASSETS` gains `corpora/trail/format-2/01938a5c-7e1b-7d2f-9a4e-6b3c8f1d2e5b.pending.json`; it must still parse as JSON, and a near or longer name (another change id, the format-1 folder, the name with `.json` added) is still sniffed (a `<record>.part` name is not sniffed at all, as no `.part` file is: the guard sniffs only `SNIFF_EXTS`, unchanged; S0256 round 1, F3). `scripts/tests/test_check_staged.py` pins the list to exactly its four paths and adds the near names. The guard's rules are unchanged.
+- PROCESS.md section: none (§8 describes the guard and its synthetic assets).
+- Why: the trail's golden records hold dates and amounts by construction (EP-14's fixtures, read by every reader of the format); the sniff cannot tell them from a statement.
+- Expected effect: the exemption covers one reviewed, invented file; a statement written over it is still refused (not JSON). Metric: entries in `SYNTHETIC_ASSETS` (4).
+- Status: kept (owner-approved; S0256).
+
+## IMP-0113: the load rule also waits for free memory (2026-12-07)
+- Trigger: a real escape. On 2026-12-07, from about 09:05 to 10:30 local, the owner's Mac (48 GB) ran out of memory and froze in a kill-and-restart loop of the system's services (about 34,000 memory kills in the system log); the owner rebooted it. Running at once: another project's full verification run (six browser workers in Chromium and WebKit, then a 10,000-task browser test) and this project's two implementers (pyright and targeted tests). The load rule (IMP-0097) passed every run it gated: the load average does not measure memory. Owner, 2026-12-07, in session: "Add the free memory check."
+- What changed: process (tightening). The load rule in PROCESS.md §8, `.claude/agents/implementer.md` and `.claude/agents/verifier.md` now also waits for free memory of at least 30% (`memory_pressure -Q`), on the same two readings 30 s apart, in the same loop; a run that started below it is rerun, never reported.
+- PROCESS.md section: §8 (the owner's load rule).
+- Why: a full suite started on a machine already short of memory can push it into swap exhaustion, where macOS kills its own services and the machine stops responding; the check costs milliseconds.
+- Expected effect: no run starts while free memory is below 30%; heavy runs of this and other projects on the machine wait for each other. Metric: memory freezes (0).
+- Status: kept (owner-approved; a real escape, so allowed under the freeze to 2027-01-14).
+

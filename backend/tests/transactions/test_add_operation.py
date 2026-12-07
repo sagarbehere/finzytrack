@@ -38,7 +38,7 @@ from app.platform.errors import ContractStepDetails, ErrorCode, WorkspaceNotRead
 from app.platform.plans import NO_BINDING, Binding, PlanCaller, PlanId, PlannedFile, PreviewHash
 from app.workspaces.containers import WorkspaceContainer
 from app.workspaces.open_record import OpenedLedger
-from app.workspaces.writes import Guard, Previewed
+from app.workspaces.writes import Guard, Kinds, Previewed
 from tests.api.support import body, client, create_app
 from tests.transactions.support import GEN1, GEN2, K, P, Rig, T, refusal
 
@@ -118,6 +118,7 @@ class FakePreviews:
     ai: list[bool] = field(default_factory=lambda: [])
     bindings: list[Binding] = field(default_factory=lambda: [])
     guards: list[Guard | None] = field(default_factory=lambda: [])
+    kinds: list[Kinds | None] = field(default_factory=lambda: [])
     use_guard: bool = True
 
     def preview(
@@ -131,13 +132,16 @@ class FakePreviews:
         ai: bool = False,
         binding: Binding = NO_BINDING,
         guard: Guard | None = None,
+        kinds: Kinds | None = None,
     ) -> Previewed | DomainError:
         """As `submit_preview`'s keep (S0239): the guard runs on the engine's new errors, its refusal keeps no plan,
-        and its list is the kept plan's (`use_guard` False: a plan kept with no guard, `None`)."""
+        and its list is the kept plan's (`use_guard` False: a plan kept with no guard, `None`); `kinds` is recorded
+        (S0256)."""
         self.orders.append((key, ledger, generation, mutator, dict(request)))
         self.ai.append(ai)
         self.bindings.append(binding)
         self.guards.append(guard)
+        self.kinds.append(kinds)
         if isinstance(self.answer, DomainError) or guard is None or not self.use_guard:
             return self.answer
         breaks = guard(self.answer.new_errors)
@@ -569,3 +573,35 @@ def test_a_reason_longer_than_the_text_bound_is_refused_and_nothing_is_planned(r
     assert (status, code) == (422, "VALIDATION_FAILED")
     assert rig.previews.orders == []
     proposal(rig, dinner(reason="x" * 1000))  # must pass
+
+
+# -- S0256 (S-U2 U2-1): the accounts' kinds the trail's record keeps, from the generation the propose pinned -----------
+
+
+def test_the_propose_hands_the_preview_the_kinds_of_the_generation_it_read(rig: AddRig) -> None:
+    """The record's kinds come from the mirror the propose pinned (ADR-0024: the mirror's, never from a name): a
+    declared account and an undeclared parent are answered with their kind, a name the ledger lacks is left out."""
+    proposal(rig, dinner())
+    [kinds] = rig.previews.kinds
+    assert kinds is not None
+    assert kinds(("Assets", "Expenses:Food", "Liabilities:Card", "Income:Nowhere")) == (
+        ("Assets", "Assets"),
+        ("Expenses:Food", "Expenses"),
+        ("Liabilities:Card", "Liabilities"),
+    )
+
+
+def test_a_mirror_that_cannot_be_read_refuses_the_kinds_never_answers_none_known(rig: AddRig) -> None:
+    """Must not pass: an unreadable baseline answered as "no kind known" (the record would keep it as a fact)."""
+    proposal(rig, dinner())
+    [kinds] = rig.previews.kinds
+    assert kinds is not None
+    con = sqlite3.connect(rig.folder / GEN1)  # as the guard's test: a table gone
+    try:
+        con.execute("DROP TABLE m_account_parents")
+        con.commit()
+    finally:
+        con.close()
+    refused = kinds(("Expenses:Food",))
+    assert isinstance(refused, DomainError)
+    assert refused.code == ErrorCode.MIRROR_UNAVAILABLE

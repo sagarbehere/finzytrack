@@ -35,7 +35,8 @@ holds the token does the bridge send the call: the request's bytes, signed with 
 `app.api.mcp_route.claimed_client`; "as claimed", T6). No `Origin` (the gate refuses one). The answer is passed on only
 when its signature (over both nonces and its bytes) holds, and it is a JSON object whose `id` is the request's own, of
 the same type (an `id` of 1.0 or `true` is not 1). Outcomes:
-- a peer that gives no proof, a wrong one, a refusal, or nothing for `SILENCE` before the proof, and an answer whose
+- a peer that gives no proof, a wrong one, a refusal, nothing for `SILENCE` before the proof, or no proof by
+  `HELLO_DEADLINE` (one deadline for the whole hello phase, the connect included; S0260), and an answer whose
   signature does not hold: `NOT_RUNNING` (the peer is not the app the run file names; nothing it sent reaches the
   agent). When the run file names another port or token by then (the app restarted between the read and the hello),
   the exchange is made once more with the new file;
@@ -43,9 +44,13 @@ the same type (an `id` of 1.0 or `true` is not 1). Outcomes:
   refuses the call, sends nothing for `SILENCE` (three missed heartbeats) or more than `MAX_ANSWER` bytes, and an answer
   with another id: -32603 "Finzytrack did not answer this request. Try again." (a tool error for a tool call).
 What bounds a wait: the app answers the hello at once, without work, and streams a space every `HEARTBEAT` while it
-works, so `SILENCE` bounds a silent peer, never the app's work (an apply that waits, a 54k load). A peer that accepts
-and never answers holds a slot for `SILENCE` at most. A raw line break in the answer is JSON whitespace (strict JSON
-has none inside a text) and is removed, so every answer is one line.
+works, so `SILENCE` bounds a silent peer, never the app's work (an apply that waits, a 54k load). The hello phase also
+has one overall deadline, `HELLO_DEADLINE` (= `SILENCE`; S0260, BL-0425), held by the reading thread (each read waits
+at most the time left), so a peer that accepts and never answers, or drips its answer a byte at a time, holds a slot
+for `SILENCE` at most (twice, when the run file changed in between and the exchange is made once more); after the
+proof only the per-read `SILENCE` stays (the call's send included), and the bridge never connects again for the call:
+a peer that closes after its proof is "did not answer" (S0260 round 1). A raw line break in the answer is JSON
+whitespace (strict JSON has none inside a text) and is removed, so every answer is one line.
 
 **Numbers** (INV-06): the bridge forwards each request line's bytes and each answer's bytes as they came (only line
 breaks, JSON whitespace, are removed from an answer); it parses them only to look at the id and the method, with
@@ -76,13 +81,16 @@ import http.client
 import json
 import os
 import re
+import socket
 import stat
 import sys
 import threading
+import time
+from collections.abc import Buffer
 from dataclasses import dataclass, field
 from decimal import Decimal
 from pathlib import Path
-from typing import Final, Protocol, cast
+from typing import Final, Protocol, cast, override
 
 from app.mcp.signing import (
     CHALLENGE_HEADER,
@@ -103,6 +111,7 @@ __all__ = [
     "RUN_FORMAT",
     "Bridge",
     "BridgeCommand",
+    "DeadlineSocket",
     "Lines",
     "Run",
     "Sink",
@@ -125,6 +134,10 @@ MAX_IN_FLIGHT: Final = 16
 MAX_CLIENT: Final = 100
 MAX_HELLO: Final = 4096
 """The hello's answer has no body; more is not read."""
+HELLO_DEADLINE: Final = SILENCE
+"""The most seconds the hello phase may take in all (the connect, the hello, its answer and proof; S0260, BL-0425):
+the app answers it at once, without work, so this bounds only a peer that drips its answer, as long as `SILENCE`
+already bounds a silent one."""
 MAX_ANSWER: Final = 256 * 1024 * 1024
 """The most bytes an answer may stream (an agent's largest measured answer is about 13 MB, shared-layer §4.2)."""
 CLIENT_HEADER: Final = "X-FT-Client"
@@ -423,11 +436,12 @@ type _Outcome = bytes | _Unproved | _Forged | _NoAnswer
 def _exchange(run: Run, body: bytes, client: str | None) -> _Outcome:
     """One signed exchange with the app the run file names (`app.mcp.signing`): the hello, then, only to a peer that
     proved it holds the token, the call; the answer's bytes when its signature holds. Every read waits at most
-    `SILENCE` for the next byte: the app answers the hello at once and sends a space every `HEARTBEAT` while it works,
-    so this bounds only a silent peer, never the work."""
+    `SILENCE` for the next byte, and the hello phase as a whole ends by `HELLO_DEADLINE` (S0260): the app answers the
+    hello at once and sends a space every `HEARTBEAT` while it works, so these bound only a silent or dripping peer,
+    never the work."""
     token = run.token.encode()
     nonce = new_nonce()
-    conn = http.client.HTTPConnection("127.0.0.1", run.port, timeout=SILENCE)
+    conn = _Connection(run.port)
     try:
         try:
             conn.connect()
@@ -442,6 +456,7 @@ def _exchange(run: Run, body: bytes, client: str | None) -> _Outcome:
             return _Unproved()
         if hello.status != 200 or challenge is None:
             return _Unproved()
+        conn.proved()  # the peer is the app: from here on each read waits `SILENCE` at most, the work unbounded
         headers = {**call_headers(token, nonce, challenge, body), "Content-Type": "application/json"}
         if client is not None:
             headers[CLIENT_HEADER] = client
@@ -459,6 +474,66 @@ def _exchange(run: Run, body: bytes, client: str | None) -> _Outcome:
         return _Forged() if opened is None else opened
     finally:
         conn.close()
+
+
+class _PastDeadline(TimeoutError):
+    """The hello phase passed its deadline (an `OSError`, as any other timeout of a read)."""
+
+
+class DeadlineSocket(socket.socket):
+    """A socket whose every read waits at most `SILENCE`, and, until the peer has proved itself, no later than the
+    hello's deadline: a peer that sends a byte now and then is cut off at the deadline however it paces them. The
+    reading thread holds the deadline itself (no watchdog thread, no shutdown from another thread)."""
+
+    deadline: float | None = None
+    silence: float = SILENCE
+
+    @override
+    def recv_into(self, buffer: Buffer, nbytes: int = 0, flags: int = 0) -> int:
+        self._wait_at_most()
+        return super().recv_into(buffer, nbytes, flags)
+
+    @override
+    def recv(self, bufsize: int, flags: int = 0) -> bytes:
+        self._wait_at_most()
+        return super().recv(bufsize, flags)
+
+    def _wait_at_most(self) -> None:
+        if self.deadline is None:
+            self.settimeout(self.silence)
+            return
+        left = self.deadline - time.monotonic()
+        if left <= 0:
+            raise _PastDeadline
+        self.settimeout(min(self.silence, left))
+
+
+class _Connection(http.client.HTTPConnection):
+    """`POST /mcp` on the loopback port; its socket is a `DeadlineSocket` held to the hello's deadline, which starts as
+    it connects, until `proved`. It never connects again by itself (`auto_open`): a peer that closes after the hello
+    gets no call on a fresh connection, whose deadline would be live again (S0260 round 1); the call is "did not
+    answer" (the app keeps the connection open after its hello)."""
+
+    auto_open = 0
+
+    def __init__(self, port: int) -> None:
+        super().__init__("127.0.0.1", port, timeout=SILENCE)
+
+    @override
+    def connect(self) -> None:
+        deadline = time.monotonic() + HELLO_DEADLINE
+        raw = socket.create_connection((self.host, self.port), min(SILENCE, HELLO_DEADLINE))
+        sock = DeadlineSocket(raw.family, raw.type, raw.proto, fileno=raw.detach())
+        sock.silence, sock.deadline = SILENCE, deadline
+        sock.settimeout(min(SILENCE, HELLO_DEADLINE))  # the hello's send too (a socket made from a handle has none)
+        sock.setsockopt(socket.IPPROTO_TCP, socket.TCP_NODELAY, 1)  # as `HTTPConnection.connect` sets it
+        self.sock = sock
+
+    def proved(self) -> None:
+        """The peer proved it holds the token: the deadline is lifted, each read still waits `SILENCE` at most."""
+        if isinstance(self.sock, DeadlineSocket):
+            self.sock.deadline = None
+            self.sock.settimeout(SILENCE)  # the call's send waits `SILENCE`, not what the hello's last read had left
 
 
 def post_signed(port: int, token: str, body: bytes, client: str | None = None) -> bytes | None:

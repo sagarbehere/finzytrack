@@ -228,7 +228,20 @@ def test_a_plan_holds_texts_and_hashes_never_entries() -> None:
             "tuple[PlannedFile, ...]",
             "tuple[str, ...]",
             "Binding",
+            "tuple[PreviewError, ...]",
+            "tuple[tuple[str, AccountKind], ...]",
         }
+    # S0256: the new errors' texts and the accounts' kinds, kept for the trail's record: records of the protocol's
+    # texts and numbers (an error's balance is three texts), never a loaded ledger's entries
+    from app.platform.engine import PreviewBalance, PreviewError
+
+    assert {f.type for f in dataclasses.fields(PreviewError)} <= {
+        "str",
+        "str | None",
+        "int | None",
+        "PreviewBalance | None",
+    }
+    assert {f.type for f in dataclasses.fields(PreviewBalance)} <= {"str", "str | None"}
     for f in dataclasses.fields(PlannedFile):
         assert f.type in {"str", "tuple[PreviewSplice, ...]"}
 

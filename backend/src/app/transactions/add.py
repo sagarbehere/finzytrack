@@ -46,7 +46,7 @@ from app.domain.errors import DomainError
 from app.mirror.files import MirrorUnavailable
 from app.ops.context import OpContext, unavailable
 from app.ops.fields import AmountInput, CivilDateInput
-from app.ops.guard import breaks_reconciled
+from app.ops.guard import account_kinds, breaks_reconciled
 from app.ops.op import Op
 from app.ops.proposal import (
     BrokenBalanceItem,
@@ -227,6 +227,7 @@ def add(ctx: OpContext, inp: AddTransaction) -> Proposal:
         ai=ctx.caller.kind != "window",
         binding=binding,
         guard=lambda errors: breaks_reconciled(errors, reader.passed_assertions),  # the pinned generation's (S0239)
+        kinds=lambda names: account_kinds(names, reader.account_kinds),  # the same generation's (S0256)
     )
     if isinstance(kept, DomainError):
         raise kept

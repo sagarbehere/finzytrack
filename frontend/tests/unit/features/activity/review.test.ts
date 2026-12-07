@@ -109,7 +109,7 @@ function changeRow(id: string, reviewed: boolean | null): ActivityRow {
     entries: 1,
     reviewed,
   } as unknown as ListedChange
-  return { id, at: '2026-12-02T14:32:00Z', change, outside: null }
+  return { id, at: '2026-12-02T14:32:00Z', newer: false, change, outside: null }
 }
 function outsideRow(id: string): ActivityRow {
   return {

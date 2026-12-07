@@ -30,6 +30,7 @@ from app.platform.trail import (
     MAX_RECORD_BYTES,
     OutcomeRecord,
     ScannedChange,
+    TrailEntry,
     TrailRead,
     TrailUnavailableError,
     Unreadable,
@@ -601,7 +602,7 @@ def test_a_record_the_reader_would_refuse_is_never_written(app: AppFolder) -> No
     codec refuses; such a record would read `Unreadable` once written. The writer refuses it before any file."""
     entry = dataclasses.replace(ENTRY, flag=" ", postings=(PreviewPosting("Assets:A", "1", "U\u200bSD"),))
     with pytest.raises(TrailUnavailableError) as raised:
-        TrailFiles(app).write_pending(KEY, pending(entries=(entry,)))
+        TrailFiles(app).write_pending(KEY, pending(entries=(TrailEntry.added(entry),)))
     assert raised.value.errno_name == "EINVAL"
     assert snapshot(app.path) == {}
 

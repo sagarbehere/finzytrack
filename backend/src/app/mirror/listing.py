@@ -68,6 +68,7 @@ __all__ = [
     "TransactionRow",
     "TxnFilter",
     "TxnPage",
+    "account_kinds",
     "accounts_page",
     "in_subtree",
     "passed_assertions",
@@ -589,6 +590,24 @@ def known_accounts(con: sqlite3.Connection, names: Sequence[str]) -> frozenset[s
     marks = ", ".join("?" for _ in wanted)
     rows = _run(con, f"SELECT name FROM m_accounts WHERE name IN ({marks})", wanted)  # noqa: S608 (marks only)
     return frozenset(_text(n) for (n,) in rows)
+
+
+def account_kinds(con: sqlite3.Connection, names: Sequence[str]) -> dict[str, str]:
+    """The canonical kind (`account_kind`, ADR-0024: computed in the engine from the ledger's root options) of each of
+    `names` the ledger has, declared or an undeclared parent (`_NAMES`, as `accounts.list`'s), compared exactly
+    (SQLite's BINARY collation); a name it does not have, or one whose kind is null, is left out (S0256: the trail
+    record's kinds). The names go in as one JSON array, so their number is not bound by SQLite's parameters."""
+    require_table(con, "m_accounts")
+    require_table(con, "m_account_parents")
+    wanted = sorted(set(names))
+    if not wanted:
+        return {}
+    sql = (
+        f"SELECT n.name, n.account_kind FROM {_NAMES} n"  # noqa: S608 (fixed fragments, every value bound)
+        " WHERE n.name IN (SELECT value FROM json_each(?)) AND n.account_kind IS NOT NULL"
+    )
+    rows = _run(con, sql, (json.dumps(wanted, ensure_ascii=False),))
+    return {_text(n): _text(k) for n, k in rows}
 
 
 def in_subtree(con: sqlite3.Connection, account: str, names: Sequence[str]) -> frozenset[str]:

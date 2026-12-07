@@ -17,7 +17,7 @@ import pytest
 from app.domain.errors import DomainError
 from app.mirror.files import MirrorUnavailable, UnavailableReason
 from app.mirror.listing import Assertion
-from app.ops.guard import breaks_reconciled
+from app.ops.guard import account_kinds, breaks_reconciled
 from app.platform.engine import PreviewBalance, PreviewError
 from app.platform.errors import MirrorUnavailableDetails
 from app.platform.plans import BrokenBalance
@@ -162,3 +162,23 @@ def test_withheld_numbers_list_the_assertion_with_none() -> None:
     out = breaks_reconciled([error], Baseline(Assertion("2026-11-30", "Assets:Checking", big, "USD")))
     assert out == (BrokenBalance(KEY, "Assets:Checking", "2026-11-30", "USD", None, None, None),)
     assert breaks_reconciled([error], Baseline()) == ()  # must pass: not listed when it failed before
+
+
+# -- S0256: the accounts' kinds a plan keeps for the trail's record ----------------------------------------------------
+
+
+def test_only_the_five_kinds_are_kept_by_name_never_another_value() -> None:
+    """Must not pass: a value the record's codec refuses kept (the writer would refuse the record, so every apply of
+    such a plan would fail): only `Assets`, `Liabilities`, `Equity`, `Income` and `Expenses` are kept, by name."""
+    found = {"Liabilities:Card": "Liabilities", "Assets:Bank": "Assets", "Odd:One": "Odd", "Lower:One": "assets"}
+    assert account_kinds(["x"], lambda _names: found) == (
+        ("Assets:Bank", "Assets"),
+        ("Liabilities:Card", "Liabilities"),
+    )
+
+
+def test_a_baseline_that_cannot_be_read_is_mirror_unavailable_never_no_kind() -> None:
+    out = account_kinds(["Assets:Bank"], lambda _names: MirrorUnavailable("not_a_mirror", "x"))
+    assert isinstance(out, DomainError)
+    assert out.code == "MIRROR_UNAVAILABLE"
+    assert isinstance(out.details, MirrorUnavailableDetails)

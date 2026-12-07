@@ -43,6 +43,11 @@ balance first, then by the account's canonical kind (`KINDS`, ADR-0024; a line o
 by account name, then by commodity, names compared by code point. The kind is the record's: a format-1 record holds
 none, so its lines' kind is None (S0251, Decisions; the record's format 2, S-U2's U2-1, holds it).
 
+**A change recorded by a newer Finzytrack** (S0256, S-U2 T1): its row has only its time and place; it is selected by
+the time filters and `reviewed` (its marker) alone, never by a filter that reads the record, is never reviewed by rule
+nor flagged, names no client, and, unless it was not applied, restarts every file's chain (its files are not read, so
+no outside row is derived from what it wrote).
+
 **Outside changes** (derived, never written): these rules, taken together, over each file's sha chain in `seq` order.
 - **A proof:** an `applied` record proves its file was at its `pre_sha` before the save (the save's gate checked it)
   and at its `post_sha` after; the shas the file may have become `{post_sha}`.
@@ -61,7 +66,7 @@ named by two spellings of its path is two chains; an edit made after the last ch
 did not touch (S0240 round 3, DS1; owner, 2026-12-05: "Stated limit (Recommended)"); and when a pending record is
 damaged by something outside Finzytrack and set aside although its change saved, the next applied change shows a
 certain outside row for Finzytrack's own edit (round 4, V4-2; the same family, the owner's stated-limit answer).
-BL-0423's settling at open shrinks both.
+S0259's settling at open (`app.workspaces.settling`) shrinks the first; the second stays.
 """
 
 from __future__ import annotations
@@ -72,7 +77,7 @@ from datetime import datetime
 
 from app.domain.accounts import KINDS, AccountKind
 from app.platform.plans import CallerKind
-from app.workspaces.applies import Listed
+from app.workspaces.applies import Listed, Summary
 
 __all__ = [
     "KINDS",
@@ -167,6 +172,10 @@ def timeline(listed: Iterable[Listed]) -> list[Line]:
     for c in sorted(listed, key=lambda c: (c.seq, c.change_id)):
         order, s = f"{c.seq:018d}", c.summary
         lines.append(Line((order, c.change_id, CHANGE), c.change_id, s.at, change=c))
+        if not isinstance(s, Summary):
+            if c.status != "not_applied":
+                chains.clear()  # S0256: a newer change's files are not read, so nothing is excluded after it
+            continue
         broken: list[OutsideFile] = []
         if c.status == "applied":
             for f in s.files:
@@ -196,13 +205,16 @@ def reviewed_of(c: Listed) -> bool | None:
 
 
 def reviewed_by_rule(c: Listed) -> bool:
-    """Whether the change is reviewed whatever its marker: the window applied it (the person pressed Save; D1)."""
-    return c.summary.applier.kind == "window"
+    """Whether the change is reviewed whatever its marker: the window applied it (the person pressed Save; D1). A
+    change recorded by a newer Finzytrack is not (its applier is not read; S0256)."""
+    return isinstance(c.summary, Summary) and c.summary.applier.kind == "window"
 
 
 def flagged_of(c: Listed) -> bool:
-    """Whether the change breaks one or more reconciled balances (S0239's guard flag; a plan not checked is not)."""
-    return c.summary.breaks is not None and c.summary.breaks >= 1
+    """Whether the change breaks one or more reconciled balances (S0239's guard flag; a plan not checked is not, nor a
+    change recorded by a newer Finzytrack, whose record is not read)."""
+    s = c.summary
+    return isinstance(s, Summary) and s.breaks is not None and s.breaks >= 1
 
 
 def _in_time(at: datetime, f: Filters) -> bool:
@@ -221,6 +233,13 @@ def _selects(line: Line, f: Filters) -> bool:
         return False
     s = c.summary
     reviewed = reviewed_of(c)
+    if not isinstance(s, Summary):  # S0256: a newer record is told by its time and its marker only
+        others = (f.accounts, f.client, f.entry, f.kind, f.flagged)
+        return (
+            _in_time(s.at, f)
+            and all(v is None for v in others)
+            and (f.reviewed is None or (reviewed is True) == f.reviewed)
+        )
     return (
         _in_time(s.at, f)
         and _account(s.accounts, f)
@@ -258,6 +277,8 @@ def clients_of(listed: Iterable[Listed], most: int) -> tuple[list[str], int]:
     docstring)."""
     names: dict[str, None] = {}
     for c in sorted(listed, key=lambda c: (c.seq, c.change_id), reverse=True):
+        if not isinstance(c.summary, Summary):
+            continue  # a newer record's parties are not read (S0256)
         for party in (c.summary.proposer, c.summary.applier):
             if party.client:
                 names.setdefault(party.client)

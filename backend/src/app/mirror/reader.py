@@ -134,6 +134,10 @@ class Reader:
         """Which of `names` the ledger declares, compared exactly (`listing.known_accounts`; INV-15)."""
         return self._read(lambda m: listing.known_accounts(m.con, names))
 
+    def account_kinds(self, names: Sequence[str]) -> dict[str, str] | MirrorUnavailable:
+        """The canonical kind of each of `names` the ledger has (`listing.account_kinds`; S0256)."""
+        return self._read(lambda m: listing.account_kinds(m.con, names))
+
     def in_subtree(self, account: str, names: Sequence[str]) -> frozenset[str] | MirrorUnavailable:
         """Which of `names` are `account` or below it (`listing.in_subtree`, the transaction filter's subtree test;
         S0250)."""

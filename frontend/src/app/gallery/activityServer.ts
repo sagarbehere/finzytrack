@@ -102,6 +102,7 @@ function changeRow(i: number, agents: readonly string[] = AGENTS, flaggedEvery =
   return {
     id: `c${String(i)}`,
     at: `2026-11-${two(day)}T${two(hour)}:${two(minute)}:00Z`,
+    newer: false,
     outside: null,
     change: {
       change_id: `c${String(i)}`,
@@ -124,6 +125,7 @@ function outsideRow(i: number, at: string) {
   return {
     id: `outside-c${String(i)}`,
     at,
+    newer: false,
     change: null,
     outside: { files: [{ path: 'main.beancount', last_change: `c${String(i + 1)}` }], next_change: `c${String(i)}` },
   }
@@ -283,6 +285,7 @@ export function createActivityServer(options: ActivityServerOptions) {
             {
               key: 'balance-1',
               account: 'Liabilities:Card',
+              account_kind: null,
               date: '2026-12-01',
               commodity: 'EUR',
               expected: '-1240.00',
@@ -296,6 +299,7 @@ export function createActivityServer(options: ActivityServerOptions) {
         change_id: id,
         status: c.status,
         code: c.code,
+        newer: false,
         change: {
           at: rowOf(i).at,
           proposer: c.proposer,
@@ -312,7 +316,11 @@ export function createActivityServer(options: ActivityServerOptions) {
           accounts: [],
           net_effect: [],
           acknowledged_error_keys: [],
+          acknowledged_errors: [],
           breaks_reconciled: breaks,
+          diff: null,
+          diff_truncated: false,
+          undoes: null,
           plan_id: 'invented-plan',
           preview_hash: 'invented-hash',
         },

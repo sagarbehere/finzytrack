@@ -18,8 +18,6 @@ from __future__ import annotations
 import asyncio
 import dataclasses
 import errno
-import os
-import stat
 from collections.abc import Callable
 from pathlib import Path
 from typing import Any, cast, override
@@ -32,7 +30,7 @@ from app.main import REGISTRY
 from app.ops.dispatcher import Dispatcher
 from app.ops.op import Caller
 from app.platform.adapters.app_folder import AppFolder
-from app.platform.adapters.trail_files import FileCalls, TrailFiles, marker_name
+from app.platform.adapters.trail_files import TrailFiles, marker_name
 from app.platform.errors import ErrorCode, error
 from app.platform.plans import PlanCaller
 from app.platform.trail import OutcomeRecord, ReviewMarks, TrailUnavailableError
@@ -45,6 +43,7 @@ from tests.changes.test_list_operation import CLAUDE, ROOT, ListRig, agent_of, c
 from tests.mcp.support import error_of
 from tests.mcp.test_tools import tools
 from tests.platform.test_trail import AT, pending
+from tests.platform.trail_faults import trail_with
 from tests.transactions.support import K
 
 pytestmark = [
@@ -286,16 +285,13 @@ def test_a_trim_that_failed_part_way_never_leaves_a_change_told_marked_but_liste
     reviewed"."""
 
     def partial_trim(real: WorkspaceApplies) -> None:
-        plain = FileCalls()
+        def fail() -> None:
+            raise OSError(errno.EIO, "injected")
 
-        def sync(fd: int) -> None:
-            if stat.S_ISDIR(os.fstat(fd).st_mode):
-                raise OSError(errno.EIO, "injected")
-            plain.sync(fd)  # pragma: no cover (no file is synced)
-
+        # S0258: the folder's sync fails in the form this OS runs (POSIX `fsync`, Windows' flush), never only POSIX's
         files = cast("TrailFiles", real.trail)
         with real.memory.records(), pytest.raises(TrailUnavailableError):
-            dataclasses.replace(files, calls=dataclasses.replace(plain, sync=sync)).trim(K, (cid(1),))
+            trail_with(files.app, folder_sync=fail).trim(K, (cid(1),))
 
     folder = real_trail(rig, tmp_path, 1, 2, between=partial_trim)
     (folder / marker_name(cid(1))).write_bytes(b"")

@@ -158,9 +158,16 @@ def real_volume_run(fs: FileSystem, tmp_path: Path, ledger: Path) -> None:
     (ledger / ".main.bean.ft-s1-j1.tmp").write_bytes(b"X\n")
     (ledger / ".main.bean.ft-restore-s1-j1.tmp").write_bytes(b"Y\n")
     out6 = recover_journal(fs, c5.journal_dir, "s1-j1")
-    assert isinstance(out6, Stopped), out6
+    # S0258: at a failure, say whether X and Y were kept, left at their temporary names, or gone (the ledger folder's
+    # names and sizes beside the try's outcome); what is asserted is unchanged
+    assert isinstance(out6, Stopped), (out6, _listing(ledger))
     kept = sorted((ledger / n).read_bytes() for n in os.listdir(ledger) if ".kept-" in n and not n.startswith("._"))
-    assert kept == [b"X\n", b"Y\n"], kept
+    assert kept == [b"X\n", b"Y\n"], (kept, out6, _listing(ledger))
+
+
+def _listing(folder: Path) -> list[tuple[str, int]]:
+    """The folder's names and sizes, sorted (a failure's diagnosis only)."""
+    return sorted((n, (folder / n).stat().st_size) for n in os.listdir(folder))
 
 
 class Died(BaseException):

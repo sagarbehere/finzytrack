@@ -43,8 +43,9 @@ from dataclasses import dataclass
 from datetime import datetime, timedelta
 from typing import Final, Literal, NewType
 
+from app.domain.accounts import AccountKind
 from app.platform.clock import Clock
-from app.platform.engine import PreviewDelta, PreviewEntry, PreviewSplice
+from app.platform.engine import PreviewDelta, PreviewEntry, PreviewError, PreviewSplice
 
 LARGE_FILE_BYTES: Final = 15_000_000
 """A file larger than this (its bytes now, or its new text in UTF-8) is written more slowly than ADR-0008's 5 s at 54k
@@ -156,6 +157,13 @@ class WritePlan:
     preview_hash: PreviewHash
     made_at: datetime
     binding: Binding = NO_BINDING
+    new_errors: tuple[PreviewError, ...] = ()
+    """The new errors themselves (their keys are `new_error_keys`, bound in the hash; S0256): their texts are the same
+    preview's, kept for the trail's record of what was saved anyway (`acknowledged_errors`)."""
+    account_kinds: tuple[tuple[str, AccountKind], ...] = ()
+    """The canonical kind of each account of the net effect and the broken balances, as the mirror the propose pinned
+    gives it (ADR-0024; S0256, the trail's record), by name; an account the mirror gives no kind is not listed. Not
+    shown by the propose, so not bound in the hash; read from the same generation as the guard's."""
 
     @property
     def plan_class(self) -> PlanClass:
@@ -228,11 +236,25 @@ def new_plan(
     new_error_keys: tuple[str, ...],
     made_at: datetime,
     binding: Binding = NO_BINDING,
+    new_errors: tuple[PreviewError, ...] = (),
+    account_kinds: tuple[tuple[str, AccountKind], ...] = (),
 ) -> WritePlan:
-    """A plan with its own preview hash."""
+    """A plan with its own preview hash (the errors' texts and the kinds ride beside it, unbound: `WritePlan`)."""
     digest = preview_hash(workspace, root, mutator, generation, fingerprint, files, new_error_keys, binding)
     return WritePlan(
-        plan_id, workspace, root, mutator, generation, fingerprint, files, new_error_keys, digest, made_at, binding
+        plan_id,
+        workspace,
+        root,
+        mutator,
+        generation,
+        fingerprint,
+        files,
+        new_error_keys,
+        digest,
+        made_at,
+        binding,
+        new_errors,
+        account_kinds,
     )
 
 

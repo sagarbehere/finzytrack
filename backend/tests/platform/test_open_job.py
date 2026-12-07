@@ -594,3 +594,81 @@ def test_S0212_the_drives_are_never_logged(make: Any) -> None:
     ((_, fields),) = rig.lines()
     assert "drives" not in fields
     assert "best_effort" not in repr(fields)
+
+
+# -- S0259 (BL-0423): settling the trail inside the open, after recovery and before the engine's `open` ----------------
+
+
+class Settles:
+    """A settling hook that asks the engine once, as the trail's settler does, and records the key it was given."""
+
+    def __init__(self) -> None:
+        self.keys: list[str] = []
+
+    def __call__(self, ctx: JobContext, key: str) -> None:
+        self.keys.append(key)
+        ctx.call("save_outcome", {"workspace_key": key})
+
+
+SETTLED = {"record": "closed", "unchanged": None, "path": None, "errno": None}
+
+
+def test_S0259_the_folder_open_settles_the_trail_with_its_key_before_the_engines_open(make: Any) -> None:
+    """INV-32: the boot's and the switch's open runs after recover-all; the settling runs inside it, with the key the
+    open runs with, before `open` (that engine has run no user code yet) and after the folder's checks."""
+    rig = make({"identify": [IDENTITY, *APP_IDS], "save_outcome": [SETTLED], "open": [loaded()]})
+    settle = Settles()
+    ticket = submit_folder_open(
+        rig.jobs, FOLDER_TARGET, lambda k: {host("/books/personal"): "k-known"}[k], clock=CLOCK, settle=settle
+    )
+    assert isinstance(ticket, JobTicket)
+    out = ticket.wait(DEADLINE)
+    assert isinstance(out, Done)
+    assert isinstance(out.value, FolderOpen)
+    assert isinstance(out.value.value, Opened)
+    assert settle.keys == ["k-known"]
+    assert rig.ops() == ["identify", "identify", "identify", "save_outcome", "open"]
+
+
+@pytest.mark.parametrize(
+    "scripted",
+    [
+        pytest.param({"identify": [EngineRefusal("engine.internal", "no")]}, id="unidentified"),
+        pytest.param(
+            {"identify": [IDENTITY, {"canonical": host("/Books/Personal/app"), "key": host("/books/personal/app")}]},
+            id="holds-an-app-folder",
+        ),
+        pytest.param({"identify": [IDENTITY, *APP_IDS]}, id="vetoed"),
+    ],
+)
+def test_S0259_an_open_refused_before_the_engines_open_settles_nothing(
+    make: Any, scripted: dict[str, list[object]]
+) -> None:
+    rig = make({**scripted, "save_outcome": [SETTLED], "open": [loaded()]})
+    settle = Settles()
+    ticket = submit_folder_open(
+        rig.jobs,
+        FOLDER_TARGET,
+        lambda _k: "k",
+        clock=CLOCK,
+        vet=lambda _k: NotRecovered(None, None),
+        settle=settle,
+    )
+    assert isinstance(ticket, JobTicket)
+    out = ticket.wait(DEADLINE)
+    assert isinstance(out, Done)
+    assert settle.keys == []
+    assert "save_outcome" not in rig.ops()
+    assert "open" not in rig.ops()
+
+
+def test_S0259_the_open_of_a_known_target_settles_its_trail_before_the_engines_open(make: Any) -> None:
+    rig = make({"save_outcome": [SETTLED], "open": [outcome("moved"), loaded()]})
+    settle = Settles()
+    ticket = submit_open(rig.jobs, W2, TARGET, clock=CLOCK, settle=settle)
+    assert isinstance(ticket, JobTicket)
+    out = ticket.wait(DEADLINE)
+    assert isinstance(out, Done)
+    assert isinstance(out.value, Opened)
+    assert settle.keys == ["k2"]  # once, before the first try (a moved disk's later tries settle nothing again)
+    assert rig.ops() == ["save_outcome", "open", "open"]

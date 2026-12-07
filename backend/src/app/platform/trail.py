@@ -6,22 +6,42 @@ every applied change set is recorded; ADR-0017: machine-local; INV-13, INV-22).
 
 - **pending** (`PendingRecord`), written in the save job after the plan is taken and **before** the save: who
   proposed and who applied the change, why (the proposer's bound reason, untrusted, and Finzytrack's summary), what
-  (the operation, the mutator, per file its path, SHA-256 before and after and its splices; the entries it adds and
-  the accounts it touched, D3; the net effect; the acknowledged error keys; the reconciled balances it breaks, S0239,
-  or null when its plan was made with no guard), from which outside files, the plan's id and hash, and the save's
-  journal tag `<session>-<job>` (how BL-0423 settles a record left without an outcome, and how the trim
-  tells a change of this session, S0244).
+  (the operation, the mutator, per file its path, SHA-256 before and after, its splices and its diff; the entries it
+  adds, changes or removes and the accounts it touched, D3; the net effect with the accounts' kinds; the acknowledged
+  errors; the reconciled balances it breaks, S0239, or null when its plan was made with no guard; the changes it
+  undoes), from which outside files, the plan's id and hash, and the save's
+  journal tag `<session>-<job>` (how settling at open finds the save's journal entry, S0259,
+  `app.workspaces.settling`, and how the trim tells a change of this session, S0244).
   A failed pending write refuses the apply: nothing is saved without its record (§2.4 item 4);
-- **outcome** (`OutcomeRecord`), written at the job's end: `applied`, `not_applied` (with the code that said so) or
-  `unknown` (the save could not tell: never guessed, INV-22).
+- **outcome** (`OutcomeRecord`), written at the job's end, `applied` or `not_applied` (with the code that said so), or
+  at the next open by settling (S0259) when the save's journal entry proves one. An `unknown` ending (the save could
+  not tell: never guessed, INV-22) writes none since S0259, so it can be settled; the codec still reads an `unknown`
+  outcome, which an earlier build may have written.
 
-**The codec** is strict both ways: `encode_*` writes one JSON object (`format` 1, keys sorted, ASCII); `decode_*`
-answers the record or `Unreadable` for anything else (not JSON, another format or kind, a missing or extra key, a value
-of another type, a change id outside `CHANGE_ID`), so a torn or foreign file is read as "cannot tell", never as a
-status. The record's texts (paths, accounts, payees, the reason, a caller's claimed name) are the ledger's or the
-caller's: the operations mark them untrusted on the wire. Stated limit (S0239 round 1, V3): `breaks_reconciled` became a
-required key of format 1 in S0239, and `seq` in S0240 round 1, so a pending record written before them reads
-`Unreadable` (`unknown`); none exists outside tests (no workspace is a test copy before M3, nothing is promoted).
+**The codec** is strict both ways: `encode_*` writes one JSON object (keys sorted, ASCII): a pending record in format 2
+(`PENDING_FORMAT`), an outcome in format 1 (`OUTCOME_FORMAT`), the only formats this build writes (INV-17);
+`decode_*` reads **by version** (S0256, S-U2 U2-1, T1): the `format` (an integer, at least 1) is read first, then
+- a known format strictly: the record, or `Unreadable` for anything else (another kind, a missing or extra key, a
+  value of another type, a change id outside `CHANGE_ID`), so a torn or foreign file is read as "cannot tell", never
+  as a status. **Format 1** (pending) is read as before, with format 2's fields None (not kept) and its entries
+  `added` (format 1 listed added entries only: S0235's "exact or absent"); its `undo_of`, when set, is `undoes` of
+  that one change. **Format 2** adds `undoes` (the changes it undoes, S-W2's; empty today), each entry's `change` and
+  `old` (a changed entry's earlier values, only those that changed: BL-0401's record half; `old` is there exactly for
+  a changed entry), `diff` (per file, the hunks the proposal showed, `app.workspaces.diff.hunks` of the plan's files),
+  `acknowledged_errors` (each new error saved anyway with its type, message, account and date) and `account_kinds`
+  (each account of the net effect and of the broken balances with its canonical kind from the mirror the propose
+  read, ADR-0024);
+- a format above the newest this build reads: **`Newer`** when the record holds the envelope every format keeps
+  (the file's own `kind`, its `change_id`, an `at` with an instant in UTC, and for a pending record a `seq` as format
+  1's), whatever else it holds; else `Unreadable`. The envelope, the size bound (`MAX_RECORD_BYTES`) and the pair's
+  order (the pending record first, the outcome after) are the contract every later format keeps. A newer record is
+  never damaged (`damaged`), never moved (`set_aside_names`), never trimmed (`trimmed`), and it holds its place
+  (`seq`) for numbering; the list shows it by its time.
+The record's texts (paths, accounts, payees, the reason, a caller's claimed name, an error's message) are the
+ledger's or the caller's: the operations mark them untrusted on the wire. Stated limit (S0239 round 1, V3):
+`breaks_reconciled` became a required key of format 1 in S0239, and `seq` in S0240 round 1, so a pending record
+written before them reads `Unreadable` (`unknown`); none exists outside tests (no workspace is a test copy before M3,
+nothing is promoted). The golden fixtures of each format are `corpora/trail/` (EP-14).
 
 **Names.** A workspace key names a folder: `NAME` (`[0-9a-z][0-9a-z-]{0,63}`, `valid_name`), so no key can name
 another path (`..`, `/`, a dot file). A change id names a file and has the shape of the ids the app makes, a uuid7 in
@@ -53,12 +73,14 @@ from __future__ import annotations
 import datetime as dt
 import json
 import re
-from collections.abc import Callable, Mapping, Sequence
+from collections.abc import Callable, Iterable, Mapping, Sequence
 from dataclasses import dataclass
 from datetime import datetime
 from decimal import Decimal
 from typing import Final, Literal, Protocol, cast
 
+from app.domain.accounts import KINDS as ACCOUNT_KINDS
+from app.domain.accounts import AccountKind
 from app.domain.money import PLAIN_NOTATION
 from app.platform.engine import PreviewDelta, PreviewEntry, PreviewPosting, PreviewSplice
 from app.platform.plans import BrokenBalance, CallerKind, PlanCaller, SourceFile
@@ -66,15 +88,23 @@ from app.platform.plans import BrokenBalance, CallerKind, PlanCaller, SourceFile
 __all__ = [
     "CHANGE_ID",
     "CHANGE_ID_PATTERN",
-    "FORMAT",
     "MAX_RECORD_BYTES",
     "MAX_SEQ",
+    "OLD_FIELDS",
+    "OUTCOME_FORMAT",
+    "PENDING_FORMAT",
+    "AckedError",
+    "EntryChange",
+    "Newer",
+    "OldValues",
     "OutcomeRecord",
     "PendingRecord",
+    "RecordedDiff",
     "RecordedFile",
     "ReviewMarks",
     "ScannedChange",
     "Settled",
+    "TrailEntry",
     "TrailPolicy",
     "TrailRead",
     "TrailStore",
@@ -88,6 +118,7 @@ __all__ = [
     "encode_outcome",
     "encode_pending",
     "is_damaged",
+    "is_newer",
     "is_passing",
     "set_aside_names",
     "trim_facts",
@@ -96,7 +127,10 @@ __all__ = [
     "valid_name",
 ]
 
-FORMAT: Final = 1
+PENDING_FORMAT: Final = 2
+"""The newest pending record this build reads, and the only one it writes (S0256; INV-17)."""
+OUTCOME_FORMAT: Final = 1
+"""The newest outcome record this build reads, and the only one it writes."""
 NAME: Final = re.compile(r"[0-9a-z][0-9a-z-]{0,63}")
 CHANGE_ID_PATTERN: Final = r"^[0-9a-f]{8}-[0-9a-f]{4}-7[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$"
 CHANGE_ID: Final = re.compile(CHANGE_ID_PATTERN)
@@ -151,9 +185,78 @@ class RecordedFile:
     splices: tuple[PreviewSplice, ...]
 
 
+type EntryChange = Literal["added", "changed", "removed"]
+OLD_FIELDS: Final[tuple[str, ...]] = ("date", "flag", "payee", "narration", "tags", "links", "postings")
+"""The fields of an entry whose earlier values a changed entry keeps (format 2), in the order the record names them."""
+
+
+@dataclass(frozen=True, slots=True)
+class OldValues:
+    """A changed entry's earlier values (format 2; BL-0401's record half): `fields` names the fields that changed, in
+    `OLD_FIELDS`' order, never none; only those hold a value here (the others keep their defaults and are not written).
+    So a payee that was none is `fields` with "payee" and `payee` None, never confused with a payee that did not
+    change."""
+
+    fields: tuple[str, ...]
+    date: str | None = None
+    flag: str | None = None
+    payee: str | None = None
+    narration: str | None = None
+    tags: tuple[str, ...] = ()
+    links: tuple[str, ...] = ()
+    postings: tuple[PreviewPosting, ...] = ()
+
+
+@dataclass(frozen=True, slots=True)
+class TrailEntry:
+    """An entry a change adds, changes or removes, as its record holds it: the entry's fields (as `PreviewEntry`), what
+    the change did to it, and for a changed entry its earlier values (`old`; None for an added or a removed entry).
+    A format-1 record lists only added entries (S0235: "exact or absent"), so each reads `added`."""
+
+    key_digest: str
+    content_hash: str | None
+    date: str
+    flag: str
+    payee: str | None
+    narration: str
+    tags: tuple[str, ...]
+    links: tuple[str, ...]
+    postings: tuple[PreviewPosting, ...]
+    change: EntryChange = "added"
+    old: OldValues | None = None
+
+    @classmethod
+    def added(cls, e: PreviewEntry) -> TrailEntry:
+        """An entry the plan adds (protocol v3's entries are the added ones)."""
+        return cls(e.key_digest, e.content_hash, e.date, e.flag, e.payee, e.narration, e.tags, e.links, e.postings)
+
+
+@dataclass(frozen=True, slots=True)
+class RecordedDiff:
+    """One file's change as the proposal showed it (format 2): its path and its unified-diff hunks
+    (`app.workspaces.diff.hunks`), each one string."""
+
+    path: str
+    hunks: tuple[str, ...]
+
+
+@dataclass(frozen=True, slots=True)
+class AckedError:
+    """A new ledger error the change was saved with (format 2; ADR-0067: the user saved anyway): its key (as in
+    `acknowledged`), Beancount's type and message, and the account and date of the entry it names, when it has them."""
+
+    key: str
+    type: str
+    message: str
+    account: str | None
+    date: str | None
+
+
 @dataclass(frozen=True, slots=True)
 class PendingRecord:
-    """The record written before the save (the module's docstring; shared-layer §3.1)."""
+    """The record written before the save (the module's docstring; shared-layer §3.1). The last four fields are format
+    2's (S0256): None when the record is format 1, which kept none of them; a record this build writes holds all
+    four."""
 
     change_id: str
     at: datetime
@@ -166,7 +269,7 @@ class PendingRecord:
     op: str
     mutator: str
     files: tuple[RecordedFile, ...]
-    entries: tuple[PreviewEntry, ...] | None
+    entries: tuple[TrailEntry, ...] | None
     accounts: tuple[str, ...]
     net_effect: tuple[PreviewDelta, ...]
     acknowledged: tuple[str, ...]
@@ -178,9 +281,37 @@ class PendingRecord:
     """The change's place in the workspace's trail (S0240 round 1, the orchestrator's ruling on V2): one more than the
     highest the trail held when its save job numbered it (the jobs run one at a time), so the list orders changes as
     they were saved, never by the clock (which can step back). At least 1."""
-    undo_of: str | None = None
     breaks_reconciled: tuple[BrokenBalance, ...] | None = None
     """The reconciled balances the change breaks (S0239; the plan's, `app.ops.guard`); None: its plan was unchecked."""
+    undoes: tuple[str, ...] | None = None
+    """The changes this change undoes (empty: none; S-W2 fills it). A format-1 record's `undo_of`, when set, reads as
+    that one change; None: a format-1 record with none."""
+    diff: tuple[RecordedDiff, ...] | None = None
+    """Per file, the hunks the proposal showed."""
+    acknowledged_errors: tuple[AckedError, ...] | None = None
+    """The new errors the change was saved with, each with its texts."""
+    account_kinds: tuple[tuple[str, AccountKind], ...] | None = None
+    """The canonical kind (ADR-0024) of each account of the net effect and the broken balances, as the mirror the
+    propose read gave it, by account name in code point order; an account the mirror gave no kind is not listed."""
+
+    def kind_of(self, account: str) -> AccountKind | None:
+        """The account's kind as the record holds it (None: not kept, or no kind known)."""
+        for name, kind in self.account_kinds or ():
+            if name == account:
+                return kind
+        return None
+
+
+@dataclass(frozen=True, slots=True)
+class Newer:
+    """A record written by a newer Finzytrack (S0256; S-U2 T1): its `format` is above the newest this build reads, and
+    it holds the envelope every format keeps (`kind`, `change_id`, `at`, and a pending record's `seq`). Only the
+    envelope is read: it is never damaged, never set aside, never trimmed, and it holds its change's place (`seq`;
+    None for an outcome)."""
+
+    format: int
+    at: datetime
+    seq: int | None
 
 
 @dataclass(frozen=True, slots=True)
@@ -208,10 +339,11 @@ type Read[T] = T | Unreadable | None
 
 @dataclass(frozen=True, slots=True)
 class TrailRead:
-    """What the trail holds for one change: each record, `Unreadable`, or None when there is none."""
+    """What the trail holds for one change: each record, `Newer` (written by a newer Finzytrack), `Unreadable`, or
+    None when there is none."""
 
-    pending: PendingRecord | Unreadable | None
-    outcome: OutcomeRecord | Unreadable | None
+    pending: PendingRecord | Newer | Unreadable | None
+    outcome: OutcomeRecord | Newer | Unreadable | None
 
 
 @dataclass(frozen=True, slots=True)
@@ -222,8 +354,8 @@ class ScannedChange:
     told."""
 
     change_id: str
-    pending: PendingRecord | Unreadable | None
-    outcome: OutcomeRecord | Unreadable | None
+    pending: PendingRecord | Newer | Unreadable | None
+    outcome: OutcomeRecord | Newer | Unreadable | None
     reviewed: bool | None
     size: int = 0
     """The bytes of the change's records read (S0244: the trim's byte bound); a record not read counts nothing."""
@@ -239,12 +371,21 @@ def is_passing(r: object) -> bool:
     return isinstance(r, Unreadable) and r.passing
 
 
+def is_newer(c: ScannedChange | TrailRead) -> bool:
+    """Whether a record of the change was written by a newer Finzytrack (S0256): such a change is never damaged by
+    that record, never set aside for it and never trimmed."""
+    return isinstance(c.pending, Newer) or isinstance(c.outcome, Newer)
+
+
 def damaged(c: ScannedChange) -> bool:
     """Whether a change has a damaged record (S0240 round 3, the owner's "Atomic + way out now"; round 4, V4-1): its
     pending or its outcome record is damaged, or its outcome is there with no pending record (the writer makes the
     pending record first, so only damage leaves an outcome alone). A read that failed for a passing reason is not
-    damage. The list is refused while one is in the trail, and `changes.set_aside_damaged` moves the damaged records
-    (`set_aside_names`), checked again at the move (`TrailStore.set_aside`)."""
+    damage, and neither is a record of a newer format (`Newer`, S0256). The pair's order is part of every format's
+    contract, so an outcome alone is damage whatever its format, and a newer outcome beside a damaged pending record
+    moves with it (left alone it would refuse the list and stop the trim for good). The list is refused while one is
+    in the trail, and `changes.set_aside_damaged` moves the damaged records (`set_aside_names`), checked again at the
+    move (`TrailStore.set_aside`)."""
     return is_damaged(c.pending) or is_damaged(c.outcome) or (c.pending is None and c.outcome is not None)
 
 
@@ -290,26 +431,31 @@ class TrailPolicy:
 @dataclass(frozen=True, slots=True)
 class TrimFacts:
     """What the trim needs of one scanned change, so a scan holds no record (`trim_facts`): its place and its save's
-    record name (None unless `whole`), its records' bytes, and whether every file of it was read."""
+    record name (None unless `whole`; a newer record's name is not read), its records' bytes, whether every file of it
+    was read, and whether a record of it is newer (S0256: never deleted)."""
 
     change_id: str
     seq: int | None
     size: int
     whole: bool
     tag: str | None
+    newer: bool = False
 
 
 def trim_facts(c: ScannedChange) -> TrimFacts:
-    """`c` as the trim sees it: whole when its pending record reads, its outcome reads or is not there, and its
-    review marker can be told (anything else is never the trim's: the module's docstring)."""
+    """`c` as the trim sees it: whole when its pending record reads (in a format this build knows, or as `Newer` with
+    its place), its outcome reads or is not there, and its review marker can be told (anything else is never the
+    trim's: the module's docstring)."""
     whole = (
-        isinstance(c.pending, PendingRecord)
-        and (c.outcome is None or isinstance(c.outcome, OutcomeRecord))
+        isinstance(c.pending, PendingRecord | Newer)
+        and (c.outcome is None or isinstance(c.outcome, OutcomeRecord | Newer))
         and c.reviewed is not None
     )
     if whole and isinstance(c.pending, PendingRecord):
-        return TrimFacts(c.change_id, c.pending.seq, c.size, True, c.pending.journal_tag)
-    return TrimFacts(c.change_id, None, c.size, False, None)
+        return TrimFacts(c.change_id, c.pending.seq, c.size, True, c.pending.journal_tag, is_newer(c))
+    if whole and isinstance(c.pending, Newer):
+        return TrimFacts(c.change_id, c.pending.seq, c.size, True, None, True)
+    return TrimFacts(c.change_id, None, c.size, False, None, is_newer(c))
 
 
 def trimmed(facts: Sequence[TrimFacts], policy: TrailPolicy, session: str) -> tuple[str, ...] | None:
@@ -325,7 +471,7 @@ def trimmed(facts: Sequence[TrimFacts], policy: TrailPolicy, session: str) -> tu
         kept += 1
         size += f.size
     ours = session + "-"
-    gone = [f for f in newest_first[kept:] if not (f.tag or "").startswith(ours)]
+    gone = [f for f in newest_first[kept:] if not (f.newer or (f.tag or "").startswith(ours))]
     return tuple(f.change_id for f in reversed(gone))
 
 
@@ -387,7 +533,9 @@ class TrailStore(Protocol):
         ...
 
 
-def accounts_of(entries: tuple[PreviewEntry, ...] | None, net_effect: tuple[PreviewDelta, ...]) -> tuple[str, ...]:
+def accounts_of(
+    entries: Iterable[PreviewEntry | TrailEntry] | None, net_effect: tuple[PreviewDelta, ...]
+) -> tuple[str, ...]:
     """The accounts a change touched (D3): every account of its entries' postings and of its net effect, each once,
     sorted by code point."""
     names = {d.account for d in net_effect}
@@ -407,8 +555,27 @@ def _caller(c: PlanCaller) -> dict[str, object]:
     return {"kind": c.kind, "client": c.client, "conversation": c.conversation}
 
 
-def _entry(e: PreviewEntry) -> dict[str, object]:
+def _posting(p: PreviewPosting) -> dict[str, object]:
+    return {"account": p.account, "amount": p.amount, "commodity": p.commodity}
+
+
+def _old(o: OldValues) -> dict[str, object]:
+    every: dict[str, object] = {
+        "date": o.date,
+        "flag": o.flag,
+        "payee": o.payee,
+        "narration": o.narration,
+        "tags": list(o.tags),
+        "links": list(o.links),
+        "postings": [_posting(p) for p in o.postings],
+    }
+    return {k: every[k] for k in o.fields}
+
+
+def _entry(e: TrailEntry) -> dict[str, object]:
     return {
+        "change": e.change,
+        "old": None if e.old is None else _old(e.old),
         "key_digest": e.key_digest,
         "content_hash": e.content_hash,
         "date": e.date,
@@ -417,14 +584,19 @@ def _entry(e: PreviewEntry) -> dict[str, object]:
         "narration": e.narration,
         "tags": list(e.tags),
         "links": list(e.links),
-        "postings": [{"account": p.account, "amount": p.amount, "commodity": p.commodity} for p in e.postings],
+        "postings": [_posting(p) for p in e.postings],
     }
 
 
 def encode_pending(r: PendingRecord) -> bytes:
+    """The record as format 2, the only format this build writes (INV-17). `ValueError` for a record that holds none
+    of format 2's fields (one read from a format-1 record): a bug of ours, never written as format 1 or with nulls."""
+    if r.undoes is None or r.diff is None or r.acknowledged_errors is None or r.account_kinds is None:
+        msg = "a pending record is written in format 2 only, with every field of it"
+        raise ValueError(msg)
     return _encode(
         {
-            "format": FORMAT,
+            "format": PENDING_FORMAT,
             "kind": "pending",
             "change_id": r.change_id,
             "at": r.at.isoformat(),
@@ -451,13 +623,19 @@ def encode_pending(r: PendingRecord) -> bytes:
             "entries": None if r.entries is None else [_entry(e) for e in r.entries],
             "accounts": list(r.accounts),
             "net_effect": [{"account": d.account, "commodity": d.commodity, "delta": d.delta} for d in r.net_effect],
+            "account_kinds": dict(r.account_kinds),
             "acknowledged": list(r.acknowledged),
+            "acknowledged_errors": [
+                {"key": e.key, "type": e.type, "message": e.message, "account": e.account, "date": e.date}
+                for e in r.acknowledged_errors
+            ],
             "source_files": [{"path": f.path, "sha256": f.sha256} for f in r.source_files],
             "plan_id": r.plan_id,
             "preview_hash": r.preview_hash,
             "journal_tag": r.journal_tag,
             "seq": r.seq,
-            "undo_of": r.undo_of,
+            "undoes": list(r.undoes),
+            "diff": [{"path": d.path, "hunks": list(d.hunks)} for d in r.diff],
             "breaks_reconciled": None
             if r.breaks_reconciled is None
             else [
@@ -479,7 +657,7 @@ def encode_pending(r: PendingRecord) -> bytes:
 def encode_outcome(r: OutcomeRecord) -> bytes:
     return _encode(
         {
-            "format": FORMAT,
+            "format": OUTCOME_FORMAT,
             "kind": "outcome",
             "change_id": r.change_id,
             "at": r.at.isoformat(),
@@ -559,10 +737,16 @@ POSTING: Final = frozenset({"account", "amount", "commodity"})
 ENTRY: Final = frozenset(
     {"key_digest", "content_hash", "date", "flag", "payee", "narration", "tags", "links", "postings"}
 )
+ENTRY_2: Final = frozenset(
+    {"key_digest", "content_hash", "date", "flag", "payee", "narration", "tags", "links", "postings", "change", "old"}
+)
+CHANGES: Final[frozenset[str]] = frozenset({"added", "changed", "removed"})
 DELTA: Final = frozenset({"account", "commodity", "delta"})
 SOURCE: Final = frozenset({"path", "sha256"})
 BROKEN: Final = frozenset({"key", "account", "date", "commodity", "expected", "actual", "off_by"})
-PENDING: Final = frozenset(
+DIFF: Final = frozenset({"path", "hunks"})
+ACKED: Final = frozenset({"key", "type", "message", "account", "date"})
+PENDING_1: Final = frozenset(
     {
         "format",
         "kind",
@@ -589,6 +773,38 @@ PENDING: Final = frozenset(
         "seq",
         "undo_of",
         "breaks_reconciled",
+    }
+)
+PENDING_2: Final = frozenset(
+    {
+        "format",
+        "kind",
+        "change_id",
+        "at",
+        "workspace",
+        "lineage",
+        "proposer",
+        "applier",
+        "reason",
+        "summary",
+        "op",
+        "mutator",
+        "target",
+        "files",
+        "entries",
+        "accounts",
+        "net_effect",
+        "acknowledged",
+        "source_files",
+        "plan_id",
+        "preview_hash",
+        "journal_tag",
+        "seq",
+        "breaks_reconciled",
+        "undoes",
+        "diff",
+        "acknowledged_errors",
+        "account_kinds",
     }
 )
 OUTCOME: Final = frozenset({"format", "kind", "change_id", "at", "status", "code"})
@@ -645,14 +861,52 @@ def _date(v: object) -> str:
     return s
 
 
+def _opt_date(v: object) -> str | None:
+    return None if v is None else _date(v)
+
+
 def _posting_of(v: object) -> PreviewPosting:
     o = _obj(v, POSTING)
     return PreviewPosting(_str(o["account"]), _opt_shaped(o["amount"], AMOUNT), _opt_plain_text(o["commodity"]))
 
 
-def _entry_of(v: object) -> PreviewEntry:
-    o = _obj(v, ENTRY)
-    return PreviewEntry(
+def _postings_of(v: object) -> tuple[PreviewPosting, ...]:
+    return tuple(_posting_of(p) for p in _list(v))
+
+
+def _old_of(v: object) -> OldValues:
+    """A changed entry's earlier values (format 2): an object naming one or more of `OLD_FIELDS`, each of its field's
+    shape."""
+    if not isinstance(v, dict):
+        raise _Bad
+    o = cast("dict[str, object]", v)
+    fields = tuple(f for f in OLD_FIELDS if f in o)
+    _check(bool(fields) and len(fields) == len(o))
+    return OldValues(
+        fields=fields,
+        date=_date(o["date"]) if "date" in o else None,
+        flag=_plain_text(o["flag"]) if "flag" in o else None,
+        payee=_opt_str(o["payee"]) if "payee" in o else None,
+        narration=_str(o["narration"]) if "narration" in o else None,
+        tags=_strs(o["tags"]) if "tags" in o else (),
+        links=_strs(o["links"]) if "links" in o else (),
+        postings=_postings_of(o["postings"]) if "postings" in o else (),
+    )
+
+
+def _entry_of(v: object, fmt: int) -> TrailEntry:
+    """An entry as format `fmt` holds it: format 1's are added entries; format 2's say what the change did, and only a
+    changed entry has (and must have) its earlier values."""
+    o = _obj(v, ENTRY if fmt == 1 else ENTRY_2)
+    change: EntryChange = "added"
+    old: OldValues | None = None
+    if fmt != 1:
+        kind = _str(o["change"])
+        _check(kind in CHANGES)
+        change = cast("EntryChange", kind)
+        old = None if o["old"] is None else _old_of(o["old"])
+        _check((change == "changed") == (old is not None))
+    return TrailEntry(
         key_digest=_shaped(o["key_digest"], HEX64),
         content_hash=_opt_shaped(o["content_hash"], HEX64),
         date=_date(o["date"]),
@@ -661,7 +915,9 @@ def _entry_of(v: object) -> PreviewEntry:
         narration=_str(o["narration"]),
         tags=_strs(o["tags"]),
         links=_strs(o["links"]),
-        postings=tuple(_posting_of(p) for p in _list(o["postings"])),
+        postings=_postings_of(o["postings"]),
+        change=change,
+        old=old,
     )
 
 
@@ -691,6 +947,33 @@ def _source_of(v: object) -> SourceFile:
     return SourceFile(_str(o["path"]), _str(o["sha256"]))
 
 
+def _diff_of(v: object) -> RecordedDiff:
+    o = _obj(v, DIFF)
+    return RecordedDiff(_str(o["path"]), _strs(o["hunks"]))
+
+
+def _acked_of(v: object) -> AckedError:
+    o = _obj(v, ACKED)
+    return AckedError(
+        key=_shaped(o["key"], HEX64),
+        type=_str(o["type"]),
+        message=_str(o["message"]),
+        account=_opt_str(o["account"]),
+        date=_opt_date(o["date"]),
+    )
+
+
+def _kinds_of(v: object) -> tuple[tuple[str, AccountKind], ...]:
+    """The accounts' kinds (format 2): an object from account name to one of the five kinds (ADR-0024)."""
+    if not isinstance(v, dict):
+        raise _Bad
+    out: list[tuple[str, AccountKind]] = []
+    for name, kind in cast("dict[object, object]", v).items():
+        _check(isinstance(name, str) and kind in ACCOUNT_KINDS)
+        out.append((cast("str", name), cast("AccountKind", kind)))
+    return tuple(sorted(out))
+
+
 def _loaded(data: bytes) -> object:
     if len(data) > MAX_RECORD_BYTES:
         raise _Bad
@@ -705,10 +988,38 @@ def _check(ok: bool) -> None:
         raise _Bad
 
 
-def _pending_of(o: dict[str, object], change_id: str) -> PendingRecord:
-    _check(o["format"] == FORMAT and o["kind"] == "pending" and o["target"] == "ledger")
+def _format_of(v: object) -> tuple[dict[str, object], int]:
+    """The record's object and its format: an integer of at least 1 (never a boolean or a fraction), read before
+    anything else, so the record is then read by its version."""
+    if not isinstance(v, dict) or "format" not in v:
+        raise _Bad
+    o = cast("dict[str, object]", v)
+    fmt = _int(o["format"])
+    _check(fmt >= 1)
+    return o, fmt
+
+
+def _newer(o: dict[str, object], kind: Literal["pending", "outcome"], change_id: str) -> Newer:
+    """A record of a newer format (S0256): only the envelope every format keeps is read (its kind, its change id, its
+    time, and a pending record's place); any key beyond it is the newer build's. A record without the envelope is
+    damaged."""
+    _check(o.get("kind") == kind and o.get("change_id") == change_id and valid_change_id(change_id))
+    _check("at" in o and (kind == "outcome" or "seq" in o))
+    return Newer(_int(o["format"]), _at(o["at"]), _seq(o["seq"]) if kind == "pending" else None)
+
+
+def _pending_of(o: dict[str, object], change_id: str, fmt: int) -> PendingRecord:
+    _check(o["kind"] == "pending" and o["target"] == "ledger")
     _check(o["change_id"] == change_id)
     entries, broken = o["entries"], o["breaks_reconciled"]
+    if fmt == 1:  # format 1 kept none of format 2's fields; its `undo_of`, when set, is the one change it undoes
+        undo_of = None if o["undo_of"] is None else _id(o["undo_of"])
+        undoes, diff, acked, kinds = (None if undo_of is None else (undo_of,)), None, None, None
+    else:
+        undoes = tuple(_id(i) for i in _list(o["undoes"]))
+        diff = tuple(_diff_of(d) for d in _list(o["diff"]))
+        acked = tuple(_acked_of(e) for e in _list(o["acknowledged_errors"]))
+        kinds = _kinds_of(o["account_kinds"])
     return PendingRecord(
         change_id=_id(o["change_id"]),
         at=_at(o["at"]),
@@ -721,7 +1032,7 @@ def _pending_of(o: dict[str, object], change_id: str) -> PendingRecord:
         op=_str(o["op"]),
         mutator=_str(o["mutator"]),
         files=tuple(_file_of(f) for f in _list(o["files"])),
-        entries=None if entries is None else tuple(_entry_of(e) for e in _list(entries)),
+        entries=None if entries is None else tuple(_entry_of(e, fmt) for e in _list(entries)),
         accounts=_strs(o["accounts"]),
         net_effect=tuple(_delta_of(d) for d in _list(o["net_effect"])),
         acknowledged=_strs(o["acknowledged"]),
@@ -730,30 +1041,41 @@ def _pending_of(o: dict[str, object], change_id: str) -> PendingRecord:
         preview_hash=_str(o["preview_hash"]),
         journal_tag=_str(o["journal_tag"]),
         seq=_seq(o["seq"]),
-        undo_of=None if o["undo_of"] is None else _id(o["undo_of"]),
         breaks_reconciled=None if broken is None else tuple(_broken_of(b) for b in _list(broken)),
+        undoes=undoes,
+        diff=diff,
+        acknowledged_errors=acked,
+        account_kinds=kinds,
     )
 
 
 def _outcome_of(o: dict[str, object], change_id: str) -> OutcomeRecord:
     status = _str(o["status"])
-    _check(o["format"] == FORMAT and o["kind"] == "outcome" and o["change_id"] == change_id and status in SETTLED)
+    _check(o["kind"] == "outcome" and o["change_id"] == change_id and status in SETTLED)
     code = _opt_str(o["code"])
     _check((status == "not_applied") == (code is not None))  # a "not applied" names its code; the others none
     return OutcomeRecord(_id(o["change_id"]), _at(o["at"]), cast("Settled", status), code)
 
 
-def decode_pending(data: bytes, change_id: str) -> PendingRecord | Unreadable:
-    """The pending record of `change_id` in `data`, or `Unreadable` (the module's docstring)."""
+def decode_pending(data: bytes, change_id: str) -> PendingRecord | Newer | Unreadable:
+    """The pending record of `change_id` in `data`, read by its format (S0256): format 1 or 2, `Newer` for a format
+    above `PENDING_FORMAT` with its envelope, or `Unreadable` (the module's docstring)."""
     try:
-        return _pending_of(_obj(_loaded(data), PENDING), change_id)
+        o, fmt = _format_of(_loaded(data))
+        if fmt > PENDING_FORMAT:
+            return _newer(o, "pending", change_id)
+        return _pending_of(_obj(o, PENDING_1 if fmt == 1 else PENDING_2), change_id, fmt)
     except _Bad:
         return Unreadable()
 
 
-def decode_outcome(data: bytes, change_id: str) -> OutcomeRecord | Unreadable:
-    """The outcome record of `change_id` in `data`, or `Unreadable` (the module's docstring)."""
+def decode_outcome(data: bytes, change_id: str) -> OutcomeRecord | Newer | Unreadable:
+    """The outcome record of `change_id` in `data`, read by its format: format 1, `Newer` for a format above
+    `OUTCOME_FORMAT` with its envelope (its status is not read), or `Unreadable` (the module's docstring)."""
     try:
-        return _outcome_of(_obj(_loaded(data), OUTCOME), change_id)
+        o, fmt = _format_of(_loaded(data))
+        if fmt > OUTCOME_FORMAT:
+            return _newer(o, "outcome", change_id)
+        return _outcome_of(_obj(o, OUTCOME), change_id)
     except _Bad:
         return Unreadable()

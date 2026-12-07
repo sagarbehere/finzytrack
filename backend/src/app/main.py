@@ -157,6 +157,7 @@ from app.workspaces.open_record import Refused
 from app.workspaces.open_workspace import OpenWorkspace
 from app.workspaces.probe import probe_workspace
 from app.workspaces.registry import WorkspaceRegistry
+from app.workspaces.settling import TrailSettler
 from app.workspaces.writes import WorkspacePreviews, WriteServices
 
 LOOPBACK = "127.0.0.1"
@@ -419,9 +420,10 @@ def build_user_container(args: Args, folder: AppFolder, log: EventSink, app_vers
     # S0238: each open's container applies a kept plan with its record in the activity trail (`app.workspaces.
     # applies`); no workspace carries a test-copy mark before M3 (`no_mark`): nothing is saved before S-W2's promotion
     changes = ChangeMemory()
+    trail = TrailFiles(folder)
     applies = WorkspaceApplies(
         services,
-        TrailFiles(folder),
+        trail,
         changes,
         args.app_local_data.resolve(),
         args.app_cache.resolve(),
@@ -446,6 +448,8 @@ def build_user_container(args: Args, folder: AppFolder, log: EventSink, app_vers
         app_cache=args.app_cache.resolve(),
         log=log,
         floors=floors,
+        # S0259 (BL-0423): each open settles the changes a crash left `unknown`, after recover-all, from their journal
+        settle=TrailSettler(trail, changes, clock, args.app_local_data.resolve()),
     )
     boot = Boot(
         target,

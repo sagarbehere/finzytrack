@@ -14,6 +14,7 @@ from __future__ import annotations
 
 import dataclasses
 import errno
+import json
 import os
 import random
 import threading
@@ -25,6 +26,7 @@ from typing import Any, Final, override
 import pytest
 
 import app.workspaces.applies as applies_module
+from app.domain.accounts import AccountKind
 from app.domain.errors import DomainError
 from app.platform.adapters.app_folder import AppFolder
 from app.platform.adapters.trail_files import TrailFiles
@@ -36,8 +38,11 @@ from app.platform.errors import ChangeNotSavedDetails, EngineStoppedDetails, Err
 from app.platform.plans import Binding, BrokenBalance, PlanCaller, PlanId, PreviewHash
 from app.platform.trail import (
     MAX_SEQ,
+    AckedError,
+    Newer,
     OutcomeRecord,
     PendingRecord,
+    RecordedDiff,
     RecordedFile,
     ReviewMarks,
     ScannedChange,
@@ -54,13 +59,15 @@ from app.workspaces.applies import (
     ChangeStatus,
     FileChange,
     Listed,
+    Summary,
     WorkspaceApplies,
     listed_of,
     no_mark,
     settled_of,
 )
+from app.workspaces.diff import hunks
 from app.workspaces.open_record import OpenedLedger
-from app.workspaces.writes import CopyMark, Guard, Previewed, submit_preview
+from app.workspaces.writes import CopyMark, Guard, Kinds, Previewed, submit_preview
 from tests.platform.fake_job_engine import BLOCK, Gated
 from tests.platform.test_rebuild_job import loaded
 from tests.platform.test_trail import pending
@@ -178,7 +185,9 @@ class FakeTrail:
             raise TrailUnavailableError("EACCES")
         return ReviewMarks((*reviewed, *change_ids), ())
 
-    def _read(self, change_id: str) -> tuple[PendingRecord | Unreadable | None, OutcomeRecord | Unreadable | None]:
+    def _read(
+        self, change_id: str
+    ) -> tuple[PendingRecord | Newer | Unreadable | None, OutcomeRecord | Newer | Unreadable | None]:
         read = self.read(W1, change_id)
         return read.pending, read.outcome
 
@@ -231,10 +240,16 @@ class ApplyRig(Rig):
         return self.answer(**fields)
 
     def propose(
-        self, answer: dict[str, object] | None = None, binding: Binding = BINDING, guard: Guard | None = None
+        self,
+        answer: dict[str, object] | None = None,
+        binding: Binding = BINDING,
+        guard: Guard | None = None,
+        kinds: Kinds | None = None,
     ) -> Previewed:
         self.engine.scripted["preview"].append(answer if answer is not None else self.answer_v3())
-        ticket = submit_preview(self.services, self.target, self.generation, MUTATOR, {"edits": []}, binding, guard)
+        ticket = submit_preview(
+            self.services, self.target, self.generation, MUTATOR, {"edits": []}, binding, guard, kinds
+        )
         assert isinstance(ticket, JobTicket)
         out = ticket.wait(DEADLINE)
         assert out is not None
@@ -379,13 +394,41 @@ def test_a_save_the_disk_refused_is_recorded_not_applied_with_its_code(rig: Appl
     assert rig.saves() == 1
 
 
-def test_a_journal_left_open_is_recorded_unknown(rig: ApplyRig) -> None:
+def test_a_journal_left_open_is_unknown_with_no_outcome_record(rig: ApplyRig) -> None:
+    """S0259 (BL-0423, S0244's F-C): an `unknown` ending writes no outcome record (a record is created once, so one
+    saying `unknown` could never be settled at the next open); the session's memory tells `unknown`, and on disk the
+    pending record alone reads `unknown` until the next open settles it."""
     p = rig.propose()
     rig.engine.scripted["save"].append({**SAVED, "outcome": "not_saved", "reason": "io_error", "open_journal": True})
     out = rig.apply(p)
     assert code(out) == ErrorCode.WRITES_PAUSED
-    ((_, outcome),) = rig.trail.outcomes.items()
-    assert (outcome.status, outcome.code) == ("unknown", None)
+    assert rig.trail.outcomes == {}
+    ((cid, _),) = rig.trail.pending.items()
+    assert known(rig.applies, cid).status == "unknown"
+    assert rig.apply(p) == Applied(cid, "unknown")  # a repeat answers it too, never "not applied"
+
+
+def test_an_outcome_the_save_could_not_tell_is_unknown_with_no_outcome_record(
+    rig: ApplyRig, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """S0259 (F-C): `CHANGE_OUTCOME_UNKNOWN` (the engine died past its gate and no engine read the disk) writes no
+    outcome record; after a restart the pending record alone reads `unknown`."""
+    p = rig.propose()
+
+    def cannot_tell(*_a: Any, **_k: Any) -> Any:
+        def work(_ctx: Any) -> WorkResult:
+            return WorkResult(NotDone(error(ErrorCode.CHANGE_OUTCOME_UNKNOWN)), ran_user_code=False)
+
+        return work
+
+    monkeypatch.setattr(applies_module, "save_work", cannot_tell)
+    out = rig.apply(p)
+    assert code(out) == ErrorCode.CHANGE_OUTCOME_UNKNOWN
+    assert rig.trail.outcomes == {}
+    ((cid, _),) = rig.trail.pending.items()
+    assert known(rig.applies, cid).status == "unknown"
+    restarted = WorkspaceApplies(rig.services, rig.trail, ChangeMemory(), tmp_path / "app", tmp_path / "cache")
+    assert known(restarted, cid).status == "unknown"
 
 
 @pytest.mark.parametrize(
@@ -792,8 +835,8 @@ def test_a_save_that_raises_after_the_pending_record_is_unknown(rig: ApplyRig, m
     monkeypatch.setattr(applies_module, "save_work", raising)
     out = rig.apply(p)
     assert code(out) == ErrorCode.INTERNAL
-    ((cid, outcome),) = rig.trail.outcomes.items()
-    assert (outcome.status, outcome.code) == ("unknown", None)
+    assert rig.trail.outcomes == {}  # S0259 (F-C): an `unknown` ending writes no outcome record
+    ((cid, _),) = rig.trail.pending.items()
     assert known(rig.applies, cid).status == "unknown"
 
 
@@ -940,7 +983,7 @@ def test_a_listed_change_keeps_what_activity_shows_and_finds_it_by() -> None:
     assert isinstance(row, Listed)
     assert (row.change_id, row.status, row.seq, row.marker, row.summary.at) == (CID, "applied", REC.seq, True, REC.at)
     s = row.summary
-    assert s is not None
+    assert isinstance(s, Summary)
     assert (s.proposer, s.applier, s.reason, s.summary) == (REC.proposer, REC.applier, REC.reason, REC.summary)
     assert s.accounts == REC.accounts
     assert s.net_effect == REC.net_effect
@@ -953,6 +996,7 @@ def test_a_listed_change_keeps_what_activity_shows_and_finds_it_by() -> None:
         ScannedChange(CID, pending(change_id=CID, breaks_reconciled=None, entries=None), None, False), None
     )
     assert isinstance(unchecked, Listed)
+    assert isinstance(unchecked.summary, Summary)
     assert (unchecked.summary.breaks, unchecked.summary.entries, unchecked.summary.names_entry) == (None, None, None)
     assert unchecked.summary.broken == ()
 
@@ -988,9 +1032,11 @@ def test_an_empty_trail_lists_nothing(rig: ApplyRig) -> None:
 def test_whether_a_change_names_the_entry_asked_for_is_told_while_it_is_read(entry: str, names: bool) -> None:
     row = listed_of(ScannedChange(CID, REC, None, False), None, entry)
     assert isinstance(row, Listed)
+    assert isinstance(row.summary, Summary)
     assert row.summary.names_entry is names
     unlisted = listed_of(ScannedChange(CID, pending(change_id=CID, entries=None), None, False), None, entry)
     assert isinstance(unlisted, Listed)
+    assert isinstance(unlisted.summary, Summary)
     assert unlisted.summary.names_entry is False  # a record that lists no entry names none
 
 
@@ -2103,3 +2149,148 @@ def test_four_marks_at_once_leave_every_record_as_it_was_and_mark_every_change(r
     after = {p.name: (p.read_bytes(), p.stat().st_ino) for p in folder.iterdir()}
     assert {n: after[n] for n in before} == before
     assert set(after) - set(before) == {f"{i}.reviewed" for i in ids}
+
+
+# -- S0256 (S-U2 U2-1, T1): the record's format 2, and a record of a newer format in every reader -------------------
+
+
+def test_an_apply_records_format_2_with_the_proposals_diff_the_errors_saved_anyway_and_the_kinds(rig: ApplyRig) -> None:
+    """The pending record holds what the proposal showed (B.2 item 6): per file its hunks, each new error the user
+    saved anyway with its texts, each account's kind from the mirror the propose read, the entries as added, and no
+    undo. It is written as format 2."""
+    seen: list[tuple[str, ...]] = []
+
+    def kinds(names: tuple[str, ...]) -> tuple[tuple[str, AccountKind], ...]:
+        seen.append(names)
+        return (("Assets:Cash", "Assets"),)
+
+    p = rig.propose(rig.answer_v3(new_errors=(KEY_A,)), kinds=kinds)
+    rig.script_saved()
+    out = rig.apply(p, applier=WINDOW, acks=frozenset({KEY_A}))
+    assert isinstance(out, Applied), out
+    record = rig.trail.pending[out.change_id]
+    assert seen == [("Assets:Cash",)]  # the net effect's accounts (and the broken balances', none here)
+    assert record.diff == (RecordedDiff(str(rig.main), tuple(hunks(rig.after, (SPLICE,)))),)
+    assert record.diff is not None
+    assert record.diff[0].hunks[0].startswith("@@ ")
+    assert '+2026-01-02 note Assets:Cash "s0117"\n' in record.diff[0].hunks[0]
+    assert record.acknowledged_errors == (AckedError(KEY_A, "ValidationError", "m", None, None),)
+    assert record.account_kinds == (("Assets:Cash", "Assets"),)
+    assert record.undoes == ()
+    assert record.entries is not None
+    assert [(e.change, e.old) for e in record.entries] == [("added", None)]
+    assert json.loads(encode_pending(record))["format"] == 2
+
+
+def test_a_plan_made_without_kinds_records_none_known(rig: ApplyRig) -> None:
+    """A plan made with no kinds' lookup (the confirm's tools, S0117) keeps an empty map: every line's kind null."""
+    p = rig.propose()
+    rig.script_saved()
+    out = rig.apply(p)
+    assert isinstance(out, Applied), out
+    record = rig.trail.pending[out.change_id]
+    assert (record.account_kinds, record.acknowledged_errors) == ((), ())
+
+
+def test_a_kinds_lookup_that_refuses_keeps_no_plan(rig: ApplyRig) -> None:
+    """Fail closed (INV-22): a mirror that cannot be read refuses the propose, never a plan that says "no kind"."""
+    rig.engine.scripted["preview"].append(rig.answer_v3())
+    refused = error(ErrorCode.INTERNAL)  # any refusal the lookup answers
+    ticket = submit_preview(
+        rig.services, rig.target, rig.generation, MUTATOR, {"edits": []}, BINDING, None, lambda _n: refused
+    )
+    assert isinstance(ticket, JobTicket)
+    out = ticket.wait(DEADLINE)
+    assert out is not None
+    assert getattr(getattr(out, "value", None), "error", None) == refused
+
+
+NEWER_ID = uuid_like(95)
+
+
+def newer_change(seq: int = 70, outcome: object = None) -> ScannedChange:
+    return ScannedChange(NEWER_ID, Newer(3, AT, seq), outcome, False)  # pyright: ignore[reportArgumentType]
+
+
+def test_numbering_counts_the_place_a_newer_record_holds(rig: ApplyRig) -> None:
+    """The brief's question (a downgrade after format 3): a newer record's `seq` is its envelope's, and numbering
+    counts it, so no place is given twice. Must not pass: the next change numbered 6 (beside GOOD's 5)."""
+    trail = scanning(rig, GOOD, newer_change(70))
+    applies = dataclasses.replace(rig.applies, trail=trail)
+    p = rig.propose()
+    rig.script_saved()
+    got = applies.apply(W1, rig.ledger, p.plan_id, p.preview_hash, frozenset(), WINDOW)
+    assert isinstance(got, Applied), got
+    assert trail.pending[got.change_id].seq == 71
+
+
+def test_a_newer_record_is_listed_by_its_time_and_place_never_damaged(rig: ApplyRig) -> None:
+    """Must not pass: `TRAIL_RECORDS_DAMAGED` (or a list around it) for a trail with a newer record."""
+    applies = dataclasses.replace(rig.applies, trail=scanning(rig, GOOD, newer_change(70)))
+    rows = applies.listed(W1)
+    assert isinstance(rows, tuple), rows
+    newer = next(r for r in rows if r.change_id == NEWER_ID)
+    assert (newer.seq, newer.summary, newer.newer, newer.status) == (70, Newer(3, AT, 70), True, "unknown")
+    good = next(r for r in rows if r.change_id == GOOD.change_id)
+    assert (isinstance(good.summary, Summary), good.newer) == (True, False)
+
+
+def test_a_readable_record_beside_a_newer_outcome_is_listed_whole_and_unknown() -> None:
+    """A newer outcome's status is not read: the change is `unknown` ("cannot tell"), never a guessed status."""
+    row = listed_of(ScannedChange(CID, REC, Newer(2, AT, None), False), None)
+    assert isinstance(row, Listed)
+    assert isinstance(row.summary, Summary)
+    assert (row.status, row.newer) == ("unknown", True)
+
+
+def test_get_of_a_newer_change_says_newer_with_no_record(rig: ApplyRig) -> None:
+    class Later(FakeTrail):
+        @override
+        def read(self, workspace: str, change_id: str) -> TrailRead:
+            if change_id == NEWER_ID:
+                return TrailRead(Newer(3, AT, 70), OutcomeRecord(NEWER_ID, AT, "applied", None))
+            return super().read(workspace, change_id)
+
+    applies = dataclasses.replace(rig.applies, trail=Later(rig))
+    got = known(applies, NEWER_ID)
+    assert (got.status, got.record, got.newer) == ("applied", None, True)
+    assert known(applies, NEWER_ID).newer is True
+    p = rig.propose()
+    rig.script_saved()
+    mine = rig.apply(p)
+    assert isinstance(mine, Applied)
+    assert known(rig.applies, mine.change_id).newer is False
+
+
+def test_a_trail_with_a_newer_change_is_still_trimmed_around_it(rig: ApplyRig) -> None:
+    """The trim's damage rule: a newer change is read whole and never trimmed; the changes past the bound around it
+    still go (must not pass: nothing trimmed, or the newer change trimmed)."""
+    old = ScannedChange(uuid_like(80), pending(change_id=uuid_like(80), seq=1, journal_tag="s0-job1"), None, False)
+    trail = scanning(rig, old, newer_change(2), GOOD)
+    applies = dataclasses.replace(rig.applies, trail=trail, trail_policy=TrailPolicy(max_changes=1))
+    p = rig.propose()
+    rig.script_saved()
+    got = applies.apply(W1, rig.ledger, p.plan_id, p.preview_hash, frozenset(), WINDOW)
+    assert isinstance(got, Applied), got
+    assert [ids for ids, _ in trail.trims] == [(uuid_like(80),)]
+
+
+def test_the_kinds_are_asked_for_a_broken_balances_account_outside_the_net_effect_too(rig: ApplyRig) -> None:
+    """S0256 round 1 (verifier F1): a balance asserted on a parent (`Liabilities`) breaks while the net effect names
+    only its child: the kinds are asked for the parent too, and the record keeps its kind (the window's balance
+    sentence reads it). Must not pass: the kinds asked for the net effect's accounts alone."""
+    broken = BrokenBalance(KEY_A, "Liabilities", "2024-01-10", "USD", "-14.50", "-19.00", "-4.50")
+    seen: list[tuple[str, ...]] = []
+
+    def kinds(names: tuple[str, ...]) -> tuple[tuple[str, AccountKind], ...]:
+        seen.append(names)
+        return (("Assets:Cash", "Assets"), ("Liabilities", "Liabilities"))
+
+    p = rig.propose(rig.answer_v3(new_errors=(KEY_A,)), guard=lambda _errors: (broken,), kinds=kinds)
+    rig.script_saved()
+    out = rig.apply(p, applier=WINDOW, acks=frozenset({KEY_A}))
+    assert isinstance(out, Applied), out
+    assert seen == [("Assets:Cash", "Liabilities")]
+    record = rig.trail.pending[out.change_id]
+    assert record.kind_of("Liabilities") == "Liabilities"
+    assert record.breaks_reconciled == (broken,)

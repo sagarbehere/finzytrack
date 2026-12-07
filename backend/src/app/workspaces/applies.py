@@ -30,18 +30,21 @@
 **The outcome recorded** (`settled_of`; the outcome is exact, IMP-0078): `Saved` is `applied`; a save that cannot tell
 (`CHANGE_OUTCOME_UNKNOWN`), a journal left open (`WRITES_PAUSED {unfinished_save}`: recovery decides), an exception or a
 value of another kind after the pending record are `unknown`; every other `NotDone` (each of them said "not saved" by
-its own rule: engine-jobs §11) is `not_applied` with its code.
+its own rule: engine-jobs §11) is `not_applied` with its code. An `unknown` ending is told by this session's memory
+and **writes no outcome record** (S0259, BL-0423; S0244's F-C): the pending record alone reads `unknown`, and the next
+open of the workspace settles it from the save's own journal entry (`app.workspaces.settling`).
 
 **The status** (`WorkspaceApplies.status`, `changes.get`), memory read first, then the trail: the outcome record's; this
 session's ended change's (an outcome record that could not be written); a pending record while the job is in this
-session's memory: `pending`; a pending record otherwise (an earlier run that ended without its outcome, or a record
-that cannot be read): `unknown` (INV-22; BL-0423 settles it at open, before S-W2); no record while queued: `queued`;
-no record and this session ended it with nothing saved (refused before its pending record): `not_applied` with its
-code; no record and not issued here this session (another workspace's id, an earlier run's whose records are gone or
-were never written, a folder moved to another machine): `CHANGE_NOT_FOUND`, never "not applied" (S0238 round 1, F2:
-"no record" proves "not saved" only for an id this session issued here). A record that is there but cannot be read
-(or a folder that cannot be opened) is `unknown`, never "no record" (round 1, V1; `trail_files`). The trim keeps
-this rule: a trimmed change is "not found", never "not applied" (below).
+session's memory: `pending`; a pending record otherwise (an earlier run that ended without its outcome, or a record that
+cannot be read): `unknown` (INV-22; settled at the next open when the save's journal entry proves its outcome, S0259,
+`app.workspaces.settling`); no record while queued: `queued`; no record and this session ended it with nothing saved
+(refused before its pending record): `not_applied` with its code; no record and not issued here this session (another
+workspace's id, an earlier run's whose records are gone or were never written, a folder moved to another machine):
+`CHANGE_NOT_FOUND`, never "not applied" (S0238 round 1, F2: "no record" proves "not saved" only for an id this session
+issued here). A record that is there but cannot be read (or a folder that cannot be opened) is `unknown`, never "no
+record" (round 1, V1; `trail_files`). The trim keeps this rule: a trimmed change is "not found", never "not applied"
+(below).
 
 **The list** (`WorkspaceApplies.listed`, `changes.list`; S0240, BL-0409): every change the trail's scan finds, each
 read with this session's memory and given its status by the same rule (`_status_of`, so `changes.list` and
@@ -68,6 +71,17 @@ never one of this session (its save's record name carries `WriteServices.session
 `not_applied` (round 2, R2-2) is never said of a saved change; a trail not read whole is not trimmed. The trim is
 housekeeping: one that cannot run is logged (`trail.not_trimmed`) and the save goes on. A numbering read that
 refuses trims nothing. Stated: within one session the trail may pass the bound by that session's own changes.
+
+**A record of a newer format** (S0256, S-U2 T1; `trail.Newer`): numbering counts the place its envelope holds, so
+no place is given twice after a downgrade; the list answers a newer pending record as a change by its time and place
+alone (`Listed.summary` is the `Newer`) and a newer outcome beside a readable pending record as that change, `unknown`
+(its status is not read), both `newer`; `changes.get` says `newer`; the trim reads it whole and never deletes it, and
+the set-aside never moves it (`trail.damaged`).
+
+**The record written** (S0256): format 2, with the plan's hunks per file (`diff.hunks`), the new errors saved anyway
+with their texts (`WritePlan.new_errors`), the accounts' kinds the propose read (`WritePlan.account_kinds`), the
+entries as added and no undo (S-W2 names them); a hunk that cannot be made raises before the record, so the apply is
+`TRAIL_UNAVAILABLE` and nothing is saved.
 
 **The way out** (`WorkspaceApplies.set_aside`, `changes.set_aside_damaged`; S0240 round 3; round 4, the owner's
 "Move only damaged records (Recommended)"): the damaged records only, read again at the move, are moved out of the
@@ -103,6 +117,7 @@ from datetime import datetime
 from pathlib import Path
 from typing import Final, Literal
 
+from app.domain.accounts import AccountKind
 from app.domain.errors import DomainError
 from app.platform.engine import PreviewDelta
 from app.platform.engine_jobs.rebuild import rebuild_submitter
@@ -113,12 +128,16 @@ from app.platform.observability.events import TRAIL_NOT_TRIMMED, TRAIL_NOT_WRITT
 from app.platform.plans import PlanCaller, WritePlan
 from app.platform.trail import (
     MAX_SEQ,
+    AckedError,
+    Newer,
     OutcomeRecord,
     PendingRecord,
+    RecordedDiff,
     RecordedFile,
     ReviewMarks,
     ScannedChange,
     Settled,
+    TrailEntry,
     TrailPolicy,
     TrailRead,
     TrailStore,
@@ -127,11 +146,13 @@ from app.platform.trail import (
     Unreadable,
     accounts_of,
     damaged,
+    is_newer,
     is_passing,
     set_aside_names,
     trim_facts,
     trimmed,
 )
+from app.workspaces.diff import hunks
 from app.workspaces.open_record import OpenedLedger
 from app.workspaces.writes import (
     CopyMark,
@@ -151,6 +172,7 @@ __all__ = [
     "ChangeStatus",
     "FileChange",
     "Listed",
+    "Phase",
     "Status",
     "Summary",
     "WorkspaceApplies",
@@ -187,13 +209,15 @@ class Applied:
 
 @dataclass(frozen=True, slots=True)
 class ChangeStatus:
-    """`changes.get`'s answer: the status, the code that said "not applied" (else None), and the pending record when
-    there is one that can be read."""
+    """`changes.get`'s answer: the status, the code that said "not applied" (else None), the pending record when
+    there is one that can be read, and whether a record of it was written by a newer Finzytrack (S0256: its record is
+    then None when it is the pending one, and a newer outcome's status is not read)."""
 
     change_id: str
     status: Status
     code: str | None
     record: PendingRecord | None
+    newer: bool = False
 
 
 @dataclass(frozen=True, slots=True)
@@ -212,7 +236,7 @@ class Summary:
     plan was not checked), how many entries it added (None: its operation lists none), whether one of its entries has
     the key digest or content hash the list was asked for (`names_entry`; None when none was asked: S0240 round 1, V3,
     no entry's digests are held otherwise), and each file's hashes (the sha chain of the outside rows). No splice and
-    no entry is kept."""
+    no entry is kept. `kinds`: the accounts' kinds the record holds (S0256; None: a format-1 record keeps none)."""
 
     at: datetime
     proposer: PlanCaller
@@ -227,20 +251,24 @@ class Summary:
     files: tuple[FileChange, ...]
     broken: tuple[str, ...] = ()
     """The accounts of the reconciled balances it breaks, each once (S0251: the net effect's order puts them first)."""
+    kinds: tuple[tuple[str, AccountKind], ...] | None = None
 
 
 @dataclass(frozen=True, slots=True)
 class Listed:
     """One change of the trail as `changes.list` reads it, every record of it read: its status by the module's rule
     (and the code that said "not applied"), its place in the trail (`seq`), its review marker
-    (`ScannedChange.reviewed`) and its summary (its time is `summary.at`)."""
+    (`ScannedChange.reviewed`) and its summary (its time is `summary.at`); `Newer` in place of the summary when its
+    pending record was written by a newer Finzytrack (S0256: only its time and place are read). `newer`: a record of it
+    is newer (the pending one, or its outcome beside a pending record this build reads)."""
 
     change_id: str
     status: Status
     code: str | None
     seq: int
     marker: bool | None
-    summary: Summary
+    summary: Summary | Newer
+    newer: bool = False
 
 
 def _summary(r: PendingRecord, entry: str | None) -> Summary:
@@ -258,6 +286,7 @@ def _summary(r: PendingRecord, entry: str | None) -> Summary:
         names_entry=names,
         files=tuple(FileChange(f.path, f.pre_sha, f.post_sha) for f in r.files),
         broken=tuple(dict.fromkeys(b.account for b in r.breaks_reconciled or ())),
+        kinds=r.account_kinds,
     )
 
 
@@ -268,17 +297,19 @@ def listed_of(
     when one is asked for. `Unreadable(passing=True)` when a record of it failed to read for a passing reason, else
     `Unreadable()` when it is `damaged` (S0240 round 2, the owner's "Fail closed": the list is refused, never answered
     around it; round 3: whatever its job's phase, since the writes are atomic; round 4, V4-1: a passing error is told
-    apart). None when neither record is there any more."""
+    apart). A pending record of a newer format is listed by its time and place alone (S0256; `Listed`). None when
+    neither record is there any more."""
     if is_passing(c.pending) or is_passing(c.outcome):
         return Unreadable(passing=True)
     if damaged(c):
         return Unreadable()
-    if not isinstance(c.pending, PendingRecord):
+    if not isinstance(c.pending, PendingRecord | Newer):
         return None
     known = _status_of(c.change_id, seen, TrailRead(c.pending, c.outcome))
-    if known is None:  # pragma: no cover (a pending record is there: `_status_of` always answers)
+    if known is None or c.pending.seq is None:  # pragma: no cover (a pending record answers; a newer one has its seq)
         return Unreadable()
-    return Listed(c.change_id, known.status, known.code, c.pending.seq, c.reviewed, _summary(c.pending, entry))
+    summary = c.pending if isinstance(c.pending, Newer) else _summary(c.pending, entry)
+    return Listed(c.change_id, known.status, known.code, c.pending.seq, c.reviewed, summary, is_newer(c))
 
 
 @dataclass(slots=True)
@@ -298,6 +329,7 @@ class ChangeMemory:
         self._ended: list[tuple[str, str]] = []
         self._max_ended = max_ended
         self._seqs: dict[str, int] = {}
+        self._unsettled: dict[str, None] = {}
         self._numbering = threading.Lock()
         self._records = threading.Lock()
 
@@ -320,6 +352,21 @@ class ChangeMemory:
                 while len(self._seqs) > MAX_SEQS:
                     self._seqs.pop(next(iter(self._seqs)))
             return n
+
+    def stop_settling(self, workspace: str) -> None:
+        """Settling at open met an engine failure in this workspace (S0259 round 1, F1): the open job ended with it,
+        so the workspace's next opens this session settle nothing and open (`settles`). At most `MAX_SEQS`
+        workspaces are remembered; one forgotten is asked again."""
+        with self._lock:
+            self._unsettled.pop(workspace, None)
+            self._unsettled[workspace] = None
+            while len(self._unsettled) > MAX_SEQS:
+                self._unsettled.pop(next(iter(self._unsettled)))
+
+    def settles(self, workspace: str) -> bool:
+        """Whether an open of the workspace may settle its trail this session (`stop_settling`)."""
+        with self._lock:
+            return workspace not in self._unsettled
 
     def queued(self, workspace: str, change_id: str) -> None:
         with self._lock:
@@ -665,6 +712,7 @@ def _pending(
     seq: int,
 ) -> PendingRecord:
     b = plan.binding
+    texts = {e.key: e for e in plan.new_errors}
     return PendingRecord(
         change_id=change_id,
         at=services.clock.now(),
@@ -677,7 +725,7 @@ def _pending(
         op=b.op,
         mutator=plan.mutator,
         files=tuple(RecordedFile(f.path, f.pre, f.post, f.splices) for f in plan.files),
-        entries=b.entries,
+        entries=None if b.entries is None else tuple(TrailEntry.added(e) for e in b.entries),
         accounts=accounts_of(b.entries, b.net_effect),
         net_effect=b.net_effect,
         acknowledged=tuple(sorted(acknowledged)),
@@ -687,6 +735,14 @@ def _pending(
         journal_tag=journal_tag,
         seq=seq,
         breaks_reconciled=b.breaks_reconciled,
+        undoes=(),  # S-W2's undo names the changes it undoes
+        diff=tuple(RecordedDiff(f.path, tuple(hunks(f.text, f.splices))) for f in plan.files),
+        acknowledged_errors=tuple(
+            AckedError(k, texts[k].type, texts[k].message, texts[k].account, texts[k].date)
+            for k in sorted(acknowledged)
+            if k in texts
+        ),
+        account_kinds=plan.account_kinds,
     )
 
 
@@ -715,6 +771,8 @@ def _highest_seq(trail: TrailStore, key: str, trim: Callable[[tuple[TrimFacts, .
     def seq_of(c: ScannedChange) -> tuple[int | Unreadable, TrimFacts]:
         if isinstance(c.pending, Unreadable):
             return c.pending, trim_facts(c)
+        if isinstance(c.pending, Newer):  # S0256: a newer record holds its place (its envelope's `seq`)
+            return (c.pending.seq or 0), trim_facts(c)
         return (c.pending.seq if isinstance(c.pending, PendingRecord) else 0), trim_facts(c)
 
     read = trail.scan(key, seq_of)
@@ -765,8 +823,12 @@ def _settle(
     services: WriteServices,
 ) -> None:
     """The outcome, in memory first (so `changes.get` tells it even when the record cannot be written), then on disk
-    (atomic: a list meanwhile reads no outcome and the memory's, S0240 round 3, F2)."""
+    (atomic: a list meanwhile reads no outcome and the memory's, S0240 round 3, F2). An `unknown` ending writes no
+    record (S0259, BL-0423, S0244's F-C): a record is created once, so an `unknown` one could never be settled; the
+    pending record alone reads `unknown` until the next open settles it (`app.workspaces.settling`)."""
     memory.end(key, change_id, status, code)
+    if status == "unknown":
+        return
     try:
         with memory.records():
             trail.write_outcome(key, OutcomeRecord(change_id, services.clock.now(), status, code))
@@ -778,14 +840,15 @@ def _status_of(
     change_id: str, seen: tuple[Phase, Settled | None, str | None] | None, read: TrailRead
 ) -> ChangeStatus | None:
     record = read.pending if isinstance(read.pending, PendingRecord) else None
+    newer = is_newer(read)  # S0256: a newer outcome's status is not read, so it falls to "a record is there"
     if isinstance(read.outcome, OutcomeRecord):
-        return ChangeStatus(change_id, read.outcome.status, read.outcome.code, record)
+        return ChangeStatus(change_id, read.outcome.status, read.outcome.code, record, newer)
     if seen is not None and seen[0] == "ended" and seen[1] is not None:
-        return ChangeStatus(change_id, seen[1], seen[2], record)
+        return ChangeStatus(change_id, seen[1], seen[2], record, newer)
     if seen is not None and seen[0] == "pending":
-        return ChangeStatus(change_id, "pending", None, record)
+        return ChangeStatus(change_id, "pending", None, record, newer)
     if read.pending is not None or read.outcome is not None:  # a record (or one that cannot be read) is there
-        return ChangeStatus(change_id, "pending" if seen is not None else "unknown", None, record)
+        return ChangeStatus(change_id, "pending" if seen is not None else "unknown", None, record, newer)
     if seen is not None:
         return ChangeStatus(change_id, "queued", None, None)
     return None  # neither issued here this session nor recorded: not found (never "not saved", S0238 round 1, F2)

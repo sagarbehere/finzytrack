@@ -106,6 +106,21 @@ def send(
     headers: Sequence[tuple[bytes, bytes]] = (),
 ) -> Exchange:
     """One raw ASGI request: exactly the headers given (no client adds a `Host` or a length on its own)."""
+    return asyncio.run(exchanged(app, method, path, host=host, tokens=tokens, chunks=chunks, headers=headers))
+
+
+async def exchanged(
+    app: FastAPI,
+    method: str,
+    path: str,
+    *,
+    host: str | None = HOST,
+    tokens: Sequence[str] = (TOKEN,),
+    chunks: Sequence[bytes] = (b"",),
+    headers: Sequence[tuple[bytes, bytes]] = (),
+    body_after: asyncio.Event | None = None,
+) -> Exchange:
+    """`send` inside a running loop; `body_after`: the body arrives only once it is set (a client still sending)."""
     scope: dict[str, Any] = {
         "type": "http",
         "asgi": {"version": "3.0", "spec_version": "2.3"},
@@ -127,6 +142,8 @@ def send(
     async def receive() -> dict[str, Any]:
         nonlocal received
         received += 1
+        if body_after is not None:
+            await body_after.wait()
         if pending:
             chunk = pending.pop(0)
             return {"type": "http.request", "body": chunk, "more_body": bool(pending)}
@@ -136,7 +153,7 @@ def send(
     async def sink(message: MutableMapping[str, Any]) -> None:
         messages.append(dict(message))
 
-    asyncio.run(app(scope, receive, sink))
+    await app(scope, receive, sink)
     start = next(m for m in messages if m["type"] == "http.response.start")
     raw = b"".join(m.get("body", b"") for m in messages if m["type"] == "http.response.body")
     try:
@@ -534,7 +551,10 @@ def test_S0248_a_call_that_is_not_signed_as_ours_is_refused_and_nothing_runs(cas
     assert answer.status == 403
     assert answer.body["error"]["code"] == "CALLER_NOT_ALLOWED"
     assert factory.calls == 0
-    assert call(app, nonce, challenge, PING).status == 200  # the challenge was not used up by the refusal
+    # S0260: a call that names its challenge with its own nonce uses it up at its headers, before the body, so a
+    # wrong signature after the body has burned it; every other refusal leaves it for its own call
+    used = case in {"another key", "a changed body"}
+    assert call(app, nonce, challenge, PING).status == (403 if used else 200)
 
 
 def test_S0248_a_call_is_never_replayed() -> None:
@@ -547,6 +567,117 @@ def test_S0248_a_call_is_never_replayed() -> None:
     again = call(app, nonce, challenge, PING)
     assert again.status == 403
     assert factory.calls == 1
+
+
+# -- S0260 (BL-0425, the security red team's F1 of S0248's fresh round): a call's challenge is checked at its headers,
+# so a caller without the token never makes the app read and hold a body (INV-10) -------------------------------------
+
+FLOOD = b"x" * MAX_BODY_BYTES  # the largest body the gate would read
+
+
+def signed_call_headers(nonce: str, challenge: str, body: bytes) -> list[tuple[bytes, bytes]]:
+    return [(k.lower().encode(), v.encode()) for k, v in call_headers(AGENT.encode(), nonce, challenge, body).items()]
+
+
+@pytest.mark.error_code("CALLER_NOT_ALLOWED")
+@pytest.mark.parametrize("framing", ["declared", "chunked"])
+@pytest.mark.parametrize("case", ["never issued", "issued for another nonce", "used before"])
+def test_S0260_a_call_whose_challenge_is_not_live_for_its_nonce_is_refused_before_its_body(
+    case: str, framing: str
+) -> None:
+    """The red team's body flood, one connection of it: a call's headers that name a challenge the app did not issue
+    for this nonce, or used already, followed by a 1 MiB body. The gate answers at the headers and never asks for the
+    body; a body the caller already sent is never read (`received == 0`)."""
+    factory = Counting()
+    app = product(factory)
+    hi, nonce = hello(app)
+    challenge = challenge_of(hi, nonce)
+    assert challenge is not None
+    match case:
+        case "never issued":
+            named, named_nonce = new_nonce(), nonce
+        case "issued for another nonce":
+            named, named_nonce = challenge, new_nonce()
+        case _:
+            assert call(app, nonce, challenge, PING).status == 200
+            named, named_nonce = challenge, nonce
+    length = (b"content-length", str(len(FLOOD)).encode())
+    framed = length if framing == "declared" else (b"transfer-encoding", b"chunked")
+    headers = (*signed_call_headers(named_nonce, named, FLOOD), framed)
+    answer = send(app, "POST", "/mcp", tokens=(), chunks=(FLOOD[:65536], FLOOD[65536:]), headers=headers)
+    assert answer.status == 403
+    assert answer.body["error"]["code"] == "CALLER_NOT_ALLOWED"
+    assert answer.received == 0
+    assert answer.closes()
+    if case == "issued for another nonce":  # left for its own call
+        assert call(app, nonce, challenge, PING).status == 200
+        assert factory.calls == 1
+    else:
+        assert factory.calls == (1 if case == "used before" else 0)
+
+
+@pytest.mark.error_code("CALLER_NOT_ALLOWED")
+def test_S0260_two_calls_that_name_one_challenge_admit_one_and_the_other_reads_nothing() -> None:
+    """A challenge checked at the headers, then raced by a second use: the first call is still sending its body
+    when a second names the same challenge. The challenge was used at the first call's headers, so the second is
+    refused before its body, and the first goes on."""
+    factory = Counting()
+    app = product(factory)
+    hi, nonce = hello(app)
+    challenge = challenge_of(hi, nonce)
+    assert challenge is not None
+    headers = signed_call_headers(nonce, challenge, PING)
+
+    async def race() -> tuple[Exchange, Exchange]:
+        arrives = asyncio.Event()
+        first = asyncio.create_task(
+            exchanged(app, "POST", "/mcp", tokens=(), chunks=(PING,), headers=headers, body_after=arrives)
+        )
+        for _ in range(20):  # let the first call reach its body's read
+            await asyncio.sleep(0)
+        second = await exchanged(app, "POST", "/mcp", tokens=(), chunks=(PING,), headers=headers)
+        arrives.set()
+        return await first, second
+
+    first, second = asyncio.run(race())
+    assert first.status == 200
+    assert second.status == 403
+    assert second.body["error"]["code"] == "CALLER_NOT_ALLOWED"
+    assert second.received == 0
+    assert factory.calls == 1
+
+
+def test_S0260_a_claim_is_only_a_calls() -> None:
+    """`Callers.claim` asked about a hello's headers, or a call's with a header too many, claims nothing."""
+    callers = Callers.loopback(PORT, TOKEN, AGENT)
+    nonce = new_nonce()
+    challenge = callers.challenges.issue(nonce)
+    named = signed_call_headers(nonce, challenge, PING)
+    hello_named = [(k.lower().encode(), v.encode()) for k, v in hello_headers(AGENT.encode(), nonce).items()]
+    assert callers.claim(hello_named) is None
+    assert callers.claim([(b"x-ft-agent-step", b"hello"), *named[1:]]) is None
+    assert callers.claim([h for h in named if h[0] != b"x-ft-agent-challenge"]) is None
+    assert len(callers.challenges) == 1  # neither used it
+    claimed = callers.claim(named)
+    assert claimed is not None
+    assert (claimed.nonce, claimed.challenge) == (nonce, challenge)
+    assert callers.call(claimed, PING)
+    assert not callers.call(claimed, PING + b" ")
+
+
+@pytest.mark.error_code("REQUEST_TOO_LARGE")
+def test_S0260_a_live_challenge_with_a_body_over_the_limit_is_used_and_its_body_never_read() -> None:
+    factory = Counting()
+    app = product(factory)
+    hi, nonce = hello(app)
+    challenge = challenge_of(hi, nonce)
+    assert challenge is not None
+    over = (b"content-length", str(MAX_BODY_BYTES + 1).encode())
+    answer = send(app, "POST", "/mcp", tokens=(), headers=(*signed_call_headers(nonce, challenge, PING), over))
+    assert answer.body["error"]["code"] == "REQUEST_TOO_LARGE"
+    assert answer.received == 0
+    assert call(app, nonce, challenge, PING).status == 403  # used at the headers
+    assert factory.calls == 0
 
 
 def test_S0248_the_challenges_are_bounded_and_the_oldest_goes_first() -> None:

@@ -45,6 +45,11 @@ CATCH_ALL: dict[tuple[str, str, str], tuple[int, str]] = {
         "the apply's save (S0238): any exception after the pending record records the change `unknown` (never a "
         "guess, INV-22), then is re-raised for the scheduler's own rule",
     ),
+    ("app.workspaces.settling", "TrailSettler.__call__", "swallow"): (
+        1,
+        "the open's settling of the trail (S0259): a bug is logged `trail.not_settled {internal}` and settles nothing "
+        "more, so what it did not write stays `unknown` (never a guess, INV-22) and the open goes on",
+    ),
     ("app.api.errors", "Edge.__call__", "swallow"): (
         1,
         "the API edge (§6.3): any exception logged with the request id and answered INTERNAL (re-raised when the "

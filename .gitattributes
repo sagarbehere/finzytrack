@@ -6,3 +6,5 @@ corpora/ledgers/inv21/** -text
 corpora/vectors/** -text
 # The v0.2.2 install fixture is compared byte for byte with a fresh run of its generator (S0095).
 corpora/workspaces/legacy/** -text
+# The activity trail's golden records, one per format, are read as exact bytes (S0256, EP-14).
+corpora/trail/** -text

@@ -31,7 +31,7 @@ function row(id: string, over: Partial<ListedChange> = {}, at = '2026-12-02T13:3
     reviewed: false,
     ...over,
   } as unknown as ListedChange
-  return { id, at, change, outside: null }
+  return { id, at, newer: false, change, outside: null }
 }
 const brk = (account: string, off_by: string | null, commodity = 'EUR') =>
   ({
