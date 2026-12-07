@@ -38,6 +38,8 @@ function change(over: Partial<ListedChange> = {}): ListedChange {
     breaks_reconciled: 0,
     entries: 1,
     reviewed: true,
+    undone: false,
+    undone_by: null,
     ...over,
   }
 }
