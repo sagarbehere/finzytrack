@@ -79,6 +79,8 @@ async function page(server: ActivityServer, path = `/w/${WS}/activity`): Promise
         component: ActivityPage,
         meta: { description: 'Every change Finzytrack saved, newest first' },
       },
+      // S0257 fix round 1: another page, to leave Activity and come back
+      { path: '/w/:ws/other', name: 'other', component: { render: () => h('h1', 'Other') } },
     ],
   })
   let sink: { notices: { value: readonly unknown[] } } = { notices: { value: [] } }
@@ -594,7 +596,7 @@ describe('[CAP-ACT-REVIEWED] [INV-22] [INV-13] Mark all reviewed (N) (D2)', () =
     server.failReads(5)
     await client().invalidateQueries({ queryKey: ['ws', WS, 'ledger'] })
     await settle()
-    expect(button(w)?.attributes('disabled')).toBeDefined()
+    expect(button(w)?.attributes('aria-disabled')).toBe('true')
     await button(w)?.trigger('click')
     await settle()
     expect(server.reads.filter((r) => r.path === 'changes.mark_reviewed')).toHaveLength(0)
@@ -605,12 +607,12 @@ describe('[CAP-ACT-REVIEWED] [INV-22] [INV-13] Mark all reviewed (N) (D2)', () =
     const { w, router } = await page(server, `/w/${WS}/activity?reviewed=false`)
     await new Promise((r) => setTimeout(r, 400))
     await settle()
-    expect(button(w)?.attributes('disabled')).toBeUndefined()
+    expect(button(w)?.attributes('aria-disabled')).toBeUndefined()
     await router.push(`/w/${WS}/activity?reviewed=false&kind=assistant`)
     await new Promise((r) => setTimeout(r, 50)) // the new filter's first page is still being read
     await nextTick()
     expect(button(w)?.text()).toBe('Mark all reviewed (5)') // the old rows, still shown
-    expect(button(w)?.attributes('disabled')).toBeDefined()
+    expect(button(w)?.attributes('aria-disabled')).toBe('true')
     await button(w)?.trigger('click')
     await new Promise((r) => setTimeout(r, 400))
     await settle()
@@ -630,5 +632,157 @@ describe('[CAP-ACT-REVIEWED] [INV-22] [INV-13] Mark all reviewed (N) (D2)', () =
         '2 that broke a reconciled balance were left: review each one. 1 could not be marked. Try again.',
       ],
     ])
+  })
+})
+
+// S0257 fix round 1 (verifier F1-F4, data-safety red team F1-F3; repros V1-V3, A3, A4, A7 adopted)
+describe('[CAP-ACT-REVIEWED] [INV-22] fix round 1', () => {
+  const marks = (s: ActivityServer) => s.reads.filter((r) => r.path === 'changes.mark_reviewed')
+  const rowOf = (w: VueWrapper, id: string) => w.find(`tbody[id$="-b-${id}"]`)
+  const focusRow = async (w: VueWrapper, id: string) => {
+    const cell = rowOf(w, id).find('[role="gridcell"]')
+    ;(cell.element as HTMLElement).focus()
+    await cell.trigger('focus')
+    await settle()
+  }
+  const pressR = async (w: VueWrapper) => {
+    await w.find('[role="gridcell"][tabindex="0"]').trigger('keydown', { key: '®', code: 'KeyR', altKey: true })
+    await settle()
+  }
+  const button = (w: VueWrapper) => w.findAll('button').find((b) => b.text().startsWith('Mark all reviewed'))
+  const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms))
+  const live = () => document.querySelector('main p[aria-live="polite"].sr-only')?.textContent ?? ''
+
+  it('V1: must not pass: a change marked by ⌥R reads "Not reviewed" again after a filter round trip', async () => {
+    const server = createActivityServer({ count: 12 })
+    const { w, router } = await page(server)
+    await focusRow(w, 'c0')
+    await pressR(w)
+    expect(server.marked()).toContain('c0')
+    await router.push(`/w/${WS}/activity?reviewed=true`)
+    await settle()
+    await router.push(`/w/${WS}/activity`)
+    await settle()
+    expect(rowOf(w, 'c0').text()).not.toContain('Not reviewed')
+  })
+
+  it('V1, while the list shown again is being read: its cached rows keep the mark; the list left is not read at once', async () => {
+    const server = createActivityServer({ count: 12, delay: 200 })
+    const { w, router } = await page(server)
+    await sleep(300)
+    await settle()
+    await focusRow(w, 'c0')
+    await pressR(w)
+    await sleep(300)
+    await settle()
+    const unfiltered = () =>
+      server.reads.filter(
+        (r) => r.path === 'changes.list' && r.query['reviewed'] === undefined && r.query['kind'] === undefined,
+      ).length
+    const before = unfiltered()
+    await router.push(`/w/${WS}/activity?reviewed=true`)
+    await sleep(300)
+    await settle()
+    // the list left reads nothing until it is shown again
+    expect(unfiltered()).toBe(before)
+    await router.push(`/w/${WS}/activity`)
+    await nextTick()
+    await nextTick()
+    // its first page is read again (200 ms); meanwhile the cached rows show the mark made after they were read
+    expect(rowOf(w, 'c0').exists()).toBe(true)
+    expect(rowOf(w, 'c0').text()).not.toContain('Not reviewed')
+    await sleep(300)
+    await settle()
+    expect(unfiltered()).toBe(before + 1)
+    expect(rowOf(w, 'c0').text()).not.toContain('Not reviewed')
+  })
+
+  it('V2: must not pass: a change marked by ⌥R reads "Not reviewed" after leaving Activity and coming back', async () => {
+    const server = createActivityServer({ count: 12 })
+    const { w, router } = await page(server)
+    await focusRow(w, 'c0')
+    await pressR(w)
+    const before = listReads(server).length
+    await router.push(`/w/${WS}/other`)
+    await settle()
+    await router.push(`/w/${WS}/activity`)
+    await settle()
+    // the list a mark changed reads its first page again when shown again
+    expect(listReads(server).length).toBeGreaterThan(before)
+    expect(rowOf(w, 'c0').exists()).toBe(true)
+    expect(rowOf(w, 'c0').text()).not.toContain('Not reviewed')
+  })
+
+  it('⌥R reads nothing again while the list is shown (the person’s scrolled rows stay) @regression-guard', async () => {
+    const server = createActivityServer({ count: 12 })
+    const { w } = await page(server)
+    const before = server.reads.filter((r) => r.path === 'changes.list' && r.query['kind'] === undefined).length
+    await focusRow(w, 'c0')
+    await pressR(w)
+    await settle()
+    expect(server.reads.filter((r) => r.path === 'changes.list' && r.query['kind'] === undefined)).toHaveLength(before)
+  })
+
+  it('V3: after ⌥R on the "Not reviewed" list, Mark all counts one fewer', async () => {
+    const server = createActivityServer({ count: 12, flaggedEvery: 2 })
+    const { w } = await page(server, `/w/${WS}/activity?reviewed=false`)
+    expect(button(w)?.text()).toBe('Mark all reviewed (5)')
+    await focusRow(w, 'c4')
+    await pressR(w)
+    expect(server.marked()).toEqual(['c4'])
+    expect(button(w)?.text()).toBe('Mark all reviewed (4)')
+  })
+
+  it('A3: must not pass: a second Mark all after the answer, before the list is read again, sends a second mark', async () => {
+    const server = createActivityServer({ count: 12, flaggedEvery: 2, delay: 300, markDelay: 0 })
+    const { w } = await page(server, `/w/${WS}/activity?reviewed=false`)
+    await sleep(400)
+    await settle()
+    await button(w)?.trigger('click')
+    await settle() // the mark answered; the list's re-read (300 ms) runs
+    expect(button(w)?.attributes('aria-disabled')).toBe('true')
+    await button(w)?.trigger('click')
+    expect(live()).toBe('Still marking. Try again in a moment.')
+    await sleep(400)
+    await settle()
+    expect(marks(server)).toHaveLength(1)
+    expect(toastEntries.value.map((t) => t.title)).toEqual(['Marked 3 changes as reviewed.'])
+    expect(button(w)?.attributes('aria-disabled')).toBeUndefined()
+  })
+
+  it('A4: must not pass: a mark answered after the page left still toasts', async () => {
+    const server = createActivityServer({ count: 12, flaggedEvery: 2, markDelay: 100 })
+    const { w } = await page(server, `/w/${WS}/activity?reviewed=false`)
+    await button(w)?.trigger('click')
+    w.unmount()
+    mounted.splice(mounted.indexOf(w), 1)
+    dismissAllToasts() // the shell's dismissal at a switch, before the answer
+    await sleep(200)
+    await settle()
+    expect(marks(server)).toHaveLength(1)
+    expect(toastEntries.value).toEqual([])
+  })
+
+  it('A7: ⌥R while Mark all runs sends nothing and says so', async () => {
+    const server = createActivityServer({ count: 12, flaggedEvery: 2, markDelay: 150 })
+    const { w } = await page(server, `/w/${WS}/activity?reviewed=false`)
+    await focusRow(w, 'c0')
+    await button(w)?.trigger('click')
+    await w.find('[role="gridcell"][tabindex="0"]').trigger('keydown', { key: '®', code: 'KeyR', altKey: true })
+    await nextTick()
+    expect(live()).toBe('Still marking. Try again in a moment.')
+    await sleep(300)
+    await settle()
+    expect(marks(server).map((m) => m.body)).toEqual([{ reviewed: false, through: 'c0', skip_flagged: true }])
+  })
+
+  it('F2: the button is never natively disabled (focus would fall to the page) while blocked', async () => {
+    const server = createActivityServer({ count: 12, flaggedEvery: 2, markDelay: 100 })
+    const { w } = await page(server, `/w/${WS}/activity?reviewed=false`)
+    await button(w)?.trigger('click')
+    expect(button(w)?.attributes('disabled')).toBeUndefined()
+    expect(button(w)?.attributes('aria-disabled')).toBe('true')
+    await sleep(200)
+    await settle()
   })
 })

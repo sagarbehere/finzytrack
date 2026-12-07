@@ -27,7 +27,7 @@
 //   on screen are another filter's (the new filter's first page reads). Its toast tells the server's counts. ⌥N moves
 //   to the next loaded change not reviewed (also in the ⋯ menu, so the key has a visible item, INV-33).
 import { useMutation } from '@tanstack/vue-query'
-import { computed, nextTick, shallowRef, useTemplateRef, watch } from 'vue'
+import { computed, nextTick, onBeforeUnmount, shallowRef, useTemplateRef, watch } from 'vue'
 import { useRoute } from 'vue-router'
 
 import { useApi } from '../../api/client'
@@ -114,6 +114,8 @@ const setAsideLine = computed(() => {
 const mark = useMarkReviewed(ws, pages.queryKey)
 // When the read of the rows on screen started: a change this page marked after it shows reviewed (`shownReviewed`); a
 // read started after the mark's answer says what the server holds. A next page is not counted (its rows are new).
+// Rows another filter's cache gives back (fix round 1, verifier F1) were read before the last read started: their
+// time is when they were stored (`dataUpdatedAt`), so a mark made after them still shows.
 let fetchStartedAt = 0
 const shownReadStart = shallowRef(0)
 watch(
@@ -126,9 +128,20 @@ watch(
 watch(
   () => pages.answers.value,
   () => {
-    shownReadStart.value = fetchStartedAt
+    const stored = pages.query.dataUpdatedAt.value
+    shownReadStart.value = stored < fetchStartedAt ? stored : fetchStartedAt
   },
 )
+// a list a mark here changed reads its first page again when next shown (another filter, or back to the page)
+watch(
+  () => pages.queryKey.value,
+  (_now, before) => {
+    mark.leave(before)
+  },
+)
+onBeforeUnmount(() => {
+  mark.leave(pages.queryKey.value)
+})
 const patched = new WeakMap<ActivityRow, ActivityRow>()
 /** The rows as the page shows them: a change marked here since the read, reviewed. */
 const rows = computed((): readonly ActivityRow[] =>
@@ -216,8 +229,26 @@ const markAllShown = computed(
     state.kind.value === 'data',
 )
 const markAllBlocked = computed(() => mark.busy.value || stale.value || pages.placeholder.value)
+/** Mark all's N: the list's count, less the changes on screen this page marked since the list was read (fix round 1,
+ * verifier F3: after ⌥R on the "Not reviewed" list the server holds one fewer). */
+const markAllCount = computed(() => {
+  const total = pages.total.value
+  if (total === null) return null
+  const markedHere = (pages.items.value ?? []).filter((r) => {
+    const c = r.change
+    return c !== null && c.reviewed !== true && shownReviewed(c, mark.marks.value, shownReadStart.value) === true
+  }).length
+  return Math.max(0, total - markedHere)
+})
+// the button keeps focus while it is blocked (`aria-disabled`, never `disabled`, which drops focus to the page: fix
+// round 1, verifier F2); a press then sends nothing
 function onMarkAll(): void {
-  if (markAllBlocked.value) return
+  if (mark.refusedBusy()) return
+  if (stale.value) {
+    showToast({ tone: 'info', title: STALE_TEXT })
+    return
+  }
+  if (pages.placeholder.value) return
   const body = markAllBody(filters.input.value, pages.items.value ?? [])
   if (body !== null) mark.markAll(body)
 }
@@ -333,11 +364,12 @@ function clearFilters(): void {
           ref="markAll"
           variant="outline"
           size="sm"
-          :disabled="markAllBlocked"
+          :aria-disabled="markAllBlocked ? 'true' : undefined"
           :aria-busy="mark.busy.value ? 'true' : undefined"
+          class="aria-disabled:opacity-50"
           @click="onMarkAll"
         >
-          {{ markAllLabel(pages.total.value) }}
+          {{ markAllLabel(markAllCount) }}
         </Button>
       </template>
     </FilterBar>

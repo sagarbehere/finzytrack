@@ -243,6 +243,40 @@
   list, not the change (BL-0448); Mark all's "broke a reconciled balance" counts what the server's `left_flagged`
   counts (BL-0447, unreachable until agents may apply).
 
+## Verifier and data-safety red team, round 1 (head 4f146b1d19a91466560ccc1a8a49b47212e0e0e3)
+- Verifier: PASS WITH FINDINGS (2 Medium, 3 Low); every decision accepted, Mark all's place in the bar and the e2e
+  helper's fix included. Data-safety red team: PASS WITH FINDINGS, no High (2 Medium, 3 Low): no false "Marked", the
+  counts always the server's, no flagged, placeholder or newer change marked, two presses within one task send one
+  mark. Fix round 1 (Full row: a fresh round follows).
+
+| ID | Severity | Class | Disposition |
+|---|---|---|---|
+| V-F1 | Medium | a | A change marked by ⌥R read "Not reviewed" again after a filter round trip or a return to the page (the cached list). A list a mark changed is now cut and marked stale when it leaves the screen, so it reads its first page when next shown, and cached rows count as read when stored; tests V1, V2 in `activityPage.test.ts`. |
+| V-F2 | Medium | e | Enter on Mark all dropped focus to the page (native `disabled`), and the emptied list never reached the heading. The button is `aria-disabled` while blocked; e2e "focus stays on Mark all …" and "the list emptied by Mark all: focus on the page’s heading", both browsers, and unit F2. |
+| V-F3 | Low | b | N kept the old count after ⌥R on the "Not reviewed" list. N now subtracts the changes marked here since the read; test V3. |
+| V-F4 | Low | c | Mark all's body test now carries `entry` and `flagged` (`review.test.ts`); the verifier's drop-`entry` mutant fails it (checked on the round's mutant run, below). |
+| V-F5 | Low | d | CAP-ACT-REVIEWED stays partial and now names what remains: Looks right and Next not reviewed on a change's page (U2-6). |
+| RT-F1 | Medium | e | After Mark all answered, the button was enabled again while the list was being read again, so a second press marked from stale rows. Mark all and ⌥R stay blocked until that read ends; test A3. |
+| RT-F2 | Medium | a-adjacent | A mark answered after its page left (a workspace switch) still toasted. The answer then says nothing (the server's marks stand and the list shows them); test A4. Decision: dropped whenever the page left, not only at a switch, since a page in another workspace's place cannot say which workspace the counts were about. |
+| RT-F3 | Low | e | ⌥R or Looks right while Mark all runs did nothing silently. The live line now says "Still marking. Try again in a moment."; test A7. |
+| RT-F4 | Low | d | `through` is the first held change once the top pages are dropped: written as a stated limit in the design (B.4) and here. |
+| RT-F5 | Low | d | A filter changed while Mark all runs: its toast counts the filter it was sent with. Stated limit (design B.4). |
+
+- Fix round 1, self-mutation on the changed checks (IMP-0096; `scripts/mutants.py`, plan in the session scratchpad,
+  load 7.5): 9 tried, 6 killed, 3 survived:
+  - `cached-rows-newest-start` (cached rows timed by the last read's start): V1 passed since the list read again
+    before the check. Test added: "V1, while the list shown again is being read …"; the mutant, applied by hand, now
+    fails it.
+  - `busy-press-sends` (the page's busy check removed): equivalent, since `markAll` refuses a press while busy itself.
+  - `leave-reads-now` (the left list invalidated with a read): equivalent, since a list off screen has no observer and
+    Vue Query reads only active queries.
+  The verifier's drop-`entry` mutant (V-F4), applied by hand: fails the new `review.test.ts` test.
+- Fix round 1 runs (load 2.7 to 7.5): frontend unit 108 files, 2160 passed (6 expected fail); full e2e 609 passed,
+  21 skipped, 0 failed.
+- Tests first for the round: on 4f146b1d the new and changed tests in `activityPage.test.ts` fail (9); the ⌥R
+  "reads nothing again while shown" test and the `entry`/`flagged` body test pass there and are tagged
+  `@regression-guard`. The two e2e focus tests reproduce the verifier's V5 (focus on the page's body).
+
 ## Verifier
 
 ## Retro

@@ -56,7 +56,7 @@ export function createLedgerVersions(client: QueryClient): VersionTracker {
       return
     }
     if (newest !== null && pagesCurrentAt(query.state.data, newest)) return
-    readFirstPageAgain(client, query)
+    void readFirstPageAgain(client, query)
   }
 
   function readFirstPages(ws: string, newest: number | null, turn: number): void {

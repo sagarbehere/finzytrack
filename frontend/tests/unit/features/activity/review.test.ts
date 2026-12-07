@@ -148,6 +148,17 @@ describe('Mark all’s body', () => {
     })
   })
 
+  it('fix round 1 (verifier F4): the entry and the broken-balance filter are carried too @regression-guard', () => {
+    const entry = 'a'.repeat(64)
+    expect(markAllBody({ reviewed: false, entry, flagged: true }, [changeRow('c1', false)])).toEqual({
+      reviewed: false,
+      entry,
+      flagged: true,
+      through: 'c1',
+      skip_flagged: true,
+    })
+  })
+
   it('must not pass: a field the operation refuses (the page’s cursor or limit), or an outside row as through', () => {
     const body = markAllBody({ ...input, cursor: 'x', limit: 100, sort: 'at' }, [changeRow('c7', false)])
     expect(body).not.toBeNull()

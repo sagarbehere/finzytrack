@@ -223,8 +223,10 @@ export function pagesCurrentAt(data: unknown, newest: number): boolean {
 /** Cuts a paged `query` to its first held page and reads that page again (S0252's first-page rule; S0257: also after a
  * mark). The cut keeps the first page's own read time (`HeldPage.readAt`, BL-0443), else the query's, never the
  * cut's, so a failed re-read's stale strip names when what is shown was read. Data that is not pages is only read
- * again. A running read is joined, never cancelled (the version tracker waits for one first). */
-export function readFirstPageAgain(client: QueryClient, query: Query): void {
+ * again. A running read is joined, never cancelled (the version tracker waits for one first). With `now: false`
+ * (S0257 fix round 1: a list a mark changed, no longer shown) nothing is read now: the query is only marked stale, so
+ * it reads its first page when next shown. The promise ends when the read it started ends. */
+export function readFirstPageAgain(client: QueryClient, query: Query, options: { now?: boolean } = {}): Promise<void> {
   const data = query.state.data
   if (isPaged(data) && data.pages.length > 1) {
     const first: unknown = (data.pages[0] as { readAt?: unknown } | null)?.readAt
@@ -234,7 +236,10 @@ export function readFirstPageAgain(client: QueryClient, query: Query): void {
       { updatedAt: typeof first === 'number' ? first : query.state.dataUpdatedAt },
     )
   }
-  void client.invalidateQueries({ queryKey: query.queryKey, exact: true }, { cancelRefetch: false })
+  return client.invalidateQueries(
+    { queryKey: query.queryKey, exact: true, ...(options.now === false ? { refetchType: 'none' as const } : {}) },
+    { cancelRefetch: false },
+  )
 }
 
 // --- The composable -----------------------------------------------------------------------------------------------

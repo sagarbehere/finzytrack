@@ -342,6 +342,37 @@ test.describe('[CAP-ACT-REVIEWED] marks and the band (board 1)', () => {
       await expect(page.getByRole('button', { name: 'Mark all reviewed (2)' })).toBeVisible()
     })
 
+  // fix round 1 (verifier F2): focus is never dropped to the page while Mark all runs or after it
+  const focusedText = (page: Page) =>
+    page.evaluate(() => {
+      const e = document.activeElement
+      return e === null ? '' : `${e.tagName}:${e.textContent.trim()}`
+    })
+  test('focus stays on Mark all while it runs and after; it goes to the heading when the list empties', async ({
+    page,
+  }) => {
+    await openActivity(page, 'count=12&reviewed=false&flaggedEvery=2&delay=200')
+    await expect(page.getByRole('grid', { name: 'Changes' })).toContainText('Claude Desktop')
+    await page.getByRole('heading', { name: 'Activity' }).focus()
+    await tabTo(page, 'Mark all reviewed (5)')
+    await page.keyboard.press('Enter')
+    expect(await focusedText(page)).toContain('BUTTON:Mark all reviewed')
+    await expect(page.getByText('Marked 3 changes as reviewed.')).toBeVisible()
+    await expect(page.getByRole('button', { name: 'Mark all reviewed (2)' })).toBeFocused()
+  })
+
+  test('the list emptied by Mark all: focus on the page’s heading', async ({ page }) => {
+    await openActivity(page, 'count=12&reviewed=false&flaggedEvery=1000&kind=assistant&delay=200')
+    const button = page.getByRole('button', { name: /^Mark all reviewed/ })
+    await expect(button).toBeVisible()
+    await page.getByRole('heading', { name: 'Activity' }).focus()
+    await tabTo(page, (await button.textContent())?.trim() ?? '')
+    await page.keyboard.press('Enter')
+    await expect(page.getByText('Marked 2 changes as reviewed.')).toBeVisible()
+    await expect(button).toHaveCount(0)
+    await expect(page.getByRole('heading', { level: 1, name: 'Activity' })).toBeFocused()
+  })
+
   for (const theme of ['light', 'dark'] as const)
     test(`the band, ${theme}: its line, Review by Tab, no Dismiss; gone after ⌥R on the change`, async ({ page }) => {
       await openActivity(page, 'count=3', theme)
