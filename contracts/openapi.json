@@ -6901,6 +6901,16 @@
               }
             ],
             "title": "Off By"
+          },
+          "sense": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/Sense"
+              },
+              {
+                "type": "null"
+              }
+            ]
           }
         },
         "required": [
@@ -6911,7 +6921,8 @@
           "expected",
           "actual",
           "off_by",
-          "account_kind"
+          "account_kind",
+          "sense"
         ],
         "title": "RecordedBreak",
         "type": "object"
@@ -7782,6 +7793,14 @@
         ],
         "title": "SeenEntry",
         "type": "object"
+      },
+      "Sense": {
+        "enum": [
+          "held",
+          "owed",
+          "flow"
+        ],
+        "type": "string"
       },
       "SetAside": {
         "additionalProperties": false,

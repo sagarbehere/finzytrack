@@ -30,7 +30,7 @@ import { installReturnFocus } from '../returnFocus'
 import { ALL_PAGES } from '../shell/pages'
 import { installPlatform } from '../shell/platform'
 import GalleryShell from './GalleryShell.vue'
-import { ActivityPage } from '../../features/activity'
+import { ActivityPage, CHANGE_ROUTE, ChangeDetailPage } from '../../features/activity'
 import { createActivityServer } from './activityServer'
 import CardsPage from './CardsPage.vue'
 import { createListServer, PAGED_SERVER } from './listServer'
@@ -78,6 +78,17 @@ export function harnessRouter(mode: HarnessMode = 'table'): Router {
                 : Heading,
         props: own(p.id) || p.id === 'activity' ? false : { title: p.label },
       })),
+      // S0263: a change's page, in the activity mode
+      ...(mode === 'activity'
+        ? [
+            {
+              path: `/w/:ws${CHANGE_ROUTE.path}`,
+              name: CHANGE_ROUTE.name,
+              component: ChangeDetailPage,
+              meta: { title: 'Activity', pageId: CHANGE_ROUTE.pageId },
+            },
+          ]
+        : []),
       { path: '/:rest(.*)*', redirect: `/w/${HARNESS_WORKSPACE}/transactions` },
     ],
   })

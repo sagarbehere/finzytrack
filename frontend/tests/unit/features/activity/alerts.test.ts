@@ -82,6 +82,7 @@ describe('the band and the bell', () => {
     expect(v.band).toEqual({
       title: ALERT_TITLE,
       body: 'Claude Desktop, 2026-12-02 14:32: Liabilities:Shop off by −100.35 EUR.',
+      changeId: 'a', // S0263 (BL-0448): its Review opens this change's page
     })
     expect(v.entries).toEqual([
       {
@@ -110,7 +111,7 @@ describe('the band and the bell', () => {
 
   it('two or more: counted, one entry each', () => {
     const v = alertView(flaggedAgentChanges([row('a'), row('b', {}, '2026-12-01T08:00:00Z')]), ZONE, null)
-    expect(v.band).toEqual({ title: '2 agent changes broke reconciled balances.', body: '' })
+    expect(v.band).toEqual({ title: '2 agent changes broke reconciled balances.', body: '', changeId: null })
     expect(v.entries.map((e) => e.changeId)).toEqual(['a', 'b'])
     expect(v.entries[1]?.body).toBe(
       'Claude Desktop, 2026-12-01 09:00: Add 3 transactions dated 2026-11-28 to 2026-11-30.',

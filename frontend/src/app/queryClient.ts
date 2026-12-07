@@ -96,7 +96,16 @@ export function createAppQueryClient(bounds: CacheBounds, sink: ErrorSink): Quer
     queryCache,
     mutationCache,
     defaultOptions: {
-      queries: { gcTime: gcTimeMs, staleTime: Infinity, retry: false, networkMode: 'always' },
+      queries: {
+        gcTime: gcTimeMs,
+        staleTime: Infinity,
+        retry: false,
+        networkMode: 'always',
+        // S0263 (BL-0460): a list read again only by its first page (`refresh: 'first-page'`) is never read again on a
+        // window refocus: the version tracker and the marks own its re-reads, and a refocus would read every held page
+        // (each a whole-trail scan) and move the rows under the person's focus
+        refetchOnWindowFocus: (query) => query.meta?.refresh !== 'first-page',
+      },
       mutations: { gcTime: gcTimeMs, retry: false, networkMode: 'always' },
     },
   })

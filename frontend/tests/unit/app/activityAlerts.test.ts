@@ -20,7 +20,7 @@ import { installPlatform } from '../../../src/app/shell/platform'
 import { provideTablePort } from '../../../src/components/app/table/tablePort'
 import { dismissAllToasts } from '../../../src/components/app/useToasts'
 import { TooltipProvider } from '../../../src/components/ui/tooltip'
-import { ActivityPage } from '../../../src/features/activity'
+import { ActivityPage, ChangeDetailPage } from '../../../src/features/activity'
 
 const WS = HARNESS_WORKSPACE
 
@@ -80,6 +80,7 @@ async function shell(server: ActivityServer, path = `/w/${WS}/transactions`): Pr
     history: createMemoryHistory(),
     routes: [
       { path: '/w/:ws/activity', name: 'activity', component: ActivityPage, meta: { description: 'Activity' } },
+      { path: '/w/:ws/activity/:changeId', name: 'activity-change', component: ChangeDetailPage },
       { path: '/w/:ws/transactions', name: 'transactions', component: { render: () => h('h1', 'Transactions') } },
     ],
   })
@@ -157,15 +158,24 @@ describe('the band (board 1)', () => {
     expect(router.currentRoute.value.query).toEqual({ flagged: 'true', reviewed: 'false' })
   })
 
+  it('S0263 (BL-0448): one change: Review opens that change’s own page', async () => {
+    const server = createActivityServer({ count: 3 })
+    const { router } = await shell(server)
+    ;(bandLines()[0]?.querySelector('button') as HTMLElement).click()
+    await settle()
+    // must-not-pass: Activity filtered to the flagged changes (S0257's stand-in)
+    expect(router.currentRoute.value.path).toBe(`/w/${WS}/activity/c0`)
+    expect(router.currentRoute.value.query).toEqual({})
+  })
+
   it('gone after the change is marked reviewed on the page Review opens (⌥R)', async () => {
     const server = createActivityServer({ count: 3 })
     const { w } = await shell(server)
     ;(bandLines()[0]?.querySelector('button') as HTMLElement).click()
     await settle()
-    const cell = w.find('tbody[id$="-b-c0"] [role="gridcell"]')
-    ;(cell.element as HTMLElement).focus()
-    await cell.trigger('focus')
-    await w.find('[role="gridcell"][tabindex="0"]').trigger('keydown', { key: '®', code: 'KeyR', altKey: true })
+    expect(w.find('h1').text()).toBe('Add 3 transactions dated 2026-11-28 to 2026-11-30.')
+    ;(w.find('h1').element as HTMLElement).focus()
+    await w.find('h1').trigger('keydown', { key: '®', code: 'KeyR', altKey: true })
     await settle()
     expect(server.marked()).toEqual(['c0'])
     expect(bandText()).toEqual([])

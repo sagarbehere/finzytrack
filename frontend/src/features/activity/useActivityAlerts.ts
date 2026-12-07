@@ -22,8 +22,8 @@ const GET = '/api/w/{ws}/ops/changes.get' as const
 /** The most changes one read lists (the trail keeps at most 1,000; the operation's own limit). */
 const READ_LIMIT = 1000
 
-/** Where the band's Review goes: Activity filtered to the changes that broke a reconciled balance and are not reviewed
- * (the detail page of one change is U2-6's). */
+/** Where the band's Review goes for several changes: Activity filtered to the changes that broke a reconciled balance
+ * and are not reviewed (for one change, its own page: S0263, BL-0448). */
 export const REVIEW_QUERY = { flagged: 'true', reviewed: 'false' } as const
 
 export function useActivityAlerts(ws: string): ComputedRef<AlertView> {

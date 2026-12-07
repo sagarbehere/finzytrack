@@ -51,7 +51,8 @@ interface AlertEntry {
 }
 
 export interface AlertView {
-  readonly band: { readonly title: string; readonly body: string } | null
+  /** `changeId`: the one change the line tells of, whose page its Review opens (S0263, BL-0448); null for several. */
+  readonly band: { readonly title: string; readonly body: string; readonly changeId: string | null } | null
   readonly entries: readonly AlertEntry[]
 }
 
@@ -68,10 +69,14 @@ export function alertView(
   if (only === undefined) return { band: null, entries }
   if (changes.length > 1)
     return {
-      band: { title: `${formatCount(changes.length)} agent changes broke reconciled balances.`, body: '' },
+      band: {
+        title: `${formatCount(changes.length)} agent changes broke reconciled balances.`,
+        body: '',
+        changeId: null,
+      },
       entries,
     }
   const words = (breaks ?? []).map(breakWords)
   const body = words.length === 0 ? `${lead(only)}.` : `${lead(only)}: ${words.join('; ')}.`
-  return { band: { title: ALERT_TITLE, body }, entries }
+  return { band: { title: ALERT_TITLE, body, changeId: only.change_id }, entries }
 }

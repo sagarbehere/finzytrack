@@ -6,14 +6,17 @@
 // newest first, cycling through the kinds of row board 1 shows (an agent's change that broke a reconciled balance and is
 // not reviewed, a window change, a change that cannot be told, one not saved, an assistant's with a review mark that
 // cannot be read), with an outside row below every fifth change. Filters it honours: `kind`, `client`, `reviewed`,
-// `flagged` (and any of them drops the outside rows, as the server does); `since`, `until`, `account` and `entry` are
-// recorded, not applied. It computes no amount (EP-23): each line's delta is a fixed string.
+// `flagged` and (S0263) `entry` (and any of them drops the outside rows, as the server does); `since`, `until` and
+// `account` are recorded, not applied. It computes no amount (EP-23): each line's delta is a fixed string.
 // S0257: it also answers `changes.mark_reviewed` as the sidecar does (S0254: by ids, or by the list's filters at or
 // before `through` with `skip_flagged`, default true; a change the window applied counts as marked by rule; a change
 // made unmarkable by `refuseMarks` is "not marked"; an id not in the trail is `CHANGE_NOT_FOUND`), keeping the marks
 // so the list then says `reviewed: true`; and `changes.get` with each agent change's broken balance
 // (`Liabilities:Card`, off by −100.35 EUR), for the band. `flaggedEvery: n` flags only every n-th agent change, so a
 // "Not reviewed" list holds agent changes Mark all marks and ones it leaves.
+// S0263: `changes.get` answers a whole record (entries added, changed and removed, the net effect, an accepted warning,
+// the diff, an undo's `undoes`), as format 2 or, with `format1`, as format 1; `newer` adds a record by a newer
+// Finzytrack to the list; `failGets` fails the next record reads.
 import { HARNESS_WORKSPACE } from './tableSpecimen'
 
 interface ActivityRead {
@@ -58,7 +61,7 @@ function failure(code: keyof typeof ERRORS): Response {
   return json(code === 'CHANGE_NOT_FOUND' ? 404 : 503, {
     error: {
       code,
-      class: 'unavailable',
+      class: code === 'CHANGE_NOT_FOUND' ? 'not_found' : 'unavailable',
       message: e.message,
       data_safe: true,
       next_step: e.next_step,
@@ -85,6 +88,105 @@ const LINES = [
   { account: 'Expenses:Food:Groceries', commodity: 'EUR', delta: '96.15', account_kind: null },
   { account: 'Expenses:Food:Coffee', commodity: 'EUR', delta: '4.20', account_kind: null },
 ]
+
+/** S0263: the rest of an agent import's net effect on its page (the list row counts them as `net_effect_more`). */
+const MORE_LINES = [
+  { account: 'Assets:Cash', commodity: 'EUR', delta: '-1.00', account_kind: null },
+  { account: 'Expenses:Fees', commodity: 'EUR', delta: '1.00', account_kind: null },
+]
+/** S0263: the ids of a record by a newer Finzytrack and of one that cannot be read. */
+export const NEWER_ID = 'c-newer'
+export const UNREADABLE_ID = 'c-unreadable'
+/** S0263: a key digest two changes wrote alike (Show in Activity's "several"). */
+export const SHARED_ENTRY = 'e'.repeat(64)
+/** S0263: the key digest of entry `n` of change `i` (64 hex digits, as the entry filter takes). */
+export const entryDigest = (i: number, n: number) =>
+  `${String(i).padStart(6, '0')}${String(n).padStart(2, '0')}`.padStart(64, '0')
+const DIFF_HUNK = [
+  '@@ -412,3 +412,15 @@',
+  ' 2026-11-27 * "Bakery" "Bread"',
+  '   Expenses:Food:Groceries   3.80 EUR',
+  '   Liabilities:Card',
+  '+2026-11-28 * "Market Hall" "Weekly shop"',
+  '+  Expenses:Food:Groceries   70.00 EUR',
+  '+  Liabilities:Card',
+  '',
+].join('\n')
+
+const posting = (account: string, amount: string | null) => ({ account, amount, commodity: 'EUR' })
+const NO_OLD = {
+  changed: [] as string[],
+  date: null,
+  flag: null,
+  payee: null,
+  narration: null,
+  tags: null,
+  links: null,
+  postings: null,
+}
+/** The entries change `i` wrote (S0263): an agent's import of three; a window's add of one; an edit of a payee and its
+ * amounts (the change that cannot be told); an add that was not saved; an assistant's narration change and a removal.
+ * Each entry's key digest is `entryDigest(i, n)`; changes 1 and 6 both hold `SHARED_ENTRY`. */
+function recordEntries(i: number, format1: boolean) {
+  const base = (n: number, over: Record<string, unknown>) => ({
+    change: 'added',
+    key_digest: i === 1 || i === 6 ? SHARED_ENTRY : entryDigest(i, n),
+    content_hash: null,
+    date: '2026-11-28',
+    flag: '*',
+    payee: 'Market Hall',
+    narration: 'Weekly shop',
+    tags: [],
+    links: [],
+    postings: [posting('Expenses:Food:Groceries', '70.00'), posting('Liabilities:Card', '-70.00')],
+    old: null,
+    ...over,
+  })
+  const k = i % 5
+  if (k === 0)
+    return [
+      base(0, {}),
+      base(1, {
+        date: '2026-11-29',
+        payee: 'Green Grocer',
+        narration: 'Vegetables',
+        tags: ['groceries'],
+        postings: [posting('Expenses:Food:Groceries', '26.15'), posting('Liabilities:Card', '-26.15')],
+      }),
+      base(2, {
+        date: '2026-11-30',
+        payee: 'Coffee Corner',
+        narration: 'Latte',
+        postings: [posting('Expenses:Food:Coffee', '4.20'), posting('Liabilities:Card', '-4.20')],
+      }),
+    ]
+  if (k === 2 && !format1)
+    return [
+      base(0, {
+        change: 'changed',
+        date: '2026-11-29',
+        payee: 'Green Grocer',
+        narration: 'Vegetables',
+        postings: [posting('Expenses:Home:Repairs', '105.00'), posting('Assets:Bank:Checking', '-105.00')],
+        old: {
+          ...NO_OLD,
+          changed: ['payee', 'postings'],
+          payee: 'Green Grocr',
+          postings: [posting('Expenses:Home:Repairs', '45.00'), posting('Assets:Bank:Checking', '-45.00')],
+        },
+      }),
+    ]
+  if (k === 4 && !format1)
+    return [
+      base(0, {
+        change: 'changed',
+        narration: 'Weekly shop at the market',
+        old: { ...NO_OLD, changed: ['narration'], narration: 'Weekly shop' },
+      }),
+      base(1, { change: 'removed', date: '2026-11-27', payee: 'Bakery', narration: 'Bread' }),
+    ]
+  return [base(0, { date: '2026-12-02' })]
+}
 
 const party = (kind: 'window' | 'agent' | 'assistant', client: string | null) => ({ kind, client, conversation: null })
 const two = (n: number) => String(n).padStart(2, '0')
@@ -131,7 +233,10 @@ function outsideRow(i: number, at: string) {
   }
 }
 
-type Row = ReturnType<typeof changeRow> | ReturnType<typeof outsideRow>
+type Row =
+  | ReturnType<typeof changeRow>
+  | ReturnType<typeof outsideRow>
+  | { id: string; at: string; newer: true; change: null; outside: null }
 
 export interface ActivityServerOptions {
   /** How many changes the trail holds. */
@@ -149,6 +254,10 @@ export interface ActivityServerOptions {
   flaggedEvery?: number
   /** How long a mark takes, in ms (S0257; default `delay`). */
   markDelay?: number
+  /** S0263: every record is read as format 1 (no diff, no error texts, no kinds, no old values). */
+  format1?: boolean
+  /** S0263: the list holds a record by a newer Finzytrack, second from the top. */
+  newer?: boolean
 }
 
 export function createActivityServer(options: ActivityServerOptions) {
@@ -157,6 +266,7 @@ export function createActivityServer(options: ActivityServerOptions) {
   let state: TrailState = options.state ?? 'ok'
   let setAside = options.setAside === undefined ? 0 : options.setAside
   let failReads = 0
+  let failGets = 0
   let failSetAside = 0
   const reads: ActivityRead[] = []
   /** The changes marked reviewed (S0257), and those whose mark cannot be made. */
@@ -186,7 +296,13 @@ export function createActivityServer(options: ActivityServerOptions) {
       if (query['client'] !== undefined && !names.includes(query['client'])) continue
       if (query['reviewed'] !== undefined && (c.reviewed === true) !== (query['reviewed'] === 'true')) continue
       if (query['flagged'] !== undefined && c.breaks_reconciled > 0 !== (query['flagged'] === 'true')) continue
+      // S0263: the entry filter matches the changes whose entries hold that key digest
+      const entry = query['entry']
+      if (entry !== undefined && !recordEntries(i, options.format1 === true).some((e) => e.key_digest === entry))
+        continue
       out.push(r)
+      if (options.newer === true && i === 0 && !narrowed && options.count > 1)
+        out.push({ id: NEWER_ID, at: r.at, newer: true, change: null, outside: null })
       if (!narrowed && i % 5 === 1 && i + 1 < options.count) out.push(outsideRow(i, r.at))
     }
     return out
@@ -274,11 +390,28 @@ export function createActivityServer(options: ActivityServerOptions) {
     return json(200, { data: { marked: done, not_marked: not, left_flagged: left }, meta: meta() })
   }
 
-  /** `changes.get` (S0257): the record of change `id`, with its broken balance when it is flagged. */
+  /** `changes.get` (S0257, S0263): the record of change `id` as format 2 holds it (`format1`: as format 1, with no
+   * diff, no error texts, no kinds and no old values), with its broken balance when it is flagged; `c-newer` is a
+   * record by a newer Finzytrack, `c-unreadable` one that cannot be read. */
   function getAnswer(id: string): Response {
+    if (failGets > 0) {
+      failGets -= 1
+      return failure('TRAIL_UNREADABLE')
+    }
+    if (id === NEWER_ID)
+      return json(200, {
+        data: { change_id: id, status: 'unknown', code: null, change: null, newer: true },
+        meta: meta(),
+      })
+    if (id === UNREADABLE_ID)
+      return json(200, {
+        data: { change_id: id, status: 'applied', code: null, change: null, newer: false },
+        meta: meta(),
+      })
     const i = Array.from({ length: options.count }, (_, n) => n).find((n) => `c${String(n)}` === id)
     if (i === undefined) return failure('CHANGE_NOT_FOUND')
     const c = rowOf(i).change
+    const f1 = options.format1 === true
     const breaks =
       c.breaks_reconciled > 0
         ? [
@@ -291,9 +424,12 @@ export function createActivityServer(options: ActivityServerOptions) {
               expected: '-1240.00',
               actual: '-1340.35',
               off_by: '-100.35',
+              sense: f1 ? null : 'owed',
             },
           ]
         : []
+    const k = i % 5
+    const entries = recordEntries(i, f1)
     return json(200, {
       data: {
         change_id: id,
@@ -308,19 +444,31 @@ export function createActivityServer(options: ActivityServerOptions) {
           summary: c.summary,
           op: 'transactions.add',
           mutator: 'txn.add',
-          files: [],
-          entries: null,
-          entries_total: null,
+          files: [{ path: 'main.beancount', pre_sha: 'a'.repeat(64), post_sha: 'b'.repeat(64) }],
+          entries,
+          entries_total: entries.length,
           entries_next: null,
           entries_truncated: null,
           accounts: [],
-          net_effect: [],
-          acknowledged_error_keys: [],
-          acknowledged_errors: [],
+          net_effect: k === 0 ? [...LINES, ...MORE_LINES] : k === 3 || k === 4 ? [] : LINES.slice(1, 3),
+          acknowledged_error_keys: k === 0 ? ['warning-1'] : [],
+          acknowledged_errors: f1
+            ? null
+            : k === 0
+              ? [
+                  {
+                    key: 'warning-1',
+                    type: 'BalanceError',
+                    message: 'Balance failed for Liabilities:Card',
+                    account: 'Liabilities:Card',
+                    date: '2026-12-01',
+                  },
+                ]
+              : [],
           breaks_reconciled: breaks,
-          diff: null,
+          diff: f1 ? null : [{ path: 'main.beancount', hunks: [DIFF_HUNK] }],
           diff_truncated: false,
-          undoes: null,
+          undoes: f1 ? null : i === 1 ? ['c6'] : [],
           plan_id: 'invented-plan',
           preview_hash: 'invented-hash',
         },
@@ -393,6 +541,10 @@ export function createActivityServer(options: ActivityServerOptions) {
     /** The next `n` list reads fail `TRAIL_UNREADABLE`. */
     failReads(n = 1): void {
       failReads = n
+    },
+    /** The next `n` record reads (`changes.get`) fail `TRAIL_UNREADABLE` (S0263). */
+    failGets(n = 1): void {
+      failGets = n
     },
     /** The next `n` set-asides fail `TRAIL_SET_ASIDE_FAILED`. */
     failSetAside(n = 1): void {

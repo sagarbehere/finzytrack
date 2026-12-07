@@ -8,7 +8,8 @@
 //   With a filter but the period set, a line says outside rows show only without one.
 // - **The table** (DataTable, row mode, selectable for ⌘C; two-line cards under 640 px of its width, D7): Status, When,
 //   Who, What, Net effect, Reviewed. Enter on an outside row shows its files and the changes on either side; on a
-//   change it opens nothing yet (the detail page is U2-6). "Showing X of Y" counts rows, outside rows included
+//   change (S0263, U2-6) it opens the change's page, and Back returns focus to that row. A record by a newer Finzytrack
+//   is a row of its own ("Recorded by a newer Finzytrack", BL-0446). "Showing X of Y" counts rows, outside rows included
 //   (S0252, Decisions); ⌘C's toast counts changes and outside changes apart (S0255).
 // - **The set-aside line** (board 8) from the list's `set_aside`.
 // - **States** (QueryState's table mode): loading, empty ("No changes yet."), filtered empty with Clear filters, stale,
@@ -26,11 +27,14 @@
 //   broke a reconciled balance (`review.ts`); disabled while a mark runs, while the list is stale and while the rows
 //   on screen are another filter's (the new filter's first page reads). Its toast tells the server's counts. ⌥N moves
 //   to the next loaded change not reviewed (also in the ⋯ menu, so the key has a visible item, INV-33).
-import { useMutation } from '@tanstack/vue-query'
+// - **S0263 (U2-6):** the ⋯ menu opens with Open and ends with Show transactions (the change's dates, read from its
+//   record when pressed) and Copy link; an entry filter that finds one change opens its page (`useShowInActivity`), and
+//   one that finds none says so.
+import { useMutation, useQueryClient } from '@tanstack/vue-query'
 import { computed, nextTick, shallowRef, useTemplateRef, watch } from 'vue'
-import { useRoute } from 'vue-router'
+import { useRoute, useRouter } from 'vue-router'
 
-import { useApi } from '../../api/client'
+import { readQuery, useApi } from '../../api/client'
 import type { ActivityRow } from '../../api/schemas'
 import { queryLimitsOf } from '../../api/limits'
 import type { ReadParams } from '../../api/keys'
@@ -39,10 +43,13 @@ import EmptyState from '../../components/app/EmptyState.vue'
 import AccountFilter from '../../components/app/filters/AccountFilter.vue'
 import ChoiceFilter from '../../components/app/filters/ChoiceFilter.vue'
 import FilterBar from '../../components/app/filters/FilterBar.vue'
+import { useDrillLink } from '../../components/app/filters/useDrillLink'
 import { useFilters } from '../../components/app/filters/useFilters'
+import { useRecordReturnFocus, useReturnFocus } from '../../components/app/returnFocus'
 import QueryState from '../../components/app/QueryState.vue'
 import DataTable from '../../components/app/table/DataTable.vue'
 import type { RowMenuItem } from '../../components/app/table/RowMenu.vue'
+import { useTablePort } from '../../components/app/table/tablePort'
 import type { PageKey } from '../../components/app/table/types'
 import { Button } from '../../components/ui/button'
 import UpdatingNote from '../../components/app/UpdatingNote.vue'
@@ -62,17 +69,24 @@ import {
   whoChoices,
   whoOf,
 } from './activityFilters'
-import { ACTIVITY_CARDS, ACTIVITY_COLUMNS } from './columns'
+import { changeRoute } from './changeRoute'
+import { ACTIVITY_CARDS, ACTIVITY_COLUMNS, NEWER_WORDS } from './columns'
 import { markAllBody, markAllLabel, nextNotReviewed, shownReviewed } from './review'
+import { showTransactions } from './showTransactions'
 import { useMarkReviewed } from './useMarkReviewed'
+import { NO_CHANGE, useShowInActivity } from './useShowInActivity'
 import { activityBlocks, type BlockCache, type RowView } from './view'
 
 const LIST = '/api/w/{ws}/ops/changes.list' as const
 const SET_ASIDE = '/api/w/{ws}/ops/changes.set_aside_damaged' as const
+const GET = '/api/w/{ws}/ops/changes.get' as const
 const DAMAGED = 'TRAIL_RECORDS_DAMAGED'
 
 const route = useRoute()
+const router = useRouter()
 const api = useApi()
+const client = useQueryClient()
+const port = useTablePort()
 const confirm = useConfirm()
 const ws = String(route.params['ws'] ?? '')
 const zone = systemTimeZone()
@@ -184,6 +198,11 @@ const keys: readonly PageKey<RowView>[] = [
   },
 ]
 function rowMenu(v: RowView): readonly RowMenuItem[] {
+  if (v.row.change === null && v.outside === null)
+    return [
+      { label: 'Open', run: () => void openChange(v.row.id) },
+      { label: 'Copy link', run: () => void copyLink(v.row.id) },
+    ]
   if (v.row.change === null)
     return [
       {
@@ -193,7 +212,9 @@ function rowMenu(v: RowView): readonly RowMenuItem[] {
         },
       },
     ]
+  const id = v.row.change.change_id
   return [
+    { label: 'Open', run: () => void openChange(id) },
     {
       label: 'Looks right',
       keys: LOOKS_RIGHT,
@@ -209,8 +230,62 @@ function rowMenu(v: RowView): readonly RowMenuItem[] {
         nextOne(v)
       },
     },
+    { label: 'Show transactions', run: () => void openTransactions(id, v.when) },
+    { label: 'Copy link', run: () => void copyLink(id) },
   ]
 }
+
+// --- A change's page, its link and its transactions (S0263, U2-6) ---------------------------------------------------
+const recordReturn = useRecordReturnFocus()
+/** The history entry's note of the row a change's page was opened from (Back returns focus to it). */
+const RETURN_PREFIX = 'activity-row:'
+async function openChange(id: string): Promise<void> {
+  const row = rows.value.find((r) => r.change?.change_id === id || r.id === id)
+  if (row !== undefined) recordReturn(`${RETURN_PREFIX}${row.id}`)
+  await router.push(changeRoute(ws, id))
+}
+async function copyLink(id: string): Promise<void> {
+  const href = router.resolve(changeRoute(ws, id)).href
+  const done = await port.copy(new URL(href, window.location.origin).toString())
+  showToast(
+    done
+      ? { tone: 'success', title: 'Copied the link to this change.' }
+      : { tone: 'error', title: 'The system did not allow copying.' },
+  )
+}
+const drill = useDrillLink()
+/** Show transactions: the change's record says its dates; a record that lists none says so. */
+async function openTransactions(id: string, when: string): Promise<void> {
+  let answer
+  try {
+    answer = await client.query(readQuery(api, GET, { path: { ws }, query: { change_id: id } }))
+  } catch {
+    return // the app's error path has told it
+  }
+  const link = showTransactions(answer.change?.entries?.map((e) => e.date) ?? null, when)
+  if (link === null) {
+    showToast({ tone: 'info', title: 'This change does not list its transactions.' })
+    return
+  }
+  await router.push(drill.to(link.filters, link.from))
+}
+useReturnFocus({
+  ready: () => state.kind.value === 'data' && !pages.placeholder.value,
+  heading: () => heading.value,
+  focus: async (id) =>
+    id.startsWith(RETURN_PREFIX)
+      ? ((await table.value?.activateBlock(id.slice(RETURN_PREFIX.length))) ?? false)
+      : false,
+})
+useShowInActivity({
+  ws,
+  entry: () => filters.applied.value.entry?.hash,
+  answer: computed(() =>
+    pages.placeholder.value || pages.items.value === undefined
+      ? null
+      : { rows: pages.items.value, total: pages.total.value },
+  ),
+})
 // Mark all reviewed (N): while Reviewed is "Not reviewed" and rows are listed
 const markAllShown = computed(
   () =>
@@ -259,13 +334,19 @@ watch(
 const opened = shallowRef<ReadonlySet<string>>(new Set())
 const cache: BlockCache = new WeakMap()
 const blocks = computed(() => activityBlocks(rows.value, zone, opened.value, cache))
+/** A filter other than the entry (and the period) is on, so "no change wrote it" would not be the whole truth. */
+const narrowedBeyondEntry = computed(() => narrowed({ ...filters.applied.value, entry: undefined }))
 const filtered = computed(() => {
   const p = filters.applied.value.period
   return narrowed(filters.applied.value) || !('preset' in p && p.preset === 'all')
 })
 function onOpen(v: RowView): void {
-  // Enter on an outside row shows (or hides) its files and the changes on either side; a change's page is U2-6's
-  if (v.outside === null) return
+  // Enter on an outside row shows (or hides) its files and the changes on either side; on a change (or a record by a
+  // newer Finzytrack) it opens the change's page (S0263)
+  if (v.outside === null) {
+    void openChange(v.row.change?.change_id ?? v.row.id)
+    return
+  }
   const next = new Set(opened.value)
   if (next.has(v.row.id)) next.delete(v.row.id)
   else next.add(v.row.id)
@@ -274,9 +355,13 @@ function onOpen(v: RowView): void {
 /** ⌘C names each row by its kind: "Copied 12 changes and 2 outside changes." (S0255, BL-0442). */
 const CHANGE = { one: 'change', other: 'changes' }
 const OUTSIDE = { one: 'outside change', other: 'outside changes' }
-const nounOf = (v: RowView) => (v.row.change === null ? OUTSIDE : CHANGE)
+const nounOf = (v: RowView) => (v.outside !== null ? OUTSIDE : CHANGE)
 const rowLabel = (v: RowView) =>
-  v.row.change === null ? `Outside change, ${v.when}` : `${v.row.change.summary}, ${v.when}`
+  v.row.change !== null
+    ? `${v.row.change.summary}, ${v.when}`
+    : v.outside === null
+      ? `${NEWER_WORDS}, ${v.when}`
+      : `Outside change, ${v.when}`
 
 // --- Set aside (board 8) ------------------------------------------------------------------------------------------
 const setAsideOp = useMutation({
@@ -401,7 +486,12 @@ function clearFilters(): void {
         >
           <template #empty>
             <EmptyState
-              v-if="filtered"
+              v-if="filters.applied.value.entry !== undefined && !narrowedBeyondEntry"
+              :title="NO_CHANGE.title"
+              :body="NO_CHANGE.body"
+            />
+            <EmptyState
+              v-else-if="filtered"
               title="No changes match these filters."
               body="Clear a filter or choose a longer period."
               action="Clear filters"

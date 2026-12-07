@@ -3024,6 +3024,7 @@ export interface components {
             off_by: (string & {
                 readonly __ftBrand: 'Money';
             }) | null;
+            sense: components["schemas"]["Sense"] | null;
         };
         /**
          * RecordedDelta
@@ -3371,6 +3372,8 @@ export interface components {
             /** Size */
             size: number | null;
         };
+        /** @enum {string} */
+        Sense: "held" | "owed" | "flow";
         /**
          * SetAside
          * @description How many changes the call moved damaged records of out of the activity list (0: none was damaged).

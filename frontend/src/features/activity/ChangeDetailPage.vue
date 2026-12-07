@@ -1,0 +1,340 @@
+<script setup lang="ts">
+// A change's page (S0263, S-U2 U2-6; Part A "A change's detail page", "Keyboard map", "At 400 px"; D9, D10; boards 2,
+// 3), at `/w/:ws/activity/:changeId`, the stable link an agent gives (INV-13: "findable"). It reads `changes.get` for
+// the change and one `changes.list` page (the trail keeps at most 1,000 changes, so one page holds them all) for its
+// review mark and ⌥N's order; both are ledger reads with their errors shown here, never as toasts.
+// - **Header**: "‹ Activity" (back to the list, focus on the row it came from), the summary as the title, then Who
+//   (with "saved by" and the "as claimed" note), When, Status (said as the server says it: `detail.ts`), Why (the
+//   agent's own words, as text, INV-09) and, for an agent's change, "AI can make mistakes — review output carefully.".
+//   "Undoes" links to the change it undid. No Undo here yet (U2-10): the page offers and promises none.
+// - **Buttons**: Looks right (⌥R; only while the change is not reviewed: S0257's `useMarkReviewed`, the same words),
+//   Next not reviewed (⌥N: opens the next change not reviewed, in the list's order, wrapping), Show transactions (the
+//   change's dates; D5), Copy link. ⌥R and ⌥N are refused while the list read failed ("Try again first: the list may
+//   be out of date."). The keys work anywhere on the page but in a field, and are listed under "This page" in `?`.
+// - **Then** ChangeView, and "Files: …", each followed by "(changed outside Finzytrack since)" when the list's outside
+//   row after the change names it.
+// - **States**: loading (after the display delay), not found (`CHANGE_NOT_FOUND`: `detail.ts`'s words, Go to
+//   Activity), another error (ErrorState, Try again), a record by a newer Finzytrack, a record that cannot be read
+//   (the status alone), Cannot tell with D10's "Check the ledger: show these transactions".
+import { useQuery } from '@tanstack/vue-query'
+import { computed, nextTick, onBeforeUnmount, onMounted, useTemplateRef, watch } from 'vue'
+import { useRoute, useRouter, type RouteLocationRaw } from 'vue-router'
+
+import { readQuery, useApi } from '../../api/client'
+import type { ActivityRow } from '../../api/schemas'
+import ChangeView from '../../components/app/change/ChangeView.vue'
+import { factsOf } from '../../components/app/errorFacts'
+import ErrorState from '../../components/app/ErrorState.vue'
+import { useDrillLink } from '../../components/app/filters/useDrillLink'
+import { chordText, matchesChord, useKeyGroup, type KeyChord } from '../../components/app/keyGroups'
+import { useTablePort } from '../../components/app/table/tablePort'
+import { imeKey, isTypingTarget } from '../../components/app/typing'
+import { useLoadingLook } from '../../components/app/useLoadingLook'
+import { showToast } from '../../components/app/useToasts'
+import { Button } from '../../components/ui/button'
+import { localMinute } from '../../domain/dates'
+import { systemTimeZone } from '../../platform/timeZone'
+import { changeRoute } from './changeRoute'
+import { detailStatus, NOT_FOUND, whoLines } from './detail'
+import { reviewMark } from './rows'
+import { nextNotReviewed, shownReviewed } from './review'
+import { showTransactions } from './showTransactions'
+import { useMarkReviewed } from './useMarkReviewed'
+
+const GET = '/api/w/{ws}/ops/changes.get' as const
+const LIST = '/api/w/{ws}/ops/changes.list' as const
+/** One page holds the whole trail (it keeps at most 1,000 changes; the operation's own limit). */
+const READ_LIMIT = 1000
+const STALE_TEXT = 'Try again first: the list may be out of date.'
+const AI_LINE = 'AI can make mistakes — review output carefully.'
+
+const route = useRoute()
+const router = useRouter()
+const api = useApi()
+const port = useTablePort()
+const zone = systemTimeZone()
+const ws = String(route.params['ws'] ?? '')
+const changeId = computed(() => String(route.params['changeId'] ?? ''))
+
+const record = useQuery(
+  computed(() => ({
+    ...readQuery(api, GET, { path: { ws }, query: { change_id: changeId.value } }),
+    meta: { errors: 'state' as const },
+  })),
+)
+const list = useQuery({
+  ...readQuery(api, LIST, { path: { ws }, query: { limit: READ_LIMIT } }),
+  meta: { errors: 'state' as const, refresh: 'first-page' as const },
+})
+
+const answer = computed(() => {
+  const a = record.data.value
+  return a !== undefined && a.change_id === changeId.value ? a : null
+})
+const loading = useLoadingLook(() => answer.value === null && record.isFetching.value)
+const error = computed(() => (record.error.value === null ? null : factsOf(record.error.value)))
+// an id outside the change-id rule names no change either (the server refuses it before any read)
+const notFound = computed(() => error.value?.code === 'CHANGE_NOT_FOUND' || error.value?.code === 'VALIDATION_FAILED')
+const change = computed(() => answer.value?.change ?? null)
+const status = computed(() => (answer.value === null ? null : detailStatus(answer.value)))
+const when = computed(() => (change.value === null ? null : (localMinute(change.value.at, zone) ?? change.value.at)))
+const who = computed(() => (change.value === null ? null : whoLines(change.value)))
+const agent = computed(() => change.value?.proposer.kind === 'agent')
+
+// --- The review mark and ⌥N (S0257's marks) -------------------------------------------------------------------------
+const mark = useMarkReviewed(ws)
+const rows = computed((): readonly ActivityRow[] => list.data.value?.items ?? [])
+const listed = computed(() => rows.value.find((r) => r.change?.change_id === changeId.value)?.change ?? null)
+const listFailed = computed(() => list.error.value !== null)
+const reviewed = computed(() => shownReviewed(listed.value, mark.marks.value, list.dataUpdatedAt.value))
+const pill = computed(() =>
+  listed.value === null ? null : reviewMark({ ...listed.value, reviewed: reviewed.value ?? listed.value.reviewed }),
+)
+/** The change's files changed outside Finzytrack after it (the list's outside rows that follow it). */
+const changedOutside = computed(() => {
+  const out = new Set<string>()
+  for (const r of rows.value)
+    for (const f of r.outside?.files ?? []) if (f.last_change === changeId.value) out.add(f.path)
+  return out
+})
+/** Looks right is offered while the list says the change is not reviewed (or cannot read its mark), and shown waiting
+ * while the list cannot be read (a press then says why). */
+const canMark = computed(() => listFailed.value || (listed.value !== null && reviewed.value !== true))
+
+function looksRight(): void {
+  // the key works before the list has answered (a mark is one-way and repeatable); never on a change known reviewed
+  if (answer.value === null || (!listFailed.value && reviewed.value === true)) return
+  if (listFailed.value) {
+    showToast({ tone: 'info', title: STALE_TEXT })
+    return
+  }
+  if (mark.refusedBusy()) return
+  mark.markOne(changeId.value)
+}
+function nextOne(): void {
+  if (listFailed.value) {
+    showToast({ tone: 'info', title: STALE_TEXT })
+    return
+  }
+  const id = nextNotReviewed(rows.value, changeId.value, mark.marks.value, list.dataUpdatedAt.value)
+  if (id === null) {
+    showToast({ tone: 'info', title: 'No other change needs a review.' })
+    return
+  }
+  void router.push(changeRoute(ws, id))
+}
+
+// --- Show transactions, Copy link, Back -----------------------------------------------------------------------------
+const drill = useDrillLink()
+const shownTransactions = computed(() => {
+  const c = change.value
+  return c === null || when.value === null ? null : showTransactions(c.entries?.map((e) => e.date) ?? null, when.value)
+})
+const transactionsTo = computed((): RouteLocationRaw | null => {
+  const s = shownTransactions.value
+  return s === null ? null : drill.to(s.filters, s.from)
+})
+async function copyLink(): Promise<void> {
+  const href = router.resolve(changeRoute(ws, changeId.value)).href
+  const done = await port.copy(new URL(href, window.location.origin).toString())
+  showToast(
+    done
+      ? { tone: 'success', title: 'Copied the link to this change.' }
+      : { tone: 'error', title: 'The system did not allow copying.' },
+  )
+}
+const listRoute = { name: 'activity', params: { ws } } as const
+/** Back to the list: by the history when the page was opened from it (so focus returns to its row), else to it. */
+function back(): void {
+  const before = (window.history.state as { back?: unknown } | null)?.back
+  const listPath = router.resolve(listRoute).path
+  if (typeof before === 'string' && before.split('?')[0] === listPath) router.back()
+  else void router.push(listRoute)
+}
+
+// --- Keys (INV-33) --------------------------------------------------------------------------------------------------
+const LOOKS_RIGHT: KeyChord = { key: 'r', alt: true }
+const NEXT: KeyChord = { key: 'n', alt: true }
+useKeyGroup(() => ({
+  name: 'This page',
+  rows: [
+    { what: 'Looks right: mark the change reviewed', keys: chordText(LOOKS_RIGHT, port.apple) },
+    { what: 'Open the next change not reviewed', keys: chordText(NEXT, port.apple) },
+  ],
+}))
+/** A chord as `aria-keyshortcuts` writes it ("Alt+R"). */
+const ariaKeys = (c: KeyChord) => `Alt+${c.key.toUpperCase()}`
+const root = useTemplateRef<HTMLElement>('root')
+function onKey(e: KeyboardEvent): void {
+  if (e.defaultPrevented || e.isComposing || imeKey(e) || isTypingTarget(e.target)) return
+  // focus on the page (or nowhere): never in a dialog, a menu or the shell's bars
+  const onPage = e.target === document.body || (e.target instanceof Node && root.value?.contains(e.target) === true)
+  if (!onPage) return
+  if (matchesChord(LOOKS_RIGHT, e, port.apple)) {
+    e.preventDefault()
+    looksRight()
+  } else if (matchesChord(NEXT, e, port.apple)) {
+    e.preventDefault()
+    nextOne()
+  }
+}
+onMounted(() => {
+  window.addEventListener('keydown', onKey)
+  // a page opened from outside it (the band's Review, the list, a link): focus to its title, so its keys work at once
+  void nextTick(() => {
+    if (root.value?.contains(document.activeElement) !== true) heading.value?.focus()
+  })
+})
+onBeforeUnmount(() => {
+  window.removeEventListener('keydown', onKey)
+})
+const heading = useTemplateRef<HTMLElement>('heading')
+watch(changeId, () => {
+  heading.value?.focus()
+})
+</script>
+
+<template>
+  <div ref="root" class="flex min-w-0 flex-col gap-4">
+    <div class="flex flex-col gap-1">
+      <div>
+        <Button variant="link" size="sm" class="px-0" @click="back">‹ Activity</Button>
+      </div>
+      <h1
+        ref="heading"
+        tabindex="-1"
+        class="text-page-title tracking-title font-bold [overflow-wrap:anywhere] focus-visible:outline-2"
+      >
+        {{ change?.summary ?? (status?.text === 'Recorded by a newer Finzytrack' ? status.text : 'A change') }}
+      </h1>
+    </div>
+    <p aria-live="polite" class="sr-only">{{ mark.live.value }}</p>
+
+    <div v-if="notFound" class="bg-card shadow-card flex flex-col items-start gap-2 rounded-xl p-5">
+      <p class="font-semibold">{{ NOT_FOUND.title }}</p>
+      <p class="text-muted-foreground text-sm">{{ NOT_FOUND.body }}</p>
+      <Button variant="outline" size="sm" @click="router.push(listRoute)">Go to Activity</Button>
+    </div>
+    <ErrorState
+      v-else-if="error !== null && answer === null"
+      :error="error"
+      :at="record.errorUpdatedAt.value || null"
+      :busy="record.isFetching.value"
+      @retry="void record.refetch()"
+    />
+    <div v-else-if="answer === null" role="status" class="text-muted-foreground text-sm">
+      {{ loading.shown.value ? (loading.slow.value ? 'Still working…' : 'Loading the change…') : '' }}
+    </div>
+    <template v-else>
+      <div class="flex flex-wrap items-center gap-2">
+        <Button
+          v-if="canMark"
+          variant="outline"
+          size="sm"
+          aria-label="Looks right"
+          :aria-keyshortcuts="ariaKeys(LOOKS_RIGHT)"
+          :aria-disabled="listFailed || mark.busy.value ? 'true' : undefined"
+          class="aria-disabled:opacity-50"
+          @click="looksRight"
+        >
+          Looks right <span class="text-muted-foreground text-xs">{{ chordText(LOOKS_RIGHT, port.apple) }}</span>
+        </Button>
+        <Button
+          variant="outline"
+          size="sm"
+          aria-label="Next not reviewed"
+          :aria-keyshortcuts="ariaKeys(NEXT)"
+          @click="nextOne"
+        >
+          Next not reviewed <span class="text-muted-foreground text-xs">{{ chordText(NEXT, port.apple) }}</span>
+        </Button>
+        <Button v-if="transactionsTo !== null && shownTransactions !== null" variant="outline" size="sm" as-child>
+          <RouterLink
+            id="ft-change-transactions"
+            :to="transactionsTo"
+            tabindex="0"
+            @click="drill.open($event, 'ft-change-transactions', transactionsTo)"
+            >{{ shownTransactions.label }}</RouterLink
+          >
+        </Button>
+        <Button variant="outline" size="sm" @click="copyLink">Copy link</Button>
+      </div>
+      <p v-if="listFailed" class="text-muted-foreground text-sm">
+        Could not read the activity list, so whether this change is reviewed is not known. {{ STALE_TEXT }}
+        <Button variant="link" size="sm" class="px-1" @click="void list.refetch()">Try again</Button>
+      </p>
+
+      <dl class="bg-card shadow-card grid grid-cols-[auto_1fr] gap-x-4 gap-y-2 rounded-xl p-4 text-sm">
+        <template v-if="who !== null">
+          <dt class="text-muted-foreground">Who</dt>
+          <dd class="[overflow-wrap:anywhere]">
+            {{ who.who }}<span v-if="who.note !== null" class="text-muted-foreground"> · {{ who.note }}</span>
+          </dd>
+        </template>
+        <template v-if="when !== null">
+          <dt class="text-muted-foreground">When</dt>
+          <dd>{{ when }}</dd>
+        </template>
+        <dt class="text-muted-foreground">Status</dt>
+        <dd class="flex flex-col gap-1">
+          <span>
+            {{ status?.text }}
+            <span
+              v-if="pill !== null"
+              class="bg-chip text-chip-foreground ml-1 rounded-full px-2 py-0.5 text-xs font-semibold"
+              >{{ pill.text }}</span
+            >
+          </span>
+          <span v-if="status?.line" class="[overflow-wrap:anywhere]">{{ status.line }}</span>
+          <RouterLink
+            v-if="status?.checkLedger && transactionsTo !== null"
+            id="ft-change-check"
+            :to="transactionsTo"
+            tabindex="0"
+            class="text-primary underline underline-offset-2"
+            @click="drill.open($event, 'ft-change-check', transactionsTo)"
+            >Check the ledger: show these transactions</RouterLink
+          >
+          <span v-if="change === null && !answer.newer" class="text-muted-foreground">
+            Finzytrack cannot read this change’s record, so its details are not shown.
+          </span>
+          <span
+            v-if="change !== null && change.undoes !== null && change.undoes.length > 0"
+            class="flex flex-wrap gap-x-2"
+          >
+            This change is an undo.
+            <RouterLink
+              v-for="u in change.undoes"
+              :key="u"
+              :to="changeRoute(ws, u)"
+              tabindex="0"
+              class="text-primary underline underline-offset-2"
+              >Open the change it undid</RouterLink
+            >
+          </span>
+        </dd>
+        <template v-if="change?.reason">
+          <dt class="text-muted-foreground">Why</dt>
+          <dd class="flex flex-col gap-1">
+            <blockquote class="bg-muted rounded-md px-3 py-2 [overflow-wrap:anywhere]">{{ change.reason }}</blockquote>
+            <span v-if="agent" class="text-muted-foreground">The agent’s own words.</span>
+          </dd>
+        </template>
+      </dl>
+      <p v-if="agent" class="text-muted-foreground text-sm">{{ AI_LINE }}</p>
+
+      <ChangeView v-if="change !== null" :change="change" :saved="answer.status === 'applied'" :read-key="changeId" />
+      <p
+        v-if="change !== null && change.files.length > 0"
+        class="text-muted-foreground text-sm [overflow-wrap:anywhere]"
+      >
+        Files:
+        {{
+          change.files
+            .map((f) => (changedOutside.has(f.path) ? `${f.path} (changed outside Finzytrack since)` : f.path))
+            .join(', ')
+        }}
+      </p>
+    </template>
+  </div>
+</template>

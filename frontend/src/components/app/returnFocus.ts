@@ -78,6 +78,9 @@ export interface ReturnFocusOptions {
   ready: () => boolean
   /** The page's heading, for a figure that is gone. */
   heading: () => HTMLElement | null
+  /** Focuses what `id` names and says whether it did (S0263: a table row, which has no element id of its own: the
+   * Activity list's row a change's page was opened from); without it, the element with that id. */
+  focus?: (id: string) => Promise<boolean>
 }
 
 /** The user has not put focus anywhere yet: it is on the body (or nowhere), or on the page's heading. */
@@ -98,9 +101,13 @@ export function useReturnFocus(options: ReturnFocusOptions): void {
       port.clear()
       const id = arrival.id
       // after the render that draws the data
-      void nextTick(() => {
+      void nextTick(async () => {
         const heading = options.heading()
         if (!focusIsFree(heading)) return
+        if (options.focus !== undefined) {
+          if (!(await options.focus(id))) heading?.focus()
+          return
+        }
         const el = document.getElementById(id)
         el?.focus()
         if (el === null || document.activeElement !== el) heading?.focus()

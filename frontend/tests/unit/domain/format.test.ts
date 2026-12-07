@@ -178,3 +178,16 @@ describe('[L3-08] formatCount', () => {
     expect(() => formatCount(n)).toThrow(TypeError)
   })
 })
+
+describe('[L3-08] formatAmount with magnitude (S0263: the words carry the direction)', () => {
+  it.each([
+    ['-100.35', '100.35'],
+    ['100.35', '100.35'],
+    ['-1234567.50', '1,234,567.50'],
+    ['-0.00', '0.00'],
+  ])('%s → %s', (wire, text) => {
+    expect(formatAmount(money(wire), 'thousands', { magnitude: true })).toBe(text)
+    // must-not-pass: a sign kept beside magnitude
+    expect(formatAmount(money(wire), 'thousands', { magnitude: true, signed: true })).toBe(text)
+  })
+})

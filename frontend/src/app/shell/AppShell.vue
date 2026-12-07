@@ -263,7 +263,8 @@ watch(
   },
 )
 function toOpenWorkspace(): void {
-  const page = ALL_PAGES.find((p) => p.id === route.name)
+  // S0263: a change's page goes to its page's list (Activity) in the open workspace
+  const page = ALL_PAGES.find((p) => p.id === (route.meta.pageId ?? route.name))
   if (openKey.value === null || page === undefined) return
   void router.push(pagePath(page, openKey.value)).then(() =>
     nextTick(() => {

@@ -717,6 +717,16 @@
                     "type": "null"
                   }
                 ]
+              },
+              "sense": {
+                "anyOf": [
+                  {
+                    "$ref": "#/$defs/Sense"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
               }
             },
             "required": [
@@ -727,7 +737,8 @@
               "expected",
               "actual",
               "off_by",
-              "account_kind"
+              "account_kind",
+              "sense"
             ],
             "title": "RecordedBreak",
             "type": "object"
@@ -1096,6 +1107,14 @@
             ],
             "title": "RecordedPosting",
             "type": "object"
+          },
+          "Sense": {
+            "enum": [
+              "held",
+              "owed",
+              "flow"
+            ],
+            "type": "string"
           }
         },
         "additionalProperties": false,

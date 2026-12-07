@@ -405,7 +405,9 @@ test.describe('[CAP-ACT-REVIEWED] marks and the band (board 1)', () => {
   })
 
   for (const theme of ['light', 'dark'] as const)
-    test(`the band, ${theme}: its line, Review by Tab, no Dismiss; gone after ⌥R on the change`, async ({ page }) => {
+    test(`the band, ${theme}: its line, Review by Tab, no Dismiss; Review opens the change; gone after ⌥R there`, async ({
+      page,
+    }) => {
       await openActivity(page, 'count=3', theme)
       const band = page.getByRole('status').filter({ hasText: 'An agent’s change broke a reconciled balance.' })
       await expect(band).toContainText('Liabilities:Card off by −100.35 EUR.')
@@ -417,11 +419,9 @@ test.describe('[CAP-ACT-REVIEWED] marks and the band (board 1)', () => {
       })
       await tabTo(page, 'Review')
       await page.keyboard.press('Enter')
-      await expect(page).toHaveURL(/flagged=true/)
-      await expect(page).toHaveURL(/reviewed=false/)
-      await expect(page.getByRole('grid', { name: 'Changes' })).toContainText('Claude Desktop')
-      await tabToGrid(page)
-      await expect.poll(() => activeRow(page)).toBe('c0')
+      // S0263 (BL-0448): one change: Review opens its page, focus on its title
+      await expect(page).toHaveURL(new RegExp(`/w/${WS}/activity/c0$`))
+      await expect(page.getByRole('heading', { level: 1 })).toBeFocused()
       await page.keyboard.press('Alt+KeyR')
       await expect(band).toHaveCount(0)
     })
