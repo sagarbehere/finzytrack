@@ -219,6 +219,12 @@
   fixture workspace the run's sidecar does not know, and the shell's new Activity alerts read `changes.list` there (a
   404 the harness counts). `e2e/loadErrors.ts` `noLoadErrors` now serves an empty list too; those four files then
   passed (108).
+- Gates at the hand-off commit 848d6afc: meta-tests 1155 OK; invariants, capabilities and generated green; frontend
+  typecheck, lint, format, knip green; unit 108 files, 2150 passed (6 expected fail); full e2e 604 passed, 21 skipped,
+  1 failed: `e2e/shell.spec.ts:103` in `chromium-kolkata` only (an `accounts.list` read of the Activity page aborted:
+  `net::ERR_ABORTED`), at load 5.3. First sighting (IMP-0095); rerun 12 times over chromium, webkit and
+  chromium-kolkata: 12 passed. Likely the test's own race: after ⌘[ back to Activity it presses ⌘] at once, and the
+  page's second visit's reads are not awaited (S0252's `activityRead` covers only the first visit).
 - Stated limits: ⌥N searches the loaded rows only; "Mark all reviewed (N)" counts the changes the filter selects,
   the flagged ones it will leave included (the toast says how many were left); when the held pages no longer start at
   the list's top (scrolled past the bound of held pages), `through` is the newest *held* change, so newer ones the
