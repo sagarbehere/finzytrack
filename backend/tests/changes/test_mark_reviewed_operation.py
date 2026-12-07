@@ -133,7 +133,7 @@ def test_the_ids_body_needs_no_field_but_change_ids(rig: ListRig) -> None:
     own is null by default, so the window's ⌥R body is `{change_ids}` and nothing else."""
     schema = REGISTRY.get(NAME).input.model_json_schema()
     assert schema.get("required", []) == []
-    assert all(None is f.default for n, f in REGISTRY.get(NAME).input.model_fields.items())
+    assert all(f.default is None for f in REGISTRY.get(NAME).input.model_fields.values())
     assert answer(rig, {"change_ids": [cid(2)]}) == {"marked": 1, "not_marked": 0, "left_flagged": 0}
 
 
