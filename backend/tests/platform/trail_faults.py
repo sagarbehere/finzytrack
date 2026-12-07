@@ -6,8 +6,11 @@ These helpers hook the form this OS runs, so the same test checks the same rule 
 - `unreadable(path)`: a folder or a file that cannot be opened while the block runs. On macOS and Linux its permission
   bits are taken away; on Windows (where `chmod` sets only the read-only attribute) it is held open sharing nothing,
   as another program holding it does: every open of it for reading is refused (a sharing violation, `EBUSY`).
-- `trail_with(app, before_open=..., write=...)`: `before_open(name)` runs before the trail opens a folder by `name`
-  (it raises to fail that open); `write(real, handle, data)` writes a record's bytes in place of the real write.
+- `trail_with(app, before_open=..., write=..., folder_sync=...)`: `before_open(name)` runs before the trail opens a
+  folder by `name` (it raises to fail that open); `write(real, handle, data)` writes a record's bytes in place of the
+  real write; `folder_sync()` runs before each sync of a folder (it raises to fail that sync: on POSIX the `fsync` of a
+  folder's descriptor, on Windows the folder opened again for its flush; S0258, the Windows runner's red job of
+  S0254's test, which hooked only `FileCalls.sync`).
 """
 
 from __future__ import annotations
@@ -53,7 +56,11 @@ def unreadable(path: Path) -> Generator[None]:
 
 
 def trail_with(
-    app: AppFolder, *, before_open: Callable[[str], None] | None = None, write: Write | None = None
+    app: AppFolder,
+    *,
+    before_open: Callable[[str], None] | None = None,
+    write: Write | None = None,
+    folder_sync: Callable[[], None] | None = None,
 ) -> TrailFiles:
     """This OS's trail over `app` with the hooks (the module's docstring). On POSIX `before_open` sees every open by
     name (folders and records alike); on Windows it sees the folder opens."""
@@ -79,6 +86,14 @@ def trail_with(
                 return hook(real.write, handle, data)
 
             hooked = dataclasses.replace(hooked, write=write_win)
+        if folder_sync is not None:
+            before_sync = folder_sync
+
+            def reopen_for_flush(h: int) -> int:  # the Windows form's folder sync opens the folder again first
+                before_sync()
+                return real.reopen_for_flush(h)
+
+            hooked = dataclasses.replace(hooked, reopen_for_flush=reopen_for_flush)
         return TrailFiles(app, windows=hooked)
 
     plain = FileCalls()
@@ -95,4 +110,13 @@ def trail_with(
             return hook(os.write, fd, view)
 
         calls = dataclasses.replace(calls, write=write_posix)
+    if folder_sync is not None:
+        before_sync = folder_sync
+
+        def sync(fd: int) -> None:
+            if stat.S_ISDIR(os.fstat(fd).st_mode):
+                before_sync()
+            plain.sync(fd)
+
+        calls = dataclasses.replace(calls, sync=sync)
     return TrailFiles(app, calls)
