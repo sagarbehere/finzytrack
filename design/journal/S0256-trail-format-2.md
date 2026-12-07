@@ -73,6 +73,7 @@
 ## Golden changes
 - `backend/tests/changes/test_apply_operation.py::test_get_of_a_change_with_no_record_answers_no_contents`: the answer's exact dict gains `"newer": False` (an additive field, B.2 item 2), and `test_get_answers_the_status_and_the_record…` gains each line's and break's `account_kind` (the helper's record is format 2 now); verifier verdict: pending; finding: none (new fields, not a fix).
 - `backend/tests/platform/test_trail.py` `PENDING_BREAKS`: "another format" puts format 1 (whose keys differ) instead of 2, since format 2 is now a known format; `undo_of` → `undoes` for the id outside the rule. Same shapes refused; verifier verdict: pending.
+- `backend/tests/platform/test_plans.py::test_a_plan_holds_texts_and_hashes_never_entries` (INV-10): `WritePlan`'s allowed field types gain `tuple[PreviewError, ...]` and `tuple[tuple[str, AccountKind], ...]`, with a new check that a `PreviewError` and its balance hold only texts and numbers (records of the protocol, never entries); verifier verdict: pending.
 - `scripts/tests/test_check_staged.py`: the synthetic assets' pin grows to four paths (IMP-0112, owner-approved).
 
 ## Retro
