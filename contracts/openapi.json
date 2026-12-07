@@ -1693,6 +1693,17 @@
             "title": "Status",
             "type": "string"
           },
+          "undo_spent": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Undo Spent"
+          },
           "undone": {
             "anyOf": [
               {
@@ -1723,7 +1734,8 @@
           "change",
           "newer",
           "undone",
-          "undone_by"
+          "undone_by",
+          "undo_spent"
         ],
         "title": "ChangeAnswer",
         "type": "object"
@@ -4702,6 +4714,17 @@
             "type": "string",
             "x-ft-type": "UntrustedText"
           },
+          "undo_spent": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Undo Spent"
+          },
           "undone": {
             "anyOf": [
               {
@@ -4739,7 +4762,8 @@
           "entries",
           "reviewed",
           "undone",
-          "undone_by"
+          "undone_by",
+          "undo_spent"
         ],
         "title": "ListedChange",
         "type": "object"

@@ -241,6 +241,7 @@ def test_get_of_a_change_with_no_record_answers_no_contents(rig: ChangesRig) -> 
         "newer": False,
         "undone": False,  # S0261: no record of the trail names it
         "undone_by": None,
+        "undo_spent": False,
     }
 
 
@@ -528,7 +529,7 @@ def test_s0261_get_says_a_change_is_undone_and_by_which_change(rig: ChangesRig) 
     rig.applies.state = ChangeStatus(CID, "applied", None, pending())
     rig.applies.rows = trail_of((CID, 1, "applied", ()), (UNDO, 2, "applied", (CID,)))
     data = rig.get("changes.get", change_id=CID)["data"]
-    assert (data["status"], data["undone"], data["undone_by"]) == ("applied", True, UNDO)
+    assert (data["status"], data["undone"], data["undone_by"], data["undo_spent"]) == ("applied", True, UNDO, True)
     assert rig.applies.scanned == [(K, None)]
 
 
@@ -549,14 +550,30 @@ def test_s0261_get_of_a_change_in_a_trail_that_cannot_be_scanned_cannot_tell_whe
     rig.applies.state = ChangeStatus(CID, "applied", None, pending())
     rig.applies.rows = error(code)
     data = rig.get("changes.get", change_id=CID)["data"]
-    assert (data["status"], data["undone"], data["undone_by"]) == ("applied", None, None)
+    assert (data["status"], data["undone"], data["undone_by"], data["undo_spent"]) == ("applied", None, None, None)
 
 
 def test_s0261_get_of_a_queued_change_no_record_names_is_not_undone(rig: ChangesRig) -> None:
     rig.applies.state = ChangeStatus(CID, "queued", None, None)
     rig.applies.rows = trail_of((UNDO, 1, "applied", ()))
     data = rig.get("changes.get", change_id=CID)["data"]
-    assert (data["status"], data["undone"], data["undone_by"]) == ("queued", False, None)
+    assert (data["status"], data["undone"], data["undone_by"], data["undo_spent"]) == ("queued", False, None, False)
+
+
+def test_s0261_r1_get_of_a_change_whose_own_records_were_set_aside_cannot_tell_whether_undone(rig: ChangesRig) -> None:
+    """Round 1, RT-6: its status is unknown (a record set aside), it is not in the scan, and an applied undo in the
+    trail names it: never "not undone" (INV-22)."""
+    rig.applies.state = ChangeStatus(CID, "unknown", None, None)
+    rig.applies.rows = trail_of((UNDO, 2, "applied", (CID,)))
+    data = rig.get("changes.get", change_id=CID)["data"]
+    assert (data["status"], data["undone"], data["undone_by"], data["undo_spent"]) == ("unknown", None, None, None)
+
+
+def test_s0261_r1_get_of_a_change_not_applied_with_no_record_is_not_undone(rig: ChangesRig) -> None:
+    rig.applies.state = ChangeStatus(CID, "not_applied", "PREVIEW_STALE", None)
+    rig.applies.rows = trail_of((UNDO, 1, "applied", ()))
+    data = rig.get("changes.get", change_id=CID)["data"]
+    assert (data["undone"], data["undo_spent"]) == (False, False)
 
 
 def test_s0261_the_get_tool_says_undone_for_agents_too(rig: ChangesRig) -> None:

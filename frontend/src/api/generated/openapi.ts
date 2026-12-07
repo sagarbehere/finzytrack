@@ -1086,6 +1086,8 @@ export interface components {
              * @enum {string}
              */
             status: "queued" | "pending" | "applied" | "not_applied" | "unknown";
+            /** Undo Spent */
+            undo_spent: boolean | null;
             /** Undone */
             undone: boolean | null;
             /** Undone By */
@@ -2174,6 +2176,8 @@ export interface components {
             summary: string & {
                 readonly __ftBrand: 'UntrustedText';
             };
+            /** Undo Spent */
+            undo_spent: boolean | null;
             /** Undone */
             undone: boolean | null;
             /** Undone By */
