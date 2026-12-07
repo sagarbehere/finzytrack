@@ -594,7 +594,7 @@ def test_after_the_os_removed_the_mirror_previews_stay_warming_until_a_reopen(ri
 
 PRODUCER_HOME = "src/ledger_engine/ledger/preview.py"
 PRODUCER_HOME_LINES = (
-    "PRODUCERS: Final[dict[str, Producer]] = {txn_add.MUTATOR: txn_add.produce}",
+    "PRODUCERS: Final[dict[str, Producer]] = {txn_add.MUTATOR: txn_add.produce, undo.MUTATOR: undo.produce}",
     "    producers: Mapping[str, Producer] = PRODUCERS,",
 )
 
@@ -647,7 +647,7 @@ def test_the_shipped_engine_has_no_producer(tmp_path: Path) -> None:
         cwd=tmp_path,
         env=engine_env(os.environ),
     )
-    assert out.stdout.split() == ["txn.add", "True"], out
+    assert out.stdout.split() == ["data.undo,txn.add", "True"], out
     product = EngineCommand.for_venv(ENGINE_VENV).argv
     assert "producer" not in " ".join(product)
     sources = {
@@ -676,7 +676,7 @@ def test_the_shipped_engine_has_no_producer(tmp_path: Path) -> None:
         cwd=tmp_path,
         env=engine_env(os.environ),
     )
-    assert (out.returncode, out.stdout.split()) == (0, ["txn.add"]), out.stderr[-2000:]
+    assert (out.returncode, out.stdout.split()) == (0, ["data.undo,txn.add"]), out.stderr[-2000:]
 
 
 # -- S0120: no size limit on a ledger file (ADR-0008 amendment of 2026-11-15) ------------------------------------------
