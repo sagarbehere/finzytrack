@@ -56,11 +56,38 @@ export function useMarkReviewed(ws: string): MarkReviewed {
     alive = false
   })
 
-  /** Every `changes.list` read of the workspace out of date: those on screen read at once, cancelling an older read;
-   * the rest when next shown. After Mark all, `busy` lasts until the reads on screen have answered. */
+  /** After a mark: every `changes.list` read of the workspace is out of date. A read still running is cancelled first
+   * (it may have seen the trail before the mark; joining it would keep its rows as fresh: fix round 3, verifier R3 F1),
+   * and read again if it is on screen; the band's read (one page, not a paged list) is read again at once. After one
+   * change (`all` false) the paged list on screen is not read again: its pill goes from the page's own record and
+   * focus stays (fix round 3, F2; owner, 2026-12-07: "One last small fix (Recommended)"); it reads when next shown.
+   * After Mark all every read on screen reads again, and `busy` lasts until they have answered. */
   function readAgain(all: boolean): void {
-    const done = client.invalidateQueries({ queryKey: [...operationKeys(LIST, ws)] }, { cancelRefetch: true })
-    if (!all) return
+    const lists = { queryKey: [...operationKeys(LIST, ws)] }
+    const running = new Set(
+      client
+        .getQueryCache()
+        .findAll({ ...lists, fetchStatus: 'fetching' })
+        .map((q) => q.queryHash),
+    )
+    const done = (async () => {
+      await client.cancelQueries(lists)
+      if (all) {
+        await client.invalidateQueries(lists)
+        return
+      }
+      await client.invalidateQueries({ ...lists, refetchType: 'none' })
+      await client.refetchQueries({
+        ...lists,
+        type: 'active',
+        // a paged list's key ends with 'pages' (`api/pages.ts`); the band's read is one answer
+        predicate: (q) => running.has(q.queryHash) || q.queryKey.at(-1) !== 'pages',
+      })
+    })()
+    if (!all) {
+      void done
+      return
+    }
     rereading.value = true
     void done.finally(() => {
       rereading.value = false

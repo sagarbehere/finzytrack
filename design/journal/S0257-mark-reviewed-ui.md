@@ -303,6 +303,32 @@
 - Tests first: on f8fd1ac7, 5 fail (R1, R1b, R1c, R2, "after ⌥R the list on screen reads again at once, once"); the
   rewritten V1 and V2 tests and the F4 assertion pass there (`@regression-guard` on V1 and V2).
 
+## Verifier, round 3 (head e8abea69785e904a4ec2e38d4371dbe106808653)
+- Fresh round: no High; F1 Medium (a), F2 Medium (e), F3 Low (d), and a question Q1. The owner's answer, 2026-12-07,
+  in session: "One last small fix (Recommended)", offered as: "⌥R stops re-reading the list on screen: the pill just
+  goes and focus stays, as the design says. Every list of the workspace is still marked out of date (read when next
+  shown), and any read already running is first cancelled, which closes (2). Mark all keeps its re-read. Less
+  behaviour than now. One fresh verifier round, about 1-1.5 h; anything further becomes a stated limit, no more
+  rounds."
+
+| ID | Severity | Class | Disposition |
+|---|---|---|---|
+| R3-F1 | Medium | a | ⌥R during a new filter's first read joined that read (Vue Query cancels a running read only when the query has data), whose rows from before the mark then stayed cached as fresh. After a mark answer every `changes.list` read still running is now cancelled first, then all are out of date; a list cancelled while on screen reads again. Tests P, P2. |
+| R3-F2 | Medium | e | On a "Not reviewed" list ⌥R read the list again, the marked row left, focus moved on and ⌥N skipped every other change. ⌥R no longer reads the paged list on screen: the pill goes, the row and focus stay. Tests F (unit) and "on "Not reviewed", a ⌥R ⌥N run visits every change in order" (e2e, both engines). |
+| R3-F3 | Low | d | The design's B.4 note and the R2-F3 limit reworded to what is built now. |
+| R3-Q1 | — | — | The band's first read at the app's open could be joined in the same way. The band's read is cancelled and read again after every mark answer; test Q1 in `activityAlerts.test.ts`. |
+
+- Self-mutation on the changed lines (IMP-0096; load 5.7): 5 tried, 4 killed (`no-cancel`, `band-not-read-again`,
+  `one-reads-shown-list`, `one-reads-like-mark-all`), 1 survived: `cancelled-not-read-again` (a list cancelled while on
+  screen not read again): P passed because the round trip read the list anyway. P now also checks that the new
+  filter's rows are shown after the mark; the mutant, applied by hand and the file restored, fails it.
+- Fix round 3 runs (load 2.4 to 8.9): frontend unit 108 files, 2168 passed (6 expected fail); full e2e 609 passed,
+  21 skipped, 2 failed: the new ⌥R ⌥N e2e in both engines, its own race (a marked assistant change shows "Review mark
+  unreadable", never "Not reviewed", so the wait passed before the mark answered and the next ⌥R met "Still
+  marking."). The test now waits for the server's mark; the gallery's `activity` spec then passed (46, both engines).
+  The verifier's V3-N repro shows the skip on e8abea69.
+- Tests first: on e8abea69, 5 fail (P, P2, F, Q1, "after ⌥R the list on screen is not read again (focus stays) …").
+
 ## Verifier
 
 ## Retro

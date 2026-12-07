@@ -361,6 +361,33 @@ test.describe('[CAP-ACT-REVIEWED] marks and the band (board 1)', () => {
     await expect(page.getByRole('button', { name: 'Mark all reviewed (2)' })).toBeFocused()
   })
 
+  // fix round 3 (verifier R3 F2, repro V3-N): on a "Not reviewed" list ⌥R keeps the row and focus, so ⌥N then visits
+  // every change in turn, none skipped
+  test('on "Not reviewed", a ⌥R ⌥N run visits every change in order', async ({ page }) => {
+    await openActivity(page, 'count=40&reviewed=false&flaggedEvery=2')
+    await expect(page.getByRole('grid', { name: 'Changes' })).toContainText('Claude Desktop')
+    const order = await page.evaluate(() =>
+      [...document.querySelectorAll('tbody[id*="-b-"]')].map((t) => t.id.replace(/^.*-b-/, '')).slice(0, 4),
+    )
+    await tabToGrid(page)
+    await expect.poll(() => activeRow(page)).toBe(order[0])
+    for (let i = 0; i < 3; i++) {
+      await page.keyboard.press('Alt+KeyR')
+      // the mark answered (a press while one runs sends nothing: "Still marking.")
+      await expect
+        .poll(() =>
+          page.evaluate(() =>
+            (window as unknown as { __activityServer: { marked(): string[] } }).__activityServer.marked(),
+          ),
+        )
+        .toContain(order[i])
+      await expect(row(page, order[i] ?? '')).not.toContainText('Not reviewed')
+      expect(await activeRow(page)).toBe(order[i])
+      await page.keyboard.press('Alt+KeyN')
+      await expect.poll(() => activeRow(page)).toBe(order[i + 1])
+    }
+  })
+
   test('the list emptied by Mark all: focus on the page’s heading', async ({ page }) => {
     await openActivity(page, 'count=12&reviewed=false&flaggedEvery=1000&kind=assistant&delay=200')
     const button = page.getByRole('button', { name: /^Mark all reviewed/ })

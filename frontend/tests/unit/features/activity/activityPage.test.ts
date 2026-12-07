@@ -705,19 +705,109 @@ describe('[CAP-ACT-REVIEWED] [INV-22] fix round 1', () => {
     expect(rowOf(w, 'c0').text()).not.toContain('Not reviewed')
   })
 
-  it('fix round 2: after ⌥R the list on screen reads again at once, once', async () => {
+  it('fix round 3: after ⌥R the list on screen is not read again (focus stays); a list read later sees the mark', async () => {
     const server = createActivityServer({ count: 12 })
-    const { w } = await page(server)
+    const { w, client } = await page(server)
     const own = () => server.reads.filter((r) => r.path === 'changes.list' && r.query['kind'] === undefined).length
     const before = own()
     await focusRow(w, 'c0')
     await pressR(w)
     await settle()
-    expect(own()).toBe(before + 1)
+    expect(own()).toBe(before)
     expect(rowOf(w, 'c0').text()).not.toContain('Not reviewed')
+    expect(document.activeElement?.closest('tbody')?.id.endsWith('-b-c0')).toBe(true)
+    const lists = client()
+      .getQueryCache()
+      .findAll({ queryKey: ['ws', WS] })
+      .filter((q) => JSON.stringify(q.queryKey).includes('changes.list'))
+    expect(lists.map((q) => q.state.isInvalidated)).not.toContain(false)
   })
 
-  // the round 2 verifier's repros R1, R1b, R1c, R2, adopted
+  // the round 3 verifier's repros P, P2 and F, adopted
+  const slowNotReviewed = (server: ActivityServer, ms: number) => {
+    const respond = server.respond as unknown as (input: Request) => Promise<Response>
+    let slow = false
+    const fetch = (async (input: Request) => {
+      const res = await respond(input)
+      const u = new URL(input.url)
+      if (slow && u.pathname.endsWith('/changes.list') && u.searchParams.get('reviewed') === 'false') await sleep(ms)
+      return res
+    }) as unknown as typeof globalThis.fetch
+    return {
+      server: { ...server, respond: fetch },
+      on: (v: boolean) => {
+        slow = v
+      },
+    }
+  }
+
+  it('P: must not pass: ⌥R while a new filter’s first read runs, and that read’s rows from before the mark stay cached as fresh', async () => {
+    const base = createActivityServer({ count: 12, markDelay: 0 })
+    const s = slowNotReviewed(base, 300)
+    const { w, router } = await page(s.server)
+    s.on(true)
+    await router.push(`/w/${WS}/activity?reviewed=false`)
+    await nextTick()
+    await nextTick()
+    await focusRow(w, 'c0') // the old rows, shown while the new filter's first page reads
+    await w.find('[role="gridcell"][tabindex="0"]').trigger('keydown', { key: '®', code: 'KeyR', altKey: true })
+    await sleep(500)
+    await settle()
+    expect(base.marked()).toContain('c0')
+    // the new filter's first read, cancelled by the mark, is read again: its rows are shown (c1, a window change, was
+    // only in the old filter's rows)
+    expect(rowOf(w, 'c1').exists()).toBe(false)
+    expect(rowOf(w, 'c4').exists()).toBe(true)
+    s.on(false)
+    await router.push(`/w/${WS}/activity`)
+    await sleep(100)
+    await settle()
+    await router.push(`/w/${WS}/activity?reviewed=false`)
+    await sleep(100)
+    await settle()
+    expect(rowOf(w, 'c0').exists() && rowOf(w, 'c0').text().includes('Not reviewed')).toBe(false)
+  })
+
+  it('P2: must not pass: the same, then leaving Activity and coming back', async () => {
+    const base = createActivityServer({ count: 12, markDelay: 0 })
+    const s = slowNotReviewed(base, 300)
+    const { w, router } = await page(s.server)
+    s.on(true)
+    await router.push(`/w/${WS}/activity?reviewed=false`)
+    await nextTick()
+    await nextTick()
+    await focusRow(w, 'c0')
+    await w.find('[role="gridcell"][tabindex="0"]').trigger('keydown', { key: '®', code: 'KeyR', altKey: true })
+    await sleep(500)
+    await settle()
+    s.on(false)
+    await router.push(`/w/${WS}/other`)
+    await settle()
+    await router.push(`/w/${WS}/activity?reviewed=false`)
+    await sleep(100)
+    await settle()
+    expect(rowOf(w, 'c0').exists() && rowOf(w, 'c0').text().includes('Not reviewed')).toBe(false)
+  })
+
+  it('F: must not pass: on "Not reviewed", ⌥R moves focus off the change or makes ⌥N skip the next one', async () => {
+    const server = createActivityServer({ count: 40, flaggedEvery: 2 })
+    const { w } = await page(server, `/w/${WS}/activity?reviewed=false`)
+    const active = () => document.activeElement?.closest('tbody')?.id.replace(/^.*-b-/, '') ?? null
+    const order = w.findAll('tbody[id*="-b-"]').map((t) => t.attributes('id')?.replace(/^.*-b-/, '') ?? '')
+    await focusRow(w, order[0] ?? '')
+    const visited: (string | null)[] = []
+    for (let i = 0; i < 3; i++) {
+      await pressR(w)
+      await sleep(50)
+      await settle()
+      expect(active()).toBe(order[i]) // focus stays on the change just marked
+      await w.find('[role="gridcell"][tabindex="0"]').trigger('keydown', { key: '˜', code: 'KeyN', altKey: true })
+      await settle()
+      visited.push(active())
+    }
+    expect(visited).toEqual(order.slice(1, 4))
+  })
+
   it('R1: must not pass: ⌥R answered after the page left, and back on Activity the change reads "Not reviewed"', async () => {
     const server = createActivityServer({ count: 12, markDelay: 150 })
     const { w, router } = await page(server)

@@ -171,6 +171,31 @@ describe('the band (board 1)', () => {
     expect(bandText()).toEqual([])
   })
 
+  it('Q1 (fix round 3): ⌥R answered while the band’s first read runs: that read is not kept; the band leaves', async () => {
+    const server = createActivityServer({ count: 3, markDelay: 0 })
+    const respond = server.respond as unknown as (input: Request) => Promise<Response>
+    let slow = true
+    const fetch = (async (input: Request) => {
+      const res = await respond(input)
+      if (slow && new URL(input.url).searchParams.get('kind') === 'agent') await new Promise((r) => setTimeout(r, 300))
+      return res
+    }) as unknown as typeof globalThis.fetch
+    const { w } = await shell({ ...server, respond: fetch }, `/w/${WS}/activity`)
+    // the band's first read (300 ms) still runs: no band yet
+    expect(bandText()).toEqual([])
+    const cell = w.find('tbody[id$="-b-c0"] [role="gridcell"]')
+    ;(cell.element as HTMLElement).focus()
+    await cell.trigger('focus')
+    await w.find('[role="gridcell"][tabindex="0"]').trigger('keydown', { key: '®', code: 'KeyR', altKey: true })
+    await settle()
+    slow = false
+    expect(server.marked()).toEqual(['c0'])
+    await new Promise((r) => setTimeout(r, 400))
+    await settle()
+    // the read that saw the trail before the mark was cancelled and read again: nothing to tell
+    expect(bandText()).toEqual([])
+  })
+
   it('must not pass: a line from a failed read (the band leaves; nothing from the older read)', async () => {
     const server = createActivityServer({ count: 3 })
     const { client } = await shell(server)
