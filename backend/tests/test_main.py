@@ -912,17 +912,26 @@ SETTLED_ID = "0193a8f0-0000-7abc-8def-000000000001"
 @pytest.mark.inv("INV-13")
 @pytest.mark.cap("CAP-AI-PROPOSALS")
 @pytest.mark.parametrize(
-    ("closed", "settled"),
-    [(False, ("not_applied", "CHANGE_NOT_SAVED")), (True, ("applied", None))],
-    ids=["undone-by-recovery", "finished-before-the-crash"],
+    ("how", "settled", "ledger_after"),
+    [
+        ("undone-by-recovery", ("not_applied", "CHANGE_NOT_SAVED"), MAIN),
+        ("finished-before-the-crash", ("applied", None), MAIN + PLANTED_ADDED),
+        ("never-started", ("not_applied", "CHANGE_NOT_SAVED"), MAIN),
+        ("a-state-this-build-does-not-know", None, MAIN + PLANTED_ADDED),  # round 1, the red team's RT-1
+        ("journal-folder-removed", None, MAIN + PLANTED_ADDED),  # round 1, the red team's RT-2
+    ],
 )
 def test_S0259_a_change_a_crash_left_unknown_is_settled_by_its_saves_journal_entry_at_the_next_open(
-    tmp_path: Path, dirs: tuple[Path, Path], closed: bool, settled: tuple[str, str | None]
+    tmp_path: Path, dirs: tuple[Path, Path], how: str, settled: tuple[str, str | None] | None, ledger_after: bytes
 ) -> None:
     """BL-0423 (owner, 2026-12-07: "Journal entry (Recommended)"), through the real boot and the real engine: a change
     whose pending record has no outcome (the process stopped during its save) is settled at the next start, after
     recover-all, from its save's own journal entry: a save recovery undid is `not_applied`, one that had finished is
-    `applied`. Its outcome record is written beside the pending record; the ledger is what recovery left."""
+    `applied`, one that never reached its journal (the files at their bytes before) is `not_applied`. Round 1 (the
+    red team's RT-1, RT-2): an entry in a state this build does not know, or a journal folder removed from outside,
+    with the ledger holding the change, stays `unknown` (no outcome record), never "not saved"."""
+    import hashlib
+
     from app.platform.trail import RecordedFile, decode_outcome, encode_pending
     from tests.platform.test_trail import pending
 
@@ -935,12 +944,15 @@ def test_S0259_a_change_a_crash_left_unknown_is_settled_by_its_saves_journal_ent
         assert first.stop() == 0 or not GRACEFUL_STOP
     (row,) = json.loads((dirs[0] / "workspaces.json").read_text(encoding="utf-8"))["workspaces"]
     key = str(row["key"])
-    plant_unfinished_save(dirs[0], ledger, key)
-    if closed:  # the save had finished: its entry is `.closed` (only the outcome record was cut off)
-        journal = dirs[0] / "local" / key / "journal"
-        (journal / "s1-j7.open").rename(journal / "s1-j7.closed")
-    import hashlib
-
+    journal = dirs[0] / "local" / key / "journal"
+    if how != "never-started":
+        plant_unfinished_save(dirs[0], ledger, key)  # `s1-j7.open`, the ledger at its bytes after
+    if how in ("finished-before-the-crash", "journal-folder-removed"):
+        (journal / "s1-j7.open").rename(journal / "s1-j7.closed")  # the save had finished
+    if how == "journal-folder-removed":
+        shutil.rmtree(journal)
+    if how == "a-state-this-build-does-not-know":
+        (journal / "s1-j7.open").rename(journal / "s1-j7.finished")
     record = pending(
         change_id=SETTLED_ID,
         workspace=key,
@@ -963,10 +975,16 @@ def test_S0259_a_change_a_crash_left_unknown_is_settled_by_its_saves_journal_ent
         line = second.event("trail.settled")
     finally:
         assert second.stop() == 0 or not GRACEFUL_STOP
-    out = decode_outcome((activity / f"{SETTLED_ID}.outcome.json").read_bytes(), SETTLED_ID)
-    assert (getattr(out, "status", None), getattr(out, "code", None)) == settled
-    assert (line["applied"], line["not_applied"], line["left"]) == (int(closed), int(not closed), 0)
-    assert ledger.read_bytes() == (MAIN + PLANTED_ADDED if closed else MAIN)
+    written = activity / f"{SETTLED_ID}.outcome.json"
+    if settled is None:
+        assert not written.exists(), "a false outcome: the ledger holds the change"
+        assert (line["applied"], line["not_applied"], line["left"]) == (0, 0, 1)
+    else:
+        out = decode_outcome(written.read_bytes(), SETTLED_ID)
+        assert (getattr(out, "status", None), getattr(out, "code", None)) == settled
+        applied = settled[0] == "applied"
+        assert (line["applied"], line["not_applied"], line["left"]) == (int(applied), int(not applied), 0)
+    assert ledger.read_bytes() == ledger_after
 
 
 def _case_insensitive(folder: Path) -> bool:

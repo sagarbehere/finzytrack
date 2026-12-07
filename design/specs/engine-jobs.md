@@ -265,7 +265,7 @@ When a save's engine ends without its final reply, the queue keeps the save, and
 
 [ADR-0012 F-2]
 
-A refusal from the engine after its `gate`, a final reply of the wrong shape, and a final reply that disagrees with `committed` (a `saved` without it, or any other outcome after it: the engine sends `committed` before every `saved` and never before another; S0165, G1 L2-F6) are read from disk the same way; a refusal before the `gate` is `INTERNAL` (it wrote nothing). When no engine can be had for that read (the stop bound, a failed lock wait), the answer is `CHANGE_OUTCOME_UNKNOWN` if the engine had sent its `gate`, else `ENGINE_STOPPED`. The sidecar never reads a journal or a ledger file itself.
+A refusal from the engine after its `gate`, a final reply of the wrong shape, and a final reply that disagrees with `committed` (a `saved` without it, or any other outcome after it: the engine sends `committed` before every `saved` and never before another; S0165, G1 L2-F6) are read from disk the same way; a refusal before the `gate` is `INTERNAL` (it wrote nothing). When no engine can be had for that read (the stop bound, a failed lock wait), the answer is `CHANGE_OUTCOME_UNKNOWN` if the engine had sent its `gate`, else `ENGINE_STOPPED`. An entry of the save's name in a state this build does not know (a newer app's) reads `unknown`, never "no record" (S0259 round 1, RT-1). The sidecar never reads a journal or a ledger file itself.
 
 There is no recovery inside a running session: a restarted engine refuses writes and the user reopens. [ADR-0012 Q30; INV-31]
 

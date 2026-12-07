@@ -62,7 +62,9 @@ known and passed `vet`, and before the engine's `open`, the caller's `settle` ru
 (`app.workspaces.settling.TrailSettler`: the changes a crash left without an outcome are asked of their save's
 journal entry, `save_outcome`, a call that runs no user code, so the open's first try still runs in a clean engine).
 The open job runs after recover-all (INV-32) and before any job of the workspace, so no save races it. `settle` never
-raises and never refuses the open; it runs once, before the first try.
+raises and refuses nothing itself; it runs once, before the first try. An engine failure while it asks loses the
+job's engine, so that open ends with it (`ENGINE_STOPPED`, Try again, §5.3); the settler then skips that workspace
+for the session (S0259 round 1, F1).
 """
 
 from __future__ import annotations

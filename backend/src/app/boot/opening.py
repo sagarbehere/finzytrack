@@ -16,7 +16,8 @@ start until the boot ends). In order:
    generation floor (the user container's `GenerationFloors`, S0204: the highest number seen for the key this
    session), whose published or fresh number raises the floor. Before the open's first try the trail of that key is
    settled (S0259, BL-0423: a change a crash left without an outcome gets the one its save's journal entry proves,
-   `app.workspaces.settling`); settling never refuses the open.
+   `app.workspaces.settling`); settling refuses nothing itself, but an engine failure while it asks loses the job's
+   engine, so that open ends `ENGINE_STOPPED` (Try again), and the workspace's next opens this session settle nothing.
    The open writes only the workspace's mirror folder in the app's cache, never a byte of the workspace folder
    (INV-30; the engine's own must-not-pass test, `engine/tests/ledger/test_open.py`). Any answer but `Opened`, and a
    job that failed, end the boot `OpenFailed` with nothing recorded (INV-29).

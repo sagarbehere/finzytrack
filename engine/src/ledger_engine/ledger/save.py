@@ -50,7 +50,9 @@ so does a plan whose name `<session>-<job>` already has a record or a backups fo
 name": §6.6 tells a dead save's outcome by that name alone; the sidecar makes a new name for every save).
 
 `outcome(...)` is §6.6's reading of the disk after a save's engine died: the job's journal folder `durable_sync`ed,
-then its record's state, and with no record (or a `.part`) every target hashed again. The decision is the sidecar's
+then its record's state, and with no record (or a `.part`) every target hashed again. An entry of the save's name with
+a suffix this build does not know (a newer app's state) reads `unknown`, never "no record" (S0259, the red team's RT-1:
+the sidecar's settling at open would otherwise say "not saved"). The decision is the sidecar's
 (`app.platform.engine_jobs.save.save_outcome`).
 """
 
@@ -574,6 +576,7 @@ def outcome(
     name = journal.record_name(session, job)
     folder = join(join(join(app_local_data, LOCAL), workspace_key), JOURNAL)
     states: list[State] = []
+    foreign = False
     try:
         with fs.open_dir(folder) as jd:
             jd.sync()
@@ -581,11 +584,13 @@ def outcome(
                 parsed = journal.parse_file_name(entry)
                 if parsed is not None and parsed[0] == name:
                     states.append(parsed[1])
+                elif parsed is None and entry.rpartition(".")[0] == name:
+                    foreign = True  # S0259 (RT-1): a state this build does not know (a newer app's): never "none"
     except FileNotFoundError:
         pass  # no journal folder: the save never reached its journal
     except OSError as e:
         return OutcomeFacts("unknown", errno=e.errno)
-    if len(states) > 1:
+    if len(states) > 1 or foreign:
         return OutcomeFacts("unknown")
     seen: RecordSeen = "none" if not states else states[0].value
     if seen in ("none", "part", "resolved"):

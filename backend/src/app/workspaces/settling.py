@@ -13,15 +13,20 @@ journal, ADR-0054), and writes the outcome record the entry proves (`journal_set
 - `.resolved` (its rollback or recovery undid it): `not_applied` with `CHANGE_NOT_SAVED`, the code the save job
   records for the same answer;
 - no entry, or a `.part` (it never started writing; recover-all removes a `.part`): `not_applied` only when **no later
-  change exists** (`Unsettled.followed`): the engine keeps the newest 16 entries of each kind (`core.history.KEEP`;
-  S0244's F-E), so with later saves an entry may be gone, and "no entry" then proves nothing. A change set aside may
-  be a later one (its place is not read), so a set-aside folder that holds a change, or cannot be told, counts too;
-- `.open`, `.kept` (recovery kept the save unfinished) or an entry that cannot be read: stays `unknown`.
+  change exists** (`Unsettled.followed`) **and the engine found every file of the change at its bytes before**
+  (`save_outcome`'s re-hash, `unchanged`). The engine keeps the newest 16 entries of each kind
+  (`core.history.KEEP`; S0244's F-E), so with later saves an entry may be gone, and "no entry" then proves nothing; a
+  change set aside may be a later one (its place is not read), so a set-aside folder that holds a change, or cannot
+  be told, counts too. An entry or the whole journal folder removed from outside after the save finished also reads
+  "no entry" (round 1, the red team's RT-2), with the files at their bytes after, so the files must agree;
+- `.open`, `.kept` (recovery kept the save unfinished), an entry that cannot be read, or an entry of the save's name in
+  a state this build does not know (a newer app's; the engine reads it `unknown`, round 1, RT-1): stays `unknown`.
 
 The entry describes the save itself, so an outside edit made since (allowed while Finzytrack is closed, ADR-0063
-amendment) cannot make it lie: the files are never compared (the owner's choice over S0244's S1, which compared each
-file with the change's hashes and could say "not saved" for a saved change put back by `git restore`; the answered
-note `design/inbox/answered/20261207-settling-evidence.md`). A retried save (S0244's F-D) is told truthfully: the
+amendment) cannot make it lie: the files never decide (the owner's choice over S0244's S1, which compared each file
+with the change's hashes and could say "not saved" for a saved change put back by `git restore`; the answered note
+`design/inbox/answered/20261207-settling-evidence.md`); they only hold back a "not saved" that a missing entry alone
+would say. A retried save (S0244's F-D) is told truthfully: the
 cut-off one is settled at the open before the retry exists, and each save has its own entry.
 
 **Which changes:** a readable pending record (format 1 or 2; a newer build's is never settled) with no outcome record
@@ -39,17 +44,32 @@ races it. The scan and the engine's answers hold no lock; each write holds the t
 and reads the change again first, so an outcome is never made over one written meanwhile or beside a pending record
 gone meanwhile (an outcome alone would be damage). The writer creates the record once (an existing name refuses).
 
-**Failures** never refuse the open and never settle on a guess: an engine refusal or an answer that breaks the
-protocol leaves that change `unknown` and the next is asked; an engine failure (its death, a cancel) stops settling
-(the open's own call then meets it as before); a write that fails is logged (`failed`, the errno's name) and that
-change stays `unknown`; any other exception is a bug of ours, logged `internal`. Lines are counts and reasons only
-(INV-23): `trail.settled {applied, not_applied, left}` when a change was asked, `trail.not_settled {why, errno}`.
+**Failures** never settle on a guess: an engine refusal or an answer that breaks the protocol leaves that change
+`unknown` and the next is asked; a write that fails is logged (`failed`, the errno's name) and that change stays
+`unknown`; any other exception is a bug of ours, logged `internal`; none of them refuses the open. **An engine failure**
+(a death, a protocol violation) stops settling, and the job's engine is lost, so that open ends with it (a waited-for
+read whose engine died is `ENGINE_STOPPED` with Try again, engine-jobs §5.3; round 1, the verifier's F1): the
+workspace is then remembered for the session (`ChangeMemory.stop_settling`), so its next open, the Try again
+included, settles nothing and opens, and a death that repeats there never keeps it closed. The call is sent uncounted
+(no stop toward the client's restart bound). A Cancel or a quit is no failure of settling.
+
+**Every save of a change has its trail record** (the premise of "no later change"; the verifier's round 1): the
+save job is queued only by `WorkspaceApplies.apply`, after its pending record, and by `writes.submit_confirm`, which
+no product module calls (`test_every_save_job_the_product_queues_is_an_apply_with_its_trail_record`). A new save path
+writes its pending record first, or "no entry" would settle a change a later, unrecorded save followed.
+
+Lines are counts and reasons only (INV-23): `trail.settled {applied, not_applied, left}` when a change was asked,
+`trail.not_settled {why, errno}`.
 
 Stated limits: a change whose entry the engine's history trim removed before the next open (16 or more later saves:
 only after an engine death in a session that went on saving) stays `unknown`, and so does one recovery kept
-unfinished (`.kept`); a change set aside, or one beside a set-aside change, with no entry stays `unknown`; a second
-Finzytrack on the same app folder is refused at its start (the instance lock), and a newer build's records are never
-settled.
+unfinished (`.kept`); a change set aside, or one beside a set-aside change, with no entry stays `unknown`; a save that
+never reached its journal stays `unknown` when its files were edited since (outside, while closed) or cannot be read;
+after an engine failure while settling, that open ends with Try again once and the workspace's changes stay `unknown`
+until the next start; an entry removed from outside together with every file put back at its bytes before (two edits
+of Finzytrack's own app folder and the ledger, ADR-0062) would still read "not saved"; an entry named `<name>.<a>.<b>`
+is not read as the save's (the engine's `journal.parse_file_name` shape); a second Finzytrack on the same app folder
+is refused at its start (the instance lock), and a newer build's records are never settled.
 """
 
 from __future__ import annotations
@@ -87,15 +107,18 @@ JOURNAL_PART: Final = re.compile(r"[a-z0-9_]{1,64}")
 """A session or a job part of a save's journal name, as the engine's protocol takes it (`SessionId`, `JobName`)."""
 
 
-def journal_settles(record: RecordSeen, *, followed: bool) -> tuple[Settled, str | None] | None:
+def journal_settles(record: RecordSeen, *, followed: bool, unchanged: bool | None) -> tuple[Settled, str | None] | None:
     """The outcome a save's journal entry proves (the module's docstring), or None when it proves none (`unknown`).
-    `followed`: a later change may exist, so a missing entry may be one the engine's history trim removed."""
+    `followed`: a later change may exist, so a missing entry may be one the engine's history trim removed;
+    `unchanged`: the engine found every file of the change at its bytes before (`save_outcome`'s re-hash), which a
+    missing entry needs too (S0259 round 1, RT-2: an entry or a journal folder removed from outside, its save
+    finished, leaves the files at their bytes after)."""
     match record:
         case "closed":
             return "applied", None
         case "resolved":
             return "not_applied", ErrorCode.CHANGE_NOT_SAVED
-        case "none" | "part" if not followed:
+        case "none" | "part" if not followed and unchanged is True:
             return "not_applied", ErrorCode.CHANGE_NOT_SAVED
         case _:
             return None
@@ -192,6 +215,8 @@ class TrailSettler:
             ctx.log(TRAIL_NOT_SETTLED, why="internal")
 
     def _settle(self, ctx: JobContext, key: str) -> None:
+        if not self.memory.settles(key):
+            return  # round 1 (F1): an engine failure here this session ended an open; this one opens unsettled
         read = self.trail.scan(key, settle_facts)
         if isinstance(read, Unreadable):
             ctx.log(TRAIL_NOT_SETTLED, why="unreadable")
@@ -205,8 +230,14 @@ class TrailSettler:
         counts = {"applied": 0, "not_applied": 0}
         left = 0
         for n, u in enumerate(todo):
-            answer = ctx.call("save_outcome", self._params(key, u))
+            # uncounted: a death here is no stop toward the client's bound (round 1, F1), as the rebuild's
+            answer = ctx.call("save_outcome", self._params(key, u), counted=False)
             if isinstance(answer, EngineFailure):
+                # round 1 (F1): the job's engine is lost, so this open ends with it (a death of an open's engine is
+                # `ENGINE_STOPPED` with Try again, engine-jobs §5.3); the workspace's next opens this session settle
+                # nothing, so a death that repeats here never keeps it from opening
+                if answer.kind not in ("cancelled", "closed"):  # a Cancel or a quit is no failure of settling
+                    self.memory.stop_settling(key)
                 ctx.log(TRAIL_NOT_SETTLED, why="engine")
                 left += len(todo) - n
                 break
@@ -214,7 +245,7 @@ class TrailSettler:
             settled = (
                 None
                 if facts is None or isinstance(facts, Violation)
-                else journal_settles(facts.record, followed=u.followed)
+                else journal_settles(facts.record, followed=u.followed, unchanged=facts.unchanged)
             )
             if settled is None or not self._write(ctx, key, u.change_id, settled):
                 left += 1

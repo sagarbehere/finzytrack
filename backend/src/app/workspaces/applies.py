@@ -329,6 +329,7 @@ class ChangeMemory:
         self._ended: list[tuple[str, str]] = []
         self._max_ended = max_ended
         self._seqs: dict[str, int] = {}
+        self._unsettled: dict[str, None] = {}
         self._numbering = threading.Lock()
         self._records = threading.Lock()
 
@@ -351,6 +352,21 @@ class ChangeMemory:
                 while len(self._seqs) > MAX_SEQS:
                     self._seqs.pop(next(iter(self._seqs)))
             return n
+
+    def stop_settling(self, workspace: str) -> None:
+        """Settling at open met an engine failure in this workspace (S0259 round 1, F1): the open job ended with it,
+        so the workspace's next opens this session settle nothing and open (`settles`). At most `MAX_SEQS`
+        workspaces are remembered; one forgotten is asked again."""
+        with self._lock:
+            self._unsettled.pop(workspace, None)
+            self._unsettled[workspace] = None
+            while len(self._unsettled) > MAX_SEQS:
+                self._unsettled.pop(next(iter(self._unsettled)))
+
+    def settles(self, workspace: str) -> bool:
+        """Whether an open of the workspace may settle its trail this session (`stop_settling`)."""
+        with self._lock:
+            return workspace not in self._unsettled
 
     def queued(self, workspace: str, change_id: str) -> None:
         with self._lock:

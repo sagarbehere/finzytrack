@@ -79,6 +79,20 @@ def test_no_journal_folder_means_no_record() -> None:
     assert facts(fs) == sv.OutcomeFacts("none", unchanged=True)
 
 
+@pytest.mark.parametrize("suffix", ["finished", "done", "Closed", "closed.v2"])
+def test_S0259_an_entry_of_this_saves_name_in_a_state_this_build_does_not_know_is_unknown(suffix: str) -> None:
+    """S0259 (the red team's RT-1): a newer app's state for this save is never read as "no record" (which says
+    "not saved"); a name of another save, or one that is not `<name>.<suffix>`, is still not this save's."""
+    fs = world()
+    fs.outside_write(f"{JD}/s1-j7.{suffix}", b"{}")
+    expected = sv.OutcomeFacts("none", unchanged=True) if "." in suffix else sv.OutcomeFacts("unknown")
+    assert facts(fs) == expected
+    fs = world()
+    fs.outside_write(f"{JD}/s1-j8.{suffix}", b"{}")
+    fs.outside_write(f"{JD}/s1-j7x.{suffix}", b"{}")
+    assert facts(fs) == sv.OutcomeFacts("none", unchanged=True)
+
+
 def test_a_record_in_two_states_is_unknown() -> None:
     fs = world()
     fs.outside_write(f"{JD}/s1-j7.open", b"{}")

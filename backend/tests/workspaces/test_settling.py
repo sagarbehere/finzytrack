@@ -13,6 +13,7 @@ from __future__ import annotations
 
 import threading
 from collections.abc import Callable
+from dataclasses import replace
 from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any, cast, override
@@ -21,8 +22,9 @@ import pytest
 
 from app.platform.clock import FrozenClock
 from app.platform.engine import EngineFailure, EngineRefusal, OutcomeFacts, RecordSeen
+from app.platform.engine_jobs.opening import Opened, submit_open
 from app.platform.engine_jobs.save import save_outcome
-from app.platform.engine_jobs.scheduler import JobContext
+from app.platform.engine_jobs.scheduler import Done, Failed, JobContext, JobTicket
 from app.platform.errors import ErrorCode
 from app.platform.trail import (
     Newer,
@@ -56,7 +58,10 @@ def rec(n: int, seq: int, tag: str | None = None, **over: object) -> PendingReco
 
 
 def facts(record: str, **kw: object) -> dict[str, object]:
-    return {"record": record, "unchanged": None, "path": None, "errno": None, **kw}
+    """`save_outcome`'s answer: with no record, a `.part` or `.resolved` the engine hashed the files again, and here
+    found them at their bytes before unless `unchanged` says otherwise."""
+    unchanged = True if record in ("none", "part", "resolved") else None
+    return {"record": record, "unchanged": unchanged, "path": None, "errno": None, **kw}
 
 
 class MemTrail:
@@ -106,7 +111,8 @@ class Ctx:
         self.calls: list[tuple[str, dict[str, object]]] = []
         self.logged: list[tuple[str, dict[str, object]]] = []
 
-    def call(self, op: str, params: dict[str, object], **_kw: object) -> object:
+    def call(self, op: str, params: dict[str, object], **kw: object) -> object:
+        assert kw == {"counted": False}  # round 1 (F1): a death while settling is no stop toward the bound
         self.calls.append((op, params))
         return self.answers.pop(0)
 
@@ -138,6 +144,7 @@ def rig() -> Rig:
 # -- the rule: what the save's journal entry proves -------------------------------------------------------------------
 
 
+@pytest.mark.parametrize("unchanged", [True, False, None])
 @pytest.mark.parametrize(
     ("record", "followed", "settled"),
     [
@@ -145,7 +152,7 @@ def rig() -> Rig:
         ("closed", True, ("applied", None)),
         ("resolved", False, ("not_applied", ErrorCode.CHANGE_NOT_SAVED)),
         ("resolved", True, ("not_applied", ErrorCode.CHANGE_NOT_SAVED)),
-        ("none", False, ("not_applied", ErrorCode.CHANGE_NOT_SAVED)),
+        ("none", False, ("not_applied", ErrorCode.CHANGE_NOT_SAVED)),  # only with the files at their bytes before
         ("part", False, ("not_applied", ErrorCode.CHANGE_NOT_SAVED)),
         ("none", True, None),  # F-E: an older entry may be gone with 16 later saves; never "not saved" then
         ("part", True, None),
@@ -158,9 +165,14 @@ def rig() -> Rig:
     ],
 )
 def test_the_journal_entry_settles_by_the_owners_rule(
-    record: str, followed: bool, settled: tuple[str, str | None] | None
+    record: str, followed: bool, settled: tuple[str, str | None] | None, unchanged: bool | None
 ) -> None:
-    assert journal_settles(record, followed=followed) == settled  # pyright: ignore[reportArgumentType]
+    """Round 1 (RT-2): a missing entry settles "not saved" only when the engine also found every file at its bytes
+    before; an entry or a journal folder removed from outside, its save finished, leaves them at their bytes after."""
+    if record in ("none", "part") and unchanged is not True:
+        settled = None
+    got = journal_settles(cast("RecordSeen", record), followed=followed, unchanged=unchanged)
+    assert got == settled
 
 
 @pytest.mark.parametrize("record", SEEN)
@@ -168,8 +180,8 @@ def test_the_rule_never_says_more_than_the_save_job_itself_reads_after_an_engine
     """The settling reads what §6.6 reads; where it settles, it agrees with the save job's own decision
     (`save.save_outcome` with the gate reached, recorded by `settled_of`), and it never settles what that decision
     leaves `unknown`."""
-    job = settled_of(save_outcome(OutcomeFacts(cast("RecordSeen", record), None, None, None), gated=True))
-    mine = journal_settles(cast("RecordSeen", record), followed=False)
+    job = settled_of(save_outcome(OutcomeFacts(cast("RecordSeen", record), True, None, None), gated=True))
+    mine = journal_settles(cast("RecordSeen", record), followed=False, unchanged=True)
     if mine is None:
         assert job == ("unknown", None)
     else:
@@ -221,6 +233,17 @@ def test_a_save_that_never_started_is_not_applied_only_when_no_later_change_exis
     rig.trail.pending[cid(1)] = rec(1, 1)
     rig.run(facts(record))
     assert rig.outcome(1) == ("not_applied", ErrorCode.CHANGE_NOT_SAVED)
+
+
+@pytest.mark.parametrize(("unchanged", "path"), [(False, "/L/main.bean"), (False, None)], ids=["moved", "not-read"])
+def test_round1_RT2_a_missing_entry_with_a_file_not_at_its_bytes_before_stays_unknown(
+    rig: Rig, unchanged: bool, path: str | None
+) -> None:
+    """RT-2 (the red team, round 1): the journal folder or the entry removed from outside after the save finished
+    reads "no entry" with the files at their bytes after; that is never "not saved"."""
+    rig.trail.pending[cid(1)] = rec(1, 1)
+    rig.run(facts("none", unchanged=unchanged, path=path))
+    assert rig.outcome(1) is None
 
 
 @pytest.mark.parametrize(
@@ -434,14 +457,19 @@ def test_an_engine_refusal_leaves_that_change_unknown_and_the_next_is_asked(rig:
     assert ("trail.settled", {"applied": 1, "not_applied": 0, "left": 1}) in ctx.logged
 
 
-@pytest.mark.parametrize("kind", ["crashed", "cancelled"])
+@pytest.mark.parametrize("kind", ["crashed", "protocol_violation", "too_large", "cancelled", "closed"])
 def test_an_engine_failure_stops_settling_and_leaves_the_rest_unknown(rig: Rig, kind: str) -> None:
     rig.trail.pending[cid(1)] = rec(1, 1)
     rig.trail.pending[cid(2)] = rec(2, 2)
-    ctx = rig.run(EngineFailure(kind, "gone"), facts("closed"))  # pyright: ignore[reportArgumentType]
-    assert len(ctx.calls) == 1
+    ctx = rig.run(EngineFailure(kind, "gone"))  # pyright: ignore[reportArgumentType]
+    assert [op for op, _ in ctx.calls] == ["save_outcome"]
     assert rig.trail.written == []
     assert ("trail.not_settled", {"why": "engine"}) in ctx.logged
+    # round 1 (F1): a failure (never a Cancel or a quit) stops settling in this workspace for the session
+    stopped = kind not in ("cancelled", "closed")
+    assert rig.memory.settles(KEY) is not stopped
+    later = rig.run(facts("closed"))
+    assert bool(later.calls) is not stopped
 
 
 @pytest.mark.parametrize(
@@ -532,3 +560,74 @@ def test_settling_holds_the_lock_only_for_the_writes(rig: Rig) -> None:
     rig.settler(cast("JobContext", ctx), KEY)
     assert held == [False]
     assert rig.outcome(1) == ("applied", None)
+
+
+# -- round 1 (F1): an engine death while settling never keeps the workspace from opening ------------------------------
+
+
+def test_round1_F1_an_engine_death_while_settling_never_keeps_the_workspace_from_opening(rig: Rig) -> None:
+    """The verifier's F1: a death of the open's engine while settling ends that open (engine-jobs §5.3: a waited-for
+    read whose engine died is `ENGINE_STOPPED`, Try again), and every Retry asked again, so a death that repeats there
+    kept the workspace closed. Now the workspace's next open this session settles nothing and opens; the death is sent
+    uncounted (no stop toward the client's bound); another workspace still settles."""
+    from tests.platform.fake_job_engine import CRASH
+    from tests.platform.test_open_job import TARGET, W2, loaded
+    from tests.platform.test_open_job import Rig as OpenRig
+
+    rig.trail.pending[cid(1)] = rec(1, 1)
+    jobs = OpenRig({"save_outcome": [CRASH, CRASH], "open": [loaded(), loaded()]})
+    target = replace(TARGET, workspace_key=KEY)
+    try:
+        first = submit_open(jobs.jobs, W2, target, clock=CLOCK, settle=rig.settler)
+        assert isinstance(first, JobTicket)
+        out = first.wait(20.0)
+        assert isinstance(out, Failed), out
+        assert out.error.code == ErrorCode.ENGINE_STOPPED  # Try again
+        assert jobs.ops() == ["save_outcome"]
+        assert jobs.engine.uncounted == ["save_outcome"]
+        again = submit_open(jobs.jobs, W2, target, clock=CLOCK, settle=rig.settler)  # the Retry
+        assert isinstance(again, JobTicket)
+        out = again.wait(20.0)
+        assert isinstance(out, Done), out
+        assert isinstance(out.value, Opened)
+        assert jobs.ops() == ["save_outcome", "open"]
+        assert rig.outcome(1) is None  # left `unknown` until the next start
+    finally:
+        jobs.jobs.close()
+    assert not rig.memory.settles(KEY)
+    assert rig.memory.settles("another-workspace")
+
+
+def test_round1_F1_the_workspaces_remembered_unsettled_are_bounded() -> None:
+    memory = ChangeMemory()
+    keys = [f"k{n:015d}" for n in range(70)]
+    for k in keys:
+        memory.stop_settling(k)
+    assert [memory.settles(k) for k in keys] == [True] * 6 + [False] * 64  # the oldest forgotten: asked again
+
+
+# -- the rule's premise: every save of a change has its trail record ---------------------------------------------------
+
+
+def test_every_save_job_the_product_queues_is_an_apply_with_its_trail_record() -> None:
+    """ "No later change" is judged from the trail (the verifier's residual assumption, round 1), so a save the
+    product runs outside `WorkspaceApplies` would be a later save the trail does not show. Pinned by source: the save
+    job's work (`save_work`) and its submits are reached only from `applies` (with its pending record) and from
+    `writes.submit_confirm`, which no product module calls. A new save path adds its trail record and its line here."""
+    import ast
+
+    src = Path(__file__).resolve().parents[2] / "src" / "app"
+    calls: dict[str, set[str]] = {}
+    for f in src.rglob("*.py"):
+        mod = ".".join(f.relative_to(src.parent).with_suffix("").parts)
+        for node in ast.walk(ast.parse(f.read_text(encoding="utf-8"))):
+            if isinstance(node, ast.Call):
+                fn = node.func
+                name = fn.id if isinstance(fn, ast.Name) else fn.attr if isinstance(fn, ast.Attribute) else None
+                if name in ("save_work", "submit_save", "submit_confirm", "_confirm_work", "save_spec"):
+                    calls.setdefault(name, set()).add(mod)
+    assert calls == {
+        "save_work": {"app.workspaces.applies", "app.workspaces.writes", "app.platform.engine_jobs.save"},
+        "save_spec": {"app.workspaces.applies", "app.workspaces.writes", "app.platform.engine_jobs.save"},
+        "_confirm_work": {"app.workspaces.writes"},
+    }, calls
