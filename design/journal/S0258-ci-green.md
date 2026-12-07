@@ -19,7 +19,7 @@
 - The fix is the injection, not the test's assertion: S0254's rule holds on both forms (agent).
 
 ## Flakes, first sightings (IMP-0095; a second sighting of any is a fault)
-- engine Linux, `tests/fs/test_linux.py::test_a_save_its_crash_and_its_recovery_on_a_real_scratch_volume[…vol-exfat]`: `assert kept == [b"X\n", b"Y\n"]` got `[]` (`real_volume.py:163`); passed on 94c53ce0, failed on edc0be49 with no engine change between. Load: CI, unknown.
+- engine Linux, `tests/fs/test_linux.py::test_a_save_its_crash_and_its_recovery_on_a_real_scratch_volume[…vol-exfat]`: `assert kept == [b"X\n", b"Y\n"]` got `[]` (`real_volume.py:163`); passed on 94c53ce0, failed on edc0be49 with no engine change between; passed on the next CI run (on a5822bb9, the engine job), so a first-sighting flake, not yet a fault. To diagnose a second sighting (tests only, the assertions unchanged): the `out6` and `kept` assertions in `engine/tests/fs/real_volume.py` now also print the try's outcome and the ledger folder's names and sizes, so a failure tells kept, left at the `.tmp` names, or gone. Load: CI, unknown.
 - frontend chromium, `e2e/shell.spec.ts:103` "⌘1-⌘8 and ⌘, open every page": "request failed: …/ops/accounts.list?limit=1000 net::ERR_ABORTED". Load: CI, unknown.
 - frontend gallery-webkit, `e2e/gallery/accounts.spec.ts:286` "End and Home in a long list reach its last and first choice": ArrowUp did not move the highlight from "Expenses:Invented:Item 1491". Load: CI, unknown.
 
@@ -29,5 +29,9 @@
 - Population: tests that hook `FileCalls.sync` (`grep` of `sync=` beside `FileCalls`/`calls=` in `backend/tests`): 3 files in, `test_mark_reviewed_operation.py` the only one that runs on Windows (fixed); `test_trail_files.py` and `test_trail_marks.py` are POSIX-only by design (0 changed).
 
 ## Verifier
+- Round 1, head a5822bb9bff070992138506365e2d07ab69f6c3a: PASS, no findings (the assertion unchanged; the POSIX injection fires at the same point, `trail_files.py:731`; a POSIX mutant killed; the Windows form emulated over its fake: it raises at the same point, root cause confirmed; the other `FileCalls.sync` hooks POSIX-only). CI on a5822bb9: every job green, `backend-windows` passing the fixed test.
+- Q1 (the exFAT entry is an integrity-core crash-recovery test; `kept == []` alone cannot tell "stopped before renaming, bytes still at the `.tmp` names" from lost bytes): the two assertions now print the outcome and the folder's names and sizes (Flakes, above); it passed on the next run, so it stays a first sighting.
+- Q2 ("CI, unknown" carries no information): CI loads are unknown by nature (a shared runner reports none); the entry says where it ran instead. No rule change.
 
 ## Retro
+- Build 25 min, fix 10 min (the landing's diagnostics), 1 verifier round, findings 0H/0M/0L. Cheaper gate: none beyond S0247's own (`trail_faults.trail_with` exists for exactly this class: a test hooking only `FileCalls`); S0254's test predated using it for a sync. Process checks: none fired.
