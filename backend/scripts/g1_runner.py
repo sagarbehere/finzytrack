@@ -75,10 +75,10 @@ class EngineReason:
         self.reason: str | None = None
         original = preview_job.refusal_of
 
-        def recorded(a: PreviewAnswer) -> NotPrepared:
+        def recorded(a: PreviewAnswer, mutator: str) -> NotPrepared:
             with self._lock:
                 self.reason = a.reason
-            return original(a)
+            return original(a, mutator)
 
         preview_job.refusal_of = recorded
 
