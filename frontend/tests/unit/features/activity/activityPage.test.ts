@@ -420,7 +420,7 @@ describe('[BL-0444] a claimed name never reads as You or AI Assistant: the agent
    * readers, followed by its screen-reader words). */
   const marked = (el: Element): string => {
     let out = ''
-    const walk = (n: Node) => {
+    const visit = (n: Node) => {
       if (n instanceof Element && n.matches('svg[data-agent-mark]')) {
         expect(n.getAttribute('aria-hidden')).toBe('true')
         const words = n.nextElementSibling
@@ -436,9 +436,9 @@ describe('[BL-0444] a claimed name never reads as You or AI Assistant: the agent
       )
         return
       if (n.nodeType === Node.TEXT_NODE) out += n.textContent ?? ''
-      n.childNodes.forEach(walk)
+      n.childNodes.forEach(visit)
     }
-    walk(el)
+    visit(el)
     return out.replace(/\s+/g, ' ').trim()
   }
   it('the Who column: the mark after every agent’s name, never after You', async () => {

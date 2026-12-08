@@ -88,6 +88,8 @@
 - `MenuChoice` gains an optional `agent` flag (agent): the filter bar's generic choice field draws the mark for a
   choice that is a name an agent gave; no other field sets it.
 - The "(an agent)" words are retired from every screen; a unit test reads the sources and refuses them (agent).
+- The docs-mode inventory meta-test (`test_push_gate.DocsSelectionInventory`) lists `rows.test.ts` as reviewed: its
+  `?raw` glob reads only `frontend/src` (agent).
 - The brief's separate `detail.test.ts` and ChoiceFilter tests were folded into the existing page tests
   (`changeDetail.test.ts`, `activityPage.test.ts`), which mount the real parts (agent).
 
