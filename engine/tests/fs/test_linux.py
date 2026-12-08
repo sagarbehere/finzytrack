@@ -21,6 +21,7 @@ import threading
 import uuid
 from collections.abc import Callable, Generator
 from pathlib import Path
+from typing import Final
 
 import pytest
 
@@ -636,6 +637,64 @@ def test_a_save_its_crash_and_its_recovery_on_a_real_scratch_volume(
             real_volume_run(fs, tmp_path, ledger)
     finally:
         shutil.rmtree(ledger, ignore_errors=True)
+
+
+BIRTH_MOVED_BY_A_RENAME: Final = frozenset({"exfat"})
+"""Linux file systems whose folder creation time a rename inside the folder sets to now (S0265, BL-0303): the
+kernel's `exfat_rename` writes `EXFAT_I(new_dir)->i_crtime = current_time(new_dir)` (fs/exfat/namei.c, every
+release from 5.7, where exFAT was merged, to 7.0), and the inode is then written back with it."""
+
+
+@pytest.mark.skipif(not _volumes(), reason="no scratch volumes given (FT_TEST_VOLUMES)")
+def test_a_rename_in_a_folder_moves_its_creation_time_only_on_linux_exfat(fs: FileSystem, tmp_path: Path) -> None:
+    """@characterization (S0265, BL-0303: the kernel's behaviour, held on the base): on each scratch volume, a folder's
+    creation time (`DirHandle.born`, `statx`'s birth time) is read; then, once the kernel's clock is in a later second
+    (waited for on a file's modification time, no sleep), a file in the folder is renamed and the time read again. On
+    exFAT it is now a later second; on the other kinds it is unchanged. Recovery's folder check
+    (`handles.folder_verdict`) compares exFAT's to the second, so a save's own rename made in a later second than the
+    time it recorded reads `wrong_drive` on the same folder."""
+    made: list[Path] = []
+    born: dict[str, tuple[Path, int | None]] = {}
+    try:
+        for v in _volumes():
+            folder = Path(v) / f"ft-birth-{uuid.uuid4().hex}"
+            folder.mkdir()
+            made.append(folder)
+            (folder / "a.tmp").write_bytes(b"x\n")
+            with fs.open_dir(str(folder)) as d:
+                born[d.mark().fs_type] = (folder, d.born())
+        _wait_for_the_kernels_clock_past(max((b or 0) for _, b in born.values()) // SECOND_NS, tmp_path / "clock")
+        for folder, _ in born.values():
+            (folder / "a.tmp").rename(folder / "a.bean")
+        moved: dict[str, tuple[int | None, int | None]] = {}
+        for kind, (folder, before) in born.items():
+            with fs.open_dir(str(folder)) as d:
+                after = d.born()
+            if after != before:
+                moved[kind] = (before, after)
+        assert set(moved) == set(born) & BIRTH_MOVED_BY_A_RENAME, moved
+        for before, after in moved.values():
+            assert before is not None, moved
+            assert after is not None, moved
+            assert after // SECOND_NS > before // SECOND_NS, (before, after)
+    finally:
+        for folder in made:
+            shutil.rmtree(folder, ignore_errors=True)
+
+
+SECOND_NS: Final = 1_000_000_000
+
+
+def _wait_for_the_kernels_clock_past(second: int, probe: Path) -> None:
+    """Touch `probe` (a file on the runner's own disk, nanosecond times) until the kernel stamps it in a second after
+    `second`: a wait on a condition the kernel reports, not a sleep (EP-28); bounded, it fails if the clock never
+    gets there."""
+    probe.write_bytes(b"")
+    for _ in range(20_000_000):
+        os.utime(probe)
+        if os.stat(probe).st_mtime_ns // SECOND_NS > second:
+            return
+    pytest.fail(f"the kernel's clock never passed the second {second}")
 
 
 def _swap_volume_run(fs: FileSystem, tmp_path: Path, ledger: Path) -> None:
