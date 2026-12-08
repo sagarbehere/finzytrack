@@ -16,13 +16,15 @@ the trail holds as applied after it that names one of its files, oldest first. A
 follows it directly in a file's chain may be left out together: their bytes cancel and the hashes still chain. A
 request that does not hold together (an id of another shape or twice, a change with no file, a file twice in a
 change, a hash of another shape, splices out of order or overlapping, an `old` not as long as its range, an `at` that
-is not the splice's own, later records of a file that do not chain among themselves: out of order or one missing
-between them) is refused `bad_request`, nothing planned.
+is not the splice's own) is refused `bad_request`, nothing planned.
 
 **Per file** of the change (each must be in the ledger now, else `file_missing`): the hashes must chain from the
-change to the file now: the change's `post_sha` is the first later record's `pre_sha` (or, with none, the file's hash
-now), and the last later record's `post_sha` is the file's hash now; else the file was changed outside Finzytrack
-since, refused `changed_outside` (W2c's text: "This file was changed outside Finzytrack since. Undo it by hand.").
+change to the file now: the change's `post_sha` is the first later record's `pre_sha`, each later record's
+`post_sha` the next one's `pre_sha`, and the last `post_sha` (the change's, with none later) the file's hash now;
+any break is an edit made outside Finzytrack since, refused `changed_outside` (W2c's text: "This file was changed
+outside Finzytrack since. Undo it by hand."). Later records out of order, or one left out, break the chain the same
+way: the records cannot tell them from an outside edit, and a request the sidecar built wrong is W2c's fault, for
+W2c's tests (verifier V2-1, S0262 round 2).
 Each span the change wrote (`at` to `at + len(new)` of its new text) is then carried forward through the later
 changes' splices by their length changes (a splice ending at or before the span shifts it, except a later insert at
 the very place an empty span stands, which goes after it; one starting at or after its end does not) and must then
@@ -45,13 +47,17 @@ it protects: the files of the undone change only.
 
 **Stated limits:** `touched_later` may name a change that touched only text another named change wrote over the
 span; a change whose splices put back what was there leaves its file out of the plan, and an undo that would change
-no byte is refused `bad_request`; an outside edit between two later changes reads as later records that do not chain
-among themselves, so it is refused `bad_request`, not `changed_outside` (the records cannot tell the two apart).
+no byte is refused `bad_request`; later records sent out of order or with one left out are refused
+`changed_outside`, as an outside edit (the records cannot tell the two apart). When a later undo put text back at the
+very spot where this change's deleted text goes back, this text goes first, which is the wrong order when the text
+the later undo put back stood first (red team RT2-1: two neighbouring deletes undone oldest first come back swapped;
+unreachable while txn.add only inserts; the fix is the owner's, `design/inbox/20261208-undo-order-of-put-backs.md`).
+A later change and its undo that are not next to each other in the chain are both named `touched_later` when the
+first touched a span, a dead end (BL-0467).
 """
 
 from __future__ import annotations
 
-import itertools
 import re
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
@@ -319,14 +325,11 @@ def _mapped(change: Change, later: Sequence[Change], path: str, now: str) -> _Wo
 
 
 def _chain(change: Change, later: Sequence[Change], path: str, sha_now: str) -> se.Refusal | None:
-    """The hashes chain from the change to the file now (the module's docstring): later records that do not chain
-    among themselves are a request fault; a break at either end is an outside edit."""
-    records = [c.files[path] for c in later]
-    if any(a.post_sha != b.pre_sha for a, b in itertools.pairwise(records)):
-        return _bad("the later records of a file do not chain", path)
-    first = records[0].pre_sha if records else sha_now
-    last = records[-1].post_sha if records else sha_now
-    if change.files[path].post_sha != first or last != sha_now:
+    """The hashes chain from the change to the file now (the module's docstring): each `post_sha` is the next
+    record's `pre_sha`, the last one the file's hash now. Any break is an outside edit to the user (verifier V2-1)."""
+    ends = [change.files[path].post_sha, *(h for c in later for h in (c.files[path].pre_sha, c.files[path].post_sha))]
+    ends.append(sha_now)
+    if any(post != pre for post, pre in zip(ends[::2], ends[1::2], strict=True)):
         return se.Refusal(se.Reason.CHANGED_OUTSIDE, path, OUTSIDE)
     return None
 

@@ -376,11 +376,13 @@ TXNS = (
 )
 
 
-def test_two_adjacent_deletes_are_undone_in_their_order(tmp_path: Path) -> None:
-    """Verifier V1 (round 1, High): two put-backs on one place come back in the change's recorded order, never by
-    their text (`open Expenses:Food` sorts before `open Assets:Cash` would not)."""
+@pytest.mark.parametrize("lines", [(3, 4), (2, 3, 4)], ids=["two-in-descending-text-order", "three"])
+def test_adjacent_deletes_are_undone_in_their_order(tmp_path: Path, lines: tuple[int, ...]) -> None:
+    """Verifier V1 (round 1, High) and V2-2 (round 2): put-backs on one place come back in the change's recorded
+    order, never sorted by their text: `open Expenses:Food` then `open Assets:Bank` is in descending text order, so a
+    sort by text would swap them (a pair in ascending order would pass by coincidence)."""
     lg = Ledger.make(tmp_path, {"main.beancount": ORDER})
-    c = lg.edit(1, [pr.DeleteReq(target(lg, 2)), pr.DeleteReq(target(lg, 3))])
+    c = lg.edit(1, [pr.DeleteReq(target(lg, n)) for n in lines])
     assert lg.after(lg.undo(c)) == lg.states[0]
 
 
@@ -390,6 +392,37 @@ def test_two_deletes_a_later_delete_brought_together_keep_their_order(tmp_path: 
     lg.edit(2, [pr.DeleteReq(target(lg, line_of(lg, '"Mid"')))])
     text = lg.after(lg.undo(c))[lg.root].decode()
     assert text == TXNS.replace('2024-01-05 * "Mid" "kept"\n  Expenses:Food  2.00 USD\n  Assets:Cash\n', "")
+
+
+# ---- the carry, on bare records (verifier V2-3, round 2) ------------------------------------------------------------
+
+
+Z64 = "0" * 64
+
+
+def bare(change_id: str, splices: Sequence[undo.Splice]) -> dict[str, Any]:
+    """A record of one file `/f` with these splices (hashes not read by the carry)."""
+    rows = [{"start": s.start, "end": s.end, "old": s.old, "new": s.new, "at": at} for s, at in undo.with_at(splices)]
+    return {"change_id": change_id, "files": [{"path": "/f", "pre_sha": Z64, "post_sha": Z64, "splices": rows}]}
+
+
+def test_a_later_insert_at_the_start_of_a_span_goes_before_it_untouched() -> None:
+    """Only a point at an empty span's very place goes after it; at a span's start, a later insert shifts the span
+    and does not touch it (kills the mutant that drops `a < b` from `_before`)."""
+    assert undo._carried(5, 8, [undo.Splice(5, 5, "", "XY")]) == (7, 10, False)  # pyright: ignore[reportPrivateUsage]
+
+
+def test_a_later_change_that_touches_the_grown_span_at_its_last_character_is_named() -> None:
+    """C wrote "bcd" into "aXe"; D made its "c" "CCCC", so the span grows to "bCCCCd"; E then changed that span's last
+    character: both are named (kills the mutant that carries the span without the touching splices' growth)."""
+    c = [undo.Splice(1, 2, "X", "bcd")]  # "aXe" -> "abcde"
+    d = [undo.Splice(2, 3, "c", "CCCC")]  # -> "abCCCCde"
+    e = [undo.Splice(6, 7, "d", "D")]  # -> "abCCCCDe"
+    r = undo.request_of({"change": bare("c", c), "later": [bare("d", d), bare("e", e)]})
+    assert isinstance(r, undo.Request)
+    got = undo._mapped(r.change, r.later, "/f", "abCCCCDe")  # pyright: ignore[reportPrivateUsage]
+    assert isinstance(got, se.Refusal)
+    assert (got.reason, got.later) == (se.Reason.TOUCHED_LATER, ("d", "e"))
 
 
 # ---- an outside edit: refused (owner, 2026-12-08: "No fallback") -----------------------------------------------------
@@ -432,17 +465,32 @@ def test_a_last_post_sha_that_is_not_the_file_now_is_changed_outside(tmp_path: P
     refusal(lg.produce(c, record=record), se.Reason.CHANGED_OUTSIDE)
 
 
-def test_later_records_that_do_not_chain_among_themselves_are_a_request_fault(tmp_path: Path) -> None:
-    """RT-4: later records out of order, or one missing between them: `bad_request`, never `changed_outside`."""
+def test_an_outside_edit_between_two_later_changes_is_refused_as_changed_outside(tmp_path: Path) -> None:
+    """Verifier V2-1 (round 2): C and D saved, the file edited outside, then E saved: the trail's own records break
+    between D and E. Every break of the chain is an outside edit to the user (owner, 2026-12-08: "No fallback")."""
+    lg = Ledger.make(tmp_path)
+    c = lg.add(1)
+    lg.add(2, dinner(day=4, narration="Second"))
+    lg.write(lg.root, (lg.text() + "; an edit made in another editor\n").encode())
+    lg.add(3, dinner(day=5, narration="Third"))
+    refusal(lg.produce(c), se.Reason.CHANGED_OUTSIDE)
+
+
+def test_later_records_that_do_not_chain_among_themselves_are_refused_as_changed_outside(tmp_path: Path) -> None:
+    """RT-4 and V2-1: later records out of order, one missing between them, or a later change left out while its undo
+    is sent: the records cannot tell these from an outside edit, so each is `changed_outside`, never a plan (a request
+    the sidecar built wrong is W2c's fault, for W2c's tests: BL-0452)."""
     lg = Ledger.make(tmp_path)
     c = lg.add(1)
     lg.add(2, dinner(day=4, narration="Second"))
     lg.add(3, dinner(day=5, narration="Third"))
     lg.add(4, dinner(day=6, narration="Fourth"))
     second, third, fourth = lg.history[1:4]
-    refusal(lg.produce(c, later=[third, second, fourth]), se.Reason.BAD_REQUEST)
-    refusal(lg.produce(c, later=[second, fourth]), se.Reason.BAD_REQUEST)
+    refusal(lg.produce(c, later=[third, second, fourth]), se.Reason.CHANGED_OUTSIDE)
+    refusal(lg.produce(c, later=[second, fourth]), se.Reason.CHANGED_OUTSIDE)
     assert isinstance(lg.produce(c, later=[second, third, fourth]), sd.Produced)
+    lg.save(lg.undo(cid(4), later=[]), 5)
+    refusal(lg.produce(c, later=[second, third, lg.history[4]]), se.Reason.CHANGED_OUTSIDE)  # the fourth left out
 
 
 def test_a_pair_left_out_that_does_not_cancel_is_refused_never_planned(tmp_path: Path) -> None:

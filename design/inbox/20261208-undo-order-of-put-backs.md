@@ -1,0 +1,29 @@
+# Undo, two neighbouring deleted entries: the chosen fix ("order by the original changes") cannot work; which way now?
+- Asked: 2026-12-08 by the S0262 implementer, fix round 2 (BL-0451; red team round 2, RT2-1)
+- blocks: S0262's landing (RT2-1 only; the other round-2 findings are fixed in fix round 2)
+- Rubric item: 1 (the bytes an undo writes) and 4 (it reopens the owner's answer of 2026-12-08, "Fix now (Cleanest)", whose mechanism does not hold)
+- ADRs checked: ADR-0009 (every mutator is an edit producer), ADR-0008 and ADR-0067 (the contract), shared-layer §3.3 (the undo design, owner-reviewed): none says where two texts go back when they land on one spot. The owner's answers in S0262 so far: "Undo once, no redo" (2026-12-07), "No fallback" (2026-12-08), "Fix now (Cleanest)" (2026-12-08, this question's subject).
+
+## Context (plain language, a concrete example first)
+The red team's case (RT2-1): a file holds three entries X, Y, Z. Change 1 deletes X; change 2 deletes Y. The user undoes change 1 (X comes back), then change 2. Y comes back before X: the file ends Y X Z instead of X Y Z. Nothing is lost; only the order of two lines differs.
+
+The fix you chose: "When asking for an undo, the app also says which change each later undo reversed (the trail already records it), and the engine orders put-backs at one spot by the original changes' order." Building it, I found that this information is not enough, whatever rule uses it. Two different files give the engine exactly the same request but need opposite answers:
+
+- File A: X, Y, Z. Change 1 deletes X, change 2 deletes Y, undo 1, undo 2. Right answer: X Y Z.
+- File B: Y, X, Z. Change 1 deletes X, change 2 deletes Y, undo 1, undo 2. Right answer: Y X Z.
+
+When change 2 is undone, both files hold "X Z"; change 2's record says "Y was deleted here", and undo 1's record says "X was put back here", at the same spot, with the same bytes and hashes (checked by a spike: the two requests are byte-identical). Today's rule gets file B right and file A wrong; "the older change's text first" gets A right and B wrong. What decides it is where X stood when change 1 deleted it, which only change 1's own record (and every record between change 1 and change 2) can tell, and those come before change 2, outside the request.
+
+A second case of the same kind (found by the same spike): change C deletes Y; a later change K deletes X, the entry just before it; K is undone; then C is undone with K and its undo sent in the request (they are sent when another change stands between them). Today the result is Y X Z instead of X Y Z. Here the request does hold K's record, so the engine can tell the side.
+
+Reach: none in v0.4 as built. Both cases need two changes that delete entries; "add transaction" never deletes, and an undo (which does delete) is never undone. It becomes reachable with M4's first mutators that edit or delete entries (`account.edit`, `balance.delete`, and on).
+
+## Options
+1. **Keep today's placement, as a stated limit** (**Cheapest**). Rare orders of undo can put two neighbouring entries back swapped; nothing lost; amounts, balances and reports unchanged (Beancount orders entries by date; the order of two same-day lines in the file only changes the order they are listed in). A backlog row due with M4's first deleting mutator. Cost: docs only. Leaves a known "not byte-for-byte" result in code, unreachable today.
+2. **Use "which change each later undo reversed", and refuse when the order cannot be told.** The request carries `undoes` on later undo records (W2c fills it from the trail). When a later undo's put-back lands on the very spot where this change's deleted text goes back: if the reversed change is in the request (it came after this change), the engine puts each text on the side it stood (exact); if it came before this change, the records cannot tell (files A and B above), so the undo is refused: "Finzytrack cannot tell the order these entries stood in. Undo it by hand." Never a wrong order. The red team's own example (oldest first) is then refused, not fixed. Spiked on a scratch copy against the red team's checker: 2500 random histories on a file of many neighbouring entries, 9030 undos: 0 order differences, 112 refused (today: 52 swapped). Cost: about half a day plus the review round already planned.
+3. **Exact in every order: replay the history** (**Cleanest**). The request carries the file's records back to the oldest change that a later undo reversed; the engine rebuilds each earlier text (each checked against its recorded hash) and replays the history keeping the place of every removed text, the way the red team's checker does; an undo brings its change's removed text back in that place. Fixes both cases in every order, and also removes BL-0467's dead end (a change and its undo that are not next to each other). Cost: about 2 days plus likely two review rounds (verifier and red team); it rewrites the mapping step, the part the two review rounds have now cleared; the request and the engine's work grow with the length of the history since the oldest reversed change, a memory point to design for big ledgers. For a case that cannot occur in v0.4.
+
+## Recommendation
+**Recommended: option 2.** It never writes a wrong order (it refuses, as Undo already does after an outside edit: "a refusal never damages the books"), at the cost you already accepted, and its `undoes` field is an input option 3 would need too, so building option 3 later, if refusals show up once M4's deleting mutators exist, loses only the small side rule. Option 3 is cleaner but about four times the cost now for a case no v0.4 user can reach; option 1 is cheaper but keeps a known wrong result in the code. Mechanism history: the undo producer is S0262 (Full weight): round 1 had three Highs (one in the order of put-backs, two in the text fallback, since removed); round 2 had no High.
+
+## Answer (owner, verbatim, with date)
