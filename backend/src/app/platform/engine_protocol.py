@@ -879,7 +879,6 @@ def _texts(value: object, what: str) -> tuple[str, ...]:
     return tuple(cast("str", _text(x, what)) for x in _list(value, what))
 
 
-_OLD = frozenset({"changed", *OLD_FIELDS})
 _NEVER_NULL: Final = frozenset({"date", "flag", "narration", "tags", "links", "postings"})
 
 
@@ -895,7 +894,7 @@ def _old(value: object) -> PreviewOld:
     """Protocol v6 (S0268): a changed entry's values before, held to the schema's rules: `changed` names known
     fields, at least one, each once; a field it does not name is null, one it names (other than `payee`) is not. The
     names are kept in `OLD_FIELDS`' order."""
-    o = _keys(value, _OLD, "old")
+    o = _keys(value, frozenset({"changed", *OLD_FIELDS}), "old")
     named = [_choice(x, frozenset(OLD_FIELDS), "old.changed") for x in _list(o["changed"], "old.changed")]
     if not named or len(set(named)) != len(named):
         msg = "old.changed must name at least one field, each once"
