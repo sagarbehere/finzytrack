@@ -34,8 +34,17 @@ each span grows over the later splices that touch it as it is carried forward, s
 another later change wrote over the span is named too). Example: change C added a dinner at the end; D renamed its
 `Expenses:Food`: undoing C names D; undo D first, then C (D and its undo cancel, so the sidecar may leave both out).
 Spans that land on one place (two adjacent deletes, or deletes a later delete brought together) get their texts back
-in the change's recorded order. So an inverse whose removed text is already gone, or whose put-back text is already
-there, through a change the trail cannot see (set aside as damaged), is refused: the hashes do not chain
+in the change's recorded order. **An order the request cannot tell** (ADR-0074; red team RT2-1, S0262 round 2): a
+deleted text goes back first, before what later changes inserted at that very place since; when that was an undo's
+put-back of text that stood beside it, the right order is in records before the change, not in the request (file
+"X Y Z" and file "Y X Z", change 1 deleting X, change 2 Y, undo 1, then undo 2, give byte-identical requests), and a
+later addition there has no order at all. So the two texts are held to ADR-0074's allow-list (`_order_safe`): the
+same text from one insert, or every pair of their entries identical, of other dates or sort ranks, or two
+transactions with no cost and no price; anything else is refused `order_unknown` (W2c's text: "Finzytrack cannot tell
+the order these entries stood in. Undo it by hand."). Example: two lots of one day deleted by two changes and put
+back oldest first could change which lot a FIFO sale took: refused; two same-day meals come back swapped, with every
+total and balance as before. Since the hashes must chain, an inverse whose removed text is already gone, or whose
+put-back text is already there, through a change the trail cannot see (set aside as damaged), is refused
 (BL-0451's must-not-pass; S0261 RT-4).
 
 **The plan**: per file, the result as `source_edit.Restore` edits over the text now, one per changed run (never two
@@ -48,12 +57,10 @@ it protects: the files of the undone change only.
 **Stated limits:** `touched_later` may name a change that touched only text another named change wrote over the
 span; a change whose splices put back what was there leaves its file out of the plan, and an undo that would change
 no byte is refused `bad_request`; later records sent out of order or with one left out are refused
-`changed_outside`, as an outside edit (the records cannot tell the two apart). When a later undo put text back at the
-very spot where this change's deleted text goes back, this text goes first, which is the wrong order when the text
-the later undo put back stood first (red team RT2-1: two neighbouring deletes undone oldest first come back swapped;
-unreachable while txn.add only inserts; the fix is the owner's, `design/inbox/20261208-undo-order-of-put-backs.md`).
-A later change and its undo that are not next to each other in the chain are both named `touched_later` when the
-first touched a span, a dead end (BL-0467).
+`changed_outside`, as an outside edit (the records cannot tell the two apart). An order the request cannot tell may
+leave entries in another file order where ADR-0074 allows it (running balances within a day list in another order);
+a plugin outside Beancount that depends on file order is not covered. A later change and its undo that are not next
+to each other in the chain are both named `touched_later` when the first touched a span, a dead end (BL-0467).
 """
 
 from __future__ import annotations
@@ -63,6 +70,7 @@ from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 from typing import Final, cast
 
+from ledger_engine.ledger import beancount_port as port
 from ledger_engine.ledger.core import entry_keys
 from ledger_engine.ledger.core import semantic_diff as sd
 from ledger_engine.ledger.core import source_edit as se
@@ -77,6 +85,7 @@ SHA: Final = re.compile(r"[0-9a-f]{64}")
 OUTSIDE: Final = "the file was changed outside Finzytrack since the change"
 TOUCHED: Final = "a later change touched these entries: undo it first"
 NOT_MATCHING: Final = "the change records do not match the file's text"
+ORDER: Final = "the order these entries stood in cannot be told, and it could change Beancount's results"
 
 
 @dataclass(frozen=True, slots=True)
@@ -297,26 +306,78 @@ def _carried(a: int, b: int, splices: Sequence[Splice]) -> tuple[int, int, bool]
     return a + before, b + before + inside, bool(touching)
 
 
+type _Span = tuple[int, int, str, str, int, int]  # a, b, the recorded new text, the text put back, tied's end, blocks
+
+
+def _tied(a: int, b: int, tail: int, blocks: int, splices: Sequence[Splice], a2: int) -> tuple[int, int]:
+    """The text later changes put on the very place where the empty span `a` to `b` stands (`a` to `tail` of the old
+    text, from `blocks` inserts), carried into the new text: it starts where the span goes (`a2`) and grows by each
+    later insert at that very place, which goes after the span (`_before`) and before the text tied so far. The
+    request cannot tell which side of that text the put-back stood on (ADR-0074; red team RT2-1)."""
+    ties = [s for s in splices if s.start == s.end == a == b and s.new]
+    if tail > a:
+        return _carried(a, tail, splices)[1], blocks + len(ties)
+    return a2 + sum(len(s.new) for s in ties), len(ties)
+
+
+def _apart(e: port.Directive, f: port.Directive) -> bool:
+    """Two entries whose file order cannot change Beancount's results (ADR-0074's allow-list): identical (their keys
+    without their location), or of other dates or sort ranks (Beancount sorts by date, then rank, then file position),
+    or both transactions with no posting holding a cost or a price (no lot a sale could take, no price of the day)."""
+    if entry_keys.entry_key(e) == entry_keys.entry_key(f):
+        return True
+    if e.date != f.date or port.sort_order(e) != port.sort_order(f):
+        return True
+    return all(
+        isinstance(x, port.Transaction) and all(p.cost is None and p.price is None for p in x.postings) for x in (e, f)
+    )
+
+
+def _order_safe(path: str, now: str, a: int, tail: int, put: str, blocks: int) -> bool:
+    """`put` goes back at `a`, before `now[a:tail]`, the text `blocks` later inserts put on that very place, though it
+    may have stood after some of it (ADR-0074): safe when the two texts are identical and that text came in one block
+    (either side gives the same bytes), or when every entry of one and every entry of the other are `_apart`, read by
+    Beancount's parser (INV-02) in the text now with `put` put back. Two texts that share an entry (a posting line put
+    back beside another) are not apart: their order is inside one entry."""
+    if blocks == 1 and put == now[a:tail]:
+        return True
+    snapshot = se.Snapshot({path: (now[:a] + put + now[a:]).encode("utf-8")})
+    parsed = snapshot.parsed(path)
+    mine = se.touched(snapshot, path, a, a + len(put))
+    theirs = se.touched(snapshot, path, a + len(put), tail + len(put))
+    if isinstance(parsed, se.Refusal) or isinstance(mine, se.Refusal) or isinstance(theirs, se.Refusal):
+        return False
+    if {t.lineno for t in mine} & {t.lineno for t in theirs}:
+        return False
+    return all(_apart(parsed.entries[t.lineno], parsed.entries[u.lineno]) for t in mine for u in theirs)
+
+
 def _mapped(change: Change, later: Sequence[Change], path: str, now: str) -> _Working | se.Refusal:
-    """Step 1: each span carried through the later changes; a later change that touches one is named."""
-    spans = [(at, at + len(s.new), s.new, s.old) for s, at in with_at(change.files[path].splices)]  # in record order
+    """Step 1: each span carried through the later changes; a later change that touches one is named. Put-backs on
+    one place whose order the request cannot tell are held to ADR-0074 (`_order_safe`), else `order_unknown`."""
+    spans: list[_Span] = [
+        (at, at + len(s.new), s.new, s.old, at, 0) for s, at in with_at(change.files[path].splices)
+    ]  # in record order
     named: list[str] = []
     for c in later:
-        moved: list[tuple[int, int, str, str]] = []
-        for a, b, expect, put in spans:
+        moved: list[_Span] = []
+        for a, b, expect, put, tail, blocks in spans:
             a2, b2, hit = _carried(a, b, c.files[path].splices)
             if hit and c.change_id not in named:
                 named.append(c.change_id)
-            moved.append((a2, b2, expect, put))
+            moved.append((a2, b2, expect, put, *_tied(a, b, tail, blocks, c.files[path].splices, a2)))
         spans = moved
     if named:
         return se.Refusal(se.Reason.TOUCHED_LATER, path, TOUCHED, later=tuple(named))
     working = _Working(now)
-    for a, b, expect, _ in spans:
+    for a, b, expect, _, _, _ in spans:
         if not 0 <= a <= b <= len(now) or now[a:b] != expect:
             return _bad(NOT_MATCHING, path)
+    for a, _, _, put, tail, blocks in spans:
+        if tail > a and not _order_safe(path, now, a, tail, put, blocks):
+            return se.Refusal(se.Reason.ORDER_UNKNOWN, path, ORDER)
     # Right to left; spans on one place in reverse record order, so each put-back lands before the later ones' (V1).
-    for _, (a, b, _, put) in sorted(enumerate(spans), key=lambda k: (k[1][0], k[0]), reverse=True):
+    for _, (a, b, _, put, _, _) in sorted(enumerate(spans), key=lambda k: (k[1][0], k[0]), reverse=True):
         working.splice(a, b, put)
     return working
 

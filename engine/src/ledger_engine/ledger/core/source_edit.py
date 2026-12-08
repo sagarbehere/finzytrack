@@ -103,6 +103,7 @@ class Reason(StrEnum):
     BAD_REQUEST = "bad_request"  # a mutator's request that is not a change its producer makes (S0235: `txn_add`)
     TOUCHED_LATER = "touched_later"  # data.undo: a later change not undone wrote where the undone change did (S0262)
     CHANGED_OUTSIDE = "changed_outside"  # data.undo: the file was changed outside Finzytrack since the change
+    ORDER_UNKNOWN = "order_unknown"  # data.undo: the order of two put-backs cannot be told and could change a number
 
 
 @dataclass(frozen=True, slots=True)
