@@ -62,8 +62,12 @@ export const CHECK_ACTIVITY = 'Check Activity before saving again.'
 /** Under "Checking the last save…" while the server's last word is that the first save still runs (fix round 2). */
 export const STILL_RUNNING = 'Your last save is still running.'
 /** Under "Checking the last save…" while the last re-send had no answer about the plan; the refusal's or failure's
- * reason and next step follow when there are some (fix round 4, verifier round 4, F2). */
+ * reason follows when there is one (fix round 4, verifier round 4, F2), then `KEEPS_CHECKING` (round 5). */
 export const STILL_CHECKING = 'Still checking your last save.'
+/** Said in place of any next step while a check waits (round 5, verifier round 5, V5-F1): the hold lives only in this
+ * window's memory, so a next step such as "Quit Finzytrack and open it again" or "Reload the page" would drop it and
+ * allow a second write after the restart, and "try again" asks for what the check already does by itself. */
+export const KEEPS_CHECKING = 'Finzytrack keeps checking.'
 
 /** The stale state's sentence: why the plan no longer holds (the cause best effort), then the outcome. `PLAN_UNKNOWN`
  * says no outcome (fix round 1, red team RT-5): the server does not know the plan, and its registry words say an earlier

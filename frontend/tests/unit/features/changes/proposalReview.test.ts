@@ -1221,7 +1221,8 @@ describe('[INV-22] [CAP-TXN-SAVE] fix round 4: a first check asks again too; wha
     [
       'ENGINE_QUEUE_FULL',
       { error: 'ENGINE_QUEUE_FULL' },
-      ['Finzytrack is busy with other ledger work.', 'Please try again in a moment.'],
+      // round 5 (V5-F1): the refusal's reason, then the check's own fixed line in place of its next step
+      ['Finzytrack is busy with other ledger work.', 'Finzytrack keeps checking.'],
     ],
   ])('a first check answered with %s asks again a second later, saying why it waits', async (_name, fault, words) => {
     const { server } = await savedButLost()
@@ -1255,7 +1256,9 @@ describe('[INV-22] [CAP-TXN-SAVE] fix round 4: a first check asks again too; wha
     expect(t).not.toContain('Your last save is still running.')
     expect(t).toContain('Still checking your last save.')
     expect(t).toContain("Finzytrack could not read this workspace's data just now.")
-    expect(t).toContain('Try again. If it keeps happening, open the workspace again.')
+    // round 5 (V5-F1): the check's own fixed line in place of the refusal's next step
+    expect(t).toContain('Finzytrack keeps checking.')
+    expect(t).not.toContain('Try again. If it keeps happening, open the workspace again.')
     // Close keeps the hold, and what the check last heard: the next Save's check says the refusal's words at once
     await close()
     server.hold()
@@ -1268,5 +1271,65 @@ describe('[INV-22] [CAP-TXN-SAVE] fix round 4: a first check asks again too; wha
     expect(dialog()).toBeNull()
     expect(toasts().at(-1)).toBe('Saved 1 transaction. This was your last save. Save again for any newer edits.')
     expect(server.writes).toBe(1)
+  })
+})
+
+describe('[INV-22] [CAP-TXN-SAVE] round 5: a check never shows a next step that drops the hold (verifier round 5, V5-F1)', () => {
+  const close = async () => {
+    footerButton(/^Close$/)?.click()
+    await settle()
+    expect(dialog()).toBeNull()
+  }
+  const KEEPS = 'Finzytrack keeps checking.'
+  /** The second apply (the first check's re-send) answers `answer`; every other call reaches the invented server. */
+  const firstCheckAnswers = (answer: () => Response) => ({
+    wrap:
+      (f: typeof fetch): typeof fetch =>
+      async (input, init) => {
+        const url = typeof input === 'string' ? input : input instanceof URL ? input.href : input.url
+        if (url.includes('changes.apply')) {
+          n += 1
+          if (n === 2) return answer()
+        }
+        return f(input, init)
+      },
+  })
+  let n = 0
+  afterEach(() => {
+    n = 0
+  })
+
+  // must-not-pass (V5-F1, the verifier's repro brought in): a lost answer's next step said while the plan is held only
+  // in this window's memory: "Quit Finzytrack and open it again" (CLIENT_DECODE) would drop the hold and allow a second
+  // write after the restart
+  it('a first check answered with an unreadable 502: its reason, then "Finzytrack keeps checking.", never "Quit"', async () => {
+    const { server } = await open(
+      undefined,
+      firstCheckAnswers(() => new Response('<html>Bad gateway</html>', { status: 502 })),
+    )
+    server.apply({ network: true, saved: true })
+    await press('save')
+    expect(dialogText()).toContain('Finzytrack cannot tell whether this change was saved.')
+    await close()
+    await press('save')
+    const t = dialogText()
+    expect(t).toContain('Still checking your last save.')
+    expect(t).toContain('Finzytrack received an answer it could not read.')
+    expect(t).toContain(KEEPS)
+    expect(t).not.toContain('Quit Finzytrack and open it again.')
+  })
+
+  // must-not-pass: a server refusal's own next step ("try again") said while the check already re-sends by itself
+  it('a refusal that may pass mid-check: its reason, then "Finzytrack keeps checking.", never its "try again"', async () => {
+    const { server } = await open()
+    server.apply({ network: true, saved: true })
+    await press('save')
+    await close()
+    server.fault({ error: 'ENGINE_QUEUE_FULL' })
+    await press('save')
+    const t = dialogText()
+    expect(t).toContain('Finzytrack is busy with other ledger work.')
+    expect(t).toContain(KEEPS)
+    expect(t).not.toContain('Please try again in a moment.')
   })
 })

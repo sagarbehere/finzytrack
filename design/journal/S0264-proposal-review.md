@@ -471,3 +471,20 @@ path (`app.workspaces.applies`, `app.platform.engine_jobs.scheduler`, `save.py`,
   `ENGINE_STOPPED` taken from the refusals that may pass; the composable dropping the words, or reading a lost answer
   or an unreadable 200 as "still running" (the verifier's R11); the dialog's lost line saying "still running", dropping
   the next step, or dropping the running line).
+- Round 5, head ee562682: verifier PASS WITH FINDINGS (no High, no class (a) or (b)); no further fix round. Evidence in
+  the session scratchpad (`s0264-v5/`: the repro `v5repro.test.ts`, mutants, the gallery config). The verifier could
+  not run the gallery e2e under the load rule; the implementer ran it before landing (below).
+
+| ID | Severity | Class | Disposition |
+|---|---|---|---|
+| V5-F1 | Medium | d | While a held plan was checked, a lost answer's next step was shown: `CLIENT_DECODE` and `CLIENT_UNEXPECTED` said "Quit Finzytrack and open it again…", `CLIENT_WRONG_WORKSPACE` "Reload the page…"; either drops the hold (it lives only in the window's memory) and allows a second write after the restart. Fixed in this round (IMP-0078: a class (d) cause text is fixed in its round): the reason stays, and "Finzytrack keeps checking." (`KEEPS_CHECKING`) stands in for every next step. Rule: no next step is kept during a check, client or server, since none fits it: the client ones restart or reload, and the server ones of the refusals that may pass ("Please try again in a moment.", "Try again. If it keeps happening, open the workspace again.", `WORKSPACE_NOT_READY`'s "preview it again") ask for what the check already does by itself, or for a new preview, which the hold does not allow (Review… is disabled while held). This withdraws round 4's stated limit on those registry next steps. Tests: the verifier's repro brought in, "a first check answered with an unreadable 502: its reason, then "Finzytrack keeps checking.", never "Quit"", and "a refusal that may pass mid-check: … never its "try again"" (both fail on ee562682); the round-4 tests that pinned the next step now pin the fixed line; the e2e mid-wait flow asserts it too. |
+| V5-F2 | Low | d | The last failure's words repeat until the new check answers. Dropped: within the owner's wording rule (the last word heard); a design choice pinned by the round-4 test. |
+| V5-F3 | Low | e | `CLIENT_WRONG_WORKSPACE` re-sent until Close. Dropped: rare (the server answering another workspace than asked), Close and `discard()` end it, no write risk. |
+
+- Round 5 dispositions, base failure: on ee562682 4 tests fail in `proposalReview.test.ts` (the two new ones, and the
+  two round-4 tests whose next-step line changed), each on "Finzytrack keeps checking." with the old next step in the
+  dialog ("Quit Finzytrack and open it again. If it happens again, report a problem.", "Please try again in a
+  moment.").
+- Round 5 dispositions, self-mutation on the changed line (`scripts/mutants.py`, plan `s0264-fr5-mutants.toml` in the
+  session scratchpad; vitest over `proposalReview.test.ts`): 2 tried, 2 killed (the check saying the lost answer's next
+  step again; the fixed line dropped).

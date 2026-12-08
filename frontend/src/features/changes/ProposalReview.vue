@@ -17,7 +17,7 @@
 //   the dialog on it with "Checking the last save…", then tells Saved, Not saved or stale; while the server's last
 //   word is that the first save still runs, "Your last save is still running." under it (the plan re-sent about every
 //   second); while the last re-send had no answer about the plan, "Still checking your last save." with the refusal's
-//   or failure's reason and next step (fix round 4); Close keeps the hold (fix round 2). When the server still cannot
+//   or failure's reason (fix round 4) and, in place of its next step, "Finzytrack keeps checking." (round 5); Close keeps the hold (fix round 2). When the server still cannot
 //   tell, the review of the new plan opens with "Check Activity before saving again." and Open in Activity, and saves
 //   only on a press (owner, 2026-12-08).
 // After an answer, focus moves to the state's next step (Preview again, Open in Activity), since the button that had it
@@ -32,6 +32,7 @@ import {
   CANNOT_TELL,
   CHECK_ACTIVITY,
   FILES_SAFE,
+  KEEPS_CHECKING,
   LAST_CANNOT_TELL,
   notSavedReason,
   STILL_CHECKING,
@@ -63,11 +64,13 @@ const unsure = computed(() =>
 const warnings = computed(() => (shown.value === null ? 0 : warningCount(shown.value.proposal)))
 const key = computed(() => saveKey(props.flow.apple))
 
-/** The lines under "Checking the last save…": what the check last heard (fix round 4, verifier round 4, F2). */
+/** The lines under "Checking the last save…": what the check last heard (fix round 4, verifier round 4, F2). A lost
+ * answer's or refusal's reason is said, never its next step: "Finzytrack keeps checking." stands in for every one,
+ * client or server (round 5, V5-F1), since a restart or reload would drop the hold and the check re-sends by itself. */
 function checkLines(heard: Heard | null): string[] {
   if (heard === null) return []
   if (heard.kind === 'running') return [STILL_RUNNING]
-  return [STILL_CHECKING, ...(heard.error === null ? [] : [heard.error.message, heard.error.nextStep])]
+  return [STILL_CHECKING, ...(heard.error === null ? [] : [heard.error.message]), KEEPS_CHECKING]
 }
 
 /** The footer's outcome block: a title and its lines. */

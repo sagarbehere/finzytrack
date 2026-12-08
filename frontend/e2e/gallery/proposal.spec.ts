@@ -338,6 +338,9 @@ test.describe('[INV-22] [CAP-TXN-SAVE] fix round 4: a first check asks again; th
     await expect(dialog).toContainText('Checking the last save…')
     await expect(dialog).toContainText('Still checking your last save.')
     await expect(dialog).toContainText("Finzytrack could not read this workspace's data just now.", { timeout: 10_000 })
+    // round 5 (V5-F1): the check's own line in place of the refusal's next step
+    await expect(dialog).toContainText('Finzytrack keeps checking.')
+    await expect(dialog).not.toContainText('Try again. If it keeps happening')
     await expect(dialog).not.toContainText('Your last save is still running.')
     await expect(dialog).not.toContainText('Check Activity before saving again.')
     // ⌘↵ and Enter start nothing while it waits
