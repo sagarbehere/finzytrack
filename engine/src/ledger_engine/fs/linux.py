@@ -69,6 +69,7 @@ from ledger_engine.fs.port import (
     FoldRule,
     NotOffered,
     Right,
+    birth_moved_by_a_rename,
     check_name,
     split_absolute,
 )
@@ -89,6 +90,7 @@ STATX_MNT_ID: Final = 0x1000
 STATX_BASIC: Final = 0x7FF
 STATX_ATTR_IMMUTABLE: Final = 0x10
 STATX_ATTR_APPEND: Final = 0x20
+STATX_ATTR_MOUNT_ROOT: Final = 0x2000  # Linux 5.8 and later: the folder is the root of a mount
 STATX_SIZE: Final = 256  # `struct statx` (<linux/stat.h>): 256 bytes, the offsets below
 FS_IOC_GETFSUUID: Final = 0x80111500  # _IOR(0x15, 0, struct fsuuid2 { __u8 len; __u8 uuid[16]; })
 BTRFS_IOC_FS_INFO: Final = 0x8400941F  # _IOR(0x94, 31, struct btrfs_ioctl_fs_info_args), 1024 bytes
@@ -108,6 +110,12 @@ CASE_SENSITIVE_TYPES: Final = frozenset({"ext2", "ext3", "ext4", "xfs", "btrfs",
 """File systems that compare names as bytes, except in a folder with the case-folding flag."""
 CASEFOLD_FLAG_TYPES: Final = frozenset({"ext4", "f2fs", "tmpfs", "bcachefs"})
 """File systems whose folders may carry the case-folding flag (`chattr +F`)."""
+UNTIMED_TOP_LEVEL: Final = frozenset({"exfat"})
+"""File systems that keep no creation time for a drive's top level, where Linux answers the mount's time instead
+(`exfat_read_root` sets `i_crtime` to now: fs/exfat/super.c): `born` answers 0 there, as macOS and Windows do, and as
+Linux's vfat already does (probed), so the save refuses a ledger there (`no_folder_id`; S0265, BL-0303; the owner's
+refusal of 2026-11-09). A kernel that cannot say whether the folder is a mount's root (before 5.8) gets 0 for every
+exFAT folder: the save refuses there (fails closed)."""
 BY_UUID: Final = "/dev/disk/by-uuid"
 SERIAL: Final = re.compile(r"[0-9A-Fa-f]{4}-[0-9A-Fa-f]{4}|[0-9A-Fa-f]{16}")
 DELETED: Final = " (deleted)"
@@ -160,6 +168,11 @@ class _Statx:
     @property
     def locked(self) -> bool:
         return bool(self.attributes & self.attributes_mask & (STATX_ATTR_IMMUTABLE | STATX_ATTR_APPEND))
+
+    @property
+    def below_a_mount_root(self) -> bool:
+        """Known not to be the root of a mount (False also when the kernel cannot say: before Linux 5.8)."""
+        return bool(self.attributes_mask & STATX_ATTR_MOUNT_ROOT) and not self.attributes & STATX_ATTR_MOUNT_ROOT
 
 
 def statx(dfd: int, name: str, flags: int) -> _Statx:
@@ -364,10 +377,17 @@ class LinuxDir(PosixDir):
         return found if found is not None else _by_uuid(os.fstat(self.fd).st_dev)
 
     def born(self) -> int | None:
-        return self._statx().born
+        """`statx`'s birth time; 0 for a drive's top level on `UNTIMED_TOP_LEVEL` (S0265)."""
+        sx = self._statx()
+        if sx.born is not None and not sx.below_a_mount_root and self.fs_type() in UNTIMED_TOP_LEVEL:
+            return 0
+        return sx.born
 
     def mark(self) -> FolderMark:
-        return FolderMark(self.volume_id(), self.fs_type(), self.born())
+        """With `born_moves` where a rename moves the folder's creation time (`port.birth_moved_by_a_rename`: exFAT;
+        S0265, BL-0303)."""
+        fs_type = self.fs_type()
+        return FolderMark(self.volume_id(), fs_type, self.born(), birth_moved_by_a_rename("linux", fs_type))
 
     def swap(self, a: str, b: str) -> None:
         if not self.caps().swap:

@@ -10,6 +10,7 @@ port writes; only the primitives differ, and where one cannot be given the port 
 from __future__ import annotations
 
 import contextlib
+import dataclasses
 import errno
 import os
 import re
@@ -683,6 +684,153 @@ def test_a_rename_in_a_folder_moves_its_creation_time_only_on_linux_exfat(fs: Fi
 
 
 SECOND_NS: Final = 1_000_000_000
+
+
+def _volumes_of(fs: FileSystem, kind: str) -> list[str]:
+    out: list[str] = []
+    for v in _volumes():
+        with fs.open_dir(v) as d:
+            if d.mark().fs_type == kind:
+                out.append(v)
+    if not out:
+        pytest.skip(f"no {kind} scratch volume given (FT_TEST_VOLUMES)")
+    return out
+
+
+def _rename_then_wait_past_the_folders_time(fs: FileSystem, folder: Path, clock: Path) -> None:
+    """A rename in `folder` (an earlier save there), then a wait until the kernel's clock is in a later second than
+    the folder's creation time: the next rename there (the save's own) falls in a later second than the time a save
+    started now records, which recovery compared to the second on exFAT before S0265."""
+    (folder / "x.ft-test").write_bytes(b"x\n")
+    (folder / "x.ft-test").rename(folder / "x.bean")
+    with fs.open_dir(str(folder)) as d:
+        born = d.born()
+    _wait_for_the_kernels_clock_past((born or 0) // SECOND_NS, clock)
+
+
+@pytest.mark.skipif(not _volumes(), reason="no scratch volumes given (FT_TEST_VOLUMES)")
+@pytest.mark.parametrize("volume", _volumes() or ["-"])
+def test_S0265_a_save_cut_after_its_rename_in_a_later_second_recovers_on_the_right_drive(
+    fs: FileSystem, tmp_path: Path, volume: str
+) -> None:
+    """BL-0303 (S0265), forced: the save records its folder's creation time, then renames its file into the folder in
+    a later second, and dies before its close. On exFAT that rename moved the folder's time (the kernel's
+    `exfat_rename`), and recovery answered `wrong_drive` on the right drive, for good. Now every kind recovers: the
+    file back at its pre bytes, the journal resolved (owner, 2026-12-08: "Identify without the time there
+    (Recommended)")."""
+    from ledger_engine.ledger.restore import Resolved, recover_journal
+
+    with fs.open_dir(volume) as v:
+        kind = v.mark().fs_type
+    ledger = Path(volume) / f"ft-{uuid.uuid4().hex}"
+    ledger.mkdir()
+    try:
+        main = ledger / "main.bean"
+        main.write_bytes(b"pre\n")
+        _rename_then_wait_past_the_folders_time(fs, ledger, tmp_path / "clock")
+        c = commit(tmp_path, Change(str(main), sha256(b"pre\n"), b"post\n"))
+        with pytest.raises(Died):
+            durable_commit(DyingFS(fs, ".closed"), c)  # type: ignore[arg-type]
+        assert main.read_bytes() == b"post\n"
+        out = recover_journal(fs, c.journal_dir, "s1-j1")
+        assert out == Resolved("s1-j1"), (kind, out)
+        assert main.read_bytes() == b"pre\n"
+    finally:
+        shutil.rmtree(ledger, ignore_errors=True)
+
+
+@pytest.mark.skipif(not _volumes(), reason="no scratch volumes given (FT_TEST_VOLUMES)")
+def test_S0265_a_test_copy_on_exfat_saves_again_after_a_rename_in_a_later_second(
+    fs: FileSystem, tmp_path: Path
+) -> None:
+    """The copy's folder is recorded when the copy is made; a rename in it in a later second (its first save) moved
+    its time on exFAT, and every later save there refused `copy_folder_moved`. Now it lands."""
+    from ledger_engine.ledger.core.journal import FolderEntry
+
+    for volume in _volumes_of(fs, "exfat"):
+        copy = Path(volume) / f"ft-copy-{uuid.uuid4().hex}"
+        copy.mkdir()
+        try:
+            main = copy / "main.bean"
+            main.write_bytes(b"pre\n")
+            with fs.open_dir(str(copy)) as d:
+                m = d.mark()
+            assert m.volume is not None
+            assert m.born is not None
+            rec = FolderEntry(str(copy), m.volume, m.fs_type, m.born)
+            _rename_then_wait_past_the_folders_time(fs, copy, tmp_path / "clock")
+            c = commit(tmp_path, Change(str(main), sha256(b"pre\n"), b"post\n"))
+            out = durable_commit(fs, dataclasses.replace(c, confine=rec))
+            assert isinstance(out, Landed), out
+            assert main.read_bytes() == b"post\n"
+        finally:
+            shutil.rmtree(copy, ignore_errors=True)
+
+
+@pytest.mark.skipif(not _volumes(), reason="no scratch volumes given (FT_TEST_VOLUMES)")
+def test_S0265_only_exfat_folders_say_a_rename_moves_their_time_and_its_top_level_reads_none(
+    fs: FileSystem, tmp_path: Path
+) -> None:
+    """The adapter's side of the rule: `born_moves` exactly on exFAT (`port.birth_moved_by_a_rename`), never on the
+    runner's own disk; an exFAT drive's top level reads 0 (Linux answers the mount's time there: `exfat_read_root`),
+    as vfat's does, and a folder in it a real time."""
+    with fs.open_dir(str(tmp_path)) as d:
+        assert d.mark().born_moves is False
+    for volume in _volumes():
+        with fs.open_dir(volume) as v:
+            top = v.mark()
+        folder = Path(volume) / f"ft-mark-{uuid.uuid4().hex}"
+        folder.mkdir()
+        try:
+            with fs.open_dir(str(folder)) as d:
+                inner = d.mark()
+        finally:
+            shutil.rmtree(folder, ignore_errors=True)
+        assert top.born_moves is inner.born_moves is (top.fs_type == "exfat"), (top, inner)
+        if top.fs_type in ("exfat", "vfat"):
+            assert top.born == 0, top
+        assert inner.born, inner
+
+
+@pytest.mark.skipif(not _volumes(), reason="no scratch volumes given (FT_TEST_VOLUMES)")
+def test_S0265_a_ledger_at_the_top_level_of_an_exfat_drive_is_not_saved(fs: FileSystem, tmp_path: Path) -> None:
+    """Must not pass: the owner's refusal of 2026-11-09 (a FAT or exFAT drive's top level keeps no creation time, so
+    twin sticks could not be told apart) holds on Linux, where the time is no longer compared below it."""
+    for volume in _volumes_of(fs, "exfat"):
+        main = Path(volume) / f"ft-{uuid.uuid4().hex}.bean"
+        main.write_bytes(b"pre\n")
+        try:
+            out = durable_commit(fs, commit(tmp_path, Change(str(main), sha256(b"pre\n"), b"post\n")))
+            assert isinstance(out, NotSaved), out
+            assert (out.reason, out.unchanged) == (Reason.NO_FOLDER_ID, True)
+            assert main.read_bytes() == b"pre\n"
+        finally:
+            main.unlink()
+
+
+@pytest.mark.skipif(not _volumes(), reason="no scratch volumes given (FT_TEST_VOLUMES)")
+def test_S0265_an_app_folder_on_exfat_refuses_the_save_before_anything_is_written(
+    fs: FileSystem, tmp_path: Path
+) -> None:
+    """The app folder on Linux's exFAT (only with the developer's `--app-local-data`) is refused outright (owner,
+    2026-12-08): `unsafe_app_folder`, naming the journal folder, nothing written."""
+    ledger = tmp_path / "L"
+    ledger.mkdir()
+    main = ledger / "main.bean"
+    main.write_bytes(b"pre\n")
+    for volume in _volumes_of(fs, "exfat"):
+        app = Path(volume) / f"ft-app-{uuid.uuid4().hex}"
+        app.mkdir()
+        try:
+            c = commit(app, Change(str(main), sha256(b"pre\n"), b"post\n"))
+            out = durable_commit(fs, c)
+            assert isinstance(out, NotSaved), out
+            assert (out.reason, out.step, out.open_journal) == (Reason.UNSAFE_APP_FOLDER, Step.BACKUP, False)
+            assert main.read_bytes() == b"pre\n"
+            assert os.listdir(c.journal_dir) == []
+            assert os.listdir(c.backups_dir) == []
+        finally:
+            shutil.rmtree(app, ignore_errors=True)
 
 
 def _wait_for_the_kernels_clock_past(second: int, probe: Path) -> None:

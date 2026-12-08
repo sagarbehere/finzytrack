@@ -2108,6 +2108,88 @@ def test_a_folder_at_the_recorded_path_with_another_identity_refuses_the_save(ho
     _refused(w, _confined(w, other), Reason.COPY_FOLDER_MOVED)
 
 
+LINUX_EXFAT_DEV = 2
+SERIAL_UUID = "8ee4a534-0000-5000-8000-000000000000"
+
+
+def _on_linux_exfat(w: World, path: str = "/w/L") -> World:
+    """`path` and every folder in it on a Linux exFAT stick (S0265, BL-0303): the drive's UUID a format serial's, and
+    each of the port's renames in one of its folders moves that folder's creation time (`MemFS.birth_moves`)."""
+    w.fs.outside_mount(path, LINUX_EXFAT_DEV)
+    w.fs.outside_fs_type(LINUX_EXFAT_DEV, "exfat")
+    w.fs.outside_volume_id(LINUX_EXFAT_DEV, SERIAL_UUID)
+    w.fs.birth_moves.add(LINUX_EXFAT_DEV)
+    return _again(w)
+
+
+def _renamed_in(w: World, folder: str) -> World:
+    """A rename in `folder` through the port (an earlier save there, or an editor's save by rename)."""
+    d = w.fs.open_dir(folder)
+    d.create("x.ft-test", b"x\n", 0o644)
+    d.rename_excl("x.ft-test", "x.bean")
+    return _again(w)
+
+
+def test_S0265_a_test_copy_on_linux_exfat_saves_again_after_a_rename_in_its_folder() -> None:
+    """The neighbour of BL-0303 (S0265): the copy's folder is recorded with its creation time when the copy is made;
+    on Linux's exFAT every rename in the folder (the copy's first save) moves that time, and the next save there
+    refused `copy_folder_moved` for good. Now the folder is identified by its drive's UUID and file system there
+    (owner, 2026-12-08: "Identify without the time there (Recommended)")."""
+    w = _on_linux_exfat(world(volume="no_swap"))
+    rec = _recorded(w)
+    w = _renamed_in(w, "/w/L")
+    assert w.fs.open_dir("/w/L").born() != rec.born, "the fake moved the time, as the kernel does"
+    out = _confined(w, rec)
+    assert isinstance(out, Landed), out
+    for t in w.targets:
+        assert w.fs.file(t.path) == t.post
+
+
+@pytest.mark.parametrize("how", ["volume", "fs_type"])
+def test_S0265_a_test_copys_folder_on_linux_exfat_with_another_drive_or_file_system_refuses(how: str) -> None:
+    """Must not pass: without the time, the drive's UUID and the file system are still compared."""
+    w = _on_linux_exfat(world(volume="no_swap"))
+    rec = _recorded(w)
+    other = {
+        "volume": replace(rec, volume="11111111-2222-3333-8444-555555555555"),
+        "fs_type": replace(rec, fs_type="vfat"),
+    }[how]
+    _refused(w, _confined(w, other), Reason.COPY_FOLDER_MOVED)
+
+
+def test_S0265_a_test_copy_at_the_top_level_of_a_linux_exfat_stick_refuses() -> None:
+    """Must not pass: a drive's top level (creation time 0) has no identity to rely on, recorded or found."""
+    w = _on_linux_exfat(world(volume="no_swap"))
+    rec = _recorded(w)
+    w.fs.outside_born("/w/L", 0)
+    w = _again(w)
+    out = _refused(w, _confined(w, rec), Reason.NO_FOLDER_ID)
+    assert out.entry == "/w/L"
+
+
+@pytest.mark.parametrize("where", ["/w/local", JD, BD])
+def test_S0265_an_app_folder_on_linux_exfat_refuses_the_save_before_anything_is_written(where: str) -> None:
+    """The app folder on Linux's exFAT (only with the developer's `--app-local-data`) is refused outright (owner,
+    2026-12-08): its folders' identities hold their creation times, which every rename there would move. Told as the
+    generic `unsafe_app_folder`, naming the folder, before the first effect."""
+    w = _on_linux_exfat(world(), where)
+    out = durable_commit(w.fs, w.commit)
+    assert isinstance(out, NotSaved), out
+    assert (out.reason, out.step, out.open_journal) == (Reason.UNSAFE_APP_FOLDER, Step.BACKUP, False)
+    assert out.entry == (BD if where == BD else JD)
+    assert w.fs.snapshot() == w.before
+    assert journals(w.fs) == {}
+
+
+def test_S0265_an_app_folder_on_exfat_elsewhere_saves_as_before() -> None:
+    """Must not over-refuse: exFAT where a rename keeps the time (macOS, Windows) is not refused for it."""
+    w = world()
+    w.fs.outside_mount("/w/local", LINUX_EXFAT_DEV)
+    w.fs.outside_fs_type(LINUX_EXFAT_DEV, "exfat")
+    w = _again(w)
+    assert isinstance(durable_commit(w.fs, w.commit), Landed)
+
+
 def test_the_copys_folder_made_again_at_its_path_refuses_the_save() -> None:
     w = world()
     rec = _recorded(w)
