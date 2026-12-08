@@ -183,6 +183,49 @@ def stopped(pid: int) -> bool:
     return wait_until(lambda: not alive(pid) and exited_for_parent(pid))
 
 
+class HeldExitReport:
+    """Linux's rule, played on any POSIX OS (BL-0344, BL-0472): the kernel reports a thread-group leader's exit to its
+    parent's `waitid` only once every thread of the group has ended (`delay_group_leader`), while `ps` already shows
+    the leader a zombie; the engine's parent watchdog is a second thread. Once `arm(pid)` names the child, that
+    child's exit is not reported to a non-waiting `waitid` for its first `times` asks, and a waiting one returns only
+    after them. Install it before the engine starts, so that its reaper's waiting `waitid` goes through it too, and
+    arm it before the kill."""
+
+    def __init__(self, monkeypatch: pytest.MonkeyPatch, times: int = 3) -> None:
+        self._real = os.waitid
+        self._pid: int | None = None
+        self._lock = threading.Lock()
+        self.left = times
+        self.released = threading.Event()
+        monkeypatch.setattr(os, "waitid", self._waitid)
+
+    def arm(self, pid: int) -> None:
+        self._pid = pid
+
+    def _waitid(self, idtype: int, ident: int, options: int, /) -> os.waitid_result | None:
+        if not options & os.WEXITED:
+            return self._real(idtype, ident, options)
+        if options & os.WNOHANG:
+            with self._lock:
+                if ident == self._pid and self.left > 0:
+                    self.left -= 1
+                    if self.left == 0:
+                        self.released.set()
+                    return None
+            return self._real(idtype, ident, options)
+        report = self._real(idtype, ident, options)
+        if ident == self._pid:  # armed before the kill, so known by the time the exit is reported
+            self.released.wait()
+        return report
+
+
+@pytest.fixture
+def held_exit_report(monkeypatch: pytest.MonkeyPatch) -> Iterator[HeldExitReport]:
+    held = HeldExitReport(monkeypatch)
+    yield held
+    held.released.set()  # a test that failed before its asks were used never leaves the engine's reaper held
+
+
 def kill(pid: int) -> None:
     os.kill(pid, signal.SIGKILL if os.name == "posix" else signal.SIGTERM)
 
@@ -277,6 +320,33 @@ def test_stopped_waits_for_what_the_parent_sees(monkeypatch: pytest.MonkeyPatch)
         assert late == [0], "stopped() answered before the parent's waitid reported the exit"
     finally:
         monkeypatch.undo()
+        child.wait()
+
+
+def test_the_held_exit_report_plays_linuxs_rule(held_exit_report: HeldExitReport) -> None:
+    """BL-0472: the double the status-look tests use. A child `ps` shows as a zombie is reported "not yet" to the
+    parent's non-waiting `waitid` three times, a waiting `waitid` returns only after that, and then the real report
+    comes, unreaped (WNOWAIT)."""
+    child = subprocess.Popen([sys.executable, "-I", "-c", "pass"])
+    try:
+        held_exit_report.arm(child.pid)
+        assert wait_until(lambda: not alive(child.pid))  # a zombie by ps
+        waiter, out = in_thread(lambda: os.waitid(os.P_PID, child.pid, os.WEXITED | os.WNOWAIT))
+        waiter.join(ABSENCE)
+        assert waiter.is_alive(), "a waiting waitid returned before the held report was released"
+        asks = os.WEXITED | os.WNOWAIT | os.WNOHANG
+        assert [os.waitid(os.P_PID, child.pid, asks) for _ in range(3)] == [None, None, None]
+        assert held_exit_report.released.is_set()
+        report = os.waitid(os.P_PID, child.pid, asks)
+        assert report is not None
+        assert report.si_code == os.CLD_EXITED
+        waiter.join(DEADLINE)
+        assert len(out) == 1
+        assert out[0] is not None
+        assert out[0].si_pid == child.pid
+        assert exited_for_parent(child.pid)
+    finally:
+        held_exit_report.released.set()
         child.wait()
 
 
@@ -2895,10 +2965,13 @@ def spawn_counter() -> tuple[list[int], Callable[[int], None]]:
     return spawned, spawned.append
 
 
-def test_a_fresh_state_never_says_ready_for_an_engine_killed_between_requests(fake_time: FakeTime) -> None:
+def test_a_fresh_state_never_says_ready_for_an_engine_killed_between_requests(
+    fake_time: FakeTime, held_exit_report: HeldExitReport
+) -> None:
     """BL-0094, must-not-pass (failure-modes E1 "Between requests": "meanwhile `state` still says `Ready`"): an idle
     engine killed by SIGKILL, dead though its reaper has not seen it yet, is never reported `Ready`: the look feeds the
-    table the stop it is, with its signal, and starts no engine."""
+    table the stop it is, with its signal, and starts no engine. Linux's late exit report is played (BL-0472)."""
+    held = held_exit_report
     ops = SlowToNotice()
     events = Events()
     spawned, on_spawned = spawn_counter()
@@ -2914,8 +2987,9 @@ def test_a_fresh_state_never_says_ready_for_an_engine_killed_between_requests(fa
         assert isinstance(c.start(), EngineInfo)
         pid = c.pid
         assert pid is not None
+        held.arm(pid)
         kill(pid)
-        assert wait_until(lambda: not alive(pid))  # a zombie: dead, not reaped, not yet seen by the reaper
+        assert stopped(pid)  # exited as its parent sees it (BL-0472), not reaped, not yet seen by the reaper
         assert isinstance(c.state, Ready), "the published state moved by itself: the test proves nothing then"
         state = c.fresh_state()
         assert isinstance(state, Crashed), f"a dead engine was reported {type(state).__name__}"
@@ -3038,17 +3112,22 @@ def test_our_own_ends_carry_no_exit(fake_time: FakeTime) -> None:
         c.close()
 
 
-def test_a_look_while_the_call_lock_is_held_never_says_ready_for_a_dead_engine(fake_time: FakeTime) -> None:
+def test_a_look_while_the_call_lock_is_held_never_says_ready_for_a_dead_engine(
+    fake_time: FakeTime, held_exit_report: HeldExitReport
+) -> None:
     """S0177 verifier F1 (must-not-pass): two `/health` at once, or a look while a call holds the lock between its
     settle and its request: the look cannot settle, and must still not answer `Ready` for an engine that has exited.
-    It answers the stop the table would record, and leaves the table to the lock's holder."""
+    It answers the stop the table would record, and leaves the table to the lock's holder. Linux's late exit report
+    is played (BL-0472)."""
+    report = held_exit_report
     c = EngineClient(engine_command(), monotonic=fake_time.monotonic, pause=fake_time.pause)
     try:
         assert isinstance(c.start(), EngineInfo)
         pid = c.pid
         assert pid is not None
+        report.arm(pid)
         kill(pid)
-        assert wait_until(lambda: not alive(pid))
+        assert stopped(pid)  # exited as its parent sees it: a look before that cannot know (BL-0472)
         held, go = threading.Event(), threading.Event()
 
         def holder() -> None:
