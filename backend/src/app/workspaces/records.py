@@ -7,8 +7,9 @@ that record stays within `trail.MAX_RECORD_BYTES` less `APPLY_ROOM`; over it the
 propose's answer, nor the plan's hash, nor the record has one (never a cut list). Bytes, not a number of entries: a
 change's record holds its list beside its splices, its diff and the errors saved anyway, and an entry's bytes depend
 on its postings and text (non-ASCII text is written `\\uXXXX`, 6 bytes a character). Example: 10,000 renamed
-two-posting transactions fit (about 7 MiB with their list); 10,000 of 20 postings in Japanese do not, and are saved
-with no list ("This change does not list its transactions. See the file diff.").
+two-posting transactions fit (9.48 MiB, measured on the 54k demo ledger: 10,000 token splices with their diff and
+list; S0268 round 2); 10,000 of 20 postings in Japanese do not, and are saved with no list ("This change does not
+list its transactions. See the file diff.").
 
 The measure is the real encoder over the record the apply would write, with every new error acknowledged (the apply
 records those the user saves anyway, ADR-0067) and the proposer as the applier. What the apply alone sets is within
@@ -85,7 +86,7 @@ def pending_record(
         journal_tag=journal_tag,
         seq=seq,
         breaks_reconciled=b.breaks_reconciled,
-        undoes=(),  # S-W2's undo names the changes it undoes
+        undoes=(),  # BL-0453 (W2d): plan.binding.undoes once the plan's binding carries it
         diff=tuple(RecordedDiff(f.path, tuple(hunks(f.text, f.splices))) for f in plan.files),
         acknowledged_errors=tuple(
             AckedError(k, texts[k].type, texts[k].message, texts[k].account, texts[k].date)
