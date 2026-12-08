@@ -354,3 +354,69 @@ path (`app.workspaces.applies`, `app.platform.engine_jobs.scheduler`, `save.py`,
   `r17-stop-keeps-timer` (stopping the actor without clearing the wait), **equivalent**: a stopped actor drops the late
   `WAITED` (`send` checks the actor is active); the clear stays as hygiene. The gallery's disabled Review… is held by
   the e2e flow (both browsers).
+
+- Round 3, head 196bd9c7: verifier PASS WITH FINDINGS (no High). Evidence in the session scratchpad (`s0264-v3/`: the
+  attack tests V3-A to V3-F and F1, the mutants M1 to M21).
+- The owner decided one question (2026-12-08, in session). Asked: "Saving, 'wait and check again' (S0264): while the
+  window re-sends the held plan every second because the server said 'still saving', a single lost answer (a network
+  blip) currently ends the wait as 'cannot tell' and opens the warning review, where a press could save a second copy.
+  Which way?" Answered: "Keep waiting (Cheapest, Cleanest, Recommended)", offered as: "Only a real server answer ends
+  the wait: a lost or refused poll just tries again next second. If the server truly can't tell (e.g. restarted: it
+  answers 'plan unknown'), the warning review opens as you decided. Close still keeps the hold. Recommended: matches
+  your 'until Saved or Not saved', a few lines." (The other option was the policy "No save after 'cannot tell'".)
+- The orchestrator's answer to the verifier's question: Close during `checking` (a re-send in flight), not only during
+  the wait, keeps the hold; the next Save tells the outcome. (As built since fix round 2; the machine's table rows
+  `checking × CANCEL` and the graph rule "Close during a check keeps the hold".)
+
+| ID | Severity | Class | Disposition |
+|---|---|---|---|
+| F1 | Medium | a | One lost answer during the wait ended it as Cannot tell, and the review that warns could save a second copy. The owner's "Keep waiting": a re-send whose answer says nothing about the plan (`recheckOfError`, `recheckOfAnswer` → `lost`; the composable sends `CHECK_LOST`) waits and asks again once the server has said the first save still runs (`Held.running`); only Saved, Not saved, stale or the server's own Cannot tell ends the wait. Tests: `applyOutcome.test.ts` (every declared code, client codes, unreadable 200s); the machine's rows `checkingRunning`, `checkingRunningLeft`, and five tests in "the hold"; component "a lost poll mid-wait…" (the verifier's F1, brought in), "%s mid-wait: the wait goes on" (four), "%s mid-wait (the server cannot tell)" (three), "Close during the wait, then Save…", "left during the wait while a re-send is lost"; e2e "fix round 3: only the server's answer ends the wait" (both browsers). |
+| F2 | Low | c | The re-send rate was untested (mutant M7, no wait). Test "the same plan is re-sent at most about once a second" (none within 600 ms of "still running", one to three in 2.5 s; a mutant killer, it passes on 196bd9c7). |
+| F3 | Low | d | `SaveSource`'s comment said "the next save() or review() re-sends that plan", and Part A said Review… opens "at any time". Both say Review… is disabled while a plan is held (owner's "Review… disabled while held"). |
+| V-walk | Low | c | The random walk's "at most one call in flight" reset its counter when a Close left a busy state, so it checked "one awaited call", not "one in flight". Retitled truthfully ("one awaited call at a time", the graph rule too), with the comment: Close during a check leaves that re-send running unattended (its answer dropped by its attempt), so a Save after it may put a second re-send of the same plan in flight; harmless, since the server answers a repeat of a claimed plan from its claim (`applies._repeat`) and never saves twice. |
+| M8 | Low | b | No `clearTimeout` in `stop` (the verifier's M8) is the round-2 `r17` equivalent: a stopped actor drops the late `WAITED` (`send` checks the actor is active). |
+
+- Fix round 3, decisions (agent):
+  - **Which server refusals are "the server truly can't tell"** (evidence: backend `app.platform.errors.registry` and
+    `app.workspaces.applies.apply`): during the wait the plan is claimed, so a re-send that reaches `applies.apply`
+    is answered from its claim (`_repeat` → `_answer`: an `Applied` with the change's status). A refusal therefore
+    comes either before the run (the dispatcher's gate: `WORKSPACE_UNKNOWN`, `WORKSPACE_NOT_OPEN`; `ctx.read()`:
+    `MIRROR_UNAVAILABLE`; `INTERNAL` for a wiring bug or an undeclared code), or, when the first job never started and
+    its claim was let go (`_never_started`), from this re-send's own new attempt (refused at submit or before its
+    engine gate). The refusals the registry marks `retryable: true` among the codes `changes.apply` declares are
+    exactly five: `ENGINE_QUEUE_FULL`, `ENGINE_STOPPED`, `ENGINE_UNAVAILABLE`, `MIRROR_UNAVAILABLE`,
+    `WORKSPACE_NOT_READY`; each saves nothing of this request and may pass on its own, so the wait asks again. Every
+    other refusal will not pass without the person or is the server's own "cannot tell" (`PLAN_UNKNOWN`: a restart;
+    `WORKSPACE_NOT_OPEN`: another workspace is open; `INTERNAL`; `CHANGE_OUTCOME_UNKNOWN`; any undeclared code), so it
+    ends the wait in the review that warns, as the owner decided. `BUSY` is not declared by `changes.apply` (the
+    dispatcher answers an undeclared code `INTERNAL`), so it is not in the list. The list is explicit, not the
+    error's `retryable` flag, so the classification is tested against the contract like the rest of
+    `applyOutcome.ts` (an undeclared code marked retryable stays Cannot tell).
+  - **"No answer about the plan"** (`lost`): anything that is not a server code (`isServerCode`, now exported by
+    `api/errors.ts`: the five client codes, a thrown value that is not an AppError) and a 200 the window cannot read
+    (not an object, a status it does not know, `applied` with no change id). `unknown`, `not_applied` and `applied`
+    are server answers and end the wait as before.
+  - **"Still running" lives on the hold** (`Held.running`, replacing round 2's `ProposalContext.running`): the server
+    said the first save still runs, and nothing since has said otherwise. It survives Close, so the next Save's check
+    after a Close waits on a lost answer too, and the dialog says "Your last save is still running." at once (the
+    server's last word). The server's own Cannot tell (`stillUnsure`) lets it go. One field, one meaning.
+  - **A first check's lost answer stays Cannot tell** (owner's decision 1, fix round 1: "If the server still can't
+    tell, the review opens"): before the server has said the first save runs, the window has no word that a save is
+    running, and the review that warns is what the owner chose. Stated, and flagged to the orchestrator: the owner's
+    "only a real server answer ends the wait" could be read to cover a first check too (a blip on it opens the review
+    that warns); not changed here, as the decision was asked and answered about the wait.
+  - **`RECHECK_EVERY_MS` is no longer exported** (knip: unused outside the module).
+- Fix round 3, base failure: on 196bd9c7 (with the invented server's `fault`, which is test support) 37 of the new or
+  changed tests fail (`recheckOfError` missing; the machine's `CHECK_LOST` rows and the hold's new tests; the component
+  flows of a lost, busy or unreadable answer mid-wait, and Close then Save). Passing on the base, and named so: the
+  rate test (a mutant killer, M7), the three "the server cannot tell mid-wait" flows and "left during the wait while a
+  re-send is lost" (behaviour kept from round 2, now pinned). The e2e flow needs `fault`, absent on the base; not run
+  there.
+- Fix round 3, self-mutation on the changed checks (`scripts/mutants.py`, plan `s0264-fr3-mutants.toml` in the session
+  scratchpad; vitest over `tests/unit/features/changes`): 20 tried, 20 killed (a lost answer ending the wait, or
+  waiting at a first check; a departed caller's lost answer waiting; the lost guard without its attempt; "still
+  running" not kept across Close, not let go by the server's Cannot tell, or never marked; the five refusals that may
+  pass dropped, every refusal taken as lost, the `retryable` flag in place of the list, `PLAN_UNKNOWN` taken as
+  passing; a client code, an unreadable 200 or a null answer taken as Cannot tell; the server's `unknown` taken as lost;
+  the composable reading a lost answer as Cannot tell, on either path; no wait between re-sends (the verifier's M7);
+  the view's running line dropped; the lost wait with no timer).

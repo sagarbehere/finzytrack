@@ -8,7 +8,9 @@
 // and hash answers that change's status (`PREVIEW_STALE` for another hash) and never saves twice; `writes` counts the
 // saves made, and `settle` changes a remembered change's status (an unknown one that a later open settled). A lost
 // connection is `{ network: true }` (the request never reached it) or `{ network: true, saved: true }` (it saved, then
-// the answer was lost). Any other path goes to
+// the answer was lost). `fault` queues answers given before the plan is looked at (as the edge or the dispatcher
+// would: a lost connection, a refusal, an unreadable 200), for a re-sent plan the server already claimed (fix round 3).
+// Any other path goes to
 // `fallback` (the gallery gives the invented Activity server, so "Open in Activity" lands on a page). It computes no
 // amount (EP-23): every amount is a fixed string.
 import type { Applied, Proposal } from '../../api/schemas'
@@ -49,6 +51,13 @@ const ERRORS = {
       'Preview the change again. If it keeps happening, check that your disk has free space, or copy the diagnostics and report a problem.',
     data_safe: true,
     retryable: false,
+  },
+  MIRROR_UNAVAILABLE: {
+    class: 'unavailable',
+    message: "Finzytrack could not read this workspace's data just now.",
+    next_step: 'Try again. If it keeps happening, open the workspace again.',
+    data_safe: true,
+    retryable: true,
   },
   ENGINE_QUEUE_FULL: {
     class: 'unavailable',
@@ -227,6 +236,9 @@ type ApplyAnswer =
   /** A 200 whose data is the given value (not an `Applied`): an answer the window cannot read. */
   | { garbled: unknown }
 
+/** An answer given before the plan is looked at (`fault`): nothing is claimed or saved. */
+export type FaultAnswer = { error: GalleryErrorCode } | { network: true } | { garbled: unknown }
+
 export interface ProposalServerOptions {
   /** Answers every other path (the gallery's Activity server). */
   fallback?: (input: Request) => Promise<Response>
@@ -242,6 +254,8 @@ export interface ProposalServer {
   propose(...answers: ProposeAnswer[]): void
   /** Queues the next apply answers. */
   apply(...answers: ApplyAnswer[]): void
+  /** Queues answers the next applies get before their plan is looked at (a re-sent plan's lost or refused answer). */
+  fault(...answers: FaultAnswer[]): void
   /** The next apply waits for `release`. */
   hold(): void
   release(): void
@@ -260,6 +274,7 @@ const wait = (ms: number) =>
 export function createProposalServer(options: ProposalServerOptions = {}): ProposalServer {
   const proposes: ProposeAnswer[] = []
   const applies: ApplyAnswer[] = []
+  const faults: FaultAnswer[] = []
   const requests: { path: string; body: unknown }[] = []
   let held: Promise<void> | null = null
   let releaseHeld: (() => void) | null = null
@@ -301,6 +316,12 @@ export function createProposalServer(options: ProposalServerOptions = {}): Propo
       await h
     }
     await wait(options.delay ?? 0)
+    const fault = faults.shift()
+    if (fault !== undefined) {
+      if ('network' in fault) throw new TypeError('Failed to fetch')
+      if ('garbled' in fault) return json(200, { data: fault.garbled, meta: meta() })
+      return failure(fault.error)
+    }
     const { plan_id: planId, preview_hash: hash } = body as { plan_id: string; preview_hash: string }
     const known = claimed.get(planId)
     if (known !== undefined) {
@@ -337,6 +358,9 @@ export function createProposalServer(options: ProposalServerOptions = {}): Propo
     },
     apply: (...a) => {
       applies.push(...a)
+    },
+    fault: (...a) => {
+      faults.push(...a)
     },
     hold() {
       held = new Promise<void>((r) => {

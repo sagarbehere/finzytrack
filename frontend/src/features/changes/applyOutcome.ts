@@ -14,7 +14,7 @@
 //   run); a code not listed here, so a code added to the operation later fails closed until it is classified. An answer
 //   that is not an `Applied` (fix round 1, red team RT-3: a body the window cannot read, a status it does not know) is
 //   Cannot tell too.
-// - **A held plan re-sent** (`outcomeOfRecheck`; owner, 2026-12-08, "Check again, same plan"): its answer proves what the
+// - **A held plan re-sent** (`recheckOfError`; owner, 2026-12-08, "Check again, same plan"): its answer proves what the
 //   earlier apply did only when it is about the plan itself: an `Applied` (the server's repeat answers the change the
 //   plan made, `app.workspaces.applies._repeat`; or the plan, never claimed, is applied now, once), or a refusal the
 //   server gives only after it found the plan never claimed (`PREVIEW_STALE`, `PLAN_EXPIRED`: let go unconfirmed). Any
@@ -24,7 +24,18 @@
 //   again") says the first save still runs: the window waits and re-sends the same plan, never starts a new save beside
 //   it. A first apply never answers so for its own save (the window's apply waits for its job), so there it stays Cannot
 //   tell.
-import { AppError, type ErrorCode } from '../../api/errors'
+// - **No answer about the plan** (`lost`; fix round 3, owner 2026-12-08: "Keep waiting": "Only a real server answer ends
+//   the wait"): a re-send whose answer never came (a lost connection, any client code, anything thrown that is not an
+//   AppError), a 200 the window cannot read, or a refusal the server says may pass on its own. The machine then asks
+//   again when the server has said the first save still runs, and otherwise reads it as Cannot tell. The refusals that
+//   may pass are the codes `changes.apply` declares with `retryable: true` in the registry (backend
+//   `app.platform.errors.registry`): `ENGINE_QUEUE_FULL`, `ENGINE_STOPPED`, `ENGINE_UNAVAILABLE` (a plan whose claim
+//   was let go, submitted again: refused before it ran), `MIRROR_UNAVAILABLE` (the run's read, `ctx.read()`, before the
+//   apply) and `WORKSPACE_NOT_READY` (an open still getting ready). Each comes before the save of this request starts,
+//   and a re-send of a claimed plan is answered from its claim (`applies._repeat`), so asking again is safe. Every
+//   other refusal is the server's own word that it cannot tell, or one that will not pass without the person
+//   (`PLAN_UNKNOWN`: a restart; `WORKSPACE_NOT_OPEN`: another workspace is open; `INTERNAL`; a code not declared).
+import { AppError, isServerCode, type ErrorCode } from '../../api/errors'
 
 export type ApplyOutcome =
   | { readonly kind: 'saved'; readonly changeId: string }
@@ -92,10 +103,29 @@ export function outcomeOfError(thrown: unknown): ApplyOutcome {
 /** Refusals of a re-sent held plan that prove the plan was never claimed, so nothing of it was ever saved. */
 const RECHECK_STALE: ReadonlySet<ErrorCode> = new Set<ErrorCode>(['PREVIEW_STALE', 'PLAN_EXPIRED'])
 
-/** A re-sent held plan's refusal (the module's comment): stale only when it proves the plan was never claimed; every
- * other one Cannot tell. Its `Applied` answer is read by `outcomeOfAnswer`. */
-export function outcomeOfRecheck(thrown: unknown): ApplyOutcome {
-  if (thrown instanceof AppError && RECHECK_STALE.has(thrown.code)) return { kind: 'stale', error: thrown }
+/** A re-sent held plan's answer that says nothing about the plan (the module's comment): the check asks again while the
+ * first save runs, else it is Cannot tell. */
+export interface NoAnswer {
+  readonly kind: 'lost'
+}
+const LOST: NoAnswer = { kind: 'lost' }
+
+/** Refusals of `changes.apply` the server says may pass on their own (the module's comment). */
+const PASSING: ReadonlySet<ErrorCode> = new Set<ErrorCode>([
+  'ENGINE_QUEUE_FULL',
+  'ENGINE_STOPPED',
+  'ENGINE_UNAVAILABLE',
+  'MIRROR_UNAVAILABLE',
+  'WORKSPACE_NOT_READY',
+])
+
+/** A re-sent held plan's failure (the module's comment): no answer about the plan for anything the server did not
+ * answer and for a refusal that may pass; stale only when it proves the plan was never claimed; every other refusal
+ * Cannot tell. Its `Applied` answer is read by `recheckOfAnswer`. */
+export function recheckOfError(thrown: unknown): ApplyOutcome | NoAnswer {
+  if (!(thrown instanceof AppError) || !isServerCode(thrown.code)) return LOST
+  if (PASSING.has(thrown.code)) return LOST
+  if (RECHECK_STALE.has(thrown.code)) return { kind: 'stale', error: thrown }
   return { kind: 'unknown', changeId: null }
 }
 
@@ -106,14 +136,14 @@ export interface StillRunning {
 }
 
 /** A re-sent held plan's answer (`Applied`, read as data that may not be one): still running for `queued` or
- * `pending`, else as `outcomeOfAnswer` reads it. */
-export function recheckOfAnswer(answer: unknown): ApplyOutcome | StillRunning {
-  if (typeof answer === 'object' && answer !== null) {
-    const { status } = answer as { status?: unknown }
-    if (status === 'queued' || status === 'pending') {
-      const outcome = outcomeOfAnswer(answer)
-      return { kind: 'running', changeId: outcome.kind === 'unknown' ? outcome.changeId : null }
-    }
-  }
-  return outcomeOfAnswer(answer)
+ * `pending`; Saved, Not saved or Cannot tell as `outcomeOfAnswer` reads `applied` (with a change id), `not_applied`
+ * and `unknown`; anything else is a 200 the window cannot read, so no answer about the plan (fix round 3). */
+export function recheckOfAnswer(answer: unknown): ApplyOutcome | StillRunning | NoAnswer {
+  if (typeof answer !== 'object' || answer === null) return LOST
+  const { status } = answer as { status?: unknown }
+  const outcome = outcomeOfAnswer(answer)
+  if (status === 'queued' || status === 'pending')
+    return { kind: 'running', changeId: outcome.kind === 'unknown' ? outcome.changeId : null }
+  if (outcome.kind === 'saved' || status === 'not_applied' || status === 'unknown') return outcome
+  return LOST
 }

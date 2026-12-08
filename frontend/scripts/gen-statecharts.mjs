@@ -23,7 +23,7 @@ const MACHINES = {
       '`apply`, `saved`, `settled`, `wait`) and sends their answers back. Each propose and apply is an attempt with its own ' +
       "number; an answer for another attempt matches no guard and is dropped. A pair not listed is ignored. The backend's " +
       '`changes.apply` is the truth; the outcome of an answer is `applyOutcome.ts` (a held plan re-sent: ' +
-      '`recheckOfAnswer` and `outcomeOfRecheck`).',
+      '`recheckOfAnswer` and `recheckOfError`).',
     load: async () =>
       (await import(new URL('../src/features/changes/proposalMachine.ts', import.meta.url).href)).proposalMachine,
   },

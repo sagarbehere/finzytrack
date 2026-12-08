@@ -2,7 +2,7 @@
 
 # Window save statechart
 
-The window's one write path (`useProposal`, S0264; ARCHITECTURE.md §7 "Window save"): `proposalMachine`, an XState v5 machine run by `frontend/src/features/changes/useProposal.ts`, which performs its effects (`propose`, `apply`, `saved`, `settled`, `wait`) and sends their answers back. Each propose and apply is an attempt with its own number; an answer for another attempt matches no guard and is dropped. A pair not listed is ignored. The backend's `changes.apply` is the truth; the outcome of an answer is `applyOutcome.ts` (a held plan re-sent: `recheckOfAnswer` and `outcomeOfRecheck`).
+The window's one write path (`useProposal`, S0264; ARCHITECTURE.md §7 "Window save"): `proposalMachine`, an XState v5 machine run by `frontend/src/features/changes/useProposal.ts`, which performs its effects (`propose`, `apply`, `saved`, `settled`, `wait`) and sends their answers back. Each propose and apply is an attempt with its own number; an answer for another attempt matches no guard and is dropped. A pair not listed is ignored. The backend's `changes.apply` is the truth; the outcome of an answer is `applyOutcome.ts` (a held plan re-sent: `recheckOfAnswer` and `recheckOfError`).
 
 Initial state: `idle`.
 
@@ -47,6 +47,9 @@ Initial state: `idle`.
 | `checking` | `ANSWERED` | `answeredUnknown` | `proposing` | `stillUnsure`, `propose` |
 | `checking` | `STILL_SAVING` | `and(stillSaving, left)` | `idle` | `stillRunning`, `settled`, `close` |
 | `checking` | `STILL_SAVING` | `stillSaving` | `stillSaving` | `stillRunning`, `wait` |
+| `checking` | `CHECK_LOST` | `and(lost, left)` | `idle` | `settled`, `close` |
+| `checking` | `CHECK_LOST` | `and(lost, running)` | `stillSaving` | `wait` |
+| `checking` | `CHECK_LOST` | `lost` | `proposing` | `stillUnsure`, `propose` |
 | `checking` | `CANCEL` |  | `idle` | `close` |
 | `checking` | `LEFT` |  | (stays) | `leave` |
 | `stillSaving` | `WAITED` | `waited` | `checking` | `checkAgain`, `apply` |

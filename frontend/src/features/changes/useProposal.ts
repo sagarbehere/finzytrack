@@ -13,10 +13,13 @@
 //   by `applyOutcome` (Saved, Not saved only when proven, else Cannot tell; INV-22); an answer that cannot be read, or
 //   a handler that throws, is Cannot tell, never a machine stuck in Saving… (fix round 1, red team RT-3).
 // - **the hold**: an apply that ends in Cannot tell keeps its plan; the next Save re-sends it first ("Checking the last
-//   save…") and tells its outcome (`recheckOfAnswer`, `outcomeOfRecheck`); the machine's comment says what clears it.
+//   save…") and tells its outcome (`recheckOfAnswer`, `recheckOfError`); the machine's comment says what clears it.
 //   While the server answers that the first save still runs, the same plan is re-sent about every second (`wait`,
 //   `RECHECK_EVERY_MS`); no time limit, since Close keeps the hold and a caller that leaves stops it (fix round 2, owner
-//   2026-12-08). While a plan is held, `held` is true: the caller disables Review… (only Save checks it).
+//   2026-12-08). Only a server answer ends that wait: a re-send whose answer says nothing about the plan (lost, a
+//   client failure, unreadable, a refusal that may pass) is `CHECK_LOST`, and the machine asks again (fix round 3,
+//   owner 2026-12-08: "Keep waiting"). While a plan is held, `held` is true: the caller disables Review… (only Save
+//   checks it).
 // - **saved**: the toast "Saved 3 transactions." (no Undo until U2-10). The dialog closes; Reka gives focus back to
 //   what opened it.
 // - **settled** (not saved, stale, Cannot tell): the dialog shows it (a direct save's dialog opens on it). When the
@@ -50,7 +53,7 @@ import type { Proposal } from '../../api/schemas'
 import { activityRoute, changeRoute } from '../../components/app/change/changeLink'
 import { useTablePort } from '../../components/app/table/tablePort'
 import { showToast } from '../../components/app/useToasts'
-import { outcomeOfAnswer, outcomeOfError, outcomeOfRecheck, recheckOfAnswer, type ApplyOutcome } from './applyOutcome'
+import { outcomeOfAnswer, outcomeOfError, recheckOfAnswer, recheckOfError, type ApplyOutcome } from './applyOutcome'
 import { decideSave, type Decision, type ScreenFacts } from './decideSave'
 import {
   isOpen,
@@ -74,9 +77,10 @@ import { CANNOT_TELL, notSavedReason, savedToast, staleLine } from './reviewWord
  * is about (`settled`'s second argument): a caller that clears its draft on "saved" clears only what that plan held
  * (fix round 1, red team RT-6). A Save pressed while a save runs is ignored; the caller saves again for later edits.
  *
- * **The hold.** An apply that ends in Cannot tell is held: the next `save()` or `review()` re-sends that plan before
- * anything else (the server answers what it already did, and never saves it twice), and tells its outcome; only a
- * further press starts a new save. The hold is cleared by a proven outcome of that plan (saved, not saved, stale), by a
+ * **The hold.** An apply that ends in Cannot tell is held: the next `save()` re-sends that plan before anything else
+ * (the server answers what it already did, and never saves it twice), and tells its outcome; only a further press
+ * starts a new save. While a plan is held, `review()` does nothing (`held`: the caller disables Review…; owner,
+ * 2026-12-08: "Review… disabled while held"). The hold is cleared by a proven outcome of that plan (saved, not saved, stale), by a
  * press of Save in the review that said "Check Activity before saving again.", and by the caller's `discard()` (its draft
  * discarded). It lives as long as this flow (the caller's scope). */
 export interface SaveSource {
@@ -119,7 +123,7 @@ export function activityLink(ws: string, changeId: string | null) {
 type Proposed = { readonly proposal: Proposal; readonly decision: Decision }
 
 /** How long the check waits before it re-sends a held plan whose first save still runs (about a second). */
-export const RECHECK_EVERY_MS = 1000
+const RECHECK_EVERY_MS = 1000
 
 export function useProposal(ws: MaybeRefOrGetter<string>, source: SaveSource): ProposalFlow {
   const api = useApi()
@@ -216,10 +220,17 @@ export function useProposal(ws: MaybeRefOrGetter<string>, source: SaveSource): P
             }
             const read = recheckOfAnswer(data)
             if (read.kind === 'running') send({ type: 'STILL_SAVING', attempt: p.attempt, changeId: read.changeId })
+            else if (read.kind === 'lost') send({ type: 'CHECK_LOST', attempt: p.attempt })
             else answered(() => read)
           },
           (error: unknown) => {
-            answered(() => (p.recheck ? outcomeOfRecheck(error) : outcomeOfError(error)))
+            if (!p.recheck) {
+              answered(() => outcomeOfError(error))
+              return
+            }
+            const read = recheckOfError(error)
+            if (read.kind === 'lost') send({ type: 'CHECK_LOST', attempt: p.attempt })
+            else answered(() => read)
           },
         )
       },

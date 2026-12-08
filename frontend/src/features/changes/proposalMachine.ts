@@ -28,6 +28,14 @@
 // - "Review… disabled while held (Cheapest, Cleanest)": while a plan is held only Save checks it; `REVIEW` does nothing.
 // - A caller that has left (`LEFT`; verifier round 2, test A): a check in flight is still told (a toast), and nothing new
 //   is proposed or re-sent: still running or still Cannot tell is told as Cannot tell.
+//
+// **Fix round 3** (owner, 2026-12-08: "Keep waiting (Cheapest, Cleanest, Recommended)": "Only a real server answer ends
+// the wait"): a re-send whose answer says nothing about the plan (`CHECK_LOST`: a lost connection, a client failure, a
+// 200 that cannot be read, a refusal the server says may pass; `applyOutcome.ts`) is no outcome. Once the server has
+// said the held plan's first save still runs (`Held.running`, kept across Close), the check waits and asks again;
+// before that (a first check, owner's decision 1) it is Cannot tell, as before. A caller that left ends at once as
+// Cannot tell. The server's own Cannot tell (`unknown`, `PLAN_UNKNOWN`, the other refusals) ends the wait in the review
+// that warns, and lets its "still running" go.
 import { and, assign, not, setup, transition as xTransition, type SnapshotFrom } from 'xstate'
 
 import type { AppError } from '../../api/errors'
@@ -49,6 +57,9 @@ export interface Held {
   /** The apply acknowledged every new error (a press), or none (a direct save): the re-send sends the same. */
   readonly acknowledge: boolean
   readonly changeId: string | null
+  /** The server has said this plan's first save still runs, and has not answered otherwise since (fix round 3): a
+   * lost answer then waits and asks again. The dialog says "Your last save is still running." */
+  readonly running: boolean
 }
 
 export interface ProposalContext {
@@ -69,8 +80,6 @@ export interface ProposalContext {
   readonly held: Held | null
   /** The review warns that the held plan still cannot be told (Check Activity before saving again). */
   readonly unsure: boolean
-  /** checking: the server said the held plan's first save still runs (fix round 2). */
-  readonly running: boolean
   /** The caller has left (its scope disposed): nothing new is proposed or re-sent. */
   readonly left: boolean
 }
@@ -96,6 +105,8 @@ export type ProposalEvent =
   | { readonly type: 'STILL_SAVING'; readonly attempt: number; readonly changeId: string | null }
   /** The wait after `STILL_SAVING` is over. */
   | { readonly type: 'WAITED'; readonly attempt: number }
+  /** A re-send's answer says nothing about the plan (fix round 3: lost, a client failure, unreadable, may pass). */
+  | { readonly type: 'CHECK_LOST'; readonly attempt: number }
   /** The caller has left. */
   | { readonly type: 'LEFT' }
 
@@ -110,7 +121,7 @@ export interface ApplyParams {
   readonly shown: Shown
   /** Send every new error's key (a press in the dialog); a direct save sends none. */
   readonly acknowledge: boolean
-  /** The held plan re-sent: its answer is read by `outcomeOfRecheck`. */
+  /** The held plan re-sent: its answer is read by `recheckOfAnswer` and `recheckOfError`. */
   readonly recheck: boolean
 }
 export interface SavedParams {
@@ -144,7 +155,6 @@ const INITIAL: ProposalContext = {
   changeId: null,
   held: null,
   unsure: false,
-  running: false,
   left: false,
 }
 
@@ -277,19 +287,22 @@ export const proposalMachine = setup({
     hold: assign(({ context, event }) => {
       const outcome = (event as Ev<'ANSWERED'>).outcome
       const changeId = outcome.kind === 'unknown' ? outcome.changeId : null
-      return { ...context, changeId, held: { shown: shownOf(context), acknowledge: context.dialog, changeId } }
+      return {
+        ...context,
+        changeId,
+        held: { shown: shownOf(context), acknowledge: context.dialog, changeId, running: false },
+      }
     }),
     startCheck: assign(({ context }) => ({
       ...context,
       attempt: context.attempt + 1,
       shown: heldOf(context).shown,
       unsure: false,
-      running: false,
     })),
     stillRunning: assign(({ context, event }) => {
       const held = heldOf(context)
       const changeId = (event as Ev<'STILL_SAVING'>).changeId ?? held.changeId
-      return { ...context, running: true, held: { ...held, changeId } }
+      return { ...context, held: { ...held, changeId, running: true } }
     }),
     checkAgain: assign(({ context }) => ({ ...context, attempt: context.attempt + 1 })),
     leave: assign(({ context }) => ({ ...context, left: true })),
@@ -300,15 +313,16 @@ export const proposalMachine = setup({
       last: (event as Ev<'ANSWERED'>).outcome,
       canRetry: false,
     })),
+    // the server cannot tell (or, at a first check, no answer came): the review that warns; "still running" let go
     stillUnsure: assign(({ context, event }) => {
-      const outcome = (event as Ev<'ANSWERED'>).outcome
+      const outcome = event.type === 'ANSWERED' ? event.outcome : null
       const held = heldOf(context)
-      const changeId = outcome.kind === 'unknown' && outcome.changeId !== null ? outcome.changeId : held.changeId
+      const changeId = outcome?.kind === 'unknown' && outcome.changeId !== null ? outcome.changeId : held.changeId
       return {
         ...context,
         attempt: context.attempt + 1,
         mode: 'review' as const,
-        held: { ...held, changeId },
+        held: { ...held, changeId, running: false },
         unsure: true,
       }
     }),
@@ -339,6 +353,9 @@ export const proposalMachine = setup({
     failedInDialog: ({ context, event }) => event.type === 'PROPOSE_FAILED' && event.attempt === context.attempt,
     left: ({ context }) => context.left,
     stillSaving: ({ context, event }) => event.type === 'STILL_SAVING' && event.attempt === context.attempt,
+    lost: ({ context, event }) => event.type === 'CHECK_LOST' && event.attempt === context.attempt,
+    /** The server last said the held plan's first save still runs. */
+    running: ({ context }) => context.held?.running === true,
     waited: ({ context, event }) => event.type === 'WAITED' && event.attempt === context.attempt,
     canRetry: ({ context }) => context.canRetry,
     answeredSaved: (args) => answerOf(args)?.kind === 'saved',
@@ -425,6 +442,15 @@ export const proposalMachine = setup({
             actions: ['stillRunning', settledHeldUnknown, 'close'],
           },
           { guard: 'stillSaving', target: 'stillSaving', actions: ['stillRunning', wait] },
+        ],
+        // no answer about the plan (fix round 3; owner, 2026-12-08: "Keep waiting")
+        CHECK_LOST: [
+          // the caller has left: Cannot tell at once, nothing new is proposed or re-sent
+          { guard: and(['lost', 'left']), target: 'idle', actions: [settledHeldUnknown, 'close'] },
+          // the server said its first save still runs: only its answer ends the wait
+          { guard: and(['lost', 'running']), target: 'stillSaving', actions: wait },
+          // a first check: Cannot tell, as before (owner's decision 1: the review that warns)
+          { guard: 'lost', target: 'proposing', actions: ['stillUnsure', propose] },
         ],
         CANCEL: { target: 'idle', actions: 'close' },
         LEFT: { actions: 'leave' },
@@ -513,7 +539,7 @@ export function viewOf(snapshot: ProposalSnapshot): ProposalView {
       return { tag: 'applying', shown: shownOf(c), dialog: c.dialog }
     case 'checking':
     case 'stillSaving':
-      return { tag: 'checking', shown: shownOf(c), running: c.running }
+      return { tag: 'checking', shown: shownOf(c), running: c.held?.running === true }
     case 'notSaved':
       return {
         tag: 'notSaved',

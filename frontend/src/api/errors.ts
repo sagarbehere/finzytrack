@@ -118,7 +118,8 @@ const isRecord = (v: unknown): v is Record<string, unknown> => typeof v === 'obj
 const isText = (v: unknown): v is string => typeof v === 'string'
 const isTextOrNull = (v: unknown): v is string | null => v === null || typeof v === 'string'
 const isIssue = (v: unknown): v is Issue => isRecord(v) && isText(v['path']) && isText(v['message'])
-const isServerCode = (v: unknown): v is ServerErrorCode => isText(v) && Object.hasOwn(serverErrorClasses, v)
+/** A code the server's registry declares (every other code is the client's own). */
+export const isServerCode = (v: unknown): v is ServerErrorCode => isText(v) && Object.hasOwn(serverErrorClasses, v)
 
 function isMeta(v: unknown): v is Meta {
   return (

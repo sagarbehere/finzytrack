@@ -5,7 +5,8 @@
 // saving inside the dialog; Esc ending a save in flight; "Not saved" for an outcome not known; "Saved" for anything but
 // `applied`; a refusal's warning keys sent on a direct save, or not sent on a press; an outcome lost when the caller
 // leaves while saving. Fix round 2 (owner, 2026-12-08): a check answered "still saving" lets a new save start; Review…
-// re-sends a held plan; a caller that left during a check is asked to propose, or not told the outcome.
+// re-sends a held plan; a caller that left during a check is asked to propose, or not told the outcome. Fix round 3
+// (owner, 2026-12-08: "Keep waiting"): a lost answer, a refusal that may pass or an unreadable 200 ends the wait.
 import { flushPromises, mount, type VueWrapper } from '@vue/test-utils'
 import { afterAll, afterEach, beforeAll, describe, expect, it } from 'vitest'
 import { defineComponent, h, nextTick, ref, type App, type Ref } from 'vue'
@@ -13,7 +14,7 @@ import { createMemoryHistory, createRouter, RouterView, type Router } from 'vue-
 
 import { useApi } from '../../../../src/api/client'
 import type { ErrorSink } from '../../../../src/app/errors'
-import { createProposalServer, type ProposalServer } from '../../../../src/app/gallery/proposalServer'
+import { createProposalServer, type FaultAnswer, type ProposalServer } from '../../../../src/app/gallery/proposalServer'
 import { HARNESS_WORKSPACE } from '../../../../src/app/gallery/tableSpecimen'
 import { installFoundations } from '../../../../src/app/install'
 import { installPlatform } from '../../../../src/app/shell/platform'
@@ -1013,5 +1014,133 @@ describe('[INV-22] [CAP-TXN-SAVE] fix round 2: still saving, Review… while hel
     const sent = urls.filter((u) => u.endsWith('/changes.apply'))
     expect(sent).toHaveLength(1)
     expect(sent[0]).toContain(`/w/${WS}/`)
+  })
+})
+
+describe('[INV-22] [CAP-TXN-SAVE] fix round 3: only a server answer ends the wait (owner, 2026-12-08: "Keep waiting")', () => {
+  const close = async () => {
+    footerButton(/^Close$/)?.click()
+    await settle()
+    expect(dialog()).toBeNull()
+  }
+  /** A little more than the check's wait between two re-sends (about a second). */
+  const aSecond = async () => {
+    await new Promise((r) => setTimeout(r, 1150))
+    await settle()
+  }
+  const proposes = (s: ProposalServer) => s.requests.filter((r) => r.path === 'transactions.add').length
+  /** A held plan whose first save still runs: the check is in its wait ("Your last save is still running."). */
+  const waiting = async () => {
+    const m = await open()
+    m.server.apply({ error: 'CHANGE_OUTCOME_UNKNOWN' })
+    await press('save')
+    await close()
+    m.server.settle('plan-plain-1', 'pending')
+    await press('save')
+    expect(dialogText()).toContain('Your last save is still running.')
+    return m
+  }
+
+  // must-not-pass: one lost poll while the server has just said the first save still runs ends the wait in the review
+  // that warns, where a press saves a second copy (verifier round 3, F1; its test brought in, the lost answer given by
+  // the invented server's `fault` in place of a wrapped fetch)
+  it('a lost poll mid-wait keeps "Checking the last save…" and the wait; then Saved, one write, one propose', async () => {
+    const { server, heard } = await waiting()
+    server.fault({ network: true })
+    await aSecond()
+    expect(dialogText()).toContain('Checking the last save')
+    expect(dialogText()).not.toContain('Check Activity before saving again.')
+    expect(proposes(server)).toBe(1)
+    const n = applies(server).length
+    await aSecond()
+    // it asked again, with the same plan
+    expect(applies(server).length).toBeGreaterThan(n)
+    for (const r of applies(server)) expect(r.body).toEqual(applies(server)[0]?.body)
+    server.settle('plan-plain-1', 'applied')
+    await aSecond()
+    expect(dialog()).toBeNull()
+    expect(toasts()).toEqual(['Saved 1 transaction. This was your last save. Save again for any newer edits.'])
+    expect(server.writes).toBe(1)
+    expect(proposes(server)).toBe(1)
+    expect(heard.map(([o]) => o.kind)).toEqual(['unknown', 'saved'])
+  })
+
+  // must-not-pass: a refusal the server says may pass, or a 200 the window cannot read, ends the wait
+  it.each<[string, FaultAnswer[]]>([
+    ['ENGINE_QUEUE_FULL', [{ error: 'ENGINE_QUEUE_FULL' }]],
+    ['MIRROR_UNAVAILABLE', [{ error: 'MIRROR_UNAVAILABLE' }]],
+    ['an unreadable 200', [{ garbled: { status: 'done' } }]],
+    ['two lost answers in a row', [{ network: true }, { network: true }]],
+  ])('%s mid-wait: the wait goes on, then Saved with one write', async (_name, faults) => {
+    const { server } = await waiting()
+    server.fault(...faults)
+    for (let i = 0; i < faults.length; i += 1) await aSecond()
+    expect(dialogText()).toContain('Your last save is still running.')
+    expect(proposes(server)).toBe(1)
+    server.settle('plan-plain-1', 'applied')
+    await aSecond()
+    expect(toasts()).toEqual(['Saved 1 transaction. This was your last save. Save again for any newer edits.'])
+    expect(server.writes).toBe(1)
+  })
+
+  // the server answered, and truly cannot tell: the owner's decision 1 (the review that warns) stands
+  it.each(['PLAN_UNKNOWN', 'INTERNAL', 'CHANGE_OUTCOME_UNKNOWN'] as const)(
+    '%s mid-wait (the server cannot tell): the review warns, never "Not saved"',
+    async (code) => {
+      const { server } = await waiting()
+      server.fault({ error: code })
+      await aSecond()
+      const t = dialogText()
+      expect(t).toContain('Check Activity before saving again.')
+      expect(t).not.toContain('Not saved')
+      expect(server.writes).toBe(0)
+    },
+  )
+
+  it('Close during the wait, then Save: a lost answer still waits (the server last said it still runs)', async () => {
+    const { server } = await waiting()
+    await key({ key: 'Escape' })
+    expect(dialog()).toBeNull()
+    server.fault({ network: true })
+    await press('save')
+    expect(dialogText()).toContain('Your last save is still running.')
+    expect(dialogText()).not.toContain('Check Activity before saving again.')
+    expect(proposes(server)).toBe(1)
+    server.settle('plan-plain-1', 'applied')
+    await aSecond()
+    expect(server.writes).toBe(1)
+    expect(toasts()).toEqual(['Saved 1 transaction. This was your last save. Save again for any newer edits.'])
+  })
+
+  it('left during the wait while a re-send is lost: Cannot tell at once, no propose, no more re-sends', async () => {
+    const { w, server } = await waiting()
+    dismissAllToasts()
+    server.fault({ network: true })
+    server.hold()
+    await aSecond()
+    w.unmount()
+    mounted.splice(mounted.indexOf(w), 1)
+    server.release()
+    await settle()
+    expect(toasts()).toEqual(['Finzytrack cannot tell whether this change was saved. Open Activity to check it.'])
+    const n = applies(server).length
+    await aSecond()
+    expect(applies(server)).toHaveLength(n)
+    expect(proposes(server)).toBe(1)
+  })
+
+  // F2 (verifier round 3, mutant M7: no wait between re-sends; a mutant killer, it passes on 196bd9c7): the re-send
+  // rate is bounded, about one a second
+  it('the same plan is re-sent at most about once a second', async () => {
+    const { server } = await waiting()
+    const start = applies(server).length
+    await new Promise((r) => setTimeout(r, 600))
+    await settle()
+    expect(applies(server)).toHaveLength(start)
+    await new Promise((r) => setTimeout(r, 1900))
+    await settle()
+    const more = applies(server).length - start
+    expect(more).toBeGreaterThanOrEqual(1)
+    expect(more).toBeLessThanOrEqual(3)
   })
 })

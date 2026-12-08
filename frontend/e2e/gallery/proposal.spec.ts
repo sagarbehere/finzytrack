@@ -6,7 +6,9 @@
 // axe in both themes; at 400 px nothing goes past the window's edge. Fix round 1: after Cannot tell, the next ⌘S checks
 // the same plan first and never writes it twice (owner, 2026-12-08); a refusal that may pass leaves focus off Save. Fix
 // round 2 (owner, 2026-12-08): while the first save still runs, "Checking the last save…" stays and the same plan is
-// re-sent until Saved; Review… is disabled while a plan is held; axe on the check and on the review that warns.
+// re-sent until Saved; Review… is disabled while a plan is held; axe on the check and on the review that warns. Fix
+// round 3 (owner, 2026-12-08: "Keep waiting"): a lost answer or a refusal that may pass, while the first save still runs,
+// keeps the wait; only the server's answer ends it.
 import type { Page } from '@playwright/test'
 
 import { checkA11y, expect, test } from '../harness/fixtures'
@@ -25,6 +27,12 @@ async function openForm(page: Page, query = 'case=plain', theme: 'light' | 'dark
 async function queueApply(page: Page, answer: Record<string, unknown>): Promise<void> {
   await page.evaluate((a) => {
     ;(window as unknown as { __proposalServer: { apply: (x: unknown) => void } }).__proposalServer.apply(a)
+  }, answer)
+}
+/** Answers the next applies get before their plan is looked at (`window.__proposalServer.fault`). */
+async function queueFault(page: Page, answer: Record<string, unknown>): Promise<void> {
+  await page.evaluate((a) => {
+    ;(window as unknown as { __proposalServer: { fault: (x: unknown) => void } }).__proposalServer.fault(a)
   }, answer)
 }
 const applies = (page: Page) =>
@@ -265,6 +273,44 @@ test.describe('[INV-33] [INV-22] [CAP-TXN-SAVE] fix round 2: the first save stil
     await page.keyboard.press(`${mod}+KeyS`)
     await expect(page.getByText('This was your last save. Save again for any newer edits.')).toBeVisible()
     expect(await writesOf(page)).toBe(1)
+  })
+})
+
+test.describe('[INV-22] [CAP-TXN-SAVE] fix round 3: only the server’s answer ends the wait', () => {
+  test.use({ viewport: { width: 1400, height: 900 } })
+
+  test('a lost answer and a busy refusal while it runs: "Checking the last save…" stays, then Saved, one write', async ({
+    page,
+  }) => {
+    await openForm(page)
+    const { mod } = await shortcutKeys(page)
+    await queueApply(page, { error: 'CHANGE_OUTCOME_UNKNOWN' })
+    await page.getByRole('heading', { name: 'Transactions', level: 1 }).focus()
+    await page.keyboard.press(`${mod}+KeyS`)
+    const dialog = page.getByRole('dialog', { name: 'Review before saving' })
+    await expect(dialog).toContainText('Finzytrack cannot tell whether this change was saved.')
+    await page.keyboard.press('Escape')
+    await settleChange(page, 'plan-plain-1', 'pending')
+    await page.keyboard.press(`${mod}+KeyS`)
+    await expect(dialog).toContainText('Your last save is still running.')
+    const before = await applies(page)
+    await queueFault(page, { network: true })
+    await queueFault(page, { error: 'ENGINE_QUEUE_FULL' })
+    // both answers come and go; the wait goes on with the same plan
+    await expect.poll(() => applies(page), { timeout: 10_000 }).toBeGreaterThanOrEqual(before + 3)
+    await expect(dialog).toContainText('Your last save is still running.')
+    await expect(dialog).not.toContainText('Check Activity before saving again.')
+    await settleChange(page, 'plan-plain-1', 'applied')
+    await expect(page.getByText('This was your last save. Save again for any newer edits.')).toBeVisible()
+    await expect(dialog).toHaveCount(0)
+    expect(await writesOf(page)).toBe(1)
+    const proposes = await page.evaluate(
+      () =>
+        (window as unknown as { __proposalServer: { requests: { path: string }[] } }).__proposalServer.requests.filter(
+          (r) => r.path === 'transactions.add',
+        ).length,
+    )
+    expect(proposes).toBe(1)
   })
 })
 
