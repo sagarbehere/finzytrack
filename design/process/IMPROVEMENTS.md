@@ -1039,3 +1039,10 @@ Format:
 - Expected effect: no run starts while free memory is below 30%; heavy runs of this and other projects on the machine wait for each other. Metric: memory freezes (0).
 - Status: kept (owner-approved; a real escape, so allowed under the freeze to 2027-01-14).
 
+## IMP-0114: options mark the cheapest and the cleanest, and the recommendation is a judgement (2026-12-07)
+- Trigger: the owner, 2026-12-07, in session: "When presenting options, you generally have one marked 'cheapest'. Similarly, I also want you to mark/present the 'cleanest' option which is most clean and elegant from an architectural and design perspective. Can we make this a standing point for all future options presented?" (answered yes), then: "you should be thoughtful about the option you mark as recommended. It shouldn't always be the cheapest one, nor always the cleanest one (although I have a definite lean towards cleanest). Rather, it should be the most judicious for the situation.. as clean as possible, but pragmatic.. we are not chasing cleanliness for its own sake."
+- What changed: process. PROCESS.md §5, the `escalate` skill and the inbox template: every set of options marks the Cheapest and the Cleanest option, and the Recommended one is chosen by judgement with a one-line reason. Not a check: a reviewer of an options note looks for it.
+- PROCESS.md section: §5.
+- Why: the owner leans towards the cleanest option and wants the trade-off visible, without cleanliness being chased for its own sake.
+- Expected effect: each owner question shows both ends of the trade-off and why the recommendation sits where it does. Metric: owner answers that pick a non-recommended option (watch, no target).
+- Status: kept (owner's own words; the freeze to 2027-01-14 is the owner's rule, and this change is on the owner's instruction).

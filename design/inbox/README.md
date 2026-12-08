@@ -12,7 +12,7 @@ Template:
 - ADRs checked: <IDs searched, and why none settles the question>
 
 ## Context (plain language, a concrete example first)
-## Options (cheapest first; PROCESS.md §5)
+## Options (cheapest first; mark Cheapest and Cleanest; PROCESS.md §5, IMP-0114)
 1. ...
 2. ...
 ## Recommendation
