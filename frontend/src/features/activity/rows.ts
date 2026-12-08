@@ -43,7 +43,7 @@ export function partyView(p: ChangeParty): PartyView {
 
 /** A party's words as plain text (⌘C, a button's name, the band and the bell): the mark's words "(agent)" where the
  * icon is drawn; "An agent" already says it. */
-export const plainParty = (v: PartyView): string => (v.agent === 'named' ? withAgentWords(v.text) : v.text)
+const plainParty = (v: PartyView): string => (v.agent === 'named' ? withAgentWords(v.text) : v.text)
 
 /** A party in plain text (`partyView`, `plainParty`). */
 export const partyName = (p: ChangeParty): string => plainParty(partyView(p))
