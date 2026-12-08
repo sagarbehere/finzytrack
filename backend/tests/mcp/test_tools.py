@@ -328,16 +328,16 @@ def test_an_operation_that_answers_a_wrong_open_is_refused_by_the_gate(rig: Rig)
     assert error_of(agent_of(rig).call("ledger_errors", {"workspace": K}))["code"] == "WORKSPACE_UNKNOWN"
 
 
-def test_ops_registry_holds_one_apply_and_one_propose() -> None:
+def test_ops_registry_holds_one_apply_and_its_proposes() -> None:
     """Since S0238 the product's registry serves `changes.apply`, the one apply, beside queries and one propose; since
     S0240 round 3 one stage, `changes.set_aside_damaged`; since S0254 a second, `changes.mark_reviewed`, which no agent
-    is offered."""
+    is offered; since S0267 a second propose, `changes.propose_undo`."""
     assert all(op.kind in ("query", "propose", "stage", "apply") for op in REGISTRY.ops)
     assert [op.name for op in REGISTRY.ops if op.kind == "stage"] == [
         "changes.set_aside_damaged",
         "changes.mark_reviewed",
     ]
-    assert [op.name for op in REGISTRY.ops if op.kind == "propose"] == ["transactions.add"]
+    assert [op.name for op in REGISTRY.ops if op.kind == "propose"] == ["transactions.add", "changes.propose_undo"]
     assert [op.name for op in REGISTRY.ops if op.kind == "apply"] == ["changes.apply"]
     assert ErrorCode.AGENT_APPLY_NOT_YET in set(ErrorCode)
 
@@ -472,3 +472,23 @@ def test_an_agents_unknown_account_is_refused_with_the_names_wrapped_and_nothing
 def test_an_agent_cannot_reach_an_apply_and_the_propose_is_not_one(tmp_path: Path) -> None:
     """INV-13: the only tool that writes is `changes_apply` (`x-ft-writes: ledger`), which agents are refused (T2)."""
     assert [op.name for op in REGISTRY.ops if op.writes == "ledger"] == ["changes.apply"]
+
+
+# -- changes_propose_undo (S0267, W2c) ---------------------------------------------------------------------------------
+
+
+@pytest.mark.op("changes.propose_undo")
+def test_changes_propose_undo_is_a_read_only_tool_taking_one_change_id(tmp_path: Path) -> None:
+    """§4.4: a propose writes nothing (`readOnlyHint`) and makes a new plan each call; it takes one change id and an
+    optional reason (one change at a time: the owner's scope, 2026-12-07); its apply is `changes_apply`'s, which an
+    agent is refused (`AGENT_APPLY_NOT_YET`, above)."""
+    r = add_rig(tmp_path)
+    agent = Agent(create_app(lambda: r.container, routers=()))
+    tool = tools(agent)["changes_propose_undo"]
+    assert tool["annotations"]["readOnlyHint"] is True
+    assert tool["annotations"]["destructiveHint"] is False
+    assert tool["annotations"]["idempotentHint"] is False
+    schema = tool["inputSchema"]
+    assert set(schema["properties"]) == {"workspace", "change_id", "reason"}
+    assert set(schema["required"]) == {"workspace", "change_id"}
+    assert "Nothing is written" in tool["description"]

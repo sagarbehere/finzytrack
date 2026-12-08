@@ -165,6 +165,16 @@ def test_the_codes_of_architecture_6_1_this_slice_raises_have_their_classes() ->
         "TRAIL_RECORDS_DAMAGED": ErrorClass.UNAVAILABLE,  # S0240 round 3: a damaged change record refuses the list
         "TRAIL_SET_ASIDE_FAILED": ErrorClass.UNAVAILABLE,  # S0240 round 3: the set-aside could not move every record
         "AGENT_SWITCH_NOT_SAVED": ErrorClass.UNAVAILABLE,  # S0248: the switch's file could not be written just now
+        # S0267 (W2c, `changes.propose_undo`): the trail's or the file's state refuses an undo (`Conflict`)
+        "CHANGE_NOT_APPLIED": ErrorClass.CONFLICT,
+        "CHANGE_NOT_SETTLED": ErrorClass.CONFLICT,
+        "CHANGE_RECORDED_BY_NEWER": ErrorClass.CONFLICT,
+        "CHANGE_IS_AN_UNDO": ErrorClass.CONFLICT,
+        "CHANGE_ALREADY_UNDONE": ErrorClass.CONFLICT,
+        "CHANGE_TOUCHED_LATER": ErrorClass.CONFLICT,
+        "CHANGE_TOUCHED_LATER_UNDONE": ErrorClass.CONFLICT,
+        "CHANGE_CHANGED_OUTSIDE": ErrorClass.CONFLICT,
+        "UNDO_ORDER_UNKNOWN": ErrorClass.CONFLICT,
         "BUSY": ErrorClass.UNAVAILABLE,
         "INTERNAL": ErrorClass.INTERNAL,
     }
@@ -215,6 +225,7 @@ def test_not_ready_is_retryable_and_the_others_are_not() -> None:
         "TRAIL_UNREADABLE",  # S0240: a read of the activity folder that failed just now (a descriptor, an I/O error)
         "TRAIL_SET_ASIDE_FAILED",  # S0240 round 3: a move that failed just now may pass
         "AGENT_SWITCH_NOT_SAVED",  # S0248: a write of the switch that failed just now may pass
+        "CHANGE_NOT_SETTLED",  # S0267: a save still running settles; one a crash left settles at the next open
     }
     assert {s.code for s in specs() if s.retryable} == retryable
 

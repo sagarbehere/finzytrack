@@ -48,19 +48,9 @@ from app.ops.context import OpContext, unavailable
 from app.ops.fields import AmountInput, CivilDateInput
 from app.ops.guard import account_kinds, breaks_reconciled
 from app.ops.op import Op
-from app.ops.proposal import (
-    BrokenBalanceItem,
-    EntryPosting,
-    FileDiff,
-    NetEffect,
-    NewLedgerError,
-    Proposal,
-    ProposalEntry,
-)
-from app.platform.engine_jobs.save_text import large_file_tip
+from app.ops.proposal import Proposal, proposal_from
 from app.platform.errors import AccountUnknownDetails, ErrorCode, error
 from app.platform.plans import Binding
-from app.workspaces.diff import hunks
 from app.workspaces.writes import Previewed
 
 __all__ = ["ADD", "MAX_POSTINGS", "MAX_TEXT", "AddTransaction", "PostingInput", "describe", "proposal_of"]
@@ -148,62 +138,8 @@ def _unknown(names: list[str], known: frozenset[str]) -> tuple[str, ...]:
 
 
 def proposal_of(kept: Previewed, inp: AddTransaction) -> Proposal:
-    """The answer for a kept plan (the module's docstring, step 4). `ValueError` when the plan's splices do not hold
-    together with its files (a bug of ours: no diff is shown that is not the plan's)."""
-    if kept.expires_at is None:
-        msg = "a kept plan has its expiry"
-        raise ValueError(msg)
-    if kept.breaks_reconciled is None:  # a plan made with no guard is never shown as "breaks nothing" (S0239)
-        msg = "a proposed plan carries the reconciled-balance guard's list"
-        raise ValueError(msg)
-    tip = large_file_tip(kept.large_files)
-    return Proposal(
-        plan_id=kept.plan_id,
-        preview_hash=kept.preview_hash,
-        summary=describe(inp),
-        net_effect=[NetEffect(account=d.account, commodity=d.commodity, delta=d.delta) for d in kept.net_effect],
-        entries=None
-        if kept.entries is None
-        else [
-            ProposalEntry(
-                change="added",
-                key_digest=e.key_digest,
-                content_hash=e.content_hash,
-                date=e.date,
-                flag=e.flag,
-                payee=e.payee,
-                narration=e.narration,
-                tags=list(e.tags),
-                links=list(e.links),
-                postings=[EntryPosting(account=p.account, amount=p.amount, commodity=p.commodity) for p in e.postings],
-                old=None,
-            )
-            for e in kept.entries
-        ],
-        diff=[
-            FileDiff(path=f.path, hunks=hunks(f.text, splices))
-            for f, splices in zip(kept.files, kept.splices, strict=True)
-        ],
-        new_errors=[
-            NewLedgerError(key=e.key, type=e.type, message=e.message, account=e.account, date=e.date)
-            for e in kept.new_errors
-        ],
-        ack_required=bool(kept.new_errors),
-        breaks_reconciled=[
-            BrokenBalanceItem(
-                key=b.key,
-                account=b.account,
-                date=b.date,
-                commodity=b.commodity,
-                expected=b.expected,
-                actual=b.actual,
-                off_by=b.off_by,
-            )
-            for b in kept.breaks_reconciled
-        ],
-        warnings=[] if tip is None else [tip],
-        expires_at=kept.expires_at,
-    )
+    """The answer for a kept plan (the module's docstring, step 4; `app.ops.proposal.proposal_from`)."""
+    return proposal_from(kept, describe(inp))
 
 
 def add(ctx: OpContext, inp: AddTransaction) -> Proposal:

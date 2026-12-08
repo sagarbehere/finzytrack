@@ -33,6 +33,9 @@ from typing import Literal
 from pydantic import BaseModel
 
 from app.ops.fields import CivilDate, Money, Untrusted
+from app.platform.engine_jobs.save_text import large_file_tip
+from app.workspaces.diff import hunks
+from app.workspaces.writes import Previewed
 
 __all__ = [
     "BrokenBalanceItem",
@@ -43,6 +46,7 @@ __all__ = [
     "NewLedgerError",
     "Proposal",
     "ProposalEntry",
+    "proposal_from",
 ]
 
 
@@ -78,8 +82,8 @@ class EntryOld(BaseModel, frozen=True, extra="forbid"):
 
 class ProposalEntry(BaseModel, frozen=True, extra="forbid"):
     """One entry the plan adds, changes or removes (the module's docstring). Example: adding a 45.00 USD dinner paid by
-    card is `{change: added, date: 2026-12-03, flag: *, payee: "Corner Bistro", narration: "Dinner", postings:
-    [Expenses:Food 45.00 USD, Liabilities:Card -45.00 USD], old: null}`."""
+    card is `{change: added, flag: *, payee: "Corner Bistro", narration: "Dinner", postings: [Expenses:Food 45.00 USD,
+    Liabilities:Card -45.00 USD], old: null, date: 2026-12-03}`."""
 
     change: Literal["added", "changed", "removed"]
     key_digest: str
@@ -119,7 +123,7 @@ class BrokenBalanceItem(BaseModel, frozen=True, extra="forbid"):
     acknowledge), the assertion's account, date and commodity, `expected` (the assertion's amount: what the statement
     said, which the books matched), `actual` (the balance after the change, as Beancount computes it: the account and
     its sub-accounts at the start of that day) and `off_by` (`actual - expected`). Example: `{account:
-    Assets:Checking, date: 2026-11-30, commodity: EUR, expected: 4210.00, actual: 4150.00, off_by: -60.00}`. The three
+    Assets:Checking, commodity: EUR, expected: 4210.00, actual: 4150.00, off_by: -60.00, date: 2026-11-30}`. The three
     amounts are null together when Beancount's 28 digits may have rounded them (S0239 round 1): the assertion is listed
     with no numbers, never rounded ones. The account and commodity are the ledger's text (untrusted, INV-09)."""
 
@@ -148,3 +152,64 @@ class Proposal(BaseModel, frozen=True, extra="forbid"):
     breaks_reconciled: list[BrokenBalanceItem]
     warnings: list[Untrusted]
     expires_at: datetime
+
+
+def proposal_from(kept: Previewed, summary: str) -> Proposal:
+    """The answer for a kept plan, with `summary` in Finzytrack's own words (S0236's `transactions.add`, shared since
+    S0267 with `changes.propose_undo`): every field the plan's (the module's docstring). `ValueError` when the plan's
+    splices do not hold together with its files (a bug of ours: no diff is shown that is not the plan's). The engine's
+    `entries` (protocol v5) are the transactions a plan adds, so each is answered `added`."""
+    if kept.expires_at is None:
+        msg = "a kept plan has its expiry"
+        raise ValueError(msg)
+    if kept.breaks_reconciled is None:  # a plan made with no guard is never shown as "breaks nothing" (S0239)
+        msg = "a proposed plan carries the reconciled-balance guard's list"
+        raise ValueError(msg)
+    tip = large_file_tip(kept.large_files)
+    return Proposal(
+        plan_id=kept.plan_id,
+        preview_hash=kept.preview_hash,
+        summary=summary,
+        net_effect=[NetEffect(account=d.account, commodity=d.commodity, delta=d.delta) for d in kept.net_effect],
+        entries=None
+        if kept.entries is None
+        else [
+            ProposalEntry(
+                change="added",
+                key_digest=e.key_digest,
+                content_hash=e.content_hash,
+                date=e.date,
+                flag=e.flag,
+                payee=e.payee,
+                narration=e.narration,
+                tags=list(e.tags),
+                links=list(e.links),
+                postings=[EntryPosting(account=p.account, amount=p.amount, commodity=p.commodity) for p in e.postings],
+                old=None,
+            )
+            for e in kept.entries
+        ],
+        diff=[
+            FileDiff(path=f.path, hunks=hunks(f.text, splices))
+            for f, splices in zip(kept.files, kept.splices, strict=True)
+        ],
+        new_errors=[
+            NewLedgerError(key=e.key, type=e.type, message=e.message, account=e.account, date=e.date)
+            for e in kept.new_errors
+        ],
+        ack_required=bool(kept.new_errors),
+        breaks_reconciled=[
+            BrokenBalanceItem(
+                key=b.key,
+                account=b.account,
+                date=b.date,
+                commodity=b.commodity,
+                expected=b.expected,
+                actual=b.actual,
+                off_by=b.off_by,
+            )
+            for b in kept.breaks_reconciled
+        ],
+        warnings=[] if tip is None else [tip],
+        expires_at=kept.expires_at,
+    )

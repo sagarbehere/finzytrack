@@ -44,10 +44,12 @@ from app.platform.engine_jobs.preview import (
 from app.platform.engine_jobs.queue import QueuePolicy
 from app.platform.engine_jobs.scheduler import Done, EngineJobs, Failed, JobContext, JobTicket, WorkResult
 from app.platform.errors import (
+    ChangeTouchedLaterDetails,
     ContractStep,
     ContractStepDetails,
     EncryptedFileDetails,
     ErrorCode,
+    UndoFileDetails,
     WorkspaceNotReadyDetails,
     WritesPausedDetails,
 )
@@ -516,3 +518,58 @@ def test_an_answer_too_large_to_send_is_ledger_file_too_large_and_no_stop(make: 
 def test_an_engine_that_dies_is_engine_stopped(make: Any) -> None:
     rig = make({"preview": [CRASH]})
     assert error_of(rig.preview())[0] == ErrorCode.ENGINE_STOPPED
+
+
+# -- an undo's refusals (S0267, W2c; protocol v5) ---------------------------------------------------------------------
+
+UNDO_ORDER = PreviewOrder(generation=3, mutator="data.undo", request={"change": {}, "later": []})
+LATER = ["0193a8f0-0000-7abc-8def-000000000002", "0193a8f0-0000-7abc-8def-000000000003"]
+
+
+def undo_preview(rig: Any, order: PreviewOrder = UNDO_ORDER) -> PreviewValue | Failed:
+    return rig.preview(rig.jobs.submit(preview_spec(W1), preview_work(TARGET, order)))
+
+
+@pytest.mark.parametrize("order", [UNDO_ORDER, ORDER], ids=["data.undo", "another mutator"])
+def test_touched_later_is_undo_it_first_naming_the_later_changes_in_order(make: Any, order: PreviewOrder) -> None:
+    rig = make({"preview": [refused("plan", "touched_later", host("/L/main.bean")) | {"later": LATER}]})
+    assert error_of(undo_preview(rig, order)) == (
+        ErrorCode.CHANGE_TOUCHED_LATER,
+        ChangeTouchedLaterDetails(tuple(LATER)),
+    )
+
+
+@pytest.mark.parametrize(
+    ("reason", "code"),
+    [("changed_outside", ErrorCode.CHANGE_CHANGED_OUTSIDE), ("order_unknown", ErrorCode.UNDO_ORDER_UNKNOWN)],
+)
+def test_an_undos_file_refusals_name_the_file(make: Any, reason: str, code: ErrorCode) -> None:
+    rig = make({"preview": [refused("plan", reason, host("/L/main.bean"))]})
+    assert error_of(undo_preview(rig)) == (code, UndoFileDetails(host("/L/main.bean")))
+
+
+def test_an_undos_missing_file_is_an_outside_edit_and_another_mutators_a_check_failed(make: Any) -> None:
+    rig = make({"preview": [refused("plan", "file_missing", host("/L/gone.bean"))] * 2})
+    assert error_of(undo_preview(rig)) == (ErrorCode.CHANGE_CHANGED_OUTSIDE, UndoFileDetails(host("/L/gone.bean")))
+    assert error_of(undo_preview(rig, ORDER)) == (ErrorCode.WRITE_REFUSED_CHECK_FAILED, ContractStepDetails("plan"))
+
+
+def test_an_undos_bad_request_is_our_fault_never_the_callers_input(make: Any) -> None:
+    """The undo's request is built from the trail's records, never the caller's: `INTERNAL`, never
+    `VALIDATION_FAILED`, whose words blame the caller (`txn.add` keeps it, above)."""
+    rig = make({"preview": [refused("plan", "bad_request")]})
+    assert error_of(undo_preview(rig)) == (ErrorCode.INTERNAL, None)
+
+
+@pytest.mark.parametrize(
+    "bad",
+    [
+        pytest.param(refused("plan", "touched_later"), id="touched_later naming no change"),
+        pytest.param(refused("plan", "changed_outside") | {"later": LATER}, id="later on another refusal"),
+        pytest.param(answer(later=LATER), id="later on a prepared plan"),
+    ],
+)
+def test_later_comes_only_and_always_with_touched_later(make: Any, bad: dict[str, object]) -> None:
+    """Never "undo it first" naming nothing, and never a list of changes the answer does not mean."""
+    rig = make({"preview": [bad]})
+    assert error_of(undo_preview(rig)) == (ErrorCode.INTERNAL, None)

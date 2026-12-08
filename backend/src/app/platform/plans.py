@@ -122,12 +122,24 @@ class BrokenBalance:
 
 
 @dataclass(frozen=True, slots=True)
+class UndoneFacts:
+    """The change an undo's plan undoes, as its propose showed it (S0267, `changes.propose_undo`'s `undoing`): its id,
+    when it was saved, who proposed and applied it, and its summary (a record's text: untrusted)."""
+
+    change_id: str
+    at: datetime
+    proposer: PlanCaller
+    applier: PlanCaller
+    summary: str
+
+
+@dataclass(frozen=True, slots=True)
 class Binding:
     """What a propose showed beside the files, bound into the preview hash (S0238; shared-layer §2.4 item 2; ADR-0033:
     what was seen is what is bound): the operation and its version (`transactions.add@1`), who proposed it, the reason
     it gave (untrusted, or None), the summary in Finzytrack's words, how much each balance moves, the entries it adds
-    (None: the plan does more than add transactions, S0235), the files outside the ledger it was made from, and the
-    reconciled balances it breaks (S0239)."""
+    (None: the plan does more than add transactions, S0235), the files outside the ledger it was made from, the
+    reconciled balances it breaks (S0239), and for an undo the change it undoes and that change's facts (S0267)."""
 
     op: str = ""
     proposer: PlanCaller = WINDOW
@@ -139,6 +151,12 @@ class Binding:
     breaks_reconciled: tuple[BrokenBalance, ...] | None = None
     """The reconciled balances the plan breaks (S0239): None when the plan was made with no guard ("not checked": the
     S0117 confirm's tools; never answered as a `Proposal`), else the guard's list, empty when it breaks none."""
+    undoes: tuple[str, ...] = ()
+    """The changes the plan undoes (S0267: an undo's plan names exactly one; empty otherwise). W2d records it in the
+    change's trail record."""
+    undoing: UndoneFacts | None = None
+    """What the undo's propose showed of the change it undoes (S0267), so a plan shown for one change is never applied
+    under another's facts."""
 
 
 NO_BINDING: Final = Binding()
@@ -198,6 +216,16 @@ def _binding_value(b: Binding) -> dict[str, object]:
         "breaks_reconciled": None
         if b.breaks_reconciled is None
         else [[r.key, r.account, r.date, r.commodity, r.expected, r.actual, r.off_by] for r in b.breaks_reconciled],
+        "undoes": list(b.undoes),
+        "undoing": None
+        if b.undoing is None
+        else [
+            b.undoing.change_id,
+            b.undoing.at.isoformat(),
+            [b.undoing.proposer.kind, b.undoing.proposer.client, b.undoing.proposer.conversation],
+            [b.undoing.applier.kind, b.undoing.applier.client, b.undoing.applier.conversation],
+            b.undoing.summary,
+        ],
     }
 
 

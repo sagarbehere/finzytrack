@@ -33,7 +33,7 @@ from app.platform.engine import PreviewDelta
 from app.platform.errors import ErrorCode, error
 from app.platform.plans import PlanCaller
 from app.platform.trail import MAX_SEQ, Newer, ReviewMarks
-from app.workspaces.applies import Applied, ChangeStatus, FileChange, Listed, Summary
+from app.workspaces.applies import Applied, ChangeStatus, FileChange, Listed, Summary, UndoScan
 from app.workspaces.containers import WorkspaceContainer
 from app.workspaces.open_record import OpenedLedger
 from tests.api.support import body, create_app
@@ -116,6 +116,9 @@ class FakeApplies:
         self.asked.append(key)
         self.entries.append(entry)
         return self.rows
+
+    def undo_scan(self, key: str, change_id: str) -> UndoScan | DomainError:  # pragma: no cover (S0267's file)
+        raise AssertionError
 
     def set_aside(self, key: str) -> int | DomainError:
         self.set_aside_asked.append(key)

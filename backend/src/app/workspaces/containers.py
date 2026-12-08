@@ -64,7 +64,7 @@ from app.platform.errors import (
 from app.platform.plans import NO_BINDING, Binding, PlanCaller
 from app.platform.trail import ReviewMarks
 from app.workspaces.access import WorkspaceKey
-from app.workspaces.applies import Applied, ChangeStatus, Listed, change_link
+from app.workspaces.applies import Applied, ChangeStatus, Listed, UndoScan, change_link
 from app.workspaces.open_record import OpenedLedger
 from app.workspaces.writes import Guard, Kinds, Previewed
 
@@ -107,6 +107,8 @@ class Applies(Protocol):
     def status(self, key: str, change_id: str) -> ChangeStatus | DomainError: ...
 
     def listed(self, key: str, entry: str | None = None) -> tuple[Listed, ...] | DomainError: ...
+
+    def undo_scan(self, key: str, change_id: str) -> UndoScan | DomainError: ...
 
     def set_aside(self, key: str) -> int | DomainError: ...
 
@@ -316,6 +318,13 @@ class WorkspaceContainer:
         if self.applies is None:
             raise NoOpenedLedger(self.key)
         return self.applies.listed(self.key, entry)
+
+    def undo_scan(self, change_id: str) -> UndoScan | DomainError:
+        """The trail's changes with the files an undo of `change_id` needs, or the list's refusal (S0267,
+        `changes.propose_undo`; `WorkspaceApplies.undo_scan`; blocking file reads: a worker thread)."""
+        if self.applies is None:
+            raise NoOpenedLedger(self.key)
+        return self.applies.undo_scan(self.key, change_id)
 
     def set_aside_damaged(self) -> int | DomainError:
         """Move every damaged change out of this workspace's trail and answer how many (S0240 round 3,

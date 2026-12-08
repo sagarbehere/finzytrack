@@ -2085,6 +2085,658 @@
       "description": "Mark changes in Finzytrack's activity list as reviewed: the changes named, or those the list's filters select at or before a change (through), leaving those that broke a reconciled balance when asked. The window only: no AI caller may mark a change reviewed."
     },
     {
+      "name": "changes.propose_undo",
+      "mcp_name": "changes_propose_undo",
+      "version": 1,
+      "kind": "propose",
+      "scope": "ledger",
+      "method": "POST",
+      "path": "/api/w/{ws}/ops/changes.propose_undo",
+      "agents": true,
+      "hints": {
+        "read_only": true,
+        "destructive": false,
+        "idempotent": false
+      },
+      "input": {
+        "additionalProperties": false,
+        "description": "The change to undo, by the id `changes.apply` answered, and why (the caller's words, untrusted: bound into the\nplan's hash and kept in the activity trail, never sent to the engine).",
+        "properties": {
+          "change_id": {
+            "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-7[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$",
+            "title": "Change Id",
+            "type": "string"
+          },
+          "reason": {
+            "anyOf": [
+              {
+                "maxLength": 1000,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Reason"
+          }
+        },
+        "required": [
+          "change_id"
+        ],
+        "title": "ProposeUndo",
+        "type": "object"
+      },
+      "output": {
+        "$defs": {
+          "BrokenBalanceItem": {
+            "additionalProperties": false,
+            "description": "A balance assertion that passed before the change and fails after it (§3.4): the key of its new error (to\nacknowledge), the assertion's account, date and commodity, `expected` (the assertion's amount: what the statement\nsaid, which the books matched), `actual` (the balance after the change, as Beancount computes it: the account and\nits sub-accounts at the start of that day) and `off_by` (`actual - expected`). Example: `{account:\nAssets:Checking, commodity: EUR, expected: 4210.00, actual: 4150.00, off_by: -60.00, date: 2026-11-30}`. The three\namounts are null together when Beancount's 28 digits may have rounded them (S0239 round 1): the assertion is listed\nwith no numbers, never rounded ones. The account and commodity are the ledger's text (untrusted, INV-09).",
+            "properties": {
+              "key": {
+                "title": "Key",
+                "type": "string"
+              },
+              "account": {
+                "title": "Account",
+                "type": "string",
+                "x-ft-type": "UntrustedText"
+              },
+              "date": {
+                "title": "Date",
+                "type": "string",
+                "x-ft-type": "CivilDate"
+              },
+              "commodity": {
+                "title": "Commodity",
+                "type": "string",
+                "x-ft-type": "UntrustedText"
+              },
+              "expected": {
+                "anyOf": [
+                  {
+                    "type": "string",
+                    "x-ft-type": "Money"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "title": "Expected"
+              },
+              "actual": {
+                "anyOf": [
+                  {
+                    "type": "string",
+                    "x-ft-type": "Money"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "title": "Actual"
+              },
+              "off_by": {
+                "anyOf": [
+                  {
+                    "type": "string",
+                    "x-ft-type": "Money"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "title": "Off By"
+              }
+            },
+            "required": [
+              "key",
+              "account",
+              "date",
+              "commodity",
+              "expected",
+              "actual",
+              "off_by"
+            ],
+            "title": "BrokenBalanceItem",
+            "type": "object"
+          },
+          "EntryOld": {
+            "additionalProperties": false,
+            "description": "A changed entry's earlier values: only the fields that changed are set; the others are null (every field is\nnamed: an answer's model carries no defaults, ADR-0038 amendment).",
+            "properties": {
+              "date": {
+                "anyOf": [
+                  {
+                    "type": "string",
+                    "x-ft-type": "CivilDate"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "title": "Date"
+              },
+              "flag": {
+                "anyOf": [
+                  {
+                    "type": "string"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "title": "Flag"
+              },
+              "payee": {
+                "anyOf": [
+                  {
+                    "type": "string",
+                    "x-ft-type": "UntrustedText"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "title": "Payee"
+              },
+              "narration": {
+                "anyOf": [
+                  {
+                    "type": "string",
+                    "x-ft-type": "UntrustedText"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "title": "Narration"
+              },
+              "postings": {
+                "anyOf": [
+                  {
+                    "items": {
+                      "$ref": "#/$defs/EntryPosting"
+                    },
+                    "type": "array"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "title": "Postings"
+              }
+            },
+            "required": [
+              "date",
+              "flag",
+              "payee",
+              "narration",
+              "postings"
+            ],
+            "title": "EntryOld",
+            "type": "object"
+          },
+          "EntryPosting": {
+            "additionalProperties": false,
+            "description": "One posting of an entry, as the review's table shows it: the units amount as the ledger's text (INV-06), as\nBeancount booked it (an amount left out shows the amount it filled in); both null when the posting has none.",
+            "properties": {
+              "account": {
+                "title": "Account",
+                "type": "string",
+                "x-ft-type": "UntrustedText"
+              },
+              "amount": {
+                "anyOf": [
+                  {
+                    "type": "string",
+                    "x-ft-type": "Money"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "title": "Amount"
+              },
+              "commodity": {
+                "anyOf": [
+                  {
+                    "type": "string"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "title": "Commodity"
+              }
+            },
+            "required": [
+              "account",
+              "amount",
+              "commodity"
+            ],
+            "title": "EntryPosting",
+            "type": "object"
+          },
+          "FileDiff": {
+            "additionalProperties": false,
+            "description": "One ledger file's change: its path, and unified-diff hunks derived from the plan's splices (each hunk one\nstring, its `@@ -a,b +c,d @@` header line then its lines, as `diff -u` writes them).",
+            "properties": {
+              "path": {
+                "title": "Path",
+                "type": "string",
+                "x-ft-type": "UntrustedText"
+              },
+              "hunks": {
+                "items": {
+                  "type": "string",
+                  "x-ft-type": "UntrustedText"
+                },
+                "title": "Hunks",
+                "type": "array"
+              }
+            },
+            "required": [
+              "path",
+              "hunks"
+            ],
+            "title": "FileDiff",
+            "type": "object"
+          },
+          "NetEffect": {
+            "additionalProperties": false,
+            "description": "How much one account's balance in one commodity changes if the plan is applied (computed in the engine with\n`Decimal`, §2.4 item 1). Example: a 45.00 USD dinner paid by card is `Expenses:Food +45.00 USD` and\n`Liabilities:Card -45.00 USD`.",
+            "properties": {
+              "account": {
+                "title": "Account",
+                "type": "string",
+                "x-ft-type": "UntrustedText"
+              },
+              "commodity": {
+                "title": "Commodity",
+                "type": "string"
+              },
+              "delta": {
+                "title": "Delta",
+                "type": "string",
+                "x-ft-type": "Money"
+              }
+            },
+            "required": [
+              "account",
+              "commodity",
+              "delta"
+            ],
+            "title": "NetEffect",
+            "type": "object"
+          },
+          "NewLedgerError": {
+            "additionalProperties": false,
+            "description": "A ledger error the plan would add (ADR-0067: advice, never a block), keyed for the acknowledgement: Beancount's\ntype and message, and the account and date of the entry it names when that entry has them (a balance assertion\ndoes; a transaction names no one account: null).",
+            "properties": {
+              "key": {
+                "title": "Key",
+                "type": "string"
+              },
+              "type": {
+                "title": "Type",
+                "type": "string"
+              },
+              "message": {
+                "title": "Message",
+                "type": "string",
+                "x-ft-type": "UntrustedText"
+              },
+              "account": {
+                "anyOf": [
+                  {
+                    "type": "string",
+                    "x-ft-type": "UntrustedText"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "title": "Account"
+              },
+              "date": {
+                "anyOf": [
+                  {
+                    "type": "string",
+                    "x-ft-type": "CivilDate"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "title": "Date"
+              }
+            },
+            "required": [
+              "key",
+              "type",
+              "message",
+              "account",
+              "date"
+            ],
+            "title": "NewLedgerError",
+            "type": "object"
+          },
+          "Party": {
+            "additionalProperties": false,
+            "description": "Who proposed or applied a change: the window, an outside agent or the assistant, with its name as it claimed it\nand its conversation, if any.",
+            "properties": {
+              "kind": {
+                "enum": [
+                  "window",
+                  "agent",
+                  "assistant"
+                ],
+                "title": "Kind",
+                "type": "string"
+              },
+              "client": {
+                "anyOf": [
+                  {
+                    "type": "string",
+                    "x-ft-type": "UntrustedText"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "title": "Client"
+              },
+              "conversation": {
+                "anyOf": [
+                  {
+                    "type": "string",
+                    "x-ft-type": "UntrustedText"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "title": "Conversation"
+              }
+            },
+            "required": [
+              "kind",
+              "client",
+              "conversation"
+            ],
+            "title": "Party",
+            "type": "object"
+          },
+          "ProposalEntry": {
+            "additionalProperties": false,
+            "description": "One entry the plan adds, changes or removes (the module's docstring). Example: adding a 45.00 USD dinner paid by\ncard is `{change: added, flag: *, payee: \"Corner Bistro\", narration: \"Dinner\", postings: [Expenses:Food 45.00 USD,\nLiabilities:Card -45.00 USD], old: null, date: 2026-12-03}`.",
+            "properties": {
+              "change": {
+                "enum": [
+                  "added",
+                  "changed",
+                  "removed"
+                ],
+                "title": "Change",
+                "type": "string"
+              },
+              "key_digest": {
+                "title": "Key Digest",
+                "type": "string"
+              },
+              "content_hash": {
+                "anyOf": [
+                  {
+                    "type": "string"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "title": "Content Hash"
+              },
+              "date": {
+                "title": "Date",
+                "type": "string",
+                "x-ft-type": "CivilDate"
+              },
+              "flag": {
+                "title": "Flag",
+                "type": "string"
+              },
+              "payee": {
+                "anyOf": [
+                  {
+                    "type": "string",
+                    "x-ft-type": "UntrustedText"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "title": "Payee"
+              },
+              "narration": {
+                "title": "Narration",
+                "type": "string",
+                "x-ft-type": "UntrustedText"
+              },
+              "tags": {
+                "items": {
+                  "type": "string",
+                  "x-ft-type": "UntrustedText"
+                },
+                "title": "Tags",
+                "type": "array"
+              },
+              "links": {
+                "items": {
+                  "type": "string",
+                  "x-ft-type": "UntrustedText"
+                },
+                "title": "Links",
+                "type": "array"
+              },
+              "postings": {
+                "items": {
+                  "$ref": "#/$defs/EntryPosting"
+                },
+                "title": "Postings",
+                "type": "array"
+              },
+              "old": {
+                "anyOf": [
+                  {
+                    "$ref": "#/$defs/EntryOld"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              }
+            },
+            "required": [
+              "change",
+              "key_digest",
+              "content_hash",
+              "date",
+              "flag",
+              "payee",
+              "narration",
+              "tags",
+              "links",
+              "postings",
+              "old"
+            ],
+            "title": "ProposalEntry",
+            "type": "object"
+          },
+          "Undoing": {
+            "additionalProperties": false,
+            "description": "The change the plan undoes: its id, when it was saved, who proposed and applied it, and its summary as its\nrecord holds it (untrusted).",
+            "properties": {
+              "change_id": {
+                "title": "Change Id",
+                "type": "string"
+              },
+              "at": {
+                "format": "date-time",
+                "title": "At",
+                "type": "string"
+              },
+              "proposer": {
+                "$ref": "#/$defs/Party"
+              },
+              "applier": {
+                "$ref": "#/$defs/Party"
+              },
+              "summary": {
+                "title": "Summary",
+                "type": "string",
+                "x-ft-type": "UntrustedText"
+              }
+            },
+            "required": [
+              "change_id",
+              "at",
+              "proposer",
+              "applier",
+              "summary"
+            ],
+            "title": "Undoing",
+            "type": "object"
+          }
+        },
+        "additionalProperties": false,
+        "description": "A kept undo plan (`app.ops.proposal.Proposal`) and the change it undoes.",
+        "properties": {
+          "plan_id": {
+            "title": "Plan Id",
+            "type": "string"
+          },
+          "preview_hash": {
+            "title": "Preview Hash",
+            "type": "string"
+          },
+          "summary": {
+            "title": "Summary",
+            "type": "string"
+          },
+          "net_effect": {
+            "items": {
+              "$ref": "#/$defs/NetEffect"
+            },
+            "title": "Net Effect",
+            "type": "array"
+          },
+          "entries": {
+            "anyOf": [
+              {
+                "items": {
+                  "$ref": "#/$defs/ProposalEntry"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Entries"
+          },
+          "diff": {
+            "items": {
+              "$ref": "#/$defs/FileDiff"
+            },
+            "title": "Diff",
+            "type": "array"
+          },
+          "new_errors": {
+            "items": {
+              "$ref": "#/$defs/NewLedgerError"
+            },
+            "title": "New Errors",
+            "type": "array"
+          },
+          "ack_required": {
+            "title": "Ack Required",
+            "type": "boolean"
+          },
+          "breaks_reconciled": {
+            "items": {
+              "$ref": "#/$defs/BrokenBalanceItem"
+            },
+            "title": "Breaks Reconciled",
+            "type": "array"
+          },
+          "warnings": {
+            "items": {
+              "type": "string",
+              "x-ft-type": "UntrustedText"
+            },
+            "title": "Warnings",
+            "type": "array"
+          },
+          "expires_at": {
+            "format": "date-time",
+            "title": "Expires At",
+            "type": "string"
+          },
+          "undoing": {
+            "$ref": "#/$defs/Undoing"
+          }
+        },
+        "required": [
+          "plan_id",
+          "preview_hash",
+          "summary",
+          "net_effect",
+          "entries",
+          "diff",
+          "new_errors",
+          "ack_required",
+          "breaks_reconciled",
+          "warnings",
+          "expires_at",
+          "undoing"
+        ],
+        "title": "UndoProposal",
+        "type": "object"
+      },
+      "errors": [
+        "BUSY",
+        "CHANGE_ALREADY_UNDONE",
+        "CHANGE_CHANGED_OUTSIDE",
+        "CHANGE_IS_AN_UNDO",
+        "CHANGE_NOT_APPLIED",
+        "CHANGE_NOT_FOUND",
+        "CHANGE_NOT_SETTLED",
+        "CHANGE_RECORDED_BY_NEWER",
+        "CHANGE_TOUCHED_LATER",
+        "CHANGE_TOUCHED_LATER_UNDONE",
+        "ENCRYPTED_FILE_NOT_EDITABLE",
+        "ENGINE_QUEUE_FULL",
+        "ENGINE_STOPPED",
+        "ENGINE_UNAVAILABLE",
+        "INTERNAL",
+        "JOB_CANCELLED",
+        "LEDGER_CHANGING",
+        "LEDGER_FILE_TOO_LARGE",
+        "MIRROR_UNAVAILABLE",
+        "TRAIL_RECORDS_DAMAGED",
+        "TRAIL_UNREADABLE",
+        "UNDO_ORDER_UNKNOWN",
+        "VALIDATION_FAILED",
+        "WORKSPACE_NOT_OPEN",
+        "WORKSPACE_NOT_READY",
+        "WORKSPACE_UNKNOWN",
+        "WRITES_PAUSED",
+        "WRITE_REFUSED_CHECK_FAILED",
+        "WRITE_REFUSED_UNINTENDED_CHANGE"
+      ],
+      "description": "Propose undoing one change Finzytrack saved. Nothing is written: the answer is a plan with its diff and net effect. changes_apply applies it by naming plan_id and preview_hash."
+    },
+    {
       "name": "changes.set_aside_damaged",
       "mcp_name": "changes_set_aside_damaged",
       "version": 1,
@@ -2631,7 +3283,7 @@
         "$defs": {
           "BrokenBalanceItem": {
             "additionalProperties": false,
-            "description": "A balance assertion that passed before the change and fails after it (§3.4): the key of its new error (to\nacknowledge), the assertion's account, date and commodity, `expected` (the assertion's amount: what the statement\nsaid, which the books matched), `actual` (the balance after the change, as Beancount computes it: the account and\nits sub-accounts at the start of that day) and `off_by` (`actual - expected`). Example: `{account:\nAssets:Checking, date: 2026-11-30, commodity: EUR, expected: 4210.00, actual: 4150.00, off_by: -60.00}`. The three\namounts are null together when Beancount's 28 digits may have rounded them (S0239 round 1): the assertion is listed\nwith no numbers, never rounded ones. The account and commodity are the ledger's text (untrusted, INV-09).",
+            "description": "A balance assertion that passed before the change and fails after it (§3.4): the key of its new error (to\nacknowledge), the assertion's account, date and commodity, `expected` (the assertion's amount: what the statement\nsaid, which the books matched), `actual` (the balance after the change, as Beancount computes it: the account and\nits sub-accounts at the start of that day) and `off_by` (`actual - expected`). Example: `{account:\nAssets:Checking, commodity: EUR, expected: 4210.00, actual: 4150.00, off_by: -60.00, date: 2026-11-30}`. The three\namounts are null together when Beancount's 28 digits may have rounded them (S0239 round 1): the assertion is listed\nwith no numbers, never rounded ones. The account and commodity are the ledger's text (untrusted, INV-09).",
             "properties": {
               "key": {
                 "title": "Key",
@@ -2924,7 +3576,7 @@
           },
           "ProposalEntry": {
             "additionalProperties": false,
-            "description": "One entry the plan adds, changes or removes (the module's docstring). Example: adding a 45.00 USD dinner paid by\ncard is `{change: added, date: 2026-12-03, flag: *, payee: \"Corner Bistro\", narration: \"Dinner\", postings:\n[Expenses:Food 45.00 USD, Liabilities:Card -45.00 USD], old: null}`.",
+            "description": "One entry the plan adds, changes or removes (the module's docstring). Example: adding a 45.00 USD dinner paid by\ncard is `{change: added, flag: *, payee: \"Corner Bistro\", narration: \"Dinner\", postings: [Expenses:Food 45.00 USD,\nLiabilities:Card -45.00 USD], old: null, date: 2026-12-03}`.",
             "properties": {
               "change": {
                 "enum": [

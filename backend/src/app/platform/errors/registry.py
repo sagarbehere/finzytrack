@@ -74,6 +74,15 @@ class ErrorCode(StrEnum):
     TRAIL_RECORD_UNREADABLE = "TRAIL_RECORD_UNREADABLE"
     TRAIL_RECORDS_DAMAGED = "TRAIL_RECORDS_DAMAGED"
     TRAIL_SET_ASIDE_FAILED = "TRAIL_SET_ASIDE_FAILED"
+    CHANGE_NOT_APPLIED = "CHANGE_NOT_APPLIED"
+    CHANGE_NOT_SETTLED = "CHANGE_NOT_SETTLED"
+    CHANGE_RECORDED_BY_NEWER = "CHANGE_RECORDED_BY_NEWER"
+    CHANGE_IS_AN_UNDO = "CHANGE_IS_AN_UNDO"
+    CHANGE_ALREADY_UNDONE = "CHANGE_ALREADY_UNDONE"
+    CHANGE_TOUCHED_LATER = "CHANGE_TOUCHED_LATER"
+    CHANGE_TOUCHED_LATER_UNDONE = "CHANGE_TOUCHED_LATER_UNDONE"
+    CHANGE_CHANGED_OUTSIDE = "CHANGE_CHANGED_OUTSIDE"
+    UNDO_ORDER_UNKNOWN = "UNDO_ORDER_UNKNOWN"
     UNPROMOTED_MUTATOR_ON_REAL_LEDGER = "UNPROMOTED_MUTATOR_ON_REAL_LEDGER"
     LEDGER_UNAVAILABLE = "LEDGER_UNAVAILABLE"
     WS_CONFIG_INVALID = "WS_CONFIG_INVALID"
@@ -300,6 +309,37 @@ class AccountUnknownDetails:
     the order the request gave them. Compared exactly as written: no case folding, no Unicode normalizing."""
 
     accounts: tuple[str, ...]
+
+
+@dataclass(frozen=True, slots=True)
+class ChangeNotSettledDetails:
+    """The change whose outcome is not known (S0267, `changes.propose_undo`): the change asked for, an undo of it, or
+    a later change to its files (a save still running, or one a crash left unsettled)."""
+
+    change_id: str
+
+
+@dataclass(frozen=True, slots=True)
+class ChangeAlreadyUndoneDetails:
+    """The applied undo that undid the change asked for (S0267, `changes.propose_undo`)."""
+
+    undone_by: str
+
+
+@dataclass(frozen=True, slots=True)
+class ChangeTouchedLaterDetails:
+    """The later changes that edited the entries an undo would put back or remove, in the trail's order (S0267; the
+    engine's `touched_later`, `PreviewAnswer.later`)."""
+
+    later: tuple[str, ...]
+
+
+@dataclass(frozen=True, slots=True)
+class UndoFileDetails:
+    """The ledger file an undo cannot be planned in (S0267: the engine's `changed_outside`, `file_missing` or
+    `order_unknown`), when the engine names one."""
+
+    path: str | None
 
 
 @dataclass(frozen=True, slots=True)
@@ -803,6 +843,91 @@ def specs() -> tuple[ErrorSpec, ...]:
             data_safe=True,  # refused before the pending record and the save: nothing was written
             next_step="Set aside the damaged change records, then preview the change again.",
             details=None,
+        ),
+        # S0267 (S-W2 W2c, BL-0452; shared-layer §3.3; S-U2 Part A "Undo"): `changes.propose_undo`'s refusals. Each is
+        # answered before anything is planned or written; the texts are S-U2's or the owner's (2026-12-08)
+        ErrorSpec(
+            ErrorCode.CHANGE_NOT_APPLIED,
+            ErrorClass.CONFLICT,
+            retryable=False,
+            message="Nothing to undo: this change was not saved.",
+            data_safe=True,  # a refusal before planning: nothing was written
+            next_step="Choose a change that was saved.",
+            details=None,
+        ),
+        ErrorSpec(
+            ErrorCode.CHANGE_NOT_SETTLED,
+            ErrorClass.CONFLICT,
+            retryable=True,  # a save still running settles in seconds; one a crash left settles at the next open
+            message="Finzytrack cannot tell yet whether this change, or a change after it, was saved.",
+            data_safe=True,  # a refusal before planning: nothing was written
+            next_step="Try again later.",
+            details=ChangeNotSettledDetails,
+        ),
+        ErrorSpec(
+            ErrorCode.CHANGE_RECORDED_BY_NEWER,
+            ErrorClass.CONFLICT,
+            retryable=False,
+            message="A newer version of Finzytrack recorded this change.",
+            data_safe=True,  # a refusal before planning: nothing was written
+            next_step="Open it in the newer Finzytrack to undo it.",
+            details=None,
+        ),
+        ErrorSpec(
+            ErrorCode.CHANGE_IS_AN_UNDO,
+            ErrorClass.CONFLICT,
+            retryable=False,  # the owner's scope (2026-12-07): an undo is never undone
+            message="An undo cannot be undone.",
+            data_safe=True,  # a refusal before planning: nothing was written
+            next_step="To get the change back, apply it again.",
+            details=None,
+        ),
+        ErrorSpec(
+            ErrorCode.CHANGE_ALREADY_UNDONE,
+            ErrorClass.CONFLICT,
+            retryable=False,
+            message="Already undone.",
+            data_safe=True,  # a refusal before planning: nothing was written
+            next_step="Nothing more to do. To see the undo, open it in Activity.",
+            details=ChangeAlreadyUndoneDetails,
+        ),
+        ErrorSpec(
+            ErrorCode.CHANGE_TOUCHED_LATER,
+            ErrorClass.CONFLICT,
+            retryable=False,
+            message="A later change edited these entries.",
+            data_safe=True,  # refused before any plan was kept: nothing was written
+            next_step="Undo it first.",
+            details=ChangeTouchedLaterDetails,
+        ),
+        # policy 6 (owner, 2026-12-08: "Honest refusal now (Cheapest, Recommended)"): a later change the engine names
+        # cannot itself be undone (already undone, or an undo), so "undo it first" would be a dead end (BL-0467)
+        ErrorSpec(
+            ErrorCode.CHANGE_TOUCHED_LATER_UNDONE,
+            ErrorClass.CONFLICT,
+            retryable=False,
+            message="A later change edited these entries and was undone since.",
+            data_safe=True,  # refused before any plan was kept: nothing was written
+            next_step="Undo this change by hand.",
+            details=ChangeTouchedLaterDetails,
+        ),
+        ErrorSpec(
+            ErrorCode.CHANGE_CHANGED_OUTSIDE,
+            ErrorClass.CONFLICT,
+            retryable=False,
+            message="This file was changed outside Finzytrack since.",  # owner, 2026-12-08 (S0262)
+            data_safe=True,  # refused before any plan was kept: nothing was written
+            next_step="Undo it by hand.",
+            details=UndoFileDetails,
+        ),
+        ErrorSpec(
+            ErrorCode.UNDO_ORDER_UNKNOWN,
+            ErrorClass.CONFLICT,
+            retryable=False,
+            message="Finzytrack cannot tell the order these entries stood in.",  # owner, 2026-12-08 (ADR-0074)
+            data_safe=True,  # refused before any plan was kept: nothing was written
+            next_step="Undo it by hand.",
+            details=UndoFileDetails,
         ),
         ErrorSpec(
             ErrorCode.UNPROMOTED_MUTATOR_ON_REAL_LEDGER,

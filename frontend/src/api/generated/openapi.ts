@@ -240,6 +240,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/w/{ws}/ops/changes.propose_undo": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Propose undoing one change Finzytrack saved. Nothing is written: the answer is a plan with its diff and net effect. changes_apply applies it by naming plan_id and preview_hash. */
+        post: operations["changes_propose_undo"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/w/{ws}/ops/changes.set_aside_damaged": {
         parameters: {
             query?: never;
@@ -975,7 +992,7 @@ export interface components {
          *     acknowledge), the assertion's account, date and commodity, `expected` (the assertion's amount: what the statement
          *     said, which the books matched), `actual` (the balance after the change, as Beancount computes it: the account and
          *     its sub-accounts at the start of that day) and `off_by` (`actual - expected`). Example: `{account:
-         *     Assets:Checking, date: 2026-11-30, commodity: EUR, expected: 4210.00, actual: 4150.00, off_by: -60.00}`. The three
+         *     Assets:Checking, commodity: EUR, expected: 4210.00, actual: 4150.00, off_by: -60.00, date: 2026-11-30}`. The three
          *     amounts are null together when Beancount's 28 digits may have rounded them (S0239 round 1): the assertion is listed
          *     with no numbers, never rounded ones. The account and commodity are the ledger's text (untrusted, INV-09).
          */
@@ -1066,6 +1083,42 @@ export interface components {
             retryable: boolean;
         };
         /**
+         * ChangeAlreadyUndoneDetails
+         * @description The applied undo that undid the change asked for (S0267, `changes.propose_undo`).
+         */
+        ChangeAlreadyUndoneDetails: {
+            /** Undone By */
+            undone_by: string;
+        };
+        /** ChangeAlreadyUndoneError */
+        ChangeAlreadyUndoneError: {
+            /**
+             * Class
+             * @constant
+             */
+            class: "conflict";
+            /**
+             * @description discriminator enum property added by openapi-typescript
+             * @enum {string}
+             */
+            code: "CHANGE_ALREADY_UNDONE";
+            /** Correlation Id */
+            correlation_id: string;
+            /** Data Safe */
+            data_safe: boolean;
+            details: components["schemas"]["ChangeAlreadyUndoneDetails"];
+            /** Issues */
+            issues: components["schemas"]["Issue"][];
+            /** Message */
+            message: string;
+            /** Next Step */
+            next_step: string;
+            /** Retry After Ms */
+            retry_after_ms: number | null;
+            /** Retryable */
+            retryable: boolean;
+        };
+        /**
          * ChangeAnswer
          * @description `changes.get`'s answer: the status, the code that said "not applied" (else null), the record (null when there
          *     is none, it cannot be read, or it was written by a newer Finzytrack), and `newer` (S0256: a record of the change
@@ -1093,6 +1146,92 @@ export interface components {
             undone: boolean | null;
             /** Undone By */
             undone_by: string | null;
+        };
+        /** ChangeChangedOutsideError */
+        ChangeChangedOutsideError: {
+            /**
+             * Class
+             * @constant
+             */
+            class: "conflict";
+            /**
+             * @description discriminator enum property added by openapi-typescript
+             * @enum {string}
+             */
+            code: "CHANGE_CHANGED_OUTSIDE";
+            /** Correlation Id */
+            correlation_id: string;
+            /** Data Safe */
+            data_safe: boolean;
+            details: components["schemas"]["UndoFileDetails"];
+            /** Issues */
+            issues: components["schemas"]["Issue"][];
+            /** Message */
+            message: string;
+            /** Next Step */
+            next_step: string;
+            /** Retry After Ms */
+            retry_after_ms: number | null;
+            /** Retryable */
+            retryable: boolean;
+        };
+        /** ChangeIsAnUndoError */
+        ChangeIsAnUndoError: {
+            /**
+             * Class
+             * @constant
+             */
+            class: "conflict";
+            /**
+             * @description discriminator enum property added by openapi-typescript
+             * @enum {string}
+             */
+            code: "CHANGE_IS_AN_UNDO";
+            /** Correlation Id */
+            correlation_id: string;
+            /** Data Safe */
+            data_safe: boolean;
+            /** Details */
+            details: null;
+            /** Issues */
+            issues: components["schemas"]["Issue"][];
+            /** Message */
+            message: string;
+            /** Next Step */
+            next_step: string;
+            /** Retry After Ms */
+            retry_after_ms: number | null;
+            /** Retryable */
+            retryable: boolean;
+        };
+        /** ChangeNotAppliedError */
+        ChangeNotAppliedError: {
+            /**
+             * Class
+             * @constant
+             */
+            class: "conflict";
+            /**
+             * @description discriminator enum property added by openapi-typescript
+             * @enum {string}
+             */
+            code: "CHANGE_NOT_APPLIED";
+            /** Correlation Id */
+            correlation_id: string;
+            /** Data Safe */
+            data_safe: boolean;
+            /** Details */
+            details: null;
+            /** Issues */
+            issues: components["schemas"]["Issue"][];
+            /** Message */
+            message: string;
+            /** Next Step */
+            next_step: string;
+            /** Retry After Ms */
+            retry_after_ms: number | null;
+            /** Retryable */
+            retryable: boolean;
         };
         /** ChangeNotFoundError */
         ChangeNotFoundError: {
@@ -1166,6 +1305,43 @@ export interface components {
             /** Data Safe */
             data_safe: boolean;
             details: components["schemas"]["ChangeNotSavedDetails"];
+            /** Issues */
+            issues: components["schemas"]["Issue"][];
+            /** Message */
+            message: string;
+            /** Next Step */
+            next_step: string;
+            /** Retry After Ms */
+            retry_after_ms: number | null;
+            /** Retryable */
+            retryable: boolean;
+        };
+        /**
+         * ChangeNotSettledDetails
+         * @description The change whose outcome is not known (S0267, `changes.propose_undo`): the change asked for, an undo of it, or
+         *     a later change to its files (a save still running, or one a crash left unsettled).
+         */
+        ChangeNotSettledDetails: {
+            /** Change Id */
+            change_id: string;
+        };
+        /** ChangeNotSettledError */
+        ChangeNotSettledError: {
+            /**
+             * Class
+             * @constant
+             */
+            class: "conflict";
+            /**
+             * @description discriminator enum property added by openapi-typescript
+             * @enum {string}
+             */
+            code: "CHANGE_NOT_SETTLED";
+            /** Correlation Id */
+            correlation_id: string;
+            /** Data Safe */
+            data_safe: boolean;
+            details: components["schemas"]["ChangeNotSettledDetails"];
             /** Issues */
             issues: components["schemas"]["Issue"][];
             /** Message */
@@ -1272,6 +1448,100 @@ export interface components {
             };
             /** Undoes */
             undoes: string[] | null;
+        };
+        /** ChangeRecordedByNewerError */
+        ChangeRecordedByNewerError: {
+            /**
+             * Class
+             * @constant
+             */
+            class: "conflict";
+            /**
+             * @description discriminator enum property added by openapi-typescript
+             * @enum {string}
+             */
+            code: "CHANGE_RECORDED_BY_NEWER";
+            /** Correlation Id */
+            correlation_id: string;
+            /** Data Safe */
+            data_safe: boolean;
+            /** Details */
+            details: null;
+            /** Issues */
+            issues: components["schemas"]["Issue"][];
+            /** Message */
+            message: string;
+            /** Next Step */
+            next_step: string;
+            /** Retry After Ms */
+            retry_after_ms: number | null;
+            /** Retryable */
+            retryable: boolean;
+        };
+        /**
+         * ChangeTouchedLaterDetails
+         * @description The later changes that edited the entries an undo would put back or remove, in the trail's order (S0267; the
+         *     engine's `touched_later`, `PreviewAnswer.later`).
+         */
+        ChangeTouchedLaterDetails: {
+            /** Later */
+            later: string[];
+        };
+        /** ChangeTouchedLaterError */
+        ChangeTouchedLaterError: {
+            /**
+             * Class
+             * @constant
+             */
+            class: "conflict";
+            /**
+             * @description discriminator enum property added by openapi-typescript
+             * @enum {string}
+             */
+            code: "CHANGE_TOUCHED_LATER";
+            /** Correlation Id */
+            correlation_id: string;
+            /** Data Safe */
+            data_safe: boolean;
+            details: components["schemas"]["ChangeTouchedLaterDetails"];
+            /** Issues */
+            issues: components["schemas"]["Issue"][];
+            /** Message */
+            message: string;
+            /** Next Step */
+            next_step: string;
+            /** Retry After Ms */
+            retry_after_ms: number | null;
+            /** Retryable */
+            retryable: boolean;
+        };
+        /** ChangeTouchedLaterUndoneError */
+        ChangeTouchedLaterUndoneError: {
+            /**
+             * Class
+             * @constant
+             */
+            class: "conflict";
+            /**
+             * @description discriminator enum property added by openapi-typescript
+             * @enum {string}
+             */
+            code: "CHANGE_TOUCHED_LATER_UNDONE";
+            /** Correlation Id */
+            correlation_id: string;
+            /** Data Safe */
+            data_safe: boolean;
+            details: components["schemas"]["ChangeTouchedLaterDetails"];
+            /** Issues */
+            issues: components["schemas"]["Issue"][];
+            /** Message */
+            message: string;
+            /** Next Step */
+            next_step: string;
+            /** Retry After Ms */
+            retry_after_ms: number | null;
+            /** Retryable */
+            retryable: boolean;
         };
         /**
          * ChangedFile
@@ -1772,6 +2042,11 @@ export interface components {
             data: components["schemas"]["TransactionTotals"];
             meta: components["schemas"]["Meta"];
         };
+        /** Envelope[UndoProposal] */
+        Envelope_UndoProposal_: {
+            data: components["schemas"]["UndoProposal"];
+            meta: components["schemas"]["Meta"];
+        };
         /** Envelope[VersionData] */
         Envelope_VersionData_: {
             data: components["schemas"]["VersionData"];
@@ -1785,7 +2060,7 @@ export interface components {
         /** ErrorEnvelope */
         ErrorEnvelope: {
             /** Error */
-            error: components["schemas"]["ValidationFailedError"] | components["schemas"]["RouteNotFoundError"] | components["schemas"]["WorkspaceUnknownError"] | components["schemas"]["WorkspaceNotOpenError"] | components["schemas"]["WorkspaceNotReadyError"] | components["schemas"]["MirrorUnavailableError"] | components["schemas"]["MirrorNotUpdatedError"] | components["schemas"]["EngineQueueFullError"] | components["schemas"]["JobCancelledError"] | components["schemas"]["EngineStoppedError"] | components["schemas"]["EngineUnavailableError"] | components["schemas"]["ChangeOutcomeUnknownError"] | components["schemas"]["LedgerExternallyChangedError"] | components["schemas"]["LedgerChangingError"] | components["schemas"]["WritesPausedError"] | components["schemas"]["ChangeNotSavedError"] | components["schemas"]["AckRequiredError"] | components["schemas"]["AccountUnknownError"] | components["schemas"]["AckUnexpectedError"] | components["schemas"]["WriteRefusedUnintendedChangeError"] | components["schemas"]["WriteRefusedCheckFailedError"] | components["schemas"]["EncryptedFileNotEditableError"] | components["schemas"]["LedgerFileTooLargeError"] | components["schemas"]["PlanExpiredError"] | components["schemas"]["PlanUnknownError"] | components["schemas"]["PlanAlreadyConfirmedError"] | components["schemas"]["PreviewStaleError"] | components["schemas"]["TrailUnavailableError"] | components["schemas"]["ChangeNotFoundError"] | components["schemas"]["TrailUnreadableError"] | components["schemas"]["TrailRecordsDamagedError"] | components["schemas"]["TrailSetAsideFailedError"] | components["schemas"]["TrailRecordUnreadableError"] | components["schemas"]["UnpromotedMutatorOnRealLedgerError"] | components["schemas"]["LedgerUnavailableError"] | components["schemas"]["WsConfigInvalidError"] | components["schemas"]["NewerWorkspaceError"] | components["schemas"]["RecoveryBlockedError"] | components["schemas"]["AppConfigInvalidError"] | components["schemas"]["NewerAppStateError"] | components["schemas"]["AppConfigUnreadableError"] | components["schemas"]["WorkspaceNotOpenedError"] | components["schemas"]["OpenUnderWayError"] | components["schemas"]["SwitchBrokenError"] | components["schemas"]["ConfirmationChangedError"] | components["schemas"]["CallerNotAllowedError"] | components["schemas"]["RequestTooLargeError"] | components["schemas"]["CursorStaleError"] | components["schemas"]["CursorMismatchError"] | components["schemas"]["QueryRefusedError"] | components["schemas"]["OperationUnknownError"] | components["schemas"]["AgentAccessOffError"] | components["schemas"]["AgentApplyNotYetError"] | components["schemas"]["AgentSwitchNotSavedError"] | components["schemas"]["BusyError"] | components["schemas"]["InternalError"];
+            error: components["schemas"]["ValidationFailedError"] | components["schemas"]["RouteNotFoundError"] | components["schemas"]["WorkspaceUnknownError"] | components["schemas"]["WorkspaceNotOpenError"] | components["schemas"]["WorkspaceNotReadyError"] | components["schemas"]["MirrorUnavailableError"] | components["schemas"]["MirrorNotUpdatedError"] | components["schemas"]["EngineQueueFullError"] | components["schemas"]["JobCancelledError"] | components["schemas"]["EngineStoppedError"] | components["schemas"]["EngineUnavailableError"] | components["schemas"]["ChangeOutcomeUnknownError"] | components["schemas"]["LedgerExternallyChangedError"] | components["schemas"]["LedgerChangingError"] | components["schemas"]["WritesPausedError"] | components["schemas"]["ChangeNotSavedError"] | components["schemas"]["AckRequiredError"] | components["schemas"]["AccountUnknownError"] | components["schemas"]["AckUnexpectedError"] | components["schemas"]["WriteRefusedUnintendedChangeError"] | components["schemas"]["WriteRefusedCheckFailedError"] | components["schemas"]["EncryptedFileNotEditableError"] | components["schemas"]["LedgerFileTooLargeError"] | components["schemas"]["PlanExpiredError"] | components["schemas"]["PlanUnknownError"] | components["schemas"]["PlanAlreadyConfirmedError"] | components["schemas"]["PreviewStaleError"] | components["schemas"]["TrailUnavailableError"] | components["schemas"]["ChangeNotFoundError"] | components["schemas"]["TrailUnreadableError"] | components["schemas"]["TrailRecordsDamagedError"] | components["schemas"]["TrailSetAsideFailedError"] | components["schemas"]["TrailRecordUnreadableError"] | components["schemas"]["ChangeNotAppliedError"] | components["schemas"]["ChangeNotSettledError"] | components["schemas"]["ChangeRecordedByNewerError"] | components["schemas"]["ChangeIsAnUndoError"] | components["schemas"]["ChangeAlreadyUndoneError"] | components["schemas"]["ChangeTouchedLaterError"] | components["schemas"]["ChangeTouchedLaterUndoneError"] | components["schemas"]["ChangeChangedOutsideError"] | components["schemas"]["UndoOrderUnknownError"] | components["schemas"]["UnpromotedMutatorOnRealLedgerError"] | components["schemas"]["LedgerUnavailableError"] | components["schemas"]["WsConfigInvalidError"] | components["schemas"]["NewerWorkspaceError"] | components["schemas"]["RecoveryBlockedError"] | components["schemas"]["AppConfigInvalidError"] | components["schemas"]["NewerAppStateError"] | components["schemas"]["AppConfigUnreadableError"] | components["schemas"]["WorkspaceNotOpenedError"] | components["schemas"]["OpenUnderWayError"] | components["schemas"]["SwitchBrokenError"] | components["schemas"]["ConfirmationChangedError"] | components["schemas"]["CallerNotAllowedError"] | components["schemas"]["RequestTooLargeError"] | components["schemas"]["CursorStaleError"] | components["schemas"]["CursorMismatchError"] | components["schemas"]["QueryRefusedError"] | components["schemas"]["OperationUnknownError"] | components["schemas"]["AgentAccessOffError"] | components["schemas"]["AgentApplyNotYetError"] | components["schemas"]["AgentSwitchNotSavedError"] | components["schemas"]["BusyError"] | components["schemas"]["InternalError"];
             meta: components["schemas"]["Meta"];
         };
         /**
@@ -2865,8 +3140,8 @@ export interface components {
         /**
          * ProposalEntry
          * @description One entry the plan adds, changes or removes (the module's docstring). Example: adding a 45.00 USD dinner paid by
-         *     card is `{change: added, date: 2026-12-03, flag: *, payee: "Corner Bistro", narration: "Dinner", postings:
-         *     [Expenses:Food 45.00 USD, Liabilities:Card -45.00 USD], old: null}`.
+         *     card is `{change: added, flag: *, payee: "Corner Bistro", narration: "Dinner", postings: [Expenses:Food 45.00 USD,
+         *     Liabilities:Card -45.00 USD], old: null, date: 2026-12-03}`.
          */
         ProposalEntry: {
             /**
@@ -2903,6 +3178,17 @@ export interface components {
             tags: (string & {
                 readonly __ftBrand: 'UntrustedText';
             })[];
+        };
+        /**
+         * ProposeUndo
+         * @description The change to undo, by the id `changes.apply` answered, and why (the caller's words, untrusted: bound into the
+         *     plan's hash and kept in the activity trail, never sent to the engine).
+         */
+        ProposeUndo: {
+            /** Change Id */
+            change_id: string;
+            /** Reason */
+            reason?: string | null;
         };
         /**
          * QueryRefusedDetails
@@ -3733,6 +4019,97 @@ export interface components {
             /** Tolerance */
             tolerance: string & {
                 readonly __ftBrand: 'Money';
+            };
+        };
+        /**
+         * UndoFileDetails
+         * @description The ledger file an undo cannot be planned in (S0267: the engine's `changed_outside`, `file_missing` or
+         *     `order_unknown`), when the engine names one.
+         */
+        UndoFileDetails: {
+            /** Path */
+            path: string | null;
+        };
+        /** UndoOrderUnknownError */
+        UndoOrderUnknownError: {
+            /**
+             * Class
+             * @constant
+             */
+            class: "conflict";
+            /**
+             * @description discriminator enum property added by openapi-typescript
+             * @enum {string}
+             */
+            code: "UNDO_ORDER_UNKNOWN";
+            /** Correlation Id */
+            correlation_id: string;
+            /** Data Safe */
+            data_safe: boolean;
+            details: components["schemas"]["UndoFileDetails"];
+            /** Issues */
+            issues: components["schemas"]["Issue"][];
+            /** Message */
+            message: string;
+            /** Next Step */
+            next_step: string;
+            /** Retry After Ms */
+            retry_after_ms: number | null;
+            /** Retryable */
+            retryable: boolean;
+        };
+        /**
+         * UndoProposal
+         * @description A kept undo plan (`app.ops.proposal.Proposal`) and the change it undoes.
+         */
+        UndoProposal: {
+            /** Ack Required */
+            ack_required: boolean;
+            /** Breaks Reconciled */
+            breaks_reconciled: components["schemas"]["BrokenBalanceItem"][];
+            /** Diff */
+            diff: components["schemas"]["FileDiff"][];
+            /** Entries */
+            entries: components["schemas"]["ProposalEntry"][] | null;
+            /**
+             * Expires At
+             * Format: date-time
+             */
+            expires_at: string;
+            /** Net Effect */
+            net_effect: components["schemas"]["NetEffect"][];
+            /** New Errors */
+            new_errors: components["schemas"]["NewLedgerError"][];
+            /** Plan Id */
+            plan_id: string;
+            /** Preview Hash */
+            preview_hash: string;
+            /** Summary */
+            summary: string;
+            undoing: components["schemas"]["Undoing"];
+            /** Warnings */
+            warnings: (string & {
+                readonly __ftBrand: 'UntrustedText';
+            })[];
+        };
+        /**
+         * Undoing
+         * @description The change the plan undoes: its id, when it was saved, who proposed and applied it, and its summary as its
+         *     record holds it (untrusted).
+         */
+        Undoing: {
+            applier: components["schemas"]["Party"];
+            /**
+             * At
+             * Format: date-time
+             */
+            at: string;
+            /** Change Id */
+            change_id: string;
+            proposer: components["schemas"]["Party"];
+            /** Summary */
+            summary: string & {
+                readonly __ftBrand: 'UntrustedText';
             };
         };
         /**
@@ -4691,6 +5068,41 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["Envelope_MarkedReviewed_"];
+                };
+            };
+            /** @description An error, in the envelope (ARCHITECTURE.md §6). */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+        };
+    };
+    changes_propose_undo: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                ws: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ProposeUndo"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Envelope_UndoProposal_"];
                 };
             };
             /** @description An error, in the envelope (ARCHITECTURE.md §6). */

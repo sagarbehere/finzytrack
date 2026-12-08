@@ -32,6 +32,14 @@ write-safety contract's steps 1-3 and writes nothing. Its answer becomes the job
   - the engine's refusal of an answer longer than the protocol's line guard (`engine.result_too_large`, S0120: a
     file of about 240 MiB or more, whose new text the answer carries) is `LEDGER_FILE_TOO_LARGE`: nothing was
     written, and the engine did not stop (it is retired as after any preview);
+  - an undo's refusals (S0267, W2c; protocol v5; only `data.undo` makes them): `touched_later` is
+    `CHANGE_TOUCHED_LATER {later}` (the later changes the engine names, in the trail's order); `changed_outside` is
+    `CHANGE_CHANGED_OUTSIDE {path}` (a break of the hash chain: an edit outside Finzytrack since), and so is
+    `data.undo`'s `file_missing` (a file of the change no longer in the ledger: an outside edit too); `order_unknown`
+    is `UNDO_ORDER_UNKNOWN {path}` (a tie, ADR-0074). **`data.undo`'s `bad_request` is `INTERNAL`**: its request is
+    ours, built from the trail's records, never the caller's input, so `VALIDATION_FAILED`'s words would blame the
+    caller (`txn.add` keeps `VALIDATION_FAILED`). An answer carries `later` exactly when it is a `touched_later`
+    refusal (`_holds_together`), so "undo it first" never names nothing;
   - any other engine refusal, an answer that cannot be decoded or does not hold together: `INTERNAL`, never a plan.
 An engine death ends the job as any waited-for read's (§5.3: `ENGINE_STOPPED`, from the scheduler); a Cancel ends it
 with nothing to undo (§4).
@@ -60,9 +68,11 @@ from app.platform.engine_jobs.rebuild import QueueRebuild, RebuildTarget, rebuil
 from app.platform.engine_jobs.scheduler import EngineJobs, Failed, JobContext, JobTicket, Work, WorkResult
 from app.platform.engine_protocol import Violation, decode_preview
 from app.platform.errors import (
+    ChangeTouchedLaterDetails,
     ContractStepDetails,
     EncryptedFileDetails,
     ErrorCode,
+    UndoFileDetails,
     WorkspaceNotReadyDetails,
     WritesPausedDetails,
     error,
@@ -82,6 +92,12 @@ BAD_REQUEST_TEXT: Final = (
     "Beancount would not read this as the change asked for. Check the account and commodity names (no invisible "
     "characters), the amounts and the texts."
 )
+UNDO: Final = "data.undo"
+"""The undo's mutator (S0267): its `bad_request` and `file_missing` are mapped as its own (the module's docstring)."""
+TOUCHED_LATER: Final = ("plan", "touched_later")
+CHANGED_OUTSIDE: Final = ("plan", "changed_outside")
+ORDER_UNKNOWN: Final = ("plan", "order_unknown")
+FILE_MISSING: Final = ("plan", "file_missing")
 HINTED: Final[frozenset[str]] = frozenset({"not_fresh"})
 """The `stale` reasons that may carry a hint and queue the rebuild (BL-0255, S0118 round 1): a generation of this
 ledger that no longer describes the disk; it carries one only when its stamp is this ledger's and can be read."""
@@ -167,6 +183,8 @@ def _holds_together(a: PreviewAnswer) -> bool:
         return False
     if not prepared and (a.net_effect or a.entries is not None):
         return False
+    if bool(a.later) != ((a.step, a.reason) == TOUCHED_LATER):  # S0267: `later` only on, and always on, `touched_later`
+        return False
     if any(
         e.balance is not None and (e.type != "BalanceError" or e.account is None or e.date is None)
         for e in a.new_errors
@@ -179,11 +197,20 @@ def _not_prepared(code: ErrorCode, details: object | None = None) -> NotPrepared
     return NotPrepared(error(code, details))
 
 
-def refusal_of(a: PreviewAnswer) -> NotPrepared:
-    """A refused answer (`_holds_together`: its step and reason are set) as the contract's code (the docstring)."""
+def refusal_of(a: PreviewAnswer, mutator: str) -> NotPrepared:
+    """A refused answer (`_holds_together`: its step and reason are set) of `mutator`'s request as the contract's code
+    (the docstring)."""
     step, reason = a.step, a.reason
     assert step is not None  # noqa: S101 (`_holds_together`)
     assert reason is not None  # noqa: S101 (`_holds_together`)
+    if (step, reason) == TOUCHED_LATER:
+        return _not_prepared(ErrorCode.CHANGE_TOUCHED_LATER, ChangeTouchedLaterDetails(a.later))
+    if (step, reason) == CHANGED_OUTSIDE or (mutator == UNDO and (step, reason) == FILE_MISSING):
+        return _not_prepared(ErrorCode.CHANGE_CHANGED_OUTSIDE, UndoFileDetails(a.path))
+    if (step, reason) == ORDER_UNKNOWN:
+        return _not_prepared(ErrorCode.UNDO_ORDER_UNKNOWN, UndoFileDetails(a.path))
+    if mutator == UNDO and (step, reason) == BAD_REQUEST:
+        return _not_prepared(ErrorCode.INTERNAL)
     if (step, reason) in ENCRYPTED:
         return _not_prepared(ErrorCode.ENCRYPTED_FILE_NOT_EDITABLE, EncryptedFileDetails(a.path))
     if (step, reason) == BAD_REQUEST:
@@ -214,7 +241,7 @@ def run_preview(
                 assert a.fingerprint is not None  # noqa: S101 (`_holds_together`)
                 return Prepared(a.files, a.fingerprint, a.new_errors, a.errors, tries, a.net_effect, a.entries)
             case "refused":
-                return refusal_of(a)
+                return refusal_of(a, order.mutator)
             case "stale":
                 if a.fingerprint is not None and queue_rebuild is not None:  # `HINTED` (`_holds_together`)
                     t = target

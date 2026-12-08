@@ -103,6 +103,8 @@ from typing import Annotated, Any, Final, Literal, Self, cast, override
 from pydantic import AfterValidator, AwareDatetime, BaseModel, Field, StrictBool, model_validator
 
 from app.changes import activity
+from app.changes.party import Party, party_of
+from app.changes.undo import PROPOSE_UNDO
 from app.changes.undone import Refused, Undone, refused_of, undone_of
 from app.domain.accounts import Sense, sense_of
 from app.domain.errors import DomainError
@@ -114,7 +116,6 @@ from app.ops.paging import MAX_CURSOR_CHARS, Cursor, Page, PageInput, decode_cur
 from app.ops.proposal import FileDiff
 from app.platform.engine import PreviewPosting
 from app.platform.errors import ErrorCode, error
-from app.platform.plans import PlanCaller
 from app.platform.trail import CHANGE_ID_PATTERN, OLD_FIELDS, OldValues, PendingRecord, RecordedDiff, TrailEntry
 from app.workspaces.applies import ChangeStatus, Listed, Summary
 
@@ -198,15 +199,6 @@ class GetChange(BaseModel, frozen=True, extra="forbid"):
 
     change_id: str = Field(pattern=CHANGE_ID_PATTERN)
     entry_offset: int = Field(default=0, ge=0, le=MAX_ENTRY_OFFSET)
-
-
-class Party(BaseModel, frozen=True, extra="forbid"):
-    """Who proposed or applied a change: the window, an outside agent or the assistant, with its name as it claimed it
-    and its conversation, if any."""
-
-    kind: Literal["window", "agent", "assistant"]
-    client: Untrusted | None
-    conversation: Untrusted | None
 
 
 class RecordedPosting(BaseModel, frozen=True, extra="forbid"):
@@ -354,10 +346,6 @@ class ChangeAnswer(BaseModel, frozen=True, extra="forbid"):
     so a change's page needs no list read to tell it."""
 
 
-def _party(c: PlanCaller) -> Party:
-    return Party(kind=c.kind, client=c.client, conversation=c.conversation)
-
-
 def _posting(p: PreviewPosting) -> RecordedPosting:
     return RecordedPosting(account=p.account, amount=p.amount, commodity=p.commodity)
 
@@ -439,8 +427,8 @@ def record_of(r: PendingRecord, entry_offset: int = 0, *, capped: bool = False) 
     diff = None if r.diff is None else diff_of(r.diff, capped=capped)
     return ChangeRecord(
         at=r.at,
-        proposer=_party(r.proposer),
-        applier=_party(r.applier),
+        proposer=party_of(r.proposer),
+        applier=party_of(r.applier),
         reason=r.reason,
         summary=r.summary,
         op=r.op,
@@ -682,8 +670,8 @@ def _listed(c: Listed, s: Summary, undone: Undone) -> ListedChange:
         change_id=c.change_id,
         status=c.status,
         code=c.code,
-        proposer=_party(s.proposer),
-        applier=_party(s.applier),
+        proposer=party_of(s.proposer),
+        applier=party_of(s.applier),
         reason=s.reason,
         summary=s.summary,
         net_effect=[
@@ -978,4 +966,4 @@ MARK_REVIEWED: Final[Op[Any, Any]] = Op(
     agents=False,
 )
 
-OPERATIONS: Final[tuple[Op[Any, Any], ...]] = (APPLY, GET, LIST, SET_ASIDE, MARK_REVIEWED)
+OPERATIONS: Final[tuple[Op[Any, Any], ...]] = (APPLY, GET, LIST, SET_ASIDE, MARK_REVIEWED, PROPOSE_UNDO)

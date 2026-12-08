@@ -65,6 +65,7 @@ that leads to no other folder); the copy job must never record a folder that hol
 
 from __future__ import annotations
 
+import dataclasses
 import hashlib
 import os
 import posixpath
@@ -334,15 +335,11 @@ def submit_preview(
             files=files,
             new_error_keys=tuple(e.key for e in prepared.new_errors),
             made_at=services.clock.now(),
-            binding=Binding(
-                binding.op,
-                binding.proposer,
-                binding.reason,
-                binding.summary,
-                prepared.net_effect,  # the engine's: never the caller's
-                prepared.entries,
-                binding.source_files,
-                breaks,
+            binding=dataclasses.replace(
+                binding,
+                net_effect=prepared.net_effect,  # the engine's: never the caller's
+                entries=prepared.entries,
+                breaks_reconciled=breaks,
             ),
             new_errors=prepared.new_errors,
             account_kinds=kept_kinds,

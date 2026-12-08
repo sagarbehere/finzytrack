@@ -175,6 +175,7 @@ __all__ = [
     "Phase",
     "Status",
     "Summary",
+    "UndoScan",
     "WorkspaceApplies",
     "change_link",
     "listed_of",
@@ -281,6 +282,19 @@ class Listed:
     marker: bool | None
     summary: Summary | Newer
     newer: bool = False
+
+
+@dataclass(frozen=True, slots=True)
+class UndoScan:
+    """`changes.propose_undo`'s one read of the trail (S0267, BL-0464's rule: the status and the refusal from one
+    read): every change as the list reads it (`listed`), and the recorded files with their splices (`files`, by change
+    id) of the change asked for (all its files) and of every change after it in the trail's order that names one of
+    `paths` (only those files). `paths` are the files the change's record named when it was first read, to choose what
+    to keep; the operation checks the scan's record names the same (records are written once)."""
+
+    listed: tuple[Listed, ...]
+    files: dict[str, tuple[RecordedFile, ...]]
+    paths: frozenset[str]
 
 
 def summary_of(r: PendingRecord, entry: str | None = None) -> Summary:
@@ -579,6 +593,37 @@ class WorkspaceApplies:
         if any(isinstance(row, Unreadable) for row in scanned):
             return error(ErrorCode.TRAIL_RECORDS_DAMAGED)  # the owner's "Fail closed" (S0240 round 2)
         return tuple(row for row in scanned if isinstance(row, Listed))
+
+    def undo_scan(self, key: str, change_id: str) -> UndoScan | DomainError:
+        """`changes.propose_undo`'s read (`UndoScan`): the list's scan, failing closed as the list does
+        (`TRAIL_UNREADABLE`, `TRAIL_RECORDS_DAMAGED`), keeping beside each change the files an undo of `change_id`
+        needs. The change's own record is read first for its files and place, so only the records after it that name
+        its files are held (bounded by the trail's bound). Blocking file reads: a worker thread."""
+        memory = self.memory
+        first = self.trail.read(key, change_id).pending
+        own = first if isinstance(first, PendingRecord) else None
+        paths: frozenset[str] = frozenset() if own is None else frozenset(f.path for f in own.files)
+        place = (0, "") if own is None else (own.seq, change_id)
+
+        def keep(c: ScannedChange) -> tuple[Listed | Unreadable | None, tuple[RecordedFile, ...]]:
+            row = listed_of(c, memory.get(key, c.change_id))
+            p = c.pending
+            if not isinstance(row, Listed) or not isinstance(p, PendingRecord):
+                return row, ()
+            if c.change_id == change_id:
+                return row, p.files
+            if (p.seq, c.change_id) <= place:
+                return row, ()
+            return row, tuple(f for f in p.files if f.path in paths)
+
+        scanned = self.trail.scan(key, keep)
+        if isinstance(scanned, Unreadable) or any(is_passing(row) for row, _ in scanned):
+            return error(ErrorCode.TRAIL_UNREADABLE)
+        if any(isinstance(row, Unreadable) for row, _ in scanned):
+            return error(ErrorCode.TRAIL_RECORDS_DAMAGED)
+        rows = tuple((row, files) for row, files in scanned if isinstance(row, Listed))
+        kept = {row.change_id: files for row, files in rows if files}
+        return UndoScan(tuple(row for row, _ in rows), kept, paths)
 
     def set_aside(self, key: str) -> int | DomainError:
         """`changes.set_aside_damaged`: move the damaged records out of the trail (the module's docstring) and answer

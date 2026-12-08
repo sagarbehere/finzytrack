@@ -32,7 +32,7 @@ from app.platform.errors import ErrorCode, error
 from app.platform.plans import BrokenBalance, PlanCaller
 from app.platform.trail import AckedError, OldValues, PendingRecord, RecordedDiff, ReviewMarks, TrailEntry
 from app.platform.trail import decode_pending as decode
-from app.workspaces.applies import Applied, ChangeStatus, Listed, summary_of
+from app.workspaces.applies import Applied, ChangeStatus, Listed, UndoScan, summary_of
 from app.workspaces.containers import WorkspaceContainer
 from app.workspaces.open_record import OpenedLedger
 from tests.api.support import body, client, create_app
@@ -77,6 +77,9 @@ class FakeApplies:
         """S0261: `changes.get` reads the trail's changes for the "undone" rule (the list's: `test_list_operation`)."""
         self.scanned.append((key, entry))
         return self.rows
+
+    def undo_scan(self, key: str, change_id: str) -> UndoScan | DomainError:  # pragma: no cover (S0267's file)
+        raise AssertionError
 
     def set_aside(self, key: str) -> int | DomainError:  # pragma: no cover (`test_set_aside_operation.py`)
         raise AssertionError
