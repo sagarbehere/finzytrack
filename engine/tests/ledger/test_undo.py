@@ -1341,6 +1341,7 @@ def model_change(lg: Ledger, rnd: random.Random, n: int, near: dict[str, int]) -
             t, p = rnd.choice(plain)
             new = "Expenses:Food" if p.account == "Assets:Cash" else "Assets:Cash"
             target_ = se.Target(lg.path(name), int(t.meta["lineno"]), t.date, "txn")
+            assert p.meta is not None
             return lg.edit(n, [pr.TokenReq(target_, int(str(p.meta["lineno"])), p.account, new)])
     name = rnd.choice(MODEL_FILES)
     return lg.edit(n, [pr.InsertReq(rnd.choice(NEIGHBOURS), lg.path(name))])
@@ -1368,7 +1369,7 @@ def test_model_two_files_every_undo_is_exact_or_refused(
     oracle = {lg.path(name): Tagged(lg.text(name)) for name in MODEL_FILES}
     ids: list[str] = []
     undoes: dict[str, str] = {}
-    near = dict.fromkeys(MODEL_FILES, 0)
+    near: dict[str, int] = dict.fromkeys(MODEL_FILES, 0)
     for n in range(1, count + 1):
         open_ = [c for c in ids if c not in undoes.values()]
         if open_ and rnd.random() < 0.45:
