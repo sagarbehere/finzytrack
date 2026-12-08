@@ -108,7 +108,7 @@ describe('[CAP-AI-PROPOSALS] an agent’s change (board 2)', () => {
     expect(t).toContain('AI can make mistakes — review output carefully.')
     expect(t).toContain('Breaks a reconciled balance.')
     expect(t).toContain(
-      'Liabilities:Card on 2026-12-01: statement −1,240.00 (the ledger matched it); after this change −1,340.35, off by −100.35 EUR. The ledger now says you owe 100.35 more than the statement.',
+      'Liabilities:Card on 2026-12-01: statement −1,240.00 (the ledger matched it); after this change −1,340.35, off by −100.35 EUR. The ledger now says you owe 100.35 EUR more than the statement.',
     )
     expect(t).toContain('Saved with 1 warning accepted.')
     expect(t).toContain('BalanceError: Balance failed for Liabilities:Card (Liabilities:Card, 2026-12-01)')
@@ -121,7 +121,9 @@ describe('[CAP-AI-PROPOSALS] an agent’s change (board 2)', () => {
       'Assets:Cash −1.00 EUR',
       '1 more',
     ])
-    expect(t).toContain('+ means the balance goes up, − means it goes down. On a card or a loan, − means you owe more.')
+    expect(t).toContain(
+      '+ means the balance goes up, − means it goes down. On a card or a loan, − means you owe more. On income, − means you earned more.',
+    )
     expect(w.findAll('[role="tab"]').map((x) => x.text())).toEqual(['Transactions (3)', 'File diff (1 file)'])
     expect(t).toContain('Market Hall')
     expect(t).toContain('Files: main.beancount')
@@ -177,11 +179,12 @@ describe('[CAP-ACT-REVIEWED] Looks right and Next not reviewed on the page', () 
     )
   })
 
-  it('with the list unread, ⌥R sends nothing and says why', async () => {
-    const { w, server } = await open(`/w/${WS}/activity/c0`, { state: 'unreadable' })
-    await altKey(w, 'KeyR')
-    expect(server.reads.filter((r) => r.path === 'changes.mark_reviewed')).toHaveLength(0)
+  it('with the list unread, ⌥N says why; Looks right still stands on the change’s own mark', async () => {
+    const { w, router } = await open(`/w/${WS}/activity/c0`, { state: 'unreadable' })
+    expect(w.findAll('button').some((b) => b.attributes('aria-label') === 'Looks right')).toBe(true)
+    await altKey(w, 'KeyN')
     expect(toastEntries.value.map((e) => e.title)).toContain('Try again first: the list may be out of date.')
+    expect(router.currentRoute.value.path).toBe(`/w/${WS}/activity/c0`)
   })
 })
 
@@ -346,5 +349,218 @@ describe('files changed outside Finzytrack after the change', () => {
     const other = await open(`/w/${WS}/activity/c0`)
     expect(text(other.w)).toContain('Files: main.beancount')
     expect(text(other.w)).not.toContain('changed outside Finzytrack since')
+  })
+})
+
+/** A server whose answers are rewritten (fix round 1: the verifier's repros): `get` edits `changes.get`'s data, `list`
+ * edits `changes.list`'s. */
+function rewriting(
+  server: ActivityServer,
+  edit: { get?: (d: Record<string, unknown>) => void; list?: (d: Record<string, unknown>, url: URL) => void },
+): ActivityServer {
+  const respond = async (input: Request): Promise<Response> => {
+    const r = await (server.respond as unknown as (i: Request) => Promise<Response>)(input)
+    const url = new URL(input.url)
+    const which = url.pathname.endsWith('changes.get')
+      ? edit.get
+      : url.pathname.endsWith('changes.list')
+        ? edit.list
+        : undefined
+    if (which === undefined || r.status !== 200) return r
+    const body = (await r.json()) as { data: Record<string, unknown> }
+    if (edit.get === which) edit.get(body.data)
+    else edit.list?.(body.data, url)
+    return new Response(JSON.stringify(body), { status: 200, headers: { 'Content-Type': 'application/json' } })
+  }
+  return { ...server, respond: respond as unknown as typeof globalThis.fetch }
+}
+
+describe('[INV-22] fix round 1: the verifier’s findings', () => {
+  it('V1: a change not saved shows no broken balance (it broke nothing the ledger holds)', async () => {
+    const server = rewriting(createActivityServer({ count: 12 }), {
+      get: (d) => {
+        if (d['change_id'] === 'c0') {
+          d['status'] = 'not_applied'
+          d['code'] = 'LEDGER_EXTERNALLY_CHANGED'
+        }
+      },
+    })
+    const { w } = await openWith(server, `/w/${WS}/activity/c0`)
+    const t = text(w)
+    expect(field(w, 'Status')).toContain('Not saved')
+    expect(t).not.toContain('reconciled balance')
+    expect(t).not.toContain('off by −100.35 EUR')
+    expect(t).not.toContain('The ledger now says you owe')
+    expect(t).toContain('1 warning accepted for this change.')
+  })
+
+  it('V1b: Cannot tell: the strip is conditional and says nothing about the ledger now', async () => {
+    const server = rewriting(createActivityServer({ count: 12 }), {
+      get: (d) => {
+        if (d['change_id'] === 'c0') d['status'] = 'unknown'
+      },
+    })
+    const { w } = await openWith(server, `/w/${WS}/activity/c0`)
+    const t = text(w)
+    expect(t).toContain('If this change was saved, it breaks a reconciled balance.')
+    expect(t).toContain('after this change −1,340.35, off by −100.35 EUR.')
+    expect(t).not.toContain('The ledger now says you owe')
+    expect(t).not.toContain('Saved with')
+  })
+
+  it('V2: a change the list read does not hold keeps its own mark ("Not reviewed", Looks right)', async () => {
+    const server = rewriting(createActivityServer({ count: 12 }), {
+      list: (d) => {
+        d['items'] = (d['items'] as { change: { change_id: string } | null }[]).filter(
+          (r) => r.change?.change_id !== 'c0',
+        )
+      },
+    })
+    const { w } = await openWith(server, `/w/${WS}/activity/c0`)
+    expect(field(w, 'Status')).toBe('Saved Not reviewed')
+    expect(w.findAll('button').some((b) => b.attributes('aria-label') === 'Looks right')).toBe(true)
+  })
+
+  it('V2: ⌥N finding none in a list that holds only the newest changes says so, never "none"', async () => {
+    const server = rewriting(createActivityServer({ count: 12 }), {
+      list: (d) => {
+        d['items'] = (d['items'] as { change: { change_id: string } | null }[]).filter(
+          (r) => r.change?.change_id === 'c0' || r.change?.change_id === 'c1',
+        )
+        d['next_cursor'] = '1.2'
+      },
+    })
+    const { w } = await openWith(server, `/w/${WS}/activity/c0`)
+    await altKey(w, 'KeyN')
+    const titles = toastEntries.value.map((e) => e.title)
+    expect(titles).toContain('No other change among the newest ones needs a review. Open Activity for older changes.')
+    expect(titles).not.toContain('No other change needs a review.')
+  })
+
+  it('V3: a record by a newer Finzytrack: no Looks right, and ⌥R sends nothing', async () => {
+    const { w, server } = await open(`/w/${WS}/activity/${NEWER_ID}`)
+    expect(w.findAll('button').some((b) => b.attributes('aria-label') === 'Looks right')).toBe(false)
+    await altKey(w, 'KeyR')
+    expect(server.reads.filter((r) => r.path === 'changes.mark_reviewed')).toHaveLength(0)
+  })
+
+  it('V3: a reviewed change: ⌥R sends nothing', async () => {
+    const { w, server } = await open(`/w/${WS}/activity/c1`)
+    await altKey(w, 'KeyR')
+    expect(server.reads.filter((r) => r.path === 'changes.mark_reviewed')).toHaveLength(0)
+  })
+
+  it('V4: an entry filter with a period that finds nothing is the filters’, with Clear filters', async () => {
+    const server = rewriting(createActivityServer({ count: 12 }), {
+      list: (d, url) => {
+        if (url.searchParams.has('since')) {
+          d['items'] = []
+          d['total'] = 0
+        }
+      },
+    })
+    const { w, router } = await openWith(server, `/w/${WS}/activity?entry=${entryDigest(0, 1)}&period=lastYear`)
+    expect(router.currentRoute.value.path).toBe(`/w/${WS}/activity`)
+    const t = text(w)
+    expect(t).not.toContain('No change in Activity wrote this transaction as it is now.')
+    expect(t).toContain('No changes match these filters.')
+  })
+
+  it('V4: the "no change wrote it" state offers Clear filters', async () => {
+    const { w, router } = await open(`/w/${WS}/activity?entry=${'f'.repeat(64)}`)
+    await w
+      .findAll('button')
+      .find((b) => b.text() === 'Clear filters')
+      ?.trigger('click')
+    await settle()
+    await new Promise((r) => setTimeout(r, 200))
+    await settle()
+    expect(router.currentRoute.value.query).toEqual({})
+  })
+
+  it('V6: ⌥N before the list has answered says it is still reading, never "none"', async () => {
+    const server0 = createActivityServer({ count: 12 })
+    let release: () => void = () => undefined
+    const gate = new Promise<void>((r) => {
+      release = r
+    })
+    const respond0 = server0.respond as unknown as (i: Request) => Promise<Response>
+    const server = {
+      ...server0,
+      respond: (async (input: Request) => {
+        if (new URL(input.url).pathname.endsWith('changes.list')) await gate
+        return respond0(input)
+      }) as unknown as typeof globalThis.fetch,
+    }
+    const { w, router } = await openWith(server, `/w/${WS}/activity/c0`)
+    await altKey(w, 'KeyN')
+    const titles = toastEntries.value.map((e) => e.title)
+    release()
+    await settle()
+    expect(titles).toContain('Still reading the activity list. Try again in a moment.')
+    expect(titles).not.toContain('No other change needs a review.')
+    expect(router.currentRoute.value.path).toBe(`/w/${WS}/activity/c0`)
+  })
+})
+
+describe('[INV-09] fix round 1: the missing tests (T1)', () => {
+  it('a reason and a payee that hold markup are drawn as text; 1,000 entries are one virtualized table', async () => {
+    const server = rewriting(createActivityServer({ count: 12 }), {
+      get: (d) => {
+        if (d['change_id'] !== 'c0') return
+        const change = d['change'] as Record<string, unknown>
+        const [e0] = change['entries'] as Record<string, unknown>[]
+        change['reason'] = '<img src=x onerror="window.__pwned=1"><b>bold</b>'
+        change['entries'] = Array.from({ length: 1000 }, (_, i) => ({
+          ...e0,
+          payee: i === 0 ? '<b>Market</b>' : `P${String(i)}`,
+          key_digest: String(i).padStart(64, '0'),
+        }))
+        change['entries_total'] = 1000
+      },
+    })
+    const { w } = await openWith(server, `/w/${WS}/activity/c0`)
+    expect(w.find('blockquote').text()).toBe('<img src=x onerror="window.__pwned=1"><b>bold</b>')
+    expect(w.find('blockquote b').exists()).toBe(false)
+    expect(text(w)).toContain('<b>Market</b>')
+    expect((window as unknown as { __pwned?: unknown }).__pwned).toBeUndefined()
+    expect(w.findAll('[role="tab"]').map((x) => x.text())).toContain('Transactions (1,000)')
+    expect(w.findAll('[role="grid"][aria-label="Transactions in this change"] tbody').length).toBeLessThan(200)
+  })
+
+  it('the list’s ⋯ menu: Show transactions opens the change’s dates; Copy link copies its address', async () => {
+    const { w, router, copied } = await open(`/w/${WS}/activity`)
+    const openMenu = async () => {
+      const cell = w.find('tbody[id$="-b-c0"] [role="gridcell"]')
+      ;(cell.element as HTMLElement).focus()
+      await cell.trigger('focus')
+      await w.find('[role="gridcell"][tabindex="0"]').trigger('keydown', { key: '.' })
+      await settle()
+    }
+    const item = (label: string) =>
+      [...document.querySelectorAll<HTMLElement>('[role="menuitem"]')].find((e) =>
+        e.textContent.trim().startsWith(label),
+      )
+    await openMenu()
+    item('Copy link')?.click()
+    await settle()
+    expect(copied[0]).toMatch(new RegExp(`/w/${WS}/activity/c0$`))
+    await openMenu()
+    item('Show transactions')?.click()
+    await settle()
+    expect(router.currentRoute.value.path).toBe(`/w/${WS}/transactions`)
+    expect(router.currentRoute.value.query).toMatchObject({ dateFrom: '2026-11-28', dateTo: '2026-11-30' })
+  })
+
+  it('‹ Activity by a click goes back to the list it came from', async () => {
+    const { w, router } = await open(`/w/${WS}/activity`)
+    await router.push(`/w/${WS}/activity/c0`)
+    await settle()
+    await w
+      .findAll('button')
+      .find((b) => b.text() === '‹ Activity')
+      ?.trigger('click')
+    await settle()
+    expect(router.currentRoute.value.path).toBe(`/w/${WS}/activity`)
   })
 })

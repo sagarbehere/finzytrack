@@ -334,8 +334,12 @@ watch(
 const opened = shallowRef<ReadonlySet<string>>(new Set())
 const cache: BlockCache = new WeakMap()
 const blocks = computed(() => activityBlocks(rows.value, zone, opened.value, cache))
-/** A filter other than the entry (and the period) is on, so "no change wrote it" would not be the whole truth. */
-const narrowedBeyondEntry = computed(() => narrowed({ ...filters.applied.value, entry: undefined }))
+/** A filter other than the entry is on (the period included: fix round 1, verifier V4), so "no change wrote it" would
+ * not be the whole truth: the filtered empty state says so instead. */
+const narrowedBeyondEntry = computed(() => {
+  const p = filters.applied.value.period
+  return narrowed({ ...filters.applied.value, entry: undefined }) || !('preset' in p && p.preset === 'all')
+})
 const filtered = computed(() => {
   const p = filters.applied.value.period
   return narrowed(filters.applied.value) || !('preset' in p && p.preset === 'all')
@@ -489,6 +493,8 @@ function clearFilters(): void {
               v-if="filters.applied.value.entry !== undefined && !narrowedBeyondEntry"
               :title="NO_CHANGE.title"
               :body="NO_CHANGE.body"
+              action="Clear filters"
+              @action="clearFilters"
             />
             <EmptyState
               v-else-if="filtered"

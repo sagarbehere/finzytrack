@@ -218,6 +218,9 @@ class ChangeStatus:
     code: str | None
     record: PendingRecord | None
     newer: bool = False
+    marker: bool | None = False
+    """S0263 fix round 1 (verifier V2): its review marker as the trail tells it (`TrailRead.reviewed`), so
+    `changes.get` answers `reviewed` by the list's rule."""
 
 
 @dataclass(frozen=True, slots=True)
@@ -841,14 +844,15 @@ def _status_of(
 ) -> ChangeStatus | None:
     record = read.pending if isinstance(read.pending, PendingRecord) else None
     newer = is_newer(read)  # S0256: a newer outcome's status is not read, so it falls to "a record is there"
+    marker = read.reviewed
     if isinstance(read.outcome, OutcomeRecord):
-        return ChangeStatus(change_id, read.outcome.status, read.outcome.code, record, newer)
+        return ChangeStatus(change_id, read.outcome.status, read.outcome.code, record, newer, marker)
     if seen is not None and seen[0] == "ended" and seen[1] is not None:
-        return ChangeStatus(change_id, seen[1], seen[2], record, newer)
+        return ChangeStatus(change_id, seen[1], seen[2], record, newer, marker)
     if seen is not None and seen[0] == "pending":
-        return ChangeStatus(change_id, "pending", None, record, newer)
+        return ChangeStatus(change_id, "pending", None, record, newer, marker)
     if read.pending is not None or read.outcome is not None:  # a record (or one that cannot be read) is there
-        return ChangeStatus(change_id, "pending" if seen is not None else "unknown", None, record, newer)
+        return ChangeStatus(change_id, "pending" if seen is not None else "unknown", None, record, newer, marker)
     if seen is not None:
-        return ChangeStatus(change_id, "queued", None, None)
+        return ChangeStatus(change_id, "queued", None, None, marker=marker)
     return None  # neither issued here this session nor recorded: not found (never "not saved", S0238 round 1, F2)

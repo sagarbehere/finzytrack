@@ -4,7 +4,7 @@
 
 Every user-visible capability of Finzytrack, with its status: `planned`, `partial`, `built`, `cut` (absent on purpose) or `deferred` (not in v0.4.0), and what it writes: `ledger`, `config` (files that are not ledger files) or `none` (BL-0049). This page is the index; each row's full description, what changes in v0.4, where it lived in v0.3, its doc page, backlog items, ADRs, code and tests are in `design/capabilities.toml` (search for the ID). Edit the `.toml`, then run `python3 scripts/gen_capabilities.py`. Rules: `design/process/PROCESS.md` ("Project memory").
 
-**Totals:** built 10, cut 22, deferred 26, partial 18, planned 273; 349 rows; release-blocking 299; writes: config 66, ledger 94, none 189.
+**Totals:** built 10, cut 22, deferred 26, partial 19, planned 272; 349 rows; release-blocking 299; writes: config 66, ledger 94, none 189.
 
 ## Setup and workspaces
 
@@ -381,7 +381,7 @@ Every user-visible capability of Finzytrack, with its status: `planned`, `partia
 | CAP-AI-FINZYTRACK | "Finzytrack AI" provider mode (hosted proxy with a token) | change | deferred | M9 | no | config |
 | CAP-AI-DIAGNOSTICS | AI diagnostics log and endpoint | keep | planned | M9 | yes | config |
 | CAP-AI-DATA-SHARING | "What is shared with the AI" links on every AI surface, and the reference page | keep | planned | M6 | yes | none |
-| CAP-AI-PROPOSALS | One write model for everything the AI changes: propose → preview (diff) → confirm → commit → undo | new | planned | M9 | yes | ledger |
+| CAP-AI-PROPOSALS | One write model for everything the AI changes: propose → preview (diff) → confirm → commit → undo | new | partial | M9 | yes | ledger |
 | CAP-ACT-REVIEWED | Mark changes in the activity list as reviewed: one change with one key ("Looks right"), or the… | new | built | M2 | yes | config |
 | CAP-ACT-PAGE | Activity: every change Finzytrack saved, newest first, found by period, account (or a branch), who… | new | partial | M2 | yes | none |
 | CAP-ACT-SHOW-IN | Show in Activity: from a transaction, open the change that wrote it (one change opens directly… | new | partial | M2 | yes | none |

@@ -1,7 +1,9 @@
 <script setup lang="ts">
 // ChangeView (S0263, S-U2 U2-6; shared-layer §6 "ChangeView (D2)"; Part A "ChangeView", "At 400 px"; boards 2, 3, 6):
 // one change as its record holds it, top to bottom:
-// 1. **Breaks a reconciled balance** (only when it does): a warning strip, one sentence per balance (`balanceWords.ts`).
+// 1. **Breaks a reconciled balance** (only when it does): a warning strip, one sentence per balance (`balanceWords.ts`);
+//    none for a change not saved, and for one that cannot be told "If this change was saved, …" with the facts only
+//    (fix round 1, verifier V1).
 //    The account name opens its transactions (D6, a drill link).
 // 2. **Warnings accepted**: "Saved with 1 warning accepted." and each recorded error (its type, message, account and
 //    date); a record from before Finzytrack kept their text says so.
@@ -27,8 +29,10 @@ import type { ShownChange } from './types'
 
 const props = defineProps<{
   change: ShownChange
-  /** The change was saved (else the warnings were only accepted for it). */
-  saved: boolean
+  /** Whether the change was saved (fix round 1, verifier V1): only a saved change breaks a balance; one that was not
+   * saved shows no broken balance, and one that cannot be told shows the facts as conditional, with no sentence about
+   * the ledger now. The warnings were accepted for it either way. */
+  outcome: 'saved' | 'not-saved' | 'unknown'
   /** Names the table's read (its selection is bound to it): the change's id. */
   readKey: string
 }>()
@@ -36,12 +40,12 @@ const props = defineProps<{
 const TRANSACTION = { one: 'transaction', other: 'transactions' }
 const plural = (n: number, one: string, other: string) => `${formatCount(n)} ${n === 1 ? one : other}`
 
-const breaks = computed(() => props.change.breaks_reconciled ?? [])
+const breaks = computed(() => (props.outcome === 'not-saved' ? [] : (props.change.breaks_reconciled ?? [])))
 const warnings = computed(() => {
   const n = props.change.acknowledged_error_keys.length
   if (n === 0) return null
   const what = plural(n, 'warning', 'warnings')
-  return props.saved ? `Saved with ${what} accepted.` : `${what} accepted for this change.`
+  return props.outcome === 'saved' ? `Saved with ${what} accepted.` : `${what} accepted for this change.`
 })
 const blocks = computed(() => (props.change.entries === null ? [] : entryBlocks(props.change.entries)))
 const groupOf = computed(() => groupOfRow(groupCounts(props.change.entries ?? [])))
@@ -75,7 +79,13 @@ const accountLink = (account: string) => drill.to({ account: { name: account, ma
       v-if="breaks.length > 0"
       class="bg-notice-warning text-notice-warning-foreground flex flex-col gap-1 rounded-lg px-3.5 py-2.5 text-sm"
     >
-      <p class="font-semibold">Breaks a reconciled balance.</p>
+      <p class="font-semibold">
+        {{
+          props.outcome === 'saved'
+            ? 'Breaks a reconciled balance.'
+            : 'If this change was saved, it breaks a reconciled balance.'
+        }}
+      </p>
       <p v-for="b in breaks" :key="b.key" class="[overflow-wrap:anywhere]">
         <RouterLink
           :id="`ft-break-${b.key}`"
@@ -84,7 +94,7 @@ const accountLink = (account: string) => drill.to({ account: { name: account, ma
           tabindex="0"
           @click="drill.open($event, `ft-break-${b.key}`, accountLink(b.account))"
           >{{ b.account }}</RouterLink
-        >{{ breakRest(b) }}
+        >{{ breakRest(b, props.outcome === 'saved') }}
       </p>
     </div>
     <div v-if="warnings !== null" class="flex flex-col gap-1 text-sm">

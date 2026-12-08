@@ -400,12 +400,12 @@ export function createActivityServer(options: ActivityServerOptions) {
     }
     if (id === NEWER_ID)
       return json(200, {
-        data: { change_id: id, status: 'unknown', code: null, change: null, newer: true },
+        data: { change_id: id, status: 'unknown', code: null, change: null, newer: true, reviewed: false },
         meta: meta(),
       })
     if (id === UNREADABLE_ID)
       return json(200, {
-        data: { change_id: id, status: 'applied', code: null, change: null, newer: false },
+        data: { change_id: id, status: 'applied', code: null, change: null, newer: false, reviewed: false },
         meta: meta(),
       })
     const i = Array.from({ length: options.count }, (_, n) => n).find((n) => `c${String(n)}` === id)
@@ -436,6 +436,7 @@ export function createActivityServer(options: ActivityServerOptions) {
         status: c.status,
         code: c.code,
         newer: false,
+        reviewed: c.reviewed, // S0263 fix round 1: the change's own mark, as the list tells it
         change: {
           at: rowOf(i).at,
           proposer: c.proposer,

@@ -234,7 +234,14 @@ def test_get_marks_a_breaks_account_and_commodity_untrusted() -> None:
 def test_get_of_a_change_with_no_record_answers_no_contents(rig: ChangesRig) -> None:
     rig.applies.state = ChangeStatus(CID, "not_applied", "PREVIEW_STALE", None)
     data = rig.get("changes.get", change_id=CID)["data"]
-    assert data == {"change_id": CID, "status": "not_applied", "code": "PREVIEW_STALE", "change": None, "newer": False}
+    assert data == {
+        "change_id": CID,
+        "status": "not_applied",
+        "code": "PREVIEW_STALE",
+        "change": None,
+        "newer": False,
+        "reviewed": False,  # S0263 fix round 1: no marker, and no record to tell a window save by
+    }
 
 
 @pytest.mark.parametrize("bad", ["..", "../activity/x", "A1", "a" * 65, "", "x.pending", "-x", "a b"])
@@ -554,7 +561,7 @@ def test_the_net_effect_is_answered_broken_first_then_by_kind_then_by_name(rig: 
     ("account", "sense"),
     [
         ("Assets:Bank", "held"),
-        ("Equity:Opening", "held"),
+        ("Equity:Opening", "flow"),
         ("Liabilities:Card", "owed"),
         ("Income:Salary", "flow"),
         ("Expenses:Food", "flow"),
@@ -570,13 +577,55 @@ def test_each_broken_balance_says_its_sense(rig: ChangesRig, account: str, sense
     assert [b["sense"] for b in change["breaks_reconciled"]] == [sense]
 
 
-def test_every_kind_has_one_sense() -> None:
-    assert {k: sense_of(k) for k in KINDS} == {
-        "Assets": "held",
-        "Liabilities": "owed",
-        "Equity": "held",
-        "Income": "flow",
-        "Expenses": "flow",
-    }
+# Beancount's sign rule (its "Double-Entry Counting Method"): Assets and Expenses are normally positive (debit),
+# Liabilities, Equity and Income normally negative (credit). `held`'s words ("has … more") read `off_by > 0` as more,
+# so they are right only for a debit-normal kind; `owed`'s ("you owe … more" for `off_by < 0`) only for a credit-normal
+# one; `flow`'s ("the balance is … higher/lower") are literal and right for either (fix round 1, finance red team F1;
+# owner, 2026-12-07: "Neutral words (Cheapest, Recommended)" for Equity).
+NORMAL_SIGN = {"Assets": 1, "Expenses": 1, "Liabilities": -1, "Equity": -1, "Income": -1}
+RIGHT_FOR = {"held": {1}, "owed": {-1}, "flow": {1, -1}}
+
+
+@pytest.mark.parametrize("kind", KINDS)
+def test_each_kinds_words_point_the_right_way_for_its_normal_side(kind: str) -> None:
+    """Must not pass: Equity (credit-normal) given `held`, so an opening balance growing from -5,000 to -5,060 reads
+    "has 60.00 less in this account"."""
+    sense = sense_of(kind)  # pyright: ignore[reportArgumentType] (a kind of `KINDS`)
+    assert sense is not None
+    assert NORMAL_SIGN[kind] in RIGHT_FOR[sense]
+
+
+def test_every_kind_has_a_sense_and_no_kind_none() -> None:
+    assert all(sense_of(k) in SENSES for k in KINDS)
     assert sense_of(None) is None
     assert set(SENSES) == {"held", "owed", "flow"}
+
+
+# -- changes.get's review mark (S0263 fix round 1, verifier V2: the page reads it for THIS change) --------------------
+
+
+@pytest.mark.parametrize(
+    ("applier", "marker", "reviewed"),
+    [
+        ("agent", False, False),
+        ("agent", True, True),
+        ("agent", None, None),
+        ("window", False, True),  # the person pressed Save (D1)
+        ("window", None, True),
+    ],
+)
+def test_get_answers_the_changes_review_mark_by_the_lists_rule(
+    rig: ChangesRig, applier: str, marker: bool | None, reviewed: bool | None
+) -> None:
+    """Must not pass: an agent's change with no marker answered reviewed (or not answered at all, so the page cannot
+    tell a change missing from its list read)."""
+    record = pending(applier=PlanCaller(applier, "Claude Desktop" if applier == "agent" else None))  # pyright: ignore[reportArgumentType]
+    rig.applies.state = ChangeStatus(CID, "applied", None, record, marker=marker)
+    assert rig.get("changes.get", change_id=CID)["data"]["reviewed"] is reviewed
+
+
+def test_get_of_a_change_with_no_record_answers_its_marker_alone(rig: ChangesRig) -> None:
+    rig.applies.state = ChangeStatus(CID, "unknown", None, None, marker=True)
+    assert rig.get("changes.get", change_id=CID)["data"]["reviewed"] is True
+    rig.applies.state = ChangeStatus(CID, "unknown", None, None, marker=False)
+    assert rig.get("changes.get", change_id=CID)["data"]["reviewed"] is False

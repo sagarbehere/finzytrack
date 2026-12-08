@@ -340,10 +340,13 @@ type Read[T] = T | Unreadable | None
 @dataclass(frozen=True, slots=True)
 class TrailRead:
     """What the trail holds for one change: each record, `Newer` (written by a newer Finzytrack), `Unreadable`, or
-    None when there is none."""
+    None when there is none; and (S0263 fix round 1, verifier V2) its review marker as the scan tells it
+    (`ScannedChange.reviewed`): True when a regular file is listed under its exact name, False when none is, None when
+    the name holds something else or the folder cannot be listed."""
 
     pending: PendingRecord | Newer | Unreadable | None
     outcome: OutcomeRecord | Newer | Unreadable | None
+    reviewed: bool | None = False
 
 
 @dataclass(frozen=True, slots=True)

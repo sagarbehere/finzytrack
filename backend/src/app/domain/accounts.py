@@ -20,11 +20,13 @@ KINDS: Final[tuple[AccountKind, ...]] = ("Assets", "Liabilities", "Equity", "Inc
 
 type Sense = Literal["held", "owed", "flow"]
 SENSES: Final[tuple[Sense, ...]] = ("held", "owed", "flow")
-"""`held`: what the account has (Assets, Equity); `owed`: what the person owes (Liabilities); `flow`: money in or out
-over time (Income, Expenses)."""
+"""`held`: what the account has (Assets); `owed`: what the person owes (Liabilities); `flow`: the neutral "the balance
+is … higher/lower", for Income, Expenses and Equity."""
 
-_SENSE_BY_PLACE: Final[tuple[Sense, ...]] = ("held", "owed", "held", "flow", "flow")
-"""Each kind's sense, by its place in `KINDS` (no second list of the kinds' names)."""
+_SENSE_BY_PLACE: Final[tuple[Sense, ...]] = ("held", "owed", "flow", "flow", "flow")
+"""Each kind's sense, by its place in `KINDS` (no second list of the kinds' names). Equity takes `flow`'s neutral words
+(S0263 fix round 1, finance red team F1: Equity is credit-normal, so `held`'s "has … more" read backwards; owner,
+2026-12-07: "Neutral words (Cheapest, Recommended)")."""
 
 
 def sense_of(kind: AccountKind | None) -> Sense | None:

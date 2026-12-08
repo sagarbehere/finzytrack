@@ -1,16 +1,19 @@
 <script setup lang="ts">
 // A change's page (S0263, S-U2 U2-6; Part A "A change's detail page", "Keyboard map", "At 400 px"; D9, D10; boards 2,
 // 3), at `/w/:ws/activity/:changeId`, the stable link an agent gives (INV-13: "findable"). It reads `changes.get` for
-// the change and one `changes.list` page (the trail keeps at most 1,000 changes, so one page holds them all) for its
-// review mark and ⌥N's order; both are ledger reads with their errors shown here, never as toasts.
+// the change and its review mark (fix round 1, verifier V2), and one `changes.list` page of 1,000 rows for ⌥N's order
+// and the outside rows (a trail can hold more: the newest only); both are ledger reads with their errors shown here,
+// never as toasts.
 // - **Header**: "‹ Activity" (back to the list, focus on the row it came from), the summary as the title, then Who
 //   (with "saved by" and the "as claimed" note), When, Status (said as the server says it: `detail.ts`), Why (the
 //   agent's own words, as text, INV-09) and, for an agent's change, "AI can make mistakes — review output carefully.".
 //   "Undoes" links to the change it undid. No Undo here yet (U2-10): the page offers and promises none.
-// - **Buttons**: Looks right (⌥R; only while the change is not reviewed: S0257's `useMarkReviewed`, the same words),
+// - **Buttons**: Looks right (⌥R; only while the change's record reads and `changes.get` does not say it is reviewed:
+//   fix round 1, verifier V2, V3; S0257's `useMarkReviewed`, the same words),
 //   Next not reviewed (⌥N: opens the next change not reviewed, in the list's order, wrapping), Show transactions (the
-//   change's dates; D5), Copy link. ⌥R and ⌥N are refused while the list read failed ("Try again first: the list may
-//   be out of date."). The keys work anywhere on the page but in a field, and are listed under "This page" in `?`.
+//   change's dates; D5), Copy link. ⌥N is refused while the list read failed ("Try again first: the list may be out
+//   of date.") or has not answered ("Still reading …"), and when it finds none in a list that holds only the newest
+//   changes it says so. The keys work anywhere on the page but in a field, and are listed under "This page" in `?`.
 // - **Then** ChangeView, and "Files: …", each followed by "(changed outside Finzytrack since)" when the list's outside
 //   row after the change names it.
 // - **States**: loading (after the display delay), not found (`CHANGE_NOT_FOUND`: `detail.ts`'s words, Go to
@@ -37,13 +40,13 @@ import { systemTimeZone } from '../../platform/timeZone'
 import { changeRoute } from './changeRoute'
 import { detailStatus, NOT_FOUND, whoLines } from './detail'
 import { reviewMark } from './rows'
-import { nextNotReviewed, shownReviewed } from './review'
+import { nextNotReviewed } from './review'
 import { showTransactions } from './showTransactions'
 import { useMarkReviewed } from './useMarkReviewed'
 
 const GET = '/api/w/{ws}/ops/changes.get' as const
 const LIST = '/api/w/{ws}/ops/changes.list' as const
-/** One page holds the whole trail (it keeps at most 1,000 changes; the operation's own limit). */
+/** The most rows one list read holds (the operation's own limit); the trail may hold more (verifier V2). */
 const READ_LIMIT = 1000
 const STALE_TEXT = 'Try again first: the list may be out of date.'
 const AI_LINE = 'AI can make mistakes — review output carefully.'
@@ -84,12 +87,16 @@ const agent = computed(() => change.value?.proposer.kind === 'agent')
 // --- The review mark and ⌥N (S0257's marks) -------------------------------------------------------------------------
 const mark = useMarkReviewed(ws)
 const rows = computed((): readonly ActivityRow[] => list.data.value?.items ?? [])
-const listed = computed(() => rows.value.find((r) => r.change?.change_id === changeId.value)?.change ?? null)
 const listFailed = computed(() => list.error.value !== null)
-const reviewed = computed(() => shownReviewed(listed.value, mark.marks.value, list.dataUpdatedAt.value))
-const pill = computed(() =>
-  listed.value === null ? null : reviewMark({ ...listed.value, reviewed: reviewed.value ?? listed.value.reviewed }),
-)
+/** The change's review mark (fix round 1, verifier V2): `changes.get`'s own, never inferred from the list read (a
+ * change it does not hold is not "reviewed"); a mark this page made after that read shows at once. */
+const reviewed = computed((): boolean | null => {
+  const a = answer.value
+  if (a === null) return null
+  const at = mark.marks.value.get(a.change_id)
+  return at !== undefined && at > record.dataUpdatedAt.value ? true : a.reviewed
+})
+const pill = computed(() => (answer.value === null ? null : reviewMark({ reviewed: reviewed.value })))
 /** The change's files changed outside Finzytrack after it (the list's outside rows that follow it). */
 const changedOutside = computed(() => {
   const out = new Set<string>()
@@ -97,28 +104,34 @@ const changedOutside = computed(() => {
     for (const f of r.outside?.files ?? []) if (f.last_change === changeId.value) out.add(f.path)
   return out
 })
-/** Looks right is offered while the list says the change is not reviewed (or cannot read its mark), and shown waiting
- * while the list cannot be read (a press then says why). */
-const canMark = computed(() => listFailed.value || (listed.value !== null && reviewed.value !== true))
+/** Looks right is offered, and ⌥R acts, only while the change's record reads and it is not known reviewed (fix
+ * round 1, verifier V3: a key never does what no button offers). */
+const canMark = computed(() => change.value !== null && reviewed.value !== true)
 
 function looksRight(): void {
-  // the key works before the list has answered (a mark is one-way and repeatable); never on a change known reviewed
-  if (answer.value === null || (!listFailed.value && reviewed.value === true)) return
-  if (listFailed.value) {
-    showToast({ tone: 'info', title: STALE_TEXT })
-    return
-  }
-  if (mark.refusedBusy()) return
+  if (!canMark.value || mark.refusedBusy()) return
   mark.markOne(changeId.value)
 }
 function nextOne(): void {
+  // fix round 1 (verifier V6): never "none" from a list not read yet
+  if (list.data.value === undefined && !listFailed.value) {
+    showToast({ tone: 'info', title: 'Still reading the activity list. Try again in a moment.' })
+    return
+  }
   if (listFailed.value) {
     showToast({ tone: 'info', title: STALE_TEXT })
     return
   }
   const id = nextNotReviewed(rows.value, changeId.value, mark.marks.value, list.dataUpdatedAt.value)
   if (id === null) {
-    showToast({ tone: 'info', title: 'No other change needs a review.' })
+    // fix round 1 (verifier V2): one read holds the newest changes only; older ones are not claimed
+    const more = list.data.value?.next_cursor != null
+    showToast({
+      tone: 'info',
+      title: more
+        ? 'No other change among the newest ones needs a review. Open Activity for older changes.'
+        : 'No other change needs a review.',
+    })
     return
   }
   void router.push(changeRoute(ws, id))
@@ -233,7 +246,7 @@ watch(changeId, () => {
           size="sm"
           aria-label="Looks right"
           :aria-keyshortcuts="ariaKeys(LOOKS_RIGHT)"
-          :aria-disabled="listFailed || mark.busy.value ? 'true' : undefined"
+          :aria-disabled="mark.busy.value ? 'true' : undefined"
           class="aria-disabled:opacity-50"
           @click="looksRight"
         >
@@ -260,7 +273,7 @@ watch(changeId, () => {
         <Button variant="outline" size="sm" @click="copyLink">Copy link</Button>
       </div>
       <p v-if="listFailed" class="text-muted-foreground text-sm">
-        Could not read the activity list, so whether this change is reviewed is not known. {{ STALE_TEXT }}
+        Could not read the activity list, so Next not reviewed waits. {{ STALE_TEXT }}
         <Button variant="link" size="sm" class="px-1" @click="void list.refetch()">Try again</Button>
       </p>
 
@@ -323,7 +336,12 @@ watch(changeId, () => {
       </dl>
       <p v-if="agent" class="text-muted-foreground text-sm">{{ AI_LINE }}</p>
 
-      <ChangeView v-if="change !== null" :change="change" :saved="answer.status === 'applied'" :read-key="changeId" />
+      <ChangeView
+        v-if="change !== null"
+        :change="change"
+        :outcome="answer.status === 'applied' ? 'saved' : answer.status === 'not_applied' ? 'not-saved' : 'unknown'"
+        :read-key="changeId"
+      />
       <p
         v-if="change !== null && change.files.length > 0"
         class="text-muted-foreground text-sm [overflow-wrap:anywhere]"

@@ -1682,6 +1682,17 @@
             "title": "Newer",
             "type": "boolean"
           },
+          "reviewed": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Reviewed"
+          },
           "status": {
             "enum": [
               "queued",
@@ -1699,7 +1710,8 @@
           "status",
           "code",
           "change",
-          "newer"
+          "newer",
+          "reviewed"
         ],
         "title": "ChangeAnswer",
         "type": "object"

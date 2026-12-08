@@ -161,6 +161,41 @@
   Open on the list, the band's Review, a link, ⌥N, Back/Forward), each with its test.
 
 ## Verifier
+- Round 1, head 6c670106cbf1ab379cb28a16639488141ad9b7ab: PASS WITH FINDINGS (the merge clean; never-HTML holds;
+  1,000 entries virtualized; keyboard and axe fine). Decisions accepted except "one list page of 1,000" (V2) and
+  CAP-AI-PROPOSALS' row (D1). Finance red team, same head: correct for Assets, Liabilities (a card in credit, an INR
+  loan), Expenses (refunds) and accounts with no kind; EP-23 and formatting clean; F1-F3 below.
+- The owner decided the D3 wording (2026-12-07, in session):
+  - Q "…The design (D3) treats Equity like Assets ('has 60 more'). But Beancount records equity with a minus sign, so
+    the sentence comes out backwards… How should Equity read?" → "Neutral words (Cheapest, Recommended)", offered as:
+    "Equity uses the neutral wording Income and Expenses already use: 'the balance is 60.00 higher/lower than the
+    statement', which is literally true either way. One-line mapping change. Recommended: Equity assertions are rare,
+    and the neutral sentence can't mislead."
+  - Q "Two smaller wording fixes from the same review. (1) The key under the amount pills… On a salary pill (Income
+    -3,000.00) that key implies income went down when you earned 3,000. (2) The plain sentence names no currency…
+    Apply both fixes?" → "Both (Cheapest, Cleanest, Recommended)", offered as: "The key gains 'On income, - means you
+    earned more.' and the sentence names the unit ('you owe 100.35 EUR more'). Small, clearer for a non-expert, no new
+    mechanism."
+
+| ID | Severity | Class | Disposition |
+|---|---|---|---|
+| F1 (finance) | High | b | Equity was `held` ("has … less" for an opening balance that grew from −5,000 to −5,060). `sense_of` gives Equity `flow` (the owner's pick); tested by Beancount's sign rule per kind, not by the mapping: `test_each_kinds_words_point_the_right_way_for_its_normal_side`. |
+| F2 (finance) | Medium | d | The key implied a salary went down. It gains "On income, − means you earned more." (the owner's pick); `changeDetail.test.ts` checks the line. |
+| F3 (finance) | Low | d | The plain sentence named no unit; it now does ("you owe 100.35 EUR more"); `balanceWords.test.ts`. |
+| V1 | Medium | a | A change not saved, or that cannot be told, stated a broken balance as a fact about the ledger now. Not saved: no strip; Cannot tell: "If this change was saved, it breaks a reconciled balance." with the facts and no "now" sentence (ChangeView's `outcome`); tests "V1", "V1b". |
+| V2 | Medium | a | A change missing from the page's one list read (the trail can hold more than 1,000 rows) read as reviewed. `changes.get` answers the change's own `reviewed` by the list's rule (`activity.reviewed_from`; the trail's `read` tells one marker as the scan does), and ⌥N says "No other change among the newest ones needs a review. Open Activity for older changes." when the read holds only the newest; tests "V2" (both), the adapter's three `read` tests, `test_get_answers_the_changes_review_mark_by_the_lists_rule`. |
+| V3 | Low | a | ⌥R sent a mark where no Looks right was offered (a newer record). The key acts only when the button is offered (a readable record not known reviewed); tests "V3" (both). |
+| V4 | Low | a | An entry filter with a period said "No change in Activity wrote this transaction". The period now counts as a filter there, and that state offers Clear filters; tests "V4" (both). |
+| V6 | Low | a | ⌥N before the list answered said "No other change needs a review.". It now says "Still reading the activity list. Try again in a moment."; test "V6". |
+| V7 | Low | e | A failed first-page read is not read again on refocus either: BL-0466. |
+| T1 | Low | c | Missing tests added: reason and payee as markup drawn as text and 1,000 entries virtualized, the ⋯ menu's Show transactions and Copy link, ‹ Activity by a click (`changeDetail.test.ts` "fix round 1: the missing tests"); "a sort inside a group" is `changeEntries.test.ts`' first test; the diff tab at 400 px is now in `e2e/gallery/changeDetail.spec.ts`' 400 px flow. |
+| D1 | Low | d | CAP-AI-PROPOSALS was left `planned` with a run-on note: now `partial`, the note's separator fixed. |
+
+- Fix round 1, self-mutation on the changed checks (IMP-0096; plans in the session scratchpad): backend 6 tried, 5
+  killed, 1 survived (`marker-not-passed-to-status`: no test held the status's marker); test added
+  `test_the_status_carries_the_changes_review_marker_on_every_path`, and the mutant is then killed. Frontend 10 tried,
+  9 killed, 1 survived (`not-saved-strip-shown`: the V1 test checked only the saved title); its assertions now refuse
+  any broken-balance words on a change not saved, and the mutant is then killed.
 
 ## Golden changes
 - `backend/tests/changes/test_apply_operation.py` `test_get_answers_the_status_and_the_record_with_every_text_marked`:

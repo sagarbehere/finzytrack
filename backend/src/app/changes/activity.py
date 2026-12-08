@@ -97,6 +97,7 @@ __all__ = [
     "outside_id",
     "page",
     "reviewed_by_rule",
+    "reviewed_from",
     "reviewed_of",
     "select",
     "timeline",
@@ -199,9 +200,15 @@ def timeline(listed: Iterable[Listed]) -> list[Line]:
 def reviewed_of(c: Listed) -> bool | None:
     """Whether a person has reviewed the change (D1): the window applied it (the person pressed Save), or its review
     marker is there; False when neither; None when the marker cannot be told."""
-    if reviewed_by_rule(c) or c.marker is True:
+    return reviewed_from(reviewed_by_rule(c), c.marker)
+
+
+def reviewed_from(window_saved: bool, marker: bool | None) -> bool | None:
+    """The review rule (D1) from its two facts: the window applied the change, and its review marker (True there,
+    False not there, None cannot be told). Shared by the list and `changes.get` (S0263 fix round 1, verifier V2)."""
+    if window_saved or marker is True:
         return True
-    return False if c.marker is False else None
+    return False if marker is False else None
 
 
 def reviewed_by_rule(c: Listed) -> bool:

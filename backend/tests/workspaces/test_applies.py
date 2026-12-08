@@ -621,7 +621,16 @@ CID = "c-1"
 AT = datetime(2026, 12, 4, tzinfo=UTC)
 
 
-def status_of(rig: ApplyRig, phase: str | None, *, rec: object = None, out: object = None) -> tuple[str, str | None]:
+def status_of(
+    rig: ApplyRig, phase: str | None, *, rec: object = None, out: object = None, reviewed: bool | None = False
+) -> tuple[str, str | None]:
+    s = status_answer(rig, phase, rec=rec, out=out, reviewed=reviewed)
+    return (s.code, None) if isinstance(s, DomainError) else (s.status, s.code)
+
+
+def status_answer(
+    rig: ApplyRig, phase: str | None, *, rec: object = None, out: object = None, reviewed: bool | None = False
+) -> ChangeStatus | DomainError:
     memory = ChangeMemory()
     if phase is not None:
         memory.queued(W1, CID)
@@ -634,7 +643,7 @@ def status_of(rig: ApplyRig, phase: str | None, *, rec: object = None, out: obje
 
     class Fixed:
         def read(self, workspace: str, change_id: str) -> TrailRead:
-            return TrailRead(rec, out)  # pyright: ignore[reportArgumentType]
+            return TrailRead(rec, out, reviewed)  # pyright: ignore[reportArgumentType]
 
         def write_pending(self, workspace: str, record: PendingRecord) -> None: ...
         def write_outcome(self, workspace: str, record: OutcomeRecord) -> None: ...
@@ -650,8 +659,7 @@ def status_of(rig: ApplyRig, phase: str | None, *, rec: object = None, out: obje
         def set_aside_holds(self, workspace: str, change_id: str) -> bool | None:
             return False
 
-    s = dataclasses.replace(rig.applies, trail=Fixed(), memory=memory).status(W1, CID)
-    return (s.code, None) if isinstance(s, DomainError) else (s.status, s.code)
+    return dataclasses.replace(rig.applies, trail=Fixed(), memory=memory).status(W1, CID)
 
 
 REC = pending(change_id=CID)
@@ -2294,3 +2302,24 @@ def test_the_kinds_are_asked_for_a_broken_balances_account_outside_the_net_effec
     record = rig.trail.pending[out.change_id]
     assert record.kind_of("Liabilities") == "Liabilities"
     assert record.breaks_reconciled == (broken,)
+
+
+@pytest.mark.parametrize("reviewed", [True, False, None])
+@pytest.mark.parametrize(
+    ("phase", "rec", "out"),
+    [
+        pytest.param(None, REC, OutcomeRecord(CID, AT, "applied", None), id="the outcome's"),
+        pytest.param("ended", None, None, id="ended in memory"),
+        pytest.param("pending", REC, None, id="saving"),
+        pytest.param(None, REC, None, id="a record with no outcome"),
+        pytest.param("queued", None, None, id="queued"),
+    ],
+)
+def test_the_status_carries_the_changes_review_marker_on_every_path(
+    rig: ApplyRig, phase: str | None, rec: object, out: object, reviewed: bool | None
+) -> None:
+    """S0263 fix round 1 (verifier V2): `changes.get` answers `reviewed` from the marker the trail read tells; must not
+    pass: a path that drops it (the change would read "not reviewed" after a mark, or reviewed with none)."""
+    s = status_answer(rig, phase, rec=rec, out=out, reviewed=reviewed)
+    assert isinstance(s, ChangeStatus)
+    assert s.marker is reviewed

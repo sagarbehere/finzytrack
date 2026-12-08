@@ -3,7 +3,9 @@
 // per account and currency, in the server's order (the accounts of a broken reconciled balance first, then by kind,
 // then by name), the amount as the server sent it (MoneyText, signed; EP-23: nothing added, compared or rounded).
 // Up to four pills; the rest is a button "6 more" (a count of lines), which shows them all in place; "Show fewer"
-// closes them and keeps focus on the button. Under the pills the sign key; a change that moves no balance says so.
+// closes them and keeps focus on the button. Under the pills the sign key (fix round 1, finance red team F2: income is
+// negative in Beancount, so the key says what − means there; owner, 2026-12-07: "Both (Cheapest, Cleanest,
+// Recommended)"); a change that moves no balance says so.
 // The pills wrap, one per line on a narrow window (board 3); an account name breaks anywhere rather than pushing the
 // page sideways.
 import { computed, shallowRef } from 'vue'
@@ -43,7 +45,8 @@ const rest = computed(() => Math.max(0, props.lines.length - FIRST))
         </li>
       </ul>
       <p class="text-muted-foreground text-sm">
-        + means the balance goes up, − means it goes down. On a card or a loan, − means you owe more.
+        + means the balance goes up, − means it goes down. On a card or a loan, − means you owe more. On income, − means
+        you earned more.
       </p>
     </template>
   </div>

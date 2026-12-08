@@ -133,5 +133,16 @@ test.describe('[EP-31] [CAP-AI-PROPOSALS] at 400 px (board 3)', () => {
     })
     expect(fits).toEqual({ page: true, past: [] })
     await checkA11y(page)
+    // fix round 1 (verifier T1): the File diff tab at 400 px wraps its lines; nothing goes past the edge
+    await page.getByRole('tab', { name: 'File diff (1 file)' }).click()
+    await expect(page.getByRole('region', { name: 'Changes to main.beancount' })).toBeVisible()
+    await settled(page)
+    const diffFits = await page.evaluate(() => {
+      const width = document.documentElement.clientWidth
+      const past = [...document.querySelectorAll('main *')].filter((e) => e.getBoundingClientRect().right > width + 0.5)
+      return { page: document.documentElement.scrollWidth <= width, past: past.map((e) => e.tagName).slice(0, 3) }
+    })
+    expect(diffFits).toEqual({ page: true, past: [] })
+    await checkA11y(page)
   })
 })

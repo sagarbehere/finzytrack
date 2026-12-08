@@ -399,3 +399,45 @@ def test_a_change_whose_marker_a_failed_trim_took_is_marked_again_from_the_disk(
     assert reviewed(trail) == {cid(1): False}
     assert trail.mark_reviewed(KEY, (cid(1),)) == ReviewMarks((cid(1),), ())
     assert reviewed(trail) == {cid(1): True}
+
+
+# -- one change's marker, as `read` tells it (S0263 fix round 1, verifier V2: `changes.get` answers `reviewed`) -------
+
+
+def test_read_tells_one_changes_marker_as_the_scan_does(app: AppFolder, tmp_path: Path) -> None:
+    """Must-not-pass: a change's own read telling it reviewed where the scan says not (or cannot tell)."""
+    trail = saved(app, 1, 2, 3)
+    trail.mark_reviewed(KEY, (cid(1),))
+    elsewhere = tmp_path / "elsewhere"
+    elsewhere.mkdir()
+    plant(activity(app) / marker_name(cid(3)), "folder", elsewhere)
+    assert {cid(n): trail.read(KEY, cid(n)).reviewed for n in (1, 2, 3)} == reviewed(trail)
+    assert [trail.read(KEY, cid(n)).reviewed for n in (1, 2, 3)] == [True, False, None]
+
+
+def test_read_matches_the_markers_exact_name_only(app: AppFolder) -> None:
+    """As the scan (round 1, verifier F2 of S0254): a name the volume folds to the marker's is not a marker."""
+    trail = saved(app, 1)
+    exact = marker_name(cid(1))
+    (activity(app) / exact).write_bytes(b"")
+    plain = FileCalls()
+
+    def listdir(fd: int) -> list[str]:
+        return [cid(1) + ".REVIEWED" if n == exact else n for n in plain.listdir(fd)]
+
+    folded = dataclasses.replace(trail, calls=dataclasses.replace(plain, listdir=listdir))
+    assert folded.read(KEY, cid(1)).reviewed is False
+    assert trail.read(KEY, cid(1)).reviewed is True
+
+
+def test_a_folder_that_cannot_be_listed_cannot_tell_the_marker(app: AppFolder) -> None:
+    trail = saved(app, 1)
+    plain = FileCalls()
+
+    def listdir(fd: int) -> list[str]:
+        raise OSError(errno.EIO, "listing failed")
+
+    broken = dataclasses.replace(trail, calls=dataclasses.replace(plain, listdir=listdir))
+    got = broken.read(KEY, cid(1))
+    assert got.reviewed is None
+    assert got.pending is not None  # the records still read

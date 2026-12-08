@@ -1160,6 +1160,17 @@
           "newer": {
             "title": "Newer",
             "type": "boolean"
+          },
+          "reviewed": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Reviewed"
           }
         },
         "required": [
@@ -1167,7 +1178,8 @@
           "status",
           "code",
           "change",
-          "newer"
+          "newer",
+          "reviewed"
         ],
         "title": "ChangeAnswer",
         "type": "object"

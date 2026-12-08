@@ -1081,6 +1081,8 @@ export interface components {
             }) | null;
             /** Newer */
             newer: boolean;
+            /** Reviewed */
+            reviewed: boolean | null;
             /**
              * Status
              * @enum {string}
