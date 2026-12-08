@@ -137,5 +137,12 @@ Light row: no further round; the findings are closed with tests or docs only (ev
 - Flake, first sighting (IMP-0095): `app/activityAlerts.test.ts` "Q1b (verifier round 4)" failed once in the
   implementer's run of 41 files at load 5.9 (its 300 ms timing; the band showed before the first assertion); it passed
   in the next run and in the verifier's runs. Not touched by this slice; a second sighting opens a row.
+- The landing push's full gate failed on knip: `rows.ts`'s `plainParty` was exported but used only inside the module
+  (the hand-off's mid-slice pushes do not run knip). Its `export` is dropped; no behaviour changes.
 
 ## Retro
+- One verifier round (light), PASS WITH FINDINGS, H/M/L 0/0/4, closed with tests and docs only; hand-off 00:24,
+  dispositions 01:02. Missed shape: the second state of a three-way flag (`nameless`) had no drawn test; a flag's every
+  value gets a must-not-pass on screen, not only in the pure rule.
+- For the owner: the band, the bell and ⌘C now write "(agent)" after an agent's name (the icon's stand-in), and U2-11
+  must refuse a plan applied by a caller other than its proposer (BL-0476) before agents may apply.
