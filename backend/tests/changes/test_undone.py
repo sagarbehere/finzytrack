@@ -189,6 +189,17 @@ def test_a_newer_records_own_change_is_refused_as_newer() -> None:
     assert refused([newer(1, "applied")], 1) == "newer"
 
 
+def test_undone_by_names_the_newest_applied_undo() -> None:
+    """Round 2's V4 (mutant A, `min`): two applied undos of one change (never written by this build) link the newest."""
+    assert of([change(1), change(2, undoes=[1]), change(3, undoes=[1])], 1) == (True, cid(3))
+
+
+@pytest.mark.parametrize(("status", "why"), [("not_applied", "not_applied"), ("unknown", "not_settled")])
+def test_a_newer_records_own_status_comes_before_newer(status: str, why: str) -> None:
+    """Round 2's V4 (mutant F): a newer record's change not saved, or not known saved, says so first."""
+    assert refused([newer(1, status)], 1) == why
+
+
 def test_a_record_read_beside_a_newer_outcome_is_judged_by_its_names() -> None:
     """Round 1's F5 (M16): its pending record reads (only its outcome is newer), so its `undoes` is read: naming
     nothing, it leaves change 1 not undone."""

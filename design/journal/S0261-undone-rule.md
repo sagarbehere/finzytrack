@@ -95,8 +95,21 @@ Written at base e8a30112 (the split's docs commit on 09787c11) before any code (
 - **Self-mutation, scope round** (plan `s0261/plan-scope.toml`): 12 tried, 12 killed, 0 survived (`an-undo-offered`, `undo-named-still-sure`, `newer-after-undo-ignored`, `irregular-trusted`, `multi-name-trusted`, `unknown-undo-sure`, `newer-after-change-ignored`, `not-settled-offered`, `cannot-tell-offered`, `newer-offered`, `get-missing-undo-offered`, `get-missing-not-undone`).
 
 ## Golden changes
-- `backend/tests/changes/test_apply_operation.py::test_get_of_a_change_with_no_record_answers_no_contents`: the whole answer gains `undone: false, undone_by: null` and, in fix round 1, `undo_spent: false` (new fields, additive; no earlier field changed); verifier verdict: …; finding ID: none (new fields).
+- `backend/tests/changes/test_apply_operation.py::test_get_of_a_change_with_no_record_answers_no_contents`: the whole answer gains `undone: false, undone_by: null` and, after the scope change, `undo_refused: "not_applied"` (round 1's `undo_spent` removed; new fields, additive; no earlier field changed); verifier verdict: round 2 PASS WITH FINDINGS, no finding on it; finding ID: none (new fields).
 
-## Verifier
+## Verifier and data-safety red team, round 2 (head d8c65ae6debab9c2a6692f0b58ef0242a3ed89e6)
+- Verifier: PASS WITH FINDINGS, no High (sound over every history, exact within the scope). Data-safety red team, second run: PASS, no High (exact over the product's histories except the stated set-aside limit; never a guess on hostile ones; 0.7-52 ms at the bound). The round on 7aa31b52 (verifier and red team) was stopped before reporting at the scope change.
+- **The owner accepted the INV-13 and ADR-0073 wording** (2026-12-07, in session, answering "…Changing an invariant needs your OK. Accept?"): "Accept as written (Recommended)".
+
+| ID | Severity | Class | Disposition |
+|---|---|---|---|
+| V1 | Medium | e | One by one, newest first, dead-ends: after 3 is undone as 4, undoing 1 is refused `CHANGE_TOUCHED_LATER {3, 4}` for ever. W2c's: a must-pass on BL-0452 (a later change and its applied undo that cancel are left out of `later`; S0262 builds it on the engine side). No code here. |
+| V2 | Low | e | `changes.get` judges `undo_refused` from the scan's status, `status` from the read before it. BL-0464 (consumer W2c, which re-checks before planning). |
+| V3 | Low | e | `cannot_tell` has two causes with one Part A text. BL-0465 (a distinct reason value; consumers U2-10, W2c). |
+| V4 | Low | c | Mutants A (`min(sure)`) and F (newer before status) survived. Tests `test_undone_by_names_the_newest_applied_undo`, `test_a_newer_records_own_status_comes_before_newer` (2); both mutants killed (plan `s0261/plan-r2.toml`). |
+| V5 | Low | d | S-U2 leftovers of the dropped extras. Fixed: the mock-up's item 5, D4's row (superseded), the Undo Neighbours row (never-proposed list with an undo and a newer change; "`undoes` is larger" gone); BL-0450's wording. |
+| R2-1 | Low | c | The must-not-pass on an inverse whose text is gone or already there is not tested here. Dropped: S0262 (W2b, on lane/engine) builds and tests it (`test_an_inverse_whose_removed_text_is_already_gone_is_refused`, `…_put_back_text_is_already_there_is_refused`). |
 
 ## Retro
+- Build about 150 min, fix about 180 min (round 1 and the scope change), verifier 2 rounds and data-safety red team 2 runs reported, plus one of each stopped at the scope change; findings: round 1 2H/2M/2L (red team RT-1 to RT-6) and verifier F1-F6 (severities not relayed, no High), round 2 0H/1M/5L. Two owner decisions in the slice: "Limit redo by policy", then "Undo once, no redo (Recommended)", and the INV-13/ADR-0073 wording accepted. Cheaper gate: the red team's ledger-effect model (does "not undone" mean the change's entries are still there?) belonged in the first property tests; the brief checked the rule only against its own logic over worlds, which RT-1 and RT-2 passed. Process checks: meta-tests (`test_intent_table`) 0 catch / 1 false positive (the word "owner" in a draft intent row read as an open question; reworded), invariants 0/0, capabilities 0/0, generated 0/0, push gate 0/0.
+- Daily batch: S0261 lands the "undone" rule for S-W2 at the owner's narrowed scope (undo once, no redo); redo and multi-change undo are parked after v0.4 (BL-0455).
