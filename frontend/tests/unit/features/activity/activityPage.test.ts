@@ -450,6 +450,27 @@ describe('[BL-0444] a claimed name never reads as You or AI Assistant: the agent
     expect(whos).not.toContain('You[agent]')
     expect(text(w)).toContain('Claude Desktop, saved by You (agent)')
   })
+  it('a nameless agent: "An agent" with the icon after it, and no spoken "(agent)" (verifier F1)', async () => {
+    const { w } = await page(createActivityServer({ count: 12, agents: [''] }))
+    const cells = w.findAll('[role="gridcell"]').filter((c) => c.text().startsWith('An agent'))
+    // the cell's text is what a screen reader reads and a copy holds: "An agent" already says it
+    expect(cells.map((c) => c.text().replace(/\s+/g, ' ').trim()).sort()).toEqual([
+      'An agent',
+      'An agent',
+      'An agent, saved by You',
+    ])
+    for (const c of cells) {
+      expect(c.text()).not.toContain('(agent)')
+      expect(c.find('.sr-only').exists()).toBe(false)
+      // the icon, hidden from screen readers, right after the words "An agent"
+      const mark = c.element.querySelector('svg[data-agent-mark]')
+      expect(mark?.getAttribute('aria-hidden')).toBe('true')
+      let before = mark?.previousSibling ?? null
+      while (before !== null && (before.textContent ?? '') === '') before = before.previousSibling // Vue's anchors
+      expect(before?.textContent).toBe('An agent')
+      expect(c.element.querySelectorAll('svg[data-agent-mark]')).toHaveLength(1)
+    }
+  })
   it('⌘C’s Who: the mark’s words after the name, as a screen reader hears it', async () => {
     const { w } = await page(createActivityServer({ count: 12, agents: HOSTILE }))
     const cell = w.find('[role="gridcell"][tabindex]')

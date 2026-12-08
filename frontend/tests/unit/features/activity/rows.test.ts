@@ -123,10 +123,16 @@ describe('[BL-0444] must not pass: a claimed name read as the window or the assi
     expect(whoText(real)).toBe('Claude Desktop (agent), saved by You')
     expect(whoParts(spoof)).not.toEqual(whoParts(real))
   })
-  it('a name that holds another agent’s name no longer reads as two agents (S0255’s stated limit)', () => {
+  it('a name that holds another agent’s name is drawn apart on screen only: its one icon ends it (S0255’s stated limit, S0269 verifier F2)', () => {
     const spoof = change({ proposer: agent('A, saved by B'), applier: agent('A, saved by B') })
     const real = change({ proposer: agent('A'), applier: agent('B') })
+    expect(whoParts(spoof)).not.toEqual(whoParts(real))
     expect(whoText(spoof)).not.toBe(whoText(real))
+    // stated limit (S-U2 spec): "(agent)" can be typed into a name, so in plain text, which is also what a screen
+    // reader reads, such a name still reads as two agents
+    const typed = change({ proposer: agent('A (agent), saved by B'), applier: agent('A (agent), saved by B') })
+    expect(whoText(typed)).toBe(whoText(real))
+    expect(whoParts(typed)).not.toEqual(whoParts(real))
   })
   it('characters a name cannot hold are not drawn as they are (a direction mark could turn the words around)', () => {
     expect(partyView(agent('\u202eYou')).text).toBe('\ufffdYou')

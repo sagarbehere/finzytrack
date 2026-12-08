@@ -123,5 +123,19 @@
   by this slice.
 
 ## Verifier
+Round 1 at head 369ed36eef2622290c206670470d66b5cc6e71e6 (range bf8e711b..369ed36e): **PASS WITH FINDINGS**, all Low.
+Light row: no further round; the findings are closed with tests or docs only (evidence: the verifier's mutants
+`mutants.sh` M2, M3 and attacks A1, A3 in the session scratchpad `s0269-v1/`).
+
+| # | Sev / class | Finding | Disposition |
+|---|---|---|---|
+| F1 | Low (c) | No test drew a nameless agent: "An agent" could lose its icon (M3) or gain a spoken "(agent)" (M2, a screen reader hears "An agent (agent)") and every test passed | Fixed: `activityPage.test.ts` "a nameless agent: "An agent" with the icon after it, and no spoken "(agent)" (verifier F1)" (cells' text exactly "An agent" / "An agent, saved by You", no `.sr-only`, one `aria-hidden` mark right after the words). Must-not-pass: the verifier's M2 and M3, applied in place with `WhoText.ts` restored after each, both kill it (load 11.4) |
+| F2 | Low (d) | The spec's stated limit named plain text only; a Who cell's accessible name is its plain text, so "Claude Desktop (agent), saved by Cursor (agent)" reads as two agents to a screen reader too; the `rows.test.ts` test "no longer reads as two agents" overclaimed (it closes on screen only) | Docs + test: the S-U2 spec's must-not-pass line names plain text and screen readers; the test is retitled "…is drawn apart on screen only…" and now pins the limit (a name holding "(agent)" gives the same plain text as the real pair, different parts) |
+| F3 | Low (d) | "You, saved by X" cannot arise today only because `changes.apply` refuses agents and the assistant (`AGENT_APPLY_NOT_YET`); after U2-11 the backend does not compare the applier with the plan's proposer, so the brief's reason ("a plan is applied by the caller that proposed it") was not a guarantee | Docs: the spec's stated limit reworded; U2-11's row in the S-U2 spec gains the refusal; no backlog row carried U2-11, so **BL-0476** is opened ("changes.apply refuses a plan whose applier is not its proposer (S0269 verifier F3; INV-13)", due before U2-11). BL-0475 was the expected ID but lane/engine holds it already; BL-0476 is the next free ID above all three checkouts and every ref |
+| F4 | Low (e) | The plain-text places (band, bell, ⌘C) now write "(agent)" after an agent's name, the icon's text stand-in; the owner's pick said "The words stay as approved; only the icon is new." | Recorded: a departure from the pick's literal words, kept because those places cannot draw an icon and the words are the icon's stand-in. The orchestrator told the owner (2026-12-08, in session): "the plain-text places (the band, the bell, ⌘C) now write 'Claude Desktop (agent), …' where your pick said the words stay as approved and only the icon is new. Those places can't show an icon, so the words are the icon's stand-in." |
+
+- Flake, first sighting (IMP-0095): `app/activityAlerts.test.ts` "Q1b (verifier round 4)" failed once in the
+  implementer's run of 41 files at load 5.9 (its 300 ms timing; the band showed before the first assertion); it passed
+  in the next run and in the verifier's runs. Not touched by this slice; a second sighting opens a row.
 
 ## Retro
