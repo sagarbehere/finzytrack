@@ -401,14 +401,20 @@ describe('[L9-13] the hand-over to vue-sonner', () => {
   // dismisses its id once more (`onBeforeUnmount` → `removeToast` → `ToastState.dismiss`), and that dismiss lands two
   // animation frames later; a toast that took the id in between was closed by it and never seen.
   // The frames: 0, in the same task as the removal; 1, in the frame vue-sonner's late dismiss is published in; 2, in
-  // the frame the toaster marks the id deleted in (after it, so the id may be reused by then).
-  it.each([0, 1, 2])(
-    "a toast shown %i frames after an item leaves the page stays (the leaving item's late dismiss closes nothing)",
-    async (frames) => {
+  // the frame the toaster marks the id deleted in: by then the id is free again, so the toast takes the leaving
+  // item's id (INV-10's bound: no new id made); at 0 and 1 the id is still busy and a new one is made.
+  it.each([
+    [0, 'a new id'],
+    [1, 'a new id'],
+    [2, "the leaving item's id"],
+  ])(
+    "a toast shown %i frames after an item leaves the page stays (the leaving item's late dismiss closes nothing) and takes %s",
+    async (frames, id) => {
       mountHost()
       showToast({ tone: 'error', title: 'First' })
       await settle()
       const shown: string[] = []
+      let left: string | undefined
       const after = (n: number, run: () => void): void => {
         if (n === 0) run()
         else
@@ -420,8 +426,10 @@ describe('[L9-13] the hand-over to vue-sonner', () => {
       const watcher = new MutationObserver((records) => {
         for (const r of records)
           for (const node of r.removedNodes)
-            if (node instanceof HTMLElement && node.dataset['testid'] !== undefined)
+            if (node instanceof HTMLElement && node.dataset['testid'] !== undefined) {
+              left = node.dataset['testid']
               after(frames, () => shown.push(showToast({ tone: 'error', title: 'Second' })))
+            }
       })
       watcher.observe(document.body, { childList: true, subtree: true })
       dismissAllToasts()
@@ -437,6 +445,8 @@ describe('[L9-13] the hand-over to vue-sonner', () => {
       }
       expect(toastEntries.value.map((t) => t.title)).toEqual(['Second'])
       expect(cards().map((c) => c.textContent)).toEqual([expect.stringContaining('Second')])
+      expect(left).toBeDefined()
+      expect(cards()[0]?.dataset['testid'] === left).toBe(id === "the leaving item's id")
     },
   )
 

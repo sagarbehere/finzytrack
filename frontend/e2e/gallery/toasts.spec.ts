@@ -72,6 +72,63 @@ test.describe('[L8.M-15] repeats and stacks', () => {
   })
 })
 
+// S0270 (verifier round 1, F1): a toast raised just as another's item leaves the page. vue-sonner's leaving item
+// dismisses its id once more as it unmounts, and that dismiss lands two animation frames later; the store frees the
+// id only after those frames. The unit test pins the order in happy-dom; this pins it in each real browser's frames.
+// Raised 0, 1 or 2 frames after the item leaves, or 0 or 20 ms after (a task, not a frame): the second toast stays.
+test.describe('[L8.M-15] a toast raised as another leaves the page', () => {
+  for (const when of ['0 frames', '1 frame', '2 frames', '0 ms', '20 ms']) {
+    test(`a toast raised ${when} after an item leaves stays`, async ({ page }) => {
+      await openGallery(page)
+      const out = await page.evaluate(async (when) => {
+        // the gallery's own store (the dev server serves the module once, so this is the instance its host draws)
+        const url = '/src/components/app/useToasts.ts'
+        const m = (await import(/* @vite-ignore */ url)) as typeof import('../../src/components/app/useToasts')
+        const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms))
+        m.showToast({ tone: 'error', title: 'First' })
+        for (let i = 0; i < 100 && document.querySelectorAll('[data-sonner-toast]').length === 0; i += 1)
+          await sleep(10)
+        const after = (n: number, run: () => void): void => {
+          if (n === 0) run()
+          else
+            requestAnimationFrame(() => {
+              after(n - 1, run)
+            })
+        }
+        const state = { raised: false } // set by the observer's callback
+        const raise = () => {
+          if (state.raised) return
+          state.raised = true
+          m.showToast({ tone: 'error', title: 'Second' })
+        }
+        const [count, unit] = when.split(' ')
+        const watcher = new MutationObserver((records) => {
+          for (const r of records)
+            for (const node of r.removedNodes)
+              if (node instanceof HTMLElement && node.dataset['testid'] !== undefined) {
+                if (unit === 'ms') setTimeout(raise, Number(count))
+                else after(Number(count), raise)
+              }
+        })
+        watcher.observe(document.body, { childList: true, subtree: true })
+        m.dismissAllToasts()
+        for (let i = 0; i < 200 && !state.raised; i += 1) await sleep(10)
+        watcher.disconnect()
+        // an errant late dismiss lands within frames and then the item's closing animation: by now it would have
+        await sleep(1000)
+        return {
+          raised: state.raised,
+          store: m.toastEntries.value.map((t) => t.title),
+          drawn: [...document.querySelectorAll('[data-sonner-toast]')].map((e) => e.textContent),
+        }
+      }, when)
+      expect(out.raised).toBe(true)
+      expect(out.store).toEqual(['Second'])
+      expect(out.drawn).toEqual([expect.stringContaining('Second')])
+    })
+  }
+})
+
 test.describe('[INV-33] keyboard only', () => {
   test('⌥T / Alt+T reaches the newest toast, Tab its action, Enter presses it, focus goes back', async ({ page }) => {
     const section = await openGallery(page)

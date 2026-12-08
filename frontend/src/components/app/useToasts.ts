@@ -336,7 +336,8 @@ export function setToastHostKeys(keys: HostKeys | null): void {
  * `ToastState.dismiss` publishes a frame later, and the toaster marks the id deleted a frame after that); a toast that
  * took the id in between was closed by it and never seen (S0270: the gallery's repeat flow, WebKit on a slow runner).
  * That dismiss was asked before the item left the page, so its frames run before ours: the id is free after two. While
- * frames do not run (a hidden tab) the id stays busy and new ids are made, as many as toasts shown meanwhile. */
+ * frames do not run (a hidden tab) the id stays busy and each toast shown meanwhile makes a new id, so vue-sonner's
+ * history grows for as long as the tab stays hidden (BL-0477). */
 export function releaseToastId(id: string): void {
   const slot = slots.find((s) => slotId(s) === id)
   if (slot === undefined) return
