@@ -24,7 +24,7 @@ import { createInterface } from 'node:readline'
 import AxeBuilder from '@axe-core/playwright'
 import { test as base, expect, type Browser, type BrowserContext, type Page } from '@playwright/test'
 
-import { settled } from '../keys'
+import { movedSince, settled, watchMotion } from '../keys'
 import { apiForward, checkRealClock, parseReady, requestAllowed, type Run } from './policy'
 
 export { expect }
@@ -123,12 +123,28 @@ export interface Demo {
 /** axe on the current page: no violations (INV-18). It measures the colours the page settles on: a button that was
  * just enabled fades in from `disabled:opacity-50` (`transition-all`), and axe caught one mid-fade at the guard's
  * end-of-test check in WebKit (S0247: #9e98e4 is the primary at about 0.52 opacity, not the settled 0.5 of a disabled
- * button, which axe skips). */
+ * button, which axe skips). `settled` sees only what already moves: an answer that lands after it, while axe is put on
+ * the page or runs, enables a button whose fade then starts inside axe's run (S0271, BL-0478: the review's Save after
+ * its preview's answer, in full WebKit runs). So a watch spans each axe run, and a run during which a transition or
+ * finite animation started, or one still runs, is not judged: the page settles and axe runs again, at most
+ * `AXE_RUNS` times (a count, not a time budget); a page still moving after the last run fails the check. */
 export async function checkA11y(page: Page): Promise<void> {
-  await settled(page)
-  const results = await new AxeBuilder({ page }).analyze()
-  expect(results.violations, `axe on ${page.url()}`).toEqual([])
+  for (let run = 1; ; run++) {
+    await settled(page)
+    await watchMotion(page)
+    const results = await new AxeBuilder({ page }).analyze()
+    if (!(await movedSince(page))) {
+      expect(results.violations, `axe on ${page.url()}`).toEqual([])
+      return
+    }
+    if (run === AXE_RUNS) {
+      throw new Error(`axe on ${page.url()}: something started to move during each of ${String(AXE_RUNS)} axe runs`)
+    }
+  }
 }
+
+/** How many axe runs `checkA11y` makes on a page that moves during them before it fails. */
+const AXE_RUNS = 5
 
 async function arm(
   context: BrowserContext,

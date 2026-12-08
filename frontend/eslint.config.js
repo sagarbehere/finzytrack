@@ -558,6 +558,11 @@ export default tseslint.config(
               message: 'INV-24: import test and expect from e2e/harness/fixtures (types may come from here)',
               allowTypeImports: true,
             },
+            {
+              // S0271 (BL-0478): one axe entry, which waits for resting colours and measures again if one moved
+              name: '@axe-core/playwright',
+              message: 'INV-18: run axe through checkA11y from e2e/harness/fixtures',
+            },
           ],
         },
       ],

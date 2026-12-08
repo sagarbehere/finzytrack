@@ -49,6 +49,76 @@ export async function settled(page: Page): Promise<void> {
   })
 }
 
+/** Starts watching for motion on *page*: a transition or a finite animation that starts from now on (`transitionrun`,
+ * `animationstart`, in the capture phase; a script's `Element.animate`, which fires no event, by wrapping it while the
+ * watch lasts). `movedSince` then says whether anything moved, so a measurement made in between (axe) can be told it
+ * saw a colour that was changing (S0271, BL-0478). A looping animation (a skeleton's pulse) is not motion here, as in
+ * `settled`. A second call replaces the first watch. Not seen: an animation a script builds with `new Animation()` and
+ * plays, and ends before `movedSince` looks. */
+export async function watchMotion(page: Page): Promise<void> {
+  await page.evaluate(() => {
+    const w = window as unknown as { __ftMotion?: { started: number; stop: () => void } }
+    w.__ftMotion?.stop()
+    const looping = (e: Event) =>
+      e instanceof AnimationEvent &&
+      e.target instanceof Element &&
+      e.target
+        .getAnimations()
+        .some(
+          (a) =>
+            a instanceof CSSAnimation &&
+            a.animationName === e.animationName &&
+            a.effect?.getTiming().iterations === Infinity,
+        )
+    const animate = Object.getOwnPropertyDescriptor(Element.prototype, 'animate')
+    const watch = {
+      started: 0,
+      stop: () => {
+        document.removeEventListener('transitionrun', onStart, true)
+        document.removeEventListener('animationstart', onStart, true)
+        if (animate !== undefined) Object.defineProperty(Element.prototype, 'animate', animate)
+      },
+    }
+    function onStart(e: Event): void {
+      if (!looping(e)) watch.started++
+    }
+    document.addEventListener('transitionrun', onStart, true)
+    document.addEventListener('animationstart', onStart, true)
+    const original = animate?.value as Element['animate']
+    Object.defineProperty(Element.prototype, 'animate', {
+      ...animate,
+      value: function (this: Element, ...args: Parameters<Element['animate']>): Animation {
+        const a = original.apply(this, args)
+        if (a.effect?.getTiming().iterations !== Infinity) watch.started++
+        return a
+      },
+    })
+    w.__ftMotion = watch
+  })
+}
+
+/** Ends the watch `watchMotion` started and says whether anything moved since: a transition or finite animation
+ * started (its event is let through: two frames pass first), a script started one, or one still runs. A page that navigated meanwhile lost
+ * its watch, and counts as moved. */
+export async function movedSince(page: Page): Promise<boolean> {
+  return page.evaluate(async () => {
+    await new Promise<void>((resolve) => {
+      requestAnimationFrame(() => {
+        requestAnimationFrame(() => {
+          resolve()
+        })
+      })
+    })
+    const w = window as unknown as { __ftMotion?: { started: number; stop: () => void } }
+    const watch = w.__ftMotion
+    if (watch === undefined) return true
+    watch.stop()
+    delete w.__ftMotion
+    const running = document.getAnimations().some((a) => a.effect?.getTiming().iterations !== Infinity)
+    return watch.started > 0 || running
+  })
+}
+
 /** The Activity page's own first reads (S0252): its list and the account field's accounts. Call it before the key that
  * opens the page and await it before leaving: a flow that leaves at once would abort them, which the harness counts as
  * failed requests. It waits for each request to **finish** (its body read), not for its response: a response is its

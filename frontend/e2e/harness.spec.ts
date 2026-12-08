@@ -184,6 +184,63 @@ test('axe fails on a page with a violation', async ({ page }) => {
   await page.evaluate("document.getElementById('provoked').remove()")
 })
 
+// S0271 (BL-0478): an answer that enables a button after `settled` returns starts its fade inside axe's run, and axe
+// measured it half faded (the review's Save in full WebKit runs). Here the button is enabled the moment axe is put on
+// the page, so its fade starts inside the first run: a CSS transition (its `transitionrun` is seen) or a script's
+// animation (no event; it still runs after axe); resting, it passes. Must-not-pass: the base's `checkA11y`.
+for (const fade of ['a CSS transition', 'a script animation'] as const)
+  test(`axe measures again when a colour starts to change during its run: ${fade} (S0271)`, async ({ page }) => {
+    await page.setContent(
+      '<html lang="en"><head><title>t</title><style>button{background:#4338ca;color:#fff;border:0;' +
+        'transition:opacity 400ms}button:disabled{opacity:.5}</style></head><body><main><h1>t</h1>' +
+        '<button id="b" disabled>Save</button></main></body></html>',
+    )
+    await page.evaluate((script) => {
+      let axe: unknown
+      Object.defineProperty(window, 'axe', {
+        configurable: true,
+        get: () => axe,
+        set: (v: unknown) => {
+          axe = v
+          const b = document.getElementById('b') as HTMLButtonElement
+          if (!b.disabled) return
+          if (script) {
+            b.style.transition = 'none'
+            b.animate([{ opacity: 0.5 }, { opacity: 1 }], 400)
+          }
+          b.disabled = false
+        },
+      })
+    }, fade === 'a script animation')
+    await checkA11y(page)
+    // the fade did start inside axe's run: the button was enabled only by putting axe on the page
+    await expect(page.locator('#b')).toBeEnabled()
+  })
+
+// A page that moves during every axe run fails, never passes on an unmeasured colour.
+test('axe fails on a page that keeps moving through its runs (S0271)', async ({ page }) => {
+  await page.setContent(
+    '<html lang="en"><head><title>t</title><style>button{background:#4338ca;color:#fff;border:0;' +
+      'transition:opacity 400ms}button.dim{opacity:.5}</style></head><body><main><h1>t</h1>' +
+      '<button id="b" class="dim">Save</button></main></body></html>',
+  )
+  await page.evaluate(() => {
+    let axe: unknown
+    Object.defineProperty(window, 'axe', {
+      configurable: true,
+      get: () => axe,
+      set: (v: unknown) => {
+        axe = v
+        document.getElementById('b')?.classList.toggle('dim')
+      },
+    })
+  })
+  await expect(checkA11y(page)).rejects.toThrow(/started to move during each of 5 axe runs/)
+  await page.evaluate(() => {
+    Object.defineProperty(window, 'axe', { configurable: true, writable: true, value: undefined })
+  })
+})
+
 test('an LLM call with no scripted reply is recorded; a scripted one is answered', async ({ llm, run }) => {
   const ask = (content: string) =>
     fetch(`${run.llm}/chat/completions`, {
