@@ -17,7 +17,8 @@
 // S0252: the `activity` mode (`/dev/gallery/activity/w/<ws>/activity?…`) has a web history under that base and draws the
 // real Activity page (`features/activity`) over the invented Activity server (`activityServer.ts`) as the API layer's
 // fetch: `?count=N` changes (default 40), `?trail=damaged|unreadable`, `?setAside=N|unknown`, `?delay=ms`, `?agent=name`
-// (repeated; S0255) (the harness's own parameters; the page reads only its filter names). A test drives the server through
+// (repeated; S0255), `?flaggedEvery=n` (S0257) (the harness's own parameters; the page reads only its filter names); the
+// shell draws the notice band with the Activity alerts (S0257). A test drives the server through
 // `window.__activityServer` (dev only).
 import { createApp, defineComponent, h } from 'vue'
 import { createMemoryHistory, createRouter, createWebHistory, type Router } from 'vue-router'
@@ -29,7 +30,7 @@ import { installReturnFocus } from '../returnFocus'
 import { ALL_PAGES } from '../shell/pages'
 import { installPlatform } from '../shell/platform'
 import GalleryShell from './GalleryShell.vue'
-import { ActivityPage } from '../../features/activity'
+import { ActivityPage, CHANGE_ROUTE, ChangeDetailPage } from '../../features/activity'
 import { createActivityServer } from './activityServer'
 import CardsPage from './CardsPage.vue'
 import { createListServer, PAGED_SERVER } from './listServer'
@@ -77,6 +78,17 @@ export function harnessRouter(mode: HarnessMode = 'table'): Router {
                 : Heading,
         props: own(p.id) || p.id === 'activity' ? false : { title: p.label },
       })),
+      // S0263: a change's page, in the activity mode
+      ...(mode === 'activity'
+        ? [
+            {
+              path: `/w/:ws${CHANGE_ROUTE.path}`,
+              name: CHANGE_ROUTE.name,
+              component: ChangeDetailPage,
+              meta: { title: 'Activity', pageId: CHANGE_ROUTE.pageId },
+            },
+          ]
+        : []),
       { path: '/:rest(.*)*', redirect: `/w/${HARNESS_WORKSPACE}/transactions` },
     ],
   })
@@ -131,6 +143,8 @@ export async function mountHarness(
       setAside: setAside === 'unknown' ? null : Math.max(0, Number.parseInt(setAside ?? '0', 10) || 0),
       // `agent=` (each, in turn; S0255): the names the agents claim, such as a hostile one for the Who rule
       ...(q.getAll('agent').length === 0 ? {} : { agents: q.getAll('agent').slice(0, 10) }),
+      // `flaggedEvery=n` (S0257): only every n-th agent change broke a reconciled balance
+      flaggedEvery: Math.max(1, Math.min(1000, Number.parseInt(q.get('flaggedEvery') ?? '1', 10) || 1)),
     })
     ;(window as unknown as { __activityServer?: unknown }).__activityServer = server
     const { versions, errors } = installFoundations(app, { ...options, api: { ...options.api, fetch: server.respond } })

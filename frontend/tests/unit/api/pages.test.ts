@@ -403,6 +403,7 @@ describe("[BL-0396] the adapter's pure parts", () => {
     total: null,
     ledgerVersion: v1,
     restarted: false,
+    readAt: 0,
     answer: { items, next_cursor: null, prev_cursor: null, total: null },
     ...o,
   })
@@ -468,6 +469,20 @@ describe("[BL-0396] the adapter's pure parts", () => {
     }, 'old')
     expect(seen).toEqual(['old', 'new'])
     expect(held).toMatchObject({ restarted: true, ledgerVersion: v2, next_cursor: 'N', total: 1 })
+  })
+
+  it('[BL-0443] readPage keeps the time its answer arrived, so each held page has its own read time', async () => {
+    vi.useFakeTimers()
+    try {
+      vi.setSystemTime(new Date('2026-12-07T10:00:00Z'))
+      const first = await readPage(() => Promise.resolve(answer), null)
+      vi.setSystemTime(new Date('2026-12-07T10:10:00Z'))
+      const later = await readPage(() => Promise.resolve(answer), 'N')
+      expect(first.readAt).toBe(Date.parse('2026-12-07T10:00:00Z'))
+      expect(later.readAt).toBe(Date.parse('2026-12-07T10:10:00Z'))
+    } finally {
+      vi.useRealTimers()
+    }
   })
 
   it('must not pass: readPage restarts twice, or restarts a CURSOR_MISMATCH or another error', async () => {

@@ -216,3 +216,38 @@ describe('[BL-0352] a query error goes with its workspace and its Retry (S0203)'
     expect(sink.notices.value[0]?.retry).toBeNull()
   })
 })
+
+describe('[BL-0460] a first-page list is not read again on a window refocus (S0263)', () => {
+  it('after an invalidation, a refocus reads an ordinary query again and leaves a first-page list alone', async () => {
+    const { focusManager } = await import('@tanstack/vue-query')
+    const client = createAppQueryClient(bounds, createErrorSink())
+    client.mount() // as the app's plugin does: the client follows the window's focus
+    const reads = { list: 0, other: 0 }
+    const list = new QueryObserver(client, {
+      queryKey: ['ws', 'k', 'ledger', 'list'],
+      queryFn: () => ++reads.list,
+      meta: { refresh: 'first-page' },
+    })
+    const other = new QueryObserver(client, { queryKey: ['ws', 'k', 'ledger', 'other'], queryFn: () => ++reads.other })
+    const offList = list.subscribe(() => undefined)
+    const offOther = other.subscribe(() => undefined)
+    await vi.waitFor(() => {
+      expect(reads).toEqual({ list: 1, other: 1 })
+      expect(client.isFetching()).toBe(0)
+    })
+    // both out of date and not read (as a mark leaves the lists it does not read again: `useMarkReviewed`)
+    for (const q of client.getQueryCache().findAll({ queryKey: ['ws'] })) q.invalidate()
+    expect(reads).toEqual({ list: 1, other: 1 })
+    focusManager.setFocused(false)
+    focusManager.setFocused(true)
+    await vi.waitFor(() => {
+      expect(reads.other).toBe(2)
+    })
+    // must-not-pass: the first-page list read again (every held page, each a whole-trail scan)
+    expect(reads.list).toBe(1)
+    focusManager.setFocused(undefined)
+    offList()
+    offOther()
+    client.unmount()
+  })
+})

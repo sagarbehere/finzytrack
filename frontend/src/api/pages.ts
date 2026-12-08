@@ -23,8 +23,17 @@
 //   Try again cannot mend, on a page that offers no step of its own, keeps the ends shut until a newer ledger
 //   version or another input reads the list again.
 // - The read passes its signal: a newer input starts a new key and Vue Query aborts the older read (P8). The old pages
-//   stay on screen while the new input's first page loads (`placeholderData`: "Updating…" over the old rows).
-import { keepPreviousData, useInfiniteQuery, type InfiniteData } from '@tanstack/vue-query'
+//   stay on screen while the new input's first page loads (`placeholderData`: "Updating…" over the old rows), and
+//   `placeholder` says so (S0257: a page acting on what is shown, such as Mark all, waits for the new input's rows).
+// - **Each held page keeps its own read time** (`readAt`, S0257, BL-0443), so a list cut to its first page
+//   (`readFirstPageAgain`, the version tracker's) keeps that page's read time, never its last page's.
+import {
+  keepPreviousData,
+  useInfiniteQuery,
+  type InfiniteData,
+  type Query,
+  type QueryClient,
+} from '@tanstack/vue-query'
 import {
   computed,
   inject,
@@ -37,6 +46,7 @@ import {
 } from 'vue'
 
 import { generationOf, type LedgerVersion } from '../domain/brands'
+import { nowMs } from '../platform/clock'
 import type { Api } from './client'
 import { AppError } from './errors'
 import { queryKey, type QueryKey, type ReadParams, type ReadPath } from './keys'
@@ -56,6 +66,8 @@ interface CursorPage<T> {
 export interface HeldPage<T> extends CursorPage<T> {
   readonly ledgerVersion: LedgerVersion | null
   readonly restarted: boolean
+  /** When its answer arrived (the app's clock; BL-0443: a cut keeps its first page's). */
+  readonly readAt: number
   readonly answer: CursorPage<T>
 }
 
@@ -184,8 +196,44 @@ export async function readPage<T>(
     total,
     ledgerVersion: answer.meta.ledger_version,
     restarted,
+    readAt: nowMs(),
     answer: answer.data,
   }
+}
+
+function isPaged(data: unknown): data is InfiniteData<unknown> {
+  return (
+    typeof data === 'object' &&
+    data !== null &&
+    Array.isArray((data as { pages?: unknown }).pages) &&
+    Array.isArray((data as { pageParams?: unknown }).pageParams)
+  )
+}
+
+/** Whether `data` is held pages of which every one was read in generation `newest` (or later): `HeldPage.
+ * ledgerVersion`. A page that names no version, or data that is not pages, is not known to be current. */
+export function pagesCurrentAt(data: unknown, newest: number): boolean {
+  if (!isPaged(data) || data.pages.length === 0) return false
+  return data.pages.every((page) => {
+    const version: unknown = (page as { ledgerVersion?: unknown } | null)?.ledgerVersion
+    return typeof version === 'string' && generationOf(version as LedgerVersion) >= newest
+  })
+}
+
+/** Cuts a paged `query` to its first held page and reads that page again (S0252's first-page rule). The cut keeps
+ * the first page's own read time (`HeldPage.readAt`, BL-0443), else the query's, never the cut's, so a failed
+ * re-read's stale strip names when what is shown was read. Data that is not pages is only read again. A running read is joined, never cancelled (the version tracker waits for one first). */
+export function readFirstPageAgain(client: QueryClient, query: Query): void {
+  const data = query.state.data
+  if (isPaged(data) && data.pages.length > 1) {
+    const first: unknown = (data.pages[0] as { readAt?: unknown } | null)?.readAt
+    client.setQueryData(
+      query.queryKey,
+      { pages: data.pages.slice(0, 1), pageParams: data.pageParams.slice(0, 1) },
+      { updatedAt: typeof first === 'number' ? first : query.state.dataUpdatedAt },
+    )
+  }
+  void client.invalidateQueries({ queryKey: query.queryKey, exact: true }, { cancelRefetch: false })
 }
 
 // --- The composable -----------------------------------------------------------------------------------------------
@@ -209,6 +257,8 @@ export interface CursorPages<T, D = CursorPage<T>> {
   readonly total: ComputedRef<number | null>
   /** The one generation of the held pages, or null (none yet, or pages of two generations). */
   readonly ledgerVersion: ComputedRef<LedgerVersion | null>
+  /** The rows shown are a previous input's, kept while this input's first page reads (S0257). */
+  readonly placeholder: ComputedRef<boolean>
   /** The read as `useQueryState` reads it: the first read and a re-read of what is shown only. */
   readonly query: {
     readonly data: ComputedRef<readonly T[] | undefined>
@@ -331,7 +381,8 @@ export function useCursorPages<P extends PagedPath>(
     },
   }))
   const answers = computed(() => pages.value?.map((p) => p.answer as PageOf<P>))
-  return { answers, items, total, ledgerVersion, query, paging, queryKey: key }
+  const placeholder = computed(() => result.isPlaceholderData.value)
+  return { answers, items, total, ledgerVersion, placeholder, query, paging, queryKey: key }
 }
 
 function newer(a: LedgerVersion, b: LedgerVersion | null): boolean {

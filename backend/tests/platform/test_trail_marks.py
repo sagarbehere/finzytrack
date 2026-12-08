@@ -28,7 +28,7 @@ if sys.platform == "win32":
 
 from app.platform.adapters.app_folder import AppFolder
 from app.platform.adapters.trail_files import FileCalls, TrailFiles, marker_name, outcome_name, pending_name
-from app.platform.trail import OutcomeRecord, ReviewMarks, ScannedChange, TrailUnavailableError, Unreadable
+from app.platform.trail import OutcomeRecord, ReviewMarks, ScannedChange, TrailRead, TrailUnavailableError, Unreadable
 from tests.platform.test_trail import AT, pending
 
 pytestmark = [
@@ -399,3 +399,70 @@ def test_a_change_whose_marker_a_failed_trim_took_is_marked_again_from_the_disk(
     assert reviewed(trail) == {cid(1): False}
     assert trail.mark_reviewed(KEY, (cid(1),)) == ReviewMarks((cid(1),), ())
     assert reviewed(trail) == {cid(1): True}
+
+
+# -- one change's marker, as `read` tells it (S0263 fix round 1, verifier V2: `changes.get` answers `reviewed`) -------
+
+
+def test_read_tells_one_changes_marker_as_the_scan_does(app: AppFolder, tmp_path: Path) -> None:
+    """Must-not-pass: a change's own read telling it reviewed where the scan says not (or cannot tell)."""
+    trail = saved(app, 1, 2, 3)
+    trail.mark_reviewed(KEY, (cid(1),))
+    elsewhere = tmp_path / "elsewhere"
+    elsewhere.mkdir()
+    plant(activity(app) / marker_name(cid(3)), "folder", elsewhere)
+    assert {cid(n): trail.read(KEY, cid(n)).reviewed for n in (1, 2, 3)} == reviewed(trail)
+    assert [trail.read(KEY, cid(n)).reviewed for n in (1, 2, 3)] == [True, False, None]
+
+
+def test_read_matches_the_markers_exact_name_only(app: AppFolder) -> None:
+    """As the scan (round 1, verifier F2 of S0254): a name the volume folds to the marker's is not a marker."""
+    trail = saved(app, 1)
+    exact = marker_name(cid(1))
+    (activity(app) / exact).write_bytes(b"")
+    plain = FileCalls()
+
+    def listdir(fd: int) -> list[str]:
+        return [cid(1) + ".REVIEWED" if n == exact else n for n in plain.listdir(fd)]
+
+    folded = dataclasses.replace(trail, calls=dataclasses.replace(plain, listdir=listdir))
+    assert folded.read(KEY, cid(1)).reviewed is False
+    assert trail.read(KEY, cid(1)).reviewed is True
+
+
+def test_a_folder_that_cannot_be_listed_cannot_tell_the_marker(app: AppFolder) -> None:
+    trail = saved(app, 1)
+    plain = FileCalls()
+
+    def listdir(fd: int) -> list[str]:
+        raise OSError(errno.EIO, "listing failed")
+
+    broken = dataclasses.replace(trail, calls=dataclasses.replace(plain, listdir=listdir))
+    got = broken.read(KEY, cid(1))
+    assert got.reviewed is None
+    assert got.pending is not None  # the records still read
+
+
+def test_a_folder_that_cannot_be_opened_cannot_tell_the_marker(app: AppFolder) -> None:
+    """S0263 fix round 2 (verifier R2-F1 i): the activity folder is there but cannot be opened, so a marker in it is
+    hidden: "cannot tell" (None), never "not reviewed". Must not pass: "not reviewed" (False) for a marked change."""
+    trail = saved(app, 1)
+    trail.mark_reviewed(KEY, (cid(1),))
+    activity(app).chmod(0o000)
+    try:
+        got = trail.read(KEY, cid(1))
+    finally:
+        activity(app).chmod(0o700)
+    assert isinstance(got.pending, Unreadable)
+    assert got.reviewed is None
+
+
+def test_no_activity_folder_tells_no_marker(app: AppFolder) -> None:
+    """A trail whose folder was never made holds no marker: exactly "not reviewed" (False), as the scan of no folder."""
+    assert TrailFiles(app).read(KEY, cid(1)).reviewed is False
+
+
+def test_a_read_built_without_its_marker_cannot_tell_it() -> None:
+    """Fix round 2 (R2-F1): every read of the adapter names its marker; one built without (a future path, a fake)
+    says "cannot tell", never "not reviewed"."""
+    assert TrailRead(None, None).reviewed is None

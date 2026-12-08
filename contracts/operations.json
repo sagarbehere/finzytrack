@@ -717,6 +717,16 @@
                     "type": "null"
                   }
                 ]
+              },
+              "sense": {
+                "anyOf": [
+                  {
+                    "$ref": "#/$defs/Sense"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
               }
             },
             "required": [
@@ -727,7 +737,8 @@
               "expected",
               "actual",
               "off_by",
-              "account_kind"
+              "account_kind",
+              "sense"
             ],
             "title": "RecordedBreak",
             "type": "object"
@@ -1107,6 +1118,14 @@
               "cannot_tell"
             ],
             "type": "string"
+          },
+          "Sense": {
+            "enum": [
+              "held",
+              "owed",
+              "flow"
+            ],
+            "type": "string"
           }
         },
         "additionalProperties": false,
@@ -1184,6 +1203,17 @@
                 "type": "null"
               }
             ]
+          },
+          "reviewed": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Reviewed"
           }
         },
         "required": [
@@ -1194,7 +1224,8 @@
           "newer",
           "undone",
           "undone_by",
-          "undo_refused"
+          "undo_refused",
+          "reviewed"
         ],
         "title": "ChangeAnswer",
         "type": "object"

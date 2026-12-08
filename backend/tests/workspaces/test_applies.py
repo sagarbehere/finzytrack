@@ -26,6 +26,8 @@ from typing import Any, Final, override
 import pytest
 
 import app.workspaces.applies as applies_module
+from app.changes.operations import answer_of
+from app.changes.undone import Undone
 from app.domain.accounts import AccountKind
 from app.domain.errors import DomainError
 from app.platform.adapters.app_folder import AppFolder
@@ -621,7 +623,16 @@ CID = "c-1"
 AT = datetime(2026, 12, 4, tzinfo=UTC)
 
 
-def status_of(rig: ApplyRig, phase: str | None, *, rec: object = None, out: object = None) -> tuple[str, str | None]:
+def status_of(
+    rig: ApplyRig, phase: str | None, *, rec: object = None, out: object = None, reviewed: bool | None = False
+) -> tuple[str, str | None]:
+    s = status_answer(rig, phase, rec=rec, out=out, reviewed=reviewed)
+    return (s.code, None) if isinstance(s, DomainError) else (s.status, s.code)
+
+
+def status_answer(
+    rig: ApplyRig, phase: str | None, *, rec: object = None, out: object = None, reviewed: bool | None = False
+) -> ChangeStatus | DomainError:
     memory = ChangeMemory()
     if phase is not None:
         memory.queued(W1, CID)
@@ -634,7 +645,7 @@ def status_of(rig: ApplyRig, phase: str | None, *, rec: object = None, out: obje
 
     class Fixed:
         def read(self, workspace: str, change_id: str) -> TrailRead:
-            return TrailRead(rec, out)  # pyright: ignore[reportArgumentType]
+            return TrailRead(rec, out, reviewed)  # pyright: ignore[reportArgumentType]
 
         def write_pending(self, workspace: str, record: PendingRecord) -> None: ...
         def write_outcome(self, workspace: str, record: OutcomeRecord) -> None: ...
@@ -650,8 +661,7 @@ def status_of(rig: ApplyRig, phase: str | None, *, rec: object = None, out: obje
         def set_aside_holds(self, workspace: str, change_id: str) -> bool | None:
             return False
 
-    s = dataclasses.replace(rig.applies, trail=Fixed(), memory=memory).status(W1, CID)
-    return (s.code, None) if isinstance(s, DomainError) else (s.status, s.code)
+    return dataclasses.replace(rig.applies, trail=Fixed(), memory=memory).status(W1, CID)
 
 
 REC = pending(change_id=CID)
@@ -1442,6 +1452,11 @@ def test_an_id_with_nothing_set_aside_and_no_record_is_still_not_found(rig: Appl
     assert code(rig.applies.status(W1, uuid_like(77))) == ErrorCode.CHANGE_NOT_FOUND
 
 
+# The merge of S0261 (next) with S0263 (lane): `answer_of` takes the change's undone state; these tests read only
+# `reviewed`, so they pass "cannot tell".
+NOT_TOLD = Undone(None, None, "cannot_tell")
+
+
 def test_a_set_aside_that_cannot_be_told_makes_an_unrecorded_id_unknown_never_not_found(rig: ApplyRig) -> None:
     class Blind(FakeTrail):
         @override
@@ -1451,6 +1466,8 @@ def test_a_set_aside_that_cannot_be_told_makes_an_unrecorded_id_unknown_never_no
     got = dataclasses.replace(rig.applies, trail=Blind(rig)).status(W1, uuid_like(77))
     assert isinstance(got, ChangeStatus)
     assert got.status == "unknown"
+    # S0263 fix round 2 (verifier R2-F1): nothing of it was read, so its review mark cannot be told either
+    assert (got.window, got.marker, answer_of(got, undone=NOT_TOLD).reviewed) == (None, None, None)
 
 
 def test_v4_2_a_damaged_outcome_set_aside_leaves_no_certain_outside_row(rig: ApplyRig, tmp_path: Path) -> None:
@@ -2294,3 +2311,57 @@ def test_the_kinds_are_asked_for_a_broken_balances_account_outside_the_net_effec
     record = rig.trail.pending[out.change_id]
     assert record.kind_of("Liabilities") == "Liabilities"
     assert record.breaks_reconciled == (broken,)
+
+
+@pytest.mark.parametrize("reviewed", [True, False, None])
+@pytest.mark.parametrize(
+    ("phase", "rec", "out"),
+    [
+        pytest.param(None, REC, OutcomeRecord(CID, AT, "applied", None), id="the outcome's"),
+        pytest.param("ended", None, None, id="ended in memory"),
+        pytest.param("pending", REC, None, id="saving"),
+        pytest.param(None, REC, None, id="a record with no outcome"),
+        pytest.param("queued", None, None, id="queued"),
+    ],
+)
+def test_the_status_carries_the_changes_review_marker_on_every_path(
+    rig: ApplyRig, phase: str | None, rec: object, out: object, reviewed: bool | None
+) -> None:
+    """S0263 fix round 1 (verifier V2): `changes.get` answers `reviewed` from the marker the trail read tells; must not
+    pass: a path that drops it (the change would read "not reviewed" after a mark, or reviewed with none)."""
+    s = status_answer(rig, phase, rec=rec, out=out, reviewed=reviewed)
+    assert isinstance(s, ChangeStatus)
+    assert s.marker is reviewed
+
+
+@pytest.mark.parametrize(
+    ("phase", "rec", "out", "window"),
+    [
+        pytest.param(None, pending(change_id=CID, applier=WINDOW), None, True, id="the window's record"),
+        pytest.param(
+            None, pending(change_id=CID, applier=WINDOW), OutcomeRecord(CID, AT, "applied", None), True, id="saved"
+        ),
+        pytest.param("ended", pending(change_id=CID, applier=WINDOW), None, True, id="ended in memory"),
+        pytest.param("pending", pending(change_id=CID, applier=WINDOW), None, True, id="saving"),
+        pytest.param(None, pending(change_id=CID, applier=AGENT), None, False, id="an agent's record"),
+        pytest.param(None, Newer(3, AT, 70), None, False, id="a newer record: the list's rule"),
+        pytest.param(None, Unreadable(), OutcomeRecord(CID, AT, "applied", None), None, id="a damaged record"),
+        pytest.param(None, Unreadable(passing=True), None, None, id="a record that failed to read"),
+        pytest.param(None, None, OutcomeRecord(CID, AT, "applied", None), None, id="an outcome with no record"),
+        pytest.param("queued", None, None, None, id="queued, no record yet"),
+    ],
+)
+def test_whether_the_window_saved_it_is_told_only_by_a_record_read(
+    rig: ApplyRig, phase: str | None, rec: object, out: object, window: bool | None
+) -> None:
+    """S0263 fix round 2 (verifier R2-F1 ii): a change the window saved is reviewed by rule (D1), so with no marker
+    `changes.get` answers `reviewed` from its applier; when its pending record cannot be read (or is not there) the
+    applier cannot be told, and the answer is "cannot tell" (null). Must not pass: a damaged window save answered
+    "not reviewed"."""
+    s = status_answer(rig, phase, rec=rec, out=out, reviewed=False)
+    assert isinstance(s, ChangeStatus)
+    assert s.window is window
+    assert answer_of(s, undone=NOT_TOLD).reviewed is (None if window is None else window)
+    marked = status_answer(rig, phase, rec=rec, out=out, reviewed=True)
+    assert isinstance(marked, ChangeStatus)
+    assert answer_of(marked, undone=NOT_TOLD).reviewed is True  # a marker that is there tells it, whoever saved it

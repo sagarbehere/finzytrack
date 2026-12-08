@@ -11,7 +11,7 @@ import { fileURLToPath } from 'node:url'
 
 import { afterAll, describe, expect, it } from 'vitest'
 
-import { keyFor, queryKey } from '../../../src/api/keys'
+import { keyFor, operationKeys, queryKey } from '../../../src/api/keys'
 
 const table = {
   '/health': { get: { scope: 'app' } },
@@ -140,5 +140,19 @@ describe('[L2-03] the generated tables', () => {
   ])('refuse %s', (_label, schemas) => {
     const out = generate({ paths: {}, components: { schemas } }, 'errors')
     expect(out.status).not.toBe(0)
+  })
+})
+
+describe('S0257: operationKeys', () => {
+  it('is the prefix of every key of that operation in that workspace, and of no other operation or workspace', () => {
+    const prefix = operationKeys('/api/w/{ws}/ops/changes.list', 'aaaaaaaaaaaaaaaa')
+    const a = queryKey('/api/w/{ws}/ops/changes.list', { path: { ws: 'aaaaaaaaaaaaaaaa' }, query: { reviewed: false } })
+    const b = queryKey('/api/w/{ws}/ops/changes.list', { path: { ws: 'bbbbbbbbbbbbbbbb' }, query: {} })
+    const c = queryKey('/api/w/{ws}/ops/changes.get', { path: { ws: 'aaaaaaaaaaaaaaaa' }, query: { change_id: 'x' } })
+    const starts = (k: readonly unknown[]) => prefix.every((p, i) => JSON.stringify(k[i]) === JSON.stringify(p))
+    expect(starts(a)).toBe(true)
+    expect(starts(b)).toBe(false)
+    expect(starts(c)).toBe(false)
+    expect(prefix).toEqual(['ws', 'aaaaaaaaaaaaaaaa', 'ledger', '/api/w/{ws}/ops/changes.list'])
   })
 })

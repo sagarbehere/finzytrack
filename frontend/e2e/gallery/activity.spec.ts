@@ -295,3 +295,134 @@ for (const width of [400, 360])
       await checkA11y(page)
     })
   })
+
+// S0257 (U2-7): Looks right, ⌥N, Mark all reviewed and the band, by the keyboard alone (INV-33), in Chromium and WebKit
+test.describe('[CAP-ACT-REVIEWED] marks and the band (board 1)', () => {
+  test.use({ viewport: { width: 1400, height: 900 } })
+  const activeRow = (page: Page) =>
+    page.evaluate(() => document.activeElement?.closest('tbody')?.id.replace(/^.*-b-/, '') ?? '')
+  const row = (page: Page, id: string) => page.locator(`tbody[id$="-b-${id}"]`)
+  /** Tab from the heading until focus is in the table (its one stop). */
+  async function tabToGrid(page: Page): Promise<void> {
+    await page.getByRole('heading', { name: 'Activity' }).focus()
+    for (let i = 0; i < 20; i++) {
+      await page.keyboard.press('Tab')
+      if (await page.evaluate(() => document.activeElement?.closest('[role="grid"] tbody') != null)) return
+    }
+    throw new Error('Tab did not reach the table')
+  }
+
+  test('keyboard only: ⌥N to the next change not reviewed, ⌥R marks it; the pill goes, focus stays', async ({
+    page,
+  }) => {
+    await openActivity(page, 'count=12')
+    await expect(row(page, 'c4')).toContainText('Review mark unreadable')
+    await tabToGrid(page)
+    await expect.poll(() => activeRow(page)).toBe('c0')
+    await page.keyboard.press('ArrowDown')
+    await page.keyboard.press('Alt+KeyN')
+    await expect.poll(() => activeRow(page)).toBe('c4')
+    await page.keyboard.press('Alt+KeyR')
+    await expect(row(page, 'c4')).not.toContainText('Review mark unreadable')
+    expect(await activeRow(page)).toBe('c4')
+    await expect(page.getByText('Marked as reviewed.')).toBeAttached()
+  })
+
+  for (const theme of ['light', 'dark'] as const)
+    test(`Mark all reviewed (N) by Tab and Enter, ${theme}: the server’s counts in the toast`, async ({ page }) => {
+      await openActivity(page, 'count=12&reviewed=false&flaggedEvery=2', theme)
+      await expect(page.getByRole('grid', { name: 'Changes' })).toContainText('Claude Desktop')
+      await page.getByRole('heading', { name: 'Activity' }).focus()
+      await tabTo(page, 'Mark all reviewed (5)')
+      await settled(page)
+      await checkA11y(page)
+      await page.keyboard.press('Enter')
+      await expect(page.getByText('Marked 3 changes as reviewed.')).toBeVisible()
+      await expect(page.getByText('2 that broke a reconciled balance were left: review each one.')).toBeVisible()
+      await expect(page.getByRole('button', { name: 'Mark all reviewed (2)' })).toBeVisible()
+    })
+
+  // fix round 1 (verifier F2): focus is never dropped to the page while Mark all runs or after it
+  const focusedText = (page: Page) =>
+    page.evaluate(() => {
+      const e = document.activeElement
+      return e === null ? '' : `${e.tagName}:${e.textContent.trim()}`
+    })
+  test('focus stays on Mark all while it runs and after; it goes to the heading when the list empties', async ({
+    page,
+  }) => {
+    await openActivity(page, 'count=12&reviewed=false&flaggedEvery=2&delay=200')
+    await expect(page.getByRole('grid', { name: 'Changes' })).toContainText('Claude Desktop')
+    await page.getByRole('heading', { name: 'Activity' }).focus()
+    await tabTo(page, 'Mark all reviewed (5)')
+    await page.keyboard.press('Enter')
+    expect(await focusedText(page)).toContain('BUTTON:Mark all reviewed')
+    await expect(page.getByText('Marked 3 changes as reviewed.')).toBeVisible()
+    await expect(page.getByRole('button', { name: 'Mark all reviewed (2)' })).toBeFocused()
+  })
+
+  // fix round 3 (verifier R3 F2, repro V3-N): on a "Not reviewed" list ⌥R keeps the row and focus, so ⌥N then visits
+  // every change in turn, none skipped
+  test('on "Not reviewed", a ⌥R ⌥N run visits every change in order', async ({ page }) => {
+    await openActivity(page, 'count=40&reviewed=false&flaggedEvery=2')
+    await expect(page.getByRole('grid', { name: 'Changes' })).toContainText('Claude Desktop')
+    const order = await page.evaluate(() =>
+      [...document.querySelectorAll('tbody[id*="-b-"]')].map((t) => t.id.replace(/^.*-b-/, '')).slice(0, 4),
+    )
+    await tabToGrid(page)
+    await expect.poll(() => activeRow(page)).toBe(order[0])
+    for (let i = 0; i < 3; i++) {
+      await page.keyboard.press('Alt+KeyR')
+      // the mark answered (a press while one runs sends nothing: "Still marking.")
+      await expect
+        .poll(() =>
+          page.evaluate(() =>
+            (window as unknown as { __activityServer: { marked(): string[] } }).__activityServer.marked(),
+          ),
+        )
+        .toContain(order[i])
+      await expect(row(page, order[i] ?? '')).not.toContainText('Not reviewed')
+      // any list read the mark started has answered (the gallery's reads take 60 ms): the marked change is still
+      // listed and still has focus (verifier R4-F2: before fix round 3 the list was read again and the row left)
+      await page.waitForTimeout(300)
+      await expect(row(page, order[i] ?? '')).toBeAttached()
+      expect(await activeRow(page)).toBe(order[i])
+      await page.keyboard.press('Alt+KeyN')
+      await expect.poll(() => activeRow(page)).toBe(order[i + 1])
+    }
+  })
+
+  test('the list emptied by Mark all: focus on the page’s heading', async ({ page }) => {
+    await openActivity(page, 'count=12&reviewed=false&flaggedEvery=1000&kind=assistant&delay=200')
+    const button = page.getByRole('button', { name: /^Mark all reviewed/ })
+    await expect(button).toBeVisible()
+    await page.getByRole('heading', { name: 'Activity' }).focus()
+    await tabTo(page, (await button.textContent())?.trim() ?? '')
+    await page.keyboard.press('Enter')
+    await expect(page.getByText('Marked 2 changes as reviewed.')).toBeVisible()
+    await expect(button).toHaveCount(0)
+    await expect(page.getByRole('heading', { level: 1, name: 'Activity' })).toBeFocused()
+  })
+
+  for (const theme of ['light', 'dark'] as const)
+    test(`the band, ${theme}: its line, Review by Tab, no Dismiss; Review opens the change; gone after ⌥R there`, async ({
+      page,
+    }) => {
+      await openActivity(page, 'count=3', theme)
+      const band = page.getByRole('status').filter({ hasText: 'An agent’s change broke a reconciled balance.' })
+      await expect(band).toContainText('Liabilities:Card off by −100.35 EUR.')
+      await expect(band.getByRole('button')).toHaveText(['Review'])
+      await settled(page)
+      await checkA11y(page)
+      await page.evaluate(() => {
+        ;(document.activeElement as HTMLElement | null)?.blur()
+      })
+      await tabTo(page, 'Review')
+      await page.keyboard.press('Enter')
+      // S0263 (BL-0448): one change: Review opens its page, focus on its title
+      await expect(page).toHaveURL(new RegExp(`/w/${WS}/activity/c0$`))
+      await expect(page.getByRole('heading', { level: 1 })).toBeFocused()
+      await page.keyboard.press('Alt+KeyR')
+      await expect(band).toHaveCount(0)
+    })
+})

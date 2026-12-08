@@ -366,3 +366,37 @@ describe('[CAP-NOTIFY-SERVER] [INV-10] [INV-33] data notices first, then advisor
     expect(document.activeElement?.closest('[role="status"]')?.textContent).toContain('Notice 3.')
   })
 })
+
+describe('[CAP-NOTIFY-SERVER] a notice with no Dismiss (S0257; S-U2 "The band and the bell": it leaves on review)', () => {
+  it('draws its action and no Dismiss; another notice keeps its Dismiss', () => {
+    const notices = createNotices()
+    let reviewed = 0
+    notices.show({
+      ...notice(1),
+      dismissible: false,
+      action: {
+        label: 'Review',
+        run: () => {
+          reviewed += 1
+        },
+      },
+    })
+    notices.show(notice(2))
+    mountBand(notices)
+    const lines = [...document.querySelectorAll('[role="status"]')]
+    expect(lines).toHaveLength(2)
+    const names = (el: Element) =>
+      [...el.querySelectorAll('button')].map((b) => b.getAttribute('aria-label') ?? b.textContent.trim())
+    expect(names(lines[0] as Element)).toEqual(['Review'])
+    expect(names(lines[1] as Element)).toEqual(['Dismiss'])
+    buttonNamed('Review')?.click()
+    expect(reviewed).toBe(1)
+  })
+
+  it('must not pass: dismiss() takes a notice that has no Dismiss away', () => {
+    const notices = createNotices()
+    notices.show({ ...notice(1), dismissible: false })
+    notices.dismiss('n1')
+    expect(notices.band.value.map((n) => n.id)).toEqual(['n1'])
+  })
+})

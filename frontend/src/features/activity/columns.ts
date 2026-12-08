@@ -38,6 +38,9 @@ const column = (
 const changeOf = (v: RowView): ListedChange | null => v.row.change
 
 const OUTSIDE_WORDS = 'Outside change, no Undo'
+/** A record by a newer Finzytrack (S0263, BL-0446; T1): listed with its time and these words, no summary. */
+export const NEWER_WORDS = 'Recorded by a newer Finzytrack'
+const isNewer = (v: RowView) => v.row.change === null && v.outside === null
 
 const ICONS: Readonly<Record<Marker['id'], typeof TriangleAlert>> = {
   breaks: TriangleAlert,
@@ -102,6 +105,11 @@ export const ACTIVITY_COLUMNS: readonly TableColumn<RowView, null>[] = [
           h(FileWarning, { class: 'size-3.5 shrink-0', 'aria-hidden': 'true' }),
           OUTSIDE_WORDS,
         ])
+      if (isNewer(v))
+        return h('span', { class: 'text-muted-foreground inline-flex items-center gap-1 whitespace-nowrap' }, [
+          h(CircleHelp, { class: 'size-3.5 shrink-0', 'aria-hidden': 'true' }),
+          NEWER_WORDS,
+        ])
       const c = changeOf(v)
       const ms = c === null ? [] : markers(c)
       // nothing for a saved change: no element, so a card's meta line puts no "·" for it
@@ -109,6 +117,7 @@ export const ACTIVITY_COLUMNS: readonly TableColumn<RowView, null>[] = [
     },
     (v) => {
       if (v.outside !== null) return OUTSIDE_WORDS
+      if (isNewer(v)) return NEWER_WORDS
       const c = changeOf(v)
       return c === null
         ? ''

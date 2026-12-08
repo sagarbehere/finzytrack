@@ -75,15 +75,15 @@ def test_a_record_is_written_in_the_keys_activity_folder_and_read_back(app: AppF
     trail.write_outcome(KEY, OutcomeRecord(CID, AT, "applied", None))
     assert sorted(os.listdir(activity(app))) == [outcome_name(CID), pending_name(CID)]
     assert (activity(app) / pending_name(CID)).read_bytes() == encode_pending(pending())
-    assert trail.read(KEY, CID) == TrailRead(pending(), OutcomeRecord(CID, AT, "applied", None))
+    assert trail.read(KEY, CID) == TrailRead(pending(), OutcomeRecord(CID, AT, "applied", None), False)
 
 
 def test_a_change_with_no_records_reads_as_none(app: AppFolder) -> None:
     trail = TrailFiles(app)
-    assert trail.read(KEY, CID) == TrailRead(None, None)  # no folder yet: nothing made by a read
+    assert trail.read(KEY, CID) == TrailRead(None, None, False)  # no folder yet: nothing made by a read
     assert not (app.path / "local").exists()
     trail.write_pending(KEY, pending())
-    assert trail.read(KEY, "other-id") == TrailRead(None, None)
+    assert trail.read(KEY, "other-id") == TrailRead(None, None, False)
 
 
 def test_a_record_and_its_folders_are_the_users_only(app: AppFolder) -> None:
@@ -189,8 +189,8 @@ def test_a_change_id_outside_the_name_rule_names_no_file(app: AppFolder, bad: st
         trail.write_outcome(KEY, OutcomeRecord(bad, AT, "applied", None))
     with pytest.raises(TrailUnavailableError):
         trail.write_pending(bad, pending())
-    assert trail.read(KEY, bad) == TrailRead(None, None)
-    assert trail.read(bad, CID) == TrailRead(None, None)
+    assert trail.read(KEY, bad) == TrailRead(None, None, False)
+    assert trail.read(bad, CID) == TrailRead(None, None, False)
     assert calls == []
     assert snapshot(app.path) == {}
 
@@ -322,7 +322,7 @@ def test_a_missing_folder_of_the_three_is_no_record(app: AppFolder) -> None:
     for made in ((), ("local",), ("local", KEY)):
         if made:
             (app.path.joinpath(*made)).mkdir(exist_ok=True)
-        assert TrailFiles(app).read(KEY, CID) == TrailRead(None, None), made  # must pass
+        assert TrailFiles(app).read(KEY, CID) == TrailRead(None, None, False), made  # must pass
 
 
 @pytest.mark.parametrize("at", ["local", "key", "activity"])
@@ -589,8 +589,8 @@ def test_a_record_is_never_seen_torn_while_written_and_a_crash_leaves_none(app: 
     with pytest.raises(Crash):
         write_it()
     whole = pending() if kind == "outcome" else None
-    assert seen == [TrailRead(whole, None), ((whole, None),) if whole else ()]
-    assert trail.read(KEY, CID) == TrailRead(whole, None)
+    assert seen == [TrailRead(whole, None, False), ((whole, None),) if whole else ()]
+    assert trail.read(KEY, CID) == TrailRead(whole, None, False)
     left = sorted(os.listdir(activity(app)))
     name = pending_name(CID) if kind == "pending" else outcome_name(CID)
     assert f"{name}.part" in left

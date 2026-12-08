@@ -22,13 +22,14 @@ import pytest
 from anyio import to_thread
 
 from app.changes.operations import AGENT_MAX_ENTRIES, AGENT_MAX_ENTRY_BYTES, ChangeAnswer
+from app.domain.accounts import KINDS, SENSES, sense_of
 from app.domain.errors import DomainError
 from app.main import REGISTRY
 from app.ops.dispatcher import Dispatcher
 from app.ops.op import Caller
-from app.platform.engine import PreviewPosting
+from app.platform.engine import PreviewDelta, PreviewPosting
 from app.platform.errors import ErrorCode, error
-from app.platform.plans import PlanCaller
+from app.platform.plans import BrokenBalance, PlanCaller
 from app.platform.trail import AckedError, OldValues, PendingRecord, RecordedDiff, ReviewMarks, TrailEntry
 from app.platform.trail import decode_pending as decode
 from app.workspaces.applies import Applied, ChangeStatus, Listed, summary_of
@@ -193,7 +194,8 @@ def test_get_answers_the_status_and_the_record_with_every_text_marked(rig: Chang
         "amount": "-45.00",
         "commodity": "USD",
     }
-    assert change["net_effect"][0] == {
+    # S0263: in the server's order, the broken balance's account first (T7, D9)
+    assert change["net_effect"][1] == {
         "account": "Expenses:Food",
         "commodity": "USD",
         "delta": "45.00",
@@ -210,6 +212,7 @@ def test_get_answers_the_status_and_the_record_with_every_text_marked(rig: Chang
             "actual": "-145.00",
             "off_by": "-45.00",
             "account_kind": "Liabilities",
+            "sense": "owed",  # S0263: the plain words' direction for a liability
         }
     ]
     assert datetime.fromisoformat(change["at"]) == datetime(2026, 12, 4, 10, 0, tzinfo=UTC)
@@ -242,6 +245,7 @@ def test_get_of_a_change_with_no_record_answers_no_contents(rig: ChangesRig) -> 
         "undone": False,  # S0261: no record of the trail names it
         "undone_by": None,
         "undo_refused": "not_applied",
+        "reviewed": None,  # fix round 2 (R2-F1): no record to tell a window save by, so it cannot be told
     }
 
 
@@ -619,3 +623,150 @@ def test_s0261_the_get_tool_says_undone_for_agents_too(rig: ChangesRig) -> None:
         Agent(create_app(lambda: rig.container, routers=())).call("changes_get", {"workspace": K, "change_id": CID})
     )
     assert (data["undone"], data["undone_by"]) == (True, UNDO)
+
+
+# -- changes.get's order and senses (S0263, S-U2 U2-6; Part A "ChangeView" items 1 and 3, T7, D3, D9) ----------------
+# The order is the list's (`activity.ordered_effect`, S0251): broken accounts first, then the canonical kind in the
+# balance sheet's order, then the name; a line with no kind last. `sense` tells the window which plain words a broken
+# balance's direction takes (ADR-0024: the window names no kind, EP-23's lint): `held` (Assets, Equity: "has … more/less
+# in this account"), `owed` (Liabilities: "says you owe … more/less"), `flow` (Income, Expenses: "the balance is …
+# higher/lower"), null with no kind.
+
+# invented accounts of every kind, and one the mirror gave no kind (INV-23: invented names)
+KINDS_OF = (
+    ("Assets:Bank", "Assets"),
+    ("Equity:Opening", "Equity"),
+    ("Expenses:Food", "Expenses"),
+    ("Income:Salary", "Income"),
+    ("Liabilities:Card", "Liabilities"),
+)
+
+
+def test_the_net_effect_is_answered_broken_first_then_by_kind_then_by_name(rig: ChangesRig) -> None:
+    """Must not pass: the plan's own order (Expenses before Assets, the broken account last)."""
+    net = (
+        PreviewDelta("Expenses:Food", "EUR", "45.00"),
+        PreviewDelta("Unknown:Thing", "EUR", "1.00"),
+        PreviewDelta("Income:Salary", "EUR", "-10.00"),
+        PreviewDelta("Assets:Bank", "EUR", "-36.00"),
+        PreviewDelta("Liabilities:Card", "EUR", "-45.00"),
+        PreviewDelta("Assets:Bank", "USD", "0.00"),
+    )
+    broke = BrokenBalance("e" * 64, "Liabilities:Card", "2026-12-05", "EUR", "-100.00", "-145.00", "-45.00")
+    record = pending(net_effect=net, breaks_reconciled=(broke,), account_kinds=KINDS_OF)
+    rig.applies.state = ChangeStatus(CID, "applied", None, record)
+    change = rig.get("changes.get", change_id=CID)["data"]["change"]
+    assert [(d["account"], d["commodity"]) for d in change["net_effect"]] == [
+        ("Liabilities:Card", "EUR"),
+        ("Assets:Bank", "EUR"),
+        ("Assets:Bank", "USD"),
+        ("Income:Salary", "EUR"),
+        ("Expenses:Food", "EUR"),
+        ("Unknown:Thing", "EUR"),
+    ]
+    assert [d["account_kind"] for d in change["net_effect"]] == [
+        "Liabilities",
+        "Assets",
+        "Assets",
+        "Income",
+        "Expenses",
+        None,
+    ]
+
+
+@pytest.mark.parametrize(
+    ("account", "sense"),
+    [
+        ("Assets:Bank", "held"),
+        ("Equity:Opening", "flow"),
+        ("Liabilities:Card", "owed"),
+        ("Income:Salary", "flow"),
+        ("Expenses:Food", "flow"),
+        ("Unknown:Thing", None),
+    ],
+)
+def test_each_broken_balance_says_its_sense(rig: ChangesRig, account: str, sense: str | None) -> None:
+    """Must not pass: a liability told as `held` (the plain words would say "has less" where the person owes more)."""
+    broke = BrokenBalance("e" * 64, account, "2026-12-05", "EUR", "-100.00", "-145.00", "-45.00")
+    record = pending(breaks_reconciled=(broke,), account_kinds=KINDS_OF)
+    rig.applies.state = ChangeStatus(CID, "applied", None, record)
+    change = rig.get("changes.get", change_id=CID)["data"]["change"]
+    assert [b["sense"] for b in change["breaks_reconciled"]] == [sense]
+
+
+# Beancount's sign rule (its "Double-Entry Counting Method"): Assets and Expenses are normally positive (debit),
+# Liabilities, Equity and Income normally negative (credit). `held`'s words ("has … more") read `off_by > 0` as more,
+# so they are right only for a debit-normal kind; `owed`'s ("you owe … more" for `off_by < 0`) only for a credit-normal
+# one; `flow`'s ("the balance is … higher/lower") are literal and right for either (fix round 1, finance red team F1;
+# owner, 2026-12-07: "Neutral words (Cheapest, Recommended)" for Equity).
+NORMAL_SIGN = {"Assets": 1, "Expenses": 1, "Liabilities": -1, "Equity": -1, "Income": -1}
+RIGHT_FOR = {"held": {1}, "owed": {-1}, "flow": {1, -1}}
+
+
+@pytest.mark.parametrize("kind", KINDS)
+def test_each_kinds_words_point_the_right_way_for_its_normal_side(kind: str) -> None:
+    """Must not pass: Equity (credit-normal) given `held`, so an opening balance growing from -5,000 to -5,060 reads
+    "has 60.00 less in this account"."""
+    sense = sense_of(kind)  # pyright: ignore[reportArgumentType] (a kind of `KINDS`)
+    assert sense is not None
+    assert NORMAL_SIGN[kind] in RIGHT_FOR[sense]
+
+
+def test_every_kind_has_a_sense_and_no_kind_none() -> None:
+    assert all(sense_of(k) in SENSES for k in KINDS)
+    assert sense_of(None) is None
+    assert set(SENSES) == {"held", "owed", "flow"}
+
+
+# -- changes.get's review mark (S0263 fix round 1, verifier V2: the page reads it for THIS change) --------------------
+
+
+@pytest.mark.parametrize(
+    ("applier", "marker", "reviewed"),
+    [
+        ("agent", False, False),
+        ("agent", True, True),
+        ("agent", None, None),
+        ("window", False, True),  # the person pressed Save (D1)
+        ("window", None, True),
+    ],
+)
+def test_get_answers_the_changes_review_mark_by_the_lists_rule(
+    rig: ChangesRig, applier: str, marker: bool | None, reviewed: bool | None
+) -> None:
+    """Must not pass: an agent's change with no marker answered reviewed (or not answered at all, so the page cannot
+    tell a change missing from its list read)."""
+    record = pending(applier=PlanCaller(applier, "Claude Desktop" if applier == "agent" else None))  # pyright: ignore[reportArgumentType]
+    rig.applies.state = ChangeStatus(CID, "applied", None, record, window=applier == "window", marker=marker)
+    assert rig.get("changes.get", change_id=CID)["data"]["reviewed"] is reviewed
+
+
+@pytest.mark.parametrize(
+    ("window", "marker", "reviewed"),
+    [
+        (None, True, True),  # a marker that is there tells it, whoever saved the change
+        (None, False, None),  # no marker, and whether the window saved it cannot be read: cannot tell
+        (None, None, None),
+        (False, False, False),  # a record by a newer Finzytrack (the list's rule): its marker alone
+        (False, None, None),
+    ],
+)
+def test_get_of_a_change_whose_record_is_not_read_answers_reviewed_only_where_it_can_tell(
+    rig: ChangesRig, window: bool | None, marker: bool | None, reviewed: bool | None
+) -> None:
+    """S0263 fix round 2 (verifier R2-F1): with no record read, whether the window saved it is `window` as the status
+    tells it (None: its pending record cannot be read or is not there). Must not pass: "not reviewed" (False) for a
+    change whose record cannot be read and has no marker (a window save reviewed by rule would read not reviewed)."""
+    rig.applies.state = ChangeStatus(CID, "unknown", None, None, window=window, marker=marker)
+    assert rig.get("changes.get", change_id=CID)["data"]["reviewed"] is reviewed
+
+
+def test_a_status_built_without_its_review_facts_cannot_tell(rig: ChangesRig) -> None:
+    """The status's review facts default to "cannot tell" (fails closed): a path that forgets them never answers
+    "not reviewed"."""
+    rig.applies.state = ChangeStatus(CID, "unknown", None, None)
+    assert rig.get("changes.get", change_id=CID)["data"]["reviewed"] is None
+    rig.applies.state = ChangeStatus(CID, "unknown", None, None, marker=False)  # no marker; who saved it not told
+    assert rig.get("changes.get", change_id=CID)["data"]["reviewed"] is None
+    rig.applies.state = ChangeStatus(CID, "unknown", None, None, window=False)  # not the window's; marker not told
+    assert rig.get("changes.get", change_id=CID)["data"]["reviewed"] is None

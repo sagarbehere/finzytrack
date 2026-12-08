@@ -11,7 +11,7 @@
 import { createRouter, type Router, type RouterHistory } from 'vue-router'
 
 import { confirmLeaveAll } from '../components/app/useUnsavedGuard'
-import { ActivityPage } from '../features/activity'
+import { ActivityPage, CHANGE_ROUTE, ChangeDetailPage } from '../features/activity'
 
 import EmptyPage from './pages/EmptyPage.vue'
 import SettingsPage from './pages/SettingsPage.vue'
@@ -24,6 +24,12 @@ declare module 'vue-router' {
     description?: string
     pageId?: string
   }
+}
+
+/** The Activity page's title and description, which a change's page shares. */
+function activityMeta(): { title: string; description: string } {
+  const p = ALL_PAGES.find((x) => x.id === CHANGE_ROUTE.pageId)
+  return { title: p?.label ?? '', description: p?.description ?? '' }
 }
 
 /** The rehome route's view: nothing (the shell replaces the route as soon as a workspace is open). */
@@ -42,6 +48,13 @@ export function createAppRouter(history: RouterHistory): Router {
         component: p.id === 'settings' ? SettingsPage : p.id === 'activity' ? ActivityPage : EmptyPage,
         meta: { title: p.label, description: p.description, pageId: p.id },
       })),
+      // S0263: a change's page (S-U2 U2-6), under Activity
+      {
+        path: `/w/:ws(${WORKSPACE_KEY_PATTERN})${CHANGE_ROUTE.path}`,
+        name: CHANGE_ROUTE.name,
+        component: ChangeDetailPage,
+        meta: { ...activityMeta(), pageId: CHANGE_ROUTE.pageId },
+      },
       { path: '/:rest(.*)*', name: REHOME, component: Nothing },
     ],
   })

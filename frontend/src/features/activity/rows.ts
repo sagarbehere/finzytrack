@@ -87,7 +87,7 @@ export function markers(c: ListedChange): Marker[] {
 
 /** The Reviewed cell: "Not reviewed" when the server says so; "Review mark unreadable" when it cannot tell (listed under
  * "Not reviewed" by the server); nothing when reviewed (a change saved in the window is: the person pressed Save). */
-export function reviewMark(c: ListedChange): { text: string; help: string | null } | null {
+export function reviewMark(c: Pick<ListedChange, 'reviewed'>): { text: string; help: string | null } | null {
   if (c.reviewed === true) return null
   if (c.reviewed === false) return { text: 'Not reviewed', help: null }
   return { text: 'Review mark unreadable', help: 'Finzytrack cannot read this change’s review mark.' }

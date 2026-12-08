@@ -12,7 +12,8 @@
 //   and the digits after the mark are appended as written (the written scale: never rounded, padded or cut; derived
 //   numbers arrive quantized from the server).
 // - The sign: the real minus sign U+2212 for a negative value; none for a value whose digits are all zero (`-0.00` is
-//   `0.00`); `+` for a positive value only when `signed`.
+//   `0.00`); `+` for a positive value only when `signed`; no sign at all with `magnitude` (S0263: "off by 100.35 more",
+//   where the words carry the direction).
 // - `formatCount`: a whole count of things (rows, bytes), grouped by thousands.
 // A value that is not Money (only reachable by a cast past the edge's check) is refused with a TypeError, never drawn
 // as some other number.
@@ -37,10 +38,14 @@ export function groupingFor(commodity: string, priceCurrency?: string): Grouping
 }
 
 /** A Money as the app shows it: grouped, its fraction as written, the real minus sign. */
-export function formatAmount(value: Money, grouping: Grouping, options: { signed?: boolean } = {}): string {
+export function formatAmount(
+  value: Money,
+  grouping: Grouping,
+  options: { signed?: boolean; magnitude?: boolean } = {},
+): string {
   if (typeof value !== 'string') throw new TypeError('not a Money value')
   const { integer, fraction } = splitMoney(value)
-  const sign = signOf(value)
+  const sign = options.magnitude === true ? 0 : signOf(value)
   const prefix = sign < 0 ? MINUS : sign > 0 && options.signed === true ? '+' : ''
   const grouped = GROUPERS[grouping].format(BigInt(integer))
   return `${prefix}${grouped}${fraction === '' ? '' : `.${fraction}`}`

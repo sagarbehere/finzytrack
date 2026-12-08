@@ -104,6 +104,7 @@ from pydantic import AfterValidator, AwareDatetime, BaseModel, Field, StrictBool
 
 from app.changes import activity
 from app.changes.undone import Refused, Undone, refused_of, undone_of
+from app.domain.accounts import Sense, sense_of
 from app.domain.errors import DomainError
 from app.mirror.files import MirrorUnavailable
 from app.ops.context import OpContext, unavailable
@@ -276,6 +277,9 @@ class RecordedBreak(BaseModel, frozen=True, extra="forbid"):
     actual: Money | None
     off_by: Money | None
     account_kind: activity.AccountKind | None
+    sense: Sense | None
+    """S0263 (S-U2 D3): which plain words the balance's direction takes (`app.domain.accounts.sense_of`; null with no
+    kind), so the window never names a kind (ADR-0024)."""
 
 
 class RecordedError(BaseModel, frozen=True, extra="forbid"):
@@ -343,6 +347,11 @@ class ChangeAnswer(BaseModel, frozen=True, extra="forbid"):
     undo_refused: Refused | None
     """Why Undo may not be offered for it (S0261; owner, 2026-12-07: "Undo once, no redo"): `not_applied`,
     `not_settled`, `newer`, `an_undo` (an undo cannot be undone), `undone`, `cannot_tell`; null: it may."""
+    reviewed: bool | None
+    """S0263 fix round 1 (verifier V2): whether a person reviewed the change, by the list's rule
+    (`activity.reviewed_from`: the window saved it, or its review marker is there; null: the marker cannot be told, or
+    there is none and its record cannot be read, so whether the window saved it cannot be told either; fix round 2),
+    so a change's page needs no list read to tell it."""
 
 
 def _party(c: PlanCaller) -> Party:
@@ -442,9 +451,13 @@ def record_of(r: PendingRecord, entry_offset: int = 0, *, capped: bool = False) 
         entries_next=None if part is None else part[1],
         entries_truncated=None if part is None else part[2],
         accounts=list(r.accounts),
+        # S0263 (S-U2 T7, D9): the server's order, as the list's rows (`activity.ordered_effect`)
         net_effect=[
-            RecordedDelta(account=d.account, commodity=d.commodity, delta=d.delta, account_kind=r.kind_of(d.account))
-            for d in r.net_effect
+            RecordedDelta(account=d.account, commodity=d.commodity, delta=d.delta, account_kind=d.kind)
+            for d in activity.ordered_effect(
+                (activity.EffectLine(d.account, d.commodity, d.delta, r.kind_of(d.account)) for d in r.net_effect),
+                frozenset(b.account for b in r.breaks_reconciled or ()),
+            )
         ],
         acknowledged_error_keys=list(r.acknowledged),
         breaks_reconciled=None
@@ -459,6 +472,7 @@ def record_of(r: PendingRecord, entry_offset: int = 0, *, capped: bool = False) 
                 actual=b.actual,
                 off_by=b.off_by,
                 account_kind=r.kind_of(b.account),
+                sense=sense_of(r.kind_of(b.account)),
             )
             for b in r.breaks_reconciled
         ],
@@ -486,6 +500,7 @@ def answer_of(s: ChangeStatus, entry_offset: int = 0, *, capped: bool = False, u
         undone=undone.state,
         undone_by=undone.by,
         undo_refused=undone.refused,
+        reviewed=activity.reviewed_from(s.window, s.marker),
     )
 
 

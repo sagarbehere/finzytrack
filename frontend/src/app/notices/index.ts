@@ -2,7 +2,8 @@
 // notices (a ledger with errors, a failed focus check, an undone save), and the bell lists notifications with an
 // unread count. One typed store per app (`createNotices`, provided by `installNotices`), never a module-level store
 // (EP-04).
-// - The band (S0207; the owner's pick P3a): a notice may carry an action (Show details) and a signature. Dismiss
+// - The band (S0207; the owner's pick P3a): a notice may carry an action (Show details) and a signature, and (S0257)
+//   may have no Dismiss (`dismissible: false`: it leaves only when its source withdraws it). Dismiss
 //   remembers the dismissed signature per id for the session, so `show` of the same signature shows nothing until it
 //   changes (v0.3's "dismissed per session by signature"), unless the caller asks `again` (a press asked for it);
 //   a notice with no signature is never remembered. `withdraw` removes a notice its source no longer reports. The band
@@ -57,6 +58,9 @@ export interface BandNotice {
   readonly action?: NoticeAction
   /** What the notice says, for "dismissed per session": a dismissed signature is not shown again. */
   readonly signature?: string
+  /** False: the band draws no Dismiss and `dismiss` leaves it (S0257: a broken reconciled balance by an agent leaves
+   * the band only when the change is reviewed or undone, S-U2 "The band and the bell"). Default true. */
+  readonly dismissible?: boolean
 }
 
 interface NotificationFacts {
@@ -135,7 +139,7 @@ export function createNotices(limit = NOTIFICATION_HISTORY, now: () => number = 
     },
     dismiss(id) {
       const notice = band.value.find((n) => n.id === id)
-      if (notice === undefined) return
+      if (notice === undefined || notice.dismissible === false) return
       if (notice.signature !== undefined) dismissed.set(id, notice.signature)
       band.value = band.value.filter((n) => n.id !== id)
     },

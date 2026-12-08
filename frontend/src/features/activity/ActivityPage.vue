@@ -8,7 +8,8 @@
 //   With a filter but the period set, a line says outside rows show only without one.
 // - **The table** (DataTable, row mode, selectable for ⌘C; two-line cards under 640 px of its width, D7): Status, When,
 //   Who, What, Net effect, Reviewed. Enter on an outside row shows its files and the changes on either side; on a
-//   change it opens nothing yet (the detail page is U2-6). "Showing X of Y" counts rows, outside rows included
+//   change (S0263, U2-6) it opens the change's page, and Back returns focus to that row. A record by a newer Finzytrack
+//   is a row of its own ("Recorded by a newer Finzytrack", BL-0446). "Showing X of Y" counts rows, outside rows included
 //   (S0252, Decisions); ⌘C's toast counts changes and outside changes apart (S0255).
 // - **The set-aside line** (board 8) from the list's `set_aside`.
 // - **States** (QueryState's table mode): loading, empty ("No changes yet."), filtered empty with Clear filters, stale,
@@ -18,11 +19,23 @@
 //   either way. A trail damaged while rows are on screen offers the same button in the stale strip (S0255).
 // - **Refresh** (T6): the list declares `refresh: 'first-page'`, so a new ledger version reads only its first page,
 //   after a 1 s trailing pause (`app/ledgerVersions.ts`).
-import { useMutation } from '@tanstack/vue-query'
-import { computed, shallowRef, useTemplateRef, watch } from 'vue'
-import { useRoute } from 'vue-router'
+// - **Marks** (S0257, U2-7; CAP-ACT-REVIEWED; D1, D2): ⌥R "Looks right" (and the row's ⋯ menu) marks the active change
+//   by its id; the pill goes and focus stays (`useMarkReviewed`); a stale list sends nothing and says "Try again first:
+//   the list may be out of date."; an outside row or a reviewed change sends nothing. "Mark all reviewed (N)" in the
+//   bar, while Reviewed is "Not reviewed" (not with "Breaks a reconciled balance", which it would leave whole) and the
+//   list has rows: one call with the list's own filters, through the newest change on screen, leaving the changes that
+//   broke a reconciled balance (`review.ts`); disabled while a mark runs, while the list is stale and while the rows
+//   on screen are another filter's (the new filter's first page reads). Its toast tells the server's counts. ⌥N moves
+//   to the next loaded change not reviewed (also in the ⋯ menu, so the key has a visible item, INV-33).
+// - **S0263 (U2-6):** the ⋯ menu opens with Open and ends with Show transactions (the change's dates, read from its
+//   record when pressed) and Copy link; an entry filter that finds one change opens its page (`useShowInActivity`), and
+//   one that finds none says so.
+import { useMutation, useQueryClient } from '@tanstack/vue-query'
+import { computed, nextTick, shallowRef, useTemplateRef, watch } from 'vue'
+import { useRoute, useRouter } from 'vue-router'
 
-import { useApi } from '../../api/client'
+import { readQuery, useApi } from '../../api/client'
+import type { ActivityRow } from '../../api/schemas'
 import { queryLimitsOf } from '../../api/limits'
 import type { ReadParams } from '../../api/keys'
 import { useCursorPages } from '../../api/pages'
@@ -30,15 +43,22 @@ import EmptyState from '../../components/app/EmptyState.vue'
 import AccountFilter from '../../components/app/filters/AccountFilter.vue'
 import ChoiceFilter from '../../components/app/filters/ChoiceFilter.vue'
 import FilterBar from '../../components/app/filters/FilterBar.vue'
+import { useDrillLink } from '../../components/app/filters/useDrillLink'
 import { useFilters } from '../../components/app/filters/useFilters'
+import { useRecordReturnFocus, useReturnFocus } from '../../components/app/returnFocus'
 import QueryState from '../../components/app/QueryState.vue'
 import DataTable from '../../components/app/table/DataTable.vue'
+import type { RowMenuItem } from '../../components/app/table/RowMenu.vue'
+import { useTablePort } from '../../components/app/table/tablePort'
+import type { PageKey } from '../../components/app/table/types'
+import { Button } from '../../components/ui/button'
 import UpdatingNote from '../../components/app/UpdatingNote.vue'
 import type { ErrorFacts } from '../../components/app/errorFacts'
 import { useConfirm } from '../../components/app/useConfirm'
 import { useQueryState } from '../../components/app/useQueryState'
 import { showToast } from '../../components/app/useToasts'
 import { formatCount } from '../../domain/format'
+import { nowMs } from '../../platform/clock'
 import { systemTimeZone } from '../../platform/timeZone'
 import {
   activityFilters,
@@ -49,15 +69,24 @@ import {
   whoChoices,
   whoOf,
 } from './activityFilters'
-import { ACTIVITY_CARDS, ACTIVITY_COLUMNS } from './columns'
+import { changeRoute } from './changeRoute'
+import { ACTIVITY_CARDS, ACTIVITY_COLUMNS, NEWER_WORDS } from './columns'
+import { markAllBody, markAllLabel, nextNotReviewed, shownReviewed } from './review'
+import { showTransactions } from './showTransactions'
+import { useMarkReviewed } from './useMarkReviewed'
+import { NO_CHANGE, useShowInActivity } from './useShowInActivity'
 import { activityBlocks, type BlockCache, type RowView } from './view'
 
 const LIST = '/api/w/{ws}/ops/changes.list' as const
 const SET_ASIDE = '/api/w/{ws}/ops/changes.set_aside_damaged' as const
+const GET = '/api/w/{ws}/ops/changes.get' as const
 const DAMAGED = 'TRAIL_RECORDS_DAMAGED'
 
 const route = useRoute()
+const router = useRouter()
 const api = useApi()
+const client = useQueryClient()
+const port = useTablePort()
 const confirm = useConfirm()
 const ws = String(route.params['ws'] ?? '')
 const zone = systemTimeZone()
@@ -95,17 +124,233 @@ const setAsideLine = computed(() => {
     : `${formatCount(n)} changes have damaged records set aside. They are not in this list and cannot be undone.`
 })
 
+// --- Marks (S0257) -------------------------------------------------------------------------------------------------
+const mark = useMarkReviewed(ws)
+// When the read of the rows on screen started: a change this page marked after it shows reviewed (`shownReviewed`); a
+// read started after the mark's answer says what the server holds. A next page is not counted (its rows are new).
+// Rows another filter's cache gives back (fix round 1, verifier F1) were read before the last read started: their
+// time is when they were stored (`dataUpdatedAt`), so a mark made after them still shows.
+let fetchStartedAt = 0
+const shownReadStart = shallowRef(0)
+watch(
+  () => pages.query.isFetching.value,
+  (fetching) => {
+    if (fetching) fetchStartedAt = nowMs()
+  },
+  { immediate: true },
+)
+watch(
+  () => pages.answers.value,
+  () => {
+    const stored = pages.query.dataUpdatedAt.value
+    shownReadStart.value = stored < fetchStartedAt ? stored : fetchStartedAt
+  },
+)
+const patched = new WeakMap<ActivityRow, ActivityRow>()
+/** The rows as the page shows them: a change marked here since the read, reviewed. */
+const rows = computed((): readonly ActivityRow[] =>
+  (pages.items.value ?? []).map((r) => {
+    const c = r.change
+    if (c === null || c.reviewed === true || shownReviewed(c, mark.marks.value, shownReadStart.value) !== true) return r
+    const held = patched.get(r)
+    if (held !== undefined) return held
+    const row = { ...r, change: { ...c, reviewed: true } }
+    patched.set(r, row)
+    return row
+  }),
+)
+const stale = computed(() => state.stale.value !== null)
+const STALE_TEXT = 'Try again first: the list may be out of date.'
+/** ⌥R "Looks right" on a row: its change, unless it has none, is reviewed already or the list is stale. */
+function looksRight(v: RowView | null): void {
+  const c = v?.row.change ?? null
+  if (c === null || c.reviewed === true) return
+  if (stale.value) {
+    showToast({ tone: 'info', title: STALE_TEXT })
+    return
+  }
+  mark.markOne(c.change_id)
+}
+function nextOne(v: RowView | null): void {
+  const id = nextNotReviewed(rows.value, v?.row.id ?? null, mark.marks.value, shownReadStart.value)
+  if (id === null) {
+    showToast({ tone: 'info', title: 'No other loaded change needs a review.' })
+    return
+  }
+  void table.value?.activateBlock(id)
+}
+const LOOKS_RIGHT = { key: 'r', alt: true } as const
+const NEXT = { key: 'n', alt: true } as const
+const keys: readonly PageKey<RowView>[] = [
+  {
+    key: LOOKS_RIGHT,
+    label: 'Looks right: mark the change reviewed',
+    run: ({ block }) => {
+      looksRight(block)
+    },
+  },
+  {
+    key: NEXT,
+    label: 'Next change not reviewed',
+    run: ({ block }) => {
+      nextOne(block)
+    },
+  },
+]
+function rowMenu(v: RowView): readonly RowMenuItem[] {
+  if (v.row.change === null && v.outside === null)
+    return [
+      { label: 'Open', run: () => void openChange(v.row.id) },
+      { label: 'Copy link', run: () => void copyLink(v.row.id) },
+    ]
+  if (v.row.change === null)
+    return [
+      {
+        label: v.outside?.details == null ? 'Show the files' : 'Hide the files',
+        run: () => {
+          onOpen(v)
+        },
+      },
+    ]
+  const id = v.row.change.change_id
+  return [
+    { label: 'Open', run: () => void openChange(id) },
+    {
+      label: 'Looks right',
+      keys: LOOKS_RIGHT,
+      disabled: v.row.change.reviewed === true || stale.value || mark.busy.value,
+      run: () => {
+        looksRight(v)
+      },
+    },
+    {
+      label: 'Next not reviewed',
+      keys: NEXT,
+      run: () => {
+        nextOne(v)
+      },
+    },
+    { label: 'Show transactions', run: () => void openTransactions(id, v.when) },
+    { label: 'Copy link', run: () => void copyLink(id) },
+  ]
+}
+
+// --- A change's page, its link and its transactions (S0263, U2-6) ---------------------------------------------------
+const recordReturn = useRecordReturnFocus()
+/** The history entry's note of the row a change's page was opened from (Back returns focus to it). */
+const RETURN_PREFIX = 'activity-row:'
+async function openChange(id: string): Promise<void> {
+  const row = rows.value.find((r) => r.change?.change_id === id || r.id === id)
+  if (row !== undefined) recordReturn(`${RETURN_PREFIX}${row.id}`)
+  await router.push(changeRoute(ws, id))
+}
+async function copyLink(id: string): Promise<void> {
+  const href = router.resolve(changeRoute(ws, id)).href
+  const done = await port.copy(new URL(href, window.location.origin).toString())
+  showToast(
+    done
+      ? { tone: 'success', title: 'Copied the link to this change.' }
+      : { tone: 'error', title: 'The system did not allow copying.' },
+  )
+}
+const drill = useDrillLink()
+/** Show transactions: the change's record says its dates; a record that lists none says so. */
+async function openTransactions(id: string, when: string): Promise<void> {
+  let answer
+  try {
+    answer = await client.query(readQuery(api, GET, { path: { ws }, query: { change_id: id } }))
+  } catch {
+    return // the app's error path has told it
+  }
+  const link = showTransactions(answer.change?.entries?.map((e) => e.date) ?? null, when)
+  if (link === null) {
+    showToast({ tone: 'info', title: 'This change does not list its transactions.' })
+    return
+  }
+  await router.push(drill.to(link.filters, link.from))
+}
+useReturnFocus({
+  ready: () => state.kind.value === 'data' && !pages.placeholder.value,
+  heading: () => heading.value,
+  focus: async (id) =>
+    id.startsWith(RETURN_PREFIX)
+      ? ((await table.value?.activateBlock(id.slice(RETURN_PREFIX.length))) ?? false)
+      : false,
+})
+useShowInActivity({
+  ws,
+  entry: () => filters.applied.value.entry?.hash,
+  answer: computed(() =>
+    pages.placeholder.value || pages.items.value === undefined
+      ? null
+      : { rows: pages.items.value, total: pages.total.value },
+  ),
+})
+// Mark all reviewed (N): while Reviewed is "Not reviewed" and rows are listed
+const markAllShown = computed(
+  () =>
+    filters.applied.value.reviewed === false &&
+    filters.applied.value.flagged === undefined &&
+    state.kind.value === 'data',
+)
+const markAllBlocked = computed(() => mark.busy.value || stale.value || pages.placeholder.value)
+/** Mark all's N: the list's count, less the changes on screen this page marked since the list was read (fix round 1,
+ * verifier F3: after ⌥R on the "Not reviewed" list the server holds one fewer). */
+const markAllCount = computed(() => {
+  const total = pages.total.value
+  if (total === null) return null
+  const markedHere = (pages.items.value ?? []).filter((r) => {
+    const c = r.change
+    return c !== null && c.reviewed !== true && shownReviewed(c, mark.marks.value, shownReadStart.value) === true
+  }).length
+  return Math.max(0, total - markedHere)
+})
+// the button keeps focus while it is blocked (`aria-disabled`, never `disabled`, which drops focus to the page: fix
+// round 1, verifier F2); a press then sends nothing
+function onMarkAll(): void {
+  if (mark.refusedBusy()) return
+  if (stale.value) {
+    showToast({ tone: 'info', title: STALE_TEXT })
+    return
+  }
+  if (pages.placeholder.value) return
+  const body = markAllBody(filters.input.value, pages.items.value ?? [])
+  if (body !== null) mark.markAll(body)
+}
+const markAllButton = useTemplateRef<{ $el: HTMLElement }>('markAll')
+// the button leaves (the mark emptied the list, or a filter changed) while it has focus: focus to the page's heading
+watch(
+  markAllShown,
+  (shown) => {
+    if (shown || markAllButton.value?.$el.contains(document.activeElement) !== true) return
+    void nextTick(() => {
+      heading.value?.focus()
+    })
+  },
+  { flush: 'pre' },
+)
+
 // --- The rows ---------------------------------------------------------------------------------------------------
 const opened = shallowRef<ReadonlySet<string>>(new Set())
 const cache: BlockCache = new WeakMap()
-const blocks = computed(() => activityBlocks(pages.items.value ?? [], zone, opened.value, cache))
+const blocks = computed(() => activityBlocks(rows.value, zone, opened.value, cache))
+/** A filter other than the entry is on (the period included: fix round 1, verifier V4), so "no change wrote it" would
+ * not be the whole truth: the filtered empty state says so instead. */
+const narrowedBeyondEntry = computed(() => {
+  const p = filters.applied.value.period
+  return narrowed({ ...filters.applied.value, entry: undefined }) || !('preset' in p && p.preset === 'all')
+})
 const filtered = computed(() => {
   const p = filters.applied.value.period
   return narrowed(filters.applied.value) || !('preset' in p && p.preset === 'all')
 })
 function onOpen(v: RowView): void {
-  // Enter on an outside row shows (or hides) its files and the changes on either side; a change's page is U2-6's
-  if (v.outside === null) return
+  // Enter on an outside row shows (or hides) its files and the changes on either side; on a change (or a record by a
+  // newer Finzytrack) it opens the change's page (S0263)
+  if (v.outside === null) {
+    void openChange(v.row.change?.change_id ?? v.row.id)
+    return
+  }
   const next = new Set(opened.value)
   if (next.has(v.row.id)) next.delete(v.row.id)
   else next.add(v.row.id)
@@ -114,9 +359,13 @@ function onOpen(v: RowView): void {
 /** ⌘C names each row by its kind: "Copied 12 changes and 2 outside changes." (S0255, BL-0442). */
 const CHANGE = { one: 'change', other: 'changes' }
 const OUTSIDE = { one: 'outside change', other: 'outside changes' }
-const nounOf = (v: RowView) => (v.row.change === null ? OUTSIDE : CHANGE)
+const nounOf = (v: RowView) => (v.outside !== null ? OUTSIDE : CHANGE)
 const rowLabel = (v: RowView) =>
-  v.row.change === null ? `Outside change, ${v.when}` : `${v.row.change.summary}, ${v.when}`
+  v.row.change !== null
+    ? `${v.row.change.summary}, ${v.when}`
+    : v.outside === null
+      ? `${NEWER_WORDS}, ${v.when}`
+      : `Outside change, ${v.when}`
 
 // --- Set aside (board 8) ------------------------------------------------------------------------------------------
 const setAsideOp = useMutation({
@@ -144,7 +393,8 @@ async function onSetAside(): Promise<void> {
 
 // --- Keys ---------------------------------------------------------------------------------------------------------
 const bar = useTemplateRef<{ focusText(): void }>('bar')
-const table = useTemplateRef<{ activeCell(): HTMLElement | null }>('table')
+const table = useTemplateRef<{ activeCell(): HTMLElement | null; activateBlock(id: string): Promise<boolean> }>('table')
+const heading = useTemplateRef<HTMLElement>('heading')
 function focusFilter(): void {
   bar.value?.focusText()
 }
@@ -161,7 +411,9 @@ function clearFilters(): void {
   <div class="flex min-h-0 flex-1 flex-col gap-3">
     <div>
       <div class="flex items-baseline gap-3">
-        <h1 tabindex="-1" class="text-page-title tracking-title font-bold focus-visible:outline-2">Activity</h1>
+        <h1 ref="heading" tabindex="-1" class="text-page-title tracking-title font-bold focus-visible:outline-2">
+          Activity
+        </h1>
         <UpdatingNote :updating="state.updating.value" />
       </div>
       <p class="text-muted-foreground mt-0.5">{{ route.meta.description }}</p>
@@ -185,7 +437,22 @@ function clearFilters(): void {
           @change="(v) => filters.set({ reviewed: reviewedOf(v) })"
         />
       </template>
+      <template #end>
+        <Button
+          v-if="markAllShown"
+          ref="markAll"
+          variant="outline"
+          size="sm"
+          :aria-disabled="markAllBlocked ? 'true' : undefined"
+          :aria-busy="mark.busy.value ? 'true' : undefined"
+          class="aria-disabled:opacity-50"
+          @click="onMarkAll"
+        >
+          {{ markAllLabel(markAllCount) }}
+        </Button>
+      </template>
     </FilterBar>
+    <p aria-live="polite" class="sr-only">{{ mark.live.value }}</p>
     <p v-if="narrowed(filters.applied.value)" class="text-muted-foreground text-sm">
       Outside changes show only with no filter but the period.
     </p>
@@ -215,13 +482,22 @@ function clearFilters(): void {
           :paging="pages.paging.value"
           :cards="ACTIVITY_CARDS"
           :on-open="onOpen"
+          :row-menu="rowMenu"
+          :keys="keys"
           :row-label="rowLabel"
           :focus-filter="focusFilter"
           selectable
         >
           <template #empty>
             <EmptyState
-              v-if="filtered"
+              v-if="filters.applied.value.entry !== undefined && !narrowedBeyondEntry"
+              :title="NO_CHANGE.title"
+              :body="NO_CHANGE.body"
+              action="Clear filters"
+              @action="clearFilters"
+            />
+            <EmptyState
+              v-else-if="filtered"
               title="No changes match these filters."
               body="Clear a filter or choose a longer period."
               action="Clear filters"

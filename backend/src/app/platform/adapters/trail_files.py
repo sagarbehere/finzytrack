@@ -216,6 +216,18 @@ def marker_name(change_id: str) -> str:
     return f"{change_id}{MARKER}"
 
 
+def _listed_marker(fs: _Folders, folder: int, change_id: str) -> bool | None:
+    """The change's review marker as the scan tells it (S0263 fix round 1, verifier V2): only an entry listed under the
+    marker's exact name counts (S0254 round 1, F2: a name the volume folds to it is not one); a listing that fails
+    cannot tell."""
+    try:
+        names = fs.listdir(folder)
+    except OSError:
+        return None
+    name = marker_name(change_id)
+    return fs.marker(folder, name) if name in names else False
+
+
 def _decoded(change_id: str, pending: bytes | Unreadable | None, outcome: bytes | Unreadable | None) -> TrailRead:
     return TrailRead(
         pending if pending is None or isinstance(pending, Unreadable) else decode_pending(pending, change_id),
@@ -584,7 +596,7 @@ class TrailFiles:
 
     def read(self, workspace: str, change_id: str) -> TrailRead:
         if not (valid_name(workspace) and valid_change_id(change_id)):
-            return TrailRead(None, None)
+            return TrailRead(None, None, False)  # a name outside the rules names no file: no record, no marker
         fs = self._folders()
         try:
             folder = _activity(fs, workspace, make=False)
@@ -592,15 +604,17 @@ class TrailFiles:
             # S0238 round 1 (V1, F1, SF1; INV-22): a folder that is there but cannot be opened (a link at its name,
             # a file, a permission taken away, no descriptor left, an I/O error, the app folder replaced) hides
             # records it may hold: both are "cannot tell", never "no record"
-            return TrailRead(Unreadable(), Unreadable())
+            return TrailRead(Unreadable(), Unreadable(), None)  # its marker is hidden too (fix round 2, R2-F1)
         if folder is None:
-            return TrailRead(None, None)  # a folder of the three is missing: this trail holds no record
+            return TrailRead(None, None, False)  # a folder of the three is missing: no record and no marker
         try:
             pending = fs.read(folder, pending_name(change_id))
             outcome = fs.read(folder, outcome_name(change_id))
+            reviewed = _listed_marker(fs, folder, change_id)
         finally:
             _close(fs, folder)
-        return _decoded(change_id, pending, outcome)
+        read = _decoded(change_id, pending, outcome)
+        return TrailRead(read.pending, read.outcome, reviewed)
 
     def scan[T](self, workspace: str, keep: Callable[[ScannedChange], T]) -> tuple[T, ...] | Unreadable:
         """Every change of the trail, each handed to `keep` (the module's docstring)."""

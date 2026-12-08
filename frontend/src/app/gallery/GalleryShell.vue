@@ -5,7 +5,8 @@
 // registry with the shell's groups (`provideShellKeys`; the table adds "This table"), the router's one guard asking
 // "Discard unsaved changes?" when the page changes (never on a query change; `leaveAsks`, `confirmLeaveAll`), the
 // toasts, the popup layer and the tooltips. The router has a memory history (`galleryHarness.ts`); `/dev/gallery/table`
-// stays the address bar's. In the return mode (S0224, `/dev/gallery/return/…`) it has a web history instead. Dev only, like the gallery (tests/unit/app/galleryBuild.test.ts). Invented data only
+// stays the address bar's. In the activity mode (S0257) it also draws the notice band with the Activity alerts. In the
+// return mode (S0224, `/dev/gallery/return/…`) it has a web history instead. Dev only, like the gallery (tests/unit/app/galleryBuild.test.ts). Invented data only
 // (INV-23).
 import { ref } from 'vue'
 import { RouterView, useRouter } from 'vue-router'
@@ -24,11 +25,15 @@ import { tableSettingsStore } from '../shell/tableSettings'
 import type { ShortcutAction } from '../shell/keymap'
 import { pageById } from '../shell/pages'
 import { provideShellKeys } from '../shell/shellKeys'
+import ActivityAlerts from '../shell/ActivityAlerts.vue'
+import NoticeBand from '../shell/NoticeBand.vue'
 import ShortcutsDialog from '../shell/ShortcutsDialog.vue'
 import { useShortcuts } from '../shell/useShortcuts'
 import { HARNESS_WORKSPACE } from './tableSpecimen'
 
 const params = new URLSearchParams(window.location.search)
+// S0257: in the activity mode, the band with the Activity alerts of the invented workspace (`ACTIVITY_BASE`)
+const activity = window.location.pathname.startsWith('/dev/gallery/activity/')
 const forced = params.get('theme')
 if (forced === 'dark' || forced === 'light') document.documentElement.classList.toggle('dark', forced === 'dark')
 
@@ -72,12 +77,14 @@ useShortcuts(apple, (action: ShortcutAction) => {
       <header class="text-muted-foreground px-8 pt-3 text-sm">
         Shell harness · last shortcut: <output id="shell">{{ shell }}</output>
       </header>
-      <main class="flex min-h-0 flex-1 flex-col">
+      <NoticeBand v-if="activity" />
+      <main id="main" class="flex min-h-0 flex-1 flex-col">
         <PopupLayer>
           <RouterView />
         </PopupLayer>
       </main>
       <ShortcutsDialog v-model:open="helpOpen" />
+      <ActivityAlerts v-if="activity" :ws="HARNESS_WORKSPACE" />
       <ConfirmHost />
       <ToastHost :apple="apple" />
     </div>
