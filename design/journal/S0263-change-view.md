@@ -219,6 +219,11 @@
   4 killed (the mark against the read's arrival, the read's start taken as its arrival, the start never stamped, the
   gallery's unreadable record not reviewed).
 
+- Landing (Light row: no fresh round after fix round 2; PROCESS.md §3 review budget): verifier head of the last round
+  0202cf24; fix round 2 fb6df4dc, its full local gates green (journal above); the slice's gallery specs
+  (`changeDetail.spec.ts`, `activity.spec.ts`) 56 passed in gallery-chromium and gallery-webkit at fb6df4dc (load 2,
+  free memory 67%).
+
 ## Golden changes
 - `backend/tests/changes/test_apply_operation.py` `test_get_answers_the_status_and_the_record_with_every_text_marked`:
   the net effect's first line is now the broken balance's account (`Liabilities:Card`), and the broken balance carries
@@ -233,3 +238,11 @@
   `test_trail_windows_fake.py`) name the marker their reads prove (False) now that the read's default is None.
 
 ## Retro
+
+- Rounds: verifier 2 (round 1 PASS WITH FINDINGS, round 2 FAIL on two regressions of fix round 1), finance red team 1;
+  fix rounds 2 (round 2 about 40 agent minutes; round 1's minutes not recorded, its report was not delivered). Findings
+  H/M/L: 1/5/8 (H: F1, Equity's words; M: V1, V2, F2, R2-F1, R2-F2; L: V3, V4, V6, V7, T1, D1, F3, R2-F3). Cheaper
+  gate: fix round 1 moved the page's review mark onto `changes.get` without re-listing that read's Neighbours; "after
+  an internal error" (a folder that cannot be opened, a damaged record) and "stale or racing" (a read in flight across
+  ⌥R) would have named R2-F1 and R2-F2 before round 2. Process checks: pre-push mid-slice 0 catch / 0 false positive;
+  check_invariants, check_capabilities, check_generated 0 / 0 (fix round 2's runs on a committed tree).
