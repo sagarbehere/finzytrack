@@ -89,6 +89,7 @@ This folder holds the architecture decision records of Finzytrack v0.4: why the 
 | [ADR-0071](ADR-0071-keyboard-first-and-designs-shown-before-built.md) | Keyboard first, and every large GUI design shown before it is built | Accepted (owner, 2026-11-29); amended 2026-12-03 by ADR-0072 (S0215) | 2026-11-29 | frontend, UX, process |
 | [ADR-0072](ADR-0072-re-plan-to-parity.md) | Re-plan v0.4.0 to parity, lighter review, parallel verticals | Accepted (owner, 2026-12-03) | 2026-12-03 | scope, process, sequencing |
 | [ADR-0073](ADR-0073-operations-first-mcp-first.md) | Operations are the contract; MCP first; apply with a trail and undo | Accepted (owner, 2026-12-03) | 2026-12-03 | architecture, AI, MCP, process |
+| [ADR-0074](ADR-0074-entry-order-only-where-results-cannot-change.md) | Entry order: an order-only difference is allowed only where Beancount's results cannot change | Accepted (owner, 2026-12-08; S0262); amended 2026-12-08: the undo refuses every tie | 2026-12-08 | write path, data safety, ledger |
 
 ## Template
 

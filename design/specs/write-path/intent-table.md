@@ -49,7 +49,7 @@ What each ledger-writing mutator may change. Column meanings and rules: [README.
 | `settings.operating-currencies` | change-one | PUT /api/commodities/operating-currencies | option_line | decided | M10 |
 | `meta.cleanup` | many | n/a | replace; replace_token | decided | M10 |
 | `txn.delete-many` | many | DELETE /api/ledger/transactions (several) | delete | decided | M5 |
-| `data.undo` | many | n/a | insert; replace; delete | draft | M5 |
+| `data.undo` | many | n/a | restore | draft | M2 |
 | `inv.buy` | add | POST /api/investments/assemble, then POST /api/import/commit | insert | draft | M8 |
 | `inv.reinvest` | add | POST /api/investments/assemble, then POST /api/import/commit | insert | draft | M8 |
 | `inv.dividend` | add | POST /api/investments/assemble, then POST /api/import/commit | insert | draft | M8 |
@@ -693,16 +693,16 @@ What each ledger-writing mutator may change. Column meanings and rules: [README.
 - **Capabilities:** CAP-DATA-UNDO; CAP-TXN-OPLOG
 - **Kind of edit:** many
 - **Old endpoint:** n/a
-- **Edits:** insert; replace; delete
-- **Files:** the files the undone write touched
-- **Intended change:** the inverse of one journaled write: each entry the write produced (found by its canonical text) removed, and each entry it removed or replaced restored at the file and position the undo journal recorded (the journal stores canonical text plus location; review:28 §4.1 identity condition 4); nothing else. Writes of option lines, meta lines and whole files (doc.documents-option, settings.*, import.link-element, ws.*) are not undoable this way and say so
+- **Edits:** restore
+- **Files:** the files the undone change touched (each must be in the ledger now)
+- **Intended change:** the inverse of one change the activity trail records as applied, never of an undo (shared-layer §3.3, One undo per change, 2026-12-07; `ledger_engine.ledger.core.undo`, S0262): per file, every span the change wrote gets back exactly the text it replaced, placed by position through the later changes when the records' hashes chain to the file now; put-backs on one place in the change's recorded order; a deleted text whose place a later change wrote text at is a tie, refused (ADR-0074 as amended, S0262 fix round 4); a part of an entry (a posting line, a token) goes back only into its own entry as it stood; the entries of the text now that the put-back ranges touch are removed and the entries of the new text they touch are inserted; every other entry and byte identical. Config targets (rules, dashboards) wait for the first config-writing lane
 - **Metadata written:** —
 - **The preview may list (never a refusal, ADR-0067):** as the undone write's row
-- **Refused when:** policy: an undo (an undo itself is never undone; to get the change back, apply it again; shared-layer §3.3 "Scope"); policy: a change already undone, or one whose earlier undo may have saved (each change is undone once, one at a time; no sets); target: an entry the write produced is gone or changed since (located by canonical hash; never guessed); target: a later write touched the same entries (undo the later one first); target: the recorded position no longer exists (the file changed around it): the restore is offered as a routed insert with a preview instead
-- **v0.3 oracle expectation:** none: no old endpoint
+- **Refused when:** policy: an undo (an undo itself is never undone; to get the change back, apply it again; shared-layer §3.3 "Scope"); policy: a change already undone, or one whose earlier undo may have saved (each change is undone once, one at a time; no sets); target: a file of the change not in the ledger now (`file_missing`); target: the file was changed outside Finzytrack since the change: its records do not chain from the change to the file now, at any record (`changed_outside`, also for later records sent out of order or with one left out; there is no search by text, shared-layer §3.3 item 3), so also an inverse whose removed text is already gone or whose put-back text is already there; target: a later change touched a span the undo would put back, or, for a part of an entry, that entry (`touched_later`, naming every such change: undo them first, newest first); target: a tie: a later change wrote text at the very place a deleted text goes back (an insert there, or a replaced range that starts or ends there), so the request cannot tell its side; every tie, whatever the entries (`order_unknown`); integrity: a request that does not hold together, or records whose hashes chain while the file's text is not theirs (`bad_request`)
+- **v0.3 oracle expectation:** none: no old endpoint (v0.3 had no undo of a saved change); the oracle is the bytes before (the D1 corpus: every change saved then undone gives the case's bytes)
 - **Status:** draft
-- **Milestone:** M5
-- **ADRs:** ADR-0026; ADR-0008
+- **Milestone:** M2
+- **ADRs:** ADR-0008; ADR-0009; ADR-0067; ADR-0073
 
 ### `inv.buy`
 

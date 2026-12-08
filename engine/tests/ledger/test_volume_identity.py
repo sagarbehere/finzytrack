@@ -803,3 +803,200 @@ def test_S0125_a_fat_drive_on_linux_follows_the_fat_rules(fs_type: str) -> None:
     assert fs_type in SERIAL_IDENTIFIED
     assert known_birth(FolderMark("8ee4a534-0000-5000-8000-000000000000", fs_type, 0)) is None
     assert known_birth(FolderMark("8ee4a534-0000-5000-8000-000000000000", fs_type, 5)) == 5
+
+
+# -- S0265 (BL-0303): Linux's exFAT sets a folder's creation time to now at every rename in it ----------------------
+# Owner, 2026-12-08: "Identify without the time there (Recommended)": "On Linux exFAT only, the folder is identified by
+# drive ID + file-system type. Twin sticks stay kept out by the format serial, the exact-bytes checks and your
+# 'evidence for missing' rule." The fake's `birth_moves` drive moves a folder's time one second on at each of the
+# port's renames in it, as the kernel does (`tests/fakes/memfs.py`); `tests/fs/test_linux.py` runs it on a real exFAT.
+
+SERIAL_UUID = "8ee4a534-0000-5000-8000-000000000000"  # a format serial's name-based UUID, as Linux spells exFAT's
+LINUX_EXFAT_CUTS = [
+    PLAIN_EFFECTS.index(next(e for e in PLAIN_EFFECTS if e.startswith("move /w/L/inc:"))) + 1,  # after `inc`'s rename
+    AFTER_CREATE_PLAIN,  # every file at post, the journal still `.open`
+]
+
+
+def linux_exfat() -> World:
+    """The test world on a Linux exFAT stick (`USB`): no swap, the drive's UUID a format serial's, and every rename in
+    one of its folders moves that folder's creation time (`birth_moves`)."""
+    w = on_drive(volume="plain")
+    w.fs.outside_fs_type(USB, "exfat")
+    w.fs.outside_volume_id(USB, SERIAL_UUID)
+    w.fs.birth_moves.add(USB)
+    return replace(w, before=w.fs.snapshot())
+
+
+@pytest.mark.parametrize("at", LINUX_EXFAT_CUTS)
+def test_S0265_a_save_on_linux_exfat_cut_after_its_renames_recovers_on_the_right_stick(at: int) -> None:
+    """The fault (BL-0303): the save's own renames moved its folders' creation times past the ones its record holds,
+    and recovery called the right stick `wrong_drive` for good (Retry never helped; Keep left the ledger half
+    changed). Now it is the same folder: recovery undoes the save, files at pre, in every power-loss state."""
+    w = linux_exfat()
+    was = {p: born_of(w.fs, p) for p in ("/w/L", "/w/L/inc")}
+    w.fs.inject(at, crash=True)
+    with pytest.raises(Crash):
+        durable_commit(w.fs, w.commit)
+    assert State.OPEN in journals(w.fs)
+    assert any(born_of(w.fs, p) // SECOND > b // SECOND for p, b in was.items()), "the fake moves it, as the kernel"
+    check_recovered(w.fs, w, recover_journal(w.fs, JD, NAME))
+
+
+def test_S0265_a_save_on_linux_exfat_lands_and_records_its_folders() -> None:
+    w = linux_exfat()
+    born = born_of(w.fs, "/w/L")
+    assert isinstance(durable_commit(w.fs, w.commit), Landed)
+    for t in w.targets:
+        assert w.fs.file(t.path) == t.post
+    data = w.fs.file(f"{JD}/{journal.file_name(NAME, State.CLOSED)}")
+    assert data is not None
+    r = journal.decode(data)
+    assert isinstance(r, Record)
+    assert r.folders[0] == FolderEntry("/w/L", SERIAL_UUID, "exfat", born)  # the record is as on every drive
+
+
+@pytest.mark.parametrize(
+    ("volume", "fs_type"),
+    [(CLONE, "exfat"), (SERIAL_UUID, "vfat")],
+    ids=["another_serial", "another_file_system"],
+)
+def test_S0265_a_twin_stick_with_another_serial_or_file_system_is_never_written_on_linux_exfat(
+    volume: str, fs_type: str
+) -> None:
+    """Must not pass: the time is not compared on Linux exFAT, but the drive's UUID (its format serial) and its file
+    system still are. Another stick mounted at the path, with its own folders and files, gets nothing."""
+    w = linux_exfat()
+    w.fs.inject(AFTER_CREATE_PLAIN, crash=True)
+    with pytest.raises(Crash):
+        durable_commit(w.fs, w.commit)
+    _twin_stick(w, born=None, fs_type=fs_type, main=b'include "inc/a.bean"\n')
+    w.fs.outside_volume_id(9, volume)
+    w.fs.birth_moves.add(9)
+    before = state_of(w.fs)
+    out = recover_journal(w.fs, JD, NAME)
+    assert isinstance(out, Stopped), out
+    assert out.cause is Cause.WRONG_DRIVE
+    assert state_of(w.fs) == before
+    assert State.OPEN in journals(w.fs)
+
+
+@pytest.mark.parametrize("main", [None, b"; someone else's ledger\n"], ids=["missing", "other_bytes"])
+def test_S0265_a_twin_stick_with_the_same_serial_and_its_own_files_is_never_written_on_linux_exfat(
+    main: bytes | None,
+) -> None:
+    """Must not pass (what keeps a twin stick out without the time): one format serial, one file system, its folders
+    made at other moments; its files missing, or holding other bytes. A missing file is no evidence and other bytes are
+    never the save's, so nothing is written there and the journal stays `.open`."""
+    w = stick("exfat", *TWO)  # cut before its close: every file at post
+    w.fs.birth_moves.add(USB)
+    _twin_stick(w, born=1_794_157_294 * 10**9, fs_type="exfat", main=main)
+    w.fs.birth_moves.add(9)
+    before = state_of(w.fs)
+    out = recover_journal(w.fs, JD, NAME)
+    assert isinstance(out, Stopped), out
+    assert state_of(w.fs) == before
+    assert State.OPEN in journals(w.fs)
+
+
+@pytest.mark.parametrize("moves", [False, True], ids=["macos_exfat", "linux_exfat"])
+def test_S0265_limit_a_same_serial_twin_holding_a_file_copy_at_pre_is_written_on_linux_exfat(moves: bool) -> None:
+    """A pinned limit, not a wish (verifier S0265 F1; the owner's decision of 2026-12-08 disclosed "a file-by-file copy
+    onto a same-serial stick"; ADR-0012's amendment of 2026-12-08, engine-jobs §6.3 "Limit (drive identity)"): a twin
+    stick with the ledger's format serial and file system, holding a file copy of the ledger at the save's pre bytes
+    (`main.bean` at pre, `inc/a.bean` missing). Without the time, the twin's `main.bean` at pre is evidence, so on
+    Linux's exFAT recovery puts `a.bean`'s pre bytes on the twin and answers Resolved; the original stick stays at post
+    with no open journal (S0089's red team H1 outcome). Where the time is compared (macOS's and Windows' exFAT) the
+    twin's folders are another folder: Stopped, nothing written. If this starts failing on Linux, the limit closed:
+    update the ADR and §6.3 too."""
+    w = linux_exfat()
+    if not moves:
+        w.fs.birth_moves.discard(USB)
+    w.fs.inject(AFTER_CREATE_PLAIN, crash=True)
+    with pytest.raises(Crash):
+        durable_commit(w.fs, w.commit)
+    a, _created, main = w.targets
+    _twin_stick(w, born=1_794_157_294 * 10**9, fs_type="exfat", main=main.pre)
+    if moves:
+        w.fs.birth_moves.add(9)
+    before = state_of(w.fs)
+    out = recover_journal(w.fs, JD, NAME)
+    if not moves:
+        assert isinstance(out, Stopped), out
+        assert out.cause is Cause.WRONG_DRIVE
+        assert state_of(w.fs) == before
+        assert State.OPEN in journals(w.fs)
+        return
+    assert isinstance(out, Resolved), out
+    assert w.fs.file("/w/L/inc/a.bean") == a.pre  # written on the twin
+    assert w.fs.file("/away/L/inc/a.bean") == a.post  # the original stick stays half-saved
+    assert w.fs.file("/away/L/main.bean") == main.post
+    assert State.OPEN not in journals(w.fs)  # with no pending recovery to flag it
+
+
+def test_S0265_a_ledger_at_the_top_level_of_a_linux_exfat_stick_is_not_saved() -> None:
+    """The owner's refusal of 2026-11-09 holds on Linux's exFAT: its top level reads 0 (the adapter answers 0 there,
+    `linux.UNTIMED_TOP_LEVEL`), so the save refuses before writing (`no_folder_id`)."""
+    w = linux_exfat()
+    w.fs.outside_born("/w/L", 0)
+    out = durable_commit(w.fs, w.commit)
+    assert isinstance(out, NotSaved)
+    assert (out.reason, out.unchanged) == (Reason.NO_FOLDER_ID, True)
+    assert w.fs.effects == []
+
+
+VOL = "4e386abb-6e49-38eb-8ef8-a36ba10a34aa"
+
+
+@pytest.mark.parametrize(
+    ("volume", "fs_type", "born", "moves", "verdict"),
+    [
+        (VOL, "exfat", X + 5 * SECOND, True, "same"),  # Linux's exFAT: a later time, the same folder
+        (VOL, "exfat", X - 5 * SECOND, True, "same"),  # a clock set back, too
+        (VOL, "exfat", X + 5 * SECOND, False, "wrong_drive"),  # macOS's and Windows' exFAT: still compared
+        (VOL, "apfs", X + 1, False, "wrong_drive"),
+        (VOL, "msdos", X + 2 * SECOND, False, "wrong_drive"),
+        (CLONE, "exfat", X, True, "wrong_drive"),  # another serial
+        (VOL, "vfat", X, True, "wrong_drive"),  # another file system
+        (VOL, "exfat", 0, True, "wrong_drive"),  # a drive's top level: no time to rely on
+        (VOL, "exfat", None, True, "wrong_drive"),
+        (None, "exfat", X, True, "unknown_drive"),
+    ],
+)
+def test_S0265_the_verdict_skips_the_time_only_where_a_rename_moves_it(
+    volume: str | None, fs_type: str, born: int | None, moves: bool, verdict: str
+) -> None:
+    """The pure rule (`handles.folder_verdict`), on every OS: the time is left out only for a mark whose adapter says a
+    rename moves it (`born_moves`); every other case is as before S0265."""
+    from ledger_engine.fs.port import FolderMark
+    from ledger_engine.ledger.handles import folder_verdict
+
+    entry = FolderEntry("/w/L", VOL, {"vfat": "exfat"}.get(fs_type, fs_type), X)  # vfat: found where exFAT was
+    assert folder_verdict(entry, FolderMark(volume, fs_type, born, born_moves=moves)) == verdict
+
+
+def test_S0265_a_folder_the_save_made_is_the_same_on_linux_exfat_as_before() -> None:
+    from ledger_engine.fs.port import FolderMark
+    from ledger_engine.ledger.handles import folder_verdict
+
+    entry = FolderEntry("/w/L/y2026", VOL, "exfat", None)
+    assert folder_verdict(entry, FolderMark(VOL, "exfat", X, born_moves=True)) == "same"
+    assert folder_verdict(entry, FolderMark(VOL, "exfat", X)) == "same"
+
+
+@pytest.mark.parametrize(
+    ("platform", "fs_type", "moves"),
+    [
+        ("linux", "exfat", True),
+        ("darwin", "exfat", False),
+        ("win32", "exfat", False),
+        ("linux", "vfat", False),
+        ("linux", "ext4", False),
+        ("linux", "msdos", False),
+        ("linux", "EXFAT", False),  # Linux spells it in lower case: another spelling is not it
+    ],
+)
+def test_S0265_only_linuxs_exfat_moves_a_folders_creation_time(platform: str, fs_type: str, moves: bool) -> None:
+    from ledger_engine.fs.port import birth_moved_by_a_rename
+
+    assert birth_moved_by_a_rename(platform, fs_type) is moves

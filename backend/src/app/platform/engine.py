@@ -499,6 +499,8 @@ class PreviewAnswer:
     entries: tuple[PreviewEntry, ...] | None = None
     """Protocol v3, a prepared plan's: the transactions it adds, or None when it does anything else (exact or
     absent)."""
+    later: tuple[str, ...] = ()
+    """Protocol v5 (S0262), an undo's `touched_later` refusal only: the later changes it names, in the trail's order."""
 
 
 type CreateOutcomeKind = Literal["created", "not_created"]

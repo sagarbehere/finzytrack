@@ -33,7 +33,7 @@ from app.platform.engine_supervision import (
 from app.workspaces.access import Unknown
 from tests.api.support import VERSION, FakeContainer, FixedAccess, FixedEngine, body, client, create_app
 
-INFO = EngineInfo(protocol=4, engine_version="0.4.0", beancount_version="3.2.0")
+INFO = EngineInfo(protocol=5, engine_version="0.4.0", beancount_version="3.2.0")
 T = 1000.0
 
 
@@ -70,7 +70,7 @@ def status(state: str, stop: str | None = None, exit_code: int | None = None, si
         (Crashed((T,), "start_failed"), status("stopped", "start_failed")),
         (Unavailable((T, T, T), "crashed", -9), status("unavailable", "killed_by_system", None, 9)),
         (Unavailable((T, T, T), "start_failed"), status("unavailable", "start_failed")),
-        (Incompatible(EngineFailure("incompatible", "protocol 4")), status("incompatible")),
+        (Incompatible(EngineFailure("incompatible", "protocol 5")), status("incompatible")),
         (Closed(), status("closed")),
     ],
     ids=lambda v: type(v).__name__ if not isinstance(v, dict) else "",

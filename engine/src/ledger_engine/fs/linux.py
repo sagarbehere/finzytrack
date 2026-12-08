@@ -28,7 +28,13 @@ BL-0266). It writes exactly what the macOS adapter writes, under the same contra
   sticks share it as on macOS (`handles.SERIAL_IDENTIFIED`); else None (ZFS, network and FUSE file systems, a system
   without udev), and the save refuses `no_drive_id`. `mark`'s creation time is `statx`'s birth time
   (`STATX_BTIME`), None where the file system keeps none (probed: nanoseconds on ext4, xfs and btrfs; whole seconds on
-  ext2 with small inodes; 10 ms on exFAT; 0 for a FAT drive's top level).
+  ext2 with small inodes; 10 ms on exFAT; 0 for a FAT drive's top level). On exFAT the kernel sets a folder's
+  creation time to now at every rename in it (`exfat_rename`), so `mark` says `born_moves` there and the time names no
+  folder: an exFAT folder is the recorded one when its drive's UUID and file system match (`handles.folder_verdict`;
+  S0265, BL-0303). An exFAT mount's root reads 0 (`UNTIMED_TOP_LEVEL`: Linux answers the mount's time there), so a
+  ledger there is refused (`no_folder_id`). Limit (engine-jobs §6.3 "Limit (drive identity)"): another stick with
+  the same exFAT format serial holding a file-by-file copy of the ledger is taken for the original; after a cut save
+  recovery may finish on the copy and leave the original half-saved.
 - `rule`: names are compared as bytes (Linux normalizes nothing) on the file systems known to be case-sensitive
   (`CASE_SENSITIVE_TYPES`), except a folder with the case-folding flag (`FS_IOC_GETFLAGS` & `FS_CASEFOLD_FL`: ext4,
   f2fs, tmpfs, bcachefs), which folds like a case-insensitive volume (NFD and `casefold`); every other file system
@@ -41,7 +47,8 @@ BL-0266). It writes exactly what the macOS adapter writes, under the same contra
   `user.` extended attributes (not `security.`, which the system sets, nor `system.`, the ACL: owner, 2026-10-29).
 - `LinuxLegacyLocks`: `flock`, as portalocker 3.2.0 takes it on Linux (`ledger_engine.fs.posix`).
 - `folder_identity`: the app folder's identity (BL-0262): `(st_dev, st_ino)` and the birth time, since ext4 gives a
-  folder removed and made again at once the freed inode number (the Linux CI run of 2026-11-13).
+  folder removed and made again at once the freed inode number (the Linux CI run of 2026-11-13). On exFAT a rename
+  moves that time, so an app folder there is refused at the save (`unsafe_app_folder`; S0265).
 
 glibc 2.28 or later (`renameat2`, `statx`) and Linux 4.11 or later are needed; with an older glibc every file
 operation refuses (`OSError` `ENOTSUP`). This module is Linux-only: importing it elsewhere raises `ImportError`.
@@ -69,6 +76,7 @@ from ledger_engine.fs.port import (
     FoldRule,
     NotOffered,
     Right,
+    birth_moved_by_a_rename,
     check_name,
     split_absolute,
 )
@@ -89,6 +97,7 @@ STATX_MNT_ID: Final = 0x1000
 STATX_BASIC: Final = 0x7FF
 STATX_ATTR_IMMUTABLE: Final = 0x10
 STATX_ATTR_APPEND: Final = 0x20
+STATX_ATTR_MOUNT_ROOT: Final = 0x2000  # Linux 5.8 and later: the folder is the root of a mount
 STATX_SIZE: Final = 256  # `struct statx` (<linux/stat.h>): 256 bytes, the offsets below
 FS_IOC_GETFSUUID: Final = 0x80111500  # _IOR(0x15, 0, struct fsuuid2 { __u8 len; __u8 uuid[16]; })
 BTRFS_IOC_FS_INFO: Final = 0x8400941F  # _IOR(0x94, 31, struct btrfs_ioctl_fs_info_args), 1024 bytes
@@ -108,6 +117,12 @@ CASE_SENSITIVE_TYPES: Final = frozenset({"ext2", "ext3", "ext4", "xfs", "btrfs",
 """File systems that compare names as bytes, except in a folder with the case-folding flag."""
 CASEFOLD_FLAG_TYPES: Final = frozenset({"ext4", "f2fs", "tmpfs", "bcachefs"})
 """File systems whose folders may carry the case-folding flag (`chattr +F`)."""
+UNTIMED_TOP_LEVEL: Final = frozenset({"exfat"})
+"""File systems that keep no creation time for a drive's top level, where Linux answers the mount's time instead
+(`exfat_read_root` sets `i_crtime` to now: fs/exfat/super.c): `born` answers 0 there, as macOS and Windows do, and as
+Linux's vfat already does (probed), so the save refuses a ledger there (`no_folder_id`; S0265, BL-0303; the owner's
+refusal of 2026-11-09). A kernel that cannot say whether the folder is a mount's root (before 5.8) gets 0 for every
+exFAT folder: the save refuses there (fails closed)."""
 BY_UUID: Final = "/dev/disk/by-uuid"
 SERIAL: Final = re.compile(r"[0-9A-Fa-f]{4}-[0-9A-Fa-f]{4}|[0-9A-Fa-f]{16}")
 DELETED: Final = " (deleted)"
@@ -160,6 +175,11 @@ class _Statx:
     @property
     def locked(self) -> bool:
         return bool(self.attributes & self.attributes_mask & (STATX_ATTR_IMMUTABLE | STATX_ATTR_APPEND))
+
+    @property
+    def below_a_mount_root(self) -> bool:
+        """Known not to be the root of a mount (False also when the kernel cannot say: before Linux 5.8)."""
+        return bool(self.attributes_mask & STATX_ATTR_MOUNT_ROOT) and not self.attributes & STATX_ATTR_MOUNT_ROOT
 
 
 def statx(dfd: int, name: str, flags: int) -> _Statx:
@@ -364,10 +384,17 @@ class LinuxDir(PosixDir):
         return found if found is not None else _by_uuid(os.fstat(self.fd).st_dev)
 
     def born(self) -> int | None:
-        return self._statx().born
+        """`statx`'s birth time; 0 for a drive's top level on `UNTIMED_TOP_LEVEL` (S0265)."""
+        sx = self._statx()
+        if sx.born is not None and not sx.below_a_mount_root and self.fs_type() in UNTIMED_TOP_LEVEL:
+            return 0
+        return sx.born
 
     def mark(self) -> FolderMark:
-        return FolderMark(self.volume_id(), self.fs_type(), self.born())
+        """With `born_moves` where a rename moves the folder's creation time (`port.birth_moved_by_a_rename`: exFAT;
+        S0265, BL-0303)."""
+        fs_type = self.fs_type()
+        return FolderMark(self.volume_id(), fs_type, self.born(), birth_moved_by_a_rename("linux", fs_type))
 
     def swap(self, a: str, b: str) -> None:
         if not self.caps().swap:

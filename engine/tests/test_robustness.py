@@ -24,8 +24,8 @@ from ledger_engine.protocol.server import Engine, Handler, JobChannel, serve
 
 REPO = Path(__file__).resolve().parents[2]
 SCHEMA = json.loads((REPO / "contracts" / "engine-protocol.schema.json").read_text(encoding="utf-8"))
-PING = b'{"v":4,"id":2,"op":"ping","params":{}}\n'
-HANDSHAKE = b'{"v":4,"id":0,"op":"handshake","params":{}}\n'
+PING = b'{"v":5,"id":2,"op":"ping","params":{}}\n'
+HANDSHAKE = b'{"v":5,"id":0,"op":"handshake","params":{}}\n'
 
 
 def any_message() -> Draft202012Validator:
@@ -60,11 +60,11 @@ def still_serving(engine: Engine) -> None:
 @pytest.mark.parametrize(
     "raw",
     [
-        rb'{"v":4,"id":1,"op":"\ud800","params":{}}',  # unknown op, lone surrogate escape
-        rb'{"v":5,"id":1,"op":"\udfff","params":{}}',  # version mismatch echoing the op
-        rb'{"v":4,"id":1,"op":"x\udbff","params":[]}',  # params not an object, op echoed
-        rb'{"v":4,"id":1,"op":"ping","params":{"\ud800":1}}',  # the bad key named in the params message
-        rb'{"v":4,"id":1,"op":"ping","params":{"x\udc00y":[]}}',
+        rb'{"v":5,"id":1,"op":"\ud800","params":{}}',  # unknown op, lone surrogate escape
+        rb'{"v":6,"id":1,"op":"\udfff","params":{}}',  # version mismatch echoing the op
+        rb'{"v":5,"id":1,"op":"x\udbff","params":[]}',  # params not an object, op echoed
+        rb'{"v":5,"id":1,"op":"ping","params":{"\ud800":1}}',  # the bad key named in the params message
+        rb'{"v":5,"id":1,"op":"ping","params":{"x\udc00y":[]}}',
     ],
 )
 def test_text_that_is_not_valid_unicode_is_refused_and_the_engine_keeps_serving(raw: bytes) -> None:
@@ -76,23 +76,23 @@ def test_text_that_is_not_valid_unicode_is_refused_and_the_engine_keeps_serving(
 def test_an_op_that_cannot_be_echoed_exactly_is_answered_with_op_null() -> None:
     """The client matches a refusal by `op` or accepts null; an altered echo would read as another request's."""
     engine = ready()
-    reply = one_reply(engine.handle(rb'{"v":4,"id":5,"op":"x\ud800","params":{}}'))
+    reply = one_reply(engine.handle(rb'{"v":5,"id":5,"op":"x\ud800","params":{}}'))
     assert (reply["id"], reply["op"], reply["error"]["key"]) == (5, None, "protocol.unknown_op")
 
 
 def test_a_long_unknown_op_is_not_echoed() -> None:
     """Echoing an op close to the line limit would make the reply longer than the limit."""
     engine = ready()
-    reply = one_reply(engine.handle(json.dumps({"v": 4, "id": 5, "op": "x" * 100_000, "params": {}}).encode()))
+    reply = one_reply(engine.handle(json.dumps({"v": 5, "id": 5, "op": "x" * 100_000, "params": {}}).encode()))
     assert (reply["id"], reply["op"], reply["error"]["key"]) == (5, None, "protocol.unknown_op")
-    short = one_reply(engine.handle(b'{"v":4,"id":6,"op":"no.such.op","params":{}}'))
+    short = one_reply(engine.handle(b'{"v":5,"id":6,"op":"no.such.op","params":{}}'))
     assert short["op"] == "no.such.op"  # an ordinary unknown op is still echoed
 
 
 def test_a_huge_params_key_gives_a_short_message() -> None:
     engine = ready()
     reply = one_reply(
-        engine.handle(json.dumps({"v": 4, "id": 5, "op": "ping", "params": {"k" * 1_000_000: 1}}).encode())
+        engine.handle(json.dumps({"v": 5, "id": 5, "op": "ping", "params": {"k" * 1_000_000: 1}}).encode())
     )
     assert reply["error"]["key"] == "protocol.invalid_params"
     assert len(reply["error"]["message"]) <= 1000
@@ -167,7 +167,7 @@ def _mangle(rng: random.Random, raw: bytes) -> bytes:
         case 1:
             return b" \t\r" + raw + b" \r"
         case 2:
-            return raw.replace(b"{", b'{"v":4,', 1)  # a duplicate key (when `v` is there)
+            return raw.replace(b"{", b'{"v":5,', 1)  # a duplicate key (when `v` is there)
         case 3:
             return raw[: rng.randrange(len(raw) + 1)]  # cut
         case 4:

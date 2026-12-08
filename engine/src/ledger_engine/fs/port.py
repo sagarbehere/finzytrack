@@ -125,6 +125,26 @@ class FolderMark:
     volume: str | None
     fs_type: str
     born: int | None  # None: the file system keeps no creation time (S0089 round 2, verifier F2)
+    born_moves: bool = False
+    """The OS's driver sets this folder's creation time to now at every rename in it, so the time names no folder
+    (`birth_moved_by_a_rename`: Linux's exFAT; S0265, BL-0303). `born` is still read: 0 stays a drive's top level."""
+
+
+BIRTH_MOVED_BY_A_RENAME: Final[dict[str, frozenset[str]]] = {"linux": frozenset({"exfat"})}
+"""By `sys.platform`, the file systems whose driver sets a folder's creation time to now at every rename in the
+folder (S0265, BL-0303): Linux's exFAT, whose `exfat_rename` writes `EXFAT_I(new_dir)->i_crtime = current_time(new_dir)`
+to the disk (fs/exfat/namei.c, read in every release from 5.7, where exFAT was merged, to 7.0). macOS's exFAT keeps it
+(probed, S0265); Linux's vfat (`vfat_rename` writes no creation time) and the other Linux types are held to keeping it
+by `tests/fs/test_linux.py`'s characterization test on the CI runner's scratch volumes; Windows' exFAT is its own
+driver (the same real-volume run passes there). On a type listed, a folder is identified by its drive's UUID and file
+system only (owner, 2026-12-08: "Identify without the time there (Recommended)"; `ledger.handles.folder_verdict`)."""
+
+
+def birth_moved_by_a_rename(platform: str, fs_type: str) -> bool:
+    """Whether, on `platform` (`sys.platform`), a rename in a folder of the file system `fs_type` moves the folder's
+    creation time (`BIRTH_MOVED_BY_A_RENAME`). The one place this rule lives; the Linux adapter sets
+    `FolderMark.born_moves` from it (no other OS has an entry, so its marks keep the default, False)."""
+    return fs_type in BIRTH_MOVED_BY_A_RENAME.get(platform, frozenset())
 
 
 class NotOffered(OSError):

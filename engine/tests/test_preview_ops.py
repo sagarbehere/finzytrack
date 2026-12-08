@@ -7,6 +7,7 @@ the save's gate. Answered only by an engine that holds the engine lock. The edit
 from __future__ import annotations
 
 import dataclasses
+import hashlib
 import json
 import os
 import sqlite3
@@ -107,7 +108,7 @@ def test_a_preview_prepares_a_plan_that_the_save_then_lands(ws: tuple[Path, Path
     assert reply["events"] == ["checking_change"]
     assert (reply["decision"]["table"], reply["decision"]["version"], reply["decision"]["output"]) == (
         "engine.preview",
-        4,
+        5,
         "prepared",
     )
     assert reply["decision"]["inputs"] == {
@@ -119,6 +120,7 @@ def test_a_preview_prepares_a_plan_that_the_save_then_lands(ws: tuple[Path, Path
         "stale": None,
         "net_effect": 0,
         "entries": None,
+        "later": 0,
     }
     assert (result["net_effect"], result["entries"]) == ([], None)  # a replace: no balance moves, no entry list
     assert [(x["start"], x["old"][:18]) for x in f["splices"]] == [(MAIN.index(b"2024-01-02"), '2024-01-02 * "buy"')]
@@ -828,3 +830,86 @@ def test_S0149_offline_a_cloud_only_file_at_the_freshness_look_is_stale_not_fres
     offline(monkeypatch, str(main))
     result = call(ald, params, number, replace_buy(main))["result"]
     assert (result["outcome"], result["stale"], result["reason"]) == ("stale", "not_fresh", None), result
+
+
+# -- protocol v5 (S0262): an undo through the op ----------------------------------------------------------------------
+
+ADDED = '\n2024-01-05 * "top-up"\n  Assets:Pay  -3 USD\n  Assets:Broker\n'
+C1 = "01938a5c-7e1b-7d2f-9a4e-6b3c8f1d2e01"
+C2 = "01938a5c-7e1b-7d2f-9a4e-6b3c8f1d2e02"
+
+
+def _sha(b: bytes) -> str:
+    return hashlib.sha256(b).hexdigest()
+
+
+def _added_record(main: Path) -> dict[str, Any]:
+    n = len(MAIN)
+    after = MAIN + ADDED.encode()
+    return {
+        "change_id": C1,
+        "files": [
+            {
+                "path": str(main),
+                "pre_sha": _sha(MAIN),
+                "post_sha": _sha(after),
+                "splices": [{"start": n, "end": n, "old": "", "new": ADDED, "at": n}],
+            }
+        ],
+    }
+
+
+def test_an_undo_preview_puts_the_bytes_back(ws: tuple[Path, Path, dict[str, Any]]) -> None:
+    main, ald, params = ws
+    main.write_bytes(MAIN + ADDED.encode())
+    number = opened(ald, params)
+    before = tree(main.parent.parent)
+    reply = call(ald, params, number, {"change": _added_record(main), "later": []}, mutator="data.undo")
+    assert reply["ok"], reply
+    result = reply["result"]
+    assert (result["outcome"], result["later"]) == ("prepared", [])
+    [f] = result["files"]
+    assert f["text"] == MAIN.decode()
+    assert result["entries"] is None  # a removal: BL-0401's
+    assert reply["decision"]["inputs"]["later"] == 0
+    assert tree(main.parent.parent) == before
+
+
+def test_an_undo_a_later_change_touched_is_refused_naming_it(ws: tuple[Path, Path, dict[str, Any]]) -> None:
+    main, ald, params = ws
+    n = len(MAIN)
+    first = MAIN + ADDED.encode()
+    at = n + ADDED.index("Assets:Broker")
+    second = first[:at] + b"Assets:Bank" + first[at + len("Assets:Broker") :]
+    main.write_bytes(second)
+    number = opened(ald, params)
+    later = {
+        "change_id": C2,
+        "files": [
+            {
+                "path": str(main),
+                "pre_sha": _sha(first),
+                "post_sha": _sha(second),
+                "splices": [{"start": at, "end": at + 13, "old": "Assets:Broker", "new": "Assets:Bank", "at": at}],
+            }
+        ],
+    }
+    req = {"change": _added_record(main), "later": [later]}
+    reply = call(ald, params, number, req, mutator="data.undo")
+    result = reply["result"]
+    assert (result["outcome"], result["step"], result["reason"], result["later"]) == (
+        "refused",
+        "plan",
+        "touched_later",
+        [C2],
+    )
+    assert result["files"] == []
+    assert reply["decision"]["inputs"]["later"] == 1
+
+
+def test_another_mutators_answer_names_no_later_change(ws: tuple[Path, Path, dict[str, Any]]) -> None:
+    _main, ald, params = ws
+    number = opened(ald, params)
+    result = call(ald, params, number, TXN_ADD, mutator="txn.add")["result"]
+    assert (result["outcome"], result["later"]) == ("prepared", [])
+    assert "exact" not in result

@@ -59,7 +59,9 @@ power-loss state keeps the times as they were.
 (`volume_of`: derived from `dev` unless `outside_volume_id` set another, or None), or `EIO` after
 `outside_volume_error`; `mark` adds the drive's file system (`outside_fs_type`, `apfs` by default) and the folder's
 creation time (distinct per folder; `outside_born` sets another; None on a dev in `no_crtime`). Asking is not an
-effect.
+effect. A dev in `birth_moves` is Linux's exFAT (S0265, BL-0303): the port's rename in a folder there (`rename`,
+`rename_excl`, `swap`) moves the folder's creation time one second on, as the kernel's `exfat_rename` sets it to now,
+and `mark` says so (`born_moves`), as the Linux adapter does.
 
 **Volumes without the swap** (S0065, probed on exFAT, FAT and HFS+ disk images): `outside_no_swap` (or
 `outside_mkdirs(..., no_swap=True, no_excl=...)`) puts a folder, and every folder made in it, on a volume without
@@ -311,6 +313,7 @@ class MemFS:
         self.volume_errors: set[int] = set()  # devs whose UUID cannot be read (`volume_id` raises `EIO`)
         self.fs_types: dict[int, str] = {}  # dev -> its file-system type name (default `apfs`; S0089 round 1)
         self.no_crtime: set[int] = set()  # devs whose file system keeps no creation time (`mark`: None; round 2)
+        self.birth_moves: set[int] = set()  # devs where a rename in a folder moves its creation time (S0265)
         # S0130 (BL-0206): Windows' semantics for the mirror's publish: no link is made (`caps().links` False,
         # `symlink` refused), and a file another program holds open (`outside_hold`) cannot be removed or renamed,
         # away or over (probed, S0126 and S0130's P1); its modification time can still be set
@@ -893,6 +896,7 @@ class MemFS:
         out.volume_errors = set(self.volume_errors)
         out.fs_types = dict(self.fs_types)
         out.no_crtime = set(self.no_crtime)
+        out.birth_moves = set(self.birth_moves)
         out.no_posix_rename = set(self.no_posix_rename)
         out.remote = set(self.remote)
         out.cloud_offline = set(self.cloud_offline)
@@ -998,7 +1002,8 @@ class MemDir:
         """`DirHandle.mark` (S0089 round 1): `volume_id`, the drive's `fs_types` entry (`apfs` by default) and the
         folder's `born`. Asking writes nothing and is not an effect."""
         d = self._d
-        return FolderMark(self.volume_id(), self._fs.fs_types.get(d.dev, "apfs"), self.born())
+        moves = d.dev in self._fs.birth_moves  # Linux's exFAT, as the adapter says it (S0265)
+        return FolderMark(self.volume_id(), self._fs.fs_types.get(d.dev, "apfs"), self.born(), moves)
 
     def born(self) -> int | None:
         """`DirHandle.born`: the folder's `born`, None on a dev in `no_crtime`. Asking is not an effect."""
@@ -1309,6 +1314,7 @@ class MemDir:
             _apply(d.entries, ("swap", ka, kb))
             d.pending.append(("swap", ka, kb, *guard))
             self._fs.tick(self._ino)
+            self._renamed()
 
         self._fs._effect(self._label("swap", a, b), do)
 
@@ -1330,8 +1336,15 @@ class MemDir:
             _apply(d.entries, ("rename", ks, kd, stored))
             d.pending.append(("rename", ks, kd, stored, src))
             self._fs.tick(self._ino)
+            self._renamed()
 
         self._fs._effect(self._label("rename", src, dst), do)
+
+    def _renamed(self) -> None:
+        """Linux's exFAT (`birth_moves`, S0265): a rename in this folder sets its creation time to now (one second
+        on: the drive compares exFAT's to the second)."""
+        if self._d.dev in self._fs.birth_moves:
+            self._d.born += 1_000_000_000
 
     def rename_shared(self, src: str, dst: str) -> None:
         """`rename` (S0130): on Windows a drive in `no_posix_rename` or `remote` refuses it (`NotOffered`, nothing
@@ -1393,6 +1406,7 @@ class MemDir:
             else:
                 d.pending.append(("move", ks, kd, stored, src))
             self._fs.tick(self._ino)
+            self._renamed()
 
         self._fs._effect(self._label("move", src, dst), do)
 

@@ -25,7 +25,7 @@ from beancount.core import data
 from beancount.parser import parser
 
 from ledger_engine.ledger import contract, preview
-from ledger_engine.ledger.core import effect, entry_keys, txn_add
+from ledger_engine.ledger.core import effect, entry_keys, txn_add, undo
 from ledger_engine.ledger.core import semantic_diff as sd
 from ledger_engine.ledger.core import source_edit as se
 from ledger_engine.ledger.policy import DESKTOP
@@ -658,7 +658,7 @@ def test_the_baseline_sums_of_the_mirrors_rows() -> None:
 
 
 def test_the_shipped_producers_are_exactly_the_built_mutators() -> None:
-    assert {"txn.add": txn_add.produce} == preview.PRODUCERS
+    assert {"txn.add": txn_add.produce, "data.undo": undo.produce} == preview.PRODUCERS
 
 
 # ---- the D1 write corpus ------------------------------------------------------------------------------------------

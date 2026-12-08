@@ -131,13 +131,20 @@ def folder_verdict(recorded: FolderEntry, mark: FolderMark) -> FolderVerdict:
     """Whether the folder found at a recorded path is the one the save wrote in (owner, 2026-11-08: "Volume ID in
     journal (Recommended)", then "Drive ID + folder birth (Recommended)"): a drive Finzytrack cannot identify is
     `unknown_drive`; another drive UUID, another file-system type, or another creation time (for a folder that was there
-    before the save; `same_birth`: exFAT's to the second) is `wrong_drive`. The one place this rule lives."""
+    before the save; `same_birth`: exFAT's to the second) is `wrong_drive`. Where a rename moves the folder's creation
+    time (`FolderMark.born_moves`: Linux's exFAT; S0265, BL-0303; owner, 2026-12-08: "Identify without the time there
+    (Recommended)") the time is not compared, but a folder found without one Finzytrack can rely on (`known_birth`:
+    a FAT or exFAT drive's top level, which the save refuses) is still `wrong_drive`. The one place this rule lives."""
     found = drive_of(mark)
     if found is None:
         return "unknown_drive"
     if found != recorded.volume or mark.fs_type != recorded.fs_type:
         return "wrong_drive"
-    if recorded.born is not None and (mark.born is None or not same_birth(mark.fs_type, recorded.born, mark.born)):
+    if recorded.born is None:
+        return "same"
+    if mark.born_moves:
+        return "same" if known_birth(mark) is not None else "wrong_drive"
+    if mark.born is None or not same_birth(mark.fs_type, recorded.born, mark.born):
         # at the volume's resolution, exFAT's to the second (`same_birth`; owner, 2026-11-09: "Drop the time-zone
         # tolerance"): a FAT folder read after the Mac's zone or summer time changed fails closed
         return "wrong_drive"

@@ -73,6 +73,8 @@ class Refused:
     path: str | None
     detail: str
     line: int | None = None
+    later: tuple[str, ...] = ()
+    """An undo's `touched_later` refusal at `plan` only: the later changes it names (`source_edit.Refusal.later`)."""
 
 
 @dataclass(frozen=True, slots=True)

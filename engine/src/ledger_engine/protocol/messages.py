@@ -22,6 +22,9 @@ each new error's `account` and `date`, the plan's `net_effect` and the transacti
 Version 4 (S0239; shared-layer §3.4): each new error of a failed balance assertion carries its numbers (`balance`:
 the assertion's amount, the balance Beancount computed and the commodity), for the reconciled-balance guard.
 
+Version 5 (S0262; shared-layer §3.3): an undo's (`data.undo`) `touched_later` refusal names the later changes
+(`later`).
+
 Only plain data crosses: no Beancount objects, pickles, callbacks or shared memory (ADR-0054 decision 2).
 Adding an op adds its params and result models to `OPS`; changing a message's meaning bumps `PROTOCOL_VERSION`.
 One thing no version may change: every message is a JSON object whose top-level `v` is its sender's protocol
@@ -37,7 +40,7 @@ from pydantic import BaseModel, ConfigDict, Field, JsonValue, WithJsonSchema
 
 from ledger_engine.fs.pathmodel import HOST, POSIX
 
-PROTOCOL_VERSION = 4
+PROTOCOL_VERSION = 5
 MAX_LINE_BYTES = 256 * 1024 * 1024
 MAX_ID = 2**31 - 1  # exact in every JSON reader; the client wraps its counter below it
 MAX_ECHO_CHARS = 128  # the longest `op` a refusal echoes (S0035 independent verifier F1)
@@ -132,7 +135,7 @@ class ProgressEvent(Message):
     """The job's phase changed (engine-jobs §5.4: shown, never judged)."""
 
     model_config = _job_example({"event": "progress", "phase": "reading"})
-    v: Literal[4]
+    v: Literal[5]
     id: RequestId
     op: str
     event: Literal["progress"]
@@ -143,7 +146,7 @@ class GateEvent(Message):
     """The job reached its commit point and waits for `proceed` (engine-jobs §4, §6.1 step 7)."""
 
     model_config = _job_example({"event": "gate"})
-    v: Literal[4]
+    v: Literal[5]
     id: RequestId
     op: str
     event: Literal["gate"]
@@ -153,7 +156,7 @@ class CommittedEvent(Message):
     """The save landed: its closed record is durable (engine-jobs §6.1 step 9)."""
 
     model_config = _job_example({"event": "committed"})
-    v: Literal[4]
+    v: Literal[5]
     id: RequestId
     op: str
     event: Literal["committed"]
@@ -163,7 +166,7 @@ class ProceedControl(Message):
     """The sidecar's answer to a gate: go past the commit point (engine-jobs §4)."""
 
     model_config = _job_example({"control": "proceed"})
-    v: Literal[4]
+    v: Literal[5]
     id: RequestId
     op: str
     control: Literal["proceed"]
@@ -670,6 +673,10 @@ class PreviewEntry(Message):
     old: None
 
 
+ChangeId = Annotated[str, Field(pattern=r"^[0-9a-z][0-9a-z-]{0,63}$")]
+"""A change of the activity trail, by its id (the trail's shape; the request's `ledger.core.undo.ID`)."""
+
+
 class PreviewResult(Message):
     """`preview`'s answer. `prepared`: `files` (the write plan's texts and hashes), `fingerprint` (the plan's,
     `ledger_set.encode`'s text, which the save's gate checks), `new_errors` (empty when the change brings none) and
@@ -684,7 +691,9 @@ class PreviewResult(Message):
     null otherwise. It runs the ledger's plugins, so the engine is retired after it; it writes nothing. A new error's
     `line` is null when Beancount gives none (it puts some at line 0 or -1). Version 3, `prepared` only (empty and
     null otherwise): `net_effect`, the change of every balance the plan moves (`core.effect.net_effect`), and
-    `entries`, the transactions it adds, or null when it does anything else (exact or absent)."""
+    `entries`, the transactions it adds, or null when it does anything else (exact or absent). Version 5: `later`, an
+    undo's `touched_later` refusal only (else empty): the later changes that touched what the undo would put back, in
+    the trail's order (`ledger.core.undo`)."""
 
     outcome: Literal["prepared", "refused", "moved", "paused", "stale"]
     files: list[PreviewFile]
@@ -699,6 +708,7 @@ class PreviewResult(Message):
     stale: PreviewStale | None
     net_effect: list[PreviewDelta]
     entries: list[PreviewEntry] | None
+    later: list[ChangeId]
 
 
 # -- The create (S0080; engine-jobs §1, §4, §8.2) ---------------------------------------------------------------------
@@ -1060,6 +1070,7 @@ OPS: dict[str, OpSpec] = {
                     "old": None,
                 }
             ],
+            "later": [],
         },
         {
             "root": "/ledgers/L/main.bean",
@@ -1150,7 +1161,7 @@ def model_stem(op: str) -> str:
 
 
 def _request_model(op: str, spec: OpSpec) -> type[Message]:
-    fields = {"v": Literal[4], "id": RequestId, "op": Literal[op], "params": spec.params}
+    fields = {"v": Literal[5], "id": RequestId, "op": Literal[op], "params": spec.params}
     params = spec.example_params or {}
     example: dict[str, Any] = {"v": PROTOCOL_VERSION, "id": 1, "op": op, "params": params}
     return _model(f"{model_stem(op)}Request", f"The `{op}` request.", fields, example)
@@ -1158,7 +1169,7 @@ def _request_model(op: str, spec: OpSpec) -> type[Message]:
 
 def _reply_model(op: str, spec: OpSpec) -> type[Message]:
     fields = {
-        "v": Literal[4],
+        "v": Literal[5],
         "id": RequestId,
         "op": Literal[op],
         "ok": Literal[True],
@@ -1197,7 +1208,7 @@ class Refusal(Message):
             ]
         },
     )
-    v: Literal[4]
+    v: Literal[5]
     id: RequestId | None
     op: str | None
     ok: Literal[False]

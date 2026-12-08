@@ -238,7 +238,9 @@ class Reason(StrEnum):
     UNSAFE_APP_FOLDER = "unsafe_app_folder"  # the journal folder (in the app's data folder) is on a file system
     # without the exclusive rename (on Linux ecryptfs or an NFS home; overlay has it, BL-0278; on macOS a volume
     # that says so; on Windows a volume that refuses it, `NotOffered`): the record could not become `.open`
-    # without the risk of replacing another entry, so this save is refused (S0125 round 1; owner, 2026-11-17: "C1")
+    # without the risk of replacing another entry, so this save is refused (S0125 round 1; owner, 2026-11-17: "C1");
+    # also the journal or backups folder on Linux's exFAT, where a rename moves a folder's creation time, which the
+    # app folder's identity holds (S0265, BL-0303; owner, 2026-12-08: "Identify without the time there")
 
 
 class Step(StrEnum):
@@ -679,6 +681,9 @@ def _prepare(fs: FileSystem, handles: Handles, c: Commit, targets: tuple[_Target
         _check_app_folder(handles.at(folder), folder)
     if not handles.at(journal_dir).caps().excl:  # C1: known before anything is written (macOS asks the volume)
         raise _Stop(Reason.UNSAFE_APP_FOLDER, None, journal_dir)
+    for folder in (journal_dir, backups_dir):  # S0265 (BL-0303): an app folder on Linux's exFAT is refused outright
+        if handles.at(folder).mark().born_moves:  # its folders' identities (`anchored`) would move at every rename
+            raise _Stop(Reason.UNSAFE_APP_FOLDER, None, folder)
     _try_share_syncs(handles, targets)
     folders = tuple(seen[p] for p in sorted(seen))
     return _Plan(targets, tuple((cn, k) for k, cn in dirs.items()), journal_dir, backups_dir, folders)
