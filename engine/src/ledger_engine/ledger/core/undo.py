@@ -34,18 +34,23 @@ each span grows over the later splices that touch it as it is carried forward, s
 another later change wrote over the span is named too). Example: change C added a dinner at the end; D renamed its
 `Expenses:Food`: undoing C names D; undo D first, then C (D and its undo cancel, so the sidecar may leave both out).
 Spans that land on one place (two adjacent deletes, or deletes a later delete brought together) get their texts back
-in the change's recorded order. **An order the request cannot tell** (ADR-0074; red team RT2-1, S0262 round 2): a
-deleted text goes back first, before what later changes inserted at that very place since; when that was an undo's
-put-back of text that stood beside it, the right order is in records before the change, not in the request (file
-"X Y Z" and file "Y X Z", change 1 deleting X, change 2 Y, undo 1, then undo 2, give byte-identical requests), and a
-later addition there has no order at all. So the two texts are held to ADR-0074's allow-list (`_order_safe`): the
-same text from one insert, or every pair of their entries identical, of other dates or sort ranks, or two
-transactions with no cost and no price; anything else is refused `order_unknown` (W2c's text: "Finzytrack cannot tell
-the order these entries stood in. Undo it by hand."). Example: two lots of one day deleted by two changes and put
-back oldest first could change which lot a FIFO sale took: refused; two same-day meals come back swapped, with every
-total and balance as before. Since the hashes must chain, an inverse whose removed text is already gone, or whose
-put-back text is already there, through a change the trail cannot see (set aside as damaged), is refused
-(BL-0451's must-not-pass; S0261 RT-4).
+in the change's recorded order. **A tie is refused, every one** (ADR-0074 as amended, owner, 2026-12-08: "Refuse
+every tie (Cheapest, Recommended)"; red team RT2-1, S0262 round 2; verifier V3-1, round 3): a deleted text whose place
+a later change wrote text at (an insert at that very place, or a replaced range that starts or ends there: `_tied`)
+cannot be placed for certain. That text may be an undo's put-back of text that stood on either side, which only
+records before the change tell (file "X Y Z" and file "Y X Z", change 1 deleting X, change 2 Y, undo 1, then undo 2,
+give byte-identical requests), or an addition that never stood beside it. So the undo is refused `order_unknown`
+(W2c's text: "Finzytrack cannot tell the order these entries stood in. Undo it by hand."), whatever the entries.
+A later delete at the place writes no text and keeps the order known; a text the change added or replaced stands in
+its own text, so a later change at its ends has a known side. Every planned undo is therefore the bytes exactly.
+Example: the lunch, the file's last entry, deleted, then a dinner added at the end: undoing the delete is refused;
+undo the dinner first, then the delete. **A part of an entry** (verifier V3-3, red team RT3-2, round 3): a span whose
+text now, or whose put-back in the result, does not begin and end at entry boundaries (a posting line, a token; read
+by Beancount's parser) goes back exactly only into its own entry as it stood, so every later change that wrote within
+the entries it reaches, either end included, is named `touched_later` (`_own_entry`). Example: C deleted a posting
+line of W, D deleted W's other lines; undoing C would put the line into the entry before W: D is named. Since the
+hashes must chain, an inverse whose removed text is already gone, or whose put-back text is already there, through a
+change the trail cannot see (set aside as damaged), is refused (BL-0451's must-not-pass; S0261 RT-4).
 
 **The plan**: per file, the result as `source_edit.Restore` edits over the text now, one per changed run (never two
 touching), each with the entries its range touches (`source_edit.touched`); the intended change removes exactly those
@@ -55,12 +60,16 @@ keys in the new text, parsed as that file). The contract then holds the result t
 it protects: the files of the undone change only.
 
 **Stated limits:** `touched_later` may name a change that touched only text another named change wrote over the
-span; a change whose splices put back what was there leaves its file out of the plan, and an undo that would change
-no byte is refused `bad_request`; later records sent out of order or with one left out are refused
-`changed_outside`, as an outside edit (the records cannot tell the two apart). An order the request cannot tell may
-leave entries in another file order where ADR-0074 allows it (running balances within a day list in another order);
-a plugin outside Beancount that depends on file order is not covered. A later change and its undo that are not next
-to each other in the chain are both named `touched_later` when the first touched a span, a dead end (BL-0467).
+span, and names the changes that touched a part of an entry's own entry only once none touched the span itself; a
+change whose splices put back what was there leaves its file out of the plan, and an undo that would change no byte is
+refused `bad_request`; later records sent out of order or with one left out are refused `changed_outside`, as an
+outside edit (the records cannot tell the two apart). Refused where a placement might have been right (refuse first):
+every tie, two identical put-backs and a later addition at a deleted text's place included (the most common: a
+file's last entry deleted, then an addition at the end; undo the addition first), and a later replace that only ends
+or starts at the place; a part of an entry whose entry a later change touched anywhere, at its first or last
+character included. A later change and its undo that are not next to each other in the chain are both named
+`touched_later` when the first touched a span, a dead end (BL-0467). Allowing a tie where Beancount's results of the
+whole ledger are equal in both orders is BL-0468, only if tie refusals show up in real use.
 """
 
 from __future__ import annotations
@@ -70,7 +79,6 @@ from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 from typing import Final, cast
 
-from ledger_engine.ledger import beancount_port as port
 from ledger_engine.ledger.core import entry_keys
 from ledger_engine.ledger.core import semantic_diff as sd
 from ledger_engine.ledger.core import source_edit as se
@@ -85,7 +93,7 @@ SHA: Final = re.compile(r"[0-9a-f]{64}")
 OUTSIDE: Final = "the file was changed outside Finzytrack since the change"
 TOUCHED: Final = "a later change touched these entries: undo it first"
 NOT_MATCHING: Final = "the change records do not match the file's text"
-ORDER: Final = "the order these entries stood in cannot be told, and it could change Beancount's results"
+ORDER: Final = "where these entries go among text written at their place since cannot be told"
 
 
 @dataclass(frozen=True, slots=True)
@@ -306,80 +314,138 @@ def _carried(a: int, b: int, splices: Sequence[Splice]) -> tuple[int, int, bool]
     return a + before, b + before + inside, bool(touching)
 
 
-type _Span = tuple[int, int, str, str, int, int]  # a, b, the recorded new text, the text put back, tied's end, blocks
+type _Span = tuple[int, int, str, str, bool]  # a, b, the recorded new text, the text put back, tied
 
 
-def _tied(a: int, b: int, tail: int, blocks: int, splices: Sequence[Splice], a2: int) -> tuple[int, int]:
-    """The text later changes put on the very place where the empty span `a` to `b` stands (`a` to `tail` of the old
-    text, from `blocks` inserts), carried into the new text: it starts where the span goes (`a2`) and grows by each
-    later insert at that very place, which goes after the span (`_before`) and before the text tied so far. The
-    request cannot tell which side of that text the put-back stood on (ADR-0074; red team RT2-1)."""
-    ties = [s for s in splices if s.start == s.end == a == b and s.new]
-    if tail > a:
-        return _carried(a, tail, splices)[1], blocks + len(ties)
-    return a2 + sum(len(s.new) for s in ties), len(ties)
+def _tied(a: int, b: int, splices: Sequence[Splice]) -> bool:
+    """A deleted text's place (the empty span `a` to `b`, `a == b`) is tied by a later splice that writes text
+    anywhere in that place's closed range: an insert at it, or a replaced range that starts or ends at it. That text
+    may be an undo's put-back of text that stood on either side of the deleted one, or an addition that never stood
+    beside it, and the request cannot tell which (ADR-0074 as amended in S0262 fix round 4: every tie is refused).
+    A later delete at the place writes no text, so the order stays known (`_before`); a text the change added or
+    replaced stands in its own new text, so a later splice at its ends has a known side."""
+    return a == b and any(s.new and s.start <= a <= s.end for s in splices)
 
 
-def _apart(e: port.Directive, f: port.Directive) -> bool:
-    """Two entries whose file order cannot change Beancount's results (ADR-0074's allow-list): identical (their keys
-    without their location), or of other dates or sort ranks (Beancount sorts by date, then rank, then file position),
-    or both transactions with no posting holding a cost or a price (no lot a sale could take, no price of the day)."""
-    if entry_keys.entry_key(e) == entry_keys.entry_key(f):
-        return True
-    if e.date != f.date or port.sort_order(e) != port.sort_order(f):
-        return True
-    return all(
-        isinstance(x, port.Transaction) and all(p.cost is None and p.price is None for p in x.postings) for x in (e, f)
-    )
+def _back(a: int, b: int, splices: Sequence[Splice]) -> tuple[int, int, bool]:
+    """The range `a` to `b` of a change's new text taken back into its old text, grown over every splice whose new
+    text touches it, at either end included (closed); whether one did."""
+    placed = with_at(splices)
+    touching = [(s, at) for s, at in placed if at <= b and at + len(s.new) >= a]
+    before = sum(_delta(s) for s, at in placed if at + len(s.new) < a)
+    a2, b2 = a - before, b - before - sum(_delta(s) for s, _ in touching)
+    if touching:
+        a2, b2 = min(a2, *(s.start for s, _ in touching)), max(b2, *(s.end for s, _ in touching))
+    return a2, b2, bool(touching)
 
 
-def _order_safe(path: str, now: str, a: int, tail: int, put: str, blocks: int) -> bool:
-    """`put` goes back at `a`, before `now[a:tail]`, the text `blocks` later inserts put on that very place, though it
-    may have stood after some of it (ADR-0074): safe when the two texts are identical and that text came in one block
-    (either side gives the same bytes), or when every entry of one and every entry of the other are `_apart`, read by
-    Beancount's parser (INV-02) in the text now with `put` put back. Two texts that share an entry (a posting line put
-    back beside another) are not apart: their order is inside one entry."""
-    if blocks == 1 and put == now[a:tail]:
-        return True
-    snapshot = se.Snapshot({path: (now[:a] + put + now[a:]).encode("utf-8")})
-    parsed = snapshot.parsed(path)
-    mine = se.touched(snapshot, path, a, a + len(put))
-    theirs = se.touched(snapshot, path, a + len(put), tail + len(put))
-    if isinstance(parsed, se.Refusal) or isinstance(mine, se.Refusal) or isinstance(theirs, se.Refusal):
-        return False
-    if {t.lineno for t in mine} & {t.lineno for t in theirs}:
-        return False
-    return all(_apart(parsed.entries[t.lineno], parsed.entries[u.lineno]) for t in mine for u in theirs)
-
-
-def _mapped(change: Change, later: Sequence[Change], path: str, now: str) -> _Working | se.Refusal:
-    """Step 1: each span carried through the later changes; a later change that touches one is named. Put-backs on
-    one place whose order the request cannot tell are held to ADR-0074 (`_order_safe`), else `order_unknown`."""
-    spans: list[_Span] = [
-        (at, at + len(s.new), s.new, s.old, at, 0) for s, at in with_at(change.files[path].splices)
-    ]  # in record order
+def _mapped(change: Change, later: Sequence[Change], path: str, now: str) -> tuple[_Working, list[_Span]] | se.Refusal:
+    """Step 1: each span carried through the later changes; a later change that touches one is named. A deleted
+    text's place a later change wrote text at is tied (`_tied`). The text now with every span undone, and the spans."""
+    spans: list[_Span] = [(at, at + len(s.new), s.new, s.old, False) for s, at in with_at(change.files[path].splices)]
     named: list[str] = []
     for c in later:
         moved: list[_Span] = []
-        for a, b, expect, put, tail, blocks in spans:
-            a2, b2, hit = _carried(a, b, c.files[path].splices)
+        splices = c.files[path].splices
+        for a, b, expect, put, tied in spans:
+            a2, b2, hit = _carried(a, b, splices)
             if hit and c.change_id not in named:
                 named.append(c.change_id)
-            moved.append((a2, b2, expect, put, *_tied(a, b, tail, blocks, c.files[path].splices, a2)))
+            moved.append((a2, b2, expect, put, tied or _tied(a, b, splices)))
         spans = moved
     if named:
         return se.Refusal(se.Reason.TOUCHED_LATER, path, TOUCHED, later=tuple(named))
     working = _Working(now)
-    for a, b, expect, _, _, _ in spans:
+    for a, b, expect, _, _ in spans:
         if not 0 <= a <= b <= len(now) or now[a:b] != expect:
             return _bad(NOT_MATCHING, path)
-    for a, _, _, put, tail, blocks in spans:
-        if tail > a and not _order_safe(path, now, a, tail, put, blocks):
-            return se.Refusal(se.Reason.ORDER_UNKNOWN, path, ORDER)
     # Right to left; spans on one place in reverse record order, so each put-back lands before the later ones' (V1).
-    for _, (a, b, _, put, _, _) in sorted(enumerate(spans), key=lambda k: (k[1][0], k[0]), reverse=True):
+    for _, (a, b, _, put, _) in sorted(enumerate(spans), key=lambda k: (k[1][0], k[0]), reverse=True):
         working.splice(a, b, put)
-    return working
+    return working, spans
+
+
+def _reach(found: Sequence[tuple[se.Target, int, int]], a: int, b: int) -> tuple[int, int]:
+    """The range `a` to `b` grown over the content of every entry it touches (`source_edit.touches`): itself when it
+    begins and ends at entry boundaries (it holds whole entries, or none, and no entry reaches into it)."""
+    hit = [(x, y) for _, x, y in found if se.touches((x, y), a, b)]
+    return min([a, *(x for x, _ in hit)]), max([b, *(y for _, y in hit)])
+
+
+def _own_entry(
+    snapshot: se.Snapshot, after: se.Snapshot, path: str, spans: Sequence[_Span], later: Sequence[Change]
+) -> se.Refusal | None:
+    """Step 2: a span that is part of an entry (verifier V3-3, red team RT3-2: a posting line, a token) goes back
+    exactly only into its own entry as it stood. Such a span is one whose text now, or whose put-back in the result
+    (`after`), does not begin and end at entry boundaries (`_reach`, read by Beancount's parser, INV-02); the entries
+    it reaches, on either side, are its own, and every later change that wrote within their range, at either end
+    included, is named `touched_later` (undo it first). Example: C deleted a posting line from W, D then deleted W's
+    other lines; undoing C would put the posting line into the entry before: D is named. With no later change,
+    nothing can have moved an entry: nothing to read."""
+    if not later:
+        return None
+    now_found = se.contents(snapshot, path)
+    after_found = se.contents(after, path)
+    if isinstance(now_found, se.Refusal):
+        return now_found
+    if isinstance(after_found, se.Refusal):
+        return after_found
+    order = sorted(range(len(spans)), key=lambda i: (spans[i][0], i))  # the result's order of the spans
+    places: dict[int, int] = {}
+    off = 0
+    for i in order:
+        a, b, _, put, _ = spans[i]
+        places[i] = a + off
+        off += len(put) - (b - a)
+
+    def to_now(q: int, end: bool) -> int:
+        """A place of the result in the text now; inside a put-back, its span's start (or end)."""
+        shift = 0
+        for i in order:
+            a, b, _, put, _ = spans[i]
+            if q < places[i]:
+                return q - shift
+            if q <= places[i] + len(put):
+                return b if end else a
+            shift += len(put) - (b - a)
+        return q - shift
+
+    named: set[str] = set()
+    for i, (a, b, _, put, _) in enumerate(spans):
+        x, y = _reach(now_found, a, b)
+        rx, ry = _reach(after_found, places[i], places[i] + len(put))
+        r0, r1 = min(x, to_now(rx, end=False)), max(y, to_now(ry, end=True))
+        if (r0, r1) == (a, b):
+            continue
+        for c in reversed(later):
+            r0, r1, hit = _back(r0, r1, c.files[path].splices)
+            if hit:
+                named.add(c.change_id)
+    if named:
+        return se.Refusal(
+            se.Reason.TOUCHED_LATER, path, TOUCHED, later=tuple(c.change_id for c in later if c.change_id in named)
+        )
+    return None
+
+
+def _undone(
+    snapshot: se.Snapshot, path: str, change: Change, later: Sequence[Change]
+) -> tuple[_Working, se.Snapshot, bool] | se.Refusal:
+    """Steps 1 and 2 for one file whose records chain: the text now with the change undone (`_mapped`), that text
+    as a snapshot, and whether a put-back is tied; or `touched_later` naming what to undo first (`_mapped`,
+    `_own_entry`)."""
+    text = snapshot.text(path)
+    if isinstance(text, se.Refusal):
+        return text
+    done = _mapped(change, later, path, text.text)
+    if isinstance(done, se.Refusal):
+        return done
+    result, spans = done
+    after = se.Snapshot({path: result.text().encode("utf-8")})
+    own = _own_entry(snapshot, after, path, spans, later)
+    if own is not None:
+        return own
+    return result, after, any(tied for *_, tied in spans)
 
 
 # ---- the producer ---------------------------------------------------------------------------------------------------
@@ -396,7 +462,7 @@ def _chain(change: Change, later: Sequence[Change], path: str, sha_now: str) -> 
 
 
 def _plan_file(
-    snapshot: se.Snapshot, path: str, working: _Working
+    snapshot: se.Snapshot, after: se.Snapshot, path: str, working: _Working
 ) -> tuple[list[se.Restore], list[sd.Removal], list[sd.Insertion]] | se.Refusal:
     pieces = working.pieces()
     edits: list[se.Restore] = []
@@ -413,7 +479,6 @@ def _plan_file(
             removes.setdefault(t.lineno, sd.Removal(t, entry_keys.entry_key(parsed.entries[t.lineno])))
     inserts: dict[int, sd.Insertion] = {}
     if any(new for _, _, new in pieces):
-        after = se.Snapshot({path: working.text().encode("utf-8")})
         later = after.parsed(path)
         if isinstance(later, se.Refusal):
             return later
@@ -449,27 +514,31 @@ def produce(snapshot: se.Snapshot, request: Mapping[str, object], root: str) -> 
             return broken
         chains[path] = later
     named: set[str] = set()
-    working: dict[str, _Working] = {}
+    tie: str | None = None
+    working: dict[str, tuple[_Working, se.Snapshot]] = {}
     for path, later in chains.items():
-        text = snapshot.text(path)
-        assert not isinstance(text, se.Refusal)  # noqa: S101 (read above)
-        done = _mapped(r.change, later, path, text.text)
+        done = _undone(snapshot, path, r.change, later)
         if isinstance(done, se.Refusal) and done.reason == se.Reason.TOUCHED_LATER:
             named |= set(done.later)
             continue
         if isinstance(done, se.Refusal):
             return done
-        working[path] = done
+        result, after, tied = done
+        if tied:
+            tie = tie or path
+        working[path] = (result, after)
     if named:
         first = next(path for path in chains if path not in working)
         order = tuple(c.change_id for c in r.later if c.change_id in named)
         return se.Refusal(se.Reason.TOUCHED_LATER, first, TOUCHED, later=order)
+    if tie is not None:  # after `touched_later`, which says what to undo first
+        return se.Refusal(se.Reason.ORDER_UNKNOWN, tie, ORDER)
     edits: list[se.Edit] = []
     removes: list[sd.Removal] = []
     inserts: list[sd.Insertion] = []
     changed: list[str] = []
-    for path, done in working.items():
-        planned = _plan_file(snapshot, path, done)
+    for path, (done, after) in working.items():
+        planned = _plan_file(snapshot, after, path, done)
         if isinstance(planned, se.Refusal):
             return planned
         file_edits, file_removes, file_inserts = planned

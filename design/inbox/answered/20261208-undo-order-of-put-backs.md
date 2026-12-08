@@ -34,3 +34,5 @@ Owner, 2026-12-08, in session (relayed by the orchestrator), in three exchanges:
 3. The orchestrator's answer (relayed): No. The rule covers only where an undo puts back entries it removed; adding transactions, identical same-day ones included, is untouched and nothing refuses or merges duplicates; and two identical entries put back swapped are the same bytes, so the check treats them as safe and never refuses. So option 3 ("Build the check now (Cleanest)") applies.
 
 Applied in S0262 fix round 3: the principle is ADR-0074; the undo producer refuses `order_unknown` where the order cannot be told and could change a number, and keeps its placement (the put-back first) where it cannot.
+
+Amended in S0262 fix round 4 (owner, 2026-12-08: "Refuse every tie (Cheapest, Recommended)"): the undo producer refuses every tie and the allow-list is removed; ADR-0074's amendment holds the owner's words. Item 2's "then file position" reads "then line number across all files".

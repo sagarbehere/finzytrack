@@ -13,6 +13,7 @@ import dataclasses
 import hashlib
 import random
 import shutil
+import tempfile
 from collections import Counter
 from collections.abc import Mapping, Sequence
 from pathlib import Path
@@ -339,19 +340,79 @@ def test_undoing_the_changes_one_by_one_newest_first_gives_each_state_before(tmp
         lg.save(out, 100 + k)
 
 
-def test_a_delete_undone_after_an_addition_at_the_same_place_puts_its_text_back_first(tmp_path: Path) -> None:
-    """The deleted lunch was the file's last entry; a later add went to the end, the very place the lunch's text goes
-    back: it goes back before the later text, where it stood."""
+LUNCH = '2024-01-05 * "Shop" "lunch"\n  Expenses:Food  10.50 USD\n  Assets:Cash  -10.50 USD\n'
+
+
+def test_a_delete_undone_after_an_addition_at_its_very_place_is_refused_as_a_tie(tmp_path: Path) -> None:
+    """The deleted lunch was the file's last entry and a later add went to the end, the very place its text goes
+    back: the request cannot tell an addition there from an undo's put-back of text that stood on either side, so the
+    undo is refused `order_unknown` (ADR-0074 as amended, owner 2026-12-08: "Refuse every tie"). Undoing the addition
+    first, newest first (the pair left out), then lets the delete be undone to the bytes before it."""
     lg = Ledger.make(tmp_path)
     d = lg.edit(1, [pr.DeleteReq(target(lg, 7))])
-    lg.add(2, dinner(day=6, narration="Later"))
+    a = lg.add(2, dinner(day=6, narration="Later"))
+    assert refusal(lg.produce(d), se.Reason.ORDER_UNKNOWN).later == ()
+    lg.save(lg.undo(a, later=[]), 3)
+    assert lg.after(lg.undo(d, later=[])) == lg.states[0]
+
+
+def test_a_delete_undone_after_an_addition_elsewhere_is_exact_and_answers_what_it_puts_back(tmp_path: Path) -> None:
+    """The lunch is deleted from between the opens and a dinner; a later add goes to the end, away from its place: the
+    undo is planned, the lunch back where it stood, the addition kept; a plan that only puts back answers its
+    entries."""
+    lg = Ledger.make(tmp_path)
+    lg.add(1)
+    d = lg.edit(2, [pr.DeleteReq(target(lg, 7))])
+    lg.add(3, dinner(day=6, narration="Later"))
     out = lg.undo(d)
     text = lg.after(out)[lg.root].decode()
-    assert text.count("lunch") == 1
-    assert text.index("lunch") < text.index("Later")
-    assert text.startswith(lg.states[0][lg.root].decode())
-    assert out.entries is not None  # a plan that only puts entries back answers them
+    assert text == lg.states[1][lg.root].decode() + lg.text()[len(lg.states[2][lg.root].decode()) :]
+    assert out.entries is not None
     assert [e.narration for e in out.entries] == ["lunch"]
+
+
+def test_an_edit_is_undone_exactly_after_an_addition_right_after_it(tmp_path: Path) -> None:
+    """A replaced text stands in its own new text, so a later add right after it has a known side (not a tie): the
+    lunch, replaced by a brunch, then a dinner added at the end, right after it; undoing the edit gives the lunch back
+    with the dinner after it."""
+    lg = Ledger.make(tmp_path)
+    brunch = '2024-01-05 * "Shop" "brunch"\n  Expenses:Food  11.50 USD\n  Assets:Cash\n'
+    c = lg.edit(1, [pr.ReplaceReq(target(lg, 7), brunch)])
+    lg.add(2)
+    assert lg.text().index(brunch) + len(brunch) == lg.text().index("\n2024-02-03")
+    assert lg.after(lg.undo(c))[lg.root].decode() == lg.text().replace(brunch, LUNCH)
+
+
+def test_identical_additions_are_never_refused_and_either_is_undone(tmp_path: Path) -> None:
+    """ADR-0074's must-not, kept: adding an entry identical to another (the same dinner twice, side by side) is never
+    refused, and undoing the older addition (its own text, not a put-back) is planned: one dinner is left."""
+    lg = Ledger.make(tmp_path)
+    c = lg.add(1)
+    lg.add(2)
+    assert lg.text().count('"Dinner"') == 2
+    assert lg.after(lg.undo(c)) == lg.states[1]
+
+
+def test_a_token_edit_is_undone_exactly_after_later_changes_to_other_entries(tmp_path: Path) -> None:
+    """The lunch's `Expenses:Food` renamed, then a dinner added at the end and an `open` deleted: the rename's entry
+    is untouched since, so the undo is exact (a part of an entry, held to its own entry's text)."""
+    lg = Ledger.make(tmp_path)
+    c = lg.edit(1, [pr.TokenReq(target(lg, 7), 8, "Expenses:Food", "Expenses:Fun")])
+    lg.add(2)
+    lg.edit(3, [pr.DeleteReq(target(lg, 4))])
+    text = lg.after(lg.undo(c))[lg.root].decode()
+    assert text == lg.text().replace("  Expenses:Fun  10.50", "  Expenses:Food  10.50")
+
+
+def test_a_token_edit_is_refused_after_a_later_change_to_its_own_entry(tmp_path: Path) -> None:
+    """A later rename of the lunch's other posting touched the rename's own entry: the later change is named, undo
+    it first (a part of an entry goes back only into its entry as it stood; refuse when unsure)."""
+    lg = Ledger.make(tmp_path)
+    c = lg.edit(1, [pr.TokenReq(target(lg, 7), 8, "Expenses:Food", "Expenses:Fun")])
+    d = lg.edit(2, [pr.TokenReq(target(lg, 7), 9, "Assets:Cash", "Liabilities:Card")])
+    assert refusal(lg.produce(c), se.Reason.TOUCHED_LATER).later == (d,)
+    lg.save(lg.undo(d, later=[]), 3)
+    assert lg.after(lg.undo(c, later=[])) == lg.states[0]
 
 
 ORDER = (
@@ -395,20 +456,14 @@ def test_two_deletes_a_later_delete_brought_together_keep_their_order(tmp_path: 
     assert text == TXNS.replace('2024-01-05 * "Mid" "kept"\n  Expenses:Food  2.00 USD\n  Assets:Cash\n', "")
 
 
-# ---- an order the request cannot tell (red team RT2-1, round 2; ADR-0074) --------------------------------------------
+# ---- ties: a put-back whose place later changes wrote text at (ADR-0074 as amended, S0262 fix round 4) ---------------
 
 
 BEAN_LOADER: Any = loader  # Beancount's loader and price map, untyped
 BEAN_PRICES: Any = prices
 
 
-def results(text: str) -> tuple[object, ...]:
-    """Beancount's results of a ledger text with the file position left out, worked out from a full load (ADR-0074's
-    independent check, never the producer's rule): every entry as booked, without its location (a lot a sale used
-    changes its booked cost); each commodity pair's prices by day (the later one, where a day has two); each event
-    type's value by day (the later one); the kinds of the errors. Two texts whose entries stand in another file order
-    have equal results exactly when that order changes no number (running balances within a day aside)."""
-    entries, errors, _ = BEAN_LOADER.load_string(text)
+def _results_of(entries: Any, errors: Any) -> tuple[object, ...]:
     booked = sorted(
         repr(e._replace(meta=None, postings=[p._replace(meta=None) for p in e.postings]))
         if isinstance(e, data.Transaction)
@@ -419,6 +474,19 @@ def results(text: str) -> tuple[object, ...]:
     per_day = sorted((str(pair), tuple(BEAN_PRICES.get_all_prices(price_map, pair))) for pair in price_map)
     events = {(e.type, e.date): e.description for e in entries if isinstance(e, data.Event)}
     return booked, per_day, sorted(events.items()), sorted(type(e).__name__ for e in errors)
+
+
+def whole_results(files: Mapping[str, bytes], tmp: Path) -> tuple[object, ...]:
+    """Beancount's results of the whole ledger (`main.beancount` with what it includes, written to a new folder in
+    `tmp`), with the file position left out, worked out from a full load and never from the producer's rule: every
+    entry as booked, without its location (a lot a sale used changes its booked cost); each commodity pair's prices
+    by day; each event type's value by day; the kinds of the errors. Beancount sorts entries of one date and kind by
+    line number alone, across files, so an order changed in one file can change a number another file's entry gives."""
+    folder = Path(tempfile.mkdtemp(dir=tmp))
+    for path, text in files.items():
+        (folder / Path(path).name).write_bytes(text)
+    entries, errors, _ = BEAN_LOADER.load_file(str(folder / "main.beancount"))
+    return _results_of(entries, errors)
 
 
 ORDER_HEAD = (
@@ -445,57 +513,45 @@ def _priced(amount: str) -> str:
     return f'2024-01-07 * "bought at {amount}"\n  Assets:Stock  1 STK @ {amount} USD\n  Assets:Cash\n'
 
 
-# Neighbouring entries X and Y, then Z. A FIFO sale takes the oldest lot, and of two lots of one day the one first in
-# the file; Z holds a third lot of that day, so the sale books whatever is deleted.
-ORDER_SHAPES: dict[str, tuple[str, str, str, str, bool]] = {
-    # name: (head, X, Y, Z, safe by ADR-0074's allow-list)
-    "different-dates": ("", '2024-01-06 note Assets:Cash "X"\n', '2024-01-07 note Assets:Cash "Y"\n', "", True),
-    "different-kinds": ("", "2024-01-07 open Assets:Other USD\n", '2024-01-07 note Assets:Cash "Y"\n', "", True),
-    "same-day-plain-transactions": ("", _meal("1.00"), _meal("2.00"), "", True),
-    "identical-same-day-lots": ("", _lot("10.00"), _lot("10.00"), _lot("30.00", "third lot") + SALE, True),
-    "same-day-lots": ("", _lot("10.00"), _lot("20.00"), _lot("30.00", "third lot") + SALE, False),
-    "same-day-prices-of-one-pair": (
-        "",
-        "2024-01-07 price STK 10.00 USD\n",
-        "2024-01-07 price STK 20.00 USD\n",
-        "",
-        False,
-    ),
-    "same-day-events-of-one-type": (
-        "",
-        '2024-01-07 event "city" "Paris"\n',
-        '2024-01-07 event "city" "Rome"\n',
-        "",
-        False,
-    ),
+# Neighbouring entries X and Y, then Z. Where the order is a number: a FIFO sale takes the oldest lot, and of two lots
+# of one day the one first in the file (Z holds a third lot of that day, so the sale books whatever is deleted); the
+# later of two prices of one pair on one day; the later of two events of one type on one day. Where it is not: other
+# dates, other kinds, plain meals, identical lots. Every one is a tie when it is one.
+ORDER_SHAPES: dict[str, tuple[str, str, str, str]] = {
+    "different-dates": ("", '2024-01-06 note Assets:Cash "X"\n', '2024-01-07 note Assets:Cash "Y"\n', ""),
+    "different-kinds": ("", "2024-01-07 open Assets:Other USD\n", '2024-01-07 note Assets:Cash "Y"\n', ""),
+    "same-day-plain-transactions": ("", _meal("1.00"), _meal("2.00"), ""),
+    "identical-same-day-lots": ("", _lot("10.00"), _lot("10.00"), _lot("30.00", "third lot") + SALE),
+    "same-day-lots": ("", _lot("10.00"), _lot("20.00"), _lot("30.00", "third lot") + SALE),
+    "same-day-prices-of-one-pair": ("", "2024-01-07 price STK 10.00 USD\n", "2024-01-07 price STK 20.00 USD\n", ""),
+    "same-day-events-of-one-type": ("", '2024-01-07 event "city" "Paris"\n', '2024-01-07 event "city" "Rome"\n', ""),
     "same-day-transactions-with-a-price": (
         'plugin "beancount.plugins.implicit_prices"\n',
         _priced("10.00"),
         _priced("20.00"),
         "",
-        False,
     ),
 }
 
 
 def order_ledger(tmp_path: Path, shape: str) -> tuple[Ledger, str, str]:
-    head, x, y, z, _ = ORDER_SHAPES[shape]
+    head, x, y, z = ORDER_SHAPES[shape]
     text = head + ORDER_HEAD + x + y + z + '2024-01-10 note Assets:Cash "end"\n'
     return Ledger.make(tmp_path, {"main.beancount": text}), x, y
 
 
-def tie(lg: Ledger, x: str, y: str, flow: str) -> sd.Produced | se.Refusal:
+def tie(lg: Ledger, x: str, y: str, flow: str, name: str = "main.beancount") -> sd.Produced | se.Refusal:
     """The two ties of the options note `design/inbox/answered/20261208-undo-order-of-put-backs.md`, each ending in
     the undo whose put-back lands on the very place where a later undo put its own back. `oldest-first` (RT2-1):
     change 1 deletes X, change 2 deletes Y, undo 1, then undo 2 (its request holds undo 1's record). `later-sent`:
     change C deletes Y, a later K deletes X (just before it), K is undone, then C (its request holds K's and its
     undo's records). `shifted`: as `oldest-first`, with a change between undo 1 and undo 2 that lengthens an entry
-    before both, so the tied text is carried to the text now."""
+    before both, so the tie is carried to the text now."""
 
     def gone(text: str) -> pr.Request:
         first = text.split("\n")[0]
-        lines = lg.text().split("\n")
-        return pr.DeleteReq(target(lg, next(i for i, t in enumerate(lines, 1) if t == first)))
+        lines = lg.text(name).split("\n")
+        return pr.DeleteReq(target(lg, next(i for i, t in enumerate(lines, 1) if t == first), name))
 
     if flow in {"oldest-first", "shifted"}:
         c1 = lg.edit(1, [gone(x)])
@@ -503,7 +559,7 @@ def tie(lg: Ledger, x: str, y: str, flow: str) -> sd.Produced | se.Refusal:
         lg.save(lg.undo(c1), 3)
         if flow == "shifted":
             food = target(lg, line_of(lg, "open Expenses:Food"))
-            longer = f'2024-01-01 open Expenses:Food USD\n  memo: "{"m" * 200}"\n'  # longer than the tied text
+            longer = f'2024-01-01 open Expenses:Food USD\n  memo: "{"m" * 200}"\n'
             lg.edit(4, [pr.ReplaceReq(food, longer)])
             assert lg.text().index("memo:") < lg.text().index(x)
         return lg.produce(c2)
@@ -517,132 +573,308 @@ FLOWS = ["oldest-first", "later-sent", "shifted"]
 
 
 @pytest.mark.parametrize("flow", FLOWS)
-@pytest.mark.parametrize("shape", [s for s, v in ORDER_SHAPES.items() if not v[4]])
-def test_an_order_the_request_cannot_tell_is_refused_where_it_could_change_a_number(
-    tmp_path: Path, shape: str, flow: str
-) -> None:
-    """Same-day lots (which lot a FIFO sale takes), two prices of one pair on one day, two events of one type on one
-    day, same-day transactions with a price (the implicit-prices plugin makes each a price): Y put back before X
-    could change a number, so the undo is refused `order_unknown`, nothing planned (ADR-0074)."""
+@pytest.mark.parametrize("shape", ORDER_SHAPES)
+def test_every_tie_is_refused_whatever_the_entries(tmp_path: Path, shape: str, flow: str) -> None:
+    """ADR-0074 as amended (owner, 2026-12-08: "Refuse every tie"): a put-back on the very place where a later undo
+    put its own back is refused `order_unknown`, nothing planned, for every pair of entries: same-day lots, prices,
+    events and priced transactions, where the order is a number, and other dates, other kinds, plain meals and
+    identical lots, where it is not (a refusal, never a wrong result)."""
     lg, x, y = order_ledger(tmp_path, shape)
-    before = lg.text()
-    assert results(before.replace(x + y, y + x)) != results(before)  # the premise: here the order is a number
     got = refusal(tie(lg, x, y, flow), se.Reason.ORDER_UNKNOWN)
     assert (got.path, got.later) == (lg.root, ())
 
 
-@pytest.mark.parametrize("flow", FLOWS)
-@pytest.mark.parametrize("shape", [s for s, v in ORDER_SHAPES.items() if v[4]])
-def test_an_order_the_request_cannot_tell_is_planned_where_no_number_can_change(
-    tmp_path: Path, shape: str, flow: str
-) -> None:
-    """Entries of different dates or kinds, same-day transactions without a cost or price, identical entries: the
-    put-back goes first, as before this rule, so Y may come back before X; Beancount's results are those before (the
-    independent check), and identical entries give the bytes before (ADR-0074)."""
+@pytest.mark.parametrize("shape", ORDER_SHAPES)
+def test_with_the_later_change_and_its_undo_left_out_the_put_back_is_exact(tmp_path: Path, shape: str) -> None:
+    """The `later-sent` tie is gone when the sidecar leaves out the later change and its undo, next to each other in
+    the chain (they cancel): nothing was written at the place since, and the file is the bytes before the change."""
     lg, x, y = order_ledger(tmp_path, shape)
-    made = tie(lg, x, y, flow)
-    assert isinstance(made, sd.Produced), made
-    now = lg.text()  # X stands where Y goes back; Y stood after it
-    assert now.count(x) == 1
-    out = lg.prepare(made)
-    assert isinstance(out, contract.Prepared), out
-    text = lg.after(out)[lg.root].decode()
-    assert text == now.replace(x, y + x)  # the placement, stated: the put-back first
-    assert results(text) == results(now.replace(x, x + y))
-    assert (text == now.replace(x, x + y)) is (x == y)
+    before = lg.files[lg.root]
+    tie(lg, x, y, "later-sent")
+    assert lg.after(lg.undo(lg.history[0]["change_id"], later=[]))[lg.root] == before
 
 
-def test_a_put_back_on_the_place_of_a_later_addition_is_held_to_the_same_rule(tmp_path: Path) -> None:
-    """A later addition at the very place a deleted entry goes back is a tie too (the request cannot tell an addition
-    from an undo's put-back): a same-day lot deleted, then a same-day lot added where it stood, is refused; a plain
-    same-day meal in its place is planned, the deleted text first."""
-    (tmp_path / "1").mkdir()
-    (tmp_path / "2").mkdir()
-    lg = Ledger.make(tmp_path / "1", {"main.beancount": ORDER_HEAD + _lot("10.00")})
-    d = lg.edit(1, [pr.DeleteReq(target(lg, line_of(lg, '"buy"')))])
-    lg.edit(2, [pr.InsertReq(_lot("20.00", "later lot"), lg.root)])
-    assert lg.text().endswith(_lot("20.00", "later lot"))
-    refusal(lg.produce(d), se.Reason.ORDER_UNKNOWN)
-    lg2 = Ledger.make(tmp_path / "2", {"main.beancount": ORDER_HEAD + _meal("1.00")})
-    d2 = lg2.edit(1, [pr.DeleteReq(target(lg2, line_of(lg2, '"meal 1.00"')))])
-    lg2.edit(2, [pr.InsertReq(_meal("2.00"), lg2.root)])
-    text = lg2.after(lg2.undo(d2))[lg2.root].decode()
-    assert text.startswith(ORDER_HEAD + _meal("1.00"))
-    assert text.endswith(_meal("2.00"))
+# The cross-file shapes of red team RT3-1 (round 3): Beancount sorts entries of one date and kind by line number
+# alone, across files, so two entries of `other.beancount` put back in another order move a line number past an
+# entry of `main.beancount`. (a) X a price of the day of main's price; Y a note of another date, long enough to move
+# X's line past main's. (b) X a same-day transfer of the lot main buys; Y a same-day meal with metadata lines.
+CROSS: dict[str, tuple[str, str, str]] = {
+    "price-past-a-price-in-main": (
+        'include "other.beancount"\n'
+        "2024-01-01 open Assets:Cash USD\n"
+        "2024-01-07 price STK 10.00 USD\n"
+        "2024-01-01 commodity STK\n",
+        "2024-01-07 price STK 20.00 USD\n",
+        '2024-01-08 note Assets:Cash "Y"\n  memo: "1"\n  memb: "2"\n  memc: "3"\n  memd: "4"\n',
+    ),
+    "transfer-past-a-lot-in-main": (
+        'include "other.beancount"\n'
+        'option "booking_method" "FIFO"\n'
+        '2024-01-07 * "buy at cost"\n  Assets:Stock  1 STK {10.00 USD}\n  Assets:Cash  -10.00 USD\n'
+        "2024-01-01 open Assets:Cash\n2024-01-01 open Assets:Stock\n2024-01-01 open Expenses:Food\n"
+        "2024-01-01 open Income:Other\n",
+        '2024-01-07 * "gift out"\n  Assets:Stock  -1 STK\n  Income:Other  1 STK\n',
+        '2024-01-07 * "meal"\n  Expenses:Food  1.00 USD\n  Assets:Cash  -1.00 USD\n  memo: "a"\n  memb: "b"\n',
+    ),
+}
 
 
-@pytest.mark.parametrize(
-    ("put", "beside", "safe"),
-    [
-        (_lot("1.00"), _lot("1.00"), True),  # identical texts
-        (_lot("1.00") + _lot("2.00"), _lot("1.00") + _lot("2.00"), True),  # identical texts of two entries
-        ("\n" + _lot("1.00"), _lot("1.00") + "\n", True),  # identical entries, the texts not
-        ('2024-01-06 note Assets:Cash "a"\n', '2024-01-07 note Assets:Cash "b"\n', True),  # dates
-        ("2024-01-07 balance Assets:Cash 0 USD\n", '2024-01-07 note Assets:Cash "b"\n', True),  # sort ranks
-        (_meal("1.00"), _meal("2.00"), True),  # plain transactions
-        ("; a comment\n", _lot("1.00"), True),  # no entry put back
-        ('2024-01-07 note Assets:Cash "a"\n', '2024-01-07 note Assets:Cash "b"\n', False),  # not on the list
-        ("2024-01-07 price STK 1 USD\n", _meal("2.00"), False),  # a price and a transaction: one rank
-        (_meal("1.00"), _lot("2.00"), False),  # the one beside holds a cost
-        (_lot("2.00"), _meal("1.00"), False),  # the put-back holds a cost
-        (_meal("1.00", " @ 1.00 USD"), _meal("2.00"), False),  # the put-back holds a price
-        (_meal("2.00"), _meal("1.00", " @ 1.00 USD"), False),  # the one beside holds a price
-        (_meal("1.00") + _lot("3.00"), _meal("2.00"), False),  # every pair is held, the second put-back entry too
-        (_meal("2.00"), _meal("1.00") + _lot("3.00"), False),  # and the second entry beside
-    ],
-)
-def test_two_texts_on_one_place_are_apart_only_by_the_allow_list(put: str, beside: str, safe: bool) -> None:
-    """ADR-0074's allow-list, clause by clause: `put` goes back at the start of the text now, `beside`."""
-    assert undo._order_safe("/f", beside, 0, len(beside), put, 1) is safe  # pyright: ignore[reportPrivateUsage]
+@pytest.mark.parametrize("shape", CROSS)
+def test_a_tie_in_an_included_file_is_refused_where_another_files_order_makes_it_a_number(
+    tmp_path: Path, shape: str
+) -> None:
+    """Red team RT3-1 and verifier V3-2 (round 3): with the allow-list, X and Y (other dates, or plain same-day
+    transactions) were put back in another order, and the whole ledger's price of the day, or whether the lot books,
+    changed. Every tie is now refused, these included (the premise checked on the whole ledger)."""
+    main, x, y = CROSS[shape]
+    z = '2024-01-09 note Assets:Cash "Z"\n'
+    lg = Ledger.make(tmp_path, {"main.beancount": main, "other.beancount": x + y + z})
+    swapped = {**lg.files, lg.path("other.beancount"): (y + x + z).encode()}
+    assert whole_results(swapped, tmp_path) != whole_results(lg.files, tmp_path)  # the premise: a number
+    got = refusal(tie(lg, x, y, "oldest-first", "other.beancount"), se.Reason.ORDER_UNKNOWN)
+    assert got.path == lg.path("other.beancount")
 
 
-def test_a_put_back_that_shares_an_entry_with_the_text_beside_it_is_refused() -> None:
-    """A posting line put back next to another posting line of one entry: the order of two texts in one entry is not
-    an order of entries, so it is refused even for a plain same-day transaction (the entry is identical to itself)."""
-    now = '2024-01-07 * "m"\n  Expenses:Food  1.00 USD\n  Assets:Cash\n'
-    a = now.index("  Expenses:Food")
-    tail = now.index("  Assets:Cash")
-    assert not undo._order_safe("/f", now, a, tail, "  Expenses:Food  2.00 USD\n", 1)  # pyright: ignore[reportPrivateUsage]
-
-
-def test_identical_texts_from_two_later_inserts_are_held_entry_by_entry() -> None:
-    """The identical-texts clause holds only for text one later insert put there: the original "P P Q Q" (Y the middle
-    "P Q"); change C deleted Y, K1 deleted the first P, K2 the last Q, K2 then K1 were undone at C's very place.
-    Undoing C puts "P Q" before "P Q": "P Q P Q", where the bytes were "P P Q Q". With P and Q same-day lots that is
-    a lot order, so it is refused (on bare records; the hashes are not read here)."""
-    p, q = _lot("10.00"), _lot("20.00")
-    y = p + q
-    c = [undo.Splice(len(p), len(p) + len(y), y, "")]  # P Y Q -> P Q
-    k1 = [undo.Splice(0, len(p), p, "")]  # -> Q
-    k2 = [undo.Splice(0, len(q), q, "")]  # -> ""
-    u2 = [undo.Splice(0, 0, "", q)]  # -> Q
-    u1 = [undo.Splice(0, 0, "", p)]  # -> P Q
-    later = [bare(n, s) for n, s in (("k1", k1), ("k2", k2), ("u2", u2), ("u1", u1))]
-    r = undo.request_of({"change": bare("c", c), "later": later})
-    assert isinstance(r, undo.Request)
-    got = undo._mapped(r.change, r.later, "/f", p + q)  # pyright: ignore[reportPrivateUsage]
-    assert isinstance(got, se.Refusal)
-    assert got.reason == se.Reason.ORDER_UNKNOWN
-    # One insert of the same text: "Y Y", C deleted the first, K the second, K undone; either side, the same bytes.
-    gone = [undo.Splice(0, len(y), y, "")]
-    back = [undo.Splice(0, 0, "", y)]
-    one = undo.request_of({"change": bare("c", gone), "later": [bare("k", gone), bare("u", back)]})
-    assert isinstance(one, undo.Request)
-    planned = undo._mapped(one.change, one.later, "/f", y)  # pyright: ignore[reportPrivateUsage]
-    assert isinstance(planned, undo._Working)  # pyright: ignore[reportPrivateUsage]
-    assert planned.text() == y + y
-
-
-# ---- the carry, on bare records (verifier V2-3, round 2) ------------------------------------------------------------
+# ---- on bare records: each change's splices applied to the text before it, the hashes chained -----------------------
 
 
 Z64 = "0" * 64
+BARE = "/f"
 
 
 def bare(change_id: str, splices: Sequence[undo.Splice]) -> dict[str, Any]:
     """A record of one file `/f` with these splices (hashes not read by the carry)."""
     rows = [{"start": s.start, "end": s.end, "old": s.old, "new": s.new, "at": at} for s, at in undo.with_at(splices)]
-    return {"change_id": change_id, "files": [{"path": "/f", "pre_sha": Z64, "post_sha": Z64, "splices": rows}]}
+    return {"change_id": change_id, "files": [{"path": BARE, "pre_sha": Z64, "post_sha": Z64, "splices": rows}]}
+
+
+def chained(text: str, changes: Sequence[tuple[str, Sequence[undo.Splice]]]) -> tuple[list[dict[str, Any]], str]:
+    """Records of `/f` from `text`: each change's splices (in its old text) applied to the text before it, as the
+    trail keeps them, with the hashes chained; the records and the text now."""
+    records: list[dict[str, Any]] = []
+    for change_id, splices in changes:
+        parts: list[str] = []
+        pos = 0
+        for s in splices:
+            assert text[s.start : s.end] == s.old, (change_id, s)
+            parts += [text[pos : s.start], s.new]
+            pos = s.end
+        new = "".join([*parts, text[pos:]])
+        record = bare(change_id, splices)
+        record["files"][0].update(pre_sha=sha(text.encode()), post_sha=sha(new.encode()))
+        records.append(record)
+        text = new
+    return records, text
+
+
+def produce_bare(text: str, changes: Sequence[tuple[str, Sequence[undo.Splice]]], which: int = 0) -> str | se.Refusal:
+    """The undo of change `which`, every one after it later: the text it plans, or its refusal."""
+    records, now = chained(text, changes)
+    snapshot = se.Snapshot({BARE: now.encode()})
+    made = undo.produce(snapshot, {"change": records[which], "later": records[which + 1 :]}, BARE)
+    if isinstance(made, se.Refusal):
+        return made
+    applied = se.apply_edits(snapshot, made.plan)
+    assert isinstance(applied, se.Applied), applied
+    return applied.files[BARE].decode() if BARE in applied.files else now
+
+
+def bare_refusal(got: str | se.Refusal, reason: se.Reason) -> se.Refusal:
+    assert isinstance(got, se.Refusal), got
+    assert got.reason == reason, got
+    return got
+
+
+def _gone(at: int, text: str) -> undo.Splice:
+    return undo.Splice(at, at + len(text), text, "")
+
+
+def _put(at: int, text: str) -> undo.Splice:
+    return undo.Splice(at, at, "", text)
+
+
+H = ORDER_HEAD
+R = '2024-01-10 note Assets:Cash "end"\n'
+
+
+def test_v3_1_an_insert_after_an_earlier_put_back_at_the_place_is_a_tie_too() -> None:
+    """Verifier V3-1 (round 3, High): file H X D R. K deletes X, C deletes D, K is undone (X back at C's place), then
+    W is added right after X, at the end of what was written at the place. D before or after W is the day's price:
+    refused `order_unknown`, as W added at the very place is."""
+    x = '2024-01-05 * "earlier meal"\n  Expenses:Food  3.00 USD\n  Assets:Cash\n'
+    d, w = "2024-01-07 price STK 10.00 USD\n", "2024-01-07 price STK 20.00 USD\n"
+    n = len(H)
+    flow = [("k", [_gone(n, x)]), ("c", [_gone(n, d)]), ("uk", [_put(n, x)]), ("w", [_put(n + len(x), w)])]
+    got = produce_bare(H + x + d + R, flow, which=1)
+    bare_refusal(got, se.Reason.ORDER_UNKNOWN)
+    at_place = produce_bare(H + d + R, [("c", [_gone(n, d)]), ("w", [_put(n, w)])])
+    bare_refusal(at_place, se.Reason.ORDER_UNKNOWN)
+
+
+def test_v3_4_text_written_at_the_place_that_holds_no_entry_is_a_tie_too() -> None:
+    """Verifier V3-4 (round 3): a later change wrote `pushtag #trip` at the place of the deleted meal; whether the
+    meal goes back after it decides its tag. Refused like every tie, whatever the text holds."""
+    m = _meal("1.00")
+    got = produce_bare(H + m + R, [("c", [_gone(len(H), m)]), ("t", [_put(len(H), "pushtag #trip\n")])])
+    bare_refusal(got, se.Reason.ORDER_UNKNOWN)
+
+
+def test_identical_put_backs_on_one_place_are_refused_too() -> None:
+    """With the allow-list gone, two identical texts on one place are a tie like any other (ADR-0074 as amended:
+    a refusal, never a wrong result). "Y Y": C deleted the first, K the second, K undone; and "P Y Q" with Y = "P Q",
+    C deleting Y, K1 the first P, K2 the last Q, both undone at C's very place."""
+    y = _lot("10.00") + _lot("20.00")
+    one = produce_bare(y + y, [("k", [_gone(0, y)]), ("c", [_gone(0, y)]), ("u", [_put(0, y)])], which=1)
+    bare_refusal(one, se.Reason.ORDER_UNKNOWN)
+    p, q = _lot("10.00"), _lot("20.00")
+    flow = [
+        ("c", [_gone(len(p), y)]),
+        ("k1", [_gone(0, p)]),
+        ("k2", [_gone(0, q)]),
+        ("u2", [_put(0, q)]),
+        ("u1", [_put(0, p)]),
+    ]
+    two = produce_bare(p + y + q, flow)
+    bare_refusal(two, se.Reason.ORDER_UNKNOWN)
+
+
+def test_a_later_delete_beside_the_place_is_not_a_tie_and_the_put_back_is_exact() -> None:
+    """A later delete writes no text: X D Y, C deletes D, K deletes X just before it and L deletes Y just after it;
+    undoing C puts D back between what stood around them, exactly."""
+    x, d, y = _meal("1.00"), _meal("2.00"), _meal("3.00")
+    n = len(H)
+    flow = [("c", [_gone(n + len(x), d)]), ("k", [_gone(n, x)]), ("l", [_gone(n, y)])]
+    assert produce_bare(H + x + d + y + R, flow) == H + d + R
+
+
+@pytest.mark.parametrize("side", ["before", "after"])
+def test_a_later_replace_that_starts_or_ends_at_the_place_is_a_tie(side: str) -> None:
+    """A later splice that replaces a range ending (or starting) at a deleted text's place writes text there: its new
+    text may hold an undo's put-back of text that stood beside the deleted one (an undo's edits are joined into one
+    run), so the side cannot be told: refused."""
+    x, d, y = _meal("1.00"), _meal("2.00"), _meal("3.00")
+    n = len(H)
+    edit = (
+        [undo.Splice(n, n + len(x), x, _meal("1.50"))]
+        if side == "before"
+        else [undo.Splice(n + len(x), n + len(x) + len(y), y, _meal("3.50"))]
+    )
+    got = produce_bare(H + x + d + y + R, [("c", [_gone(n + len(x), d)]), ("e", edit)])
+    bare_refusal(got, se.Reason.ORDER_UNKNOWN)
+
+
+# A part of an entry put back (verifier V3-3, red team RT3-2, round 3): a posting line goes back into whatever entry
+# stands before its place; only its own entry, untouched since, makes that exact.
+_T_HEAD = '2024-01-06 * "t"\n  Expenses:Food  2.00 USD\n'
+_P = "  Assets:Cash  -2.00 USD\n"
+_E = '2024-01-05 * "e"\n  Expenses:Food  1.00 USD\n  Assets:Cash\n'
+
+
+def test_v3_3_a_posting_line_whose_entry_was_deleted_since_is_refused_naming_the_delete() -> None:
+    """C deleted the posting line P of T; D then deleted T's other lines, a range ending at P's place. P would go
+    back into E, the entry before: D is named (`touched_later`), undo it first."""
+    n = len(H) + len(_E)
+    flow = [("c", [_gone(n + len(_T_HEAD), _P)]), ("d", [_gone(n, _T_HEAD)])]
+    got = produce_bare(H + _E + _T_HEAD + _P + R, flow)
+    assert bare_refusal(got, se.Reason.TOUCHED_LATER).later == ("d",)
+
+
+_AT_P = len(H + _E + _T_HEAD)
+_E_FOOD = len(H) + _E.index("Expenses:Food")
+_T_FOOD = len(H + _E) + _T_HEAD.index("Expenses:Food")
+
+
+@pytest.mark.parametrize(
+    ("later", "named"),
+    [
+        ([("m", [_put(len(H), '2024-01-04 note Assets:Cash "m"\n')])], ()),
+        ([("e", [undo.Splice(_E_FOOD, _E_FOOD + 13, "Expenses:Food", "Assets:Cash")])], ()),
+        ([("t", [undo.Splice(_T_FOOD, _T_FOOD + 13, "Expenses:Food", "Assets:Cash")])], ("t",)),
+        ([("r", [undo.Splice(len(H + _E), _AT_P, _T_HEAD, _T_HEAD.replace("2.00", "2.50"))])], ("r",)),
+        (  # its entry, then a change before it that moves it: every later change is read back to C's text
+            [
+                ("t", [undo.Splice(_T_FOOD, _T_FOOD + 13, "Expenses:Food", "Assets:Cash")]),
+                ("m", [_put(len(H), '2024-01-04 note Assets:Cash "m"\n')]),
+            ],
+            ("t",),
+        ),
+        ([("b", [_put(len(H + _E), '2024-01-06 note Assets:Cash "b"\n')])], ("b",)),  # closed at its start too
+    ],
+    ids=[
+        "a-change-elsewhere",
+        "a-change-to-another-entry",
+        "a-token-of-its-entry",
+        "its-entry-replaced",
+        "its-entry-then-a-change-before-it",
+        "an-entry-added-right-before-it",
+    ],
+)
+def test_a_part_of_an_entry_goes_back_only_into_its_own_entry_untouched_since(
+    later: list[tuple[str, list[undo.Splice]]], named: tuple[str, ...]
+) -> None:
+    """C deleted T's last posting line P (as an edit of M4 may): with a later change elsewhere, or to another entry,
+    P goes back exactly (the later change alone on the text before C); with a later change to T itself (a token, or
+    T replaced: a range ending at P's place), that change is named, undo it first (red team RT3-2: never into a
+    changed or another entry)."""
+    text = H + _E + _T_HEAD + _P + R
+    got = produce_bare(text, [("c", [_gone(_AT_P, _P)]), *later])
+    if named:
+        assert bare_refusal(got, se.Reason.TOUCHED_LATER).later == named
+        return
+    assert got == chained(text, later)[1]  # every later splice lies before P: the same places without C
+
+
+def test_a_posting_line_added_into_an_entry_deleted_since_is_refused_naming_the_delete() -> None:
+    """The text now side of the rule (part of an entry "of the snapshot"): C added a posting line P at T's end; D then
+    deleted T's other lines, so P now stands in E. Undoing C would take P out of E, which never held it: D is named."""
+    flow = [("c", [_put(_AT_P, _P)]), ("d", [_gone(len(H + _E), _T_HEAD)])]
+    got = produce_bare(H + _E + _T_HEAD + R, flow)
+    assert bare_refusal(got, se.Reason.TOUCHED_LATER).later == ("d",)
+
+
+def test_a_part_of_an_entry_at_its_start_is_held_to_its_entry_too() -> None:
+    """C rewrote T's first line only (a part that begins at the entry's start and ends inside it); a later rename in
+    T's posting is named (the rule holds whichever end of the span is inside the entry)."""
+    line = '2024-01-06 * "t"\n'
+    c = ("c", [undo.Splice(len(H + _E), len(H + _E) + len(line), line, line.replace('"t"', '"t2"'))])
+    food = _T_FOOD + 1  # the posting moved by the longer first line
+    t = ("t", [undo.Splice(food, food + 13, "Expenses:Food", "Assets:Cash")])
+    got = produce_bare(H + _E + _T_HEAD + _P + R, [c, t])
+    assert bare_refusal(got, se.Reason.TOUCHED_LATER).later == ("t",)
+
+
+def test_the_put_back_is_read_at_its_place_in_the_result_after_the_changes_other_put_backs() -> None:
+    """C deleted a long note X near the top and the posting line P of T; a later rename in T's first posting is named:
+    P's place in the result is read after X is back (an X longer than E and T's first lines would otherwise hide it)."""
+    x = '2024-01-02 note Assets:Cash "x"\n' + "".join(f'  m{k}: "{"v" * 20}"\n' for k in range(8))
+    text = H + x + _E + _T_HEAD + _P + R
+    c = ("c", [_gone(len(H), x), _gone(len(H + x + _E + _T_HEAD), _P)])
+    t = ("t", [undo.Splice(_T_FOOD, _T_FOOD + 13, "Expenses:Food", "Assets:Cash")])
+    got = produce_bare(text, [c, t])
+    assert bare_refusal(got, se.Reason.TOUCHED_LATER).later == ("t",)
+
+
+def test_every_later_change_its_entry_reaches_back_to_is_named() -> None:
+    """C deleted T's last posting line; L1 renamed E's account; L2 then rewrote E and T's first line as one run: L2
+    touched T, and reading back over L2's range reaches L1's text, so both are named (as for the span itself)."""
+    line = '2024-01-06 * "t"\n'
+    l1 = ("l1", [undo.Splice(_E_FOOD, _E_FOOD + 13, "Expenses:Food", "Assets:Cash")])
+    e1 = _E.replace("Expenses:Food", "Assets:Cash")
+    l2 = ("l2", [undo.Splice(len(H), len(H + e1) + len(line), e1 + line, e1.replace("1.00", "1.50") + line)])
+    got = produce_bare(H + _E + _T_HEAD + _P + R, [("c", [_gone(_AT_P, _P)]), l1, l2])
+    assert bare_refusal(got, se.Reason.TOUCHED_LATER).later == ("l1", "l2")
+
+
+def test_one_tied_put_back_refuses_the_whole_change(tmp_path: Path) -> None:
+    """C deleted an `open` near the top and the lunch, the file's last entry; a later add went to the end, the lunch's
+    very place. The `open` is not tied, the lunch is: the undo is refused (`order_unknown`)."""
+    lg = Ledger.make(tmp_path)
+    c = lg.edit(1, [pr.DeleteReq(target(lg, 4)), pr.DeleteReq(target(lg, 7))])
+    lg.add(2)
+    assert refusal(lg.produce(c), se.Reason.ORDER_UNKNOWN).later == ()
+
+
+# ---- the carry, on bare records (verifier V2-3, round 2) ------------------------------------------------------------
 
 
 def test_a_later_insert_at_the_start_of_a_span_goes_before_it_untouched() -> None:
@@ -992,7 +1224,8 @@ def random_change(lg: Ledger, rnd: random.Random, n: int) -> str:
 def test_model_undoing_one_change_or_each_newest_first_holds(
     tmp_path_factory: pytest.TempPathFactory, seed: int, count: int
 ) -> None:
-    """Random changes; one change undone: refused naming only later changes, or planned (the contract held it);
+    """Random changes; one change undone: refused naming only later changes, or as a tie, or planned (the contract
+    held it);
     then every change undone one at a time, newest first, each newer change and its undo left out: each gives the
     bytes before it."""
     rnd = random.Random(seed)  # noqa: S311 (a test's own choices)
@@ -1000,10 +1233,11 @@ def test_model_undoing_one_change_or_each_newest_first_holds(
     ids = [random_change(lg, rnd, n) for n in range(1, count + 1)]
     one = rnd.randrange(count)
     made = lg.produce(ids[one])
-    if isinstance(made, se.Refusal):
-        assert made.reason == se.Reason.TOUCHED_LATER, made
+    if isinstance(made, se.Refusal) and made.reason == se.Reason.TOUCHED_LATER:
         assert made.later
         assert set(made.later) <= set(ids[one + 1 :])
+    elif isinstance(made, se.Refusal):  # a tie: a deleted entry's place a later change wrote at (ADR-0074)
+        assert (made.reason, made.later) == (se.Reason.ORDER_UNKNOWN, ()), made
     else:
         assert isinstance(lg.prepare(made), contract.Prepared)
     for k, change in enumerate(reversed(ids), 1):
@@ -1075,55 +1309,90 @@ NEIGHBOURS = (
     '2024-01-06 note Assets:Cash "a"\n',
     '2024-01-07 note Assets:Cash "b"\n',
 )
+MODEL_FILES = ("main.beancount", "other.beancount")
 
 
-@settings(max_examples=200, deadline=None, suppress_health_check=[HealthCheck.function_scoped_fixture])
+def model_change(lg: Ledger, rnd: random.Random, n: int, near: dict[str, int]) -> str:
+    """A change of the two-file model: delete one entry, or one in each file, mostly next to the last one deleted
+    there; add an entry at a file's end (where a deleted entry may have stood); or rename a posting's account."""
+    kind = rnd.choice(["delete", "delete", "deletes", "add", "add", "token"])
+    found: dict[str, list[Any]] = {}
+    for name in MODEL_FILES:
+        entries = parser.parse_string(lg.text(name), lg.path(name))[0]
+        found[name] = [e for e in entries if not isinstance(e, data.Open)]
+
+    def pick(name: str) -> se.Target:
+        near_one = min(found[name], key=lambda e: abs(int(e.meta["lineno"]) - near[name]))
+        e = near_one if rnd.random() < 0.7 else rnd.choice(found[name])
+        near[name] = int(e.meta["lineno"])
+        return se.Target(lg.path(name), int(e.meta["lineno"]), e.date, pr_keyword(e))
+
+    if kind in {"delete", "deletes"}:
+        names = [name for name in MODEL_FILES if found[name]]
+        if kind == "deletes" and len(names) == 2:
+            return lg.edit(n, [pr.DeleteReq(pick(name)) for name in names])
+        if names:
+            return lg.edit(n, [pr.DeleteReq(pick(rnd.choice(names)))])
+    if kind == "token":
+        name = rnd.choice(MODEL_FILES)
+        txns = [e for e in found[name] if isinstance(e, data.Transaction)]
+        plain = [(t, p) for t in txns for p in t.postings if p.account in {"Assets:Cash", "Expenses:Food"}]
+        if plain:
+            t, p = rnd.choice(plain)
+            new = "Expenses:Food" if p.account == "Assets:Cash" else "Assets:Cash"
+            target_ = se.Target(lg.path(name), int(t.meta["lineno"]), t.date, "txn")
+            return lg.edit(n, [pr.TokenReq(target_, int(str(p.meta["lineno"])), p.account, new)])
+    name = rnd.choice(MODEL_FILES)
+    return lg.edit(n, [pr.InsertReq(rnd.choice(NEIGHBOURS), lg.path(name))])
+
+
+@settings(max_examples=100, deadline=None, suppress_health_check=[HealthCheck.function_scoped_fixture])
 @given(seed=st.integers(0, 2**32 - 1), count=st.integers(3, 12))
-def test_model_undos_as_changes_on_neighbouring_deletes_are_exact_safe_or_refused(
+def test_model_two_files_every_undo_is_exact_or_refused(
     tmp_path_factory: pytest.TempPathFactory, seed: int, count: int
 ) -> None:
-    """Neighbouring entries of every shape of ADR-0074 (same-day lots, prices, events, plain and priced transactions,
-    notes, duplicates) deleted one by one, mostly next to the last one deleted, and undone as changes in random order,
-    often oldest first (the sidecar's `later`): every undo is the oracle's bytes exactly, or an order-only difference
-    with Beancount's results unchanged (`results`, the independent check), or refused; never another order."""
+    """A ledger of two files (main and the file it includes), entries of every shape ADR-0074 names (same-day lots,
+    prices, events, plain and priced transactions, notes, duplicates); changes that delete one entry or one in each
+    file, add an entry at a file's end, or rename an account; undos made as changes, in random order and often oldest
+    first (the sidecar's `later`). Every undo is the oracle's bytes exactly in each file, with Beancount's results of
+    the whole ledger the oracle's, or it is refused (`order_unknown`, `touched_later`), and an undo with no later
+    change to its files is never refused. No order-only outcome exists (ADR-0074 as amended)."""
     rnd = random.Random(seed)  # noqa: S311 (a test's own choices)
-    run = "".join(rnd.choice(NEIGHBOURS) for _ in range(rnd.randint(3, 7)))
-    head = 'plugin "beancount.plugins.implicit_prices"\n' + ORDER_HEAD
-    lg = Ledger.make(tmp_path_factory.mktemp("o"), {"main.beancount": head + run + SALE})
-    oracle = Tagged(lg.text())
+    tmp = tmp_path_factory.mktemp("w")
+
+    def run() -> str:
+        return "".join(rnd.choice(NEIGHBOURS) for _ in range(rnd.randint(2, 5)))
+
+    head = 'plugin "beancount.plugins.implicit_prices"\n' + ORDER_HEAD + 'include "other.beancount"\n'
+    lg = Ledger.make(tmp, {"main.beancount": head + run() + SALE, "other.beancount": run()})
+    oracle = {lg.path(name): Tagged(lg.text(name)) for name in MODEL_FILES}
     ids: list[str] = []
     undoes: dict[str, str] = {}
-    last = 0
+    near = dict.fromkeys(MODEL_FILES, 0)
     for n in range(1, count + 1):
         open_ = [c for c in ids if c not in undoes.values()]
-        if open_ and rnd.random() < 0.5:
+        if open_ and rnd.random() < 0.45:
             change = open_[0] if rnd.random() < 0.5 else rnd.choice(open_)
-            made = undo.produce(
-                se.Snapshot(lg.files),
-                {"change": lg.request(change)["change"], "later": later_of(lg, undoes, change)},
-                lg.root,
-            )
+            record = lg.request(change)["change"]
+            later = later_of(lg, undoes, change)
+            made = undo.produce(se.Snapshot(lg.files), {"change": record, "later": later}, lg.root)
             if isinstance(made, se.Refusal):
                 assert made.reason in {se.Reason.ORDER_UNKNOWN, se.Reason.TOUCHED_LATER}, made
+                mine = {f["path"] for f in record["files"]}
+                assert any(f["path"] in mine for h in later for f in h["files"]), made  # newest first: never refused
                 continue
-            before = oracle.text()
             undoes[lg.save(lg.prepare(made), n)] = change
-            oracle.revert(change, lg.history[-1]["change_id"])
-            got = lg.text()
-            if got != oracle.text():  # an order-only difference: allowed only where no number changes
-                assert sorted(got.splitlines()) == sorted(oracle.text().splitlines()), (before, got)
-                assert results(got) == results(oracle.text()), got
-                return  # the oracle no longer tells the bytes of what follows
+            for tagged in oracle.values():
+                tagged.revert(change, lg.history[-1]["change_id"])
+            expected = {path: tagged.text().encode() for path, tagged in oracle.items()}
+            assert whole_results(lg.files, tmp) == whole_results(expected, tmp)  # no number changed
+            assert lg.files == expected  # and no order: the bytes exactly
             continue
-        entries = [e for e in parser.parse_string(lg.text(), lg.root)[0] if not isinstance(e, data.Open)]
-        if not entries:
-            continue
-        near = min(entries, key=lambda e: abs(int(e.meta["lineno"]) - last))
-        e = near if rnd.random() < 0.7 else rnd.choice(entries)
-        last = int(e.meta["lineno"])
-        ids.append(lg.edit(n, [pr.DeleteReq(se.Target(lg.root, int(e.meta["lineno"]), e.date, pr_keyword(e)))]))
-        oracle.apply(ids[-1], lg.history[-1]["files"][0]["splices"])
-        assert oracle.text() == lg.text()
+        made_change = model_change(lg, rnd, n, near)
+        ids.append(made_change)
+        for f in lg.history[-1]["files"]:
+            oracle[f["path"]].apply(made_change, f["splices"])
+        assert lg.files == {path: tagged.text().encode() for path, tagged in oracle.items()}
 
 
 # ---- the D1 write corpus: every load case, each change saved then undone, gives the case's bytes ---------------------

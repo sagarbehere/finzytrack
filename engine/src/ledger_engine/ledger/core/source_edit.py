@@ -103,7 +103,7 @@ class Reason(StrEnum):
     BAD_REQUEST = "bad_request"  # a mutator's request that is not a change its producer makes (S0235: `txn_add`)
     TOUCHED_LATER = "touched_later"  # data.undo: a later change not undone wrote where the undone change did (S0262)
     CHANGED_OUTSIDE = "changed_outside"  # data.undo: the file was changed outside Finzytrack since the change
-    ORDER_UNKNOWN = "order_unknown"  # data.undo: the order of two put-backs cannot be told and could change a number
+    ORDER_UNKNOWN = "order_unknown"  # data.undo: a put-back is tied: where it goes among later text cannot be told
 
 
 @dataclass(frozen=True, slots=True)
@@ -400,23 +400,32 @@ def touches(span: tuple[int, int], start: int, end: int) -> bool:
 
 def touched(snapshot: Snapshot, path: str, start: int, end: int) -> tuple[Target, ...] | Refusal:
     """The entries of the snapshot's text of `path`, in the parser's order, whose content (Fava's span without its
-    last line end) the range touches (`touches`). Each entry's content is worked out once per snapshot."""
+    last line end) the range touches (`touches`)."""
+    found = contents(snapshot, path)
+    if isinstance(found, Refusal):
+        return found
+    return tuple(t for t, a, b in found if touches((a, b), start, end))
+
+
+def contents(snapshot: Snapshot, path: str) -> tuple[tuple[Target, int, int], ...] | Refusal:
+    """Every entry of the snapshot's text of `path`, in the parser's order, with its content's characters
+    (`entry_content`); worked out once per snapshot."""
     text = snapshot.text(path)
     parsed = snapshot.parsed(path)
     if isinstance(text, Refusal):
         return text
     if isinstance(parsed, Refusal):
         return parsed
-    contents = snapshot._contents.get(path)  # pyright: ignore[reportPrivateUsage]
-    if contents is None:
+    known = snapshot._contents.get(path)  # pyright: ignore[reportPrivateUsage]
+    if known is None:
         found: list[tuple[Target, int, int]] = []
         for entry in parsed.order:
             first = int(entry.meta["lineno"]) - 1
             if 0 <= first < len(text.lines):
                 a, b = entry_content(text, first)
                 found.append((Target(path, first + 1, entry.date, KEYWORDS[type(entry)]), a, b))
-        contents = snapshot._contents[path] = tuple(found)  # pyright: ignore[reportPrivateUsage]
-    return tuple(t for t, a, b in contents if touches((a, b), start, end))
+        known = snapshot._contents[path] = tuple(found)  # pyright: ignore[reportPrivateUsage]
+    return known
 
 
 # ---- new text ------------------------------------------------------------------------------------------------------
