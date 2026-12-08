@@ -398,21 +398,25 @@ def test_two_deletes_a_later_delete_brought_together_keep_their_order(tmp_path: 
 # ---- an order the request cannot tell (red team RT2-1, round 2; ADR-0074) --------------------------------------------
 
 
+BEAN_LOADER: Any = loader  # Beancount's loader and price map, untyped
+BEAN_PRICES: Any = prices
+
+
 def results(text: str) -> tuple[object, ...]:
     """Beancount's results of a ledger text with the file position left out, worked out from a full load (ADR-0074's
     independent check, never the producer's rule): every entry as booked, without its location (a lot a sale used
     changes its booked cost); each commodity pair's prices by day (the later one, where a day has two); each event
     type's value by day (the later one); the kinds of the errors. Two texts whose entries stand in another file order
     have equal results exactly when that order changes no number (running balances within a day aside)."""
-    entries, errors, _ = loader.load_string(text)
+    entries, errors, _ = BEAN_LOADER.load_string(text)
     booked = sorted(
         repr(e._replace(meta=None, postings=[p._replace(meta=None) for p in e.postings]))
         if isinstance(e, data.Transaction)
         else repr(e._replace(meta=None))
         for e in entries
     )
-    price_map = prices.build_price_map(entries)
-    per_day = sorted((str(pair), tuple(prices.get_all_prices(price_map, pair))) for pair in price_map)
+    price_map = BEAN_PRICES.build_price_map(entries)
+    per_day = sorted((str(pair), tuple(BEAN_PRICES.get_all_prices(price_map, pair))) for pair in price_map)
     events = {(e.type, e.date): e.description for e in entries if isinstance(e, data.Event)}
     return booked, per_day, sorted(events.items()), sorted(type(e).__name__ for e in errors)
 
@@ -540,7 +544,9 @@ def test_an_order_the_request_cannot_tell_is_planned_where_no_number_can_change(
     assert isinstance(made, sd.Produced), made
     now = lg.text()  # X stands where Y goes back; Y stood after it
     assert now.count(x) == 1
-    text = lg.after(lg.prepare(made))[lg.root].decode()
+    out = lg.prepare(made)
+    assert isinstance(out, contract.Prepared), out
+    text = lg.after(out)[lg.root].decode()
     assert text == now.replace(x, y + x)  # the placement, stated: the put-back first
     assert results(text) == results(now.replace(x, x + y))
     assert (text == now.replace(x, x + y)) is (x == y)
@@ -1023,7 +1029,8 @@ class Tagged:
 
     def apply(self, change: str, splices: Sequence[Mapping[str, Any]]) -> None:
         for s in sorted(splices, key=lambda s: s["start"], reverse=True):
-            alive, start, end = self._alive(), s["start"], s["end"]
+            alive, start, end = self._alive(), int(s["start"]), int(s["end"])
+            pos: int
             if start < end:
                 pos = alive[start]
                 for k in alive[start:end]:
