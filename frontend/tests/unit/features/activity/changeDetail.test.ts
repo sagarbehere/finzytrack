@@ -236,6 +236,9 @@ describe('[INV-22] each status said as the server says it', () => {
     expect(text(newer.w)).toContain('A newer version of Finzytrack recorded this change.')
     const unreadable = await open(`/w/${WS}/activity/${UNREADABLE_ID}`)
     expect(text(unreadable.w)).toContain('Finzytrack cannot read this change’s record, so its details are not shown.')
+    // fix round 2 (verifier R2-F1): its applier cannot be read, so whether it is reviewed cannot be told either
+    expect(field(unreadable.w, 'Status')).toContain('Review mark unreadable')
+    expect(field(unreadable.w, 'Status')).not.toContain('Not reviewed')
   })
 
   it('a failed read: Try again in the page, no toast', async () => {
@@ -562,5 +565,46 @@ describe('[INV-09] fix round 1: the missing tests (T1)', () => {
       ?.trigger('click')
     await settle()
     expect(router.currentRoute.value.path).toBe(`/w/${WS}/activity`)
+  })
+})
+
+describe('fix round 2 (verifier R2-F2): a changes.get read running across a mark', () => {
+  it('a get read that started before ⌥R and answers after it never brings back "Not reviewed"', async () => {
+    const server0 = createActivityServer({ count: 12 })
+    const respond0 = server0.respond as unknown as (i: Request) => Promise<Response>
+    let hold = false
+    let release: () => void = () => undefined
+    const gate = new Promise<void>((r) => {
+      release = r
+    })
+    const server = {
+      ...server0,
+      respond: (async (input: Request) => {
+        if (hold && new URL(input.url).pathname.endsWith('changes.get')) {
+          hold = false
+          const early = await respond0(input) // the server read the trail now: before the mark
+          await gate
+          return early
+        }
+        return respond0(input)
+      }) as unknown as typeof globalThis.fetch,
+    }
+    const { w } = await openWith(server, `/w/${WS}/activity/c0`)
+    expect(field(w, 'Status')).toContain('Not reviewed')
+    // a re-read of the change starts (a window refocus or a ledger version change does this)
+    const client = (w.vm.$.appContext.provides as Record<string, { refetchQueries: (f: unknown) => Promise<void> }>)[
+      'VUE_QUERY_CLIENT'
+    ]
+    hold = true
+    void client?.refetchQueries({ type: 'active' })
+    await settle()
+    await altKey(w, 'KeyR')
+    expect(server0.marked()).toEqual(['c0'])
+    expect(field(w, 'Status')).not.toContain('Not reviewed')
+    await new Promise((r) => setTimeout(r, 5))
+    release()
+    await settle()
+    expect(field(w, 'Status')).not.toContain('Not reviewed')
+    expect(w.findAll('button').some((b) => b.attributes('aria-label') === 'Looks right')).toBe(false)
   })
 })

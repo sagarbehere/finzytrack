@@ -201,6 +201,24 @@
   9 killed, 1 survived (`not-saved-strip-shown`: the V1 test checked only the saved title); its assertions now refuse
   any broken-balance words on a change not saved, and the mutant is then killed.
 
+- Round 2, head 0202cf24: FAIL (R2-F1, R2-F2 Medium; R2-F3 Low). Fix round 2 fixes all three; nothing else changed.
+
+| ID | Severity | Class | Disposition |
+|---|---|---|---|
+| R2-F1 | Medium | a | `changes.get` answered "not reviewed" where it could not tell: (i) the activity folder could not be opened (`TrailRead`'s `reviewed` defaulted to False); (ii) a window save whose pending record is damaged (who saved it not read, no marker). Both review facts now default to "cannot tell" (fails closed): `TrailRead.reviewed`, `ChangeStatus.marker` and the new `ChangeStatus.window` default to None; the adapter says False only where it proves no marker (no folder, a name outside the rules); `_status_of` tells `window` from the pending record only (a newer record False, the list's rule; unreadable or absent None); `reviewed_from` says False only when both facts are known False. The gallery's unreadable record answers null. Tests: `test_trail_marks.py` "a folder that cannot be opened…", "no activity folder…", "a read built without its marker…"; `test_applies.py` "whether the window saved it is told only by a record read" (every status path) and the set-aside path's facts; `test_apply_operation.py` "…whose record is not read answers reviewed only where it can tell" (replaces the test that did not tell an absent record from an unreadable one) and "a status built without its review facts cannot tell"; `changeDetail.test.ts` the unreadable record reads "Review mark unreadable". |
+| R2-F2 | Medium | a | A `changes.get` read started before ⌥R and answered after it brought back "Not reviewed". The page now compares a mark with when the read on screen started (ActivityPage's `shownReadStart` rule), not when it arrived. Test: `changeDetail.test.ts` "fix round 2 (verifier R2-F2)…" (the verifier's R2-1). |
+| R2-F3 | Low | d | Part A item 1's examples and the Finance meaning section name the unit ("60.00 EUR less", "100.35 EUR more"). The owner's quoted answers stay verbatim. |
+
+- Fix round 2, a consequence stated: a change with no pending record (queued, or ended before its record was
+  written) now answers `reviewed: null`, since who saved it cannot be read; its page shows "Review mark unreadable"
+  beside its status. Before, it read "Not reviewed", which was a guess. No contract shape changed (the field was
+  already nullable); only the field's description.
+- Fix round 2, self-mutation on the changed checks (plans in the session scratchpad, `s0263-r2/`): backend 9 tried,
+  8 killed, 1 survived (`trailread-default-false`: no production read leaves the marker to the default, so it reached
+  no answer; pinned anyway by "a read built without its marker cannot tell it", then killed); frontend 4 tried,
+  4 killed (the mark against the read's arrival, the read's start taken as its arrival, the start never stamped, the
+  gallery's unreadable record not reviewed).
+
 ## Golden changes
 - `backend/tests/changes/test_apply_operation.py` `test_get_answers_the_status_and_the_record_with_every_text_marked`:
   the net effect's first line is now the broken balance's account (`Liabilities:Card`), and the broken balance carries
@@ -209,5 +227,9 @@
 - `frontend/tests/unit/app/activityAlerts.test.ts` "gone after the change is marked reviewed on the page Review opens"
   and `e2e/gallery/activity.spec.ts`'s band test: Review for one change now opens its page (BL-0448), so ⌥R is pressed
   there; the S0257 expectation (Activity filtered) was the stated stand-in.
+- Fix round 2 (R2-F1): `backend/tests/changes/test_apply_operation.py`
+  `test_get_of_a_change_with_no_record_answers_no_contents` expects `reviewed: null` (was False: no record tells who
+  saved it); the trail adapter's read tests (`test_trail_files.py`, `test_trail_windows.py`,
+  `test_trail_windows_fake.py`) name the marker their reads prove (False) now that the read's default is None.
 
 ## Retro

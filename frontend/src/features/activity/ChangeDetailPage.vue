@@ -20,7 +20,7 @@
 //   Activity), another error (ErrorState, Try again), a record by a newer Finzytrack, a record that cannot be read
 //   (the status alone), Cannot tell with D10's "Check the ledger: show these transactions".
 import { useQuery } from '@tanstack/vue-query'
-import { computed, nextTick, onBeforeUnmount, onMounted, useTemplateRef, watch } from 'vue'
+import { computed, nextTick, onBeforeUnmount, onMounted, shallowRef, useTemplateRef, watch } from 'vue'
 import { useRoute, useRouter, type RouteLocationRaw } from 'vue-router'
 
 import { readQuery, useApi } from '../../api/client'
@@ -36,6 +36,7 @@ import { useLoadingLook } from '../../components/app/useLoadingLook'
 import { showToast } from '../../components/app/useToasts'
 import { Button } from '../../components/ui/button'
 import { localMinute } from '../../domain/dates'
+import { nowMs } from '../../platform/clock'
 import { systemTimeZone } from '../../platform/timeZone'
 import { changeRoute } from './changeRoute'
 import { detailStatus, NOT_FOUND, whoLines } from './detail'
@@ -88,13 +89,32 @@ const agent = computed(() => change.value?.proposer.kind === 'agent')
 const mark = useMarkReviewed(ws)
 const rows = computed((): readonly ActivityRow[] => list.data.value?.items ?? [])
 const listFailed = computed(() => list.error.value !== null)
+// When the read of the change on screen started (fix round 2, verifier R2-F2; ActivityPage's `shownReadStart`): a read
+// started before a mark this page made may hold the trail before it, so the mark shows over its answer. A read given
+// back from the cache was made before the last one started: its time is when it was stored.
+let readStartedAt = 0
+const shownReadStart = shallowRef(0)
+watch(
+  () => record.isFetching.value,
+  (fetching) => {
+    if (fetching) readStartedAt = nowMs()
+  },
+  { immediate: true },
+)
+watch(
+  () => record.dataUpdatedAt.value,
+  (stored) => {
+    shownReadStart.value = stored < readStartedAt ? stored : readStartedAt
+  },
+  { immediate: true },
+)
 /** The change's review mark (fix round 1, verifier V2): `changes.get`'s own, never inferred from the list read (a
- * change it does not hold is not "reviewed"); a mark this page made after that read shows at once. */
+ * change it does not hold is not "reviewed"); a mark this page made after that read started shows at once. */
 const reviewed = computed((): boolean | null => {
   const a = answer.value
   if (a === null) return null
   const at = mark.marks.value.get(a.change_id)
-  return at !== undefined && at > record.dataUpdatedAt.value ? true : a.reviewed
+  return at !== undefined && at > shownReadStart.value ? true : a.reviewed
 })
 const pill = computed(() => (answer.value === null ? null : reviewMark({ reviewed: reviewed.value })))
 /** The change's files changed outside Finzytrack after it (the list's outside rows that follow it). */

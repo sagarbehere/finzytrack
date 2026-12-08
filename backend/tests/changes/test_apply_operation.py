@@ -240,7 +240,7 @@ def test_get_of_a_change_with_no_record_answers_no_contents(rig: ChangesRig) -> 
         "code": "PREVIEW_STALE",
         "change": None,
         "newer": False,
-        "reviewed": False,  # S0263 fix round 1: no marker, and no record to tell a window save by
+        "reviewed": None,  # fix round 2 (R2-F1): no record to tell a window save by, so it cannot be told
     }
 
 
@@ -620,12 +620,36 @@ def test_get_answers_the_changes_review_mark_by_the_lists_rule(
     """Must not pass: an agent's change with no marker answered reviewed (or not answered at all, so the page cannot
     tell a change missing from its list read)."""
     record = pending(applier=PlanCaller(applier, "Claude Desktop" if applier == "agent" else None))  # pyright: ignore[reportArgumentType]
-    rig.applies.state = ChangeStatus(CID, "applied", None, record, marker=marker)
+    rig.applies.state = ChangeStatus(CID, "applied", None, record, window=applier == "window", marker=marker)
     assert rig.get("changes.get", change_id=CID)["data"]["reviewed"] is reviewed
 
 
-def test_get_of_a_change_with_no_record_answers_its_marker_alone(rig: ChangesRig) -> None:
-    rig.applies.state = ChangeStatus(CID, "unknown", None, None, marker=True)
-    assert rig.get("changes.get", change_id=CID)["data"]["reviewed"] is True
-    rig.applies.state = ChangeStatus(CID, "unknown", None, None, marker=False)
-    assert rig.get("changes.get", change_id=CID)["data"]["reviewed"] is False
+@pytest.mark.parametrize(
+    ("window", "marker", "reviewed"),
+    [
+        (None, True, True),  # a marker that is there tells it, whoever saved the change
+        (None, False, None),  # no marker, and whether the window saved it cannot be read: cannot tell
+        (None, None, None),
+        (False, False, False),  # a record by a newer Finzytrack (the list's rule): its marker alone
+        (False, None, None),
+    ],
+)
+def test_get_of_a_change_whose_record_is_not_read_answers_reviewed_only_where_it_can_tell(
+    rig: ChangesRig, window: bool | None, marker: bool | None, reviewed: bool | None
+) -> None:
+    """S0263 fix round 2 (verifier R2-F1): with no record read, whether the window saved it is `window` as the status
+    tells it (None: its pending record cannot be read or is not there). Must not pass: "not reviewed" (False) for a
+    change whose record cannot be read and has no marker (a window save reviewed by rule would read not reviewed)."""
+    rig.applies.state = ChangeStatus(CID, "unknown", None, None, window=window, marker=marker)
+    assert rig.get("changes.get", change_id=CID)["data"]["reviewed"] is reviewed
+
+
+def test_a_status_built_without_its_review_facts_cannot_tell(rig: ChangesRig) -> None:
+    """The status's review facts default to "cannot tell" (fails closed): a path that forgets them never answers
+    "not reviewed"."""
+    rig.applies.state = ChangeStatus(CID, "unknown", None, None)
+    assert rig.get("changes.get", change_id=CID)["data"]["reviewed"] is None
+    rig.applies.state = ChangeStatus(CID, "unknown", None, None, marker=False)  # no marker; who saved it not told
+    assert rig.get("changes.get", change_id=CID)["data"]["reviewed"] is None
+    rig.applies.state = ChangeStatus(CID, "unknown", None, None, window=False)  # not the window's; marker not told
+    assert rig.get("changes.get", change_id=CID)["data"]["reviewed"] is None

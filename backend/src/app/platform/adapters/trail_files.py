@@ -596,7 +596,7 @@ class TrailFiles:
 
     def read(self, workspace: str, change_id: str) -> TrailRead:
         if not (valid_name(workspace) and valid_change_id(change_id)):
-            return TrailRead(None, None)
+            return TrailRead(None, None, False)  # a name outside the rules names no file: no record, no marker
         fs = self._folders()
         try:
             folder = _activity(fs, workspace, make=False)
@@ -604,9 +604,9 @@ class TrailFiles:
             # S0238 round 1 (V1, F1, SF1; INV-22): a folder that is there but cannot be opened (a link at its name,
             # a file, a permission taken away, no descriptor left, an I/O error, the app folder replaced) hides
             # records it may hold: both are "cannot tell", never "no record"
-            return TrailRead(Unreadable(), Unreadable())
+            return TrailRead(Unreadable(), Unreadable(), None)  # its marker is hidden too (fix round 2, R2-F1)
         if folder is None:
-            return TrailRead(None, None)  # a folder of the three is missing: this trail holds no record
+            return TrailRead(None, None, False)  # a folder of the three is missing: no record and no marker
         try:
             pending = fs.read(folder, pending_name(change_id))
             outcome = fs.read(folder, outcome_name(change_id))

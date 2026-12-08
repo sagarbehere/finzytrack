@@ -77,7 +77,7 @@ def test_on_windows_records_are_written_once_read_listed_and_trimmed(app: AppFol
     t.write_outcome(KEY, OutcomeRecord(CID, AT, "applied", None))
     assert names(activity(app)) == [outcome_name(CID), pending_name(CID)]  # no temporary left
     assert (activity(app) / pending_name(CID)).read_bytes() == encode_pending(pending())
-    assert t.read(KEY, CID) == TrailRead(pending(), OutcomeRecord(CID, AT, "applied", None))
+    assert t.read(KEY, CID) == TrailRead(pending(), OutcomeRecord(CID, AT, "applied", None), False)
     with pytest.raises(TrailUnavailableError) as raised:
         t.write_pending(KEY, pending(reason="another"))
     assert raised.value.errno_name == "EEXIST"
@@ -249,7 +249,7 @@ def test_on_windows_an_app_folder_on_a_network_share_is_refused_before_any_effec
     with pytest.raises(TrailUnavailableError):
         t.trim(KEY, (CID,))
     assert names(local) == []
-    assert t.read(KEY, CID) == TrailRead(None, None)
+    assert t.read(KEY, CID) == TrailRead(None, None, False)
 
 
 def _volumes() -> list[Path]:
@@ -280,7 +280,7 @@ def test_on_windows_the_trail_works_on_each_volume_kind_the_engine_writes(kind: 
     with pytest.raises(TrailUnavailableError) as raised:
         t.write_pending(KEY, pending(reason="another"))
     assert raised.value.errno_name == "EEXIST"
-    assert t.read(KEY, CID) == TrailRead(pending(), OutcomeRecord(CID, AT, "applied", None))
+    assert t.read(KEY, CID) == TrailRead(pending(), OutcomeRecord(CID, AT, "applied", None), False)
     (activity(app) / pending_name(cid(2))).write_bytes(b"{torn")
     assert t.set_aside(KEY, (cid(2),)) == 1
     assert t.trim(KEY, (CID,)) == (1, 0)

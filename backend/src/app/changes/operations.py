@@ -331,8 +331,9 @@ class ChangeAnswer(BaseModel, frozen=True, extra="forbid"):
     newer: bool
     reviewed: bool | None
     """S0263 fix round 1 (verifier V2): whether a person reviewed the change, by the list's rule
-    (`activity.reviewed_from`: the window saved it, or its review marker is there; null: the marker cannot be told), so
-    a change's page needs no list read to tell it."""
+    (`activity.reviewed_from`: the window saved it, or its review marker is there; null: the marker cannot be told, or
+    there is none and its record cannot be read, so whether the window saved it cannot be told either; fix round 2),
+    so a change's page needs no list read to tell it."""
 
 
 def _party(c: PlanCaller) -> Party:
@@ -478,7 +479,7 @@ def answer_of(s: ChangeStatus, entry_offset: int = 0, *, capped: bool = False) -
         code=s.code,
         change=None if s.record is None else record_of(s.record, entry_offset, capped=capped),
         newer=s.newer,
-        reviewed=activity.reviewed_from(s.record is not None and s.record.applier.kind == "window", s.marker),
+        reviewed=activity.reviewed_from(s.window, s.marker),
     )
 
 

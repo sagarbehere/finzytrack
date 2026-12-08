@@ -203,12 +203,13 @@ def reviewed_of(c: Listed) -> bool | None:
     return reviewed_from(reviewed_by_rule(c), c.marker)
 
 
-def reviewed_from(window_saved: bool, marker: bool | None) -> bool | None:
-    """The review rule (D1) from its two facts: the window applied the change, and its review marker (True there,
-    False not there, None cannot be told). Shared by the list and `changes.get` (S0263 fix round 1, verifier V2)."""
-    if window_saved or marker is True:
+def reviewed_from(window_saved: bool | None, marker: bool | None) -> bool | None:
+    """The review rule (D1) from its two facts, each None when it cannot be told: the window applied the change, and
+    its review marker (True there, False not there). Shared by the list and `changes.get` (S0263 fix round 1, verifier
+    V2); "not reviewed" only when both are known False (fix round 2, verifier R2-F1)."""
+    if window_saved is True or marker is True:
         return True
-    return False if marker is False else None
+    return False if window_saved is False and marker is False else None
 
 
 def reviewed_by_rule(c: Listed) -> bool:

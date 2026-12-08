@@ -26,6 +26,7 @@ from typing import Any, Final, override
 import pytest
 
 import app.workspaces.applies as applies_module
+from app.changes.operations import answer_of
 from app.domain.accounts import AccountKind
 from app.domain.errors import DomainError
 from app.platform.adapters.app_folder import AppFolder
@@ -1459,6 +1460,8 @@ def test_a_set_aside_that_cannot_be_told_makes_an_unrecorded_id_unknown_never_no
     got = dataclasses.replace(rig.applies, trail=Blind(rig)).status(W1, uuid_like(77))
     assert isinstance(got, ChangeStatus)
     assert got.status == "unknown"
+    # S0263 fix round 2 (verifier R2-F1): nothing of it was read, so its review mark cannot be told either
+    assert (got.window, got.marker, answer_of(got).reviewed) == (None, None, None)
 
 
 def test_v4_2_a_damaged_outcome_set_aside_leaves_no_certain_outside_row(rig: ApplyRig, tmp_path: Path) -> None:
@@ -2323,3 +2326,36 @@ def test_the_status_carries_the_changes_review_marker_on_every_path(
     s = status_answer(rig, phase, rec=rec, out=out, reviewed=reviewed)
     assert isinstance(s, ChangeStatus)
     assert s.marker is reviewed
+
+
+@pytest.mark.parametrize(
+    ("phase", "rec", "out", "window"),
+    [
+        pytest.param(None, pending(change_id=CID, applier=WINDOW), None, True, id="the window's record"),
+        pytest.param(
+            None, pending(change_id=CID, applier=WINDOW), OutcomeRecord(CID, AT, "applied", None), True, id="saved"
+        ),
+        pytest.param("ended", pending(change_id=CID, applier=WINDOW), None, True, id="ended in memory"),
+        pytest.param("pending", pending(change_id=CID, applier=WINDOW), None, True, id="saving"),
+        pytest.param(None, pending(change_id=CID, applier=AGENT), None, False, id="an agent's record"),
+        pytest.param(None, Newer(3, AT, 70), None, False, id="a newer record: the list's rule"),
+        pytest.param(None, Unreadable(), OutcomeRecord(CID, AT, "applied", None), None, id="a damaged record"),
+        pytest.param(None, Unreadable(passing=True), None, None, id="a record that failed to read"),
+        pytest.param(None, None, OutcomeRecord(CID, AT, "applied", None), None, id="an outcome with no record"),
+        pytest.param("queued", None, None, None, id="queued, no record yet"),
+    ],
+)
+def test_whether_the_window_saved_it_is_told_only_by_a_record_read(
+    rig: ApplyRig, phase: str | None, rec: object, out: object, window: bool | None
+) -> None:
+    """S0263 fix round 2 (verifier R2-F1 ii): a change the window saved is reviewed by rule (D1), so with no marker
+    `changes.get` answers `reviewed` from its applier; when its pending record cannot be read (or is not there) the
+    applier cannot be told, and the answer is "cannot tell" (null). Must not pass: a damaged window save answered
+    "not reviewed"."""
+    s = status_answer(rig, phase, rec=rec, out=out, reviewed=False)
+    assert isinstance(s, ChangeStatus)
+    assert s.window is window
+    assert answer_of(s).reviewed is (None if window is None else window)
+    marked = status_answer(rig, phase, rec=rec, out=out, reviewed=True)
+    assert isinstance(marked, ChangeStatus)
+    assert answer_of(marked).reviewed is True  # a marker that is there tells it, whoever saved it

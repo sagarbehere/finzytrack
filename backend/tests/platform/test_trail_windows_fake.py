@@ -279,7 +279,7 @@ def test_a_record_is_made_at_a_temporary_name_flushed_and_renamed_exclusively_th
     t.write_outcome(KEY, OutcomeRecord(CID, AT, "applied", None))
     assert sorted(os.listdir(activity(app))) == [outcome_name(CID), pending_name(CID)]  # no `.part` left
     assert (activity(app) / pending_name(CID)).read_bytes() == encode_pending(pending())
-    assert t.read(KEY, CID) == TrailRead(pending(), OutcomeRecord(CID, AT, "applied", None))
+    assert t.read(KEY, CID) == TrailRead(pending(), OutcomeRecord(CID, AT, "applied", None), False)
     log = win.log
     start = log.index(f"create_new {pending_name(CID)}.part")
     steps = log[start : log.index("reopen_for_flush", start) + 3]
@@ -442,7 +442,7 @@ def test_the_attributes_of_a_folder_failing_refuses_and_closes_it(app: AppFolder
 
 def test_a_missing_folder_is_no_record_and_a_read_makes_nothing(app: AppFolder, win: FakeWin) -> None:
     t = trail(app, win)
-    assert t.read(KEY, CID) == TrailRead(None, None)
+    assert t.read(KEY, CID) == TrailRead(None, None, False)
     assert t.scan(KEY, lambda c: c) == ()
     assert t.set_aside_count(KEY) == 0
     assert snapshot(app.path) == {}
@@ -862,7 +862,7 @@ def test_on_windows_the_windows_form_is_taken(app: AppFolder, monkeypatch: pytes
     monkeypatch.setattr(trail_files, "real_win_calls", lambda: calls)
     monkeypatch.setattr(sys, "platform", "win32")
     try:
-        assert TrailFiles(app).read(KEY, CID) == TrailRead(None, None)
+        assert TrailFiles(app).read(KEY, CID) == TrailRead(None, None, False)
     finally:
         monkeypatch.setattr(sys, "platform", "darwin")
         os.close(root)

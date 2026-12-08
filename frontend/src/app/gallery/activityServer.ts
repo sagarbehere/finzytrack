@@ -405,7 +405,8 @@ export function createActivityServer(options: ActivityServerOptions) {
       })
     if (id === UNREADABLE_ID)
       return json(200, {
-        data: { change_id: id, status: 'applied', code: null, change: null, newer: false, reviewed: false },
+        // its record cannot be read, so whether the window saved it (reviewed by rule) cannot be told (S0263 R2-F1)
+        data: { change_id: id, status: 'applied', code: null, change: null, newer: false, reviewed: null },
         meta: meta(),
       })
     const i = Array.from({ length: options.count }, (_, n) => n).find((n) => `c${String(n)}` === id)

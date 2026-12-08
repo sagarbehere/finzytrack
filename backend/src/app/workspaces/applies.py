@@ -218,9 +218,14 @@ class ChangeStatus:
     code: str | None
     record: PendingRecord | None
     newer: bool = False
-    marker: bool | None = False
+    marker: bool | None = None
     """S0263 fix round 1 (verifier V2): its review marker as the trail tells it (`TrailRead.reviewed`), so
     `changes.get` answers `reviewed` by the list's rule."""
+    window: bool | None = None
+    """S0263 fix round 2 (verifier R2-F1): whether the window applied it (reviewed by rule, D1), as its pending
+    record tells: False for a record by a newer Finzytrack (the list's rule, `activity.reviewed_by_rule`); None when
+    that record cannot be read or is not there. Both review facts default to None, "cannot tell", so a status built
+    without them never answers "not reviewed"."""
 
 
 @dataclass(frozen=True, slots=True)
@@ -839,20 +844,29 @@ def _settle(
         ctx.log(TRAIL_NOT_WRITTEN, record="outcome", errno=e.errno_name.lower())
 
 
+def _window_of(pending: PendingRecord | Newer | Unreadable | None) -> bool | None:
+    """Whether the window applied the change, as its pending record tells (`ChangeStatus.window`)."""
+    if isinstance(pending, PendingRecord):
+        return pending.applier.kind == "window"
+    return False if isinstance(pending, Newer) else None
+
+
 def _status_of(
     change_id: str, seen: tuple[Phase, Settled | None, str | None] | None, read: TrailRead
 ) -> ChangeStatus | None:
     record = read.pending if isinstance(read.pending, PendingRecord) else None
     newer = is_newer(read)  # S0256: a newer outcome's status is not read, so it falls to "a record is there"
     marker = read.reviewed
+    window = _window_of(read.pending)
     if isinstance(read.outcome, OutcomeRecord):
-        return ChangeStatus(change_id, read.outcome.status, read.outcome.code, record, newer, marker)
+        return ChangeStatus(change_id, read.outcome.status, read.outcome.code, record, newer, marker, window)
     if seen is not None and seen[0] == "ended" and seen[1] is not None:
-        return ChangeStatus(change_id, seen[1], seen[2], record, newer, marker)
+        return ChangeStatus(change_id, seen[1], seen[2], record, newer, marker, window)
     if seen is not None and seen[0] == "pending":
-        return ChangeStatus(change_id, "pending", None, record, newer, marker)
+        return ChangeStatus(change_id, "pending", None, record, newer, marker, window)
     if read.pending is not None or read.outcome is not None:  # a record (or one that cannot be read) is there
-        return ChangeStatus(change_id, "pending" if seen is not None else "unknown", None, record, newer, marker)
+        status = "pending" if seen is not None else "unknown"
+        return ChangeStatus(change_id, status, None, record, newer, marker, window)
     if seen is not None:
         return ChangeStatus(change_id, "queued", None, None, marker=marker)
     return None  # neither issued here this session nor recorded: not found (never "not saved", S0238 round 1, F2)
