@@ -20,10 +20,10 @@ const MACHINES = {
     intro:
       'The window\'s one write path (`useProposal`, S0264; ARCHITECTURE.md §7 "Window save"): `proposalMachine`, an ' +
       'XState v5 machine run by `frontend/src/features/changes/useProposal.ts`, which performs its effects (`propose`, ' +
-      '`apply`, `saved`, `settled`) and sends their answers back. Each propose and apply is an attempt with its own ' +
+      '`apply`, `saved`, `settled`, `wait`) and sends their answers back. Each propose and apply is an attempt with its own ' +
       "number; an answer for another attempt matches no guard and is dropped. A pair not listed is ignored. The backend's " +
       '`changes.apply` is the truth; the outcome of an answer is `applyOutcome.ts` (a held plan re-sent: ' +
-      '`outcomeOfRecheck`).',
+      '`recheckOfAnswer` and `outcomeOfRecheck`).',
     load: async () =>
       (await import(new URL('../src/features/changes/proposalMachine.ts', import.meta.url).href)).proposalMachine,
   },
@@ -31,6 +31,13 @@ const MACHINES = {
 
 const cell = (s) => String(s).replace(/\|/g, '\\|')
 const nameOf = (a) => (typeof a === 'string' ? a : (a.type ?? '(inline)'))
+/** A guard as written: its name, or a higher-order guard (`not`, `and`, `or`) over the guards it combines. */
+const guardOf = (g) =>
+  typeof g === 'string'
+    ? g
+    : Array.isArray(g.guards)
+      ? `${g.name}(${g.guards.map(guardOf).join(', ')})`
+      : (g.type ?? '(inline)')
 
 function render(name, spec, machine) {
   const lines = [
@@ -53,7 +60,7 @@ function render(name, spec, machine) {
   for (const [key, node] of states) {
     for (const [event, defs] of node.transitions) {
       for (const d of defs) {
-        const guard = d.guard === undefined ? '' : `\`${typeof d.guard === 'string' ? d.guard : d.guard.type}\``
+        const guard = d.guard === undefined ? '' : `\`${guardOf(d.guard)}\``
         const to = d.target === undefined ? '(stays)' : d.target.map((t) => `\`${t.key}\``).join(', ')
         const actions = d.actions.map((a) => `\`${nameOf(a)}\``).join(', ')
         lines.push(`| \`${key}\` | \`${event}\` | ${guard} | ${to} | ${actions} |`)

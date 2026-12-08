@@ -4,7 +4,7 @@
 // server (`proposalServer.ts`: `transactions.add` and `changes.apply`). Every value is invented (INV-23); nothing is
 // saved anywhere. `?case=plain|breaks|error|offscreen|unlisted` picks the plan the server proposes; with `offscreen` the
 // page holds one of its three changed rows (`k-seen`), so two are not on screen. The last outcome is written under the
-// buttons, for the tests.
+// buttons, for the tests. Review… is disabled while a plan is held (`flow.held`; S0264 fix round 2).
 import { onBeforeUnmount, onMounted, shallowRef } from 'vue'
 
 import { useApi } from '../../api/client'
@@ -60,7 +60,8 @@ onBeforeUnmount(() => {
       <Button @click="flow.save()">
         Save <span class="text-xs opacity-80">{{ apple ? '⌘S' : 'Ctrl+S' }}</span>
       </Button>
-      <Button variant="outline" @click="flow.review()">Review…</Button>
+      <!-- while a save's outcome is unknown, only Save is offered: it checks that save first (owner, 2026-12-08) -->
+      <Button variant="outline" :disabled="flow.held.value" @click="flow.review()">Review…</Button>
     </div>
     <p class="text-muted-foreground text-sm">Last outcome: {{ last }}</p>
     <ProposalReview :flow="flow" />

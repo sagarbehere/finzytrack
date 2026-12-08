@@ -13,19 +13,23 @@
 //   by `applyOutcome` (Saved, Not saved only when proven, else Cannot tell; INV-22); an answer that cannot be read, or
 //   a handler that throws, is Cannot tell, never a machine stuck in Saving… (fix round 1, red team RT-3).
 // - **the hold**: an apply that ends in Cannot tell keeps its plan; the next Save re-sends it first ("Checking the last
-//   save…") and tells its outcome (`outcomeOfRecheck`); the machine's comment says what clears it.
+//   save…") and tells its outcome (`recheckOfAnswer`, `outcomeOfRecheck`); the machine's comment says what clears it.
+//   While the server answers that the first save still runs, the same plan is re-sent about every second (`wait`,
+//   `RECHECK_EVERY_MS`); no time limit, since Close keeps the hold and a caller that leaves stops it (fix round 2, owner
+//   2026-12-08). While a plan is held, `held` is true: the caller disables Review… (only Save checks it).
 // - **saved**: the toast "Saved 3 transactions." (no Undo until U2-10). The dialog closes; Reka gives focus back to
 //   what opened it.
 // - **settled** (not saved, stale, Cannot tell): the dialog shows it (a direct save's dialog opens on it). When the
 //   caller has left meanwhile (its scope disposed: a route change, a closed panel), the outcome is still told, as a
 //   toast: "Not saved." with the reason, or "Finzytrack cannot tell whether this change was saved." with Open in
-//   Activity. A workspace switch waits for the save (ADR-0063), so its outcome is told the same way.
+//   Activity. A workspace switch waits for the save (ADR-0063), so its outcome is told the same way. A check of a held
+//   plan in flight when the caller leaves is told the same way, and the caller is never asked to propose again (`LEFT`).
 // The caller's `settled` hears every attempt's end with the plan it is about (its draft keeps or clears its edits).
 // Refreshing the screens after a save is the version tracker's and the caller's (frontend/CLAUDE.md: a page never
 // invalidates ledger data itself).
-// The actor is XState's own (`createActor`), not `@xstate/vue`'s `useMachine` (EP-17's default): that one stops the
-// actor when the caller unmounts, and a save in flight must still be told (S0264 fix round 1, journal Decisions). This
-// one stops when the caller has left and no call is in flight.
+// The actor is XState's own (`createActor`; EP-17 and ADR-0053 as amended by the owner, 2026-12-08), not `@xstate/vue`'s
+// `useMachine`: that one stops the actor when the caller unmounts, and a save in flight must still be told. This one
+// stops when the caller has left and no call is in flight.
 import { useMutation } from '@tanstack/vue-query'
 import {
   computed,
@@ -46,7 +50,7 @@ import type { Proposal } from '../../api/schemas'
 import { activityRoute, changeRoute } from '../../components/app/change/changeLink'
 import { useTablePort } from '../../components/app/table/tablePort'
 import { showToast } from '../../components/app/useToasts'
-import { outcomeOfAnswer, outcomeOfError, outcomeOfRecheck, type ApplyOutcome } from './applyOutcome'
+import { outcomeOfAnswer, outcomeOfError, outcomeOfRecheck, recheckOfAnswer, type ApplyOutcome } from './applyOutcome'
 import { decideSave, type Decision, type ScreenFacts } from './decideSave'
 import {
   isOpen,
@@ -59,6 +63,7 @@ import {
   type SavedParams,
   type SettledParams,
   type Shown,
+  type WaitParams,
 } from './proposalMachine'
 import { CANNOT_TELL, notSavedReason, savedToast, staleLine } from './reviewWords'
 
@@ -88,11 +93,13 @@ export interface ProposalFlow {
   readonly state: Readonly<ShallowRef<ProposalView>>
   /** The dialog is open. */
   readonly open: ComputedRef<boolean>
+  /** A plan whose save cannot be told is held: Review… is disabled (only Save, which checks it, is offered). */
+  readonly held: Readonly<ShallowRef<boolean>>
   /** ⌘ is the command key (the dialog's key hints and ⌘↵). */
   readonly apple: boolean
   /** ⌘S, Save, Register: save at once when nothing needs a look, else open the review (a held plan is checked first). */
   save(): void
-  /** "Review…": open the review whatever the plan (a held plan is checked first). */
+  /** "Review…": open the review whatever the plan (nothing while a plan is held: `held`). */
   review(): void
   /** The dialog's Save (⌘↵). */
   confirm(): void
@@ -111,11 +118,15 @@ export function activityLink(ws: string, changeId: string | null) {
 
 type Proposed = { readonly proposal: Proposal; readonly decision: Decision }
 
+/** How long the check waits before it re-sends a held plan whose first save still runs (about a second). */
+export const RECHECK_EVERY_MS = 1000
+
 export function useProposal(ws: MaybeRefOrGetter<string>, source: SaveSource): ProposalFlow {
   const api = useApi()
   const router = inject(routerKey, null)
   const apple = useTablePort().apple
   let gone = false
+  let waiting: ReturnType<typeof setTimeout> | undefined
 
   // The propose and the rule run in one call: a propose answer the rule cannot read, or a screen that throws, is the
   // propose's failure (fix round 1, red team RT-3).
@@ -198,7 +209,14 @@ export function useProposal(ws: MaybeRefOrGetter<string>, source: SaveSource): P
         }
         applyOp.mutateAsync({ ws: p.shown.ws, plan, keys }).then(
           (answer) => {
-            answered(() => outcomeOfAnswer((answer as { data?: unknown } | null)?.data))
+            const data = (answer as { data?: unknown } | null)?.data
+            if (!p.recheck) {
+              answered(() => outcomeOfAnswer(data))
+              return
+            }
+            const read = recheckOfAnswer(data)
+            if (read.kind === 'running') send({ type: 'STILL_SAVING', attempt: p.attempt, changeId: read.changeId })
+            else answered(() => read)
           },
           (error: unknown) => {
             answered(() => (p.recheck ? outcomeOfRecheck(error) : outcomeOfError(error)))
@@ -218,16 +236,28 @@ export function useProposal(ws: MaybeRefOrGetter<string>, source: SaveSource): P
         if (gone) toastOutcome(p.outcome, p.shown)
         source.settled?.(p.outcome, p.shown.proposal)
       },
+      wait: (_: unknown, p: WaitParams) => {
+        clearTimeout(waiting)
+        waiting = setTimeout(() => {
+          send({ type: 'WAITED', attempt: p.attempt })
+        }, RECHECK_EVERY_MS)
+      },
     },
   })
   const actor = createActor(machine)
   const state = shallowRef<ProposalView>(viewOf(actor.getSnapshot()))
+  const held = shallowRef(false)
   /** Whether a call is in flight (its answer still to be told). */
   const inFlight = (v: ProposalView) =>
     v.tag === 'applying' || v.tag === 'checking' || (v.tag === 'proposing' && v.shown === null)
+  const stop = () => {
+    clearTimeout(waiting)
+    actor.stop()
+  }
   actor.subscribe((snapshot) => {
     state.value = viewOf(snapshot)
-    if (gone && !inFlight(state.value)) actor.stop()
+    held.value = snapshot.context.held !== null
+    if (gone && !inFlight(state.value)) stop()
   })
   actor.start()
 
@@ -238,12 +268,15 @@ export function useProposal(ws: MaybeRefOrGetter<string>, source: SaveSource): P
 
   onScopeDispose(() => {
     gone = true
-    if (!inFlight(state.value)) actor.stop()
+    // a check waiting to re-send ends here (told as Cannot tell); one in flight is still told
+    send({ type: 'LEFT' })
+    if (actor.getSnapshot().status === 'active' && !inFlight(state.value)) stop()
   })
 
   return {
     state,
     open: computed(() => isOpen(state.value)),
+    held,
     apple,
     save: () => {
       send({ type: 'SAVE' })

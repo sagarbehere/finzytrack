@@ -7,7 +7,9 @@
 // Must not pass: an apply without the user's press while the review is open; a second apply while one is in flight;
 // Esc (Cancel) ending a save or a check in flight; a late answer of an earlier attempt taken as this one's; a direct
 // save that acknowledges warnings, or a review save that does not; a new save started while a plan whose save cannot be
-// told is held (before its check); a direct save after a check that still cannot tell.
+// told is held (before its check); a direct save after a check that still cannot tell. Fix round 2 (owner, 2026-12-08):
+// a check answered "still saving" (`queued`, `pending`) taken as Cannot tell (a new save could then write twice) instead
+// of waiting and re-sending the same plan; Review… re-sending a held plan; a caller that left asked to propose.
 import { adjacencyMapToArray, getAdjacencyMap, getShortestPaths } from '@xstate/graph'
 import { describe, expect, it } from 'vitest'
 import { initialTransition } from 'xstate'
@@ -65,6 +67,8 @@ const STATES = {
   notSavedFinal: at('notSaved', { shown, last: OUTCOMES.notSaved, canRetry: false }),
   stale: at('stale', { shown, last: OUTCOMES.stale }),
   unknown: at('unknown', { shown, changeId: 'c1', held }),
+  checkingLeft: at('checking', { shown, held, left: true }),
+  stillSaving: at('stillSaving', { shown, held, running: true }),
 } satisfies Record<string, ProposalSnapshot>
 
 const EVENTS = {
@@ -84,13 +88,19 @@ const EVENTS = {
   CANCEL: { type: 'CANCEL' },
   PREVIEW_AGAIN: { type: 'PREVIEW_AGAIN' },
   DISCARD: { type: 'DISCARD' },
+  STILL_SAVING: { type: 'STILL_SAVING', attempt: 1, changeId: 'c3' },
+  STILL_SAVING_LATE: { type: 'STILL_SAVING', attempt: 0, changeId: 'c3' },
+  WAITED: { type: 'WAITED', attempt: 1 },
+  WAITED_LATE: { type: 'WAITED', attempt: 0 },
+  LEFT: { type: 'LEFT' },
 } satisfies Record<string, ProposalEvent>
 
 /** The brief's table: for each (state, event) the next state (or '=' when it stays) and the effects' kinds. Every pair
  * not listed is ignored: the same snapshot, no effect. */
 const TABLE: Record<string, Record<string, [string, string[]]>> = {
   idle: { SAVE: ['proposing', ['propose']], REVIEW: ['proposing', ['propose']] },
-  idleHeld: { SAVE: ['checking', ['apply']], REVIEW: ['checking', ['apply']], DISCARD: ['idle', []] },
+  // fix round 2 (owner, 2026-12-08: "Review… disabled while held"): only Save checks a held plan
+  idleHeld: { SAVE: ['checking', ['apply']], DISCARD: ['idle', []] },
   proposingSave: {
     PROPOSED_DIRECT: ['applying', ['apply']],
     PROPOSED_REVIEW: ['reviewing', []],
@@ -132,6 +142,25 @@ const TABLE: Record<string, Record<string, [string, string[]]>> = {
     ANSWERED_NOT_SAVED: ['notSaved', ['settled']],
     ANSWERED_STALE: ['stale', ['settled']],
     ANSWERED_UNKNOWN: ['proposing', ['propose']],
+    // fix round 2 (owner, 2026-12-08: "Wait and check again"): the first save still runs; Close keeps the hold
+    STILL_SAVING: ['stillSaving', ['wait']],
+    CANCEL: ['idle', []],
+    LEFT: ['checking', []],
+  },
+  // the caller left while the check was in flight: its answer is told (a toast), and nothing new is proposed
+  checkingLeft: {
+    ANSWERED_SAVED: ['idle', ['saved']],
+    ANSWERED_NOT_SAVED: ['notSaved', ['settled']],
+    ANSWERED_STALE: ['stale', ['settled']],
+    ANSWERED_UNKNOWN: ['idle', ['settled']],
+    STILL_SAVING: ['idle', ['settled']],
+    CANCEL: ['idle', []],
+    LEFT: ['checking', []],
+  },
+  stillSaving: {
+    WAITED: ['checking', ['apply']],
+    CANCEL: ['idle', []],
+    LEFT: ['idle', ['settled']],
   },
   notSavedRetry: {
     CONFIRM: ['applying', ['apply']],
@@ -144,6 +173,14 @@ const TABLE: Record<string, Record<string, [string, string[]]>> = {
 }
 
 const kinds = (effects: readonly ProposalEffect[]) => effects.map((e) => e.kind)
+/** The events a call's answer or the wait sends (no press). */
+const ANSWERS: ReadonlySet<ProposalEvent['type']> = new Set([
+  'PROPOSED',
+  'PROPOSE_FAILED',
+  'ANSWERED',
+  'STILL_SAVING',
+  'WAITED',
+])
 
 describe('[EP-17] the window save’s table, every state × every event', () => {
   for (const [sName, state] of Object.entries(STATES)) {
@@ -247,6 +284,8 @@ describe('[CAP-TXN-SAVE] what each transition carries', () => {
       'notSavedFinal',
       'stale',
       'unknown',
+      'checkingLeft',
+      'stillSaving',
     ])
   })
 })
@@ -258,11 +297,67 @@ describe('[INV-22] the hold: a save that cannot be told is checked before any ne
   it('Close keeps the hold; the next Save re-sends the same plan with the same acknowledgement, no propose', () => {
     expect(viewOf(closed)).toEqual({ tag: 'idle' })
     expect(closed.context.held?.shown).toEqual(shown)
-    for (const press of [EVENTS.SAVE, EVENTS.REVIEW]) {
-      const next = step(closed, press)
-      expect(viewOf(next.snapshot)).toEqual({ tag: 'checking', shown })
-      expect(next.effects).toEqual([{ kind: 'apply', attempt: 2, shown, acknowledge: false, recheck: true }])
+    const next = step(closed, EVENTS.SAVE)
+    expect(viewOf(next.snapshot)).toEqual({ tag: 'checking', shown, running: false })
+    expect(next.effects).toEqual([{ kind: 'apply', attempt: 2, shown, acknowledge: false, recheck: true }])
+  })
+
+  // must-not-pass: a press of Review… re-sends (so saves) a held plan (owner, 2026-12-08: "Review… disabled while held")
+  it('Review… does nothing while a plan is held: no call, the hold stays', () => {
+    const next = step(closed, EVENTS.REVIEW)
+    expect(next.snapshot).toBe(closed)
+    expect(next.effects).toEqual([])
+  })
+
+  // must-not-pass: "still saving" taken as Cannot tell, so a new plan is proposed while the first save still runs
+  it('still saving: the check waits, then re-sends the same plan, until the server tells the outcome', () => {
+    let s = step(closed, EVENTS.SAVE).snapshot
+    for (let round = 0; round < 3; round += 1) {
+      const a = s.context.attempt
+      const waiting = step(s, { type: 'STILL_SAVING', attempt: a, changeId: 'c7' })
+      expect(waiting.effects).toEqual([{ kind: 'wait', attempt: a }])
+      expect(viewOf(waiting.snapshot)).toEqual({ tag: 'checking', shown, running: true })
+      expect(waiting.snapshot.context.held).toEqual({ shown, acknowledge: false, changeId: 'c7' })
+      // ⌘↵, Save and Review… do nothing meanwhile; a late wait does nothing
+      for (const e of [EVENTS.CONFIRM, EVENTS.SAVE, EVENTS.REVIEW, { type: 'WAITED', attempt: a - 1 } as const])
+        expect(step(waiting.snapshot, e).snapshot).toBe(waiting.snapshot)
+      const again = step(waiting.snapshot, { type: 'WAITED', attempt: a })
+      expect(again.effects).toEqual([{ kind: 'apply', attempt: a + 1, shown, acknowledge: false, recheck: true }])
+      expect(viewOf(again.snapshot)).toEqual({ tag: 'checking', shown, running: true })
+      s = again.snapshot
     }
+    const saved = step(s, { type: 'ANSWERED', attempt: s.context.attempt, outcome: OUTCOMES.saved })
+    expect(saved.effects).toEqual([{ kind: 'saved', changeId: 'c1', shown, recheck: true }])
+    expect(saved.snapshot.context.held).toBeNull()
+  })
+
+  it('Close while the check waits or runs keeps the hold; the next Save checks again', () => {
+    const checking = step(closed, EVENTS.SAVE).snapshot
+    const waiting = step(checking, { type: 'STILL_SAVING', attempt: 2, changeId: 'c7' }).snapshot
+    for (const from of [checking, waiting]) {
+      const c = step(from, EVENTS.CANCEL)
+      expect(viewOf(c.snapshot)).toEqual({ tag: 'idle' })
+      expect(c.snapshot.context.held?.shown).toEqual(shown)
+      expect(kinds(step(c.snapshot, EVENTS.SAVE).effects)).toEqual(['apply'])
+    }
+  })
+
+  // must-not-pass: the departed caller's propose() called after it left (verifier round 2, test A)
+  it('a caller that left: the check is told, never followed by a propose', () => {
+    const checking = step(step(closed, EVENTS.SAVE).snapshot, EVENTS.LEFT).snapshot
+    const unsure = step(checking, { type: 'ANSWERED', attempt: 2, outcome: { kind: 'unknown', changeId: 'c8' } })
+    expect(unsure.effects).toEqual([{ kind: 'settled', outcome: { kind: 'unknown', changeId: 'c8' }, shown }])
+    expect(viewOf(unsure.snapshot)).toEqual({ tag: 'idle' })
+    const running = step(checking, { type: 'STILL_SAVING', attempt: 2, changeId: 'c8' })
+    expect(running.effects).toEqual([{ kind: 'settled', outcome: { kind: 'unknown', changeId: 'c8' }, shown }])
+    const saved = step(checking, { type: 'ANSWERED', attempt: 2, outcome: OUTCOMES.saved })
+    expect(saved.effects).toEqual([{ kind: 'saved', changeId: 'c1', shown, recheck: true }])
+    // left while it waited: no more re-sends, Cannot tell with the change's id
+    const waiting = step(step(closed, EVENTS.SAVE).snapshot, { type: 'STILL_SAVING', attempt: 2, changeId: 'c9' })
+    const left = step(waiting.snapshot, EVENTS.LEFT)
+    expect(left.effects).toEqual([{ kind: 'settled', outcome: { kind: 'unknown', changeId: 'c9' }, shown }])
+    expect(viewOf(left.snapshot)).toEqual({ tag: 'idle' })
+    expect(step(left.snapshot, { type: 'WAITED', attempt: 2 }).effects).toEqual([])
   })
 
   it('a proven outcome is told and clears the hold; the next Save proposes anew', () => {
@@ -343,6 +438,9 @@ function eventsOf(s: ProposalSnapshot): ProposalEvent[] {
     EVENTS.CANCEL,
     EVENTS.PREVIEW_AGAIN,
     EVENTS.DISCARD,
+    EVENTS.LEFT,
+    { type: 'STILL_SAVING', attempt, changeId: 'c3' },
+    { type: 'WAITED', attempt },
     { type: 'PROPOSED', attempt, proposal: P, decision: DIRECT, ws: WS },
     { type: 'PROPOSED', attempt, proposal: P, decision: REVIEW, ws: WS },
     { type: 'PROPOSE_FAILED', attempt, error: anError },
@@ -365,6 +463,7 @@ const serial = (s: ProposalSnapshot) =>
     s.context.canRetry,
     s.context.held !== null,
     s.context.unsure,
+    s.context.left,
   ])
 
 const OPTIONS = {
@@ -399,7 +498,7 @@ describe('[EP-17] model-based coverage: every state and every transition reached
     expect([...taken].sort()).toEqual([...defined].sort())
   })
 
-  it('on every edge of the reachable graph: an apply follows a press, a direct save of a plan that needs no look, or a held plan’s check; at most one call in flight', () => {
+  it('on every edge of the reachable graph: an apply follows a press, a direct save of a plan that needs no look, or a held plan’s check (Save, or the wait while it still runs); at most one call in flight', () => {
     expect(edges.length).toBeGreaterThan(100)
     for (const e of edges) {
       const before = e.state
@@ -418,8 +517,12 @@ describe('[EP-17] model-based coverage: every state and every transition reached
           expect(e.event.decision.kind).toBe('direct')
           expect(a).toMatchObject({ acknowledge: false, recheck: false })
         } else {
-          // the held plan re-sent, exactly as its first apply sent it
-          expect(['SAVE', 'REVIEW']).toContain(e.event.type)
+          // the held plan re-sent, exactly as its first apply sent it: on Save (never Review…, owner 2026-12-08), or
+          // after the wait while the server said it still runs
+          expect(
+            (e.event.type === 'SAVE' && before.value === 'idle') ||
+              (e.event.type === 'WAITED' && before.value === 'stillSaving'),
+          ).toBe(true)
           expect(a.recheck).toBe(true)
           expect(a.shown).toBe(before.context.held?.shown)
           expect(a.acknowledge).toBe(before.context.held?.acknowledge)
@@ -433,8 +536,15 @@ describe('[EP-17] model-based coverage: every state and every transition reached
         expect(snapshot.context.unsure || before.value !== 'idle').toBe(true)
       if (before.value === 'idle' && before.context.held !== null)
         expect(effects.filter((x) => x.kind === 'propose')).toEqual([])
-      // Cancel never ends a save or a check in flight
-      if (e.event.type === 'CANCEL' && ['applying', 'checking'].includes(before.value)) expect(snapshot).toBe(before)
+      // Cancel never ends a save in flight; Close during a check keeps the hold
+      if (e.event.type === 'CANCEL' && before.value === 'applying') expect(snapshot).toBe(before)
+      if (e.event.type === 'CANCEL' && ['checking', 'stillSaving'].includes(before.value))
+        expect(snapshot.context.held).toBe(before.context.held)
+      // a caller that left is never asked to propose by an answer (it sends no press any more)
+      if (before.context.left && ANSWERS.has(e.event.type))
+        expect(effects.filter((x) => x.kind === 'propose')).toEqual([])
+      // Review… never sends while a plan is held
+      if (e.event.type === 'REVIEW' && before.context.held !== null) expect(effects).toEqual([])
     }
   })
 })
@@ -467,6 +577,9 @@ describe('[INV-22] random walks: no apply without a press, one call at a time, l
           EVENTS.CANCEL,
           EVENTS.PREVIEW_AGAIN,
           EVENTS.DISCARD,
+          EVENTS.LEFT,
+          { type: 'STILL_SAVING', attempt, changeId: 'c3' },
+          { type: 'WAITED', attempt },
           { type: 'PROPOSED', attempt, proposal: pick([P, breaking()]), decision: pick(decisions), ws: WS },
           { type: 'PROPOSE_FAILED', attempt, error: anError },
           { type: 'ANSWERED', attempt, outcome: pick(outcomes) },
@@ -475,11 +588,18 @@ describe('[INV-22] random walks: no apply without a press, one call at a time, l
         const next = step(state, event)
         // an answer for another attempt changes nothing
         if (
-          (event.type === 'ANSWERED' || event.type === 'PROPOSED' || event.type === 'PROPOSE_FAILED') &&
+          (event.type === 'ANSWERED' ||
+            event.type === 'PROPOSED' ||
+            event.type === 'PROPOSE_FAILED' ||
+            event.type === 'STILL_SAVING' ||
+            event.type === 'WAITED') &&
           attempt !== last
         )
           expect(next.snapshot).toBe(before)
         const calls = next.effects.filter((e) => e.kind === 'apply' || e.kind === 'propose')
+        // a caller that left is never asked to propose by an answer (it sends no press any more)
+        if (before.context.left && ANSWERS.has(event.type))
+          expect(next.effects.filter((e) => e.kind === 'propose')).toEqual([])
         for (const a of next.effects) {
           if (a.kind !== 'apply') continue
           if (event.type === 'CONFIRM') expect(a.acknowledge).toBe(true)
@@ -487,7 +607,10 @@ describe('[INV-22] random walks: no apply without a press, one call at a time, l
             expect(before.context).toMatchObject({ mode: 'save', shown: null, unsure: false, held: null })
             expect(event.decision.kind).toBe('direct')
             expect(a.acknowledge).toBe(false)
-          } else expect(a.recheck).toBe(true)
+          } else {
+            expect(a.recheck).toBe(true)
+            expect(event.type === 'SAVE' || event.type === 'WAITED').toBe(true)
+          }
         }
         const busy = (s: ProposalSnapshot) =>
           ['applying', 'checking'].includes(s.value) || (s.value === 'proposing' && s.context.shown === null)
@@ -496,8 +619,7 @@ describe('[INV-22] random walks: no apply without a press, one call at a time, l
           inFlight = 1
         } else if (busy(before) && !busy(next.snapshot)) inFlight = 0
         expect(inFlight).toBeLessThanOrEqual(1)
-        if (event.type === 'CANCEL' && ['applying', 'checking'].includes(before.value))
-          expect(next.snapshot).toBe(before)
+        if (event.type === 'CANCEL' && before.value === 'applying') expect(next.snapshot).toBe(before)
         state = next.snapshot
       }
     }

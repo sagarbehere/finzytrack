@@ -2,7 +2,7 @@
 
 # Window save statechart
 
-The window's one write path (`useProposal`, S0264; ARCHITECTURE.md §7 "Window save"): `proposalMachine`, an XState v5 machine run by `frontend/src/features/changes/useProposal.ts`, which performs its effects (`propose`, `apply`, `saved`, `settled`) and sends their answers back. Each propose and apply is an attempt with its own number; an answer for another attempt matches no guard and is dropped. A pair not listed is ignored. The backend's `changes.apply` is the truth; the outcome of an answer is `applyOutcome.ts` (a held plan re-sent: `outcomeOfRecheck`).
+The window's one write path (`useProposal`, S0264; ARCHITECTURE.md §7 "Window save"): `proposalMachine`, an XState v5 machine run by `frontend/src/features/changes/useProposal.ts`, which performs its effects (`propose`, `apply`, `saved`, `settled`, `wait`) and sends their answers back. Each propose and apply is an attempt with its own number; an answer for another attempt matches no guard and is dropped. A pair not listed is ignored. The backend's `changes.apply` is the truth; the outcome of an answer is `applyOutcome.ts` (a held plan re-sent: `recheckOfAnswer` and `outcomeOfRecheck`).
 
 Initial state: `idle`.
 
@@ -14,7 +14,8 @@ Initial state: `idle`.
 | `proposing` | The caller's propose runs: before any dialog (a save, Review…), or with the dialog open on the old plan (Preview again; a check that could not tell). |
 | `reviewing` | The dialog shows the plan; only a press saves. |
 | `applying` | One apply in flight (a direct save with no dialog, or a press). Cancel does nothing. |
-| `checking` | The held plan re-sent, the dialog open on it ("Checking the last save…"). Cancel does nothing. |
+| `checking` | The held plan re-sent, the dialog open on it ("Checking the last save…"). Close keeps the hold (the answer is dropped; the next Save asks again). |
+| `stillSaving` | The server said the held plan's first save still runs: "Checking the last save…" stays, and the same plan is re-sent after about a second. Close keeps the hold. |
 | `notSaved` | A refusal that proves nothing was saved; Save again only when it may pass. |
 | `stale` | The plan no longer holds; nothing of it was saved. |
 | `unknown` | Cannot tell whether it was saved: no Save (a retry could save it twice); the plan is held. |
@@ -25,8 +26,7 @@ Initial state: `idle`.
 |---|---|---|---|---|
 | `idle` | `SAVE` | `held` | `checking` | `startCheck`, `apply` |
 | `idle` | `SAVE` |  | `proposing` | `proposeSave`, `propose` |
-| `idle` | `REVIEW` | `held` | `checking` | `startCheck`, `apply` |
-| `idle` | `REVIEW` |  | `proposing` | `proposeReview`, `propose` |
+| `idle` | `REVIEW` | `not(held)` | `proposing` | `proposeReview`, `propose` |
 | `idle` | `DISCARD` | `held` | (stays) | `letGo` |
 | `proposing` | `CANCEL` | `dialogOpen` | `idle` | `close` |
 | `proposing` | `PROPOSED` | `direct` | `applying` | `applyDirect`, `apply` |
@@ -43,7 +43,15 @@ Initial state: `idle`.
 | `checking` | `ANSWERED` | `answeredSaved` | `idle` | `saved`, `letGo`, `clearShown` |
 | `checking` | `ANSWERED` | `answeredNotSaved` | `notSaved` | `keepProven`, `settled` |
 | `checking` | `ANSWERED` | `answeredStale` | `stale` | `keepProven`, `settled` |
+| `checking` | `ANSWERED` | `and(answeredUnknown, left)` | `idle` | `settled`, `close` |
 | `checking` | `ANSWERED` | `answeredUnknown` | `proposing` | `stillUnsure`, `propose` |
+| `checking` | `STILL_SAVING` | `and(stillSaving, left)` | `idle` | `stillRunning`, `settled`, `close` |
+| `checking` | `STILL_SAVING` | `stillSaving` | `stillSaving` | `stillRunning`, `wait` |
+| `checking` | `CANCEL` |  | `idle` | `close` |
+| `checking` | `LEFT` |  | (stays) | `leave` |
+| `stillSaving` | `WAITED` | `waited` | `checking` | `checkAgain`, `apply` |
+| `stillSaving` | `CANCEL` |  | `idle` | `close` |
+| `stillSaving` | `LEFT` |  | `idle` | `leave`, `settled`, `close` |
 | `notSaved` | `CONFIRM` | `canRetry` | `applying` | `applyPressed`, `apply` |
 | `notSaved` | `PREVIEW_AGAIN` |  | `proposing` | `previewAgain`, `propose` |
 | `notSaved` | `CANCEL` |  | `idle` | `close` |

@@ -14,9 +14,10 @@
 //   Save stays only when the refusal may pass (`retryable`), else it is disabled and the reason stands under it;
 // - **Cannot tell**: "Finzytrack cannot tell whether this change was saved." with Open in Activity, and no Save (a retry
 //   could save it twice). Never "Not saved" for an outcome not known (INV-22). The plan is held: the next Save opens
-//   the dialog on it with "Checking the last save…" (busy, like Saving…), then tells Saved, Not saved or stale; when the
-//   server still cannot tell, the review of the new plan opens with "Check Activity before saving again." and Open in
-//   Activity, and saves only on a press (owner, 2026-12-08).
+//   the dialog on it with "Checking the last save…", then tells Saved, Not saved or stale; while the server says the
+//   first save still runs, "Your last save is still running." under it (the plan re-sent about every second); Close
+//   keeps the hold (fix round 2). When the server still cannot tell, the review of the new plan opens with "Check
+//   Activity before saving again." and Open in Activity, and saves only on a press (owner, 2026-12-08).
 // After an answer, focus moves to the state's next step (Preview again, Open in Activity), since the button that had it
 // is disabled; after Preview again, and after a refusal that may pass, to the table, so a reflex Enter never saves (fix
 // round 1, verifier V6). Every ledger text is drawn as text (INV-09).
@@ -31,6 +32,7 @@ import {
   FILES_SAFE,
   LAST_CANNOT_TELL,
   notSavedReason,
+  STILL_RUNNING,
   reasonLine,
   saveKey,
   saveLabel,
@@ -47,8 +49,9 @@ const open = computed(() => props.flow.open.value)
 const shown = computed(() => (state.value.tag === 'idle' ? null : state.value.shown))
 const change = computed(() => (shown.value === null ? null : shownOfProposal(shown.value.proposal)))
 const reasons = computed(() => (shown.value?.reasons ?? []).map(reasonLine))
-/** A save or a check in flight: Esc, Cancel and an outside click do nothing (Preview again may be cancelled). */
-const busy = computed(() => state.value.tag === 'applying' || state.value.tag === 'checking')
+/** A save in flight: Esc, Cancel and an outside click do nothing (Preview again may be cancelled). A check of a held
+ * plan may be closed: the hold stays, and the next Save asks again (fix round 2, owner 2026-12-08). */
+const busy = computed(() => state.value.tag === 'applying')
 /** The held plan a review warns about (its last save cannot be told). */
 const unsure = computed(() =>
   state.value.tag === 'proposing' || state.value.tag === 'reviewing' ? state.value.unsure : null,
@@ -61,7 +64,7 @@ const outcome = computed((): { title: string; lines: string[] } | null => {
   const s = state.value
   switch (s.tag) {
     case 'checking':
-      return { title: 'Checking the last save…', lines: [] }
+      return { title: 'Checking the last save…', lines: s.running ? [STILL_RUNNING] : [] }
     case 'proposing':
     case 'reviewing':
       if (s.unsure !== null) return { title: LAST_CANNOT_TELL, lines: [CHECK_ACTIVITY] }
@@ -188,7 +191,7 @@ onBeforeUnmount(() => {
         </div>
         <div class="flex flex-wrap justify-end gap-2">
           <Button variant="outline" :disabled="busy" @click="props.flow.cancel()">
-            {{ state.tag === 'unknown' ? 'Close' : 'Cancel' }}
+            {{ state.tag === 'unknown' || state.tag === 'checking' ? 'Close' : 'Cancel' }}
           </Button>
           <Button
             v-if="offersPreview"

@@ -302,7 +302,7 @@ Generated files carry a header and are never hand-edited. Generated code keeps d
 
 ### EP-17 Statecharts for stateful workflows
 **Rule.** A workflow with real states is a statechart:
-- **frontend:** an XState v5 machine (an actor the composable owns, `createActor`; S0264: `@xstate/vue`'s `useMachine` stops it at unmount, which would drop a write in flight), covered by model-based tests (`@xstate/graph` paths) that hit 100% of states and transitions;
+- **frontend:** an XState v5 machine run on xstate's `createActor`, owned by a composable, outliving the screen when a write is in flight; `@xstate/vue` is not used (its `useMachine` stops the actor at unmount, which would drop a write in flight and its outcome; owner, 2026-12-08: "Amend to core createActor (Cheapest, Cleanest, Recommended)", ADR-0053 amendment, IMP-0115); covered by model-based tests (`@xstate/graph` paths) that hit 100% of states and transitions;
 - **backend:** a pure `transition(state, event) -> (state, effects)` over an explicit table, with an exhaustive (state × event) test and Hypothesis random walks.
 
 Required for: boot, workspace open/switch, the import session, the edit buffer and save, the AI proposal, the updater, the sidecar and lifecycle runs (ARCHITECTURE §7). Where the backend is authoritative, the frontend machine models only UI states over the backend state.

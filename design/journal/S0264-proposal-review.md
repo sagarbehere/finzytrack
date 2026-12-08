@@ -290,3 +290,67 @@ path (`app.workspaces.applies`, `app.platform.engine_jobs.scheduler`, `save.py`,
   plan was proposed: the direct save still runs and its outcome is told". `f24` (Save given the next-step id after a
   refusal that may pass): two mechanisms decided one case; the explicit table clause was removed, so the next-step id
   alone decides. A second plan on those lines: 4 tried, 4 killed.
+
+- Round 2, head d6f47d70: verifier PASS WITH FINDINGS (no High). Evidence in the session scratchpad (`s0264-v2/`: the
+  attack tests A to G, the mutants N8, N15, N21).
+- The owner decided three questions (2026-12-08, in session; the second fix round on this mechanism, decided by the
+  owner per PROCESS.md §3's Full row):
+  1. Asked: "Saving, 'check again' (S0264): after 'Cannot tell', the next Save re-sends the same plan. If the server
+     answers 'still saving' (the first save is still running), the window today treats that as 'cannot tell' and lets a
+     new save start, which could write the transaction twice. Which way?" Answered: "Wait and check again (Cleanest,
+     Recommended)", offered as: "While the server says 'still saving', keep showing 'Checking the last save…' and
+     re-send the same plan every second (safe: it never writes twice) until it says Saved or Not saved; Close keeps the
+     hold. Recommended: it is what your 'truthfully, no duplicate' means; small change on the same mechanism."
+  2. Asked: "Saving, 'check again' (S0264): with a held plan, pressing 'Review…' (not Save) also re-sends it, so a plan
+     that never reached the server gets saved by a Review press. That plan is the one you already pressed Save on, but
+     you asked to look this time. Which way?" Answered: "Review… disabled while held (Cheapest, Cleanest)", offered as:
+     "While a save's outcome is unknown, only Save is offered (it checks again); Review… waits until the outcome is
+     known. Simplest rule; one fewer path."
+  3. Asked: "XState wiring (S0264): ADR-0053's stack and EP-17 name '@xstate/vue'. Its published source stops a machine
+     when the screen closes, which would lose a save in flight and its 'Saved' message (verified). The slice uses
+     XState's core 'createActor' instead. Amend ADR-0053/EP-17 to say so?" Answered: "Amend to core createActor
+     (Cheapest, Cleanest, Recommended)", offered as: "ADR-0053's stack line and EP-17 say: machines run on xstate's
+     createActor, owned by a composable, outliving the screen when a write is in flight; @xstate/vue is not used.
+     Recommended: verified necessary, one fewer package."
+
+| ID | Severity | Class | Disposition |
+|---|---|---|---|
+| F1 | Medium | a | A check answered `queued` or `pending` was Cannot tell, so a press could save the same draft beside the running save (two writes; attack B, C). Decision 1: `recheckOfAnswer` reads them as "still running"; the machine's `STILL_SAVING` goes to `stillSaving` ("Checking the last save…" with "Your last save is still running."), the effect `wait` sends `WAITED` after `RECHECK_EVERY_MS` (1 s) and the same plan is re-sent, until Saved, Not saved, stale or a true Cannot tell. Close keeps the hold. Tests: `applyOutcome.test.ts` "a held plan re-sent, answered while its first save still runs"; the machine's table rows and "still saving: the check waits…"; component "the check is answered %s" (pending, queued), "…proven not saved", "…the server cannot tell", "Close while it still runs keeps the hold"; e2e "fix round 2: the first save still runs" (both browsers). |
+| F2 | Medium | a | Review… with a held plan re-sent (so saved) it (attack E). Decision 2: `REVIEW` is guarded `not(held)`; the flow says `held`, and the gallery disables Review…. The model-based edge invariant now reads: an apply only after `CONFIRM`, a direct `PROPOSED`, `SAVE` with a hold, or `WAITED` (the same held plan re-sent while it still runs). Tests: the machine's "Review… does nothing while a plan is held", the graph rule "Review… never sends while a plan is held"; component "Review… does nothing while a plan is held"; e2e (Review… disabled, both browsers). |
+| F3 | Medium | e | A caller that left during a check that still could not tell was asked to propose, and no outcome was told (attack A). `LEFT` (sent on scope dispose) marks the machine; a check in flight is told as a toast (Saved, Not saved, stale, or Cannot tell), and still Cannot tell or still running ends in Cannot tell, never a propose; a check waiting to re-send ends at once. Tests: the machine's "a caller that left…", the graph and walk rule "a caller that left is never asked to propose by an answer"; component "left during the check, which still cannot tell", "left while the first save still runs". |
+| F4 | Low | c | The check not counted in flight (mutant N8) was untested. Test G brought in: "left during the check, which proves Saved" (a mutant killer: it passes on d6f47d70). |
+| F5 | Low | c | The workspace read when the plan arrives (mutant N15) was untested. Test F brought in: "the workspace moves while the propose runs" (a mutant killer: it passes on d6f47d70). |
+| F6 | Low | d | EP-17 and ADR-0053 named `@xstate/vue`. Decision 3: ADR-0053's stack line and its amendment of 2026-12-08, EP-17's frontend clause (the owner's words), IMP-0115; ARCHITECTURE §3, §7 and §10 follow. |
+| F7 | Low | d | The vertical design's "As built (S0264)" said both "a pure table, not XState" and "an XState v5 machine". It says XState v5 once; Part A records the texts after Cannot tell; "Finzytrack cannot tell whether your last save was saved." is "Finzytrack cannot tell whether your last save went through.". |
+| F8 | Low | b | Mutant N21 (an apply handler's throw told Not saved) is equivalent: `outcomeOfAnswer`, `outcomeOfError` and `outcomeOfRecheck` are total over `unknown` (each starts with a type test and never throws), so the `catch` in `answered` is never reached; it stays as a second guard. |
+| V-axe | Low | c | axe on "Checking the last save…" and on the review that warns: e2e "axe, light/dark: 'Checking the last save…' while it runs, then the review that warns" (both browsers). |
+
+- Fix round 2, decisions (agent):
+  - **Two states, one view.** `checking` (a re-send in flight) and `stillSaving` (waiting to re-send) are two machine
+    states, so a late `WAITED` and a `LEFT` mean one thing each; the dialog draws both as `checking` with `running`, so
+    its focus does not jump each second.
+  - **The wait is an effect, not an XState delayed transition** (`after`): the machine stays a pure function of its
+    events (`step` over xstate's `transition`), its tests need no clock, and the timer lives with the composable's other
+    effects; `WAITED` carries the attempt, so a wait of an earlier check is dropped.
+  - **Close is enabled throughout the check** (the owner's "Close keeps the hold"): a re-send's answer dropped by Close
+    loses nothing, since the hold stays and the next Save asks the server again. "Saving…" keeps Esc and Cancel off.
+  - **No time limit** (no fixed time budgets): the person can Close, and a caller that leaves stops the re-sending.
+    Stated limit: the backend's documented bug path with no known trigger (a job that fails after its work started but
+    before it took its plan stays `queued` for the session; `applies.py` "Stated limits") would keep the check running
+    until Close, and the hold until `discard()` or a restart. Not a backlog row: no known path, and the person can
+    always Close.
+  - **A first apply answered `queued` or `pending` stays Cannot tell**: the window's own apply waits for its job, so
+    such an answer is not this save still running; only a re-sent held plan waits.
+- Fix round 2, base failure: on d6f47d70 the machine file fails to load (the new state), and 11 new or changed tests
+  fail in the other three files (`recheckOfAnswer` missing, `held` missing, the still-running and left flows, Close
+  during the check); tests F and G pass on the base and are named mutant killers. The new e2e flows look for texts and
+  a disabled Review… that do not exist on d6f47d70 ("Your last save is still running."); they were not run on the base.
+- Fix round 2, self-mutation on the changed checks (`scripts/mutants.py`, plan `s0264-fr2-mutants.toml` in the session
+  scratchpad; vitest over `tests/unit/features/changes`): 18 tried, 17 killed (still running read as Cannot tell, or
+  only `pending`; a re-send's answer read as a first answer; Review… re-sending a held plan; a departed caller asked to
+  propose, or kept waiting, or its `LEFT` never sent or ignored while waiting; Close while waiting dropping the hold; a
+  wait of another attempt taken; a wait that never ends; `held` never said; the check busy (Close off); the change id
+  dropped; a re-send without the acknowledgement; the running line dropped; Cancel ignored in the check). One survived,
+  `r17-stop-keeps-timer` (stopping the actor without clearing the wait), **equivalent**: a stopped actor drops the late
+  `WAITED` (`send` checks the actor is active); the clear stays as hygiene. The gallery's disabled Review… is held by
+  the e2e flow (both browsers).

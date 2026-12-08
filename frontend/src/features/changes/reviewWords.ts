@@ -57,8 +57,10 @@ const NOTHING_SAVED = 'Nothing was saved.'
 export const CANNOT_TELL = 'Finzytrack cannot tell whether this change was saved.'
 export const FILES_SAFE = 'Your ledger files are safe.'
 /** The review after a check that still could not tell (owner, 2026-12-08). */
-export const LAST_CANNOT_TELL = 'Finzytrack cannot tell whether your last save was saved.'
+export const LAST_CANNOT_TELL = 'Finzytrack cannot tell whether your last save went through.'
 export const CHECK_ACTIVITY = 'Check Activity before saving again.'
+/** Under "Checking the last save…" while the server says the first save still runs (fix round 2). */
+export const STILL_RUNNING = 'Your last save is still running.'
 
 /** The stale state's sentence: why the plan no longer holds (the cause best effort), then the outcome. `PLAN_UNKNOWN`
  * says no outcome (fix round 1, red team RT-5): the server does not know the plan, and its registry words say an earlier

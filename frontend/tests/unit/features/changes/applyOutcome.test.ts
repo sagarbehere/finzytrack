@@ -8,6 +8,8 @@
 // unfinished `WRITES_PAUSED`, a lost connection, an unreadable answer, or a code the window does not know. Fix round 1:
 // "Saved" for a 200 whose data is not an `Applied` (red team RT-3); for a held plan re-sent (owner, 2026-12-08), "Not
 // saved" for any refusal that may come before the server looks at the plan, or for `PLAN_UNKNOWN`.
+// Fix round 2 (owner, 2026-12-08: "Wait and check again"): a re-sent plan answered `queued` or `pending` (its first
+// save still runs) read as anything but "still running", or a normal apply's `queued` or `pending` read as "running".
 import { readFileSync } from 'node:fs'
 import { resolve } from 'node:path'
 
@@ -15,7 +17,12 @@ import { describe, expect, it } from 'vitest'
 
 import { AppError, clientError, type ClientErrorCode, type ErrorCode } from '../../../../src/api/errors'
 import { serverErrorClasses } from '../../../../src/api/generated/errors.gen'
-import { outcomeOfAnswer, outcomeOfError, outcomeOfRecheck } from '../../../../src/features/changes/applyOutcome'
+import {
+  outcomeOfAnswer,
+  outcomeOfError,
+  outcomeOfRecheck,
+  recheckOfAnswer,
+} from '../../../../src/features/changes/applyOutcome'
 
 const serverError = (code: ErrorCode, details: unknown = null, retryable = false): AppError =>
   new AppError({
@@ -194,5 +201,29 @@ describe('[INV-22] a held plan re-sent (owner, 2026-12-08: "Check again, same pl
   it('a stale answer keeps its error', () => {
     const e = serverError('PLAN_EXPIRED')
     expect(outcomeOfRecheck(e)).toEqual({ kind: 'stale', error: e })
+  })
+})
+
+describe('[INV-22] a held plan re-sent, answered while its first save still runs (owner, 2026-12-08)', () => {
+  // must-not-pass: "still saving" read as Cannot tell (a new save could then start beside the running one)
+  it.each(['queued', 'pending'] as const)('%s is "still running", with the change id', (status) => {
+    expect(recheckOfAnswer({ change_id: 'c4', status, link: null })).toEqual({ kind: 'running', changeId: 'c4' })
+  })
+
+  it('every other answer reads as a first answer does', () => {
+    for (const data of [
+      { change_id: 'c4', status: 'applied' },
+      { change_id: 'c4', status: 'not_applied' },
+      { change_id: 'c4', status: 'unknown' },
+      { change_id: 'c4', status: 'done' },
+      null,
+      'applied',
+    ])
+      expect(recheckOfAnswer(data)).toEqual(outcomeOfAnswer(data))
+  })
+
+  // a first apply waits for its save: `queued` or `pending` there is not this plan's running save to wait for
+  it.each(['queued', 'pending'] as const)('a first apply answered %s is still Cannot tell', (status) => {
+    expect(outcomeOfAnswer({ change_id: 'c4', status })).toEqual({ kind: 'unknown', changeId: 'c4' })
   })
 })

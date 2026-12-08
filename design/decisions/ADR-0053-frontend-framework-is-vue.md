@@ -15,7 +15,7 @@ ADR-0006 made React the target, conditional on S13: if React is worse than an eq
 
 **Stay on Vue 3.** Timing is a tie: scroll p95, edit latency and initial render ratios are 0.97–1.02 in both environments. Memory is not: after the workload, the React webview process used **22–64% more memory by RSS in every batch and both environments**, and 28% more by phys_footprint in the main Playwright batch (9–18% in the other after-run comparisons). That exceeds the 20% margin on the memory criterion.
 
-The frontend follows ARCHITECTURE.md §3 with the documented substitutions: hooks → composables, `.tsx` → `.vue`, TanStack Vue Query / Table / Virtual, shadcn-vue on Reka UI, `@xstate/vue`, `vue-echarts` or an own composable, `@ai-sdk/vue`, `@lucide/vue`, `vue-sonner`, `eslint-plugin-vue` + `eslint-plugin-vuejs-accessibility`, `vue-tsc` as the type gate. Pins: the Vue fallback rows of ARCHITECTURE.md §10. Large server results use `shallowRef`.
+The frontend follows ARCHITECTURE.md §3 with the documented substitutions: hooks → composables, `.tsx` → `.vue`, TanStack Vue Query / Table / Virtual, shadcn-vue on Reka UI, `xstate` (machines run on its `createActor`, owned by a composable; `@xstate/vue` is not used: amendment of 2026-12-08), `vue-echarts` or an own composable, `@ai-sdk/vue`, `@lucide/vue`, `vue-sonner`, `eslint-plugin-vue` + `eslint-plugin-vuejs-accessibility`, `vue-tsc` as the type gate. Pins: the Vue fallback rows of ARCHITECTURE.md §10. Large server results use `shallowRef`.
 
 ## Alternatives considered and rejected
 
@@ -27,6 +27,13 @@ The frontend follows ARCHITECTURE.md §3 with the documented substitutions: hook
 - Frontend M0 slices proceed on Vue now; "TanStack Query", "hooks", "shadcn/ui" and `tsc --noEmit` in the design documents read as Vue Query, composables, shadcn-vue and `vue-tsc`.
 - `frontend/CLAUDE.md` is written for Vue. INV-18's lint is `eslint-plugin-vuejs-accessibility`.
 - **Caveats** (review:spikes/s13 "Threats to validity"): the screen was locked during the runs (the Tauri shell disabled WKWebView occlusion detection for both apps alike); other agents loaded the machine (load 4–13, interleaved rounds); Linux WebKitGTK was not measured. A confirmation rerun with the screen unlocked is cheap (`spikes/s13-react-vs-vue`, "How to reproduce") and is offered to the owner; no frontend code exists yet, so changing course costs little until M2.
+
+## Amendment (2026-12-08, owner, in session): machines on xstate's `createActor`, not `@xstate/vue`
+
+Asked: "XState wiring (S0264): ADR-0053's stack and EP-17 name '@xstate/vue'. Its published source stops a machine when the screen closes, which would lose a save in flight and its 'Saved' message (verified). The slice uses XState's core 'createActor' instead. Amend ADR-0053/EP-17 to say so?" Answered: "Amend to core createActor (Cheapest, Cleanest, Recommended)", offered as: "ADR-0053's stack line and EP-17 say: machines run on xstate's createActor, owned by a composable, outliving the screen when a write is in flight; @xstate/vue is not used. Recommended: verified necessary, one fewer package."
+
+- **Machines run on xstate's `createActor`, owned by a composable**, which mirrors the snapshot into a `shallowRef` and stops the actor once its caller has left and no call is in flight; the actor outlives the screen while a write is in flight, so its outcome is still told. `@xstate/vue` is not a dependency: its `useActorRef` stops the actor when the component unmounts (read in its 5.0.2 source, S0264 fix round 1), which would drop a save in flight and its "Saved" message.
+- The stack line above and EP-17 say so; ARCHITECTURE.md §3, §7 and §10 record it as built (S0264, the window save).
 
 ## References
 

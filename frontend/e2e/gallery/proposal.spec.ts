@@ -4,7 +4,9 @@
 // review with focus on the transaction table, where Enter and ⌘S save nothing and ⌘↵ saves, and focus goes back to the
 // opener; Review… then Esc; stale, then Preview again, then ⌘↵; Cannot tell with Open in Activity, never "Not saved";
 // axe in both themes; at 400 px nothing goes past the window's edge. Fix round 1: after Cannot tell, the next ⌘S checks
-// the same plan first and never writes it twice (owner, 2026-12-08); a refusal that may pass leaves focus off Save.
+// the same plan first and never writes it twice (owner, 2026-12-08); a refusal that may pass leaves focus off Save. Fix
+// round 2 (owner, 2026-12-08): while the first save still runs, "Checking the last save…" stays and the same plan is
+// re-sent until Saved; Review… is disabled while a plan is held; axe on the check and on the review that warns.
 import type { Page } from '@playwright/test'
 
 import { checkA11y, expect, test } from '../harness/fixtures'
@@ -32,6 +34,20 @@ const applies = (page: Page) =>
         (r) => r.path === 'changes.apply',
       ).length,
   )
+/** The invented server's change of plan `planId` now reads `status` (`window.__proposalServer.settle`). */
+async function settleChange(page: Page, planId: string, status: string): Promise<void> {
+  await page.evaluate(
+    ([id, st]) => {
+      ;(window as unknown as { __proposalServer: { settle: (p: string, s: string) => void } }).__proposalServer.settle(
+        id as string,
+        st as string,
+      )
+    },
+    [planId, status],
+  )
+}
+const writesOf = (page: Page) =>
+  page.evaluate(() => (window as unknown as { __proposalServer: { writes: number } }).__proposalServer.writes)
 const inTable = (page: Page) =>
   page.evaluate(() => document.activeElement?.closest('[aria-label="Transactions in this change"]') != null)
 const focusedName = (page: Page) =>
@@ -133,8 +149,6 @@ test.describe('[INV-33] [CAP-TXN-SAVE] the window save by the keyboard alone', (
 
 test.describe('[INV-33] [INV-22] [CAP-TXN-SAVE] fix round 1: the hold, and focus after a refusal', () => {
   test.use({ viewport: { width: 1400, height: 900 } })
-  const writes = (page: Page) =>
-    page.evaluate(() => (window as unknown as { __proposalServer: { writes: number } }).__proposalServer.writes)
 
   test('the answer is lost after the save; Close, ⌘S: the same plan is checked, Saved, one write', async ({ page }) => {
     await openForm(page)
@@ -150,7 +164,7 @@ test.describe('[INV-33] [INV-22] [CAP-TXN-SAVE] fix round 1: the hold, and focus
     await expect(page.getByText('This was your last save. Save again for any newer edits.')).toBeVisible()
     await expect(dialog).toHaveCount(0)
     expect(await applies(page)).toBe(2)
-    expect(await writes(page)).toBe(1)
+    expect(await writesOf(page)).toBe(1)
   })
 
   test('still Cannot tell: the review warns "Check Activity before saving again."; Enter saves nothing, ⌘↵ does', async ({
@@ -171,12 +185,12 @@ test.describe('[INV-33] [INV-22] [CAP-TXN-SAVE] fix round 1: the hold, and focus
     await expect.poll(() => inTable(page)).toBe(true)
     await page.keyboard.press('Enter')
     expect(await applies(page)).toBe(2)
-    expect(await writes(page)).toBe(0)
+    expect(await writesOf(page)).toBe(0)
     await checkA11y(page)
     await page.keyboard.press(`${mod}+Enter`)
     await expect(dialog).toHaveCount(0)
     await expect(page.getByText('Saved 1 transaction.')).toBeVisible()
-    expect(await writes(page)).toBe(1)
+    expect(await writesOf(page)).toBe(1)
   })
 
   test('a refusal that may pass: focus is not on Save, a plain Enter saves nothing, ⌘↵ saves', async ({ page }) => {
@@ -198,6 +212,62 @@ test.describe('[INV-33] [INV-22] [CAP-TXN-SAVE] fix round 1: the hold, and focus
   })
 })
 
+test.describe('[INV-33] [INV-22] [CAP-TXN-SAVE] fix round 2: the first save still runs', () => {
+  test.use({ viewport: { width: 1400, height: 900 } })
+
+  test('"Checking the last save…" stays while it runs, Review… is disabled, then Saved with one write', async ({
+    page,
+  }) => {
+    await openForm(page)
+    const { mod } = await shortcutKeys(page)
+    await queueApply(page, { error: 'CHANGE_OUTCOME_UNKNOWN' })
+    await page.getByRole('heading', { name: 'Transactions', level: 1 }).focus()
+    await page.keyboard.press(`${mod}+KeyS`)
+    const dialog = page.getByRole('dialog', { name: 'Review before saving' })
+    await expect(dialog).toContainText('Finzytrack cannot tell whether this change was saved.')
+    await page.keyboard.press('Escape')
+    await expect(dialog).toHaveCount(0)
+    // only Save is offered while the outcome is unknown
+    await expect(page.getByRole('button', { name: 'Review…' })).toBeDisabled()
+    await settleChange(page, 'plan-plain-1', 'pending')
+    await page.keyboard.press(`${mod}+KeyS`)
+    await expect(dialog).toContainText('Checking the last save…')
+    await expect(dialog).toContainText('Your last save is still running.')
+    await expect(dialog.getByRole('button', { name: /^Save/ })).toHaveCount(0)
+    // the same plan is re-sent about every second; ⌘↵ and Enter start nothing
+    await expect.poll(() => applies(page), { timeout: 10_000 }).toBeGreaterThanOrEqual(4)
+    await page.keyboard.press(`${mod}+Enter`)
+    await page.keyboard.press('Enter')
+    await expect(dialog).toContainText('Your last save is still running.')
+    await settleChange(page, 'plan-plain-1', 'applied')
+    await expect(page.getByText('This was your last save. Save again for any newer edits.')).toBeVisible()
+    await expect(dialog).toHaveCount(0)
+    expect(await writesOf(page)).toBe(1)
+    await expect(page.getByRole('button', { name: 'Review…' })).toBeEnabled()
+  })
+
+  test('Close (Esc) while it runs keeps the hold: the next ⌘S checks the same plan', async ({ page }) => {
+    await openForm(page)
+    const { mod } = await shortcutKeys(page)
+    await queueApply(page, { error: 'CHANGE_OUTCOME_UNKNOWN' })
+    await page.getByRole('heading', { name: 'Transactions', level: 1 }).focus()
+    await page.keyboard.press(`${mod}+KeyS`)
+    const dialog = page.getByRole('dialog', { name: 'Review before saving' })
+    await expect(dialog).toContainText('Finzytrack cannot tell whether this change was saved.')
+    await page.keyboard.press('Escape')
+    await settleChange(page, 'plan-plain-1', 'pending')
+    await page.keyboard.press(`${mod}+KeyS`)
+    await expect(dialog).toContainText('Your last save is still running.')
+    await page.keyboard.press('Escape')
+    await expect(dialog).toHaveCount(0)
+    await expect(page.getByRole('button', { name: 'Review…' })).toBeDisabled()
+    await settleChange(page, 'plan-plain-1', 'applied')
+    await page.keyboard.press(`${mod}+KeyS`)
+    await expect(page.getByText('This was your last save. Save again for any newer edits.')).toBeVisible()
+    expect(await writesOf(page)).toBe(1)
+  })
+})
+
 test.describe('[INV-18] [CAP-TXN-SAVE] the review in both themes (board 4)', () => {
   test.use({ viewport: { width: 1400, height: 900 } })
   for (const theme of ['light', 'dark'] as const)
@@ -213,6 +283,27 @@ test.describe('[INV-18] [CAP-TXN-SAVE] the review in both themes (board 4)', () 
       await page.keyboard.press(`${mod}+Enter`)
       await expect(dialog).toContainText('Not saved.')
       await expect(dialog).toContainText('Your ledger files are safe.')
+      await checkA11y(page)
+    })
+
+  // fix round 2 (the verifier's round-2 note): axe on the check and on the review that warns
+  for (const theme of ['light', 'dark'] as const)
+    test(`axe, ${theme}: "Checking the last save…" while it runs, then the review that warns`, async ({ page }) => {
+      await openForm(page, 'case=plain', theme)
+      const { mod } = await shortcutKeys(page)
+      await queueApply(page, { error: 'CHANGE_OUTCOME_UNKNOWN' })
+      await page.getByRole('heading', { name: 'Transactions', level: 1 }).focus()
+      await page.keyboard.press(`${mod}+KeyS`)
+      const dialog = page.getByRole('dialog', { name: 'Review before saving' })
+      await expect(dialog).toContainText('Finzytrack cannot tell whether this change was saved.')
+      await page.keyboard.press('Escape')
+      await settleChange(page, 'plan-plain-1', 'pending')
+      await page.keyboard.press(`${mod}+KeyS`)
+      await expect(dialog).toContainText('Your last save is still running.')
+      await checkA11y(page)
+      await settleChange(page, 'plan-plain-1', 'unknown')
+      await expect(dialog).toContainText('Check Activity before saving again.')
+      await expect(dialog).toContainText('Finzytrack cannot tell whether your last save went through.')
       await checkA11y(page)
     })
 })

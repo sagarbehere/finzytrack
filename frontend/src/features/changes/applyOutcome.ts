@@ -20,6 +20,10 @@
 //   server gives only after it found the plan never claimed (`PREVIEW_STALE`, `PLAN_EXPIRED`: let go unconfirmed). Any
 //   other refusal may come before the server looks at the plan (a workspace not open, a busy engine, the dispatcher's
 //   read), and `PLAN_UNKNOWN` is a plan the server no longer knows (a restart): Cannot tell, and the plan stays held.
+//   Its `Applied` answer `queued` or `pending` (`recheckOfAnswer`; fix round 2, owner 2026-12-08: "Wait and check
+//   again") says the first save still runs: the window waits and re-sends the same plan, never starts a new save beside
+//   it. A first apply never answers so for its own save (the window's apply waits for its job), so there it stays Cannot
+//   tell.
 import { AppError, type ErrorCode } from '../../api/errors'
 
 export type ApplyOutcome =
@@ -93,4 +97,23 @@ const RECHECK_STALE: ReadonlySet<ErrorCode> = new Set<ErrorCode>(['PREVIEW_STALE
 export function outcomeOfRecheck(thrown: unknown): ApplyOutcome {
   if (thrown instanceof AppError && RECHECK_STALE.has(thrown.code)) return { kind: 'stale', error: thrown }
   return { kind: 'unknown', changeId: null }
+}
+
+/** The first save of a re-sent held plan still runs (`queued` or `pending`): wait, then re-send the same plan. */
+export interface StillRunning {
+  readonly kind: 'running'
+  readonly changeId: string | null
+}
+
+/** A re-sent held plan's answer (`Applied`, read as data that may not be one): still running for `queued` or
+ * `pending`, else as `outcomeOfAnswer` reads it. */
+export function recheckOfAnswer(answer: unknown): ApplyOutcome | StillRunning {
+  if (typeof answer === 'object' && answer !== null) {
+    const { status } = answer as { status?: unknown }
+    if (status === 'queued' || status === 'pending') {
+      const outcome = outcomeOfAnswer(answer)
+      return { kind: 'running', changeId: outcome.kind === 'unknown' ? outcome.changeId : null }
+    }
+  }
+  return outcomeOfAnswer(answer)
 }

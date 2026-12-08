@@ -12,13 +12,23 @@
 //
 // **The hold** (owner, 2026-12-08: "Check again, same plan (Cleanest, Recommended)"): an apply that ends in Cannot tell
 // keeps its plan (`held`: the shown plan with its workspace, the acknowledgement it sent, the change id when known). The
-// next Save or Review… re-sends that plan first (`checking`, "Checking the last save…"): the server answers what that
-// plan already did and never writes twice (`app.workspaces.applies`: a repeat of the same plan id and hash answers its
-// change; a plan never claimed is applied once). A proven outcome is told and clears the hold (Saved, Not saved, stale);
-// only then can a new save start, with the next press. Still Cannot tell keeps the hold and opens the review of a new
-// plan with "Check Activity before saving again." and no direct save (`unsure`); a press of Save there is the person's
-// choice after that warning and clears the hold. The caller's `DISCARD` (its draft discarded) clears it too.
-import { assign, setup, transition as xTransition, type SnapshotFrom } from 'xstate'
+// next Save re-sends that plan first (`checking`, "Checking the last save…"): the server answers what that plan already
+// did and never writes twice (`app.workspaces.applies`: a repeat of the same plan id and hash answers its change; a plan
+// never claimed is applied once). A proven outcome is told and clears the hold (Saved, Not saved, stale); only then can a
+// new save start, with the next press. Still Cannot tell keeps the hold and opens the review of a new plan with "Check
+// Activity before saving again." and no direct save (`unsure`); a press of Save there is the person's choice after that
+// warning and clears the hold. The caller's `DISCARD` (its draft discarded) clears it too.
+//
+// **Fix round 2** (owner, 2026-12-08):
+// - "Wait and check again (Cleanest, Recommended)": a check answered "still saving" (`queued`, `pending`: the first save
+//   still runs; `STILL_SAVING`) is not Cannot tell. The dialog keeps "Checking the last save…" (`stillSaving`); after
+//   about a second (`wait`, then `WAITED`) the same plan is re-sent, until the server tells Saved, Not saved or stale, or
+//   truly cannot tell. Close keeps the hold (`checking` and `stillSaving` alike: the answer of a re-send in flight is
+//   dropped, and the next Save asks again).
+// - "Review… disabled while held (Cheapest, Cleanest)": while a plan is held only Save checks it; `REVIEW` does nothing.
+// - A caller that has left (`LEFT`; verifier round 2, test A): a check in flight is still told (a toast), and nothing new
+//   is proposed or re-sent: still running or still Cannot tell is told as Cannot tell.
+import { and, assign, not, setup, transition as xTransition, type SnapshotFrom } from 'xstate'
 
 import type { AppError } from '../../api/errors'
 import type { Proposal } from '../../api/schemas'
@@ -59,6 +69,10 @@ export interface ProposalContext {
   readonly held: Held | null
   /** The review warns that the held plan still cannot be told (Check Activity before saving again). */
   readonly unsure: boolean
+  /** checking: the server said the held plan's first save still runs (fix round 2). */
+  readonly running: boolean
+  /** The caller has left (its scope disposed): nothing new is proposed or re-sent. */
+  readonly left: boolean
 }
 
 export type ProposalEvent =
@@ -78,6 +92,12 @@ export type ProposalEvent =
   | { readonly type: 'CANCEL' }
   | { readonly type: 'PREVIEW_AGAIN' }
   | { readonly type: 'DISCARD' }
+  /** A re-sent held plan's first save still runs (`queued`, `pending`); the change's id when the answer names it. */
+  | { readonly type: 'STILL_SAVING'; readonly attempt: number; readonly changeId: string | null }
+  /** The wait after `STILL_SAVING` is over. */
+  | { readonly type: 'WAITED'; readonly attempt: number }
+  /** The caller has left. */
+  | { readonly type: 'LEFT' }
 
 /** The effects, as their params: what `useProposal` does for each. */
 export interface ProposeParams {
@@ -102,12 +122,17 @@ export interface SettledParams {
   readonly outcome: ApplyOutcome
   readonly shown: Shown
 }
+/** Wait about a second, then send `WAITED` with this attempt. */
+export interface WaitParams {
+  readonly attempt: number
+}
 
 export type ProposalEffect =
   | ({ readonly kind: 'propose' } & ProposeParams)
   | ({ readonly kind: 'apply' } & ApplyParams)
   | ({ readonly kind: 'saved' } & SavedParams)
   | ({ readonly kind: 'settled' } & SettledParams)
+  | ({ readonly kind: 'wait' } & WaitParams)
 
 const INITIAL: ProposalContext = {
   attempt: 0,
@@ -119,6 +144,8 @@ const INITIAL: ProposalContext = {
   changeId: null,
   held: null,
   unsure: false,
+  running: false,
+  left: false,
 }
 
 type Ev<T extends ProposalEvent['type']> = Extract<ProposalEvent, { type: T }>
@@ -181,6 +208,18 @@ const settledAnswer = {
   type: 'settled',
   params: ({ context, event }: Args) => ({ outcome: (event as Ev<'ANSWERED'>).outcome, shown: shownOf(context) }),
 } as const
+/** `settled` Cannot tell about the held plan (a caller that left while its first save still runs). */
+const settledHeldUnknown = {
+  type: 'settled',
+  params: ({ context }: Ctx) => ({
+    outcome: { kind: 'unknown' as const, changeId: heldOf(context).changeId },
+    shown: shownOf(context),
+  }),
+} as const
+const wait = {
+  type: 'wait',
+  params: ({ context }: Ctx) => ({ attempt: context.attempt }),
+} as const
 
 export const proposalMachine = setup({
   types: { context: {} as ProposalContext, events: {} as ProposalEvent },
@@ -190,6 +229,7 @@ export const proposalMachine = setup({
     apply: (...[, params]: [unknown, ApplyParams]) => params,
     saved: (...[, params]: [unknown, SavedParams]) => params,
     settled: (...[, params]: [unknown, SettledParams]) => params,
+    wait: (...[, params]: [unknown, WaitParams]) => params,
     // The context changes, named so each transition reads as a sentence (and the reference lists them).
     proposeSave: assign(({ context }) => ({
       ...context,
@@ -244,7 +284,15 @@ export const proposalMachine = setup({
       attempt: context.attempt + 1,
       shown: heldOf(context).shown,
       unsure: false,
+      running: false,
     })),
+    stillRunning: assign(({ context, event }) => {
+      const held = heldOf(context)
+      const changeId = (event as Ev<'STILL_SAVING'>).changeId ?? held.changeId
+      return { ...context, running: true, held: { ...held, changeId } }
+    }),
+    checkAgain: assign(({ context }) => ({ ...context, attempt: context.attempt + 1 })),
+    leave: assign(({ context }) => ({ ...context, left: true })),
     letGo: assign(({ context }) => ({ ...context, held: null })),
     keepProven: assign(({ context, event }) => ({
       ...context,
@@ -289,6 +337,9 @@ export const proposalMachine = setup({
     failedUnsure: ({ context, event }) =>
       event.type === 'PROPOSE_FAILED' && event.attempt === context.attempt && context.unsure,
     failedInDialog: ({ context, event }) => event.type === 'PROPOSE_FAILED' && event.attempt === context.attempt,
+    left: ({ context }) => context.left,
+    stillSaving: ({ context, event }) => event.type === 'STILL_SAVING' && event.attempt === context.attempt,
+    waited: ({ context, event }) => event.type === 'WAITED' && event.attempt === context.attempt,
     canRetry: ({ context }) => context.canRetry,
     answeredSaved: (args) => answerOf(args)?.kind === 'saved',
     answeredNotSaved: (args) => answerOf(args)?.kind === 'not-saved',
@@ -311,14 +362,8 @@ export const proposalMachine = setup({
           },
           { target: 'proposing', actions: ['proposeSave', propose] },
         ],
-        REVIEW: [
-          {
-            guard: 'held',
-            target: 'checking',
-            actions: ['startCheck', applyEffect((c) => heldOf(c).acknowledge, true)],
-          },
-          { target: 'proposing', actions: ['proposeReview', propose] },
-        ],
+        // while a plan is held only Save checks it (owner, 2026-12-08: "Review… disabled while held")
+        REVIEW: { guard: not('held'), target: 'proposing', actions: ['proposeReview', propose] },
         DISCARD: { guard: 'held', actions: 'letGo' },
       },
     },
@@ -361,14 +406,43 @@ export const proposalMachine = setup({
       },
     },
     checking: {
-      description: 'The held plan re-sent, the dialog open on it ("Checking the last save…"). Cancel does nothing.',
+      description:
+        'The held plan re-sent, the dialog open on it ("Checking the last save…"). Close keeps the hold (the answer ' +
+        'is dropped; the next Save asks again).',
       on: {
         ANSWERED: [
           { guard: 'answeredSaved', target: 'idle', actions: [savedEffect(true), 'letGo', 'clearShown'] },
           { guard: 'answeredNotSaved', target: 'notSaved', actions: ['keepProven', settled] },
           { guard: 'answeredStale', target: 'stale', actions: ['keepProven', settled] },
+          // the caller has left: Cannot tell is told, nothing new is proposed
+          { guard: and(['answeredUnknown', 'left']), target: 'idle', actions: [settledAnswer, 'close'] },
           { guard: 'answeredUnknown', target: 'proposing', actions: ['stillUnsure', propose] },
         ],
+        STILL_SAVING: [
+          {
+            guard: and(['stillSaving', 'left']),
+            target: 'idle',
+            actions: ['stillRunning', settledHeldUnknown, 'close'],
+          },
+          { guard: 'stillSaving', target: 'stillSaving', actions: ['stillRunning', wait] },
+        ],
+        CANCEL: { target: 'idle', actions: 'close' },
+        LEFT: { actions: 'leave' },
+      },
+    },
+    stillSaving: {
+      description:
+        'The server said the held plan\'s first save still runs: "Checking the last save…" stays, and the same plan ' +
+        'is re-sent after about a second. Close keeps the hold.',
+      on: {
+        WAITED: {
+          guard: 'waited',
+          target: 'checking',
+          actions: ['checkAgain', applyEffect((c) => heldOf(c).acknowledge, true)],
+        },
+        CANCEL: { target: 'idle', actions: 'close' },
+        // the caller has left: no more re-sends; Cannot tell, with the change's id
+        LEFT: { target: 'idle', actions: ['leave', settledHeldUnknown, 'close'] },
       },
     },
     notSaved: {
@@ -397,7 +471,7 @@ export const proposalMachine = setup({
 
 export type ProposalSnapshot = SnapshotFrom<typeof proposalMachine>
 export type ProposalStateName =
-  'idle' | 'proposing' | 'reviewing' | 'applying' | 'checking' | 'notSaved' | 'stale' | 'unknown'
+  'idle' | 'proposing' | 'reviewing' | 'applying' | 'checking' | 'stillSaving' | 'notSaved' | 'stale' | 'unknown'
 
 /** One step, pure: the next snapshot and the effects to perform, in order (an ignored event: the same snapshot, none). */
 export function step(
@@ -406,7 +480,7 @@ export function step(
 ): { snapshot: ProposalSnapshot; effects: ProposalEffect[] } {
   const [next, actions] = xTransition(proposalMachine, snapshot, event)
   const effects = actions
-    .filter((a) => ['propose', 'apply', 'saved', 'settled'].includes(a.type))
+    .filter((a) => ['propose', 'apply', 'saved', 'settled', 'wait'].includes(a.type))
     .map((a) => ({ kind: a.type, ...(a.params as object) }) as ProposalEffect)
   return { snapshot: next, effects }
 }
@@ -418,7 +492,9 @@ export type ProposalView =
   | { readonly tag: 'proposing'; readonly shown: Shown | null; readonly unsure: Held | null }
   | { readonly tag: 'reviewing'; readonly shown: Shown; readonly unsure: Held | null }
   | { readonly tag: 'applying'; readonly shown: Shown; readonly dialog: boolean }
-  | { readonly tag: 'checking'; readonly shown: Shown }
+  /** The held plan re-sent (`checking`), or waiting to be re-sent while its first save still runs (`stillSaving`:
+   * `running`). */
+  | { readonly tag: 'checking'; readonly shown: Shown; readonly running: boolean }
   | { readonly tag: 'notSaved'; readonly shown: Shown; readonly error: AppError | null; readonly canRetry: boolean }
   | { readonly tag: 'stale'; readonly shown: Shown; readonly error: AppError }
   | { readonly tag: 'unknown'; readonly shown: Shown; readonly changeId: string | null }
@@ -436,7 +512,8 @@ export function viewOf(snapshot: ProposalSnapshot): ProposalView {
     case 'applying':
       return { tag: 'applying', shown: shownOf(c), dialog: c.dialog }
     case 'checking':
-      return { tag: 'checking', shown: shownOf(c) }
+    case 'stillSaving':
+      return { tag: 'checking', shown: shownOf(c), running: c.running }
     case 'notSaved':
       return {
         tag: 'notSaved',

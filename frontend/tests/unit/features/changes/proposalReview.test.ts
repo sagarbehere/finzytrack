@@ -4,7 +4,8 @@
 // Must not pass: a direct save of a plan that breaks a balance, adds an error or changes rows not on screen; ⌘S or Enter
 // saving inside the dialog; Esc ending a save in flight; "Not saved" for an outcome not known; "Saved" for anything but
 // `applied`; a refusal's warning keys sent on a direct save, or not sent on a press; an outcome lost when the caller
-// leaves while saving.
+// leaves while saving. Fix round 2 (owner, 2026-12-08): a check answered "still saving" lets a new save start; Review…
+// re-sends a held plan; a caller that left during a check is asked to propose, or not told the outcome.
 import { flushPromises, mount, type VueWrapper } from '@vue/test-utils'
 import { afterAll, afterEach, beforeAll, describe, expect, it } from 'vitest'
 import { defineComponent, h, nextTick, ref, type App, type Ref } from 'vue'
@@ -198,6 +199,11 @@ const key = async (init: KeyboardEventInit) => {
 }
 const button = (name: RegExp) =>
   [...(dialog()?.querySelectorAll('button') ?? [])].find((b) => name.test(b.textContent.replace(/\s+/g, ' ').trim()))
+/** A button of the dialog's footer by its words (the dialog's own × is also named "Close"). */
+const footerButton = (name: RegExp) =>
+  [...(dialog()?.querySelectorAll<HTMLButtonElement>('[data-slot="dialog-footer"] button') ?? [])].find((b) =>
+    name.test(b.textContent.replace(/\s+/g, ' ').trim()),
+  )
 const applies = (s: ProposalServer) => s.requests.filter((r) => r.path === 'changes.apply')
 const toasts = () => toastEntries.value.map((t) => [t.title, t.body ?? ''].join(' ').trim())
 
@@ -527,12 +533,10 @@ describe('[INV-22] [CAP-TXN-SAVE] the hold: after Cannot tell, the next Save che
     server.hold()
     document.getElementById('save')?.click()
     await settle()
-    // the dialog shows the held plan while it is checked; nothing can be pressed but nothing either ends it
+    // the dialog shows the held plan while it is checked; Save is not offered, and Close keeps the hold (fix round 2)
     expect(dialogText()).toContain('Checking the last save…')
     expect(button(/^Save/)).toBeUndefined()
-    expect(button(/^Cancel$/)?.disabled).toBe(true)
-    await key({ key: 'Escape' })
-    expect(dialog()).not.toBeNull()
+    expect(footerButton(/^Close$/)?.disabled).toBe(false)
     server.release()
     await settle()
     // the same plan, the same (empty) acknowledgement; no new propose
@@ -590,7 +594,7 @@ describe('[INV-22] [CAP-TXN-SAVE] the hold: after Cannot tell, the next Save che
     await press('save')
     // the server's repeat answered `unknown`: the hold stays; the new plan (needing no look) is only reviewed
     const t = dialogText()
-    expect(t).toContain('Finzytrack cannot tell whether your last save was saved.')
+    expect(t).toContain('Finzytrack cannot tell whether your last save went through.')
     expect(t).toContain('Check Activity before saving again.')
     const link = [...(dialog()?.querySelectorAll('a') ?? [])].find((a) => a.textContent.trim() === 'Open in Activity')
     expect(link?.getAttribute('href')).toBe(`/w/${WS}/activity/change-1`)
@@ -823,5 +827,191 @@ describe('[INV-22] [INV-13] fix round 1: the workspace, unreadable answers, keys
     } finally {
       window.removeEventListener('keydown', pageKey)
     }
+  })
+})
+
+describe('[INV-22] [CAP-TXN-SAVE] fix round 2: still saving, Review… while held, a caller that left (owner, 2026-12-08)', () => {
+  const close = async () => {
+    footerButton(/^Close$/)?.click()
+    await settle()
+    expect(dialog()).toBeNull()
+  }
+  /** A little more than the check's wait between two re-sends (about a second). */
+  const aSecond = async () => {
+    await new Promise((r) => setTimeout(r, 1150))
+    await settle()
+  }
+  const proposes = (s: ProposalServer) => s.requests.filter((r) => r.path === 'transactions.add').length
+  /** A save whose answer cannot be told (the server holds its change `unknown`), then Close: the plan is held. */
+  const heldPlan = async () => {
+    const m = await open()
+    m.server.apply({ error: 'CHANGE_OUTCOME_UNKNOWN' })
+    await press('save')
+    await close()
+    return m
+  }
+
+  // must-not-pass: "still saving" taken as Cannot tell, so one press saves the same draft again while the first save
+  // still runs: two writes (verifier round 2, tests B and C)
+  it.each(['pending', 'queued'] as const)(
+    'the check is answered %s: "Checking the last save…" stays, the same plan is re-sent until Saved, one write',
+    async (status) => {
+      const { server, heard } = await heldPlan()
+      server.settle('plan-plain-1', status)
+      await press('save')
+      expect(dialogText()).toContain('Checking the last save…')
+      expect(dialogText()).toContain('Your last save is still running.')
+      expect(dialogText()).not.toContain('Check Activity before saving again.')
+      expect(button(/^Save/)).toBeUndefined()
+      // ⌘↵, Save and Review… start nothing new
+      await key({ key: 'Enter', metaKey: true })
+      await press('save')
+      await press('review')
+      await aSecond()
+      await aSecond()
+      expect(proposes(server)).toBe(1)
+      const sent = applies(server)
+      expect(sent.length).toBeGreaterThanOrEqual(4)
+      for (const r of sent) expect(r.body).toEqual(sent[0]?.body)
+      expect(dialogText()).toContain('Your last save is still running.')
+      // the first save ends: the next re-send tells it
+      server.settle('plan-plain-1', 'applied')
+      await aSecond()
+      expect(dialog()).toBeNull()
+      expect(toasts()).toEqual(['Saved 1 transaction. This was your last save. Save again for any newer edits.'])
+      expect(server.writes).toBe(1)
+      expect(heard.map(([o]) => o.kind)).toEqual(['unknown', 'saved'])
+      // the hold is gone: re-sending stops, the next Save proposes anew
+      const after = applies(server).length
+      await aSecond()
+      expect(applies(server)).toHaveLength(after)
+      await press('save')
+      expect(proposes(server)).toBe(2)
+    },
+  )
+
+  it('still saving, then the first save is proven not saved: "Not saved.", the hold gone', async () => {
+    const { server } = await heldPlan()
+    server.settle('plan-plain-1', 'pending')
+    await press('save')
+    server.settle('plan-plain-1', 'not_applied')
+    await aSecond()
+    expect(dialogText()).toContain('Not saved.')
+    expect(server.writes).toBe(0)
+  })
+
+  it('still saving, then the server cannot tell: the review of a new plan warns, as before', async () => {
+    const { server } = await heldPlan()
+    server.settle('plan-plain-1', 'pending')
+    await press('save')
+    server.settle('plan-plain-1', 'unknown')
+    await aSecond()
+    expect(dialogText()).toContain('Check Activity before saving again.')
+    expect(server.writes).toBe(0)
+  })
+
+  it('Close while it still runs keeps the hold: the re-sending stops, and the next Save checks the same plan', async () => {
+    const { server } = await heldPlan()
+    server.settle('plan-plain-1', 'pending')
+    await press('save')
+    expect(footerButton(/^Close$/)?.disabled).toBe(false)
+    await key({ key: 'Escape' })
+    expect(dialog()).toBeNull()
+    const n = applies(server).length
+    await aSecond()
+    expect(applies(server)).toHaveLength(n)
+    server.settle('plan-plain-1', 'applied')
+    await press('save')
+    expect(applies(server)).toHaveLength(n + 1)
+    expect(applies(server).at(-1)?.body).toEqual(applies(server)[0]?.body)
+    expect(toasts()).toEqual(['Saved 1 transaction. This was your last save. Save again for any newer edits.'])
+    expect(proposes(server)).toBe(1)
+  })
+
+  // must-not-pass: a press of Review… saves the held plan (verifier round 2, test E)
+  it('Review… does nothing while a plan is held (the flow says so: held); Save checks it', async () => {
+    const { server, flow } = await open()
+    server.apply({ network: true })
+    await press('save')
+    await close()
+    expect(flow.held.value).toBe(true)
+    await press('review')
+    expect(dialog()).toBeNull()
+    expect(applies(server)).toHaveLength(1)
+    expect(server.writes).toBe(0)
+    await press('save')
+    expect(server.writes).toBe(1)
+    expect(flow.held.value).toBe(false)
+    // with no hold, Review… opens the review again
+    await press('review')
+    expect(dialog()).not.toBeNull()
+  })
+
+  // must-not-pass: the departed caller's propose() is called after it left, and the outcome is told nowhere (test A)
+  it('left during the check, which still cannot tell: a Cannot tell toast, and no propose after leaving', async () => {
+    const { w, server } = await heldPlan()
+    dismissAllToasts()
+    server.hold()
+    document.getElementById('save')?.click()
+    await settle()
+    expect(dialogText()).toContain('Checking the last save')
+    w.unmount()
+    mounted.splice(mounted.indexOf(w), 1)
+    server.release()
+    await settle()
+    expect(proposes(server)).toBe(1)
+    expect(toasts()).toEqual(['Finzytrack cannot tell whether this change was saved. Open Activity to check it.'])
+  })
+
+  it('left while the first save still runs: the re-sending stops, a Cannot tell toast', async () => {
+    const { w, server } = await heldPlan()
+    dismissAllToasts()
+    server.settle('plan-plain-1', 'pending')
+    await press('save')
+    w.unmount()
+    mounted.splice(mounted.indexOf(w), 1)
+    await settle()
+    const n = applies(server).length
+    await aSecond()
+    expect(applies(server)).toHaveLength(n)
+    expect(proposes(server)).toBe(1)
+    expect(toasts()).toEqual(['Finzytrack cannot tell whether this change was saved. Open Activity to check it.'])
+  })
+
+  // A mutant killer (the verifier's N8: the check not counted as a call in flight); it passes on d6f47d70 (test G).
+  it('left during the check, which proves Saved: the saved toast is still told', async () => {
+    const { w, server } = await open()
+    server.apply({ network: true, saved: true })
+    await press('save')
+    await close()
+    dismissAllToasts()
+    server.hold()
+    document.getElementById('save')?.click()
+    await settle()
+    w.unmount()
+    mounted.splice(mounted.indexOf(w), 1)
+    server.release()
+    await settle()
+    expect(toasts()).toEqual(['Saved 1 transaction. This was your last save. Save again for any newer edits.'])
+  })
+
+  // A mutant killer (the verifier's N15: the workspace read when the plan arrives); it passes on d6f47d70 (test F).
+  it('the workspace moves while the propose runs: the apply goes to the workspace the propose started in', async () => {
+    const urls: string[] = []
+    const ws = ref(WS)
+    const wrap = (f: typeof globalThis.fetch) =>
+      (async (input: Request) => {
+        urls.push(new URL(input.url).pathname)
+        return f(input)
+      }) as unknown as typeof globalThis.fetch
+    const { server } = await open(undefined, { ws, wrap })
+    server.propose({ proposal: breaking() })
+    document.getElementById('save')?.click()
+    ws.value = 'cccccccccccccccc'
+    await settle()
+    await key({ key: 'Enter', metaKey: true })
+    const sent = urls.filter((u) => u.endsWith('/changes.apply'))
+    expect(sent).toHaveLength(1)
+    expect(sent[0]).toContain(`/w/${WS}/`)
   })
 })
