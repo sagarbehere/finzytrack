@@ -11,7 +11,8 @@
 // - vue-sonner never times a toast (each lasts forever there; ours closes it). It keeps every id it was ever given in
 //   a module history it never trims, so ids are reused: an id handed over is busy until the host sees vue-sonner's
 //   item for it leave the page (vue-sonner adds a toast a tick later and removes a closed one a few frames and an
-//   animation later; an id reused before that merges into the old item and never shows: S0198 verifier V2). A new
+//   animation later; an id reused before that merges into the old item and never shows: S0198 verifier V2), and two
+//   frames more, since the leaving item dismisses its id once more as it unmounts (S0270). A new
 //   id is made only when none is free, so the history holds at most the most toasts drawn or leaving at once.
 // - The bell (S0207, CAP-NOTIFY-PANEL): every toast is handed once to the one recorder (`setToastRecorder`, the
 //   shell's), which makes its bell entry; a repeat of a toast on screen names the record it had, so the bell updates
@@ -330,10 +331,20 @@ export function setToastHostKeys(keys: HostKeys | null): void {
   // or the gallery's end, or a rare take-over), and new ids are made instead.
 }
 
-/** The host saw vue-sonner's item with this id leave the page: the id may be reused. */
+/** The host saw vue-sonner's item with this id leave the page: the id may be reused once the item's last dismiss has
+ * landed. vue-sonner's item, as it unmounts, dismisses its id once more (`onBeforeUnmount` emits `removeToast`, whose
+ * `ToastState.dismiss` publishes a frame later, and the toaster marks the id deleted a frame after that); a toast that
+ * took the id in between was closed by it and never seen (S0270: the gallery's repeat flow, WebKit on a slow runner).
+ * That dismiss was asked before the item left the page, so its frames run before ours: the id is free after two. While
+ * frames do not run (a hidden tab) the id stays busy and new ids are made, as many as toasts shown meanwhile. */
 export function releaseToastId(id: string): void {
   const slot = slots.find((s) => slotId(s) === id)
-  if (slot !== undefined) busy.delete(slot)
+  if (slot === undefined) return
+  requestAnimationFrame(() => {
+    requestAnimationFrame(() => {
+      busy.delete(slot)
+    })
+  })
 }
 
 /** ⌥T / Alt+T: focus moves to the newest toast; false when there is none (or no host). */
