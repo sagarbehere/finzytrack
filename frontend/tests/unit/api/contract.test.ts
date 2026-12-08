@@ -82,6 +82,15 @@ describe('[S0046] the generated API types', () => {
       | 'TRAIL_RECORD_UNREADABLE' // S0240 round 2: a change record could not be read, so nothing was saved
       | 'TRAIL_RECORDS_DAMAGED' // S0240 round 3: a damaged change record refuses the activity list
       | 'TRAIL_SET_ASIDE_FAILED' // S0240 round 3: the set-aside could not move every damaged record
+      | 'CHANGE_NOT_APPLIED' // S0267: changes.propose_undo's refusals (shared-layer §3.3)
+      | 'CHANGE_NOT_SETTLED'
+      | 'CHANGE_RECORDED_BY_NEWER'
+      | 'CHANGE_IS_AN_UNDO'
+      | 'CHANGE_ALREADY_UNDONE'
+      | 'CHANGE_TOUCHED_LATER'
+      | 'CHANGE_TOUCHED_LATER_UNDONE'
+      | 'CHANGE_CHANGED_OUTSIDE'
+      | 'UNDO_ORDER_UNKNOWN'
       | 'PLAN_EXPIRED'
       | 'PLAN_ALREADY_CONFIRMED'
       | 'PLAN_UNKNOWN'
