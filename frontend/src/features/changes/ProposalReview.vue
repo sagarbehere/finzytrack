@@ -13,9 +13,13 @@
 // - **Not saved**: the registry's reason and next step, "Your ledger files are safe." when the server says `data_safe`;
 //   Save stays only when the refusal may pass (`retryable`), else it is disabled and the reason stands under it;
 // - **Cannot tell**: "Finzytrack cannot tell whether this change was saved." with Open in Activity, and no Save (a retry
-//   could save it twice). Never "Not saved" for an outcome not known (INV-22).
-// After an answer, focus moves to the state's next step (Preview again, Save, Open in Activity), since the button that
-// had it is disabled; after Preview again, back to the table. Every ledger text is drawn as text (INV-09).
+//   could save it twice). Never "Not saved" for an outcome not known (INV-22). The plan is held: the next Save opens
+//   the dialog on it with "Checking the last save…" (busy, like Saving…), then tells Saved, Not saved or stale; when the
+//   server still cannot tell, the review of the new plan opens with "Check Activity before saving again." and Open in
+//   Activity, and saves only on a press (owner, 2026-12-08).
+// After an answer, focus moves to the state's next step (Preview again, Open in Activity), since the button that had it
+// is disabled; after Preview again, and after a refusal that may pass, to the table, so a reflex Enter never saves (fix
+// round 1, verifier V6). Every ledger text is drawn as text (INV-09).
 import { computed, nextTick, onBeforeUnmount, onMounted, useId, useTemplateRef, watch } from 'vue'
 
 import ChangeView from '../../components/app/change/ChangeView.vue'
@@ -23,7 +27,9 @@ import DialogShell from '../../components/app/DialogShell.vue'
 import { Button } from '../../components/ui/button'
 import {
   CANNOT_TELL,
+  CHECK_ACTIVITY,
   FILES_SAFE,
+  LAST_CANNOT_TELL,
   notSavedReason,
   reasonLine,
   saveKey,
@@ -32,7 +38,7 @@ import {
   staleLine,
   warningCount,
 } from './reviewWords'
-import type { ProposalFlow } from './useProposal'
+import { activityLink, type ProposalFlow } from './useProposal'
 
 const props = defineProps<{ flow: ProposalFlow }>()
 
@@ -41,8 +47,12 @@ const open = computed(() => props.flow.open.value)
 const shown = computed(() => (state.value.tag === 'idle' ? null : state.value.shown))
 const change = computed(() => (shown.value === null ? null : shownOfProposal(shown.value.proposal)))
 const reasons = computed(() => (shown.value?.reasons ?? []).map(reasonLine))
-/** A save in flight: Esc, Cancel and an outside click do nothing (Preview again may be cancelled). */
-const busy = computed(() => state.value.tag === 'applying')
+/** A save or a check in flight: Esc, Cancel and an outside click do nothing (Preview again may be cancelled). */
+const busy = computed(() => state.value.tag === 'applying' || state.value.tag === 'checking')
+/** The held plan a review warns about (its last save cannot be told). */
+const unsure = computed(() =>
+  state.value.tag === 'proposing' || state.value.tag === 'reviewing' ? state.value.unsure : null,
+)
 const warnings = computed(() => (shown.value === null ? 0 : warningCount(shown.value.proposal)))
 const key = computed(() => saveKey(props.flow.apple))
 
@@ -50,8 +60,12 @@ const key = computed(() => saveKey(props.flow.apple))
 const outcome = computed((): { title: string; lines: string[] } | null => {
   const s = state.value
   switch (s.tag) {
+    case 'checking':
+      return { title: 'Checking the last save…', lines: [] }
     case 'proposing':
-      return s.shown === null ? null : { title: 'Previewing again…', lines: [] }
+    case 'reviewing':
+      if (s.unsure !== null) return { title: LAST_CANNOT_TELL, lines: [CHECK_ACTIVITY] }
+      return s.tag === 'proposing' && s.shown !== null ? { title: 'Previewing again…', lines: [] } : null
     case 'stale':
       return { title: staleLine(s.error), lines: [s.error.nextStep] }
     case 'notSaved':
@@ -64,14 +78,19 @@ const outcome = computed((): { title: string; lines: string[] } | null => {
         ],
       }
     case 'unknown':
-      return { title: CANNOT_TELL, lines: ['Open Activity to check whether it was saved before you try again.'] }
+      return {
+        title: CANNOT_TELL,
+        lines: ['Open Activity to check whether it was saved. Your next save checks it first.'],
+      }
     default:
       return null
   }
 })
-const unknownLink = computed(() =>
-  state.value.tag === 'unknown' ? props.flow.activityLink(state.value.changeId) : null,
-)
+const unknownLink = computed(() => {
+  const s = state.value
+  if (s.tag === 'unknown') return activityLink(s.shown.ws, s.changeId)
+  return unsure.value === null ? null : activityLink(unsure.value.shown.ws, unsure.value.changeId)
+})
 const offersSave = computed(() => ['reviewing', 'applying', 'notSaved', 'proposing'].includes(state.value.tag))
 const canSave = computed(
   () => state.value.tag === 'reviewing' || (state.value.tag === 'notSaved' && state.value.canRetry),
@@ -82,7 +101,9 @@ const view = useTemplateRef<{ focusTarget: () => HTMLElement | null }>('view')
 const footer = useTemplateRef<HTMLElement>('footer')
 const nextId = `${useId()}-next`
 const nextStep = () => footer.value?.querySelector<HTMLElement>(`[id="${nextId}"]`) ?? null
-/** Where focus goes: the table while the plan is reviewed, else the state's next step. */
+/** Where focus goes: the table while the plan is reviewed, else the state's next step (Preview again, Open in
+ * Activity), else the table. Save is never a next step, so a refusal that may pass, which has none, puts focus on the
+ * table: a reflex Enter never saves (fix round 1, verifier V6). */
 const startFocus = () =>
   state.value.tag === 'reviewing' || state.value.tag === 'proposing'
     ? (view.value?.focusTarget() ?? null)
@@ -97,7 +118,7 @@ function onOpen(value: boolean): void {
 watch(
   () => [state.value.tag, open.value] as const,
   async ([tag, now], [, was]) => {
-    if (!now || !was || tag === 'applying') return
+    if (!now || !was || tag === 'applying' || tag === 'checking') return
     await nextTick()
     startFocus()?.focus()
   },
@@ -115,7 +136,8 @@ function onKey(e: KeyboardEvent): void {
   } else if (e.key === 'Enter') {
     e.preventDefault()
     e.stopPropagation()
-    props.flow.confirm()
+    // a held key repeats: only a fresh press saves (fix round 1, red team RT-4)
+    if (!e.repeat) props.flow.confirm()
   }
 }
 onMounted(() => {
@@ -176,12 +198,7 @@ onBeforeUnmount(() => {
           >
             Preview again
           </Button>
-          <Button
-            v-if="offersSave"
-            :id="canSave && state.tag === 'notSaved' ? nextId : undefined"
-            :disabled="!canSave"
-            @click="props.flow.confirm()"
-          >
+          <Button v-if="offersSave" :disabled="!canSave" @click="props.flow.confirm()">
             <template v-if="state.tag === 'applying'">Saving…</template>
             <template v-else>
               {{ saveLabel(warnings) }} <span class="text-xs opacity-80">{{ key }}</span>

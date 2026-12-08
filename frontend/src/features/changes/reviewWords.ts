@@ -6,7 +6,7 @@ import type { AppError } from '../../api/errors'
 import type { Proposal } from '../../api/schemas'
 import type { OldField, ShownChange, ShownEntry, ShownOld } from '../../components/app/change/types'
 import { formatCount } from '../../domain/format'
-import type { ReviewReason } from './decideSave'
+import { otherErrors, warningsOf, type ReviewReason } from './decideSave'
 
 const plural = (n: number, one: string, other: string) => `${formatCount(n)} ${n === 1 ? one : other}`
 
@@ -31,10 +31,11 @@ export function reasonLine(r: ReviewReason): string {
   }
 }
 
-/** How many warnings one press accepts: each new ledger error and each broken balance once (a broken balance is also
- * one of the new errors, under the same key). */
-export function warningCount(p: Pick<Proposal, 'new_errors' | 'breaks_reconciled'>): number {
-  return new Set([...p.new_errors.map((e) => e.key), ...p.breaks_reconciled.map((b) => b.key)]).size
+/** How many warnings one press accepts: each broken balance and each other new ledger error once (`warningsOf`, the
+ * count the why-lines and ChangeView say too). */
+export function warningCount(p: Pick<Proposal, 'ack_required' | 'new_errors' | 'breaks_reconciled'>): number {
+  const w = warningsOf(p)
+  return w.breaks + w.errors
 }
 
 /** The primary button's words, before its key: "Save" or "Save with 2 warnings". */
@@ -55,10 +56,16 @@ export function savedToast(p: Pick<Proposal, 'entries' | 'summary'>): { title: s
 const NOTHING_SAVED = 'Nothing was saved.'
 export const CANNOT_TELL = 'Finzytrack cannot tell whether this change was saved.'
 export const FILES_SAFE = 'Your ledger files are safe.'
+/** The review after a check that still could not tell (owner, 2026-12-08). */
+export const LAST_CANNOT_TELL = 'Finzytrack cannot tell whether your last save was saved.'
+export const CHECK_ACTIVITY = 'Check Activity before saving again.'
 
-/** The stale state's sentence: why the plan no longer holds (the cause best effort), then the outcome. */
+/** The stale state's sentence: why the plan no longer holds (the cause best effort), then the outcome. `PLAN_UNKNOWN`
+ * says no outcome (fix round 1, red team RT-5): the server does not know the plan, and its registry words say an earlier
+ * confirm may have saved it, so the line under it (its next step) asks to check the ledger first. */
 export function staleLine(error: AppError): string {
-  const gone = error.code === 'PLAN_EXPIRED' || error.code === 'PLAN_UNKNOWN'
+  if (error.code === 'PLAN_UNKNOWN') return 'This preview is no longer available.'
+  const gone = error.code === 'PLAN_EXPIRED'
   return `${gone ? 'This preview is no longer available.' : 'The ledger changed since this preview.'} ${NOTHING_SAVED}`
 }
 
@@ -95,13 +102,15 @@ function oldOf(old: ProposalEntry['old']): ShownOld | null {
 
 const entryOf = (e: ProposalEntry): ShownEntry => ({ ...e, old: oldOf(e.old) })
 
-/** The proposal as ChangeView draws it (its `ShownChange`): the new errors are the warnings to accept; the broken
- * balances carry no `sense` yet, so the strip shows the facts (BL-0470). */
+/** The proposal as ChangeView draws it (its `ShownChange`): the broken balances in the strip (they carry no `sense` yet,
+ * so the strip shows the facts, BL-0470), and under it the other new errors, so a broken balance's own error is not
+ * counted twice (fix round 1, verifier V1: one count on the whole dialog, `warningsOf`). */
 export function shownOfProposal(p: Proposal): ShownChange {
+  const others = otherErrors(p)
   return {
     breaks_reconciled: p.breaks_reconciled.map((b) => ({ ...b, sense: null })),
-    acknowledged_error_keys: p.new_errors.map((e) => e.key),
-    acknowledged_errors: p.new_errors,
+    acknowledged_error_keys: others.map((e) => e.key),
+    acknowledged_errors: others,
     net_effect: p.net_effect,
     entries: p.entries === null ? null : p.entries.map(entryOf),
     entries_total: null,

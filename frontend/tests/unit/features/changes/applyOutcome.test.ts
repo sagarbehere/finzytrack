@@ -5,7 +5,9 @@
 // Built from the contract: every code `changes.apply` declares (contracts/operations.json) is classified here by name,
 // and every other code, and every client code, is "Cannot tell".
 // Must not pass: "Saved" for `unknown`, `queued` or `pending`; "Not saved" for `CHANGE_OUTCOME_UNKNOWN`, `INTERNAL`, an
-// unfinished `WRITES_PAUSED`, a lost connection, an unreadable answer, or a code the window does not know.
+// unfinished `WRITES_PAUSED`, a lost connection, an unreadable answer, or a code the window does not know. Fix round 1:
+// "Saved" for a 200 whose data is not an `Applied` (red team RT-3); for a held plan re-sent (owner, 2026-12-08), "Not
+// saved" for any refusal that may come before the server looks at the plan, or for `PLAN_UNKNOWN`.
 import { readFileSync } from 'node:fs'
 import { resolve } from 'node:path'
 
@@ -13,7 +15,7 @@ import { describe, expect, it } from 'vitest'
 
 import { AppError, clientError, type ClientErrorCode, type ErrorCode } from '../../../../src/api/errors'
 import { serverErrorClasses } from '../../../../src/api/generated/errors.gen'
-import { outcomeOfAnswer, outcomeOfError } from '../../../../src/features/changes/applyOutcome'
+import { outcomeOfAnswer, outcomeOfError, outcomeOfRecheck } from '../../../../src/features/changes/applyOutcome'
 
 const serverError = (code: ErrorCode, details: unknown = null, retryable = false): AppError =>
   new AppError({
@@ -136,5 +138,61 @@ describe('[CAP-TXN-SAVE] [INV-22] an apply’s answer', () => {
 
   it('a thrown value that is not an AppError is Cannot tell', () => {
     expect(outcomeOfError(new Error('boom'))).toEqual({ kind: 'unknown', changeId: null })
+  })
+})
+
+describe('[INV-22] an answer that is not an Applied (fix round 1, red team RT-3)', () => {
+  // must-not-pass: "Saved" or "Not saved" for an answer the window cannot read
+  it.each([
+    ['null', null],
+    ['a string', 'applied'],
+    ['no status', { change_id: 'c1' }],
+    ['a status it does not know', { change_id: 'c1', status: 'done' }],
+    ['applied with no change id', { status: 'applied' }],
+    ['applied with an empty change id', { status: 'applied', change_id: '' }],
+    ['applied with a change id that is not text', { status: 'applied', change_id: 7 }],
+  ])('%s is Cannot tell', (_name, data) => {
+    expect(outcomeOfAnswer(data).kind).toBe('unknown')
+  })
+})
+
+/** What a re-sent held plan's refusal proves (owner, 2026-12-08; `applyOutcome.ts`): only the plan codes the server
+ * answers after it found the plan never claimed. */
+const RECHECK: Record<string, 'stale' | 'unknown'> = Object.fromEntries(
+  Object.keys(EXPECTED).map((code) => [
+    code,
+    code === 'PREVIEW_STALE' || code === 'PLAN_EXPIRED' ? 'stale' : 'unknown',
+  ]),
+)
+
+describe('[INV-22] a held plan re-sent (owner, 2026-12-08: "Check again, same plan")', () => {
+  it('every code changes.apply declares: stale only for PREVIEW_STALE and PLAN_EXPIRED, else Cannot tell', () => {
+    for (const code of declared()) {
+      const o = outcomeOfRecheck(serverError(code as ErrorCode))
+      expect([code, o.kind]).toEqual([code, RECHECK[code]])
+    }
+  })
+
+  // must-not-pass: a refusal that may come before the server looks at the plan told "Not saved" about the earlier save
+  it.each([
+    'WORKSPACE_NOT_OPEN',
+    'ENGINE_QUEUE_FULL',
+    'MIRROR_UNAVAILABLE',
+    'PLAN_UNKNOWN',
+    'TRAIL_UNAVAILABLE',
+  ] as const)('%s is Cannot tell', (code) => {
+    expect(outcomeOfRecheck(serverError(code))).toEqual({ kind: 'unknown', changeId: null })
+  })
+
+  it('every client code and every other thrown value is Cannot tell', () => {
+    for (const code of ['CLIENT_NETWORK', 'CLIENT_DECODE', 'CLIENT_ABORTED'] as ClientErrorCode[])
+      expect(outcomeOfRecheck(clientError(code)).kind).toBe('unknown')
+    expect(outcomeOfRecheck(new Error('boom')).kind).toBe('unknown')
+    expect(outcomeOfRecheck(serverError('WRITES_PAUSED', { reason: 'earlier_unfinished' })).kind).toBe('unknown')
+  })
+
+  it('a stale answer keeps its error', () => {
+    const e = serverError('PLAN_EXPIRED')
+    expect(outcomeOfRecheck(e)).toEqual({ kind: 'stale', error: e })
   })
 })

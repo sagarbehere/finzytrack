@@ -11,9 +11,16 @@
 //   The stale codes are Not saved too, and a fresh preview cures them ("Preview again").
 // - Everything else is Cannot tell: `CHANGE_OUTCOME_UNKNOWN`; `INTERNAL` (a job that raised after its pending record is
 //   `unknown` in the trail); every client code (a lost connection, an answer that cannot be read: the save may have
-//   run); a code not listed here, so a code added to the operation later fails closed until it is classified.
+//   run); a code not listed here, so a code added to the operation later fails closed until it is classified. An answer
+//   that is not an `Applied` (fix round 1, red team RT-3: a body the window cannot read, a status it does not know) is
+//   Cannot tell too.
+// - **A held plan re-sent** (`outcomeOfRecheck`; owner, 2026-12-08, "Check again, same plan"): its answer proves what the
+//   earlier apply did only when it is about the plan itself: an `Applied` (the server's repeat answers the change the
+//   plan made, `app.workspaces.applies._repeat`; or the plan, never claimed, is applied now, once), or a refusal the
+//   server gives only after it found the plan never claimed (`PREVIEW_STALE`, `PLAN_EXPIRED`: let go unconfirmed). Any
+//   other refusal may come before the server looks at the plan (a workspace not open, a busy engine, the dispatcher's
+//   read), and `PLAN_UNKNOWN` is a plan the server no longer knows (a restart): Cannot tell, and the plan stays held.
 import { AppError, type ErrorCode } from '../../api/errors'
-import type { Applied } from '../../api/schemas'
 
 export type ApplyOutcome =
   | { readonly kind: 'saved'; readonly changeId: string }
@@ -52,15 +59,14 @@ const STALE: ReadonlySet<ErrorCode> = new Set<ErrorCode>([
   'LEDGER_EXTERNALLY_CHANGED',
 ])
 
-export function outcomeOfAnswer(a: Applied): ApplyOutcome {
-  switch (a.status) {
-    case 'applied':
-      return { kind: 'saved', changeId: a.change_id }
-    case 'not_applied':
-      return { kind: 'not-saved', error: null, changeId: a.change_id }
-    default:
-      return { kind: 'unknown', changeId: a.change_id }
-  }
+/** An apply's answer (`Applied`), read as data that may not be one: Saved only for `applied` with a change id. */
+export function outcomeOfAnswer(answer: unknown): ApplyOutcome {
+  if (typeof answer !== 'object' || answer === null) return { kind: 'unknown', changeId: null }
+  const { status, change_id: id } = answer as { status?: unknown; change_id?: unknown }
+  const changeId = typeof id === 'string' && id !== '' ? id : null
+  if (status === 'applied' && changeId !== null) return { kind: 'saved', changeId }
+  if (status === 'not_applied') return { kind: 'not-saved', error: null, changeId }
+  return { kind: 'unknown', changeId }
 }
 
 /** Whether a `WRITES_PAUSED` refusal names an earlier unfinished save (backend `WritesPausedDetails.reason`). */
@@ -76,5 +82,15 @@ export function outcomeOfError(thrown: unknown): ApplyOutcome {
   if (NOT_SAVED.has(thrown.code)) return { kind: 'not-saved', error: thrown, changeId: null }
   if (thrown.code === 'WRITES_PAUSED' && earlierUnfinished(thrown.details))
     return { kind: 'not-saved', error: thrown, changeId: null }
+  return { kind: 'unknown', changeId: null }
+}
+
+/** Refusals of a re-sent held plan that prove the plan was never claimed, so nothing of it was ever saved. */
+const RECHECK_STALE: ReadonlySet<ErrorCode> = new Set<ErrorCode>(['PREVIEW_STALE', 'PLAN_EXPIRED'])
+
+/** A re-sent held plan's refusal (the module's comment): stale only when it proves the plan was never claimed; every
+ * other one Cannot tell. Its `Applied` answer is read by `outcomeOfAnswer`. */
+export function outcomeOfRecheck(thrown: unknown): ApplyOutcome {
+  if (thrown instanceof AppError && RECHECK_STALE.has(thrown.code)) return { kind: 'stale', error: thrown }
   return { kind: 'unknown', changeId: null }
 }

@@ -31,15 +31,28 @@ export type Decision =
   { readonly kind: 'direct' } | { readonly kind: 'review'; readonly reasons: readonly ReviewReason[] }
 
 type Facts = Pick<Proposal, 'ack_required' | 'new_errors' | 'breaks_reconciled' | 'entries'>
+type Warned = Pick<Proposal, 'ack_required' | 'new_errors' | 'breaks_reconciled'>
+
+/** The plan's new errors that are not a broken balance's own (the strip shows those). */
+export function otherErrors<P extends Pick<Proposal, 'new_errors' | 'breaks_reconciled'>>(p: P): P['new_errors'] {
+  const breakKeys = new Set(p.breaks_reconciled.map((b) => b.key))
+  return p.new_errors.filter((e) => !breakKeys.has(e.key))
+}
+
+/** The one count of what a press accepts, which the why-lines, ChangeView and the button all say (fix round 1, verifier
+ * V1): each broken balance once (its `BalanceError` is not counted again), and each other new error; a plan that says
+ * `ack_required` but lists no error and breaks nothing has one unnamed error. */
+export function warningsOf(p: Warned): { readonly breaks: number; readonly errors: number } {
+  const breaks = p.breaks_reconciled.length
+  const others = otherErrors(p).length
+  return { breaks, errors: others > 0 ? others : p.ack_required && breaks === 0 ? 1 : 0 }
+}
 
 export function decideSave(p: Facts, screen: ScreenFacts): Decision {
   const reasons: ReviewReason[] = []
-  const breakKeys = new Set(p.breaks_reconciled.map((b) => b.key))
-  if (p.breaks_reconciled.length > 0) reasons.push({ kind: 'breaks', count: p.breaks_reconciled.length })
-  const others = p.new_errors.filter((e) => !breakKeys.has(e.key)).length
-  if (others > 0) reasons.push({ kind: 'errors', count: others })
-  else if ((p.ack_required || p.new_errors.length > 0) && p.breaks_reconciled.length === 0)
-    reasons.push({ kind: 'errors', count: Math.max(1, p.new_errors.length) })
+  const warned = warningsOf(p)
+  if (warned.breaks > 0) reasons.push({ kind: 'breaks', count: warned.breaks })
+  if (warned.errors > 0) reasons.push({ kind: 'errors', count: warned.errors })
   if (p.entries === null) reasons.push({ kind: 'offscreen', total: null, unseen: null })
   else {
     const unseen = p.entries.filter((e) => e.change !== 'added' && !screen.heldKeys.has(e.key_digest)).length

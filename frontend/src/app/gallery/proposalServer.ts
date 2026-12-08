@@ -3,7 +3,12 @@
 // in the sidecar's envelope and with the registry's own words (backend `app.platform.errors.registry`), so the gallery's
 // add form and the unit tests drive the real API layer, `useProposal` and ProposalReview with no backend. A test chooses
 // the next answers (`propose`, `apply`, each a queue; when empty: the plain proposal, then `applied`), may hold the next
-// apply until `release` (the dialog's Saving…), and reads every request it got (`requests`). Any other path goes to
+// apply until `release` (the dialog's Saving…), and reads every request it got (`requests`). Like the sidecar
+// (`app.workspaces.applies._repeat`), it remembers each plan an apply reached (claimed): a second apply of that plan id
+// and hash answers that change's status (`PREVIEW_STALE` for another hash) and never saves twice; `writes` counts the
+// saves made, and `settle` changes a remembered change's status (an unknown one that a later open settled). A lost
+// connection is `{ network: true }` (the request never reached it) or `{ network: true, saved: true }` (it saved, then
+// the answer was lost). Any other path goes to
 // `fallback` (the gallery gives the invented Activity server, so "Open in Activity" lands on a page). It computes no
 // amount (EP-23): every amount is a fixed string.
 import type { Applied, Proposal } from '../../api/schemas'
@@ -27,6 +32,13 @@ const ERRORS = {
     class: 'not_found',
     message: 'This preview is no longer available, so Finzytrack did not save the change this time.',
     next_step: 'Preview the change again.',
+    data_safe: true,
+    retryable: false,
+  },
+  PLAN_UNKNOWN: {
+    class: 'not_found',
+    message: 'Finzytrack does not know this preview, so it did not save the change this time.',
+    next_step: 'Check your ledger first: an earlier confirm may have saved this change.',
     data_safe: true,
     retryable: false,
   },
@@ -79,20 +91,29 @@ type GalleryErrorCode = keyof typeof ERRORS
 
 function failure(code: GalleryErrorCode, details: unknown = null): Response {
   const e = ERRORS[code]
-  return json(code === 'INTERNAL' ? 500 : code === 'VALIDATION_FAILED' ? 422 : code === 'PLAN_EXPIRED' ? 404 : 409, {
-    error: {
-      code,
-      class: e.class,
-      message: e.message,
-      data_safe: e.data_safe,
-      next_step: e.next_step,
-      issues: [],
-      retryable: e.retryable,
-      retry_after_ms: null,
-      details,
-      correlation_id: 'invented-correlation-id',
+  return json(
+    code === 'INTERNAL'
+      ? 500
+      : code === 'VALIDATION_FAILED'
+        ? 422
+        : code === 'PLAN_EXPIRED' || code === 'PLAN_UNKNOWN'
+          ? 404
+          : 409,
+    {
+      error: {
+        code,
+        class: e.class,
+        message: e.message,
+        data_safe: e.data_safe,
+        next_step: e.next_step,
+        issues: [],
+        retryable: e.retryable,
+        retry_after_ms: null,
+        details,
+        correlation_id: 'invented-correlation-id',
+      },
     },
-  })
+  )
 }
 
 type Entry = NonNullable<Proposal['entries']>[number]
@@ -200,7 +221,11 @@ function specimenProposal(kind: ProposalCase, n = 1): Proposal {
 
 type ProposeAnswer = { proposal: Proposal } | { error: GalleryErrorCode }
 type ApplyAnswer =
-  { status: Applied['status']; change_id?: string } | { error: GalleryErrorCode; details?: unknown } | { network: true }
+  | { status: Applied['status']; change_id?: string }
+  | { error: GalleryErrorCode; details?: unknown }
+  | { network: true; saved?: boolean }
+  /** A 200 whose data is the given value (not an `Applied`): an answer the window cannot read. */
+  | { garbled: unknown }
 
 export interface ProposalServerOptions {
   /** Answers every other path (the gallery's Activity server). */
@@ -220,7 +245,11 @@ export interface ProposalServer {
   /** The next apply waits for `release`. */
   hold(): void
   release(): void
+  /** The status a later read finds for the change of plan `planId` (an unknown one settled). */
+  settle(planId: string, status: Applied['status']): void
   readonly requests: { path: string; body: unknown }[]
+  /** How many saves were made (a repeat of a plan makes none). */
+  readonly writes: number
 }
 
 const wait = (ms: number) =>
@@ -236,6 +265,9 @@ export function createProposalServer(options: ProposalServerOptions = {}): Propo
   let releaseHeld: (() => void) | null = null
   let proposed = 0
   let changes = 0
+  let writes = 0
+  /** Every plan an apply reached: its hash, its change and that change's status. */
+  const claimed = new Map<string, { hash: string; changeId: string; status: Applied['status'] }>()
   const meta = () => ({
     request_id: 'invented-request',
     workspace_id: HARNESS_WORKSPACE,
@@ -269,15 +301,32 @@ export function createProposalServer(options: ProposalServerOptions = {}): Propo
       await h
     }
     await wait(options.delay ?? 0)
-    const next = applies.shift() ?? { status: 'applied' as const }
-    if ('network' in next) throw new TypeError('Failed to fetch')
-    if ('error' in next) return failure(next.error, next.details ?? null)
-    changes += 1
-    const answer: Applied = {
-      change_id: next.change_id ?? `change-${String(changes)}`,
-      status: next.status,
-      link: null,
+    const { plan_id: planId, preview_hash: hash } = body as { plan_id: string; preview_hash: string }
+    const known = claimed.get(planId)
+    if (known !== undefined) {
+      if (known.hash !== hash) return failure('PREVIEW_STALE')
+      const repeat: Applied = { change_id: known.changeId, status: known.status, link: null }
+      return json(200, { data: repeat, meta: meta() })
     }
+    const next = applies.shift() ?? { status: 'applied' as const }
+    if ('garbled' in next) return json(200, { data: next.garbled, meta: meta() })
+    const claim = (status: Applied['status'], changeId?: string): string => {
+      changes += 1
+      const id = changeId ?? `change-${String(changes)}`
+      claimed.set(planId, { hash, changeId: id, status })
+      if (status === 'applied') writes += 1
+      return id
+    }
+    if ('network' in next) {
+      if (next.saved === true) claim('applied')
+      throw new TypeError('Failed to fetch')
+    }
+    if ('error' in next) {
+      // a save that cannot tell, or that raised after its pending record, is `unknown` in the trail
+      if (next.error === 'CHANGE_OUTCOME_UNKNOWN' || next.error === 'INTERNAL') claim('unknown')
+      return failure(next.error, next.details ?? null)
+    }
+    const answer: Applied = { change_id: claim(next.status, next.change_id), status: next.status, link: null }
     return json(200, { data: answer, meta: meta() })
   }
 
@@ -298,6 +347,15 @@ export function createProposalServer(options: ProposalServerOptions = {}): Propo
       releaseHeld?.()
       releaseHeld = null
     },
+    settle(planId, status) {
+      const known = claimed.get(planId)
+      if (known === undefined) return
+      if (status === 'applied' && known.status !== 'applied') writes += 1
+      claimed.set(planId, { ...known, status })
+    },
     requests,
+    get writes() {
+      return writes
+    },
   }
 }

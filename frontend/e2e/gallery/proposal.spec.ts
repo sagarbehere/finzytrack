@@ -3,7 +3,8 @@
 // the keyboard alone: ⌘S saves at once when nothing needs a look; a save that breaks a reconciled balance opens the
 // review with focus on the transaction table, where Enter and ⌘S save nothing and ⌘↵ saves, and focus goes back to the
 // opener; Review… then Esc; stale, then Preview again, then ⌘↵; Cannot tell with Open in Activity, never "Not saved";
-// axe in both themes; at 400 px nothing goes past the window's edge.
+// axe in both themes; at 400 px nothing goes past the window's edge. Fix round 1: after Cannot tell, the next ⌘S checks
+// the same plan first and never writes it twice (owner, 2026-12-08); a refusal that may pass leaves focus off Save.
 import type { Page } from '@playwright/test'
 
 import { checkA11y, expect, test } from '../harness/fixtures'
@@ -127,6 +128,73 @@ test.describe('[INV-33] [CAP-TXN-SAVE] the window save by the keyboard alone', (
     await page.keyboard.press('Enter')
     await expect(page).toHaveURL(new RegExp(`/w/${WS}/activity$`))
     await expect(page.getByRole('dialog')).toHaveCount(0)
+  })
+})
+
+test.describe('[INV-33] [INV-22] [CAP-TXN-SAVE] fix round 1: the hold, and focus after a refusal', () => {
+  test.use({ viewport: { width: 1400, height: 900 } })
+  const writes = (page: Page) =>
+    page.evaluate(() => (window as unknown as { __proposalServer: { writes: number } }).__proposalServer.writes)
+
+  test('the answer is lost after the save; Close, ⌘S: the same plan is checked, Saved, one write', async ({ page }) => {
+    await openForm(page)
+    const { mod } = await shortcutKeys(page)
+    await queueApply(page, { network: true, saved: true })
+    await page.getByRole('heading', { name: 'Transactions', level: 1 }).focus()
+    await page.keyboard.press(`${mod}+KeyS`)
+    const dialog = page.getByRole('dialog', { name: 'Review before saving' })
+    await expect(dialog).toContainText('Finzytrack cannot tell whether this change was saved.')
+    await page.keyboard.press('Escape')
+    await expect(dialog).toHaveCount(0)
+    await page.keyboard.press(`${mod}+KeyS`)
+    await expect(page.getByText('This was your last save. Save again for any newer edits.')).toBeVisible()
+    await expect(dialog).toHaveCount(0)
+    expect(await applies(page)).toBe(2)
+    expect(await writes(page)).toBe(1)
+  })
+
+  test('still Cannot tell: the review warns "Check Activity before saving again."; Enter saves nothing, ⌘↵ does', async ({
+    page,
+  }) => {
+    await openForm(page)
+    const { mod } = await shortcutKeys(page)
+    await queueApply(page, { error: 'CHANGE_OUTCOME_UNKNOWN' })
+    await page.getByRole('heading', { name: 'Transactions', level: 1 }).focus()
+    await page.keyboard.press(`${mod}+KeyS`)
+    const dialog = page.getByRole('dialog', { name: 'Review before saving' })
+    await expect(dialog).toContainText('Your next save checks it first.')
+    await page.keyboard.press('Escape')
+    await expect(dialog).toHaveCount(0)
+    await page.keyboard.press(`${mod}+KeyS`)
+    await expect(dialog).toContainText('Check Activity before saving again.')
+    await expect(dialog.getByRole('button', { name: /^Save ⌘↵|^Save Ctrl\+Enter/ })).toBeEnabled()
+    await expect.poll(() => inTable(page)).toBe(true)
+    await page.keyboard.press('Enter')
+    expect(await applies(page)).toBe(2)
+    expect(await writes(page)).toBe(0)
+    await checkA11y(page)
+    await page.keyboard.press(`${mod}+Enter`)
+    await expect(dialog).toHaveCount(0)
+    await expect(page.getByText('Saved 1 transaction.')).toBeVisible()
+    expect(await writes(page)).toBe(1)
+  })
+
+  test('a refusal that may pass: focus is not on Save, a plain Enter saves nothing, ⌘↵ saves', async ({ page }) => {
+    await openForm(page, 'case=breaks')
+    const { mod } = await shortcutKeys(page)
+    await queueApply(page, { error: 'ENGINE_QUEUE_FULL' })
+    await page.getByRole('heading', { name: 'Transactions', level: 1 }).focus()
+    await page.keyboard.press(`${mod}+KeyS`)
+    const dialog = page.getByRole('dialog', { name: 'Review before saving' })
+    await expect.poll(() => inTable(page)).toBe(true)
+    await page.keyboard.press(`${mod}+Enter`)
+    await expect(dialog).toContainText('Not saved.')
+    await expect.poll(() => inTable(page)).toBe(true)
+    await page.keyboard.press('Enter')
+    expect(await applies(page)).toBe(1)
+    await page.keyboard.press(`${mod}+Enter`)
+    await expect(dialog).toHaveCount(0)
+    expect(await applies(page)).toBe(2)
   })
 })
 

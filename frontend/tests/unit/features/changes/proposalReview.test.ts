@@ -7,8 +7,8 @@
 // leaves while saving.
 import { flushPromises, mount, type VueWrapper } from '@vue/test-utils'
 import { afterAll, afterEach, beforeAll, describe, expect, it } from 'vitest'
-import { defineComponent, h, nextTick, type App } from 'vue'
-import { createMemoryHistory, createRouter, RouterView } from 'vue-router'
+import { defineComponent, h, nextTick, ref, type App, type Ref } from 'vue'
+import { createMemoryHistory, createRouter, RouterView, type Router } from 'vue-router'
 
 import { useApi } from '../../../../src/api/client'
 import type { ErrorSink } from '../../../../src/app/errors'
@@ -21,8 +21,10 @@ import { provideTablePort } from '../../../../src/components/app/table/tablePort
 import { dismissAllToasts, toastEntries } from '../../../../src/components/app/useToasts'
 import { Button } from '../../../../src/components/ui/button'
 import { TooltipProvider } from '../../../../src/components/ui/tooltip'
-import { ProposalReview, useProposal, type ScreenFacts } from '../../../../src/features/changes'
-import { breaking, entry, OTHER_ERROR, proposal } from './proposalFixtures'
+import type { Proposal } from '../../../../src/api/schemas'
+import { ProposalReview, useProposal, type ApplyOutcome, type ScreenFacts } from '../../../../src/features/changes'
+import type { ProposalFlow } from '../../../../src/features/changes/useProposal'
+import { BALANCE_ERROR, breaking, entry, OTHER_ERROR, proposal } from './proposalFixtures'
 
 const WS = HARNESS_WORKSPACE
 
@@ -82,10 +84,27 @@ interface Mounted {
   w: VueWrapper
   server: ProposalServer
   errors: ErrorSink
+  flow: ProposalFlow
+  heard: [ApplyOutcome, Proposal][]
+  router: Router
 }
 
-async function open(screen: ScreenFacts = { reachedOffScreen: false, heldKeys: new Set() }): Promise<Mounted> {
+interface Opts {
+  /** The workspace as the caller passes it (a source that may move, as a page reading the route). */
+  ws?: Ref<string>
+  /** Wraps the invented server's fetch (to see URLs, or answer one path otherwise). */
+  wrap?: (f: typeof globalThis.fetch) => typeof globalThis.fetch
+  /** What the screen shows, read when a plan arrives. */
+  screen?: () => ScreenFacts
+}
+
+async function open(
+  screen: ScreenFacts = { reachedOffScreen: false, heldKeys: new Set() },
+  opts: Opts = {},
+): Promise<Mounted> {
   const server = createProposalServer()
+  const heard: [ApplyOutcome, Proposal][] = []
+  const holder: { flow: ProposalFlow | null } = { flow: null }
   const sink: { errors: ErrorSink | null } = { errors: null }
   const router = createRouter({
     history: createMemoryHistory(),
@@ -98,10 +117,12 @@ async function open(screen: ScreenFacts = { reachedOffScreen: false, heldKeys: n
   const Host = {
     setup() {
       const api = useApi()
-      const flow = useProposal(WS, {
+      const flow = useProposal(opts.ws ?? WS, {
         propose: async () => (await api.post('/api/w/{ws}/ops/transactions.add', { path: { ws: WS } }, BODY)).data,
-        screen: () => screen,
+        screen: opts.screen ?? (() => screen),
+        settled: (o, p) => heard.push([o, p]),
       })
+      holder.flow = flow
       return () =>
         h('div', [
           h(
@@ -142,7 +163,11 @@ async function open(screen: ScreenFacts = { reachedOffScreen: false, heldKeys: n
         {
           install(app: App) {
             const f = installFoundations(app, {
-              api: { baseUrl: 'http://127.0.0.1:9', token: null, fetch: server.respond },
+              api: {
+                baseUrl: 'http://127.0.0.1:9',
+                token: null,
+                fetch: opts.wrap === undefined ? server.respond : opts.wrap(server.respond),
+              },
             })
             f.versions.setOpen(WS)
             f.errors.setOpenWorkspace(WS)
@@ -156,8 +181,8 @@ async function open(screen: ScreenFacts = { reachedOffScreen: false, heldKeys: n
   })
   mounted.push(w)
   await settle()
-  if (sink.errors === null) throw new Error('no error sink')
-  return { w, server, errors: sink.errors }
+  if (sink.errors === null || holder.flow === null) throw new Error('not mounted')
+  return { w, server, errors: sink.errors, flow: holder.flow, heard, router }
 }
 
 const dialog = () => document.querySelector<HTMLElement>('[role="dialog"]')
@@ -226,8 +251,9 @@ describe('[CAP-TXN-SAVE] [INV-33] the review, when the save needs a look (board 
     expect(t).toContain(
       'Liabilities:Card on 2026-12-01: statement −1,240.00 (the ledger matched it); after this change −1,340.35, off by −100.35 EUR.',
     )
-    expect(t).toContain('1 new ledger error. You can save anyway.')
-    expect(t).toContain('BalanceError: Balance failed for Liabilities:Card (Liabilities:Card, 2026-12-01)')
+    // the broken balance is said once, in the strip: its own BalanceError is not listed again (fix round 1, V1)
+    expect(t).not.toContain('new ledger error')
+    expect(t).not.toContain('BalanceError')
     expect(button(/^Save with 1 warning ⌘↵$/)).toBeDefined()
     // focus starts on the transaction table (its active row, or its region before a row is drawn), so a reflex
     // Enter saves nothing
@@ -360,7 +386,10 @@ describe('[INV-22] each outcome said as it is', () => {
     await press('save')
     await key({ key: 'Enter', metaKey: true })
     expect(button(/^Save with 1 warning ⌘↵$/)?.disabled).toBe(false)
-    expect(document.activeElement?.textContent.replace(/\s+/g, ' ').trim()).toBe('Save with 1 warning ⌘↵')
+    // focus is not on Save (fix round 1, verifier V6): on the table, where a plain Enter saves nothing
+    expect(document.activeElement?.closest('[aria-label="Transactions in this change"]')).not.toBeNull()
+    await key({ key: 'Enter' })
+    expect(applies(server)).toHaveLength(1)
     await key({ key: 'Enter', metaKey: true })
     expect(applies(server)).toHaveLength(2)
     expect(toasts()).toEqual(['Saved 1 transaction.'])
@@ -443,6 +472,27 @@ describe('[INV-22] a caller that leaves while saving still hears the outcome', (
     expect(toasts()).toEqual(['Finzytrack cannot tell whether this change was saved. Open Activity to check it.'])
   })
 
+  it.each([
+    ['saved', { status: 'applied' } as const, 'Saved 1 transaction.'],
+    [
+      'Cannot tell',
+      { error: 'CHANGE_OUTCOME_UNKNOWN' } as const,
+      'Finzytrack cannot tell whether this change was saved. Open Activity to check it.',
+    ],
+  ])(
+    'left while the plan was proposed: the direct save still runs and its outcome is told (%s)',
+    async (_n, answer, told) => {
+      const { w, server } = await open()
+      server.apply(answer)
+      document.getElementById('save')?.click()
+      w.unmount()
+      mounted.splice(mounted.indexOf(w), 1)
+      await settle()
+      expect(applies(server)).toHaveLength(1)
+      expect(toasts()).toEqual([told])
+    },
+  )
+
   it('not saved: a toast with the registry’s reason', async () => {
     const { w, server } = await open()
     server.hold()
@@ -456,5 +506,322 @@ describe('[INV-22] a caller that leaves while saving still hears the outcome', (
     expect(toasts()).toEqual([
       'Not saved. Finzytrack could not record this change in its activity list, so it did not save it.',
     ])
+  })
+})
+
+describe('[INV-22] [CAP-TXN-SAVE] the hold: after Cannot tell, the next Save checks the same plan first (owner, 2026-12-08)', () => {
+  const close = async () => {
+    button(/^Close$/)?.click()
+    await settle()
+    expect(dialog()).toBeNull()
+  }
+
+  // must-not-pass: Close, then Save, writes the same transaction twice (red team RT-1, verifier V2)
+  it('the answer was lost after the save: the next Save re-sends the plan, tells Saved, and writes nothing twice', async () => {
+    const { server, heard } = await open()
+    server.apply({ network: true, saved: true })
+    await press('save')
+    expect(dialogText()).toContain('Finzytrack cannot tell whether this change was saved.')
+    expect(dialogText()).toContain('Your next save checks it first.')
+    await close()
+    server.hold()
+    document.getElementById('save')?.click()
+    await settle()
+    // the dialog shows the held plan while it is checked; nothing can be pressed but nothing either ends it
+    expect(dialogText()).toContain('Checking the last save…')
+    expect(button(/^Save/)).toBeUndefined()
+    expect(button(/^Cancel$/)?.disabled).toBe(true)
+    await key({ key: 'Escape' })
+    expect(dialog()).not.toBeNull()
+    server.release()
+    await settle()
+    // the same plan, the same (empty) acknowledgement; no new propose
+    expect(server.requests.map((r) => r.path)).toEqual(['transactions.add', 'changes.apply', 'changes.apply'])
+    expect(applies(server)[1]?.body).toEqual(applies(server)[0]?.body)
+    expect(server.writes).toBe(1)
+    expect(dialog()).toBeNull()
+    expect(toasts()).toEqual(['Saved 1 transaction. This was your last save. Save again for any newer edits.'])
+    expect(heard.map(([o, p]) => [o.kind, p.plan_id])).toEqual([
+      ['unknown', 'plan-plain-1'],
+      ['saved', 'plan-plain-1'],
+    ])
+    // the hold is gone: the next Save proposes anew and saves at once
+    await press('save')
+    expect(server.requests.filter((r) => r.path === 'transactions.add')).toHaveLength(2)
+    expect(server.writes).toBe(2)
+  })
+
+  it('the request never reached the server: the check applies the plan once, Saved', async () => {
+    const { server } = await open()
+    server.apply({ network: true })
+    await press('save')
+    await close()
+    await press('save')
+    // the held plan itself, not a new one: one propose in all
+    expect(server.requests.filter((r) => r.path === 'transactions.add')).toHaveLength(1)
+    expect(applies(server)).toHaveLength(2)
+    expect(applies(server)[1]?.body).toEqual(applies(server)[0]?.body)
+    expect(server.writes).toBe(1)
+    expect(toasts()).toEqual(['Saved 1 transaction. This was your last save. Save again for any newer edits.'])
+  })
+
+  it('the earlier save is proven not saved: "Not saved." about that plan; the hold is gone', async () => {
+    const { server } = await open()
+    server.apply({ error: 'CHANGE_OUTCOME_UNKNOWN' })
+    await press('save')
+    await close()
+    server.settle('plan-plain-1', 'not_applied')
+    await press('save')
+    expect(dialogText()).toContain('Not saved.')
+    expect(dialogText()).not.toContain('cannot tell')
+    expect(server.writes).toBe(0)
+    await close()
+    await press('save')
+    expect(server.writes).toBe(1)
+  })
+
+  // must-not-pass: a check that still cannot tell lets a new plan save at once
+  it('still Cannot tell: the review of the new plan says "Check Activity before saving again.", saves only on a press', async () => {
+    const { server } = await open()
+    server.apply({ error: 'CHANGE_OUTCOME_UNKNOWN', details: null })
+    await press('save')
+    expect(dialogText()).toContain('Finzytrack cannot tell whether this change was saved.')
+    await close()
+    await press('save')
+    // the server's repeat answered `unknown`: the hold stays; the new plan (needing no look) is only reviewed
+    const t = dialogText()
+    expect(t).toContain('Finzytrack cannot tell whether your last save was saved.')
+    expect(t).toContain('Check Activity before saving again.')
+    const link = [...(dialog()?.querySelectorAll('a') ?? [])].find((a) => a.textContent.trim() === 'Open in Activity')
+    expect(link?.getAttribute('href')).toBe(`/w/${WS}/activity/change-1`)
+    expect(applies(server)).toHaveLength(2)
+    expect(server.writes).toBe(0)
+    expect(document.activeElement?.closest('[aria-label="Transactions in this change"]')).not.toBeNull()
+    await key({ key: 'Enter' })
+    await key({ key: 's', metaKey: true })
+    expect(applies(server)).toHaveLength(2)
+    // Cancel keeps the hold: the next Save checks again
+    button(/^Cancel$/)?.click()
+    await settle()
+    await press('save')
+    expect(applies(server)).toHaveLength(3)
+    expect(dialogText()).toContain('Check Activity before saving again.')
+    // a press after the warning saves the new plan; the hold is let go
+    await key({ key: 'Enter', metaKey: true })
+    expect(applies(server).at(-1)?.body).toMatchObject({ plan_id: 'plan-plain-3' })
+    expect(server.writes).toBe(1)
+    await press('save')
+    expect(dialog()).toBeNull()
+    expect(server.writes).toBe(2)
+  })
+
+  it('the check is lost again: still held, the review warns', async () => {
+    const { server } = await open()
+    server.apply({ network: true }, { network: true })
+    await press('save')
+    await close()
+    // the second answer is lost too (the queue's next answer is used: the plan was never claimed)
+    await press('save')
+    expect(dialogText()).toContain('Check Activity before saving again.')
+    expect(server.writes).toBe(0)
+  })
+
+  // must-not-pass: a refusal of the check told as proof about the earlier save (it may come before the server looks at
+  // the plan; PLAN_UNKNOWN is a plan the server no longer knows)
+  it.each(['ENGINE_QUEUE_FULL', 'PLAN_UNKNOWN', 'TRAIL_UNAVAILABLE'] as const)(
+    'the check is refused %s: still Cannot tell, the review warns, never "Not saved"',
+    async (code) => {
+      const { server } = await open()
+      server.apply({ network: true }, { error: code })
+      await press('save')
+      await close()
+      await press('save')
+      const t = dialogText()
+      expect(t).toContain('Check Activity before saving again.')
+      expect(t).not.toContain('Not saved')
+      expect(t).not.toContain('Nothing was saved')
+    },
+  )
+
+  it('the caller’s discard lets the hold go: the next Save proposes anew', async () => {
+    const { server, flow } = await open()
+    server.apply({ error: 'CHANGE_OUTCOME_UNKNOWN' })
+    await press('save')
+    await close()
+    flow.discard()
+    await press('save')
+    expect(server.requests.map((r) => r.path)).toEqual([
+      'transactions.add',
+      'changes.apply',
+      'transactions.add',
+      'changes.apply',
+    ])
+  })
+})
+
+describe('[INV-22] [INV-13] fix round 1: the workspace, unreadable answers, keys, words', () => {
+  // must-not-pass: a plan applied, or its link made, in the workspace the window shows later (red team RT-2, V7)
+  it('the apply goes to the workspace the plan was proposed in', async () => {
+    const urls: string[] = []
+    const ws = ref(WS)
+    const wrap = (f: typeof globalThis.fetch) =>
+      (async (input: Request) => {
+        urls.push(new URL(input.url).pathname)
+        return f(input)
+      }) as unknown as typeof globalThis.fetch
+    const { server } = await open(undefined, { ws, wrap })
+    server.propose({ proposal: breaking() })
+    await press('save')
+    ws.value = 'cccccccccccccccc'
+    await settle()
+    await key({ key: 'Enter', metaKey: true })
+    expect(urls.find((u) => u.endsWith('/changes.apply'))).toContain(`/w/${WS}/`)
+  })
+
+  it('a caller that left during a switch: the Cannot tell toast opens Activity in the workspace of the save', async () => {
+    const ws = ref(WS)
+    const { w, server, router } = await open(undefined, { ws })
+    server.hold()
+    server.apply({ error: 'CHANGE_OUTCOME_UNKNOWN' })
+    document.getElementById('save')?.click()
+    await settle()
+    ws.value = 'bbbbbbbbbbbbbbbb'
+    w.unmount()
+    mounted.splice(mounted.indexOf(w), 1)
+    server.release()
+    await settle()
+    const t = toastEntries.value.at(-1)
+    expect(t?.title).toBe('Finzytrack cannot tell whether this change was saved.')
+    t?.action?.run()
+    await settle()
+    expect(router.currentRoute.value.fullPath).toBe(`/w/${WS}/activity`)
+  })
+
+  // must-not-pass: a 200 that is not an Applied leaves the dialog in Saving… for ever (red team RT-3)
+  it.each([
+    ['null', null],
+    ['a status it does not know', { change_id: 'c1', status: 'done', link: null }],
+  ])('a 200 whose data is %s: Cannot tell, and the flow is not stuck', async (_name, garbled) => {
+    const { server } = await open()
+    server.propose({ proposal: breaking() })
+    server.apply({ garbled })
+    await press('save')
+    await key({ key: 'Enter', metaKey: true })
+    expect(dialogText()).toContain('Finzytrack cannot tell whether this change was saved.')
+    expect(button(/^Close$/)?.disabled).toBe(false)
+  })
+
+  it('a direct save answered with an unreadable 200 opens Cannot tell', async () => {
+    const { server } = await open()
+    server.apply({ garbled: null })
+    await press('save')
+    expect(dialogText()).toContain('Finzytrack cannot tell whether this change was saved.')
+  })
+
+  it('a screen that throws is the propose’s failure (the app’s error path), and the next Save works', async () => {
+    let calls = 0
+    const { server, errors } = await open(undefined, {
+      screen: () => {
+        calls += 1
+        if (calls === 1) throw new Error('the draft could not say')
+        return { reachedOffScreen: false, heldKeys: new Set() }
+      },
+    })
+    await press('save')
+    expect(dialog()).toBeNull()
+    expect(applies(server)).toHaveLength(0)
+    expect(errors.notices.value).toHaveLength(1)
+    await press('save')
+    expect(applies(server)).toHaveLength(1)
+    expect(toasts()).toEqual(['Saved 1 transaction.'])
+  })
+
+  // a regression guard (it passes on e5c75754 too: the client's decoder refuses the answer before the rule reads it)
+  it('a propose answer the rule cannot read is the propose’s failure, and the next Save works', async () => {
+    const { server } = await open()
+    const bad = { ...proposal() } as Record<string, unknown>
+    delete bad['new_errors']
+    server.propose({ proposal: bad as unknown as Proposal })
+    await press('save')
+    await press('save')
+    expect(server.requests.filter((r) => r.path === 'transactions.add')).toHaveLength(2)
+    expect(applies(server)).toHaveLength(1)
+  })
+
+  // must-not-pass: a held ⌘↵ (key repeat) retries a refused save (red team RT-4)
+  it('a held ⌘↵ (key repeat) does not save again', async () => {
+    const { server } = await open()
+    server.propose({ proposal: breaking() })
+    server.apply({ error: 'ENGINE_QUEUE_FULL' })
+    await press('save')
+    await key({ key: 'Enter', metaKey: true })
+    await key({ key: 'Enter', metaKey: true, repeat: true })
+    expect(applies(server)).toHaveLength(1)
+    await key({ key: 'Enter', metaKey: true, repeat: true })
+    expect(applies(server)).toHaveLength(1)
+  })
+
+  // must-not-pass: "Nothing was saved." for a plan the server no longer knows (red team RT-5)
+  it('PLAN_UNKNOWN: "This preview is no longer available." with the registry’s next step, never "Nothing was saved."', async () => {
+    const { server } = await open()
+    server.apply({ error: 'PLAN_UNKNOWN' })
+    await press('save')
+    const t = dialogText()
+    expect(t).toContain('This preview is no longer available.')
+    expect(t).toContain('Check your ledger first: an earlier confirm may have saved this change.')
+    expect(t).not.toContain('Nothing was saved.')
+  })
+
+  it('every outcome names the plan it is about (red team RT-6)', async () => {
+    const { server, heard } = await open()
+    server.apply({ error: 'TRAIL_UNAVAILABLE' })
+    await press('save')
+    button(/^Cancel$/)?.click()
+    await settle()
+    await press('save')
+    expect(heard.map(([o, p]) => [o.kind, p.plan_id])).toEqual([
+      ['not-saved', 'plan-plain-1'],
+      ['saved', 'plan-plain-2'],
+    ])
+  })
+
+  // must-not-pass: the why-lines, ChangeView and the button count a broken balance and its BalanceError differently
+  it('one count on the dialog: a broken balance and another error are two warnings, said once each (verifier V1)', async () => {
+    const { server } = await open()
+    server.propose({ proposal: breaking({ new_errors: [BALANCE_ERROR, OTHER_ERROR] }) })
+    await press('save')
+    const t = dialogText()
+    expect(t).toContain('This save breaks a balance that matched your statement.')
+    expect(t).toContain('This save adds a new ledger error.')
+    expect(t).toContain('1 new ledger error. You can save anyway.')
+    expect(t).toContain('ValidationError: Account Expenses:Old is closed')
+    expect(t).not.toContain('BalanceError')
+    expect(button(/^Save with 2 warnings ⌘↵$/)).toBeDefined()
+    await key({ key: 'Enter', metaKey: true })
+    // the press still acknowledges every new error the server listed, the balance's own included
+    expect(applies(server)[0]?.body).toMatchObject({ acknowledged_error_keys: ['err-balance', 'err-other'] })
+  })
+
+  // must-not-pass: ⌘S reaches a page's own listener while the dialog is open (verifier V5; a listener that does not
+  // check defaultPrevented would save). A mutant killer (the verifier's M19: no stopPropagation): it passes on e5c75754.
+  it('⌘S never reaches a page listener while the dialog is open', async () => {
+    const { server, flow } = await open()
+    server.propose({ proposal: breaking() })
+    let heardS = 0
+    const pageKey = (e: KeyboardEvent) => {
+      if (e.metaKey && e.key === 's') {
+        heardS += 1
+        flow.save()
+      }
+    }
+    window.addEventListener('keydown', pageKey)
+    try {
+      await press('save')
+      await key({ key: 's', metaKey: true })
+      expect(heardS).toBe(0)
+      expect(applies(server)).toHaveLength(0)
+    } finally {
+      window.removeEventListener('keydown', pageKey)
+    }
   })
 })

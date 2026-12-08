@@ -6,7 +6,8 @@
 // entries (it cannot be checked).
 import { describe, expect, it } from 'vitest'
 
-import { decideSave, type ScreenFacts } from '../../../../src/features/changes/decideSave'
+import { decideSave, warningsOf, type ScreenFacts } from '../../../../src/features/changes/decideSave'
+import { reasonLine, shownOfProposal, warningCount } from '../../../../src/features/changes/reviewWords'
 import { BALANCE_ERROR, BREAK, breaking, entry, OTHER_ERROR, proposal } from './proposalFixtures'
 
 const onScreen = (keys: string[] = []): ScreenFacts => ({ reachedOffScreen: false, heldKeys: new Set(keys) })
@@ -100,5 +101,42 @@ describe('[CAP-TXN-SAVE] decideSave: when ⌘S saves at once', () => {
         { kind: 'offscreen', total: 1, unseen: 1 },
       ],
     })
+  })
+})
+
+describe('[CAP-TXN-SAVE] one count of warnings on the whole dialog (fix round 1, verifier V1)', () => {
+  // must-not-pass: a broken balance and its own BalanceError counted twice anywhere on the dialog
+  it('a broken balance plus another error: two warnings, one why-line each, ChangeView lists the other error only', () => {
+    const p = breaking({ new_errors: [BALANCE_ERROR, OTHER_ERROR] })
+    expect(warningsOf(p)).toEqual({ breaks: 1, errors: 1 })
+    const d = decideSave(p, onScreen())
+    expect(d.kind === 'review' ? d.reasons.map(reasonLine) : []).toEqual([
+      'This save breaks a balance that matched your statement.',
+      'This save adds a new ledger error.',
+    ])
+    const view = shownOfProposal(p)
+    expect(view.acknowledged_error_keys).toEqual([OTHER_ERROR.key])
+    expect(view.acknowledged_errors).toEqual([OTHER_ERROR])
+    expect(view.breaks_reconciled?.map((b) => b.key)).toEqual([BREAK.key])
+    expect(warningCount(p)).toBe(2)
+  })
+
+  it('a broken balance alone: one warning, no error line, nothing listed under the strip', () => {
+    const p = breaking()
+    expect(warningsOf(p)).toEqual({ breaks: 1, errors: 0 })
+    expect(shownOfProposal(p).acknowledged_error_keys).toEqual([])
+    expect(warningCount(p)).toBe(1)
+  })
+
+  it('ack_required with no error listed and nothing broken: one unnamed warning', () => {
+    const p = proposal({ ack_required: true })
+    expect(warningsOf(p)).toEqual({ breaks: 0, errors: 1 })
+    expect(warningCount(p)).toBe(1)
+  })
+
+  it('two other errors and nothing broken: two', () => {
+    const p = proposal({ new_errors: [OTHER_ERROR, { ...OTHER_ERROR, key: 'err-2' }] })
+    expect(warningsOf(p)).toEqual({ breaks: 0, errors: 2 })
+    expect(shownOfProposal(p).acknowledged_error_keys).toEqual([OTHER_ERROR.key, 'err-2'])
   })
 })

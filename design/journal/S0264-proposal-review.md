@@ -128,7 +128,7 @@ path (`app.workspaces.applies`, `app.platform.engine_jobs.scheduler`, `save.py`,
   capability; the deferrals below are stated limits with a backlog row).
 
 ## Decisions
-- **The machine is a pure transition table, not XState** (agent; deviation from EP-17's frontend clause and
+- *(Withdrawn in fix round 1: the machine is XState v5; Verifier section.)* **The machine is a pure transition table, not XState** (agent; deviation from EP-17's frontend clause and
   ARCHITECTURE §7's "XState v5", recorded there): `proposalMachine.ts` is `transition(state, event) → {state,
   effects}` over a tagged union, with an exhaustive (state × event) test and random walks, which is EP-17's backend
   form and gives the same guarantee (no booleans that contradict, every pair decided and tested). XState is not a
@@ -212,3 +212,81 @@ path (`app.workspaces.applies`, `app.platform.engine_jobs.scheduler`, `save.py`,
   18 Not saved, 4 stale, 4 Cannot tell), every other server code in `errors.gen.ts` (Cannot tell) and the 5 client
   codes (Cannot tell); built by behaviour from the backend's apply path (`applies.apply`, `settled_of`, the
   scheduler's `Failed` ends, the dispatcher's steps), not from the codes' names.
+
+## Verifier
+- Round 1, head e5c75754: verifier PASS WITH FINDINGS (no High); data-safety red team PASS WITH FINDINGS (no High).
+  Evidence in the session scratchpad (`s0264-v1/`, `s0264-rt1/`).
+- The owner decided two questions (2026-12-08, in session):
+  - Asked: "Saving (S0264): if a save's answer is lost (network, crash), the dialog says 'Cannot tell whether it was
+    saved' and hides Save. But Close, then Save again makes a NEW proposal and can add the same transaction twice.
+    Checked in code: re-sending the SAME plan is safe, since the server answers what that plan already did and never
+    writes twice. Which way?" Answered: "Check again, same plan (Cleanest, Recommended)", offered as: "After 'Cannot
+    tell', the next Save first re-sends the held plan: you see 'Saved' or 'Not saved' truthfully, with no duplicate;
+    only then can a new save start. If the server still can't tell (e.g. app restarted), the review opens with 'Check
+    Activity before saving again'. Recommended: uses the server's built-in idempotent repeat, so it's exact with little
+    code."
+  - Asked: "Code rule (S0264): ADR-0050/EP-17 say frontend workflows use the XState library. Three slices (S0175,
+    S0195, now S0264) built small exhaustive transition tables instead (no new packages, every state x event pair
+    tested, random-walk tests). Amend the rule?" Answered: "Tables is fine, if we think this is largely the work that
+    needed to be done. But if we need to keep building tables and eventually end up recreating xstate ourselves,
+    that'll be bad. So let's select based on whether we are almost done or we'll be stuck developing and maintaining
+    our own version of xstate". The question was wrong in one fact: S0175 and S0195 deferred their machines (no table
+    was built), so S0264's is the first client workflow machine. The orchestrator's selection under the owner's rule:
+    many more machines come (U2-10's Undo toast, lane A's import and reconcile flows, grid editing, Settings,
+    Investments), so XState as ADR-0050 decision 13 and EP-17 already say; no ADR change. The journal's earlier
+    decision ("a pure transition table, not XState") is withdrawn by fix round 1.
+
+| ID | Severity | Class | Disposition |
+|---|---|---|---|
+| RT-1 / V2 | Medium | a | Cannot tell, Close, then Save proposed anew and could add the same transaction twice. The owner's decision 1: the plan is held and the next Save re-sends it first (`checking`), its answer read by `outcomeOfRecheck`; tests "the hold" (component, eight), the machine's hold block and model coverage, e2e "the answer is lost after the save" and "still Cannot tell" (both browsers). |
+| V3 | Medium | e | The machine was a hand-written table against ADR-0050 decision 13 / EP-17. Ported to XState v5 (`setup`, named effect actions, the pure `step` over xstate's `transition`), with `@xstate/graph` model coverage and the generated reference `design/generated/statecharts/window-save.md`; the ARCHITECTURE §7 deviation is gone. |
+| RT-2 / V7 | Medium | a | The apply and the gone toast's link used the workspace of the moment, not the plan's. The workspace is read when the propose starts and travels with the plan (`Shown.ws`); tests "the apply goes to the workspace the plan was proposed in", "a caller that left during a switch". |
+| RT-3 | Medium | a | A 200 that is not an `Applied`, or a thrown `screen()`, left the flow stuck in Saving… or proposing. `outcomeOfAnswer` validates the data (Saved only for `applied` with a change id), the apply's handlers fall to Cannot tell, and the rule runs inside the propose call (its throw is the propose's failure); tests "an answer that is not an Applied", "a 200 whose data is …", "a screen that throws". |
+| V1 | Low | b | The why-lines, ChangeView and the button counted a broken balance and its `BalanceError` differently. One count, `warningsOf`; ChangeView lists the errors that are not a broken balance's own; tests "one count of warnings on the whole dialog", "one count on the dialog". |
+| V4 | Low | c | A late `PROPOSE_FAILED` was untested (mutant M25). The verifier's sequence is in `proposalMachine.test.ts` "late answers"; the table also has `PROPOSE_FAILED_LATE`. |
+| V5 | Low | c | ⌘S reaching a page listener that ignores `defaultPrevented` was untested (mutant M19). Test "⌘S never reaches a page listener while the dialog is open" (a mutant killer: it passes on e5c75754). |
+| V6 | Low | e | After a refusal that may pass, focus landed on Save, so a plain Enter saved again. Save is never a next step; focus goes to the table; tests "a refusal the server says may pass…" (unit) and e2e "a refusal that may pass" (both browsers). |
+| RT-4 | Low | e | A held ⌘↵ (key repeat) re-sent a refused save. `e.repeat` saves nothing; test "a held ⌘↵ (key repeat) does not save again". |
+| RT-5 | Low | d | `PLAN_UNKNOWN`'s line said "Nothing was saved." though the registry says an earlier confirm may have saved. It says "This preview is no longer available." with the registry's next step; test "PLAN_UNKNOWN: …". The gone toast for a stale answer now says the line and the next step, not "Not saved.". |
+| RT-6 | Low | d | The caller could not tell which plan an outcome was about. `settled(outcome, proposal)`, and `SaveSource` says the caller snapshots its draft at `propose()`; test "every outcome names the plan it is about". |
+| V8 | Low | d | CAP-TXN-SAVE named no code, tests or backlog row; CAP-AI-PROPOSALS' tests missed the review's. Both rows filled. |
+| V-words | Low | d | `breakRest`'s short line says "no longer matches the statement" before a save. Folded into BL-0470's words. |
+
+- Fix round 1, decisions (agent):
+  - **What a re-sent held plan proves** (INV-22): an `Applied` answer (the server's repeat of a claimed plan, or the
+    plan applied once now), and `PREVIEW_STALE` / `PLAN_EXPIRED`, which the server answers only after it found the
+    plan never claimed (`applies.apply` after `_repeat`, `writes.plan_gone`'s `gone`). Every other refusal may come
+    before the server looks at the plan (the dispatcher, `ctx.read()`, a workspace not open, a full queue), and
+    `PLAN_UNKNOWN` is a restart: Cannot tell, the plan stays held. Stated limit: a re-send racing the first request's
+    own first steps on the server (before its claim) is answered by the server's claim rule, which writes once; the
+    window then tells that answer.
+  - **What clears the hold:** a proven outcome of the held plan; a press of Save in the review that said "Check
+    Activity before saving again." (the person looked and chose; else every later save would warn again); the
+    caller's `discard()`. The hold lives as long as the flow (the caller's scope): a caller that is left and opened
+    again has none (stated limit; lane A's draft outlives a page and may hold its flow longer).
+  - **Saved after a check** is told with "This was your last save. Save again for any newer edits.": the check saves
+    nothing new, and a new save needs a further press (the owner's "only then can a new save start").
+  - **XState without `@xstate/vue`** (deviation from EP-17's "via `useMachine`" and ADR-0053's stack list): its
+    `useActorRef` starts the actor at mount and stops it at unmount (read in its 5.0.2 source), which would drop a
+    save in flight and its toast. `useProposal` creates the actor with xstate's `createActor` and stops it once the
+    caller has left and no call is in flight. Recorded in ARCHITECTURE §3 and §7, ENGINEERING EP-17 and §10's pins.
+  - **Undefined pairs** stay ignored (XState's rule, and the intent: Save while saving, Esc while saving); §7's
+    `IllegalTransition` is the backend tables' rule. The exhaustive state × event test asserts each ignored pair
+    returns the same snapshot with no effect.
+  - **The machine module imports only `xstate` and types** (INV-12): `AppError`'s `instanceof` moved to the composable
+    (`PROPOSE_FAILED` carries `AppError | null`), so Node can load the module for the reference generator.
+- Dependencies added (fix round 1): `xstate` 5.33.4 (runtime; MIT; published 2026-11-07, 31 days old) and
+  `@xstate/graph` 3.0.4 (dev; MIT; published 2025-05-31), exact pins; `@xstate/vue` not added (above).
+  THIRD_PARTY_NOTICES regenerated by `scripts/check_licences.py --write-notices`.
+- Fix round 1, base failure: the four unit files against a copy of e5c75754 (with the new invented server, which is
+  test support): the machine file fails to load (no `step`), and 32 of the new or changed tests fail; three pass on the
+  base and are named so: "a 200 whose data is a status it does not know" (the base already defaulted to Cannot tell),
+  "a propose answer the rule cannot read" (the client's decoder refuses it first), "⌘S never reaches a page listener"
+  (a mutant killer). The e2e flows use the invented server's new answers and were not run on the base.
+- Fix round 1, self-mutation on the changed checks (`scripts/mutants.py`, plans in the session scratchpad; vitest over
+  `tests/unit/features/changes`): 28 tried, 25 killed, 3 survived. `f10` (the direct guard without `shown === null`)
+  is **equivalent**: a `save` mode is set only with no dialog, so the mode check alone decides; the check stays as a
+  second guard. `f21` (the actor stopped while a call is in flight after the caller left): test added "left while the
+  plan was proposed: the direct save still runs and its outcome is told". `f24` (Save given the next-step id after a
+  refusal that may pass): two mechanisms decided one case; the explicit table clause was removed, so the next-step id
+  alone decides. A second plan on those lines: 4 tried, 4 killed.
