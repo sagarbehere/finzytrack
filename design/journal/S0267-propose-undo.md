@@ -86,7 +86,7 @@ Today only "add transaction" and undos of it write the ledger, so cases 5, 6 and
 - (b) Make the engine cancel a change and its undo wherever they stand (re-basing the changes between them). This is the re-basing removed in S0262 to cut risk; about 1 day plus an engine review. **Cleanest.**
 
 **7. Exact file diffs for partial-line changes (BL-0401)**: today's diff builder shows a wrong diff when one side of a change is empty at a line's start and the other is not whole lines (checked: deleting "x" from "xa" shows "-xa" with no "+a"). Undoing an added transaction never makes one; undos of M4's partial-line edits may. The same diff is also saved in the activity record at apply.
-- (a) Refuse such an undo (fail closed). Blocks undoing renames later. **Cheapest.**
+- (a) Refuse such an undo (fail closed). Blocks some M4 undos. **Cheapest.**
 - (b) Fix the diff builder for any change, tested against Python's own diff. About 0.25 day; needed anyway before M4's edits. **Cleanest, Recommended**: small, permanent, and fixes the record's diff too.
 
 **8. The Undo preview's transaction list** (the approved design shows the transactions it removes under "Removed" and the ones it puts back under "Added"; the engine answers no list for a plan that removes).
