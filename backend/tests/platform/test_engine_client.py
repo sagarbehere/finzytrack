@@ -3118,9 +3118,10 @@ def test_a_look_while_the_call_lock_is_held_never_says_ready_for_a_dead_engine(
     """S0177 verifier F1 (must-not-pass): two `/health` at once, or a look while a call holds the lock between its
     settle and its request: the look cannot settle, and must still not answer `Ready` for an engine that has exited.
     It answers the stop the table would record, and leaves the table to the lock's holder. Linux's late exit report
-    is played (BL-0472)."""
+    is played (BL-0472); the reaper is held, so the look's own ask of the OS is what sees the exit (S0266 F1)."""
     report = held_exit_report
-    c = EngineClient(engine_command(), monotonic=fake_time.monotonic, pause=fake_time.pause)
+    ops = SlowToNotice()
+    c = EngineClient(engine_command(), monotonic=fake_time.monotonic, pause=fake_time.pause, group_ops=ops)
     try:
         assert isinstance(c.start(), EngineInfo)
         pid = c.pid
@@ -3148,6 +3149,7 @@ def test_a_look_while_the_call_lock_is_held_never_says_ready_for_a_dead_engine(
             t.join(DEADLINE)
         assert isinstance(c.fresh_state(), Crashed)  # the next look settles it
     finally:
+        ops.release.set()
         c.close()
 
 
