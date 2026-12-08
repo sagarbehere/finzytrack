@@ -46,7 +46,7 @@ from app.platform.errors import (
     UnpromotedDetails,
     error,
 )
-from app.platform.plans import BrokenBalance, PlanId, PlannedFile, PlanPolicy, PlanStore, WritePlan
+from app.platform.plans import Binding, BrokenBalance, PlanId, PlannedFile, PlanPolicy, PlanStore, WritePlan
 from app.workspaces import writes
 from app.workspaces.open_record import OpenedLedger
 from app.workspaces.writes import (
@@ -1050,6 +1050,37 @@ def test_an_ai_preview_that_raises_frees_the_slot(rig: Rig) -> None:
     with pytest.raises(AttributeError):
         bad.preview(W1, ledger, 7, MUTATOR, {"edits": []}, ai=True)
     assert bad.ai_slot.acquire(blocking=False)
+
+
+def test_an_ai_undo_preview_the_engine_refuses_as_a_bad_request_frees_the_slot(rig: Rig) -> None:
+    """S0267 round 1, V4 (the brief's Neighbours, "after an internal error"): the engine answers `bad_request` to an
+    agent's `data.undo` preview (our own request: `INTERNAL`, no plan kept), and the agent's next propose is planned,
+    never `BUSY`: the one AI preview slot was released."""
+    p = previews(rig)
+    ledger = OpenedLedger(str(rig.main), "lin1")
+    refused = rig.answer(
+        outcome="refused", files=[], fingerprint=None, errors=0, step="plan", reason="bad_request", detail="x"
+    )
+    rig.engine.scripted["preview"].append(refused)
+    first = p.preview(W1, ledger, 7, "data.undo", {"change": {}, "later": []}, ai=True)
+    assert isinstance(first, DomainError)
+    assert first.code == ErrorCode.INTERNAL
+    assert len(rig.plans) == 0
+    rig.engine.scripted["preview"].append(rig.answer())
+    assert isinstance(p.preview(W1, ledger, 7, "data.undo", {"change": {}, "later": []}, ai=True), Previewed)
+
+
+def test_the_s0117_confirm_refuses_an_undo_plan_too(rig: Rig) -> None:
+    """S0267 round 1, V1: the refusal sits in the confirm's checks, so no path saves an undo's plan before W2d."""
+    rig.engine.scripted["preview"].append(rig.answer())
+    binding = Binding(op="changes.propose_undo@1", summary="Undo 1 change.", undoes=("c-0",))
+    ticket = submit_preview(rig.services, rig.target, rig.generation, MUTATOR, {"edits": []}, binding)
+    assert isinstance(ticket, JobTicket)
+    done = ticket.wait(DEADLINE)
+    assert isinstance(done, Done)
+    assert isinstance(done.value, Previewed)
+    assert code_of(rig.confirm(done.value)) == ErrorCode.UNDO_APPLY_NOT_YET
+    assert rig.saves() == 0
 
 
 # -- S0239: the reconciled-balance guard runs before the plan is kept --------------------------------------------------

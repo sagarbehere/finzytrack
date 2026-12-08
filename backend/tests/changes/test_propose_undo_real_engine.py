@@ -27,6 +27,7 @@ from app.platform.adapters.trail_files import TrailFiles
 from app.platform.engine import PreviewSplice
 from app.platform.errors import ErrorCode
 from app.platform.trail import OutcomeRecord, RecordedFile
+from app.workspaces import containers
 from tests.changes.test_apply_real_engine import dinner, marked
 from tests.ops.test_operations_real_engine import call, ledger_bytes, stopped
 from tests.platform.test_trail import pending
@@ -111,10 +112,15 @@ class Ws:
             self.propose(change_id)
         return e.value.code, e.value.details
 
-    def save(self, plan: Any) -> None:
+    def apply_refused(self, plan: Any) -> str:
+        """`changes.apply` naming the undo's plan: refused until W2d records `undoes` (S0267 round 1, V1); its code."""
         args = {"plan_id": plan.plan_id, "preview_hash": plan.preview_hash}
-        assert call(self.copy, "changes.apply", self.key, args).envelope.data.status == "applied"
-        call(self.copy, "workspace.version", self.key, {})
+        with pytest.raises(DomainError) as e:
+            call(self.copy, "changes.apply", self.key, args)
+        return e.value.code
+
+    def records(self) -> list[str]:
+        return sorted(p.name for p in self.activity.iterdir())
 
 
 @pytest.fixture
@@ -142,15 +148,17 @@ def test_undoing_a_dinner_with_a_later_lunch_after_it_removes_exactly_the_dinner
     assert any("Dinner" in ln for ln in removed)
     assert not any("Lunch" in ln for ln in removed)
     assert [ln for ln in added.splitlines() if ln.strip()] == [ln.rstrip("\r") for ln in removed if ln.strip()]
-    ws.save(plan)  # a test copy: `data.undo` is saved there before its promotion (ADR-0014)
-    lunch = after[path][len(with_dinner) :]
-    assert ledger_bytes(ws.folder)[path] == before[path] + lunch  # exactly the dinner's bytes gone
+    # S0267 round 1, V1: applying it is refused until W2d records `undoes` (BL-0453 saves it again and checks that
+    # exactly the dinner's bytes go)
+    assert ws.apply_refused(plan) == ErrorCode.UNDO_APPLY_NOT_YET
+    assert ledger_bytes(ws.folder) == after
     assert second  # the lunch stays
 
 
 def test_bl0452_a_later_edit_of_its_entry_refuses_then_once_undone_the_d8_loop_completes(ws: Ws) -> None:
     """D edits C's entry: undoing C is "undo D first"; after D is undone (U(D)) next to it, undoing C is planned and
-    saves the file back to its bytes before C (BL-0452's must-pass; S0261 V1's D8 loop)."""
+    its plan removes exactly C's text (BL-0452's must-pass; S0261 V1's D8 loop). Saving it back to the bytes before C
+    is W2d's test (BL-0453): until then the apply is refused (S0267 round 1, V1)."""
     before = ledger_bytes(ws.folder)
     c, path = ws.apply("Dinner")
     text = Path(path).read_bytes().decode()
@@ -158,9 +166,15 @@ def test_bl0452_a_later_edit_of_its_entry_refuses_then_once_undone_the_d8_loop_c
     d = ws.craft(path, PreviewSplice(at, at + 8, '"Dinner"', '"Dinner out"', at))
     assert ws.refused(c) == (ErrorCode.CHANGE_TOUCHED_LATER, _later(d))
     ws.craft(path, PreviewSplice(at, at + 12, '"Dinner out"', '"Dinner"', at), undoes=(d,))
+    now = ledger_bytes(ws.folder)
+    assert now[path] != before[path]
     plan = ws.propose(c)
-    ws.save(plan)
-    assert ledger_bytes(ws.folder) == before
+    removed = "".join(ln[1:] + "\n" for h in plan.diff[0].hunks for ln in h.split("\n") if ln.startswith("-"))
+    added_back = "".join(ln[1:] + "\n" for h in plan.diff[0].hunks for ln in h.split("\n") if ln.startswith("+"))
+    assert added_back == ""
+    assert removed.strip() == now[path].decode()[len(before[path].decode()) :].strip()  # exactly C's text
+    assert ws.apply_refused(plan) == ErrorCode.UNDO_APPLY_NOT_YET
+    assert ledger_bytes(ws.folder) == now
 
 
 def test_policy6_a_later_edit_undone_with_another_change_between_is_the_honest_refusal(ws: Ws) -> None:
@@ -223,3 +237,61 @@ def _later(*ids: str) -> Any:
     from app.platform.errors import ChangeTouchedLaterDetails
 
     return ChangeTouchedLaterDetails(ids)
+
+
+@pytest.mark.error_code("UNDO_APPLY_NOT_YET")
+def test_an_undo_plan_applied_before_w2d_is_refused_and_records_nothing(ws: Ws) -> None:
+    """S0267 round 1, V1 (the verifier's repro): an undo applied through `changes.apply` would be recorded with no
+    `undoes`, so W2a would never call C undone and the undo itself could be undone (a redo; INV-13, ADR-0073's
+    amendment). Until W2d records `undoes` (BL-0453), the apply is refused before any record or write; C stays
+    undoable, and nothing in the trail or the ledger moved."""
+    c, _ = ws.apply("Dinner")
+    with_dinner = ledger_bytes(ws.folder)
+    records = ws.records()
+    plan = ws.propose(c)
+    assert ws.apply_refused(plan) == ErrorCode.UNDO_APPLY_NOT_YET
+    assert ws.apply_refused(plan) == ErrorCode.UNDO_APPLY_NOT_YET  # a repeat too: nothing was claimed
+    assert (ledger_bytes(ws.folder), ws.records()) == (with_dinner, records)
+    rows = call(ws.copy, "changes.list", ws.key, {}).envelope.data.items
+    assert [r.change.change_id for r in rows if r.change] == [c]
+    assert ws.propose(c).undoing.change_id == c  # still undoable: never recorded undone by a plain change
+
+
+def test_a_later_save_between_the_scan_and_the_preview_is_never_planned(
+    ws: Ws, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """S0267 round 1, V3 / RT-1 (the red team's test, the brief's promised one): a later Finzytrack save lands between
+    the propose's trail scan and its preview, so the scan's records do not explain the file's bytes. The propose is
+    refused (the chain breaks: an outside edit; or the generation moved), never a plan; the later save's bytes stay."""
+    c, path = ws.apply("Dinner")
+    original = containers.WorkspaceContainer.undo_scan
+    saved: dict[str, Any] = {}
+
+    def scan_then_save(self: Any, change_id: str) -> Any:
+        out = original(self, change_id)
+        if not saved:
+            file = Path(path)
+            old = file.read_bytes()
+            text = old.decode()
+            add = '\n2026-11-20 * "Race" "later"\n  Expenses:Food:Dining  2.00 USD\n  Assets:Bank:Checking\n'
+            new = (text + add).encode()
+            seq = 1 + max(json.loads(p.read_bytes())["seq"] for p in ws.activity.glob("*.pending.json"))
+            later = "0193a8f0-0000-7abc-8def-999999999999"
+            splice = PreviewSplice(len(text), len(text), "", add, len(text))
+            record = pending(
+                change_id=later,
+                seq=seq,
+                workspace=ws.key,
+                at=AT,
+                files=(RecordedFile(path, sha(old), sha(new), (splice,)),),
+            )
+            ws.trail.write_pending(ws.key, record)
+            file.write_bytes(new)
+            ws.trail.write_outcome(ws.key, OutcomeRecord(later, AT, "applied", None))
+            saved["bytes"] = ledger_bytes(ws.folder)
+        return out
+
+    monkeypatch.setattr(containers.WorkspaceContainer, "undo_scan", scan_then_save)
+    code, _ = ws.refused(c)
+    assert code in (ErrorCode.CHANGE_CHANGED_OUTSIDE, ErrorCode.WORKSPACE_NOT_READY)
+    assert ledger_bytes(ws.folder) == saved["bytes"]  # the bytes after the later save, untouched by the propose

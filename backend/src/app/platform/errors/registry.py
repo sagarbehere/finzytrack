@@ -83,6 +83,7 @@ class ErrorCode(StrEnum):
     CHANGE_TOUCHED_LATER_UNDONE = "CHANGE_TOUCHED_LATER_UNDONE"
     CHANGE_CHANGED_OUTSIDE = "CHANGE_CHANGED_OUTSIDE"
     UNDO_ORDER_UNKNOWN = "UNDO_ORDER_UNKNOWN"
+    UNDO_APPLY_NOT_YET = "UNDO_APPLY_NOT_YET"
     UNPROMOTED_MUTATOR_ON_REAL_LEDGER = "UNPROMOTED_MUTATOR_ON_REAL_LEDGER"
     LEDGER_UNAVAILABLE = "LEDGER_UNAVAILABLE"
     WS_CONFIG_INVALID = "WS_CONFIG_INVALID"
@@ -858,10 +859,12 @@ def specs() -> tuple[ErrorSpec, ...]:
         ErrorSpec(
             ErrorCode.CHANGE_NOT_SETTLED,
             ErrorClass.CONFLICT,
-            retryable=True,  # a save still running settles in seconds; one a crash left settles at the next open
+            # a save still running settles in seconds, so a retry may pass; a cut-off change that stays unknown or a
+            # set-aside record never settles, so the next step says what to do then (S0267 round 1, V5)
+            retryable=True,
             message="Finzytrack cannot tell yet whether this change, or a change after it, was saved.",
             data_safe=True,  # a refusal before planning: nothing was written
-            next_step="Try again later.",
+            next_step="Try again in a moment. If it keeps happening, undo the change by hand.",
             details=ChangeNotSettledDetails,
         ),
         ErrorSpec(
@@ -928,6 +931,18 @@ def specs() -> tuple[ErrorSpec, ...]:
             data_safe=True,  # refused before any plan was kept: nothing was written
             next_step="Undo it by hand.",
             details=UndoFileDetails,
+        ),
+        # S0267 round 1 (V1; INV-13: an undo is never undone): until W2d records `undoes` in the change's record
+        # (BL-0453), `changes.apply` refuses an undo's plan, else it would be recorded as a plain change and could be
+        # undone (a redo). W2d lifts it
+        ErrorSpec(
+            ErrorCode.UNDO_APPLY_NOT_YET,
+            ErrorClass.FORBIDDEN,
+            retryable=False,
+            message="Applying an undo is not available yet. Nothing was saved.",
+            data_safe=True,  # refused before any record or write
+            next_step="Undo the change by hand for now.",
+            details=None,
         ),
         ErrorSpec(
             ErrorCode.UNPROMOTED_MUTATOR_ON_REAL_LEDGER,

@@ -2,8 +2,10 @@
 `design/specs/verticals/S-U2-changes-activity.md` B.2 item 7; ADR-0073, ADR-0074, ADR-0014; INV-13, INV-22).
 
 It plans undoing one change Finzytrack saved and answers an `UndoProposal`; it writes nothing (INV-13): the plan is
-kept in the bounded `PlanStore`, and only `changes.apply` naming it may save it (W2d records `undoes`; W2e promotes
-`data.undo`, until then its plans are confirmed only on test copies, ADR-0014). One change at a time, and an undo is
+kept in the bounded `PlanStore`, and only `changes.apply` naming it may save it. Until W2d records `undoes` in the
+change's record (BL-0453), that apply is refused `UNDO_APPLY_NOT_YET` before any record or write (S0267 round 1, V1:
+recorded with no `undoes`, the undo would read as a plain change, and could be undone); W2d lifts it, and W2e promotes
+`data.undo` (until then its plans are confirmed only on test copies, ADR-0014). One change at a time, and an undo is
 never undone (owner, 2026-12-07: "Undo once, no redo (Recommended)"). In order, on the generation the call pinned:
 
 1. **One read of the trail** (`WorkspaceContainer.undo_scan`; BL-0464's rule: the status and the refusal come from
@@ -29,7 +31,9 @@ never undone (owner, 2026-12-07: "Undo once, no redo (Recommended)"). In order, 
    (a)** (owner, 2026-12-08: "Honest refusal now (Cheapest, Recommended)"): when a change the engine names cannot
    itself be undone (its `undo_refused` is set, or it is not in the scan), the answer is
    `CHANGE_TOUCHED_LATER_UNDONE {later}` ("… and was undone since. Undo this change by hand."), so "undo it first"
-   never names a change that cannot be undone (BL-0467's dead end).
+   never names a change that cannot be undone (BL-0467's dead end). A `later` naming a change the request did not
+   send is an engine answer that does not hold together: `INTERNAL` (round 1). "Undo it first." stays singular when
+   it names several changes: a registry text is one fixed string per code (the owner's text, S-U2 Part A).
 4. **The answer**: the `Proposal` fields (`app.ops.proposal.proposal_from`; the summary is Finzytrack's own words,
    "Undo 1 change.", no record text) and `undoing`, the change it undoes: its id, when it was saved, who proposed and
    applied it, and its summary (a record's text: untrusted). The plan's `Binding` holds `undoes` and those facts, so
@@ -137,11 +141,15 @@ def _not_in_scan(ctx: OpContext, change_id: str) -> DomainError:
     return error(ErrorCode.CHANGE_NOT_SETTLED, ChangeNotSettledDetails(change_id))
 
 
-def _dead_end(e: DomainError, undone: dict[str, Undone]) -> DomainError:
-    """Policy 6 (a): `CHANGE_TOUCHED_LATER` naming a change that cannot be undone is the honest refusal."""
+def _dead_end(e: DomainError, undone: dict[str, Undone], sent: frozenset[str]) -> DomainError:
+    """Policy 6 (a): `CHANGE_TOUCHED_LATER` naming a change that cannot be undone is the honest refusal. The engine
+    names only changes the request sent (`sent`); any other id is an answer that does not hold together, `INTERNAL`
+    (S0267 round 1, the verifier's question (a); INV-22)."""
     details = e.details
     if e.code != ErrorCode.CHANGE_TOUCHED_LATER or not isinstance(details, ChangeTouchedLaterDetails):
         return e
+    if not sent.issuperset(details.later):
+        return error(ErrorCode.INTERNAL)
     if all(i in undone and undone[i].refused is None for i in details.later):
         return e
     return error(ErrorCode.CHANGE_TOUCHED_LATER_UNDONE, ChangeTouchedLaterDetails(details.later))
@@ -200,7 +208,7 @@ def _propose_undo(ctx: OpContext, inp: ProposeUndo) -> UndoProposal:
         kinds=lambda names: account_kinds(names, reader.account_kinds),  # the same generation's (S0256)
     )
     if isinstance(kept, DomainError):
-        raise _dead_end(kept, undone)
+        raise _dead_end(kept, undone, frozenset(r.change_id for r in request.later))
     proposal = proposal_from(kept, SUMMARY)
     undoing = Undoing(
         change_id=facts.change_id,

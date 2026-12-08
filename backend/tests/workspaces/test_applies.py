@@ -610,6 +610,35 @@ def test_a_real_workspace_is_refused_before_any_record(rig: ApplyRig) -> None:
     assert (rig.trail.pending, rig.saves(), rig.plans.change_of(W1, p.plan_id)) == ({}, 0, None)
 
 
+UNDO_BINDING = dataclasses.replace(BINDING, op="changes.propose_undo@1", summary="Undo 1 change.", undoes=("c-0",))
+
+
+@pytest.mark.parametrize(
+    ("new_errors", "acks"),
+    [((), frozenset()), ((KEY_A,), frozenset({KEY_A})), ((KEY_A,), frozenset())],
+    ids=["no new error", "a new error acknowledged", "a new error not acknowledged yet"],
+)
+def test_an_undo_plan_is_refused_before_any_record_until_w2d_records_undoes(
+    rig: ApplyRig, new_errors: tuple[str, ...], acks: frozenset[str]
+) -> None:
+    """S0267 round 1, V1 (INV-13: an undo itself is never undone): until W2d records `undoes` in the change's record
+    (BL-0453), an undo applied would be recorded as a plain change, which W2a's rule would let be undone (a redo).
+    So `changes.apply` refuses a plan whose binding undoes a change, after the confirm's plan checks and before any
+    claim, record or save, and before the acknowledgements are asked for (nothing to acknowledge for a plan that
+    cannot be applied); a repeat is refused the same; a plan that undoes nothing still applies (must pass)."""
+    p = rig.propose(rig.answer_v3(new_errors=new_errors), binding=UNDO_BINDING)
+    for _ in range(2):
+        assert code(rig.apply(p, acks=acks)) == ErrorCode.UNDO_APPLY_NOT_YET
+    assert (rig.trail.pending, rig.trail.outcomes, rig.saves()) == ({}, {}, 0)
+    assert rig.plans.change_of(W1, p.plan_id) is None
+    assert rig.plans.find(W1, p.plan_id) is not None  # still kept: nothing was claimed
+    rig.services.plans.workspace_closed()
+    rig.services.plans.workspace_opened(W1)
+    q = rig.propose()
+    rig.script_saved()
+    assert isinstance(rig.apply(q), Applied)
+
+
 def test_an_open_without_a_lineage_applies_nothing(rig: ApplyRig) -> None:
     p = rig.propose()
     out = rig.applies.apply(W1, OpenedLedger(str(rig.main), None), p.plan_id, p.preview_hash, frozenset(), WINDOW)

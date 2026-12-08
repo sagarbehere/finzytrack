@@ -91,6 +91,7 @@ describe('[S0046] the generated API types', () => {
       | 'CHANGE_TOUCHED_LATER_UNDONE'
       | 'CHANGE_CHANGED_OUTSIDE'
       | 'UNDO_ORDER_UNKNOWN'
+      | 'UNDO_APPLY_NOT_YET' // S0267 round 1: changes.apply refuses an undo's plan until W2d records `undoes`
       | 'PLAN_EXPIRED'
       | 'PLAN_ALREADY_CONFIRMED'
       | 'PLAN_UNKNOWN'

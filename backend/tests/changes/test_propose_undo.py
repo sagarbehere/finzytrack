@@ -30,7 +30,7 @@ from app.changes.undo import MUTATOR, SUMMARY
 from app.platform.adapters.app_folder import AppFolder
 from app.platform.adapters.trail_files import TrailFiles
 from app.platform.engine import PreviewDelta, PreviewSplice
-from app.platform.errors import ChangeTouchedLaterDetails, ErrorCode, error
+from app.platform.errors import ChangeTouchedLaterDetails, ErrorCode, error, spec_for
 from app.platform.plans import (
     Binding,
     PlanCaller,
@@ -323,6 +323,20 @@ def test_a_change_whose_outcome_is_not_known_is_refused_naming_it(rig: UndoRig) 
     assert_not_planned(rig)
 
 
+def test_not_settled_says_what_to_do_when_waiting_does_not_help_and_stays_retryable(rig: UndoRig) -> None:
+    """S0267 round 1, V5: a running save settles in seconds (so a retry may pass: retryable), but a cut-off later
+    change that stays unknown, or a set-aside record, never does: the next step says so (undo it by hand)."""
+    rig.record(1, f(ROOT, 0, 1), status=None)
+    r = rig.post({"change_id": cid(1)})
+    error_body = body(r)["error"]
+    assert error_body["code"] == "CHANGE_NOT_SETTLED"
+    assert error_body["retryable"] is True
+    spec = spec_for("CHANGE_NOT_SETTLED")
+    assert spec is not None
+    assert spec.next_step == "Try again in a moment. If it keeps happening, undo the change by hand."
+    assert spec.retryable
+
+
 def test_a_queued_change_is_not_settled(rig: UndoRig) -> None:
     rig.memory.queued(K, cid(1))
     assert rig.refused(1) == ("CHANGE_NOT_SETTLED", {"change_id": cid(1)})
@@ -470,10 +484,44 @@ def test_policy6_naming_a_change_that_cannot_be_undone_is_the_honest_refusal(
     assert rig.later() == [(cid(2), [ROOT]), (cid(3), [ROOT]), (cid(4), [ROOT])]
 
 
-def test_policy6_a_named_change_not_in_the_trail_is_never_undo_it_first(rig: UndoRig) -> None:
+def test_policy6_a_mix_of_undoable_and_not_is_the_honest_refusal(rig: UndoRig) -> None:
+    """S0267 round 1, V2 (the verifier's test; kills the `all` -> `any` mutant of `_dead_end`, which passed on the
+    hand-off): C; D edits one part of C's entry, E another; F elsewhere; U(E). The engine names D, E and U(E): "undo it
+    first" would name E and U(E), which cannot be undone, so the answer is the honest refusal."""
     rig.record(1, f(ROOT, 0, 1))
-    rig.previews.answer = error(ErrorCode.CHANGE_TOUCHED_LATER, ChangeTouchedLaterDetails((cid(8),)))
-    assert rig.refused(1)[0] == "CHANGE_TOUCHED_LATER_UNDONE"
+    rig.record(2, f(ROOT, 1, 2))  # D
+    rig.record(3, f(ROOT, 2, 3))  # E
+    rig.record(4, f(ROOT, 3, 4))  # F, elsewhere in the file
+    rig.record(5, f(ROOT, 4, 5), undoes=[3])  # U(E)
+    named = (cid(2), cid(3), cid(5))
+    rig.previews.answer = error(ErrorCode.CHANGE_TOUCHED_LATER, ChangeTouchedLaterDetails(named))
+    assert rig.refused(1) == ("CHANGE_TOUCHED_LATER_UNDONE", {"later": list(named)})
+
+
+@pytest.mark.parametrize(
+    "named",
+    [
+        pytest.param((8,), id="a change not in the trail"),
+        pytest.param((3, 8), id="one sent and one not in the trail"),
+        pytest.param((3, 1), id="one sent and an earlier change"),
+        pytest.param((1,), id="an earlier change in the trail"),
+        pytest.param((4,), id="a later change to another file"),
+        pytest.param((2,), id="the change being undone"),
+    ],
+)
+def test_a_change_the_engine_names_that_the_request_did_not_send_is_an_engine_fault(
+    rig: UndoRig, named: tuple[int, ...]
+) -> None:
+    """S0267 round 1, the verifier's question (a) (INV-22): the engine can name only changes the request sent; any
+    other id is an answer that does not hold together, `INTERNAL`, never "undo it first" naming it, nor the policy 6
+    text about it."""
+    rig.record(1, f(ROOT, 0, 1))
+    rig.record(2, f(ROOT, 1, 2))  # the change undone (`undoing` 2)
+    rig.record(3, f(ROOT, 2, 3))
+    rig.record(4, f(OTHER, 10, 11))
+    rig.previews.answer = error(ErrorCode.CHANGE_TOUCHED_LATER, ChangeTouchedLaterDetails(tuple(cid(n) for n in named)))
+    assert rig.refused(2) == ("INTERNAL", None)
+    assert rig.later() == [(cid(3), [ROOT])]
 
 
 @pytest.mark.error_code("CHANGE_CHANGED_OUTSIDE")
