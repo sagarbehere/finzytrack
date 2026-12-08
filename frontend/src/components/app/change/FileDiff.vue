@@ -39,7 +39,7 @@ const files = computed(() =>
     </p>
     <p v-else-if="props.diff.length === 0" class="text-muted-foreground text-sm">This change changed no file.</p>
     <section v-for="(f, i) in files" :key="i" class="flex min-w-0 flex-col gap-1.5">
-      <h3 class="text-sm font-semibold [overflow-wrap:anywhere]">{{ f.path }}</h3>
+      <h2 class="text-sm font-semibold [overflow-wrap:anywhere]">{{ f.path }}</h2>
       <div
         role="region"
         tabindex="0"

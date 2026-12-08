@@ -191,6 +191,10 @@
 | T1 | Low | c | Missing tests added: reason and payee as markup drawn as text and 1,000 entries virtualized, the ⋯ menu's Show transactions and Copy link, ‹ Activity by a click (`changeDetail.test.ts` "fix round 1: the missing tests"); "a sort inside a group" is `changeEntries.test.ts`' first test; the diff tab at 400 px is now in `e2e/gallery/changeDetail.spec.ts`' 400 px flow. |
 | D1 | Low | d | CAP-AI-PROPOSALS was left `planned` with a run-on note: now `partial`, the note's separator fixed. |
 
+- Fix round 1, the full run at e15edb57: the 400 px flow's new File diff step found axe's `heading-order` (the file's
+  path was an `h3` under the page's `h1`); the path is an `h2` now. One unit test failed once in that run (load 7.7,
+  its name not kept by the run's filtered output); the suite passed whole on the two reruns after it. Named here as a
+  first sighting with no name (IMP-0095); a second sighting is a fault.
 - Fix round 1, self-mutation on the changed checks (IMP-0096; plans in the session scratchpad): backend 6 tried, 5
   killed, 1 survived (`marker-not-passed-to-status`: no test held the status's marker); test added
   `test_the_status_carries_the_changes_review_marker_on_every_path`, and the mutant is then killed. Frontend 10 tried,
