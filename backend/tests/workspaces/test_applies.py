@@ -615,7 +615,7 @@ UNDO_BINDING = dataclasses.replace(BINDING, op="changes.propose_undo@1", summary
 
 @pytest.mark.parametrize(
     ("new_errors", "acks"),
-    [((), frozenset()), ((KEY_A,), frozenset({KEY_A})), ((KEY_A,), frozenset())],
+    [((), frozenset[str]()), ((KEY_A,), frozenset({KEY_A})), ((KEY_A,), frozenset[str]())],
     ids=["no new error", "a new error acknowledged", "a new error not acknowledged yet"],
 )
 def test_an_undo_plan_is_refused_before_any_record_until_w2d_records_undoes(
