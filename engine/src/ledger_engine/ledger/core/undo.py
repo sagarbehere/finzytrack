@@ -69,7 +69,24 @@ file's last entry deleted, then an addition at the end; undo the addition first)
 or starts at the place; a part of an entry whose entry a later change touched anywhere, at its first or last
 character included. A later change and its undo that are not next to each other in the chain are both named
 `touched_later` when the first touched a span, a dead end (BL-0467). Allowing a tie where Beancount's results of the
-whole ledger are equal in both orders is BL-0468, only if tie refusals show up in real use.
+whole ledger are equal in both orders is BL-0468, only if tie refusals show up in real use. Two everyday flows meet
+a tie too (verifier V4-2, round 4): the file's last entry deleted, an entry added (at the end), then the delete undone;
+and an entry deleted, the entry right beside it edited in a file without blank lines between entries, then the delete
+undone. Undoing newest first works in both. **A part of an entry where no entry is read** (verifier V4-1, red team
+RT4-1, round 4; BL-0471): when a posting line goes back where Beancount reads no entry before it (after a note
+Beancount drops when a posting line follows it, a pushtag, a column-0 comment, the file's start), or where Fava's span
+of the entry before stops short of it (a narration over two lines), or into a file without a final newline,
+`_own_entry` finds no entry and names no change; the contract then refuses the plan (`parse_error`,
+`not_intended_change`) and nothing is written, but the user is not told `touched_later` (what to undo first).
+**A precondition of the tie rule** (verifier V4-4, round 4; its check is BL-0471): every recorded splice is the
+producer's whole edit range: a `Replace` is the entry's whole span, a move is a `Delete` plus an `Insert`; never a
+narrowed minimal diff, never a delete and an addition elsewhere joined in one `Replace`. A narrowed splice may stop
+short of a deleted text's place, and the undo would then be planned in an order the records cannot tell. Today's
+producers record each edit's own range (`source_edit.apply_edits`). **The text goes back as it was** (red team RT4-2,
+round 4; owner, 2026-12-08, in session: "Exact text + visible error (Cheapest, Recommended)"; ADR-0074): C deletes a
+transaction on `Expenses:Food`, a later change renames `Expenses:Food` to `Expenses:Meals`; undoing C puts back
+exactly the deleted text, on the old name (as `git revert` would), and the preview lists the new error (an unknown
+account) as advice before the user applies it; the user fixes the account by hand, or undoes the rename first.
 """
 
 from __future__ import annotations

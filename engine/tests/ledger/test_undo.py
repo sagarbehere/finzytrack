@@ -10,6 +10,7 @@ undo is the bytes before: undoing a change, or the last changes, gives exactly t
 from __future__ import annotations
 
 import dataclasses
+import datetime as dt
 import hashlib
 import random
 import shutil
@@ -971,6 +972,162 @@ def test_a_pair_left_out_that_does_not_cancel_is_refused_never_planned(tmp_path:
     c = lg.add(1)
     lg.add(2, dinner(day=4, narration="Second"))  # not undone: leaving it out is not a cancelling pair
     refusal(lg.produce(c, later=[]), se.Reason.CHANGED_OUTSIDE)
+
+
+# ---- round 4 (S0262): what is left to the contract, a later rename, which refusal wins -------------------------------
+
+R4_OPENS = (
+    'option "operating_currency" "USD"\n2024-01-01 open Assets:Cash USD\n2024-01-01 open Expenses:Food USD\n'
+    '2024-01-01 open Expenses:Fun USD\n2024-01-01 open Liabilities:Card USD\ninclude "other.beancount"\n'
+)
+R4_T = '2024-01-05 * "e23"\n  Expenses:Food  58.00 USD\n'
+R4_P = "  Assets:Cash\n"
+R4_T0 = '2024-01-07 * "t"\n  Expenses:Fun  5.00 USD\n  Liabilities:Card'
+R4_E = "  Expenses:Food  10.00 USD\n  Assets:Cash\n"
+
+
+@pytest.mark.parametrize(
+    ("before", "entry", "line", "after"),
+    [
+        ('2024-01-07 note Assets:Cash "n21"\n', R4_T, R4_P, ""),
+        ('2024-01-07 note Assets:Cash "n21"\n', R4_T, R4_P, R),
+        ("pushtag #trip\n", R4_T, R4_P, ""),
+        ("pushtag #trip\n", R4_T, R4_P, R),
+        ("", R4_T, R4_P, ""),
+        ("", R4_T, R4_P, R),
+        ("; a comment\n", R4_T, R4_P, ""),
+        ("; a comment\n", R4_T, R4_P, R),
+        ('2024-01-07 * "a\nsecond"\n' + R4_E, R4_T0 + "\n", "  Expenses:Fun  3.00 USD\n", R),
+        ('2024-01-07 * "a"\n' + R4_E, R4_T0, "\n  Expenses:Fun  3.00 USD", ""),
+    ],
+    ids=[
+        "note-before-at-end",
+        "note-before-entry-after",
+        "pushtag-before-at-end",
+        "pushtag-before-entry-after",
+        "file-start-at-end",
+        "file-start-entry-after",
+        "comment-before-at-end",
+        "comment-before-entry-after",
+        "multi-line-narration-before",
+        "no-final-newline",
+    ],
+)
+def test_a_posting_line_whose_entry_was_deleted_is_never_written_where_no_entry_reads_before_it(
+    tmp_path: Path, before: str, entry: str, line: str, after: str
+) -> None:
+    """Verifier V4-1, red team RT4-1 (round 4; a stated limit, BL-0471): C deleted the last posting line of an entry,
+    D then deleted the entry's other lines. Where the line's place holds no entry Beancount reads at it (a note
+    Beancount drops when a posting line follows it, a pushtag, a comment, the file's start), or Fava's span of the
+    entry before stops short of the place (a narration over two lines), or the file has no final newline, the
+    part-of-an-entry rule finds no entry to hold the line to and names no change, so the producer may plan the orphan
+    line. The must-not: the contract then refuses it, nothing is written (never `Prepared`). Today the user is not
+    told `touched_later` ("undo D first"); BL-0471 is that."""
+    n = len(before)
+    records, now = chained(
+        before + entry + line + after, [("c", [_gone(n + len(entry), line)]), ("d", [_gone(n, entry)])]
+    )
+    lg = Ledger.make(tmp_path, {"main.beancount": R4_OPENS, "other.beancount": now})
+    for r in records:
+        r["files"][0]["path"] = lg.path("other.beancount")
+    made = undo.produce(se.Snapshot(lg.files), {"change": records[0], "later": records[1:]}, lg.root)
+    if isinstance(made, se.Refusal):
+        assert (made.reason, made.later) == (se.Reason.TOUCHED_LATER, ("d",)), made
+        return
+    assert isinstance(contract.prepare(lg.files, made, lg.root, Counter(), DESKTOP), contract.Refused)
+
+
+def r4_meal(n: str) -> str:
+    return f'2024-01-0{n} * "meal {n}"\n  Expenses:Food  {n}.00 USD\n  Assets:Cash\n'
+
+
+@pytest.mark.parametrize("which", ["2", "4"], ids=["the-entry-before", "the-entry-after"])
+def test_a_delete_undone_after_an_edit_of_its_neighbour_with_no_blank_lines_is_refused_as_a_tie(
+    tmp_path: Path, which: str
+) -> None:
+    """Verifier V4-2 (round 4; ADR-0074's "What a user meets", BL-0468): entries without blank lines between them; C
+    deletes meal 3, a later change edits the entry right beside it (its Replace is the entry's whole span, which starts
+    or ends at the deleted text's place), so undoing C is a tie: refused `order_unknown`, though here either order
+    would be right. Newest first works: undo the edit, then C, to the bytes before C."""
+    text = R4_OPENS.replace('include "other.beancount"\n', "") + r4_meal("2") + r4_meal("3") + r4_meal("4") + R
+    lg = Ledger.make(tmp_path, {"main.beancount": text})
+    c = lg.edit(1, [pr.DeleteReq(target(lg, line_of(lg, '"meal 3"')))])
+    old = r4_meal(which)
+    e = lg.edit(2, [pr.ReplaceReq(target(lg, line_of(lg, old.split("\n")[0])), old.replace(".00 USD", ".50 USD"))])
+    assert refusal(lg.produce(c), se.Reason.ORDER_UNKNOWN).later == ()
+    lg.save(lg.undo(e, later=[]), 3)
+    assert lg.after(lg.undo(c, later=[])) == lg.states[0]
+
+
+RENAMED = (
+    'option "operating_currency" "USD"\n2024-01-01 open Assets:Cash USD\n2024-01-01 open Expenses:Food USD\n\n'
+    '2024-01-05 * "lunch"\n  Expenses:Food  10.00 USD\n  Assets:Cash\n\n'
+    '2024-01-06 * "dinner"\n  Expenses:Food  45.00 USD\n  Assets:Cash\n\n'
+    '2024-01-09 note Assets:Cash "end"\n'
+)
+
+
+def test_a_delete_undone_after_a_later_rename_puts_the_text_back_as_it_was_and_lists_the_new_error(
+    tmp_path: Path,
+) -> None:
+    """Red team RT4-2 (round 4), as the owner decided (2026-12-08, in session: "Exact text + visible error (Cheapest,
+    Recommended)"; ADR-0074's amendment): C deletes the dinner on Expenses:Food; a later change renames Expenses:Food
+    to Expenses:Meals (its open and the lunch); undoing C puts back exactly the deleted text, on the old name, like
+    git revert, and the preview lists the new error on that account (advice: "Save anyway?"), never silent."""
+    lg = Ledger.make(tmp_path, {"main.beancount": RENAMED})
+    c = lg.edit(1, [pr.DeleteReq(target(lg, line_of(lg, '"dinner"')))])
+    o, lunch = line_of(lg, "open Expenses:Food"), line_of(lg, '"lunch"')
+    lg.edit(
+        2,
+        [
+            pr.TokenReq(target(lg, o), o, "Expenses:Food", "Expenses:Meals"),
+            pr.TokenReq(target(lg, lunch), lunch + 1, "Expenses:Food", "Expenses:Meals"),
+        ],
+    )
+    made = lg.produce(c)
+    assert isinstance(made, sd.Produced), made
+    out = lg.prepare(made)
+    assert isinstance(out, contract.Prepared), out
+    head, dinner_on_food = RENAMED.split('2024-01-06 * "dinner"')
+    assert lg.after(out)[lg.root].decode() == head.replace("Expenses:Food", "Expenses:Meals") + (
+        '2024-01-06 * "dinner"' + dinner_on_food
+    )
+    assert [(e.type, e.line, e.date, "unknown account 'Expenses:Food'" in e.message) for e in out.new_errors] == [
+        ("ValidationError", 9, dt.date(2024, 1, 6), True)
+    ], out.new_errors
+
+
+def test_v4_3_touched_later_wins_over_a_tie_in_another_file() -> None:
+    """Verifier V4-3 (round 4): across files, `produce` answers `touched_later` (what to undo first) before
+    `order_unknown` ("Undo it by hand"). File a: C deleted a note, L wrote a note at its very place (a tie); file b: C
+    added a note, L edited it (touched). The refusal names L (it kills the mutant `tied-after-touched-order`)."""
+    a, b = "/f/a.beancount", "/f/b.beancount"
+    note = '2024-01-07 note Assets:Cash "x"\n'
+    a1, b1 = "", note
+    a2, b2 = '2024-01-08 note Assets:Cash "y"\n', note.replace('"x"', '"z"')
+
+    def record(change_id: str, files: Sequence[tuple[str, str, str, Sequence[undo.Splice]]]) -> dict[str, Any]:
+        return {
+            "change_id": change_id,
+            "files": [
+                {
+                    "path": path,
+                    "pre_sha": sha(pre.encode()),
+                    "post_sha": sha(post.encode()),
+                    "splices": [
+                        {"start": s.start, "end": s.end, "old": s.old, "new": s.new, "at": at}
+                        for s, at in undo.with_at(splices)
+                    ],
+                }
+                for path, pre, post, splices in files
+            ],
+        }
+
+    c = record("c", [(a, note, a1, [_gone(0, note)]), (b, "", b1, [_put(0, note)])])
+    later = record("l", [(a, a1, a2, [_put(0, a2)]), (b, b1, b2, [undo.Splice(28, 31, '"x"', '"z"')])])
+    got = undo.produce(se.Snapshot({a: a2.encode(), b: b2.encode()}), {"change": c, "later": [later]}, a)
+    assert isinstance(got, se.Refusal), got
+    assert (got.reason, got.later) == (se.Reason.TOUCHED_LATER, ("l",))
 
 
 # ---- several files --------------------------------------------------------------------------------------------------

@@ -2,7 +2,7 @@
 
 When a Finzytrack write puts entries back, or moves them, and cannot tell the exact file order they belong in, it may leave them in another order only where Beancount's results cannot change; elsewhere the write is refused.
 
-- **Status:** Accepted (owner, 2026-12-08, in session; S0262 fix round 3); amended 2026-12-08 (owner, in session; S0262 fix round 4): the undo producer refuses every tie, the allow-list is removed (below)
+- **Status:** Accepted (owner, 2026-12-08, in session; S0262 fix round 3); amended 2026-12-08 (owner, in session; S0262 fix round 4): the undo producer refuses every tie, the allow-list is removed (below); amended again 2026-12-08 (S0262 round 4's reviews): two everyday flows that meet a tie, the precondition the tie rule relies on, and the owner's decision that an undo puts the text back as it was (below)
 - **Date:** 2026-12-08
 - **Deciders:** owner; written up by the S0262 implementer
 - **Area:** write path, data safety, ledger
@@ -58,9 +58,20 @@ Entries are told by Beancount's parser only (INV-02), never by matching text. Th
 
 - **The must-not, kept and narrowed.** Adding entries is never refused, identical ones included, and an undo of an addition next to an identical entry is planned. An undo whose put-back is tied with an identical text may now be refused (two identical put-backs on one place): that is a refusal, never a wrong result. Round 3's statement "two identical entries put back swapped ... the check treats them as safe and never refuses" no longer holds.
 - **Also refused (agent; S0262 round 3, V3-3, RT3-2): a part of an entry put back into another entry.** A span whose text now, or whose put-back in the result, does not begin and end at entry boundaries (a posting line, a token) goes back only into its own entry as it stood: every later change that wrote within the entries it reaches, either end included, is named `touched_later` (undo it first). A posting line whose transaction a later change deleted would otherwise land in the entry before.
-- **What a user meets.** The most common tie: the file's last entry deleted, then an entry added at the end (where additions go), then the delete undone: refused; undoing the addition first, then the delete, works. Undoing oldest first after deleting neighbours is refused too; newest first always works (the sidecar leaves out a later change and its undo that stand next to each other).
+- **What a user meets.** Two everyday flows meet a tie (verifier V4-2, S0262 round 4): (1) the file's last entry deleted, then an entry added (additions go to the end, its very place), then the delete undone; (2) an entry deleted, then the entry right beside it edited in a file without blank lines between entries (the edit's range is that entry's whole span, which starts or ends at the deleted text's place), then the delete undone. Both are refused; undoing the later change first, then the delete, works. Undoing oldest first after deleting neighbours is refused too; newest first always works (the sidecar leaves out a later change and its undo that stand next to each other).
 - **The principle stays** for future producers that place or move entries (M4's edits and deletes, a move between files): where a write cannot tell the exact file order of entries it places, an order-only difference is allowed only where Beancount's results cannot change, and a producer that allows one must check it against the whole ledger (all files: line numbers order same-day entries across files), never by a list of entry shapes; otherwise the write is refused.
 - **Later relief** (owner's option text): allowing a tie where Beancount's results of the whole ledger are equal in both orders (a double load) is BL-0468, built only if tie refusals show up in real use.
+
+## Amendment (2026-12-08, S0262 round 4's reviews): a precondition, and the text goes back as it was
+
+**A precondition of the tie rule** (verifier V4-4; agent). The tie rule reads a later change's recorded splices; it relies on every recorded splice being its producer's whole edit range: a `Replace` is the entry's whole span, a move is a `Delete` plus an `Insert`. A narrowed minimal diff (common prefix and suffix trimmed), or a delete and an addition elsewhere joined in one `Replace`, may stop short of a deleted text's place, and the undo would then be planned in an order the records cannot tell (the verifier's example: C deletes Y, the file's last entry; L deletes X and adds X2 at the end, recorded as one narrowed splice inside X; undoing C plans "X2 Y" where the ledger without C is "Y X2"). Today's producers record each edit's own range (`source_edit.apply_edits`). Every future producer keeps to it; the check that refuses a record that does not is BL-0471, due with M4's first mutator that edits, moves or splits entries.
+
+**The text goes back as it was** (data-safety red team RT4-2, High (b) by its reading; decided by the owner). C deletes a transaction on Expenses:Food; a later change renames Expenses:Food to Expenses:Meals; undoing C puts back exactly the deleted text, so the transaction returns on the old name, and the preview lists the new error "unknown account" as advice before the user applies. The owner's words, verbatim (2026-12-08, in session, relayed by the orchestrator):
+
+- Asked: "Undo (S0262), last open point (not reachable until M4 adds delete + rename): an agent deletes a transaction on Expenses:Food; later you rename Expenses:Food to Expenses:Meals; then you undo the delete. Undo puts back exactly the deleted text, so the transaction returns on 'Expenses:Food' (the old name), like git revert. The preview shows the new error 'unknown account Expenses:Food' before you apply, as 'Save anyway?' advice. Which way?"
+- Answered: "Exact text + visible error (Cheapest, Recommended)", offered as: "Keep it: Undo restores exactly what was removed; the preview's error tells you, and you fix the account by hand (or undo the rename first, newest first). Stated in the ADR. Recommended: nothing is silent, the numbers you see in the preview are the real ones, and it's a rare sequence."
+
+So an undo restores the change's own bytes, never a version of them rewritten by later changes; a later change's effect on the restored text is shown by the contract's new errors (advice, ADR-0008), and the user decides. Test: `test_a_delete_undone_after_a_later_rename_puts_the_text_back_as_it_was_and_lists_the_new_error`.
 
 ## Alternatives considered and rejected
 
@@ -78,4 +89,4 @@ Entries are told by Beancount's parser only (INV-02), never by matching text. Th
 
 ## References
 
-INV-01, INV-02, INV-22; ADR-0008, ADR-0009, ADR-0073; shared-layer §3.3; intent-table row `data.undo`; BL-0451, BL-0452, BL-0468; S0262 journal (fix rounds 3 and 4); `design/inbox/answered/20261208-undo-order-of-put-backs.md`.
+INV-01, INV-02, INV-22; ADR-0008, ADR-0009, ADR-0073; shared-layer §3.3; intent-table row `data.undo`; BL-0451, BL-0452, BL-0468, BL-0471; S0262 journal (fix rounds 3 and 4, round 4's reviews); `design/inbox/answered/20261208-undo-order-of-put-backs.md`.
