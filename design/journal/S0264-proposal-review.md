@@ -488,3 +488,25 @@ path (`app.workspaces.applies`, `app.platform.engine_jobs.scheduler`, `save.py`,
 - Round 5 dispositions, self-mutation on the changed line (`scripts/mutants.py`, plan `s0264-fr5-mutants.toml` in the
   session scratchpad; vitest over `proposalReview.test.ts`): 2 tried, 2 killed (the check saying the lost answer's next
   step again; the fixed line dropped).
+- Before landing (implementer, at 959e162c's tree): the gallery e2e (`proposal`, `changeDetail`, `activity` specs in
+  gallery-chromium and gallery-webkit), started at load 5.36 and 85% free memory: 90 passed. The unit files of
+  `tests/unit/features/changes`: 599 passed; prettier, eslint and vue-tsc clean.
+- Lands: BL-0469 done (closed by S0264); BL-0470 (the broken balance's own words before a save) stays open.
+  CAP-TXN-SAVE stays `planned` (its screen half, lane A's draft and ⌘S, is M5) with the shared half in its note;
+  CAP-AI-PROPOSALS stays `partial` (undo and the assistant's half are later slices).
+
+## Retro
+
+- Rounds: verifier 5 (each PASS WITH FINDINGS, no High), red team 1 (data safety, round 1); fix rounds 4, then round
+  5's dispositions (a class (d) text fixed in its round, IMP-0078). Findings H/M/L by round: round 1 (verifier and red
+  team) 0/4/9; round 2 0/3/6; round 3 0/1/4; round 4 0/1/5; round 5 0/1/2; total 0/10/26. Minutes: not recorded per
+  round; wall clock between commits: hand-off 13:59, fix round 1 16:38, 2 18:21, 3 20:03, 4 21:18, round 5 22:49 (each
+  span includes the verifier's round and the owner's answers).
+- Cheaper gate: the Medium findings of rounds 2 to 5 were all one shape, a path out of the held plan (a check answered
+  still running, Review… while held, one lost answer during the wait, a lost first check, a next step that restarts
+  the window). One table at the hand-off, every answer class (applied, not applied, queued or pending, a refusal that
+  may pass, a lost or unreadable answer, each client code) against each check (first, later, after Close) with the
+  state it leads to and every text it shows, would have named them before round 2.
+- Process checks: pre-commit `check_generated` 1 catch / 0 false positive (round 5: a TOML quote that broke the
+  capabilities generator); pre-push mid-slice 0 catch / 0 false positive in round 5; earlier rounds' counts were not
+  recorded.
