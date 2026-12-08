@@ -899,6 +899,41 @@ def test_S0265_a_twin_stick_with_the_same_serial_and_its_own_files_is_never_writ
     assert State.OPEN in journals(w.fs)
 
 
+@pytest.mark.parametrize("moves", [False, True], ids=["macos_exfat", "linux_exfat"])
+def test_S0265_limit_a_same_serial_twin_holding_a_file_copy_at_pre_is_written_on_linux_exfat(moves: bool) -> None:
+    """A pinned limit, not a wish (verifier S0265 F1; the owner's decision of 2026-12-08 disclosed "a file-by-file copy
+    onto a same-serial stick"; ADR-0012's amendment of 2026-12-08, engine-jobs §6.3 "Limit (drive identity)"): a twin
+    stick with the ledger's format serial and file system, holding a file copy of the ledger at the save's pre bytes
+    (`main.bean` at pre, `inc/a.bean` missing). Without the time, the twin's `main.bean` at pre is evidence, so on
+    Linux's exFAT recovery puts `a.bean`'s pre bytes on the twin and answers Resolved; the original stick stays at post
+    with no open journal (S0089's red team H1 outcome). Where the time is compared (macOS's and Windows' exFAT) the
+    twin's folders are another folder: Stopped, nothing written. If this starts failing on Linux, the limit closed:
+    update the ADR and §6.3 too."""
+    w = linux_exfat()
+    if not moves:
+        w.fs.birth_moves.discard(USB)
+    w.fs.inject(AFTER_CREATE_PLAIN, crash=True)
+    with pytest.raises(Crash):
+        durable_commit(w.fs, w.commit)
+    a, _created, main = w.targets
+    _twin_stick(w, born=1_794_157_294 * 10**9, fs_type="exfat", main=main.pre)
+    if moves:
+        w.fs.birth_moves.add(9)
+    before = state_of(w.fs)
+    out = recover_journal(w.fs, JD, NAME)
+    if not moves:
+        assert isinstance(out, Stopped), out
+        assert out.cause is Cause.WRONG_DRIVE
+        assert state_of(w.fs) == before
+        assert State.OPEN in journals(w.fs)
+        return
+    assert isinstance(out, Resolved), out
+    assert w.fs.file("/w/L/inc/a.bean") == a.pre  # written on the twin
+    assert w.fs.file("/away/L/inc/a.bean") == a.post  # the original stick stays half-saved
+    assert w.fs.file("/away/L/main.bean") == main.post
+    assert State.OPEN not in journals(w.fs)  # with no pending recovery to flag it
+
+
 def test_S0265_a_ledger_at_the_top_level_of_a_linux_exfat_stick_is_not_saved() -> None:
     """The owner's refusal of 2026-11-09 holds on Linux's exFAT: its top level reads 0 (the adapter answers 0 there,
     `linux.UNTIMED_TOP_LEVEL`), so the save refuses before writing (`no_folder_id`)."""

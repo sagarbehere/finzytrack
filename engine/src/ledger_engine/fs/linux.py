@@ -28,7 +28,13 @@ BL-0266). It writes exactly what the macOS adapter writes, under the same contra
   sticks share it as on macOS (`handles.SERIAL_IDENTIFIED`); else None (ZFS, network and FUSE file systems, a system
   without udev), and the save refuses `no_drive_id`. `mark`'s creation time is `statx`'s birth time
   (`STATX_BTIME`), None where the file system keeps none (probed: nanoseconds on ext4, xfs and btrfs; whole seconds on
-  ext2 with small inodes; 10 ms on exFAT; 0 for a FAT drive's top level).
+  ext2 with small inodes; 10 ms on exFAT; 0 for a FAT drive's top level). On exFAT the kernel sets a folder's
+  creation time to now at every rename in it (`exfat_rename`), so `mark` says `born_moves` there and the time names no
+  folder: an exFAT folder is the recorded one when its drive's UUID and file system match (`handles.folder_verdict`;
+  S0265, BL-0303). An exFAT mount's root reads 0 (`UNTIMED_TOP_LEVEL`: Linux answers the mount's time there), so a
+  ledger there is refused (`no_folder_id`). Limit (engine-jobs §6.3 "Limit (drive identity)"): another stick with
+  the same exFAT format serial holding a file-by-file copy of the ledger is taken for the original; after a cut save
+  recovery may finish on the copy and leave the original half-saved.
 - `rule`: names are compared as bytes (Linux normalizes nothing) on the file systems known to be case-sensitive
   (`CASE_SENSITIVE_TYPES`), except a folder with the case-folding flag (`FS_IOC_GETFLAGS` & `FS_CASEFOLD_FL`: ext4,
   f2fs, tmpfs, bcachefs), which folds like a case-insensitive volume (NFD and `casefold`); every other file system
@@ -41,7 +47,8 @@ BL-0266). It writes exactly what the macOS adapter writes, under the same contra
   `user.` extended attributes (not `security.`, which the system sets, nor `system.`, the ACL: owner, 2026-10-29).
 - `LinuxLegacyLocks`: `flock`, as portalocker 3.2.0 takes it on Linux (`ledger_engine.fs.posix`).
 - `folder_identity`: the app folder's identity (BL-0262): `(st_dev, st_ino)` and the birth time, since ext4 gives a
-  folder removed and made again at once the freed inode number (the Linux CI run of 2026-11-13).
+  folder removed and made again at once the freed inode number (the Linux CI run of 2026-11-13). On exFAT a rename
+  moves that time, so an app folder there is refused at the save (`unsafe_app_folder`; S0265).
 
 glibc 2.28 or later (`renameat2`, `statx`) and Linux 4.11 or later are needed; with an older glibc every file
 operation refuses (`OSError` `ENOTSUP`). This module is Linux-only: importing it elsewhere raises `ImportError`.
