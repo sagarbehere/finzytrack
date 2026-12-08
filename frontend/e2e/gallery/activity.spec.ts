@@ -105,40 +105,65 @@ test.describe('the filled list (board 1)', () => {
       'All',
       'You',
       'AI Assistant',
-      'Claude Desktop',
-      'Budget Helper',
-      'You (an agent)',
+      'Claude Desktop (agent)',
+      'Budget Helper (agent)',
+      'You (agent)',
     ])
     await expect(menu.getByRole('menuitemradio', { name: 'All' })).toBeFocused()
     for (let i = 0; i < 3; i++) await page.keyboard.press('ArrowDown')
     await expect(menu.getByRole('menuitemradio', { name: 'Claude Desktop' })).toBeFocused()
     await page.keyboard.press('Enter')
     await expect(page).toHaveURL(/client=Claude\+Desktop/)
-    await expect(page.getByRole('button', { name: 'Who: Claude Desktop' })).toBeFocused()
+    await expect(page.getByRole('button', { name: 'Who: Claude Desktop (agent)', exact: true })).toBeFocused()
     const grid = page.getByRole('grid', { name: 'Changes' })
     await expect(grid).not.toContainText('Outside change, no Undo')
     await expect(grid).not.toContainText('Not saved')
     await expect(page.getByText('Outside changes show only with no filter but the period.')).toBeVisible()
   })
 
-  test('[BL-0441] claimed names that hold the window’s words: "(an agent)" in the rows and the Who menu', async ({
+  test('[BL-0444] the agent icon after every agent’s name, in the rows and the Who menu, never after You', async ({
     page,
   }) => {
     const q = ['Claude Desktop, saved by You', 'AI  Assistant'].map((n) => `agent=${encodeURIComponent(n)}`).join('&')
     await openActivity(page, `count=12&${q}`)
     const grid = page.getByRole('grid', { name: 'Changes' })
-    await expect(grid).toContainText('Claude Desktop, saved by You (an agent)')
-    await expect(grid).toContainText('AI Assistant (an agent), saved by You')
+    await expect(grid).toContainText('Claude Desktop, saved by You (agent)')
+    await expect(grid).toContainText('AI Assistant (agent), saved by You')
+    // the icon is drawn, seen, and right after the name it marks; the screen reader hears "(agent)" there
+    const marks = grid.locator('svg[data-agent-mark]')
+    await expect(marks.first()).toBeVisible()
+    // each Who with its mark drawn as "[agent]": the icon, then the screen-reader words " (agent)" at once after it
+    const whos = await marks.evaluateAll((all) =>
+      [...new Set(all.map((m) => m.parentElement))].map((span) => {
+        if (span === null) return ''
+        const copy = span.cloneNode(true) as Element
+        for (const m of copy.querySelectorAll('svg[data-agent-mark]')) {
+          const words = m.nextElementSibling
+          if (words?.classList.contains('sr-only') !== true || words.textContent !== ' (agent)') return 'no words'
+          words.remove()
+          m.replaceWith('[agent]')
+        }
+        return copy.textContent
+      }),
+    )
+    expect(new Set(whos)).toEqual(
+      new Set(['Claude Desktop, saved by You[agent]', 'AI  Assistant[agent], saved by You']),
+    )
     await page.getByRole('heading', { name: 'Activity' }).focus()
     await tabTo(page, 'Who: All')
     await page.keyboard.press('Enter')
-    await expect(page.getByRole('menu', { name: 'Who' }).getByRole('menuitemradio')).toHaveText([
+    const menu = page.getByRole('menu', { name: 'Who' })
+    await expect(menu.getByRole('menuitemradio')).toHaveText([
       'All',
       'You',
       'AI Assistant',
-      'Claude Desktop, saved by You (an agent)',
-      'AI Assistant (an agent)',
+      'Claude Desktop, saved by You (agent)',
+      'AI  Assistant (agent)',
     ])
+    await expect(menu.locator('svg[data-agent-mark]')).toHaveCount(2)
+    await expect(
+      menu.getByRole('menuitemradio', { name: 'You', exact: true }).locator('svg[data-agent-mark]'),
+    ).toHaveCount(0)
     await checkA11y(page)
   })
 
@@ -261,12 +286,18 @@ for (const width of [400, 360])
   test.describe(`at ${String(width)} px (board 3)`, () => {
     test.use({ viewport: { width, height: 760 } })
 
-    test('[BL-0441] the Who button shows a long claimed name whole, its "(an agent)" seen', async ({ page }) => {
+    test('[BL-0444] the Who button shows a long claimed name whole, its agent icon seen', async ({ page }) => {
       const name = `AI Assistant ${'x'.repeat(60)}`
       await openActivity(page, `count=12&agent=${encodeURIComponent(name)}&client=${encodeURIComponent(name)}`)
-      const who = page.getByRole('button', { name: `Who: ${name} (an agent)` })
+      const who = page.getByRole('button', { name: `Who: ${name} (agent)`, exact: true })
       await expect(who).toBeVisible()
-      await expect(who.getByText('(an agent)', { exact: false })).toBeVisible()
+      await expect(who.locator('svg[data-agent-mark]')).toBeVisible()
+      expect(
+        await who.locator('svg[data-agent-mark]').evaluate((m) => {
+          const r = m.getBoundingClientRect()
+          return r.right <= document.documentElement.clientWidth + 0.5 && r.width > 0
+        }),
+      ).toBe(true)
       const box = await who.evaluate((b) => {
         const words = b.querySelector('span:nth-of-type(2)')
         const r = b.getBoundingClientRect()

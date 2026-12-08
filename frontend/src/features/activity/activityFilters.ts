@@ -174,9 +174,9 @@ const whoValue = (w: Who | undefined): string =>
   w === undefined ? WHO_ALL : 'client' in w ? `client:${w.client}` : `kind:${w.kind}`
 
 /** The Who field's choices (S-U2 Part A "Filter bar", T10): All, You, AI Assistant, then the names Activity holds,
- * newest first (`changes.list`'s first page: `clients`), each in the Who column's words (`claimedName`: a name that
- * holds a fixed choice's words is followed by "(an agent)", so it never reads as that choice; the S0251 verifier's
- * note, S0255); the chosen name stays offered when the list does not hold it. `note` says when there are more names than the server lists. */
+ * newest first (`changes.list`'s first page: `clients`), each drawn as the Who column draws it (`claimedName`) and
+ * with the agent mark (S0269, BL-0444: so no name is ever drawn as a fixed choice); the chosen name stays offered when
+ * the list does not hold it. `note` says when there are more names than the server lists. */
 export function whoChoices(
   clients: readonly string[] | null,
   more: number | null,
@@ -189,7 +189,7 @@ export function whoChoices(
       { value: WHO_ALL, label: 'All' },
       { value: 'kind:window', label: YOU },
       { value: 'kind:assistant', label: ASSISTANT },
-      ...names.map((n) => ({ value: `client:${n}`, label: claimedName(n) })),
+      ...names.map((n) => ({ value: `client:${n}`, label: claimedName(n), agent: true })),
     ],
     value: whoValue(chosen),
     note: more !== null && more > 0 ? 'More names are not listed.' : null,

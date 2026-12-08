@@ -40,6 +40,7 @@ import { nowMs } from '../../platform/clock'
 import { systemTimeZone } from '../../platform/timeZone'
 import { changeRoute } from './changeRoute'
 import { detailStatus, NOT_FOUND, whoLines } from './detail'
+import { WhoText } from './WhoText'
 import { reviewMark } from './rows'
 import { nextNotReviewed } from './review'
 import { showTransactions } from './showTransactions'
@@ -301,7 +302,9 @@ watch(changeId, () => {
         <template v-if="who !== null">
           <dt class="text-muted-foreground">Who</dt>
           <dd class="[overflow-wrap:anywhere]">
-            {{ who.who }}<span v-if="who.note !== null" class="text-muted-foreground"> · {{ who.note }}</span>
+            <WhoText v-bind="who.who" /><span v-if="who.note !== null" class="text-muted-foreground">
+              · {{ who.note }}</span
+            >
           </dd>
         </template>
         <template v-if="when !== null">

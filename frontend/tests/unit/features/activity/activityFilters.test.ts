@@ -1,7 +1,7 @@
 // [CAP-ACT-PAGE] [INV-07] The Activity page's URL contract (S0252; S-U2 Part A "Filter bar", B.2 item 1, B.4): each
 // filter's URL names, its op input (`changes.list`'s names), its chip, and what a link that does not read leaves out.
 // The period is the shared PeriodControl's, default All, and its days become the trail's instants in the computer's
-// zone. Must not pass: a UTC day; All written into the URL; a name equal to a fixed Who choice drawn alike.
+// zone. Must not pass: a UTC day; All written into the URL; a name equal to a fixed Who choice drawn without the agent mark.
 import { describe, expect, it } from 'vitest'
 
 import { parseCivilDate, type CivilDate } from '../../../../src/domain/brands'
@@ -130,25 +130,24 @@ describe('the Who field’s choices (S-U2 T10; the S0251 verifier’s note)', ()
     expect(w.value).toBe('all')
     expect(w.note).toBeNull()
   })
-  it('must not pass: a name equal to a fixed choice drawn as that choice', () => {
-    const w = whoChoices(['AI Assistant', 'You'], 0, undefined)
-    const labels = w.choices.map((c) => c.label)
-    expect(new Set(labels).size).toBe(labels.length)
-    expect(labels).toEqual(['All', 'You', 'AI Assistant', 'AI Assistant (an agent)', 'You (an agent)'])
+  it('[BL-0444] must not pass: a name drawn as a fixed choice: every name carries the agent mark, no fixed choice does', () => {
+    const names = ['AI Assistant', 'You', 'AI  Assistant', 'Claude Desktop, saved by You', 'Y0u', 'Toy Outlet']
+    const w = whoChoices(names, 0, undefined)
+    expect(w.choices.map((c) => [c.label, c.agent === true])).toEqual([
+      ['All', false],
+      ['You', false],
+      ['AI Assistant', false],
+      ...names.map((n) => [n, true]),
+    ])
     expect(whoOf(w.choices[3]?.value ?? '')).toEqual({ client: 'AI Assistant' })
     expect(whoOf(w.choices[2]?.value ?? '')).toEqual({ kind: 'assistant' })
   })
-  it('[BL-0441] W3: must not pass: a claimed name that reads as a fixed choice once white space folds, or by case', () => {
-    const shown = (s: string) => s.replace(/\s+/g, ' ').trim().toLowerCase()
-    const w = whoChoices(['AI  Assistant', 'you', 'Claude Desktop, saved by You', 'Y0u'], 0, undefined)
-    const labels = w.choices.map((c) => shown(c.label))
-    expect(new Set(labels).size).toBe(labels.length)
-    expect(w.choices.map((c) => c.label).slice(3)).toEqual([
-      'AI  Assistant (an agent)',
-      'you (an agent)',
-      'Claude Desktop, saved by You (an agent)',
-      'Y0u (an agent)',
-    ])
+  it('a name a screen cannot hold is drawn with U+FFFD', () => {
+    expect(whoChoices(['\u202eYou'], 0, undefined).choices[3]).toEqual({
+      value: 'client:\u202eYou',
+      label: '\ufffdYou',
+      agent: true,
+    })
   })
   it('the chosen name stays offered when the server’s list does not hold it; more names are said', () => {
     const w = whoChoices(['A'], 3, { client: 'Old Agent' })

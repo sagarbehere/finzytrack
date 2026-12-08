@@ -11,7 +11,8 @@
 //   record's balances (its read failed, or it holds none) the line says who and when only. Two or more: "N agent
 //   changes broke reconciled balances."
 // - **The bell:** one entry per change: the same title, then who, when and the change's summary.
-// Every name and account is ledger or caller text, drawn as text (INV-09); a claimed name goes through `partyName`.
+// Every name and account is ledger or caller text, drawn as text (INV-09); who is `whoText`: the notices take text, so
+// an agent's name is followed by the agent mark's words "(agent)" (S0269, BL-0444).
 import type { ActivityRow, ListedChange, RecordedBreak } from '../../api/schemas'
 import { localMinute } from '../../domain/dates'
 import { formatAmount, formatCount, groupingFor } from '../../domain/format'

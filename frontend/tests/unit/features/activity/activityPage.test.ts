@@ -59,6 +59,7 @@ afterEach(() => {
   for (const w of mounted.splice(0)) w.unmount()
   dismissAllToasts()
   width = 1000
+  copied.length = 0
 })
 
 interface Mounted {
@@ -68,6 +69,9 @@ interface Mounted {
   errors: { notices: { value: readonly unknown[] } }
   client: () => QueryClient
 }
+
+/** What ⌘C put on the clipboard, in order. */
+const copied: string[] = []
 
 async function page(server: ActivityServer, path = `/w/${WS}/activity`): Promise<Mounted> {
   const router = createRouter({
@@ -88,7 +92,13 @@ async function page(server: ActivityServer, path = `/w/${WS}/activity`): Promise
   const Root = defineComponent({
     setup() {
       qc = useQueryClient()
-      provideTablePort({ copy: () => Promise.resolve(true), apple: true })
+      provideTablePort({
+        copy: (t) => {
+          copied.push(t)
+          return Promise.resolve(true)
+        },
+        apple: true,
+      })
       return () => h(TooltipProvider, null, () => [h('main', [h(RouterView)]), h(ConfirmHost)])
     },
   })
@@ -404,46 +414,81 @@ describe('[BL-0442] F9: the help of "Review mark unreadable" is seen, not only h
   })
 })
 
-describe('[BL-0441] F3: a claimed name never reads as You or AI Assistant, wherever it is drawn', () => {
+describe('[BL-0444] a claimed name never reads as You or AI Assistant: the agent mark wherever a party is drawn', () => {
   const HOSTILE = ['Claude Desktop, saved by You', 'AI  Assistant']
-  it('the Who column, ⌘C’s Who and the Who menu’s choices and button', async () => {
+  /** A Who cell's parts in order: its words, and "[agent]" where the mark is drawn (the icon, hidden from screen
+   * readers, followed by its screen-reader words). */
+  const marked = (el: Element): string => {
+    let out = ''
+    const walk = (n: Node) => {
+      if (n instanceof Element && n.matches('svg[data-agent-mark]')) {
+        expect(n.getAttribute('aria-hidden')).toBe('true')
+        const words = n.nextElementSibling
+        expect(words?.classList.contains('sr-only')).toBe(true)
+        expect(words?.textContent).toBe(' (agent)')
+        out += '[agent]'
+        return
+      }
+      if (
+        n instanceof Element &&
+        n.classList.contains('sr-only') &&
+        n.previousElementSibling?.matches('svg[data-agent-mark]')
+      )
+        return
+      if (n.nodeType === Node.TEXT_NODE) out += n.textContent ?? ''
+      n.childNodes.forEach(walk)
+    }
+    walk(el)
+    return out.replace(/\s+/g, ' ').trim()
+  }
+  it('the Who column: the mark after every agent’s name, never after You', async () => {
     const { w } = await page(createActivityServer({ count: 12, agents: HOSTILE }))
-    const t = text(w)
-    expect(t).toContain('Claude Desktop, saved by You (an agent)')
-    expect(t).toContain('AI Assistant (an agent), saved by You')
-    // the Who menu's choices: the fixed two, then the names, each told apart
+    const whos = w.findAll('[role="gridcell"]').map((c) => marked(c.element))
+    expect(whos).toContain('Claude Desktop, saved by You[agent]')
+    expect(whos).toContain('AI Assistant[agent], saved by You')
+    expect(whos).toContain('You')
+    expect(whos).not.toContain('You[agent]')
+    expect(text(w)).toContain('Claude Desktop, saved by You (agent)')
+  })
+  it('⌘C’s Who: the mark’s words after the name, as a screen reader hears it', async () => {
+    const { w } = await page(createActivityServer({ count: 12, agents: HOSTILE }))
+    const cell = w.find('[role="gridcell"][tabindex]')
+    ;(cell.element as HTMLElement).focus()
+    await cell.trigger('focus')
+    for (const key of ['a', 'c']) {
+      await w.find('[role="gridcell"][tabindex="0"]').trigger('keydown', { key, metaKey: true })
+      await settle()
+    }
+    const all = copied.join('\n')
+    expect(all).toContain('Claude Desktop, saved by You (agent)')
+    expect(all).toContain('AI  Assistant (agent), saved by You')
+    expect(all).not.toContain('(an agent)')
+  })
+  it('the Who menu’s choices and button: the mark on every name, none on the fixed choices', async () => {
+    const { w } = await page(createActivityServer({ count: 12, agents: HOSTILE }))
     const trigger = w.find('button[aria-label="Who: All"]')
     await trigger.trigger('pointerdown', { button: 0, ctrlKey: false })
     await trigger.trigger('keydown', { key: 'Enter' })
     await settle()
-    const items = [...document.querySelectorAll('[role="menuitemradio"]')].map((i) =>
-      i.textContent.replace(/\s+/g, ' ').trim(),
-    )
-    expect(items).toEqual([
-      'All',
-      'You',
-      'AI Assistant',
-      'Claude Desktop, saved by You (an agent)',
-      'AI Assistant (an agent)',
-    ])
+    const items = [...document.querySelectorAll('[role="menuitemradio"]')].map((i) => marked(i))
+    expect(items).toEqual(['All', 'You', 'AI Assistant', 'Claude Desktop, saved by You[agent]', 'AI Assistant[agent]'])
   })
-  it('the chosen name on the Who button, whole: its "(an agent)" is never cut off', async () => {
+  it('the chosen name on the Who button, whole, with its mark; its name says "(agent)"', async () => {
     const long = `AI Assistant ${'x'.repeat(80)}`
     const { w } = await page(
       createActivityServer({ count: 12, agents: [long] }),
       `/w/${WS}/activity?client=${encodeURIComponent(long)}`,
     )
-    const trigger = w.find(`button[aria-label="Who: ${long} (an agent)"]`)
+    const trigger = w.find(`button[aria-label="Who: ${long} (agent)"]`)
     expect(trigger.exists()).toBe(true)
-    expect(trigger.text()).toContain('(an agent)')
+    expect(marked(trigger.element)).toBe(`Who${long}[agent]`)
     expect(trigger.find('.truncate').exists()).toBe(false)
   })
   it('the card’s line of who and when', async () => {
     width = 400
     const { w } = await page(createActivityServer({ count: 5, agents: HOSTILE }))
-    expect(w.findAll('td.ft-card')[0]?.find('.ft-card-meta').text()).toContain(
-      'Claude Desktop, saved by You (an agent)',
-    )
+    const meta = w.findAll('td.ft-card')[0]?.find('.ft-card-meta')
+    expect(meta === undefined ? '' : marked(meta.element)).toContain('Claude Desktop, saved by You[agent]')
   })
 })
 

@@ -10,8 +10,9 @@ import { h, type FunctionalComponent, type VNode } from 'vue'
 import type { ListedChange } from '../../api/schemas'
 import MoneyText from '../../components/app/MoneyText.vue'
 import type { CellProps, TableCards, TableColumn } from '../../components/app/table/types'
-import { markers, moreText, reviewMark, whoText, type Marker } from './rows'
+import { markers, moreText, reviewMark, whoParts, whoText, type Marker } from './rows'
 import type { RowView } from './view'
+import { WhoText } from './WhoText'
 
 type Cell = FunctionalComponent<CellProps<RowView, null>>
 const CELL_PROPS = ['block', 'line']
@@ -139,7 +140,7 @@ export const ACTIVITY_COLUMNS: readonly TableColumn<RowView, null>[] = [
     150,
     (v) => {
       const c = changeOf(v)
-      return c === null ? null : h('span', whoText(c))
+      return c === null ? null : h(WhoText, whoParts(c))
     },
     (v) => {
       const c = changeOf(v)

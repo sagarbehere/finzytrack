@@ -2,7 +2,7 @@
 // screens", D9, D10; boards 2, 3), pure (INV-12). Status is said as the server says it (INV-22): "Cannot tell" is never
 // "Not saved", and nothing here names an undo, which U2-10 adds with its own rules (an undo once per change, S-W2).
 import type { ChangeAnswer } from '../../api/schemas'
-import { partyName } from './rows'
+import { whoParts } from './rows'
 
 /** The page's status: its short words, and the line under the header when there is more to say. */
 export interface DetailStatus {
@@ -39,14 +39,14 @@ export function detailStatus(answer: ChangeAnswer): DetailStatus {
   }
 }
 
-/** Who made the change: the proposer, "saved by" the applier when another party saved it, and, for an agent, that its
- * name is as claimed. */
-export function whoLines(change: NonNullable<ChangeAnswer['change']>): { who: string; note: string | null } {
-  const a = partyName(change.proposer)
-  const b = partyName(change.applier)
-  const same = change.proposer.kind === change.applier.kind && change.proposer.client === change.applier.client
+/** Who made the change: the proposer, "saved by" the applier when another party saved it (`whoParts`, drawn with the
+ * agent mark by `WhoText`), and, for an agent, that its name is as claimed. */
+export function whoLines(change: NonNullable<ChangeAnswer['change']>): {
+  who: ReturnType<typeof whoParts>
+  note: string | null
+} {
   const agent = change.proposer.kind === 'agent' || change.applier.kind === 'agent'
-  return { who: same ? a : `${a}, saved by ${b}`, note: agent ? AS_CLAIMED : null }
+  return { who: whoParts(change), note: agent ? AS_CLAIMED : null }
 }
 
 /** The not-found card's words (BL-0446: the trail's settings are not in `CHANGE_NOT_FOUND` yet, so no number is
