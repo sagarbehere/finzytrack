@@ -18,11 +18,13 @@ from __future__ import annotations
 
 import contextlib
 import json
+from collections.abc import Collection
 from datetime import date
 from decimal import Decimal
 
 from ledger_engine.fs.port import DirHandle
 from ledger_engine.ledger.beancount_port import ParseResult
+from ledger_engine.ledger.core.effect import Booked
 from ledger_engine.ledger.core.ledger_set import Fingerprint, digest, encode
 from ledger_engine.mirror import publish as pb
 from ledger_engine.mirror.build import BuildFailed, Built, Stamp
@@ -102,6 +104,11 @@ class FakeStore:
     def sums(self, d: DirHandle, name: str) -> dict[tuple[str, str], Decimal] | None:
         """No postings rows in a fake mirror (its body is never read): no balance; None where `meta` refuses the
         file. A preview over the fake then counts every balance of the candidate as a change (S0235)."""
+        return {} if self.meta(d, name) is not None else None
+
+    def booked(self, d: DirHandle, name: str, digests: Collection[str]) -> dict[str, tuple[Booked, ...]] | None:
+        """No postings rows in a fake mirror: nothing booked; None where `meta` refuses the file (S0268). A preview
+        over the fake that removes or changes an entry then lists its parsed values with no hash."""
         return {} if self.meta(d, name) is not None else None
 
 

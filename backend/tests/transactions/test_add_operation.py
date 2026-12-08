@@ -103,6 +103,8 @@ def kept(*, new_errors: tuple[PreviewError, ...] = (), large: tuple[str, ...] = 
                     PreviewPosting("Expenses:Food", "45.00", "USD"),
                     PreviewPosting("Liabilities:Card", "-45.00", "USD"),
                 ),
+                change="added",
+                old=None,
             ),
         ),
         expires_at=MADE,
@@ -512,6 +514,19 @@ def test_the_operation_hands_the_preview_a_guard(rig: AddRig) -> None:
 def test_a_plan_kept_without_the_guard_is_never_shown_as_breaking_nothing(rig: AddRig) -> None:
     """A plan whose list is None (made with no guard) is a bug here: `INTERNAL`, never `breaks_reconciled: []`."""
     rig.previews.use_guard = False
+    status, code, _ = refusal(rig.post(dinner()))
+    assert (status, code) == (500, "INTERNAL")
+
+
+@pytest.mark.parametrize("change", ["removed", "changed"])
+def test_a_plan_listing_an_entry_it_does_not_add_is_never_shown_as_an_addition(rig: AddRig, change: str) -> None:
+    """Protocol v6 (S0268): `txn.add` only adds; a listed entry with another `change` is a bug here: `INTERNAL`,
+    never a Proposal that shows a removal as an addition."""
+    answer = kept()
+    assert answer.entries is not None
+    rig.previews.answer = dataclasses.replace(
+        answer, entries=tuple(dataclasses.replace(e, change=change) for e in answer.entries)
+    )
     status, code, _ = refusal(rig.post(dinner()))
     assert (status, code) == (500, "INTERNAL")
 

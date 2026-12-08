@@ -16,7 +16,9 @@ from __future__ import annotations
 
 import contextlib
 import decimal
+import json
 import sqlite3
+from collections.abc import Collection
 from datetime import date
 from decimal import Decimal
 from pathlib import Path
@@ -126,3 +128,45 @@ class SqliteStore:
                 con.close()
         except (sqlite3.Error, TypeError, decimal.DecimalException):
             return None
+
+    def booked(self, d: DirHandle, name: str, digests: Collection[str]) -> dict[str, tuple[effect.Booked, ...]] | None:
+        """The generation's booked transactions whose `transaction_key_digest` is one of `digests` (`pb.BaselineStore`,
+        the preview's removed and changed entries, S0268; `ledger.core.effect.booked_of_rows`), opened read-only as
+        `meta` is, the rows of those digests only, in posting order; None when it cannot be read or a row has another
+        shape. The table has no index (BL-0122): one scan of `postings`, as `sums` makes."""
+        if self.meta(d, name) is None:
+            return None
+        table = next(t for t in schema.TABLES if t.name == "postings")
+        columns = ", ".join(BOOKED_COLUMNS)
+        try:
+            con = sqlite3.connect(_uri(d, name, "ro"), uri=True)
+            try:
+                con.execute("PRAGMA query_only = 1")
+                cursor = con.execute(
+                    f"SELECT {columns} FROM {table.base} WHERE transaction_key_digest IN "  # noqa: S608 (names from the schema)
+                    "(SELECT value FROM json_each(?)) ORDER BY posting_id",
+                    (json.dumps(sorted(digests)),),
+                )
+                return effect.booked_of_rows(cursor)
+            finally:
+                con.close()
+        except (sqlite3.Error, TypeError, ValueError):
+            return None
+
+
+BOOKED_COLUMNS: Final = (
+    "transaction_ordinal",
+    "transaction_key_digest",
+    "transaction_metadata_json",
+    "transaction_content_hash",
+    "transaction_date",
+    "transaction_flag",
+    "transaction_payee",
+    "transaction_narration",
+    "transaction_tags",
+    "transaction_links",
+    "account",
+    "amount",
+    "currency",
+)
+"""The `postings` columns `effect.booked_of_rows` reads, in its order."""

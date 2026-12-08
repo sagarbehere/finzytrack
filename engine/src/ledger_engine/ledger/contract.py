@@ -21,8 +21,10 @@ and intended change (`Produced`), the ledger's root, the baseline's error keys (
   integrity blocks, accounting advises): a failing balance assertion, a booking error, a plugin's error are listed,
   and the user may save anyway. In the same step, from the same load (protocol v3, S0235; `core.effect`): the plan's
   effect on every balance (`net_effect`, against `baseline_sums`, the baseline generation's postings summed; None when
-  no sums are given, as in the contract's own tests) and the transactions it adds (`entries`: exact or None). A sum
-  that would round, or added entries that are not the intended ones, refuse the step (INV-06, INV-22).
+  no sums are given, as in the contract's own tests) and the transactions it adds, removes or changes (`entries`,
+  protocol v6, S0268: exact or None; a removed or changed entry's values before from `booked`, the baseline
+  generation's booked transactions of `effect.wanted`'s digests, None when not read). A sum that would round, or
+  entries found that are not the intended ones, refuse the step (INV-06, INV-22).
 
 **Every step fails closed** (INV-22): an exception in a step, or a load result that is neither `Loaded` nor
 `LoadRefused`, is `Refused` naming the step (`fault`, `undecidable`); nothing here writes, so a refusal leaves the disk
@@ -129,7 +131,7 @@ class Prepared:
     new_errors: tuple[NewError, ...]
     errors: int
     net_effect: tuple[effect.Delta, ...] | None = None
-    entries: tuple[effect.Added, ...] | None = None
+    entries: tuple[effect.Entry, ...] | None = None
 
 
 class _Stop(Exception):
@@ -161,11 +163,12 @@ def prepare(
     *,
     load: Load = overlay.load,
     baseline_sums: effect.Sums | None = None,
+    booked: effect.Baseline | None = None,
 ) -> Prepared | Refused:
     """The module's docstring: steps `apply` to `errors`, each failing closed."""
     try:
         snapshot = current if isinstance(current, se.Snapshot) else se.Snapshot(current)
-        return _prepare(snapshot, produced, root, baseline, policy, load, baseline_sums)
+        return _prepare(snapshot, produced, root, baseline, policy, load, baseline_sums, booked)
     except _Stop as stop:
         return stop.refused
 
@@ -195,6 +198,7 @@ def _prepare(
     policy: LoadPolicy,
     load: Load,
     baseline_sums: effect.Sums | None,
+    booked: effect.Baseline | None,
 ) -> Prepared:
     plan, intent = produced.plan, produced.intent
     applied = _step("apply", lambda: _apply(current, plan))
@@ -237,12 +241,11 @@ def _prepare(
         pre = {p: current.hashes[p] for p in applied.files}
         return new, ledger_set.as_before(found.fingerprint, pre), len(found.errors)
 
-    def plan_effect() -> tuple[tuple[effect.Delta, ...] | None, tuple[effect.Added, ...] | None]:
+    def plan_effect() -> tuple[tuple[effect.Delta, ...] | None, tuple[effect.Entry, ...] | None]:
         net = None
         if baseline_sums is not None:
             net = effect.net_effect(baseline_sums, effect.sums_of_entries(found.entries))
-        new_entries = {p: f.entries for p, f in parses.new.items()}
-        return net, effect.added(intent, applied.files, applied.splices, new_entries, found.entries)
+        return net, effect.entries(intent, plan, parses, applied, found.entries, booked)
 
     new_errors, fingerprint, count = _step("errors", errors)
     net_effect, entries = _step("errors", plan_effect)

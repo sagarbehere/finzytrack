@@ -24,7 +24,9 @@ from typing import Any, Final, cast
 
 from app.platform import windows_paths
 from app.platform.engine import (
+    OLD_FIELDS,
     PHASES,
+    PREVIEW_CHANGES,
     ActOutcome,
     ActOutcomeKind,
     Committed,
@@ -54,10 +56,12 @@ from app.platform.engine import (
     Pong,
     PreviewAnswer,
     PreviewBalance,
+    PreviewChange,
     PreviewDelta,
     PreviewEntry,
     PreviewError,
     PreviewFile,
+    PreviewOld,
     PreviewOutcome,
     PreviewPosting,
     PreviewSplice,
@@ -77,7 +81,7 @@ from app.platform.engine import (
     UnlistedFolder,
 )
 
-PROTOCOL_VERSION = 5
+PROTOCOL_VERSION = 6
 MAX_LINE_BYTES = 256 * 1024 * 1024
 """The protocol's line guard (S0120, ADR-0008 amendment of 2026-11-15): against a broken engine, far above any ledger
 file. A request over it is not sent (`too_large`); a reply over it is cut and is a violation; the engine refuses an
@@ -875,27 +879,68 @@ def _texts(value: object, what: str) -> tuple[str, ...]:
     return tuple(cast("str", _text(x, what)) for x in _list(value, what))
 
 
-def _entry(value: object) -> PreviewEntry:
-    o = _keys(value, _ENTRY, "an entry")
-    _choice(o["change"], frozenset({"added"}), "change")
-    if o["old"] is not None:
-        msg = "old must be null"
-        raise _Bad(msg)
-    flag = _name(o["flag"], "flag")
+_OLD = frozenset({"changed", *OLD_FIELDS})
+_NEVER_NULL: Final = frozenset({"date", "flag", "narration", "tags", "links", "postings"})
+
+
+def _flag(value: object, what: str) -> str:
+    flag = _name(value, what)
     if len(flag) > 1:
-        msg = "flag must be one character"
+        msg = f"{what} must be one character"
         raise _Bad(msg)
+    return flag
+
+
+def _old(value: object) -> PreviewOld:
+    """Protocol v6 (S0268): a changed entry's values before, held to the schema's rules: `changed` names known
+    fields, at least one, each once; a field it does not name is null, one it names (other than `payee`) is not. The
+    names are kept in `OLD_FIELDS`' order."""
+    o = _keys(value, _OLD, "old")
+    named = [_choice(x, frozenset(OLD_FIELDS), "old.changed") for x in _list(o["changed"], "old.changed")]
+    if not named or len(set(named)) != len(named):
+        msg = "old.changed must name at least one field, each once"
+        raise _Bad(msg)
+    for f in OLD_FIELDS:
+        if (f not in named and o[f] is not None) or (f in named and f in _NEVER_NULL and o[f] is None):
+            msg = f"old.{f} does not agree with old.changed"
+            raise _Bad(msg)
+    return PreviewOld(
+        changed=tuple(f for f in OLD_FIELDS if f in named),
+        date=_iso_date(o["date"], "old.date", nullable=True),
+        flag=None if o["flag"] is None else _flag(o["flag"], "old.flag"),
+        payee=_text(o["payee"], "old.payee", nullable=True),
+        narration=_text(o["narration"], "old.narration", nullable=True),
+        tags=None if o["tags"] is None else _texts(o["tags"], "old.tags"),
+        links=None if o["links"] is None else _texts(o["links"], "old.links"),
+        postings=None if o["postings"] is None else tuple(_posting(x) for x in _list(o["postings"], "old.postings")),
+    )
+
+
+def _entry(value: object) -> PreviewEntry:
+    """Protocol v6 (S0268): `change` is added, removed or changed, and `old` is present exactly for a changed entry, so
+    no consumer can read a removal as an addition."""
+    o = _keys(value, _ENTRY, "an entry")
+    change = cast("PreviewChange", _choice(o["change"], PREVIEW_CHANGES, "change"))
+    if change == "changed" and o["old"] is None:
+        msg = "a changed entry carries old"
+        raise _Bad(msg)
+    if change != "changed" and o["old"] is not None:
+        msg = "old must be null for an added or removed entry"
+        raise _Bad(msg)
+    old = None if o["old"] is None else _old(o["old"])
     content_hash = o["content_hash"]
     return PreviewEntry(
         key_digest=_sha(o["key_digest"], "key_digest"),
         content_hash=None if content_hash is None else _sha(content_hash, "content_hash"),
         date=cast("str", _iso_date(o["date"], "date")),
-        flag=flag,
+        flag=_flag(o["flag"], "flag"),
         payee=_text(o["payee"], "payee", nullable=True),
         narration=cast("str", _text(o["narration"], "narration")),
         tags=_texts(o["tags"], "tags"),
         links=_texts(o["links"], "links"),
         postings=tuple(_posting(x) for x in _list(o["postings"], "postings")),
+        change=change,
+        old=old,
     )
 
 

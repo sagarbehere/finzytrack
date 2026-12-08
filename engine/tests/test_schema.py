@@ -90,13 +90,13 @@ def engine_replies() -> list[tuple[str, dict[str, Any]]]:
         return json.loads(engine.handle(raw))
 
     def req(op: str, params: object = None, rid: int = 1) -> bytes:
-        return json.dumps({"v": 5, "id": rid, "op": op, "params": {} if params is None else params}).encode()
+        return json.dumps({"v": 6, "id": rid, "op": op, "params": {} if params is None else params}).encode()
 
     out.append(("Refusal", send(req("ping"))))  # handshake_required
     out.append(("HandshakeReply", send(req("handshake"))))
     out.append(("PingReply", send(req("ping"))))
     out.append(("Refusal", send(b"{")))  # malformed
-    out.append(("Refusal", send(json.dumps({"v": 6, "id": 1, "op": "ping", "params": {}}).encode())))
+    out.append(("Refusal", send(json.dumps({"v": 7, "id": 1, "op": "ping", "params": {}}).encode())))
     out.append(("Refusal", send(req("nope"))))
     out.append(("Refusal", send(req("ping", {"x": 1}))))
     out.append(("Refusal", send(req("test.fail"))))
@@ -158,7 +158,7 @@ def test_a_mutated_example_is_refused_by_the_schema(definition: str) -> None:
         del broken[key]
         assert not valid(definition, broken), f"{definition} without {key} passed"
     assert not valid(definition, {**example, "unknown": 1})
-    assert not valid(definition, {**example, "v": 6})
+    assert not valid(definition, {**example, "v": 7})
 
 
 # -- Version 2 (S0057; engine-jobs §5.5 bullet 5): a job's messages and the sidecar's proceed ------------------------
@@ -191,7 +191,7 @@ def test_job_message_examples_validate_and_a_mutation_is_refused(definition: str
 
 
 def test_a_reply_may_carry_a_decision_of_flat_scalars_only() -> None:
-    reply = {"v": 5, "id": 1, "op": "ping", "ok": True, "result": {"status": "ok"}}
+    reply = {"v": 6, "id": 1, "op": "ping", "ok": True, "result": {"status": "ok"}}
     decision = {"table": "gate", "version": 1, "inputs": {"n": 2, "equal": True, "which": "post", "none": None}}
     assert valid("PingReply", {**reply, "decision": {**decision, "output": "pass"}})
     assert not valid("PingReply", {**reply, "decision": {**decision, "inputs": {"x": {"y": 1}}, "output": "pass"}})
@@ -203,9 +203,9 @@ def test_a_reply_may_carry_a_decision_of_flat_scalars_only() -> None:
 def test_the_engines_real_job_messages_validate(tmp_path: Path) -> None:
     out = io.BytesIO()
     lines = [
-        json.dumps({"v": 5, "id": 1, "op": "handshake", "params": {}}),
-        json.dumps({"v": 5, "id": 2, "op": "test.gate", "params": {"path": str(tmp_path / "x")}}),
-        json.dumps({"v": 5, "id": 2, "op": "test.gate", "control": "proceed"}),
+        json.dumps({"v": 6, "id": 1, "op": "handshake", "params": {}}),
+        json.dumps({"v": 6, "id": 2, "op": "test.gate", "params": {"path": str(tmp_path / "x")}}),
+        json.dumps({"v": 6, "id": 2, "op": "test.gate", "control": "proceed"}),
     ]
     serve(io.BytesIO("\n".join(lines).encode() + b"\n"), out, Engine(test_ops=True))
     msgs = [json.loads(x) for x in out.getvalue().splitlines()]
@@ -240,3 +240,76 @@ def test_every_example_fingerprint_is_one_the_engine_decodes() -> None:
     assert found
     for fp in found:
         decode(fp.encode("ascii"))
+
+
+# -- protocol v6 (S0268): a listed entry's `change` and `old` ----------------------------------------------------------
+
+_OLD_NONE = {
+    "date": None,
+    "flag": None,
+    "payee": None,
+    "narration": None,
+    "tags": None,
+    "links": None,
+    "postings": None,
+}
+_LEG = {"account": "Assets:Cash", "amount": "-4.50", "commodity": "USD"}
+
+
+def _entry(change: str, old: object) -> dict[str, Any]:
+    return {
+        "change": change,
+        "key_digest": "3" * 64,
+        "content_hash": None,
+        "date": "2026-01-03",
+        "flag": "*",
+        "payee": None,
+        "narration": "Dinner",
+        "tags": [],
+        "links": [],
+        "postings": [_LEG],
+        "old": old,
+    }
+
+
+ENTRY_CASES: list[tuple[str, dict[str, Any], bool]] = [
+    ("added", _entry("added", None), True),
+    ("removed", _entry("removed", None), True),
+    ("changed", _entry("changed", {**_OLD_NONE, "changed": ["narration"], "narration": "Lunch"}), True),
+    ("payee was none", _entry("changed", {**_OLD_NONE, "changed": ["payee"]}), True),
+    (
+        "two fields",
+        _entry("changed", {**_OLD_NONE, "changed": ["postings", "date"], "date": "2026-01-02", "postings": [_LEG]}),
+        True,
+    ),
+    ("changed without old", _entry("changed", None), False),
+    ("added with old", _entry("added", {**_OLD_NONE, "changed": ["narration"], "narration": "Lunch"}), False),
+    ("removed with old", _entry("removed", {**_OLD_NONE, "changed": ["payee"]}), False),
+    ("unknown change", _entry("edited", None), False),
+    ("no field named", _entry("changed", {**_OLD_NONE, "changed": []}), False),
+    ("a field twice", _entry("changed", {**_OLD_NONE, "changed": ["payee", "payee"]}), False),
+    ("an unknown field", _entry("changed", {**_OLD_NONE, "changed": ["price"]}), False),
+    ("a value not named", _entry("changed", {**_OLD_NONE, "changed": ["payee"], "narration": "Lunch"}), False),
+    ("a named value missing", _entry("changed", {**_OLD_NONE, "changed": ["date"]}), False),
+    ("a named list missing", _entry("changed", {**_OLD_NONE, "changed": ["tags"]}), False),
+    ("an unknown key", _entry("changed", {**_OLD_NONE, "changed": ["payee"], "price": None}), False),
+]
+
+
+@pytest.mark.parametrize(("why", "entry", "ok"), ENTRY_CASES, ids=[c[0] for c in ENTRY_CASES])
+def test_the_model_and_the_schema_agree_on_a_listed_entry(why: str, entry: dict[str, Any], ok: bool) -> None:
+    """Version 6 (S0268): `old` exactly for a changed entry, naming at least one field, each once; a field it does not
+    name is null and one it names, other than `payee`, is not. The engine's own model and the schema the sidecar
+    holds its codec to refuse the same shapes (the rules the field types cannot say are in the schema, `allOf`)."""
+    from pydantic import TypeAdapter, ValidationError
+
+    from ledger_engine.protocol.messages import AnyPreviewEntry
+
+    try:
+        TypeAdapter(AnyPreviewEntry).validate_python(entry, strict=True)
+        model_ok = True
+    except ValidationError:
+        model_ok = False
+    reply = committed()["$defs"]["PreviewReply"]["examples"][0]
+    reply = {**reply, "result": {**reply["result"], "entries": [entry]}}
+    assert (model_ok, valid("PreviewReply", reply)) == (ok, ok), why

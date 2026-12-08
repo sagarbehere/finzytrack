@@ -739,7 +739,7 @@ def _pending(
         op=b.op,
         mutator=plan.mutator,
         files=tuple(RecordedFile(f.path, f.pre, f.post, f.splices) for f in plan.files),
-        entries=None if b.entries is None else tuple(TrailEntry.added(e) for e in b.entries),
+        entries=None if b.entries is None else tuple(TrailEntry.of(e) for e in b.entries),
         accounts=accounts_of(b.entries, b.net_effect),
         net_effect=b.net_effect,
         acknowledged=tuple(sorted(acknowledged)),

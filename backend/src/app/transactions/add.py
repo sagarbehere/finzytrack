@@ -149,12 +149,16 @@ def _unknown(names: list[str], known: frozenset[str]) -> tuple[str, ...]:
 
 def proposal_of(kept: Previewed, inp: AddTransaction) -> Proposal:
     """The answer for a kept plan (the module's docstring, step 4). `ValueError` when the plan's splices do not hold
-    together with its files (a bug of ours: no diff is shown that is not the plan's)."""
+    together with its files, or it lists an entry it does not add (protocol v6, S0268): a bug of ours, no diff or
+    entry is shown that is not the plan's."""
     if kept.expires_at is None:
         msg = "a kept plan has its expiry"
         raise ValueError(msg)
     if kept.breaks_reconciled is None:  # a plan made with no guard is never shown as "breaks nothing" (S0239)
         msg = "a proposed plan carries the reconciled-balance guard's list"
+        raise ValueError(msg)
+    if any(e.change != "added" for e in kept.entries or ()):  # `txn.add` only adds: never shown as an addition
+        msg = "an added transaction's plan lists an entry it does not add"
         raise ValueError(msg)
     tip = large_file_tip(kept.large_files)
     return Proposal(

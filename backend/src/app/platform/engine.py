@@ -20,7 +20,7 @@ from __future__ import annotations
 
 from collections.abc import Callable, Mapping
 from dataclasses import dataclass
-from typing import Literal, Protocol
+from typing import Final, Literal, Protocol
 
 type RefusalKey = Literal[
     "protocol.malformed",
@@ -458,11 +458,36 @@ class PreviewPosting:
     commodity: str | None
 
 
+type PreviewChange = Literal["added", "changed", "removed"]
+PREVIEW_CHANGES: Final[frozenset[str]] = frozenset({"added", "changed", "removed"})
+OLD_FIELDS: Final[tuple[str, ...]] = ("date", "flag", "payee", "narration", "tags", "links", "postings")
+"""The fields of a listed entry whose values before a changed entry keeps (protocol v6; the trail's format 2), in the
+order they are named."""
+
+
+@dataclass(frozen=True, slots=True)
+class PreviewOld:
+    """A changed entry's values before (protocol v6, S0268): `changed` names the fields that differ, never none, in
+    `OLD_FIELDS`' order; only those hold a value (the others None). A payee that was none is `changed` with "payee" and
+    `payee` None."""
+
+    changed: tuple[str, ...]
+    date: str | None = None
+    flag: str | None = None
+    payee: str | None = None
+    narration: str | None = None
+    tags: tuple[str, ...] | None = None
+    links: tuple[str, ...] | None = None
+    postings: tuple[PreviewPosting, ...] | None = None
+
+
 @dataclass(frozen=True, slots=True)
 class PreviewEntry:
-    """A transaction the plan adds (protocol v3): `key_digest` (the mirror's `transaction_key_digest`), `content_hash`
-    (the mirror's; None when no one loaded transaction stands at its place), and its fields as the mirror shows
-    them."""
+    """A transaction the plan adds, removes or changes (protocol v3: added; v6, S0268: removed and changed):
+    `key_digest` (the mirror's `transaction_key_digest`; a removed entry's key before), `content_hash` (the mirror's;
+    None when no one loaded transaction stands at its place), and its fields as the mirror shows them (a removed
+    entry's as the baseline booked it); `change` says what the plan does to it, and `old` holds a changed entry's
+    values before (None for an added or a removed one)."""
 
     key_digest: str
     content_hash: str | None
@@ -473,6 +498,8 @@ class PreviewEntry:
     tags: tuple[str, ...]
     links: tuple[str, ...]
     postings: tuple[PreviewPosting, ...]
+    change: PreviewChange
+    old: PreviewOld | None
 
 
 @dataclass(frozen=True, slots=True)
@@ -497,8 +524,8 @@ class PreviewAnswer:
     net_effect: tuple[PreviewDelta, ...] = ()
     """Protocol v3, a prepared plan's: the change of every balance it moves (empty otherwise)."""
     entries: tuple[PreviewEntry, ...] | None = None
-    """Protocol v3, a prepared plan's: the transactions it adds, or None when it does anything else (exact or
-    absent)."""
+    """Protocol v3, a prepared plan's: the transactions it adds; v6 (S0268): and removes and changes; None when they
+    cannot be told exactly (exact or absent, never a partial list)."""
     later: tuple[str, ...] = ()
     """Protocol v5 (S0262), an undo's `touched_later` refusal only: the later changes it names, in the trail's order."""
 

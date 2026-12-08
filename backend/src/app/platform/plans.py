@@ -45,7 +45,7 @@ from typing import Final, Literal, NewType
 
 from app.domain.accounts import AccountKind
 from app.platform.clock import Clock
-from app.platform.engine import PreviewDelta, PreviewEntry, PreviewError, PreviewSplice
+from app.platform.engine import PreviewDelta, PreviewEntry, PreviewError, PreviewOld, PreviewSplice
 
 LARGE_FILE_BYTES: Final = 15_000_000
 """A file larger than this (its bytes now, or its new text in UTF-8) is written more slowly than ADR-0008's 5 s at 54k
@@ -171,6 +171,20 @@ class WritePlan:
         return "window" if self.binding.proposer.kind == "window" else "ai"
 
 
+def _old_value(o: PreviewOld) -> list[object]:
+    """A changed entry's values before, as the hash binds them (protocol v6, S0268)."""
+    return [
+        list(o.changed),
+        o.date,
+        o.flag,
+        o.payee,
+        o.narration,
+        None if o.tags is None else list(o.tags),
+        None if o.links is None else list(o.links),
+        None if o.postings is None else [[p.account, p.amount, p.commodity] for p in o.postings],
+    ]
+
+
 def _binding_value(b: Binding) -> dict[str, object]:
     return {
         "op": b.op,
@@ -191,6 +205,8 @@ def _binding_value(b: Binding) -> dict[str, object]:
                 list(e.tags),
                 list(e.links),
                 [[p.account, p.amount, p.commodity] for p in e.postings],
+                e.change,
+                None if e.old is None else _old_value(e.old),
             ]
             for e in b.entries
         ],

@@ -108,7 +108,7 @@ def test_a_preview_prepares_a_plan_that_the_save_then_lands(ws: tuple[Path, Path
     assert reply["events"] == ["checking_change"]
     assert (reply["decision"]["table"], reply["decision"]["version"], reply["decision"]["output"]) == (
         "engine.preview",
-        5,
+        6,
         "prepared",
     )
     assert reply["decision"]["inputs"] == {
@@ -832,7 +832,7 @@ def test_S0149_offline_a_cloud_only_file_at_the_freshness_look_is_stale_not_fres
     assert (result["outcome"], result["stale"], result["reason"]) == ("stale", "not_fresh", None), result
 
 
-# -- protocol v5 (S0262): an undo through the op ----------------------------------------------------------------------
+# -- protocol v5 (S0262), v6 (S0268): an undo through the op ------------------------------------------------------
 
 ADDED = '\n2024-01-05 * "top-up"\n  Assets:Pay  -3 USD\n  Assets:Broker\n'
 C1 = "01938a5c-7e1b-7d2f-9a4e-6b3c8f1d2e01"
@@ -870,9 +870,70 @@ def test_an_undo_preview_puts_the_bytes_back(ws: tuple[Path, Path, dict[str, Any
     assert (result["outcome"], result["later"]) == ("prepared", [])
     [f] = result["files"]
     assert f["text"] == MAIN.decode()
-    assert result["entries"] is None  # a removal: BL-0401's
-    assert reply["decision"]["inputs"]["later"] == 0
+    [e] = result["entries"]  # protocol v6 (S0268): the transaction the undo removes, as the generation booked it
+    assert (e["change"], e["date"], e["narration"], e["old"]) == ("removed", "2024-01-05", "top-up", None)
+    assert e["postings"] == [
+        {"account": "Assets:Pay", "amount": "-3", "commodity": "USD"},
+        {"account": "Assets:Broker", "amount": "3", "commodity": "USD"},
+    ]
+    assert len(e["key_digest"]) == len(e["content_hash"]) == 64
+    assert (reply["decision"]["inputs"]["later"], reply["decision"]["inputs"]["entries"]) == (0, 1)
+    assert "top-up" not in json.dumps(reply["decision"])
+    assert "Assets" not in json.dumps(reply["decision"])
     assert tree(main.parent.parent) == before
+
+
+def test_a_changed_entry_is_answered_with_its_values_before(ws: tuple[Path, Path, dict[str, Any]]) -> None:
+    """Protocol v6 (S0268) through the op: a replace that renames the buy answers one changed entry, its booked
+    postings after, and `old` naming only the narration, with its value before."""
+    main, ald, params = ws
+    number = opened(ald, params)
+    text = '2024-01-02 * "buy more"\n  Assets:Broker  1 HOO {10 USD}\n  Assets:Pay\n'
+    req = edits(main, {"kind": "replace", "line": 4, "date": "2024-01-02", "keyword": "txn", "text": text})
+    result = call(ald, params, number, req)["result"]
+    assert result["outcome"] == "prepared", result
+    [e] = result["entries"]
+    assert (e["change"], e["narration"]) == ("changed", "buy more")
+    assert e["postings"] == [
+        {"account": "Assets:Broker", "amount": "1", "commodity": "HOO"},
+        {"account": "Assets:Pay", "amount": "-10", "commodity": "USD"},
+    ]
+    assert e["old"] == {
+        "changed": ["narration"],
+        "date": None,
+        "flag": None,
+        "payee": None,
+        "narration": "buy",
+        "tags": None,
+        "links": None,
+        "postings": None,
+    }
+
+
+class GoneBeforeTheRead(SqliteStore):
+    """The generation is removed after the baseline was read and before the entries' read (another engine's
+    cleanup, say)."""
+
+    @override
+    def booked(self, d: Any, name: str, digests: Any) -> Any:
+        d.remove(name)
+        return super().booked(d, name, digests)
+
+
+def test_a_baseline_whose_rows_cannot_be_read_gives_no_entry_list_and_still_prepares(
+    ws: tuple[Path, Path, dict[str, Any]],
+) -> None:
+    """Fail closed to no list, never a refusal of the save, never a list without the values before (S0268)."""
+    main, ald, params = ws
+    main.write_bytes(MAIN + ADDED.encode())
+    number = opened(ald, params)
+    ports = preview.Ports(store=GoneBeforeTheRead())
+    req: dict[str, Any] = {"change": _added_record(main), "later": []}
+    a = preview.run(ports, str(main), number, "data.undo", req, where(ald, engine_build()), NoJob())
+    assert a.outcome == "prepared", a
+    assert a.prepared is not None
+    assert a.prepared.entries is None
+    assert a.prepared.files[0].text == MAIN.decode()
 
 
 def test_an_undo_a_later_change_touched_is_refused_naming_it(ws: tuple[Path, Path, dict[str, Any]]) -> None:

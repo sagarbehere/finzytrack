@@ -43,7 +43,7 @@ from __future__ import annotations
 import errno
 import re
 import secrets
-from collections.abc import Callable, Mapping
+from collections.abc import Callable, Collection, Mapping, Sequence
 from dataclasses import dataclass
 from datetime import date
 from decimal import Decimal
@@ -53,6 +53,7 @@ from ledger_engine.fs.pathmodel import host
 from ledger_engine.fs.port import DirHandle, FileSystem, Kind, NotOffered, check_name, split_absolute
 from ledger_engine.ledger.beancount_port import ParseResult
 from ledger_engine.ledger.core import paths as core_paths
+from ledger_engine.ledger.core.effect import Booked
 from ledger_engine.ledger.core.ledger_set import Fingerprint, UndecodableError, decode, digest, encode
 from ledger_engine.mirror.build import BuildFailed, Built, Stamp
 from ledger_engine.mirror.core import schema
@@ -577,6 +578,11 @@ class BaselineStore(Protocol):
         `net_effect`); None when it cannot be read."""
         ...
 
+    def booked(self, d: DirHandle, name: str, digests: Collection[str]) -> Mapping[str, Sequence[Booked]] | None:
+        """The generation's booked transactions whose key digest is one of `digests` (S0268: the preview's removed and
+        changed entries, `ledger.core.effect.Booked`); None when it cannot be read."""
+        ...
+
 
 @dataclass(frozen=True, slots=True)
 class Baseline:
@@ -603,6 +609,20 @@ def read_baseline(fs: FileSystem, app_cache: str, key: str, store: BaselineStore
     if gen is None or facts is None or not facts.build_complete or errors is None or sums is None:
         return None
     return Baseline(Current(gen, facts), errors, sums)
+
+
+def read_booked(
+    fs: FileSystem, app_cache: str, key: str, name: str, store: BaselineStore, digests: Collection[str]
+) -> Mapping[str, Sequence[Booked]] | None:
+    """The preview's second read (S0268), after the plan: the booked transactions of `digests` from the generation
+    named `name` (the one `read_baseline` returned and the preview pinned, read by its name: a generation file is
+    never rewritten), through one handle on `mirror/`. It makes, cleans and writes nothing. None when the folder or
+    the generation cannot be read (a generation removed since is one)."""
+    try:
+        with fs.open_dir(_parent_path(app_cache, key)) as parent, parent.open_child(FOLDER) as d:
+            return store.booked(d, name, digests)
+    except OSError:
+        return None
 
 
 def same_ledger(fs: FileSystem, a: str, b: str) -> bool:

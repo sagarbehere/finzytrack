@@ -29,14 +29,17 @@ from pathlib import Path
 from typing import Any, cast, override
 
 import pytest
+from beancount.parser import parser
 
 from ledger_engine.fs.port import DirHandle, FileSystem
 from ledger_engine.fs.this_os import for_this_os
+from ledger_engine.ledger.core import effect, entry_keys
 from ledger_engine.ledger.core.ledger_set import decode, digest, encode
 from ledger_engine.ledger.fingerprint import observe
 from ledger_engine.mirror import build as build_mod
 from ledger_engine.mirror import publish as pb
 from ledger_engine.mirror.core import rows, schema
+from ledger_engine.mirror.core.rows import ParseKeys
 from ledger_engine.mirror.store import SqliteStore
 from tests.mirror.publish_support import (
     CUR,
@@ -1073,3 +1076,82 @@ def test_on_windows_the_cleanup_removes_a_read_only_folder_with_a_read_only_file
     os.chmod(ro, 0o444)
     published(publish_job(fs, cache, root))
     assert not ro.exists()
+
+
+# -- the preview's read of the booked transactions (S0268) ------------------------------------------------------------
+
+
+def lunch_keys(root: Path) -> ParseKeys:
+    """The parse keys the open would give the build (`entry_keys.parse_keys` of each file's parse)."""
+    out: dict[rows.Place, str | None] = {}
+    for path in (root, root.parent / "inc.bean"):
+        out.update(entry_keys.parse_keys(parser.parse_file(str(path))[0]))
+    return out
+
+
+def test_read_booked_reads_only_the_named_digests_rows_from_the_named_generation(
+    fs: FileSystem, cache: Path, root: Path
+) -> None:
+    keys = lunch_keys(root)
+    out = published(publish_job(fs, cache, root, keys=keys))
+    inc = str(root.parent / "inc.bean")
+    [lunch] = [k for (f, line), k in keys.items() if (f, line) == (inc, 2)]
+    assert lunch is not None
+    before = tree(mirror_of(cache))
+    got = pb.read_booked(fs, str(cache), KEY, out.gen.name, SqliteStore(), [lunch, "0" * 64])
+    assert tree(mirror_of(cache)) == before  # read-only: no journal, no other file, the same bytes
+    assert got is not None
+    assert list(got) == [lunch]
+    [b] = got[lunch]
+    assert (b.filename, b.lineno, b.date.isoformat(), b.payee, b.narration) == (inc, 2, "2026-01-02", None, "Lunch")
+    assert b.postings == (effect.Leg("Expenses:Food", "5", "USD"), effect.Leg("Assets:Cash", "-5", "USD"))
+    assert len(b.content_hash) == 64
+    assert pb.read_booked(fs, str(cache), KEY, out.gen.name, SqliteStore(), ["0" * 64]) == {}
+
+
+@pytest.mark.parametrize("damage", ["gone", "garbage", "journal", "no_folder"])
+def test_read_booked_is_none_for_a_generation_it_cannot_read(
+    fs: FileSystem, cache: Path, root: Path, damage: str
+) -> None:
+    """The preview then lists no entries (fail closed to no list; its plan is still prepared)."""
+    keys = lunch_keys(root)
+    out = published(publish_job(fs, cache, root, keys=keys))
+    gen = mirror_of(cache) / out.gen.name
+    if damage == "gone":
+        gen.unlink()
+    elif damage == "garbage":
+        gen.write_bytes(b"SQLite format 3\x00" + b"\x00" * 200)
+    elif damage == "journal":
+        (mirror_of(cache) / f"{out.gen.name}-journal").write_bytes(b"hot")
+    else:
+        os.rename(mirror_of(cache), cache / "away")
+    digests = [k for k in keys.values() if k is not None]
+    assert pb.read_booked(fs, str(cache), KEY, out.gen.name, SqliteStore(), digests) is None
+
+
+def test_booked_rows_of_another_shape_read_as_none() -> None:
+    """A row whose values are not the mirror's shapes (a hand-edited generation) gives no list, never a guess."""
+    good = (
+        1,
+        "a" * 64,
+        '{"filename": "/L/main.bean", "lineno": 3}',
+        "b" * 64,
+        "2026-01-02",
+        "*",
+        None,
+        "x",
+        "[]",
+        "[]",
+    )
+    assert effect.booked_of_rows([(*good, "Assets:Cash", "-5", "USD")])["a" * 64][0].lineno == 3
+    for bad in [
+        (*good[:4], 20260102, *good[5:], "Assets:Cash", "-5", "USD"),
+        (*good[:8], "x", *good[9:], "Assets:Cash", "-5", "USD"),
+        (*good, None, "-5", "USD"),
+    ]:
+        with pytest.raises((TypeError, ValueError)):
+            effect.booked_of_rows([bad])
+    with pytest.raises(ValueError, match="disagree"):
+        effect.booked_of_rows(
+            [(*good, "Assets:Cash", "-5", "USD"), (1, *good[1:5], "!", *good[6:], "Assets:Bank", "5", "USD")]
+        )

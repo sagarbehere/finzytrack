@@ -27,10 +27,12 @@ from ledger_engine.ledger.core.ledger_set import encode
 from ledger_engine.protocol.messages import (
     Message,
     PreviewBalance,
+    PreviewChangedEntry,
     PreviewDelta,
     PreviewEntry,
     PreviewError,
     PreviewFile,
+    PreviewOld,
     PreviewParams,
     PreviewPosting,
     PreviewResult,
@@ -42,11 +44,12 @@ from ledger_engine.protocol.save import app_cache_of, engine_build
 
 TABLE: Final = "engine.preview"
 TYPE_CHARS: Final = 128  # `PreviewError.type`
-TABLE_VERSION: Final = 5  # 1 (S0116): the baseline, the producer, the contract's prepare, the re-check; 2 (S0118):
+TABLE_VERSION: Final = 6  # 1 (S0116): the baseline, the producer, the contract's prepare, the re-check; 2 (S0118):
 # a `not_fresh` answer carries the generation's stamp of this ledger as the rebuild's hint; 3 (S0192 round 1, F1): a
 # load's `reason` by its protocol name (`LOAD_REASONS`), in the answer and the decision alike; 4 (S0235): the plan's
 # effect (protocol v3), its counts in the decision (`net_effect`, `entries`: how many, never what); 5 (S0262): how many
-# later changes an undo's refusal names (`later`)
+# later changes an undo's refusal names (`later`); 6 (S0268): `entries` counts the removed and changed entries too
+# (protocol v6), still how many, never what
 LOAD_REASONS: Final[dict[str, str]] = {
     "encrypted": "encrypted",
     "not-reached": "not_reached",
@@ -88,9 +91,44 @@ def _file(f: contract.PlannedFile) -> PreviewFile:
     return PreviewFile(path=f.path, pre=f.pre, post=f.post, text=f.text, pre_size=f.pre_size, splices=splices)
 
 
-def _entry(e: effect.Added) -> PreviewEntry:
+def _postings(legs: tuple[effect.Leg, ...]) -> list[PreviewPosting]:
+    return [PreviewPosting(account=p.account, amount=p.amount, commodity=p.commodity) for p in legs]
+
+
+def _old(o: effect.Old) -> PreviewOld:
+    return PreviewOld(
+        changed=list(o.changed),  # pyright: ignore[reportArgumentType] (`effect.FIELDS`, the protocol's `OldField`)
+        date=None if o.date is None else o.date.isoformat(),
+        flag=o.flag,
+        payee=o.payee,
+        narration=o.narration,
+        tags=None if o.tags is None else list(o.tags),
+        links=None if o.links is None else list(o.links),
+        postings=None if o.postings is None else _postings(o.postings),
+    )
+
+
+def _entry(e: effect.Entry) -> PreviewEntry | PreviewChangedEntry:
+    """A listed entry on the protocol (version 6): `old` exactly for a changed entry (else a fault of ours, INV-22)."""
+    if (e.change == "changed") != (e.old is not None):
+        msg = "an entry's values before do not go with what the plan does to it"
+        raise ValueError(msg)
+    if e.old is not None:
+        return PreviewChangedEntry(
+            change="changed",
+            key_digest=e.key_digest,
+            content_hash=e.content_hash,
+            date=e.date.isoformat(),
+            flag=e.flag,
+            payee=e.payee,
+            narration=e.narration,
+            tags=list(e.tags),
+            links=list(e.links),
+            postings=_postings(e.postings),
+            old=_old(e.old),
+        )
     return PreviewEntry(
-        change="added",
+        change="removed" if e.change == "removed" else "added",
         key_digest=e.key_digest,
         content_hash=e.content_hash,
         date=e.date.isoformat(),
@@ -99,12 +137,12 @@ def _entry(e: effect.Added) -> PreviewEntry:
         narration=e.narration,
         tags=list(e.tags),
         links=list(e.links),
-        postings=[PreviewPosting(account=p.account, amount=p.amount, commodity=p.commodity) for p in e.postings],
+        postings=_postings(e.postings),
         old=None,
     )
 
 
-def _effect(p: contract.Prepared) -> tuple[list[PreviewDelta], list[PreviewEntry] | None]:
+def _effect(p: contract.Prepared) -> tuple[list[PreviewDelta], list[PreviewEntry | PreviewChangedEntry] | None]:
     """A prepared plan's effect (version 3). The preview always gives prepare the generation's balances, so a plan
     without its `net_effect` is a fault of ours, never answered as "no change" (INV-22)."""
     if p.net_effect is None:

@@ -82,6 +82,7 @@ from typing import Final, Literal, Protocol, cast
 from app.domain.accounts import KINDS as ACCOUNT_KINDS
 from app.domain.accounts import AccountKind
 from app.domain.money import PLAIN_NOTATION
+from app.platform.engine import OLD_FIELDS as ENGINE_OLD_FIELDS
 from app.platform.engine import PreviewDelta, PreviewEntry, PreviewPosting, PreviewSplice
 from app.platform.plans import BrokenBalance, CallerKind, PlanCaller, SourceFile
 
@@ -186,8 +187,9 @@ class RecordedFile:
 
 
 type EntryChange = Literal["added", "changed", "removed"]
-OLD_FIELDS: Final[tuple[str, ...]] = ("date", "flag", "payee", "narration", "tags", "links", "postings")
-"""The fields of an entry whose earlier values a changed entry keeps (format 2), in the order the record names them."""
+OLD_FIELDS: Final[tuple[str, ...]] = ENGINE_OLD_FIELDS
+"""The fields of an entry whose earlier values a changed entry keeps (format 2), in the order the record names them
+(the protocol's, v6: one list, S0268)."""
 
 
 @dataclass(frozen=True, slots=True)
@@ -229,6 +231,32 @@ class TrailEntry:
     def added(cls, e: PreviewEntry) -> TrailEntry:
         """An entry the plan adds (protocol v3's entries are the added ones)."""
         return cls(e.key_digest, e.content_hash, e.date, e.flag, e.payee, e.narration, e.tags, e.links, e.postings)
+
+    @classmethod
+    def of(cls, e: PreviewEntry) -> TrailEntry:
+        """An entry as the preview listed it (protocol v6, S0268): what the plan does to it, and a changed entry's
+        values before, carried as they are."""
+        o = e.old
+        old = (
+            None
+            if o is None
+            else OldValues(
+                o.changed, o.date, o.flag, o.payee, o.narration, o.tags or (), o.links or (), o.postings or ()
+            )
+        )
+        return cls(
+            e.key_digest,
+            e.content_hash,
+            e.date,
+            e.flag,
+            e.payee,
+            e.narration,
+            e.tags,
+            e.links,
+            e.postings,
+            e.change,
+            old,
+        )
 
 
 @dataclass(frozen=True, slots=True)
@@ -540,11 +568,13 @@ class TrailStore(Protocol):
 def accounts_of(
     entries: Iterable[PreviewEntry | TrailEntry] | None, net_effect: tuple[PreviewDelta, ...]
 ) -> tuple[str, ...]:
-    """The accounts a change touched (D3): every account of its entries' postings and of its net effect, each once,
-    sorted by code point."""
+    """The accounts a change touched (D3): every account of its entries' postings (a changed entry's postings before
+    too, protocol v6: an account renamed away is touched) and of its net effect, each once, sorted by code point."""
     names = {d.account for d in net_effect}
     for e in entries or ():
         names.update(p.account for p in e.postings)
+        if e.old is not None:
+            names.update(p.account for p in e.old.postings or ())
     return tuple(sorted(names))
 
 

@@ -42,6 +42,7 @@ from app.platform.trail import (
     MAX_SEQ,
     AckedError,
     Newer,
+    OldValues,
     OutcomeRecord,
     PendingRecord,
     RecordedDiff,
@@ -320,6 +321,28 @@ def test_an_apply_records_the_change_before_its_save_and_its_outcome_after(rig: 
     assert record.journal_tag == f"s1-{sent[0]['job']}"  # the save's own record name (BL-0410 settles by it)
     assert rig.trail.outcomes[out.change_id] == OutcomeRecord(out.change_id, record.at, "applied", None)
     assert known(rig.applies, out.change_id).status == "applied"
+
+
+def test_the_record_keeps_what_the_plan_does_to_each_entry_and_its_values_before(rig: ApplyRig) -> None:
+    """Protocol v6 (S0268) into format 2: a removed entry is recorded removed (an undo's record never says it added
+    what it removed), a changed one changed with its values before. Must not pass: every entry recorded `added`."""
+    removed = {**ENTRY, "change": "removed"}
+    old = {"changed": ["narration"], "date": None, "flag": None, "payee": None, "narration": "Brunch"}
+    changed = {
+        **ENTRY,
+        "key_digest": "e" * 64,
+        "change": "changed",
+        "old": {**old, "tags": None, "links": None, "postings": None},
+    }
+    p = rig.propose(rig.answer_v3(entries=[removed, changed]))
+    rig.script_saved()
+    out = rig.apply(p, applier=WINDOW)
+    assert isinstance(out, Applied)
+    record = rig.trail.pending[out.change_id]
+    assert record.entries is not None
+    assert [(e.change, e.narration) for e in record.entries] == [("removed", "Lunch"), ("changed", "Lunch")]
+    assert record.entries[0].old is None
+    assert record.entries[1].old == OldValues(("narration",), narration="Brunch")
 
 
 def test_the_reconciled_balances_the_plan_breaks_are_recorded(rig: ApplyRig) -> None:

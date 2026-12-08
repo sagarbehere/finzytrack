@@ -25,6 +25,10 @@ the assertion's amount, the balance Beancount computed and the commodity), for t
 Version 5 (S0262; shared-layer §3.3): an undo's (`data.undo`) `touched_later` refusal names the later changes
 (`later`).
 
+Version 6 (S0268; shared-layer §2.4 item 1, §3.3; BL-0401's engine half): the `preview` answer's `entries` lists the
+transactions every plan removes (`change: removed`, with its values before) and changes (`change: changed`, with
+`old`, the fields that differ and their values before) beside the ones it adds, exact or null.
+
 Only plain data crosses: no Beancount objects, pickles, callbacks or shared memory (ADR-0054 decision 2).
 Adding an op adds its params and result models to `OPS`; changing a message's meaning bumps `PROTOCOL_VERSION`.
 One thing no version may change: every message is a JSON object whose top-level `v` is its sender's protocol
@@ -34,13 +38,13 @@ version. A side that reads another `v` reads no further and treats the peer as i
 from __future__ import annotations
 
 from dataclasses import dataclass
-from typing import Annotated, Any, Final, Literal, get_args
+from typing import Annotated, Any, Final, Literal, Self, get_args
 
-from pydantic import BaseModel, ConfigDict, Field, JsonValue, WithJsonSchema
+from pydantic import BaseModel, ConfigDict, Field, JsonValue, WithJsonSchema, model_validator
 
 from ledger_engine.fs.pathmodel import HOST, POSIX
 
-PROTOCOL_VERSION = 5
+PROTOCOL_VERSION = 6
 MAX_LINE_BYTES = 256 * 1024 * 1024
 MAX_ID = 2**31 - 1  # exact in every JSON reader; the client wraps its counter below it
 MAX_ECHO_CHARS = 128  # the longest `op` a refusal echoes (S0035 independent verifier F1)
@@ -135,7 +139,7 @@ class ProgressEvent(Message):
     """The job's phase changed (engine-jobs §5.4: shown, never judged)."""
 
     model_config = _job_example({"event": "progress", "phase": "reading"})
-    v: Literal[5]
+    v: Literal[6]
     id: RequestId
     op: str
     event: Literal["progress"]
@@ -146,7 +150,7 @@ class GateEvent(Message):
     """The job reached its commit point and waits for `proceed` (engine-jobs §4, §6.1 step 7)."""
 
     model_config = _job_example({"event": "gate"})
-    v: Literal[5]
+    v: Literal[6]
     id: RequestId
     op: str
     event: Literal["gate"]
@@ -156,7 +160,7 @@ class CommittedEvent(Message):
     """The save landed: its closed record is durable (engine-jobs §6.1 step 9)."""
 
     model_config = _job_example({"event": "committed"})
-    v: Literal[5]
+    v: Literal[6]
     id: RequestId
     op: str
     event: Literal["committed"]
@@ -166,7 +170,7 @@ class ProceedControl(Message):
     """The sidecar's answer to a gate: go past the commit point (engine-jobs §4)."""
 
     model_config = _job_example({"control": "proceed"})
-    v: Literal[5]
+    v: Literal[6]
     id: RequestId
     op: str
     control: Literal["proceed"]
@@ -646,21 +650,66 @@ class PreviewDelta(Message):
 
 
 class PreviewPosting(Message):
-    """A posting of a transaction the plan adds, as the load booked it: `amount` and `commodity` its units', both
-    null when it has none (version 3)."""
+    """A posting of a listed transaction, as the load booked it: `amount` and `commodity` its units', both null when
+    it has none (version 3)."""
 
     account: str = Field(min_length=1)
     amount: Number | None
     commodity: str | None = Field(min_length=1)
 
 
-class PreviewEntry(Message):
-    """A transaction the plan adds (version 3; `core.effect.added`): `key_digest` the digest of its parsed key (the
-    mirror's `transaction_key_digest`), `content_hash` the mirror's content hash (null when no one loaded transaction
-    stands at its place: a plugin removed or copied it), and its fields as the mirror shows them. `change` is
-    `added`; `old` is null (changed and removed entries are BL-0401's)."""
+OldField = Literal["date", "flag", "payee", "narration", "tags", "links", "postings"]
+OLD_FIELDS: Final[tuple[str, ...]] = get_args(OldField)
+_NEVER_NULL: Final = ("date", "flag", "narration", "tags", "links", "postings")
 
-    change: Literal["added"]
+
+def _old_rules(schema: dict[str, Any]) -> None:
+    """`PreviewOld`'s rules the field types cannot say, in the schema itself (so the sidecar's codec refuses exactly
+    what the schema refuses): a field `changed` does not name is null; one it names, other than `payee`, is not."""
+    rules: list[dict[str, Any]] = []
+    for f in OLD_FIELDS:
+        named = {"properties": {"changed": {"contains": {"const": f}}}}
+        rules.append({"if": {"not": named}, "then": {"properties": {f: {"type": "null"}}}})
+        if f in _NEVER_NULL:
+            rules.append({"if": named, "then": {"properties": {f: {"not": {"type": "null"}}}}})
+    schema["allOf"] = rules
+
+
+class PreviewOld(Message):
+    """A changed entry's values before (version 6, S0268; `core.effect.Old`): `changed` names the fields that differ,
+    each once (the engine names them in this order: `date`, `flag`, `payee`, `narration`, `tags`, `links`,
+    `postings`); only those hold their value before and the others are null (a payee that was none: `changed` names
+    `payee` and `payee` is null).
+    Example: a dinner moved from `Expenses:Food` to `Expenses:Dining` is `{changed: ["postings"], postings: [...the
+    Expenses:Food leg...], every other field null}`."""
+
+    model_config = ConfigDict(strict=True, extra="forbid", frozen=True, json_schema_extra=_old_rules)
+
+    changed: list[OldField] = Field(min_length=1, max_length=len(OLD_FIELDS), json_schema_extra={"uniqueItems": True})
+    date: IsoDate | None
+    flag: str | None = Field(min_length=1, max_length=1)
+    payee: str | None
+    narration: str | None
+    tags: list[str] | None
+    links: list[str] | None
+    postings: list[PreviewPosting] | None
+
+    @model_validator(mode="after")
+    def _together(self) -> Self:
+        if len(set(self.changed)) != len(self.changed):
+            msg = "changed names each field once"
+            raise ValueError(msg)
+        for f in OLD_FIELDS:
+            value = getattr(self, f)
+            if (f not in self.changed and value is not None) or (
+                f in self.changed and f in _NEVER_NULL and value is None
+            ):
+                msg = f"old.{f} does not agree with changed"
+                raise ValueError(msg)
+        return self
+
+
+class _EntryFields(Message):
     key_digest: Sha256
     content_hash: Sha256 | None
     date: IsoDate
@@ -670,7 +719,28 @@ class PreviewEntry(Message):
     tags: list[str]
     links: list[str]
     postings: list[PreviewPosting]
+
+
+class PreviewEntry(_EntryFields):
+    """A transaction the plan adds or removes (version 3: added; version 6, S0268: removed; `core.effect.entries`):
+    `key_digest` the digest of its parsed key (the mirror's `transaction_key_digest`; a removed entry's key before),
+    `content_hash` the mirror's content hash (null when no one loaded transaction stands at its place: a plugin
+    removed or copied it), and its fields as the mirror shows them (a removed entry's as the baseline generation
+    booked it). `old` is null."""
+
+    change: Literal["added", "removed"]
     old: None
+
+
+class PreviewChangedEntry(_EntryFields):
+    """A transaction the plan changes (version 6, S0268): its fields after, as `PreviewEntry`'s, and `old`, the fields
+    that differ with their values before."""
+
+    change: Literal["changed"]
+    old: PreviewOld
+
+
+AnyPreviewEntry = Annotated[PreviewEntry | PreviewChangedEntry, Field(discriminator="change")]
 
 
 ChangeId = Annotated[str, Field(pattern=r"^[0-9a-z][0-9a-z-]{0,63}$")]
@@ -693,7 +763,11 @@ class PreviewResult(Message):
     null otherwise): `net_effect`, the change of every balance the plan moves (`core.effect.net_effect`), and
     `entries`, the transactions it adds, or null when it does anything else (exact or absent). Version 5: `later`, an
     undo's `touched_later` refusal only (else empty): the later changes that touched what the undo would put back, in
-    the trail's order (`ledger.core.undo`)."""
+    the trail's order (`ledger.core.undo`). Version 6 (S0268): `entries` lists the transactions the plan adds, removes
+    and changes, by file then line, or is null, never a partial list, when the plan touches an entry that is not a
+    transaction, changes one only where no listed field shows it, names more than 10,000 entries
+    (`core.effect.MAX_ENTRIES`), or the
+    baseline's rows of its removed and changed entries cannot be read (`core.effect.entries`)."""
 
     outcome: Literal["prepared", "refused", "moved", "paused", "stale"]
     files: list[PreviewFile]
@@ -707,7 +781,7 @@ class PreviewResult(Message):
     line: int | None = Field(ge=1)
     stale: PreviewStale | None
     net_effect: list[PreviewDelta]
-    entries: list[PreviewEntry] | None
+    entries: list[AnyPreviewEntry] | None
     later: list[ChangeId]
 
 
@@ -1068,7 +1142,51 @@ OPS: dict[str, OpSpec] = {
                         {"account": "Assets:Cash", "amount": "-4.50", "commodity": "USD"},
                     ],
                     "old": None,
-                }
+                },
+                {
+                    "change": "removed",
+                    "key_digest": "5" * 64,
+                    "content_hash": "6" * 64,
+                    "date": "2026-01-02",
+                    "flag": "*",
+                    "payee": "Shop",
+                    "narration": "Lunch",
+                    "tags": ["trip"],
+                    "links": [],
+                    "postings": [
+                        {"account": "Expenses:Food", "amount": "10.50", "commodity": "USD"},
+                        {"account": "Assets:Cash", "amount": "-10.50", "commodity": "USD"},
+                    ],
+                    "old": None,
+                },
+                {
+                    "change": "changed",
+                    "key_digest": "7" * 64,
+                    "content_hash": None,
+                    "date": "2026-01-04",
+                    "flag": "*",
+                    "payee": None,
+                    "narration": "Taxi",
+                    "tags": [],
+                    "links": [],
+                    "postings": [
+                        {"account": "Expenses:Travel", "amount": "8", "commodity": "USD"},
+                        {"account": "Assets:Cash", "amount": None, "commodity": None},
+                    ],
+                    "old": {
+                        "changed": ["payee", "postings"],
+                        "date": None,
+                        "flag": None,
+                        "payee": "Cab",
+                        "narration": None,
+                        "tags": None,
+                        "links": None,
+                        "postings": [
+                            {"account": "Expenses:Food", "amount": "8", "commodity": "USD"},
+                            {"account": "Assets:Cash", "amount": None, "commodity": None},
+                        ],
+                    },
+                },
             ],
             "later": [],
         },
@@ -1161,7 +1279,7 @@ def model_stem(op: str) -> str:
 
 
 def _request_model(op: str, spec: OpSpec) -> type[Message]:
-    fields = {"v": Literal[5], "id": RequestId, "op": Literal[op], "params": spec.params}
+    fields = {"v": Literal[6], "id": RequestId, "op": Literal[op], "params": spec.params}
     params = spec.example_params or {}
     example: dict[str, Any] = {"v": PROTOCOL_VERSION, "id": 1, "op": op, "params": params}
     return _model(f"{model_stem(op)}Request", f"The `{op}` request.", fields, example)
@@ -1169,7 +1287,7 @@ def _request_model(op: str, spec: OpSpec) -> type[Message]:
 
 def _reply_model(op: str, spec: OpSpec) -> type[Message]:
     fields = {
-        "v": Literal[5],
+        "v": Literal[6],
         "id": RequestId,
         "op": Literal[op],
         "ok": Literal[True],
@@ -1208,7 +1326,7 @@ class Refusal(Message):
             ]
         },
     )
-    v: Literal[5]
+    v: Literal[6]
     id: RequestId | None
     op: str | None
     ok: Literal[False]

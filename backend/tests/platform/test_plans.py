@@ -247,16 +247,17 @@ def test_a_plan_holds_texts_and_hashes_never_entries() -> None:
 
 
 def test_a_plans_binding_holds_only_texts_numbers_and_their_records() -> None:
-    from app.platform.engine import PreviewDelta, PreviewEntry, PreviewPosting, PreviewSplice
+    from app.platform.engine import PreviewDelta, PreviewEntry, PreviewOld, PreviewPosting, PreviewSplice
     from app.platform.plans import Binding, BrokenBalance, PlanCaller, SourceFile
 
-    plain = {"str", "int", "str | None", "tuple[str, ...]"}
+    plain = {"str", "int", "str | None", "tuple[str, ...]", "tuple[str, ...] | None"}
     records = (
         Binding,
         PlanCaller,
         SourceFile,
         PreviewDelta,
         PreviewEntry,
+        PreviewOld,
         PreviewPosting,
         PreviewSplice,
         BrokenBalance,
@@ -270,7 +271,10 @@ def test_a_plans_binding_holds_only_texts_numbers_and_their_records() -> None:
                 "tuple[PreviewEntry, ...] | None",
                 "tuple[SourceFile, ...]",
                 "tuple[PreviewPosting, ...]",
+                "tuple[PreviewPosting, ...] | None",
                 "tuple[BrokenBalance, ...] | None",
+                "PreviewChange",  # S0268: a literal, "added" | "changed" | "removed"
+                "PreviewOld | None",
             }, (record.__name__, f.name, f.type)
 
 
@@ -457,13 +461,24 @@ def test_a_file_is_large_when_its_bytes_now_or_its_new_text_pass_15_mb(pre_size:
 
 # -- S0238: the binding, the quotas per caller class, the claim ------------------------------------------------------
 
-from app.platform.engine import PreviewDelta, PreviewEntry, PreviewPosting, PreviewSplice  # noqa: E402
+from app.platform.engine import PreviewDelta, PreviewEntry, PreviewOld, PreviewPosting, PreviewSplice  # noqa: E402
 from app.platform.plans import Binding, BrokenBalance, PlanCaller, SourceFile  # noqa: E402
 
 SPLICE = PreviewSplice(5, 5, "", "x\n", 5)
 ENTRY = PreviewEntry(
-    "k" * 64, "c" * 64, "2026-12-03", "*", "Bistro", "Dinner", (), (), (PreviewPosting("E:F", "1", "USD"),)
+    "k" * 64,
+    "c" * 64,
+    "2026-12-03",
+    "*",
+    "Bistro",
+    "Dinner",
+    (),
+    (),
+    (PreviewPosting("E:F", "1", "USD"),),
+    "added",
+    None,
 )
+CHANGED = dataclasses.replace(ENTRY, change="changed", old=PreviewOld(("payee",), payee="Cafe Old"))
 BROKE = BrokenBalance("b" * 64, "A:C", "2026-11-30", "EUR", "4210.00", "4150.00", "-60.00")
 BOUND = Binding(
     op="transactions.add@1",
@@ -517,6 +532,9 @@ def bound(n: int = 1, workspace: str = "ws-1", **over: Any) -> WritePlan:
             {"entries": (dataclasses.replace(ENTRY, postings=(PreviewPosting("E:F", "1", "EUR"),)),)},
             id="an entry's posting commodity",
         ),
+        # S0268 (protocol v6): what the plan does to an entry, and a changed entry's values before
+        pytest.param({"entries": (dataclasses.replace(ENTRY, change="removed"),)}, id="an entry's change"),
+        pytest.param({"entries": (CHANGED,)}, id="a changed entry"),
         pytest.param({"source_files": ()}, id="no source file"),
         pytest.param({"source_files": (SourceFile("/S/a.csv", "e" * 64),)}, id="a source file's hash"),
         # S0239: the reconciled balances it breaks, None ("not checked") apart from none, and each field of a row
@@ -540,6 +558,28 @@ def test_the_preview_hash_binds_everything_the_propose_showed(over: dict[str, An
     """Shared-layer §2.4 item 2; ADR-0033: what was seen is what is bound, the reason included."""
     assert bound(**over).preview_hash != bound().preview_hash
     assert bound(2).preview_hash == bound().preview_hash  # must pass: the id is not part of it
+
+
+@pytest.mark.parametrize(
+    "old",
+    [
+        pytest.param(PreviewOld(("payee", "narration"), payee="Cafe Old", narration="Lunch"), id="the fields named"),
+        pytest.param(PreviewOld(("payee",), payee="Cafe"), id="the payee"),
+        pytest.param(PreviewOld(("payee",), payee=None), id="a payee that was none"),
+        pytest.param(PreviewOld(("date",), date="2026-12-01"), id="the date"),
+        pytest.param(PreviewOld(("flag",), flag="!"), id="the flag"),
+        pytest.param(PreviewOld(("narration",), narration="Brunch"), id="the narration"),
+        pytest.param(PreviewOld(("tags",), tags=("x",)), id="the tags"),
+        pytest.param(PreviewOld(("links",), links=("y",)), id="the links"),
+        pytest.param(PreviewOld(("postings",), postings=(PreviewPosting("E:G", "1", "USD"),)), id="the postings"),
+    ],
+)
+def test_the_preview_hash_binds_a_changed_entrys_values_before(old: PreviewOld) -> None:
+    """Protocol v6 (S0268): two changed entries that differ only in what they held before are bound apart (the
+    self-mutation `hash-no-old` survived the comparison with an added entry)."""
+    assert (
+        bound(entries=(dataclasses.replace(CHANGED, old=old),)).preview_hash != bound(entries=(CHANGED,)).preview_hash
+    )
 
 
 def test_a_plan_not_checked_and_one_that_breaks_none_are_bound_apart() -> None:
