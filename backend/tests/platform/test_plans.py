@@ -248,7 +248,7 @@ def test_a_plan_holds_texts_and_hashes_never_entries() -> None:
 
 def test_a_plans_binding_holds_only_texts_numbers_and_their_records() -> None:
     from app.platform.engine import PreviewDelta, PreviewEntry, PreviewPosting, PreviewSplice
-    from app.platform.plans import Binding, BrokenBalance, PlanCaller, SourceFile
+    from app.platform.plans import Binding, BrokenBalance, PlanCaller, SourceFile, UndoneFacts
 
     plain = {"str", "int", "str | None", "tuple[str, ...]"}
     records = (
@@ -260,6 +260,7 @@ def test_a_plans_binding_holds_only_texts_numbers_and_their_records() -> None:
         PreviewPosting,
         PreviewSplice,
         BrokenBalance,
+        UndoneFacts,
     )
     for record in records:
         for f in dataclasses.fields(record):
@@ -271,6 +272,8 @@ def test_a_plans_binding_holds_only_texts_numbers_and_their_records() -> None:
                 "tuple[SourceFile, ...]",
                 "tuple[PreviewPosting, ...]",
                 "tuple[BrokenBalance, ...] | None",
+                "UndoneFacts | None",  # S0267: the change an undo undoes
+                "datetime",  # S0267: when that change was saved (an instant, bound as its ISO text)
             }, (record.__name__, f.name, f.type)
 
 

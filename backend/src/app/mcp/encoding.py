@@ -299,6 +299,12 @@ TRUSTED_DETAILS: Final = frozenset(
         ("CURSOR_STALE", "restart_cursor"),  # our opaque cursor, which it sends back
         ("ACK_REQUIRED", "error_keys"),  # SHA-256 digests, which it acknowledges in `changes.apply`
         ("UNPROMOTED_MUTATOR_ON_REAL_LEDGER", "mutator"),  # one of our mutators' names (`app.workspaces.writes`)
+        # S0267: trail change ids (uuid7, held to `CHANGE_ID_PATTERN` by the trail's and the engine answer's decoders),
+        # which the agent passes back to `changes.get` or `changes.propose_undo`; a file's path stays wrapped
+        ("CHANGE_NOT_SETTLED", "change_id"),
+        ("CHANGE_ALREADY_UNDONE", "undone_by"),
+        ("CHANGE_TOUCHED_LATER", "later"),
+        ("CHANGE_TOUCHED_LATER_UNDONE", "later"),
     }
 )
 """The free-text details an agent gets as they are: values of ours, most of which it passes back."""
