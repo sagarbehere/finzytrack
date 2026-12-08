@@ -7,6 +7,7 @@ the save's gate. Answered only by an engine that holds the engine lock. The edit
 from __future__ import annotations
 
 import dataclasses
+import datetime
 import hashlib
 import json
 import os
@@ -974,3 +975,41 @@ def test_another_mutators_answer_names_no_later_change(ws: tuple[Path, Path, dic
     result = call(ald, params, number, TXN_ADD, mutator="txn.add")["result"]
     assert (result["outcome"], result["later"]) == ("prepared", [])
     assert "exact" not in result
+
+
+def _listed(n: int, narration: str) -> list[Any]:
+    from ledger_engine.ledger.core import effect
+
+    legs = tuple(effect.Leg(f"Expenses:Food:{i:02d}", f"{i}.37", "USD") for i in range(8))
+    return [
+        effect.Entry("removed", f"{k:064x}", None, datetime.date(2024, 1, 5), "*", "Shop", narration, (), (), legs)
+        for k in range(n)
+    ]
+
+
+def test_a_list_larger_than_its_byte_bound_is_not_sent_never_a_cut_one(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Round 1, F5 (owner, 2026-12-08, policy 3: "the save never fails because of the list"): the list is measured as
+    it is sent (its JSON in UTF-8: many postings, non-ASCII text); at the bound it is sent whole, one byte over it is
+    null. The sidecar keeps it only while the change's record fits (`app.workspaces.records`)."""
+    from ledger_engine.ledger import contract
+    from ledger_engine.protocol import preview as op
+
+    entries = _listed(3, "Épicerie 文具 lunch")
+    prepared = contract.Prepared((), None, (), 0, (), tuple(entries))  # pyright: ignore[reportArgumentType]
+    _, sent = op._effect(prepared)  # pyright: ignore[reportPrivateUsage]
+    assert sent is not None
+    plain = [e.model_dump(mode="json") for e in sent]
+    size = len(json.dumps(plain, separators=(",", ":"), ensure_ascii=False).encode())
+    monkeypatch.setattr(op, "MAX_LIST_BYTES", size)
+    assert op._effect(prepared)[1] == sent  # pyright: ignore[reportPrivateUsage]
+    monkeypatch.setattr(op, "MAX_LIST_BYTES", size - 1)
+    assert op._effect(prepared)[1] is None  # pyright: ignore[reportPrivateUsage]
+
+
+def test_the_list_bound_is_the_change_records() -> None:
+    """A list larger than the change's record bound (the sidecar's `trail.MAX_RECORD_BYTES`, 32 MiB) could never be
+    kept, so none is sent; the line's guard (256 MiB) is far above it."""
+    from ledger_engine.protocol import messages
+    from ledger_engine.protocol import preview as op
+
+    assert op.MAX_LIST_BYTES == 32 * 1024 * 1024 < messages.MAX_LINE_BYTES

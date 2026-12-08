@@ -765,9 +765,9 @@ class PreviewResult(Message):
     undo's `touched_later` refusal only (else empty): the later changes that touched what the undo would put back, in
     the trail's order (`ledger.core.undo`). Version 6 (S0268): `entries` lists the transactions the plan adds, removes
     and changes, by file then line, or is null, never a partial list, when the plan touches an entry that is not a
-    transaction, changes one only where no listed field shows it, names more than 10,000 entries
-    (`core.effect.MAX_ENTRIES`), or the
-    baseline's rows of its removed and changed entries cannot be read (`core.effect.entries`)."""
+    transaction, changes one only where no listed field shows it, removes one and adds one that show the same, or the
+    baseline's rows of its removed and changed entries cannot be read (`core.effect.entries`), or when the list as
+    sent passes 32 MiB (`protocol.preview.MAX_LIST_BYTES`)."""
 
     outcome: Literal["prepared", "refused", "moved", "paused", "stale"]
     files: list[PreviewFile]

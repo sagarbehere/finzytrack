@@ -3,10 +3,11 @@
 baseline (`mirror.build`, read back by `SqliteStore.booked`).
 
 The list is exact or absent: exactly the plan's intended entries (never an untargeted copy, a neighbour or an entry
-Beancount derives), each removed or changed entry with its values before from the baseline generation at its place,
-and null when it cannot be told exactly (a non-transaction touched, a change the table does not show, more than
-`MAX_ENTRIES`, no baseline rows): the owner's answers of 2026-12-08 (journal S0268, policies 1 to 4). The D1 corpus
-runs at the end against Beancount's own loads of a copy before and after.
+Beancount derives), each removed or changed entry with its values before from the baseline generation at its place, and
+null when it cannot be told exactly (a non-transaction touched, a change the table does not show, an undo's removed and
+added rows that show the same, no baseline rows; a list too large for the change's record is the protocol's and the
+sidecar's, `test_preview_ops.py` and the backend's `test_records.py`): the owner's answers of 2026-12-08 (journal S0268,
+policies 1 to 4). The D1 corpus runs at the end against Beancount's own loads of a copy before and after.
 """
 
 from __future__ import annotations
@@ -96,8 +97,7 @@ def listed(
     folder = Path(root).parent
     db = published(root, tmp_path / f"cache{next(_dbs)}")
     forget_plugins(folder)
-    wanted = effect.wanted(p.intent)
-    booked = None if wanted is None else read_booked(db, wanted)
+    booked = read_booked(db, effect.wanted(p.intent))
     if doctor is not None:
         booked = doctor(booked)
     out = contract.prepare(current, p, root, baseline(root), DESKTOP, booked=booked)
@@ -420,30 +420,6 @@ def test_a_plan_touching_an_entry_that_is_not_a_transaction_gives_no_list(
     assert listed(tmp_path, root, current, [request_of(root), pr.DeleteReq(at(DINNER, root))]) is None
 
 
-def test_more_entries_than_the_cap_give_no_list_and_no_read(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
-    """Policy 3 (owner, 2026-12-08: "Cap the list"): above `MAX_ENTRIES`, no list and nothing read; at it, all."""
-    root, current = ledger(tmp_path)
-    p = produced(current, [pr.DeleteReq(at(LUNCH, root)), pr.DeleteReq(at(DINNER, root))])
-    monkeypatch.setattr(effect, "MAX_ENTRIES", 1)
-    assert effect.wanted(p.intent) is None
-    assert listed(tmp_path, root, current, p) is None
-    added = produced(
-        current,
-        [pr.InsertReq(LUNCH_TEXT.replace("05", "07"), root), pr.InsertReq(LUNCH_TEXT.replace("05", "08"), root)],
-    )
-    assert listed(tmp_path, root, current, added) is None
-    monkeypatch.setattr(effect, "MAX_ENTRIES", 2)
-    out = listed(tmp_path, root, current, p)
-    assert out is not None
-    assert [e.narration for e in out] == ["lunch", "dinner"]
-
-
-def test_the_cap_is_set_from_the_measurement() -> None:
-    """The journal's measurement (S0268, Implementation notes): 10,000 entries keep the largest change's record
-    within its bound with the stated margin."""
-    assert effect.MAX_ENTRIES == 10_000
-
-
 def test_without_the_baselines_rows_a_removal_gives_no_list_and_an_addition_still_does(tmp_path: Path) -> None:
     root, current = ledger(tmp_path)
     assert listed(tmp_path, root, current, [pr.DeleteReq(at(DINNER, root))], doctor=unread) is None
@@ -546,6 +522,164 @@ def test_the_undo_of_a_token_edit_lists_a_removed_and_an_added_row(tmp_path: Pat
     out = listed(tmp_path, new_root, now, made)
     assert out is not None
     assert [(e.change, e.postings[0].account) for e in out] == [("removed", "Assets:Bank"), ("added", "Expenses:Food")]
+
+
+# ---- round 1 (verifier F1, F2, F4; red team RT-1) --------------------------------------------------------------------
+
+
+def test_the_undo_of_an_edit_no_listed_field_shows_gives_no_list(tmp_path: Path) -> None:
+    """Round 1, F1 (owner, 2026-12-08, policy 4: an edit that changes only what the table does not show gives no list):
+    the edit gives none, and so does its undo, whose removed and added rows would show the same transaction."""
+    root, current = ledger(tmp_path)
+    memo = LUNCH_TEXT.replace('"lunch"\n', '"lunch"\n  memo: "s0268"\n')
+    edit = produced(current, [pr.ReplaceReq(at(LUNCH, root), memo)])
+    assert listed(tmp_path, root, current, edit) is None
+    new_root, now, made = undo_of(tmp_path, root, current, edit)
+    assert listed(tmp_path, new_root, now, made) is None
+
+
+def test_the_undo_of_an_edit_a_listed_field_shows_keeps_its_removed_and_added_rows(tmp_path: Path) -> None:
+    """Must not pass (round 1, F1): only a pair that shows the same in every field is left out; a narration edit's
+    undo lists both rows."""
+    root, current = ledger(tmp_path)
+    edit = produced(current, [pr.ReplaceReq(at(LUNCH, root), LUNCH_TEXT.replace('"lunch"', '"brunch"'))])
+    new_root, now, made = undo_of(tmp_path, root, current, edit)
+    out = listed(tmp_path, new_root, now, made)
+    assert out is not None
+    assert [(e.change, e.narration) for e in out] == [("removed", "brunch"), ("added", "lunch")]
+
+
+def lunch() -> effect.Shown:
+    legs = (Leg("Expenses:Food", "1", "USD"), Leg("Assets:Cash", None, None))
+    return effect.Shown(D(2024, 1, 5), "*", "Shop", "lunch", ("t",), ("l",), legs)
+
+
+OTHER: dict[str, object] = {
+    "date": D(2024, 1, 6),
+    "flag": "!",
+    "payee": None,
+    "narration": "brunch",
+    "tags": (),
+    "links": ("m",),
+    "postings": (Leg("Expenses:Food", "1", "EUR"), Leg("Assets:Cash", None, None)),
+}
+
+
+def seen(shown: effect.Shown, booked: effect.Shown | None = None) -> effect.Seen:
+    return effect.Seen("a" * 64, shown, booked, None if booked is None else "c" * 64)
+
+
+def test_every_shown_field_is_compared_by_the_pairing() -> None:
+    assert set(OTHER) == set(effect.FIELDS)
+
+
+@pytest.mark.parametrize("field", effect.FIELDS)
+def test_a_removed_and_an_added_entry_pair_up_only_when_every_shown_field_is_equal(field: str) -> None:
+    """Round 1, F1, the pairing exactly: some removed and some added entry equal in all of `FIELDS`, compared like for
+    like (`effect.like_for_like`); a pair that differs in any one field never pairs."""
+    s = lunch()
+    other = dataclasses.replace(s, **{field: OTHER[field]})
+    elsewhere = dataclasses.replace(s, narration="elsewhere")
+    assert effect.shows_the_same(removed=[seen(s)], added=[seen(s)])
+    assert not effect.shows_the_same(removed=[seen(s)], added=[seen(other)])
+    assert not effect.shows_the_same(removed=[seen(s, s)], added=[seen(other, other)])
+    assert not effect.shows_the_same(removed=[seen(other), seen(s)], added=[seen(elsewhere)])
+    assert effect.shows_the_same(removed=[seen(other), seen(s)], added=[seen(elsewhere), seen(s)])
+    assert not effect.shows_the_same(removed=[seen(s)], added=[])
+    assert not effect.shows_the_same(removed=[], added=[seen(s)])
+
+
+def test_the_pairing_compares_like_for_like() -> None:
+    """Both booked: the booked values; either one written only: both as written (round 1, RT-1's rule)."""
+    s = lunch()
+    filled = dataclasses.replace(s, postings=(Leg("Expenses:Food", "1", "USD"), Leg("Assets:Cash", "-1", "USD")))
+    other = dataclasses.replace(s, narration="brunch")
+    assert effect.shows_the_same(removed=[seen(s, filled)], added=[seen(s)])
+    assert effect.shows_the_same(removed=[seen(s)], added=[seen(s, filled)])
+    assert effect.shows_the_same(removed=[seen(other, filled)], added=[seen(s, filled)])
+    assert not effect.shows_the_same(removed=[seen(s, filled)], added=[seen(s, other)])
+    assert not effect.shows_the_same(removed=[seen(s, filled)], added=[seen(other)])
+    assert effect.like_for_like(seen(s, filled), seen(other)) == (s, other)
+    assert effect.like_for_like(seen(s, filled), seen(other, other)) == (filled, other)
+
+
+@pytest.mark.parametrize(
+    ("new_text", "want"),
+    [
+        (
+            LUNCH_TEXT.replace("2024-01-05 *", "2024-01-05 !"),
+            effect.Old(("flag", "narration"), flag="*", narration="lunch"),
+        ),
+        (LUNCH_TEXT.replace('"lunch"', '"lunch" ^r1'), effect.Old(("narration", "links"), narration="lunch", links=())),
+        (LUNCH_TEXT.replace('"lunch"', '"lunch" #t1'), effect.Old(("narration", "tags"), narration="lunch", tags=())),
+    ],
+    ids=["flag", "links", "tags"],
+)
+def test_old_changed_names_flag_links_and_tags(tmp_path: Path, new_text: str, want: effect.Old) -> None:
+    """Round 1, F2 (the verifier's; kills E12, E14; passes on the hand-off head): every field of `FIELDS`, not only
+    narration, payee and postings. The narration changes too, so a field left out shows as a wrong `old`, not as
+    None."""
+    root, current = ledger(tmp_path)
+    out = listed(tmp_path, root, current, [pr.ReplaceReq(at(LUNCH, root), new_text.replace('"lunch"', '"lunch2"', 1))])
+    assert out is not None
+    (e,) = out
+    assert e.old == want
+
+
+def test_a_replace_without_the_baselines_rows_gives_no_list(tmp_path: Path) -> None:
+    """Round 1, F2 (the verifier's; kills E4; passes on the hand-off head): null when the plan replaces and the
+    baseline's rows were not read, as for a removal."""
+    root, current = ledger(tmp_path)
+    token = pr.TokenReq(at(LUNCH, root), 7, "Expenses:Food", "Assets:Bank")
+    assert listed(tmp_path, root, current, [token], doctor=unread) is None
+
+
+def test_of_two_files_with_one_transaction_at_one_line_the_removed_one_is_read_in_its_own_file(tmp_path: Path) -> None:
+    """Round 1, F4 (kills E1, the place by line only; passes on the hand-off head): the same transaction at the same
+        line of two files has one key digest (and one content hash); the removed one is read at its own file's place, so
+    exactly one booked transaction stands there and it is shown booked, with its hash."""
+    root, current = ledger(tmp_path, MAIN + 'include "other.beancount"\n', {"other.beancount": "\n" * 5 + LUNCH_TEXT})
+    other_path = str(Path(root).parent / "other.beancount")
+    assert key_digest(current, root, 6) == key_digest(current, other_path, 6)
+    out = listed(tmp_path, root, current, [pr.DeleteReq(at(LUNCH, root))])
+    assert out is not None
+    (e,) = out
+    assert e.content_hash is not None  # read at its own place: the other file's copy is never a second candidate
+    assert (e.change, e.content_hash) == ("removed", loaded_hash(root, root, 6))
+
+
+COPY_DUP = """from beancount.core import data
+__plugins__ = ["copy"]
+def copy(entries, options):
+    out = []
+    for e in entries:
+        out.append(e)
+        if isinstance(e, data.Transaction) and "dup" in (e.narration or ""):
+            out.append(e._replace(payee="Copy"))
+    return out, []
+"""
+
+
+@pytest.mark.parametrize("dup_before", [False, True], ids=["copied-after", "copied-before"])
+def test_a_changed_entry_is_compared_like_for_like(tmp_path: Path, dup_before: bool) -> None:
+    """Round 1, RT-1 (the red team's a5, and its mirror image): only the narration changes in the text, but a plugin
+    copies the entry on one side, so one side has a single booked transaction (the cash leg filled in, -4.00) and the
+    other only the parse (the cash leg None). Both sides are then read as written: `old` names the narration only,
+    and the entry is shown as written, with no hash."""
+    body = 'option "insert_pythonpath" "TRUE"\nplugin "s0268dup"\n' + MAIN.replace(
+        '"dinner"', '"dinner dup"' if dup_before else '"dinner"'
+    )
+    root, current = ledger(tmp_path, body, {"s0268dup.py": COPY_DUP})
+    line = 12
+    old = '"dinner dup"' if dup_before else '"dinner"'
+    new = '"dinner two"' if dup_before else '"dinner dup"'
+    text = '2024-01-06 * "Shop" ' + new + "\n  Expenses:Food  4.00 USD\n  Assets:Cash\n"
+    assert old in current[root].decode()
+    out = listed(tmp_path, root, current, [pr.ReplaceReq(se.Target(root, line, D(2024, 1, 6), "txn"), text)])
+    assert out is not None
+    (e,) = out
+    assert e.old == effect.Old(("narration",), narration=old.strip('"'))
+    assert (e.content_hash, e.postings) == (None, (Leg("Expenses:Food", "4.00", "USD"), Leg("Assets:Cash", None, None)))
 
 
 # ---- the D1 corpus ---------------------------------------------------------------------------------------------------

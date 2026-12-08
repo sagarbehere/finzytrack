@@ -19,12 +19,15 @@ from __future__ import annotations
 from collections.abc import Callable
 from typing import Final, Protocol
 
+from pydantic import TypeAdapter
+
 from ledger_engine.fs.pathmodel import host
 from ledger_engine.fs.this_os import for_this_os
 from ledger_engine.ledger import contract, preview
 from ledger_engine.ledger.core import effect
 from ledger_engine.ledger.core.ledger_set import encode
 from ledger_engine.protocol.messages import (
+    AnyPreviewEntry,
     Message,
     PreviewBalance,
     PreviewChangedEntry,
@@ -50,6 +53,13 @@ TABLE_VERSION: Final = 6  # 1 (S0116): the baseline, the producer, the contract'
 # effect (protocol v3), its counts in the decision (`net_effect`, `entries`: how many, never what); 5 (S0262): how many
 # later changes an undo's refusal names (`later`); 6 (S0268): `entries` counts the removed and changed entries too
 # (protocol v6), still how many, never what
+MAX_LIST_BYTES: Final = 32 * 1024 * 1024
+"""The largest list of entries a preview sends, measured as it is sent (its JSON in UTF-8); over it `entries` is null,
+never a cut list (owner, 2026-12-08, policy 3; S0268 round 1, F5: bytes, not a number of entries). The change's
+record (the sidecar's `trail.MAX_RECORD_BYTES`, the same 32 MiB) could never hold a larger one, so it is never built
+into the answer, whose line guard (`MAX_LINE_BYTES`, 256 MiB) stays far away. The sidecar then keeps the list only
+while the change's whole record fits (`app.workspaces.records`)."""
+_LIST: Final = TypeAdapter(list[AnyPreviewEntry])
 LOAD_REASONS: Final[dict[str, str]] = {
     "encrypted": "encrypted",
     "not-reached": "not_reached",
@@ -144,12 +154,16 @@ def _entry(e: effect.Entry) -> PreviewEntry | PreviewChangedEntry:
 
 def _effect(p: contract.Prepared) -> tuple[list[PreviewDelta], list[PreviewEntry | PreviewChangedEntry] | None]:
     """A prepared plan's effect (version 3). The preview always gives prepare the generation's balances, so a plan
-    without its `net_effect` is a fault of ours, never answered as "no change" (INV-22)."""
+    without its `net_effect` is a fault of ours, never answered as "no change" (INV-22). A list over `MAX_LIST_BYTES`
+    is null."""
     if p.net_effect is None:
         msg = "a prepared plan without its net effect"
         raise ValueError(msg)
     net = [PreviewDelta(account=d.account, commodity=d.commodity, delta=d.delta) for d in p.net_effect]
-    return net, None if p.entries is None else [_entry(e) for e in p.entries]
+    if p.entries is None:
+        return net, None
+    entries = [_entry(e) for e in p.entries]
+    return net, entries if len(_LIST.dump_json(entries)) <= MAX_LIST_BYTES else None
 
 
 def result_of(a: preview.Answer) -> PreviewResult:

@@ -22,18 +22,25 @@ shared-layer §2.4 item 1; S0235). Pure: it reads only what it is given.
     carry the digest of the target's key and whose metadata names the target's file and line (`Booked`, read from the
     published generation the preview pinned, `mirror.store.SqliteStore.booked`), with its `content_hash`. None or
     several there (a plugin dropped or copied it; a `lineno:` metadata line, `entry_keys`' stated limit; a transaction
-    without postings, which has no rows): the parsed fields and postings, the hash None.
+    without postings, which has no rows): the parsed fields and postings, the hash None. Each side is a `Seen`: as
+    written, and as the books hold it when they hold exactly one.
   - *New values* (an added entry, a changed entry's after): the entries of the candidate whose content a splice's new
     text touches (`source_edit.touches`, the rule `undo` uses for its insertions), each shown as the candidate's load
     booked it at its place (`rows.place`) with its `content_hash`, or parsed with no hash when no single loaded
     transaction stands there. A replacement's new entry is the one entry its own edits' splices touch; the rest are
     the insertions. Found entries that are not the intent's (by key) raise `ValueError` (the contract's step refuses).
-  - *Changed:* the fields `FIELDS` compared exactly; `Old.changed` names those that differ, in that order, and only
-    they hold their value before.
-  - **Exact or absent** (owner, 2026-12-08, policies 1, 3 and 4): None, never a cut list, when the plan touches an
-    entry that is not a transaction, when a changed entry differs in no field of `FIELDS` (a price, a cost or metadata
-    only), when it names more than `MAX_ENTRIES` entries (`wanted` is then None and nothing is read), or when the
-    plan removes or replaces and the baseline's rows were not read (`booked` None).
+  - *Changed:* the fields `FIELDS` compared exactly, **like for like** (`like_for_like`; S0268 round 1, RT-1): booked
+    with booked when both sides have one, else both as written, so a plugin that copies or drops the entry on one side
+    never shows a change the text did not make (an amount Beancount filled in against one left out). `Old.changed`
+    names those that differ, in that order, and only they hold their value before; the entry is shown as the side
+    compared (written: no hash).
+  - **Exact or absent** (owner, 2026-12-08, policies 1 and 4): None, never a cut list, when the plan touches an entry
+    that is not a transaction; when a changed entry differs in no field of `FIELDS` (a price, a cost or metadata
+    only); when a removed and an added entry show the same in every field of `FIELDS`, compared like for like
+    (`shows_the_same`; round 1, F1: the undo of such an edit, or of a move, whose two rows would look alike); or when
+    the plan removes or replaces and the baseline's rows were not read (`booked` None). How large a list may be is the
+    protocol's and the sidecar's (policy 3, round 1 F5: by its bytes, `protocol.preview.MAX_LIST_BYTES`, and the
+    change's record, the sidecar's `app.workspaces.records`), never a number of entries.
   - *Order:* by file path, then line (a removed entry by its line before; an added or changed one by its line after).
 
 **Stated limits** (S0235 round 1, the verifier's questions): `net_effect` is the whole ledger's difference, so a plugin
@@ -64,10 +71,6 @@ type Change = Literal["added", "changed", "removed"]
 FIELDS: Final[tuple[str, ...]] = ("date", "flag", "payee", "narration", "tags", "links", "postings")
 """The fields of an entry the list shows and compares, in the order `Old.changed` names them (the trail's
 `OLD_FIELDS`, S0256)."""
-MAX_ENTRIES: Final = 10_000
-"""The most entries a plan's list holds; above it there is none (owner, 2026-12-08, policy 3: "Cap the list"). Set
-from S0268's measurement (journal, Implementation notes): a changed entry costs at most about 1.3 KB in the activity
-record, so 10,000 of them, with the change's splices and diff, stay well within the record's 32 MiB."""
 
 
 @dataclass(frozen=True, slots=True)
@@ -145,7 +148,9 @@ type Baseline = Mapping[str, Sequence[Booked]]
 
 
 @dataclass(frozen=True, slots=True)
-class _Shown:
+class Shown:
+    """An entry's fields the list shows and compares (`FIELDS`)."""
+
     date: datetime.date
     flag: str
     payee: str | None
@@ -153,6 +158,48 @@ class _Shown:
     tags: tuple[str, ...]
     links: tuple[str, ...]
     postings: tuple[Leg, ...]
+
+
+@dataclass(frozen=True, slots=True)
+class Seen:
+    """One side of a listed entry: the digest of its key, its fields as written (`parsed`), and as the books hold it
+    (`booked`: the baseline's booked transaction before, the candidate's loaded one after) when exactly one stands at
+    its place, with that one's content hash (None otherwise)."""
+
+    digest: str
+    parsed: Shown
+    booked: Shown | None = None
+    content_hash: str | None = None
+
+    @property
+    def shown(self) -> Shown:
+        """As the list shows the side alone: booked when the books hold one, else as written."""
+        return self.parsed if self.booked is None else self.booked
+
+
+def like_for_like(a: Seen, b: Seen) -> tuple[Shown, Shown]:
+    """Two sides to compare from the same source (S0268 round 1, RT-1): booked with booked when both have one, else
+    both as written."""
+    if a.booked is not None and b.booked is not None:
+        return a.booked, b.booked
+    return a.parsed, b.parsed
+
+
+def shows_the_same(removed: Sequence[Seen], added: Sequence[Seen]) -> bool:
+    """Whether some removed entry and some added entry are equal in every field of `FIELDS`, compared like for like
+    (S0268 round 1, F1; owner, 2026-12-08, policy 4: no list when only what the table does not show changes). Example:
+    the undo of an edit that only added a `memo:` line removes the transaction with the memo and adds it back without:
+    two rows that would look alike. A pair that differs in any one field never counts."""
+    booked_added = {a.booked for a in added if a.booked is not None}
+    every_parsed = {a.parsed for a in added}
+    unbooked_parsed = {a.parsed for a in added if a.booked is None}
+    for r in removed:
+        if r.booked is None:
+            if r.parsed in every_parsed:
+                return True
+        elif r.booked in booked_added or r.parsed in unbooked_parsed:
+            return True
+    return False
 
 
 def _units(p: port.Posting) -> tuple[str, Decimal] | None:
@@ -219,10 +266,10 @@ def _legs(t: port.Transaction) -> tuple[Leg, ...]:
     return tuple(out)
 
 
-def _shown(t: port.Transaction | Booked) -> _Shown:
+def _shown(t: port.Transaction | Booked) -> Shown:
     if isinstance(t, Booked):
-        return _Shown(t.date, t.flag, t.payee, t.narration, t.tags, t.links, t.postings)
-    return _Shown(
+        return Shown(t.date, t.flag, t.payee, t.narration, t.tags, t.links, t.postings)
+    return Shown(
         t.date,
         str(t.flag),
         t.payee,
@@ -233,12 +280,28 @@ def _shown(t: port.Transaction | Booked) -> _Shown:
     )
 
 
-def _entry(change: Change, key: str, content_hash: str | None, shown: _Shown, old: Old | None = None) -> Entry:
+def _entry(change: Change, key: str, content_hash: str | None, shown: Shown, old: Old | None = None) -> Entry:
     s = shown
     return Entry(change, key, content_hash, s.date, s.flag, s.payee, s.narration, s.tags, s.links, s.postings, old)
 
 
-def _old(before: _Shown, after: _Shown) -> Old | None:
+def _listed(change: Change, side: Seen) -> Entry:
+    """A removed or an added entry: one side, shown alone."""
+    return _entry(change, side.digest, side.content_hash, side.shown)
+
+
+def _changed(before: Seen, after: Seen) -> Entry | None:
+    """A changed entry: its sides compared like for like, shown as the side after that was compared (with its hash
+    only when booked); None when no field differs (policy 4)."""
+    then, now = like_for_like(before, after)
+    old = _old(then, now)
+    if old is None:
+        return None
+    both = before.booked is not None and after.booked is not None
+    return _entry("changed", after.digest, after.content_hash if both else None, now, old)
+
+
+def _old(before: Shown, after: Shown) -> Old | None:
     """The fields that differ with their values before; None when none does (policy 4)."""
     changed = tuple(f for f in FIELDS if getattr(before, f) != getattr(after, f))
     return Old(changed, **{f: getattr(before, f) for f in changed}) if changed else None
@@ -305,11 +368,9 @@ def booked_of_rows(found: Iterable[Sequence[object]]) -> dict[str, tuple[Booked,
     return {k: tuple(v) for k, v in out.items()}
 
 
-def wanted(intent: sd.IntendedChange) -> frozenset[str] | None:
-    """The digests of the entries the plan removes or replaces, whose booked values the list reads from the baseline;
-    None when the plan names more than `MAX_ENTRIES` entries (no list, nothing to read)."""
-    if len(intent.inserts) + len(intent.replaces) + len(intent.removes) > MAX_ENTRIES:
-        return None
+def wanted(intent: sd.IntendedChange) -> frozenset[str]:
+    """The digests of the entries the plan removes or replaces, whose booked values the list reads from the
+    baseline."""
     return frozenset(entry_keys.digest(r.old) for r in [*intent.replaces, *intent.removes])
 
 
@@ -375,10 +436,9 @@ def entries(
     parses of each edited file before and after, `applied` the candidate's bytes and splices, `loaded` the candidate's
     load, `booked` the baseline's booked transactions of `wanted`'s digests (None: not read). Raises `ValueError`
     when the entries found are not the intended ones (the contract's step then refuses)."""
-    need = wanted(intent)
-    if need is None or ((intent.replaces or intent.removes) and booked is None):
+    if (intent.replaces or intent.removes) and booked is None:
         return None
-    before: dict[tuple[str, int], tuple[str, str | None, _Shown]] = {}
+    before: dict[tuple[str, int], Seen] = {}
     old_at: dict[str, dict[int, port.Directive]] = {}
     for r in [*intent.removes, *intent.replaces]:
         path, line = r.target.path, r.target.lineno
@@ -390,23 +450,27 @@ def entries(
         digest = entry_keys.digest(r.old)
         there = [b for b in (booked or {}).get(digest, ()) if b.filename == path and b.lineno == line]
         one = there[0] if len(there) == 1 else None
-        before[(path, line)] = (digest, None if one is None else one.content_hash, _shown(one or entry))
+        before[(path, line)] = Seen(
+            digest, _shown(entry), None if one is None else _shown(one), None if one is None else one.content_hash
+        )
     at_place: dict[rows.Place, list[port.Transaction]] = {}
     for e in loaded:
         place = rows.place(e.meta) if isinstance(e, port.Transaction) else None
         if place is not None:
             at_place.setdefault(place, []).append(e)  # pyright: ignore[reportArgumentType] (a Transaction)
     out: list[tuple[tuple[str, int, int], Entry]] = []
+    added: list[Seen] = []
 
-    def after(path: str, line: int, parsed: port.Directive) -> tuple[str, str | None, _Shown] | None:
+    def after(path: str, line: int, parsed: port.Directive) -> Seen | None:
         if not isinstance(parsed, port.Transaction):
             return None
         there = at_place.get((path, line), [])
         one = there[0] if len(there) == 1 else None
-        return (
+        return Seen(
             entry_keys.digest(entry_keys.entry_key(parsed)),
+            _shown(parsed),
+            None if one is None else _shown(one),
             None if one is None else rows.content_hash(one),
-            _shown(one or parsed),
         )
 
     for path in sorted({i.path for i in intent.inserts} | {r.target.path for r in intent.replaces}):
@@ -415,17 +479,19 @@ def entries(
             new = after(path, line, by_line[line])
             if new is None:
                 return None
-            _, _, then = before[(path, old_line)]
-            old = _old(then, new[2])
-            if old is None:
+            changed = _changed(before[(path, old_line)], new)
+            if changed is None:
                 return None
-            out.append(((path, line, 1), _entry("changed", new[0], new[1], new[2], old)))
+            out.append(((path, line, 1), changed))
         for line in inserted:
             new = after(path, line, by_line[line])
             if new is None:
                 return None
-            out.append(((path, line, 1), _entry("added", *new)))
-    for r in intent.removes:
-        path, line = r.target.path, r.target.lineno
-        out.append(((path, line, 0), _entry("removed", *before[(path, line)])))
+            added.append(new)
+            out.append(((path, line, 1), _listed("added", new)))
+    removed = [before[(r.target.path, r.target.lineno)] for r in intent.removes]
+    if shows_the_same(removed, added):
+        return None
+    for r, side in zip(intent.removes, removed, strict=True):
+        out.append(((r.target.path, r.target.lineno, 0), _listed("removed", side)))
     return tuple(e for _, e in sorted(out, key=lambda x: x[0]))

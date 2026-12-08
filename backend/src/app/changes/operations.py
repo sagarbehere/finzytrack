@@ -598,9 +598,9 @@ class ListedDelta(RecordedDelta, frozen=True, extra="forbid"):
 class ListedChange(BaseModel, frozen=True, extra="forbid"):
     """A change as the Activity list shows it (the module's docstring): its status and the code that said "not
     applied", who proposed and applied it, why, the first lines of its net effect in the server's order and how many
-    more, how many
-    reconciled balances it breaks (null: its plan was not checked), how many entries it added (null: none listed), and
-    whether a person reviewed it (null: its marker cannot be told). Every record of it was read (S0240 round 2: a trail
+    more, how many reconciled balances it breaks (null: its plan was not checked), how many entries it lists (added,
+    changed and removed: an undo's removals count too; null: none listed), and whether a person reviewed it (null:
+    its marker cannot be told). Every record of it was read (S0240 round 2: a trail
     with a record that cannot be read is `TRAIL_UNREADABLE`)."""
 
     change_id: str

@@ -735,3 +735,28 @@ def test_claimed_plans_over_the_byte_budget_stay_and_the_newest_is_kept() -> Non
     s.add(sized(2, 90))
     assert s.find("ws-1", "p1") is not None
     assert s.find("ws-1", "p2") is not None  # the newest is always kept; only claimed plans are older
+
+
+@pytest.mark.parametrize(
+    ("a", "b"),
+    [
+        (
+            PreviewOld(("postings",), postings=(PreviewPosting("E:G", "1", "USD"),)),
+            PreviewOld(("postings",), postings=(PreviewPosting("E:H", "1", "USD"),)),
+        ),
+        (PreviewOld(("date",), date="2026-12-01"), PreviewOld(("date",), date="2026-12-02")),
+        (PreviewOld(("tags",), tags=("x",)), PreviewOld(("tags",), tags=("y",))),
+        (PreviewOld(("links",), links=("x",)), PreviewOld(("links",), links=("y",))),
+        (PreviewOld(("flag",), flag="!"), PreviewOld(("flag",), flag="?")),
+        (PreviewOld(("narration",), narration="a"), PreviewOld(("narration",), narration="b")),
+        (PreviewOld(("payee",), payee="a"), PreviewOld(("payee",), payee="b")),
+    ],
+    ids=["postings", "date", "tags", "links", "flag", "narration", "payee"],
+)
+def test_the_same_fields_named_with_other_values_before_bind_apart(a: PreviewOld, b: PreviewOld) -> None:
+    """Round 1, F3 (the verifier's; kills B6, `old.postings` left out of the binding; passes on the hand-off head):
+    INV-13 binds each value before, not only which fields changed."""
+    assert (
+        bound(entries=(dataclasses.replace(CHANGED, old=a),)).preview_hash
+        != bound(entries=(dataclasses.replace(CHANGED, old=b),)).preview_hash
+    )
