@@ -241,27 +241,20 @@ def test_the_preview_decoder_keeps_each_line_it_is_given() -> None:
     assert [e.line for e in unlined.new_errors] == [None]
 
 
-def test_an_undos_exact_and_later_are_decoded_and_held_to_their_shapes() -> None:
-    """Protocol v5 (S0262): an undo's prepared answer says `exact`; its `touched_later` refusal names the later changes
-    by their trail ids. Must not pass: `exact` that is not a boolean, `later` not a list or holding another shape."""
+def test_an_undos_later_changes_are_decoded_and_held_to_their_shape() -> None:
+    """Protocol v5 (S0262): an undo's `touched_later` refusal names the later changes by their trail ids. Must not
+    pass: `later` not a list, or holding another shape."""
     ex = examples("PreviewReply")[0]
     result = ex["result"]
-    prepared = decoded({**ex, "result": {**result, "exact": False}}, "preview")
+    prepared = decoded(ex, "preview")
     assert isinstance(prepared, PreviewAnswer), prepared
-    assert (prepared.exact, prepared.later) == (False, ())
+    assert prepared.later == ()
     ids = ["01938a5c-7e1b-7d2f-9a4e-6b3c8f1d2e01", "01938a5c-7e1b-7d2f-9a4e-6b3c8f1d2e02"]
     refused = {**result, "outcome": "refused", "files": [], "step": "plan", "reason": "touched_later", "later": ids}
     answer = decoded({**ex, "result": refused}, "preview")
     assert isinstance(answer, PreviewAnswer), answer
-    assert (answer.exact, answer.later) == (None, tuple(ids))
-    for bad in [
-        {"exact": 1},
-        {"exact": "yes"},
-        {"later": "x"},
-        {"later": ["Not-An-Id"]},
-        {"later": [5]},
-        {"later": None},
-    ]:
+    assert answer.later == tuple(ids)
+    for bad in [{"later": "x"}, {"later": ["Not-An-Id"]}, {"later": [5]}, {"later": None}, {"exact": True}]:
         assert isinstance(decoded({**ex, "result": {**result, **bad}}, "preview"), Violation), bad
 
 

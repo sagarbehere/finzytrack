@@ -120,7 +120,6 @@ def test_a_preview_prepares_a_plan_that_the_save_then_lands(ws: tuple[Path, Path
         "stale": None,
         "net_effect": 0,
         "entries": None,
-        "exact": None,
         "later": 0,
     }
     assert (result["net_effect"], result["entries"]) == ([], None)  # a replace: no balance moves, no entry list
@@ -860,7 +859,7 @@ def _added_record(main: Path) -> dict[str, Any]:
     }
 
 
-def test_an_undo_preview_answers_exact_and_puts_the_bytes_back(ws: tuple[Path, Path, dict[str, Any]]) -> None:
+def test_an_undo_preview_puts_the_bytes_back(ws: tuple[Path, Path, dict[str, Any]]) -> None:
     main, ald, params = ws
     main.write_bytes(MAIN + ADDED.encode())
     number = opened(ald, params)
@@ -868,11 +867,11 @@ def test_an_undo_preview_answers_exact_and_puts_the_bytes_back(ws: tuple[Path, P
     reply = call(ald, params, number, {"change": _added_record(main), "later": []}, mutator="data.undo")
     assert reply["ok"], reply
     result = reply["result"]
-    assert (result["outcome"], result["exact"], result["later"]) == ("prepared", True, [])
+    assert (result["outcome"], result["later"]) == ("prepared", [])
     [f] = result["files"]
     assert f["text"] == MAIN.decode()
     assert result["entries"] is None  # a removal: BL-0401's
-    assert (reply["decision"]["inputs"]["exact"], reply["decision"]["inputs"]["later"]) == (True, 0)
+    assert reply["decision"]["inputs"]["later"] == 0
     assert tree(main.parent.parent) == before
 
 
@@ -904,12 +903,13 @@ def test_an_undo_a_later_change_touched_is_refused_naming_it(ws: tuple[Path, Pat
         "touched_later",
         [C2],
     )
-    assert (result["exact"], result["files"]) == (None, [])
+    assert result["files"] == []
     assert reply["decision"]["inputs"]["later"] == 1
 
 
-def test_another_mutators_answer_has_no_exact_and_no_later(ws: tuple[Path, Path, dict[str, Any]]) -> None:
+def test_another_mutators_answer_names_no_later_change(ws: tuple[Path, Path, dict[str, Any]]) -> None:
     _main, ald, params = ws
     number = opened(ald, params)
     result = call(ald, params, number, TXN_ADD, mutator="txn.add")["result"]
-    assert (result["outcome"], result["exact"], result["later"]) == ("prepared", None, [])
+    assert (result["outcome"], result["later"]) == ("prepared", [])
+    assert "exact" not in result

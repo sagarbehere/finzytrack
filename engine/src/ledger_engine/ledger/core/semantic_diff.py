@@ -107,12 +107,10 @@ class IntendedChange:
 
 @dataclass(frozen=True, slots=True)
 class Produced:
-    """What an edit producer returns (ADR-0009): the plan and the change it is meant to make; `exact`, for an undo
-    only (`core.undo`, S0262), whether every span was placed by position (None for every other mutator)."""
+    """What an edit producer returns (ADR-0009): the plan and the change it is meant to make."""
 
     plan: se.EditPlan
     intent: IntendedChange
-    exact: bool | None = None
 
 
 @dataclass(frozen=True, slots=True)

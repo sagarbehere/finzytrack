@@ -777,7 +777,6 @@ _PREVIEW = frozenset(
         "stale",
         "net_effect",
         "entries",
-        "exact",
         "later",
     }
 )
@@ -957,7 +956,6 @@ def _preview(result: Mapping[str, object]) -> PreviewAnswer:
         stale=None if stale is None else cast("PreviewStale", _choice(stale, PREVIEW_STALE, "stale")),
         net_effect=tuple(_delta(x) for x in _list(o["net_effect"], "net_effect")),
         entries=None if o["entries"] is None else tuple(_entry(x) for x in _list(o["entries"], "entries")),
-        exact=None if o["exact"] is None else _bool(o["exact"], "exact"),
         later=_later(o["later"]),
     )
 

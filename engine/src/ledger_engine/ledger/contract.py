@@ -130,8 +130,6 @@ class Prepared:
     errors: int
     net_effect: tuple[effect.Delta, ...] | None = None
     entries: tuple[effect.Added, ...] | None = None
-    exact: bool | None = None
-    """An undo's plan only (`Produced.exact`, S0262): every span placed by position; None for any other mutator."""
 
 
 class _Stop(Exception):
@@ -259,7 +257,7 @@ def _prepare(
         )
         for p in sorted(applied.files)
     )
-    return Prepared(files, fingerprint, new_errors, count, net_effect, entries, produced.exact)
+    return Prepared(files, fingerprint, new_errors, count, net_effect, entries)
 
 
 def _about(error: object) -> tuple[str | None, datetime.date | None]:

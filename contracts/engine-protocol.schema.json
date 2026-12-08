@@ -2390,7 +2390,6 @@
               }
             ],
             "errors": 1,
-            "exact": null,
             "files": [
               {
                 "path": "/ledgers/L/main.bean",
@@ -2566,7 +2565,7 @@
     },
     "PreviewResult": {
       "additionalProperties": false,
-      "description": "`preview`'s answer. `prepared`: `files` (the write plan's texts and hashes), `fingerprint` (the plan's,\n`ledger_set.encode`'s text, which the save's gate checks), `new_errors` (empty when the change brings none) and\n`errors` (Beancount's errors in the candidate, as bean-check counts them). `refused`: `step` and `reason` say\nwhere and why (`fault`: the step raised; `undecidable`: no result it could read), `path` the file when there is\none, `detail` more, without ledger content (led by what the load refused when it is no path: a plugin's name),\n`line` the line when known (a load Beancount failed on). `moved`: the disk changed during the job (run it again\nin a fresh engine). `paused`: an unfinished save's `.open` journal. `stale`: the published generation cannot be\nthe plan's baseline (`unpublished`: none, or not complete; `other_generation`: not the plan's; `not_fresh`: not\nthis ledger's, another engine build's, or the disk changed since it was built); with `not_fresh` and a stamp of\nthis ledger, `fingerprint` is that stamp, the hint for the rebuild the sidecar queues (S0118, BL-0255), and it is\nnull otherwise. It runs the ledger's plugins, so the engine is retired after it; it writes nothing. A new error's\n`line` is null when Beancount gives none (it puts some at line 0 or -1). Version 3, `prepared` only (empty and\nnull otherwise): `net_effect`, the change of every balance the plan moves (`core.effect.net_effect`), and\n`entries`, the transactions it adds, or null when it does anything else (exact or absent). Version 5: `exact`, an\nundo's prepared plan only (else null): true when every span was placed by position, false when one was found by\nits text after an outside edit (`ledger.core.undo`); `later`, a `touched_later` refusal only (else empty): the later\nchanges that touched what the undo would put back, in the trail's order.",
+      "description": "`preview`'s answer. `prepared`: `files` (the write plan's texts and hashes), `fingerprint` (the plan's,\n`ledger_set.encode`'s text, which the save's gate checks), `new_errors` (empty when the change brings none) and\n`errors` (Beancount's errors in the candidate, as bean-check counts them). `refused`: `step` and `reason` say\nwhere and why (`fault`: the step raised; `undecidable`: no result it could read), `path` the file when there is\none, `detail` more, without ledger content (led by what the load refused when it is no path: a plugin's name),\n`line` the line when known (a load Beancount failed on). `moved`: the disk changed during the job (run it again\nin a fresh engine). `paused`: an unfinished save's `.open` journal. `stale`: the published generation cannot be\nthe plan's baseline (`unpublished`: none, or not complete; `other_generation`: not the plan's; `not_fresh`: not\nthis ledger's, another engine build's, or the disk changed since it was built); with `not_fresh` and a stamp of\nthis ledger, `fingerprint` is that stamp, the hint for the rebuild the sidecar queues (S0118, BL-0255), and it is\nnull otherwise. It runs the ledger's plugins, so the engine is retired after it; it writes nothing. A new error's\n`line` is null when Beancount gives none (it puts some at line 0 or -1). Version 3, `prepared` only (empty and\nnull otherwise): `net_effect`, the change of every balance the plan moves (`core.effect.net_effect`), and\n`entries`, the transactions it adds, or null when it does anything else (exact or absent). Version 5: `later`, an\nundo's `touched_later` refusal only (else empty): the later changes that touched what the undo would put back, in\nthe trail's order (`ledger.core.undo`).",
       "properties": {
         "outcome": {
           "enum": [
@@ -2700,17 +2699,6 @@
           ],
           "title": "Entries"
         },
-        "exact": {
-          "anyOf": [
-            {
-              "type": "boolean"
-            },
-            {
-              "type": "null"
-            }
-          ],
-          "title": "Exact"
-        },
         "later": {
           "items": {
             "pattern": "^[0-9a-z][0-9a-z-]{0,63}$",
@@ -2734,7 +2722,6 @@
         "stale",
         "net_effect",
         "entries",
-        "exact",
         "later"
       ],
       "title": "PreviewResult",

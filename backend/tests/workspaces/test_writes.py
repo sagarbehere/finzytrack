@@ -203,7 +203,6 @@ class Rig:
             "stale": None,
             "net_effect": [],
             "entries": None,
-            "exact": None,
             "later": [],
         }
         return {**out, **kw}

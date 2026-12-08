@@ -5,6 +5,8 @@ Beancount's parser only, nothing read or written.
 **One change per call, never an undo** (owner, 2026-12-07, in session: "Undo once, no redo (Recommended)"): each change
 is undone once, one at a time; an undo itself is not undone, so the sidecar never asks for the inverse of one (W2c
 refuses it before planning; the request carries no record of what a change undid, so this module cannot tell).
+**No fallback** (owner, 2026-12-08, in session: "No fallback (Cheapest, Cleanest, Recommended)"): when a file was
+changed outside Finzytrack since the change, the undo is refused, never placed by searching for text.
 
 **The request** (`PreviewParams.request`, built by the sidecar from the trail's records, W2c; every key present, no
 other key): `{"change": record, "later": [record]}`, each record `{"change_id", "files": [{"path", "pre_sha",
@@ -14,30 +16,25 @@ the trail holds as applied after it that names one of its files, oldest first. A
 follows it directly in a file's chain may be left out together: their bytes cancel and the hashes still chain. A
 request that does not hold together (an id of another shape or twice, a change with no file, a file twice in a
 change, a hash of another shape, splices out of order or overlapping, an `old` not as long as its range, an `at` that
-is not the splice's own) is refused `bad_request`, nothing planned.
+is not the splice's own, later records of a file that do not chain among themselves: out of order or one missing
+between them) is refused `bad_request`, nothing planned.
 
-**Per file** of the change (each must be in the ledger now, else `file_missing`):
-1. **Exact or mapped** (`exact` true) when the hashes chain: the change's `post_sha` is the first later record's
-   `pre_sha`, each later record's `post_sha` the next one's `pre_sha`, and the last the file's hash now. Each span the
-   change wrote (`at` to `at + len(new)` of its new text) is carried forward through the later changes' splices by
-   their length changes (a splice ending at or before the span shifts it, except a later insert at the very place an
-   empty span stands, which goes after it; one starting at or after its end does not) and must then hold exactly the
-   recorded `new` text, else `bad_request` (the records do not match the file). **A later change that touches a span
-   refuses the plan** `touched_later`, naming every such change (`Refusal.later`, in the trail's order; each span
-   grows over every later splice that touches it as it is carried forward, so a change that touched the text another
-   later change wrote over the span is named too). Example: change C added a dinner at the end; D renamed its
-   `Expenses:Food`: undoing C names D; undo D first, then C (D and its undo cancel, so the sidecar may leave both out).
-2. **The fallback** (`exact` false) when the chain is broken (an outside edit: an editor, `git`): each splice has its
-   `new` text looked for in the file's text now, and is accepted only where it stands for whole entries Finzytrack can
-   tell apart: it starts at a line start (or, at the very end of a file without a final newline, with the line end it
-   added); the entries it touches lie whole inside it, at least one (so it ends at a line end or the file's end);
-   Beancount gives them no pushed tag or metadata there (a copy inside a `pushtag` region is another entry). Of several
-   copies the nearest to the recorded place is taken: identical text is an identical entry, so the books after are the
-   same whichever copy goes. A span with no such copy is refused `undo_not_found` ("this file changed since; the entry
-   this change added or changed is no longer there"): an entry changed or removed outside, a span of part of a line (a
-   renamed account token), and an empty span (a delete's: where its text goes back cannot be told from text). So an
-   inverse whose removed text is already gone, or whose put-back text is already there (an undo or a change the trail
-   cannot see, such as one set aside as damaged), is refused, never applied (BL-0451's must-not-pass; S0261 RT-4).
+**Per file** of the change (each must be in the ledger now, else `file_missing`): the hashes must chain from the
+change to the file now: the change's `post_sha` is the first later record's `pre_sha` (or, with none, the file's hash
+now), and the last later record's `post_sha` is the file's hash now; else the file was changed outside Finzytrack
+since, refused `changed_outside` (W2c's text: "This file was changed outside Finzytrack since. Undo it by hand.").
+Each span the change wrote (`at` to `at + len(new)` of its new text) is then carried forward through the later
+changes' splices by their length changes (a splice ending at or before the span shifts it, except a later insert at
+the very place an empty span stands, which goes after it; one starting at or after its end does not) and must then
+hold exactly the recorded `new` text, else `bad_request` (the records do not match the file). **A later change that
+touches a span refuses the plan** `touched_later`, naming every such change (`Refusal.later`, in the trail's order;
+each span grows over the later splices that touch it as it is carried forward, so a change that touched the text
+another later change wrote over the span is named too). Example: change C added a dinner at the end; D renamed its
+`Expenses:Food`: undoing C names D; undo D first, then C (D and its undo cancel, so the sidecar may leave both out).
+Spans that land on one place (two adjacent deletes, or deletes a later delete brought together) get their texts back
+in the change's recorded order. So an inverse whose removed text is already gone, or whose put-back text is already
+there, through a change the trail cannot see (set aside as damaged), is refused: the hashes do not chain
+(BL-0451's must-not-pass; S0261 RT-4).
 
 **The plan**: per file, the result as `source_edit.Restore` edits over the text now, one per changed run (never two
 touching), each with the entries its range touches (`source_edit.touched`); the intended change removes exactly those
@@ -46,12 +43,10 @@ keys in the new text, parsed as that file). The contract then holds the result t
 1-3): every untouched entry identical and in order, every byte outside the ranges identical, new errors listed. Bytes
 it protects: the files of the undone change only.
 
-**Stated limits:** the fallback cannot tell the copy a set-aside undo left alone from the entry it took out: when the
-file holds a second identical entry, the fallback takes that one (the books then hold one fewer of two identical
-entries, which the preview's diff shows); `touched_later` may name a change that touched only text another named
-change wrote over the span; a change whose splices put back what was there leaves its file out of the plan, and an
-undo that would change no byte is refused `bad_request`; in the fallback, when an outside edit removed the blank line
-before an entry added at the end of a file, the undo also takes the file's final line end.
+**Stated limits:** `touched_later` may name a change that touched only text another named change wrote over the
+span; a change whose splices put back what was there leaves its file out of the plan, and an undo that would change
+no byte is refused `bad_request`; an outside edit between two later changes reads as later records that do not chain
+among themselves, so it is refused `bad_request`, not `changed_outside` (the records cannot tell the two apart).
 """
 
 from __future__ import annotations
@@ -73,7 +68,7 @@ FILE_KEYS: Final = frozenset({"path", "pre_sha", "post_sha", "splices"})
 SPLICE_KEYS: Final = frozenset({"start", "end", "old", "new", "at"})
 ID: Final = re.compile(r"[0-9a-z][0-9a-z-]{0,63}")  # a trail change id's shape (`app.platform.trail`)
 SHA: Final = re.compile(r"[0-9a-f]{64}")
-NOT_FOUND: Final = "this file changed since; the entry this change added or changed is no longer there"
+OUTSIDE: Final = "the file was changed outside Finzytrack since the change"
 TOUCHED: Final = "a later change touched these entries: undo it first"
 NOT_MATCHING: Final = "the change records do not match the file's text"
 
@@ -273,7 +268,7 @@ class _Working:
         return out
 
 
-# ---- exact or mapped ------------------------------------------------------------------------------------------------
+# ---- mapped through the later changes ------------------------------------------------------------------------------
 
 
 def _before(s: Splice, a: int, b: int) -> bool:
@@ -286,25 +281,19 @@ def _before(s: Splice, a: int, b: int) -> bool:
 def _carried(a: int, b: int, splices: Sequence[Splice]) -> tuple[int, int, bool]:
     """The span `a` to `b` of a change's old text carried into its new text, grown over every splice that touches it;
     whether one did. A splice is before the span (`_before`), after it (it starts at or after the span's end), or
-    touches it. With none touching, the span is carried exactly."""
-    absorbed: set[int] = set()
-    grew = True
-    while grew:
-        grew = False
-        for k, s in enumerate(splices):
-            if k in absorbed or _before(s, a, b) or s.start >= b:
-                continue
-            absorbed.add(k)
-            a, b = min(a, s.start), max(b, s.end)
-            grew = True
-    before = sum(_delta(s) for k, s in enumerate(splices) if k not in absorbed and _before(s, a, b))
-    inside = sum(_delta(splices[k]) for k in absorbed)
-    return a + before, b + before + inside, bool(absorbed)
+    touches it. One pass is enough: a change's splices do not overlap, so growing over one never makes another touch.
+    With none touching, the span is carried exactly."""
+    touching = [s for s in splices if not (_before(s, a, b) or s.start >= b)]
+    before = sum(_delta(s) for s in splices if _before(s, a, b))
+    if touching:
+        a, b = min(a, *(s.start for s in touching)), max(b, *(s.end for s in touching))
+    inside = sum(_delta(s) for s in touching)
+    return a + before, b + before + inside, bool(touching)
 
 
 def _mapped(change: Change, later: Sequence[Change], path: str, now: str) -> _Working | se.Refusal:
     """Step 1: each span carried through the later changes; a later change that touches one is named."""
-    spans = [(at, at + len(s.new), s.new, s.old) for s, at in with_at(change.files[path].splices)]
+    spans = [(at, at + len(s.new), s.new, s.old) for s, at in with_at(change.files[path].splices)]  # in record order
     named: list[str] = []
     for c in later:
         moved: list[tuple[int, int, str, str]] = []
@@ -320,60 +309,26 @@ def _mapped(change: Change, later: Sequence[Change], path: str, now: str) -> _Wo
     for a, b, expect, _ in spans:
         if not 0 <= a <= b <= len(now) or now[a:b] != expect:
             return _bad(NOT_MATCHING, path)
-    for a, b, _, put in sorted(spans, reverse=True):
+    # Right to left; spans on one place in reverse record order, so each put-back lands before the later ones' (V1).
+    for _, (a, b, _, put) in sorted(enumerate(spans), key=lambda k: (k[1][0], k[0]), reverse=True):
         working.splice(a, b, put)
-    return working
-
-
-# ---- the fallback ---------------------------------------------------------------------------------------------------
-
-
-def _stands_whole(snapshot: se.Snapshot, path: str, p: int, q: int) -> bool:
-    """The text from `p` to `q` holds whole entries only, at least one, none in a push region (the module's step 2)."""
-    text = snapshot.text(path)
-    found = se.touched(snapshot, path, p, q)
-    if isinstance(text, se.Refusal) or isinstance(found, se.Refusal) or not found:
-        return False
-    for t in found:
-        a, b = se.entry_content(text, t.lineno - 1)
-        if a < p or b > q:
-            return False
-    return not se.pushed(snapshot, path, found[0].lineno - 1)
-
-
-def _locate(text: str, path: str, s: Splice, hint: int) -> int | None:
-    """Where the splice's new text stands for whole entries in `text`, nearest the recorded place (step 2)."""
-    new = s.new
-    if not new:  # holds no entry (and would be found at every place)
-        return None
-    snapshot = se.Snapshot({path: text.encode("utf-8")})
-    found: list[int] = []
-    i = text.find(new)
-    while i != -1:
-        p, q = i, i + len(new)
-        starts = p == 0 or text[p - 1] == "\n" or (new[0] == "\n" and q == len(text))
-        if starts and _stands_whole(snapshot, path, p, q):  # its end: inside the last entry's content, else whole
-            found.append(p)
-        i = text.find(new, i + 1)
-    return min(found, key=lambda p: (abs(p - hint), p)) if found else None
-
-
-def _fallback(change: Change, path: str, now: str) -> _Working | se.Refusal:
-    working = _Working(now)
-    for s, at in reversed(with_at(change.files[path].splices)):
-        p = _locate(working.text(), path, s, at)
-        if p is None:
-            return se.Refusal(se.Reason.UNDO_NOT_FOUND, path, NOT_FOUND)
-        working.splice(p, p + len(s.new), s.old)
     return working
 
 
 # ---- the producer ---------------------------------------------------------------------------------------------------
 
 
-def _chained(change: Change, later: Sequence[Change], path: str, sha_now: str) -> bool:
-    records = [change.files[path], *(c.files[path] for c in later)]
-    return all(a.post_sha == b.pre_sha for a, b in itertools.pairwise(records)) and records[-1].post_sha == sha_now
+def _chain(change: Change, later: Sequence[Change], path: str, sha_now: str) -> se.Refusal | None:
+    """The hashes chain from the change to the file now (the module's docstring): later records that do not chain
+    among themselves are a request fault; a break at either end is an outside edit."""
+    records = [c.files[path] for c in later]
+    if any(a.post_sha != b.pre_sha for a, b in itertools.pairwise(records)):
+        return _bad("the later records of a file do not chain", path)
+    first = records[0].pre_sha if records else sha_now
+    last = records[-1].post_sha if records else sha_now
+    if change.files[path].post_sha != first or last != sha_now:
+        return se.Refusal(se.Reason.CHANGED_OUTSIDE, path, OUTSIDE)
+    return None
 
 
 def _plan_file(
@@ -417,7 +372,7 @@ def produce(snapshot: se.Snapshot, request: Mapping[str, object], root: str) -> 
     r = request_of(request)
     if isinstance(r, se.Refusal):
         return r
-    chains: dict[str, tuple[list[Change], bool]] = {}
+    chains: dict[str, list[Change]] = {}
     for path in r.change.files:
         if path not in snapshot.files:
             return se.Refusal(se.Reason.MISSING_FILE, path, "the file is not in the ledger now")
@@ -425,13 +380,16 @@ def produce(snapshot: se.Snapshot, request: Mapping[str, object], root: str) -> 
         if isinstance(text, se.Refusal):
             return text
         later = [c for c in r.later if path in c.files]
-        chains[path] = (later, _chained(r.change, later, path, snapshot.hashes[path]))
+        broken = _chain(r.change, later, path, snapshot.hashes[path])
+        if broken is not None:
+            return broken
+        chains[path] = later
     named: set[str] = set()
     working: dict[str, _Working] = {}
-    for path, (later, chained) in chains.items():
+    for path, later in chains.items():
         text = snapshot.text(path)
         assert not isinstance(text, se.Refusal)  # noqa: S101 (read above)
-        done = _mapped(r.change, later, path, text.text) if chained else _fallback(r.change, path, text.text)
+        done = _mapped(r.change, later, path, text.text)
         if isinstance(done, se.Refusal) and done.reason == se.Reason.TOUCHED_LATER:
             named |= set(done.later)
             continue
@@ -459,5 +417,4 @@ def produce(snapshot: se.Snapshot, request: Mapping[str, object], root: str) -> 
     if not edits:
         return _bad("the undo changes no byte")
     plan = se.EditPlan.of(snapshot, changed, edits)
-    exact = all(chained for _, chained in chains.values())
-    return sd.Produced(plan, sd.IntendedChange(inserts=tuple(inserts), removes=tuple(removes)), exact=exact)
+    return sd.Produced(plan, sd.IntendedChange(inserts=tuple(inserts), removes=tuple(removes)))

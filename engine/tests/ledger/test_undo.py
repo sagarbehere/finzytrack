@@ -181,20 +181,18 @@ def refusal(made: sd.Produced | se.Refusal, reason: se.Reason) -> se.Refusal:
     return made
 
 
-# ---- exact: the file is at the change's post bytes ------------------------------------------------------------------
+# ---- the file is at the change's post bytes -------------------------------------------------------------------------
 
 
-def test_undoing_an_added_transaction_gives_the_bytes_before_and_is_exact(tmp_path: Path) -> None:
+def test_undoing_an_added_transaction_gives_the_bytes_before(tmp_path: Path) -> None:
     lg = Ledger.make(tmp_path)
     c = lg.add(1)
     made = lg.produce(c)
     assert isinstance(made, sd.Produced)
-    assert made.exact is True
     assert [r.target.lineno for r in made.intent.removes] == [line_of(lg, "Corner Bistro")]
     assert made.intent.inserts == ()
     out = lg.prepare(made)
     assert isinstance(out, contract.Prepared)
-    assert out.exact is True
     assert lg.after(out) == lg.states[0]
 
 
@@ -257,7 +255,6 @@ def test_an_undo_is_mapped_through_later_changes_before_and_after_it(tmp_path: P
     )  # before it, longer
     made = lg.produce(c)
     assert isinstance(made, sd.Produced)
-    assert made.exact is True
     out = lg.prepare(made)
     assert isinstance(out, contract.Prepared)
     text = lg.after(out)[lg.root].decode()
@@ -328,7 +325,6 @@ def test_once_the_later_change_is_undone_the_change_is_undone_with_the_pair_left
     with_pair = refusal(lg.produce(c), se.Reason.TOUCHED_LATER)
     assert d in with_pair.later
     out = lg.undo(c, later=[])
-    assert out.exact is True
     assert lg.after(out) == lg.states[0]
 
 
@@ -338,7 +334,6 @@ def test_undoing_the_changes_one_by_one_newest_first_gives_each_state_before(tmp
     ids.append(lg.edit(4, [pr.DeleteReq(target(lg, 7))]))
     for k, change in enumerate(reversed(ids), 1):
         out = lg.undo(change, later=[])  # each newer change and its undo cancel: left out
-        assert out.exact is True
         assert lg.after(out) == lg.states[len(ids) - k], k
         lg.save(out, 100 + k)
 
@@ -350,7 +345,6 @@ def test_a_delete_undone_after_an_addition_at_the_same_place_puts_its_text_back_
     d = lg.edit(1, [pr.DeleteReq(target(lg, 7))])
     lg.add(2, dinner(day=6, narration="Later"))
     out = lg.undo(d)
-    assert out.exact is True
     text = lg.after(out)[lg.root].decode()
     assert text.count("lunch") == 1
     assert text.index("lunch") < text.index("Later")
@@ -359,7 +353,46 @@ def test_a_delete_undone_after_an_addition_at_the_same_place_puts_its_text_back_
     assert [e.narration for e in out.entries] == ["lunch"]
 
 
-# ---- the fallback: the sha chain is broken (an outside edit) --------------------------------------------------------
+ORDER = (
+    'option "operating_currency" "USD"\n'
+    "2024-01-01 open Assets:Cash USD\n"
+    "2024-01-01 open Expenses:Food USD\n"
+    "2024-01-01 open Assets:Bank USD\n"
+)
+TXNS = (
+    'option "operating_currency" "USD"\n'
+    "2024-01-01 open Assets:Cash USD\n"
+    "2024-01-01 open Expenses:Food USD\n"
+    "\n"
+    '2024-01-05 * "Zed" "second-sorted first"\n'
+    "  Expenses:Food  1.00 USD\n"
+    "  Assets:Cash\n"
+    '2024-01-05 * "Mid" "kept"\n'
+    "  Expenses:Food  2.00 USD\n"
+    "  Assets:Cash\n"
+    '2024-01-05 * "Abe" "first-sorted last"\n'
+    "  Expenses:Food  3.00 USD\n"
+    "  Assets:Cash\n"
+)
+
+
+def test_two_adjacent_deletes_are_undone_in_their_order(tmp_path: Path) -> None:
+    """Verifier V1 (round 1, High): two put-backs on one place come back in the change's recorded order, never by
+    their text (`open Expenses:Food` sorts before `open Assets:Cash` would not)."""
+    lg = Ledger.make(tmp_path, {"main.beancount": ORDER})
+    c = lg.edit(1, [pr.DeleteReq(target(lg, 2)), pr.DeleteReq(target(lg, 3))])
+    assert lg.after(lg.undo(c)) == lg.states[0]
+
+
+def test_two_deletes_a_later_delete_brought_together_keep_their_order(tmp_path: Path) -> None:
+    lg = Ledger.make(tmp_path, {"main.beancount": TXNS})
+    c = lg.edit(1, [pr.DeleteReq(target(lg, 5)), pr.DeleteReq(target(lg, 11))])
+    lg.edit(2, [pr.DeleteReq(target(lg, line_of(lg, '"Mid"')))])
+    text = lg.after(lg.undo(c))[lg.root].decode()
+    assert text == TXNS.replace('2024-01-05 * "Mid" "kept"\n  Expenses:Food  2.00 USD\n  Assets:Cash\n', "")
+
+
+# ---- an outside edit: refused (owner, 2026-12-08: "No fallback") -----------------------------------------------------
 
 
 def outside(lg: Ledger, change: str, name: str = "main.beancount") -> None:
@@ -367,108 +400,58 @@ def outside(lg: Ledger, change: str, name: str = "main.beancount") -> None:
     lg.write(path, lg.files[path].decode().replace(MAIN[:34], MAIN[:34] + change, 1).encode())
 
 
-def test_after_an_outside_edit_the_entry_is_found_by_its_text_and_not_exact(tmp_path: Path) -> None:
+def test_after_an_outside_edit_the_undo_is_refused_as_changed_outside(tmp_path: Path) -> None:
     lg = Ledger.make(tmp_path)
     c = lg.add(1)
     outside(lg, "; an edit made in another editor\n")
-    made = lg.produce(c)
-    assert isinstance(made, sd.Produced)
-    assert made.exact is False
-    out = lg.prepare(made)
-    assert isinstance(out, contract.Prepared)
-    assert out.exact is False
-    assert lg.after(out)[lg.root].decode() == lg.states[0][lg.root].decode().replace(
-        MAIN[:34], MAIN[:34] + "; an edit made in another editor\n", 1
-    )
+    assert refusal(lg.produce(c), se.Reason.CHANGED_OUTSIDE).path == lg.root
 
 
-def test_a_missing_last_post_sha_alone_breaks_the_chain(tmp_path: Path) -> None:
+def test_an_outside_edit_between_the_change_and_a_later_one_is_refused_as_changed_outside(tmp_path: Path) -> None:
+    """The red team's A13: the later records still chain to the file now, but not to the change."""
+    lg = Ledger.make(tmp_path)
+    c = lg.add(1)
+    outside(lg, "; outside\n")
+    lg.edit(2, [pr.DeleteReq(target(lg, line_of(lg, "Dinner")))])
+    lg.add(3)
+    refusal(lg.produce(c), se.Reason.CHANGED_OUTSIDE)
+
+
+def test_an_outside_edit_after_the_last_later_change_is_refused_as_changed_outside(tmp_path: Path) -> None:
+    lg = Ledger.make(tmp_path)
+    c = lg.add(1)
+    lg.add(2, dinner(day=4, narration="Second"))
+    outside(lg, "; outside\n")
+    refusal(lg.produce(c), se.Reason.CHANGED_OUTSIDE)
+
+
+def test_a_last_post_sha_that_is_not_the_file_now_is_changed_outside(tmp_path: Path) -> None:
     lg = Ledger.make(tmp_path)
     c = lg.add(1)
     record = dict(lg.history[0], files=[dict(lg.history[0]["files"][0], post_sha="0" * 64)])
-    made = lg.produce(c, record=record)
-    assert isinstance(made, sd.Produced)
-    assert made.exact is False
+    refusal(lg.produce(c, record=record), se.Reason.CHANGED_OUTSIDE)
 
 
-def test_a_chain_broken_between_two_records_falls_back(tmp_path: Path) -> None:
+def test_later_records_that_do_not_chain_among_themselves_are_a_request_fault(tmp_path: Path) -> None:
+    """RT-4: later records out of order, or one missing between them: `bad_request`, never `changed_outside`."""
     lg = Ledger.make(tmp_path)
     c = lg.add(1)
-    outside(lg, "; outside\n")
-    lg.add(2, dinner(day=4, narration="Lunch"))
-    made = lg.produce(c)
-    assert isinstance(made, sd.Produced)
-    assert made.exact is False
-    assert "Dinner" not in lg.after(lg.undo(c))[lg.root].decode()
+    lg.add(2, dinner(day=4, narration="Second"))
+    lg.add(3, dinner(day=5, narration="Third"))
+    lg.add(4, dinner(day=6, narration="Fourth"))
+    second, third, fourth = lg.history[1:4]
+    refusal(lg.produce(c, later=[third, second, fourth]), se.Reason.BAD_REQUEST)
+    refusal(lg.produce(c, later=[second, fourth]), se.Reason.BAD_REQUEST)
+    assert isinstance(lg.produce(c, later=[second, third, fourth]), sd.Produced)
 
 
-def test_of_several_copies_the_nearest_to_the_recorded_place_is_taken(tmp_path: Path) -> None:
+def test_a_pair_left_out_that_does_not_cancel_is_refused_never_planned(tmp_path: Path) -> None:
+    """The cancel-pair must-not-pass: a later change left out without its undo (or with something that does not put
+    its bytes back) breaks the chain, so the undo is refused."""
     lg = Ledger.make(tmp_path)
     c = lg.add(1)
-    dinner_text = '\n2024-02-03 * "Corner Bistro" "Dinner"\n  Expenses:Food  45.00 USD\n  Liabilities:Card\n'
-    copy = dinner_text.lstrip("\n") + "\n"
-    lg.write(lg.root, lg.text().replace(MAIN[:34], MAIN[:34] + "\n" + copy, 1).encode())  # far from it, earlier
-    text = lg.after(lg.undo(c))[lg.root].decode()
-    assert text.count("Dinner") == 1
-    assert text.index("Dinner") < text.index("lunch")  # the far copy stays; the one at the recorded place went
-
-
-def test_an_entry_changed_outside_is_not_found_and_refused(tmp_path: Path) -> None:
-    lg = Ledger.make(tmp_path)
-    c = lg.add(1)
-    lg.write(lg.root, lg.text().replace("45.00 USD", "46.00 USD").encode())
-    made = refusal(lg.produce(c), se.Reason.UNDO_NOT_FOUND)
-    assert made.path == lg.root
-
-
-def test_text_found_only_inside_a_larger_entry_is_not_the_entry(tmp_path: Path) -> None:
-    lg = Ledger.make(tmp_path)
-    c = lg.add(1)
-    lg.write(lg.root, (lg.text() + "  Assets:Cash  0 USD\n").encode())  # a third posting joins the dinner
-    refusal(lg.produce(c), se.Reason.UNDO_NOT_FOUND)
-
-
-def test_text_that_would_join_two_lines_is_not_the_entry(tmp_path: Path) -> None:
-    """The dinner's text found from the line end before it (the blank line above it removed outside) with more text
-    after it: removing it would join the lunch's last line to the next one."""
-    lg = Ledger.make(tmp_path)
-    c = lg.add(1)
-    lg.write(lg.root, (lg.text().replace("USD\n\n2024-02-03", "USD\n2024-02-03") + "; more\n").encode())
-    refusal(lg.produce(c), se.Reason.UNDO_NOT_FOUND)
-
-
-def test_at_the_end_of_a_file_the_text_is_found_from_the_line_end_it_added(tmp_path: Path) -> None:
-    lg = Ledger.make(tmp_path, {"main.beancount": MAIN.rstrip("\n")})
-    c = lg.add(1)
-    outside(lg, "; outside\n")
-    out = lg.undo(c)
-    assert out.exact is False
-    assert lg.after(out)[lg.root].decode() == MAIN.rstrip("\n").replace(MAIN[:34], MAIN[:34] + "; outside\n", 1)
-
-
-def test_a_copy_inside_a_pushtag_region_is_not_the_entry(tmp_path: Path) -> None:
-    lg = Ledger.make(tmp_path)
-    c = lg.add(1)
-    body = lg.text()
-    dinner_text = '\n2024-02-03 * "Corner Bistro" "Dinner"\n  Expenses:Food  45.00 USD\n  Liabilities:Card\n'
-    moved = body.replace(dinner_text, "\npushtag #trip\n" + dinner_text + "\npoptag #trip\n")
-    lg.write(lg.root, moved.encode())
-    refusal(lg.produce(c), se.Reason.UNDO_NOT_FOUND)
-
-
-def test_a_token_edit_is_not_found_by_its_text_after_an_outside_edit(tmp_path: Path) -> None:
-    lg = Ledger.make(tmp_path)
-    c = lg.edit(1, [pr.TokenReq(target(lg, 7), 8, "Expenses:Food", "Expenses:Fun")])
-    outside(lg, "; outside\n")
-    refusal(lg.produce(c), se.Reason.UNDO_NOT_FOUND)
-
-
-def test_a_redo_after_an_outside_edit_is_refused_its_place_cannot_be_told(tmp_path: Path) -> None:
-    lg = Ledger.make(tmp_path)
-    c = lg.add(1)
-    u = lg.save(lg.undo(c), 2)
-    outside(lg, "; outside\n")
-    refusal(lg.produce(u), se.Reason.UNDO_NOT_FOUND)
+    lg.add(2, dinner(day=4, narration="Second"))  # not undone: leaving it out is not a cancelling pair
+    refusal(lg.produce(c, later=[]), se.Reason.CHANGED_OUTSIDE)
 
 
 # ---- several files --------------------------------------------------------------------------------------------------
@@ -492,11 +475,10 @@ def test_a_change_to_two_files_is_undone_in_both(tmp_path: Path) -> None:
     )
     assert len(lg.history[0]["files"]) == 2
     out = lg.undo(c)
-    assert out.exact is True
     assert lg.after(out) == lg.states[0]
 
 
-def test_an_outside_edit_of_one_file_makes_only_its_spans_found_by_text(tmp_path: Path) -> None:
+def test_an_outside_edit_of_one_file_refuses_the_undo_of_a_change_to_two(tmp_path: Path) -> None:
     lg = two_files(tmp_path)
     c = lg.edit(
         1,
@@ -507,11 +489,7 @@ def test_an_outside_edit_of_one_file_makes_only_its_spans_found_by_text(tmp_path
     )
     other = lg.path("other.beancount")
     lg.write(other, ("; outside\n" + lg.files[other].decode()).encode())
-    out = lg.undo(c)
-    assert out.exact is False
-    after = lg.after(out)
-    assert after[lg.root] == lg.states[0][lg.root]
-    assert after[other].decode() == "; outside\n" + OTHER
+    assert refusal(lg.produce(c), se.Reason.CHANGED_OUTSIDE).path == other
 
 
 def test_a_change_to_another_file_in_the_history_is_not_a_later_change_here(tmp_path: Path) -> None:
@@ -531,7 +509,7 @@ def test_an_inverse_whose_removed_text_is_already_gone_is_refused(tmp_path: Path
     lg = Ledger.make(tmp_path)
     c = lg.add(1)
     lg.save(lg.undo(c), 2)
-    refusal(lg.produce(c, later=[]), se.Reason.UNDO_NOT_FOUND)  # the undo's record was set aside
+    refusal(lg.produce(c, later=[]), se.Reason.CHANGED_OUTSIDE)  # the undo's record was set aside
 
 
 def test_an_inverse_whose_put_back_text_is_already_there_is_refused(tmp_path: Path) -> None:
@@ -541,7 +519,7 @@ def test_an_inverse_whose_put_back_text_is_already_there_is_refused(tmp_path: Pa
     d = lg.edit(1, [pr.DeleteReq(target(lg, 7))])
     lg.save(lg.undo(d), 2)
     assert lg.text().count("lunch") == 1
-    refusal(lg.produce(d, later=[]), se.Reason.UNDO_NOT_FOUND)  # that change's record was set aside
+    refusal(lg.produce(d, later=[]), se.Reason.CHANGED_OUTSIDE)  # that change's record was set aside
 
 
 def test_a_file_no_longer_in_the_ledger_is_refused(tmp_path: Path) -> None:
@@ -699,8 +677,13 @@ NOTES = ("Assets:Cash", "Expenses:Food", "Expenses:Fun", "Liabilities:Card")
 
 
 def random_change(lg: Ledger, rnd: random.Random, n: int) -> str:
-    kind = rnd.choice(["add", "add", "note", "token", "delete"])
+    kind = rnd.choice(["add", "add", "note", "token", "delete", "deletes"])
     entries = [e for e in parser.parse_string(lg.text(), lg.root)[0] if isinstance(e, data.Transaction)]
+    if kind == "deletes" and len(entries) >= 2:  # V3: a change of two or more deletes, often adjacent
+        chosen = rnd.sample(entries, rnd.randint(2, min(3, len(entries))))
+        return lg.edit(n, [pr.DeleteReq(se.Target(lg.root, int(t.meta["lineno"]), t.date, "txn")) for t in chosen])
+    if kind == "deletes":
+        kind = "add"
     if kind == "add" or not entries:
         return lg.add(n, dinner(day=rnd.randint(1, 28), narration=f"n{n}", amount=f"{rnd.randint(1, 99)}.00"))
     if kind == "note":
@@ -736,7 +719,6 @@ def test_model_undoing_one_change_or_each_newest_first_holds(
         assert set(made.later) <= set(ids[one + 1 :])
     else:
         assert isinstance(lg.prepare(made), contract.Prepared)
-        assert made.exact is True
     for k, change in enumerate(reversed(ids), 1):
         out = lg.undo(change, later=[])
         assert lg.after(out) == lg.states[count - k], k
@@ -785,7 +767,6 @@ def corpus_case(case: str, tmp_path: Path) -> int:
         }
         inverse = undo.produce(se.Snapshot(after), {"change": record, "later": []}, root)
         assert isinstance(inverse, sd.Produced), (case, name, inverse)
-        assert inverse.exact is True, (case, name)
         undone = contract.prepare(after, inverse, root, Counter(), DESKTOP)
         forget_plugins(case_dir)
         assert isinstance(undone, contract.Prepared), (case, name, undone)

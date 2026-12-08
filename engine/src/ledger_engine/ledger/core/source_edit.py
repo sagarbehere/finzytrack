@@ -102,7 +102,7 @@ class Reason(StrEnum):
     OVERLAP = "overlapping_edits"
     BAD_REQUEST = "bad_request"  # a mutator's request that is not a change its producer makes (S0235: `txn_add`)
     TOUCHED_LATER = "touched_later"  # data.undo: a later change not undone wrote where the undone change did (S0262)
-    UNDO_NOT_FOUND = "undo_not_found"  # data.undo: after an outside edit, the undone text is not found for certain
+    CHANGED_OUTSIDE = "changed_outside"  # data.undo: the file was changed outside Finzytrack since the change
 
 
 @dataclass(frozen=True, slots=True)
@@ -504,13 +504,6 @@ def _push_region(snapshot: Snapshot, text: _Text, line: int | None) -> Refusal |
             refusal = Refusal(Reason.PUSH_REGION, text.path, f"{where} is inside a pushtag or pushmeta region")
         snapshot._regions[key] = refusal  # pyright: ignore[reportPrivateUsage]
     return snapshot._regions[key]  # pyright: ignore[reportPrivateUsage]
-
-
-def pushed(snapshot: Snapshot, path: str, line: int) -> bool:
-    """An entry placed before line `line` (0-based) of `path` would get a pushed tag or pushed metadata, or cannot be
-    placed there, or the file cannot be read (rule 2's probe; the undo's fallback asks it, S0262)."""
-    text = snapshot.text(path)
-    return isinstance(text, Refusal) or _push_region(snapshot, text, line) is not None
 
 
 def _route(entry: port.Directive, options: Sequence[_Option]) -> _Option | None:

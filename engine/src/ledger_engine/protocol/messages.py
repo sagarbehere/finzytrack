@@ -22,8 +22,8 @@ each new error's `account` and `date`, the plan's `net_effect` and the transacti
 Version 4 (S0239; shared-layer §3.4): each new error of a failed balance assertion carries its numbers (`balance`:
 the assertion's amount, the balance Beancount computed and the commodity), for the reconciled-balance guard.
 
-Version 5 (S0262; shared-layer §3.3): the `preview` answer of an undo (`data.undo`) says whether every span was placed
-by position (`exact`), and its `touched_later` refusal names the later changes (`later`).
+Version 5 (S0262; shared-layer §3.3): an undo's (`data.undo`) `touched_later` refusal names the later changes
+(`later`).
 
 Only plain data crosses: no Beancount objects, pickles, callbacks or shared memory (ADR-0054 decision 2).
 Adding an op adds its params and result models to `OPS`; changing a message's meaning bumps `PROTOCOL_VERSION`.
@@ -691,10 +691,9 @@ class PreviewResult(Message):
     null otherwise. It runs the ledger's plugins, so the engine is retired after it; it writes nothing. A new error's
     `line` is null when Beancount gives none (it puts some at line 0 or -1). Version 3, `prepared` only (empty and
     null otherwise): `net_effect`, the change of every balance the plan moves (`core.effect.net_effect`), and
-    `entries`, the transactions it adds, or null when it does anything else (exact or absent). Version 5: `exact`, an
-    undo's prepared plan only (else null): true when every span was placed by position, false when one was found by
-    its text after an outside edit (`ledger.core.undo`); `later`, a `touched_later` refusal only (else empty): the later
-    changes that touched what the undo would put back, in the trail's order."""
+    `entries`, the transactions it adds, or null when it does anything else (exact or absent). Version 5: `later`, an
+    undo's `touched_later` refusal only (else empty): the later changes that touched what the undo would put back, in
+    the trail's order (`ledger.core.undo`)."""
 
     outcome: Literal["prepared", "refused", "moved", "paused", "stale"]
     files: list[PreviewFile]
@@ -709,7 +708,6 @@ class PreviewResult(Message):
     stale: PreviewStale | None
     net_effect: list[PreviewDelta]
     entries: list[PreviewEntry] | None
-    exact: bool | None
     later: list[ChangeId]
 
 
@@ -1072,7 +1070,6 @@ OPS: dict[str, OpSpec] = {
                     "old": None,
                 }
             ],
-            "exact": None,
             "later": [],
         },
         {

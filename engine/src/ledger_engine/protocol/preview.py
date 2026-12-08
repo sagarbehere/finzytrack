@@ -45,8 +45,8 @@ TYPE_CHARS: Final = 128  # `PreviewError.type`
 TABLE_VERSION: Final = 5  # 1 (S0116): the baseline, the producer, the contract's prepare, the re-check; 2 (S0118):
 # a `not_fresh` answer carries the generation's stamp of this ledger as the rebuild's hint; 3 (S0192 round 1, F1): a
 # load's `reason` by its protocol name (`LOAD_REASONS`), in the answer and the decision alike; 4 (S0235): the plan's
-# effect (protocol v3), its counts in the decision (`net_effect`, `entries`: how many, never what); 5 (S0262): an undo's
-# `exact` and how many later changes its refusal names (`later`)
+# effect (protocol v3), its counts in the decision (`net_effect`, `entries`: how many, never what); 5 (S0262): how many
+# later changes an undo's refusal names (`later`)
 LOAD_REASONS: Final[dict[str, str]] = {
     "encrypted": "encrypted",
     "not-reached": "not_reached",
@@ -151,7 +151,6 @@ def result_of(a: preview.Answer) -> PreviewResult:
         stale=a.stale,
         net_effect=net,
         entries=entries,
-        exact=None if p is None else p.exact,
         later=[] if r is None else list(r.later),
     )
 
@@ -180,7 +179,6 @@ def run(params: Message, ctx: PreviewJob) -> Message:
         "stale": out.stale,
         "net_effect": len(out.net_effect),
         "entries": None if out.entries is None else len(out.entries),
-        "exact": out.exact,
         "later": len(out.later),
     }
     ctx.decide(TABLE, TABLE_VERSION, inputs, a.outcome)
