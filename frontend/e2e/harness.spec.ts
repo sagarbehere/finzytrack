@@ -217,7 +217,7 @@ for (const fade of ['a CSS transition', 'a script animation'] as const)
     await expect(page.locator('#b')).toBeEnabled()
   })
 
-// A page that moves during every axe run fails, never passes on an unmeasured colour.
+// A page that moves during every axe run is refused by the check; it never passes on an unmeasured colour.
 test('axe fails on a page that keeps moving through its runs (S0271)', async ({ page }) => {
   await page.setContent(
     '<html lang="en"><head><title>t</title><style>button{background:#4338ca;color:#fff;border:0;' +
