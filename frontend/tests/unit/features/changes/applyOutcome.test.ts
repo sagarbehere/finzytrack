@@ -12,6 +12,9 @@
 // save still runs) read as anything but "still running", or a normal apply's `queued` or `pending` read as "running".
 // Fix round 3 (owner, 2026-12-08: "Keep waiting"): a re-send's lost answer (a client code, a thrown value, a 200 the
 // window cannot read) or a refusal the server says may pass read as an outcome (it is no answer about the plan).
+// Fix round 4 (verifier round 4, F2 and its test note): a lost answer that drops the refusal or failure it came with
+// (the dialog says its reason and next step); the list of refusals that may pass drifting from the registry's
+// `retryable` flags.
 import { readFileSync } from 'node:fs'
 import { resolve } from 'node:path'
 
@@ -165,10 +168,22 @@ describe('[INV-22] an answer that is not an Applied (fix round 1, red team RT-3)
   })
 })
 
+/** Every server code's `retryable` flag, read from the error registry's own source (backend
+ * `app.platform.errors.registry`): the contract types `retryable` as a plain boolean, so the flag is nowhere else. Each
+ * `ErrorSpec(` must be read, so a change of its form fails here, never silently. */
+const retryableOf = (): Map<string, boolean> => {
+  const path = resolve(import.meta.dirname, '../../../../../backend/src/app/platform/errors/registry.py')
+  const source = readFileSync(path, 'utf8')
+  const read = [...source.matchAll(/ErrorSpec\(\s*ErrorCode\.(\w+),\s*ErrorClass\.\w+,\s*retryable=(True|False),/g)]
+  expect(read.length).toBe(source.split('ErrorSpec(').length - 1)
+  return new Map(read.map((m) => [m[1] ?? '', m[2] === 'True']))
+}
+
 /** What a re-sent held plan's refusal proves (owner, 2026-12-08; `applyOutcome.ts`): only the plan codes the server
  * answers after it found the plan never claimed. Fix round 3 (owner, 2026-12-08: "Keep waiting"): the refusals the
  * server says may pass on their own (the registry's `retryable: true` among the codes `changes.apply` declares:
- * backend `app.platform.errors.registry`) are no answer about the plan (`lost`): the check asks again. */
+ * backend `app.platform.errors.registry`) are no answer about the plan (`lost`): the check asks again. Fix round 4: the
+ * list is tied to the registry by the test "the refusals that may pass are exactly…" below. */
 const PASSING = [
   'ENGINE_QUEUE_FULL',
   'ENGINE_STOPPED',
@@ -199,22 +214,40 @@ describe('[INV-22] a held plan re-sent (owner, 2026-12-08: "Check again, same pl
     },
   )
 
-  // must-not-pass (fix round 3): a lost answer, or a refusal the server says may pass, ends the check as Cannot tell
-  it.each(PASSING)('%s (the server says it may pass) is no answer about the plan', (code) => {
-    expect(recheckOfError(serverError(code as ErrorCode, null, true))).toEqual({ kind: 'lost' })
+  // must-not-pass (fix round 3): a lost answer, or a refusal the server says may pass, ends the check as Cannot tell;
+  // fix round 4 (verifier round 4, F2): the refusal is kept, so the dialog says its reason and next step
+  it.each(PASSING)('%s (the server says it may pass) is no answer about the plan, with the refusal', (code) => {
+    const e = serverError(code as ErrorCode, null, true)
+    expect(recheckOfError(e)).toEqual({ kind: 'lost', error: e })
   })
 
-  it('every client code and every other thrown value is no answer about the plan (fix round 3)', () => {
+  // the verifier's test note (round 4): a code `changes.apply` declares that the registry later marks retryable (or no
+  // longer does) must be classified again, never silently left as Cannot tell or as no answer
+  it('the refusals that may pass are exactly the codes changes.apply declares that the registry marks retryable', () => {
+    const retryable = retryableOf()
+    for (const code of Object.keys(serverErrorClasses)) expect([code, retryable.has(code)]).toEqual([code, true])
+    const fromRegistry = declared().filter((code) => retryable.get(code) === true)
+    expect([...fromRegistry].sort()).toEqual([...PASSING].sort())
+    for (const code of declared())
+      expect([code, recheckOfError(serverError(code as ErrorCode)).kind === 'lost']).toEqual([
+        code,
+        retryable.get(code) === true,
+      ])
+  })
+
+  it('every client code and every other thrown value is no answer about the plan (fix round 3), with its words when it has some', () => {
     for (const code of [
       'CLIENT_NETWORK',
       'CLIENT_DECODE',
       'CLIENT_ABORTED',
       'CLIENT_UNEXPECTED',
       'CLIENT_WRONG_WORKSPACE',
-    ] as ClientErrorCode[])
-      expect(recheckOfError(clientError(code))).toEqual({ kind: 'lost' })
-    expect(recheckOfError(new Error('boom'))).toEqual({ kind: 'lost' })
-    expect(recheckOfError(null)).toEqual({ kind: 'lost' })
+    ] as ClientErrorCode[]) {
+      const e = clientError(code)
+      expect(recheckOfError(e)).toEqual({ kind: 'lost', error: e })
+    }
+    expect(recheckOfError(new Error('boom'))).toEqual({ kind: 'lost', error: null })
+    expect(recheckOfError(null)).toEqual({ kind: 'lost', error: null })
   })
 
   it('a server code the operation does not declare is Cannot tell, whatever its retryable flag', () => {
@@ -254,7 +287,7 @@ describe('[INV-22] a held plan re-sent, answered while its first save still runs
     ['null', null],
     ['text', 'applied'],
   ])('%s is no answer about the plan', (_name, data) => {
-    expect(recheckOfAnswer(data)).toEqual({ kind: 'lost' })
+    expect(recheckOfAnswer(data)).toEqual({ kind: 'lost', error: null })
   })
 
   // a first apply waits for its save: `queued` or `pending` there is not this plan's running save to wait for

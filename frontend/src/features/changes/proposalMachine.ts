@@ -21,9 +21,9 @@
 //
 // **Fix round 2** (owner, 2026-12-08):
 // - "Wait and check again (Cleanest, Recommended)": a check answered "still saving" (`queued`, `pending`: the first save
-//   still runs; `STILL_SAVING`) is not Cannot tell. The dialog keeps "Checking the last save…" (`stillSaving`); after
+//   still runs; `STILL_SAVING`) is not Cannot tell. The dialog keeps "Checking the last save…" (`waiting`); after
 //   about a second (`wait`, then `WAITED`) the same plan is re-sent, until the server tells Saved, Not saved or stale, or
-//   truly cannot tell. Close keeps the hold (`checking` and `stillSaving` alike: the answer of a re-send in flight is
+//   truly cannot tell. Close keeps the hold (`checking` and `waiting` alike: the answer of a re-send in flight is
 //   dropped, and the next Save asks again).
 // - "Review… disabled while held (Cheapest, Cleanest)": while a plan is held only Save checks it; `REVIEW` does nothing.
 // - A caller that has left (`LEFT`; verifier round 2, test A): a check in flight is still told (a toast), and nothing new
@@ -31,11 +31,13 @@
 //
 // **Fix round 3** (owner, 2026-12-08: "Keep waiting (Cheapest, Cleanest, Recommended)": "Only a real server answer ends
 // the wait"): a re-send whose answer says nothing about the plan (`CHECK_LOST`: a lost connection, a client failure, a
-// 200 that cannot be read, a refusal the server says may pass; `applyOutcome.ts`) is no outcome. Once the server has
-// said the held plan's first save still runs (`Held.running`, kept across Close), the check waits and asks again;
-// before that (a first check, owner's decision 1) it is Cannot tell, as before. A caller that left ends at once as
-// Cannot tell. The server's own Cannot tell (`unknown`, `PLAN_UNKNOWN`, the other refusals) ends the wait in the review
-// that warns, and lets its "still running" go.
+// 200 that cannot be read, a refusal the server says may pass; `applyOutcome.ts`) is no outcome: the check waits and
+// asks again. **Fix round 4** (the orchestrator, 2026-12-08, applying that rule to the first check too: "A lost answer
+// isn't the server saying it can't tell"; verifier round 4, F1): this holds on every check, the first included, so
+// only the server's own Cannot tell (`unknown`, `PLAN_UNKNOWN`, the other refusals) opens the review that warns. A
+// caller that left ends at once as Cannot tell. What the check last heard (`Held.heard`: "still running", or no answer
+// with the refusal's or failure's words; kept across Close) is only for the dialog's words (verifier round 4, F2):
+// "Your last save is still running." only while the server's last word was that.
 import { and, assign, not, setup, transition as xTransition, type SnapshotFrom } from 'xstate'
 
 import type { AppError } from '../../api/errors'
@@ -51,15 +53,19 @@ export interface Shown {
   readonly ws: string
 }
 
+/** What a check of the held plan last heard, for the dialog's words (fix round 4): the server said the first save still
+ * runs, or the last re-send had no answer about the plan (`error`: the refusal that may pass or the client's failure,
+ * whose words say why it waits; null when there are none). */
+export type Heard = { readonly kind: 'running' } | { readonly kind: 'lost'; readonly error: AppError | null }
+
 /** A plan whose apply ended in Cannot tell: re-sent before any new save (the module's comment). */
 export interface Held {
   readonly shown: Shown
   /** The apply acknowledged every new error (a press), or none (a direct save): the re-send sends the same. */
   readonly acknowledge: boolean
   readonly changeId: string | null
-  /** The server has said this plan's first save still runs, and has not answered otherwise since (fix round 3): a
-   * lost answer then waits and asks again. The dialog says "Your last save is still running." */
-  readonly running: boolean
+  /** What the last check heard (null: no check has waited yet, or the server's Cannot tell let it go). */
+  readonly heard: Heard | null
 }
 
 export interface ProposalContext {
@@ -105,8 +111,9 @@ export type ProposalEvent =
   | { readonly type: 'STILL_SAVING'; readonly attempt: number; readonly changeId: string | null }
   /** The wait after `STILL_SAVING` is over. */
   | { readonly type: 'WAITED'; readonly attempt: number }
-  /** A re-send's answer says nothing about the plan (fix round 3: lost, a client failure, unreadable, may pass). */
-  | { readonly type: 'CHECK_LOST'; readonly attempt: number }
+  /** A re-send's answer says nothing about the plan (fix round 3: lost, a client failure, unreadable, may pass), with
+   * the refusal's or failure's words when there are some. */
+  | { readonly type: 'CHECK_LOST'; readonly attempt: number; readonly error: AppError | null }
   /** The caller has left. */
   | { readonly type: 'LEFT' }
 
@@ -290,7 +297,7 @@ export const proposalMachine = setup({
       return {
         ...context,
         changeId,
-        held: { shown: shownOf(context), acknowledge: context.dialog, changeId, running: false },
+        held: { shown: shownOf(context), acknowledge: context.dialog, changeId, heard: null },
       }
     }),
     startCheck: assign(({ context }) => ({
@@ -302,8 +309,12 @@ export const proposalMachine = setup({
     stillRunning: assign(({ context, event }) => {
       const held = heldOf(context)
       const changeId = (event as Ev<'STILL_SAVING'>).changeId ?? held.changeId
-      return { ...context, held: { ...held, changeId, running: true } }
+      return { ...context, held: { ...held, changeId, heard: { kind: 'running' as const } } }
     }),
+    noAnswer: assign(({ context, event }) => ({
+      ...context,
+      held: { ...heldOf(context), heard: { kind: 'lost' as const, error: (event as Ev<'CHECK_LOST'>).error } },
+    })),
     checkAgain: assign(({ context }) => ({ ...context, attempt: context.attempt + 1 })),
     leave: assign(({ context }) => ({ ...context, left: true })),
     letGo: assign(({ context }) => ({ ...context, held: null })),
@@ -313,16 +324,16 @@ export const proposalMachine = setup({
       last: (event as Ev<'ANSWERED'>).outcome,
       canRetry: false,
     })),
-    // the server cannot tell (or, at a first check, no answer came): the review that warns; "still running" let go
+    // the server cannot tell: the review that warns; what the check heard is let go
     stillUnsure: assign(({ context, event }) => {
-      const outcome = event.type === 'ANSWERED' ? event.outcome : null
+      const outcome = (event as Ev<'ANSWERED'>).outcome
       const held = heldOf(context)
-      const changeId = outcome?.kind === 'unknown' && outcome.changeId !== null ? outcome.changeId : held.changeId
+      const changeId = outcome.kind === 'unknown' && outcome.changeId !== null ? outcome.changeId : held.changeId
       return {
         ...context,
         attempt: context.attempt + 1,
         mode: 'review' as const,
-        held: { ...held, changeId, running: false },
+        held: { ...held, changeId, heard: null },
         unsure: true,
       }
     }),
@@ -354,8 +365,6 @@ export const proposalMachine = setup({
     left: ({ context }) => context.left,
     stillSaving: ({ context, event }) => event.type === 'STILL_SAVING' && event.attempt === context.attempt,
     lost: ({ context, event }) => event.type === 'CHECK_LOST' && event.attempt === context.attempt,
-    /** The server last said the held plan's first save still runs. */
-    running: ({ context }) => context.held?.running === true,
     waited: ({ context, event }) => event.type === 'WAITED' && event.attempt === context.attempt,
     canRetry: ({ context }) => context.canRetry,
     answeredSaved: (args) => answerOf(args)?.kind === 'saved',
@@ -441,25 +450,23 @@ export const proposalMachine = setup({
             target: 'idle',
             actions: ['stillRunning', settledHeldUnknown, 'close'],
           },
-          { guard: 'stillSaving', target: 'stillSaving', actions: ['stillRunning', wait] },
+          { guard: 'stillSaving', target: 'waiting', actions: ['stillRunning', wait] },
         ],
-        // no answer about the plan (fix round 3; owner, 2026-12-08: "Keep waiting")
+        // no answer about the plan (fix round 3; owner, 2026-12-08: "Keep waiting"; fix round 4: a first check too)
         CHECK_LOST: [
           // the caller has left: Cannot tell at once, nothing new is proposed or re-sent
           { guard: and(['lost', 'left']), target: 'idle', actions: [settledHeldUnknown, 'close'] },
-          // the server said its first save still runs: only its answer ends the wait
-          { guard: and(['lost', 'running']), target: 'stillSaving', actions: wait },
-          // a first check: Cannot tell, as before (owner's decision 1: the review that warns)
-          { guard: 'lost', target: 'proposing', actions: ['stillUnsure', propose] },
+          // only the server's answer ends the check: wait, then ask again
+          { guard: 'lost', target: 'waiting', actions: ['noAnswer', wait] },
         ],
         CANCEL: { target: 'idle', actions: 'close' },
         LEFT: { actions: 'leave' },
       },
     },
-    stillSaving: {
+    waiting: {
       description:
-        'The server said the held plan\'s first save still runs: "Checking the last save…" stays, and the same plan ' +
-        'is re-sent after about a second. Close keeps the hold.',
+        "The server said the held plan's first save still runs, or the last re-send had no answer about the plan: " +
+        '"Checking the last save…" stays, and the same plan is re-sent after about a second. Close keeps the hold.',
       on: {
         WAITED: {
           guard: 'waited',
@@ -497,7 +504,7 @@ export const proposalMachine = setup({
 
 export type ProposalSnapshot = SnapshotFrom<typeof proposalMachine>
 export type ProposalStateName =
-  'idle' | 'proposing' | 'reviewing' | 'applying' | 'checking' | 'stillSaving' | 'notSaved' | 'stale' | 'unknown'
+  'idle' | 'proposing' | 'reviewing' | 'applying' | 'checking' | 'waiting' | 'notSaved' | 'stale' | 'unknown'
 
 /** One step, pure: the next snapshot and the effects to perform, in order (an ignored event: the same snapshot, none). */
 export function step(
@@ -518,9 +525,8 @@ export type ProposalView =
   | { readonly tag: 'proposing'; readonly shown: Shown | null; readonly unsure: Held | null }
   | { readonly tag: 'reviewing'; readonly shown: Shown; readonly unsure: Held | null }
   | { readonly tag: 'applying'; readonly shown: Shown; readonly dialog: boolean }
-  /** The held plan re-sent (`checking`), or waiting to be re-sent while its first save still runs (`stillSaving`:
-   * `running`). */
-  | { readonly tag: 'checking'; readonly shown: Shown; readonly running: boolean }
+  /** The held plan re-sent (`checking`), or waiting to be re-sent (`waiting`); `heard`: what the check last heard. */
+  | { readonly tag: 'checking'; readonly shown: Shown; readonly heard: Heard | null }
   | { readonly tag: 'notSaved'; readonly shown: Shown; readonly error: AppError | null; readonly canRetry: boolean }
   | { readonly tag: 'stale'; readonly shown: Shown; readonly error: AppError }
   | { readonly tag: 'unknown'; readonly shown: Shown; readonly changeId: string | null }
@@ -538,8 +544,8 @@ export function viewOf(snapshot: ProposalSnapshot): ProposalView {
     case 'applying':
       return { tag: 'applying', shown: shownOf(c), dialog: c.dialog }
     case 'checking':
-    case 'stillSaving':
-      return { tag: 'checking', shown: shownOf(c), running: c.held?.running === true }
+    case 'waiting':
+      return { tag: 'checking', shown: shownOf(c), heard: c.held?.heard ?? null }
     case 'notSaved':
       return {
         tag: 'notSaved',

@@ -15,7 +15,7 @@ Initial state: `idle`.
 | `reviewing` | The dialog shows the plan; only a press saves. |
 | `applying` | One apply in flight (a direct save with no dialog, or a press). Cancel does nothing. |
 | `checking` | The held plan re-sent, the dialog open on it ("Checking the last save…"). Close keeps the hold (the answer is dropped; the next Save asks again). |
-| `stillSaving` | The server said the held plan's first save still runs: "Checking the last save…" stays, and the same plan is re-sent after about a second. Close keeps the hold. |
+| `waiting` | The server said the held plan's first save still runs, or the last re-send had no answer about the plan: "Checking the last save…" stays, and the same plan is re-sent after about a second. Close keeps the hold. |
 | `notSaved` | A refusal that proves nothing was saved; Save again only when it may pass. |
 | `stale` | The plan no longer holds; nothing of it was saved. |
 | `unknown` | Cannot tell whether it was saved: no Save (a retry could save it twice); the plan is held. |
@@ -46,15 +46,14 @@ Initial state: `idle`.
 | `checking` | `ANSWERED` | `and(answeredUnknown, left)` | `idle` | `settled`, `close` |
 | `checking` | `ANSWERED` | `answeredUnknown` | `proposing` | `stillUnsure`, `propose` |
 | `checking` | `STILL_SAVING` | `and(stillSaving, left)` | `idle` | `stillRunning`, `settled`, `close` |
-| `checking` | `STILL_SAVING` | `stillSaving` | `stillSaving` | `stillRunning`, `wait` |
+| `checking` | `STILL_SAVING` | `stillSaving` | `waiting` | `stillRunning`, `wait` |
 | `checking` | `CHECK_LOST` | `and(lost, left)` | `idle` | `settled`, `close` |
-| `checking` | `CHECK_LOST` | `and(lost, running)` | `stillSaving` | `wait` |
-| `checking` | `CHECK_LOST` | `lost` | `proposing` | `stillUnsure`, `propose` |
+| `checking` | `CHECK_LOST` | `lost` | `waiting` | `noAnswer`, `wait` |
 | `checking` | `CANCEL` |  | `idle` | `close` |
 | `checking` | `LEFT` |  | (stays) | `leave` |
-| `stillSaving` | `WAITED` | `waited` | `checking` | `checkAgain`, `apply` |
-| `stillSaving` | `CANCEL` |  | `idle` | `close` |
-| `stillSaving` | `LEFT` |  | `idle` | `leave`, `settled`, `close` |
+| `waiting` | `WAITED` | `waited` | `checking` | `checkAgain`, `apply` |
+| `waiting` | `CANCEL` |  | `idle` | `close` |
+| `waiting` | `LEFT` |  | `idle` | `leave`, `settled`, `close` |
 | `notSaved` | `CONFIRM` | `canRetry` | `applying` | `applyPressed`, `apply` |
 | `notSaved` | `PREVIEW_AGAIN` |  | `proposing` | `previewAgain`, `propose` |
 | `notSaved` | `CANCEL` |  | `idle` | `close` |

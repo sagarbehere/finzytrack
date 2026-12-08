@@ -14,10 +14,12 @@
 //   Save stays only when the refusal may pass (`retryable`), else it is disabled and the reason stands under it;
 // - **Cannot tell**: "Finzytrack cannot tell whether this change was saved." with Open in Activity, and no Save (a retry
 //   could save it twice). Never "Not saved" for an outcome not known (INV-22). The plan is held: the next Save opens
-//   the dialog on it with "Checking the last save…", then tells Saved, Not saved or stale; while the server says the
-//   first save still runs, "Your last save is still running." under it (the plan re-sent about every second); Close
-//   keeps the hold (fix round 2). When the server still cannot tell, the review of the new plan opens with "Check
-//   Activity before saving again." and Open in Activity, and saves only on a press (owner, 2026-12-08).
+//   the dialog on it with "Checking the last save…", then tells Saved, Not saved or stale; while the server's last
+//   word is that the first save still runs, "Your last save is still running." under it (the plan re-sent about every
+//   second); while the last re-send had no answer about the plan, "Still checking your last save." with the refusal's
+//   or failure's reason and next step (fix round 4); Close keeps the hold (fix round 2). When the server still cannot
+//   tell, the review of the new plan opens with "Check Activity before saving again." and Open in Activity, and saves
+//   only on a press (owner, 2026-12-08).
 // After an answer, focus moves to the state's next step (Preview again, Open in Activity), since the button that had it
 // is disabled; after Preview again, and after a refusal that may pass, to the table, so a reflex Enter never saves (fix
 // round 1, verifier V6). Every ledger text is drawn as text (INV-09).
@@ -32,6 +34,7 @@ import {
   FILES_SAFE,
   LAST_CANNOT_TELL,
   notSavedReason,
+  STILL_CHECKING,
   STILL_RUNNING,
   reasonLine,
   saveKey,
@@ -40,6 +43,7 @@ import {
   staleLine,
   warningCount,
 } from './reviewWords'
+import type { Heard } from './proposalMachine'
 import { activityLink, type ProposalFlow } from './useProposal'
 
 const props = defineProps<{ flow: ProposalFlow }>()
@@ -59,12 +63,19 @@ const unsure = computed(() =>
 const warnings = computed(() => (shown.value === null ? 0 : warningCount(shown.value.proposal)))
 const key = computed(() => saveKey(props.flow.apple))
 
+/** The lines under "Checking the last save…": what the check last heard (fix round 4, verifier round 4, F2). */
+function checkLines(heard: Heard | null): string[] {
+  if (heard === null) return []
+  if (heard.kind === 'running') return [STILL_RUNNING]
+  return [STILL_CHECKING, ...(heard.error === null ? [] : [heard.error.message, heard.error.nextStep])]
+}
+
 /** The footer's outcome block: a title and its lines. */
 const outcome = computed((): { title: string; lines: string[] } | null => {
   const s = state.value
   switch (s.tag) {
     case 'checking':
-      return { title: 'Checking the last save…', lines: s.running ? [STILL_RUNNING] : [] }
+      return { title: 'Checking the last save…', lines: checkLines(s.heard) }
     case 'proposing':
     case 'reviewing':
       if (s.unsure !== null) return { title: LAST_CANNOT_TELL, lines: [CHECK_ACTIVITY] }

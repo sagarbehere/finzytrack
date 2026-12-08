@@ -11,12 +11,15 @@
 // a check answered "still saving" (`queued`, `pending`) taken as Cannot tell (a new save could then write twice) instead
 // of waiting and re-sending the same plan; Review… re-sending a held plan; a caller that left asked to propose. Fix
 // round 3 (owner, 2026-12-08: "Keep waiting"): once the server has said the held plan's first save still runs, a lost
-// answer (`CHECK_LOST`: no answer about the plan) ends the wait in the review that warns, or proposes anew.
+// answer (`CHECK_LOST`: no answer about the plan) ends the wait in the review that warns, or proposes anew. Fix round 4
+// (the owner's "Only a real server answer ends the wait", applied by the orchestrator to the first check too): a first
+// check's lost answer opens the review that warns (verifier round 4, F1); "still running" said after a later answer
+// that did not say so (F2).
 import { adjacencyMapToArray, getAdjacencyMap, getShortestPaths } from '@xstate/graph'
 import { describe, expect, it } from 'vitest'
 import { initialTransition } from 'xstate'
 
-import { clientError } from '../../../../src/api/errors'
+import { AppError, clientError } from '../../../../src/api/errors'
 import type { ApplyOutcome } from '../../../../src/features/changes/applyOutcome'
 import type { Decision } from '../../../../src/features/changes/decideSave'
 import {
@@ -46,9 +49,24 @@ const OUTCOMES = {
   stale: { kind: 'stale', error: anError },
   unknown: { kind: 'unknown', changeId: null },
 } satisfies Record<string, ApplyOutcome>
-const held: Held = { shown, acknowledge: false, changeId: 'c0', running: false }
+const held: Held = { shown, acknowledge: false, changeId: 'c0', heard: null }
 /** The server has said this held plan's first save still runs (fix round 3). */
-const heldRunning: Held = { ...held, running: true }
+const RUNNING = { kind: 'running' } as const
+const heldRunning: Held = { ...held, heard: RUNNING }
+/** A refusal that may pass, answered to a re-send (fix round 4: its words are shown while the check waits). */
+const passing = new AppError({
+  code: 'MIRROR_UNAVAILABLE',
+  errorClass: 'unavailable',
+  message: 'The registry’s reason.',
+  dataSafe: true,
+  nextStep: 'The registry’s next step.',
+  issues: [],
+  retryable: true,
+  retryAfterMs: null,
+  details: null,
+  correlationId: 'c',
+  status: 503,
+})
 
 const [START] = initialTransition(proposalMachine)
 const at = (value: ProposalStateName, over: Partial<ProposalContext> = {}): ProposalSnapshot =>
@@ -74,7 +92,7 @@ const STATES = {
   unknown: at('unknown', { shown, changeId: 'c1', held }),
   checkingLeft: at('checking', { shown, held, left: true }),
   checkingRunningLeft: at('checking', { shown, held: heldRunning, left: true }),
-  stillSaving: at('stillSaving', { shown, held: heldRunning }),
+  waiting: at('waiting', { shown, held: heldRunning }),
 } satisfies Record<string, ProposalSnapshot>
 
 const EVENTS = {
@@ -98,8 +116,8 @@ const EVENTS = {
   STILL_SAVING_LATE: { type: 'STILL_SAVING', attempt: 0, changeId: 'c3' },
   WAITED: { type: 'WAITED', attempt: 1 },
   WAITED_LATE: { type: 'WAITED', attempt: 0 },
-  CHECK_LOST: { type: 'CHECK_LOST', attempt: 1 },
-  CHECK_LOST_LATE: { type: 'CHECK_LOST', attempt: 0 },
+  CHECK_LOST: { type: 'CHECK_LOST', attempt: 1, error: passing },
+  CHECK_LOST_LATE: { type: 'CHECK_LOST', attempt: 0, error: passing },
   LEFT: { type: 'LEFT' },
 } satisfies Record<string, ProposalEvent>
 
@@ -151,9 +169,9 @@ const TABLE: Record<string, Record<string, [string, string[]]>> = {
     ANSWERED_STALE: ['stale', ['settled']],
     ANSWERED_UNKNOWN: ['proposing', ['propose']],
     // fix round 2 (owner, 2026-12-08: "Wait and check again"): the first save still runs; Close keeps the hold
-    STILL_SAVING: ['stillSaving', ['wait']],
-    // fix round 3: a first check whose answer is lost is Cannot tell, as before (owner's decision 1: the review warns)
-    CHECK_LOST: ['proposing', ['propose']],
+    STILL_SAVING: ['waiting', ['wait']],
+    // fix round 4 (the owner's "Only a real server answer ends the wait"): a first check's lost answer asks again too
+    CHECK_LOST: ['waiting', ['wait']],
     CANCEL: ['idle', []],
     LEFT: ['checking', []],
   },
@@ -164,8 +182,8 @@ const TABLE: Record<string, Record<string, [string, string[]]>> = {
     ANSWERED_NOT_SAVED: ['notSaved', ['settled']],
     ANSWERED_STALE: ['stale', ['settled']],
     ANSWERED_UNKNOWN: ['proposing', ['propose']],
-    STILL_SAVING: ['stillSaving', ['wait']],
-    CHECK_LOST: ['stillSaving', ['wait']],
+    STILL_SAVING: ['waiting', ['wait']],
+    CHECK_LOST: ['waiting', ['wait']],
     CANCEL: ['idle', []],
     LEFT: ['checking', []],
   },
@@ -191,7 +209,7 @@ const TABLE: Record<string, Record<string, [string, string[]]>> = {
     CANCEL: ['idle', []],
     LEFT: ['checking', []],
   },
-  stillSaving: {
+  waiting: {
     WAITED: ['checking', ['apply']],
     CANCEL: ['idle', []],
     LEFT: ['idle', ['settled']],
@@ -293,9 +311,9 @@ describe('[CAP-TXN-SAVE] what each transition carries', () => {
     expect(viewOf(unknown.snapshot)).toEqual({ tag: 'unknown', shown, changeId: 'c9' })
     expect(unknown.effects).toEqual([{ kind: 'settled', outcome: { kind: 'unknown', changeId: 'c9' }, shown }])
     // the plan is held with what its apply sent (a direct save: no acknowledgement)
-    expect(unknown.snapshot.context.held).toEqual({ shown, acknowledge: false, changeId: 'c9', running: false })
+    expect(unknown.snapshot.context.held).toEqual({ shown, acknowledge: false, changeId: 'c9', heard: null })
     const pressedUnknown = step(STATES.applyingDialog, EVENTS.ANSWERED_UNKNOWN)
-    expect(pressedUnknown.snapshot.context.held).toEqual({ shown, acknowledge: true, changeId: null, running: false })
+    expect(pressedUnknown.snapshot.context.held).toEqual({ shown, acknowledge: true, changeId: null, heard: null })
   })
 
   it('Preview again keeps the old plan on screen while it runs', () => {
@@ -322,7 +340,7 @@ describe('[CAP-TXN-SAVE] what each transition carries', () => {
       'unknown',
       'checkingLeft',
       'checkingRunningLeft',
-      'stillSaving',
+      'waiting',
     ])
   })
 })
@@ -335,7 +353,7 @@ describe('[INV-22] the hold: a save that cannot be told is checked before any ne
     expect(viewOf(closed)).toEqual({ tag: 'idle' })
     expect(closed.context.held?.shown).toEqual(shown)
     const next = step(closed, EVENTS.SAVE)
-    expect(viewOf(next.snapshot)).toEqual({ tag: 'checking', shown, running: false })
+    expect(viewOf(next.snapshot)).toEqual({ tag: 'checking', shown, heard: null })
     expect(next.effects).toEqual([{ kind: 'apply', attempt: 2, shown, acknowledge: false, recheck: true }])
   })
 
@@ -353,14 +371,14 @@ describe('[INV-22] the hold: a save that cannot be told is checked before any ne
       const a = s.context.attempt
       const waiting = step(s, { type: 'STILL_SAVING', attempt: a, changeId: 'c7' })
       expect(waiting.effects).toEqual([{ kind: 'wait', attempt: a }])
-      expect(viewOf(waiting.snapshot)).toEqual({ tag: 'checking', shown, running: true })
-      expect(waiting.snapshot.context.held).toEqual({ shown, acknowledge: false, changeId: 'c7', running: true })
+      expect(viewOf(waiting.snapshot)).toEqual({ tag: 'checking', shown, heard: RUNNING })
+      expect(waiting.snapshot.context.held).toEqual({ shown, acknowledge: false, changeId: 'c7', heard: RUNNING })
       // ⌘↵, Save and Review… do nothing meanwhile; a late wait does nothing
       for (const e of [EVENTS.CONFIRM, EVENTS.SAVE, EVENTS.REVIEW, { type: 'WAITED', attempt: a - 1 } as const])
         expect(step(waiting.snapshot, e).snapshot).toBe(waiting.snapshot)
       const again = step(waiting.snapshot, { type: 'WAITED', attempt: a })
       expect(again.effects).toEqual([{ kind: 'apply', attempt: a + 1, shown, acknowledge: false, recheck: true }])
-      expect(viewOf(again.snapshot)).toEqual({ tag: 'checking', shown, running: true })
+      expect(viewOf(again.snapshot)).toEqual({ tag: 'checking', shown, heard: RUNNING })
       s = again.snapshot
     }
     const saved = step(s, { type: 'ANSWERED', attempt: s.context.attempt, outcome: OUTCOMES.saved })
@@ -386,26 +404,33 @@ describe('[INV-22] the hold: a save that cannot be told is checked before any ne
     s = step(s, { type: 'STILL_SAVING', attempt: 2, changeId: 'c7' }).snapshot
     s = step(s, { type: 'WAITED', attempt: 2 }).snapshot
     expect(s.context.attempt).toBe(3)
-    const lost = step(s, { type: 'CHECK_LOST', attempt: 3 })
+    const lost = step(s, { type: 'CHECK_LOST', attempt: 3, error: null })
     expect(lost.effects).toEqual([{ kind: 'wait', attempt: 3 }])
-    expect(lost.snapshot.value).toBe('stillSaving')
-    expect(viewOf(lost.snapshot)).toEqual({ tag: 'checking', shown, running: true })
-    expect(lost.snapshot.context.held).toEqual({ shown, acknowledge: false, changeId: 'c7', running: true })
-    for (const e of [EVENTS.CONFIRM, EVENTS.SAVE, EVENTS.REVIEW, { type: 'CHECK_LOST', attempt: 3 } as const])
+    expect(lost.snapshot.value).toBe('waiting')
+    // the last answer said nothing about the save: the dialog no longer says it still runs (fix round 4, F2)
+    const nothingHeard = { kind: 'lost', error: null } as const
+    expect(viewOf(lost.snapshot)).toEqual({ tag: 'checking', shown, heard: nothingHeard })
+    expect(lost.snapshot.context.held).toEqual({ shown, acknowledge: false, changeId: 'c7', heard: nothingHeard })
+    for (const e of [
+      EVENTS.CONFIRM,
+      EVENTS.SAVE,
+      EVENTS.REVIEW,
+      { type: 'CHECK_LOST', attempt: 3, error: null } as const,
+    ])
       expect(step(lost.snapshot, e).snapshot).toBe(lost.snapshot)
     const again = step(lost.snapshot, { type: 'WAITED', attempt: 3 })
     expect(again.effects).toEqual([{ kind: 'apply', attempt: 4, shown, acknowledge: false, recheck: true }])
     // a late lost answer of an earlier re-send changes nothing
-    expect(step(again.snapshot, { type: 'CHECK_LOST', attempt: 3 }).snapshot).toBe(again.snapshot)
+    expect(step(again.snapshot, { type: 'CHECK_LOST', attempt: 3, error: null }).snapshot).toBe(again.snapshot)
   })
 
-  it('Close during the wait, then Save: the server last said it still runs, so a lost answer still waits', () => {
+  it('Close during the wait, then Save: the server’s last word is kept, and a lost answer still waits', () => {
     const waiting = step(step(closed, EVENTS.SAVE).snapshot, { type: 'STILL_SAVING', attempt: 2, changeId: 'c7' })
     const shut = step(waiting.snapshot, EVENTS.CANCEL).snapshot
-    expect(shut.context.held?.running).toBe(true)
+    expect(shut.context.held?.heard).toEqual(RUNNING)
     const checking = step(shut, EVENTS.SAVE)
-    expect(viewOf(checking.snapshot)).toEqual({ tag: 'checking', shown, running: true })
-    const lost = step(checking.snapshot, { type: 'CHECK_LOST', attempt: 3 })
+    expect(viewOf(checking.snapshot)).toEqual({ tag: 'checking', shown, heard: RUNNING })
+    const lost = step(checking.snapshot, { type: 'CHECK_LOST', attempt: 3, error: passing })
     expect(lost.effects).toEqual([{ kind: 'wait', attempt: 3 }])
   })
 
@@ -414,25 +439,47 @@ describe('[INV-22] the hold: a save that cannot be told is checked before any ne
     const checking = step(waiting.snapshot, { type: 'WAITED', attempt: 2 }).snapshot
     const unsure = step(checking, { type: 'ANSWERED', attempt: 3, outcome: OUTCOMES.unknown })
     expect(unsure.effects).toEqual([{ kind: 'propose', attempt: 4, dialog: true }])
-    expect(unsure.snapshot.context.held).toEqual({ shown, acknowledge: false, changeId: 'c7', running: false })
+    expect(unsure.snapshot.context.held).toEqual({ shown, acknowledge: false, changeId: 'c7', heard: null })
     expect(unsure.snapshot.context.unsure).toBe(true)
   })
 
-  it('a first check whose answer is lost is Cannot tell, as before: the review that warns (owner’s decision 1)', () => {
+  // must-not-pass (fix round 4; verifier round 4, F1; the owner's "Only a real server answer ends the wait", applied by
+  // the orchestrator to the first check): a first check's lost answer opens the review that warns, where a press
+  // writes a second copy of a save that went through
+  it('a first check whose answer is lost waits and asks again, with no propose; the server’s answer ends it', () => {
     const checking = step(closed, EVENTS.SAVE).snapshot
-    const lost = step(checking, { type: 'CHECK_LOST', attempt: 2 })
-    expect(lost.effects).toEqual([{ kind: 'propose', attempt: 3, dialog: true }])
-    expect(viewOf(lost.snapshot)).toEqual({
-      tag: 'proposing',
-      shown,
-      unsure: { shown, acknowledge: false, changeId: null, running: false },
-    })
+    for (const error of [null, clientError('CLIENT_NETWORK'), passing]) {
+      const lost = step(checking, { type: 'CHECK_LOST', attempt: 2, error })
+      expect(lost.effects).toEqual([{ kind: 'wait', attempt: 2 }])
+      expect(viewOf(lost.snapshot)).toEqual({ tag: 'checking', shown, heard: { kind: 'lost', error } })
+      expect(lost.snapshot.context.unsure).toBe(false)
+      const again = step(lost.snapshot, { type: 'WAITED', attempt: 2 })
+      expect(again.effects).toEqual([{ kind: 'apply', attempt: 3, shown, acknowledge: false, recheck: true }])
+      const saved = step(again.snapshot, { type: 'ANSWERED', attempt: 3, outcome: OUTCOMES.saved })
+      expect(saved.effects).toEqual([{ kind: 'saved', changeId: 'c1', shown, recheck: true }])
+      expect(saved.snapshot.context.held).toBeNull()
+    }
+  })
+
+  // must-not-pass (fix round 4; verifier round 4, F2): "Your last save is still running." once a later answer no longer
+  // says so (a refusal that may pass, a lost answer); the dialog says the refusal's own words instead
+  it('what the check last heard: still running, then a refusal that may pass, then still running again', () => {
+    let s = step(closed, EVENTS.SAVE).snapshot
+    s = step(s, { type: 'STILL_SAVING', attempt: 2, changeId: 'c7' }).snapshot
+    expect(viewOf(s)).toMatchObject({ heard: RUNNING })
+    s = step(s, { type: 'WAITED', attempt: 2 }).snapshot
+    s = step(s, { type: 'CHECK_LOST', attempt: 3, error: passing }).snapshot
+    expect(viewOf(s)).toEqual({ tag: 'checking', shown, heard: { kind: 'lost', error: passing } })
+    s = step(s, { type: 'WAITED', attempt: 3 }).snapshot
+    expect(viewOf(s)).toEqual({ tag: 'checking', shown, heard: { kind: 'lost', error: passing } })
+    s = step(s, { type: 'STILL_SAVING', attempt: 4, changeId: 'c7' }).snapshot
+    expect(viewOf(s)).toEqual({ tag: 'checking', shown, heard: RUNNING })
   })
 
   it('a caller that left during the wait: a lost answer ends it at once as Cannot tell, with the change id', () => {
     const waiting = step(step(closed, EVENTS.SAVE).snapshot, { type: 'STILL_SAVING', attempt: 2, changeId: 'c7' })
     const checking = step(step(waiting.snapshot, { type: 'WAITED', attempt: 2 }).snapshot, EVENTS.LEFT).snapshot
-    const lost = step(checking, { type: 'CHECK_LOST', attempt: 3 })
+    const lost = step(checking, { type: 'CHECK_LOST', attempt: 3, error: null })
     expect(lost.effects).toEqual([{ kind: 'settled', outcome: { kind: 'unknown', changeId: 'c7' }, shown }])
     expect(viewOf(lost.snapshot)).toEqual({ tag: 'idle' })
   })
@@ -475,7 +522,7 @@ describe('[INV-22] the hold: a save that cannot be told is checked before any ne
     const checking = step(closed, EVENTS.SAVE).snapshot
     const again = step(checking, { type: 'ANSWERED', attempt: 2, outcome: { kind: 'unknown', changeId: 'c5' } })
     expect(again.effects).toEqual([{ kind: 'propose', attempt: 3, dialog: true }])
-    const heldNow = { shown, acknowledge: false, changeId: 'c5', running: false }
+    const heldNow = { shown, acknowledge: false, changeId: 'c5', heard: null }
     expect(viewOf(again.snapshot)).toEqual({ tag: 'proposing', shown, unsure: heldNow })
     // the new plan needs no look, yet it is reviewed, not saved
     const proposed = step(again.snapshot, { ...EVENTS.PROPOSED_DIRECT, attempt: 3 })
@@ -536,7 +583,7 @@ function eventsOf(s: ProposalSnapshot): ProposalEvent[] {
     EVENTS.LEFT,
     { type: 'STILL_SAVING', attempt, changeId: 'c3' },
     { type: 'WAITED', attempt },
-    { type: 'CHECK_LOST', attempt },
+    { type: 'CHECK_LOST', attempt, error: passing },
     { type: 'PROPOSED', attempt, proposal: P, decision: DIRECT, ws: WS },
     { type: 'PROPOSED', attempt, proposal: P, decision: REVIEW, ws: WS },
     { type: 'PROPOSE_FAILED', attempt, error: anError },
@@ -558,7 +605,7 @@ const serial = (s: ProposalSnapshot) =>
     s.context.dialog,
     s.context.canRetry,
     s.context.held !== null,
-    s.context.held?.running ?? false,
+    s.context.held?.heard?.kind ?? null,
     s.context.unsure,
     s.context.left,
   ])
@@ -595,7 +642,7 @@ describe('[EP-17] model-based coverage: every state and every transition reached
     expect([...taken].sort()).toEqual([...defined].sort())
   })
 
-  it('on every edge of the reachable graph: an apply follows a press, a direct save of a plan that needs no look, or a held plan’s check (Save, or the wait while it still runs); one awaited call at a time', () => {
+  it('on every edge of the reachable graph: an apply follows a press, a direct save of a plan that needs no look, or a held plan’s check (Save, or the wait before it asks again); one awaited call at a time', () => {
     expect(edges.length).toBeGreaterThan(100)
     for (const e of edges) {
       const before = e.state
@@ -615,10 +662,10 @@ describe('[EP-17] model-based coverage: every state and every transition reached
           expect(a).toMatchObject({ acknowledge: false, recheck: false })
         } else {
           // the held plan re-sent, exactly as its first apply sent it: on Save (never Review…, owner 2026-12-08), or
-          // after the wait while the server said it still runs
+          // after the wait (the server said it still runs, or the last re-send had no answer about the plan)
           expect(
             (e.event.type === 'SAVE' && before.value === 'idle') ||
-              (e.event.type === 'WAITED' && before.value === 'stillSaving'),
+              (e.event.type === 'WAITED' && before.value === 'waiting'),
           ).toBe(true)
           expect(a.recheck).toBe(true)
           expect(a.shown).toBe(before.context.held?.shown)
@@ -635,7 +682,7 @@ describe('[EP-17] model-based coverage: every state and every transition reached
         expect(effects.filter((x) => x.kind === 'propose')).toEqual([])
       // Cancel never ends a save in flight; Close during a check keeps the hold
       if (e.event.type === 'CANCEL' && before.value === 'applying') expect(snapshot).toBe(before)
-      if (e.event.type === 'CANCEL' && ['checking', 'stillSaving'].includes(before.value))
+      if (e.event.type === 'CANCEL' && ['checking', 'waiting'].includes(before.value))
         expect(snapshot.context.held).toBe(before.context.held)
       // a caller that left is never asked to propose by an answer (it sends no press any more)
       if (before.context.left && ANSWERS.has(e.event.type))
@@ -682,7 +729,7 @@ describe('[INV-22] random walks: no apply without a press, one awaited call at a
           EVENTS.LEFT,
           { type: 'STILL_SAVING', attempt, changeId: 'c3' },
           { type: 'WAITED', attempt },
-          { type: 'CHECK_LOST', attempt },
+          { type: 'CHECK_LOST', attempt, error: pick([null, passing]) },
           { type: 'PROPOSED', attempt, proposal: pick([P, breaking()]), decision: pick(decisions), ws: WS },
           { type: 'PROPOSE_FAILED', attempt, error: anError },
           { type: 'ANSWERED', attempt, outcome: pick(outcomes) },

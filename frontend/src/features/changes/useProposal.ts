@@ -18,8 +18,8 @@
 //   `RECHECK_EVERY_MS`); no time limit, since Close keeps the hold and a caller that leaves stops it (fix round 2, owner
 //   2026-12-08). Only a server answer ends that wait: a re-send whose answer says nothing about the plan (lost, a
 //   client failure, unreadable, a refusal that may pass) is `CHECK_LOST`, and the machine asks again (fix round 3,
-//   owner 2026-12-08: "Keep waiting"). While a plan is held, `held` is true: the caller disables Review… (only Save
-//   checks it).
+//   owner 2026-12-08: "Keep waiting"; fix round 4: on a first check too), with the refusal's or failure's words for
+//   the dialog. While a plan is held, `held` is true: the caller disables Review… (only Save checks it).
 // - **saved**: the toast "Saved 3 transactions." (no Undo until U2-10). The dialog closes; Reka gives focus back to
 //   what opened it.
 // - **settled** (not saved, stale, Cannot tell): the dialog shows it (a direct save's dialog opens on it). When the
@@ -220,7 +220,7 @@ export function useProposal(ws: MaybeRefOrGetter<string>, source: SaveSource): P
             }
             const read = recheckOfAnswer(data)
             if (read.kind === 'running') send({ type: 'STILL_SAVING', attempt: p.attempt, changeId: read.changeId })
-            else if (read.kind === 'lost') send({ type: 'CHECK_LOST', attempt: p.attempt })
+            else if (read.kind === 'lost') send({ type: 'CHECK_LOST', attempt: p.attempt, error: read.error })
             else answered(() => read)
           },
           (error: unknown) => {
@@ -229,7 +229,7 @@ export function useProposal(ws: MaybeRefOrGetter<string>, source: SaveSource): P
               return
             }
             const read = recheckOfError(error)
-            if (read.kind === 'lost') send({ type: 'CHECK_LOST', attempt: p.attempt })
+            if (read.kind === 'lost') send({ type: 'CHECK_LOST', attempt: p.attempt, error: read.error })
             else answered(() => read)
           },
         )

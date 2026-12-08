@@ -8,7 +8,9 @@
 // round 2 (owner, 2026-12-08): while the first save still runs, "Checking the last save…" stays and the same plan is
 // re-sent until Saved; Review… is disabled while a plan is held; axe on the check and on the review that warns. Fix
 // round 3 (owner, 2026-12-08: "Keep waiting"): a lost answer or a refusal that may pass, while the first save still runs,
-// keeps the wait; only the server's answer ends it.
+// keeps the wait; only the server's answer ends it. Fix round 4 (the same rule on a first check, applied by the
+// orchestrator): a first check whose answer is lost asks again; while it waits on a refusal that may pass, the dialog
+// says the refusal's words, not "Your last save is still running.".
 import type { Page } from '@playwright/test'
 
 import { checkA11y, expect, test } from '../harness/fixtures'
@@ -311,6 +313,42 @@ test.describe('[INV-22] [CAP-TXN-SAVE] fix round 3: only the server’s answer e
         ).length,
     )
     expect(proposes).toBe(1)
+  })
+})
+
+test.describe('[INV-22] [CAP-TXN-SAVE] fix round 4: a first check asks again; the check says why it waits', () => {
+  test.use({ viewport: { width: 1400, height: 900 } })
+
+  test('a saved change whose answer was lost, then a lost and a refused first check: it asks again, Saved, one write', async ({
+    page,
+  }) => {
+    await openForm(page)
+    const { mod } = await shortcutKeys(page)
+    await queueApply(page, { network: true, saved: true })
+    await page.getByRole('heading', { name: 'Transactions', level: 1 }).focus()
+    await page.keyboard.press(`${mod}+KeyS`)
+    const dialog = page.getByRole('dialog', { name: 'Review before saving' })
+    await expect(dialog).toContainText('Finzytrack cannot tell whether this change was saved.')
+    await page.keyboard.press('Escape')
+    await expect(dialog).toHaveCount(0)
+    await queueFault(page, { network: true })
+    await queueFault(page, { error: 'MIRROR_UNAVAILABLE' })
+    await queueFault(page, { error: 'MIRROR_UNAVAILABLE' })
+    await page.keyboard.press(`${mod}+KeyS`)
+    await expect(dialog).toContainText('Checking the last save…')
+    await expect(dialog).toContainText('Still checking your last save.')
+    await expect(dialog).toContainText("Finzytrack could not read this workspace's data just now.", { timeout: 10_000 })
+    await expect(dialog).not.toContainText('Your last save is still running.')
+    await expect(dialog).not.toContainText('Check Activity before saving again.')
+    // ⌘↵ and Enter start nothing while it waits
+    await page.keyboard.press(`${mod}+Enter`)
+    await page.keyboard.press('Enter')
+    await expect(page.getByText('This was your last save. Save again for any newer edits.')).toBeVisible({
+      timeout: 10_000,
+    })
+    await expect(dialog).toHaveCount(0)
+    expect(await writesOf(page)).toBe(1)
+    expect(await applies(page)).toBe(5)
   })
 })
 

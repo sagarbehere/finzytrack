@@ -25,16 +25,23 @@
 //   it. A first apply never answers so for its own save (the window's apply waits for its job), so there it stays Cannot
 //   tell.
 // - **No answer about the plan** (`lost`; fix round 3, owner 2026-12-08: "Keep waiting": "Only a real server answer ends
-//   the wait"): a re-send whose answer never came (a lost connection, any client code, anything thrown that is not an
-//   AppError), a 200 the window cannot read, or a refusal the server says may pass on its own. The machine then asks
-//   again when the server has said the first save still runs, and otherwise reads it as Cannot tell. The refusals that
-//   may pass are the codes `changes.apply` declares with `retryable: true` in the registry (backend
-//   `app.platform.errors.registry`): `ENGINE_QUEUE_FULL`, `ENGINE_STOPPED`, `ENGINE_UNAVAILABLE` (a plan whose claim
-//   was let go, submitted again: refused before it ran), `MIRROR_UNAVAILABLE` (the run's read, `ctx.read()`, before the
-//   apply) and `WORKSPACE_NOT_READY` (an open still getting ready). Each comes before the save of this request starts,
-//   and a re-send of a claimed plan is answered from its claim (`applies._repeat`), so asking again is safe. Every
-//   other refusal is the server's own word that it cannot tell, or one that will not pass without the person
-//   (`PLAN_UNKNOWN`: a restart; `WORKSPACE_NOT_OPEN`: another workspace is open; `INTERNAL`; a code not declared).
+//   the wait"; fix round 4: on a first check too, the orchestrator applying that rule): a re-send whose answer never
+//   came (a lost connection, any client code, anything thrown that is not an AppError), a 200 the window cannot read,
+//   or a refusal the server says may pass on its own. The machine waits and asks again; the refusal or the client's
+//   failure is kept (`error`; null for a thrown value or an unreadable 200), so the dialog says why it waits. The
+//   refusals that may pass are the codes `changes.apply` declares with `retryable: true` in the registry (backend
+//   `app.platform.errors.registry`; a test reads the flags there, so the list cannot drift): `ENGINE_QUEUE_FULL`,
+//   `ENGINE_STOPPED`, `ENGINE_UNAVAILABLE`, `MIRROR_UNAVAILABLE` and `WORKSPACE_NOT_READY`. Asking again after any of
+//   them never saves twice: the plan is claimed at most once, and a re-send of a claimed plan is answered from its
+//   claim (`applies._repeat`). Where each comes from: before this request's own save starts (`ENGINE_QUEUE_FULL` at
+//   submit; `ENGINE_UNAVAILABLE` for a job that never started, whose claim is let go, `_never_started`;
+//   `MIRROR_UNAVAILABLE` from the run's read, `ctx.read()`, before the apply), or from the save job after it took the
+//   plan: `WORKSPACE_NOT_READY` is the save's own gate (`engine_jobs.save.answer_of`, a mirror not yet current; the
+//   access gate no longer answers it since S0205), and `ENGINE_STOPPED` can be the job's `NotDone` (an engine that
+//   died before its gate). Those end the change `not_applied` with its claim kept, so the next re-send answers
+//   `not_applied` from `_repeat` (Not saved, proven). Every other refusal is the server's own word that it cannot tell,
+//   or one that will not pass without the person (`PLAN_UNKNOWN`: a restart; `WORKSPACE_NOT_OPEN`: another workspace
+//   is open; `INTERNAL`; a code not declared).
 import { AppError, isServerCode, type ErrorCode } from '../../api/errors'
 
 export type ApplyOutcome =
@@ -103,12 +110,13 @@ export function outcomeOfError(thrown: unknown): ApplyOutcome {
 /** Refusals of a re-sent held plan that prove the plan was never claimed, so nothing of it was ever saved. */
 const RECHECK_STALE: ReadonlySet<ErrorCode> = new Set<ErrorCode>(['PREVIEW_STALE', 'PLAN_EXPIRED'])
 
-/** A re-sent held plan's answer that says nothing about the plan (the module's comment): the check asks again while the
- * first save runs, else it is Cannot tell. */
+/** A re-sent held plan's answer that says nothing about the plan (the module's comment): the check asks again. `error`:
+ * the refusal that may pass, or the client's failure (their words say why the check waits); null when there is none. */
 export interface NoAnswer {
   readonly kind: 'lost'
+  readonly error: AppError | null
 }
-const LOST: NoAnswer = { kind: 'lost' }
+const LOST: NoAnswer = { kind: 'lost', error: null }
 
 /** Refusals of `changes.apply` the server says may pass on their own (the module's comment). */
 const PASSING: ReadonlySet<ErrorCode> = new Set<ErrorCode>([
@@ -123,8 +131,8 @@ const PASSING: ReadonlySet<ErrorCode> = new Set<ErrorCode>([
  * answer and for a refusal that may pass; stale only when it proves the plan was never claimed; every other refusal
  * Cannot tell. Its `Applied` answer is read by `recheckOfAnswer`. */
 export function recheckOfError(thrown: unknown): ApplyOutcome | NoAnswer {
-  if (!(thrown instanceof AppError) || !isServerCode(thrown.code)) return LOST
-  if (PASSING.has(thrown.code)) return LOST
+  if (!(thrown instanceof AppError)) return LOST
+  if (!isServerCode(thrown.code) || PASSING.has(thrown.code)) return { kind: 'lost', error: thrown }
   if (RECHECK_STALE.has(thrown.code)) return { kind: 'stale', error: thrown }
   return { kind: 'unknown', changeId: null }
 }

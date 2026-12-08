@@ -6,7 +6,10 @@
 // `applied`; a refusal's warning keys sent on a direct save, or not sent on a press; an outcome lost when the caller
 // leaves while saving. Fix round 2 (owner, 2026-12-08): a check answered "still saving" lets a new save start; Review…
 // re-sends a held plan; a caller that left during a check is asked to propose, or not told the outcome. Fix round 3
-// (owner, 2026-12-08: "Keep waiting"): a lost answer, a refusal that may pass or an unreadable 200 ends the wait.
+// (owner, 2026-12-08: "Keep waiting"): a lost answer, a refusal that may pass or an unreadable 200 ends the wait. Fix
+// round 4 (the owner's "Only a real server answer ends the wait", applied by the orchestrator to the first check too):
+// the same on a first check (verifier round 4, F1, F1b, F4); "Your last save is still running." once the server's last
+// word is no longer so, and a refusal's own words not said while the check waits (F2).
 import { flushPromises, mount, type VueWrapper } from '@vue/test-utils'
 import { afterAll, afterEach, beforeAll, describe, expect, it } from 'vitest'
 import { defineComponent, h, nextTick, ref, type App, type Ref } from 'vue'
@@ -620,20 +623,29 @@ describe('[INV-22] [CAP-TXN-SAVE] the hold: after Cannot tell, the next Save che
     expect(server.writes).toBe(2)
   })
 
-  it('the check is lost again: still held, the review warns', async () => {
+  // fix round 4 (was "the check is lost again: still held, the review warns" until fix round 3): a lost first check
+  // is no answer about the plan, so it asks again a second later
+  it('the check is lost again: it asks again a second later, Saved, one write, no review that warns', async () => {
     const { server } = await open()
     server.apply({ network: true }, { network: true })
     await press('save')
     await close()
     // the second answer is lost too (the queue's next answer is used: the plan was never claimed)
     await press('save')
-    expect(dialogText()).toContain('Check Activity before saving again.')
-    expect(server.writes).toBe(0)
+    expect(dialogText()).toContain('Checking the last save…')
+    expect(dialogText()).not.toContain('Check Activity before saving again.')
+    await new Promise((r) => setTimeout(r, 1150))
+    await settle()
+    expect(dialog()).toBeNull()
+    expect(toasts()).toEqual(['Saved 1 transaction. This was your last save. Save again for any newer edits.'])
+    expect(server.writes).toBe(1)
+    expect(server.requests.filter((r) => r.path === 'transactions.add')).toHaveLength(1)
   })
 
   // must-not-pass: a refusal of the check told as proof about the earlier save (it may come before the server looks at
-  // the plan; PLAN_UNKNOWN is a plan the server no longer knows)
-  it.each(['ENGINE_QUEUE_FULL', 'PLAN_UNKNOWN', 'TRAIL_UNAVAILABLE'] as const)(
+  // the plan; PLAN_UNKNOWN is a plan the server no longer knows). ENGINE_QUEUE_FULL, a refusal that may pass, asks
+  // again since fix round 4 (below).
+  it.each(['PLAN_UNKNOWN', 'TRAIL_UNAVAILABLE'] as const)(
     'the check is refused %s: still Cannot tell, the review warns, never "Not saved"',
     async (code) => {
       const { server } = await open()
@@ -1075,7 +1087,11 @@ describe('[INV-22] [CAP-TXN-SAVE] fix round 3: only a server answer ends the wai
     const { server } = await waiting()
     server.fault(...faults)
     for (let i = 0; i < faults.length; i += 1) await aSecond()
-    expect(dialogText()).toContain('Your last save is still running.')
+    // fix round 4 (verifier round 4, F2): the last answer said nothing about the save, so the dialog no longer says it
+    // still runs
+    expect(dialogText()).toContain('Still checking your last save.')
+    expect(dialogText()).not.toContain('Your last save is still running.')
+    expect(dialogText()).not.toContain('Check Activity before saving again.')
     expect(proposes(server)).toBe(1)
     server.settle('plan-plain-1', 'applied')
     await aSecond()
@@ -1097,13 +1113,13 @@ describe('[INV-22] [CAP-TXN-SAVE] fix round 3: only a server answer ends the wai
     },
   )
 
-  it('Close during the wait, then Save: a lost answer still waits (the server last said it still runs)', async () => {
+  it('Close during the wait, then Save: a lost answer still waits', async () => {
     const { server } = await waiting()
     await key({ key: 'Escape' })
     expect(dialog()).toBeNull()
     server.fault({ network: true })
     await press('save')
-    expect(dialogText()).toContain('Your last save is still running.')
+    expect(dialogText()).toContain('Checking the last save…')
     expect(dialogText()).not.toContain('Check Activity before saving again.')
     expect(proposes(server)).toBe(1)
     server.settle('plan-plain-1', 'applied')
@@ -1142,5 +1158,115 @@ describe('[INV-22] [CAP-TXN-SAVE] fix round 3: only a server answer ends the wai
     const more = applies(server).length - start
     expect(more).toBeGreaterThanOrEqual(1)
     expect(more).toBeLessThanOrEqual(3)
+  })
+})
+
+describe('[INV-22] [CAP-TXN-SAVE] fix round 4: a first check asks again too; what the check last heard (verifier round 4)', () => {
+  const close = async () => {
+    footerButton(/^Close$/)?.click()
+    await settle()
+    expect(dialog()).toBeNull()
+  }
+  const aSecond = async () => {
+    await new Promise((r) => setTimeout(r, 1150))
+    await settle()
+  }
+  const proposes = (s: ProposalServer) => s.requests.filter((r) => r.path === 'transactions.add').length
+  /** A save that went through, then its answer was lost: Cannot tell, the plan held, the dialog closed. */
+  const savedButLost = async () => {
+    const m = await open()
+    m.server.apply({ network: true, saved: true })
+    await press('save')
+    expect(dialogText()).toContain('Finzytrack cannot tell whether this change was saved.')
+    await close()
+    return m
+  }
+
+  // must-not-pass (V4-F1, the verifier's test brought in): a first check's lost answer opens the review that warns,
+  // while the server, which would have told the held plan's outcome, is reachable
+  it('a first check whose answer is lost asks again a second later: Saved, never the review that warns', async () => {
+    const { server } = await savedButLost()
+    server.fault({ network: true })
+    await press('save')
+    expect(dialogText()).toContain('Checking the last save…')
+    expect(dialogText()).toContain('Still checking your last save.')
+    expect(dialogText()).toContain('Finzytrack could not get an answer from its server.')
+    expect(dialogText()).not.toContain('Check Activity before saving again.')
+    expect(dialogText()).not.toContain('Your last save is still running.')
+    await aSecond()
+    expect(dialog()).toBeNull()
+    expect(toasts()).toEqual(['Saved 1 transaction. This was your last save. Save again for any newer edits.'])
+    expect(server.writes).toBe(1)
+    expect(proposes(server)).toBe(1)
+  })
+
+  // must-not-pass (V4-F1b, the verifier's test brought in): the press the review that warns offers writes a second
+  // copy of a save that went through
+  it('a lost first check, then the press it offers: no second write', async () => {
+    const { server } = await savedButLost()
+    server.fault({ network: true })
+    await press('save')
+    button(/^Save/)?.click()
+    await settle()
+    await key({ key: 'Enter', metaKey: true })
+    expect(server.writes).toBe(1)
+    await aSecond()
+    expect(server.writes).toBe(1)
+  })
+
+  // V4-F4 (kills the verifier's mutant R11: a 200 the window cannot read taken as "still running"): a first check
+  // answered with an unreadable 200, or a refusal that may pass, asks again and says why it waits
+  it.each<[string, FaultAnswer, string[]]>([
+    ['an unreadable 200', { garbled: { status: 'done' } }, []],
+    [
+      'ENGINE_QUEUE_FULL',
+      { error: 'ENGINE_QUEUE_FULL' },
+      ['Finzytrack is busy with other ledger work.', 'Please try again in a moment.'],
+    ],
+  ])('a first check answered with %s asks again a second later, saying why it waits', async (_name, fault, words) => {
+    const { server } = await savedButLost()
+    server.fault(fault)
+    await press('save')
+    const t = dialogText()
+    expect(t).toContain('Still checking your last save.')
+    for (const w of words) expect(t).toContain(w)
+    expect(t).not.toContain('Your last save is still running.')
+    expect(t).not.toContain('Check Activity before saving again.')
+    await aSecond()
+    expect(toasts()).toEqual(['Saved 1 transaction. This was your last save. Save again for any newer edits.'])
+    expect(server.writes).toBe(1)
+    expect(proposes(server)).toBe(1)
+  })
+
+  // must-not-pass (V4-F2, the verifier's test brought in): "Your last save is still running." said from an earlier
+  // answer while every re-send meets a refusal that may pass; the refusal's own reason and next step are not said
+  it('the first save ends, then every re-send meets a refusal that may pass: its words, never "still running"', async () => {
+    const { server } = await open()
+    server.apply({ error: 'CHANGE_OUTCOME_UNKNOWN' })
+    await press('save')
+    await close()
+    server.settle('plan-plain-1', 'pending')
+    await press('save')
+    expect(dialogText()).toContain('Your last save is still running.')
+    server.settle('plan-plain-1', 'applied')
+    server.fault(...Array.from({ length: 3 }, () => ({ error: 'MIRROR_UNAVAILABLE' as const })))
+    await aSecond()
+    const t = dialogText()
+    expect(t).not.toContain('Your last save is still running.')
+    expect(t).toContain('Still checking your last save.')
+    expect(t).toContain("Finzytrack could not read this workspace's data just now.")
+    expect(t).toContain('Try again. If it keeps happening, open the workspace again.')
+    // Close keeps the hold, and what the check last heard: the next Save's check says the refusal's words at once
+    await close()
+    server.hold()
+    await press('save')
+    expect(dialogText()).toContain("Finzytrack could not read this workspace's data just now.")
+    expect(dialogText()).not.toContain('Your last save is still running.')
+    server.release()
+    // the server's answer ends it: Saved, one write
+    for (let i = 0; i < 4 && dialog() !== null; i += 1) await aSecond()
+    expect(dialog()).toBeNull()
+    expect(toasts().at(-1)).toBe('Saved 1 transaction. This was your last save. Save again for any newer edits.')
+    expect(server.writes).toBe(1)
   })
 })

@@ -400,7 +400,8 @@ path (`app.workspaces.applies`, `app.platform.engine_jobs.scheduler`, `save.py`,
     said the first save still runs, and nothing since has said otherwise. It survives Close, so the next Save's check
     after a Close waits on a lost answer too, and the dialog says "Your last save is still running." at once (the
     server's last word). The server's own Cannot tell (`stillUnsure`) lets it go. One field, one meaning.
-  - **A first check's lost answer stays Cannot tell** (owner's decision 1, fix round 1: "If the server still can't
+  - *(Withdrawn in fix round 4: the orchestrator applied the owner's rule to the first check; see round 4.)* **A first
+    check's lost answer stays Cannot tell** (owner's decision 1, fix round 1: "If the server still can't
     tell, the review opens"): before the server has said the first save runs, the window has no word that a save is
     running, and the review that warns is what the owner chose. Stated, and flagged to the orchestrator: the owner's
     "only a real server answer ends the wait" could be read to cover a first check too (a blip on it opens the review
@@ -420,3 +421,53 @@ path (`app.workspaces.applies`, `app.platform.engine_jobs.scheduler`, `save.py`,
   passing; a client code, an unreadable 200 or a null answer taken as Cannot tell; the server's `unknown` taken as lost;
   the composable reading a lost answer as Cannot tell, on either path; no wait between re-sends (the verifier's M7);
   the view's running line dropped; the lost wait with no timer).
+
+- Round 4, head 9fb095db: verifier PASS WITH FINDINGS (no High). Evidence in the session scratchpad (`s0264-v4/`: the
+  attack tests V4-F1, V4-F1b, V4-F2 in `v4repro.test.ts`; the mutants R1 to R16, two survivors).
+- The decision for V4-F1 (the orchestrator, 2026-12-08, applying the owner's round-3 answer "Keep waiting (Cheapest,
+  Cleanest, Recommended)", offered as "Only a real server answer ends the wait: a lost or refused poll just tries again
+  next second. If the server truly can't tell (e.g. restarted: it answers 'plan unknown'), the warning review opens as
+  you decided. Close still keeps the hold."). The orchestrator told the owner: "Your rule from round 3 decides this:
+  'Only a real server answer ends the wait'. A lost answer isn't the server saying it can't tell. So I'm applying your
+  rule to the first check as well, without a new question."
+
+| ID | Severity | Class | Disposition |
+|---|---|---|---|
+| V4-F1 | Medium | a | A first check whose answer was lost (or met a refusal that may pass) opened the review that warns, whose press could write a second copy of a save that went through (V4-F1b). The orchestrator's decision: only a server answer ends a check, the first included. The machine's `checking × CHECK_LOST` without `running` row is gone; every lost answer waits and asks again (`waiting`, formerly `stillSaving`), and the `running` guard is removed. Tests: the machine's table (`checking × CHECK_LOST → waiting`) and "a first check whose answer is lost waits and asks again…"; component "a first check whose answer is lost asks again a second later…" and "a lost first check, then the press it offers: no second write" (the verifier's V4-F1 and V4-F1b, brought in), "the check is lost again: it asks again a second later…" (was "…the review warns"); e2e "fix round 4: … a lost and a refused first check: it asks again, Saved, one write" (both browsers). |
+| V4-F2 | Low | d | "Your last save is still running." stayed while every re-send met a refusal that may pass, after the save had ended, and the refusal's own reason and next step were never shown. The hold keeps what the check last heard (`Held.heard`: `running`, or `lost` with the refusal's or failure's `AppError`, replacing `Held.running`); the dialog says "Your last save is still running." only while the server's last word was that, and otherwise "Still checking your last save." with the reason and next step (`checkLines`). Keep waiting is unchanged. Tests: the machine's "what the check last heard…"; component "the first save ends, then every re-send meets a refusal that may pass: its words, never 'still running'" (the verifier's V4-F2, brought in and extended across Close), the round-3 "%s mid-wait" flows now expect "Still checking your last save."; `applyOutcome.test.ts` (a lost answer keeps its error). |
+| V4-F3 | Low | d | `applyOutcome.ts`'s rationale said `WORKSPACE_NOT_READY` came from an open still getting ready, before the save. Rewritten: it is the save's own gate after the job took the plan (`engine_jobs.save.answer_of`, a mirror not yet current; the access gate no longer answers it since S0205), and `ENGINE_STOPPED` can be the job's `NotDone`; both end the change `not_applied` with its claim kept, so the next re-send answers `not_applied` from `_repeat`. |
+| V4-F4 | Low | c | No component test for a first check answered lost or unreadable (mutant R11 survived: an unreadable 200 taken as "still running"). Component "a first check answered with %s asks again a second later, saying why it waits" (an unreadable 200, `ENGINE_QUEUE_FULL`): an unreadable 200 says "Still checking your last save." and never "Your last save is still running.", which kills R11 (run again as `u15` below). |
+| V4-note | Low | c | `PASSING` was not tied to the registry. `applyOutcome.test.ts` "the refusals that may pass are exactly the codes changes.apply declares that the registry marks retryable" reads every `retryable` flag from the registry's source (`backend/src/app/platform/errors/registry.py`; every `ErrorSpec(` must be read, and every server code found) and `changes.apply`'s codes from `contracts/operations.json`. It passes on 9fb095db (a guard against drift, not a regression test). |
+| R16 | Low | b | No `clearTimeout` in `stop` is the round-2 `r17` and round-3 M8 equivalent: a stopped actor drops the late `WAITED`. |
+
+- Fix round 4, decisions (agent):
+  - **What the dialog says while a check waits** (V4-F2; wording only, Keep waiting unchanged): one field, the last
+    word the check heard. "Your last save is still running." only while that is the server's still-running answer.
+    After a lost answer or a refusal that may pass, "Still checking your last save." with the `AppError`'s message and
+    next step (a refusal's registry words, or the client's own for a lost connection: "Finzytrack could not get an
+    answer from its server."); a thrown value that is not an `AppError` and a 200 that cannot be read have no words
+    of their own, so only the first line. A lost connection replaces "still running" too: the server's last word may
+    still be that, but the window's last attempt to ask failed, and saying so is the truer line (the rule's "only
+    while" is kept). What was heard survives Close, so the next check shows it at once (as `running` did in round 3).
+    Stated limit: the registry's next step for `WORKSPACE_NOT_READY` ("… If you were saving a change, preview it
+    again.") and for a lost connection ("… then try again.") are written for a single request; here the window asks
+    again itself. Shown as the orchestrator asked (the registry's words); not a backlog row.
+  - **`stillSaving` renamed `waiting`**: since a lost first check waits too, "still saving" was no longer true of the
+    state. The guard `stillSaving` keeps its name (it reads the `STILL_SAVING` event).
+  - **The registry tie reads the backend's source** (the verifier's note): the contract types `retryable` as a plain
+    boolean, so the flags exist only in `app.platform.errors.registry`. A cleaner source would be the contract carrying
+    each code's flag (a backend export change), out of this round's scope; the test fails loudly if the source's form
+    changes.
+- Fix round 4, base failure: on 9fb095db the machine file fails to load (the `waiting` state), and 20 tests fail in the
+  other three files (a lost answer's error kept; the first check's lost, unreadable and refused answers; the round-3
+  mid-wait flows' new words; V4-F1, V4-F1b, V4-F2). Passing on the base, and named so: the registry tie (a guard) and
+  "Close during the wait, then Save: a lost answer still waits" (its assertion loosened to the title line). The e2e
+  flow was not run on the base.
+- Fix round 4, self-mutation on the changed checks (`scripts/mutants.py`, plan `s0264-fr4-mutants.toml` in the session
+  scratchpad; vitest over `tests/unit/features/changes`): 19 tried, 19 killed (a first check's lost answer opening the
+  review; a lost answer not recorded, recorded as "still running", or without its words; the server's Cannot tell
+  keeping what was heard; "still running" never recorded, reset at the next check, or set when the plan is held; the
+  view dropping what was heard; a client failure's or a refusal's words dropped; `WORKSPACE_NOT_OPEN` added to or
+  `ENGINE_STOPPED` taken from the refusals that may pass; the composable dropping the words, or reading a lost answer
+  or an unreadable 200 as "still running" (the verifier's R11); the dialog's lost line saying "still running", dropping
+  the next step, or dropping the running line).
