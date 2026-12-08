@@ -1092,3 +1092,46 @@ def test_a_plan_made_with_no_guard_is_not_checked(rig: Rig) -> None:
     """The S0117 confirm's tools plan with no guard: the list is None ("not checked"), never an empty "breaks none"."""
     p = rig.preview(rig.answer(new_errors=(KEY_A,)))
     assert p.breaks_reconciled is None
+
+
+# -- S0267: every field the propose bound is kept, the engine's own added ------------------------------------------
+
+
+def test_the_kept_plan_keeps_every_field_the_propose_bound(rig: Rig) -> None:
+    """`submit_preview` puts the engine's net effect, entries and the guard's list into the binding and keeps the
+    rest as the propose gave it: an undo's `undoes` and the facts of the change it undoes (W2d records `undoes`)."""
+    from datetime import UTC, datetime
+
+    from app.platform.plans import Binding, PlanCaller, SourceFile, UndoneFacts
+
+    facts = UndoneFacts(
+        "c-1", datetime(2026, 12, 8, tzinfo=UTC), PlanCaller("agent", "a", None), PlanCaller("window"), "s"
+    )
+    given = Binding(
+        op="changes.propose_undo@1",
+        proposer=PlanCaller("agent", "a", "t"),
+        reason="why",
+        summary="Undo 1 change.",
+        source_files=(SourceFile("/S/x.csv", "f" * 64),),
+        undoes=("c-1",),
+        undoing=facts,
+    )
+    rig.engine.scripted["preview"].append(rig.answer())
+    ticket = submit_preview(
+        rig.services, rig.target, rig.generation, MUTATOR, {"edits": []}, given, guard=lambda _e: ()
+    )
+    assert isinstance(ticket, JobTicket), ticket
+    out = ticket.wait(DEADLINE)
+    assert isinstance(out, Done), out
+    assert isinstance(out.value, Previewed), out.value
+    stored = rig.plans.find(W1, out.value.plan_id)
+    assert isinstance(stored, WritePlan)
+    b = stored.binding
+    assert (b.op, b.proposer, b.reason, b.summary, b.source_files) == (
+        given.op,
+        given.proposer,
+        given.reason,
+        given.summary,
+        given.source_files,
+    )
+    assert (b.undoes, b.undoing, b.breaks_reconciled) == (("c-1",), facts, ())

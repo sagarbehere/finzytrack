@@ -568,3 +568,25 @@ def test_a_text_block_over_one_text_piece_holds_the_same_json() -> None:
     text = result["content"][0]["text"]
     assert len(text) > 2 * TEXT_PIECE
     assert json.loads(text) == result["structuredContent"]
+
+
+def test_the_trusted_details_are_exactly_ids_and_digests_of_ours() -> None:
+    """The population test above reads `TRUSTED_DETAILS` itself, so this pins the list: every one a value of ours an
+    agent passes back; a ledger file's path (S0267's `CHANGE_CHANGED_OUTSIDE`, `UNDO_ORDER_UNKNOWN`) is never one."""
+    from app.mcp.encoding import TRUSTED_DETAILS
+
+    assert (
+        frozenset(
+            {
+                ("WORKSPACE_NOT_OPEN", "open_workspace"),
+                ("CURSOR_STALE", "restart_cursor"),
+                ("ACK_REQUIRED", "error_keys"),
+                ("UNPROMOTED_MUTATOR_ON_REAL_LEDGER", "mutator"),
+                ("CHANGE_NOT_SETTLED", "change_id"),
+                ("CHANGE_ALREADY_UNDONE", "undone_by"),
+                ("CHANGE_TOUCHED_LATER", "later"),
+                ("CHANGE_TOUCHED_LATER_UNDONE", "later"),
+            }
+        )
+        == TRUSTED_DETAILS
+    )
