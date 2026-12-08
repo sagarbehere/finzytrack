@@ -245,7 +245,7 @@ def _old(before: _Shown, after: _Shown) -> Old | None:
 
 
 def _text_list(value: object) -> tuple[str, ...]:
-    items: object = json.loads(value) if isinstance(value, str) else None
+    items: object = json.loads(value, parse_float=Decimal) if isinstance(value, str) else None
     if not isinstance(items, list):
         msg = "a tags or links value that is not a list"
         raise TypeError(msg)
@@ -257,7 +257,7 @@ def _text_list(value: object) -> tuple[str, ...]:
 
 
 def _place(meta: object) -> dict[str, object]:
-    found: object = json.loads(meta) if isinstance(meta, str) else None
+    found: object = json.loads(meta, parse_float=Decimal) if isinstance(meta, str) else None
     return cast("dict[str, object]", found) if isinstance(found, dict) else {}
 
 
