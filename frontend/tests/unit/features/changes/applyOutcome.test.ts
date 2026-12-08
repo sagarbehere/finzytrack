@@ -1,0 +1,140 @@
+// [CAP-TXN-SAVE] [INV-22] What an apply's answer says happened (S0264, S-U2 U2-8; Part A "ProposalReview" Failed,
+// Stale, Saved; IMP-0078: the outcome is exact, its cause best effort). "Saved" only for `applied`; "Not saved" only for
+// an answer that proves nothing was saved (the backend's own rule: `app.workspaces.applies.settled_of`, the confirm's
+// checks before the queue, the scheduler's ends for a job that wrote nothing); everything else is "Cannot tell".
+// Built from the contract: every code `changes.apply` declares (contracts/operations.json) is classified here by name,
+// and every other code, and every client code, is "Cannot tell".
+// Must not pass: "Saved" for `unknown`, `queued` or `pending`; "Not saved" for `CHANGE_OUTCOME_UNKNOWN`, `INTERNAL`, an
+// unfinished `WRITES_PAUSED`, a lost connection, an unreadable answer, or a code the window does not know.
+import { readFileSync } from 'node:fs'
+import { resolve } from 'node:path'
+
+import { describe, expect, it } from 'vitest'
+
+import { AppError, clientError, type ClientErrorCode, type ErrorCode } from '../../../../src/api/errors'
+import { serverErrorClasses } from '../../../../src/api/generated/errors.gen'
+import { outcomeOfAnswer, outcomeOfError } from '../../../../src/features/changes/applyOutcome'
+
+const serverError = (code: ErrorCode, details: unknown = null, retryable = false): AppError =>
+  new AppError({
+    code,
+    errorClass: 'conflict',
+    message: `The registry's words for ${code}.`,
+    dataSafe: true,
+    nextStep: 'The next step.',
+    issues: [],
+    retryable,
+    retryAfterMs: null,
+    details,
+    correlationId: 'c',
+    status: 409,
+  })
+
+/** The brief's table (S0264 Decisions): every code `changes.apply` declares, by what its answer proves. */
+const EXPECTED: Record<string, 'not-saved' | 'stale' | 'unknown'> = {
+  ACK_REQUIRED: 'not-saved', // the confirm's check, before the queue
+  ACK_UNEXPECTED: 'not-saved',
+  AGENT_APPLY_NOT_YET: 'not-saved', // the dispatcher, before the operation
+  CHANGE_NOT_FOUND: 'unknown', // never answered to a first apply: not proof of anything
+  CHANGE_NOT_SAVED: 'not-saved', // the save's own NotDone
+  CHANGE_OUTCOME_UNKNOWN: 'unknown',
+  ENCRYPTED_FILE_NOT_EDITABLE: 'not-saved',
+  ENGINE_QUEUE_FULL: 'not-saved', // refused at submit
+  ENGINE_STOPPED: 'not-saved', // before the engine's gate (past it: CHANGE_OUTCOME_UNKNOWN)
+  ENGINE_UNAVAILABLE: 'not-saved', // no engine, or closing before anything could be written
+  INTERNAL: 'unknown', // a job that raised after its pending record is `unknown` in the trail
+  JOB_CANCELLED: 'not-saved', // only before the commit point
+  LEDGER_EXTERNALLY_CHANGED: 'stale',
+  MIRROR_UNAVAILABLE: 'not-saved', // the run's read, before the apply
+  PLAN_EXPIRED: 'stale',
+  PLAN_UNKNOWN: 'stale',
+  PREVIEW_STALE: 'stale',
+  TRAIL_RECORD_UNREADABLE: 'not-saved', // refused before the pending record
+  TRAIL_UNAVAILABLE: 'not-saved',
+  UNPROMOTED_MUTATOR_ON_REAL_LEDGER: 'not-saved',
+  VALIDATION_FAILED: 'not-saved',
+  WORKSPACE_NOT_OPEN: 'not-saved', // the gate before the run, or a switch's quiesce of a job that never ran
+  WORKSPACE_NOT_READY: 'not-saved',
+  WORKSPACE_UNKNOWN: 'not-saved',
+  WRITES_PAUSED: 'unknown', // without `earlier_unfinished`: this save's own journal left open (below)
+  WRITE_REFUSED_CHECK_FAILED: 'not-saved',
+}
+
+const declared = (): string[] => {
+  const path = resolve(import.meta.dirname, '../../../../../contracts/operations.json')
+  const ops = (JSON.parse(readFileSync(path, 'utf8')) as { operations: { name: string; errors: string[] }[] })
+    .operations
+  const apply = ops.find((o) => o.name === 'changes.apply')
+  if (apply === undefined) throw new Error('changes.apply is not in the contract')
+  return apply.errors
+}
+
+describe('[CAP-TXN-SAVE] [INV-22] an apply’s answer', () => {
+  it('applied is Saved, with the change id', () => {
+    expect(outcomeOfAnswer({ change_id: 'c1', status: 'applied', link: null })).toEqual({
+      kind: 'saved',
+      changeId: 'c1',
+    })
+  })
+
+  it('not_applied (a repeat apply of a change that saved nothing) is Not saved, with no reason of its own', () => {
+    expect(outcomeOfAnswer({ change_id: 'c1', status: 'not_applied', link: null })).toEqual({
+      kind: 'not-saved',
+      error: null,
+      changeId: 'c1',
+    })
+  })
+
+  // must-not-pass: "Saved" for an outcome that has not settled or cannot be told
+  it.each(['unknown', 'queued', 'pending'] as const)('%s is Cannot tell, with the change id to open', (status) => {
+    expect(outcomeOfAnswer({ change_id: 'c1', status, link: null })).toEqual({ kind: 'unknown', changeId: 'c1' })
+  })
+
+  it('every code changes.apply declares is classified as the brief’s table says (the contract is the inventory)', () => {
+    const codes = declared()
+    expect([...codes].sort()).toEqual(Object.keys(EXPECTED).sort())
+    for (const code of codes) {
+      const o = outcomeOfError(serverError(code as ErrorCode))
+      expect([code, o.kind]).toEqual([code, EXPECTED[code]])
+    }
+  })
+
+  it('a refusal keeps its error (the registry’s reason and next step, and data_safe)', () => {
+    const e = serverError('TRAIL_UNAVAILABLE')
+    expect(outcomeOfError(e)).toEqual({ kind: 'not-saved', error: e, changeId: null })
+    const s = serverError('PREVIEW_STALE')
+    expect(outcomeOfError(s)).toEqual({ kind: 'stale', error: s })
+  })
+
+  it('WRITES_PAUSED is Not saved only when an earlier unfinished save paused writing', () => {
+    const earlier = serverError('WRITES_PAUSED', { reason: 'earlier_unfinished' })
+    expect(outcomeOfError(earlier).kind).toBe('not-saved')
+    // must-not-pass: this save's own journal left open (recovery decides) told "Not saved"
+    for (const details of [{ reason: 'unfinished_save' }, null, {}, { reason: 7 }, 'earlier_unfinished']) {
+      expect(outcomeOfError(serverError('WRITES_PAUSED', details)).kind).toBe('unknown')
+    }
+  })
+
+  it('every server code changes.apply does not declare is Cannot tell (a code added later fails closed)', () => {
+    const codes = new Set(declared())
+    for (const code of Object.keys(serverErrorClasses)) {
+      if (codes.has(code)) continue
+      expect([code, outcomeOfError(serverError(code as ErrorCode)).kind]).toEqual([code, 'unknown'])
+    }
+  })
+
+  // must-not-pass: a lost connection or an unreadable answer told "Not saved" (the save may have run)
+  it.each([
+    'CLIENT_NETWORK',
+    'CLIENT_DECODE',
+    'CLIENT_WRONG_WORKSPACE',
+    'CLIENT_UNEXPECTED',
+    'CLIENT_ABORTED',
+  ] as ClientErrorCode[])('%s is Cannot tell', (code) => {
+    expect(outcomeOfError(clientError(code))).toEqual({ kind: 'unknown', changeId: null })
+  })
+
+  it('a thrown value that is not an AppError is Cannot tell', () => {
+    expect(outcomeOfError(new Error('boom'))).toEqual({ kind: 'unknown', changeId: null })
+  })
+})

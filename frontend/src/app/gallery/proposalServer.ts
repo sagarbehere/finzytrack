@@ -1,0 +1,303 @@
+// An invented server for the window save (S0264, S-U2 U2-8; INV-23: every account, payee and amount here is made up): a
+// fetch function that answers `transactions.add` with a `Proposal` and `changes.apply` with an `Applied` or a refusal,
+// in the sidecar's envelope and with the registry's own words (backend `app.platform.errors.registry`), so the gallery's
+// add form and the unit tests drive the real API layer, `useProposal` and ProposalReview with no backend. A test chooses
+// the next answers (`propose`, `apply`, each a queue; when empty: the plain proposal, then `applied`), may hold the next
+// apply until `release` (the dialog's Saving…), and reads every request it got (`requests`). Any other path goes to
+// `fallback` (the gallery gives the invented Activity server, so "Open in Activity" lands on a page). It computes no
+// amount (EP-23): every amount is a fixed string.
+import type { Applied, Proposal } from '../../api/schemas'
+import { HARNESS_WORKSPACE } from './tableSpecimen'
+
+export type ProposalCase = 'plain' | 'breaks' | 'error' | 'offscreen' | 'unlisted'
+
+const json = (status: number, body: unknown) =>
+  new Response(JSON.stringify(body), { status, headers: { 'Content-Type': 'application/json' } })
+
+/** The registry's words and class for the codes the gallery answers (as the sidecar answers them). */
+const ERRORS = {
+  PREVIEW_STALE: {
+    class: 'conflict',
+    message: 'This preview is out of date, so Finzytrack did not save the change.',
+    next_step: 'Preview the change again.',
+    data_safe: true,
+    retryable: false,
+  },
+  PLAN_EXPIRED: {
+    class: 'not_found',
+    message: 'This preview is no longer available, so Finzytrack did not save the change this time.',
+    next_step: 'Preview the change again.',
+    data_safe: true,
+    retryable: false,
+  },
+  TRAIL_UNAVAILABLE: {
+    class: 'unavailable',
+    message: 'Finzytrack could not record this change in its activity list, so it did not save it.',
+    next_step:
+      'Preview the change again. If it keeps happening, check that your disk has free space, or copy the diagnostics and report a problem.',
+    data_safe: true,
+    retryable: false,
+  },
+  ENGINE_QUEUE_FULL: {
+    class: 'unavailable',
+    message: 'Finzytrack is busy with other ledger work.',
+    next_step: 'Please try again in a moment.',
+    data_safe: true,
+    retryable: true,
+  },
+  CHANGE_NOT_SAVED: {
+    class: 'conflict',
+    message: 'Finzytrack did not save your change.',
+    next_step: 'Follow the steps shown, then try again.',
+    data_safe: false,
+    retryable: false,
+  },
+  CHANGE_OUTCOME_UNKNOWN: {
+    class: 'unavailable',
+    message: 'The ledger engine stopped before it finished, so Finzytrack does not know yet whether it was done.',
+    next_step: 'Check your files before you try again: trying again could do it twice.',
+    data_safe: false,
+    retryable: false,
+  },
+  INTERNAL: {
+    class: 'internal',
+    message: 'Something went wrong inside Finzytrack.',
+    next_step: 'Copy the diagnostics and report a problem.',
+    data_safe: false,
+    retryable: false,
+  },
+  VALIDATION_FAILED: {
+    class: 'invalid',
+    message: 'Finzytrack could not accept this request because some values are not valid.',
+    next_step: 'Correct the values shown and try again.',
+    data_safe: true,
+    retryable: false,
+  },
+} as const
+
+type GalleryErrorCode = keyof typeof ERRORS
+
+function failure(code: GalleryErrorCode, details: unknown = null): Response {
+  const e = ERRORS[code]
+  return json(code === 'INTERNAL' ? 500 : code === 'VALIDATION_FAILED' ? 422 : code === 'PLAN_EXPIRED' ? 404 : 409, {
+    error: {
+      code,
+      class: e.class,
+      message: e.message,
+      data_safe: e.data_safe,
+      next_step: e.next_step,
+      issues: [],
+      retryable: e.retryable,
+      retry_after_ms: null,
+      details,
+      correlation_id: 'invented-correlation-id',
+    },
+  })
+}
+
+type Entry = NonNullable<Proposal['entries']>[number]
+
+const added = (key: string, payee: string, amount: string): Entry =>
+  ({
+    change: 'added',
+    content_hash: null,
+    date: '2026-12-02',
+    flag: '*',
+    key_digest: key,
+    links: [],
+    narration: 'Weekly shop',
+    old: null,
+    payee,
+    postings: [
+      { account: 'Expenses:Food:Groceries', amount, commodity: 'EUR' },
+      { account: 'Liabilities:Card', amount: `-${amount}`, commodity: 'EUR' },
+    ],
+    tags: [],
+  }) as unknown as Entry
+
+/** The gallery's proposals, one per case of the dialog (board 4). */
+function specimenProposal(kind: ProposalCase, n = 1): Proposal {
+  const base = {
+    plan_id: `plan-${kind}-${String(n)}`,
+    preview_hash: `hash-${kind}-${String(n)}`,
+    summary: 'Add 1 transaction dated 2026-12-02 with 2 postings.',
+    net_effect: [
+      { account: 'Liabilities:Card', commodity: 'EUR', delta: '-70.00' },
+      { account: 'Expenses:Food:Groceries', commodity: 'EUR', delta: '70.00' },
+    ],
+    entries: [added('k-new', 'Market Hall', '70.00')],
+    diff: [
+      {
+        path: 'main.beancount',
+        hunks: [
+          '@@ -412,0 +412,3 @@\n+2026-12-02 * "Market Hall" "Weekly shop"\n+  Expenses:Food:Groceries  70.00 EUR\n+  Liabilities:Card',
+        ],
+      },
+    ],
+    new_errors: [] as Proposal['new_errors'],
+    ack_required: false,
+    breaks_reconciled: [] as Proposal['breaks_reconciled'],
+    warnings: [] as Proposal['warnings'],
+    expires_at: '2026-12-02T15:00:00Z',
+  }
+  const balanceError = {
+    key: 'err-balance',
+    type: 'BalanceError',
+    message: 'Balance failed for Liabilities:Card: expected -1240.00 EUR != accumulated -1310.00 EUR',
+    account: 'Liabilities:Card',
+    date: '2026-12-01',
+  }
+  switch (kind) {
+    case 'plain':
+      return base as unknown as Proposal
+    case 'breaks':
+      return {
+        ...base,
+        entries: [{ ...added('k-new', 'Market Hall', '70.00'), date: '2026-11-28' } as Entry],
+        new_errors: [balanceError],
+        ack_required: true,
+        breaks_reconciled: [
+          {
+            key: 'err-balance',
+            account: 'Liabilities:Card',
+            date: '2026-12-01',
+            commodity: 'EUR',
+            expected: '-1240.00',
+            actual: '-1310.00',
+            off_by: '-70.00',
+          },
+        ],
+      } as unknown as Proposal
+    case 'error':
+      return {
+        ...base,
+        new_errors: [
+          {
+            key: 'err-closed',
+            type: 'ValidationError',
+            message: 'Account Expenses:Food:Groceries is not open on 2026-12-02',
+            account: 'Expenses:Food:Groceries',
+            date: '2026-12-02',
+          },
+        ],
+        ack_required: true,
+      } as unknown as Proposal
+    case 'offscreen':
+      return {
+        ...base,
+        summary: 'Change the payee of 3 transactions.',
+        entries: [
+          { ...added('k-seen', 'Market Hall', '70.00'), change: 'changed' } as Entry,
+          { ...added('k-away-1', 'Corner Bakery', '4.20'), change: 'changed' } as Entry,
+          { ...added('k-away-2', 'Corner Bakery', '26.15'), change: 'changed' } as Entry,
+        ],
+        net_effect: [],
+      } as unknown as Proposal
+    case 'unlisted':
+      return { ...base, entries: null } as unknown as Proposal
+  }
+}
+
+type ProposeAnswer = { proposal: Proposal } | { error: GalleryErrorCode }
+type ApplyAnswer =
+  { status: Applied['status']; change_id?: string } | { error: GalleryErrorCode; details?: unknown } | { network: true }
+
+export interface ProposalServerOptions {
+  /** Answers every other path (the gallery's Activity server). */
+  fallback?: (input: Request) => Promise<Response>
+  /** Each answer's delay, in ms. */
+  delay?: number
+  /** The proposal answered when no answer is queued. */
+  defaultCase?: ProposalCase
+}
+
+export interface ProposalServer {
+  respond: typeof globalThis.fetch
+  /** Queues the next propose answers. */
+  propose(...answers: ProposeAnswer[]): void
+  /** Queues the next apply answers. */
+  apply(...answers: ApplyAnswer[]): void
+  /** The next apply waits for `release`. */
+  hold(): void
+  release(): void
+  readonly requests: { path: string; body: unknown }[]
+}
+
+const wait = (ms: number) =>
+  new Promise<void>((r) => {
+    setTimeout(r, ms)
+  })
+
+export function createProposalServer(options: ProposalServerOptions = {}): ProposalServer {
+  const proposes: ProposeAnswer[] = []
+  const applies: ApplyAnswer[] = []
+  const requests: { path: string; body: unknown }[] = []
+  let held: Promise<void> | null = null
+  let releaseHeld: (() => void) | null = null
+  let proposed = 0
+  let changes = 0
+  const meta = () => ({
+    request_id: 'invented-request',
+    workspace_id: HARNESS_WORKSPACE,
+    ledger_version: `7/sha256:${'b'.repeat(64)}`,
+    config_version: null,
+  })
+
+  async function respond(input: Request): Promise<Response> {
+    const path = new URL(input.url).pathname
+    const name = path.endsWith('/transactions.add')
+      ? 'transactions.add'
+      : path.endsWith('/changes.apply')
+        ? 'changes.apply'
+        : null
+    if (name === null) {
+      if (options.fallback !== undefined) return options.fallback(input)
+      return failure('INTERNAL')
+    }
+    const body: unknown = await input.json()
+    requests.push({ path: name, body })
+    if (name === 'transactions.add') {
+      await wait(options.delay ?? 0)
+      proposed += 1
+      const next = proposes.shift() ?? { proposal: specimenProposal(options.defaultCase ?? 'plain', proposed) }
+      if ('error' in next) return failure(next.error)
+      return json(200, { data: next.proposal, meta: meta() })
+    }
+    if (held !== null) {
+      const h = held
+      held = null
+      await h
+    }
+    await wait(options.delay ?? 0)
+    const next = applies.shift() ?? { status: 'applied' as const }
+    if ('network' in next) throw new TypeError('Failed to fetch')
+    if ('error' in next) return failure(next.error, next.details ?? null)
+    changes += 1
+    const answer: Applied = {
+      change_id: next.change_id ?? `change-${String(changes)}`,
+      status: next.status,
+      link: null,
+    }
+    return json(200, { data: answer, meta: meta() })
+  }
+
+  return {
+    respond: respond as unknown as typeof globalThis.fetch,
+    propose: (...a) => {
+      proposes.push(...a)
+    },
+    apply: (...a) => {
+      applies.push(...a)
+    },
+    hold() {
+      held = new Promise<void>((r) => {
+        releaseHeld = r
+      })
+    },
+    release() {
+      releaseHeld?.()
+      releaseHeld = null
+    },
+    requests,
+  }
+}

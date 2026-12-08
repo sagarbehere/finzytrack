@@ -14,7 +14,11 @@
 //    (`changeEntries.ts`); no sort (B.5). It scrolls sideways inside its own box at 400 px, its # column pinned.
 // 6. **File diff** (`FileDiff`).
 // Every text is drawn as text (INV-09); every number as the server sent it (EP-23).
-import { computed, shallowRef, watch } from 'vue'
+// S0264 (U2-8): a proposal before its save (`outcome: 'proposed'`, ProposalReview): "This save breaks a reconciled
+// balance." over the facts (no sentence about the ledger now: it is not saved yet), and "1 new ledger error. You can save
+// anyway." with each error; `focusTarget()` is where the dialog's focus starts: the table's active row (or its region
+// before a row is drawn), else the open tab.
+import { computed, shallowRef, useTemplateRef, watch } from 'vue'
 
 import { formatCount } from '../../../domain/format'
 import { useDrillLink } from '../filters/useDrillLink'
@@ -31,8 +35,8 @@ const props = defineProps<{
   change: ShownChange
   /** Whether the change was saved (fix round 1, verifier V1): only a saved change breaks a balance; one that was not
    * saved shows no broken balance, and one that cannot be told shows the facts as conditional, with no sentence about
-   * the ledger now. The warnings were accepted for it either way. */
-  outcome: 'saved' | 'not-saved' | 'unknown'
+   * the ledger now. The warnings were accepted for it either way. `proposed`: not saved yet (S0264). */
+  outcome: 'saved' | 'not-saved' | 'unknown' | 'proposed'
   /** Names the table's read (its selection is bound to it): the change's id. */
   readKey: string
 }>()
@@ -44,6 +48,7 @@ const breaks = computed(() => (props.outcome === 'not-saved' ? [] : (props.chang
 const warnings = computed(() => {
   const n = props.change.acknowledged_error_keys.length
   if (n === 0) return null
+  if (props.outcome === 'proposed') return `${plural(n, 'new ledger error', 'new ledger errors')}. You can save anyway.`
   const what = plural(n, 'warning', 'warnings')
   return props.outcome === 'saved' ? `Saved with ${what} accepted.` : `${what} accepted for this change.`
 })
@@ -69,12 +74,22 @@ watch(
   },
 )
 
+const root = useTemplateRef<HTMLElement>('root')
+const table = useTemplateRef<{ activeCell: () => HTMLElement | null }>('table')
+/** Where a dialog's focus starts (S0264): the table's active row (or its region), else the open tab. */
+function focusTarget(): HTMLElement | null {
+  return (
+    table.value?.activeCell() ?? root.value?.querySelector<HTMLElement>('[role="tab"][data-state="active"]') ?? null
+  )
+}
+defineExpose({ focusTarget })
+
 const drill = useDrillLink()
 const accountLink = (account: string) => drill.to({ account: { name: account, match: 'exact' } }, account)
 </script>
 
 <template>
-  <div class="flex min-w-0 flex-col gap-3">
+  <div ref="root" class="flex min-w-0 flex-col gap-3">
     <div
       v-if="breaks.length > 0"
       class="bg-notice-warning text-notice-warning-foreground flex flex-col gap-1 rounded-lg px-3.5 py-2.5 text-sm"
@@ -83,7 +98,9 @@ const accountLink = (account: string) => drill.to({ account: { name: account, ma
         {{
           props.outcome === 'saved'
             ? 'Breaks a reconciled balance.'
-            : 'If this change was saved, it breaks a reconciled balance.'
+            : props.outcome === 'proposed'
+              ? 'This save breaks a reconciled balance.'
+              : 'If this change was saved, it breaks a reconciled balance.'
         }}
       </p>
       <p v-for="b in breaks" :key="b.key" class="[overflow-wrap:anywhere]">
@@ -119,6 +136,7 @@ const accountLink = (account: string) => drill.to({ account: { name: account, ma
         </p>
         <DataTable
           v-else
+          ref="table"
           class="h-[min(32rem,70vh)]"
           label="Transactions in this change"
           :columns="CHANGE_COLUMNS"

@@ -1,0 +1,175 @@
+// [INV-33] [INV-22] [INV-18] [EP-31] [CAP-TXN-SAVE] [CAP-AI-PROPOSALS] The window save and its review in real Chromium and
+// WebKit over the invented proposal server (S0264, S-U2 U2-8; `/dev/gallery/proposal/w/<ws>/transactions`; board 4), by
+// the keyboard alone: ⌘S saves at once when nothing needs a look; a save that breaks a reconciled balance opens the
+// review with focus on the transaction table, where Enter and ⌘S save nothing and ⌘↵ saves, and focus goes back to the
+// opener; Review… then Esc; stale, then Preview again, then ⌘↵; Cannot tell with Open in Activity, never "Not saved";
+// axe in both themes; at 400 px nothing goes past the window's edge.
+import type { Page } from '@playwright/test'
+
+import { checkA11y, expect, test } from '../harness/fixtures'
+import { settled, shortcutKeys, tabTo } from '../keys'
+
+const WS = '0123456789abcdef' // the gallery harness's invented workspace (HARNESS_WORKSPACE)
+
+async function openForm(page: Page, query = 'case=plain', theme: 'light' | 'dark' = 'light'): Promise<void> {
+  await page.clock.setSystemTime(Date.parse('2026-12-04T10:00:00Z'))
+  await page.routeWebSocket(/^ws:\/\/localhost:5299\//, () => undefined)
+  await page.goto(`/dev/gallery/proposal/w/${WS}/transactions?${query}&theme=${theme}`)
+  await expect(page.getByRole('heading', { name: 'Transactions', level: 1 })).toBeVisible()
+}
+
+/** Queues the next answers of the invented server (`window.__proposalServer`). */
+async function queueApply(page: Page, answer: Record<string, unknown>): Promise<void> {
+  await page.evaluate((a) => {
+    ;(window as unknown as { __proposalServer: { apply: (x: unknown) => void } }).__proposalServer.apply(a)
+  }, answer)
+}
+const applies = (page: Page) =>
+  page.evaluate(
+    () =>
+      (window as unknown as { __proposalServer: { requests: { path: string }[] } }).__proposalServer.requests.filter(
+        (r) => r.path === 'changes.apply',
+      ).length,
+  )
+const inTable = (page: Page) =>
+  page.evaluate(() => document.activeElement?.closest('[aria-label="Transactions in this change"]') != null)
+const focusedName = (page: Page) =>
+  page.evaluate(() => {
+    const el = document.activeElement
+    return el === null ? '' : (el.getAttribute('aria-label') ?? el.textContent.replace(/\s+/g, ' ').trim())
+  })
+
+test.describe('[INV-33] [CAP-TXN-SAVE] the window save by the keyboard alone', () => {
+  test.use({ viewport: { width: 1400, height: 900 } })
+
+  test('⌘S saves at once when nothing needs a look: the toast, no dialog', async ({ page }) => {
+    await openForm(page)
+    const { mod } = await shortcutKeys(page)
+    await page.getByRole('heading', { name: 'Transactions', level: 1 }).focus()
+    await page.keyboard.press(`${mod}+KeyS`)
+    await expect(page.getByText('Saved 1 transaction.')).toBeVisible()
+    await expect(page.getByRole('dialog')).toHaveCount(0)
+    expect(await applies(page)).toBe(1)
+  })
+
+  test('a broken balance: focus on the table, Enter and ⌘S save nothing, ⌘↵ saves, focus back on Save', async ({
+    page,
+  }) => {
+    await openForm(page, 'case=breaks')
+    const { mod } = await shortcutKeys(page)
+    await page.getByRole('heading', { name: 'Transactions', level: 1 }).focus()
+    await tabTo(page, `Save ${mod === 'Meta' ? '⌘S' : 'Ctrl+S'}`)
+    await page.keyboard.press('Enter')
+    const dialog = page.getByRole('dialog', { name: 'Review before saving' })
+    await expect(dialog).toBeVisible()
+    await expect(dialog).toContainText('This save breaks a balance that matched your statement.')
+    await expect.poll(() => inTable(page)).toBe(true)
+    await page.keyboard.press('Enter')
+    await page.keyboard.press(`${mod}+KeyS`)
+    await expect(dialog).toBeVisible()
+    expect(await applies(page)).toBe(0)
+    // Tab reaches Cancel, then the primary button with its key
+    await tabTo(page, 'Cancel')
+    await page.keyboard.press('Tab')
+    expect(await focusedName(page)).toBe(`Save with 1 warning ${mod === 'Meta' ? '⌘↵' : 'Ctrl+Enter'}`)
+    await page.keyboard.press(`${mod}+Enter`)
+    await expect(dialog).toHaveCount(0)
+    await expect(page.getByText('Saved 1 transaction.')).toBeVisible()
+    await expect.poll(() => focusedName(page)).toBe(`Save ${mod === 'Meta' ? '⌘S' : 'Ctrl+S'}`)
+    expect(await applies(page)).toBe(1)
+  })
+
+  test('Review… opens on request; Esc closes it, saves nothing and gives focus back', async ({ page }) => {
+    await openForm(page)
+    await page.getByRole('heading', { name: 'Transactions', level: 1 }).focus()
+    await tabTo(page, 'Review…')
+    await page.keyboard.press('Enter')
+    await expect(page.getByRole('dialog', { name: 'Review before saving' })).toBeVisible()
+    await page.keyboard.press('Escape')
+    await expect(page.getByRole('dialog')).toHaveCount(0)
+    await expect.poll(() => focusedName(page)).toBe('Review…')
+    expect(await applies(page)).toBe(0)
+  })
+
+  test('stale: "Nothing was saved.", Preview again (focused), then ⌘↵ saves the new plan', async ({ page }) => {
+    await openForm(page, 'case=breaks')
+    const { mod } = await shortcutKeys(page)
+    await queueApply(page, { error: 'PREVIEW_STALE' })
+    await page.getByRole('heading', { name: 'Transactions', level: 1 }).focus()
+    await page.keyboard.press(`${mod}+KeyS`)
+    const dialog = page.getByRole('dialog', { name: 'Review before saving' })
+    await expect.poll(() => inTable(page)).toBe(true)
+    await page.keyboard.press(`${mod}+Enter`)
+    await expect(dialog).toContainText('The ledger changed since this preview. Nothing was saved.')
+    await expect.poll(() => focusedName(page)).toBe('Preview again')
+    await page.keyboard.press('Enter')
+    // the new plan is drawn when Save is offered again (while it is proposed, "Previewing again…" and Save disabled)
+    await expect(dialog.getByRole('button', { name: /^Save with 1 warning/ })).toBeEnabled()
+    await expect(dialog).not.toContainText('Nothing was saved.')
+    await expect.poll(() => inTable(page)).toBe(true)
+    await page.keyboard.press(`${mod}+Enter`)
+    await expect(dialog).toHaveCount(0)
+    await expect(page.getByText('Saved 1 transaction.')).toBeVisible()
+    expect(await applies(page)).toBe(2)
+  })
+
+  test('Cannot tell: never "Not saved"; Open in Activity (focused) opens the list', async ({ page }) => {
+    await openForm(page)
+    const { mod } = await shortcutKeys(page)
+    await queueApply(page, { error: 'CHANGE_OUTCOME_UNKNOWN' })
+    await page.getByRole('heading', { name: 'Transactions', level: 1 }).focus()
+    await page.keyboard.press(`${mod}+KeyS`)
+    const dialog = page.getByRole('dialog', { name: 'Review before saving' })
+    await expect(dialog).toContainText('Finzytrack cannot tell whether this change was saved.')
+    await expect(dialog).not.toContainText('Not saved')
+    await expect(dialog.getByRole('button', { name: /^Save/ })).toHaveCount(0)
+    await expect.poll(() => focusedName(page)).toBe('Open in Activity')
+    await page.keyboard.press('Enter')
+    await expect(page).toHaveURL(new RegExp(`/w/${WS}/activity$`))
+    await expect(page.getByRole('dialog')).toHaveCount(0)
+  })
+})
+
+test.describe('[INV-18] [CAP-TXN-SAVE] the review in both themes (board 4)', () => {
+  test.use({ viewport: { width: 1400, height: 900 } })
+  for (const theme of ['light', 'dark'] as const)
+    test(`axe, ${theme}: the review of a save that breaks a balance, then its refusal`, async ({ page }) => {
+      await openForm(page, 'case=breaks', theme)
+      const { mod } = await shortcutKeys(page)
+      await page.getByRole('heading', { name: 'Transactions', level: 1 }).focus()
+      await page.keyboard.press(`${mod}+KeyS`)
+      const dialog = page.getByRole('dialog', { name: 'Review before saving' })
+      await expect(dialog).toContainText('Liabilities:Card')
+      await checkA11y(page)
+      await queueApply(page, { error: 'TRAIL_UNAVAILABLE' })
+      await page.keyboard.press(`${mod}+Enter`)
+      await expect(dialog).toContainText('Not saved.')
+      await expect(dialog).toContainText('Your ledger files are safe.')
+      await checkA11y(page)
+    })
+})
+
+test.describe('[EP-31] [CAP-TXN-SAVE] the review at 400 px', () => {
+  test.use({ viewport: { width: 400, height: 800 } })
+  test('nothing goes past the window’s edge; the buttons stay in view', async ({ page }) => {
+    await openForm(page, 'case=breaks')
+    const { mod } = await shortcutKeys(page)
+    await page.getByRole('heading', { name: 'Transactions', level: 1 }).focus()
+    await page.keyboard.press(`${mod}+KeyS`)
+    const dialog = page.getByRole('dialog', { name: 'Review before saving' })
+    await expect(dialog).toContainText('Liabilities:Card')
+    await settled(page)
+    const fits = await page.evaluate(() => {
+      const width = document.documentElement.clientWidth
+      const dlg = document.querySelector('[role="dialog"]')
+      const past = [...(dlg?.querySelectorAll('*') ?? [])].filter((e) => {
+        if (e.closest('[role="region"][aria-label="Transactions in this change"]') !== null) return false
+        return e.getBoundingClientRect().right > width + 0.5
+      })
+      return { page: document.documentElement.scrollWidth <= width, past: past.map((e) => e.tagName).slice(0, 3) }
+    })
+    expect(fits).toEqual({ page: true, past: [] })
+    await expect(dialog.getByRole('button', { name: /^Save with 1 warning/ })).toBeInViewport()
+    await checkA11y(page)
+  })
+})
