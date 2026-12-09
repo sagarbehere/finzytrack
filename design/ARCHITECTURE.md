@@ -1225,7 +1225,8 @@ The versions below are the newest stable releases published on or before **2026-
     src/…                                       §3.1 (*.vue and *.ts)
     tests/  unit/ · machines/ (model-based) · contract/ (stream fixtures)
     e2e/                                        Playwright acceptance flows + exploratory charters; harness/ (fixtures.ts,
-                                                policy.ts, selftest/: the acceptance harness's browser side, S0030)
+                                                policy.ts, routeGuard.ts (S0273), selftest/: the acceptance
+                                                harness's browser side, S0030)
     scripts/                                    frontend build tooling (.mjs): gen-api-types (S0046), gen-api-extras,
                                                 gen-recipe-types
   shell/

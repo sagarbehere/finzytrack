@@ -90,6 +90,22 @@ test('under the app CSP a foreign request is refused before the guard, and still
   }
 })
 
+test('a request the guard is still forwarding when the test ends does not fail the test (S0273)', async ({ page }) => {
+  // The app keeps reading /api after a test's last step, so the context can close under a forwarded request (CI:
+  // "route.fetch: Test ended." in WebKit). Here the page keeps requests in flight to the end: on the harness before
+  // S0273 about half the runs failed so, in Chromium and WebKit.
+  await page.goto('/')
+  const forwarded = page.waitForRequest((r) => new URL(r.url()).pathname === '/api/boot')
+  await page.evaluate(() => {
+    const { token } = (window as unknown as { __FT_SHELL__: { token: string } }).__FT_SHELL__
+    const loop = async (): Promise<void> => {
+      for (;;) await fetch('/api/boot', { headers: { 'X-FT-Token': token } }).catch(() => undefined)
+    }
+    for (let i = 0; i < 4; i++) void loop()
+  })
+  await forwarded
+})
+
 test('a second page, a popup and a test that uses only the context are guarded too', async ({
   page,
   context,

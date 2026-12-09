@@ -11,6 +11,9 @@
 //   - console errors, uncaught page errors, failed requests and HTTP error responses fail the test;
 //   - a request to the preview server's own `/api/...` goes to the run's sidecar (S0175), so the page reads the
 //     run's backend from its own origin, with the page's own headers and the sidecar's `Host`;
+//   - a route step that fails once the end-of-test checks are done (the contexts close under a request the app is still
+//     making) is let go; before that it fails the test, and a foreign request is refused and recorded either way
+//     (S0273, routeGuard.ts);
 //   - every page gets the run's shell token as the desktop window does, `window.__FT_SHELL__ = {token}` before its
 //     scripts run (S0194, BL-0115), and so sends it on its API requests (src/api/client.ts);
 //   - axe runs on every page still open at the end (call `checkA11y(page)` for pages a flow passes through);
@@ -25,7 +28,8 @@ import AxeBuilder from '@axe-core/playwright'
 import { test as base, expect, type Browser, type BrowserContext, type Page } from '@playwright/test'
 
 import { settled } from '../keys'
-import { apiForward, checkRealClock, parseReady, requestAllowed, type Run } from './policy'
+import { checkRealClock, parseReady, requestAllowed, type Run } from './policy'
+import { guardRoute, type Ending } from './routeGuard'
 
 export { expect }
 
@@ -137,6 +141,7 @@ async function arm(
   problems: string[],
   forward: { preview: string; backend: string },
   realClock: boolean,
+  ending: Ending,
 ): Promise<void> {
   // S0242 (BL-0413): only the perf project (playwright.perf.config.ts) keeps the browser's own clock: Playwright's clock
   // replaces `performance`, `requestAnimationFrame` and the timers with its own, so a frame or a time measured under it
@@ -146,24 +151,8 @@ async function arm(
   await context.addInitScript((token: string) => {
     Object.defineProperty(window, '__FT_SHELL__', { value: Object.freeze({ token }) })
   }, run.token)
-  await context.route('**/*', async (route) => {
-    const url = route.request().url()
-    const sidecarUrl = apiForward(url, forward.preview, forward.backend)
-    if (sidecarUrl !== null) {
-      // S0175: the page asks its own origin for /api, as it will when the sidecar serves the bundle (BL-0324); here
-      // the preview server serves the bundle, so the request goes to this run's sidecar, and only to it.
-      // S0194: the page's own headers (its token among them) with the sidecar's own Host, as when it serves the page
-      const headers = Object.fromEntries(
-        Object.entries(await route.request().allHeaders()).filter(([name]) => name !== 'host'),
-      )
-      await route.fulfill({ response: await route.fetch({ url: sidecarUrl, headers }) })
-    } else if (requestAllowed(url, ours)) {
-      await route.fallback()
-    } else {
-      problems.push(`request to a foreign origin, aborted: ${url}`)
-      await route.abort('blockedbyclient')
-    }
-  })
+  // S0273: routeGuard.ts (forwarding /api, refusing and recording foreign origins, letting a step go once the test ended)
+  await context.route('**/*', (route) => guardRoute(route, { ours, forward, problems, ending }))
   await context.routeWebSocket(
     () => true,
     async (ws) => {
@@ -236,13 +225,14 @@ export const test = base.extend<
       checkRealClock(testInfo.project.name, realClock)
       const ours = [baseURL ?? '', run.backend].filter(Boolean)
       const forward = { preview: baseURL ?? '', backend: run.backend }
+      const ending: Ending = { ended: false }
       const armed = [context]
-      await arm(context, ours, run, problems, forward, realClock)
+      await arm(context, ours, run, problems, forward, realClock, ending)
       // A context the test opens itself is armed too; `browser.newPage()` opens its context through this method.
       const original: NewContext = browser.newContext.bind(browser)
       const guarded: NewContext = async (options) => {
         const c = await original(options)
-        await arm(c, ours, run, problems, forward, realClock)
+        await arm(c, ours, run, problems, forward, realClock, ending)
         armed.push(c)
         return c
       }
@@ -253,13 +243,18 @@ export const test = base.extend<
       } finally {
         browser.newContext = original
       }
-      for (const page of armed.flatMap((c) => c.pages())) {
-        if (!page.isClosed() && (page.url() !== 'about:blank' || (await page.content()) !== EMPTY_PAGE)) {
-          await checkA11y(page)
+      try {
+        for (const page of armed.flatMap((c) => c.pages())) {
+          if (!page.isClosed() && (page.url() !== 'about:blank' || (await page.content()) !== EMPTY_PAGE)) {
+            await checkA11y(page)
+          }
         }
+        expect((await llmCalls(run)).unscripted, 'LLM calls with no scripted reply').toEqual([])
+        expect(problems, 'console errors, page errors, failed or foreign requests').toEqual([])
+      } finally {
+        // S0273: the checks are done and the contexts close next, under any request still in the route guard
+        ending.ended = true
       }
-      expect((await llmCalls(run)).unscripted, 'LLM calls with no scripted reply').toEqual([])
-      expect(problems, 'console errors, page errors, failed or foreign requests').toEqual([])
     },
     { auto: true },
   ],

@@ -3,6 +3,7 @@
 import { describe, expect, it } from 'vitest'
 
 import { apiForward, checkRealClock, OWNER_PORT, parseReady, requestAllowed } from '../../e2e/harness/policy'
+import { guardRoute, type RouteLike } from '../../e2e/harness/routeGuard'
 
 const ours = ['http://localhost:4173', 'http://127.0.0.1:51234']
 
@@ -134,5 +135,73 @@ describe('[BL-0413] the browser clock is for the perf project only (S0242 fix ro
       expect(() => {
         checkRealClock(project, true)
       }).toThrow(/perf project only/)
+  })
+})
+
+describe('S0273: a route still in flight when the test ends', () => {
+  const preview = 'http://localhost:4173'
+  const backend = 'http://127.0.0.1:52345'
+  const forward = { preview, backend }
+  const ours = [preview, backend]
+  const ended = new Error('route.fetch: Test ended.')
+
+  /** A route whose every step fails, as each does once the test's context is closing. */
+  function closing(url: string): RouteLike & { aborted: string[] } {
+    const aborted: string[] = []
+    return {
+      aborted,
+      request: () => ({ url: () => url, allHeaders: () => Promise.resolve({ host: 'localhost:4173' }) }),
+      fetch: () => Promise.reject(ended),
+      fulfill: () => Promise.reject(ended),
+      fallback: () => Promise.reject(ended),
+      abort: (code) => {
+        aborted.push(code ?? '')
+        return Promise.reject(ended)
+      },
+    }
+  }
+
+  it('lets a forwarded, passed-on or refused request fail quietly once the test has ended', async () => {
+    for (const url of [`${preview}/api/boot`, `${preview}/assets/index.js`]) {
+      const problems: string[] = []
+      await expect(guardRoute(closing(url), { ours, forward, problems, ending: { ended: true } })).resolves.toBe(
+        undefined,
+      )
+      expect(problems, url).toEqual([])
+    }
+  })
+
+  it('still refuses and records a foreign request after the end (must not pass: a hidden foreign request)', async () => {
+    const problems: string[] = []
+    const route = closing('http://example.com/x')
+    await guardRoute(route, { ours, forward, problems, ending: { ended: true } })
+    expect(route.aborted).toEqual(['blockedbyclient'])
+    expect(problems).toEqual(['request to a foreign origin, aborted: http://example.com/x'])
+  })
+
+  it('fails the test on the same error before the end (must not pass: a real routing failure)', async () => {
+    for (const url of [`${preview}/api/boot`, `${preview}/assets/index.js`, 'http://example.com/x']) {
+      const problems: string[] = []
+      await expect(guardRoute(closing(url), { ours, forward, problems, ending: { ended: false } }), url).rejects.toBe(
+        ended,
+      )
+    }
+  })
+
+  it('judges the end when the step fails, not when the request arrived', async () => {
+    let release = (): void => undefined
+    const ending = { ended: false }
+    const route = closing(`${preview}/api/boot`)
+    route.fetch = () =>
+      new Promise((_resolve, reject) => {
+        release = () => {
+          reject(ended)
+        }
+      })
+    const handled = guardRoute(route, { ours, forward, problems: [], ending })
+    await Promise.resolve()
+    ending.ended = true
+    release()
+    await expect(handled).resolves.toBe(undefined)
   })
 })
