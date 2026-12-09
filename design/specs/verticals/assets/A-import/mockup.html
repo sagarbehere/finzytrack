@@ -139,6 +139,7 @@ table.k td:first-child{white-space:nowrap;width:150px}
  .board>header{flex-direction:column;gap:2px}
  .app{grid-template-columns:1fr}.side{display:none}
  .ph{flex-direction:column;gap:10px}
+ .grid2{grid-template-columns:1fr}
  .regbox{align-self:stretch;text-align:left}.regbox .btn{width:100%;justify-content:center}
 }
 </style>
@@ -268,7 +269,7 @@ table.k td:first-child{white-space:nowrap;width:150px}
   <tr class="p2"><td></td><td></td><td></td><td></td><td></td><td></td><td><span class="empty">Choose a category</span></td><td class="n pos">24.90</td><td>EUR</td></tr>
  </table>
  <div class="foot"><span>Assets:Bank:Checking (EUR): In <b>2,400.00</b> · Out <b>−871.55</b> · Net <b>+1,528.45</b></span><span>Liabilities:Card (EUR): Out <b>−50.65</b></span><span>11 lines · 1 left out · 10 to register</span></div></div>
- <p class="xs muted">Rows 2, 3, 5-7, 10 and 11 are scrolled out of view; they are board 2's rows. No banner: nothing in the files needs you. Register still refuses empty categories with its own message (Q2 A, board 5).</p>
+ <p class="xs muted">Rows 2, 3, 5-7, 10 and 11 are scrolled out of view; they are board 2's rows. Both files are green, so their details (board 3) stay closed behind "Details". No banner: nothing in the files needs you. Register still refuses empty categories with its own message (Q2 A, board 5).</p>
 </div></div>
 
 <!-- (b) -->
@@ -353,12 +354,25 @@ table.k td:first-child{white-space:nowrap;width:150px}
    <div class="dd"><span class="lab">Account</span><div class="sel"><span>Assets:Bank:Savings</span><span>▾</span></div><span class="why">from the rule</span></div>
    <div class="dd"><span class="lab">Currency</span><div class="sel"><span>EUR</span><span>▾</span></div><span class="why">from the account</span></div>
   </div>
-  <div class="status a">! 5 lines read · 1 line could not be read: <u>Hide</u>
-   <div class="unread">
-    <div><b>Row 7:</b> <code>2026-03-21;1.250,00;BONUS DEPOSIT;REF0207</code></div>
+  <div class="status a">! 5 lines read · 1 line could not be read. Its details opened by themselves below. <u>Hide details</u></div>
+  <div class="unread">
+   <div class="small muted" style="margin-bottom:4px">The file's details (board 3), opened by themselves because of a problem; the problem first</div>
+   <div class="status a" style="padding:8px 10px"><b>Could not be read · row 7:</b> <code>2026-03-21;1.250,00;BONUS DEPOSIT;REF0207</code>
     <div style="margin-top:4px">Column 2, "1.250,00", is not an amount in this rule's number format (the rule expects a decimal point, as in 1250.00).</div>
-    <div style="margin-top:4px">Without it: opening 2,000.00 + lines 300.00 = 2,300.00, but the statement's closing balance is 3,550.00: off by 1,250.00, the amount of this line.</div>
-    <div class="row" style="margin-top:8px"><button class="btn">Edit rule…</button><button class="btn">Leave it out</button><span class="small muted">or add it by hand: <kbd>⌥B</kbd></span></div>
+    <div style="margin-top:4px">So the statement check is off: opening 2,000.00 + lines 300.00 = 2,300.00, but the statement says 3,550.00: off by 1,250.00, the amount of this line.</div>
+    <div class="row" style="margin-top:8px"><button class="btn">Edit rule…</button><button class="btn">Leave it out</button><span class="small">or add it by hand: <kbd>⌥B</kbd></span></div></div>
+   <div class="grid2" style="margin-top:10px">
+    <div><div class="muted small">The file</div>
+     <table class="k"><tr><td>Rows in the file</td><td><b>8</b></td></tr>
+     <tr><td>Lines</td><td><b>5</b></td></tr>
+     <tr><td>Not transactions</td><td><b>2</b>: row 1 header, row 8 "Closing balance"</td></tr>
+     <tr><td>Could not be read</td><td><b>1</b>: row 7 (above)</td></tr></table></div>
+    <div><div class="muted small">The statement check</div>
+     <table class="k"><tr><td>Opening balance</td><td class="n">2,000.00</td></tr>
+     <tr><td>Money in (2 lines)</td><td class="n pos">+406.15</td></tr>
+     <tr><td>Money out (3 lines)</td><td class="n neg">−106.15</td></tr>
+     <tr><td>Expected closing</td><td class="n"><b>2,300.00</b></td></tr>
+     <tr><td>Statement says</td><td class="n"><b>3,550.00</b> <span class="bad">off by 1,250.00</span></td></tr></table></div>
    </div>
   </div>
  </div>
@@ -387,12 +401,12 @@ table.k td:first-child{white-space:nowrap;width:150px}
  <div class="foot"><span>Assets:Bank:Savings (EUR): In <b>406.15</b> · Out <b>−106.15</b> · Net <b>+300.00</b></span><span>5 lines · 0 left out · 5 to register</span></div></div>
  <p class="xs muted">Rows 4 and 5 (INTEREST +6.15 with Income:Interest from your rule, ACCOUNT FEE −2.50 with no category) are scrolled out of view. After "Leave it out", the banner has one item left; after the account is chosen, the OFX file's 3 lines join the table and Register counts 8.</p>
 </div></div>
-<div class="notes"><b>The banner</b> lists only what is in the files: a file not read yet (a choice missing), a line that could not be read, a statement that does not add up. Each item is cleared by fixing it or by one explicit choice ("Leave it out": the status then says "1 line left out by you"); "Go to it" moves the focus to the control that needs you. Empty categories keep Register's own message (Q2 A); an undecided possible duplicate stays a warning in the review (Q3 A). <b>Each dropdown</b> is an ordinary select: Format (CSV, XLS/XLSX, OFX/QFX), Rule (the workspace's rules for that format, each with its account, and "Make a rule…"; for OFX "Not needed"), Account (open Assets and Liabilities accounts, F8), Currency (the account's currencies first). A change reads the file again at once and keeps the categories on lines that stay the same (IC11). <b>Keyboard:</b> Tab goes Format → Rule → Account → Currency, then the status's link, then the next file (board 8). <b>Cost:</b> as IC1 + IC2; IC11 moves from the ⋯ menu into the dropdowns (its +1 d stays).</div>
+<div class="notes"><b>The banner</b> lists only what is in the files: a file not read yet (a choice missing), a line that could not be read, a statement that does not add up. Each item is cleared by fixing it or by one explicit choice ("Leave it out": the status then says "1 line left out by you"); "Go to it" moves the focus to the control that needs you. Empty categories keep Register's own message (Q2 A); an undecided possible duplicate stays a warning in the review (Q3 A). <b>Each dropdown</b> is an ordinary select: Format (CSV, XLS/XLSX, OFX/QFX), Rule (the workspace's rules for that format, each with its account, and "Make a rule…"; for OFX "Not needed"), Account (open Assets and Liabilities accounts, F8), Currency (the account's currencies first). A change reads the file again at once and keeps the categories on lines that stay the same (IC11). <b>The file's details</b> (board 3) stay closed behind "Details" when the status is green, and open by themselves under the row, problem first, when a line cannot be read or the statement check is off (owner, 2026-12-09). <b>Keyboard:</b> Tab goes Format → Rule → Account → Currency, then the status's link, then the next file (board 8). <b>Cost:</b> as IC1 + IC2; IC11 moves from the ⋯ menu into the dropdowns (its +1 d stays).</div>
 </section>
 
 <!-- ============================================================ BOARD 3 -->
 <section class="board">
-<header><b>3 · A source card opened: every row accounted for</b><span>IC2 · INV-14 · CAP-IMP-BUCKETS · statement check</span></header>
+<header><b>3 · A file's details: every row accounted for (closed when green; opens by itself on a problem)</b><span>IC2 · INV-14 · CAP-IMP-BUCKETS · statement check</span></header>
 <div class="main">
  <div class="card" style="padding:16px 18px;max-width:900px">
   <div class="row" style="justify-content:space-between"><b>march-checking.csv</b><span class="row"><button class="btn">Change account…</button><button class="btn">Change rule…</button><button class="btn">Edit rule…</button><button class="btn">Read again…</button><button class="btn">Remove from import…</button></span></div>
@@ -414,7 +428,8 @@ table.k td:first-child{white-space:nowrap;width:150px}
   <div class="strip" style="margin-top:12px">When it does not add up: "Statement says 5,331.40; the lines add up to 5,261.40: off by 70.00. A line may be missing or misread. Show the rows that are not lines."</div>
  </div>
 </div>
-<div class="notes"><b>Finance meaning:</b> opening + lines = closing (3,732.95 + 1,528.45 = 5,261.40). An OFX file gives only a closing balance, so its card shows the balance and no sum (board 2, the card). Counts are rows, not money.</div>
+<div class="notes"><b>When it shows</b> (owner, 2026-12-09): closed when everything is green, behind the status sentence's "Details" link; it opens by itself under the file's row when a line cannot be read or the statement check is off, with the problem at the top (board 2b, state d).
+<b>Finance meaning:</b> opening + lines = closing (3,732.95 + 1,528.45 = 5,261.40). An OFX file gives only a closing balance, so its card shows the balance and no sum (board 2, the card). Counts are rows, not money.</div>
 </section>
 
 <!-- ============================================================ BOARD 4 -->
