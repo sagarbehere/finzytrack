@@ -3,7 +3,7 @@
 import { describe, expect, it } from 'vitest'
 
 import { apiForward, checkRealClock, OWNER_PORT, parseReady, requestAllowed } from '../../e2e/harness/policy'
-import { CANCELLED, type FailedRequest, failureProblem } from '../../e2e/harness/requestFailures'
+import { type FailedRequest, failureProblem, isCancel } from '../../e2e/harness/requestFailures'
 import { endTest, guardRoute, type RouteLike } from '../../e2e/harness/routeGuard'
 
 const ours = ['http://localhost:4173', 'http://127.0.0.1:51234']
@@ -250,8 +250,11 @@ describe('S0279: a read the app ended because its page was left', () => {
   }
 
   it("is no problem: a GET /api read the browser cancelled after the page's URL changed, in each browser", () => {
-    expect(CANCELLED).toEqual(new Set(['net::ERR_ABORTED', 'cancelled']))
-    for (const errorText of CANCELLED) expect(failureProblem({ ...base, errorText }, ours), errorText).toBeNull()
+    // Chromium; WebKit on macOS; WebKit on Linux (WebKitGTK/WPE, as CI runs it; S0279 F1)
+    for (const errorText of ['net::ERR_ABORTED', 'cancelled', 'Load request cancelled']) {
+      expect(isCancel(errorText), errorText).toBe(true)
+      expect(failureProblem({ ...base, errorText }, ours), errorText).toBeNull()
+    }
     // the sidecar's own origin too, and a change of the query string alone is a new URL (a filter's read ended)
     expect(failureProblem({ ...base, url: `${sidecar}/api/boot` }, ours)).toBeNull()
     expect(failureProblem({ ...base, pageAtFailure: `${start}?kind=agent` }, ours)).toBeNull()
@@ -277,6 +280,8 @@ describe('S0279: a read the app ended because its page was left', () => {
       ['a refused connection', { errorText: 'net::ERR_CONNECTION_REFUSED' }],
       ['no failure text', { errorText: '' }],
       ["Firefox's cancel (Firefox is not run)", { errorText: 'NS_BINDING_ABORTED' }],
+      ['a WebKit failure that is not a cancel', { errorText: 'Load request failed' }],
+      ["Chromium's abort inside a longer text", { errorText: 'net::ERR_ABORTED_X' }],
       ['a cancelled asset, not /api/', { url: `${preview}/assets/index-abc.js` }],
       ['a look-alike path', { url: `${preview}/apix/boot` }],
       ['/api without its slash', { url: `${preview}/api` }],

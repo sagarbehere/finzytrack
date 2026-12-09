@@ -3,10 +3,14 @@
 import { requestAllowed } from './policy'
 
 /**
- * The failure text each browser we run gives a request the page itself cancelled (an `AbortController`, or a
- * navigation that ends the document's loads): Chromium, then WebKit. Firefox is not run, so its text is not here.
+ * Whether *errorText* is the browser's text for a request the page itself cancelled (an `AbortController`): Chromium's
+ * `net::ERR_ABORTED` exactly; WebKit's by the substring `cancelled`, as Playwright's own WebKit code matches it, since
+ * WebKit's text differs by port (`cancelled` on macOS; `Load request cancelled` on Linux, S0279 F1). Firefox is not run,
+ * so its text is not here.
  */
-export const CANCELLED: ReadonlySet<string> = new Set(['net::ERR_ABORTED', 'cancelled'])
+export function isCancel(errorText: string): boolean {
+  return errorText === 'net::ERR_ABORTED' || errorText.includes('cancelled')
+}
 
 export interface FailedRequest {
   url: string
@@ -35,16 +39,18 @@ function isApi(url: string): boolean {
  * reads, so leaving a page cancels a read still running (S0257: the product is right; the next visit reads again). It
  * is accepted only when all hold: a GET, to `/api/`, failed with the browser's cancel, and the page's URL changed
  * between its start and its failure (both known). Every other failure of ours is recorded, with the page's URL at
- * start and at failure, so a record says where it happened. Stated limit: a read cancelled while the page stays (a
- * query invalidated during its fetch) is recorded; a read that starts after the URL changed and is cancelled on the
- * same URL is recorded too.
+ * start and at failure, so a record says where it happened. Stated limits (each a false failure, recorded as before
+ * S0279): a read cancelled while the page stays (a query invalidated during its fetch); a read that starts after the
+ * URL changed and is cancelled on the same URL; a read started on A and cancelled after A -> B -> A (the URLs at start
+ * and failure are equal); a full navigation that ends the old document's reads (WebKit gives the new URL at both;
+ * Chromium fires no `requestfailed` for a held read). The app navigates only within the document.
  */
 export function failureProblem(r: FailedRequest, ours: readonly string[]): string | null {
   if (!requestAllowed(r.url, ours)) return null
   const left =
     r.method === 'GET' &&
     isApi(r.url) &&
-    CANCELLED.has(r.errorText) &&
+    isCancel(r.errorText) &&
     r.pageAtStart !== undefined &&
     r.pageAtFailure !== undefined &&
     r.pageAtStart !== r.pageAtFailure

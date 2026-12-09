@@ -48,7 +48,9 @@
   - (1) Ways in: every `requestfailed` on any armed context (the test's own, `browser.newContext`, popups); a request
     whose page is closed or that has no frame (a service worker): its URLs are unknown, so it stays a problem (current
     behaviour; nothing in our app uses a service worker). A full navigation (`page.goto`) that aborts the old
-    document's reads also changes the URL: accepted, which is the same "page left" case. A filter that changes the
+    document's reads is not accepted (corrected in fix round 1, F2: WebKit gives the new URL at start and at failure,
+    Chromium fires no `requestfailed` for a held read); a stated limit, as before the slice, and the app navigates
+    only within the document. A filter that changes the
     page's query string and cancels the old read: accepted (the product cancels it by design).
   - (2) Shares: the `problems` list with the route guard (`routeGuard.ts`, S0273: foreign origins recorded there,
     unchanged; its `ending` handling is for route steps after the checks and is not touched); the nested self-test
@@ -65,8 +67,10 @@
   `routeGuard.ts`; `fixtures.ts` only records the start URL (a `WeakMap` keyed by the Request) and calls it (agent).
 - Firefox's cancel text (`NS_BINDING_ABORTED`) is left out: Firefox is not run, so it would be an untested loosening
   (agent).
-- WebKit's cancel text is `cancelled`, seen in the base run of the new e2e tests (below), and pinned by the e2e test
-  (a): the real text of each browser must be in `CANCELLED` (agent).
+- WebKit's cancel text on macOS is `cancelled`, seen in the base run of the new e2e tests (below); fix round 1 (F1)
+  matches WebKit's cancel by the substring `cancelled`, as Playwright's own WebKit code does, so Linux WebKit's
+  `Load request cancelled` (CI) is matched too; Chromium's stays exact. The e2e test (a) checks the real browser's
+  text with `isCancel` (agent).
 - A request whose page is closed, or that has no frame (a service worker), keeps today's behaviour: recorded, with
   "unknown" for the URL it lacks. Nothing in the app uses a service worker, and a closed page's reads are the end of a
   test, which S0273 already covers on the route side (agent).
@@ -105,6 +109,14 @@
   `request failed: http://localhost:4173/fail.js`.
 
 ## Verifier
+- Round 1, head 1b5b6283: PASS, 1 Medium and 3 Low.
+
+| ID | Severity | Class | Disposition |
+|---|---|---|---|
+| F1 | Medium | c | `CANCELLED` held macOS WebKit's `cancelled` only, and CI runs WebKit on Linux. Fixed: `isCancel` matches WebKit's cancel by the substring `cancelled` (Chromium exact); unit cases `Load request cancelled`, and must-not-pass `Load request failed` and `net::ERR_ABORTED_X`. |
+| F2 | Low | d | The brief said a full navigation's aborted reads are accepted; they are not (WebKit gives the new URL at both, Chromium fires no `requestfailed`). Brief's Neighbours corrected; a stated limit in `requestFailures.ts`. |
+| F3 | Low | d | The stated limit did not name a read started on A and cancelled after A -> B -> A (recorded, a false failure). Added to the limit in `requestFailures.ts`. |
+| F4 | Low | d | ARCHITECTURE.md's harness rules did not name the exception (INV-19). Updated. |
 
 ## Retro
 - Build 25 min, fix 0 min (before review), verifier rounds pending, findings pending. Cheaper gate: at the second

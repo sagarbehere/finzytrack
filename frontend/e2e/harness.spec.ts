@@ -10,7 +10,7 @@ import path from 'node:path'
 import type { Page, Route } from '@playwright/test'
 
 import { checkA11y, expect, test } from './harness/fixtures'
-import { CANCELLED } from './harness/requestFailures'
+import { isCancel } from './harness/requestFailures'
 import { movedSince, settled, watchMotion } from './keys'
 
 const PAGE = '<html lang="en"><head><title>t</title></head><body><main><h1>t</h1></main></body></html>'
@@ -250,7 +250,7 @@ function expectRecordedAndClear(problems: string[], at: string): void {
 // failedRead returns once the page saw the failure, so the harness's handler (the context's, called first) has run
 test('S0279: a read the page ends because it was left is not recorded', async ({ page, problems }) => {
   // the browser's own cancel text is one the rule knows (Chromium's and WebKit's)
-  expect(CANCELLED).toContain(await failedRead(page, { method: 'GET', leave: true, end: 'cancel' }))
+  expect(isCancel(await failedRead(page, { method: 'GET', leave: true, end: 'cancel' }))).toBe(true)
   expect(problems).toEqual([])
 })
 
