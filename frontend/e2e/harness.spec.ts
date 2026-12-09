@@ -7,9 +7,10 @@ import { createServer as httpServer } from 'node:http'
 import { createServer as netServer, type AddressInfo, type Server } from 'node:net'
 import path from 'node:path'
 
-import type { Page } from '@playwright/test'
+import type { Page, Route } from '@playwright/test'
 
 import { checkA11y, expect, test } from './harness/fixtures'
+import { CANCELLED } from './harness/requestFailures'
 import { movedSince, settled, watchMotion } from './keys'
 
 const PAGE = '<html lang="en"><head><title>t</title></head><body><main><h1>t</h1></main></body></html>'
@@ -192,6 +193,84 @@ test('an HTTP error response is recorded', async ({ page, problems }) => {
   expect(await page.evaluate("fetch('/gone.js').then((r) => r.text().then(() => r.status))")).toBe(404)
   await expect.poll(() => problems).toContainEqual('HTTP 404: http://localhost:4173/gone.js')
   problems.length = 0
+})
+
+// S0279: a read the app ends because its page was left (Vue Query's signal, S0257) is not a failure; anything else is.
+// Each case serves its own page and holds its read at the route, so no app read races it.
+const START = 'http://localhost:4173/s0279/start'
+const LEFT = 'http://localhost:4173/s0279/left'
+
+async function failedRead(
+  page: Page,
+  { method, leave, end }: { method: 'GET' | 'POST'; leave: boolean; end: 'cancel' | 'network' },
+): Promise<string> {
+  const target = '/api/s0279/read'
+  let hold: (r: Route) => void = () => undefined
+  const reached = new Promise<Route>((resolve) => {
+    hold = resolve
+  })
+  await page.route(START, (r) => r.fulfill({ body: PAGE, contentType: 'text/html' }))
+  await page.route(`http://localhost:4173${target}`, (r) => {
+    hold(r)
+  })
+  await page.goto(START)
+  await page.evaluate(
+    ({ url, m }) => {
+      const c = new AbortController()
+      ;(window as unknown as { s0279: AbortController }).s0279 = c
+      void fetch(url, { method: m, signal: c.signal }).catch(() => undefined)
+    },
+    { url: target, m: method },
+  )
+  const route = await reached
+  const failed = page.waitForEvent('requestfailed', (r) => r.url().endsWith(target))
+  // As the app does: the router changes the URL, then the left page's query ends its fetch, in one task.
+  await page.evaluate(
+    ({ go, cancel }) => {
+      if (go) history.pushState(null, '', '/s0279/left')
+      if (cancel) (window as unknown as { s0279: AbortController }).s0279.abort()
+    },
+    { go: leave, cancel: end === 'cancel' },
+  )
+  if (end === 'network') await route.abort('failed')
+  return (await failed).failure()?.errorText ?? ''
+}
+
+function expectRecordedAndClear(problems: string[], at: string): void {
+  expect(problems.filter((p) => p.startsWith('request failed: '))).toEqual([
+    expect.stringMatching(
+      new RegExp(
+        `^request failed: http://localhost:4173/api/s0279/read .+ \\(page at start: ${START}, at failure: ${at}\\)$`,
+      ),
+    ),
+  ])
+  problems.length = 0
+}
+
+// failedRead returns once the page saw the failure, so the harness's handler (the context's, called first) has run
+test('S0279: a read the page ends because it was left is not recorded', async ({ page, problems }) => {
+  // the browser's own cancel text is one the rule knows (Chromium's and WebKit's)
+  expect(CANCELLED).toContain(await failedRead(page, { method: 'GET', leave: true, end: 'cancel' }))
+  expect(problems).toEqual([])
+})
+
+test('S0279: a read the page ends while it stays is recorded, with where it happened', async ({ page, problems }) => {
+  await failedRead(page, { method: 'GET', leave: false, end: 'cancel' })
+  expectRecordedAndClear(problems, START)
+})
+
+test('S0279: a POST the page ends because it was left is recorded', async ({ page, problems }) => {
+  await failedRead(page, { method: 'POST', leave: true, end: 'cancel' })
+  expectRecordedAndClear(problems, LEFT)
+})
+
+test('S0279: a read the network fails after the page was left is recorded', async ({ page, problems, browserName }) => {
+  await failedRead(page, { method: 'GET', leave: true, end: 'network' })
+  // Chromium also logs the failed load as a console error (the console rule's record), a moment later
+  if (browserName === 'chromium') {
+    await expect.poll(() => problems).toContainEqual('console error: Failed to load resource: net::ERR_FAILED')
+  }
+  expectRecordedAndClear(problems, LEFT)
 })
 
 test('axe fails on a page with a violation', async ({ page }) => {

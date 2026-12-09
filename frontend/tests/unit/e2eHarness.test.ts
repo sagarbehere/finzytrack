@@ -3,6 +3,7 @@
 import { describe, expect, it } from 'vitest'
 
 import { apiForward, checkRealClock, OWNER_PORT, parseReady, requestAllowed } from '../../e2e/harness/policy'
+import { CANCELLED, type FailedRequest, failureProblem } from '../../e2e/harness/requestFailures'
 import { endTest, guardRoute, type RouteLike } from '../../e2e/harness/routeGuard'
 
 const ours = ['http://localhost:4173', 'http://127.0.0.1:51234']
@@ -231,5 +232,67 @@ describe("S0273: the guard's end of a test", () => {
     ).rejects.toBe(failed)
     expect(seen).toEqual([false])
     expect(ending.ended).toBe(true)
+  })
+})
+
+describe('S0279: a read the app ended because its page was left', () => {
+  const preview = 'http://localhost:4173'
+  const sidecar = 'http://127.0.0.1:51234'
+  const start = 'http://localhost:4173/activity'
+  const left = 'http://localhost:4173/assistant'
+  const read = `${preview}/api/w/demo/ops/accounts.list?limit=1000`
+  const base: FailedRequest = {
+    url: read,
+    method: 'GET',
+    errorText: 'net::ERR_ABORTED',
+    pageAtStart: start,
+    pageAtFailure: left,
+  }
+
+  it("is no problem: a GET /api read the browser cancelled after the page's URL changed, in each browser", () => {
+    expect(CANCELLED).toEqual(new Set(['net::ERR_ABORTED', 'cancelled']))
+    for (const errorText of CANCELLED) expect(failureProblem({ ...base, errorText }, ours), errorText).toBeNull()
+    // the sidecar's own origin too, and a change of the query string alone is a new URL (a filter's read ended)
+    expect(failureProblem({ ...base, url: `${sidecar}/api/boot` }, ours)).toBeNull()
+    expect(failureProblem({ ...base, pageAtFailure: `${start}?kind=agent` }, ours)).toBeNull()
+  })
+
+  it('names the page at start and at failure in what it records', () => {
+    expect(failureProblem({ ...base, pageAtFailure: start }, ours)).toBe(
+      `request failed: ${read} net::ERR_ABORTED (page at start: ${start}, at failure: ${start})`,
+    )
+    expect(failureProblem({ ...base, pageAtStart: undefined, pageAtFailure: undefined }, ours)).toBe(
+      `request failed: ${read} net::ERR_ABORTED (page at start: unknown, at failure: unknown)`,
+    )
+  })
+
+  it('must not pass: every other failure of ours is still a problem', () => {
+    const cases: [string, Partial<FailedRequest>][] = [
+      ['the page stayed', { pageAtFailure: start }],
+      ['a POST', { method: 'POST' }],
+      ['a PUT', { method: 'PUT' }],
+      ['a DELETE', { method: 'DELETE' }],
+      ["a lower-case get is not the browser's GET", { method: 'get' }],
+      ['a network failure', { errorText: 'net::ERR_FAILED' }],
+      ['a refused connection', { errorText: 'net::ERR_CONNECTION_REFUSED' }],
+      ['no failure text', { errorText: '' }],
+      ["Firefox's cancel (Firefox is not run)", { errorText: 'NS_BINDING_ABORTED' }],
+      ['a cancelled asset, not /api/', { url: `${preview}/assets/index-abc.js` }],
+      ['a look-alike path', { url: `${preview}/apix/boot` }],
+      ['/api without its slash', { url: `${preview}/api` }],
+      ['/api/ in the query only', { url: `${preview}/assets/x.js?next=/api/boot` }],
+      ['an unknown start page', { pageAtStart: undefined }],
+      ['an unknown failure page (closed, or no frame)', { pageAtFailure: undefined }],
+      ['both unknown', { pageAtStart: undefined, pageAtFailure: undefined }],
+    ]
+    for (const [what, change] of cases) {
+      expect(failureProblem({ ...base, ...change }, ours), what).toMatch(/^request failed: /)
+    }
+  })
+
+  it("leaves a foreign origin's failure to the route guard, as before (it records the refusal)", () => {
+    for (const url of ['http://example.com/api/boot', `http://127.0.0.1:${String(OWNER_PORT)}/api/boot`]) {
+      expect(failureProblem({ ...base, url, pageAtFailure: start }, ours), url).toBeNull()
+    }
   })
 })
