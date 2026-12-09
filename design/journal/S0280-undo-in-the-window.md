@@ -281,4 +281,55 @@ Fix round 2's mutants (plan `s0280-fr2-mutants.toml`, on the changed lines: `end
 
 Fix round 1's mutants (`scripts/mutants.py`, plan `s0280-fr1-mutants.toml` in the session scratchpad, on the lines the fix changed: the chain's close, count and stop, `chainOf`'s `blocked`, the question's count, the looked words, `timed` in the store and the saved toast): 9 tried, 9 killed. `useToasts`' first form (`timed` only for info or success) had a term no case could reach, since an error or a warning stays by its own term: it was dropped, not tested (an equivalent mutant).
 
+- Data-safety red team, head 20b9bf4e: one High (a chain step that needed a look and then ended Cannot tell was summed
+  up as "not undone"), with F2 and F3 below. Verifier round 3, head 20b9bf4e: PASS WITH FINDINGS (1 Medium, 2 Low).
+  This is the third round on the chain mechanism, so it went to the owner through an options note (PROCESS.md §5;
+  EP-30).
+
+**The owner's decision** (2026-12-09, in session, through the orchestrator), verbatim. Asked: "S0280 bulk undo ('Undo
+this and every later change by <agent>'): third fix round on the chain. Red team High: after a step that needed a look
+ends 'Cannot tell', the summary falsely says 'not undone'. Which way?" Options offered: "B: Simplify chain (Recommended):
+the chain undoes only changes needing no look and stops before the first that would add a warning (naming it; you undo
+it yourself with its preview). Removes the path every chain bug came from; plus an app-wide in-flight guard." / "A:
+Patch the words" / "C: Drop bulk undo". Owner: "B: Simplify chain (Recommended)".
+
+**Fix round 3 (B; EP-30: remove, don't patch).** The chain no longer uses the flow or the preview dialog at all: for
+each change it proposes the undo; if `decideUndo` says it needs a look it sends nothing for it and stops before it
+(the summary names it, "Undo it on its own, with its preview.", with "Open it" to that change's page); otherwise it
+applies the plan itself (`changes.apply`, no warning accepted) and reads the answer by `applyOutcome`. Deleted:
+`StepEnd`'s looked/undone-after-a-look, the chain's `quiet`, `heard` and its watch on `reviewing`, and `chainToast`'s
+looked and "stopped" words. Every summary word is now true by construction: a change is counted only for a saved undo;
+"not undone" only for a refusal that proves it (the propose's, or an apply's `not-saved` or stale); an apply whose
+outcome is not known stops the chain with "Cannot tell whether “X” was undone. Open Activity to check it." The step in
+flight's own outcome is told before "the workspace was closed" (a Cannot tell is never hidden behind a close). After
+the chain the window asks `workspace.version` once when an apply may have written, as `useProposal` does.
+
+| ID | Severity | Class | Disposition |
+|---|---|---|---|
+| RT High (F1) | High | a | Fixed by B: a step that needs a look is never applied or previewed by the chain, so "after a look" no longer exists. Must-not-pass: `undoHost.test.ts` "RT1 (fix round 3, B) …" (stopped before, the warning plan never applied, nothing said "not undone") and "RT1b …" (a lost connection queued for that step is never reached). |
+| RT F2 | — | a | A direct step whose apply ended Cannot tell: fixed; the chain stops, says "Cannot tell whether …", and its title counts only proven undos. Tests "RT2 (fix round 3, red team F2) …" (the server undid two, the title says 1), "… an apply answered `unknown` …" (its link the undo's page), and "… the workspace closed while a step's apply runs and it ends Cannot tell …". |
+| RT F3 | — | a | A workspace closed and opened again while an undo's apply ran gave a new host with `running=false`, so a second propose of the same change went out. Fixed: "an undo is running" moved out of the host to `undoRequests.ts`, per workspace (`raiseUndoRunning(ws)`), raised in `undo()`/`chain()`, lowered only when the flow is idle and no call is in flight (`ended()`, reading `useProposal.calling`), never at host dispose; `hostFor` and `undoRunning` read it. Test "RT3 (fix round 3, red team F3) …". |
+| RT Lows | Low | — | Not passed to this round by the orchestrator; to be recorded here when they are. |
+| X1 | Medium | e | Round 2's V3 (every toast with an action unmergeable) switched off D7a's ×N for every retryable error (Try again). Reverted to the narrow rule: `keyOf` is again tone, title, body and key, and only the saved toast's key names its change (`undo:<change id>`, `useProposal`). Tests: the verifier's repro in `errorToasts.test.ts` "S0280 fix round 3 (X1 …)" (three CLIENT_NETWORK with Try again: one toast ×3); V3's must-not-pass kept in `toasts.test.ts` (with the key, as the saved toast gives it) and added end to end in `proposalReview.test.ts` "… two saves with the same words merge …". |
+| X2 | Low | c | The picked-change branch of the blocked toast survives B; the verifier's test added as "X2 (fix round 3) …". |
+| X3 | Low | d | CAP-NOTIFY-TOASTS and `visual-language.md` now state the narrow rule (the saved toast is keyed by its change; every other repeat counts); `frontend/CLAUDE.md` says how a toast whose action is about one thing names it in `key`. ADR-0035 D7a ("a repeat while shown … ×N", same tone, title, body and key) and `present.ts`'s header ("the same code again is the same toast, counted") already agree: no change. |
+
+Docs: S-U2 Part A "Undo" way in 4 (D8 as B) and B.4 "As built" (the chain, the guard, the saved toast's key);
+CAP-DATA-UNDO's note; BL-0488's row; `frontend/CLAUDE.md`.
+
+Fix round 3's mutants (plan `s0280-fr3-mutants.toml` in the session scratchpad, on the changed lines: the chain's
+look check, each outcome's mapping (unknown, not-saved, stale), the close check after a step, the acknowledged keys,
+`ended()`'s lowering, the guard in `hostFor`, the guard's count, the saved toast's key, the version ask): 12 tried, 10
+killed, 2 survived. `b-acks-sent` (the chain sends the plan's error keys) is equivalent: the chain applies only a plan
+`decideUndo` calls direct, which has no new error (`warningsOf` zero means `new_errors` is empty), so the list sent is
+empty either way. `b-version-not-asked` → test added to "then undoes each, newest first …" (a `workspace.version` read
+after the last apply); rerun (`s0280-fr3-mutants-rerun.toml`): killed.
+
+Base failure (PROCESS.md §3 step 3): the new tests run over 20b9bf4e's `frontend/` (the changed test files copied in):
+`undo.test.ts` "the question and the summary", `errorToasts.test.ts` X1, and in `undoHost.test.ts` RT3, RT1, RT1b,
+RT2, "Open it", the `unknown` link, the close during a Cannot tell apply, the stale step, the first change needing a
+look and the not-undone step fail (V2, F1 and X2 also failed there, but pass alone on the base: state left by the
+failing tests). `proposalReview.test.ts`'s two-saves test passes on the base, whose broad V3 rule kept two saves apart;
+it guards the narrow rule (mutant `x1-saved-key-dropped`: killed).
+
 ## Retro

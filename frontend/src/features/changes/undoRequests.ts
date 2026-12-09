@@ -5,8 +5,11 @@
 // says Undo is not available here and sends nothing.
 // - A request names the workspace it was made in; the host refuses another's ("This change is in another workspace.";
 //   T9: each toast's Undo bound to its workspace).
-// - `running` is true while the host's undo (or chain) runs: every Undo is disabled then ("Undo is running."), so a
-//   second press never proposes a second undo (T9; S0276 Q1).
+// - **An undo is running** is kept here, per workspace, not in the host (S0280 fix round 3, red team F3): a host is
+//   made anew when its workspace is opened again, and an undo's apply started by the old one may still be in flight.
+//   `useUndo` raises it when an undo or a chain starts and lowers it only when its flow is idle and no call is in
+//   flight (`useProposal.calling`), never when the host leaves. While it is raised every Undo of that workspace is
+//   disabled ("Undo is running."), so a second press never proposes a second undo (T9; S0276 Q1).
 import { computed, shallowRef, type ComputedRef } from 'vue'
 
 import { showToast } from '../../components/app/useToasts'
@@ -24,7 +27,6 @@ export interface ChainStart {
 /** What the host does (`useUndo`). */
 export interface UndoPort {
   readonly ws: string
-  readonly running: Readonly<{ value: boolean }>
   undo(changeId: string): void
   chain(start: ChainStart): void
 }
@@ -39,8 +41,31 @@ export function registerUndoHost(port: UndoPort): () => void {
   }
 }
 
-/** An undo of this window runs (every Undo waits). */
-export const undoRunning: ComputedRef<boolean> = computed(() => host.value?.running.value === true)
+/** The undos running, by workspace: how many raised it and have not lowered it yet. */
+const runningIn = shallowRef<ReadonlyMap<string, number>>(new Map())
+
+/** An undo (or a chain) of workspace `ws` starts; the returned function ends it, once. */
+export function raiseUndoRunning(ws: string): () => void {
+  const add = (by: number) => {
+    const next = new Map(runningIn.value)
+    const n = (next.get(ws) ?? 0) + by
+    if (n > 0) next.set(ws, n)
+    else next.delete(ws)
+    runningIn.value = next
+  }
+  add(1)
+  let lowered = false
+  return () => {
+    if (lowered) return
+    lowered = true
+    add(-1)
+  }
+}
+
+const isRunning = (ws: string) => runningIn.value.has(ws)
+
+/** An undo of the open workspace runs (every Undo waits). */
+export const undoRunning: ComputedRef<boolean> = computed(() => host.value !== null && isRunning(host.value.ws))
 
 /** The host for `ws`, or null with the reason told (a toast). */
 function hostFor(ws: string): UndoPort | null {
@@ -53,7 +78,7 @@ function hostFor(ws: string): UndoPort | null {
     showToast({ tone: 'info', title: OTHER_WORKSPACE })
     return null
   }
-  if (h.running.value) {
+  if (isRunning(ws)) {
     showToast({ tone: 'info', title: UNDO_RUNNING })
     return null
   }

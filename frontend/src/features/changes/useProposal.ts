@@ -290,6 +290,9 @@ export function useProposal(ws: MaybeRefOrGetter<string>, source: SaveSource | U
             ...(p.changeId === ''
               ? {}
               : {
+                  // its Undo is about this change: two saves with the same words never merge into one "×2" whose
+                  // Undo undoes only the newer (S0280 fix round 3, X1; round 2's V3 narrowed to this toast)
+                  key: `undo:${p.changeId}`,
                   action: {
                     label: 'Undo',
                     run: () => {

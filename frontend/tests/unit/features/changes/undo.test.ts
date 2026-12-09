@@ -292,8 +292,8 @@ describe('[CAP-DATA-UNDO] the chain: this and every later change by an agent (D8
     expect(chainQuestion(4, 'Claude Desktop (agent)')).toEqual({
       title: 'Undo 4 changes by Claude Desktop (agent)?',
       body:
-        'Finzytrack undoes them one at a time, newest first, and stops at the first one that needs a look or ' +
-        'cannot be undone. An undo cannot be undone.',
+        'Finzytrack undoes them one at a time, newest first. It stops before any change whose undo would add a ' +
+        'warning or that cannot be undone; you undo that one on its own. An undo cannot be undone.',
       action: 'Undo 4 changes',
     })
     expect(chainQuestion(1, 'X').action).toBe('Undo 1 change')
@@ -304,12 +304,22 @@ describe('[CAP-DATA-UNDO] the chain: this and every later change by an agent (D8
       title: 'Undid 1 of 4 changes by X.',
       body: 'Stopped at “S”: Finzytrack cannot tell yet. Try again in a moment.',
     })
-    // F4: whether the change that needed a look was undone there
-    expect(chainToast(2, 4, 'X', { kind: 'looked', summary: 'S', undone: true }).body).toBe(
-      'Undid “S” after a look, then stopped.',
-    )
-    expect(chainToast(1, 4, 'X', { kind: 'looked', summary: 'S', undone: false }).body).toBe(
-      'Stopped at “S”: it needed a look, and it was not undone.',
+    // fix round 3 (B): a change whose undo needs a look is never applied by the chain: it stops before it, named
+    expect(chainToast(1, 4, 'X', { kind: 'look', changeId: 'c5', summary: 'S' })).toEqual({
+      tone: 'warning',
+      title: 'Undid 1 of 4 changes by X.',
+      body: 'Stopped before “S”: undoing it would add a warning. Undo it on its own, with its preview.',
+      link: { label: 'Open it', changeId: 'c5' },
+    })
+    // fix round 3 (red team F2): a step whose outcome is not known is never told "not undone", nor counted
+    expect(chainToast(1, 4, 'X', { kind: 'unknown', summary: 'S', undoId: 'u9' })).toEqual({
+      tone: 'warning',
+      title: 'Undid 1 of 4 changes by X.',
+      body: 'Cannot tell whether “S” was undone. Open Activity to check it.',
+      link: { label: 'Open in Activity', changeId: 'u9' },
+    })
+    expect(chainToast(0, 4, 'X', { kind: 'stale', summary: 'S' }).body).toBe(
+      'Stopped at “S”: the ledger changed meanwhile, so it was not undone.',
     )
     expect(chainToast(1, 2, 'X', { kind: 'blocked', summary: 'S', reason: 'R.' }).body).toBe('Stopped before “S”. R.')
     expect(chainToast(1, 3, 'X', { kind: 'left' })).toEqual({
@@ -318,6 +328,5 @@ describe('[CAP-DATA-UNDO] the chain: this and every later change by an agent (D8
       body: 'Stopped: the workspace was closed.',
     })
     expect(chainQuestion(1, 'X', { summary: 'S', reason: 'R.' }).body).toMatch(/ It stops before “S”\. R\.$/)
-    expect(chainToast(0, 4, 'X', { kind: 'stopped', summary: 'S' }).body).toBe('Stopped at “S”.')
   })
 })

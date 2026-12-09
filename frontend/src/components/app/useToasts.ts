@@ -10,7 +10,8 @@
 //   its whole time again.
 // - A repeat shows again (L8.M-15): the same tone, title, body and key while shown is replaced by a fresh toast with
 //   its count (×N), so it is announced again and its timer starts again; after it closed it shows again from one. A
-//   toast with an action is never a repeat (S0280 fix round 2, V3: its action is about one thing; `keyOf`).
+//   toast whose action is about one thing names that thing in its `key`, so two of them never merge (the saved
+//   toast's Undo is keyed by its change; S0280 fix round 3, X1); an error's Try again repeats as ×N.
 // - At most MAX_TOASTS at once; the next one closes the oldest (D2a, INV-10).
 // - vue-sonner never times a toast (each lasts forever there; ours closes it). It keeps every id it was ever given in
 //   a module history it never trims, so ids are reused: an id handed over is busy until the host sees vue-sonner's
@@ -75,7 +76,7 @@ export interface ToastOptions {
   /** An info or success toast with an action that still closes after `TOAST_DURATION_MS` (the exception to D4b; owner,
    * 2026-12-09: "Close after 5 s", for the saved toast's Undo). An error or a warning stays whatever this says. */
   timed?: boolean
-  /** Tells apart toasts with the same words (an error's code); never shown. */
+  /** Tells apart toasts with the same words (an error's code; the change a saved toast's Undo undoes); never shown. */
   key?: string
   /** The error's code and reference, for its bell entry's details; never shown on the toast. */
   facts?: ToastFacts
@@ -125,18 +126,7 @@ const busy = new Set<number>()
 export const toastEntries = computed((): readonly ToastEntry[] => live.value.map((l) => l.entry))
 
 const slotId = (slot: number) => `ft-toast-${String(slot)}`
-/** A toast with an action never repeats another (S0280 fix round 2, V3): its action is a function about one thing (the
- * saved toast's Undo names one change), and two functions cannot be told equal, so a merged toast would run only the
- * newer one's. Each such toast gets a key of its own. */
-let actionSerial = 0
-const keyOf = (o: ToastOptions) =>
-  JSON.stringify([
-    o.tone,
-    o.title,
-    o.body ?? '',
-    o.key ?? '',
-    o.action === undefined ? '' : `action-${String(++actionSerial)}`,
-  ])
+const keyOf = (o: ToastOptions) => JSON.stringify([o.tone, o.title, o.body ?? '', o.key ?? ''])
 
 /** Focus is somewhere in the toasts (the host reports it): every clock waits (D4b). */
 const focused = shallowRef(false)

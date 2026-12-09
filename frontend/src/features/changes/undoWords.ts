@@ -111,7 +111,8 @@ export interface ChainBlocked {
 
 /** The chain's question (D8; INV-16: a confirm with Cancel focused, before many undos that cannot be undone). `count`
  * is the changes it will try (S0280 fix round 1, F5): those above the first that cannot be undone now, which the
- * question names. */
+ * question names. The chain never opens a preview (S0280 fix round 3, owner 2026-12-09: "B: Simplify chain"): it stops
+ * before a change whose undo would add a warning, which the person then undoes on its own. */
 export function chainQuestion(
   count: number,
   name: string,
@@ -121,36 +122,46 @@ export function chainQuestion(
   return {
     title: `Undo ${changes} by ${name}?`,
     body:
-      'Finzytrack undoes them one at a time, newest first, and stops at the first one that needs a look or cannot ' +
-      'be undone. An undo cannot be undone.' +
+      'Finzytrack undoes them one at a time, newest first. It stops before any change whose undo would add a ' +
+      'warning or that cannot be undone; you undo that one on its own. An undo cannot be undone.' +
       (blocked === null ? '' : ` It stops before “${blocked.summary}”. ${blocked.reason}`),
     action: `Undo ${changes}`,
   }
 }
 
-/** How the chain ended, for its one summary toast. */
+/** How the chain ended, for its one summary toast. Every word is true (INV-22): a change is counted undone only for a
+ * saved undo; "not undone" only for a refusal that proves it; Cannot tell otherwise. */
 export type ChainStop =
   /** every change undone */
   | { readonly kind: 'done' }
-  /** a propose refused (nothing written): its reason */
+  /** a propose refused, or an apply refused before its save (nothing written): its reason */
   | { readonly kind: 'refused'; readonly summary: string; readonly error: AppError | null }
-  /** the undo needed a look: the preview opened; `undone`: the person undid it there (it is counted) */
-  | { readonly kind: 'looked'; readonly summary: string; readonly undone: boolean }
-  /** the apply ended otherwise (not undone, stale, Cannot tell): the dialog told it */
-  | { readonly kind: 'stopped'; readonly summary: string }
+  /** the apply's plan no longer held (nothing written) */
+  | { readonly kind: 'stale'; readonly summary: string }
+  /** its undo would add a warning: nothing was sent for it; the person undoes it on its own, with its preview */
+  | { readonly kind: 'look'; readonly changeId: string; readonly summary: string }
+  /** the apply's outcome is not known; `undoId`: the undo's change, when the answer named it */
+  | { readonly kind: 'unknown'; readonly summary: string; readonly undoId: string | null }
   /** every change above one that cannot be undone now was undone; it stopped before that one */
   | ({ readonly kind: 'blocked' } & ChainBlocked)
   /** the workspace was closed (a switch or a quit) while it ran: after the step in flight, nothing more */
   | { readonly kind: 'left' }
 
+/** Where the summary's one action goes: a change's page ("Open it", to undo it there; "Open in Activity", to check
+ * it), or the Activity list when the change is not known. */
+export interface ChainLink {
+  readonly label: string
+  readonly changeId: string | null
+}
+
 /** The chain's summary toast (D8): "Undone 4 changes by Claude Desktop (agent)." or "Undid 2 of 4 changes by …" with
- * where and why it stopped. */
+ * where and why it stopped. `undone` counts only saved undos. */
 export function chainToast(
   undone: number,
   total: number,
   name: string,
   stop: ChainStop,
-): { tone: 'success' | 'warning'; title: string; body?: string } {
+): { tone: 'success' | 'warning'; title: string; body?: string; link?: ChainLink } {
   if (stop.kind === 'done')
     return { tone: 'success', title: `Undone ${plural(undone, 'change', 'changes')} by ${name}.` }
   const title = `Undid ${formatCount(undone)} of ${plural(total, 'change', 'changes')} by ${name}.`
@@ -159,17 +170,26 @@ export function chainToast(
       const why = refusalToast(stop.error).body
       return { tone: 'warning', title, body: `Stopped at “${stop.summary}”: ${why}` }
     }
-    case 'looked':
-      // F4: say whether the change that needed a look was undone there
+    case 'stale':
       return {
         tone: 'warning',
         title,
-        body: stop.undone
-          ? `Undid “${stop.summary}” after a look, then stopped.`
-          : `Stopped at “${stop.summary}”: it needed a look, and it was not undone.`,
+        body: `Stopped at “${stop.summary}”: the ledger changed meanwhile, so it was not undone.`,
       }
-    case 'stopped':
-      return { tone: 'warning', title, body: `Stopped at “${stop.summary}”.` }
+    case 'look':
+      return {
+        tone: 'warning',
+        title,
+        body: `Stopped before “${stop.summary}”: undoing it would add a warning. Undo it on its own, with its preview.`,
+        link: { label: 'Open it', changeId: stop.changeId },
+      }
+    case 'unknown':
+      return {
+        tone: 'warning',
+        title,
+        body: `Cannot tell whether “${stop.summary}” was undone. Open Activity to check it.`,
+        link: { label: 'Open in Activity', changeId: stop.undoId },
+      }
     case 'blocked':
       return { tone: 'warning', title, body: `Stopped before “${stop.summary}”. ${stop.reason}` }
     case 'left':

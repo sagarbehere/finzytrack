@@ -183,6 +183,16 @@ describe('[BL-0352] the error dialog and Try again (S0203)', () => {
     expect(reads).toBe(1)
   })
 
+  it('S0280 fix round 3 (X1, the verifier’s repro): must not pass: a retryable error with Try again shown once per failure; it counts ×N', async () => {
+    const sink = wired()
+    for (const q of ['accounts', 'transactions', 'version']) {
+      sink.present(clientError('CLIENT_NETWORK'), { retry: () => q })
+      await nextTick()
+    }
+    expect(shown().map((t) => [t.title, t.count])).toEqual([[shown()[0]?.title, 3]])
+    expect(toastEntries.value[0]?.action?.label).toBe('Try again')
+  })
+
   it('a non-retryable error gets no Try again, even with a Retry', async () => {
     const sink = wired()
     sink.present(clientError('CLIENT_DECODE'), { retry: () => undefined })

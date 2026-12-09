@@ -6,7 +6,9 @@
 // anything but `applied`; "Not undone" for an outcome not known; a held plan re-sent on the next undo (an undo holds
 // none); an undo proposed for a change the server says cannot be undone, for an outside row, while one runs, from a
 // stale list, from a filter field (T8) or for another workspace; the chain started without its question, or going on
-// past a refusal; a toast per step of the chain.
+// past a refusal; a toast per step of the chain; the chain applying, or previewing, an undo that needs a look (fix
+// round 3, "B: Simplify chain"); a chain step whose outcome is not known told "not undone" or counted; a second undo of
+// a change proposed after its workspace was closed and opened again while its apply runs (red team F3).
 import { useQueryClient, type QueryClient } from '@tanstack/vue-query'
 import { flushPromises, mount, type VueWrapper } from '@vue/test-utils'
 import { afterAll, afterEach, beforeAll, describe, expect, it } from 'vitest'
@@ -470,6 +472,33 @@ describe('[CAP-DATA-UNDO] when Undo is not offered (never proposed)', () => {
     expect(toasts()).toContain('Undo is running.')
   })
 
+  it('RT3 (fix round 3, red team F3): must not pass: the workspace closed and opened again while an undo’s apply runs, then a second undo of it proposed', async () => {
+    const { w, server } = await open(`/w/${WS}/activity`, { count: 12, delay: 40 })
+    await new Promise((r) => setTimeout(r, 300))
+    await settle()
+    leaveAt(server, 'changes.apply', 1)
+    await focusRow(w, 'c0')
+    await w.find('[role="gridcell"][tabindex="0"]').trigger('keydown', { key: 'Ω', code: 'KeyZ', altKey: true })
+    for (let i = 0; i < 50 && hostOn.value; i += 1) await new Promise((r) => setTimeout(r, 10))
+    expect(hostOn.value).toBe(false)
+    // opened again at once (A, then B, then A): a new host, while the first apply is still in flight
+    hostOn.value = true
+    await nextTick()
+    requestUndo(WS, 'c0')
+    await new Promise((r) => setTimeout(r, 200))
+    await settle()
+    expect(proposes(server)).toEqual([{ change_id: 'c0' }])
+    expect(applies(server)).toHaveLength(1)
+    expect(toasts()).toContain('Undo is running.')
+    // once the first apply was told, Undo is offered again
+    await new Promise((r) => setTimeout(r, 200))
+    await settle()
+    requestUndo(WS, 'c5')
+    await new Promise((r) => setTimeout(r, 300))
+    await settle()
+    expect(proposes(server)).toEqual([{ change_id: 'c0' }, { change_id: 'c5' }])
+  })
+
   it('another workspace’s request (a toast after a switch) is refused; with no host, Undo is not available', async () => {
     const { server } = await open()
     requestUndo('another', 'c0')
@@ -547,6 +576,9 @@ describe('[CAP-DATA-UNDO] [INV-16] this and every later change by an agent (D8)'
     expect(proposes(server)).toEqual([{ change_id: 'c0' }, { change_id: 'c5' }, { change_id: 'c10' }])
     expect(applies(server)).toHaveLength(3)
     expect(toasts()).toEqual(['Undone 3 changes by Claude Desktop (agent).'])
+    // fix round 3: the chain applies itself, so it asks the ledger's version after its last apply (the screens read again)
+    const paths = server.reads.map((r) => r.path)
+    expect(paths.indexOf('workspace.version', paths.lastIndexOf('changes.apply'))).toBeGreaterThan(-1)
   })
 
   it('must not pass: going on past a refusal; it stops there and says where and why', async () => {
@@ -567,7 +599,7 @@ describe('[CAP-DATA-UNDO] [INV-16] this and every later change by an agent (D8)'
     expect(t).toContain('Finzytrack cannot tell yet whether this change, or a change after it, was saved.')
   })
 
-  it('must not pass: going on past an undo that was not undone (the dialog tells it; the chain stops there)', async () => {
+  it('must not pass: going on past an undo that was not undone (no dialog; the summary says why it stopped)', async () => {
     const { w, server } = await open(`/w/${WS}/activity`, agents)
     server.applyUndo({ status: 'applied' }, { error: 'TRAIL_UNAVAILABLE' })
     await focusRow(w, 'c10')
@@ -578,10 +610,10 @@ describe('[CAP-DATA-UNDO] [INV-16] this and every later change by an agent (D8)'
       .find((b) => b.textContent.includes('Undo 3 changes'))
       ?.click()
     await settle()
-    expect(dialogText()).toContain('Not undone.')
-    await key({ key: 'Escape' })
+    expect(dialog()).toBeNull()
     expect(proposes(server)).toEqual([{ change_id: 'c0' }, { change_id: 'c5' }])
-    expect(toasts()[0]).toMatch(/^Undid 1 of 3 changes by Claude Desktop \(agent\)\. Stopped at “.*”\.$/)
+    expect(toasts()).toHaveLength(1)
+    expect(toasts()[0]).toMatch(/^Undid 1 of 3 changes by Claude Desktop \(agent\)\. Stopped at “[^”]*”: \S/)
   })
 
   const startChain = async (w: VueWrapper, total = 3) => {
@@ -614,29 +646,17 @@ describe('[CAP-DATA-UNDO] [INV-16] this and every later change by an agent (D8)'
     expect(toasts()).toEqual(['Undid 1 of 3 changes by Claude Desktop (agent). Stopped: the workspace was closed.'])
   })
 
-  it('F1: the workspace closed while a step’s preview is open: that step is not undone, and the summary still comes', async () => {
+  it('fix round 3: a stale step stops the chain with no dialog; the summary says it was not undone', async () => {
     const { w, server } = await open(`/w/${WS}/activity`, agents)
-    server.proposeUndo({ plan: 'plain' }, { plan: 'warn' })
-    await startChain(w)
-    expect(dialogText()).toContain('Undo preview')
-    hostOn.value = false
-    await settle()
-    expect(applies(server)).toHaveLength(1)
-    expect(toasts()).toEqual(['Undid 1 of 3 changes by Claude Desktop (agent). Stopped: the workspace was closed.'])
-  })
-
-  it('V1 (fix round 2): the workspace closed while a step’s Preview again proposes: the summary is still told', async () => {
-    const { w, server } = await open(`/w/${WS}/activity`, agents)
-    // step 1 undone; step 2's apply is stale, so the dialog offers Preview again
     server.applyUndo({ status: 'applied' }, { error: 'PREVIEW_STALE' })
-    leaveAt(server, 'changes.propose_undo', 3)
     await startChain(w)
-    expect(dialogText()).toContain('Nothing was undone.')
-    ;[...(dialog()?.querySelectorAll('button') ?? [])].find((b) => b.textContent.includes('Preview again'))?.click()
-    await settle()
-    expect(proposes(server)).toHaveLength(3)
+    expect(dialog()).toBeNull()
+    expect(proposes(server)).toHaveLength(2)
     expect(applies(server)).toHaveLength(2)
-    expect(toasts()).toEqual(['Undid 1 of 3 changes by Claude Desktop (agent). Stopped: the workspace was closed.'])
+    expect(toasts()).toEqual([
+      'Undid 1 of 3 changes by Claude Desktop (agent). Stopped at “Add 3 transactions dated 2026-11-28 to ' +
+        '2026-11-30.”: the ledger changed meanwhile, so it was not undone.',
+    ])
   })
 
   it('V2 (fix round 2): the newest change from the picked one on cannot be undone now: an error "Not undone." saying why', async () => {
@@ -683,26 +703,87 @@ describe('[CAP-DATA-UNDO] [INV-16] this and every later change by an agent (D8)'
     expect(toasts()[0]).toMatch(/^Not undone\. Finzytrack could not read its activity list\./)
   })
 
-  it('F3/F4: a step undone after a look ends the chain there, counted, and the summary says it was undone', async () => {
+  it('RT1 (fix round 3, B): must not pass: a step that needs a look applied or previewed by the chain; it stops before it, named', async () => {
     const { w, server } = await open(`/w/${WS}/activity`, agents)
     server.proposeUndo({ plan: 'plain' }, { plan: 'warn' })
+    server.applyUndo({ status: 'applied' }, { status: 'unknown' })
     await startChain(w)
-    expect(dialogText()).toContain('Undo preview')
-    await key({ key: 'Enter', metaKey: true })
-    expect(applies(server)).toHaveLength(2)
-    expect(proposes(server)).toHaveLength(2)
+    expect(dialog()).toBeNull()
+    expect(proposes(server)).toEqual([{ change_id: 'c0' }, { change_id: 'c5' }])
+    // only the first plan was applied; the second (undo-plan-2, with a warning) never was
+    expect(applies(server).map((b) => (b as { plan_id: string }).plan_id)).toEqual(['undo-plan-1'])
+    expect([...server.undone().keys()]).toEqual(['c0'])
     expect(toasts()).toEqual([
-      'Undid 2 of 3 changes by Claude Desktop (agent). Undid “Add 3 transactions dated 2026-11-28 to 2026-11-30.” after a look, then stopped.',
+      'Undid 1 of 3 changes by Claude Desktop (agent). Stopped before “Add 3 transactions dated 2026-11-28 to ' +
+        '2026-11-30.”: undoing it would add a warning. Undo it on its own, with its preview.',
     ])
+    expect(toasts().join(' ')).not.toContain('not undone')
   })
 
-  it('F3: the last step undone after a look: the chain is whole', async () => {
+  it('RT1b (fix round 3, B): a lost connection queued for the step that needs a look is never reached', async () => {
     const { w, server } = await open(`/w/${WS}/activity`, agents)
-    server.proposeUndo({ plan: 'plain' }, { plan: 'plain' }, { plan: 'warn' })
+    server.proposeUndo({ plan: 'plain' }, { plan: 'warn' })
+    server.applyUndo({ status: 'applied' }, { network: true, saved: true })
     await startChain(w)
-    await key({ key: 'Enter', metaKey: true })
-    expect(applies(server)).toHaveLength(3)
-    expect(toasts()).toEqual(['Undone 3 changes by Claude Desktop (agent).'])
+    expect(dialog()).toBeNull()
+    expect(applies(server)).toHaveLength(1)
+    expect([...server.undone().keys()]).toEqual(['c0'])
+    expect(toasts()[0]).toMatch(/^Undid 1 of 3 changes by Claude Desktop \(agent\)\. Stopped before “/)
+    expect(toasts().join(' ')).not.toContain('not undone')
+  })
+
+  it('fix round 3, B: the summary’s "Open it" opens the change it stopped before, whose Undo has the preview', async () => {
+    const { w, server, router } = await open(`/w/${WS}/activity`, agents)
+    server.proposeUndo({ plan: 'plain' }, { plan: 'warn' })
+    await startChain(w)
+    const [t] = toastEntries.value
+    expect(t?.action?.label).toBe('Open it')
+    t?.action?.run()
+    await settle()
+    expect(router.currentRoute.value.path).toBe(`/w/${WS}/activity/c5`)
+  })
+
+  it('RT2 (fix round 3, red team F2): a direct step whose apply ends Cannot tell: the chain stops, says so, and counts only proven undos', async () => {
+    const { w, server, router } = await open(`/w/${WS}/activity`, agents)
+    server.applyUndo({ status: 'applied' }, { network: true, saved: true })
+    await startChain(w)
+    expect(dialog()).toBeNull()
+    expect(proposes(server)).toHaveLength(2)
+    // the server did undo both; the window can prove only the first
+    expect([...server.undone().keys()].sort()).toEqual(['c0', 'c5'])
+    expect(toasts()).toEqual([
+      'Undid 1 of 3 changes by Claude Desktop (agent). Cannot tell whether “Add 3 transactions dated 2026-11-28 to ' +
+        '2026-11-30.” was undone. Open Activity to check it.',
+    ])
+    expect(toasts().join(' ')).not.toMatch(/not undone/i)
+    const [t] = toastEntries.value
+    expect(t?.action?.label).toBe('Open in Activity')
+    t?.action?.run()
+    await settle()
+    expect(router.currentRoute.value.path).toBe(`/w/${WS}/activity`)
+  })
+
+  it('fix round 3, red team F2: an apply answered `unknown` (named): Cannot tell, its Activity link the undo’s page', async () => {
+    const { w, server, router } = await open(`/w/${WS}/activity`, agents)
+    server.applyUndo({ status: 'unknown' })
+    await startChain(w)
+    expect(toasts()).toEqual([
+      'Undid 0 of 3 changes by Claude Desktop (agent). Cannot tell whether “Add 3 transactions dated 2026-11-28 to ' +
+        '2026-11-30.” was undone. Open Activity to check it.',
+    ])
+    toastEntries.value[0]?.action?.run()
+    await settle()
+    expect(router.currentRoute.value.path).toBe(`/w/${WS}/activity/u1`)
+  })
+
+  it('fix round 3: the workspace closed while a step’s apply runs and it ends Cannot tell: Cannot tell is told, not "closed"', async () => {
+    const { w, server } = await open(`/w/${WS}/activity`, agents)
+    server.applyUndo({ status: 'applied' }, { error: 'CHANGE_OUTCOME_UNKNOWN' })
+    leaveAt(server, 'changes.apply', 2)
+    await startChain(w)
+    await settle()
+    expect(toasts()).toHaveLength(1)
+    expect(toasts()[0]).toMatch(/^Undid 1 of 3 changes by Claude Desktop \(agent\)\. Cannot tell whether “/)
   })
 
   it('F5: a change it cannot undo now: the question counts only the ones above it and names it; it stops before it', async () => {
@@ -726,23 +807,28 @@ describe('[CAP-DATA-UNDO] [INV-16] this and every later change by an agent (D8)'
     expect(toasts()[0]).toMatch(/^Undid 1 of 1 change by Claude Desktop \(agent\)\. Stopped before “/)
   })
 
-  it('stops at the first that needs a look: the preview opens for it, and the rest are not undone', async () => {
+  it('the first change needs a look: nothing is applied, no preview opens, and the summary names it', async () => {
     const { w, server } = await open(`/w/${WS}/activity`, agents)
-    server.proposeUndo({ plan: 'plain' }, { plan: 'warn' })
-    await focusRow(w, 'c10')
+    server.proposeUndo({ plan: 'warn' })
+    await startChain(w)
+    expect(dialog()).toBeNull()
+    expect(proposes(server)).toEqual([{ change_id: 'c0' }])
+    expect(applies(server)).toHaveLength(0)
+    expect(toasts()[0]).toMatch(
+      /^Undid 0 of 3 changes by Claude Desktop \(agent\)\. Stopped before “.*”: undoing it would add a warning\./,
+    )
+  })
+
+  it('X2 (fix round 3): the picked change itself is the one that cannot be undone now: "This change cannot be undone now."', async () => {
+    const { w, server } = await open(`/w/${WS}/activity`, agents)
+    server.unsettle('c0')
+    await focusRow(w, 'c0')
     await openMenu(w)
     menuItem('Undo this and every later change by Claude Desktop (agent)…')?.click()
     await settle()
-    ;[...document.querySelectorAll<HTMLElement>('[role="alertdialog"] button')]
-      .find((b) => b.textContent.includes('Undo 3 changes'))
-      ?.click()
-    await settle()
-    expect(dialogText()).toContain('Undo preview')
-    expect(applies(server)).toHaveLength(1)
-    await key({ key: 'Escape' })
-    expect(proposes(server)).toHaveLength(2)
-    expect(toasts()[0]).toMatch(
-      /^Undid 1 of 3 changes by Claude Desktop \(agent\)\. Stopped at “.*”: it needed a look, and it was not undone\.$/,
-    )
+    expect(proposes(server)).toHaveLength(0)
+    expect(toasts()).toEqual([
+      'Not undone. This change cannot be undone now. Undo is not available: Finzytrack cannot tell whether this change was saved.',
+    ])
   })
 })

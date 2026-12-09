@@ -6,15 +6,23 @@
 //   the flow (`useProposal`'s undo kind: the machine unchanged): at once when it adds no warning (`decideUndo`), else
 //   the Undo preview; "Undone." with the plan's counts, "Not undone." only when proven, else Cannot tell (INV-22).
 //   Preview again proposes anew for the same change.
-// - **In flight** (T9; S0276 Q1): one undo at a time; `running` is true from the press until the flow is idle again,
-//   and every Undo is disabled meanwhile, so a second press never proposes a second undo. An agent's undo in flight is
+// - **In flight** (T9; S0276 Q1): one undo at a time per workspace, kept in `undoRequests.ts` (not in this host, which
+//   is made anew when the workspace is opened again: S0280 fix round 3, red team F3). It is raised at the press and
+//   lowered only when the flow is idle and no call is in flight (`useProposal.calling`), never when the host leaves.
+//   Every Undo is disabled meanwhile, so a second press never proposes a second undo. An agent's undo in flight is
 //   learnt only from the server (`CHANGE_NOT_SETTLED`, agents cannot apply before U2-11).
-// - **The chain** (`chain`; D8): one `changes.list` read by the agent's name (`kind: agent`, every page down to the
-//   picked change); `chainOf` picks the changes, newest first; a question first (INV-16: Cancel focused, "Undo 4
-//   changes"); then one undo at a time, each its own change in Activity, with no toast per step; it stops at the first
-//   that opens the preview (the person decides that one there), is refused, or ends otherwise; one summary toast.
+// - **The chain** (`chain`; D8, as simplified by the owner, 2026-12-09, S0280 fix round 3: "B: Simplify chain"): one
+//   `changes.list` read by the agent's name (`kind: agent`, every page down to the picked change); `chainOf` picks the
+//   changes, newest first; a question first (INV-16: Cancel focused, "Undo 4 changes"); then one undo at a time, each
+//   its own change in Activity. **It never opens a preview, and never uses the flow**: for each change it proposes the
+//   undo; when `decideUndo` says the undo needs a look (a warning, a break, `ack_required`), it sends nothing for it and
+//   stops before it, naming it ("Open it": the person undoes it there, with its preview); else it applies the plan
+//   itself (`changes.apply`, no warning accepted) and reads the answer by `applyOutcome`. It stops at the first change
+//   not undone: refused (proven, "not undone"), stale, or Cannot tell ("Cannot tell whether "X" was undone."). One
+//   summary toast; its count is of saved undos only.
 // - **The workspace**: the host is keyed by the open workspace, so a switch disposes this scope: a chain stops after
-//   the step in flight, and an apply in flight is told as a toast (useProposal's caller-gone path).
+//   the step in flight (that step's own outcome is told first), and an apply in flight is told as a toast
+//   (useProposal's caller-gone path).
 import { useQueryClient } from '@tanstack/vue-query'
 import { inject, onScopeDispose, shallowRef, watch, type ShallowRef } from 'vue'
 import { routerKey } from 'vue-router'
@@ -29,10 +37,11 @@ import { useConfirm } from '../../components/app/useConfirm'
 import { showToast } from '../../components/app/useToasts'
 import { localMinute } from '../../domain/dates'
 import { systemTimeZone } from '../../platform/timeZone'
-import type { ApplyOutcome } from './applyOutcome'
-import { chainOf } from './undoChain'
-import type { ChainStart, UndoPort } from './undoRequests'
-import { useProposal, type ProposalFlow } from './useProposal'
+import { outcomeOfAnswer, outcomeOfError, type ApplyOutcome } from './applyOutcome'
+import { decideUndo } from './decideSave'
+import { chainOf, type ChainItem } from './undoChain'
+import { raiseUndoRunning, type ChainStart, type UndoPort } from './undoRequests'
+import { activityLink, useProposal, type ProposalFlow } from './useProposal'
 import {
   chainQuestion,
   chainToast,
@@ -49,17 +58,16 @@ import {
 const PROPOSE = '/api/w/{ws}/ops/changes.propose_undo' as const
 const LIST = '/api/w/{ws}/ops/changes.list' as const
 const GET = '/api/w/{ws}/ops/changes.get' as const
+const APPLY = '/api/w/{ws}/ops/changes.apply' as const
+const VERSION = '/api/w/{ws}/ops/workspace.version' as const
 /** The most pages the chain reads to find the picked change (the trail keeps at most 1,000 changes, S0244: one page
  * of 1,000 holds them all). */
 const CHAIN_PAGES = 5
 
-/** How one undo ended. */
+/** How one step of the chain ended: undone; stopped (and why); or the workspace was closed before its apply was sent
+ * (`left`: nothing was sent for it). */
 type StepEnd =
-  | { readonly kind: 'undone' }
-  | { readonly kind: 'refused'; readonly error: AppError | null }
-  /** The preview opened; `undone`: the person undid it there. */
-  | { readonly kind: 'looked'; readonly undone: boolean }
-  | { readonly kind: 'other' }
+  { readonly kind: 'undone' } | { readonly kind: 'stop'; readonly stop: ChainStop } | { readonly kind: 'left' }
 
 export interface UndoFlow {
   readonly flow: ProposalFlow
@@ -73,15 +81,10 @@ export function useUndo(ws: string): UndoFlow {
   const client = useQueryClient()
   const confirm = useConfirm()
   const zone = systemTimeZone()
-  const running = shallowRef(false)
   const undoing = shallowRef<UndoProposal['undoing'] | null>(null)
   /** The change asked for, and its plan before the flow takes it (handed over once). */
   let target: string | null = null
   let first: UndoProposal | null = null
-  /** Inside a chain: no toast per step. */
-  let quiet = false
-  /** What the flow told of the step in flight: its outcome, and whether the preview opened. */
-  const heard: { last: ApplyOutcome | null; looked: boolean } = { last: null, looked: false }
   const router = inject(routerKey, null)
   /** The host left (a switch or a quit closed the workspace): a chain stops after the step in flight and still tells
    * what it did (S0280 fix round 1, F1); a single undo's apply in flight is told by `useProposal`'s caller-gone path. */
@@ -107,17 +110,8 @@ export function useUndo(ws: string): UndoFlow {
       undoing.value = again.undoing
       return again
     },
-    undoneToast: (p) => (quiet ? null : undoneToast(p, undoing.value?.summary ?? p.summary)),
-    settled: (o) => {
-      heard.last = o
-    },
+    undoneToast: (p) => undoneToast(p, undoing.value?.summary ?? p.summary),
   })
-  watch(
-    () => flow.state.value.tag,
-    (tag) => {
-      if (tag === 'reviewing') heard.looked = true
-    },
-  )
 
   /** The flow is idle again (its dialog closed, or a direct undo told), or the host left and no call is in flight (the
    * flow's actor then stops where it is: its outcome, if any, was told). */
@@ -136,27 +130,6 @@ export function useUndo(ws: string): UndoFlow {
         { immediate: true },
       )
     })
-
-  async function step(changeId: string): Promise<StepEnd> {
-    target = changeId
-    heard.last = null
-    heard.looked = false
-    let plan: UndoProposal
-    try {
-      plan = await proposeUndo(changeId)
-    } catch (e: unknown) {
-      return { kind: 'refused', error: e instanceof AppError ? e : null }
-    }
-    if (gone()) return { kind: 'other' }
-    undoing.value = plan.undoing
-    first = plan
-    flow.save()
-    await ended()
-    const told = (): typeof heard => heard // read after the wait (the flow wrote it meanwhile)
-    const undone = told().last?.kind === 'saved'
-    if (told().looked) return { kind: 'looked', undone }
-    return undone ? { kind: 'undone' } : { kind: 'other' }
-  }
 
   /** The later changes a refusal names (D4), newest first; those past `LATER_NAMED` are only counted. */
   async function laterOf(error: AppError): Promise<LaterChange[]> {
@@ -204,12 +177,59 @@ export function useUndo(ws: string): UndoFlow {
   }
 
   async function undo(changeId: string): Promise<void> {
-    running.value = true
+    const lower = raiseUndoRunning(ws)
     try {
-      const end = await step(changeId)
-      if (end.kind === 'refused') await tellRefusal(end.error)
+      target = changeId
+      let plan: UndoProposal
+      try {
+        plan = await proposeUndo(changeId)
+      } catch (e: unknown) {
+        await tellRefusal(e instanceof AppError ? e : null)
+        return
+      }
+      if (gone()) return // nothing was sent but the propose, which writes nothing
+      undoing.value = plan.undoing
+      first = plan
+      flow.save()
+      await ended()
     } finally {
-      running.value = false
+      lower()
+    }
+  }
+
+  /** One step of the chain (S0280 fix round 3, "B: Simplify chain"): propose; a plan that needs a look is let go
+   * (nothing sent: it stops before it); else the chain applies it itself, with no warning accepted, and reads the
+   * answer by `applyOutcome`. Never the flow, never a dialog. */
+  async function chainStep(item: ChainItem): Promise<StepEnd> {
+    let plan: UndoProposal
+    try {
+      plan = await proposeUndo(item.changeId)
+    } catch (e: unknown) {
+      return { kind: 'stop', stop: { kind: 'refused', summary: item.summary, error: e instanceof AppError ? e : null } }
+    }
+    if (decideUndo(plan).kind !== 'direct')
+      return { kind: 'stop', stop: { kind: 'look', changeId: item.changeId, summary: item.summary } }
+    if (gone()) return { kind: 'left' }
+    let outcome: ApplyOutcome
+    try {
+      const answer = await api.post(
+        APPLY,
+        { path: { ws } },
+        { plan_id: plan.plan_id, preview_hash: plan.preview_hash, acknowledged_error_keys: [] },
+      )
+      outcome = outcomeOfAnswer((answer as { data?: unknown } | null)?.data)
+    } catch (e: unknown) {
+      outcome = outcomeOfError(e)
+    }
+    switch (outcome.kind) {
+      case 'saved':
+        return { kind: 'undone' }
+      case 'not-saved':
+        return { kind: 'stop', stop: { kind: 'refused', summary: item.summary, error: outcome.error } }
+      case 'stale':
+        return { kind: 'stop', stop: { kind: 'stale', summary: item.summary } }
+      case 'unknown':
+        return { kind: 'stop', stop: { kind: 'unknown', summary: item.summary, undoId: outcome.changeId } }
     }
   }
 
@@ -231,7 +251,7 @@ export function useUndo(ws: string): UndoFlow {
   }
 
   async function chain(start: ChainStart): Promise<void> {
-    running.value = true
+    const lower = raiseUndoRunning(ws)
     try {
       let rows: ActivityRow[]
       try {
@@ -275,34 +295,52 @@ export function useUndo(ws: string): UndoFlow {
       }
       const yes = await confirm(chainQuestion(total, start.label, blocked))
       if (!yes || gone()) return
-      quiet = true
       let done = 0
+      let sent = false
       let stop: ChainStop = blocked === null ? { kind: 'done' } : { kind: 'blocked', ...blocked }
-      for (const [i, item] of plan.steps.entries()) {
+      for (const item of plan.steps) {
         if (gone()) {
           stop = { kind: 'left' }
           break
         }
-        const end = await step(item.changeId)
-        if (end.kind === 'undone' || (end.kind === 'looked' && end.undone)) done += 1
+        const end = await chainStep(item)
+        if (end.kind === 'left') {
+          stop = { kind: 'left' }
+          break
+        }
+        if (end.kind === 'stop') {
+          if (end.stop.kind === 'unknown') sent = true
+          // the step's own outcome is told before a close (a Cannot tell is never hidden behind "closed")
+          stop = end.stop
+          break
+        }
+        done += 1
+        sent = true
         // F1: the workspace was closed meanwhile: the step in flight is counted once settled, then nothing more
         if (gone()) {
           stop = { kind: 'left' }
           break
         }
-        if (end.kind === 'undone') continue
-        if (end.kind === 'refused') stop = { kind: 'refused', summary: item.summary, error: end.error }
-        else if (end.kind === 'looked') {
-          // the last one, undone after its look: the chain is whole (or it ends at the change it could not undo)
-          if (!(end.undone && i === total - 1)) stop = { kind: 'looked', summary: item.summary, undone: end.undone }
-        } else stop = { kind: 'stopped', summary: item.summary }
-        break
       }
+      // the screens read again when an undo may have written (the apply's answer tells the tracker nothing new)
+      if (sent) api.get(VERSION, { path: { ws } }).catch(() => undefined)
       // told even after the workspace was closed (F1), as a single undo's outcome is (useProposal's caller-gone toast)
-      showToast(chainToast(done, total, start.label, stop))
+      const { link, ...toast } = chainToast(done, total, start.label, stop)
+      showToast({
+        ...toast,
+        ...(link === undefined || router === null
+          ? {}
+          : {
+              action: {
+                label: link.label,
+                run: () => {
+                  void router.push(activityLink(ws, link.changeId))
+                },
+              },
+            }),
+      })
     } finally {
-      quiet = false
-      running.value = false
+      lower()
     }
   }
 
@@ -311,7 +349,6 @@ export function useUndo(ws: string): UndoFlow {
     undoing,
     port: {
       ws,
-      running,
       undo: (id) => {
         void undo(id)
       },
