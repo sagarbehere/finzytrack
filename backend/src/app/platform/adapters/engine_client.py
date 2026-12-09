@@ -69,7 +69,11 @@ ARCHITECTURE.md §2.0, §5, §7; `design/specs/engine-jobs.md` §5.1-§5.5 since
   `engine.stopped`, `engine.unavailable`, `engine.ended`, `engine.bytecode`, `engine.closed`. A sink that raises
   loses that line and changes nothing else (S0041).
 - **Stderr.** Each line the engine writes to stderr is kept in a bounded tail and handed to `on_stderr` if given
-  (S0038). A callback that raises is dropped for the rest of that engine's run; the tail goes on.
+  (S0038). A callback that raises is dropped for the rest of that engine's run; the tail goes on. The engine's
+  stderr thread reads to the end of the pipe on its own; nothing waits for it (BL-0482): a call can answer an
+  engine's end before that engine's last line is in the tail or with `on_stderr`, which get it once it is read.
+  Stated limit: `close()` waits for the drain, not for this thread, so a line the engine writes just before the
+  sidecar itself exits may be lost.
 - **Bounded state** (INV-10, INV-11): one engine process with four threads (writer, reader, stderr, reaper), the
   previous engine until it is drained, one request in flight, the last `STDERR_LINES` stderr lines, one bytecode fill,
   one supervision state holding at most `max_crashes` stop times. The client is owned by the user container
@@ -889,8 +893,9 @@ class EngineClient:
         return state.info if isinstance(state, (Ready, Busy)) else None
 
     def stderr_tail(self) -> str:
-        """The last lines the engine wrote to stderr: of the running
-        engine, else of the last one that stopped (S0035 independent verifier F4)."""
+        """The last lines the engine wrote to stderr: of the running engine, else of the last one that stopped (S0035
+        independent verifier F4). A line is here once the engine's stderr thread has read it, which may be after the
+        call that saw that engine end has answered (BL-0482); a reader waits for the line, not for the call."""
         run = self._run
         return "\n".join(list(run.stderr if run is not None else self._last_stderr))
 
