@@ -71,6 +71,8 @@ The Decisions entry "The order" above is superseded by the third answer: a move 
 Fix round (tests first): the new tests `LaneMovesRefused` (2 tests) and `MovesWithSitsOnItsConsumer`'s three refusing tests fail on 90b783c0 (16 failing tests or subtests); the accepting tests (`Allowed.test_a_move_into_s_or_from_platform_to_a_lane_is_not_later`, `test_a_move_to_another_lane_with_its_consumer_or_a_decision`, `MovesWithSitsOnItsConsumer.test_a_row_on_its_consumers_milestone_passes`, `test_history_is_not_compared`) pass there and are tagged `@regression-guard` (they keep the fix from over-refusing).
 Self-mutation on the fix's lines (optional on tooling, run by hand on a scratch copy): 11 mutants, all killed: in `check_deferrals.later`, Platform as a free source, any lane → lane free, a move to Platform free, only post-v0.4 later, a move into S later; in `check_invariants.moves_with_problems`, ranks compared instead of values, only in-progress consumers read, a missing consumer accepted, the refusal dropped, only the first citation read, the call removed.
 
+Fix round committed at `253baeb2` (pushed mid-slice; the deferral check passed its own lane moves, each cited by `moves with`): meta-tests (1177), check_invariants, check_capabilities and check_generated green there; pyright not applicable (no backend or engine code changed). Lands with no further round (Light, stop rule); no backlog row was held in progress by this slice.
+
 Not in this slice: the lanes lane/engine and lane/import still carry M-values on their own rows and will be re-tagged at their next merge of `next` (mechanical; the deferral check exempts it per V1-3, and the record check refuses any open row they leave in an M-value).
 
 ## Retro
