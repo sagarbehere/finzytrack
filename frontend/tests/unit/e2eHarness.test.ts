@@ -145,7 +145,7 @@ describe('S0273: a route still in flight when the test ends', () => {
   const ours = [preview, backend]
   const ended = new Error('route.fetch: Test ended.')
 
-  /** A route whose every step fails, as each does once the test's context is closing. */
+  /** A route whose every step is refused, as each is once the test's context is closing. */
   function closing(url: string): RouteLike & { aborted: string[] } {
     const aborted: string[] = []
     return {
@@ -188,7 +188,7 @@ describe('S0273: a route still in flight when the test ends', () => {
     }
   })
 
-  it('judges the end when the step fails, not when the request arrived', async () => {
+  it('judges the end at the moment the step is refused, not when the request arrived', async () => {
     let release = (): void => undefined
     const ending = { ended: false }
     const route = closing(`${preview}/api/boot`)
