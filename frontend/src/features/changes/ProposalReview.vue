@@ -1,0 +1,228 @@
+<script setup lang="ts">
+// ProposalReview (S0264, S-U2 U2-8; Part A "ProposalReview", D8; board 4; shared-layer §6): a save shown before it
+// happens, when it needs a look, or on request (Review…). DialogShell over ChangeView (the proposal's look):
+// - the title "Review before saving", then one line per reason it opened, then the plan's own warnings (a large file);
+// - **focus starts on the transaction table** (or the open tab when the plan lists no entries), so a reflex Enter saves
+//   nothing; **⌘S does nothing while it is open** (it is stopped before any page sees it, and the browser's own Save
+//   too); only ⌘↵ or a press of the button saves;
+// - the footer: the outcome when there is one, then Cancel (Esc), Preview again (stale, or after a refusal), and the
+//   primary "Save ⌘↵" or "Save with N warnings ⌘↵" (one acknowledgement covers every warning, ADR-0067);
+// - **Saving…**: the button disabled; Esc, Cancel and an outside click do nothing until the answer (ADR-0063); while
+//   Preview again runs, Cancel closes the dialog and the late plan is dropped;
+// - **Stale**: "The ledger changed since this preview. Nothing was saved." with Preview again (primary);
+// - **Not saved**: the registry's reason and next step, "Your ledger files are safe." when the server says `data_safe`;
+//   Save stays only when the refusal may pass (`retryable`), else it is disabled and the reason stands under it;
+// - **Cannot tell**: "Finzytrack cannot tell whether this change was saved." with Open in Activity, and no Save (a retry
+//   could save it twice). Never "Not saved" for an outcome not known (INV-22). The plan is held: the next Save opens
+//   the dialog on it with "Checking the last save…", then tells Saved, Not saved or stale; while the server's last
+//   word is that the first save still runs, "Your last save is still running." under it (the plan re-sent about every
+//   second); while the last re-send had no answer about the plan, "Still checking your last save." with the refusal's
+//   or failure's reason (fix round 4) and, in place of its next step, "Finzytrack keeps checking." (round 5); Close keeps the hold (fix round 2). When the server still cannot
+//   tell, the review of the new plan opens with "Check Activity before saving again." and Open in Activity, and saves
+//   only on a press (owner, 2026-12-08).
+// After an answer, focus moves to the state's next step (Preview again, Open in Activity), since the button that had it
+// is disabled; after Preview again, and after a refusal that may pass, to the table, so a reflex Enter never saves (fix
+// round 1, verifier V6). Every ledger text is drawn as text (INV-09).
+import { computed, nextTick, onBeforeUnmount, onMounted, useId, useTemplateRef, watch } from 'vue'
+
+import ChangeView from '../../components/app/change/ChangeView.vue'
+import DialogShell from '../../components/app/DialogShell.vue'
+import { Button } from '../../components/ui/button'
+import {
+  CANNOT_TELL,
+  CHECK_ACTIVITY,
+  FILES_SAFE,
+  KEEPS_CHECKING,
+  LAST_CANNOT_TELL,
+  notSavedReason,
+  STILL_CHECKING,
+  STILL_RUNNING,
+  reasonLine,
+  saveKey,
+  saveLabel,
+  shownOfProposal,
+  staleLine,
+  warningCount,
+} from './reviewWords'
+import type { Heard } from './proposalMachine'
+import { activityLink, type ProposalFlow } from './useProposal'
+
+const props = defineProps<{ flow: ProposalFlow }>()
+
+const state = computed(() => props.flow.state.value)
+const open = computed(() => props.flow.open.value)
+const shown = computed(() => (state.value.tag === 'idle' ? null : state.value.shown))
+const change = computed(() => (shown.value === null ? null : shownOfProposal(shown.value.proposal)))
+const reasons = computed(() => (shown.value?.reasons ?? []).map(reasonLine))
+/** A save in flight: Esc, Cancel and an outside click do nothing (Preview again may be cancelled). A check of a held
+ * plan may be closed: the hold stays, and the next Save asks again (fix round 2, owner 2026-12-08). */
+const busy = computed(() => state.value.tag === 'applying')
+/** The held plan a review warns about (its last save cannot be told). */
+const unsure = computed(() =>
+  state.value.tag === 'proposing' || state.value.tag === 'reviewing' ? state.value.unsure : null,
+)
+const warnings = computed(() => (shown.value === null ? 0 : warningCount(shown.value.proposal)))
+const key = computed(() => saveKey(props.flow.apple))
+
+/** The lines under "Checking the last save…": what the check last heard (fix round 4, verifier round 4, F2). A lost
+ * answer's or refusal's reason is said, never its next step: "Finzytrack keeps checking." stands in for every one,
+ * client or server (round 5, V5-F1), since a restart or reload would drop the hold and the check re-sends by itself. */
+function checkLines(heard: Heard | null): string[] {
+  if (heard === null) return []
+  if (heard.kind === 'running') return [STILL_RUNNING]
+  return [STILL_CHECKING, ...(heard.error === null ? [] : [heard.error.message]), KEEPS_CHECKING]
+}
+
+/** The footer's outcome block: a title and its lines. */
+const outcome = computed((): { title: string; lines: string[] } | null => {
+  const s = state.value
+  switch (s.tag) {
+    case 'checking':
+      return { title: 'Checking the last save…', lines: checkLines(s.heard) }
+    case 'proposing':
+    case 'reviewing':
+      if (s.unsure !== null) return { title: LAST_CANNOT_TELL, lines: [CHECK_ACTIVITY] }
+      return s.tag === 'proposing' && s.shown !== null ? { title: 'Previewing again…', lines: [] } : null
+    case 'stale':
+      return { title: staleLine(s.error), lines: [s.error.nextStep] }
+    case 'notSaved':
+      return {
+        title: 'Not saved.',
+        lines: [
+          notSavedReason(s.error),
+          ...(s.error?.dataSafe === true ? [FILES_SAFE] : []),
+          ...(s.error === null ? [] : [s.error.nextStep]),
+        ],
+      }
+    case 'unknown':
+      return {
+        title: CANNOT_TELL,
+        lines: ['Open Activity to check whether it was saved. Your next save checks it first.'],
+      }
+    default:
+      return null
+  }
+})
+const unknownLink = computed(() => {
+  const s = state.value
+  if (s.tag === 'unknown') return activityLink(s.shown.ws, s.changeId)
+  return unsure.value === null ? null : activityLink(unsure.value.shown.ws, unsure.value.changeId)
+})
+const offersSave = computed(() => ['reviewing', 'applying', 'notSaved', 'proposing'].includes(state.value.tag))
+const canSave = computed(
+  () => state.value.tag === 'reviewing' || (state.value.tag === 'notSaved' && state.value.canRetry),
+)
+const offersPreview = computed(() => state.value.tag === 'stale' || state.value.tag === 'notSaved')
+
+const view = useTemplateRef<{ focusTarget: () => HTMLElement | null }>('view')
+const footer = useTemplateRef<HTMLElement>('footer')
+const nextId = `${useId()}-next`
+const nextStep = () => footer.value?.querySelector<HTMLElement>(`[id="${nextId}"]`) ?? null
+/** Where focus goes: the table while the plan is reviewed, else the state's next step (Preview again, Open in
+ * Activity), else the table. Save is never a next step, so a refusal that may pass, which has none, puts focus on the
+ * table: a reflex Enter never saves (fix round 1, verifier V6). */
+const startFocus = () =>
+  state.value.tag === 'reviewing' || state.value.tag === 'proposing'
+    ? (view.value?.focusTarget() ?? null)
+    : (nextStep() ?? view.value?.focusTarget() ?? null)
+
+function onOpen(value: boolean): void {
+  if (!value) props.flow.cancel()
+}
+
+// When the dialog opens, DialogShell puts focus at `startFocus` (its `initialFocus`). While it stays open, an answer
+// disables or removes the button that had focus: focus moves to the state's next step (after Preview again, the table).
+watch(
+  () => [state.value.tag, open.value] as const,
+  async ([tag, now], [, was]) => {
+    if (!now || !was || tag === 'applying' || tag === 'checking') return
+    await nextTick()
+    startFocus()?.focus()
+  },
+)
+
+/** ⌘S is swallowed while open; ⌘↵ saves (the machine decides whether it may). Caught before any page's listener. */
+function onKey(e: KeyboardEvent): void {
+  if (!open.value) return
+  const apple = props.flow.apple
+  const mod = apple ? e.metaKey && !e.ctrlKey : e.ctrlKey && !e.metaKey
+  if (!mod || e.altKey) return
+  if (e.code === 'KeyS' || e.key.toLowerCase() === 's') {
+    e.preventDefault()
+    e.stopPropagation()
+  } else if (e.key === 'Enter') {
+    e.preventDefault()
+    e.stopPropagation()
+    // a held key repeats: only a fresh press saves (fix round 1, red team RT-4)
+    if (!e.repeat) props.flow.confirm()
+  }
+}
+onMounted(() => {
+  window.addEventListener('keydown', onKey, true)
+})
+onBeforeUnmount(() => {
+  window.removeEventListener('keydown', onKey, true)
+})
+</script>
+
+<template>
+  <DialogShell
+    :open="open"
+    title="Review before saving"
+    wide
+    :busy="busy"
+    :initial-focus="startFocus"
+    @update:open="onOpen"
+  >
+    <template v-if="shown !== null && change !== null">
+      <ul v-if="reasons.length > 0" class="flex flex-col gap-0.5 text-sm font-semibold">
+        <li v-for="line in reasons" :key="line">{{ line }}</li>
+      </ul>
+      <p
+        v-for="(w, i) in shown.proposal.warnings"
+        :key="i"
+        class="text-muted-foreground text-sm [overflow-wrap:anywhere]"
+      >
+        {{ w }}
+      </p>
+      <ChangeView ref="view" :change="change" outcome="proposed" :read-key="shown.proposal.plan_id" />
+    </template>
+    <template #footer>
+      <div ref="footer" class="flex w-full flex-col gap-3">
+        <div v-if="outcome !== null" role="status" aria-live="polite" class="flex flex-col gap-0.5 text-sm">
+          <p class="font-semibold">{{ outcome.title }}</p>
+          <p v-for="line in outcome.lines" :key="line" class="[overflow-wrap:anywhere]">{{ line }}</p>
+          <p v-if="unknownLink !== null">
+            <RouterLink
+              :id="nextId"
+              :to="unknownLink"
+              tabindex="0"
+              class="underline underline-offset-2"
+              @click="props.flow.cancel()"
+              >Open in Activity</RouterLink
+            >
+          </p>
+        </div>
+        <div class="flex flex-wrap justify-end gap-2">
+          <Button variant="outline" :disabled="busy" @click="props.flow.cancel()">
+            {{ state.tag === 'unknown' || state.tag === 'checking' ? 'Close' : 'Cancel' }}
+          </Button>
+          <Button
+            v-if="offersPreview"
+            :id="state.tag === 'stale' || !canSave ? nextId : undefined"
+            :variant="state.tag === 'stale' || !canSave ? 'default' : 'outline'"
+            @click="props.flow.previewAgain()"
+          >
+            Preview again
+          </Button>
+          <Button v-if="offersSave" :disabled="!canSave" @click="props.flow.confirm()">
+            <template v-if="state.tag === 'applying'">Saving…</template>
+            <template v-else>
+              {{ saveLabel(warnings) }} <span class="text-xs opacity-80">{{ key }}</span>
+            </template>
+          </Button>
+        </div>
+      </div>
+    </template>
+  </DialogShell>
+</template>

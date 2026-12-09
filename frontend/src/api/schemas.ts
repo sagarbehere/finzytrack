@@ -39,3 +39,8 @@ export type RecordedBreak = Schemas['RecordedBreak']
 export type ChangeAnswer = Schemas['ChangeAnswer']
 /** The answer of `changes.mark_reviewed` (S0254; S0257: the mark's outcome). */
 export type MarkedReviewed = Schemas['MarkedReviewed']
+/** A propose operation's answer: the kept plan, its diff, net effect, entries and new errors (shared-layer §2.4 item 3;
+ * S0264: the window save's `useProposal` and ProposalReview). */
+export type Proposal = Schemas['Proposal']
+/** The answer of `changes.apply`: the change's id, its status and its link (S0238, S0253; S0264). */
+export type Applied = Schemas['Applied']

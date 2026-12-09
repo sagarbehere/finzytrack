@@ -33,6 +33,14 @@ const highlighted = (page: Page) => listbox(page).locator('[role="option"][data-
 const textField = (page: Page) => page.getByRole('searchbox', { name: 'Search payee, narration, memo and metadata' })
 const addFilter = (page: Page) => page.getByRole('button', { name: 'Filter', exact: true })
 
+/** `?accounts=fail` (the first two accounts reads fail): opens the page and waits until its own accounts read has
+ * failed, so the field's opening reads again (the second failure) and the next read succeeds. Opened while the page's
+ * read was still out (under load), the field read nothing, and Try again met the second failure (S0271, BL-0479). */
+async function openFailing(page: Page, theme: 'light' | 'dark' = 'light') {
+  await open(page, '&accounts=fail', theme)
+  await expect(page.locator('#accounts-read')).toHaveText('error')
+}
+
 /** Tab from the text field to the account field, then Enter: the popup opens with focus in its search box. */
 async function openField(page: Page): Promise<void> {
   await textField(page).focus()
@@ -207,7 +215,7 @@ test.describe('[INV-33] the account field, keyboard only', () => {
   test('the accounts read failing: Tab reaches Try again, Enter reads again with focus back in the search box; no toast (fix round 1, F1, F2)', async ({
     page,
   }) => {
-    await open(page, '&accounts=fail')
+    await openFailing(page)
     await openField(page)
     await expect(page.getByText('Could not read the accounts.')).toBeVisible()
     const retry = page.getByRole('button', { name: 'Try again' })
@@ -228,7 +236,7 @@ test.describe('[INV-33] the account field, keyboard only', () => {
   })
 
   test('Tab past Try again closes the popup and moves on from the field (fix round 1, F1)', async ({ page }) => {
-    await open(page, '&accounts=fail')
+    await openFailing(page)
     await openField(page)
     await expect(page.getByText('Could not read the accounts.')).toBeVisible()
     await page.keyboard.press('Tab')
@@ -241,7 +249,7 @@ test.describe('[INV-33] the account field, keyboard only', () => {
   test('the accounts read failing, then Esc and the field again: opening reads again (verifier V1b)', async ({
     page,
   }) => {
-    await open(page, '&accounts=fail')
+    await openFailing(page)
     await openField(page)
     await expect(page.getByText('Could not read the accounts.')).toBeVisible()
     await page.keyboard.press('Escape')
@@ -434,7 +442,7 @@ for (const theme of ['light', 'dark'] as const) {
     await checkA11y(page)
   })
   test(`axe: the read failed, ${theme}`, async ({ page }) => {
-    await open(page, '&accounts=fail', theme)
+    await openFailing(page, theme)
     await openField(page)
     await expect(page.getByText('Could not read the accounts.')).toBeVisible()
     await settled(page)

@@ -20,6 +20,11 @@
 // (repeated; S0255), `?flaggedEvery=n` (S0257) (the harness's own parameters; the page reads only its filter names); the
 // shell draws the notice band with the Activity alerts (S0257). A test drives the server through
 // `window.__activityServer` (dev only).
+// S0264: the `proposal` mode (`/dev/gallery/proposal/w/<ws>/transactions?…`) has a web history under that base and draws
+// the gallery's add form (`ProposalPage.vue`: `useProposal` and ProposalReview) on Transactions over the invented
+// proposal server (`proposalServer.ts`), whose other paths go to the invented Activity server, so Activity and a
+// change's page are there for "Open in Activity": `?case=plain|breaks|error|offscreen|unlisted` (the plan proposed),
+// `?delay=ms`. A test drives the server through `window.__proposalServer` (dev only).
 import { createApp, defineComponent, h } from 'vue'
 import { createMemoryHistory, createRouter, createWebHistory, type Router } from 'vue-router'
 
@@ -35,6 +40,8 @@ import { createActivityServer } from './activityServer'
 import CardsPage from './CardsPage.vue'
 import { createListServer, PAGED_SERVER } from './listServer'
 import PagedPage from './PagedPage.vue'
+import ProposalPage from './ProposalPage.vue'
+import { createProposalServer, type ProposalCase } from './proposalServer'
 import ReturnSource from './ReturnSource.vue'
 import TablePage from './TablePage.vue'
 import { HARNESS_WORKSPACE } from './tableSpecimen'
@@ -47,16 +54,25 @@ const Heading = defineComponent({
 
 /** `table`: a memory router (the address bar stays `/dev/gallery/table`); `return`: a web history under
  * `/dev/gallery/return/`, with figures on Dashboards. */
-export type HarnessMode = 'table' | 'return' | 'paged' | 'filters' | 'cards' | 'activity'
+export type HarnessMode = 'table' | 'return' | 'paged' | 'filters' | 'cards' | 'activity' | 'proposal'
 export const RETURN_BASE = '/dev/gallery/return/'
 export const FILTERS_BASE = '/dev/gallery/filters/'
 export const ACTIVITY_BASE = '/dev/gallery/activity/'
+export const PROPOSAL_BASE = '/dev/gallery/proposal/'
 
 export function harnessRouter(mode: HarnessMode = 'table'): Router {
-  const web = mode === 'return' || mode === 'filters' || mode === 'activity'
-  const own = (id: string) => id === 'transactions' || (web && mode !== 'activity' && id === 'dashboards')
+  const activity = mode === 'activity' || mode === 'proposal'
+  const web = mode === 'return' || mode === 'filters' || activity
+  const own = (id: string) => id === 'transactions' || (web && !activity && id === 'dashboards')
   const paged = mode === 'paged' || mode === 'filters'
-  const base = mode === 'return' ? RETURN_BASE : mode === 'activity' ? ACTIVITY_BASE : FILTERS_BASE
+  const base =
+    mode === 'return'
+      ? RETURN_BASE
+      : mode === 'activity'
+        ? ACTIVITY_BASE
+        : mode === 'proposal'
+          ? PROPOSAL_BASE
+          : FILTERS_BASE
   const router = createRouter({
     history: web ? createWebHistory(base) : createMemoryHistory(),
     routes: [
@@ -68,18 +84,20 @@ export function harnessRouter(mode: HarnessMode = 'table'): Router {
           p.id === 'activity'
             ? ActivityPage
             : p.id === 'transactions'
-              ? mode === 'cards'
-                ? CardsPage
-                : paged
-                  ? PagedPage
-                  : TablePage
+              ? mode === 'proposal'
+                ? ProposalPage
+                : mode === 'cards'
+                  ? CardsPage
+                  : paged
+                    ? PagedPage
+                    : TablePage
               : own(p.id)
                 ? ReturnSource
                 : Heading,
         props: own(p.id) || p.id === 'activity' ? false : { title: p.label },
       })),
-      // S0263: a change's page, in the activity mode
-      ...(mode === 'activity'
+      // S0263: a change's page, in the activity mode (S0264: and the proposal mode)
+      ...(activity
         ? [
             {
               path: `/w/:ws${CHANGE_ROUTE.path}`,
@@ -117,7 +135,9 @@ export async function mountHarness(
       accounts: Math.max(0, Math.min(20_000, extra || 0)),
     })
     // `fail`: the page's own read and the one the field's first opening makes both fail (opening after a failure reads
-    // again, S0241 fix round 1), so the field shows the failure; the next read (Try again, or opening again) succeeds
+    // again, S0241 fix round 1), so the field shows the failure; the next read (Try again, or opening again) succeeds.
+    // A test opens the field only once the page's read has failed (`#accounts-read` says `error`; S0271, BL-0479):
+    // opened while that read is still out, the field reads nothing, and its next read would be the second failure
     if (accountsParam === 'fail') server.failAccounts(2)
     if (accountsParam === 'slow') server.accountsTake(4000)
     // `?totals=slow`: the first totals read takes 4 s (P10: the rows are drawn meanwhile); `?totals=fail`: it fails
@@ -147,6 +167,21 @@ export async function mountHarness(
       flaggedEvery: Math.max(1, Math.min(1000, Number.parseInt(q.get('flaggedEvery') ?? '1', 10) || 1)),
     })
     ;(window as unknown as { __activityServer?: unknown }).__activityServer = server
+    const { versions, errors } = installFoundations(app, { ...options, api: { ...options.api, fetch: server.respond } })
+    versions.setOpen(HARNESS_WORKSPACE)
+    errors.setOpenWorkspace(HARNESS_WORKSPACE)
+  } else if (mode === 'proposal') {
+    const q = new URLSearchParams(window.location.search)
+    const delay = Math.max(0, Math.min(10_000, Number.parseInt(q.get('delay') ?? '60', 10) || 0))
+    const activityServer = createActivityServer({ count: 12, delay })
+    const kase = q.get('case')
+    const cases: readonly ProposalCase[] = ['plain', 'breaks', 'error', 'offscreen', 'unlisted']
+    const server = createProposalServer({
+      delay,
+      fallback: (input) => activityServer.respond(input),
+      defaultCase: cases.find((c) => c === kase) ?? 'plain',
+    })
+    ;(window as unknown as { __proposalServer?: unknown }).__proposalServer = server
     const { versions, errors } = installFoundations(app, { ...options, api: { ...options.api, fetch: server.respond } })
     versions.setOpen(HARNESS_WORKSPACE)
     errors.setOpenWorkspace(HARNESS_WORKSPACE)

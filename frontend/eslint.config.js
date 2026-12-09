@@ -406,6 +406,10 @@ const appProperties = [
 const srcTests = ['src/**/*.{test,spec}.{ts,mts,cts,tsx,js,mjs,cjs,jsx}']
 const testFiles = ['tests/**/*.ts', 'src/**/*.test.ts', 'src/**/*.spec.ts']
 
+// INV-18 (S0271): e2e runs axe only through `checkA11y` (e2e/harness/fixtures.ts); the axe packages, by any import
+const axeEntry = 'INV-18: run axe through checkA11y from e2e/harness/fixtures'
+const axeModule = String.raw`/^(@axe-core\/playwright|axe-core)(\/|$)/`
+
 export default tseslint.config(
   { ignores: ['dist/**', 'playwright-report/**', 'test-results/**'] },
   ...tseslint.configs.strictTypeChecked,
@@ -558,8 +562,19 @@ export default tseslint.config(
               message: 'INV-24: import test and expect from e2e/harness/fixtures (types may come from here)',
               allowTypeImports: true,
             },
+            // S0271 (BL-0478): one axe entry, which waits for resting colours and measures again if one moved
+            { name: '@axe-core/playwright', message: axeEntry },
+            { name: 'axe-core', message: axeEntry },
           ],
+          patterns: [{ group: ['@axe-core/*', 'axe-core/*'], message: axeEntry }],
         },
+      ],
+      // S0271 fix round 1 (F3): nor a dynamic import or a require of either (a computed name is left to review)
+      'no-restricted-syntax': [
+        'error',
+        ...systemTime,
+        { selector: `ImportExpression[source.value=${axeModule}]`, message: axeEntry },
+        { selector: `CallExpression[arguments.0.value=${axeModule}]`, message: axeEntry },
       ],
     },
   },

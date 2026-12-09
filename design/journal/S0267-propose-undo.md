@@ -173,7 +173,7 @@ Not offered: the cheaper relief for ties noted in S0262 (send whether each later
 | ID | Severity | Class | Disposition |
 |---|---|---|---|
 | F1 | Low | d | `app.changes.undo`'s docstring said policy 6 answers for a named change "not in the scan", the `INTERNAL` check since round 1. Fixed in c6b7b721 (docs only, no further round). |
-| F2 | Low | n/a | Noted on BL-0453 (W2d) by the orchestrator; the finding's text was not relayed to the implementer, so its class is not recorded here. |
+| F2 | Low | c | The D8-loop real-engine test compares the plan's removed text with `.strip()` and no longer saves, so exact bytes are now checked only by the fuzz and the engine's own tests. Covered by BL-0453's acceptance ("`test_propose_undo_real_engine.py` saves the undo again (the dinner's exact bytes gone; the D8 loop back to the bytes before C)"); recorded at the merge of lane/shared-fe (orchestrator relayed the text). |
 
 - Round 3, head c6b7b721 (the wiring, 255bde71..c6b7b721: BL-0474 and F1): PASS, no findings. Attacks: 54 fuzzed undos checked against an entries oracle (each removed and added transaction as the ledger booked it), all right; 10 loosening mutants of `proposal_from` and the wiring, all killed. Note: the `INTERNAL` guard on a `changed` entry is unreachable today (no operation answered through `proposal_from` plans one); when the Accounts lane or Lane A's first edit operation answers changed entries, it must become a real Changed row with the trail's old values, never a refusal of the list (BL-0473, BL-0474 say so).
 

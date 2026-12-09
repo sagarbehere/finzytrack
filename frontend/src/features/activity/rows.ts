@@ -4,55 +4,66 @@
 // caller text (`UntrustedText`): it is only ever drawn as text. The window adds, compares or rounds no amount (EP-23):
 // the counts here are counts of lines.
 import type { ChangeParty, ListedChange, OutsideChange } from '../../api/schemas'
+import { withAgentWords } from '../../components/app/agentMark'
 import { formatCount } from '../../domain/format'
 
-/** The names of the two fixed parties; an agent that claims one of them is told apart ("You (an agent)"). */
+/** The names of the two fixed parties, Finzytrack's own words: never taken from a name an agent gave. */
 export const YOU = 'You'
 export const ASSISTANT = 'AI Assistant'
-const AN_AGENT = ' (an agent)'
+const AN_AGENT = 'An agent'
+const PRINTABLE = /[^\x20-\x7e]/g
 
-/** A claimed name folded as a reader may take it: letters only, case folded, the look-alike digits and signs read as
- * the letters they pass for (0 as o; 1, l, | and ! as i), white space and punctuation gone. */
-const fold = (name: string): string =>
-  name
-    .toLowerCase()
-    .replace(/0/g, 'o')
-    .replace(/[1l|!]/g, 'i')
-    .replace(/[^a-z]/g, '')
-const FIXED = [fold(YOU), fold(ASSISTANT)]
-const PRINTABLE = /^[\x20-\x7e]*$/
-
-/** The words a claimed name is drawn with (S0255, BL-0441; S-U2 Part A "Words used on these screens": "You" comes only
- * from the window, "AI Assistant" only from the built-in assistant). A claimed name is free text (the server takes 1 to
- * 100 printable ASCII characters, `claimed_client`), drawn where the browser folds white space and a screen reader
- * reads it as words. So a name that holds a fixed party's words as a reader may take them ("AI  Assistant", "you",
- * "Y0u", "Claude Desktop, saved by You"), or a character the server never sends, is followed by "(an agent)": the
- * window's words are then never read from a claimed name alone, and "saved by You" never ends a name. A character
- * outside printable ASCII is drawn as U+FFFD, so no direction mark turns the words around. Every place that draws a
- * claimed name uses this (the Who column, the card, ⌘C, the Who menu and its button). */
+/** The words a claimed name is drawn with: as given, except that a character the server never sends (it takes 1 to 100
+ * printable ASCII characters, `claimed_client`) is drawn as U+FFFD, so no direction mark turns the words around or
+ * moves the agent mark. Nothing else is folded or added: the agent mark tells a claimed name apart (S0269, BL-0444,
+ * which replaced S0255's list of look-alikes). */
 export function claimedName(name: string): string {
-  const printable = PRINTABLE.test(name)
-  const drawn = printable ? name : name.replace(/[^\x20-\x7e]/g, '\ufffd')
-  const folded = fold(name)
-  const fixed = !printable || FIXED.some((f) => folded.includes(f))
-  return fixed ? `${drawn}${AN_AGENT}` : drawn
+  return name.replace(PRINTABLE, '\ufffd')
 }
 
-/** A party as the list names it: the window is "You" (only `kind: window` is, never a claimed name); the built-in
- * assistant "AI Assistant"; an agent the name it gave (`claimedName`), or "An agent" when it gave none. */
-export function partyName(p: ChangeParty): string {
-  if (p.kind === 'window') return YOU
-  if (p.kind === 'assistant') return ASSISTANT
+/** One party as drawn: its words, and the agent mark after them (`named`: the icon and its words "(agent)";
+ * `nameless`: the icon alone, after "An agent"; null: the window or the assistant, which never carry it). */
+export interface PartyView {
+  readonly text: string
+  readonly agent: 'named' | 'nameless' | null
+}
+
+/** A party as the list draws it (S-U2 Part A "Words used on these screens"; S0269, the owner's pick on BL-0444): the
+ * window is "You" (only `kind: window` is, never a claimed name); the built-in assistant "AI Assistant"; an agent the
+ * name it gave (`claimedName`), or "An agent" when it gave none, followed by the agent mark. So a party without the
+ * mark is the window or the assistant, whatever a name says, and the mark ends every name an agent gave. */
+export function partyView(p: ChangeParty): PartyView {
+  if (p.kind === 'window') return { text: YOU, agent: null }
+  if (p.kind === 'assistant') return { text: ASSISTANT, agent: null }
   const name = p.client
-  return name === null || name === '' ? 'An agent' : claimedName(name)
+  return name === null || name === ''
+    ? { text: AN_AGENT, agent: 'nameless' }
+    : { text: claimedName(name), agent: 'named' }
 }
 
-/** The Who cell: the proposer, and "saved by" the applier when another party saved it. */
-export function whoText(c: ListedChange): string {
-  const a = partyName(c.proposer)
-  const b = partyName(c.applier)
+/** A party's words as plain text (⌘C, a button's name, the band and the bell): the mark's words "(agent)" where the
+ * icon is drawn; "An agent" already says it. */
+const plainParty = (v: PartyView): string => (v.agent === 'named' ? withAgentWords(v.text) : v.text)
+
+/** A party in plain text (`partyView`, `plainParty`). */
+export const partyName = (p: ChangeParty): string => plainParty(partyView(p))
+
+/** The two parties of a change: the applier only when another party saved it (drawn "…, saved by …"). */
+export function whoParts(c: Pick<ListedChange, 'proposer' | 'applier'>): {
+  proposer: PartyView
+  applier: PartyView | null
+} {
   const same = c.proposer.kind === c.applier.kind && c.proposer.client === c.applier.client
-  return same ? a : `${a}, saved by ${b}`
+  return { proposer: partyView(c.proposer), applier: same ? null : partyView(c.applier) }
+}
+
+/** The words between the two parties. */
+export const SAVED_BY = ', saved by '
+
+/** The Who cell in plain text: the proposer, and "saved by" the applier when another party saved it. */
+export function whoText(c: Pick<ListedChange, 'proposer' | 'applier'>): string {
+  const w = whoParts(c)
+  return w.applier === null ? plainParty(w.proposer) : `${plainParty(w.proposer)}${SAVED_BY}${plainParty(w.applier)}`
 }
 
 /** A status marker: its short words, what a screen reader hears, and whether it is a problem drawn in red. */

@@ -1,0 +1,129 @@
+// The window save's words (S0264, S-U2 U2-8; Part A "ProposalReview"; board 4), pure (INV-12): why the review opened,
+// the Save button's label, each outcome as it is (INV-22; IMP-0078: the outcome exact, its cause the registry's words or
+// one generic text), the saved toast, and the proposal as ChangeView draws it. Nothing here counts money (EP-23): the
+// counts are of transactions and warnings.
+import type { AppError } from '../../api/errors'
+import type { Proposal } from '../../api/schemas'
+import type { OldField, ShownChange, ShownEntry, ShownOld } from '../../components/app/change/types'
+import { formatCount } from '../../domain/format'
+import { otherErrors, warningsOf, type ReviewReason } from './decideSave'
+
+const plural = (n: number, one: string, other: string) => `${formatCount(n)} ${n === 1 ? one : other}`
+
+/** One line under the dialog's title per reason it opened. */
+export function reasonLine(r: ReviewReason): string {
+  switch (r.kind) {
+    case 'breaks':
+      return r.count === 1
+        ? 'This save breaks a balance that matched your statement.'
+        : `This save breaks ${formatCount(r.count)} balances that matched your statements.`
+    case 'errors':
+      return r.count === 1
+        ? 'This save adds a new ledger error.'
+        : `This save adds ${formatCount(r.count)} new ledger errors.`
+    case 'offscreen':
+      if (r.total === null || r.unseen === null) return 'This save may change transactions that are not on screen.'
+      if (r.unseen === 0) return 'This save changes transactions that are not on screen.'
+      return (
+        `This save changes ${plural(r.total, 'transaction', 'transactions')}, and ${formatCount(r.unseen)} of ` +
+        `them ${r.unseen === 1 ? 'is' : 'are'} not on screen.`
+      )
+  }
+}
+
+/** How many warnings one press accepts: each broken balance and each other new ledger error once (`warningsOf`, the
+ * count the why-lines and ChangeView say too). */
+export function warningCount(p: Pick<Proposal, 'ack_required' | 'new_errors' | 'breaks_reconciled'>): number {
+  const w = warningsOf(p)
+  return w.breaks + w.errors
+}
+
+/** The primary button's words, before its key: "Save" or "Save with 2 warnings". */
+export function saveLabel(warnings: number): string {
+  return warnings === 0 ? 'Save' : `Save with ${plural(warnings, 'warning', 'warnings')}`
+}
+
+/** ⌘↵ on Apple systems, Ctrl+Enter elsewhere. */
+export const saveKey = (apple: boolean): string => (apple ? '⌘↵' : 'Ctrl+Enter')
+
+/** The saved toast: "Saved 3 transactions." (the plan's entries), or "Saved." with the plan's summary when it lists
+ * none. No Undo yet (U2-10). */
+export function savedToast(p: Pick<Proposal, 'entries' | 'summary'>): { title: string; body?: string } {
+  if (p.entries === null) return { title: 'Saved.', body: p.summary }
+  return { title: `Saved ${plural(p.entries.length, 'transaction', 'transactions')}.` }
+}
+
+const NOTHING_SAVED = 'Nothing was saved.'
+export const CANNOT_TELL = 'Finzytrack cannot tell whether this change was saved.'
+export const FILES_SAFE = 'Your ledger files are safe.'
+/** The review after a check that still could not tell (owner, 2026-12-08). */
+export const LAST_CANNOT_TELL = 'Finzytrack cannot tell whether your last save went through.'
+export const CHECK_ACTIVITY = 'Check Activity before saving again.'
+/** Under "Checking the last save…" while the server's last word is that the first save still runs (fix round 2). */
+export const STILL_RUNNING = 'Your last save is still running.'
+/** Under "Checking the last save…" while the last re-send had no answer about the plan; the refusal's or failure's
+ * reason follows when there is one (fix round 4, verifier round 4, F2), then `KEEPS_CHECKING` (round 5). */
+export const STILL_CHECKING = 'Still checking your last save.'
+/** Said in place of any next step while a check waits (round 5, verifier round 5, V5-F1): the hold lives only in this
+ * window's memory, so a next step such as "Quit Finzytrack and open it again" or "Reload the page" would drop it and
+ * allow a second write after the restart, and "try again" asks for what the check already does by itself. */
+export const KEEPS_CHECKING = 'Finzytrack keeps checking.'
+
+/** The stale state's sentence: why the plan no longer holds (the cause best effort), then the outcome. `PLAN_UNKNOWN`
+ * says no outcome (fix round 1, red team RT-5): the server does not know the plan, and its registry words say an earlier
+ * confirm may have saved it, so the line under it (its next step) asks to check the ledger first. */
+export function staleLine(error: AppError): string {
+  if (error.code === 'PLAN_UNKNOWN') return 'This preview is no longer available.'
+  const gone = error.code === 'PLAN_EXPIRED'
+  return `${gone ? 'This preview is no longer available.' : 'The ledger changed since this preview.'} ${NOTHING_SAVED}`
+}
+
+/** A refusal's reason: the registry's words, or one generic text for a status with none. */
+export function notSavedReason(error: AppError | null): string {
+  return error?.message ?? 'Finzytrack did not save this change.'
+}
+
+type ProposalEntry = NonNullable<Proposal['entries']>[number]
+
+/** A proposal entry's earlier values as ChangeView reads them. The `Proposal`'s `old` names no `changed` list and no
+ * tags or links (the record's does, S0256): a field it holds is taken as changed. No propose answers `old` yet (BL-0401:
+ * `transactions.add` adds only). */
+function oldOf(old: ProposalEntry['old']): ShownOld | null {
+  if (old === null) return null
+  const fields: [OldField, unknown][] = [
+    ['date', old.date],
+    ['flag', old.flag],
+    ['payee', old.payee],
+    ['narration', old.narration],
+    ['postings', old.postings],
+  ]
+  return {
+    changed: fields.filter(([, v]) => v !== null).map(([f]) => f),
+    date: old.date,
+    flag: old.flag,
+    payee: old.payee,
+    narration: old.narration,
+    tags: null,
+    links: null,
+    postings: old.postings,
+  }
+}
+
+const entryOf = (e: ProposalEntry): ShownEntry => ({ ...e, old: oldOf(e.old) })
+
+/** The proposal as ChangeView draws it (its `ShownChange`): the broken balances in the strip (they carry no `sense` yet,
+ * so the strip shows the facts, BL-0470), and under it the other new errors, so a broken balance's own error is not
+ * counted twice (fix round 1, verifier V1: one count on the whole dialog, `warningsOf`). */
+export function shownOfProposal(p: Proposal): ShownChange {
+  const others = otherErrors(p)
+  return {
+    breaks_reconciled: p.breaks_reconciled.map((b) => ({ ...b, sense: null })),
+    acknowledged_error_keys: others.map((e) => e.key),
+    acknowledged_errors: others,
+    net_effect: p.net_effect,
+    entries: p.entries === null ? null : p.entries.map(entryOf),
+    entries_total: null,
+    diff: p.diff,
+    diff_truncated: false,
+  }
+}

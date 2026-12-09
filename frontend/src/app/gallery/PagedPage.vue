@@ -54,6 +54,9 @@ const api = useApi()
 const filters = useFilters(TRANSACTION_FILTERS, { limits: queryLimitsOf(TOTALS) })
 // "+ Filter"'s "Account type": the kinds the ledger's accounts have (ADR-0024: never a root list of ours)
 const accounts = useAccounts(HARNESS_WORKSPACE)
+// S0271 (BL-0479): the accounts read's state, which the field shares; a test of `?accounts=fail` waits for `error`
+// before it opens the field, so the opening reads again (as a person who opens it after the page failed)
+const accountsRead = computed(() => accounts.status.value)
 const choices = computed(() => ({
   accountType: accountKinds(accounts.data.value ?? []).map((k) => ({ value: k, label: k })),
 }))
@@ -142,6 +145,9 @@ function clearFilters(): void {
       </span>
       <span hidden>
         Rows of: <output id="list-input">{{ listInput }}</output>
+      </span>
+      <span hidden>
+        Accounts read: <output id="accounts-read">{{ accountsRead }}</output>
       </span>
     </div>
     <!-- at least 18rem for the table: on a phone the wrapped filter bar would otherwise squeeze it to nothing (no row,

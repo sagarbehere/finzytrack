@@ -5,7 +5,7 @@ This file holds the engineering principles that shape Finzytrack v0.4's code, ho
 - **Status:** current. Migrated on 2026-10-24 from the review's engineering-principles document (review:26), with the final review's corrections applied (review:F §3.11): size thresholds are report-only (EP-02); the account grammar and tolerance live in `ledger` behind the port (EP-03); concept counters are bans with one allowed home (EP-23); a test-design principle is added (EP-28); findings cite one of the listed ID forms (§3).
 - **Owner:** the process. Agents propose changes; the owner approves (§4). EP IDs are stable and never renumbered.
 - **Read with:** `design/INVARIANTS.md` (the "musts"), `design/ARCHITECTURE.md` (the system these principles shape), `design/process/PROCESS.md` (how slices, gates and reviews work) and `design/decisions/` (ADRs).
-- **Frontend examples** use Vue 3, the decided stack (ADR-0053): composables, `.vue` single-file components, TanStack Vue Query, `@xstate/vue`, `vue-tsc`.
+- **Frontend examples** use Vue 3, the decided stack (ADR-0053): composables, `.vue` single-file components, TanStack Vue Query, XState (`xstate`), `vue-tsc`.
 
 ## 0. Invariants versus principles
 
@@ -302,7 +302,7 @@ Generated files carry a header and are never hand-edited. Generated code keeps d
 
 ### EP-17 Statecharts for stateful workflows
 **Rule.** A workflow with real states is a statechart:
-- **frontend:** an XState v5 machine (used via `useMachine` from `@xstate/vue`), covered by model-based tests (`@xstate/graph` paths) that hit 100% of states and transitions;
+- **frontend:** an XState v5 machine run on xstate's `createActor`, owned by a composable, outliving the screen when a write is in flight; `@xstate/vue` is not used (its `useMachine` stops the actor at unmount, which would drop a write in flight and its outcome; owner, 2026-12-08: "Amend to core createActor (Cheapest, Cleanest, Recommended)", ADR-0053 amendment, IMP-0115); covered by model-based tests (`@xstate/graph` paths) that hit 100% of states and transitions;
 - **backend:** a pure `transition(state, event) -> (state, effects)` over an explicit table, with an exhaustive (state × event) test and Hypothesis random walks.
 
 Required for: boot, workspace open/switch, the import session, the edit buffer and save, the AI proposal, the updater, the sidecar and lifecycle runs (ARCHITECTURE §7). Where the backend is authoritative, the frontend machine models only UI states over the backend state.

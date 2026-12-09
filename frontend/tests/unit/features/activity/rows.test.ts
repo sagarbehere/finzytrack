@@ -1,5 +1,5 @@
 // [CAP-ACT-PAGE] What a row of the Activity list says (S0252; S-U2 Part A "Words used on these screens", the table,
-// "Outside-change rows"; boards 1, 3, 7). Must not pass: "You" from an agent's claimed name; a "Breaks balance" marker on
+// "Outside-change rows"; boards 1, 3, 7). Must not pass: an agent's claimed name drawn without the agent mark; a "Breaks balance" marker on
 // a change that was not saved; a count of lines that leaves out the server's `net_effect_more`.
 import { describe, expect, it } from 'vitest'
 
@@ -10,7 +10,9 @@ import {
   outsideDetails,
   outsideText,
   partyName,
+  partyView,
   reviewMark,
+  whoParts,
   whoText,
 } from '../../../../src/features/activity/rows'
 
@@ -46,85 +48,105 @@ function change(over: Partial<ListedChange> = {}): ListedChange {
 }
 
 describe('who made a change', () => {
-  it('the window is You, the assistant AI Assistant, an agent its claimed name', () => {
+  it('the window is You, the assistant AI Assistant, an agent its claimed name with the agent mark', () => {
+    expect(partyView(you)).toEqual({ text: 'You', agent: null })
+    expect(partyView(assistant)).toEqual({ text: 'AI Assistant', agent: null })
+    expect(partyView(agent('Claude Desktop'))).toEqual({ text: 'Claude Desktop', agent: 'named' })
+    expect(partyView(agent(null))).toEqual({ text: 'An agent', agent: 'nameless' })
+    expect(partyView(agent(''))).toEqual({ text: 'An agent', agent: 'nameless' })
+  })
+  it('in plain text the mark is the words "(agent)" after the name; "An agent" already says it', () => {
     expect(partyName(you)).toBe('You')
     expect(partyName(assistant)).toBe('AI Assistant')
-    expect(partyName(agent('Claude Desktop'))).toBe('Claude Desktop')
+    expect(partyName(agent('Claude Desktop'))).toBe('Claude Desktop (agent)')
     expect(partyName(agent(null))).toBe('An agent')
-  })
-  it('must not pass: an agent that calls itself You shown as You', () => {
-    expect(partyName(agent('You'))).toBe('You (an agent)')
-    expect(partyName(agent('AI Assistant'))).toBe('AI Assistant (an agent)')
   })
   it('"saved by" when another party saved it', () => {
     expect(whoText(change())).toBe('You')
     expect(whoText(change({ proposer: agent('Claude Desktop'), applier: agent('Claude Desktop') }))).toBe(
-      'Claude Desktop',
+      'Claude Desktop (agent)',
     )
-    expect(whoText(change({ proposer: agent('Claude Desktop'), applier: you }))).toBe('Claude Desktop, saved by You')
-    expect(whoText(change({ proposer: agent('A'), applier: agent('B') }))).toBe('A, saved by B')
+    expect(whoText(change({ proposer: agent('Claude Desktop'), applier: you }))).toBe(
+      'Claude Desktop (agent), saved by You',
+    )
+    expect(whoText(change({ proposer: agent('A'), applier: agent('B') }))).toBe('A (agent), saved by B (agent)')
+    expect(whoParts(change({ proposer: agent('Claude Desktop'), applier: you }))).toEqual({
+      proposer: { text: 'Claude Desktop', agent: 'named' },
+      applier: { text: 'You', agent: null },
+    })
+    expect(whoParts(change())).toEqual({ proposer: { text: 'You', agent: null }, applier: null })
   })
 })
 
-// BL-0441 (S0255; the S0252 verifier's F3, repros W1, W2): a claimed name is free printable ASCII up to 100 characters
-// (`claimed_client`), drawn where the browser folds white space. "You" comes only from the window and "AI Assistant"
-// only from the built-in assistant (S-U2 Part A "Words used on these screens"): a claimed name that holds either, as the
-// eye or a screen reader may read it, is followed by "(an agent)".
-describe('[BL-0441] must not pass: a claimed name read as the window or the assistant', () => {
-  // what the eye reads: HTML folds each run of white space in a text node into one space (white-space: normal)
-  const shown = (s: string) => s.replace(/\s+/g, ' ').trim()
+// BL-0444 (S0269; the owner's pick of 2026-12-07: "Agent icon on every agent (Recommended)"), replacing S0255's fold
+// (BL-0441): every agent party carries the agent mark, after its name, and no fixed party ever does; a name is drawn as
+// it was given. So a party drawn without the mark is the window or the assistant, whatever the name says, and the
+// mark shows where a claimed name ends.
+describe('[BL-0444] must not pass: a claimed name read as the window or the assistant', () => {
   const HOSTILE = [
     'You',
     'you',
     ' You ',
-    'Y o u',
     'Y0u',
-    'YOU.',
+    'Y()u',
     'AI Assistant',
     'AI  Assistant',
-    'ai assistant',
-    'Al Assistant',
-    'A1 Assistant',
-    'AI\tAssistant',
-    'AI-Assistant',
+    'AI Assis7ant',
+    'AI Assistan+',
+    'AI @ssistant',
+    'AI A$$istant',
+    '4I Assistant',
     'Claude Desktop, saved by You',
     'Claude Desktop, saved by AI Assistant',
-    'Claude Desktop, saved by Y0u',
-    'Claude Desktop saved by you',
     'Y\u043eu', // a Cyrillic o (the server takes ASCII only; the window does not rely on it)
     '\u202eYou',
   ]
-  it('W1: an agent named "AI  Assistant" does not read as the built-in assistant', () => {
-    expect(shown(partyName(agent('AI  Assistant')))).toBe('AI Assistant (an agent)')
-  })
-  it('W2: an agent named "Claude Desktop, saved by You" does not read as saved by the window', () => {
-    const c = change({
-      proposer: agent('Claude Desktop, saved by You'),
-      applier: agent('Claude Desktop, saved by You'),
-    })
-    expect(whoText(c)).toBe('Claude Desktop, saved by You (an agent)')
-    expect(whoText(c)).not.toBe(whoText(change({ proposer: agent('Claude Desktop'), applier: you })))
-  })
-  it.each(HOSTILE)('%j alone, or saving for another agent, never reads as You or AI Assistant', (name) => {
+  const parties = (c: ListedChange) => {
+    const w = whoParts(c)
+    return w.applier === null ? [w.proposer] : [w.proposer, w.applier]
+  }
+  it.each(HOSTILE)('%j alone, or with another agent, is marked as an agent in every part it fills', (name) => {
     for (const c of [
       change({ proposer: agent(name), applier: agent(name) }),
       change({ proposer: agent('Claude Desktop'), applier: agent(name) }),
       change({ proposer: agent(name), applier: agent('Claude Desktop') }),
-    ]) {
-      const t = shown(whoText(c))
-      expect(t).not.toMatch(/^(You|AI Assistant)$/i)
-      expect(t).not.toMatch(/saved by (You|AI Assistant)$/i)
-      expect(t).toMatch(/\(an agent\)/)
-    }
+    ])
+      for (const p of parties(c)) expect(p.agent).toBe('named')
+  })
+  it('W2: an agent named "Claude Desktop, saved by You" differs from Claude Desktop saved by the window', () => {
+    const spoof = change({
+      proposer: agent('Claude Desktop, saved by You'),
+      applier: agent('Claude Desktop, saved by You'),
+    })
+    const real = change({ proposer: agent('Claude Desktop'), applier: you })
+    expect(whoText(spoof)).toBe('Claude Desktop, saved by You (agent)')
+    expect(whoText(real)).toBe('Claude Desktop (agent), saved by You')
+    expect(whoParts(spoof)).not.toEqual(whoParts(real))
+  })
+  it('a name that holds another agent’s name is drawn apart on screen only: its one icon ends it (S0255’s stated limit, S0269 verifier F2)', () => {
+    const spoof = change({ proposer: agent('A, saved by B'), applier: agent('A, saved by B') })
+    const real = change({ proposer: agent('A'), applier: agent('B') })
+    expect(whoParts(spoof)).not.toEqual(whoParts(real))
+    expect(whoText(spoof)).not.toBe(whoText(real))
+    // stated limit (S-U2 spec): "(agent)" can be typed into a name, so in plain text, which is also what a screen
+    // reader reads, such a name still reads as two agents
+    const typed = change({ proposer: agent('A (agent), saved by B'), applier: agent('A (agent), saved by B') })
+    expect(whoText(typed)).toBe(whoText(real))
+    expect(whoParts(typed)).not.toEqual(whoParts(real))
   })
   it('characters a name cannot hold are not drawn as they are (a direction mark could turn the words around)', () => {
-    expect(partyName(agent('\u202eYou'))).not.toContain('\u202e')
-    expect(partyName(agent('Y\u043eu'))).toBe('Y\ufffdu (an agent)')
+    expect(partyView(agent('\u202eYou')).text).toBe('\ufffdYou')
+    expect(partyName(agent('Y\u043eu'))).toBe('Y\ufffdu (agent)')
   })
-  // @regression-guard (S0255): the control beside the hostile names (the rows "You" and "AI Assistant" of the table
-  // above held on the base too)
-  it('control: an ordinary name is drawn as it was given, with nothing added', () => {
-    for (const n of ['Claude Desktop', 'Budget Helper', 'Ledger Bot 2']) expect(partyName(agent(n))).toBe(n)
+  it('a harmless name that holds a fixed party’s letters is drawn as given (BL-0444’s second half)', () => {
+    for (const n of ['Toy Outlet', 'Money Out', 'Bayou Books', 'YouNeedABudget', 'Claude Desktop', 'Ledger Bot 2'])
+      expect(partyView(agent(n))).toEqual({ text: n, agent: 'named' })
+  })
+  it('no screen draws the retired words "(an agent)"', () => {
+    const sources = import.meta.glob('../../../../src/**/*.{ts,vue}', { query: '?raw', import: 'default', eager: true })
+    const hits = Object.entries(sources).filter(([, s]) => s.includes('(an agent)'))
+    expect(hits.map(([f]) => f)).toEqual([])
+    expect(Object.keys(sources).length).toBeGreaterThan(100)
   })
 })
 

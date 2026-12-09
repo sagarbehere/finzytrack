@@ -100,7 +100,13 @@ describe('[CAP-AI-PROPOSALS] an agent’s change (board 2)', () => {
     const { w } = await open(`/w/${WS}/activity/c0`)
     const t = text(w)
     expect(w.find('h1').text()).toBe('Add 3 transactions dated 2026-11-28 to 2026-11-30.')
-    expect(field(w, 'Who')).toBe('Claude Desktop · The name the agent gave. Finzytrack cannot check it.')
+    expect(field(w, 'Who')).toBe('Claude Desktop (agent) · The name the agent gave. Finzytrack cannot check it.')
+    // [BL-0444] the agent mark after the name: an icon the screen reader skips, then the words it reads
+    const dd = w.findAll('dt').find((d) => d.text() === 'Who')?.element.nextElementSibling
+    const mark = dd?.querySelector('svg[data-agent-mark]')
+    expect(mark?.getAttribute('aria-hidden')).toBe('true')
+    expect(mark?.nextElementSibling?.classList.contains('sr-only')).toBe(true)
+    expect(mark?.nextElementSibling?.textContent).toBe(' (agent)')
     expect(field(w, 'When')).toMatch(/^2026-11-\d\d \d\d:\d\d$/)
     expect(field(w, 'Status')).toBe('Saved Not reviewed')
     expect(w.find('blockquote').text()).toBe('Import my November card statement')

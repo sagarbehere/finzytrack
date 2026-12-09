@@ -397,6 +397,59 @@ describe('[L9-13] the hand-over to vue-sonner', () => {
     })
   }
 
+  // S0270 (the gallery's repeat flow failing in WebKit on CI, second sighting): vue-sonner's item, as it unmounts,
+  // dismisses its id once more (`onBeforeUnmount` → `removeToast` → `ToastState.dismiss`), and that dismiss lands two
+  // animation frames later; a toast that took the id in between was closed by it and never seen.
+  // The frames: 0, in the same task as the removal; 1, in the frame vue-sonner's late dismiss is published in; 2, in
+  // the frame the toaster marks the id deleted in: by then the id is free again, so the toast takes the leaving
+  // item's id (INV-10's bound: no new id made); at 0 and 1 the id is still busy and a new one is made.
+  it.each([
+    [0, 'a new id'],
+    [1, 'a new id'],
+    [2, "the leaving item's id"],
+  ])(
+    "a toast shown %i frames after an item leaves the page stays (the leaving item's late dismiss closes nothing) and takes %s",
+    async (frames, id) => {
+      mountHost()
+      showToast({ tone: 'error', title: 'First' })
+      await settle()
+      const shown: string[] = []
+      let left: string | undefined
+      const after = (n: number, run: () => void): void => {
+        if (n === 0) run()
+        else
+          requestAnimationFrame(() => {
+            after(n - 1, run)
+          })
+      }
+      // runs after the host's own observer (created first), as the user's next toast could
+      const watcher = new MutationObserver((records) => {
+        for (const r of records)
+          for (const node of r.removedNodes)
+            if (node instanceof HTMLElement && node.dataset['testid'] !== undefined) {
+              left = node.dataset['testid']
+              after(frames, () => shown.push(showToast({ tone: 'error', title: 'Second' })))
+            }
+      })
+      watcher.observe(document.body, { childList: true, subtree: true })
+      dismissAllToasts()
+      for (let i = 0; i < 30 && shown.length === 0; i += 1) {
+        await flushPromises()
+        await new Promise((r) => setTimeout(r, 20)) // vue-sonner's removal: frames, then its closing animation
+      }
+      watcher.disconnect()
+      expect(shown).toHaveLength(1)
+      for (let i = 0; i < 30; i += 1) {
+        await flushPromises()
+        await new Promise((r) => setTimeout(r, 20)) // any late dismiss: frames, then the closing animation
+      }
+      expect(toastEntries.value.map((t) => t.title)).toEqual(['Second'])
+      expect(cards().map((c) => c.textContent)).toEqual([expect.stringContaining('Second')])
+      expect(left).toBeDefined()
+      expect(cards()[0]?.dataset['testid'] === left).toBe(id === "the leaving item's id")
+    },
+  )
+
   it('a toast closed before it was handed over is never drawn', async () => {
     mountHost()
     showToast({ tone: 'error', title: 'First' })

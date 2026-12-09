@@ -1084,6 +1084,7 @@ class DocsSelectionInventory(unittest.TestCase):
         "frontend/tests/unit/gates.test.ts": "globSync with cwd = frontend/",
         "frontend/tests/tempGuard.ts": "readdirSync over the run's own temp folder (S0193)",
         "frontend/tests/unit/rawColours.test.ts": "readdirSync under frontend/src",
+        "frontend/tests/unit/features/activity/rows.test.ts": "an `import.meta.glob` `?raw` of frontend/src (S0269)",
     }
 
     def test_every_package_file_that_can_reach_design_is_reviewed(self) -> None:

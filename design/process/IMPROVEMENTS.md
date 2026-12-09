@@ -1046,3 +1046,11 @@ Format:
 - Why: the owner leans towards the cleanest option and wants the trade-off visible, without cleanliness being chased for its own sake.
 - Expected effect: each owner question shows both ends of the trade-off and why the recommendation sits where it does. Metric: owner answers that pick a non-recommended option (watch, no target).
 - Status: kept (owner's own words; the freeze to 2027-01-14 is the owner's rule, and this change is on the owner's instruction).
+
+## IMP-0115: frontend machines run on xstate's `createActor`, not `@xstate/vue` (S0264, 2026-12-08)
+- Trigger: S0264 (S-U2 U2-8) fix round 1 found that `@xstate/vue`'s `useActorRef` stops the actor when the component unmounts (read in its 5.0.2 source), which would drop a save in flight and its "Saved" message; the slice used xstate's own `createActor`, and verifier round 2 (F6) found EP-17 and ADR-0053 still naming `@xstate/vue`. Owner, 2026-12-08, in session, asked: "XState wiring (S0264): ADR-0053's stack and EP-17 name '@xstate/vue'. Its published source stops a machine when the screen closes, which would lose a save in flight and its 'Saved' message (verified). The slice uses XState's core 'createActor' instead. Amend ADR-0053/EP-17 to say so?" Answered: "Amend to core createActor (Cheapest, Cleanest, Recommended)".
+- What changed: doc (an engineering rule). ENGINEERING.md EP-17's frontend clause: machines run on xstate's `createActor`, owned by a composable, outliving the screen when a write is in flight; `@xstate/vue` is not used. ADR-0053's stack line and its amendment of 2026-12-08; ARCHITECTURE.md §3 (the stack and the frontend rules), §7 (the window save's row) and §10 (the pins) follow.
+- PROCESS.md section: none (EP-17 is an engineering rule; PROCESS.md §3 is unchanged).
+- Why: a composable that owns its actor can keep it running past the screen while a write is in flight and stop it after; the binding package cannot, and it would add a dependency for nothing the composable needs.
+- Expected effect: the next frontend machines (Undo, lane A's import and reconcile flows, grid editing) follow one wiring, and none loses a write's outcome when its screen closes. Metric: frontend machines run through `@xstate/vue` (0).
+- Status: kept (owner-approved; the owner's own decision, so allowed under the freeze to 2027-01-14).

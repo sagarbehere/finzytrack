@@ -81,6 +81,12 @@ GENERATORS: dict[str, tuple[list[str], list[str]]] = {
         [str(BACKEND_PYTHON), "-I", "backend/scripts/gen_statecharts.py", "--stdout"],
         ["backend/src/app/platform/engine_supervision.py", "backend/scripts/gen_statecharts.py"],
     ),
+    # The frontend's XState machines (ARCHITECTURE §7, EP-20; S0264 fix round 1): read from the machine's own source,
+    # which imports only xstate and types, so the generator also depends on the installed xstate (the lockfile).
+    "design/generated/statecharts/window-save.md": (
+        ["node", "frontend/scripts/gen-statecharts.mjs", "--stdout", "window-save"],
+        ["frontend/src/features/changes/proposalMachine.ts", "frontend/scripts/gen-statecharts.mjs", "frontend/pnpm-lock.yaml"],
+    ),
     # What the user reads about engine jobs, rendered from the code that says it (S0079, BL-0192): the spec's §11
     # cites each text by its key (`backend/tests/platform/test_engine_job_texts_spec.py`).
     "design/generated/engine-job-texts.md": (

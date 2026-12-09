@@ -60,6 +60,8 @@ export const INVALID: unique symbol = Symbol('invalid')
 export interface MenuChoice {
   readonly value: string
   readonly label: string
+  /** The label is a name an agent gave: drawn with the agent mark after it (S0269, BL-0444). */
+  readonly agent?: boolean
 }
 
 /** One input of a "+ Filter" form. */

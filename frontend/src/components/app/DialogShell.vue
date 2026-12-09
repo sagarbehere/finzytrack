@@ -13,7 +13,9 @@
 // the dialog stays in the dialog and is not clipped. A body that scrolls and holds nothing focusable (the `?` list on a
 // short window) is itself a Tab stop, named by the title, so the keyboard can scroll it (WCAG 2.1.1; axe's
 // `scrollable-region-focusable`); a body with fields is scrolled by tabbing through them, and focus still starts on the
-// first field. A dialog to read (`startOnLast`) starts on its footer's last button, its Close (S0207).
+// first field. A dialog to read (`startOnLast`) starts on its footer's last button, its Close (S0207). A dialog may name
+// where focus starts (`initialFocus`, S0264: ProposalReview's transaction table, so a reflex Enter saves nothing); when it
+// gives no element, the first focusable element takes it as before.
 import { useResizeObserver } from '@vueuse/core'
 import { computed, ref, useTemplateRef, watch } from 'vue'
 
@@ -35,6 +37,8 @@ const props = defineProps<{
   /** Focus starts on the footer's last button (a dialog to read: its Close), not on the first focusable element
    * (S0207: the ledger errors, the owner's pick P1a). */
   startOnLast?: boolean
+  /** Where focus starts (S0264), read when the dialog opens; null: the default (the first focusable element). */
+  initialFocus?: () => HTMLElement | null
 }>()
 const open = defineModel<boolean>('open', { default: false })
 const slots = defineSlots<{ default?: () => unknown; footer?: (scope: { close: () => void }) => unknown }>()
@@ -84,6 +88,12 @@ const NO_DESCRIPTION: Record<string, unknown> = { 'aria-describedby': undefined 
 
 /** Reka's first focus: with `startOnLast`, the footer's last button takes it instead. */
 function openAutoFocus(event: Event): void {
+  const start = props.initialFocus?.() ?? null
+  if (start !== null) {
+    event.preventDefault()
+    start.focus()
+    return
+  }
   if (!props.startOnLast) return
   const last = [
     ...(body.value?.parentElement?.querySelectorAll<HTMLElement>('[data-slot="dialog-footer"] button') ?? []),

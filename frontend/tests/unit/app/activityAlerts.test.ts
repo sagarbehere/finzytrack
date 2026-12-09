@@ -137,7 +137,7 @@ describe('the band (board 1)', () => {
     await shell(server)
     expect(bandText()).toHaveLength(1)
     expect(bandText()[0]).toContain('An agent’s change broke a reconciled balance.')
-    expect(bandText()[0]).toContain('Claude Desktop, ')
+    expect(bandText()[0]).toContain('Claude Desktop (agent), ')
     expect(bandText()[0]).toContain(': Liabilities:Card off by −100.35 EUR.')
     const buttons = [...(bandLines()[0]?.querySelectorAll('button') ?? [])].map(
       (b) => b.getAttribute('aria-label') ?? b.textContent.trim(),
@@ -269,7 +269,7 @@ describe('the bell', () => {
     const { notices, client } = await shell(server)
     const items = () => notices().items.value.filter((n) => n.title === 'An agent’s change broke a reconciled balance.')
     expect(items()).toHaveLength(2)
-    expect(items().some((n) => n.body?.startsWith('Claude Desktop, ') === true)).toBe(true)
+    expect(items().some((n) => n.body?.startsWith('Claude Desktop (agent), ') === true)).toBe(true)
     notices().markAllRead()
     // another tab marks c10: the next read answers other data, so the view is drawn again (S0257 mutant
     // bell-notify-again: a repeat of c0's entry would mark it unread)
