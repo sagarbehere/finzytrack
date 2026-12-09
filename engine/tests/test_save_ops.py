@@ -54,7 +54,7 @@ class Channel:
     def read_line(self) -> bytes:
         if not self._proceed:
             return b""
-        return json.dumps({"v": 5, "id": self._rid, "op": "save", "control": "proceed"}).encode() + b"\n"
+        return json.dumps({"v": 6, "id": self._rid, "op": "save", "control": "proceed"}).encode() + b"\n"
 
 
 @pytest.fixture
@@ -107,12 +107,12 @@ def engine(ald: Path | None, cache: Path | None = None) -> Engine:
         app_folder_id=None if ald is None else app_identity(ald),
         app_cache=None if cache is None else str(cache),
     )
-    assert json.loads(e.handle(b'{"v":5,"id":0,"op":"handshake","params":{}}'))["ok"]
+    assert json.loads(e.handle(b'{"v":6,"id":0,"op":"handshake","params":{}}'))["ok"]
     return e
 
 
 def request(op: str, params: dict[str, Any], rid: int = 1) -> bytes:
-    return json.dumps({"v": 5, "id": rid, "op": op, "params": params}).encode()
+    return json.dumps({"v": 6, "id": rid, "op": op, "params": params}).encode()
 
 
 def test_a_save_sends_its_gate_lands_after_proceed_and_says_committed(setup: tuple[Path, Path, dict[str, Any]]) -> None:
@@ -287,7 +287,7 @@ def held(ald: Path, app_folder: FolderId) -> Engine:
         app_folder_id=app_folder,
         app_cache=str(ald.parent / "cache"),
     )
-    assert json.loads(e.handle(b'{"v":5,"id":0,"op":"handshake","params":{}}'))["ok"]
+    assert json.loads(e.handle(b'{"v":6,"id":0,"op":"handshake","params":{}}'))["ok"]
     return e
 
 
@@ -394,7 +394,7 @@ def test_S0102_an_engine_that_holds_the_lock_with_no_identity_saves_nothing(
     `--app-folder-id`) writes nothing in the app folder."""
     main, ald, params = setup
     e = Engine(engine_lock_held=str(ald / "locks" / "engine.lock"), app_cache=str(ald.parent / "cache"))
-    assert json.loads(e.handle(b'{"v":5,"id":0,"op":"handshake","params":{}}'))["ok"]
+    assert json.loads(e.handle(b'{"v":6,"id":0,"op":"handshake","params":{}}'))["ok"]
     r = _save(e, params)
     assert (r["outcome"], r["reason"]) == ("not_saved", "app_folder_missing")
     assert not (ald / "local").exists()

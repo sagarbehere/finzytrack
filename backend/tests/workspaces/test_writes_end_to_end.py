@@ -302,6 +302,48 @@ def test_a_txn_add_proposal_on_a_test_copy_says_what_it_does_and_saves_byte_for_
     assert rig.main.read_bytes() == planned.text.encode()
 
 
+def test_the_undo_of_a_saved_txn_add_previews_the_transaction_it_removes(rig: Rig) -> None:
+    """Protocol v6 (S0268) through the sidecar's preview with the real engine on a test copy: the dinner `txn.add`
+    saved, the mirror rebuilt, then the undo of that change (`data.undo`, the trail's record as W2c builds it)
+    answers one `removed` entry, booked as the mirror holds it (Beancount filled the cash leg), with no `old`."""
+    p = preview_txn(rig)
+    out = writes.submit_confirm(
+        rig.services, rig.target, p.plan_id, p.preview_hash, acknowledged=frozenset(e.key for e in p.new_errors)
+    )
+    assert isinstance(out, JobTicket), out
+    done = out.wait(DEADLINE)
+    assert isinstance(done, Done), done
+    assert wait_for(lambda: rig.generation() == 2)
+    (f,) = p.files
+    (splices,) = p.splices
+    record = {
+        "change_id": "c1",
+        "files": [
+            {
+                "path": f.path,
+                "pre_sha": f.pre,
+                "post_sha": f.post,
+                "splices": [{"start": x.start, "end": x.end, "old": x.old, "new": x.new, "at": x.at} for x in splices],
+            }
+        ],
+    }
+    ticket = writes.submit_preview(rig.services, rig.target, 2, "data.undo", {"change": record, "later": []})
+    assert isinstance(ticket, JobTicket), ticket
+    back = ticket.wait(DEADLINE)
+    assert isinstance(back, Done), back
+    assert isinstance(back.value, Previewed), back.value
+    assert back.value.entries is not None
+    (e,) = back.value.entries
+    assert (e.change, e.old, e.date, e.narration) == ("removed", None, "2026-01-03", "Dinner")
+    assert e.postings == (
+        PreviewPosting("Expenses:Food", "45.00", "USD"),
+        PreviewPosting("Assets:Cash", "-45.00", "USD"),
+    )
+    assert e.content_hash is not None
+    assert back.value.files[0].text == BEFORE.decode()
+    assert rig.main.read_bytes() == f.text.encode()  # the preview wrote nothing
+
+
 def test_a_txn_add_plan_on_a_real_workspace_is_refused_until_it_is_promoted(rig: Rig) -> None:
     """ADR-0014 as amended in S0215: `txn.add` is promoted in S-W2; until then a real ledger refuses its plan."""
     real = dataclasses.replace(rig.target, copy=None)

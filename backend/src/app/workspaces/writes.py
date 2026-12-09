@@ -112,6 +112,7 @@ from app.platform.plans import (
 )
 from app.platform.windows_paths import ordinal_upper
 from app.workspaces.open_record import OpenedLedger
+from app.workspaces.records import keeps_list
 
 PROMOTED: Final[frozenset[str]] = frozenset()
 """The mutators promoted for real ledgers (ADR-0014), by intent-table id: none yet."""
@@ -311,11 +312,12 @@ def submit_preview(
     `Previewed` (the plan kept in the store) or `NotPrepared(error)` (`app.platform.engine_jobs.preview`; an engine
     plan that breaks rule 5 is `NotPrepared` too, and never kept). `binding`: what the propose shows beside the files
     (its operation, proposer, reason and summary, S0238); the engine's net effect and entries join it here, so the
-    preview hash binds every one (shared-layer §2.4 item 2). `guard` (S0239): run on the engine's new errors before the
-    plan is kept, its list bound in the plan; its refusal keeps no plan; with none the plan's list is None ("not
-    checked", never answered as a `Proposal`). `kinds` (S0256): run after the guard on the accounts of the net effect
-    and of the broken balances, its answer kept beside the plan (`WritePlan.account_kinds`) with the new errors' texts;
-    its refusal keeps no plan; with none no kind is kept."""
+    preview hash binds every one (shared-layer §2.4 item 2); the entries only while the record the apply would write
+    with them fits (`app.workspaces.records.keeps_list`; S0268 round 1, F5), else none. `guard` (S0239): run on the
+    engine's new errors before the plan is kept, its list bound in the plan; its refusal keeps no plan; with none the
+    plan's list is None ("not checked", never answered as a `Proposal`). `kinds` (S0256): run after the guard on the
+    accounts of the net effect and of the broken balances, its answer kept beside the plan (`WritePlan.account_kinds`)
+    with the new errors' texts; its refusal keeps no plan; with none no kind is kept."""
 
     def keep(prepared: Prepared) -> Previewed | NotPrepared:
         breaks = None if guard is None else guard(prepared.new_errors)
@@ -326,31 +328,39 @@ def submit_preview(
         if isinstance(kept_kinds, DomainError):
             return NotPrepared(kept_kinds)
         files = tuple(PlannedFile(f.path, f.pre, f.post, f.text, f.splices) for f in prepared.files)
-        plan = new_plan(
-            plan_id=PlanId(services.ids.new_id()),
-            workspace=target.workspace,
-            root=target.root,
-            mutator=mutator,
-            generation=generation,
-            fingerprint=prepared.fingerprint,
-            files=files,
-            new_error_keys=tuple(e.key for e in prepared.new_errors),
-            made_at=services.clock.now(),
-            binding=Binding(
-                op=binding.op,
-                proposer=binding.proposer,
-                reason=binding.reason,
-                summary=binding.summary,
-                net_effect=prepared.net_effect,  # the engine's: never the caller's
-                entries=prepared.entries,
-                source_files=binding.source_files,
-                breaks_reconciled=breaks,
-                undoes=binding.undoes,  # S0267
-                undoing=binding.undoing,
-            ),
-            new_errors=prepared.new_errors,
-            account_kinds=kept_kinds,
-        )
+        plan_id = PlanId(services.ids.new_id())
+        made_at = services.clock.now()
+
+        def made(entries: tuple[PreviewEntry, ...] | None) -> WritePlan:
+            return new_plan(
+                plan_id=plan_id,
+                workspace=target.workspace,
+                root=target.root,
+                mutator=mutator,
+                generation=generation,
+                fingerprint=prepared.fingerprint,
+                files=files,
+                new_error_keys=tuple(e.key for e in prepared.new_errors),
+                made_at=made_at,
+                binding=Binding(
+                    op=binding.op,
+                    proposer=binding.proposer,
+                    reason=binding.reason,
+                    summary=binding.summary,
+                    net_effect=prepared.net_effect,  # the engine's: never the caller's
+                    entries=entries,
+                    source_files=binding.source_files,
+                    breaks_reconciled=breaks,
+                    undoes=binding.undoes,  # S0267; kept in both builds, with the list and without (BL-0401's trap)
+                    undoing=binding.undoing,
+                ),
+                new_errors=prepared.new_errors,
+                account_kinds=kept_kinds,
+            )
+
+        plan = made(prepared.entries)
+        if not keeps_list(plan, target.lineage):  # S0268 round 1, F5: the save never fails because of the list
+            plan = made(None)
         problem = plan_problems(plan)
         if problem is not None:
             return NotPrepared(problem)
@@ -365,7 +375,7 @@ def submit_preview(
             large,
             tuple(f.splices for f in prepared.files),
             prepared.net_effect,
-            prepared.entries,
+            plan.binding.entries,
             breaks,
             services.plans.expires_at(plan),
         )

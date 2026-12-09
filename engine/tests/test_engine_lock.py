@@ -40,7 +40,7 @@ def engine(*extra: str) -> subprocess.Popen[bytes]:
 
 def send(proc: subprocess.Popen[bytes], op: str, rid: int) -> None:
     assert proc.stdin is not None
-    proc.stdin.write(json.dumps({"v": 5, "id": rid, "op": op, "params": {}}).encode() + b"\n")
+    proc.stdin.write(json.dumps({"v": 6, "id": rid, "op": op, "params": {}}).encode() + b"\n")
     proc.stdin.flush()
 
 
@@ -307,7 +307,7 @@ def test_S0102_an_engine_whose_app_folder_was_replaced_ends_after_its_handshake_
             "--app-folder-id",
             ":".join(map(str, start)),
         ],
-        input=b'{"v":5,"id":1,"op":"handshake","params":{}}\n{"v":5,"id":2,"op":"ping","params":{}}\n',
+        input=b'{"v":6,"id":1,"op":"handshake","params":{}}\n{"v":6,"id":2,"op":"ping","params":{}}\n',
         capture_output=True,
         timeout=DEADLINE,
         check=False,

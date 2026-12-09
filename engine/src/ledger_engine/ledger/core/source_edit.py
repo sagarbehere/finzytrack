@@ -70,6 +70,7 @@ Fava was created by Dominik Aumayr and is maintained by Dominik Aumayr and Jakob
 
 from __future__ import annotations
 
+import bisect
 import datetime
 import hashlib
 import itertools
@@ -418,14 +419,43 @@ def contents(snapshot: Snapshot, path: str) -> tuple[tuple[Target, int, int], ..
         return parsed
     known = snapshot._contents.get(path)  # pyright: ignore[reportPrivateUsage]
     if known is None:
-        found: list[tuple[Target, int, int]] = []
-        for entry in parsed.order:
-            first = int(entry.meta["lineno"]) - 1
-            if 0 <= first < len(text.lines):
-                a, b = entry_content(text, first)
-                found.append((Target(path, first + 1, entry.date, KEYWORDS[type(entry)]), a, b))
-        known = snapshot._contents[path] = tuple(found)  # pyright: ignore[reportPrivateUsage]
+        known = snapshot._contents[path] = _contents(path, text, parsed.order)  # pyright: ignore[reportPrivateUsage]
     return known
+
+
+def _contents(path: str, text: _Text, order: Sequence[port.Directive]) -> tuple[tuple[Target, int, int], ...]:
+    found: list[tuple[Target, int, int]] = []
+    for entry in order:
+        first = int(entry.meta["lineno"]) - 1
+        if 0 <= first < len(text.lines):
+            a, b = entry_content(text, first)
+            found.append((Target(path, first + 1, entry.date, KEYWORDS[type(entry)]), a, b))
+    return tuple(found)
+
+
+def touched_lines(
+    path: str, data: bytes, firsts: Sequence[int], ranges: Sequence[tuple[int, int]]
+) -> list[set[int]] | Refusal:
+    """For each non-empty character range of the decoded `data` of `path`, the first lines (1-based) of the entries
+    whose content (`entry_content`) it touches (`touches`), among the entries whose first lines are `firsts` (sorted;
+    the caller's parse of these bytes, no second parse; `core.effect`, S0268). Only the entries near a range are
+    looked at: one whose first line is before the last line at or before the range's start that is blank or not
+    indented cannot reach it (Fava's span ends there), so a 54k-entry file costs its decode, not a span per entry."""
+    text = _decode(path, data)
+    if isinstance(text, Refusal):
+        return text
+    out: list[set[int]] = []
+    for start, end in ranges:
+        hit: set[int] = set()
+        first = bisect.bisect_right(text.offsets, start) - 1  # 0-based line of `start`
+        last = bisect.bisect_right(text.offsets, end - 1) - 1
+        while first > 0 and text.lines[first].strip() and text.lines[first][0].isspace():
+            first -= 1  # a continuation line: an entry above may reach the range
+        for lineno in firsts[bisect.bisect_left(firsts, first + 1) : bisect.bisect_right(firsts, last + 1)]:
+            if 1 <= lineno <= len(text.lines) and touches(entry_content(text, lineno - 1), start, end):
+                hit.add(lineno)
+        out.append(hit)
+    return out
 
 
 # ---- new text ------------------------------------------------------------------------------------------------------

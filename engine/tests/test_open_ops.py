@@ -141,7 +141,7 @@ def test_malformed_params_are_refused(ws: tuple[Path, Path, dict[str, Any]], bad
 def test_an_engine_started_without_its_cache_folder_publishes_nothing(ws: tuple[Path, Path, dict[str, Any]]) -> None:
     _, ald, params = ws
     e = Engine(engine_lock_held=str(ald / "locks" / "engine.lock"))
-    assert json.loads(e.handle(b'{"v":5,"id":0,"op":"handshake","params":{}}'))["ok"]
+    assert json.loads(e.handle(b'{"v":6,"id":0,"op":"handshake","params":{}}'))["ok"]
     reply = json.loads(e.handle(request("open", params, 2), Channel(2, proceed=False)))
     assert reply["error"]["key"] == "protocol.invalid_params"
     assert not (ald.parent / "cache" / "workspaces").exists()

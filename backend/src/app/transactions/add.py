@@ -138,7 +138,12 @@ def _unknown(names: list[str], known: frozenset[str]) -> tuple[str, ...]:
 
 
 def proposal_of(kept: Previewed, inp: AddTransaction) -> Proposal:
-    """The answer for a kept plan (the module's docstring, step 4; `app.ops.proposal.proposal_from`)."""
+    """The answer for a kept plan (the module's docstring, step 4; `app.ops.proposal.proposal_from`). `ValueError`
+    when it lists an entry it does not add (protocol v6, S0268; `txn.add` only adds, so such an entry is a bug of ours,
+    never shown as an addition), or as `proposal_from`."""
+    if any(e.change != "added" for e in kept.entries or ()):
+        msg = "an added transaction's plan lists an entry it does not add"
+        raise ValueError(msg)
     return proposal_from(kept, describe(inp))
 
 

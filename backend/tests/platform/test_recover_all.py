@@ -303,7 +303,7 @@ def test_an_action_reply_of_another_shape_gets_a_fresh_engine_for_the_next_step(
     [
         (EngineFailure("start_failed", "the engine could not start"), "start_failed"),
         (UNAVAILABLE, "unavailable"),
-        (EngineFailure("incompatible", "the engine speaks protocol 5"), "incompatible"),
+        (EngineFailure("incompatible", "the engine speaks protocol 6"), "incompatible"),
     ],
 )
 def test_a_journal_not_tried_names_why_no_engine_came(failure: EngineFailure, cause: str) -> None:

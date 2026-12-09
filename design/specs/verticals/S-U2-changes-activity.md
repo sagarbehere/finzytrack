@@ -242,7 +242,7 @@ There is no faithful/re-imagined pair: v0.3 has no such screens (the owner's wor
 | Settling a crashed change | BL-0423, right before S-W2 (built in S0259: from the save's journal entry at the next open) | "Cannot tell" stays for what the journal entry does not prove |
 | `changes.propose_undo`, `data.undo`, the "undone" rule, promotion | S-W2, not built | B.2 item 7 (what S-W2 must answer) |
 | Trail record format 2 (versioned read) | built in S0256 (shared-layer §3.1 "As built (S0256)"; `ActivityRow.newer`, `changes.get`'s new fields; the frontend's newer row is BL-0446) | U2-1, on the backend track right before S-W2 (T1) |
-| Changed and removed `entries` | BL-0401 (with its must-do: partial-line splices in the diff); the record's half (`change`, `old`) built in S0256 | inside format 2; Undo preview's Removed group and diff |
+| Changed and removed `entries` | BL-0401 (with its must-do: partial-line splices in the diff); the record's half (`change`, `old`) built in S0256; the engine's half built in S0268 (protocol v6: every plan's removed and changed transactions with their values before; null for a non-transaction, a change no listed field shows (or the undo of one: a removed and an added row alike), or a list the change's record could not hold, measured in bytes) | inside format 2; Undo preview's Removed group and diff |
 | `changes.mark_reviewed` | planned in shared-layer §2.2, no row | built here (B.2 item 3); built in S0254 (CAP-ACT-REVIEWED; `TRAIL_UNAVAILABLE` not declared, every change "not marked" instead; `left_flagged` added: S0254 journal, Decisions) |
 | `link`, `--ui-origin`, `MCP_WAIT` | BL-0411 ("built with S-U2") | built here |
 | Account subtree filter | BL-0414 | built here |

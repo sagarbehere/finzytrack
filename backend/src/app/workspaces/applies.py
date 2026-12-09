@@ -128,23 +128,19 @@ from app.platform.observability.events import TRAIL_NOT_TRIMMED, TRAIL_NOT_WRITT
 from app.platform.plans import PlanCaller, WritePlan
 from app.platform.trail import (
     MAX_SEQ,
-    AckedError,
     Newer,
     OutcomeRecord,
     PendingRecord,
-    RecordedDiff,
     RecordedFile,
     ReviewMarks,
     ScannedChange,
     Settled,
-    TrailEntry,
     TrailPolicy,
     TrailRead,
     TrailStore,
     TrailUnavailableError,
     TrimFacts,
     Unreadable,
-    accounts_of,
     damaged,
     is_newer,
     is_passing,
@@ -152,8 +148,8 @@ from app.platform.trail import (
     trim_facts,
     trimmed,
 )
-from app.workspaces.diff import hunks
 from app.workspaces.open_record import OpenedLedger
+from app.workspaces.records import pending_record
 from app.workspaces.writes import (
     CopyMark,
     WriteServices,
@@ -243,10 +239,11 @@ class FileChange:
 class Summary:
     """What the Activity list shows of a readable pending record and finds it by (shared-layer §6, D3): its time, who
     proposed and applied it, why, the accounts and the net effect, how many reconciled balances it breaks (None: its
-    plan was not checked), how many entries it added (None: its operation lists none), whether one of its entries has
-    the key digest or content hash the list was asked for (`names_entry`; None when none was asked: S0240 round 1, V3,
-    no entry's digests are held otherwise), and each file's hashes (the sha chain of the outside rows). No splice and
-    no entry is kept. `kinds`: the accounts' kinds the record holds (S0256; None: a format-1 record keeps none)."""
+    plan was not checked), how many entries it lists (added, changed and removed; None: it lists none), whether one of
+    its entries has the key digest or content hash the list was asked for (`names_entry`; None when none was asked:
+    S0240 round 1, V3, no entry's digests are held otherwise), and each file's hashes (the sha chain of the outside
+    rows). No splice and no entry is kept. `kinds`: the accounts' kinds the record holds (S0256; None: a format-1 record
+    keeps none)."""
 
     at: datetime
     proposer: PlanCaller
@@ -770,38 +767,16 @@ def _pending(
     journal_tag: str,
     seq: int,
 ) -> PendingRecord:
-    b = plan.binding
-    texts = {e.key: e for e in plan.new_errors}
-    return PendingRecord(
+    return pending_record(
+        plan,
         change_id=change_id,
-        at=services.clock.now(),
         workspace=target.workspace,
         lineage=target.lineage,
-        proposer=b.proposer,
         applier=applier,
-        reason=b.reason,
-        summary=b.summary,
-        op=b.op,
-        mutator=plan.mutator,
-        files=tuple(RecordedFile(f.path, f.pre, f.post, f.splices) for f in plan.files),
-        entries=None if b.entries is None else tuple(TrailEntry.added(e) for e in b.entries),
-        accounts=accounts_of(b.entries, b.net_effect),
-        net_effect=b.net_effect,
-        acknowledged=tuple(sorted(acknowledged)),
-        source_files=b.source_files,
-        plan_id=plan.plan_id,
-        preview_hash=plan.preview_hash,
+        acknowledged=acknowledged,
+        at=services.clock.now(),
         journal_tag=journal_tag,
         seq=seq,
-        breaks_reconciled=b.breaks_reconciled,
-        undoes=(),  # S-W2's undo names the changes it undoes
-        diff=tuple(RecordedDiff(f.path, tuple(hunks(f.text, f.splices))) for f in plan.files),
-        acknowledged_errors=tuple(
-            AckedError(k, texts[k].type, texts[k].message, texts[k].account, texts[k].date)
-            for k in sorted(acknowledged)
-            if k in texts
-        ),
-        account_kinds=plan.account_kinds,
     )
 
 

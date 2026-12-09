@@ -18,7 +18,15 @@ from hypothesis import given, settings
 from hypothesis import strategies as st
 
 from app.ops.guard import breaks_reconciled
-from app.platform.engine import PreviewBalance, PreviewDelta, PreviewEntry, PreviewError, PreviewPosting, PreviewSplice
+from app.platform.engine import (
+    PreviewBalance,
+    PreviewDelta,
+    PreviewEntry,
+    PreviewError,
+    PreviewOld,
+    PreviewPosting,
+    PreviewSplice,
+)
 from app.platform.plans import BrokenBalance, PlanCaller, SourceFile
 from app.platform.trail import (
     MAX_RECORD_BYTES,
@@ -59,6 +67,8 @@ ENTRY = PreviewEntry(
     tags=("trip",),
     links=(),
     postings=(PreviewPosting("Expenses:Food", "45.00", "USD"), PreviewPosting("Liabilities:Card", "-45.00", "USD")),
+    change="added",
+    old=None,
 )
 NET = (PreviewDelta("Expenses:Food", "USD", "45.00"), PreviewDelta("Liabilities:Card", "USD", "-45.00"))
 BROKE = BrokenBalance("e" * 64, "Liabilities:Card", "2026-12-05", "USD", "-100.00", "-145.00", "-45.00")
@@ -328,6 +338,18 @@ def test_the_accounts_a_change_touched_are_its_entries_and_its_net_effect_once_e
         "Liabilities:Card",
     )
     assert accounts_of(None, NET) == ("Expenses:Food", "Liabilities:Card")
+
+
+def test_an_account_a_changed_entry_held_before_is_touched_too() -> None:
+    """Protocol v6 (S0268): a posting of 0 USD renamed away moves no balance, yet its account was touched (D3), in the
+    preview's entries and in the record's alike. Must not pass: only the postings after."""
+    zero = (PreviewPosting("Expenses:Old", "0", "USD"),)
+    old = PreviewOld(("postings",), postings=zero)
+    changed = dataclasses.replace(
+        ENTRY, postings=(PreviewPosting("Expenses:New", "0", "USD"),), change="changed", old=old
+    )
+    for entries in [(changed,), (TrailEntry.of(changed),)]:
+        assert accounts_of(entries, ()) == ("Expenses:New", "Expenses:Old")
 
 
 # -- S0239 round 1 (data-safety red team DS-1): every row the guard makes reads back -------------------------------

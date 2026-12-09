@@ -309,7 +309,9 @@ def test_the_preview_answers_what_the_plan_does(rig: Rig) -> None:
     engine answered them (BL-0400's `Proposal` reads them there)."""
     answer = rig.answer()
     files = cast("list[dict[str, object]]", answer["files"])
-    files[0]["splices"] = [{"start": 0, "end": 0, "old": "", "new": "x\n", "at": 0}]
+    at = len(rig.before)
+    note = rig.after[at:]
+    files[0]["splices"] = [{"start": at, "end": at, "old": "", "new": note, "at": at}]
     delta = {"account": "Assets:Cash", "commodity": "USD", "delta": "-1"}
     entry = {
         "change": "added",
@@ -325,10 +327,55 @@ def test_the_preview_answers_what_the_plan_does(rig: Rig) -> None:
         "old": None,
     }
     p = rig.preview({**answer, "files": files, "net_effect": [delta], "entries": [entry]})
-    assert p.splices == ((PreviewSplice(0, 0, "", "x\n", 0),),)
+    assert p.splices == ((PreviewSplice(at, at, "", note, at),),)
     assert p.net_effect == (PreviewDelta("Assets:Cash", "USD", "-1"),)
     assert p.entries is not None
     assert [(e.flag, e.payee, e.links, e.content_hash) for e in p.entries] == [("!", "P", ("l",), None)]
+
+
+def test_a_list_the_changes_record_could_not_hold_is_neither_kept_nor_shown_nor_bound(
+    rig: Rig, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Round 1, F5 (owner, 2026-12-08, policy 3: "the save never fails because of the list"): the list is kept only
+    while the record the apply writes, measured at the propose (`app.workspaces.records`), fits; over it the plan, its
+    hash and the answer carry no list, never a cut one."""
+    from app.workspaces import records
+
+    entry = {
+        "change": "removed",
+        "key_digest": "d" * 64,
+        "content_hash": "c" * 64,
+        "date": "2026-01-02",
+        "flag": "*",
+        "payee": "P",
+        "narration": "N",
+        "tags": [],
+        "links": [],
+        "postings": [{"account": "Assets:Cash", "amount": "1", "commodity": "USD"}],
+        "old": None,
+    }
+    answer = {**rig.answer(), "entries": [entry, {**entry, "key_digest": "e" * 64}]}
+    kept = rig.preview(answer)
+    assert kept.entries is not None
+    stored = rig.plans.find(W1, kept.plan_id)
+    assert isinstance(stored, WritePlan)
+    size = records.measured(stored, rig.target.lineage)
+    monkeypatch.setattr(records, "MAX_RECORD_BYTES", size + records.APPLY_ROOM - 1)
+    dropped = rig.preview(answer)
+    assert dropped.entries is None
+    plan = rig.plans.find(W1, dropped.plan_id)
+    assert isinstance(plan, WritePlan)
+    assert plan.binding.entries is None
+    assert plan.preview_hash == dropped.preview_hash
+    from app.platform.plans import preview_hash
+
+    p = plan
+    assert p.preview_hash == preview_hash(
+        p.workspace, p.root, p.mutator, p.generation, p.fingerprint, p.files, p.new_error_keys, p.binding
+    )
+    assert plan.preview_hash != stored.preview_hash
+    monkeypatch.setattr(records, "MAX_RECORD_BYTES", size + records.APPLY_ROOM)
+    assert rig.preview(answer).entries is not None
 
 
 def test_new_errors_acknowledged_exactly_are_saved_anyway(rig: Rig) -> None:
@@ -1128,9 +1175,14 @@ def test_a_plan_made_with_no_guard_is_not_checked(rig: Rig) -> None:
 # -- S0267: every field the propose bound is kept, the engine's own added ------------------------------------------
 
 
-def test_the_kept_plan_keeps_every_field_the_propose_bound(rig: Rig) -> None:
+@pytest.mark.parametrize("list_kept", [True, False], ids=["with-list", "list-dropped"])
+def test_the_kept_plan_keeps_every_field_the_propose_bound(
+    rig: Rig, monkeypatch: pytest.MonkeyPatch, *, list_kept: bool
+) -> None:
     """`submit_preview` puts the engine's net effect, entries and the guard's list into the binding and keeps the
-    rest as the propose gave it: an undo's `undoes` and the facts of the change it undoes (W2d records `undoes`)."""
+    rest as the propose gave it: an undo's `undoes` and the facts of the change it undoes (W2d records `undoes`).
+    Both builds of the plan keep them: with the list, and the rebuild with none when the record would not hold it
+    (S0268's `keeps_list`; the lane/engine merge's trap: `Binding`'s defaults let a rebuild drop `undoes` silently)."""
     from datetime import UTC, datetime
 
     from app.platform.plans import Binding, PlanCaller, SourceFile, UndoneFacts
@@ -1147,7 +1199,26 @@ def test_the_kept_plan_keeps_every_field_the_propose_bound(rig: Rig) -> None:
         undoes=("c-1",),
         undoing=facts,
     )
-    rig.engine.scripted["preview"].append(rig.answer())
+    if not list_kept:
+
+        def never(_plan: WritePlan, _lineage: str) -> bool:
+            return False
+
+        monkeypatch.setattr(writes, "keeps_list", never)
+    entry = {
+        "change": "removed",
+        "key_digest": "d" * 64,
+        "content_hash": "c" * 64,
+        "date": "2026-01-02",
+        "flag": "*",
+        "payee": None,
+        "narration": "N",
+        "tags": [],
+        "links": [],
+        "postings": [{"account": "Assets:Cash", "amount": "1", "commodity": "USD"}],
+        "old": None,
+    }
+    rig.engine.scripted["preview"].append(rig.answer(entries=[entry]))
     ticket = submit_preview(
         rig.services, rig.target, rig.generation, MUTATOR, {"edits": []}, given, guard=lambda _e: ()
     )
@@ -1166,3 +1237,4 @@ def test_the_kept_plan_keeps_every_field_the_propose_bound(rig: Rig) -> None:
         given.source_files,
     )
     assert (b.undoes, b.undoing, b.breaks_reconciled) == (("c-1",), facts, ())
+    assert (b.entries is None) is not list_kept

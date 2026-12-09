@@ -16,6 +16,7 @@ from ledger_engine.ledger import beancount_port as port
 from ledger_engine.ledger.core.ledger_set import Fingerprint, LedgerSet
 from ledger_engine.ledger.fingerprint import observe
 from ledger_engine.mirror import publish as pb
+from ledger_engine.mirror.core.rows import ParseKeys
 from ledger_engine.mirror.store import SqliteStore
 
 KEY = "k1"
@@ -69,6 +70,7 @@ def publish_job(
     now_ns: int | None = None,
     around: Callable[[DirHandle], object] | None = None,
     ledger: LedgerSet | None = None,
+    keys: ParseKeys | None = None,
 ) -> pb.Published | pb.NotPublished:
     """One job: §4 step 1 (the folder, the cleanup), the load, then steps 2 to 8. `around` acts on the folder's handle
     between the cleanup and the build (an outside program's act during the load)."""
@@ -90,7 +92,7 @@ def publish_job(
             engine_build=ENGINE_BUILD,
             recheck=recheck,
             by="rebuild",
-            keys={},
+            keys=keys or {},
         )
 
 

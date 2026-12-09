@@ -3,7 +3,7 @@
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "title": "Finzytrack engine protocol",
   "description": "The plain-data protocol between the main sidecar and the ledger engine. JSON Lines: one request per line on the engine's stdin, one reply per line on its protocol channel (its original stdout; stray output inside the engine goes to stderr). UTF-8, at most x-max-line-bytes per line without the newline. Every message carries `v` (x-protocol-version), `id` and `op`; a reply adds `ok` and `result` or `error`, and may carry the engine's `decision`. `handshake` comes first. One request is answered before the next is read. Before its reply a request may send job messages with its `id` and `op`: progress (any number), `gate` (at most once; the engine then reads nothing but the sidecar's `proceed` for this request) and `committed` (only after `proceed`).",
-  "x-protocol-version": 5,
+  "x-protocol-version": 6,
   "x-max-line-bytes": 268435456,
   "x-ops": [
     "handshake",
@@ -45,12 +45,12 @@
           "event": "committed",
           "id": 1,
           "op": "save",
-          "v": 5
+          "v": 6
         }
       ],
       "properties": {
         "v": {
-          "const": 5,
+          "const": 6,
           "title": "V",
           "type": "integer"
         },
@@ -102,12 +102,12 @@
             ],
             "manifest": "absent"
           },
-          "v": 5
+          "v": 6
         }
       ],
       "properties": {
         "v": {
-          "const": 5,
+          "const": 6,
           "title": "V",
           "type": "integer"
         },
@@ -172,12 +172,12 @@
             "source": "/ledgers/Books/main.beancount",
             "target": "/ledgers/Books copy"
           },
-          "v": 5
+          "v": 6
         }
       ],
       "properties": {
         "v": {
-          "const": 5,
+          "const": 6,
           "title": "V",
           "type": "integer"
         },
@@ -278,12 +278,12 @@
             "path": "/ledgers/Books/main.beancount",
             "reason": "source_changed"
           },
-          "v": 5
+          "v": 6
         }
       ],
       "properties": {
         "v": {
-          "const": 5,
+          "const": 6,
           "title": "V",
           "type": "integer"
         },
@@ -348,12 +348,12 @@
             "source": "/ledgers/Books/main.beancount",
             "target": "/ledgers/Books copy"
           },
-          "v": 5
+          "v": 6
         }
       ],
       "properties": {
         "v": {
-          "const": 5,
+          "const": 6,
           "title": "V",
           "type": "integer"
         },
@@ -419,12 +419,12 @@
             ],
             "manifest": "absent"
           },
-          "v": 5
+          "v": 6
         }
       ],
       "properties": {
         "v": {
-          "const": 5,
+          "const": 6,
           "title": "V",
           "type": "integer"
         },
@@ -493,12 +493,12 @@
             "root": "main.beancount",
             "target": "/ledgers/Books"
           },
-          "v": 5
+          "v": 6
         }
       ],
       "properties": {
         "v": {
-          "const": 5,
+          "const": 6,
           "title": "V",
           "type": "integer"
         },
@@ -645,12 +645,12 @@
             "path": "/ledgers/Books/main.beancount",
             "reason": "taken"
           },
-          "v": 5
+          "v": 6
         }
       ],
       "properties": {
         "v": {
-          "const": 5,
+          "const": 6,
           "title": "V",
           "type": "integer"
         },
@@ -719,12 +719,12 @@
             "root": "main.beancount",
             "target": "/ledgers/Books"
           },
-          "v": 5
+          "v": 6
         }
       ],
       "properties": {
         "v": {
-          "const": 5,
+          "const": 6,
           "title": "V",
           "type": "integer"
         },
@@ -965,12 +965,12 @@
           "event": "gate",
           "id": 1,
           "op": "save",
-          "v": 5
+          "v": 6
         }
       ],
       "properties": {
         "v": {
-          "const": 5,
+          "const": 6,
           "title": "V",
           "type": "integer"
         },
@@ -1012,12 +1012,12 @@
             "engine_version": "0.4.0",
             "protocol": 3
           },
-          "v": 5
+          "v": 6
         }
       ],
       "properties": {
         "v": {
-          "const": 5,
+          "const": 6,
           "title": "V",
           "type": "integer"
         },
@@ -1070,12 +1070,12 @@
           "id": 1,
           "op": "handshake",
           "params": {},
-          "v": 5
+          "v": 6
         }
       ],
       "properties": {
         "v": {
-          "const": 5,
+          "const": 6,
           "title": "V",
           "type": "integer"
         },
@@ -1158,12 +1158,12 @@
             "canonical": "/ledgers/Books",
             "key": "/ledgers/books"
           },
-          "v": 5
+          "v": 6
         }
       ],
       "properties": {
         "v": {
-          "const": 5,
+          "const": 6,
           "title": "V",
           "type": "integer"
         },
@@ -1218,12 +1218,12 @@
           "params": {
             "path": "/ledgers/books"
           },
-          "v": 5
+          "v": 6
         }
       ],
       "properties": {
         "v": {
-          "const": 5,
+          "const": 6,
           "title": "V",
           "type": "integer"
         },
@@ -1596,12 +1596,12 @@
             "remove_failed": 0,
             "removed": 1
           },
-          "v": 5
+          "v": 6
         }
       ],
       "properties": {
         "v": {
-          "const": 5,
+          "const": 6,
           "title": "V",
           "type": "integer"
         },
@@ -1662,12 +1662,12 @@
             "today": "2026-11-08",
             "workspace_key": "k1"
           },
-          "v": 5
+          "v": 6
         }
       ],
       "properties": {
         "v": {
-          "const": 5,
+          "const": 6,
           "title": "V",
           "type": "integer"
         },
@@ -1847,12 +1847,12 @@
           "result": {
             "status": "ok"
           },
-          "v": 5
+          "v": 6
         }
       ],
       "properties": {
         "v": {
-          "const": 5,
+          "const": 6,
           "title": "V",
           "type": "integer"
         },
@@ -1905,12 +1905,12 @@
           "id": 1,
           "op": "ping",
           "params": {},
-          "v": 5
+          "v": 6
         }
       ],
       "properties": {
         "v": {
-          "const": 5,
+          "const": 6,
           "title": "V",
           "type": "integer"
         },
@@ -1989,43 +1989,10 @@
       "title": "PreviewBalance",
       "type": "object"
     },
-    "PreviewDelta": {
+    "PreviewChangedEntry": {
       "additionalProperties": false,
-      "description": "How much one account's balance in one commodity changes if the plan is saved (version 3; `core.effect`):\n`delta` is never zero.",
+      "description": "A transaction the plan changes (version 6, S0268): its fields after, as `PreviewEntry`'s, and `old`, the fields\nthat differ with their values before.",
       "properties": {
-        "account": {
-          "minLength": 1,
-          "title": "Account",
-          "type": "string"
-        },
-        "commodity": {
-          "minLength": 1,
-          "title": "Commodity",
-          "type": "string"
-        },
-        "delta": {
-          "pattern": "^-?[0-9]+(\\.[0-9]+)?$",
-          "title": "Delta",
-          "type": "string"
-        }
-      },
-      "required": [
-        "account",
-        "commodity",
-        "delta"
-      ],
-      "title": "PreviewDelta",
-      "type": "object"
-    },
-    "PreviewEntry": {
-      "additionalProperties": false,
-      "description": "A transaction the plan adds (version 3; `core.effect.added`): `key_digest` the digest of its parsed key (the\nmirror's `transaction_key_digest`), `content_hash` the mirror's content hash (null when no one loaded transaction\nstands at its place: a plugin removed or copied it), and its fields as the mirror shows them. `change` is\n`added`; `old` is null (changed and removed entries are BL-0401's).",
-      "properties": {
-        "change": {
-          "const": "added",
-          "title": "Change",
-          "type": "string"
-        },
         "key_digest": {
           "pattern": "^[0-9a-f]{64}$",
           "title": "Key Digest",
@@ -2090,13 +2057,16 @@
           "title": "Postings",
           "type": "array"
         },
+        "change": {
+          "const": "changed",
+          "title": "Change",
+          "type": "string"
+        },
         "old": {
-          "title": "Old",
-          "type": "null"
+          "$ref": "#/$defs/PreviewOld"
         }
       },
       "required": [
-        "change",
         "key_digest",
         "content_hash",
         "date",
@@ -2106,6 +2076,132 @@
         "tags",
         "links",
         "postings",
+        "change",
+        "old"
+      ],
+      "title": "PreviewChangedEntry",
+      "type": "object"
+    },
+    "PreviewDelta": {
+      "additionalProperties": false,
+      "description": "How much one account's balance in one commodity changes if the plan is saved (version 3; `core.effect`):\n`delta` is never zero.",
+      "properties": {
+        "account": {
+          "minLength": 1,
+          "title": "Account",
+          "type": "string"
+        },
+        "commodity": {
+          "minLength": 1,
+          "title": "Commodity",
+          "type": "string"
+        },
+        "delta": {
+          "pattern": "^-?[0-9]+(\\.[0-9]+)?$",
+          "title": "Delta",
+          "type": "string"
+        }
+      },
+      "required": [
+        "account",
+        "commodity",
+        "delta"
+      ],
+      "title": "PreviewDelta",
+      "type": "object"
+    },
+    "PreviewEntry": {
+      "additionalProperties": false,
+      "description": "A transaction the plan adds or removes (version 3: added; version 6, S0268: removed; `core.effect.entries`):\n`key_digest` the digest of its parsed key (the mirror's `transaction_key_digest`; a removed entry's key before),\n`content_hash` the mirror's content hash (null when no one loaded transaction stands at its place: a plugin\nremoved or copied it), and its fields as the mirror shows them (a removed entry's as the baseline generation\nbooked it). `old` is null.",
+      "properties": {
+        "key_digest": {
+          "pattern": "^[0-9a-f]{64}$",
+          "title": "Key Digest",
+          "type": "string"
+        },
+        "content_hash": {
+          "anyOf": [
+            {
+              "pattern": "^[0-9a-f]{64}$",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Content Hash"
+        },
+        "date": {
+          "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}$",
+          "title": "Date",
+          "type": "string"
+        },
+        "flag": {
+          "maxLength": 1,
+          "minLength": 1,
+          "title": "Flag",
+          "type": "string"
+        },
+        "payee": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Payee"
+        },
+        "narration": {
+          "title": "Narration",
+          "type": "string"
+        },
+        "tags": {
+          "items": {
+            "type": "string"
+          },
+          "title": "Tags",
+          "type": "array"
+        },
+        "links": {
+          "items": {
+            "type": "string"
+          },
+          "title": "Links",
+          "type": "array"
+        },
+        "postings": {
+          "items": {
+            "$ref": "#/$defs/PreviewPosting"
+          },
+          "title": "Postings",
+          "type": "array"
+        },
+        "change": {
+          "enum": [
+            "added",
+            "removed"
+          ],
+          "title": "Change",
+          "type": "string"
+        },
+        "old": {
+          "title": "Old",
+          "type": "null"
+        }
+      },
+      "required": [
+        "key_digest",
+        "content_hash",
+        "date",
+        "flag",
+        "payee",
+        "narration",
+        "tags",
+        "links",
+        "postings",
+        "change",
         "old"
       ],
       "title": "PreviewEntry",
@@ -2251,6 +2347,394 @@
       "title": "PreviewFile",
       "type": "object"
     },
+    "PreviewOld": {
+      "additionalProperties": false,
+      "allOf": [
+        {
+          "if": {
+            "not": {
+              "properties": {
+                "changed": {
+                  "contains": {
+                    "const": "date"
+                  }
+                }
+              }
+            }
+          },
+          "then": {
+            "properties": {
+              "date": {
+                "type": "null"
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "changed": {
+                "contains": {
+                  "const": "date"
+                }
+              }
+            }
+          },
+          "then": {
+            "properties": {
+              "date": {
+                "not": {
+                  "type": "null"
+                }
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "not": {
+              "properties": {
+                "changed": {
+                  "contains": {
+                    "const": "flag"
+                  }
+                }
+              }
+            }
+          },
+          "then": {
+            "properties": {
+              "flag": {
+                "type": "null"
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "changed": {
+                "contains": {
+                  "const": "flag"
+                }
+              }
+            }
+          },
+          "then": {
+            "properties": {
+              "flag": {
+                "not": {
+                  "type": "null"
+                }
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "not": {
+              "properties": {
+                "changed": {
+                  "contains": {
+                    "const": "payee"
+                  }
+                }
+              }
+            }
+          },
+          "then": {
+            "properties": {
+              "payee": {
+                "type": "null"
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "not": {
+              "properties": {
+                "changed": {
+                  "contains": {
+                    "const": "narration"
+                  }
+                }
+              }
+            }
+          },
+          "then": {
+            "properties": {
+              "narration": {
+                "type": "null"
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "changed": {
+                "contains": {
+                  "const": "narration"
+                }
+              }
+            }
+          },
+          "then": {
+            "properties": {
+              "narration": {
+                "not": {
+                  "type": "null"
+                }
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "not": {
+              "properties": {
+                "changed": {
+                  "contains": {
+                    "const": "tags"
+                  }
+                }
+              }
+            }
+          },
+          "then": {
+            "properties": {
+              "tags": {
+                "type": "null"
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "changed": {
+                "contains": {
+                  "const": "tags"
+                }
+              }
+            }
+          },
+          "then": {
+            "properties": {
+              "tags": {
+                "not": {
+                  "type": "null"
+                }
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "not": {
+              "properties": {
+                "changed": {
+                  "contains": {
+                    "const": "links"
+                  }
+                }
+              }
+            }
+          },
+          "then": {
+            "properties": {
+              "links": {
+                "type": "null"
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "changed": {
+                "contains": {
+                  "const": "links"
+                }
+              }
+            }
+          },
+          "then": {
+            "properties": {
+              "links": {
+                "not": {
+                  "type": "null"
+                }
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "not": {
+              "properties": {
+                "changed": {
+                  "contains": {
+                    "const": "postings"
+                  }
+                }
+              }
+            }
+          },
+          "then": {
+            "properties": {
+              "postings": {
+                "type": "null"
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "changed": {
+                "contains": {
+                  "const": "postings"
+                }
+              }
+            }
+          },
+          "then": {
+            "properties": {
+              "postings": {
+                "not": {
+                  "type": "null"
+                }
+              }
+            }
+          }
+        }
+      ],
+      "description": "A changed entry's values before (version 6, S0268; `core.effect.Old`): `changed` names the fields that differ,\neach once (the engine names them in this order: `date`, `flag`, `payee`, `narration`, `tags`, `links`,\n`postings`); only those hold their value before and the others are null (a payee that was none: `changed` names\n`payee` and `payee` is null).\nExample: a dinner moved from `Expenses:Food` to `Expenses:Dining` is `{changed: [\"postings\"], postings: [...the\nExpenses:Food leg...], every other field null}`.",
+      "properties": {
+        "changed": {
+          "items": {
+            "enum": [
+              "date",
+              "flag",
+              "payee",
+              "narration",
+              "tags",
+              "links",
+              "postings"
+            ],
+            "type": "string"
+          },
+          "maxItems": 7,
+          "minItems": 1,
+          "title": "Changed",
+          "type": "array",
+          "uniqueItems": true
+        },
+        "date": {
+          "anyOf": [
+            {
+              "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}$",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Date"
+        },
+        "flag": {
+          "anyOf": [
+            {
+              "maxLength": 1,
+              "minLength": 1,
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Flag"
+        },
+        "payee": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Payee"
+        },
+        "narration": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Narration"
+        },
+        "tags": {
+          "anyOf": [
+            {
+              "items": {
+                "type": "string"
+              },
+              "type": "array"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Tags"
+        },
+        "links": {
+          "anyOf": [
+            {
+              "items": {
+                "type": "string"
+              },
+              "type": "array"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Links"
+        },
+        "postings": {
+          "anyOf": [
+            {
+              "items": {
+                "$ref": "#/$defs/PreviewPosting"
+              },
+              "type": "array"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Postings"
+        }
+      },
+      "required": [
+        "changed",
+        "date",
+        "flag",
+        "payee",
+        "narration",
+        "tags",
+        "links",
+        "postings"
+      ],
+      "title": "PreviewOld",
+      "type": "object"
+    },
     "PreviewParams": {
       "additionalProperties": false,
       "description": "`preview` (S0116): plan the change `request` asks of the mutator `mutator` on the published mirror generation\nnumbered `generation` (the one the plan was made on) of the ledger rooted at `root`, and check it with the\nwrite-safety contract's steps before any write (`ledger.contract.prepare`). The mirror is read from the cache\nfolder the engine was started with (`--app-cache`; no request names it), under `workspace_key`; `app_local_data`\nand `lineage` name the `.open` journals looked for. `request` is the mutator's own (its producer reads it); a\nmutator with no producer is refused `unknown_mutator` (S0235: `txn.add` is the first registered).",
@@ -2313,7 +2797,7 @@
     },
     "PreviewPosting": {
       "additionalProperties": false,
-      "description": "A posting of a transaction the plan adds, as the load booked it: `amount` and `commodity` its units', both\nnull when it has none (version 3).",
+      "description": "A posting of a listed transaction, as the load booked it: `amount` and `commodity` its units', both null when\nit has none (version 3).",
       "properties": {
         "account": {
           "minLength": 1,
@@ -2387,6 +2871,79 @@
                   }
                 ],
                 "tags": []
+              },
+              {
+                "change": "removed",
+                "content_hash": "6666666666666666666666666666666666666666666666666666666666666666",
+                "date": "2026-01-02",
+                "flag": "*",
+                "key_digest": "5555555555555555555555555555555555555555555555555555555555555555",
+                "links": [],
+                "narration": "Lunch",
+                "old": null,
+                "payee": "Shop",
+                "postings": [
+                  {
+                    "account": "Expenses:Food",
+                    "amount": "10.50",
+                    "commodity": "USD"
+                  },
+                  {
+                    "account": "Assets:Cash",
+                    "amount": "-10.50",
+                    "commodity": "USD"
+                  }
+                ],
+                "tags": [
+                  "trip"
+                ]
+              },
+              {
+                "change": "changed",
+                "content_hash": null,
+                "date": "2026-01-04",
+                "flag": "*",
+                "key_digest": "7777777777777777777777777777777777777777777777777777777777777777",
+                "links": [],
+                "narration": "Taxi",
+                "old": {
+                  "changed": [
+                    "payee",
+                    "postings"
+                  ],
+                  "date": null,
+                  "flag": null,
+                  "links": null,
+                  "narration": null,
+                  "payee": "Cab",
+                  "postings": [
+                    {
+                      "account": "Expenses:Food",
+                      "amount": "8",
+                      "commodity": "USD"
+                    },
+                    {
+                      "account": "Assets:Cash",
+                      "amount": null,
+                      "commodity": null
+                    }
+                  ],
+                  "tags": null
+                },
+                "payee": null,
+                "postings": [
+                  {
+                    "account": "Expenses:Travel",
+                    "amount": "8",
+                    "commodity": "USD"
+                  },
+                  {
+                    "account": "Assets:Cash",
+                    "amount": null,
+                    "commodity": null
+                  }
+                ],
+                "tags": []
               }
             ],
             "errors": 1,
@@ -2445,12 +3002,12 @@
             "stale": null,
             "step": null
           },
-          "v": 5
+          "v": 6
         }
       ],
       "properties": {
         "v": {
-          "const": 5,
+          "const": 6,
           "title": "V",
           "type": "integer"
         },
@@ -2530,12 +3087,12 @@
             "root": "/ledgers/L/main.bean",
             "workspace_key": "k1"
           },
-          "v": 5
+          "v": 6
         }
       ],
       "properties": {
         "v": {
-          "const": 5,
+          "const": 6,
           "title": "V",
           "type": "integer"
         },
@@ -2565,7 +3122,7 @@
     },
     "PreviewResult": {
       "additionalProperties": false,
-      "description": "`preview`'s answer. `prepared`: `files` (the write plan's texts and hashes), `fingerprint` (the plan's,\n`ledger_set.encode`'s text, which the save's gate checks), `new_errors` (empty when the change brings none) and\n`errors` (Beancount's errors in the candidate, as bean-check counts them). `refused`: `step` and `reason` say\nwhere and why (`fault`: the step raised; `undecidable`: no result it could read), `path` the file when there is\none, `detail` more, without ledger content (led by what the load refused when it is no path: a plugin's name),\n`line` the line when known (a load Beancount failed on). `moved`: the disk changed during the job (run it again\nin a fresh engine). `paused`: an unfinished save's `.open` journal. `stale`: the published generation cannot be\nthe plan's baseline (`unpublished`: none, or not complete; `other_generation`: not the plan's; `not_fresh`: not\nthis ledger's, another engine build's, or the disk changed since it was built); with `not_fresh` and a stamp of\nthis ledger, `fingerprint` is that stamp, the hint for the rebuild the sidecar queues (S0118, BL-0255), and it is\nnull otherwise. It runs the ledger's plugins, so the engine is retired after it; it writes nothing. A new error's\n`line` is null when Beancount gives none (it puts some at line 0 or -1). Version 3, `prepared` only (empty and\nnull otherwise): `net_effect`, the change of every balance the plan moves (`core.effect.net_effect`), and\n`entries`, the transactions it adds, or null when it does anything else (exact or absent). Version 5: `later`, an\nundo's `touched_later` refusal only (else empty): the later changes that touched what the undo would put back, in\nthe trail's order (`ledger.core.undo`).",
+      "description": "`preview`'s answer. `prepared`: `files` (the write plan's texts and hashes), `fingerprint` (the plan's,\n`ledger_set.encode`'s text, which the save's gate checks), `new_errors` (empty when the change brings none) and\n`errors` (Beancount's errors in the candidate, as bean-check counts them). `refused`: `step` and `reason` say\nwhere and why (`fault`: the step raised; `undecidable`: no result it could read), `path` the file when there is\none, `detail` more, without ledger content (led by what the load refused when it is no path: a plugin's name),\n`line` the line when known (a load Beancount failed on). `moved`: the disk changed during the job (run it again\nin a fresh engine). `paused`: an unfinished save's `.open` journal. `stale`: the published generation cannot be\nthe plan's baseline (`unpublished`: none, or not complete; `other_generation`: not the plan's; `not_fresh`: not\nthis ledger's, another engine build's, or the disk changed since it was built); with `not_fresh` and a stamp of\nthis ledger, `fingerprint` is that stamp, the hint for the rebuild the sidecar queues (S0118, BL-0255), and it is\nnull otherwise. It runs the ledger's plugins, so the engine is retired after it; it writes nothing. A new error's\n`line` is null when Beancount gives none (it puts some at line 0 or -1). Version 3, `prepared` only (empty and\nnull otherwise): `net_effect`, the change of every balance the plan moves (`core.effect.net_effect`), and\n`entries`, the transactions it adds, or null when it does anything else (exact or absent). Version 5: `later`, an\nundo's `touched_later` refusal only (else empty): the later changes that touched what the undo would put back, in\nthe trail's order (`ledger.core.undo`). Version 6 (S0268): `entries` lists the transactions the plan adds, removes\nand changes, by file then line, or is null, never a partial list, when the plan touches an entry that is not a\ntransaction, changes one only where no listed field shows it, removes one and adds one that show the same, or the\nbaseline's rows of its removed and changed entries cannot be read (`core.effect.entries`), or when the list as\nsent passes 32 MiB (`protocol.preview.MAX_LIST_BYTES`).",
       "properties": {
         "outcome": {
           "enum": [
@@ -2689,7 +3246,22 @@
           "anyOf": [
             {
               "items": {
-                "$ref": "#/$defs/PreviewEntry"
+                "discriminator": {
+                  "mapping": {
+                    "added": "#/$defs/PreviewEntry",
+                    "changed": "#/$defs/PreviewChangedEntry",
+                    "removed": "#/$defs/PreviewEntry"
+                  },
+                  "propertyName": "change"
+                },
+                "oneOf": [
+                  {
+                    "$ref": "#/$defs/PreviewEntry"
+                  },
+                  {
+                    "$ref": "#/$defs/PreviewChangedEntry"
+                  }
+                ]
               },
               "type": "array"
             },
@@ -2793,12 +3365,12 @@
           "control": "proceed",
           "id": 1,
           "op": "save",
-          "v": 5
+          "v": 6
         }
       ],
       "properties": {
         "v": {
-          "const": 5,
+          "const": 6,
           "title": "V",
           "type": "integer"
         },
@@ -2836,12 +3408,12 @@
           "id": 1,
           "op": "save",
           "phase": "reading",
-          "v": 5
+          "v": 6
         }
       ],
       "properties": {
         "v": {
-          "const": 5,
+          "const": 6,
           "title": "V",
           "type": "integer"
         },
@@ -2980,12 +3552,12 @@
             "remove_failed": 0,
             "removed": 1
           },
-          "v": 5
+          "v": 6
         }
       ],
       "properties": {
         "v": {
-          "const": 5,
+          "const": 6,
           "title": "V",
           "type": "integer"
         },
@@ -3047,12 +3619,12 @@
             "today": "2026-11-08",
             "workspace_key": "k1"
           },
-          "v": 5
+          "v": 6
         }
       ],
       "properties": {
         "v": {
-          "const": 5,
+          "const": 6,
           "title": "V",
           "type": "integer"
         },
@@ -3314,12 +3886,12 @@
             "path": null,
             "reason": null
           },
-          "v": 5
+          "v": 6
         }
       ],
       "properties": {
         "v": {
-          "const": 5,
+          "const": 6,
           "title": "V",
           "type": "integer"
         },
@@ -3377,12 +3949,12 @@
             "journal_dir": "/app-data/com.finzytrack.desktop/local/k1/journal",
             "name": "s1-j7"
           },
-          "v": 5
+          "v": 6
         }
       ],
       "properties": {
         "v": {
-          "const": 5,
+          "const": 6,
           "title": "V",
           "type": "integer"
         },
@@ -3532,12 +4104,12 @@
               }
             ]
           },
-          "v": 5
+          "v": 6
         }
       ],
       "properties": {
         "v": {
-          "const": 5,
+          "const": 6,
           "title": "V",
           "type": "integer"
         },
@@ -3592,12 +4164,12 @@
           "params": {
             "app_local_data": "/app-data/com.finzytrack.desktop"
           },
-          "v": 5
+          "v": 6
         }
       ],
       "properties": {
         "v": {
-          "const": 5,
+          "const": 6,
           "title": "V",
           "type": "integer"
         },
@@ -3727,12 +4299,12 @@
             "outcome": "stopped",
             "path": "/ledgers/L/main.bean"
           },
-          "v": 5
+          "v": 6
         }
       ],
       "properties": {
         "v": {
-          "const": 5,
+          "const": 6,
           "title": "V",
           "type": "integer"
         },
@@ -3789,12 +4361,12 @@
             "journal_dir": "/app-data/com.finzytrack.desktop/local/k1/journal",
             "name": "s1-j7"
           },
-          "v": 5
+          "v": 6
         }
       ],
       "properties": {
         "v": {
-          "const": 5,
+          "const": 6,
           "title": "V",
           "type": "integer"
         },
@@ -3933,7 +4505,7 @@
           "id": 1,
           "ok": false,
           "op": "ping",
-          "v": 5
+          "v": 6
         },
         {
           "error": {
@@ -3943,12 +4515,12 @@
           "id": null,
           "ok": false,
           "op": null,
-          "v": 5
+          "v": 6
         }
       ],
       "properties": {
         "v": {
-          "const": 5,
+          "const": 6,
           "title": "V",
           "type": "integer"
         },
@@ -4283,12 +4855,12 @@
             "record": "closed",
             "unchanged": null
           },
-          "v": 5
+          "v": 6
         }
       ],
       "properties": {
         "v": {
-          "const": 5,
+          "const": 6,
           "title": "V",
           "type": "integer"
         },
@@ -4352,12 +4924,12 @@
             ],
             "workspace_key": "k1"
           },
-          "v": 5
+          "v": 6
         }
       ],
       "properties": {
         "v": {
-          "const": 5,
+          "const": 6,
           "title": "V",
           "type": "integer"
         },
@@ -4535,12 +5107,12 @@
             "reason": null,
             "unchanged": false
           },
-          "v": 5
+          "v": 6
         }
       ],
       "properties": {
         "v": {
-          "const": 5,
+          "const": 6,
           "title": "V",
           "type": "integer"
         },
@@ -4614,12 +5186,12 @@
             "session": "s1",
             "workspace_key": "k1"
           },
-          "v": 5
+          "v": 6
         }
       ],
       "properties": {
         "v": {
-          "const": 5,
+          "const": 6,
           "title": "V",
           "type": "integer"
         },
