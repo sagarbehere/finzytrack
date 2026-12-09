@@ -119,9 +119,6 @@ table.k td:first-child{white-space:nowrap;width:150px}
 .unread code{font:13.5px/1.5 ui-monospace,Menlo,monospace;background:var(--muted);border-radius:4px;padding:1px 5px;word-break:break-all}
 .banner{display:flex;gap:10px;align-items:flex-start;background:var(--warn);color:var(--warn-fg);border-left:4px solid var(--warn-fg);border-radius:8px;padding:10px 14px;font-size:15px;margin:0 0 12px}
 .banner ul{margin:4px 0 0;padding-left:20px}
-.dropline{border:2px dashed var(--block-line);border-radius:12px;padding:10px 14px;color:var(--muted-fg);font-size:14px;display:flex;gap:8px 18px;flex-wrap:wrap;margin-bottom:14px}
-.dropline b{color:var(--foreground)}
-.regbox{text-align:right}
 .regwhy{font-size:14px;color:var(--muted-fg);margin-top:4px}
 .kept{font-size:12.5px;color:var(--success);font-weight:600}
 .arrow{font-size:15px;color:#374151;margin:4px 0 12px}
@@ -129,7 +126,37 @@ table.k td:first-child{white-space:nowrap;width:150px}
 .tw table.g{min-width:760px}
 .tw table.g td.ro,.tw table.g td:nth-child(4){white-space:nowrap}
 .empty2b{padding:26px;text-align:center;color:var(--muted-fg);font-size:15px}
-@media (max-width:900px){.four{grid-template-columns:repeat(2,minmax(0,1fr))}}
+/* Boards 2a and 2b: Register in a bar pinned to the window's bottom. In the app it is fixed to the
+   window and the page keeps a bottom padding of the bar's height; here it is sticky inside each state,
+   so it pins while you scroll that state and rests under its last row (it never covers a row). */
+.board.pin{overflow:clip}
+.pinwrap{display:flex;flex-direction:column}
+.regbar{position:sticky;bottom:0;z-index:5;display:flex;align-items:center;gap:10px 16px;flex-wrap:wrap;background:#fff;border-top:1px solid var(--block-line);box-shadow:0 -4px 12px rgba(17,24,39,.08);padding:10px 28px;font-size:14px}
+.regbar .open{flex:1;min-width:220px;color:var(--foreground)}
+.regbar .open .lab{color:var(--muted-fg)}
+.regbar .why2{color:var(--warn-fg);font-weight:500}
+.regbar .act{display:flex;flex-direction:column;align-items:flex-end;gap:2px}
+.regbar .act .regwhy{margin:0}
+.regbar.static{position:static;box-shadow:none;border:1px solid var(--card-outline);border-radius:10px;padding:10px 16px}
+.addmore{border:1.5px dashed var(--block-line);border-radius:10px;padding:7px 14px;color:var(--muted-fg);font-size:14px;display:flex;gap:6px 18px;flex-wrap:wrap;align-items:center;margin-bottom:12px}
+.addmore b{color:var(--foreground)}
+.app2a{display:grid;grid-template-columns:200px 1fr;min-height:620px}
+.main2a{display:flex;flex-direction:column;padding:24px 28px 0;flex:1}
+.bigdrop{flex:1;min-height:340px;border:2px dashed var(--input);border-radius:16px;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:10px;text-align:center;padding:28px 20px;color:var(--muted-fg);font-size:15px;background:#fbfbfd}
+.bigdrop .big{font-size:22px;font-weight:600;color:var(--foreground)}
+.bigdrop .glyph{font-size:34px;line-height:1;color:var(--muted-fg)}
+.bigdrop.over{border:2px solid var(--primary);background:var(--sidebar-accent);color:var(--sidebar-accent-fg)}
+.bigdrop.over .big,.bigdrop.over .glyph{color:var(--sidebar-accent-fg)}
+.under{display:flex;justify-content:center;gap:10px 22px;flex-wrap:wrap;margin:14px 0 18px;font-size:14px;color:var(--muted-fg)}
+.side2a{display:grid;grid-template-columns:minmax(0,2.2fr) minmax(0,1fr);gap:0;border-top:0}
+.overpanel{border-left:1px solid var(--border);padding:24px 22px;display:flex;flex-direction:column;gap:10px;background:#f1f3f7}
+.overpanel .bigdrop{min-height:300px;flex:0 0 auto}
+.unl{max-height:none;overflow:auto;border:1px solid var(--card-outline);border-radius:8px;background:#fff;margin:6px 0 4px}
+.unl table{border-collapse:collapse;width:100%;font-size:14px}
+.unl th{background:var(--table-header);color:var(--muted-fg);font-size:12.5px;font-weight:500;text-align:left;padding:6px 10px;border-bottom:1px solid var(--grid-line)}
+.unl td{padding:7px 10px;border-top:1px solid var(--hairline);vertical-align:top;color:var(--foreground)}
+.unl td:first-child{white-space:nowrap;font-variant-numeric:tabular-nums}
+@media (max-width:900px){.four{grid-template-columns:repeat(2,minmax(0,1fr))}.side2a{grid-template-columns:1fr}.overpanel{border-left:0;border-top:1px solid var(--border)}}
 @media (max-width:560px){
  .four{grid-template-columns:1fr}
  .board{margin:0 8px 24px;overflow-x:auto}
@@ -140,13 +167,24 @@ table.k td:first-child{white-space:nowrap;width:150px}
  .app{grid-template-columns:1fr}.side{display:none}
  .ph{flex-direction:column;gap:10px}
  .grid2{grid-template-columns:1fr}
- .regbox{align-self:stretch;text-align:left}.regbox .btn{width:100%;justify-content:center}
+ .board.pin{overflow:visible}
+ .app2a{grid-template-columns:1fr;min-height:0}
+ .main2a{padding:16px 12px 0}
+ .bigdrop{min-height:260px}
+ .regbar{padding:10px 12px}
+ .regbar .act{align-items:stretch;width:100%}.regbar .act .btn{justify-content:center}
+ .unl tr:first-child{display:none}
+ .unl tr,.unl td{display:block}
+ .unl tr{border-top:1px solid var(--hairline);padding:4px 0}
+ .unl td{border-top:0;padding:3px 10px}
+ .unl td:first-child::before{content:"Row "}
+ .unl td:nth-child(2) code{word-break:break-all}
 }
 </style>
 </head>
 <body>
 <h1 class="top">Import: mock-up for the design pass (S0277 draft)</h1>
-<p class="lead">Nine boards. Board 1 is <b>faithful</b> (v0.3's page in v0.4's look); boards 2-7 are <b>re-imagined</b> (improvement candidates IC1-IC10 of <code>A-import.md</code>); board 2b revises board 2's source cards after the owner's discussion (v0.3's four choices, pre-filled and always visible); board 8 is the keyboard map. The same eight checking lines and three card lines appear on every board. All names and amounts are invented. Where a board depends on a discussion point, it shows the recommended option and says so.</p>
+<p class="lead">Ten boards. Board 1 is <b>faithful</b> (v0.3's page in v0.4's look); boards 2-7 are <b>re-imagined</b> (improvement candidates IC1-IC10 of <code>A-import.md</code>); boards 2a and 2b revise board 2 after the owner's discussion: 2a is the page before any file, 2b gives each file v0.3's four choices, pre-filled and always visible, and both put Register in a bar pinned to the window's bottom; board 8 is the keyboard map. The same eight checking lines and three card lines appear on every board. All names and amounts are invented. Where a board depends on a discussion point, it shows the recommended option and says so.</p>
 
 <!-- ============================================================ BOARD 1 -->
 <section class="board">
@@ -226,15 +264,50 @@ table.k td:first-child{white-space:nowrap;width:150px}
 <div class="notes"><b>What changed from board 1:</b> one drop area in place of the six tabs; the rule and account found by themselves; one card per file with the bucket line and the statement check; the table shows both files with each row's own account; chips filter what needs you; suggestions say where they come from and never overwrite your choice; "Put the remaining 5 in…" (Q2 A). <b>The date and the anchor posting's account and amount</b> come from the statement and are read-only (ADR-0027). <b>Cost:</b> IC1 +1-2 d; IC2 included.</div>
 </section>
 
+<!-- ============================================================ BOARD 2a -->
+<section class="board pin" id="board-2a">
+<header><b>2a · Re-imagined, revised: the Import page before any file</b><span>IC1 · owner's discussion 2026-12-09 · Register in the bar pinned to the window's bottom</span></header>
+<div class="side2a">
+ <div class="app2a"><nav class="side"><div class="name">Finzytrack</div><div class="i">Dashboards <span>⌘1</span></div><div class="i cur">Import <span>⌘2</span></div><div class="i">Transactions <span>⌘3</span></div><div class="i">Accounts <span>⌘4</span></div><div class="i">Activity <span>⌘7</span></div></nav>
+ <div class="pinwrap">
+  <div class="main2a">
+   <div class="ph"><div><h2>Import</h2><p>Add statements, check every line, then register them.</p></div></div>
+   <div class="bigdrop" role="region" aria-label="Drop statements here">
+    <span class="glyph" aria-hidden="true">⇩</span>
+    <span class="big">Drop statements here</span>
+    <span>CSV, XLS, XLSX, OFX, QFX · one file or several</span>
+    <span>or <button class="btn">Choose files… <kbd>⌥F</kbd></button></span>
+   </div>
+   <div class="under"><span><u>Add a transaction by hand</u> <kbd>⌥B</kbd></span><span>Last import: 10 transactions, 2026-03-15 at 14:32. <u>Show in Activity</u></span></div>
+  </div>
+  <div class="regbar" style="margin-top:auto">
+   <span class="open"><span class="lab">Nothing to register yet.</span></span>
+   <span class="act"><button class="btn p dis" disabled>Register <kbd>⌘S</kbd></button><span class="regwhy">Add a statement to start</span></span>
+  </div>
+ </div></div>
+ <div class="overpanel">
+  <div class="small"><b>While files are dragged over the page</b></div>
+  <div class="bigdrop over">
+   <span class="glyph" aria-hidden="true">⇩</span>
+   <span class="big">Drop the files to add them</span>
+   <span>Each file gets its own row, read at once</span>
+  </div>
+  <div class="small muted">The whole page takes the drop, not only this area; the area lights up to show it. Files that are not statements are refused one by one ("This file could not be read: …", board 7); the others are added.</div>
+ </div>
+</div>
+<div class="notes"><b>What it answers</b> (owner, 2026-12-09: "how it looks before the user uploads a file"): the empty page is one large drop area, filling most of the page, with "Choose files… ⌥F" in it and "Add a transaction by hand ⌥B" under it. The page header has no button. <b>Register lives in a bar pinned to the window's bottom</b> (owner: "Footer pinned to the window's bottom (Recommended)"), here disabled with its reason "Add a statement to start", so it is in the same place on every state. Once a file is added, the large area becomes the thin "Add more statements" strip above the file rows (board 2b); dropping anywhere on the page still works. After a Register the page returns to this state, with the "Last import" line. <b>Keyboard:</b> the focus starts on "Choose files…" in the drop area; <kbd>Enter</kbd> on it, or <kbd>⌥F</kbd> anywhere, opens the system's file dialog; <kbd>⌥B</kbd> adds a transaction by hand; <kbd>⌘S</kbd> does nothing here.</div>
+</section>
+
 <!-- ============================================================ BOARD 2b -->
-<section class="board" id="board-2b">
+<section class="board pin" id="board-2b">
 <header><b>2b · Re-imagined, revised: each file's four choices, pre-filled and always visible</b><span>IC1, IC2 as revised · owner's discussion 2026-12-09 · Q2 A, Q3 A, Q4 B</span></header>
-<div class="notes" style="border-top:0;border-bottom:1px solid var(--border)"><b>What it answers:</b> (1) board 2's six small lines per card become <b>one status sentence per file, at normal size</b>, in green, amber or red; the counts and the statement check stay one click away (Details, board 3). (2) Each file gets <b>v0.3's four choices as plain dropdowns</b>: Format · Rule (bank) · Account · Currency. What Finzytrack detects is filled in and says where it came from; what it cannot detect shows "Choose…". The worst case is v0.3's form with nothing filled in. The table below is the preview of what was read, as in v0.3: nothing is written before Register. Four states, top to bottom.</div>
+<div class="notes" style="border-top:0;border-bottom:1px solid var(--border)"><b>What it answers:</b> (1) board 2's six small lines per card become <b>one status sentence per file, at normal size</b>, in green, amber or red; the counts and the statement check stay one click away (Details, board 3). (2) Each file gets <b>v0.3's four choices as plain dropdowns</b>: Format · Rule (bank) · Account · Currency. What Finzytrack detects is filled in and says where it came from; what it cannot detect shows "Choose…". The worst case is v0.3's form with nothing filled in. The table below is the preview of what was read, as in v0.3: nothing is written before Register. (3) After the owner's second look: the large drop area of board 2a becomes a thin <b>"Add more statements"</b> strip above the file rows, and <b>Register sits in a bar pinned to the window's bottom</b>, with what is still open and why it is disabled, so it is right where you finish scrolling the table. Four states, top to bottom; in each, the bar pins while you scroll that state.</div>
 
 <!-- (a) -->
-<div class="st2b"><h4>(a) Everything detected <span>· the daily case: drop two files, glance, Register</span></h4>
+<div class="st2b pinwrap"><h4>(a) Everything detected <span>· the daily case: drop two files, glance, give categories, Register</span></h4>
 <div class="main">
- <div class="ph"><div><h2>Import</h2><p>Add statements, check every line, then register them.</p></div><div class="regbox"><button class="btn p">Register 10 transactions <kbd>⌘S</kbd></button></div></div>
+ <div class="ph"><div><h2>Import</h2><p>Add statements, check every line, then register them.</p></div></div>
+ <div class="addmore"><b>Add more statements</b><span>drop them anywhere on this page, or <u>choose files…</u> <kbd>⌥F</kbd></span><span><u>Add a transaction by hand</u> <kbd>⌥B</kbd></span></div>
  <div class="srow">
   <div class="fn"><span><b>march-checking.csv</b> <span class="muted small">485 bytes</span></span><button class="btn ghost small">Remove…</button></div>
   <div class="four">
@@ -255,7 +328,6 @@ table.k td:first-child{white-space:nowrap;width:150px}
   </div>
   <div class="status g">✓ 3 lines read · the statement's closing balance is −1,212.65 on 2026-03-15. <u>Details</u></div>
  </div>
- <div class="dropline"><b>Drop more statements here</b><span>CSV, XLS, XLSX, OFX, QFX · or <u>choose files…</u> <kbd>⌥F</kbd></span><span><u>Add a blank transaction</u> <kbd>⌥B</kbd></span></div>
  <div class="chips"><span class="chip on">All 11</span><span class="chip">Needs review · 1</span><span class="chip">Needs a category · 5</span><span class="chip">Already in your ledger · 1</span><span class="chip">Left out · 0</span><span style="flex:1"></span><button class="btn">Suggest categories <kbd>⌥C</kbd></button><button class="btn">Put the remaining 5 in…</button></div>
  <div class="card tw"><table class="g">
   <tr><th></th><th>Status</th><th>#</th><th>Date</th><th>Payee</th><th>Narration</th><th>Account</th><th style="text-align:right">Amount</th><th>Currency</th></tr>
@@ -269,13 +341,23 @@ table.k td:first-child{white-space:nowrap;width:150px}
   <tr class="p2"><td></td><td></td><td></td><td></td><td></td><td></td><td><span class="empty">Choose a category</span></td><td class="n pos">24.90</td><td>EUR</td></tr>
  </table>
  <div class="foot"><span>Assets:Bank:Checking (EUR): In <b>2,400.00</b> · Out <b>−871.55</b> · Net <b>+1,528.45</b></span><span>Liabilities:Card (EUR): Out <b>−50.65</b></span><span>11 lines · 1 left out · 10 to register</span></div></div>
- <p class="xs muted">Rows 2, 3, 5-7, 10 and 11 are scrolled out of view; they are board 2's rows. Both files are green, so their details (board 3) stay closed behind "Details". No banner: nothing in the files needs you. Register still refuses empty categories with its own message (Q2 A, board 5).</p>
+ <p class="xs muted">Rows 2, 3, 5-7, 10 and 11 are scrolled out of view; they are board 2's rows. Both files are green, so their details (board 3) stay closed behind "Details". No banner: nothing in the files needs you. Register is disabled only by the empty categories (Q2 A): the bar says so and offers "Put the remaining 5 in…". The pinned bar is at the bottom of this state.</p>
+ <div class="small" style="margin:10px 0 4px"><b>For comparison, the same bar after "Put the remaining 5 in…":</b> Register is ready; the possible duplicate is a warning Register asks about (Q3 A).</div>
+ <div class="regbar static" style="margin-bottom:12px">
+  <span class="open"><span class="lab">Still open:</span> 1 possible duplicate (Register asks about it)</span>
+  <span class="act"><button class="btn p">Register 10 transactions <kbd>⌘S</kbd></button></span>
+ </div>
+</div>
+<div class="regbar">
+ <span class="open"><span class="lab">Still open:</span> 5 lines need a category · 1 possible duplicate (Register asks about it)</span>
+ <span class="act"><button class="btn p dis" disabled>Register 10 transactions <kbd>⌘S</kbd></button><span class="regwhy"><span class="why2">5 lines need a category first.</span> <u>Put the remaining 5 in…</u></span></span>
 </div></div>
 
 <!-- (b) -->
-<div class="st2b"><h4>(b) Nothing detected <span>· the worst case is v0.3's form, empty</span></h4>
+<div class="st2b pinwrap"><h4>(b) Nothing detected <span>· the worst case is v0.3's form, empty</span></h4>
 <div class="main">
- <div class="ph"><div><h2>Import</h2><p>Add statements, check every line, then register them.</p></div><div class="regbox"><button class="btn p dis" disabled>Register <kbd>⌘S</kbd></button><div class="regwhy">1 thing needs your attention first</div></div></div>
+ <div class="ph"><div><h2>Import</h2><p>Add statements, check every line, then register them.</p></div></div>
+ <div class="addmore"><b>Add more statements</b><span>drop them anywhere on this page, or <u>choose files…</u> <kbd>⌥F</kbd></span><span><u>Add a transaction by hand</u> <kbd>⌥B</kbd></span></div>
  <div class="srow">
   <div class="fn"><span><b>statement-export.txt</b> <span class="muted small">2 KB</span></span><button class="btn ghost small">Remove…</button></div>
   <div class="four">
@@ -287,15 +369,18 @@ table.k td:first-child{white-space:nowrap;width:150px}
   <div class="status r">✕ No rule fits this file: choose a rule to read it, or <u>make a rule…</u></div>
   <p class="small" style="margin:8px 0 0">The file's first line, to help you choose: <code>Txn Date;Value;Details;Ref</code></p>
  </div>
- <div class="dropline"><b>Drop more statements here</b><span>or <u>choose files…</u> <kbd>⌥F</kbd></span><span><u>Add a blank transaction</u> <kbd>⌥B</kbd></span></div>
  <div class="banner"><span class="ic">!</span><div><b>1 thing needs your attention before Register:</b><ul><li>statement-export.txt is not read yet: choose a rule. <u>Go to it</u></li></ul></div></div>
  <div class="chips"><span class="chip on">All 0</span><span class="chip">Needs review · 0</span><span class="chip">Needs a category · 0</span><span style="flex:1"></span><button class="btn dis" disabled>Suggest categories <kbd>⌥C</kbd></button></div>
  <div class="card"><div class="empty2b">Nothing read yet. The lines of statement-export.txt appear here as soon as it is read, so you see them before anything is registered.</div></div>
  <p class="xs muted">Choosing a Format narrows the Rule list to rules for that format. Choosing a Rule fills Account and Currency from the rule (each then says "from the rule"); you can still change them. The file is read as soon as the four choices are made.</p>
+</div>
+<div class="regbar">
+ <span class="open"><span class="lab">Still open:</span> statement-export.txt is not read yet</span>
+ <span class="act"><button class="btn p dis" disabled>Register <kbd>⌘S</kbd></button><span class="regwhy"><span class="why2">1 thing needs your attention first.</span> <u>Show</u></span></span>
 </div></div>
 
 <!-- (c) -->
-<div class="st2b"><h4>(c) Detected wrong, then fixed <span>· the account was wrong, and it is in plain sight</span></h4>
+<div class="st2b pinwrap"><h4>(c) Detected wrong, then fixed <span>· the account was wrong, and it is in plain sight</span></h4>
 <div class="main">
  <div class="small" style="margin-bottom:8px"><b>Before.</b> You gave 3 lines a category, then noticed the account: this is your own checking account, not the joint one. You open the Rule dropdown.</div>
  <div class="srow">
@@ -339,40 +424,51 @@ table.k td:first-child{white-space:nowrap;width:150px}
   <tr class="p2"><td></td><td></td><td></td><td></td><td></td><td>Income:Salary <span class="kept">· kept</span></td><td class="n neg">−2,400.00</td><td>EUR</td></tr>
   <tr class="p1"><td>☐</td><td class="st">already in your ledger</td><td>6</td><td class="ro">2026-03-11</td><td>TRANSFER TO SAVINGS</td><td class="ro">Assets:Bank:Checking</td><td class="n neg">−250.00</td><td>EUR</td></tr>
  </table></div>
- <p class="xs muted">The account column of every line follows the new choice. A line "stays the same" when its date, amount and reference are the same (IC11). Had the new rule read some edited lines differently, Finzytrack would ask first: "2 lines you gave a category will read differently and lose it. Read again?" A wrong rule that misreads amounts shows itself in the status, in amber: "8 lines read · opening + lines = 4,945.05, but the statement says 5,261.40: off by 316.35."</p>
+ <p class="xs muted">The account column of every line follows the new choice. A line "stays the same" when its date, amount and reference are the same (IC11). Had the new rule read some edited lines differently, Finzytrack would ask first: "2 lines you gave a category will read differently and lose it. Read again?" A wrong rule that misreads amounts shows itself in the status, in amber: "8 lines read · opening + lines = 4,945.05, but the statement says 5,261.40: off by 316.35." The page header and the "Add more statements" strip above the row are as in (a); they are left out here to keep the before and after side by side.</p>
+</div>
+<div class="regbar">
+ <span class="open"><span class="lab">Still open:</span> 4 lines need a category · 1 possible duplicate (Register asks about it)</span>
+ <span class="act"><button class="btn p dis" disabled>Register 7 transactions <kbd>⌘S</kbd></button><span class="regwhy"><span class="why2">4 lines need a category first.</span> <u>Put the remaining 4 in…</u></span></span>
 </div></div>
 
 <!-- (d) -->
-<div class="st2b"><h4>(d) Partly unreadable, and an OFX file with no known account <span>· the banner lists what stops Register</span></h4>
+<div class="st2b pinwrap"><h4>(d) Partly unreadable, and an OFX file with no known account <span>· every unreadable line listed; one "Leave these out"; the banner lists what stops Register</span></h4>
 <div class="main">
- <div class="ph"><div><h2>Import</h2><p>Add statements, check every line, then register them.</p></div><div class="regbox"><button class="btn p dis" disabled>Register 5 transactions <kbd>⌘S</kbd></button><div class="regwhy">2 things need your attention first</div></div></div>
+ <div class="ph"><div><h2>Import</h2><p>Add statements, check every line, then register them.</p></div></div>
+ <div class="addmore"><b>Add more statements</b><span>drop them anywhere on this page, or <u>choose files…</u> <kbd>⌥F</kbd></span><span><u>Add a transaction by hand</u> <kbd>⌥B</kbd></span></div>
  <div class="srow">
-  <div class="fn"><span><b>march-savings.csv</b> <span class="muted small">402 bytes</span></span><button class="btn ghost small">Remove…</button></div>
+  <div class="fn"><span><b>march-savings.csv</b> <span class="muted small">512 bytes</span></span><button class="btn ghost small">Remove…</button></div>
   <div class="four">
    <div class="dd"><span class="lab">Format</span><div class="sel"><span>CSV</span><span>▾</span></div><span class="why">detected from the file's contents</span></div>
    <div class="dd"><span class="lab">Rule (bank)</span><div class="sel"><span>Demo savings</span><span>▾</span></div><span class="why">detected from the header line</span></div>
    <div class="dd"><span class="lab">Account</span><div class="sel"><span>Assets:Bank:Savings</span><span>▾</span></div><span class="why">from the rule</span></div>
    <div class="dd"><span class="lab">Currency</span><div class="sel"><span>EUR</span><span>▾</span></div><span class="why">from the account</span></div>
   </div>
-  <div class="status a">! 5 lines read · 1 line could not be read. Its details opened by themselves below. <u>Hide details</u></div>
+  <div class="status a">! 5 lines read · 3 lines could not be read. The details opened by themselves below. <u>Hide details</u></div>
   <div class="unread">
    <div class="small muted" style="margin-bottom:4px">The file's details (board 3), opened by themselves because of a problem; the problem first</div>
-   <div class="status a" style="padding:8px 10px"><b>Could not be read · row 7:</b> <code>2026-03-21;1.250,00;BONUS DEPOSIT;REF0207</code>
-    <div style="margin-top:4px">Column 2, "1.250,00", is not an amount in this rule's number format (the rule expects a decimal point, as in 1250.00).</div>
-    <div style="margin-top:4px">So the statement check is off: opening 2,000.00 + lines 300.00 = 2,300.00, but the statement says 3,550.00: off by 1,250.00, the amount of this line.</div>
-    <div class="row" style="margin-top:8px"><button class="btn">Edit rule…</button><button class="btn">Leave it out</button><span class="small">or add it by hand: <kbd>⌥B</kbd></span></div></div>
+   <div class="status a" style="padding:8px 10px"><b>3 lines could not be read.</b> Each is listed with its row in the file, the line as it is in the file, and why.
+    <div class="unl"><table>
+     <tr><th>Row</th><th>The line in the file</th><th>Why it could not be read</th></tr>
+     <tr><td>4</td><td><code>08/03/2026;-15.00;PARKING;REF0204</code></td><td>Column 1, "08/03/2026", does not fit the rule's date format (year-month-day, as in 2026-03-08).</td></tr>
+     <tr><td>7</td><td><code>2026-03-21;1.250,00;BONUS DEPOSIT;REF0207</code></td><td>Column 2, "1.250,00", is not an amount in the rule's number format (the rule expects a decimal point, as in 1250.00).</td></tr>
+     <tr><td>9</td><td><code>2026-03-28;500.00 TRANSFER IN REF0209</code></td><td>2 columns; the rule expects 4, separated by ";".</td></tr>
+    </table></div>
+    <div style="margin-top:4px">So the statement check is off: opening 2,000.00 + lines 300.00 = 2,300.00, but the statement says 4,035.00: off by 1,735.00. The 3 lines above may explain it.</div>
+    <div class="row" style="margin-top:8px"><button class="btn">Edit rule…</button><button class="btn">Leave these out</button><span class="small">or add any of them by hand: <kbd>⌥B</kbd></span></div></div>
    <div class="grid2" style="margin-top:10px">
     <div><div class="muted small">The file</div>
-     <table class="k"><tr><td>Rows in the file</td><td><b>8</b></td></tr>
+     <table class="k"><tr><td>Rows in the file</td><td><b>10</b></td></tr>
      <tr><td>Lines</td><td><b>5</b></td></tr>
-     <tr><td>Not transactions</td><td><b>2</b>: row 1 header, row 8 "Closing balance"</td></tr>
-     <tr><td>Could not be read</td><td><b>1</b>: row 7 (above)</td></tr></table></div>
+     <tr><td>Not transactions</td><td><b>2</b>: row 1 header, row 10 "Closing balance"</td></tr>
+     <tr><td>Could not be read</td><td><b>3</b>: rows 4, 7 and 9 (above)</td></tr>
+     <tr><td></td><td class="muted xs">5 + 2 + 3 = 10 rows.</td></tr></table></div>
     <div><div class="muted small">The statement check</div>
      <table class="k"><tr><td>Opening balance</td><td class="n">2,000.00</td></tr>
      <tr><td>Money in (2 lines)</td><td class="n pos">+406.15</td></tr>
      <tr><td>Money out (3 lines)</td><td class="n neg">−106.15</td></tr>
      <tr><td>Expected closing</td><td class="n"><b>2,300.00</b></td></tr>
-     <tr><td>Statement says</td><td class="n"><b>3,550.00</b> <span class="bad">off by 1,250.00</span></td></tr></table></div>
+     <tr><td>Statement says</td><td class="n"><b>4,035.00</b> <span class="bad">off by 1,735.00</span></td></tr></table></div>
    </div>
   </div>
  </div>
@@ -387,7 +483,7 @@ table.k td:first-child{white-space:nowrap;width:150px}
   </div>
   <div class="status r">✕ Which account is this statement for? Choose one to read its 3 lines.</div>
  </div>
- <div class="banner"><span class="ic">!</span><div><b>2 things need your attention before Register:</b><ul><li>march-savings.csv: 1 line could not be read. <u>Go to it</u></li><li>card-2026-03.ofx: choose its account. <u>Go to it</u></li></ul></div></div>
+ <div class="banner"><span class="ic">!</span><div><b>2 things need your attention before Register:</b><ul><li>march-savings.csv: 3 lines could not be read. <u>Go to it</u></li><li>card-2026-03.ofx: choose its account. <u>Go to it</u></li></ul></div></div>
  <div class="chips"><span class="chip on">All 5</span><span class="chip">Needs review · 0</span><span class="chip">Needs a category · 2</span><span class="chip">Already in your ledger · 0</span><span class="chip">Left out · 0</span><span style="flex:1"></span><button class="btn">Suggest categories <kbd>⌥C</kbd></button><button class="btn">Put the remaining 2 in…</button></div>
  <div class="card tw"><table class="g">
   <tr><th></th><th>Status</th><th>#</th><th>Date</th><th>Payee</th><th>Account</th><th style="text-align:right">Amount</th><th>Currency</th></tr>
@@ -399,9 +495,13 @@ table.k td:first-child{white-space:nowrap;width:150px}
   <tr class="p2"><td></td><td></td><td></td><td></td><td></td><td>Expenses:Health:Gym <span class="sug">· last 8 times</span></td><td class="n pos">43.65</td><td>EUR</td></tr>
  </table>
  <div class="foot"><span>Assets:Bank:Savings (EUR): In <b>406.15</b> · Out <b>−106.15</b> · Net <b>+300.00</b></span><span>5 lines · 0 left out · 5 to register</span></div></div>
- <p class="xs muted">Rows 4 and 5 (INTEREST +6.15 with Income:Interest from your rule, ACCOUNT FEE −2.50 with no category) are scrolled out of view. After "Leave it out", the banner has one item left; after the account is chosen, the OFX file's 3 lines join the table and Register counts 8.</p>
+ <p class="xs muted">Rows 4 and 5 of the table (INTEREST +6.15 with Income:Interest from your rule, ACCOUNT FEE −2.50 with no category) are scrolled out of view. "Leave these out" leaves out all the file's unreadable lines at once, whatever their number; the status then says "5 lines read · 3 lines left out by you", the list stays in the details, and the banner has one item left. A long list is never cut: every unreadable line is listed, and the list scrolls inside the details when it is taller than the window. ⌫ in the table ("Leave out of this import") is unchanged and works on one transaction. After the account is chosen, the OFX file's 3 lines join the table and Register counts 8.</p>
+</div>
+<div class="regbar">
+ <span class="open"><span class="lab">Still open:</span> 3 lines could not be read · 1 file has no account · 2 lines need a category</span>
+ <span class="act"><button class="btn p dis" disabled>Register 5 transactions <kbd>⌘S</kbd></button><span class="regwhy"><span class="why2">2 things need your attention first.</span> <u>Show</u></span></span>
 </div></div>
-<div class="notes"><b>The banner</b> lists only what is in the files: a file not read yet (a choice missing), a line that could not be read, a statement that does not add up. Each item is cleared by fixing it or by one explicit choice ("Leave it out": the status then says "1 line left out by you"); "Go to it" moves the focus to the control that needs you. Empty categories keep Register's own message (Q2 A); an undecided possible duplicate stays a warning in the review (Q3 A). <b>Each dropdown</b> is an ordinary select: Format (CSV, XLS/XLSX, OFX/QFX), Rule (the workspace's rules for that format, each with its account, and "Make a rule…"; for OFX "Not needed"), Account (open Assets and Liabilities accounts, F8), Currency (the account's currencies first). A change reads the file again at once and keeps the categories on lines that stay the same (IC11). <b>The file's details</b> (board 3) stay closed behind "Details" when the status is green, and open by themselves under the row, problem first, when a line cannot be read or the statement check is off (owner, 2026-12-09). <b>Keyboard:</b> Tab goes Format → Rule → Account → Currency, then the status's link, then the next file (board 8). <b>Cost:</b> as IC1 + IC2; IC11 moves from the ⋯ menu into the dropdowns (its +1 d stays).</div>
+<div class="notes"><b>The banner</b> lists only what is in the files: a file not read yet (a choice missing), a line that could not be read, a statement that does not add up. Each item is cleared by fixing it or by one explicit choice ("Leave these out", one button for all the file's unreadable lines, the same words whatever their number: the status then says "3 lines left out by you"); "Go to it" moves the focus to the control that needs you. <b>The Register bar</b>, pinned to the window's bottom, says what is still open (the banner's items, lines that need a category, possible duplicates) and why Register is disabled, with "Show" moving the focus to the banner; empty categories disable it with Register's own words and "Put the remaining N in…" (Q2 A); an undecided possible duplicate does not disable it and stays a warning in the review (Q3 A). The page keeps a bottom space of the bar's height, so the bar never covers the table's last row. <b>Each dropdown</b> is an ordinary select: Format (CSV, XLS/XLSX, OFX/QFX), Rule (the workspace's rules for that format, each with its account, and "Make a rule…"; for OFX "Not needed"), Account (open Assets and Liabilities accounts, F8), Currency (the account's currencies first). A change reads the file again at once and keeps the categories on lines that stay the same (IC11). <b>The file's details</b> (board 3) stay closed behind "Details" when the status is green, and open by themselves under the row, problem first, when a line cannot be read or the statement check is off (owner, 2026-12-09). <b>Keyboard:</b> Tab goes Format → Rule → Account → Currency, then the status's link, then the next file (board 8); ⌘S works from anywhere on the page, and while Register is disabled it moves the focus to the first thing still open. <b>Cost:</b> as IC1 + IC2; IC11 moves from the ⋯ menu into the dropdowns (its +1 d stays).</div>
 </section>
 
 <!-- ============================================================ BOARD 3 -->
@@ -460,9 +560,13 @@ table.k td:first-child{white-space:nowrap;width:150px}
 <section class="board">
 <header><b>5 · Register: saved at once, or the review when something needs a look</b><span>F12 · S-U2 ProposalReview and toasts · Q3 A</span></header>
 <div class="main">
+ <div class="regbar static" style="margin-bottom:16px">
+  <span class="open"><span class="lab">Still open:</span> 1 possible duplicate (Register asks about it)</span>
+  <span class="act"><button class="btn p">Register 10 transactions <kbd>⌘S</kbd></button></span>
+ </div>
  <div class="row" style="align-items:flex-start;gap:24px">
   <div class="toast"><b><span class="ok">✓</span> Saved 10 transactions.</b><div class="muted">1 already in your ledger was left out.</div><div class="row" style="margin-top:8px"><button class="btn">Undo</button><button class="btn ghost">Show in Activity</button></div></div>
-  <div class="small muted" style="max-width:420px">⌘S saves at once when nothing needs a look. One import is one change, one entry in Activity, one Undo. The page then shows "Nothing to import." and "Last import: 10 transactions, 14:32. Show in Activity".</div>
+  <div class="small muted" style="max-width:420px">Register is in the bar pinned to the window's bottom (boards 2a, 2b); ⌘S works from anywhere on the page. It saves at once when nothing needs a look. One import is one change, one entry in Activity, one Undo. The page then returns to board 2a, with "Last import: 10 transactions, 14:32. Show in Activity" under the drop area.</div>
  </div>
  <div class="dialog">
   <h3>Review before saving</h3><div class="muted small" style="margin-bottom:10px">This import has 1 possible duplicate you have not decided.</div>
@@ -527,7 +631,7 @@ sign: as_written</pre>
 <header><b>7 · States</b><span>empty · reading · a file that cannot be read · restore · an agent's unfinished import · ledger changed</span></header>
 <div class="main">
  <div class="grid2">
-  <div class="card" style="padding:28px;text-align:center"><b>Nothing to import.</b><div class="muted small" style="margin:6px 0 12px">Drop statements here (CSV, XLS, XLSX, OFX, QFX) or choose files.</div><div class="row" style="justify-content:center"><button class="btn">Choose files… <kbd>⌥F</kbd></button><button class="btn">Add a blank transaction <kbd>⌥B</kbd></button></div><div class="xs muted" style="margin-top:10px">Last import: 10 transactions, 2026-03-15 at 14:32. <u>Show in Activity</u></div></div>
+  <div><div class="bigdrop" style="min-height:200px"><span class="big" style="font-size:18px">Drop statements here</span><span class="small">CSV, XLS, XLSX, OFX, QFX · or <u>choose files…</u> <kbd>⌥F</kbd></span></div><div class="under small" style="margin:8px 0 0"><span><u>Add a transaction by hand</u> <kbd>⌥B</kbd></span><span>Last import: 10 transactions, 2026-03-15 at 14:32. <u>Show in Activity</u></span></div><div class="xs muted" style="margin-top:4px">Empty: the whole page as board 2a, with Register disabled in the bar ("Add a statement to start").</div></div>
   <div>
    <div class="card src" style="margin-bottom:10px"><div class="t"><span>april-checking.csv</span></div><div class="muted">Reading… (after 2 s: Still reading…)</div></div>
    <div class="card src"><div class="t"><span>scan.pdf</span><span class="muted">⋯</span></div><div class="bad">This file could not be read: Finzytrack does not read PDF files.</div><div class="muted small">Ask your AI agent to read it, or export the statement as CSV, XLS or OFX.</div><button class="btn" style="margin-top:6px">Remove</button></div>
@@ -547,10 +651,11 @@ sign: as_written</pre>
 <div class="main"><div class="card" style="padding:6px 10px;max-width:900px"><table class="k">
  <tr><td><kbd>⌥F</kbd></td><td>Choose files to import</td></tr>
  <tr><td><kbd>⌥B</kbd></td><td>Add a blank transaction by hand (⌥A stays the grid's "add a posting")</td></tr>
- <tr><td><kbd>⌘S</kbd></td><td>Register (the review opens instead when something needs a look)</td></tr>
- <tr><td><kbd>Tab</kbd></td><td>Sources → banner → chips → table → footer; the table is one Tab stop</td></tr>
+ <tr><td><kbd>⌘S</kbd></td><td>Register, from anywhere on the page (the button is in the bar pinned to the window's bottom; the review opens instead when something needs a look). While Register is disabled, ⌘S moves the focus to the first thing still open</td></tr>
+ <tr><td><kbd>Tab</kbd></td><td>Board 2a: Choose files… → Add a transaction by hand → Show in Activity. Board 2b: Add more statements → file rows → banner → chips → table → the Register bar; the table is one Tab stop</td></tr>
  <tr><td><kbd>Tab</kbd> in a source row (board 2b)</td><td>Format → Rule → Account → Currency, then the status's link (Details, Show), then the next file; Rule is skipped for OFX. Each is an ordinary dropdown: <kbd>↓</kbd> or <kbd>Space</kbd> opens it, typing filters, <kbd>Enter</kbd> picks (the file is read again), <kbd>Esc</kbd> closes it unchanged</td></tr>
- <tr><td>"Go to it" in the banner (board 2b)</td><td><kbd>Enter</kbd> moves the focus to the control that needs you</td></tr>
+ <tr><td>"Go to it" in the banner (board 2b)</td><td><kbd>Enter</kbd> moves the focus to the control that needs you; "Show" in the Register bar moves it to the banner</td></tr>
+ <tr><td>In a file's unreadable lines (board 2b, d)</td><td>Edit rule… · Leave these out (all the file's unreadable lines, one button) · <kbd>⌥B</kbd> add one by hand</td></tr>
  <tr><td><kbd>←</kbd> <kbd>→</kbd> in sources</td><td>Board 2's cards only: move between source cards; <kbd>Enter</kbd> opens a card; <kbd>.</kbd> or <kbd>Shift+F10</kbd> its menu</td></tr>
  <tr><td><kbd>⌥N</kbd></td><td>Next row needing review</td></tr>
  <tr><td><kbd>Enter</kbd> on a duplicate</td><td>Open the comparison under the row</td></tr>
