@@ -11,8 +11,9 @@ Checks design/capabilities.toml:
     through another row's mutator; one that only hands drafts on (an import source) writes what its own step keeps.
     The intent table's T1 check (`scripts/tests/test_intent_table.py`) requires every `ledger` row that will be built
     to be cited by a mutator row or named in its `[ledger_writers]` table;
-  - planned/partial/built rows name a milestone M0-M12; cut and deferred rows block nothing and cite the ADR
-    that decided them (BL-0039);
+  - planned and partial rows name a milestone of check_invariants.MILESTONES (S0275, IMP-0116: Phase S, a lane,
+    Platform or post-v0.4); a built row names one of them or the M0-M12 value it was built in (history); cut and
+    deferred rows block nothing and cite the ADR that decided them (BL-0039);
   - every path in a row's `code` and `tests` lists exists: a file, or a folder written with a trailing `/`; relative,
     inside the repository (BL-0184);
   - every `built` row has at least one real test tagged with its ID (BL-0077): `pytest.mark.cap("<ID>")` as a
@@ -53,7 +54,7 @@ V04 = {"keep", "change", "cut", "new", "deferred"}
 STATUS = {"planned", "partial", "built", "cut", "deferred"}
 BLOCKING = {"yes", "no", "n/a"}
 WRITES = {"ledger", "config", "none"}  # BL-0049: what the capability writes; the intent table's check reads `ledger`
-MILESTONE = re.compile(r"^M(1[0-2]|[0-9])$")
+BUILT_IN = re.compile(r"^M(1[0-2]|[0-9])$")  # the old milestones, kept on built rows as history (S0275)
 CAP_ID = re.compile(r"^CAP-[A-Z0-9]+(-[A-Z0-9]+)+$")
 # engine/ since S0105 part B (BL-0252; owner, 2026-11-11, in session: "Count engine tests (Recommended)")
 TEST_DIRS = ("backend", "engine", "frontend", "shell", "scripts/tests")
@@ -326,8 +327,11 @@ def check(caps: list[dict], adr_ids: set[str], backlog_text: str | None, root: P
         writes = c.get("writes")
         if writes and not (isinstance(writes, str) and writes in WRITES):
             errors.append(f"{where}: writes must be one of {sorted(WRITES)}, not {writes!r}")
-        if status in {"planned", "partial", "built"} and not MILESTONE.match(c.get("milestone", "")):
-            errors.append(f"{where}: a {status} row needs a milestone M0-M12")
+        milestone = c.get("milestone", "")
+        if status in {"planned", "partial", "built"} and milestone not in check_invariants.MILESTONES \
+                and not (status == "built" and isinstance(milestone, str) and BUILT_IN.match(milestone)):
+            errors.append(f"{where}: a {status} row needs a milestone, one of "
+                          f"{', '.join(check_invariants.MILESTONES)}{' or M0-M12' if status == 'built' else ''}")
         if status in {"cut", "deferred"} and c.get("release_blocking") == "yes":
             errors.append(f"{where}: a {status} row cannot block the release")
         if status in {"cut", "deferred"} and not c.get("adrs"):

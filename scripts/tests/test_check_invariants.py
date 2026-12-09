@@ -40,9 +40,9 @@ GOOD = """
 - **Rule:** r
 - **Why:** w
 - **Enforced by:** planned: something.
-- **Status:** pending (BL-0002, by M3)
+- **Status:** pending (BL-0002, by L-A)
 """
-BACKLOG = "| BL-0002 | Build enforcement for INV-02 | open | M3 |\n"
+BACKLOG = "| BL-0002 | Build enforcement for INV-02 | open | L-A |\n"
 
 
 class InvariantCheck(unittest.TestCase):
@@ -138,12 +138,25 @@ class InvariantCheck(unittest.TestCase):
         self.assertTrue(any("closed" in e for e in self.run_check(GOOD, backlog=backlog)))
         self.assertTrue(self.run_check(GOOD, backlog="- see BL-0002 for details\n"))
 
-    def test_pending_past_milestone_exit(self) -> None:
-        self.assertEqual(self.run_check(GOOD, exit_ms="M2"), [])
-        self.assertTrue(self.run_check(GOOD, exit_ms="M3"))
+    def test_pending_past_milestone_exit(self) -> None:  # S0275: Phase S, then the lanes side by side, then v0.4
+        self.assertEqual(self.run_check(GOOD, exit_ms="S"), [])
+        self.assertEqual(self.run_check(GOOD, exit_ms="L-B"), [])
+        self.assertEqual(self.run_check(GOOD, exit_ms="Platform"), [])
+        self.assertTrue(self.run_check(GOOD, exit_ms="L-A"))
+        self.assertTrue(self.run_check(GOOD, exit_ms="v0.4"))
 
     def test_bad_status(self) -> None:
-        self.assertTrue(self.run_check(GOOD.replace("pending (BL-0002, by M3)", "pending (BL-TBD, by M3)")))
+        self.assertTrue(self.run_check(GOOD.replace("pending (BL-0002, by L-A)", "pending (BL-TBD, by L-A)")))
+
+    def test_a_pending_invariant_due_by_an_old_milestone_is_refused(self) -> None:  # S0275
+        for due in ("M3", "M2", "M1a", "L-Nowhere", "v0.4", "s"):
+            with self.subTest(due=due):
+                found = self.run_check(GOOD.replace("by L-A)", f"by {due})"))
+                self.assertTrue(any("milestone" in e or "Status must be" in e for e in found), found)
+        for due in ("S", "L-B", "L-Accounts", "L-Investments", "L-Assistant", "L-Settings", "L-Workspaces", "Platform",
+                    "post-v0.4"):
+            with self.subTest(due=due):
+                self.assertEqual(self.run_check(GOOD.replace("by L-A)", f"by {due})")), [])
 
     def test_an_enforcement_file_with_fixme_tests_enforces_nothing(self) -> None:  # S0029 verifier F4
         at = "\n" + "@"
@@ -163,8 +176,8 @@ class InvariantCheck(unittest.TestCase):
 FINDINGS = """
 | ID | Title | Sev | Area | Milestone | Status | Doubles | Ref |
 |---|---|---|---|---|---|---|---|
-| L1-06 | Layering | Medium | WS-X | M0 | {s0} | — | `review:L1` |
-| L3-07 | dsum | Medium | WS-X | M7 | open | — | `review:L3` |
+| L1-06 | Layering | Medium | WS-X | S | {s0} | — | `review:L1` |
+| L3-07 | dsum | Medium | WS-X | L-B | open | — | `review:L3` |
 """
 ITEMS = """
 | ID | Item | Area | Milestone | Status | Ref |
@@ -179,56 +192,80 @@ class BacklogAtMilestoneExit(unittest.TestCase):
     def errors(self, backlog: str, exit_ms: str | None) -> list[str]:
         return ci.check_backlog(backlog, exit_ms)
 
-    def test_an_open_finding_fails_its_milestone_exit(self) -> None:
-        self.assertTrue(any("L1-06" in e for e in self.errors(FINDINGS.format(s0="open"), "M0")))
-        self.assertTrue(any("L1-06" in e for e in self.errors(FINDINGS.format(s0="in-progress"), "M0")))
+    def fails_exit(self, bid: str, backlog: str, exit_ms: str) -> bool:
+        """The exit refuses the row as still open at it (not for its shape, which any exit would also report)."""
+        return any(bid in e and f"at the exit of {exit_ms}" in e for e in self.errors(backlog, exit_ms))
 
-    def test_it_also_fails_any_later_exit(self) -> None:
-        self.assertTrue(any("L1-06" in e for e in self.errors(FINDINGS.format(s0="open"), "M2")))
+    def test_an_open_finding_fails_its_milestone_exit(self) -> None:
+        self.assertTrue(self.fails_exit("L1-06", FINDINGS.format(s0="open"), "S"))
+        self.assertTrue(self.fails_exit("L1-06", FINDINGS.format(s0="in-progress"), "S"))
+
+    def test_it_also_fails_any_later_exit(self) -> None:  # S0275: every lane's exit, Platform's and v0.4's
+        for exit_ms in ("L-A", "L-B", "L-Accounts", "L-Investments", "L-Assistant", "L-Settings", "L-Workspaces",
+                        "Platform", "v0.4"):
+            with self.subTest(exit_ms=exit_ms):
+                self.assertTrue(self.fails_exit("L1-06", FINDINGS.format(s0="open"), exit_ms))
 
     def test_closed_findings_pass(self) -> None:
         for status in ("done", "removed", "post-v0.4", "parked"):
             with self.subTest(status=status):
-                self.assertEqual(self.errors(FINDINGS.format(s0=status), "M0"), [])
+                self.assertEqual(self.errors(FINDINGS.format(s0=status), "S"), [])
 
     def test_a_later_milestone_does_not_fail_an_earlier_exit(self) -> None:
-        self.assertEqual(self.errors(FINDINGS.format(s0="done"), "M6"), [])
-        self.assertTrue(any("L3-07" in e for e in self.errors(FINDINGS.format(s0="done"), "M7")))
+        self.assertEqual(self.errors(FINDINGS.format(s0="done"), "S"), [])
+        self.assertTrue(self.fails_exit("L3-07", FINDINGS.format(s0="done"), "L-B"))
+        self.assertTrue(self.fails_exit("L3-07", FINDINGS.format(s0="done"), "v0.4"))
+
+    def test_another_lane_does_not_fail_a_lanes_exit(self) -> None:  # S0275: the lanes run side by side
+        for exit_ms in ("L-A", "L-Accounts", "Platform"):
+            with self.subTest(exit_ms=exit_ms):
+                self.assertEqual(self.errors(FINDINGS.format(s0="done"), exit_ms), [])
+
+    def test_an_item_due_after_v0_4_fails_no_exit(self) -> None:  # S0275
+        for exit_ms in ("S", "L-A", "Platform", "v0.4"):
+            with self.subTest(exit_ms=exit_ms):
+                self.assertEqual(self.errors(ITEMS.format(m1="post-v0.4"), exit_ms), [])
 
     def test_without_an_exit_only_the_shape_is_checked(self) -> None:
         self.assertEqual(self.errors(FINDINGS.format(s0="open"), None), [])
 
-    def test_bare_m1_is_due_by_m1a(self) -> None:
-        self.assertTrue(self.errors(ITEMS.format(m1="M1"), "M1a"))
-        self.assertTrue(self.errors(ITEMS.format(m1="M1a (agent)"), "M1a"))
-        self.assertEqual(self.errors(ITEMS.format(m1="M1b (agent)"), "M1a"), [])
-        self.assertTrue(self.errors(ITEMS.format(m1="M1b"), "M1b"))
-        self.assertEqual(self.errors(ITEMS.format(m1="M1"), "M0"), [])
+    def test_a_note_after_the_value_is_kept(self) -> None:
+        self.assertTrue(self.errors(ITEMS.format(m1="Platform (agent)"), "Platform"))
+        self.assertTrue(self.errors(ITEMS.format(m1="S (agent)"), "S"))
+        self.assertEqual(self.errors(ITEMS.format(m1="L-B (agent)"), "L-A"), [])
+
+    def test_an_open_row_with_an_old_milestone_is_refused(self) -> None:  # S0275: the M-values are history
+        for cell in ("M0", "M1", "M1a", "M2", "M2 (lane shared-fe)", "M4", "M6", "M12", "M3 (agent)"):
+            with self.subTest(cell=cell):
+                self.assertTrue(any("needs a milestone" in e for e in self.errors(ITEMS.format(m1=cell), None)))
+                closed = ITEMS.format(m1=cell).replace("| open |", "| done |")
+                self.assertEqual(self.errors(closed, None), [])
 
     def test_unknown_status_is_refused(self) -> None:
         self.assertTrue(any("status" in e for e in self.errors(FINDINGS.format(s0="fixed"), None)))
 
     def test_open_item_without_a_milestone_is_refused(self) -> None:
-        for cell in ("—", "later", "M99", ""):
+        for cell in ("—", "later", "M99", "", "S0275", "Sx", "L-", "L-Nowhere", "L-a", "l-A", "Platforms", "platform",
+                     "post-v0.5", "post-v0.4x", "v0.4", "L-A/L-B", "S."):
             with self.subTest(cell=cell):
                 self.assertTrue(any("needs a milestone" in e for e in self.errors(ITEMS.format(m1=cell), None)))
 
     def test_tables_without_an_id_header_are_not_items(self) -> None:
         other = "| Double | Canonical | Milestone |\n|---|---|---|\n| L1-06 | L1-07 | M0 |\n"
         status = "| Status | Meaning |\n|---|---|\n| open | Not started. |\n"
-        self.assertEqual(self.errors(other + "\n" + status, "M12"), [])
+        self.assertEqual(self.errors(other + "\n" + status, "v0.4"), [])
 
     def test_a_table_ends_at_a_non_table_line(self) -> None:
         backlog = "| ID | Milestone | Status |\n|---|---|---|\n\ntext\n| L1-06 | M0 | open |\n"
-        self.assertEqual(self.errors(backlog, "M0"), [])  # a headerless row is not under an ID table
+        self.assertEqual(self.errors(backlog, "S"), [])  # a headerless row is not under an ID table
 
     def test_an_id_on_two_rows_is_refused(self) -> None:  # S0033 verifier F2
-        twice = ITEMS.format(m1="M6") + "| BL-0001 | Corpus | WS-WRITE | M6 | done | x |\n"
+        twice = ITEMS.format(m1="L-A") + "| BL-0001 | Corpus | WS-WRITE | L-A | done | x |\n"
         self.assertTrue(any("BL-0001" in e and "more than one row" in e for e in self.errors(twice, None)))
         other = "\n| ID | Item | Area | Milestone | Status | Ref |\n|---|---|---|---|---|---|\n" \
-                "| BL-0001 | Corpus again | WS-QA | M9 | open | x |\n"
-        self.assertTrue(any("BL-0001" in e for e in self.errors(ITEMS.format(m1="M6") + other, None)))
-        self.assertEqual(self.errors(ITEMS.format(m1="M6") + "| BL-0002 | Other | WS-QA | M6 | done | x |\n", None),
+                "| BL-0001 | Corpus again | WS-QA | L-Assistant | open | x |\n"
+        self.assertTrue(any("BL-0001" in e for e in self.errors(ITEMS.format(m1="L-A") + other, None)))
+        self.assertEqual(self.errors(ITEMS.format(m1="L-A") + "| BL-0002 | Other | WS-QA | M6 | done | x |\n", None),
                          [])
 
     def test_the_real_backlog_has_a_valid_shape(self) -> None:
@@ -252,7 +289,7 @@ class BacklogAtMilestoneExit(unittest.TestCase):
     def test_main_applies_the_backlog_rule_at_exit(self) -> None:  # S0023 verifier F3
         import os
         from unittest import mock
-        invs = "### INV-01: One\n- **Rule:** r\n- **Why:** w\n- **Enforced by:** planned.\n- **Status:** pending (BL-0002, by M3)\n"
+        invs = "### INV-01: One\n- **Rule:** r\n- **Why:** w\n- **Enforced by:** planned.\n- **Status:** pending (BL-0002, by L-A)\n"
         for status, want in (("open", 1), ("done", 0)):
             with self.subTest(status=status), tempfile.TemporaryDirectory() as tmp:
                 root = Path(tmp)
@@ -260,32 +297,33 @@ class BacklogAtMilestoneExit(unittest.TestCase):
                 (root / "design/INVARIANTS.md").write_text(invs)
                 (root / "design/backlog.md").write_text(
                     "| ID | Item | Area | Milestone | Status | Ref |\n|---|---|---|---|---|---|\n"
-                    "| BL-0002 | x | a | M3 | open | r |\n"
-                    f"| L1-06 | y | a | M0 | {status} | r |\n")
-                with mock.patch.dict(os.environ, {"FT_MILESTONE_EXIT": "M0"}):
+                    "| BL-0002 | x | a | L-A | open | r |\n"
+                    f"| L1-06 | y | a | S | {status} | r |\n")
+                with mock.patch.dict(os.environ, {"FT_MILESTONE_EXIT": "S"}):
                     self.assertEqual(ci.main(root), want)
 
     def test_main_refuses_an_unknown_exit_name(self) -> None:
         import os
         from unittest import mock
-        with mock.patch.dict(os.environ, {"FT_MILESTONE_EXIT": "m0"}):
-            self.assertEqual(ci.main(), 1)
+        for name in ("m0", "M0", "M2", "M12", "post-v0.4", "s", "L-Nowhere"):  # S0275: no exit after v0.4
+            with self.subTest(name=name), mock.patch.dict(os.environ, {"FT_MILESTONE_EXIT": name}):
+                self.assertEqual(ci.main(), 1)
 
 
 FIXME_BACKLOG = """
 | ID | Title | Sev | Area | Milestone | Status | Doubles | Ref |
 |---|---|---|---|---|---|---|---|
-| L4-01 | Open slots | Critical | WS-IMPORT | M6 | open | — | r |
-| I4 | Atomic publish | High | WS-MIRROR | M1 | open | — | r |
-| L8-02 | Save | High | WS-FE | M5 | in-progress | — | r |
+| L4-01 | Open slots | Critical | WS-IMPORT | L-A | open | — | r |
+| I4 | Atomic publish | High | WS-MIRROR | Platform (agent) | open | — | r |
+| L8-02 | Save | High | WS-FE | L-B | in-progress | — | r |
 | L1-06 | Layering | Medium | WS-X | M0 | done | — | r |
 | BL-0062 | Guard | Low | WS-QA | — | parked | — | r |
 | L9-18 | Gone | Low | WS-UI | M2 | removed | — | r |
 """
 DECO = "\n\n\n" + "@"  # joined at runtime: a newline escape before `@` reads as an email to the privacy scan
-PY_OK = 'import pytest' + DECO + 'pytest.mark.fixme(id="L4-01", due="M6", reason="capability not built")\ndef test_x() -> None:\n    pass\n'
+PY_OK = 'import pytest' + DECO + 'pytest.mark.fixme(id="L4-01", due="L-A", reason="capability not built")\ndef test_x() -> None:\n    pass\n'
 TS_OK = ("import { fixme } from '../fixme'\n\n"
-         "fixme({ id: 'L4-01', due: 'M6', reason: 'capability not built' }, 'fills open slots', async () => {})\n")
+         "fixme({ id: 'L4-01', due: 'L-A', reason: 'capability not built' }, 'fills open slots', async () => {})\n")
 
 
 def lines(*parts: str) -> str:
@@ -374,7 +412,7 @@ class FixmeMarkers(unittest.TestCase):
 
     def py(self, marker: str) -> list[str]:
         self.put("backend/tests/integrity/test_x.py", PY_OK.replace(
-            'pytest.mark.fixme(id="L4-01", due="M6", reason="capability not built")', marker))
+            'pytest.mark.fixme(id="L4-01", due="L-A", reason="capability not built")', marker))
         return self.errors()
 
     def ts(self, text: str, rel: str = "frontend/tests/unit/integrity/x.test.ts") -> list[str]:
@@ -388,41 +426,48 @@ class FixmeMarkers(unittest.TestCase):
         self.assertEqual(self.errors(), [])
 
     def test_in_progress_counts_as_open(self) -> None:
-        self.assertEqual(self.py('pytest.mark.fixme(id="L8-02", due="M5", reason="capability not built")'), [])
+        self.assertEqual(self.py('pytest.mark.fixme(id="L8-02", due="L-B", reason="capability not built")'), [])
 
-    def test_bare_m1_row_is_due_m1a(self) -> None:
-        self.assertEqual(self.py('pytest.mark.fixme(id="I4", due="M1a", reason="capability not built")'), [])
-        self.assertTrue(self.py('pytest.mark.fixme(id="I4", due="M1", reason="capability not built")'))
+    def test_a_row_with_a_note_is_due_its_value(self) -> None:  # S0275
+        self.assertEqual(self.py('pytest.mark.fixme(id="I4", due="Platform", reason="capability not built")'), [])
+        self.assertTrue(self.py('pytest.mark.fixme(id="I4", due="Platform (agent)", reason="capability not built")'))
+
+    def test_a_fixme_due_by_an_old_milestone_is_refused(self) -> None:  # S0275: also on a row still in M-values
+        self.assertTrue(self.py('pytest.mark.fixme(id="L4-01", due="M6", reason="capability not built")'))
+        old = FIXME_BACKLOG.replace("| WS-IMPORT | L-A |", "| WS-IMPORT | M6 |")
+        self.put("backend/tests/integrity/test_x.py", PY_OK.replace('due="L-A"', 'due="M6"'))
+        self.assertTrue(any("L4-01" in e for e in self.errors(old)))
 
     def test_python_markers_that_must_not_pass(self) -> None:
         bad = {
-            "no id": 'pytest.mark.fixme(due="M6", reason="capability not built")',
+            "no id": 'pytest.mark.fixme(due="L-A", reason="capability not built")',
             "no due": 'pytest.mark.fixme(id="L4-01", reason="capability not built")',
-            "no reason": 'pytest.mark.fixme(id="L4-01", due="M6")',
-            "empty reason": 'pytest.mark.fixme(id="L4-01", due="M6", reason="")',
+            "no reason": 'pytest.mark.fixme(id="L4-01", due="L-A")',
+            "empty reason": 'pytest.mark.fixme(id="L4-01", due="L-A", reason="")',
             "bare marker": "pytest.mark.fixme",
-            "positional": 'pytest.mark.fixme("L4-01", "M6", "capability not built")',
-            "unknown id": 'pytest.mark.fixme(id="L4-99", due="M6", reason="capability not built")',
-            "id in prose": 'pytest.mark.fixme(id="see L4-01", due="M6", reason="capability not built")',
+            "positional": 'pytest.mark.fixme("L4-01", "L-A", "capability not built")',
+            "unknown id": 'pytest.mark.fixme(id="L4-99", due="L-A", reason="capability not built")',
+            "id in prose": 'pytest.mark.fixme(id="see L4-01", due="L-A", reason="capability not built")',
             "closed id": 'pytest.mark.fixme(id="L1-06", due="M0", reason="capability not built")',
             "parked id": 'pytest.mark.fixme(id="BL-0062", due="M0", reason="capability not built")',
             "removed id": 'pytest.mark.fixme(id="L9-18", due="M2", reason="capability not built")',
-            "other milestone": 'pytest.mark.fixme(id="L4-01", due="M7", reason="capability not built")',
+            "other milestone": 'pytest.mark.fixme(id="L4-01", due="L-B", reason="capability not built")',
+            "old milestone": 'pytest.mark.fixme(id="L4-01", due="M6", reason="capability not built")',
             "unknown milestone": 'pytest.mark.fixme(id="L4-01", due="M66", reason="capability not built")',
-            "computed id": 'pytest.mark.fixme(id=ID, due="M6", reason="capability not built")',
-            "extra keyword": 'pytest.mark.fixme(id="L4-01", due="M6", reason="r", extra="x")',
-            "positional and keywords": 'pytest.mark.fixme("x", id="L4-01", due="M6", reason="r")',
+            "computed id": 'pytest.mark.fixme(id=ID, due="L-A", reason="capability not built")',
+            "extra keyword": 'pytest.mark.fixme(id="L4-01", due="L-A", reason="r", extra="x")',
+            "positional and keywords": 'pytest.mark.fixme("x", id="L4-01", due="L-A", reason="r")',
         }
         for name, marker in bad.items():
             with self.subTest(name):
                 self.assertTrue(self.py(marker), marker)
 
     def test_an_aliased_or_module_level_alias_is_refused(self) -> None:
-        self.put("backend/tests/test_alias.py", "import pytest\nfm = pytest.mark.fixme" + DECO + "fm(id='L4-01', due='M6', reason='r')\ndef test_x() -> None:\n    pass\n")
+        self.put("backend/tests/test_alias.py", "import pytest\nfm = pytest.mark.fixme" + DECO + "fm(id='L4-01', due='L-A', reason='r')\ndef test_x() -> None:\n    pass\n")
         self.assertTrue(any("fixme" in e for e in self.errors()))
 
     def test_from_import_of_mark_is_still_checked(self) -> None:
-        self.put("backend/tests/test_mark.py", "from pytest import mark" + DECO + "mark.fixme(id='L4-99', due='M6', reason='r')\ndef test_x() -> None:\n    pass\n")
+        self.put("backend/tests/test_mark.py", "from pytest import mark" + DECO + "mark.fixme(id='L4-99', due='L-A', reason='r')\ndef test_x() -> None:\n    pass\n")
         self.assertTrue(any("L4-99" in e for e in self.errors()))
 
     def test_a_module_level_pytestmark_is_checked(self) -> None:
@@ -436,11 +481,12 @@ class FixmeMarkers(unittest.TestCase):
     def test_typescript_markers_that_must_not_pass(self) -> None:
         call = "fixme({{ id: '{i}', due: '{d}', reason: '{r}' }}, 'title', async () => {{}})\n"
         bad = {
-            "unknown id": call.format(i="L4-99", d="M6", r="capability not built"),
+            "unknown id": call.format(i="L4-99", d="L-A", r="capability not built"),
             "closed id": call.format(i="L1-06", d="M0", r="capability not built"),
-            "other milestone": call.format(i="L4-01", d="M5", r="capability not built"),
-            "empty reason": call.format(i="L4-01", d="M6", r=""),
-            "no id": "fixme({ due: 'M6', reason: 'capability not built' }, 'title', async () => {})\n",
+            "other milestone": call.format(i="L4-01", d="L-B", r="capability not built"),
+            "old milestone": call.format(i="L4-01", d="M6", r="capability not built"),
+            "empty reason": call.format(i="L4-01", d="L-A", r=""),
+            "no id": "fixme({ due: 'L-A', reason: 'capability not built' }, 'title', async () => {})\n",
             "computed meta": "fixme(META, 'title', async () => {})\n",
             "raw playwright fixme": "test.fixme('title', async () => {})\n",
             "conditional playwright fixme": "test('t', async () => { test.fixme(true, 'later') })\n",
@@ -458,15 +504,15 @@ class FixmeMarkers(unittest.TestCase):
                 (self.root / "frontend/tests/unit/integrity/x.test.ts").unlink()
 
     def test_playwright_fixme_takes_its_details_from_the_helper(self) -> None:
-        good = ("test.fixme(\n  'A7: title',\n  fixme({ id: 'L4-01', due: 'M6', reason: 'capability not built' }),\n"
+        good = ("test.fixme(\n  'A7: title',\n  fixme({ id: 'L4-01', due: 'L-A', reason: 'capability not built' }),\n"
                 "  async ({ page }) => {},\n)\n")
         self.assertEqual(self.ts(good, rel="frontend/e2e/integrity/a7.spec.ts"), [])
         bad = {
             "details not from the helper": "test.fixme('t', META, async () => {})\n",
-            "helper with an unknown id": "test.fixme('t', fixme({ id: 'L4-99', due: 'M6', reason: 'r' }), async () => {})\n",
+            "helper with an unknown id": "test.fixme('t', fixme({ id: 'L4-99', due: 'L-A', reason: 'r' }), async () => {})\n",
             "helper with a closed id": "test.fixme('t', fixme({ id: 'L1-06', due: 'M0', reason: 'r' }), async () => {})\n",
-            "computed title": "test.fixme(title, fixme({ id: 'L4-01', due: 'M6', reason: 'r' }), async () => {})\n",
-            "another object": "other.fixme('t', fixme({ id: 'L4-01', due: 'M6', reason: 'r' }), async () => {})\n",
+            "computed title": "test.fixme(title, fixme({ id: 'L4-01', due: 'L-A', reason: 'r' }), async () => {})\n",
+            "another object": "other.fixme('t', fixme({ id: 'L4-01', due: 'L-A', reason: 'r' }), async () => {})\n",
         }
         for name, text in bad.items():
             with self.subTest(name):
@@ -534,15 +580,16 @@ class FixmeMarkers(unittest.TestCase):
         self.assertTrue(self.errors())
 
     def test_a_multiline_call_as_prettier_writes_it_passes(self) -> None:
-        text = ("fixme(\n  { id: 'L4-01', due: 'M6', reason: 'capability not built' },\n"
+        text = ("fixme(\n  { id: 'L4-01', due: 'L-A', reason: 'capability not built' },\n"
                 "  'a long title that prettier wraps',\n  async () => {},\n)\n")
         self.assertEqual(self.ts(text), [])
 
     def test_an_exit_run_fails_on_a_fixme_due_by_it(self) -> None:
         self.put("backend/tests/integrity/test_x.py", PY_OK)
-        self.assertEqual(self.errors(exit_ms="M5"), [])
-        self.assertTrue(any("exit of M6" in e for e in self.errors(exit_ms="M6")))
-        self.assertTrue(any("exit of M7" in e for e in self.errors(exit_ms="M7")))
+        self.assertEqual(self.errors(exit_ms="S"), [])
+        self.assertEqual(self.errors(exit_ms="L-B"), [])  # S0275: another lane's exit
+        self.assertTrue(any("exit of L-A" in e for e in self.errors(exit_ms="L-A")))
+        self.assertTrue(any("exit of v0.4" in e for e in self.errors(exit_ms="v0.4")))
 
     def test_files_outside_the_test_trees_are_not_scanned(self) -> None:
         self.put("docs/notes.py", "import pytest\nfm = pytest.mark.fixme\n")

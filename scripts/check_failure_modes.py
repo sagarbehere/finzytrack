@@ -10,7 +10,8 @@ fenced code block or an HTML comment are not read (a line that opens or closes a
 - a Test cell that is not `same as <row>` alone, `n/a: <reason>` alone, or `;`-separated references, each
   `` `path::test_name` `` or `` `path::Class::test_name` `` (the file is inside the repo; a Python `def test_...`,
   inside that class when one is named; a Rust `#[test] fn`) or `<backlog id> (<milestone>)` (the backlog row is open
-  or in progress and due in that milestone, so a slice that closes it must cite its test here);
+  or in progress and due in that milestone, one of check_invariants.MILESTONES since S0275, so a slice that closes it
+  must cite its test here);
 - `same as` a row that is missing, of another program, or itself `same as` or `n/a` (it would claim no test);
 - an engine row's States cell that is not `n/a: <reason>` or `;`-separated transitions in the form
   `` `From` → `To` [or `To` ...] on `Event` [or `Event` ...] ``, each one in the Transitions table of the statechart
@@ -28,6 +29,8 @@ from collections import Counter
 from collections.abc import Iterator
 from pathlib import Path, PurePosixPath
 
+from check_invariants import MILESTONES
+
 REPO = Path(__file__).resolve().parents[1]
 SPEC = REPO / "design/specs/failure-modes.md"
 BACKLOG = REPO / "design/backlog.md"
@@ -42,7 +45,8 @@ STATUSES = frozenset({"open", "in-progress", "done", "removed", "post-v0.4", "pa
 ROW_LIKE = re.compile(r"^[A-Za-z]+\d+$")
 ROW_ID = re.compile(r"^[SWME]\d+$")
 TEST_REF = re.compile(r"^`(?P<path>[\w./-]+)::(?:(?P<cls>[A-Za-z_]\w*)::)?(?P<name>[A-Za-z_]\w*)`$")
-BACKLOG_REF = re.compile(r"^(?P<id>[A-Z][A-Za-z0-9.]*(?:-[A-Za-z0-9.]+)+) \((?P<milestone>M\d+[ab]?)\)$")
+BACKLOG_REF = re.compile(r"^(?P<id>[A-Z][A-Za-z0-9.]*(?:-[A-Za-z0-9.]+)+) \((?P<milestone>"
+                         + "|".join(re.escape(m) for m in MILESTONES) + r")\)$")
 SAME_AS = re.compile(r"^same as (?P<id>[A-Za-z]+\d+)$")
 NOT_APPLICABLE = re.compile(r"^n/a: \S")
 NAME = re.compile(r"^`([A-Za-z]\w*)`$")
@@ -91,14 +95,16 @@ def spec_rows(text: str) -> tuple[dict[str, list[str]], list[tuple[int, str, lis
 
 def backlog_rows(text: str) -> dict[str, tuple[str, str]]:
     """Backlog ID -> (milestone, status), from every ID-headed table row: the status is the first cell after the title
-    that is a status value, the milestone the cell before it (tables differ in their middle columns)."""
+    that is a status value, the milestone the cell before it (tables differ in their middle columns); a `post-v0.4`
+    followed by a status value is that row's milestone (S0275), not its status."""
     out: dict[str, tuple[str, str]] = {}
     for line in text.splitlines():
         cells = cells_of(line) if line.startswith("| ") else []
-        if len(cells) < 4 or not BACKLOG_REF.match(f"{cells[0]} (M0)"):
+        if len(cells) < 4 or not BACKLOG_REF.match(f"{cells[0]} (S)"):
             continue
         for i in range(2, len(cells)):
-            if cells[i] in STATUSES:
+            milestone_first = cells[i] == "post-v0.4" and i + 1 < len(cells) and cells[i + 1] in STATUSES
+            if cells[i] in STATUSES and not milestone_first:
                 out[cells[0]] = ((cells[i - 1].split() or [""])[0], cells[i])
                 break
     return out

@@ -4,7 +4,7 @@
 Rules:
   - headings `### INV-NN: <title>`, numbered 01..N without gaps or duplicates;
   - each invariant has **Rule**, **Why**, **Enforced by** and **Status** bullets;
-  - Status is `enforced`, `pending (BL-nnnn, by Mx)` or `review-only`;
+  - Status is `enforced`, `pending (BL-nnnn, by <milestone>)` or `review-only`;
   - `enforced`: every backticked file path on the Enforced-by line exists and mentions the ID, and at least
     one of them is a test in a folder the pre-push hook runs, or a check script a git hook runs (S0031: the
     manual CI, ci.yml, does not count; it runs before releases only, ADR-0060);
@@ -24,13 +24,18 @@ Rules:
     first (S0156 round 1, V1-2): there pytest fails an empty parameter set at collection, however it is spelled,
     so the rule only kept cases built from names (effect counts, typed lambdas) out of the count; its stated
     limit: a runner given `-c` or `-o` in the pre-push hook could override that setting;
-  - `pending`: the backlog item exists in design/backlog.md and is not marked done; with
-    FT_MILESTONE_EXIT=<Mx> set (a milestone-exit run), a pending invariant due by Mx or earlier fails;
+  - milestones (S0275, IMP-0116; roadmap §1, ADR-0072/0073): MILESTONES, the plan's Phase S (`S`), its lanes
+    (`L-A`, `L-B`, `L-Accounts`, `L-Investments`, `L-Assistant`, `L-Settings`, `L-Workspaces`), `Platform` and
+    `post-v0.4`; a cell may add a note after the value (`Platform (agent)`). RANK orders them: S first, the lanes
+    and Platform side by side, post-v0.4 last. The old M0-M12 values are history: refused wherever an item is due
+    (an open row, a fixme, a pending invariant), unread on a closed row;
+  - `pending`: the backlog item exists in design/backlog.md and is not marked done; with FT_MILESTONE_EXIT set (a
+    milestone-exit run; one of EXITS: a milestone other than post-v0.4, or `v0.4` for the release), a pending
+    invariant due by that exit fails (`due_by`: the exit itself or a lower rank; `v0.4`: anything before post-v0.4);
   - backlog items (every row of a design/backlog.md table whose header starts with `ID` and has `Milestone` and
     `Status` columns): each ID is on one row only (S0033), the status is one of STATUSES, and an open or
-    in-progress item names a milestone; in a milestone-exit run, an open or in-progress item due by Mx or earlier
-    fails (a bare `M1` counts as due by `M1a` until it is split, ADR-0046). Review findings are closed by slices,
-    not by the passage of time (S0023);
+    in-progress item names a milestone; in a milestone-exit run, an open or in-progress item due by the exit fails.
+    Review findings are closed by slices, not by the passage of time (S0023);
   - fixme markers in the test trees (S0029): each names an open or in-progress backlog row with the same
     milestone (so the row keeps a milestone-exit run red), and a milestone-exit run fails on a fixme due by it.
 With `--ran DIR` (S0105, BL-0078; the pre-push hook, after the last test runner) it checks instead that the
@@ -55,13 +60,19 @@ import xml.etree.ElementTree as ET
 from pathlib import Path, PurePosixPath
 
 ROOT = Path(__file__).resolve().parents[1]
-MILESTONES = ["M0", "M1a", "M1b", "M2", "M3", "M4", "M5", "M6", "M7", "M8", "M9", "M10", "M11", "M12"]
+# The milestones an open item is due in (S0275, IMP-0116; the owner, 2026-12-08: "Replace the column with phase/lane
+# (Cleanest, Recommended)"): Phase S, the lanes of Phase L, platform work, and after v0.4 (roadmap §1).
+LANES = ("L-A", "L-B", "L-Accounts", "L-Investments", "L-Assistant", "L-Settings", "L-Workspaces")
+MILESTONES = ("S", *LANES, "Platform", "post-v0.4")
+RANK = {"S": 0, **dict.fromkeys(LANES, 1), "Platform": 1, "post-v0.4": 2}
+RELEASE = "v0.4"
+EXITS = (*MILESTONES[:-1], RELEASE)
 HEAD = re.compile(r"^### (INV-(\d{2})): (.+)$")
 BULLET = re.compile(r"^- \*\*(Rule|Why|Enforced by|Status):\*\*\s*(.*)$")
-PENDING = re.compile(r"^pending \((BL-\d{4}), by (M\d+[ab]?)\)$")
+PENDING = re.compile(r"^pending \((BL-\d{4}), by ([^\s()]+)\)$")
 PATH_TOKEN = re.compile(r"`([^`\s]+)`")
 STATUSES = {"open", "in-progress", "done", "removed", "post-v0.4", "parked"}
-DUE = re.compile(r"^(M\d+[ab]?)\b")
+DUE = re.compile(r"^(" + "|".join(re.escape(m) for m in MILESTONES) + r")(?=$| \()")
 # The git hooks that run checks (S0031, M4): a check run only by the manual CI does not count as enforcing.
 RUNNERS = [".githooks/pre-commit", ".githooks/pre-push"]
 # Test folders, and the text in .githooks/pre-push that runs each (S0031): a test counts as enforcement only
@@ -183,10 +194,19 @@ def table_rows(backlog: str, problems: list[str] | None = None) -> list[dict[str
 
 
 def due_milestone(cell: str) -> str | None:
+    """The milestone a cell names, alone or before a note in brackets (`Platform (agent)`); None for any other."""
     m = DUE.match(cell)
-    if not m:
-        return None
-    return "M1a" if m.group(1) == "M1" else m.group(1)
+    return m.group(1) if m else None
+
+
+def due_by(due: str | None, milestone_exit: str | None) -> bool:
+    """Whether an item due in `due` must be closed at the exit `milestone_exit` (S0275): the exit's own milestone and
+    every lower rank (a lane's exit also needs Phase S closed); the release, everything before post-v0.4."""
+    if due not in RANK or milestone_exit not in EXITS:
+        return False
+    if milestone_exit == RELEASE:
+        return RANK[due] < RANK["post-v0.4"]
+    return due == milestone_exit or RANK[due] < RANK[milestone_exit]
 
 
 def duplicate_ids(rows: list[dict[str, str]]) -> list[str]:
@@ -212,15 +232,15 @@ def check_backlog(backlog: str, milestone_exit: str | None) -> list[str]:
         due = due_milestone(cell)
         if due not in MILESTONES:
             errors.append(f"backlog {bid}: {status} item needs a milestone (one of {', '.join(MILESTONES)}), not {cell!r}")
-        elif milestone_exit in MILESTONES and MILESTONES.index(due) <= MILESTONES.index(milestone_exit):
+        elif due_by(due, milestone_exit):
             errors.append(f"backlog {bid}: still {status} at the exit of {milestone_exit} (due by {due})")
     return errors
 
 
 # Fixme markers (S0029; review:27 §1(d)). A test written before its capability exists carries
-#   Python:      @pytest.mark.fixme(id="L4-01", due="M6", reason="capability not built")
-#   vitest:      fixme({ id: 'L4-01', due: 'M6', reason: 'capability not built' }, title, body)   (wraps it.fails)
-#   Playwright:  test.fixme(title, fixme({ id: 'BL-0068', due: 'M6', reason: '…' }), body)  (details from the helper,
+#   Python:      @pytest.mark.fixme(id="L4-01", due="L-A", reason="capability not built")
+#   vitest:      fixme({ id: 'L4-01', due: 'L-A', reason: 'capability not built' }, title, body)   (wraps it.fails)
+#   Playwright:  test.fixme(title, fixme({ id: 'BL-0068', due: 'L-A', reason: '…' }), body)  (details from the helper,
 #                so the report names the spec file, not the helper)
 # (the helpers are FIXME_HELPERS; nothing else may call it.fails, test.fail or test.fixme). The ID names a backlog row that
 # is open or in progress with the same milestone; that row keeps the exit run red until the test stops being fixme.
@@ -463,8 +483,7 @@ def check_fixme(root: Path, backlog: str, milestone_exit: str | None) -> list[st
             errors.append(f"{where}: fixme names {bid}, which is {status!r}: a closed item cannot keep a test fixme")
         elif due != row_due:
             errors.append(f"{where}: fixme {bid} says due {due!r}, the backlog row says {row_due}")
-        if milestone_exit in MILESTONES and due in MILESTONES \
-                and MILESTONES.index(due) <= MILESTONES.index(milestone_exit):
+        if due_by(due, milestone_exit):
             errors.append(f"{where}: fixme {bid} is still fixme at the exit of {milestone_exit} (due by {due})")
     return errors
 
@@ -518,11 +537,11 @@ def check(text: str, root: Path, backlog: str | None, milestone_exit: str | None
                     errors.append(f"{iid}: pending on {bl_id}, which is not in design/backlog.md")
                 elif re.search(r"\b(done|closed|removed)\b", line, re.I):
                     errors.append(f"{iid}: {bl_id} is closed but the invariant is still pending")
-            if milestone_exit and due in MILESTONES and milestone_exit in MILESTONES \
-                    and MILESTONES.index(due) <= MILESTONES.index(milestone_exit):
+            if due_by(due, milestone_exit):
                 errors.append(f"{iid}: still pending at the exit of {milestone_exit} (due by {due})")
         else:
-            errors.append(f"{iid}: Status must be 'enforced', 'pending (BL-nnnn, by Mx)' or 'review-only', not {status!r}")
+            errors.append(f"{iid}: Status must be 'enforced', 'pending (BL-nnnn, by <milestone>)' or 'review-only', "
+                          f"not {status!r}")
     return errors
 
 
@@ -659,8 +678,8 @@ def main(root: Path = ROOT, argv: list[str] | None = None) -> int:
     bl = root / "design/backlog.md"
     backlog = bl.read_text(encoding="utf-8") if bl.exists() else None
     milestone_exit = os.environ.get("FT_MILESTONE_EXIT")
-    if milestone_exit and milestone_exit not in MILESTONES:
-        print(f"check-invariants: FT_MILESTONE_EXIT={milestone_exit!r} is not one of {', '.join(MILESTONES)}", file=sys.stderr)
+    if milestone_exit and milestone_exit not in EXITS:
+        print(f"check-invariants: FT_MILESTONE_EXIT={milestone_exit!r} is not one of {', '.join(EXITS)}", file=sys.stderr)
         return 1
     errors = check(text, root, backlog, milestone_exit) + architecture_switched_off(root)
     if backlog:

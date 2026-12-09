@@ -42,7 +42,7 @@ async function read(page: Page, file: typeof OFX, account: string): Promise<void
 
 test.fixme(
   'A7: per-draft accounts, open slots only, re-read reviewed as duplicates and skipped, undo',
-  fixme({ id: 'BL-0068', due: 'M6', reason: 'capability not built' }),
+  fixme({ id: 'BL-0068', due: 'L-A', reason: 'capability not built' }),
   async ({ page, demo }) => {
     await page.goto(`/w/${demo.key}/import`)
     await read(page, OFX, 'Assets:Checking')

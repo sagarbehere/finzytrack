@@ -65,7 +65,7 @@ def _draft(key: str, postings: list[Any], *, anchor: int | None = 0, source: str
     return planned(MODEL, "Draft")(**fields)
 
 
-@pytest.mark.fixme(id="L4-01", due="M6", reason="capability not built")
+@pytest.mark.fixme(id="L4-01", due="L-A", reason="capability not built")
 def test_autocategorize_fills_only_open_slots() -> None:
     targets = planned("app.importing.core.suggest", "targets")
     apply = planned("app.importing.core.suggest", "apply")
@@ -115,7 +115,7 @@ LEDGER_WITH_LINE = """2026-01-01 open Liabilities:Card USD
 """
 
 
-@pytest.mark.fixme(id="L4-02", due="M6", reason="capability not built")
+@pytest.mark.fixme(id="L4-02", due="L-A", reason="capability not built")
 def test_commit_rematches_skips_and_reports_duplicates_with_an_explicit_override() -> None:
     match = planned("app.importing.core.match", "match")
     index_from_text = planned("app.importing.core.match", "index_from_text")
@@ -139,7 +139,7 @@ def test_commit_rematches_skips_and_reports_duplicates_with_an_explicit_override
     assert re.search(r'import-key: "v\d+:ofx:FIT123~dup1"', plan.inserts[0])
 
 
-@pytest.mark.fixme(id="I5", due="M6", reason="capability not built")
+@pytest.mark.fixme(id="I5", due="L-A", reason="capability not built")
 def test_duplicate_detection_never_uses_the_legacy_content_hash() -> None:
     """Legacy `content_hash` values are tolerated (read, passed through), never matched and never written.
 
@@ -189,7 +189,7 @@ def _imported_app_modules(package: Path) -> list[Path]:
     return list(seen)
 
 
-@pytest.mark.fixme(id="L4-03", due="M6", reason="capability not built")
+@pytest.mark.fixme(id="L4-03", due="L-A", reason="capability not built")
 def test_split_debit_credit_columns_parse_every_row() -> None:
     adapt_tabular = planned("app.importing.core.sources", "adapt_tabular")
     tabular_rule = planned("app.importing.core.sources", "TabularRule")
@@ -223,7 +223,7 @@ def test_split_debit_credit_columns_parse_every_row() -> None:
     assert sorted(r.provenance.locator for r in report.rejected) == ["row 5", "row 6"]
 
 
-@pytest.mark.fixme(id="L4-06", due="M6", reason="capability not built")
+@pytest.mark.fixme(id="L4-06", due="L-A", reason="capability not built")
 def test_tags_and_links_are_kept_on_commit() -> None:
     index_from_text = planned("app.importing.core.match", "index_from_text")
     plan_commit = planned("app.importing.core.commit", "plan_commit")

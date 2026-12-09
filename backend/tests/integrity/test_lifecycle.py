@@ -24,7 +24,7 @@ from tests.integrity.planned import planned
 USER_LEDGER = b'option "operating_currency" "EUR"\n2020-01-01 open Assets:Bank EUR\n; my books\n'
 
 
-@pytest.mark.fixme(id="L10-02", due="M3", reason="capability not built")
+@pytest.mark.fixme(id="L10-02", due="L-Workspaces", reason="capability not built")
 def test_setup_never_overwrites_an_existing_ledger(tmp_path: Path) -> None:
     plan_create_workspace = planned("app.boot.setup", "plan_create_workspace")
     execute = planned("app.boot", "execute")
@@ -41,7 +41,7 @@ def test_setup_never_overwrites_an_existing_ledger(tmp_path: Path) -> None:
     assert (folder / "main.beancount").read_bytes() == USER_LEDGER
 
 
-@pytest.mark.fixme(id="L10.M-2", due="M3", reason="capability not built")
+@pytest.mark.fixme(id="L10.M-2", due="L-Workspaces", reason="capability not built")
 def test_no_backup_no_write(tmp_path: Path) -> None:
     lifecycle_plan = planned("app.boot", "LifecyclePlan")
     write = planned("app.boot", "Write")
@@ -59,7 +59,7 @@ def test_no_backup_no_write(tmp_path: Path) -> None:
     assert report.errors != []  # reported, never a silent `errors: []`
 
 
-@pytest.mark.fixme(id="L10-06", due="M3", reason="capability not built")
+@pytest.mark.fixme(id="L10-06", due="L-Workspaces", reason="capability not built")
 def test_a_seed_file_equal_to_any_shipped_version_is_pristine() -> None:
     classify_seed = planned("app.boot.packs", "classify_seed")
     shipped = [b'{"title": "Home", "v": 1}\n', b'{"title": "Home", "v": 2}\n', b'{"title": "Home", "v": 3}\n']

@@ -12,7 +12,7 @@ const rowCheckbox = (page: Page, i: number) => grid(page).getByRole('row').nth(i
 
 test.fixme(
   'A4: range select, replace account, tag add then remove leaves nothing staged, undo, bulk delete confirms',
-  fixme({ id: 'BL-0066', due: 'M5', reason: 'capability not built' }),
+  fixme({ id: 'BL-0066', due: 'L-A', reason: 'capability not built' }),
   async ({ page, demo }) => {
     await page.goto(`/w/${demo.key}/transactions?accountContains=Expenses:Food`)
     await rowCheckbox(page, 1).click()
@@ -50,7 +50,7 @@ test.fixme(
 
 test.fixme(
   'A4: autocategorize changes only rows whose single other leg is the unknown account',
-  fixme({ id: 'BL-0067', due: 'M6', reason: 'capability not built' }),
+  fixme({ id: 'BL-0067', due: 'L-A', reason: 'capability not built' }),
   async ({ page, demo, request }) => {
     // The demo's unknown account comes from the Ledger Profile (L3-14); the demo generator writes rows with one
     // unknown leg, a split row with an unknown leg among three, and a categorized row.

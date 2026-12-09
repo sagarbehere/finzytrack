@@ -22,10 +22,10 @@ SCRIPT = ROOT / "scripts" / "check_failure_modes.py"
 BACKLOG = """\
 | ID | Item | Area | Milestone | Status | Ref |
 |---|---|---|---|---|---|
-| BL-0901 | open row | WS-QA | M2 | open | `x` |
+| BL-0901 | open row | WS-QA | S | open | `x` |
 | BL-0902 | closed row | WS-QA | M2 | done | `x` |
-| BL-0903 | engine row | WS-QA | M1b (agent) | in-progress | `x` |
-| L9-99 | a finding | Low | WS-UI | M5 | open | — | `review:L9` |
+| BL-0903 | engine row | WS-QA | Platform (agent) | in-progress | `x` |
+| L9-99 | a finding | Low | WS-UI | L-A | open | — | `review:L9` |
 """
 
 STATECHART = """\
@@ -49,7 +49,7 @@ TEST_PY = "def helper():\n    pass\n\n\ndef test_one():\n    pass\n\n\nclass Sui
 TEST_RS = "fn helper() {}\n\n#[cfg(test)]\nmod tests {\n    #[test]\n    fn rust_case() {}\n}\n"
 
 
-def row(rid: str, failure: str, test: str = "`t/test_x.py::test_one`; BL-0901 (M2)",
+def row(rid: str, failure: str, test: str = "`t/test_x.py::test_one`; BL-0901 (S)",
         states: str = "`Busy` → `Crashed` on `Ended`") -> str:
     """One row in the real spec's shape: who, data and user cells, the engine's States cell, the Test cell."""
     return "| " + " | ".join([rid, failure, "a", "b", "c", *([states] if rid[0] == "E" else []), test]) + " |"
@@ -92,8 +92,8 @@ class Fixture(unittest.TestCase):
 class Passes(Fixture):
     def test_every_reference_shape_passes(self) -> None:  # @regression-guard
         text = spec({
-            "M1": row("M1", "crash", "`t/test_x.py::Suite::test_two`; `t/smoke.rs::rust_case`; L9-99 (M5)"),
-            "M2": row("M2", "hang", "BL-0903 (M1b)"),
+            "M1": row("M1", "crash", "`t/test_x.py::Suite::test_two`; `t/smoke.rs::rust_case`; L9-99 (L-A)"),
+            "M2": row("M2", "hang", "BL-0903 (Platform)"),
             "M3": row("M3", "slow", "same as M1"),
             "M5": row("M5", "parent gone", "n/a: the launcher is its parent"),
             "E2": row("E2", "hang", states="`Busy` → `Crashed` or `Unavailable` on `Ended` or `TimedOut`"),
@@ -152,7 +152,7 @@ class MustNotPass(Fixture):
 
     def test_a_test_cell_that_is_not_references_is_refused(self) -> None:
         for test in ("", "n/a:", "covered by the smoke run", "`t/test_x.py::test_one` (mostly)", "BL-0901",
-                     "same as S2; BL-0901 (M2)"):
+                     "same as S2; BL-0901 (S)", "BL-0901 (M2)", "BL-0901 (s)", "BL-0901 (L-Nowhere)"):
             with self.subTest(test=test):
                 self.refused_test(test, "not a test or backlog reference")
 
@@ -181,13 +181,14 @@ class MustNotPass(Fixture):
         self.refused_test("`t/a.spec.ts::test_one`", "only Python tests and Rust #[test] fns")
 
     def test_an_unknown_backlog_row_is_refused(self) -> None:
-        self.refused_test("BL-0999 (M2)", "no backlog row BL-0999")
+        self.refused_test("BL-0999 (S)", "no backlog row BL-0999")
 
     def test_a_closed_backlog_row_is_refused(self) -> None:
-        self.refused_test("BL-0902 (M2)", "BL-0902 is done: cite the test")
+        self.refused_test("BL-0902 (L-A)", "BL-0902 is done: cite the test")
 
     def test_a_backlog_row_with_another_milestone_is_refused(self) -> None:
-        self.refused_test("BL-0901 (M1b)", "BL-0901 is due in M2, not M1b")
+        self.refused_test("BL-0901 (L-A)", "BL-0901 is due in S, not L-A")
+        self.refused_test("L9-99 (L-B)", "L9-99 is due in L-A, not L-B")  # S0275: another lane
 
     def test_same_as_a_row_that_cites_no_test_is_refused(self) -> None:  # S0041 verifier F4
         self.refused(spec({"S3": row("S3", "slow", "same as S9")}), "same as S9: no such row")
@@ -227,10 +228,18 @@ class MustNotPass(Fixture):
 class Sources(unittest.TestCase):
     """@regression-guard: the backlog and statechart readers the rules depend on."""
 
+    def test_a_row_due_after_v0_4_is_read_as_open(self) -> None:  # S0275: post-v0.4 is a milestone and a status
+        text = BACKLOG + "| BL-0904 | later row | WS-QA | post-v0.4 | open | `x` |\n" \
+            "| BL-0905 | deferred row | WS-QA | post-v0.4 | post-v0.4 | `x` |\n" \
+            "| BL-0906 | deferred finding | Low | WS-UI | — | post-v0.4 | — | `x` |\n"
+        rows = cfm.backlog_rows(text)
+        self.assertEqual((rows["BL-0904"], rows["BL-0905"], rows["BL-0906"]),
+                         (("post-v0.4", "open"), ("post-v0.4", "post-v0.4"), ("—", "post-v0.4")))
+
     def test_status_and_milestone_are_read_from_either_table_shape(self) -> None:
         rows = cfm.backlog_rows(BACKLOG)
-        self.assertEqual((rows["BL-0901"], rows["BL-0903"], rows["L9-99"]), (("M2", "open"), ("M1b", "in-progress"),
-                                                                           ("M5", "open")))
+        self.assertEqual((rows["BL-0901"], rows["BL-0903"], rows["L9-99"]), (("S", "open"), ("Platform", "in-progress"),
+                                                                           ("L-A", "open")))
 
     def test_the_real_statechart_has_its_transitions(self) -> None:
         real = cfm.statechart_transitions(cfm.STATECHART.read_text(encoding="utf-8"))

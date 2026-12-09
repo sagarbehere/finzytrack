@@ -6,7 +6,9 @@ Usage: python3 scripts/check_deferrals.py --range BASE..TIP | TIP     (the pre-p
 
 `design/backlog.md` at BASE (what the remote has) is compared with TIP (what is pushed). An item that was `open` or
 `in-progress` at BASE is refused at TIP when it
-  - has a later milestone, or none (a bare `M1` counts as `M1a`, ADR-0046),
+  - has a later milestone, or none (S0275, IMP-0116: `check_invariants.RANK`, so Phase S, then the lanes and
+    Platform side by side, then post-v0.4; a move between two lanes, or a lane and Platform, is not later, since
+    neither runs after the other; stated limit: such a move leaves the old lane's exit run without a citation),
   - is now `parked`, `post-v0.4` or `removed`,
   - is gone (rows are never deleted; `removed` keeps the record), or the whole file is gone,
 unless the item's row at TIP carries a citation it did not carry at BASE: an `ADR-nnnn` whose file exists in
@@ -22,6 +24,10 @@ the first row and one keeping the last would disagree, so a done row could hide 
 `due` must equal its row's milestone (scripts/check_invariants.py, S0029), so moving a fixme later needs this row
 move and is refused here.
 
+The one-time re-tag (S0275): a row whose BASE cell names no milestone of today's (an old M0-M12 value, or none) moved
+to `S`, a lane or Platform is not checked here (the record check refuses an open row left in an old value), but moved
+to post-v0.4 it is a deferral like any other.
+
 Only BASE and TIP are compared: a move undone inside the range passes. A bare TIP (no base: a push with no remote
 `next` below the v0.4 floor) has nothing to compare and passes. Stated limit: whether the cited ADR or quote says what
 the row claims, and whether a `moves with` row is really the first consumer, is read in review, not here.
@@ -36,7 +42,7 @@ import sys
 from collections.abc import Callable
 
 import git_range
-from check_invariants import MILESTONES, due_milestone, duplicate_ids, table_rows
+from check_invariants import MILESTONES, RANK, due_milestone, duplicate_ids, table_rows
 
 BACKLOG = "design/backlog.md"
 OPEN = ("open", "in-progress")
@@ -55,9 +61,11 @@ def citations(line: str, adr_exists: Callable[[str], bool]) -> set[str]:
 
 def later(base_cell: str, tip_cell: str) -> bool:
     base_due, tip_due = due_milestone(base_cell), due_milestone(tip_cell)
-    if tip_due not in MILESTONES:
+    if tip_due is None:
         return True
-    return base_due in MILESTONES and MILESTONES.index(tip_due) > MILESTONES.index(base_due)
+    if base_due is None:  # the one-time re-tag from an old value (S0275): only a move past v0.4 is a deferral
+        return tip_due == "post-v0.4"
+    return RANK[tip_due] > RANK[base_due]
 
 
 def problems(base: str | None, tip: str | None, adr_exists: Callable[[str], bool]) -> list[str]:

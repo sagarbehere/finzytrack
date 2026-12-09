@@ -82,7 +82,7 @@ def _file_writes() -> list[str]:
     return hits
 
 
-@pytest.mark.fixme(id="L1-04", due="M3", reason="capability not built")
+@pytest.mark.fixme(id="L1-04", due="L-Workspaces", reason="capability not built")
 def test_seeding_goes_through_the_write_contract_and_no_mirror_export_endpoint_exists(tmp_path: Path) -> None:
     """Seeding and seed refresh cannot bypass the write lock (review:L1 L1-04): the main sidecar writes no file outside
     its I/O adapters, nothing outside them calls an adapter's write function (ledger writes are the engine's, through

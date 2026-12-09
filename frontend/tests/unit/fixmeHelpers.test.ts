@@ -10,7 +10,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest'
 import { ANNOTATION_TYPE, fixme as flowPending } from '../../e2e/fixme'
 import { expectedToFail, planned, PlannedMissing } from '../fixme'
 
-const meta = { id: 'L9-01', due: 'M2', reason: 'capability not built' }
+const meta = { id: 'L9-01', due: 'S', reason: 'capability not built' }
 // A file that "exists" for planned()'s check but cannot be imported: a built module whose import fails.
 const BROKEN = '/src/components/app/ExistsButBroken'
 // A built component with few imports.
@@ -22,8 +22,8 @@ afterEach(() => {
 
 describe('pending-flow helper', () => {
   it('annotates a pending Playwright flow with its backlog row', () => {
-    expect(flowPending({ id: 'BL-0068', due: 'M6', reason: 'capability not built' })).toEqual({
-      annotation: { type: ANNOTATION_TYPE, description: 'BL-0068 due M6: capability not built' },
+    expect(flowPending({ id: 'BL-0068', due: 'L-A', reason: 'capability not built' })).toEqual({
+      annotation: { type: ANNOTATION_TYPE, description: 'BL-0068 due L-A: capability not built' },
     })
   })
 })

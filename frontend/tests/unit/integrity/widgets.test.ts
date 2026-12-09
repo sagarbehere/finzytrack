@@ -49,7 +49,7 @@ function mountRun(useWidgetRun: RunModule['useWidgetRun'], deps: Parameters<RunM
 
 describe('dashboard widget runs (P1)', () => {
   fixme(
-    { id: 'I7', due: 'M7', reason: 'capability not built' },
+    { id: 'I7', due: 'L-B', reason: 'capability not built' },
     'a late response for old parameters never replaces the current one',
     async () => {
       const { useWidgetRun } = await planned<RunModule>(PATH)
@@ -78,7 +78,7 @@ describe('dashboard widget runs (P1)', () => {
   )
 
   fixme(
-    { id: 'I8', due: 'M7', reason: 'capability not built' },
+    { id: 'I8', due: 'L-B', reason: 'capability not built' },
     'generators wait for the profile, and the widget runs once in the ledger currency',
     async () => {
       const { useWidgetRun } = await planned<RunModule>(PATH)
