@@ -3,8 +3,9 @@
 
 The container is `app.main.build_user_container`'s, with one change: its apply service is given the test copy's mark
 (`recorded_mark`, as the copy job will record it, BL-0267), since no product workspace carries one before M3. Then:
-propose the dinner, apply it, and read the ledger file, the trail's two records and `changes.get`. On a workspace with
-no mark the same apply is `UNPROMOTED_MUTATOR_ON_REAL_LEDGER` and nothing is written, the trail included.
+propose the dinner, apply it, and read the ledger file, the trail's two records and `changes.get`. Since S0281 (W2e)
+`txn.add` and `data.undo` are promoted, so on a workspace with no mark (a real ledger) the same apply saves, and its
+undo gives the bytes back.
 """
 
 from __future__ import annotations
@@ -140,8 +141,14 @@ def test_a_file_changed_after_the_preview_is_not_applied_and_recorded_so(
 
 
 @pytest.mark.op("changes.apply")
-def test_on_a_workspace_that_is_not_a_test_copy_nothing_is_written_and_nothing_recorded(tmp_path: Path) -> None:
-    """ADR-0014 as amended: `txn.add` is not promoted, so the product refuses every apply until S-W2."""
+@pytest.mark.op("changes.propose_undo")
+@pytest.mark.cap("CAP-DATA-UNDO")
+def test_s0281_on_a_real_ledger_the_dinner_is_saved_recorded_and_undone_back_to_its_bytes(tmp_path: Path) -> None:
+    """S0281 (W2e, BL-0454; ADR-0014 as amended; owner, 2026-12-09: "Promote (Recommended)"): `txn.add` and
+    `data.undo` are promoted, so on a workspace with no test-copy mark (the product's every workspace before M3: a real
+    ledger) the dinner is saved and recorded, and its undo is saved and recorded, giving back the ledger's bytes before
+    the dinner exactly (INV-13: every applied change can be undone). Before S0281 the apply was
+    `UNPROMOTED_MUTATOR_ON_REAL_LEDGER`, nothing written or recorded."""
     user = started(tmp_path)
     try:
         key = user.current_workspace().key
@@ -149,11 +156,20 @@ def test_on_a_workspace_that_is_not_a_test_copy_nothing_is_written_and_nothing_r
         folder = tmp_path / "Demo"
         before = ledger_bytes(folder)
         plan = call(user, "transactions.add", key, dinner(user, key)).envelope.data
-        with pytest.raises(DomainError) as e:
-            call(user, "changes.apply", key, {"plan_id": plan.plan_id, "preview_hash": plan.preview_hash})
-        assert e.value.code == ErrorCode.UNPROMOTED_MUTATOR_ON_REAL_LEDGER
+        applied = call(user, "changes.apply", key, {"plan_id": plan.plan_id, "preview_hash": plan.preview_hash})
+        assert applied.envelope.data.status == "applied"
+        change = applied.envelope.data.change_id
+        assert ledger_bytes(folder) != before
+        call(user, "workspace.version", key, {})  # waits for the save's rebuild
+        undo = call(user, "changes.propose_undo", key, {"change_id": change}).envelope.data
+        args = {"plan_id": undo.plan_id, "preview_hash": undo.preview_hash}
+        undone = call(user, "changes.apply", key, args).envelope.data
+        assert undone.status == "applied"
         assert ledger_bytes(folder) == before
-        assert not (tmp_path / "local" / "local" / key / "activity").exists()
+        got = call(user, "changes.get", key, {"change_id": change}).envelope.data
+        assert (got.status, got.undone, got.undone_by) == ("applied", True, undone.change_id)
+        records = sorted(p.name for p in (tmp_path / "local" / "local" / key / "activity").iterdir())
+        assert len([r for r in records if r.endswith(".pending.json")]) == 2
     finally:
         stopped(user)
 

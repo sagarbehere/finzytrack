@@ -344,13 +344,27 @@ def test_the_undo_of_a_saved_txn_add_previews_the_transaction_it_removes(rig: Ri
     assert rig.main.read_bytes() == f.text.encode()  # the preview wrote nothing
 
 
-def test_a_txn_add_plan_on_a_real_workspace_is_refused_until_it_is_promoted(rig: Rig) -> None:
-    """ADR-0014 as amended in S0215: `txn.add` is promoted in S-W2; until then a real ledger refuses its plan."""
+def test_s0281_a_txn_add_plan_on_a_real_workspace_is_saved_byte_for_byte(rig: Rig) -> None:
+    """S0281 (W2e; ADR-0014 as amended; owner, 2026-12-09: "Promote (Recommended)"): `txn.add` is promoted, so its
+    plan on a workspace with no test-copy mark (a real ledger) passes the guard and the save writes exactly the plan's
+    text, the acknowledgements still asked first. Before S0281: `UNPROMOTED_MUTATOR_ON_REAL_LEDGER`."""
     real = dataclasses.replace(rig.target, copy=None)
     p = preview_txn(rig, real)
+    (planned,) = p.files
     before = snapshot(rig.folder)
-    assert code_of(rig.confirm(p, real)) == ErrorCode.UNPROMOTED_MUTATOR_ON_REAL_LEDGER
+    assert code_of(rig.confirm(p, real)) == ErrorCode.ACK_REQUIRED
     assert snapshot(rig.folder) == before
+    acks = frozenset(e.key for e in p.new_errors)
+    out = writes.submit_confirm(rig.services, real, p.plan_id, p.preview_hash, acknowledged=acks)
+    assert isinstance(out, JobTicket), out
+    done = out.wait(DEADLINE)
+    assert isinstance(done, Done), done
+    assert isinstance(done.value, Saved), done.value
+    assert rig.main.read_bytes() == planned.text.encode()
+    name = str(rig.main.relative_to(rig.folder))
+    assert {k: v for k, v in snapshot(rig.folder).items() if k != name} == {
+        k: v for k, v in before.items() if k != name
+    }
 
 
 def test_a_file_changed_after_the_preview_is_ledger_externally_changed_and_kept(rig: Rig) -> None:

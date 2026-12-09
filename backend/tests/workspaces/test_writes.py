@@ -31,6 +31,7 @@ from typing import Any, cast
 
 import pytest
 
+from app.changes import undo
 from app.domain.errors import DomainError
 from app.platform.engine import PreviewDelta, PreviewError, PreviewSplice
 from app.platform.engine_jobs.preview import NotPrepared
@@ -47,6 +48,7 @@ from app.platform.errors import (
     error,
 )
 from app.platform.plans import Binding, BrokenBalance, PlanId, PlannedFile, PlanPolicy, PlanStore, WritePlan
+from app.transactions import add
 from app.workspaces import writes
 from app.workspaces.open_record import OpenedLedger
 from app.workspaces.writes import (
@@ -620,16 +622,29 @@ def test_every_file_of_the_plan_must_lie_in_the_copy(tmp_path: Path) -> None:
     assert out.code == ErrorCode.UNPROMOTED_MUTATOR_ON_REAL_LEDGER
 
 
-def test_a_real_workspace_with_no_promoted_mutator_is_refused_by_default(rig: Rig) -> None:
-    """Rule 6, the guard's default: no test-copy mark (none exists before CAP-WS-TEST-COPY, M3) and no promoted
-    mutator (`writes.PROMOTED` is empty) refuse every confirm."""
+def test_a_real_workspace_with_an_unpromoted_mutator_is_refused_by_default(rig: Rig) -> None:
+    """Rule 6, the guard's default: no test-copy mark (none exists before CAP-WS-TEST-COPY, M3) and a mutator that is
+    not promoted (the test producer stands for the next one) refuse every confirm."""
+    assert MUTATOR not in writes.PROMOTED
     real = dataclasses.replace(rig.target, copy=None)
     p = rig.preview(target=real)
     out = rig.confirm(p, target=real)
     assert code_of(out) == ErrorCode.UNPROMOTED_MUTATOR_ON_REAL_LEDGER
     assert details_of(out) == UnpromotedDetails(mutator=MUTATOR)
     assert rig.saves() == 0
-    assert not writes.PROMOTED
+
+
+@pytest.mark.inv("INV-13")
+@pytest.mark.inv("INV-01")
+def test_s0281_exactly_txn_add_and_data_undo_are_promoted() -> None:
+    """S0281 (W2e, BL-0454; ADR-0014 as amended on 2026-12-03; owner, 2026-12-09: "Promote (Recommended)"): the owner
+    promoted `txn.add` and `data.undo` for real ledgers, and nothing else. Each is the product's own mutator id, the
+    one its plans carry as `mutator` (the engine's producers by the same ids: `test_writes_end_to_end.py`,
+    `test_the_shipped_engine_has_no_producer`). Must not pass: a third id, one missing, or a misspelled id the guard
+    would never match (a promotion that promotes nothing)."""
+    promoted = writes.PROMOTED
+    assert promoted == frozenset({"txn.add", "data.undo"})
+    assert promoted == frozenset({add.MUTATOR, undo.MUTATOR})
 
 
 def test_the_guard_comes_before_the_acknowledgements(rig: Rig) -> None:

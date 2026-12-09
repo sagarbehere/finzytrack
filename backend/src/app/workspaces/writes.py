@@ -25,8 +25,9 @@ BL-0106). No route calls them yet: each mutator's slice adds its `…:preview` r
    **The engine trusts the sidecar here** (S0161, M1b security red team F2): a save with no confinement (`confine`
    null) creates a file the plan names at `pre` null at any absolute path the fingerprint has absent or does not
    list (`save._check`); only a plan this app's preview made, whose files the engine's own `prepare` named, ever
-   reaches it. Before a mutator is
-   promoted, the engine refuses such a create outside the root's folder, or this trust is stated (ADR-0014; BL-0001).
+   reaches it. That trust is stated for the promoted mutators (S0281, BL-0001): a preview plan never creates a file
+   (each file's `pre` is a SHA-256, refused otherwise by the protocol's decoder); the engine's refusal of an
+   unconfined create outside the root's folder comes before the first mutator whose plan creates one.
 6. Until a mutator is promoted, its plans are confirmed only on test copies: `promotion_refusal`
    (`UNPROMOTED_MUTATOR_ON_REAL_LEDGER`), refusing by default.
 7. "Saved" only once the save is durable, and "unchanged" only after a re-hash: the save's own (S0063).
@@ -38,18 +39,20 @@ nothing; an exception in a step is not caught here (the edge answers `INTERNAL`,
 nothing; one inside the job before the save ends it `INTERNAL` (the scheduler's rule): each step fails closed (INV-22).
 
 **The promotion guard** (ADR-0014). `PROMOTED` names the mutators the owner has cleared for real ledgers; it is code,
-changed only with the owner's signed clearance page (ADR-0045), never a setting or a request field: empty today. An
-unpromoted mutator's plan is confirmed only when the workspace carries a test-copy mark (`WriteTarget.copy`) and every
-file the plan writes, resolved through links as the save resolves them (ADR-0008 step 5: a linked file is written at
-its real path), lies inside the copy's folder as the mark recorded it. The sidecar never resolves that folder: the
-mark holds its real path and identity, taken when the copy was made (S0117 round 2).
+changed only with the owner's one-line approval quoted in the slice journal (ADR-0014 as amended on 2026-12-03), never a
+setting or a request field: `txn.add` and `data.undo` since S0281. An unpromoted mutator's plan is confirmed only when
+the workspace carries a test-copy mark (`WriteTarget.copy`) and every file the plan writes, resolved through links as
+the save resolves them (ADR-0008 step 5: a linked file is written at its real path), lies inside the copy's folder as
+the mark recorded it. The sidecar never resolves that folder: the mark holds its real path and identity, taken when the
+copy was made (S0117 round 2).
 **No workspace carries the mark yet:** the manifest's
 format 1 has no such field (an unknown field written by hand is ignored, EP-14), and the mark comes with the test copy
-(CAP-WS-TEST-COPY, M3), so no product code builds a `WriteTarget` with one, and every confirm on a real workspace is
-refused. The target is built by the sidecar from its own state (the open workspace's container, M2), never from a
-request. ADR-0014's second half, "and not in the file set of any non-copy workspace", needs the registry and the mark:
-TODO(BL-0267). **The engine checks it when it writes** (S0117 rounds 1 and 2; owner, 2026-11-14: "Go with (2), fix it
-now", then "3", `design/inbox/answered/20261114-test-copy-folder-identity.md`): the guard looks when the confirm is
+(CAP-WS-TEST-COPY, M3), so no product code builds a `WriteTarget` with one, and every confirm of an unpromoted
+mutator on a real workspace is refused. The target is built by the sidecar from its own state (the open workspace's
+container, M2), never from a request. ADR-0014's second half, "and not in the file set of any non-copy workspace",
+needs the registry and the mark: TODO(BL-0267). **The engine checks it when it writes** (S0117 rounds 1 and 2;
+owner, 2026-11-14: "Go with (2), fix it now", then "3", `design/inbox/answered/20261114-test-copy-folder-identity.md`):
+the guard looks when the confirm is
 asked and the save runs later, so the save request carries the mark as recorded (`confinement`, one value, never
 resolved here), and the engine's writer, after the gate and before its first write, opens the folder at the recorded
 path (a link in it or above it refuses), checks the recorded identity (drive, file system, creation time: another
@@ -114,8 +117,9 @@ from app.platform.windows_paths import ordinal_upper
 from app.workspaces.open_record import OpenedLedger
 from app.workspaces.records import keeps_list
 
-PROMOTED: Final[frozenset[str]] = frozenset()
-"""The mutators promoted for real ledgers (ADR-0014), by intent-table id: none yet."""
+PROMOTED: Final[frozenset[str]] = frozenset({"txn.add", "data.undo"})
+"""The mutators promoted for real ledgers (ADR-0014), by intent-table id: `txn.add` and `data.undo`, on the owner's
+one line (2026-12-09: "Promote (Recommended)"; S0281, shared-layer §8 W2e)."""
 
 ENCRYPTED_SUFFIXES: Final = (".gpg", ".asc")
 """ADR-0059 (the engine's `overlay.ENCRYPTED_SUFFIXES`, any case): never written."""

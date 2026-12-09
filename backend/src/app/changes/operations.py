@@ -10,11 +10,11 @@
   BL-0411; D9, ADR-0018), null when the sidecar was started without `--ui-origin`. An AI caller's apply waits at most
   `MCP_WAIT` (25 s) for its save, then answers the status of that moment (`queued` or `pending`) and the save goes on
   (`app.workspaces.applies`; reachable once U2-11 lifts the refusal below).
-  An agent or the assistant is refused `AGENT_APPLY_NOT_YET` by the dispatcher before it runs (T2: until S-W2 and
-  S-U2), and no workspace is a test copy before M3, so every product apply is `UNPROMOTED_MUTATOR_ON_REAL_LEDGER`
-  until S-W2's promotion (ADR-0014 as amended). An undo's plan (`changes.propose_undo`) is applied the same way and
-  recorded with `undoes`, the change it undoes, from the plan's binding (S0276, W2d, BL-0453): W2a's rule then reads
-  that change undone, and the undo is never undone (INV-13).
+  An agent or the assistant is refused `AGENT_APPLY_NOT_YET` by the dispatcher before it runs (T2: until U2-11).
+  `txn.add` and `data.undo` are promoted since S0281 (W2e; ADR-0014 as amended), so the window's apply saves on a
+  real ledger; a plan of any other mutator is `UNPROMOTED_MUTATOR_ON_REAL_LEDGER` there. An undo's plan
+  (`changes.propose_undo`) is applied the same way and recorded with `undoes`, the change it undoes, from the plan's
+  binding (S0276, W2d, BL-0453): W2a's rule then reads that change undone, and the undo is never undone (INV-13).
 - **`changes.get {change_id}`** (a query, offered to agents): the change's status (`queued`, `pending`, `applied`,
   `not_applied`, `unknown`; the rule is `app.workspaces.applies`'), or `CHANGE_NOT_FOUND` for an id this session did
   not issue here that this workspace's trail has no record of (S0238 round 1), the registry code that said "not
