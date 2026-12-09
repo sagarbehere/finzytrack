@@ -20,6 +20,8 @@ from pathlib import Path
 from typing import Any
 
 import pytest
+from hypothesis import given, settings
+from hypothesis import strategies as st
 
 from app.platform.adapters.app_folder import AppFolder
 from app.platform.adapters.trail_files import FileCalls, TrailFiles, marker_name, outcome_name, pending_name
@@ -56,6 +58,32 @@ def policy(changes: int = 1000, size: int = 10**9) -> TrailPolicy:
 
 
 # -- the choice (pure) ------------------------------------------------------------------------------------------------
+
+
+@settings(max_examples=300, deadline=None)
+@given(
+    sizes=st.lists(st.integers(min_value=1, max_value=50), min_size=2, max_size=30),
+    pairs=st.lists(st.tuples(st.integers(0, 29), st.integers(1, 29)), max_size=10),
+    changes=st.integers(min_value=1, max_value=30),
+    limit=st.integers(min_value=1, max_value=600),
+    ours_from=st.integers(0, 30),
+)
+def test_an_undos_record_is_never_trimmed_while_the_change_it_undoes_is_kept(
+    sizes: list[int], pairs: list[tuple[int, int]], changes: int, limit: int, ours_from: int
+) -> None:
+    """@regression-guard (it holds on the base; S0276's policy 5 rests on it): an undo is always placed after the
+    change it undoes, and the trim keeps the newest run, so an undo's record is never deleted while its change's is
+    kept, this session's changes being the newest (the other way round is policy 5 (a), accepted: the undo's row then
+    says only "Undo 1 change.")."""
+    n = len(sizes)
+    facts = [fact(i, size=sizes[i], tag="s1-job" if i >= ours_from else "s0-job") for i in range(n)]
+    gone = trimmed(facts, policy(changes, limit), SESSION)
+    assert gone is not None
+    deleted = set(gone)
+    for c, after in pairs:
+        u = c + after
+        if c < n and u < n and cid(u) in deleted:
+            assert cid(c) in deleted
 
 
 def test_the_defaults_are_the_owners_1000_changes_and_256_mb() -> None:

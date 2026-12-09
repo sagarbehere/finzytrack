@@ -1,9 +1,10 @@
-"""`changes.propose_undo` end to end: the composition root's container, the real engine's `data.undo`, a demo copy
-marked as a test copy (S0267, S-W2 part W2c, BL-0452; shared-layer §3.3; ADR-0014 as amended, ADR-0074; INV-13,
-INV-01).
+"""`changes.propose_undo` and its apply end to end: the composition root's container, the real engine's `data.undo`, a
+demo copy marked as a test copy (S0267, S-W2 part W2c, BL-0452; S0276, W2d, BL-0453; shared-layer §3.3; ADR-0014 as
+amended, ADR-0074; INV-13, INV-01).
 
-Changes are applied through `transactions.add` and `changes.apply`; the changes this build cannot make yet (an edit of
-an entry, an undo with its `undoes`, a deletion: M4 and W2d) are written by the test as Finzytrack would: the file's
+Changes are applied through `transactions.add` and `changes.apply`, undos through `changes.propose_undo` and
+`changes.apply` (S0276); the changes this build cannot make yet (an edit of an entry, a deletion: M4) are written by
+the test as Finzytrack would: the file's
 new bytes and the change's records in the trail, with the real hashes and splices. Then `workspace.version` rebuilds
 the mirror (the focus check), and the undo is proposed. The engine refuses `changed_outside` for any break of the
 hash chain, so a plan here also proves W2c sent every later record, in order (S0262 round 2, V2-1).
@@ -112,12 +113,23 @@ class Ws:
             self.propose(change_id)
         return e.value.code, e.value.details
 
+    def undo(self, plan: Any) -> str:
+        """`changes.apply` naming the undo's plan (S0276): saved; the undo's change id, once its rebuild is in."""
+        args = {"plan_id": plan.plan_id, "preview_hash": plan.preview_hash}
+        applied = call(self.copy, "changes.apply", self.key, args).envelope.data
+        assert applied.status == "applied"
+        call(self.copy, "workspace.version", self.key, {})  # waits for the save's rebuild
+        return applied.change_id
+
     def apply_refused(self, plan: Any) -> str:
-        """`changes.apply` naming the undo's plan: refused until W2d records `undoes` (S0267 round 1, V1); its code."""
+        """`changes.apply` naming the undo's plan, refused: its code."""
         args = {"plan_id": plan.plan_id, "preview_hash": plan.preview_hash}
         with pytest.raises(DomainError) as e:
             call(self.copy, "changes.apply", self.key, args)
         return e.value.code
+
+    def get(self, change_id: str) -> Any:
+        return call(self.copy, "changes.get", self.key, {"change_id": change_id}).envelope.data
 
     def records(self) -> list[str]:
         return sorted(p.name for p in self.activity.iterdir())
@@ -148,17 +160,27 @@ def test_undoing_a_dinner_with_a_later_lunch_after_it_removes_exactly_the_dinner
     assert any("Dinner" in ln for ln in removed)
     assert not any("Lunch" in ln for ln in removed)
     assert [ln for ln in added.splitlines() if ln.strip()] == [ln.rstrip("\r") for ln in removed if ln.strip()]
-    # S0267 round 1, V1: applying it is refused until W2d records `undoes` (BL-0453 saves it again and checks that
-    # exactly the dinner's bytes go)
-    assert ws.apply_refused(plan) == ErrorCode.UNDO_APPLY_NOT_YET
-    assert ledger_bytes(ws.folder) == after
-    assert second  # the lunch stays
+    # S0276 (W2d): the undo saved; exactly the dinner's bytes go, the lunch stays, every other file is untouched
+    u = ws.undo(plan)
+    now = ledger_bytes(ws.folder)
+    assert now[path] == with_dinner[: len(before[path])] + after[path][len(with_dinner) :]
+    assert {p: b for p, b in now.items() if p != path} == {p: b for p, b in after.items() if p != path}
+    assert second
+    # recorded as an undo of the dinner: the dinner reads undone by it, and the undo itself is never undone (INV-13)
+    got = ws.get(first)
+    assert (got.status, got.undone, got.undone_by, got.undo_refused) == ("applied", True, u, "undone")
+    mine = ws.get(u)
+    assert (mine.status, mine.change.undoes, mine.undone, mine.undo_refused) == ("applied", [first], False, "an_undo")
+    assert ws.refused(u) == (ErrorCode.CHANGE_IS_AN_UNDO, None)
+    code, details = ws.refused(first)
+    assert (code, details.undone_by) == (ErrorCode.CHANGE_ALREADY_UNDONE, u)
+    assert ledger_bytes(ws.folder) == now
 
 
 def test_bl0452_a_later_edit_of_its_entry_refuses_then_once_undone_the_d8_loop_completes(ws: Ws) -> None:
     """D edits C's entry: undoing C is "undo D first"; after D is undone (U(D)) next to it, undoing C is planned and
-    its plan removes exactly C's text (BL-0452's must-pass; S0261 V1's D8 loop). Saving it back to the bytes before C
-    is W2d's test (BL-0453): until then the apply is refused (S0267 round 1, V1)."""
+    its plan removes exactly C's text (BL-0452's must-pass; S0261 V1's D8 loop); saved, the file is back to its bytes
+    before C (S0276, BL-0453)."""
     before = ledger_bytes(ws.folder)
     c, path = ws.apply("Dinner")
     text = Path(path).read_bytes().decode()
@@ -173,8 +195,9 @@ def test_bl0452_a_later_edit_of_its_entry_refuses_then_once_undone_the_d8_loop_c
     added_back = "".join(ln[1:] + "\n" for h in plan.diff[0].hunks for ln in h.split("\n") if ln.startswith("+"))
     assert added_back == ""
     assert removed.strip() == now[path].decode()[len(before[path].decode()) :].strip()  # exactly C's text
-    assert ws.apply_refused(plan) == ErrorCode.UNDO_APPLY_NOT_YET
-    assert ledger_bytes(ws.folder) == now
+    u = ws.undo(plan)
+    assert ledger_bytes(ws.folder) == before
+    assert ws.refused(u) == (ErrorCode.CHANGE_IS_AN_UNDO, None)
 
 
 def test_policy6_a_later_edit_undone_with_another_change_between_is_the_honest_refusal(ws: Ws) -> None:
@@ -239,22 +262,38 @@ def _later(*ids: str) -> Any:
     return ChangeTouchedLaterDetails(ids)
 
 
-@pytest.mark.error_code("UNDO_APPLY_NOT_YET")
-def test_an_undo_plan_applied_before_w2d_is_refused_and_records_nothing(ws: Ws) -> None:
-    """S0267 round 1, V1 (the verifier's repro): an undo applied through `changes.apply` would be recorded with no
-    `undoes`, so W2a would never call C undone and the undo itself could be undone (a redo; INV-13, ADR-0073's
-    amendment). Until W2d records `undoes` (BL-0453), the apply is refused before any record or write; C stays
-    undoable, and nothing in the trail or the ledger moved."""
+@pytest.mark.cap("CAP-DATA-UNDO")
+def test_the_d8_loop_two_changes_undone_newest_first_are_back_to_the_bytes_before_them(ws: Ws) -> None:
+    """S0276 (BL-0453; D8): C then D added; D undone, then C undone, each through `changes.propose_undo` and
+    `changes.apply`: the ledger is byte for byte what it was before C; neither undo can be undone."""
+    before = ledger_bytes(ws.folder)
     c, _ = ws.apply("Dinner")
-    with_dinner = ledger_bytes(ws.folder)
-    records = ws.records()
-    plan = ws.propose(c)
-    assert ws.apply_refused(plan) == ErrorCode.UNDO_APPLY_NOT_YET
-    assert ws.apply_refused(plan) == ErrorCode.UNDO_APPLY_NOT_YET  # a repeat too: nothing was claimed
-    assert (ledger_bytes(ws.folder), ws.records()) == (with_dinner, records)
+    d, _ = ws.apply("Lunch")
+    ud = ws.undo(ws.propose(d))
+    uc = ws.undo(ws.propose(c))
+    assert ledger_bytes(ws.folder) == before
+    for u in (ud, uc):
+        assert ws.refused(u) == (ErrorCode.CHANGE_IS_AN_UNDO, None)
+    assert [ws.get(i).undone_by for i in (c, d)] == [uc, ud]
+
+
+def test_policy2_two_undo_plans_of_one_change_the_second_is_refused_and_the_bytes_are_the_firsts(ws: Ws) -> None:
+    """Policy 2 (a): two undo plans of C, both kept (the toast's and Activity's); the first applied; the second is
+    refused by the save's own check (the generation moved, or the gate found the file changed), recorded `not_applied`
+    or never recorded; the file holds the first undo's bytes exactly, and C is undone by the first. Never a double
+    undo."""
+    before = ledger_bytes(ws.folder)
+    c, _ = ws.apply("Dinner")
+    first, second = ws.propose(c), ws.propose(c)
+    u = ws.undo(first)
+    assert ledger_bytes(ws.folder) == before
+    code = ws.apply_refused(second)
+    assert code in (ErrorCode.PREVIEW_STALE, ErrorCode.LEDGER_EXTERNALLY_CHANGED, ErrorCode.WORKSPACE_NOT_READY)
+    assert ledger_bytes(ws.folder) == before
+    assert ws.get(c).undone_by == u
     rows = call(ws.copy, "changes.list", ws.key, {}).envelope.data.items
-    assert [r.change.change_id for r in rows if r.change] == [c]
-    assert ws.propose(c).undoing.change_id == c  # still undoable: never recorded undone by a plain change
+    statuses = sorted(r.change.status for r in rows if r.change and r.change.change_id not in (c, u))
+    assert statuses in ([], ["not_applied"])
 
 
 def test_a_later_save_between_the_scan_and_the_preview_is_never_planned(

@@ -80,7 +80,8 @@ the set-aside never moves it (`trail.damaged`).
 
 **The record written** (S0256): format 2, with the plan's hunks per file (`diff.hunks`), the new errors saved anyway
 with their texts (`WritePlan.new_errors`), the accounts' kinds the propose read (`WritePlan.account_kinds`), the
-entries as added and no undo (S-W2 names them); a hunk that cannot be made raises before the record, so the apply is
+entries as the plan lists them and, for an undo's plan, the change it undoes (`undoes`, from the plan's binding:
+S0276, W2d); a hunk that cannot be made raises before the record, so the apply is
 `TRAIL_UNAVAILABLE` and nothing is saved.
 
 **The way out** (`WorkspaceApplies.set_aside`, `changes.set_aside_damaged`; S0240 round 3; round 4, the owner's
@@ -287,11 +288,14 @@ class UndoScan:
     read): every change as the list reads it (`listed`), and the recorded files with their splices (`files`, by change
     id) of the change asked for (all its files) and of every change after it in the trail's order that names one of
     `paths` (only those files). `paths` are the files the change's record named when it was first read, to choose what
-    to keep; the operation checks the scan's record names the same (records are written once)."""
+    to keep; the operation checks the scan's record names the same (records are written once). `unrecorded`: a save of
+    the workspace that was queued, or started with no pending record, when the read began (`ChangeMemory.unrecorded`;
+    T9, S0276), else None."""
 
     listed: tuple[Listed, ...]
     files: dict[str, tuple[RecordedFile, ...]]
     paths: frozenset[str]
+    unrecorded: str | None = None
 
 
 def summary_of(r: PendingRecord, entry: str | None = None) -> Summary:
@@ -449,6 +453,19 @@ class ChangeMemory:
             del self._flights[(workspace, change_id)]
             return True
 
+    def unrecorded(self, workspace: str) -> str | None:
+        """The oldest change of the workspace queued, or started with no pending record yet (T9, S0276; policy 1
+        (a)): a save the trail's scan cannot see, which may be an undo. None when there is none. A change reads
+        `started` until its record is written (`recorded` comes after `write_pending`), so a scan begun after this
+        read sees the record of every change in flight at this read that it did not name (it was `pending` or ended,
+        its record there or never written). A save queued after this read is not named; a plan made beside it is
+        refused by the save's own check (the published generation, the gate's fingerprint; policy 2 (a))."""
+        with self._lock:
+            return next(
+                (c for (w, c), f in self._flights.items() if w == workspace and f.phase in ("queued", "started")),
+                None,
+            )
+
     def get(self, workspace: str, change_id: str) -> tuple[Phase, Settled | None, str | None] | None:
         with self._lock:
             f = self._flights.get((workspace, change_id))
@@ -595,8 +612,11 @@ class WorkspaceApplies:
         """`changes.propose_undo`'s read (`UndoScan`): the list's scan, failing closed as the list does
         (`TRAIL_UNREADABLE`, `TRAIL_RECORDS_DAMAGED`), keeping beside each change the files an undo of `change_id`
         needs. The change's own record is read first for its files and place, so only the records after it that name
-        its files are held (bounded by the trail's bound). Blocking file reads: a worker thread."""
+        its files are held (bounded by the trail's bound). This session's memory is asked first which save of the
+        workspace has no record yet (T9, S0276: read before the scan, so a record written meanwhile is never missed
+        by both). Blocking file reads: a worker thread."""
         memory = self.memory
+        unrecorded = memory.unrecorded(key)
         first = self.trail.read(key, change_id).pending
         own = first if isinstance(first, PendingRecord) else None
         paths: frozenset[str] = frozenset() if own is None else frozenset(f.path for f in own.files)
@@ -620,7 +640,7 @@ class WorkspaceApplies:
             return error(ErrorCode.TRAIL_RECORDS_DAMAGED)
         rows = tuple((row, files) for row, files in scanned if isinstance(row, Listed))
         kept = {row.change_id: files for row, files in rows if files}
-        return UndoScan(tuple(row for row, _ in rows), kept, paths)
+        return UndoScan(tuple(row for row, _ in rows), kept, paths, unrecorded)
 
     def set_aside(self, key: str) -> int | DomainError:
         """`changes.set_aside_damaged`: move the damaged records out of the trail (the module's docstring) and answer

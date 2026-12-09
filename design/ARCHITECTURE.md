@@ -282,7 +282,8 @@ backend/src/app/
                  `activity.py` (order, filters, outside rows from the sha chains, keyset pages; S0251: the net
                  effect's order and the trail's client names); `undone.py` (S0261), the one "undone" rule the
                  list, `changes.get` and `propose_undo` share; `undo.py` (S0267), `changes.propose_undo`, with
-                 `undo_request.py`, the pure builder of the engine's `data.undo` request
+                 `undo_request.py`, the pure builder of the engine's `data.undo` request; an undo's plan is applied
+                 by `changes.apply` and recorded with `undoes` (S0276)
   importing/     SLICE. Import pipeline (ADR-0027): read -> adapt -> normalize -> resolve -> reconcile -> match ->
                  suggest; Draft sessions; matcher (bank and holdings reconciliation); categorizer;
                  RuleStore; commit via contract inserts. Adapter registry = importers + statement parsers

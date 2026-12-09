@@ -6,13 +6,14 @@ because of the list"); over it there is no list, never a cut one."""
 from __future__ import annotations
 
 import dataclasses
+import json
 from datetime import UTC, datetime
 
 import pytest
 
 from app.platform.engine import PreviewDelta, PreviewEntry, PreviewError, PreviewOld, PreviewPosting, PreviewSplice
 from app.platform.plans import Binding, PlanCaller, PlanId, PlannedFile, WritePlan, new_plan
-from app.platform.trail import MAX_RECORD_BYTES, MAX_SEQ, encode_pending
+from app.platform.trail import MAX_RECORD_BYTES, MAX_SEQ, PendingRecord, encode_pending
 from app.workspaces import records
 
 pytestmark = [pytest.mark.inv("INV-22"), pytest.mark.inv("INV-32")]
@@ -137,3 +138,60 @@ def test_a_plan_whose_splices_make_no_hunks_keeps_no_list() -> None:
         records.measured(broken, "lin-1")
     assert not records.keeps_list(broken, "lin-1")
     assert records.keeps_list(p, "lin-1")
+
+
+# -- S0276 (S-W2 part W2d, BL-0453): an undo's record names the change it undoes ---------------------------------------
+
+UNDONE = "0193a8f0-1234-7abc-8def-0123456789aa"
+
+
+def undo_plan(p: WritePlan, undoes: tuple[str, ...] = (UNDONE,)) -> WritePlan:
+    """`p` as an undo's plan: its binding names `undoes` (as `changes.propose_undo` binds it)."""
+    binding = dataclasses.replace(p.binding, op="changes.propose_undo@1", summary="Undo 1 change.", undoes=undoes)
+    return dataclasses.replace(p, mutator="data.undo", binding=binding)
+
+
+def written(p: WritePlan) -> PendingRecord:
+    return records.pending_record(
+        p,
+        change_id=CID,
+        workspace=p.workspace,
+        lineage="lin-1",
+        applier=p.binding.proposer,
+        acknowledged=frozenset(p.new_error_keys),
+        at=T0,
+        journal_tag="",
+        seq=1,
+    )
+
+
+def test_an_undos_record_names_exactly_the_change_its_plans_binding_undoes() -> None:
+    """BL-0453 (S0268 round 2, L2): the apply records `undoes` from the plan's binding, which the preview hash binds.
+    Must not pass: an undo recorded with `undoes: []` (W2a would read it as a plain change, and it could be undone);
+    a plain change recorded with `undoes`."""
+    plain = plan((entry("lunch"),))
+    assert written(undo_plan(plain)).undoes == (UNDONE,)
+    assert written(undo_plan(plain, ("x", "y"))).undoes == ("x", "y")  # whatever the binding names, never more
+    assert written(plain).undoes == ()
+    assert json.loads(encode_pending(written(undo_plan(plain))))["undoes"] == [UNDONE]
+
+
+def test_the_measure_counts_the_undoes_the_apply_writes() -> None:
+    """The propose's measure and the apply's record are one record (S0268 round 1, F5): an undo's measure counts its
+    `undoes`. Must not pass: the measure written without `undoes` while the apply writes it."""
+    plain = plan((entry("lunch"),))
+    undo = undo_plan(plain)
+    assert records.measured(undo, "lin-1") > records.measured(dataclasses.replace(undo, binding=plain.binding), "lin-1")
+    measured_record = records.pending_record(
+        undo,
+        change_id="00000000-0000-7000-8000-000000000000",
+        workspace=undo.workspace,
+        lineage="lin-1",
+        applier=undo.binding.proposer,
+        acknowledged=frozenset(undo.new_error_keys),
+        at=undo.made_at,
+        journal_tag="",
+        seq=MAX_SEQ - 1,
+    )
+    assert records.measured(undo, "lin-1") == len(encode_pending(measured_record))
+    assert measured_record.undoes == (UNDONE,)

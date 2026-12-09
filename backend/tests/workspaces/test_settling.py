@@ -20,6 +20,7 @@ from typing import Any, cast, override
 
 import pytest
 
+from app.changes.undone import Undone, undone_of
 from app.platform.clock import FrozenClock
 from app.platform.engine import EngineFailure, EngineRefusal, OutcomeFacts, RecordSeen
 from app.platform.engine_jobs.opening import Opened, submit_open
@@ -37,9 +38,11 @@ from app.platform.trail import (
     TrailUnavailableError,
     Unreadable,
 )
-from app.workspaces.applies import ChangeMemory, settled_of
+from app.workspaces.applies import ChangeMemory, Listed, listed_of, settled_of
+from app.workspaces.records import pending_record
 from app.workspaces.settling import SettleFacts, TrailSettler, journal_settles, settle_facts, unsettled
 from tests.platform.test_trail import pending
+from tests.workspaces.test_records import plan, undo_plan
 
 pytestmark = [pytest.mark.inv("INV-22"), pytest.mark.inv("INV-13")]
 
@@ -307,6 +310,46 @@ def test_several_changes_are_each_asked_in_their_order(rig: Rig) -> None:
     assert [p["job"] for _, p in ctx.calls] == ["j1", "j2"]
     assert rig.outcome(1) == ("not_applied", ErrorCode.CHANGE_NOT_SAVED)
     assert rig.outcome(2) == ("applied", None)
+
+
+@pytest.mark.parametrize(
+    ("record", "after"),
+    [
+        ("closed", Undone(True, cid(2), "undone")),
+        ("resolved", Undone(False, None, None)),
+        ("open", Undone(None, cid(2), "cannot_tell")),
+    ],
+)
+def test_policy3_an_undo_cut_off_is_settled_by_its_journal_entry_and_so_is_its_change(
+    rig: Rig, record: str, after: Undone
+) -> None:
+    """S0276, policy 3 (a): an undo U of C cut off after its pending record (written by the apply's own builder, so
+    it names C) reads C "cannot tell" until the next open settles U from its save's journal entry: finished, C is
+    undone; undone by recovery, C may be undone again; an entry that cannot tell leaves C "cannot tell". Must not pass:
+    C read undone, or undoable, before U is settled."""
+    rig.trail.pending[cid(1)] = rec(1, 1)
+    rig.trail.outcomes[cid(1)] = OutcomeRecord(cid(1), CLOCK.now(), "applied", None)
+    undo = undo_plan(plan(None), (cid(1),))
+    rig.trail.pending[cid(2)] = pending_record(
+        undo,
+        change_id=cid(2),
+        workspace=KEY,
+        lineage="lin-1",
+        applier=undo.binding.proposer,
+        acknowledged=frozenset(),
+        at=CLOCK.now(),
+        journal_tag="s2-j2",
+        seq=2,
+    )
+
+    def rule() -> Undone:
+        rows = rig.trail.scan(KEY, lambda c: listed_of(c, rig.memory.get(KEY, c.change_id)))
+        assert not isinstance(rows, Unreadable)
+        return undone_of(r for r in rows if isinstance(r, Listed))[cid(1)]
+
+    assert rule() == Undone(None, cid(2), "cannot_tell")
+    rig.run(facts(record))
+    assert rule() == after
 
 
 # -- what is never asked or written -----------------------------------------------------------------------------------

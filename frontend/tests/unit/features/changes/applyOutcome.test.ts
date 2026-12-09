@@ -65,7 +65,6 @@ const EXPECTED: Record<string, 'not-saved' | 'stale' | 'unknown'> = {
   PREVIEW_STALE: 'stale',
   TRAIL_RECORD_UNREADABLE: 'not-saved', // refused before the pending record
   TRAIL_UNAVAILABLE: 'not-saved',
-  UNDO_APPLY_NOT_YET: 'not-saved', // the confirm's check of an undo's plan (S0267), before any claim or record
   UNPROMOTED_MUTATOR_ON_REAL_LEDGER: 'not-saved',
   VALIDATION_FAILED: 'not-saved',
   WORKSPACE_NOT_OPEN: 'not-saved', // the gate before the run, or a switch's quiesce of a job that never ran

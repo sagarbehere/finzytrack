@@ -30,10 +30,10 @@ BL-0106). No route calls them yet: each mutator's slice adds its `…:preview` r
 6. Until a mutator is promoted, its plans are confirmed only on test copies: `promotion_refusal`
    (`UNPROMOTED_MUTATOR_ON_REAL_LEDGER`), refusing by default.
 7. "Saved" only once the save is durable, and "unchanged" only after a re-hash: the save's own (S0063).
-8. An undo's plan (its binding names `undoes`) is refused `UNDO_APPLY_NOT_YET` until W2d records `undoes` in the
-   change's record (S0267 round 1, V1; BL-0453 lifts it): recorded without it, an undo would read as a plain change.
-The order at the confirm: the plan, its hash, its files, the guard, an undo's plan, then the acknowledgements, so the
-user is never asked to Save anyway a change that would be refused anyway. Every refusal before the save's job writes
+An undo's plan (its binding names `undoes`) goes through the same checks (S0276, W2d, BL-0453, lifted S0267's refusal
+of it): `changes.apply` records its `undoes` in the change's pending record (`app.workspaces.records`).
+The order at the confirm: the plan, its hash, its files, the guard, then the acknowledgements, so the user is never
+asked to Save anyway a change that would be refused anyway. Every refusal before the save's job writes
 nothing; an exception in a step is not caught here (the edge answers `INTERNAL`, ARCHITECTURE §6.3) and queues
 nothing; one inside the job before the save ends it `INTERNAL` (the scheduler's rule): each step fails closed (INV-22).
 
@@ -490,10 +490,6 @@ def confirm_checks(
         problem = promotion_refusal(plan, target)
     if problem is not None:
         return NotDone(problem)
-    if plan.binding.undoes:
-        # S0267 round 1, V1 (INV-13: an undo is never undone): no path records `undoes` until W2d (BL-0453), so an
-        # undo's plan is refused here, before any claim, record or save, and before acknowledgements are asked for
-        return _refused(ErrorCode.UNDO_APPLY_NOT_YET)
     listed = tuple(dict.fromkeys(plan.new_error_keys))
     if acknowledged and not listed:
         return _refused(ErrorCode.ACK_UNEXPECTED)

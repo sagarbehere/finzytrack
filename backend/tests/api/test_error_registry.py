@@ -175,7 +175,6 @@ def test_the_codes_of_architecture_6_1_this_slice_raises_have_their_classes() ->
         "CHANGE_TOUCHED_LATER_UNDONE": ErrorClass.CONFLICT,
         "CHANGE_CHANGED_OUTSIDE": ErrorClass.CONFLICT,
         "UNDO_ORDER_UNKNOWN": ErrorClass.CONFLICT,
-        "UNDO_APPLY_NOT_YET": ErrorClass.FORBIDDEN,  # S0267 round 1: an undo's plan, until W2d records `undoes`
         "BUSY": ErrorClass.UNAVAILABLE,
         "INTERNAL": ErrorClass.INTERNAL,
     }

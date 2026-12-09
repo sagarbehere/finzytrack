@@ -12,8 +12,9 @@
   (`app.workspaces.applies`; reachable once U2-11 lifts the refusal below).
   An agent or the assistant is refused `AGENT_APPLY_NOT_YET` by the dispatcher before it runs (T2: until S-W2 and
   S-U2), and no workspace is a test copy before M3, so every product apply is `UNPROMOTED_MUTATOR_ON_REAL_LEDGER`
-  until S-W2's promotion (ADR-0014 as amended). An undo's plan (`changes.propose_undo`) is refused
-  `UNDO_APPLY_NOT_YET` before any record until W2d records `undoes` (S0267 round 1; BL-0453 lifts it).
+  until S-W2's promotion (ADR-0014 as amended). An undo's plan (`changes.propose_undo`) is applied the same way and
+  recorded with `undoes`, the change it undoes, from the plan's binding (S0276, W2d, BL-0453): W2a's rule then reads
+  that change undone, and the undo is never undone (INV-13).
 - **`changes.get {change_id}`** (a query, offered to agents): the change's status (`queued`, `pending`, `applied`,
   `not_applied`, `unknown`; the rule is `app.workspaces.applies`'), or `CHANGE_NOT_FOUND` for an id this session did
   not issue here that this workspace's trail has no record of (S0238 round 1), the registry code that said "not
@@ -877,7 +878,6 @@ APPLY: Final[Op[Any, Any]] = Op(
         ErrorCode.ACK_UNEXPECTED,
         ErrorCode.UNPROMOTED_MUTATOR_ON_REAL_LEDGER,
         ErrorCode.AGENT_APPLY_NOT_YET,
-        ErrorCode.UNDO_APPLY_NOT_YET,
         ErrorCode.ENCRYPTED_FILE_NOT_EDITABLE,
         ErrorCode.WRITE_REFUSED_CHECK_FAILED,
         ErrorCode.LEDGER_EXTERNALLY_CHANGED,
