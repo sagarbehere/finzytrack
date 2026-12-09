@@ -119,7 +119,7 @@
 | F4 | Low | d | ARCHITECTURE.md's harness rules did not name the exception (INV-19). Updated. |
 
 ## Retro
-- Build 25 min, fix 0 min (before review), verifier rounds pending, findings pending. Cheaper gate: at the second
-  sighting (S0257) the fix could have gone to the harness rule, where the product's policy lives, rather than into one
-  test's waits; a third CI sighting cost a slice. Process checks: privacy scan 0 catch / 1 false positive (a CI run
-  number read as an account number; the number was dropped).
+- Build 25 min, fix 15 min, 1 verifier round, findings 0H/1M/3L. Cheaper gate: at the second sighting (S0257)
+  the fix could have gone to the harness rule, where the product's policy lives, rather than into one test's waits;
+  and a cancel text taken from one OS (F1) should be checked against the CI OS's browser before it is pinned.
+  Process checks: privacy scan 0 catch / 1 false positive (a CI run number read as an account number).
