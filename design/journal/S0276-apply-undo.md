@@ -93,6 +93,7 @@ Nothing to decide (stated for completeness):
 - **Stated limit, made wider by T9** (agent): a save job that fails after it started but before it took its plan (a bug of ours, no known path; `applies.py`'s stated limits) stays `started` in memory, so every undo of that workspace answers `CHANGE_NOT_SETTLED` until the next start. Fails closed; recorded in shared-layer §3.3.
 - **CAP-DATA-UNDO is not edited** (agent): the capability map has no note column; the row stays `planned` until W2e promotes `data.undo`, and the as-built facts are in shared-layer §3.3.
 - **T9 is read at the propose, not at the apply** (agent, pending policy 2): the apply of a second plan is guarded by the save's own check (the plan's fingerprint and generation), which the racing-saves test pins.
+- **INV-13's "Enforced by" wording made exact, the rule unchanged** (agent, verifier Q2): it said a second undo "is never planned while a save of the workspace starts with no record yet"; it now says T9 refuses a plan while such a save is queued or starting when the propose reads, and a save that enters after that read is caught by the save's own check (policy 2), never written twice. INV-13 is the owner's: only the "Enforced by" line changed, not the rule's text.
 
 ## Hand-off (PROCESS.md §3 step 4; ADR-0057)
 (The verifier reads only the Brief, so this section does not steer its attacks; it is the implementer's own record.)
@@ -108,7 +109,19 @@ Nothing to decide (stated for completeness):
 - Population: none claimed beyond the error code's removal: `git grep UNDO_APPLY_NOT_YET` over `backend/src`, `contracts`, `frontend/src`, the tests: 0 after (19 files before, the journals and backlog keep it as history).
 
 ## Verifier
+- Data-safety red team run 1, head 98f6af90: PASS, no findings. Attacks: about 200 undos checked byte-exact, 41 crashes settled, racing applies 0 wrong. Notes, one line each: a plan made beside a save queued after T9's read is refused at the apply (the save's check, policy 2), never saved; `changes.get` reads C `undone: false` while its undo U is queued, true at that instant (U has no record yet), carried to U2-10 as Q1 below.
+- Round 1, head 98f6af90: PASS WITH FINDINGS, one Low and two questions. Attacks: real-engine races (two undo plans applied before the first's rebuild and at the same instant), T9 end to end, agents refused the apply, an agent's proposal applied by the window, undo then re-add then undo, a fuzz run, a mutant plan.
+
+| ID | Severity | Class | Disposition |
+|---|---|---|---|
+| F1 | Low | c | Policy 2 was pinned only through `PREVIEW_STALE` (the second apply after the first's rebuild), never through the save gate's fingerprint. Fixed: the verifier's test brought in as `test_propose_undo_real_engine.py::test_policy2_two_undo_plans_of_one_change_applied_at_once_save_once` (two plans applied at once from two threads, three rounds: one `applied`, the other `LEDGER_EXTERNALLY_CHANGED`, the bytes before C exact; 12 of 12 races so in four local runs). |
+| Q1 | question | e | While an undo of C is queued or starting, `changes.get`/`list` read C undoable, so an Undo button would be offered then refused `CHANGE_NOT_SETTLED`. Recorded as a U2-10 requirement in S-U2 B.2 item 7 (As built, S0276): the window hides or disables Undo for C while any undo of C is in flight. |
+| Q2 | question | d | INV-13's "Enforced by" text claimed more than T9 does. Reworded (Decisions above); the rule itself unchanged. |
+
+- No product code changed after round 1, so no fresh round (review budget, PROCESS.md §3).
+- First sighting here, a fault by IMP-0095: `frontend/tests/unit/app/activityAlerts.test.ts` "Q1b" failed in this slice's full run at the hand-off (its first sighting was S0269); a separate slice fixes it on lane/shared-fe.
 
 ## Golden changes
+- None.
 
 ## Retro

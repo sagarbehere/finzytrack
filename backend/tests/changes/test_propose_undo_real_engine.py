@@ -14,6 +14,7 @@ from __future__ import annotations
 
 import hashlib
 import json
+import threading
 from collections.abc import Iterator
 from datetime import UTC, datetime
 from pathlib import Path
@@ -294,6 +295,44 @@ def test_policy2_two_undo_plans_of_one_change_the_second_is_refused_and_the_byte
     rows = call(ws.copy, "changes.list", ws.key, {}).envelope.data.items
     statuses = sorted(r.change.status for r in rows if r.change and r.change.change_id not in (c, u))
     assert statuses in ([], ["not_applied"])
+
+
+def _at_once(ws: Ws, *plans: Any) -> list[str]:
+    """`changes.apply` of each plan, each from its own thread, released together: each one's status or refusal code."""
+    results = [""] * len(plans)
+    go = threading.Barrier(len(plans))
+
+    def run(i: int) -> None:
+        args = {"plan_id": plans[i].plan_id, "preview_hash": plans[i].preview_hash}
+        go.wait()
+        try:
+            results[i] = str(call(ws.copy, "changes.apply", ws.key, args).envelope.data.status)
+        except DomainError as e:
+            results[i] = str(e.code)
+
+    threads = [threading.Thread(target=run, args=(i,)) for i in range(len(plans))]
+    for t in threads:
+        t.start()
+    for t in threads:
+        t.join()
+    return results
+
+
+def test_policy2_two_undo_plans_of_one_change_applied_at_once_save_once(ws: Ws) -> None:
+    """Policy 2 (a) through the save gate (S0276 round 1, F1, the verifier's test): two undo plans of C applied at the
+    same instant, from two threads, so the second's confirm checks pass before the first's save moves the generation.
+    Exactly one is saved; the other is refused by the gate's fingerprint (`LEDGER_EXTERNALLY_CHANGED`), never written
+    twice; the file holds the bytes before C exactly and C is undone. Three rounds, each a fresh C."""
+    before = ledger_bytes(ws.folder)
+    for _ in range(3):
+        c, _ = ws.apply("Dinner")
+        assert ledger_bytes(ws.folder) != before
+        results = _at_once(ws, ws.propose(c), ws.propose(c))
+        assert sorted(results) == sorted(["applied", ErrorCode.LEDGER_EXTERNALLY_CHANGED]), results
+        assert ledger_bytes(ws.folder) == before
+        call(ws.copy, "workspace.version", ws.key, {})  # waits for the save's rebuild
+        assert ws.get(c).undone is True
+        assert ws.refused(c)[0] == ErrorCode.CHANGE_ALREADY_UNDONE
 
 
 def test_a_later_save_between_the_scan_and_the_preview_is_never_planned(
