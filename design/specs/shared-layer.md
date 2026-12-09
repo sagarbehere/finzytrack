@@ -442,7 +442,7 @@ There is **one implementation**: `app.mcp`, framework-free and built on `mcp-typ
 ### 4.3 Files
 
 **By path, on desktop and loopback only.**
-- The path must be absolute and name a regular file, with no link followed out of its folder, at most 50 MB.
+- The path must be absolute and name a regular file, with no link followed out of its folder. **No size limit** (owner, 2026-12-09, on the Import design's T6-T8: "I'd rather not keep any such limits."; it replaces "at most 50 MB"): the file is read as a stream, and each step's cost is linear in its rows (`verticals/A-import.md`, B.2). A spreadsheet is refused by its expansion ratio, never by its size (T9).
 - The extension must be in the importers' list.
 - The file is read by the sidecar and **never echoed back raw**: only parsed fields or a reason are returned.
 - Its hash goes into the trail.
