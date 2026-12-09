@@ -27,19 +27,22 @@ never undone (owner, 2026-12-07: "Undo once, no redo (Recommended)"). In order, 
    changes in the trail's order, adjacent cancelling pairs left out file by file), on the pinned generation; an
    agent's or the assistant's propose takes the one AI preview slot first, else `BUSY` (as `transactions.add`). The
    engine's refusals are the preview job's (`app.platform.engine_jobs.preview.refusal_of`): `CHANGE_TOUCHED_LATER
-   {later}`, `CHANGE_CHANGED_OUTSIDE {path}`, `UNDO_ORDER_UNKNOWN {path}`, `bad_request` → `INTERNAL`. **Policy 6
-   (a)** (owner, 2026-12-08: "Honest refusal now (Cheapest, Recommended)"): when a change the engine names cannot
-   itself be undone (its `undo_refused` is set, or it is not in the scan), the answer is
-   `CHANGE_TOUCHED_LATER_UNDONE {later}` ("… and was undone since. Undo this change by hand."), so "undo it first"
-   never names a change that cannot be undone (BL-0467's dead end). A `later` naming a change the request did not
-   send is an engine answer that does not hold together: `INTERNAL` (round 1). "Undo it first." stays singular when
-   it names several changes: a registry text is one fixed string per code (the owner's text, S-U2 Part A).
+   {later}`, `CHANGE_CHANGED_OUTSIDE {path}`, `UNDO_ORDER_UNKNOWN {path}`, `bad_request` → `INTERNAL`. A `later`
+   naming a change the request did not send is an engine answer that does not hold together: `INTERNAL` (round 1),
+   checked first. **Policy 6 (a)** (owner, 2026-12-08: "Honest refusal now (Cheapest, Recommended)"): when a change
+   the engine names (so one the request sent, an applied change of the scan) cannot itself be undone (its
+   `undo_refused` is set), the answer is `CHANGE_TOUCHED_LATER_UNDONE {later}` ("… and was undone since. Undo this
+   change by hand."), so "undo it first" never names a change that cannot be undone (BL-0467's dead end). "Undo it
+   first." stays singular when it names several changes: a registry text is one fixed string per code (the owner's
+   text, S-U2 Part A).
 4. **The answer**: the `Proposal` fields (`app.ops.proposal.proposal_from`; the summary is Finzytrack's own words,
    "Undo 1 change.", no record text) and `undoing`, the change it undoes: its id, when it was saved, who proposed and
    applied it, and its summary (a record's text: untrusted). The plan's `Binding` holds `undoes` and those facts, so
    the preview hash binds them: a hash computed for another change's facts is `PREVIEW_STALE` at the apply.
-   `entries` is the engine's as it answers it (protocol v5: the transactions a plan adds; null for a plan that
-   removes, so null for an undo of an addition until S0268 lists every plan's entries, BL-0474).
+   `entries` is the engine's list with each entry's `change` (protocol v6, S0268; BL-0474): the transaction the undo
+   takes out is `removed` (as the ledger booked it), the one it puts back `added`; the undo of an edit is one of
+   each, never `changed` (owner, 2026-12-08: "Removed + Added rows (Cheapest, Recommended)"). Null when the engine
+   lists none (an entry that is not a transaction, BL-0475; a list the change's record could not hold).
 
 **Stated limits.** The scan reads the whole trail once per propose (about 1.3 s at 103 MB of records, S0240's
 measure), without the trail's lock, as the list. A later save between the scan and the preview moves the published

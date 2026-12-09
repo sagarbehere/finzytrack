@@ -29,7 +29,7 @@ import pytest
 from app.changes.undo import MUTATOR, SUMMARY
 from app.platform.adapters.app_folder import AppFolder
 from app.platform.adapters.trail_files import TrailFiles
-from app.platform.engine import PreviewDelta, PreviewSplice
+from app.platform.engine import PreviewChange, PreviewDelta, PreviewEntry, PreviewOld, PreviewSplice
 from app.platform.errors import ChangeTouchedLaterDetails, ErrorCode, error, spec_for
 from app.platform.plans import (
     Binding,
@@ -50,7 +50,7 @@ from tests.mcp.support import Agent, data_of
 from tests.platform.test_trail import AT, pending
 from tests.platform.trail_faults import unreadable
 from tests.transactions.support import K, Rig, refusal
-from tests.transactions.test_add_operation import ACCOUNTS, ADDED, LEDGER, MADE, OLD, PARENTS, FakePreviews
+from tests.transactions.test_add_operation import ACCOUNTS, ADDED, LEDGER, MADE, OLD, PARENTS, FakePreviews, kept
 
 pytestmark = [pytest.mark.op("changes.propose_undo"), pytest.mark.inv("INV-13"), pytest.mark.inv("INV-22")]
 
@@ -210,7 +210,7 @@ def test_undoing_a_change_with_no_later_change_sends_its_record_and_answers_the_
         {"account": "Expenses:Food", "commodity": "USD", "delta": "-45.00"},
         {"account": "Liabilities:Card", "commodity": "USD", "delta": "45.00"},
     ]
-    assert data["entries"] is None  # protocol v5: the engine lists no entry for a plan that removes (S0268: BL-0474)
+    assert data["entries"] is None  # the fake engine lists none; the listed rows: `test_the_undo_lists_*` below
     assert data["diff"][0]["path"] == ROOT
     assert data["diff"][0]["hunks"][0].count("\n-") >= 3  # the dinner's lines removed
     assert (data["new_errors"], data["ack_required"], data["breaks_reconciled"]) == ([], False, [])
@@ -647,3 +647,43 @@ def test_a_later_change_this_session_ended_not_saved_is_left_out_by_its_memory(r
     rig.memory.end(K, cid(2), "not_applied", "LEDGER_EXTERNALLY_CHANGED")
     rig.ok(1)
     assert rig.later() == []
+
+
+# -- BL-0474: the Undo preview lists what the undo takes out and puts back (protocol v6, S0268) ------------------------
+
+
+def listed(*changes: PreviewChange) -> tuple[PreviewEntry, ...]:
+    """The dinner as the engine lists it, once per `change`, each with its own key."""
+    entries = kept().entries
+    assert entries is not None
+    [dinner] = entries
+    return tuple(dataclasses.replace(dinner, change=c, key_digest=f"{i}" * 64) for i, c in enumerate(changes))
+
+
+def test_the_undo_lists_each_entry_with_the_engines_change(rig: UndoRig) -> None:
+    """The undo of an edit is a Removed row and an Added row (owner, 2026-12-08: "Removed + Added rows (Cheapest,
+    Recommended)"): each entry is answered with the engine's `change`, never every one as `added` (S0267's
+    `proposal_from` before BL-0474)."""
+    rig.record(1, f(ROOT, 0, 1))
+    rig.previews.answer = dataclasses.replace(removal(), entries=listed("removed", "added"))
+    entries = rig.ok(1)["data"]["entries"]
+    assert [(e["change"], e["key_digest"], e["narration"], e["old"]) for e in entries] == [
+        ("removed", "0" * 64, "Dinner", None),
+        ("added", "1" * 64, "Dinner", None),
+    ]
+    assert entries[0]["postings"] == [
+        {"account": "Expenses:Food", "amount": "45.00", "commodity": "USD"},
+        {"account": "Liabilities:Card", "amount": "-45.00", "commodity": "USD"},
+    ]
+
+
+def test_a_changed_entry_is_never_answered_until_entry_old_can_show_it(rig: UndoRig) -> None:
+    """BL-0473: `EntryOld` holds no `changed` list, tags or links, so a `changed` row would be shown with guessed old
+    values. An undo never lists one (S0268); a plan that does is a bug here: `INTERNAL`, never a Proposal."""
+    rig.record(1, f(ROOT, 0, 1))
+    [entry] = listed("changed")
+    entry = dataclasses.replace(entry, old=PreviewOld(changed=("narration",), narration="Lunch"))
+    rig.previews.answer = dataclasses.replace(removal(), entries=(entry,))
+    r = rig.post({"change_id": cid(1)})
+    _, code, _ = refusal(r)
+    assert (r.status_code, code) == (500, "INTERNAL")

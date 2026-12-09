@@ -2,11 +2,9 @@
 entries (Cleanest)"; S-U2 Part A "The preview dialog": the transactions an undo removes under "Removed", those it puts
 back under "Added").
 
-The engine half is slice S0268 (lane/engine, BL-0401's engine half): until it merges, protocol v5 answers no entry
-list for a plan that removes, so `changes.propose_undo` answers `entries: null` for an undo of an addition. This test
-pins the list the window needs and waits for S0268 as a strict xfail (BL-0474): once S0268 merges and W2c maps the
-engine's list, it passes, the strict xfail turns the run red, and the merge removes the mark. It carries no INV tag on
-purpose: an enforcement file may not switch a test off (`scripts/check_invariants.py`).
+The engine half is slice S0268 (BL-0401's engine half, protocol v6), merged into next; `app.ops.proposal.
+proposal_from` answers each entry with the engine's `change` (BL-0474). This test pins the list the window needs
+through the real engine: the undo of an added dinner lists it once, `removed`, under the key the add listed.
 """
 
 from __future__ import annotations
@@ -32,13 +30,13 @@ def copy(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Iterator[main.UserC
         stopped(container)
 
 
-@pytest.mark.xfail(strict=True, reason="BL-0474: waits for S0268, the engine's entries of a plan that removes")
 def test_the_undo_of_an_added_dinner_lists_it_as_removed(copy: main.UserContainer) -> None:
     key = copy.current_workspace().key
     assert key is not None
     plan = call(copy, "transactions.add", key, dinner(copy, key)).envelope.data
     args = {"plan_id": plan.plan_id, "preview_hash": plan.preview_hash}
     change = call(copy, "changes.apply", key, args).envelope.data.change_id
+    call(copy, "workspace.version", key, {})  # waits for the save's rebuild; else WORKSPACE_NOT_READY
     undo = call(copy, "changes.propose_undo", key, {"change_id": change}).envelope.data
     assert undo.entries is not None
     [entry] = undo.entries

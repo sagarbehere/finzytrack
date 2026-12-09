@@ -11,8 +11,12 @@ acknowledged to save anyway, so `ack_required` is true exactly when there is one
 table (D2) and of "find the change that wrote this row" (D3): `key_digest` is the entry's key digest
 (`entry_keys.digest`), `content_hash` the mirror's transaction hash (`surface.toml`; null when no one loaded
 transaction stands at the entry's place: a plugin dropped or copied it), so a row on any screen finds its change. A
-changed entry carries in `old` only the fields that changed (the others null). `entries` is null when the plan does
-more than add transactions: exact or absent, never partial (S0235; changed and removed entries are BL-0401).
+changed entry carries in `old` only the fields that changed (the others null). Since protocol v6 (S0268; mapped here
+since S0267, BL-0474) each entry's `change` is the engine's: an undo lists the transaction it takes out as `removed`
+(as the ledger booked it) and the one it puts back as `added`. No operation answered here plans a `changed` entry
+yet: one is refused as a bug of ours until `EntryOld` carries what the trail's old values carry (BL-0473, M4's
+`txn.edit`). `entries` is null when the engine lists none: exact or absent, never partial (a plan that touches an
+entry that is not a transaction, BL-0475, or a list the change's record could not hold, S0268).
 
 Every ledger text (an account name, a payee, a narration, a tag, a link, an error's message, a file's path or its
 hunks) is `UntrustedText` (INV-09), as in `accounts.list` and `transactions.list`, so the MCP adapter wraps it for
@@ -156,14 +160,17 @@ class Proposal(BaseModel, frozen=True, extra="forbid"):
 
 def proposal_from(kept: Previewed, summary: str) -> Proposal:
     """The answer for a kept plan, with `summary` in Finzytrack's own words (S0236's `transactions.add`, shared since
-    S0267 with `changes.propose_undo`): every field the plan's (the module's docstring). `ValueError` when the plan's
-    splices do not hold together with its files (a bug of ours: no diff is shown that is not the plan's). The engine's
-    `entries` (protocol v5) are the transactions a plan adds, so each is answered `added`."""
+    S0267 with `changes.propose_undo`): every field the plan's (the module's docstring), each entry with the engine's
+    `change` (protocol v6). `ValueError` when the plan's splices do not hold together with its files, or it lists a
+    `changed` entry (BL-0473): a bug of ours, no diff or entry is shown that is not the plan's."""
     if kept.expires_at is None:
         msg = "a kept plan has its expiry"
         raise ValueError(msg)
     if kept.breaks_reconciled is None:  # a plan made with no guard is never shown as "breaks nothing" (S0239)
         msg = "a proposed plan carries the reconciled-balance guard's list"
+        raise ValueError(msg)
+    if any(e.change == "changed" for e in kept.entries or ()):  # BL-0473: `EntryOld` cannot show it faithfully yet
+        msg = "a proposed plan lists a changed entry, which no operation answered here plans yet"
         raise ValueError(msg)
     tip = large_file_tip(kept.large_files)
     return Proposal(
@@ -175,7 +182,7 @@ def proposal_from(kept: Previewed, summary: str) -> Proposal:
         if kept.entries is None
         else [
             ProposalEntry(
-                change="added",
+                change=e.change,
                 key_digest=e.key_digest,
                 content_hash=e.content_hash,
                 date=e.date,
