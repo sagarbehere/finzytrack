@@ -123,3 +123,6 @@
   the fix could have gone to the harness rule, where the product's policy lives, rather than into one test's waits;
   and a cancel text taken from one OS (F1) should be checked against the CI OS's browser before it is pinned.
   Process checks: privacy scan 0 catch / 1 false positive (a CI run number read as an account number).
+
+## CI after landing (orchestrator)
+- CI on 488a44ee: green after one rerun. First sighting (PROCESS.md §9, IMP-0095): `backend-windows` hit its 60-minute job timeout at 85% of the tests (no test failed; cancelled 11:13 UTC); the rerun passed in 47 min. Its recent runs took 38-52 min, so the job is drifting toward its timeout. A second timeout is a fault, fixed by making the job faster (parallel tests, a slow test found), never by raising the timeout (owner's "no fixed time budgets").
