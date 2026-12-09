@@ -245,7 +245,7 @@ export function useUndo(ws: string): UndoFlow {
         })
         return
       }
-      const total = plan.todo.length
+      const total = plan.steps.length
       if (total === 0) {
         showToast({
           tone: 'info',
@@ -258,7 +258,7 @@ export function useUndo(ws: string): UndoFlow {
       quiet = true
       let done = 0
       let stop: ChainStop = { kind: 'done' }
-      for (const [i, item] of plan.todo.entries()) {
+      for (const [i, item] of plan.steps.entries()) {
         if (gone()) return
         const end = await step(item.changeId)
         if (end.kind === 'undone') {

@@ -261,7 +261,7 @@ describe('[CAP-DATA-UNDO] the chain: this and every later change by an agent (D8
   it('newest first, from the top down to the picked change, only this agent’s own, skipping nothing to undo', () => {
     expect(chainOf(rows, 'c1', 'Claude Desktop')).toEqual({
       found: true,
-      todo: [
+      steps: [
         { changeId: 'c5', summary: 'summary c5' },
         // a change it cannot judge stays: the chain stops there with the server's refusal
         { changeId: 'c1a', summary: 'summary c1a' },
@@ -270,7 +270,7 @@ describe('[CAP-DATA-UNDO] the chain: this and every later change by an agent (D8
     })
   })
   it('must not pass: an older change, another agent’s, a window change saved by the agent', () => {
-    const ids = chainOf(rows, 'c1', 'Claude Desktop').todo.map((t) => t.changeId)
+    const ids = chainOf(rows, 'c1', 'Claude Desktop').steps.map((t) => t.changeId)
     expect(ids).not.toContain('c0')
     expect(ids).not.toContain('c4')
     expect(ids).not.toContain('c3')
@@ -279,7 +279,7 @@ describe('[CAP-DATA-UNDO] the chain: this and every later change by an agent (D8
     expect(ids).not.toContain('c1b')
   })
   it('a picked change not in the read: nothing', () => {
-    expect(chainOf(rows, 'missing', 'Claude Desktop')).toEqual({ found: false, todo: [] })
+    expect(chainOf(rows, 'missing', 'Claude Desktop')).toEqual({ found: false, steps: [] })
   })
   it('the question and the summary', () => {
     expect(chainQuestion(4, 'Claude Desktop (agent)')).toEqual({

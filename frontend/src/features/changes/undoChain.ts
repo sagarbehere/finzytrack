@@ -22,15 +22,15 @@ export function chainOf(
   rows: readonly ActivityRow[],
   pickedId: string,
   client: string,
-): { found: boolean; todo: ChainItem[] } {
+): { found: boolean; steps: ChainItem[] } {
   const at = rows.findIndex((r) => r.change?.change_id === pickedId)
-  if (at < 0) return { found: false, todo: [] }
-  const todo: ChainItem[] = []
+  if (at < 0) return { found: false, steps: [] }
+  const steps: ChainItem[] = []
   for (const r of rows.slice(0, at + 1)) {
     const c = r.change
     if (c === null || c.proposer.kind !== 'agent' || c.proposer.client !== client) continue
     if (SKIP.has(c.undo_refused)) continue
-    todo.push({ changeId: c.change_id, summary: c.summary })
+    steps.push({ changeId: c.change_id, summary: c.summary })
   }
-  return { found: true, todo }
+  return { found: true, steps }
 }
