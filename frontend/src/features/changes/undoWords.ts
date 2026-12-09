@@ -1,0 +1,150 @@
+// Undo's words (S0280, S-U2 U2-10; Part A "Undo": the outcomes "said as they are", "When Undo is not offered", D4's
+// later changes; S0276's table of the words after an undo, S-U2 B.2 item 7), pure (INV-12). The outcome is exact and its
+// cause the registry's words (IMP-0078): "Undone" only for a saved undo, "Not undone" only for an answer that proves
+// nothing was saved, or for a refusal of the propose, which writes nothing. Nothing here counts money (EP-23): the
+// counts are of transactions and changes. Every summary and name is ledger or caller text, drawn as text (INV-09).
+import type { AppError } from '../../api/errors'
+import type { Proposal, UndoProposal, UndoRefused } from '../../api/schemas'
+import { partyName } from '../../components/app/party'
+import { localMinute } from '../../domain/dates'
+import { formatCount } from '../../domain/format'
+
+const plural = (n: number, one: string, other: string) => `${formatCount(n)} ${n === 1 ? one : other}`
+
+/** Why Undo is not offered for a change (the server's `undo_refused`, S0261), as the disabled Undo's help says it. */
+export function undoReason(r: UndoRefused): string {
+  switch (r) {
+    case 'not_applied':
+      return 'Nothing to undo: this change was not saved.'
+    case 'not_settled':
+      return 'Undo is not available: Finzytrack cannot tell whether this change was saved.'
+    case 'newer':
+      return 'Open it in the newer Finzytrack to undo it.'
+    case 'an_undo':
+      return 'An undo cannot be undone. To get the change back, apply it again.'
+    case 'undone':
+      return 'Already undone.'
+    case 'cannot_tell':
+      // two causes (a cut-off undo of it, or a later record by a newer Finzytrack, S0261): one text true for both,
+      // never the cut-off one alone, until BL-0465 tells them apart
+      return 'Undo is not available: Finzytrack cannot tell whether this change was already undone.'
+  }
+}
+
+/** While an undo of this window runs, every Undo waits (T9: a second press never proposes a second undo). */
+export const UNDO_RUNNING = 'Undo is running.'
+/** A request made in another workspace than the open one (a toast's Undo after a switch). */
+export const OTHER_WORKSPACE = 'This change is in another workspace.'
+/** Every refusal and every failed answer before a plan saved nothing: its title. */
+export const NOT_UNDONE = 'Not undone.'
+
+/** The toast after a saved undo (S0276's table): "Undone." and the plan's counts ("3 transactions removed.", "1
+ * transaction put back.", both for an edit, "2 transactions changed back."); a plan that lists none: the undone
+ * change's own summary (S0276 policy 4). */
+export function undoneToast(p: Pick<Proposal, 'entries'>, summary: string): { title: string; body: string } {
+  if (p.entries === null || p.entries.length === 0) return { title: 'Undone.', body: summary }
+  const n = (kind: string) => p.entries?.filter((e) => e.change === kind).length ?? 0
+  const parts = [
+    [n('removed'), 'removed'],
+    [n('added'), 'put back'],
+    [n('changed'), 'changed back'],
+  ] as const
+  const lines = parts
+    .filter(([count]) => count > 0)
+    .map(([count, what]) => `${plural(count, 'transaction', 'transactions')} ${what}.`)
+  return { title: 'Undone.', body: lines.length === 0 ? summary : lines.join(' ') }
+}
+
+/** "Undo “<summary>” (<who>, <when>)": the preview's line under its title (board 5), from the plan's `undoing`. */
+export function undoingLine(u: UndoProposal['undoing'], timeZone: string): string {
+  const who =
+    u.proposer.kind === u.applier.kind && u.proposer.client === u.applier.client
+      ? partyName(u.proposer)
+      : `${partyName(u.proposer)}, saved by ${partyName(u.applier)}`
+  return `Undo “${u.summary}” (${who}, ${localMinute(u.at, timeZone) ?? u.at})`
+}
+
+/** A later change named in a refusal: its summary, who and when (null: its record could not be read). */
+export interface LaterChange {
+  readonly id: string
+  readonly named: { readonly summary: string; readonly who: string; readonly when: string } | null
+}
+
+/** The later changes a `CHANGE_TOUCHED_LATER` refusal names, newest first (its details list them in the trail's
+ * order, oldest first; D4: "with each later change by name, newest first"). */
+export function laterIds(error: AppError): string[] {
+  if (error.code !== 'CHANGE_TOUCHED_LATER') return []
+  const later = (error.details as { later?: unknown } | null)?.later
+  return Array.isArray(later) ? later.filter((x): x is string => typeof x === 'string').reverse() : []
+}
+
+/** How many later changes are named in the toast; the rest are counted. */
+export const LATER_NAMED = 3
+
+const laterText = (c: LaterChange) =>
+  c.named === null ? 'a change Finzytrack could not read' : `“${c.named.summary}” (${c.named.who}, ${c.named.when})`
+
+/** The toast of a refused propose (`changes.propose_undo` wrote nothing): "Not undone." with the registry's reason and
+ * next step; for `CHANGE_TOUCHED_LATER`, the later changes by name, newest first (at most `LATER_NAMED`, the rest
+ * counted), in place of the registry's "Undo it first." (`CHANGE_TOUCHED_LATER_UNDONE` keeps its own next step, "Undo
+ * this change by hand.", never "Undo it first"). `error` null: a failure that is not the server's (its words are the
+ * generic ones). */
+export function refusalToast(
+  error: AppError | null,
+  later: readonly LaterChange[] = [],
+): { title: string; body: string } {
+  if (error === null) return { title: NOT_UNDONE, body: 'Finzytrack did not undo this change.' }
+  if (error.code !== 'CHANGE_TOUCHED_LATER' || later.length === 0)
+    return { title: NOT_UNDONE, body: `${error.message} ${error.nextStep}` }
+  const named = later.slice(0, LATER_NAMED).map(laterText).join('; ')
+  const rest = later.length - LATER_NAMED
+  const more = rest > 0 ? `; and ${plural(rest, 'more', 'more')}` : ''
+  const first = later.length === 1 ? 'Undo it first: ' : 'Undo them first, newest first: '
+  return { title: NOT_UNDONE, body: `${error.message} ${first}${named}${more}.` }
+}
+
+/** The chain's question (D8; INV-16: a confirm with Cancel focused, before many undos that cannot be undone). */
+export function chainQuestion(count: number, name: string): { title: string; body: string; action: string } {
+  const changes = plural(count, 'change', 'changes')
+  return {
+    title: `Undo ${changes} by ${name}?`,
+    body:
+      'Finzytrack undoes them one at a time, newest first, and stops at the first one that needs a look or cannot ' +
+      'be undone. An undo cannot be undone.',
+    action: `Undo ${changes}`,
+  }
+}
+
+/** How the chain ended, for its one summary toast. */
+export type ChainStop =
+  /** every change undone */
+  | { readonly kind: 'done' }
+  /** a propose refused (nothing written): its reason */
+  | { readonly kind: 'refused'; readonly summary: string; readonly error: AppError | null }
+  /** the undo needed a look: the preview opened (and, when the person undid it there, it is counted) */
+  | { readonly kind: 'looked'; readonly summary: string }
+  /** the apply ended otherwise (not undone, stale, Cannot tell): the dialog told it */
+  | { readonly kind: 'stopped'; readonly summary: string }
+
+/** The chain's summary toast (D8): "Undone 4 changes by Claude Desktop (agent)." or "Undid 2 of 4 changes by …" with
+ * where and why it stopped. */
+export function chainToast(
+  undone: number,
+  total: number,
+  name: string,
+  stop: ChainStop,
+): { tone: 'success' | 'warning'; title: string; body?: string } {
+  if (stop.kind === 'done')
+    return { tone: 'success', title: `Undone ${plural(undone, 'change', 'changes')} by ${name}.` }
+  const title = `Undid ${formatCount(undone)} of ${plural(total, 'change', 'changes')} by ${name}.`
+  switch (stop.kind) {
+    case 'refused': {
+      const why = refusalToast(stop.error).body
+      return { tone: 'warning', title, body: `Stopped at “${stop.summary}”: ${why}` }
+    }
+    case 'looked':
+      return { tone: 'warning', title, body: `Stopped at “${stop.summary}”: it needed a look.` }
+    case 'stopped':
+      return { tone: 'warning', title, body: `Stopped at “${stop.summary}”.` }
+  }
+}

@@ -44,3 +44,7 @@ export type MarkedReviewed = Schemas['MarkedReviewed']
 export type Proposal = Schemas['Proposal']
 /** The answer of `changes.apply`: the change's id, its status and its link (S0238, S0253; S0264). */
 export type Applied = Schemas['Applied']
+/** The answer of `changes.propose_undo`: a kept plan and the change it undoes (S0267; S0280: Undo in the window). */
+export type UndoProposal = Schemas['UndoProposal']
+/** Why Undo is not offered for a change (`undo_refused`, S0261's one rule; S0280: the disabled Undo's reason). */
+export type UndoRefused = Schemas['Refused']

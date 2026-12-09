@@ -3,50 +3,13 @@
 // many net-effect lines are not drawn, and an outside row's sentence and details. Every text a change holds is ledger or
 // caller text (`UntrustedText`): it is only ever drawn as text. The window adds, compares or rounds no amount (EP-23):
 // the counts here are counts of lines.
-import type { ChangeParty, ListedChange, OutsideChange } from '../../api/schemas'
-import { withAgentWords } from '../../components/app/agentMark'
+import type { ListedChange, OutsideChange } from '../../api/schemas'
+import { partyView, plainParty, type PartyView } from '../../components/app/party'
 import { formatCount } from '../../domain/format'
 
-/** The names of the two fixed parties, Finzytrack's own words: never taken from a name an agent gave. */
-export const YOU = 'You'
-export const ASSISTANT = 'AI Assistant'
-const AN_AGENT = 'An agent'
-const PRINTABLE = /[^\x20-\x7e]/g
-
-/** The words a claimed name is drawn with: as given, except that a character the server never sends (it takes 1 to 100
- * printable ASCII characters, `claimed_client`) is drawn as U+FFFD, so no direction mark turns the words around or
- * moves the agent mark. Nothing else is folded or added: the agent mark tells a claimed name apart (S0269, BL-0444,
- * which replaced S0255's list of look-alikes). */
-export function claimedName(name: string): string {
-  return name.replace(PRINTABLE, '\ufffd')
-}
-
-/** One party as drawn: its words, and the agent mark after them (`named`: the icon and its words "(agent)";
- * `nameless`: the icon alone, after "An agent"; null: the window or the assistant, which never carry it). */
-export interface PartyView {
-  readonly text: string
-  readonly agent: 'named' | 'nameless' | null
-}
-
-/** A party as the list draws it (S-U2 Part A "Words used on these screens"; S0269, the owner's pick on BL-0444): the
- * window is "You" (only `kind: window` is, never a claimed name); the built-in assistant "AI Assistant"; an agent the
- * name it gave (`claimedName`), or "An agent" when it gave none, followed by the agent mark. So a party without the
- * mark is the window or the assistant, whatever a name says, and the mark ends every name an agent gave. */
-export function partyView(p: ChangeParty): PartyView {
-  if (p.kind === 'window') return { text: YOU, agent: null }
-  if (p.kind === 'assistant') return { text: ASSISTANT, agent: null }
-  const name = p.client
-  return name === null || name === ''
-    ? { text: AN_AGENT, agent: 'nameless' }
-    : { text: claimedName(name), agent: 'named' }
-}
-
-/** A party's words as plain text (⌘C, a button's name, the band and the bell): the mark's words "(agent)" where the
- * icon is drawn; "An agent" already says it. */
-const plainParty = (v: PartyView): string => (v.agent === 'named' ? withAgentWords(v.text) : v.text)
-
-/** A party in plain text (`partyView`, `plainParty`). */
-export const partyName = (p: ChangeParty): string => plainParty(partyView(p))
+// S0280: the party words moved to `components/app/party.ts` (the Undo preview in `features/changes` names who made
+// the change it undoes, and a feature reaches only the shared layer); re-exported here for the list's modules.
+export { ASSISTANT, claimedName, partyName, partyView, YOU, type PartyView } from '../../components/app/party'
 
 /** The two parties of a change: the applier only when another party saved it (drawn "…, saved by …"). */
 export function whoParts(c: Pick<ListedChange, 'proposer' | 'applier'>): {
@@ -68,7 +31,7 @@ export function whoText(c: Pick<ListedChange, 'proposer' | 'applier'>): string {
 
 /** A status marker: its short words, what a screen reader hears, and whether it is a problem drawn in red. */
 export interface Marker {
-  readonly id: 'breaks' | 'unknown' | 'not-saved' | 'saving'
+  readonly id: 'breaks' | 'unknown' | 'not-saved' | 'saving' | 'undone' | 'undone-unknown'
   readonly text: string
   readonly spoken: string
   readonly danger: boolean
@@ -88,12 +51,25 @@ const STATUS: Readonly<Record<ListedChange['status'], Marker | null>> = {
   queued: { id: 'saving', text: 'Saving…', spoken: 'Saving', danger: false },
 }
 
+const UNDONE: Marker = { id: 'undone', text: 'Undone', spoken: 'Undone', danger: false }
+const UNDONE_UNKNOWN: Marker = {
+  id: 'undone-unknown',
+  text: 'Cannot tell whether undone',
+  spoken: 'Cannot tell whether undone',
+  danger: false,
+}
+
 /** The Status cell's markers, problems first; none for a saved change. A change that was not saved broke no balance
- * (its plan's flag says what saving it would have done), so it shows "Not saved" alone (S0252, Decisions). */
+ * (its plan's flag says what saving it would have done), so it shows "Not saved" alone (S0252, Decisions). S0280
+ * (U2-10): the server's `undone` (S0261's one rule) adds "Undone" (true) or "Cannot tell whether undone" (null: an
+ * undo of it whose outcome is not known, or a later record by a newer Finzytrack; one text true for both until
+ * BL-0465); an undone change no longer breaks a balance in the ledger, so it shows "Undone" without "Breaks balance". */
 export function markers(c: ListedChange): Marker[] {
   const status = STATUS[c.status]
-  const breaks = c.status !== 'not_applied' && c.breaks_reconciled !== null && c.breaks_reconciled > 0
-  return [...(breaks ? [BREAKS] : []), ...(status === null ? [] : [status])]
+  const undone = c.undone === true ? [UNDONE] : c.undone === null ? [UNDONE_UNKNOWN] : []
+  const breaks =
+    c.status !== 'not_applied' && c.undone !== true && c.breaks_reconciled !== null && c.breaks_reconciled > 0
+  return [...(breaks ? [BREAKS] : []), ...(status === null ? [] : [status]), ...undone]
 }
 
 /** The Reviewed cell: "Not reviewed" when the server says so; "Review mark unreadable" when it cannot tell (listed under

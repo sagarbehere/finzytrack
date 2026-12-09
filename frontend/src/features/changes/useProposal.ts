@@ -20,13 +20,25 @@
 //   client failure, unreadable, a refusal that may pass) is `CHECK_LOST`, and the machine asks again (fix round 3,
 //   owner 2026-12-08: "Keep waiting"; fix round 4: on a first check too), with the refusal's or failure's words for
 //   the dialog. While a plan is held, `held` is true: the caller disables Review… (only Save checks it).
-// - **saved**: the toast "Saved 3 transactions." (no Undo until U2-10). The dialog closes; Reka gives focus back to
+// - **saved**: the toast "Saved 3 transactions." with Undo (S0280, U2-10: `requestUndo`, the shell's one undo flow, for
+//   the change the apply answered, in the workspace the plan was made in). The dialog closes; Reka gives focus back to
 //   what opened it.
+// - **An undo's flow** (S0280, S-U2 U2-10; `source.kind: 'undo'`, run by `useUndo`): the same machine, unchanged; the
+//   rule is `decideUndo` (at once unless the undo adds a warning), the words are Undo's (`flowWords`), the saved toast is
+//   the caller's (`undoneToast`: "Undone. 3 transactions removed.", or none inside a chain), and **no plan is held**:
+//   when its Cannot tell is closed the plan is let go (the machine's `DISCARD`), since the next press is of another
+//   change and a second undo of this one is refused by the server's one rule (`CHANGE_NOT_SETTLED`, T9,
+//   `CHANGE_ALREADY_UNDONE`), so re-sending it would tell an outcome nobody asked for.
 // - **settled** (not saved, stale, Cannot tell): the dialog shows it (a direct save's dialog opens on it). When the
 //   caller has left meanwhile (its scope disposed: a route change, a closed panel), the outcome is still told, as a
 //   toast: "Not saved." with the reason, or "Finzytrack cannot tell whether this change was saved." with Open in
 //   Activity. A workspace switch waits for the save (ADR-0063), so its outcome is told the same way. A check of a held
 //   plan in flight when the caller leaves is told the same way, and the caller is never asked to propose again (`LEFT`).
+// - **The screens after a write** (S0280): an apply's answer names the version its run pinned at its start, so it tells
+//   the version tracker nothing new. After an outcome that may have written (Saved, Cannot tell) the flow asks the
+//   server the ledger's version now (`workspace.version`, the focus check's read): the API layer hands it to the
+//   tracker, which reads the workspace's screens again by its own rules (the Activity list after its pause). Nothing is
+//   invalidated here; a failed ask shows nothing (the next focus or ⌘R asks again).
 // The caller's `settled` hears every attempt's end with the plan it is about (its draft keeps or clears its edits).
 // Refreshing the screens after a save is the version tracker's and the caller's (frontend/CLAUDE.md: a page never
 // invalidates ledger data itself).
@@ -54,7 +66,7 @@ import { activityRoute, changeRoute } from '../../components/app/change/changeLi
 import { useTablePort } from '../../components/app/table/tablePort'
 import { showToast } from '../../components/app/useToasts'
 import { outcomeOfAnswer, outcomeOfError, recheckOfAnswer, recheckOfError, type ApplyOutcome } from './applyOutcome'
-import { decideSave, type Decision, type ScreenFacts } from './decideSave'
+import { decideSave, decideUndo, type Decision, type ScreenFacts } from './decideSave'
 import {
   isOpen,
   proposalMachine,
@@ -68,7 +80,8 @@ import {
   type Shown,
   type WaitParams,
 } from './proposalMachine'
-import { CANNOT_TELL, notSavedReason, savedToast, staleLine } from './reviewWords'
+import { flowWords, savedToast, type FlowKind } from './reviewWords'
+import { requestUndo } from './undoRequests'
 
 /** What the caller gives: its propose operation and what its screen shows.
  *
@@ -84,6 +97,7 @@ import { CANNOT_TELL, notSavedReason, savedToast, staleLine } from './reviewWord
  * press of Save in the review that said "Check Activity before saving again.", and by the caller's `discard()` (its draft
  * discarded). It lives as long as this flow (the caller's scope). */
 export interface SaveSource {
+  readonly kind?: 'save'
   /** Runs the caller's propose operation (one plan, shared-layer §2.5); throws the call's AppError. */
   propose(): Promise<Proposal>
   /** What the window shows, read when the plan arrives (the caller's draft; A-transactions B.1.10). A throw is the
@@ -93,7 +107,18 @@ export interface SaveSource {
   settled?(outcome: ApplyOutcome, proposal: Proposal): void
 }
 
+/** An undo's flow (S0280; `useUndo` is its one caller): its propose is `changes.propose_undo`, its rule `decideUndo`,
+ * and the toast after a saved undo is the caller's (null: none, a chain tells one summary). */
+export interface UndoSource {
+  readonly kind: 'undo'
+  propose(): Promise<Proposal>
+  undoneToast(proposal: Proposal): { title: string; body: string } | null
+  settled?(outcome: ApplyOutcome, proposal: Proposal): void
+}
+
 export interface ProposalFlow {
+  /** A save or an undo (S0280): the dialog's words. */
+  readonly kind: FlowKind
   readonly state: Readonly<ShallowRef<ProposalView>>
   /** The dialog is open. */
   readonly open: ComputedRef<boolean>
@@ -125,7 +150,9 @@ type Proposed = { readonly proposal: Proposal; readonly decision: Decision }
 /** How long the check waits before it re-sends a held plan whose first save still runs (about a second). */
 const RECHECK_EVERY_MS = 1000
 
-export function useProposal(ws: MaybeRefOrGetter<string>, source: SaveSource): ProposalFlow {
+export function useProposal(ws: MaybeRefOrGetter<string>, source: SaveSource | UndoSource): ProposalFlow {
+  const kind: FlowKind = source.kind === 'undo' ? 'undo' : 'save'
+  const words = flowWords(kind)
   const api = useApi()
   const router = inject(routerKey, null)
   const apple = useTablePort().apple
@@ -136,7 +163,10 @@ export function useProposal(ws: MaybeRefOrGetter<string>, source: SaveSource): P
   // propose's failure (fix round 1, red team RT-3).
   const proposeFn = async (): Promise<Proposed> => {
     const proposal = await source.propose()
-    return { proposal, decision: decideSave(proposal, source.screen()) }
+    return {
+      proposal,
+      decision: source.kind === 'undo' ? decideUndo(proposal) : decideSave(proposal, source.screen()),
+    }
   }
   // Before any dialog: a failure goes to the app's error path (the mutation cache presents it).
   const proposeOp = useMutation({ mutationFn: proposeFn })
@@ -152,20 +182,25 @@ export function useProposal(ws: MaybeRefOrGetter<string>, source: SaveSource): P
     meta: { errors: 'state' },
   })
 
+  /** Asks the ledger's version now (the module's comment): the tracker reads the screens again when it moved. */
+  function checkVersion(at: string): void {
+    api.get('/api/w/{ws}/ops/workspace.version', { path: { ws: at } }).catch(() => undefined)
+  }
+
   /** The outcome told as a toast, for a caller that has left (no dialog to show it). */
   function toastOutcome(outcome: ApplyOutcome, shown: Shown): void {
     switch (outcome.kind) {
       case 'not-saved':
-        showToast({ tone: 'error', title: 'Not saved.', body: notSavedReason(outcome.error) })
+        showToast({ tone: 'error', title: words.notDone, body: words.notDoneReason(outcome.error) })
         return
       case 'stale':
-        showToast({ tone: 'error', title: staleLine(outcome.error), body: outcome.error.nextStep })
+        showToast({ tone: 'error', title: words.stale(outcome.error), body: outcome.error.nextStep })
         return
       case 'unknown': {
         const to = activityLink(shown.ws, outcome.changeId)
         showToast({
           tone: 'warning',
-          title: CANNOT_TELL,
+          title: words.cannotTell,
           body: 'Open Activity to check it.',
           ...(router === null
             ? {}
@@ -235,17 +270,36 @@ export function useProposal(ws: MaybeRefOrGetter<string>, source: SaveSource): P
         )
       },
       saved: (_: unknown, p: SavedParams) => {
-        const toast = savedToast(p.shown.proposal)
-        showToast({
-          tone: 'success',
-          ...toast,
-          ...(p.recheck ? { body: 'This was your last save. Save again for any newer edits.' } : {}),
-        })
+        if (source.kind === 'undo') {
+          const undone = source.undoneToast(p.shown.proposal)
+          if (undone !== null) showToast({ tone: 'success', ...undone })
+        } else {
+          const toast = savedToast(p.shown.proposal)
+          const at = p.shown.ws
+          showToast({
+            tone: 'success',
+            ...toast,
+            ...(p.recheck ? { body: 'This was your last save. Save again for any newer edits.' } : {}),
+            // S0280 (U2-10): the toast's Undo, bound to the workspace the plan was made in
+            ...(p.changeId === ''
+              ? {}
+              : {
+                  action: {
+                    label: 'Undo',
+                    run: () => {
+                      requestUndo(at, p.changeId)
+                    },
+                  },
+                }),
+          })
+        }
         source.settled?.({ kind: 'saved', changeId: p.changeId }, p.shown.proposal)
+        checkVersion(p.shown.ws)
       },
       settled: (_: unknown, p: SettledParams) => {
         if (gone) toastOutcome(p.outcome, p.shown)
         source.settled?.(p.outcome, p.shown.proposal)
+        if (p.outcome.kind === 'unknown') checkVersion(p.shown.ws)
       },
       wait: (_: unknown, p: WaitParams) => {
         clearTimeout(waiting)
@@ -285,6 +339,7 @@ export function useProposal(ws: MaybeRefOrGetter<string>, source: SaveSource): P
   })
 
   return {
+    kind,
     state,
     open: computed(() => isOpen(state.value)),
     held,
@@ -300,6 +355,8 @@ export function useProposal(ws: MaybeRefOrGetter<string>, source: SaveSource): P
     },
     cancel: () => {
       send({ type: 'CANCEL' })
+      // an undo holds no plan (the module's comment): its Cannot tell, once closed, lets the plan go
+      if (kind === 'undo' && actor.getSnapshot().value === 'idle') send({ type: 'DISCARD' })
     },
     previewAgain: () => {
       send({ type: 'PREVIEW_AGAIN' })

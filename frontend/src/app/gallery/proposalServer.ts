@@ -10,6 +10,8 @@
 // connection is `{ network: true }` (the request never reached it) or `{ network: true, saved: true }` (it saved, then
 // the answer was lost). `fault` queues answers given before the plan is looked at (as the edge or the dispatcher
 // would: a lost connection, a refusal, an unreadable 200), for a re-sent plan the server already claimed (fix round 3).
+// S0280 (U2-10): it also answers `changes.propose_undo` of a change it saved (the saved toast's Undo): a plan that
+// removes what that save added, applied as any plan (a later propose of it: `CHANGE_ALREADY_UNDONE`).
 // Any other path goes to
 // `fallback` (the gallery gives the invented Activity server, so "Open in Activity" lands on a page). It computes no
 // amount (EP-23): every amount is a fixed string.
@@ -65,6 +67,13 @@ const ERRORS = {
     next_step: 'Please try again in a moment.',
     data_safe: true,
     retryable: true,
+  },
+  CHANGE_ALREADY_UNDONE: {
+    class: 'conflict',
+    message: 'Already undone.',
+    next_step: 'Nothing more to do. To see the undo, open it in Activity.',
+    data_safe: true,
+    retryable: false,
   },
   CHANGE_NOT_SAVED: {
     class: 'conflict',
@@ -281,6 +290,9 @@ export function createProposalServer(options: ProposalServerOptions = {}): Propo
   let proposed = 0
   let changes = 0
   let writes = 0
+  /** S0280: the undo plans proposed (plan id → the change it undoes), and the changes undone (→ the undo). */
+  const undoPlans = new Map<string, string>()
+  const undone = new Map<string, string>()
   /** Every plan an apply reached: its hash, its change and that change's status. */
   const claimed = new Map<string, { hash: string; changeId: string; status: Applied['status'] }>()
   const meta = () => ({
@@ -296,13 +308,40 @@ export function createProposalServer(options: ProposalServerOptions = {}): Propo
       ? 'transactions.add'
       : path.endsWith('/changes.apply')
         ? 'changes.apply'
-        : null
+        : path.endsWith('/changes.propose_undo')
+          ? 'changes.propose_undo'
+          : null
     if (name === null) {
       if (options.fallback !== undefined) return options.fallback(input)
       return failure('INTERNAL')
     }
     const body: unknown = await input.json()
     requests.push({ path: name, body })
+    if (name === 'changes.propose_undo') {
+      await wait(options.delay ?? 0)
+      const id = (body as { change_id: string }).change_id
+      const saved = [...claimed.entries()].find(([, c]) => c.changeId === id && c.status === 'applied')
+      if (saved === undefined) return failure('VALIDATION_FAILED')
+      if (undone.has(id)) return failure('CHANGE_ALREADY_UNDONE', { undone_by: undone.get(id) })
+      const [planId] = saved
+      const base = specimenProposal('plain', proposed)
+      const plan = {
+        ...base,
+        plan_id: `undo-${planId}`,
+        preview_hash: `undo-hash-${planId}`,
+        summary: `Undo of “${base.summary}”`,
+        entries: (base.entries ?? []).map((e) => ({ ...e, change: 'removed' })),
+        undoing: {
+          change_id: id,
+          at: '2026-12-02T14:32:00Z',
+          proposer: { kind: 'window', client: null, conversation: null },
+          applier: { kind: 'window', client: null, conversation: null },
+          summary: base.summary,
+        },
+      }
+      undoPlans.set(plan.plan_id, id)
+      return json(200, { data: plan, meta: meta() })
+    }
     if (name === 'transactions.add') {
       await wait(options.delay ?? 0)
       proposed += 1
@@ -348,6 +387,8 @@ export function createProposalServer(options: ProposalServerOptions = {}): Propo
       return failure(next.error, next.details ?? null)
     }
     const answer: Applied = { change_id: claim(next.status, next.change_id), status: next.status, link: null }
+    const target = undoPlans.get(planId)
+    if (target !== undefined && next.status === 'applied') undone.set(target, answer.change_id)
     return json(200, { data: answer, meta: meta() })
   }
 

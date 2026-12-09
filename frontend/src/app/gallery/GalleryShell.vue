@@ -26,6 +26,7 @@ import type { ShortcutAction } from '../shell/keymap'
 import { pageById } from '../shell/pages'
 import { provideShellKeys } from '../shell/shellKeys'
 import ActivityAlerts from '../shell/ActivityAlerts.vue'
+import { UndoHost } from '../../features/changes'
 import NoticeBand from '../shell/NoticeBand.vue'
 import ShortcutsDialog from '../shell/ShortcutsDialog.vue'
 import { useShortcuts } from '../shell/useShortcuts'
@@ -34,6 +35,8 @@ import { HARNESS_WORKSPACE } from './tableSpecimen'
 const params = new URLSearchParams(window.location.search)
 // S0257: in the activity mode, the band with the Activity alerts of the invented workspace (`ACTIVITY_BASE`)
 const activity = window.location.pathname.startsWith('/dev/gallery/activity/')
+// S0280: the activity and proposal modes run the window's undo flow (the saved toast's Undo, ⌥Z, the preview)
+const undoable = activity || window.location.pathname.startsWith('/dev/gallery/proposal/')
 const forced = params.get('theme')
 if (forced === 'dark' || forced === 'light') document.documentElement.classList.toggle('dark', forced === 'dark')
 
@@ -85,6 +88,7 @@ useShortcuts(apple, (action: ShortcutAction) => {
       </main>
       <ShortcutsDialog v-model:open="helpOpen" />
       <ActivityAlerts v-if="activity" :ws="HARNESS_WORKSPACE" />
+      <UndoHost v-if="undoable" :ws="HARNESS_WORKSPACE" />
       <ConfirmHost />
       <ToastHost :apple="apple" />
     </div>

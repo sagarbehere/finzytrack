@@ -9,7 +9,9 @@
 import boundaries from 'eslint-plugin-boundaries'
 
 // Cross-feature edges, [from, to] by feature folder name. None exist in M0; each one is a reviewed decision.
-export const FEATURE_EDGES = []
+// S0280: Activity reaches the window's undo (`features/changes`' index: `requestUndo`, the disabled Undo's words), as
+// S0264 planned (`changes` reaches no other feature, so no cycle).
+export const FEATURE_EDGES = [['activity', 'changes']]
 
 const elements = [
   { type: 'app', pattern: 'src/app' },

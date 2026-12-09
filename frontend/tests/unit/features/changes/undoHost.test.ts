@@ -1,0 +1,539 @@
+// [CAP-DATA-UNDO] [INV-22] [INV-13] [INV-16] [INV-33] Undo in the window against the invented server (S0280, S-U2
+// U2-10; Part A "Undo", boards 1, 5, 6; B.5 row "Undo"): the real API layer, QueryClient, toasts, confirm and dialog
+// run, with the shell's one `UndoHost`; the Activity page and a change's page are the ways in, and `requestUndo` the
+// toast's. Only the sidecar is invented (`app/gallery/activityServer.ts`).
+// Must not pass: an undo with a warning applied without a press; Enter or ⌘S undoing in the preview; "Undone" for
+// anything but `applied`; "Not undone" for an outcome not known; a held plan re-sent on the next undo (an undo holds
+// none); an undo proposed for a change the server says cannot be undone, for an outside row, while one runs, from a
+// stale list, from a filter field (T8) or for another workspace; the chain started without its question, or going on
+// past a refusal; a toast per step of the chain.
+import { useQueryClient, type QueryClient } from '@tanstack/vue-query'
+import { flushPromises, mount, type VueWrapper } from '@vue/test-utils'
+import { afterAll, afterEach, beforeAll, describe, expect, it } from 'vitest'
+import { defineComponent, h, nextTick, type App } from 'vue'
+import { createMemoryHistory, createRouter, RouterView, type Router } from 'vue-router'
+
+import {
+  createActivityServer,
+  type ActivityServer,
+  type ActivityServerOptions,
+} from '../../../../src/app/gallery/activityServer'
+import { HARNESS_WORKSPACE } from '../../../../src/app/gallery/tableSpecimen'
+import { installFoundations } from '../../../../src/app/install'
+import { installPlatform } from '../../../../src/app/shell/platform'
+import ConfirmHost from '../../../../src/components/app/ConfirmHost.vue'
+import { provideTablePort } from '../../../../src/components/app/table/tablePort'
+import { dismissAllToasts, toastEntries } from '../../../../src/components/app/useToasts'
+import { TooltipProvider } from '../../../../src/components/ui/tooltip'
+import { ActivityPage, ChangeDetailPage } from '../../../../src/features/activity'
+import { requestUndo, UndoHost } from '../../../../src/features/changes'
+
+const WS = HARNESS_WORKSPACE
+
+const sizes = ['clientHeight', 'clientWidth', 'offsetHeight', 'offsetWidth'] as const
+const saved = sizes.map((p) => Object.getOwnPropertyDescriptor(HTMLElement.prototype, p))
+beforeAll(() => {
+  const region = (el: HTMLElement) => el.getAttribute('role') === 'region'
+  const def = (p: (typeof sizes)[number], get: (el: HTMLElement) => number) => {
+    Object.defineProperty(HTMLElement.prototype, p, {
+      configurable: true,
+      get(this: HTMLElement) {
+        return get(this)
+      },
+    })
+  }
+  def('clientHeight', (el) => (region(el) ? 600 : 0))
+  def('clientWidth', (el) => (region(el) ? 1000 : 0))
+  def('offsetWidth', (el) => (region(el) ? 1000 : 0))
+  def('offsetHeight', (el) =>
+    el.tagName === 'TBODY' ? el.querySelectorAll('tr').length * 44 : el.tagName === 'THEAD' ? 40 : 0,
+  )
+})
+afterAll(() => {
+  sizes.forEach((p, i) => {
+    const d = saved[i]
+    if (d) Object.defineProperty(HTMLElement.prototype, p, d)
+  })
+})
+
+const mounted: VueWrapper[] = []
+afterEach(() => {
+  for (const w of mounted.splice(0)) w.unmount()
+  dismissAllToasts()
+  document.body.innerHTML = ''
+})
+
+const settle = async () => {
+  for (let i = 0; i < 10; i += 1) {
+    await flushPromises()
+    await new Promise((r) => setTimeout(r, 0))
+  }
+  await nextTick()
+}
+
+interface Mounted {
+  w: VueWrapper
+  server: ActivityServer
+  router: Router
+  client: () => QueryClient
+}
+
+async function open(
+  path = `/w/${WS}/activity`,
+  options: Partial<ActivityServerOptions> = {},
+  host = true,
+): Promise<Mounted> {
+  const server = createActivityServer({ count: 12, ...options })
+  const router = createRouter({
+    history: createMemoryHistory(),
+    routes: [
+      { path: '/w/:ws/activity', name: 'activity', component: ActivityPage, meta: { description: 'Activity' } },
+      { path: '/w/:ws/activity/:changeId', name: 'activity-change', component: ChangeDetailPage },
+      { path: '/w/:ws/transactions', name: 'transactions', component: { render: () => h('h1', 'Transactions') } },
+    ],
+  })
+  let qc: QueryClient | null = null
+  const Root = defineComponent({
+    setup() {
+      qc = useQueryClient()
+      provideTablePort({ copy: () => Promise.resolve(true), apple: true })
+      return () =>
+        h(TooltipProvider, null, () => [
+          h('main', [h(RouterView)]),
+          h(ConfirmHost),
+          ...(host ? [h(UndoHost, { ws: WS })] : []),
+        ])
+    },
+  })
+  await router.push(path)
+  const w = mount(Root, {
+    attachTo: document.body,
+    global: {
+      plugins: [
+        {
+          install(app: App) {
+            const f = installFoundations(app, {
+              api: { baseUrl: 'http://127.0.0.1:9', token: null, fetch: server.respond },
+            })
+            f.versions.setOpen(WS)
+            f.errors.setOpenWorkspace(WS)
+            installPlatform(app, { apple: true })
+          },
+        },
+        router,
+      ],
+    },
+  })
+  mounted.push(w)
+  await settle()
+  return {
+    w,
+    server,
+    router,
+    client: () => {
+      if (qc === null) throw new Error('no client')
+      return qc
+    },
+  }
+}
+
+const calls = (s: ActivityServer, path: string) => s.reads.filter((r) => r.path === path)
+const proposes = (s: ActivityServer) => calls(s, 'changes.propose_undo').map((r) => r.body)
+const applies = (s: ActivityServer) => calls(s, 'changes.apply').map((r) => r.body)
+const toasts = () => toastEntries.value.map((t) => [t.title, t.body ?? ''].join(' ').trim())
+const dialog = () => document.querySelector<HTMLElement>('[role="dialog"]')
+const dialogText = () => (dialog()?.textContent ?? '').replace(/\s+/g, ' ')
+const alertText = () => (document.querySelector('[role="alertdialog"]')?.textContent ?? '').replace(/\s+/g, ' ')
+const key = async (init: KeyboardEventInit) => {
+  const target = document.activeElement ?? document.body
+  target.dispatchEvent(new KeyboardEvent('keydown', { bubbles: true, cancelable: true, ...init }))
+  await settle()
+}
+const rowOf = (w: VueWrapper, id: string) => w.find(`tbody[id$="-b-${id}"]`)
+const focusRow = async (w: VueWrapper, id: string) => {
+  const cell = rowOf(w, id).find('[role="gridcell"]')
+  ;(cell.element as HTMLElement).focus()
+  await cell.trigger('focus')
+  await settle()
+}
+const activeRowId = () => document.activeElement?.closest('tbody')?.id.replace(/^.*-b-/, '') ?? null
+const altZ = async (w: VueWrapper) => {
+  await w.find('[role="gridcell"][tabindex="0"]').trigger('keydown', { key: 'Ω', code: 'KeyZ', altKey: true })
+  await settle()
+}
+const menuItem = (label: string) =>
+  [...document.querySelectorAll<HTMLElement>('[role="menuitem"]')].find((e) => e.textContent.trim().startsWith(label))
+const openMenu = async (w: VueWrapper) => {
+  await w.find('[role="gridcell"][tabindex="0"]').trigger('keydown', { key: '.' })
+  await settle()
+}
+
+describe('[CAP-DATA-UNDO] one change, at once when the undo adds no warning (D5)', () => {
+  it('⌥Z on a row: one propose, one apply naming its plan with no warning accepted, "Undone." with the counts; focus stays', async () => {
+    const { w, server } = await open()
+    await focusRow(w, 'c0')
+    await altZ(w)
+    expect(proposes(server)).toEqual([{ change_id: 'c0' }])
+    expect(applies(server)).toEqual([
+      { plan_id: 'undo-plan-1', preview_hash: 'undo-hash-1', acknowledged_error_keys: [] },
+    ])
+    expect(dialog()).toBeNull()
+    expect(toasts()).toEqual(['Undone. 3 transactions removed.'])
+    expect(activeRowId()).toBe('c0')
+    expect(server.undone().get('c0')).toBe('u1')
+  })
+
+  it('the list then reads the change "Undone" and its Undo is disabled with "Already undone."', async () => {
+    const { w, server } = await open()
+    await focusRow(w, 'c0')
+    await altZ(w)
+    await new Promise((r) => setTimeout(r, 1200)) // the list's trailing pause after a newer ledger version (T6)
+    await settle()
+    expect(rowOf(w, 'c0').text()).toContain('Undone')
+    expect(rowOf(w, 'c0').text()).not.toContain('Breaks balance')
+    await focusRow(w, 'c0')
+    await openMenu(w)
+    const undo = menuItem('Undo')
+    expect(undo?.getAttribute('data-disabled')).not.toBeNull()
+    expect(undo?.textContent).toContain('Already undone.')
+    expect(proposes(server)).toHaveLength(1)
+  })
+
+  it('a plan that lists no transactions: "Undone." with the undone change’s summary', async () => {
+    const { w, server } = await open()
+    server.proposeUndo({ plan: 'unlisted' })
+    await focusRow(w, 'c0')
+    await altZ(w)
+    expect(toasts()).toEqual(['Undone. Add 3 transactions dated 2026-11-28 to 2026-11-30.'])
+  })
+})
+
+describe('[CAP-DATA-UNDO] [INV-33] the Undo preview, when the undo adds a warning (board 5)', () => {
+  it('opens with its line, focus on the table; Enter and ⌘S undo nothing; ⌘↵ undoes with the warning accepted', async () => {
+    const { w, server } = await open()
+    server.proposeUndo({ plan: 'warn' })
+    await focusRow(w, 'c0')
+    await altZ(w)
+    expect(toasts()).toEqual([])
+    expect(applies(server)).toHaveLength(0)
+    const t = dialogText()
+    expect(t).toContain('Undo preview')
+    expect(t).toContain('Undo “Add 3 transactions dated 2026-11-28 to 2026-11-30.” (Claude Desktop (agent), ')
+    expect(t).toContain('This undo breaks a balance that matched your statement.')
+    expect(t).toContain('Undo with 1 warning')
+    expect(t).toContain('Removed')
+    expect(dialog()?.querySelector('[role="grid"]')?.contains(document.activeElement)).toBe(true)
+    await key({ key: 'Enter' })
+    await key({ key: 's', code: 'KeyS', metaKey: true })
+    expect(applies(server)).toHaveLength(0)
+    await key({ key: 'Enter', metaKey: true })
+    expect(applies(server)).toEqual([
+      { plan_id: 'undo-plan-1', preview_hash: 'undo-hash-1', acknowledged_error_keys: ['err-undo-balance'] },
+    ])
+    expect(dialog()).toBeNull()
+    expect(toasts()).toEqual(['Undone. 3 transactions removed.'])
+  })
+
+  it('Cancel (Esc) undoes nothing', async () => {
+    const { w, server } = await open()
+    server.proposeUndo({ plan: 'warn' })
+    await focusRow(w, 'c0')
+    await altZ(w)
+    await key({ key: 'Escape' })
+    expect(dialog()).toBeNull()
+    expect(applies(server)).toHaveLength(0)
+    expect(toasts()).toEqual([])
+  })
+})
+
+describe('[CAP-DATA-UNDO] [INV-22] outcomes said as they are', () => {
+  it('a stale plan: "Nothing was undone." with Preview again, which proposes anew for the same change', async () => {
+    const { w, server } = await open()
+    server.applyUndo({ error: 'PREVIEW_STALE' })
+    await focusRow(w, 'c0')
+    await altZ(w)
+    expect(dialogText()).toContain('The ledger changed since this preview. Nothing was undone.')
+    const again = [...(dialog()?.querySelectorAll('button') ?? [])].find((b) => b.textContent.includes('Preview again'))
+    again?.click()
+    await settle()
+    expect(proposes(server)).toEqual([{ change_id: 'c0' }, { change_id: 'c0' }])
+    expect(applies(server)).toHaveLength(1)
+    expect(toasts()).toEqual([])
+  })
+
+  it('must not pass: "Not undone" for an outcome not known; Cannot tell, then the next undo proposes anew (no hold)', async () => {
+    const { w, server } = await open()
+    server.applyUndo({ error: 'CHANGE_OUTCOME_UNKNOWN' })
+    await focusRow(w, 'c0')
+    await altZ(w)
+    const t = dialogText()
+    expect(t).toContain('Finzytrack cannot tell whether this change was undone.')
+    expect(t).toContain('Open in Activity')
+    expect(t).not.toContain('Not undone')
+    expect(t).not.toContain('Undone.')
+    await key({ key: 'Escape' })
+    expect(dialog()).toBeNull()
+    await focusRow(w, 'c5')
+    await altZ(w)
+    // the next press proposes the undo of c5; the plan of c0 is not re-sent first
+    expect(proposes(server)).toEqual([{ change_id: 'c0' }, { change_id: 'c5' }])
+    expect(applies(server).map((b) => (b as { plan_id: string }).plan_id)).toEqual(['undo-plan-1', 'undo-plan-2'])
+  })
+
+  it('an apply refused before its save: "Not undone." with the registry’s reason', async () => {
+    const { w, server } = await open()
+    server.applyUndo({ error: 'TRAIL_UNAVAILABLE' })
+    await focusRow(w, 'c0')
+    await altZ(w)
+    expect(dialogText()).toContain('Not undone.')
+    expect(dialogText()).toContain(
+      'Finzytrack could not record this change in its activity list, so it did not save it.',
+    )
+    expect(dialogText()).not.toContain('Undone.')
+  })
+
+  it('a refused propose: "Not undone." toast with the reason and next step; nothing applied', async () => {
+    const { w, server } = await open()
+    server.proposeUndo({ error: 'CHANGE_CHANGED_OUTSIDE', details: { path: 'main.beancount' } })
+    await focusRow(w, 'c0')
+    await altZ(w)
+    expect(applies(server)).toHaveLength(0)
+    expect(toasts()).toEqual(['Not undone. This file was changed outside Finzytrack since. Undo it by hand.'])
+  })
+
+  it('CHANGE_TOUCHED_LATER names the later changes newest first, from their records (D4)', async () => {
+    const { w, server } = await open()
+    server.proposeUndo({ error: 'CHANGE_TOUCHED_LATER', details: { later: ['c4', 'c0'] } })
+    await focusRow(w, 'c5')
+    await altZ(w)
+    const [t] = toasts()
+    expect(t).toMatch(/^Not undone\. A later change edited these entries\. Undo them first, newest first: /)
+    expect(t?.indexOf('“Add 3 transactions dated 2026-11-28 to 2026-11-30.” (Claude Desktop (agent)')).toBeLessThan(
+      t?.indexOf('(AI Assistant') ?? -1,
+    )
+    expect(toastEntries.value[0]?.action?.label).toBe('Open the later change')
+  })
+})
+
+describe('[CAP-DATA-UNDO] when Undo is not offered (never proposed)', () => {
+  it('a change not saved, one that cannot be told, an undo, an undone one: ⌥Z says why and sends nothing', async () => {
+    const { w, server } = await open()
+    for (const [id, why] of [
+      ['c3', 'Nothing to undo: this change was not saved.'],
+      ['c2', 'Undo is not available: Finzytrack cannot tell whether this change was saved.'],
+      ['c1', 'An undo cannot be undone. To get the change back, apply it again.'],
+      ['c6', 'Already undone.'],
+      ['c11', 'Undo is not available: Finzytrack cannot tell whether this change was already undone.'],
+    ] as const) {
+      dismissAllToasts()
+      await focusRow(w, id)
+      await altZ(w)
+      expect(toasts()).toEqual([why])
+    }
+    expect(proposes(server)).toHaveLength(0)
+  })
+
+  it('an outside row: no Undo', async () => {
+    const { w, server } = await open()
+    await focusRow(w, 'outside-c1')
+    await altZ(w)
+    expect(proposes(server)).toHaveLength(0)
+    expect(toasts()[0]).toContain('Outside change, no Undo')
+  })
+
+  it('the menu shows Undo disabled with its reason under it, and the chain item only on an agent’s change', async () => {
+    const { w } = await open()
+    await focusRow(w, 'c3')
+    await openMenu(w)
+    expect(menuItem('Undo')?.textContent).toContain('Nothing to undo: this change was not saved.')
+    expect(menuItem('Undo this and every later change')).toBeUndefined()
+    await key({ key: 'Escape' })
+    await focusRow(w, 'c0')
+    await openMenu(w)
+    expect(menuItem('Undo')?.getAttribute('data-disabled')).toBeNull()
+    expect(menuItem('Undo this and every later change by Claude Desktop (agent)…')).toBeDefined()
+  })
+
+  it('must not pass: ⌥Z from a stale list proposes an undo', async () => {
+    const { w, server, client } = await open()
+    server.failReads(5)
+    await client().invalidateQueries({ queryKey: ['ws', WS, 'ledger'] })
+    await settle()
+    await focusRow(w, 'c0')
+    await altZ(w)
+    expect(proposes(server)).toHaveLength(0)
+    expect(toasts()).toEqual(['Try again first: the list may be out of date.'])
+  })
+
+  it('must not pass: a second ⌥Z while an undo runs proposes a second undo (T9)', async () => {
+    const { w, server } = await open(`/w/${WS}/activity`, { delay: 40 })
+    await new Promise((r) => setTimeout(r, 200))
+    await settle()
+    await focusRow(w, 'c0')
+    const cell = w.find('[role="gridcell"][tabindex="0"]')
+    await cell.trigger('keydown', { key: 'Ω', code: 'KeyZ', altKey: true })
+    await cell.trigger('keydown', { key: 'Ω', code: 'KeyZ', altKey: true })
+    await new Promise((r) => setTimeout(r, 300))
+    await settle()
+    expect(proposes(server)).toHaveLength(1)
+    expect(toasts()).toContain('Undo is running.')
+  })
+
+  it('must not pass: ⌥Z in a filter field undoes (T8)', async () => {
+    const { w, server } = await open()
+    const field = document.querySelector<HTMLElement>('[role="search"] button, [role="search"] input')
+    field?.focus()
+    field?.dispatchEvent(
+      new KeyboardEvent('keydown', { key: 'Ω', code: 'KeyZ', altKey: true, bubbles: true, cancelable: true }),
+    )
+    await settle()
+    expect(proposes(server)).toHaveLength(0)
+    expect(w.exists()).toBe(true)
+  })
+
+  it('must not pass: a second request from a toast while an undo runs proposes a second undo (T9, the host’s guard)', async () => {
+    const { server } = await open(`/w/${WS}/activity`, { delay: 40 })
+    await new Promise((r) => setTimeout(r, 200))
+    await settle()
+    requestUndo(WS, 'c0')
+    requestUndo(WS, 'c5')
+    await new Promise((r) => setTimeout(r, 300))
+    await settle()
+    expect(proposes(server)).toEqual([{ change_id: 'c0' }])
+    expect(toasts()).toContain('Undo is running.')
+  })
+
+  it('another workspace’s request (a toast after a switch) is refused; with no host, Undo is not available', async () => {
+    const { server } = await open()
+    requestUndo('another', 'c0')
+    await settle()
+    expect(toasts()).toEqual(['This change is in another workspace.'])
+    expect(proposes(server)).toHaveLength(0)
+  })
+})
+
+describe('[CAP-DATA-UNDO] a change’s page', () => {
+  it('Undo (⌥Z) undoes this change; Status then says Undone with the undo to open', async () => {
+    const { server } = await open(`/w/${WS}/activity/c0`)
+    const undo = document.querySelector<HTMLElement>('button[aria-label="Undo"]')
+    expect(undo?.getAttribute('aria-keyshortcuts')).toBe('Alt+Z')
+    undo?.focus()
+    await key({ key: 'Ω', code: 'KeyZ', altKey: true })
+    expect(proposes(server)).toEqual([{ change_id: 'c0' }])
+    expect(toasts()).toEqual(['Undone. 3 transactions removed.'])
+    expect(document.activeElement).toBe(undo)
+    await new Promise((r) => setTimeout(r, 50))
+    await settle()
+    const text = (document.querySelector('main')?.textContent ?? '').replace(/\s+/g, ' ')
+    expect(text).toContain('Undone')
+    expect(text).toContain('Open the undo')
+    expect(text).toContain('Already undone.')
+  })
+
+  it('a change that cannot be undone: the Undo button is disabled with its reason, and a press sends nothing', async () => {
+    const { server } = await open(`/w/${WS}/activity/c1`)
+    const undo = document.querySelector<HTMLElement>('button[aria-label="Undo"]')
+    expect(undo?.getAttribute('aria-disabled')).toBe('true')
+    const text = (document.querySelector('main')?.textContent ?? '').replace(/\s+/g, ' ')
+    expect(text).toContain('An undo cannot be undone. To get the change back, apply it again.')
+    undo?.click()
+    await settle()
+    expect(proposes(server)).toHaveLength(0)
+  })
+
+  it('a change that cannot be told whether undone says so', async () => {
+    await open(`/w/${WS}/activity/c11`)
+    const text = (document.querySelector('main')?.textContent ?? '').replace(/\s+/g, ' ')
+    expect(text).toContain('Cannot tell whether undone')
+  })
+})
+
+describe('[CAP-DATA-UNDO] [INV-16] this and every later change by an agent (D8)', () => {
+  const agents = { agents: ['Claude Desktop'], count: 12 }
+
+  it('asks first, Cancel focused; Cancel undoes nothing', async () => {
+    const { w, server } = await open(`/w/${WS}/activity`, agents)
+    await focusRow(w, 'c10')
+    await openMenu(w)
+    menuItem('Undo this and every later change by Claude Desktop (agent)…')?.click()
+    await settle()
+    expect(alertText()).toContain('Undo 3 changes by Claude Desktop (agent)?')
+    expect(document.activeElement?.textContent.trim()).toBe('Cancel')
+    ;(document.activeElement as HTMLElement).click()
+    await settle()
+    expect(proposes(server)).toHaveLength(0)
+    const list = calls(server, 'changes.list').at(-1)
+    expect(list?.query).toMatchObject({ client: 'Claude Desktop', kind: 'agent', limit: '1000' })
+  })
+
+  it('then undoes each, newest first, with one summary toast and none per step', async () => {
+    const { w, server } = await open(`/w/${WS}/activity`, agents)
+    await focusRow(w, 'c10')
+    await openMenu(w)
+    menuItem('Undo this and every later change by Claude Desktop (agent)…')?.click()
+    await settle()
+    const action = [...document.querySelectorAll<HTMLElement>('[role="alertdialog"] button')].find((b) =>
+      b.textContent.includes('Undo 3 changes'),
+    )
+    action?.click()
+    await settle()
+    expect(proposes(server)).toEqual([{ change_id: 'c0' }, { change_id: 'c5' }, { change_id: 'c10' }])
+    expect(applies(server)).toHaveLength(3)
+    expect(toasts()).toEqual(['Undone 3 changes by Claude Desktop (agent).'])
+  })
+
+  it('must not pass: going on past a refusal; it stops there and says where and why', async () => {
+    const { w, server } = await open(`/w/${WS}/activity`, agents)
+    server.proposeUndo({ plan: 'plain' }, { error: 'CHANGE_NOT_SETTLED', details: { change_id: 'c5' } })
+    await focusRow(w, 'c10')
+    await openMenu(w)
+    menuItem('Undo this and every later change by Claude Desktop (agent)…')?.click()
+    await settle()
+    ;[...document.querySelectorAll<HTMLElement>('[role="alertdialog"] button')]
+      .find((b) => b.textContent.includes('Undo 3 changes'))
+      ?.click()
+    await settle()
+    expect(proposes(server)).toEqual([{ change_id: 'c0' }, { change_id: 'c5' }])
+    expect(applies(server)).toHaveLength(1)
+    const [t] = toasts()
+    expect(t).toMatch(/^Undid 1 of 3 changes by Claude Desktop \(agent\)\. Stopped at “/)
+    expect(t).toContain('Finzytrack cannot tell yet whether this change, or a change after it, was saved.')
+  })
+
+  it('must not pass: going on past an undo that was not undone (the dialog tells it; the chain stops there)', async () => {
+    const { w, server } = await open(`/w/${WS}/activity`, agents)
+    server.applyUndo({ status: 'applied' }, { error: 'TRAIL_UNAVAILABLE' })
+    await focusRow(w, 'c10')
+    await openMenu(w)
+    menuItem('Undo this and every later change by Claude Desktop (agent)…')?.click()
+    await settle()
+    ;[...document.querySelectorAll<HTMLElement>('[role="alertdialog"] button')]
+      .find((b) => b.textContent.includes('Undo 3 changes'))
+      ?.click()
+    await settle()
+    expect(dialogText()).toContain('Not undone.')
+    await key({ key: 'Escape' })
+    expect(proposes(server)).toEqual([{ change_id: 'c0' }, { change_id: 'c5' }])
+    expect(toasts()[0]).toMatch(/^Undid 1 of 3 changes by Claude Desktop \(agent\)\. Stopped at “.*”\.$/)
+  })
+
+  it('stops at the first that needs a look: the preview opens for it, and the rest are not undone', async () => {
+    const { w, server } = await open(`/w/${WS}/activity`, agents)
+    server.proposeUndo({ plan: 'plain' }, { plan: 'warn' })
+    await focusRow(w, 'c10')
+    await openMenu(w)
+    menuItem('Undo this and every later change by Claude Desktop (agent)…')?.click()
+    await settle()
+    ;[...document.querySelectorAll<HTMLElement>('[role="alertdialog"] button')]
+      .find((b) => b.textContent.includes('Undo 3 changes'))
+      ?.click()
+    await settle()
+    expect(dialogText()).toContain('Undo preview')
+    expect(applies(server)).toHaveLength(1)
+    await key({ key: 'Escape' })
+    expect(proposes(server)).toHaveLength(2)
+    expect(toasts()[0]).toMatch(
+      /^Undid 1 of 3 changes by Claude Desktop \(agent\)\. Stopped at “.*”: it needed a look\.$/,
+    )
+  })
+})

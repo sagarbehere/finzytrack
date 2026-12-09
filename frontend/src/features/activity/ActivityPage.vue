@@ -30,12 +30,21 @@
 // - **S0263 (U2-6):** the ⋯ menu opens with Open and ends with Show transactions (the change's dates, read from its
 //   record when pressed) and Copy link; an entry filter that finds one change opens its page (`useShowInActivity`), and
 //   one that finds none says so.
+// - **Undo** (S0280, U2-10; Part A "Undo"; D1, D8, T8, T9): ⌥Z (a table key, so never in a filter field) and the ⋯
+//   menu's Undo undo the active change through the shell's one undo flow (`requestUndo`: at once, or the Undo
+//   preview); focus stays on the row. Undo is not offered (the menu item disabled with its reason under it; ⌥Z says
+//   the reason) for a change the server says cannot be undone (`undo_refused`, its words `undoReason`), an outside row
+//   ("Outside change, no Undo"), a record by a newer Finzytrack, while the list is stale, and while an undo runs ("Undo
+//   is running."). An agent's change also offers "Undo this and every later change by <name>…" (D8: one by one, newest
+//   first; `requestUndoChain`, which asks first).
 import { useMutation, useQueryClient } from '@tanstack/vue-query'
 import { computed, nextTick, shallowRef, useTemplateRef, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 
 import { readQuery, useApi } from '../../api/client'
-import type { ActivityRow } from '../../api/schemas'
+import type { ActivityRow, ListedChange } from '../../api/schemas'
+import { partyName } from '../../components/app/party'
+import { requestUndo, requestUndoChain, undoReason, undoRunning, UNDO_RUNNING } from '../changes'
 import { queryLimitsOf } from '../../api/limits'
 import type { ReadParams } from '../../api/keys'
 import { useCursorPages } from '../../api/pages'
@@ -48,9 +57,8 @@ import { useFilters } from '../../components/app/filters/useFilters'
 import { useRecordReturnFocus, useReturnFocus } from '../../components/app/returnFocus'
 import QueryState from '../../components/app/QueryState.vue'
 import DataTable from '../../components/app/table/DataTable.vue'
-import type { RowMenuItem } from '../../components/app/table/RowMenu.vue'
 import { useTablePort } from '../../components/app/table/tablePort'
-import type { PageKey } from '../../components/app/table/types'
+import type { PageKey, RowMenuItem } from '../../components/app/table/types'
 import { Button } from '../../components/ui/button'
 import UpdatingNote from '../../components/app/UpdatingNote.vue'
 import type { ErrorFacts } from '../../components/app/errorFacts'
@@ -181,6 +189,46 @@ function nextOne(v: RowView | null): void {
 }
 const LOOKS_RIGHT = { key: 'r', alt: true } as const
 const NEXT = { key: 'n', alt: true } as const
+const UNDO = { key: 'z', alt: true } as const
+/** Why Undo is not offered for change `c` now (null: it is). */
+function undoBlocked(c: ListedChange): string | null {
+  if (stale.value) return STALE_TEXT
+  if (undoRunning.value) return UNDO_RUNNING
+  return c.undo_refused === null ? null : undoReason(c.undo_refused)
+}
+/** ⌥Z, or the menu's Undo, on a row: its change through the window's undo flow, or the reason it is not offered. */
+function undoRow(v: RowView | null): void {
+  if (v === null) return
+  const c = v.row.change
+  if (c === null) {
+    showToast({
+      tone: 'info',
+      title: v.outside === null ? undoReason('newer') : 'Outside change, no Undo: it was not made by Finzytrack.',
+    })
+    return
+  }
+  const why = undoBlocked(c)
+  if (why !== null) {
+    showToast({ tone: 'info', title: why })
+    return
+  }
+  requestUndo(ws, c.change_id)
+}
+/** "Undo this and every later change by <agent>…" (D8): only on a change an agent with a name proposed. */
+function chainItem(c: ListedChange): RowMenuItem | null {
+  const name = c.proposer.client
+  if (c.proposer.kind !== 'agent' || name === null || name === '') return null
+  const label = partyName(c.proposer)
+  const why = stale.value ? STALE_TEXT : undoRunning.value ? UNDO_RUNNING : null
+  return {
+    label: `Undo this and every later change by ${label}…`,
+    disabled: why !== null,
+    ...(why === null ? {} : { note: why }),
+    run: () => {
+      requestUndoChain(ws, { changeId: c.change_id, client: name, label })
+    },
+  }
+}
 const keys: readonly PageKey<RowView>[] = [
   {
     key: LOOKS_RIGHT,
@@ -194,6 +242,13 @@ const keys: readonly PageKey<RowView>[] = [
     label: 'Next change not reviewed',
     run: ({ block }) => {
       nextOne(block)
+    },
+  },
+  {
+    key: UNDO,
+    label: 'Undo the change',
+    run: ({ block }) => {
+      undoRow(block)
     },
   },
 ]
@@ -213,6 +268,8 @@ function rowMenu(v: RowView): readonly RowMenuItem[] {
       },
     ]
   const id = v.row.change.change_id
+  const blocked = undoBlocked(v.row.change)
+  const chain = chainItem(v.row.change)
   return [
     { label: 'Open', run: () => void openChange(id) },
     {
@@ -230,6 +287,16 @@ function rowMenu(v: RowView): readonly RowMenuItem[] {
         nextOne(v)
       },
     },
+    {
+      label: 'Undo',
+      keys: UNDO,
+      disabled: blocked !== null,
+      ...(blocked === null ? {} : { note: blocked }),
+      run: () => {
+        undoRow(v)
+      },
+    },
+    ...(chain === null ? [] : [chain]),
     { label: 'Show transactions', run: () => void openTransactions(id, v.when) },
     { label: 'Copy link', run: () => void copyLink(id) },
   ]

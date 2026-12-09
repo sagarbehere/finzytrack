@@ -11,16 +11,13 @@ import { DropdownMenuContent, DropdownMenuPortal } from 'reka-ui'
 import { computed } from 'vue'
 
 import { DropdownMenu, DropdownMenuItem, DropdownMenuShortcut } from '../../ui/dropdown-menu'
-import { chordText, type KeyChord } from '../keyGroups'
+import { chordText } from '../keyGroups'
 import { usePopupLayer } from '../popupLayer'
+import type { RowMenuItem } from './types'
 
-export interface RowMenuItem {
-  readonly label: string
-  /** The item's key, shown beside it (the page runs it as one of its keys too). */
-  readonly keys?: KeyChord
-  readonly disabled?: boolean
-  run(): void
-}
+// the item's type lives in `types.ts` (S0280: a page's .ts code reads it with its types; a type from a .vue file is
+// opaque to the type-aware lint there)
+export type { RowMenuItem } from './types'
 
 const props = defineProps<{
   items: readonly RowMenuItem[]
@@ -71,7 +68,11 @@ function onCloseFocus(e: Event): void {
           :disabled="item.disabled === true"
           @click="item.run()"
         >
-          {{ item.label }}
+          <span v-if="item.note" class="flex flex-col">
+            <span>{{ item.label }}</span>
+            <span class="text-muted-foreground text-xs">{{ item.note }}</span>
+          </span>
+          <template v-else>{{ item.label }}</template>
           <DropdownMenuShortcut v-if="item.keys">{{ chordText(item.keys, props.apple) }}</DropdownMenuShortcut>
         </DropdownMenuItem>
       </DropdownMenuContent>

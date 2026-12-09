@@ -7,13 +7,18 @@
 // - **Header**: "‹ Activity" (back to the list, focus on the row it came from), the summary as the title, then Who
 //   (with "saved by" and the "as claimed" note), When, Status (said as the server says it: `detail.ts`), Why (the
 //   agent's own words, as text, INV-09) and, for an agent's change, "AI can make mistakes — review output carefully.".
-//   "Undoes" links to the change it undid. No Undo here yet (U2-10): the page offers and promises none.
+//   "Undoes" links to the change it undid. S0280 (U2-10): Status says "Undone" with "Open the undo", or "Cannot tell
+//   whether undone" (`undoneStatus`).
 // - **Buttons**: Looks right (⌥R; only while the change's record reads and `changes.get` does not say it is reviewed:
 //   fix round 1, verifier V2, V3; S0257's `useMarkReviewed`, the same words),
 //   Next not reviewed (⌥N: opens the next change not reviewed, in the list's order, wrapping), Show transactions (the
 //   change's dates; D5), Copy link. ⌥N is refused while the list read failed ("Try again first: the list may be out
 //   of date.") or has not answered ("Still reading …"), and when it finds none in a list that holds only the newest
 //   changes it says so. The keys work anywhere on the page but in a field, and are listed under "This page" in `?`.
+// - **Undo** (S0280, U2-10; Part A "Undo", ways in 3; D1): the header's Undo (⌥Z, on the page, never in a field)
+//   undoes this change through the shell's one undo flow (`requestUndo`: at once, or the Undo preview); focus stays on
+//   the button, which keeps it while disabled (`aria-disabled`). It is shown disabled, with its reason under the
+//   buttons, when the server says the change cannot be undone (`undo_refused`, `undoReason`) and while an undo runs.
 // - **Then** ChangeView, and "Files: …", each followed by "(changed outside Finzytrack since)" when the list's outside
 //   row after the change names it.
 // - **States**: loading (after the display delay), not found (`CHANGE_NOT_FOUND`: `detail.ts`'s words, Go to
@@ -39,7 +44,8 @@ import { localMinute } from '../../domain/dates'
 import { nowMs } from '../../platform/clock'
 import { systemTimeZone } from '../../platform/timeZone'
 import { changeRoute } from './changeRoute'
-import { detailStatus, NOT_FOUND, whoLines } from './detail'
+import { requestUndo, undoReason, undoRunning, UNDO_RUNNING } from '../changes'
+import { detailStatus, NOT_FOUND, undoneStatus, whoLines } from './detail'
 import { WhoText } from './WhoText'
 import { reviewMark } from './rows'
 import { nextNotReviewed } from './review'
@@ -85,6 +91,25 @@ const status = computed(() => (answer.value === null ? null : detailStatus(answe
 const when = computed(() => (change.value === null ? null : (localMinute(change.value.at, zone) ?? change.value.at)))
 const who = computed(() => (change.value === null ? null : whoLines(change.value)))
 const agent = computed(() => change.value?.proposer.kind === 'agent')
+const undoneLine = computed(() => (answer.value === null ? null : undoneStatus(answer.value)))
+
+// --- Undo (S0280) ----------------------------------------------------------------------------------------------------
+/** Why Undo is not offered now (null: it is). */
+const undoBlocked = computed((): string | null => {
+  const a = answer.value
+  if (a === null) return null
+  if (undoRunning.value) return UNDO_RUNNING
+  return a.undo_refused === null ? null : undoReason(a.undo_refused)
+})
+function undo(): void {
+  if (answer.value === null) return
+  const why = undoBlocked.value
+  if (why !== null) {
+    showToast({ tone: 'info', title: why })
+    return
+  }
+  requestUndo(ws, changeId.value)
+}
 
 // --- The review mark and ⌥N (S0257's marks) -------------------------------------------------------------------------
 const mark = useMarkReviewed(ws)
@@ -189,11 +214,13 @@ function back(): void {
 // --- Keys (INV-33) --------------------------------------------------------------------------------------------------
 const LOOKS_RIGHT: KeyChord = { key: 'r', alt: true }
 const NEXT: KeyChord = { key: 'n', alt: true }
+const UNDO: KeyChord = { key: 'z', alt: true }
 useKeyGroup(() => ({
   name: 'This page',
   rows: [
     { what: 'Looks right: mark the change reviewed', keys: chordText(LOOKS_RIGHT, port.apple) },
     { what: 'Open the next change not reviewed', keys: chordText(NEXT, port.apple) },
+    { what: 'Undo this change', keys: chordText(UNDO, port.apple) },
   ],
 }))
 /** A chord as `aria-keyshortcuts` writes it ("Alt+R"). */
@@ -210,6 +237,9 @@ function onKey(e: KeyboardEvent): void {
   } else if (matchesChord(NEXT, e, port.apple)) {
     e.preventDefault()
     nextOne()
+  } else if (matchesChord(UNDO, e, port.apple)) {
+    e.preventDefault()
+    undo()
   }
 }
 onMounted(() => {
@@ -292,7 +322,20 @@ watch(changeId, () => {
           >
         </Button>
         <Button variant="outline" size="sm" @click="copyLink">Copy link</Button>
+        <Button
+          variant="outline"
+          size="sm"
+          aria-label="Undo"
+          :aria-keyshortcuts="ariaKeys(UNDO)"
+          :aria-disabled="undoBlocked !== null ? 'true' : undefined"
+          :aria-describedby="undoBlocked !== null ? 'ft-undo-why' : undefined"
+          class="aria-disabled:opacity-50"
+          @click="undo"
+        >
+          Undo <span class="text-muted-foreground text-xs">{{ chordText(UNDO, port.apple) }}</span>
+        </Button>
       </div>
+      <p v-if="undoBlocked !== null" id="ft-undo-why" class="text-muted-foreground text-sm">{{ undoBlocked }}</p>
       <p v-if="listFailed" class="text-muted-foreground text-sm">
         Could not read the activity list, so Next not reviewed waits. {{ STALE_TEXT }}
         <Button variant="link" size="sm" class="px-1" @click="void list.refetch()">Try again</Button>
@@ -333,6 +376,16 @@ watch(changeId, () => {
           >
           <span v-if="change === null && !answer.newer" class="text-muted-foreground">
             Finzytrack cannot read this change’s record, so its details are not shown.
+          </span>
+          <span v-if="undoneLine !== null" class="flex flex-wrap gap-x-2">
+            {{ undoneLine.text }}
+            <RouterLink
+              v-if="undoneLine.by !== null"
+              :to="changeRoute(ws, undoneLine.by)"
+              tabindex="0"
+              class="text-primary underline underline-offset-2"
+              >Open the undo</RouterLink
+            >
           </span>
           <span
             v-if="change !== null && change.undoes !== null && change.undoes.length > 0"
