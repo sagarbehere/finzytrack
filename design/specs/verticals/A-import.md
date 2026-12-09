@@ -331,6 +331,13 @@ So this vertical's design pass runs in four steps:
   Applied: recording the balance (IC10, I16, `balance.add` in the commit's plan) is BL-0486 with the owner's picks, and ADR-0028 has a dated amendment for "Default off."; job 3, Part A's board 2b paragraph and "Finance meaning", and Part B's rules and statement check say how a rule maps the Balance column, how each row is checked, and what a file with no balance shows; I4 grows by 1 d.
   Asked (2026-12-09), Q9: "When you confirm an imported line is the same as an existing transaction, should Finzytrack add the statement's reference to that transaction's import-key?" Offered as: "A: Backlog, with email (Recommended), Cheapest: built later with email import, which needs the same 'append to an existing key' step to settle pending alerts; B: In the first build, Cleanest, +2-3 d." With the facts checked: v0.3 matched exact ids but never marked an existing transaction; ADR-0026 already allows appending on a confirmed duplicate. Owner's answer (verbatim): "A: Backlog, with email (Recommended)"
   Applied: IC5 and I15 are BL-0487, built with email import (Q6); the review's "same as existing" choice is unchanged and Register only leaves the line out.
+  Q2, Q3 and Q4 were asked together with Q1 (2026-12-09); Q1's answer opened the discussion above, and these three were answered at once. Q6 and Q7 were asked later the same day, one at a time.
+  - Asked (2026-12-09), Q2: "Import Q2: a line with no category when you press Register? (v0.3 silently put it in Expenses:Unknown.)" Offered as: "Refuse, with one-step fill (Cheapest, Cleanest, Recommended): Register waits until every line has a category; 'Put the remaining 5 in…' picks one account for all of them in one step. Nothing is invented. / Holding account from Settings: You choose a holding account once; empty lines go there at every Register (closer to v0.3, but silent)." Owner's answer (verbatim): "Refuse, with one-step fill (Cheapest, Cleanest, Recommended)"
+  - Asked (2026-12-09), Q3: "Import Q3: a POSSIBLE duplicate you haven't decided when you press Register? (Exact duplicates are left out and listed unless you choose 'Import anyway'.)" Offered as: "Import after one warning (Cheapest, Recommended): Imported after 'Save with 1 warning' in the review (v0.3's 'Register anyway'). A missing line is the bigger pain; Reconciliation catches both. / Leave out, list it: Not registered, listed as 'possible duplicate', with 'Import anyway' afterwards. / Block Register until decided (Cleanest): No ambiguity reaches the ledger, but slower on busy days." Owner's answer (verbatim): "Import after one warning (Cheapest, Recommended)"
+  - Asked (2026-12-09), Q4: "Import Q4: how should categories be suggested? (On the demo, v0.3's classifier gave 7 of 8 lines the same category, salary included.)" Offered as: "Rules, then 'last time' (Recommended): Your rules first, then 'last time this merchant went to …' from your own ledger, each suggestion saying where it came from. No classifier for now; add it later if this misses too often. / Port v0.3's classifier, fixed (Cheapest): Fills empty lines only, sees in/out direction. ~3 days; adds tens of MB of maths libraries to the app. / Both: rules, last time, then classifier (Cleanest): All three tiers (ADR-0027). ~5-6 days." Owner's answer (verbatim): "Both: rules, last time, then classifier (Cleanest)" (option C under Q4 below).
+  - Asked (2026-12-09), Q6: "Import Q6: email import (bank alert emails read from your mailbox into the same review table; card alerts pending until the statement settles them). When?" Offered as: "A. Next Lane A batch, after Reconciliation (Cheapest, Recommended): File import and Reconciliation first; v0.3 keeps doing email imports until you switch. Recommended unless email alerts are your main daily import. / B. In this vertical, right after file import (Cleanest): Import page complete in one go; about 8-12 more days before Import is done, and Reconciliation moves back by as much. Right choice if you import from email most days." Owner's answer (verbatim): "A. Next Lane A batch, after Reconciliation (Cheapest, Recommended)"
+    Then asked: "Email import (later batch): which email-imported transactions, if any, should start as 'pending' (Beancount's ! flag: still counted in every balance, flipped to final when the matching statement line arrives)?" Offered as: "Only card authorisations (Recommended) / None: all final, as in v0.3 (Cheapest) / Decide at the email design pass." Owner's answer (verbatim): "Decide at the email design pass"
+  - Asked (2026-12-09), Q7: "Import Q7: how are parsing rules (one per bank: which column is what, date format, sign, rows to skip) saved, especially ones an AI writes?" Offered as: "B. Rules saved as changes (Cleanest, Recommended): You or an agent (only after testing it on the file) save a rule like a ledger change: listed in Activity (who, when, why) and undoable once. Plus a one-time copy of your v0.3 rule files. ~3-5 days, shared with dashboards (Lane B needs the same). / A. Editor only; agent drafts (Cheapest): You save rules in the editor; an agent can only test and hand you a rule's text to paste. Plus the one-time copy from v0.3." Owner's answer (verbatim): "B. Rules saved as changes (Cleanest, Recommended)"
 - **UX and finance review** (`.claude/agents/design-reviewer.md`, Part A): not yet.
 - **Technical review** (`.claude/agents/tech-reviewer.md`, Part B): not yet.
 - **Mock-up pick:** not yet.
@@ -356,7 +363,7 @@ So this vertical's design pass runs in four steps:
 
 Each option's mechanism is checked against v0.3's code or v0.4's (cited in Part A and B). Cheapest = least work and risk now; Cleanest = best design; Recommended = my judgement.
 
-**All nine are answered** (owner, 2026-12-09), each marked **Answered** under its question. Q1, Q5, Q8 and Q9 carry the owner's words (quoted in Reviews); Q2, Q3, Q4, Q6 and Q7 are as the orchestrator recorded the owner's picks in session, and their verbatim words are still to be quoted in Reviews by the orchestrator.
+**All nine are answered** (owner, 2026-12-09), each marked **Answered** under its question. Each answer is quoted in the owner's words in Reviews.
 
 **Q1. One drop zone, or v0.3's tabs?** (IC1, IC2; boards 1 and 2)
 - A. Keep v0.3's OFX / CSV / XLS tabs with a rule picker, in the new look. *Cheapest.*
@@ -367,19 +374,19 @@ Each option's mechanism is checked against v0.3's code or v0.4's (cited in Part 
 **Q2. A line with no category at Register?** v0.3 put such lines in "Expenses:Unknown" by itself.
 - A. Register refuses until every line has a category; a button "Put the remaining 5 in…" lets you pick one account for all of them in one step. *Cheapest, Cleanest, Recommended:* nothing is invented, and it is still one step.
 - B. A "holding account" you choose once in Settings fills empty lines at every Register. Closer to v0.3's habit, but lines get filled without you seeing it.
-- **Answered:** A (Register refuses, with the one-step "Put the remaining N in…"; orchestrator's record).
+- **Answered:** A (owner, 2026-12-09, quoted in Reviews): Register refuses, with the one-step "Put the remaining N in…".
 
 **Q3. A possible duplicate you have not decided at Register?** (exact matches are left out and listed, unless you choose "Import anyway")
 - A. Imported, after one "Save with 1 warning" in the review, as v0.3's "Register anyway" (the approved Transactions board 8). *Cheapest, Recommended:* a missing line is your bigger pain than an extra one, and Reconciliation catches both.
 - B. Left out, listed as "not registered: possible duplicate", with "Import anyway" afterwards.
 - C. Register stays disabled until each is decided. *Cleanest* (no ambiguity reaches the ledger), but slower on busy days.
-- **Answered:** A (imported after one warning in the review; orchestrator's record).
+- **Answered:** A (owner, 2026-12-09, quoted in Reviews): imported after one warning in the review.
 
 **Q4. How should categories be suggested?** On the demo run, v0.3's classifier gave seven of eight lines the same expense category, the salary among them.
 - A. Port v0.3's classifier, fixed to fill empty lines only and to see in/out direction. *Cheapest* (3 d), adds tens of MB of maths libraries to the app.
 - B. Your rules, then "last time this merchant went to …" from your own ledger, each suggestion saying where it came from; no classifier for now. *Recommended:* explainable, small, and most daily merchants repeat; the classifier can be added later if B misses too often.
 - C. B plus the classifier as a last tier. *Cleanest* (ADR-0027's full tiers), about 5-6 d.
-- **Answered:** C (all three tiers; orchestrator's record); I9 is 5-6 d.
+- **Answered:** C (owner, 2026-12-09, quoted in Reviews): all three tiers; I9 is 5-6 d.
 
 **Q5. AI inside the Import page (v0.3's AI tab and "Describe a transaction" box)?** Both need an AI model set in Finzytrack. **Settled by the owner's discussion (2026-12-09):** A, shaped as the With AI tab: now a panel for your connected agent whose lines come back to the page; later the built-in assistant reads in the tab itself (board 2c; Reviews, the owner's discussion).
 - A. In this vertical, AI works through your agent (Claude Desktop): it reads PDFs, screenshots and sentences and hands Finzytrack the lines, checked like a file. The in-page AI tab and box come with the built-in assistant lane, before release. *Cheapest, Cleanest, Recommended:* one AI path, no second AI setup now.
@@ -388,12 +395,12 @@ Each option's mechanism is checked against v0.3's code or v0.4's (cited in Part 
 **Q6. Email import: when?** (IMAP profiles, regex or AI, card alerts as pending until the statement settles them)
 - A. Next batch of lane A, after Reconciliation's first screens; v0.3 stays your daily app until the switch anyway. *Cheapest, Recommended.*
 - B. In this vertical, after file import (+8-12 d before the Import page is done). *Cleanest* only in that the page is complete at once.
-- **Answered:** A (the next batch of lane A, after Reconciliation's first screens; orchestrator's record). Whether email "pending" flags are used is decided at the email design pass.
+- **Answered:** A (owner, 2026-12-09, quoted in Reviews): the next batch of lane A, after Reconciliation's first screens. Whether email "pending" flags are used is decided at the email design pass (owner, same day).
 
 **Q7. Saving parsing rules, and your v0.3 rules.**
 - A. You save rules in the editor; an agent can only draft a rule and show it to you. "Copy rules from Finzytrack 0.3…" brings your rule files over. *Cheapest.*
 - B. Rules are saved as changes (in Activity, one Undo), by you or by an agent after it tried the rule on the file; plus the copy from 0.3. *Cleanest, Recommended:* AI-written rules are a priority you named, and this is the same machinery dashboards need (+3-5 d, shared).
-- **Answered:** B (orchestrator's record).
+- **Answered:** B (owner, 2026-12-09, quoted in Reviews).
 
 **Q8. Record the statement's closing balance at Register?** When the file states it and the lines add up, Finzytrack can add the Beancount line `2026-03-16 balance Assets:Bank:Checking 5,261.40 EUR` (Beancount checks the balance at the start of the day after the statement's last day), which is what makes "reconciled through" move forward.
 - A. Not in Import; Reconciliation's screen does it. *Cheapest.*
