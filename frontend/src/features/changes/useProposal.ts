@@ -280,7 +280,9 @@ export function useProposal(ws: MaybeRefOrGetter<string>, source: SaveSource | U
             tone: 'success',
             ...toast,
             ...(p.recheck ? { body: 'This was your last save. Save again for any newer edits.' } : {}),
-            // S0280 (U2-10): the toast's Undo, bound to the workspace the plan was made in
+            // S0280 (U2-10): the toast's Undo, bound to the workspace the plan was made in; it still closes after the
+            // usual time (owner, 2026-12-09, S0280 Q2: "Close after 5 s"; the exception to D4b)
+            timed: true,
             ...(p.changeId === ''
               ? {}
               : {

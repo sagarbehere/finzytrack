@@ -259,14 +259,21 @@ describe('[CAP-DATA-UNDO] the chain: this and every later change by an agent (D8
     row('c0'),
   ]
   it('newest first, from the top down to the picked change, only this agent’s own, skipping nothing to undo', () => {
-    expect(chainOf(rows, 'c1', 'Claude Desktop')).toEqual({
+    const clear = rows.filter((r) => r.id !== 'c1a')
+    expect(chainOf(clear, 'c1', 'Claude Desktop')).toEqual({
       found: true,
       steps: [
         { changeId: 'c5', summary: 'summary c5' },
-        // a change it cannot judge stays: the chain stops there with the server's refusal
-        { changeId: 'c1a', summary: 'summary c1a' },
         { changeId: 'c1', summary: 'summary c1' },
       ],
+      blocked: null,
+    })
+  })
+  it('F5: a change it cannot undo now ends the list there: the ones above it, and it named (never skipped)', () => {
+    expect(chainOf(rows, 'c1', 'Claude Desktop')).toEqual({
+      found: true,
+      steps: [{ changeId: 'c5', summary: 'summary c5' }],
+      blocked: { changeId: 'c1a', summary: 'summary c1a', refused: 'not_settled' },
     })
   })
   it('must not pass: an older change, another agent’s, a window change saved by the agent', () => {
@@ -279,7 +286,7 @@ describe('[CAP-DATA-UNDO] the chain: this and every later change by an agent (D8
     expect(ids).not.toContain('c1b')
   })
   it('a picked change not in the read: nothing', () => {
-    expect(chainOf(rows, 'missing', 'Claude Desktop')).toEqual({ found: false, steps: [] })
+    expect(chainOf(rows, 'missing', 'Claude Desktop')).toEqual({ found: false, steps: [], blocked: null })
   })
   it('the question and the summary', () => {
     expect(chainQuestion(4, 'Claude Desktop (agent)')).toEqual({
@@ -297,7 +304,20 @@ describe('[CAP-DATA-UNDO] the chain: this and every later change by an agent (D8
       title: 'Undid 1 of 4 changes by X.',
       body: 'Stopped at “S”: Finzytrack cannot tell yet. Try again in a moment.',
     })
-    expect(chainToast(2, 4, 'X', { kind: 'looked', summary: 'S' }).body).toBe('Stopped at “S”: it needed a look.')
+    // F4: whether the change that needed a look was undone there
+    expect(chainToast(2, 4, 'X', { kind: 'looked', summary: 'S', undone: true }).body).toBe(
+      'Undid “S” after a look, then stopped.',
+    )
+    expect(chainToast(1, 4, 'X', { kind: 'looked', summary: 'S', undone: false }).body).toBe(
+      'Stopped at “S”: it needed a look, and it was not undone.',
+    )
+    expect(chainToast(1, 2, 'X', { kind: 'blocked', summary: 'S', reason: 'R.' }).body).toBe('Stopped before “S”: R.')
+    expect(chainToast(1, 3, 'X', { kind: 'left' })).toEqual({
+      tone: 'warning',
+      title: 'Undid 1 of 3 changes by X.',
+      body: 'Stopped: the workspace was closed.',
+    })
+    expect(chainQuestion(1, 'X', { summary: 'S', reason: 'R.' }).body).toMatch(/ It stops before “S”: R\.$/)
     expect(chainToast(0, 4, 'X', { kind: 'stopped', summary: 'S' }).body).toBe('Stopped at “S”.')
   })
 })

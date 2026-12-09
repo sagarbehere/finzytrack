@@ -4,9 +4,11 @@
 // - **Later** is the list's order: the rows above the picked one. Only changes the agent proposed are taken (the name
 //   matched exactly and `kind: agent`): a window change "saved by" that agent, or one of another agent, never is.
 // - **Nothing to undo** is skipped: a change already undone, an undo (an undo is never undone), a change not saved.
-//   Every other refusal (its own outcome or an undo of it not known, a record by a newer Finzytrack) stays in the list,
-//   so the chain stops there with the server's own refusal rather than skip a change it cannot judge.
-import type { ActivityRow, ListedChange } from '../../api/schemas'
+// - **A change that cannot be undone now** (any other `undo_refused`: its own outcome or an undo of it not known, a
+//   record by a newer Finzytrack) ends the list there (`blocked`): the chain undoes the ones above it and stops before
+//   it, never skipping a change it cannot judge, and its question says so before it starts (S0280 fix round 1, F5:
+//   the count is of the changes it will try).
+import type { ActivityRow, ListedChange, UndoRefused } from '../../api/schemas'
 
 /** One change the chain undoes. */
 export interface ChainItem {
@@ -16,21 +18,29 @@ export interface ChainItem {
 
 const SKIP: ReadonlySet<ListedChange['undo_refused']> = new Set(['undone', 'an_undo', 'not_applied'])
 
-/** The changes to undo, newest first, from `rows` (newest first, as `changes.list` answers them); `found` false when
- * the picked change is not among them (it is then not undone, nor anything after it). */
+/** The first change the chain cannot undo now, and why (the server's `undo_refused`). */
+export interface ChainBlock extends ChainItem {
+  readonly refused: UndoRefused
+}
+
+/** The changes to undo, newest first, from `rows` (newest first, as `changes.list` answers them), up to the first one
+ * that cannot be undone now (`blocked`); `found` false when the picked change is not among them (nothing is then
+ * undone). */
 export function chainOf(
   rows: readonly ActivityRow[],
   pickedId: string,
   client: string,
-): { found: boolean; steps: ChainItem[] } {
+): { found: boolean; steps: ChainItem[]; blocked: ChainBlock | null } {
   const at = rows.findIndex((r) => r.change?.change_id === pickedId)
-  if (at < 0) return { found: false, steps: [] }
+  if (at < 0) return { found: false, steps: [], blocked: null }
   const steps: ChainItem[] = []
   for (const r of rows.slice(0, at + 1)) {
     const c = r.change
     if (c === null || c.proposer.kind !== 'agent' || c.proposer.client !== client) continue
     if (SKIP.has(c.undo_refused)) continue
+    if (c.undo_refused !== null)
+      return { found: true, steps, blocked: { changeId: c.change_id, summary: c.summary, refused: c.undo_refused } }
     steps.push({ changeId: c.change_id, summary: c.summary })
   }
-  return { found: true, steps }
+  return { found: true, steps, blocked: null }
 }

@@ -117,6 +117,12 @@ Owner, 2026-12-01, in session, on the forms canvas (S0200; https://claude.ai/art
 - **Copy diagnostics** goes through a port the app provides (`provideDiagnostics`; `app/errors/diagnostics.ts`, `platform/clipboard.ts`): a summary of fixed fields only (E9a); a refused copy shows the text selected with the copy key and claims nothing; "Diagnostics copied" is an info toast.
 - The rest of this ADR stands.
 
+## Amendment (2026-12-09): one exception to D4b, the saved toast's Undo (S0280)
+
+Owner, 2026-12-09, in session, asked through the orchestrator: "Undo (S0280) Q2: the 'Saved' toast now carries an Undo button. Your toast rule (D4b, S0198) keeps any toast with an action on screen until dismissed, so frequent saves can stack up to 5 toasts. Keep that?", offered "Keep the rule (Recommended)" and "Close after 5 s" (this one toast closes like a plain success toast; Undo stays on Activity and ⌥Z; an exception to D4b). The owner: "Close after 5 s".
+- **Built:** `showToast`'s `timed` option: an info or success toast with an action that says `timed` closes after `TOAST_DURATION_MS`, paused by the pointer, focus and an open dialog as any timed toast is; an error or a warning stays whatever it says. The window save's "Saved 3 transactions." with Undo is the one caller (`features/changes/useProposal.ts`). Every other toast with an action still stays until dismissed.
+- The rest of D4b, and of this ADR, stands.
+
 ## References
 
 review:17 §0–§4; review:25 §3.1; ADR-0006, ADR-0036; INV-15, INV-16, INV-18.

@@ -103,14 +103,27 @@ export function refusalToast(
   return { title: NOT_UNDONE, body: `${error.message} ${first}${named}${more}.` }
 }
 
-/** The chain's question (D8; INV-16: a confirm with Cancel focused, before many undos that cannot be undone). */
-export function chainQuestion(count: number, name: string): { title: string; body: string; action: string } {
+/** The change the chain stops before (it cannot be undone now): its summary and the disabled Undo's reason. */
+export interface ChainBlocked {
+  readonly summary: string
+  readonly reason: string
+}
+
+/** The chain's question (D8; INV-16: a confirm with Cancel focused, before many undos that cannot be undone). `count`
+ * is the changes it will try (S0280 fix round 1, F5): those above the first that cannot be undone now, which the
+ * question names. */
+export function chainQuestion(
+  count: number,
+  name: string,
+  blocked: ChainBlocked | null = null,
+): { title: string; body: string; action: string } {
   const changes = plural(count, 'change', 'changes')
   return {
     title: `Undo ${changes} by ${name}?`,
     body:
       'Finzytrack undoes them one at a time, newest first, and stops at the first one that needs a look or cannot ' +
-      'be undone. An undo cannot be undone.',
+      'be undone. An undo cannot be undone.' +
+      (blocked === null ? '' : ` It stops before “${blocked.summary}”: ${blocked.reason}`),
     action: `Undo ${changes}`,
   }
 }
@@ -121,10 +134,14 @@ export type ChainStop =
   | { readonly kind: 'done' }
   /** a propose refused (nothing written): its reason */
   | { readonly kind: 'refused'; readonly summary: string; readonly error: AppError | null }
-  /** the undo needed a look: the preview opened (and, when the person undid it there, it is counted) */
-  | { readonly kind: 'looked'; readonly summary: string }
+  /** the undo needed a look: the preview opened; `undone`: the person undid it there (it is counted) */
+  | { readonly kind: 'looked'; readonly summary: string; readonly undone: boolean }
   /** the apply ended otherwise (not undone, stale, Cannot tell): the dialog told it */
   | { readonly kind: 'stopped'; readonly summary: string }
+  /** every change above one that cannot be undone now was undone; it stopped before that one */
+  | ({ readonly kind: 'blocked' } & ChainBlocked)
+  /** the workspace was closed (a switch or a quit) while it ran: after the step in flight, nothing more */
+  | { readonly kind: 'left' }
 
 /** The chain's summary toast (D8): "Undone 4 changes by Claude Desktop (agent)." or "Undid 2 of 4 changes by …" with
  * where and why it stopped. */
@@ -143,8 +160,19 @@ export function chainToast(
       return { tone: 'warning', title, body: `Stopped at “${stop.summary}”: ${why}` }
     }
     case 'looked':
-      return { tone: 'warning', title, body: `Stopped at “${stop.summary}”: it needed a look.` }
+      // F4: say whether the change that needed a look was undone there
+      return {
+        tone: 'warning',
+        title,
+        body: stop.undone
+          ? `Undid “${stop.summary}” after a look, then stopped.`
+          : `Stopped at “${stop.summary}”: it needed a look, and it was not undone.`,
+      }
     case 'stopped':
       return { tone: 'warning', title, body: `Stopped at “${stop.summary}”.` }
+    case 'blocked':
+      return { tone: 'warning', title, body: `Stopped before “${stop.summary}”: ${stop.reason}` }
+    case 'left':
+      return { tone: 'warning', title, body: 'Stopped: the workspace was closed.' }
   }
 }

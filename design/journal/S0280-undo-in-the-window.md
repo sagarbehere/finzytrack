@@ -250,5 +250,21 @@ frontend's `features/changes/`, `features/activity/`, `useToasts`, `useConfirm`,
   the save kind in S0264, not again for the undo kind).
 
 ## Verifier
+- Round 1, head 7cb7a29d: PASS WITH FINDINGS (2 Medium, 4 Low, no High). Fix round 1 below.
+
+| ID | Severity | Class | Disposition |
+|---|---|---|---|
+| F1 | Medium | a | A workspace closed mid-chain left the undone steps untold (`quiet`, and `if (gone()) return` before the summary). Fixed: the chain counts the step in flight once it settles, then always tells its summary ("… Stopped: the workspace was closed."); `undoHost.test.ts` "F1: …" (two cases, the verifier's V-A among them). |
+| F2 | Medium | c | Promised tests missing. Added in `undoHost.test.ts`: a close while an undo's apply runs, the chain while the host leaves (F1's two), the chain's list read failing, a later change's record unreadable, INTERNAL and a lost connection on the apply (Cannot tell), a stale row (`CHANGE_ALREADY_UNDONE`), a lost propose; `proposalReview.test.ts` "S0280: the saved toast offers Undo …". |
+| F3 | Low | c | Mutants on the chain's looked-and-undone step survived. Tests added: "F3/F4: a step undone after a look …" and "F3: the last step undone after a look: the chain is whole". |
+| F4 | Low | d | The summary read as if a step undone in the preview was not. Fixed: "Undid “S” after a look, then stopped." or "Stopped at “S”: it needed a look, and it was not undone." (`undo.test.ts`). |
+| F5 | Low | d | The question counted changes the chain knew it could not undo. Fixed: `chainOf` ends the list before the first change that cannot be undone now (`blocked`), the question counts only the rest and names it ("It stops before “S”: <reason>"), the summary says "Stopped before …"; `undo.test.ts` "F5", `undoHost.test.ts` "F5". |
+| F6 | Low | d | The change page's ⌥Z acted anywhere outside a field; the spec said the table or the header's buttons. The spec is amended for the change page: its three keys (⌥R, ⌥N, ⌥Z) act anywhere on the page but in a field, since that page has no filter field and one rule is easier to learn; Activity keeps ⌥Z a table key (T8). |
+
+**The owner's answers to the policy questions** (2026-12-09, in session, through the orchestrator), verbatim:
+- Q1, asked: "Undo (S0280) Q1: "Undo this and every later change by <agent>" can undo many changes at once, and an undo cannot itself be undone. Ask first?" Options: "Confirm first (Recommended)" / "Start at once". Owner: "Confirm first (Recommended)". Already built.
+- Q2, asked: "Undo (S0280) Q2: the 'Saved' toast now carries an Undo button. Your toast rule (D4b, S0198) keeps any toast with an action on screen until dismissed, so frequent saves can stack up to 5 toasts. Keep that?" Options: "Keep the rule (Recommended)" / "Close after 5 s" (this one toast closes like a plain success toast; Undo stays on Activity and ⌥Z; an exception to D4b). Owner: "Close after 5 s". Built in fix round 1: `showToast`'s `timed` (an info or success toast with an action that still closes after `TOAST_DURATION_MS`, paused by pointer, focus and a dialog like any timed toast); recorded in ADR-0035's amendment of 2026-12-09, `useToasts.ts`'s header and `frontend/CLAUDE.md`; `toasts.test.ts` "S0280: …" on fake timers, with its must-not-pass for an error or a warning.
+
+Fix round 1's mutants (`scripts/mutants.py`, plan `s0280-fr1-mutants.toml` in the session scratchpad, on the lines the fix changed: the chain's close, count and stop, `chainOf`'s `blocked`, the question's count, the looked words, `timed` in the store and the saved toast): 9 tried, 9 killed. `useToasts`' first form (`timed` only for info or success) had a term no case could reach, since an error or a warning stays by its own term: it was dropped, not tested (an equivalent mutant).
 
 ## Retro

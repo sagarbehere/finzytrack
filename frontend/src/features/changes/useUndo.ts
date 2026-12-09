@@ -41,6 +41,7 @@ import {
   NOT_UNDONE,
   refusalToast,
   undoneToast,
+  undoReason,
   type ChainStop,
   type LaterChange,
 } from './undoWords'
@@ -82,11 +83,12 @@ export function useUndo(ws: string): UndoFlow {
   /** What the flow told of the step in flight: its outcome, and whether the preview opened. */
   const heard: { last: ApplyOutcome | null; looked: boolean } = { last: null, looked: false }
   const router = inject(routerKey, null)
-  /** The host left (a switch): a chain stops after the step in flight, and nothing more is told. */
-  let disposed = false
-  const gone = () => disposed
+  /** The host left (a switch or a quit closed the workspace): a chain stops after the step in flight and still tells
+   * what it did (S0280 fix round 1, F1); a single undo's apply in flight is told by `useProposal`'s caller-gone path. */
+  const left = shallowRef(false)
+  const gone = () => left.value
   onScopeDispose(() => {
-    disposed = true
+    left.value = true
   })
 
   const proposeUndo = async (changeId: string): Promise<UndoProposal> =>
@@ -117,13 +119,15 @@ export function useUndo(ws: string): UndoFlow {
     },
   )
 
-  /** The flow is idle again (its dialog closed, or a direct undo told). */
+  /** The flow is idle again (its dialog closed, or a direct undo told), or the host left and no call is in flight (the
+   * flow's actor then stops where it is: its outcome, if any, was told). */
   const ended = () =>
     new Promise<void>((resolve) => {
       const stop = watch(
-        () => flow.state.value.tag,
-        (tag) => {
-          if (tag !== 'idle') return
+        () => [flow.state.value.tag, left.value] as const,
+        ([tag, out]) => {
+          const calling = tag === 'applying' || tag === 'checking' || tag === 'proposing'
+          if (tag !== 'idle' && !(out && !calling)) return
           queueMicrotask(() => {
             stop()
           })
@@ -246,34 +250,45 @@ export function useUndo(ws: string): UndoFlow {
         return
       }
       const total = plan.steps.length
+      const blocked =
+        plan.blocked === null ? null : { summary: plan.blocked.summary, reason: undoReason(plan.blocked.refused) }
       if (total === 0) {
-        showToast({
-          tone: 'info',
-          title: `Nothing to undo: every change by ${start.label} from this one on is undone or was not saved.`,
-        })
+        showToast(
+          blocked === null
+            ? {
+                tone: 'info',
+                title: `Nothing to undo: every change by ${start.label} from this one on is undone or was not saved.`,
+              }
+            : { tone: 'info', title: NOT_UNDONE, body: `“${blocked.summary}”: ${blocked.reason}` },
+        )
         return
       }
-      const yes = await confirm(chainQuestion(total, start.label))
+      const yes = await confirm(chainQuestion(total, start.label, blocked))
       if (!yes || gone()) return
       quiet = true
       let done = 0
-      let stop: ChainStop = { kind: 'done' }
+      let stop: ChainStop = blocked === null ? { kind: 'done' } : { kind: 'blocked', ...blocked }
       for (const [i, item] of plan.steps.entries()) {
-        if (gone()) return
-        const end = await step(item.changeId)
-        if (end.kind === 'undone') {
-          done += 1
-          continue
+        if (gone()) {
+          stop = { kind: 'left' }
+          break
         }
+        const end = await step(item.changeId)
+        if (end.kind === 'undone' || (end.kind === 'looked' && end.undone)) done += 1
+        // F1: the workspace was closed meanwhile: the step in flight is counted once settled, then nothing more
+        if (gone()) {
+          stop = { kind: 'left' }
+          break
+        }
+        if (end.kind === 'undone') continue
         if (end.kind === 'refused') stop = { kind: 'refused', summary: item.summary, error: end.error }
         else if (end.kind === 'looked') {
-          if (end.undone) done += 1
-          // the last one, undone after its look: the chain is whole
-          stop = end.undone && i === total - 1 ? { kind: 'done' } : { kind: 'looked', summary: item.summary }
+          // the last one, undone after its look: the chain is whole (or it ends at the change it could not undo)
+          if (!(end.undone && i === total - 1)) stop = { kind: 'looked', summary: item.summary, undone: end.undone }
         } else stop = { kind: 'stopped', summary: item.summary }
         break
       }
-      if (gone()) return
+      // told even after the workspace was closed (F1), as a single undo's outcome is (useProposal's caller-gone toast)
       showToast(chainToast(done, total, start.label, stop))
     } finally {
       quiet = false

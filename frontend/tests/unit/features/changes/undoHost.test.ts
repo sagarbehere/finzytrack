@@ -10,7 +10,7 @@
 import { useQueryClient, type QueryClient } from '@tanstack/vue-query'
 import { flushPromises, mount, type VueWrapper } from '@vue/test-utils'
 import { afterAll, afterEach, beforeAll, describe, expect, it } from 'vitest'
-import { defineComponent, h, nextTick, type App } from 'vue'
+import { defineComponent, h, nextTick, ref, type App } from 'vue'
 import { createMemoryHistory, createRouter, RouterView, type Router } from 'vue-router'
 
 import {
@@ -57,7 +57,10 @@ afterAll(() => {
 })
 
 const mounted: VueWrapper[] = []
+/** The host is drawn (false: the workspace was closed, a switch or a quit, so the shell unmounts it). */
+const hostOn = ref(true)
 afterEach(() => {
+  hostOn.value = true
   for (const w of mounted.splice(0)) w.unmount()
   dismissAllToasts()
   document.body.innerHTML = ''
@@ -101,7 +104,7 @@ async function open(
         h(TooltipProvider, null, () => [
           h('main', [h(RouterView)]),
           h(ConfirmHost),
-          ...(host ? [h(UndoHost, { ws: WS })] : []),
+          ...(host && hostOn.value ? [h(UndoHost, { ws: WS })] : []),
         ])
     },
   })
@@ -137,6 +140,15 @@ async function open(
   }
 }
 
+/** The workspace is closed (the host leaves) when the `n`-th request to `path` is sent. */
+function leaveAt(s: ActivityServer, path: string, n: number): void {
+  let seen = 0
+  const push = s.reads.push.bind(s.reads)
+  s.reads.push = (...items: (typeof s.reads)[number][]) => {
+    for (const it of items) if (it.path === path && ++seen === n) hostOn.value = false
+    return push(...items)
+  }
+}
 const calls = (s: ActivityServer, path: string) => s.reads.filter((r) => r.path === path)
 const proposes = (s: ActivityServer) => calls(s, 'changes.propose_undo').map((r) => r.body)
 const applies = (s: ActivityServer) => calls(s, 'changes.apply').map((r) => r.body)
@@ -290,6 +302,61 @@ describe('[CAP-DATA-UNDO] [INV-22] outcomes said as they are', () => {
       'Finzytrack could not record this change in its activity list, so it did not save it.',
     )
     expect(dialogText()).not.toContain('Undone.')
+  })
+
+  it('F2: an apply answered INTERNAL, or a lost connection: Cannot tell, never "Not undone"', async () => {
+    for (const answer of [{ error: 'INTERNAL' as const }, { network: true as const }]) {
+      dismissAllToasts()
+      const { w, server } = await open()
+      server.applyUndo(answer)
+      await focusRow(w, 'c0')
+      await altZ(w)
+      const t = dialogText()
+      expect(t).toContain('Finzytrack cannot tell whether this change was undone.')
+      expect(t).not.toContain('Not undone')
+      await key({ key: 'Escape' })
+    }
+  })
+
+  it('F2: a stale row (the change was undone meanwhile): "Not undone. Already undone."', async () => {
+    const { w, server } = await open()
+    server.proposeUndo({ error: 'CHANGE_ALREADY_UNDONE', details: { undone_by: 'u9' } })
+    await focusRow(w, 'c0')
+    await altZ(w)
+    expect(applies(server)).toHaveLength(0)
+    expect(toasts()).toEqual(['Not undone. Already undone. Nothing more to do. To see the undo, open it in Activity.'])
+  })
+
+  it('F2: the propose’s connection lost: "Not undone." with the client’s words; nothing applied', async () => {
+    const { w, server } = await open()
+    server.proposeUndo({ network: true })
+    await focusRow(w, 'c0')
+    await altZ(w)
+    expect(applies(server)).toHaveLength(0)
+    expect(toasts()).toEqual([
+      'Not undone. Finzytrack could not get an answer from its server. Check that Finzytrack is still running, then try again.',
+    ])
+  })
+
+  it('F2: a later change whose record cannot be read is named "a change Finzytrack could not read"', async () => {
+    const { w, server } = await open()
+    server.proposeUndo({ error: 'CHANGE_TOUCHED_LATER', details: { later: ['c0'] } })
+    server.failGets(1)
+    await focusRow(w, 'c5')
+    await altZ(w)
+    expect(toasts()).toEqual([
+      'Not undone. A later change edited these entries. Undo it first: a change Finzytrack could not read.',
+    ])
+  })
+
+  it('F2: the workspace closed while an undo’s apply runs: its outcome is still told', async () => {
+    const { w, server } = await open()
+    leaveAt(server, 'changes.apply', 1)
+    await focusRow(w, 'c0')
+    await altZ(w)
+    await settle()
+    expect(applies(server)).toHaveLength(1)
+    expect(toasts()).toEqual(['Undone. 3 transactions removed.'])
   })
 
   it('a refused propose: "Not undone." toast with the reason and next step; nothing applied', async () => {
@@ -517,6 +584,101 @@ describe('[CAP-DATA-UNDO] [INV-16] this and every later change by an agent (D8)'
     expect(toasts()[0]).toMatch(/^Undid 1 of 3 changes by Claude Desktop \(agent\)\. Stopped at “.*”\.$/)
   })
 
+  const startChain = async (w: VueWrapper, total = 3) => {
+    await focusRow(w, 'c10')
+    await openMenu(w)
+    menuItem('Undo this and every later change by Claude Desktop (agent)…')?.click()
+    await settle()
+    ;[...document.querySelectorAll<HTMLElement>('[role="alertdialog"] button')]
+      .find((b) => b.textContent.includes(`Undo ${String(total)} changes`))
+      ?.click()
+    await settle()
+  }
+
+  it('F1: the workspace closed mid-chain: what was undone is told, the step in flight counted once it settles', async () => {
+    const { w, server } = await open(`/w/${WS}/activity`, agents)
+    leaveAt(server, 'changes.apply', 2)
+    await startChain(w)
+    await settle()
+    expect(applies(server)).toHaveLength(2)
+    expect(proposes(server)).toHaveLength(2)
+    expect(toasts()).toEqual(['Undid 2 of 3 changes by Claude Desktop (agent). Stopped: the workspace was closed.'])
+  })
+
+  it('F1: the workspace closed while a step’s propose runs: nothing more is applied, and the summary says so', async () => {
+    const { w, server } = await open(`/w/${WS}/activity`, agents)
+    leaveAt(server, 'changes.propose_undo', 2)
+    await startChain(w)
+    await settle()
+    expect(applies(server)).toHaveLength(1)
+    expect(toasts()).toEqual(['Undid 1 of 3 changes by Claude Desktop (agent). Stopped: the workspace was closed.'])
+  })
+
+  it('F1: the workspace closed while a step’s preview is open: that step is not undone, and the summary still comes', async () => {
+    const { w, server } = await open(`/w/${WS}/activity`, agents)
+    server.proposeUndo({ plan: 'plain' }, { plan: 'warn' })
+    await startChain(w)
+    expect(dialogText()).toContain('Undo preview')
+    hostOn.value = false
+    await settle()
+    expect(applies(server)).toHaveLength(1)
+    expect(toasts()).toEqual(['Undid 1 of 3 changes by Claude Desktop (agent). Stopped: the workspace was closed.'])
+  })
+
+  it('F2: the chain’s list read failing: "Not undone." with the read’s reason; nothing proposed', async () => {
+    const { w, server } = await open(`/w/${WS}/activity`, agents)
+    await focusRow(w, 'c10')
+    await openMenu(w)
+    server.failReads(1)
+    menuItem('Undo this and every later change by Claude Desktop (agent)…')?.click()
+    await settle()
+    expect(document.querySelector('[role="alertdialog"]')).toBeNull()
+    expect(proposes(server)).toHaveLength(0)
+    expect(toasts()[0]).toMatch(/^Not undone\. Finzytrack could not read its activity list\./)
+  })
+
+  it('F3/F4: a step undone after a look ends the chain there, counted, and the summary says it was undone', async () => {
+    const { w, server } = await open(`/w/${WS}/activity`, agents)
+    server.proposeUndo({ plan: 'plain' }, { plan: 'warn' })
+    await startChain(w)
+    expect(dialogText()).toContain('Undo preview')
+    await key({ key: 'Enter', metaKey: true })
+    expect(applies(server)).toHaveLength(2)
+    expect(proposes(server)).toHaveLength(2)
+    expect(toasts()).toEqual([
+      'Undid 2 of 3 changes by Claude Desktop (agent). Undid “Add 3 transactions dated 2026-11-28 to 2026-11-30.” after a look, then stopped.',
+    ])
+  })
+
+  it('F3: the last step undone after a look: the chain is whole', async () => {
+    const { w, server } = await open(`/w/${WS}/activity`, agents)
+    server.proposeUndo({ plan: 'plain' }, { plan: 'plain' }, { plan: 'warn' })
+    await startChain(w)
+    await key({ key: 'Enter', metaKey: true })
+    expect(applies(server)).toHaveLength(3)
+    expect(toasts()).toEqual(['Undone 3 changes by Claude Desktop (agent).'])
+  })
+
+  it('F5: a change it cannot undo now: the question counts only the ones above it and names it; it stops before it', async () => {
+    const { w, server } = await open(`/w/${WS}/activity`, agents)
+    // c5 cannot be told whether it was saved (`not_settled`): the chain from c10 stops before it
+    server.unsettle('c5')
+    await focusRow(w, 'c10')
+    await openMenu(w)
+    menuItem('Undo this and every later change by Claude Desktop (agent)…')?.click()
+    await settle()
+    const q = alertText()
+    expect(q).toContain('Undo 1 change by Claude Desktop (agent)?')
+    expect(q).toContain('It stops before “')
+    expect(q).toContain('Undo is not available: Finzytrack cannot tell whether this change was saved.')
+    ;[...document.querySelectorAll<HTMLElement>('[role="alertdialog"] button')]
+      .find((b) => b.textContent.includes('Undo 1 change'))
+      ?.click()
+    await settle()
+    expect(proposes(server)).toEqual([{ change_id: 'c0' }])
+    expect(toasts()[0]).toMatch(/^Undid 1 of 1 change by Claude Desktop \(agent\)\. Stopped before “/)
+  })
+
   it('stops at the first that needs a look: the preview opens for it, and the rest are not undone', async () => {
     const { w, server } = await open(`/w/${WS}/activity`, agents)
     server.proposeUndo({ plan: 'plain' }, { plan: 'warn' })
@@ -533,7 +695,7 @@ describe('[CAP-DATA-UNDO] [INV-16] this and every later change by an agent (D8)'
     await key({ key: 'Escape' })
     expect(proposes(server)).toHaveLength(2)
     expect(toasts()[0]).toMatch(
-      /^Undid 1 of 3 changes by Claude Desktop \(agent\)\. Stopped at “.*”: it needed a look\.$/,
+      /^Undid 1 of 3 changes by Claude Desktop \(agent\)\. Stopped at “.*”: it needed a look, and it was not undone\.$/,
     )
   })
 })

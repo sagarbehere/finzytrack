@@ -225,6 +225,17 @@ describe('[CAP-TXN-SAVE] ⌘S saves at once when nothing needs a look', () => {
     expect(toasts()).toEqual(['Saved 1 transaction.'])
   })
 
+  it('S0280: the saved toast offers Undo and still closes by itself (owner, 2026-12-09: "Close after 5 s"); with no undo host its press says so', async () => {
+    await open()
+    await press('save')
+    const [t] = toastEntries.value
+    expect(t?.action?.label).toBe('Undo')
+    expect(t?.sticky).toBe(false)
+    t?.action?.run()
+    await settle()
+    expect(toasts()).toContain('Undo is not available here.')
+  })
+
   it('a second Save while the first runs sends nothing more', async () => {
     const { server } = await open()
     server.hold()

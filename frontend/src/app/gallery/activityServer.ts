@@ -88,6 +88,11 @@ const ERRORS = {
     next_step: 'Check your files before you try again: trying again could do it twice.',
     retryable: false,
   },
+  INTERNAL: {
+    message: 'Something went wrong inside Finzytrack.',
+    next_step: 'Copy the diagnostics and report a problem.',
+    retryable: false,
+  },
   TRAIL_UNAVAILABLE: {
     message: 'Finzytrack could not record this change in its activity list, so it did not save it.',
     next_step:
@@ -122,8 +127,15 @@ function failure(code: ActivityErrorCode, details: unknown = null): Response {
   const e = ERRORS[code]
   const conflict = code.startsWith('CHANGE_') && code !== 'CHANGE_NOT_FOUND' && code !== 'CHANGE_OUTCOME_UNKNOWN'
   const klass =
-    code === 'CHANGE_NOT_FOUND' ? 'not_found' : conflict || code === 'PREVIEW_STALE' ? 'conflict' : 'unavailable'
-  return json(klass === 'not_found' ? 404 : klass === 'conflict' ? 409 : 503, {
+    code === 'INTERNAL'
+      ? 'internal'
+      : code === 'CHANGE_NOT_FOUND'
+        ? 'not_found'
+        : conflict || code === 'PREVIEW_STALE'
+          ? 'conflict'
+          : 'unavailable'
+  const status = { internal: 500, not_found: 404, conflict: 409, unavailable: 503 }[klass]
+  return json(status, {
     error: {
       code,
       class: klass,
@@ -353,9 +365,16 @@ export interface ActivityServerOptions {
 /** S0280: an answer of `changes.propose_undo` a test queues: a plan (`warn`: it breaks the card's reconciled balance)
  * or a refusal with its details. */
 export type UndoProposeAnswer =
-  { plan: 'plain' | 'warn' | 'unlisted' } | { error: ActivityErrorCode; details?: unknown }
+  | { plan: 'plain' | 'warn' | 'unlisted' }
+  | { error: ActivityErrorCode; details?: unknown }
+  /** S0280 fix round 1: the connection is lost before an answer (nothing proposed). */
+  | { network: true }
 /** S0280: an answer of `changes.apply` of an undo's plan a test queues. */
-export type UndoApplyAnswer = { status: 'applied' | 'not_applied' | 'unknown' } | { error: ActivityErrorCode }
+export type UndoApplyAnswer =
+  | { status: 'applied' | 'not_applied' | 'unknown' }
+  | { error: ActivityErrorCode }
+  /** S0280 fix round 1: the connection is lost (`saved`: after the undo was saved). */
+  | { network: true; saved?: boolean }
 
 /** The undo's net effect: the change's lines, signs turned (fixed strings, EP-23: nothing computed). */
 const UNDO_LINES = [
@@ -384,8 +403,22 @@ export function createActivityServer(options: ActivityServerOptions) {
   const undoProposes: UndoProposeAnswer[] = []
   const undoApplies: UndoApplyAnswer[] = []
   let undoSerial = 0
+  /** S0280 fix round 1: changes whose own outcome a test makes unknown (`not_settled`). */
+  const unsettled = new Set<string>()
   const rowOf = (i: number) => {
-    const r = changeRow(i, options.agents, options.flaggedEvery, undone)
+    const made = changeRow(i, options.agents, options.flaggedEvery, undone)
+    const r = unsettled.has(made.change.change_id)
+      ? {
+          ...made,
+          change: {
+            ...made.change,
+            status: 'unknown',
+            undone: false,
+            undone_by: null,
+            undo_refused: 'not_settled' as const,
+          },
+        }
+      : made
     return marked.has(r.change.change_id) ? { ...r, change: { ...r.change, reviewed: true } } : r
   }
   const meta = () => ({
@@ -504,6 +537,7 @@ export function createActivityServer(options: ActivityServerOptions) {
   /** `changes.propose_undo` (S0280): the queued answer, else the registry's refusal by `undo_refused`, else a plan. */
   function proposeUndoAnswer(id: string): Response {
     const queued = undoProposes.shift()
+    if (queued !== undefined && 'network' in queued) throw new TypeError('Failed to fetch')
     if (queued !== undefined && 'error' in queued) return failure(queued.error, queued.details ?? null)
     const i = Array.from({ length: options.count }, (_, n) => n).find((n) => `c${String(n)}` === id)
     if (i === undefined) return failure('CHANGE_NOT_FOUND')
@@ -581,8 +615,16 @@ export function createActivityServer(options: ActivityServerOptions) {
     if (plan.status !== null)
       return json(200, { data: { change_id: plan.undoId, status: plan.status, link: null }, meta: meta() })
     const next = undoApplies.shift() ?? { status: 'applied' as const }
+    if ('network' in next) {
+      if (next.saved === true) {
+        plan.status = 'applied'
+        undone.set(plan.target, plan.undoId)
+        generation += 1
+      }
+      throw new TypeError('Failed to fetch')
+    }
     if ('error' in next) {
-      if (next.error === 'CHANGE_OUTCOME_UNKNOWN') plan.status = 'unknown'
+      if (next.error === 'CHANGE_OUTCOME_UNKNOWN' || next.error === 'INTERNAL') plan.status = 'unknown'
       return failure(next.error)
     }
     plan.status = next.status
@@ -785,6 +827,10 @@ export function createActivityServer(options: ActivityServerOptions) {
     /** S0280: the next `changes.apply` answers for an undo's plan. */
     applyUndo(...answers: UndoApplyAnswer[]): void {
       undoApplies.push(...answers)
+    },
+    /** S0280 fix round 1: change `id`'s own outcome reads unknown from now on (Undo `not_settled`). */
+    unsettle(id: string): void {
+      unsettled.add(id)
     },
     /** S0280: the changes undone so far (change id → undo id). */
     undone: (): ReadonlyMap<string, string> => new Map(undone),
