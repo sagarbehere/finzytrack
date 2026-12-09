@@ -764,10 +764,39 @@ def deadline_pair(deadline: float | None, silence: float) -> tuple[socket.socket
     return held, theirs
 
 
-def test_a_read_before_the_proof_waits_no_later_than_the_deadline_however_long_the_silence() -> None:
+WINDOWS_TICK = 0.0156
+"""Windows' default timer tick (15.6 ms): how early an OS wait on a socket may end there (S0272)."""
+
+
+def past(deadline: float) -> None:
+    """Waits until the clock has passed `deadline` (a `time.monotonic()` time): what is left, and the OS's lateness."""
+    while (left := deadline - time.monotonic()) >= 0:
+        threading.Event().wait(left)
+
+
+@pytest.mark.parametrize("early", [0.0, WINDOWS_TICK], ids=["the OS wait ends on time", "it ends a tick early"])
+def test_a_read_before_the_proof_waits_no_later_than_the_deadline_however_long_the_silence(
+    early: float, monkeypatch: pytest.MonkeyPatch
+) -> None:
     """Each read waits at most the time left to the deadline, not a whole `SILENCE`: a peer that sends a byte just
-    before each silence ends is still cut off at the deadline."""
+    before each silence ends is still cut off at the deadline. Once the clock is past the deadline, a byte that is
+    there is not read.
+
+    S0272 (`@regression-guard`: the product is unchanged; the base's form of this test failed twice on Windows CI):
+    the OS may end a socket's wait a timer tick before its timeout (Windows: 15.6 ms ticks, against a 1 µs
+    `time.monotonic()`), and Python raises `TimeoutError` on the wait's word, without reading the clock again. So a
+    read that timed out does not mean the deadline has passed: a byte sent next is read, inside the deadline (the
+    bridge never reads again after a timeout: the exchange ends, so the slot is given up a moment early, never held
+    late). The test waits on the clock for the deadline, and plays the early end on every OS (`early`)."""
+    if early:
+
+        def settimeout(self: socket.socket, value: float | None) -> None:
+            socket.socket.settimeout(self, None if value is None else max(value - early, 0.001))
+
+        monkeypatch.setattr(bridge.DeadlineSocket, "settimeout", settimeout)
     held, theirs = deadline_pair(0.3, silence=30.0)
+    deadline = cast(bridge.DeadlineSocket, held).deadline
+    assert deadline is not None
     with held, theirs:
         theirs.sendall(b"a")
         assert held.recv(1) == b"a"  # a byte inside the deadline is read
@@ -775,6 +804,7 @@ def test_a_read_before_the_proof_waits_no_later_than_the_deadline_however_long_t
         with pytest.raises(TimeoutError):
             held.recv(1)
         assert time.monotonic() - began < 10.0  # the deadline (0.3 s), never the silence (30 s); slack for load
+        past(deadline)
         theirs.sendall(b"b")
         with pytest.raises(TimeoutError):  # past it, a byte that is there is not read
             held.recv(1)
