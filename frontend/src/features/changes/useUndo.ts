@@ -23,6 +23,11 @@
 // - **The workspace**: the host is keyed by the open workspace, so a switch disposes this scope: a chain stops after
 //   the step in flight (that step's own outcome is told first), and an apply in flight is told as a toast
 //   (useProposal's caller-gone path).
+// - **Stated limits** (S0280, data-safety red team, two Lows; safe, nothing written): a click on the saved toast's Undo
+//   while the toast plays its leave animation does nothing and says nothing (no undo is sent; hover and focus pause the
+//   toast's timer, so a press made while pointing at it lands). After an undo, the Activity row and the change's page
+//   may still offer Undo until their next read; a press then is refused by the server, told "Not undone. Already
+//   undone." (true), and nothing is written.
 import { useQueryClient } from '@tanstack/vue-query'
 import { inject, onScopeDispose, shallowRef, watch, type ShallowRef } from 'vue'
 import { routerKey } from 'vue-router'

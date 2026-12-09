@@ -8,7 +8,9 @@
 // stale list, from a filter field (T8) or for another workspace; the chain started without its question, or going on
 // past a refusal; a toast per step of the chain; the chain applying, or previewing, an undo that needs a look (fix
 // round 3, "B: Simplify chain"); a chain step whose outcome is not known told "not undone" or counted; a second undo of
-// a change proposed after its workspace was closed and opened again while its apply runs (red team F3).
+// a change proposed after its workspace was closed and opened again while its apply runs (red team F3); an undo
+// running in one workspace blocking another's (verifier round 4, V4-01); the chain applying a plan that warns by a new
+// error or `ack_required` alone (V4-03, M8); no version asked after a chain step whose outcome is not known (V4-03, M2).
 import { useQueryClient, type QueryClient } from '@tanstack/vue-query'
 import { flushPromises, mount, type VueWrapper } from '@vue/test-utils'
 import { afterAll, afterEach, beforeAll, describe, expect, it } from 'vitest'
@@ -29,6 +31,7 @@ import { dismissAllToasts, toastEntries } from '../../../../src/components/app/u
 import { TooltipProvider } from '../../../../src/components/ui/tooltip'
 import { ActivityPage, ChangeDetailPage } from '../../../../src/features/activity'
 import { requestUndo, UndoHost } from '../../../../src/features/changes'
+import { raiseUndoRunning, registerUndoHost, undoRunning } from '../../../../src/features/changes/undoRequests'
 
 const WS = HARNESS_WORKSPACE
 
@@ -61,8 +64,13 @@ afterAll(() => {
 const mounted: VueWrapper[] = []
 /** The host is drawn (false: the workspace was closed, a switch or a quit, so the shell unmounts it). */
 const hostOn = ref(true)
+/** Verifier round 4 (V4-03): the fields to replace in the next plans `changes.propose_undo` answers, one per plan, in
+ * order (`null`: the server's plan as it is). The sidecar's `warn` plan breaks a balance; these draw a warning without
+ * one (a new error alone, or `ack_required` alone). */
+const planEdits: (Record<string, unknown> | null)[] = []
 afterEach(() => {
   hostOn.value = true
+  planEdits.length = 0
   for (const w of mounted.splice(0)) w.unmount()
   dismissAllToasts()
   document.body.innerHTML = ''
@@ -75,6 +83,22 @@ const settle = async () => {
   }
   await nextTick()
 }
+
+/** The server's answers, with a plan edited by `planEdits` (V4-03). */
+const edited =
+  (respond: typeof globalThis.fetch): typeof globalThis.fetch =>
+  async (input, init) => {
+    const r = await respond(input, init)
+    const url = input instanceof Request ? input.url : String(input)
+    if (!r.ok || !new URL(url).pathname.endsWith('/changes.propose_undo')) return r
+    const edit = planEdits.shift() ?? null
+    if (edit === null) return r
+    const body = (await r.json()) as { data: Record<string, unknown> }
+    return new Response(JSON.stringify({ ...body, data: { ...body.data, ...edit } }), {
+      status: r.status,
+      headers: r.headers,
+    })
+  }
 
 interface Mounted {
   w: VueWrapper
@@ -118,7 +142,7 @@ async function open(
         {
           install(app: App) {
             const f = installFoundations(app, {
-              api: { baseUrl: 'http://127.0.0.1:9', token: null, fetch: server.respond },
+              api: { baseUrl: 'http://127.0.0.1:9', token: null, fetch: edited(server.respond) },
             })
             f.versions.setOpen(WS)
             f.errors.setOpenWorkspace(WS)
@@ -499,6 +523,21 @@ describe('[CAP-DATA-UNDO] when Undo is not offered (never proposed)', () => {
     expect(proposes(server)).toEqual([{ change_id: 'c0' }, { change_id: 'c5' }])
   })
 
+  it('V4-01 (verifier round 4): must not pass: an undo running in one workspace blocks Undo in another (the guard is per workspace)', () => {
+    const lowerA = raiseUndoRunning('A')
+    const asked: string[] = []
+    const release = registerUndoHost({ ws: 'B', undo: (id) => asked.push(id), chain: () => undefined })
+    try {
+      expect(undoRunning.value).toBe(false)
+      requestUndo('B', 'c1')
+      expect(asked).toEqual(['c1'])
+      expect(toasts()).toEqual([])
+    } finally {
+      lowerA()
+      release()
+    }
+  })
+
   it('another workspace’s request (a toast after a switch) is refused; with no host, Undo is not available', async () => {
     const { server } = await open()
     requestUndo('another', 'c0')
@@ -771,6 +810,9 @@ describe('[CAP-DATA-UNDO] [INV-16] this and every later change by an agent (D8)'
       'Undid 0 of 3 changes by Claude Desktop (agent). Cannot tell whether “Add 3 transactions dated 2026-11-28 to ' +
         '2026-11-30.” was undone. Open Activity to check it.',
     ])
+    // V4-F (verifier round 4, M2): the apply may have written, so the ledger's version is asked after it
+    const paths = server.reads.map((r) => r.path)
+    expect(paths.indexOf('workspace.version', paths.lastIndexOf('changes.apply'))).toBeGreaterThan(-1)
     toastEntries.value[0]?.action?.run()
     await settle()
     expect(router.currentRoute.value.path).toBe(`/w/${WS}/activity/u1`)
@@ -805,6 +847,40 @@ describe('[CAP-DATA-UNDO] [INV-16] this and every later change by an agent (D8)'
     await settle()
     expect(proposes(server)).toEqual([{ change_id: 'c0' }])
     expect(toasts()[0]).toMatch(/^Undid 1 of 1 change by Claude Desktop \(agent\)\. Stopped before “/)
+  })
+
+  it('V4-03 (verifier round 4, M8): must not pass: the chain applying a plan that warns by a new error alone, or by `ack_required` alone, with no balance broken', async () => {
+    const warnings: Record<string, unknown>[] = [
+      {
+        new_errors: [
+          {
+            key: 'err-undo-other',
+            type: 'ValidationError',
+            message: 'Invalid account',
+            account: 'Expenses:Food',
+            date: '2026-12-01',
+          },
+        ],
+        ack_required: false,
+        breaks_reconciled: [],
+      },
+      { new_errors: [], ack_required: true, breaks_reconciled: [] },
+    ]
+    for (const warning of warnings) {
+      const { w, server } = await open(`/w/${WS}/activity`, agents)
+      planEdits.push(null, warning)
+      await startChain(w)
+      expect(dialog()).toBeNull()
+      expect(proposes(server)).toEqual([{ change_id: 'c0' }, { change_id: 'c5' }])
+      expect(applies(server).map((b) => (b as { plan_id: string }).plan_id)).toEqual(['undo-plan-1'])
+      expect(toasts()).toHaveLength(1)
+      expect(toasts()[0]).toMatch(
+        /^Undid 1 of 3 changes by Claude Desktop \(agent\)\. Stopped before “.*”: undoing it would add a warning\./,
+      )
+      for (const m of mounted.splice(0)) m.unmount()
+      dismissAllToasts()
+      document.body.innerHTML = ''
+    }
   })
 
   it('the first change needs a look: nothing is applied, no preview opens, and the summary names it', async () => {

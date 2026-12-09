@@ -309,7 +309,7 @@ the chain the window asks `workspace.version` once when an apply may have writte
 | RT High (F1) | High | a | Fixed by B: a step that needs a look is never applied or previewed by the chain, so "after a look" no longer exists. Must-not-pass: `undoHost.test.ts` "RT1 (fix round 3, B) …" (stopped before, the warning plan never applied, nothing said "not undone") and "RT1b …" (a lost connection queued for that step is never reached). |
 | RT F2 | — | a | A direct step whose apply ended Cannot tell: fixed; the chain stops, says "Cannot tell whether …", and its title counts only proven undos. Tests "RT2 (fix round 3, red team F2) …" (the server undid two, the title says 1), "… an apply answered `unknown` …" (its link the undo's page), and "… the workspace closed while a step's apply runs and it ends Cannot tell …". |
 | RT F3 | — | a | A workspace closed and opened again while an undo's apply ran gave a new host with `running=false`, so a second propose of the same change went out. Fixed: "an undo is running" moved out of the host to `undoRequests.ts`, per workspace (`raiseUndoRunning(ws)`), raised in `undo()`/`chain()`, lowered only when the flow is idle and no call is in flight (`ended()`, reading `useProposal.calling`), never at host dispose; `hostFor` and `undoRunning` read it. Test "RT3 (fix round 3, red team F3) …". |
-| RT Lows | Low | — | Not passed to this round by the orchestrator; to be recorded here when they are. |
+| RT Lows | Low | — | Passed on at round 4; recorded as stated limits below (Round 4, RT-L1 and RT-L2). |
 | X1 | Medium | e | Round 2's V3 (every toast with an action unmergeable) switched off D7a's ×N for every retryable error (Try again). Reverted to the narrow rule: `keyOf` is again tone, title, body and key, and only the saved toast's key names its change (`undo:<change id>`, `useProposal`). Tests: the verifier's repro in `errorToasts.test.ts` "S0280 fix round 3 (X1 …)" (three CLIENT_NETWORK with Try again: one toast ×3); V3's must-not-pass kept in `toasts.test.ts` (with the key, as the saved toast gives it) and added end to end in `proposalReview.test.ts` "… two saves with the same words merge …". |
 | X2 | Low | c | The picked-change branch of the blocked toast survives B; the verifier's test added as "X2 (fix round 3) …". |
 | X3 | Low | d | CAP-NOTIFY-TOASTS and `visual-language.md` now state the narrow rule (the saved toast is keyed by its change; every other repeat counts); `frontend/CLAUDE.md` says how a toast whose action is about one thing names it in `key`. ADR-0035 D7a ("a repeat while shown … ×N", same tone, title, body and key) and `present.ts`'s header ("the same code again is the same toast, counted") already agree: no change. |
@@ -332,4 +332,31 @@ look and the not-undone step fail (V2, F1 and X2 also failed there, but pass alo
 failing tests). `proposalReview.test.ts`'s two-saves test passes on the base, whose broad V3 rule kept two saves apart;
 it guards the narrow rule (mutant `x1-saved-key-dropped`: killed).
 
+- Round 4 (fresh verifier), head b36c7801: PASS WITH FINDINGS (4 Low, no High or Medium). Under the review budget
+  this round changes tests and docs only; no product code changed (`useUndo.ts` gains a comment).
+
+| ID | Severity | Class | Disposition |
+|---|---|---|---|
+| V4-01 | Low | c | The guard's per-workspace scope was untested (mutants M1, `isRunning` ignoring the workspace, and M4, `undoRunning` true for any workspace, survived). The verifier's V4-A added to `undoHost.test.ts` as "V4-01 (verifier round 4): must not pass: an undo running in one workspace blocks Undo in another …". |
+| V4-03 | Low | c | M8 (the chain checks only `breaks_reconciled`, not `decideUndo`) survived: the sidecar's `warn` plan breaks a balance and adds an error at once. Test "V4-03 (verifier round 4, M8): …" edits the second plan in the test (`planEdits`, in the test file; the gallery server is unchanged) to warn by a new error alone, then by `ack_required` alone; the chain applies only the first plan and stops before the second. M2 (no version asked after an unknown step) survived: the verifier's V4-F added as an assertion to "fix round 3, red team F2: an apply answered `unknown` …". |
+| V4-04 | Low | d | `frontend/CLAUDE.md` said `changes.apply` is called only through `useProposal`, while the chain applies itself. It now states the one exception: the chain's own direct apply (`useUndo`'s `chainStep`), only for a plan `decideUndo` calls direct, never with acknowledgements, its answer read by `applyOutcome`; ARCHITECTURE §7's window-save row says the same. |
+| V4-02 | Low | d | The chain's stale stop tells `PLAN_UNKNOWN` and `PLAN_EXPIRED` as "the ledger changed meanwhile". The outcome (not undone) is true; the cause is `PREVIEW_STALE`'s only. The fix is a product text change, outside this round: **BL-0489** (WS-UI, tagged S-U2 U2-11), to reuse ProposalReview's per-code words (`staleLine`, S0264 RT-5). |
+| RT-L1 | Low | stated limit | A click on the saved toast's Undo during its leave animation does nothing and says nothing. Safe: no undo is sent; hover and focus pause the toast's timer. Stated in `useUndo.ts`'s header ("Stated limits"). |
+| RT-L2 | Low | stated limit | After an undo, the Activity row and the change's page may still offer Undo until their next read. A press then is refused by the server, told "Not undone. Already undone." (true), and nothing is written (tested: "F2: a stale row …"). Stated in `useUndo.ts`'s header. |
+
+Round 4's mutants (the verifier's runner, `mut.py` in the session scratchpad, pointed at `undoHost.test.ts`): M1, M2, M4
+and M8 all killed. Base failure: V4-01 and V4-03 pass on b36c7801 by design (they guard code that is already right);
+each is shown to bite by its mutant instead.
+
 ## Retro
+- Build about 50 min by the commits (base 18:06, hand-off 18:52), fix about 3.5 h over three fix rounds plus a
+  test-and-docs round, 4 verifier rounds plus a data-safety red team, findings 1H/4M/15L (round 1 2M/4L, round 2 1M/3L
+  and a question, red team 1H/2L and two unsized, round 3 1M/2L, round 4 4L). Cheaper gate: removing the path (EP-30)
+  at a third round settled it; the data-safety red team should have run in round 1, an orchestrator slip. Process
+  checks: base-failure check 1 catch (the version ask after a write, found by a failing test); hand-off self-mutation
+  2 catch (m3, m5); fix-round mutants 1 catch (b-version-not-asked); EP-30 / PROCESS.md §5 options note 1 catch (the
+  chain simplified, the owner's "B"); check_retired_terms 2 catch / 0 false positive; check_invariants 1 catch
+  (BL-0488's milestone `M2`, not Phase S's `S`) / 1 false positive (a variable named `todo` read as a switched-off
+  test); IMP-0065 at the brief 1 catch (the machine left untouched; no finding against it).
+- For the owner: Undo works from the window: the toast, ⌥Z on Activity and on a change's page, and "undo this and every
+  later change by an agent", which stops before any undo that would add a warning.
