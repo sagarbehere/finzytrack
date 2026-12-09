@@ -89,7 +89,7 @@ One page, Transactions, on the list-page template (visual-language §6), plus th
 
 **One account: running balance and balance checks** (D6; board 6): with exactly one account filtered and date order, the Balance column shows the account's balance after each posting, and the account's `balance` directives appear between the rows on their dates: "Balance check (start of day): 6,609.60 EUR = statement. Everything above is reconciled." or "Balance check fails: statement says 6,401.31 EUR, the ledger has 6,341.31 · off by −60.00 EUR · Find what is missing". Postings up to the last passing check carry the reconciled mark; `!` shows as pending (S.1). The footer then reads Opening, In, Out, Closing and the statement's difference.
 
-**Import review mode** (D8; board 8): Import uses the same table, with its own column settings. A "Needs review · 12" chip (possible duplicates, low confidence, unbalanced); Enter on a duplicate opens the comparison under its row (the new line beside its matches and why they matched); ⌥K keeps the row and clears its mark (S.8), ⌫ removes it from the import, ⌥N goes to the next row to review. "Register 38 transactions ⌘S" follows the same save rule: at once with "Saved 38 transactions. Undo" unless something needs a look, then the review with one acknowledgement for all warnings. One import is one entry in Activity with one Undo.
+**Import review mode** (D8; board 8): Import uses the same table, with its own column settings. A "Needs review · 12" chip (possible duplicates, low confidence, unbalanced); Enter on a duplicate opens the comparison under its row (the new line beside its matches and why they matched); ⌥K keeps the row and clears its mark (S.8), ⌫ removes it from the import, ⌥J goes to the next row to review (⌥N stays "New transaction", as on this page: owner, 2026-12-09, on the Import design's D17, "⌥N = New everywhere (Recommended)"). "Register 38 transactions ⌘S" follows the same save rule: at once with "Saved 38 transactions. Undo" unless something needs a look, then the review with one acknowledgement for all warnings. One import is one entry in Activity with one Undo.
 
 **Show in Activity** (D13): ⌥H or the row's ⋯ menu opens the change that wrote the transaction (shared-layer §6, `useShowInActivity`).
 
@@ -110,7 +110,7 @@ One page, Transactions, on the list-page template (visual-language §6), plus th
 | Space · ⇧↑↓ | Select transactions · extend the selection |
 | ⌘C · ⌘V · ⌘D | Copy rows as text for a spreadsheet · paste a column into the selection · fill down |
 | / | Go to the filter bar |
-| ⌥O · ⌥A · ⌥N | Details panel · add a posting · new transaction (in Import's review mode ⌥N is "next row needing review" instead, and a new transaction there is the Manual tab's: ⌥⇧N would be the same key as ⌥N, which is matched by its place whatever the Shift) |
+| ⌥O · ⌥A · ⌥N | Details panel · add a posting · new transaction (the same in Import's review mode, where ⌥N adds a line by hand; "next row needing review" there is ⌥J: owner, 2026-12-09, "⌥N = New everywhere (Recommended)", `A-import.md` D17) |
 | ⌥U · ⌥H | Next unbalanced · Show in Activity |
 | . or Shift+F10 | The row's ⋯ menu (also right-click) |
 | ⌘⌫ | Mark for removal (in the draft) |
