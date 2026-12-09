@@ -37,3 +37,5 @@ Round 1 (head 83841487): PASS WITH FINDINGS, Low only. Evidence (kill specs and 
 | (new row) | - | The e2e harnesses' fixed ports (4173, 5299) let only one checkout run browser tests at a time. | BL-0481 (WS-QA, M2 (lane shared-fe); `check_invariants` needs a milestone on an open row, and the shared-fe lane's rows use this tag). |
 
 ## Retro
+Build time not recorded (hand-off made in an earlier session), fix about 30 min; 1 verifier round; findings H0/M0/L2 (both closed, plus BL-0481); the cheaper gate: a hand-seeded mutant on the fixture's end order at hand-off, which the hand-off skipped as a stated limit instead of making the order a pure, testable function. Checks: invariants 0 catch / 1 false positive (the switched-off-test pattern read the unit tests' prose "fails," as a disabled test; reworded), push gate 0 / 0, capabilities 0 / 0, generated 0 / 0.
+Owner batch: two lanes cannot run browser tests at the same time (fixed ports); BL-0481 gives each checkout its own.
