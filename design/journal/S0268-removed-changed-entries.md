@@ -153,3 +153,5 @@ Checked and not offered as policies (they need no cut): an entry inside a `pusht
 
 ## Retro
 - Build about 110 min, fix about 90 min (commit times, brief to hand-off and hand-off to fix round 1, each with its wait), 2 verifier rounds and 1 data-safety red team, findings 0H/2M/7L. Cheaper gate: measuring the heaviest entry shape (many postings, non-ASCII text) at the brief, instead of estimating it, would have made the cap bytes from the start (F5). Process checks: `check_money_dates` 1 catch / 0 false positive (the booked rows' JSON read as floats), the module-state registry (`test_globals`) 1 catch / 0 false positive.
+- For the owner's daily batch: a change's preview now lists the transactions it removes and changes beside the ones it adds (an undo's preview names what it takes out and puts back); BL-0401's diff half (partial-line hunks) is still open.
+- Landing: held after round 2 only for the red-job rule, then landed after S0272 (2026-12-09); BL-0401 stays in-progress (engine half done by S0268; diff half open).
