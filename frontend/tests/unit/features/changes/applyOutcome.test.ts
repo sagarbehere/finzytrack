@@ -65,6 +65,7 @@ const EXPECTED: Record<string, 'not-saved' | 'stale' | 'unknown'> = {
   PREVIEW_STALE: 'stale',
   TRAIL_RECORD_UNREADABLE: 'not-saved', // refused before the pending record
   TRAIL_UNAVAILABLE: 'not-saved',
+  UNDO_APPLY_NOT_YET: 'not-saved', // the confirm's check of an undo's plan (S0267), before any claim or record
   UNPROMOTED_MUTATOR_ON_REAL_LEDGER: 'not-saved',
   VALIDATION_FAILED: 'not-saved',
   WORKSPACE_NOT_OPEN: 'not-saved', // the gate before the run, or a switch's quiesce of a job that never ran
@@ -170,11 +171,16 @@ describe('[INV-22] an answer that is not an Applied (fix round 1, red team RT-3)
 
 /** Every server code's `retryable` flag, read from the error registry's own source (backend
  * `app.platform.errors.registry`): the contract types `retryable` as a plain boolean, so the flag is nowhere else. Each
- * `ErrorSpec(` must be read, so a change of its form fails here, never silently. */
+ * `ErrorSpec(` must be read, so a change of its form fails here, never silently; a comment line may stand before
+ * `retryable` (S0267's `CHANGE_NOT_SETTLED`). */
 const retryableOf = (): Map<string, boolean> => {
   const path = resolve(import.meta.dirname, '../../../../../backend/src/app/platform/errors/registry.py')
   const source = readFileSync(path, 'utf8')
-  const read = [...source.matchAll(/ErrorSpec\(\s*ErrorCode\.(\w+),\s*ErrorClass\.\w+,\s*retryable=(True|False),/g)]
+  const read = [
+    ...source.matchAll(
+      /ErrorSpec\(\s*ErrorCode\.(\w+),\s*ErrorClass\.\w+,\s*(?:#[^\n]*\n\s*)*retryable=(True|False),/g,
+    ),
+  ]
   expect(read.length).toBe(source.split('ErrorSpec(').length - 1)
   return new Map(read.map((m) => [m[1] ?? '', m[2] === 'True']))
 }
