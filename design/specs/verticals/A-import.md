@@ -68,7 +68,7 @@ Each is a plain choice the owner can accept or reject. "Value" is what the user 
 | IC7 | **The agent reads what rules cannot** (PDF, screenshot, pasted text, a sentence) and hands Finzytrack the lines through one operation, `import.stage_rows`, into the same session, buckets and checks | The AI import and natural-language entry work through Claude Desktop now, without an AI setting in Finzytrack | +1.5-2 d | Q5 |
 | IC8 | **Rules saved as changes**: a rule written or edited (by you or an agent) is saved through propose and apply, listed in Activity, and can be undone once | AI-written rules are safe (INV-13); a broken edit is one Undo away | +3-5 d (config writes in the trail, shared with dashboards) | Q7 |
 | IC9 | **Bring in v0.3's rule files**: "Copy rules from Finzytrack 0.3…" reads a v0.3 `config/` folder you point at and copies its CSV and XLS rule files into this workspace, unchanged (the reader keeps v0.3's format) | The owner's working rules arrive in one step | +1 d | Q7 |
-| IC10 | **The statement's closing balance recorded at Register**: when the source states it and the check passes, "Also record the statement balance (2026-03-15: 5,261.40)" adds a Beancount `balance` line in the same change (ADR-0028's auto-accept rules) | Each import moves "reconciled through" forward; the daily job ends with matching balances | +2-3 d, after Reconciliation's A2 | Q8 |
+| IC10 | **The statement's closing balance recorded at Register**: when the source states it and the check passes, "Also record the statement balance (5,261.40 at the end of 2026-03-15)", written as a `balance` dated 2026-03-16 adds a Beancount `balance` line in the same change (ADR-0028's auto-accept rules) | Each import moves "reconciled through" forward; the daily job ends with matching balances | +2-3 d, after Reconciliation's A2 | Q8 |
 | IC11 | **Read again with another rule** keeps the lines' edits where the line is the same (same date, amount, reference), and asks first | Fixing a rule mid-import does not throw away the categories already chosen | +1 d | — |
 | IC12 | **The rule editor as a form with the YAML beside it** (columns picked by clicking the sample's header, date format chosen from what the sample's dates fit) | Writing a rule without reading the docs | +2-4 d | — (later, unless the owner wants it now) |
 
@@ -324,7 +324,7 @@ Each option's mechanism is checked against v0.3's code or v0.4's (cited in Part 
 - A. Register refuses until every line has a category; a button "Put the remaining 5 in…" lets you pick one account for all of them in one step. *Cheapest, Cleanest, Recommended:* nothing is invented, and it is still one step.
 - B. A "holding account" you choose once in Settings fills empty lines at every Register. Closer to v0.3's habit, but lines get filled without you seeing it.
 
-**Q3. A possible duplicate you have not decided at Register?** (exact matches are always left out and listed)
+**Q3. A possible duplicate you have not decided at Register?** (exact matches are left out and listed, unless you choose "Import anyway")
 - A. Imported, after one "Save with 1 warning" in the review, as v0.3's "Register anyway" (the approved Transactions board 8). *Cheapest, Recommended:* a missing line is your bigger pain than an extra one, and Reconciliation catches both.
 - B. Left out, listed as "not registered: possible duplicate", with "Import anyway" afterwards.
 - C. Register stays disabled until each is decided. *Cleanest* (no ambiguity reaches the ledger), but slower on busy days.
@@ -346,7 +346,7 @@ Each option's mechanism is checked against v0.3's code or v0.4's (cited in Part 
 - A. You save rules in the editor; an agent can only draft a rule and show it to you. "Copy rules from Finzytrack 0.3…" brings your rule files over. *Cheapest.*
 - B. Rules are saved as changes (in Activity, one Undo), by you or by an agent after it tried the rule on the file; plus the copy from 0.3. *Cleanest, Recommended:* AI-written rules are a priority you named, and this is the same machinery dashboards need (+3-5 d, shared).
 
-**Q8. Record the statement's closing balance at Register?** When the file states it and the lines add up, Finzytrack can add the Beancount line "balance on 2026-03-15 is 5,261.40", which is what makes "reconciled through" move forward.
+**Q8. Record the statement's closing balance at Register?** When the file states it and the lines add up, Finzytrack can add the Beancount line `2026-03-16 balance Assets:Bank:Checking 5,261.40 EUR` (Beancount checks the balance at the start of the day after the statement's last day), which is what makes "reconciled through" move forward.
 - A. Not in Import; Reconciliation's screen does it. *Cheapest.*
 - B. A ticked box "Also record the statement balance" in Register, ticked only when the check passed and the day is fully over; built right after Reconciliation's balance checks (+2-3 d). *Cleanest, Recommended:* your daily job ends with balances that match, in one change and one Undo.
 
