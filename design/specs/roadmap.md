@@ -38,7 +38,7 @@
   - A1 `import.parse_file` (CSV, XLS/XLSX with rules, OFX);
   - A2 balances, `reconcile.status` and `find_gaps` (Full, Decimal, v0.3 oracle);
   - A3 `import.propose_commit`;
-  - then `reconcile.propose_fix`, AI-written parsing rules, natural-language entry, and the import, reconciliation and Transactions screens. The Transactions screen's design pass is done (owner, 2026-12-03, in session: "Yes, you have my go-ahead on the table design."; `design/specs/verticals/A-transactions.md`, Part B still to write). Brokerage import waits for Investments.
+  - then `reconcile.propose_fix`, AI-written parsing rules, natural-language entry, and the import, reconciliation and Transactions screens. The Transactions screen's design pass is done (owner, 2026-12-03, in session: "Yes, you have my go-ahead on the table design."; `design/specs/verticals/A-transactions.md`, Part B still to write). The Import vertical's design is drafted (S0277, 2026-12-09: `design/specs/verticals/A-import.md`, its v0.3 inventory and mock-up; the owner's discussion and the persona reviews are next). Brokerage import waits for Investments.
 - **Lane B, dashboards:**
   - B1 `dashboards.validate`;
   - B2 `recipes.run` (Full, v0.3 oracle);

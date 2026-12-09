@@ -1,0 +1,330 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Finzytrack v0.4 · Import · mock-up (S0277 draft)</title>
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<style>
+/* Tokens copied from frontend/src/app/theme.css (light). Invented data only (INV-23). No network. */
+:root{--background:#f6f7f9;--foreground:#111827;--card:#fff;--primary:#4338ca;--primary-fg:#fff;--muted:#eff1f5;--muted-fg:#5b6372;
+--destructive:#b91c1c;--border:#e5e7eb;--input:#7d8492;--ring:#1e1b4b;--sidebar-accent:#eef0ff;--sidebar-accent-fg:#3730a3;--hairline:#eef0f3;
+--card-outline:#e4e7ec;--table-header:#fafbfc;--grid-line:#eceef2;--block-line:#d9dce3;--row-selected:#f6f7ff;--chip:#eef0ff;--chip-fg:#3730a3;
+--b-assets:#e9f5ee;--b-assets-fg:#17643a;--b-liab:#fbebe8;--b-liab-fg:#a1261b;--b-exp:#fbf1de;--b-exp-fg:#7f5300;--b-inc:#e9effc;--b-inc-fg:#1f4f9e;
+--warn:#fbf1de;--warn-fg:#7f5300;--success:#15803d;--pos:#15803d;--neg:#b91c1c}
+*{box-sizing:border-box}
+body{margin:0;background:#dfe3ea;font-family:'Inter Variable',Inter,system-ui,-apple-system,'Segoe UI',sans-serif;color:var(--foreground);font-size:15px}
+h1.top{font-size:22px;margin:24px 32px 4px}
+p.lead{margin:0 32px 20px;color:#374151;max-width:980px}
+.board{margin:0 32px 40px;background:var(--background);border-radius:14px;box-shadow:0 1px 3px rgba(0,0,0,.12);overflow:hidden}
+.board>header{background:#1f2937;color:#fff;padding:10px 18px;font-size:14px;display:flex;justify-content:space-between;gap:12px}
+.board>header b{font-weight:600}
+.app{display:grid;grid-template-columns:200px 1fr;min-height:200px}
+.side{background:#fff;border-right:1px solid var(--border);padding:16px 10px;font-size:14px}
+.side .name{font-weight:700;font-size:18px;margin:0 8px 14px}
+.side div.i{padding:7px 10px;border-radius:8px;display:flex;justify-content:space-between;color:#111827}
+.side div.i span{color:var(--muted-fg);font-size:12px}
+.side div.cur{background:var(--sidebar-accent);color:var(--sidebar-accent-fg);font-weight:600}
+.dot{display:inline-block;width:7px;height:7px;border-radius:50%;background:var(--primary);margin-left:6px;vertical-align:middle}
+.main{padding:24px 28px}
+.ph{display:flex;justify-content:space-between;align-items:flex-start;margin-bottom:16px}
+.ph h2{font-size:26px;font-weight:700;letter-spacing:-.02em;margin:0}
+.ph p{margin:4px 0 0;color:var(--muted-fg)}
+.btn{display:inline-flex;align-items:center;gap:6px;border-radius:8px;padding:8px 12px;font-size:14px;border:1px solid var(--input);background:var(--card);color:var(--foreground);white-space:nowrap}
+.btn.p{background:var(--primary);border-color:var(--primary);color:#fff;font-weight:600;height:40px}
+.btn.ghost{border-color:transparent;background:transparent}
+.btn.dis{opacity:.55}
+kbd{font:500 11.5px/1 ui-monospace,Menlo,monospace;background:var(--muted);border:1px solid var(--card-outline);border-radius:4px;padding:2px 4px;color:var(--muted-fg)}
+.btn.p kbd{background:rgba(255,255,255,.18);border-color:transparent;color:#fff}
+.card{background:var(--card);border-radius:12px;box-shadow:0 0 0 1px var(--card-outline),0 1px 2px rgba(0,0,0,.04)}
+.muted{color:var(--muted-fg)}.small{font-size:13px}.xs{font-size:12px}
+.row{display:flex;gap:12px;align-items:center;flex-wrap:wrap}
+.sources{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:14px;margin-bottom:16px}
+.src{padding:14px 16px;font-size:13.5px;line-height:1.55}
+.src .t{display:flex;justify-content:space-between;font-weight:600;font-size:14px}
+.src.focus{box-shadow:0 0 0 2px rgba(30,27,75,.55)}
+.add{border:2px dashed var(--block-line);border-radius:12px;padding:16px;display:flex;flex-direction:column;justify-content:center;gap:8px;color:var(--muted-fg);font-size:13.5px;background:transparent}
+.badge{display:inline-block;font-size:12px;font-weight:600;border-radius:999px;padding:1px 8px}
+.b-a{background:var(--b-assets);color:var(--b-assets-fg)}.b-l{background:var(--b-liab);color:var(--b-liab-fg)}
+.b-e{background:var(--b-exp);color:var(--b-exp-fg)}.b-i{background:var(--b-inc);color:var(--b-inc-fg)}
+.ok{color:var(--success);font-weight:600}.bad{color:var(--destructive);font-weight:600}
+.chips{display:flex;gap:8px;margin:0 0 10px;flex-wrap:wrap}
+.chip{font-size:13px;border-radius:999px;padding:4px 10px;background:var(--muted);color:var(--foreground)}
+.chip.on{background:var(--chip);color:var(--chip-fg);font-weight:600}
+table.g{border-collapse:collapse;width:100%;font-size:14px}
+table.g th{background:var(--table-header);color:var(--muted-fg);font-size:12.5px;font-weight:500;text-align:left;padding:8px 10px;border-right:1px solid var(--grid-line);border-bottom:1px solid var(--grid-line)}
+table.g td{padding:7px 10px;border-right:1px solid var(--grid-line);vertical-align:top}
+table.g tr.p1 td{border-top:1px solid var(--block-line)}
+table.g tr.p2 td{border-top:1px solid var(--hairline)}
+table.g tr.foc td{background:var(--row-selected)}
+table.g td.n{text-align:right;font-variant-numeric:tabular-nums;white-space:nowrap}
+table.g td.st{white-space:nowrap;font-size:12.5px}
+.pos{color:var(--pos)}.neg{color:var(--neg)}
+.ro{color:#374151}
+.empty{color:var(--muted-fg);font-style:normal;border:1px dashed var(--input);border-radius:6px;padding:1px 6px;font-size:13px}
+.sug{font-size:12px;color:var(--muted-fg)}
+.new{font-size:11px;font-weight:700;color:var(--primary);border:1px solid var(--primary);border-radius:4px;padding:0 4px;margin-left:4px}
+.ic{display:inline-block;width:16px;text-align:center;font-weight:700}
+.ic.w{color:var(--warn-fg)}.ic.d{color:var(--primary)}.ic.x{color:var(--destructive)}
+.foot{display:flex;gap:28px;padding:10px 14px;font-size:13.5px;border-top:1px solid var(--block-line);background:var(--table-header);flex-wrap:wrap}
+.foot b{font-variant-numeric:tabular-nums}
+.compare{background:#fbfbfe;border-left:3px solid var(--primary);padding:10px 14px;font-size:13.5px}
+.compare .pair{display:grid;grid-template-columns:1fr 1fr;gap:14px;margin:6px 0}
+.compare .pair div{background:#fff;border:1px solid var(--card-outline);border-radius:8px;padding:8px 10px}
+.strip{background:var(--warn);color:var(--warn-fg);border-radius:8px;padding:8px 12px;font-size:13.5px;margin-bottom:12px}
+.strip.info{background:var(--chip);color:var(--chip-fg)}
+.dialog{width:760px;margin:10px auto;background:#fff;border-radius:12px;box-shadow:0 10px 30px rgba(0,0,0,.18);padding:18px 20px}
+.dialog h3{margin:0 0 2px;font-size:17px}
+.pill{display:inline-block;border-radius:999px;background:var(--muted);padding:3px 10px;font-size:12.5px;margin:2px 4px 2px 0;font-variant-numeric:tabular-nums}
+.toast{width:356px;background:#fff;border-radius:12px;box-shadow:0 0 0 1px var(--card-outline),0 6px 16px rgba(0,0,0,.1);padding:12px 14px;font-size:13.5px}
+.tabs{display:flex;gap:26px;border-bottom:1px solid var(--border);padding:0 16px;font-size:14px}
+.tabs span{padding:12px 0;color:var(--muted-fg)}
+.tabs span.on{color:var(--foreground);border-bottom:2px solid var(--primary);font-weight:500}
+.field{display:flex;flex-direction:column;gap:4px;font-size:14px;flex:1}
+.field .box{border:1px solid var(--input);border-radius:8px;padding:8px 10px;background:#fff}
+pre.yaml{margin:0;font:13px/1.55 ui-monospace,Menlo,monospace;background:#fbfbfc;border:1px solid var(--card-outline);border-radius:8px;padding:10px 12px;white-space:pre}
+.grid2{display:grid;grid-template-columns:1fr 1fr;gap:16px}
+.notes{padding:12px 18px;font-size:13px;color:#374151;background:#fff;border-top:1px solid var(--border)}
+.notes b{font-weight:600}
+table.k{border-collapse:collapse;font-size:14px;width:100%}
+table.k td{padding:6px 10px;border-top:1px solid var(--hairline)}
+table.k td:first-child{white-space:nowrap;width:150px}
+</style>
+</head>
+<body>
+<h1 class="top">Import: mock-up for the design pass (S0277 draft)</h1>
+<p class="lead">Eight boards. Board 1 is <b>faithful</b> (v0.3's page in v0.4's look); boards 2-7 are <b>re-imagined</b> (improvement candidates IC1-IC10 of <code>A-import.md</code>); board 8 is the keyboard map. The same eight checking lines and three card lines appear on every board. All names and amounts are invented. Where a board depends on a discussion point, it shows the recommended option and says so.</p>
+
+<!-- ============================================================ BOARD 1 -->
+<section class="board">
+<header><b>1 · Faithful: v0.3's page in the new look</b><span>V 1.1-1.2, 3.1-3.9, 7.1-7.4, 9.1 · fixes F1-F14 still apply</span></header>
+<div class="app"><nav class="side"><div class="name">Finzytrack</div><div class="i">Dashboards <span>⌘1</span></div><div class="i cur">Import <span>⌘2</span></div><div class="i">Transactions <span>⌘3</span></div><div class="i">Accounts <span>⌘4</span></div><div class="i">Activity <span>⌘7</span></div></nav>
+<div class="main">
+ <div class="ph"><div><h2>Import</h2><p>Import transactions from account statements in configured formats.</p></div></div>
+ <div class="card" style="margin-bottom:16px">
+  <div class="tabs"><span>OFX</span><span class="on">CSV</span><span>XLS</span><span>Email</span><span>Manual</span><span>AI</span></div>
+  <div style="padding:16px">
+   <div class="row" style="margin-bottom:12px"><div class="field"><span>CSV rule</span><div class="box">Demo checking (Assets:Bank:Checking) ▾</div></div><button class="btn" style="margin-top:22px">Reload</button></div>
+   <div class="row small" style="margin-bottom:10px"><b>march-checking.csv</b><span class="muted">485 bytes</span><span class="muted">·</span><span>Transactions: <b>8</b></span><span>Date range: <b>2026-03-02 – 2026-03-14</b></span><span>Rule: <b>Demo checking</b></span></div>
+   <table class="g" style="margin-bottom:6px"><tr><th>Date</th><th>Payee</th><th>Narration</th><th style="text-align:right">Amount</th><th>Memo</th></tr>
+    <tr class="p1"><td>2026-03-02</td><td>CORNER BAKERY</td><td>Card purchase</td><td class="n neg">−42.50</td><td>REF0001</td></tr>
+    <tr class="p1"><td>2026-03-03</td><td>METRO TRANSIT</td><td>Card purchase</td><td class="n neg">−18.20</td><td>REF0002</td></tr>
+    <tr class="p1"><td>2026-03-05</td><td>ACME PAYROLL</td><td>Salary</td><td class="n pos">2,400.00</td><td>REF0003</td></tr>
+    <tr class="p1"><td>2026-03-07</td><td>GREEN GROCER</td><td>Card purchase</td><td class="n neg">−96.10</td><td>REF0004</td></tr>
+    <tr class="p1"><td>2026-03-09</td><td>STREAM VIDEO</td><td>Subscription</td><td class="n neg">−12.00</td><td>REF0005</td></tr></table>
+   <div class="xs muted" style="margin-bottom:12px">Showing first 5 of 8 transactions. <b>Not shown in v0.3:</b> how many rows were skipped (F1 adds "1 not a transaction · 0 could not be read" here).</div>
+   <div class="row"><div class="field"><span>Account</span><div class="box">Assets:Bank:Checking ▾</div></div><div class="field"><span>Currency</span><div class="box">EUR ▾</div></div><button class="btn p" style="margin-top:22px">Proceed</button></div>
+  </div>
+ </div>
+ <div class="row" style="justify-content:space-between;margin-bottom:10px"><button class="btn">Reset…</button><button class="btn p">Suggest categories</button></div>
+ <div class="card"><table class="g">
+  <tr><th>Status</th><th>#</th><th>Date</th><th>Payee</th><th>Account</th><th style="text-align:right">Amount</th><th>Currency</th></tr>
+  <tr class="p1"><td class="st">new</td><td>1</td><td>2026-03-02</td><td>CORNER BAKERY</td><td class="ro">Assets:Bank:Checking</td><td class="n neg">−42.50</td><td>EUR</td></tr>
+  <tr class="p2"><td></td><td></td><td></td><td></td><td><span class="empty">Choose a category</span></td><td class="n pos">42.50</td><td>EUR</td></tr>
+  <tr class="p1"><td class="st"><span class="ic d">⧉</span> possible duplicate</td><td>8</td><td>2026-03-04</td><td>HONDA FINANCIAL</td><td class="ro">Assets:Bank:Checking</td><td class="n neg">−389.00</td><td>EUR</td></tr>
+  <tr class="p2"><td></td><td></td><td></td><td></td><td>Expenses:Car:Lease</td><td class="n pos">389.00</td><td>EUR</td></tr>
+ </table>
+ <div class="foot"><span>Net flow: <b>+1,528.45 EUR</b></span><span>Possible duplicates: <b>1</b></span><span>Edited: <b>0</b></span><span>Unbalanced: <b>0</b></span></div></div>
+ <div class="row" style="justify-content:flex-end;margin-top:12px"><button class="btn p">Register transactions <kbd>⌘S</kbd></button></div>
+</div></div>
+<div class="notes"><b>Kept from v0.3:</b> the tab per format, the rule select with Reload, the file details and the 5-line preview, Account and Currency, Proceed, the table under the tabs, Register. <b>Changed even here (fixes):</b> no "Expenses:Unknown" (an empty slot), duplicates marked when the file is read, Reset asks first, Register follows the save rule with Undo. <b>Cost:</b> the parity build; IC1 and IC2 are then not built.</div>
+</section>
+
+<!-- ============================================================ BOARD 2 -->
+<section class="board">
+<header><b>2 · Re-imagined: the Import page with two statements</b><span>IC1, IC2, IC3, IC4 · Q1 B, Q2 A, Q4 B</span></header>
+<div class="app"><nav class="side"><div class="name">Finzytrack</div><div class="i">Dashboards <span>⌘1</span></div><div class="i cur">Import<span class="dot"></span> <span>⌘2</span></div><div class="i">Transactions <span>⌘3</span></div><div class="i">Accounts <span>⌘4</span></div><div class="i">Activity <span>⌘7</span></div></nav>
+<div class="main">
+ <div class="ph"><div><h2>Import</h2><p>Add statements, check every line, then register them.</p></div><button class="btn p">Register 10 transactions <kbd>⌘S</kbd></button></div>
+ <div class="sources">
+  <div class="card src focus"><div class="t"><span>march-checking.csv</span><span class="muted">⋯</span></div>
+   <div>Assets:Bank:Checking <span class="badge b-a">Assets</span></div>
+   <div class="muted">Rule: Demo checking · 2026-03-02 to 2026-03-14</div>
+   <div>8 lines · 2 not transactions · 0 could not be read</div>
+   <div>Statement: 3,732.95 + 1,528.45 = 5,261.40 <span class="ok">✓</span></div>
+   <div class="muted">Already in your ledger: 1 · Needs review: 1</div></div>
+  <div class="card src"><div class="t"><span>card-2026-03.ofx</span><span class="muted">⋯</span></div>
+   <div>Liabilities:Card <span class="badge b-l">Liabilities</span></div>
+   <div class="muted">OFX · account found by its bank id · 2026-03-06 to 2026-03-12</div>
+   <div>3 lines · 0 not transactions · 0 could not be read</div>
+   <div>Statement closing balance: −1,212.65 on 2026-03-15</div>
+   <div class="muted">Needs a category: 2</div></div>
+  <div class="add"><b style="color:var(--foreground)">Drop statements here</b><span>CSV, XLS, XLSX, OFX, QFX · or <u>choose files…</u> <kbd>⌥F</kbd></span><span><u>Add a blank transaction</u> <kbd>⌥B</kbd></span><span class="xs">Later (Q5, Q6): From email · Type it</span></div>
+ </div>
+ <div class="chips"><span class="chip on">All 11</span><span class="chip">Needs review · 1</span><span class="chip">Needs a category · 5</span><span class="chip">Already in your ledger · 1</span><span class="chip">Left out · 0</span><span style="flex:1"></span><button class="btn">Suggest categories <kbd>⌥C</kbd></button><button class="btn">Put the remaining 5 in…</button></div>
+ <div class="card"><table class="g">
+  <tr><th></th><th>Status</th><th>#</th><th>Date</th><th>Payee</th><th>Narration</th><th>Account</th><th style="text-align:right">Amount</th><th>Currency</th></tr>
+  <tr class="p1"><td>☐</td><td class="st"></td><td>1</td><td class="ro">2026-03-02</td><td>CORNER BAKERY</td><td>Card purchase</td><td class="ro">Assets:Bank:Checking</td><td class="n neg">−42.50</td><td>EUR</td></tr>
+  <tr class="p2"><td></td><td></td><td></td><td></td><td></td><td></td><td>Expenses:Food:Bakery <span class="sug">· last 6 times</span></td><td class="n pos">42.50</td><td>EUR</td></tr>
+  <tr class="p1"><td>☐</td><td class="st"></td><td>2</td><td class="ro">2026-03-03</td><td>METRO TRANSIT</td><td>Card purchase</td><td class="ro">Assets:Bank:Checking</td><td class="n neg">−18.20</td><td>EUR</td></tr>
+  <tr class="p2"><td></td><td></td><td></td><td></td><td></td><td></td><td>Expenses:Transport <span class="sug">· your rule</span></td><td class="n pos">18.20</td><td>EUR</td></tr>
+  <tr class="p1"><td>☐</td><td class="st"></td><td>3</td><td class="ro">2026-03-05</td><td>ACME PAYROLL</td><td>Salary</td><td class="ro">Assets:Bank:Checking</td><td class="n pos">2,400.00</td><td>EUR</td></tr>
+  <tr class="p2"><td></td><td></td><td></td><td></td><td></td><td></td><td>Income:Salary <span class="sug">· last 12 times</span></td><td class="n neg">−2,400.00</td><td>EUR</td></tr>
+  <tr class="p1"><td>☐</td><td class="st"><span class="ic w">◌</span> category</td><td>4</td><td class="ro">2026-03-07</td><td>GREEN GROCER</td><td>Card purchase</td><td class="ro">Assets:Bank:Checking</td><td class="n neg">−96.10</td><td>EUR</td></tr>
+  <tr class="p2"><td></td><td></td><td></td><td></td><td></td><td></td><td><span class="empty">Choose a category</span> <span class="sug">· mixed: Groceries 5, Household 2</span></td><td class="n pos">96.10</td><td>EUR</td></tr>
+  <tr class="p1 foc"><td>☐</td><td class="st"><span class="ic d">⧉</span> possible duplicate</td><td>8</td><td class="ro">2026-03-04</td><td>HONDA FINANCIAL</td><td>Car lease payment</td><td class="ro">Assets:Bank:Checking</td><td class="n neg">−389.00</td><td>EUR</td></tr>
+  <tr class="p2 foc"><td></td><td></td><td></td><td></td><td></td><td></td><td>Expenses:Car:Lease <span class="sug">· last 11 times</span></td><td class="n pos">389.00</td><td>EUR</td></tr>
+  <tr class="p1"><td>☐</td><td class="st"><span class="ic w">◌</span> category</td><td>9</td><td class="ro">2026-03-06</td><td>BOOKSHOP</td><td></td><td class="ro">Liabilities:Card</td><td class="n neg">−24.90</td><td>EUR</td></tr>
+  <tr class="p2"><td></td><td></td><td></td><td></td><td></td><td></td><td><span class="empty">Choose a category</span></td><td class="n pos">24.90</td><td>EUR</td></tr>
+ </table>
+ <div class="foot"><span>Assets:Bank:Checking (EUR): In <b>2,400.00</b> · Out <b>−871.55</b> · Net <b>+1,528.45</b> <span class="muted">(incl. 1 line already in your ledger)</span></span><span>Liabilities:Card (EUR): Out <b>−50.65</b></span><span>11 lines · 1 left out · 10 to register</span></div></div>
+ <p class="xs muted">Rows 5-7, 10 and 11 are scrolled out of view. Row 6 (TRANSFER TO SAVINGS −250.00) is under "Already in your ledger": the other half of the transfer your savings import wrote on 2026-03-11.</p>
+</div></div>
+<div class="notes"><b>What changed from board 1:</b> one drop area in place of the six tabs; the rule and account found by themselves; one card per file with the bucket line and the statement check; the table shows both files with each row's own account; chips filter what needs you; suggestions say where they come from and never overwrite your choice; "Put the remaining 5 in…" (Q2 A). <b>The date and the anchor posting's account and amount</b> come from the statement and are read-only (ADR-0027). <b>Cost:</b> IC1 +1-2 d; IC2 included.</div>
+</section>
+
+<!-- ============================================================ BOARD 3 -->
+<section class="board">
+<header><b>3 · A source card opened: every row accounted for</b><span>IC2 · INV-14 · CAP-IMP-BUCKETS · statement check</span></header>
+<div class="main">
+ <div class="card" style="padding:16px 18px;max-width:900px">
+  <div class="row" style="justify-content:space-between"><b>march-checking.csv</b><span class="row"><button class="btn">Change account…</button><button class="btn">Change rule…</button><button class="btn">Edit rule…</button><button class="btn">Read again…</button><button class="btn">Remove from import…</button></span></div>
+  <div class="grid2" style="margin-top:12px">
+   <div><div class="muted small">The file</div>
+    <table class="k"><tr><td>Rows in the file</td><td><b>10</b></td></tr>
+    <tr><td>Lines</td><td><b>8</b> (become transactions)</td></tr>
+    <tr><td>Not transactions</td><td><b>2</b>: row 1 header (skipped by the rule), row 10 "Closing balance" (a total)</td></tr>
+    <tr><td>Could not be read</td><td><b>0</b></td></tr>
+    <tr><td></td><td class="muted xs">8 + 2 + 0 = 10 rows. Nothing is dropped without a line here.</td></tr></table></div>
+   <div><div class="muted small">The statement check</div>
+    <table class="k"><tr><td>Opening balance</td><td class="n">3,732.95</td></tr>
+    <tr><td>Money in (1 line)</td><td class="n pos">+2,400.00</td></tr>
+    <tr><td>Money out (7 lines)</td><td class="n neg">−871.55</td></tr>
+    <tr><td>Expected closing</td><td class="n"><b>5,261.40</b></td></tr>
+    <tr><td>Statement says</td><td class="n"><b>5,261.40</b> <span class="ok">✓ the file was read completely</span></td></tr></table>
+    <p class="xs muted">This checks the reading of the file. Whether your ledger's balance matches the statement is Reconciliation's job.</p></div>
+  </div>
+  <div class="strip" style="margin-top:12px">When it does not add up: "Statement says 5,331.40; the lines add up to 5,261.40: off by 70.00. A line may be missing or misread. Show the rows that are not lines."</div>
+ </div>
+</div>
+<div class="notes"><b>Finance meaning:</b> opening + lines = closing (3,732.95 + 1,528.45 = 5,261.40). An OFX file gives only a closing balance, so its card shows the balance and no sum (board 2, the card). Counts are rows, not money.</div>
+</section>
+
+<!-- ============================================================ BOARD 4 -->
+<section class="board">
+<header><b>4 · A possible duplicate opened under its row, and a transfer's other side</b><span>IC4 · F2, F3, F13 · CAP-IMP-DEDUPE, CAP-IMP-TRANSFER-PAIR · A-transactions board 8</span></header>
+<div class="main">
+ <div class="card"><table class="g">
+  <tr><th>Status</th><th>#</th><th>Date</th><th>Payee</th><th>Account</th><th style="text-align:right">Amount</th></tr>
+  <tr class="p1 foc"><td class="st"><span class="ic d">⧉</span> possible duplicate</td><td>8</td><td class="ro">2026-03-04</td><td>HONDA FINANCIAL</td><td class="ro">Assets:Bank:Checking</td><td class="n neg">−389.00</td></tr>
+  <tr><td colspan="6" class="compare">
+   <b>Possible duplicate</b> · same account, same amount, 0 days apart, payee 100% alike · no reference on your entry
+   <div class="pair"><div><span class="muted xs">This statement line</span><br>2026-03-04 · HONDA FINANCIAL · −389.00 EUR<br><span class="xs muted">Assets:Bank:Checking · row 9 of march-checking.csv</span></div>
+   <div><span class="muted xs">In your ledger</span><br>2026-03-04 · Honda Financial Services · −389.00 EUR<br><span class="xs muted">Assets:Bank:Checking → Expenses:Car:Lease · added by you on 2026-03-04 · <u>Show in Transactions</u></span></div></div>
+   <div class="row"><button class="btn">Keep both <kbd>⌥K</kbd></button><button class="btn">Leave this line out <kbd>⌫</kbd></button><button class="btn ghost">Next to review <kbd>⌥N</kbd></button><span class="xs muted">Not decided at Register: imported after one warning (Q3 A, recommended)</span></div>
+  </td></tr>
+ </table></div>
+ <div class="card" style="margin-top:14px"><table class="g">
+  <tr><th>Status</th><th>#</th><th>Date</th><th>Payee</th><th>Account</th><th style="text-align:right">Amount</th></tr>
+  <tr class="p1"><td class="st">already in your ledger</td><td>6</td><td class="ro">2026-03-11</td><td>TRANSFER TO SAVINGS</td><td class="ro">Assets:Bank:Checking</td><td class="n neg">−250.00</td></tr>
+  <tr><td colspan="6" class="compare"><b>The other half of a transfer already in your ledger</b> · 2026-03-11 · Assets:Bank:Savings +250.00 / Assets:Bank:Checking −250.00 · written by the import of savings-march.csv on 2026-03-12 · <u>Show in Activity</u>
+   <div class="row" style="margin-top:6px"><button class="btn">Import it anyway <kbd>⌥K</kbd></button><span class="xs muted">Left out by default. With Q9 B, the transfer gets this statement's reference too, so next month's overlap is recognised at once.</span></div></td></tr>
+ </table></div>
+</div>
+<div class="notes"><b>What it fixes:</b> v0.3 found duplicates only after Autocategorize, needed the same date, saw only its own imports and had a separate dialog (V 7.10, 8.3-8.8). <b>Window:</b> 3 days either side by default (a rule setting). <b>Exact</b> matches (same reference or import key) are left out and listed; <b>possible</b> ones wait for you.</div>
+</section>
+
+<!-- ============================================================ BOARD 5 -->
+<section class="board">
+<header><b>5 · Register: saved at once, or the review when something needs a look</b><span>F12 · S-U2 ProposalReview and toasts · Q3 A</span></header>
+<div class="main">
+ <div class="row" style="align-items:flex-start;gap:24px">
+  <div class="toast"><b><span class="ok">✓</span> Saved 10 transactions.</b><div class="muted">1 already in your ledger was left out.</div><div class="row" style="margin-top:8px"><button class="btn">Undo</button><button class="btn ghost">Show in Activity</button></div></div>
+  <div class="small muted" style="max-width:420px">⌘S saves at once when nothing needs a look. One import is one change, one entry in Activity, one Undo. The page then shows "Nothing to import." and "Last import: 10 transactions, 14:32. Show in Activity".</div>
+ </div>
+ <div class="dialog">
+  <h3>Review before saving</h3><div class="muted small" style="margin-bottom:10px">This import has 1 possible duplicate you have not decided.</div>
+  <div class="strip">1 possible duplicate kept: 2026-03-04 HONDA FINANCIAL −389.00 EUR (your entry of 2026-03-04 has the same amount). It will be registered.</div>
+  <div class="small" style="margin-bottom:4px"><b>Net effect</b></div>
+  <div><span class="pill">Assets:Bank:Checking +1,778.45</span><span class="pill">Liabilities:Card −50.65</span><span class="pill">Income:Salary −2,400.00</span><span class="pill">Expenses:Car:Lease +389.00</span><button class="btn ghost small">6 more</button></div>
+  <div class="xs muted" style="margin:2px 0 10px">+ means the balance goes up, − means it goes down. On a card or a loan, − means you owe more. On income, − means you earned more.</div>
+  <div class="tabs" style="padding:0"><span class="on">Transactions (10)</span><span>File diff (1 file)</span></div>
+  <table class="g" style="margin-top:6px"><tr><th>#</th><th>Date</th><th>Payee</th><th>Account</th><th style="text-align:right">Amount</th></tr>
+   <tr><td colspan="5" style="background:var(--muted);font-size:12.5px;font-weight:600">Added · 10</td></tr>
+   <tr class="p1"><td>1</td><td>2026-03-02</td><td>CORNER BAKERY</td><td>Assets:Bank:Checking</td><td class="n neg">−42.50</td></tr>
+   <tr class="p2"><td></td><td></td><td></td><td>Expenses:Food:Bakery</td><td class="n pos">42.50</td></tr></table>
+  <div class="row" style="justify-content:flex-end;margin-top:12px"><button class="btn">Cancel <kbd>Esc</kbd></button><button class="btn p">Save with 1 warning <kbd>⌘↵</kbd></button></div>
+ </div>
+ <p class="small muted" style="text-align:center">Focus starts on the table, so a reflex Enter saves nothing; ⌘S does nothing while the dialog is open (S-U2). An empty category refuses Register before this point: "5 lines need a category. Choose one, or Put the remaining 5 in…" (Q2 A).</p>
+</div>
+<div class="notes"><b>Net effect</b> here is +1,778.45 on checking: the statement's +1,528.45 without the −250.00 transfer that is already in your ledger. The footer of board 2 shows the whole statement (+1,528.45).</div>
+</section>
+
+<!-- ============================================================ BOARD 6 -->
+<section class="board">
+<header><b>6 · The rule editor with a live preview, and "No rule fits this file"</b><span>F14 · IC8, IC9 · Q7 B · CAP-IMP-RULE-EDITOR</span></header>
+<div class="main">
+ <div class="card src" style="max-width:420px;margin-bottom:14px"><div class="t"><span>statement-export.csv</span><span class="muted">⋯</span></div>
+  <div class="bad">No rule fits this file.</div><div class="muted">Its first line: "Txn Date;Value;Details;Ref"</div>
+  <div class="row" style="margin-top:6px"><button class="btn">Choose a rule…</button><button class="btn p" style="height:auto">Make a rule…</button><button class="btn ghost">Remove</button></div></div>
+ <div class="card" style="padding:14px 16px">
+  <div class="row" style="justify-content:space-between;margin-bottom:10px"><b>Settings · Import rules · demo-semicolon.yaml</b><span class="row"><button class="btn">Copy rules from Finzytrack 0.3…</button><button class="btn">Cancel</button><button class="btn p" style="height:auto">Save rule <kbd>⌘S</kbd></button></span></div>
+  <div class="grid2">
+<pre class="yaml">name: "Demo semicolon export"
+match:
+  header: "Txn Date;Value;Details;Ref"
+separator: ";"
+encoding: "utf-8"
+skip_lines_start: 1
+date_format: "%Y-%m-%d"
+decimal_separator: ","
+columns:
+  date: 1
+  amount: 2
+  payee: 3
+  reference: 4
+default_account: "Assets:Bank:Checking"
+default_currency: "EUR"
+sign: as_written</pre>
+   <div><div class="small" style="margin-bottom:6px">Sample: statement-export.csv · <b>6 lines · 1 not a transaction · 1 could not be read</b></div>
+    <table class="g"><tr><th>Row</th><th>Date</th><th>Payee</th><th style="text-align:right">Amount</th></tr>
+     <tr class="p1"><td>2</td><td>2026-03-02</td><td>CORNER BAKERY</td><td class="n neg">−42.50</td></tr>
+     <tr class="p1"><td>3</td><td>2026-03-03</td><td>METRO TRANSIT</td><td class="n neg">−18.20</td></tr>
+     <tr class="p1"><td>4</td><td>2026-03-05</td><td>ACME PAYROLL</td><td class="n pos">2,400.00</td></tr></table>
+    <div class="strip" style="margin-top:8px">Could not be read: row 6, column 1: "05/03/2026" does not fit the date format %Y-%m-%d.</div>
+    <div class="xs muted">The preview runs this rule on the sample as you type (after 300 ms) and shows what the import would show.</div></div>
+  </div>
+  <div class="xs muted" style="margin-top:10px">Saving makes a change in Activity that can be undone once (Q7 B). An agent can try a rule on a file and propose it the same way. "Copy rules from Finzytrack 0.3…" copies your v0.3 CSV and XLS rule files into this workspace unchanged (IC9).</div>
+ </div>
+</div>
+<div class="notes"><b>v0.3 (V 10.1-10.5):</b> raw YAML and a preview of raw cells only. <b>Board 6 adds</b> the rule's result on the sample, the rows it could not read with their reason, and rule matching by header (the <code>match</code> key). A form editor (IC12) is later.</div>
+</section>
+
+<!-- ============================================================ BOARD 7 -->
+<section class="board">
+<header><b>7 · States</b><span>empty · reading · a file that cannot be read · restore · an agent's unfinished import · ledger changed</span></header>
+<div class="main">
+ <div class="grid2">
+  <div class="card" style="padding:28px;text-align:center"><b>Nothing to import.</b><div class="muted small" style="margin:6px 0 12px">Drop statements here (CSV, XLS, XLSX, OFX, QFX) or choose files.</div><div class="row" style="justify-content:center"><button class="btn">Choose files… <kbd>⌥F</kbd></button><button class="btn">Add a blank transaction <kbd>⌥B</kbd></button></div><div class="xs muted" style="margin-top:10px">Last import: 10 transactions, 2026-03-15 at 14:32. <u>Show in Activity</u></div></div>
+  <div>
+   <div class="card src" style="margin-bottom:10px"><div class="t"><span>april-checking.csv</span></div><div class="muted">Reading… (after 2 s: Still reading…)</div></div>
+   <div class="card src"><div class="t"><span>scan.pdf</span><span class="muted">⋯</span></div><div class="bad">This file could not be read: Finzytrack does not read PDF files.</div><div class="muted small">Ask your AI agent to read it, or export the statement as CSV, XLS or OFX.</div><button class="btn" style="margin-top:6px">Remove</button></div>
+  </div>
+ </div>
+ <div class="strip info" style="margin-top:14px">Import in progress since 2026-03-15 at 14:02: 2 files, 11 lines. Continue below, or <u>Discard import…</u></div>
+ <div class="strip">Your ledger changed. Duplicates were checked again: 1 more line is already in your ledger.</div>
+ <div class="card src" style="max-width:560px"><div class="t"><span>Claude Desktop's import (not registered)</span><span class="muted">⋯</span></div><div class="muted">Read by Claude Desktop from a PDF · Assets:Bank:Checking · 14 lines · started 2026-03-15 at 09:10</div><div class="row" style="margin-top:6px"><button class="btn">Open</button><button class="btn">Discard…</button></div></div>
+ <div class="dialog" style="width:520px"><h3>Discard this import?</h3><p class="small">2 files and your edits to 11 lines will be lost. Your ledger has not been changed.</p><div class="row" style="justify-content:flex-end"><button class="btn" style="box-shadow:0 0 0 3px rgba(30,27,75,.5)">Cancel</button><button class="btn" style="border-color:var(--destructive);color:var(--destructive)">Discard import</button></div></div>
+</div>
+<div class="notes"><b>Restore:</b> the import is kept on this computer until you register or discard it, and for at most 14 days (CAP-IMP-SESSION-PERSIST). <b>Agent imports</b> that were applied appear in Activity, not here.</div>
+</section>
+
+<!-- ============================================================ BOARD 8 -->
+<section class="board">
+<header><b>8 · Keyboard map (INV-33)</b><span>page letters take ⌥, as the grid's (owner, 2026-12-04)</span></header>
+<div class="main"><div class="card" style="padding:6px 10px;max-width:900px"><table class="k">
+ <tr><td><kbd>⌥F</kbd></td><td>Choose files to import</td></tr>
+ <tr><td><kbd>⌥B</kbd></td><td>Add a blank transaction by hand (⌥A stays the grid's "add a posting")</td></tr>
+ <tr><td><kbd>⌘S</kbd></td><td>Register (the review opens instead when something needs a look)</td></tr>
+ <tr><td><kbd>Tab</kbd></td><td>Sources → chips → table → footer; the table is one Tab stop</td></tr>
+ <tr><td><kbd>←</kbd> <kbd>→</kbd> in sources</td><td>Move between source cards; <kbd>Enter</kbd> opens a card; <kbd>.</kbd> or <kbd>Shift+F10</kbd> its menu</td></tr>
+ <tr><td><kbd>⌥N</kbd></td><td>Next row needing review</td></tr>
+ <tr><td><kbd>Enter</kbd> on a duplicate</td><td>Open the comparison under the row</td></tr>
+ <tr><td><kbd>⌥K</kbd> · <kbd>⌫</kbd></td><td>Keep (import it, clear the mark) · leave out of this import</td></tr>
+ <tr><td><kbd>⌥C</kbd></td><td>Suggest categories for the selection (empty slots only)</td></tr>
+ <tr><td>the grid's keys</td><td>As the Transactions grid: edit, fill down <kbd>⌘D</kbd>, paste, select, <kbd>⌥A</kbd> add a posting, <kbd>⌘Z</kbd> undo the last edit</td></tr>
+ <tr><td><kbd>⌘S</kbd> · <kbd>Esc</kbd> in the rule editor</td><td>Save the rule · Cancel (asks when edited)</td></tr>
+ <tr><td><kbd>?</kbd></td><td>All keys</td></tr>
+</table></div></div>
+</section>
+</body>
+</html>
