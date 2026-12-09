@@ -34,6 +34,14 @@ The owner logs transactions during the month (for example from nightly email ale
 
 - Holdings reconciliation for investments uses the same report shape (ADR-0032).
 
+## Amendment (2026-12-09, owner, in session): a balance recorded from an import is off by default (S0277)
+
+Owner, on the Import design's Q8 (recording the statement's closing balance when the import is registered), verbatim: "Is this something we can make a checkbox for? If it is ticked, the closing balance is recorded. Default off. I actually have doubts about the ability of Finzytrack to read the closing balance accurately."
+
+- **For a balance read from an imported statement, the offered assertion is off by default**: a checkbox in Register that only the user ticks, even when the internal check passed, the day is fully closed and nothing pending is unsettled. Reason: the owner doubts that Finzytrack can read every source's closing balance accurately (a CSV or XLS file may carry it only in a running balance column, in a summary line, or not at all). This replaces "on by default" in the auto-accept bullet above for that case; the bullet's other conditions stay, as the conditions for offering the checkbox at all.
+- **Deferred:** the checkbox is not built with the Import vertical; it is BL-0486 (`post-v0.4`, possibly v0.4.1), to be offered for a rule's Balance column, OFX's balance (as of the last fully closed day) and a summary line found by the rule. The Import vertical keeps the internal check only (opening + lines = closing, nothing written; `design/specs/verticals/A-import.md`, job 3).
+- **Not changed here:** the reconcile flow's own assertion, where the user types or confirms the closing balance, keeps the bullet above until Reconciliation's design decides it; that design states whether the same default applies there.
+
 ## References
 
-review:12 §2, §3 Q4, §4; review:14 L5-16..22 (reconciled-through indicator); ADR-0027, ADR-0032; INV-14; CAP-RECON-STATEMENT, CAP-RECON-AUTO-ACCEPT, CAP-RECON-THROUGH.
+review:12 §2, §3 Q4, §4; review:14 L5-16..22 (reconciled-through indicator); ADR-0027, ADR-0032; INV-14; CAP-RECON-STATEMENT, CAP-RECON-AUTO-ACCEPT, CAP-RECON-THROUGH; BL-0486; `design/specs/verticals/A-import.md` (Q8).

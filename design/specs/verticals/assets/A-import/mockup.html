@@ -468,21 +468,21 @@ table.k td:first-child{white-space:nowrap;width:150px}
      <tr><td>7</td><td><code>2026-03-21;1.250,00;BONUS DEPOSIT;REF0207</code></td><td>Column 2, "1.250,00", is not an amount in the rule's number format (the rule expects a decimal point, as in 1250.00).</td></tr>
      <tr><td>9</td><td><code>2026-03-28;500.00 TRANSFER IN REF0209</code></td><td>2 columns; the rule expects 4, separated by ";".</td></tr>
     </table></div>
-    <div style="margin-top:4px">So the statement check is off: opening 2,000.00 + lines 300.00 = 2,300.00, but the statement says 4,035.00: off by 1,735.00. The 3 lines above may explain it.</div>
+    <div style="margin-top:4px">So the file's Balance column does not add up: opening 2,000.00 + the lines read 300.00 = 2,300.00, but the last row's balance is 4,035.00: off by 1,735.00. The 3 lines above may explain it.</div>
     <div class="row" style="margin-top:8px"><button class="btn">Edit rule…</button><button class="btn">Leave these out</button><span class="small">or add any of them by hand: <kbd>⌥B</kbd></span></div></div>
    <div class="grid2" style="margin-top:10px">
     <div><div class="muted small">The file</div>
      <table class="k"><tr><td>Rows in the file</td><td><b>10</b></td></tr>
      <tr><td>Lines</td><td><b>5</b></td></tr>
-     <tr><td>Not transactions</td><td><b>2</b>: row 1 header, row 10 "Closing balance"</td></tr>
+     <tr><td>Not transactions</td><td><b>2</b>: row 1 header, row 10 "Closing balance" (a summary line, not read)</td></tr>
      <tr><td>Could not be read</td><td><b>3</b>: rows 4, 7 and 9 (above)</td></tr>
      <tr><td></td><td class="muted xs">5 + 2 + 3 = 10 rows.</td></tr></table></div>
     <div><div class="muted small">The statement check</div>
-     <table class="k"><tr><td>Opening balance</td><td class="n">2,000.00</td></tr>
+     <table class="k"><tr><td>Opening balance (first row's balance − its amount)</td><td class="n">2,000.00</td></tr>
      <tr><td>Money in (2 lines)</td><td class="n pos">+406.15</td></tr>
      <tr><td>Money out (3 lines)</td><td class="n neg">−106.15</td></tr>
      <tr><td>Expected closing</td><td class="n"><b>2,300.00</b></td></tr>
-     <tr><td>Statement says</td><td class="n"><b>4,035.00</b> <span class="bad">off by 1,735.00</span></td></tr></table></div>
+     <tr><td>The last row's balance</td><td class="n"><b>4,035.00</b> <span class="bad">off by 1,735.00</span></td></tr></table></div>
    </div>
   </div>
  </div>
@@ -614,22 +614,22 @@ Apr 12  TAXI TO STATION       18.50</div></div>
    <div><div class="muted small">The file</div>
     <table class="k"><tr><td>Rows in the file</td><td><b>10</b></td></tr>
     <tr><td>Lines</td><td><b>8</b> (become transactions)</td></tr>
-    <tr><td>Not transactions</td><td><b>2</b>: row 1 header (skipped by the rule), row 10 "Closing balance" (a total)</td></tr>
+    <tr><td>Not transactions</td><td><b>2</b>: row 1 header (skipped by the rule), row 10 "Closing balance" (a summary line; not read for the check)</td></tr>
     <tr><td>Could not be read</td><td><b>0</b></td></tr>
     <tr><td></td><td class="muted xs">8 + 2 + 0 = 10 rows. Nothing is dropped without a line here.</td></tr></table></div>
-   <div><div class="muted small">The statement check</div>
-    <table class="k"><tr><td>Opening balance</td><td class="n">3,732.95</td></tr>
+   <div><div class="muted small">The statement check (from the rule's Balance column)</div>
+    <table class="k"><tr><td>Opening balance (row 2's balance 3,690.45 − its amount −42.50)</td><td class="n">3,732.95</td></tr>
     <tr><td>Money in (1 line)</td><td class="n pos">+2,400.00</td></tr>
     <tr><td>Money out (7 lines)</td><td class="n neg">−871.55</td></tr>
     <tr><td>Expected closing</td><td class="n"><b>5,261.40</b></td></tr>
-    <tr><td>Statement says</td><td class="n"><b>5,261.40</b> <span class="ok">✓ the file was read completely</span></td></tr></table>
+    <tr><td>Row 9's balance (the last)</td><td class="n"><b>5,261.40</b> <span class="ok">✓ every row's balance agrees: the file was read completely</span></td></tr></table>
     <p class="xs muted">This checks the reading of the file. Whether your ledger's balance matches the statement is Reconciliation's job.</p></div>
   </div>
-  <div class="strip" style="margin-top:12px">When it does not add up: "Statement says 5,331.40; the lines add up to 5,261.40: off by 70.00. A line may be missing or misread. Show the rows that are not lines."</div>
+  <div class="strip" style="margin-top:12px">When a row does not add up, it is named: "Row 5: the file's balance says 5,976.15, but 6,072.25 + (−26.10) = 6,046.15: off by 70.00. This line may be misread, or a line before it is missing." A file with no Balance column: "No balance in the file to check the lines against. Add the Balance column to the rule to check every line."</div>
  </div>
 </div>
 <div class="notes"><b>When it shows</b> (owner, 2026-12-09): closed when everything is green, behind the status sentence's "Details" link; it opens by itself under the file's row when a line cannot be read or the statement check is off, with the problem at the top (board 2b, state d).
-<b>Finance meaning:</b> opening + lines = closing (3,732.95 + 1,528.45 = 5,261.40). An OFX file gives only a closing balance, so its card shows the balance and no sum (board 2, the card). Counts are rows, not money.</div>
+<b>Finance meaning:</b> opening + lines = closing (3,732.95 + 1,528.45 = 5,261.40). The rule's Balance column gives the balance after each row, so every row is checked: previous balance + amount = this balance. An OFX file gives only a closing balance, so its card shows the balance and no sum (board 2, the card). Summary lines such as row 10 are not read (owner, 2026-12-09, Q8). Nothing here is written to the ledger. Counts are rows, not money.</div>
 </section>
 
 <!-- ============================================================ BOARD 4 -->
