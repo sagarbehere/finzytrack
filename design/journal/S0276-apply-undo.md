@@ -125,3 +125,5 @@ Nothing to decide (stated for completeness):
 - None.
 
 ## Retro
+- Build about 40 min (brief to hand-off, 09:57 to 10:37, after the owner's answers), fix about 20 min (round 1: one test, two doc lines); 1 verifier round + 1 data-safety red team run, 0 product fix rounds; findings 0H/0M/1L (+2 questions), red team none. Policy at the brief: five policies settled before code, then 0 fix rounds of product code. Cheaper gate: F1 (policy 2 pinned only through `PREVIEW_STALE`) was the Hand-off's "unchanged checks the slice relies on" line naming a test that reaches only one of the two checks; naming which check each pinning test reaches would have caught it. Process checks: invariants 0 catch / 0 false positive, capabilities 0 / 0, generated 0 / 0, push gate 0 / 0, pyright 0 / 0, edit-time lint hook 1 catch / 0 (a closure over loop variables, B023, in the new race test).
+- For the owner: an undo is now saved and recorded as an undo; settling five policies at the brief left review with one test to add and no product change.
