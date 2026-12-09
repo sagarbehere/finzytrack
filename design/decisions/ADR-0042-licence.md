@@ -37,6 +37,13 @@ Owner: "Amend ADR-0042: the Rust licence list comes from `cargo metadata`, judge
 - cargo-about 0.9.2 collects the licence texts when the installers are built (M11).
 - cargo-deny is not used for licences; it may be added later for security advisories.
 
+## Amendment (2026-12-10): GPL-3.0-only for the main sidecar (ofxtools)
+
+The owner chose `ofxtools` (`GPL-3.0-only`) as the main backend's OFX reader (2026-12-09/10, in session; the Import vertical's IR7, `design/specs/verticals/A-import.md`, Reviews). Asked: "Import I3 (OFX reader): knowing the engine split exists so GPL-3.0/Apache code like ofxtools can live in the GPLv3 main backend (ADR-0054), use ofxtools there (one allowlist line citing ADR-0054)?" Owner (verbatim): "Use ofxtools (Recommended)".
+- The reason: ADR-0054's context names ofxtools among the reasons Beancount runs in its own engine process; the main sidecar is distributed under GPLv3 so it can hold it. The engine's allowlist does not change, so the licence check still refuses ofxtools there.
+- "GPL-3.0-only" joins the shared list of `licences.allow.toml` in the slice that adds the dependency (Import slice I3), with this reason beside it; not before.
+- It keeps the main sidecar on GPLv3; the pre-v0.4.0 legal review above still covers the bundle.
+
 ## References
 
 review:F §2 item 9, §1 (F63 note); review:22 §2 (licence); review:25 §10 (licence checks); ADR-0007.
