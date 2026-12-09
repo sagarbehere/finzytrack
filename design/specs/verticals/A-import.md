@@ -41,7 +41,7 @@ Fixes F1-F14 are the review's findings or the run's evidence; each is decided by
 |---|---|---|---|
 | F1 | Unreadable rows are silently skipped (V 3.13) | Every row lands in a bucket with counts; rejected rows listed with row number and reason | INV-14, CAP-IMP-BUCKETS |
 | F2 | Duplicates checked only by Autocategorize (V 7.10, S.1); never at Register (V 9.9) | Checked when the file is read and again in the Register's plan; already-registered lines skipped and reported | ADR-0027, L4-02 |
-| F3 | Fuzzy matching needs the exact date, sees only entries with `source_account` (V 8.3, 8.4), has no one-to-one rule (V 8.5) | Posting-level on the anchor account against every entry, a date window, one-to-one assignment | ADR-0027, L4-05 |
+| F3 | Fuzzy matching needs the exact date, sees only entries with `source_account` (V 8.3, 8.4), never assigns matches one to one (V 8.5) | Posting-level on the anchor account against every entry, a date window, one-to-one assignment | ADR-0027, L4-05 |
 | F4 | New rows' other side is `Expenses:Unknown` (V 7.2, 2.6) | The other side is an empty slot that says "Choose a category"; nothing is invented (Q2 for what Register does with an empty slot) | INV-15 |
 | F5 | Autocategorize overwrites every row's second posting (V 7.7) and ignores direction (V 7.8) | Only empty slots are filled; amount and direction are features; each suggestion shows its source | ADR-0027, L4-01, L4-08 |
 | F6 | Debit/credit with `0.00` in the credit column imports as +0.00 (V 3.14); "Dr" and U+2212 signs lost (V 3.15) | One amount parser for every source, every sign form, exact Decimal, written scale kept | L4-03, L3-11 |
@@ -112,7 +112,7 @@ One page, **Import** (sidebar ⌘2, list-page template, visual-language §6), an
 - **Every row rejected:** "No line of this file could be read with rule <name>. 42 rows could not be read." with "Show the rows", "Choose another rule…", "Edit rule…".
 - **The ledger changed while importing** (another save, an outside edit): the duplicate marks are checked again on their own; the strip "Your ledger changed. Duplicates were checked again: 1 more line is already in your ledger." Register always checks again in its plan (F2).
 - **Register failed:** the dialog or the toast says "Not registered." with the reason; the import is kept.
-- **Register outcome unknown:** as ProposalReview's "Cannot tell", with the plan held (S-U2); the import is kept until the outcome is known, so registering again cannot double it (its plan re-checks duplicates anyway).
+- **Register cannot tell:** as ProposalReview's "Cannot tell", with the plan held (S-U2); the import is kept until the outcome is known, so registering again cannot double it (its plan re-checks duplicates anyway).
 - **Agent import running:** nothing on this page; an agent's import appears in Activity when applied. An agent's session that was never registered is listed under the sources as "Claude Desktop's import (not registered)" with Open and Discard… (so it can be finished or thrown away by hand).
 
 **Keyboard map** (INV-33; board 8). The page's letter shortcuts take ⌥, as the grid's (owner, 2026-12-04). Every key has a visible button or menu item.
@@ -243,7 +243,7 @@ The parsers compute money (amounts from text): Full, with the finance red team, 
 `frontend/src/features/import/`: `ImportPage.vue` (route `/w/:ws/import`), `SourceCard.vue`, `AddCard.vue` (FileDropZone, shared-layer §6's lane A part), `useImportSession.ts` (reads and stage calls, debounced 300 ms for cell edits, one in flight per session), `importColumns.ts` (the grid's import mode), `DuplicateCompare.vue` (under the row), `features/import/rules/RuleEditor.vue` (Settings section). The table is `DataTable` in cell mode; the draft of the Transactions page is not used here (the session is the draft; Undo of a cell edit is the grid's ⌘Z over the session's stage calls, one step each).
 
 ### B.6 Dependencies (exact versions from ARCHITECTURE §10; each re-checked at the slice that adds it: at least 14 days old, licence-checked, IMP-0087)
-- `ofxtools` 1.0.1 is `GPL-3.0-only` (its wheel's metadata), which `licences.allow.toml` does not list for the main sidecar (distributed under GPLv3, ADR-0042 as amended by ADR-0054); adding it needs an allowlist change reviewed like any rule change. **The cheaper choice is our own small OFX reader** on the stdlib (OFX 1.x SGML and 2.x XML; `xml.etree` without entity expansion), with v0.3's and ofxtools' test files as fixtures (risk R7).
+- `ofxtools` 1.0.1 is `GPL-3.0-only` (its wheel's metadata), which `licences.allow.toml` does not list for the main sidecar (distributed under GPLv3, ADR-0042 as amended by ADR-0054); adding it needs an allowlist change reviewed like any rule change. **The cheaper choice is our own small OFX reader** on the stdlib (OFX 1.x SGML and 2.x XML; `xml.etree` without entity expansion), with v0.3's and ofxtools' test files as fixtures (risk IR7).
 - `openpyxl` 3.1.5 (MIT) for XLSX; `xlrd` 2.0.2 (BSD) for XLS; with `defusedxml` (PSF) if openpyxl's XML parsing of untrusted files needs it (openpyxl uses `defusedxml` when installed).
 - `rapidfuzz` 3.14.6 (MIT) for payee likeness.
 - `ruamel.yaml` 0.19.1 (MIT) for the rules.
@@ -275,16 +275,16 @@ In ADR-0073's order: operations with tests, then MCP (automatic per op), then th
 Sum: about 40-55 agent days for I1-I16 (I12 shared). Re-projected at A3 (roadmap pace gate).
 
 ### B.8 Risks and open questions (cheapest option first)
-- **R1 The Transactions grid's Part B is not written**, and the import review mode depends on its draft, bulk bar and posting editor. Options: (a) build I10 on the DataTable's cell mode with import-only bulk actions (Cheapest; some duplication later); (b) write A-transactions Part B before I10 and build the grid's draft once (Cleanest). Recommended (b): the grid is lane A's anyway, and I1-I9 (about 22-32 d) give time. ADR-0072.
-- **R2 Agent apply is refused on real ledgers until U2-11**, and `import.commit` needs the owner's promotion line. The AI path works on test copies first. Shared-layer §8.
-- **R3 Config writes in the trail do not exist** (I12). Options: (a) rules saved by the RuleStore with a backup, no trail, by the window only; agents return rule text (Cheapest, Q7 A); (b) I12 (Cleanest, INV-13). ADR-0073, INV-13.
-- **R4 Bank statements stay on disk** in `local/<key>/import-sessions/` for up to 14 days (Read again needs the file). Options: (a) keep as designed, delete on commit, discard and expiry, say so in the docs (Cheapest); (b) keep only the parsed rows and drop Read again (privacy first). Recommended (a): the folder is the user's own app data; v0.3 kept rows in memory only. INV-23 does not apply (the user's machine, not the repo).
-- **R5 Fuzzy windows give false matches** (two 12.00 coffees two days apart). One-to-one assignment and "possible" needing a decision keep it visible; the window is a rule key (`match_window_days`, default 3).
-- **R6 Prompt injection through payees** reaching agents: every file text is `UntrustedText` (ADR-0033); `import_drafts_list` marks it.
-- **R7 `ofxtools` is `GPL-3.0-only`**, outside the sidecar's licence allowlist (`licences.allow.toml`; the sidecar itself is GPLv3, ADR-0054, so the combination is allowed in principle). Options: (a) our own small reader on the stdlib (Cheapest and Cleanest: OFX 1.x SGML and 2.x XML are small formats, about 1-1.5 d, no new dependency); (b) the allowlist change, reviewed by the owner. Recommended (a); the slice I3 records the choice. ADR-0042.
-- **R8 The classifier's size** (scikit-learn, numpy, scipy in the sidecar). Q4.
-- **R9 XLS dates** are read by SheetJS as formatted text in v0.3; openpyxl gives typed cells. I2 characterises the shipped examples first (L4.M5) and records each difference.
-- **R10 Speed:** parse of a 5,000-row file under 2 s; the matcher at 54k entries under 1 s per 500 lines (mirror index on account and date). Acceptance checks of I1 and I5.
+- **IR1 The Transactions grid's Part B is not written**, and the import review mode depends on its draft, bulk bar and posting editor. Options: (a) build I10 on the DataTable's cell mode with import-only bulk actions (Cheapest; some duplication later); (b) write A-transactions Part B before I10 and build the grid's draft once (Cleanest). Recommended (b): the grid is lane A's anyway, and I1-I9 (about 22-32 d) give time. ADR-0072.
+- **IR2 Agent apply is refused on real ledgers until U2-11**, and `import.commit` needs the owner's promotion line. The AI path works on test copies first. Shared-layer §8.
+- **IR3 Config writes in the trail do not exist** (I12). Options: (a) rules saved by the RuleStore with a backup, no trail, by the window only; agents return rule text (Cheapest, Q7 A); (b) I12 (Cleanest, INV-13). ADR-0073, INV-13.
+- **IR4 Bank statements stay on disk** in `local/<key>/import-sessions/` for up to 14 days (Read again needs the file). Options: (a) keep as designed, delete on commit, discard and expiry, say so in the docs (Cheapest); (b) keep only the parsed rows and drop Read again (privacy first). Recommended (a): the folder is the user's own app data; v0.3 kept rows in memory only. INV-23 does not apply (the user's machine, not the repo).
+- **IR5 Fuzzy windows give false matches** (two 12.00 coffees two days apart). One-to-one assignment and "possible" needing a decision keep it visible; the window is a rule key (`match_window_days`, default 3).
+- **IR6 Prompt injection through payees** reaching agents: every file text is `UntrustedText` (ADR-0033); `import_drafts_list` marks it.
+- **IR7 `ofxtools` is `GPL-3.0-only`**, outside the sidecar's licence allowlist (`licences.allow.toml`; the sidecar itself is GPLv3, ADR-0054, so the combination is allowed in principle). Options: (a) our own small reader on the stdlib (Cheapest and Cleanest: OFX 1.x SGML and 2.x XML are small formats, about 1-1.5 d, no new dependency); (b) the allowlist change, reviewed by the owner. Recommended (a); the slice I3 records the choice. ADR-0042.
+- **IR8 The classifier's size** (scikit-learn, numpy, scipy in the sidecar). Q4.
+- **IR9 XLS dates** are read by SheetJS as formatted text in v0.3; openpyxl gives typed cells. I2 characterises the shipped examples first (L4.M5) and records each difference.
+- **IR10 Speed:** parse of a 5,000-row file under 2 s; the matcher at 54k entries under 1 s per 500 lines (mirror index on account and date). Acceptance checks of I1 and I5.
 
 ## Reviews and process
 

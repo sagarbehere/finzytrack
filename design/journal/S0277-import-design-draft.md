@@ -16,7 +16,7 @@
 ## Decisions
 - v0.3 screenshots were taken, not described from code: the oracle launcher (`scripts/oracle/launch_legacy.py` with `harness.generate_demo`, `seed_template` and `copies.stage_root`) ran the legacy worktree's code on a fresh copy of the synthetic demo ledger in the session scratchpad, port 18977, offline, with an invented eight-line CSV, an invented OFX file and an invented rule file added to the copy's config; Playwright (the frontend's dev dependency) took the screenshots; the app was stopped by closing its stdin. Nothing was written in the legacy worktree; the owner's data folder and port 8001 were not touched. (agent, 2026-12-09)
 - Two inventory claims were corrected against the code before writing: v0.3's Register drops tags and links (the router never passes them on, V 9.6), and the register dialog's focus was not checked, so no claim is made about it. (agent)
-- The OFX library pinned in ARCHITECTURE §10, `ofxtools` 1.0.1, is `GPL-3.0-only` by its wheel's metadata, which the sidecar's licence allowlist does not list; the design recommends a small stdlib reader (risk R7) instead of the allowlist change. (agent)
+- The OFX library pinned in ARCHITECTURE §10, `ofxtools` 1.0.1, is `GPL-3.0-only` by its wheel's metadata, which the sidecar's licence allowlist does not list; the design recommends a small stdlib reader (risk IR7) instead of the allowlist change. (agent)
 - The design's add-by-hand key is ⌥B, since ⌥A is the grid's "add a posting" and ⌥N in import mode is "next needing review" (A-transactions). (agent)
 
 ## Hand-off
