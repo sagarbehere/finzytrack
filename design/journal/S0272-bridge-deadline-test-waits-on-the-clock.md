@@ -26,3 +26,17 @@
 - Checks that accept, tag or refuse: none in product code. The changed test guards S0260's deadline (`DeadlineSocket._wait_at_most`), with its must-not-pass shapes as the mutants below.
 - Self-mutation (`scripts/mutants.py`, plan `s0272/plan.toml` in the session scratchpad, the changed test as the command): 3 tried, 3 killed, 0 survived: a read allowed up to 1 s past the deadline, a read past the deadline that waits the silence instead of refusing, each read waiting the whole silence.
 - Population: none claimed.
+
+## Verifier
+- Round 1, head bb1482ff: PASS WITH FINDINGS (F1 Low); the product is correct and S0260's guarantee holds on Windows. Attacks: the base's form under an early wait, four mutants of `DeadlineSocket._wait_at_most` against the new test in both cases (repros in the session scratchpad, `s0272-v1/test_v1_attacks.py`, `overshoot_plugin.py`).
+- **The repro that holds at head** is the verifier's `test_base_form_one_tick_early_fails` (the base's test body, verbatim, under a one-tick early wait: `DID NOT RAISE`). The implementer's spike imported the working tree's test, so it showed the failure only on the base commit.
+- **CI on bb1482ff:** `backend-windows` green, the fix confirmed on the Windows runner. The only red job was the frontend's `gallery-webkit toasts.spec.ts:61`, the toast-id bug S0270 fixed on lane/shared-fe (not merged into this lane yet; not this slice's code).
+
+| ID | Severity | Class | Disposition |
+|---|---|---|---|
+| F1 | Low | c | The only timing check was `< 10.0` s against a 30 s silence, so a last wait 5 s past the deadline survived (`m_overshoot`). Now the timed-out read ends less than `silence / 10` (3 s) past the deadline, in both cases; `m_overshoot` killed on-time and early (`test_mutant_killed[*-m_overshoot]`), the other three still killed. |
+
+- Fix-round mutants (the changed line only, IMP-0096): `m_overshoot` (5 s past) killed in both cases; stated limit: a wait overshooting by less than the slack (3 s) is not caught; the slack covers a loaded runner's wake-up lateness and is no budget for the product.
+
+## Retro
+- Build time not recorded (brief and hand-off in one commit), fix about 15 min, 1 verifier round, findings 0H/0M/1L. Cheaper gate: a bound on the timed-out read measured from the deadline, not from the read's start, would have been the natural form once the test read the deadline. Process checks: none fired.

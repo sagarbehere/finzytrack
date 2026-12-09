@@ -794,16 +794,18 @@ def test_a_read_before_the_proof_waits_no_later_than_the_deadline_however_long_t
             socket.socket.settimeout(self, None if value is None else max(value - early, 0.001))
 
         monkeypatch.setattr(bridge.DeadlineSocket, "settimeout", settimeout)
-    held, theirs = deadline_pair(0.3, silence=30.0)
+    silence = 30.0
+    slack = silence / 10  # the OS's lateness under load; an overshoot of a tenth of the silence is caught
+    held, theirs = deadline_pair(0.3, silence=silence)
     deadline = cast(bridge.DeadlineSocket, held).deadline
     assert deadline is not None
     with held, theirs:
         theirs.sendall(b"a")
         assert held.recv(1) == b"a"  # a byte inside the deadline is read
-        began = time.monotonic()
         with pytest.raises(TimeoutError):
             held.recv(1)
-        assert time.monotonic() - began < 10.0  # the deadline (0.3 s), never the silence (30 s); slack for load
+        late = time.monotonic() - deadline  # a tick early: below zero (S0272 round 1, F1)
+        assert late < slack, f"the timed-out read ended {late:.2f} s past the deadline; it waits at most what is left"
         past(deadline)
         theirs.sendall(b"b")
         with pytest.raises(TimeoutError):  # past it, a byte that is there is not read
